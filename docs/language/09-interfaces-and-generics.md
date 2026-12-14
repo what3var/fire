@@ -224,7 +224,7 @@ arguments - anything else is an `ArgumentException` at run time:
 ```fire
 class U { public static int Count(List<int> l) { return l.Count } }
 any floats = new List<float>()
-U.Count(floats)         // ArgumentException: Parameter 'l' is a List<int>, not List<float>.
+U.Count(floats)         // ArgumentException: Parameter 'l' is of type List<int>, not List<float>.
 ```
 
 An object whose type arguments are not known (`new Bag()`) passes, and so does an object of a class derived from the generic one with these type
@@ -236,7 +236,7 @@ A type argument may be a derived class: a `List<Dog>` goes where a `List<Animal>
 ```fire
 List<Dog> dogs = new List<Dog>()
 List<Animal> animals = dogs          // fine: every Dog is an Animal
-animals.Add(new Cat("Tom"))          // ArgumentException: Parameter 'value' is a T (Dog), not Cat.
+animals.Add(new Cat("Tom"))          // ArgumentException: Parameter 'value' is of type T (Dog), not Cat.
 ```
 
 The other direction (`List<Animal>` where `List<Dog>` is declared) is refused.
@@ -286,7 +286,7 @@ class Box<T> {
 }
 var b = new Box<int>()
 any text = "x"
-try { b.Put(text) } catch (ArgumentException e) { print(e.Message) }   // Parameter 'item' is a T (int), not String.
+try { b.Put(text) } catch (ArgumentException e) { print(e.Message) }   // Parameter 'item' is of type T (int), not String.
 var f = new Box<float>()
 f.Put(3)                                                                // stored as 3.0
 ```

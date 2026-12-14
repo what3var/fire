@@ -43,10 +43,10 @@ var e = 1 var f = 2    // ERROR: neither ';' nor a line break
   unit and without an initializer (or with a plain number as initializer) is converted into `unitless` (another dimension: `UnitMismatchException`); a
   declaration with a unit converts into it, `: any` takes every unit, one whose initializer carries a unit takes that unit.
 - A **parameter or field declared with a class** (`Point p`) holds `undefined` or an object of that class or of a class derived from it, checked the same
-  way (`ArgumentException`: `Parameter 'p' is a Point, not String.`); likewise an interface (`IEnumerable` also takes arrays, buffers and strings) and a
+  way (`ArgumentException`: `Parameter 'p' is of type Point, not String.`); likewise an interface (`IEnumerable` also takes arrays, buffers and strings) and a
   type parameter (checked against the type argument: an object keeps those of its `new`, a call of a generic method those the type checker found,
   a lambda made in generic code those it uses - `new Box<int>()` takes only ints, a whole number for `Box<float>` becomes a float,
-  `Parameter 'v' is a T (int), not String.`). A number type argument is what the same declaration means: `Box<int>` holds ints without a unit
+  `Parameter 'v' is of type T (int), not String.`). A number type argument is what the same declaration means: `Box<int>` holds ints without a unit
   (`UnitMismatchException` for `5cm`), `Box<int : cm>` ints converted into cm, `Box<int : any m>` lengths in their own unit, `Box<int : any>` ints
   in any unit. A type argument found for a generic method from a value carries that value's unit (`Max(5cm, 3cm)`: `int : cm`; unknown: `int : any`). Without a known
   type argument (the raw form `new Box()`) a type parameter is checked by its `where` conditions (`is of`, `is in`) and not at all without them;
@@ -108,9 +108,24 @@ ints gives - `2 ^ -1` is `0`, `1 ^ -n` is `1`, `(-1) ^ -n` is `±1`, `0 ^ -1` a 
 the float variant wins also for two ints: `float f = 2 ^ -1` is `0.5`, `float g = 2 ^ 3 / 3` is `2.666…` (the type checker marks it, OpCode.PowerFloat).
 The type of an expression never depends on a value: `int ^ int` is an `int` wherever the target is not a float. (A `word` to an int power stays a word.)
 
+**Which operands the built-in operators take** (DECISIONS Nachtrag 14.12.2026 (4)). Arithmetic (`+ - * / % ^`) and the order (`< <= > >=`) take
+numbers: `int`, `float`, `word`, an enum value (its number) and a **`char`, which is its code** - an `int`: `'a' + 1` is `98` (an `int`; `('a' + 1)!char`
+is `'b'`), `c - 'a'`, `c * 2` and `c ^ 2` are ints, `c * 1.5` a float, `w + c` a word, `c < 100` compares the code, and so does `c == 97` (as `1 == 1.0`
+compares the numbers); the bit operators (`& | # << >> >>>`) take `int`, `word`, an enum value and a `char` (not a `float`). A **`bool` is no number**:
+`true * -1` is written `true!int * -1` (`b!int` is 1 for `true`, 0 for `false`; the result is an `int`), as `int x = true` is an error. A **`string`**
+joins with `+` (on either side, with any value: `"n" + 1`, `1 + "n"`, `'a' + "b"`) and compares with another string by `<`, `<=`, `>`, `>=` (ordinal);
+every other operator takes no string. An array, a buffer and a lambda take part in no arithmetic, order or bit operation (only in the `+` of a string).
+Where the type checker knows the types of both operands, an operand the operator does not take is the compile error `TC002`, in lax mode too (`The
+built-in operator '-' takes no string ('string' - 'int') - only '+' joins texts`, `The built-in operator '*' takes no bool ('bool' * 'int') - write
+'b!int' for its number (true is 1, false 0)`, `&`/`|`/`#` of two bools: write `&&`/`||`/`!=`; `The built-in operator '&' takes no float ...`); where
+the values decide (`any`) it is the run time's `ArgumentException` (`Type String is not numeric.`, `'&' expects int, not Bool.`), in the VM and in
+native code alike. Not judged by these rules: `==`/`!=` (they compare any two values; different kinds are unequal), `&&`/`||` (their operands are
+conditions, `TC001`), `??`, an object (its class's operators, 5.11) and `undefined`. An operand of type `any` to a built-in operator is not reported
+- like an argument of type `any` to a method with several overloads (5.4.3), the value chooses at run time.
+
 `&`/`|`/`#`/`<<`/`>>` (bitwise operators, including the unary `~`)
-accept **only** `int` - a run-time error for `float`/
-other types. The right operand of `<<`/`>>` (the shift distance) is
+accept **only** `int` (and `word`, an enum value and, except `~`, a `char` - its code) - a compile error for a `float`/
+other types whose type is known (above), a run-time error otherwise. The right operand of `<<`/`>>` (the shift distance) is
 deliberately exempt from any unit check (a pure count), and the
 result takes over the unit of the left operand unchanged; `&`/`|`/
 `#`, on the other hand, require the same unit on both sides, like `+`/`-`/`%`.
@@ -443,7 +458,7 @@ the copy) - belongs to the owner of the root copy. This way every copy is destro
 - `!` operator for **type** coercion: `value!`, `value!int`.
   - `value!` (without an argument) → the type is derived from the context: the other operand of the operation (the anchor, see 3.2) or the declaration the value goes to (`int i = 2.6!` is `2.6!int`: 3); without a context the value stays as it is.
   - `value!type` → the type is explicitly forced.
-  - Targets: `int`, `float`, `bool`, `string`, `char` (from/to the character code; a float is rounded), a bit width `int[8|16|32|64]` (signed two's complement), `byte` (unsigned 8 bits), `float[32|64]` (`float[32]` rounds to single precision).
+  - Targets: `int`, `float`, `bool`, `string`, `char` (from/to the character code; a float is rounded; `b!int` of a bool is 1 for `true`, 0 for `false` - since 14 December 2026), a bit width `int[8|16|32|64]` (signed two's complement), `byte` (unsigned 8 bits), `float[32|64]` (`float[32]` rounds to single precision).
   - `undefined` stays `undefined` into every value type (`undefined!int`, `!float`, `!char`, `!bool`, `!string`, `!word`, a width, `byte`, with a unit, `x!` from the context): it converts nothing, as a declaration of the type holds `undefined` too. A `defined` target (8.10b: a variable, a parameter, a field, a property, a return value, an element of a `defined` array) is the `ArgumentException` of a store of `undefined` there (`Variable 'd' is an int and never undefined.`). For the type checker the result is never undefined only where the operand is not (a value that is `defined`, a literal, the result of an operation); otherwise it may be undefined (TC022 into a `defined` target).
   - `value!ClassName` (a class or an interface) is a checked **cast**: the static type becomes `ClassName`; at run time an object of another class throws an `ArgumentException` (`Cannot convert a value of type 'Cat' to 'Dog'.`), `undefined` passes unchanged. A class of a namespace is named with it (`value!Shop.Item`, relative names as everywhere): after `!` a dot goes on with the type name while the name so far is a namespace of the program (all files are scanned for `namespace` declarations before parsing); otherwise the dot is a member of the result (`value!Dog.Bark()`).
   - `value!int[]`, `value!Circle[]`, `value!int[][]` (an **array cast**, the element type `int`, `float`, `bool`, `char`, `string`, a class, an interface or an enum; any number of `[]`) checks at run time that the value is an array whose elements are of that type - an array made for that element type (`new int[3]`, a `float[]` field), or for a class that derives from it, or an untyped array (`[1, 2]`) whose every element `is of` it; an array of arrays level by level - and gives it unchanged: it **converts nothing**, not the array and not its elements (an `int[]` is no `float[]`, `[1, 2]!float[]` throws). An array of a width (`int[8]`) passes `!int[]`. Otherwise an `ArgumentException` (`Cannot convert an array of Int to 'string[]'.`, `Cannot convert an array to 'float[]': its element 0 is of type 'Int', not 'float'.`, `Cannot convert a value of type 'Int' to 'int[]'.`); `undefined` passes. Its use: a value whose type is not known that is certainly such an array (5.1). A value whose type says it can never be one (an `int`, a `string`, an array of another element type) is `TC013` at compile time (a warning in lax mode: "can never be"). There is no array cast to a bit width or `byte` (`x!byte[]` is a syntax error).
@@ -891,8 +906,8 @@ supported.
   could help (there is no cast to `List<Circle>`, and the array cast `x!Circle[]` only checks the element type the array has - it converts
   nothing, so an array of `Shape` stays no array of `Circle`) - make a new array or list and copy the elements (with `x!Circle`). Up is
   allowed because the run time checks what is stored through the wider view: `shapes[0] = new Shape()` into the array of `Circle` above throws
-  the `ArgumentException` "An element of an array of Circle must be a Circle (or undefined), not Shape.", `ls.Add(new Shape())` into the
-  `List<Circle>` "Parameter 'value' is a T (Circle), not Shape.", a field of type `T` "Field 'v' is a T (Circle), not Shape." - in the VM and
+  the `ArgumentException` "An element of an array of Circle must be of type Circle (or undefined), not Shape.", `ls.Add(new Shape())` into the
+  `List<Circle>` "Parameter 'value' is of type T (Circle), not Shape.", a field of type `T` "Field 'v' is of type T (Circle), not Shape." - in the VM and
   natively. Numbers, strings and the other element types are compared as before.
 - **`any` and `class` need a cast into a specific type:** a value whose static type is not known goes into a class, an interface, an enum,
   `int`, `float`, `bool`, `char`, `word`, `string` or an array of these only with a cast (`a!Circle`, `a!int`, `a!string`, `a!int[]`) or where a
@@ -1185,7 +1200,9 @@ methods of a base-type extension (`class extends string`, two or more of one nam
 call, for the arguments whose type is known - `"a".Y("s")` with only `Y(int n)` is `Cannot assign a value of type 'string' to parameter 'n' of 'Y'
 of type 'int'`, through `any` the values decide as before) and the operators of a class (5.11). The checker uses the run time's scores, so it reports what no
 overload takes by them (one exception: where none fits, the run time calls the first overload, and if that one has a `string` parameter its check makes
-a number, a char or a bool its text - `I(2)` with `I(string)` declared before `I(bool)` runs; the checker reports it all the same); it says nothing where the run time could still find an overload: an argument of type `any` (or another type it does not
+a number, a char or a bool its text - `I(2)` with `I(string)` declared before `I(bool)` runs; the checker reports it all the same, and so for an
+operator: `b[1] = 5` with only `operator[](int i, string v)` and `operator[](Color c, string v)` is `TC002` - a text is passed explicitly, `b[1] =
+5.ToString()` or `"" + 5` (`5!string` makes no text, `TC013`); decision of the owner, DECISIONS Nachtrag 14.12.2026 (4)); it says nothing where the run time could still find an overload: an argument of type `any` (or another type it does not
 know: a number of either kind, an object whose class has a base it does not know) - there the values decide as before (a call that none takes is
 the `ArgumentException`); an argument whose class is a base class or an interface of a parameter's class (the object may be one, 5.1); a parameter
 typed by a type parameter (a generic method, or the class's `T`); a virtual call where a class below the receiver's (or one implementing its
@@ -1603,10 +1620,14 @@ operands are known, these are the compile error `TC002`, in lax mode too (as a c
 - an object on the right only (`2 * box`, `"s" - box`): the operator of a class is chosen by the left operand alone, and the built-in one takes no
   object - again except `==`/`!=` and the `+` of a string (`The built-in operator '*' takes no object ('int' * 'Box') - ...`).
 
-Nothing is reported where the run time could still find one: a right operand of type `any` (or of a class the checker does not fully know), a left
+A right operand of type `any` (an index of type `any`) to the **single** operator of its symbol is what a single method says of an argument of
+type `any` (5.4.3): a warning in lax mode, an error in strict mode (`Cannot assign a value of type 'any' to parameter 'o' of 'operator-' of 'One' of
+type 'One' without a cast - write 'a!One' ...`); so is an argument of type `any` to the single method of a name of a base-type extension
+(`"a".PadLeft(k)`; DECISIONS Nachtrag 14.12.2026 (4)).
+Nothing is reported where the run time could still find one: a right operand of type `any` to several overloads (or of a class the checker does not fully know), a left
 operand whose class the checker does not fully know or that is an interface, a class derived from the left operand's class that declares an
 overload taking the operand, a parameter typed by a type parameter of the class (`Dictionary<K, V>`'s `operator[](K key)`). Inside an expression
-tree it is of the mode. Operators of the built-in types among themselves (`true * 2`, `"a" - 1`) are not checked (run time, as before). There are
+tree it is of the mode. Operators of the built-in types among themselves (`true * 2`, `"a" - 1`, `'a' + 1`) follow 1.1 (`TC002` where the types are known). There are
 no unary operators to overload and no user-defined conversions.
 
 ### 5.12 Attributes
@@ -2457,7 +2478,7 @@ give an `int[8]` array of a size known only later to a field, make it in a local
 **Arrays of classes, interfaces, records, strings and enums.** `Dog pets[]`, `IShape shapes[]`, `Pt ps[]`, `string names[]`, `Color cs[]`
 (variable, field, parameter, global) type the array the same way: an element takes an object of that class (or of a class derived from it), of a
 class that implements the interface, the record, a string, a value of the enum - or `undefined`; any other value is an `ArgumentException`
-(`An element of an array of Dog must be a Dog (or undefined), not Cat.`), through any reference. The elements stay values (no packing). An array
+(`An element of an array of Dog must be of type Dog (or undefined), not Cat.`), through any reference. The elements stay values (no packing). An array
 typed with another class does not go into such a declaration (`An array of Dog cannot be stored where an array of Cat is declared.`). An array of a
 derived class does go where one of its base class or of an interface it implements is declared (`Animal all[] = pets`): it keeps the element type
 it was given, so `all[0] = cat` is still the `ArgumentException` of the Dog array. The other direction (an Animal array into `Dog d[]`) is refused (TC001 where the checker knows both types). `new Dog[n]` starts with
@@ -2987,12 +3008,12 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
 * **JSON and reflection** keep the promise: `Json.Deserialize` leaves a `defined` field that is not in the text at zero (reading JSON runs no
   initializers) and a `null` for it is an `ArgumentException` (`$.n is an int and never undefined.`); `Reflect.Set` checks like an assignment.
 * **Strings, enums and objects** (`defined string name`, `defined Color c`, `defined Dog pet`, `defined IShape s`, a record) are never undefined
-  the same way, with the same messages ("Field 'pet' is a Dog and never undefined."): at a parameter, a field, a property, a return value, a
+  the same way, with the same messages ("Field 'pet' is of type Dog and never undefined."): at a parameter, a field, a property, a return value, a
   variable, through reflection and in JSON. A string without an initializer starts at `""`, an enum at its first value. An object has no zero:
   a variable or a static field needs its initializer (`defined Dog d` alone is an error), and a field without one is set by **every
   constructor** of its class as one of its statements (`this.pet = d`, `pet = d`, `if (this.pet = try take d)`; not inside a branch or a
   loop) - otherwise it is an error, as for a class without a constructor. `Json.Deserialize` has no constructor to run: a `defined Dog` field
-  the text does not give, or gives as `null`, is an `ArgumentException` (`$.pet is a Dog and never undefined.`). `defined any`, `defined var`
+  the text does not give, or gives as `null`, is an `ArgumentException` (`$.pet is of type Dog and never undefined.`). `defined any`, `defined var`
   and a lambda are errors (they name no type). A string or an object that may be undefined going into one is TC022, like a number.
 * `defined` stands in front of the type and its width (`defined int[16] x`, `defined byte b`, `defined float : m len`); it is
   a word of its own only there (a variable may still be called `defined`). Of an array (`defined int a[]`) it says that

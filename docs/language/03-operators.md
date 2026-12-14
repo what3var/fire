@@ -11,9 +11,9 @@ From the loosest to the tightest binding:
 | `a ?? b` | null-coalescing: `a`, or `b` when `a` is `undefined` (right-associative, see below) |
 | `\|\|` `or` | logical or |
 | `&&` `and` | logical and |
-| `\|` | bitwise or (int only) |
-| `#` | bitwise exclusive or (int only) |
-| `&` | bitwise and (int only) |
+| `\|` | bitwise or (int, word, char; two bools: write `\|\|`) |
+| `#` | bitwise exclusive or (int, word, char) |
+| `&` | bitwise and (int, word, char; two bools: write `&&`) |
 | `==` `!=` `##` | equality (`##` is the same as `!=`) |
 | `<` `<=` `>` `>=` `is of` `is in` `is from` `is under` `is alive` | comparison and tests (see below), left to right |
 | `a..b` | range: the whole numbers from `a` to `b` (see below) |
@@ -58,6 +58,24 @@ print(n < 0 ? "neg" : n == 0 ? "zero" : "pos")   // pos
 - A power of two `int`s is an `int` (`2 ^ 10` is `1024`; a negative exponent works like `/` of ints: `2 ^ -1` is `0`), with a `float` operand a `float`. When the result goes to a `float` - a `float` variable, field, parameter or return value - the float power is used also for two ints: `float f = 2 ^ -1` is `0.5`.
 - Division of an `int` by zero throws a `DivideByZeroException`.
 - `+` joins texts as soon as one side is a `string`: `"n = " + 3` is `"n = 3"`.
+- A `char` is its code in arithmetic, comparisons and the bit operators - an `int`: `'a' + 1` is `98` (`('a' + 1)!char` is `'b'`), `c - '0'` is the
+  digit of `c`, `c < 128` and `c == 97` compare the code, `c & 0x1F` takes its bits.
+- A `bool` is no number: write `true!int * -1` (`b!int` is `1` for `true`, `0` for `false`); `true * -1` is a compile error, as `int x = true` is.
+- A `string` only joins (`+`) and compares with another string (`<`, `<=`, `>`, `>=` by the character codes): `"a" - 1`, `"x" * 2`, `s < 1` are
+  compile errors. Arrays and lambdas take part in no arithmetic.
+- Where the types of both operands are known these are compile errors (`TC002`), in lax mode too; through `any` the values decide at run time
+  (`Type String is not numeric.`, `'&' expects int, not Bool.`).
+
+```fire
+char c = 'a'
+int code = c + 1                 // 98
+char next = (c + 1)!char         // 'b'
+int digit = '7' - '0'            // 7
+int minus = true!int * -1        // -1
+print("n" + c + 1)               // na1 (a string on the left joins)
+// print("a" - 1)                // error TC002: The built-in operator '-' takes no string ('string' - 'int') - only '+' joins texts
+// print(true * -1)              // error TC002: ... takes no bool ('bool' * 'int') - write 'true!int' for its number (true is 1, false 0)
+```
 - Numbers with [units](05-units.md) are converted and checked: `500mm + 2m` is `2500mm`, `5mm + 2kg` throws a `UnitMismatchException`.
 - `& | # << >> >>> ~` take `int`s (and `word`s) only. The right side of a shift is a count without a unit; it is taken `& 63`.
 - `>>` keeps the sign of an `int` (`-16 >> 2` is `-4`); **`>>>` is the logical shift**: the `int` is shifted as the unsigned number of its width -
