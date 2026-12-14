@@ -1,0 +1,4 @@
+shade Dark / int 1 / string x / int 1
+H: Parameter 'm' is a ColorMode, not Int.
+I: Parameter 'n' is an int, not Bool.
+P: Parameter 'w' is an int, not String.
