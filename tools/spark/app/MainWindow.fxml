@@ -147,13 +147,15 @@
         <MenuItem Name="menuGitFetch" Header="{I18n spark:menu.git.fetch}" ToolTip="{I18n spark:menu.git.fetch.tip}" OnClick="GitFetch"/>
         <MenuItem Name="menuGitServer" Header="{I18n spark:menu.git.server}" ToolTip="{I18n spark:menu.git.server.tip}" OnClick="GitServer"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.git.repository}" OnClick="NotYet"/>
+        <MenuItem Name="menuGitRepository" Header="{I18n spark:menu.git.repository}" ToolTip="{I18n spark:menu.git.repository.tip}" OnClick="GitRepository"/>
         <MenuItem Name="menuGitHistory" Header="{I18n spark:menu.git.history}" ToolTip="{I18n spark:menu.git.history.tip}" OnClick="GitHistory"/>
         <MenuItem Name="menuGitFileHistory" Header="{I18n spark:menu.git.fileHistory}" ToolTip="{I18n spark:menu.git.fileHistory.tip}" OnClick="GitFileHistory"/>
         <MenuItem Name="menuGitFileChanges" Header="{I18n spark:menu.git.fileChanges}" ToolTip="{I18n spark:menu.git.fileChanges.tip}" OnClick="GitFileChanges"/>
         <MenuItem Name="menuGitFileDiscard" Header="{I18n spark:menu.git.fileDiscard}" ToolTip="{I18n spark:menu.git.fileDiscard.tip}" OnClick="GitFileDiscard"/>
         <MenuSeparator/>
         <MenuItem Name="menuGitBranches" Header="{I18n spark:menu.git.branches}" ToolTip="{I18n spark:menu.git.branches.tip}" OnClick="GitBranches"/>
+        <MenuItem Name="menuGitIdentity" Header="{I18n spark:menu.git.identity}" ToolTip="{I18n spark:menu.git.identity.tip}" OnClick="GitIdentity"/>
+        <MenuItem Name="menuGitMarks" Header="{I18n spark:menu.git.marks}" ToolTip="{I18n spark:menu.git.marks.tip}" Checkable="true" Enabled="false" OnClick="GitMarks"/>
         <MenuItem Header="{I18n spark:menu.git.panel}" ToolTip="{I18n spark:menu.git.panel.tip}" OnClick="GitShowPanel"/>
         <MenuItem Header="{I18n spark:menu.git.refresh}" ToolTip="{I18n spark:menu.git.refresh.tip}" Icon="{Expr SparkApp.Icons.Refresh()}" OnClick="GitRefresh"/>
       </Menu>
@@ -482,6 +484,7 @@
       <dock:StatusBar>
         <dock:ToolStripLabel Name="statusText" Text="{I18n spark:status.ready}" Spring="true"/>
         <dock:ToolStripProgressBar Name="statusProgress" Width="160"/>
+        <dock:ToolStripButton Name="statusGit" Text="" Visible="false" OnClick="GitRepository"/>
         <dock:ToolStripLabel Name="statusContext" Text=""/>
         <dock:ToolStripLabel Name="statusPosition" Text=""/>
       </dock:StatusBar>

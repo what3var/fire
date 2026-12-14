@@ -1,0 +1,493 @@
+// The Repository view (GitRepository.fire, Git > Repository, the branch in the status bar): the graph of all branches, a commit with its files and changes, the filters, the
+// menus, and the commands - check out, branch and tag here, cherry-pick, revert, reset (the question names the loss), delete, stash, merge and rebase with the banner of a
+// conflict (Continue, Skip, Abort). Real repositories in temp folders (GitFixture of git_panel_tests.fire); left out where there is no git. Headless.
+#import "testing"
+#import "process"
+#import "filesystem"
+
+class GitRepoTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    // A history with a branch and a merge: first, second, (topic: topic work), main work, merge topic - and everything committed.
+    static string History(string name) {
+        var home = GitFixture.Repo(name)
+        var dir = IO.Path.Combine(home, "repo")
+        GitFixture.Run(home, ["add", "-A"])
+        GitFixture.Run(home, ["commit", "-q", "-m", "second"])
+        GitFixture.Run(home, ["checkout", "-q", "-b", "topic"])
+        IO.File.WriteAllText(IO.Path.Combine(dir, "t.txt"), "topic\n")
+        GitFixture.Run(home, ["add", "t.txt"])
+        GitFixture.Run(home, ["commit", "-q", "-m", "topic work"])
+        GitFixture.Run(home, ["checkout", "-q", "main"])
+        IO.File.WriteAllText(IO.Path.Combine(dir, "m.txt"), "main\n")
+        GitFixture.Run(home, ["add", "m.txt"])
+        GitFixture.Run(home, ["commit", "-q", "-m", "main work"])
+        GitFixture.Run(home, ["merge", "-q", "--no-ff", "topic", "-m", "merge topic"])
+        return home
+    }
+
+    static SparkApp.GitRepositoryDialog Open(SparkApp.MainWindow w, defined int commits) {
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.HasRepo && this.GitWindow.Reads > 0 && !this.Services.Git.IsBusy }, 60000), "the repository was not found: " + w.GitWindow.NoticeText)
+        w.GitRepository(w)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.GitRepositoryDialog, "the Repository view")
+        SparkApp.GitRepositoryDialog d = w.OpenDialog!SparkApp.GitRepositoryDialog
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.Log.Commits.Count >= commits && this.Reads > 0 }, 60000), "the log was not read: " + w.GitWindow.NoticeText)
+        GitRepoTests.Idle(w, d)
+        return d
+    }
+
+    // Until the commands and the reads that follow them are done: git is idle and the view has read the repository once more than `reads`.
+    static undefined Reread(SparkApp.MainWindow w, SparkApp.GitRepositoryDialog d, defined int reads) {
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.Reads > reads }, 60000), "the view did not read again: " + d.NoticeText + " " + w.GitWindow.NoticeText)
+        GitRepoTests.Idle(w, d)
+    }
+
+    static undefined Idle(SparkApp.MainWindow w, SparkApp.GitRepositoryDialog d) {
+        GitFixture.Idle(w)
+        F1.Idle(w, 150)
+        GitFixture.Idle(w)
+    }
+
+    // A command of the view with its question: asked, answered with yes, and done (the view has read the repository again).
+    static undefined Do(SparkApp.MainWindow w, SparkApp.GitRepositoryDialog d, string id, string target, string label, string name = "", string message = "") {
+        var reads = d.Reads
+        d.Command(id, target, label)
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.Asking }, 30000), id + ": no question: " + d.NoticeText)
+        if (name != "") { d.NameBox.Text = name }
+        if (message != "") { d.MessageBox.Text = message }
+        d.Confirm()
+        Testing.Assert.IsFalse(d.Asking, id + ": the question stays: " + d.NoticeText)
+        GitRepoTests.Reread(w, d, reads)
+    }
+
+    static string Id(string home, string rev) { return GitFixture.Run(home, ["rev-parse", rev]).Trim() }
+
+    static string Subjects(string home, string rev) { return GitFixture.Run(home, ["log", "--format=%s", rev]) }
+
+    static string Menu(UI.MenuItem holder) {
+        var out = new List<string>()
+        foreach (i in holder.Items) {
+            if (i.IsSeparator) { out.Add("-") } else { out.Add(i.Header) }
+            Testing.Assert.IsTrue(i.IsSeparator || i.ToolTip != "", "a hint on " + i.Header)
+        }
+        return "|".Join(out)
+    }
+
+    static string Refs(SparkApp.GitRepositoryDialog d) {
+        var out = new List<string>()
+        foreach (top in d.Refs.Nodes) {
+            out.Add(top.Text)
+            foreach (c in top.Children) { out.Add("  " + c.Text) }
+        }
+        return "|".Join(out)
+    }
+
+    [Test "the Repository view: the commits of all branches as a graph (a lane for the branch, a merge), the branches, tags and servers at the left, a commit with its files and changes at the right, the filters"]
+    undefined GraphAndDetails() {
+        if (GitFixture.Git() == undefined) { return }
+        GitFixture.Date = "2026-01-02T03:04:05 +0000"
+        var home = GitRepoTests.History("repo-graph")
+        GitFixture.Run(home, ["tag", "v0", "HEAD~3"])
+        GitFixture.Date = ""
+        var w = GitFixture.Window("git-repo-graph", home)
+        var d = GitRepoTests.Open(w, 5)
+        // the commits, newest first, with their parents; the merge has two
+        Testing.Assert.AreEqual(5, d.Log.Commits.Count)
+        Testing.Assert.AreEqual("merge topic", d.Log.Commits[0].Subject)
+        Testing.Assert.IsTrue(d.Log.Commits[0].IsMerge)
+        Testing.Assert.AreEqual("first", d.Log.Commits[4].Subject)
+        Testing.Assert.AreEqual(GitRepoTests.Id(home, "HEAD"), d.Log.Commits[0].Id)
+        Testing.Assert.AreEqual(GitRepoTests.Id(home, "HEAD"), d.Log.HeadId)
+        // the lanes: the branch takes a second lane, the merge joins them again, the root ends the line
+        Testing.Assert.AreEqual(5, d.Layout.Rows.Count)
+        Testing.Assert.IsTrue(d.Log.MaxLanes >= 2, "lanes " + d.Log.MaxLanes)
+        Testing.Assert.IsTrue(d.Layout.Rows[0].Down.Count >= 2, "the merge opens two lines")
+        Testing.Assert.AreEqual(0, d.Layout.Rows[4].Down.Count)
+        Testing.Assert.IsTrue(d.Log.ShowGraph)
+        // the refs: branches (main is current), the tag; the head and the commit that was chosen
+        var refs = GitRepoTests.Refs(d)
+        Testing.Assert.IsTrue(GitFixture.Has(refs, "Branches (2)|  * main|  " + "  topic"), refs)
+        Testing.Assert.IsTrue(GitFixture.Has(refs, "Tags (1)|  v0"), refs)
+        Testing.Assert.IsTrue(GitFixture.Has(refs, "HEAD: main"), refs)
+        Testing.Assert.AreEqual(0, d.Log.SelectedIndex)
+        Testing.Assert.AreEqual(d.Log.Commits[0].Id, d.SelectedId)
+        // the details of the merge: its header; the files against its first parent (the work of topic)
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.Files.Items.Count > 0 && this.Details.Text != "" }, 30000), "the details: " + d.NoticeText)
+        Testing.Assert.IsTrue(GitFixture.Has(d.Details.Text, "merge topic"), d.Details.Text)
+        Testing.Assert.IsTrue(GitFixture.Has(d.Files.Items[0], "t.txt"), d.Files.Items[0])
+        // a commit of the list: its files, and the changes of the file chosen
+        var at = d.IndexOf(GitRepoTests.Id(home, "topic"))
+        Testing.Assert.IsTrue(at > 0)
+        d.Log.Select(at)
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.Files.Items.Count == 1 && GitFixture.Has(this.DiffText.Text, "+topic") }, 30000), "the changes: " + d.DiffText.Text)
+        Testing.Assert.AreEqual("A  t.txt", d.Files.Items[0])
+        Testing.Assert.IsTrue(GitFixture.Has(d.Details.Text, "topic work"), d.Details.Text)
+        // the tag and the branch name are chips at their commits (RefNames of the commit)
+        var names = d.Log.Commits[d.IndexOf(GitRepoTests.Id(home, "topic"))].RefNames()
+        Testing.Assert.IsTrue(names.Contains("topic"), "chips " + ", ".Join(names))
+        // a click on a branch chooses its commit
+        UI.TreeNode topic = undefined
+        foreach (c in d.Refs.Nodes[1].Children) { if (GitFixture.Has(c.Text, "topic")) { topic = c } }
+        Testing.Assert.IsTrue(topic != undefined)
+        d.Refs.SelectNode(topic)
+        Testing.Assert.AreEqual(at, d.Log.SelectedIndex)
+        // the filters: the text of the message, the author, the path; the graph lines are left out while one is on
+        var reads = d.Reads
+        d.FilterText.Text = "work"
+        d.ApplyFilter()
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.Reads > reads }, 30000), "the filtered log")
+        Testing.Assert.AreEqual(2, d.Log.Commits.Count)
+        Testing.Assert.IsFalse(d.Log.ShowGraph)
+        Testing.Assert.IsTrue(d.IsFiltered)
+        reads = d.Reads
+        d.FilterText.Text = ""
+        d.FilterPath.Text = "m.txt"
+        d.ApplyFilter()
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.Reads > reads }, 30000))
+        Testing.Assert.AreEqual(1, d.Log.Commits.Count)
+        Testing.Assert.AreEqual("main work", d.Log.Commits[0].Subject)
+        reads = d.Reads
+        d.FilterPath.Text = ""
+        d.FilterAuthor.Text = "nobody-of-this-name"
+        d.ApplyFilter()
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.Reads > reads }, 30000))
+        Testing.Assert.AreEqual(0, d.Log.Commits.Count)
+        reads = d.Reads
+        d.FilterAuthor.Text = ""
+        d.ApplyFilter()
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.Reads > reads }, 30000))
+        Testing.Assert.AreEqual(5, d.Log.Commits.Count)
+        Testing.Assert.IsTrue(d.Log.ShowGraph)
+        // the filter boxes and the buttons have hints
+        Testing.Assert.IsTrue(d.FilterText.ToolTip != "" && d.FilterAuthor.ToolTip != "" && d.FilterPath.ToolTip != "")
+        Testing.Assert.IsTrue(d.ContinueButton.ToolTip != "" && d.SkipButton.ToolTip != "" && d.AbortButton.ToolTip != "")
+        // the picture of the view
+        F5Samples.CheckDialog(w, d, "git-repository")
+        d.Press("cancel")
+    }
+
+    [Test "the context menus of a commit and of a branch, a tag and a stash: every row has a hint, the rows fit the kind and the current branch"]
+    undefined Menus() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = GitRepoTests.History("repo-menus")
+        GitFixture.Run(home, ["tag", "-a", "v1", "-m", "one", "HEAD~1"])
+        var w = GitFixture.Window("git-repo-menus", home)
+        var d = GitRepoTests.Open(w, 5)
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return GitFixture.Has(GitRepoTests.Refs(this), "Tags (1)") }, 30000))
+        var holder = new UI.MenuItem("")
+        d.CommitMenu(1, holder)
+        var rows = GitRepoTests.Menu(holder)
+        Testing.Assert.AreEqual("Check out " + d.Log.Commits[1].Short + "|New branch here...|New tag here...|-|Cherry-pick onto main...|Revert...|Merge into main...|Rebase main onto this...|Reset main to this|-|Copy the id", rows)
+        UI.MenuItem reset = undefined
+        foreach (i in holder.Items) { if (GitFixture.Has(i.Header, "Reset")) { reset = i } }
+        Testing.Assert.AreEqual("Soft: keep staging and files|Mixed: keep the files|Hard: discard staging and files", GitRepoTests.Menu(reset))
+        // a branch that is not the current one: switch, merge, rebase, delete; the current one has neither
+        UI.TreeNode topic = undefined
+        UI.TreeNode main = undefined
+        foreach (c in d.Refs.Nodes[1].Children) {
+            if (GitFixture.Has(c.Text, "topic")) { topic = c }
+            if (GitFixture.Has(c.Text, "main")) { main = c }
+        }
+        var m = new UI.MenuItem("")
+        d.RefMenu(topic, m)
+        Testing.Assert.AreEqual("Switch to topic|New branch here...|New tag here...|-|Merge into main...|Rebase main onto this...|Reset main to this|-|Delete branch topic...", GitRepoTests.Menu(m))
+        m = new UI.MenuItem("")
+        d.RefMenu(main, m)
+        Testing.Assert.AreEqual("New branch here...|New tag here...|-|Reset main to this", GitRepoTests.Menu(m))
+        // a tag: check out, branch, tag, push, delete
+        UI.TreeNode tag = d.Refs.Nodes[2].Children[0]
+        m = new UI.MenuItem("")
+        d.RefMenu(tag, m)
+        Testing.Assert.AreEqual("Check out v1|New branch here...|New tag here...|-|Push tag v1|Delete tag v1", GitRepoTests.Menu(m))
+        // a heading and the line of the head have no menu
+        m = new UI.MenuItem("")
+        d.RefMenu(d.Refs.Nodes[1], m)
+        Testing.Assert.AreEqual(0, m.Items.Count)
+        // the right click on the list asks the view for the menu of the row under the pointer
+        d.Log.Select(2)
+        Testing.Assert.IsTrue(d.Log.OnMenu != undefined)
+        d.Press("cancel")
+    }
+
+    [Test "branch and tag here, check out, delete (an unmerged branch asks again), tag push and delete, stash: each asks in the strip first, does it, and the view reads the repository again"]
+    undefined BranchesAndTags() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = GitRepoTests.History("repo-branches")
+        var server = IO.Path.Combine(home, "server.git")
+        GitFixture.RunIn(home, home, ["init", "-q", "--bare", server])
+        GitFixture.Run(home, ["remote", "add", "origin", server])
+        var w = GitFixture.Window("git-repo-branches", home)
+        var d = GitRepoTests.Open(w, 5)
+        var first = d.Log.Commits[4].Id
+        // a command asks first; No does nothing
+        d.Command("branchHere", first, "first")
+        Testing.Assert.IsTrue(d.Asking)
+        Testing.Assert.IsTrue(GitFixture.Has(d.AskText.Text, "New branch at first"), d.AskText.Text)
+        Testing.Assert.IsTrue(d.NameBox.Visible && !d.MessageBox.Visible)
+        d.CancelAsk()
+        Testing.Assert.IsFalse(d.Asking)
+        Testing.Assert.AreEqual("main\n", GitFixture.Run(home, ["branch", "--show-current"]))
+        // a name git does not take: the strip stays, the notice says why
+        d.Command("branchHere", first, "first")
+        d.NameBox.Text = "bad name"
+        d.Confirm()
+        Testing.Assert.IsTrue(d.Asking)
+        Testing.Assert.IsTrue(GitFixture.Has(d.NoticeText, "bad name"), d.NoticeText)
+        d.CancelAsk()
+        // a branch at the first commit: made and switched to
+        GitRepoTests.Do(w, d, "branchHere", first, "first", "old")
+        Testing.Assert.AreEqual("old\n", GitFixture.Run(home, ["branch", "--show-current"]))
+        Testing.Assert.AreEqual(first, GitRepoTests.Id(home, "old"))
+        Testing.Assert.IsTrue(GitFixture.Has(GitRepoTests.Refs(d), "* old"), GitRepoTests.Refs(d))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return GitFixture.Has(this.statusGit.Text, "git: old") }, 30000), w.statusGit.Text)
+        // a tag with a message is an annotated one; one without is a light one
+        GitRepoTests.Do(w, d, "tagHere", first, "first", "v1", "the first release")
+        Testing.Assert.AreEqual("tag\n", GitFixture.Run(home, ["cat-file", "-t", "v1"]))
+        Testing.Assert.IsTrue(GitFixture.Has(GitFixture.Run(home, ["tag", "-n", "--list", "v1"]), "the first release"))
+        GitRepoTests.Do(w, d, "tagHere", first, "first", "light")
+        Testing.Assert.AreEqual("commit\n", GitFixture.Run(home, ["cat-file", "-t", "light"]))
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return GitFixture.Has(GitRepoTests.Refs(this), "Tags (2)") }, 30000), GitRepoTests.Refs(d))
+        // the tag is pushed to the server (no question), and deleted here (no question)
+        var reads = d.Reads
+        d.Command("tagPush", "v1", "v1")
+        GitRepoTests.Reread(w, d, reads)
+        Testing.Assert.IsTrue(GitFixture.Has(GitFixture.Run(home, ["--git-dir=" + server, "tag"]), "v1"), "the tag on the server")
+        Testing.Assert.IsTrue(GitFixture.Has(d.NoticeText, I18n.Format("spark", "git.done.tagPush", "name", "v1")), d.NoticeText)
+        reads = d.Reads
+        d.Command("tagDelete", "light", "light")
+        GitRepoTests.Reread(w, d, reads)
+        Testing.Assert.IsFalse(GitFixture.Has(GitFixture.Run(home, ["tag"]), "light"))
+        // check out a commit: asks, then the head is detached and the status bar says so
+        var second = GitRepoTests.Id(home, "main~2")
+        GitRepoTests.Do(w, d, "checkout", second, "second")
+        Testing.Assert.AreEqual("", GitFixture.Run(home, ["branch", "--show-current"]).Trim())
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return GitFixture.Has(this.statusGit.Text, "detached") }, 30000), w.statusGit.Text)
+        // a branch is switched to without a question (a double click does it)
+        reads = d.Reads
+        d.Command("switch", "main", "main")
+        GitRepoTests.Reread(w, d, reads)
+        Testing.Assert.AreEqual("main\n", GitFixture.Run(home, ["branch", "--show-current"]))
+        // delete: a merged branch goes after the question; one with commits of its own asks again, and the second yes loses them
+        GitRepoTests.Do(w, d, "deleteBranch", "topic", "topic")
+        Testing.Assert.IsFalse(GitFixture.Has(GitFixture.Run(home, ["branch"]), "topic"))
+        GitFixture.Run(home, ["checkout", "-q", "-b", "lonely"])
+        IO.File.WriteAllText(IO.Path.Combine(home, "repo", "lonely.txt"), "x\n")
+        GitFixture.Run(home, ["add", "lonely.txt"])
+        GitFixture.Run(home, ["commit", "-q", "-m", "only here"])
+        GitFixture.Run(home, ["checkout", "-q", "main"])
+        reads = d.Reads
+        d.Reload()
+        GitRepoTests.Reread(w, d, reads)
+        d.Command("deleteBranch", "lonely", "lonely")
+        Testing.Assert.IsTrue(d.Asking)
+        d.Confirm()
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.Asking && this.AskPurpose == "forceDelete" }, 30000), "the second question: " + d.NoticeText)
+        Testing.Assert.IsTrue(GitFixture.Has(d.AskText.Text, "lonely"), d.AskText.Text)
+        Testing.Assert.IsTrue(GitFixture.Has(GitFixture.Run(home, ["branch"]), "lonely"))
+        reads = d.Reads
+        d.Confirm()
+        GitRepoTests.Reread(w, d, reads)
+        Testing.Assert.IsFalse(GitFixture.Has(GitFixture.Run(home, ["branch"]), "lonely"))
+        // stash: asks for a message, lists it; apply keeps it, drop asks first
+        IO.File.WriteAllText(IO.Path.Combine(home, "repo", "m.txt"), "changed\n")
+        w.GitWindow.RefreshNow()
+        GitRepoTests.Idle(w, d)
+        GitRepoTests.Do(w, d, "stash", "", "", "work in progress")
+        Testing.Assert.IsTrue(GitFixture.Has(GitFixture.Run(home, ["stash", "list"]), "work in progress"))
+        Testing.Assert.AreEqual("main\n", IO.File.ReadAllText(IO.Path.Combine(home, "repo", "m.txt")))
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return GitFixture.Has(GitRepoTests.Refs(this), "Stashes (1)|  stash@{0}") }, 30000), GitRepoTests.Refs(d))
+        reads = d.Reads
+        d.Command("stashApply", "stash@{0}", "stash@{0}")
+        GitRepoTests.Reread(w, d, reads)
+        Testing.Assert.AreEqual("changed\n", IO.File.ReadAllText(IO.Path.Combine(home, "repo", "m.txt")))
+        Testing.Assert.IsTrue(GitFixture.Has(GitFixture.Run(home, ["stash", "list"]), "stash@{0}"))
+        GitRepoTests.Do(w, d, "stashDrop", "stash@{0}", "stash@{0}")
+        Testing.Assert.AreEqual("", GitFixture.Run(home, ["stash", "list"]).Trim())
+        d.Press("cancel")
+    }
+
+    [Test "cherry-pick and revert make new commits on the current branch (a merge commit against its first parent); reset names the commits and the changes that are lost before it asks, hard throws them away"]
+    undefined PickRevertReset() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = GitRepoTests.History("repo-pick")
+        var dir = IO.Path.Combine(home, "repo")
+        GitFixture.Run(home, ["checkout", "-q", "-b", "pick", "main~2"])
+        var w = GitFixture.Window("git-repo-pick", home)
+        var d = GitRepoTests.Open(w, 2)
+        var topicWork = GitRepoTests.Id(home, "topic")
+        var first = GitRepoTests.Id(home, "main~3")
+        Testing.Assert.IsTrue(d.IndexOf(topicWork) >= 0, "the log has all branches")
+        // cherry-pick of the work of topic: its file comes, the commit is a new one
+        GitRepoTests.Do(w, d, "cherryPick", topicWork, "topic work")
+        Testing.Assert.AreEqual("topic\n", IO.File.ReadAllText(IO.Path.Combine(dir, "t.txt")))
+        Testing.Assert.AreEqual("topic work\nsecond\nfirst\n", GitRepoTests.Subjects(home, "pick"))
+        Testing.Assert.IsTrue(GitRepoTests.Id(home, "pick") != topicWork)
+        Testing.Assert.IsTrue(GitFixture.Has(d.NoticeText, I18n.Text("spark", "git.done.cherryPick")), d.NoticeText)
+        // revert of it: the file goes again, a commit says so
+        GitRepoTests.Do(w, d, "revert", GitRepoTests.Id(home, "pick"), "topic work")
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "t.txt")))
+        Testing.Assert.IsTrue(GitFixture.Has(GitRepoTests.Subjects(home, "pick"), "Revert \"topic work\""), GitRepoTests.Subjects(home, "pick"))
+        // a merge commit is taken against its first parent (git needs -m 1; the view gives it)
+        var mergeId = GitRepoTests.Id(home, "main")
+        GitRepoTests.Do(w, d, "cherryPick", mergeId, "merge topic")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "t.txt")))
+        // reset: the question says which commits leave the branch and which of them no other branch has
+        d.Command("resetSoft", first, "first")
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.Asking && this.AskPurpose == "reset" }, 30000), "the question: " + d.NoticeText)
+        var soft = d.AskText.Text
+        Testing.Assert.IsTrue(GitFixture.Has(soft, "Reset pick to first"), soft)
+        Testing.Assert.IsTrue(GitFixture.Has(soft, "4 commits leave the branch"), soft)
+        Testing.Assert.IsTrue(GitFixture.Has(soft, "Soft:"), soft)
+        Testing.Assert.IsFalse(GitFixture.Has(soft, "ALL uncommitted"), soft)
+        // (four leave: the merge pick, the revert, the pick and second; second is in main too, the others are in no other branch: 3 are lost)
+        Testing.Assert.IsTrue(GitFixture.Has(soft, "3 of them are in no other branch"), soft)
+        d.CancelAsk()
+        Testing.Assert.AreEqual(6, GitRepoTests.Subjects(home, "pick").Split("\n").Length)
+        // hard with an uncommitted change: it says so, and Yes loses everything
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(99)\n")
+        w.GitWindow.RefreshNow()
+        GitRepoTests.Idle(w, d)
+        d.Command("resetHard", first, "first")
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.Asking && this.AskPurpose == "reset" }, 30000), "the hard question: " + d.NoticeText)
+        var hard = d.AskText.Text
+        Testing.Assert.IsTrue(GitFixture.Has(hard, "Hard:"), hard)
+        Testing.Assert.IsTrue(GitFixture.Has(hard, "ALL uncommitted changes are lost"), hard)
+        Testing.Assert.IsTrue(GitFixture.Has(hard, "Uncommitted changes in 1 files are lost"), hard)
+        Testing.Assert.AreEqual(I18n.Text("spark", "git.repo.cmd.resetHard.yes"), d.AskYes.Text)
+        var reads = d.Reads
+        d.Confirm()
+        GitRepoTests.Reread(w, d, reads)
+        Testing.Assert.AreEqual(first, GitRepoTests.Id(home, "HEAD"))
+        Testing.Assert.AreEqual("print(1)\n", IO.File.ReadAllText(IO.Path.Combine(dir, "App", "main.fire")))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "t.txt")))
+        // mixed: the files stay, the staging goes
+        GitRepoTests.Do(w, d, "cherryPick", topicWork, "topic work")
+        d.Command("resetMixed", first, "first")
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.Asking && this.AskPurpose == "reset" }, 30000))
+        Testing.Assert.IsTrue(GitFixture.Has(d.AskText.Text, "Mixed:"), d.AskText.Text)
+        reads = d.Reads
+        d.Confirm()
+        GitRepoTests.Reread(w, d, reads)
+        Testing.Assert.AreEqual(first, GitRepoTests.Id(home, "HEAD"))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "t.txt")))
+        Testing.Assert.IsTrue(GitFixture.Has(GitFixture.Run(home, ["status", "--porcelain"]), "?? t.txt"))
+        d.Press("cancel")
+    }
+
+    [Test "a merge that stops at a conflict: the banner says so and offers Continue, Skip and Abort; Abort asks and puts everything back, Continue after the files were resolved makes the merge commit"]
+    undefined MergeConflict() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = GitRepoTests.History("repo-merge")
+        var dir = IO.Path.Combine(home, "repo")
+        var file = IO.Path.Combine(dir, "App", "main.fire")
+        GitFixture.Run(home, ["checkout", "-q", "-b", "left"])
+        IO.File.WriteAllText(file, "left\n")
+        GitFixture.Run(home, ["commit", "-q", "-am", "left side"])
+        GitFixture.Run(home, ["checkout", "-q", "-b", "right", "main"])
+        IO.File.WriteAllText(file, "right\n")
+        GitFixture.Run(home, ["commit", "-q", "-am", "right side"])
+        GitFixture.Run(home, ["checkout", "-q", "left"])
+        var w = GitFixture.Window("git-repo-merge", home)
+        var d = GitRepoTests.Open(w, 6)
+        Testing.Assert.IsFalse(d.Banner.Visible)
+        // merge right into left: the conflict stops it, the notice says what to do, the banner has the buttons
+        d.Command("merge", "right", "right")
+        Testing.Assert.IsTrue(GitFixture.Has(d.AskText.Text, "Merge right into left"), d.AskText.Text)
+        d.Confirm()
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.Banner.Visible }, 60000), "no banner: " + d.NoticeText + " " + w.GitWindow.NoticeText)
+        GitRepoTests.Idle(w, d)
+        Testing.Assert.AreEqual("merge", w.GitWindow.Operation)
+        Testing.Assert.IsTrue(GitFixture.Has(d.BannerText.Text, "The merge stopped"), d.BannerText.Text)
+        Testing.Assert.IsFalse(d.SkipButton.Visible, "a merge has nothing to skip")
+        Testing.Assert.IsTrue(GitFixture.Has(d.NoticeText, "marked in the Git panel"), d.NoticeText)
+        Testing.Assert.IsTrue(GitFixture.Has(IO.File.ReadAllText(file), "<<<<<<<"))
+        Testing.Assert.IsTrue(GitFixture.Has(w.statusGit.Text, "merge not finished"), w.statusGit.Text)
+        // a commit of the panel says that the merge is to be finished by Continue? (it commits the merge: the panel's own way); here: Abort asks first
+        d.Operate("abort")
+        Testing.Assert.IsTrue(d.Asking)
+        Testing.Assert.IsTrue(GitFixture.Has(d.AskText.Text, "Abort the merge"), d.AskText.Text)
+        d.CancelAsk()
+        Testing.Assert.IsTrue(d.Banner.Visible)
+        var reads = d.Reads
+        d.Operate("abort")
+        d.Confirm()
+        GitRepoTests.Reread(w, d, reads)
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return !this.Banner.Visible }, 30000), "the banner stays")
+        Testing.Assert.AreEqual("left\n", IO.File.ReadAllText(file))
+        Testing.Assert.AreEqual("", GitFixture.Run(home, ["status", "--porcelain"]).Trim())
+        // again; this time resolved by hand: Continue makes the merge commit
+        d.Command("merge", "right", "right")
+        d.Confirm()
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.Banner.Visible }, 60000), "no banner the second time")
+        GitRepoTests.Idle(w, d)
+        IO.File.WriteAllText(file, "both\n")
+        GitFixture.Run(home, ["add", "App/main.fire"])
+        reads = d.Reads
+        d.Operate("continue")
+        GitRepoTests.Reread(w, d, reads)
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return !this.Banner.Visible }, 30000), "the banner stays after Continue: " + d.NoticeText)
+        Testing.Assert.IsTrue(GitFixture.Has(GitRepoTests.Subjects(home, "left"), "Merge branch 'right' into left"), GitRepoTests.Subjects(home, "left"))
+        Testing.Assert.AreEqual("both\n", IO.File.ReadAllText(file))
+        Testing.Assert.AreEqual(2, GitFixture.Run(home, ["rev-list", "--parents", "-n", "1", "left"]).Trim().Split(" ").Length - 1)
+        d.Press("cancel")
+    }
+
+    [Test "a rebase that stops at a conflict says the step; Skip leaves the commit out and finishes, Abort asks and brings the branch back as it was"]
+    undefined RebaseConflict() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = GitRepoTests.History("repo-rebase")
+        var dir = IO.Path.Combine(home, "repo")
+        var file = IO.Path.Combine(dir, "App", "main.fire")
+        GitFixture.Run(home, ["checkout", "-q", "-b", "base2"])
+        IO.File.WriteAllText(file, "base2\n")
+        GitFixture.Run(home, ["commit", "-q", "-am", "base side"])
+        GitFixture.Run(home, ["checkout", "-q", "-b", "mine", "main"])
+        IO.File.WriteAllText(file, "mine\n")
+        GitFixture.Run(home, ["commit", "-q", "-am", "mine one"])
+        IO.File.WriteAllText(IO.Path.Combine(dir, "mine.txt"), "mine\n")
+        GitFixture.Run(home, ["add", "mine.txt"])
+        GitFixture.Run(home, ["commit", "-q", "-m", "mine two"])
+        var before = GitRepoTests.Id(home, "mine")
+        var w = GitFixture.Window("git-repo-rebase", home)
+        var d = GitRepoTests.Open(w, 7)
+        d.Command("rebase", "base2", "base2")
+        Testing.Assert.IsTrue(GitFixture.Has(d.AskText.Text, "Rebase mine onto base2"), d.AskText.Text)
+        Testing.Assert.IsTrue(GitFixture.Has(d.AskText.Text, "new ids"), d.AskText.Text)
+        d.Confirm()
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.Banner.Visible }, 60000), "no banner: " + d.NoticeText + " " + w.GitWindow.NoticeText)
+        GitRepoTests.Idle(w, d)
+        Testing.Assert.AreEqual("rebase", w.GitWindow.Operation)
+        Testing.Assert.AreEqual(1, w.GitWindow.OperationStep)
+        Testing.Assert.AreEqual(2, w.GitWindow.OperationSteps)
+        Testing.Assert.IsTrue(GitFixture.Has(d.BannerText.Text, "step 1 of 2"), d.BannerText.Text)
+        Testing.Assert.IsTrue(d.SkipButton.Visible)
+        // the panel does not commit in the middle of a rebase: it says to use the view
+        w.GitWindow.Message.Text = "by hand"
+        w.GitWindow.Commit(false)
+        Testing.Assert.AreEqual(I18n.Text("spark", "git.rebaseOpen"), w.GitWindow.NoticeText)
+        // Abort: asks, and the branch is as it was
+        d.Operate("abort")
+        Testing.Assert.IsTrue(GitFixture.Has(d.AskText.Text, "Abort the rebase"), d.AskText.Text)
+        var reads = d.Reads
+        d.Confirm()
+        GitRepoTests.Reread(w, d, reads)
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return !this.Banner.Visible }, 30000))
+        Testing.Assert.AreEqual(before, GitRepoTests.Id(home, "mine"))
+        Testing.Assert.AreEqual("mine\n", IO.File.ReadAllText(file))
+        // again, and Skip: the first commit is left out, the second goes on top of base2
+        d.Command("rebase", "base2", "base2")
+        d.Confirm()
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.Banner.Visible }, 60000), "no banner the second time")
+        GitRepoTests.Idle(w, d)
+        reads = d.Reads
+        d.Operate("skip")
+        GitRepoTests.Reread(w, d, reads)
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return !this.Banner.Visible }, 30000), "the banner stays after Skip: " + d.NoticeText)
+        Testing.Assert.AreEqual("mine two\nbase side\n", GitFixture.Run(home, ["log", "--format=%s", "mine", "^main"]))
+        Testing.Assert.AreEqual("base2\n", IO.File.ReadAllText(file))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "mine.txt")))
+        d.Press("cancel")
+    }
+}

@@ -383,6 +383,10 @@ namespace SparkApp {
         public override undefined GitFileChanges(any sender) { this.GitWindow.FileChanges() }
         public override undefined GitFileDiscard(any sender) { this.GitWindow.FileDiscard() }
         public override undefined GitBranches(any sender) { this.GitWindow.Branches() }
+        public override undefined GitRepository(any sender) { this.GitWindow.OpenRepository() }
+        public override undefined GitIdentity(any sender) { this.GitWindow.AskIdentity(false) }
+        // Git > Show File States in the Explorer (the letters of the changed files and the stars of their folders)
+        public override undefined GitMarks(any sender) { this.Explorer.SetShowGitMarks(this.menuGitMarks.IsChecked) }
         public override undefined GitShowPanel(any sender) { this.ShowGitPanel() }
         public override undefined GitRefresh(any sender) { this.GitWindow.RefreshNow() }
         // View > Git (shows and hides the panel)

@@ -395,7 +395,13 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   *History of This File...* list the commits (newest first) with what the selected one changed; *Server Address...* sets `origin`; *Create Repository...* runs `git init` with a `.gitignore` for what a
   build writes. Unsaved documents are saved before a commit, a discard or a switch; after a pull, a switch, a discard or a stash the Explorer reads the project again. The state is read again after
   every command, after a save and now and then while the panel is shown. The service layer is `Spark.Services.IGit` with the backend `GitCli` (`72_git.fire`): the panel only knows the interface and
-  `GitResult`, so another backend (libgit2) can replace the CLI later. The Repository view (commit graph, rebase, merge, cherry-pick, reset) and the file letters in the Explorer are not ported yet.
+  `GitResult`, so another backend (libgit2) can replace the CLI later.
+  Around the panel ([git](git.md#spark-in-fire)): the buttons of a row (the pointer on a file: **+** stage, back arrow unstage, curved arrow discard), **Ctrl+Enter** in the message commits, a commit that fails for want
+  of a name opens the **Commit Identity** dialog (also *Git > Commit Identity...*; `git config`, for the repository or `--global`), the **Explorer** shows a coloured letter behind a changed file and a `*` on the
+  folders that hold changes (*Git > File States in the Explorer*, one `git status` for all rows), the **status bar** shows `git: main  2 to push, 1 to pull  3 changed` (a click opens the Repository view), and
+  **Git > Repository** opens the **Repository view**: the commits of all branches as a graph with lanes, the branches, servers' branches, tags and stashes, the files and changes of a commit, filters by text, author and
+  path, and in the context menus *Check out*, *New branch / tag here*, *Cherry-pick*, *Revert*, *Merge*, *Rebase*, *Reset* (soft, mixed, hard: the question names the commits and the changes that are lost), delete,
+  *Push tag*, the stashes; a merge, rebase, cherry-pick or revert that stops shows a banner with *Continue*, *Skip* and *Abort*. Staging single lines is not ported.
 - **Help > About spark...**: the picture, the version (`Spark.Services.AboutInfo.Version`, the `MyAppVersion` of `setup-fire.iss`; a test keeps them the same), the copyright and the system, the works spark
   is built with (libschrift, pcface, Material Design Icons, Raven, Falstad: authors, license, address) and the license texts (`tools/spark/app/Assets/licenses`); *Copy Info* puts version and system on the clipboard.
 

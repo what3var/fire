@@ -13,7 +13,14 @@ class GitFixture {
 
     public static string Home(string name) { return IO.Path.Combine(IO.Path.GetTempPath(), "spark-git-panel-" + name) }
 
+    // A date for every commit the fixture makes ("" the time now): a picture of commits with their ids needs the same ids at every run.
+    public static string Date = ""
+
     public static undefined Env(Dictionary<string, string> v, string home) {
+        if (GitFixture.Date != "") {
+            v["GIT_AUTHOR_DATE"] = GitFixture.Date
+            v["GIT_COMMITTER_DATE"] = GitFixture.Date
+        }
         v["GIT_CONFIG_GLOBAL"] = IO.Path.Combine(home, "gitconfig")
         v["GIT_CONFIG_NOSYSTEM"] = "1"
         v["GIT_AUTHOR_NAME"] = "Test"
@@ -459,7 +466,7 @@ class GitPanelTests {
         Testing.Assert.IsTrue(GitFixture.Has(text, "never asks for a password"), text)
         Testing.Assert.IsTrue(GitFixture.Has(text, "could not read Username"), text)
         r.ErrorKind = "identity"
-        Testing.Assert.IsTrue(GitFixture.Has(w.GitWindow.Describe(r), "git config --global user.name"))
+        Testing.Assert.IsTrue(GitFixture.Has(w.GitWindow.Describe(r), "Git > Commit Identity"))
         r.ErrorKind = "conflict"
         Testing.Assert.IsTrue(GitFixture.Has(w.GitWindow.Describe(r), "marked in the Git panel"))
         r.ErrorKind = "nogit"
@@ -469,7 +476,7 @@ class GitPanelTests {
         // every text of the panel is there in all six languages (no key shown as itself)
         foreach (c in ["en", "de", "fr", "es", "pl", "ru"]) {
             I18n.Culture = c
-            foreach (key in ["git.message", "git.commit", "git.err.credentials", "git.err.identity", "git.err.conflict", "git.err.dirty", "git.err.nothing", "git.err.noremote", "git.err.noupstream", "git.err.rejected", "git.err.nogit", "git.err.notrepo", "git.err.nocommits", "git.err.other", "git.done.commit", "git.done.stashDrop", "git.section.staged", "git.branches.title", "git.history.title", "git.server.prompt", "panel.git"]) {
+            foreach (key in ["git.message", "git.commit", "git.err.credentials", "git.err.identity", "git.err.conflict", "git.err.dirty", "git.err.nothing", "git.err.noremote", "git.err.noupstream", "git.err.rejected", "git.err.nogit", "git.err.notrepo", "git.err.nocommits", "git.err.other", "git.done.commit", "git.done.stashDrop", "git.section.staged", "git.branches.title", "git.history.title", "git.server.prompt", "panel.git", "git.message.tip", "git.identity.title", "git.identity.prompt", "git.identity.badEmail", "git.done.merge", "git.done.tagPush", "git.repo.title", "git.repo.more", "git.repo.op.stopped", "git.repo.ask.reset.hard", "git.repo.ask.resetLost", "git.repo.cmd.cherryPick.tip", "git.repo.cmd.resetHard.yes", "git.repo.filter.text.tip", "status.git", "status.git.tip", "status.gitChanges", "menu.git.repository.tip", "menu.git.identity", "menu.git.identity.tip", "menu.git.marks", "menu.git.marks.tip"]) {
                 var s = I18n.Text("spark", key)
                 Testing.Assert.IsTrue(s != "" && s != key, c + " " + key)
             }

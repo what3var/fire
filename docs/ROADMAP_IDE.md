@@ -1730,10 +1730,37 @@ Je Frage die Möglichkeiten und die Empfehlung dieses Plans.
 * **Fenster** (`Git.fire`): Zweig mit Abstand zum Server, Nachricht, *Commit* / *Commit & Push*, die Listen Bereitgestellt / Änderungen / Nicht verfolgt / Stashes (Buchstabe und Farbe je Zeile), Symbolleiste
   und Kontextmenü, der Diff als schreibgeschütztes Dokument mit `.diff`-Titel und eigener Färbung (`DiffLanguage`), die Dialoge *Zweige* (wechseln, anlegen, löschen) und *Verlauf*. Eingebaut wie Todo und Tests (nicht über
   `spark.api`: es braucht den Rahmen - Speichern, Explorer neu lesen, Dialoge, Menü).
-* **Nicht ported:** die Repository-Ansicht (Graph, Rebase, Merge, Cherry-pick, Revert, Reset, Tags; die Zeile *Repository* bleibt NotYet), die Buchstaben im Explorer, der Zweig in der Statuszeile, ein Dialog für Name und
-  Adresse des Commits (die Meldung nennt die zwei Befehle), einzelne Zeilen bereitstellen, Strg+Eingabe im Nachrichtenfeld (`UI.TextArea` hat keinen Tastenhaken).
+* **Nicht ported:** (später geschlossen, siehe "Stand F5: Git-Repository-Ansicht") die Repository-Ansicht, die Buchstaben im Explorer, der Zweig in der Statuszeile, ein Dialog für Name und
+  Adresse des Commits, Strg+Eingabe im Nachrichtenfeld; weiter später: einzelne Zeilen bereitstellen.
 * Tests: `GitTests` (6, Dienst: Parser, echte Repositories in einem temporären Ordner, ein Ordner als Server, kein git), `GitPanelTests` (9: Menü und Tooltips, kein Repository, Bereitstellen, Commit, Verwerfen und Diff, Zweige,
   Server mit Push/Pull/Fetch, Meldungen in sechs Sprachen, Stash, Bild `git-panel`), `MenuTipTests`. Ohne `git` werden die Tests mit Repository übersprungen.
+
+#### Stand F5: Git-Repository-Ansicht (14.12.2026)
+
+Der Auftrag des Nutzers schließt die Lücken des Git-Fensters (Entscheidungen des Nutzers: alles über dieselbe Schnittstelle `IGit` und das Programm `git`; Aufträge als `Job`; Texte in sechs Sprachen mit Tooltips).
+Format und Bedienung stehen in [git.md](tools/git.md#spark-in-fire) und [spark.md](tools/spark.md).
+
+* **Dienst** (`72_git.fire`): `IGit` kennt jetzt `Graph` (Log aller Zweige, Server-Zweige und Tags, in Seiten, mit Filter nach Text, Autor, Pfad), `Range`, `Tags`, `CommitFiles`, `CommitDiff`, `Describe`,
+  `CreateBranchAt`, `CreateTag` / `DeleteTag` / `PushTag`, `CherryPick`, `Revert` (bei einem Merge-Commit mit dem ersten Elternteil), `Reset` (soft, mixed, hard), `Merge`, `Rebase`,
+  `Continue` / `Skip` / `Abort`, `ForceDeleteBranch`, `SetIdentity` / `ReadIdentity`; `GitGraphLayout` ist die Spurenverteilung der C#-Ansicht (Port, seitenweise); `GitMarks` macht aus einem Status den
+  Buchstaben je Datei und den stärksten je Ordner; `GitErrors` kennt die Meldungen für Identität, Konflikt und schmutzigen Baum; `GitStatus` kennt den Schritt eines Rebase. `GIT_EDITOR=true`, damit git nie
+  einen Editor öffnet.
+* **Repository-Ansicht** (`GitRepository.fire`, *Git > Repository*, Klick in der Statuszeile): ein Fenster für sich (`OwnWindow`, die Dienste laufen im Tick weiter) mit Zweigen, Server-Zweigen, Tags und
+  Stashes links, dem Graphen in der Mitte (`GitLogList`: Spuren, Ring für einen Merge, Chips für Namen, Spalten für Id, Datum, Autor; Seiten zu 300) und Kopf, Dateien und Änderungen des Commits rechts; Filter
+  mit Enter. Befehle im Kontextmenü (Checkout, Zweig / Tag hier, Cherry-pick, Revert, Merge, Rebase, Reset, Löschen, Tag pushen, Stash). **Jeder Befehl fragt zuerst in einer Leiste unter der Werkzeugleiste**
+  (`ShowDialog` hält nur einen Dialog), und die Frage nennt, was verloren geht: bei *Reset* die Commits, die den Zweig verlassen, und wie viele davon in keinem anderen Zweig, Tag oder Server-Zweig sind, bei *Hard*
+  die Dateien mit nicht committeten Änderungen; ein nicht gemergter Zweig wird erst nach einer zweiten Frage gelöscht. Ein Merge, Rebase, Cherry-pick oder Revert mit Konflikt zeigt ein **Banner** (Schritt
+  n von m) mit *Fortsetzen*, *Überspringen*, *Abbrechen*; das Git-Fenster verweigert den Commit während eines Rebase.
+* **Explorer-Buchstaben** (`Explorer.fire`, Einstellung `spark.explorerGitMarks`, *Git > Dateizustände im Explorer*): `M` `A` `D` `R` `U` `!` hinter dem Namen in Farbe, ein `*` an Ordnern, Projekten und der
+  Solution; ein `git status --porcelain=v2` für alle Zeilen (kein Prozess je Datei), nach einer Ruhepause gelesen, neu gezeichnet nur wenn sich die Signatur ändert; aus ohne Repository oder git.
+  **Statuszeile**: `git: main  2 to push, 1 to pull  3 changed`. **Tasten an den Zeilen** des Git-Fensters (+, Pfeil zurück, Pfeil rund: bereitstellen, herausnehmen, verwerfen mit Rückfrage; Hover, Tooltip).
+* **Identitäts-Dialog** (*Git > Identität für Commits*, öffnet sich von selbst, wenn ein Commit an der Identität scheitert; der Commit wird nach dem Speichern wiederholt): `user.name` / `user.email` mit `git config`
+  für das Repository oder `--global`. **Strg+Eingabe** im Nachrichtenfeld: `UI.TextArea.OnKey` (neuer allgemeiner Tastenhaken im Package `ui`, [controls.md](ui/controls.md); Entscheidung des Nutzers), Test
+  `TextAreaRepaintTests.OnKeyHook`.
+* **Nicht ported / offen:** einzelne Zeilen bereitstellen (später); die Ansicht ist ein eigenes Fenster, kein Reiter des Dokumentbereichs; ein Wechsel mit nicht committeten Änderungen zeigt die Weigerung von git
+  (kein Stash-und-mitnehmen); Tags werden nur nach `origin` gepusht; ein interaktiver Rebase und ein erzwungener Push fehlen; Windows und macOS ungeprüft.
+* Tests: `GitTests` (11: Parser, Spuren, Tags, Cherry-pick, Revert, Reset, Merge und Rebase mit Konflikt, Identität, Marks), `GitExtrasTests` (5), `GitRepoTests` (6, Bild `git-repository`), `GitPanelTests` (9; das
+  Bild `git-panel` zeigt jetzt die Statuszeile), `TextAreaRepaintTests.OnKeyHook`. Ohne `git` werden die Tests mit Repository übersprungen.
 
 #### Stand F5: Test Explorer (13.12.2026)
 

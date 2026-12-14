@@ -1,0 +1,1041 @@
+#import "ui"
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // A row of the left side of the Repository view (the Value of a node of its tree): a heading ("section"), a local branch ("branch"), a branch of a server ("remote"),
+    // a tag ("tag") or a stash ("stash"). It holds copies of what git said (the answers of the client live only until the next one).
+    class RepoRef {
+        public string Kind = ""
+        public string Name = ""
+        // the commit it points at (a short id for a branch, the whole one for a tag), "" for a stash
+        public string Commit = ""
+        public bool Current = false
+        public string Info = ""
+        construct(string kind = "", string name = "", string commit = "") {
+            this.Kind = kind
+            this.Name = name
+            this.Commit = commit
+        }
+
+        public string Key { get { return this.Kind + ":" + this.Name } }
+
+        public RepoRef Copy() {
+            var n = new RepoRef(this.Kind, this.Name, this.Commit)
+            n.Current = this.Current
+            n.Info = this.Info
+            return n
+        }
+    }
+
+    // The log of the Repository view: a UI.ListBox that draws its rows itself - the lanes of the graph (a dot for a commit, a ring for a merge, the commit you are on with a
+    // bright ring), the names of the branches (blue, the current one with a star), the servers' branches (orange) and the tags (yellow) at their commits, the message, and
+    // the id, the date and the author at the right. The last row, while there are more commits, only says so: selecting it reads the next page.
+    class GitLogList : UI.ListBox {
+        public List<Spark.Services.GitCommit> Commits
+        // the lanes of the rows (the dialog's, same order as Commits); not shown while a filter is on
+        public Spark.Services.GitGraphLayout Layout = undefined
+        public bool ShowGraph = true
+        public defined int MaxLanes = 1
+        public string HeadId = ""
+        // the names of the servers' branches ("origin/main"): their chips are orange
+        public List<string> Remotes
+        // the last row reads the next page when it is chosen
+        public bool More = false
+        // OnMenu(index, holder): the commands of the right click on the commit `index`
+        public lambda<int, UI.MenuItem> OnMenu
+
+        construct() : base(0, 0, -1, -1) {
+            this.Commits = new List<Spark.Services.GitCommit>(Owns.Values)
+            this.Remotes = new List<string>()
+        }
+
+        public override defined int RowHeight(UI.Root root) { return UI.M.Max(base.RowHeight(root), 24) }
+
+        public static defined int LaneWidth() { return 14 }
+
+        public static defined int ColorOf(defined int index) {
+            var palette = [0x4FA8E0, 0x7FD97F, 0xF0A040, 0xB78CF0, 0xE86A6A, 0x40C8C8, 0xE0D050, 0xE070B8]
+            return palette[index % 8]
+        }
+
+        public defined int GraphWidth() {
+            if (!this.ShowGraph || this.Layout == undefined) { return 6 }
+            return 10 + UI.M.Min(this.MaxLanes, 12) * GitLogList.LaneWidth() + 4
+        }
+
+        defined int LaneX(defined int x, defined int lane) { return x + 10 + UI.M.Min(lane, 12) * GitLogList.LaneWidth() }
+
+        // The lines of a row: the lower halves of the lines that come from the row above, the upper halves of those that go on to the row below, and the dot.
+        undefined DrawLanes(UI.Root root, Spark.Services.GitGraphRow row, defined int x, defined int y, defined int h, bool head) {
+            var r = root.Renderer
+            var mid = y + h / 2
+            foreach (e in row.Up) {
+                var pen = new Pen(UI.Theme.FromRgb(GitLogList.ColorOf(e.Color)), 2)
+                var x1 = this.LaneX(x, e.From)
+                var x2 = this.LaneX(x, e.To)
+                r.DrawLine((x1 + x2) / 2, y, x2, mid, pen)
+            }
+            foreach (e in row.Down) {
+                var pen = new Pen(UI.Theme.FromRgb(GitLogList.ColorOf(e.Color)), 2)
+                var x1 = this.LaneX(x, e.From)
+                var x2 = this.LaneX(x, e.To)
+                r.DrawLine(x1, mid, (x1 + x2) / 2, y + h, pen)
+            }
+            var cx = this.LaneX(x, row.Lane)
+            var color = UI.Theme.FromRgb(GitLogList.ColorOf(row.Color))
+            if (row.IsMerge) {
+                // a ring: the colour of the line round the ground of the list
+                r.FillCircle(cx, mid, 5, new SolidBrush(color))
+                r.FillCircle(cx, mid, 3, root.Theme.InputBack)
+            } else {
+                r.FillCircle(cx, mid, 4, new SolidBrush(color))
+            }
+            if (head) { r.DrawCircle(cx, mid, 7, new Pen(UI.Theme.FromRgb(0xFFFFFF), 2)) }
+        }
+
+        // The names at a commit as chips; returns where the text of the message may begin.
+        defined int DrawChips(UI.Root root, Spark.Services.GitCommit c, defined int x, defined int y, defined int h, defined int limit) {
+            var px = x
+            foreach (n in c.RefNames()) {
+                var label = n
+                var rgb = 0x3A7BD5
+                if (n.StartsWith("tag: ")) {
+                    label = n.Substring(5)
+                    rgb = 0xB89418
+                } else if (n.StartsWith("HEAD -> ")) {
+                    label = "* " + n.Substring(8)
+                    rgb = 0x2F66B8
+                } else if (n == "HEAD") {
+                    rgb = 0x707070
+                } else if (n.Contains(" -> ")) {
+                    continue
+                } else if (this.Remotes.Contains(n)) {
+                    rgb = 0xC8601A
+                }
+                var cw = this.TextWidth(root, label) + 12
+                if (px + cw > limit) { break }
+                root.Box(px, y + 3, cw, h - 6, new SolidBrush(UI.Theme.FromRgb(rgb)), undefined, 3)
+                this.DrawString(root, px + 6, y + (h - this.TextHeight(root)) / 2, label, new SolidBrush(UI.Theme.FromRgb(0xFFFFFF)))
+                px = px + cw + 4
+            }
+            return px
+        }
+
+        public override undefined DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
+            var theme = root.Theme
+            var ty = y + (h - this.TextHeight(root)) / 2
+            if (index >= this.Commits.Count) {
+                this.DrawString(root, x + 8, ty, I18n.Text("spark", "git.repo.more"), theme.TextDisabled)
+                return
+            }
+            var c = this.Commits[index]
+            if (this.ShowGraph && this.Layout != undefined && index < this.Layout.Rows.Count) { this.DrawLanes(root, this.Layout.Rows[index], x, y, h, c.Id == this.HeadId) }
+            var left = x + this.GraphWidth()
+            // the columns at the right: id, date, author
+            var authorW = 110
+            var dateW = this.TextWidth(root, "2026-12-14") + 12
+            var idW = this.TextWidth(root, "0123456") + 12
+            var edge = x + w - 6
+            var columns = authorW + dateW + idW + 8
+            var limit = edge - columns
+            if (limit < left + 80) {
+                columns = 0
+                limit = edge
+            }
+            if (columns > 0) {
+                var dim = theme.TextDisabled
+                root.PushClip(edge - idW, y, idW, h)
+                this.DrawString(root, edge - idW, ty, c.Short, dim)
+                root.PopClip()
+                root.PushClip(edge - idW - dateW, y, dateW, h)
+                this.DrawString(root, edge - idW - dateW, ty, c.Date, dim)
+                root.PopClip()
+                root.PushClip(edge - idW - dateW - authorW, y, authorW - 4, h)
+                this.DrawString(root, edge - idW - dateW - authorW, ty, c.Author, dim)
+                root.PopClip()
+                limit = edge - columns
+            }
+            var px = this.DrawChips(root, c, left, y, h, limit)
+            root.PushClip(px, y, UI.M.Max(0, limit - px), h)
+            this.DrawString(root, px, ty, c.Subject, textColor)
+            root.PopClip()
+        }
+
+        // A right click chooses the commit under the pointer and asks for the menu.
+        public override List<UI.MenuItem> BuiltInMenu(UI.Root root) {
+            var at = this.RowAt(root, root.MouseX, root.MouseY)
+            if (at < 0 || at >= this.Commits.Count) { return undefined }
+            this.Select(at)
+            var f = Handler.Live(this.OnMenu)
+            if (f == undefined) { return undefined }
+            var holder = new UI.MenuItem("")
+            f(at, holder)
+            if (holder.Items.Count == 0) { return undefined }
+            return this.KeepMenu(holder)
+        }
+    }
+
+    // The Repository view (Git > Repository, the branch in the status bar; docs/tools/git.md): a window of its own with the references on the left (the branches, the
+    // servers' branches, the tags, the stashes), the commits of all of them as a graph in the middle (read in pages of 300; filtered by text, author, path) and the selected
+    // commit on the right: its header, the files it changed and the changes of the file you pick. The commands - check out, branch and tag here, cherry-pick, revert, merge,
+    // rebase, reset (soft, mixed, hard), delete, push a tag, the stashes - are in the context menus; each asks first, in a strip under the toolbar (not in a dialog of its own:
+    // there is only one dialog at a time), and says what is lost where something is. A merge, rebase, cherry-pick or revert that stops at conflicts shows a banner with
+    // Continue, Skip and Abort. Everything goes through the Git of the services (jobs), the answers come to Read; after every command the view reads the repository again.
+    class GitRepositoryDialog : SparkDialog {
+        public GitLogList Log
+        public UI.TreeView Refs
+        public UI.TextBox FilterText
+        public UI.TextBox FilterAuthor
+        public UI.TextBox FilterPath
+        public UI.Label Info
+        public UI.Label Notice
+        public UI.DockPanel Banner
+        public UI.Label BannerText
+        public UI.Button ContinueButton
+        public UI.Button SkipButton
+        public UI.Button AbortButton
+        public UI.DockPanel AskStrip
+        public UI.Label AskText
+        public UI.TextBox NameBox
+        public UI.TextBox MessageBox
+        public UI.Button AskYes
+        public UI.Button AskNo
+        public UI.TextArea Details
+        public UI.ListBox Files
+        public UI.TextArea DiffText
+        public Spark.Services.GitGraphLayout Layout
+        // the references as last read (copies)
+        List<RepoRef> locals
+        List<RepoRef> remotes
+        List<RepoRef> tagRefs
+        List<RepoRef> stashRefs
+        // the commit that is shown on the right and its files (copies)
+        public string SelectedId = ""
+        public List<string> FilePaths
+        // where the next page of the log starts, whether there is one, the page that was asked for
+        public defined int NextSkip = 0
+        public bool HasMore = false
+        defined int expectSkip = 0
+        // the filter as it was applied, and the cycles since it changed
+        string appliedText = ""
+        string appliedAuthor = ""
+        string appliedPath = ""
+        defined int idle = 0
+        // what the question strip waits for
+        public string AskPurpose = ""
+        string askTarget = ""
+        string askLabel = ""
+        string askMode = ""
+        bool askNeedsName = false
+        // the preview of a reset: the commits that leave the branch, those no other branch or tag has, how many
+        string resetTarget = ""
+        string resetLabel = ""
+        string resetMode = ""
+        defined int lostCount = 0
+        string lostList = ""
+        // sections of the references that were closed
+        List<string> closedSections
+        // how many times the log was read (the tests)
+        public defined int Reads = 0
+        public string NoticeText = ""
+
+        construct(Workbench bench) : base(bench, I18n.Text("spark", "git.repo.title"), 1180, 770) {
+            this.OwnWindow = true
+            this.DefaultResult = "cancel"
+            this.locals = new List<RepoRef>(Owns.Values)
+            this.remotes = new List<RepoRef>(Owns.Values)
+            this.tagRefs = new List<RepoRef>(Owns.Values)
+            this.stashRefs = new List<RepoRef>(Owns.Values)
+            this.FilePaths = new List<string>()
+            this.closedSections = new List<string>()
+            this.Layout = new Spark.Services.GitGraphLayout()
+            var page = new UI.DockPanel(0, 0, -1, 654)
+
+            // the toolbar: the commands of the servers, and the filter
+            var bar = new UI.StackPanel(0, 0, -1, 30, true, 6, 0)
+            bar.Dock = UI.Dock.Top
+            bar.Add(this.ToolButton("fetch", func () on this => { this.Bench.GitWindow.Fetch() }))
+            bar.Add(this.ToolButton("pull", func () on this => { this.Bench.GitWindow.Pull() }))
+            bar.Add(this.ToolButton("push", func () on this => { this.Bench.GitWindow.Push() }))
+            bar.Add(this.ToolButton("stash", func () on this => { this.Command("stash", "", "") }))
+            bar.Add(this.ToolButton("refresh", func () on this => { this.Reload() }))
+            this.FilterText = this.FilterBox("text", 190)
+            this.FilterAuthor = this.FilterBox("author", 120)
+            this.FilterPath = this.FilterBox("path", 170)
+            bar.Add(this.FilterText)
+            bar.Add(this.FilterAuthor)
+            bar.Add(this.FilterPath)
+            this.Info = new UI.Label("")
+            this.Info.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.Info.VerticalAlign = UI.VAlign.Center
+            bar.Add(this.Info)
+            page.Add(bar)
+
+            // the banner of an operation that is not finished
+            this.Banner = new UI.DockPanel(0, 0, -1, 44)
+            this.Banner.Dock = UI.Dock.Top
+            this.Banner.Margin = new UI.Thickness(0, 4, 0, 0)
+            this.Banner.Visible = false
+            this.AbortButton = this.BannerButton("abort", "abort")
+            this.SkipButton = this.BannerButton("skip", "skip")
+            this.ContinueButton = this.BannerButton("continue", "continue")
+            this.BannerText = new UI.Label("")
+            this.BannerText.WordWrap = true
+            this.BannerText.Color = new SolidBrush(UI.Theme.FromRgb(0xE86A6A))
+            this.Banner.Add(this.AbortButton)
+            this.Banner.Add(this.SkipButton)
+            this.Banner.Add(this.ContinueButton)
+            this.Banner.Add(this.BannerText)
+            page.Add(this.Banner)
+
+            // the question of a command that asks first
+            this.AskStrip = new UI.DockPanel(0, 0, -1, 84)
+            this.AskStrip.Dock = UI.Dock.Top
+            this.AskStrip.Margin = new UI.Thickness(0, 4, 0, 0)
+            this.AskStrip.Visible = false
+            var answer = new UI.StackPanel(0, 0, -1, 30, true, 6, 0)
+            answer.Dock = UI.Dock.Bottom
+            this.NameBox = new UI.TextBox("", 0, 0, 240, 28)
+            this.NameBox.ToolTip = I18n.Text("spark", "git.repo.ask.name.tip")
+            this.MessageBox = new UI.TextBox("", 0, 0, 380, 28)
+            this.MessageBox.ToolTip = I18n.Text("spark", "git.repo.ask.message.tip")
+            this.AskNo = new UI.Button(I18n.Text("spark", "dialog.cancel"), 0, 0, 100, 28)
+            this.AskNo.OnClick = func () on this => { this.CancelAsk() }
+            this.AskYes = new UI.Button("", 0, 0, 220, 28)
+            this.AskYes.OnClick = func () on this => { this.Confirm() }
+            answer.Add(this.NameBox)
+            answer.Add(this.MessageBox)
+            answer.Add(this.AskNo)
+            answer.Add(this.AskYes)
+            this.AskStrip.Add(answer)
+            this.AskText = new UI.Label("")
+            this.AskText.WordWrap = true
+            this.AskStrip.Add(this.AskText)
+            page.Add(this.AskStrip)
+
+            this.Notice = new UI.Label("")
+            this.Notice.Dock = UI.Dock.Top
+            this.Notice.Margin = new UI.Thickness(2, 3, 2, 3)
+            this.Notice.WordWrap = true
+            this.Notice.Visible = false
+            page.Add(this.Notice)
+
+            // the references on the left
+            this.Refs = new UI.TreeView(0, 0, 240, -1)
+            this.Refs.Dock = UI.Dock.Left
+            this.Refs.OnSelect = func () on this => { this.RefSelected() }
+            this.Refs.OnActivate = func () on this => { this.RefActivated() }
+            this.Refs.OnContextMenu = func (UI.TreeNode node, UI.MenuItem holder) on this => { this.RefMenu(node, holder) }
+            page.Add(this.Refs)
+
+            // the commit on the right
+            var right = new UI.DockPanel(0, 0, 400, -1)
+            right.Dock = UI.Dock.Right
+            this.Details = new UI.TextArea("", 0, 0, -1, 150)
+            this.Details.ReadOnly = true
+            this.Details.Dock = UI.Dock.Top
+            right.Add(this.Details)
+            this.Files = new UI.ListBox(0, 0, -1, 130)
+            this.Files.Dock = UI.Dock.Top
+            this.Files.OnSelect = func () on this => { this.FileSelected() }
+            right.Add(this.Files)
+            this.DiffText = new UI.TextArea("", 0, 0, -1, -1)
+            this.DiffText.ReadOnly = true
+            right.Add(this.DiffText)
+            page.Add(right)
+
+            // the commits in the middle (what is left)
+            this.Log = new GitLogList()
+            this.Log.Layout = this.Layout
+            this.Log.OnSelect = func () on this => { this.CommitSelected() }
+            this.Log.OnMenu = func (int index, UI.MenuItem holder) on this => { this.CommitMenu(index, holder) }
+            page.Add(this.Log)
+            this.AddElement(page)
+            this.AddButton(I18n.Text("spark", "git.close"), "cancel")
+        }
+
+        static string T(string key) { return I18n.Text("spark", key) }
+
+        UI.Button ToolButton(string id, lambda action) {
+            var b = new UI.Button(SparkApp.GitRepositoryDialog.T("git.repo.tool." + id), 0, 0, 96, 28)
+            b.ToolTip = SparkApp.GitRepositoryDialog.T("git.repo.tool." + id + ".tip")
+            b.OnClick = take action
+            return b
+        }
+
+        UI.TextBox FilterBox(string id, defined int width) {
+            var box = new UI.TextBox("", 0, 0, width, 28)
+            box.Hint = SparkApp.GitRepositoryDialog.T("git.repo.filter." + id)
+            box.ToolTip = SparkApp.GitRepositoryDialog.T("git.repo.filter." + id + ".tip")
+            return box
+        }
+
+        UI.Button BannerButton(string id, string command) {
+            var b = new UI.Button(SparkApp.GitRepositoryDialog.T("git.repo.op." + id), 0, 0, 96, 28)
+            b.ToolTip = SparkApp.GitRepositoryDialog.T("git.repo.op." + id + ".tip")
+            b.Dock = UI.Dock.Right
+            b.Margin = new UI.Thickness(6, 0, 0, 0)
+            b.OnClick = func () on this => { this.Operate(command) }
+            return b
+        }
+
+        UI.Root FocusRoot { get { return this.WindowHost != undefined ? this.WindowHost.Root : this.Bench.UIRoot } }
+
+        // ---- reading ----
+
+        Spark.Services.GitCli Git { get { return this.Bench.Services.Git } }
+
+        // Reads everything again: the references and the first page of the log.
+        public undefined Reload() {
+            this.Git.Branches()
+            this.Git.Tags()
+            this.Git.Stashes()
+            this.LoadPage(0)
+        }
+
+        undefined LoadPage(defined int skip) {
+            this.expectSkip = skip
+            if (skip == 0) {
+                this.appliedText = this.FilterText.Text.Trim()
+                this.appliedAuthor = this.FilterAuthor.Text.Trim()
+                this.appliedPath = this.FilterPath.Text.Trim()
+            }
+            this.Git.Graph(skip, 300, this.appliedText, this.appliedAuthor, this.appliedPath)
+        }
+
+        public bool IsFiltered { get { return this.appliedText != "" || this.appliedAuthor != "" || this.appliedPath != "" } }
+
+        // The filter is applied (Enter in one of its boxes, or after the boxes rested): the log is read from the start, without the lines of the graph.
+        public undefined ApplyFilter() {
+            this.idle = 0
+            if (this.FilterText.Text.Trim() == this.appliedText && this.FilterAuthor.Text.Trim() == this.appliedAuthor && this.FilterPath.Text.Trim() == this.appliedPath) { return }
+            this.LoadPage(0)
+        }
+
+        static Spark.Services.GitCommit Copy(Spark.Services.GitCommit c) {
+            var n = new Spark.Services.GitCommit()
+            n.Id = c.Id
+            n.Short = c.Short
+            n.Author = c.Author
+            n.Date = c.Date
+            n.Refs = c.Refs
+            n.Subject = c.Subject
+            foreach (p in c.Parents) { n.Parents.Add(p) }
+            return n
+        }
+
+        // An answer of a read (the Git panel passes on what is for this view).
+        public undefined Read(Spark.Services.GitResult r) {
+            var k = r.Kind
+            if (k == "graph") { this.ReadGraph(r) }
+            else if (k == "range") { this.ReadRange(r) }
+            else if (k == "branches") { this.ReadBranches(r) }
+            else if (k == "tags") { this.ReadTags(r) }
+            else if (k == "stashes") { this.ReadStashes(r) }
+            else if (k == "describe") { if (r.Tag == this.SelectedId) { this.Details.Text = r.Ok ? r.Text : this.Bench.GitWindow.Describe(r) } }
+            else if (k == "files") { if (r.Tag == this.SelectedId) { this.ReadFiles(r) } }
+            else if (k == "commitDiff") { if (r.Tag == this.SelectedId) { this.DiffText.Text = r.Ok ? r.Text : this.Bench.GitWindow.Describe(r) } }
+        }
+
+        undefined ReadGraph(Spark.Services.GitResult r) {
+            if (r.Tag != "" + this.expectSkip) { return }
+            if (!r.Ok) {
+                this.Say(this.Bench.GitWindow.Describe(r), true)
+                return
+            }
+            var keep = this.SelectedId
+            var skip = this.expectSkip
+            if (skip == 0) {
+                this.Log.Commits.Clear()
+                this.Layout = new Spark.Services.GitGraphLayout()
+                this.Log.Layout = this.Layout
+                this.Log.MaxLanes = 1
+            }
+            var page = new List<Spark.Services.GitCommit>(Owns.Values)
+            foreach (c in r.Log) {
+                var n = SparkApp.GitRepositoryDialog.Copy(c)
+                page.Add(n)
+            }
+            this.Log.ShowGraph = !this.IsFiltered
+            if (this.Log.ShowGraph) {
+                this.Layout.Add(page)
+                foreach (row in this.Layout.Rows) { this.Log.MaxLanes = UI.M.Max(this.Log.MaxLanes, row.Width) }
+            }
+            foreach (c in page) { this.Log.Commits.Add(SparkApp.GitRepositoryDialog.Copy(c)) }
+            this.NextSkip = skip + r.Log.Count
+            this.HasMore = r.Log.Count >= 300
+            this.Log.More = this.HasMore
+            this.Reads = this.Reads + 1
+            this.FillLog(keep)
+        }
+
+        // The rows of the list from the commits (the one that was shown stays chosen, else the commit you are on).
+        undefined FillLog(string keep) {
+            var texts = new List()
+            foreach (c in this.Log.Commits) { texts.Add(c.Subject) }
+            if (this.HasMore) { texts.Add("") }
+            this.Log.SetItems(texts)
+            this.Log.HeadId = this.Bench.GitWindow.HeadCommit
+            var at = this.IndexOf(keep)
+            if (at < 0 && keep == "") { at = this.IndexOf(this.Log.HeadId) }
+            if (at >= 0) { this.Log.Select(at) }
+            var n = this.Log.Commits.Count
+            this.Info.Text = n == 0 ? SparkApp.GitRepositoryDialog.T("git.repo.none") : I18n.Format("spark", this.IsFiltered ? "git.repo.countFiltered" : "git.repo.count", "count", "" + n)
+            this.Log.Invalidate()
+        }
+
+        // The row of a commit (-1: not in the pages read); `id` may be a short one.
+        public defined int IndexOf(string id) {
+            if (id == "") { return -1 }
+            for (var i = 0; i < this.Log.Commits.Count; i = i + 1) {
+                if (this.Log.Commits[i].Id.StartsWith(id)) { return i }
+            }
+            return -1
+        }
+
+        undefined ReadBranches(Spark.Services.GitResult r) {
+            if (!r.Ok) { return }
+            this.locals.Clear()
+            this.remotes.Clear()
+            this.Log.Remotes.Clear()
+            foreach (b in r.Branches) {
+                var ref = new RepoRef(b.IsRemote ? "remote" : "branch", b.Name, b.Commit)
+                ref.Current = b.IsCurrent
+                ref.Info = b.Track
+                if (b.IsRemote) {
+                    this.remotes.Add(ref)
+                    this.Log.Remotes.Add(b.Name)
+                } else { this.locals.Add(ref) }
+            }
+            this.BuildRefs()
+            this.Log.Invalidate()
+        }
+
+        undefined ReadTags(Spark.Services.GitResult r) {
+            if (!r.Ok) { return }
+            this.tagRefs.Clear()
+            foreach (t in r.Tags) {
+                var ref = new RepoRef("tag", t.Name, t.Id)
+                ref.Info = t.Message
+                this.tagRefs.Add(ref)
+            }
+            this.BuildRefs()
+        }
+
+        undefined ReadStashes(Spark.Services.GitResult r) {
+            if (!r.Ok) { return }
+            this.stashRefs.Clear()
+            foreach (s in r.Stashes) {
+                var ref = new RepoRef("stash", s.Name, "")
+                ref.Info = s.Message
+                this.stashRefs.Add(ref)
+            }
+            this.BuildRefs()
+        }
+
+        // ---- the references ----
+
+        public static string RefText(RepoRef ref) {
+            if (ref.Kind == "branch") {
+                var text = (ref.Current ? "* " : "  ") + ref.Name
+                if (ref.Info != "") { text = text + "   [" + ref.Info + "]" }
+                return text
+            }
+            if (ref.Kind == "stash") { return ref.Name + "  " + ref.Info }
+            if (ref.Kind == "tag" && ref.Info != "") { return ref.Name + "  " + ref.Info }
+            return ref.Name
+        }
+
+        UI.TreeNode Section(string key, string text, int count) {
+            var node = new UI.TreeNode(I18n.Format("spark", "git.repo.section." + text, "count", "" + count), new RepoRef("section", key))
+            node.Bold = true
+            node.Expanded = !this.closedSections.Contains(key)
+            return node
+        }
+
+        // The tree of the references anew from the copies (the open sections and the chosen row stay).
+        public undefined BuildRefs() {
+            var chosen = ""
+            if (this.Refs.Selected != undefined) {
+                var v = this.Refs.Selected.Value
+                if (v is of RepoRef) {
+                    RepoRef g = v
+                    chosen = g.Key
+                }
+            }
+            foreach (top in this.Refs.Nodes) {
+                var v = top.Value
+                if (v is of RepoRef) {
+                    RepoRef g = v
+                    if (!top.Expanded) { if (!this.closedSections.Contains(g.Name)) { this.closedSections.Add(g.Name) } }
+                    else { this.closedSections.Remove(g.Name) }
+                }
+            }
+            this.Refs.Clear()
+            var cur = this.Bench.GitWindow.Detached ? this.Bench.GitWindow.BranchText : this.Bench.GitWindow.CurrentBranch
+            if (cur != "") {
+                var head = new UI.TreeNode(I18n.Format("spark", "git.repo.head", "name", cur), new RepoRef("head", cur))
+                head.Bold = true
+                this.Refs.AddNode(head)
+            }
+            var sec = this.Section("branches", "branches", this.locals.Count)
+            foreach (b in this.locals) { sec.Add(new UI.TreeNode(SparkApp.GitRepositoryDialog.RefText(b), b.Copy())) }
+            this.Refs.AddNode(sec)
+            if (this.remotes.Count > 0) {
+                var servers = this.Section("remotes", "remotes", this.remotes.Count)
+                foreach (b in this.remotes) { servers.Add(new UI.TreeNode(SparkApp.GitRepositoryDialog.RefText(b), b.Copy())) }
+                this.Refs.AddNode(servers)
+            }
+            var tags = this.Section("tags", "tags", this.tagRefs.Count)
+            foreach (t in this.tagRefs) {
+                var n = new UI.TreeNode(SparkApp.GitRepositoryDialog.RefText(t), t.Copy())
+                n.Color = new SolidBrush(UI.Theme.FromRgb(0xB89418))
+                tags.Add(n)
+            }
+            this.Refs.AddNode(tags)
+            if (this.stashRefs.Count > 0) {
+                var stashes = this.Section("stashes", "stashes", this.stashRefs.Count)
+                foreach (s in this.stashRefs) { stashes.Add(new UI.TreeNode(SparkApp.GitRepositoryDialog.RefText(s), s.Copy())) }
+                this.Refs.AddNode(stashes)
+            }
+            if (chosen != "") { this.ReselectRef(this.Refs.Nodes, chosen) }
+            this.Refs.Invalidate()
+        }
+
+        undefined ReselectRef(List nodes, string key) {
+            foreach (n in nodes) {
+                var v = n.Value
+                if (v is of RepoRef) {
+                    RepoRef g = v
+                    if (g.Key == key) {
+                        this.Refs.SelectNode(n!UI.TreeNode)
+                        return
+                    }
+                }
+                this.ReselectRef(n.Children, key)
+            }
+        }
+
+        // The reference of a node (undefined: none, or a heading).
+        public RepoRef RefOf(UI.TreeNode node) {
+            if (node == undefined) { return undefined }
+            var v = node.Value
+            if (!(v is of RepoRef)) { return undefined }
+            RepoRef g = v
+            return g
+        }
+
+        // A click on a reference: its commit is chosen in the log.
+        undefined RefSelected() {
+            var g = this.RefOf(this.Refs.Selected)
+            if (g == undefined) { return }
+            var id = g.Commit
+            if (g.Kind == "head") { id = this.Log.HeadId }
+            var at = this.IndexOf(id)
+            if (at >= 0) { this.Log.Select(at) }
+        }
+
+        // A double click on a branch switches to it (a server's branch: to the local branch that follows it, which git makes when there is none).
+        undefined RefActivated() {
+            var g = this.RefOf(this.Refs.Selected)
+            if (g == undefined) { return }
+            if (g.Kind == "branch" && !g.Current) { this.Command("switch", g.Name, g.Name) }
+            else if (g.Kind == "remote") { this.Command("remoteCheckout", g.Name, g.Name) }
+            else if (g.Kind == "tag") { this.Command("checkout", g.Name, g.Name) }
+        }
+
+        // ---- the commit on the right ----
+
+        undefined CommitSelected() {
+            var i = this.Log.SelectedIndex
+            if (i < 0) { return }
+            if (i >= this.Log.Commits.Count) {
+                // the row that says there is more
+                this.LoadMore()
+                return
+            }
+            var id = this.Log.Commits[i].Id
+            if (id == this.SelectedId) { return }
+            this.SelectedId = id
+            this.Details.Text = ""
+            this.DiffText.Text = ""
+            this.FilePaths.Clear()
+            this.Files.SetItems(new List())
+            this.Git.Describe(id)
+            this.Git.CommitFiles(id)
+        }
+
+        public undefined LoadMore() {
+            if (!this.HasMore) { return }
+            this.HasMore = false
+            this.LoadPage(this.NextSkip)
+        }
+
+        undefined ReadFiles(Spark.Services.GitResult r) {
+            this.FilePaths.Clear()
+            var texts = new List()
+            if (r.Ok) {
+                foreach (f in r.Files) {
+                    this.FilePaths.Add(f.Path)
+                    texts.Add(f.State + "  " + f.Path + (f.OldPath == "" ? "" : "   <- " + f.OldPath))
+                }
+            }
+            this.Files.SetItems(texts)
+            if (texts.Count > 0) { this.Files.Select(0) }
+        }
+
+        undefined FileSelected() {
+            var i = this.Files.SelectedIndex
+            if (i < 0 || i >= this.FilePaths.Count || this.SelectedId == "") { return }
+            this.DiffText.Text = ""
+            this.Git.CommitDiff(this.SelectedId, this.FilePaths[i])
+        }
+
+        // ---- the state of the repository: the banner, the commit you are on ----
+
+        // The Git panel read the state of the working tree.
+        public undefined StatusChanged() {
+            var w = this.Bench.GitWindow
+            this.Log.HeadId = w.HeadCommit
+            this.Log.Invalidate()
+            var open = w.Merging
+            this.Banner.Visible = open
+            if (open) {
+                var text = w.OperationSteps > 0 ? I18n.Format("spark", "git.repo.op.stepped", "operation", w.Operation, "step", "" + w.OperationStep, "steps", "" + w.OperationSteps) : I18n.Format("spark", "git.repo.op.stopped", "operation", w.Operation)
+                this.BannerText.Text = text
+                this.SkipButton.Visible = w.Operation != "merge"
+            }
+            // (the head may have moved: the line of the references that names it)
+            this.BuildRefs()
+        }
+
+        public string Operation { get { return this.Bench.GitWindow.Operation } }
+
+        // The buttons of the banner: Continue and Skip go on, Abort asks first.
+        public undefined Operate(string command) {
+            var op = this.Operation
+            if (op == "") { return }
+            if (command == "continue") {
+                this.Bench.GitWindow.SaveAll()
+                this.Git.Continue(op)
+            } else if (command == "skip") { this.Git.Skip(op) }
+            else if (command == "abort") { this.AskUser("abort", op, op, I18n.Format("spark", "git.repo.ask.abort", "operation", op), false, false, SparkApp.GitRepositoryDialog.T("git.repo.op.abort")) }
+        }
+
+        // ---- what the commands said ----
+
+        public undefined Say(string text, bool error) {
+            this.NoticeText = text
+            this.Notice.Text = text
+            this.Notice.Visible = text != ""
+            this.Notice.Color = new SolidBrush(UI.Theme.FromRgb(error ? 0xE86A6A : 0xA094A8))
+        }
+
+        // A command of this view (or the panel) was done: said, and the repository read again.
+        public undefined Changed(Spark.Services.GitResult r, string text) {
+            this.Say(text, false)
+            this.Reload()
+        }
+
+        // A command failed: git's words, and - for a conflict, which leaves the repository in the middle of something - the state is read again.
+        public undefined Failed(Spark.Services.GitResult r, string text) {
+            this.Say(text, true)
+            if (r.Kind == "delete" && r.Error.Contains("not fully merged")) {
+                // `git branch -d` refuses a branch with commits that are in no other branch: that is a question
+                this.AskUser("forceDelete", r.Tag, r.Tag, I18n.Format("spark", "git.repo.ask.forceDelete", "name", r.Tag), false, false, SparkApp.GitRepositoryDialog.T("git.repo.cmd.forceDelete"))
+                return
+            }
+            this.Reload()
+        }
+
+        // ---- asking ----
+
+        public bool Asking { get { return this.AskStrip.Visible } }
+
+        // Shows the question in the strip (with a box for a name and one for a message where the command needs them), the answer comes to Confirm.
+        public undefined AskUser(string purpose, string target, string label, string question, bool needName, bool needMessage, string yes) {
+            this.AskPurpose = purpose
+            this.askTarget = target
+            this.askLabel = label
+            this.askNeedsName = needName
+            this.AskText.Text = question
+            this.NameBox.Visible = needName
+            this.MessageBox.Visible = needMessage
+            this.NameBox.Text = ""
+            this.MessageBox.Text = ""
+            this.AskYes.Text = yes
+            this.AskStrip.Visible = true
+            this.Say("", false)
+            if (needName) { this.FocusRoot.SetFocus(this.NameBox) }
+            else if (needMessage) { this.FocusRoot.SetFocus(this.MessageBox) }
+        }
+
+        public undefined CancelAsk() {
+            this.AskStrip.Visible = false
+            this.AskPurpose = ""
+        }
+
+        public undefined Confirm() {
+            if (!this.Asking) { return }
+            var name = this.NameBox.Text.Trim()
+            if (this.askNeedsName) {
+                var why = SparkApp.GitWindow.CheckBranchName(name)
+                if (why != "") {
+                    this.Say(why, true)
+                    return
+                }
+            }
+            var purpose = this.AskPurpose
+            var target = this.askTarget
+            var label = this.askLabel
+            var message = this.MessageBox.Text.Trim()
+            this.CancelAsk()
+            this.Run(purpose, target, label, name, message)
+        }
+
+        // The command, after the question was answered with yes.
+        undefined Run(string purpose, string target, string label, string name, string message) {
+            var w = this.Bench.GitWindow
+            if (purpose == "checkout") { w.SwitchTo(target, false) }
+            else if (purpose == "branchHere") { this.Git.CreateBranchAt(name, target, true) }
+            else if (purpose == "tagHere") { this.Git.CreateTag(name, target, message) }
+            else if (purpose == "cherryPick") { w.SaveAll(); this.Git.CherryPick(target, this.Mainline(target)) }
+            else if (purpose == "revert") { w.SaveAll(); this.Git.Revert(target, this.Mainline(target)) }
+            else if (purpose == "merge") { w.SaveAll(); this.Git.Merge(target) }
+            else if (purpose == "rebase") { w.SaveAll(); this.Git.Rebase(target) }
+            else if (purpose == "reset") { w.SaveAll(); this.Git.Reset(target, this.askMode) }
+            else if (purpose == "deleteBranch") { this.Git.DeleteBranch(target) }
+            else if (purpose == "forceDelete") { this.Git.ForceDeleteBranch(target) }
+            else if (purpose == "stashDrop") { this.Git.StashDrop(target) }
+            else if (purpose == "stash") { this.Git.Stash(name) }
+            else if (purpose == "abort") { this.Git.Abort(target) }
+            w.SyncTools()
+        }
+
+        // 1 for a commit that is a merge (git follows its first parent), else 0.
+        defined int Mainline(string id) {
+            var at = this.IndexOf(id)
+            if (at >= 0 && this.Log.Commits[at].IsMerge) { return 1 }
+            return 0
+        }
+
+        public string CurrentName() {
+            var w = this.Bench.GitWindow
+            return w.Detached ? w.BranchText : w.CurrentBranch
+        }
+
+        // ---- the commands ----
+
+        // `id` is one of the commands of the menus (the menus and the tests use the same entry): checkout, switch, remoteCheckout, branchHere, tagHere, cherryPick, revert, merge,
+        // rebase, resetSoft, resetMixed, resetHard, deleteBranch, tagPush, tagDelete, stashApply, stashPop, stashDrop, stash, copyId. `target`: the commit, branch, tag or stash;
+        // `label`: how the questions name it.
+        public undefined Command(string id, string target, string label) {
+            var w = this.Bench.GitWindow
+            var cur = this.CurrentName()
+            if (id == "copyId") {
+                try { Clipboard.SetText(target) } catch (Exception e) { }
+                this.Say(I18n.Format("spark", "git.repo.copied", "name", label), false)
+            } else if (id == "switch") {
+                w.SwitchTo(target, false)
+            } else if (id == "remoteCheckout") {
+                w.SwitchTo(target, true)
+            } else if (id == "tagPush") {
+                this.Say(I18n.Format("spark", "git.repo.pushingTag", "name", label), false)
+                this.Git.PushTag(target)
+            } else if (id == "tagDelete") {
+                this.Git.DeleteTag(target)
+            } else if (id == "stashApply") {
+                this.Git.StashApply(target, false)
+            } else if (id == "stashPop") {
+                this.Git.StashApply(target, true)
+            } else if (id == "stashDrop") {
+                this.AskUser("stashDrop", target, label, I18n.Format("spark", "git.repo.ask.stashDrop", "name", label), false, false, SparkApp.GitRepositoryDialog.T("git.stash.drop"))
+            } else if (id == "stash") {
+                this.AskUser("stash", "", "", SparkApp.GitRepositoryDialog.T("git.stash.prompt"), true, false, SparkApp.GitRepositoryDialog.T("git.stash"))
+                this.askNeedsName = false
+            } else if (id == "checkout") {
+                this.AskUser("checkout", target, label, I18n.Format("spark", "git.repo.ask.checkout", "name", label), false, false, SparkApp.GitRepositoryDialog.T("git.repo.cmd.checkout.yes"))
+            } else if (id == "branchHere") {
+                this.AskUser("branchHere", target, label, I18n.Format("spark", "git.repo.ask.branchHere", "name", label), true, false, SparkApp.GitRepositoryDialog.T("git.repo.cmd.branchHere.yes"))
+            } else if (id == "tagHere") {
+                this.AskUser("tagHere", target, label, I18n.Format("spark", "git.repo.ask.tagHere", "name", label), true, true, SparkApp.GitRepositoryDialog.T("git.repo.cmd.tagHere.yes"))
+            } else if (id == "cherryPick") {
+                this.AskUser("cherryPick", target, label, I18n.Format("spark", "git.repo.ask.cherryPick", "name", label, "branch", cur), false, false, SparkApp.GitRepositoryDialog.T("git.repo.cmd.cherryPick.yes"))
+            } else if (id == "revert") {
+                this.AskUser("revert", target, label, I18n.Format("spark", "git.repo.ask.revert", "name", label, "branch", cur), false, false, SparkApp.GitRepositoryDialog.T("git.repo.cmd.revert.yes"))
+            } else if (id == "merge") {
+                this.AskUser("merge", target, label, I18n.Format("spark", "git.repo.ask.merge", "name", label, "branch", cur), false, false, SparkApp.GitRepositoryDialog.T("git.repo.cmd.merge.yes"))
+            } else if (id == "rebase") {
+                this.AskUser("rebase", target, label, I18n.Format("spark", "git.repo.ask.rebase", "name", label, "branch", cur), false, false, SparkApp.GitRepositoryDialog.T("git.repo.cmd.rebase.yes"))
+            } else if (id == "deleteBranch") {
+                this.AskUser("deleteBranch", target, label, I18n.Format("spark", "git.repo.ask.deleteBranch", "name", label), false, false, SparkApp.GitRepositoryDialog.T("git.repo.cmd.deleteBranch.yes"))
+            } else if (id == "resetSoft" || id == "resetMixed" || id == "resetHard") {
+                this.PreviewReset(target, label, id == "resetSoft" ? "soft" : id == "resetMixed" ? "mixed" : "hard")
+            }
+            w.SyncTools()
+        }
+
+        // A reset asks for the commits that would leave the branch and those that no other branch or tag has (they are lost) before it asks.
+        undefined PreviewReset(string target, string label, string mode) {
+            this.resetTarget = target
+            this.resetLabel = label
+            this.resetMode = mode
+            this.lostCount = 0
+            this.lostList = ""
+            var cur = this.Bench.GitWindow.CurrentBranch
+            this.Git.Range("resetLeaves", new List<string>(["HEAD", "^" + target]))
+            var only = new List<string>(["HEAD", "^" + target])
+            if (cur != "") { only.Add("--exclude=" + cur) }
+            only.Add("--not")
+            only.Add("--branches")
+            only.Add("--tags")
+            only.Add("--remotes")
+            this.Git.Range("resetLost", only)
+        }
+
+        undefined ReadRange(Spark.Services.GitResult r) {
+            if (r.Tag == "resetLeaves") {
+                this.lostCount = r.Ok ? r.Log.Count : 0
+                var names = new List<string>()
+                for (var i = 0; i < r.Log.Count && i < 5; i = i + 1) { names.Add(r.Log[i].Short + " " + r.Log[i].Subject) }
+                this.lostList = "\n  " + "\n  ".Join(names) + (r.Log.Count > 5 ? "\n  ..." : "")
+                return
+            }
+            if (r.Tag == "resetLost") {
+                var lost = r.Ok ? r.Log.Count : 0
+                var w = this.Bench.GitWindow
+                var cur = this.CurrentName()
+                var text = I18n.Format("spark", "git.repo.ask.reset", "branch", cur, "name", this.resetLabel) + " " + SparkApp.GitRepositoryDialog.T("git.repo.ask.reset." + this.resetMode)
+                if (this.lostCount > 0) { text = text + "\n" + I18n.Format("spark", "git.repo.ask.resetLeaves", "count", "" + this.lostCount, "list", this.lostList) }
+                else { text = text + "\n" + SparkApp.GitRepositoryDialog.T("git.repo.ask.resetNothing") }
+                if (lost > 0) { text = text + "\n" + I18n.Format("spark", "git.repo.ask.resetLost", "count", "" + lost) }
+                var files = w.StagedCount + w.ChangedCount
+                if (this.resetMode == "hard" && files > 0) { text = text + "\n" + I18n.Format("spark", "git.repo.ask.resetFiles", "count", "" + files) }
+                var hard = this.resetMode == "hard"
+                this.AskUser("reset", this.resetTarget, this.resetLabel, text, false, false, SparkApp.GitRepositoryDialog.T(hard ? "git.repo.cmd.resetHard.yes" : "git.repo.cmd.reset.yes"))
+                this.askMode = this.resetMode
+            }
+        }
+
+        // ---- the menus ----
+
+        // A row of a menu: its text and hint from the texts of the view (`git.repo.cmd.<key>`, `.tip`), with the name and the branch in them.
+        UI.MenuItem Row(string key, string name, lambda action) {
+            var cur = this.CurrentName()
+            var item = new UI.MenuItem(I18n.Format("spark", "git.repo.cmd." + key, "name", name, "branch", cur), action)
+            item.ToolTip = I18n.Format("spark", "git.repo.cmd." + key + ".tip", "name", name, "branch", cur)
+            return item
+        }
+
+        undefined AddResets(UI.MenuItem holder, string target, string label) {
+            var sub = new UI.MenuItem(I18n.Format("spark", "git.repo.cmd.reset", "name", label, "branch", this.CurrentName()))
+            sub.ToolTip = I18n.Format("spark", "git.repo.cmd.reset.tip", "name", label, "branch", this.CurrentName())
+            sub.Add(this.Row("resetSoft", label, func () on this => { this.Command("resetSoft", target, label) }))
+            sub.Add(this.Row("resetMixed", label, func () on this => { this.Command("resetMixed", target, label) }))
+            sub.Add(this.Row("resetHard", label, func () on this => { this.Command("resetHard", target, label) }))
+            holder.Add(sub)
+        }
+
+        // The menu of a commit of the log.
+        public undefined CommitMenu(defined int index, UI.MenuItem holder) {
+            if (index < 0 || index >= this.Log.Commits.Count) { return }
+            var c = this.Log.Commits[index]
+            var id = c.Id
+            var label = c.Short
+            holder.Add(this.Row("checkout", label, func () on this => { this.Command("checkout", id, label) }))
+            holder.Add(this.Row("branchHere", label, func () on this => { this.Command("branchHere", id, label) }))
+            holder.Add(this.Row("tagHere", label, func () on this => { this.Command("tagHere", id, label) }))
+            holder.Add(UI.MenuItem.Separator())
+            holder.Add(this.Row("cherryPick", label, func () on this => { this.Command("cherryPick", id, label) }))
+            holder.Add(this.Row("revert", label, func () on this => { this.Command("revert", id, label) }))
+            holder.Add(this.Row("merge", label, func () on this => { this.Command("merge", id, label) }))
+            holder.Add(this.Row("rebase", label, func () on this => { this.Command("rebase", id, label) }))
+            this.AddResets(holder, id, label)
+            holder.Add(UI.MenuItem.Separator())
+            holder.Add(this.Row("copyId", label, func () on this => { this.Command("copyId", id, label) }))
+        }
+
+        // The menu of a reference of the tree.
+        public undefined RefMenu(UI.TreeNode node, UI.MenuItem holder) {
+            var g = this.RefOf(node)
+            if (g == undefined || g.Kind == "head") { return }
+            var name = g.Name
+            if (g.Kind == "stash") {
+                holder.Add(this.Row("stashApply", name, func () on this => { this.Command("stashApply", name, name) }))
+                holder.Add(this.Row("stashPop", name, func () on this => { this.Command("stashPop", name, name) }))
+                holder.Add(this.Row("stashDrop", name, func () on this => { this.Command("stashDrop", name, name) }))
+                return
+            }
+            if (g.Kind == "branch" || g.Kind == "remote" || g.Kind == "tag") {
+                var commit = g.Commit
+                if (g.Kind == "branch" && !g.Current) { holder.Add(this.Row("switch", name, func () on this => { this.Command("switch", name, name) })) }
+                if (g.Kind == "remote") { holder.Add(this.Row("remoteCheckout", name, func () on this => { this.Command("remoteCheckout", name, name) })) }
+                if (g.Kind == "tag") { holder.Add(this.Row("checkout", name, func () on this => { this.Command("checkout", name, name) })) }
+                holder.Add(this.Row("branchHere", name, func () on this => { this.Command("branchHere", commit, name) }))
+                holder.Add(this.Row("tagHere", name, func () on this => { this.Command("tagHere", commit, name) }))
+                if (g.Kind != "tag") {
+                    holder.Add(UI.MenuItem.Separator())
+                    if (!g.Current) {
+                        holder.Add(this.Row("merge", name, func () on this => { this.Command("merge", name, name) }))
+                        holder.Add(this.Row("rebase", name, func () on this => { this.Command("rebase", name, name) }))
+                    }
+                    this.AddResets(holder, name, name)
+                }
+                if (g.Kind == "branch" && !g.Current) {
+                    holder.Add(UI.MenuItem.Separator())
+                    holder.Add(this.Row("deleteBranch", name, func () on this => { this.Command("deleteBranch", name, name) }))
+                }
+                if (g.Kind == "tag") {
+                    holder.Add(UI.MenuItem.Separator())
+                    holder.Add(this.Row("tagPush", name, func () on this => { this.Command("tagPush", name, name) }))
+                    holder.Add(this.Row("tagDelete", name, func () on this => { this.Command("tagDelete", name, name) }))
+                }
+            }
+        }
+
+        // ---- the window ----
+
+        // Every cycle of the window: the work of the services goes on while this window runs modal; the filter is applied when its boxes rested.
+        public override undefined Tick() {
+            if (this.IsClosed) { return }
+            if (this.WindowHost != undefined && this.WindowHost.Running) { this.Bench.Services.Drain() }
+            var changed = this.FilterText.Text.Trim() != this.appliedText || this.FilterAuthor.Text.Trim() != this.appliedAuthor || this.FilterPath.Text.Trim() != this.appliedPath
+            if (!changed) {
+                this.idle = 0
+                return
+            }
+            this.idle = this.idle + 1
+            if (this.idle >= 25) { this.ApplyFilter() }
+        }
+
+        public override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            if (key == UI.Keys.Escape) {
+                if (this.Asking) { this.CancelAsk() }
+                else { this.Press("cancel") }
+                return true
+            }
+            if (key == UI.Keys.Enter && mod == UI.KeyMods.None) {
+                if (this.Asking) {
+                    this.Confirm()
+                    return true
+                }
+                var f = root.FocusedElement
+                if (f == this.FilterText || f == this.FilterAuthor || f == this.FilterPath) {
+                    this.ApplyFilter()
+                    return true
+                }
+            }
+            return false
+        }
+
+        public override bool Accept(string result) { return true }
+
+        public override undefined Closed(string result) {
+            var w = this.Bench.GitWindow
+            if (w.RepoOpen == this) { w.RepoOpen = undefined }
+        }
+    }
+}

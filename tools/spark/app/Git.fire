@@ -332,6 +332,205 @@ namespace SparkApp {
         }
     }
 
+    // The tree of the Git panel with the buttons of a row: while the pointer is on a file (or the heading of a list) its buttons come up at the right edge - + stages, the
+    // arrow back takes it out of the next commit, the curved arrow throws the changes away (asks first). They do what the strip and the context menu do (GitWindow.RowAction).
+    class GitTree : UI.TreeView {
+        // OnRowAction(node, action): "stage", "unstage" or "discard" for the row of `node`
+        public lambda<UI.TreeNode, string> OnRowAction
+        defined int hotRow = -1
+        defined int hotButton = -1
+
+        construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) { }
+
+        public static defined int ButtonSize() { return 20 }
+
+        // The actions a row offers, from left to right (none for a stash or the line that says there are more).
+        public static List<string> ActionsOf(UI.TreeNode node) {
+            var list = new List<string>()
+            var v = node.Value
+            if (!(v is of GitNode)) { return list }
+            GitNode g = v
+            if (g.Kind != "file" && g.Kind != "section") { return list }
+            if (g.Section == "staged") { list.Add("unstage") }
+            else if (g.Section == "changes" || g.Section == "untracked") {
+                list.Add("stage")
+                list.Add("discard")
+            }
+            return list
+        }
+
+        public static string TipOf(string action) {
+            if (action == "stage") { return I18n.Text("spark", "git.stage.menu") }
+            if (action == "unstage") { return I18n.Text("spark", "git.unstage.menu") }
+            return I18n.Text("spark", "git.discard.menu")
+        }
+
+        static string IconOf(string action) {
+            if (action == "stage") { return "Add" }
+            if (action == "unstage") { return "Back" }
+            return "Undo"
+        }
+
+        // The row (an index in VisibleNodes) at a point of the screen (-1: none).
+        public defined int RowIndexAt(UI.Root root, defined int px, defined int py) {
+            var top = this.Ay + 1
+            if (py < top || py >= this.Ay + this.ActualHeight - 1 || px < this.Ax + 1) { return -1 }
+            var index = (py - top + this.Scroller.Offset) / this.RowHeight(root)
+            if (index >= this.VisibleNodes.Count) { return -1 }
+            return index
+        }
+
+        // The left edge of button `i` of `n` (the buttons end at the right edge of the rows, before the scroll bar).
+        public defined int ButtonX(defined int n, defined int i) {
+            var right = this.Ax + this.ActualWidth - 3
+            if (this.Scroller.Needed()) { right = right - this.Scroller.Size }
+            return right - (n - i) * (GitTree.ButtonSize() + 2) + 2
+        }
+
+        // The button of `n` that is at `px` (-1: none).
+        public defined int ButtonAt(defined int n, defined int px) {
+            for (var i = 0; i < n; i = i + 1) {
+                var x = this.ButtonX(n, i)
+                if (px >= x && px < x + GitTree.ButtonSize()) { return i }
+            }
+            return -1
+        }
+
+        // The row the pointer is on now (undefined: none) and the button of it.
+        public UI.TreeNode HotNode() {
+            if (!this.Hover || this.hotRow < 0 || this.hotRow >= this.VisibleNodes.Count) { return undefined }
+            return this.VisibleNodes[this.hotRow]
+        }
+        public defined int HotButton { get { return this.hotButton } }
+
+        public override undefined Hover(UI.Root root, defined int px, defined int py) {
+            base.Hover(root, px, py)
+            var row = this.RowIndexAt(root, px, py)
+            var button = -1
+            var tip = ""
+            if (row >= 0) {
+                var actions = GitTree.ActionsOf(this.VisibleNodes[row])
+                button = this.ButtonAt(actions.Count, px)
+                if (button >= 0) { tip = GitTree.TipOf(actions[button]) }
+            }
+            this.ToolTip = tip
+            if (row != this.hotRow || button != this.hotButton) {
+                this.hotRow = row
+                this.hotButton = button
+                this.Invalidate()
+            }
+        }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            base.Draw(root, ax, ay)
+            var node = this.HotNode()
+            if (node == undefined || !this.Enabled) { return }
+            var actions = GitTree.ActionsOf(node)
+            if (actions.Count == 0) { return }
+            var theme = root.Theme
+            var rh = this.RowHeight(root)
+            var y = ay + 1 + this.hotRow * rh - this.Scroller.Offset
+            var size = GitTree.ButtonSize()
+            root.PushClip(ax + 1, ay + 1, this.ActualWidth - 2, this.ActualHeight - 2)
+            var left = this.ButtonX(actions.Count, 0)
+            // (the strip under the buttons hides the end of a long text)
+            root.Box(left - 2, y, this.ActualWidth - (left - 2 - ax) - 1, rh, this.Marked(node) ? theme.Selection : theme.FaceHover, undefined)
+            for (var i = 0; i < actions.Count; i = i + 1) {
+                var x = this.ButtonX(actions.Count, i)
+                var lit = i == this.hotButton
+                root.Box(x, y + (rh - size) / 2, size, size, lit ? theme.Face : this.Marked(node) ? theme.Selection : theme.FaceHover, lit ? theme.Border : undefined, 3)
+                var symbol = SparkApp.Icons.Named(GitTree.IconOf(actions[i]))
+                if (symbol != undefined) { symbol.DrawSymbol(root, x + (size - 16) / 2, y + (rh - 16) / 2, 16, this.Marked(node) ? theme.SelectionText : theme.Text) }
+            }
+            root.PopClip()
+        }
+
+        bool Marked(UI.TreeNode node) { return this.IsSelected(node) }
+
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            if (button == 1) {
+                var row = this.RowIndexAt(root, px, py)
+                if (row >= 0) {
+                    var node = this.VisibleNodes[row]
+                    var actions = GitTree.ActionsOf(node)
+                    var b = this.ButtonAt(actions.Count, px)
+                    if (b >= 0) {
+                        var f = Handler.Live(this.OnRowAction)
+                        if (f != undefined) { f(node, actions[b]) }
+                        return
+                    }
+                }
+            }
+            base.MouseDown(root, button, px, py)
+        }
+    }
+
+    // Git > Commit Identity: the name and the e-mail address that go into the commits you make (`git config user.name` and `user.email`), for this repository or for all
+    // of your repositories (`--global`). It opens by itself when a commit (or an annotated tag, a merge) fails because git does not know who you are.
+    class GitIdentityDialog : SparkDialog {
+        public UI.TextBox NameBox
+        public UI.TextBox EmailBox
+        public UI.RadioButtons Scope
+        public UI.Label Problem
+        // true: the commit that failed is made again when the identity is saved
+        public bool Retry = false
+
+        construct(Workbench bench, bool hasRepo, bool retry) : base(bench, I18n.Text("spark", "git.identity.title"), 540, 330) {
+            this.Retry = retry
+            var l = this.AddLabel(I18n.Text("spark", "git.identity.prompt"))
+            l.WordWrap = true
+            this.AddLabel(I18n.Text("spark", "git.identity.name"), true)
+            this.NameBox = new UI.TextBox("", 0, 0, -1, 28)
+            this.AddElement(this.NameBox)
+            this.AddLabel(I18n.Text("spark", "git.identity.email"), true)
+            this.EmailBox = new UI.TextBox("", 0, 0, -1, 28)
+            this.AddElement(this.EmailBox)
+            this.AddLabel(I18n.Text("spark", "git.identity.scope"), true)
+            var items = new List<string>()
+            items.Add(I18n.Text("spark", "git.identity.repo"))
+            items.Add(I18n.Text("spark", "git.identity.global"))
+            this.Scope = SparkDialog.Choice(items, hasRepo ? 0 : 1)
+            this.Scope.ToolTip = I18n.Text("spark", "git.identity.scope.tip")
+            this.Scope.Enabled = hasRepo
+            this.AddElement(this.Scope)
+            this.Problem = this.AddLabel("", true)
+            this.Problem.WordWrap = true
+            this.AddButton(I18n.Text("spark", "git.identity.save"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            this.DefaultResult = "ok"
+        }
+
+        // The answer of `git config --get-regexp`: lines `user.name Jane Doe` and `user.email jane@example.com`.
+        public undefined Fill(string text) {
+            foreach (raw in text.Split("\n")) {
+                var line = raw.Trim()
+                if (line.StartsWith("user.name ") && this.NameBox.Text == "") { this.NameBox.Text = line.Substring(10).Trim() }
+                if (line.StartsWith("user.email ") && this.EmailBox.Text == "") { this.EmailBox.Text = line.Substring(11).Trim() }
+            }
+        }
+
+        public bool Global { get { return this.Scope.SelectedIndex == 1 } }
+
+        public override bool Accept(string result) {
+            if (result != "ok") { return true }
+            var why = ""
+            if (this.NameBox.Text.Trim() == "") { why = I18n.Text("spark", "git.identity.badName") }
+            else if (!this.EmailBox.Text.Contains("@") || this.EmailBox.Text.Trim().Contains(" ")) { why = I18n.Text("spark", "git.identity.badEmail") }
+            this.Problem.Text = why
+            return why == ""
+        }
+
+        public override undefined Closed(string result) {
+            var w = this.Bench.GitWindow
+            w.IdentityOpen = undefined
+            if (result != "ok") {
+                w.IdentityDeclined()
+                return
+            }
+            w.SetIdentity(this.NameBox.Text.Trim(), this.EmailBox.Text.Trim(), this.Global, this.Retry)
+        }
+    }
+
     // The Git panel (docs/tools/git.md): the branch and how far it is from the server's, the changes of the working tree in three lists - staged, changes, untracked - and the
     // stashes, the message of a commit, and the commands of Git. The state is read with the git of the system (Spark.Services.GitCli, one command at a time, pumped by the
     // window): when the repository is found, after every command of the panel, when a document is saved, when the panel is shown and now and then while it is open.
@@ -347,7 +546,7 @@ namespace SparkApp {
         public UI.DockPanel CommitRow
         public UI.Button CommitButton
         public UI.Button CommitPushButton
-        public UI.TreeView Tree
+        public GitTree Tree
         public Spark.Toolbar Tools
         public UI.Docking.ToolStrip Strip
         public defined int ToolsShown = -1
@@ -362,6 +561,14 @@ namespace SparkApp {
         public bool Unborn = false
         public bool Merging = false
         public string Operation = ""
+        public defined int OperationStep = 0
+        public defined int OperationSteps = 0
+        // the branch itself ("" none: detached or no commit yet), whether the head is detached, the commit it is on (the Repository view marks it)
+        public string CurrentBranch = ""
+        public bool Detached = false
+        public string HeadCommit = ""
+        // the marks of the files for the Solution Explorer and the status bar (undefined: no repository)
+        public Spark.Services.GitMarks Marks = undefined
         public defined int StagedCount = 0
         public defined int ChangedCount = 0
         public defined int UntrackedCount = 0
@@ -385,6 +592,11 @@ namespace SparkApp {
         List<GitNode> pending
         public GitBranchesDialog BranchesOpen
         public GitHistoryDialog HistoryOpen
+        public GitRepositoryDialog RepoOpen
+        public GitIdentityDialog IdentityOpen
+        // a commit that failed for the identity is made again when the identity is saved (with a push after it, or not)
+        bool retryCommit = false
+        bool retryPush = false
         string probed = ""
         bool dirty = false
         defined int idle = 0
@@ -428,6 +640,14 @@ namespace SparkApp {
             this.Message.Dock = UI.Dock.Top
             this.Message.Margin = new UI.Thickness(6, 2, 6, 2)
             this.Message.WordWrap = true
+            // Ctrl+Enter commits (a plain Enter makes a line break in the message)
+            this.Message.OnKey = func (UI.Keys key, UI.KeyMods mod) on this => {
+                if (key == UI.Keys.Enter && UI.Keyboard.Shortcut(mod)) {
+                    this.Commit(false)
+                    return true
+                }
+                return false
+            }
             page.Add(this.Message)
             this.CommitRow = new UI.DockPanel(0, 0, -1, 32)
             this.CommitRow.Dock = UI.Dock.Top
@@ -440,6 +660,7 @@ namespace SparkApp {
             this.CommitRow.Add(this.CommitPushButton)
             this.CommitButton = new UI.Button(SparkApp.GitWindow.T("git.commit"), 0, 0, 100, 28)
             this.CommitButton.ToolTip = SparkApp.GitWindow.T("git.commit.tip")
+            this.Message.ToolTip = SparkApp.GitWindow.T("git.message.tip")
             this.CommitButton.OnClick = func () on this => { this.Commit(false) }
             this.CommitRow.Add(this.CommitButton)
             page.Add(this.CommitRow)
@@ -455,7 +676,8 @@ namespace SparkApp {
             this.InitButton.Margin = new UI.Thickness(10, 2, 10, 4)
             this.InitButton.OnClick = func () on this => { this.Init() }
             page.Add(this.InitButton)
-            this.Tree = new UI.TreeView(0, 0, -1, -1)
+            this.Tree = new GitTree(0, 0, -1, -1)
+            this.Tree.OnRowAction = func (UI.TreeNode node, string action) on this => { this.RowAction(node, action) }
             this.Tree.SelectionMode = UI.SelectionMode.Multiple
             this.Tree.OnActivate = func () on this => { this.Activated() }
             this.Tree.OnSelect = func () on this => { this.SyncTools() }
@@ -576,7 +798,44 @@ namespace SparkApp {
             this.ChangedCount = 0
             this.UntrackedCount = 0
             this.StashCount = 0
+            this.Marks = undefined
+            this.CurrentBranch = ""
+            this.HeadCommit = ""
+            this.Merging = false
+            this.Operation = ""
+            this.ShowMarks()
             this.Show()
+        }
+
+        // The marks of the files in the Solution Explorer and the line of the status bar follow what was read (none without a repository).
+        undefined ShowMarks() {
+            if (this.bench.Explorer != undefined) {
+                this.bench.Explorer.ApplyGitMarks(this.Marks)
+                this.bench.menuGitMarks.IsChecked = this.bench.Explorer.ShowGitMarks
+            }
+            this.bench.menuGitMarks.Enabled = this.HasRepo
+            this.UpdateStatusBar()
+        }
+
+        // The branch, how far it is from the server's and how many files changed, in the status bar (a click opens the Repository view); hidden without a repository.
+        public undefined UpdateStatusBar() {
+            var b = this.bench.statusGit
+            if (b == undefined) { return }
+            if (!this.HasRepo) {
+                if (b.Visible) { b.Visible = false }
+                return
+            }
+            var text = I18n.Format("spark", "status.git", "branch", this.BranchText)
+            var track = new List<string>()
+            if (this.HasUpstream && this.Ahead > 0) { track.Add(I18n.Format("spark", "git.ahead", "n", "" + this.Ahead)) }
+            if (this.HasUpstream && this.Behind > 0) { track.Add(I18n.Format("spark", "git.behind", "n", "" + this.Behind)) }
+            if (track.Count > 0) { text = text + "  " + ", ".Join(track) }
+            if (this.Merging) { text = text + "  " + I18n.Format("spark", "git.operation", "operation", this.Operation) }
+            var n = this.Marks == undefined ? 0 : this.Marks.Count
+            if (n > 0) { text = text + "  " + I18n.Format("spark", "status.gitChanges", "count", "" + n) }
+            if (b.Text != text) { b.Text = text }
+            b.ToolTip = SparkApp.GitWindow.T("status.git.tip")
+            if (!b.Visible) { b.Visible = true }
         }
 
         // The panel was opened (View > Git, Git > Show Git Panel): the repository is looked for again and the state read.
@@ -606,7 +865,8 @@ namespace SparkApp {
                 this.RefreshNow()
                 return
             }
-            if (this.IsShown && this.idle >= 900) { this.RefreshNow() }
+            // (the marks in the explorer and the status bar are there with the panel hidden as well: git may have been used outside of spark)
+            if (this.idle >= 900) { this.RefreshNow() }
         }
 
         // Reads the state of the working tree now.
@@ -640,11 +900,25 @@ namespace SparkApp {
             }
             if (k == "stashes") {
                 if (r.Ok) { this.ReadStashes(r.Stashes) }
+                var repo = this.RepoOpen
+                if (repo != undefined && !repo.IsClosed) { repo.Read(r) }
                 return
             }
             if (k == "branches") {
                 var b = this.BranchesOpen
                 if (b != undefined && !b.IsClosed && r.Ok) { b.Fill(r.Branches) }
+                var repo = this.RepoOpen
+                if (repo != undefined && !repo.IsClosed) { repo.Read(r) }
+                return
+            }
+            if (k == "graph" || k == "range" || k == "tags" || k == "files" || k == "commitDiff" || k == "describe") {
+                var repo = this.RepoOpen
+                if (repo != undefined && !repo.IsClosed) { repo.Read(r) }
+                return
+            }
+            if (k == "identityRead") {
+                var d = this.IdentityOpen
+                if (d != undefined && !d.IsClosed && r.Ok) { d.Fill(r.Text) }
                 return
             }
             if (k == "log") {
@@ -675,14 +949,23 @@ namespace SparkApp {
             this.LastKind = r.Kind
             this.LastError = r.Error
             var dlg = this.BranchesOpen
+            var repo = this.RepoOpen
             if (!r.Ok) {
                 var why = this.Describe(r)
                 this.Say(why, true)
                 this.bench.Output("git " + r.Kind + ": " + (r.Detail == "" ? r.Error : r.Detail))
+                var push = this.pushAfter
                 this.pushAfter = false
                 if (dlg != undefined && !dlg.IsClosed) { dlg.Said(why) }
                 if (r.Kind != "commit" && r.Kind != "push" || r.ErrorKind == "conflict") { this.RefreshNow() }
                 else { this.SyncTools() }
+                // (a conflict left the markers in the files: the explorer and the editors read them)
+                if (r.ErrorKind == "conflict" || r.ErrorKind == "dirty") { this.bench.Explorer.Refresh() }
+                if (r.ErrorKind == "identity") {
+                    this.retryPush = push
+                    this.AskIdentity(r.Kind == "commit")
+                }
+                if (repo != undefined && !repo.IsClosed) { repo.Failed(r, why) }
                 return
             }
             var kind = r.Kind
@@ -698,17 +981,25 @@ namespace SparkApp {
                 this.Git.Branches()
             }
             // (files may have come, gone or changed: the explorer reads the project again)
-            if (kind == "switch" || kind == "pull" || kind == "discard" || kind == "stashApply" || kind == "stashPop" || kind == "stash" || kind == "branch") { this.bench.Explorer.Refresh() }
+            if (kind == "switch" || kind == "pull" || kind == "discard" || kind == "stashApply" || kind == "stashPop" || kind == "stash" || kind == "branch" || kind == "merge" || kind == "rebase" || kind == "cherryPick" || kind == "revert" || kind == "reset" || kind == "continue" || kind == "skip" || kind == "abort") { this.bench.Explorer.Refresh() }
             if (kind == "init") {
                 this.Follow(true)
                 return
             }
             if (kind == "server") { this.Say(I18n.Format("spark", "git.done.server", "name", r.Tag), false) }
             this.RefreshNow()
+            if (repo != undefined && !repo.IsClosed) { repo.Changed(r, text) }
             if (kind == "commit" && this.pushAfter) {
                 this.pushAfter = false
                 this.Git.Push()
                 this.SyncTools()
+            }
+            if (kind == "identity" && this.retryCommit) {
+                // the commit that failed for the identity is made again
+                this.retryCommit = false
+                var push = this.retryPush
+                this.retryPush = false
+                this.DoCommit(false, push)
             }
         }
 
@@ -742,6 +1033,12 @@ namespace SparkApp {
             this.Unborn = s.Unborn
             this.Merging = s.Merging
             this.Operation = s.Operation
+            this.OperationStep = s.OperationStep
+            this.OperationSteps = s.OperationSteps
+            this.CurrentBranch = s.Branch
+            this.Detached = s.Detached
+            this.HeadCommit = s.Commit
+            this.Marks = Spark.Services.GitMarks.From(s)
             this.files.Clear()
             this.StagedCount = 0
             this.ChangedCount = 0
@@ -762,6 +1059,9 @@ namespace SparkApp {
             }
             this.Rebuild()
             this.Show()
+            this.ShowMarks()
+            var repo = this.RepoOpen
+            if (repo != undefined && !repo.IsClosed) { repo.StatusChanged() }
         }
 
         static GitNode Node(Spark.Services.GitChange c, string section) {
@@ -982,7 +1282,7 @@ namespace SparkApp {
         }
 
         // Saves the open documents that changed (git sees the files, not the editors).
-        undefined SaveAll() {
+        public undefined SaveAll() {
             foreach (d in this.bench.Open) {
                 if (d.Doc.IsDirty && d.Doc.Path != "") { this.bench.SaveDocument(d, false) }
             }
@@ -1035,6 +1335,10 @@ namespace SparkApp {
             if (message == "") {
                 this.Say(SparkApp.GitWindow.T("git.noMessage"), true)
                 this.bench.UIRoot.SetFocus(this.Message)
+                return
+            }
+            if (this.Merging && this.Operation == "rebase") {
+                this.Say(SparkApp.GitWindow.T("git.rebaseOpen"), true)
                 return
             }
             if (this.StagedCount == 0 && !this.Merging) {
@@ -1178,6 +1482,44 @@ namespace SparkApp {
                 return
             }
             this.bench.ShowText(I18n.Format("spark", "git.diffTitle", "file", name) + ".diff", text)
+        }
+
+        // The buttons of a row: they act on the row (or, when it is part of the selection, on the whole selection - as the strip does).
+        public undefined RowAction(UI.TreeNode node, string action) {
+            if (!this.Need() || this.Git.IsBusy) { return }
+            if (!this.Tree.IsSelected(node)) { this.Tree.SelectNode(node) }
+            if (action == "stage") { this.StageSelected() }
+            else if (action == "unstage") { this.UnstageSelected() }
+            else if (action == "discard") { this.DiscardSelected() }
+        }
+
+        // Git > Commit Identity...: the dialog (also what a commit that git refused for lack of an identity opens). `retry`: the commit is made again when it is saved.
+        public undefined AskIdentity(bool retry) {
+            this.retryCommit = false
+            var d = new GitIdentityDialog(this.bench, this.HasRepo, retry)
+            this.IdentityOpen = d
+            this.bench.ShowDialog(d)
+            this.Git.ReadIdentity()
+        }
+
+        public undefined SetIdentity(string name, string email, bool global, bool retry) {
+            this.retryCommit = retry
+            this.Git.SetIdentity(name, email, global)
+            this.SyncTools()
+        }
+
+        public undefined IdentityDeclined() {
+            this.retryCommit = false
+            this.retryPush = false
+        }
+
+        // Git > Repository: the Repository view (a window of its own): the branches and tags, the graph of the commits, what each changed, and the commands on them.
+        public undefined OpenRepository() {
+            if (!this.Need()) { return }
+            var d = new GitRepositoryDialog(this.bench)
+            this.RepoOpen = d
+            this.bench.ShowDialog(d)
+            d.Reload()
         }
 
         public undefined Server() {
