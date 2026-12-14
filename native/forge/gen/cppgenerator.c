@@ -61,6 +61,7 @@ static const char* UnsupportedStub(FgGen* g, FgFunc* f, const char* why);
 static const char* ModId(FgGen* g);
 static const char* ModIdOf(FgGen* g, const FcRtClass* rc);
 static bool OwnsProto(FgGen* g, const FcProto* p);
+static bool ForeignPrivate(FgGen* g, const FcProto* p);
 static void RegisterServedTargets(FgGen* g);
 static const char* ModTArgOf(FgGen* g, const char* cls, int k);
 static const char* ModIsOf(FgGen* g, const char* typeName);

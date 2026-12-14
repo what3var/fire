@@ -1,0 +1,11 @@
+#import "Derived"
+#import "Base"
+var t = new Derived.Text()
+print(Derived.Probe.Call(t, "ab"))
+print(t.Get())
+var l = new Derived.Loopback()
+print(Derived.Probe.Call(l, "cd"))
+print(l.Name())
+print(Derived.Probe.Ask("ef", 1))
+print(Derived.Probe.Peek(l))
+print(Derived.Probe.Poke(l))

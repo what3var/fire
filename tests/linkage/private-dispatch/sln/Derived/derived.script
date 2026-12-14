@@ -1,0 +1,46 @@
+#import "Base"
+namespace Derived {
+    // A class of another library derives from it (as spark.services' LoopbackDevice : Devices.Device) ...
+    class Loopback : Base.Device {
+        public string Name() { return "loop" }
+    }
+    // ... and the library calls a method of that name on any value (as spark.services' sb.Append(x) on a StringBuilder): its dispatcher must not call the
+    // private method of the other module (that library need not have it) - for the VM it is private and cannot be called from here.
+    class Text {
+        defined string s = ""
+        public undefined Append(any x) { this.s = this.s + x }
+        public string Get() { return this.s }
+    }
+    class Probe {
+        public static string Call(any v, any x) {
+            try {
+                v.Append(x)
+                return "called"
+            } catch (AccessDeniedException e) {
+                return "denied: " + e.Message
+            }
+        }
+        public static string Peek(any v) {
+            try {
+                return "level " + v.Level
+            } catch (AccessDeniedException e) {
+                return "denied: " + e.Message
+            }
+        }
+        public static string Poke(any v) {
+            try {
+                v.Level = 3
+                return "set"
+            } catch (AccessDeniedException e) {
+                return "denied: " + e.Message
+            }
+        }
+        public static string Ask(any v, any x) {
+            try {
+                return v.Secret(x)
+            } catch (AccessDeniedException e) {
+                return "denied: " + e.Message
+            }
+        }
+    }
+}

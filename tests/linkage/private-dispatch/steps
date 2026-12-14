@@ -1,0 +1,17 @@
+title: Der Dispatcher einer Library ruft die private Methode einer Klasse eines anderen Moduls nicht direkt auf (eine abgeleitete Klasse, ihre private Property, eine Erweiterung von string): AccessDeniedException wie die VM, ohne das Symbol (static, shared)
+# (vorher: "unresolved external symbol fx_mdevices_Device__Append_0 referenced in function mspark_services_disp_Append_1" - spark.services' LoopbackDevice : Devices.Device und sb.Append(x) auf any, nativ mit einer Bibliothek je Paket; static strippt Device.Append weg: "undefined reference")
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/static $OUT/shared && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+forge bytecode All.firesln -p App -o $OUT/app.fbc
+vm $OUT/app.fbc
+expect $CASE/app.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage static -o $OUT/static/app
+lacks "undefined reference"
+run $OUT/static/app
+expect $CASE/app.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage shared -o $OUT/shared/app
+lacks "undefined reference"
+run $OUT/shared/app
+expect $CASE/app.expected

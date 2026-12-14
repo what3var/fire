@@ -1,0 +1,7 @@
+called
+ab
+denied: Method 'Append' of 'Base.Device' is private and cannot be called from here.
+loop
+denied: Method 'Secret' of the extension of 'string' is private and cannot be called from here.
+denied: 'get_Level' of 'Base.Device' is private and cannot be accessed from here.
+denied: 'set_Level' of 'Base.Device' is private and cannot be accessed from here.

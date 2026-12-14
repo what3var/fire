@@ -308,13 +308,29 @@ static const char* fgDispStaticImplG(FgDispatchCtx* d, FcProto* proto) {
     while (*args == ',' || *args == ' ') args++;
     return fcFmt(g->c, "{ %sreturn %s(%s); }", pre, GetFunc(g, proto, FK_Static, 0)->name, args);
 }
+/* Is the method a private one of another module? That library keeps it for its own code and need not export it (a package built and installed by
+ * itself), and the code of this module may not call it: the VM's AccessDeniedException. */
+static bool ForeignPrivate(FgGen* g, const FcProto* p) {
+    FgModuleSpec* owner;
+    return LibraryRole && !p->isStatic && fgAccessOf(p) == ACC_Private && ProtoKey(g, p, &owner, NULL) && owner && owner != g->self;
+}
+/* The case of a private method of another module: the access check of the call without the call - a caller it lets through (none of this module's code
+ * can be the class that declares it) goes through the runtime, `miss_` (the tables of the method's module). */
+static const char* ModForeignPrivateCall(FgDispatchCtx* d, FcProto* proto, const FcRtClass* sample, bool extension, const FcRtClass* declaringOverload) {
+    FcBuf a = {0};
+    int i;
+    fcBufStr(&a, "");
+    for (i = 0; i < d->argc; i++) fcBufFmt(&a, ", a%d", i);
+    return fcFmt(d->g->c, "{ %sreturn %s(self%s, list, caller); }", fgDispAccessCheck(d, proto, sample, extension, declaringOverload), d->miss, fcBufDone(d->g->c, &a));
+}
 static const char* fgModDispOverloadCall(void* ctx, int c) {
     FgDispatchCtx* d = (FgDispatchCtx*)ctx;
     FcProto* p = d->protos[c];
     if (!d->extension && p->isStatic) return fgDispStaticImplG(d, p);
+    if (ForeignPrivate(d->g, p)) return ModForeignPrivateCall(d, p, d->sample, d->extension, d->declaring[c]);
     return fgDispCallImpl(d, GetFunc(d->g, p, FK_Method, 0)->name, p, d->sample, d->extension, d->declaring[c]);
 }
-typedef struct FgModFuncIds { FgFunc* f; FcList* ids; } FgModFuncIds;
+typedef struct FgModFuncIds { FgFunc* f; FcProto* proto; FcList* ids; } FgModFuncIds;
 /* The dispatchers of `name(argc)` of a module: `disp_` (the served classes by their number, the others to `miss_`), `miss_` (the tables of the object's
  * class through the runtime, then what the VM does without the method), `call_` for the call sites and `mt_`, the row of the tables. */
 static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entry, bool row) {
@@ -358,9 +374,10 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
         } else {
             FcProto* method = FG_FIND(cls->rc, name, argc).proto;
             if (method && !method->isStatic) {
-                FgFunc* f = GetFunc(g, method, FK_Method, 0);
-                FgModFuncIds* ids = (FgModFuncIds*)fcDictGet(byFunc, f);
-                if (!ids) { ids = (FgModFuncIds*)fcAlloc(g->c, sizeof *ids); ids->f = f; ids->ids = fcListNew(g->c); fcDictPut(byFunc, f, ids); fcListAdd(g->c, byFuncOrder, ids); }
+                FgFunc* f = ForeignPrivate(g, method) ? NULL : GetFunc(g, method, FK_Method, 0);
+                void* key = f ? (void*)f : (void*)method;   /* (a private method of another module: no function of it here, ModForeignPrivateCall) */
+                FgModFuncIds* ids = (FgModFuncIds*)fcDictGet(byFunc, key);
+                if (!ids) { ids = (FgModFuncIds*)fcAlloc(g->c, sizeof *ids); ids->f = f; ids->proto = method; ids->ids = fcListNew(g->c); fcDictPut(byFunc, key, ids); fcListAdd(g->c, byFuncOrder, ids); }
                 fcListAdd(g->c, ids->ids, FC_IVAL(cls->id));
             }
         }
@@ -383,6 +400,7 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
     for (i = 0; i < argc; i++) { fcBufFmt(&ps, ", Value a%d", i); fcBufFmt(&args, ", a%d", i); }
     disp = CallFn(g, name, argc, "disp_");
     miss = CallFn(g, name, argc, "miss_");
+    d.miss = miss;
 
     /* miss_: an object of a class this module does not serve (or a served one without the method: another module may add it), or no object */
     fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static Value %s(Value self%s, OwnList* list, uint32_t caller) {\n", miss, ps.p);
@@ -421,7 +439,7 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
         const FcRtClass* sample = NULL;
         for (k = 0; k < ids->ids->count; k++) fcBufFmt(&sb, "        case %d:\n", FC_VALI(ids->ids->items[k]));
         for (k = 0; k < served->count; k++) if (((FgClassInfo*)served->items[k])->id == FC_VALI(ids->ids->items[0])) { sample = ((FgClassInfo*)served->items[k])->rc; break; }
-        fcBufFmt(&sb, "            %s\n", fgDispCallImpl(&d, ids->f->name, ids->f->proto, sample, false, NULL));
+        fcBufFmt(&sb, "            %s\n", ids->f ? fgDispCallImpl(&d, ids->f->name, ids->f->proto, sample, false, NULL) : ModForeignPrivateCall(&d, ids->proto, sample, false, NULL));
     }
     for (i = 0; i < overloaded->count; i++) {
         FgDispGroup* o = (FgDispGroup*)overloaded->items[i];
@@ -459,6 +477,7 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
                 fcBufStr(&sb, OverloadChoice(g, set->protos, set->count, argc, "NULL", fgModDispOverloadCall, &d, "            ", fgDispScoredArg));
                 fcBufStr(&sb, "        }\n");
             }
+            else if (ForeignPrivate(g, x->proto)) fcBufFmt(&sb, "        case %s: %s\n", x->cpp, ModForeignPrivateCall(&d, x->proto, x->rc, true, NULL));
             else fcBufFmt(&sb, "        case %s: %s\n", x->cpp, fgDispCallImpl(&d, GetFunc(g, x->proto, FK_Method, 0)->name, x->proto, x->rc, true, NULL));
         }
         for (i = 0; i < builtins->count; i++) {
