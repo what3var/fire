@@ -1640,7 +1640,8 @@ Konfliktstellen, die einer allein hält: `spark.api` (eine Spur, Änderungen üb
 
 * Das C#-spark bleibt das ausgelieferte spark, bis F-M5 erreicht ist; beide benutzen dieselben Prozesse (forge, `fire`, ember), dieselben Dateien
   (Solution, Projekte, `fire.native.json`, `toolchain.json`, Notizen) und dieselbe MCP-Verbindungsdatei - man kann sie abwechselnd auf dieselbe
-  Solution loslassen. spark-fire liest die Einstellungen des C#-spark beim ersten Start.
+  Solution loslassen. Die Einstellungen des C#-spark werden nicht übernommen (der Benutzer, 14.12.2026: "Einstellungen vom alten spark müssen nicht
+  migriert werden") - spark-fire beginnt mit seinen eigenen.
 * Ab F-M2 kommt spark-fire als zweites Programm in die Distribution ("spark (preview)"), ab F-M5 tauschen sie die Rollen.
 * Eine **Liste der Gleichheit** ([tools/spark-parity.md](tools/spark-parity.md), aus [spark.md](tools/spark.md), `MainWindow.fxml` und den Prüfungen in `fire.Testing`) hält je Funktion fest: C#, fire, Test. Das C#-spark
   wird entfernt, wenn die Liste bis auf das, was der Benutzer ausdrücklich streicht, grün ist und spark-fire eine Version lang im Alltag lief (wie bei
