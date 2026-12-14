@@ -297,6 +297,9 @@ namespace SparkApp {
         defined int buildCode = 0
         // whether the process runs natively (else forge run in the VM)
         public bool Native = false
+        // a poke that waits until the assistant has connected to this spark (its MCP session): until then it would be lost - the clock time up to
+        // which it waits (0: none waits)
+        public defined int PokeDue = 0
 
         construct(Workbench bench) {
             this.bench = bench
@@ -468,13 +471,24 @@ namespace SparkApp {
                 return
             }
             if (!this.IsRunning && !this.IsBuilding && !AssistantService.OtherAssistantRuns()) { this.Start() }
+            // (the assistant just started - or another spark's has not found this one yet: the poke waits for its session, at most two minutes)
+            if (!this.Connected) {
+                this.PokeDue = Spark.Services.Clock.Ticks() + 120000
+                this.bench.Services.Dispatcher.Add(this)
+                return
+            }
+            this.PokeDue = 0
             this.bench.Mcp.Notify("{\"event\":\"poke\"}")
         }
+
+        // The assistant has a session with this spark's MCP server (it hears its events).
+        public bool Connected { get { return this.bench.Mcp.IsRunning && this.bench.Mcp.Clients().IndexOf("fire-assistant") >= 0 } }
 
         // This spark goes (it closes, or the assistant was switched off): the assistant hears it ({"event": "closing"}) and lets this spark go; the
         // process this spark started ends - unless other sparks are open, which it serves too (then it is left to them: it ends with the last one).
         // A native build that runs is cancelled.
         public undefined Stop() {
+            this.PokeDue = 0
             this.CancelBuild()
             var mcp = this.bench.Mcp
             var heard = mcp != undefined && mcp.IsRunning && (this.proc != undefined || AssistantService.OtherAssistantRuns())
@@ -649,6 +663,13 @@ namespace SparkApp {
 
         public bool Pump() {
             var busy = false
+            if (this.PokeDue != 0) {
+                if (this.Connected) {
+                    this.PokeDue = 0
+                    this.bench.Mcp.Notify("{\"event\":\"poke\"}")
+                    busy = true
+                } else if (Spark.Services.Clock.Ticks() > this.PokeDue || !this.IsOn || !this.bench.Mcp.IsRunning) { this.PokeDue = 0 }
+            }
             if (this.build != undefined) {
                 try { if (this.build.Pump()) { busy = true } } catch (Exception e) { }
                 if (this.buildEnded) {
@@ -665,7 +686,7 @@ namespace SparkApp {
                     busy = true
                 }
             }
-            if (this.proc == undefined && this.build == undefined) { this.bench.Services.Dispatcher.Remove(this) }
+            if (this.proc == undefined && this.build == undefined && this.PokeDue == 0) { this.bench.Services.Dispatcher.Remove(this) }
             return busy
         }
     }

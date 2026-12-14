@@ -149,6 +149,45 @@ class AssistantTests {
         AssistantFixture.Done()
     }
 
+    [Test "a poke right away is not lost: Ctrl+^ while the assistant has only just been started (not connected yet) waits until it has its session with this spark and then reaches it; a poke the moment it has connected reaches it too (it listens to spark's events before it registers the spark); closing right after: it hears closing"]
+    undefined EarlyPoke() {
+        var trace = AssistantFixture.Prepare("early")
+        var sln = Fixture.Solution("assistant-early")
+        var w = Fixture.Opened("assistant-early", sln)
+        var me = "" + Process.CurrentId
+        w.menuAssistant.IsChecked = true
+        w.ToggleAssistant(w)
+        Testing.Assert.IsTrue(w.Assistant.IsRunning, w.statusText.Text)
+        int pid = w.Assistant.ProcessId
+        // at once: the assistant is not connected - the poke waits for it
+        Testing.Assert.IsFalse(w.Assistant.Connected)
+        w.Assistant.Poke()
+        Testing.Assert.IsTrue(w.Assistant.PokeDue > 0)
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "event poke " + me), AssistantFixture.Trace(trace))
+        Testing.Assert.AreEqual(0, w.Assistant.PokeDue)
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "answer "), AssistantFixture.Trace(trace))
+        // off and on again: a poke the moment the new assistant has its session (before it has registered this spark: its trace has no "spark" line
+        // of it yet, or just has it)
+        w.menuAssistant.IsChecked = false
+        w.ToggleAssistant(w)
+        Testing.Assert.IsTrue(AssistantFixture.Ended(w, pid), "the assistant still runs")
+        IO.File.WriteAllText(trace, "")
+        w.menuAssistant.IsChecked = true
+        w.ToggleAssistant(w)
+        pid = w.Assistant.ProcessId
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Assistant.Connected }, 240000), AssistantFixture.Trace(trace))
+        w.Assistant.Poke()
+        Testing.Assert.AreEqual(0, w.Assistant.PokeDue)
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "event poke " + me), AssistantFixture.Trace(trace))
+        // closing right after a poke: heard, the assistant ends
+        w.Assistant.Poke()
+        w.menuAssistant.IsChecked = false
+        w.ToggleAssistant(w)
+        Testing.Assert.IsTrue(AssistantFixture.HasLine(AssistantFixture.Trace(trace), "event closing " + me), AssistantFixture.Trace(trace))
+        Testing.Assert.IsTrue(AssistantFixture.Ended(w, pid), "the assistant still runs")
+        AssistantFixture.Done()
+    }
+
     [Test "one assistant for all sparks: a second spark finds the one in assistant.pid running and starts none; the spark that started it closes while another spark is open - the assistant lets it go and stays (the other spark still has it); that last spark closes - the assistant ends by itself"]
     undefined OneForAllSparks() {
         var trace = AssistantFixture.Prepare("two")

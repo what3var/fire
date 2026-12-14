@@ -741,8 +741,9 @@ namespace Assistant {
                 this.sparkTransport.Headers.Set("Authorization", "Bearer " + conn.Get("token"))
                 this.spark = new Mcp.Client(this.sparkTransport)
                 this.spark.Initialize("fire-assistant", "1.0")
-                this.spark.Subscribe("spark://state")
+                // (the stream of spark's events first, then the subscription: an event spark sends right after the session began is heard)
                 this.sparkTransport.Listen()
+                this.spark.Subscribe("spark://state")
                 this.ConnectTools()
                 this.sawSpark = true
                 return true
@@ -798,8 +799,11 @@ namespace Assistant {
                         link.Transport.Headers.Set("Authorization", "Bearer " + conn.Get("token"))
                         link.Client = new Mcp.Client(link.Transport)
                         link.Client.Initialize("fire-assistant", "1.0")
-                        link.Client.Subscribe("spark://state")
+                        // the stream of this spark's events before the subscription and before the link is registered: a poke or "closing" that spark
+                        // sends as soon as the session began (spark keeps a poke until the assistant has connected - AssistantService) waits in
+                        // the client and is handled with the next events (SparkEvents), not lost
                         link.Transport.Listen()
+                        link.Client.Subscribe("spark://state")
                         this.links.Add(take link)
                         this.sawSpark = true
                         Assistant.Probe.Trace("spark " + id)
