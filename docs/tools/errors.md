@@ -337,6 +337,7 @@ configuration of the native build, a toolchain that is missing).
 | `E4085` | Method/Property '…' of class '…' is 'override' without an access modifier - an override writes the access of the member it overrides: '… override ...' (SPEC 5.1.1) |
 | `E4086` | Method/Property '…' of class '…' is …, but the member it overrides in '…' is … - an override has the access of the member it overrides |
 | `E4087` | Method/Property '…' of class '…' overrides the one of '…', which is private - a private member cannot be overridden (make it protected or public there) (also a member without a modifier: it is private) |
+| `E4088` | Cannot assign a value of type '…' to '…' of type '…': an array of int[8] cannot be stored where an array of … is declared - an array keeps the element type it was made with (an array of `int`, `float`, `bool` or `char` that has its element type already - made by `new int[n]`, or the value of a variable, field, parameter or call that declares one, not a literal - goes only where the same kind, width and unit are declared: `int[8] w[] = new int[2]`, `float f[] = new int[2]`, `int:cm c[] = plain`; write `int[8] w[2]` or `new`-less allocation with the declared type. Always an error; where the type of the array is not known (`any`) the same is the `ArgumentException` "An array of int cannot be stored where an array of int[8] is declared." at run time. SPEC 8.4.2) |
 
 ### E5xxx - Bytecode compiler
 

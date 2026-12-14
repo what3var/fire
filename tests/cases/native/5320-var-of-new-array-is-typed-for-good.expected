@@ -19,4 +19,5 @@ text 2.5
 one two
 kind: An array of int cannot be stored where an array of string is declared.
 width: An array of int cannot be stored where an array of int[8] is declared.
+unit: An array of int cannot be stored where an array of float:m is declared.
 44

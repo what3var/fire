@@ -270,6 +270,13 @@ wie das von `var a = new int[n]`), `a[i] = "x"` ist die ArgumentException eines 
 Zuweisung (Warnung im lax-Modus, Fehler im strict-Modus: unveraendert). Die *Variable* `any` bleibt frei: sie darf spaeter ein anderes Array (`[1, "zwei"]`, `new any[n]`, `new float[n]`) oder einen
 anderen Wert halten. Offen bleiben nur Breite und Einheit: `Arr.open` (VM wie nativ) heisst nur noch "eine Deklaration darf dem Array einmal ihre Breite und Einheit geben" (`int[8] b[] = a`,
 `float:m c[] = a`, `arrRetypeOpen`), die Art-Regel (`arrOpenFits`) ist die alte. Das Array entsteht von Anfang an gepackt (nativ `newTypedArrayOpen`).
+**Nachtrag 13.12.2026: ein Array behaelt seinen Elementtyp, eine Deklaration typisiert es nicht um** (Entscheidung des Besitzers: "int bleibt int und int[8] bleibt int[8]"). Die einmalige Umtypisierung, die eine
+Deklaration an einem Array von `new int[n]` vornahm (`int[8] w[] = new int[2]`, `float:m c[] = o`, `float f[] = new int[2]`), ist entfernt: ein Array, das schon einen Elementtyp hat (`new int[n]`, ein getypter
+Parameter, Feld oder Variable, eine Kopie), geht nur dorthin, wo genau dieser Elementtyp deklariert ist - gleiche Art, Breite und Einheit; sonst ist es die `ArgumentException` "An array of int cannot be stored where an
+array of int[8] is declared." (VM und nativ gleich), und wo der Typpruefer beide Typen kennt, der Fehler `E4088` (immer ein Fehler, lax wie strict). Nur ein **Literal** (`[1, 2]`, `[300, 2]`, offene Arrays von `any`)
+hat keinen eigenen Elementtyp und wird von der Deklaration typisiert, die es aufnimmt. Weg ist damit der ganze Zustand "offen": `Arr.open`, `arrOpenFits`, `arrRetypeOpen`, `arrOpenTyped`, `newTypedArrayOpen`, im Bytecode
+das Merkmal `AE_OpenFlag` (0x80) von `TypeArray` und die Pruefungen in VM und Laufzeit. Ein Array einer Breite, Einheit oder von floats entsteht ueber die Deklaration mit Groesse (`int[8] a[n]`, `float:m c[3]`);
+`new int[n]` ist ein Array des `int` des Programms. Test 2224 (er verlangte die Umtypisierung) behauptet jetzt die neue Regel; neu 5353 (Laufzeit), types/3020 (E4088).
 **`foreach` ueber eine Unterklasse von `List`, die `operator[]` ueberschreibt, ruft die Ueberschreibung** (wie `list[i]`): der schnelle Enumerator (liest das Array hinter der Liste) gilt nur, wenn die
 Klasse des Objekts genau `List` ist (`__EnvCall(14, ...)`), sonst liest der Enumerator durch die Liste.
 

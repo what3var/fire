@@ -2,14 +2,6 @@
  * the prologue, the type arguments, strings, arrays and buffers, ownership, pointers, exceptions and the fire threads; the end of the switch.
  * The probes and the selectors of lambdas with their reflection (gen/reflection.c). */
 
-/* ArrayElem.OpenFits */
-static bool fgAeOpenFits(int open, int declared) {
-    int kind;
-    declared = fgAeTypeOf(declared);
-    if (open == AE_None) return true;
-    kind = declared >= AE_I8 && declared <= AE_I64 ? AE_I64 : declared >= AE_F8 && declared <= AE_F64 ? AE_F64 : declared;
-    return kind == open || (open == AE_I64 && kind == AE_F64);
-}
 /* ArrayElem.Bits */
 static int fgAeBits(int type) { return type == AE_I8 || type == AE_F8 || type == AE_U8 ? 8 : type == AE_I16 || type == AE_F16 ? 16 : type == AE_I32 || type == AE_F32 ? 32 : 64; }
 static FgStep fgStepEdges(bool fallsThrough, const FgEdges* edges) { FgStep r = fgStepEnd(edges); r.fallsThrough = fallsThrough; return r; }
@@ -160,19 +152,6 @@ static FgStep xNewArray(FgSC* x) {
     at = f->indexOf[ins->addr];
     n = f->decoded.n;
     p = f->decoded.p;
-    if (at + 1 < n && p[at].op == OP_TypeArray && (p[at].a[0] & AE_OpenFlag) != 0 && p[at].a[1] == 1 && p[at + 1].op == OP_TypeArray && p[at + 1].a[1] == 1
-        && (p[at + 1].a[0] == AE_U8 || p[at + 1].a[0] == AE_Word || fgAeOpenFits(p[at].a[0] & ~AE_OpenFlag & 0xFF, p[at + 1].a[0] & 0xFF)))
-        at++;
-    else if (at < n && p[at].op == OP_TypeArray && (p[at].a[0] & AE_OpenFlag) != 0 && p[at].a[1] == 1 && p[at].a[2] == 0xFFFF && fgAeTypeOf(p[at].a[0] & ~AE_OpenFlag & 0xFF) != AE_Class) {
-        /* (`new int[n]` that no declaration types right after it: the array of int made at once, packed - it stays open for a declaration that gives it its width and unit; the
-         * TypeArray that follows has nothing left to do, xTypeArray) */
-        const char* s = S(d - 1);
-        E("%s = newTypedArrayOpen(%s, %d, %s, &%s);", s, s, p[at].a[0] & ~AE_OpenFlag & 0xFF, Constant(g, fcMakeString(g->c, "(no unit)")), OwnerList());
-        Check();
-        SetR(d - 1, true);
-        return Next();
-    }
-    else if (at < n && p[at].op == OP_TypeArray && (p[at].a[0] & AE_OpenFlag) != 0) at = n;
     if (at < n && p[at].op == OP_TypeArray && p[at].a[1] == 1 && p[at].a[0] == AE_U8) {
         const char* s = S(d - 1);
         E("%s = FIRE_UNLIKELY(%s.kind == K_Int && %s.i < 0) ? sizeError(%s.i, false) : newBuffer(%s, &%s);", s, s, s, s, s, OwnerList());
@@ -208,13 +187,6 @@ static FgStep xNewArray(FgSC* x) {
 }
 
 static FgStep xTypeArray(FgSC* x) {
-    if ((ins->a[0] & AE_OpenFlag) != 0) {
-        int at = f->indexOf[ins->addr] - 2;
-        Need(1);
-        if (ins->a[1] == 1 && ins->a[2] == 0xFFFF && at >= 0 && f->decoded.p[at].op == OP_NewArray) { g->kindsKept = true; return Next(); }   /* (made open by xNewArray) */
-        if (!(K(d - 1) == KindBuf || BK(d - 1) == KindArr)) E("arrOpenTyped(%s, %d, %d, %s, 1);", S(d - 1), ins->a[0] & ~AE_OpenFlag, ins->a[1], Constant(g, fcMakeString(g->c, "(no unit)")));
-        g->kindsKept = true; return Next();
-    }
     if ((ins->a[0] == AE_U8 || ins->a[0] == AE_Word) && ins->a[1] == 1 && K(d - 1) == KindBuf && U(d - 1) == (ins->a[0] == AE_U8 ? BufBytes : BufWords)) { Need(1); g->kindsKept = true; return Next(); }
     if (ins->a[0] == AE_U8) {
         const char* s;

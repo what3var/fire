@@ -1734,7 +1734,7 @@ static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidate
     if (method->typeParams && method->typeParams->count > 0) {
         map = map ? fcDictCopy(TC_, map) : fcDictNew(TC_, FC_KEY_STR);
         if (c->typeArgs && c->typeArgs->count > 0)
-            for (i = 0; i < method->typeParams->count; i++) fcDictPut(map, ((FcTypeParam*)method->typeParams->items[i])->name, (void*)DeclaredOrDynamic(t, (FcTypeRef*)c->typeArgs->items[i], 0, map));
+            for (i = 0; i < method->typeParams->count; i++) fcDictPut(map, ((FcTypeParam*)method->typeParams->items[i])->name, (void*)stOpenArray(TC_, DeclaredOrDynamic(t, (FcTypeRef*)c->typeArgs->items[i], 0, map)));
         else {
             FcDict* open = fcDictNew(TC_, FC_KEY_STR);
             for (i = 0; i < method->typeParams->count; i++) fcSetAdd(open, ((FcTypeParam*)method->typeParams->items[i])->name);
@@ -1873,7 +1873,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
 
     if (method && method->typeParams && method->typeParams->count > 0 && c->typeArgs && c->typeArgs->count > 0) {
         map = map ? fcDictCopy(TC_, map) : fcDictNew(TC_, FC_KEY_STR);
-        for (i = 0; i < method->typeParams->count; i++) fcDictPut(map, ((FcTypeParam*)method->typeParams->items[i])->name, (void*)DeclaredOrDynamic(t, (FcTypeRef*)c->typeArgs->items[i], 0, map));
+        for (i = 0; i < method->typeParams->count; i++) fcDictPut(map, ((FcTypeParam*)method->typeParams->items[i])->name, (void*)stOpenArray(TC_, DeclaredOrDynamic(t, (FcTypeRef*)c->typeArgs->items[i], 0, map)));
     } else if (method && method->typeParams && method->typeParams->count > 0) {
         map = map ? fcDictCopy(TC_, map) : fcDictNew(TC_, FC_KEY_STR);
         open = fcDictNew(TC_, FC_KEY_STR);
@@ -1949,7 +1949,7 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
     int i, k;
     if (n->classRef->typeArgs && n->classRef->typeArgs->count > 0) {
         typeArgs = fcListNew(TC_);
-        for (i = 0; i < n->classRef->typeArgs->count; i++) fcListAdd(TC_, typeArgs, (void*)DeclaredOrDynamic(t, (FcTypeRef*)n->classRef->typeArgs->items[i], 0, NULL));
+        for (i = 0; i < n->classRef->typeArgs->count; i++) fcListAdd(TC_, typeArgs, (void*)stOpenArray(TC_, DeclaredOrDynamic(t, (FcTypeRef*)n->classRef->typeArgs->items[i], 0, NULL)));
     }
     plain = typeArgs ? GenericName(t, PlainName(t, n->classRef->baseName), typeArgs->count) : PlainName(t, n->classRef->baseName);
     if (!fcDictHas(t->classes, plain) && n->classRef->namespaces && n->classRef->namespaces->count > 0) {

@@ -368,7 +368,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_NewArrayExpr: {
             FcNewArrayExpr* na = (FcNewArrayExpr*)expr;
             const char* newText = NULL;
-            int newCode, openKind;
+            int newCode, numKind;
             FcTypeRef* et = na->elementType;
             CompileArrayAlloc(cm, na->sizeExprs, 0, false);
             if (na->sizeExprs->count == 1 && et && et->arrayRank == 0 && et->pointerDepth == 0 && et->typeArgs == NULL) {
@@ -380,9 +380,9 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 }
             }
             if ((newCode = ClassArrayCode(cm, et, na->sizeExprs->count, cm->enclosingClass, &newText)) != 0) EmitWidthIfNeeded(cm, newCode, newText);
-            else if (na->sizeExprs->count > 0 && na->sizeExprs->count < 256 && et && et->arrayRank == 0 && et->pointerDepth == 0 && (openKind = fcArrayOpenKindOf(et)) != 0) {
+            else if (na->sizeExprs->count > 0 && na->sizeExprs->count < 256 && et && et->arrayRank == 0 && et->pointerDepth == 0 && (numKind = fcArrayNumKindOf(et)) != 0) {
                 E_op(cm, OP_TypeArray);
-                E_u8(cm, (openKind | AE_OpenFlag) & 0xFF);
+                E_u8(cm, numKind & 0xFF);
                 E_u8(cm, na->sizeExprs->count);
                 E_u16(cm, 0xFFFF);
             }

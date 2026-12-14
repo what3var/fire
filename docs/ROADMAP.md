@@ -1496,4 +1496,5 @@ forge baute ohne Meldung, spark scheiterte beim ersten Zugriff mit `Field 'ReadO
   sich das Feature noch (Entscheidung vom 13.12.2026: als *fraglich* aufnehmen, nichts bauen).
 * **Offen (Entscheidung des Besitzers ausstehend):** ein statisch bekannt falscher Wert in einem Array (`TC001`, heute eine Warnung in lax, ein Fehler in strict) soll in **beiden** Varianten ein
   Fehler sein, oder lax übersetzt ihn automatisch - Umfang (nur Array-Elemente oder jede Zuweisung mit statisch bekannt falschem Typ) noch zu klären.
-* **Offen (Entscheidung des Besitzers ausstehend):** darf eine Deklaration ein vorhandenes Array noch einmal umtypisieren (`int[8] c[] = o`; der Test 2224 verlangt es heute)?
+* **Entschieden und gebaut (13.12.2026): ein Array behaelt seinen Elementtyp.** Eine Deklaration typisiert ein Array, das schon einen Elementtyp hat, nicht um (`int` bleibt `int`, `int[8]` bleibt `int[8]`):
+  `E4088` wo der Typpruefer beide Typen kennt, sonst die `ArgumentException`; der Zustand "offen" (`Arr.open`, `arrRetypeOpen`, `AE_OpenFlag`) ist entfernt (DECISIONS, SPEC 3.1 und 8.4.2; Tests 2224, 5353, types/3020).

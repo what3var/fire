@@ -59,7 +59,7 @@ print(p[1])
 int nums[] = new int[3]
 nums[1] = 7
 print(nums[0] + " " + nums[1] + " " + nums.length)
-int:cm lens[] = new int[2]
+int:cm lens[2]
 lens[0] = 1m
 print(lens[0] + " " + lens[1])
 //# name: bool-Arrays (in der VM gepackt): undefined, defined, Literal, any, Kopie, Feld, mehrdimensional, List<bool>

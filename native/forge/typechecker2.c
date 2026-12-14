@@ -1278,7 +1278,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
                 FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)expr;
                 const FcST* operand = Infer(t, tc->operand);
                 if (tc->targetClass) {
-                    const FcST* castTarget = DeclaredOrDynamic(t, tc->targetClass, 0, NULL);
+                    const FcST* castTarget = stOpenArray(TC_, DeclaredOrDynamic(t, tc->targetClass, 0, NULL));
                     CheckCast(t, operand, castTarget, tc->h.line);
                     return castTarget;
                 }
@@ -1299,7 +1299,10 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             for (i = 0; i < na->sizeExprs->count; i++) if (na->sizeExprs->items[i]) CheckSizeKind(t, Infer(t, (FcExpr*)na->sizeExprs->items[i]), "an array", na->h.line);
             element = DeclaredOrDynamic(t, na->elementType, 0, NULL);
             if (stIsNumber(element) && (na->elementType == NULL || na->elementType->unit == NULL)) element = stWithUnit(TC_, element, NULL, false);
-            for (i = 0; i < na->sizeExprs->count; i++) element = stArrayOf(TC_, element);
+            for (i = 0; i < na->sizeExprs->count; i++) {
+                element = stArrayOf(TC_, element);
+                if (i == 0 && ClosedElementKind(((FcST*)element)->element)) { FcST* r = stCopy(TC_, element); r->closedArray = true; element = r; }   /* (typed for good: CheckArrayKeepsType) */
+            }
             return element;
         }
         case EK_NewBufferExpr: {

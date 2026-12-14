@@ -1,0 +1,38 @@
+// An array that has an element type (made by `new int[n]`, or the value of a declared variable, field, parameter or call; not a literal) goes only where the same
+// element type is declared: the same kind, the same width, the same unit (E4088, an error in lax and strict mode). Where the checker does not know the type of the array
+// (`any`, a cast, a type argument) it is the ArgumentException of the run time (tests/cases/native/5353).
+class Cat { }
+class K {
+    public int[8] slots[]
+    public static int[] Plain() { return new int[2] }
+    public static undefined Take(int[8] a[]) { }
+    public undefined Fill() { this.slots = new int[4] }
+}
+int[8] a[] = new int[2]
+float f[] = new int[2]
+float:m m[] = new float[2]
+string s[] = new int[2]
+int ok[] = new int[2]
+float fine[] = [1, 2]
+int[8] lit[] = [300, 2]
+var v = new int[3]
+int[8] viaVar[] = v
+int d[] = ok
+int[8] declared[] = ok
+K.Take(new int[2])
+K.Take(ok)
+int[8] result[] = K.Plain()
+int plain[2]
+int[8] wide[2]
+int[8] again[] = wide
+int[16] other[] = wide
+int[8] same[] = wide
+any x = new int[2]
+int[8] viaAny[] = x
+int[8] cast[] = x!int[]
+int grid[][] = new int[2][2]
+float rows[][] = new int[2][2]
+byte raw[] = new int[2]
+any anys[] = new int[2]
+//# modes: Release
+//# name: an array keeps its element type, a declaration does not retype it (E4088)

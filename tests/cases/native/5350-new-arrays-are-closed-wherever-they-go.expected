@@ -36,7 +36,9 @@ copy: An element of an array of int must be an int (or undefined), not String.
 1
 grid: An element of an array of int must be an int (or undefined), not String.
 6
-44 44
+width: An array of int cannot be stored where an array of int[8] is declared.
 declared: Cannot convert an array of int to 'string[]'.
-112
-after: An element of an array of int[8] must be an int (or undefined), not String.
+kind: An array of int cannot be stored where an array of string is declared.
+70000
+after: An element of an array of int must be an int (or undefined), not String.
+44

@@ -1,4 +1,4 @@
-int[8] a[] = new int[4]
+int[8] a[4]
 a[0] = 300
 a[1] = -129
 print(a[0] + " " + a[1] + " " + a[2])
@@ -48,5 +48,6 @@ try { w[0] = 3s } catch (UnitMismatchException e) { print("U: " + e.Message) }
 try { int bad[] = [1, "z"] } catch (ArgumentException e) { print("A: " + e.Message) }
 int[16] wide[] = [1, 2, 70000]
 print(wide[2])
-try { int[8] q[] = wide } catch (ArgumentException e) { print("A: " + e.Message) }
+any wideAny = wide
+try { int[8] q[] = wideAny } catch (ArgumentException e) { print("A: " + e.Message) }
 //# name: Typisierte Arrays: Breiten, undefined und der Merker (-128, NaN, 0xFF, 0xFFFF), strikte Typen, Einheiten, ++, Zuweisung liefert den gespeicherten Wert

@@ -12,13 +12,14 @@ undefined
 An array of int is declared here, not String.
 An array of int cannot be stored where an array of Cat is declared.
 An array of float cannot be stored where an array of int is declared.
-True
-44
-0.05m
+An array of int cannot be stored where an array of float is declared.
+An array of int cannot be stored where an array of int[8] is declared.
+An array of float cannot be stored where an array of float:m is declared.
 An array of int cannot be stored where an array of string is declared.
 An array of bool cannot be stored where an array of int is declared.
 An array of int cannot be stored where an array of bool is declared.
 x
+An array of int cannot be stored where an array of float is declared.
 An array of int cannot be stored where an array of Cat is declared.
 7
 3

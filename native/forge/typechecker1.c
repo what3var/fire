@@ -45,6 +45,7 @@
 #define TC_PatternVarCode "TC042"
 #define TC_ExceptionInterfaceCode "TC049"
 #define TC_ReadonlyWriteCode "E4052"
+#define TC_ArrayKeepsCode "E4088"
 
 static bool fcBufferMethodsHas(const char* name) {
     static const char* const kinds[] = { "Int8", "UInt8", "Int16", "UInt16", "Int32", "UInt32", "Int64", "Float16", "Float32", "Float64" };
@@ -361,6 +362,48 @@ static bool CheckClassAssignable(FcTC* t, const FcST* value, const FcST* target,
     return true;
 }
 
+/* SPEC 8.4.2 "an array keeps its element type": an array of int, float, bool or char that has its element type already (it was made by `new int[n]`, or it is the
+ * value of a variable, a field, a parameter or a call that declares one - not a literal, which says no type) goes only where the same element type is declared:
+ * the same kind, the same width, the same unit. `int[8] w[] = new int[2]`, `float f[] = ints`, `int:cm c[] = plain` are errors (E4088) - at run time an
+ * ArgumentException the same way, where the type of the array is not known here (`any`). The declaration does not retype it. true: reported. */
+static int ElementBitsOf(FcTC* t, const FcST* element, int written) {
+    int program = element->kind == STK_Int ? t->programIntWidth : element->kind == STK_Float ? t->programFloatWidth : 0;
+    return written == program ? 0 : written;
+}
+static const char* ClosedElementText(FcTC* t, const FcST* element, int bits) {
+    const char* base = element->kind == STK_Int ? "int" : element->kind == STK_Float ? "float" : element->kind == STK_Bool ? "bool" : element->kind == STK_Char ? "char" : S_(t, element);
+    const char* text = bits != 0 ? TF(t, "%s[%d]", base, bits) : base;
+    if (element->unit != NULL) text = TF(t, "%s:%s%s", text, element->unitIsDimension ? "any " : "", UnitText(t, element->unit));
+    return text;
+}
+static bool CheckArrayKeepsType(FcTC* t, const FcST* value, const FcST* target, int line, const char* what) {
+    const FcST* have = value;
+    const FcST* want = target;
+    const FcST* he;
+    const FcST* we;
+    int hb, wb;
+    bool same;
+    if (value->kind != STK_Array || target->kind != STK_Array) return false;
+    while (have->element && have->element->kind == STK_Array && want->element && want->element->kind == STK_Array) { have = have->element; want = want->element; }
+    if (!have->closedArray || have->element == NULL || want->element == NULL) return false;
+    he = have->element; we = want->element;
+    if (we->raw || we->typeParam != NULL) return false;
+    if (!(we->kind == STK_Int || we->kind == STK_Float || we->kind == STK_Bool || we->kind == STK_Char || we->kind == STK_String || we->kind == STK_Class || we->kind == STK_Enum)) return false;
+    if ((we->kind == STK_Int || we->kind == STK_Float || we->kind == STK_Bool || we->kind == STK_Char) && !want->closedArray) return false;   /* (a type written another way: not known here) */
+    hb = ElementBitsOf(t, he, have->elemBits);
+    wb = ElementBitsOf(t, we, want->elemBits);
+    same = he->kind == we->kind && hb == wb && (he->unit == NULL ? we->unit == NULL : we->unit != NULL && fcUEquals(he->unit, we->unit) && he->unitIsDimension == we->unitIsDimension);
+    if (same) return false;
+    if (we->kind == STK_Class || we->kind == STK_Enum) {   /* (the target is an array of objects or of an enum: the element kinds are two things - the plain text) */
+        ReportError(t, TC_ArrayKeepsCode, TF(t, "Cannot assign a value of type '%s' to %s of type '%s': an array of %s cannot be stored where an array of %s is declared - an array keeps the element type it was made with",
+            S_(t, value), what, S_(t, target), ClosedElementText(t, he, hb), S_(t, we)), line);
+        return true;
+    }
+    ReportError(t, TC_ArrayKeepsCode, TF(t, "Cannot assign a value of type '%s' to %s of type '%s': an array of %s cannot be stored where an array of %s is declared - an array keeps the element type it was made with (a declaration does not retype it); make the array with the type it needs ('%s a[n]', not 'new %s[n]')",
+        S_(t, value), what, S_(t, target), ClosedElementText(t, he, hb), ClosedElementText(t, we, wb), ClosedElementText(t, we, wb), he->kind == STK_Int ? "int" : he->kind == STK_Float ? "float" : he->kind == STK_Bool ? "bool" : "char"), line);
+    return true;
+}
+
 /* SPEC 5.1 "A value of type any goes into a type with a cast": a value whose static type is 'any' - declared so (a variable, a parameter, a field, a
  * property, a method's result, an element of 'any[]' or of 'List<any>') or not known to the checker (an untyped parameter, the result of a method without
  * a return type, an element of a raw 'List', a 'var' of such a value, a member or a call of 'any', ...) - or 'class' goes into a declaration of a class,
@@ -445,6 +488,7 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
     if (value->kind == STK_Undefined && target->nul == NUL_Defined) return;
     if (value->kind == STK_Class && streq0(value->cls, "LambdaExpression") && target->kind == STK_Lambda && valueExpr != NULL) { fcSetAdd(t->rr->treeToCompiled, valueExpr); return; }
     if (CheckClassAssignable(t, value, target, line, what, code, valueExpr)) return;
+    if (CheckArrayKeepsType(t, value, target, line, what)) return;
     CheckDynamicAssignable(t, value, target, line, what, code, valueExpr);
     if (!Assignable(t, value, target)) { Report(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, value), what, S_(t, target)), line); return; }
     if (parameter && CheckNumberAsText(t, value, target, parameter, line)) { /* TC037 says it */ }
@@ -620,7 +664,7 @@ static FcList* fcMapArgs(FcTC* t, FcList* typeArgs, FcDict* map) {
     int i;
     if (!typeArgs) return NULL;
     l = fcListNew(TC_);
-    for (i = 0; i < typeArgs->count; i++) { const FcST* d = Declared(t, (FcTypeRef*)typeArgs->items[i], 0, map); fcListAdd(TC_, l, (void*)(d ? d : ST_DYNAMIC)); }
+    for (i = 0; i < typeArgs->count; i++) { const FcST* d = Declared(t, (FcTypeRef*)typeArgs->items[i], 0, map); fcListAdd(TC_, l, (void*)(d ? stOpenArray(TC_, d) : ST_DYNAMIC)); }
     return l;
 }
 
@@ -864,7 +908,7 @@ static const FcST* SignatureParam(FcTC* t, const FcTypeRef* ref, FcDict* map) {
     element.arrayRank = 0;
     if ((result = Declared(t, &element, 0, map)) == NULL) return ST_DYNAMIC;
     if (stIsNumber(result) && !result->raw && ref->unit == NULL && !(map && fcDictHas(map, ref->baseName))) result = stWithUnit(TC_, result, NULL, false);
-    for (k = 0; k < ref->arrayRank; k++) result = stArrayOf(TC_, result);
+    for (k = 0; k < ref->arrayRank; k++) result = stArrayOf(TC_, result);   /* (not closed: a lambda type says only the element type) */
     return result;
 }
 
@@ -885,6 +929,10 @@ static const char* WrittenTypeName(FcTC* t, const FcTypeRef* type, FcDict* map) 
     kn.fn = kTcTypeOrEnum; kn.self = t;
     resolved = fcTrResolveBaseName(TC_, type, kn);
     return kTcTypeOrEnum(t, resolved) ? resolved : type->baseName;
+}
+/* An array of these has its element type for good, whatever it was made with (SPEC 8.4.2): CheckArrayKeepsType */
+static bool ClosedElementKind(const FcST* element) {
+    return (element->kind == STK_Int || element->kind == STK_Float || element->kind == STK_Bool || element->kind == STK_Char) && !element->raw;
 }
 static const FcST* Declared(FcTC* t, const FcTypeRef* type, int arrayRanks, FcDict* map) {
     const FcST* result;
@@ -910,7 +958,15 @@ static const FcST* Declared(FcTC* t, const FcTypeRef* type, int arrayRanks, FcDi
     if (result->kind == STK_Int && streq0(type->baseName, "int") && (type->bitWidth == 32 || type->bitWidth == 64) && !type->isUnsigned) { FcST* r = stCopy(TC_, result); r->wide = type->bitWidth; result = r; }
     if ((result->kind == STK_Int || result->kind == STK_Float) && type->bitWidth != FC_NULL_INT && ranks == 0) { FcST* r = stCopy(TC_, result); r->bits = type->bitWidth & 0xFF; result = r; }
     if (type->nonNull && (ranks == 0 || stIsValueKind(result))) result = stWithNull(TC_, result, NUL_Defined);
-    for (i = 0; i < ranks; i++) result = stArrayOf(TC_, result);
+    for (i = 0; i < ranks; i++) {
+        result = stArrayOf(TC_, result);
+        if (i == 0 && ClosedElementKind(result->element) && !substituted && !type->isUnsigned) {
+            FcST* r = stCopy(TC_, result);
+            r->closedArray = true;
+            r->elemBits = type->bitWidth != FC_NULL_INT ? type->bitWidth : 0;
+            result = r;
+        }
+    }
     return result;
 }
 static const FcST* DeclaredOrDynamic(FcTC* t, const FcTypeRef* type, int arrayRanks, FcDict* map) { const FcST* d = Declared(t, type, arrayRanks, map); return d ? d : ST_DYNAMIC; }
