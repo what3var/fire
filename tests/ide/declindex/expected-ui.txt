@@ -1778,10 +1778,14 @@ class UI.MenuItem  [60_menus.fire]
   field public Icon : UI.Geometry
   field public Heading : bool
   field public Indent : defined int
+  field public Radio : bool
+  lambda public OnOpen() [no <>]
   ctor public MenuItem(string header = "", any onClick = undefined)
   method public static Separator() : UI.MenuItem
   method public Add(any item) : any
   method public HasSubmenu() : bool
+  method public Opening() : undefined
+  method public static CheckRadio(List<UI.MenuItem> rows, UI.MenuItem chosen) : undefined
   method public Selectable() : bool
   method public Label() : string
   method public static LabelOf(string header) : string
