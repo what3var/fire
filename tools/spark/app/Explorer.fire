@@ -246,6 +246,9 @@ namespace SparkApp {
             else { this.Reselect(tree, tree.Nodes, chosen) }
             tree.Invalidate()
             tree.Scroller.Set(offset)
+            // (the new nodes have no marks yet)
+            this.marksSeen = ""
+            this.Remark()
         }
 
         // The node of a row: its symbol, pale or heavy, open as it was.
@@ -289,6 +292,73 @@ namespace SparkApp {
                 string v = n.Value
                 if (values.IndexOf(v) >= 0) { found.Add(n!UI.TreeNode) }
                 this.CollectByValue(n.Children, values, found)
+            }
+        }
+
+        // ---- the marks of git: a letter after a changed file, a star after a folder (a project, the solution) with a changed file below it, in the colour of the change ----
+
+        // the marks that were painted (their repository and signature; "" none) - nothing is painted again while git says the same
+        string marksSeen = ""
+
+        // Whether the marks are shown (Git > Show File States in the Explorer, kept in the settings; on by default).
+        public bool ShowGitMarks { get { return this.bench.Settings.Get("spark", "explorerGitMarks", true) == true } }
+
+        public undefined SetShowGitMarks(bool show) {
+            this.bench.Settings.Set("spark", "explorerGitMarks", show)
+            this.marksSeen = "?"
+            this.Remark()
+        }
+
+        // Git read the state of the working tree: the marks follow it (cheap: one status for all files, no process per file).
+        public undefined ApplyGitMarks(Spark.Services.GitMarks marks) { this.Remark() }
+
+        public static Brush GitBrush(string letter) {
+            var rgb = 0xF0A040
+            if (letter == "A" || letter == "U") { rgb = 0x7FD97F }
+            else if (letter == "D" || letter == "!") { rgb = 0xE86A6A }
+            else if (letter == "R") { rgb = 0xB78CF0 }
+            return new SolidBrush(UI.Theme.FromRgb(rgb))
+        }
+
+        // The text after a folder that has changes below it.
+        public static string FolderMark() { return "*" }
+
+        undefined Remark() {
+            var w = this.bench.GitWindow
+            Spark.Services.GitMarks marks = undefined
+            if (w != undefined && this.ShowGitMarks) { marks = w.Marks }
+            var sig = marks == undefined ? "" : marks.Root + "|" + marks.Signature
+            if (sig == this.marksSeen) { return }
+            this.marksSeen = sig
+            this.PaintMarks(this.bench.solutionTree.Nodes, this.Model, marks)
+            this.bench.solutionTree.Invalidate()
+        }
+
+        // The nodes follow the rows of the model they were made from (same order, same children).
+        undefined PaintMarks(List nodes, List<Spark.Services.ExplorerRow> rows, Spark.Services.GitMarks marks) {
+            var n = Math.Min(nodes.Count, rows.Count)
+            for (var i = 0; i < n; i = i + 1) {
+                UI.TreeNode node = nodes[i]
+                var row = rows[i]
+                var letter = ""
+                var folder = false
+                if (marks != undefined) {
+                    string v = row.Value
+                    var path = SparkApp.Explorer.PathOf(v)
+                    if (v.StartsWith("file:")) { letter = marks.Letter(path) }
+                    else if (v.StartsWith("dir:")) {
+                        letter = marks.FolderLetter(path)
+                        folder = true
+                    } else if (v.StartsWith("project:") || v.StartsWith("solution:")) {
+                        letter = marks.FolderLetter(IO.Path.GetDirectoryName(path))
+                        folder = true
+                    }
+                }
+                var text = row.Text
+                if (letter != "") { text = text + "  " + (folder ? SparkApp.Explorer.FolderMark() : letter) }
+                if (node.Text != text) { node.Text = text }
+                if (letter == "") { node.Color = undefined } else { node.Color = SparkApp.Explorer.GitBrush(letter) }
+                this.PaintMarks(node.Children, row.Children, marks)
             }
         }
 

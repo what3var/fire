@@ -1,0 +1,329 @@
+// The parts of the Git work of F5 that sit around the panel (docs/tools/git.md): Ctrl+Enter in the message, the buttons of a row of the panel, the identity dialog,
+// the letters of the Explorer, the branch in the status bar. Real repositories in temp folders (GitFixture of git_panel_tests.fire); left out where there is no git. Headless.
+#import "testing"
+#import "process"
+#import "filesystem"
+
+class GitExtrasTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    // The texts of the nodes of a tree, one line each ("  " deeper).
+    static string Texts(List nodes, string pad) {
+        var out = ""
+        foreach (n in nodes) {
+            out = out + pad + n.Text + "\n" + GitExtrasTests.Texts(n.Children, pad + "  ")
+        }
+        return out
+    }
+
+    static string ExplorerRows(SparkApp.MainWindow w) { return GitExtrasTests.Texts(w.solutionTree.Nodes, "") }
+
+    // The point of the row of `node` of the Git tree (the middle of the row, x: where the button `i` of `n` is).
+    static defined int RowY(SparkApp.MainWindow w, UI.TreeNode node) {
+        var tree = w.GitWindow.Tree
+        var index = tree.VisibleNodes.IndexOf(node)
+        Testing.Assert.IsTrue(index >= 0, "the row is visible")
+        var rh = tree.RowHeight(w.UIRoot)
+        return tree.Ay + 1 + index * rh - tree.Scroller.Offset + rh / 2
+    }
+
+    // The pointer over a button of a row (moves there; true when the tree sees it on that button), then the click.
+    static undefined Hover(SparkApp.MainWindow w, UI.TreeNode node, defined int n, defined int i) {
+        var tree = w.GitWindow.Tree
+        var x = tree.ButtonX(n, i) + SparkApp.GitTree.ButtonSize() / 2
+        var y = GitExtrasTests.RowY(w, node)
+        w.UIRoot.Dispatch([9, x, y])
+        SparkShots.Settle(w)
+    }
+
+    static undefined Click(SparkApp.MainWindow w, UI.TreeNode node, defined int n, defined int i) {
+        GitExtrasTests.Hover(w, node, n, i)
+        var tree = w.GitWindow.Tree
+        var x = tree.ButtonX(n, i) + SparkApp.GitTree.ButtonSize() / 2
+        var y = GitExtrasTests.RowY(w, node)
+        w.UIRoot.Dispatch([8, 1, x, y])
+        w.UIRoot.Dispatch([11, 1, x, y])
+    }
+
+    [Test "Ctrl+Enter in the message of the Git panel commits what is staged; a plain Enter is a line break"]
+    undefined CtrlEnterCommits() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = GitFixture.Repo("ctrlenter")
+        var w = GitFixture.Window("git-ctrlenter", home)
+        GitFixture.ShowPanel(w)
+        Testing.Assert.AreEqual(I18n.Text("spark", "git.message.tip"), w.GitWindow.Message.ToolTip)
+        w.UIRoot.SetFocus(w.GitWindow.Message)
+        w.GitWindow.Message.Text = "by key"
+        w.GitWindow.Message.Select(6, 0)
+        // Enter: a line break, nothing is committed
+        SparkShots.Key(w.UIRoot, 13)
+        Testing.Assert.AreEqual("by key\n", w.GitWindow.Message.Text)
+        GitFixture.Idle(w)
+        Testing.Assert.AreEqual("first\n", GitFixture.Run(home, ["log", "--format=%s"]))
+        // Ctrl+Enter: the commit, the box is cleared
+        w.GitWindow.Message.Text = "by key"
+        SparkShots.Key(w.UIRoot, 13, 64)
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.StagedCount == 0 && this.GitWindow.Reads > 1 }, 20000), GitFixture.Rows(w))
+        Testing.Assert.AreEqual("by key\nfirst\n", GitFixture.Run(home, ["log", "--format=%s"]))
+        Testing.Assert.AreEqual("", w.GitWindow.Message.Text)
+        // the key is the box's only: with an empty message it says so, as the button does
+        SparkShots.Key(w.UIRoot, 13, 64)
+        Testing.Assert.AreEqual(I18n.Text("spark", "git.noMessage"), w.GitWindow.NoticeText)
+    }
+
+    [Test "the buttons of a row come up under the pointer and stage, unstage and discard (the last asks first); a heading takes its whole list"]
+    undefined RowButtons() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = GitFixture.Repo("rowbuttons")
+        var dir = IO.Path.Combine(home, "repo")
+        var w = GitFixture.Window("git-rowbuttons", home)
+        GitFixture.ShowPanel(w)
+        var tree = w.GitWindow.Tree
+        // an untracked file offers Stage and Discard; staged: Unstage; a heading as its files do
+        var notes = GitFixture.Node(w, "untracked", "notes.txt")
+        Testing.Assert.AreEqual("stage,discard", ", ".Join(SparkApp.GitTree.ActionsOf(notes)).Replace(", ", ","))
+        Testing.Assert.AreEqual("unstage", ", ".Join(SparkApp.GitTree.ActionsOf(GitFixture.Node(w, "staged", "App/greeter.fire"))))
+        Testing.Assert.AreEqual("stage,discard", ", ".Join(SparkApp.GitTree.ActionsOf(tree.Nodes[1])).Replace(", ", ","))
+        // no pointer: no buttons
+        Testing.Assert.IsTrue(tree.HotNode() == undefined)
+        // the pointer on the row: its buttons, the tooltip of the one it is on
+        GitExtrasTests.Hover(w, notes, 2, 0)
+        Testing.Assert.IsTrue(tree.HotNode() == notes)
+        Testing.Assert.AreEqual(0, tree.HotButton)
+        Testing.Assert.AreEqual(I18n.Text("spark", "git.stage.menu"), tree.ToolTip)
+        GitExtrasTests.Hover(w, notes, 2, 1)
+        Testing.Assert.AreEqual(1, tree.HotButton)
+        Testing.Assert.AreEqual(I18n.Text("spark", "git.discard.menu"), tree.ToolTip)
+        // the pointer on the text of the row: the row, no button
+        w.UIRoot.Dispatch([9, tree.Ax + 40, GitExtrasTests.RowY(w, notes)])
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(-1, tree.HotButton)
+        Testing.Assert.AreEqual("", tree.ToolTip)
+        // Stage
+        GitExtrasTests.Click(w, notes, 2, 0)
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.StagedCount == 2 }, 20000), GitFixture.Rows(w))
+        Testing.Assert.IsTrue(GitFixture.Has(GitFixture.Run(home, ["status", "--porcelain"]), "A  notes.txt"))
+        // Unstage (a staged row has the one button)
+        var staged = GitFixture.Node(w, "staged", "notes.txt")
+        GitExtrasTests.Click(w, staged, 1, 0)
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.UntrackedCount == 1 && this.GitWindow.StagedCount == 1 }, 20000), GitFixture.Rows(w))
+        // Discard asks; No leaves the file; Yes deletes the new file
+        notes = GitFixture.Node(w, "untracked", "notes.txt")
+        GitExtrasTests.Click(w, notes, 2, 1)
+        SparkShots.Settle(w)
+        SparkApp.GitConfirmDialog ask = w.OpenDialog!SparkApp.GitConfirmDialog
+        Testing.Assert.IsTrue(ask != undefined, "the question")
+        ask.Press("cancel")
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "notes.txt")))
+        notes = GitFixture.Node(w, "untracked", "notes.txt")
+        GitExtrasTests.Click(w, notes, 2, 1)
+        SparkShots.Settle(w)
+        ask = w.OpenDialog!SparkApp.GitConfirmDialog
+        Testing.Assert.IsTrue(ask != undefined, "the question again")
+        ask.Press("yes")
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.UntrackedCount == 0 }, 20000), GitFixture.Rows(w))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "notes.txt")))
+        // the heading of the changes stages all of them with one click
+        GitExtrasTests.Click(w, tree.Nodes[1], 2, 0)
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.ChangedCount == 0 && this.GitWindow.StagedCount == 2 }, 20000), GitFixture.Rows(w))
+        // a click on the row (not on a button) still only selects it
+        var again = GitFixture.Node(w, "staged", "App/main.fire")
+        w.UIRoot.Dispatch([8, 1, tree.Ax + 40, GitExtrasTests.RowY(w, again)])
+        w.UIRoot.Dispatch([11, 1, tree.Ax + 40, GitExtrasTests.RowY(w, again)])
+        Testing.Assert.IsTrue(tree.Selected == again)
+        Testing.Assert.AreEqual(2, w.GitWindow.StagedCount)
+    }
+
+    // A window whose git has no identity of its own: the author is not set by the environment, the configuration asks for one (useConfigOnly), so a commit fails as
+    // it does for a user who has not told git who they are.
+    static SparkApp.MainWindow NoIdentity(string name, string home) {
+        IO.File.WriteAllText(IO.Path.Combine(home, "gitconfig"), "[user]\n\tuseConfigOnly = true\n")
+        var w = GitFixture.Window(name, home)
+        foreach (k in ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"]) { w.Services.Git.Variables.Remove(k) }
+        return w
+    }
+
+    static string Config(string home, string scope, string key) {
+        var j = new Spark.Services.Job(GitFixture.Git(), ["config", scope, "--get", key])
+        j.WorkingDirectory = IO.Path.Combine(home, "repo")
+        GitFixture.Env(j.Variables, home)
+        j.Variables.Remove("GIT_AUTHOR_NAME")
+        j.Variables.Remove("GIT_AUTHOR_EMAIL")
+        Testing.Assert.IsTrue(j.Start() && j.Wait(60000))
+        return j.Output.Trim()
+    }
+
+    [Test "a commit without an identity opens the identity dialog; saving it (for all repositories) makes the commit; Git > Commit Identity sets it for the repository"]
+    undefined IdentityDialog() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = GitFixture.Repo("identity")
+        var w = GitExtrasTests.NoIdentity("git-identity", home)
+        GitFixture.ShowPanel(w)
+        w.GitWindow.Message.Text = "needs a name"
+        w.GitWindow.Commit(false)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.OpenDialog is of SparkApp.GitIdentityDialog }, 60000), "the identity dialog: " + w.GitWindow.NoticeText)
+        SparkApp.GitIdentityDialog d = w.OpenDialog!SparkApp.GitIdentityDialog
+        Testing.Assert.IsTrue(d.Retry)
+        Testing.Assert.AreEqual("first\n", GitFixture.Run(home, ["log", "--format=%s"]))
+        // the notice says what is wrong and where to go
+        Testing.Assert.AreEqual(I18n.Text("spark", "git.err.identity"), w.GitWindow.NoticeText)
+        // a name and an address are needed; the dialog stays open and says so
+        d.Press("ok")
+        Testing.Assert.IsFalse(d.IsClosed)
+        Testing.Assert.AreEqual(I18n.Text("spark", "git.identity.badName"), d.Problem.Text)
+        d.NameBox.Text = "Jane Doe"
+        d.EmailBox.Text = "not an address"
+        d.Press("ok")
+        Testing.Assert.IsFalse(d.IsClosed)
+        Testing.Assert.AreEqual(I18n.Text("spark", "git.identity.badEmail"), d.Problem.Text)
+        d.EmailBox.Text = "jane@example.com"
+        // (no repository scope for the dialog of a commit? it is offered: the repository is there; choose all repositories)
+        d.Scope.SelectedIndex = 1
+        d.Press("ok")
+        Testing.Assert.IsTrue(d.IsClosed)
+        GitFixture.Idle(w)
+        // the commit that failed was made again, with the identity
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.StagedCount == 0 && this.GitWindow.Reads > 1 }, 30000), GitFixture.Rows(w))
+        Testing.Assert.AreEqual("needs a name\nfirst\n", GitFixture.Run(home, ["log", "--format=%s"]))
+        Testing.Assert.AreEqual("Jane Doe", GitExtrasTests.Config(home, "--global", "user.name"))
+        Testing.Assert.AreEqual("jane@example.com", GitExtrasTests.Config(home, "--global", "user.email"))
+        Testing.Assert.AreEqual("Jane Doe <jane@example.com>\n", GitFixture.Run(home, ["log", "-1", "--format=%an <%ae>"]))
+        // Git > Commit Identity: the dialog shows what is set; for this repository only
+        w.GitIdentity(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.OpenDialog is of SparkApp.GitIdentityDialog }, 20000), "the dialog of the menu")
+        d = w.OpenDialog!SparkApp.GitIdentityDialog
+        Testing.Assert.IsFalse(d.Retry)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return (this.OpenDialog!SparkApp.GitIdentityDialog).NameBox.Text != "" }, 20000), "the name that is set")
+        Testing.Assert.AreEqual("Jane Doe", d.NameBox.Text)
+        Testing.Assert.AreEqual("jane@example.com", d.EmailBox.Text)
+        d.NameBox.Text = "Jane at Work"
+        d.EmailBox.Text = "jane@work.example"
+        d.Scope.SelectedIndex = 0
+        d.Press("ok")
+        GitFixture.Idle(w)
+        Testing.Assert.AreEqual("Jane at Work", GitExtrasTests.Config(home, "--local", "user.name"))
+        Testing.Assert.AreEqual("jane@work.example", GitExtrasTests.Config(home, "--local", "user.email"))
+        Testing.Assert.AreEqual("Jane Doe", GitExtrasTests.Config(home, "--global", "user.name"))
+        Testing.Assert.IsTrue(GitFixture.Has(w.GitWindow.NoticeText, I18n.Text("spark", "git.done.identity")), w.GitWindow.NoticeText)
+        // declining leaves the commit unmade: the notice stays
+        IO.File.WriteAllText(IO.Path.Combine(home, "repo", "more.txt"), "more\n")
+        GitFixture.Run(home, ["add", "more.txt"])
+        w.Services.Git.Variables.Remove("GIT_AUTHOR_NAME")
+        GitFixture.Run(home, ["config", "--local", "--unset", "user.name"])
+        GitFixture.Run(home, ["config", "--local", "--unset", "user.email"])
+        GitFixture.Run(home, ["config", "--global", "--unset", "user.name"])
+        w.GitWindow.RefreshNow()
+        GitFixture.Idle(w)
+        w.GitWindow.Message.Text = "declined"
+        w.GitWindow.Commit(false)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.OpenDialog is of SparkApp.GitIdentityDialog }, 60000), "the dialog again")
+        (w.OpenDialog!SparkApp.GitIdentityDialog).Press("cancel")
+        GitFixture.Idle(w)
+        Testing.Assert.AreEqual("needs a name\nfirst\n", GitFixture.Run(home, ["log", "--format=%s"]))
+        Testing.Assert.AreEqual("declined", w.GitWindow.Message.Text)
+    }
+
+    [Test "the Explorer shows a letter next to the changed files and a star on the folders that hold them, in colour; the setting turns it off; no repository, no letters"]
+    undefined ExplorerLetters() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = GitFixture.Repo("letters")
+        var dir = IO.Path.Combine(home, "repo")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "extra.fire"), "class Extra { }\n")
+        var w = GitFixture.Window("git-letters", home)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.Marks != undefined }, 60000), "the status was not read")
+        SparkShots.Settle(w)
+        var rows = GitExtrasTests.ExplorerRows(w)
+        Testing.Assert.IsTrue(GitFixture.Has(rows, "main.fire  M\n"), rows)
+        Testing.Assert.IsTrue(GitFixture.Has(rows, "greeter.fire  M\n"), rows)
+        Testing.Assert.IsTrue(GitFixture.Has(rows, "extra.fire  U\n"), rows)
+        // the project (a folder of the repository) has changes below it
+        Testing.Assert.IsTrue(GitFixture.Has(rows, "App  *\n"), rows)
+        Testing.Assert.IsTrue(GitFixture.Has(GitFixture.Run(home, ["status", "--porcelain"]), " M App/main.fire"))
+        // the colours: a change is orange, a new file green
+        UI.TreeNode main = GitExtrasTests.Find(w.solutionTree.Nodes, "main.fire  M")
+        UI.TreeNode notes = GitExtrasTests.Find(w.solutionTree.Nodes, "extra.fire  U")
+        Testing.Assert.IsTrue(main != undefined && notes != undefined)
+        Testing.Assert.IsTrue(main.Color != undefined && notes.Color != undefined)
+        Testing.Assert.IsTrue(main.Color != notes.Color)
+        // a commit clears the letters of the files that went in (a change of the working tree makes new ones): the explorer follows the next read
+        GitFixture.Run(home, ["add", "-A"])
+        GitFixture.Run(home, ["commit", "-q", "-m", "all"])
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(3)\n")
+        GitFixture.Run(home, ["add", "App/main.fire"])
+        IO.File.Delete(IO.Path.Combine(dir, "App", "greeter.fire"))
+        w.GitWindow.RefreshNow()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return GitFixture.Has(GitExtrasTests.ExplorerRows(this), "greeter.fire  D") }, 30000), GitExtrasTests.ExplorerRows(w))
+        rows = GitExtrasTests.ExplorerRows(w)
+        Testing.Assert.IsTrue(GitFixture.Has(rows, "main.fire  M\n"), rows)
+        Testing.Assert.IsFalse(GitFixture.Has(rows, "extra.fire  U"), rows)
+        // the setting (Git > File States in the Explorer): off, no letters; on again, they are back
+        Testing.Assert.IsTrue(w.menuGitMarks.IsChecked)
+        w.menuGitMarks.IsChecked = false
+        w.GitMarks(w)
+        SparkShots.Settle(w)
+        rows = GitExtrasTests.ExplorerRows(w)
+        Testing.Assert.IsFalse(GitFixture.Has(rows, "  M\n") || GitFixture.Has(rows, "  D\n") || GitFixture.Has(rows, "  *\n"), rows)
+        Testing.Assert.IsFalse(w.Explorer.ShowGitMarks)
+        w.menuGitMarks.IsChecked = true
+        w.GitMarks(w)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(GitFixture.Has(GitExtrasTests.ExplorerRows(w), "main.fire  M\n"), GitExtrasTests.ExplorerRows(w))
+        // a folder that is no repository: no letters, the entry is off
+        var sln = Fixture.Solution("git-letters-none")
+        var w2 = Fixture.Opened("git-letters-none", sln)
+        SparkShots.Settle(w2)
+        Testing.Assert.IsFalse(w2.menuGitMarks.Enabled)
+        Testing.Assert.IsFalse(GitFixture.Has(GitExtrasTests.ExplorerRows(w2), "  *\n"), GitExtrasTests.ExplorerRows(w2))
+    }
+
+    static UI.TreeNode Find(List nodes, string text) {
+        foreach (n in nodes) {
+            if (n.Text == text) { return n }
+            var below = GitExtrasTests.Find(n.Children, text)
+            if (below != undefined) { return below }
+        }
+        return undefined
+    }
+
+    [Test "the status bar names the branch and says how far it is from the server and how many files changed; a click opens the Repository view; without a repository it is not there"]
+    undefined StatusBarBranch() {
+        if (GitFixture.Git() == undefined) { return }
+        var sln = Fixture.Solution("git-bar-none")
+        var none = Fixture.Opened("git-bar-none", sln)
+        SparkShots.Settle(none)
+        Testing.Assert.IsFalse(none.statusGit.Visible)
+        var home = GitFixture.Repo("bar")
+        var w = GitFixture.Window("git-bar", home)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.statusGit.Visible }, 60000), "the branch in the status bar")
+        Testing.Assert.AreEqual("git: main  3 changed", w.statusGit.Text)
+        Testing.Assert.AreEqual(I18n.Text("spark", "status.git.tip"), w.statusGit.ToolTip)
+        // a server that is a folder: the distance shows
+        var server = IO.Path.Combine(home, "server.git")
+        GitFixture.RunIn(home, home, ["init", "-q", "--bare", server])
+        GitFixture.Run(home, ["remote", "add", "origin", server])
+        GitFixture.Run(home, ["push", "-q", "-u", "origin", "main"])
+        IO.File.WriteAllText(IO.Path.Combine(home, "repo", "ahead.txt"), "x\n")
+        GitFixture.Run(home, ["add", "ahead.txt"])
+        GitFixture.Run(home, ["commit", "-q", "-m", "ahead"])
+        w.GitWindow.RefreshNow()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return GitFixture.Has(this.statusGit.Text, "1 to push") }, 30000), w.statusGit.Text)
+        Testing.Assert.AreEqual("git: main  1 to push  2 changed", w.statusGit.Text)
+        // a branch with a conflict in the middle of something says so
+        GitFixture.Run(home, ["checkout", "-q", "-b", "other"])
+        w.GitWindow.RefreshNow()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return GitFixture.Has(this.statusGit.Text, "git: other") }, 30000), w.statusGit.Text)
+        // a click opens the Repository view
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        w.statusGit.Click()
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.GitRepositoryDialog, "the Repository view")
+        (w.OpenDialog!SparkApp.GitRepositoryDialog).Press("cancel")
+    }
+}
