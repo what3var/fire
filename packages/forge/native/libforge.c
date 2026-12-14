@@ -1595,6 +1595,7 @@ FIRE_ERROR(E3173, PARSER, "[DesignAllow ...] stands before a class - it names th
 FIRE_ERROR(E3174, PARSER, "[DesignAllow ...] names at least one capability category (\"device\", \"audio\", ...)")
 FIRE_ERROR(E3175, PARSER, "[DesignAllow ...] takes the names of capability categories as text (\"device\", \"audio\", ...)")
 FIRE_ERROR(E3176, PARSER, "'{*}' is no capability category of the sandbox (file-read, file-write, network, database, process, shell, library, thread, sleep, console, clipboard, window, device, audio, ai)")
+FIRE_ERROR(E3177, PARSER, "An 'if' has at most one 'undefined' branch")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")
 FIRE_ERROR(E4003, RESOLVER, "'{*}' is already declared as a class")
@@ -4351,7 +4352,7 @@ typedef struct { FcStmt h; FcExpr* value; } FcTimeoutDirective, FcEndWaitDirecti
 typedef struct FcEnumMember { const char* name; FcExpr* valueExpr; } FcEnumMember;
 typedef struct { FcStmt h; const char* name; FcList* members; bool isFlags; } FcEnumDecl;
 typedef struct { FcStmt h; const char* name; FcTypeRef* type; FcList* arrayRanks; FcExpr* initializer; bool isReadonly; FcList* switchValues; bool isPattern; } FcVarDeclStmt;   /* switchValues: Parser.Switches; isPattern: the variable of a pattern `x is of T y` (bound only where the test succeeded) */
-typedef struct { FcStmt h; FcExpr* condition; FcStmt* then; FcStmt* otherwise; } FcIfStmt;
+typedef struct { FcStmt h; FcExpr* condition; FcStmt* then; FcStmt* otherwise; FcStmt* undefinedBranch; } FcIfStmt;   /* undefinedBranch: `if (c) {} undefined {}` - runs when c is undefined (without one: otherwise) */
 typedef struct { FcStmt h; FcExpr* condition; FcStmt* body; } FcWhileStmt;
 typedef struct { FcStmt h; FcStmt* body; FcExpr* condition; } FcDoWhileStmt;
 typedef struct FcUnitCoerce { int line; FcCoerceDirection direction; const char* targetUnit; FcExpr* conversion; } FcUnitCoerce;
@@ -4727,7 +4728,7 @@ static void dStmt(FcDumper* d, int ind, const char* label, const FcStmt* s) {
             if (x->switchValues) dExprList(d, k, "SwitchValues", x->switchValues);
             break;
         }
-        case SK_IfStmt: { const FcIfStmt* x = (const FcIfStmt*)s; dExpr(d, k, "Condition", x->condition); dStmt(d, k, "Then", x->then); dStmt(d, k, "Else", x->otherwise); break; }
+        case SK_IfStmt: { const FcIfStmt* x = (const FcIfStmt*)s; dExpr(d, k, "Condition", x->condition); dStmt(d, k, "Then", x->then); dStmt(d, k, "Else", x->otherwise); if (x->undefinedBranch) dStmt(d, k, "Undefined", x->undefinedBranch); break; }
         case SK_WhileStmt: { const FcWhileStmt* x = (const FcWhileStmt*)s; dExpr(d, k, "Condition", x->condition); dStmt(d, k, "Body", x->body); break; }
         case SK_DoWhileStmt: { const FcDoWhileStmt* x = (const FcDoWhileStmt*)s; dStmt(d, k, "Body", x->body); dExpr(d, k, "Condition", x->condition); break; }
         case SK_UnitDeclStmt: {
@@ -6635,7 +6636,8 @@ static bool StmtLeaves(FcStmt* s) {
     switch (s->kind) {
         case SK_ReturnStmt: case SK_ThrowStmt: case SK_BreakStmt: case SK_ContinueStmt: case SK_TerminateStmt: return true;
         case SK_BlockStmt: { FcList* l = ((FcBlockStmt*)s)->statements; return l->count > 0 && StmtLeaves((FcStmt*)l->items[l->count - 1]); }
-        case SK_IfStmt: return ((FcIfStmt*)s)->otherwise != NULL && StmtLeaves(((FcIfStmt*)s)->then) && StmtLeaves(((FcIfStmt*)s)->otherwise);
+        case SK_IfStmt: return ((FcIfStmt*)s)->otherwise != NULL && StmtLeaves(((FcIfStmt*)s)->then) && StmtLeaves(((FcIfStmt*)s)->otherwise)
+            && (((FcIfStmt*)s)->undefinedBranch == NULL || StmtLeaves(((FcIfStmt*)s)->undefinedBranch));
         default: return false;
     }
 }
@@ -6725,6 +6727,7 @@ static FcStmt* ParseIf(FcParser* p) {
     FcExpr* cond;
     FcStmt* thenBranch;
     FcStmt* elseBranch = NULL;
+    FcStmt* undefinedBranch = NULL;
     FcStmt* ifStmt;
     bool inList = p->stmtListStart == Peek(p);
     int mark = p->patterns->count, markEnd, savedCond = p->patternCond;
@@ -6736,14 +6739,23 @@ static FcStmt* ParseIf(FcParser* p) {
     markEnd = p->patterns->count;
     Expect(p, TT_RParen, "Expected ')' after the if condition");
     thenBranch = ParseStatement(p);
-    if (Match(p, TT_Else)) elseBranch = ParseStatement(p);
-    ifStmt = (FcStmt*)FC_NEW(C_, FcIfStmt, .h = {SK_IfStmt, p->sourceIndex, line}, .condition = cond, .then = thenBranch, .otherwise = elseBranch);
+    /* `undefined { }` (the condition undefined) and `else`, in either order, each at most once; after an `else if` it is the inner if's (the nearest) */
+    for (;;) {
+        if (Check(p, TT_Undefined) && PeekAt(p, 1)->type == TT_LBrace) {
+            FcToken* at = Advance(p);
+            if (undefinedBranch) Error(p, "An 'if' has at most one 'undefined' branch", at);
+            undefinedBranch = ParseStatement(p);
+        } else if (!elseBranch && Match(p, TT_Else)) {
+            elseBranch = ParseStatement(p);
+        } else break;
+    }
+    ifStmt = (FcStmt*)FC_NEW(C_, FcIfStmt, .h = {SK_IfStmt, p->sourceIndex, line}, .condition = cond, .then = thenBranch, .otherwise = elseBranch, .undefinedBranch = undefinedBranch);
     if (markEnd > mark) {
         /* (the variables of patterns: declared in a block around the 'if' - or, when a negated one binds after an 'if' that leaves, before it in its block) */
         FcList* decls = L(p);
         int k;
         bool anyFalse = DesugarPatternsOf(p, &((FcIfStmt*)ifStmt)->condition, mark, markEnd, false, decls);
-        if (anyFalse && inList && elseBranch == NULL && StmtLeaves(thenBranch)) {
+        if (anyFalse && inList && elseBranch == NULL && undefinedBranch == NULL && StmtLeaves(thenBranch)) {
             for (k = 0; k < decls->count; k++) LA(p, p->pendingStmts, decls->items[k]);
             return ifStmt;
         }
@@ -11260,7 +11272,7 @@ static void fcWalkStmt(FcStmt* s, FcNodeVisit visit, void* self) {
             break;
         }
         case SK_VarDeclStmt: { FcVarDeclStmt* x = (FcVarDeclStmt*)s; fcWalkTypeRef(x->type, visit, self); fcWalkExprs(x->arrayRanks, visit, self); fcWalkExpr(x->initializer, visit, self); break; }
-        case SK_IfStmt: { FcIfStmt* x = (FcIfStmt*)s; fcWalkExpr(x->condition, visit, self); fcWalkStmt(x->then, visit, self); fcWalkStmt(x->otherwise, visit, self); break; }
+        case SK_IfStmt: { FcIfStmt* x = (FcIfStmt*)s; fcWalkExpr(x->condition, visit, self); fcWalkStmt(x->then, visit, self); fcWalkStmt(x->otherwise, visit, self); fcWalkStmt(x->undefinedBranch, visit, self); break; }
         case SK_WhileStmt: fcWalkExpr(((FcWhileStmt*)s)->condition, visit, self); fcWalkStmt(((FcWhileStmt*)s)->body, visit, self); break;
         case SK_DoWhileStmt: fcWalkStmt(((FcDoWhileStmt*)s)->body, visit, self); fcWalkExpr(((FcDoWhileStmt*)s)->condition, visit, self); break;
         case SK_UnitDeclStmt: {
@@ -13100,6 +13112,7 @@ static void ResolveStmtCore(FcResolver* r, FcStmt* stmt) {
             ResolveExpr(r, ifs->condition);
             ResolveStmtAsScope(r, ifs->then);
             if (ifs->otherwise) ResolveStmtAsScope(r, ifs->otherwise);
+            if (ifs->undefinedBranch) ResolveStmtAsScope(r, ifs->undefinedBranch);
             break;
         }
         case SK_WhileStmt: ResolveExpr(r, ((FcWhileStmt*)stmt)->condition); fcLoopBody(r, ((FcWhileStmt*)stmt)->body); break;
@@ -14152,7 +14165,7 @@ static void fcSiNode(FcSiWalk* w, FcNodeTag tag, void* node) {
             case SK_ExprStmt: fcSiE(w, ((FcExprStmt*)s)->expression); break;
             case SK_TimeoutDirective: case SK_EndWaitDirective: fcSiE(w, ((FcTimeoutDirective*)s)->value); break;
             case SK_VarDeclStmt: fcSiExprs(w, ((FcVarDeclStmt*)s)->arrayRanks); fcSiE(w, ((FcVarDeclStmt*)s)->initializer); break;
-            case SK_IfStmt: fcSiE(w, ((FcIfStmt*)s)->condition); fcSiS(w, ((FcIfStmt*)s)->then); fcSiS(w, ((FcIfStmt*)s)->otherwise); break;
+            case SK_IfStmt: fcSiE(w, ((FcIfStmt*)s)->condition); fcSiS(w, ((FcIfStmt*)s)->then); fcSiS(w, ((FcIfStmt*)s)->otherwise); fcSiS(w, ((FcIfStmt*)s)->undefinedBranch); break;
             case SK_WhileStmt: fcSiE(w, ((FcWhileStmt*)s)->condition); fcSiS(w, ((FcWhileStmt*)s)->body); break;
             case SK_DoWhileStmt: fcSiS(w, ((FcDoWhileStmt*)s)->body); fcSiE(w, ((FcDoWhileStmt*)s)->condition); break;
             case SK_ForStmt: fcSiS(w, ((FcForStmt*)s)->init); fcSiE(w, ((FcForStmt*)s)->condition); fcSiE(w, ((FcForStmt*)s)->increment); fcSiS(w, ((FcForStmt*)s)->body); break;
@@ -14730,6 +14743,7 @@ static bool fcBuiltinHas(FcVK kind, bool isEnum, const char* name) {
 #define TC_ImplementationCode "TC041"
 #define TC_PatternVarCode "TC042"
 #define TC_NeverEqualCode "TC043"
+#define TC_UndefinedBranchCode "TC044"
 #define TC_ExceptionInterfaceCode "TC049"
 #define TC_ReadonlyWriteCode "E4052"
 #define TC_ArrayKeepsCode "E4088"
@@ -14866,7 +14880,7 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
     warningAlways = streq0(code, TC_UnitLossCode) || streq0(code, TC_AssignInConditionCode) || streq0(code, TC_SwitchMissingCode) || streq0(code, TC_SetterClaimCode)
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
-        || streq0(code, TC_NeverEqualCode);
+        || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode);
     d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, NULL, 0);
     fcListAdd(TC_, t->diagnostics, d);
 }
@@ -14935,7 +14949,7 @@ static FcList* InterfaceChain(FcTC* t, const FcST* receiver);
 static const FcST* AsBase(FcTC* t, const FcST* value, const char* baseName);
 static const char* PlainName(FcTC* t, const char* name) { return fcPlainName(TC_, name); }
 
-static void CheckCondition(FcTC* t, FcExpr* condition) {
+static const FcST* CheckCondition(FcTC* t, FcExpr* condition) {
     const FcST* type;
     if (condition->kind == EK_AssignExpr) {
         FcAssignExpr* assign = (FcAssignExpr*)condition;
@@ -14946,6 +14960,7 @@ static void CheckCondition(FcTC* t, FcExpr* condition) {
     }
     type = Infer(t, condition);
     if (!Assignable(t, type, ST_BOOL)) Report(t, TC_AssignCode, TF(t, "A condition must be a 'bool', not '%s'", S_(t, type)), condition->line);
+    return type;
 }
 static void CheckLogicalOperand(FcTC* t, const FcST* operand, const char* op, int line) {
     if (!Assignable(t, operand, ST_BOOL)) Report(t, TC_AssignCode, TF(t, "An operand of '%s' must be a 'bool', not '%s'", op, S_(t, operand)), line);
@@ -16600,16 +16615,22 @@ static void Check(FcTC* t, FcStmt* stmt) {
             FcList* whenFalse = fcListNew(TC_);
             bool thenLeaves, elseLeaves;
             int mark;
-            CheckCondition(t, s->condition);
+            const FcST* condType = CheckCondition(t, s->condition);
             CondFacts(t, s->condition, true, whenTrue);
             CondFacts(t, s->condition, false, whenFalse);
             mark = PushFacts(t, whenTrue);
             CheckRegion(t, s->then);
             PopFacts(t, mark);
             if (s->otherwise) { mark = PushFacts(t, whenFalse); CheckRegion(t, s->otherwise); PopFacts(t, mark); }
-            /* (after an 'if' that leaves, what its test says the other way holds for the rest of the block) */
-            thenLeaves = StmtLeaves(s->then);
-            elseLeaves = s->otherwise != NULL && StmtLeaves(s->otherwise);
+            if (s->undefinedBranch) {
+                /* (the condition undefined: nothing of it is known there) */
+                if (condType->kind == STK_Bool && condType->nul == NUL_Defined)
+                    Report(t, TC_UndefinedBranchCode, "The 'undefined' branch never runs: the condition is a 'defined bool', it is never undefined", s->undefinedBranch->line);
+                CheckRegion(t, s->undefinedBranch);
+            }
+            /* (after an 'if' that leaves, what its test says the other way holds for the rest of the block; an undefined branch that goes on lets nothing hold) */
+            thenLeaves = StmtLeaves(s->then) && (s->undefinedBranch == NULL || StmtLeaves(s->undefinedBranch));
+            elseLeaves = s->otherwise != NULL && StmtLeaves(s->otherwise) && (s->undefinedBranch == NULL || StmtLeaves(s->undefinedBranch));
             if (thenLeaves && !elseLeaves) PushFacts(t, whenFalse);
             else if (elseLeaves && !thenLeaves) PushFacts(t, whenTrue);
             break;
@@ -17503,10 +17524,17 @@ static const FcST* InferWithNull(FcTC* t, FcExpr* expr) {
         case EK_UnaryExpr: {
             FcUnaryOp op = ((FcUnaryExpr*)expr)->op;
             if (op == UOP_Trust && type->kind != STK_Undefined) return stWithNull(TC_, type, NUL_Defined);
+            if (op == UOP_LogicalNot && type->kind == STK_Bool) return type;   /* (as defined as its operand: LogicNull) */
             if ((op == UOP_Negate || op == UOP_LogicalNot || op == UOP_BitNot || op == UOP_Trust) && stIsValueKind(type)) return stWithNull(TC_, type, NUL_Defined);
             return type;
         }
-        case EK_BinaryExpr: case EK_IncDecExpr: case EK_IsOfExpr: case EK_IsInExpr: case EK_IsFromExpr:
+        case EK_BinaryExpr: {
+            /* (`&&`, `||`, `==`, `!=` built in: as defined as InferBinary says - LogicNull, EqualityIsDefined; a case of a switch never is undefined) */
+            FcBinaryOp bop = ((FcBinaryExpr*)expr)->op;
+            if (type->kind == STK_Bool && (bop == BOP_And || bop == BOP_Or || ((bop == BOP_Eq || bop == BOP_NotEq) && !((FcBinaryExpr*)expr)->caseTest))) return type;
+            return stIsValueKind(type) ? stWithNull(TC_, type, NUL_Defined) : type;
+        }
+        case EK_IncDecExpr: case EK_IsOfExpr: case EK_IsInExpr: case EK_IsFromExpr:
             return stIsValueKind(type) ? stWithNull(TC_, type, NUL_Defined) : type;
         default: return type;
     }
@@ -17701,6 +17729,7 @@ static bool NeverKind(const FcST* ty, bool pointer) {
     }
 }
 
+static const FcST* LogicNull(FcTC* t, const FcST* a, const FcST* b);
 static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     const FcST* operand = Infer(t, u->operand);
     if (u->op == UOP_Dereference && NeverKind(operand, true))
@@ -17709,7 +17738,8 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     switch (u->op) {
         /* (a char is its code: -c and ~c are ints) */
         case UOP_Negate: return operand->kind == STK_Int || operand->kind == STK_Float ? operand : operand->kind == STK_Word ? ST_WORD : operand->kind == STK_Char ? ST_INT : ST_DYNAMIC;
-        case UOP_LogicalNot: return ST_BOOL;
+        /* (`!undefined` is undefined: the result is as defined as the operand - DECISIONS Nachtrag 14.12.2026 (5)) */
+        case UOP_LogicalNot: return LogicNull(t, operand, operand);
         case UOP_BitNot:
             /* ~ of a flag enum is a value of that enum (as at run time); of a plain enum an int */
             if (operand->kind == STK_Enum && FC_VALI(fcDictGet(&t->enumNames, operand->cls))) return stWithNull(TC_, operand, NUL_Defined);
@@ -17837,6 +17867,20 @@ static void CheckBuiltinOperands(FcTC* t, FcBinaryExpr* b, const FcST* left, con
  * and the run time makes `undefined` of their `==` and `!=` (fire_rt.h fire_neverEqual) - TC043, a warning in lax and strict mode. The result is then a
  * 'bool' that may be undefined. The case of a switch (caseTest) never matches there instead (no undefined): the same warning in its words. `any`,
  * `undefined`, an object (its class decides), a type parameter: not judged. 0: none of the five. */
+/* The result of `!`, `&&`, `||`: a 'defined bool' where the operands are; one that may be undefined where one may be (undefined goes through: three-valued);
+ * otherwise a bool as a plain bool is - it may be undefined, nothing more is known (DECISIONS Nachtrag 14.12.2026 (5)) */
+static const FcST* LogicNull(FcTC* t, const FcST* a, const FcST* b) {
+    if (a->nul == NUL_MayBeUndefined || b->nul == NUL_MayBeUndefined) return stWithNull(TC_, ST_BOOL, NUL_MayBeUndefined);
+    if (a->nul == NUL_Defined && b->nul == NUL_Defined && a->kind == STK_Bool && b->kind == STK_Bool) return stWithNull(TC_, ST_BOOL, NUL_Defined);
+    return ST_BOOL;
+}
+static int EqualityKind(const FcST* s);
+/* `a == b` is never undefined: both of the same kind (or undefined), or one an object or undefined - a kind that is never "never equal" */
+static bool EqualityIsDefined(const FcST* a, const FcST* b) {
+    int l = EqualityKind(a), r = EqualityKind(b);
+    if (l != 0 && l == r) return true;
+    return (a->typeParam == NULL && (a->kind == STK_Class || a->kind == STK_Undefined)) || (b->typeParam == NULL && (b->kind == STK_Class || b->kind == STK_Undefined));
+}
 static int EqualityKind(const FcST* s) {
     if (s->typeParam != NULL) return 0;
     switch (s->kind) {
@@ -17918,6 +17962,9 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     type = InferBinaryType(t, b, left, right);
     if (type->kind == STK_Int && (left->wide | right->wide) != 0) { FcST* r = stCopy(TC_, type); r->wide = left->wide > right->wide ? left->wide : right->wide; type = r; }
     unit = BinaryUnit(t, b, CharAsNumber(t, left), CharAsNumber(t, right));
+    /* (an equality that cannot meet two kinds that are never equal is defined; one of a value whose kind is not known may be undefined, as a plain bool) */
+    if ((b->op == BOP_And || b->op == BOP_Or) && type->kind == STK_Bool) return LogicNull(t, left, right);
+    if ((b->op == BOP_Eq || b->op == BOP_NotEq) && !b->caseTest && type->kind == STK_Bool) return stWithNull(TC_, type, EqualityIsDefined(left, right) ? NUL_Defined : NUL_Unknown);
     return stIsNumber(type) ? stWithUnit(TC_, type, unit, false) : type;
 }
 static const char* BinOpText(FcBinaryOp op) {
@@ -20587,7 +20634,7 @@ static void fcKids(FcTC* t, FcNodeTag tag, void* node, bool catches, FcList* kt,
             case SK_ExprStmt: KE(((FcExprStmt*)s)->expression); break;
             case SK_TimeoutDirective: case SK_EndWaitDirective: KE(((FcTimeoutDirective*)s)->value); break;
             case SK_VarDeclStmt: KEL(((FcVarDeclStmt*)s)->arrayRanks); KE(((FcVarDeclStmt*)s)->initializer); break;
-            case SK_IfStmt: KE(((FcIfStmt*)s)->condition); KS(((FcIfStmt*)s)->then); KS(((FcIfStmt*)s)->otherwise); break;
+            case SK_IfStmt: KE(((FcIfStmt*)s)->condition); KS(((FcIfStmt*)s)->then); KS(((FcIfStmt*)s)->otherwise); KS(((FcIfStmt*)s)->undefinedBranch); break;
             case SK_WhileStmt: KE(((FcWhileStmt*)s)->condition); KS(((FcWhileStmt*)s)->body); break;
             case SK_DoWhileStmt: KS(((FcDoWhileStmt*)s)->body); KE(((FcDoWhileStmt*)s)->condition); break;
             case SK_ForStmt: KS(((FcForStmt*)s)->init); KE(((FcForStmt*)s)->condition); KE(((FcForStmt*)s)->increment); KS(((FcForStmt*)s)->body); break;
@@ -21396,6 +21443,7 @@ static void TakeLocalWalk(FcTC* t, FcList* statements, FcTLFrame* outer, FcList*
             case SK_IfStmt:
                 TakeLocalWalk(t, fcOne(t, ((FcIfStmt*)stmt)->then), here, fcListNew(TC_));
                 if (((FcIfStmt*)stmt)->otherwise) TakeLocalWalk(t, fcOne(t, ((FcIfStmt*)stmt)->otherwise), here, fcListNew(TC_));
+                if (((FcIfStmt*)stmt)->undefinedBranch) TakeLocalWalk(t, fcOne(t, ((FcIfStmt*)stmt)->undefinedBranch), here, fcListNew(TC_));
                 break;
             case SK_WhileStmt: TakeLocalWalk(t, fcOne(t, ((FcWhileStmt*)stmt)->body), here, fcListNew(TC_)); break;
             case SK_DoWhileStmt: TakeLocalWalk(t, fcOne(t, ((FcDoWhileStmt*)stmt)->body), here, fcListNew(TC_)); break;
@@ -21540,8 +21588,10 @@ static FcList* scPathsOf(FcSc* s, FcStmt* stmt) {
             FcScPath* head = scOf(s, is->condition);
             FcList* then = scJoin(s, head, scPathsOf(s, is->then));
             FcList* other = is->otherwise ? scJoin(s, head, scPathsOf(s, is->otherwise)) : scSingle(s, head);
-            if (!then || !other) return NULL;
+            FcList* undef = is->undefinedBranch ? scJoin(s, head, scPathsOf(s, is->undefinedBranch)) : NULL;
+            if (!then || !other || (is->undefinedBranch && !undef)) return NULL;
             for (i = 0; i < other->count; i++) fcListAdd(s->c, then, other->items[i]);
+            if (undef) for (i = 0; i < undef->count; i++) fcListAdd(s->c, then, undef->items[i]);
             return then;
         }
         case SK_WhileStmt: {
@@ -21645,7 +21695,7 @@ static void scCollectLocals(FcSc* s, FcStmt* stmt) {
     switch (stmt->kind) {
         case SK_BlockStmt: for (i = 0; i < ((FcBlockStmt*)stmt)->statements->count; i++) scCollectLocals(s, (FcStmt*)((FcBlockStmt*)stmt)->statements->items[i]); break;
         case SK_VarDeclStmt: fcSetAdd(&s->locals, ((FcVarDeclStmt*)stmt)->name); break;
-        case SK_IfStmt: scCollectLocals(s, ((FcIfStmt*)stmt)->then); if (((FcIfStmt*)stmt)->otherwise) scCollectLocals(s, ((FcIfStmt*)stmt)->otherwise); break;
+        case SK_IfStmt: scCollectLocals(s, ((FcIfStmt*)stmt)->then); if (((FcIfStmt*)stmt)->otherwise) scCollectLocals(s, ((FcIfStmt*)stmt)->otherwise); if (((FcIfStmt*)stmt)->undefinedBranch) scCollectLocals(s, ((FcIfStmt*)stmt)->undefinedBranch); break;
         case SK_WhileStmt: scCollectLocals(s, ((FcWhileStmt*)stmt)->body); break;
         case SK_DoWhileStmt: scCollectLocals(s, ((FcDoWhileStmt*)stmt)->body); break;
         case SK_ForStmt: if (((FcForStmt*)stmt)->init) scCollectLocals(s, ((FcForStmt*)stmt)->init); scCollectLocals(s, ((FcForStmt*)stmt)->body); break;
@@ -21719,7 +21769,7 @@ static void scAllWalk(FcSc* s, FcStmt* st, FcList* list) {
         case SK_ExprStmt: scEvents(s, ((FcExprStmt*)st)->expression, list); break;
         case SK_VarDeclStmt: scEvents(s, ((FcVarDeclStmt*)st)->initializer, list); break;
         case SK_ReturnStmt: scEvents(s, ((FcReturnStmt*)st)->value, list); break;
-        case SK_IfStmt: scEvents(s, ((FcIfStmt*)st)->condition, list); scAllWalk(s, ((FcIfStmt*)st)->then, list); scAllWalk(s, ((FcIfStmt*)st)->otherwise, list); break;
+        case SK_IfStmt: scEvents(s, ((FcIfStmt*)st)->condition, list); scAllWalk(s, ((FcIfStmt*)st)->then, list); scAllWalk(s, ((FcIfStmt*)st)->otherwise, list); scAllWalk(s, ((FcIfStmt*)st)->undefinedBranch, list); break;
         case SK_WhileStmt: scEvents(s, ((FcWhileStmt*)st)->condition, list); scAllWalk(s, ((FcWhileStmt*)st)->body, list); break;
         case SK_DoWhileStmt: scAllWalk(s, ((FcDoWhileStmt*)st)->body, list); scEvents(s, ((FcDoWhileStmt*)st)->condition, list); break;
         case SK_ForStmt: { FcForStmt* f = (FcForStmt*)st; scAllWalk(s, f->init, list); scEvents(s, f->condition, list); scAllWalk(s, f->body, list); scEvents(s, f->increment, list); break; }
@@ -22853,6 +22903,8 @@ FIRE_OP(ReplaceOld, 169, "1")
 FIRE_OP(MethodRef, 170, "2")
 FIRE_OP(MethodTarget, 171, "21")
 FIRE_OP(EqCase, 172, "")
+FIRE_OP(AndRight, 173, "")
+FIRE_OP(OrRight, 174, "")
 /* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
 #undef FIRE_OP
     OP__COUNT
@@ -25504,9 +25556,24 @@ static bool TryCompileArithOnVariable(FcComp* cm, FcExpr* expr) {
 }
 
 static void CompileIf(FcComp* cm, FcIfStmt* s) {
-    int elseJumpAt;
+    int elseJumpAt, definedAt = -1, undefinedEndAt = -1;
     CompileExpr(cm, s->condition);
     EmitReleaseTemps(cm, s->condition);
+    if (s->undefinedBranch) {
+        /* `if (c) {} undefined {}`: [c] -> undefined: the undefined branch; otherwise the test as always (without one an undefined goes to `else`) */
+        E_op(cm, OP_Dup);
+        E_op(cm, OP_IsOfType);
+        E_u16(cm, E_str(cm, "undefined"));
+        E_op(cm, OP_JumpIfFalse);
+        definedAt = E_here(cm);
+        E_u16(cm, 0);
+        E_op(cm, OP_Pop);
+        CompileScopedBody(cm, s->undefinedBranch);
+        E_op(cm, OP_Jump);
+        undefinedEndAt = E_here(cm);
+        E_u16(cm, 0);
+        E_patch(cm, definedAt, E_here(cm));
+    }
     elseJumpAt = EmitJumpIfFalse(cm);
     CompileScopedBody(cm, s->then);
     if (s->otherwise) {
@@ -25518,6 +25585,7 @@ static void CompileIf(FcComp* cm, FcIfStmt* s) {
         CompileScopedBody(cm, s->otherwise);
         E_patch(cm, endJumpAt, E_here(cm));
     } else E_patch(cm, elseJumpAt, E_here(cm));
+    if (undefinedEndAt >= 0) E_patch(cm, undefinedEndAt, E_here(cm));
 }
 
 static void fcPatchAll(FcComp* cm, FcList* addrs, int target) { int i; for (i = 0; i < addrs->count; i++) E_patch(cm, FC_VALI(addrs->items[i]), target); }
@@ -25995,8 +26063,22 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_ConditionalTargetExpr: break;
         case EK_ConditionalExpr: {
             FcConditionalExpr* ce = (FcConditionalExpr*)expr;
-            int elseJumpAt, endJumpAt;
+            int elseJumpAt, endJumpAt, undefJumpAt = -1, undefEndAt = -1;
+            FcBinaryOp cop = ce->condition->kind == EK_BinaryExpr ? ((FcBinaryExpr*)ce->condition)->op : BOP__NONE;
             CompileExpr(cm, ce->condition);
+            if (!(cop == BOP_Lt || cop == BOP_LtEq || cop == BOP_Gt || cop == BOP_GtEq || ce->condition->kind == EK_LiteralExpr)) {
+                /* (a condition undefined: the result is undefined, neither side is evaluated - DECISIONS Nachtrag 14.12.2026 (5)) */
+                E_op(cm, OP_Dup);
+                E_op(cm, OP_IsOfType);
+                E_u16(cm, E_str(cm, "undefined"));
+                E_op(cm, OP_JumpIfFalse);
+                undefJumpAt = E_here(cm);
+                E_u16(cm, 0);
+                E_op(cm, OP_Jump);
+                undefEndAt = E_here(cm);
+                E_u16(cm, 0);
+                E_patch(cm, undefJumpAt, E_here(cm));
+            }
             elseJumpAt = EmitJumpIfFalse(cm);
             CompileExpr(cm, ce->then);
             E_op(cm, OP_Jump);
@@ -26005,6 +26087,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             E_patch(cm, elseJumpAt, E_here(cm));
             CompileExpr(cm, ce->otherwise);
             E_patch(cm, endJumpAt, E_here(cm));
+            if (undefEndAt >= 0) E_patch(cm, undefEndAt, E_here(cm));
             break;
         }
         case EK_UnitCoerceExpr: {
@@ -27327,14 +27410,16 @@ static void CompileAddressOf(FcComp* cm, FcExpr* operand) {
 }
 
 static void EmitCoercedOperands(FcComp* cm, FcExpr* leftExpr, FcExpr* rightExpr);
+/* `a && b`: [a] -> a false: the result (b is not evaluated); a true or undefined: [a, b] -> AndRight - b, or for a undefined three-valued (`undefined && false`
+   is false, `undefined && true` undefined); `||` the same way round - DECISIONS Nachtrag 14.12.2026 (5) */
 static void CompileLogicalAnd(FcComp* cm, FcBinaryExpr* b) {
     int endJumpAt;
     CompileExpr(cm, b->left);
     E_op(cm, OP_JumpIfFalsePeek);
     endJumpAt = E_here(cm);
     E_u16(cm, 0);
-    E_op(cm, OP_Pop);
     CompileExpr(cm, b->right);
+    E_op(cm, OP_AndRight);
     E_patch(cm, endJumpAt, E_here(cm));
 }
 static void CompileLogicalOr(FcComp* cm, FcBinaryExpr* b) {
@@ -27343,8 +27428,8 @@ static void CompileLogicalOr(FcComp* cm, FcBinaryExpr* b) {
     E_op(cm, OP_JumpIfTruePeek);
     endJumpAt = E_here(cm);
     E_u16(cm, 0);
-    E_op(cm, OP_Pop);
     CompileExpr(cm, b->right);
+    E_op(cm, OP_OrRight);
     E_patch(cm, endJumpAt, E_here(cm));
 }
 /* `a ?? b`: [a] -> [a, a] -> is it undefined? Then a goes and b is evaluated; otherwise a is the result (b is not evaluated). */
@@ -30680,6 +30765,8 @@ FIRE_OP(ReplaceOld, 169, "1")
 FIRE_OP(MethodRef, 170, "2")
 FIRE_OP(MethodTarget, 171, "21")
 FIRE_OP(EqCase, 172, "")
+FIRE_OP(AndRight, 173, "")
+FIRE_OP(OrRight, 174, "")
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return NULL;
@@ -30864,6 +30951,8 @@ FIRE_OP(ReplaceOld, 169, "1")
 FIRE_OP(MethodRef, 170, "2")
 FIRE_OP(MethodTarget, 171, "21")
 FIRE_OP(EqCase, 172, "")
+FIRE_OP(AndRight, 173, "")
+FIRE_OP(OrRight, 174, "")
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return "?";
@@ -44039,12 +44128,14 @@ static const char* xCheckIn(FgSC* x) { return g->usesExceptions && sb ? fcFmt(g-
 static const char* xCheckExit(FgSC* x) { return g->usesExceptions && sb ? ExitLabel(g, f, st, locals) : NULL; }
 static const char* xThrower(FgSC* x, const char* stmt) { return g->usesExceptions && sb ? fcFmt(g->c, "{ %s goto %s; }", stmt, ExitLabel(g, f, st, locals)) : stmt; }
 static void xCheckIf(FgSC* x, const char* failed) { if (!g->usesExceptions || !sb) return; E("if (FIRE_UNLIKELY(%s) && FIRE_UNLIKELY(g_unwind.active)) goto %s;", failed, ExitLabel(g, f, st, locals)); }
-static void xJumpOnCondition(FgSC* x, const char* value, bool jumpIfTrue, int target) {
+/* peek: the test of `&&` (`||`) - an undefined jumps neither way (its right side runs, AndRight); a condition (JumpIfFalse): undefined is not true */
+static void xJumpOnCondition(FgSC* x, const char* value, bool jumpIfTrue, bool peek, int target) {
     const char* exit;
-    if (!g->usesExceptions || !sb) { E("if (%struthy(%s)) goto L%d;", jumpIfTrue ? "" : "!", value, target); return; }
+    const char* test = jumpIfTrue ? "truthy" : peek ? "!truthyOrUndef" : "!truthy";
+    if (!g->usesExceptions || !sb) { E("if (%s(%s)) goto L%d;", test, value, target); return; }
     exit = ExitLabel(g, f, st, locals);
     if (jumpIfTrue) E("if (truthy(%s)) { goto L%d; } FIRE_UW(%s);", value, target, exit);
-    else E("if (!truthy(%s)) { FIRE_UW(%s); goto L%d; }", value, exit, target);
+    else E("if (%s(%s)) { FIRE_UW(%s); goto L%d; }", test, value, exit, target);
 }
 static void xNeed(FgSC* x, int n) { if (d < n) FG_NOTSUP("stack underflow at %d in %s", ins->addr, x->fn); }
 #define Need(n) xNeed(x, (n))
@@ -46130,6 +46221,25 @@ static FgStep StepCore2(FgSC* x) {
         case OP_Eq: Need(2); return xTypedCompare(x, "==") ? Next() : xCompare(x, "opEqV", false, "operator==");
         case OP_NotEq: Need(2); return xTypedCompare(x, "!=") ? Next() : xCompare(x, "opNeV", false, "operator!=");
         case OP_EqCase: return xCaseCompare(x);
+        case OP_AndRight: case OP_OrRight: {
+            /* (the end of `a && b`, `a || b` once b ran: a was true - false for `||` - or undefined; a known bool: the result is b) */
+            const char* ca;
+            const char* cb;
+            const char* t;
+            bool aBool, bBool;
+            uint64_t bBorrowed;
+            Need(2);
+            aBool = K(d - 2) == KindBool; bBool = K(d - 1) == KindBool;
+            ca = SR(d - 2); cb = SR(d - 1); t = T(d - 2);
+            if (aBool) E("%s = %s;", t, cb);
+            else E("%s = %s(%s, %s);", t, ins->op == OP_AndRight ? "fire_andRight" : "fire_orRight", ca, cb);
+            bBorrowed = d <= 64 ? (st->borrowed >> (d - 1)) & 1ULL : 0;
+            SetR(d - 2, R(d - 1));
+            SetT(d - 2, aBool || !bBool ? Ty(d - 1) : TypeUnknown);
+            if (d <= 64) st->borrowed = (st->borrowed & ~(1ULL << (d - 2))) | (bBorrowed << (d - 2));
+            g->kindsKept = true;
+            d--; return Next();
+        }
         case OP_Lt: Need(2); return xTypedCompare(x, "<") ? Next() : xCompare(x, "lt", false, "operator<");
         case OP_LtEq: Need(2); return xTypedCompare(x, "<=") ? Next() : xCompare(x, "le", false, "operator<=");
         case OP_Gt: Need(2); return xTypedCompare(x, ">") ? Next() : xCompare(x, "gt", false, "operator>");
@@ -46160,19 +46270,19 @@ static FgStep StepCore2(FgSC* x) {
             if (st->scalar != 0) MaterializeAll(g, f, st, &e, d - 1, -1);
             if (IsScalar(d - 1) && BK(d - 1) == KindBool) E("if (!%s) goto L%d;", SB(d - 1), ins->a[0]);
             else if (K(d - 1) == KindBool) E("if (!%s.i) goto L%d;", S(d - 1), ins->a[0]);
-            else xJumpOnCondition(x, S(d - 1), false, ins->a[0]);
+            else xJumpOnCondition(x, S(d - 1), false, false, ins->a[0]);
             d--; st->depth = d; g->kindsKept = true;
             return fgStepJump(ins->a[0], true);
         case OP_JumpIfFalsePeek:
             Need(1);
             if (K(d - 1) == KindBool) E("if (!%s.i) goto L%d;", S(d - 1), ins->a[0]);
-            else xJumpOnCondition(x, S(d - 1), false, ins->a[0]);
+            else xJumpOnCondition(x, S(d - 1), false, true, ins->a[0]);
             g->kindsKept = true;
             return fgStepJump(ins->a[0], true);
         case OP_JumpIfTruePeek:
             Need(1);
             if (K(d - 1) == KindBool) E("if (%s.i) goto L%d;", S(d - 1), ins->a[0]);
-            else xJumpOnCondition(x, S(d - 1), true, ins->a[0]);
+            else xJumpOnCondition(x, S(d - 1), true, true, ins->a[0]);
             g->kindsKept = true;
             return fgStepJump(ins->a[0], true);
         case OP_JumpIfNotLt: return xJumpCompare(x, "<", "lt", false, "operator<");
@@ -82836,6 +82946,8 @@ FIRE_OP(ReplaceOld, 169, "1")
 FIRE_OP(MethodRef, 170, "2")
 FIRE_OP(MethodTarget, 171, "21")
 FIRE_OP(EqCase, 172, "")
+FIRE_OP(AndRight, 173, "")
+FIRE_OP(OrRight, 174, "")
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -83017,6 +83129,8 @@ FIRE_OP(ReplaceOld, 169, "1")
 FIRE_OP(MethodRef, 170, "2")
 FIRE_OP(MethodTarget, 171, "21")
 FIRE_OP(EqCase, 172, "")
+FIRE_OP(AndRight, 173, "")
+FIRE_OP(OrRight, 174, "")
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -84904,6 +85018,7 @@ FIRE_ERROR(E3173, PARSER, "[DesignAllow ...] stands before a class - it names th
 FIRE_ERROR(E3174, PARSER, "[DesignAllow ...] names at least one capability category (\"device\", \"audio\", ...)")
 FIRE_ERROR(E3175, PARSER, "[DesignAllow ...] takes the names of capability categories as text (\"device\", \"audio\", ...)")
 FIRE_ERROR(E3176, PARSER, "'{*}' is no capability category of the sandbox (file-read, file-write, network, database, process, shell, library, thread, sleep, console, clipboard, window, device, audio, ai)")
+FIRE_ERROR(E3177, PARSER, "An 'if' has at most one 'undefined' branch")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")
 FIRE_ERROR(E4003, RESOLVER, "'{*}' is already declared as a class")
@@ -85246,6 +85361,8 @@ FIRE_OP(ReplaceOld, 169, "1")
 FIRE_OP(MethodRef, 170, "2")
 FIRE_OP(MethodTarget, 171, "21")
 FIRE_OP(EqCase, 172, "")
+FIRE_OP(AndRight, 173, "")
+FIRE_OP(OrRight, 174, "")
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/commands.c) ---- */
 #undef FIRE_OP
 };
