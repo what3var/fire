@@ -1,0 +1,35 @@
+title: Warnung E6004 in Projekten: ein Programm importiert ein Paket mit Geraetetreibern (usb, gpio, i2c, spi) und macht keinen davon - die Warnung an der #import-Zeile der Datei des Programms; eine andere Datei des Programms, die den Treiber macht, oder eine Bibliothek, die ihn macht, genuegt; eine Bibliothek selbst und ein Paket, das nur eine Bibliothek importiert, warnen nicht
+# (native/forge/driverwarn.c, docs/tools/errors.md E6004, docs/devices/README.md, DECISIONS Nachtrag 14.12.2026 (7))
+sh cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+# usb in main.fire, der Treiber in start.fire (einer Methode, die hier niemand ruft): keine Warnung
+forge bytecode All.firesln -p Split -o $OUT/split.fbc
+lacks "E6004"
+vm $OUT/split.fbc
+expect-text "split\n"
+# gpio importiert, kein Treiber, nichts aus dem Paket: die Warnung mit Datei und Zeile; devices selbst warnt nicht; der Bau geht durch
+forge bytecode All.firesln -p Plain -o $OUT/plain.fbc
+contains "main.fire(3): warning E6004: The package 'gpio' has device drivers (GpioDriver), but the program adds none of them: DeviceManager.AddDriver(new GpioDriver())"
+count "E6004" =1
+vm $OUT/plain.fbc
+expect-text "plain\n"
+# usb nur ueber die Bibliothek Types (nicht der Import des Programms); i2c importiert, die Bibliothek Adds macht den I2cDriver: keine Warnung
+forge bytecode All.firesln -p Uses -o $OUT/uses.fbc
+lacks "E6004"
+# ohne Adds: die Warnung fuer i2c, nicht fuer usb
+sh sed -i 's/#import "Adds"//' Uses/main.fire
+forge bytecode All.firesln -p Uses -o $OUT/uses2.fbc
+contains "main.fire(4): warning E6004: The package 'i2c' has device drivers (I2cDriver)"
+lacks "'usb'"
+# eine Bibliothek, die spi (Kit) oder usb (Types) importiert und keinen Treiber macht: keine Warnung
+forge build All.firesln -p Kit -o $OUT/kit
+lacks "E6004"
+forge build Types/Types.fireproj -o $OUT/types
+lacks "E6004"
+# forge serve (checkProject, die Fehlerliste von spark): dieselbe Warnung an main.fire von Plain, keine fuer Split und die Bibliothek Kit
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":5000}}' '{"id":2,"method":"checkProject","params":{"project":"$OUT/sln/Plain/Plain.fireproj"}}' '{"id":3,"method":"checkProject","params":{"project":"$OUT/sln/Split/Split.fireproj"}}' '{"id":4,"method":"checkProject","params":{"project":"$OUT/sln/Kit/Kit.fireproj"}}' '{"id":9,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in 2> $OUT/serve.err
+contains "{\"id\":2,\"result\":{\"project\":\"Plain\",\"errors\":[],\"files\":[{\"path\":\"$OUT/sln/Plain/main.fire\",\"items\":[{\"line\":3,\"column\":0,\"severity\":\"warning\",\"code\":\"E6004\",\"message\":\"The package 'gpio' has device drivers (GpioDriver), but the program adds none of them: DeviceManager.AddDriver(new GpioDriver()) - importing a package registers no driver\",\"file\":null}]}]"
+contains "{\"id\":3,\"result\":{\"project\":\"Split\",\"errors\":[],\"files\":[{\"path\":\"$OUT/sln/Split/main.fire\",\"items\":[]},{\"path\":\"$OUT/sln/Split/start.fire\",\"items\":[]}]"
+contains "{\"id\":4,\"result\":{\"project\":\"Kit\",\"errors\":[],\"files\":[{\"path\":\"$OUT/sln/Kit/kit.fire\",\"items\":[]}]"
+sh test ! -s $OUT/serve.err

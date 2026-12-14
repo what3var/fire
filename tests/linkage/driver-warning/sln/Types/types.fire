@@ -1,0 +1,7 @@
+// a library that imports usb for its types only: no warning (the program adds the driver)
+#import "usb"
+namespace Types {
+    class Probe {
+        public static bool IsUsb(Driver d) { return d is of UsbDriver }
+    }
+}

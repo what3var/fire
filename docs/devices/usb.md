@@ -86,7 +86,8 @@ argument, 2 invalid handle (closed device), 7 other, 11 overflow (the device sen
 
 `#import "usb"` also brings `UsbDriver` ([Devices](README.md)): `DeviceManager.AddDriver(new UsbDriver())` lists every device of the bus as `usb:<id>`, a `Usb.Port`
 whose `Read`/`Write` go to the bulk endpoints of its first interface that has some. The package names the driver in its project (`"drivers": ["UsbDriver"]`), so the device
-manager of spark lists the USB devices too, and its terminal talks to them.
+manager of spark lists the USB devices too, and its terminal talks to them. The import itself adds no driver: a program that imports `usb` and makes nothing of it
+(no `new UsbDriver()`, no `Usb.Device`) gets the warning `E6004` ([Devices](README.md#drivers-in-packages-and-the-device-manager-of-spark)).
 
 ## The simulated device `"sim"`
 

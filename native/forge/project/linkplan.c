@@ -121,6 +121,7 @@ static void pjLinkDirective(FcCtx* c, void* state, const char* name, FcList* arg
             fcRethrow(c);
         } FC_END_TRY;
         for (i = 0; i < keys->count; i++) fcSetAdd(&L->nativeImports, keys->items[i]);
+        fcDriverNoteImport(L, importName);
         pi = fcStoreFindImport(c, &L->store, importName);
         if (pi && !pi->standard && pi->prelude && pi->prelude[0] && !fcListHasStr(importNamespaces, pi->name)) fcListAdd(c, importNamespaces, (void*)pi->name);
         return;
@@ -480,6 +481,7 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
         const char* full = s->path ? pjFull(c, s->path, ".") : NULL;
         FcProcessed* p;
         pjCollectSourceWarnings(c, s);
+        L->ownSource = true;
         if (plan->files == 2 || !full) {
             /* (texts: from BasePath, else the current folder; no name) */
             char cwd[4096];
@@ -490,6 +492,8 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
             p = pjPreprocessText(c, s->text, fcDirectoryName(c, full));
             p->name = plan->files == 1 ? fcStr(c, pjFileName(full)) : pjRelative(c, plan->project->project->directory, full);
         }
+        L->ownSource = false;
+        fcDriverOwnSource(L, p);
         fcListAdd(c, processed, p);
     }
     /* ProjectLibraries.Process: the libraries the sources import (and what they need, the needed ones first) - a file may import more */
@@ -581,6 +585,8 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, resolved, &L->store);
+    /* (a program: E6004; the sources of the command line - no project - name no file, as the warnings of the type checker) */
+    if (plan->project && plan->project->project->type != PJ_LIBRARY) fcDriverCheck(c, L, processed, program, resolved, plan->files == 0);
     /* (Linker.ForcedGlobalJobs: the project's settings.globalJobs before `#globaljobs`; GlobalJobsDefault: "globalJobs" of fire.native.json, a native build) */
     fcMonitorStep(0, "Compiling fire: generating bytecode", 3, 4);
     compiled = fcCompileJobs(c, program, resolved, &L->registry, false, plan->settings->globalJobs ? nbGlobalJobsParse(c, plan->settings->globalJobs) : -1, in->o ? in->o->globalJobs - 1 : -1);

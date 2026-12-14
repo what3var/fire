@@ -1,0 +1,1 @@
+{ "name": "All", "projects": ["Types/Types.fireproj", "Adds/Adds.fireproj", "Split/Split.fireproj", "Plain/Plain.fireproj", "Uses/Uses.fireproj", "Kit/Kit.fireproj"], "startup": "Split" }

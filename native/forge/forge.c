@@ -90,6 +90,7 @@ static const char* fcBaseName(const char* path) {
 static int fcCmpOrdinal(const void* a, const void* b) { return strcmp(*(const char* const*)a, *(const char* const*)b); }
 
 #include "linker.c"
+#include "driverwarn.c"   /* the warning E6004: a package with device drivers imported, none of them added */
 /* the generator bytecode -> C (Phase D 1, gen/) */
 static bool fcStrictTag(const char* path);
 #include "gen/gen.h"

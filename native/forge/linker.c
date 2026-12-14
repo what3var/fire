@@ -127,6 +127,7 @@ typedef struct FcPkgImport {
     const void* overlayNative;    /* (an overlay) its natives as the manifest of a package has them (FgPkgNativeM*) */
     const char* overlayBuildDir;  /* (an overlay) InstalledPackage.BuildDirectory: <project>/obj/native */
     const char* overlayFile;      /* (an overlay) InstalledPackage.DescriptionFile: the project file */
+    FcList* drivers;              /* "drivers": the classes of the device framework it offers (fc8; NULL: none) - the warning E6004, driverwarn.c */
 } FcPkgImport;
 
 typedef struct FcStore { const char* root; FcList* imports; bool loaded; } FcStore;
@@ -198,6 +199,11 @@ static void fcStoreLoadCore(FcCtx* c, FcStore* store) {
             pi->returns = fcListNew(c);
             pi->hosts = fcListNew(c);
             pi->capabilities = fcListNew(c);
+            v = fcJsonGet(im, "drivers");
+            if (v && v->kind == FJ_ARR && v->items->count > 0) {
+                pi->drivers = fcListNew(c);
+                for (f = 0; f < v->items->count; f++) if (((FcJson*)v->items->items[f])->kind == FJ_STR) fcListAdd(c, pi->drivers, (void*)((FcJson*)v->items->items[f])->s);
+            }
             pi->packageName = fcJsonStr(manifest, "name");
             pi->packageVersion = fcJsonStr(manifest, "version");
             v = fcJsonGet(im, "native");
@@ -252,7 +258,13 @@ typedef struct FcLinker {
     int directiveIntWidth, directiveFloatWidth;   /* FC_NULL_INT: none */
     int executionMode;          /* AssemblyInfo.ExecutionMode: 0 Debug, 1 Release, 2 Performance */
     FcAsmInfo asmInfo;          /* the rest of AssemblyInfo (the subsystem, the version info, the icon) */
+    bool ownSource;             /* a source of the program itself is being preprocessed: its `#import`s of packages are noted (driverwarn.c) */
+    FcList* driverImports;      /* those `#import`s (FcDriverImport*, driverwarn.c; NULL: none yet) */
 } FcLinker;
+/* (driverwarn.c: the warning E6004) */
+static void fcDriverNoteImport(FcLinker* L, const char* name);
+static void fcDriverOwnSource(FcLinker* L, FcProcessed* p);
+static void fcDriverCheck(FcCtx* c, FcLinker* L, FcList* processed, FcList* program, FcResolveResult* resolved, bool withFile);
 
 /* ImportedPreludes.ParseImportName */
 static const char* fcParseImportName(FcLinker* L, const char* name) {
@@ -332,6 +344,7 @@ static void fcLinkerDirective(FcCtx* c, void* state, const char* name, FcList* a
         keys = fcListNew(c);
         fcWithDependencies(L, fcParseImportName(L, arg->stringValue), fcDictNew(c, FC_KEY_STR), keys);
         for (i = 0; i < keys->count; i++) fcSetAdd(&L->nativeImports, keys->items[i]);
+        fcDriverNoteImport(L, arg->stringValue);
         /* ProjectLibraries.PackageNamespaceOf */
         pi = fcStoreFindImport(c, &L->store, arg->stringValue);
         if (pi && !pi->standard && pi->prelude && pi->prelude[0] && !fcListHasStr(importNamespaces, pi->name)) fcListAdd(c, importNamespaces, (void*)pi->name);
@@ -551,7 +564,10 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
     fe->userText = src;
     fe->userLength = len;
     fe->linker = L;
+    L->ownSource = true;
     p = fcPreprocess(c, src, len, folder);
+    L->ownSource = false;
+    fcDriverOwnSource(L, p);
     p->name = fcStr(c, fcBaseName(path));
     fcListAdd(c, processed, p);
     firstUserSource += fcInsertPreludes(L, processed);
@@ -570,6 +586,7 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);
     fcTypeCheckRun(c, fe->program, fe->resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, fe->resolved, &L->store);
+    fcDriverCheck(c, L, processed, fe->program, fe->resolved, false);
     return fe;
 }
 

@@ -54,7 +54,7 @@ A library is switched on with `#import "name"` at the top of a file. The standar
 | `"http"` | namespace `Http`: HTTP client and server (HTTPS with `"tls"`) |
 | `"tls"` | namespace `Tls`: encrypted connections |
 | `"devices"` | the device framework: `Device`, `Driver`, `DeviceManager` (`AddDriver`, `Get`), serial ports (`SerialDriver`) - see Devices (`docs/devices/README.md`) |
-| `"gpio"`, `"i2c"`, `"spi"`, `"wifi"` | hardware access on boards like the Raspberry Pi and the ESP32; `GpioDriver`, `I2cDriver`, `SpiDriver` make them devices of the device framework |
+| `"gpio"`, `"i2c"`, `"spi"`, `"wifi"` | hardware access on boards like the Raspberry Pi and the ESP32; `GpioDriver`, `I2cDriver`, `SpiDriver` make them devices of the device framework - once the program adds them (`DeviceManager.AddDriver(new GpioDriver())`; importing registers no driver: a program that imports `gpio`, `i2c`, `spi` or `usb` and makes nothing of it gets the warning `E6004`) |
 | `"graphics"` | framebuffers, drawing, images, fonts |
 | `"windows"` | a window for a framebuffer, keyboard, mouse, touch and joystick events, files and text dropped from other programs, `Clipboard` (text); `WindowManager` cycles windows (`window.Show()` goes on - a manager nobody runs gets a thread of its own; `window.Show(true)` is modal; `window.Run()` is the start of the program, on this thread) |
 | `"ui"` | the UI library (controls, layout, styles, data binding, `.fxml` markup) |

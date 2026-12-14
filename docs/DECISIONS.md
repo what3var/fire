@@ -14,6 +14,34 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 14.12.2026 (7): ein Treiberpaket, das importiert, aber nicht benutzt wird, gibt eine Warnung (E6004)
+
+Entscheidung des Besitzers: "Ein Mittelweg waere zumindest schoen: Wenn ein Geraetetreiber-Paket importiert wird, aber mit keiner seiner Klassen ein
+AddDriver aufgerufen wird, geben wir eine Warnung aus." Ein Paket mit `"drivers"` (usb, gpio, i2c, spi) registriert beim Import weiterhin nichts; das
+Programm ruft `DeviceManager.AddDriver(new UsbDriver())`. Vergisst es das, findet `DeviceManager.Get("usb:...")` nichts - jetzt sagt es der Compiler:
+- `E6004`, eine **Warnung** in lax und strict (der Bau geht weiter), an der `#import`-Zeile, einmal je Paket: "The package 'usb' has device drivers
+  (UsbDriver), but the program adds none of them: DeviceManager.AddDriver(new UsbDriver()) - importing a package registers no driver".
+- Die Regel ist statisch und sieht das ganze Programm (eigene Dateien, Bibliotheken des Projekts, andere Pakete - nicht das Treiberpaket selbst): keine
+  Warnung, sobald irgendwo ein `new` eine Klasse des Pakets oder eine davon abgeleitete macht, oder ein statisches Mitglied einer Klasse des Pakets mit
+  ihrem Namen benutzt wird. Damit zaehlen `AddDriver(new UsbDriver())`, ein Treiber in einer Variablen oder einem Feld, eine Methode, die ihn hinzufuegt
+  (auch eine, die nicht gerufen wird), eine Unterklasse, eine Bibliothek, die ihn hinzufuegt - und die direkte Benutzung ohne Geraeterahmen
+  (`new Gpio.Pin("sim", 1)`, `new I2c.Bus("sim")`, `Gpio.Board.Chips()`), die keinen Treiber braucht. Das geht ueber den Wortlaut hinaus ("mit keiner
+  seiner Klassen ein AddDriver"): wer `gpio` direkt benutzt (Konformanz native 3450, 3480, 3490), soll keine Warnung bekommen. Ein Aufruf von `AddDriver`
+  mit einem Argument, dessen statischer Typ ein Treiber ist, braucht kein eigenes Kriterium - der Treiber wurde irgendwo mit `new` gemacht; ein Treiber
+  aus `Reflect.New` oder einem Native wird nicht gesehen (die Warnung bleibt).
+- Nur fuer Programme (eine einzelne Datei, ein Projekt app/console/gui), nicht fuer eine Bibliothek (sie darf das Paket fuer seine Typen importieren
+  und die Registrierung dem Programm lassen); nur die `#import`s der eigenen Dateien des Programms - ein Paket, das eine Bibliothek oder ein anderes Paket
+  importiert (`circuits` braucht gpio, i2c, spi), ist nicht die Wahl des Programms. `devices` selbst hat keine Treiber eines Pakets (SerialDriver ist der
+  Standard).
+- Abschalten: es gibt fuer Warnungen des Compilers keinen Schalter (kein Pragma, keine Projekteinstellung) - also keinen fuer diese.
+- Wo: forge-c `native/forge/driverwarn.c` (nach der Typpruefung, mit dem Programm, den Quellen und den Manifesten des Stores, die `drivers` des Imports
+  liest jetzt auch `linker.c`), in jedem Link eines Programms (einzelne Datei, Projekt, nativ) und in forge serve (`checkProject`, die Fehlerliste von
+  spark). Die Zeile des `#import` ist die des Textes nach dem Praeprozessor (`FcCtx.directiveLine`), ein `#include`d-Import nennt seine Datei.
+Tests: Konformanz types 3070-3073 (lax, strict, einmal je Paket, Treiber in Methode/Feld/Unterklasse, direkte Benutzung, nur ueber circuits; 2510-2560
+zeigen die Warnung jetzt), linkage driver-warning (Projekte: der Treiber in einer anderen Datei, eine Bibliothek, die ihn macht, ein Paket nur ueber eine
+Bibliothek, Bibliotheken selbst, forge serve `checkProject`). Doku: [errors](tools/errors.md#device-drivers-that-are-imported-not-added-e6004),
+[Devices](devices/README.md#drivers-in-packages-and-the-device-manager-of-spark).
+
 ### Nachtrag 14.12.2026 (6): SIGPIPE wird ignoriert
 
 Entscheidung des Besitzers: "Dann lass uns bitte auf SIGPIPE reagieren bzw. eben nicht mehr." Anlass: der Assistent (packages/assistant) laeuft mit

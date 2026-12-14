@@ -1,0 +1,16 @@
+// The driver made anywhere in the program - in a method that adds it (even one not called here), kept in a field, a class derived from the
+// driver - or an object of the package used directly (`new Spi.Device("sim")`: no device framework, no driver needed): no warning E6004.
+#import "usb"
+#import "gpio"
+#import "i2c"
+#import "spi"
+class Setup { public static undefined Usb() { DeviceManager.AddDriver(new UsbDriver()) } }
+class Board { public static Driver gpio }
+Board.gpio = new GpioDriver()
+class MyI2c : I2cDriver { }
+var mine = new MyI2c()
+var chip = new Spi.Device("sim")
+print(Board.gpio.Name() + " " + mine.Name() + " " + chip.Name)
+chip.Close()
+//# modes: Release
+//# name: types: a driver package whose driver (or a class derived from it, or an object of the package) the program makes - no warning E6004

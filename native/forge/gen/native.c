@@ -128,7 +128,10 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     if (!fcReadSource(c, full, &src, &len)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot read '%s'", path));
     userText = src;
     userLength = len;
+    L->ownSource = true;
     p = fcPreprocess(c, src, len, folder);
+    L->ownSource = false;
+    fcDriverOwnSource(L, p);
     p->name = fcStr(c, fcBaseName(path));
     fcListAdd(c, processed, p);
     firstUserSource += fcInsertPreludes(L, processed);
@@ -145,6 +148,7 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     c->programWordWidth = t->wordWidth;   /* (Linker: TypeChecker.ProgramWordWidth = target.WordWidth) */
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, resolved, &L->store);
+    fcDriverCheck(c, L, processed, program, resolved, false);
     compiled = fcCompileWith(c, program, resolved, &L->registry, false, o->globalJobs - 1);
     linked = (FcLinked*)fcAlloc(c, sizeof *linked);
     notSerializable = fcDictNew(c, FC_KEY_STR);

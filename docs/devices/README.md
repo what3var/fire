@@ -85,6 +85,12 @@ A library lists the drivers it offers in its project file - the classes, each ma
 { "name": "fire-usb", "type": "library", "import": "usb", "drivers": [ "UsbDriver" ] }
 ```
 
+Importing the package **registers no driver**: the program adds it, `DeviceManager.AddDriver(new UsbDriver())`. A program that imports a package with drivers and
+makes none of its objects gets the warning `E6004` at the `#import` (lax and strict mode, the build goes on: [the rule](../tools/errors.md#device-drivers-that-are-imported-not-added-e6004)) -
+a driver made anywhere in the program counts (in a variable, a field, a method, a class derived from it, a library of the project that adds it), and so does a
+program that uses the package directly without the device framework (`new Gpio.Pin("sim", 1)`, `Gpio.Board.Chips()`). A library project that imports the package
+is not warned (its program adds the driver), nor a program that gets the package only through a library or another package.
+
 The list goes into the package (`drivers` of the import in `package.json`). **spark in fire** loads the drivers of all installed packages when it starts and with
 *Devices > Reload Package Drivers*: it writes a small program (the driver agent of `tools/spark/services/58_packagedrivers.fire`: a project that imports the packages and
 adds each driver), builds it with forge, runs it in the VM and talks to it over standard input and output; a driver that does not compile or cannot be made is left out
