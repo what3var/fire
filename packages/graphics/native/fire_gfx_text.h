@@ -46,6 +46,7 @@ enum {
     FIRE_GFX_TEXT_KERNING = 8,      /* GPOS kern or the 'kern' table */
     FIRE_GFX_TEXT_LCD = 16,         /* sub-pixel (LCD) coverage, red green blue from left to right ... */
     FIRE_GFX_TEXT_BGR = 32,         /* ... or blue green red */
+    FIRE_GFX_TEXT_BOLD = 64,        /* synthetic bold: the glyph's coverage smeared to the right (fire_gfx_boldExtra pixels) - one image, so no anti-aliased edge is blended twice */
     FIRE_GFX_TEXT_DEFAULT = FIRE_GFX_TEXT_HINT | FIRE_GFX_TEXT_GAMMA | FIRE_GFX_TEXT_LIGATURES | FIRE_GFX_TEXT_KERNING
 };
 enum { FIRE_GFX_TEXT_DEFAULT_CONTRAST = 50, FIRE_GFX_SUBPIXEL_STEPS = 4 };
@@ -170,6 +171,32 @@ static fire_gfx_int fire_gfx_fontKernUnits(FireGfxTextFont* f, uint32_t left, ui
     return fire_gfx_roundHalfUp(shift);
 }
 
+/* How many pixels the synthetic bold smears a glyph of `size` to the right (1 up to 23 px, 2 from 24, ...). The text is that much wider (fire_gfx_fontMeasureWith). */
+static fire_gfx_int fire_gfx_boldExtra(fire_gfx_int size) { return 1 + (size > 0 ? size / 24 : 0); }
+
+/* The coverage image (w x h, one byte per sample) smeared `extra` samples to the right: each sample is the sum of itself and the ones before it, up to `extra` back
+ * (at most 255) - a stem gets `extra` samples wider without its edges being blended twice. A new image (width *w + extra), the old one freed. */
+static int fire_gfx_emboldenImage(uint8_t** image, fire_gfx_int* w, fire_gfx_int h, fire_gfx_int extra) {
+    fire_gfx_int nw = *w + extra, x, y, k;
+    uint8_t* out = (uint8_t*)fire_gfx_calloc((fire_gfx_size)nw * h, 1);
+    if (out == NULL) return 0;
+    for (y = 0; y < h; y++) {
+        const uint8_t* row = *image + (fire_gfx_size)y * *w;
+        uint8_t* dst = out + (fire_gfx_size)y * nw;
+        for (x = 0; x < nw; x++) {
+            uint32_t sum = 0;
+            for (k = 0; k <= extra; k++) {
+                fire_gfx_int r = x - k;
+                if (r >= 0 && r < *w) sum += row[r];
+            }
+            dst[x] = (uint8_t)(sum > 255 ? 255 : sum);
+        }
+    }
+    fire_gfx_free(*image);
+    *image = out; *w = nw;
+    return 1;
+}
+
 /* LCD: three samples per pixel filtered over five (FreeType's default filter: the colour fringes fade, the sum of the weights is 256). */
 static const uint32_t g_fireGfxLcdFilter[5] = { 8, 77, 86, 77, 8 };
 
@@ -189,6 +216,7 @@ static void fire_gfx_fontRender(FireGfxTextFont* f, fire_gfx_int size, uint32_t 
     if (!fire_ttf_rasterOutline(&o, lcd ? 3 * xScale : xScale, yScale, lcd ? 3 * shift : shift, &image, &w, &h, &left, &top)) { fire_ttf_outlineFree(&o); return; }
     fire_ttf_outlineFree(&o);
     if (image == NULL) return;
+    if ((flags & FIRE_GFX_TEXT_BOLD) && !fire_gfx_emboldenImage(&image, &w, h, (lcd ? 3 : 1) * fire_gfx_boldExtra(size))) { fire_gfx_free(image); return; }
     if (lcd) {
         /* the samples into pixels: the pixel column of the first sample, the samples shifted so that a pixel's three line up, filtered */
         fire_gfx_int pixLeft = (left >= 0 ? left / 3 : -((-left + 2) / 3)) - 1, offset = left - 3 * pixLeft, wp = (offset + w + 2 + 2) / 3, x, y, t;
@@ -219,7 +247,7 @@ static const FireGfxGlyph* fire_gfx_fontGlyph(FireGfxTextFont* f, fire_gfx_int s
     uint64_t key;
     fire_gfx_size mask = FIRE_GFX_GLYPH_SLOTS - 1, at;
     FireGfxGlyph* c;
-    flags &= FIRE_GFX_TEXT_HINT | FIRE_GFX_TEXT_LCD | FIRE_GFX_TEXT_BGR;
+    flags &= FIRE_GFX_TEXT_HINT | FIRE_GFX_TEXT_LCD | FIRE_GFX_TEXT_BGR | FIRE_GFX_TEXT_BOLD;
     key = ((uint64_t)(g & 0xFFFFFF) | ((uint64_t)size << 24) | ((uint64_t)phase << 36) | ((uint64_t)flags << 40)) + 1;
     if (f->glyphs == NULL) {
         f->glyphs = (FireGfxGlyph*)fire_gfx_calloc(FIRE_GFX_GLYPH_SLOTS, sizeof(FireGfxGlyph));
@@ -1220,12 +1248,12 @@ done:
 static fire_gfx_int fire_gfx_fontMeasureWith(FireGfxTextFont* f, const uint16_t* text, uint32_t n, fire_gfx_int size, fire_gfx_int flags) {
     FireGfxLine line;
     double w;
-    if (f->bitmap) return (fire_gfx_int)n * fire_gfx_fontCellWidth(f);
+    if (f->bitmap) return (fire_gfx_int)n * fire_gfx_fontCellWidth(f) + ((flags & FIRE_GFX_TEXT_BOLD) ? 1 : 0);   /* (bold: drawn twice, one pixel apart, by Renderer.DrawText) */
     size = fire_gfx_clampFontSize(size);
     fire_gfx_layoutLine(f, text, n, size, flags, &line);
     w = line.width;
     fire_gfx_lineFree(&line);
-    return fire_gfx_roundHalfUp(w);
+    return fire_gfx_roundHalfUp(w) + ((flags & FIRE_GFX_TEXT_BOLD) ? fire_gfx_boldExtra(size) : 0);
 }
 static fire_gfx_int fire_gfx_fontMeasure(FireGfxTextFont* f, const uint16_t* text, uint32_t n, fire_gfx_int size) { return fire_gfx_fontMeasureWith(f, text, n, size, FIRE_GFX_TEXT_DEFAULT); }
 

@@ -247,3 +247,105 @@ class TextPictureTests {
         TextFonts.Check(fb, "text-mixed")
     }
 }
+
+// Renderer.TextBold: synthetic bold made in the rasterizer - one coverage image smeared to the right, not the text drawn twice one pixel apart.
+class BoldTextTests {
+    // The darkness (0 .. 255) of the pixel in black text on white, without gamma, so that coverage and darkness are the same number
+    static defined int Dark(Renderer r, defined int x, defined int y) { return 255 - (r.GetPixel(x, y) & 0xFF) }
+
+    static Renderer Page(Framebuffer fb) {
+        var r = new Renderer(fb)
+        r.FillRect(0, 0, fb.Width(), fb.Height(), new SolidBrush(0xFFFFFFFF))
+        r.TextGamma = false
+        return r
+    }
+
+    [Test "bold: every row of a glyph is the sum of the plain row and the plain row one pixel to the right (two pixels from 24 px), cut at full coverage - no edge is blended twice"]
+    undefined SmearIsTheSum() {
+        var f = TextFonts.Latin()
+        var sizes = [8, 11, 16, 24, 30]
+        var count = 5
+        for (var s = 0; s < count; s = s + 1) {
+            var size = sizes[s]
+            var extra = 1 + size / 24
+            var plain = BoldTextTests.Page(new Framebuffer(120, 50))
+            var bold = BoldTextTests.Page(new Framebuffer(120, 50))
+            var rp = plain
+            var rb = bold
+            rp.DrawText(4, 4, "H H H H", new SolidBrush(0xFF000000), undefined, f, size)
+            rb.TextBold = true
+            rb.DrawText(4, 4, "H H H H", new SolidBrush(0xFF000000), undefined, f, size)
+            var checked = 0
+            var wider = 0
+            for (var y = 0; y < 50; y = y + 1) {
+                for (var x = 0; x < 120; x = x + 1) {
+                    var sum = 0
+                    for (var k = 0; k <= extra; k = k + 1) {
+                        if (x - k >= 0) { sum = sum + BoldTextTests.Dark(rp, x - k, y) }
+                    }
+                    if (sum > 255) { sum = 255 }
+                    var got = BoldTextTests.Dark(rb, x, y)
+                    Testing.Assert.IsTrue(got >= sum - 2 && got <= sum + 2, "size " + size + " at " + x + "," + y + ": " + got + " instead of " + sum)
+                    if (got > 0) { checked = checked + 1 }
+                    if (got > BoldTextTests.Dark(rp, x, y) + 40) { wider = wider + 1 }
+                }
+            }
+            Testing.Assert.IsTrue(checked > 20, "something is drawn")
+            Testing.Assert.IsTrue(wider > 0, "the stems are thicker")
+        }
+    }
+
+    [Test "bold: drawn once the narrow stems are as dark as the plain ones are at their darkest pixel - the text drawn twice leaves a lighter column inside them"]
+    undefined NoLightColumnInsideAStem() {
+        var f = TextFonts.Latin()
+        // "H H H H" at 8 px: the stems are 0.8 px wide and the glyphs sit at four sub-pixel positions (5.6 px advance) - a stem of two partly covered pixels (0.4 + 0.4) is
+        // 1 - 0.6 * 0.6 = 0.64 in its middle when the text is drawn twice, one pixel apart, and 0.8 as one bold image
+        var worse = 0
+        var once = BoldTextTests.Page(new Framebuffer(60, 20))
+        var twice = BoldTextTests.Page(new Framebuffer(60, 20))
+        once.TextBold = true
+        once.DrawText(4, 4, "H H H H", new SolidBrush(0xFF000000), undefined, f, 8)
+        twice.DrawText(4, 4, "H H H H", new SolidBrush(0xFF000000), undefined, f, 8)
+        twice.DrawText(5, 4, "H H H H", new SolidBrush(0xFF000000), undefined, f, 8)
+        for (var y = 0; y < 20; y = y + 1) {
+            for (var x = 0; x < 60; x = x + 1) {
+                var a = BoldTextTests.Dark(once, x, y)
+                var b = BoldTextTests.Dark(twice, x, y)
+                Testing.Assert.IsTrue(a >= b - 2, "the bold image is never lighter than the text drawn twice")
+                if (a > b + 20) { worse = worse + 1 }
+            }
+        }
+        Testing.Assert.IsTrue(worse > 0, "somewhere the text drawn twice is visibly lighter")
+    }
+
+    [Test "bold: the text is wider by what it is smeared (TrueType 1 px, from 24 px 2, the bitmap fonts 1 px), DrawText of a bitmap font draws it twice, and the option is off again afterwards"]
+    undefined WidthAndBitmap() {
+        var f = TextFonts.Latin()
+        var fb = new Framebuffer(80, 30)
+        var r = new Renderer(fb)
+        var plain = r.TextWidth("Hxo", f, 16)
+        var plainBig = r.TextWidth("Hxo", f, 30)
+        r.TextBold = true
+        Testing.Assert.AreEqual(plain + 1, r.TextWidth("Hxo", f, 16))
+        Testing.Assert.AreEqual(plainBig + 2, r.TextWidth("Hxo", f, 30))
+        var console = Fonts.Console()
+        var wide = r.TextWidth("abc", console, 14)
+        r.TextBold = false
+        Testing.Assert.AreEqual(wide - 1, r.TextWidth("abc", console, 14))
+        Testing.Assert.IsFalse(r.TextBold)
+        // the bitmap font: the second copy is one pixel to the right of the first
+        var white = new SolidBrush(0xFFFFFFFF)
+        var once = new List<int>(Owns.Values)
+        r.FillRect(0, 0, 80, 30, new SolidBrush(0xFF000000))
+        r.DrawText(0, 0, "I", white, undefined, console, 14)
+        for (var x = 0; x < 12; x = x + 1) { once.Add(r.GetPixel(x, 6) & 0xFFFFFF) }
+        r.FillRect(0, 0, 80, 30, new SolidBrush(0xFF000000))
+        r.TextBold = true
+        r.DrawText(0, 0, "I", white, undefined, console, 14)
+        r.TextBold = false
+        for (var x = 1; x < 12; x = x + 1) {
+            var lit = (r.GetPixel(x, 6) & 0xFFFFFF) != 0
+            Testing.Assert.AreEqual(lit, (once[x] != 0) || (once[x - 1] != 0), "column " + x)
+        }
+    }
+}

@@ -469,7 +469,7 @@ class Renderer {
     // The drawing calls as data (http.pages replays them on a canvas of the browser): a list of JSON arrays in pixels of the framebuffer, ["u"] for a
     // call that cannot be replayed (an image, a blur). Undefined (the default): nothing is recorded.
     public List Recording = undefined
-    // (the options of TrueType text, see TextHinting ... TextContrast: the flags of the C renderer - 1 hinting, 2 gamma, 4 ligatures, 8 kerning, 16 LCD, 32 BGR)
+    // (the options of TrueType text, see TextHinting ... TextContrast: the flags of the C renderer - 1 hinting, 2 gamma, 4 ligatures, 8 kerning, 16 LCD, 32 BGR, 64 bold)
     defined int textFlags = 15
     defined int textContrast = 50
 
@@ -511,6 +511,13 @@ class Renderer {
     public bool TextKerning {
         get { return (this.textFlags & 8) != 0 }
         set { this.SetTextFlag(8, value) }
+    }
+    // Bold text without a bold font (default: off): TrueType glyphs are emboldened in the rasterizer - one coverage image whose stems are one pixel wider (two from 24 px, ...), so
+    // the anti-aliased edges are not blended twice as drawing the text a second time one pixel to the right would do; the bitmap fonts draw the text twice, one pixel apart
+    // (their pixels are opaque). The text is that much wider: TextWidth of a bold text counts it. A real bold face (`Fonts.Get("Segoe UI Bold")`) looks better where there is one.
+    public bool TextBold {
+        get { return (this.textFlags & 64) != 0 }
+        set { this.SetTextFlag(64, value) }
     }
     // Sub-pixel (LCD) anti-aliasing: 0 off (grey, the default), 1 RGB, 2 BGR (the order of the stripes of the screen). Only for opaque pixels of an RGBA framebuffer
     // (translucent pixels, palettes and the GPU get grey); for a transparent or acrylic window leave it off.
@@ -675,20 +682,31 @@ class Renderer {
 
     // Text at pixel coordinates: the character pixels with `foreground`, with `background` the whole cell (the line of text with a TrueType font) beneath (without: only the character pixels).
     // `font` (a Font, see Fonts.Get; without or the console font: the font of the renderer) and `size` (the height of the letters in pixels, 0 = 14; the two bitmap fonts ignore it) choose the font.
+    // With TextBold on: bold (see there).
     public undefined DrawText(defined int x, defined int y, string text, Brush foreground, Brush background = undefined, any font = undefined, defined int size = 0) {
+        if ((this.textFlags & 64) != 0 && (font == undefined || font.IsBitmap())) {
+            // (a bitmap font: the text once more one pixel to the right, over the same background)
+            this.DrawTextOnce(x, y, text, foreground, background, font, size)
+            this.DrawTextOnce(x + 1, y, text, foreground, undefined, font, size)
+            return
+        }
+        this.DrawTextOnce(x, y, text, foreground, background, font, size)
+    }
+
+    undefined DrawTextOnce(defined int x, defined int y, string text, Brush foreground, Brush background, any font, defined int size) {
         var back = 0
         if (background != undefined) { back = background.Id }
         var fontId = 0
         if (font != undefined) { fontId = font.Id }
         if (this.Recording != undefined) {
-            // (["t", x, y, text, colour, background (-1 none), the height of the letters, the console font])
+            // (["t", x, y, text, colour, background (-1 none), the height of the letters, the console font, true when bold - only after those eight and only for TrueType])
             int fc = Renderer.ColorOf(foreground)
             int bc = -1
             if (background != undefined) { bc = Renderer.ColorOf(background) }
             int height = 0
             if (fontId == 0) { height = __GRPHRndCellHeight(this.id) } else { height = this.TextSize(size) }
             if (fc == -1 || (background != undefined && bc == -1)) { this.Recording.Add("[\"u\"]") }
-            else { this.Recording.Add("[\"t\"," + this.Px(x) + "," + this.Px(y) + "," + Renderer.Quote(text) + "," + fc + "," + bc + "," + height + "," + Renderer.JsonBool(fontId == 0) + "]") }
+            else { this.Recording.Add("[\"t\"," + this.Px(x) + "," + this.Px(y) + "," + Renderer.Quote(text) + "," + fc + "," + bc + "," + height + "," + Renderer.JsonBool(fontId == 0) + ((this.textFlags & 64) != 0 && fontId != 0 && !font.IsBitmap() ? ",true" : "") + "]") }
         }
         if (fontId == 0) {
             __GRPHRndDrawText(this.id, this.Px(x), this.Px(y), text, foreground.Id, back)
@@ -702,7 +720,7 @@ class Renderer {
         var fontId = 0
         if (font != undefined) { fontId = font.Id }
         if (fontId == 0) {
-            return this.Logical(text.Length * __GRPHRndCellWidth(this.id))
+            return this.Logical(text.Length * __GRPHRndCellWidth(this.id) + ((this.textFlags & 64) != 0 ? 1 : 0))
         }
         return this.Logical(__GRPHFntMeasureWith(fontId, this.TextSize(size), text, this.textFlags))
     }

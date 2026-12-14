@@ -863,13 +863,13 @@ static Value fire_gfx_FntMeasure(Value id, Value size, Value text) { const Str* 
 static Value fire_gfx_RndSetTextOptions(Value id, Value flags, Value contrast) {
     FireGfxRenderer* r = fire_gfxb_rendererOf(id);
     fire_gfx_int c = fire_gfxb_I(contrast);
-    r->textFlags = fire_gfxb_I(flags) & 63;
+    r->textFlags = fire_gfxb_I(flags) & 127;
     r->textContrast = c < 0 ? 0 : c > 100 ? 100 : c;
     return Undef();
 }
 static Value fire_gfx_FntMeasureWith(Value id, Value size, Value text, Value flags) {
     const Str* s = strOf(text);
-    return Int(fire_gfx_fontMeasureWith(fire_gfxb_fontOf(id), s->data, s->length, fire_gfxb_I(size), fire_gfxb_I(flags) & 63));
+    return Int(fire_gfx_fontMeasureWith(fire_gfxb_fontOf(id), s->data, s->length, fire_gfxb_I(size), fire_gfxb_I(flags) & 127));
 }
 /* the chain of fallback fonts: names separated by ';' ("" the default list), whether any system font may serve, whether there is fallback at all */
 static Value fire_gfx_FntSetFallback(Value names, Value system, Value enabled) {
@@ -900,7 +900,7 @@ static Value fire_gfx_FntShape(Value id, Value size, Value text, Value flags, Ow
     uint32_t i;
     Value v;
     if (f->bitmap) return fire_gfxb_strFromUtf8("", list);
-    fire_gfx_layoutLine(f, s->data, s->length, fire_gfx_clampFontSize(fire_gfxb_I(size)), fire_gfxb_I(flags) & 63, &line);
+    fire_gfx_layoutLine(f, s->data, s->length, fire_gfx_clampFontSize(fire_gfxb_I(size)), fire_gfxb_I(flags) & 127, &line);
     cap = (fire_gfx_size)line.n * 96 + 32;
     out = (char*)fire_gfx_malloc(cap);
     if (out == NULL) { fire_gfx_lineFree(&line); return fire_gfxb_strFromUtf8("", list); }
