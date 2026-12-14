@@ -48,7 +48,7 @@ depend on the BIOS).
 ## In spark
 
 Choose the target (*Build* tool strip) - `esp32`, `esp8266`, `dos16`, `dos32`, `bios16`, `bios16-dos`: the strip then shows the box **Interface** (the serial ports of this
-machine), its baud rate, a refresh button and **Remote**. See [spark](../tools/spark.md#debugging-on-a-remote-target). For a PC target *Remote* builds the program
+machine), its baud rate, a refresh button and **Remote**. See [spark, "Debugging on a remote target"](../tools/spark.md). For a PC target *Remote* builds the program
 (`bin`-less: a temporary `.exe`, named in the Output panel); copy it to the PC, start it there, spark connects. spark has no upload for a PC (a serial transfer would need a
 loader on the machine; a shared folder, a floppy image or the emulator's mounted folder do it).
 

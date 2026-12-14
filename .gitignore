@@ -203,6 +203,8 @@ PublishScripts/
 !**/[Pp]ackages/build/
 # the standard libraries of fire (packages/ at the root) are sources, not NuGet packages
 !/packages/*
+# the pages about packages (docs/packages/) are documentation
+!/docs/packages/*
 # Uncomment if necessary however generally it will be regenerated when needed
 #!**/[Pp]ackages/repositories.config
 # NuGet v3's project.json files produces more ignorable files

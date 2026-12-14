@@ -71,7 +71,7 @@ gives the lines for a width. Without `WordWrap` a label is one line, and what do
 | Member | Meaning |
 | --- | --- |
 | `Text` | the caption |
-| `Icon` | a vector symbol in front of the text: a name of `UI.Icons` (`Up`, `Down`, `Back`, `Forward`, `Home`, `Folder`, `File`, `Close`, `Check`, `Add`) or path data (`M 8 1 L 15 8 L 1 8 Z`, see [shapes](shapes.md#geometry)); drawn in the text colour, greyed when disabled |
+| `Icon` | a vector symbol in front of the text: a name of `UI.Icons` (`Up`, `Down`, `Back`, `Forward`, `Home`, `Folder`, `File`, `Close`, `Check`, `Add`) or path data (`M 8 1 L 15 8 L 1 8 Z`, see [shapes](shapes.md#path-and-geometry)); drawn in the text colour, greyed when disabled |
 | `Image` | a picture in front of the text - in markup a file (it is embedded as a [resource](../stdlib/resources.md)), in code a `Framebuffer` |
 | `IconSize` | size of icon and image in pixels (16) |
 | `WordWrap` | false; true: a text wider than the button breaks at spaces into lines, and a button without a fixed height grows with them. Text that does not fit is cut off at the button's edge |

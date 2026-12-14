@@ -8,7 +8,7 @@ protocol stack or a fast algorithm. You write the C++ **once**; the compiler use
 | native build (`forge build --engine native`, any target: Linux, Windows, macOS, ESP32, FreeRTOS, ...) | the program is generated as C (`fire_program.c`); the text of your source files is put into its natives, a C++ file next to it (`fire_natives.cpp`), and the program calls each of your functions through a small C function that the generator writes there; both are linked into one program |
 | virtual machine (`forge run`, the editor, a packed standalone program) | the compiler builds your sources into a **shared library** (`.dll`, `.so`, `.dylib`) for the machine, with a generated wrapper that exports a small C interface (`native/abi/fire_pkg_abi.h`); the VM loads it and calls it |
 
-So the C# VM never needs to know your functions: it only knows the C ABI, and the wrapper is generated for you.
+So the VM never needs to know your functions: it only knows the C ABI, and the wrapper is generated for you.
 
 ## Quick start: a library with natives in C
 

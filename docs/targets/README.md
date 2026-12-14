@@ -4,8 +4,8 @@ A fire program runs in two ways:
 
 | Engine | What it is | Where |
 | --- | --- | --- |
-| **VM** | the bytecode in the virtual machine of `forge`/spark (.NET) - quick to start, the debugger of spark | Windows, Linux, macOS (the machine you work on) |
-| **native** | the program translated to C and built with a C compiler into a program of its own - no .NET, small, fast | every target below |
+| **VM** | the bytecode in the virtual machine, `fire` - written in C ([the VM in C](../spec/VM_C.md)); `forge run` starts it as a child process (`fire run program.fbc`), spark debugs through it - quick to start | Windows, Linux, macOS (the machine you work on) |
+| **native** | the program translated to C and built with a C compiler into a program of its own - no VM, small, fast | every target below |
 
 Both behave the same: the test suite runs every case in both and compares the output. A program does not need to know which engine runs it; where it
 must, `#if vm` / `#if native` choose code ([directives](../language/17-preprocessor.md)).
@@ -35,8 +35,8 @@ forge build hello.fire --engine native -o hello
 ./hello
 ```
 
-`forge build` without `--engine native` makes a **self-contained VM program**: one file that carries the VM and the bytecode (it needs no .NET on the
-machine, but it is large). With `--engine native` it is a native program for this machine; `-t <target>` builds for another target (always native - the
+`forge build` without `--engine native` makes a **self-contained VM program**: one file that carries the VM in C and the bytecode (it needs nothing else on the
+machine; hello world is under 1 MB, a native program is smaller). With `--engine native` it is a native program for this machine; `-t <target>` builds for another target (always native - the
 VM exists only for the desktop).
 
 In spark: the **engine** box (VM / Native) and the **target** box of the *Build* tool strip; `F5` builds and runs, also natively, and the debugger

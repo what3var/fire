@@ -183,10 +183,10 @@ typedef struct FmBoundDocument {
 
 | written | meaning |
 |---|---|
-| `<Label>` (no prefix) | in this order: a *meta element* of the context (`Resources`, `Style`, `Setter`, ... - the language, stays in C); a *part* of the parent (`Item`, `Column`, `TreeNode`: [2.6](#26-children-content-property-elements-attached-properties)); a class in the **default element namespaces**: `UI`, `UI.Docking`, `UI.Code`, `UI.Host`, `Markdown` (exactly what the 12 `fmElementImports` entries and the `UI.` prefix of `fmSchema` give today). A hit in one of these makes the generator add the `#import` of that package, as today. |
+| `<Label>` (no prefix) | in this order: a *meta element* of the context (`Resources`, `Style`, `Setter`, ... - the language, stays in C); a *part* of the parent (`Item`, `Column`, `TreeNode`: [2.6](#26-children-content-property-property-elements-attached-properties)); a class in the **default element namespaces**: `UI`, `UI.Docking`, `UI.Code`, `UI.Host`, `Markdown` (exactly what the 12 `fmElementImports` entries and the `UI.` prefix of `fmSchema` give today). A hit in one of these makes the generator add the `#import` of that package, as today. |
 | `<local:Toolbar>` | `local` is the namespace of the markup itself (`namespace="App"` on the root): class `App.Toolbar` |
 | `<m:Card>` | `namespace:m="App.Models"` on the root binds the prefix (this syntax exists today for values and converters, it extends to tags) |
-| `<Button.Content>` | a property element: the part before the last dot is a type (resolved like a tag, usually the parent), the rest a member ([2.6](#26-children-content-property-elements-attached-properties)) |
+| `<Button.Content>` | a property element: the part before the last dot is a type (resolved like a tag, usually the parent), the rest a member ([2.6](#26-children-content-property-property-elements-attached-properties)) |
 | `Grid.Row="1"` | an attached property: a member annotated `[Markup "Grid.Row"]` somewhere in the index (`Element.GridRow` today) |
 | `UIRoot.Accent="..."` | only on `Window`: members of `UI.Root` marked `[Markup "UIRoot.X"]` |
 | attribute `Width` | case-insensitive match against the members of the class chain that are exposed ([3.2](#32-what-is-exposed-and-the-annotations)); the canonical spelling is the member's |
@@ -225,7 +225,7 @@ Rules for `<T Class="C" Base="B" namespace="N">`:
 
 1. The class is marked `[Markup]` (or derives from a class that is, or is generated from a root tag) - [3.2](#32-what-is-exposed-and-the-annotations).
 2. It can be created without arguments: some constructor whose parameters all have defaults - or a class without constructor. The creation expression is `new T()`; if the class has required parameters Bind applies the type defaults the way the `create` strings do today (`""`, `0`, `false`, `undefined`), unless `[MarkupCreate args]` (the text of the arguments) is on the class. Anything else is `E8xxx: 'X' cannot be created without arguments - give its constructor defaults or add [MarkupCreate ...]`.
-3. It is placed where some container's adder accepts it: for an `Element` the adder of the parent is `Add(Element)` and friends ([2.6](#26-children-content-property-elements-attached-properties)); a class that is not an element (`TreeNode`, `MenuItem`, `TabItem`) is a tag only where an adder takes its type.
+3. It is placed where some container's adder accepts it: for an `Element` the adder of the parent is `Add(Element)` and friends ([2.6](#26-children-content-property-property-elements-attached-properties)); a class that is not an element (`TreeNode`, `MenuItem`, `TabItem`) is a tag only where an adder takes its type.
 
 **Order and cycles inside one project.** The generator has no types, so the order problem is solved by having the declarations **before** binding:
 
@@ -599,7 +599,7 @@ Decision of the owner (variant 1): `derived` is the only path.
 | `public [R] lambda<A,...> OnXxx` | **event** `OnXxx` with those argument and return types |
 | `public bool/int/.. lambda` named without `On` | a Code property (`{Expr}`) |
 | enum members | `choices`; equal values = aliases (replaces `fmEnumAliases`) |
-| `[Content]` on a method/property | the content slot ([2.6](#26-children-content-property-elements-attached-properties)) |
+| `[Content]` on a method/property | the content slot ([2.6](#26-children-content-property-property-elements-attached-properties)) |
 | constructor parameters | `create`: required parameters get type defaults, optional ones their defaults; `[MarkupCreate args]` overrides |
 | `public override string StyleKey() { return "X" }` | the style key of the element |
 | `static T Parse(string)` on a type | the converter of properties of that type |

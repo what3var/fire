@@ -28,12 +28,12 @@ lives, and the lists to look things up. In spark, `Ctrl+F1` (*Help > Documentati
 | run a program in the browser, on an ESP32, or on an old PC | [Targets](targets/README.md) · [Browser](targets/wasm.md) · [ESP32](targets/esp32.md) · [DOS and old PCs](targets/dos.md) |
 | make a native program or publish one | [Targets: native builds](targets/README.md) · [forge build](tools/forge.md) · [projects: publish](tools/projects.md) |
 | write tests | [Testing](tools/testing.md) (`[Test]`, `forge test`, the Test Explorer) |
-| use a package or share my own code | [Packages and ember](packages/README.md) · [libraries and plugins](libraries/README.md) · [a library in fire only](libraries/building.md) |
+| use a package or share my own code | [Packages and ember](packages/README.md) · [libraries and plugins](libraries/README.md) · [a library in fire only](libraries/building.md) · [building a package](packages/building.md) |
 | translate my program | [Translations, plurals, number and date formats](i18n/README.md) |
 | run a small language model or an agent | [AI](ai/README.md) · [an agent with tools](ai/agent.md) · [the assistant of spark](ai/assistant.md) |
 | make circuits and simulate them | [Circuits](circuits/README.md) |
 | understand an error or a warning | [Error codes and warnings](tools/errors.md) |
-| extend spark or embed fire in a C program | [spark.api](spark/API.md) · [generators in a package](spec/GENERATORS.md) · [embedding](spec/EMBED.md) |
+| extend spark or embed fire in a C program | [spark.api](spark/API.md) · [generators in a package](packages/generators.md) · [embedding](spec/EMBED.md) · [fire scripts in your program](packages/script.md) |
 | see what is planned | [Roadmaps and decisions](#roadmaps-and-decisions) |
 
 There is no separate page for troubleshooting yet. For a build that fails, the *Build Log* and the *Error List* of spark (or the output of `forge build`)
@@ -88,7 +88,7 @@ disagree, the code is right. Several are written in German.
 | **Compiler and VM** | [forge in C](spec/FORGE_C.md) · [the VM in C](spec/VM_C.md) · [bytecode](spec/BYTECODE.md) · [`forge serve`](spec/FORGE_SERVE.md) · [`forge plan --json`](spec/PLAN_JSON.md) · [embedding](spec/EMBED.md) |
 | **Native backend** | [fire to C](spec/NATIVE_BACKEND.md) · [debug protocol](spec/NATIVE_DEBUG_PROTOCOL.md) · [splitting the C](spec/NATIVE_SPLIT.md) |
 | **Graphics and UI platform** | [graphics layer](spec/GRAPHICS_LAYER.md) · [display layer and effects](spec/UI_PLATFORM.md) |
-| **Extensions and generators** | [generators of packages](spec/GENERATORS.md) · [the scope of a plugin](spec/PLUGINS.md) · [spark.api](spark/API.md) · [spark.services](spark/SERVICES.md) |
+| **Extensions and generators** | [generators in a package](packages/generators.md) · [their design](spec/GENERATORS.md) · [the scope of a plugin](spec/PLUGINS.md) · [spark.api](spark/API.md) · [spark.services](spark/SERVICES.md) |
 
 ## Reference lists
 
@@ -96,7 +96,7 @@ disagree, the code is right. Several are written in German.
 | --- | --- |
 | **Language** | the [chapters](language/README.md) · [specification](spec/SPEC.md) · [types](spec/TYPES.md) · [directives and warnings](language/17-preprocessor.md) |
 | **Standard library** | [files](stdlib/filesystem.md) · [streams](stdlib/io.md) · [console](stdlib/console.md) · [machine](stdlib/machine.md) · [DOS and XMS](stdlib/dos.md) · [x86](stdlib/x86.md) · [JSON](stdlib/json.md) · [hashes](stdlib/hash.md) · [compression](stdlib/compression.md) · [regular expressions](stdlib/regex.md) · [processes](stdlib/process.md) · [resources](stdlib/resources.md) · [random, Guid, LINQ](stdlib/more.md) · [setup and program stamp](stdlib/setup.md) |
-| **Packages** | [ember and the sources](packages/README.md) · [forge as a package](packages/forge.md) · [natives](packages/natives.md) · [time](language/20-time.md) |
+| **Packages** | [ember and the sources](packages/README.md) · [building a package](packages/building.md) · [forge as a package](packages/forge.md) · [script](packages/script.md) · [natives](packages/natives.md) · [generators](packages/generators.md) · [time](language/20-time.md) |
 | **User interface** | [controls](ui/controls.md) · [markup reference](ui/markup_reference.md) (generated from the code) · [code editor](ui/code.md) · [Markdown view](ui/markdown.md) · [workbench controls](ui/workbench.md) · [programs in a view](ui/host.md) |
 | **Tools** | [forge commands](tools/forge.md) · [ember commands](tools/ember.md) · [project files](tools/projects.md) · [error codes](tools/errors.md) |
 | **Specifications** | [Inside fire](#inside-fire) |
@@ -124,3 +124,8 @@ What is planned, and what has been decided. Several pages are written in German.
 Every code block on the pages of the language and the libraries is a complete program that you can copy into a new file in spark and run with `F5`, or run with
 `forge run file.fire`. `// 42` after a statement shows what it prints. Words in `this style` are code. The pictures are made from the examples of the pages
 themselves ([how](images/README.md)). The pages are plain Markdown: spark shows them in the preview, and GitHub shows them as they are.
+
+**The links are checked.** Every relative link of these pages (and of `README.MD`) goes to a file that is there and, when it names a heading, to a heading that is there:
+`python3 tools/docs/linkcheck.py` prints each broken link as `file:line: missing file|anchor target` and the count (`146 files, 0 broken`; the exit code is 1 when one is broken;
+`--root <folder>` and paths narrow it). The conformance case `tests/ide/docs-links` (`forge conformance ide --filter docs-links`) runs it, so a renamed page or heading that a link
+still names fails the test suite. The anchor of a heading is the GitHub one - lower case, punctuation removed, spaces to `-`, the second heading of the same text gets `-1`. The preview of spark makes the same anchors (without the `-1`) and scrolls to them for a link inside a page (`[..](#anchor)`); a link to another page (`page.md#anchor`) opens that page at its top. A heading is not renamed without looking for its links (`grep -rn "#the-anchor" docs`).
