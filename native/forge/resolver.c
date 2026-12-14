@@ -2191,7 +2191,8 @@ static void fcResolveMember(FcResolver* r, FcClassDecl* cd, FcStmt* member, FcLi
                 for (i = 0; i < seenMethodSignatures->count; i++) {
                     FcMethodSig* m = (FcMethodSig*)seenMethodSignatures->items[i];
                     if (streq0(m->name, md->name) && SameSignature(m->types, methodTypes)) {
-                        ADDERR(md->h.line, "Method '%s' with %d parameter(s) of these types is already defined in this class (an overload needs a different number of parameters or other parameter types).", md->name, md->params->count);
+                        ADDERR(md->h.line, "Method '%s'%s with %d parameter(s) of these types is already defined in this class (an overload needs a different number of parameters or other parameter types).",
+                            md->name, streq0(md->name, "GetIndex") || streq0(md->name, "SetIndex") ? " (operator[])" : "", md->params->count);
                         break;
                     }
                 }

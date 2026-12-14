@@ -1407,6 +1407,8 @@ static const char* OverloadableSymbol(FcBinaryOp op) {
     }
 }
 static void CheckOperatorText(FcTC* t, const FcST* receiver, const char* name, int argc, const FcST* index, int line);
+static const FcST* InferClassOperator(FcTC* t, FcBinaryOp op, const char* symbol, const FcST* left, const FcST* right, int line);
+static const FcST* IndexOperator(FcTC* t, const FcST* target, const char* name, int argc, const FcST* index, const FcST* value, int line);
 static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     const FcST* left;
     const FcST* right;
@@ -1414,7 +1416,11 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     const FcU* unit;
     const char* symbol;
     InferOperands(t, b, &left, &right);
-    if (left->kind == STK_Class && left->cls && (symbol = OverloadableSymbol(b->op)) != NULL) CheckOperatorText(t, left, TF(t, "operator%s", symbol), 1, right, b->h.line);
+    if ((symbol = OverloadableSymbol(b->op)) != NULL) {
+        const FcST* overloaded;
+        if (left->kind == STK_Class && left->cls) CheckOperatorText(t, left, TF(t, "operator%s", symbol), 1, right, b->h.line);
+        if ((overloaded = InferClassOperator(t, b->op, symbol, left, right, b->h.line)) != NULL) return overloaded;
+    }
     if (b->op == BOP_Coalesce) {
         /* `a ?? b`: the common type of both; defined when a is or b is */
         FcList* both = fcListNew(TC_);
@@ -1552,6 +1558,8 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     const FcST* value;
     const char* what;
     const char* parameter = NULL;   /* TC037: the value goes into a parameter (a property's setter, an indexer's) */
+    const FcST* overloadedIndex = NULL;   /* the index of a write through `operator[]` of several overloads: they are chosen with the value */
+    const FcST* indexed = NULL;
     int i;
     if (a->target->kind == EK_IdentifierExpr && fcIsTakeExpr(a->value)) CheckTakeIntoCopy(t, ((FcIdentifierExpr*)a->target)->name, a->h.line);
     switch (a->target->kind) {
@@ -1582,14 +1590,19 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
                 FcLambdaParam* p1 = (FcLambdaParam*)setter->params->items[1];
                 target = DeclaredOrDynamic(t, p1->type, p1->arrayRanks->count, map);
                 CheckOperatorText(t, tt, "SetIndex", 2, index, ix->h.line);
+                IndexOperator(t, tt, "SetIndex", 2, index, NULL, ix->h.line);
                 if (!p1->byRef) parameter = TF(t, "parameter '%s' of 'operator[]' of '%s'", p1->name, S_(t, tt));
-            } else target = ST_DYNAMIC;
+            } else {
+                target = ST_DYNAMIC;
+                if (tt->kind == STK_Class) { overloadedIndex = index; indexed = tt; }
+            }
             break;
         }
         case EK_UnaryExpr: target = ((FcUnaryExpr*)a->target)->op == UOP_Dereference ? InferUnary(t, (FcUnaryExpr*)a->target) : ST_DYNAMIC; break;
         default: target = ST_DYNAMIC; break;
     }
     value = InferExpected(t, a->value, target);
+    if (overloadedIndex != NULL) IndexOperator(t, indexed, "SetIndex", 2, overloadedIndex, value, a->h.line);
     if (a->target->kind == EK_IdentifierExpr && fcDictCount(&t->pendingVars) > 0) TypePendingVar(t, (FcIdentifierExpr*)a->target, value);
     if (t->deriveDefined && (a->target->kind == EK_MemberExpr || (a->target->kind == EK_IdentifierExpr && IsFieldRef(t, (FcIdentifierExpr*)a->target))))
         NoteFieldWrite(t, a->target, a->target->kind == EK_MemberExpr ? ((FcMemberExpr*)a->target)->name : ((FcIdentifierExpr*)a->target)->name, a->value, value);
@@ -1649,7 +1662,11 @@ static const FcST* InferIndex(FcTC* t, FcIndexExpr* ix) {
     if (target->kind == STK_Class) CheckOperatorText(t, target, "GetIndex", 1, index, ix->h.line);
     if (target->kind == STK_Array) return target->element;
     if (target->kind == STK_String) return ST_CHAR;
-    if (target->kind == STK_Class && (getter = FindMethod(t, target, "GetIndex", 1, &map)) != NULL && getter->returnType) return DeclaredOrDynamic(t, getter->returnType, 0, map);
+    if (target->kind == STK_Class) {
+        const FcST* overloaded = IndexOperator(t, target, "GetIndex", 1, index, NULL, ix->h.line);
+        if ((getter = FindMethod(t, target, "GetIndex", 1, &map)) != NULL) return getter->returnType ? DeclaredOrDynamic(t, getter->returnType, 0, map) : ST_DYNAMIC;
+        if (overloaded) return overloaded;
+    }
     return ST_DYNAMIC;
 }
 

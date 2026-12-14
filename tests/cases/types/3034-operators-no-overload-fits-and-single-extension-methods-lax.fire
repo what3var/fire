@@ -1,0 +1,57 @@
+// An operator of a class is chosen like a call (SPEC 5.11, 5.4.3; DECISIONS Nachtrag 14.12.2026 (3)): where the types of the operands are known and
+// nothing takes them, it is TC002, an error in lax mode too - several overloads of an operator (also by enum), one operator (its argument check),
+// `operator[]` for reading and writing, a compound assignment, an object without the operator (the built-in one takes no object), an object on the
+// right only (the class of the left operand alone is asked). The single method of a base-type extension gets the argument check of every call.
+// Nothing for `any`, `==` of an object without `operator==`, `+` with a string, a number into a 'string' parameter (TC037).
+enum Color { Red, Green }
+enum Shade { Dark, Light }
+class Box {
+    public int n
+    construct(int n) { this.n = n }
+    Box operator*(int k) { return new Box(this.n * k) }
+    Box operator*(Color c) { return new Box(this.n + 100) }
+    bool operator==(int k) { return this.n == k }
+    bool operator<(Box o) { return this.n < o.n }
+    string operator[](int i) { return "int " + i }
+    string operator[](Color c) { return "color" }
+    undefined operator[](int i, string v) { }
+    undefined operator[](Color c, string v) { }
+}
+class One {
+    int operator[](int i) { return i }
+    undefined operator[](int i, int v) { }
+    One operator-(One o) { return o }
+}
+class Plain { public int n }
+class Names { public int operator[](string key) { return 1 } }
+class extends string {
+    public string Y(int n) { return this + n }
+}
+var b = new Box(2)
+var o = new One()
+var p = new Plain()
+print(b * Shade.Dark)
+print(b * "s")
+print(b == "s")
+print(b < 3)
+print(b[true])
+b[Shade.Dark] = "x"
+print(o["k"])
+o["k"] = 3
+print(o - 3)
+print(p * 2)
+print(2 * b)
+print("s" - b)
+b *= "x"
+print("a".Y("s"))
+// no error
+any a = "z"
+print(b * a)
+print("a".Y(a))
+print(p == 2)
+print(p + "s")
+print(b * Color.Red)
+print("s" + b)
+print(new Names()[5])
+print("a".Y(3))
+//# name: types: operators that nothing takes and the single method of a base-type extension are TC002 in lax mode too

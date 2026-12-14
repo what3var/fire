@@ -1181,8 +1181,11 @@ too - like an argument of a known wrong type for a single method (3.1): `Show.Of
 `Of(Color)` and `Of(Shade)`, `Of(Color.Red)` with only `Of(int)` and `Of(string)`. The message names the call and its candidates
 (`No overload of 'Of' of 'Show' takes (bool) - the candidates are Of(int), Of(string)`). It holds for static and instance methods, a method named
 without `this.` in its class, `base.M(...)`, constructors (`No constructor of 'P' takes (string) - ...`), calls through an interface and the
-methods of a base-type extension (`class extends string`, two or more of one name). The checker uses the run time's scores, so it reports only what the
-run time would reject; it says nothing where the run time could still find an overload: an argument of type `any` (or another type it does not
+methods of a base-type extension (`class extends string`, two or more of one name; the single method of a name gets the argument check of every
+call, for the arguments whose type is known - `"a".Y("s")` with only `Y(int n)` is `Cannot assign a value of type 'string' to parameter 'n' of 'Y'
+of type 'int'`, through `any` the values decide as before) and the operators of a class (5.11). The checker uses the run time's scores, so it reports what no
+overload takes by them (one exception: where none fits, the run time calls the first overload, and if that one has a `string` parameter its check makes
+a number, a char or a bool its text - `I(2)` with `I(string)` declared before `I(bool)` runs; the checker reports it all the same); it says nothing where the run time could still find an overload: an argument of type `any` (or another type it does not
 know: a number of either kind, an object whose class has a base it does not know) - there the values decide as before (a call that none takes is
 the `ArgumentException`); an argument whose class is a base class or an interface of a parameter's class (the object may be one, 5.1); a parameter
 typed by a type parameter (a generic method, or the class's `T`); a virtual call where a class below the receiver's (or one implementing its
@@ -1209,7 +1212,7 @@ overload: `Derived.Hello(int)` and the inherited `Base.Hello(string)` are both
 callable on a `Derived`.
 
 **Operators** (5.11) are overloaded the same way: `Vec operator*(float f)` and
-`Vec operator*(Vec o)` can stand side by side.
+`Vec operator*(Vec o)` can stand side by side, chosen by the right operand (5.11 "Overloads and their check").
 
 The native backend chooses the same way: where the values decide, the generated
 code scores the arguments (also for `ref` parameters, static calls, base calls,
@@ -1563,9 +1566,10 @@ method infrastructure therefore works automatically.
   right operand – `this` is implicitly the left one). Only the **left**
   operand is checked for a matching overload at run time (no
   equivalent to C#'s overloading for swapped operand types or
-  Python's `__radd__`) – if it is not an object, or an object without a matching
-  method, the built-in default operation applies (for `==`/`!=` e.g.
-  reference equality).
+  Python's `__radd__`) – if it is not an object, or an object whose class has no
+  operator of that symbol, the built-in default operation applies (for `==`/`!=` e.g.
+  reference equality); an object with overloads of it of which none fits runs the
+  first one, whose parameter check throws (below).
 - **`[]` (index operator)** is a special case: `operator[](int index) { ... }`
   (one parameter) overloads **read** access (`arr[i]`),
   `operator[](int index, class value) { ... }` (two parameters) overloads **write** access
@@ -1578,6 +1582,32 @@ method infrastructure therefore works automatically.
   not a real array but an object – writing `operator[](...)` and
   `GetIndex(...)`/`SetIndex(...)` by hand are therefore
   equivalent, the former merely being the more explicit, recommended notation.
+
+**Overloads and their check** (DECISIONS Nachtrag 14.12.2026 (3)). An operator is overloaded by the type of its parameter like a method (5.4.3):
+`Box operator*(int k)` beside `Box operator*(Color c)` and `Box operator*(Shade s)` - an enum is a type of its own -, `operator[](int i)` beside
+`operator[](Color c)`; the same parameter types twice (also an enum spelled `Side` and `Geo.Side`) is `E4000`. At run time the overload is chosen by
+the value of the right operand (of the index, and of the value for a write `x[i] = v`) with the scores of 5.4.3, also through `any`; when none
+fits, the first one runs and its parameter check throws the `ArgumentException` - in the VM and in native code alike. The type checker makes the
+same choice where it knows the types and the result has the type of that operator (`Box c = b * Color.Red`, `bool less = b < 5`, `string s =
+b[Color.Green]` need no cast; where the values decide and all the overloads have one result type, it is that type). A compound assignment is the
+operator and an assignment (`b *= Color.Red` is `b = b * Color.Red`), so it is chosen and checked the same way. Where the static types of the
+operands are known, these are the compile error `TC002`, in lax mode too (as a call that no overload takes, 5.4.3):
+
+- several overloads of the operator and none takes the right operand (`No operator '*' of 'Box' takes (Shade) - the candidates are operator*(int),
+  operator*(Color)`; for `operator[]` the index, and for a write the index and the value);
+- one operator whose parameter never takes the right operand - the argument check of a single method (`Cannot assign a value of type 'string' to
+  parameter 'i' of 'operator[]' of 'One' of type 'int'`); a number for a `string` parameter becomes its text (`TC037`, a warning);
+- an object of a class that has no such operator - neither the class nor a class derived from it declares one -, where the built-in operator takes no
+  object: every operator except `==`/`!=` (they compare references) and a `+` with a string on the right (it appends the object's text) (`No operator
+  '*' of 'Plain' takes (int) - 'Plain' declares no 'operator*', and the built-in '*' takes no object`);
+- an object on the right only (`2 * box`, `"s" - box`): the operator of a class is chosen by the left operand alone, and the built-in one takes no
+  object - again except `==`/`!=` and the `+` of a string (`The built-in operator '*' takes no object ('int' * 'Box') - ...`).
+
+Nothing is reported where the run time could still find one: a right operand of type `any` (or of a class the checker does not fully know), a left
+operand whose class the checker does not fully know or that is an interface, a class derived from the left operand's class that declares an
+overload taking the operand, a parameter typed by a type parameter of the class (`Dictionary<K, V>`'s `operator[](K key)`). Inside an expression
+tree it is of the mode. Operators of the built-in types among themselves (`true * 2`, `"a" - 1`) are not checked (run time, as before). There are
+no unary operators to overload and no user-defined conversions.
 
 ### 5.12 Attributes
 

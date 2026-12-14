@@ -361,6 +361,8 @@ print(Show.Of<int>(1))          // generic - written type arguments mean the gen
   `Show.Of(true)` with only `Of(int)` and `Of(string)` gives `No overload of 'Of' of 'Show' takes (bool) - the candidates are Of(int), Of(string)`.
   Through `any` the values decide, and a call that none takes is the `ArgumentException` at run time. Nothing is reported where the run time could
   still find one (an object of a base class for a parameter of a derived class, a generic parameter, a derived class with a method that takes it).
+  A method of `class extends string` (or `int`, ...) that is the only one of its name gets the argument check of any call: `"a".Y("s")` with only
+  `Y(int n)` is `TC002` as well.
 - An `int` goes into a `float` parameter, but an exact `int` overload wins. An `int` goes into a `word` parameter too, and rather there than into
   a `float` one; a `float` never goes into a `word` parameter.
 - An **enum** is a type of its own: `Of(int n)`, `Of(Color c)` and `Of(Shade s)` are three overloads. An enum value picks its enum's overload, a number
@@ -401,6 +403,29 @@ print(bag[1])
 ```
 
 Without `operator==`, `==` compares objects by reference (the same instance).
+
+An operator is overloaded by the type of the right operand like a method, and an enum is a type of its own there:
+
+```fire
+enum Color { Red, Green }
+class Box {
+    int n
+    construct(int n) { this.n = n }
+    Box operator*(int k) { return new Box(this.n * k) }
+    Box operator*(Color c) { return new Box(this.n + 100) }
+    string operator[](int i) { return "int " + i }
+    string operator[](Color c) { return "color" }
+}
+Box b = new Box(2)
+Box c = b * Color.Red      // operator*(Color); the result is a Box, no cast needed
+b *= 3                     // b = b * 3: operator*(int)
+print(b[Color.Green])      // color
+```
+
+Where the types of the operands are known and nothing takes them, it is the compile error `TC002` (in lax mode too): `b * "x"` (`No operator '*'
+of 'Box' takes (string) - the candidates are operator*(int), operator*(Color)`), `b[true]`, an object whose class has no such operator (`p * 2` -
+only `==`, `!=` and a `+` with a string work on any object) and an object on the right only (`2 * b`: the left operand decides). Through `any` the
+values decide at run time, and an operator that none takes is the `ArgumentException` there.
 
 ## `ToString()`
 

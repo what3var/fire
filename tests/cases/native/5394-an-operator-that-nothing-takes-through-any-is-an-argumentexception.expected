@@ -1,0 +1,8 @@
+*: Parameter 'k' is an int, not String.
+0
+[]: Parameter 'i' is an int, not Bool.
+-: Parameter 'o' is an Item, not Int.
+plain: Type Class is not numeric.
+right: Type Class is not numeric.
+Y: Parameter 'n' is an int, not String.
+4 a2
