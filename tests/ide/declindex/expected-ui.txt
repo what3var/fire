@@ -1036,6 +1036,7 @@ class UI.TextArea : UI.Element  [38_textarea.fire]
   field public TabSize : defined int
   field public FadeBottom : defined int
   lambda public OnChange() [no <>]
+  lambda public OnKey(UI.Keys, UI.KeyMods)
   prop private changed : bool
   @NoMarkup
   field public Vbar : UI.Scroller

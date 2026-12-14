@@ -1986,6 +1986,7 @@ element TextArea  class UI.TextArea  package -
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
+  event OnKey(UI.Keys a1, UI.KeyMods a2)
 element TextBox  class UI.TextBox  package -
   children none
   create new UI.TextBox("")

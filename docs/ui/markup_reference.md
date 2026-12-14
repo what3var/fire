@@ -58,7 +58,7 @@ Every element and attribute the markup knows, read from the classes of the packa
 | `Suggestion` | `-` | ui | none | `Text` |  |
 | `TabControl` | `UI.TabControl` | ui | parts | `AllowReorder`, `MaxTabWidth`, `MostRecentOrder`, `SelectedIndex`, `Shortcuts`, `ShowBorder` | `OnClosed`, `OnClosing`, `OnReorder`, `OnSelect` |
 | `TabItem` | `UI.TabItem` | ui | single | `CanClose`, `Header`, `IsDirty` |  |
-| `TextArea` | `UI.TextArea` | ui | none | `AcceptsReturn`, `AcceptsTab`, `FadeBottom`, `MaxLength`, `ReadOnly`, `TabSize`, `Text`, `UndoLimit`, `WordWrap` | `OnChange` |
+| `TextArea` | `UI.TextArea` | ui | none | `AcceptsReturn`, `AcceptsTab`, `FadeBottom`, `MaxLength`, `ReadOnly`, `TabSize`, `Text`, `UndoLimit`, `WordWrap` | `OnChange`, `OnKey` |
 | `TextBox` | `UI.TextBox` | ui | none | `FocusPen`, `Hint`, `MaxLength`, `PasswordChar`, `ReadOnly`, `Text`, `UndoLimit` | `OnChange`, `OnEnter` |
 | `TitleBar` | `UI.TitleBar` | ui | elements | `BarHeight`, `ButtonRule`, `ButtonWidth`, `CanClose`, `CanMaximize`, `CanMinimize`, `Filled`, `KeepDesktopFrame`, `LastChildFill`, `MakeFrameless`, `ResizeBorder`, `ShowBorder`, `ShowButtons`, `ShowMaximize`, `ShowMinimize` | `OnClose` |
 | `ToolBar` | `UI.ToolBar` | ui | elements | `Filled`, `Horizontal`, `Padding`, `ShowBorder`, `Spacing` |  |

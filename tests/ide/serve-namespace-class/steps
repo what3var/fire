@@ -4,7 +4,7 @@ contains "{\"id\":1,\"result\":{\"replaceStart\":185,\"items\":[{\"text\":\"Cult
 contains "{\"text\":\"Current\",\"kind\":\"field\""
 contains "{\"id\":2,\"result\":{\"replaceStart\":211,\"items\":[{\"text\":\"Normalize\",\"kind\":\"method\""
 contains "{\"id\":3,\"result\":{\"header\":\"(method) I18n.CultureInfo.Normalize(string s) \\u2192 string\""
-contains "{\"id\":4,\"result\":{\"version\":1,\"items\":[{\"line\":11,\"column\":0,\"severity\":\"warning\",\"code\":\"TC001\""
+contains "{\"id\":4,\"result\":{\"version\":1,\"items\":[{\"line\":11,\"column\":0,\"severity\":\"error\",\"code\":\"TC001\""
 contains "{\"id\":9,\"result\":null}"
 lacks "TC008"
 sh test ! -s $OUT/serve.err
