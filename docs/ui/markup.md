@@ -302,6 +302,10 @@ a plain attribute.
 **Text content.** The text between the tags of an element goes to the member marked `[Content]` that is a text (`[Content] public string Caption`: `<local:Chart>hello</local:Chart>`), or, without one, to the
 text property of the element (`<Button>OK</Button>` is `Text="OK"`).
 
+**Defaults for the designer.** `[Default v]` on a member says what it is while the markup does not give it, as markup text (`[Default "Top, Left"]` on
+`Anchor`, `[Default 0]` on `ZIndex`): the Properties panel of spark's designer shows it for an attribute that is not there (and takes the attribute away when it
+is set back to it). Nothing else uses it - the value itself comes from the class (its initializer or constructor), so keep the two the same.
+
 Names that stay overlays and are no fields: `Orientation` of a stack (the field is `Horizontal`), `Rows` and `Columns` of a `Grid` (setter methods marked `[Markup "Rows"]`), the attached
 properties `Grid.Row` and `DockPanel.Dock`. `Path.Data` is a real property (`Geometry`; `SetData("...")` is still there).
 
