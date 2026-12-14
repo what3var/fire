@@ -1633,8 +1633,8 @@ static void CompileBinary(FcComp* cm, FcBinaryExpr* b) {
         case BOP_ShiftLeft: op = OP_ShiftLeft; break;
         case BOP_ShiftRight: op = OP_ShiftRight; break;
         case BOP_ShiftRightLogical: op = OP_ShiftRightLogical; break;
-        case BOP_Eq: op = OP_Eq; break;
-        case BOP_NotEq: op = OP_NotEq; break;
+        case BOP_Eq: op = b->caseTest ? OP_EqCase : OP_Eq; break;
+        case BOP_NotEq: if (b->caseTest) { E_op(cm, OP_EqCase); op = OP_LogicalNot; } else op = OP_NotEq; break;
         case BOP_Lt: op = OP_Lt; break;
         case BOP_LtEq: op = OP_LtEq; break;
         case BOP_Gt: op = OP_Gt; break;

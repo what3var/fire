@@ -30,7 +30,7 @@ Umwege in eine kurze Sequenz nativer Instruktionen übersetzen lassen
 | `DeclareLocal` | – | pop v; CurrentScope.DefineSlot(v) |
 | `Add`/`Sub`/`Mul`/`Div`/`Mod` | – | pop b, pop a; push a OP b |
 | `Neg`/`LogicalNot`/`BitNot` | – | pop v; push OP v |
-| `Eq`/`NotEq`/`Lt`/`LtEq`/`Gt`/`GtEq` | – | pop b, pop a; push (a OP b) als bool |
+| `Eq`/`NotEq`/`Lt`/`LtEq`/`Gt`/`GtEq` | – | pop b, pop a; push (a OP b) als bool; `Eq`/`NotEq` zweier Arten, die nie gleich sind (eine Zahl und ein string, ein bool und eine Zahl ..., SPEC 5.4.3), pushen `undefined` (die fusionierten `JumpIfNotEq`/`JumpIfNotNotEq` werfen dann, was die Bedingung `undefined` wirft) |
 | `CoerceUnit` | u16 unitIdx | pop v; push v.CoerceUnit(Units[unitIdx]) |
 | `CoerceUnitDynamic` | – | candidate=pop, anchor=peek; push candidate.CoerceUnit(anchor.Unit) |
 | `CoerceType` | u8 typeTag | pop v; push v.CoerceType(TagToKind(typeTag)) |
@@ -52,6 +52,7 @@ Umwege in eine kurze Sequenz nativer Instruktionen übersetzen lassen
 | `MakeLambda` | u16 protoIdx, u8 hasOnTarget | erzeugt einen LambdaValue aus Functions[protoIdx] (pop On-Target-Wert falls hasOnTarget≠0) |
 | `MethodRef` | u16 originIdx | (170) der Lambda-Wert oben auf dem Stack, eben von `MakeLambda` gemacht, ist eine Methodenreferenz (SPEC 4.2.2): Constants[originIdx] ist die Methode, nach der zwei Referenzen verglichen werden (`Lam.origin`; mit dem `on`-Ziel) |
 | `MethodTarget` | u16 nameIdx, u8 argCount | (171) das Objekt einer Methodenreferenz `obj.M` (SPEC 4.2.2), oben auf dem Stack (bleibt dort): ist es kein Objekt (`undefined`) oder ein schon zerstörtes, wirft es die Ausnahme, die der Aufruf `obj.M(...)` mit argCount Argumenten werfen würde (MissingMemberException, DestroyedException), wo die Referenz gemacht wird. Der Aufruf im Lambda einer Methodenreferenz trägt davor ein bindendes `OverloadHint` (`"\x02Name\x1fArgumente\x1fParameter\x1fTypparameter\x1fTyp..."`, die Überladungs-Deskriptoren der gewählten Methode): VM und nativer Code rufen genau die Überladung dieser Signatur in der Klasse des Objekts (oder ihre Überschreibung), statt nach den Werten zu wählen |
+| `EqCase` | – | (172) pop b, pop a; push (a == b) als bool - der Vergleich eines `case` eines `switch` mit seinem Wert: ein Wert einer anderen Art passt nicht (`false`, kein `undefined` wie `Eq`); ein `case != v` ist `EqCase` + `LogicalNot` |
 | `Call` | u8 argCount | ruft den Lambda-Wert unterhalb der Argumente auf (siehe Abschnitt 5) |
 | `Return` | – | pop Rückgabewert; Scope/Chunk/ip des Aufrufers wiederherstellen |
 | `CallProtoWithThis` | u16 protoIdx, u8 argCount | ruft Functions[protoIdx] mit 'this' = TOS-unterhalb-der-Args auf (Feld-Initialisierer) |

@@ -254,7 +254,7 @@ static const char* OperatorFallback(const char* m) {
     static const char* const t[][2] = {
         {"operator+", "addR(a, b, list)"}, {"operator-", "sub(a, b)"}, {"operator*", "mul(a, b)"}, {"operator/", "divide(a, b)"}, {"operator%", "modulo(a, b)"},
         {"operator^", "power(a, b)"}, {"operator&", "bitAnd(a, b)"}, {"operator|", "bitOr(a, b)"}, {"operator#", "bitXor(a, b)"}, {"operator<<", "shl(a, b)"}, {"operator>>", "shr(a, b)"}, {"operator>>>", "ushr(a, b)"},
-        {"operator==", "Bool(opEq(a, b))"}, {"operator!=", "Bool(!opEq(a, b))"}, {"operator<", "Bool(lt(a, b))"}, {"operator<=", "Bool(le(a, b))"},
+        {"operator==", "opEqV(a, b)"}, {"operator!=", "opNeV(a, b)"}, {"operator<", "Bool(lt(a, b))"}, {"operator<=", "Bool(le(a, b))"},
         {"operator>", "Bool(gt(a, b))"}, {"operator>=", "Bool(ge(a, b))"},
     };
     size_t i;

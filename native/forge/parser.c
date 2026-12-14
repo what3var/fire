@@ -2222,6 +2222,7 @@ static FcStmt* ParseSwitchStmt(FcParser* p) {
             valueExpr = ParseSwitchCaseValue(p);
             if (op == BOP_Eq) LA(p, equalValues, valueExpr);
             test = mkBinary(p, line, op, mkIdent(p, line, tempName), valueExpr);
+            ((FcBinaryExpr*)test)->caseTest = op == BOP_Eq || op == BOP_NotEq;
             condition = condition == NULL ? test : mkBinary(p, line, BOP_Or, condition, test);
         } while (Match(p, TT_Comma));
         Expect(p, TT_Colon, "Expected ':' after the case condition");

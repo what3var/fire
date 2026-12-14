@@ -1859,8 +1859,8 @@ static void dbgEvUnary(DbgEval* c, DbgEv* out) {
         c->nest--;
         if (c->skip || c->error) return;
         if (op == '-') {
-            if (!isNumeric(out->v)) { dbgEvFail(c, "'-' needs a number, not %s", dbgEvKind(out), NULL); return; }
-            dbgEvSet(out, negate(out->v));
+            if (!isNumeric(out->v) && out->v.kind != K_Char) { dbgEvFail(c, "'-' needs a number, not %s", dbgEvKind(out), NULL); return; }
+            dbgEvSet(out, negate(out->v));   /* (a char: its code, negated - an int) */
         } else {
             bool b;
             if (!dbgEvBool(c, out, &b)) return;
@@ -1968,7 +1968,10 @@ static void dbgEvEq(DbgEval* c, DbgEv* out) {
         dbgEvRel(c, &b);
         if (c->skip || c->error) continue;
         {
-            bool same = dbgEvEquals(c, out, &b);
+            bool same;
+            /* (two kinds that are never equal - a number and a string ...: undefined, as in the program; SPEC 5.4.3) */
+            if (fire_neverEqual(out->v, b.v)) { dbgEvSet(out, Undef()); continue; }
+            same = dbgEvEquals(c, out, &b);
             if (c->error) return;
             dbgEvSet(out, Bool(op == 1 ? same : !same));
         }

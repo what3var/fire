@@ -793,10 +793,21 @@ static void vmRun(Vm* vm, int32_t base) {
             bool r;
             VM_OPERATOR(op == OP_Eq ? "operator==" : "operator!=")
             b = POP(); a = sp[-1];
+            if (FIRE_UNLIKELY(a.kind != b.kind) && fire_neverEqual(a, b)) { sp[-1] = Undef(); break; }   /* (never equal: undefined - SPEC 5.4.3) */
             SYNC();
             r = opEq(a, b);
             CHECK();
             sp[-1] = Bool(op == OP_Eq ? r : !r);
+            break;
+        }
+        case OP_EqCase: {
+            /* (a case of a switch: a value of another kind does not match) */
+            Value b, a;
+            VM_OPERATOR("operator==")
+            b = POP(); a = sp[-1];
+            SYNC();
+            sp[-1] = Bool(opEq(a, b));
+            CHECK();
             break;
         }
         case OP_Lt: case OP_LtEq: case OP_Gt: case OP_GtEq: {
@@ -833,7 +844,7 @@ static void vmRun(Vm* vm, int32_t base) {
             }
             sp -= 2;
             ip += 2;
-            if (op == OP_JumpIfNotEq || op == OP_JumpIfNotNotEq) { SYNC(); r = opEq(a, b) == (op == OP_JumpIfNotEq); CHECK(); }
+            if (op == OP_JumpIfNotEq || op == OP_JumpIfNotNotEq) { SYNC(); r = op == OP_JumpIfNotEq ? opEqC(a, b) : opNeC(a, b); CHECK(); }
             else if (FIRE_LIKELY(a.kind == K_Int && b.kind == K_Int && a.unit == b.unit))
                 r = op == OP_JumpIfNotLt ? a.i < b.i : op == OP_JumpIfNotLtEq ? a.i <= b.i : op == OP_JumpIfNotGt ? a.i > b.i : a.i >= b.i;
             else { SYNC(); r = op == OP_JumpIfNotLt ? lt(a, b) : op == OP_JumpIfNotLtEq ? le(a, b) : op == OP_JumpIfNotGt ? gt(a, b) : ge(a, b); CHECK(); }
