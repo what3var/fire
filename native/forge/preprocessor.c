@@ -515,7 +515,7 @@ static void fcProcessInner(FcPreprocessor* pp, const uint16_t* source, int lengt
                 FcList* args = fcParseDirectiveArgs(c, argument, def->name, def->paramCount, lineNo + 1);
                 int before = out->len;
                 if (strcmp(def->name, "include") == 0) fcIncludeHandler(pp, basePath, args, lineNo + 1, out);
-                else if (c->directiveHook) c->directiveHook(c, c->directiveState, def->name, args, lineNo + 1, pp->importNamespaces);
+                else if (c->directiveHook) { c->directiveLine = pp->mapCount + 1; c->directiveHook(c, c->directiveState, def->name, args, lineNo + 1, pp->importNamespaces); }
                 if (out->len > before) { if (!fcU16EndsWithNewline(out, before)) fcPreLine(pp, out, lineNo + 1); }
                 else fcPreLine(pp, out, lineNo + 1);
             }

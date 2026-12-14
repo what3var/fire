@@ -289,13 +289,21 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
                 const SvFile* f = &in->others[i];
                 if (svIsBlank(f->text, f->len)) continue;
                 FC_TRY(c) {
-                    FcProcessed* o = svPreprocessText(c, f->text, f->len, svFolderOf(c, f->path));
+                    FcProcessed* o;
+                    L->ownSource = true;
+                    o = svPreprocessText(c, f->text, f->len, svFolderOf(c, f->path));
+                    L->ownSource = false;
+                    fcDriverOwnSource(L, o);
                     o->name = f->path;
                     fcListAdd(c, processed, o);
                 } FC_CATCH(c) {
+                    L->ownSource = false;
                 } FC_END_TRY;
             }
+        L->ownSource = true;
         p = svPreprocessText(c, in->text, in->len, cwd);
+        L->ownSource = false;
+        fcDriverOwnSource(L, p);
         fcListAdd(c, processed, p);
         /* ProjectLibraries.Process */
         libraryFiles = fcListNew(c);
@@ -356,6 +364,8 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
             FcList* found = fcTypeCheck(c, program, resolved, in->strict, documentSource, documentSource, 64, 64, fcNativeReturnTypes(L));
             for (i = 0; i < found->count; i++) fcListAdd(c, diagnostics, found->items[i]);
         }
+        /* E6004 (driverwarn.c): a program's - not a library's -, with all its files (not the document alone of a project with other files) */
+        if (!in->ownImport && (hasOthers || in->nothers == 0)) fcDriverCheck(c, L, processed, program, resolved);
         fcCompile(c, program, resolved, &L->registry, false);
     } FC_CATCH(c) {
         FcError* e = &c->err;
