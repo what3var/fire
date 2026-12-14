@@ -4,7 +4,8 @@
   "setting": {
     "mode": "Wie Markup-Dateien öffnen",
     "fit": "Die Entwurfsansicht nimmt die Größe ihres Bereichs an",
-    "designSeconds": "Wie viele Sekunden eine Klasse des Projekts in der Entwurfsansicht laufen darf"
+    "designSeconds": "Wie viele Sekunden eine Klasse des Projekts in der Entwurfsansicht laufen darf",
+    "grid": "Das Raster absoluter Container in der Entwurfsansicht (Pixel; 0: keins; mit gedrückter Alt-Taste: keins)"
   },
   "tool": {
     "mode": "Ansicht",

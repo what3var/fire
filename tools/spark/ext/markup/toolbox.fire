@@ -10,6 +10,8 @@ namespace SparkMarkup {
         public string Class = ""
         public string Children = "none"
         public string Layout = ""
+        // a UI.Panel: its children are drawn by ZIndex (the Arrange menu writes ZIndex)
+        public bool Panel = false
         public defined int Max = 0
         public bool Custom = false
         public string Package = ""
@@ -27,6 +29,8 @@ namespace SparkMarkup {
                 k.Class = x.Get("class").AsString()
                 k.Children = x.Get("children").AsString()
                 k.Layout = x.Get("layout").AsString()
+                var panel = x.Get("panel")
+                k.Panel = panel != undefined && panel.AsBool()
                 k.Max = x.Get("max").AsInt()
                 k.Custom = x.Get("custom").AsBool()
                 k.Package = x.Get("package").AsString()

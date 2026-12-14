@@ -4,7 +4,8 @@
   "setting": {
     "mode": "How markup files open",
     "fit": "The design view takes the size of its pane",
-    "designSeconds": "How many seconds a class of the project may run in the design view"
+    "designSeconds": "How many seconds a class of the project may run in the design view",
+    "grid": "The grid of absolute containers in the design view (pixels; 0: none; Alt held: none)"
   },
   "tool": {
     "mode": "View",

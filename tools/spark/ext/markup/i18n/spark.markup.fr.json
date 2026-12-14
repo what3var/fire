@@ -4,7 +4,8 @@
   "setting": {
     "mode": "Ouverture des fichiers de balisage",
     "fit": "La vue de conception prend la taille de son volet",
-    "designSeconds": "Combien de secondes une classe du projet peut s'exécuter dans la vue de conception"
+    "designSeconds": "Combien de secondes une classe du projet peut s'exécuter dans la vue de conception",
+    "grid": "La grille des conteneurs absolus dans la vue de conception (pixels ; 0 : aucune ; Alt enfoncée : aucune)"
   },
   "tool": {
     "mode": "Affichage",
