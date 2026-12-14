@@ -1,0 +1,169 @@
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // A markup file and its code-behind as one pair (docs/tools/spark.md "Rename and move", docs/ui/markup.md): `X.fxml` says `Class="A"` and generates `ABase`,
+    // `X.fxml.fire` declares `class A : ABase`. When the class of the one gets another name, the other follows:
+    //  - the designer's Properties panel changes `Class` of the root (IEditorHost.RenameMarkupClass),
+    //  - a markup is saved whose `Class` was typed anew,
+    //  - a code-behind is saved whose class line was typed anew (the markup still names the old class);
+    // and the rename refactoring of the code-behind's class (Edit > Refactor > Rename) takes the markup along by itself (forge serve: the `Class` of the markup
+    // is a place of the class). Where the code-behind declares the class, forge serve renames it (`rename`: every place in the scope of the refactoring dialog,
+    // the `Class` of the markup, the generated `<Class>Base`); else - no class of that name, no forge - only the pair is kept together: the `Class` of the markup
+    // and `<Class>Base` in the code-behind. The Renamer applies it like any refactoring: the open documents in their editors (one undo step each, unsaved), the
+    // others on the disk, Edit > Refactor > Undo Refactoring takes all of it back.
+    class MarkupPairs {
+        Workbench bench
+        // how many pairs were renamed, and why the last one was not ("": it was) - the tests
+        public defined int Done = 0
+        public string LastWhy = ""
+
+        construct(Workbench bench) { this.bench = bench }
+
+        // IEditorHost.RenameMarkupClass: the markup `doc` (its text in its editor still says `oldName`).
+        public bool RenameClass(Spark.IDocument doc, string oldName, string newName) {
+            if (doc == undefined || doc.Path == "") { return false }
+            return this.Rename(doc.Path, oldName, newName, true)
+        }
+
+        // A document was saved: `before` the text its file had (undefined: none), `after` the one written.
+        public undefined Saved(string path, string before, string after) {
+            if (before == undefined || after == undefined || before == after) { return }
+            if (Spark.Services.MarkupPair.IsMarkup(path)) {
+                var a = Spark.Services.MarkupPair.Root(before)
+                var b = Spark.Services.MarkupPair.Root(after)
+                if (a.Found && b.Found && a.Class != b.Class) { this.Rename(path, a.Class, b.Class, false) }
+                return
+            }
+            var markup = Spark.Services.MarkupPair.MarkupOf(path)
+            if (markup == "") { return }
+            var text = this.bench.Renamer.TextOf(markup)
+            if (text == undefined) { return }
+            var root = Spark.Services.MarkupPair.Root(text)
+            if (!Spark.Services.MarkupPair.IsName(root.Class)) { return }
+            var renamed = Spark.Services.MarkupPair.RenamedClass(before, after, root.Class, root.Generated)
+            if (renamed == "") { return }
+            // the class line was typed anew: the markup follows, and so does the generated base in the code-behind (the other files are the user's, as with
+            // any name typed anew)
+            var plan = new Spark.Services.RenamePlan()
+            this.Local(plan, markup, text, path, after, root, root.Class, renamed, true)
+            this.Apply(plan, root.Class, renamed)
+        }
+
+        // The class of the markup `markup` from `oldName` to `newName`: true when it was taken (done, or the status says why not). `markupHasOld`: the markup
+        // still says `oldName` (its `Class` is a place of the rename); false: it was saved with the new name already.
+        bool Rename(string markup, string oldName, string newName, bool markupHasOld) {
+            this.LastWhy = ""
+            if (!Spark.Services.MarkupPair.IsName(oldName) || !Spark.Services.MarkupPair.IsName(newName) || oldName == newName) { return false }
+            var renamer = this.bench.Renamer
+            var text = renamer.TextOf(markup)
+            var code = Spark.Services.MarkupPair.CodeBehindOf(markup)
+            var codeText = renamer.TextOf(code)
+            if (text == undefined || codeText == undefined) { return false }
+            var root = Spark.Services.MarkupPair.Root(text)
+            var plan = new Spark.Services.RenamePlan()
+            var at = Spark.Services.MarkupPair.ClassAt(codeText, oldName)
+            var served = at >= 0 && this.Served(plan, code, codeText, at, newName)
+            if (served && (plan.Refused != "" || plan.Conflict != "")) {
+                this.LastWhy = plan.Refused != "" ? plan.Refused : plan.Conflict
+                this.bench.Status(this.Refused(oldName, this.LastWhy))
+                return true
+            }
+            if (!served) {
+                this.Local(plan, markup, text, code, codeText, root, oldName, newName, markupHasOld)
+            } else {
+                // the Class of the markup: a place when the markup still says the old name (serve had its text), none when it says the new one already
+                var cls = Spark.Services.MarkupPair.ClassEdit(markup, text)
+                var has = false
+                for (var i = plan.Edits.Count - 1; i >= 0; i = i - 1) {
+                    var e = plan.Edits[i]
+                    if (this.bench.FireLanguage.FilePath(e.Path) != markup || cls == undefined || e.Offset != cls.Offset) { continue }
+                    if (markupHasOld) { has = true } else { plan.Edits.RemoveAt(i) }
+                }
+                if (markupHasOld && !has && cls != undefined && root.Class == oldName) { plan.Edits.Add(cls) }
+            }
+            if (plan.Edits.Count == 0) { return false }
+            return this.Apply(plan, oldName, newName)
+        }
+
+        // The plan of forge serve: `rename` of the class at `at` of the code-behind, in the scope the refactoring dialog uses. A code-behind that is not open is
+        // given to serve for the request (and closed again), as are the markup texts of open designers. False: serve cannot (not running, no answer).
+        bool Served(Spark.Services.RenamePlan plan, string code, string codeText, defined int at, string newName) {
+            var serve = this.bench.Services.Serve
+            if (!serve.IsReady || !this.bench.FireLanguage.CanRefactor) { return false }
+            var renamer = this.bench.Renamer
+            var opened = !serve.IsOpen(code)
+            if (opened) { serve.Open(code, codeText, undefined, this.bench.Explorer.ProjectKeyOf(code)) }
+            renamer.MarkupTextsToServe()
+            var scope = SparkApp.Renamer.ScopeName(renamer.SavedScope())
+            var root = scope == "path" ? (renamer.SavedRoot() != "" ? renamer.SavedRoot() : renamer.DefaultRoot()) : ""
+            any answer = serve.Answer(serve.RenameScoped(code, at, newName, scope, root), 30000)
+            renamer.MarkupTextsServed()
+            if (opened) { serve.Close(code) }
+            if (!(answer is of Spark.Services.RenamePlan)) { return false }
+            Spark.Services.RenamePlan got = answer
+            if (!got.Ok || !got.Found) { return false }
+            plan.Ok = true
+            plan.Found = true
+            plan.Kind = got.Kind
+            plan.Path = got.Path
+            plan.Refused = got.Refused
+            plan.Conflict = got.Conflict
+            foreach (e in got.Edits) { plan.Edits.Add(Spark.Services.Refactor.Copy(e)) }
+            return true
+        }
+
+        // The pair only (no class of that name in the code-behind, or no forge): the `Class` of the markup (when it still says the old name) and `<old>Base` in the
+        // code-behind (unless the markup names its base with Base=).
+        undefined Local(Spark.Services.RenamePlan plan, string markup, string text, string code, string codeText, Spark.Services.MarkupRoot root, string oldName, string newName, bool markupHasOld) {
+            plan.Ok = true
+            plan.Found = true
+            plan.Kind = "class"
+            if (markupHasOld && root.Class == oldName) {
+                var cls = Spark.Services.MarkupPair.ClassEdit(markup, text)
+                if (cls != undefined) { plan.Edits.Add(cls) }
+            }
+            if (!root.HasBase) {
+                foreach (e in Spark.Services.MarkupPair.WordEdits(code, codeText, oldName + "Base", newName + "Base")) { plan.Edits.Add(Spark.Services.Refactor.Copy(e)) }
+            }
+        }
+
+        string Refused(string name, string reason) {
+            var args = new Dictionary<string, any>()
+            args["name"] = name
+            args["reason"] = reason
+            return I18n.Format("spark", "rename.pairRefused", args)
+        }
+
+        // The plan through the Renamer: every file, no hints, no file renamed (the class keeps no file of its own name: X.fxml.fire). True: done or refused (the status
+        // says it).
+        bool Apply(Spark.Services.RenamePlan plan, string oldName, string newName) {
+            if (plan.Edits.Count == 0) { return false }
+            var renamer = this.bench.Renamer
+            renamer.Kind = "rename"
+            renamer.OldName = oldName
+            renamer.FolderPath = ""
+            renamer.CurrentPlan = plan.Copy()
+            var files = new List<string>()
+            foreach (e in renamer.CurrentPlan.Edits) {
+                var f = this.bench.FireLanguage.FilePath(e.Path)
+                if (!files.Contains(f)) { files.Add(f) }
+            }
+            var why = renamer.Apply(newName, files, false, new List<string>(), false)
+            this.LastWhy = why
+            if (why != "") {
+                this.bench.Status(this.Refused(oldName, why))
+                return true
+            }
+            this.Done = this.Done + 1
+            var args = new Dictionary<string, any>()
+            args["name"] = oldName
+            args["newName"] = newName
+            args["files"] = files.Count
+            this.bench.Status(I18n.Format("spark", "rename.pair", args))
+            return true
+        }
+    }
+}

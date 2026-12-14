@@ -80,6 +80,8 @@ namespace SparkApp {
         public DiskWatch Disk
         // Edit > Rename (a symbol in the whole project)
         public Renamer Renamer
+        // a markup and its code-behind keep one class name (MarkupPair.fire)
+        public MarkupPairs MarkupPairs
         // Edit > Refactor > Split into class files (Refactor.fire)
         public ClassSplit Splitter
         // the debug configuration box, the target box and the hare of the tool strips (BuildBar.fire)
@@ -189,6 +191,7 @@ namespace SparkApp {
             this.Setup = new SetupActions(this)
             this.Disk = new DiskWatch(this)
             this.Renamer = new Renamer(this)
+            this.MarkupPairs = new MarkupPairs(this)
             this.Splitter = new ClassSplit(this)
             this.Explorer.Hook(this.solutionTree)
             this.Services.Dispatcher.Add(this.Runner)
@@ -1072,6 +1075,11 @@ namespace SparkApp {
                 if (path == undefined) { return false }
             }
             var ok = false
+            // (a markup or a code-behind: what its file said before, for the pair - MarkupPairs.Saved)
+            string before = undefined
+            if (Spark.Services.MarkupPair.IsMarkup(path) || Spark.Services.MarkupPair.MarkupOf(path) != "") {
+                try { before = IO.File.ReadAllText(path) } catch (Exception e) { }
+            }
             try {
                 d.Editor.Save(d.Doc)
                 d.Doc.WriteTo(path)
@@ -1086,6 +1094,7 @@ namespace SparkApp {
             this.Status(I18n.Format("spark", "status.saved", "file", d.Doc.Title))
             if (this.GitWindow != undefined) { this.GitWindow.Touch() }
             if (this.TestExplorer != undefined) { this.TestExplorer.FileSaved(path) }
+            if (before != undefined) { this.MarkupPairs.Saved(path, before, d.Doc.Text()) }
             return ok
         }
 

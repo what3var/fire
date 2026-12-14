@@ -59,10 +59,15 @@ namespace SparkApp {
         public RefactorUndo Undo
         // the dialog that waits for the plan
         RefactorDialog dialog
+        // the markup files whose editor text was opened at serve for the plan (MarkupTextsToServe), closed again when it is there
+        List<string> servedMarkup
         // the folder of a namespace renamed from the explorer ("": none): the dialog offers to rename it along
         public string FolderPath = ""
 
-        construct(Workbench bench) { this.bench = bench }
+        construct(Workbench bench) {
+            this.bench = bench
+            this.servedMarkup = new List<string>()
+        }
 
         // "" when `name` can be the name of a declaration, else why not.
         public static string CheckName(string name) {
@@ -194,10 +199,12 @@ namespace SparkApp {
             if (this.Doc == undefined) { return }
             this.bench.ProgressBegin("refactor", I18n.Text("spark", this.Kind == "move" ? "refactor.moving" : "refactor.renaming"))
             this.dialog = asking
+            this.MarkupTextsToServe()
             this.bench.FireLanguage.Refactor(this.Doc, this.Offset, this.Kind, target, scope, root, func () on this => { this.Planned() })
         }
 
         undefined Planned() {
+            this.MarkupTextsServed()
             var p = SparkApp.FireLanguage.LastPlan
             this.LastProblem = p.Ok ? "" : p.ErrorMessage
             this.LastRefusal = p.Ok ? p.Refused : ""
@@ -208,13 +215,42 @@ namespace SparkApp {
 
         // The text of a file as the refactoring sees it: the open document's, else the disk's (undefined: not readable).
         public string TextOf(string path) {
-            var d = this.bench.OpenOfPath(path)
-            if (d != undefined && d.Editor is of TextEditor) {
-                TextEditor t = d.Editor!TextEditor
-                return t.Code.Text
-            }
+            var code = this.CodeOf(path)
+            if (code != undefined) { return code.Text }
             try { return IO.File.ReadAllText(path) } catch (Exception e) { return undefined }
             return undefined
+        }
+
+        // The code editor that holds the text of an open file: the one of a code document, or the one of an extension's editor (IEditor.TextCode: the
+        // markup editor); undefined: the file is not open there - the refactoring writes it on the disk.
+        public UI.Code.CodeEditor CodeOf(string path) {
+            var d = this.bench.OpenOfPath(path)
+            if (d == undefined) { return undefined }
+            if (d.Editor is of TextEditor) {
+                TextEditor t = d.Editor!TextEditor
+                return t.Code
+            }
+            return d.Editor.TextCode()
+        }
+
+        // The markup files open in an editor with a code editor of its own (the designer) are given to serve with the text as it is there, so that the places
+        // in them fit the editor (serve reads a file that is not open from the disk); MarkupTextsServed closes them again.
+        public undefined MarkupTextsToServe() {
+            var serve = this.bench.Services.Serve
+            foreach (d in this.bench.Open) {
+                var p = d.Doc.Path
+                if (p == "" || !Spark.Services.MarkupPair.IsMarkup(p) || serve.IsOpen(p) || d.Editor is of TextEditor) { continue }
+                var code = d.Editor.TextCode()
+                if (code == undefined) { continue }
+                serve.Open(p, code.Text, "fxml")
+                this.servedMarkup.Add(p)
+            }
+        }
+
+        public undefined MarkupTextsServed() {
+            var serve = this.bench.Services.Serve
+            foreach (p in this.servedMarkup) { serve.Close(p) }
+            this.servedMarkup.Clear()
         }
 
         // ---- the file or folder that goes along ----
@@ -374,8 +410,7 @@ namespace SparkApp {
             rec.Label = this.OldName + " > " + newName
             for (var i = 0; i < paths.Count; i = i + 1) {
                 var path = this.bench.FireLanguage.FilePath(paths[i])
-                var d = this.bench.OpenOfPath(path)
-                if (d != undefined && d.Editor is of TextEditor) { continue }
+                if (this.CodeOf(path) != undefined) { continue }
                 diskPaths.Add(path)
                 diskTexts.Add(results[i])
                 rec.Paths.Add(path)
@@ -387,9 +422,8 @@ namespace SparkApp {
             for (var i = 0; i < paths.Count; i = i + 1) {
                 var path = this.bench.FireLanguage.FilePath(paths[i])
                 var d = this.bench.OpenOfPath(path)
-                if (d != undefined && d.Editor is of TextEditor) {
-                    TextEditor t = d.Editor!TextEditor
-                    var c = t.Code
+                var c = this.CodeOf(path)
+                if (c != undefined) {
                     var mineOpen = Spark.Services.Refactor.In(places, paths[i])
                     c.BeginGroup()
                     foreach (e in Spark.Services.Refactor.Ordered(mineOpen)) {
@@ -464,11 +498,8 @@ namespace SparkApp {
             var why = Spark.Services.Refactor.WriteAll(paths, texts)
             if (why != "") { return why }
             foreach (p in r.Open) {
-                var d = this.bench.OpenOfPath(p)
-                if (d != undefined && d.Editor is of TextEditor) {
-                    TextEditor t = d.Editor!TextEditor
-                    t.Code.Undo()
-                }
+                var c = this.CodeOf(p)
+                if (c != undefined) { c.Undo() }
             }
             this.Undo = undefined
             this.bench.Status(I18n.Format("spark", "refactor.undone", "label", r.Label))

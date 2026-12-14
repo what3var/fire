@@ -805,7 +805,9 @@
     "stale": "Diese Dateien haben sich geändert, seit sie gelesen wurden, und bleiben, wie sie sind: {files}",
     "done": "{name} heißt jetzt {newName} ({files} Datei(en)).",
     "neverSaved": "Das Dokument wurde noch nie gespeichert.",
-    "exists": "\"{file}\" gibt es schon."
+    "exists": "\"{file}\" gibt es schon.",
+    "pair": "{name} heißt jetzt {newName} im Markup, im Code-Behind und an den Stellen der Klasse ({files} Datei(en)).",
+    "pairRefused": "Die Klasse des Markups bleibt {name}: {reason}"
   },
   "reference": {
     "of": "Was {project} benutzt: eine Bibliothek der Solution",

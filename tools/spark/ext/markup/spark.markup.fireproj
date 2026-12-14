@@ -11,7 +11,7 @@
     "description": "The markup designer of spark (.fxml): the text with colours, completion and the problems of the markup, the design view - the interface drawn by the library ui itself in a program of its own, shown through the host display - and the attributes of the element at the caret in the Properties panel. A click on an element in the design view selects it (the caret goes into its markup); the Toolbox places new elements, a drag moves them, the clipboard and a context menu copy, cut, paste, delete and order them."
   },
   "spark": {
-    "api": "1.8",
+    "api": "1.9",
     "entry": "SparkMarkup.Extension",
     "title": "@title",
     "editors": [ { "id": "markup", "class": "SparkMarkup.Factory", "files": ["*.fxml"], "title": "@editor" } ],

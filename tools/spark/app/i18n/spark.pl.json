@@ -805,7 +805,9 @@
     "stale": "Te pliki zmieniły się od odczytu i pozostają bez zmian: {files}",
     "done": "{name} nazywa się teraz {newName} (pliki: {files}).",
     "neverSaved": "Dokument nigdy nie był zapisany.",
-    "exists": "„{file}” już istnieje."
+    "exists": "„{file}” już istnieje.",
+    "pair": "{name} to teraz {newName} w znacznikach, ich code-behind i miejscach użycia klasy ({files} plik(ów)).",
+    "pairRefused": "Klasa znaczników pozostaje {name}: {reason}"
   },
   "reference": {
     "of": "Czego używa {project}: biblioteki z rozwiązania",

@@ -1297,6 +1297,13 @@ namespace SparkMarkup {
             }
             var index = this.Model.Named(start, tag)
             if (index < 0) { return }
+            // the class of the markup (`Class` of the root) is renamed by spark with its code-behind: the class there, the generated <Class>Base, their places in the
+            // project and this attribute, as one refactoring (IEditorHost.RenameMarkupClass); without a code-behind of that class it is set here like any attribute
+            var element = this.Model.Elements[index]
+            if (element.Parent < 0 && name.ToLower() == "class" && value != "" && this.Host != undefined) {
+                var old = element.Find("Class")
+                if (old != undefined && old.Value != value && this.Host.RenameMarkupClass(this.Document, old.Value, value)) { return }
+            }
             var text = this.Code.Text
             var c = SparkMarkup.Change.Of(text, this.Model.Elements[index], name, value)
             if (c.Length < 0) { return }
@@ -1918,6 +1925,9 @@ namespace SparkMarkup {
             this.TextVersion = this.TextVersion + 1
             this.Refresh()
         }
+
+        // (spark.api 1.9) the text side: spark's refactorings change the markup here (one undo step, unsaved) instead of writing the file under the editor
+        public override UI.Code.CodeEditor TextCode() { return this.Code }
 
         public override bool OwnUndo { get { return true } }
         public override bool CanUndo { get { return this.Code.CanUndo } }
