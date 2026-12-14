@@ -29,7 +29,8 @@
     "failed": "No se pudo dibujar la vista de diseño: {reason}",
     "waiting": "El marcado tiene errores: la vista de diseño muestra la última imagen que se pudo dibujar.",
     "hung": "no terminó (detenida tras {seconds} s)",
-    "hungPlain": "La vista de diseño no terminó en {seconds} s y se detuvo."
+    "hungPlain": "La vista de diseño no terminó en {seconds} s y se detuvo.",
+    "place": "Colocar {tag}: haga clic en la vista de diseño o arrastre (Esc lo detiene)"
   },
   "props": {
     "none": "Ningún elemento",
@@ -52,5 +53,27 @@
   "status": {
     "design": "Diseño",
     "position": "Lín {line}, Col {column}"
+  },
+  "toolbox": {
+    "title": "Cuadro de herramientas",
+    "none": "Abra un archivo de marcado (.fxml): sus elementos se colocan desde aquí.",
+    "filter": "Filtro",
+    "pointer": "Puntero",
+    "containers": "Contenedores",
+    "controls": "Controles",
+    "project": "Proyecto"
+  },
+  "menu": {
+    "cut": "Cortar",
+    "copy": "Copiar",
+    "paste": "Pegar",
+    "delete": "Eliminar",
+    "arrange": "Organizar",
+    "front": "Traer al frente",
+    "back": "Enviar al fondo",
+    "forward": "Traer adelante",
+    "backward": "Enviar atrás",
+    "parent": "Seleccionar el contenedor",
+    "properties": "Propiedades"
   }
 }

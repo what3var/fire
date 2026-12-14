@@ -29,7 +29,8 @@
     "failed": "La vue de conception n'a pas pu être dessinée : {reason}",
     "waiting": "Le balisage contient des erreurs : la vue de conception montre la dernière image dessinée.",
     "hung": "ne s'est pas terminée (arrêtée après {seconds} s)",
-    "hungPlain": "La vue de conception ne s'est pas terminée en {seconds} s et a été arrêtée."
+    "hungPlain": "La vue de conception ne s'est pas terminée en {seconds} s et a été arrêtée.",
+    "place": "Placer {tag} : cliquez dans la vue de conception, ou faites glisser (Échap arrête)"
   },
   "props": {
     "none": "Aucun élément",
@@ -52,5 +53,27 @@
   "status": {
     "design": "Conception",
     "position": "Li {line}, Col {column}"
+  },
+  "toolbox": {
+    "title": "Boîte à outils",
+    "none": "Ouvrez un fichier de balisage (.fxml) : ses éléments se placent d'ici.",
+    "filter": "Filtre",
+    "pointer": "Pointeur",
+    "containers": "Conteneurs",
+    "controls": "Contrôles",
+    "project": "Projet"
+  },
+  "menu": {
+    "cut": "Couper",
+    "copy": "Copier",
+    "paste": "Coller",
+    "delete": "Supprimer",
+    "arrange": "Disposition",
+    "front": "Mettre au premier plan",
+    "back": "Mettre à l'arrière-plan",
+    "forward": "Avancer",
+    "backward": "Reculer",
+    "parent": "Sélectionner le parent",
+    "properties": "Propriétés"
   }
 }

@@ -8,13 +8,14 @@
     "version": "1.0.0",
     "author": "fire",
     "license": "fire",
-    "description": "The markup designer of spark (.fxml): the text with colours, completion and the problems of the markup, the design view - the interface drawn by the library ui itself in a program of its own, shown through the host display - and the attributes of the element at the caret in the Properties panel. A click on an element in the design view puts the caret into its markup."
+    "description": "The markup designer of spark (.fxml): the text with colours, completion and the problems of the markup, the design view - the interface drawn by the library ui itself in a program of its own, shown through the host display - and the attributes of the element at the caret in the Properties panel. A click on an element in the design view selects it (the caret goes into its markup); the Toolbox places new elements, a drag moves them, the clipboard and a context menu copy, cut, paste, delete and order them."
   },
   "spark": {
-    "api": "1.6",
+    "api": "1.8",
     "entry": "SparkMarkup.Extension",
     "title": "@title",
     "editors": [ { "id": "markup", "class": "SparkMarkup.Factory", "files": ["*.fxml"], "title": "@editor" } ],
+    "panels": [ { "id": "markup.toolbox", "class": "SparkMarkup.Toolbox", "title": "@toolbox.title", "side": "left", "group": "", "icon": "Toolbox", "when": "editor == markup" } ],
     "settings": [ { "id": "markup.mode", "type": "choice", "default": "split", "choices": ["text", "split", "design"], "title": "@setting.mode", "page": "Editors/Markup" },
                   { "id": "markup.fit", "type": "bool", "default": true, "title": "@setting.fit", "page": "Editors/Markup" },
                   { "id": "markup.designSeconds", "type": "int", "default": 5, "title": "@setting.designSeconds", "page": "Editors/Markup" } ]

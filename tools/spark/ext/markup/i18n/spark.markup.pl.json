@@ -29,7 +29,8 @@
     "failed": "Nie udało się narysować widoku projektu: {reason}",
     "waiting": "Znaczniki zawierają błędy: widok projektu pokazuje ostatni obraz, który udało się narysować.",
     "hung": "nie zakończyła się (zatrzymana po {seconds} s)",
-    "hungPlain": "Widok projektu nie zakończył się w ciągu {seconds} s i został zatrzymany."
+    "hungPlain": "Widok projektu nie zakończył się w ciągu {seconds} s i został zatrzymany.",
+    "place": "Umieść {tag}: kliknij w widoku projektu lub przeciągnij (Esc przerywa)"
   },
   "props": {
     "none": "Brak elementu",
@@ -52,5 +53,27 @@
   "status": {
     "design": "Projekt",
     "position": "Wrs {line}, Kol {column}"
+  },
+  "toolbox": {
+    "title": "Przybornik",
+    "none": "Otwórz plik znaczników (.fxml): jego elementy umieszcza się stąd.",
+    "filter": "Filtr",
+    "pointer": "Wskaźnik",
+    "containers": "Kontenery",
+    "controls": "Kontrolki",
+    "project": "Projekt"
+  },
+  "menu": {
+    "cut": "Wytnij",
+    "copy": "Kopiuj",
+    "paste": "Wklej",
+    "delete": "Usuń",
+    "arrange": "Rozmieść",
+    "front": "Przesuń na wierzch",
+    "back": "Przesuń na spód",
+    "forward": "Przesuń do przodu",
+    "backward": "Przesuń do tyłu",
+    "parent": "Zaznacz nadrzędny",
+    "properties": "Właściwości"
   }
 }
