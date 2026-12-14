@@ -2854,6 +2854,18 @@ namespace SparkApp {
             this.menuViewTodo.IsChecked = true
         }
 
+        // (spark.api 1.8, IEditorHost.ShowPanel) A panel to the front by its id: "properties" - spark's Properties panel, the focus in its rows -, or the
+        // panel of an extension (ShowExtensionPanel). False: there is no such panel.
+        public bool ShowPanelNamed(string id) {
+            if (id == "properties") {
+                this.ShowPanel(this.panelProperties)
+                this.menuViewProperties.IsChecked = true
+                if (this.UIRoot != undefined) { this.UIRoot.SetFocus(this.properties) }
+                return true
+            }
+            return this.ShowExtensionPanel(id)
+        }
+
         // Shows a tool window (also a hidden one) and makes it the active one.
         protected undefined ShowPanel(UI.Docking.ToolWindow w) {
             if (w.IsHidden) { w.Show() }

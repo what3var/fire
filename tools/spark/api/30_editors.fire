@@ -92,6 +92,9 @@ namespace Spark {
         // ("" location: like Open). True when the file is open and the editor showed the place; false when it could not be opened, or its editor does
         // not know the place (the file is open all the same, where it was).
         bool OpenAt(string path, string location)
+        // (1.8) Bring a panel to the front (shown again when it was closed): "properties" - spark's Properties panel, the keyboard focus in its rows (the
+        // designer's context menu "Properties") -, or the id of a panel of an extension (its description's "panels"). False: there is no such panel.
+        bool ShowPanel(string id)
     }
 
     // The settings of one extension: values by key, written as JSON into spark's settings. The description declares them (type, default, title, page);
