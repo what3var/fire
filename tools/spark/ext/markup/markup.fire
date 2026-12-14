@@ -437,6 +437,7 @@ namespace SparkMarkup {
             this.MoreMarks = new List<int>()
             this.Others = new List<int>()
             this.Dots = new List<int>()
+            this.DotPixels = new List<int>()
         }
 
         public override string StyleKey() { return "HostView" }
@@ -453,6 +454,20 @@ namespace SparkMarkup {
             this.LaidHeight = h
             var f = this.OnResized
             if (f != undefined) { f() }
+        }
+
+        // The scale the picture was drawn at (the root's when its program started, Scale; 0: none yet) and what follows when the root has another one now - spark's
+        // window went to a screen with another scaling, or Scaling was set: the editor draws the picture again at the new one (the places stay logical pixels).
+        public defined float DrawnScale = 0.0
+        public lambda OnRescaled
+
+        public override undefined Poll(UI.Root root) {
+            base.Poll(root)
+            if (this.DrawnScale > 0 && !this.IsRunning && this.Scale != this.DrawnScale) {
+                this.DrawnScale = this.Scale
+                var f = this.OnRescaled
+                if (f != undefined) { f() }
+            }
         }
 
         // The places from what the program printed: "@N x y w h".
@@ -653,10 +668,12 @@ namespace SparkMarkup {
 
         // The dot grid of the absolute containers (the grid Left/Top snap to: only in the designer, not in the program): for each container x y w h, where its
         // Left/Top 0 is (ox oy), the number of its children and their boxes (x y w h each) - no dots there, they lie on what the container shows behind them.
-        // Step: the grid in pixels (0: no dots). DotsDrawn: how many dots the last drawing drew (the tests).
+        // Step: the grid in logical pixels (0: no dots) - at 150 % a grid of 8 has its dots 12 pixels of the screen apart. DotsDrawn: how many dots the last
+        // drawing drew, DotPixels where (x y each, pixels of the framebuffer; the tests).
         public List<int> Dots
         public defined int Step = 0
         public defined int DotsDrawn = 0
+        public List<int> DotPixels
 
         public undefined SetDots(List<int> dots, defined int step) {
             this.Dots.Clear()
@@ -677,12 +694,15 @@ namespace SparkMarkup {
         // The dots of the visible part (the picture inside the view): per row the children that cover it, the dots between them.
         undefined DrawDots(UI.Root root, defined int ax, defined int ay) {
             this.DotsDrawn = 0
+            this.DotPixels.Clear()
             if (this.Step <= 0) { return }
             var r = root.Renderer
             var brush = root.Theme.TextDisabled
-            var seeW = UI.M.Min(this.Picture.Width(), this.ActualWidth)
-            var seeH = UI.M.Min(this.Picture.Height(), this.ActualHeight)
+            var seeW = UI.M.Min(this.PictureWidth, this.ActualWidth)
+            var seeH = UI.M.Min(this.PictureHeight, this.ActualHeight)
             var d = this.Dots
+            // (a dot is one pixel of the screen at any scale, where its logical pixel begins)
+            var at = this.DotPixels
             var i = 0
             var kids = new List<int>()
             while (i + 6 < d.Count) {
@@ -717,12 +737,17 @@ namespace SparkMarkup {
                             }
                         }
                         if (free) {
-                            r.FillRect(ax + dx, ay + dy, 1, 1, brush)
-                            this.DotsDrawn = this.DotsDrawn + 1
+                            at.Add(r.Px(ax + dx))
+                            at.Add(r.Px(ay + dy))
                         }
                     }
                 }
             }
+            var scale = r.Scale
+            r.Scale = 1.0
+            for (var j = 0; j + 1 < at.Count; j = j + 2) { r.FillRect(at[j], at[j + 1], 1, 1, brush) }
+            r.Scale = scale
+            this.DotsDrawn = at.Count / 2
         }
 
         public bool ShowsDrop() { return this.TargetW > 0 || this.MarkKind != "" }
@@ -998,6 +1023,7 @@ namespace SparkMarkup {
             this.Design.OnLeft = func () on this => { this.Design.ClearDrop() }
             this.Design.OnExited = func (int code) on this => { this.Drawn(code) }
             this.Design.OnResized = func () on this => { this.Resized() }
+            this.Design.OnRescaled = func () on this => { if (this.Mode != 0) { this.Due = SparkMarkup.MarkupEditor.Now() } }
             this.DesignSide.Add(this.Design)
             this.Panel.Add(this.DesignSide)
             if (doc.Path != "") { this.folder = IO.Path.GetDirectoryName(doc.Path) }
@@ -1322,6 +1348,8 @@ namespace SparkMarkup {
             this.Design.WorkingDirectory = this.folder
             this.Design.Sandbox = this.Model != undefined ? this.Model.PreviewSandbox : "design"
             try {
+                // (the picture in pixels of the screen: the program draws at the scale of spark's window - UI.Host.HostView.Scale)
+                this.Design.DrawnScale = this.Design.Scale
                 this.Design.Start()
                 this.drawnAt = SparkMarkup.MarkupEditor.Now()
                 this.beganAt = 0
@@ -1964,8 +1992,8 @@ namespace SparkMarkup {
             var root = this.Model.Root()
             if (root < 0) { return out }
             // (the size of the root: the picture's - the window of the program has its size -, at least as large as what is placed in it)
-            defined int rw = this.Design.Picture.Width()
-            defined int rh = this.Design.Picture.Height()
+            defined int rw = this.Design.PictureWidth
+            defined int rh = this.Design.PictureHeight
             foreach (p in this.Design.Places) {
                 if (p.X + p.W > rw) { rw = p.X + p.W }
                 if (p.Y + p.H > rh) { rh = p.Y + p.H }

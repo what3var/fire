@@ -47,8 +47,9 @@ class F4 {
             SparkMarkup.MarkupEditor e = ActiveDocument.Editor
             var v = e.Design
             if (e.Due != 0 || e.Runs == 0 || e.Draws != e.Runs || !v.HasExited || e.PendingScript != undefined || !v.HasPicture) { return false }
-            if (width > 0) { return v.Picture.Width() == width && v.Picture.Height() == height }
-            return v.LaidWidth > 0 && v.Picture.Width() == v.LaidWidth && v.Picture.Height() == v.LaidHeight
+            // (in logical pixels: at 150 % the picture has 1.5 times as many - UI.Host.HostView.PictureWidth)
+            if (width > 0) { return v.PictureWidth == width && v.PictureHeight == height }
+            return v.LaidWidth > 0 && v.PictureWidth == v.LaidWidth && v.PictureHeight == v.LaidHeight
         }, 120000)
     }
 }

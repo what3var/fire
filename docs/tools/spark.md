@@ -490,6 +490,13 @@ then the elements of the project (`local:` classes), the containers, the control
   of its edges lies on an edge of a sibling or of the container (left and right alike: aligned, or side by side), or its middle on a middle - from the
   element to what it aligns with. Within **5 px** an edge **snaps** to such a guide, which wins over the grid; a resize snaps only the edges it moves.
   **Alt** turns guides and grid off; the setting *guides* (`markup.guides`) turns the guides off for good.
+- **Display scaling** (125 %, 150 %, ... of the development machine): all numbers of the designer are **logical pixels** - the units of the markup.
+  `Left`, `Top`, `Width`, `Height`, the grid of 8, the 5 px of the guides and the 4 px of the smallest size mean the same at every scale. At 150 % a drag
+  of 12 pixels of the screen moves an element by 8, and the dots of the grid are 12 pixels of the screen apart. The design view draws its picture at the
+  scale of spark's window (the program gets it as `FIRE_SCALE`, [ui.host](../ui/host.md#scaling)) and shows it one to one, sharp. Only whole logical
+  pixels are written: the pointer is rounded down to a logical pixel, and a move or a resize counts from where it began, so the many small steps of a
+  drag add nothing up. When the window gets another scale (another screen, `Scaling` set), the picture is drawn again. The outlines and handles are
+  logical too - they grow with spark's interface; a dot is one pixel of the screen. Tests force a scale with `FIRE_SCALE=1.5` (or `root.Scaling`).
 - **Several elements:** **Ctrl+click** adds an element to the selection or takes it away, **Shift+click** adds it; the element clicked last is the
   *primary* one (outlined twice, at the caret; the others once, without handles). A **rubber band** - a drag that starts on the empty part of a container
   that is not selected (the window too) - selects the children of that container it touches; a drag on a selected container moves it instead. A plain
