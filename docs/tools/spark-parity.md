@@ -179,7 +179,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Clear Default Device |  | yes | erledigt | DevicesTests |
 | Open Packet Trace |  | yes | erledigt | DevicesTests |
 | Show Simulated Loopback Device |  | yes | erledigt | DevicesTests |
-| Set as Default for this Project |  | no | erledigt (new: the C# spark had one global default device) | DevicesTests |
+| Set as Default for this Project |  | no | erledigt (new: the C# spark had one global default device; kept in the project file, `settings.defaultDevice`) | DevicesTests |
 | Clear Project Default |  | no | erledigt (new) | DevicesTests |
 | Reload Package Drivers |  | yes | erledigt (C# in the device panel; here also in the menu) | DevicesTests; services: DevicesServiceTests |
 

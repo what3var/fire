@@ -498,8 +498,9 @@ spark connected stays connected after a program ran, and the programs spark runs
 - **The default device** is `Device.Default` of the programs spark runs. It is global: kept with spark's settings (`settings.json`: `devices.default`, and `devices.loopback`
   for the loopback device), for the user - as the C# spark kept it (`editor-devices.txt`). A project or solution may **override** it: *Set as Default for this Project*
   makes the chosen device the default device while that project (solution) is open, *Clear Project Default* removes it again (*Open a project or a solution first.*
-  without one). The default of a project is kept in spark's settings too (`devices.projects`: the path of the `.fireproj`/`.firesln` and the identifier; `""` means
-  "no default device" for that project), not in the project files. The star is on the default device that counts; its tooltip says whether it is the project's
+  without one). The default of a project is kept **in the project** - in the open `.fireproj` or `.firesln`, as
+  `settings.defaultDevice` (like `settings.port` of a board; `""` means "no default device" for that project), written in place (comments, order and spaces stay) and only
+  by *Set as Default for this Project*, *Clear Project Default* (which removes it, and an empty `settings` with it) and *Overwrite*; forge reads the key and ignores it. The star is on the default device that counts; its tooltip says whether it is the project's
   (*The default device of this project ... - it overrides the global one*) or the global one. When the default device is changed (strip, menu, context menu) while
   the project's counts, spark asks: **Overwrite** saves the new one as the project's; **Ignore** makes it the global default device and ignores the project's until the
   project (solution) is opened again (the tooltip says so: *the project's (...) is ignored until the project is opened again*); **Cancel** changes nothing.

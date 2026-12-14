@@ -1898,8 +1898,9 @@ startet - der Teil *Geräte* von F5; Bedienung und Regeln in [spark.md](tools/sp
   `Device.Default`/`HasDefault` waren nicht `public`; `SerialDriver.Refresh` las das private Feld `handle` von `SerialPort` (ein zweites Refresh warf `AccessDeniedException`).
 * **Nachtrag (14.12.2026), Entscheidungen des Benutzers:**
   * **Standardgerät je Projekt:** das Standardgerät bleibt global, ein Projekt (eine Projektmappe) kann es überschreiben - *Set as Default for this Project* / *Clear Project
-    Default* (Menü *Devices*, Kontextmenü; das Menü hat jetzt zehn Zeilen). Gespeichert in den Einstellungen von spark (`devices.projects`: Pfad der `.fireproj`/`.firesln`
-    und Kennung), nicht in den Projektdateien. Wird das Standardgerät geändert, während das des Projekts gilt, fragt spark: *Überschreiben* (im Projekt speichern),
+    Default* (Menü *Devices*, Kontextmenü; das Menü hat jetzt zehn Zeilen). Gespeichert im Projekt (Vorgabe des Benutzers: "Überschreiben (im Projekt speichern)"): in der offenen
+    `.fireproj`/`.firesln` als `settings.defaultDevice` (wie `settings.port`), an Ort und Stelle geschrieben (`JsonText`, Kommentare bleiben) und nur durch *Set as Default for this
+    Project*, *Clear Project Default* (entfernt den Schlüssel) und *Überschreiben*; forge liest die Datei weiter ohne Warnung (unbekannte Schlüssel von `settings` werden übergangen). Wird das Standardgerät geändert, während das des Projekts gilt, fragt spark: *Überschreiben* (im Projekt speichern),
     *Ignorieren* (das neue wird das globale, das des Projekts gilt nicht, bis das Projekt wieder geöffnet wird), *Abbrechen*. Der Stern sitzt auf dem geltenden Gerät, sein
     Tooltip sagt Projekt oder global (oder "ignoriert"). Programme aus spark bekommen das geltende.
   * **Treiber der Pakete** (C# `PackageDriverAgent`): `58_packagedrivers.fire` schreibt einen Treiber-Agenten (ein Projekt, das die installierten Pakete importiert und
