@@ -210,7 +210,9 @@ namespace UI {
             var widest = 0
             for (var i = 0; i < this.VisibleNodes.Count; i = i + 1) {
                 var n = this.VisibleNodes[i]
-                widest = UI.M.Max(widest, n.Depth() * this.Indent + 20 + (n.Icon != undefined ? 20 : 0) + this.TextWidth(root, n.Text))
+                var tw = this.TextWidth(root, n.Text)
+                if (n.Bold) { tw = this.BoldTextWidth(root, n.Text) }
+                widest = UI.M.Max(widest, n.Depth() * this.Indent + 20 + (n.Icon != undefined ? 20 : 0) + tw)
             }
             this.Cw = widest + 4
             this.Ch = this.VisibleNodes.Count * this.RowHeight(root) + 2
@@ -269,8 +271,7 @@ namespace UI {
                     tx = tx + 20
                 }
                 var ty = y + (rh - this.TextHeight(root)) / 2
-                this.DrawString(root, tx, ty, node.Text, text)
-                if (node.Bold) { this.DrawString(root, tx + 1, ty, node.Text, text) }
+                if (node.Bold) { this.DrawBoldString(root, tx, ty, node.Text, text) } else { this.DrawString(root, tx, ty, node.Text, text) }
                 if (node == this.DropNode) { root.Frame(ax + 1, y, this.viewW, rh, theme.BorderFocus, 0) }
             }
             root.PopClip()

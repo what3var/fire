@@ -1,7 +1,7 @@
 #import "ui.code"
 
 namespace Markdown {
-    // The kinds of a Piece (bits). FakeBold: drawn twice, one pixel apart (bold without a bold font); Marker: a bullet, a number, a picture's frame
+    // The kinds of a Piece (bits). FakeBold: drawn with the synthetic bold of the renderer (Renderer.TextBold: bold without a bold font); Marker: a bullet, a number, a picture's frame
     // (not part of the text).
     flag enum Style { None = 0, Bold = 1, Italic = 2, Code = 4, Link = 8, Strike = 16, FakeBold = 32, Image = 64, Marker = 128 }
 
@@ -583,8 +583,12 @@ namespace Markdown {
                 var wd = s.Substring(i, j - i)
                 var start = this.text.Length
                 this.text.Append(wd)
-                var w = this.view.TextWidth(this.root, wd, font, px)
-                if (fake) { w = w + 1 }
+                var w = 0
+                if (fake) {
+                    this.root.Renderer.TextBold = true
+                    w = this.view.TextWidth(this.root, wd, font, px)
+                    this.root.Renderer.TextBold = false
+                } else { w = this.view.TextWidth(this.root, wd, font, px) }
                 // a space at the start of a row takes no room
                 if (this.curX == this.flowX0 && wd.Trim() == "") { w = 0 }
                 if (this.curX + w > this.flowX1 && this.curX > this.flowX0) {

@@ -68,7 +68,7 @@ window.Run()
 | `ToolTip="Writes the file"` | `item.ToolTip = "Writes the file"` | a hint next to the row ([tooltips of menu rows](#tooltips)); `{I18n spark:menu.save.tip}` as for `Header` |
 | `Icon="Folder"` | `item.Icon = UI.Icons.Folder()` | a symbol in a column on the left (16 px, in the colour of the text): a name of `UI.Icons`, path data or `{Expr ...}` giving a `UI.Geometry` |
 
-**Headings and indent (a tree in one menu).** `item.Heading = true` makes a row a heading: bold, not to be chosen - the pointer and the keys (Up/Down,
+**Headings and indent (a tree in one menu).** `item.Heading = true` makes a row a heading: bold (the bold face of the menu's font - "<font> Bold" - where the system has one, else the synthetic bold of the renderer, `Renderer.TextBold`; the width of the menu counts it), not to be chosen - the pointer and the keys (Up/Down,
 Home/End, access keys) pass it by - and `item.Indent = 1` moves the header of the rows below it to the right (14 pixels per step). A flat menu with
 headings and indented rows reads like a tree without submenus (code only; `item.Selectable()` tells whether a row can be chosen). The toolstrip box
 [`ToolStripTreeComboBox`](docking.md#toolstrips) shows such a menu as the list of a combo box.

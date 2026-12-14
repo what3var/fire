@@ -106,10 +106,11 @@ namespace UI {
         }
 
         // Draws the label at (x, y) with the access key underlined when `mark`.
+        // (a heading is drawn in bold, once: see Element.DrawBoldString)
         public undefined DrawLabel(Element e, Root root, defined int x, defined int y, Brush brush, bool mark) {
             var label = this.Label()
-            e.DrawString(root, x, y, label, brush)
-            if (!mark) { return }
+            if (this.Heading) { e.DrawBoldString(root, x, y, label, brush) } else { e.DrawString(root, x, y, label, brush) }
+            if (!mark || this.Heading) { return }
             var at = this.AccessIndex()
             if (at < 0) { return }
             var x0 = x + e.TextWidth(root, label.Substring(0, at))
@@ -239,7 +240,9 @@ namespace UI {
                 var item = this.Entries[i]
                 h = h + this.HeightOf(root, item)
                 if (item.IsSeparator) { continue }
-                var line = gutter + item.Indent * 14 + this.TextWidth(root, item.Label()) + 12
+                var tw = this.TextWidth(root, item.Label())
+                if (item.Heading) { tw = this.BoldTextWidth(root, item.Label()) }
+                var line = gutter + item.Indent * 14 + tw + 12
                 if (item.Shortcut != "") { line = line + 24 + this.TextWidth(root, item.Shortcut) }
                 if (item.HasSubmenu()) { line = line + 12 }
                 w = UI.M.Max(w, line)
@@ -332,8 +335,6 @@ namespace UI {
                 var ty = y + (h - this.TextHeight(root)) / 2
                 var lx = ax + gutter + item.Indent * 14
                 item.DrawLabel(this, root, lx, ty, text, this.Keyboard || UI.Keyboard.Alt(root.Modifiers))
-                // (a heading is bold: the text once more one pixel to the right, as in the tree)
-                if (item.Heading) { this.DrawString(root, lx + 1, ty, item.Label(), text) }
                 var right = ax + this.ActualWidth - 12
                 if (item.HasSubmenu()) {
                     // an arrow to the right

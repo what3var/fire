@@ -107,7 +107,7 @@ Nodes with children that open and close:
 | Member | Meaning |
 | --- | --- |
 | `<TreeNode Text="..." Expanded="true">` nested | the nodes |
-| `new UI.TreeNode("text", value)`, `tree.AddNode(node)`, `node.Add(child)` | in code: a node with a value of the program |
+| `new UI.TreeNode("text", value)`, `tree.AddNode(node)`, `node.Add(child)` | in code: a node with a value of the program; `node.Bold = true` draws its text in bold (the bold face of the tree's font where there is one, else the synthetic bold of the renderer) |
 | `node.Text`, `node.Value`, `node.Children`, `node.Parent`, `node.Expanded`, `Expand()`, `Collapse()`, `HasChildren()`, `Depth()` | the node |
 | `selected`, `SelectNode(node)` | the selected node (with `Multiple`: the *current* node, see below) |
 | `OnSelect` / `TakeChanged()`, `OnActivate` / `TakeActivated()` | as with the lists; a double click also opens or closes the node |

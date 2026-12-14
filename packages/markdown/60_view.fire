@@ -911,8 +911,12 @@ namespace Markdown {
                 }
                 if (p.Back != undefined) { r.FillRect(x, y, p.W, p.H, p.Back) }
                 var font = root.FontFor(p.Font)
-                r.DrawText(x, y + 1, p.Text, p.Brush, undefined, font, p.Size)
-                if (p.Style.HasFlag(Markdown.Style.FakeBold)) { r.DrawText(x + 1, y + 1, p.Text, p.Brush, undefined, font, p.Size) }
+                if (p.Style.HasFlag(Markdown.Style.FakeBold)) {
+                    // (bold without a bold font: the synthetic bold of the renderer, one drawing - not the text twice, one pixel apart)
+                    r.TextBold = true
+                    r.DrawText(x, y + 1, p.Text, p.Brush, undefined, font, p.Size)
+                    r.TextBold = false
+                } else { r.DrawText(x, y + 1, p.Text, p.Brush, undefined, font, p.Size) }
                 if (p.Style.HasFlag(Markdown.Style.Link)) {
                     var tw = this.TextWidth(root, p.Text.TrimEnd(), p.Font, p.Size)
                     r.DrawLine(x, y + p.H - 2, x + tw, y + p.H - 2, st.LinkPen)

@@ -190,6 +190,36 @@ namespace UI {
             r.TextLigatures = was
         }
 
+        // The width of `text` in bold (the bold face of the font where there is one, else the font with the synthetic bold of the renderer: a pixel wider) and
+        // `DrawBoldString`, which draws it: the one place where bold text of the controls (menu headings, bold tree nodes) is made - never the text twice, one pixel apart
+        // (the anti-aliased edges of the glyphs would be blended twice).
+        public defined int BoldTextWidth(Root root, string text) {
+            var face = root.BoldFontFor(this.FontName(root))
+            if (face != undefined) { return root.Renderer.TextWidth(text, face, this.FontPixels(root)) }
+            var r = root.Renderer
+            var was = r.TextBold
+            r.TextBold = true
+            var w = this.TextWidth(root, text)
+            r.TextBold = was
+            return w
+        }
+
+        public undefined DrawBoldString(Root root, defined int x, defined int y, string text, Brush brush) {
+            var r = root.Renderer
+            var face = root.BoldFontFor(this.FontName(root))
+            if (face != undefined) {
+                var ligatures = r.TextLigatures
+                if (!this.Ligatures) { r.TextLigatures = false }
+                r.DrawText(x, y, text, brush, undefined, face, this.FontPixels(root))
+                r.TextLigatures = ligatures
+                return
+            }
+            var was = r.TextBold
+            r.TextBold = true
+            this.DrawString(root, x, y, text, brush)
+            r.TextBold = was
+        }
+
         // The key of this kind of element among the implicit styles (ResourceDictionary.AddStyle); a derived class inherits it. It is the key of the class itself: the whole
         // class chain counts, see StyleKeys.
         public string StyleKey() { return "Element" }

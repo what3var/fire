@@ -32,6 +32,9 @@ namespace UI {
         // The fonts that elements have asked for by name (see FontFor)
         List<string> fontNames
         List<Font> fontObjects
+        // the bold faces of the fonts asked for (see BoldFontFor): per name the face, or undefined where there is none
+        List<string> boldNames
+        List<any> boldObjects
         public bool Closed = false
         public defined int MouseX = 0
         public defined int MouseY = 0
@@ -394,6 +397,8 @@ namespace UI {
             this.shortcutBars = new List<MenuBar>()
             this.fontNames = new List<string>()
             this.fontObjects = new List<Font>()
+            this.boldNames = new List<string>()
+            this.boldObjects = new List<any>()
             this.surfaces = new List<Surface>()
             this.Cw = this.Renderer.CellWidth()
             this.ch = this.Renderer.CellHeight()
@@ -493,6 +498,26 @@ namespace UI {
             this.fontNames.Add(name)
             this.fontObjects.Add(found)
             return found
+        }
+
+        // The bold face of the font with this name - "<name> Bold" (Segoe UI Bold, DejaVu Sans Bold, ...) - when there is one, else undefined (the text is then drawn with
+        // the synthetic bold of the renderer, Renderer.TextBold; the console font has none either). Looked up once and then kept.
+        public Font BoldFontFor(string name) {
+            if (name == "") { return undefined }
+            for (var i = 0; i < this.boldNames.Count; i = i + 1) {
+                if (this.boldNames[i] == name) { return this.boldObjects[i] }
+            }
+            any face = undefined
+            if (name.ToLower().IndexOf("bold") < 0 && Fonts.Has(name + " Bold")) {
+                var found = Fonts.Get(name + " Bold")
+                if (!found.IsBitmap() && found.Name().ToLower().IndexOf("bold") >= 0) {
+                    found.TakeTo(this)
+                    face = found
+                }
+            }
+            this.boldNames.Add(name)
+            this.boldObjects.Add(face)
+            return face
         }
 
         // An element or the theme has changed.

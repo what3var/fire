@@ -1,0 +1,152 @@
+// Bold text of the controls (UI.MenuItem.Heading, UI.TreeNode.Bold): drawn once, in the bold face of the font where there is one, else with the synthetic bold of the
+// renderer (Renderer.TextBold) - never the text twice one pixel apart, which blended the anti-aliased edges twice. Pictures against testing/references/bold-*.png
+// (TrueType: the synthetic FireTest font of the graphics tests, which has no bold face; the console font). `forge test packages/ui/ui.fireproj --filter BoldTextTests`
+#import "testing"
+
+// (the rows of a menu are a field of their owner while it is open)
+class BoldRows {
+    public List<UI.MenuItem> Rows
+    construct(string heading, bool bold) {
+        this.Rows = new List<UI.MenuItem>(Owns.Values)
+        var a = new UI.MenuItem("Hxo To")
+        a.IsChecked = true
+        this.Rows.Add(a)
+        var h = new UI.MenuItem(heading)
+        h.Heading = bold
+        this.Rows.Add(h)
+        var b = new UI.MenuItem("To fi")
+        b.Indent = 1
+        this.Rows.Add(b)
+    }
+}
+
+class BoldTextTests {
+
+    static UI.Root Picture(bool ttf, bool dark) {
+        UI.Root root = undefined
+        if (ttf) { root = TtfShots.Root(200, 120) } else { root = Shots.Root(200, 120) }
+        root.Dark = dark
+        return root
+    }
+
+    static undefined MenuPicture(bool ttf, bool dark, string name) {
+        var root = BoldTextTests.Picture(ttf, dark)
+        var rows = new BoldRows("Hxo fi Ax", true)
+        root.ShowMenu(rows.Rows, 10, 10)
+        Shots.Check(root, name)
+    }
+
+    static UI.TreeView Tree(UI.Root root) {
+        var tree = new UI.TreeView(10, 10, 170, 90)
+        var head = tree.AddNode(new UI.TreeNode("Hxo fi Ax", "h"))
+        head.Bold = true
+        head.Expanded = true
+        head.Add(new UI.TreeNode("To fi", "a"))
+        var plain = tree.AddNode(new UI.TreeNode("Hxo To", "p"))
+        plain.Faded = false
+        root.Add(tree)
+        return tree
+    }
+
+    [Test "picture: a menu with a bold heading, TrueType text, light and dark"]
+    undefined MenuHeadingTtf() {
+        BoldTextTests.MenuPicture(true, false, "bold-menu-heading")
+        BoldTextTests.MenuPicture(true, true, "bold-menu-heading-dark")
+    }
+
+    [Test "picture: a menu with a bold heading, console font"]
+    undefined MenuHeadingConsole() {
+        BoldTextTests.MenuPicture(false, false, "bold-menu-heading-console")
+    }
+
+    [Test "picture: a tree with a bold node, TrueType text and console font"]
+    undefined TreeBold() {
+        var root = BoldTextTests.Picture(true, false)
+        BoldTextTests.Tree(root)
+        Shots.Check(root, "bold-tree")
+        var root2 = BoldTextTests.Picture(false, false)
+        BoldTextTests.Tree(root2)
+        Shots.Check(root2, "bold-tree-console")
+    }
+
+    // The drawing calls that put `text` on the picture (Renderer.Recording: ["t", x, y, "text", colour, background, height, console font, bold]).
+    static List<string> TextCalls(UI.Root root, string text) {
+        var found = new List<string>(Owns.Values)
+        foreach (call in root.Renderer.Recording) {
+            string c = call
+            if (c.StartsWith("[\"t\"") && c.IndexOf("\"" + text + "\"") > 0) { found.Add(c) }
+        }
+        return found
+    }
+
+    [Test "the heading of a menu and a bold node of a tree are drawn once, with the bold of the renderer - never the text twice one pixel apart"]
+    undefined DrawnOnce() {
+        var root = BoldTextTests.Picture(true, false)
+        root.Renderer.Recording = new List()
+        var rows = new BoldRows("Hxo fi Ax", true)
+        root.ShowMenu(rows.Rows, 10, 10)
+        root.Draw()
+        var calls = BoldTextTests.TextCalls(root, "Hxo fi Ax")
+        Testing.Assert.AreEqual(1, calls.Count)
+        Testing.Assert.IsTrue(calls[0].EndsWith(",true]"), calls[0])
+        Testing.Assert.AreEqual(1, BoldTextTests.TextCalls(root, "To fi").Count)
+        Testing.Assert.IsFalse(BoldTextTests.TextCalls(root, "To fi")[0].EndsWith(",true]"))
+        var root2 = BoldTextTests.Picture(true, false)
+        root2.Renderer.Recording = new List()
+        BoldTextTests.Tree(root2)
+        root2.Draw()
+        var tcalls = BoldTextTests.TextCalls(root2, "Hxo fi Ax")
+        Testing.Assert.AreEqual(1, tcalls.Count)
+        Testing.Assert.IsTrue(tcalls[0].EndsWith(",true]"), tcalls[0])
+        Testing.Assert.IsFalse(BoldTextTests.TextCalls(root2, "Hxo To")[0].EndsWith(",true]"))
+        // (the bitmap font: the console font has no bold; its two copies are the renderer's affair - one call here as well)
+        var root3 = BoldTextTests.Picture(false, false)
+        root3.Renderer.Recording = new List()
+        var rows3 = new BoldRows("Hxo fi Ax", true)
+        root3.ShowMenu(rows3.Rows, 10, 10)
+        root3.Draw()
+        Testing.Assert.AreEqual(2, BoldTextTests.TextCalls(root3, "Hxo fi Ax").Count)
+    }
+
+    [Test "a menu counts the width of a bold heading: one pixel more than the same label without it; a tree the same for a bold node"]
+    undefined WidthOfBold() {
+        var root = BoldTextTests.Picture(true, false)
+        var long = "Hxo Hxo Hxo Hxo Hxo Hxo"
+        var holdA = new BoldRows(long, false)
+        var holdB = new BoldRows(long, true)
+        var rowsA = holdA.Rows
+        var rowsB = holdB.Rows
+        var a = root.ShowMenu(rowsA, 10, 10)
+        root.Draw()
+        var wa = a.ActualWidth
+        root.ClosePopup(a)
+        var b = root.ShowMenu(rowsB, 10, 10)
+        root.Draw()
+        Testing.Assert.AreEqual(wa + 1, b.ActualWidth)
+        Testing.Assert.AreEqual(b.TextWidth(root, long) + 1, b.BoldTextWidth(root, long))
+        var tree = new UI.TreeView(10, 10, 170, 90)
+        var node = tree.AddNode(new UI.TreeNode(long, "n"))
+        root.Add(tree)
+        root.Draw()
+        tree.Measure(root, 300, 300)
+        var plainWidth = tree.Cw
+        node.Bold = true
+        tree.Measure(root, 300, 300)
+        Testing.Assert.AreEqual(plainWidth + 1, tree.Cw)
+    }
+
+    [Test "a font without a bold face has none (BoldFontFor), one with it gets it and is wider in bold"]
+    undefined BoldFace() {
+        var root = BoldTextTests.Picture(true, false)
+        Testing.Assert.IsTrue(root.BoldFontFor("FireTest") == undefined)
+        Testing.Assert.IsTrue(root.BoldFontFor("") == undefined)
+        // (a font of the machine, where there is one)
+        if (Fonts.Has("DejaVu Sans Bold") && Fonts.Has("DejaVu Sans")) {
+            Testing.Assert.IsFalse(root.BoldFontFor("DejaVu Sans") == undefined)
+            var label = new UI.Label("x")
+            label.Font = "DejaVu Sans"
+            root.Add(label)
+            Testing.Assert.IsTrue(label.BoldTextWidth(root, "Desktop") > label.TextWidth(root, "Desktop"))
+        }
+    }
+}
