@@ -1926,14 +1926,27 @@ spark in fire startet den Assistenten wie der C#-spark (`MainWindow.Assistant`, 
   Verbindungsdateien folgt `FIRE_MCP_FOLDER` wie spark. `Assistant.Probe` (nur für die Tests): `FIRE_ASSISTANT_TRACE` (eine Zeile je Ereignis) und
   `FIRE_ASSISTANT_FAKE_MODEL` (kein Modell; ein Stups fragt spark per MCP nach `spark_state` und antwortet damit).
 * **Offen:** Windows und macOS ungeprüft (die Prozesse, `assistant.pid`, MSVC als Compiler des Baus; im VM-Fall endet beim Töten von forge die VM nur unter Linux mit,
-  sonst erst, wenn sie selbst merkt, dass kein spark mehr da ist; ein getötetes `forge run` lässt seinen Ordner `fire-run-*` liegen). Wie im C#-spark: der Katalog der
-  Modelle der Einrichtung (C#: `ModelCatalog`, Größe, Lizenz, Download mit SHA-256 im Assistenten der Einrichtung) - spark in fire bietet zwei Wahlen ("passend",
-  LFM3) und lädt nichts, das Modell lädt der Assistent selbst, wenn er gestupst wird; die Aufgabe "Assistent" des Installers (C#: Registry) gibt es in
-  `setup-fire.iss` nicht (der erste Start fragt). Ein Stups, bevor der Assistent den Strom der Ereignisse dieses spark hört (die erste Sekunde), geht verloren.
-* Tests: `AssistantTests` (5: Menü an - Prozess, pid, verbunden, Strg+^ und die Antwort über MCP, aus - closing, Ende, Datei weg; ein Assistent für zwei sparks mit
+  sonst erst, wenn sie selbst merkt, dass kein spark mehr da ist; ein getötetes `forge run` lässt seinen Ordner `fire-run-*` liegen); die Aufgabe "Assistent" des Installers (C#: Registry) gibt es in
+  `setup-fire.iss` nicht (der erste Start fragt). Der Download des Modells ist nur gegen einen lokalen HTTP-Server geprüft (kein echtes HTTPS, kein Spiegel);
+  der Speicher unter Windows (PowerShell) und macOS (`sysctl`) ungeprüft, SIMD unter Windows nur aus der Architektur.
+* **Katalog und Download im ersten Start** (C#: `ModelCatalog`, `ModelDownload`, `MachineInfo`): die Seite des Assistenten zeigt den Katalog aus der Quelle von
+  `ai.models` (`tools/spark/services/75_models.fire`: `ModelCatalog`, `ModelInfo`, `MachineInfo`; wie im C#-spark aus dem Quelltext gelesen) mit Größe, Lizenz,
+  dem Speicher, den es braucht, und was schon da ist (auch ein halber `.part`); gewählt ist das Modell aus `assistant.json`, sonst ein geladenes, sonst das
+  empfohlene; was der Rechner nicht trägt (Arbeitsspeicher, wie C#: kein VRAM, das Modell läuft auf dem Prozessor), ist nicht wählbar; "Kein Modell jetzt" lässt
+  es dem ersten Stups. *Finish* hängt an die Vorbereitung zwei Schritte (Jobs, `ISetupHooks` in `Prepare.fire`, `ModelSetup.fire`): den Download (ein eigenes
+  Programm `model-download.fire` neben den Verbindungsdateien über `Http.Download`: Fortschritt, Cancel, Retry setzt am `.part` fort - Range/If-Range -, drei
+  Versuche bei Netzfehlern, SHA-256 geprüft, eine falsche Datei wird gelöscht; Ordner `FIRE_MODELS`, sonst `fire/models` der Anwendungsdaten, wo der Assistent
+  sucht) und den nativen Bau des Assistenten (derselbe wie beim Start, `AssistantNative`); ein gescheiterter Bau zeigt die Meldungen von forge, *Continue anyway*
+  lässt ihn in der VM. Das Schließen des Fensters während eines Schritts fragt. Eine Seite in *Options* gibt es nicht (C# hatte keine: *Help > Setup Wizard*).
+* **Früher Stups:** der Assistent hört den Strom der Ereignisse (MCP `GET`), bevor er sich anmeldet und den spark in seine Liste nimmt
+  (`packages/assistant/20_brain.fire`); einen Stups, bevor der Assistent überhaupt eine Sitzung hat, hält spark bis zu zwei Minuten (`AssistantService.PokeDue`).
+* Tests: `AssistantTests` (6: Menü an - Prozess, pid, verbunden, Strg+^ und die Antwort über MCP, aus - closing, Ende, Datei weg; ein Assistent für zwei sparks mit
   einem zweiten spark als eigenem Prozess, der erste schließt - er bleibt, der letzte schließt - er endet; *Options > AI Tools* und der Neustart mit der Einstellung;
   der native Bau eines kleinen Programms - bauen und starten, das Binary beim nächsten Start, neu nach einer Änderung, ein gescheiterter Bau; die Pakete des
-  Schlüssels), `ServicesTests` (der erste Start schaltet ihn an), `MenuTipTests`.
+  Schlüssels; dazu `EarlyPoke`: ein Stups vor und gleich nach dem Verbinden wird gehört), `FirstStartModelTests` (5, gegen einen lokalen HTTP-Server mit einem
+  kleinen Modell: der Katalog mit erzwungenem Speicher, der Download mit Fortschritt und `assistant.json`, falsche SHA-256 - Fehler und Retry, Cancel und Fortsetzen
+  mit Range, der Bau des Assistenten - gelungen, gescheitert und *Continue anyway*), `ModelCatalogTests` (3, services), `ServicesTests` (der erste Start schaltet
+  ihn an, die Wahl des Modells), `MenuTipTests`.
 
 ### Fest eingeplant, später
 

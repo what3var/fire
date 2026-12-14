@@ -26,7 +26,12 @@ at a low priority - the status bar shows "Building the assistant as a native pro
 which is far too slow for it. From then on that binary starts at once instead of `forge run`. It is built again only when what it is made of changes: the
 script, the sources of the packages it imports (directly or through other packages) or the compiler (the key in `assistant.key`). Only without a C
 toolchain, or when the build failed (remembered in `assistant.failed` for that key, not tried again), does the assistant run in the virtual machine; the
-Output says why. `FIRE_ASSISTANT_ENGINE=vm` keeps it in the VM.
+Output says why. `FIRE_ASSISTANT_ENGINE=vm` keeps it in the VM. The first start of spark does this build as a step of its preparation (see "Or in the
+first start" below), so the assistant is ready when the first start is through.
+
+**Early events.** The assistant opens the stream of spark's events (MCP `GET`) right after the session began, before it subscribes and before it
+registers that spark; a poke spark sends before the assistant has a session at all (Ctrl+^ in the second after it was started) waits in spark until the
+assistant has connected (at most two minutes) - neither is lost.
 
 The compiler is not the Build compiler of Tools > Options when that is TinyCC: TinyCC does not optimise, and the model's engine computed 8-14 times
 slower with it (Qwen3.5 0.8B on four cores: the prompt 2.8 instead of 41 tokens a second, the answer 1.6 instead of 14) - reading the instructions at
@@ -76,6 +81,15 @@ tool `spark_state` says - the way of a question to spark and back without a mode
 * **The model only after asking.** The first poke without a model offers the one that fits the machine ([the models](models.md): Qwen3.5 0.8B, 507 MB;
   on a good machine also LFM3 1.7B, with its license shown first) and waits for "Download"; the download shows its progress, can stop and go on, and
   is checked by its SHA-256. Without a model it still gives the tips that need none (the rules below).
+* **Or in the first start.** spark's first start (and *Help > Setup Wizard*) shows the catalog of `ai.models` on the page of the assistant, as the C#
+  spark's setup wizard did: each model with its size, license and the memory it needs, the one for this machine chosen (its memory, threads and
+  AVX2/NEON - the model runs on the processor, the memory of a graphics card does not count), a model this machine does not have the memory for cannot be
+  chosen, *No model now* leaves it to the first poke. *Finish* then downloads the chosen model as a step of spark's preparation - a program of its own
+  (`forge run`, the window never waits for the network) with its progress, Cancel, Retry that goes on from the `.part` (Range), a few attempts when the
+  network goes away and the SHA-256 checked (a wrong file is removed) - into the folder the assistant reads (`FIRE_MODELS`, else `fire/models` of the
+  application data; `FIRE_MODELS_MIRROR` as for the package), and builds the assistant natively (the build of its start, below; a failure shows forge's
+  messages, *Continue anyway* leaves it in the virtual machine). The choice goes into `assistant.json` (`model`). Closing the window while it downloads
+  asks first; what came stays for the next time.
 * **Quiet.** It does not interrupt typing. It speaks when it is asked, when something went wrong (a build failed, the program threw) or at a pause -
   and a tip it gave is not given again.
 * **No history on screen.** A question gets an answer in the bubble; the chat behind it is kept (the cache makes follow-up questions cheap) but not
