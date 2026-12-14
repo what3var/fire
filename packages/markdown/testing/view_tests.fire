@@ -112,6 +112,35 @@ class ViewTests {
         Testing.Assert.IsTrue(plain.PlainText.IndexOf("[/] a task in progress") >= 0)
     }
 
+    // TaskAt: the box of a task under a point gives the line of its item in the source (also a subtask and, with TaskMarks, [/] and [#]); the text
+    // beside it and a plain item give -1.
+    [Test]
+    undefined TaskAt() {
+        var fb = new Framebuffer(420, 260)
+        var ui = MdView.Root(fb)
+        var view = new Markdown.MarkdownView(ViewTests.Todo(), 0, 0, 420, 260)
+        view.TaskMarks = true
+        ui.Add(view)
+        ui.Update()
+        var found = ""
+        var boxes = 0
+        foreach (b in view.St.Boxes) {
+            foreach (d in b.Decos) {
+                if (d.Kind != Markdown.DecoKind.CheckBox) { continue }
+                boxes = boxes + 1
+                var x = view.Ax + 1 + view.Padding + d.X + d.W / 2
+                var y = view.Ay + 1 + view.Padding - view.Vbar.Offset + b.Y + d.Y + d.H / 2
+                found = found + (boxes > 1 ? "," : "") + view.TaskAt(ui, x, y)
+                // the text of the task is not its box
+                Testing.Assert.AreEqual(-1, view.TaskAt(ui, x + 120, y))
+            }
+        }
+        Testing.Assert.AreEqual(6, boxes)
+        // (the boxes of the subtasks are laid out before the box of their task)
+        Testing.Assert.AreEqual("2,4,5,3,6,7", found)
+        Testing.Assert.AreEqual(-1, view.TaskAt(ui, 2, 2))
+    }
+
     [Test]
     undefined Dark() {
         var fb = new Framebuffer(640, 400)

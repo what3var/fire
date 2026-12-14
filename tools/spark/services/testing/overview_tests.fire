@@ -185,6 +185,33 @@ class OverviewTests {
         Testing.Assert.IsTrue(root.TrimEnd().EndsWith("[line]: <from=signal to=todos arrow=end> \"open\""), root)
     }
 
+    [Test "the lines of the own text in the document (OwnLine), the marks of a task read and set (TaskMarkOf, SetTaskMark): only the character between the brackets changes"]
+    undefined OwnLinesAndTasks() {
+        var text = "# Plan\n\n[container]: <x=0 y=0 w=300> \"todo\"\n\n- [ ] first\n\n[container]: <x=10 y=80 w=100>\ninner\n\n[/]: <>\n\n  - [/] second\n[/]: <>\n"
+        var lines = OverviewTests.Lines(text)
+        var doc = Spark.Services.OverviewParser.Parse(text)
+        var todo = doc.Container("todo")
+        Testing.Assert.AreEqual("- [ ] first\n\n  - [/] second", Spark.Services.OverviewSource.OwnText(lines, doc, todo))
+        // the own lines skip the container in it
+        Testing.Assert.AreEqual(4, Spark.Services.OverviewSource.OwnLine(lines, doc, todo, 0))
+        Testing.Assert.AreEqual(11, Spark.Services.OverviewSource.OwnLine(lines, doc, todo, 2))
+        Testing.Assert.AreEqual(-1, Spark.Services.OverviewSource.OwnLine(lines, doc, todo, 3))
+        Testing.Assert.AreEqual(-1, Spark.Services.OverviewSource.OwnLine(lines, doc, todo, -1))
+        Testing.Assert.AreEqual(0, Spark.Services.OverviewSource.OwnLine(lines, doc, undefined, 0))
+        // the marks
+        Testing.Assert.AreEqual(" ", Spark.Services.OverviewSource.TaskMarkOf("- [ ] first"))
+        Testing.Assert.AreEqual("/", Spark.Services.OverviewSource.TaskMarkOf("  - [/] second"))
+        Testing.Assert.AreEqual("#", Spark.Services.OverviewSource.TaskMarkOf("> * [#] blocked"))
+        Testing.Assert.AreEqual("X", Spark.Services.OverviewSource.TaskMarkOf("12) [X] done"))
+        Testing.Assert.AreEqual("x", Spark.Services.OverviewSource.TaskMarkOf("+ [x]"))
+        foreach (no in ["- plain", "[ ] no bullet", "-[ ] no space", "- [?] other", "- [ ]text", "1 [ ] no dot", "- [ "]) {
+            Testing.Assert.IsTrue(Spark.Services.OverviewSource.TaskMarkOf(no) == undefined, no)
+            Testing.Assert.AreEqual(no, Spark.Services.OverviewSource.SetTaskMark(no, "x"))
+        }
+        Testing.Assert.AreEqual("  - [x] second  ", Spark.Services.OverviewSource.SetTaskMark("  - [/] second  ", "x"))
+        Testing.Assert.AreEqual("1. [/] a", Spark.Services.OverviewSource.SetTaskMark("1. [ ] a", "/"))
+    }
+
     [Test "inserting: a container into a container, at the end of the overview, shapes into a sketch or a new one, removing a container"]
     undefined Inserting() {
         var lines = OverviewTests.Lines(OverviewTests.Sample())

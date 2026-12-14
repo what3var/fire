@@ -294,12 +294,19 @@ namespace SparkMarkdown {
         }
 
         public override bool OwnUndo { get { return true } }
-        // (a text field of the canvas that is open has its own steps)
-        public override bool CanUndo { get { return this.Canvas.Surface.Editing ? this.Canvas.Surface.Field.CanUndo : (this.Canvas.CanUndo || this.Code.CanUndo) } }
+        // (a text field of the canvas that is open has its own steps; when it has none - the field of a container that was just made - Undo closes it and
+        // takes back the step of the surface before it)
+        public override bool CanUndo { get { return this.Canvas.Surface.Editing ? (this.Canvas.Surface.Field.CanUndo || this.Canvas.CanUndo) : (this.Canvas.CanUndo || this.Code.CanUndo) } }
         public override bool CanRedo { get { return this.Canvas.Surface.Editing ? this.Canvas.Surface.Field.CanRedo : (this.Canvas.CanRedo || this.Code.CanRedo) } }
         public override undefined Undo() {
-            if (this.Canvas.Surface.Editing) { this.Canvas.Surface.Field.Undo() }
-            else if (this.Canvas.CanUndo) { this.Canvas.Undo() } else { this.Code.Undo() }
+            if (this.Canvas.Surface.Editing) {
+                if (this.Canvas.Surface.Field.CanUndo) {
+                    this.Canvas.Surface.Field.Undo()
+                    return
+                }
+                this.Canvas.Flush()
+            }
+            if (this.Canvas.CanUndo) { this.Canvas.Undo() } else { this.Code.Undo() }
         }
         public override undefined Redo() {
             if (this.Canvas.Surface.Editing) { this.Canvas.Surface.Field.Redo() }
@@ -334,7 +341,6 @@ namespace SparkMarkdown {
                 else { return false }
                 return true
             }
-            if (command == "togglePreview") { return this.TogglePreview() }
             if (this.Mode == 3) { return command == "delete" && this.Canvas.Surface.DeleteSelection() }
             if (command == "cut") { this.Code.Cut() }
             else if (command == "copy") { this.Code.Copy() }
