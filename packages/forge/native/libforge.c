@@ -4303,7 +4303,8 @@ typedef struct FcInterpolationPart { bool isExpression; const char* text; FcExpr
 typedef struct { FcExpr h; FcList* parts; } FcInterpolatedStringExpr;
 typedef struct { FcExpr h; FcExpr* value; } FcThrowExpr;
 typedef struct { FcExpr h; FcUnaryOp op; FcExpr* operand; } FcUnaryExpr;
-typedef struct { FcExpr h; FcBinaryOp op; FcExpr* left; FcExpr* right; bool floatPower; } FcBinaryExpr;
+/* caseTest: the `==` (or `!=`) of a case of a switch with its value - a case of another kind never matches (it is no undefined, OP_EqCase) */
+typedef struct { FcExpr h; FcBinaryOp op; FcExpr* left; FcExpr* right; bool floatPower; bool caseTest; } FcBinaryExpr;
 typedef struct { FcExpr h; FcExpr* lambda; FcExpr* target; } FcRebindExpr;
 typedef struct { FcExpr h; FcExpr* condition; FcExpr* then; FcExpr* otherwise; } FcConditionalExpr;
 typedef struct { FcExpr h; FcExpr* operand; const char* targetUnitName; bool relabel; } FcUnitCoerceExpr;
@@ -7116,6 +7117,7 @@ static FcStmt* ParseSwitchStmt(FcParser* p) {
             valueExpr = ParseSwitchCaseValue(p);
             if (op == BOP_Eq) LA(p, equalValues, valueExpr);
             test = mkBinary(p, line, op, mkIdent(p, line, tempName), valueExpr);
+            ((FcBinaryExpr*)test)->caseTest = op == BOP_Eq || op == BOP_NotEq;
             condition = condition == NULL ? test : mkBinary(p, line, BOP_Or, condition, test);
         } while (Match(p, TT_Comma));
         Expect(p, TT_Colon, "Expected ':' after the case condition");
@@ -14727,6 +14729,7 @@ static bool fcBuiltinHas(FcVK kind, bool isEnum, const char* name) {
 #define TC_CatchCode "TC040"
 #define TC_ImplementationCode "TC041"
 #define TC_PatternVarCode "TC042"
+#define TC_NeverEqualCode "TC043"
 #define TC_ExceptionInterfaceCode "TC049"
 #define TC_ReadonlyWriteCode "E4052"
 #define TC_ArrayKeepsCode "E4088"
@@ -14862,7 +14865,8 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
     if (t->source < t->reportFrom) return;
     warningAlways = streq0(code, TC_UnitLossCode) || streq0(code, TC_AssignInConditionCode) || streq0(code, TC_SwitchMissingCode) || streq0(code, TC_SetterClaimCode)
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
-        || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode);
+        || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
+        || streq0(code, TC_NeverEqualCode);
     d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, NULL, 0);
     fcListAdd(TC_, t->diagnostics, d);
 }
@@ -17703,7 +17707,8 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
         ReportError(t, TC_KindCode, TF(t, "'*' needs a pointer, not a value of type '%s': the dereference always fails at run time", S_(t, operand)), u->h.line);
     if (u->op == UOP_LogicalNot) CheckLogicalOperand(t, operand, "!", u->h.line);
     switch (u->op) {
-        case UOP_Negate: return operand->kind == STK_Int || operand->kind == STK_Float ? operand : operand->kind == STK_Word ? ST_WORD : ST_DYNAMIC;
+        /* (a char is its code: -c and ~c are ints) */
+        case UOP_Negate: return operand->kind == STK_Int || operand->kind == STK_Float ? operand : operand->kind == STK_Word ? ST_WORD : operand->kind == STK_Char ? ST_INT : ST_DYNAMIC;
         case UOP_LogicalNot: return ST_BOOL;
         case UOP_BitNot:
             /* ~ of a flag enum is a value of that enum (as at run time); of a plain enum an int */
@@ -17827,6 +17832,61 @@ static void CheckBuiltinOperands(FcTC* t, FcBinaryExpr* b, const FcST* left, con
         ReportOperator(t, TF(t, "The built-in operator '%s' takes no %s (%s)", symbol, (l == OPC_Thing ? left : right)->kind == STK_Array ? "array" : "lambda", pair), b->h.line);
     else ReportOperator(t, TF(t, "The built-in operator '%s' takes no float (%s) - it takes int, word and char ('x!int' rounds a float)", symbol, pair), b->h.line);
 }
+/* ---- `==`/`!=` of two kinds that are never equal (SPEC 5.4.3; DECISIONS Nachtrag 14.12.2026 (5)) ----
+ * A number (int, float, word, char, an enum value), a bool, a string, an array and a lambda are five kinds: two values of two of them are never equal,
+ * and the run time makes `undefined` of their `==` and `!=` (fire_rt.h fire_neverEqual) - TC043, a warning in lax and strict mode. The result is then a
+ * 'bool' that may be undefined. The case of a switch (caseTest) never matches there instead (no undefined): the same warning in its words. `any`,
+ * `undefined`, an object (its class decides), a type parameter: not judged. 0: none of the five. */
+static int EqualityKind(const FcST* s) {
+    if (s->typeParam != NULL) return 0;
+    switch (s->kind) {
+        case STK_Int: case STK_Word: case STK_Char: case STK_Enum: case STK_Float: return 1;
+        case STK_Bool: return TC_BOOL_IS_NUMBER ? 1 : 2;
+        case STK_String: return 3;
+        case STK_Array: return 4;
+        case STK_Lambda: return 5;
+        default: return 0;
+    }
+}
+static const char* EqualityKindText(int k) { return k == 1 ? "a number" : k == 2 ? "a bool" : k == 3 ? "a string" : k == 4 ? "an array" : "a lambda"; }
+static bool CheckNeverEqual(FcTC* t, FcBinaryExpr* b, const FcST* left, const FcST* right) {
+    int l = EqualityKind(left), r = EqualityKind(right), lo, hi;
+    const char* hint = "";
+    if (l == 0 || r == 0 || l == r) return false;
+    lo = l < r ? l : r; hi = l < r ? r : l;
+    if (lo == 1 && hi == 3)
+        hint = (left->kind == STK_Char || right->kind == STK_Char) ? " - a char is its code: compare it with a char ('a'), or its text ('c.ToString()') with the string"
+            : " - compare the text ('\"\" + n == s') or the numbers";
+    else if (lo == 1 && hi == 2) hint = TF(t, " - '%s!int' is its number (true is 1, false 0)", OperandText(l == 2 ? b->left : b->right));
+    if (b->caseTest)
+        Report(t, TC_NeverEqualCode, TF(t, "The case never matches: the switch is over '%s', the case is '%s' - %s and %s are never equal",
+            S_(t, left), S_(t, right), EqualityKindText(l), EqualityKindText(r)), b->h.line);
+    else
+        Report(t, TC_NeverEqualCode, TF(t, "'%s' %s '%s' is undefined at run time, not %s: %s and %s are never equal%s", S_(t, left), b->op == BOP_Eq ? "==" : "!=",
+            S_(t, right), b->op == BOP_Eq ? "false" : "true", EqualityKindText(l), EqualityKindText(r), hint), b->h.line);
+    return true;
+}
+/* An operand of `&&`/`||` (SPEC 5.4.3): a type the checker knows that is no bool is TC002, in lax mode too (the run time takes only a bool there); a
+ * value whose type is not known (`any`) is what a single method says of an `any` argument - lax a warning, strict an error (TC001). */
+static void CheckLogicalOperandOf(FcTC* t, FcBinaryExpr* b, const FcST* operand, FcExpr* expr, const FcST* other, bool leftSide) {
+    const char* op = b->op == BOP_And ? "&&" : "||";
+    const char* name = OperandText(expr);
+    const char* hint;
+    const char* pair;
+    if (operand->kind == STK_Bool || operand->typeParam != NULL) return;
+    if (operand->kind == STK_Dynamic) {
+        if (IsDynamicValue(operand)) CheckDynamicAssignable(t, operand, ST_BOOL, expr->line, TF(t, "an operand of '%s'", op), TC_AssignCode, expr);
+        return;
+    }
+    switch (operand->kind) {
+        case STK_Int: case STK_Float: case STK_Word: case STK_Char: case STK_Enum: hint = TF(t, " - write '%s != 0'", name); break;
+        case STK_String: hint = TF(t, " - write '%s != \"\"'", name); break;
+        case STK_Undefined: hint = ""; break;
+        default: hint = TF(t, " - write '%s != undefined'", name); break;
+    }
+    pair = leftSide ? TF(t, "'%s' %s '%s'", S_(t, operand), op, S_(t, other)) : TF(t, "'%s' %s '%s'", S_(t, other), op, S_(t, operand));
+    ReportOperator(t, TF(t, "The built-in operator '%s' takes only bools (%s)%s", op, pair, hint), b->h.line);
+}
 static const FcST* IndexOperator(FcTC* t, const FcST* target, const char* name, int argc, const FcST* index, const FcST* value, FcExpr* indexExpr, int line);
 /* a char as the number it is in arithmetic (its code: an int without a unit) */
 static const FcST* CharAsNumber(FcTC* t, const FcST* s) { return s->kind == STK_Char || (TC_BOOL_IS_NUMBER && s->kind == STK_Bool) ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : s; }
@@ -17842,6 +17902,8 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
         if (left->kind == STK_Class && left->cls) CheckOperatorText(t, left, TF(t, "operator%s", symbol), 1, right, b->h.line);
         if ((overloaded = InferClassOperator(t, b->op, symbol, left, right, b->right, b->h.line)) != NULL) return overloaded;
         CheckBuiltinOperands(t, b, left, right);
+        if ((b->op == BOP_Eq || b->op == BOP_NotEq) && CheckNeverEqual(t, b, left, right))
+            return b->caseTest ? ST_BOOL : stWithNull(TC_, ST_BOOL, NUL_MayBeUndefined);
     }
     if (b->op == BOP_Coalesce) {
         /* `a ?? b`: the common type of both; defined when a is or b is */
@@ -17850,9 +17912,8 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
         return stWithNull(TC_, Join(t, both, (FcExpr*)b), left->nul == NUL_Defined ? NUL_Defined : right->nul);
     }
     if (b->op == BOP_And || b->op == BOP_Or) {
-        const char* op = b->op == BOP_And ? "&&" : "||";
-        CheckLogicalOperand(t, left, op, b->h.line);
-        CheckLogicalOperand(t, right, op, b->h.line);
+        CheckLogicalOperandOf(t, b, left, b->left, right, true);
+        CheckLogicalOperandOf(t, b, right, b->right, left, false);
     }
     type = InferBinaryType(t, b, left, right);
     if (type->kind == STK_Int && (left->wide | right->wide) != 0) { FcST* r = stCopy(TC_, type); r->wide = left->wide > right->wide ? left->wide : right->wide; type = r; }
@@ -22791,6 +22852,7 @@ FIRE_OP(TookResult, 168, "")
 FIRE_OP(ReplaceOld, 169, "1")
 FIRE_OP(MethodRef, 170, "2")
 FIRE_OP(MethodTarget, 171, "21")
+FIRE_OP(EqCase, 172, "")
 /* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
 #undef FIRE_OP
     OP__COUNT
@@ -27316,8 +27378,8 @@ static void CompileBinary(FcComp* cm, FcBinaryExpr* b) {
         case BOP_ShiftLeft: op = OP_ShiftLeft; break;
         case BOP_ShiftRight: op = OP_ShiftRight; break;
         case BOP_ShiftRightLogical: op = OP_ShiftRightLogical; break;
-        case BOP_Eq: op = OP_Eq; break;
-        case BOP_NotEq: op = OP_NotEq; break;
+        case BOP_Eq: op = b->caseTest ? OP_EqCase : OP_Eq; break;
+        case BOP_NotEq: if (b->caseTest) { E_op(cm, OP_EqCase); op = OP_LogicalNot; } else op = OP_NotEq; break;
         case BOP_Lt: op = OP_Lt; break;
         case BOP_LtEq: op = OP_LtEq; break;
         case BOP_Gt: op = OP_Gt; break;
@@ -30617,6 +30679,7 @@ FIRE_OP(TookResult, 168, "")
 FIRE_OP(ReplaceOld, 169, "1")
 FIRE_OP(MethodRef, 170, "2")
 FIRE_OP(MethodTarget, 171, "21")
+FIRE_OP(EqCase, 172, "")
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return NULL;
@@ -30800,6 +30863,7 @@ FIRE_OP(TookResult, 168, "")
 FIRE_OP(ReplaceOld, 169, "1")
 FIRE_OP(MethodRef, 170, "2")
 FIRE_OP(MethodTarget, 171, "21")
+FIRE_OP(EqCase, 172, "")
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return "?";
@@ -32082,7 +32146,7 @@ static const char* OperatorFallback(const char* m) {
     static const char* const t[][2] = {
         {"operator+", "addR(a, b, list)"}, {"operator-", "sub(a, b)"}, {"operator*", "mul(a, b)"}, {"operator/", "divide(a, b)"}, {"operator%", "modulo(a, b)"},
         {"operator^", "power(a, b)"}, {"operator&", "bitAnd(a, b)"}, {"operator|", "bitOr(a, b)"}, {"operator#", "bitXor(a, b)"}, {"operator<<", "shl(a, b)"}, {"operator>>", "shr(a, b)"}, {"operator>>>", "ushr(a, b)"},
-        {"operator==", "Bool(opEq(a, b))"}, {"operator!=", "Bool(!opEq(a, b))"}, {"operator<", "Bool(lt(a, b))"}, {"operator<=", "Bool(le(a, b))"},
+        {"operator==", "opEqV(a, b)"}, {"operator!=", "opNeV(a, b)"}, {"operator<", "Bool(lt(a, b))"}, {"operator<=", "Bool(le(a, b))"},
         {"operator>", "Bool(gt(a, b))"}, {"operator>=", "Bool(ge(a, b))"},
     };
     size_t i;
@@ -37975,7 +38039,7 @@ static bool SelfNeutralHere(int op, const int* types, int depth) {
         case OP_Jump: case OP_EnterScope: case OP_JumpIfFalse: case OP_JumpIfFalsePeek: case OP_JumpIfTruePeek: return true;
         case OP_Neg: case OP_LogicalNot: case OP_CheckUnit: return fgPlainAt(types, depth - 1);
         case OP_Add: case OP_Sub: case OP_Mul: case OP_Div: case OP_Mod: case OP_BitAnd:
-        case OP_Eq: case OP_NotEq: case OP_Lt: case OP_LtEq: case OP_Gt: case OP_GtEq:
+        case OP_Eq: case OP_NotEq: case OP_EqCase: case OP_Lt: case OP_LtEq: case OP_Gt: case OP_GtEq:
         case OP_JumpIfNotLt: case OP_JumpIfNotLtEq: case OP_JumpIfNotGt: case OP_JumpIfNotGtEq: case OP_JumpIfNotEq: case OP_JumpIfNotNotEq:
             return fgPlainAt(types, depth - 1) && fgPlainAt(types, depth - 2);
         case OP_ArrayGet: return fgArrayAt(types, depth - 2) && fgPlainAt(types, depth - 1);
@@ -37996,7 +38060,7 @@ static bool AliasAware(int op) {
         case OP_StoreGlobal: case OP_StoreGlobalPop: case OP_GetField: case OP_SetField: case OP_SetFieldClaim: case OP_SetFieldOnThis: case OP_GetStaticField:
         case OP_CallMethod: case OP_CallStaticMethod: case OP_CallNative: case OP_NewObject: case OP_CallProtoWithThis: case OP_ClaimToScope: case OP_ReleaseTemps:
         case OP_CopyArgs: case OP_CheckUnit: case OP_GuardTop: case OP_Add: case OP_Sub: case OP_Mul: case OP_Div: case OP_Mod: case OP_Neg: case OP_LogicalNot:
-        case OP_Eq: case OP_NotEq: case OP_Lt: case OP_LtEq: case OP_Gt: case OP_GtEq: case OP_Return: return true;
+        case OP_Eq: case OP_NotEq: case OP_EqCase: case OP_Lt: case OP_LtEq: case OP_Gt: case OP_GtEq: case OP_Return: return true;
         default: return false;
     }
 }
@@ -38023,7 +38087,7 @@ static bool GuardTopProven(const FgFlow* st, const FgInstr* ins) {
 static bool ScalarAware(int op) {
     switch (op) {
         case OP_LoadConst: case OP_LoadLocal: case OP_StoreLocal: case OP_StoreLocalPop: case OP_DeclareLocal: case OP_Add: case OP_Sub: case OP_Mul: case OP_Mod:
-        case OP_Lt: case OP_LtEq: case OP_Gt: case OP_GtEq: case OP_Eq: case OP_NotEq: case OP_JumpIfFalse: case OP_JumpIfNotLt: case OP_JumpIfNotLtEq: case OP_JumpIfNotGt:
+        case OP_Lt: case OP_LtEq: case OP_Gt: case OP_GtEq: case OP_Eq: case OP_NotEq: case OP_EqCase: case OP_JumpIfFalse: case OP_JumpIfNotLt: case OP_JumpIfNotLtEq: case OP_JumpIfNotGt:
         case OP_JumpIfNotGtEq: case OP_JumpIfNotEq: case OP_JumpIfNotNotEq: case OP_Pop: case OP_ReleaseTemps: case OP_EnterScope: case OP_ExitScope: case OP_ClaimToScope:
         case OP_ArithLocalConstPop: case OP_BitAnd: case OP_BitOr: case OP_BitXor: case OP_ShiftLeft: case OP_ShiftRight: case OP_ShiftRightLogical: case OP_ConvertWidth:
         case OP_ArrayGet: case OP_Div: case OP_Neg: case OP_LogicalNot: case OP_CheckUnit: case OP_Dup: case OP_StepAdd: case OP_StepSub: case OP_Trust: case OP_Power:
@@ -45298,8 +45362,31 @@ static FgStep xCompare(FgSC* x, const char* fnName, bool negate, const char* opM
         Check(); d--; SetR(d - 1, !boolResult); return Next();
     }
     ca = SR(d - 2); cb = SR(d - 1);
+    if (streq0(fnName, "opEqV") || streq0(fnName, "opNeV")) {
+        /* (`==`, `!=`: a bool, or undefined for two kinds that are never equal - SPEC 5.4.3; nothing is thrown) */
+        const char* t = T(d - 2);
+        E("%s = %s(%s, %s);", t, fnName, ca, cb);
+        d--; SetR(d - 1, false); return Next();
+    }
     { const char* t = T(d - 2); E("%s = Bool(%s%s(%s, %s));", t, negate ? "!" : "", fnName, ca, cb); }
     xCheckIf(x, negate ? "true" : fcFmt(g->c, "%s.i == 0", S(d - 2))); d--; SetR(d - 1, false); return Next();
+}
+/* EqCase: the `==` of a case of a switch with its value - a bool; a value of another kind does not match (no undefined). An object on the left: its
+ * operator==, as the VM calls it (the wrapper's own fallback would be the undefined of `==`). */
+static bool xTypedCompare(FgSC* x, const char* op);
+static FgStep xCaseCompare(FgSC* x) {
+    const char* ca;
+    const char* cb;
+    const char* t;
+    Need(2);
+    if (xTypedCompare(x, "==")) return Next();
+    ca = SR(d - 2); cb = SR(d - 1); t = T(d - 2);
+    if (xLeftMayOverload(x, "operator==", d - 2) && UseOperator(g, "operator==")) {
+        E("%s = %s.kind == K_Class ? %s(%s, %s, &%s) : Bool(opEq(%s, %s));", t, ca, OperatorWrapper(g, "operator=="), ca, cb, OwnerList(), ca, cb);
+        Check(); d--; SetR(d - 1, true); return Next();
+    }
+    E("%s = Bool(opEq(%s, %s));", t, ca, cb);
+    d--; SetR(d - 1, false); return Next();
 }
 static FgStep xJumpIfNot(FgSC* x, const char* fnName, bool negate, const char* opMethod) {
     Need(2);
@@ -45564,7 +45651,7 @@ static bool xMathIntrinsic(FgSC* x, const char* method, int argc) {
     return true;
 }
 static const char* fgGenericCompare(const char* op) {
-    return streq0(op, "<") ? "lt" : streq0(op, "<=") ? "le" : streq0(op, ">") ? "gt" : streq0(op, ">=") ? "ge" : streq0(op, "==") ? "opEq" : "!opEq";
+    return streq0(op, "<") ? "lt" : streq0(op, "<=") ? "le" : streq0(op, ">") ? "gt" : streq0(op, ">=") ? "ge" : streq0(op, "==") ? "opEqC" : "opNeC";
 }
 /* A comparison of two ints of the program without a unit in C on FireInt; NULL when the operands are not such ints. */
 static bool xMaybeNarrow(FgSC* x, int k) { return BaseKindOfType(Ty(k)) == KindInt && (Ty(k) & TypeNone) == 0 && (Ty(k) & (NarrowBit | CutBit)) != 0; }
@@ -46040,8 +46127,9 @@ static FgStep StepCore2(FgSC* x) {
             if (SlotScalars() && IsScalar(d - 1) && NarrowInt(d - 1)) { const char* nx = SN(d - 1); SetScalar(d - 1, Ty(d - 1), fcFmt(g->c, "(FireInt)~%s", nx)); return Next(); }
             if (SlotScalars() && IsScalar(d - 1) && K(d - 1) == KindWord) { const char* wx = SW(d - 1); SetScalar(d - 1, Ty(d - 1), fcFmt(g->c, "(FireWord)~%s", wx)); return Next(); }
             return xUnary(x, "bitNot");
-        case OP_Eq: Need(2); return xTypedCompare(x, "==") ? Next() : xCompare(x, "opEq", false, "operator==");
-        case OP_NotEq: Need(2); return xTypedCompare(x, "!=") ? Next() : xCompare(x, "opEq", true, "operator!=");
+        case OP_Eq: Need(2); return xTypedCompare(x, "==") ? Next() : xCompare(x, "opEqV", false, "operator==");
+        case OP_NotEq: Need(2); return xTypedCompare(x, "!=") ? Next() : xCompare(x, "opNeV", false, "operator!=");
+        case OP_EqCase: return xCaseCompare(x);
         case OP_Lt: Need(2); return xTypedCompare(x, "<") ? Next() : xCompare(x, "lt", false, "operator<");
         case OP_LtEq: Need(2); return xTypedCompare(x, "<=") ? Next() : xCompare(x, "le", false, "operator<=");
         case OP_Gt: Need(2); return xTypedCompare(x, ">") ? Next() : xCompare(x, "gt", false, "operator>");
@@ -46091,8 +46179,8 @@ static FgStep StepCore2(FgSC* x) {
         case OP_JumpIfNotLtEq: return xJumpCompare(x, "<=", "le", false, "operator<=");
         case OP_JumpIfNotGt: return xJumpCompare(x, ">", "gt", false, "operator>");
         case OP_JumpIfNotGtEq: return xJumpCompare(x, ">=", "ge", false, "operator>=");
-        case OP_JumpIfNotEq: return xJumpCompare(x, "==", "opEq", false, "operator==");
-        case OP_JumpIfNotNotEq: return xJumpCompare(x, "!=", "opEq", true, "operator!=");
+        case OP_JumpIfNotEq: return xJumpCompare(x, "==", "opEqC", false, "operator==");
+        case OP_JumpIfNotNotEq: return xJumpCompare(x, "!=", "opNeC", false, "operator!=");
         case OP_EnterScope: {
             int parentId = st->scopes[st->scopeCount - 1].id;
             if (g->usesTakeUpwards) { fgISetAdd(g->c, f->needsList, ins->addr); fgISetAdd(g->c, f->needsList, parentId); }
@@ -82747,6 +82835,7 @@ FIRE_OP(TookResult, 168, "")
 FIRE_OP(ReplaceOld, 169, "1")
 FIRE_OP(MethodRef, 170, "2")
 FIRE_OP(MethodTarget, 171, "21")
+FIRE_OP(EqCase, 172, "")
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -82927,6 +83016,7 @@ FIRE_OP(TookResult, 168, "")
 FIRE_OP(ReplaceOld, 169, "1")
 FIRE_OP(MethodRef, 170, "2")
 FIRE_OP(MethodTarget, 171, "21")
+FIRE_OP(EqCase, 172, "")
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -85155,6 +85245,7 @@ FIRE_OP(TookResult, 168, "")
 FIRE_OP(ReplaceOld, 169, "1")
 FIRE_OP(MethodRef, 170, "2")
 FIRE_OP(MethodTarget, 171, "21")
+FIRE_OP(EqCase, 172, "")
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/commands.c) ---- */
 #undef FIRE_OP
 };
