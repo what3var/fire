@@ -402,7 +402,9 @@ class UI.ResourceDictionary  [12_style.fire]
   method private Merge(any other) : undefined
 @Markup "-"
 class UI.Element  [20_elements.fire]
+  @Default 0
   field public Left : defined int
+  @Default 0
   field public Top : defined int
   field public Width : defined int
   field public Height : defined int
@@ -427,6 +429,7 @@ class UI.Element  [20_elements.fire]
   field private anchorRefW : defined int
   field private anchorRefH : defined int
   field private placedAbsolutely : bool
+  @Default 0
   field public ZIndex : defined int
   field public Visible : bool
   field public Enabled : bool
@@ -530,6 +533,7 @@ class UI.Element  [20_elements.fire]
   method public PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) : bool
   method public Focusable() : bool
   prop public HasFocus : bool
+  @Default "Top, Left"
   prop public Anchor : UI.Anchor
   method private FreezePlace() : undefined
   method public AnchorFrom(defined int w, defined int h) : undefined
