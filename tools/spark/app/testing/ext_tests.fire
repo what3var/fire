@@ -112,7 +112,7 @@ class ExtTests {
         I18n.Culture = "en"
     }
 
-    [Test "the help (Help > Documentation, F1 - the command of spark.markdown): docs/README.md in the preview; a link to another page follows in the same tab, back and forward"]
+    [Test "the help (Help > Documentation, Ctrl+F1 - the command of spark.markdown): docs/README.md in the preview; a link to another page follows in the same tab, back and forward"]
     undefined Help() {
         var w = Ext.Window("exthelp")
         Testing.Assert.IsTrue(w.RunExtensionCommand("markdown.help"))
