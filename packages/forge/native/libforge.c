@@ -298,6 +298,7 @@ struct FcCtx {
     void (*directiveHook)(struct FcCtx* c, void* state, const char* name, FcList* args, int line, FcList* importNamespaces);
     int programWordWidth;   /* TypeChecker.ProgramWordWidth of the target (0: 64; the generator, Phase D 1, sets it) */
     void* directiveState;
+    int directiveLine;      /* the line of the directive the hook gets, in the text after the preprocessor (fcDiagAt; the line of an `#include`d file is mapped) */
     /* the ResourceTable of `new Resource("path")` (Preprocessor.ResolveResources): the full paths, a resource's id is its index; NULL: none */
     FcList* resourcePaths;
     FcList* resourceNames;   /* the names as written (ResourceEntry.Name), parallel to resourcePaths */
@@ -3466,7 +3467,7 @@ static void fcProcessInner(FcPreprocessor* pp, const uint16_t* source, int lengt
                 FcList* args = fcParseDirectiveArgs(c, argument, def->name, def->paramCount, lineNo + 1);
                 int before = out->len;
                 if (strcmp(def->name, "include") == 0) fcIncludeHandler(pp, basePath, args, lineNo + 1, out);
-                else if (c->directiveHook) c->directiveHook(c, c->directiveState, def->name, args, lineNo + 1, pp->importNamespaces);
+                else if (c->directiveHook) { c->directiveLine = pp->mapCount + 1; c->directiveHook(c, c->directiveState, def->name, args, lineNo + 1, pp->importNamespaces); }
                 if (out->len > before) { if (!fcU16EndsWithNewline(out, before)) fcPreLine(pp, out, lineNo + 1); }
                 else fcPreLine(pp, out, lineNo + 1);
             }
@@ -28881,6 +28882,7 @@ typedef struct FcPkgImport {
     const void* overlayNative;    /* (an overlay) its natives as the manifest of a package has them (FgPkgNativeM*) */
     const char* overlayBuildDir;  /* (an overlay) InstalledPackage.BuildDirectory: <project>/obj/native */
     const char* overlayFile;      /* (an overlay) InstalledPackage.DescriptionFile: the project file */
+    FcList* drivers;              /* "drivers": the classes of the device framework it offers (fc8; NULL: none) - the warning E6004, driverwarn.c */
 } FcPkgImport;
 
 typedef struct FcStore { const char* root; FcList* imports; bool loaded; } FcStore;
@@ -28952,6 +28954,11 @@ static void fcStoreLoadCore(FcCtx* c, FcStore* store) {
             pi->returns = fcListNew(c);
             pi->hosts = fcListNew(c);
             pi->capabilities = fcListNew(c);
+            v = fcJsonGet(im, "drivers");
+            if (v && v->kind == FJ_ARR && v->items->count > 0) {
+                pi->drivers = fcListNew(c);
+                for (f = 0; f < v->items->count; f++) if (((FcJson*)v->items->items[f])->kind == FJ_STR) fcListAdd(c, pi->drivers, (void*)((FcJson*)v->items->items[f])->s);
+            }
             pi->packageName = fcJsonStr(manifest, "name");
             pi->packageVersion = fcJsonStr(manifest, "version");
             v = fcJsonGet(im, "native");
@@ -29006,7 +29013,13 @@ typedef struct FcLinker {
     int directiveIntWidth, directiveFloatWidth;   /* FC_NULL_INT: none */
     int executionMode;          /* AssemblyInfo.ExecutionMode: 0 Debug, 1 Release, 2 Performance */
     FcAsmInfo asmInfo;          /* the rest of AssemblyInfo (the subsystem, the version info, the icon) */
+    bool ownSource;             /* a source of the program itself is being preprocessed: its `#import`s of packages are noted (driverwarn.c) */
+    FcList* driverImports;      /* those `#import`s (FcDriverImport*, driverwarn.c; NULL: none yet) */
 } FcLinker;
+/* (driverwarn.c: the warning E6004) */
+static void fcDriverNoteImport(FcLinker* L, const char* name);
+static void fcDriverOwnSource(FcLinker* L, FcProcessed* p);
+static void fcDriverCheck(FcCtx* c, FcLinker* L, FcList* processed, FcList* program, FcResolveResult* resolved);
 
 /* ImportedPreludes.ParseImportName */
 static const char* fcParseImportName(FcLinker* L, const char* name) {
@@ -29086,6 +29099,7 @@ static void fcLinkerDirective(FcCtx* c, void* state, const char* name, FcList* a
         keys = fcListNew(c);
         fcWithDependencies(L, fcParseImportName(L, arg->stringValue), fcDictNew(c, FC_KEY_STR), keys);
         for (i = 0; i < keys->count; i++) fcSetAdd(&L->nativeImports, keys->items[i]);
+        fcDriverNoteImport(L, arg->stringValue);
         /* ProjectLibraries.PackageNamespaceOf */
         pi = fcStoreFindImport(c, &L->store, arg->stringValue);
         if (pi && !pi->standard && pi->prelude && pi->prelude[0] && !fcListHasStr(importNamespaces, pi->name)) fcListAdd(c, importNamespaces, (void*)pi->name);
@@ -29519,7 +29533,10 @@ FIRE_NATIVE(37, "__SbCall", 0)
     fe->userText = src;
     fe->userLength = len;
     fe->linker = L;
+    L->ownSource = true;
     p = fcPreprocess(c, src, len, folder);
+    L->ownSource = false;
+    fcDriverOwnSource(L, p);
     p->name = fcStr(c, fcBaseName(path));
     fcListAdd(c, processed, p);
     firstUserSource += fcInsertPreludes(L, processed);
@@ -29538,6 +29555,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);
     fcTypeCheckRun(c, fe->program, fe->resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, fe->resolved, &L->store);
+    fcDriverCheck(c, L, processed, fe->program, fe->resolved);
     return fe;
 }
 
@@ -29861,6 +29879,172 @@ static FcLinked* fcLinkFileFe(FcCtx* c, const char* path, const char* preludePat
     return linked;
 }
 /* ---- (native/forge/linker.c ends: native/forge/forge.c) ---- */
+/* ---- native/forge/driverwarn.c ---- */
+/* native/forge/driverwarn.c - the warning E6004: a program imports a package with device drivers and adds none of them (docs/devices/README.md
+ * "Drivers in packages", docs/tools/errors.md, DECISIONS "Nachtrag 14.12.2026 (7)").
+ *
+ * A library lists the drivers it offers in its project (`"drivers": ["UsbDriver"]`, the import's `drivers` in package.json; the store reads them,
+ * linker.c fcStoreLoadCore). Importing it registers nothing: the program calls `DeviceManager.AddDriver(new UsbDriver())`. A program that imports such a
+ * package and makes none of its drivers gets a warning at the `#import` line - lax and strict alike, the build goes on.
+ *
+ * The rule (static, over the whole linked program): the package is "used" when somewhere in the program - its own files, the libraries of the project, the
+ * other packages it imports, but not the driver package itself - a `new C(...)` makes a class C of the package or a class derived from one. That holds for
+ * `AddDriver(new UsbDriver())`, for a driver kept in a variable or a field and added later, for a subclass of the driver, for a library that adds the driver
+ * for the program - and for a program that uses the package directly, without the device framework (`new Gpio.Pin("sim", 1)`, `new I2c.Bus("sim")`: those
+ * need no driver), also through a static member of such a class (`Gpio.Board.Chips()`, written with the class's name). A driver obtained otherwise
+ * (`Reflect.New`, a native) is not seen: the warning stays (it is only a warning; there is no switch to silence it).
+ *
+ * Only for programs (a single file, a project of type app/console/gui), not for a library project (it may import the package for its types and leave the
+ * registration to the program); only the `#import`s of the program's own files count - a package imported by a library or by another package (`requires`)
+ * is not the program's choice. One warning per package, at its first `#import`. */
+
+typedef struct FcDriverImport { const char* name; int line; FcProcessed* source; } FcDriverImport;
+
+/* (linker.c, linkplan.c, serve_diag.c: the `#import` of a package by a source of the program itself) */
+static void fcDriverNoteImport(FcLinker* L, const char* name) {
+    FcDriverImport* d;
+    if (!L->ownSource || !name) return;
+    if (!L->driverImports) L->driverImports = fcListNew(L->c);
+    d = (FcDriverImport*)fcAlloc(L->c, sizeof *d);
+    d->name = name;
+    d->line = L->c->directiveLine;
+    fcListAdd(L->c, L->driverImports, d);
+}
+/* after a source of the program is preprocessed: the imports just noted are of it */
+static void fcDriverOwnSource(FcLinker* L, FcProcessed* p) {
+    int i;
+    if (!L->driverImports) return;
+    for (i = 0; i < L->driverImports->count; i++) {
+        FcDriverImport* d = (FcDriverImport*)L->driverImports->items[i];
+        if (!d->source) d->source = p;
+    }
+}
+
+typedef struct FcDriverScan { FcCtx* c; FcResolveResult* r; const char* module; FcList* made; FcList* madeModules; } FcDriverScan;
+static bool fcDriverKnown(void* self, const char* name) { return fcDictHas(((FcResolveResult*)self)->classes, name); }
+/* the dotted name an expression spells (`Gpio.Board`: a member of an identifier), NULL: none */
+static const char* fcDriverDotted(FcCtx* c, const FcExpr* e) {
+    const char* left;
+    if (e->kind == EK_IdentifierExpr) return ((const FcIdentifierExpr*)e)->name;
+    if (e->kind != EK_MemberExpr || !((const FcMemberExpr*)e)->target) return NULL;
+    left = fcDriverDotted(c, ((const FcMemberExpr*)e)->target);
+    return left ? fcFmt(c, "%s.%s", left, ((const FcMemberExpr*)e)->name) : NULL;
+}
+static void fcDriverVisit(void* self, FcNodeTag tag, void* node) {
+    FcDriverScan* s = (FcDriverScan*)self;
+    FcKnown known;
+    const FcNewExpr* n;
+    const char* name;
+    if (tag != FN_EXPR) return;
+    if (((FcExpr*)node)->kind == EK_MemberExpr && ((FcMemberExpr*)node)->target) {
+        /* a static member of a class of the package (`Gpio.Board.Chips()`): the program uses the package directly */
+        name = fcDriverDotted(s->c, ((FcMemberExpr*)node)->target);
+        if (name && fcDictHas(s->r->classes, name)) { fcListAdd(s->c, s->made, (void*)name); fcListAdd(s->c, s->madeModules, (void*)s->module); }
+        return;
+    }
+    if (((FcExpr*)node)->kind != EK_NewExpr) return;
+    n = (const FcNewExpr*)node;
+    if (!n->classRef || !n->classRef->baseName) return;
+    known.fn = fcDriverKnown; known.self = s->r;
+    name = fcTrResolveBaseName(s->c, n->classRef, known);
+    if (!fcDictHas(s->r->classes, name)) return;
+    fcListAdd(s->c, s->made, (void*)name);
+    fcListAdd(s->c, s->madeModules, (void*)s->module);
+}
+static const char* fcDriverModuleOf(FcList* processed, int source) {
+    return source >= 0 && source < processed->count ? ((FcProcessed*)processed->items[source])->module : NULL;
+}
+/* `name` or one of its base classes (as the program declares them) is a class of the module `key` */
+static bool fcDriverOfModule(FcCtx* c, FcResolveResult* r, FcList* processed, const char* name, const char* key) {
+    int depth;
+    for (depth = 0; name && depth < 64; depth++) {
+        const FcClassDecl* cls = (const FcClassDecl*)fcDictGet(r->classes, name);
+        const char* next = NULL;
+        int i;
+        if (!cls || cls->h.kind != SK_ClassDecl) return false;
+        if (streq0(fcDriverModuleOf(processed, cls->h.source), key)) return true;
+        for (i = 0; cls->baseRefs && i < cls->baseRefs->count && !next; i++) {
+            FcKnown known;
+            const char* b;
+            known.fn = fcDriverKnown; known.self = r;
+            b = fcTrResolveBaseName(c, (const FcTypeRef*)cls->baseRefs->items[i], known);
+            if (fcDictHas(r->classes, b) && ((const FcStmt*)fcDictGet(r->classes, b))->kind == SK_ClassDecl) next = b;
+        }
+        name = next;
+    }
+    return false;
+}
+/* the class of a driver as the manifest names it ("UsbDriver", "Kit.OtherDriver"): a class declared in the package's sources whose name is it, or ends
+ * with "." and its last part (as the driver agent finds it); NULL: the package does not declare it */
+static const char* fcDriverClass(FcCtx* c, FcResolveResult* r, FcList* processed, const char* key, const char* driver) {
+    const char* last = strrchr(driver, '.');
+    const char* tail = fcFmt(c, ".%s", last ? last + 1 : driver);
+    const char* found = NULL;
+    if (fcDictHas(r->classes, driver)) {
+        const FcStmt* s = (const FcStmt*)fcDictGet(r->classes, driver);
+        if (streq0(fcDriverModuleOf(processed, s->source), key)) return driver;
+    }
+    FC_DICT_EACH(r->classes, e) {
+        const char* name = (const char*)e->key;
+        size_t n = strlen(name), t = strlen(tail);
+        const FcStmt* s = (const FcStmt*)e->value;
+        if (s->kind != SK_ClassDecl || !streq0(fcDriverModuleOf(processed, s->source), key)) continue;
+        if (n > t && strcmp(name + n - t, tail) == 0 && (!found || strcmp(name, found) < 0)) found = name;
+    }
+    return found;
+}
+
+/* the check: after the type check of a program (not of a library); the warnings go to the collector */
+static void fcDriverCheck(FcCtx* c, FcLinker* L, FcList* processed, FcList* program, FcResolveResult* resolved) {
+    FcDriverScan scan;
+    FcDict* done;
+    int i, k, m;
+    bool scanned = false;
+    if (!c->collecting || !L->driverImports || L->driverImports->count == 0 || !resolved || !resolved->classes) return;
+    done = fcDictNew(c, FC_KEY_STR);
+    memset(&scan, 0, sizeof scan);
+    for (i = 0; i < L->driverImports->count; i++) {
+        const FcDriverImport* d = (const FcDriverImport*)L->driverImports->items[i];
+        FcPkgImport* pi = fcStoreFindImport(c, &L->store, d->name);
+        const char* key;
+        FcList* classes;
+        FcBuf names = {0};
+        bool added = false;
+        int source = -1;
+        if (!pi || !pi->drivers || !d->source) continue;
+        key = fcImportKey(c, pi);
+        if (!fcSetAdd(done, key)) continue;
+        for (k = 0; k < processed->count; k++) if (processed->items[k] == d->source) source = k;
+        if (source < 0) continue;
+        if (!scanned) {
+            scan.c = c; scan.r = resolved; scan.made = fcListNew(c); scan.madeModules = fcListNew(c);
+            for (k = 0; k < program->count; k++) {
+                FcStmt* s = (FcStmt*)program->items[k];
+                scan.module = fcDriverModuleOf(processed, s->source);
+                fcWalkStmt(s, fcDriverVisit, &scan);
+            }
+            scanned = true;
+        }
+        classes = fcListNew(c);
+        for (k = 0; k < pi->drivers->count; k++) {
+            const char* cls = fcDriverClass(c, resolved, processed, key, (const char*)pi->drivers->items[k]);
+            if (cls) fcListAdd(c, classes, (void*)cls);
+        }
+        if (classes->count == 0) continue;   /* (the package declares none of them: nothing to say) */
+        for (m = 0; m < scan.made->count && !added; m++) {
+            if (streq0((const char*)scan.madeModules->items[m], key)) continue;   /* (the package's own `new`s do not register anything for the program) */
+            if (fcDriverOfModule(c, resolved, processed, (const char*)scan.made->items[m], key)) added = true;
+        }
+        if (added) continue;
+        fcBufStr(&names, "");
+        for (k = 0; k < pi->drivers->count; k++) fcBufFmt(&names, "%s%s", k ? ", " : "", (const char*)pi->drivers->items[k]);
+        fcCollect(c, fcDiagAt(c, source, d->line,
+            fcFmt(c, "The package '%s' has device drivers (%s), but the program adds none of them: DeviceManager.AddDriver(new %s()) - importing a package registers no driver",
+                pi->name, fcBufDone(c, &names), (const char*)pi->drivers->items[0]),
+            FC_SEV_WARNING, "E6004", ((FcProcessed*)processed->items[source])->name, 0));
+    }
+}
+/* ---- (native/forge/driverwarn.c ends: native/forge/forge.c) ---- */
 /* the generator bytecode -> C (Phase D 1, gen/) */
 static bool fcStrictTag(const char* path);
 /* ---- native/forge/gen/gen.h ---- */
@@ -52750,7 +52934,10 @@ FIRE_NATIVE(37, "__SbCall", 0)
     if (!fcReadSource(c, full, &src, &len)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot read '%s'", path));
     userText = src;
     userLength = len;
+    L->ownSource = true;
     p = fcPreprocess(c, src, len, folder);
+    L->ownSource = false;
+    fcDriverOwnSource(L, p);
     p->name = fcStr(c, fcBaseName(path));
     fcListAdd(c, processed, p);
     firstUserSource += fcInsertPreludes(L, processed);
@@ -52767,6 +52954,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
     c->programWordWidth = t->wordWidth;   /* (Linker: TypeChecker.ProgramWordWidth = target.WordWidth) */
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, resolved, &L->store);
+    fcDriverCheck(c, L, processed, program, resolved);
     compiled = fcCompileWith(c, program, resolved, &L->registry, false, o->globalJobs - 1);
     linked = (FcLinked*)fcAlloc(c, sizeof *linked);
     notSerializable = fcDictNew(c, FC_KEY_STR);
@@ -76299,6 +76487,7 @@ static void pjLinkDirective(FcCtx* c, void* state, const char* name, FcList* arg
             fcRethrow(c);
         } FC_END_TRY;
         for (i = 0; i < keys->count; i++) fcSetAdd(&L->nativeImports, keys->items[i]);
+        fcDriverNoteImport(L, importName);
         pi = fcStoreFindImport(c, &L->store, importName);
         if (pi && !pi->standard && pi->prelude && pi->prelude[0] && !fcListHasStr(importNamespaces, pi->name)) fcListAdd(c, importNamespaces, (void*)pi->name);
         return;
@@ -76699,6 +76888,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
         const char* full = s->path ? pjFull(c, s->path, ".") : NULL;
         FcProcessed* p;
         pjCollectSourceWarnings(c, s);
+        L->ownSource = true;
         if (plan->files == 2 || !full) {
             /* (texts: from BasePath, else the current folder; no name) */
             char cwd[4096];
@@ -76709,6 +76899,8 @@ FIRE_NATIVE(37, "__SbCall", 0)
             p = pjPreprocessText(c, s->text, fcDirectoryName(c, full));
             p->name = plan->files == 1 ? fcStr(c, pjFileName(full)) : pjRelative(c, plan->project->project->directory, full);
         }
+        L->ownSource = false;
+        fcDriverOwnSource(L, p);
         fcListAdd(c, processed, p);
     }
     /* ProjectLibraries.Process: the libraries the sources import (and what they need, the needed ones first) - a file may import more */
@@ -76800,6 +76992,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, resolved, &L->store);
+    if (plan->project && plan->project->project->type != PJ_LIBRARY) fcDriverCheck(c, L, processed, program, resolved);   /* (a program: E6004) */
     /* (Linker.ForcedGlobalJobs: the project's settings.globalJobs before `#globaljobs`; GlobalJobsDefault: "globalJobs" of fire.native.json, a native build) */
     fcMonitorStep(0, "Compiling fire: generating bytecode", 3, 4);
     compiled = fcCompileJobs(c, program, resolved, &L->registry, false, plan->settings->globalJobs ? nbGlobalJobsParse(c, plan->settings->globalJobs) : -1, in->o ? in->o->globalJobs - 1 : -1);
@@ -94958,13 +95151,21 @@ FIRE_NATIVE(37, "__SbCall", 0)
                 const SvFile* f = &in->others[i];
                 if (svIsBlank(f->text, f->len)) continue;
                 FC_TRY(c) {
-                    FcProcessed* o = svPreprocessText(c, f->text, f->len, svFolderOf(c, f->path));
+                    FcProcessed* o;
+                    L->ownSource = true;
+                    o = svPreprocessText(c, f->text, f->len, svFolderOf(c, f->path));
+                    L->ownSource = false;
+                    fcDriverOwnSource(L, o);
                     o->name = f->path;
                     fcListAdd(c, processed, o);
                 } FC_CATCH(c) {
+                    L->ownSource = false;
                 } FC_END_TRY;
             }
+        L->ownSource = true;
         p = svPreprocessText(c, in->text, in->len, cwd);
+        L->ownSource = false;
+        fcDriverOwnSource(L, p);
         fcListAdd(c, processed, p);
         /* ProjectLibraries.Process */
         libraryFiles = fcListNew(c);
@@ -95025,6 +95226,8 @@ FIRE_NATIVE(37, "__SbCall", 0)
             FcList* found = fcTypeCheck(c, program, resolved, in->strict, documentSource, documentSource, 64, 64, fcNativeReturnTypes(L));
             for (i = 0; i < found->count; i++) fcListAdd(c, diagnostics, found->items[i]);
         }
+        /* E6004 (driverwarn.c): a program's - not a library's -, with all its files (not the document alone of a project with other files) */
+        if (!in->ownImport && (hasOthers || in->nothers == 0)) fcDriverCheck(c, L, processed, program, resolved);
         fcCompile(c, program, resolved, &L->registry, false);
     } FC_CATCH(c) {
         FcError* e = &c->err;
