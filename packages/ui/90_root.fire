@@ -442,6 +442,9 @@ namespace UI {
             Reflect.ProbeAll(this.Theme, "changed", this.watcher)
             this.elementWatcher = func (o, n, a, b) => { UI.Root.TouchedElement(o) }
             if (scaleOfSystem != 1.0) { this.ApplyScaling(scaleOfSystem, window != undefined) }
+            // the size the window is made with (that of its markup) is what the anchors of its panel's children count from, also when the window opens
+            // bigger - maximized, with a size it had before (docs/ui/containers.md, "Absolute layout and anchors")
+            this.Content.KeepDesignSize()
         }
 
         // A new scale: the renderer draws at it. `resize`: the framebuffer and the window get the logical size times the scale; otherwise the logical size

@@ -3,8 +3,13 @@
 // every panel, BringToFront ... SendBackward), in code, in the markup (MarkupAbsolute.fxml) and in the PropertyGrid (a flags editor for Anchor).
 #import "testing"
 #include "MarkupAbsolute.fxml"
+#include "MarkupAnchorWindow.fxml"
 
 class AbsoluteWindow : MarkupAbsoluteBase {
+    construct() : base() { }
+}
+
+class AnchorWindow : MarkupAnchorWindowBase {
     construct() : base() { }
 }
 
@@ -143,6 +148,172 @@ class AbsoluteTests {
         canvas.Add(later)
         root.Draw()
         AbsoluteTests.Place(later, 250, 40, 40, 20, "moved in again")
+    }
+
+    // A window designed 800 x 600 that opens at 1200 x 900 (maximized, a size it had before): the anchors of its panel count from the designed size; a canvas
+    // without a size of its own that fills the window counts from the window's designed size too, one with Width/Height from that.
+    [Test]
+    undefined WindowOpensBiggerThanDesigned() {
+        var root = AbsoluteTests.RootOf(800, 600)
+        var corner = AbsoluteTests.Box(700, 550, 80, 30)
+        corner.Anchor = UI.Anchor.Bottom | UI.Anchor.Right
+        root.Add(corner)
+        var wide = AbsoluteTests.Box(10, 10, 780, 30)
+        wide.Anchor = UI.Anchor.Top | UI.Anchor.Left | UI.Anchor.Right
+        root.Add(wide)
+        var fill = new UI.Canvas()
+        fill.HorizontalAlign = UI.HAlign.Fill
+        fill.VerticalAlign = UI.VAlign.Fill
+        var close = AbsoluteTests.Box(700, 50, 80, 30)
+        close.Anchor = UI.Anchor.Top | UI.Anchor.Right
+        fill.Add(close)
+        root.Add(fill)
+        var fixed = AbsoluteTests.Box(10, 100, 200, 100)
+        var badge = AbsoluteTests.Box(150, 10, 40, 20)
+        badge.Anchor = UI.Anchor.Top | UI.Anchor.Right
+        fixed.Add(badge)
+        root.Add(fixed)
+        // the window manager gives it another size before it is first drawn
+        root.SetSize(1200, 900)
+        root.Draw()
+        AbsoluteTests.Place(corner, 1100, 850, 80, 30, "corner")
+        AbsoluteTests.Place(wide, 10, 10, 1180, 30, "wide")
+        AbsoluteTests.Place(fill, 0, 0, 1200, 900, "fill")
+        AbsoluteTests.Place(close, 1100, 50, 80, 30, "in the filling canvas")
+        AbsoluteTests.Place(badge, 150, 10, 40, 20, "in the canvas of its own size")
+        // restored to the designed size: as designed
+        root.SetSize(800, 600)
+        root.Draw()
+        AbsoluteTests.Place(corner, 700, 550, 80, 30, "corner designed")
+        AbsoluteTests.Place(wide, 10, 10, 780, 30, "wide designed")
+        AbsoluteTests.Place(close, 700, 50, 80, 30, "filling canvas designed")
+        // a child added now counts from the window's present size
+        var later = AbsoluteTests.Box(700, 100, 80, 30)
+        later.Anchor = UI.Anchor.Top | UI.Anchor.Right
+        root.Add(later)
+        root.Draw()
+        AbsoluteTests.Place(later, 700, 100, 80, 30, "added at 800")
+        root.SetSize(1000, 600)
+        root.Draw()
+        AbsoluteTests.Place(later, 900, 100, 80, 30, "added later")
+        AbsoluteTests.Place(corner, 900, 550, 80, 30, "corner wider")
+    }
+
+    // ... and smaller than designed: the distances to the right and bottom edges stay as designed
+    [Test]
+    undefined WindowOpensSmallerThanDesigned() {
+        var root = AbsoluteTests.RootOf(800, 600)
+        var corner = AbsoluteTests.Box(700, 550, 80, 30)
+        corner.Anchor = UI.Anchor.Bottom | UI.Anchor.Right
+        root.Add(corner)
+        root.SetSize(600, 450)
+        root.Draw()
+        AbsoluteTests.Place(corner, 500, 400, 80, 30, "corner")
+    }
+
+    // A window of the markup (Width="300" Height="200") opened at 450 x 300: its children at their designed distances to the edges
+    [Test]
+    undefined MarkupWindowOpensBigger() {
+        var w = new AnchorWindow()
+        var root = w.UIRoot
+        root.SetSize(450, 300)
+        root.Draw()
+        AbsoluteTests.Place(w.ok, 370, 270, 70, 20, "ok")
+        AbsoluteTests.Place(w.line, 10, 240, 430, 20, "line")
+        AbsoluteTests.Place(w.area, 10, 10, 200, 100, "area")
+        AbsoluteTests.Place(w.badge, 150, 10, 40, 20, "badge in the area")
+        AbsoluteTests.Place(w.close, 400, 10, 40, 20, "close in the filling canvas")
+        root.SetSize(300, 200)
+        root.Draw()
+        AbsoluteTests.Place(w.ok, 220, 170, 70, 20, "ok designed")
+        AbsoluteTests.Place(w.close, 250, 10, 40, 20, "close designed")
+    }
+
+    // A nested canvas with Width/Height counts from them even when it is laid out at another size (here MinWidth/MinHeight make it bigger); with Width alone
+    // the height counts from the first layout.
+    [Test]
+    undefined NestedDesignedSize() {
+        var root = AbsoluteTests.RootOf(400, 300)
+        var outer = new UI.Canvas()
+        var inner = AbsoluteTests.Box(0, 0, 200, 100)
+        inner.MinWidth = 260
+        inner.MinHeight = 140
+        var corner = AbsoluteTests.Box(150, 70, 40, 20)
+        corner.Anchor = UI.Anchor.Bottom | UI.Anchor.Right
+        inner.Add(corner)
+        outer.Add(inner)
+        var half = new UI.Canvas(0, 150, 200, -1)
+        half.MinHeight = 50
+        var low = AbsoluteTests.Box(150, 20, 40, 20)
+        low.Anchor = UI.Anchor.Bottom | UI.Anchor.Right
+        half.Add(low)
+        outer.Add(half)
+        AbsoluteTests.Size(root, outer, 400, 300)
+        AbsoluteTests.Place(inner, 0, 0, 260, 140, "inner")
+        AbsoluteTests.Place(corner, 210, 110, 40, 20, "from 200 x 100")
+        AbsoluteTests.Place(low, 150, 20, 40, 20, "height of the first layout")
+    }
+
+    // No Width/Height and not stretched by a container bigger than designed: the size of the first layout counts (as before)
+    [Test]
+    undefined NoSizeCountsFromTheFirstLayout() {
+        var root = AbsoluteTests.RootOf(400, 300)
+        var fill = new UI.Canvas()
+        fill.HorizontalAlign = UI.HAlign.Fill
+        fill.VerticalAlign = UI.VAlign.Fill
+        var box = AbsoluteTests.Box(300, 10, 40, 20)
+        box.Anchor = UI.Anchor.Top | UI.Anchor.Right
+        fill.Add(box)
+        var auto = new UI.Canvas(0, 100)
+        var right = AbsoluteTests.Box(60, 0, 40, 20)
+        right.Anchor = UI.Anchor.Top | UI.Anchor.Right
+        auto.Add(right)
+        fill.Add(auto)
+        root.Add(fill)
+        root.Draw()
+        AbsoluteTests.Place(fill, 0, 0, 400, 300, "fill")
+        AbsoluteTests.Place(box, 300, 10, 40, 20, "first layout")
+        AbsoluteTests.Place(right, 60, 0, 40, 20, "auto")
+        root.SetSize(500, 300)
+        root.Draw()
+        AbsoluteTests.Place(box, 400, 10, 40, 20, "wider")
+        AbsoluteTests.Place(right, 60, 0, 40, 20, "auto keeps its size")
+    }
+
+    // Width/Height set by the program after the first layout change the size, not the design: the anchors still count from the designed size; a child
+    // added then counts from the present size, SetBounds from the present size as well.
+    [Test]
+    undefined RunTimeWidthKeepsTheDesign() {
+        var root = AbsoluteTests.RootOf(400, 300)
+        var canvas = new UI.Canvas(0, 0, 200, 100)
+        var box = AbsoluteTests.Box(150, 10, 40, 20)
+        box.Anchor = UI.Anchor.Top | UI.Anchor.Right
+        canvas.Add(box)
+        root.Add(canvas)
+        root.Draw()
+        AbsoluteTests.Place(box, 150, 10, 40, 20, "designed")
+        AbsoluteTests.Size(root, canvas, 300, 100)
+        AbsoluteTests.Place(box, 250, 10, 40, 20, "wider")
+        var later = AbsoluteTests.Box(250, 40, 40, 20)
+        later.Anchor = UI.Anchor.Top | UI.Anchor.Right
+        canvas.Add(later)
+        root.Draw()
+        AbsoluteTests.Place(later, 250, 40, 40, 20, "added at 300")
+        AbsoluteTests.Size(root, canvas, 200, 100)
+        AbsoluteTests.Place(box, 150, 10, 40, 20, "designed again")
+        AbsoluteTests.Place(later, 150, 40, 40, 20, "later at 200")
+        canvas.SetBounds(box, 100, 10, 40, 20)
+        AbsoluteTests.Size(root, canvas, 250, 100)
+        AbsoluteTests.Place(box, 150, 10, 40, 20, "SetBounds at 200")
+        // Width set before the first layout is the design
+        var early = new UI.Canvas(0, 150, 200, 100)
+        var mark = AbsoluteTests.Box(150, 10, 40, 20)
+        mark.Anchor = UI.Anchor.Top | UI.Anchor.Right
+        early.Add(mark)
+        early.Width = 250
+        root.Add(early)
+        root.Draw()
+        AbsoluteTests.Place(mark, 150, 10, 40, 20, "designed at 250")
     }
 
     // A new Anchor on a laid out element keeps it where it is: its place becomes its Left/Top (and its size its Width, where it was stretched).
