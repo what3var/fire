@@ -1,7 +1,7 @@
 # spark, the editor
 
-spark is the IDE of fire (C#, Avalonia - Windows, Linux, macOS). **First Steps** (*Help > First Steps*,
-[source](../../src/fire.Editor/Help/First%20Steps.md)) walks through it; this page shows what is where.
+spark is the IDE of fire (C#, Avalonia - Windows, Linux, macOS). **First Steps** ([first-steps.md](first-steps.md); *Help > First Steps*, `F1`) walks
+through it; this page shows what is where. `Ctrl+F1` (*Help > Documentation*) opens the [documentation](../README.md).
 
 **spark has no compiler** (milestone M3 of [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md)): forge (`native/forge`, a C program) compiles, builds and tests, and
 answers the editor's questions (`forge serve`: completion, live errors, hover, signature, definition, the tests of a file - [FORGE_SERVE.md](../spec/FORGE_SERVE.md));
@@ -374,7 +374,7 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   are in its tool bar (shown only where they work). Text is edited in place by a double click, with the format buttons of the Markdown editor; containers show their text as
   Markdown and `src=` documents as page, picture or link. The first tool in a plain `.md` asks whether the document becomes a canvas and renames it to `.xmd` (an unsaved one
   is made a canvas in memory; *Save As* then suggests `.xmd`).
-- **Help > The fire Language** opens the reference of the language (`docs/language/README.md`, found like the docs of *Documentation*: `FIRE_DOCS`, else `docs/` next to spark or above it) in the Markdown preview; **View > Toggle Markdown / Design Preview** (`Ctrl+Shift+V`) switches the Markdown tab between text and preview (in a canvas it ends the editing of a container first). *Help > First Steps* and the preview of the markup designer are not there yet.
+- **Help > The fire Language** opens the reference of the language (`docs/language/README.md`, found like the docs of *Documentation*: `FIRE_DOCS`, else `docs/` next to spark or above it) in the Markdown preview; **View > Toggle Markdown / Design Preview** (`Ctrl+Shift+V`) switches the Markdown tab between text and preview (in a canvas it ends the editing of a container first). **Help > First Steps** (`F1`) opens [first-steps.md](first-steps.md) the same way, **Help > Documentation** (`Ctrl+F1`, the command `markdown.help` of `spark.markdown`) `docs/README.md`, the start page of the documentation (no menu bar in the small mode: spark takes both keys itself). The preview of the markup designer is not there yet.
 - **Help > Samples...** (also a link in the welcome dialog): the sample projects as tiles by category, a folder for the copy, *Copy* and *Open*.
 - **Tools > Package Manager...**: a dialog with a search text (a part of a name or description; empty: everything; `github:owner/repo[@ref]`: a package straight from GitHub) and a table of what
   the sources offer next to the installed version (and the installed packages no source offers, e.g. from a file). *Install* (*Update* when another version is installed), *Remove* (the first press changes the

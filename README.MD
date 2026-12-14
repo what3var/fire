@@ -31,7 +31,7 @@ Or just download it, compile it and have a look.
 
 [The documentation](docs/README.md) - the language, the libraries (UI, graphics, networking, audio, circuits, devices), packages, libraries and targets
 
-[First Steps](https://github.com/what3var/fire/blob/master/src/fire.Editor/Help/First%20Steps.md)
+[First Steps](docs/tools/first-steps.md)
 
 [The fire language - reference with examples and exercises](https://github.com/what3var/fire/blob/master/docs/language/README.md)
 

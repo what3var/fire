@@ -3,7 +3,7 @@
 This is the reference of the fire programming language: one page per topic, each with examples that run as they are and a few exercises. The pages
 build on each other, but each can be read on its own.
 
-New to fire? Start with **Help > First Steps** in the editor, then come back here.
+New to fire? Start with [First Steps](../tools/first-steps.md) (**Help > First Steps**, `F1`, in the editor), then come back here. The whole documentation starts at [docs/README.md](../README.md) (`Ctrl+F1`).
 
 ## Contents
 
