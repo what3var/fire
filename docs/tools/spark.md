@@ -577,6 +577,20 @@ no project are listed separately, **unticked**, token for token (no resolution):
 **The preview** lists all files with the first places (line and text) in a scrollable list with a filter box and *All* / *None* (for the files shown), and the loose files the same way; untick a file to leave it alone. *Apply* writes **all files or none**: open documents get the edits in their editor (one step of
 undo each, also unsaved ones), the others are written on the disk; a file that changed since the preview (a place no longer has the old name) stops the whole refactoring and says which.
 *Edit > Refactor > Undo Refactoring* takes the whole last refactoring back (files, open documents, a renamed file), when none of them was changed since.
+An open markup file is edited in its designer's text (unsaved, one undo step there) like an open code file - not written under the editor.
+
+**A markup and its code-behind keep one class.** `X.fxml` names its class with `Class="A"` and generates `ABase` (unless `Base="..."` names it); `X.fxml.fire` declares `class A : ABase`
+([markup](../ui/markup.md)). When the class of the one gets another name, the other follows:
+
+* *Rename* of the class in the code-behind (or of a use of it anywhere): the `Class` of the markup is one of the places, and so is every use of `ABase` in the scope (`BBase`; `forge serve` finds them,
+  [FORGE_SERVE.md](../spec/FORGE_SERVE.md) "Markup"). `BBase` existing already is a conflict.
+* The **Properties panel** of the designer, `Class` of the root: the same refactoring without the dialog (the scope is the one the dialog remembers) - the code-behind (written on the disk when it is not
+  open), `ABase`, every use of `A` in the scope and the attribute in the designer. A conflict leaves everything as it was and the status bar says why.
+* The `Class` **typed** in the markup's text: when the markup is **saved** (not at every key), the class of the code-behind is renamed the same way.
+* The class line of the code-behind typed (`class A` -> `class B`) and saved: the `Class` of the markup follows and `ABase` in the code-behind becomes `BBase`; the other uses of `A` are yours, as with any name typed anew.
+
+Each is one *Undo Refactoring*. A code-behind without a class of the old name (its class is called differently) gets only `ABase` -> `BBase`; with `Base="..."` the generated name does not change and only
+the class is renamed. The file names stay (renaming a file keeps its class, renaming a class keeps its files: `X.fxml.fire` is not named like the class).
 
 *Edit > Refactor > Split into Class Files...* (also in the right-click menu of a code file in the editor and of a file in the solution explorer) puts every declaration of a code file - `class` (also generic), `interface`, `record`, `actor`,
 `enum` and `flag enum`, `unit` - into a file of its own in the same folder: `Name.fire` (a generic class without its type parameters in the name). Each file gets, character for character, what stood with the declaration -
