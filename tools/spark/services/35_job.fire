@@ -114,6 +114,15 @@ namespace Spark.Services {
         /// Why it did not start ("" when it did).
         public string StartError { get { return this.startError } }
 
+        /// The ids of the processes it started that were recorded (Process.TreeIds: the VM that forge started, what the program started; empty when
+        /// it did not start or has ended).
+        public List<int> TreeIds {
+            get {
+                if (this.child == undefined || !this.running) { return new List<int>() }
+                try { return this.child.TreeIds } catch (ProcessException e) { return new List<int>() }
+            }
+        }
+
         /// The process of the program itself while it runs (undefined otherwise) - for ProcessStats: in a console window the one `fire exec` started
         /// (from <base>.pid; undefined until it is there), else the process that was started.
         public int ProcessId {
@@ -321,6 +330,9 @@ namespace Spark.Services {
             options.WorkingDirectory = this.WorkingDirectory
             options.NewConsole = this.NewConsole
             options.Hidden = this.Hidden && !this.NewConsole
+            // (spark owns every process it starts: Kill ends it with what it started - forge's VM, the program's children -, and they end with spark,
+            // also when spark crashes: ProcessOptions.Owned, docs/tools/spark.md "Process ownership")
+            options.Owned = true
             if (this.Variables.Count > 0) {
                 var env = new Dictionary<string, string>()
                 foreach (pair in Environment.Variables) { env[pair.Key] = pair.Value }
@@ -539,8 +551,8 @@ namespace Spark.Services {
             this.Kill()
         }
 
-        /// Kills it at once - in a console window the window goes too (Windows: `fire exec` and its job object; a terminal: `fire exec` and the
-        /// program, SIGTERM).
+        /// Kills it at once with everything it started (Process.KillTree: forge and the VM it started, the program and its children - by the ids they
+        /// recorded) - in a console window the window goes too (`fire exec` and the program; a terminal: `fire exec` and the program, SIGTERM).
         public undefined Kill() {
             if (!this.running || this.child == undefined) { return }
             this.killed = true
@@ -549,11 +561,11 @@ namespace Spark.Services {
                 if (this.programPid != undefined) { pids.Add("" + this.programPid) }
                 if (this.wrapperPid != undefined) { pids.Add("" + this.wrapperPid) }
                 if (pids.Count > 1) { try { Process.Run("kill", pids, undefined, 5000) } catch (ProcessException e) { } }
-                if (!this.childEnded) { try { this.child.Kill() } catch (ProcessException e) { } }
+                if (!this.childEnded) { try { this.child.KillTree() } catch (ProcessException e) { } }
                 return
             }
             if (this.childEnded) { return }
-            try { this.child.Kill() } catch (ProcessException e) { }
+            try { this.child.KillTree() } catch (ProcessException e) { }
         }
 
         /// Delivers its lines and its end. true when something happened.

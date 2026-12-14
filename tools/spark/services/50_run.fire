@@ -240,6 +240,11 @@ namespace Spark.Services {
             if (this.job != undefined) { this.job.Cancel() }
         }
 
+        /// Ends forge at once with everything it started (Job.Kill) - after Cancel, when it does not end in time.
+        public undefined Kill() {
+            if (this.job != undefined) { this.job.Kill() }
+        }
+
         private undefined Line(string line) {
             var e = ForgeEvent.Parse(line)
             var r = this.result
@@ -630,6 +635,12 @@ namespace Spark.Services {
                 this.stopped = true
                 this.program.Kill()
             }
+        }
+
+        /// Ends the build and the program at once, each with everything it started (the end of spark).
+        public undefined Kill() {
+            this.Stop()
+            this.build.Kill()
         }
 
         /// Whether Stop ended the last run.

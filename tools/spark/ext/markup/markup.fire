@@ -394,6 +394,8 @@ namespace SparkMarkup {
 
         construct() : base(0, 0, -1, -1) {
             this.AutoStart = false
+            // (spark owns the program: Stop ends forge and the VM it started, and both end with spark - docs/tools/spark.md "Process ownership")
+            this.Owned = true
             this.Places = new List<SparkMarkup.Place>(Owns.Values)
             this.Lines = new List<int>()
         }
@@ -928,7 +930,8 @@ namespace SparkMarkup {
             }
         }
 
-        // The program of the design view ran longer than the limit (a class that never returns): it is ended - the process this editor started, by its handle - and serve is asked again with
+        // The program of the design view ran longer than the limit (a class that never returns): it is ended - the process this editor started and the VM it started (Owned: by
+        // their recorded ids, HostView.EndedIds) - and serve is asked again with
         // the class it was in as a placeholder with the reason "did not end" (Unfinished, when Drawn sees the end).
         undefined Hang() {
             this.drawnAt = 0

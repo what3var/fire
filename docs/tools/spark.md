@@ -195,6 +195,38 @@ opaque; the dialogs keep acrylic, the panels in windows of their own follow the 
 - **Panels:** Output, Build log, Error list, Solution Explorer, Test Explorer ([testing](testing.md)), Todo ([notes](notes.md)), Devices
   ([devices](../devices/README.md)), Properties, Runtime. All of them dock, float or auto-hide; *View > Reset Layout* brings the start layout back.
 
+## Process ownership
+
+spark owns every process it starts, and none of them outlives it.
+
+**What spark starts** (all through `Spark.Services.Job` or `ServeClient`, each with `ProcessOptions.Owned`): `forge serve` (the language), `forge plan` (the Solution Explorer),
+`forge bytecode`/`build`/`publish`/`clean`/`pack` (Build, and the build before Run and Debug), the user's program in the VM (Run; in a console window `fire exec` and the program), the
+debugged program (Debug, also remote and the flash tools of a board), `forge test` and the VMs it starts (Tests), `forge new`/`templates`/`targets`, `ember` (Package Manager), `git`
+(the Git panel, Clone), the jobs of the extensions (`IForge.Run`, `Plan`), and the program of the markup designer (`forge run` of the design script, `HostView` with `Owned`). Not owned:
+the file manager or terminal that *Show in file manager* opens (they belong to the desktop) and the short `Process.Run` lookups (`uname`, `vswhere`, `xdg-mime`).
+
+**How spark knows what to end** - the processes record themselves ([process.md, Owned processes](../stdlib/process.md#owned-processes)): each owned start gets a report file
+(`FIRE_PROCESS_REPORT`); every VM writes its pid and start time into it when it starts (so the VM that `forge run` or `forge test` started is known, though spark did not start it), and
+the process library writes every process a fire program starts (the user's program's own children). Stop, Cancel and the end of spark use `Process.KillTree`: the recorded processes,
+the innermost first, by pid (Windows `TerminateProcess` on a handle opened for the pid, POSIX `SIGKILL`), then the process spark started, by its handle. A recorded pid whose start time
+differs (the system reused the pid) is not touched; nothing is ended by name or pattern. Chosen over "forge ends its child when told to" because it reaches every level (the program's
+children too) without a protocol in each tool, and over a process group because Windows has none without a job object. The design view: a class that never returns is stopped with
+forge and its VM (`HostView.EndedIds`, `F4SandboxTests.HangEndsTheVm`).
+
+**When spark crashes or is killed** it cannot end anything - so the processes notice it themselves: an owned process gets `FIRE_OWNER_PID` (spark's pid), and forge and the VM
+(also those started further down, they inherit it) wait for the end of that pid in a thread that blocks - Windows `OpenProcess` + `WaitForSingleObject`, Linux `pidfd_open` + `poll`,
+macOS `kqueue` `NOTE_EXIT`, other POSIX `kill(pid, 0)` every 250 ms - and then end what the tree recorded (also processes that are no fire programs) and themselves (exit code 143). The
+interpreter loop pays nothing; a program started outside spark has no variable and no thread (`native/base/fire_lifeline.h`, `tests/ide/lifeline-owner`). On Linux the VM of `forge run`
+also ends with forge through `PR_SET_PDEATHSIG` (kept, not the only mechanism). No job object and no watcher process: the lifeline works on every system for the fire processes, and the
+others of the tree are ended by the fire process that notices.
+
+**Closing spark** (the window, *File > Exit*): when something the user started still runs - the program under Run or Debug, a build, the tests - spark asks (*Stop what is
+running?*, `dialog.running.*`): **yes** ends it with everything it started and spark closes; **no** - spark stays open and it runs on. A build counts as started by the user (it is asked
+for, then cancelled: forge ends its compilers, after 3 s it is killed). Spark's own background processes (`forge serve`, the plan, git, ember, the design view) end without a question.
+At the very end `Process.KillOwned()` ends whatever owned process is still left (`F5CloseTests`).
+
+Verified on Linux (the spark tests, `tests/ide/lifeline-owner`); the Windows and macOS branches are compiled (MinGW; macOS not compiled here), not run in this environment.
+
 ## Tests
 
 *Test > Run All Tests* (Ctrl+R) runs the tests of the scope that *Test > Scope* sets: *Solution* (the default: the open solution, else the open project or file), *Project* (the project of the
