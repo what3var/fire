@@ -1379,7 +1379,8 @@ großzügige Abstände, wenige, deutlich getrennte Knöpfe (Überspringen links,
   Compiler (`ToolchainPanel`, dasselbe wie *Extras > Toolchains*), der Assistent (aus, bis er eingeschaltet wird; Figur als Kachel und Modell in
   `assistant.json`, die `packages/assistant` liest) und die Zusammenfassung mit den Standardpaketen; unten *Überspringen* links, *Zurück*/*Weiter*/
   *Fertigstellen* rechts (`SparkDialog.Restyle`, `SparkDialog.Tile`, `TileChoice`; die gewählte Kachel in der Akzentfarbe). Das Starten des
-  Assistenten selbst kommt mit dem Punkt "Assistent" dieser Phase; spark-fire merkt sich bis dahin nur die Wahl (`spark.assistant`).
+  Assistenten selbst kommt mit dem Punkt "Assistent" dieser Phase; spark-fire merkt sich bis dahin nur die Wahl (`spark.assistant`) - seit 14.12.2026 startet er
+  (Stand F5: Assistent).
 * **Willkommen-Dialog** (nach dem Entwurf des Benutzers; `SparkApp.WelcomeDialog`, beim Start im vollen Modus und nach dem Assistenten, *? >
   Willkommen*): ein graues Band mit "Willkommen" und drei farbigen Kacheln - neues Skript, neues Biscuit (eine `.biscuit`-Schaltung) und neues
   Projekt -, darunter *Ordner, Projekt oder Projektmappe öffnen...* und die letzten fünf Projektmappen und Dateien, unten *Beim Start zeigen*
@@ -1870,9 +1871,44 @@ keinen Unterschied. `spark.api` ist unverändert (der Server lebt in der App).
   spark), *Tools > Options > AI Tools* hat Schalter und Port (`spark.mcpPort`, 0: frei); die Statuszeile nennt URL und Tokendatei oder den Grund, warum er nicht
   startet. Anders als im C#-spark: `spark-mcp.json` wird beim Beenden nur gelöscht, wenn sie noch diesen spark nennt, und beim Start werden die Dateien beendeter
   sparks (`spark-mcp/<pid>.json`) entfernt. `FIRE_MCP_FOLDER` lenkt die Dateien um (Tests).
-* **Offen:** Windows und macOS ungeprüft (Ordner der Anwendungsdaten, `chmod` nur außerhalb von Windows, das Prüfen der pid); der Assistent (eigene Zeile unten).
+* **Offen:** Windows und macOS ungeprüft (Ordner der Anwendungsdaten, `chmod` nur außerhalb von Windows, das Prüfen der pid); der Assistent (Stand F5: Assistent).
 * Tests: `McpTests` (3: ein Client aus `packages/mcp` gegen eine offene Solution - öffnen, lesen, ändern, Fehler, check, run und Ausgabe, Docs, Beispiele, Ressource,
   Ereignisse, aus und die Dateien sind weg; zweiter Server, belegter Port, Start mit der Einstellung, Dateien beendeter sparks; die Seite *AI Tools*).
+
+#### Stand F5: Assistent (14.12.2026)
+
+spark in fire startet den Assistenten wie der C#-spark (`MainWindow.Assistant`, `AssistantNative`; [assistant](ai/assistant.md), [spark.md](tools/spark.md)):
+`tools/spark/app/Assistant.fire` (`AssistantService`, `AssistantNative`).
+
+* *Tools > Assistant* (abhakbar, Einstellung `spark.assistant`, startet mit spark), dazu der Schalter auf *Tools > Options > AI Tools* und die Seite des Assistenten
+  im ersten Start (schreibt Figur und Modell in `assistant.json`, schon vorher da; danach wird die Wahl angewandt: `FirstStartDone`). Solange er an ist, läuft der
+  MCP-Server (`spark.mcpServer || spark.assistant`). Strg+^ (`^`, `` ` ``, `²`) schickt `{"event":"poke"}`, das Schließen `{"event":"closing"}` (`McpService.Notify`:
+  sofort, nicht erst im nächsten Zyklus).
+* Das Programm: `Assistant/assistant.fire` neben spark (die Auslieferung kopiert es, `src/SparkFire.targets`), sonst neben forge, sonst
+  `src/fire.Editor/Assistant/assistant.fire` eines Checkouts; `FIRE_ASSISTANT_SCRIPT` für die Tests. Nativ wie im C#-spark: `forge build --engine native` als Job
+  von spark nach `assistant-native/` (GCC `-O0 -w` über eine eigene Konfiguration `assistant.native.json`, sonst Clang, sonst MSVC, nur TinyCC: die des Rechners),
+  der Schlüssel (`assistant.key`: SHA-256 über Toolchain, Skript, die Pakete, die es - auch über andere Pakete und die `uses` ihrer Natives - benutzt, jeweils der Hash
+  von `forge install-standard`, und forge mit Größe und Zeit; 90 ms in der VM) - ein neuer Schlüssel baut neu, ein gescheiterter Bau steht in `assistant.failed` und
+  wird für denselben Schlüssel nicht wiederholt; der Assistent startet erst, wenn der Bau fertig ist, in der VM (`forge run`) nur ohne C-Compiler oder nach einem
+  gescheiterten Bau; die Ausgabe sagt warum. `FIRE_ASSISTANT_ENGINE=vm` wie im C#-spark.
+* **Einer für alle sparks** (`assistant.pid` neben den Verbindungsdateien): ein zweiter spark findet ihn laufend und startet keinen. **Besitz:** der Assistent ist
+  bewusst *kein* `ProcessOptions.Owned`-Prozess des startenden spark - mit `FIRE_OWNER_PID` und dem `Process.KillOwned()` am Ende von `main.fire` endete er mit dem
+  ersten spark, obwohl ein anderer ihn noch braucht. Seine Lebensader sind die sparks selbst: er endet von sich aus, wenn der letzte spark weg ist ("closing", die
+  Datei `spark-mcp/<pid>.json` fehlt, oder der spark antwortet nicht mehr - abgestürzt oder getötet), und wenn er zwei Minuten lang nie einen spark gesehen hat
+  (der spark, der ihn startete, war vorher weg). Ein spark, der schließt, wartet nur dann (höchstens 3 s, dabei pumpt er den MCP-Server) und beendet den Prozess,
+  den er gestartet hat, wenn kein anderer spark offen ist; sonst lässt er ihn den anderen. Der native Bau ist dagegen ein Job von spark (owned: er endet mit spark).
+* **Package `assistant`:** `Assistant.App.Run` war privat - das Skript übersetzte nicht mehr (TC012), auch im C#-spark; jetzt öffentlich. Der Ordner der
+  Verbindungsdateien folgt `FIRE_MCP_FOLDER` wie spark. `Assistant.Probe` (nur für die Tests): `FIRE_ASSISTANT_TRACE` (eine Zeile je Ereignis) und
+  `FIRE_ASSISTANT_FAKE_MODEL` (kein Modell; ein Stups fragt spark per MCP nach `spark_state` und antwortet damit).
+* **Offen:** Windows und macOS ungeprüft (die Prozesse, `assistant.pid`, MSVC als Compiler des Baus; im VM-Fall endet beim Töten von forge die VM nur unter Linux mit,
+  sonst erst, wenn sie selbst merkt, dass kein spark mehr da ist; ein getötetes `forge run` lässt seinen Ordner `fire-run-*` liegen). Wie im C#-spark: der Katalog der
+  Modelle der Einrichtung (C#: `ModelCatalog`, Größe, Lizenz, Download mit SHA-256 im Assistenten der Einrichtung) - spark in fire bietet zwei Wahlen ("passend",
+  LFM3) und lädt nichts, das Modell lädt der Assistent selbst, wenn er gestupst wird; die Aufgabe "Assistent" des Installers (C#: Registry) gibt es in
+  `setup-fire.iss` nicht (der erste Start fragt). Ein Stups, bevor der Assistent den Strom der Ereignisse dieses spark hört (die erste Sekunde), geht verloren.
+* Tests: `AssistantTests` (5: Menü an - Prozess, pid, verbunden, Strg+^ und die Antwort über MCP, aus - closing, Ende, Datei weg; ein Assistent für zwei sparks mit
+  einem zweiten spark als eigenem Prozess, der erste schließt - er bleibt, der letzte schließt - er endet; *Options > AI Tools* und der Neustart mit der Einstellung;
+  der native Bau eines kleinen Programms - bauen und starten, das Binary beim nächsten Start, neu nach einer Änderung, ein gescheiterter Bau; die Pakete des
+  Schlüssels), `ServicesTests` (der erste Start schaltet ihn an), `MenuTipTests`.
 
 ### Fest eingeplant, später
 
@@ -1909,9 +1945,8 @@ Vom Benutzer bestätigte Punkte, die nach dem heutigen Stand von spark in fire f
 | Git: einzelne Zeilen bereitstellen | Zeilen oder Blöcke eines Diffs bereitstellen und zurücknehmen (der Benutzer hat nicht entschieden: "später") |
 | Entwurfsvorschau | die zweite Hälfte von `Strg+Umschalt+V` (*Toggle Markdown / Design Preview*): die Vorschau des Markup-Editors, zusammen mit Phase 9 des Markup-Designers |
 | Geräte | der Dienst (Gerätemanager, Treiber-Agent, Paketaufzeichnung), das Fenster *Devices* mit seinen Bedienelementen und die Zeilen des Menüs *Devices* (heute alle NotYet), das Terminalfenster eines Geräts |
-| Assistent | das Chat-Fenster und der Modell-Client (baut und startet `packages/assistant`, [assistant](ai/assistant.md)) und die Zeile *Tools > Assistant* |
 | Gemeinsame Toolbox | eine Toolbox für alle Editoren, die Erweiterungen über die API (`spark.api`) mit ihren Einträgen füllen, statt je Erweiterung eines eigenen Panels "Toolbox" (heute: Markup-Designer und Schaltplan je eins; der Benutzer, 14.12.2026: "erst später") |
 
-Geräte und Assistent sind jeweils eine größere Arbeit für sich und werden getrennt geplant.
+Geräte sind eine größere Arbeit für sich und werden getrennt geplant. Der Assistent ist da (Stand F5: Assistent).
 
 **Erledigt** (aus dieser Liste): MCP-Server (14.12.2026, siehe *Stand F5: MCP-Server*); Test Explorer - eine Zeile je Parametersatz, Text ungespeicherter Dokumente, Detailbereich, gleicher Klassenname in zwei Projekten (14.12.2026, siehe *Stand F5: Test Explorer, die offenen Punkte*).

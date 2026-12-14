@@ -93,4 +93,7 @@ of the package `mcp`:
   `markdown`, ...).
 * The connection file is written only readable by the user (`chmod 600` outside Windows). spark removes `spark-mcp.json` only when it still names this spark (with
   several sparks the one started last keeps its file), and at the start the files `spark-mcp/<pid>.json` of sparks that are no longer running.
-* `FIRE_MCP_FOLDER` puts the connection files into another folder (the tests use it; normally unset).
+* It also runs while the assistant is on (*Tools > Assistant*, `spark.assistant`; switching the assistant off stops it unless *MCP Server* is on); the assistant's poke
+  (Ctrl+^) and "closing" are its events (`{"event": "poke"}`, `{"event": "closing"}`, logger `spark`).
+* `FIRE_MCP_FOLDER` puts the connection files into another folder (the tests use it; normally unset) - also `assistant.pid` and `assistant-native/`, and the
+  assistant looks for the sparks there.
