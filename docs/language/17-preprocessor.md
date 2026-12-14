@@ -6,7 +6,7 @@ Lines that start with `#` are **directives**: they are handled before or while t
 
 | Directive | Meaning |
 |---|---|
-| `#import "name"` | switches on a library of the standard library or of an installed package (`"time"`, `"io"`, `"linq"`, ...) - see [Standard library](19-standard-library.md) |
+| `#import "name"` | switches on a library of the standard library or of an installed package (`"time"`, `"io"`, `"linq"`, ...) - see [Standard library](19-standard-library.md). It makes the names of the library available and runs nothing of it: a package with device drivers (`usb`, `gpio`, `i2c`, `spi`) registers none - the program adds it (`DeviceManager.AddDriver(new UsbDriver())`), else the warning `E6004` ([Devices](../devices/README.md#drivers-in-packages-and-the-device-manager-of-spark)) |
 | `#include "file.fire"` | inserts the file at this place (relative to the including file). Every file is inserted only once; circular includes are an error. An `.fxml` file is translated into fire code first (UI markup) |
 | `#using Name` | short type names of a namespace - see [Enums and namespaces](10-enums-and-namespaces.md#using) |
 | `#extern "library"` | the following `extern` declarations call functions of a native library - see [Native code](18-native-code.md) |

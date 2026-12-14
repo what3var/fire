@@ -384,6 +384,7 @@ configuration of the native build, a toolchain that is missing).
 | `E6001` | The library '…' is not available on the target '…' (available: …). |
 | `E6002` | The native function '…' of a package is written in C++: it is only available in a native build (`fire native`), not in the virtual machine. |
 | `E6003` | '…' uses a member of a class of another module that this version of the module does not have: the field or property, the method (its name or its number of arguments) or the constructor (its number of arguments) - with the module, the class and the member, and where to look (a package of the store older than the source that uses it: `forge install-standard`). See [the link check](#the-link-check-e6003). |
+| `E6004` | The package '…' has device drivers (…), but the program adds none of them: DeviceManager.AddDriver(new …()) - importing a package registers no driver. A **warning**, in lax and strict mode (the build goes on), at the `#import` line. See [device drivers that are imported, not added](#device-drivers-that-are-imported-not-added-e6004). |
 
 #### The link check (`E6003`)
 
@@ -407,6 +408,30 @@ markup bindings, expression trees, and the sources of one module among themselve
 one (`forge install-standard` for a standard package; when forge has a `Source/` folder next to it the message says that this folder can be older than the checkout, or that it
 differs from what is installed); for a library project of the solution, that the two do not fit and one of them has to change; for the prelude, that this forge is older than the sources.
 A missing static member is `E4056` of the resolver, as before.
+
+#### Device drivers that are imported, not added (`E6004`)
+
+A package can offer drivers of the device framework (`"drivers": ["UsbDriver"]` in its project, the standard packages `usb`, `gpio`, `i2c`, `spi`). Importing it
+**registers nothing**: the program adds the driver itself, `DeviceManager.AddDriver(new UsbDriver())` ([Devices](../devices/README.md#drivers-in-packages-and-the-device-manager-of-spark)).
+A program that forgets it finds no device of the package (`DeviceManager.Get("usb:sim")`). So a program that imports such a package and makes none of its objects gets
+the warning at the `#import` line:
+
+```
+warning E6004: The package 'usb' has device drivers (UsbDriver), but the program adds none of them: DeviceManager.AddDriver(new UsbDriver()) - importing a package registers no driver (line 2)
+```
+
+(in a project with the file, `main.fire(2): warning E6004: ...`; forge serve shows it in the Error List of spark). The rule is static and looks at the whole program - its
+files, the libraries of the project, the other packages it imports, not the driver package itself: no warning when somewhere a **`new`** makes a class of the package
+or a class derived from one - `AddDriver(new UsbDriver())`, a driver kept in a variable or a field and added later, a method that adds it (also one that is not called),
+a class derived from the driver, a library of the project that adds it - or when a **static member** of a class of the package is used with the class's name
+(`Gpio.Board.Chips()`): a program that uses the package directly (`new Gpio.Pin("sim", 1)`, `new I2c.Bus("sim")`, `new Spi.Device("sim")`) needs no driver.
+Not looked at: a driver made with `Reflect.New` or by a native - there the warning stays.
+
+The warning is only for **programs** (a single file, a project of type app, console or gui) and only for the `#import`s of the program's **own files**, once per
+package (its first `#import`): a library project may import the package for its types and leave the registration to the program that uses it, and a package that a
+library or another package imports (`circuits` needs `gpio`, `i2c`, `spi`) is not the program's choice. `devices` itself has no drivers of a package (its
+`SerialDriver` is the default). There is no switch to silence it; a program that means to use only the types of the package (and gets its devices otherwise) can
+live with it, or make the driver (`new UsbDriver()`) where it would add it.
 
 ### E7xxx - Native build
 

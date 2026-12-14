@@ -193,7 +193,8 @@ Inside its own project a library is the program: `#import "time"` in the tests o
 
 A library with drivers of the device framework names them in its project file, `"drivers": ["MyDriver", "Kit.OtherDriver"]` (classes made with `new Class()`).
 `forge` writes them to the import in `package.json` (`"drivers": [...]`). spark loads the drivers of the installed packages and shows their devices in its device
-manager ([Devices](../devices/README.md)).
+manager ([Devices](../devices/README.md)). A program that imports the package adds the drivers itself (`DeviceManager.AddDriver(new MyDriver())`); one that makes
+nothing of the package gets the warning `E6004` at its `#import` ([errors](../tools/errors.md#device-drivers-that-are-imported-not-added-e6004)).
 
 ### Plugins
 
