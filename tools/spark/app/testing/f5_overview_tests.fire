@@ -85,6 +85,45 @@ class F5Overview {
     public static bool Has(SparkMarkdown.MarkdownEditor e, string line) {
         return Spark.Services.OverviewSource.LinesOf(e.Code.Text).Contains(line)
     }
+
+    // a click at a point of the screen
+    public static undefined ClickScreen(SparkApp.MainWindow w, defined int x, defined int y) {
+        var root = w.UIRoot
+        root.Clock = func () => { return F5Clock.Now }
+        F5Clock.Now = F5Clock.Now + 1000
+        root.Dispatch([9, x, y])
+        root.Dispatch([8, 1, x, y])
+        root.Dispatch([11, 1, x, y])
+        SparkShots.Settle(w)
+    }
+
+    // The screen points of the boxes of the tasks of a text whose left edge is at the canvas x `cx` (the text of a container: its x + 8), between the
+    // canvas rows y0 and y1: "line:x:y" for each box (its line in the document), from the top.
+    public static List<string> TaskPoints(SparkApp.MainWindow w, defined float cx, defined float y0, defined float y1) {
+        var s = F5Overview.Editor(w).Canvas.Surface
+        var out = new List<string>()
+        var x = F5Overview.Px(s, cx) + 6
+        var last = -1
+        for (var y = F5Overview.Py(s, y0); y <= F5Overview.Py(s, y1); y = y + 1) {
+            var line = s.TaskLineAt(w.UIRoot, x, y)
+            if (line >= 0 && line != last) { out.Add("" + line + ":" + x + ":" + (y + 3)) }
+            last = line
+        }
+        return out
+    }
+
+    // a click on the box of a task (a point of TaskPoints)
+    public static undefined Tick(SparkApp.MainWindow w, string point) {
+        var parts = point.Split(":")
+        F5Overview.ClickScreen(w, parts[1].ToInt(), parts[2].ToInt())
+    }
+
+    // the colour of a pixel of the window
+    public static defined int Pixel(SparkApp.MainWindow w, defined float cx, defined float cy) {
+        var s = F5Overview.Editor(w).Canvas.Surface
+        var r = new Renderer(w.UIRoot.Framebuffer)
+        return r.GetPixel(F5Overview.Px(s, cx), F5Overview.Py(s, cy))
+    }
 }
 
 class F5OverviewTests {
@@ -807,6 +846,224 @@ class F5OverviewTests {
         SparkShots.Settle(w)
         w.Answer = undefined
         Testing.Assert.AreEqual(before, e.Code.Text)
+    }
+
+    [Test "the Container tool opens the field of the new container at once: what is typed is its text (a step for the container, one for its text); Undo while it is empty closes it and takes the container back"]
+    undefined NewContainerEdits() {
+        var w = F5Overview.Open("f5-ov-newbox")
+        var e = F5Overview.Editor(w)
+        var s = e.Canvas.Surface
+        var root = w.UIRoot
+        var before = e.Code.Text
+        s.SetTool("container")
+        F5Overview.Drag(w, 500.0, 500.0, 700.0, 580.0)
+        Testing.Assert.IsTrue(s.Editing)
+        Testing.Assert.AreEqual("container", s.FieldKind)
+        Testing.Assert.AreEqual("", s.Field.Text)
+        Testing.Assert.IsTrue(s.Field.Focused, "focused")
+        Testing.Assert.AreEqual(s.SelLine, s.FieldLine)
+        Testing.Assert.IsTrue(s.Doc.ContainerAt(s.FieldLine) != undefined)
+        // the format tools act on it
+        Testing.Assert.IsTrue(e.Tools().Find("format.bold").Visible)
+        Fixture.Type(root, "New box")
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[container]: <x=500 y=500 w=200>"), e.Code.Text)
+        F5Overview.Click(w, 450.0, 100.0)
+        Testing.Assert.IsFalse(s.Editing)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "New box"), e.Code.Text)
+        Testing.Assert.AreEqual(2, e.Canvas.UndoStack.Count)
+        e.Undo()
+        e.Undo()
+        Testing.Assert.AreEqual(before, e.Code.Text)
+        // nothing typed: Undo closes the field and takes the container back in one go
+        s.SetTool("container")
+        F5Overview.Drag(w, 500.0, 500.0, 502.0, 501.0)
+        Testing.Assert.IsTrue(s.Editing)
+        Testing.Assert.IsTrue(e.CanUndo)
+        e.Undo()
+        Testing.Assert.IsFalse(s.Editing)
+        Testing.Assert.AreEqual(before, e.Code.Text)
+        // Escape on the empty field: the container stays, empty
+        s.SetTool("container")
+        F5Overview.Drag(w, 500.0, 500.0, 502.0, 501.0)
+        root.KeyDown(UI.Keys.Escape)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(s.Editing)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[container]: <x=500 y=500 w=300>"), e.Code.Text)
+        Testing.Assert.AreEqual(1, e.Canvas.UndoStack.Count)
+    }
+
+    static string FadeText() {
+        return "# Plan\n\nThe text of the overview.\n\n[container]: <x=40 y=140 w=400 h=300> \"outer\"\nOuter text\n\n[sketch]: <>\n[rect]: <20 120 100 60 fill=#E5484D stroke=none>\n[/]: <>\n\n"
+            + "[container]: <x=200 y=120 w=150> \"inner\"\nInner\n\n[/]: <>\n\n[/]: <>\n"
+    }
+
+    [Test "while the text of a container is edited, what is in it (its drawing, the containers in it) shows at half opacity; while the text of the overview is edited, all of the surface does"]
+    undefined HalfOpacity() {
+        var w = F5Overview.Open("f5-ov-fade", F5OverviewTests.FadeText())
+        var e = F5Overview.Editor(w)
+        var s = e.Canvas.Surface
+        var root = w.UIRoot
+        SparkShots.Settle(w)
+        // the middle of the red rect of the drawing of "outer", and its paper beside it
+        var red = F5Overview.Pixel(w, 110.0, 290.0)
+        var paper = F5Overview.Pixel(w, 400.0, 420.0)
+        var inner = F5Overview.Pixel(w, 300.0, 300.0)
+        Testing.Assert.IsTrue(red != paper)
+        F5Overview.Dbl(w, 100.0, 164.0)
+        Testing.Assert.IsTrue(s.Editing)
+        Testing.Assert.AreEqual("container", s.FieldKind)
+        Testing.Assert.AreEqual("Outer text", s.Field.Text)
+        SparkShots.Settle(w)
+        var faded = F5Overview.Pixel(w, 110.0, 290.0)
+        Testing.Assert.IsTrue(faded != red, "the drawing is faded")
+        Testing.Assert.IsTrue(faded != paper, "the drawing is still visible")
+        // (the field lets half of what lies under it through)
+        Testing.Assert.AreEqual(0x80, (UI.Theme.ColorOf(s.Field.Background, 0) >> 24) & 255)
+        root.KeyDown(UI.Keys.Escape)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(s.Editing)
+        Testing.Assert.AreEqual(red, F5Overview.Pixel(w, 110.0, 290.0))
+        // the overview: the containers fade as well, outside the field too
+        F5Overview.Dbl(w, 20.0, 8.0)
+        Testing.Assert.IsTrue(s.Editing)
+        Testing.Assert.AreEqual("overview", s.FieldKind)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(F5Overview.Pixel(w, 110.0, 290.0) != red, "faded with the overview")
+        Testing.Assert.IsTrue(F5Overview.Pixel(w, 300.0, 300.0) != inner, "the inner container too")
+        root.KeyDown(UI.Keys.Escape)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(red, F5Overview.Pixel(w, 110.0, 290.0))
+        Testing.Assert.AreEqual(inner, F5Overview.Pixel(w, 300.0, 300.0))
+    }
+
+    static string TodoText() {
+        return "# Plan\n\n- [ ] top task\n\n[container]: <x=40 y=160 w=300> \"todo\"\n- [ ] first\n- [/] second\n- [#] third\n- [x] fourth\n\n[/]: <>\n"
+    }
+
+    [Test "a click on the box of a task in a container (or in the text of the overview) moves it on - open, in progress, done, open; blocked becomes open - only its line changes, one step each; also in Preview"]
+    undefined TickTasks() {
+        var w = F5Overview.Open("f5-ov-tick", F5OverviewTests.TodoText())
+        var e = F5Overview.Editor(w)
+        var s = e.Canvas.Surface
+        SparkShots.Settle(w)
+        var points = F5Overview.TaskPoints(w, 48.0, 160.0, 300.0)
+        Testing.Assert.AreEqual(4, points.Count, ",".Join(points))
+        for (var i = 0; i < 4; i = i + 1) { Testing.Assert.IsTrue(points[i].StartsWith("" + (5 + i) + ":"), points[i]) }
+        // the text beside a box is no box
+        var first = points[0].Split(":")
+        Testing.Assert.AreEqual(-1, s.TaskLineAt(w.UIRoot, first[1].ToInt() + 80, first[2].ToInt()))
+        var before = e.Code.Text
+        F5Overview.Tick(w, points[0])
+        Testing.Assert.IsTrue(F5Overview.Has(e, "- [/] first"), e.Code.Text)
+        Testing.Assert.AreEqual(1, F5OverviewTests.Differ(before, e.Code.Text))
+        Testing.Assert.AreEqual(1, e.Canvas.UndoStack.Count)
+        // the container is selected, not moved, no field opened
+        Testing.Assert.AreEqual("container", s.SelKind)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[container]: <x=40 y=160 w=300> \"todo\""), e.Code.Text)
+        Testing.Assert.IsFalse(s.Editing)
+        F5Overview.Tick(w, points[0])
+        Testing.Assert.IsTrue(F5Overview.Has(e, "- [x] first"), e.Code.Text)
+        F5Overview.Tick(w, points[0])
+        Testing.Assert.IsTrue(F5Overview.Has(e, "- [ ] first"), e.Code.Text)
+        F5Overview.Tick(w, points[1])
+        Testing.Assert.IsTrue(F5Overview.Has(e, "- [x] second"), e.Code.Text)
+        F5Overview.Tick(w, points[2])
+        Testing.Assert.IsTrue(F5Overview.Has(e, "- [ ] third"), e.Code.Text)
+        F5Overview.Tick(w, points[3])
+        Testing.Assert.IsTrue(F5Overview.Has(e, "- [ ] fourth"), e.Code.Text)
+        Testing.Assert.AreEqual(6, e.Canvas.UndoStack.Count)
+        e.Undo()
+        Testing.Assert.IsTrue(F5Overview.Has(e, "- [x] fourth"), e.Code.Text)
+        for (var i = 0; i < 5; i = i + 1) { e.Undo() }
+        Testing.Assert.AreEqual(before, e.Code.Text)
+        // the text of the overview
+        var top = F5Overview.TaskPoints(w, 0.0, 0.0, 100.0)
+        Testing.Assert.AreEqual(1, top.Count, ",".Join(top))
+        Testing.Assert.IsTrue(top[0].StartsWith("2:"), top[0])
+        F5Overview.Tick(w, top[0])
+        Testing.Assert.IsTrue(F5Overview.Has(e, "- [/] top task"), e.Code.Text)
+        Testing.Assert.AreEqual(1, F5OverviewTests.Differ(before, e.Code.Text))
+        // Preview: the surface is read only, the tasks are ticked off all the same
+        e.SetMode(2)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(s.ReadOnly)
+        var again = F5Overview.TaskPoints(w, 48.0, 160.0, 300.0)
+        Testing.Assert.AreEqual(4, again.Count, ",".Join(again))
+        F5Overview.Tick(w, again[0])
+        Testing.Assert.IsTrue(F5Overview.Has(e, "- [/] first"), e.Code.Text)
+        // (the ticks are changes of the document)
+        e.SetMode(3)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
+    }
+
+    [Test "a container with src= another canvas (.xmd) shows it as a surface of its own, read only, as high as it is; a cycle (the file itself, or one it is shown in) shows the name of the file instead; a double click opens it"]
+    undefined NestedCanvas() {
+        SparkShots.Sample("f5-ov-nested-inner.xmd", "# Inner\n\n[container]: <x=0 y=60 w=200> \"deep\"\nDeep text\n\n[/]: <>\n\n[container]: <x=220 y=60 w=200 src=\"f5-ov-nested.xmd\"> \"back\"\n")
+        var w = F5Overview.Open("f5-ov-nested", "# Outer\n\n[container]: <x=40 y=140 w=460 src=\"f5-ov-nested-inner.xmd\"> \"inner\"\n\n[container]: <x=40 y=500 w=200 src=\"f5-ov-nested.xmd\"> \"self\"\n")
+        var e = F5Overview.Editor(w)
+        var s = e.Canvas.Surface
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, s.Boxes.Count)
+        var box = s.Boxes[0]
+        Testing.Assert.AreEqual("canvas", box.Kind)
+        // the file itself: its name, not the canvas again
+        Testing.Assert.AreEqual("link", s.Boxes[1].Kind)
+        var inner = s.NestedFor(box)
+        Testing.Assert.IsTrue(inner.Nested && inner.ReadOnly)
+        Testing.Assert.AreEqual(2, inner.Boxes.Count)
+        Testing.Assert.AreEqual("text", inner.Boxes[0].Kind)
+        // the way back to the canvas it is shown in: a link (no endless nesting)
+        Testing.Assert.AreEqual("link", inner.Boxes[1].Kind)
+        Testing.Assert.IsTrue(inner.Drawn >= 2, "drawn " + inner.Drawn)
+        // as high as its content: the text, and the containers at y 60
+        Testing.Assert.IsTrue(box.H >= 18.0 + 60.0 + 56.0, "" + box.H)
+        // it follows the zoom
+        s.SetZoom(2.0)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(s.Zoom, inner.Zoom)
+        s.SetZoom(1.0)
+        SparkShots.Settle(w)
+        // the file changes on the disk: the surface reads it again when the text is laid out anew
+        SparkShots.Sample("f5-ov-nested-inner.xmd", "# Inner\n\n[container]: <x=0 y=60 w=200> \"deep\"\nDeep text\n\n[/]: <>\n")
+        e.Canvas.TextChanged(e.Code.Text)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(1, s.NestedFor(s.Boxes[0]).Boxes.Count)
+        // a double click opens the other canvas
+        F5Overview.Dbl(w, 200.0, 150.0)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Path.EndsWith("f5-ov-nested-inner.xmd"), w.ActiveDocument.Doc.Path)
+    }
+
+    [Test "Ctrl+Shift+V in a canvas: Text and Preview to Preview (the surface to look at), Preview to Text; in the view Surface it ends the editing of a text (and does nothing without one)"]
+    undefined TogglePreview() {
+        var w = F5Overview.Open("f5-ov-toggle")
+        var e = F5Overview.Editor(w)
+        var s = e.Canvas.Surface
+        var root = w.UIRoot
+        Testing.Assert.AreEqual(3, e.Mode)
+        Testing.Assert.IsFalse(e.CanEdit("togglePreview"))
+        w.ViewPreview(undefined)
+        Testing.Assert.AreEqual(3, e.Mode)
+        // a field open: the key closes it, its text is written
+        F5Overview.Dbl(w, 540.0, 190.0)
+        Testing.Assert.IsTrue(s.Editing)
+        Fixture.Type(root, "!")
+        Testing.Assert.IsTrue(e.CanEdit("togglePreview"))
+        root.Dispatch([24, UI.Keys.V, 0, (UI.KeyMods.LeftCtrl | UI.KeyMods.LeftShift)!int, false])
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(s.Editing)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "Tone stage!"), e.Code.Text)
+        Testing.Assert.AreEqual(3, e.Mode)
+        e.SetMode(1)
+        w.ViewPreview(undefined)
+        Testing.Assert.AreEqual(2, e.Mode)
+        Testing.Assert.IsTrue(s.Visible && s.ReadOnly && !e.Code.Visible)
+        w.ViewPreview(undefined)
+        Testing.Assert.AreEqual(0, e.Mode)
+        Testing.Assert.IsTrue(e.Code.Visible && !s.Visible)
+        root.Dispatch([24, UI.Keys.V, 0, (UI.KeyMods.LeftCtrl | UI.KeyMods.LeftShift)!int, false])
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, e.Mode)
     }
 
     [Test "the picture of the surface: the text at the top left, containers with their names, the sketch with its shapes and arrow, the line with its label, the selected container with its handles"]
