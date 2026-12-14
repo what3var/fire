@@ -134,6 +134,7 @@
     "tools.toolchains": "Configuración de las _toolchains...",
     "tools.options": "_Opciones...",
     "tools.assistant": "_Asistente",
+    "tools.assistant.tip": "Un pequeño ayudante con un modelo de IA local - consejos, respuestas sobre fire, errores explicados (docs/ai/assistant.md); apagado hasta que lo actives, Ctrl+^ lo llama.",
     "tools.mcp": "Servidor _MCP (herramientas de IA)",
     "tools.mcp.tip": "Ofrece el editor a las herramientas de IA de este equipo mediante MCP: documentos, errores, Comprobar, Ejecutar (docs/tools/spark-mcp.md).",
     "tools.language": "_Idioma",
@@ -362,7 +363,10 @@
     "mcpPort": "Puerto del servidor MCP (0: uno libre en cada inicio)",
     "mcpPort.tip": "El puerto en 127.0.0.1 en el que escucha el servidor MCP; 0 toma uno libre, uno fijo falla si otro programa lo usa.",
     "mcpHint": "El servidor solo escucha en 127.0.0.1; la URL y el token están en spark-mcp.json, en la carpeta fire de los datos de aplicación (docs/tools/spark-mcp.md).",
-    "mcpPortBad": "El puerto del servidor MCP es un número de 0 a 65535."
+    "mcpPortBad": "El puerto del servidor MCP es un número de 0 a 65535.",
+    "assistant": "El asistente: un pequeño ayudante con un modelo de IA local (consejos, respuestas sobre fire, errores explicados)",
+    "assistant.tip": "Inicia el asistente ahora y con spark (Herramientas > Asistente también lo cambia); mientras está activo, el servidor MCP funciona - el asistente habla con spark a través de él.",
+    "assistantHint": "Su personaje y su modelo se eligen en ? > Asistente de configuración (assistant.json); un modelo solo se descarga cuando el asistente lo pide y tú aceptas."
   },
   "dialog": {
     "ok": "Aceptar",
@@ -1698,5 +1702,26 @@
     "stopped": "Servidor MCP detenido.",
     "failed": "El servidor MCP no pudo iniciarse: {reason}",
     "fileFailed": "No se pudo escribir el archivo de conexión del servidor MCP: {reason}"
+  },
+  "assistant": {
+    "off": "El asistente está apagado.",
+    "offPoke": "El asistente está apagado (Herramientas > Asistente).",
+    "shared": "El asistente ya está en marcha - también trabaja con este spark (Ctrl+^ lo llama aquí).",
+    "missing": "El asistente no está instalado con este spark (Assistant/assistant.fire, forge).",
+    "starting": "El asistente se inicia...",
+    "startingNative": "El asistente se inicia (nativo)...",
+    "building": "Compilando el asistente como programa nativo - se inicia cuando termine la compilación.",
+    "built": "El asistente se compiló como programa nativo ({file}).",
+    "builtStarted": "El asistente está compilado como programa nativo y en marcha.",
+    "builtLater": "El asistente está compilado como programa nativo - funciona de forma nativa desde su próximo inicio.",
+    "buildFailed": "El asistente no se pudo compilar de forma nativa - funciona en la máquina virtual (ver la Salida).",
+    "buildFailedOutput": "El asistente no se pudo compilar como programa nativo - funciona en la máquina virtual:",
+    "vmFailedBefore": "El asistente funciona en la máquina virtual: su compilación nativa ya falló antes - se intentará de nuevo cuando cambien spark o sus paquetes ({folder}).",
+    "vmNoToolchain": "El asistente funciona en la máquina virtual: no hay ninguna cadena de herramientas C para su compilación nativa (Herramientas > Configuración de las toolchains).",
+    "vmError": "El asistente funciona en la máquina virtual: no se pudo comprobar su compilación nativa ({reason}).",
+    "ended": "El asistente terminó: {line} (ver la Salida)",
+    "endedOutput": "El asistente terminó (código de salida {code}):",
+    "failed": "El asistente no pudo iniciarse: {reason}",
+    "nativeFailed": "El asistente nativo no pudo iniciarse ({reason}) - funciona en la máquina virtual."
   }
 }

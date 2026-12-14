@@ -1,0 +1,637 @@
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "process"
+#import "hash"
+#import "i18n"
+
+namespace SparkApp {
+    // What AssistantNative.Look found: the key of the build that fits ("" when nothing could be looked at - Error says why), the binary when it is built
+    // ("" not yet), whether that build failed before, whether there is a C toolchain for it; the toolchain the build takes ("" the machine's Build
+    // toolchain, else the JSON of a configuration of its own).
+    class AssistantLook {
+        public string Key = ""
+        public string Binary = ""
+        public bool FailedBefore = false
+        public bool Toolchain = false
+        public string Error = ""
+        public string Config = ""
+        construct() { }
+    }
+
+    // The assistant as a native program (docs/ai/assistant.md, the C# spark's AssistantNative): spark builds Assistant/assistant.fire once with `forge build
+    // --engine native` into assistant-native/ beside its settings and starts that binary from then on instead of `forge run` - the program and its
+    // packages (ui, the C engine of ai, mcp, ...) as machine code, not in the virtual machine. It is built again only when what it is made of changed
+    // (the key in assistant.key: the script, the sources of the packages it imports - directly or through other packages -, forge and the compiler);
+    // a build that failed is not tried again for the same key (assistant.failed). The compiler is GCC without optimisation of the program (-O0 -w: about
+    // a minute, the engine of the model optimises itself), else Clang or MSVC as they are; TinyCC (the machine's Build toolchain) only without them - with
+    // it the model computes ten times slower.
+    class AssistantNative {
+        public static string Folder() { return IO.Path.Combine(McpService.Folder(), "assistant-native") }
+        public static string BinaryName() { return Environment.Platform == "windows" ? "assistant.exe" : "assistant" }
+        public static string BinaryIn(string folder) { return IO.Path.Combine(folder, AssistantNative.BinaryName()) }
+        static string StampIn(string folder) { return IO.Path.Combine(folder, "assistant.key") }
+        static string FailedIn(string folder) { return IO.Path.Combine(folder, "assistant.failed") }
+        public static string ConfigIn(string folder) { return IO.Path.Combine(folder, "assistant.native.json") }
+        // the name of the toolchain in that configuration
+        public static string ToolchainName = "assistant"
+
+        // The key of a build: SHA-256 over the toolchain, the script, the package folders it uses (each as its name and the hash `forge install-standard`
+        // makes of it) and forge (its size and time: what an update changes).
+        public static string Key(string script, string packages, string forge, string toolchain) {
+            var h = new Hash.Hasher(Hash.Algorithm.Sha256)
+            h.UpdateText("toolchain " + toolchain + "\nscript\n")
+            var data = IO.File.ReadAllBytes(script)
+            if (data.length > 0) { h.Update(data) }
+            foreach (dir in AssistantNative.PackageFolders(script, packages)) {
+                h.UpdateText("\npackage " + IO.Path.GetFileName(dir) + " " + Spark.Services.PackageSources.HashOf(dir))
+            }
+            if (forge != undefined && IO.File.Exists(forge)) {
+                h.UpdateText("\ncompiler " + IO.Path.GetFileName(forge) + " " + IO.File.Size(forge) + " " + IO.File.GetLastWriteTimeUtc(forge).Ticks)
+            }
+            return h.FinishHex().ToUpper()
+        }
+
+        // The folders of the packages the script uses: its imports and theirs (the `#import` lines of their sources, the `uses` of their natives), found by
+        // the `import` name of the project files in `packages` (one folder per package).
+        public static List<string> PackageFolders(string script, string packages) {
+            var byImport = new Dictionary<string, string>()
+            if (packages != "" && IO.Directory.Exists(packages)) {
+                foreach (d in IO.Directory.GetDirectories(packages)) {
+                    string dir = d
+                    foreach (p in IO.Directory.GetFiles(dir, "*.fireproj")) {
+                        var name = AssistantNative.QuotedAfter(IO.File.ReadAllText(p), "\"import\"")
+                        if (name != "" && !byImport.ContainsKey(name)) { byImport[name] = dir }
+                    }
+                }
+            }
+            var found = new List<string>()
+            var seen = new List<string>()
+            var due = AssistantNative.Imports(IO.File.ReadAllText(script))
+            var i = 0
+            while (i < due.Count) {
+                string name = due[i]
+                i = i + 1
+                if (seen.Contains(name) || !byImport.ContainsKey(name)) { continue }
+                seen.Add(name)
+                string dir = byImport[name]
+                found.Add(dir)
+                foreach (f in AssistantNative.Sources(dir)) {
+                    foreach (n in AssistantNative.Imports(IO.File.ReadAllText(f))) { due.Add(n) }
+                }
+                foreach (p in IO.Directory.GetFiles(dir, "*.fireproj")) {
+                    foreach (n in AssistantNative.UsesIn(IO.File.ReadAllText(p))) { due.Add(n) }
+                }
+            }
+            found.Sort((string a, string b) => IO.Path.GetFileName(a).CompareTo(IO.Path.GetFileName(b)))
+            return found
+        }
+
+        // the .fire files of a package folder (not bin/, obj/, testing/)
+        static List<string> Sources(string dir) {
+            var list = new List<string>()
+            AssistantNative.Collect(dir, list, true)
+            return list
+        }
+
+        static undefined Collect(string dir, List<string> list, bool top) {
+            foreach (f in IO.Directory.GetFiles(dir, "*.fire")) { list.Add("" + f) }
+            foreach (d in IO.Directory.GetDirectories(dir)) {
+                var leaf = IO.Path.GetFileName(d)
+                if (leaf == "bin" || leaf == "obj" || (top && leaf.ToLower() == "testing")) { continue }
+                AssistantNative.Collect("" + d, list, false)
+            }
+        }
+
+        // the names of the `#import "x"` lines of a source
+        public static List<string> Imports(string source) {
+            var list = new List<string>()
+            foreach (l in source.Split("\n")) {
+                string line = l.Trim()
+                if (!line.StartsWith("#import")) { continue }
+                var q = line.IndexOf("\"")
+                if (q < 0) { continue }
+                var e = line.IndexOf("\"", q + 1)
+                if (e > q) { list.Add(line.Substring(q + 1, e - q - 1)) }
+            }
+            return list
+        }
+
+        // the text in quotes after `key` and its colon ("" none) - a project file may hold comments, no JSON parser is needed for one member
+        static string QuotedAfter(string text, string key) {
+            var at = text.IndexOf(key)
+            if (at < 0) { return "" }
+            var colon = text.IndexOf(":", at + key.Length)
+            if (colon < 0) { return "" }
+            var q = text.IndexOf("\"", colon)
+            if (q < 0) { return "" }
+            var e = text.IndexOf("\"", q + 1)
+            if (e < 0) { return "" }
+            return text.Substring(q + 1, e - q - 1)
+        }
+
+        // the names in every `"uses": [ ... ]` of a project file (the packages its natives use)
+        static List<string> UsesIn(string text) {
+            var list = new List<string>()
+            var from = 0
+            while (true) {
+                var at = text.IndexOf("\"uses\"", from)
+                if (at < 0) { break }
+                var open = text.IndexOf("[", at)
+                var close = open < 0 ? -1 : text.IndexOf("]", open)
+                if (close < 0) { break }
+                foreach (part in text.Substring(open + 1, close - open - 1).Split(",")) {
+                    var t = part.Trim()
+                    if (t.Length > 2 && t.StartsWith("\"") && t.EndsWith("\"")) { list.Add(t.Substring(1, t.Length - 2)) }
+                }
+                from = close
+            }
+            return list
+        }
+
+        // The binary when it was built from `key` ("": none, or an older one).
+        public static string Current(string folder, string key) {
+            try {
+                var binary = AssistantNative.BinaryIn(folder)
+                if (IO.File.Exists(binary) && IO.File.Exists(AssistantNative.StampIn(folder)) && IO.File.ReadAllText(AssistantNative.StampIn(folder)).Trim() == key) { return binary }
+            } catch (Exception e) { }
+            return ""
+        }
+
+        // Did the build of `key` fail before (the assistant then stays in the VM until something changes)?
+        public static bool FailedBefore(string folder, string key) {
+            try { return IO.File.Exists(AssistantNative.FailedIn(folder)) && IO.File.ReadAllText(AssistantNative.FailedIn(folder)).Trim() == key } catch (Exception e) { }
+            return false
+        }
+
+        public static undefined Remember(string file, string key) {
+            try { IO.File.WriteAllText(file, key) } catch (Exception e) { }
+        }
+
+        // The toolchain of the build as the JSON of a configuration (forge build --config <file> --toolchain assistant; "": the machine's Build
+        // toolchain): GCC -O0 -w where there is one, else Clang, else MSVC; "" with only TinyCC. `found` gets whether any C compiler is there.
+        public static string ToolchainConfig(Workbench bench, List<bool> found) {
+            var roots = ToolchainScan.Roots(bench)
+            string config = ""
+            if (ToolchainScan.Find("gcc", roots) != undefined) {
+                config = "{\n  \"toolchains\": {\n    \"assistant\": { \"extends\": \"gcc\", \"kind\": \"gcc\", \"optimization\": \"-O0\", \"args\": [ \"-w\" ] }\n  }\n}\n"
+            } else {
+                foreach (k in ["clang", "msvc"]) {
+                    string kind = k
+                    if (config == "" && ToolchainScan.Find(kind, roots) != undefined) {
+                        config = "{\n  \"toolchains\": {\n    \"assistant\": { \"extends\": \"" + kind + "\", \"kind\": \"" + kind + "\" }\n  }\n}\n"
+                    }
+                }
+            }
+            found.Add(config != "" || ToolchainScan.Find("tcc", roots) != undefined)
+            return config
+        }
+
+        // The folder of the packages' sources the key reads: Source/ next to forge (a dist), else packages/ of the checkout the script is in.
+        public static string PackagesFolder(string script, string forge) {
+            if (forge != undefined) {
+                var source = IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Source")
+                if (IO.Directory.Exists(source)) { return source }
+            }
+            // <checkout>/src/fire.Editor/Assistant/assistant.fire
+            var dir = IO.Path.GetDirectoryName(IO.Path.GetFullPath(script))
+            for (var up = 0; up < 4 && dir != undefined && dir != ""; up = up + 1) {
+                var packages = IO.Path.Combine(dir, "packages")
+                if (IO.Directory.Exists(IO.Path.Combine(packages, "assistant"))) { return packages }
+                var parent = IO.Path.GetDirectoryName(dir)
+                if (parent == undefined || parent == dir) { break }
+                dir = parent
+            }
+            return ""
+        }
+
+        // Looks for the native build of `script` in `folder` (reads the sources: a moment at the start of the assistant).
+        public static AssistantLook Look(Workbench bench, string script, string forge, string folder) {
+            var r = new AssistantLook()
+            try {
+                var found = new List<bool>()
+                r.Config = AssistantNative.ToolchainConfig(bench, found)
+                r.Key = AssistantNative.Key(script, AssistantNative.PackagesFolder(script, forge), forge, r.Config)
+                r.Binary = AssistantNative.Current(folder, r.Key)
+                r.FailedBefore = r.Binary == "" && AssistantNative.FailedBefore(folder, r.Key)
+                r.Toolchain = found[0]
+            } catch (Exception e) {
+                r.Key = ""
+                r.Error = e.Message
+            }
+            return r
+        }
+    }
+
+    // The assistant of spark (docs/ai/assistant.md; the C# spark's MainWindow.Assistant): a fire program (Assistant/assistant.fire, the package
+    // `assistant`) that spark starts when it is switched on (Tools > Assistant, Options > AI Tools, the first start) - natively once it is built
+    // (AssistantNative), else with `forge run` in the virtual machine - and that talks to spark over the MCP server, which runs while it is on.
+    //
+    // One assistant serves every open spark: the spark that starts it writes its process id into assistant.pid (beside the connection files of the MCP
+    // servers); another spark finds it running and starts none - the assistant finds every spark by its connection file in spark-mcp/. Ownership: the
+    // assistant is NOT an owned process of the spark that started it (ProcessOptions.Owned would end it with that spark, and main.fire's
+    // Process.KillOwned at its end too, while other sparks still use it); its lifeline is the set of sparks instead - it ends by itself when the last
+    // spark it knows has gone (its "closing", its file removed, or a spark that no longer answers: crashed or killed), and when it never saw a spark
+    // within two minutes. A spark that closes ends the process it started only when no other spark is open. The native build of the assistant is a
+    // job of this spark (owned: it ends with spark).
+    class AssistantService : Spark.Services.IPumped {
+        Workbench bench
+        Process proc = undefined
+        // what the process wrote (the Output gets it when it fails), whether it ended (OnExit; handled in Pump) and how, whether Stop ends it
+        List<string> lines
+        bool exited = false
+        defined int exitCode = 0
+        bool stopping = false
+        // the native build that runs (a job of this spark), the script and forge of the start that waits for it
+        Spark.Services.Job build = undefined
+        List<string> buildLines
+        string buildFresh = ""
+        string buildKey = ""
+        string buildScript = ""
+        string buildForge = ""
+        bool startAfterBuild = false
+        bool buildEnded = false
+        defined int buildCode = 0
+        // whether the process runs natively (else forge run in the VM)
+        public bool Native = false
+
+        construct(Workbench bench) {
+            this.bench = bench
+            this.lines = new List<string>()
+            this.buildLines = new List<string>()
+        }
+
+        // (a window that goes without CloseRequested - the tests: what it started ends as on Stop)
+        destruct() {
+            if (this.proc != undefined || this.build != undefined) { try { this.Stop() } catch (Exception e) { } }
+        }
+
+        // the setting (Tools > Assistant; also at the next start)
+        public bool IsOn { get { return this.bench.Settings.Get("spark", "assistant", false) == true } }
+        // the process this spark started runs
+        public bool IsRunning { get { return this.proc != undefined && !this.exited } }
+        // its native build runs
+        public bool IsBuilding { get { return this.build != undefined } }
+        // the id of the process this spark started (undefined: none)
+        public int ProcessId {
+            get {
+                if (!this.IsRunning) { return undefined }
+                try { return this.proc.Id } catch (Exception e) { }
+                return undefined
+            }
+        }
+
+        // ---- where things are ----
+
+        // assistant.pid: the process of the assistant that one of the sparks started (beside the connection files: McpService.Folder).
+        public static string PidFile() { return IO.Path.Combine(McpService.Folder(), "assistant.pid") }
+
+        // The assistant another spark started still runs (its id in assistant.pid, the process alive).
+        public static bool OtherAssistantRuns(int own = undefined) {
+            try {
+                var file = AssistantService.PidFile()
+                if (!IO.File.Exists(file)) { return false }
+                any pid = IO.File.ReadAllText(file).Trim().TryToInt()
+                if (pid == undefined || pid!int <= 0 || (own != undefined && pid!int == own)) { return false }
+                return Process.IsAlive(pid!int)
+            } catch (Exception e) { }
+            return false
+        }
+
+        // Other sparks that are open (their connection files in spark-mcp/, their processes alive) - the assistant stays for them when this one closes.
+        public static bool OtherSparksOpen() {
+            try {
+                var dir = McpService.InstanceFolder()
+                if (!IO.Directory.Exists(dir)) { return false }
+                foreach (f in IO.Directory.GetFiles(dir, "*.json")) {
+                    string file = f
+                    any pid = IO.Path.GetFileNameWithoutExtension(file).TryToInt()
+                    if (pid == undefined || pid!int == Process.CurrentId) { continue }
+                    if (Process.IsAlive(pid!int)) { return true }
+                    // (a spark that ended without removing its file)
+                    try { IO.File.Delete(file) } catch (Exception e) { }
+                }
+            } catch (Exception e) { }
+            return false
+        }
+
+        // The program of the assistant: FIRE_ASSISTANT_SCRIPT, else Assistant/assistant.fire next to spark or next to forge (a dist: src/SparkFire.targets),
+        // else src/fire.Editor/Assistant/assistant.fire of a checkout above spark or the working folder; "" when there is none.
+        public static string Script(string forge) {
+            var env = Environment.Get("FIRE_ASSISTANT_SCRIPT")
+            if (env != undefined && env != "") { return IO.File.Exists(env) ? env : "" }
+            var starts = new List<string>()
+            any program = Environment.ProgramPath
+            if (program != undefined && program != "") { starts.Add(IO.Path.GetDirectoryName(IO.Path.GetFullPath(program))) }
+            if (forge != undefined) { starts.Add(IO.Path.GetDirectoryName(IO.Path.GetFullPath(forge))) }
+            foreach (s in starts) {
+                var next = IO.Path.Combine(s, "Assistant", "assistant.fire")
+                if (IO.File.Exists(next)) { return next }
+            }
+            starts.Add(IO.Directory.GetCurrentDirectory())
+            foreach (start in starts) {
+                string dir = start
+                for (var up = 0; up < 7 && dir != undefined && dir != ""; up = up + 1) {
+                    var checkout = IO.Path.Combine(IO.Path.Combine(dir, "src"), "fire.Editor", "Assistant", "assistant.fire")
+                    if (IO.File.Exists(checkout)) { return checkout }
+                    var parent = IO.Path.GetDirectoryName(dir)
+                    if (parent == undefined || parent == dir) { break }
+                    dir = parent
+                }
+            }
+            return ""
+        }
+
+        // FIRE_ASSISTANT_ENGINE=vm: the assistant always in the virtual machine (no native build).
+        public static bool WantsVm() {
+            var e = Environment.Get("FIRE_ASSISTANT_ENGINE")
+            return e != undefined && e.ToLower() == "vm"
+        }
+
+        // ---- on and off ----
+
+        // At the start (Workbench.Begin): the menu row shows the setting; the assistant starts when it is on - unless the assistant of the first start is
+        // open (its choice may switch it, FirstStartDone applies it then).
+        public undefined AtStart(bool firstStartOpen) {
+            this.bench.menuAssistant.IsChecked = this.IsOn
+            if (this.IsOn && !firstStartOpen) { this.Start() }
+        }
+
+        // The setting and the assistant agree (after the first start, or the setting changed): started, or stopped.
+        public undefined Apply() {
+            this.bench.menuAssistant.IsChecked = this.IsOn
+            if (this.IsOn) { this.Start() }
+            else if (this.IsRunning || this.IsBuilding) { this.SwitchOff() }
+        }
+
+        // Tools > Assistant, the box of Options: the setting (spark.assistant) and the assistant now.
+        public undefined SetOn(bool wanted) {
+            this.bench.Settings.Set("spark", "assistant", wanted)
+            this.bench.menuAssistant.IsChecked = wanted
+            if (wanted) { this.Start() }
+            else { this.SwitchOff() }
+        }
+
+        undefined SwitchOff() {
+            this.Stop()
+            // (the MCP server only as long as Tools > MCP Server wants it)
+            this.bench.Mcp.Apply()
+            this.bench.Status(I18n.Text("spark", "assistant.off"))
+        }
+
+        // Starts the assistant (with the MCP server): the native binary when its build is there and up to date, else its native build first - it starts
+        // when that is done (the VM is far too slow for the model) -, in the VM only without a C toolchain or when the build failed (the Output says why).
+        // Another spark's assistant that runs serves this spark too: none is started then.
+        public undefined Start() {
+            if (this.IsRunning || this.IsBuilding) { return }
+            this.bench.Mcp.Apply()
+            if (AssistantService.OtherAssistantRuns()) {
+                this.bench.Status(I18n.Text("spark", "assistant.shared"))
+                return
+            }
+            var forge = this.bench.Services.ForgePath
+            var script = AssistantService.Script(forge)
+            if (script == "" || forge == undefined) {
+                this.bench.Status(I18n.Text("spark", "assistant.missing"))
+                return
+            }
+            if (AssistantService.WantsVm()) {
+                this.Launch(forge, new List<string>(["run", script]), false)
+                return
+            }
+            var folder = AssistantNative.Folder()
+            var look = AssistantNative.Look(this.bench, script, forge, folder)
+            if (look.Binary != "" && this.Launch(look.Binary, new List<string>(), true)) { return }
+            if (look.Error == "" && !look.FailedBefore && look.Toolchain && look.Key != "") {
+                this.BuildNatively(forge, script, folder, look, true)
+                return
+            }
+            if (!this.Launch(forge, new List<string>(["run", script]), false)) { return }
+            if (look.Error != "") { this.bench.Output(I18n.Format("spark", "assistant.vmError", "reason", look.Error)) }
+            else if (look.FailedBefore) { this.bench.Output(I18n.Format("spark", "assistant.vmFailedBefore", "folder", folder)) }
+            else if (!look.Toolchain) { this.bench.Output(I18n.Text("spark", "assistant.vmNoToolchain")) }
+        }
+
+        // Ctrl+^: the assistant opens its question line (the MCP event {"event": "poke"}, it comes to this spark); started first when it does not run.
+        // Off: the status bar says how to switch it on.
+        public undefined Poke() {
+            if (!this.IsOn || !this.bench.Mcp.IsRunning) {
+                this.bench.Status(I18n.Text("spark", "assistant.offPoke"))
+                return
+            }
+            if (!this.IsRunning && !this.IsBuilding && !AssistantService.OtherAssistantRuns()) { this.Start() }
+            this.bench.Mcp.Notify("{\"event\":\"poke\"}")
+        }
+
+        // This spark goes (it closes, or the assistant was switched off): the assistant hears it ({"event": "closing"}) and lets this spark go; the
+        // process this spark started ends - unless other sparks are open, which it serves too (then it is left to them: it ends with the last one).
+        // A native build that runs is cancelled.
+        public undefined Stop() {
+            this.CancelBuild()
+            var mcp = this.bench.Mcp
+            var heard = mcp != undefined && mcp.IsRunning && (this.proc != undefined || AssistantService.OtherAssistantRuns())
+            if (heard) { mcp.Notify("{\"event\":\"closing\"}") }
+            var last = this.proc != undefined && !AssistantService.OtherSparksOpen()
+            // (the MCP server answers the assistant meanwhile - it hears "closing" and lets this spark go: a moment, or, when this spark started it and is the
+            // last one, until it has ended by itself - at most three seconds, then it is ended)
+            if (heard) {
+                this.stopping = true
+                var until = Spark.Services.Clock.Ticks() + (last ? 3000 : 400)
+                var tries = 0
+                while (Spark.Services.Clock.Ticks() < until && !(last && this.exited)) {
+                    mcp.Pump()
+                    if (this.proc != undefined) { try { this.proc.Pump() } catch (Exception e) { this.exited = true } }
+                    Process.Pause(tries)
+                    tries = tries + 1
+                }
+            }
+            if (this.proc == undefined) {
+                this.stopping = false
+                return
+            }
+            if (last) {
+                if (!this.exited) {
+                    try { this.proc.Kill() } catch (Exception e) { }
+                }
+                this.DropPidFile()
+            }
+            this.proc.OnOutput = undefined
+            this.proc.OnError = undefined
+            this.proc.OnExit = undefined
+            this.proc.Close()
+            this.proc = undefined
+            this.exited = false
+            this.stopping = false
+            this.bench.Services.Dispatcher.Remove(this)
+        }
+
+        // assistant.pid goes when it names the process of this spark.
+        undefined DropPidFile() {
+            try {
+                var file = AssistantService.PidFile()
+                if (IO.File.Exists(file) && this.proc != undefined && IO.File.ReadAllText(file).Trim() == "" + this.proc.Id) { IO.File.Delete(file) }
+            } catch (Exception e) { }
+        }
+
+        // ---- the process ----
+
+        // Starts the assistant's process: the native binary, or forge with its arguments (not owned: see the class). false when it did not start.
+        bool Launch(string file, List<string> args, bool native) {
+            var options = new ProcessOptions()
+            options.RedirectOutput = true
+            options.RedirectError = true
+            options.Hidden = true
+            Process p = undefined
+            try { p = Process.Start(file, args, options) } catch (ProcessException e) {
+                if (native) {
+                    // (a native build that does not start here: the VM, as without one)
+                    this.bench.Output(I18n.Format("spark", "assistant.nativeFailed", "reason", e.Message))
+                    return false
+                }
+                this.bench.Status(I18n.Format("spark", "assistant.failed", "reason", e.Message))
+                return false
+            }
+            this.lines.Clear()
+            this.exited = false
+            this.Native = native
+            p.OnOutput = func (string line) on this => { this.Line(line) }
+            p.OnError = func (string line) on this => { this.Line(line) }
+            p.OnExit = func (int code) on this => { this.Exited(code) }
+            this.proc = take p
+            try { IO.File.WriteAllText(AssistantService.PidFile(), "" + this.proc.Id) } catch (Exception e) { }
+            this.bench.Services.Dispatcher.Add(this)
+            this.bench.Status(I18n.Text("spark", native ? "assistant.startingNative" : "assistant.starting"))
+            return true
+        }
+
+        undefined Line(string line) {
+            this.lines.Add(line)
+            if (this.lines.Count > 400) { this.lines.RemoveAt(0) }
+        }
+
+        undefined Exited(int code) {
+            this.exited = true
+            this.exitCode = code == undefined ? 0 : code
+        }
+
+        // The process ended by itself: what it wrote goes into the Output when it failed (all of it: the last line alone rarely says why).
+        undefined Ended() {
+            var text = "\n".Join(this.lines).Trim()
+            if (this.exitCode != 0 && text != "") {
+                this.bench.Output(I18n.Format("spark", "assistant.endedOutput", "code", this.exitCode) + "\n" + text)
+                var parts = text.Split("\n")
+                this.bench.Status(I18n.Format("spark", "assistant.ended", "line", parts[parts.length - 1].Trim()))
+            }
+            this.DropPidFile()
+            this.proc.OnOutput = undefined
+            this.proc.OnError = undefined
+            this.proc.OnExit = undefined
+            this.proc.Close()
+            this.proc = undefined
+            this.exited = false
+        }
+
+        // ---- the native build ----
+
+        // Builds the assistant natively (a job of this spark, at a low priority for the editor: forge build --engine native into a fresh file, then in place
+        // of the binary, the key beside it); with `startAfter` it starts natively as soon as the build is done - in the VM only when the build failed.
+        undefined BuildNatively(string forge, string script, string folder, AssistantLook look, bool startAfter) {
+            try { if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) } } catch (Exception e) { }
+            // (what a build left that did not end - spark ended meanwhile)
+            try { foreach (f in IO.Directory.GetFiles(folder, "build-*")) { try { IO.File.Delete("" + f) } catch (Exception e) { } } } catch (Exception e) { }
+            this.buildFresh = IO.Path.Combine(folder, "build-" + Process.CurrentId + (Environment.Platform == "windows" ? ".exe" : ""))
+            var args = new List<string>(["build", script, "--engine", "native", "-o", this.buildFresh])
+            if (look.Config != "") {
+                try {
+                    IO.File.WriteAllText(AssistantNative.ConfigIn(folder), look.Config)
+                    foreach (a in ["--config", AssistantNative.ConfigIn(folder), "--toolchain", AssistantNative.ToolchainName]) { args.Add(a) }
+                } catch (Exception e) { }
+            }
+            var j = new Spark.Services.Job(forge, args)
+            j.WorkingDirectory = folder
+            j.MergeError = true
+            j.OnOutput = func (string line) on this => { this.buildLines.Add(line) }
+            j.OnExit = func (int code) on this => {
+                this.buildEnded = true
+                this.buildCode = code == undefined ? 1 : code
+            }
+            this.buildLines.Clear()
+            this.buildEnded = false
+            this.buildKey = look.Key
+            this.buildScript = script
+            this.buildForge = forge
+            this.startAfterBuild = startAfter
+            this.build = take j
+            if (!this.build.Start()) {
+                var why = this.build.StartError
+                this.build = undefined
+                this.BuildDone(false, why)
+                return
+            }
+            this.bench.Services.Dispatcher.Add(this)
+            this.bench.Status(I18n.Text("spark", "assistant.building"))
+        }
+
+        undefined CancelBuild() {
+            if (this.build == undefined) { return }
+            try { this.build.Kill() } catch (Exception e) { }
+            this.build = undefined
+            try { if (IO.File.Exists(this.buildFresh)) { IO.File.Delete(this.buildFresh) } } catch (Exception e) { }
+        }
+
+        // The build ended: the binary in place (its key beside it) and started, or the failure remembered for its key and the VM instead.
+        undefined BuildDone(bool ok, string why) {
+            var folder = AssistantNative.Folder()
+            var wanted = this.startAfterBuild && this.IsOn && !this.IsRunning
+            string binary = ""
+            if (ok && IO.File.Exists(this.buildFresh)) {
+                try {
+                    // (a binary that still runs - another spark's assistant on Windows - keeps the old one: the move fails, the VM runs this time)
+                    IO.File.Move(this.buildFresh, AssistantNative.BinaryIn(folder), true)
+                    AssistantNative.Remember(IO.Path.Combine(folder, "assistant.key"), this.buildKey)
+                    try { IO.File.Delete(IO.Path.Combine(folder, "assistant.failed")) } catch (Exception e) { }
+                    binary = AssistantNative.BinaryIn(folder)
+                } catch (Exception e) { why = e.Message }
+            } else {
+                AssistantNative.Remember(IO.Path.Combine(folder, "assistant.failed"), this.buildKey)
+                if (why == "") { why = "\n".Join(this.buildLines).Trim() }
+                if (why == "") { why = "forge ended with exit code " + this.buildCode + "." }
+            }
+            try { if (IO.File.Exists(this.buildFresh)) { IO.File.Delete(this.buildFresh) } } catch (Exception e) { }
+            if (binary != "") {
+                this.bench.Output(I18n.Format("spark", "assistant.built", "file", binary))
+                if (wanted && this.Launch(binary, new List<string>(), true)) { this.bench.Status(I18n.Text("spark", "assistant.builtStarted")) }
+                else if (wanted) { this.Launch(this.buildForge, new List<string>(["run", this.buildScript]), false) }
+                else { this.bench.Status(I18n.Text("spark", "assistant.builtLater")) }
+                return
+            }
+            this.bench.Output(I18n.Text("spark", "assistant.buildFailedOutput") + "\n" + why)
+            this.bench.Status(I18n.Text("spark", "assistant.buildFailed"))
+            if (wanted) { this.Launch(this.buildForge, new List<string>(["run", this.buildScript]), false) }
+        }
+
+        // ---- the cycle (the dispatcher, while the process or its build runs) ----
+
+        public bool Pump() {
+            var busy = false
+            if (this.build != undefined) {
+                try { if (this.build.Pump()) { busy = true } } catch (Exception e) { }
+                if (this.buildEnded) {
+                    this.build = undefined
+                    this.buildEnded = false
+                    this.BuildDone(this.buildCode == 0, "")
+                    busy = true
+                }
+            }
+            if (this.proc != undefined && !this.stopping) {
+                try { if (this.proc.Pump()) { busy = true } } catch (Exception e) { this.Exited(1) }
+                if (this.exited) {
+                    this.Ended()
+                    busy = true
+                }
+            }
+            if (this.proc == undefined && this.build == undefined) { this.bench.Services.Dispatcher.Remove(this) }
+            return busy
+        }
+    }
+}

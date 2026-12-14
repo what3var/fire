@@ -166,6 +166,8 @@ namespace SparkApp {
             if (!this.MayStopRunning()) { return }
             this.SaveLayoutIfChanged()
             this.Runner.Stop()
+            // (the assistant hears that this spark goes; it ends when no other spark is open)
+            this.Assistant.Stop()
             this.Mcp.Stop()
             this.Services.Shutdown()
             this.Settings.Save()
@@ -551,6 +553,9 @@ namespace SparkApp {
         public override undefined CulturePl(any sender) { this.SetCulture("pl") }
         public override undefined CultureRu(any sender) { this.SetCulture("ru") }
         public override undefined Options(any sender) { this.ShowDialog(new SettingsDialog(this)) }
+        // Tools > Assistant: switches the assistant on or off (spark.assistant: also at the next start; Assistant.fire) - with it the MCP server
+        public override undefined ToggleAssistant(any sender) { this.Assistant.SetOn(this.menuAssistant.IsChecked) }
+
         // Tools > MCP Server (for AI Tools): switches spark's MCP server on or off (spark.mcpServer: also at the next start; Mcp.fire)
         public override undefined McpServer(any sender) {
             this.Settings.Set("spark", "mcpServer", this.menuMcp.IsChecked)

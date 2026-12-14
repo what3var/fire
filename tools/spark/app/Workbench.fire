@@ -70,6 +70,8 @@ namespace SparkApp {
         public Services Services
         // spark as an MCP server for AI tools (Tools > MCP Server, Mcp.fire)
         public McpService Mcp
+        // the assistant of spark (Tools > Assistant, Assistant.fire): its process, started with the setting spark.assistant
+        public AssistantService Assistant
         public Explorer Explorer
         public Runner Runner
         // the debugger (F5 under Debug, breakpoints, the panels Threads, Call Stack, Scope, Watch, Exceptions)
@@ -282,12 +284,14 @@ namespace SparkApp {
             this.Mcp = new McpService(this)
             this.menuMcp.IsChecked = this.Settings.Get("spark", "mcpServer", false) == true
             this.Mcp.Apply()
+            this.Assistant = new AssistantService(this)
         }
 
         // The picture of spark's windows (64 x 64, the desktop scales it).
         public static Framebuffer Icon() { return Framebuffer.FromResource(new Resource("Assets/spark-64.png")) }
 
         destruct() {
+            try { if (this.Assistant != undefined) { this.Assistant.Stop() } } catch (Exception e) { }
             try { if (this.Mcp != undefined) { this.Mcp.Stop() } } catch (Exception e) { }
             try {
                 this.Services.Dispatcher.Remove(this.Runner)
@@ -300,6 +304,12 @@ namespace SparkApp {
         // mode without a document and the welcome dialog over it (modal, centred on the main window): what is chosen there decides - a project or a
         // solution (new, opened, recent) switches to the full mode (Explorer.Open), a file (new, opened, recent) or closing it stays small.
         public undefined Begin(string args[]) {
+            this.BeginWith(args)
+            // the assistant when it is on (Tools > Assistant) - after the assistant of the first start when that came (FirstStartDone)
+            this.Assistant.AtStart(this.OpenDialog != undefined && this.OpenDialog is of FirstStartDialog)
+        }
+
+        undefined BeginWith(string args[]) {
             string first = ""
             for (var i = 0; i < args.length; i = i + 1) {
                 if (!args[i].StartsWith("-")) {
@@ -361,6 +371,8 @@ namespace SparkApp {
         // The assistant ended or was skipped: the stamp is kept (it comes again after the next update).
         public undefined FirstStartDone() {
             if (this.firstStart != undefined) { this.firstStart.Done() }
+            // (switched on or off there - it may have written its model into assistant.json)
+            this.Assistant.Apply()
             if (this.AskFirstStart && this.welcomeAtStart) { this.ShowWelcomeAtStart() }
         }
 
@@ -672,6 +684,11 @@ namespace SparkApp {
         bool SmallKeys(UI.Keys key, UI.KeyMods mod) {
             var shift = UI.Keyboard.Shift(mod)
             var ctrl = UI.Keyboard.Shortcut(mod)
+            // Ctrl+^ (the key left of 1: '^' on a German keyboard, '`' on an English one, '²' on a French one) pokes the assistant, in both modes
+            if (ctrl && !UI.Keyboard.Alt(mod) && (key!int == 94 || key!int == 96 || key!int == 178)) {
+                this.Assistant.Poke()
+                return true
+            }
             // F10 in the full mode (ROADMAP_IDE "F10"): with a debug session (Debugger.HasSession - building or starting for the debugger, running,
             // paused, also a test under the debugger) it is Step Over, as in the small mode; without one it opens the menus. A menu that is open
             // takes it (F10 closes it again) whatever the session.

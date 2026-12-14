@@ -134,6 +134,7 @@
     "tools.toolchains": "_Toolchain-Einstellungen...",
     "tools.options": "_Optionen...",
     "tools.assistant": "_Assistent",
+    "tools.assistant.tip": "Ein kleiner Helfer mit einem lokalen KI-Modell - Tipps, Antworten zu fire, erklärte Fehler (docs/ai/assistant.md); aus, bis Sie ihn einschalten, Strg+^ stupst ihn an.",
     "tools.mcp": "_MCP-Server (für KI-Werkzeuge)",
     "tools.mcp.tip": "Bietet den Editor KI-Werkzeugen auf diesem Rechner über MCP an: Dokumente, Fehler, Prüfen, Ausführen (docs/tools/spark-mcp.md).",
     "tools.language": "_Sprache",
@@ -500,7 +501,10 @@
     "mcpPort": "Port des MCP-Servers (0: bei jedem Start ein freier)",
     "mcpPort.tip": "Der Port auf 127.0.0.1, auf dem der MCP-Server lauscht; 0 nimmt einen freien, ein fester scheitert, wenn ein anderes Programm ihn hat.",
     "mcpHint": "Der Server lauscht nur auf 127.0.0.1; URL und Token stehen in spark-mcp.json im Ordner fire der Anwendungsdaten (docs/tools/spark-mcp.md).",
-    "mcpPortBad": "Der Port des MCP-Servers ist eine Zahl von 0 bis 65535."
+    "mcpPortBad": "Der Port des MCP-Servers ist eine Zahl von 0 bis 65535.",
+    "assistant": "Der Assistent: ein kleiner Helfer mit einem lokalen KI-Modell (Tipps, Antworten zu fire, erklärte Fehler)",
+    "assistant.tip": "Startet den Assistenten jetzt und mit spark (Extras > Assistent schaltet ihn ebenso); solange er an ist, läuft der MCP-Server - über ihn spricht der Assistent mit spark.",
+    "assistantHint": "Figur und Modell werden in ? > Einrichtungsassistent gewählt (assistant.json); ein Modell wird erst geladen, wenn der Assistent fragt und Sie zustimmen."
   },
   "explorer": {
     "solution": "Solution '{name}' ({count} Projekt(e))",
@@ -1698,5 +1702,26 @@
     "stopped": "MCP-Server beendet.",
     "failed": "Der MCP-Server konnte nicht starten: {reason}",
     "fileFailed": "Die Verbindungsdatei des MCP-Servers konnte nicht geschrieben werden: {reason}"
+  },
+  "assistant": {
+    "off": "Der Assistent ist aus.",
+    "offPoke": "Der Assistent ist aus (Extras > Assistent).",
+    "shared": "Der Assistent läuft bereits - er arbeitet auch mit diesem spark (Strg+^ ruft ihn hierher).",
+    "missing": "Der Assistent ist mit diesem spark nicht installiert (Assistant/assistant.fire, forge).",
+    "starting": "Der Assistent startet...",
+    "startingNative": "Der Assistent startet (nativ)...",
+    "building": "Der Assistent wird als natives Programm gebaut - er startet, wenn der Build fertig ist.",
+    "built": "Der Assistent wurde als natives Programm gebaut ({file}).",
+    "builtStarted": "Der Assistent ist als natives Programm gebaut und gestartet.",
+    "builtLater": "Der Assistent ist als natives Programm gebaut - ab seinem nächsten Start läuft er nativ.",
+    "buildFailed": "Der Assistent konnte nicht nativ gebaut werden - er läuft in der virtuellen Maschine (siehe Ausgabe).",
+    "buildFailedOutput": "Der Assistent konnte nicht als natives Programm gebaut werden - er läuft in der virtuellen Maschine:",
+    "vmFailedBefore": "Der Assistent läuft in der virtuellen Maschine: sein nativer Build ist schon einmal fehlgeschlagen - er wird erneut versucht, wenn sich spark oder seine Pakete ändern ({folder}).",
+    "vmNoToolchain": "Der Assistent läuft in der virtuellen Maschine: für seinen nativen Build gibt es keine C-Toolchain (Extras > Toolchain-Einstellungen).",
+    "vmError": "Der Assistent läuft in der virtuellen Maschine: sein nativer Build konnte nicht geprüft werden ({reason}).",
+    "ended": "Der Assistent wurde beendet: {line} (siehe Ausgabe)",
+    "endedOutput": "Der Assistent wurde beendet (Exitcode {code}):",
+    "failed": "Der Assistent konnte nicht starten: {reason}",
+    "nativeFailed": "Der native Assistent konnte nicht starten ({reason}) - er läuft in der virtuellen Maschine."
   }
 }
