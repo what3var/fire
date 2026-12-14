@@ -1034,10 +1034,20 @@ static Value fire_proc_SelfId(void) {
 #endif
 }
 
+/* at the end of the program the reports of the handles that are still open go (an owned process ends with this program anyway) */
+static void fire_proc_dropReports(void) {
+    size_t i;
+    for (i = 0; i < g_procCount; i++) {
+        FireProc* p = g_procTable[i];
+        if (p != NULL && p->report != NULL) { fire_proc_removeReport(p->report); free(p->report); p->report = NULL; }
+    }
+}
+
 /* a new, empty report file in the temporary folder -> its path (undefined on an error) */
 static Value fire_proc_NewReport(OwnList* list) {
 #if defined(FIRE_PROC_POSIX) || defined(FIRE_PROC_WIN32)
     static unsigned counter = 0;
+    static int atEnd = 0;
     char dir[4096], path[4200];
     FILE* f;
     int64_t self = fire_proc_SelfId().i;
@@ -1053,6 +1063,7 @@ static Value fire_proc_NewReport(OwnList* list) {
     if (dir[0] && dir[strlen(dir) - 1] == '/' && strlen(dir) > 1) dir[strlen(dir) - 1] = 0;
     snprintf(path, sizeof path, "%s/fire-owned-%lld-%u.pids", dir, (long long)self, ++counter);
 #endif
+    if (!atEnd) { atEnd = 1; atexit(fire_proc_dropReports); }
     f = fire_proc_openReport(path, "wb");
     if (f == NULL) { fire_proc_fail2(FIRE_PROC_OTHER, "Cannot create the report of an owned process: ", path, ""); return Undef(); }
     fclose(f);
