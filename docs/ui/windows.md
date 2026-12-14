@@ -442,7 +442,9 @@ framebuffer grow with the scale: a 400 x 300 framebuffer at 150 % is a 600 x 450
 
 On a **board without a desktop** (ESP32, FreeRTOS: `SystemTheme.Embedded`) the look is dark with a violet accent, the fast built-in font and only
 whole-number scaling. What cannot be found keeps the default (100 %, light, accent `0x0078D7`, console font); `FIRE_SYSTEM_THEME=off` in the
-environment switches the query off.
+environment switches the query off. `FIRE_SCALE=1.5` (also `150%`; 0.5 to 8) sets the scale instead of the system's, also with the query
+off: a host that shows a program in a [view](host.md#scaling) gives it its own scale so, and tests try other scales with it
+(`SystemTheme.ForcedScale(value)` reads such a value).
 
 ## Corners, shadows, glass and acrylic
 

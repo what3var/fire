@@ -767,6 +767,20 @@ class SystemTheme {
 
     construct() { }
 
+    // The scale a value of FIRE_SCALE asks for (0.5 to 8; "150%" is 1.5), 0 for none or one that is no number.
+    public static defined float ForcedScale(string value) {
+        if (value == undefined) { return 0.0 }
+        var v = value.Trim()
+        var percent = v.EndsWith("%")
+        if (percent) { v = v.Substring(0, v.Length - 1).Trim() }
+        any n = v.TryToFloat()
+        if (n == undefined) { return 0.0 }
+        defined float s = n!float
+        if (percent) { s = s / 100.0 }
+        if (s < 0.5 || s > 8.0) { return 0.0 }
+        return s
+    }
+
     // The theme of the desktop (asked once; later calls give the same object).
     public static SystemTheme Current() {
         if (SystemTheme.cached != undefined) { return SystemTheme.cached }
@@ -788,6 +802,10 @@ class SystemTheme {
                 }
             }
         }
+        // FIRE_SCALE=1.5 in the environment: this scale instead of the system's (also with FIRE_SYSTEM_THEME=off) - a host that shows the program in a view of
+        // its own gives it its own scale so (UI.Host.HostView: the program draws in the pixels of the screen), tests try other scales so
+        defined float forced = SystemTheme.ForcedScale(Environment.Get("FIRE_SCALE"))
+        if (forced > 0) { t.Scale = forced }
         t.TakeGlobal()
         SystemTheme.cached = t
         return t
