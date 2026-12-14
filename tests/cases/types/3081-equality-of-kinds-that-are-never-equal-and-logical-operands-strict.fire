@@ -2,7 +2,7 @@
 // `==` and `!=` of two kinds that are never equal (SPEC 5.4.3; DECISIONS Nachtrag 14.12.2026 (5)) are the warning TC043 in strict mode too (3080 is
 // lax); their result is a bool that may be undefined. `&&` and `||` take only bools: an operand of a known type that is no bool is TC002 (an error in
 // lax mode too, 3082), with the test that is meant as a hint; `any` there needs a cast in strict mode (TC001). `!x` and a condition of a known type
-// that is no bool stay TC001 (a warning in lax mode). -c and ~c of a char are ints.
+// that is no bool are TC002 too (3085/3086). -c and ~c of a char are ints.
 class Dog { }
 int i = 1
 string s = "1"

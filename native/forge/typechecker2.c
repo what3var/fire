@@ -1354,10 +1354,14 @@ static bool NeverKind(const FcST* ty, bool pointer) {
 
 static const FcST* LogicNull(FcTC* t, const FcST* a, const FcST* b);
 static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
-    const FcST* operand = Infer(t, u->operand);
+    const FcST* operand;
+    FcExpr* negatedBefore = t->negatedEquality;
+    if (u->op == UOP_LogicalNot && u->operand->kind == EK_BinaryExpr && ((FcBinaryExpr*)u->operand)->op == BOP_Eq) t->negatedEquality = u->operand;
+    operand = Infer(t, u->operand);
+    t->negatedEquality = negatedBefore;
     if (u->op == UOP_Dereference && NeverKind(operand, true))
         ReportError(t, TC_KindCode, TF(t, "'*' needs a pointer, not a value of type '%s': the dereference always fails at run time", S_(t, operand)), u->h.line);
-    if (u->op == UOP_LogicalNot) CheckLogicalOperand(t, operand, "!", u->h.line);
+    if (u->op == UOP_LogicalNot) CheckBoolValue(t, operand, u->operand, "!", u->h.line);
     switch (u->op) {
         /* (a char is its code: -c and ~c are ints) */
         case UOP_Negate: return operand->kind == STK_Int || operand->kind == STK_Float ? operand : operand->kind == STK_Word ? ST_WORD : operand->kind == STK_Char ? ST_INT : ST_DYNAMIC;
@@ -1533,6 +1537,29 @@ static bool CheckNeverEqual(FcTC* t, FcBinaryExpr* b, const FcST* left, const Fc
             S_(t, right), b->op == BOP_Eq ? "false" : "true", EqualityKindText(l), EqualityKindText(r), hint), b->h.line);
     return true;
 }
+/* `!=` that MAY meet two kinds that are never equal (DECISIONS Nachtrag 14.12.2026 (5) E; owner: "Da sollten wir allerdings warnen, wenn so eine
+ * Situation moeglich ist", narrowed to `!=`): one side a value whose type is not known (`any`, wherever it comes from), the other of one of the five
+ * kinds - TC043 too, in its own words; `!(a == b)` the same. Not `==`: an undefined there goes into the `else` like the false that is expected; an
+ * undefined `!=` goes into the `else` too, where true was expected. Not judged: `undefined` on a side (the test), an object (its class decides), `any`
+ * on both sides, the case of a switch (EqCase takes no undefined). */
+static void CheckMayNeverEqual(FcTC* t, FcBinaryExpr* b, const FcST* left, const FcST* right) {
+    bool dynLeft = IsDynamicValue(left), dynRight = IsDynamicValue(right);
+    const FcST* known;
+    FcExpr* dynExpr;
+    int k;
+    const char* name;
+    const char* hint;
+    bool negated = b->op == BOP_Eq && t->negatedEquality == (FcExpr*)b;
+    if (b->caseTest || dynLeft == dynRight || (b->op != BOP_NotEq && !negated)) return;
+    known = dynLeft ? right : left;
+    dynExpr = dynLeft ? b->left : b->right;
+    if ((k = EqualityKind(known)) == 0) return;
+    name = OperandText(dynExpr);
+    if (k == 2) hint = TF(t, " - 'if (%s == true)' is the safe test (its 'else' takes false, undefined and every other kind)", name);
+    else hint = TF(t, " - cast it first ('%s!%s') where it certainly is one, or test it ('%s is of %s')", name, CastText(t, known), name, CastText(t, known));
+    Report(t, TC_NeverEqualCode, TF(t, "%s'%s' %s '%s'%s may be undefined at run time, not true: when '%s' is not %s (%s and a value of another kind are never equal)%s",
+        negated ? "!(" : "", S_(t, left), negated ? "==" : "!=", S_(t, right), negated ? ")" : "", name, EqualityKindText(k), EqualityKindText(k), hint), b->h.line);
+}
 /* An operand of `&&`/`||` (SPEC 5.4.3): a type the checker knows that is no bool is TC002, in lax mode too (the run time takes only a bool there); a
  * value whose type is not known (`any`) is what a single method says of an `any` argument - lax a warning, strict an error (TC001). */
 static void CheckLogicalOperandOf(FcTC* t, FcBinaryExpr* b, const FcST* operand, FcExpr* expr, const FcST* other, bool leftSide) {
@@ -1571,6 +1598,7 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
         CheckBuiltinOperands(t, b, left, right);
         if ((b->op == BOP_Eq || b->op == BOP_NotEq) && CheckNeverEqual(t, b, left, right))
             return b->caseTest ? ST_BOOL : stWithNull(TC_, ST_BOOL, NUL_MayBeUndefined);
+        if (b->op == BOP_Eq || b->op == BOP_NotEq) CheckMayNeverEqual(t, b, left, right);
     }
     if (b->op == BOP_Coalesce) {
         /* `a ?? b`: the common type of both; defined when a is or b is */

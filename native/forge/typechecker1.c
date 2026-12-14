@@ -144,6 +144,7 @@ typedef struct FcTC {
     FcList* narrows;              /* FcTcNarrow*, innermost last */
     FcDict* bodyAssigned;         /* the names assigned in the body of a method or a lambda: a global variable of them is never narrowed */
     FcDict* refMethods;           /* the names of the methods with a 'ref' parameter: a name passed to one may be assigned */
+    FcExpr* negatedEquality;      /* TC043: the `a == b` of `!(a == b)` being inferred (CheckMayNeverEqual judges it as an `!=`) */
 } FcTC;
 /* name in scope (the dictionary of scopes it was declared in) is of type; off: an assignment ended it; unbound: the variable of a pattern outside the
  * place where its test succeeded */
@@ -250,6 +251,32 @@ static FcList* InterfaceChain(FcTC* t, const FcST* receiver);
 static const FcST* AsBase(FcTC* t, const FcST* value, const char* baseName);
 static const char* PlainName(FcTC* t, const char* name) { return fcPlainName(TC_, name); }
 
+static void ReportOperator(FcTC* t, const char* text, int line);
+static const char* OperandText(FcExpr* e);
+static bool IsDynamicValue(const FcST* value);
+static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr);
+/* A value where a bool is wanted - a condition (`if`, `while`, `for`, `do`, `?:`; op NULL) or the operand of `!` (SPEC 5.4.3, 5.10.1; DECISIONS
+ * Nachtrag 14.12.2026 (5) E): as at an operand of `&&`/`||`, a type the checker knows that is no bool is TC002, in lax mode too (the run time takes only
+ * a bool there - ArgumentException); a value whose type is not known (`any`) is what a single method says of an `any` argument - lax a warning, strict
+ * an error (TC001). A bool that may be undefined, `undefined` itself and a type parameter are fine. */
+static void CheckBoolValue(FcTC* t, const FcST* type, FcExpr* expr, const char* op, int line) {
+    const char* name;
+    const char* hint;
+    if (type->kind == STK_Bool || type->kind == STK_Undefined || type->typeParam != NULL) return;
+    if (type->kind == STK_Dynamic) {
+        if (IsDynamicValue(type)) CheckDynamicAssignable(t, type, ST_BOOL, line, op ? TF(t, "the operand of '%s'", op) : "a condition", TC_AssignCode, expr);
+        return;
+    }
+    /* (the hints of `&&`/`||`: `!x` is the test that x is "empty", `x == 0`; a condition the test that it is not, `x != 0`) */
+    name = OperandText(expr);
+    switch (type->kind) {
+        case STK_Int: case STK_Float: case STK_Word: case STK_Char: case STK_Enum: hint = TF(t, " - write '%s %s 0'", name, op ? "==" : "!="); break;
+        case STK_String: hint = TF(t, " - write '%s %s \"\"'", name, op ? "==" : "!="); break;
+        default: hint = TF(t, " - write '%s %s undefined'", name, op ? "==" : "!="); break;
+    }
+    if (op) ReportOperator(t, TF(t, "The built-in operator '%s' takes only a bool ('%s')%s", op, S_(t, type), hint), line);
+    else ReportOperator(t, TF(t, "A condition must be a 'bool', not '%s'%s", S_(t, type), hint), line);
+}
 static const FcST* CheckCondition(FcTC* t, FcExpr* condition) {
     const FcST* type;
     if (condition->kind == EK_AssignExpr) {
@@ -260,11 +287,8 @@ static const FcST* CheckCondition(FcTC* t, FcExpr* condition) {
             Report(t, TC_AssignInConditionCode, "An assignment as a condition - did you mean '=='? (write '((a = b))' if the assignment is meant)", condition->line);
     }
     type = Infer(t, condition);
-    if (!Assignable(t, type, ST_BOOL)) Report(t, TC_AssignCode, TF(t, "A condition must be a 'bool', not '%s'", S_(t, type)), condition->line);
+    CheckBoolValue(t, type, condition, NULL, condition->line);
     return type;
-}
-static void CheckLogicalOperand(FcTC* t, const FcST* operand, const char* op, int line) {
-    if (!Assignable(t, operand, ST_BOOL)) Report(t, TC_AssignCode, TF(t, "An operand of '%s' must be a 'bool', not '%s'", op, S_(t, operand)), line);
 }
 
 static const char* UnitText(FcTC* t, const FcU* unit) { return fcUIsUnitless(unit) ? "unitless" : fcUText(TC_, unit); }

@@ -1,0 +1,36 @@
+#strict
+// 3085 in strict mode: a known type that is no bool is TC002 as in lax mode; 'any' as a condition or the operand of '!' is an error (TC001).
+// A bool that may be undefined, 'undefined' and a cast are fine; 'a != false' on 'any' is the warning TC043 (3088).
+enum Color { Red, Green }
+class Dog { }
+int n = 1
+float f = 1.5
+char c = 'a'
+string s = "x"
+bool b = true
+bool maybe = undefined
+Color col = Color.Red
+Dog o = new Dog()
+int arr[] = [1]
+var l = () => 1
+any a = true
+if (n) print("n")
+while (f) { f = 0 }
+for (int i = 0; c; i++) { }
+do { } while (s)
+var x = col ? 1 : 2
+if (o) { print("o") } undefined { print("u") }
+print(!arr)
+print(!l)
+print(!s)
+print(!col)
+if (a) print("a")
+print(!a)
+if (a!bool) print("a!bool")
+if (maybe) { print("maybe") } undefined { print("undefined") }
+print(!maybe)
+if (undefined) print("never")
+if (a != false) print("a != false")
+if (a == true) print("a == true")
+if (b) print("b")
+//# name: types: conditions and ! take only bools in strict mode - a known type that is no bool TC002, any TC001 (an error)

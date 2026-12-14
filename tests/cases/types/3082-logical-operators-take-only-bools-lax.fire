@@ -1,6 +1,6 @@
 // `&&` and `||` take only bools (SPEC 5.4.3; DECISIONS Nachtrag 14.12.2026 (5)): an operand whose type is known and no bool is TC002, an error in lax
 // mode too - the run time throws there ("A condition must be a bool, not Int."). The hint is the test that is meant: 'n != 0', 's != ""',
-// 'o != undefined'. `any` is a warning in lax mode (TC001), a cast ('a!bool') says nothing. `!x` and conditions are not changed: TC001, a warning.
+// 'o != undefined'. `any` is a warning in lax mode (TC001), a cast ('a!bool') says nothing. `!x` and conditions take only bools too (3085).
 enum Color { Red, Green }
 class Dog { }
 int n = 1

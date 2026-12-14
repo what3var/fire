@@ -14844,6 +14844,7 @@ typedef struct FcTC {
     FcList* narrows;              /* FcTcNarrow*, innermost last */
     FcDict* bodyAssigned;         /* the names assigned in the body of a method or a lambda: a global variable of them is never narrowed */
     FcDict* refMethods;           /* the names of the methods with a 'ref' parameter: a name passed to one may be assigned */
+    FcExpr* negatedEquality;      /* TC043: the `a == b` of `!(a == b)` being inferred (CheckMayNeverEqual judges it as an `!=`) */
 } FcTC;
 /* name in scope (the dictionary of scopes it was declared in) is of type; off: an assignment ended it; unbound: the variable of a pattern outside the
  * place where its test succeeded */
@@ -14950,6 +14951,32 @@ static FcList* InterfaceChain(FcTC* t, const FcST* receiver);
 static const FcST* AsBase(FcTC* t, const FcST* value, const char* baseName);
 static const char* PlainName(FcTC* t, const char* name) { return fcPlainName(TC_, name); }
 
+static void ReportOperator(FcTC* t, const char* text, int line);
+static const char* OperandText(FcExpr* e);
+static bool IsDynamicValue(const FcST* value);
+static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr);
+/* A value where a bool is wanted - a condition (`if`, `while`, `for`, `do`, `?:`; op NULL) or the operand of `!` (SPEC 5.4.3, 5.10.1; DECISIONS
+ * Nachtrag 14.12.2026 (5) E): as at an operand of `&&`/`||`, a type the checker knows that is no bool is TC002, in lax mode too (the run time takes only
+ * a bool there - ArgumentException); a value whose type is not known (`any`) is what a single method says of an `any` argument - lax a warning, strict
+ * an error (TC001). A bool that may be undefined, `undefined` itself and a type parameter are fine. */
+static void CheckBoolValue(FcTC* t, const FcST* type, FcExpr* expr, const char* op, int line) {
+    const char* name;
+    const char* hint;
+    if (type->kind == STK_Bool || type->kind == STK_Undefined || type->typeParam != NULL) return;
+    if (type->kind == STK_Dynamic) {
+        if (IsDynamicValue(type)) CheckDynamicAssignable(t, type, ST_BOOL, line, op ? TF(t, "the operand of '%s'", op) : "a condition", TC_AssignCode, expr);
+        return;
+    }
+    /* (the hints of `&&`/`||`: `!x` is the test that x is "empty", `x == 0`; a condition the test that it is not, `x != 0`) */
+    name = OperandText(expr);
+    switch (type->kind) {
+        case STK_Int: case STK_Float: case STK_Word: case STK_Char: case STK_Enum: hint = TF(t, " - write '%s %s 0'", name, op ? "==" : "!="); break;
+        case STK_String: hint = TF(t, " - write '%s %s \"\"'", name, op ? "==" : "!="); break;
+        default: hint = TF(t, " - write '%s %s undefined'", name, op ? "==" : "!="); break;
+    }
+    if (op) ReportOperator(t, TF(t, "The built-in operator '%s' takes only a bool ('%s')%s", op, S_(t, type), hint), line);
+    else ReportOperator(t, TF(t, "A condition must be a 'bool', not '%s'%s", S_(t, type), hint), line);
+}
 static const FcST* CheckCondition(FcTC* t, FcExpr* condition) {
     const FcST* type;
     if (condition->kind == EK_AssignExpr) {
@@ -14960,11 +14987,8 @@ static const FcST* CheckCondition(FcTC* t, FcExpr* condition) {
             Report(t, TC_AssignInConditionCode, "An assignment as a condition - did you mean '=='? (write '((a = b))' if the assignment is meant)", condition->line);
     }
     type = Infer(t, condition);
-    if (!Assignable(t, type, ST_BOOL)) Report(t, TC_AssignCode, TF(t, "A condition must be a 'bool', not '%s'", S_(t, type)), condition->line);
+    CheckBoolValue(t, type, condition, NULL, condition->line);
     return type;
-}
-static void CheckLogicalOperand(FcTC* t, const FcST* operand, const char* op, int line) {
-    if (!Assignable(t, operand, ST_BOOL)) Report(t, TC_AssignCode, TF(t, "An operand of '%s' must be a 'bool', not '%s'", op, S_(t, operand)), line);
 }
 
 static const char* UnitText(FcTC* t, const FcU* unit) { return fcUIsUnitless(unit) ? "unitless" : fcUText(TC_, unit); }
@@ -17732,10 +17756,14 @@ static bool NeverKind(const FcST* ty, bool pointer) {
 
 static const FcST* LogicNull(FcTC* t, const FcST* a, const FcST* b);
 static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
-    const FcST* operand = Infer(t, u->operand);
+    const FcST* operand;
+    FcExpr* negatedBefore = t->negatedEquality;
+    if (u->op == UOP_LogicalNot && u->operand->kind == EK_BinaryExpr && ((FcBinaryExpr*)u->operand)->op == BOP_Eq) t->negatedEquality = u->operand;
+    operand = Infer(t, u->operand);
+    t->negatedEquality = negatedBefore;
     if (u->op == UOP_Dereference && NeverKind(operand, true))
         ReportError(t, TC_KindCode, TF(t, "'*' needs a pointer, not a value of type '%s': the dereference always fails at run time", S_(t, operand)), u->h.line);
-    if (u->op == UOP_LogicalNot) CheckLogicalOperand(t, operand, "!", u->h.line);
+    if (u->op == UOP_LogicalNot) CheckBoolValue(t, operand, u->operand, "!", u->h.line);
     switch (u->op) {
         /* (a char is its code: -c and ~c are ints) */
         case UOP_Negate: return operand->kind == STK_Int || operand->kind == STK_Float ? operand : operand->kind == STK_Word ? ST_WORD : operand->kind == STK_Char ? ST_INT : ST_DYNAMIC;
@@ -17911,6 +17939,29 @@ static bool CheckNeverEqual(FcTC* t, FcBinaryExpr* b, const FcST* left, const Fc
             S_(t, right), b->op == BOP_Eq ? "false" : "true", EqualityKindText(l), EqualityKindText(r), hint), b->h.line);
     return true;
 }
+/* `!=` that MAY meet two kinds that are never equal (DECISIONS Nachtrag 14.12.2026 (5) E; owner: "Da sollten wir allerdings warnen, wenn so eine
+ * Situation moeglich ist", narrowed to `!=`): one side a value whose type is not known (`any`, wherever it comes from), the other of one of the five
+ * kinds - TC043 too, in its own words; `!(a == b)` the same. Not `==`: an undefined there goes into the `else` like the false that is expected; an
+ * undefined `!=` goes into the `else` too, where true was expected. Not judged: `undefined` on a side (the test), an object (its class decides), `any`
+ * on both sides, the case of a switch (EqCase takes no undefined). */
+static void CheckMayNeverEqual(FcTC* t, FcBinaryExpr* b, const FcST* left, const FcST* right) {
+    bool dynLeft = IsDynamicValue(left), dynRight = IsDynamicValue(right);
+    const FcST* known;
+    FcExpr* dynExpr;
+    int k;
+    const char* name;
+    const char* hint;
+    bool negated = b->op == BOP_Eq && t->negatedEquality == (FcExpr*)b;
+    if (b->caseTest || dynLeft == dynRight || (b->op != BOP_NotEq && !negated)) return;
+    known = dynLeft ? right : left;
+    dynExpr = dynLeft ? b->left : b->right;
+    if ((k = EqualityKind(known)) == 0) return;
+    name = OperandText(dynExpr);
+    if (k == 2) hint = TF(t, " - 'if (%s == true)' is the safe test (its 'else' takes false, undefined and every other kind)", name);
+    else hint = TF(t, " - cast it first ('%s!%s') where it certainly is one, or test it ('%s is of %s')", name, CastText(t, known), name, CastText(t, known));
+    Report(t, TC_NeverEqualCode, TF(t, "%s'%s' %s '%s'%s may be undefined at run time, not true: when '%s' is not %s (%s and a value of another kind are never equal)%s",
+        negated ? "!(" : "", S_(t, left), negated ? "==" : "!=", S_(t, right), negated ? ")" : "", name, EqualityKindText(k), EqualityKindText(k), hint), b->h.line);
+}
 /* An operand of `&&`/`||` (SPEC 5.4.3): a type the checker knows that is no bool is TC002, in lax mode too (the run time takes only a bool there); a
  * value whose type is not known (`any`) is what a single method says of an `any` argument - lax a warning, strict an error (TC001). */
 static void CheckLogicalOperandOf(FcTC* t, FcBinaryExpr* b, const FcST* operand, FcExpr* expr, const FcST* other, bool leftSide) {
@@ -17949,6 +18000,7 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
         CheckBuiltinOperands(t, b, left, right);
         if ((b->op == BOP_Eq || b->op == BOP_NotEq) && CheckNeverEqual(t, b, left, right))
             return b->caseTest ? ST_BOOL : stWithNull(TC_, ST_BOOL, NUL_MayBeUndefined);
+        if (b->op == BOP_Eq || b->op == BOP_NotEq) CheckMayNeverEqual(t, b, left, right);
     }
     if (b->op == BOP_Coalesce) {
         /* `a ?? b`: the common type of both; defined when a is or b is */
@@ -21846,6 +21898,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     FcTC* t = (FcTC*)fcAlloc(c, sizeof *t);
     int i;
     t->c = c;
+    t->negatedEquality = NULL;
     t->classes = resolved->classes;
     fcDictInit(c, &t->interfaces, FC_KEY_STR);
     fcDictInit(c, &t->enumNames, FC_KEY_STR);

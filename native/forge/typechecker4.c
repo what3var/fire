@@ -939,6 +939,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     FcTC* t = (FcTC*)fcAlloc(c, sizeof *t);
     int i;
     t->c = c;
+    t->negatedEquality = NULL;
     t->classes = resolved->classes;
     fcDictInit(c, &t->interfaces, FC_KEY_STR);
     fcDictInit(c, &t->enumNames, FC_KEY_STR);
