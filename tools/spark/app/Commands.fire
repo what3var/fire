@@ -553,8 +553,14 @@ namespace SparkApp {
         public override undefined CulturePl(any sender) { this.SetCulture("pl") }
         public override undefined CultureRu(any sender) { this.SetCulture("ru") }
         public override undefined Options(any sender) { this.ShowDialog(new SettingsDialog(this)) }
-        // Tools > Assistant: switches the assistant on or off (spark.assistant: also at the next start; Assistant.fire) - with it the MCP server
+        // Tools > Assistant > Enabled: switches the assistant on or off (spark.assistant: also at the next start; Assistant.fire) - with it the MCP server
         public override undefined ToggleAssistant(any sender) { this.Assistant.SetOn(this.menuAssistant.IsChecked) }
+        // Tools > Assistant > Settings...: Tools > Options at its page AI Tools (the assistant at the start, spark's MCP server)
+        public override undefined AssistantSettings(any sender) {
+            var d = new SettingsDialog(this)
+            d.ShowPage(d.PageNamed(I18n.Text("spark", "settings.mcp")))
+            this.ShowDialog(d)
+        }
 
         // Tools > MCP Server (for AI Tools): switches spark's MCP server on or off (spark.mcpServer: also at the next start; Mcp.fire)
         public override undefined McpServer(any sender) {

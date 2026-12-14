@@ -247,7 +247,14 @@
         </MenuItem>
         <MenuItem Header="{I18n spark:menu.tools.options}" Icon="{Expr SparkApp.Icons.Settings()}" OnClick="Options"/>
         <MenuSeparator/>
-        <MenuItem Name="menuAssistant" Header="{I18n spark:menu.tools.assistant}" ToolTip="{I18n spark:menu.tools.assistant.tip}" Checkable="true" OnClick="ToggleAssistant"/>
+        <MenuItem Name="menuAssistantMenu" Header="{I18n spark:menu.tools.assistant}" ToolTip="{I18n spark:menu.tools.assistant.tip}">
+          <MenuItem Name="menuAssistant" Header="{I18n spark:menu.tools.assistant.enabled}" ToolTip="{I18n spark:menu.tools.assistant.enabled.tip}" Checkable="true" OnClick="ToggleAssistant"/>
+          <MenuItem Name="menuAssistantCharacter" Header="Sparky" ToolTip="{I18n spark:menu.tools.assistant.character.tip}"/>
+          <MenuSeparator/>
+          <MenuItem Name="menuAssistantModel" Header="{I18n spark:menu.tools.assistant.model}" ToolTip="{I18n spark:menu.tools.assistant.model.tip}"/>
+          <MenuSeparator/>
+          <MenuItem Header="{I18n spark:menu.tools.assistant.settings}" ToolTip="{I18n spark:menu.tools.assistant.settings.tip}" Icon="{Expr SparkApp.Icons.Settings()}" OnClick="AssistantSettings"/>
+        </MenuItem>
         <MenuItem Name="menuMcp" Header="{I18n spark:menu.tools.mcp}" ToolTip="{I18n spark:menu.tools.mcp.tip}" Checkable="true" OnClick="McpServer"/>
       </Menu>
       <Menu Name="menuView" Header="{I18n spark:menu.view}">

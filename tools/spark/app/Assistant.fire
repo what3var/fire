@@ -400,6 +400,7 @@ namespace SparkApp {
         // open (its choice may switch it, FirstStartDone applies it then).
         public undefined AtStart(bool firstStartOpen) {
             this.bench.menuAssistant.IsChecked = this.IsOn
+            this.HookMenu()
             if (this.IsOn && !firstStartOpen) { this.Start() }
         }
 
@@ -533,6 +534,103 @@ namespace SparkApp {
                 var file = AssistantService.PidFile()
                 if (IO.File.Exists(file) && this.proc != undefined && IO.File.ReadAllText(file).Trim() == "" + this.proc.Id) { IO.File.Delete(file) }
             } catch (Exception e) { }
+        }
+
+        // ---- Tools > Assistant: Enabled, the character, the model, Settings... ----
+
+        // The names of the characters (FirstStartDialog.Characters: their ids in assistant.json; packages/assistant 10_characters.fire) - names, not
+        // translated.
+        public static List<string> CharacterNames() { return new List<string>(["Sparky", "Flint", "Wick"]) }
+
+        // The submenus are filled when they open (the models of the folder change with a download, assistant.json with the assistant's own menu) and now.
+        undefined HookMenu() {
+            this.bench.menuAssistantMenu.OnOpen = func () on this => { this.FillMenu() }
+            this.bench.menuAssistantModel.OnOpen = func () on this => { this.FillModels() }
+            this.FillMenu()
+        }
+
+        // The submenu of the character (its header: the character chosen, "Sparky") and the one of the model, from assistant.json and the models folder.
+        public undefined FillMenu() {
+            this.FillCharacters()
+            this.FillModels()
+        }
+
+        // The characters as a choice of one; the header of the submenu is the one chosen.
+        public undefined FillCharacters() {
+            var chosen = FirstStartDialog.ReadAssistant(this.bench)
+            var ids = FirstStartDialog.Characters()
+            var names = AssistantService.CharacterNames()
+            var at = UI.M.Max(0, ids.IndexOf(chosen[0]))
+            var menu = this.bench.menuAssistantCharacter
+            menu.Header = names[at]
+            menu.Items.Clear()
+            for (var i = 0; i < ids.Count; i = i + 1) {
+                string id = ids[i]
+                var row = new UI.MenuItem(names[i], func () on this => { this.ChooseCharacter(taking id) })
+                row.Radio = true
+                row.IsChecked = i == at
+                row.ToolTip = I18n.Text("spark", "menu.tools.assistant.character." + id + ".tip")
+                menu.Add(row)
+            }
+        }
+
+        // The models that are there (the catalog of ai.models, the files in the models folder: FIRE_MODELS) as a choice of one - the one assistant.json
+        // names, else the one the assistant takes (the first of the catalog that is there); none: a row that says so. Download Models... opens the page of
+        // the assistant of the Setup Wizard.
+        public undefined FillModels() {
+            var chosen = FirstStartDialog.ReadAssistant(this.bench)
+            var menu = this.bench.menuAssistantModel
+            menu.Items.Clear()
+            // (the catalog owns its models: the rows are made while it lives)
+            var catalog = Spark.Services.ModelCatalog.Load(this.bench.Services.ForgePath)
+            var there = new List<string>()
+            foreach (x in catalog) { if (Spark.Services.ModelCatalog.Installed(x)) { there.Add(x.Id) } }
+            string active = there.IndexOf(chosen[1]) >= 0 ? chosen[1] : there.Count > 0 ? there[0] : ""
+            foreach (x in catalog) {
+                if (there.IndexOf(x.Id) < 0) { continue }
+                string id = x.Id
+                var row = new UI.MenuItem(x.Name.Replace("_", "__"), func () on this => { this.ChooseModel(taking id) })
+                row.Radio = true
+                row.IsChecked = id == active
+                row.ToolTip = I18n.Format("spark", "menu.tools.assistant.modelRow.tip", "size", x.SizeText(), "license", x.License)
+                menu.Add(row)
+            }
+            if (there.Count == 0) {
+                var none = new UI.MenuItem(I18n.Text("spark", "menu.tools.assistant.noModel"))
+                none.Enabled = false
+                none.ToolTip = I18n.Format("spark", "menu.tools.assistant.noModel.tip", "folder", Spark.Services.ModelCatalog.Folder())
+                menu.Add(none)
+            }
+            menu.Add(UI.MenuItem.Separator())
+            var download = new UI.MenuItem(I18n.Text("spark", "menu.tools.assistant.download"), func () on this => { this.bench.ShowFirstStart("assistant") })
+            download.ToolTip = I18n.Text("spark", "menu.tools.assistant.download.tip")
+            menu.Add(download)
+        }
+
+        // Another character: into assistant.json (the model stays), and a running assistant takes it at once.
+        public undefined ChooseCharacter(string id) {
+            var chosen = FirstStartDialog.ReadAssistant(this.bench)
+            this.Choose(id, chosen[1])
+        }
+
+        // Another model: into assistant.json (the character stays), and a running assistant loads it.
+        public undefined ChooseModel(string id) {
+            var chosen = FirstStartDialog.ReadAssistant(this.bench)
+            this.Choose(chosen[0], id)
+        }
+
+        // The choice written (the muted tips and the session in the file stay); a running assistant hears it (the MCP event {"event": "settings",
+        // "character": ..., "model": ...}: it changes its character, loads the model) - one that does not run reads the file at its start.
+        undefined Choose(string character, string model) {
+            var why = FirstStartDialog.WriteAssistant(this.bench, character, model)
+            if (why != "") {
+                this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", why))
+                return
+            }
+            if (this.bench.Mcp.IsRunning) {
+                this.bench.Mcp.Notify("{\"event\":\"settings\",\"character\":" + Spark.Services.JsonWriter.Quote(character) + ",\"model\":" + Spark.Services.JsonWriter.Quote(model) + "}")
+            }
+            this.FillMenu()
         }
 
         // ---- the process ----

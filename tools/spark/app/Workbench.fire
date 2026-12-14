@@ -368,9 +368,12 @@ namespace SparkApp {
 
         public undefined ShowWelcome() { this.ShowDialog(new WelcomeDialog(this)) }
 
-        public undefined ShowFirstStart() {
+        public undefined ShowFirstStart(string page = "") {
             if (this.firstStart == undefined) { replace this.firstStart = new Spark.Services.FirstStart(this.Settings.Store, "0.1.0") }
-            this.ShowDialog(new FirstStartDialog(this, this.firstStart.Git))
+            var d = new FirstStartDialog(this, this.firstStart.Git)
+            // (a page of its own: Tools > Assistant > Model > Download Models... opens the page of the assistant)
+            if (page != "" && d.PageNames.IndexOf(page) >= 0) { d.ShowPage(d.PageNames.IndexOf(page)) }
+            this.ShowDialog(d)
         }
 
         // The assistant ended or was skipped: the stamp is kept (it comes again after the next update).
