@@ -78,6 +78,9 @@ namespace Spark.Services {
         /// A merge, cherry-pick, revert or rebase that is not finished (conflicts), and what it is.
         public bool Merging = false
         public string Operation = ""
+        /// The step a rebase has reached (`OperationStep` of `OperationSteps`; 0 when git does not say).
+        public int OperationStep = 0
+        public int OperationSteps = 0
         public List<GitChange> Changes
 
         construct() { this.Changes = new List<GitChange>(Owns.Values) }
@@ -260,7 +263,42 @@ namespace Spark.Services {
         /// The names that point there (`HEAD -> main, origin/main, tag: v1`).
         public string Refs = ""
         public string Subject = ""
-        construct() { }
+        /// The ids of the parents (first parent first; empty for the first commit) - only what `ParseGraph` reads.
+        public List<string> Parents
+        construct() { this.Parents = new List<string>() }
+
+        public bool IsMerge { get { return this.Parents.Count > 1 } }
+
+        /// `git log --format=%H%x09%P%x09%h%x09%an%x09%ad%x09%D%x09%s --date=short` (what the Repository view reads: the parents make the graph)
+        public static List<GitCommit> ParseGraph(string text) {
+            var list = new List<GitCommit>(Owns.Values)
+            foreach (raw in text.Split("\n")) {
+                var line = raw
+                if (line.EndsWith("\r")) { line = line.Substring(0, line.Length - 1) }
+                var f = line.Split("\t")
+                if (f.Length < 7) { continue }
+                var c = new GitCommit()
+                c.Id = f[0]
+                foreach (p in f[1].Split(" ")) { if (p != "") { c.Parents.Add(p) } }
+                c.Short = f[2]
+                c.Author = f[3]
+                c.Date = f[4]
+                c.Refs = f[5]
+                var subject = f[6]
+                for (var i = 7; i < f.Length; i = i + 1) { subject = subject + "\t" + f[i] }
+                c.Subject = subject
+                list.Add(c)
+            }
+            return list
+        }
+
+        /// The names of `Refs` one by one: `HEAD -> main`, `origin/main`, `tag: v1` ("HEAD -> main" is given as "HEAD -> main").
+        public List<string> RefNames() {
+            var list = new List<string>()
+            if (this.Refs == "") { return list }
+            foreach (n in this.Refs.Split(", ")) { if (n.Trim() != "") { list.Add(n.Trim()) } }
+            return list
+        }
 
         /// `git log --format=%H%x09%h%x09%an%x09%ad%x09%D%x09%s --date=short`
         public static List<GitCommit> Parse(string text) {
@@ -310,6 +348,201 @@ namespace Spark.Services {
         }
     }
 
+    /// <summary>A tag: `Name`, the commit it points at (`Id`, peeled for an annotated tag) and, for an annotated one, its message.</summary>
+    class GitTag {
+        public string Name = ""
+        public string Id = ""
+        public bool Annotated = false
+        public string Message = ""
+        construct() { }
+
+        /// `git for-each-ref --format=%(refname:short)%09%(objecttype)%09%(*objectname)%09%(objectname)%09%(contents:subject) refs/tags`
+        public static List<GitTag> Parse(string text) {
+            var list = new List<GitTag>(Owns.Values)
+            foreach (raw in text.Split("\n")) {
+                var line = raw
+                if (line.EndsWith("\r")) { line = line.Substring(0, line.Length - 1) }
+                var f = line.Split("\t")
+                if (f.Length < 4 || f[0] == "") { continue }
+                var t = new GitTag()
+                t.Name = f[0]
+                t.Annotated = f[1] == "tag"
+                t.Id = t.Annotated ? f[2] : f[3]
+                if (t.Annotated && f.Length > 4) { t.Message = f[4] }
+                list.Add(t)
+            }
+            return list
+        }
+    }
+
+    /// <summary>A file a commit changed (against its first parent): the letter (`A`, `M`, `D`, `R`, `C`, `T`), the path and, of a rename, the old one.</summary>
+    class GitFileChange {
+        public string State = "M"
+        public string Path = ""
+        public string OldPath = ""
+        construct(string state = "M", string path = "", string oldPath = "") {
+            this.State = state
+            this.Path = path
+            this.OldPath = oldPath
+        }
+
+        /// `git show --name-status -M --format=`: `M<TAB>path`, `R100<TAB>old<TAB>new`
+        public static List<GitFileChange> Parse(string text) {
+            var list = new List<GitFileChange>(Owns.Values)
+            foreach (raw in text.Split("\n")) {
+                var line = raw
+                if (line.EndsWith("\r")) { line = line.Substring(0, line.Length - 1) }
+                var f = line.Split("\t")
+                if (f.Length < 2 || f[0] == "") { continue }
+                var state = f[0].Substring(0, 1)
+                if (state == "R" || state == "C") {
+                    if (f.Length < 3) { continue }
+                    list.Add(new GitFileChange(state, GitStatus.Unquote(f[2]), GitStatus.Unquote(f[1])))
+                } else {
+                    list.Add(new GitFileChange(state, GitStatus.Unquote(f[1]), ""))
+                }
+            }
+            return list
+        }
+    }
+
+    /// <summary>A line of the commit graph from the middle of one row to the middle of the next: from lane `From` (this row) to lane `To` (the next row), in the colour `Color`.</summary>
+    class GitGraphEdge {
+        public int From = 0
+        public int To = 0
+        public int Color = 0
+        construct(int from = 0, int to = 0, int color = 0) {
+            this.From = from
+            this.To = to
+            this.Color = color
+        }
+    }
+
+    /// <summary>A row of the commit graph: the lane of its dot, the lines that come in from the row above (`Up`, the same as the `Down` of that row) and go on to the row below (`Down`).</summary>
+    class GitGraphRow {
+        public string Sha = ""
+        public int Lane = 0
+        public int Color = 0
+        public bool IsMerge = false
+        public List<GitGraphEdge> Up
+        public List<GitGraphEdge> Down
+        construct() {
+            this.Up = new List<GitGraphEdge>(Owns.Values)
+            this.Down = new List<GitGraphEdge>(Owns.Values)
+        }
+
+        /// The lanes the row needs.
+        public int Width {
+            get {
+                var w = this.Lane + 1
+                foreach (e in this.Up) { w = Math.Max(w, Math.Max(e.From, e.To) + 1) }
+                foreach (e in this.Down) { w = Math.Max(w, Math.Max(e.From, e.To) + 1) }
+                return w
+            }
+        }
+    }
+
+    /// <summary>The lanes of a commit graph (the Repository view, docs/tools/git.md), laid out row by row: the commits come newest first, each one before its parents (`git log --topo-order`),
+    /// in pages - `Add` can be called again with the next page and goes on where it stopped (the last row before gets its lines to the first new one). Each lane waits for one commit
+    /// (the parent the line in it leads to); a commit takes the first lane that waits for it - other lanes that wait for it end in it (a branch that was merged), its first parent goes on in
+    /// its lane, further parents (a merge) get a lane of their own (or join the lane that waits for them). A lane that is free again is used by the next new line.</summary>
+    class GitGraphLayout {
+        /// The number of colours the lines cycle through.
+        public static int Colors() { return 8 }
+        public List<GitGraphRow> Rows
+        // the commit each lane waits for ("" a free lane) and its colour
+        List<string> lanes
+        List<int> colors
+        int nextColor = 0
+
+        construct() {
+            this.Rows = new List<GitGraphRow>(Owns.Values)
+            this.lanes = new List<string>()
+            this.colors = new List<int>()
+        }
+
+        int FreeLane(int except) {
+            for (var i = 0; i < this.lanes.Count; i = i + 1) {
+                if (this.lanes[i] == "" && i != except) { return i }
+            }
+            this.lanes.Add("")
+            this.colors.Add(0)
+            return this.lanes.Count - 1
+        }
+
+        int NewColor() {
+            var c = this.nextColor % GitGraphLayout.Colors()
+            this.nextColor = this.nextColor + 1
+            return c
+        }
+
+        /// Lays out the next commits (of `GitCommit.ParseGraph`).
+        public undefined Add(List<GitCommit> commits) {
+            foreach (c in commits) {
+                var sha = c.Id
+                var parents = c.Parents
+                var before = new List<string>()
+                foreach (l in this.lanes) { before.Add(l) }
+                var lane = -1
+                var ending = new List<int>()
+                for (var i = 0; i < this.lanes.Count; i = i + 1) {
+                    if (this.lanes[i] == sha) {
+                        if (lane < 0) { lane = i } else { ending.Add(i) }
+                    }
+                }
+                var color = 0
+                if (lane < 0) {
+                    // a commit that no line waits for: a branch tip
+                    lane = this.FreeLane(-1)
+                    color = this.NewColor()
+                } else { color = this.colors[lane] }
+                foreach (e in ending) { this.lanes[e] = "" }
+                this.lanes[lane] = ""
+                if (parents.Count > 0) {
+                    this.lanes[lane] = parents[0]
+                    this.colors[lane] = color
+                }
+                var targets = new List<int>()
+                for (var p = 1; p < parents.Count; p = p + 1) {
+                    var existing = this.lanes.IndexOf(parents[p])
+                    if (existing >= 0) {
+                        targets.Add(existing)
+                        continue
+                    }
+                    var free = this.FreeLane(lane)
+                    this.lanes[free] = parents[p]
+                    this.colors[free] = this.NewColor()
+                    targets.Add(free)
+                }
+                var row = new GitGraphRow()
+                row.Sha = sha
+                row.Lane = lane
+                row.Color = color
+                row.IsMerge = parents.Count > 1
+                // the lines to the next row: lanes that go on, the first parent from the dot, the other parents from the dot
+                for (var i = 0; i < this.lanes.Count; i = i + 1) {
+                    if (this.lanes[i] == "" || i == lane) { continue }
+                    if (i < before.Count && before[i] == this.lanes[i] && before[i] != sha) { row.Down.Add(new GitGraphEdge(i, i, this.colors[i])) }
+                }
+                if (parents.Count > 0) { row.Down.Add(new GitGraphEdge(lane, lane, color)) }
+                foreach (t in targets) { row.Down.Add(new GitGraphEdge(lane, t, this.colors[t])) }
+                while (this.lanes.Count > 0 && this.lanes[this.lanes.Count - 1] == "") {
+                    this.lanes.RemoveAt(this.lanes.Count - 1)
+                    this.colors.RemoveAt(this.colors.Count - 1)
+                }
+                if (this.Rows.Count > 0) {
+                    // the lines of the row above end in this one: a line that waited for this commit ends at its dot, not in the lane it was in
+                    var above = this.Rows[this.Rows.Count - 1]
+                    foreach (e in above.Down) {
+                        if (before.Count > e.To && before[e.To] == sha) { e.To = lane }
+                    }
+                    foreach (e in above.Down) { row.Up.Add(new GitGraphEdge(e.From, e.To, e.Color)) }
+                }
+                this.Rows.Add(row)
+            }
+        }
+    }
+
     /// <summary>What went wrong, from the words of git: "credentials" (git needs a user name and password or a key it does not find - it never asks), "identity"
     /// (no `user.name` and `user.email`), "conflict", "dirty" (uncommitted changes in the way), "nothing" (nothing to commit), "notrepo", "noupstream", "noremote",
     /// "rejected" (the server has commits you do not have), "nocommits" (no commit yet), "other".</summary>
@@ -321,7 +554,7 @@ namespace Spark.Services {
             foreach (p in ["could not read Username", "could not read Password", "terminal prompts disabled", "Authentication failed", "Permission denied (publickey", "Host key verification failed", "HTTP Basic: Access denied", "Invalid username or password", "no credentials"]) {
                 if (GitErrors.Has(text, p)) { return "credentials" }
             }
-            foreach (p in ["Please tell me who you are", "Author identity unknown", "unable to auto-detect email address", "empty ident name"]) {
+            foreach (p in ["Please tell me who you are", "Author identity unknown", "unable to auto-detect email address", "empty ident name", "no email was given", "no name was given", "Committer identity unknown"]) {
                 if (GitErrors.Has(text, p)) { return "identity" }
             }
             if (GitErrors.Has(text, "not a git repository")) { return "notrepo" }
@@ -332,10 +565,10 @@ namespace Spark.Services {
             foreach (p in ["No configured push destination", "No remote repository specified", "'origin' does not appear to be a git repository", "No such remote", "no remote"]) {
                 if (GitErrors.Has(text, p)) { return "noremote" }
             }
-            foreach (p in ["CONFLICT", "Automatic merge failed", "unmerged paths", "unresolved conflict", "fix conflicts"]) {
+            foreach (p in ["CONFLICT", "Automatic merge failed", "unmerged paths", "unmerged files", "unresolved conflict", "fix conflicts", "could not apply", "You have not concluded your merge", "Resolve all conflicts"]) {
                 if (text.Contains(p) || GitErrors.Has(text, p)) { return "conflict" }
             }
-            foreach (p in ["would be overwritten", "commit your changes or stash", "local changes"]) {
+            foreach (p in ["would be overwritten", "commit your changes or stash", "local changes", "You have unstaged changes", "Your index contains uncommitted changes", "cannot rebase"]) {
                 if (GitErrors.Has(text, p)) { return "dirty" }
             }
             foreach (p in ["non-fast-forward", "fetch first", "[rejected]", "failed to push some refs"]) {
@@ -347,7 +580,9 @@ namespace Spark.Services {
     }
 
     /// <summary>The answer of an operation of IGit: what it was (Kind: "open", "status", "stage", "unstage", "discard", "commit", "diff", "branches", "switch", "branch", "delete",
-    /// "fetch", "pull", "push", "server", "remotes", "init", "log", "show", "stashes", "stash", "stashApply", "stashPop", "stashDrop", "ignore"), the Tag the caller gave,
+    /// "fetch", "pull", "push", "server", "remotes", "init", "log", "show", "stashes", "stash", "stashApply", "stashPop", "stashDrop", "ignore", and of the Repository view:
+    /// "graph" (a page of the log of all branches with the parents), "range" (the commits of a range), "tags", "files" (what a commit changed), "commitDiff", "describe", "tag", "tagDelete",
+    /// "tagPush", "cherryPick", "revert", "reset", "merge", "rebase", "continue", "abort", "skip", "identity", "identityRead"), the Tag the caller gave,
     /// "" or why it failed (Error: git's last line, Detail: all that git said, ErrorKind: GitErrors) and what it brings.</summary>
     class GitResult {
         public string Kind = ""
@@ -363,6 +598,8 @@ namespace Spark.Services {
         public List<GitBranch> Branches = undefined
         public List<GitCommit> Log = undefined
         public List<GitStash> Stashes = undefined
+        public List<GitTag> Tags = undefined
+        public List<GitFileChange> Files = undefined
         construct() { }
 
         public bool Ok { get { return this.Error == "" } }
@@ -404,6 +641,36 @@ namespace Spark.Services {
         undefined StashDrop(string name)
         undefined Ignore(string path)
         undefined Cancel()
+        // ---- the Repository view ----
+        /// A page of the log of all branches, the servers' branches, the tags and the head (newest first, parents before children's parents: the graph): `skip` commits, `count` of them;
+        /// the filter keeps the commits whose message contains `text`, whose author contains `author`, that changed `path` ("" none). Answer "graph" (Tag: the skip).
+        undefined Graph(int skip, int count, string text, string author, string path)
+        /// The commits `git log <args>` lists (the commits a reset would lose: `HEAD`, `^target`); answer "range" with the Tag given.
+        undefined Range(string tag, List<string> args)
+        undefined Tags()
+        /// The files a commit changed (against its first parent) - "files", Tag: the commit - and its changes in one file - "commitDiff" - and the header of the commit - "describe".
+        undefined CommitFiles(string commit)
+        undefined CommitDiff(string commit, string path)
+        undefined Describe(string commit)
+        undefined CreateBranchAt(string name, string commit, bool switchTo)
+        /// A tag at a commit ("" message: a light one, else an annotated one), deleted here, sent to the server.
+        undefined CreateTag(string name, string commit, string message)
+        undefined DeleteTag(string name)
+        undefined PushTag(string name)
+        /// `mainline` 1 for a commit that is a merge (its first parent is the line to follow), else 0.
+        undefined CherryPick(string commit, int mainline)
+        undefined Revert(string commit, int mainline)
+        /// `mode`: "soft" (the files and the index stay), "mixed" (the files stay, nothing is staged), "hard" (the files too).
+        undefined Reset(string target, string mode)
+        undefined Merge(string branch)
+        undefined Rebase(string onto)
+        /// Go on, leave out (a rebase) or stop the operation that is not finished (`operation`: GitStatus.Operation: "merge", "cherry-pick", "revert", "rebase").
+        undefined Continue(string operation)
+        undefined Skip(string operation)
+        undefined Abort(string operation)
+        /// The name and the address of a commit's author: `git config` of the repository or, with `global`, of the user. `ReadIdentity` answers "identityRead" (Text: `user.name Name` lines).
+        undefined SetIdentity(string name, string email, bool global)
+        undefined ReadIdentity()
     }
 
     /// One thing git is asked to do.
@@ -672,6 +939,171 @@ namespace Spark.Services {
             this.Add(s)
         }
 
+        // ---- the Repository view ----
+
+        static string GraphFormat() { return "--format=%H%x09%P%x09%h%x09%an%x09%ad%x09%D%x09%s" }
+
+        public undefined Graph(int skip, int count, string text, string author, string path) {
+            var args = new List<string>(["log", "--branches", "--tags", "--remotes", "HEAD", "--topo-order", "--skip=" + skip, "--max-count=" + count, "--date=short", GitCli.GraphFormat()])
+            if (text != undefined && text.Trim() != "") {
+                args.Add("--grep=" + text.Trim())
+                args.Add("--regexp-ignore-case")
+                args.Add("--fixed-strings")
+            }
+            if (author != undefined && author.Trim() != "") {
+                args.Add("--author=" + author.Trim())
+                args.Add("--regexp-ignore-case")
+                args.Add("--fixed-strings")
+            }
+            if (path != undefined && path.Trim() != "") {
+                args.Add("--")
+                args.Add(path.Trim())
+            }
+            var s = new GitStep("graph", args)
+            s.Tag = "" + skip
+            s.Tolerant = true
+            this.Add(s)
+        }
+
+        public undefined Range(string tag, List<string> args) {
+            var all = new List<string>(["log", "--date=short", GitCli.GraphFormat()])
+            foreach (a in args) { all.Add(a) }
+            var s = new GitStep("range", all)
+            s.Tag = tag
+            s.Tolerant = true
+            this.Add(s)
+        }
+
+        public undefined Tags() {
+            var s = new GitStep("tags", new List<string>(["for-each-ref", "--format=%(refname:short)%09%(objecttype)%09%(*objectname)%09%(objectname)%09%(contents:subject)", "refs/tags"]))
+            s.Tolerant = true
+            this.Add(s)
+        }
+
+        public undefined CommitFiles(string commit) {
+            var s = new GitStep("files", new List<string>(["show", "--first-parent", "-m", "--name-status", "-M", "--format=", commit]))
+            s.Tag = commit
+            this.Add(s)
+        }
+
+        public undefined CommitDiff(string commit, string path) {
+            var s = new GitStep("commitDiff", new List<string>(["show", "--first-parent", "-m", "--no-color", "--no-ext-diff", "-M", "--format=", commit, "--", path]))
+            s.Tag = commit
+            s.Path = path
+            this.Add(s)
+        }
+
+        public undefined Describe(string commit) {
+            var s = new GitStep("describe", new List<string>(["show", "-s", "--no-color", "--format=fuller", commit]))
+            s.Tag = commit
+            this.Add(s)
+        }
+
+        public undefined CreateBranchAt(string name, string commit, bool switchTo) {
+            var s = new GitStep("branch", switchTo ? new List<string>(["checkout", "-q", "-b", name, commit]) : new List<string>(["branch", name, commit]))
+            s.Tag = name
+            this.Add(s)
+        }
+
+        public undefined CreateTag(string name, string commit, string message) {
+            var args = new List<string>(["tag"])
+            if (message != undefined && message.Trim() != "") {
+                args.Add("-a")
+                args.Add("-m")
+                args.Add(message.Trim())
+            }
+            args.Add(name)
+            args.Add(commit)
+            var s = new GitStep("tag", args)
+            s.Tag = name
+            this.Add(s)
+        }
+
+        public undefined DeleteTag(string name) {
+            var s = new GitStep("tagDelete", new List<string>(["tag", "-d", name]))
+            s.Tag = name
+            this.Add(s)
+        }
+
+        public undefined PushTag(string name) {
+            var s = new GitStep("tagPush", new List<string>(["push", "--progress", "origin", "refs/tags/" + name]))
+            s.Tag = name
+            s.Network = true
+            this.Add(s)
+        }
+
+        public undefined CherryPick(string commit, int mainline) {
+            var args = new List<string>(["cherry-pick"])
+            if (mainline > 0) { args.Add("-m"); args.Add("" + mainline) }
+            args.Add(commit)
+            var s = new GitStep("cherryPick", args)
+            s.Tag = commit
+            this.Add(s)
+        }
+
+        public undefined Revert(string commit, int mainline) {
+            var args = new List<string>(["revert", "--no-edit"])
+            if (mainline > 0) { args.Add("-m"); args.Add("" + mainline) }
+            args.Add(commit)
+            var s = new GitStep("revert", args)
+            s.Tag = commit
+            this.Add(s)
+        }
+
+        public undefined Reset(string target, string mode) {
+            var s = new GitStep("reset", new List<string>(["reset", "--" + mode, target]))
+            s.Tag = target
+            this.Add(s)
+        }
+
+        public undefined Merge(string branch) {
+            var s = new GitStep("merge", new List<string>(["merge", "--no-edit", branch]))
+            s.Tag = branch
+            this.Add(s)
+        }
+
+        public undefined Rebase(string onto) {
+            var s = new GitStep("rebase", new List<string>(["rebase", onto]))
+            s.Tag = onto
+            this.Add(s)
+        }
+
+        // (git's own words for what to do with an unfinished operation)
+        undefined Operate(string kind, string operation, string flag) {
+            var s = new GitStep(kind, new List<string>([operation == "" ? "status" : operation, operation == "" ? "--porcelain" : flag]))
+            s.Tag = operation
+            this.Add(s)
+        }
+
+        public undefined Continue(string operation) { this.Operate("continue", operation, "--continue") }
+        public undefined Skip(string operation) { this.Operate("skip", operation, "--skip") }
+        public undefined Abort(string operation) { this.Operate("abort", operation, "--abort") }
+
+        public undefined SetIdentity(string name, string email, bool global) {
+            var first = new List<string>(["config"])
+            var second = new List<string>(["config"])
+            if (global) {
+                first.Add("--global")
+                second.Add("--global")
+            }
+            first.Add("user.name")
+            first.Add(name.Trim())
+            second.Add("user.email")
+            second.Add(email.Trim())
+            var a = new GitStep("identity", first)
+            a.Silent = true
+            var b = new GitStep("identity", second)
+            b.Tag = global ? "global" : "repository"
+            this.Add(a)
+            this.Add(b)
+        }
+
+        public undefined ReadIdentity() {
+            var s = new GitStep("identityRead", new List<string>(["config", "--get-regexp", "^user\\.(name|email)$"]))
+            s.Tolerant = true
+            this.Add(s)
+        }
+
         public undefined Cancel() {
             this.queue.Clear()
             if (this.job != undefined) { this.job.Kill() }
@@ -698,6 +1130,9 @@ namespace Spark.Services {
             this.job.Variables["GCM_INTERACTIVE"] = "never"
             this.job.Variables["GIT_OPTIONAL_LOCKS"] = "0"
             this.job.Variables["LC_ALL"] = "C"
+            // (a commit that git finishes by itself - a continued rebase, a merge - takes the message it prepared, no editor opens)
+            this.job.Variables["GIT_EDITOR"] = "true"
+            this.job.Variables["GIT_SEQUENCE_EDITOR"] = "true"
             foreach (pair in this.Variables) { this.job.Variables[pair.Key] = pair.Value }
             if (!this.job.Start()) {
                 this.problem = "git did not start: " + this.job.StartError
@@ -844,6 +1279,30 @@ namespace Spark.Services {
                 this.Deliver(r)
                 return
             }
+            if (kind == "graph" || kind == "range") {
+                if (j.ExitCode != 0 && GitErrors.Classify(text) != "nocommits") {
+                    this.Fail(s, GitCli.Why(text, j.ExitCode), text, GitErrors.Classify(text))
+                    return
+                }
+                r.Log = GitCommit.ParseGraph(j.ExitCode == 0 ? j.Output : "")
+                this.Deliver(r)
+                return
+            }
+            if (kind == "tags") {
+                r.Tags = GitTag.Parse(j.ExitCode == 0 ? j.Output : "")
+                this.Deliver(r)
+                return
+            }
+            if (kind == "files") {
+                r.Files = GitFileChange.Parse(j.Output)
+                this.Deliver(r)
+                return
+            }
+            if (kind == "identityRead") {
+                r.Text = j.ExitCode == 0 ? j.Output : ""
+                this.Deliver(r)
+                return
+            }
             if (kind == "diff") {
                 var diff = j.Output
                 if (diff == "" && s.Mode == "worktree" || diff == "" && s.Mode == "head") {
@@ -854,7 +1313,7 @@ namespace Spark.Services {
                 this.Deliver(r)
                 return
             }
-            if (kind == "show" || kind == "remotes") {
+            if (kind == "show" || kind == "remotes" || kind == "commitDiff" || kind == "describe") {
                 r.Text = j.Output
                 this.Deliver(r)
                 return
@@ -898,7 +1357,7 @@ namespace Spark.Services {
             this.Deliver(r)
         }
 
-        // the unfinished operation of a status: a merge, cherry-pick, revert or rebase leaves a file in the git folder
+        // the unfinished operation of a status: a merge, cherry-pick, revert or rebase leaves a file in the git folder (a rebase also says where it stopped)
         undefined Operation(GitStatus status) {
             if (this.gitDir == "") { return }
             foreach (pair in [["MERGE_HEAD", "merge"], ["CHERRY_PICK_HEAD", "cherry-pick"], ["REVERT_HEAD", "revert"], ["rebase-merge", "rebase"], ["rebase-apply", "rebase"]]) {
@@ -908,9 +1367,21 @@ namespace Spark.Services {
                 if (IO.File.Exists(p) || IO.Directory.Exists(p)) {
                     status.Merging = true
                     status.Operation = op
+                    if (name == "rebase-merge") {
+                        status.OperationStep = this.ReadNumber(IO.Path.Combine(p, "msgnum"))
+                        status.OperationSteps = this.ReadNumber(IO.Path.Combine(p, "end"))
+                    } else if (name == "rebase-apply") {
+                        status.OperationStep = this.ReadNumber(IO.Path.Combine(p, "next"))
+                        status.OperationSteps = this.ReadNumber(IO.Path.Combine(p, "last"))
+                    }
                     return
                 }
             }
+        }
+
+        int ReadNumber(string path) {
+            if (!IO.File.Exists(path)) { return 0 }
+            try { return IO.File.ReadAllText(path).Trim().ToInt() } catch (Exception x) { return 0 }
         }
 
         /// The `.gitignore` of a new repository: what a build writes.
