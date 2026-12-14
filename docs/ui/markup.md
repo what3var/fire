@@ -306,9 +306,13 @@ a plain attribute.
 **Text content.** The text between the tags of an element goes to the member marked `[Content]` that is a text (`[Content] public string Caption`: `<local:Chart>hello</local:Chart>`), or, without one, to the
 text property of the element (`<Button>OK</Button>` is `Text="OK"`).
 
-**Defaults for the designer.** `[Default v]` on a member says what it is while the markup does not give it, as markup text (`[Default "Top, Left"]` on
-`Anchor`, `[Default 0]` on `ZIndex`): the Properties panel of spark's designer shows it for an attribute that is not there (and takes the attribute away when it
-is set back to it). Nothing else uses it - the value itself comes from the class (its initializer or constructor), so keep the two the same.
+**Defaults for the designer.** The Properties panel of spark's designer shows, for an attribute that the markup does not give, the value the element really starts
+with, and takes the attribute away when it is set back to it (flags compare as sets). That value comes from a **fresh instance** of the class: the design view's program
+makes each element class it runs - in its sandbox ([SANDBOX.md](../spec/SANDBOX.md)), after the picture, with the constructor the markup uses (`[MarkupCreate]`, else the
+public one with the fewest arguments) - and reads its properties by reflection; a constructor that changes a value wins over the initializer (`Canvas` sets `Filled`
+false, a `Stack` is made 100 x 100). Where the instance gives nothing - the value is `undefined` or cannot be read, the class is `[RuntimeOnly]`, throws in the sandbox or
+is a placeholder for another reason - the panel takes `[Default v]` of the member, the default as markup text (`[Default "Top, Left"]` on `Anchor`, `[Default 0]` on
+`ZIndex`); without one it shows none. Nothing else uses `[Default]`: give it to a member whose class cannot be made at design time, and keep it the same as the value the class sets.
 
 Names that stay overlays and are no fields: `Orientation` of a stack (the field is `Horizontal`), `Rows` and `Columns` of a `Grid` (setter methods marked `[Markup "Rows"]`), the attached
 properties `Grid.Row` and `DockPanel.Dock`. `Path.Data` is a real property (`Geometry`; `SetData("...")` is still there).
