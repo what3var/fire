@@ -152,11 +152,29 @@ What each axis does (the same for `Top`/`Bottom` and the height), as in WinForms
 | `Left, Right` | it stays and gets `d` wider: both distances stay (smaller than designed: narrower, not below 0) |
 | neither (`None`, `Top`, `Bottom`) | it moves `d / 2`: it keeps its place relative to the middle (WinForms: "moves half of the distance the container is resized") |
 
-**The size the distances count from.** `Left`, `Top`, `Width` and `Height` are meant for the size the container has when the child is first laid out in it -
-in WinForms the size of the form in the designer. A window opens with the size of its markup, so the numbers of the markup are what the designer showed. A
-child added later counts from the container's size then; one that is taken out and put into a panel again counts from the size of its next layout there.
-Two things take the present size anew, as WinForms does: a new `Anchor` on an element that is laid out already keeps it where it is (its place becomes its
-`Left`/`Top`, its stretched size its `Width`/`Height`), and `SetBounds` (below). A `Left` or `Width` set in code later is meant for the size it counts from.
+**The size the distances count from.** `Left`, `Top`, `Width` and `Height` are meant for the container's *designed* size - in WinForms the size of the
+form in the designer:
+
+- **The window** (the root's own panel): the size the window is made with - the `Width`/`Height` of its markup (`<Window Width="800" Height="600">`), or
+  the framebuffer a `UI.Root` is made for. A window that opens bigger or smaller - maximized, with a size it had before, given by its window manager or by
+  `root.SetSize` before it is first drawn - still places its children by their distances to the edges as designed: designed 800 wide and opened 1200
+  wide, a `Right` button at `Left="700"` is at 1100, 100 pixels from the right edge, as in the designer.
+- **A `Canvas`/`Panel` with `Width`/`Height`**: those, as they are at its first layout (set in the markup, the constructor or by the program before it
+  is first laid out), also when it is laid out at another size then (`MinWidth`, ...).
+- **A `Canvas`/`Panel` without them** that its container stretches (`Fill`): the size it got at its first layout, less what its container is bigger
+  than designed then - a canvas that fills a window designed 800 wide counts from 800, whatever size the window opens with. The difference is passed
+  on through elements in between that are stretched beyond the size they ask for; one that asks for all the space it gets (a `Grid` with `*` columns,
+  for instance) stops it - a canvas in it counts from the size of its first layout. Give such a canvas a `Width`/`Height`, or put it straight into the
+  window, when its anchors must count from the design.
+- **Otherwise** (no `Width`/`Height`, not stretched): the size of its first layout, i.e. the size it asks for.
+
+Only the children laid out together with the container's first layout count from the designed size. A child added later counts from the container's
+size then (as in WinForms, where a control added at run time counts from the form's present size); one that is taken out and put into a panel again
+counts from the size of its next layout there. Later changes of the container's size - the user drags the window, the program sets `Width`/`Height` or
+calls `root.SetSize` - do not change the designed size: the children keep their distances to the edges they were designed with, and going back to the
+designed size puts everything where it was. Two things take the present size anew, as WinForms does: a new `Anchor` on an element that is laid out
+already keeps it where it is (its place becomes its `Left`/`Top`, its stretched size its `Width`/`Height`), and `SetBounds` (below). A `Left` or `Width`
+set in code later is meant for the size it counts from.
 
 A child with the default `Top, Left` keeps the alignments of the `Panel` row in [Alignment](#alignment) (`Fill` to the edge, `Center`, `End`); a child
 with any other anchor is placed by its anchors only.
