@@ -409,9 +409,16 @@
         </DataGrid>
       </dock:ToolWindow>
       <dock:ToolWindow Name="panelTests" Title="{I18n spark:panel.tests}" Side="Bottom" Group="bottom">
-        <!-- the Test Explorer: a tree of the classes and their tests; its strip is data (Workbench.testTools), made in the code at the top -->
+        <!-- the Test Explorer: a tree of the classes and their tests, below it (in a wide panel beside it: TestExplorer.Arrange) the details of the selected row (its
+             text, the frames of its call stack); its strip is data (Workbench.testTools), made in the code at the top -->
         <DockPanel Name="testsPage">
-          <TreeView Name="testTree" Width="-1" Height="-1" OnActivate="TestActivated"/>
+          <SplitPanel Name="testSplit" Horizontal="false" Ratio="0.6" KeepRatio="true" Width="-1" Height="-1">
+            <TreeView Name="testTree" Width="-1" Height="-1" OnActivate="TestActivated"/>
+            <SplitPanel Name="testDetailSplit" Ratio="0.6" KeepRatio="true" Width="-1" Height="-1">
+              <TextArea Name="testDetails" Width="-1" Height="-1" ReadOnly="true"/>
+              <ListBox Name="testStack" OnActivate="TestFrameActivated"/>
+            </SplitPanel>
+          </SplitPanel>
         </DockPanel>
       </dock:ToolWindow>
       <!-- the debugger: the threads, the call stack, the scope of the current thread (a node opens: the fields come from the program), the watch

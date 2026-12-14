@@ -1,0 +1,220 @@
+// The Toolbox of the markup designer (a panel of spark, like the Toolbox of spark.circuit): the pointer, then the elements the document can hold - the
+// [Markup] classes of the packages and of the project, from forge (serve: markupElements) - grouped: the containers, the controls, the elements of the
+// other packages, those of the project. A row arms the element: the next click (or drag) in the design view places it; the pointer or Escape disarms. A
+// row can also be dragged into the design view.
+namespace SparkMarkup {
+    // An element the Toolbox offers (serve's markupElements): its tag (`local:Title` for a class of the project), class, how it holds children, its layout
+    // as a container (Box.Layout), at most how many children (0: any), whether it is a class of the project, its package.
+    class ElementKind {
+        public string Tag = ""
+        public string Class = ""
+        public string Children = "none"
+        public string Layout = ""
+        public defined int Max = 0
+        public bool Custom = false
+        public string Package = ""
+        construct() { }
+
+        public static List<SparkMarkup.ElementKind> FromJson(string json) {
+            var out = new List<SparkMarkup.ElementKind>(Owns.Values)
+            var root = JsonNode.Parse(json)
+            var elements = root.Get("elements")
+            if (elements == undefined) { return out }
+            for (var i = 0; i < elements.Count; i = i + 1) {
+                var x = elements.At(i)
+                var k = new SparkMarkup.ElementKind()
+                k.Tag = x.Get("tag").AsString()
+                k.Class = x.Get("class").AsString()
+                k.Children = x.Get("children").AsString()
+                k.Layout = x.Get("layout").AsString()
+                k.Max = x.Get("max").AsInt()
+                k.Custom = x.Get("custom").AsBool()
+                k.Package = x.Get("package").AsString()
+                out.Add(take k)
+            }
+            return out
+        }
+
+        // The group of the Toolbox: "containers", "controls", a package of its own ("ui.code"), "project".
+        public string Group() {
+            if (this.Custom) { return "project" }
+            if (this.Package != "" && this.Package != "ui") { return this.Package }
+            if (this.Layout != "" && this.Layout != "parts") { return "containers" }
+            return "controls"
+        }
+    }
+
+    class Toolbox : Spark.PanelBase {
+        protected UI.DockPanel view
+        public UI.Label Note
+        public UI.TextBox Filter
+        public SparkMarkup.ElementList Elements
+        // the designer whose elements it offers and places (undefined: no markup is active)
+        public SparkMarkup.MarkupEditor Editor
+        bool syncing = false
+
+        construct() : base(undefined) {
+            this.view = new UI.DockPanel(0, 0, -1, -1)
+            this.Note = new UI.Label(SparkMarkup.MarkupEditor.T("toolbox.none"))
+            this.Note.Dock = UI.Dock.Top
+            this.Note.WordWrap = true
+            this.Note.Margin = new UI.Thickness(4)
+            this.view.Add(this.Note)
+            this.Filter = new UI.TextBox("", 0, 0, -1, 24)
+            this.Filter.Dock = UI.Dock.Top
+            this.Filter.Hint = SparkMarkup.MarkupEditor.T("toolbox.filter")
+            this.Filter.OnChange = func () on this => { this.Fill() }
+            this.view.Add(this.Filter)
+            this.Elements = new SparkMarkup.ElementList()
+            this.Elements.OnSelect = func () on this => { this.Chosen() }
+            this.Elements.OnDragStart = func (int px, int py) on this => { return this.DragFrom(px, py) }
+            this.view.Add(this.Elements)
+            this.Fill()
+            this.Attach(undefined)
+        }
+
+        public override UI.Element View() { return this.view }
+
+        // The type of the first row: it places nothing - the pointer selects and moves.
+        public static string Pointer() { return "@pointer" }
+
+        public undefined Attach(SparkMarkup.MarkupEditor e) {
+            this.Editor = e
+            this.Note.Visible = e == undefined
+            this.Elements.Enabled = e != undefined && !e.Code.ReadOnly
+            this.Fill()
+            this.view.Invalidate()
+        }
+
+        public undefined Detach(SparkMarkup.MarkupEditor e) {
+            if (this.Editor == e) { this.Attach(undefined) }
+        }
+
+        // The rows: the pointer, then each group with a header and its elements (with the filter: the elements whose tag holds it).
+        public undefined Fill() {
+            var f = this.Filter.Text.Trim().ToLower()
+            var rows = new List()
+            var tags = this.Elements.Tags
+            tags.Clear()
+            rows.Add(SparkMarkup.MarkupEditor.T("toolbox.pointer"))
+            tags.Add(SparkMarkup.Toolbox.Pointer())
+            if (this.Editor != undefined) {
+                var groups = new List<string>(["containers", "controls"])
+                foreach (k in this.Editor.Catalog) {
+                    var g = k.Group()
+                    if (groups.IndexOf(g) < 0 && g != "project") { groups.Add(g) }
+                }
+                groups.Add("project")
+                foreach (g in groups) {
+                    string group = g
+                    var header = false
+                    foreach (k in this.Editor.Catalog) {
+                        if (k.Group() != group) { continue }
+                        if (f != "" && k.Tag.ToLower().IndexOf(f) < 0) { continue }
+                        if (!header) {
+                            header = true
+                            rows.Add(group == "containers" || group == "controls" || group == "project" ? SparkMarkup.MarkupEditor.T("toolbox." + group) : group)
+                            tags.Add("")
+                        }
+                        rows.Add(k.Tag)
+                        tags.Add(k.Tag)
+                    }
+                }
+            }
+            this.Elements.SetItems(rows)
+            this.Sync(this.Editor == undefined ? "" : this.Editor.Armed)
+        }
+
+        // A row: the element is armed in the active designer; the pointer disarms.
+        undefined Chosen() {
+            if (this.syncing) { return }
+            var i = this.Elements.SelectedIndex
+            if (i < 0 || i >= this.Elements.Tags.Count) { return }
+            var tag = this.Elements.Tags[i]
+            if (tag == "" || this.Editor == undefined) { return }
+            this.Editor.Arm(tag == SparkMarkup.Toolbox.Pointer() ? "" : tag)
+        }
+
+        // The row of what is armed ("": the pointer) is the marked one.
+        public undefined Sync(string armed) {
+            var want = this.Elements.Tags.IndexOf(armed == "" ? SparkMarkup.Toolbox.Pointer() : armed)
+            if (want < 0 && armed != "") { return }
+            if (this.Elements.SelectedIndex == want) { return }
+            this.syncing = true
+            this.Elements.Select(want)
+            this.syncing = false
+        }
+
+        // A drag of a row of an element: the design view takes it (UI.DragData of kind spark.markup.element, the tag as its value).
+        UI.DragData DragFrom(defined int px, defined int py) {
+            if (this.Editor == undefined) { return undefined }
+            var root = this.Elements.Host
+            if (root == undefined) { return undefined }
+            var i = this.Elements.RowAt(root, px, py)
+            if (i < 0 || i >= this.Elements.Tags.Count) { return undefined }
+            var tag = this.Elements.Tags[i]
+            if (tag == "" || tag == SparkMarkup.Toolbox.Pointer()) { return undefined }
+            return SparkMarkup.Toolbox.DragOf(tag)
+        }
+
+        public static UI.DragData DragOf(string tag) {
+            var d = new UI.DragData("", tag, SparkMarkup.Toolbox.DragKind())
+            d.AllowExternal = false
+            d.Snapshot = false
+            return d
+        }
+
+        public static string DragKind() { return "spark.markup.element" }
+
+        public bool Seen = false
+        public override undefined Shown() { this.Seen = true }
+        public override undefined Hidden() { this.Seen = false }
+        public override undefined Dispose() { this.Editor = undefined }
+    }
+
+    // The rows of the Toolbox: the pointer with its arrow, a group as a dim header, an element with a small sign (a frame for a container).
+    class ElementList : UI.ListBox {
+        public List<string> Tags
+        construct() : base(0, 0, -1, -1) { this.Tags = new List<string>() }
+
+        public override defined int RowHeight(UI.Root root) { return UI.M.Max(base.RowHeight(root), 22) }
+
+        public override undefined DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
+            string tag = index >= 0 && index < this.Tags.Count ? this.Tags[index] : ""
+            var ty = y + (h - this.TextHeight(root)) / 2
+            if (tag == "") {
+                this.DrawString(root, x + 4, ty, this.ItemText(item), root.Theme.TextDisabled)
+                return
+            }
+            defined int color = 0xC0C0C0
+            if (textColor is of SolidBrush) {
+                SolidBrush b = textColor
+                color = b.Color
+            }
+            var pen = new Pen(color, 1)
+            var sx = x + 8
+            var sy = y + (h - 14) / 2
+            if (tag == SparkMarkup.Toolbox.Pointer()) {
+                var pts = new float[14]
+                pts[0] = sx + 2
+                pts[1] = sy
+                pts[2] = sx + 2
+                pts[3] = sy + 12
+                pts[4] = sx + 5
+                pts[5] = sy + 9
+                pts[6] = sx + 8
+                pts[7] = sy + 14
+                pts[8] = sx + 10
+                pts[9] = sy + 13
+                pts[10] = sx + 7
+                pts[11] = sy + 8
+                pts[12] = sx + 11
+                pts[13] = sy + 8
+                root.Renderer.DrawPath(pts, pen, true)
+            } else {
+                root.Renderer.DrawRect(sx, sy + 2, 12, 10, pen)
+            }
+            this.DrawString(root, x + 28, ty, this.ItemText(item), textColor)
+        }
+    }
+}

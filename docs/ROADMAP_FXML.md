@@ -932,6 +932,17 @@ spark.api 1.6). Limits: which class failed or hung is the one made last (`FxPrev
 file nobody has open in a folder without an open document is not seen; on Windows and macOS the VM of a class that never returns is not killed with forge. Deliberately open: a path
 policy for `file-read` (decided: leave it) and the check in native builds (later). Not built: step 4, `[DesignData]`. Details: [SANDBOX.md](spec/SANDBOX.md#stand).
 
+### Stand: the designer with the mouse (14.12.2026)
+
+Built beside the phases: the design view of spark edits the markup with the mouse ([spark.md](tools/spark.md#the-markup-designer)). serve answers
+`markupElements` (the elements of the schema with their layout - `stack`, `dock`, `grid`, `wrap`, `flow`, `canvas`, `single`, `parts` or none - taken from the
+base chain of the class; the project's `local:` classes first), the **Toolbox** of `spark.markup` lists them (Pointer first), and a click, a drag from the
+Toolbox or a drag of an element of the picture puts the element into the text. The rules are fire code in `tools/spark/ext/markup`: `layout.fire` (the hit test
+with the edge band of 2 px, a `Placement` per layout: stack, dock, grid, absolute with `Left`/`Top`), `edits.fire` (the changes of the text: put in, taken out,
+moved as one change, attributes, free names). The coming absolute container (Left/Top/Width/Height/Anchor/ZIndex) gets its own `Placement` (`Placement.For`).
+Clipboard, Delete and a context menu (Arrange: the order of the markup) work on the selected element. Tests: `F4DesignerTests` (7), `ide/serve-markup-model`.
+Open: several elements selected at once, resizing with handles, the guide lines of an absolute layout, a drop between the elements of a list's `Items`.
+
 ## Appendix A - assumptions to check in Phase 0
 
 | # | assumption | how to check | if wrong |

@@ -589,6 +589,23 @@ namespace Markdown {
             return undefined
         }
 
+        // The box of a task (a check box of a task list; with TaskMarks also "[/]" and "[#]") at a point of the screen: the line of its item in the
+        // source (from 0), -1 when the point is on no box. A host that ticks tasks off (the canvas of spark) changes that line of its text.
+        public defined int TaskAt(UI.Root root, defined int px, defined int py) {
+            this.EnsureParsed()
+            var cy = py - (this.Ay + 1 + this.Padding) + this.Vbar.Offset
+            var cx = px - (this.Ax + 1 + this.Padding)
+            var i = this.BoxIndexAt(cy)
+            if (i < 0) { return -1 }
+            var box = this.St.Boxes[i]
+            this.LayBox(root, box)
+            var ly = cy - box.Y
+            foreach (d in box.Decos) {
+                if (d.Kind == Markdown.DecoKind.CheckBox && d.Line >= 0 && cx >= d.X - 2 && cx < d.X + d.W + 2 && ly >= d.Y - 2 && ly < d.Y + d.H + 2) { return d.Line }
+            }
+            return -1
+        }
+
         // The offset in the text of the document nearest to a point of the screen.
         defined int OffsetAt(UI.Root root, defined int px, defined int py) {
             var st = this.St

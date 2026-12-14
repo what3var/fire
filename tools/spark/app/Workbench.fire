@@ -250,6 +250,7 @@ namespace SparkApp {
             this.SyncPanelTools()
             this.references.ItemsSource = this.ReferenceRows
             this.testTools = this.Runner.MakeTestTools()
+            this.TestExplorer.Hook()
             this.threads.ItemsSource = this.Debugger.ThreadRows
             this.callStack.ItemsSource = this.Debugger.StackRows
             this.exceptionsList.ItemsSource = this.Debugger.ExceptionRows
@@ -1683,6 +1684,8 @@ namespace SparkApp {
             }
             foreach (x in items) { this.diagnostics.Add(SparkApp.Workbench.CopyOf(x, source)) }
             this.DiagnosticsChanged(path)
+            // (forge serve analysed the text of an editor: the Test Explorer reads the tests of a changed test file again)
+            if (source == "serve" && this.TestExplorer != undefined) { this.TestExplorer.TextChanged(path) }
         }
 
         // The diagnostics of a file that one source said (the tests; the list refers to the workbench's).
@@ -2859,6 +2862,18 @@ namespace SparkApp {
             this.Todo.Reveal()
             this.ShowPanel(this.panelTodo)
             this.menuViewTodo.IsChecked = true
+        }
+
+        // (spark.api 1.8, IEditorHost.ShowPanel) A panel to the front by its id: "properties" - spark's Properties panel, the focus in its rows -, or the
+        // panel of an extension (ShowExtensionPanel). False: there is no such panel.
+        public bool ShowPanelNamed(string id) {
+            if (id == "properties") {
+                this.ShowPanel(this.panelProperties)
+                this.menuViewProperties.IsChecked = true
+                if (this.UIRoot != undefined) { this.UIRoot.SetFocus(this.properties) }
+                return true
+            }
+            return this.ShowExtensionPanel(id)
         }
 
         // Shows a tool window (also a hidden one) and makes it the active one.

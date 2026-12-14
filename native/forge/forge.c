@@ -482,6 +482,7 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
 
 /* forge.c as a library (FIRE_FORGE_LIBRARY: libforge, docs/spec/EMBED.md) has no main: fire_embed.h is its interface (embed.c, at the end). */
 #ifndef FIRE_FORGE_LIBRARY
+#include "../base/fire_lifeline.h"
 int main(int argc, char** argv) {
     char preludeBuf[4096], storeBuf[4096];
 #ifdef _WIN32
@@ -500,6 +501,7 @@ int main(int argc, char** argv) {
     _setmode(_fileno(stdout), _O_BINARY);   /* (the output byte for byte as on Linux: no CR before LF) */
     _setmode(_fileno(stderr), _O_BINARY);
 #endif
+    fireLifelineStart();   /* (FIRE_OWNER_PID: forge ends with the program that owns it - spark -, also when that one is killed; native/base/fire_lifeline.h) */
     {
         /* (the builder, Phase D 2: Toolchains/ next to the program - AppContext.BaseDirectory -, the files of the runtime in native/ next to the tables) */
         char exeBuf[4096], tablesBuf[4096];

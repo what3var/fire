@@ -1,0 +1,98 @@
+// F5, spark owns every process it starts (docs/tools/spark.md "Process ownership"): closing spark while something the user started still runs asks
+// first - no: spark stays open and the program runs on; yes: the program ends with everything it started (here a child process of the program) and spark
+// closes. Its own background processes (forge serve) end without a question. Headless, against the real forge and VM.
+#import "testing"
+#import "filesystem"
+
+class F5Close {
+    // the process id the program printed as "child <id>" (undefined: none)
+    public static int Child(string text) {
+        foreach (line in text.Split("\n")) {
+            var t = line.Trim()
+            if (t.StartsWith("child ")) { return t.Substring(6).ToInt() }
+        }
+        return undefined
+    }
+
+    // waits (at most 5 s) until none of the processes runs; "" or the ids that still run
+    public static string Left(List<int> ids) {
+        var end = Spark.Services.Clock.Ticks() + 5000
+        while (true) {
+            var left = ""
+            foreach (id in ids) { if (Process.IsAlive(id)) { left = left + " " + id } }
+            if (left == "" || Spark.Services.Clock.Ticks() >= end) { return left }
+            Sleep(50)
+        }
+    }
+}
+
+class F5CloseTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "closing spark while the program the user started runs asks: no - spark stays open, the program and its child run on; yes - the program and the process it started end, spark closes"]
+    undefined RunningProgramAsks() {
+        var w = SparkShots.Make("f5close")
+        // the program starts a process of its own (where there is a `sleep`) and runs until it is ended
+        var sleeper = Process.Which("sleep")
+        var text = "#import \"process\"\nprint(\"up\")\n"
+        if (sleeper != undefined) { text = text + "var c = Process.Start(\"" + sleeper.Replace("\\", "/") + "\", [\"600\"])\nprint(\"child \" + c.Id)\n" }
+        text = text + "while (true) { Sleep(20) }\n"
+        var path = SparkShots.Sample("forever.fire", text)
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        w.Runner.Start(false)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.State == "running" && this.output.Text.Contains("up") && (sleeper == undefined || this.output.Text.Contains("child ")) }, 60000), "run: " + w.Runner.State + " " + w.output.Text)
+        var ids = new List<int>()
+        int vm = w.Services.Run.ProcessId
+        Testing.Assert.IsTrue(vm != undefined && Process.IsAlive(vm), "the VM")
+        ids.Add(vm)
+        int child = F5Close.Child(w.output.Text)
+        if (sleeper != undefined) {
+            Testing.Assert.IsTrue(child != undefined && Process.IsAlive(child), "the child: " + w.output.Text)
+            ids.Add(child)
+        }
+        Testing.Assert.AreEqual("program", w.RunningWork())
+        // no: spark stays open, everything runs on
+        w.Answer = Dialogs.DialogResult.No
+        w.CloseRequested(w)
+        Testing.Assert.IsFalse(w.Closed)
+        Testing.Assert.IsTrue(w.Said.Contains("running program keep"), ", ".Join(w.Said))
+        F1.Idle(w, 500)
+        Testing.Assert.AreEqual("running", w.Runner.State)
+        foreach (id in ids) { Testing.Assert.IsTrue(Process.IsAlive(id), "ended after no: " + id) }
+        // yes: the program and what it started end, spark closes
+        w.Answer = Dialogs.DialogResult.Yes
+        w.CloseRequested(w)
+        Testing.Assert.IsTrue(w.Closed)
+        Testing.Assert.IsTrue(w.Said.Contains("running program end"), ", ".Join(w.Said))
+        Testing.Assert.AreEqual("", F5Close.Left(ids), "still running after yes")
+    }
+
+    [Test "nothing the user started runs: spark closes without a question, and its own background process (forge serve) ends with it"]
+    undefined IdleClosesWithoutQuestion() {
+        var w = SparkShots.Make("f5close-idle")
+        var path = SparkShots.Sample("idle.fire", "print(1)\n")
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        w.Services.EnsureServe()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Services.Serve.IsReady }, 60000), "serve")
+        int serve = w.Services.Serve.ProcessId
+        Testing.Assert.IsTrue(serve != undefined && Process.IsAlive(serve), "serve runs")
+        Testing.Assert.AreEqual("", w.RunningWork())
+        // (no answer given: a question would show a message box - none comes)
+        w.Answer = undefined
+        var said = w.Said.Count
+        w.CloseRequested(w)
+        Testing.Assert.IsTrue(w.Closed)
+        Testing.Assert.AreEqual(said, w.Said.Count, ", ".Join(w.Said))
+        Testing.Assert.IsFalse(w.Services.Serve.IsRunning)
+        var ids = new List<int>()
+        ids.Add(serve)
+        Testing.Assert.AreEqual("", F5Close.Left(ids), "serve still runs")
+    }
+}

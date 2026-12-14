@@ -496,6 +496,27 @@ class RunTests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "forge test: a test with [Parameters] is a case per set, each with its own result (a case is found by its run, class, method and name)"]
+    undefined ParameterCases() {
+        var dir = FakeServe.Folder()
+        var file = RunTests.Write(dir, "p.fire", "#import \"testing\"\nclass P {\n    [Test \"adds\"]\n    [Parameters 1, 2, 3]\n    [Parameters 2, 2, 5]\n    undefined Add(int a, int b, int sum) { Testing.Assert.AreEqual(sum, a + b) }\n}\n")
+        var t = new Spark.Services.TestClient()
+        var got = new Got()
+        t.OnResult = func (Spark.Services.TestCase c) on got => { Log.Add(c.Name + " " + c.Status) }
+        Testing.Assert.IsTrue(t.Start(file))
+        Testing.Assert.IsTrue(t.Wait(120000))
+        Testing.Assert.AreEqual("P.adds(1, 2, 3) passed|P.adds(2, 2, 5) failed", "|".Join(got.Log))
+        Testing.Assert.AreEqual(2, t.Result.Cases.Count)
+        Testing.Assert.AreEqual("passed", t.Result.Cases[0].Status)
+        Testing.Assert.AreEqual("failed", t.Result.Cases[1].Status)
+        Testing.Assert.AreEqual(1, t.Result.Passed)
+        Testing.Assert.AreEqual(1, t.Result.Failed)
+        // (the case of a run, class, method and name)
+        Testing.Assert.AreEqual("failed", t.Result.Case(t.Result.Cases[1].Run, "P", "Add", "P.adds(2, 2, 5)").Status)
+        Testing.Assert.IsUndefined(t.Result.Case("other", "P", "Add", "P.adds(2, 2, 5)"))
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "ProcessStats: CPU and memory of a running process - from /proc, and the natives of Windows and macOS (Process.CpuTimeOf/MemoryOf)"]
     undefined Stats() {
         if (Environment.Platform == "windows") { return }

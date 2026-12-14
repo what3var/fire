@@ -59,8 +59,9 @@ class GraphicsTests {
         Testing.Assert.AreEqual(new Renderer(a).GetPixel(1, 3), new Renderer(b).GetPixel(1, 3))
         Testing.Assert.AreEqual(1, new ToolPath(PathKind.Outline, true, [0.0, 0.0, 1.0, 1.0]).Kind)
         Testing.Assert.AreEqual(0, new ToolPath(0, false, [0.0, 0.0]).Kind)
-        Testing.Assert.AreEqual(2, new Slicer(1.0, 1.0, FillStrategy.OutlineOnly).Strategy)
-        Testing.Assert.AreEqual(1, new Slicer(1.0, 1.0, 1).Strategy)
-        Testing.Assert.AreEqual(0, new Slicer(1.0, 1.0).Strategy)
+        Testing.Assert.AreEqual(FillStrategy.OutlineOnly, new Slicer(1.0, 1.0, FillStrategy.OutlineOnly).Strategy)
+        Testing.Assert.AreEqual(FillStrategy.ZigZag, new Slicer(1.0, 1.0, 1).Strategy)
+        Testing.Assert.AreEqual(FillStrategy.Contour, new Slicer(1.0, 1.0).Strategy)
+        Testing.Assert.AreEqual(2, new Slicer(1.0, 1.0, FillStrategy.OutlineOnly).Strategy!int)
     }
 }

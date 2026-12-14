@@ -27,12 +27,21 @@ namespace SparkMarkup {
             I18n.Add("spark.markup", "ru", new Resource("i18n/spark.markup.ru.json").Text())
         }
 
-        public undefined Register(Spark.IRegistry registry) { registry.Editor("markup", new SparkMarkup.Factory()) }
+        // The editor and the Toolbox: the designers place the elements the Toolbox offers (it belongs to spark, the factory knows it).
+        public undefined Register(Spark.IRegistry registry) {
+            var box = new SparkMarkup.Toolbox()
+            var factory = new SparkMarkup.Factory()
+            factory.Toolbox = box
+            registry.Panel("markup.toolbox", take box)
+            registry.Editor("markup", take factory)
+        }
     }
 
     class Factory : Spark.IEditorFactory {
+        // the Toolbox of spark (undefined: the designers have none)
+        public SparkMarkup.Toolbox Toolbox
         construct() { }
-        public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new SparkMarkup.MarkupEditor(doc, host) }
+        public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new SparkMarkup.MarkupEditor(doc, host, this.Toolbox) }
     }
 
     // The colours of XML: tags (Keyword), attribute names (Type), values (String), markup extensions {...} in a value (Number), comments. A line starts
@@ -327,6 +336,33 @@ namespace SparkMarkup {
             return out
         }
 
+        // The root element (the first one around which there is none; -1: none).
+        public defined int Root() {
+            for (var i = 0; i < this.Elements.Count; i = i + 1) {
+                if (this.Elements[i].Parent < 0) { return i }
+            }
+            return -1
+        }
+
+        // The children of an element that are elements of the interface, in the order of the text: no property elements (`<Grid.Resources>`), no resources,
+        // no context menu.
+        public List<int> ChildrenOf(defined int index) {
+            var out = new List<int>()
+            for (var i = 0; i < this.Elements.Count; i = i + 1) {
+                var e = this.Elements[i]
+                if (e.Parent != index || e.Tag.Contains(".") || e.Tag == "Resources" || e.Tag == "ContextMenu") { continue }
+                out.Add(i)
+            }
+            return out
+        }
+
+        // The value of an attribute of an element (undefined: it has none).
+        public string AttributeOf(defined int index, string name) {
+            if (index < 0 || index >= this.Elements.Count) { return undefined }
+            var a = this.Elements[index].Find(name)
+            return a == undefined ? undefined : a.Value
+        }
+
         // The element whose start tag is at `start` with this tag (-1: none).
         public defined int Named(defined int start, string tag) {
             for (var i = 0; i < this.Elements.Count; i = i + 1) {
@@ -388,12 +424,13 @@ namespace SparkMarkup {
         public List<SparkMarkup.Place> Places
         public List<int> Lines
         public defined int Highlight = -1
-        public lambda<int> OnPick
         // the place in Messages where the output of the running program starts
         public defined int FirstMessage = 0
 
         construct() : base(0, 0, -1, -1) {
             this.AutoStart = false
+            // (spark owns the program: Stop ends forge and the VM it started, and both end with spark - docs/tools/spark.md "Process ownership")
+            this.Owned = true
             this.Places = new List<SparkMarkup.Place>(Owns.Values)
             this.Lines = new List<int>()
         }
@@ -484,30 +521,150 @@ namespace SparkMarkup {
             this.Invalidate()
         }
 
+        // What a drop would do, while something is dragged over the picture (or an element of the Toolbox is placed): the container that takes it (outlined;
+        // W 0: none) and where the element goes - a line between the children or a rectangle (Mark; MarkKind "": nothing).
+        public defined int TargetX = 0
+        public defined int TargetY = 0
+        public defined int TargetW = 0
+        public defined int TargetH = 0
+        public string MarkKind = ""
+        public defined int MarkX = 0
+        public defined int MarkY = 0
+        public defined int MarkW = 0
+        public defined int MarkH = 0
+
+        public undefined ShowDrop(SparkMarkup.Box target, SparkMarkup.Insertion ins) {
+            if (target == undefined || ins == undefined) {
+                this.ClearDrop()
+                return
+            }
+            this.TargetX = target.X
+            this.TargetY = target.Y
+            this.TargetW = target.W
+            this.TargetH = target.H
+            this.MarkKind = ins.Kind
+            this.MarkX = ins.X
+            this.MarkY = ins.Y
+            this.MarkW = ins.W
+            this.MarkH = ins.H
+            this.Invalidate()
+        }
+
+        public undefined ClearDrop() {
+            if (this.TargetW == 0 && this.MarkKind == "") { return }
+            this.TargetW = 0
+            this.MarkKind = ""
+            this.Invalidate()
+        }
+
+        public bool ShowsDrop() { return this.TargetW > 0 || this.MarkKind != "" }
+
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             base.Draw(root, ax, ay)
+            if (!this.HasPicture) { return }
+            var r = root.Renderer
             var p = this.PlaceOf(this.Highlight)
-            if (p != undefined && this.HasPicture) {
-                var r = root.Renderer
+            if (p != undefined) {
                 var color = root.Theme.BorderFocus
                 r.DrawRect(ax + p.X - 1, ay + p.Y - 1, p.W + 2, p.H + 2, color)
                 r.DrawRect(ax + p.X - 2, ay + p.Y - 2, p.W + 4, p.H + 4, color)
             }
+            // the drop: the container outlined (dashed by two colours), the place as a line or a rectangle in the accent colour
+            if (this.TargetW > 0) {
+                r.DrawRect(ax + this.TargetX, ay + this.TargetY, this.TargetW, this.TargetH, new Pen(0xE0A020, 1))
+                r.DrawRect(ax + this.TargetX + 1, ay + this.TargetY + 1, UI.M.Max(1, this.TargetW - 2), UI.M.Max(1, this.TargetH - 2), new Pen(0x302010, 1))
+            }
+            if (this.MarkKind == "line") {
+                r.FillRect(ax + this.MarkX, ay + this.MarkY, UI.M.Max(2, this.MarkW), UI.M.Max(2, this.MarkH), new SolidBrush(0x1E90FF))
+            } else if (this.MarkKind == "rect") {
+                var pen = new Pen(0x1E90FF, 2)
+                r.DrawRect(ax + this.MarkX, ay + this.MarkY, UI.M.Max(2, this.MarkW), UI.M.Max(2, this.MarkH), pen)
+            }
         }
 
-        // A click on the picture (the program has ended - it only draws): the line of the element under the mouse.
+        // The designer behind the picture (the program has ended - it only draws): a press (OnPress: button, x, y in the picture), the pointer moving with a
+        // button held and let go (OnDragMove, OnRelease), the keys (OnKey: true when it took the key), and the drops of the root's drag and drop
+        // (OnDragFrom: what a drag from the picture carries; OnOver, OnDropped: the effect; OnLeft).
+        public lambda<int, int, int> OnPress
+        public lambda<int, int> OnDragMove
+        public lambda<int, int> OnRelease
+        public bool lambda<UI.Keys, UI.KeyMods> OnKey
+        public UI.DragData lambda<int, int> OnDragFrom
+        public UI.DropEffect lambda<UI.DragData, int, int> OnOver
+        public UI.DropEffect lambda<UI.DragData, int, int> OnDropped
+        public lambda OnLeft
+        // an element of the Toolbox is being placed: the view follows the held button itself (no drag and drop of the root)
+        public bool Placing = false
+        bool down = false
+
         public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
             if (this.IsRunning) { return }
-            if (button != 1) { return }
-            var index = this.IndexAt(px - this.Ax, py - this.Ay)
-            if (index < 0 || index >= this.Lines.Count) { return }
-            var f = this.OnPick
-            if (f != undefined) { f(this.Lines[index]) }
+            if (this.Focusable()) { root.SetFocus(this) }
+            this.down = button == 1
+            var f = this.OnPress
+            if (f != undefined) { f(button, px - this.Ax, py - this.Ay) }
         }
 
-        public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) { }
-        public override undefined MouseMove(UI.Root root, defined int px, defined int py) { }
+        public override undefined MouseMove(UI.Root root, defined int px, defined int py) {
+            if (this.IsRunning || !this.down) { return }
+            var f = this.OnDragMove
+            if (f != undefined) { f(px - this.Ax, py - this.Ay) }
+        }
+
+        public override undefined Hover(UI.Root root, defined int px, defined int py) {
+            if (this.IsRunning) { return }
+            // (an armed element: the place it would go follows the pointer)
+            if (this.Placing) {
+                var f = this.OnDragMove
+                if (f != undefined) { f(px - this.Ax, py - this.Ay) }
+            }
+        }
+
+        public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
+            if (this.IsRunning) { return }
+            var was = this.down
+            this.down = false
+            if (!was || button != 1) { return }
+            var f = this.OnRelease
+            if (f != undefined) { f(px - this.Ax, py - this.Ay) }
+        }
+
+        public override bool KeepsMouseDrag() { return this.IsRunning || this.Placing }
+
+        public override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            if (this.IsRunning) { return false }
+            var f = this.OnKey
+            if (f == undefined) { return false }
+            return f(key, mod)
+        }
+
+        public override UI.DragData DragStart(UI.Root root, defined int px, defined int py) {
+            if (this.IsRunning) { return undefined }
+            var f = this.OnDragFrom
+            if (f == undefined) { return undefined }
+            this.down = false
+            return f(px - this.Ax, py - this.Ay)
+        }
+
+        public override bool AcceptsDrops() { return !this.IsRunning && this.HasPicture }
+
+        public override UI.DropEffect DragOver(UI.Root root, UI.DragData data, defined int px, defined int py) {
+            var f = this.OnOver
+            if (f == undefined) { return UI.DropEffect.None }
+            return f(data, px - this.Ax, py - this.Ay)
+        }
+
+        public override UI.DropEffect Drop(UI.Root root, UI.DragData data, defined int px, defined int py) {
+            var f = this.OnDropped
+            if (f == undefined) { return UI.DropEffect.None }
+            return f(data, px - this.Ax, py - this.Ay)
+        }
+
+        public override undefined DragLeave(UI.Root root) {
+            var f = this.OnLeft
+            if (f != undefined) { f() }
+        }
     }
 
     // The view of the editor: the text (and the list of the problems under it) and the design view; its Poll is the tick of the editor.
@@ -537,6 +694,8 @@ namespace SparkMarkup {
         public defined int AskedHeight = 0
         bool loading = false
         bool typed = false
+        // the next change is not typed (the designer, the undo): no suggestions after it
+        bool quiet = false
         bool active = false
         // the text's version (every edit counts) and the model of the newest answer of serve
         public defined int TextVersion = 0
@@ -576,8 +735,18 @@ namespace SparkMarkup {
         public List<string> PendingSet
         // the completion items shown, with how far the caret goes back after one is taken (`Name=""`: into the quotes)
         public List<UI.Code.CompletionItem> Offered
+        // the Toolbox of spark (undefined: none), the elements the document can hold (serve: markupElements; asked again when the project changed), the element
+        // of the Toolbox that the next press in the design view places ("": the pointer)
+        public SparkMarkup.Toolbox Toolbox
+        public List<SparkMarkup.ElementKind> Catalog
+        public string Armed = ""
+        bool catalogAsked = false
+        defined int catalogChanges = 0
 
-        construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
+        construct(Spark.IDocument doc, Spark.IEditorHost host, SparkMarkup.Toolbox toolbox = undefined) : base(doc, host) {
+            this.Toolbox = toolbox
+            this.Catalog = new List<SparkMarkup.ElementKind>(Owns.Values)
+            this.Menu = new List<UI.MenuItem>(Owns.Values)
             this.Skip = new List<string>()
             this.stamp = SparkMarkup.MarkupEditor.Now() % 1000000000
             this.PendingLines = new List<int>()
@@ -608,7 +777,14 @@ namespace SparkMarkup {
             this.DesignNote.Visible = false
             this.DesignSide.Add(this.DesignNote)
             this.Design = new SparkMarkup.DesignView()
-            this.Design.OnPick = func (int line) on this => { this.Pick(line) }
+            this.Design.OnPress = func (int button, int x, int y) on this => { this.Pressed(button, x, y) }
+            this.Design.OnDragMove = func (int x, int y) on this => { this.DraggedTo(x, y) }
+            this.Design.OnRelease = func (int x, int y) on this => { this.Released(x, y) }
+            this.Design.OnKey = func (UI.Keys key, UI.KeyMods mod) on this => { return this.DesignKey(key, mod) }
+            this.Design.OnDragFrom = func (int x, int y) on this => { return this.DragFrom(x, y) }
+            this.Design.OnOver = func (UI.DragData data, int x, int y) on this => { return this.Over(data, x, y) }
+            this.Design.OnDropped = func (UI.DragData data, int x, int y) on this => { return this.Dropped(data, x, y) }
+            this.Design.OnLeft = func () on this => { this.Design.ClearDrop() }
             this.Design.OnExited = func (int code) on this => { this.Drawn(code) }
             this.Design.OnResized = func () on this => { this.Resized() }
             this.DesignSide.Add(this.Design)
@@ -695,6 +871,11 @@ namespace SparkMarkup {
         // After typing: the caret into the quotes of a suggestion taken, or new suggestions after a trigger.
         undefined AfterTyping() {
             this.typed = false
+            // (a change of the designer or the undo: nothing was typed, no suggestions)
+            if (this.quiet) {
+                this.quiet = false
+                return
+            }
             this.AfterCompletion()
             // (a trigger asks anew even while a list is open: the letters of a name only filter it)
             this.AutoComplete()
@@ -805,6 +986,7 @@ namespace SparkMarkup {
             // (an answer about an older text than the model's is late)
             if (this.Model != undefined && version < this.Model.Version) { return }
             replace this.Model = SparkMarkup.Model.FromJson(result, version)
+            this.AskCatalog()
             this.ShowProblems()
             if (version == this.TextVersion && this.PendingSet.Count == 4) {
                 var start = this.PendingSet[0].ToInt()
@@ -928,7 +1110,8 @@ namespace SparkMarkup {
             }
         }
 
-        // The program of the design view ran longer than the limit (a class that never returns): it is ended - the process this editor started, by its handle - and serve is asked again with
+        // The program of the design view ran longer than the limit (a class that never returns): it is ended - the process this editor started and the VM it started (Owned: by
+        // their recorded ids, HostView.EndedIds) - and serve is asked again with
         // the class it was in as a placeholder with the reason "did not end" (Unfinished, when Drawn sees the end).
         undefined Hang() {
             this.drawnAt = 0
@@ -1236,15 +1419,490 @@ namespace SparkMarkup {
             this.Host.Open(file)
         }
 
+        // ---- the designer: the Toolbox, drag and drop, the clipboard, the context menu (docs/tools/spark.md "The markup designer") ----
+
+        // The elements the document can hold (serve: markupElements) - the Toolbox's rows and the layout of the containers of the picture.
+        undefined AskCatalog() {
+            if (this.Host == undefined || this.Host.Forge == undefined || !this.Host.Forge.Available) { return }
+            defined int changes = this.Host.ProjectChanges
+            if (this.catalogAsked && changes == this.catalogChanges) { return }
+            this.catalogAsked = true
+            this.catalogChanges = changes
+            var p = JsonNode.MakeObject()
+            p.Put("path", JsonNode.MakeText(this.PathForServe()))
+            p.Put("text", JsonNode.MakeText(this.Code.Text))
+            this.Host.Forge.Serve("markupElements", p.ToJson(), func (string result, string error) on this => { this.Catalogued(result, error) })
+        }
+
+        undefined Catalogued(string result, string error) {
+            if (error != "") {
+                this.catalogAsked = false
+                return
+            }
+            replace this.Catalog = SparkMarkup.ElementKind.FromJson(result)
+            if (this.Toolbox != undefined && this.Toolbox.Editor == this) { this.Toolbox.Fill() }
+        }
+
+        // The kind of a tag (undefined: not known - an element of no container).
+        public SparkMarkup.ElementKind KindOf(string tag) {
+            foreach (k in this.Catalog) {
+                if (k.Tag == tag) { return k }
+            }
+            return undefined
+        }
+
+        // Is the model the one of the text as it is (the designer edits only then)?
+        public bool Current() { return this.Model != undefined && this.Model.Version == this.TextVersion }
+
+        // The boxes of the picture: the root over the whole picture (an absolute container), then each element the design view placed (its element by the line
+        // the script reported, the k-th on a line for the k-th place of that line), with its layout, its parent among the boxes and its depth.
+        public List<SparkMarkup.Box> Boxes() {
+            var out = new List<SparkMarkup.Box>(Owns.Values)
+            if (this.Model == undefined || !this.Design.HasPicture) { return out }
+            var root = this.Model.Root()
+            if (root < 0) { return out }
+            // (the size of the root: the picture's - the window of the program has its size -, at least as large as what is placed in it)
+            defined int rw = this.Design.Picture.Width()
+            defined int rh = this.Design.Picture.Height()
+            foreach (p in this.Design.Places) {
+                if (p.X + p.W > rw) { rw = p.X + p.W }
+                if (p.Y + p.H > rh) { rh = p.Y + p.H }
+            }
+            var whole = new SparkMarkup.Box(root, 0, 0, rw, rh, "canvas")
+            out.Add(take whole)
+            var used = new List<int>()
+            foreach (p in this.Design.Places) {
+                if (p.Index < 0 || p.Index >= this.Design.Lines.Count) { continue }
+                var line = this.Design.Lines[p.Index]
+                var element = -1
+                for (var i = 0; i < this.Model.Elements.Count; i = i + 1) {
+                    var e = this.Model.Elements[i]
+                    if (e.Line != line || i == root || used.IndexOf(i) >= 0 || e.Tag.Contains(".")) { continue }
+                    element = i
+                    break
+                }
+                if (element < 0) { continue }
+                used.Add(element)
+                var tag = this.Model.Elements[element].Tag
+                var kind = this.KindOf(tag)
+                var b = new SparkMarkup.Box(element, p.X, p.Y, p.W, p.H, kind == undefined ? "" : kind.Layout)
+                var orientation = this.Model.AttributeOf(element, "Orientation")
+                var horizontal = this.Model.AttributeOf(element, "Horizontal")
+                b.Horizontal = (orientation != undefined && orientation.ToLower() == "horizontal") || (horizontal != undefined && horizontal.ToLower() == "true") || tag == "ToolBar"
+                var count = this.Model.ChildrenOf(element).Count
+                b.Full = kind != undefined && ((kind.Layout == "single" && count > 0) || (kind.Max > 0 && count >= kind.Max))
+                out.Add(take b)
+            }
+            // (the parent of a box: the nearest element around it that has one, else the root)
+            foreach (b in out) {
+                if (b.Element == root) { continue }
+                var up = this.Model.Elements[b.Element].Parent
+                while (up >= 0 && up != root && SparkMarkup.Layout.BoxOf(out, up) == undefined) { up = this.Model.Elements[up].Parent }
+                b.Parent = up < 0 ? root : up
+            }
+            foreach (b in out) {
+                var d = 0
+                var at = b.Parent
+                while (at >= 0 && d < 100) {
+                    d = d + 1
+                    var pb = SparkMarkup.Layout.BoxOf(out, at)
+                    at = pb == undefined ? -1 : pb.Parent
+                }
+                b.Depth = b.Element == root ? 0 : d
+            }
+            return out
+        }
+
+        // The element under a point of the picture: the smallest box that holds it (the root when no other does); -1 none.
+        public defined int ElementAtPoint(defined int x, defined int y) {
+            var boxes = this.Boxes()
+            var best = -1
+            var area = 0
+            foreach (b in boxes) {
+                if (!b.Contains(x, y)) { continue }
+                if (best < 0 || b.W * b.H <= area) {
+                    best = b.Element
+                    area = b.W * b.H
+                }
+            }
+            return best
+        }
+
+        // Where a drop at (x, y) goes (undefined: nowhere); `moving`: the element that is moved (-1: a new one), (w, h) the size of what is dropped.
+        public SparkMarkup.Insertion DropAt(defined int x, defined int y, defined int moving, defined int w, defined int h) {
+            if (!this.Current()) { return undefined }
+            var boxes = this.Boxes()
+            var target = SparkMarkup.Layout.Target(boxes, x, y, moving, SparkMarkup.Layout.Edge())
+            if (target < 0) { return undefined }
+            var model = this.Model
+            return SparkMarkup.Layout.Find(boxes, x, y, moving, w, h, func (int element, string name) on model => { return this.AttributeOf(element, name) }, model.ChildrenOf(target))
+        }
+
+        // Shows where a drop at (x, y) would go in the design view (or nothing).
+        undefined ShowDropAt(defined int x, defined int y, defined int moving, defined int w, defined int h) {
+            var ins = this.DropAt(x, y, moving, w, h)
+            if (ins == undefined) {
+                this.Design.ClearDrop()
+                return
+            }
+            this.Design.ShowDrop(SparkMarkup.Layout.BoxOf(this.Boxes(), ins.Container), ins)
+        }
+
+        // The selected element: the one at the caret (-1 none).
+        public defined int Selected() {
+            if (this.Model == undefined) { return -1 }
+            return this.Model.ElementAt(this.Code.Caret)
+        }
+
+        // Selects an element: the caret goes behind its `<` (the outline and the Properties panel follow).
+        public undefined Select(defined int index) {
+            if (this.Model == undefined || index < 0 || index >= this.Model.Elements.Count) { return }
+            var e = this.Model.Elements[index]
+            var text = this.Code.Text
+            this.Code.SetCaret(UI.M.Min(text.Length, e.Start + 1))
+            this.Moved()
+        }
+
+        // Nothing selected: the caret before the root (the outline goes, the Properties panel says so).
+        public undefined Deselect() {
+            this.Code.SetCaret(0)
+            this.Moved()
+        }
+
+        // Arms an element of the Toolbox: the next press in the design view places it ("": the pointer).
+        public undefined Arm(string tag) {
+            this.Armed = tag
+            this.Design.Placing = tag != ""
+            if (tag == "") { this.Design.ClearDrop() }
+            if (this.Toolbox != undefined && this.Toolbox.Editor == this) { this.Toolbox.Sync(tag) }
+            if (this.Host != undefined) { this.Host.Status(tag == "" ? "" : I18n.Format("spark.markup", "design.place", "tag", tag)) }
+        }
+
+        // A press in the design view: with an armed element it is placed where the button is let go; else the element under the pointer is selected (a drag moves
+        // it, the root's drag and drop); the right button selects and opens the context menu.
+        undefined Pressed(defined int button, defined int x, defined int y) {
+            if (button == 1 && this.Armed != "") {
+                this.ShowDropAt(x, y, -1, 80, 24)
+                return
+            }
+            var e = this.ElementAtPoint(x, y)
+            if (e >= 0) { this.Select(e) }
+            if (button == 3) { this.OpenMenu(x, y) }
+        }
+
+        undefined DraggedTo(defined int x, defined int y) {
+            if (this.Armed != "") { this.ShowDropAt(x, y, -1, 80, 24) }
+        }
+
+        undefined Released(defined int x, defined int y) {
+            if (this.Armed == "") { return }
+            var tag = this.Armed
+            var ins = this.DropAt(x, y, -1, 80, 24)
+            this.Design.ClearDrop()
+            if (ins == undefined) { return }
+            var kind = this.KindOf(tag)
+            this.Arm("")
+            this.Put(SparkMarkup.Edits.NewElement(tag, kind == undefined ? "" : kind.Layout), ins, false)
+        }
+
+        // A drag from the picture: the selected element under the press is moved (not the root).
+        UI.DragData DragFrom(defined int x, defined int y) {
+            if (this.Code.ReadOnly || this.Armed != "" || !this.Current()) { return undefined }
+            var e = this.ElementAtPoint(x, y)
+            if (e < 0 || e == this.Model.Root()) { return undefined }
+            var d = new UI.DragData("", this.Model.Elements[e].Start, SparkMarkup.MarkupEditor.MoveKind())
+            d.AllowExternal = false
+            d.ShowImage = false
+            return d
+        }
+
+        public static string MoveKind() { return "spark.markup.move" }
+
+        // The element a drag of the picture moves (-1: the drag is no move of this document's element).
+        defined int Moving(UI.DragData data) {
+            if (data.Kind != SparkMarkup.MarkupEditor.MoveKind() || this.Model == undefined) { return -1 }
+            defined int start = data.Value!int
+            for (var i = 0; i < this.Model.Elements.Count; i = i + 1) {
+                if (this.Model.Elements[i].Start == start) { return i }
+            }
+            return -1
+        }
+
+        // The size a drop shows: the moved element's box, else that of a new element.
+        undefined SizeOf(defined int moving, List<int> size) {
+            var b = moving < 0 ? undefined : SparkMarkup.Layout.BoxOf(this.Boxes(), moving)
+            size.Add(b == undefined ? 80 : b.W)
+            size.Add(b == undefined ? 24 : b.H)
+        }
+
+        UI.DropEffect Over(UI.DragData data, defined int x, defined int y) {
+            if (this.Code.ReadOnly || !this.Current()) { return UI.DropEffect.None }
+            var moving = this.Moving(data)
+            if (moving < 0 && data.Kind != SparkMarkup.Toolbox.DragKind()) { return UI.DropEffect.None }
+            var size = new List<int>()
+            this.SizeOf(moving, size)
+            this.ShowDropAt(x, y, moving, size[0], size[1])
+            if (!this.Design.ShowsDrop()) { return UI.DropEffect.None }
+            return moving >= 0 ? UI.DropEffect.Move : UI.DropEffect.Copy
+        }
+
+        UI.DropEffect Dropped(UI.DragData data, defined int x, defined int y) {
+            this.Design.ClearDrop()
+            if (this.Code.ReadOnly || !this.Current()) { return UI.DropEffect.None }
+            var moving = this.Moving(data)
+            var size = new List<int>()
+            this.SizeOf(moving, size)
+            var ins = this.DropAt(x, y, moving, size[0], size[1])
+            if (ins == undefined) { return UI.DropEffect.None }
+            if (moving >= 0) {
+                this.MoveTo(moving, ins)
+                return UI.DropEffect.Move
+            }
+            if (data.Kind != SparkMarkup.Toolbox.DragKind()) { return UI.DropEffect.None }
+            string tag = data.Value!string
+            var kind = this.KindOf(tag)
+            this.Arm("")
+            this.Put(SparkMarkup.Edits.NewElement(tag, kind == undefined ? "" : kind.Layout), ins, false)
+            return UI.DropEffect.Copy
+        }
+
+        // The markup as the container of the insertion wants it: the attributes of the place set, those of other kinds of containers taken away; with
+        // `fresh` the names made unique in the document.
+        string Fitted(string markup, SparkMarkup.Insertion ins, bool fresh) {
+            var out = markup
+            var target = this.Model.Elements[ins.Container]
+            var kind = this.KindOf(target.Tag)
+            var layout = ins.Container == this.Model.Root() ? "canvas" : kind == undefined ? "" : kind.Layout
+            foreach (n in SparkMarkup.Placement.For(layout).Foreign()) { out = SparkMarkup.Edits.SetAttribute(out, n, "") }
+            for (var i = 0; i + 1 < ins.Attributes.Count; i = i + 2) { out = SparkMarkup.Edits.SetAttribute(out, ins.Attributes[i], ins.Attributes[i + 1]) }
+            if (fresh) { out = SparkMarkup.Edits.UniqueNames(out, this.NamesInText()) }
+            return out
+        }
+
+        public List<string> NamesInText() { return SparkMarkup.Edits.Names(this.Code.Text) }
+
+        // A change of the text by the designer (not typed: no suggestions after it).
+        undefined Change(defined int start, defined int length, string text) {
+            this.quiet = this.Host != undefined
+            this.Code.Replace(start, length, text)
+        }
+
+        // Puts markup into the text at an insertion (one step of the undo) and selects it.
+        public undefined Put(string markup, SparkMarkup.Insertion ins, bool fresh) {
+            if (this.Code.ReadOnly || !this.Current()) { return }
+            var text = this.Code.Text
+            var fitted = this.Fitted(markup, ins, fresh)
+            var c = SparkMarkup.Edits.Insertion(text, this.Model, ins.Container, ins.Index, fitted)
+            var first = fitted.Split("\n")[0]
+            var at = c.Start + c.Text.IndexOf(first)
+            this.Change(c.Start, c.Length, c.Text)
+            this.Code.SetCaret(UI.M.Min(this.Code.Text.Length, at + 1))
+            this.Refresh()
+        }
+
+        // Moves an element to an insertion (cut from its place and put in at the new one: one step of the undo); at its own place only the attributes of the
+        // place change.
+        public undefined MoveTo(defined int index, SparkMarkup.Insertion ins) {
+            if (this.Code.ReadOnly || !this.Current()) { return }
+            var text = this.Code.Text
+            var e = this.Model.Elements[index]
+            var markup = this.Fitted(SparkMarkup.Edits.Extract(text, e), ins, false)
+            var siblings = this.Model.ChildrenOf(ins.Container)
+            var pos = siblings.IndexOf(index)
+            if (pos >= 0 && (ins.Index == pos || ins.Index == pos + 1)) {
+                // (the same place: the start tag as the new place wants it)
+                var tag = markup.Substring(0, SparkMarkup.Edits.StartTagEnd(markup) + 1)
+                var old = text.Substring(e.Start, e.StartTagEnd - e.Start)
+                if (tag != old) {
+                    this.Change(e.Start, e.StartTagEnd - e.Start, tag)
+                    this.Code.SetCaret(e.Start + 1)
+                    this.Refresh()
+                }
+                return
+            }
+            var removal = SparkMarkup.Edits.Removal(text, e)
+            var insertion = SparkMarkup.Edits.Insertion(text, this.Model, ins.Container, ins.Index, markup)
+            // (the place lies in the lines that go: not possible - the element is put in after them)
+            if (insertion.Start > removal.Start && insertion.Start < removal.Start + removal.Length) { return }
+            var both = SparkMarkup.Edits.Both(text, removal, insertion)
+            var first = markup.Split("\n")[0]
+            var at = insertion.Start + insertion.Text.IndexOf(first)
+            if (insertion.Start >= removal.Start + removal.Length) { at = at - removal.Length }
+            this.Change(both.Start, both.Length, both.Text)
+            this.Code.SetCaret(UI.M.Max(0, UI.M.Min(this.Code.Text.Length, at + 1)))
+            this.Refresh()
+        }
+
+        // ---- the clipboard and the order ----
+
+        // Can the selected element be copied (any but the root), cut or deleted (and the document be changed)?
+        public bool CanCopyElement() {
+            var s = this.Selected()
+            return this.Current() && s >= 0 && s != this.Model.Root()
+        }
+
+        public bool CanPasteElement() { return !this.Code.ReadOnly && this.Current() && SparkMarkup.Edits.IsMarkup(Clipboard.GetText()) }
+
+        public undefined CopyElement() {
+            if (!this.CanCopyElement()) { return }
+            Clipboard.SetText(SparkMarkup.Edits.Extract(this.Code.Text, this.Model.Elements[this.Selected()]))
+        }
+
+        public undefined DeleteElement() {
+            if (this.Code.ReadOnly || !this.CanCopyElement()) { return }
+            var index = this.Selected()
+            var e = this.Model.Elements[index]
+            var parent = e.Parent
+            var c = SparkMarkup.Edits.Removal(this.Code.Text, e)
+            this.Change(c.Start, c.Length, c.Text)
+            // (the parent is selected: it starts where it started - the removal is after it)
+            var p = parent >= 0 ? this.Model.Elements[parent].Start : 0
+            this.Code.SetCaret(p < c.Start ? p + 1 : 0)
+            this.Refresh()
+        }
+
+        public undefined CutElement() {
+            if (this.Code.ReadOnly || !this.CanCopyElement()) { return }
+            this.CopyElement()
+            this.DeleteElement()
+        }
+
+        // Pastes the markup of the clipboard: into the selected element when it is a container with room (at its end), else after it in its parent; nothing
+        // selected: at the end of the root. Its names are made unique.
+        public undefined PasteElement() {
+            if (!this.CanPasteElement()) { return }
+            var markup = Clipboard.GetText().Trim()
+            var sel = this.Selected()
+            var root = this.Model.Root()
+            if (sel < 0) { sel = root }
+            var ins = new SparkMarkup.Insertion()
+            var b = SparkMarkup.Layout.BoxOf(this.Boxes(), sel)
+            var kind = this.KindOf(this.Model.Elements[sel].Tag)
+            bool inside = sel == root || (b != undefined && b.IsContainer() && !b.Full) || (b == undefined && kind != undefined && kind.Layout != "" && kind.Layout != "parts" && kind.Layout != "single")
+            if (inside) {
+                ins.Container = sel
+                ins.Index = this.Model.ChildrenOf(sel).Count
+            } else {
+                ins.Container = this.Model.Elements[sel].Parent
+                if (ins.Container < 0) { return }
+                ins.Index = this.Model.ChildrenOf(ins.Container).IndexOf(sel) + 1
+            }
+            this.Put(markup, ins, true)
+        }
+
+        // The order of the selected element among its siblings (the order of the markup is the order of drawing: the last is on top): "front" (last),
+        // "back" (first), "forward" (one later), "backward" (one earlier).
+        public undefined Arrange(string how) {
+            if (this.Code.ReadOnly || !this.CanCopyElement()) { return }
+            var index = this.Selected()
+            var parent = this.Model.Elements[index].Parent
+            var siblings = this.Model.ChildrenOf(parent)
+            var pos = siblings.IndexOf(index)
+            if (pos < 0) { return }
+            var to = how == "front" ? siblings.Count : how == "back" ? 0 : how == "forward" ? pos + 2 : pos - 1
+            if (to < 0 || to > siblings.Count || to == pos || to == pos + 1) { return }
+            var ins = new SparkMarkup.Insertion()
+            ins.Container = parent
+            ins.Index = to
+            // (the attributes stay: Left, Grid.Row ... are those of the same container)
+            var keep = SparkMarkup.Edits.Extract(this.Code.Text, this.Model.Elements[index])
+            var kind = this.KindOf(this.Model.Elements[parent].Tag)
+            var layout = parent == this.Model.Root() ? "canvas" : kind == undefined ? "" : kind.Layout
+            foreach (n in SparkMarkup.Placement.For(layout).Foreign()) {
+                var v = SparkMarkup.Edits.GetAttribute(keep, n)
+                if (v != undefined) { ins.Set(n, v) }
+            }
+            this.MoveTo(index, ins)
+        }
+
+        public undefined SelectParent() {
+            var s = this.Selected()
+            if (s < 0) { return }
+            var p = this.Model.Elements[s].Parent
+            if (p >= 0) { this.Select(p) }
+        }
+
+        // The Properties panel to the front (its rows show the selected element).
+        public undefined FocusProperties() {
+            if (this.Host == undefined) { return }
+            if (this.Shown != undefined) { this.Host.ShowProperties(this.Shown) }
+            this.Host.ShowPanel("properties")
+        }
+
+        // The context menu of the design view at (x, y) of the picture: Cut, Copy, Paste, Delete, Arrange, Select Parent, Properties.
+        public List<UI.MenuItem> Menu
+        undefined OpenMenu(defined int x, defined int y) {
+            this.Menu.Clear()
+            var editable = !this.Code.ReadOnly
+            var element = this.CanCopyElement()
+            this.Menu.Add(this.Row("menu.cut", "Ctrl+X", editable && element, func () on this => { this.CutElement() }))
+            this.Menu.Add(this.Row("menu.copy", "Ctrl+C", element, func () on this => { this.CopyElement() }))
+            this.Menu.Add(this.Row("menu.paste", "Ctrl+V", this.CanPasteElement(), func () on this => { this.PasteElement() }))
+            this.Menu.Add(this.Row("menu.delete", "Del", editable && element, func () on this => { this.DeleteElement() }))
+            this.Menu.Add(UI.MenuItem.Separator())
+            var arrange = this.Row("menu.arrange", "", editable && element, undefined)
+            arrange.Add(this.Row("menu.front", "", editable && element, func () on this => { this.Arrange("front") }))
+            arrange.Add(this.Row("menu.back", "", editable && element, func () on this => { this.Arrange("back") }))
+            arrange.Add(this.Row("menu.forward", "", editable && element, func () on this => { this.Arrange("forward") }))
+            arrange.Add(this.Row("menu.backward", "", editable && element, func () on this => { this.Arrange("backward") }))
+            this.Menu.Add(take arrange)
+            this.Menu.Add(this.Row("menu.parent", "", this.Selected() >= 0 && this.Model.Elements[this.Selected()].Parent >= 0, func () on this => { this.SelectParent() }))
+            this.Menu.Add(UI.MenuItem.Separator())
+            this.Menu.Add(this.Row("menu.properties", "", this.Selected() >= 0, func () on this => { this.FocusProperties() }))
+            var root = this.Design.Host
+            if (root != undefined) { root.ShowMenu(this.Menu, this.Design.Ax + x, this.Design.Ay + y, this.Design) }
+        }
+
+        UI.MenuItem Row(string key, string shortcut, bool enabled, any action) {
+            var m = new UI.MenuItem(SparkMarkup.MarkupEditor.T(key), take action)
+            m.Shortcut = shortcut
+            m.Enabled = enabled
+            return m
+        }
+
+        // The keys of the design view: Escape (disarms, ends a placing, takes the selection away), Delete, Ctrl+C / Ctrl+X / Ctrl+V.
+        bool DesignKey(UI.Keys key, UI.KeyMods mod) {
+            var ctrl = UI.Keyboard.Shortcut(mod)
+            if (key == UI.Keys.Escape) {
+                if (this.Armed != "") { this.Arm("") }
+                else if (this.Design.ShowsDrop()) { this.Design.ClearDrop() }
+                else { this.Deselect() }
+                return true
+            }
+            if (key == UI.Keys.Delete && !ctrl) {
+                if (UI.Keyboard.Shift(mod)) { this.CutElement() } else { this.DeleteElement() }
+                return true
+            }
+            if (ctrl && key == UI.Keys.C) {
+                this.CopyElement()
+                return true
+            }
+            if (ctrl && key == UI.Keys.X) {
+                this.CutElement()
+                return true
+            }
+            if (ctrl && key == UI.Keys.V) {
+                this.PasteElement()
+                return true
+            }
+            return false
+        }
+
+        // Do the commands of the Edit menu go to the design view (it has the focus, or it is all there is)?
+        public bool DesignActive() { return this.Mode == 2 || this.Design.Focused }
+
         // ---- IEditor ----
 
         public override undefined Activate() {
             this.active = true
+            if (this.Toolbox != undefined) { this.Toolbox.Attach(this) }
             if (this.Host != undefined && this.Shown != undefined) { this.Host.ShowProperties(this.Shown) }
         }
 
         public override undefined Deactivate() {
             this.active = false
+            if (this.Armed != "") { this.Arm("") }
+            if (this.Toolbox != undefined) { this.Toolbox.Detach(this) }
             if (this.Host != undefined) { this.Host.ShowProperties(undefined) }
         }
 
@@ -1264,16 +1922,36 @@ namespace SparkMarkup {
         public override bool OwnUndo { get { return true } }
         public override bool CanUndo { get { return this.Code.CanUndo } }
         public override bool CanRedo { get { return this.Code.CanRedo } }
-        public override undefined Undo() { this.Code.Undo() }
-        public override undefined Redo() { this.Code.Redo() }
+        public override undefined Undo() {
+            this.quiet = this.Code.CanUndo && this.Host != undefined
+            this.Code.Undo()
+        }
+        public override undefined Redo() {
+            this.quiet = this.Code.CanRedo && this.Host != undefined
+            this.Code.Redo()
+        }
 
         public override bool CanEdit(string command) {
+            // (the design view has the focus: the commands are about the selected element)
+            if (this.DesignActive()) {
+                if (command == "copy") { return this.CanCopyElement() }
+                if (command == "cut" || command == "delete") { return !this.Code.ReadOnly && this.CanCopyElement() }
+                if (command == "paste") { return this.CanPasteElement() }
+                if (this.Mode == 2) { return false }
+            }
             if (command == "copy" || command == "selectAll" || command == "goToLine" || command == "find" || command == "findNext" || command == "findPrevious") { return this.Mode != 2 }
             if (command == "cut" || command == "paste" || command == "delete" || command == "replace") { return !this.Code.ReadOnly && this.Mode != 2 }
             return false
         }
 
         public override bool Edit(string command) {
+            if (this.DesignActive() && (command == "cut" || command == "copy" || command == "paste" || command == "delete")) {
+                if (command == "cut") { this.CutElement() }
+                else if (command == "copy") { this.CopyElement() }
+                else if (command == "paste") { this.PasteElement() }
+                else { this.DeleteElement() }
+                return true
+            }
             if (command == "cut") { this.Code.Cut() }
             else if (command == "copy") { this.Code.Copy() }
             else if (command == "paste") { this.Code.Paste() }
@@ -1300,6 +1978,7 @@ namespace SparkMarkup {
 
         public override undefined Dispose() {
             if (this.active && this.Host != undefined) { this.Host.ShowProperties(undefined) }
+            if (this.Toolbox != undefined) { this.Toolbox.Detach(this) }
             this.active = false
             this.Design.Stop(500)
             if (this.Host != undefined && this.Document.Path != "") { this.Host.Publish(this.Document.Path, "spark.markup", new List<Spark.Diagnostic>(Owns.Values)) }

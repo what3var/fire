@@ -37,6 +37,8 @@ namespace Markdown {
         public bool Checked = false
         // a box of a todo list (MarkdownView.TaskMarks): the state of the task, 0 open, 1 done, 2 in progress, 3 blocked; -1: a check box of GitHub
         public defined int Task = -1
+        // a box of a task list: the line of its item in the source (from 0); -1 for anything else
+        public defined int Line = -1
         public Brush Brush
         public Pen Pen
     }
@@ -331,6 +333,7 @@ namespace Markdown {
                     b.W = s
                     b.H = s
                     b.Checked = item.Task == 1
+                    b.Line = item.Line
                     b.Radius = 2
                     if (this.view.TaskMarks) {
                         b.Task = item.Task

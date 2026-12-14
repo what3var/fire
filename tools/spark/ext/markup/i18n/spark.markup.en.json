@@ -29,7 +29,8 @@
     "failed": "The design view could not be drawn: {reason}",
     "waiting": "The markup has problems: the design view shows the last picture that could be drawn.",
     "hung": "did not end (stopped after {seconds} s)",
-    "hungPlain": "The design view did not end within {seconds} s and was stopped."
+    "hungPlain": "The design view did not end within {seconds} s and was stopped.",
+    "place": "Place {tag}: click in the design view, or drag (Esc stops)"
   },
   "props": {
     "none": "No element",
@@ -52,5 +53,27 @@
   "status": {
     "design": "Design",
     "position": "Ln {line}, Col {column}"
+  },
+  "toolbox": {
+    "title": "Toolbox",
+    "none": "Open a markup file (.fxml): its elements are placed from here.",
+    "filter": "Filter",
+    "pointer": "Pointer",
+    "containers": "Containers",
+    "controls": "Controls",
+    "project": "Project"
+  },
+  "menu": {
+    "cut": "Cut",
+    "copy": "Copy",
+    "paste": "Paste",
+    "delete": "Delete",
+    "arrange": "Arrange",
+    "front": "Bring to Front",
+    "back": "Send to Back",
+    "forward": "Bring Forward",
+    "backward": "Send Backward",
+    "parent": "Select Parent",
+    "properties": "Properties"
   }
 }

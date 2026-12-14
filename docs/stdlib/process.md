@@ -165,6 +165,35 @@ The tests run without asking anybody: they put fake `pkexec`, `sudo` and `osascr
 back and runs the line with `sh`) and pass arguments with blanks, quotes, `$`, backticks, `;`, `*`, `&`, `|`, `>` and backslashes through every way;
 the line of `runas` is compared with what the C runtime splits back. The real `ShellExecuteEx` path is compiled with MinGW but cannot run here.
 
+## Owned processes
+
+A process started with `ProcessOptions.Owned = true` belongs to this program - the way an IDE owns the programs it runs (spark does so with everything it starts,
+[spark.md, Process ownership](../tools/spark.md#process-ownership)):
+
+```fire
+var options = new ProcessOptions()
+options.Owned = true
+var p = Process.Start("forge", ["run", "app.fire"], options)
+...
+print(p.TreeIds)    // the processes it started that were recorded: here the VM forge started
+p.KillTree()        // forge, the VM and what the program started - by their recorded ids
+Process.KillOwned() // at the end of this program: every owned process that still runs, with its tree
+```
+
+* **It ends with this program**, also when this program crashes or is killed: the process gets `FIRE_OWNER_PID` (the id of this program, `Process.CurrentId`), and forge and
+  the VM `fire` - also those it starts in turn, they inherit the variable - wait for the end of that process in a thread of their own and then end (exit code 143): Windows
+  `OpenProcess` + `WaitForSingleObject`, Linux `pidfd_open` + `poll`, macOS and the BSDs `kqueue` (`EVFILT_PROC`, `NOTE_EXIT`), elsewhere `kill(pid, 0)` every 250 ms - a thread that
+  sleeps, the program itself does not pay for it. Without the variable (a program not started so) nothing of this happens. Programs that are no fire programs do not watch the
+  variable: they end with the tree (below) when the owner ends normally, and when a fire process of the tree notices that the owner is gone it ends what the tree recorded.
+* **Its tree is recorded**: the process gets `FIRE_PROCESS_REPORT`, a file of this library in the temporary folder (in front of the reports this program belongs to itself,
+  separated by `;` on Windows and `:` elsewhere). Every VM writes `<pid> <start time>` of itself into each of them when it starts - the VM that `forge run` or `forge test` started
+  too -, and this library the line of every process a fire program starts. `KillTree` ends the recorded processes, the innermost first, then the process itself; a recorded
+  process whose start time is no longer that of the id (the system gave the id to another process) is left alone. `Close` removes the record: close the handle when the process
+  has ended (or after `KillTree`).
+* `Process.IsAlive(pid)` says whether a process runs (one that has ended and waits for its parent - a zombie - does not).
+
+The rules are in `native/base/fire_lifeline.h` (forge and the VM) and in `fire_bridge_process.h` (this library).
+
 ## Errors
 
 Everything that goes wrong is a `ProcessException` with `Code`, a value of the enum `ProcessCodes` (printed it shows its name, `e.Code!int` is the number

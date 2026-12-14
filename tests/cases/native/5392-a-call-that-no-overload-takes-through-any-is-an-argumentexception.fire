@@ -1,0 +1,24 @@
+// A call that no overload takes is TC002 where the checker knows the types of the arguments (SPEC 5.4.3); through `any` the values decide at run
+// time, and when none fits that is the ArgumentException - the same in the VM and in native code.
+enum ColorMode { Rgba, Palette }
+enum Shade { Light, Dark }
+class G {
+    public static string H(ColorMode m) { return "color " + m }
+    public static string H(Shade s) { return "shade " + s }
+    public string I(int n) { return "int " + n }
+    public string I(string s) { return "string " + s }
+}
+class P {
+    public string what
+    construct(int w) { what = "int " + w }
+    construct(ColorMode m) { what = "mode " + m }
+}
+any one = 1
+any yes = true
+any text = "x"
+any dark = Shade.Dark
+print(G.H(dark) + " / " + new G().I(one) + " / " + new G().I(text) + " / " + new P(one).what)
+try { print(G.H(one)) } catch (ArgumentException e) { print("H: " + e.Message) }
+try { print(new G().I(yes)) } catch (ArgumentException e) { print("I: " + e.Message) }
+try { print(new P(text).what) } catch (ArgumentException e) { print("P: " + e.Message) }
+//# name: native: a call that no overload takes, through any, is an ArgumentException at run time (VM and native alike)

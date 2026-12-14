@@ -113,7 +113,8 @@
   },
   "toolbox": {
     "title": "Toolbox",
-    "none": "Open a circuit (.biscuit): its parts are placed from here."
+    "none": "Open a circuit (.biscuit): its parts are placed from here.",
+    "pointer": "Pointer"
   },
   "ports": {
     "title": "Inputs and outputs",

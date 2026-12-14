@@ -1253,6 +1253,23 @@ Ende-zu-Ende `tests/spark/debugger`):
   ist das so gewollt? `new float[3]` hat `undefined` in den Elementen, nicht 0 (erst eine Rechnung damit scheitert). `on`, `flat`, `copy`, `word`
   sind Schlüsselwörter, keine Namen.
 
+#### Stand F4: der Markup-Designer mit der Maus (14.12.2026)
+
+* **Werkzeugkasten** (`markup.toolbox`, links, solange eine Markup-Datei aktiv ist): *Zeiger* zuerst, dann die Klassen des Projekts, die Container, die
+  Controls und die Elemente anderer Packages aus dem Schema (serve `markupElements`, neu), mit Filter. Eine Zeile rüstet das Element, ein Klick in die
+  Entwurfsansicht oder ein Ziehen der Zeile setzt es ein; danach ist wieder der Zeiger markiert, Escape und der Zeiger brechen ab. Der Werkzeugkasten des
+  Schaltplans hat ebenso *Zeiger* als erste Zeile (Escape markiert ihn wieder).
+* **Ziehen und Ablegen** in der Entwurfsansicht: der Container unter dem Zeiger wird umrandet, die Stelle als Linie (Stapel) oder Rechteck (Dock-Seite,
+  Gitterzelle, absolute Stelle mit `Left`/`Top`) gezeigt; der tiefste Container nimmt es, außer in einem Rand von 2 px, dort sein Elternteil. Der Text
+  ändert sich minimal, ein Ablegen ist ein Schritt des Rückgängig-Machens, Escape bricht ab.
+* **Zwischenablage und Kontextmenü**: Strg+C/X/V (eindeutige `Name`), Entf, Escape; Ausschneiden, Kopieren, Einfügen, Löschen, Anordnen (nach vorn/hinten,
+  eins vor/zurück: die Reihenfolge des Markups), Elternelement wählen, Eigenschaften (spark.api **1.8**: `IEditorHost.ShowPanel(id)`).
+* Ein Wechsel des Designers am Text (und Rückgängig) öffnet keine Vorschläge mehr (das `<` vor dem Caret).
+* Tests: `F4DesignerTests` (7: Treffertest, Stellen, Textänderungen, Werkzeugkasten, Verschieben, Zwischenablage, Kontextmenü), `F4CircuitTests`
+  (Zeiger, Escape), `ide/serve-markup-model` (`markupElements`), `tools/spark/api` (1.8).
+* Offen: Mehrfachauswahl, Größe mit Griffen ändern, Hilfslinien, Ablegen in die `Items` einer Liste; der kommende absolute Container bekommt seine eigene
+  `Placement`.
+
 #### Stand F4: das Markup-Schema und der UI-Code (12.12.2026)
 
 Cause: `UI.TreeView.SelectionMode` was missing in FXML; every new UI property has to be written in two places (the class in `packages/ui*` and the schema table `markupschema.c` of forge-c; the C# mirror `src/fire.UI.Markup` is obsolete). The first analysis concluded that the schema could not be derived completely and not without new language means, so only a consistency check was added.
@@ -1775,8 +1792,31 @@ Der Test Explorer von spark in fire findet die Tests **vor** einem Lauf (Entsche
   Klasse oder Test (im Projekt des Knotens, `--filter`), die fehlgeschlagenen, Debug; *Zum Test* öffnet die Datei an der Zeile der Methode, auch für einen Test, der nie lief; eine gespeicherte Testdatei wird neu gelesen,
   *Tests suchen* in der Leiste liest alles neu. Ohne Projekt: die Tests des aktiven Skripts (Ansicht > Tests).
 * **Offen** (das C#-spark hat sie): eine Zeile je Parametersatz (`[Parameters]`), der Text ungespeicherter Dokumente, ein Detailbereich unter dem Baum; eine Klasse, die zwei Projekte gleich nennen, teilt ein Zustandssymbol.
+  **Erledigt 14.12.2026**, siehe den nächsten Abschnitt.
 * Tests: `TestExplorerTests` (7: vor dem Lauf, Zum Test, Zustände und Läufe, läuft, gespeicherte Datei, Skript, Bild `test-explorer`), `TestCatalogTests` (4) und `TestScanTests` (3) im Dienst, `tests/ide/serve-tests`
   (die Anfrage selbst: Namespace, Titel, Zeile, Text statt Datei, Datei ohne Tests, nicht lesbar).
+
+#### Stand F5: Test Explorer, die offenen Punkte (14.12.2026)
+
+Die vier Punkte der Liste "später" (vom Benutzer bestätigt) sind erledigt; forge-C bleibt, wie es ist (die Anfrage `tests` nahm schon `text` und sagte `parameters`).
+
+* **Eine Zeile je Parametersatz:** forge test meldet jeden Satz als eigenen Fall (`start`/`result` mit derselben Klasse und Methode, Name `Class.title(1, 2)`); `TestClient` legte sie bisher in einem
+  `TestCase` zusammen (`TestRun.Find(Klasse, Methode)`), jetzt ist jeder `start` ein neuer Fall und ein `result` gehört zum letzten Fall mit Lauf, Klasse, Methode und Name (`TestRun.Case`). Im Baum hat ein Test mit
+  Sätzen nach dem Lauf eine Zeile je Satz (`case:<Klasse>.<Methode>|<Satz>`, `CatalogTest.CaseOf`), jede mit eigenem Zustand und Meldung; die Testzeile zählt sie ("adds (1 von 2 bestanden)") und öffnet sich,
+  wenn ein Satz fehlschlug. *Ausführen* und *Zum Test* auf einem Satz sind die seines Tests (forge läuft alle Sätze eines Tests). Vor dem Lauf ist der Test eine Zeile (wie im C#-spark); `TestInfo.Parameters` sagt es.
+* **Text ungespeicherter Dokumente:** `TestDiscovery.TextOf` (Datei -> Text des Editors, undefined: die Datei); der Text geht mit der Anfrage `tests` (`text`), ohne forge serve liest die Zeilenlesung ihn.
+  Der Test Explorer liest eine Testdatei neu, wenn ihr Text sich ändert (nach der Analyse durch forge serve, `Workbench.Publish` mit Quelle "serve"), nicht nur beim Speichern.
+* **Detailbereich:** unter dem Baum (in einem Fenster, das viel breiter als hoch ist - unten angedockt - daneben: `TestExplorer.Arrange`) Name, Beschreibung, Zustand, die ganze Meldung, die Ausgabe
+  (*Output:*) und Datei:Zeile des gewählten Tests oder Satzes, für Klasse und Projekt die Zahlen und die fehlgeschlagenen Tests; daneben der Aufrufstapel als Liste (`TestFrame.Of`), ein Doppelklick öffnet die
+  Datei des Rahmens an der Zeile (neben dem Projekt oder dem Test gesucht, sonst die Testdatei des Namens: `TestFrame.Resolve`).
+* **Zustand je Projekt und Klasse:** ein Ergebnis kennt sein Projekt (`TestRow.Project`: das Projekt seiner Datei im Katalog, sonst das Projekt, nach dem forge den Lauf benennt, sonst das allein laufende);
+  Zustände, offene Knoten und die Auswahl gelten je Projekt und Wert (`StateOfValue(Wert, Projekt)`); ein Projekt allein auszuführen löscht nur seine Ergebnisse, nicht die der gleichnamigen Klasse im anderen.
+* Tests: `TestExplorerTests` (10: neu Sätze und zwei Projekte, Details, ungespeichertes Dokument; das Bild `test-explorer` zeigt jetzt die Details), `TestCatalogTests` (8: neu Sätze, Rahmen, zwei Projekte,
+  Überlagerung), `RunTests.ParameterCases`.
+
+**Solution Explorer, 14.12.2026 (Entscheidung des Benutzers):** eine Kopie einer `.fxml` (Ziehen mit Strg, Ablegen aus einem anderen Programm) kopiert immer `X.fxml.fire` mit; der Inhalt bleibt wie bei
+*Umbenennen* (die Kopie behält den Dateinamen); ein belegter Name fragt einmal und nennt beide; kann der Code-Behind nicht kopiert werden, geht die Kopie der Markup-Datei wieder. Einen Befehl Kopieren/Einfügen
+oder Duplizieren hat der Solution Explorer nicht (auch im C#-spark nicht). Test: `ExplorerMenuTests.CodeBehindPairCopy`.
 
 #### Stand F5: Hilfemenue (13.12.2026, ergänzt 14.12.2026)
 
@@ -1816,10 +1856,6 @@ Vom Benutzer bestätigte Punkte, die nach dem heutigen Stand von spark in fire f
 
 | Punkt | Inhalt |
 |---|---|
-| Test Explorer: eine Zeile je Parametersatz | ein Test mit `[Parameters]` erscheint mit einer Zeile je Satz, jede mit eigenem Ergebnis (das C#-spark hat sie) |
-| Test Explorer: Text ungespeicherter Dokumente | der Katalog der Tests liest den Text aus dem Editor (Überlagerung), nicht nur die gespeicherte Datei |
-| Test Explorer: Detailbereich | unter dem Baum die Meldung, die Ausgabe und der Aufrufstapel des gewählten Tests |
-| Test Explorer: gleicher Klassenname in zwei Projekten | zwei Projekte mit einer Klasse gleichen Namens teilen heute ein Zustandssymbol; der Zustand soll je Projekt und Klasse gelten |
 | Git: einzelne Zeilen bereitstellen | Zeilen oder Blöcke eines Diffs bereitstellen und zurücknehmen (der Benutzer hat nicht entschieden: "später") |
 | Entwurfsvorschau | die zweite Hälfte von `Strg+Umschalt+V` (*Toggle Markdown / Design Preview*): die Vorschau des Markup-Editors, zusammen mit Phase 9 des Markup-Designers |
 | Geräte | der Dienst (Gerätemanager, Treiber-Agent, Paketaufzeichnung), das Fenster *Devices* mit seinen Bedienelementen und die Zeilen des Menüs *Devices* (heute alle NotYet), das Terminalfenster eines Geräts |
@@ -1827,3 +1863,5 @@ Vom Benutzer bestätigte Punkte, die nach dem heutigen Stand von spark in fire f
 | Assistent | das Chat-Fenster und der Modell-Client (baut und startet `packages/assistant`, [assistant](ai/assistant.md)) und die Zeile *Tools > Assistant* |
 
 Geräte, MCP-Server und Assistent sind jeweils eine größere Arbeit für sich und werden getrennt geplant.
+
+**Erledigt** (aus dieser Liste): Test Explorer - eine Zeile je Parametersatz, Text ungespeicherter Dokumente, Detailbereich, gleicher Klassenname in zwei Projekten (14.12.2026, siehe *Stand F5: Test Explorer, die offenen Punkte*).

@@ -242,7 +242,7 @@ var first = paths[0]
 print(first.Kind == PathKind.Outline || first.Kind == PathKind.Fill)   // True
 ```
 
-`Slicer(lineWidth, pixelSize, strategy = FillStrategy.Contour)` with `overlap` (0.5), `Strategy` (the strategy as its number: 0, 1, 2), `simplifyTolerance`, `FlipY` (true: Y points up, like machine coordinates). Each
+`Slicer(lineWidth, pixelSize, strategy = FillStrategy.Contour)` with `overlap` (0.5), `Strategy` (a `FillStrategy`; the constructor also takes it as its number 0, 1, 2 and converts it), `simplifyTolerance`, `FlipY` (true: Y points up, like machine coordinates). Each
 `ToolPath` has `Kind` (an int that compares with `PathKind.Fill` or `Outline`; `new ToolPath(PathKind.Outline, closed, points)` makes one), `Closed`, `points` (`[x0, y0, x1, y1, ...]`), `Count()`, `X(i)`, `Y(i)`.
 
 ## See also

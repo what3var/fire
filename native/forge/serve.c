@@ -806,7 +806,7 @@ static void svCompletionResult(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
 static void svCapabilities(FcBuf* b) {
     fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"declarations\",\"namespaceName\",\"inactive\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\",\"referencesProject\",\"rename\",\"locals\",\"hierarchy\",\"globals\",\"renameRefusal\",\"refactor\"");
 #ifdef SV_HAVE_MARKUP
-    fcBufStr(b, ",\"markupCompletion\",\"markupModel\"");
+    fcBufStr(b, ",\"markupCompletion\",\"markupModel\",\"markupElements\"");
 #endif
     fcBufChar(b, ']');
 }
@@ -819,6 +819,7 @@ static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b);
 static void svMarkupCompletionIn(SvServer* S, const uint16_t* text, int n, int offset, FcBuf* b, FcList* sources);
 static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc);
 static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc);
+static void svMarkupElements(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc);
 static bool svIsNewName(const char* s);
 static bool svIsNamespaceName(const char* s);
 static bool svScopeParamsOk(FcJson* params);
@@ -1511,7 +1512,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
     FC_TRY(&mc) {
         const char* path = params ? svJStr(params, "path") : NULL;
         static const char* const withPath[] = { "open", "change", "close", "diagnose", "completion", "hover", "signature", "definition", "references", "symbols",
-            "folding", "declarations", "inactive", "markupCompletion", "generate", "tests", "rename", "move", "markupModel", NULL };
+            "folding", "declarations", "inactive", "markupCompletion", "generate", "tests", "rename", "move", "markupModel", "markupElements", NULL };
         int w;
         for (w = 0; withPath[w]; w++) if (strcmp(method, withPath[w]) == 0 && !path) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
         if (strcmp(method, "initialize") == 0) {
@@ -1742,10 +1743,12 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             svReply(S, id, b.p);
             fcBufFree(&b);
 #ifdef SV_HAVE_MARKUP
-        } else if (strcmp(method, "markupModel") == 0 || strcmp(method, "markupAttributes") == 0) {
+        } else if (strcmp(method, "markupModel") == 0 || strcmp(method, "markupAttributes") == 0 || strcmp(method, "markupElements") == 0) {
             FcBuf b = {0};
             fcBufStr(&b, "");
-            if (strcmp(method, "markupModel") == 0) svMarkupModel(S, params, &b, &mc); else svMarkupAttributes(S, params, &b, &mc);
+            if (strcmp(method, "markupModel") == 0) svMarkupModel(S, params, &b, &mc);
+            else if (strcmp(method, "markupElements") == 0) svMarkupElements(S, params, &b, &mc);
+            else svMarkupAttributes(S, params, &b, &mc);
             svReply(S, id, b.p);
             fcBufFree(&b);
 #endif

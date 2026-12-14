@@ -146,6 +146,60 @@
         "returns": "int",
         "arguments": 1,
         "c": "fire_proc_Memory"
+      },
+      {
+        "name": "__ProcSelfId",
+        "capability": "none",
+        "returns": "int",
+        "arguments": 0,
+        "c": "fire_proc_SelfId"
+      },
+      {
+        "name": "__ProcAlive",
+        "capability": "none",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_proc_Alive"
+      },
+      {
+        "name": "__ProcNewReport",
+        "returns": "string",
+        "arguments": 0,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_proc_NewReport"
+      },
+      {
+        "name": "__ProcOwn",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_proc_Own"
+      },
+      {
+        "name": "__ProcTree",
+        "returns": "string",
+        "arguments": 1,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_proc_Tree"
+      },
+      {
+        "name": "__ProcKillTree",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_proc_KillTree"
+      },
+      {
+        "name": "__ProcKillOwned",
+        "returns": "int",
+        "arguments": 0,
+        "c": "fire_proc_KillOwned"
+      },
+      {
+        "name": "__ProcDropReport",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_proc_DropReport"
       }
     ],
     "reset": "fire_proc_reset",

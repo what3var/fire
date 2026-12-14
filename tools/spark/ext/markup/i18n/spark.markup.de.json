@@ -29,7 +29,8 @@
     "failed": "Die Entwurfsansicht konnte nicht gezeichnet werden: {reason}",
     "waiting": "Das Markup hat Fehler: die Entwurfsansicht zeigt das letzte Bild, das gezeichnet werden konnte.",
     "hung": "ist nicht zu Ende gegangen (nach {seconds} s gestoppt)",
-    "hungPlain": "Die Entwurfsansicht ist nicht innerhalb von {seconds} s zu Ende gegangen und wurde gestoppt."
+    "hungPlain": "Die Entwurfsansicht ist nicht innerhalb von {seconds} s zu Ende gegangen und wurde gestoppt.",
+    "place": "{tag} setzen: in die Entwurfsansicht klicken oder ziehen (Esc bricht ab)"
   },
   "props": {
     "none": "Kein Element",
@@ -52,5 +53,27 @@
   "status": {
     "design": "Entwurf",
     "position": "Z {line}, Sp {column}"
+  },
+  "toolbox": {
+    "title": "Werkzeugkasten",
+    "none": "Eine Markup-Datei (.fxml) öffnen: ihre Elemente werden von hier gesetzt.",
+    "filter": "Filter",
+    "pointer": "Zeiger",
+    "containers": "Container",
+    "controls": "Steuerelemente",
+    "project": "Projekt"
+  },
+  "menu": {
+    "cut": "Ausschneiden",
+    "copy": "Kopieren",
+    "paste": "Einfügen",
+    "delete": "Löschen",
+    "arrange": "Anordnen",
+    "front": "In den Vordergrund",
+    "back": "In den Hintergrund",
+    "forward": "Eine Ebene nach vorne",
+    "backward": "Eine Ebene nach hinten",
+    "parent": "Übergeordnetes auswählen",
+    "properties": "Eigenschaften"
   }
 }

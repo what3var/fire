@@ -192,8 +192,20 @@ namespace SparkMarkdown {
         defined float newY = 0.0
         defined float newAbsX = 0.0
         defined float newAbsY = 0.0
+        // a surface in a container (the canvas of `src=` a .xmd): read only, drawn on the paper of its container, without the problems of its file
+        public bool Nested = false
+        public defined int Depth = 0
+        // the file of the canvas (full path, "" none) and the files of the canvases it is shown in: a container whose `src=` is one of them shows its
+        // name (a link to open it), not the canvas once more
+        public string OwnPath = ""
+        public List<string> Visited
+        Dictionary<string, SparkMarkdown.CanvasSurface> nested
+        // the tasks of a text can be ticked off (the document can be written) - also in the view Preview, where the surface is read only otherwise
+        public bool Tickable = false
 
         construct() : base(0, 0, -1, -1) {
+            this.Visited = new List<string>()
+            this.nested = new Dictionary<string, SparkMarkdown.CanvasSurface>(Owns.Values)
             this.Boxes = new List<CanvasBox>(Owns.Values)
             this.brushes = new CanvasBrushes()
             this.Pages = new SparkMarkdown.CanvasPages()
@@ -334,10 +346,56 @@ namespace SparkMarkdown {
             if (ext == ".md" || ext == ".markdown" || ext == ".mdown" || ext == ".xmd" || ext == ".txt") {
                 b.Kind = "page"
                 try { b.Text = IO.File.ReadAllText(b.Full) } catch (Exception e) { b.Kind = "link" }
+                if (b.Kind == "page" && ext != ".txt" && (ext == ".xmd" || Spark.Services.OverviewParser.IsOverview(b.Text))) {
+                    // another canvas: a surface in the container - unless it is this one or one it is shown in (a cycle), or too deep
+                    b.Kind = this.Seen(b.Full) || this.Depth >= 4 ? "link" : "canvas"
+                    return
+                }
                 if (b.Text.Length > 20000) { b.Text = b.Text.Substring(0, 20000) }
                 return
             }
             b.Kind = "link"
+        }
+
+        /// The file is this canvas or one it is shown in.
+        public bool Seen(string full) {
+            if (full == this.OwnPath) { return true }
+            return this.Visited.Contains(full)
+        }
+
+        /// The file of the canvas (its full path; "" none): the nested surfaces start anew when it changes.
+        public undefined SetOwnPath(string full) {
+            if (full == this.OwnPath) { return }
+            this.OwnPath = full
+            this.nested = new Dictionary<string, SparkMarkdown.CanvasSurface>(Owns.Values)
+            this.layoutValid = false
+            this.Invalidate()
+        }
+
+        /// The surface that shows the canvas of a container with `src=` (made once per file, read again when the file changed).
+        public SparkMarkdown.CanvasSurface NestedFor(CanvasBox b) {
+            if (!this.nested.ContainsKey(b.Full)) {
+                var made = new SparkMarkdown.CanvasSurface()
+                made.Nested = true
+                made.ReadOnly = true
+                made.Depth = this.Depth + 1
+                made.OwnPath = b.Full
+                foreach (v in this.Visited) { made.Visited.Add(v) }
+                if (this.OwnPath != "") { made.Visited.Add(this.OwnPath) }
+                made.BasePath = IO.Path.GetDirectoryName(b.Full)
+                this.nested[b.Full] = made
+            }
+            var n = this.nested[b.Full]
+            if (n.Text != b.Text) { n.Load(b.Text) }
+            return n
+        }
+
+        /// How high the content of the canvas is (pixels at 100 %, from its top): the text, the containers.
+        public defined float ContentHeight(UI.Root root) {
+            if (!this.layoutValid) { this.Layout(root) }
+            defined float y1 = this.TopText.Trim().Length == 0 ? 0.0 : this.TopHeight
+            foreach (b in this.Boxes) { y1 = Math.Max(y1, b.Y + b.H) }
+            return y1
         }
 
         // Places a container (and what is in it) at `px`, `py` + its own x/y; returns its height.
@@ -354,6 +412,8 @@ namespace SparkMarkdown {
             if (c.Src() != undefined) {
                 this.PrepareSource(this.Boxes[at], c)
                 height = 120.0
+                // (a canvas: as high as what it shows)
+                if (this.Boxes[at].Kind == "canvas") { height = Math.Max(56.0, 18.0 + this.NestedFor(this.Boxes[at]).ContentHeight(root) + 8.0) }
             } else {
                 this.Boxes[at].Text = Spark.Services.OverviewSource.OwnText(this.Lines, this.Doc, c)
                 var th = this.Pages.HeightOf(root, this.Boxes[at].Text, (c.W() - 16.0)!int, 13, this.BasePath, this.PaperRgb(root), this.InkRgb(root))
@@ -514,6 +574,10 @@ namespace SparkMarkdown {
         defined float SY(defined float y) { return this.Ay + this.OffY + y * this.Zoom }
 
         defined int BackRgb(UI.Root root) { return root.Dark ? 0x1B1B1F : 0xF7F7F4 }
+        // what the surface lies on: the background, the paper of the container of a nested one
+        defined int GroundRgb(UI.Root root) { return this.Nested ? this.PaperRgb(root) : this.BackRgb(root) }
+        // a colour at half opacity: what lies under it shows half
+        static Brush Half(defined int rgb) { return new SolidBrush(UI.Fluent.Alpha(UI.Theme.FromRgb(rgb), 0x80)) }
         defined int PaperRgb(UI.Root root) { return root.Dark ? 0x25252B : 0xFFFFFF }
         defined int InkRgb(UI.Root root) { return root.Dark ? 0xDCDCDC : 0x262626 }
         defined int FaintRgb(UI.Root root) { return root.Dark ? 0x77777F : 0x8A8A90 }
@@ -541,16 +605,18 @@ namespace SparkMarkdown {
             var ink = this.InkRgb(root)
             var faint = this.FaintRgb(root)
             var accent = this.AccentRgb(root)
-            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, this.brushes.Of(this.BackRgb(root)), undefined, 0)
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, this.brushes.Of(this.GroundRgb(root)), undefined, 0)
             root.PushClip(ax, ay, this.ActualWidth, this.ActualHeight)
             this.Drawn = 0
             // the text of the overview
             root.PushClip(ax, ay, this.ActualWidth, this.ActualHeight)
-            if (this.FieldKind != "overview") { this.DrawPage(root, this.TopText, 0.0, 0.0, CanvasSurface.TopWidth(), this.BackRgb(root)) }
+            if (this.FieldKind != "overview") { this.DrawPage(root, this.TopText, 0.0, 0.0, CanvasSurface.TopWidth(), this.GroundRgb(root)) }
             root.PopClip()
             // the sketches of the overview itself, then the containers (each with its text and sketches), then the lines
             foreach (sketch in this.Doc.Sketches()) { this.DrawSketch(root, sketch, 0.0, 0.0) }
             foreach (b in this.Boxes) { this.DrawBox(root, b) }
+            // (the text of the overview is edited: the containers and drawings stay visible at half opacity - the lines between containers do not fade)
+            if (this.FieldKind == "overview") { root.Renderer.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, CanvasSurface.Half(this.GroundRgb(root))) }
             foreach (line in this.Doc.Lines) { this.DrawLink(root, line) }
             // the selection
             this.DrawSelection(root)
@@ -559,7 +625,7 @@ namespace SparkMarkdown {
             this.DrawField(root)
             root.PopClip()
             // what is wrong in the file
-            if (this.Doc.Problems.Count > 0) {
+            if (this.Doc.Problems.Count > 0 && !this.Nested) {
                 var y = ay + 4
                 for (var i = 0; i < this.Doc.Problems.Count && i < 3; i = i + 1) {
                     this.DrawString(root, ax + 8, y, this.Doc.Problems[i], new SolidBrush(UI.Theme.FromRgb(0xD9534F)))
@@ -586,7 +652,7 @@ namespace SparkMarkdown {
             // the name on the top edge
             if (c.Name != undefined) {
                 var tw = root.Renderer.TextWidth(c.Name, font, fs) + 8
-                root.Box(x + 8, y - fs / 2 - 2, tw, fs + 4, this.brushes.Of(this.BackRgb(root)), undefined, 2)
+                root.Box(x + 8, y - fs / 2 - 2, tw, fs + 4, this.brushes.Of(this.GroundRgb(root)), undefined, 2)
                 root.Renderer.DrawText(x + 12, y - fs / 2, c.Name, this.brushes.Of(selected ? accent : faint), undefined, font, fs)
             }
             root.PushClip(x + 1, y + 1, w - 2, h - 2)
@@ -606,6 +672,19 @@ namespace SparkMarkdown {
             var size = UI.M.Max(6, (13.0 * this.Zoom)!int)
             if (b.Kind == "page") {
                 this.DrawPage(root, b.Text, b.X + 8.0, b.Y + 18.0, b.W - 16.0, this.PaperRgb(root))
+            } else if (b.Kind == "canvas") {
+                // the other canvas, at the zoom of this one, from its top left corner
+                var inner = this.NestedFor(b)
+                var iw = UI.M.Max(4, ((b.W - 16.0) * this.Zoom)!int)
+                var ih = UI.M.Max(4, ((b.H - 26.0) * this.Zoom)!int)
+                inner.Zoom = this.Zoom
+                inner.OffX = 0
+                inner.OffY = 0
+                inner.Width = iw
+                inner.Height = ih
+                inner.Measure(root, iw, ih)
+                inner.Arrange(root, 0, 0, iw, ih)
+                root.DrawChild(inner, this.SX(b.X + 8.0)!int, this.SY(b.Y + 18.0)!int)
             } else if (b.Kind == "picture") {
                 var img = this.PictureOf(b.Full)
                 var iw = img.Width()
@@ -976,6 +1055,13 @@ namespace SparkMarkdown {
             // (a click outside the field: its text is written)
             this.EndField(true)
             root.SetFocus(this)
+            // the box of a task in a text: it is ticked off (also in Preview), the container is not moved
+            if (button == 1 && root.ClickCount < 2 && this.Tool == "select" && !this.Nested && (!this.ReadOnly || this.Tickable)) {
+                if (this.TickAt(root, px, py)) {
+                    this.drag = ""
+                    return
+                }
+            }
             if (button != 1 || this.ReadOnly) {
                 // (View: a double click still opens)
                 if (button == 1 && root.ClickCount == 2) { this.OpenAt(root, px, py) }
@@ -1035,6 +1121,57 @@ namespace SparkMarkdown {
             }
             this.Select(-1, "")
             this.drag = ""
+        }
+
+        /// The line of the document (from 0) of the task whose box is at a point of the screen - in the text of a container or of the overview; -1: none.
+        public defined int TaskLineAt(UI.Root root, defined int px, defined int py) {
+            if (!this.layoutValid) { this.Layout(root) }
+            var cx = this.CX(px)
+            var cy = this.CY(py)
+            var box = this.BoxAt(cx, cy)
+            Spark.Services.OvContainer c = undefined
+            var text = this.TopText
+            defined float ox = 0.0
+            defined float oy = 0.0
+            defined float width = CanvasSurface.TopWidth()
+            var paper = this.GroundRgb(root)
+            if (box != undefined) {
+                if (box.C.Src() != undefined) { return -1 }
+                c = box.C
+                text = box.Text
+                ox = box.X + 8.0
+                oy = box.Y + 18.0
+                width = box.C.W() - 16.0
+                paper = this.PaperRgb(root)
+            }
+            var size = UI.M.Max(6, (13.0 * this.Zoom)!int)
+            var view = this.Pages.ViewFor(root, text, (width * this.Zoom)!int, size, this.BasePath, paper, this.InkRgb(root))
+            if (view == undefined) { return -1 }
+            // (where DrawPage puts it)
+            view.Ax = this.SX(ox)!int - 1
+            view.Ay = this.SY(oy)!int - 1
+            var own = view.TaskAt(root, px, py)
+            if (own < 0) { return -1 }
+            var line = Spark.Services.OverviewSource.OwnLine(this.Lines, this.Doc, c, own)
+            if (line < 0 || line >= this.Lines.Count || Spark.Services.OverviewSource.TaskMarkOf(this.Lines[line]) == undefined) { return -1 }
+            return line
+        }
+
+        // A click on the box of a task in the text of a container or of the overview: the task moves on - open, in progress, done, open again (a blocked
+        // one becomes open), as in the Todo window - one step that changes the mark of its line only. False: the click is on no box.
+        bool TickAt(UI.Root root, defined int px, defined int py) {
+            var line = this.TaskLineAt(root, px, py)
+            if (line < 0) { return false }
+            var mark = Spark.Services.OverviewSource.TaskMarkOf(this.Lines[line])
+            var next = Spark.Services.ProjectNotes.Mark(Spark.Services.ProjectNotes.Next(Spark.Services.ProjectNotes.StateOf(mark)))
+            var rows = new List<string>()
+            foreach (l in this.Lines) { rows.Add(l) }
+            rows[line] = Spark.Services.OverviewSource.SetTaskMark(rows[line], next)
+            var before = this.Text
+            var box = this.BoxAt(this.CX(px), this.CY(py))
+            if (box != undefined) { this.Select(box.C.Line, "container") }
+            this.Commit(before, rows)
+            return true
         }
 
         // The numbers of the selection at the start of a drag.
@@ -1134,6 +1271,10 @@ namespace SparkMarkdown {
             f.MatchBrackets = false
             f.AutoComplete = false
             f.WordWrap = this.IsMarkdownKind(kind)
+            // the Markdown of a container: what is in the container stays visible under the field at half opacity; the overview: the whole surface was
+            // faded already (Draw), the field lets it show
+            if (kind == "container") { f.Background = CanvasSurface.Half(this.PaperRgb(root)) }
+            else if (kind == "overview") { f.Background = new SolidBrush(UI.Fluent.Alpha(UI.Theme.FromRgb(this.GroundRgb(root)), 0)) }
             f.TakeTo(this)
             f.Parent = this
             this.Field = f
@@ -1569,6 +1710,8 @@ namespace SparkMarkdown {
             this.Commit(this.dragText, after)
             this.Select(select, kind)
             this.stroke = new List<float>()
+            // a new container: its text is written at once (an empty field that is closed again writes nothing)
+            if (tool == "container") { this.BeginField(root, "container", select, "", 0) }
         }
 
         // The definition with the colour (`stroke`) and, for a rect or an ellipse (`fillable`), the filling that are chosen.
@@ -1674,6 +1817,8 @@ namespace SparkMarkdown {
             this.Surface.Visible = false
             this.Surface.ReadOnly = editor.Document.ReadOnly
             this.Surface.BasePath = editor.Document.Path == "" ? "" : IO.Path.GetDirectoryName(editor.Document.Path)
+            this.Surface.OwnPath = SparkMarkdown.CanvasPart.FullOf(editor.Document.Path)
+            this.Surface.Tickable = !editor.Document.ReadOnly
             this.Surface.Load(text)
             this.Surface.OnEdit = func (string before, string after) on this => { this.SurfaceEdited(before, after) }
             this.Surface.OnOpen = func (int line, string src) on this => { this.OpenAt(line, src) }
@@ -1744,10 +1889,15 @@ namespace SparkMarkdown {
             return (mode == 1 || mode == 2) && this.IsCanvas()
         }
 
+        static string FullOf(string path) { return path == "" ? "" : IO.Path.GetFullPath(path) }
+
         public undefined Apply(defined int mode) {
             this.Surface.EndField(true)
             this.Surface.Visible = this.ShowsSurface(mode)
             this.Surface.ReadOnly = mode == 2 || this.Editor.Document.ReadOnly
+            this.Surface.Tickable = !this.Editor.Document.ReadOnly
+            // (a document renamed to .xmd: the file the canvas is)
+            this.Surface.SetOwnPath(SparkMarkdown.CanvasPart.FullOf(this.Editor.Document.Path))
             this.Sync()
         }
 

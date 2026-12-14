@@ -280,7 +280,11 @@ namespace SparkCircuit {
             if (this.Schematic.ReadOnly) { return }
             this.Schematic.BeginPlace(type)
             this.FocusOn(this.Schematic)
+            this.Toolbox.Sync(type)
         }
+
+        // What the next press on the schematic places ("": nothing - the pointer selects and moves).
+        public string Placing() { return this.Schematic.PlaceType }
 
         // the choices of the tool "Samples": its title, then the examples
         static List<string> SampleNames() {
@@ -355,6 +359,8 @@ namespace SparkCircuit {
 
         public undefined Tick() {
             if (this.portsDirty) { this.FillPorts() }
+            // (Escape in the schematic stops placing: the Toolbox marks the pointer again)
+            if (this.active && this.Toolbox.Editor == this) { this.Toolbox.Sync(this.Placing()) }
             if (this.Due > 0 && SparkCircuit.CircuitEditor.Now() >= this.Due) { this.Refresh() }
             var s = this.Schematic.Status
             if (s != this.lastStatus) {

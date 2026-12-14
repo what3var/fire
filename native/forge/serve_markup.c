@@ -897,3 +897,105 @@ static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc)
 static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
     svMarkupCompletionIn(S, d->text->p, d->text->len, offset, b, svMarkupSources(S->lang.tmp, S, svFindProject(S, d->project), NULL, NULL, NULL, 0));
 }
+
+/* ---- the toolbox of the designer: `markupElements` ---- */
+
+/* how a container lays out its children, by the class it derives from (the strategy of the designer's drop: docs/tools/spark.md "The markup designer") */
+static const char* smLayoutOf(const FmElementDef* d, FmdState* st) {
+    static const char* const bases[] = { "UI.Grid", "grid", "UI.DockPanel", "dock", "UI.StackPanel", "stack", "UI.WrapPanel", "wrap", "UI.FlowPanel", "flow", "UI.Panel", "canvas", NULL };
+    const FdxClass* k;
+    int i;
+    if (d->children == CM_Single) return "single";
+    if (d->children == CM_Parts) return "parts";
+    if (d->children != CM_Elements) return "";
+    k = st && d->cls ? fdxClassGet(st->index, d->cls) : NULL;
+    for (i = 0; k && bases[i]; i += 2) if (fmdIsA(st, k, bases[i])) return bases[i + 1];
+    return "stack";
+}
+static void smElementJson(FcBuf* b, const char* tag, const FmElementDef* d, FmdState* st, bool* first) {
+    static const char* const modes[] = { "none", "elements", "single", "parts" };
+    int i;
+    if (!*first) fcBufChar(b, ',');
+    *first = false;
+    fcBufStr(b, "{\"tag\":");
+    svJsonEsc(b, tag);
+    fcBufStr(b, ",\"class\":");
+    svJsonEsc(b, d->cls ? d->cls : "");
+    fcBufFmt(b, ",\"children\":\"%s\",\"layout\":\"%s\",\"max\":%d,\"custom\":%s,\"package\":", modes[d->children], smLayoutOf(d, st), d->maxChildren, d->custom ? "true" : "false");
+    if (d->package) svJsonEsc(b, d->package); else if (d->custom) fcBufStr(b, "\"\""); else fcBufStr(b, "\"ui\"");
+    fcBufStr(b, ",\"parts\":[");
+    for (i = 0; d->children == CM_Parts && d->partTags && d->partTags[i]; i++) { if (i) fcBufChar(b, ','); svJsonEsc(b, d->partTags[i]); }
+    fcBufStr(b, "]}");
+}
+/* `markupElements`: path, text? (else the open document, else the file), key?. Result {"elements":[{"tag","class","children":"none|elements|single|parts",
+ * "layout":"grid|dock|stack|wrap|flow|canvas|single|parts|"" (how a container places its children), "max" (at most so many children; 0: any), "custom" (a class of the
+ * project or of a library of it: its tag carries the prefix the document binds, `local:Title`), "package", "parts" (the tags of the parts of a CM_Parts element)}]}: the elements
+ * the document can hold (the [Markup] classes of the packages and those of its project, under the prefixes of the document) - the Toolbox of spark's designer. Parts
+ * (Item, Column, ...) are not listed on their own. */
+static void svMarkupElements(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
+    SmCtx m;
+    const char* path = params ? svJStr(params, "path") : NULL;
+    FcU16 u = {0};
+    FcList* sources = NULL;
+    FcList* held = NULL;
+    FmSchema* s;
+    bool first = true;
+    int i, k;
+    if (!path) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+    m.t = S->lang.tmp;
+    m.sc = &S->lang.pctx;
+    m.s = NULL;
+    m.n = 0;
+    m.info = NULL;
+    m.ps = NULL;
+    {
+        size_t bn = 0;
+        uint8_t* bytes = svBytesOf(S, path, svJStr(params, "text"), &bn);
+        if (bytes) {
+            fcDecodeText(bytes, bn, &u);
+            free(bytes);
+            m.s = u.p;
+            m.n = u.len;
+            sources = svMarkupSources(m.t, S, svMarkupProjectOf(S, path, params), NULL, path, u.p, u.len);
+        }
+    }
+    if (sources) held = svMarkupEnter(sources);
+    FC_TRY(m.t) {
+        if (m.s) {
+            SmInfo* info = smReadInfo(&m);
+            if (sources) smUseProject(&m, info); else m.info = info;
+        }
+        s = fmSchema(m.sc);
+        fcBufStr(b, "{\"elements\":[");
+        /* the classes of the project (as smProjectElements offers them: under each prefix that names their namespace) */
+        if (m.ps && m.info) {
+            FmdState* ps = (FmdState*)m.ps->derived;
+            for (i = 0; i < m.ps->elements->count; i++) {
+                const FmElementDef* d = (const FmElementDef*)m.ps->elements->items[i];
+                const char* dot = d->custom && d->cls ? strrchr(d->cls, '.') : NULL;
+                const FdxClass* cls;
+                if (!dot || fmIsPart(d)) continue;
+                cls = fdxClassGet(ps->index, d->cls);
+                if (cls && cls->generated && cls->rootClass && fdxClassGet(ps->index, fcFmt(m.t, "%.*s.%s", (int)(dot - d->cls), d->cls, cls->rootClass))) continue;
+                for (k = -1; k < m.info->prefixKeys->count; k++) {
+                    const char* key = k < 0 ? "local" : (const char*)m.info->prefixKeys->items[k];
+                    const char* ns = k < 0 ? m.info->ownNamespace : (const char*)m.info->prefixValues->items[k];
+                    if (ns && strlen(ns) == (size_t)(dot - d->cls) && strncmp(ns, d->cls, (size_t)(dot - d->cls)) == 0)
+                        smElementJson(b, fcFmt(m.t, "%s:%s", key, dot + 1), d, ps, &first);
+                }
+            }
+        }
+        for (i = 0; i < s->elements->count; i++) {
+            const FmElementDef* d = (const FmElementDef*)s->elements->items[i];
+            if (fmIsPart(d) || d->custom || !d->cls || !d->cls[0]) continue;
+            smElementJson(b, d->tag, d, (FmdState*)s->derived, &first);
+        }
+        fcBufStr(b, "]}");
+    } FC_CATCH(m.t) {
+        if (sources) svMarkupLeave(held);
+        fcU16Free(&u);
+        fcRethrow(m.t);
+    } FC_END_TRY;
+    if (sources) svMarkupLeave(held);
+    fcU16Free(&u);
+}

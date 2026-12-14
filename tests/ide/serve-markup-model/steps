@@ -1,10 +1,18 @@
-title: forge serve - markupModel (the elements of the text with their places and attributes, the problems, the script of the design view and the line of each element it reports), markupAttributes (the attributes of an element with the editor of their values), markupCompletion of a text that is not open
+title: forge serve - markupElements (the elements the designer's Toolbox offers, with their layout), markupModel (the elements of the text with their places and attributes, the problems, the script of the design view and the line of each element it reports), markupAttributes (the attributes of an element with the editor of their values), markupCompletion of a text that is not open
 env FIRE_DISPLAY=headless
 sh mkdir -p $OUT/mm && printf '<Window Class="Demo" Title="Demo" Width="300" Height="200">\n  <StackPanel Padding="8">\n    <Label Text="Hello &amp; you"/>\n    <Button Name="ok" Text="OK" OnClick="Ok"/>\n  </StackPanel>\n</Window>\n' > $OUT/mm/Demo.fxml
-sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"id":2,"method":"markupModel","params":{"path":"$OUT/mm/Demo.fxml","preview":true}}' '{"id":3,"method":"markupAttributes","params":{"tag":"StackPanel","ancestors":["Grid"]}}' '{"id":4,"method":"markupAttributes","params":{"tag":"Buttn"}}' '{"id":5,"method":"markupCompletion","params":{"path":"$OUT/mm/x.fxml","text":"<Window>\n  <But","offset":15}}' '{"id":6,"method":"markupModel","params":{"path":"$OUT/mm/Demo.fxml","text":"<Window Class=\"D\">\n  <Buttn Text=\"x\"/>\n  <Label Text=\"half"}}' '{"id":7,"method":"markupModel","params":{"path":"$OUT/mm/Demo.fxml"}}' '{"id":9,"method":"markupModel","params":{"path":"$OUT/mm/Demo.fxml","preview":true,"width":500,"height":120}}' '{"id":8,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"id":2,"method":"markupModel","params":{"path":"$OUT/mm/Demo.fxml","preview":true}}' '{"id":3,"method":"markupAttributes","params":{"tag":"StackPanel","ancestors":["Grid"]}}' '{"id":4,"method":"markupAttributes","params":{"tag":"Buttn"}}' '{"id":5,"method":"markupCompletion","params":{"path":"$OUT/mm/x.fxml","text":"<Window>\n  <But","offset":15}}' '{"id":6,"method":"markupModel","params":{"path":"$OUT/mm/Demo.fxml","text":"<Window Class=\"D\">\n  <Buttn Text=\"x\"/>\n  <Label Text=\"half"}}' '{"id":7,"method":"markupModel","params":{"path":"$OUT/mm/Demo.fxml"}}' '{"id":9,"method":"markupModel","params":{"path":"$OUT/mm/Demo.fxml","preview":true,"width":500,"height":120}}' '{"id":10,"method":"markupElements","params":{"path":"$OUT/mm/Demo.fxml"}}' '{"id":8,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
 sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
 save serve
-contains "\"markupCompletion\",\"markupModel\"]"
+contains "\"markupCompletion\",\"markupModel\",\"markupElements\"]"
+contains "{\"id\":10,\"result\":{\"elements\":["
+contains "{\"tag\":\"StackPanel\",\"class\":\"UI.StackPanel\",\"children\":\"elements\",\"layout\":\"stack\",\"max\":0,\"custom\":false,\"package\":\"ui\",\"parts\":[]}"
+contains "{\"tag\":\"DockPanel\",\"class\":\"UI.DockPanel\",\"children\":\"elements\",\"layout\":\"dock\""
+contains "{\"tag\":\"Grid\",\"class\":\"UI.Grid\",\"children\":\"elements\",\"layout\":\"grid\""
+contains "{\"tag\":\"Canvas\",\"class\":\"UI.Canvas\",\"children\":\"elements\",\"layout\":\"canvas\""
+contains "{\"tag\":\"Border\",\"class\":\"UI.Border\",\"children\":\"single\",\"layout\":\"single\""
+contains "{\"tag\":\"Button\",\"class\":\"UI.Button\",\"children\":\"none\",\"layout\":\"\""
+contains "{\"tag\":\"ListBox\",\"class\":\"UI.ListBox\",\"children\":\"parts\",\"layout\":\"parts\",\"max\":0,\"custom\":false,\"package\":\"ui\",\"parts\":[\"Item\"]}"
 contains "{\"tag\":\"Label\",\"line\":3,\"start\":91,\"startTagEnd\":122,\"end\":122,\"insertAt\":120,\"selfClosing\":true,\"parent\":1,\"attributes\":[{\"name\":\"Text\",\"value\":\"Hello & you\",\"nameStart\":98,\"valueStart\":103,\"valueEnd\":120}]}"
 contains "{\"tag\":\"StackPanel\",\"line\":2,\"start\":62,\"startTagEnd\":86,\"end\":185,\"insertAt\":85,\"selfClosing\":false,\"parent\":0,"
 contains "\"problems\":[],\"preview\":\"// Generated from Demo.fxml"

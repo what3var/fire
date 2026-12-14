@@ -113,7 +113,8 @@
   },
   "toolbox": {
     "title": "Werkzeugkasten",
-    "none": "Eine Schaltung (.biscuit) öffnen: ihre Bauteile werden von hier gesetzt."
+    "none": "Eine Schaltung (.biscuit) öffnen: ihre Bauteile werden von hier gesetzt.",
+    "pointer": "Zeiger"
   },
   "ports": {
     "title": "Ein- und Ausgänge",

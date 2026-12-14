@@ -149,8 +149,9 @@ design view runs the script of the preview as a process of its own and stops it 
   once - and does not count) and **`@cur <class>`** before it makes each class of the project;
 * the limit is the setting **`markup.designSeconds`** (Settings > Editors > Markup; default **5** seconds, `MarkupEditor.DefaultSeconds`), counted from `@start`; until `@start` came, the
   program has 60 seconds (`MarkupEditor.StartupSeconds`) - a script that does not even begin is a mistake of forge or the machine, not of a class;
-* at the limit spark ends the process **it started**, by its handle (`HostView.Stop`: the window is closed, then the process is killed; on Linux the VM that `forge run` started ends with
-  forge: `PR_SET_PDEATHSIG`), and treats the script like a failed one: the class named by the last `@cur` becomes a **placeholder with the reason** "did not end (stopped after N s)"
+* at the limit spark ends the process **it started and everything that one started** (`HostView.Stop` of a view with `Owned`: the window is closed, then `Process.KillTree` ends the VM that
+  `forge run` started - it recorded its pid in `FIRE_PROCESS_REPORT` - and forge, on every system; on Linux the VM also ends with forge through `PR_SET_PDEATHSIG`; see
+  [spark.md, Process ownership](../tools/spark.md#process-ownership)), and treats the script like a failed one: the class named by the last `@cur` becomes a **placeholder with the reason** "did not end (stopped after N s)"
   (translated: `design.hung` in `spark.markup.*.json`), the next script is asked for with that class in `skip`, as for a `@fail`; the retries of an edit stay at most 8;
 * **which class hung** is the same heuristic as for a failure: **the class made last**. A class that hangs in a property setter or in the layout after its children were made is named by the
   last child; a script that hangs before it made any class of the project (a static initializer) has no class: spark asks once for the plain placeholders (`real: false`), and when that hangs
@@ -161,8 +162,9 @@ Measured on the development machine (4 cores, VM, forge-c): compile and start of
 four cores (load 4 to 5); from `@start` to the end of the program 14 ms unloaded and 50 to 70 ms loaded - 5 s is some 70 times that. The first run in a fresh store took 16 s before
 `@start` (the native libraries of `graphics`, `io`, `filesystem`, `time` were built); that is what the 60 seconds are for.
 
-Not covered: **Windows** - the VM that `forge run` starts is not tied to forge there (no job object in `fwRun`), so killing forge leaves the VM of a class that never returns running until it
-ends by itself; macOS likewise (no `PR_SET_PDEATHSIG`). The preview itself is not blocked (spark does not wait for the process), the process is a leak.
+The VM of a class that never returns does not outlive the stop on any system: spark ends it by its recorded pid (`HostView.EndedIds` lists what was ended; `F4SandboxTests.HangEndsTheVm`),
+and it ends by itself when spark is gone (the lifeline `FIRE_OWNER_PID`, [spark.md, Process ownership](../tools/spark.md#process-ownership)). Verified on Linux; the Windows and macOS
+branches are compiled, not run in this environment.
 
 ## Stand
 
@@ -174,7 +176,9 @@ Built (14.12.2026, VM in C):
 * the `capability` of the manifests of the 28 standard packages with natives, carried through `package.json` into the program file (header flag `16`);
 * the conformance directive `//# sandbox: <spec>` and the cases `tests/cases/sandbox`;
 * the designer (phase 9 step 3, [ROADMAP_FXML.md](../ROADMAP_FXML.md#stand-phase-9-14122026)): `markupModel` `real`/`skip` and `previewSandbox`, `HostView.Sandbox`, `[DesignAllow]` on `Circuits.Circuit` and `UI.CircuitView`; test `tests/ide/serve-design-sandbox`;
-* the limits of the designer: the time limit for a class that never returns and the skip list that starts anew with the files of the project (below; `F4SandboxTests`).
+* the limits of the designer: the time limit for a class that never returns and the skip list that starts anew with the files of the project (below; `F4SandboxTests`);
+* the stop of a class that never returns ends the VM too, on every system (spark owns the processes it starts: `Process.KillTree` by the recorded pids, the lifeline `FIRE_OWNER_PID`;
+  `F4SandboxTests.HangEndsTheVm`, `tests/ide/lifeline-owner`).
 
 Cost of the check, measured with callgrind on a loop of 300000 calls of `IO.Path.GetTempPath()` (a cheap native of a package): 7 instructions more per call (2.1 million
 over the program's 1377 million, 0.15 %); the run times of the two VMs are within the noise of the machine (0.13 s). The calls that are not imported natives (core natives,
@@ -185,8 +189,7 @@ Not built:
 * a **native build** has no check (the generator would emit it, see above); `forge run --engine native` and a program built to an executable run without a policy;
 * a policy that is **changed** while the program runs, libfirevm entry for the policy;
 * a **path policy** for `file-read`: deliberately open, decided to leave it (open questions);
-* **native enforcement**: deliberately open, later (above);
-* the process that `forge run` starts is not killed with forge on Windows and macOS (the section above).
+* **native enforcement**: deliberately open, later (above).
 
 Checked and **not a gap**:
 
