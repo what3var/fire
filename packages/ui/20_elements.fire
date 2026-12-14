@@ -11,7 +11,10 @@ namespace UI {
     // (so that hit testing and drawing always mean the same).
     [Markup "-"]
     class Element {
+        // ([Default v]: the value a designer shows while the markup does not give the attribute - spark's Properties panel)
+        [Default 0]
         public defined int Left
+        [Default 0]
         public defined int Top
         public defined int Width = -1
         public defined int Height = -1
@@ -43,6 +46,7 @@ namespace UI {
         // The drawing order among the children of a panel (docs/ui/containers.md, "ZIndex"): a higher one is drawn later - over the others - and gets the mouse
         // first; equal ones keep the order of the children. In every panel (Canvas, StackPanel, Grid, ...); the layout and the Tab order do not depend on it.
         // BringToFront, SendToBack, BringForward, SendBackward change it.
+        [Default 0]
         public defined int ZIndex = 0
         public bool Visible = true
         public bool Enabled = true
@@ -520,6 +524,7 @@ namespace UI {
         // `Anchor="Top, Right"` (also `Top|Right`, `None`). Setting it on an element that a Panel/Canvas has laid out already keeps it where it is now: its
         // present place and size become its Left/Top (Width/Height where it was stretched), meant for the container's present size - as WinForms does.
         // With an anchor other than Top, Left the alignments (HorizontalAlign, VerticalAlign) do not apply.
+        [Default "Top, Left"]
         public UI.Anchor Anchor {
             get { return this.anchorValue }
             set {

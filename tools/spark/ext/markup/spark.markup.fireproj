@@ -18,6 +18,7 @@
     "panels": [ { "id": "markup.toolbox", "class": "SparkMarkup.Toolbox", "title": "@toolbox.title", "side": "left", "group": "", "icon": "Toolbox", "when": "editor == markup" } ],
     "settings": [ { "id": "markup.mode", "type": "choice", "default": "split", "choices": ["text", "split", "design"], "title": "@setting.mode", "page": "Editors/Markup" },
                   { "id": "markup.fit", "type": "bool", "default": true, "title": "@setting.fit", "page": "Editors/Markup" },
-                  { "id": "markup.designSeconds", "type": "int", "default": 5, "title": "@setting.designSeconds", "page": "Editors/Markup" } ]
+                  { "id": "markup.designSeconds", "type": "int", "default": 5, "title": "@setting.designSeconds", "page": "Editors/Markup" },
+                  { "id": "markup.grid", "type": "int", "default": 8, "title": "@setting.grid", "page": "Editors/Markup" } ]
   }
 }

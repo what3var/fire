@@ -468,17 +468,34 @@ then the elements of the project (`local:` classes), the containers, the control
   children and its comments. Escape during the drag cancels it.
 - **Where it goes:** while dragging, the container under the pointer is outlined and the place is shown: a **line** between the children of a stack
   (vertical, horizontal, wrap), a **rectangle** in a dock panel (the side nearest the pointer, `DockPanel.Dock`, or the middle that fills), in a grid
-  (the cell from `Rows`/`Columns`: `Grid.Row`, `Grid.Column`) and in an absolute container (the window itself, `Canvas`, `Panel`: `Left`, `Top` at the
-  pointer). The deepest container under the pointer takes the drop - except in a band of 2 px at its inner edge, where its parent does: so a child that
+  (the cell from `Rows`/`Columns`: `Grid.Row`, `Grid.Column`) and in an absolute container (below). The topmost container under the pointer takes the
+  drop (the deepest; of overlapping siblings the one drawn on top) - except in a band of 2 px at its inner edge, where its parent does: so a child that
   fills its container completely still lets you drop into the container. A container with its single child, the moved element and what is in it take
-  nothing. The attributes of the old container (`Grid.Row`, `DockPanel.Dock`, `Left`, `Top`) go when an element changes containers.
+  nothing. The attributes of the old container (`Grid.Row`, `DockPanel.Dock`, `Left`, `Top`, `Anchor`) go when an element changes to another kind of
+  container, and its `ZIndex` goes when it changes containers at all (it orders it among the siblings it leaves).
+- **Absolute containers** (the window itself, `Canvas`, `Panel` - a `UI.Panel` that does not arrange its children itself, see
+  [Absolute layout and anchors](../ui/containers.md#absolute-layout-and-anchors)): the dropped element's **corner goes where the pointer holds it**, the
+  rectangle shown has its size (a moved element's box, a new one's `Width`/`Height` or `MinWidth`/`MinHeight`), and `Left`/`Top` are written **on a grid**
+  of 8 px (the setting *Editors > Markup > grid*, `markup.grid`; 0: none) - **Alt** held places it off the grid. **Moved inside the same container** the
+  element stays where it is in the markup: only `Left`/`Top` change (by the distance it was moved), `Anchor` and `ZIndex` stay. A click hits the topmost
+  element - by `ZIndex`, then the order of the markup, as the program draws them.
+- **Resizing:** the selected element of an absolute container has **8 handles** around its outline; dragging one changes `Width`/`Height` (and
+  `Left`/`Top` for the handles on the left and top), the moved edges on the grid (Alt: off it), at least 4 px - one change of its start tag, one step of
+  the undo. Escape during the drag cancels it.
 - **The text** changes as little as possible: the element is cut from its lines and put in at the new place with the indentation there (a
   self-closing container is opened); a drop is **one step of the undo**.
 - **Clipboard and keys** in the design view: **Ctrl+C**, **Ctrl+X**, **Ctrl+V** (after the selected element, or at the end of a selected container;
   `Name`s are made unique - `ok` becomes `ok2`), **Delete**; Escape takes the selection away. The Edit menu does the same while the design view has
   the focus.
-- **The context menu** (right click): *Cut*, *Copy*, *Paste*, *Delete*, *Arrange* (*Bring to Front*, *Send to Back*, *Bring Forward*, *Send Backward*
-  - the order of the markup, which is the order of drawing), *Select Parent*, *Properties* (the Properties panel to the front, with the focus).
+- **The context menu** (right click): *Cut*, *Copy*, *Paste*, *Delete*, *Arrange* (*Bring to Front*, *Send to Back*, *Bring Forward*, *Send Backward*),
+  *Select Parent*, *Properties* (the Properties panel to the front, with the focus). *Arrange* in a **panel** (every `UI.Panel`: `Canvas`, `StackPanel`,
+  `Grid`, `DockPanel` ... - they draw their children by [`ZIndex`](../ui/containers.md#zindex)) writes **`ZIndex`** attributes: the selected element gets
+  the value that puts it there, a sibling only where equal values would not give the new order (`UI.Element.BringToFront` ... do the same at run time);
+  `ZIndex="0"` is left out. The order of the markup - and with it the layout of a stack or a dock panel - stays; it is one change of the text, one step of
+  the undo. In other containers (a `SplitPanel`, ...) *Arrange* moves the element in the markup, whose order is the order of drawing there.
+- **Defaults in the Properties panel:** an attribute that is not given shows its default where the class declares one (`[Default v]` on the member,
+  forge's `markupAttributes` passes it): `Anchor` shows *Top, Left* checked, `Left`, `Top`, `ZIndex` show 0. Unchecking every box of `Anchor` writes
+  `Anchor="None"`; setting a value back to its default takes the attribute away.
 
 The circuit editor's Toolbox has the same *Pointer* row first; Escape in the schematic stops placing and marks it.
 

@@ -1267,8 +1267,23 @@ Ende-zu-Ende `tests/spark/debugger`):
 * Ein Wechsel des Designers am Text (und Rückgängig) öffnet keine Vorschläge mehr (das `<` vor dem Caret).
 * Tests: `F4DesignerTests` (7: Treffertest, Stellen, Textänderungen, Werkzeugkasten, Verschieben, Zwischenablage, Kontextmenü), `F4CircuitTests`
   (Zeiger, Escape), `ide/serve-markup-model` (`markupElements`), `tools/spark/api` (1.8).
-* Offen: Mehrfachauswahl, Größe mit Griffen ändern, Hilfslinien, Ablegen in die `Items` einer Liste; der kommende absolute Container bekommt seine eigene
-  `Placement`.
+* Offen: Mehrfachauswahl, Hilfslinien, Ablegen in die `Items` einer Liste.
+
+#### Stand F4: der absolute Container im Designer (14.12.2026)
+
+* **Absolute Container** (das Fenster, `Canvas`, `Panel` - ein `UI.Panel`, das seine Kinder nicht selbst anordnet; serve `markupElements` sagt es mit
+  `layout: canvas`): die Ecke des abgelegten Elements kommt dorthin, wo der Zeiger es hält, das Rechteck zeigt seine Größe, `Left`/`Top` liegen auf einem
+  Raster von 8 px (Einstellung `markup.grid`, 0: keins; Alt: ohne Raster). Im selben Container verschoben bleibt es an seiner Stelle im Markup, nur
+  `Left`/`Top` ändern sich (`Anchor`, `ZIndex` bleiben); in eine andere Art Container gehen `Left`, `Top`, `Anchor`, in einen anderen Container `ZIndex`.
+* **Griffe:** das gewählte Element eines absoluten Containers hat 8 Griffe; Ziehen schreibt `Width`/`Height` (links/oben auch `Left`/`Top`), auf dem
+  Raster, ein Schritt des Rückgängig-Machens, Escape bricht ab.
+* **Treffer nach ZIndex:** ein Klick (und ein Ablegen) trifft das oberste Element - nach `ZIndex`, dann der Reihenfolge des Markups, wie `UI.Panel` zeichnet.
+* **Anordnen** schreibt in jedem `UI.Panel` (`markupElements`: `panel`) `ZIndex`-Attribute (die Werte von `UI.Element.BringToFront` ..., `0` entfällt; ein
+  Textwechsel), die Reihenfolge des Markups bleibt; sonst (`SplitPanel` ...) wie bisher die Reihenfolge des Markups.
+* **Vorgaben im Eigenschaften-Panel:** `[Default v]` an einem Member (ui: `Anchor` *Top, Left*, `Left`, `Top`, `ZIndex` 0) gibt serve `markupAttributes`
+  als `default` weiter; ein nicht gesetztes Attribut zeigt sie, alle Haken weg schreibt `Anchor="None"`, die Vorgabe wieder gewählt nimmt das Attribut weg.
+* Tests: `F4DesignerTests` (9: dazu die Regeln des absoluten Containers und der Designer im Canvas), `ide/serve-markup-model` (`panel`, `default`),
+  `ide/markup-schema`, `ide/declindex`.
 
 #### Stand F4: das Markup-Schema und der UI-Code (12.12.2026)
 

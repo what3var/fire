@@ -818,9 +818,10 @@ static void smAttrKind(FcBuf* b, const FmPropDef* p, bool event) {
     }
 }
 
-/* `markupAttributes`: tag, ancestors? (the tags around it, outermost first). Result {"known","attributes":[{"name","kind","choices"?,"detail"?,"category"}]}:
+/* `markupAttributes`: tag, ancestors? (the tags around it, outermost first). Result {"known","attributes":[{"name","kind","choices"?,"detail"?,"category","default"?}]}:
  * what the schema has for the element (MarkupCompletion.AttributesFor), with the editor of each value - the properties of spark's designer.
- * category: "" (its own), "layout" (Grid.Row, DockPanel.Dock: the container's), "events". `known` false: no element of the markup. */
+ * category: "" (its own), "layout" (Grid.Row, DockPanel.Dock: the container's), "events"; default: the value while the attribute is not given, as markup
+ * text (the [Default v] of the member: `Anchor` "Top, Left"). `known` false: no element of the markup. */
 static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     SmCtx m;
     const char* tag = params ? svJStr(params, "tag") : NULL;
@@ -887,7 +888,9 @@ static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc)
         svJsonEsc(b, a->name);
         smAttrKind(b, p, event);
         if (a->detail) { fcBufStr(b, ",\"detail\":"); svJsonEsc(b, a->detail); }
-        fcBufFmt(b, ",\"category\":\"%s\"}", event ? "events" : strchr(a->name, '.') ? "layout" : "");
+        fcBufFmt(b, ",\"category\":\"%s\"", event ? "events" : strchr(a->name, '.') ? "layout" : "");
+        if (p && p->shown) { fcBufStr(b, ",\"default\":"); svJsonEsc(b, p->shown); }
+        fcBufChar(b, '}');
     }
     fcBufStr(b, "]}");
     if (locked) svMarkupLeave(held);
@@ -901,6 +904,20 @@ static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
 /* ---- the toolbox of the designer: `markupElements` ---- */
 
 /* how a container lays out its children, by the class it derives from (the strategy of the designer's drop: docs/tools/spark.md "The markup designer") */
+/* does a class from k up to (not including) `base` override ArrangeCore - a panel that places its children itself (ToolStrip), not at Left/Top */
+static bool smArrangesItself(FmdState* st, const FdxClass* k, const char* base) {
+    FcList* chain = fdxChain(st->index, k, NULL);
+    int ci, i;
+    for (ci = 0; ci <= chain->count; ci++) {
+        const FdxClass* c = ci == 0 ? k : (const FdxClass*)chain->items[ci - 1];
+        if (!strcmp(c->name, base)) return false;
+        for (i = 0; c->members && i < c->members->count; i++) {
+            const FdxMember* m = (const FdxMember*)c->members->items[i];
+            if (m->kind == FDX_METHOD && m->isOverride && !strcmp(m->name, "ArrangeCore")) return true;
+        }
+    }
+    return false;
+}
 static const char* smLayoutOf(const FmElementDef* d, FmdState* st) {
     static const char* const bases[] = { "UI.Grid", "grid", "UI.DockPanel", "dock", "UI.StackPanel", "stack", "UI.WrapPanel", "wrap", "UI.FlowPanel", "flow", "UI.Panel", "canvas", NULL };
     const FdxClass* k;
@@ -909,8 +926,18 @@ static const char* smLayoutOf(const FmElementDef* d, FmdState* st) {
     if (d->children == CM_Parts) return "parts";
     if (d->children != CM_Elements) return "";
     k = st && d->cls ? fdxClassGet(st->index, d->cls) : NULL;
-    for (i = 0; k && bases[i]; i += 2) if (fmdIsA(st, k, bases[i])) return bases[i + 1];
+    for (i = 0; k && bases[i]; i += 2)
+        if (fmdIsA(st, k, bases[i])) {
+            /* (a Panel that arranges its children itself, a ToolStrip, is no absolute container: they follow one another) */
+            if (!strcmp(bases[i + 1], "canvas") && smArrangesItself(st, k, bases[i])) return "stack";
+            return bases[i + 1];
+        }
     return "stack";
+}
+/* does the class draw its children by ZIndex (a UI.Panel: Panel.ZOrder) */
+static bool smIsPanel(const FmElementDef* d, FmdState* st) {
+    const FdxClass* k = st && d->cls ? fdxClassGet(st->index, d->cls) : NULL;
+    return k && d->children == CM_Elements && fmdIsA(st, k, "UI.Panel");
 }
 static void smElementJson(FcBuf* b, const char* tag, const FmElementDef* d, FmdState* st, bool* first) {
     static const char* const modes[] = { "none", "elements", "single", "parts" };
@@ -921,14 +948,16 @@ static void smElementJson(FcBuf* b, const char* tag, const FmElementDef* d, FmdS
     svJsonEsc(b, tag);
     fcBufStr(b, ",\"class\":");
     svJsonEsc(b, d->cls ? d->cls : "");
-    fcBufFmt(b, ",\"children\":\"%s\",\"layout\":\"%s\",\"max\":%d,\"custom\":%s,\"package\":", modes[d->children], smLayoutOf(d, st), d->maxChildren, d->custom ? "true" : "false");
+    fcBufFmt(b, ",\"children\":\"%s\",\"layout\":\"%s\",\"panel\":%s,\"max\":%d,\"custom\":%s,\"package\":", modes[d->children], smLayoutOf(d, st), smIsPanel(d, st) ? "true" : "false",
+              d->maxChildren, d->custom ? "true" : "false");
     if (d->package) svJsonEsc(b, d->package); else if (d->custom) fcBufStr(b, "\"\""); else fcBufStr(b, "\"ui\"");
     fcBufStr(b, ",\"parts\":[");
     for (i = 0; d->children == CM_Parts && d->partTags && d->partTags[i]; i++) { if (i) fcBufChar(b, ','); svJsonEsc(b, d->partTags[i]); }
     fcBufStr(b, "]}");
 }
 /* `markupElements`: path, text? (else the open document, else the file), key?. Result {"elements":[{"tag","class","children":"none|elements|single|parts",
- * "layout":"grid|dock|stack|wrap|flow|canvas|single|parts|"" (how a container places its children), "max" (at most so many children; 0: any), "custom" (a class of the
+ * "layout":"grid|dock|stack|wrap|flow|canvas|single|parts|"" (how a container places its children; canvas: at Left/Top - a UI.Panel that does not arrange them
+ * itself), "panel" (a UI.Panel: its children are drawn by ZIndex), "max" (at most so many children; 0: any), "custom" (a class of the
  * project or of a library of it: its tag carries the prefix the document binds, `local:Title`), "package", "parts" (the tags of the parts of a CM_Parts element)}]}: the elements
  * the document can hold (the [Markup] classes of the packages and those of its project, under the prefixes of the document) - the Toolbox of spark's designer. Parts
  * (Item, Column, ...) are not listed on their own. */

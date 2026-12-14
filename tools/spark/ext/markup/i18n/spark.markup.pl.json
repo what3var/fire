@@ -4,7 +4,8 @@
   "setting": {
     "mode": "Jak otwierają się pliki znaczników",
     "fit": "Widok projektu przyjmuje rozmiar swojego panelu",
-    "designSeconds": "Ile sekund klasa projektu może działać w widoku projektu"
+    "designSeconds": "Ile sekund klasa projektu może działać w widoku projektu",
+    "grid": "Siatka kontenerów absolutnych w widoku projektu (piksele; 0: brak; z wciśniętym Alt: brak)"
   },
   "tool": {
     "mode": "Widok",

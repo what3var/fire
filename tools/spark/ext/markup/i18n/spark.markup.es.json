@@ -4,7 +4,8 @@
   "setting": {
     "mode": "Cómo se abren los archivos de marcado",
     "fit": "La vista de diseño toma el tamaño de su panel",
-    "designSeconds": "Cuántos segundos puede ejecutarse una clase del proyecto en la vista de diseño"
+    "designSeconds": "Cuántos segundos puede ejecutarse una clase del proyecto en la vista de diseño",
+    "grid": "La cuadrícula de los contenedores absolutos en la vista de diseño (píxeles; 0: ninguna; con Alt pulsada: ninguna)"
   },
   "tool": {
     "mode": "Vista",

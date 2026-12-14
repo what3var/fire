@@ -355,7 +355,7 @@ use the derived schema; without it nothing changes. The sources are found throug
 `[Markup "-"]` marks a base-only class (its members count for the derived classes, no tag: `Element`, `ItemsControl`, `Shape`, `CollectionView`);
 on a member `[Markup "Name"]` renames it, makes it an attached property (`"Grid.Row"`, `"DockPanel.Dock"`), a setting of the root (`"UIRoot.Dark"`) or turns a setter method into a property (`SetRows` as `Rows`);
 `[NoMarkup]` hides a public member (state, internals); `[Content]` marks the method that takes child elements (`Add`, `SetChild`, ...), with `[Content N]` (at most N), `[Content "Type"]` (other parameter type) and `[Content "Type", N]`;
-`[MarkupCreate args...]` is the argument list of `new X(...)` where the default is wrong (`Panel`, `Stack`, `CodeEditor`); `[Names "a", "b"]` names the parameters of a lambda; `[Default x]` is read (unused so far: a `bool` result defaults to `true`, decision 8).
+`[MarkupCreate args...]` is the argument list of `new X(...)` where the default is wrong (`Panel`, `Stack`, `CodeEditor`); `[Names "a", "b"]` names the parameters of a lambda; `[Default x]` is read (on a lambda: what the generated handler returns - a `bool` result defaults to `true`, decision 8; on a property or field since 14.12.2026: the value the designer shows while the attribute is not given, serve's `markupAttributes` `default`).
 Parts (`parts` / `partof` / `addcalls`) come from the content slots whose parameter type is not `UI.Element`. The style key is read from the literal `StyleKey()` returns.
 **Overlay rows kept from the table** (not derivable): `Item`, `Suggestion`, `Column`, `Menu`, `MenuSeparator`, `ContextMenu`, `Orientation` on `Stack`/`StackPanel`/`SplitPanel`, the part lists of `MenuItem`.
 **Tests:** `tests/ide/markup-schema` (golden dump of the derived schema, contains/lacks for annotation kinds, mutation check: a new public field, a renamed one and a dropped `[Markup]` each change the dump),
@@ -939,9 +939,15 @@ Built beside the phases: the design view of spark edits the markup with the mous
 base chain of the class; the project's `local:` classes first), the **Toolbox** of `spark.markup` lists them (Pointer first), and a click, a drag from the
 Toolbox or a drag of an element of the picture puts the element into the text. The rules are fire code in `tools/spark/ext/markup`: `layout.fire` (the hit test
 with the edge band of 2 px, a `Placement` per layout: stack, dock, grid, absolute with `Left`/`Top`), `edits.fire` (the changes of the text: put in, taken out,
-moved as one change, attributes, free names). The coming absolute container (Left/Top/Width/Height/Anchor/ZIndex) gets its own `Placement` (`Placement.For`).
-Clipboard, Delete and a context menu (Arrange: the order of the markup) work on the selected element. Tests: `F4DesignerTests` (7), `ide/serve-markup-model`.
-Open: several elements selected at once, resizing with handles, the guide lines of an absolute layout, a drop between the elements of a list's `Items`.
+moved as one change, attributes, free names). Clipboard, Delete and a context menu work on the selected element. Tests: `F4DesignerTests`, `ide/serve-markup-model`.
+
+The absolute container (`Element.Anchor`, `ZIndex`, `Panel.SetBounds`) is connected (14.12.2026): a drop into a `Canvas`/`Panel`/the window puts the element's
+corner where the pointer holds it, `Left`/`Top` on a grid (`markup.grid`, 8 px; Alt: off it); a move inside the same container changes only `Left`/`Top`
+(`Anchor`, `ZIndex` stay; `Anchor` goes into another kind of container, `ZIndex` into any other container); the selected element has 8 resize handles
+(`Width`/`Height`, `Left`/`Top`); the hit test of the picture follows `ZIndex` (`Layout.Above`); *Arrange* writes `ZIndex` in every `UI.Panel` (serve:
+`markupElements` `panel`), the order of the markup elsewhere. `[Default v]` on a property or field is now read too: `markupAttributes` passes it as `default`
+and the Properties panel shows it for an attribute that is not given (`Anchor`: *Top, Left*). Tests: `F4DesignerTests` (9).
+Open: several elements selected at once, the guide lines of an absolute layout, a drop between the elements of a list's `Items`.
 
 ## Appendix A - assumptions to check in Phase 0
 
