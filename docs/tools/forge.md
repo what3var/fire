@@ -132,11 +132,11 @@ forge build hello.fire -o hello && ./hello a b      # Environment.Args: a b - ev
 * **Exit code**: 0; 1 for an exception nothing caught (its text on stderr); the code of `terminate(code)`; 2 when the file is damaged.
 * **`#intwidth`/`#floatwidth`**: the VM of the program's widths is packed (`fire-i32`, `fire-f32`, `fire-i32-f32`, `fire-i16`, `fire-i16-f32`).
 * **Where forge gets `fire`**: `FIRE_VM_EXE` (a file; its variants next to it), else next to forge (the build of forge, spark and the tests compiles it
-  there - `src/FireVm.targets`, `forge build-vm` - and spark's publish folder, which `setup-sharp.iss` and `setup-fire.iss` pack, carries it), else forge compiles it now with a
+  there - `forge build-vm`, `src/ForgeDist.targets` - and spark's publish folder, which `setup-sharp.iss` and `setup-fire.iss` pack, carries it), else forge compiles it now with a
   C compiler of this machine (gcc, clang, tcc, cl - the one that builds the natives of packages) into `<LocalApplicationData>/fire/vm/<rid>/`, once per
   version of its sources. A `fire` next to forge counts when its stamp (`fire.key`) names the sources this forge carries.
-* **`#noconsole`**, icon and version (Windows): set in the copy of `fire.exe` before the program goes behind it, as for the .NET runtime.
-* The .NET runtime (`FIRE_VM_ENGINE=dotnet`, the packer of `fire.Runtime`) is gone with milestone M1: the VM in C is the only engine of a packed program.
+* **`#noconsole`**, icon and version (Windows): set in the copy of `fire.exe` before the program goes behind it.
+* The VM in C is the only engine of a packed program (the .NET runtime, `FIRE_VM_ENGINE=dotnet`, went with milestone M1).
 * A hello world: 748 KB (the VM 642 KB, the program file 107 KB; Linux x64, gcc -O2, stripped).
 
 ## The report for tools

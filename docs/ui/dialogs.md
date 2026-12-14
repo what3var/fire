@@ -147,5 +147,4 @@ spark asks so before a document with changes closes.
 - While the dialog is open, the window that opened it is not redrawn (its click handler is still running): a window that changes its size meanwhile keeps its old picture.
 - The font is that of the `ui` library; the real material (not its likeness) needs a desktop that draws one.
 
-Tests: `packages/dialogs/testing` (the parts without a window) and the suite block "Dialoge" (`src/fire.Testing/DialogTests.cs`: the dialogs with fake windows that play
-keyboard input; `FIRE_DIALOG_SHOTS=<folder>` saves the last picture of every window).
+Tests: `packages/dialogs/testing` (`forge test packages/dialogs/dialogs.fireproj`: the parts without a window) and the checks of spark that open the dialogs in a headless window (`tools/spark/app/testing`).

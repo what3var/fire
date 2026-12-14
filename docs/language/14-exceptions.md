@@ -44,7 +44,7 @@ try {
   and `terminate`.
 - An exception that nobody catches stops the program with its message (in the editor a dialog shows it and offers to go on). On the command line
   the program ends with the exit code `1` and writes `Unhandled exception of type 'NotFound': not found: b` to stderr, followed by its
-  [stack trace](#stack-traces) - the same text for the VM in C# and the VM in C, for the exceptions of the runtime (`UnitMismatchException`,
+  [stack trace](#stack-traces) - the same text in the VM and in a native build (the first line), for the exceptions of the runtime (`UnitMismatchException`,
   `IndexOutOfBoundsException`, `ArgumentException`, `DestroyedException`, `DivideByZeroException`, ...), for own classes and for an exception of a
   thread that no `catch threads` handles. (A native build writes the first line; its traces follow, docs/spec/STACKTRACE.md.)
 

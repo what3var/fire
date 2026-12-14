@@ -154,7 +154,7 @@ packages/
   ...
 ```
 
-The build copies the folder next to the programs as **`Source/`** (`src/StandardSources.targets`, imported by the compiler, the editor and the tests) and builds the libraries of the C++ for this
+The build copies the folder next to the programs as **`Source/`** (`forge package-dist` makes it; `src/ForgeDist.targets` puts it next to spark and the tests) and builds the libraries of the C++ for this
 machine into `Prebuilt/` (`forge prebuild-standard Source Prebuilt`). When **spark** or **forge** start (ember asks forge: `forge install-standard`), every project of `Source/Packages.firesln` that
 is not installed yet, or whose folder changed since it was installed, is packed (without its tests) and installed - the ones it imports first. A fingerprint of every project folder in
 `Packages/.source-stamps.json` keeps the check quick. A prebuilt library goes along when it was built from the same C++, so that the virtual machine needs no C++ compiler for the libraries

@@ -5,7 +5,7 @@
 
 This project started with the intention of creating a device control suite, tied to a batch or scripting language. As I wasn't able to find a language really cool and appropriate, i started Vibe Coding my own.
 
-I think that i can say, this has grown to a programming language now. It's compiling to native, but still embeddable in C# and in that case (or when debugging in spark) running in a VM.
+I think that i can say, this has grown to a programming language now. It's compiling to native, but still embeddable - the VM and the compiler are C libraries (`libfirevm`, `libforge`, [EMBED.md](docs/spec/EMBED.md)), and a fire program can run fire scripts itself ([script](docs/packages/script.md)) - and in that case (or when debugging in spark) running in a VM.
 
 As things go with vibe coding, everything escaleted quickly. But that's fine 🔥🔥. At this point its kinda half baked, but as time goes by, things evolve.
 

@@ -15,7 +15,7 @@ request needs a token. spark writes both into a file only the user can read, and
 | --- | --- |
 | Windows | `%AppData%\fire\spark-mcp.json` |
 | Linux | `~/.config/fire/spark-mcp.json` |
-| macOS | `~/Library/Application Support/fire/spark-mcp.json` (the ApplicationData folder of .NET) |
+| macOS | `~/Library/Application Support/fire/spark-mcp.json` (the ApplicationData folder of macOS) |
 
 With several sparks open, `spark-mcp.json` is the one started last; each spark also writes its own file beside it, `spark-mcp/<pid>.json`, with `project`
 (the solution's name) and `folder` (its folder) as well - a client that serves all of them (the assistant) reads that folder.

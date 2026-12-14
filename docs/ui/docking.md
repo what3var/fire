@@ -244,5 +244,5 @@ room), further labels, buttons, a `ToolStripProgressBar`.
 * The dragged pane floats while it is dragged; a drop that docks it puts the same pane (with all its tabs) at the new place.
 * Tests: the logic in `packages/ui.docking/testing/` (`forge test packages/ui.docking/ui.docking.fireproj`, also `--engine native`): the strips and the manager,
   the documents, windows of their own and the theme of spark in roots without a window driven by `Dispatch`, with pictures compared to
-  `testing/references/*.png` (`FIRE_UPDATE_REFERENCES=1` writes them anew; run with `FIRE_SYSTEM_THEME=off`); dragging, drawing and the overflow menu with a
-  fake window in `src/fire.Testing/DockingTests.cs`.
+  `testing/references/*.png` (`FIRE_UPDATE_REFERENCES=1` writes them anew; run with `FIRE_SYSTEM_THEME=off`); dragging, drawing and the overflow menu are
+  tested with spark in a headless window (`tools/spark/app/testing`).

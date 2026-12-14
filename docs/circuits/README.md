@@ -550,7 +550,7 @@ it the simulation manages and the step it takes for that (`1/100 real time 100% 
 
 Where the platform has threads (the virtual machine, native programs for Linux, Windows and macOS), real time runs in a thread of the kernel: after the
 first `AdvanceRealTime` the circuit simulates on by itself, at its `Speed`, and the program only *services* it with each further `AdvanceRealTime` (the
-circuit view does that with every picture). So drawing, events and garbage collection of the program do not hold the simulation up - sound stays
+circuit view does that with every picture). So drawing and events of the program (or a long call it makes) do not hold the simulation up - sound stays
 without gaps.
 
 Parts written in fire (`StampStep`, `Commit`) do not run in the thread. Each service calls them with the voltages of now; what `StampStep` adds to the

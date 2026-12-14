@@ -1740,9 +1740,9 @@ extern PlaySound(string path)   // no return type -> effectively returns 'undefi
 known as callable. There are two independent ways in which an actual
 call then reaches a real native implementation:
 
-1. **Manual host registration**: an embedding host registers the
-   name at run time via `Bytecode.ExternRegistry` with an implementation of its own
-   in C# (signature in the script, implementation in C#).
+1. **Registration by the host**: the C# embedding of the retired C# VM (`Bytecode.ExternRegistry`: an implementation of its own
+   in C#, signature in the script) went with it at milestone M1 ([VM_C.md](VM_C.md)). What a program calls today are the natives
+   of the packages it imports ([natives](../packages/natives.md)); the host of a program in C (`fire_embed.h`, [EMBED.md](EMBED.md)) loads libraries, it does not register delegates.
 2. **Dynamic linking against a native library** via the
    `#extern "libName"` directive (section 8.1.1) – entirely without host code.
 
@@ -1832,6 +1832,10 @@ no longer a special case in the rest of the preprocessor.
 
 ### 8.1.3 Timeout-capable native APIs (`try Name(...)`)
 
+*State after M1: the host-side C# registration shown below (`RegisterTryable`, `TryableNativeFunction`) belongs to the retired C# VM. The language side
+stands: a native that is marked tryable (the third column of `native/tables/natives.def`) can only be called with `try` (`E4020`), and it gives `undefined`
+on failure.*
+
 ```csharp
 // Host-side C# registration:
 natives.RegisterTryable("TryReadSensor", (Value[] args, out Value result) =>
@@ -1870,6 +1874,10 @@ distinguishes a try/catch block from all three expression forms purely
 by whether a `{` follows directly after `try` (block) or not (expression).
 
 ### 8.1.4 Native callbacks
+
+*State after M1: the class and method names in this section (`FireRuntime`, `VM.CallLambdaInline`, `VM.PostCallback`, `natives.Register`) and the C# host code are those of
+the retired C# VM; the behaviour described is that of the VM in C and of a native build (the same text: the lambda of a package native runs nested on the VM's thread,
+`callLam` in [natives](../packages/natives.md)). The host side below is no longer an API of fire.*
 
 **Where a callback runs.** `FireRuntime.RunCallback(lambda, args, natives, classes, snapshotGlobals, onUnhandled)` decides:
 
@@ -2016,6 +2024,9 @@ the preprocessor only interferes with directives it actually
 knows.
 
 ### 8.1.6 Grouped native registration (`NativeRegistry.RegisterGroup`)
+
+*State after M1: a convenience of the registry of the retired C# VM, kept here for the names of the groups (`__GRPH...`); the natives of today are listed in
+`native/tables/natives.def` and in the packages ([natives](../packages/natives.md)).*
 
 ```csharp
 var names = registry.RegisterGroup("__GRPH", new Dictionary<string, NativeFunction>
@@ -2545,8 +2556,8 @@ class List : IEnumerable {
   prelude for that (without the prelude it remains an error).
 - `IEnumerable`/`IEnumerator`/`List`/`ListEnumerator` as well as
   `IndexOutOfBoundsException` are part of the **prelude**
-  (`Standard/Prelude.cs`) – deliberately written in fire itself instead of
-  natively in C#, since the language has long had enough substance for it (classes,
+  (`native/tables/prelude.fire`) – deliberately written in fire itself instead of
+  natively in the VM, since the language has long had enough substance for it (classes,
   arrays, interfaces), and it is automatically prepended to every program
   (`Parser.ParseWithPrelude`). `List` internally uses a fixed-size array
   that is doubled when needed (a classic dynamic array); an
@@ -3101,8 +3112,7 @@ The methods are in the **prelude** as an extension of the base type (`class exte
 and each call the **one** native function `__StringCall(id, text, arguments...)`; for `char` likewise
 `__CharCall(id, char)`. The method is selected via its **ID** (`StringMethod`/`CharMethod` in
 `fire.Standard`, fixed numbers), not via the name - no string comparison in the VM. The fire text
-`class extends string { ... }` is produced by `StringMethods.PreludeSource` from a table, so the IDs exist
-only in C#. Without the prelude these methods do not exist.
+`class extends string { ... }` is part of `native/tables/prelude.fire`, so the IDs are fixed numbers there and in the VM (`native/vm`). Without the prelude these methods do not exist.
 
 Not in the prelude, but provided by the VM itself, are the properties `Length` (also on arrays and
 buffers; `length` is an alias) and the indexing `s[i]` (returns a `char`; assignment is an error).
@@ -3247,7 +3257,7 @@ silence cfg.*            // all probes of the object (likewise: silence cfg)
 
 ### 8.15 `DateTime`, `TimeSpan` and `Sleep` (`#import "time"`)
 
-Time is counted in **ticks** of 100 ns (as in .NET); `DateTime` counts from 0001-01-01. The classes are written in fire (`fire.Standard.TimePrelude`) over a few native functions (the package `time`); errors are catchable **`TimeException`**s.
+Time is counted in **ticks** of 100 ns (as in .NET); `DateTime` counts from 0001-01-01. The classes are written in fire (`packages/time`) over a few native functions of that package; errors are catchable **`TimeException`**s.
 
 ```
 #import "time"
@@ -3509,7 +3519,7 @@ program stays abortable. Errors are `Usb.UsbException` (with a `code`) and subcl
 `Renderer.DrawText(x, y, text, foreground, background = undefined, font = undefined, size = 0)` draws in the console font of the renderer (the built-in 8x14 or 8x8 bitmap font) or, given a `Font`, in one of the two built-in
 bitmap fonts (`"8x14"`/`"14x8"`, `"8x8"`) or in a TrueType font of `size` pixels. `Fonts.Get(name)` finds a font by name - the built-in ones, then the ones added with `Fonts.Add(new Resource("x.ttf"), alias = "")` (by alias,
 file name, family or full name), then the fonts installed on the system (the font folders and `FIRE_FONT_DIRS`), otherwise the console font; `Fonts.Has`, `Fonts.FromBytes`, `Font.Name/IsBitmap/Release`, `Renderer.TextWidth/TextHeight/TextAscent`.
-The glyphs are rasterised by libschrift (ported to C# and C++, the same pixels in the VM and natively). Every `UI.Element` has `Font` and `FontSize` (inherited, then `theme.font`/`theme.fontSize`). Reference: [Fonts: bitmap and TrueType text](../graphics/fonts.md).
+The glyphs are rasterised by libschrift (ported to C, `packages/graphics/native/fire_gfx_ttf.h`: the same pixels in the VM and natively). Every `UI.Element` has `Font` and `FontSize` (inherited, then `theme.font`/`theme.fontSize`). Reference: [Fonts: bitmap and TrueType text](../graphics/fonts.md).
 
 ### 8.28b 3D scenes (`#import "scene3d"`)
 

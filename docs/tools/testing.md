@@ -225,11 +225,11 @@ next to it (`//# note:` keeps the sentence the test program used to print for a 
 `tests/cases/diag`, `types` and `syntax` hold every source the checks of `DiagnosticTests`, `TypeTests` and `SyntaxTests` compile, each with what forge
 says about it: `.diagnostics` is the error output (the warnings and errors with their codes and lines, an exception nothing catches), `.expected` what
 the program prints; `//# types: strict` runs the case with `--types strict`. These files are recorded, not written by hand
-(`tests/tools/cases.py record <forge> tests/cases/types`): they say what the compiler does today, the checks in C# say what is meant - a new message or
-a moved line shows up as a difference to look at.
+(`tests/tools/cases.py record <forge> tests/cases/types`): they say what the compiler does today - a new message or a moved line shows up as a difference to
+look at.
 
-**Without the test program:** `tests/run-cases.sh <forge> [<group>...]` runs every case with `forge run` and compares what it prints - the check a forge
-and a VM in C will be measured with, and a quick one for the ones in C# (all 630 cases: a few minutes). A case that only makes sense inside the test
+**Without the test program:** `tests/run-cases.sh <forge> [<group>...]` runs every case with `forge run` and compares what it prints - the quick check of a forge and a VM
+(`forge conformance` below does the same with more options). A case that only makes sense inside the test
 program says so: `//# skip: forge run - <why>`. `tests/reference.sh <forge> <folder>` writes what the compiler makes of every case (the program as
 text, the program file, the C) to compare two compilers.
 
