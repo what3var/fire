@@ -1,0 +1,41 @@
+#strict
+// The type checker chooses the operator of a class by the static types as it chooses an overload of a call (SPEC 5.11, 5.4.3) and the result has
+// that operator's type: `Box c = b * Color.Red` needs no cast, `b *= 2` stays a Box, `b < 5` is a bool, `b[Color.Green]` a string - in strict mode
+// too. An enum is a type of its own: `operator*(int)` beside `operator*(Color)` and `operator*(Shade)`. Where the values decide (`any`) and all the
+// overloads have one result type, that is the type.
+enum Color { Red, Green }
+enum Shade { Dark, Light }
+class Box {
+    public int n
+    construct(int n) { this.n = n }
+    Box operator*(int k) { return new Box(this.n * k) }
+    Box operator*(Color c) { return new Box(this.n + 100) }
+    Box operator*(Shade s) { return new Box(this.n + 1000) }
+    bool operator<(int k) { return this.n < k }
+    bool operator<(Box o) { return this.n < o.n }
+    string operator[](int i) { return "int " + i }
+    string operator[](Color c) { return "color " + Color.Name(c) }
+    undefined operator[](int i, string v) { print("set int " + i + " " + v) }
+    undefined operator[](Color c, string v) { print("set color " + Color.Name(c) + " " + v) }
+}
+Box b = new Box(2)
+Box c = b * Color.Red
+print(c.n)
+b *= 3
+b *= Shade.Dark
+print(b.n)
+bool less = b < 5000
+bool lessBox = b < c
+print(less + " " + lessBox)
+string s = b[Color.Green] + " / " + b[4]
+print(s)
+b[1] = "one"
+b[Color.Red] = "red"
+b[Color.Red] += "!"
+any shade = Shade.Light
+Box d = b * shade
+print(d.n)
+var k = 0
+while (b < 2000) { b *= Shade.Dark; k++ }
+print(k + " " + b.n)
+//# name: types: operator overloads chosen by the static types, their result typed (strict mode)
