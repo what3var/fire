@@ -212,11 +212,13 @@ class FrameTests {
         bar.ToggleMaximize(w.UIRoot)
         Testing.Assert.AreEqual("restore", bar.LastAction)
         Testing.Assert.IsFalse(w.Window.IsMaximized)
+        // (the picture before Start: after it the build of the script reports its steps in the status bar - "Building: compile-fire 3/4" and the
+        // bar - as fast as the machine is, so a picture then depended on the timing)
+        SparkShots.Check(w, "small-mode")
         // Start in the title bar runs spark's command
         var start = w.ActiveDocument.Editor.Tools().Find("run.start")
         w.ToolClicked(start)
         Testing.Assert.AreEqual("run.start", w.Said[0])
-        SparkShots.Check(w, "small-mode")
         // the full mode brings back menus, strips and the explorer
         w.SetSmallMode(false)
         SparkShots.Settle(w)
