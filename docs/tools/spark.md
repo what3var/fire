@@ -426,6 +426,10 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   button to "Remove x? Press again", the second removes - one dialog at a time, so no question window) and *From file...* (`.fpk`) run `ember install` / `ember remove`; the table fills again when ember is done and
   a failure shows ember's message under the table. Nothing waits for ember: `Spark.Services.EmberClient` is a job that the window pumps. The program is found as `Tools.Ember` finds it (`FIRE_EMBER`, next to
   forge, PATH); the store is the one of the settings (`FIRE_PACKAGES`). After a change the open scripts are checked again.
+- **Tools > MCP Server (for AI Tools)** switches spark's **MCP server** on and off ([spark-mcp.md](spark-mcp.md)): the tools, resources, events and connection file of the C#
+  spark (`spark-mcp.json` in the folder `fire` of the application data, the URL on `127.0.0.1` and a token), so AI tools and the assistant work with either. The row is kept
+  (`spark.mcpServer`: the server starts with spark); *Tools > Options > AI Tools* sets it and the port (`spark.mcpPort`, 0: a free one). The server never blocks the window: it is
+  `Mcp.HttpHost`, a job the window pumps like the others, and `check` answers when the build has ended. The status bar says where it listens or why it could not start.
 - **Git > Clone Repository...**: a dialog with the address of the repository and the folder that gets it (the last choice, else the home folder); the clone goes into a folder of its own in it (named after the
   address), a target that is not empty is refused. It runs the `git` of the system (`git clone --progress`, no prompts: only what git finds itself - credential helper, SSH agent) as a job that the window pumps
   (`Spark.Services.GitClone`); then the Explorer opens the first `.firesln`, else the first `.fireproj`, else the folder. Progress and a failure show in the status bar and in the Output panel.

@@ -1854,6 +1854,26 @@ oder Duplizieren hat der Solution Explorer nicht (auch im C#-spark nicht). Test:
 
 **14.12.2026 (Entscheidung des Benutzers): F1 ist *Help > First Steps*, Strg+F1 die Dokumentation.** *First Steps* liegt jetzt in den Docs: `docs/tools/first-steps.md` (der Text des C#-Editors, gegen den heutigen Stand geprüft und neu geschrieben: Menüs und Tasten von spark in fire, die Befehle von forge und ember, alle Beispiele laufen mit `forge run`); der Befehl `HelpFirstSteps` findet den Ordner wie *The fire Language* (`FIRE_DOCS`, sonst `docs/` neben spark oder darüber; fehlt er, sagt es die Statuszeile). *Help > Documentation* (`markdown.help` von `spark.markdown`, öffnet `docs/README.md`, die Startseite der Dokumentation) hat jetzt **Strg+F1**; die Zeile steht im Menü unter *First Steps*. *Welcome...* hatte Strg+F1 und hat jetzt keine Taste. Im kleinen Modus (kein Menü) nimmt `Workbench.SmallKeys` beide Tasten. Tests: `HelpMenuTests` (4: Umschalten, Sprache, First Steps, F1/Strg+F1 in vollem und kleinem Modus), `MenuTipTests` (Hinweis der Zeile *First Steps* in sechs Sprachen), `ExtTests.Help`.
 
+#### Stand F5: MCP-Server (14.12.2026)
+
+spark in fire hat den MCP-Server des C#-spark ([spark-mcp.md](tools/spark-mcp.md#spark-in-fire)): dieselben 17 Werkzeuge (Namen, Parameter, Beschreibungen, Antworten),
+die Ressourcen `spark://state` und `spark://output`, die Ereignisse (`build`, `run started`, `run ended`, `closing`) und dieselbe Verbindungsdatei (`spark-mcp.json`
+und `spark-mcp/<pid>.json` im Ordner `fire` der Anwendungsdaten, nur `127.0.0.1`, Bearer-Token) - der Assistent (`packages/assistant`) und andere Clients merken
+keinen Unterschied. `spark.api` ist unverändert (der Server lebt in der App).
+
+* **Package `mcp`:** `Mcp.HttpHost` (Streamable HTTP ohne Thread: `Pump()` nimmt an, liest, antwortet, schickt den GET-Strom mit Ping; Token, 401; `Origin` nicht
+  lokal 403, `Host` nicht lokal 403), Sitzungen je Client (`Mcp-Session-Id`, DELETE), `Mcp.Result.Later` (eine Antwort, die später kommt), `LogJson`, `Clients()`,
+  `OnActivity`; `HttpTransport.Timeout` und `Client.Timeout` öffentlich. Das alte `HttpServer()` bleibt. Tests `McpTests` (6) im Package.
+* **Dienst** (`74_knowledge.fire`): `DocIndex` (BM25 über die Abschnitte der Docs, die Meldungen von `KnowledgeTools`) und `SampleTexts` (die Beispiele als Texte).
+* **App** (`Mcp.fire`, `McpService`): ein Pumpen-Client des Dispatchers - das Fenster wartet nie; `check` ist *Build Virtual* und antwortet mit `Later`, wenn der
+  Bau endet; `run` startet ohne Debugger, die Ausgabe im Output-Fenster. *Tools > MCP Server (for AI Tools)* schaltet (Einstellung `spark.mcpServer`, startet mit
+  spark), *Tools > Options > AI Tools* hat Schalter und Port (`spark.mcpPort`, 0: frei); die Statuszeile nennt URL und Tokendatei oder den Grund, warum er nicht
+  startet. Anders als im C#-spark: `spark-mcp.json` wird beim Beenden nur gelöscht, wenn sie noch diesen spark nennt, und beim Start werden die Dateien beendeter
+  sparks (`spark-mcp/<pid>.json`) entfernt. `FIRE_MCP_FOLDER` lenkt die Dateien um (Tests).
+* **Offen:** Windows und macOS ungeprüft (Ordner der Anwendungsdaten, `chmod` nur außerhalb von Windows, das Prüfen der pid); der Assistent (eigene Zeile unten).
+* Tests: `McpTests` (3: ein Client aus `packages/mcp` gegen eine offene Solution - öffnen, lesen, ändern, Fehler, check, run und Ausgabe, Docs, Beispiele, Ressource,
+  Ereignisse, aus und die Dateien sind weg; zweiter Server, belegter Port, Start mit der Einstellung, Dateien beendeter sparks; die Seite *AI Tools*).
+
 ### Fest eingeplant, später
 
 | Was | Phase |
@@ -1889,10 +1909,9 @@ Vom Benutzer bestätigte Punkte, die nach dem heutigen Stand von spark in fire f
 | Git: einzelne Zeilen bereitstellen | Zeilen oder Blöcke eines Diffs bereitstellen und zurücknehmen (der Benutzer hat nicht entschieden: "später") |
 | Entwurfsvorschau | die zweite Hälfte von `Strg+Umschalt+V` (*Toggle Markdown / Design Preview*): die Vorschau des Markup-Editors, zusammen mit Phase 9 des Markup-Designers |
 | Geräte | der Dienst (Gerätemanager, Treiber-Agent, Paketaufzeichnung), das Fenster *Devices* mit seinen Bedienelementen und die Zeilen des Menüs *Devices* (heute alle NotYet), das Terminalfenster eines Geräts |
-| MCP-Server | der Dienst im Host (starten, anhalten, Status; dieselben Werkzeuge und Verbindungsdatei wie in [spark-mcp.md](tools/spark-mcp.md)) und die Zeile *Tools > MCP Server* |
 | Assistent | das Chat-Fenster und der Modell-Client (baut und startet `packages/assistant`, [assistant](ai/assistant.md)) und die Zeile *Tools > Assistant* |
 | Gemeinsame Toolbox | eine Toolbox für alle Editoren, die Erweiterungen über die API (`spark.api`) mit ihren Einträgen füllen, statt je Erweiterung eines eigenen Panels "Toolbox" (heute: Markup-Designer und Schaltplan je eins; der Benutzer, 14.12.2026: "erst später") |
 
-Geräte, MCP-Server und Assistent sind jeweils eine größere Arbeit für sich und werden getrennt geplant.
+Geräte und Assistent sind jeweils eine größere Arbeit für sich und werden getrennt geplant.
 
-**Erledigt** (aus dieser Liste): Test Explorer - eine Zeile je Parametersatz, Text ungespeicherter Dokumente, Detailbereich, gleicher Klassenname in zwei Projekten (14.12.2026, siehe *Stand F5: Test Explorer, die offenen Punkte*).
+**Erledigt** (aus dieser Liste): MCP-Server (14.12.2026, siehe *Stand F5: MCP-Server*); Test Explorer - eine Zeile je Parametersatz, Text ungespeicherter Dokumente, Detailbereich, gleicher Klassenname in zwei Projekten (14.12.2026, siehe *Stand F5: Test Explorer, die offenen Punkte*).

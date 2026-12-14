@@ -182,7 +182,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### Tools
 
-15 erledigt, 2 NotYet.
+16 erledigt, 1 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
@@ -202,7 +202,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Language >  |  | yes | erledigt | ExplorerMenuTests, ExtTests |
 | Options... |  | yes | erledigt | F1Tests, F3Tests, FrameTests |
 | Assistant |  | yes | NotYet | - |
-| MCP Server (for AI Tools) |  | yes | NotYet | - |
+| MCP Server (for AI Tools) |  | yes | erledigt | McpTests |
 
 ### View
 
@@ -321,7 +321,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 |---|---|---|---|
 | Notes folder, todo list, canvas format (headless) | `fire.Project/Notes` | erledigt (`Spark.Services`) | NotesTests, OverviewTests (services) |
 | Sample catalog and `forge package-dist` ships `Samples/` | `SampleCatalog` | erledigt | SamplesTests (services), `tests/ide` |
-| MCP server (`Mcp.Server`) | yes | NotYet (Tools > MCP) | - |
+| MCP server (`Mcp.Server`, `Mcp.HttpHost`; the same tools, resources, events and connection file, [spark-mcp.md](spark-mcp.md)) | yes | erledigt | McpTests; McpTests (`packages/mcp`) |
 | Assistant (builds and starts `packages/assistant`) | yes | NotYet (Tools > Assistant) | - |
 | Settings of the C# spark read at the first start | - | NotYet (see [SERVICES](../spark/SERVICES.md) "Open points") | - |
 | Windows and macOS | yes | not checked | - |

@@ -6,6 +6,9 @@ documents, the errors, the output, the commands Check, Run and Stop - and the do
 
 It is **off** until it is switched on: *Tools > MCP Server (for AI Tools)* (or by switching on the assistant).
 
+Both sparks have it - the C# spark (`src/fire.Editor`) and spark in fire (`tools/spark`, [below](#spark-in-fire)) - with the same tools, answers and connection
+file: a client does not see which one it talks to.
+
 ## Connecting
 
 The server listens on `127.0.0.1` only (a free port each time spark starts) and speaks Streamable HTTP (versions 2025-11-25 down to 2024-11-05). Every
@@ -74,3 +77,20 @@ claude mcp add --transport http spark http://127.0.0.1:40155/mcp --header "Autho
 ```
 
 (The port and the token change when spark starts again: take them from the connection file.)
+
+## spark in fire
+
+spark in fire (`tools/spark/app/Mcp.fire`) serves the same tools, resources and events with [`Mcp.HttpHost`](../networking/mcp.md#a-server-in-a-program-with-a-window)
+of the package `mcp`:
+
+* *Tools > MCP Server (for AI Tools)* switches it on and off and is kept (`spark.mcpServer` in spark's settings: it starts with the next spark). *Tools > Options >
+  AI Tools* has the same switch and the **port** (`spark.mcpPort`; 0, the default, takes a free one at every start; a fixed port that another program - or another spark -
+  has is refused, and the status bar says why). The status bar shows the URL and the file of the token when it starts.
+* Nothing waits in the window: the server is a job of the window's dispatcher (`Pump` reads what came, answers, sends the events), and `check` is an answer that
+  comes later - the request stays open until the build has ended.
+* `check` is *Build > Build Virtual* (`forge build --engine vm` with the unsaved texts of the editors); `run` starts the program without the debugger (a
+  breakpoint does not stop it) with its output in the Output panel, also for a console program; `kind` in `spark_state` is the editor of the document (`text`,
+  `markdown`, ...).
+* The connection file is written only readable by the user (`chmod 600` outside Windows). spark removes `spark-mcp.json` only when it still names this spark (with
+  several sparks the one started last keeps its file), and at the start the files `spark-mcp/<pid>.json` of sparks that are no longer running.
+* `FIRE_MCP_FOLDER` puts the connection files into another folder (the tests use it; normally unset).
