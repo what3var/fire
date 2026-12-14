@@ -632,8 +632,17 @@ class ServicesTests {
         Testing.Assert.IsFalse(d.Toolchains.Changed())
         d.Standard.IsChecked = false
         d.Toolchains.Choice.Download = false
+        // (Finish starts the assistant that was switched on - with the MCP server, whose files go into a folder of the test; no assistant program here)
+        McpFixture.Folder("first-ai")
+        Environment.Set("FIRE_ASSISTANT_SCRIPT", IO.Path.Combine(home, "no-assistant.fire"))
         d.Press("ok")
         Testing.Assert.IsTrue(s.Settings.Get("spark", "assistant", false))
+        Testing.Assert.IsTrue(s.menuAssistant.IsChecked)
+        Testing.Assert.IsTrue(s.Mcp.IsRunning)
+        Testing.Assert.IsFalse(s.Assistant.IsRunning)
+        Testing.Assert.IsTrue(Fixture.Has(s.statusText.Text, "not installed"), s.statusText.Text)
+        Environment.Set("FIRE_ASSISTANT_SCRIPT", "")
+        s.Mcp.Stop()
         var text = IO.File.ReadAllText(IO.Path.Combine(home, "assistant.json"))
         Testing.Assert.IsTrue(Fixture.Has(text, "\"character\": \"flint\"") && Fixture.Has(text, "\"model\": \"lfm3-1.7b\"") && Fixture.Has(text, "\"muted\": \"f5\""), text)
         Testing.Assert.AreEqual("flint", SparkApp.FirstStartDialog.ReadAssistant(s)[0])
