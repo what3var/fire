@@ -2359,6 +2359,13 @@ namespace SparkApp {
                     item = grid.AddEnum(row.Category, row.Name, undefined, choices)
                     item.Getter = func () on row => { return this.Value }
                     item.Setter = func (any v) on row => { SparkApp.Workbench.SetProperty(this, v == undefined ? "" : "" + v) }
+                } else if (row.Kind == "flags") {
+                    // (a flag enum, Anchor: a check box per member; the value is the names joined with ", " - none checked: None)
+                    var flags = new List()
+                    foreach (c in row.Choices) { flags.Add(c) }
+                    item = grid.AddFlags(row.Category, row.Name, undefined, flags)
+                    item.Getter = func () on row => { return this.Value }
+                    item.Setter = func (any v) on row => { SparkApp.Workbench.SetProperty(this, v == undefined || "" + v == "" ? "None" : "" + v) }
                 } else if (row.Kind == "slider") {
                     // (1.2: a value between Minimum and Maximum - the position of a potentiometer)
                     item = grid.AddCustom(row.Category, row.Name, undefined, func (UI.PropertyItem it) on row => { return new SparkApp.PropertySlider(this) })

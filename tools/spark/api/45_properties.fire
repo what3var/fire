@@ -1,7 +1,7 @@
 namespace Spark {
     // One row of a Spark.PropertySet: a value as text with the editor of its kind - "text", "bool", "integer", "number", "color" ("#RRGGBB"),
     // "choice" (one of Choices), since 1.2 also "slider" (a number between Minimum and Maximum) and "button" (held while it is pressed: "true",
-    // let go: "false") - in a category. OnSet(value) gets what the user chose, as text ("" for an empty text field). (spark.api 1.1)
+    // let go: "false"), "flags" (several of Choices: a check box each, the value the names joined with ", " - a flag enum of the markup, Anchor) - in a category. OnSet(value) gets what the user chose, as text ("" for an empty text field). (spark.api 1.1)
     class Property {
         public string Name = ""
         public string Category = ""
