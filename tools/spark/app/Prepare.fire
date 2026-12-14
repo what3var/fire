@@ -4,6 +4,13 @@
 #import "i18n"
 
 namespace SparkApp {
+    // What a step does around its program (ModelSetup: the download of a model, the native build of the assistant): Before, when it begins - "run" its
+    // program, "done" nothing to do, else why it cannot; After, when its program ended with `code` - "" it worked, else why not.
+    interface ISetupHooks {
+        string Before(SetupStep s)
+        string After(SetupStep s, defined int code)
+    }
+
     // One step of a SetupRun: a command of forge (or of another program - the tests) or the build of a plugin extension ahead of its first use.
     class SetupStep {
         // what it is ("toolchain:<id>", "standard", "libraries", "ext:<name>") and its title
@@ -16,6 +23,9 @@ namespace SparkApp {
         public Dictionary<string, string> Variables
         // a plugin extension that is built (Extensions.Build without loading it); "" none
         public string Extension = ""
+        // the folder the program runs in (undefined: spark's) and what the step does around it (undefined: nothing)
+        public string WorkingDirectory
+        public ISetupHooks Hooks
         // waiting | running | done | failed | cancelled | skipped
         public string State = "waiting"
         // the last line it wrote, its percentage when it says one ("Downloading... 42% (3 MB)"; -1 none), why it failed
@@ -189,6 +199,18 @@ namespace SparkApp {
                 if (x.State != "building") { this.End(s, -1, x.Message) }
                 return
             }
+            if (s.Hooks != undefined) {
+                var first = "run"
+                try { first = s.Hooks.Before(s) } catch (Exception e) { first = e.Message }
+                if (first == "done") {
+                    this.End(s, 0, "")
+                    return
+                }
+                if (first != "run") {
+                    this.End(s, -1, first)
+                    return
+                }
+            }
             var program = s.Program
             if (program == undefined) { program = this.bench.Services.ForgePath }
             if (program == undefined) {
@@ -197,6 +219,7 @@ namespace SparkApp {
             }
             this.job = new Spark.Services.Job(program, s.Arguments)
             foreach (pair in s.Variables) { this.job.Variables[pair.Key] = pair.Value }
+            if (s.WorkingDirectory != undefined) { this.job.WorkingDirectory = s.WorkingDirectory }
             this.job.KeepOutput = false
             this.job.MergeError = true
             this.job.OnOutput = func (string line) on this => { this.Line(this.Current, line) }
@@ -215,7 +238,7 @@ namespace SparkApp {
             this.bench.Runner.Log(t)
             s.Last = t
             var at = t.IndexOf("%")
-            if ((t.StartsWith("Downloading") || t.StartsWith("Preparing")) && at > 0) {
+            if ((t.StartsWith("Downloading") || t.StartsWith("Preparing") || t.StartsWith("Checking")) && at > 0) {
                 var from = at - 1
                 while (from > 0 && t[from - 1].IsDigit()) { from = from - 1 }
                 int n = t.Substring(from, at - from).TryToInt()
@@ -281,17 +304,46 @@ namespace SparkApp {
                 defined int code = -1
                 if (exit != undefined) { code = trust exit }
                 this.job = undefined
-                this.End(s, code, "")
+                string why = ""
+                if (s.Hooks != undefined) {
+                    try { why = s.Hooks.After(s, code) } catch (Exception e) { why = e.Message }
+                    if (why != "" && code == 0) { code = 1 }
+                    if (why == "" && code != 0) { code = 0 }
+                }
+                this.End(s, code, why)
                 busy = true
             }
             return busy
         }
 
-        // Retry: the step that failed again.
+        // Retry: the step that failed again - or, after Cancel, the step that was cancelled and the ones it left (a download goes on from its .part).
         public undefined Retry() {
-            if (!this.Waiting) { return }
-            this.Waiting = false
-            this.Begin(this.Current)
+            if (this.Waiting) {
+                this.Waiting = false
+                this.Begin(this.Current)
+                return
+            }
+            if (!this.CanResume) { return }
+            var from = -1
+            for (var i = 0; i < this.Steps.Count; i = i + 1) {
+                var st = this.Steps[i].State
+                if (from < 0 && st == "cancelled") { from = i }
+                if (from >= 0 && (st == "cancelled" || st == "skipped")) { this.Steps[i].State = "waiting" }
+            }
+            this.Cancelled = false
+            this.Finished = false
+            this.CurrentIndex = from
+            this.Log.Add(I18n.Text("spark", "prepare.resumed"))
+            this.Begin(this.Steps[from])
+        }
+
+        // Cancelled with a step that was stopped (Retry goes on with it).
+        public bool CanResume {
+            get {
+                if (!this.Cancelled || !this.Finished || this.Popup) { return false }
+                foreach (s in this.Steps) { if (s.State == "cancelled") { return true } }
+                return false
+            }
         }
 
         // Skip (continue anyway): the step stays failed, the next one runs.

@@ -1,0 +1,127 @@
+// The download of a model of ai.models for spark's first start (Prepare.fire, ModelSetup; docs/ai/assistant.md): what AI.ModelInstaller does, as a
+// program of its own that spark runs with `forge run` as a step of its preparation - so the window never waits for the network. The file comes into
+// "<file>.part" (a download that was stopped or cancelled goes on where it stopped: Range, If-Range), a few attempts again when the network goes away,
+// then the size and the SHA-256 are checked; a wrong file is removed. A model that is there already is only checked.
+//
+//     forge run model-download.fire -- <url> <file> <size> <sha256>
+//
+// The lines it writes are the progress spark shows ("Downloading... 42% (213 MB of 507 MB, 4.2 MB/s)", "Checking the SHA-256... 50%"); exit code 0
+// when the model is there and right, 1 with the reason in the last line.
+#import "http"
+#import "hash"
+#import "filesystem"
+
+class ModelDownload {
+    public static string Mb(defined int bytes) {
+        if (bytes < 10000000) {
+            defined int tenths = bytes / 100000
+            return (tenths / 10) + "." + (tenths % 10) + " MB"
+        }
+        return (bytes / 1000000) + " MB"
+    }
+
+    public static defined int Now() { return DateTime.UtcNow.Ticks / 10000 }
+
+    // Downloads into the .part (the attempts); "" when the file is there in full, else why not.
+    public static string Fetch(string url, string path, defined int size) {
+        if (IO.File.Exists(path) && IO.File.Size(path) == size) { return "" }
+        if (IO.File.Exists(path)) { IO.File.Delete(path) }
+        var part = path + ".part"
+        if (IO.File.Exists(part) && IO.File.Size(part) > 0) { print("Continuing the download at " + ModelDownload.Mb(IO.File.Size(part))) }
+        print("From " + url)
+        var d = new Http.Download(url, path)
+        d.Start()
+        defined int attempts = 0
+        defined int shown = -1
+        defined int since = ModelDownload.Now()
+        defined int sinceBytes = d.Received
+        string speed = ""
+        while (true) {
+            if (d.Error != "") {
+                if (attempts >= 3) { return d.Error }
+                attempts++
+                print("The download stopped: " + d.Error + " - again in a moment (attempt " + (attempts + 1) + " of 4; the part stays).")
+                Sleep(2000 * attempts)
+                d.Retry()
+                continue
+            }
+            if (d.Done) { break }
+            d.Step(262144)
+            defined int total = d.Total > 0 ? d.Total : size
+            defined int now = ModelDownload.Now()
+            if (now - since >= 1000) {
+                defined int per = (d.Received - sinceBytes) * 1000 / (now - since)
+                speed = per > 0 ? ", " + ModelDownload.Mb(per) + "/s" : ""
+                since = now
+                sinceBytes = d.Received
+            }
+            defined int percent = total > 0 ? d.Received * 100 / total : 0
+            if (percent != shown) {
+                shown = percent
+                print("Downloading... " + percent + "% (" + ModelDownload.Mb(d.Received) + " of " + ModelDownload.Mb(total) + speed + ")")
+            }
+        }
+        d.Close()
+        defined int got = IO.File.Exists(path) ? IO.File.Size(path) : 0
+        if (got != size) {
+            if (IO.File.Exists(path)) { IO.File.Delete(path) }
+            return "The file has " + got + " bytes, not " + size + "; it was removed."
+        }
+        return ""
+    }
+
+    // The SHA-256 of the file against the catalog's; a wrong file is removed. "" when it is right.
+    public static string Check(string path, string sha256) {
+        var hasher = new Hash.Sha256()
+        var input = IO.File.OpenRead(path)
+        defined int total = IO.File.Size(path)
+        defined int done = 0
+        defined int shown = -1
+        byte chunk[] = new byte[1048576]
+        while (true) {
+            defined int n = input.Read(chunk, 0, chunk.length)
+            if (n <= 0) { break }
+            hasher.Update(chunk, 0, n)
+            done = done + n
+            defined int percent = total > 0 ? done * 100 / total : 100
+            if (percent != shown && percent % 5 == 0) {
+                shown = percent
+                print("Checking the SHA-256... " + percent + "%")
+            }
+        }
+        input.Close()
+        string sum = hasher.FinishHex().ToLower()
+        if (sum != sha256.ToLower()) {
+            IO.File.Delete(path)
+            return "The file is not the right one (its SHA-256 is " + sum + "); it was removed."
+        }
+        print("SHA-256 " + sum + " - correct.")
+        return ""
+    }
+}
+
+var args = Environment.Args
+if (args.length < 4) {
+    print("usage: forge run model-download.fire -- <url> <file> <size> <sha256>")
+    Environment.Exit(2)
+}
+string url = args[0]
+string path = args[1]
+any size = args[2].TryToInt()
+string sha = args[3]
+if (size == undefined) {
+    print("The size '" + args[2] + "' is no number.")
+    Environment.Exit(2)
+}
+var folder = IO.Path.GetDirectoryName(path)
+if (folder != "" && !IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+string why = ""
+try { why = ModelDownload.Fetch(url, path, size!int) } catch (Exception e) { why = e.Message }
+if (why == "") {
+    try { why = ModelDownload.Check(path, sha) } catch (Exception e) { why = e.Message }
+}
+if (why != "") {
+    print(why)
+    Environment.Exit(1)
+}
+print("The model is ready: " + path)

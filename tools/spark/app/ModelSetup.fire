@@ -1,0 +1,236 @@
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // The model and the assistant in the first start (docs/ai/assistant.md; the C# spark's ModelDownload, SetupSteps.Model and AssistantNative at the
+    // start): the catalog of ai.models on the page of the assistant (ModelChoice: each model with its size, license and what it needs, the one for this
+    // machine chosen, what does not fit not to be chosen), and the two steps of the preparation after Finish - the download of the chosen model (a
+    // program of its own, Assets/model-download.txt with `forge run`: the window never waits for the network; it goes on from its .part, is checked by
+    // its SHA-256 and lands where the assistant looks: ai.models' folder, FIRE_MODELS) and the native build of the assistant (what AssistantService
+    // does at its start - the same arguments, key and files, AssistantNative; a failure says what forge said, and Continue anyway leaves the
+    // assistant in the virtual machine, as the service does).
+    class ModelSetup {
+        // The file the download program is written to before it runs (beside the connection files of spark: McpService.Folder).
+        public static string ScriptFile() { return IO.Path.Combine(McpService.Folder(), "model-download.fire") }
+
+        // The step that downloads `m` into `folder` ("": ai.models' folder).
+        public static SetupStep Download(Spark.Services.ModelInfo m, string folder = "") {
+            var s = new SetupStep("model:" + m.Id, I18n.Format("spark", "prepare.step.model", "name", m.Name, "size", m.SizeText()))
+            s.Hooks = new ModelDownloadHooks(m, folder)
+            return s
+        }
+
+        // The step that builds the assistant natively; undefined when there is nothing to build (no assistant, no forge, the virtual machine wanted,
+        // no C compiler - it runs in the VM then -, or its build is current).
+        public static SetupStep Compile(Workbench bench) {
+            if (AssistantService.WantsVm()) { return undefined }
+            var forge = bench.Services.ForgePath
+            if (forge == undefined) { return undefined }
+            var script = AssistantService.Script(forge)
+            if (script == "") { return undefined }
+            var folder = AssistantNative.Folder()
+            var look = AssistantNative.Look(bench, script, forge, folder)
+            if (look.Error != "" || look.Key == "" || look.Binary != "" || !look.Toolchain) { return undefined }
+            var s = new SetupStep("assistant", I18n.Text("spark", "prepare.step.assistant"))
+            s.Hooks = new AssistantCompileHooks(bench, script, forge, folder)
+            return s
+        }
+    }
+
+    // The download of a model as a step: the program written out, its arguments (the address, the file, the size, the SHA-256); what failed is its
+    // last line.
+    class ModelDownloadHooks : ISetupHooks {
+        string url = ""
+        string path = ""
+        defined int size = 0
+        string sha = ""
+
+        construct(Spark.Services.ModelInfo m, string folder) {
+            this.url = Spark.Services.ModelCatalog.UrlOf(m)
+            this.path = Spark.Services.ModelCatalog.PathOf(m, folder)
+            this.size = m.Size
+            this.sha = m.Sha256
+        }
+
+        public string Before(SetupStep s) {
+            var script = ModelSetup.ScriptFile()
+            var dir = IO.Path.GetDirectoryName(script)
+            if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+            IO.File.WriteAllText(script, new Resource("Assets/model-download.txt").Text())
+            s.Arguments.Clear()
+            foreach (a in ["run", script, "--", this.url, this.path, "" + this.size, this.sha]) { s.Arguments.Add("" + a) }
+            return "run"
+        }
+
+        public string After(SetupStep s, defined int code) {
+            if (code == 0 && IO.File.Exists(this.path)) { return "" }
+            return s.Last != "" ? s.Last : I18n.Format("spark", "prepare.exitCode", "code", code)
+        }
+    }
+
+    // The native build of the assistant as a step: forge build --engine native into a fresh file of assistant-native/ (AssistantNative), then in place of
+    // the binary with its key - or the failure remembered for its key and forge's messages shown.
+    class AssistantCompileHooks : ISetupHooks {
+        Workbench bench
+        string script = ""
+        string forge = ""
+        string folder = ""
+        string key = ""
+        string fresh = ""
+        List<string> lines
+
+        construct(Workbench bench, string script, string forge, string folder) {
+            this.bench = bench
+            this.script = script
+            this.forge = forge
+            this.folder = folder
+            this.lines = new List<string>()
+        }
+
+        public string Before(SetupStep s) {
+            // (looked at again: the steps before - the standard packages - may have changed the key)
+            var look = AssistantNative.Look(this.bench, this.script, this.forge, this.folder)
+            if (look.Error != "") { return look.Error }
+            if (look.Binary != "") { return "done" }
+            this.key = look.Key
+            AssistantNative.Clean(this.folder)
+            this.fresh = AssistantNative.FreshIn(this.folder)
+            s.WorkingDirectory = this.folder
+            s.Arguments.Clear()
+            foreach (a in AssistantNative.BuildArguments(this.script, this.folder, look, this.fresh)) { s.Arguments.Add(a) }
+            return "run"
+        }
+
+        public string After(SetupStep s, defined int code) {
+            if (code == 0) {
+                var why = AssistantNative.Install(this.folder, this.fresh, this.key)
+                if (why == "") {
+                    this.bench.Output(I18n.Format("spark", "assistant.built", "file", AssistantNative.BinaryIn(this.folder)))
+                    return ""
+                }
+                return I18n.Format("spark", "prepare.assistantFailed", "reason", why)
+            }
+            AssistantNative.Failed(this.folder, this.fresh, this.key)
+            var said = s.Last != "" ? s.Last : I18n.Format("spark", "prepare.exitCode", "code", code)
+            return I18n.Format("spark", "prepare.assistantFailed", "reason", said)
+        }
+    }
+
+    // The catalog on the page of the assistant (as the C# spark's wizard): a row per model - its name, size and license, below it what it is for and
+    // what it needs, "recommended" for the one for this machine, "stronger" for LFM3 when the machine is good enough, "already there", what a download
+    // that stopped left; a model this machine does not have the memory for cannot be chosen -, and "No model now" (the assistant asks when it is
+    // poked). Chosen at first: the model assistant.json names when it fits, else one that is there, else the one for this machine.
+    class ModelChoice : UI.StackPanel {
+        SparkDialog dialog
+        public List<Spark.Services.ModelInfo> Catalog
+        public Spark.Services.MachineInfo Machine
+        // the rows' buttons (the last one: no model) and the lines under them
+        public List<UI.Button> Tiles
+        public List<UI.Label> Lines
+        // the id of the chosen model ("" none)
+        public string SelectedId = ""
+        public UI.Label MachineLine
+        string folder = ""
+        defined int width = 0
+
+        construct(SparkDialog dialog, string forge, string chosen, defined int width) : base(0, 0, -1, -1, false, 4, 0) {
+            this.dialog = dialog
+            this.width = width
+            this.Catalog = Spark.Services.ModelCatalog.Load(forge)
+            this.Machine = Spark.Services.MachineInfo.Current()
+            this.Tiles = new List<UI.Button>()
+            this.Lines = new List<UI.Label>()
+            var m = this.Machine
+            var simd = I18n.Text("spark", m.Simd ? "first.assistant.simd" : "first.assistant.noSimd")
+            this.MachineLine = ModelChoice.Line(m.MemoryMB < 0 ? I18n.Format("spark", "first.assistant.machineUnknown", "cores", m.Cores, "simd", simd)
+                                                              : I18n.Format("spark", "first.assistant.machine", "memory", m.MemoryText(), "cores", m.Cores, "simd", simd))
+            this.MachineLine.ToolTip = I18n.Text("spark", "first.assistant.machine.tip")
+            this.Add(this.MachineLine)
+            if (this.Catalog.Count == 0) { this.Add(ModelChoice.Line(I18n.Text("spark", "first.assistant.noCatalog"))) }
+            var recommended = Spark.Services.ModelCatalog.Recommended(this.Catalog, m)
+            var stronger = Spark.Services.ModelCatalog.Stronger(this.Catalog, m)
+            foreach (x in this.Catalog) {
+                Spark.Services.ModelInfo info = x
+                var fits = Spark.Services.ModelCatalog.Fits(info, m)
+                var tile = SparkDialog.Tile(I18n.Format("spark", "first.assistant.row", "name", info.Name, "size", info.SizeText(), "license", ModelChoice.ShortLicense(info.License)), "Robot", width, 32, -1, -1)
+                tile.ContentAlign = UI.HAlign.Start
+                tile.FontSize = 14
+                tile.IconSize = 18
+                tile.Enabled = fits
+                tile.ToolTip = I18n.Format("spark", "first.assistant.row.tip", "description", info.Description, "license", info.License, "url", Spark.Services.ModelCatalog.UrlOf(info), "folder", Spark.Services.ModelCatalog.Folder())
+                string id = info.Id
+                tile.OnClick = func () on this => { this.Select((taking id)) }
+                this.Add(tile)
+                this.Tiles.Add(tile)
+                var marks = new List<string>()
+                if (recommended != undefined && recommended.Id == info.Id) { marks.Add(I18n.Text("spark", "first.assistant.recommended")) }
+                if (stronger != undefined && stronger.Id == info.Id && (recommended == undefined || recommended.Id != info.Id)) { marks.Add(I18n.Text("spark", "first.assistant.strongerMark")) }
+                if (Spark.Services.ModelCatalog.Installed(info)) { marks.Add(I18n.Text("spark", "first.assistant.installed")) }
+                else {
+                    var part = Spark.Services.ModelCatalog.PartBytes(info)
+                    if (part > 0) { marks.Add(I18n.Format("spark", "first.assistant.partial", "size", Spark.Services.ModelCatalog.SizeText(part))) }
+                }
+                if (fits) { marks.Add(I18n.Format("spark", "first.assistant.needs", "min", info.MemoryNeeds(), "good", info.MemoryGood())) }
+                else { marks.Add(I18n.Format("spark", "first.assistant.tooBig", "memory", info.MemoryNeeds())) }
+                var line = ModelChoice.Line(" · ".Join(marks) + " - " + info.Description)
+                line.Margin = new UI.Thickness(34, 0, 0, 6)
+                this.Add(line)
+                this.Lines.Add(line)
+            }
+            var none = SparkDialog.Tile(I18n.Text("spark", "first.assistant.none"), "Close", width, 32, -1, -1)
+            none.ContentAlign = UI.HAlign.Start
+            none.FontSize = 14
+            none.IconSize = 18
+            none.ToolTip = I18n.Text("spark", "first.assistant.none.tip")
+            none.OnClick = func () on this => { this.Select("") }
+            this.Add(none)
+            this.Tiles.Add(none)
+            // chosen at first: what assistant.json names (when it fits), a model that is there, the one for this machine
+            string first = ""
+            var named = Spark.Services.ModelCatalog.Find(this.Catalog, chosen)
+            if (chosen != "" && named != undefined && Spark.Services.ModelCatalog.Fits(named, m)) { first = named.Id }
+            if (first == "") {
+                foreach (x in this.Catalog) {
+                    Spark.Services.ModelInfo info = x
+                    if (first == "" && Spark.Services.ModelCatalog.Installed(info) && Spark.Services.ModelCatalog.Fits(info, m)) { first = info.Id }
+                }
+            }
+            if (first == "" && recommended != undefined) { first = recommended.Id }
+            this.Select(first)
+        }
+
+        // A dim line that breaks.
+        static UI.Label Line(string text) {
+            var l = new UI.Label(text)
+            l.WordWrap = true
+            l.FontSize = 12
+            l.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            return l
+        }
+
+        // "LFM Open License v1.0" of "LFM Open License v1.0 (free for companies below ...)".
+        static string ShortLicense(string license) {
+            var at = license.IndexOf(" (")
+            return at > 0 ? license.Substring(0, at) : license
+        }
+
+        // Chooses a model by its id ("" none); one that does not fit this machine (or is not in the catalog) is not chosen.
+        public undefined Select(string id) {
+            if (id != "") {
+                var m = Spark.Services.ModelCatalog.Find(this.Catalog, id)
+                if (m == undefined || !Spark.Services.ModelCatalog.Fits(m, this.Machine)) { return }
+            }
+            this.SelectedId = id
+            for (var j = 0; j < this.Tiles.Count; j = j + 1) {
+                var chosen = j < this.Catalog.Count ? this.Catalog[j].Id == id : id == ""
+                SparkDialog.Paint(this.Tiles[j], this.dialog.TileBack(chosen), chosen ? 0xFFFFFF : -1)
+            }
+            this.Invalidate()
+        }
+
+        // The chosen model (undefined: none).
+        public Spark.Services.ModelInfo Selected { get { return this.SelectedId == "" ? undefined : Spark.Services.ModelCatalog.Find(this.Catalog, this.SelectedId) } }
+    }
+}

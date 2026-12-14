@@ -205,6 +205,49 @@ namespace SparkApp {
             return ""
         }
 
+        // The file a build writes first (build-<pid>): it takes the binary's place only when the build worked.
+        public static string FreshIn(string folder) { return IO.Path.Combine(folder, "build-" + Process.CurrentId + (Environment.Platform == "windows" ? ".exe" : "")) }
+
+        // The folder made, what a build left that did not end (spark ended meanwhile) removed.
+        public static undefined Clean(string folder) {
+            try { if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) } } catch (Exception e) { }
+            try { foreach (f in IO.Directory.GetFiles(folder, "build-*")) { try { IO.File.Delete("" + f) } catch (Exception e) { } } } catch (Exception e) { }
+        }
+
+        // The arguments of the build of `script` into `fresh` (forge build --engine native; the configuration of its toolchain written beside it).
+        public static List<string> BuildArguments(string script, string folder, AssistantLook look, string fresh) {
+            var args = new List<string>(["build", script, "--engine", "native", "-o", fresh])
+            if (look.Config != "") {
+                try {
+                    IO.File.WriteAllText(AssistantNative.ConfigIn(folder), look.Config)
+                    foreach (a in ["--config", AssistantNative.ConfigIn(folder), "--toolchain", AssistantNative.ToolchainName]) { args.Add(a) }
+                } catch (Exception e) { }
+            }
+            return args
+        }
+
+        // The build into `fresh` worked: the binary in its place, its key beside it, a failure of before forgotten; "" - or why it could not be put
+        // there (a binary that still runs - another spark's assistant on Windows - keeps the old one).
+        public static string Install(string folder, string fresh, string key) {
+            string why = ""
+            if (!IO.File.Exists(fresh)) { why = "forge wrote no program." }
+            else {
+                try {
+                    IO.File.Move(fresh, AssistantNative.BinaryIn(folder), true)
+                    AssistantNative.Remember(AssistantNative.StampIn(folder), key)
+                    try { IO.File.Delete(AssistantNative.FailedIn(folder)) } catch (Exception e) { }
+                } catch (Exception e) { why = e.Message }
+            }
+            try { if (IO.File.Exists(fresh)) { IO.File.Delete(fresh) } } catch (Exception e) { }
+            return why
+        }
+
+        // The build of `key` failed: remembered (not tried again for the same key), what it wrote removed.
+        public static undefined Failed(string folder, string fresh, string key) {
+            AssistantNative.Remember(AssistantNative.FailedIn(folder), key)
+            try { if (IO.File.Exists(fresh)) { IO.File.Delete(fresh) } } catch (Exception e) { }
+        }
+
         // Looks for the native build of `script` in `folder` (reads the sources: a moment at the start of the assistant).
         public static AssistantLook Look(Workbench bench, string script, string forge, string folder) {
             var r = new AssistantLook()
@@ -541,17 +584,9 @@ namespace SparkApp {
         // Builds the assistant natively (a job of this spark, at a low priority for the editor: forge build --engine native into a fresh file, then in place
         // of the binary, the key beside it); with `startAfter` it starts natively as soon as the build is done - in the VM only when the build failed.
         undefined BuildNatively(string forge, string script, string folder, AssistantLook look, bool startAfter) {
-            try { if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) } } catch (Exception e) { }
-            // (what a build left that did not end - spark ended meanwhile)
-            try { foreach (f in IO.Directory.GetFiles(folder, "build-*")) { try { IO.File.Delete("" + f) } catch (Exception e) { } } } catch (Exception e) { }
-            this.buildFresh = IO.Path.Combine(folder, "build-" + Process.CurrentId + (Environment.Platform == "windows" ? ".exe" : ""))
-            var args = new List<string>(["build", script, "--engine", "native", "-o", this.buildFresh])
-            if (look.Config != "") {
-                try {
-                    IO.File.WriteAllText(AssistantNative.ConfigIn(folder), look.Config)
-                    foreach (a in ["--config", AssistantNative.ConfigIn(folder), "--toolchain", AssistantNative.ToolchainName]) { args.Add(a) }
-                } catch (Exception e) { }
-            }
+            AssistantNative.Clean(folder)
+            this.buildFresh = AssistantNative.FreshIn(folder)
+            var args = AssistantNative.BuildArguments(script, folder, look, this.buildFresh)
             var j = new Spark.Services.Job(forge, args)
             j.WorkingDirectory = folder
             j.MergeError = true
@@ -590,19 +625,14 @@ namespace SparkApp {
             var wanted = this.startAfterBuild && this.IsOn && !this.IsRunning
             string binary = ""
             if (ok && IO.File.Exists(this.buildFresh)) {
-                try {
-                    // (a binary that still runs - another spark's assistant on Windows - keeps the old one: the move fails, the VM runs this time)
-                    IO.File.Move(this.buildFresh, AssistantNative.BinaryIn(folder), true)
-                    AssistantNative.Remember(IO.Path.Combine(folder, "assistant.key"), this.buildKey)
-                    try { IO.File.Delete(IO.Path.Combine(folder, "assistant.failed")) } catch (Exception e) { }
-                    binary = AssistantNative.BinaryIn(folder)
-                } catch (Exception e) { why = e.Message }
+                // (a binary that still runs - another spark's assistant on Windows - keeps the old one: the move fails, the VM runs this time)
+                why = AssistantNative.Install(folder, this.buildFresh, this.buildKey)
+                if (why == "") { binary = AssistantNative.BinaryIn(folder) }
             } else {
-                AssistantNative.Remember(IO.Path.Combine(folder, "assistant.failed"), this.buildKey)
+                AssistantNative.Failed(folder, this.buildFresh, this.buildKey)
                 if (why == "") { why = "\n".Join(this.buildLines).Trim() }
                 if (why == "") { why = "forge ended with exit code " + this.buildCode + "." }
             }
-            try { if (IO.File.Exists(this.buildFresh)) { IO.File.Delete(this.buildFresh) } } catch (Exception e) { }
             if (binary != "") {
                 this.bench.Output(I18n.Format("spark", "assistant.built", "file", binary))
                 if (wanted && this.Launch(binary, new List<string>(), true)) { this.bench.Status(I18n.Text("spark", "assistant.builtStarted")) }
