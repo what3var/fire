@@ -29,6 +29,9 @@ namespace Spark {
         string Position()
         // go to a place (line and column from 1): a diagnostic, a definition, a breakpoint
         undefined GoTo(defined int line, defined int column)
+        // (1.7) go to a place named by text, the `location` of IEditorHost.OpenAt (the Markdown editor: the anchor of a heading, "section-3"): true when
+        // the editor has the place and shows it now, false when it has no such place or no named places at all (EditorBase)
+        bool Reveal(string location)
         // the tab closes: let go of what the editor holds outside its objects (threads, watches)
         undefined Dispose()
     }
@@ -84,6 +87,11 @@ namespace Spark {
         // document, a file added, removed or renamed in the project (a new plan of the Solution Explorer), a project file changed, a package installed or removed. An editor
         // that keeps something derived from the files (the designer's list of classes that failed to run) compares it with the number it saw and starts anew when it differs.
         defined int ProjectChanges { get; }
+        // (1.7) Open a file in its editor (or bring its open tab forward) and hand that editor a place to show: IEditor.Reveal(location) of the editor of the
+        // file, the one just made or the one already open. The way to a place in another document - an extension keeps no list of editors of its own
+        // ("" location: like Open). True when the file is open and the editor showed the place; false when it could not be opened, or its editor does
+        // not know the place (the file is open all the same, where it was).
+        bool OpenAt(string path, string location)
     }
 
     // The settings of one extension: values by key, written as JSON into spark's settings. The description declares them (type, default, title, page);
@@ -126,6 +134,7 @@ namespace Spark {
         public string SelectedText() { return "" }
         public string Position() { return "" }
         public undefined GoTo(defined int line, defined int column) { }
+        public bool Reveal(string location) { return false }
         public undefined Dispose() { }
     }
 }

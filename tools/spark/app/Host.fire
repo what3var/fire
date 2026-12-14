@@ -34,6 +34,8 @@ namespace SparkApp {
         public undefined SuggestSave(Spark.IDocument doc, string extension, string hint) { this.Bench.SuggestSave(doc, extension, hint) }
         // (1.6)
         public defined int ProjectChanges { get { return this.Bench.ProjectChanges } }
+        // (1.7)
+        public bool OpenAt(string path, string location) { return this.Bench.OpenAt(path, location) }
         // whose question it is (the extension of the active editor), for the Output when its answer throws
         string Source() {
             var a = this.Bench.ActiveDocument
