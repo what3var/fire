@@ -367,3 +367,6 @@ MigrationBackup/
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
 .claude/worktrees/
+
+# pictures a failed picture test writes next to its reference
+*.actual.png
