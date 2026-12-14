@@ -14,10 +14,10 @@ class RadioHits {
 }
 
 class MenuRadioTests {
-    static UI.MenuItem Radio(RadioHits hits, string name, bool on) {
+    static UI.MenuItem Radio(RadioHits hits, string name, bool chosen) {
         var row = new UI.MenuItem(name, func () on hits => { this.Add(taking name) })
         row.Radio = true
-        row.IsChecked = on
+        row.IsChecked = chosen
         return row
     }
 
