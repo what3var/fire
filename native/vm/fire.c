@@ -693,7 +693,7 @@ static void vmEndWithParent(void) {
     if (getppid() != g_vmParentPid) _exit(143);   /* (it ended between the look above and prctl) */
 }
 #else
-static void vmEndWithParent(void) { }   /* (Windows: spark puts its children into a job object that kills them with it) */
+static void vmEndWithParent(void) { }   /* (elsewhere the lifeline FIRE_OWNER_PID ends fire with its owner: native/base/fire_lifeline.h) */
 #endif
 
 #if defined(_WIN32)
@@ -721,6 +721,7 @@ static char** vmWinArgv(int* argc, const char* self) {
 /* `fire exec`: another program in this console, with a pause at its end and a side channel for the IDE (spark's Run and Debug of a console program) */
 #include "vm_exec.c"
 
+#include "../base/fire_lifeline.h"
 int main(int argc, char** argv) {
     char self[4096], why[300];
     bool stats = false;
@@ -729,6 +730,8 @@ int main(int argc, char** argv) {
     uint32_t nentries;
     int packed;
     vmEndWithParent();
+    fireLifelineStart();   /* (FIRE_OWNER_PID: this VM ends with the program that owns it - spark -, also when that one is killed; native/base/fire_lifeline.h) */
+    fireReportSelf();      /* (FIRE_PROCESS_REPORT: the owner can end this VM by its pid - the one forge started too) */
     { const char* policy = getenv("FIRE_SANDBOX"); char why[300]; if (policy != NULL && *policy && !fireSandboxSet(policy, why, sizeof why)) { fprintf(stderr, "fire: FIRE_SANDBOX: %s\n", why); return 2; } }
     fire_guardInit();   /* (the stack limit of the main thread, the memory reserve, the crash handler - fire_rt.h "The guards") */
     /* FIRE_STDOUT_LINES=1: stdout is written line by line also into a pipe (spark's Output panel shows a running program's lines as they come; the C runtime
