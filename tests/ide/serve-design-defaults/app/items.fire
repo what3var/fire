@@ -1,0 +1,30 @@
+#import "filesystem"
+// classes of the project whose defaults the designer reads from a fresh instance: Boxy's constructor changes what its initializer says, Leaky throws in the
+// sandbox (its [Default] stays the default of the designer), Later is [RuntimeOnly] (not made: its [Default] too)
+namespace App {
+    [Markup]
+    class Boxy : UI.Canvas {
+        public defined int Size = 1
+        [Default 4]
+        public defined int Level = 2
+        public UI.Dock Side = UI.Dock.Left
+        construct() : base(0, 0, 40, 30) {
+            this.Size = 5
+            this.Side = UI.Dock.Bottom
+            this.Background = new SolidBrush(UI.Color.Rgb(18, 52, 86))
+        }
+    }
+    [Markup]
+    class Leaky : UI.Label {
+        [Default 7]
+        public defined int Level = 3
+        construct() : base("leaky") { IO.File.WriteAllText("sandbox-leak.txt", "x") }
+    }
+    [Markup]
+    [RuntimeOnly]
+    class Later : UI.Label {
+        [Default 8]
+        public defined int Level = 1
+        construct() : base("later") { }
+    }
+}

@@ -66764,9 +66764,97 @@ static const char* fmUiGenerate(FcCtx* c, FmDocument* document, const char* sour
 /* FireUiGenerator.Generate */
 static const char* fmUiGenerateScript(FcCtx* c, FmDocument* document, const char* sourceName) { return fmUiGenerate(c, document, sourceName, false); }
 
-/* GeneratePreview: a script that only draws the interface, for the design view of the editor */
-static FC_LATER const char* fmUiGeneratePreview(FcCtx* c, FmDocument* document, const char* sourceName, FcList* previewLines) {
-    return fcFmt(c, "%s\nvar fxP = new FxPreview()\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\nfxP.Window.Cycle()\n", fmUiGenerateLines(c, document, sourceName, true, previewLines));
+/* The defaults of the designer (docs/ui/markup.md "Defaults for the designer"): after the picture, the script makes a fresh instance of each element class of the document
+ * that runs in the design view (not a placeholder, not [RuntimeOnly]) with the constructor the markup uses, reads the properties the Properties panel edits by reflection and
+ * prints them as markup text: `@default <tag>|<attribute>|<value>` (a value it cannot read or write as text - undefined, a member without a getter, a brush that is no
+ * colour - is left out), then `@defaults <tag>`, or `@defaults <tag>|<message>` when the class threw. `known` are the tags whose defaults the host has already (NULL: no
+ * defaults at all - the script is the plain preview). */
+static const char* fmDefaultsKind(const FmPropDef* p) {
+    if (p->method) return NULL;
+    switch (p->kind) {
+        case PK_Int: case PK_Number: return "Plain";
+        case PK_Bool: return "Bool";
+        case PK_Text: return "Text";
+        case PK_Color: return "Color";
+        case PK_Orientation: return "Orientation";
+        case PK_Enum: return "Plain";
+        default: return NULL;
+    }
+}
+static const char* fmDefaultsCode(FcCtx* c, FmDocument* document, FcList* known) {
+    FcList* lists[3];
+    FcList* done = fcListNew(c);
+    FcBuf b = {0};
+    int l, i, k, n = 0;
+    if (!known) return "";
+    lists[0] = fmAllElements(c, document);
+    lists[1] = fmTemplateElements(c, document);
+    lists[2] = fmDataTemplateElements(c, document);
+    fcBufStr(&b, "class FxDefaults {\n"
+                 "    static any Get(any o, string field) {\n"
+                 "        try { return Reflect.Get(o, field) } catch (Exception e) { return undefined }\n"
+                 "    }\n"
+                 "    static undefined Say(string tag, string name, string text) { print(\"@default \" + tag + \"|\" + name + \"|\" + text) }\n"
+                 "    public static undefined Plain(string tag, any o, string name, string field) {\n"
+                 "        any v = FxDefaults.Get(o, field)\n"
+                 "        if (v != undefined) { FxDefaults.Say(tag, name, \"\" + v) }\n"
+                 "    }\n"
+                 "    public static undefined Bool(string tag, any o, string name, string field) {\n"
+                 "        any v = FxDefaults.Get(o, field)\n"
+                 "        if (v == true) { FxDefaults.Say(tag, name, \"true\") } else if (v == false) { FxDefaults.Say(tag, name, \"false\") }\n"
+                 "    }\n"
+                 "    public static undefined Orientation(string tag, any o, string name, string field) {\n"
+                 "        any v = FxDefaults.Get(o, field)\n"
+                 "        if (v == true) { FxDefaults.Say(tag, name, \"Horizontal\") } else if (v == false) { FxDefaults.Say(tag, name, \"Vertical\") }\n"
+                 "    }\n"
+                 "    public static undefined Text(string tag, any o, string name, string field) {\n"
+                 "        any v = FxDefaults.Get(o, field)\n"
+                 "        if (v is of string s) { if (!s.Contains(\"\\n\") && !s.Contains(\"\\r\")) { FxDefaults.Say(tag, name, s) } }\n"
+                 "    }\n"
+                 "    public static undefined Color(string tag, any o, string name, string field) {\n"
+                 "        any v = FxDefaults.Get(o, field)\n"
+                 "        if (v is of SolidBrush b) {\n"
+                 "            defined int n = b.Color\n"
+                 "            if (((n >> 24) & 255) != 255) { return }\n"
+                 "            defined int rgb = (n & 255) * 65536 + (n & 65280) + ((n >> 16) & 255)\n"
+                 "            var digits = \"0123456789ABCDEF\"\n"
+                 "            var t = \"#\"\n"
+                 "            for (var i = 5; i >= 0; i = i - 1) { t = t + digits.Substring((rgb >> (i * 4)) & 15, 1) }\n"
+                 "            FxDefaults.Say(tag, name, t)\n"
+                 "        }\n"
+                 "    }\n"
+                 "}\n");
+    for (l = 0; l < 3; l++)
+        for (i = 0; i < lists[l]->count; i++) {
+            const FmElement* e = (const FmElement*)lists[l]->items[i];
+            const FmElementDef* def = fmElDef(c, e);
+            const char* tag;
+            if (!def || !def->cls || !def->cls[0] || !def->create || !def->create[0] || strchr(def->create, '{')) continue;
+            if (def->custom ? !fmReal(def) : def->runtimeOnly) continue;
+            if (fcListHasStr(done, def->tag) || fcListHasStr(known, def->tag)) continue;
+            fcListAdd(c, done, (void*)def->tag);
+            tag = fmUiQuote(c, def->tag);
+            fcBufStr(&b, "try {\n");
+            /* (a class of the project that never returns here is named like one of the picture: `@cur`) */
+            if (def->custom) fcBufFmt(&b, "    print(\"@cur \" + %s)\n", fmUiQuote(c, def->cls));
+            fcBufFmt(&b, "    any fxD%d = %s\n", n, def->create);
+            for (k = 0; k < def->properties->count; k++) {
+                const FmPropDef* p = (const FmPropDef*)def->properties->items[k];
+                const char* how = fmDefaultsKind(p);
+                if (how) fcBufFmt(&b, "    FxDefaults.%s(%s, fxD%d, %s, %s)\n", how, tag, n, fmUiQuote(c, p->name), fmUiQuote(c, fmFieldName(p)));
+            }
+            fcBufFmt(&b, "    print(\"@defaults \" + %s)\n", tag);
+            fcBufFmt(&b, "} catch (Exception fxDE%d) {\n    print(\"@defaults \" + %s + \"|\" + fxDE%d.Message.Replace(\"\\n\", \" \"))\n}\n", n, tag, n);
+            n++;
+        }
+    if (n == 0) { fcBufFree(&b); return ""; }
+    return fcBufDone(c, &b);
+}
+
+/* GeneratePreview: a script that only draws the interface, for the design view of the editor; `known` (NULL: none) as in fmDefaultsCode */
+static FC_LATER const char* fmUiGeneratePreview(FcCtx* c, FmDocument* document, const char* sourceName, FcList* previewLines, FcList* known) {
+    const char* text = fmUiGenerateLines(c, document, sourceName, true, previewLines);
+    return fcFmt(c, "%s\nvar fxP = new FxPreview()\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\nfxP.Window.Cycle()\n%s", text, fmDefaultsCode(c, document, known));
 }
 
 /* The sandbox policy the design view of a document runs with: `design` and the categories that the classes of its elements ask for with [DesignAllow] (docs/spec/SANDBOX.md) */
@@ -66796,15 +66884,18 @@ static FC_LATER const char* fmPreviewSandbox(FcCtx* c, FmDocument* document) {
 /* GeneratePreview with the classes of the project (docs/spec/SANDBOX.md): `includes` are the files of the project that hold only declarations (NULL: none - the placeholders
  * of the plain preview), `skip` the classes that failed before, in pairs with the reason. The script sets UI.Design.Active, builds the preview, and when that throws it prints
  * `@fail <class>|<message>` and ends with the code 3: the host asks again with that class in `skip`. The script says `@start` when it begins to run (after the compile and the
- * start of the VM: the host's time limit counts from there) and `@cur <class>` before it makes each class of the project (a class that never returns is the last one named). */
-static FC_LATER const char* fmUiGeneratePreviewReal(FcCtx* c, FmDocument* document, const char* sourceName, FcList* previewLines, FcList* includes, FcList* skip) {
+ * start of the VM: the host's time limit counts from there) and `@cur <class>` before it makes each class of the project (a class that never returns is the last one named).
+ * `known`: the defaults of the designer, as in fmDefaultsCode (they come after the picture). */
+static FC_LATER const char* fmUiGeneratePreviewReal(FcCtx* c, FmDocument* document, const char* sourceName, FcList* previewLines, FcList* includes, FcList* skip, FcList* known) {
     const char* text;
+    const char* defaults = "";
     FcList* oldIncludes = fmPreviewIncludes;
     FcList* oldSkip = fmPreviewSkip;
     fmPreviewIncludes = includes;
     fmPreviewSkip = skip;
     FC_TRY(c) {
         text = fmUiGenerateLines(c, document, sourceName, true, previewLines);
+        defaults = fmDefaultsCode(c, document, known);
     } FC_CATCH(c) {
         fmPreviewIncludes = oldIncludes;
         fmPreviewSkip = oldSkip;
@@ -66812,7 +66903,7 @@ static FC_LATER const char* fmUiGeneratePreviewReal(FcCtx* c, FmDocument* docume
     } FC_END_TRY;
     fmPreviewIncludes = oldIncludes;
     fmPreviewSkip = oldSkip;
-    return fcFmt(c, "%s\nprint(\"@start\")\nUI.Design.Active = true\nFxPreview fxP\ntry {\n    fxP = new FxPreview()\n} catch (Exception fxE) {\n    print(\"@fail \" + FxPreview.Current + \"|\" + fxE.Message.Replace(\"\\n\", \" \"))\n    terminate(3)\n}\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\nfxP.Window.Cycle()\n", text);
+    return fcFmt(c, "%s\nprint(\"@start\")\nUI.Design.Active = true\nFxPreview fxP\ntry {\n    fxP = new FxPreview()\n} catch (Exception fxE) {\n    print(\"@fail \" + FxPreview.Current + \"|\" + fxE.Message.Replace(\"\\n\", \" \"))\n    terminate(3)\n}\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\nfxP.Window.Cycle()\n%s", text, defaults);
 }
 /* ---- (native/forge/fireuigenerator.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/markupbind.c ---- */
@@ -100276,7 +100367,9 @@ static FcList* smTElements(FcCtx* t, const uint16_t* s, int n) {
  *  "problems":[{"line","column","code","message"}] (column and code: of the problems of Bind), "preview": the script | null, "previewLines":[the line of the element of each `@N` the script prints],
  *  "previewSandbox": the policy the script is to run with (`fire --sandbox`, FIRE_SANDBOX: "design" and the categories the classes of the elements ask for with [DesignAllow]) | null}
  * `real` (with preview): the classes of the project run in the script - the files of the project that only declare are included, the script sets UI.Design.Active; a class that
- * throws ends it with `@fail <class>|<message>` and exit code 3, `skip` {class: reason} asks again with those as placeholders (docs/spec/SANDBOX.md) */
+ * throws ends it with `@fail <class>|<message>` and exit code 3, `skip` {class: reason} asks again with those as placeholders (docs/spec/SANDBOX.md).
+ * `defaults` [element] (with preview): after the picture the script makes a fresh instance of each element class it runs that is not among these and prints its values
+ * (`@default <element>|<attribute>|<value>`, then `@defaults <element>` or `@defaults <element>|<message>`: fmDefaultsCode) - the defaults of the Properties panel */
 static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     FcCtx t;
     const char* path = params ? svJStr(params, "path") : NULL;
@@ -100320,6 +100413,17 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
                 if (width >= 1 && width <= 16384) shown->width = (int)width;
                 if (height >= 1 && height <= 16384) shown->height = (int)height;
                 FcJson* real = params ? fcJsonGet(params, "real") : NULL;
+                /* `defaults` [tags]: the script also reads the defaults of the designer, of the elements that are not among these (fmDefaultsCode) */
+                FcJson* given = params ? fcJsonGet(params, "defaults") : NULL;
+                FcList* known = NULL;
+                if (given && given->kind == FJ_ARR) {
+                    int q;
+                    known = fcListNew(&t);
+                    for (q = 0; q < given->items->count; q++) {
+                        FcJson* x = (FcJson*)given->items->items[q];
+                        if (x && x->kind == FJ_STR && x->s) fcListAdd(&t, known, (void*)x->s);
+                    }
+                }
                 if (real && real->kind == FJ_BOOL && real->b) {
                     /* the classes of the project run in the preview (docs/spec/SANDBOX.md): `skip` {class: reason} are those that failed before */
                     FcJson* skip = fcJsonGet(params, "skip");
@@ -100330,8 +100434,8 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
                         fcListAdd(&t, pairs, (void*)skip->keys->items[q]);
                         fcListAdd(&t, pairs, (void*)(reason && reason->kind == FJ_STR && reason->s ? reason->s : ""));
                     }
-                    script = fmUiGeneratePreviewReal(&t, shown, path, lines, svPreviewIncludes(&t, S, svMarkupProjectOf(S, path, params), path), pairs);
-                } else script = fmUiGeneratePreview(&t, shown, path, lines);
+                    script = fmUiGeneratePreviewReal(&t, shown, path, lines, svPreviewIncludes(&t, S, svMarkupProjectOf(S, path, params), path), pairs, known);
+                } else script = fmUiGeneratePreview(&t, shown, path, lines, known);
                 sandbox = fmPreviewSandbox(&t, shown);
             }
         }
@@ -100415,10 +100519,11 @@ static void smAttrKind(FcBuf* b, const FmPropDef* p, bool event) {
     }
 }
 
-/* `markupAttributes`: tag, ancestors? (the tags around it, outermost first). Result {"known","attributes":[{"name","kind","choices"?,"detail"?,"category","default"?}]}:
+/* `markupAttributes`: tag, ancestors? (the tags around it, outermost first). Result {"known","attributes":[{"name","kind","choices"?,"detail"?,"category","default"?}],"element"?}:
  * what the schema has for the element (MarkupCompletion.AttributesFor), with the editor of each value - the properties of spark's designer.
  * category: "" (its own), "layout" (Grid.Row, DockPanel.Dock: the container's), "events"; default: the value while the attribute is not given, as markup
- * text (the [Default v] of the member: `Anchor` "Top, Left"). `known` false: no element of the markup. */
+ * text (the [Default v] of the member: `Anchor` "Top, Left"; the designer prefers the value of a fresh instance, `@default` of markupModel). `element`: the name of the
+ * element the `@default` lines of markupModel's script give for the tag (a class of the project: its qualified name). `known` false: no element of the markup. */
 static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     SmCtx m;
     const char* tag = params ? svJStr(params, "tag") : NULL;
@@ -100489,7 +100594,10 @@ static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc)
         if (p && p->shown) { fcBufStr(b, ",\"default\":"); svJsonEsc(b, p->shown); }
         fcBufChar(b, '}');
     }
-    fcBufStr(b, "]}");
+    fcBufChar(b, ']');
+    /* (the element the `@default` lines of the preview are of: fmDefaultsCode) */
+    if (def && def->tag) { fcBufStr(b, ",\"element\":"); svJsonEsc(b, def->tag); }
+    fcBufChar(b, '}');
     if (locked) svMarkupLeave(held);
     if (haveKeep) fcU16Free(&keep);
 }

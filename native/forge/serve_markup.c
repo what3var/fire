@@ -679,7 +679,9 @@ static FcList* smTElements(FcCtx* t, const uint16_t* s, int n) {
  *  "problems":[{"line","column","code","message"}] (column and code: of the problems of Bind), "preview": the script | null, "previewLines":[the line of the element of each `@N` the script prints],
  *  "previewSandbox": the policy the script is to run with (`fire --sandbox`, FIRE_SANDBOX: "design" and the categories the classes of the elements ask for with [DesignAllow]) | null}
  * `real` (with preview): the classes of the project run in the script - the files of the project that only declare are included, the script sets UI.Design.Active; a class that
- * throws ends it with `@fail <class>|<message>` and exit code 3, `skip` {class: reason} asks again with those as placeholders (docs/spec/SANDBOX.md) */
+ * throws ends it with `@fail <class>|<message>` and exit code 3, `skip` {class: reason} asks again with those as placeholders (docs/spec/SANDBOX.md).
+ * `defaults` [element] (with preview): after the picture the script makes a fresh instance of each element class it runs that is not among these and prints its values
+ * (`@default <element>|<attribute>|<value>`, then `@defaults <element>` or `@defaults <element>|<message>`: fmDefaultsCode) - the defaults of the Properties panel */
 static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     FcCtx t;
     const char* path = params ? svJStr(params, "path") : NULL;
@@ -723,6 +725,17 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
                 if (width >= 1 && width <= 16384) shown->width = (int)width;
                 if (height >= 1 && height <= 16384) shown->height = (int)height;
                 FcJson* real = params ? fcJsonGet(params, "real") : NULL;
+                /* `defaults` [tags]: the script also reads the defaults of the designer, of the elements that are not among these (fmDefaultsCode) */
+                FcJson* given = params ? fcJsonGet(params, "defaults") : NULL;
+                FcList* known = NULL;
+                if (given && given->kind == FJ_ARR) {
+                    int q;
+                    known = fcListNew(&t);
+                    for (q = 0; q < given->items->count; q++) {
+                        FcJson* x = (FcJson*)given->items->items[q];
+                        if (x && x->kind == FJ_STR && x->s) fcListAdd(&t, known, (void*)x->s);
+                    }
+                }
                 if (real && real->kind == FJ_BOOL && real->b) {
                     /* the classes of the project run in the preview (docs/spec/SANDBOX.md): `skip` {class: reason} are those that failed before */
                     FcJson* skip = fcJsonGet(params, "skip");
@@ -733,8 +746,8 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
                         fcListAdd(&t, pairs, (void*)skip->keys->items[q]);
                         fcListAdd(&t, pairs, (void*)(reason && reason->kind == FJ_STR && reason->s ? reason->s : ""));
                     }
-                    script = fmUiGeneratePreviewReal(&t, shown, path, lines, svPreviewIncludes(&t, S, svMarkupProjectOf(S, path, params), path), pairs);
-                } else script = fmUiGeneratePreview(&t, shown, path, lines);
+                    script = fmUiGeneratePreviewReal(&t, shown, path, lines, svPreviewIncludes(&t, S, svMarkupProjectOf(S, path, params), path), pairs, known);
+                } else script = fmUiGeneratePreview(&t, shown, path, lines, known);
                 sandbox = fmPreviewSandbox(&t, shown);
             }
         }
@@ -818,10 +831,11 @@ static void smAttrKind(FcBuf* b, const FmPropDef* p, bool event) {
     }
 }
 
-/* `markupAttributes`: tag, ancestors? (the tags around it, outermost first). Result {"known","attributes":[{"name","kind","choices"?,"detail"?,"category","default"?}]}:
+/* `markupAttributes`: tag, ancestors? (the tags around it, outermost first). Result {"known","attributes":[{"name","kind","choices"?,"detail"?,"category","default"?}],"element"?}:
  * what the schema has for the element (MarkupCompletion.AttributesFor), with the editor of each value - the properties of spark's designer.
  * category: "" (its own), "layout" (Grid.Row, DockPanel.Dock: the container's), "events"; default: the value while the attribute is not given, as markup
- * text (the [Default v] of the member: `Anchor` "Top, Left"). `known` false: no element of the markup. */
+ * text (the [Default v] of the member: `Anchor` "Top, Left"; the designer prefers the value of a fresh instance, `@default` of markupModel). `element`: the name of the
+ * element the `@default` lines of markupModel's script give for the tag (a class of the project: its qualified name). `known` false: no element of the markup. */
 static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     SmCtx m;
     const char* tag = params ? svJStr(params, "tag") : NULL;
@@ -892,7 +906,10 @@ static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc)
         if (p && p->shown) { fcBufStr(b, ",\"default\":"); svJsonEsc(b, p->shown); }
         fcBufChar(b, '}');
     }
-    fcBufStr(b, "]}");
+    fcBufChar(b, ']');
+    /* (the element the `@default` lines of the preview are of: fmDefaultsCode) */
+    if (def && def->tag) { fcBufStr(b, ",\"element\":"); svJsonEsc(b, def->tag); }
+    fcBufChar(b, '}');
     if (locked) svMarkupLeave(held);
     if (haveKeep) fcU16Free(&keep);
 }
