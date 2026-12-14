@@ -133,4 +133,130 @@ class HelpMenuTests {
         }
         I18n.Culture = "en"
     }
+
+    // The text of a page with `count` sections of a few lines each (the headings "Section 1" ... and two "Repeat" at the end).
+    static string LongPage(int count) {
+        var sb = new StringBuilder()
+        sb.Append("# Long page\n\n")
+        for (var i = 1; i <= count; i = i + 1) {
+            sb.Append("## Section " + i + "\n\nSome text of the section " + i + ", a line of it.\n\nAnd a second paragraph of the section " + i + ".\n\n")
+        }
+        sb.Append("## Repeat\n\nfirst\n\n## Repeat\n\nsecond\n\n")
+        return sb.ToString()
+    }
+
+    // Where the preview stands: the offset it scrolled to, and the offset the heading with the anchor asks for (the end of the page when it is below).
+    static undefined AssertAt(SparkMarkdown.MarkdownEditor m, string anchor) {
+        var view = m.Preview
+        var want = -1
+        var seen = 0
+        foreach (b in view.St.Boxes) {
+            if (want < 0 && b.Node.Kind == Markdown.NodeKind.Heading) {
+                var a = b.Node.Anchor()
+                if (a == anchor) { want = b.Y }
+                if (a == "repeat" && anchor == "repeat-1") {
+                    seen = seen + 1
+                    if (seen == 2) { want = b.Y }
+                }
+            }
+        }
+        Testing.Assert.IsTrue(want > 0, "the heading " + anchor)
+        Testing.Assert.AreEqual(UI.M.Min(want, view.Vbar.Max()), view.ScrollOffset, anchor)
+    }
+
+    [Test "a link page.md#anchor in the preview opens the page and scrolls to the heading with the anchor (also the second of two equal headings); back and forward keep working and forward scrolls again; in the text and preview mode the page opens in a tab, also an open one, scrolled"]
+    undefined LinkWithAnchor() {
+        var w = Ext.Window("helpmenu-anchor")
+        var a = SparkShots.Sample("anchor-a.md", "# A\n\n[go](anchor-b.md#section-40) [again](anchor-b.md#repeat-1) [plain](anchor-b.md) [mixed](anchor-b.md#SECTION-7)\n")
+        var b = SparkShots.Sample("anchor-b.md", HelpMenuTests.LongPage(80))
+        Testing.Assert.IsTrue(w.OpenPath(a))
+        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        m.SetMode(2)
+        SparkShots.Settle(w)
+        // a page with an anchor: the same tab, the heading at the top
+        m.Link("anchor-b.md#section-40")
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(m.Showing().EndsWith("anchor-b.md"), m.Showing())
+        Testing.Assert.AreEqual(1, w.Open.Count)
+        HelpMenuTests.AssertAt(m, "section-40")
+        Testing.Assert.IsTrue(m.Preview.ScrollOffset > 0)
+        // an equal heading is numbered as on GitHub: the second "Repeat" is repeat-1 (a link in the page itself)
+        m.Link("#section-3")
+        SparkShots.Settle(w)
+        HelpMenuTests.AssertAt(m, "section-3")
+        m.Link("#repeat-1")
+        SparkShots.Settle(w)
+        HelpMenuTests.AssertAt(m, "repeat-1")
+        // back: the first page from its top; forward: the second one at its anchor again
+        m.Back()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(a, m.Showing())
+        Testing.Assert.AreEqual(0, m.Preview.ScrollOffset)
+        Testing.Assert.IsFalse(m.Tools().Find("markdown.back").Enabled)
+        m.Forward()
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(m.Showing().EndsWith("anchor-b.md"))
+        HelpMenuTests.AssertAt(m, "section-40")
+        // a link without an anchor shows the page from its top; one with an anchor the page has not leaves it there; the case of the anchor does not matter
+        m.Back()
+        m.Link("anchor-b.md")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(0, m.Preview.ScrollOffset)
+        Testing.Assert.IsTrue(m.History.Count == 2 && m.Anchors.Count == 2)
+        m.Back()
+        m.Link("anchor-b.md#no-such-heading")
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(m.Showing().EndsWith("anchor-b.md"))
+        Testing.Assert.AreEqual(0, m.Preview.ScrollOffset)
+        m.Back()
+        m.Link("anchor-b.md#SECTION-7")
+        SparkShots.Settle(w)
+        HelpMenuTests.AssertAt(m, "section-7")
+        // not in the preview (text and preview): the page opens in a tab of its own, scrolled
+        m.Back()
+        m.SetMode(1)
+        m.Link("anchor-b.md#section-20")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, w.Open.Count)
+        Testing.Assert.AreEqual(b, w.ActiveDocument.Doc.Path)
+        SparkMarkdown.MarkdownEditor other = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        HelpMenuTests.AssertAt(other, "section-20")
+        // the page is open already: the link brings its tab forward and scrolls it
+        Testing.Assert.IsTrue(w.OpenPath(a))
+        SparkShots.Settle(w)
+        m.Link("anchor-b.md#section-60")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, w.Open.Count)
+        Testing.Assert.AreEqual(b, w.ActiveDocument.Doc.Path)
+        HelpMenuTests.AssertAt(other, "section-60")
+    }
+
+    [Test "Help opens a page of the documentation at a heading: OpenDocsPage with an anchor scrolls the preview there (First Steps at its section); one that is open already scrolls too; without the docs nothing opens"]
+    undefined DocsPageAnchor() {
+        var w = Ext.Window("helpmenu-docsanchor")
+        Environment.Set("FIRE_DOCS", "")
+        w.OpenDocsPage("tools", "first-steps.md", "errors-and-exceptions")
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Path.Replace("\\", "/").EndsWith("docs/tools/first-steps.md"))
+        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        Testing.Assert.AreEqual(2, m.Mode)
+        HelpMenuTests.AssertAt(m, "errors-and-exceptions")
+        // F1 as it is: the page from the top again is not asked for (the page stays where it is); an anchor moves it
+        w.OpenDocsPage("tools", "first-steps.md", "classes")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(1, w.Open.Count)
+        HelpMenuTests.AssertAt(m, "classes")
+        // an anchor the page does not have: the page opens, where it was
+        Testing.Assert.IsFalse(SparkMarkdown.MarkdownEditor.Reveal(m.Document.Path, "no-such-heading"))
+        var empty = IO.Path.Combine(IO.Path.GetTempPath(), "spark-helpmenu-anchor-nodocs")
+        if (IO.Directory.Exists(empty)) { IO.Directory.Delete(empty, true) }
+        IO.Directory.CreateDirectory(empty)
+        IO.File.WriteAllText(IO.Path.Combine(empty, "README.md"), "# docs\n")
+        Environment.Set("FIRE_DOCS", empty)
+        w.OpenDocsPage("tools", "first-steps.md", "classes")
+        Environment.Set("FIRE_DOCS", "")
+        Testing.Assert.AreEqual(1, w.Open.Count)
+        Testing.Assert.AreEqual(I18n.Text("spark.markdown", "help.missing"), w.statusText.Text)
+        IO.Directory.Delete(empty, true)
+    }
 }

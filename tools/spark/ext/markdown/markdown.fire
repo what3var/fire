@@ -75,7 +75,7 @@ namespace SparkMarkdown {
     // The editor: a DockPanel with the text on the left and the preview filling the rest; the mode (Edit, Split, Preview: the selector of its
     // toolbar, the default from the settings - a file of the docs, or one that is read only, starts in Preview) hides one of them. The text is the
     // document's (its own undo: the code editor's); the preview follows it. A link in the preview: "#anchor" scrolls, another Markdown file opens in
-    // the same tab in Preview (back and forward), anything else opens in spark.
+    // the same tab in Preview (back and forward), anything else opens in spark; "page.md#anchor" opens the page and scrolls to the heading with the anchor.
     class MarkdownEditor : Spark.EditorBase {
         protected UI.DockPanel view
         public UI.Code.CodeEditor Code
@@ -89,10 +89,22 @@ namespace SparkMarkdown {
         // the files shown in the preview by following links (the document's own first), and where it is
         public List<string> History
         public defined int At = 0
+        // the anchor each file of the History was followed with ("" none): back and forward scroll to it again
+        public List<string> Anchors
+        // the editors by the file of their document (the last one made for it): a link with an anchor, or Help, scrolls the editor of a page that is
+        // already open as well as the one it opens (Reveal)
+        static Dictionary<string, SparkMarkdown.MarkdownEditor> editors
+        static Dictionary<string, SparkMarkdown.MarkdownEditor> Editors() {
+            if (SparkMarkdown.MarkdownEditor.editors == undefined) { SparkMarkdown.MarkdownEditor.editors = new Dictionary<string, SparkMarkdown.MarkdownEditor>() }
+            return SparkMarkdown.MarkdownEditor.editors
+        }
 
         construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
             this.History = new List<string>()
             this.History.Add(doc.Path)
+            this.Anchors = new List<string>()
+            this.Anchors.Add("")
+            if (doc.Path != "") { SparkMarkdown.MarkdownEditor.Editors()[doc.Path] = this }
             this.view = new UI.DockPanel(0, 0, -1, -1)
             this.Code = new SparkMarkdown.FormatCode(doc.Text(), 0, 0, 560, -1)
             this.Code.Dock = UI.Dock.Left
@@ -173,9 +185,11 @@ namespace SparkMarkdown {
             this.Canvas.TextChanged(this.Code.Text)
         }
 
+        // A link of the preview: "#anchor" scrolls, "page.md" and "page.md#anchor" open the page (and scroll to the heading with the anchor), a web link
+        // goes to the status bar, any other file opens in spark.
         public undefined Link(string url) {
             if (url.StartsWith("#")) {
-                this.Preview.ScrollToAnchor(url.Substring(1, url.Length - 1))
+                this.Preview.ScrollToAnchor(SparkMarkdown.MarkdownEditor.Unescape(url.Substring(1, url.Length - 1)))
                 return
             }
             if (url.StartsWith("http:") || url.StartsWith("https:") || url.StartsWith("mailto:")) {
@@ -184,7 +198,11 @@ namespace SparkMarkdown {
             }
             var target = SparkMarkdown.MarkdownEditor.Unescape(url)
             var hash = target.IndexOf("#")
-            if (hash >= 0) { target = target.Substring(0, hash) }
+            var anchor = ""
+            if (hash >= 0) {
+                anchor = target.Substring(hash + 1, target.Length - hash - 1)
+                target = target.Substring(0, hash)
+            }
             var folder = this.Preview.BasePath
             var full = IO.Path.GetFullPath(folder == "" ? target : IO.Path.Combine(folder, target))
             if (!IO.File.Exists(full)) {
@@ -195,12 +213,31 @@ namespace SparkMarkdown {
             if (this.Mode == 2 && (ext == ".md" || ext == ".markdown")) {
                 // in the preview: the same tab, with history
                 while (this.History.Count > this.At + 1) { this.History.RemoveAt(this.History.Count - 1) }
+                while (this.Anchors.Count > this.At + 1) { this.Anchors.RemoveAt(this.Anchors.Count - 1) }
                 this.History.Add(full)
+                this.Anchors.Add(anchor)
                 this.At = this.History.Count - 1
                 this.ShowAt()
                 return
             }
-            this.Host.Open(full)
+            if (this.Host.Open(full) && anchor != "") { SparkMarkdown.MarkdownEditor.Reveal(full, anchor) }
+        }
+
+        // The editor of the file (the last one made for it, when its document is still the one open) scrolls to the heading with this anchor: after
+        // a link or Help opened the page, or found it already open. False when no Markdown editor shows it or the page has no such heading.
+        public static bool Reveal(string path, string anchor) {
+            if (path == "" || anchor == "") { return false }
+            var full = IO.Path.GetFullPath(path)
+            var all = SparkMarkdown.MarkdownEditor.Editors()
+            if (!all.ContainsKey(full)) { return false }
+            var editor = all[full]
+            if (editor.Document.Path != full) { return false }
+            if (editor.At != 0) {
+                // (it was following links: the page of the document is the first of its history)
+                editor.At = 0
+                editor.ShowAt()
+            }
+            return editor.Preview.ScrollToAnchor(anchor)
         }
 
         undefined ShowAt() {
@@ -212,8 +249,11 @@ namespace SparkMarkdown {
                 this.Preview.Text = IO.File.ReadAllText(path)
                 this.Preview.BasePath = IO.Path.GetDirectoryName(path)
             }
+            // (read now, not at the next picture: a page shown twice in a row without a picture between starts at its top again)
+            var shown = this.Preview.Document
             this.Host.Status(path == "" ? this.Document.Title : IO.Path.GetFileName(path))
             this.Sync()
+            if (this.Anchors[this.At] != "") { this.Preview.ScrollToAnchor(this.Anchors[this.At]) }
         }
 
         public undefined Back() {

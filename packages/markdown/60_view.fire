@@ -472,16 +472,23 @@ namespace Markdown {
 
         // ---- moving around ----
 
-        // Scrolls to the heading with this anchor ("tables", "#tables"); false when there is none.
+        // Scrolls to the heading with this anchor ("tables", "#tables", "tables-1" for the second "Tables"); false when there is none.
         public bool ScrollToAnchor(string anchor) {
             this.EnsureParsed()
             var a = anchor
             if (a.StartsWith("#")) { a = a.Substring(1) }
             a = a.ToLower()
             var st = this.St
+            // (a heading with the same text as an earlier one gets "-1", "-2", ...: as GitHub and tools/docs/linkcheck.py number them)
+            var seen = new Dictionary<string, int>()
             for (var i = 0; i < st.Boxes.Count; i = i + 1) {
                 var n = st.Boxes[i].Node
-                if (n.Kind == Markdown.NodeKind.Heading && n.Anchor() == a) {
+                if (n.Kind != Markdown.NodeKind.Heading) { continue }
+                var slug = n.Anchor()
+                var count = 0
+                if (seen.ContainsKey(slug)) { count = seen[slug] }
+                seen[slug] = count + 1
+                if ((count == 0 ? slug : slug + "-" + count) == a) {
                     this.ShowBox(i)
                     return true
                 }

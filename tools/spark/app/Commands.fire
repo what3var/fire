@@ -530,15 +530,16 @@ namespace SparkApp {
         // Help > First Steps (F1): docs/tools/first-steps.md, found like the rest of the docs (FIRE_DOCS, else docs/ next to spark or above it)
         public override undefined HelpFirstSteps(any sender) { this.OpenDocsPage("tools", "first-steps.md") }
 
-        // A page of the documentation in the Markdown preview: `folder`/`file` of the docs folder; without the docs the status bar says so and nothing opens
-        undefined OpenDocsPage(string folder, string file) {
+        // A page of the documentation in the Markdown preview: `folder`/`file` of the docs folder, scrolled to the heading with `anchor` when there is one
+        // ("" the top); without the docs the status bar says so and nothing opens
+        public undefined OpenDocsPage(string folder, string file, string anchor = "") {
             var docs = SparkMarkdown.HelpCommand.DocsFolder()
             var page = docs == "" ? "" : IO.Path.Combine(IO.Path.Combine(docs, folder), file)
             if (page == "" || !IO.File.Exists(page)) {
                 this.Status(I18n.Text("spark.markdown", "help.missing"))
                 return
             }
-            this.OpenPath(page)
+            if (this.OpenPath(page) && anchor != "") { SparkMarkdown.MarkdownEditor.Reveal(page, anchor) }
         }
         // Help > About spark: the version, what spark is built with, the license texts
         public override undefined HelpAbout(any sender) { this.ShowDialog(new AboutDialog(this)) }

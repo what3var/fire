@@ -150,6 +150,21 @@ class ViewTests {
         Testing.Assert.IsFalse(view.ScrollToAnchor("nothing-like-it"))
     }
 
+    // Equal headings are numbered as on GitHub and in tools/docs/linkcheck.py: the second "Repeat" is repeat-1, the third repeat-2.
+    [Test]
+    undefined RepeatedHeadings() {
+        var fb = new Framebuffer(480, 320)
+        var ui = MdView.Root(fb)
+        var view = new Markdown.MarkdownView("# Repeat\n\none\n\n## Other\n\ntwo\n\n# Repeat\n\nthree\n\n# Repeat\n\nfour\n", 0, 0, 480, 320)
+        ui.Add(view)
+        ui.Update()
+        Testing.Assert.IsTrue(view.ScrollToAnchor("repeat"))
+        Testing.Assert.IsTrue(view.ScrollToAnchor("#repeat-1"))
+        Testing.Assert.IsTrue(view.ScrollToAnchor("repeat-2"))
+        Testing.Assert.IsFalse(view.ScrollToAnchor("repeat-3"))
+        Testing.Assert.IsFalse(view.ScrollToAnchor("repeat-0"))
+    }
+
     // Dragging selects; Ctrl+A selects everything; the text is what the blocks show.
     [Test]
     undefined Selection() {
