@@ -1861,6 +1861,7 @@ Vom Benutzer bestätigte Punkte, die nach dem heutigen Stand von spark in fire f
 | Geräte | der Dienst (Gerätemanager, Treiber-Agent, Paketaufzeichnung), das Fenster *Devices* mit seinen Bedienelementen und die Zeilen des Menüs *Devices* (heute alle NotYet), das Terminalfenster eines Geräts |
 | MCP-Server | der Dienst im Host (starten, anhalten, Status; dieselben Werkzeuge und Verbindungsdatei wie in [spark-mcp.md](tools/spark-mcp.md)) und die Zeile *Tools > MCP Server* |
 | Assistent | das Chat-Fenster und der Modell-Client (baut und startet `packages/assistant`, [assistant](ai/assistant.md)) und die Zeile *Tools > Assistant* |
+| Gemeinsame Toolbox | eine Toolbox für alle Editoren, die Erweiterungen über die API (`spark.api`) mit ihren Einträgen füllen, statt je Erweiterung eines eigenen Panels "Toolbox" (heute: Markup-Designer und Schaltplan je eins; der Benutzer, 14.12.2026: "erst später") |
 
 Geräte, MCP-Server und Assistent sind jeweils eine größere Arbeit für sich und werden getrennt geplant.
 
