@@ -288,6 +288,8 @@ bleibt in spark (die Ansicht reicht die Tasten weiter, das Programm hat kein Fen
     Server hält eine Warteschlange je Gerät und Verbindung (wie `PackageHost.Devices.cs` je Programm); endet die Verbindung, gehen ihre Haken vom Gerät,
     das Gerät bleibt beim Manager von spark (geteilt). TCP und nicht die Datei des Host-Displays: Geräte sind Anfrage/Antwort mit Texten und Paketen
     beliebiger Länge, und TCP geht auf Windows wie POSIX (die Sockets des Debug-Agenten, `fire_debug.h`).
+  * **spark in fire**: derselbe Server in fire, `Spark.Services.DeviceHostServer` (`tools/spark/services/59_devicehost.fire`), gepumpt im Takt des Fensters; spark setzt die
+    Variable für jeden Lauf in der VM (Strg+F5 und F5), nicht für ein natives Programm ([spark](../tools/spark.md#devices-spark-in-fire)).
   * **Kosten**: ein Aufruf ist ein Rundweg über localhost; das Testprogramm (Start von `fire`, Liste, Verbinden, zwei Echos) braucht 32-40 ms insgesamt.
   * **Offen**: die Live-Sitzung und die Vorschauen bekommen `FIRE_DEVICE_HOST` nicht (sie brauchen keine Geräte); `forge run` außerhalb von spark hat
     keinen Host (die Geräte der Maschine). Der Treiber-Agent läuft in `fire`; seine Geräte gehen weiter über seine Zeilen (siehe unten).

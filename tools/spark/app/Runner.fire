@@ -246,6 +246,9 @@ namespace SparkApp {
             run.BuildArguments.Add(this.ModeName)
             foreach (o in overlays) { run.BuildArguments.Add(o) }
             this.Stats.Reset()
+            // (the program reaches the devices of spark through the device host: Device.Default is spark's default device)
+            var host = this.bench.Services.DeviceHostValue()
+            if (host != "") { run.Variables["FIRE_DEVICE_HOST"] = host }
             run.Start(target, this.ArgumentsFor(target))
         }
 

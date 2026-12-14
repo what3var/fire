@@ -665,6 +665,21 @@ namespace SparkApp {
         public override undefined TestActivated(any sender) { this.Runner.GoToSelectedTest() }
         public override undefined TestFrameActivated(any sender) { this.TestExplorer.GoToFrame(this.testStack.SelectedIndex) }
 
+        // the Devices menu (Devices.fire): on the device chosen in the Devices panel
+        public override undefined DevicesSearch(any sender) {
+            this.ShowDevices()
+            this.Devices.Search()
+        }
+        public override undefined DevicesConnect(any sender) { this.Devices.Connect() }
+        public override undefined DevicesDisconnect(any sender) { this.Devices.Disconnect() }
+        public override undefined DevicesSetDefault(any sender) { this.Devices.SetDefault() }
+        public override undefined DevicesClearDefault(any sender) { this.Devices.ClearDefault() }
+        public override undefined DevicesTrace(any sender) { this.Devices.Trace() }
+        public override undefined DevicesLoopback(any sender) {
+            this.Devices.SetLoopback(this.menuDevicesLoopback.IsChecked)
+            if (this.menuDevicesLoopback.IsChecked) { this.ShowDevices() }
+        }
+
         public override undefined NotYet(any sender) {
             var what = ""
             if (sender is of UI.MenuItem) { what = UI.MenuItem.LabelOf(sender.Header) }

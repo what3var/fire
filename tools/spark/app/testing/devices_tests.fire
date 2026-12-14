@@ -1,0 +1,358 @@
+// The Devices panel and menu of spark (Devices.fire, ROADMAP_IDE F5): the simulated loopback device end to end - shown, found, connected, the terminal
+// sends and gets the echo, the default device kept with the settings, the packet trace written, saved and opened as a .fplog, a program run from spark
+// (Ctrl+F5 and F5) that talks to it through the device host - and pictures of the panel: the second line of a simulated device (No Messages, a text, bytes
+// in hex, the pins of a GPIO port with a gap). Headless (FIRE_DISPLAY=headless); FIRE_UPDATE_REFERENCES=1 writes the pictures anew.
+#import "testing"
+#import "devices"
+#import "filesystem"
+
+// A simulated GPIO port with a gap in its pins (0..3, 8, 9, 17): Read gives the levels.
+class PanelGpioPort : Device, Spark.Services.IPinDevice {
+    public defined int Levels = 0
+    bool open = false
+    construct(Driver driver) : base(driver, "gpiosim") { }
+    public List<int> Pins() { return new List<int>([0, 1, 2, 3, 8, 9, 17]) }
+    public override bool Connected() { return this.open }
+    public override bool Connect() {
+        this.open = true
+        return true
+    }
+    public override undefined Disconnect() { this.open = false }
+    public override defined int Availability() { return 2 }
+    public override any Read() { return this.Levels }
+}
+
+class PanelGpioDriver : Driver {
+    construct() : base("gpio") { }
+    public override undefined Refresh(bool fastScan = true) {
+        if (this.Find("gpiosim") == undefined) { this.Add(new PanelGpioPort(this)) }
+    }
+}
+
+class DevShots {
+    // The window with the Devices panel in front and only the devices of the tests (the serial ports of this machine are left out: the pictures are
+    // the same everywhere).
+    public static SparkApp.MainWindow Make(string name, string culture = "en") {
+        var w = SparkShots.Make(name, culture)
+        SparkShots.BeginFull(w)
+        w.Services.Devices.RemoveDriver("serial")
+        w.Devices.Fill()
+        w.ShowDevices()
+        SparkShots.Settle(w)
+        return w
+    }
+
+    public static bool Has(string text, string part) { return text.IndexOf(part) >= 0 }
+
+    // The rows of the panel as text: "driver:Title", "device:id:state[*]", "state:id:message" (GPIO: the levels).
+    public static string Rows(SparkApp.MainWindow w) {
+        var parts = new List<string>()
+        foreach (r in w.Devices.View.Entries) {
+            if (r.Kind == "driver") { parts.Add("driver:" + r.Text) }
+            else if (r.Kind == "device") { parts.Add("device:" + r.Identifier + ":" + r.State + (r.IsDefault ? "*" : "")) }
+            else if (r.Kind == "state") { parts.Add("state:" + r.Identifier + ":" + (r.Gpio ? "#" + r.Levels : (r.HasMessage ? (r.Sent ? ">" : "<") + r.Text : "-"))) }
+            else { parts.Add(r.Kind) }
+        }
+        return "|".Join(parts)
+    }
+
+    // The picture of the Devices panel (its strip and its list) against testing/references/<name>.png.
+    public static undefined Check(SparkApp.MainWindow w, string name) {
+        SparkShots.Settle(w)
+        var pane = w.panelDevices
+        var root = w.UIRoot
+        var width = pane.ActualWidth
+        var height = pane.ActualHeight
+        Testing.Assert.IsTrue(width > 50 && height > 50, "the panel is shown: " + width + " x " + height)
+        var fb = new Framebuffer(width, height)
+        var r = new Renderer(fb)
+        r.BlitRegion(root.Framebuffer, pane.Ax, pane.Ay, width, height, 0, 0)
+        var cwd = IO.Directory.GetCurrentDirectory()
+        var folder = IO.Path.Combine(cwd, "tools/spark/app/testing/references")
+        if (!IO.Directory.Exists(folder)) { folder = IO.Path.Combine(cwd, "testing/references") }
+        var path = IO.Path.Combine(folder, name + ".png")
+        if (Environment.Get("FIRE_UPDATE_REFERENCES") == "1" || !IO.File.Exists(path)) {
+            IO.File.WriteAllBytes(path, fb.ToPng())
+            print("wrote " + path)
+            return
+        }
+        var want = Framebuffer.FromFile(path)
+        Testing.Assert.AreEqual(want.Width(), fb.Width(), name + ": width")
+        Testing.Assert.AreEqual(want.Height(), fb.Height(), name + ": height")
+        var a = new Renderer(want)
+        var differ = 0
+        for (var y = 0; y < height; y = y + 1) {
+            for (var x = 0; x < width; x = x + 1) {
+                if (a.GetPixel(x, y) != r.GetPixel(x, y)) { differ = differ + 1 }
+            }
+        }
+        if (differ > 0) { IO.File.WriteAllBytes(IO.Path.Combine(folder, name + ".actual.png"), fb.ToPng()) }
+        Testing.Assert.AreEqual(0, differ, name + ": pixels that differ")
+    }
+
+    // The program that uses the default device (through the device host of spark).
+    public static string Program() {
+        return "#import \"devices\"\nprint(\"shared \" + DeviceManager.IsShared())\nvar dev = Device.Default\nprint(\"default \" + dev.Identifier())\nprint(\"connected \" + dev.Connect())\ndev.WriteString(\"ping\\n\")\nprint(\"echo \" + dev.WaitForString(\"ping\", 5000))\nprint(\"command \" + dev.DoCommand(\"two\"))\nprint(\"echo2 \" + dev.WaitForString(\"two\", 5000))\n"
+    }
+}
+
+class DevicesTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "Devices menu: every row has a command and a tooltip (none says 'not yet'); the loopback device is shown, found, connected, made the default device - kept with the settings of spark"]
+    undefined MenuAndDefault() {
+        var w = DevShots.Make("devices-menu")
+        var d = w.Services.Devices
+        var rows = 0
+        foreach (r in w.menuDevices.Items) {
+            if (r.IsSeparator) { continue }
+            rows = rows + 1
+            Testing.Assert.IsTrue(r.ToolTip != "" && r.ToolTip != undefined, r.Header)
+        }
+        Testing.Assert.AreEqual(7, rows)
+        Testing.Assert.AreEqual("none", DevShots.Rows(w))
+        // nothing chosen: Connect says so in the status bar
+        w.DevicesConnect(w)
+        Testing.Assert.AreEqual(I18n.Text("spark", "devices.status.choose"), w.statusText.Text)
+        // Devices > Show Simulated Loopback Device
+        w.menuDevicesLoopback.IsChecked = true
+        w.DevicesLoopback(w)
+        Testing.Assert.IsTrue(d.Loopback)
+        Testing.Assert.AreEqual("loopback:echo", w.Devices.Selected)
+        // Devices > Search for Devices
+        w.DevicesSearch(w)
+        Testing.Assert.AreEqual("1 device(s) found.", w.statusText.Text)
+        Testing.Assert.AreEqual("driver:Simulation (loopback)|device:loopback:echo:available|state:loopback:echo:-", DevShots.Rows(w))
+        Testing.Assert.IsTrue(w.menuDevicesConnect.Enabled)
+        Testing.Assert.IsFalse(w.menuDevicesDisconnect.Enabled)
+        w.DevicesConnect(w)
+        Testing.Assert.AreEqual("Connected: loopback:echo", w.statusText.Text)
+        Testing.Assert.IsTrue(d.Find("loopback:echo").Connected)
+        Testing.Assert.IsFalse(w.menuDevicesConnect.Enabled)
+        Testing.Assert.IsTrue(w.menuDevicesDisconnect.Enabled)
+        // the default device: the star, the selector of the strip, the settings
+        w.DevicesSetDefault(w)
+        Testing.Assert.AreEqual("loopback:echo", d.DefaultIdentifier)
+        Testing.Assert.AreEqual("driver:Simulation (loopback)|device:loopback:echo:connected*|state:loopback:echo:-", DevShots.Rows(w))
+        Testing.Assert.AreEqual("loopback:echo", w.Devices.Tools.Find("devices.default").SelectedText())
+        Testing.Assert.IsTrue(w.menuDevicesClearDefault.Enabled)
+        Testing.Assert.IsFalse(w.menuDevicesSetDefault.Enabled)
+        // the second line of the device belongs to it: a click on it chooses the device, the keys go past it
+        w.Devices.View.Select(2)
+        Testing.Assert.AreEqual(1, w.Devices.View.SelectedIndex)
+        w.DevicesDisconnect(w)
+        Testing.Assert.IsFalse(d.Find("loopback:echo").Connected)
+        // another window with the same settings: the default device and the loopback device are there again
+        var home = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-tests-devices-menu")
+        var settings = IO.File.ReadAllText(IO.Path.Combine(home, "settings.json"))
+        Testing.Assert.IsTrue(DevShots.Has(settings, "loopback:echo"), settings)
+        var w2 = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        w2.AskFirstStart = false
+        Testing.Assert.AreEqual("loopback:echo", w2.Services.Devices.DefaultIdentifier)
+        Testing.Assert.IsTrue(w2.Services.Devices.Loopback)
+        Testing.Assert.IsTrue(w2.menuDevicesLoopback.IsChecked)
+        Testing.Assert.IsTrue(w2.Services.Devices.Find("loopback:echo") != undefined)
+        w2.Services.Shutdown()
+        // Clear Default Device, the loopback device removed
+        w.DevicesClearDefault(w)
+        Testing.Assert.AreEqual("", d.DefaultIdentifier)
+        Testing.Assert.AreEqual("No default device.", w.statusText.Text)
+        w.menuDevicesLoopback.IsChecked = false
+        w.DevicesLoopback(w)
+        Testing.Assert.IsFalse(d.Loopback)
+        Testing.Assert.AreEqual("none", DevShots.Rows(w))
+        w.Services.Shutdown()
+    }
+
+    [Test "the terminal of the loopback device sends text and hex and shows the echo (ASCII and a hex dump); the packet trace grows, is saved as a .fplog and opens in the packet viewer"]
+    undefined TerminalAndTrace() {
+        var w = DevShots.Make("devices-terminal")
+        var d = w.Services.Devices
+        w.Devices.SetLoopback(true)
+        Testing.Assert.IsTrue(w.Devices.Select("loopback:echo"))
+        // the trace first (it records what comes after it)
+        w.DevicesTrace(w)
+        Testing.Assert.AreEqual(1, w.Devices.Traces.Count)
+        var trace = w.Devices.Traces[0]
+        Testing.Assert.AreEqual("Packets loopback_echo.fplog", trace.Shown.Doc.Title)
+        Testing.Assert.IsTrue(trace.Shown.Editor is of SparkPackets.PacketView)
+        SparkPackets.PacketView view = trace.Shown.Editor!SparkPackets.PacketView
+        Testing.Assert.IsTrue(view.Live)
+        Testing.Assert.IsTrue(view.Tools().Find("packets.record").Visible)
+        // the same trace again: no second document
+        w.DevicesTrace(w)
+        Testing.Assert.AreEqual(1, w.Devices.Traces.Count)
+        // the terminal: Send connects the device first
+        var t = w.Devices.Terminal()
+        Testing.Assert.IsTrue(t != undefined && t.IsOpen)
+        Testing.Assert.IsTrue(t.Window.IsFloating)
+        t.Input.Text = "hello"
+        Testing.Assert.IsTrue(t.Send())
+        Testing.Assert.AreEqual("", t.Input.Text)
+        Testing.Assert.IsTrue(d.Find("loopback:echo").Connected)
+        Testing.Assert.IsTrue(F1.Until(w, func () on t => { return this.Output.Text == ">> hello\n<< hello\n" }, 5000), t.Output.Text)
+        // hex: a hex dump of the blocks
+        t.SendMode.SelectedIndex = 1
+        t.Input.Text = "01 02 0xFF 41"
+        Testing.Assert.IsTrue(t.Send())
+        t.Display.SelectedIndex = 1
+        t.ShowSent.IsChecked = false
+        t.Render()
+        Testing.Assert.IsTrue(F1.Until(w, func () on t => { return DevShots.Has(this.Output.Text, "0000  01 02 FF 41") && DevShots.Has(this.Output.Text, "4 bytes") }, 5000), t.Output.Text)
+        Testing.Assert.IsFalse(DevShots.Has(t.Output.Text, ">>"), t.Output.Text)
+        // not hex: the terminal says why, nothing is sent
+        t.Input.Text = "zz"
+        Testing.Assert.IsFalse(t.Send())
+        Testing.Assert.IsTrue(DevShots.Has(t.Output.Text, "! 'zz' is not hex."), t.Output.Text)
+        // the trace: four packets (two out, two back)
+        Testing.Assert.IsTrue(F1.Until(w, func () on trace => { return this.Written >= 4 }, 5000), "written: " + trace.Written)
+        var text = trace.Shown.Doc.Text()
+        Testing.Assert.IsTrue(text.StartsWith("# fire-packetlog 1\n"), text)
+        Testing.Assert.IsTrue(DevShots.Has(text, "\tH2D\tloopback:echo\t68 65 6C 6C 6F 0A"), text)
+        Testing.Assert.IsTrue(DevShots.Has(text, "\tD2H\tloopback:echo\t01 02 FF 41"), text)
+        Testing.Assert.AreEqual(4, view.Log.Packets.Count)
+        Testing.Assert.IsTrue(trace.Shown.Doc.IsDirty)
+        // Record off: nothing more comes into the trace
+        view.Tools().Find("packets.record").Run()
+        Testing.Assert.IsFalse(view.Recording)
+        d.SendCommand(d.Find("loopback:echo"), "more")
+        F1.Idle(w, 300)
+        Testing.Assert.AreEqual(4, view.Log.Packets.Count)
+        // saved as a .fplog: read back by the packet log of spark and opened in the packet viewer of another window
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-devices-trace")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        var file = IO.Path.Combine(dir, "echo.fplog")
+        w.Answer = file
+        Testing.Assert.IsTrue(w.SaveDocument(trace.Shown, false))
+        w.Answer = undefined
+        Testing.Assert.AreEqual("fplog|*.fplog|fire|*.fire|Markdown|*.md|*|*.*", w.SaveFilter)
+        var back = Spark.Services.PacketLog.Parse(IO.File.ReadAllText(file))
+        Testing.Assert.AreEqual("", back.Problem)
+        Testing.Assert.AreEqual(4, back.Packets.Count)
+        var w2 = SparkShots.Make("devices-terminal-open")
+        w2.Begin(new string[0])
+        Testing.Assert.IsTrue(w2.OpenPath(file))
+        Testing.Assert.IsTrue(w2.ActiveDocument.Editor is of SparkPackets.PacketView)
+        SparkPackets.PacketView opened = w2.ActiveDocument.Editor!SparkPackets.PacketView
+        Testing.Assert.AreEqual(4, opened.Log.Packets.Count)
+        Testing.Assert.IsFalse(opened.Tools().Find("packets.record").Visible)
+        w2.Services.Shutdown()
+        // the terminal closed: it stops listening, opened again it is empty
+        t.Window.Close()
+        w.Cycle()
+        Testing.Assert.IsFalse(t.IsOpen)
+        var again = w.Devices.TerminalOf("loopback:echo")
+        Testing.Assert.IsTrue(again == t && t.IsOpen)
+        Testing.Assert.AreEqual("", t.Output.Text)
+        // the trace's document closed: the trace ends
+        w.dock.Documents().Close(trace.Shown.Tab)
+        w.Cycle()
+        Testing.Assert.AreEqual(0, w.Devices.Traces.Count)
+        IO.Directory.Delete(dir, true)
+        w.Services.Shutdown()
+    }
+
+    [Test "the second line of a simulated device: No Messages, the last message as text, as hex when it is not printable, the pins of a GPIO port with a gap - pictures; the panel is not redrawn for every packet"]
+    undefined SecondLine() {
+        var w = DevShots.Make("devices-panel")
+        var d = w.Services.Devices
+        w.Devices.SetLoopback(true)
+        w.Devices.Select("loopback:echo")
+        w.Devices.Connect()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("driver:Simulation (loopback)|device:loopback:echo:connected|state:loopback:echo:-", DevShots.Rows(w))
+        Testing.Assert.AreEqual("No message yet: what goes to the device or comes from it shows here.", w.Devices.View.TipOf(2))
+        DevShots.Check(w, "devices-loopback-none")
+        var s = d.Find("loopback:echo")
+        d.Write(s, IO.Utf8.GetBytes("Hello, device!\r\n"))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DevShots.Rows(this) == "driver:Simulation (loopback)|device:loopback:echo:connected|state:loopback:echo:<Hello, device!" }, 5000), DevShots.Rows(w))
+        Testing.Assert.AreEqual("The last message, received from the device (16 bytes): Hello, device!", w.Devices.View.TipOf(2))
+        DevShots.Check(w, "devices-loopback-text")
+        var bytes = new byte[6]
+        bytes[0] = 0
+        bytes[1] = 1
+        bytes[2] = 0x7F
+        bytes[3] = 0xFF
+        bytes[4] = 0x41
+        bytes[5] = 0x0A
+        d.Write(s, bytes)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DevShots.Has(DevShots.Rows(this), "state:loopback:echo:<00 01 7F FF 41 0A") }, 5000), DevShots.Rows(w))
+        DevShots.Check(w, "devices-loopback-hex")
+        // a long message: cut with an ellipsis at the edge of the panel
+        Testing.Assert.AreEqual("abc…", w.Devices.View.Fit(w.UIRoot, "abcdefghijklmnopqrstuvwxyz", w.Devices.View.TextWidth(w.UIRoot, "abc…")))
+        // a GPIO port with a gap in its pins (0..3, 8, 9, 17): 0, 2, 8 and 17 high
+        d.AddDriver(new PanelGpioDriver())
+        w.Devices.Search()
+        Testing.Assert.AreEqual("", d.Connect("gpio:gpiosim"))
+        any port = d.Find("gpio:gpiosim").Device
+        port.Levels = 0b100000000100000101
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DevShots.Has(DevShots.Rows(this), "state:gpio:gpiosim:#131333") }, 5000), DevShots.Rows(w))
+        var at = w.Devices.View.IndexOf("gpio:gpiosim")
+        Testing.Assert.AreEqual("Pins (pin=level): 0=1, 1=0, 2=1, 3=0, 8=1, 9=0, 17=1", w.Devices.View.TipOf(at + 1))
+        DevShots.Check(w, "devices-gpio")
+        // chosen, its second line is drawn chosen with it
+        Testing.Assert.IsTrue(w.Devices.Select("gpio:gpiosim"))
+        DevShots.Check(w, "devices-gpio-chosen")
+        // many packets at once: the panel is made anew a few times, not once per packet
+        var before = w.Devices.Fills
+        for (var i = 0; i < 40; i = i + 1) { d.SendCommand(s, "n" + i) }
+        F1.Idle(w, 300)
+        Testing.Assert.IsTrue(d.Captured >= 80, "captured " + d.Captured)
+        Testing.Assert.IsTrue(w.Devices.Fills - before <= 4, "fills: " + (w.Devices.Fills - before))
+        Testing.Assert.IsTrue(DevShots.Has(DevShots.Rows(w), "state:loopback:echo:<n39"), DevShots.Rows(w))
+        w.Services.Shutdown()
+    }
+
+    [Test "the texts of the Devices panel in the six languages of spark; the German panel says Keine Nachrichten"]
+    undefined Languages() {
+        var keys = ["devices.noMessages", "devices.empty", "devices.search.tip", "devices.terminal.title", "devices.status.found", "menu.devices.loopback.tip", "menu.devices.trace.tip"]
+        foreach (culture in ["en", "de", "fr", "es", "pl", "ru"]) {
+            I18n.Culture = culture
+            foreach (k in keys) {
+                var text = I18n.Text("spark", k)
+                Testing.Assert.IsTrue(text != "" && text != k, culture + ": " + k)
+            }
+        }
+        I18n.Culture = "en"
+        var w = DevShots.Make("devices-de", "de")
+        w.Devices.SetLoopback(true)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("Keine Nachrichten", I18n.Text("spark", "devices.noMessages"))
+        Testing.Assert.AreEqual("Noch keine Nachricht: was zum Gerät geht oder von ihm kommt, steht hier.", w.Devices.View.TipOf(2))
+        w.Services.Shutdown()
+        I18n.Culture = "en"
+    }
+
+    [Test "a program run from spark (Ctrl+F5, then F5 under the debugger) uses the default device of spark - the loopback device - through the device host"]
+    undefined ProgramUsesTheDevice() {
+        var w = SparkShots.Make("devices-run")
+        var d = w.Services.Devices
+        w.Devices.SetLoopback(true)
+        d.DefaultIdentifier = "loopback:echo"
+        var path = SparkShots.Sample("devices-run.fire", DevShots.Program())
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        SparkShots.Key(w.UIRoot, 1073741886, 0x40)   // Ctrl+F5
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.State == "ended" || this.Runner.State == "failed" }, 120000), "Ctrl+F5: " + w.Runner.State + " " + w.output.Text)
+        var out = w.output.Text
+        foreach (line in ["shared True", "default loopback:echo", "connected True", "echo True", "command True", "echo2 True"]) { Testing.Assert.IsTrue(DevShots.Has(out, line), line + " in " + out) }
+        Testing.Assert.IsTrue(d.Find("loopback:echo").Connected, "the device stays connected (it is spark's)")
+        Testing.Assert.AreEqual(1, w.Services.DeviceHost.ConnectionsSoFar)
+        // the panel saw the traffic of the program
+        F1.Idle(w, 300)
+        Testing.Assert.IsTrue(DevShots.Has(DevShots.Rows(w), "state:loopback:echo:<two"), DevShots.Rows(w))
+        // F5: the same under the debugger
+        d.Disconnect("loopback:echo")
+        w.output.SetText("")
+        SparkShots.Key(w.UIRoot, 1073741886)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.State == "ended" || this.Runner.State == "failed" }, 120000), "F5: " + w.Runner.State + " " + w.output.Text)
+        out = w.output.Text
+        Testing.Assert.IsTrue(DevShots.Has(out, "default loopback:echo") && DevShots.Has(out, "echo2 True"), out)
+        Testing.Assert.AreEqual(2, w.Services.DeviceHost.ConnectionsSoFar)
+        w.Services.Shutdown()
+    }
+}

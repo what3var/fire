@@ -123,6 +123,11 @@ connected is connected first. `Show sent` hides what was sent, `Follow` keeps th
 `Device.Default` and `DeviceManager.Default` give the device with the default identifier. A program (or a test) may set a host of its own:
 `DeviceManager.Host = new MyHost()`.
 
+A program that spark runs in the VM reaches spark's devices through `FIRE_DEVICE_HOST` (the list, connect, read and write, the default device, the packet trace -
+[spark](../tools/spark.md#devices-spark-in-fire)); `DeviceManager.IsShared()` is true then. Without a host (`forge run`, a test) the program in the VM has the serial ports
+of the machine itself, as a native program has (`FIRE_DEVICES`; `loopback:echo` comes from spark's loopback device then, or from `-DFIRE_DEVICES="\"loopback,serial\""`
+in a native build).
+
 ## Simulations that run alongside
 
 `Simulation` is something simulated that runs next to the program - a circuit at the simulated GPIO chip, I2C bus and SPI device (`circuit.RunAlongside()`,

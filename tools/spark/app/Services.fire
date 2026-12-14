@@ -23,6 +23,11 @@ namespace SparkApp {
         public Spark.Services.GitClone Clone
         // the Git panel and the Git menu (the git of the system, one command at a time)
         public Spark.Services.GitCli Git
+        // the devices (Devices.fire: the Devices panel and menu): the serial ports of the machine, the simulated loopback device - shared by spark and
+        // the programs it runs, which reach them through the device host (DeviceHost)
+        public Spark.Services.DeviceService Devices
+        // the device host of the programs spark runs in the VM (FIRE_DEVICE_HOST; started with the first run)
+        public Spark.Services.DeviceHostServer DeviceHost
         // forge (FIRE_FORGE, next to the program, PATH); undefined: not found - the editor has colours only
         public string ForgePath
         bool serveStarted = false
@@ -80,6 +85,7 @@ namespace SparkApp {
             this.Git = new Spark.Services.GitCli()
             this.Git.Listen(func (Spark.Services.GitResult r) on this => { this.bench.GitWindow.Result(r) })
             this.Git.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
+            this.Devices = Spark.Services.DeviceService.Default()
             this.Dispatcher.Add(this.Serve)
             this.Dispatcher.Add(this.Check)
             this.Dispatcher.Add(this.Plans)
@@ -89,6 +95,24 @@ namespace SparkApp {
             this.Dispatcher.Add(this.Ember)
             this.Dispatcher.Add(this.Clone)
             this.Dispatcher.Add(this.Git)
+            this.Dispatcher.Add(this.Devices)
+        }
+
+        // The value of FIRE_DEVICE_HOST for a program that runs in the VM (the device host starts with the first one; "" when it cannot listen - the
+        // program then has the serial ports of the machine itself, docs/devices/README.md).
+        public string DeviceHostValue() {
+            if (this.shutDown) { return "" }
+            if (this.DeviceHost == undefined) {
+                try {
+                    this.DeviceHost = new Spark.Services.DeviceHostServer(this.Devices)
+                    this.Dispatcher.Add(this.DeviceHost)
+                } catch (Exception e) {
+                    this.bench.Output(I18n.Format("spark", "devices.status.hostFailed", "reason", e.Message))
+                    this.DeviceHost = undefined
+                    return ""
+                }
+            }
+            return this.DeviceHost.EnvironmentValue
         }
 
         destruct() { this.Shutdown() }
@@ -162,6 +186,12 @@ namespace SparkApp {
                 this.Dispatcher.Remove(this.Ember)
                 this.Dispatcher.Remove(this.Clone)
                 this.Dispatcher.Remove(this.Git)
+                this.Dispatcher.Remove(this.Devices)
+                if (this.DeviceHost != undefined) {
+                    this.Dispatcher.Remove(this.DeviceHost)
+                    this.DeviceHost.Close()
+                }
+                this.Devices.Shutdown()
                 this.Plans.Close()
                 this.Run.Kill()
                 this.Build.Cancel()

@@ -454,6 +454,49 @@ sight. While the filter is on, the tree is built again as always (a new file tha
 - **Help > About spark...**: the picture, the version (`Spark.Services.AboutInfo.Version`, the `MyAppVersion` of `setup-fire.iss`; a test keeps them the same), the copyright and the system, the works spark
   is built with (libschrift, pcface, Material Design Icons, Raven, Falstad: authors, license, address) and the license texts (`tools/spark/app/Assets/licenses`); *Copy Info* puts version and system on the clipboard.
 
+## Devices (spark in fire)
+
+The **Devices** panel (*View > Devices*, on the right next to *Runtime*) and the **Devices** menu work on the devices of spark: the serial ports of this machine and,
+when *Devices > Show Simulated Loopback Device* is on, the simulated echo device `loopback:echo` ([devices](../devices/README.md)). They are spark's devices: a device
+spark connected stays connected after a program ran, and the programs spark runs use the same ones (see *The device host* below). The work is done by
+`DeviceService` of `spark.services` (`58_devices.fire`); the panel is `Devices.fire`.
+
+- **The list:** the drivers as headings (*Serial (serial)*, *Simulation (loopback)*, *GPIO (gpio)*, ...), under each its devices in the order they were found: a round mark
+  of the state (green: connected, the accent colour: available, red: unavailable, an empty ring: not checked yet), the name, the description, the state, and a star for the
+  default device. The tooltip of a device names its identifier and state. When there is none: *No devices - Search for Devices finds them.*
+- **The second line of a simulated device** (the loopback device, a device whose name ends with `sim` - `gpiosim`, `usb:sim`): its state, live -
+  *No Messages* until something went to it or came from it; then the **last message**, with the marks of the terminal for its direction (`>>` sent, `<<` received): as **text** when every
+  byte is printable (32..126, tab, CR, LF; a line break at the end is left out, other line breaks and the tab are shown as spaces), otherwise **every byte in hex**
+  (`00 01 7F FF 41 0A`); cut with `…` at the edge of the panel, the tooltip has the whole message and its length. A **GPIO port** shows the levels of its pins instead:
+  a narrow upright bar per pin, filled for 1 and outlined for 0 (the accent colour and the dim text colour of the theme; the colour of the chosen text when the device is chosen), and the number of the pin before the first bar,
+  before every pin that does not follow the one before (a gap in the pins) and before every 8th bar: `0 ▮▯▮▯ 8 ▮▯ 17 ▮`. The tooltip lists every pin with its
+  level (`Pins (pin=level): 0=1, 1=0, 2=1, ...`). The second line belongs to its device: a click on it chooses the device, the arrow keys go past it. The panel is drawn
+  anew when the devices changed, at most every 200 ms - a device that sends all the time does not redraw it in every cycle; a simulated GPIO port is read at most
+  every 100 ms. A real device has one line (as in the C# spark).
+- **The strip:** *Search for Devices* (every driver looks again; every device is opened for a moment to see whether it can be - this runs on the thread of the window and
+  takes a moment with many serial ports), *Connect*, *Disconnect*, *Check Availability*, *Open Packet Trace*, *Open Terminal*, and the **default device** as a selector
+  (*(none)*, the devices, and the chosen one when it is not found now). The right-click menu of a device has the same and *Set as Default Device* / *Clear Default Device*;
+  a double click opens the packet trace.
+- **The menu *Devices*:** *Search for Devices*, *Connect*, *Disconnect*, *Set as Default Device*, *Clear Default Device*, *Open Packet Trace* act on the device chosen in the
+  panel (without one the status bar says *Choose a device in the Devices panel first.* and the panel comes to the front); *Show Simulated Loopback Device* adds or removes
+  `loopback:echo`. What happened is said in the status bar (*1 device(s) found.*, *Connected: loopback:echo*, *Default device: loopback:echo*, ...).
+- **The default device** is `Device.Default` of the programs spark runs. It is kept with spark's settings (`settings.json`: `devices.default`, and `devices.loopback`
+  for the loopback device), for the user and not per solution - as the C# spark kept it (`editor-devices.txt`).
+- **The terminal** (*Open Terminal*) is a tool window that floats over spark, one per device: the state and *Connect* / *Disconnect*; what came and went in blocks per
+  direction (`<<` received, `>>` sent) as **ASCII** (control bytes as `<0D>`) or as a **hex dump** (offset, 16 bytes, the characters); *Show sent*, *Follow*, *Clear*; below,
+  the line to send - **ASCII** with `\r \n \t \xNN` and a line ending (none, LF, CR, CR+LF) or **Hex** (`48 65 6C`, `0x0D,0x0A`); Enter or *Send* sends (connecting the
+  device first). A problem (not hex, not connected) is a line `! ...` in the terminal. Closed, it stops listening; opened again it is empty.
+- **The packet trace** (*Open Packet Trace*) is a document *Packets <device>.fplog* (`:` becomes `_`) in the packet viewer of `spark.packets`: every packet of the device
+  from then on - also those of a running program - as a line of the `.fplog` format. Its strip has **Record** (on: packets are added) and **Clear** besides the direction
+  filter and *Copy*. The document is changed with every packet; *Save* writes it as a `.fplog` (the file dialog offers `.fplog`), which opens in the same viewer. Closing
+  the document ends the trace; the same device again brings the open trace to the front.
+- **The device host:** a program spark runs in the VM (*Run > Start*, F5 under the debugger, Ctrl+F5) gets `FIRE_DEVICE_HOST=tcp:127.0.0.1:PORT;token=T` and reaches
+  spark's devices through it - the list, connect, read and write, `Device.Default` - with the protocol of `native/vm/vm_devhost.c`
+  ([VM_C](../spec/VM_C.md)); the server is `DeviceHostServer` (`59_devicehost.fire`), started with the first run, listening on 127.0.0.1 only, and a connection that does
+  not say the token first is closed. It answers in spark's cycle. A program built **native** opens the devices of the machine itself (as in the C# spark).
+- **Not yet:** the device drivers of installed packages (the C# *Reload Package Drivers*, `PackageDriverAgent`): spark in fire has the serial ports and the loopback
+  device. Serial ports are checked on Linux only so far; Windows and macOS use the natives of `devices` (`_WIN32` and POSIX branches).
+
 ## The markup designer
 
 ![The FXML designer: markup on the left, the live design view on the right](../images/spark-designer.png)

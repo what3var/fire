@@ -11,7 +11,7 @@
  *     one has none and so no `serial` devices.
  *   - the library for the VM: the driver "host" - the devices are those of the host (the device manager of the editor with its drivers, sharing and packet
  *     trace; the callbacks `dev_*` of `fire_host`), the identifiers are the host's. The receive buffer, the handles and the matching of `WaitFor` stay in this
- *     file.
+ *     file. Without a host (no FIRE_DEVICE_HOST, native/vm/vm_devhost.c; spark itself) the driver "serial": the serial ports of this machine.
  *
  * Differences between the two: a native build has no background threads - received data is collected when the program asks (HasData, Read..., the waiting
  * functions, Connect), not while it does something else (the receive buffer of the operating system or of the UART driver holds it meanwhile); the device list
@@ -413,10 +413,9 @@ typedef struct FireDevbDriver {
 
 static void fire_devb_loopbackNames(FireDevNames* names) { fire_dev_namesAdd(names, "echo"); }
 static FireDevbDevice* fire_devb_makeLoopback(const char* name) { return fire_devb_newDevice(FIRE_DEVB_LOOPBACK, name); }
-#ifndef FIRE_LIBRARY
 static void fire_devb_serialNames(FireDevNames* names) { fire_dev_serialNames(names); }
 static FireDevbDevice* fire_devb_makeSerial(const char* name) { return fire_devb_newDevice(FIRE_DEVB_SERIAL, name); }
-#else
+#ifdef FIRE_LIBRARY
 static void fire_devb_hostNames(FireDevNames* names) {
     const fire_host* host = fire_devb_host();
     int32_t i, n;
@@ -471,9 +470,8 @@ static void fire_devb_registerDriver(const char* id, size_t length) {
     if (length == 8 && memcmp(id, "loopback", 8) == 0) { slot.id = "loopback"; slot.names = fire_devb_loopbackNames; slot.make = fire_devb_makeLoopback; }
 #ifdef FIRE_LIBRARY
     else if (length == 4 && memcmp(id, "host", 4) == 0) { slot.id = "host"; slot.names = fire_devb_hostNames; slot.make = fire_devb_makeHost; slot.verbatim = 1; }
-#else
-    else if (length == 6 && memcmp(id, "serial", 6) == 0) { slot.id = "serial"; slot.names = fire_devb_serialNames; slot.make = fire_devb_makeSerial; }
 #endif
+    else if (length == 6 && memcmp(id, "serial", 6) == 0) { slot.id = "serial"; slot.names = fire_devb_serialNames; slot.make = fire_devb_makeSerial; }
     else return;
     if (m->driverCount < sizeof m->drivers / sizeof m->drivers[0]) m->drivers[m->driverCount++] = slot;
 }
@@ -544,9 +542,14 @@ static void fire_devb_refresh(int fast) {
 /* The drivers of FIRE_DEVICES (in this order) and the first device list. */
 static void fire_devb_init(void) {
     const char* list = FIRE_DEVICES;
-    size_t length = strlen(list), i = 0;
+    size_t length, i = 0;
     if (g_devManager.ready) return;
     g_devManager.ready = 1;
+#ifdef FIRE_LIBRARY
+    /* (a program in `fire` without a host - no FIRE_DEVICE_HOST, or spark itself: the serial ports of this machine, as the program built natively has them) */
+    if (fire_devb_host() == NULL) list = "serial";
+#endif
+    length = strlen(list);
     while (i <= length) {
         const char* comma = strchr(list + i, ',');
         size_t next = comma ? (size_t)(comma - list) : length;

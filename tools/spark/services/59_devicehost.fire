@@ -1,0 +1,302 @@
+// The devices of spark for the programs it runs in `fire` (docs/spec/VM_C.md "Das geteilte Gerät"; a port of src/fire.Device.Manager DeviceHostServer):
+// spark starts a program with FIRE_DEVICE_HOST=tcp:127.0.0.1:PORT;token=T (EnvironmentValue), the VM connects (native/vm/vm_devhost.c), and the `dev_*` of
+// its host - what the library of devices asks for a device of the host - are answered with the DeviceService of spark: its drivers, its sharing, its packet
+// trace. The protocol is the one of the C# spark, unchanged (little-endian; one request, then its answer):
+//   request  u32 n (the bytes after it), u8 op, i32 a, the payload (n - 5 bytes)
+//   answer   u32 n (the bytes after it), i32 result, the payload (n - 4 bytes)
+//   op 0 hello (payload: the token; result 1 - otherwise the connection is closed), 1 refresh(a: fast), 2 count, 3 handle_at(a), 4 identifier(a; text),
+//   5 default, 6 manager_shared, 7 shared(a), 8 availability(a), 9 test_availability(a), 10 connected(a), 11 port_name(a; text), 12 connect(a),
+//   13 disconnect(a), 14 write(a, payload: the bytes), 15 send_command(a, payload: the text), 16 poll(a, payload: i32 room; the result the length of the
+//   next packet or -1, the packet in the payload when it fits - else it is kept for the next poll)
+// What a device receives waits in a queue per device and connection until the program polls it; when the connection ends, its queues go. The server is
+// pumped on spark's thread: the program waits for each answer until the next Pump (a call is a round trip through spark's loop).
+#import "net"
+#import "io"
+
+namespace Spark.Services {
+    /// The queue of a device for one program: the received packets it has not polled yet.
+    class HostQueue {
+        public defined int Handle = 0
+        public List<PacketRecord> Packets
+        construct(defined int handle) {
+            this.Handle = handle
+            this.Packets = new List<PacketRecord>(Owns.Values)
+        }
+    }
+
+    /// The connection of one program.
+    class HostConnection {
+        public Net.TcpClient Conn
+        public bool Greeted = false
+        public bool Closed = false
+        byte inbox[]
+        public defined int Have = 0
+        public List<HostQueue> Queues
+        public defined int Subscription = 0
+        /// the devices (spark's)
+        public DeviceService Service
+        /// the requests answered (the tests)
+        public defined int Requests = 0
+
+        construct(Net.TcpClient conn) {
+            this.Conn = take conn
+            var b = new byte[4096]
+            this.inbox = take b
+            this.Queues = new List<HostQueue>(Owns.Values)
+        }
+
+        destruct() {
+            try { this.Conn.Close() } catch (Exception e) { }
+        }
+
+        public HostQueue QueueOf(defined int handle) {
+            foreach (q in this.Queues) {
+                if (q.Handle == handle) { return q }
+            }
+            return undefined
+        }
+
+        /// A packet of the service: a received one goes into the queue of its device (when the program asked for it).
+        public undefined Received(PacketRecord p, defined int handle) {
+            if (p.Sent || p.Data.length == 0) { return }
+            var q = this.QueueOf(handle)
+            if (q != undefined) { q.Packets.Add(new PacketRecord(p.Device, false, p.Data, p.Ticks)) }
+        }
+
+        /// A packet of the service (every device): to the queue of its device.
+        public undefined Deliver(PacketRecord p) {
+            if (this.Service == undefined) { return }
+            var s = this.Service.Find(p.Device)
+            if (s != undefined) { this.Received(p, s.Handle) }
+        }
+
+        /// Reads what came (without waiting): false when the connection ended.
+        public bool Read() {
+            try {
+                while (this.Conn.WaitReadable(0)) {
+                    if (this.Have == this.inbox.length) {
+                        var grown = new byte[this.inbox.length * 2]
+                        for (var i = 0; i < this.Have; i = i + 1) { grown[i] = this.inbox[i] }
+                        this.inbox = take grown
+                    }
+                    var n = this.Conn.Read(this.inbox, this.Have, this.inbox.length - this.Have)
+                    if (n <= 0) { return false }
+                    this.Have = this.Have + n
+                }
+            } catch (Exception e) { return false }
+            return true
+        }
+
+        public defined int U32(defined int at) {
+            return (this.inbox[at] & 255) | ((this.inbox[at + 1] & 255) << 8) | ((this.inbox[at + 2] & 255) << 16) | ((this.inbox[at + 3] & 255) << 24)
+        }
+
+        public defined int I32(defined int at) {
+            var v = this.U32(at)
+            if (v >= 2147483648) { v = v - 4294967296 }
+            return v
+        }
+
+        public defined int ByteAt(defined int at) { return this.inbox[at] & 255 }
+
+        /// The bytes [from, from + n) of the inbox.
+        public byte[] Slice(defined int from, defined int n) {
+            var out = new byte[n]
+            for (var i = 0; i < n; i = i + 1) { out[i] = this.inbox[from + i] }
+            return out
+        }
+
+        /// Drops the first `n` bytes of the inbox (a request that was answered).
+        public undefined Drop(defined int n) {
+            for (var i = n; i < this.Have; i = i + 1) { this.inbox[i - n] = this.inbox[i] }
+            this.Have = this.Have - n
+        }
+
+        public undefined Answer(defined int result, any payload) {
+            var n = payload == undefined ? 0 : payload.length
+            var out = new byte[8 + n]
+            var size = 4 + n
+            var r = result < 0 ? result + 4294967296 : result
+            for (var i = 0; i < 4; i = i + 1) {
+                out[i] = (size >> (8 * i)) & 255
+                out[4 + i] = (r >> (8 * i)) & 255
+            }
+            for (var i = 0; i < n; i = i + 1) { out[8 + i] = payload[i] }
+            this.Conn.Write(out, 0, out.length)
+        }
+    }
+
+    /// The server of FIRE_DEVICE_HOST (one per spark, started with the first program): see the head of this file.
+    ///
+    ///     var host = new Spark.Services.DeviceHostServer(devices)
+    ///     run.Variables["FIRE_DEVICE_HOST"] = host.EnvironmentValue
+    ///     dispatcher.Add(host)
+    class DeviceHostServer : IPumped {
+        DeviceService devices
+        Net.TcpListener listener
+        string token = ""
+        List<HostConnection> connections
+        /// the programs that have connected since the start
+        public defined int ConnectionsSoFar = 0
+        /// the answer of the last request (the payload)
+        byte reply[]
+
+        public static string Variable() { return "FIRE_DEVICE_HOST" }
+
+        construct(DeviceService devices) {
+            this.devices = devices
+            this.token = Net.SecureRandom.Hex(16)
+            this.listener = new Net.TcpListener("127.0.0.1", 0)
+            this.connections = new List<HostConnection>(Owns.Values)
+        }
+
+        destruct() { this.Close() }
+
+        public defined int Port { get { return this.listener.Port } }
+
+        /// The value of FIRE_DEVICE_HOST for a program.
+        public string EnvironmentValue { get { return "tcp:127.0.0.1:" + this.listener.Port + ";token=" + this.token } }
+
+        /// The programs that are connected now.
+        public defined int Connected { get { return this.connections.Count } }
+
+        /// Accepts programs and answers their requests (all that are there). true when something happened.
+        public bool Pump() {
+            var busy = false
+            if (this.listener != undefined) {
+                Net.TcpClient c = undefined
+                try { c = this.listener.TryAccept(0) } catch (Exception e) { c = undefined }
+                while (c != undefined) {
+                    try { c.NoDelay = true } catch (Exception e) { }
+                    this.connections.Add(new HostConnection(take c))
+                    this.ConnectionsSoFar = this.ConnectionsSoFar + 1
+                    busy = true
+                    try { c = this.listener.TryAccept(0) } catch (Exception e) { c = undefined }
+                }
+            }
+            var i = 0
+            while (i < this.connections.Count) {
+                var conn = this.connections[i]
+                if (this.Serve(conn)) { busy = true }
+                if (conn.Closed) {
+                    this.devices.Unsubscribe(conn.Subscription)
+                    this.connections.RemoveAt(i)
+                    busy = true
+                } else { i = i + 1 }
+            }
+            return busy
+        }
+
+        // Answers the requests of one program that are complete (and those that come meanwhile - the program sends the next one right after an answer).
+        bool Serve(HostConnection conn) {
+            var busy = false
+            for (var rounds = 0; rounds < 1000; rounds = rounds + 1) {
+                if (!conn.Read()) {
+                    conn.Closed = true
+                    return true
+                }
+                if (conn.Have < 4) { return busy }
+                var n = conn.U32(0)
+                if (n < 5 || n > 67108864) {
+                    conn.Closed = true
+                    return true
+                }
+                if (conn.Have < 4 + n) { return busy }
+                var op = conn.ByteAt(4)
+                var a = conn.I32(5)
+                var payload = conn.Slice(9, n - 5)
+                conn.Drop(4 + n)
+                busy = true
+                conn.Requests = conn.Requests + 1
+                if (!conn.Greeted) {
+                    // (the first request says hello with the token: another process of the machine does not get the devices)
+                    if (op != 0 || IO.Utf8.GetString(payload, 0, payload.length) != this.token) {
+                        conn.Closed = true
+                        return true
+                    }
+                    conn.Greeted = true
+                    conn.Service = this.devices
+                    conn.Subscription = this.devices.Subscribe(func (PacketRecord p) on conn => { this.Deliver(p) })
+                    try { conn.Answer(1, undefined) } catch (Exception e) { conn.Closed = true }
+                    continue
+                }
+                var none = new byte[0]
+                this.reply = take none
+                var result = 0
+                try { result = this.Handle(conn, op, a, payload) } catch (Exception e) {
+                    result = (op == 3 || op == 4 || op == 5 || op == 11 || op == 16) ? -1 : 0
+                    var empty = new byte[0]
+                    this.reply = take empty
+                }
+                try { conn.Answer(result, this.reply) } catch (Exception e) {
+                    conn.Closed = true
+                    return true
+                }
+            }
+            return busy
+        }
+
+        defined int Text(string text) {
+            if (text == undefined) { return -1 }
+            var b = IO.Utf8.GetBytes(text)
+            this.reply = take b
+            return this.reply.length
+        }
+
+        defined int Handle(HostConnection conn, defined int op, defined int a, any payload) {
+            var d = this.devices
+            if (op == 1) {
+                d.Refresh(a != 0)
+                return d.Count
+            }
+            if (op == 2) { return d.Count }
+            if (op == 3) { return a >= 0 && a < d.Count ? d.Slots[a].Handle : -1 }
+            var s = d.ByHandle(a)
+            if (op == 4) { return s == undefined ? -1 : this.Text(s.Identifier) }
+            if (op == 5) { return d.DefaultHandle }
+            if (op == 6) { return 1 }
+            if (op == 7) { return s == undefined ? 0 : 1 }
+            if (op == 8) { return d.Availability(s) }
+            if (op == 9) { return s == undefined ? 0 : d.Test(s.Identifier) }
+            if (op == 10) { return s != undefined && s.Connected ? 1 : 0 }
+            if (op == 11) { return s == undefined ? -1 : this.Text(s.Device.PortName()) }
+            if (op == 12) {
+                if (s == undefined) { return 0 }
+                if (conn.QueueOf(a) == undefined) { conn.Queues.Add(new HostQueue(a)) }
+                return d.Connect(s.Identifier) == "" ? 1 : 0
+            }
+            if (op == 13) {
+                if (s != undefined) { d.Disconnect(s.Identifier) }
+                return 0
+            }
+            if (op == 14) { return d.Write(s, payload) ? 1 : 0 }
+            if (op == 15) { return d.SendCommand(s, IO.Utf8.GetString(payload, 0, payload.length)) ? 1 : 0 }
+            if (op == 16) {
+                var room = 0
+                if (payload.length >= 4) { room = (payload[0] & 255) | ((payload[1] & 255) << 8) | ((payload[2] & 255) << 16) | ((payload[3] & 255) << 24) }
+                if (s == undefined) { return -1 }
+                if (conn.QueueOf(a) == undefined) { conn.Queues.Add(new HostQueue(a)) }
+                d.Collect(s)
+                var q = conn.QueueOf(a)
+                if (q.Packets.Count == 0) { return -1 }
+                var first = q.Packets[0]
+                if (first.Data.length > room) { return first.Data.length }
+                var p = q.Packets.TakeAt(0)
+                var dup = new byte[p.Data.length]
+                for (var i = 0; i < dup.length; i = i + 1) { dup[i] = p.Data[i] }
+                this.reply = take dup
+                return this.reply.length
+            }
+            return 0
+        }
+
+        /// Ends the server: the programs lose their connection (their devices calls fail from then on).
+        public undefined Close() {
+            foreach (c in this.connections) { this.devices.Unsubscribe(c.Subscription) }
+            this.connections.Clear()
+            if (this.listener != undefined) {
+                try { this.listener.Close() } catch (Exception e) { }
+            }
+        }
+    }
+}
