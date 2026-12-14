@@ -386,6 +386,43 @@ ui, ui.code; `list[x]` mit `x` any in assistant, circuits, circuits.ui) - die La
 0070 (Laufzeitfehler mit Literalen, jetzt ueber `any`), 2222 (`t!` mit int-Anker: `true` wird 1), die erwarteten Texten "is of type". Konformanz types 3034/3035
 (B), 3044 (lax), 3045 (strict), 3046 (char strikt typisiert), native 5398 (VM und nativ: char als Code, `b!int`, Laufzeitfehler ueber `any`).
 
+**Nachtrag 14.12.2026 (5): `==`/`!=` zweier Arten, die nie gleich sind, ist `undefined`; `&&`/`||` nehmen nur bools; `-c` und `~c`**
+(Entscheidungen des Besitzers zu dem, was (4) nicht beurteilte):
+- A. "Das Ergebnis ist ja tatsaechlich nicht definiert": fuer `==`/`!=` gibt es fuenf Arten - **Zahl** (`int`, `float`, `word`, `char` als sein
+  Code, Enum-Wert), **bool**, **string**, **Array** (auch ein Byte-Puffer), **Lambda**. Zwei Werte zweier verschiedener Arten sind nie gleich, ihr
+  `==` und ihr `!=` ist zur Laufzeit `undefined` (VM, nativ und der Ausdruck des Debuggers; fire_rt.h fire_neverEqual/opEqV/opEqC). Nicht
+  betroffen: `undefined` auf einer Seite (`x == undefined` bleibt der Test, `false` fuer einen Wert), ein Objekt (sein `operator==`, sonst die
+  Identitaet - `false` gegen einen Wert anderer Art wie bisher; ein Objekt gegen eine Zahl ist damit *keine* der Paarungen, offen s. u.), ein
+  Zeiger, zwei Werte einer Art, Zahlen untereinander (`1 == 1.0`, `c == 97`, `Color.Red == 0` - ein Enum-Wert ist eine Zahl wie in der Matrix
+  von (4), `e == 1` war und bleibt erlaubt). Als Bedingung (`if`, `while`, `?:`, `!`, `&&`) ist das, was `undefined` dort immer war: die
+  ArgumentException "A condition must be a bool, not Undefined." (der fusionierte Sprung `JumpIfNotEq` wirft sie ebenso). Uebersetzungszeit,
+  wo beide Typen bekannt sind: **`TC043`, eine Warnung in lax und strict** ("'string' == 'int' is undefined at run time, not false: a string and a
+  number are never equal - ..."). Der statische Typ des Ausdrucks ist dann ein `bool`, der undefined sein kann (NUL_MayBeUndefined): nicht
+  `undefined` selbst, denn ein Operand, der undefined sein kann, macht `false` daraus, und nicht `any` - `bool r = "1" == 1` ist nicht
+  "bekannt falsch" (ein `bool` haelt undefined), die Warnung sagt es schon. Die **Faelle eines `switch`** (`__switch == v`) nehmen kein
+  undefined: ein Fall anderer Art passt nicht (neuer Opcode `EqCase`, 172; `case != v` ist `EqCase` + `LogicalNot`), sonst wuerde jedes
+  `switch` ueber `any` mit Faellen verschiedener Arten werfen; wo die Typen bekannt sind, `TC043` "The case never matches".
+- B. **`&&`/`||` nehmen nur bools**: ein Operand eines bekannten Typs, der kein `bool` ist, ist `TC002`, lax wie strict ("The built-in operator
+  '&&' takes only bools ('int' && 'bool') - write 'n != 0'"; `s != ""` fuer einen string, `o != undefined` fuer Objekt, Array, Lambda). Ein
+  Operand `any` ist wie ein `any`-Argument einer einzelnen Methode (B von (4)): lax Warnung, strict Fehler (`TC001`, "... to an operand of '&&'
+  of type 'bool' without a cast - write 'x!bool' ..."). Unveraendert: `!x` und die Bedingungen (`if`/`while`/`for`/`?:`) - ein bekannter Typ,
+  der kein bool ist, `TC001` (lax Warnung), `any` meldet nichts (offen s. u.).
+- C. `-c` und `~c` eines `char` sind ints (sein Code negiert/komplementiert: `-'a'` ist -97, `~'a'` -98), VM und nativ; vorher "Type Char is
+  not numeric." / "'~' expects int, not Char.".
+- Laufzeit heute (unveraendert): `if (undefined)`, `while (undefined)`, `undefined ? a : b` und `undefined && x` werfen "A condition must be a
+  bool, not Undefined.", `!undefined` "'!' (negation) expects bool, not Undefined."; die *rechte* Seite von `&&`/`||` wird nicht geprueft
+  (`true && undefined` und `false || undefined` sind `undefined`).
+Fallout: Pakete in zwei Durchgaengen 0 Fehler, kein `TC043`, kein `TC002` an `&&`/`||`; 23 neue lax-Warnungen fuer einen `any`-Operanden von
+`&&`/`||` (ui 9, mcp 3, circuits.ui 2, net 2, ui.docking 2, graphics, http, markdown, net.channel, reflection je 1 - meist `x == y || a.M()`
+mit einem Aufruf auf `any`); ember 6, spark (Loesung, `--check --all`) 11 derselben Art; Beispiele und Vorlagen dieselben Meldungen wie vorher.
+Paket-Tests graphics, ui, markdown, services (spark), forge gruen. Konformanz types 3080 (lax), 3081 (strict), 3082 (`&&`/`||` lax), native
+5430 (VM und nativ); 3044/3045 melden fuer ihr `i == b`/`s != c` jetzt `TC043`.
+Offen: (1) ein Objekt gegen einen Wert einer der fuenf Arten (ohne passenden `operator==`) bleibt `false` - auch `undefined`? (Empfehlung:
+nein, die Klasse entscheidet); (2) die Bedingungen und `!` mit einem bekannten Typ, der kein bool ist, wie `&&` zum Fehler machen ("condition
+must be a bool"), und `any` dort wie bei `&&` melden? (Empfehlung: ja, eine Regel fuer alle Stellen, die einen bool verlangen); (3) die
+Redewendung `x == true` fuer "x ist der bool true" (Einstellungen, JSON, Rueckgaben von Rueckrufen) wirft jetzt in einer Bedingung, wenn `x`
+ein Wert anderer Art ist.
+
 ### D4. Ein Enum als Typargument ist zur Laufzeit bekannt
 
 `Bag<Color>`: bisher ließ der Compiler das Typargument eines Enums zur Laufzeit leer - mit der Begründung, dass auch eine einzelne Deklaration
