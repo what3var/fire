@@ -61,6 +61,10 @@ var line = input.ReadLine()                        // what the user types (undef
 `IO.IOException` (with a `Code`) and its subclasses `FileNotFoundException`, `DirectoryNotFoundException`, `PermissionException`,
 `FileExistsException`, `StreamClosedException`.
 
+Standard output and error whose reader is gone (a closed pipe: `program | head -n 1`): `IO.Stdio.Write`/`WriteLine`/`ErrorLine` and the streams
+`Out()`/`Err()` drop the text without an exception, as `print` does - the program goes on (SIGPIPE is ignored, see
+[Ending the program](../language/01-basics.md#ending-the-program)). A stream to any other pipe or file reports the failed write as an `IOException`.
+
 ## The host decides
 
 In spark and `forge` a program may read and write everything. A host of the library can restrict it (`fire_host` asks it before every access,

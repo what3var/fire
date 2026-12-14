@@ -14,6 +14,7 @@
 #ifndef FIRE_BRIDGE_IO_H
 #define FIRE_BRIDGE_IO_H
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -266,7 +267,14 @@ static int fire_io_consoleWrite(int kind, const uint8_t* data, int64_t count) {
 #ifdef FIRE_DEBUG_CONSOLE_CAPTURE
     if (g_dbgConsole) { if (count > 0) fire_dbgConsole(data, count, f); return 1; }   /* (a PC under the debugger: the line and the screen) */
 #endif
-    if (count > 0 && !fire_io_fwriteAll(data, count, f)) { clearerr(f); return 0; }
+    if (count > 0 && !fire_io_fwriteAll(data, count, f)) {
+        int gone = 0;
+#ifdef EPIPE
+        gone = errno == EPIPE;   /* (the reader of stdout or stderr is gone - SIGPIPE is ignored, DECISIONS 14.12.2026 (6) -: the text is dropped, as print does) */
+#endif
+        clearerr(f);
+        return gone;
+    }
     return 1;
 }
 static void fire_io_consoleFlush(int kind) { fflush(kind == 1 ? stdout : stderr); }

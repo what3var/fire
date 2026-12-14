@@ -16427,6 +16427,18 @@ static inline void fire_crashOfferKept(void) { }
 void fire_vmCrashTrace(void (*put)(const char* text));
 void fire_vmGuardCaught(void);
 #endif
+/* SIGPIPE is ignored (DECISIONS 14.12.2026 (6)): a write to a pipe or a socket whose reader is gone is the write's error (EPIPE), not the end of the program -
+ * print to a stdout nobody reads any more drops the text, a stream, a socket, a process's input report it as their other write errors. Set at the start of
+ * every fire program (fire_guardInit: the VM, a native program; not a library - its host decides); a child the program starts gets the default back before
+ * its exec (packages/process, `fire exec`). Windows has no such signal. */
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__) && (defined(__unix__) || defined(__APPLE__))
+#include <signal.h>
+#endif
+static inline void fire_pipeSignalIgnore(void) {
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__) && (defined(__unix__) || defined(__APPLE__)) && defined(SIGPIPE)
+    signal(SIGPIPE, SIG_IGN);
+#endif
+}
 #ifdef FIRE_GUARDS
 #if defined(_WIN32)
 #include <windows.h>
@@ -16857,6 +16869,7 @@ void fire_stackGuardSet(const void* low, size_t size) {
 void fire_guardInit(void) {
     uintptr_t low;
     size_t size;
+    fire_pipeSignalIgnore();
     if (g_guardsOn) return;
 #if defined(FIRE_TASK_STATE)
     fire_strandAttach();   /* (the main program's strand holds the bounds: it gets its state here, before fire_threadsInit) */
@@ -16928,7 +16941,7 @@ void fire_guardCaught(void) {
 #else
 /* (no guards on this platform: the checks are constants, the program ends as before) */
 void fire_stackGuardSet(const void* low, size_t size) { (void)low; (void)size; }
-void fire_guardInit(void) { fire_crashAuto(); }
+void fire_guardInit(void) { fire_pipeSignalIgnore(); fire_crashAuto(); }
 Value fire_oomThrow(void) { return fireError("OutOfMemoryException", "Out of memory."); }
 Value fire_guardTrip(void) { return Undef(); }
 void fire_guardCaught(void) {

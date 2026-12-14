@@ -614,7 +614,8 @@ der C-VM und im nativen Build gleich (fire_rt.h, Abschnitt "The guards"; die C-V
 den BSDs einen Handler für SIGSEGV, SIGBUS, SIGFPE und SIGILL (`SA_SIGINFO | SA_ONSTACK | SA_NODEFER`, ein eigener Stack von 64 KB über `sigaltstack`,
 jeder Thread einen eigenen: `fire_guardThreadAltStack`), auf Windows einen Vectored Exception Handler (Zugriffsverletzung, Stack-Überlauf mit
 `SetThreadStackGuarantee`, unzulässige Instruktion, Division durch null; alles andere - eine C++-Ausnahme, ein Breakpoint - geht weiter). Er schreibt
-ohne Allokator und ohne stdio (`write(2)` / `WriteFile`):
+ohne Allokator und ohne stdio (`write(2)` / `WriteFile`) (SIGPIPE setzt `fire_guardInit` auf POSIX vorher auf `SIG_IGN`, auch wo die Handler
+abgeschaltet sind: ein Leser der Ausgabe, der weg ist, ist der Fehler des Schreibens, nicht das Ende - DECISIONS, Nachtrag 14.12.2026 (6)):
 
 ```
 Fatal error: Segmentation fault (SIGSEGV) at address 0x10

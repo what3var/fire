@@ -261,6 +261,7 @@ static int trExec(FcCtx* c, char** argv, FcBuf* out, FcBuf* err) {
     fflush(stderr);
     pid = fork();
     if (pid == 0) {
+        signal(SIGPIPE, SIG_DFL);   /* (forge ignores SIGPIPE: the child gets the default) */
         dup2(o[1], 1); dup2(e[1], 2);
         close(o[0]); close(o[1]); close(e[0]); close(e[1]);
         if (trPkgPath && *trPkgPath) setenv("FIRE_PKG_PATH", trPkgPath, 1);

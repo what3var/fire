@@ -219,6 +219,11 @@ two operands: `a or b`).
 The program ends after its last statement. `terminate()` ends it at once (also from a thread), `terminate(value)` passes an exit value
 (a whole number becomes the exit code of the process). See [Threads](15-threads-and-actors.md#ending-leave-and-terminate).
 
+A program does not end because the reader of its output went away (`fire app.fbc | head -n 1`, an IDE closed that started it): on Linux, macOS
+and the BSDs SIGPIPE is ignored - in the VM and in a native program -, `print` and `IO.Stdio` drop the text and the program runs on to its own end and
+exit code. Writing to a pipe, a socket or a process's input whose reader is gone is the error of that write (an exception of its library). Programs
+the fire program starts get the default back (`yes | head` behaves as usual). Windows has no such signal.
+
 ## Exercises
 
 1. Write a program that prints your name and your age in one line, using `+`.

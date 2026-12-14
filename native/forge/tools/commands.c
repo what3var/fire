@@ -516,6 +516,7 @@ static int tcRunInVm(FcCtx* c, FcLinked* linked, FcList* libraries, FcList* argu
         pid = fork();
         if (pid == 0) {
             tcEndWithForge(parent);
+            signal(SIGPIPE, SIG_DFL);   /* (forge ignores SIGPIPE: the child gets the default) */
             dup2(po[1], 1); dup2(pe[1], 2);
             close(po[0]); close(po[1]); close(pe[0]); close(pe[1]);
             if (*pkgPath) setenv("FIRE_PKG_PATH", pkgPath, 1);
@@ -546,6 +547,7 @@ static int tcRunInVm(FcCtx* c, FcLinked* linked, FcList* libraries, FcList* argu
         pid = fork();
         if (pid == 0) {
             tcEndWithForge(parent);
+            signal(SIGPIPE, SIG_DFL);   /* (forge ignores SIGPIPE: the child gets the default) */
             if (*pkgPath) setenv("FIRE_PKG_PATH", pkgPath, 1);
             execv(argv[0], argv);
             _exit(127);

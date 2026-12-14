@@ -250,6 +250,7 @@ static void cfSpawnEx(const char* exe, char* const* argv, const char* cwd, int t
         pid = fork();
         if (pid == 0) {
             setpgid(0, 0);
+            signal(SIGPIPE, SIG_DFL);   /* (forge ignores SIGPIPE: the child gets the default) */
             if (inPipe[0] >= 0) dup2(inPipe[0], 0);
             else if (devnull >= 0) dup2(devnull, 0);
             dup2(outPipe[1], 1);

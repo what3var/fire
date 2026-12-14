@@ -14,6 +14,24 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 14.12.2026 (6): SIGPIPE wird ignoriert
+
+Entscheidung des Besitzers: "Dann lass uns bitte auf SIGPIPE reagieren bzw. eben nicht mehr." Anlass: der Assistent (packages/assistant) laeuft mit
+stdout/stderr an den Pipes des spark, der ihn gestartet hat; schloss dieser spark, waehrend andere den Assistenten weiter nutzten, beendete ihn sein
+naechstes Schreiben still (SIGPIPE). Ebenso darf spark nicht sterben, wenn er in die Eingabe eines beendeten Kindes schreibt.
+- Jedes fire-Programm setzt auf POSIX (Linux, macOS, die BSDs) SIGPIPE beim Start auf `SIG_IGN`: die VM und ein natives Programm in
+  `fire_guardInit` (fire_rt.h `fire_pipeSignalIgnore`, auch mit `FIRE_NO_CRASH_HANDLER`; nicht eine Bibliothek - deren Host entscheidet), forge-c in
+  `main` (forge serve schon vorher). Windows hat kein SIGPIPE.
+- Kinder bekommen den Standard zurueck: packages/process setzt im Kind vor `execvp` `SIG_DFL`, ebenso `fire exec` (vm_exec.c) und die Kinder von
+  forge-c (Builder, Testlaeufer, run, Generatoren, Konformanz) - `head`, `git`, `yes | head` verhalten sich wie aus einer Shell.
+- Schreiben, dessen Leser weg ist (EPIPE): `print` und die Konsolenausgabe nach stdout/stderr (`IO.Stdio`, `Out()`/`Err()`, packages/console)
+  verwerfen den Text still - keine Ausnahme, kein Wiederholen, das Programm laeuft zu seinem eigenen Ende und Exit-Code (VM: vm_pkg.c
+  `vmHostStdWrite`, nativ: fire_bridge_io.h `fire_io_consoleWrite`). Schreiben in eine Pipe, einen Socket oder die Eingabe eines Prozesses ueber
+  fire-APIs ist der Fehler dieses Schreibens wie jeder andere: `ProcessException` ("The process does not read its input any more."), eine
+  `IOException` eines Streams, der Socket meldet sein Ende (`MSG_NOSIGNAL`/`SO_NOSIGPIPE` wie bisher). VM und nativ gleich.
+Tests: Konformanz native 5480 (ein Programm druckt in `| head -n 1` und endet mit seinem Exit-Code 7), 5481 (die Eingabe eines beendeten Prozesses:
+`ProcessException`), 5482 (ein Kind hat SIGPIPE beim Standard: `yes | head` endet still).
+
 ### D19. `undefined!int` bleibt `undefined`
 
 Entscheidung des Benutzers (Dezember 2026): „undefined soll weitergereicht werden, solang das Ziel kein defined Werttyp ist.“ Vorher war

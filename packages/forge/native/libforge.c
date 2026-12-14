@@ -53136,8 +53136,8 @@ static void fgDumpNative(FcCtx* c, const char* options, const char* path, const 
 #include <sys/time.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
-#ifdef __linux__
 #include <signal.h>
+#ifdef __linux__
 #include <sys/prctl.h>
 #endif
 #endif
@@ -54659,6 +54659,7 @@ static NbRunResult nbRunCore(const char* exe, const char* arguments, const char*
     }
     pid = fork();
     if (pid == 0) {
+        signal(SIGPIPE, SIG_DFL);   /* (forge ignores SIGPIPE: the child gets the default) */
         dup2(outPipe[1], 1); dup2(errPipe[1], 2);
         close(outPipe[0]); close(outPipe[1]); close(errPipe[0]); close(errPipe[1]);
         if (workDir && chdir(workDir) != 0) _exit(127);
@@ -81912,6 +81913,7 @@ static int trExec(FcCtx* c, char** argv, FcBuf* out, FcBuf* err) {
     fflush(stderr);
     pid = fork();
     if (pid == 0) {
+        signal(SIGPIPE, SIG_DFL);   /* (forge ignores SIGPIPE: the child gets the default) */
         dup2(o[1], 1); dup2(e[1], 2);
         close(o[0]); close(o[1]); close(e[0]); close(e[1]);
         if (trPkgPath && *trPkgPath) setenv("FIRE_PKG_PATH", trPkgPath, 1);
@@ -83694,6 +83696,7 @@ static int tcRunInVm(FcCtx* c, FcLinked* linked, FcList* libraries, FcList* argu
         pid = fork();
         if (pid == 0) {
             tcEndWithForge(parent);
+            signal(SIGPIPE, SIG_DFL);   /* (forge ignores SIGPIPE: the child gets the default) */
             dup2(po[1], 1); dup2(pe[1], 2);
             close(po[0]); close(po[1]); close(pe[0]); close(pe[1]);
             if (*pkgPath) setenv("FIRE_PKG_PATH", pkgPath, 1);
@@ -83724,6 +83727,7 @@ static int tcRunInVm(FcCtx* c, FcLinked* linked, FcList* libraries, FcList* argu
         pid = fork();
         if (pid == 0) {
             tcEndWithForge(parent);
+            signal(SIGPIPE, SIG_DFL);   /* (forge ignores SIGPIPE: the child gets the default) */
             if (*pkgPath) setenv("FIRE_PKG_PATH", pkgPath, 1);
             execv(argv[0], argv);
             _exit(127);
@@ -87233,6 +87237,7 @@ static void cfSpawnEx(const char* exe, char* const* argv, const char* cwd, int t
         pid = fork();
         if (pid == 0) {
             setpgid(0, 0);
+            signal(SIGPIPE, SIG_DFL);   /* (forge ignores SIGPIPE: the child gets the default) */
             if (inPipe[0] >= 0) dup2(inPipe[0], 0);
             else if (devnull >= 0) dup2(devnull, 0);
             dup2(outPipe[1], 1);
@@ -90089,6 +90094,7 @@ static void gxSpawn(const char* exe, const char* program, const char* cwd, GxLim
         struct rlimit l;
         int fd, devnull = open("/dev/null", O_RDONLY);
         if (devnull >= 0) { dup2(devnull, 0); close(devnull); }
+        signal(SIGPIPE, SIG_DFL);   /* (forge ignores SIGPIPE: the child gets the default) */
         dup2(outPipe[1], 1);
         dup2(errPipe[1], 2);
         for (fd = 3; fd < 1024; fd++) close(fd);
@@ -101173,6 +101179,9 @@ int main(int argc, char** argv) {
     _setmode(_fileno(stderr), _O_BINARY);
 #endif
     fireLifelineStart();   /* (FIRE_OWNER_PID: forge ends with the program that owns it - spark -, also when that one is killed; native/base/fire_lifeline.h) */
+#ifndef _WIN32
+    signal(SIGPIPE, SIG_IGN);   /* (as a fire program: a reader of its output that is gone is the write's error, not its end - the processes it starts get the default back) */
+#endif
     {
         /* (the builder, Phase D 2: Toolchains/ next to the program - AppContext.BaseDirectory -, the files of the runtime in native/ next to the tables) */
         char exeBuf[4096], tablesBuf[4096];

@@ -347,6 +347,8 @@ static int vmExecRun(char** argv, int argc, bool pause, const char* name, const 
         ssize_t w;
         sigaction(SIGINT, &oldInt, NULL);
         sigaction(SIGQUIT, &oldQuit, NULL);
+        ignore.sa_handler = SIG_DFL;
+        sigaction(SIGPIPE, &ignore, NULL);   /* (the VM ignores SIGPIPE - fire_guardInit -, the program it starts gets the default) */
 #if defined(__linux__)
         prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);   /* (ends with `fire exec`, as the job object on Windows) */
         if (getppid() != self) _exit(137);

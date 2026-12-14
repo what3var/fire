@@ -1,0 +1,21 @@
+#import "process"
+#import "io"
+// SIGPIPE is ignored (DECISIONS 14.12.2026 (6)): this program runs itself (/proc/<pid>/exe with its command line) as the first stage of `| head -n 1`;
+// head reads one line and ends, the child goes on printing - print and IO.Stdio drop the text, nothing is thrown - and ends with its own exit code
+if (Environment.Get("FIRE_SIGPIPE_CHILD") == "print") {
+    for (int i = 0; i < 100000; i++) { print("line " + i) }
+    for (int i = 0; i < 20000; i++) { IO.Stdio.WriteLine("stdio " + i) }
+    IO.Stdio.Flush()
+    IO.Stdio.ErrorLine("the child kept running")
+    Environment.Exit(7)
+}
+Environment.Set("FIRE_SIGPIPE_CHILD", "print")
+var script = "P=$1; EXE=/proc/$P/exe; export EXE; xargs -0 -a /proc/$P/cmdline sh -c 'shift; \"$EXE\" \"$@\"; echo \"exit $?\" >&2' sh | head -n 1"
+var r = Process.Run("sh", ["-c", script, "sh", "" + Process.CurrentId])
+Environment.Set("FIRE_SIGPIPE_CHILD", undefined)
+print("[" + r.Output.Trim() + "]")
+print(r.Error.Trim())
+print("head " + r.ExitCode)
+//# needs: linux
+//# windows: not run - /proc and sh are Linux's (Windows has no SIGPIPE: a write to a closed pipe is the write's error there anyway)
+//# name: SIGPIPE is ignored: a program printing into a pipe whose reader is gone keeps running and ends with its own exit code
