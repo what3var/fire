@@ -16129,6 +16129,8 @@ static int StaticScore(FcTC* t, const FcST* arg, FcLambdaParam* p, FcMethodDecl*
         case STK_Float: return arg->kind == STK_Float ? OV_ExactKind : arg->kind == STK_Int ? OV_IntToFloat : TC_NoMatch;
         case STK_Word: return arg->kind == STK_Word ? OV_ExactKind : arg->kind == STK_Int ? OV_IntToWord : TC_NoMatch;
         case STK_Object: return arg->kind == STK_Class || arg->kind == STK_Object ? OV_ObjectScore : TC_NoMatch;
+        /* (an enum is a type of its own: its values go into a parameter of that very enum, an int into none - SPEC 5.4.3) */
+        case STK_Enum: return arg->kind == STK_Enum && streq0(arg->cls, declared->cls) ? OV_ExactKind : TC_NoMatch;
         case STK_Class: {
             int distance;
             if (arg->kind == STK_Object) return TC_Unknown;
@@ -16201,6 +16203,7 @@ static FcList* Assumptions(FcTC* t, FcList* candidates, FcList* owners, FcList* 
             case STK_Array: r = "k:array"; break;
             case STK_Object: r = "k:class"; break;
             case STK_Word: r = "k:word"; break;
+            case STK_Enum: if (a->cls) { r = TF(t, "e:%s", a->cls); break; } r = allLoose ? "" : NULL; break;
             case STK_Class: if (a->cls) { r = TF(t, "%s%s", fcDictHas(&t->interfaces, a->cls) ? "i:" : "c:", a->cls); break; } /* FALLTHROUGH */
             default: r = allLoose ? "" : NULL; break;
         }
@@ -16893,13 +16896,12 @@ static const char* OverloadDescriptor(FcTC* t, FcLambdaParam* p, FcClassDecl* ow
     if (streq0(ty->baseName, "class")) return "k:class";
     if (streq0(ty->baseName, "word")) return "k:word";
     if (streq0(ty->baseName, "any")) return "";
-    if (fcDictHas(&t->enumNames, ty->baseName)) return "k:int";
     {
         FcKnown kn;
-        kn.fn = kTcKnown; kn.self = t;
+        kn.fn = kTcKnownOrEnum; kn.self = t;
         name = ty->typeArgs && ty->typeArgs->count > 0 ? fcResolveNewTarget(TC_, ty, ty->typeArgs->count, kn) : fcTrResolveBaseName(TC_, ty, kn);
     }
-    if (fcDictHas(&t->enumNames, name)) return "k:int";
+    if (fcDictHas(&t->enumNames, name)) return fcFmt(TC_, "e:%s", name);   /* (an enum is a type of its own, also for overloading: SPEC 5.4.3) */
     if (fcDictHas(&t->interfaces, name)) return fcFmt(TC_, "i:%s", name);
     if (fcDictHas(t->classes, name)) return fcFmt(TC_, "c:%s", name);
     return "";
@@ -24739,7 +24741,7 @@ static const char* OverloadTypeOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner
     if (streq0(t->baseName, "class")) return "k:class";
     if (streq0(t->baseName, "word")) return "k:word";
     if (streq0(t->baseName, "any")) return "";
-    if (EnumOfTypeRef(cm, t) != NULL) return "k:int";
+    { FcEnumType* et = EnumOfTypeRef(cm, t); if (et != NULL) return fcFmt(CC_, "e:%s", et->name); }   /* (an enum is a type of its own, also for overloading: SPEC 5.4.3) */
     if (cm->sh->knownClassNames == NULL) return "";
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     name = t->typeArgs && t->typeArgs->count > 0 ? fcResolveNewTarget(CC_, t, t->typeArgs->count, known) : fcTrResolveBaseName(CC_, t, known);
@@ -38136,7 +38138,7 @@ static const char* CAbiWrapper(FgGen* g, FgFunc* f, FgCAbi* abi) {
  * the arguments like the VM. Ported: MethodsFor, OverloadChoice, OverloadScoreExpr, OverloadClassFunctions. Not yet: the selectors of static, base and
  * constructor calls (OverloadSelectorFor, SelectorFunction) and the hints of the type checker (HintTarget, HintHolds). */
 
-enum { FGOV_NoMatch = -1, FGOV_AnyScore = 10, FGOV_GenericScore = 20, FGOV_ObjectScore = 15, FGOV_InterfaceScore = 30, FGOV_ClassExact = 1000, FGOV_ExactKind = 1000, FGOV_IntToFloat = 900, FGOV_IntToWord = 950, FGOV_UndefinedScore = 1 };
+enum { FGOV_NoMatch = -1, FGOV_AnyScore = 10, FGOV_GenericScore = 20, FGOV_ObjectScore = 15, FGOV_InterfaceScore = 30, FGOV_ClassExact = 1000, FGOV_ExactKind = 1000, FGOV_IntToFloat = 900, FGOV_IntToWord = 950, FGOV_EnumToInt = 960, FGOV_UndefinedScore = 1 };
 
 /* The implementations a call of `name` with `argc` arguments on an object of `rc` can reach */
 /* (the list is made once per class, name and argc - the candidates do not change while the generator runs - and kept with them: the callers only read it) */
@@ -38161,7 +38163,8 @@ static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descri
 #define FG_EXACT(test) fcFmt(g->c, "(%s ? %d : %s)", (test), FGOV_ExactKind, orUndefined)
     const char* name;
     if (!descriptor || !*descriptor) return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : %d)", v, FGOV_UndefinedScore, FGOV_AnyScore);
-    if (streq0(descriptor, "k:int")) return FG_EXACT(fcFmt(g->c, "%s.kind == K_Int", v));
+    /* (a value of an enum - an Int with its enum in `reserved` - fits an `int` parameter below one of its enum, like the VM: SPEC 5.4.3) */
+    if (streq0(descriptor, "k:int")) return fcFmt(g->c, "(%s.kind == K_Int ? (%s.reserved == 0 ? %d : %d) : %s)", v, v, FGOV_ExactKind, FGOV_EnumToInt, orUndefined);
     if (streq0(descriptor, "k:float")) return fcFmt(g->c, "(%s.kind == K_Float ? %d : %s.kind == K_Int ? %d : %s)", v, FGOV_ExactKind, v, FGOV_IntToFloat, orUndefined);
     if (streq0(descriptor, "k:bool")) return FG_EXACT(fcFmt(g->c, "%s.kind == K_Bool", v));
     if (streq0(descriptor, "k:char")) return FG_EXACT(fcFmt(g->c, "%s.kind == K_Char", v));
@@ -38176,6 +38179,9 @@ static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descri
         case 'c':
             fcSetAdd(g->ovClassNames, name);
             return fcFmt(g->c, "(%s.kind == K_Class ? %s(%s) : %s)", v, OvdFn(g, name), v, orUndefined);
+        case 'e':   /* (an enum parameter: a value of exactly that enum) */
+            fcSetAdd(g->isOfTypes, name);
+            return fcFmt(g->c, "(%s.kind == K_Int && %s(%s) ? %d : %s)", v, IsOfFn(g, name), v, FGOV_ExactKind, orUndefined);
         case 'i': {
             const char* enumerable;
             fcSetAdd(g->isOfTypes, name);
@@ -38369,6 +38375,11 @@ static const char* ClassHolds(FgGen* g, const char* v, const char* name, bool is
     enumerable = isInterface && streq0(fcPlainName(g->c, name), "IEnumerable") ? fcFmt(g->c, "%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String || ", v, v, v) : "";
     return fcFmt(g->c, "(%s(%s.kind == K_Class && %s(%s)))", enumerable, v, IsOfFn(g, name), v);
 }
+/* (a value of the enum `name`: an Int that carries it) */
+static const char* EnumHolds(FgGen* g, const char* v, const char* name) {
+    fcSetAdd(g->isOfTypes, name);
+    return fcFmt(g->c, "(%s.kind == K_Int && %s(%s))", v, IsOfFn(g, name), v);
+}
 /* The C++ test that the arguments are what the hint assumed (OverloadHint.Holds). */
 static const char* HintHolds(FgGen* g, const FgHint* hint, const char* (*arg)(void* ctx, int i), void* ctx) {
     FcList* tests = fcListNew(g->c);
@@ -38378,10 +38389,11 @@ static const char* HintHolds(FgGen* g, const FgHint* hint, const char* (*arg)(vo
         const char* v = arg(ctx, i);
         const char* test;
         if (!*a) continue;
-        test = streq0(a, "u") ? fcFmt(g->c, "%s.kind == K_Undefined", v) : streq0(a, "k:int") ? fcFmt(g->c, "%s.kind == K_Int", v) : streq0(a, "k:float") ? fcFmt(g->c, "%s.kind == K_Float", v)
+        test = streq0(a, "u") ? fcFmt(g->c, "%s.kind == K_Undefined", v) : streq0(a, "k:int") ? fcFmt(g->c, "(%s.kind == K_Int && %s.reserved == 0)", v, v) : streq0(a, "k:float") ? fcFmt(g->c, "%s.kind == K_Float", v)
             : streq0(a, "k:bool") ? fcFmt(g->c, "%s.kind == K_Bool", v) : streq0(a, "k:char") ? fcFmt(g->c, "%s.kind == K_Char", v) : streq0(a, "k:string") ? fcFmt(g->c, "%s.kind == K_String", v)
             : streq0(a, "k:lambda") ? fcFmt(g->c, "%s.kind == K_Lambda", v) : streq0(a, "k:array") ? fcFmt(g->c, "(%s.kind == K_Array || %s.kind == K_Buffer)", v, v)
-            : streq0(a, "k:class") ? fcFmt(g->c, "%s.kind == K_Class", v) : streq0(a, "k:word") ? fcFmt(g->c, "%s.kind == K_Word", v) : ClassHolds(g, v, a + 2, a[0] == 'i');
+            : streq0(a, "k:class") ? fcFmt(g->c, "%s.kind == K_Class", v) : streq0(a, "k:word") ? fcFmt(g->c, "%s.kind == K_Word", v)
+            : a[0] == 'e' ? EnumHolds(g, v, a + 2) : ClassHolds(g, v, a + 2, a[0] == 'i');
         fcListAdd(g->c, tests, (void*)test);
     }
     return tests->count == 0 ? "true" : fgJoin(g->c, tests, " && ");
