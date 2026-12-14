@@ -588,6 +588,7 @@ static void gxSpawn(const char* exe, const char* program, const char* cwd, GxLim
         struct rlimit l;
         int fd, devnull = open("/dev/null", O_RDONLY);
         if (devnull >= 0) { dup2(devnull, 0); close(devnull); }
+        signal(SIGPIPE, SIG_DFL);   /* (forge ignores SIGPIPE: the child gets the default) */
         dup2(outPipe[1], 1);
         dup2(errPipe[1], 2);
         for (fd = 3; fd < 1024; fd++) close(fd);

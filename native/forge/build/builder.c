@@ -591,6 +591,7 @@ static NbRunResult nbRunCore(const char* exe, const char* arguments, const char*
     }
     pid = fork();
     if (pid == 0) {
+        signal(SIGPIPE, SIG_DFL);   /* (forge ignores SIGPIPE: the child gets the default) */
         dup2(outPipe[1], 1); dup2(errPipe[1], 2);
         close(outPipe[0]); close(outPipe[1]); close(errPipe[0]); close(errPipe[1]);
         if (workDir && chdir(workDir) != 0) _exit(127);

@@ -129,8 +129,8 @@ static bool fcStrictTag(const char* path);
 #include <sys/time.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
-#ifdef __linux__
 #include <signal.h>
+#ifdef __linux__
 #include <sys/prctl.h>
 #endif
 #endif
@@ -502,6 +502,9 @@ int main(int argc, char** argv) {
     _setmode(_fileno(stderr), _O_BINARY);
 #endif
     fireLifelineStart();   /* (FIRE_OWNER_PID: forge ends with the program that owns it - spark -, also when that one is killed; native/base/fire_lifeline.h) */
+#ifndef _WIN32
+    signal(SIGPIPE, SIG_IGN);   /* (as a fire program: a reader of its output that is gone is the write's error, not its end - the processes it starts get the default back) */
+#endif
     {
         /* (the builder, Phase D 2: Toolchains/ next to the program - AppContext.BaseDirectory -, the files of the runtime in native/ next to the tables) */
         char exeBuf[4096], tablesBuf[4096];
