@@ -13287,7 +13287,8 @@ static void fcResolveMember(FcResolver* r, FcClassDecl* cd, FcStmt* member, FcLi
                 for (i = 0; i < seenMethodSignatures->count; i++) {
                     FcMethodSig* m = (FcMethodSig*)seenMethodSignatures->items[i];
                     if (streq0(m->name, md->name) && SameSignature(m->types, methodTypes)) {
-                        ADDERR(md->h.line, "Method '%s' with %d parameter(s) of these types is already defined in this class (an overload needs a different number of parameters or other parameter types).", md->name, md->params->count);
+                        ADDERR(md->h.line, "Method '%s'%s with %d parameter(s) of these types is already defined in this class (an overload needs a different number of parameters or other parameter types).",
+                            md->name, streq0(md->name, "GetIndex") || streq0(md->name, "SetIndex") ? " (operator[])" : "", md->params->count);
                         break;
                     }
                 }
@@ -17764,6 +17765,8 @@ static const char* OverloadableSymbol(FcBinaryOp op) {
     }
 }
 static void CheckOperatorText(FcTC* t, const FcST* receiver, const char* name, int argc, const FcST* index, int line);
+static const FcST* InferClassOperator(FcTC* t, FcBinaryOp op, const char* symbol, const FcST* left, const FcST* right, int line);
+static const FcST* IndexOperator(FcTC* t, const FcST* target, const char* name, int argc, const FcST* index, const FcST* value, int line);
 static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     const FcST* left;
     const FcST* right;
@@ -17771,7 +17774,11 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     const FcU* unit;
     const char* symbol;
     InferOperands(t, b, &left, &right);
-    if (left->kind == STK_Class && left->cls && (symbol = OverloadableSymbol(b->op)) != NULL) CheckOperatorText(t, left, TF(t, "operator%s", symbol), 1, right, b->h.line);
+    if ((symbol = OverloadableSymbol(b->op)) != NULL) {
+        const FcST* overloaded;
+        if (left->kind == STK_Class && left->cls) CheckOperatorText(t, left, TF(t, "operator%s", symbol), 1, right, b->h.line);
+        if ((overloaded = InferClassOperator(t, b->op, symbol, left, right, b->h.line)) != NULL) return overloaded;
+    }
     if (b->op == BOP_Coalesce) {
         /* `a ?? b`: the common type of both; defined when a is or b is */
         FcList* both = fcListNew(TC_);
@@ -17909,6 +17916,8 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     const FcST* value;
     const char* what;
     const char* parameter = NULL;   /* TC037: the value goes into a parameter (a property's setter, an indexer's) */
+    const FcST* overloadedIndex = NULL;   /* the index of a write through `operator[]` of several overloads: they are chosen with the value */
+    const FcST* indexed = NULL;
     int i;
     if (a->target->kind == EK_IdentifierExpr && fcIsTakeExpr(a->value)) CheckTakeIntoCopy(t, ((FcIdentifierExpr*)a->target)->name, a->h.line);
     switch (a->target->kind) {
@@ -17939,14 +17948,19 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
                 FcLambdaParam* p1 = (FcLambdaParam*)setter->params->items[1];
                 target = DeclaredOrDynamic(t, p1->type, p1->arrayRanks->count, map);
                 CheckOperatorText(t, tt, "SetIndex", 2, index, ix->h.line);
+                IndexOperator(t, tt, "SetIndex", 2, index, NULL, ix->h.line);
                 if (!p1->byRef) parameter = TF(t, "parameter '%s' of 'operator[]' of '%s'", p1->name, S_(t, tt));
-            } else target = ST_DYNAMIC;
+            } else {
+                target = ST_DYNAMIC;
+                if (tt->kind == STK_Class) { overloadedIndex = index; indexed = tt; }
+            }
             break;
         }
         case EK_UnaryExpr: target = ((FcUnaryExpr*)a->target)->op == UOP_Dereference ? InferUnary(t, (FcUnaryExpr*)a->target) : ST_DYNAMIC; break;
         default: target = ST_DYNAMIC; break;
     }
     value = InferExpected(t, a->value, target);
+    if (overloadedIndex != NULL) IndexOperator(t, indexed, "SetIndex", 2, overloadedIndex, value, a->h.line);
     if (a->target->kind == EK_IdentifierExpr && fcDictCount(&t->pendingVars) > 0) TypePendingVar(t, (FcIdentifierExpr*)a->target, value);
     if (t->deriveDefined && (a->target->kind == EK_MemberExpr || (a->target->kind == EK_IdentifierExpr && IsFieldRef(t, (FcIdentifierExpr*)a->target))))
         NoteFieldWrite(t, a->target, a->target->kind == EK_MemberExpr ? ((FcMemberExpr*)a->target)->name : ((FcIdentifierExpr*)a->target)->name, a->value, value);
@@ -18006,7 +18020,11 @@ static const FcST* InferIndex(FcTC* t, FcIndexExpr* ix) {
     if (target->kind == STK_Class) CheckOperatorText(t, target, "GetIndex", 1, index, ix->h.line);
     if (target->kind == STK_Array) return target->element;
     if (target->kind == STK_String) return ST_CHAR;
-    if (target->kind == STK_Class && (getter = FindMethod(t, target, "GetIndex", 1, &map)) != NULL && getter->returnType) return DeclaredOrDynamic(t, getter->returnType, 0, map);
+    if (target->kind == STK_Class) {
+        const FcST* overloaded = IndexOperator(t, target, "GetIndex", 1, index, NULL, ix->h.line);
+        if ((getter = FindMethod(t, target, "GetIndex", 1, &map)) != NULL) return getter->returnType ? DeclaredOrDynamic(t, getter->returnType, 0, map) : ST_DYNAMIC;
+        if (overloaded) return overloaded;
+    }
     return ST_DYNAMIC;
 }
 
@@ -19766,13 +19784,13 @@ static const FcST* InferOverloadArg(FcTC* t, FcList* candidates, FcList* argName
  * ArgumentException. Not decided here (false): an argument whose type is not known (`any`, a number of either kind, a class that is not fully known),
  * a candidate that may take one (TC_Unknown: a class or an interface the value may be at run time), a parameter typed by a type parameter of the
  * class (its type argument is checked at run time). */
+static bool fcArgKnown(FcTC* t, const FcST* a) {
+    if (stIsDynamic(a)) return false;
+    return !(a->kind == STK_Class && (a->cls == NULL || (!fcDictHas(&t->interfaces, a->cls) && !FullyKnown(t, a))));
+}
 static bool fcArgsAllKnown(FcTC* t, FcList* args) {
     int i;
-    for (i = 0; i < args->count; i++) {
-        const FcST* a = (const FcST*)args->items[i];
-        if (stIsDynamic(a)) return false;
-        if (a->kind == STK_Class && (a->cls == NULL || (!fcDictHas(&t->interfaces, a->cls) && !FullyKnown(t, a)))) return false;
-    }
+    for (i = 0; i < args->count; i++) if (!fcArgKnown(t, (const FcST*)args->items[i])) return false;
     return true;
 }
 /* 1: none of the arguments rules the candidate out (it fits, or may), 0: one does */
@@ -19852,22 +19870,144 @@ static const char* NoOverloadText(FcTC* t, const char* what, const char* shown, 
     return TF(t, "No %s takes (%s) - the candidates are %s", what, fcBufDone(TC_, &types), fcJoinDistinct(t, texts, ", "));
 }
 
-/* receiver: the class or interface whose methods the candidates are, where a call that no overload takes is an error (NULL: not decided here) */
-/* The same for the overloads of a base-type extension (`class extends string { ... }`, SPEC 5.1): a string, a number, an enum value, an array whose
- * extension has two or more methods `name` of that number of arguments, none of which takes their types (a built-in method of the name decides alone) */
-static void ExtensionNoOverloadFits(FcTC* t, const FcST* target, const char* name, FcList* args, int line) {
+/* The methods `name` of a base-type extension (`class extends string { ... }`, SPEC 5.5.1) for a string, a number, an enum value, an array, that take
+ * argc arguments (default values filled in); none where a built-in method of the name takes them (it decides alone) */
+static FcList* ExtensionCandidates(FcTC* t, const FcST* target, const char* name, int argc) {
+    FcList* candidates = fcListNew(TC_);
     FcClassDecl* ext;
-    FcList* candidates;
     int i, min, max, gap;
-    if (!IsKnownValueType(target) || (ext = ValueExtension(t, target)) == NULL) return;
-    if (BuiltinValueMethod(target, name, &min, &max, &gap) && args->count >= min && args->count <= max && args->count != gap) return;
-    candidates = fcListNew(TC_);
+    if (!IsKnownValueType(target) || (ext = ValueExtension(t, target)) == NULL) return candidates;
+    if (BuiltinValueMethod(target, name, &min, &max, &gap) && argc >= min && argc <= max && argc != gap) return candidates;
     for (i = 0; i < ext->members->count; i++) {
         FcMethodDecl* m = (FcMethodDecl*)ext->members->items[i];
-        if (m->h.kind == SK_MethodDecl && !m->isStatic && streq0(m->name, name) && Fits(m->params, args->count)) fcListAdd(TC_, candidates, fcCand(t, m, NULL));
+        if (m->h.kind == SK_MethodDecl && !m->isStatic && streq0(m->name, name) && Fits(m->params, argc)) fcListAdd(TC_, candidates, fcCand(t, m, NULL));
+    }
+    return candidates;
+}
+/* The parameter of the single extension method an argument is checked against (DECISIONS Nachtrag 14.12.2026 (3)): only an argument whose type is
+ * known (`any` stays the run time's), not a lambda or an array literal inferred without the parameter's type, not a generic or a lambda parameter */
+static FcLambdaParam* ExtensionCheckedParam(FcTC* t, FcMethodDecl* m, int i, const FcST* arg, FcExpr* ae) {
+    FcLambdaParam* p = i < m->params->count ? (FcLambdaParam*)m->params->items[i] : NULL;
+    if (p == NULL || p->byRef || p->type == NULL || fcTrIsInferred(p->type) || !fcArgKnown(t, arg)) return NULL;
+    if (fcHasTypeParamNamed(m->typeParams, p->type->baseName) || (p->type->typeArgs && p->type->typeArgs->count > 0)) return NULL;
+    if (streq0(p->type->baseName, "lambda") || p->type->lambdaSignature != NULL) return NULL;
+    if (ae != NULL && (ae->kind == EK_LambdaExpr || ae->kind == EK_ArrayLiteralExpr)) return NULL;
+    return p;
+}
+/* The argument check of a call (CheckAssignable) for the arguments of the single extension method, without what it notes for the code (the run-time
+ * unit checks): a class or an array that does not fit, a value of another kind (TC002), a number for a 'string' parameter (TC037) */
+static void CheckExtensionArgument(FcTC* t, FcMethodDecl* m, FcLambdaParam* p, const FcST* arg, FcExpr* ae) {
+    const FcST* declared = Declared(t, p->type, p->arrayRanks->count, NULL);
+    const char* what = TF(t, "parameter '%s' of '%s'", p->name, m->name);
+    if (declared == NULL || stIsDynamic(declared) || arg->kind == STK_Undefined) return;
+    if (CheckClassAssignable(t, arg, declared, ae->line, what, TC_ArgumentCode, ae) || CheckArrayKeepsType(t, arg, declared, ae->line, what)) return;
+    if (!Assignable(t, arg, declared)) { ReportError(t, TC_ArgumentCode, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, arg), what, S_(t, declared)), ae->line); return; }
+    CheckNumberAsText(t, arg, declared, what, ae->line);
+}
+/* The arguments of a call of a base-type extension's method: one method of the name - the argument check of every call for the arguments whose
+ * type is known; two or more - TC002 where none takes the types of the arguments (SPEC 5.4.3) */
+static void ExtensionNoOverloadFits(FcTC* t, const FcST* target, const char* name, FcList* args, FcList* argExprs, int line) {
+    FcList* candidates = ExtensionCandidates(t, target, name, args->count);
+    if (candidates->count == 1) {
+        FcMethodDecl* m = ((FcCand*)candidates->items[0])->method;
+        int i;
+        for (i = 0; i < args->count; i++) {
+            FcExpr* ae = (FcExpr*)argExprs->items[i];
+            FcLambdaParam* p = ExtensionCheckedParam(t, m, i, (const FcST*)args->items[i], ae);
+            if (p) CheckExtensionArgument(t, m, p, (const FcST*)args->items[i], ae);
+        }
+        return;
     }
     if (candidates->count < 2 || !NoOverloadFits(t, candidates, args)) return;
     (t->treeTypes != NULL ? Report : ReportError)(t, TC_ArgumentCode, NoOverloadText(t, TF(t, "overload of '%s' of '%s'", name, S_(t, target)), name, candidates, args), line);
+}
+
+/* ---- the operators of a class (SPEC 5.11, 5.4.3; DECISIONS Nachtrag 14.12.2026 (3)) ----
+ * `a * b` calls the `operator*` of the class of the left operand, chosen among its overloads by the right one as a call is; an object without one (and
+ * a right operand that is an object, whatever the left one is) goes to the built-in operator, which takes no object except for `==`/`!=` and a `+`
+ * with a string on the right. Where the types are known and nothing takes them: TC002, in lax mode too. */
+/* a class below `cls` (or one implementing the interface `cls`) declares a method `name`: the object may be one of them */
+static bool SubtypeDeclares(FcTC* t, const char* cls, const char* name) {
+    FC_DICT_EACH(t->classes, e) {
+        const char* key = (const char*)e->key;
+        if (!streq0(key, cls) && DerivesFrom(t, key, cls) && HasMethodNamed(t, stClassOf(TC_, key, NULL), name)) return true;
+    }
+    return false;
+}
+static void ReportOperator(FcTC* t, const char* text, int line) { (t->treeTypes != NULL ? Report : ReportError)(t, TC_ArgumentCode, text, line); }
+/* The candidates of the operator `name` (operator*, GetIndex, SetIndex) of the left operand's class for these operands: the result type of the one
+ * that runs where the types decide (NULL: not known here); TC002 where none takes them */
+static const FcST* ClassOperator(FcTC* t, const FcST* receiver, const char* name, const char* symbol, int argc, FcList* args, int line) {
+    FcList* candidates = FindMethods(t, receiver, name, argc);
+    const FcST* same = NULL;
+    FcCand* picked;
+    int i;
+    if (candidates->count == 0) return NULL;
+    if (candidates->count == 1) {
+        /* (one operator: the argument check of a single method - a value of a known type that its parameter never takes; a number into a 'string'
+         * becomes its text, TC037) */
+        FcCand* c = (FcCand*)candidates->items[0];
+        for (i = 0; i < args->count && i < c->method->params->count; i++) {
+            FcLambdaParam* p = (FcLambdaParam*)c->method->params->items[i];
+            const FcST* arg = (const FcST*)args->items[i];
+            const FcST* declared;
+            if (p->byRef || !fcArgKnown(t, arg) || (p->type && c->map && fcDictHas(c->map, p->type->baseName))) continue;
+            declared = Declared(t, p->type, p->arrayRanks->count, c->map);
+            if (declared == NULL || stIsDynamic(declared) || StaticScore(t, arg, p, c->method, c->map) != TC_NoMatch || Assignable(t, arg, declared)) continue;
+            if (SubtypeMayTake(t, receiver->cls, name, args)) break;
+            ReportOperator(t, TF(t, "Cannot assign a value of type '%s' to parameter '%s' of 'operator%s' of '%s' of type '%s'", S_(t, arg), p->name, symbol, S_(t, receiver),
+                S_(t, declared)), line);
+            break;
+        }
+        return ResultOf(t, c->method, c->map);
+    }
+    if ((picked = PickOverload(t, candidates, args)) != NULL) return ResultOf(t, picked->method, picked->map);
+    if (NoOverloadFits(t, candidates, args) && !SubtypeMayTake(t, receiver->cls, name, args)) {
+        ReportOperator(t, NoOverloadText(t, TF(t, "operator '%s' of '%s'", symbol, S_(t, receiver)), TF(t, "operator%s", symbol), candidates, args), line);
+        return NULL;
+    }
+    /* (the values decide: the result of all of them, where they have one) */
+    for (i = 0; i < candidates->count; i++) {
+        FcCand* c = (FcCand*)candidates->items[i];
+        const FcST* r = ResultOf(t, c->method, c->map);
+        if (stIsDynamic(r) || (same != NULL && !stEq(same, r))) return NULL;
+        same = r;
+    }
+    return same;
+}
+/* `x[i]` (GetIndex, argc 1) and `x[i] = v` (SetIndex, argc 2; value NULL: the index alone is checked) of an object: the result of the `operator[]`
+ * that runs where the types decide; TC002 where the types are known and none takes them */
+static const FcST* IndexOperator(FcTC* t, const FcST* target, const char* name, int argc, const FcST* index, const FcST* value, int line) {
+    FcList* args = fcListNew(TC_);
+    if (target->cls == NULL || IsInterface(t, target->cls) || !FullyKnown(t, target)) return NULL;
+    fcListAdd(TC_, args, (void*)index);
+    if (value) fcListAdd(TC_, args, (void*)value);
+    return ClassOperator(t, target, name, "[]", argc, args, line);
+}
+/* A binary operator a class may declare: the type of its result where an operator of the left operand's class runs (NULL: the built-in one, or not
+ * known); TC002 where the operands are known and neither an operator of the class nor the built-in one takes them */
+static const FcST* InferClassOperator(FcTC* t, FcBinaryOp op, const char* symbol, const FcST* left, const FcST* right, int line) {
+    const char* name = TF(t, "operator%s", symbol);
+    bool equality = op == BOP_Eq || op == BOP_NotEq;
+    FcList* args = fcListNew(TC_);
+    const FcST* result;
+    fcListAdd(TC_, args, (void*)right);
+    if (left->kind != STK_Class) {
+        /* (an object on the right only: the built-in operator - the class of the left operand alone is asked) */
+        bool plain = left->kind == STK_Int || left->kind == STK_Float || left->kind == STK_Bool || left->kind == STK_Char || left->kind == STK_Word
+            || left->kind == STK_Enum || left->kind == STK_Array || left->kind == STK_Lambda || (left->kind == STK_String && op != BOP_Add);
+        if (plain && !equality && right->kind == STK_Class && right->cls != NULL)
+            ReportOperator(t, TF(t, "The built-in operator '%s' takes no object ('%s' %s '%s') - an operator of a class is chosen by its left operand only: write the object on the left",
+                symbol, S_(t, left), symbol, S_(t, right)), line);
+        return NULL;
+    }
+    if (left->cls == NULL || IsInterface(t, left->cls) || !FullyKnown(t, left)) return NULL;
+    if ((result = ClassOperator(t, left, name, symbol, 1, args, line)) != NULL) return result;
+    if (FindMethods(t, left, name, 1)->count > 0 || equality || !fcArgKnown(t, right) || right->kind == STK_Undefined || (op == BOP_Add && right->kind == STK_String)
+        || SubtypeDeclares(t, left->cls, name)) return NULL;
+    ReportOperator(t, TF(t, "No operator '%s' of '%s' takes (%s) - '%s' declares no 'operator%s', and the built-in '%s' takes no object", symbol, S_(t, left), S_(t, right),
+        S_(t, left), symbol, symbol), line);
+    return NULL;
 }
 
 static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidates, const char* receiverClass, bool virtualCall, const FcST* receiver) {
@@ -19947,7 +20087,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         if (!staticCall && (extended = ExtensionCallType(t, target, m->name, c->args->count)) != NULL) {
             FcList* inferred = fcListNew(TC_);
             for (i = 0; i < c->args->count; i++) fcListAdd(TC_, inferred, (void*)Infer(t, (FcExpr*)c->args->items[i]));
-            ExtensionNoOverloadFits(t, target, m->name, inferred, c->h.line);
+            ExtensionNoOverloadFits(t, target, m->name, inferred, c->args, c->h.line);
             return extended;
         }
         if (target->kind == STK_Class) {
@@ -20085,7 +20225,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
     if (lambda) return CallLambda(t, lambda, args, c, name);
     if (method == NULL) {
         if (c->callee->kind == EK_MemberExpr && calleeTarget) {
-            ExtensionNoOverloadFits(t, calleeTarget, ((FcMemberExpr*)c->callee)->name, args, c->h.line);
+            ExtensionNoOverloadFits(t, calleeTarget, ((FcMemberExpr*)c->callee)->name, args, c->args, c->h.line);
             ReportMissingMethod(t, ((FcMemberExpr*)c->callee)->name, ((FcMemberExpr*)c->callee)->h.line, calleeTarget, c->args->count);
         }
         else if (implicitClass) ReportMissingMethod(t, ((FcIdentifierExpr*)c->callee)->name, ((FcIdentifierExpr*)c->callee)->h.line, implicitClass, c->args->count);
