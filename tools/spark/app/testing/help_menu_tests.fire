@@ -1,6 +1,7 @@
 // View > Toggle Markdown / Design Preview (Ctrl+Shift+V), Help > The fire Language, Help > First Steps (F1) and Help > Documentation (Ctrl+F1) (ROADMAP_IDE F5).
 #import "testing"
 #import "filesystem"
+#import "reflection"
 
 class HelpMenuTests {
     [PrepareTesting]
@@ -247,7 +248,9 @@ class HelpMenuTests {
         Testing.Assert.AreEqual(1, w.Open.Count)
         HelpMenuTests.AssertAt(m, "classes")
         // an anchor the page does not have: the page opens, where it was
-        Testing.Assert.IsFalse(SparkMarkdown.MarkdownEditor.Reveal(m.Document.Path, "no-such-heading"))
+        Testing.Assert.IsFalse(w.Host.OpenAt(m.Document.Path, "no-such-heading"))
+        Testing.Assert.AreEqual(1, w.Open.Count)
+        HelpMenuTests.AssertAt(m, "classes")
         var empty = IO.Path.Combine(IO.Path.GetTempPath(), "spark-helpmenu-anchor-nodocs")
         if (IO.Directory.Exists(empty)) { IO.Directory.Delete(empty, true) }
         IO.Directory.CreateDirectory(empty)
@@ -258,5 +261,64 @@ class HelpMenuTests {
         Testing.Assert.AreEqual(1, w.Open.Count)
         Testing.Assert.AreEqual(I18n.Text("spark.markdown", "help.missing"), w.statusText.Text)
         IO.Directory.Delete(empty, true)
+    }
+
+    [Test "spark.api 1.7: IEditorHost.OpenAt opens a page or brings its open tab forward and lets its editor reveal the place (Markdown: the heading); a closed Markdown editor is gone - no list of spark's or of the extension holds it, no static field in SparkMarkdown"]
+    undefined RevealThroughHost() {
+        var w = Ext.Window("helpmenu-reveal")
+        var a = SparkShots.Sample("reveal-a.md", "# A\n\ntext\n")
+        var c = SparkShots.Sample("reveal-c.md", HelpMenuTests.LongPage(60))
+        var script = SparkShots.Sample("reveal.fire", "print(1)\n")
+        // a page that is not open: it opens (a tab of its own) at the heading
+        Testing.Assert.IsTrue(w.OpenPath(a))
+        Testing.Assert.IsTrue(w.Host.OpenAt(c, "section-30"))
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, w.Open.Count)
+        Testing.Assert.AreEqual(c, w.ActiveDocument.Doc.Path)
+        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        m.SetMode(0)
+        SparkShots.Settle(w)
+        // the page is open (in the text): another tab is active; OpenAt brings it forward and scrolls its preview, in every mode
+        Testing.Assert.IsTrue(w.OpenPath(a))
+        Testing.Assert.AreEqual(a, w.ActiveDocument.Doc.Path)
+        m.SetMode(2)
+        Testing.Assert.IsTrue(w.Host.OpenAt(c, "section-50"))
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, w.Open.Count)
+        Testing.Assert.AreEqual(c, w.ActiveDocument.Doc.Path)
+        HelpMenuTests.AssertAt(m, "section-50")
+        // a place the page does not have: open, where it was; "" is Open; a missing file opens nothing; an editor without places (the text editor) opens
+        Testing.Assert.IsFalse(w.Host.OpenAt(c, "no-such-heading"))
+        HelpMenuTests.AssertAt(m, "section-50")
+        Testing.Assert.IsTrue(w.Host.OpenAt(a, ""))
+        Testing.Assert.AreEqual(a, w.ActiveDocument.Doc.Path)
+        Testing.Assert.IsFalse(w.Host.OpenAt(IO.Path.Combine(IO.Path.GetDirectoryName(c), "reveal-missing.md"), "x"))
+        Testing.Assert.IsFalse(w.Host.OpenAt(script, "section-1"))
+        Testing.Assert.AreEqual(script, w.ActiveDocument.Doc.Path)
+        Testing.Assert.AreEqual(3, w.Open.Count)
+        // close the page: spark lets go of its editor (destroyed with its tab - nothing else owned it, and no list keeps a reference)
+        Testing.Assert.IsTrue(w.OpenPath(c))
+        w.dock.Documents().Close(w.ActiveDocument.Tab)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, w.Open.Count)
+        Testing.Assert.IsTrue(w.OpenOfPath(c) == undefined)
+        foreach (d in w.Open) { Testing.Assert.IsFalse(d.Doc.Path == c, d.Doc.Path) }
+        var gone = false
+        try { var mode = m.Mode } catch (DestroyedException e) { gone = true }
+        Testing.Assert.IsTrue(gone, "the closed editor is destroyed")
+        // the extension keeps no state in static fields (spark.api: only caches) - nothing of it can hold an editor or a document after its tab closed
+        var types = 0
+        foreach (name in Type.Names()) {
+            if (!name.StartsWith("SparkMarkdown.")) { continue }
+            types = types + 1
+            foreach (f in Type.Of(name).Fields()) { Testing.Assert.IsFalse(f.IsStatic, name + "." + f.Name) }
+        }
+        Testing.Assert.IsTrue(types > 3, "the classes of SparkMarkdown")
+        // opened again: a new editor, at the heading
+        Testing.Assert.IsTrue(w.Host.OpenAt(c, "section-10"))
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(3, w.Open.Count)
+        SparkMarkdown.MarkdownEditor again = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        HelpMenuTests.AssertAt(again, "section-10")
     }
 }
