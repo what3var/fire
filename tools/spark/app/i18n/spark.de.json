@@ -835,6 +835,7 @@
     "status.problem": "Problem",
     "debug": "Debuggen",
     "debug.tip": "Die gewählte Klasse oder den gewählten Test im Debugger ausführen (in der VM): die Haltepunkte halten in den Tests",
+    "details.output": "Ausgabe:",
     "status.notrun": "nicht gelaufen",
     "runFailed": "Fehlgeschlagene Tests ausführen",
     "runFailed.tip": "Die Tests der letzten Ergebnisse, die fehlgeschlagen sind oder mit einem Fehler endeten, nochmal ausführen",

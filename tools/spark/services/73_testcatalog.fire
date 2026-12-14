@@ -143,7 +143,8 @@ namespace Spark.Services {
 
         /// The project of a file that holds tests ("": a file of no project), undefined: no test of the catalog is in that file.
         public string ProjectOfFile(string file) {
-            foreach (t in this.Tests) { if (t.File == file) { return t.ProjectPath } }
+            var want = file.Replace("\\", "/")
+            foreach (t in this.Tests) { if (t.File == file || t.File.Replace("\\", "/") == want) { return t.ProjectPath } }
             return undefined
         }
 
