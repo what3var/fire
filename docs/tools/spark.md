@@ -517,9 +517,17 @@ then the elements of the project (`local:` classes), the containers, the control
   the value that puts it there, a sibling only where equal values would not give the new order (`UI.Element.BringToFront` ... do the same at run time);
   `ZIndex="0"` is left out. The order of the markup - and with it the layout of a stack or a dock panel - stays; it is one change of the text, one step of
   the undo. In other containers (a `SplitPanel`, ...) *Arrange* moves the element in the markup, whose order is the order of drawing there.
-- **Defaults in the Properties panel:** an attribute that is not given shows its default where the class declares one (`[Default v]` on the member,
-  forge's `markupAttributes` passes it): `Anchor` shows *Top, Left* checked, `Left`, `Top`, `ZIndex` show 0. Unchecking every box of `Anchor` writes
-  `Anchor="None"`; setting a value back to its default takes the attribute away.
+- **Defaults in the Properties panel:** an attribute that is not given shows its default: the value of a **fresh instance** of the element's class, else the
+  `[Default v]` of the member (forge's `markupAttributes` passes it), else nothing ([markup](../ui/markup.md#defaults-for-the-designer)). The instances are made by the
+  program of the design view in its sandbox, after its picture (no second process): serve's `markupModel` gets `defaults` - the elements already read - and its script makes
+  each other element class it runs with the constructor the markup uses and prints the properties the panel edits as markup text (`@default <element>|<attribute>|<value>`, then
+  `@defaults <element>`; enums by name, flags as `Top, Left`, colours as `#RRGGBB`, numbers, `true`/`false`). The editor keeps them per element (`Defaults`,
+  `DefaultsRead`) until the project changes (`IEditorHost.ProjectChanges`: a save, a new plan, a package), so a selection shows them at once; the panel shows them as soon as
+  they come. A class that is a placeholder in the design view (`[RuntimeOnly]`, one that threw in the sandbox, its file not runnable) or that throws when it is made again,
+  and a value that cannot be read (`undefined`, no getter, a brush that is no colour), keep the `[Default]`; while the design view is hidden (*Text* only) no instances are
+  made - what was read before stays, the rest shows the `[Default]`. So `Anchor` shows *Top, Left* checked, `ZIndex` 0, a `Canvas` `Filled` *false* (its constructor sets it),
+  a `Stack` `Width` 100 (`[MarkupCreate 0, 0, 100, 100]`). Unchecking every box of `Anchor` writes `Anchor="None"`; setting a value back to its default takes the attribute
+  away (flags compare as sets: *Left, Top* is *Top, Left*).
 
 The circuit editor's Toolbox has the same *Pointer* row first; Escape in the schematic stops placing and marks it.
 
