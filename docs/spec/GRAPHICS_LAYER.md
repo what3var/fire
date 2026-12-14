@@ -166,7 +166,12 @@ Fenster umzuhängen, ohne die Konsole/den Inhalt neu aufzubauen.
 
 ## Farbmodi und Farbangaben (`ColorMode`, `Paint`, `Pixel`)
 
-Ein Framebuffer hat einen **Farbmodus** (`new Framebuffer(w, h, ColorMode.Rgba | ColorMode.Palette)` in fire, `ColorMode.Rgba | Indexed` in C#):
+Ein Framebuffer hat einen **Farbmodus** (`Framebuffer.Create(w, h, ColorMode.Rgba | ColorMode.Palette)` in fire, `ColorMode.Rgba | Indexed` in C#):
+
+**Enum und int.** Ein Parameter eines Enum-Typs ist für die Überladung ein `int`-Parameter: dieselbe Signatur kann es nicht zweimal geben, und ein Enum-Wert geht ohne `!int` nicht in einen `int`-Parameter
+(`new Framebuffer(w, h, ColorMode.Palette)` ist ein Fehler, TC002). Darum haben die Enum-Formen eigene Namen und die int-Formen bleiben (Modus als Zahl: 0 `Rgba`, 1 `Palette`; Blit 0 `Copy`, 1 `Transparent`, 2 `Blend`;
+Stift 0 `Round`, 1 `Square`): `Framebuffer.Create` (neben `new Framebuffer`), `FromImageAs`/`FromResourceAs`/`FromFileAs`/`FromPixelsAs` (neben `FromImage`/...), `BlitAs`/`BlitRegionAs`/`BlitScaledAs` (neben `Blit`/...),
+`Pen.Create` (neben `new Pen`), `ToolPath.Create` und `Slicer.Fill` (neben `Slicer.Strategy`, das Feld bleibt eine Zahl). Sie rufen die int-Formen auf; das Ergebnis ist dasselbe.
 
 - **`Rgba`** (Vorgabe): 4 Byte je Pixel (R, G, B, A), jede Farbe direkt.
 - **`Palette`** (`ColorMode.Indexed`): 1 Byte je Pixel, ein Index in die 256-Farben-`Palette` des Framebuffers (wie VGA-Modus 13h). Wer einen Palette-Eintrag ändert, ändert die Farbe ALLER Pixel mit diesem Index
@@ -263,7 +268,7 @@ var bild = Framebuffer.FromFile("logo.png")
 var maske = bild.ToMask()                    // NEUER Palette-Framebuffer: Index 1 (weiß) = ausfräsen, Index 0 (schwarz) = nicht
 var slicer = new Slicer(3.0, 0.1)            // 3-mm-Fräser, 0,1 mm je Pixel
 slicer.overlap = 0.5
-slicer.Strategy = FillStrategy.Contour       // Contour | ZigZag | OutlineOnly
+slicer.Fill = FillStrategy.Contour           // Contour | ZigZag | OutlineOnly (slicer.Strategy: dieselbe Wahl als Zahl 0, 1, 2)
 var bahnen = slicer.Slice(maske)             // eine List von ToolPath
 foreach (b in bahnen) { print(b.Kind + " " + b.Closed + " " + b.Count()) ; print(b.X(0) + "," + b.Y(0)) }
 ```

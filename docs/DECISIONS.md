@@ -288,7 +288,7 @@ auf `any`: "Cannot assign a value whose type is not known here ('any') ... write
 'bool'", Bereichsgrenzen, `TC006` (Einheit) und die Zahl der Typargumente - weiter lax-Warnungen (offene Frage im ROADMAP-Abschnitt 25). Fallout: kein Paket, keine App, kein Beispiel des Repositorys traf die neue
 Regel (Pakete in zwei Durchgaengen, alle 41 Projekte, spark, Samples: 0 Fehler); getroffen wurden nur Tests, die absichtlich falsch typisieren (rund 64 Faelle, 146 Stellen): sie leiten den falschen Wert jetzt
 ueber `any` (die Laufzeitpruefung wird weiter getestet), die erwarteten Diagnosen der `types`-Faelle sind Fehler statt Warnungen. Der Grafik-Aufruf `new Framebuffer(w, h, ColorMode.Palette)` (die Parameter
-sind `int`, die Werte Enums) braucht jetzt `ColorMode.Palette!int` - API unveraendert. `class` bleibt "jedes Objekt, keine Zahl, kein Text, kein Array, keine Lambda": eine Zahl in `class` ist ein bekannter Fehler.
+sind `int`, die Werte Enums) braucht jetzt `ColorMode.Palette!int` - API unveraendert; dazu die Enum-Formen mit eigenem Namen (`Framebuffer.Create`, `FromImageAs`/`FromFileAs`/`FromResourceAs`/`FromPixelsAs`, `BlitAs`/`BlitRegionAs`/`BlitScaledAs`, `Pen.Create`, `ToolPath.Create`, `Slicer.Fill`): eine Ueberladung nach Enum-Typ gibt es nicht (ein Enum-Parameter ist fuer die Ueberladung ein `int`-Parameter, dieselbe Signatur zweimal ist ein Fehler), sie bleibt wie sie ist. `class` bleibt "jedes Objekt, keine Zahl, kein Text, kein Array, keine Lambda": eine Zahl in `class` ist ein bekannter Fehler.
 
 ### D8. Eine Deklaration `Color c` prüft zur Laufzeit
 
