@@ -1345,7 +1345,8 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
         ReportError(t, TC_KindCode, TF(t, "'*' needs a pointer, not a value of type '%s': the dereference always fails at run time", S_(t, operand)), u->h.line);
     if (u->op == UOP_LogicalNot) CheckLogicalOperand(t, operand, "!", u->h.line);
     switch (u->op) {
-        case UOP_Negate: return operand->kind == STK_Int || operand->kind == STK_Float ? operand : operand->kind == STK_Word ? ST_WORD : ST_DYNAMIC;
+        /* (a char is its code: -c and ~c are ints) */
+        case UOP_Negate: return operand->kind == STK_Int || operand->kind == STK_Float ? operand : operand->kind == STK_Word ? ST_WORD : operand->kind == STK_Char ? ST_INT : ST_DYNAMIC;
         case UOP_LogicalNot: return ST_BOOL;
         case UOP_BitNot:
             /* ~ of a flag enum is a value of that enum (as at run time); of a plain enum an int */
@@ -1469,6 +1470,61 @@ static void CheckBuiltinOperands(FcTC* t, FcBinaryExpr* b, const FcST* left, con
         ReportOperator(t, TF(t, "The built-in operator '%s' takes no %s (%s)", symbol, (l == OPC_Thing ? left : right)->kind == STK_Array ? "array" : "lambda", pair), b->h.line);
     else ReportOperator(t, TF(t, "The built-in operator '%s' takes no float (%s) - it takes int, word and char ('x!int' rounds a float)", symbol, pair), b->h.line);
 }
+/* ---- `==`/`!=` of two kinds that are never equal (SPEC 5.4.3; DECISIONS Nachtrag 14.12.2026 (5)) ----
+ * A number (int, float, word, char, an enum value), a bool, a string, an array and a lambda are five kinds: two values of two of them are never equal,
+ * and the run time makes `undefined` of their `==` and `!=` (fire_rt.h fire_neverEqual) - TC043, a warning in lax and strict mode. The result is then a
+ * 'bool' that may be undefined. The case of a switch (caseTest) never matches there instead (no undefined): the same warning in its words. `any`,
+ * `undefined`, an object (its class decides), a type parameter: not judged. 0: none of the five. */
+static int EqualityKind(const FcST* s) {
+    if (s->typeParam != NULL) return 0;
+    switch (s->kind) {
+        case STK_Int: case STK_Word: case STK_Char: case STK_Enum: case STK_Float: return 1;
+        case STK_Bool: return TC_BOOL_IS_NUMBER ? 1 : 2;
+        case STK_String: return 3;
+        case STK_Array: return 4;
+        case STK_Lambda: return 5;
+        default: return 0;
+    }
+}
+static const char* EqualityKindText(int k) { return k == 1 ? "a number" : k == 2 ? "a bool" : k == 3 ? "a string" : k == 4 ? "an array" : "a lambda"; }
+static bool CheckNeverEqual(FcTC* t, FcBinaryExpr* b, const FcST* left, const FcST* right) {
+    int l = EqualityKind(left), r = EqualityKind(right), lo, hi;
+    const char* hint = "";
+    if (l == 0 || r == 0 || l == r) return false;
+    lo = l < r ? l : r; hi = l < r ? r : l;
+    if (lo == 1 && hi == 3)
+        hint = (left->kind == STK_Char || right->kind == STK_Char) ? " - a char is its code: compare it with a char ('a'), or its text ('c.ToString()') with the string"
+            : " - compare the text ('\"\" + n == s') or the numbers";
+    else if (lo == 1 && hi == 2) hint = TF(t, " - '%s!int' is its number (true is 1, false 0)", OperandText(l == 2 ? b->left : b->right));
+    if (b->caseTest)
+        Report(t, TC_NeverEqualCode, TF(t, "The case never matches: the switch is over '%s', the case is '%s' - %s and %s are never equal",
+            S_(t, left), S_(t, right), EqualityKindText(l), EqualityKindText(r)), b->h.line);
+    else
+        Report(t, TC_NeverEqualCode, TF(t, "'%s' %s '%s' is undefined at run time, not %s: %s and %s are never equal%s", S_(t, left), b->op == BOP_Eq ? "==" : "!=",
+            S_(t, right), b->op == BOP_Eq ? "false" : "true", EqualityKindText(l), EqualityKindText(r), hint), b->h.line);
+    return true;
+}
+/* An operand of `&&`/`||` (SPEC 5.4.3): a type the checker knows that is no bool is TC002, in lax mode too (the run time takes only a bool there); a
+ * value whose type is not known (`any`) is what a single method says of an `any` argument - lax a warning, strict an error (TC001). */
+static void CheckLogicalOperandOf(FcTC* t, FcBinaryExpr* b, const FcST* operand, FcExpr* expr, const FcST* other, bool leftSide) {
+    const char* op = b->op == BOP_And ? "&&" : "||";
+    const char* name = OperandText(expr);
+    const char* hint;
+    const char* pair;
+    if (operand->kind == STK_Bool || operand->typeParam != NULL) return;
+    if (operand->kind == STK_Dynamic) {
+        if (IsDynamicValue(operand)) CheckDynamicAssignable(t, operand, ST_BOOL, expr->line, TF(t, "an operand of '%s'", op), TC_AssignCode, expr);
+        return;
+    }
+    switch (operand->kind) {
+        case STK_Int: case STK_Float: case STK_Word: case STK_Char: case STK_Enum: hint = TF(t, " - write '%s != 0'", name); break;
+        case STK_String: hint = TF(t, " - write '%s != \"\"'", name); break;
+        case STK_Undefined: hint = ""; break;
+        default: hint = TF(t, " - write '%s != undefined'", name); break;
+    }
+    pair = leftSide ? TF(t, "'%s' %s '%s'", S_(t, operand), op, S_(t, other)) : TF(t, "'%s' %s '%s'", S_(t, other), op, S_(t, operand));
+    ReportOperator(t, TF(t, "The built-in operator '%s' takes only bools (%s)%s", op, pair, hint), b->h.line);
+}
 static const FcST* IndexOperator(FcTC* t, const FcST* target, const char* name, int argc, const FcST* index, const FcST* value, FcExpr* indexExpr, int line);
 /* a char as the number it is in arithmetic (its code: an int without a unit) */
 static const FcST* CharAsNumber(FcTC* t, const FcST* s) { return s->kind == STK_Char || (TC_BOOL_IS_NUMBER && s->kind == STK_Bool) ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : s; }
@@ -1484,6 +1540,8 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
         if (left->kind == STK_Class && left->cls) CheckOperatorText(t, left, TF(t, "operator%s", symbol), 1, right, b->h.line);
         if ((overloaded = InferClassOperator(t, b->op, symbol, left, right, b->right, b->h.line)) != NULL) return overloaded;
         CheckBuiltinOperands(t, b, left, right);
+        if ((b->op == BOP_Eq || b->op == BOP_NotEq) && CheckNeverEqual(t, b, left, right))
+            return b->caseTest ? ST_BOOL : stWithNull(TC_, ST_BOOL, NUL_MayBeUndefined);
     }
     if (b->op == BOP_Coalesce) {
         /* `a ?? b`: the common type of both; defined when a is or b is */
@@ -1492,9 +1550,8 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
         return stWithNull(TC_, Join(t, both, (FcExpr*)b), left->nul == NUL_Defined ? NUL_Defined : right->nul);
     }
     if (b->op == BOP_And || b->op == BOP_Or) {
-        const char* op = b->op == BOP_And ? "&&" : "||";
-        CheckLogicalOperand(t, left, op, b->h.line);
-        CheckLogicalOperand(t, right, op, b->h.line);
+        CheckLogicalOperandOf(t, b, left, b->left, right, true);
+        CheckLogicalOperandOf(t, b, right, b->right, left, false);
     }
     type = InferBinaryType(t, b, left, right);
     if (type->kind == STK_Int && (left->wide | right->wide) != 0) { FcST* r = stCopy(TC_, type); r->wide = left->wide > right->wide ? left->wide : right->wide; type = r; }
