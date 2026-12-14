@@ -93,7 +93,7 @@ print(name + " " + count + " " + ratio + " " + ready + " " + width)
 ```
 
 - `var` needs a value (`var x` alone is the error `E4058`); the type of a variable never changes afterwards. `var count = 3` is an `int` for good:
-  `count += 0.5` is a type conflict (`TC001`; at run time an `ArgumentException`) - write `var count = 3.` (or `3.0`) for a `float`, or convert
+  `count += 0.5` is a type conflict (the error `TC001`; at run time, through an `any`, an `ArgumentException`) - write `var count = 3.` (or `3.0`) for a `float`, or convert
   (`count = (count + 0.5)!int`).
 - The value must say the type. `var x = undefined` takes the type of its first assignment (warning `TC020`: say it in the declaration,
   `Dog x = undefined`); a value whose type the compiler does not know (`var x = someAny[i]`) or `undefined` that nothing gives a type is `TC019` - an

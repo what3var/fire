@@ -1,4 +1,4 @@
-warning TC001: Cannot assign a value of type 'string' to an element of type 'int' (line 2)
-warning TC001: Cannot assign a value of type 'int[]' to 'whole' of type 'int' (line 3)
-warning TC001: Cannot assign a value of type 'float' to 'flag' of type 'bool' (line 5)
-warning TC001: Cannot assign a value of type 'int' to 'q' of type 'bool' (line 6)
+warning TC001: Cannot assign a value of type 'any' to an element of type 'int' without a cast - 's!int' converts it (2.6!int is 3), or test that it is one: 'if (s is of int i)' (line 3)
+warning TC001: Cannot assign a value of type 'any' to 'whole' of type 'int' without a cast - 'wholeA!int' converts it (2.6!int is 3), or test that it is one: 'if (wholeA is of int i)' (line 5)
+warning TC001: Cannot assign a value of type 'any' to 'flag' of type 'bool' without a cast - write 'b0!bool' where the value certainly is one (or test it: 'if (b0 is of bool b)') (line 8)
+warning TC001: Cannot assign a value of type 'any' to 'q' of type 'bool' without a cast - write 'qA!bool' where the value certainly is one (or test it: 'if (qA is of bool b)') (line 9)

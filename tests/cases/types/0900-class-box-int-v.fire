@@ -3,9 +3,9 @@ class Box { public int v
     int operator[](int i) { return this.v }
 }
 string t = "abc"
-try { int c = t[0] } catch (ArgumentException e) { }
+try { any cA = t[0]; int c = cA } catch (ArgumentException e) { }
 var bx = new Box(3)
-try { bool w = bx[0] } catch (ArgumentException e) { }
+try { any wA = bx[0]; bool w = wA } catch (ArgumentException e) { }
 print(bx[1])
 //# modes: Release
 //# name: types 90: class Box { int v

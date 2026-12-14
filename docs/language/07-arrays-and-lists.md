@@ -141,11 +141,13 @@ print(ops[1](6, 7))                 // 42
   stored where an array of Cat is declared.`) - by the type checker where it knows both types (`TC001`), at run time in any case.
 - `new Dog[n]` (a class, an interface, a record, `string`, an enum) **is** an array of Dog from the start, also where no declaration says so:
   `any d = new Dog[2]`, `var x = new Dog[2]`, an argument. `Cat c[] = d` is the `ArgumentException` above, `Animal a[] = d` is fine and `a[0] = new
-  Cat()` is refused by the Dog array. An array of numbers (`new int[n]`) and a literal (`[a, b]`) take their element type from the first declaration
-  they are stored in (`int[8] small[] = new int[4]`, `float:m lens[] = new float[3]`). `new int[n]` is an array of int from the start, wherever it goes (`any a = new int[3]`,
-  an argument, a return value): `a[0] = "x"` is the `ArgumentException` of an element of the wrong type, the variable `any` may hold another array later. Its width and unit are open until a declaration takes it:
-  it goes where ints (of any width and unit) or floats are declared, and nowhere else - `any d = new int[2]; Cat c[] = d` is the
-  `ArgumentException` (`An array of int cannot be stored where an array of Cat is declared.`); a `new float[n]` does not go into `int a[]`.
+  Cat()` is refused by the Dog array. A literal (`[a, b]`) has no element type of its own: it takes it from the declaration that
+  stores it (`int[8] small[] = [300, 2]`, `float:m lens[] = [1m, 2m]`). An array that has an element type - `new int[n]`, or the array of a declared variable - **keeps it for life**: a declaration never
+  retypes it (`int` stays `int` and `int[8]` stays `int[8]`). `new int[n]` is an array of int from the start, wherever it goes (`any a = new int[3]`, an argument, a return value): `a[0] = "x"` is the
+  `ArgumentException` of an element of the wrong type, the variable `any` may hold another array later. It goes where `int a[]` is declared and nowhere else - not into `int[8] b[]`, `int:cm c[]`,
+  `float f[]`, a class or a text: `int[8] small[] = new int[4]` is the error `E4088` (the checker knows both types), through `any` the `ArgumentException` (`An array of int cannot be stored where an
+  array of int[8] is declared.`; `any d = new int[2]; Cat c[] = d`: `... where an array of Cat is declared.`). Make an array of a width, a unit or floats with the declaration and its size:
+  `int[8] small[4]`, `float:m lens[3]`, `float f[n]`.
 - A method that returns an array (`Cat[] Find()`, `int[] Sizes()`) checks what it returns like a variable of that type: an array of another
   class or a value that is no array is the same `ArgumentException`.
 - `defined` works for them too: `defined string s[] = new string[n]` starts with `""`, a `defined` enum array with the first value; `defined Dog d[]` has

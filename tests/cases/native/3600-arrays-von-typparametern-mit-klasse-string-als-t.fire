@@ -41,12 +41,12 @@ var la = new List<Animal>(); la.Add(new Dog("sub")); la.Add(new Animal("base"));
 // Lambdas
 lambda<int, int> fs[] = [func (int a, int b) => a + b, undefined]
 print(fs[0](1, 2) + " " + fs[1])
-try { fs[1] = func (int a) => a } catch (ArgumentException e) { print("E8 " + e.Message) }
-try { fs[1] = 5 } catch (ArgumentException e) { print("E9 " + e.Message) }
+try { any f1 = func (int a) => a; fs[1] = f1 } catch (ArgumentException e) { print("E8 " + e.Message) }
+try { any five = 5; fs[1] = five } catch (ArgumentException e) { print("E9 " + e.Message) }
 fs[1] = func (int a, int b) => a * b
 print(fs[1](3, 4))
 lambda<int> one[2]
-try { fs = one } catch (ArgumentException e) { print("E10 " + e.Message) }
+try { any oneAny = one; fs = oneAny } catch (ArgumentException e) { print("E10 " + e.Message) }
 class Ops {
     public lambda<int> steps[]
     construct() { this.steps = [func (int x) => x + 1] }
@@ -56,10 +56,10 @@ class Ops {
     }
 }
 var ops = new Ops(); print(ops.Run(4))
-try { ops.steps = [func () => 1] } catch (ArgumentException e) { print("E11 " + e.Message) }
+try { any zero = [func () => 1]; ops.steps = zero } catch (ArgumentException e) { print("E11 " + e.Message) }
 class U { public static int Apply(lambda<int> gs[], int v) { return gs[0](v) } }
 print(U.Apply([func (int x) => x * 2], 21))
-try { U.Apply([func (int x, int y) => x], 1) } catch (ArgumentException e) { print("E12 " + e.Message) }
+try { any wrong = [func (int x, int y) => x]; U.Apply(wrong, 1) } catch (ArgumentException e) { print("E12 " + e.Message) }
 try { any two[2]; defined lambda<int> ds[] = two } catch (ArgumentException e) { print("E13 " + e.Message) }
 defined lambda<int> ok[] = [func (int x) => x]
 try { ok[0] = undefined } catch (ArgumentException e) { print("E14 " + e.Message) }

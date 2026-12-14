@@ -17,8 +17,8 @@ print(IO.File.Size(p))
 try { IO.File.WriteAllBytes(p, [1, 256]) } catch (ArgumentException e) { print("A: " + e.Message) }
 try { IO.File.WriteAllBytes(p, [1, -1]) } catch (ArgumentException e) { print("A: " + e.Message) }
 try { IO.File.WriteAllBytes(p, [1, undefined]) } catch (ArgumentException e) { print("A: " + e.Message) }
-try { IO.File.WriteAllBytes(p, [1, 2.5]) } catch (ArgumentException e) { print("A: " + e.Message) }
-try { IO.File.WriteAllBytes(p, "abc") } catch (ArgumentException e) { print("A: " + e.Message) }
+try { any badBytes = [1, 2.5]; IO.File.WriteAllBytes(p, badBytes) } catch (ArgumentException e) { print("A: " + e.Message) }
+try { any badText = "abc"; IO.File.WriteAllBytes(p, badText) } catch (ArgumentException e) { print("A: " + e.Message) }
 var m = new IO.MemoryStream([1, 2, 3])
 print(m.Length)
 try { m.Read([0, 0], 0, 2) } catch (ArgumentException e) { print("A: " + e.Message) }

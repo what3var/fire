@@ -3,7 +3,7 @@
         construct(string name) { this.name = name }
     }
     class Keeper {
-        public class items
+        public any items
         int count
         construct() { this.items = new class[4]; this.count = 0 }
         public Add(class value) {

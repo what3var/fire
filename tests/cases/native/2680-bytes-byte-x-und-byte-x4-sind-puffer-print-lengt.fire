@@ -13,7 +13,7 @@ var plain = [10, 20]
 a = plain
 a[0] = 11
 print(a + " " + plain[0] + " " + a[0])
-try { a[0] = "s" } catch (ArgumentException e) { print("A: " + e.Message) }
+try { any s = "s"; a[0] = s } catch (ArgumentException e) { print("A: " + e.Message) }
 try { a[0] = undefined } catch (ArgumentException e) { print("A: " + e.Message) }
 try { byte bad[] = [1, "z"] } catch (ArgumentException e) { print("A: " + e.Message) }
 byte n[] = [undefined, 7]

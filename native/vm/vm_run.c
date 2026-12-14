@@ -500,13 +500,12 @@ static uint32_t vmArrClassOf(Vm* vm, const char* text) {
 }
 
 /* OpCode.TypeArray on a value (also a field declared as a typed array - FieldInfo.RequiredArray, VM.GuardFieldArray): `code` the ArrayElem (the type in the low
- * 6 bits - 11 a byte buffer, 12 Word, 13 Class -, 0x40 defined, 0x80 open: `new int[n]`), `t` the unit's text (13: the class's). The unwinding state is set
+ * 6 bits - 11 a byte buffer, 12 Word, 13 Class -, 0x40 defined), `t` the unit's text (13: the class's). The unwinding state is set
  * when it does not fit. */
 static void vmTypeArrayCode(Vm* vm, Value* pv, uint32_t code, uint32_t rank, const char* t, OwnList* temp) {
     VmProgram* prog = vm->prog;
     uint32_t elem = code & 0x3F;
     Value v = *pv;
-    if (code & 0x80) { if (v.kind != K_Buffer) arrOpenTyped(v, (uint8_t)elem, (int)rank, vmConstStrUtf8(prog, "(no unit)"), 1); return; }
     if (elem == 11) { *pv = typeBuffer(v, (int)rank, temp); return; }
     if (elem == 12) { *pv = typeWordBuffer(v, (int)rank, temp); return; }
     if (elem == 13) {   /* an array of a class, a string or an enum: its entry of g_arrClasses */
@@ -1864,10 +1863,9 @@ static void vmRun(Vm* vm, int32_t base) {
         case OP_NewArray: {
             Value n = sp[-1];
             SYNC();
-            {   /* (`new byte[n]`, `new word[n]`: a buffer - the TypeArray behind it, maybe after the open mark) */
+            {   /* (`new byte[n]`, `new word[n]`: a buffer - the TypeArray behind it) */
                 const uint8_t* t = ip;
-                if (t[0] == OP_TypeArray && (t[1] & 0x80) && t[2] == 1 && t[5] == OP_TypeArray) t += 5;
-                if (t[0] == OP_TypeArray && t[2] == 1 && !(t[1] & 0x80) && ((t[1] & 0x3F) == 11 || (t[1] & 0x3F) == 12)) {
+                if (t[0] == OP_TypeArray && t[2] == 1 && ((t[1] & 0x3F) == 11 || (t[1] & 0x3F) == 12)) {
                     if ((t[1] & 0x3F) == 11) sp[-1] = n.kind == K_Int && n.i < 0 ? sizeError(n.i, false) : newBuffer(n, &fr->scope->temp);
                     else sp[-1] = newWordBuffer(n, &fr->scope->temp);
                     CHECK();
@@ -1875,7 +1873,7 @@ static void vmRun(Vm* vm, int32_t base) {
                     break;
                 }
                 /* (`new int[n]`, `new Dog[n]`: the typed array at once - its elements are the zero of the type: 0, "", an enum's first value) */
-                if (t[0] == OP_TypeArray && t[2] == 1 && !(t[1] & 0x80)) {
+                if (t[0] == OP_TypeArray && t[2] == 1) {
                     uint32_t elem = t[1] & 0x3F, unitIdx = U16(t + 3), unit = 0;
                     uint8_t fl = (t[1] & 0x40) ? 8 : 0;
                     Value unitText = vmConstStrUtf8(prog, "(no unit)");
@@ -1938,7 +1936,7 @@ static void vmRun(Vm* vm, int32_t base) {
             break;
         }
         case OP_TypeArray: {
-            /* ArrayElem: the type in the low 6 bits (11 U8: a byte buffer, 12 Word, 13 Class), 0x40 defined, 0x80 open (`new int[n]`) */
+            /* ArrayElem: the type in the low 6 bits (11 U8: a byte buffer, 12 Word, 13 Class), 0x40 defined */
             uint32_t code = ip[0], rank = ip[1], unitIdx = U16(ip + 2);
             ip += 4;
             SYNC();

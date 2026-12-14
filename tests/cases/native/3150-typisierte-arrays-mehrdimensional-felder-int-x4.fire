@@ -1,13 +1,13 @@
 #import "json"
 class U { public static Set(ref int x, int v) { x = v } }
 class Sensor {
-    public int[16] samples[]
-    public float:cm sizes[]
-    construct() { this.samples = new int[4]; this.sizes = new float[2]; this.samples[0] = 70000 }
+    public int[16] samples[4]
+    public float:cm sizes[2]
+    construct() { this.samples[0] = 70000 }
 }
 int m[2][3]
 m[1][2] = 7
-try { m[1][0] = "s" } catch (ArgumentException e) { print("A: " + e.Message) }
+try { any s = "s"; m[1][0] = s } catch (ArgumentException e) { print("A: " + e.Message) }
 int[8] m8[2][2]
 m8[0][1] = 200
 print(m[1][2] + " " + m8[0][1])
@@ -15,7 +15,8 @@ var s = new Sensor()
 s.samples[1] = 40000
 s.sizes[0] = 2m
 print(s.samples[0] + " " + s.samples[1] + " " + s.sizes[0])
-s.samples = new int[2]
+int[16] fresh[2]
+s.samples = take fresh
 s.samples[0] = 70000
 var t = copy s
 t.samples[1] = 70000

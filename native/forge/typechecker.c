@@ -41,6 +41,8 @@ struct FcST {
     bool selector;      /* a selector type (`lambda member<T>`, SPEC 8.13): its lambda's body names a member, it calls no method and refers to none */
     int required;       /* a lambda with default values (paramCount -1, params: all of them): the number of arguments it needs at least, + 1 (0: not known) */
     bool silent;        /* a dynamic value that comes from an error already reported, or from a `throw` (it has no value): it needs no cast (CheckDynamicAssignable) */
+    bool closedArray;   /* an array of int, float, bool or char that has its element type for good (declared so, or `new int[n]`; not a literal): CheckArrayKeepsType */
+    int elemBits;       /* closedArray: the width written for its elements (`int[8] a[]`: 8), 0: none */
 };
 #define ST_INIT(k) { (k), NULL, NULL, -1, NULL, NULL, NULL, NULL, false, NULL, false, false, 0, NUL_Unknown, 0, false }
 static const FcST fcSTDynamic = ST_INIT(STK_Dynamic);
@@ -74,6 +76,16 @@ static bool stIsDynamic(const FcST* t) { return t->kind == STK_Dynamic; }
 static const FcST* stWithNull(FcCtx* c, const FcST* t, FcNull n) { FcST* r; if (n == t->nul) return t; r = stCopy(c, t); r->nul = n; return r; }
 static const FcST* stWithUnit(FcCtx* c, const FcST* t, const FcU* unit, bool dimensionOnly) { FcST* r = stCopy(c, t); r->unit = unit; r->unitIsDimension = dimensionOnly; return r; }
 static const FcST* stArrayOf(FcCtx* c, const FcST* element) { FcST* r = stCopy(c, ST_DYNAMIC); r->kind = STK_Array; r->element = element; return r; }
+/* The type of an array as a type of its own (a cast, a type argument, the parameter of a lambda type) says no more than its element type: it does not know the array is closed (closedArray) */
+static const FcST* stOpenArray(FcCtx* c, const FcST* t) {
+    FcST* r;
+    if (t->kind != STK_Array || t->element == NULL) return t;
+    r = stCopy(c, t);
+    r->closedArray = false;
+    r->elemBits = 0;
+    r->element = stOpenArray(c, t->element);
+    return r;
+}
 static const FcST* stClassOf(FcCtx* c, const char* name, FcList* args) { FcST* r = stCopy(c, ST_DYNAMIC); r->kind = STK_Class; r->cls = name; r->args = args; return r; }
 static const FcST* stEnumOf(FcCtx* c, const char* name) { FcST* r = stCopy(c, ST_DYNAMIC); r->kind = STK_Enum; r->cls = name; return r; }
 static const FcST* stLambdaOf(FcCtx* c, int paramCount, const FcST* returns, FcList* parameters) {

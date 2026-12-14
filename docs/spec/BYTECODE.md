@@ -64,7 +64,7 @@ Umwege in eine kurze Sequenz nativer Instruktionen übersetzen lassen
 | `MakeArrayLiteral` | u16 count | pop count Werte (in Reihenfolge); push neues Array daraus |
 | `ArrayGet` | – | pop index, pop array; push array[index] |
 | `ArraySet` | – | pop value, pop index, pop array; array[index]=value; push value (bei einem typisierten Array der umgewandelte Wert) |
-| `TypeArray` | u8 elemType, u8 rank, u16 unitIdx | das Array oben auf dem Stack (bei rank > 1 die inneren Arrays dieser Tiefe) wird typisiert (SPEC 8.4.2, `Values.ArrayElem`); 0xFFFF: Elemente ohne Einheit; peekt. Mit `AE_OpenFlag` (0x80, `new int[n]` ohne Deklaration dahinter): das Array wird als Array seiner Art (int, float, bool, char, ohne Einheit) typisiert und merkt sich, dass eine Deklaration ihm Breite und Einheit noch geben darf (SPEC 8.4.2) |
+| `TypeArray` | u8 elemType, u8 rank, u16 unitIdx | das Array oben auf dem Stack (bei rank > 1 die inneren Arrays dieser Tiefe) wird typisiert (SPEC 8.4.2, `Values.ArrayElem`); 0xFFFF: Elemente ohne Einheit; peekt. Hinter `NewArray` von `new int[n]` (auch float, bool, char) steht ein `TypeArray` der Art ohne Einheit: das Array hat seinen Elementtyp fürs Leben, eine spätere Deklaration typisiert es nicht um (ein anderer Elementtyp, eine andere Breite oder Einheit ist die `ArgumentException` "An array of int cannot be stored where an array of int[8] is declared."; vor dem 13.12.2026 gab es das Merkmal 0x80 "offen", das es erlaubte) |
 | `RegisterHandler` | u16 handlerTemplateIdx | registriert einen try-Handler (siehe Chunk.Handlers) |
 | `UnregisterHandler` | – | entfernt den zuletzt registrierten Handler (try erfolgreich durchlaufen) |
 | `Throw` | – | pop value; wirft (siehe VM.ThrowException) |

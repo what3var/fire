@@ -1,17 +1,20 @@
-// Where the type of the array is known to the checker, a wrong element is reported where it is stored (TC001: a warning in lax mode, an error in `//# types: strict`),
-// and it is the ArgumentException at run time all the same; through an `any` the checker knows nothing - only the run time does (5350).
+// A wrong element stored into an array through a value whose type the checker does not know (`any`): TC001 says so ("cannot assign a value whose type is not known",
+// a warning in lax mode, an error in strict mode), and the run time checks the element type all the same - the ArgumentException of a typed array, the same in the VM
+// and in the native build. A value of a KNOWN wrong type is an error at compile time in both modes (tests/cases/types/3021, 3022).
 class K {
     public int slots[]
     public static int[] Make() { return new int[2] }
-    public undefined Put() { this.slots = new int[2]; this.slots[0] = "field" }
+    public undefined Put(any value) { this.slots = new int[2]; this.slots[0] = value }
 }
+any text = "text"
+any yes = true
 var v = new int[2]
-try { v[0] = "var" } catch (e) { print("var: " + e.Message) }
-try { (new int[2])[0] = "temporary" } catch (e) { print("temporary: " + e.Message) }
-try { K.Make()[1] = "returned" } catch (e) { print("returned: " + e.Message) }
-try { new K().Put() } catch (e) { print("field: " + e.Message) }
+try { v[0] = text } catch (e) { print("var: " + e.Message) }
+try { (new int[2])[0] = text } catch (e) { print("temporary: " + e.Message) }
+try { K.Make()[1] = text } catch (e) { print("returned: " + e.Message) }
+try { new K().Put(text) } catch (e) { print("field: " + e.Message) }
 float f[2]
-try { f[0] = true } catch (e) { print("float: " + e.Message) }
+try { f[0] = yes } catch (e) { print("float: " + e.Message) }
 any untyped = new int[2]
-try { untyped[0] = "any" } catch (e) { print("any: " + e.Message) }
+try { untyped[0] = text } catch (e) { print("any: " + e.Message) }
 print("done")

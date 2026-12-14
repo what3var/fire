@@ -21,8 +21,8 @@ var plain = [10, 20]
 a = plain
 a[0] = 11
 print(a + " " + plain[0] + " " + a[0])
-try { a[0] = "s" } catch (ArgumentException e) { print("A: " + e.Message) }
-try { a[0] = 2.5 } catch (ArgumentException e) { print("A: " + e.Message) }
+try { any s = "s"; a[0] = s } catch (ArgumentException e) { print("A: " + e.Message) }
+try { any f = 2.5; a[0] = f } catch (ArgumentException e) { print("A: " + e.Message) }
 try { word bad[] = [1, "z"] } catch (ArgumentException e) { print("A: " + e.Message) }
 try { WRef.Set(a[0], 5) } catch (ArgumentException e) { print("A: " + e.Message) }
 try { print(a[5]) } catch (IndexOutOfBoundsException e) { print("I: " + e.Message) }

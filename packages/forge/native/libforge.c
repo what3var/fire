@@ -1673,6 +1673,7 @@ FIRE_ERROR(E4084, RESOLVER, "'{*}' is an instance member - a lambda without 'on'
 FIRE_ERROR(E4085, RESOLVER, "{*} '{*}' of class '{*}' is 'override' without an access modifier - an override writes the access of the member it overrides: '{*} override ...'")
 FIRE_ERROR(E4086, RESOLVER, "{*} '{*}' of class '{*}' is {*}, but the member it overrides in '{*}' is {*} - an override has the access of the member it overrides")
 FIRE_ERROR(E4087, RESOLVER, "{*} '{*}' of class '{*}' overrides the one of '{*}', which is private - a private member cannot be overridden (make it protected or public there)")
+FIRE_ERROR(E4088, RESOLVER, "Cannot assign a value of type '{*}' to {*} of type '{*}': an array of {*} cannot be stored where an array of {*} is declared - an array keeps the element type it was made with")
 FIRE_ERROR(E5001, COMPILER, "Only the first 16 parameters of a method can be 'ref'.")
 FIRE_ERROR(E5002, COMPILER, "Internal error: 'class extends {*}' was not merged (the program must be produced by Parser.Parse()/ParseMultiple()).")
 FIRE_ERROR(E5003, COMPILER, "Statement {*} is not supported.")
@@ -14413,6 +14414,8 @@ struct FcST {
     bool selector;      /* a selector type (`lambda member<T>`, SPEC 8.13): its lambda's body names a member, it calls no method and refers to none */
     int required;       /* a lambda with default values (paramCount -1, params: all of them): the number of arguments it needs at least, + 1 (0: not known) */
     bool silent;        /* a dynamic value that comes from an error already reported, or from a `throw` (it has no value): it needs no cast (CheckDynamicAssignable) */
+    bool closedArray;   /* an array of int, float, bool or char that has its element type for good (declared so, or `new int[n]`; not a literal): CheckArrayKeepsType */
+    int elemBits;       /* closedArray: the width written for its elements (`int[8] a[]`: 8), 0: none */
 };
 #define ST_INIT(k) { (k), NULL, NULL, -1, NULL, NULL, NULL, NULL, false, NULL, false, false, 0, NUL_Unknown, 0, false }
 static const FcST fcSTDynamic = ST_INIT(STK_Dynamic);
@@ -14446,6 +14449,16 @@ static bool stIsDynamic(const FcST* t) { return t->kind == STK_Dynamic; }
 static const FcST* stWithNull(FcCtx* c, const FcST* t, FcNull n) { FcST* r; if (n == t->nul) return t; r = stCopy(c, t); r->nul = n; return r; }
 static const FcST* stWithUnit(FcCtx* c, const FcST* t, const FcU* unit, bool dimensionOnly) { FcST* r = stCopy(c, t); r->unit = unit; r->unitIsDimension = dimensionOnly; return r; }
 static const FcST* stArrayOf(FcCtx* c, const FcST* element) { FcST* r = stCopy(c, ST_DYNAMIC); r->kind = STK_Array; r->element = element; return r; }
+/* The type of an array as a type of its own (a cast, a type argument, the parameter of a lambda type) says no more than its element type: it does not know the array is closed (closedArray) */
+static const FcST* stOpenArray(FcCtx* c, const FcST* t) {
+    FcST* r;
+    if (t->kind != STK_Array || t->element == NULL) return t;
+    r = stCopy(c, t);
+    r->closedArray = false;
+    r->elemBits = 0;
+    r->element = stOpenArray(c, t->element);
+    return r;
+}
 static const FcST* stClassOf(FcCtx* c, const char* name, FcList* args) { FcST* r = stCopy(c, ST_DYNAMIC); r->kind = STK_Class; r->cls = name; r->args = args; return r; }
 static const FcST* stEnumOf(FcCtx* c, const char* name) { FcST* r = stCopy(c, ST_DYNAMIC); r->kind = STK_Enum; r->cls = name; return r; }
 static const FcST* stLambdaOf(FcCtx* c, int paramCount, const FcST* returns, FcList* parameters) {
@@ -14606,6 +14619,7 @@ static bool fcBuiltinHas(FcVK kind, bool isEnum, const char* name) {
 #define TC_PatternVarCode "TC042"
 #define TC_ExceptionInterfaceCode "TC049"
 #define TC_ReadonlyWriteCode "E4052"
+#define TC_ArrayKeepsCode "E4088"
 
 static bool fcBufferMethodsHas(const char* name) {
     static const char* const kinds[] = { "Int8", "UInt8", "Int16", "UInt16", "Int32", "UInt32", "Int64", "Float16", "Float32", "Float64" };
@@ -14922,6 +14936,48 @@ static bool CheckClassAssignable(FcTC* t, const FcST* value, const FcST* target,
     return true;
 }
 
+/* SPEC 8.4.2 "an array keeps its element type": an array of int, float, bool or char that has its element type already (it was made by `new int[n]`, or it is the
+ * value of a variable, a field, a parameter or a call that declares one - not a literal, which says no type) goes only where the same element type is declared:
+ * the same kind, the same width, the same unit. `int[8] w[] = new int[2]`, `float f[] = ints`, `int:cm c[] = plain` are errors (E4088) - at run time an
+ * ArgumentException the same way, where the type of the array is not known here (`any`). The declaration does not retype it. true: reported. */
+static int ElementBitsOf(FcTC* t, const FcST* element, int written) {
+    int program = element->kind == STK_Int ? t->programIntWidth : element->kind == STK_Float ? t->programFloatWidth : 0;
+    return written == program ? 0 : written;
+}
+static const char* ClosedElementText(FcTC* t, const FcST* element, int bits) {
+    const char* base = element->kind == STK_Int ? "int" : element->kind == STK_Float ? "float" : element->kind == STK_Bool ? "bool" : element->kind == STK_Char ? "char" : S_(t, element);
+    const char* text = bits != 0 ? TF(t, "%s[%d]", base, bits) : base;
+    if (element->unit != NULL) text = TF(t, "%s:%s%s", text, element->unitIsDimension ? "any " : "", UnitText(t, element->unit));
+    return text;
+}
+static bool CheckArrayKeepsType(FcTC* t, const FcST* value, const FcST* target, int line, const char* what) {
+    const FcST* have = value;
+    const FcST* want = target;
+    const FcST* he;
+    const FcST* we;
+    int hb, wb;
+    bool same;
+    if (value->kind != STK_Array || target->kind != STK_Array) return false;
+    while (have->element && have->element->kind == STK_Array && want->element && want->element->kind == STK_Array) { have = have->element; want = want->element; }
+    if (!have->closedArray || have->element == NULL || want->element == NULL) return false;
+    he = have->element; we = want->element;
+    if (we->raw || we->typeParam != NULL) return false;
+    if (!(we->kind == STK_Int || we->kind == STK_Float || we->kind == STK_Bool || we->kind == STK_Char || we->kind == STK_String || we->kind == STK_Class || we->kind == STK_Enum)) return false;
+    if ((we->kind == STK_Int || we->kind == STK_Float || we->kind == STK_Bool || we->kind == STK_Char) && !want->closedArray) return false;   /* (a type written another way: not known here) */
+    hb = ElementBitsOf(t, he, have->elemBits);
+    wb = ElementBitsOf(t, we, want->elemBits);
+    same = he->kind == we->kind && hb == wb && (he->unit == NULL ? we->unit == NULL : we->unit != NULL && fcUEquals(he->unit, we->unit) && he->unitIsDimension == we->unitIsDimension);
+    if (same) return false;
+    if (we->kind == STK_Class || we->kind == STK_Enum) {   /* (the target is an array of objects or of an enum: the element kinds are two things - the plain text) */
+        ReportError(t, TC_ArrayKeepsCode, TF(t, "Cannot assign a value of type '%s' to %s of type '%s': an array of %s cannot be stored where an array of %s is declared - an array keeps the element type it was made with",
+            S_(t, value), what, S_(t, target), ClosedElementText(t, he, hb), S_(t, we)), line);
+        return true;
+    }
+    ReportError(t, TC_ArrayKeepsCode, TF(t, "Cannot assign a value of type '%s' to %s of type '%s': an array of %s cannot be stored where an array of %s is declared - an array keeps the element type it was made with (a declaration does not retype it); make the array with the type it needs ('%s a[n]', not 'new %s[n]')",
+        S_(t, value), what, S_(t, target), ClosedElementText(t, he, hb), ClosedElementText(t, we, wb), ClosedElementText(t, we, wb), he->kind == STK_Int ? "int" : he->kind == STK_Float ? "float" : he->kind == STK_Bool ? "bool" : "char"), line);
+    return true;
+}
+
 /* SPEC 5.1 "A value of type any goes into a type with a cast": a value whose static type is 'any' - declared so (a variable, a parameter, a field, a
  * property, a method's result, an element of 'any[]' or of 'List<any>') or not known to the checker (an untyped parameter, the result of a method without
  * a return type, an element of a raw 'List', a 'var' of such a value, a member or a call of 'any', ...) - or 'class' goes into a declaration of a class,
@@ -15006,8 +15062,11 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
     if (value->kind == STK_Undefined && target->nul == NUL_Defined) return;
     if (value->kind == STK_Class && streq0(value->cls, "LambdaExpression") && target->kind == STK_Lambda && valueExpr != NULL) { fcSetAdd(t->rr->treeToCompiled, valueExpr); return; }
     if (CheckClassAssignable(t, value, target, line, what, code, valueExpr)) return;
+    if (CheckArrayKeepsType(t, value, target, line, what)) return;
     CheckDynamicAssignable(t, value, target, line, what, code, valueExpr);
-    if (!Assignable(t, value, target)) { Report(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, value), what, S_(t, target)), line); return; }
+    /* a value whose type is KNOWN to be no fit for the target: an error in both modes (decision of 13.12.2026; the cases above are the same). What is only not known - the
+     * value is `any` - is CheckDynamicAssignable's: a warning in lax mode, an error in strict mode */
+    if (!Assignable(t, value, target)) { ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, value), what, S_(t, target)), line); return; }
     if (parameter && CheckNumberAsText(t, value, target, parameter, line)) { /* TC037 says it */ }
     else if (Strict(t) && target->kind == STK_String && !stIsDynamic(value) && value->kind != STK_String && value->kind != STK_Undefined)
         Report(t, TC_TextConversionCode, TF(t, "A value of type '%s' goes into %s, which is a 'string': it becomes its text (ToString()) - write '.ToString()' or '\"\" + ...' where that is meant", S_(t, value), what), line);
@@ -15181,7 +15240,7 @@ static FcList* fcMapArgs(FcTC* t, FcList* typeArgs, FcDict* map) {
     int i;
     if (!typeArgs) return NULL;
     l = fcListNew(TC_);
-    for (i = 0; i < typeArgs->count; i++) { const FcST* d = Declared(t, (FcTypeRef*)typeArgs->items[i], 0, map); fcListAdd(TC_, l, (void*)(d ? d : ST_DYNAMIC)); }
+    for (i = 0; i < typeArgs->count; i++) { const FcST* d = Declared(t, (FcTypeRef*)typeArgs->items[i], 0, map); fcListAdd(TC_, l, (void*)(d ? stOpenArray(TC_, d) : ST_DYNAMIC)); }
     return l;
 }
 
@@ -15425,7 +15484,7 @@ static const FcST* SignatureParam(FcTC* t, const FcTypeRef* ref, FcDict* map) {
     element.arrayRank = 0;
     if ((result = Declared(t, &element, 0, map)) == NULL) return ST_DYNAMIC;
     if (stIsNumber(result) && !result->raw && ref->unit == NULL && !(map && fcDictHas(map, ref->baseName))) result = stWithUnit(TC_, result, NULL, false);
-    for (k = 0; k < ref->arrayRank; k++) result = stArrayOf(TC_, result);
+    for (k = 0; k < ref->arrayRank; k++) result = stArrayOf(TC_, result);   /* (not closed: a lambda type says only the element type) */
     return result;
 }
 
@@ -15446,6 +15505,10 @@ static const char* WrittenTypeName(FcTC* t, const FcTypeRef* type, FcDict* map) 
     kn.fn = kTcTypeOrEnum; kn.self = t;
     resolved = fcTrResolveBaseName(TC_, type, kn);
     return kTcTypeOrEnum(t, resolved) ? resolved : type->baseName;
+}
+/* An array of these has its element type for good, whatever it was made with (SPEC 8.4.2): CheckArrayKeepsType */
+static bool ClosedElementKind(const FcST* element) {
+    return (element->kind == STK_Int || element->kind == STK_Float || element->kind == STK_Bool || element->kind == STK_Char) && !element->raw;
 }
 static const FcST* Declared(FcTC* t, const FcTypeRef* type, int arrayRanks, FcDict* map) {
     const FcST* result;
@@ -15471,7 +15534,15 @@ static const FcST* Declared(FcTC* t, const FcTypeRef* type, int arrayRanks, FcDi
     if (result->kind == STK_Int && streq0(type->baseName, "int") && (type->bitWidth == 32 || type->bitWidth == 64) && !type->isUnsigned) { FcST* r = stCopy(TC_, result); r->wide = type->bitWidth; result = r; }
     if ((result->kind == STK_Int || result->kind == STK_Float) && type->bitWidth != FC_NULL_INT && ranks == 0) { FcST* r = stCopy(TC_, result); r->bits = type->bitWidth & 0xFF; result = r; }
     if (type->nonNull && (ranks == 0 || stIsValueKind(result))) result = stWithNull(TC_, result, NUL_Defined);
-    for (i = 0; i < ranks; i++) result = stArrayOf(TC_, result);
+    for (i = 0; i < ranks; i++) {
+        result = stArrayOf(TC_, result);
+        if (i == 0 && ClosedElementKind(result->element) && !substituted && !type->isUnsigned) {
+            FcST* r = stCopy(TC_, result);
+            r->closedArray = true;
+            r->elemBits = type->bitWidth != FC_NULL_INT ? type->bitWidth : 0;
+            result = r;
+        }
+    }
     return result;
 }
 static const FcST* DeclaredOrDynamic(FcTC* t, const FcTypeRef* type, int arrayRanks, FcDict* map) { const FcST* d = Declared(t, type, arrayRanks, map); return d ? d : ST_DYNAMIC; }
@@ -17452,7 +17523,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
                 FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)expr;
                 const FcST* operand = Infer(t, tc->operand);
                 if (tc->targetClass) {
-                    const FcST* castTarget = DeclaredOrDynamic(t, tc->targetClass, 0, NULL);
+                    const FcST* castTarget = stOpenArray(TC_, DeclaredOrDynamic(t, tc->targetClass, 0, NULL));
                     CheckCast(t, operand, castTarget, tc->h.line);
                     return castTarget;
                 }
@@ -17473,7 +17544,10 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             for (i = 0; i < na->sizeExprs->count; i++) if (na->sizeExprs->items[i]) CheckSizeKind(t, Infer(t, (FcExpr*)na->sizeExprs->items[i]), "an array", na->h.line);
             element = DeclaredOrDynamic(t, na->elementType, 0, NULL);
             if (stIsNumber(element) && (na->elementType == NULL || na->elementType->unit == NULL)) element = stWithUnit(TC_, element, NULL, false);
-            for (i = 0; i < na->sizeExprs->count; i++) element = stArrayOf(TC_, element);
+            for (i = 0; i < na->sizeExprs->count; i++) {
+                element = stArrayOf(TC_, element);
+                if (i == 0 && ClosedElementKind(((FcST*)element)->element)) { FcST* r = stCopy(TC_, element); r->closedArray = true; element = r; }   /* (typed for good: CheckArrayKeepsType) */
+            }
             return element;
         }
         case EK_NewBufferExpr: {
@@ -19115,7 +19189,7 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
         const FcST* declared = Declared(t, p->type, p->arrayRanks->count, NULL);
         if (declared) {
             if (context && !Assignable(t, (const FcST*)context->items[i], declared))
-                Report(t, TC_ArgumentCode, TF(t, "Parameter '%s' of the lambda is of type '%s', but the lambda is called with '%s'", p->name, S_(t, declared), S_(t, (const FcST*)context->items[i])), lam->h.line);
+                ReportError(t, TC_ArgumentCode, TF(t, "Parameter '%s' of the lambda is of type '%s', but the lambda is called with '%s'", p->name, S_(t, declared), S_(t, (const FcST*)context->items[i])), lam->h.line);
             fcListAdd(TC_, parameterTypes, (void*)declared);
         } else if (context) {
             FcTypeRef* contextType;
@@ -19591,7 +19665,7 @@ static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidate
     if (method->typeParams && method->typeParams->count > 0) {
         map = map ? fcDictCopy(TC_, map) : fcDictNew(TC_, FC_KEY_STR);
         if (c->typeArgs && c->typeArgs->count > 0)
-            for (i = 0; i < method->typeParams->count; i++) fcDictPut(map, ((FcTypeParam*)method->typeParams->items[i])->name, (void*)DeclaredOrDynamic(t, (FcTypeRef*)c->typeArgs->items[i], 0, map));
+            for (i = 0; i < method->typeParams->count; i++) fcDictPut(map, ((FcTypeParam*)method->typeParams->items[i])->name, (void*)stOpenArray(TC_, DeclaredOrDynamic(t, (FcTypeRef*)c->typeArgs->items[i], 0, map)));
         else {
             FcDict* open = fcDictNew(TC_, FC_KEY_STR);
             for (i = 0; i < method->typeParams->count; i++) fcSetAdd(open, ((FcTypeParam*)method->typeParams->items[i])->name);
@@ -19730,7 +19804,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
 
     if (method && method->typeParams && method->typeParams->count > 0 && c->typeArgs && c->typeArgs->count > 0) {
         map = map ? fcDictCopy(TC_, map) : fcDictNew(TC_, FC_KEY_STR);
-        for (i = 0; i < method->typeParams->count; i++) fcDictPut(map, ((FcTypeParam*)method->typeParams->items[i])->name, (void*)DeclaredOrDynamic(t, (FcTypeRef*)c->typeArgs->items[i], 0, map));
+        for (i = 0; i < method->typeParams->count; i++) fcDictPut(map, ((FcTypeParam*)method->typeParams->items[i])->name, (void*)stOpenArray(TC_, DeclaredOrDynamic(t, (FcTypeRef*)c->typeArgs->items[i], 0, map)));
     } else if (method && method->typeParams && method->typeParams->count > 0) {
         map = map ? fcDictCopy(TC_, map) : fcDictNew(TC_, FC_KEY_STR);
         open = fcDictNew(TC_, FC_KEY_STR);
@@ -19806,7 +19880,7 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
     int i, k;
     if (n->classRef->typeArgs && n->classRef->typeArgs->count > 0) {
         typeArgs = fcListNew(TC_);
-        for (i = 0; i < n->classRef->typeArgs->count; i++) fcListAdd(TC_, typeArgs, (void*)DeclaredOrDynamic(t, (FcTypeRef*)n->classRef->typeArgs->items[i], 0, NULL));
+        for (i = 0; i < n->classRef->typeArgs->count; i++) fcListAdd(TC_, typeArgs, (void*)stOpenArray(TC_, DeclaredOrDynamic(t, (FcTypeRef*)n->classRef->typeArgs->items[i], 0, NULL)));
     }
     plain = typeArgs ? GenericName(t, PlainName(t, n->classRef->baseName), typeArgs->count) : PlainName(t, n->classRef->baseName);
     if (!fcDictHas(t->classes, plain) && n->classRef->namespaces && n->classRef->namespaces->count > 0) {
@@ -22682,15 +22756,15 @@ static FcConst* fcDkZeroOf(FcCtx* c, int required, const FcU* unit) {
     }
 }
 
-/* ArrayElem.OpenKindOf */
-static int fcArrayOpenKindOf(const FcTypeRef* t) {
+/* The element type a `new int[n]` / `new float[n]` / `new bool[n]` / `new char[n]` is made with (an int or a float of the program's width and no unit): the array is typed with it
+ * for good (SPEC 3.1, 8.4.2) - a declaration that takes it does not give it another type */
+static int fcArrayNumKindOf(const FcTypeRef* t) {
     int e = fcArrayElemOf(t);
     if (e >= AE_I8 && e <= AE_I64) return AE_I64;
     if (e >= AE_F8 && e <= AE_F64) return AE_F64;
     if (e == AE_Bool || e == AE_Char) return e;
     return AE_None;
 }
-#define AE_OpenFlag 0x80
 
 /* ---- NativeRegistry: the names in the order of their indexes ---- */
 typedef struct FcNatives { FcDict* index; FcList* names; FcDict* tryable; } FcNatives;   /* name -> index + 1 */
@@ -25510,7 +25584,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_NewArrayExpr: {
             FcNewArrayExpr* na = (FcNewArrayExpr*)expr;
             const char* newText = NULL;
-            int newCode, openKind;
+            int newCode, numKind;
             FcTypeRef* et = na->elementType;
             CompileArrayAlloc(cm, na->sizeExprs, 0, false);
             if (na->sizeExprs->count == 1 && et && et->arrayRank == 0 && et->pointerDepth == 0 && et->typeArgs == NULL) {
@@ -25522,9 +25596,9 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 }
             }
             if ((newCode = ClassArrayCode(cm, et, na->sizeExprs->count, cm->enclosingClass, &newText)) != 0) EmitWidthIfNeeded(cm, newCode, newText);
-            else if (na->sizeExprs->count > 0 && na->sizeExprs->count < 256 && et && et->arrayRank == 0 && et->pointerDepth == 0 && (openKind = fcArrayOpenKindOf(et)) != 0) {
+            else if (na->sizeExprs->count > 0 && na->sizeExprs->count < 256 && et && et->arrayRank == 0 && et->pointerDepth == 0 && (numKind = fcArrayNumKindOf(et)) != 0) {
                 E_op(cm, OP_TypeArray);
-                E_u8(cm, (openKind | AE_OpenFlag) & 0xFF);
+                E_u8(cm, numKind & 0xFF);
                 E_u8(cm, na->sizeExprs->count);
                 E_u16(cm, 0xFFFF);
             }
@@ -46639,14 +46713,6 @@ static FgStep StepCore3(FgSC* x) {
  * the prologue, the type arguments, strings, arrays and buffers, ownership, pointers, exceptions and the fire threads; the end of the switch.
  * The probes and the selectors of lambdas with their reflection (gen/reflection.c). */
 
-/* ArrayElem.OpenFits */
-static bool fgAeOpenFits(int open, int declared) {
-    int kind;
-    declared = fgAeTypeOf(declared);
-    if (open == AE_None) return true;
-    kind = declared >= AE_I8 && declared <= AE_I64 ? AE_I64 : declared >= AE_F8 && declared <= AE_F64 ? AE_F64 : declared;
-    return kind == open || (open == AE_I64 && kind == AE_F64);
-}
 /* ArrayElem.Bits */
 static int fgAeBits(int type) { return type == AE_I8 || type == AE_F8 || type == AE_U8 ? 8 : type == AE_I16 || type == AE_F16 ? 16 : type == AE_I32 || type == AE_F32 ? 32 : 64; }
 static FgStep fgStepEdges(bool fallsThrough, const FgEdges* edges) { FgStep r = fgStepEnd(edges); r.fallsThrough = fallsThrough; return r; }
@@ -46797,19 +46863,6 @@ static FgStep xNewArray(FgSC* x) {
     at = f->indexOf[ins->addr];
     n = f->decoded.n;
     p = f->decoded.p;
-    if (at + 1 < n && p[at].op == OP_TypeArray && (p[at].a[0] & AE_OpenFlag) != 0 && p[at].a[1] == 1 && p[at + 1].op == OP_TypeArray && p[at + 1].a[1] == 1
-        && (p[at + 1].a[0] == AE_U8 || p[at + 1].a[0] == AE_Word || fgAeOpenFits(p[at].a[0] & ~AE_OpenFlag & 0xFF, p[at + 1].a[0] & 0xFF)))
-        at++;
-    else if (at < n && p[at].op == OP_TypeArray && (p[at].a[0] & AE_OpenFlag) != 0 && p[at].a[1] == 1 && p[at].a[2] == 0xFFFF && fgAeTypeOf(p[at].a[0] & ~AE_OpenFlag & 0xFF) != AE_Class) {
-        /* (`new int[n]` that no declaration types right after it: the array of int made at once, packed - it stays open for a declaration that gives it its width and unit; the
-         * TypeArray that follows has nothing left to do, xTypeArray) */
-        const char* s = S(d - 1);
-        E("%s = newTypedArrayOpen(%s, %d, %s, &%s);", s, s, p[at].a[0] & ~AE_OpenFlag & 0xFF, Constant(g, fcMakeString(g->c, "(no unit)")), OwnerList());
-        Check();
-        SetR(d - 1, true);
-        return Next();
-    }
-    else if (at < n && p[at].op == OP_TypeArray && (p[at].a[0] & AE_OpenFlag) != 0) at = n;
     if (at < n && p[at].op == OP_TypeArray && p[at].a[1] == 1 && p[at].a[0] == AE_U8) {
         const char* s = S(d - 1);
         E("%s = FIRE_UNLIKELY(%s.kind == K_Int && %s.i < 0) ? sizeError(%s.i, false) : newBuffer(%s, &%s);", s, s, s, s, s, OwnerList());
@@ -46845,13 +46898,6 @@ static FgStep xNewArray(FgSC* x) {
 }
 
 static FgStep xTypeArray(FgSC* x) {
-    if ((ins->a[0] & AE_OpenFlag) != 0) {
-        int at = f->indexOf[ins->addr] - 2;
-        Need(1);
-        if (ins->a[1] == 1 && ins->a[2] == 0xFFFF && at >= 0 && f->decoded.p[at].op == OP_NewArray) { g->kindsKept = true; return Next(); }   /* (made open by xNewArray) */
-        if (!(K(d - 1) == KindBuf || BK(d - 1) == KindArr)) E("arrOpenTyped(%s, %d, %d, %s, 1);", S(d - 1), ins->a[0] & ~AE_OpenFlag, ins->a[1], Constant(g, fcMakeString(g->c, "(no unit)")));
-        g->kindsKept = true; return Next();
-    }
     if ((ins->a[0] == AE_U8 || ins->a[0] == AE_Word) && ins->a[1] == 1 && K(d - 1) == KindBuf && U(d - 1) == (ins->a[0] == AE_U8 ? BufBytes : BufWords)) { Need(1); g->kindsKept = true; return Next(); }
     if (ins->a[0] == AE_U8) {
         const char* s;
@@ -84099,6 +84145,7 @@ FIRE_ERROR(E4084, RESOLVER, "'{*}' is an instance member - a lambda without 'on'
 FIRE_ERROR(E4085, RESOLVER, "{*} '{*}' of class '{*}' is 'override' without an access modifier - an override writes the access of the member it overrides: '{*} override ...'")
 FIRE_ERROR(E4086, RESOLVER, "{*} '{*}' of class '{*}' is {*}, but the member it overrides in '{*}' is {*} - an override has the access of the member it overrides")
 FIRE_ERROR(E4087, RESOLVER, "{*} '{*}' of class '{*}' overrides the one of '{*}', which is private - a private member cannot be overridden (make it protected or public there)")
+FIRE_ERROR(E4088, RESOLVER, "Cannot assign a value of type '{*}' to {*} of type '{*}': an array of {*} cannot be stored where an array of {*} is declared - an array keeps the element type it was made with")
 FIRE_ERROR(E5001, COMPILER, "Only the first 16 parameters of a method can be 'ref'.")
 FIRE_ERROR(E5002, COMPILER, "Internal error: 'class extends {*}' was not merged (the program must be produced by Parser.Parse()/ParseMultiple()).")
 FIRE_ERROR(E5003, COMPILER, "Statement {*} is not supported.")

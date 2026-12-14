@@ -29,7 +29,7 @@ Each step is independently shippable and tested VM == native.
 ## Status
 
 Step 1 is in: `src/fire.Compiler/TypeChecker.cs` runs after the resolver on the code of the user (not the preludes and libraries). It reports conflicts between two known types as `TC001`
-(assignment, initializer, field), `TC002` (argument of a method or constructor with exactly one candidate) and `TC003` (return value, reserved); in lax mode as warnings, in strict mode as errors.
+(assignment, initializer, field), `TC002` (argument of a method or constructor with exactly one candidate) and `TC003` (return value, reserved); in lax mode as warnings, in strict mode as errors (since 13 December 2026 a conflict between two *known* types is an error in both modes, see Decisions).
 Select the mode with `--types lax|strict` (compiler switch, wins), the project setting `typeChecking`, and `#lax` / `#strict` in a file (wins for that file). The editor shows the same diagnostics while
 typing. `var x` without an initializer is the error `E4058` (fields declared `var name` in a class stay allowed: the libraries use them as untyped fields). Step 2 (the language and the standard library): `any`, `class` for objects only, no `var` fields/properties (`E4059`/`E4060`), untyped parameters reported (`TC004`), the unit `: any`. Step 2b: return types - a method without one is reported (`TC005`; constructors, destructors and operators are exempt), `undefined` is the type of "nothing", a bare `return` is `return undefined`, and a method that returns a value or nothing declares the value's type (`undefined` fits every type); calls of static methods (`Class.Method()`) are looked at too, and operators may carry a return type (`bool operator==(any o)`). The generated code of the `.fxml` markup is typed. All preludes and the UI
 library are typed (fields, properties, parameters, callbacks with their number of parameters) and a test compiles every import in strict mode with the checker looking at the library code, too
@@ -209,21 +209,23 @@ instructions (more fused ones, or registers instead of the stack) - a step of it
 
 ## Decisions
 
-* **TypeChecking mode `lax` | `strict`.** Project-wide (project setting), per file (`#lax` / `#strict`), or by compiler switch. `lax`: an incompatible assignment, argument or return between two
-  known types is a warning; `strict`: an error. `dynamic` values never report in either mode.
+* **TypeChecking mode `lax` | `strict`.** Project-wide (project setting), per file (`#lax` / `#strict`), or by compiler switch. An incompatible assignment, argument or return between two
+  *known* types is an error in both modes (since 13 December 2026, DECISIONS "Nachtrag 13.12.2026: ein bekannter Typfehler ist ein Fehler"); a value whose type is **not known** (`any`, `class`, a raw `List` element) into a specific type without a cast: `lax` a warning, `strict` an error (the run time checks it). `any` itself never reports in either mode.
 * **`var` is inferred from the initializer only.** The initializer may be a value, another variable, a return value, or `undefined!TypeName` (a typed null). `var` without an initializer is
   illegal (unlike a declaration with a type). The type of a target never changes - at run time either: an assignment the type checker cannot prove
   (or a conflict it reported, a warning in lax mode) is guarded like one into a declared local (`GuardTop`/`GuardTopType`), so `var x = 0; x += 0.5`
   is TC001 and an `ArgumentException`, never a float in an int. `0.` is a float literal (the fraction digits may be left out), `0` an int.
   Where the type does not come from the initializer:
   - **An array made by `new T[n]` is typed at run time too** (December 2026): `var a = new int[n]` (a local or a top-level `var`) is an `int[]` for good, the array is typed as the one of `int a[] = new int[n]`
-    (SPEC 8.4.2), so `a[i] = "x"` is the `ArgumentException` of a declared array (before it was an *open* array - only the kind it was made as was remembered, `arrMarkOpen` - that took any value after the warning
+    (SPEC 8.4.2), so `a[i] = "x"` is the `ArgumentException` of a declared array (before it was an *open* array that took any value after the warning
     `TC001`); the backends need no escape analysis for it: the element type is a fact (the native build reads and writes the elements of such an array of a top-level `var` unboxed, with the array and the
     counters in C variables when only the main program uses them). The literal `[1, 2]` and `new any[n]` stay untyped.
-  - **Every `new T[n]` is that array, in every position** (December 2026): `any a = new int[n]`, an argument, a return value, a field, a temporary. The compiler still marks the array that nothing types right after it
-    (`TypeArray` with `AE_OpenFlag`), but the mark no longer means "takes anything": the array is made typed as the kind it was made for (`int`, `float`, `bool`, `char` of no unit; the VM `arrOpenTyped`, natively
-    `newTypedArrayOpen`, packed from the start) and `Arr.open` only says that a declaration may still give it its width and unit once (`int[8] b[] = a`, `float:m c[] = a`: `arrRetypeOpen` converts the elements,
-    `typeArraySlow`; the kind rule `arrOpenFits` is as before). The variable that holds it is `any` and free; the array is not. Where the checker knows the type of the array, a wrong element is `TC001` on the store.
+  - **Every `new T[n]` is that array, in every position** (December 2026): `any a = new int[n]`, an argument, a return value, a field, a temporary. The compiler types the array right after its allocation (`NewArray`, `TypeArray` of the kind: `int`, `float`, `bool`, `char` of the program's width and no unit; natively packed from the start, `newTypedArray`).
+    **An array keeps its element type for life** (decision of 13.12.2026): a declaration never retypes it - `int[8] b[] = a` for an `a` made by `new int[n]`, `float c[] = a`, `float:m c[] = a` are errors, `int` stays `int` and `int[8]` stays `int[8]`.
+    The checker reports it where it knows both types (`E4088`, always an error: `new int[n]`, or the value of a variable, field, parameter or call that declares an array of numbers; not a literal, a cast or a type argument),
+    otherwise it is the `ArgumentException` "An array of int cannot be stored where an array of int[8] is declared." (VM and native the same, `typeArraySlow`). Only a literal (`[1, 2]`, which has no element type of its own)
+    is typed by the declaration that takes it. The array of a width or unit is made by the declaration with its size (`int[8] a[n]`, `float:m c[3]`). There is no open-array state any more (`Arr.open`, `arrOpenFits`, `arrRetypeOpen`,
+    `AE_OpenFlag` are gone). The variable that holds it is `any` and free; the array is not. Where the checker knows the type of the array, a wrong element is `TC001` on the store.
   - `var x = undefined` takes the type of its first assignment (in the order of the source) - `TC020`, always a warning: the declaration should say it;
   - an initializer whose type the checker does not know (an `any[i]`, a call on an `any`), or `undefined` that no assignment types, is `TC019`: an
     error in strict mode, in lax mode a loud warning and the variable is `any`;

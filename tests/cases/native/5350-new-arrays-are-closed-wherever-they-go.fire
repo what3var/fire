@@ -78,7 +78,8 @@ K.Poke(new float[2], "three")
 K.Poke(new bool[1], "no")
 var four = new int[4]
 for (var i = 0; i < 4; i = i + 1) { four[i] = i + 1 }
-print(K.Sum(four) + " " + K.Wide(new int[2]))
+int[8] wide[2]
+print(K.Sum(four) + " " + K.Wide(wide))
 
 // as a return value
 any made = K.Make()
@@ -117,17 +118,17 @@ grid[1][0] = 6
 try { grid[0][1] = "s" } catch (e) { print("grid: " + e.Message) }
 print(grid[1][0])
 
-// a declaration that takes it still gives it its width and unit (the kind is the one made for)
-int[8] narrow[] = new int[2]
+// a declaration does not give it another width or unit (an array keeps its element type: SPEC 8.4.2; the checker says it where it knows both - tests/cases/native/5353):
+// an array made for the width asks for the declaration with it
+int[8] narrow[2]
 narrow[0] = 300
 any viaAny = new int[2]
-int[8] narrow2[] = viaAny!int[]
-narrow2[0] = 300
-print(narrow[0] + " " + narrow2[0])
+try { int[8] narrow2[] = viaAny!int[] } catch (e) { print("width: " + e.Message) }
 any other = new int[2]
 try { string names[] = other!string[] } catch (e) { print("declared: " + e.Message) }
-// ... the array is the width it was given from then on (its elements are converted, as every int[8] does) - and closed
+try { any viaOther = other; string names[] = viaOther } catch (e) { print("kind: " + e.Message) }
+// ... it stays what it is, and closed
 other[0] = 70000
-int[8] tiny[] = other!int[]
 print(other[0])
 try { other[1] = "s" } catch (e) { print("after: " + e.Message) }
+print(narrow[0])

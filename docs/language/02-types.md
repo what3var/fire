@@ -238,7 +238,7 @@ The checker runs after every compile and in the editor while you type. Its findi
 | `TC042` | the variable of a pattern (`x is of Circle c`) is read where it is not bound - outside the `if`/`while` whose test bound it (always an error; see [`is of` narrows](#is-of-narrows)) |
 | `TC049` | a class implements `IException` (directly or through an interface derived from it) but does not derive from `Exception` (always an error - every thrown object is an `Exception`) |
 
-In **lax** mode (the default) these are warnings; in **strict** mode they are errors - except where the table says "always". The full texts are in
+**A value of a known type that does not fit is always an error** (since December 2026): `TC001`, `TC002` and `TC003` for `int n = "x"`, `f("two")` with `f(int n)`, `return "x"` in an `int` method, `a[0] = "x"` for an `int[]`, an enum value into an `int` (`Color.Red!int`) - in lax and in strict mode. What lax mode converts silently (an `int` into a `float`) it still converts. Where the type of the value is **not known** (`any`, `class`, a raw `List` element) the same codes are a warning in lax mode and an error in strict mode (the run time checks the value in both), and so are the other codes below, except where the table says "always". The full texts are in
 Errors and warnings (`docs/tools/errors.md`). Choose the mode with `#strict` or `#lax` at the top of a file, the project
 setting `typeChecking`, or the compiler switch `--types strict`.
 

@@ -43,7 +43,7 @@ try { Reflect.Get(c, "zzz") } catch (e) { print(e.Message) }
 try { Reflect.Set(c, "Area", 1.0) } catch (e) { print(e.Message) }
 try { Reflect.Call(c, "Nope", []) } catch (e) { print(e.Message) }
 try { Reflect.New("Circle", []) } catch (e) { print(e.Message) }
-try { Reflect.Get(5, "x") } catch (e) { print(e.Message) }
+try { any five = 5; Reflect.Get(five, "x") } catch (e) { print(e.Message) }
 try { print(Reflect.Get(c, "secret")) } catch (e) { print("private: " + e.Message) }
 var cl = Type.Names()
 print(cl.length > 3)

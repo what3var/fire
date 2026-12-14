@@ -2,7 +2,7 @@
 class P { public string name; public int price; construct(string n, int p) { this.name = n; this.price = p } }
 class Bag : IEnumerable { public GetEnumerator() { var items = [1, 2]; var e = new ListEnumerator(items, 2); items.TakeTo(e); return e } }
 class T {
-    static Count(class src) { var n = 0; foreach (x in src) { n = n + 1 } return n }
+    static Count(any src) { var n = 0; foreach (x in src) { n = n + 1 } return n }
     public static Run() {
         var arr = [5, 3, 8, 1]
         print(arr is of IEnumerable)

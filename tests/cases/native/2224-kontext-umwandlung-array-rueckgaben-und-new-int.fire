@@ -10,7 +10,7 @@ class K {
     public static float[] FL(any a) { return a }
     public static int[] Lit() { return [1, 2] }
     public static float:m[] M(any a) { return a }
-    public int[] Prop { get { return "no" } }
+    public int[] Prop { get { any text = "no"; return text } }
 }
 class U { public static undefined T(lambda f) { try { print(f()) } catch (ArgumentException e) { print(e.Message) } } }
 any d = new Dog[2]
@@ -59,7 +59,8 @@ U.T(() => { any o = new char[2]
     return c[0] })
 U.T(() => { any o = new int[2][3]
     float c[][] = o
-    any o2 = new int[2][3]
+    return "float" })
+U.T(() => { any o2 = new int[2][3]
     Cat cc[][] = o2
     return "Cat" })
 U.T(() => { any o = new int[2]
@@ -69,13 +70,13 @@ U.T(() => { any o = new int[2]
 U.T(() => { any o = new int[3]
     byte c[] = o
     return c.length })
-int[8] a8[] = new int[4]
+int[8] a8[4]
 a8[0] = 300
-float:m fm[] = new float[2]
+float:m fm[2]
 fm[0] = 5cm
-float fi[] = new int[2]
+float fi[2]
 fi[0] = 1
 int grid[][] = new int[2][2]
 grid[1][1] = 4
 print(a8[0] + " " + fm[0] + " " + fi[0] + " " + grid[1][1])
-//# name: Kontext-Umwandlung: Array-Rueckgabetypen werden geprueft wie eine Array-Variable; new int[n] merkt sich seine Art
+//# name: Kontext-Umwandlung: Array-Rueckgabetypen werden geprueft wie eine Array-Variable; new int[n] behaelt seine Art, eine Deklaration typisiert es nicht um
