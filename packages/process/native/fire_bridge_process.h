@@ -105,6 +105,7 @@ typedef struct FireProc {
 #endif
     int exited;
     int64_t code;
+    char* report;   /* ProcessOptions.Owned: the file of what it started (Own; malloc'd, removed with the handle) */
 } FireProc;
 
 static FireProc** g_procTable = NULL;
@@ -197,8 +198,10 @@ static int fire_proc_poll(FireProc* p) {
 #endif
 }
 
+static int fire_proc_removeReport(const char* utf8);
 static void fire_proc_destroy(FireProc* p) {
     fire_proc_closeEnds(p);
+    if (p->report != NULL) { fire_proc_removeReport(p->report); free(p->report); }
 #if defined(FIRE_PROC_POSIX)
     if (!fire_proc_poll(p)) fire_proc_addOrphan(p->pid);
 #elif defined(FIRE_PROC_WIN32)
@@ -765,6 +768,7 @@ static Value fire_proc_Supported(void) {
 #endif
 }
 
+static void fire_proc_record(int64_t pid);
 /* Start(file, args[], workingDirectory or undefined, environment [name, value, ...] or undefined, flags) -> handle, -1 on an error. */
 static Value fire_proc_Start(Value file, Value args, Value cwd, Value env, Value flags) {
 #if defined(FIRE_PROC_POSIX) || defined(FIRE_PROC_WIN32)
@@ -792,7 +796,10 @@ static Value fire_proc_Start(Value file, Value args, Value cwd, Value env, Value
                          : fire_proc_fail(FIRE_PROC_OTHER, "Out of memory.");
     free(fileText); free(dir);
     fire_proc_freeStrings(argList); fire_proc_freeStrings(envList);
-    if (h >= 0) fire_proc_ok();
+    if (h >= 0) {
+        fire_proc_record((int64_t)g_procTable[h]->pid);   /* (this program belongs to an owned tree: the owner can end what it started) */
+        fire_proc_ok();
+    }
     return Int(h);
 #else
     (void)file; (void)args; (void)cwd; (void)env; (void)flags;
@@ -902,6 +909,372 @@ static int64_t fire_proc_memoryBytes(int64_t pid) {
 
 static Value fire_proc_CpuTime(Value pid) { return Int(pid.kind == K_Int && pid.i > 0 ? fire_proc_cpuTimeMs(pid.i) : -1); }
 static Value fire_proc_Memory(Value pid) { return Int(pid.kind == K_Int && pid.i > 0 ? fire_proc_memoryBytes(pid.i) : -1); }
+
+/* ---- owned processes (ProcessOptions.Owned, Process.KillTree; docs/stdlib/process.md#owned-processes) ------------------------------------------
+ * A process started Owned gets FIRE_OWNER_PID (the pid of this program: forge and the VM end with it - native/base/fire_lifeline.h) and
+ * FIRE_PROCESS_REPORT, a file of this bridge (NewReport) in front of the reports this program belongs to itself. Into each of those files every VM
+ * writes "<pid> <stamp>" of itself when it starts, and this bridge the line of every process it starts (fire_proc_record); KillRecorded ends the
+ * processes of a report - only one that still has the start time (the stamp) of its line, so a pid that went to another process is left alone.
+ * The rules are those of native/base/fire_lifeline.h (built apart from this file). */
+static uint64_t fire_proc_stamp(int64_t pid) {
+#if defined(FIRE_PROC_WIN32)
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+    FILETIME created, exited, kernel, user;
+    uint64_t t = 0;
+    if (h == NULL) return 0;
+    if (GetProcessTimes(h, &created, &exited, &kernel, &user)) t = ((uint64_t)created.dwHighDateTime << 32) | created.dwLowDateTime;
+    CloseHandle(h);
+    return t;
+#elif defined(__APPLE__) && defined(FIRE_PROC_POSIX)
+    struct proc_bsdinfo bi;
+    if (proc_pidinfo((int)pid, PROC_PIDTBSDINFO, 0, &bi, (int)sizeof bi) != (int)sizeof bi) return 0;
+    return (uint64_t)bi.pbi_start_tvsec * 1000000u + (uint64_t)bi.pbi_start_tvusec;
+#elif defined(__linux__) && defined(FIRE_PROC_POSIX)
+    char path[64], buf[1024];
+    FILE* f;
+    size_t n;
+    char* p;
+    int field;
+    snprintf(path, sizeof path, "/proc/%lld/stat", (long long)pid);
+    f = fopen(path, "r");
+    if (f == NULL) return 0;
+    n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    p = strrchr(buf, ')');
+    if (p == NULL) return 0;
+    p++;
+    for (field = 3; field <= 22 && *p; field++) {
+        while (*p == ' ') p++;
+        if (field == 22) return (uint64_t)strtoull(p, NULL, 10);
+        while (*p && *p != ' ') p++;
+    }
+    return 0;
+#else
+    (void)pid;
+    return 0;
+#endif
+}
+
+#if defined(FIRE_PROC_POSIX) || defined(FIRE_PROC_WIN32)
+static FILE* fire_proc_openReport(const char* utf8, const char* mode) {
+#if defined(FIRE_PROC_WIN32)
+    wchar_t* w = fire_proc_wide(utf8);
+    wchar_t m[4] = {0, 0, 0, 0};
+    FILE* f;
+    if (w == NULL) return NULL;
+    m[0] = (wchar_t)mode[0]; m[1] = (wchar_t)mode[1];
+    f = _wfopen(w, m);
+    free(w);
+    return f;
+#else
+    return fopen(utf8, mode);
+#endif
+}
+/* the files of FIRE_PROCESS_REPORT of this program (UTF-8, malloc'd, separated by 0, ended by an empty one); NULL: none */
+static char* fire_proc_reports(void) {
+#if defined(FIRE_PROC_WIN32)
+    wchar_t list[8192];
+    DWORD n = GetEnvironmentVariableW(L"FIRE_PROCESS_REPORT", list, (DWORD)(sizeof list / sizeof list[0]));
+    int bytes;
+    char* out;
+    char* q;
+    if (n == 0 || n >= sizeof list / sizeof list[0]) return NULL;
+    bytes = WideCharToMultiByte(CP_UTF8, 0, list, -1, NULL, 0, NULL, NULL);
+    if (bytes <= 0) return NULL;
+    out = (char*)malloc((size_t)bytes + 1);
+    if (out == NULL) return NULL;
+    WideCharToMultiByte(CP_UTF8, 0, list, -1, out, bytes, NULL, NULL);
+    out[bytes] = 0;
+    for (q = out; *q; q++) if (*q == ';') *q = 0;
+    return out;
+#else
+    const char* v = getenv("FIRE_PROCESS_REPORT");
+    size_t n;
+    char* out;
+    char* q;
+    if (v == NULL || *v == 0) return NULL;
+    n = strlen(v);
+    out = (char*)malloc(n + 2);
+    if (out == NULL) return NULL;
+    memcpy(out, v, n + 1);
+    out[n + 1] = 0;
+    for (q = out; *q; q++) if (*q == ':') *q = 0;
+    return out;
+#endif
+}
+#endif
+
+static void fire_proc_record(int64_t pid) {
+#if defined(FIRE_PROC_POSIX) || defined(FIRE_PROC_WIN32)
+    char* list = fire_proc_reports();
+    char* path;
+    char line[64];
+    if (list == NULL) return;
+    snprintf(line, sizeof line, "%lld %llu\n", (long long)pid, (unsigned long long)fire_proc_stamp(pid));
+    for (path = list; ; path += strlen(path) + 1) {
+        FILE* f;
+        if (*path == 0) { if (path[1] == 0) break; continue; }
+        f = fire_proc_openReport(path, "ab");
+        if (f != NULL) { fputs(line, f); fclose(f); }
+    }
+    free(list);
+#else
+    (void)pid;
+#endif
+}
+
+static Value fire_proc_SelfId(void) {
+#if defined(FIRE_PROC_WIN32)
+    return Int((int64_t)GetCurrentProcessId());
+#elif defined(FIRE_PROC_POSIX)
+    return Int((int64_t)getpid());
+#else
+    return Int(-1);
+#endif
+}
+
+/* a new, empty report file in the temporary folder -> its path (undefined on an error) */
+static Value fire_proc_NewReport(OwnList* list) {
+#if defined(FIRE_PROC_POSIX) || defined(FIRE_PROC_WIN32)
+    static unsigned counter = 0;
+    char dir[4096], path[4200];
+    FILE* f;
+    int64_t self = fire_proc_SelfId().i;
+#if defined(FIRE_PROC_WIN32)
+    wchar_t wdir[MAX_PATH + 1];
+    DWORD n = GetTempPathW(MAX_PATH + 1, wdir);
+    if (n == 0 || n > MAX_PATH || WideCharToMultiByte(CP_UTF8, 0, wdir, -1, dir, (int)sizeof dir, NULL, NULL) <= 0) { fire_proc_fail(FIRE_PROC_OTHER, "No temporary folder."); return Undef(); }
+    if (dir[0] && (dir[strlen(dir) - 1] == '\\' || dir[strlen(dir) - 1] == '/')) dir[strlen(dir) - 1] = 0;
+    snprintf(path, sizeof path, "%s\\fire-owned-%lld-%u.pids", dir, (long long)self, ++counter);
+#else
+    const char* t = getenv("TMPDIR");
+    snprintf(dir, sizeof dir, "%s", t != NULL && *t ? t : "/tmp");
+    if (dir[0] && dir[strlen(dir) - 1] == '/' && strlen(dir) > 1) dir[strlen(dir) - 1] = 0;
+    snprintf(path, sizeof path, "%s/fire-owned-%lld-%u.pids", dir, (long long)self, ++counter);
+#endif
+    f = fire_proc_openReport(path, "wb");
+    if (f == NULL) { fire_proc_fail2(FIRE_PROC_OTHER, "Cannot create the report of an owned process: ", path, ""); return Undef(); }
+    fclose(f);
+    fire_proc_ok();
+    return newStrFromUtf8((const uint8_t*)path, strlen(path), list);
+#else
+    (void)list;
+    fire_proc_fail(FIRE_PROC_NOT_SUPPORTED, "This platform cannot start processes.");
+    return Undef();
+#endif
+}
+
+/* the text of the report of an owned process ("" when there is none) */
+static Value fire_proc_Tree(Value handle, OwnList* list) {
+    FireProc* p = fire_proc_find(handle);
+#if defined(FIRE_PROC_POSIX) || defined(FIRE_PROC_WIN32)
+    FILE* f;
+    char* text = NULL;
+    size_t len = 0, cap = 0;
+    Value r;
+    f = p != NULL && p->report != NULL ? fire_proc_openReport(p->report, "rb") : NULL;
+    if (f != NULL) {
+        char buf[4096];
+        size_t got;
+        while ((got = fread(buf, 1, sizeof buf, f)) > 0) {
+            if (len + got > cap) {
+                char* grown;
+                cap = (len + got) * 2;
+                grown = (char*)realloc(text, cap);
+                if (grown == NULL) break;
+                text = grown;
+            }
+            memcpy(text + len, buf, got);
+            len += got;
+        }
+        fclose(f);
+    }
+    r = newStrFromUtf8((const uint8_t*)(text != NULL ? text : ""), text != NULL ? len : 0, list);
+    free(text);
+    return r;
+#else
+    (void)p;
+    return newStrFromUtf8((const uint8_t*)"", 0, list);
+#endif
+}
+
+/* ends the process `pid` when it still has `stamp` (0: not known - by its pid alone); 1 when it was ended */
+static int fire_proc_endStamped(int64_t pid, uint64_t stamp) {
+#if defined(FIRE_PROC_WIN32)
+    HANDLE h = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, (DWORD)pid);
+    FILETIME created, exited, kernel, user;
+    int done = 0;
+    if (h == NULL) return 0;
+    /* (the handle holds the process: its pid cannot go to another one between the look and the end) */
+    if (WaitForSingleObject(h, 0) == WAIT_TIMEOUT
+        && (stamp == 0 || (GetProcessTimes(h, &created, &exited, &kernel, &user) && (((uint64_t)created.dwHighDateTime << 32) | created.dwLowDateTime) == stamp)))
+        done = TerminateProcess(h, (UINT)-1) ? 1 : 0;
+    CloseHandle(h);
+    return done;
+#elif defined(FIRE_PROC_POSIX)
+    if (stamp != 0 && fire_proc_stamp(pid) != stamp) return 0;
+    return kill((pid_t)pid, SIGKILL) == 0 ? 1 : 0;
+#else
+    (void)pid; (void)stamp;
+    return 0;
+#endif
+}
+
+/* how many processes of the report were ended (the last line first: the innermost), all but `except` */
+static int fire_proc_killRecorded(const char* report, int64_t except) {
+#if defined(FIRE_PROC_POSIX) || defined(FIRE_PROC_WIN32)
+    FILE* f;
+    int64_t* pids = NULL;
+    uint64_t* stamps = NULL;
+    size_t count = 0, cap = 0, i;
+    int ended = 0;
+    char line[128];
+    f = report != NULL ? fire_proc_openReport(report, "rb") : NULL;
+    if (f == NULL) return 0;
+    while (fgets(line, sizeof line, f) != NULL) {
+        char* end = NULL;
+        long long pid = strtoll(line, &end, 10);
+        if (pid <= 1 || pid == except) continue;
+        if (count == cap) {
+            size_t c = cap ? cap * 2 : 16;
+            int64_t* gp = (int64_t*)realloc(pids, sizeof(int64_t) * c);
+            uint64_t* gs;
+            if (gp == NULL) break;
+            pids = gp;
+            gs = (uint64_t*)realloc(stamps, sizeof(uint64_t) * c);
+            if (gs == NULL) break;
+            stamps = gs;
+            cap = c;
+        }
+        pids[count] = (int64_t)pid;
+        stamps[count] = end != NULL ? (uint64_t)strtoull(end, NULL, 10) : 0;
+        count++;
+    }
+    fclose(f);
+    for (i = count; i > 0; i--) {
+        size_t k;
+        int seen = 0;
+        for (k = i; k < count; k++) if (pids[k] == pids[i - 1]) seen = 1;   /* (a pid twice: a VM that started a variant of itself) */
+        if (!seen) ended += fire_proc_endStamped(pids[i - 1], stamps[i - 1]);
+    }
+    free(pids); free(stamps);
+    return ended;
+#else
+    (void)report; (void)except;
+    return 0;
+#endif
+}
+
+/* the process and everything its report names: the recorded ones (again while some end: one may have started another in between), the process, and
+ * what started in the meantime */
+static int fire_proc_killTree(FireProc* p) {
+    int round;
+    if (p->report != NULL) for (round = 0; round < 3; round++) if (fire_proc_killRecorded(p->report, (int64_t)p->pid) == 0) break;
+    if (!fire_proc_poll(p)) {
+#if defined(FIRE_PROC_POSIX)
+        if (kill(p->pid, SIGKILL) != 0 && errno != ESRCH) return 0;
+#elif defined(FIRE_PROC_WIN32)
+        if (!TerminateProcess(p->process, (UINT)-1) && !fire_proc_poll(p)) return 0;
+#endif
+    }
+    if (p->report != NULL) fire_proc_killRecorded(p->report, (int64_t)p->pid);
+    return 1;
+}
+
+/* Own(handle, report): the process was started Owned with this report (NewReport) */
+static Value fire_proc_Own(Value handle, Value report) {
+    FireProc* p = fire_proc_find(handle);
+    if (p == NULL) return Bool(false);
+    if (report.kind != K_String) return Bool(fire_proc_fail(FIRE_PROC_INVALID_ARGUMENT, "The report must be a string.") == 0);
+    free(p->report);
+    p->report = fire_proc_utf8(report);
+    fire_proc_ok();
+    return Bool(p->report != NULL);
+}
+
+/* KillTree(handle): the process and what it started (Owned: by its report; else as Kill). false on an error. */
+static Value fire_proc_KillTree(Value handle) {
+    FireProc* p = fire_proc_find(handle);
+    if (p == NULL) return Bool(false);
+    if (!fire_proc_killTree(p)) { fire_proc_fail(FIRE_PROC_OTHER, "Could not end the process."); return Bool(false); }
+    fire_proc_ok();
+    return Bool(true);
+}
+
+/* KillOwned(): every owned process of this program that still runs, with its tree -> how many */
+static Value fire_proc_KillOwned(void) {
+    size_t i;
+    int n = 0;
+    for (i = 0; i < g_procCount; i++) {
+        FireProc* p = g_procTable[i];
+        if (p != NULL && p->report != NULL && !fire_proc_poll(p) && fire_proc_killTree(p)) n++;
+    }
+    fire_proc_ok();
+    return Int(n);
+}
+
+static int fire_proc_removeReport(const char* utf8) {
+#if defined(FIRE_PROC_WIN32)
+    wchar_t* w = fire_proc_wide(utf8);
+    int ok = w != NULL && _wremove(w) == 0;
+    free(w);
+    return ok;
+#elif defined(FIRE_PROC_POSIX)
+    return remove(utf8) == 0;
+#else
+    (void)utf8;
+    return 0;
+#endif
+}
+
+/* DropReport(path): a report that no process got (its start failed) */
+static Value fire_proc_DropReport(Value path) {
+    char* p8;
+    int ok;
+    if (path.kind != K_String) return Bool(false);
+    p8 = fire_proc_utf8(path);
+    if (p8 == NULL) return Bool(false);
+    ok = fire_proc_removeReport(p8);
+    free(p8);
+    return Bool(ok != 0);
+}
+
+/* whether the process `pid` runs (not one that has ended and waits for its parent - a zombie) */
+static Value fire_proc_Alive(Value pid) {
+    if (pid.kind != K_Int || pid.i <= 0) return Bool(false);
+#if defined(FIRE_PROC_WIN32)
+    {
+        HANDLE h = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid.i);
+        int alive;
+        if (h == NULL) return Bool(GetLastError() == ERROR_ACCESS_DENIED);
+        alive = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
+        CloseHandle(h);
+        return Bool(alive != 0);
+    }
+#elif defined(FIRE_PROC_POSIX)
+    if (kill((pid_t)pid.i, 0) != 0 && errno != EPERM) return Bool(false);
+#if defined(__linux__)
+    {
+        char path[64], buf[512];
+        FILE* f;
+        size_t n;
+        char* p;
+        snprintf(path, sizeof path, "/proc/%lld/stat", (long long)pid.i);
+        f = fopen(path, "r");
+        if (f == NULL) return Bool(false);
+        n = fread(buf, 1, sizeof buf - 1, f);
+        fclose(f);
+        buf[n] = 0;
+        p = strrchr(buf, ')');
+        if (p != NULL && p[1] == ' ' && (p[2] == 'Z' || p[2] == 'X')) return Bool(false);
+    }
+#endif
+    return Bool(true);
+#else
+    return Bool(false);
+#endif
+}
 
 static Value fire_proc_Id(Value handle) {
     FireProc* p = fire_proc_find(handle);
