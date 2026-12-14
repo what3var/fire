@@ -1,0 +1,155 @@
+#import "spark.services"
+#import "ui.code"
+#import "ui.docking"
+#import "i18n"
+#import "filesystem"
+
+namespace SparkApp {
+    // The file viewer (src/fire.Editor/Editors/FileViewerWindow): a slim read-only window that floats over spark and shows one built-in prelude (Go to
+    // Definition of a name of the standard library or of a package: the text from serve, `preludeSource`) or one file, scrolled to a line that is
+    // marked. Code with its colours and line numbers; Ctrl+click jumps on to a definition: in the same text the caret goes there, another prelude
+    // opens its own viewer, a file a viewer of the file (as the C# spark: no history back). One window per prelude (and per file): a further jump there
+    // only moves it; closing hides it. A file that cannot be read shows why as its text.
+    class FileViewer {
+        Workbench bench
+        // the prelude it shows ("standard" or an import; "" a file), or the file
+        public string Prelude = ""
+        public string Path = ""
+        public string Source = ""
+        public UI.Docking.ToolWindow Window
+        public UI.Label PathLabel
+        public UI.Code.CodeEditor Code
+        // the line marked last (from 1; 0 none)
+        public defined int Line = 0
+        // the text is open in serve as "viewer:<prelude or file>" (for Ctrl+click), with the #import of its prelude in front (Shift characters)
+        string served = ""
+        defined int shift = 0
+        // the jumps asked and answered (the tests wait for them)
+        public defined int Asked = 0
+        public defined int Answered = 0
+
+        construct(Workbench bench) { this.bench = bench }
+
+        static string T(string key) { return I18n.Text("spark", "viewer." + key) }
+
+        undefined Make(string title) {
+            var page = new UI.DockPanel(0, 0, -1, -1)
+            var top = new UI.StackPanel(0, 0, -1, 26, true, 6, 0)
+            top.Dock = UI.Dock.Top
+            top.Margin = new UI.Thickness(8, 3, 8, 3)
+            this.PathLabel = new UI.Label(title)
+            this.PathLabel.VerticalAlign = UI.VAlign.Center
+            this.PathLabel.ToolTip = FileViewer.T("path.tip")
+            top.Add(this.PathLabel)
+            var hint = new UI.Label(FileViewer.T("hint"))
+            hint.VerticalAlign = UI.VAlign.Center
+            hint.ToolTip = FileViewer.T("hint.tip")
+            top.Add(hint)
+            page.Add(top)
+            this.Code = new UI.Code.CodeEditor("", 0, 0, -1, -1)
+            this.Code.FontSize = 14
+            this.Code.ReadOnly = true
+            this.Code.Lexer = new UI.Code.FireLexer()
+            this.Code.OnCtrlClick = func (int offset) on this => { this.Jump(offset) }
+            page.Add(this.Code)
+            this.Window = new UI.Docking.ToolWindow(title, page)
+            this.Window.OnClose = func () on this => { this.Closed() }
+        }
+
+        // Shows the text of a prelude (its title from serve) at a line (from 1; 0: the start).
+        public undefined ShowPrelude(string name, string title, string text, defined int line) {
+            this.Prelude = name
+            this.Path = ""
+            this.Display(title, title, text, line)
+        }
+
+        // Shows a file at a line (from 1; 0: the start); a file that cannot be read shows why.
+        public undefined ShowFile(string path, defined int line) {
+            this.Prelude = ""
+            this.Path = path
+            string text = undefined
+            try { text = IO.File.ReadAllText(path) } catch (Exception e) {
+                text = I18n.Format("spark", "viewer.failed", "file", path, "reason", e.Message)
+            }
+            if (text == undefined) { text = I18n.Format("spark", "viewer.failed", "file", path, "reason", "-") }
+            this.Display(I18n.Format("spark", "viewer.title", "file", IO.Path.GetFileName(path)), path, text, line)
+        }
+
+        undefined Display(string title, string pathText, string text, defined int line) {
+            if (this.Window == undefined) { this.Make(title) }
+            this.Window.Title = title
+            this.PathLabel.Text = pathText
+            if (text != this.Source) {
+                this.Unserve()
+                this.Source = text
+                this.Code.SetText(text)
+            }
+            this.Open()
+            this.JumpTo(line)
+        }
+
+        // The window floats over spark (again); one that is open comes to the front.
+        undefined Open() {
+            if (this.Window.Manager == undefined) { this.bench.dock.AddFloating(this.Window, 140, 80, 900, 600) }
+            else if (this.Window.IsHidden) { this.Window.Show() }
+            this.Window.Activate()
+        }
+
+        // Marks the line (from 1) and scrolls to it: the caret on it (its line is highlighted).
+        public undefined JumpTo(defined int line) {
+            if (line <= 0) { return }
+            this.Line = UI.M.Clamp(line, 1, UI.M.Max(1, this.Code.Buffer.LineCount))
+            this.Code.GoTo(this.Line - 1, 0)
+            this.Code.Invalidate()
+        }
+
+        // Ctrl+click: the definition of the name there from serve - the text as a document of its own; a prelude of a package knows the classes of
+        // its dependencies through an #import of it in front.
+        undefined Jump(defined int offset) {
+            this.bench.Services.EnsureServe()
+            var serve = this.bench.Services.Serve
+            if (serve == undefined) { return }
+            if (this.served == "") {
+                var text = this.Prelude == "" || this.Prelude == "standard" ? this.Source : "#import \"" + this.Prelude + "\"\n" + this.Source
+                this.shift = text.Length - this.Source.Length
+                this.served = "viewer:" + (this.Prelude != "" ? this.Prelude : this.Path)
+                serve.Open(this.served, text)
+            }
+            this.Asked = this.Asked + 1
+            serve.Definition(this.served, offset + this.shift, func (Spark.Services.DefinitionInfo d) on this => { this.Jumped(d) })
+        }
+
+        undefined Jumped(Spark.Services.DefinitionInfo d) {
+            this.Answered = this.Answered + 1
+            if (!d.Ok || !d.Found) {
+                this.bench.Status(I18n.Text("spark", "status.noDefinition"))
+                return
+            }
+            if (d.Prelude != undefined && d.Path == undefined) {
+                if (d.Prelude == this.Prelude) { this.JumpTo(d.Line) } else { this.bench.ShowPrelude(d.Prelude, d.Line) }
+                return
+            }
+            if (d.Path == undefined || d.Path == this.served) {
+                // (in this text: the #import in front is not shown)
+                this.JumpTo(this.shift > 0 ? d.Line - 1 : d.Line)
+                return
+            }
+            var path = d.Path
+            if (!IO.Path.IsPathRooted(path) && this.Path != "") { path = IO.Path.Combine(IO.Path.GetDirectoryName(this.Path), path) }
+            this.bench.ShowFile(IO.Path.GetFullPath(path), d.Line)
+        }
+
+        // The text leaves serve (a new text, the window closed, spark ends).
+        undefined Unserve() {
+            if (this.served == "") { return }
+            var serve = this.bench.Services.Serve
+            if (serve != undefined) { serve.Close(this.served) }
+            this.served = ""
+            this.shift = 0
+        }
+
+        undefined Closed() { this.Unserve() }
+
+        public bool IsOpen { get { return this.Window != undefined && !this.Window.IsHidden } }
+    }
+}

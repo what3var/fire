@@ -125,6 +125,8 @@ namespace SparkApp {
         // the Devices panel and menu (Devices.fire): the devices of Services.Devices, their terminals and packet traces; its strip is data (Devices.Tools)
         public DevicesWindow Devices
         defined int devicesToolsShown = -1
+        // the file viewers (FileViewer.fire): a prelude of Go to Definition, read only in a window that floats; one per prelude and per file
+        public List<FileViewer> Viewers
         public TestExplorer TestExplorer
         defined int gitToolsShown = -1
         // the language of a diff (the changes of a file, Git.fire)
@@ -259,6 +261,7 @@ namespace SparkApp {
             this.GitWindow.Make(this.gitPage)
             this.Devices = new DevicesWindow(this)
             this.Devices.Make(this.devicesPage)
+            this.Viewers = new List<FileViewer>(Owns.Values)
             this.SyncPanelTools()
             this.references.ItemsSource = this.ReferenceRows
             this.testTools = this.Runner.MakeTestTools()
@@ -817,34 +820,57 @@ namespace SparkApp {
             return false
         }
 
-        // The source of a prelude (Go to Definition of a name of the standard library): read only, from serve.
+        // The source of a prelude (Go to Definition of a name of the standard library or of a package): read only in the file viewer (FileViewer.fire, the
+        // C# spark's FileViewerWindow), its text from serve; a viewer of that prelude that is there already only moves to the line.
         bool OpenPrelude(string name, defined int line) {
-            var title = "[" + name + "]"
-            foreach (d in this.Open) {
-                if (d.Doc.Title == title && d.Doc.Path == "") {
-                    this.dock.Documents().Activate(d.Tab)
-                    if (line > 0) { d.Editor.GoTo(line, 1) }
-                    return true
-                }
+            this.ShowPrelude(name, line)
+            return true
+        }
+
+        // The viewer of a prelude, or of a file (undefined: none yet).
+        public FileViewer ViewerOf(string prelude, string path = "") {
+            foreach (v in this.Viewers) {
+                if (prelude != "" && v.Prelude == prelude) { return v }
+                if (prelude == "" && path != "" && v.Path == path) { return v }
+            }
+            return undefined
+        }
+
+        FileViewer NewViewer() {
+            this.Viewers.Add(new FileViewer(this))
+            return this.Viewers[this.Viewers.Count - 1]
+        }
+
+        // Shows a prelude at a line (from 1) in its viewer: one that is there comes to the front at the line, else its text is asked from serve.
+        public undefined ShowPrelude(string name, defined int line) {
+            var v = this.ViewerOf(name)
+            if (v != undefined) {
+                v.ShowPrelude(name, v.Window.Title, v.Source, line)
+                return
             }
             this.preludeLine = line
             this.Services.EnsureServe()
-            this.Services.Serve.PreludeSource(name, func (Spark.Services.PreludeText t) on this => { this.PreludeCame(t) })
-            return true
+            this.Services.Serve.PreludeSource(name, func (Spark.Services.PreludeText t) on this => { this.PreludeCame(name, t) })
+        }
+
+        // Shows a file read only at a line (from 1) in its viewer (a jump out of a viewer).
+        public FileViewer ShowFile(string path, defined int line) {
+            var v = this.ViewerOf("", path)
+            if (v == undefined) { v = this.NewViewer() }
+            v.ShowFile(path, line)
+            return v
         }
 
         defined int preludeLine = 0
 
-        undefined PreludeCame(Spark.Services.PreludeText t) {
+        undefined PreludeCame(string name, Spark.Services.PreludeText t) {
             if (!t.Ok) {
                 this.Status(t.ErrorMessage)
                 return
             }
-            var doc = new Document("", "[" + t.Title + "]", Spark.DocumentKind.Text)
-            doc.Content = t.Text
-            doc.ReadOnly = true
-            var o = this.Show(take doc)
-            if (o != undefined && this.preludeLine > 0) { o.Editor.GoTo(this.preludeLine, 1) }
+            var v = this.ViewerOf(name)
+            if (v == undefined) { v = this.NewViewer() }
+            v.ShowPrelude(name, t.Title, t.Text, this.preludeLine)
         }
 
         // View > Generated Output: what the generator of a package made of the file last generated (Generators), read-only in a tab of its own.

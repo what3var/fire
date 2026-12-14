@@ -90,8 +90,8 @@ The server pushes diagnostics on its own as well (`ServeClient.OnDiagnostics`, a
   `OutputFolder`, `Program`, and of the plan `Errors`, `Sources` (`PlanSource` with `Generator`), `Packages`, `LibraryOrder`, `SettingsJson`,
   `TypeChecking`, `LibrariesJson`), `Generators`; `Project(name)`, `ProjectOf(path)`, `AllProblems()`.
 * `PlanProject.ServeParams(key)` - the message `project` of serve: the files and test files, the libraries, the type checking, its own import for a
-  library, the project file. (The plan writes the `files` of a library as paths, serve reads `[{"path"}]` - the client converts them,
-  `PlanProject.LibrariesForServe`; see "Open points".)
+  library, the project file. The libraries of the plan go to serve as they are (`LibrariesJson`): serve takes their `files` as the plain paths the
+  plan writes (beside `{"path","text"?}`; tests/ide/serve-project-plain-paths).
 * `PlanClient`: `Open(file)` (loads in the background, then watches the folder with `IO.FileWatcher`), `Close()`, `Refresh()`, `OnPlan(SolutionPlan)`
   (`Current` belongs to the client), `OnError(string)`, `RefreshDelay` (300 ms), `Watch`, `Loads`, `IsBusy`, `LastError`, `LoadNow(file)`,
   `WaitIdle()`. A change of a `.fireproj`/`.firesln`, and a file or folder that is created, deleted or renamed (not below `bin/`, `obj/`, `.git/`), plans
@@ -289,12 +289,8 @@ described in [notes](../tools/notes.md):
 
 ## Open points
 
-* **Plan and serve disagree on library files**: `forge plan --json` writes `plan.libraries[].files` as paths, `forge serve` (`project`) reads only
-  `[{"path","text"?}]` and ignores a bare path - the library is then unknown ("Unknown identifier 'Lib'"). The client converts; better would be that
-  serve takes both (native/forge `serve.c`), as PLAN_JSON.md promises "the form of the message project".
 * The debug client is there (F2, above); the uart transport of an ESP32 is not (`DebugFraming` has the frames, a serial port is missing in fire's
   packages here); ember and the MCP tools are F5; `Job` is their base.
-* Reading the settings of the C# spark at the first start (Übergang) is not done yet.
 * The messages of the clients (`LastError`, `Failure`) are English and meant for a log; the frame shows its own texts (i18n) by `ErrorCode`/`State`.
 
 ## The explorer's logic (`42_explorer.fire`)

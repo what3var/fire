@@ -1752,6 +1752,13 @@
     "failed": "Le serveur MCP n'a pas pu démarrer : {reason}",
     "fileFailed": "Le fichier de connexion du serveur MCP n'a pas pu être écrit : {reason}"
   },
+  "viewer": {
+    "title": "Afficher le fichier - {file}",
+    "hint": "(lecture seule - Ctrl+clic va à une définition ou un include)",
+    "hint.tip": "Ctrl+clic sur un nom montre où il est déclaré : dans ce texte le curseur y va, un autre prélude ou fichier s'ouvre dans sa propre fenêtre",
+    "path.tip": "Le fichier ou le prélude intégré affiché par cette fenêtre ; il ne peut pas être modifié ici",
+    "failed": "// Le fichier n'a pas pu être ouvert :\n// {file}\n// {reason}"
+  },
   "devices": {
     "state.connected": "connecté",
     "state.available": "disponible",

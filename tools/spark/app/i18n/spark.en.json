@@ -1752,6 +1752,13 @@
     "failed": "The MCP server could not start: {reason}",
     "fileFailed": "The connection file of the MCP server could not be written: {reason}"
   },
+  "viewer": {
+    "title": "View File - {file}",
+    "hint": "(read-only - Ctrl+click jumps to a definition or include)",
+    "hint.tip": "Ctrl+click a name to see where it is declared: in this text the caret goes there, another prelude or file opens in a viewer of its own",
+    "path.tip": "The file or built-in prelude this window shows; it cannot be changed here",
+    "failed": "// The file could not be opened:\n// {file}\n// {reason}"
+  },
   "devices": {
     "state.connected": "connected",
     "state.available": "available",

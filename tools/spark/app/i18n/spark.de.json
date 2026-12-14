@@ -1752,6 +1752,13 @@
     "failed": "Der MCP-Server konnte nicht starten: {reason}",
     "fileFailed": "Die Verbindungsdatei des MCP-Servers konnte nicht geschrieben werden: {reason}"
   },
+  "viewer": {
+    "title": "Datei ansehen - {file}",
+    "hint": "(schreibgeschützt - Strg+Klick springt zu einer Definition oder einem Include)",
+    "hint.tip": "Strg+Klick auf einen Namen zeigt, wo er deklariert ist: in diesem Text springt der Cursor dorthin, eine andere Prelude oder Datei öffnet sich in einem eigenen Fenster",
+    "path.tip": "Die Datei oder eingebaute Prelude, die dieses Fenster zeigt; sie kann hier nicht geändert werden",
+    "failed": "// Die Datei konnte nicht geöffnet werden:\n// {file}\n// {reason}"
+  },
   "devices": {
     "state.connected": "verbunden",
     "state.available": "verfügbar",

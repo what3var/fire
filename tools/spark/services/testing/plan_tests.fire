@@ -60,6 +60,8 @@ class PlanTests {
         Testing.Assert.AreEqual(0, app.Errors.Count, ",".Join(app.Errors))
         Testing.Assert.AreEqual("Lib", ",".Join(app.LibraryOrder))
         Testing.Assert.IsTrue(app.LibrariesJson.Contains("greeter.fire"), app.LibrariesJson)
+        // (the libraries go to serve as the plan wrote them: their files plain paths - serve takes them, PlanTests.Context)
+        Testing.Assert.IsFalse(app.LibrariesJson.Contains("{\"path\""), app.LibrariesJson)
         Testing.Assert.IsTrue(app.Program.Contains("bin"), app.Program)
         var lib = plan.Project("Lib")
         Testing.Assert.IsTrue(lib.IsLibrary)

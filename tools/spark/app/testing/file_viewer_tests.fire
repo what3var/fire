@@ -1,0 +1,93 @@
+// The file viewer (FileViewer.fire, the C# spark's FileViewerWindow): Go to Definition of a name of the standard library shows its prelude read only in
+// a window that floats over spark - one per prelude, a further jump only moves it, closed it comes back; Ctrl+click in it jumps on; a file shown in a
+// viewer, one that cannot be read shows why. Headless, against the real forge serve.
+#import "testing"
+#import "filesystem"
+
+class FileViewerTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "F12 on a class of the standard library: its prelude read only in a floating viewer at the declaration (no tab); F12 again moves the same viewer; closed, the next F12 shows it again; Ctrl+click in it jumps to a definition there"]
+    undefined Prelude() {
+        var w = Ext.Window("viewer-prelude")
+        var path = SparkShots.Sample("viewer.fire", "var names = new List<string>()\nnames.Add(\"a\")\nprint(names.Count)\n")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        SparkApp.TextEditor t = w.ActiveDocument.Editor!SparkApp.TextEditor
+        var tabs = w.dock.Documents().Count
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Services.Serve != undefined && this.Services.Serve.IsReady }, 30000), "serve did not start")
+        t.Code.SetCaret(t.Code.Text.IndexOf("List") + 1)
+        Testing.Assert.IsTrue(t.CanEdit("goToDefinition"))
+        t.Edit("goToDefinition")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Viewers.Count > 0 && this.Viewers[0].IsOpen }, 30000), "no viewer: " + w.statusText.Text)
+        var v = w.Viewers[0]
+        Testing.Assert.AreEqual("standard", v.Prelude)
+        Testing.Assert.IsTrue(v.Window.IsFloating)
+        Testing.Assert.IsTrue(v.Code.ReadOnly)
+        Testing.Assert.IsTrue(v.Line > 0)
+        var declaration = v.Line
+        var text = v.Code.GetLine(declaration - 1)
+        Testing.Assert.IsTrue(text.Contains("List"), text)
+        Testing.Assert.AreEqual(declaration - 1, v.Code.CaretLine)
+        Testing.Assert.IsTrue(v.PathLabel.Text != "")
+        Testing.Assert.AreEqual(tabs, w.dock.Documents().Count)
+        // F12 again: the same viewer comes to the line
+        v.JumpTo(1)
+        t.Edit("goToDefinition")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on v => { return Line == declaration }, 30000), "the viewer did not move")
+        Testing.Assert.AreEqual(1, w.Viewers.Count)
+        // closed (its close button hides it): the next F12 shows it again
+        v.Window.Close()
+        Testing.Assert.IsFalse(v.IsOpen)
+        t.Edit("goToDefinition")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on v => { return IsOpen }, 30000), "the viewer did not come back")
+        Testing.Assert.AreEqual(1, w.Viewers.Count)
+        // Ctrl+click in the viewer: the name of the declaration jumps to it (the text is a document of serve of its own)
+        Testing.Assert.IsTrue(v.Code.OnCtrlClick != undefined)
+        v.JumpTo(1)
+        var at = v.Code.OffsetOf(declaration - 1, text.IndexOf("List") + 1)
+        var asked = v.Answered
+        any click = v.Code.OnCtrlClick
+        click(at)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on v => { return Answered > asked }, 30000), "no answer")
+        Testing.Assert.AreEqual(declaration, v.Line)
+        Testing.Assert.AreEqual(1, w.Viewers.Count)
+    }
+
+    [Test "a file in the viewer: its name in the title, the line marked; Ctrl+click goes to a definition in it; a file that cannot be read shows why as its text; the texts of the viewer in six languages"]
+    undefined File() {
+        var w = Ext.Window("viewer-file")
+        var path = SparkShots.Sample("viewer-file.fire", "class Shown {\n    static int One() { return 1 }\n}\nprint(Shown.One())\n")
+        var v = w.ShowFile(path, 4)
+        Testing.Assert.IsTrue(v.IsOpen)
+        Testing.Assert.AreEqual("", v.Prelude)
+        Testing.Assert.AreEqual(I18n.Format("spark", "viewer.title", "file", "viewer-file.fire"), v.Window.Title)
+        Testing.Assert.AreEqual(path, v.PathLabel.Text)
+        Testing.Assert.AreEqual(4, v.Line)
+        Testing.Assert.AreEqual(3, v.Code.CaretLine)
+        Testing.Assert.IsTrue(v.Code.ReadOnly)
+        // the same file again: the same viewer
+        Testing.Assert.IsTrue(w.ShowFile(path, 2) == v)
+        Testing.Assert.AreEqual(2, v.Line)
+        // Ctrl+click on Shown in the last line: the class in line 1
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { this.Services.EnsureServe(); return this.Services.Serve.IsReady }, 30000), "serve did not start")
+        any click = v.Code.OnCtrlClick
+        click(v.Code.OffsetOf(3, 8))
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on v => { return Answered > 0 }, 30000), "no answer")
+        Testing.Assert.AreEqual(1, v.Line)
+        // a file that is not there
+        var gone = IO.Path.Combine(IO.Path.GetDirectoryName(path), "viewer-gone.fire")
+        if (IO.File.Exists(gone)) { IO.File.Delete(gone) }
+        var g = w.ShowFile(gone, 1)
+        Testing.Assert.IsTrue(g != v)
+        Testing.Assert.IsTrue(g.Code.Text.Contains(gone), g.Code.Text)
+        Testing.Assert.IsTrue(g.Code.Text.StartsWith("//"), g.Code.Text)
+        foreach (c in ["en", "de", "fr", "es", "pl", "ru"]) {
+            I18n.Culture = c
+            foreach (k in ["viewer.title", "viewer.hint", "viewer.hint.tip", "viewer.path.tip", "viewer.failed"]) {
+                Testing.Assert.IsTrue(I18n.Text("spark", k) != k, c + " " + k)
+            }
+        }
+        I18n.Culture = "en"
+    }
+}

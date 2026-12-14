@@ -673,7 +673,7 @@ bis unter 100 MB: [NATIVE_BACKEND.md](spec/NATIVE_BACKEND.md), "Speicher von for
   Änderung als eine `serve.Edit` + `check.Changed` (das Neueste gewinnt, eine veraltete Analyse wird auf dem Server abgebrochen), Diagnosen über
   `host.Publish` in die Fehlerliste (Fehler vor Warnungen, Zahl im Titel, Klick springt) und als Kringel (vom Spaltenanfang bis Wortende; Spalte 0:
   die Zeile), Vervollständigung, Hover (Kopf + Doc-Kommentar), Signaturhilfe, Definition (F12, auch in andere Dateien - sie öffnen sich; eine Prelude
-  schreibgeschützt aus `preludeSource`), Verweise (Shift+F12, Panel *Verweise*), Gliederung (Panel *Gliederung*, folgt dem aktiven Dokument, Doppelklick
+  schreibgeschützt aus `preludeSource`, seit 14.12.2026 im Datei-Viewer wie `FileViewerWindow` des C#-spark), Verweise (Shift+F12, Panel *Verweise*), Gliederung (Panel *Gliederung*, folgt dem aktiven Dokument, Doppelklick
   springt), Faltung und `#if`-Bereiche nach jeder Analyse; Save As öffnet unter dem neuen Pfad, ein Dokument ohne Datei bekommt einen Pfad im
   Temp-Ordner. Neustart von serve (`OnReady(n > 1)`): Statusmeldung "Sprachdienste neu gestartet", die Analysen kommen neu.
 * **`IForge`** (`Forge.fire`) auf den Clients: `Serve` (rohe Antwort als JSON), `Generate` (über serve), `Run`/`Plan` als Jobs, `Cancel`.
@@ -1640,7 +1640,8 @@ Konfliktstellen, die einer allein hält: `spark.api` (eine Spur, Änderungen üb
 
 * Das C#-spark bleibt das ausgelieferte spark, bis F-M5 erreicht ist; beide benutzen dieselben Prozesse (forge, `fire`, ember), dieselben Dateien
   (Solution, Projekte, `fire.native.json`, `toolchain.json`, Notizen) und dieselbe MCP-Verbindungsdatei - man kann sie abwechselnd auf dieselbe
-  Solution loslassen. spark-fire liest die Einstellungen des C#-spark beim ersten Start.
+  Solution loslassen. Die Einstellungen des C#-spark werden nicht übernommen (der Benutzer, 14.12.2026: "Einstellungen vom alten spark müssen nicht
+  migriert werden") - spark-fire beginnt mit seinen eigenen.
 * Ab F-M2 kommt spark-fire als zweites Programm in die Distribution ("spark (preview)"), ab F-M5 tauschen sie die Rollen.
 * Eine **Liste der Gleichheit** ([tools/spark-parity.md](tools/spark-parity.md), aus [spark.md](tools/spark.md), `MainWindow.fxml` und den Prüfungen in `fire.Testing`) hält je Funktion fest: C#, fire, Test. Das C#-spark
   wird entfernt, wenn die Liste bis auf das, was der Benutzer ausdrücklich streicht, grün ist und spark-fire eine Version lang im Alltag lief (wie bei
@@ -1851,7 +1852,7 @@ oder Duplizieren hat der Solution Explorer nicht (auch im C#-spark nicht). Test:
 
 #### Stand F5: Hilfemenue (13.12.2026, ergänzt 14.12.2026)
 
-*Help > The fire Language* oeffnet `docs/language/README.md` (Ordner wie beim Befehl `markdown.help`), *View > Toggle Markdown / Design Preview* (`Ctrl+Shift+V`) schaltet den Markdown-Reiter zwischen Text und Vorschau (neuer Editorbefehl `togglePreview` von `IEditor.Edit`). Offen: die Entwurfsvorschau des Markup-Editors (siehe unten). Tests `HelpMenuTests`, `MenuTipTests`.
+*Help > The fire Language* oeffnet `docs/language/README.md` (Ordner wie beim Befehl `markdown.help`), *View > Toggle Markdown / Design Preview* (`Ctrl+Shift+V`) schaltet den Markdown-Reiter zwischen Text und Vorschau (neuer Editorbefehl `togglePreview` von `IEditor.Edit`). Der Markup-Editor blendet damit seine Entwurfsansicht aus und wieder ein (14.12.2026). Tests `HelpMenuTests`, `MenuTipTests`.
 
 **14.12.2026 (Entscheidung des Benutzers): F1 ist *Help > First Steps*, Strg+F1 die Dokumentation.** *First Steps* liegt jetzt in den Docs: `docs/tools/first-steps.md` (der Text des C#-Editors, gegen den heutigen Stand geprüft und neu geschrieben: Menüs und Tasten von spark in fire, die Befehle von forge und ember, alle Beispiele laufen mit `forge run`); der Befehl `HelpFirstSteps` findet den Ordner wie *The fire Language* (`FIRE_DOCS`, sonst `docs/` neben spark oder darüber; fehlt er, sagt es die Statuszeile). *Help > Documentation* (`markdown.help` von `spark.markdown`, öffnet `docs/README.md`, die Startseite der Dokumentation) hat jetzt **Strg+F1**; die Zeile steht im Menü unter *First Steps*. *Welcome...* hatte Strg+F1 und hat jetzt keine Taste. Im kleinen Modus (kein Menü) nimmt `Workbench.SmallKeys` beide Tasten. Tests: `HelpMenuTests` (4: Umschalten, Sprache, First Steps, F1/Strg+F1 in vollem und kleinem Modus), `MenuTipTests` (Hinweis der Zeile *First Steps* in sechs Sprachen), `ExtTests.Help`.
 
@@ -1999,9 +2000,8 @@ Vom Benutzer bestätigte Punkte, die nach dem heutigen Stand von spark in fire f
 | Punkt | Inhalt |
 |---|---|
 | Git: einzelne Zeilen bereitstellen | Zeilen oder Blöcke eines Diffs bereitstellen und zurücknehmen (der Benutzer hat nicht entschieden: "später") |
-| Entwurfsvorschau | die zweite Hälfte von `Strg+Umschalt+V` (*Toggle Markdown / Design Preview*): die Vorschau des Markup-Editors, zusammen mit Phase 9 des Markup-Designers |
 | Gemeinsame Toolbox | eine Toolbox für alle Editoren, die Erweiterungen über die API (`spark.api`) mit ihren Einträgen füllen, statt je Erweiterung eines eigenen Panels "Toolbox" (heute: Markup-Designer und Schaltplan je eins; der Benutzer, 14.12.2026: "erst später") |
 | MCP: Keep-alive | `Mcp.HttpHost` schließt die Verbindung nach jeder Anfrage (`Connection: close`); Keep-alive als Optimierung (der Benutzer, 14.12.2026: "sollten wir einplanen, aber hat Zeit") |
 
-**Erledigt** (aus dieser Liste): Assistent (14.12.2026, siehe *Stand F5: Assistent*); Geräte - der Dienst, das Fenster *Devices*, die Zeilen des Menüs, das Terminal, die Paketaufzeichnung, der Geräte-Host, die Treiber der installierten Pakete (*Reload Package Drivers*), das Standardgerät je Projekt (14.12.2026, siehe
+**Erledigt** (aus dieser Liste): Entwurfsvorschau - `Strg+Umschalt+V` (*Toggle Markdown / Design Preview*) im Markup-Editor blendet die Entwurfsansicht aus und wieder ein wie der Knopf *Design view* des C#-spark (Text und Entwurf bzw. Entwurf allein -> Text -> zurück in dieselbe Ansicht; 14.12.2026, Test `HelpMenuTests.ToggleDesign`); Assistent (14.12.2026, siehe *Stand F5: Assistent*); Geräte - der Dienst, das Fenster *Devices*, die Zeilen des Menüs, das Terminal, die Paketaufzeichnung, der Geräte-Host, die Treiber der installierten Pakete (*Reload Package Drivers*), das Standardgerät je Projekt (14.12.2026, siehe
 *Stand F5: Geräte*); MCP-Server (14.12.2026, siehe *Stand F5: MCP-Server*); Test Explorer - eine Zeile je Parametersatz, Text ungespeicherter Dokumente, Detailbereich, gleicher Klassenname in zwei Projekten (14.12.2026, siehe *Stand F5: Test Explorer, die offenen Punkte*).

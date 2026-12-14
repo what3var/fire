@@ -238,7 +238,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Properties |  | yes | erledigt | - |
 | Runtime |  | yes | erledigt | - |
 | Toolbars |  | yes | erledigt | - |
-| Toggle Markdown / Design Preview | Ctrl+Shift+V | yes | erledigt (Markdown: Text/Split <-> Vorschau, Leinwand beendet das Bearbeiten eines Containers; die Entwurfsvorschau des Markup-Editors fehlt noch) | HelpMenuTests |
+| Toggle Markdown / Design Preview | Ctrl+Shift+V | yes | erledigt (Markdown: Text/Split <-> Vorschau, Leinwand beendet das Bearbeiten eines Containers; Markup-Editor: die Entwurfsansicht aus und wieder ein wie *Design view* des C# spark - Text und Entwurf bzw. Entwurf allein <-> Text) | HelpMenuTests |
 | Small Mode (one document) |  | yes | erledigt | - |
 | Theme > As the System |  | yes | erledigt | - |
 | Theme > Dark |  | yes | erledigt | - |
@@ -320,7 +320,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Data model designer (`.fdata`, database) | erledigt | F4DataTests |
 | Hex editor, image viewer, pixel editor | erledigt | ExtTests |
 | Build statistics viewer, profile viewer, packet recordings | erledigt (F5: a packet recording also live from the Devices panel, with Record and Clear) | ExtTests, F2Tests, DevicesTests |
-| File viewer window | NotYet | - |
+| File viewer window | erledigt (F5: `FileViewer.fire` - Go to Definition of a name of a prelude (the standard library, a package) shows it read only in a window that floats over spark, at the declaration (the caret line marked) instead of a tab; one per prelude, a further jump moves it, closed it comes back; Ctrl+click in it jumps on (in the text, another prelude, a file in a viewer of its own); a file that cannot be read shows why) | FileViewerTests |
 
 ## What the processes underneath have
 
@@ -330,5 +330,5 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Sample catalog and `forge package-dist` ships `Samples/` | `SampleCatalog` | erledigt | SamplesTests (services), `tests/ide` |
 | MCP server (`Mcp.Server`, `Mcp.HttpHost`; the same tools, resources, events and connection file, [spark-mcp.md](spark-mcp.md)) | yes | erledigt | McpTests; McpTests (`packages/mcp`) |
 | Assistant (builds and starts `packages/assistant`: natively into `assistant-native/` with its key, else in the VM; one for all sparks, `assistant.pid`; the MCP server while it is on; Ctrl+^; the first start writes `assistant.json`) | yes | erledigt (Windows and macOS not checked) | AssistantTests, ServicesTests |
-| Settings of the C# spark read at the first start | - | NotYet (see [SERVICES](../spark/SERVICES.md) "Open points") | - |
+| Settings of the C# spark read at the first start | - | not planned (the user, 14.12.2026: the settings of the old spark need not be migrated - spark in fire starts with its own) | - |
 | Windows and macOS | yes | not checked | - |

@@ -37,6 +37,47 @@ class HelpMenuTests {
         I18n.Culture = "en"
     }
 
+    [Test "View > Toggle Design Preview in the markup editor (as the button Design view of the C# spark): text and design to the text alone and back; the design alone to the text and back to the design; Ctrl+Shift+V does the same; the selector of the tool bar follows"]
+    undefined ToggleDesign() {
+        var w = Ext.Window("helpmenu-design")
+        var m = F4.Open(w, "toggle-design.fxml", F4.Demo())
+        // (the menu bar takes its keys once it is laid out in the root)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(1, m.Mode)
+        Testing.Assert.IsTrue(m.CanEdit("togglePreview"))
+        w.ViewPreview(undefined)
+        Testing.Assert.AreEqual(0, m.Mode)
+        Testing.Assert.IsTrue(m.TextSide.Visible && !m.DesignSide.Visible)
+        Testing.Assert.IsTrue(m.CanEdit("togglePreview"))
+        w.ViewPreview(undefined)
+        Testing.Assert.AreEqual(1, m.Mode)
+        Testing.Assert.IsTrue(m.TextSide.Visible && m.DesignSide.Visible)
+        // the design alone: hidden to the text, shown again as the design alone
+        m.SetMode(2)
+        Testing.Assert.IsTrue(m.CanEdit("togglePreview"))
+        w.ViewPreview(undefined)
+        Testing.Assert.AreEqual(0, m.Mode)
+        Testing.Assert.AreEqual(0, m.Tools().Find("markup.mode").Selected)
+        w.UIRoot.Dispatch([24, UI.Keys.V, 0, (UI.KeyMods.LeftCtrl | UI.KeyMods.LeftShift)!int, false])
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, m.Mode)
+        Testing.Assert.IsTrue(!m.TextSide.Visible && m.DesignSide.Visible)
+        Testing.Assert.AreEqual(2, m.Tools().Find("markup.mode").Selected)
+        // the design view has the focus: Ctrl+Shift+V is the toggle, not a paste of an element (Ctrl+V); the text has it: not a paste of text
+        Testing.Assert.IsTrue(F4.Fitted(w, m), "the design view did not draw: " + ", ".Join(m.Design.Messages))
+        w.UIRoot.SetFocus(m.Design)
+        Testing.Assert.IsTrue(m.Design.Focused && !m.Design.IsRunning)
+        var text = m.Code.Text
+        w.UIRoot.Dispatch([24, UI.Keys.V, 0, (UI.KeyMods.LeftCtrl | UI.KeyMods.LeftShift)!int, false])
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(0, m.Mode)
+        w.UIRoot.SetFocus(m.Code)
+        w.UIRoot.Dispatch([24, UI.Keys.V, 0, (UI.KeyMods.LeftCtrl | UI.KeyMods.LeftShift)!int, false])
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, m.Mode)
+        Testing.Assert.AreEqual(text, m.Code.Text)
+    }
+
     [Test "Help > The fire Language: docs/language/README.md opens in the preview of the Markdown editor; without the docs the status bar says so and nothing opens"]
     undefined Language() {
         var w = Ext.Window("helpmenu-language")

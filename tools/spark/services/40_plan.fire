@@ -226,34 +226,9 @@ namespace Spark.Services {
             if (J.IsObject(settings)) { p.SettingsJson = JsonWriter.ToJson(settings) }
             p.TypeChecking = J.Str(settings, "typeChecking")
             any libraries = J.Get(plan, "libraries")
-            if (J.IsArray(libraries)) { p.LibrariesJson = PlanProject.LibrariesForServe(libraries) }
+            // (as they are: serve takes the `files` of a library as the plain paths the plan writes - tests/ide/serve-project-plain-paths)
+            if (J.IsArray(libraries)) { p.LibrariesJson = JsonWriter.ToJson(libraries) }
             return p
-        }
-
-        /// The libraries of a plan as the message `project` of forge serve takes them: the plan writes their `files` as paths, serve reads
-        /// [{"path"}] (a path alone is not read - the library would be unknown); the other members as they are.
-        static string LibrariesForServe(any libraries) {
-            var w = new JsonWriter()
-            w.BeginArray()
-            foreach (lib in libraries) {
-                if (!J.IsObject(lib)) { continue }
-                w.BeginObject()
-                foreach (k in lib.Keys()) {
-                    any v = lib.Get(k)
-                    if (k == "files" && J.IsArray(v)) {
-                        w.Name("files").BeginArray()
-                        foreach (f in v) {
-                            if (f is of string) { w.BeginObject().Name("path").String(f).EndObject() } else { w.Value(f) }
-                        }
-                        w.EndArray()
-                    } else {
-                        w.Name(k).Value(v)
-                    }
-                }
-                w.EndObject()
-            }
-            w.EndArray()
-            return w.ToString()
         }
     }
 
