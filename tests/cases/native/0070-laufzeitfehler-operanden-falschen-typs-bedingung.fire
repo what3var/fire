@@ -9,7 +9,7 @@ try { var u = undefined; u++ } catch (ArgumentException e) { print("8 " + e.Mess
 try { var n = 5; print(n[0]) } catch (ArgumentException e) { print("9 " + e.Message) }
 try { any a = "a"; print(1 < a) } catch (ArgumentException e) { print("10 " + e.Message) }
 try { print(~2.5) } catch (ArgumentException e) { print("11 " + e.Message) }
-try { print(true && 5) } catch (ArgumentException e) { print("12 " + e.Message) }
+try { any five = 5; print(true && five) } catch (ArgumentException e) { print("12 " + e.Message) }
 print("end")
 int loops = 0
 while (loops < 3) { loops++; try { var q = undefined; q = q * 2 } catch (ArgumentException e) { print("loop " + loops) } }
