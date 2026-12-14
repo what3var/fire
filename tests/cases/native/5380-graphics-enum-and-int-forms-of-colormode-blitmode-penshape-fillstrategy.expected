@@ -1,0 +1,17 @@
+0 0 1 1
+True
+True
+True
+1:3x2,0,3,6,9,12,15 True
+Expected exactly 24 bytes (3x2, 4 bytes per pixel), got 5. (Parameter 'pixels')
+0 1 1 0 True True
+blit 0 True True
+blit 1 True True
+blit 2 True True
+palette 1:4x1,1,0,0,0 True
+9 0
+square True True
+round True True
+15/15/True/0 31/31/True/1 1/1/True/2 
+1 True 3
+0 True 2

@@ -46,7 +46,7 @@ for (var i = 0; i < 8; i++) { con.Print("scroll " + i + "\n") }
 print("scroll " + Util.Hash(fb))
 
 // palette mode
-var pal = new Framebuffer(32, 24, ColorMode.Palette!int)
+var pal = Framebuffer.Create(32, 24, ColorMode.Palette)
 var pcon = new Renderer(pal)
 pcon.Clear()
 pcon.FillRect(2, 2, 12, 9, new SolidBrush(4))
@@ -60,8 +60,8 @@ pal.TransparentIndex = 0
 print(pal.TransparentIndex)
 // blit between modes and with scaling / flipping
 con.Blit(pal, 40, 2)
-con.BlitScaled(pal, 0, 0, 32, 24, 0, 24, -48, 20, BlitMode.Transparent!int)
-con.BlitRegion(pal, 4, 4, 10, 8, 20, 36, BlitMode.Blend!int)
+con.BlitScaledAs(pal, 0, 0, 32, 24, 0, 24, -48, 20, BlitMode.Transparent)
+con.BlitRegionAs(pal, 4, 4, 10, 8, 20, 36, BlitMode.Blend)
 pcon.Blit(fb, 0, 0, 0, 0)
 con.Blit(fb, 5, 5)
 print("blit " + Util.Hash(fb) + " " + Util.Hash(pal))
@@ -71,17 +71,17 @@ raw[3] = 255
 raw[7] = 128
 raw[11] = 0
 raw[15] = 255
-var small = Framebuffer.FromPixels(2, 2, raw, ColorMode.Rgba!int)
+var small = Framebuffer.FromPixelsAs(2, 2, raw, ColorMode.Rgba)
 print(small.ReadByte(5) + " " + small.ReadBytes().length)
 small.WriteByte(0, 99)
 print(small.ReadByte(0))
 var sc = new Renderer(small)
 print(sc.GetPixel(0, 0) + " " + sc.GetPixel(1, 0) + " " + sc.GetPixel(0, 1))
-var idx = Framebuffer.FromPixels(2, 2, new byte[4], ColorMode.Palette!int)
+var idx = Framebuffer.FromPixels(2, 2, new byte[4], 1)
 print(idx.Mode() + " " + idx.ByteCount())
 var mask = fb.ToMask(100, true, 128)
 print(mask.Mode() + " " + Util.Hash(mask) + " " + mask.TransparentIndex)
-try { Framebuffer.FromPixels(2, 2, new byte[3], ColorMode.Rgba!int) } catch (ImageException e) { print(e.Message) }
+try { Framebuffer.FromPixelsAs(2, 2, new byte[3], ColorMode.Rgba) } catch (ImageException e) { print(e.Message) }
 try { small.WriteBytes(new byte[3]) } catch (GraphicsException e) { print(e.Message) }
 try { small.GetPaletteColor(300) } catch (GraphicsException e) { print(e.Message) }
 try { small.WritePalette(new byte[10]) } catch (GraphicsException e) { print(e.Message) }

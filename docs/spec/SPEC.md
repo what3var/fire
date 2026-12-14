@@ -1143,6 +1143,9 @@ Per argument the closeness is, from the closest:
 6. `class` (any object),
 7. an untyped or `any` parameter.
 
+An **enum** parameter counts as an `int` one here (an enum value is an `int` under its type name): `M(int x)` next to `M(Color c)` - or `M(Color c)` next to `M(Shade s)` - is
+the same signature, and the second declaration is an error. An enum value does not go into an `int` parameter without `!int` (`TC002`), so where both forms are wanted they need different names.
+
 So between a derived class, its base class, an interface and a generic
 parameter the priority is exactly that order: **derived > base > interface >
 generic > `class` > `any`**. The scores of all arguments add up; the overload with the best sum
