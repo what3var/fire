@@ -17,7 +17,9 @@ can use spark the same way.
 
 spark starts the assistant (`forge run Assistant/assistant.fire`, the package `assistant`) when it is switched on, and the assistant connects to spark's
 MCP server (HTTP on localhost, with the token of the connection file, [spark as an MCP server](../tools/spark-mcp.md)). It ends with spark. Its first start
-builds the packages it uses for this machine (a minute or two); spark's status bar shows that with a small bar.
+builds the packages it uses for this machine (a minute or two); spark's status bar shows that with a small bar. Both sparks do this the same way - the C# spark
+(`MainWindow.Assistant`, `AssistantNative`) and spark in fire (`tools/spark/app/Assistant.fire`, [spark.md](../tools/spark.md)); spark in fire ships the script as
+`Assistant/assistant.fire` next to itself as well.
 
 **Native.** Where a C toolchain is found, the assistant runs as a native program: spark builds it (`forge build Assistant/assistant.fire --engine native`,
 at a low priority - the status bar shows "Building the assistant as a native program") into `assistant-native/` beside its settings and starts it as soon as the build is done - it does not start in the virtual machine meanwhile,
@@ -44,7 +46,14 @@ bottom right of the desktop. Dragging the character moves it; a click pokes it.
 
 One assistant serves every open spark: the spark that starts it writes its process id (`assistant.pid`), and the others do not start a second one. It
 connects to each spark (their files in `spark-mcp/`, looked at every two seconds; a spark that does not answer is let go). Ctrl+^ in a spark calls it to
-that spark - its tools and its folder; the right click on the character has the open sparks under *spark*. It ends when the last spark has closed.
+that spark - its tools and its folder; the right click on the character has the open sparks under *spark*. It ends when the last spark has closed (its
+"closing", its file removed, or it no longer answers - so also after a crash of spark), and when it never saw a spark within two minutes of its start. That is
+its lifeline: it is not an owned process of the spark that started it (that would end it with the first spark while others still use it); a spark that closes
+ends the process it started only when no other spark is open. `FIRE_MCP_FOLDER` moves the files it looks at, as spark's.
+
+For the tests of spark (`AssistantTests`) the assistant has a probe (`Assistant.Probe`, never set otherwise): `FIRE_ASSISTANT_TRACE=<file>` writes a line for each
+spark it connects, each event of a spark, each spark it lets go and its end; `FIRE_ASSISTANT_FAKE_MODEL=1` loads no model and answers a poke with what spark's
+tool `spark_state` says - the way of a question to spark and back without a model.
 
 ## Sessions, the folder, the tools
 
@@ -122,6 +131,6 @@ its own way of speaking (a line in the system prompt). They are not, and do not 
 | 2 | The package `mcp`: JSON-RPC 2.0, client and server, stdio and HTTP (Streamable HTTP) | built |
 | 2b | The package `ai.models`: the catalog, the choice by the machine, the download (resumable, SHA-256) | built |
 | 3 | The package `assistant`: characters, bubble, choices, the question line, tips, the model setup, build errors explained | built |
-| 4 | spark as an MCP server (tools, resources, notifications), *Tools > Assistant*, Ctrl+^, the setup task | built |
+| 4 | spark as an MCP server (tools, resources, notifications), *Tools > Assistant*, Ctrl+^, the setup task - in the C# spark and in spark in fire | built |
 | 4b | A window without a frame that stays on top, at the bottom right of the desktop; dragging the character moves it; no button in the task bar, the character as its picture (`Window.Frameless`, `TopMost`, `SetPosition`, `WorkArea`, `BeginMove`, `ShowInTaskbar`, `SetIcon`) | built |
 | 5 | Code completion and small tasks | |

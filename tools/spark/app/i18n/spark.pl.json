@@ -141,6 +141,7 @@
     "tools.toolchains": "Ustawienia _narzędzi kompilacji...",
     "tools.options": "_Opcje...",
     "tools.assistant": "_Asystent",
+    "tools.assistant.tip": "Mały pomocnik z lokalnym modelem AI - wskazówki, odpowiedzi o fire, wyjaśnione błędy (docs/ai/assistant.md); wyłączony, dopóki go nie włączysz, Ctrl+^ go woła.",
     "tools.mcp": "Serwer _MCP (dla narzędzi AI)",
     "tools.mcp.tip": "Udostępnia edytor narzędziom AI na tym komputerze przez MCP: dokumenty, błędy, Sprawdź, Uruchom (docs/tools/spark-mcp.md).",
     "tools.language": "_Język",
@@ -507,7 +508,10 @@
     "mcpPort": "Port serwera MCP (0: wolny przy każdym starcie)",
     "mcpPort.tip": "Port na 127.0.0.1, na którym nasłuchuje serwer MCP; 0 bierze wolny, stały zawodzi, gdy zajmuje go inny program.",
     "mcpHint": "Serwer nasłuchuje tylko na 127.0.0.1; adres URL i token są w spark-mcp.json w folderze fire danych aplikacji (docs/tools/spark-mcp.md).",
-    "mcpPortBad": "Port serwera MCP to liczba od 0 do 65535."
+    "mcpPortBad": "Port serwera MCP to liczba od 0 do 65535.",
+    "assistant": "Asystent: mały pomocnik z lokalnym modelem AI (wskazówki, odpowiedzi o fire, wyjaśnione błędy)",
+    "assistant.tip": "Uruchamia asystenta teraz i razem ze spark (Narzędzia > Asystent też go przełącza); gdy jest włączony, działa serwer MCP - przez niego asystent rozmawia ze spark.",
+    "assistantHint": "Postać i model wybiera się w ? > Kreator konfiguracji (assistant.json); model jest pobierany dopiero, gdy asystent o to zapyta, a ty się zgodzisz."
   },
   "explorer": {
     "solution": "Rozwiązanie '{name}' (projekty: {count})",
@@ -1782,5 +1786,26 @@
     "terminal.connected": "połączone",
     "terminal.disconnected": "niepołączone",
     "terminal.notSent": "! nie wysłano: urządzenie nie jest połączone"
+  },
+  "assistant": {
+    "off": "Asystent jest wyłączony.",
+    "offPoke": "Asystent jest wyłączony (Narzędzia > Asystent).",
+    "shared": "Asystent już działa - pracuje też z tym spark (Ctrl+^ woła go tutaj).",
+    "missing": "Asystent nie jest zainstalowany z tym spark (Assistant/assistant.fire, forge).",
+    "starting": "Asystent się uruchamia...",
+    "startingNative": "Asystent się uruchamia (natywnie)...",
+    "building": "Budowanie asystenta jako programu natywnego - uruchomi się po zakończeniu budowania.",
+    "built": "Asystent został zbudowany jako program natywny ({file}).",
+    "builtStarted": "Asystent jest zbudowany jako program natywny i uruchomiony.",
+    "builtLater": "Asystent jest zbudowany jako program natywny - od następnego uruchomienia działa natywnie.",
+    "buildFailed": "Nie udało się zbudować asystenta natywnie - działa w maszynie wirtualnej (zobacz Wyjście).",
+    "buildFailedOutput": "Nie udało się zbudować asystenta jako programu natywnego - działa w maszynie wirtualnej:",
+    "vmFailedBefore": "Asystent działa w maszynie wirtualnej: jego natywne budowanie już się nie powiodło - zostanie ponowione, gdy zmieni się spark lub jego pakiety ({folder}).",
+    "vmNoToolchain": "Asystent działa w maszynie wirtualnej: brak zestawu narzędzi C do jego natywnego budowania (Narzędzia > Ustawienia narzędzi kompilacji).",
+    "vmError": "Asystent działa w maszynie wirtualnej: nie udało się sprawdzić jego natywnego budowania ({reason}).",
+    "ended": "Asystent zakończył działanie: {line} (zobacz Wyjście)",
+    "endedOutput": "Asystent zakończył działanie (kod wyjścia {code}):",
+    "failed": "Nie udało się uruchomić asystenta: {reason}",
+    "nativeFailed": "Nie udało się uruchomić natywnego asystenta ({reason}) - działa w maszynie wirtualnej."
   }
 }

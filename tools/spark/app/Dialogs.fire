@@ -733,6 +733,8 @@ namespace SparkApp {
         // the page "AI Tools": spark's MCP server at the start, its port (spark.mcpServer, spark.mcpPort)
         public UI.CheckBox McpAtStart
         public UI.TextBox McpPort
+        // and the assistant (spark.assistant, Tools > Assistant)
+        public UI.CheckBox AssistantBox
 
         public static List<string> Cultures() { return new List<string>(["", "en", "de", "fr", "es", "pl", "ru"]) }
         public static List<string> Themes() { return new List<string>(["system", "dark", "light"]) }
@@ -808,6 +810,11 @@ namespace SparkApp {
             this.McpPort.ToolTip = I18n.Text("spark", "settings.mcpPort.tip")
             page.Add(this.McpPort)
             page.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.mcpHint")))
+            // the assistant (it talks to spark over this server: the server runs while it is on)
+            this.AssistantBox = new UI.CheckBox(I18n.Text("spark", "settings.assistant"), 0, 0, s.Get("spark", "assistant", false) == true)
+            this.AssistantBox.ToolTip = I18n.Text("spark", "settings.assistant.tip")
+            page.Add(this.AssistantBox)
+            page.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.assistantHint")))
         }
 
         // The port of the page (undefined: no port number).
@@ -1010,6 +1017,8 @@ namespace SparkApp {
                 b.menuMcp.IsChecked = this.McpAtStart.IsChecked
                 b.Mcp.Apply(portChanged)
             }
+            // the assistant: switched on or off as the box says (with it the MCP server)
+            if (this.AssistantBox != undefined && this.AssistantBox.IsChecked != b.Assistant.IsOn) { b.Assistant.SetOn(this.AssistantBox.IsChecked) }
             if (c != b.Settings.Get("spark", "culture", "")) { b.SetCulture(c) }
             b.ApplyEditorSettings()
         }
