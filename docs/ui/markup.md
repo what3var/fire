@@ -36,11 +36,11 @@ class Person {
 }
 
 [Markup]                                   // makes the class usable as an element of other markup (and is in the file the templates make)
-class GreeterWindow : GreeterBase {        // the inheritance is declared here, in the code-behind
+class Greeter : GreeterBase {              // the inheritance is declared here, in the code-behind
     public override undefined Ok(any sender) { print("Hello " + this.DataContext.Name) }       // overrides the (empty) handler of OnClick="Ok"
 }
 
-var window = new GreeterWindow()
+var window = new Greeter()
 window.SetDataContext(new Person())
 window.Run()
 ```

@@ -3,11 +3,11 @@
 #include "ui-first/Greeter.fxml"                 // in a project the .fxml files are compiled with it, no #include needed
 #include "shot.fire"
 
-class GreeterWindow : GreeterBase {     // GreeterBase is generated from the markup
+class Greeter : GreeterBase {     // GreeterBase is generated from the markup
     public override undefined Greet(any sender) { this.answer.Text = "Hello, " + this.nameBox.Text + "!" }
 }
 
-var window = new GreeterWindow()
+var window = new Greeter()
 window.nameBox.Text = "Ada"
 window.Greet(undefined)
 Shot.Save(window.UIRoot, "ui-first.png")

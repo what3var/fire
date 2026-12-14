@@ -27,11 +27,11 @@ by element; both use the same classes and the same property names, so everything
 // main.fire - the code-behind
 #include "Greeter.fxml"                 // in a project the .fxml files are compiled with it, no #include needed
 
-class GreeterWindow : GreeterBase {     // GreeterBase is generated from the markup
+class Greeter : GreeterBase {     // GreeterBase is generated from the markup
     public override undefined Greet(any sender) { this.answer.Text = "Hello, " + this.nameBox.Text + "!" }
 }
 
-var window = new GreeterWindow()
+var window = new Greeter()
 window.Run()                            // until the window is closed
 ```
 <!-- shot: window.nameBox.Text = "Ada";; window.Greet(undefined) -->
