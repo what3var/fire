@@ -1175,6 +1175,20 @@ matches without default values, then the one declared first. `undefined` fits
 every parameter equally. When no overload fits, the first one (in that order)
 is called and its parameter check reports the `ArgumentException`.
 
+**No overload fits: `TC002`** (DECISIONS D8, Nachtrag 14.12.2026). Where the type checker knows the static type of **every** argument and no
+overload with that number of arguments (default values filled in) takes them by the scores above, the call is the compile error `TC002`, in lax mode
+too - like an argument of a known wrong type for a single method (3.1): `Show.Of(true)` with only `Of(int)` and `Of(string)`, `Of(1)` with only
+`Of(Color)` and `Of(Shade)`, `Of(Color.Red)` with only `Of(int)` and `Of(string)`. The message names the call and its candidates
+(`No overload of 'Of' of 'Show' takes (bool) - the candidates are Of(int), Of(string)`). It holds for static and instance methods, a method named
+without `this.` in its class, `base.M(...)`, constructors (`No constructor of 'P' takes (string) - ...`), calls through an interface and the
+methods of a base-type extension (`class extends string`, two or more of one name). The checker uses the run time's scores, so it reports only what the
+run time would reject; it says nothing where the run time could still find an overload: an argument of type `any` (or another type it does not
+know: a number of either kind, an object whose class has a base it does not know) - there the values decide as before (a call that none takes is
+the `ArgumentException`); an argument whose class is a base class or an interface of a parameter's class (the object may be one, 5.1); a parameter
+typed by a type parameter (a generic method, or the class's `T`); a virtual call where a class below the receiver's (or one implementing its
+interface) has a method of that name that takes the arguments; a receiver whose class has a base the checker does not know; named arguments.
+Inside an expression tree it stays of the mode (a warning in lax mode, 8.13). A method reference that no overload fits is `TC038` (4.2.2).
+
 **Written type arguments.** A generic method can be called with its type
 arguments: `DoThis<string>(that)`. Then only the generic overloads with that
 many type parameters are considered – the call clearly means the generic one –
