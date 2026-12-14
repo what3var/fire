@@ -1446,6 +1446,8 @@ static int StaticScore(FcTC* t, const FcST* arg, FcLambdaParam* p, FcMethodDecl*
         case STK_Float: return arg->kind == STK_Float ? OV_ExactKind : arg->kind == STK_Int ? OV_IntToFloat : TC_NoMatch;
         case STK_Word: return arg->kind == STK_Word ? OV_ExactKind : arg->kind == STK_Int ? OV_IntToWord : TC_NoMatch;
         case STK_Object: return arg->kind == STK_Class || arg->kind == STK_Object ? OV_ObjectScore : TC_NoMatch;
+        /* (an enum is a type of its own: its values go into a parameter of that very enum, an int into none - SPEC 5.4.3) */
+        case STK_Enum: return arg->kind == STK_Enum && streq0(arg->cls, declared->cls) ? OV_ExactKind : TC_NoMatch;
         case STK_Class: {
             int distance;
             if (arg->kind == STK_Object) return TC_Unknown;
@@ -1518,6 +1520,7 @@ static FcList* Assumptions(FcTC* t, FcList* candidates, FcList* owners, FcList* 
             case STK_Array: r = "k:array"; break;
             case STK_Object: r = "k:class"; break;
             case STK_Word: r = "k:word"; break;
+            case STK_Enum: if (a->cls) { r = TF(t, "e:%s", a->cls); break; } r = allLoose ? "" : NULL; break;
             case STK_Class: if (a->cls) { r = TF(t, "%s%s", fcDictHas(&t->interfaces, a->cls) ? "i:" : "c:", a->cls); break; } /* FALLTHROUGH */
             default: r = allLoose ? "" : NULL; break;
         }

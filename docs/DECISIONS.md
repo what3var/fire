@@ -288,7 +288,7 @@ auf `any`: "Cannot assign a value whose type is not known here ('any') ... write
 'bool'", Bereichsgrenzen, `TC006` (Einheit) und die Zahl der Typargumente - weiter lax-Warnungen (offene Frage im ROADMAP-Abschnitt 25). Fallout: kein Paket, keine App, kein Beispiel des Repositorys traf die neue
 Regel (Pakete in zwei Durchgaengen, alle 41 Projekte, spark, Samples: 0 Fehler); getroffen wurden nur Tests, die absichtlich falsch typisieren (rund 64 Faelle, 146 Stellen): sie leiten den falschen Wert jetzt
 ueber `any` (die Laufzeitpruefung wird weiter getestet), die erwarteten Diagnosen der `types`-Faelle sind Fehler statt Warnungen. Der Grafik-Aufruf `new Framebuffer(w, h, ColorMode.Palette)` (die Parameter
-sind `int`, die Werte Enums) braucht jetzt `ColorMode.Palette!int` - API unveraendert; dazu die Enum-Formen mit eigenem Namen (`Framebuffer.Create`, `FromImageAs`/`FromFileAs`/`FromResourceAs`/`FromPixelsAs`, `BlitAs`/`BlitRegionAs`/`BlitScaledAs`, `Pen.Create`, `ToolPath.Create`, `Slicer.Fill`): eine Ueberladung nach Enum-Typ gibt es nicht (ein Enum-Parameter ist fuer die Ueberladung ein `int`-Parameter, dieselbe Signatur zweimal ist ein Fehler), sie bleibt wie sie ist. `class` bleibt "jedes Objekt, keine Zahl, kein Text, kein Array, keine Lambda": eine Zahl in `class` ist ein bekannter Fehler.
+sind `int`, die Werte Enums) brauchte danach `ColorMode.Palette!int`; seit dem Nachtrag vom 14.12.2026 zu D8 (Ueberladung nach Enum-Typ) hat die Grafik-API zu jeder int-Form eine Enum-Ueberladung desselben Namens. `class` bleibt "jedes Objekt, keine Zahl, kein Text, kein Array, keine Lambda": eine Zahl in `class` ist ein bekannter Fehler.
 
 ### D8. Eine Deklaration `Color c` prüft zur Laufzeit
 
@@ -299,6 +299,23 @@ der Typprüfer (und zur Laufzeit `defined Color c`, `Color cs[]` und ein `T` mit
 stimmt; vorher blieb der Wert in einer `int`-Deklaration ohne `defined` ein Enum-Wert, in VM und nativ, und in `int a[]` nur in der VM;
 DeclaredKind.Accept, fire_rt.h guardKind). Entscheidung des Benutzers. Compiler.DeclaredTypeOf, TypeChecker.GuardLocalValue /
 GuardValue (SPEC 8.10b).
+
+**Nachtrag 14.12.2026: ein Enum ist auch fuer die Ueberladung ein eigener Typ** (Entscheidung des Besitzers: "That behaviour is obsolete, since enums are no
+longer treated like ints. Overloading must be allowed from now on and matched properly."). Bisher war ein Enum-Parameter fuer die Ueberladung ein `int`-Parameter
+(Deskriptor `k:int`): `F(int)` neben `F(ColorMode)` endete im irrefuehrenden `E5000: Internal error: method 'F' ... was registered twice`, und mit anderer
+Stelligkeit (`F(int a, int m = 0, int key = -1)` neben `F(int a, ColorMode m)`) waehlte `F(1, 1)` die Enum-Ueberladung und warf zur Laufzeit. Jetzt hat jedes Enum
+seinen eigenen Deskriptor (`e:<voller Name>`, Compiler OverloadTypeOf, Typpruefer OverloadDescriptor/StaticScore/Assumptions, VM vmScore, nativ
+OverloadScoreExpr/HintHolds). Regeln (SPEC 5.4.3): ein Enum-Wert passt genau auf einen Parameter seines Enums (wie ein exakter Grundtyp); ein `int` passt auf
+keinen Enum-Parameter (keine implizite Umwandlung, wie `TC001`/`TC002` es fuer Zuweisungen sagt); `M(Color)` neben `M(Shade)` und neben `M(int)` sind
+Ueberladungen, dasselbe Enum zweimal (auch `Side`/`Geo.Side`) ist der Deklarationsfehler `E4000`, fuer Konstruktoren ebenso. Wo der Typpruefer den Typ kennt,
+waehlt er; ist er unbekannt (`any`), waehlen die Werte zur Laufzeit wie fuer jede Ueberladung: ein Enum-Wert die Ueberladung seines Enums; gibt es keine, geht er
+- wie bisher bei einer einzelnen Methode (D8) - in einen `int`-Parameter und ist dort seine Zahl, bewertet knapp unter dem exakten Typ (960, ueber `int`->`word`
+950 und `int`->`float` 900). Eine Methodenreferenz waehlt nach dem Zieltyp (`lambda<ColorMode>` die Enum-, `lambda<int>` die int-Ueberladung, SPEC 4.2.2).
+Die Grafik-API bekam ihre Enum-Formen als Ueberladungen der alten Namen (`new Framebuffer(w, h, ColorMode.Palette)`, `FromImage`/`FromResource`/`FromFile`/
+`FromPixels(..., ColorMode.X)`, `Blit`/`BlitRegion`/`BlitScaled(..., BlitMode.X)`, `new Pen(c, w, PenShape.Square)`, `new ToolPath(PathKind.X, ...)`,
+`new Slicer(w, px, FillStrategy.X)`); die Ersatznamen vom 14.12. (`Framebuffer.Create`, `...As`, `Pen.Create`, `ToolPath.Create`, `Slicer.Fill`) sind wieder
+entfernt (nie veroeffentlicht). Programme, die vorher uebersetzten, aendern ihr Verhalten nur dort, wo eine Zahl bisher eine Enum-Ueberladung waehlte (und deren
+Parameterpruefung warf): sie waehlt jetzt die Ueberladung, die die Zahl nimmt (`int`, `any`, ...).
 
 ### D4. Ein Enum als Typargument ist zur Laufzeit bekannt
 

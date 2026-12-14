@@ -768,6 +768,18 @@ namespace SparkApp {
             return true
         }
 
+        // Opens a file in its editor (or activates its tab) and lets the editor show `location` (IEditor.Reveal: the anchor of a heading in Markdown) -
+        // IEditorHost.OpenAt. False when the file could not be opened or its editor does not know the place ("" location: whether it opened).
+        public bool OpenAt(string path, string location) {
+            if (!this.OpenPath(path)) { return false }
+            if (location == undefined || location == "") { return true }
+            var d = this.OpenOfPath(IO.Path.GetFullPath(path))
+            if (d == undefined || d.Editor == undefined) { return false }
+            // (as Guard: an editor that throws goes)
+            try { return d.Editor.Reveal(location) } catch (Exception e) { this.GuardFailed(d, e.Message) }
+            return false
+        }
+
         // The source of a prelude (Go to Definition of a name of the standard library): read only, from serve.
         bool OpenPrelude(string name, defined int line) {
             var title = "[" + name + "]"

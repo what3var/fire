@@ -359,7 +359,11 @@ print(Show.Of<int>(1))          // generic - written type arguments mean the gen
   it makes the same choice and knows the return type of that overload.
 - An `int` goes into a `float` parameter, but an exact `int` overload wins. An `int` goes into a `word` parameter too, and rather there than into
   a `float` one; a `float` never goes into a `word` parameter.
-- Two methods with the same parameter types in one class are an error.
+- An **enum** is a type of its own: `Of(int n)`, `Of(Color c)` and `Of(Shade s)` are three overloads. An enum value picks its enum's overload, a number
+  the `int` one - also next to default values: with `F(int a, int m = 0)` and `F(int a, Color m)`, `F(1, 1)` is the first and `F(1, Color.Red)` the
+  second. A number never goes into an enum parameter; only where the values decide (`any`) and no overload of its enum exists does an enum value go into
+  an `int` parameter, as its number ([Enums](10-enums-and-namespaces.md#declarations-with-an-enum-are-checked)).
+- Two methods with the same parameter types in one class are an error (`E4000`; `Color` twice is the same type, `int` and `Color` are not).
 - In a derived class, a method with the same parameter types (or untyped ones) **overrides** the inherited one (mark it `override`); with other types it is one more
   overload next to it.
 - Constructors and operators (`Vec operator*(float f)`, `Vec operator*(Vec o)`) are overloaded the same way.

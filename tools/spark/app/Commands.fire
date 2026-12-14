@@ -570,7 +570,7 @@ namespace SparkApp {
                 this.Status(I18n.Text("spark.markdown", "help.missing"))
                 return
             }
-            if (this.OpenPath(page) && anchor != "") { SparkMarkdown.MarkdownEditor.Reveal(page, anchor) }
+            this.OpenAt(page, anchor)
         }
         // Help > About spark: the version, what spark is built with, the license texts
         public override undefined HelpAbout(any sender) { this.ShowDialog(new AboutDialog(this)) }

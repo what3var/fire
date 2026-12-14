@@ -1816,7 +1816,7 @@ static const char* OverloadTypeOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner
     if (streq0(t->baseName, "class")) return "k:class";
     if (streq0(t->baseName, "word")) return "k:word";
     if (streq0(t->baseName, "any")) return "";
-    if (EnumOfTypeRef(cm, t) != NULL) return "k:int";
+    { FcEnumType* et = EnumOfTypeRef(cm, t); if (et != NULL) return fcFmt(CC_, "e:%s", et->name); }   /* (an enum is a type of its own, also for overloading: SPEC 5.4.3) */
     if (cm->sh->knownClassNames == NULL) return "";
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     name = t->typeArgs && t->typeArgs->count > 0 ? fcResolveNewTarget(CC_, t, t->typeArgs->count, known) : fcTrResolveBaseName(CC_, t, known);

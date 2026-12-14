@@ -2,7 +2,7 @@
  * the arguments like the VM. Ported: MethodsFor, OverloadChoice, OverloadScoreExpr, OverloadClassFunctions. Not yet: the selectors of static, base and
  * constructor calls (OverloadSelectorFor, SelectorFunction) and the hints of the type checker (HintTarget, HintHolds). */
 
-enum { FGOV_NoMatch = -1, FGOV_AnyScore = 10, FGOV_GenericScore = 20, FGOV_ObjectScore = 15, FGOV_InterfaceScore = 30, FGOV_ClassExact = 1000, FGOV_ExactKind = 1000, FGOV_IntToFloat = 900, FGOV_IntToWord = 950, FGOV_UndefinedScore = 1 };
+enum { FGOV_NoMatch = -1, FGOV_AnyScore = 10, FGOV_GenericScore = 20, FGOV_ObjectScore = 15, FGOV_InterfaceScore = 30, FGOV_ClassExact = 1000, FGOV_ExactKind = 1000, FGOV_IntToFloat = 900, FGOV_IntToWord = 950, FGOV_EnumToInt = 960, FGOV_UndefinedScore = 1 };
 
 /* The implementations a call of `name` with `argc` arguments on an object of `rc` can reach */
 /* (the list is made once per class, name and argc - the candidates do not change while the generator runs - and kept with them: the callers only read it) */
@@ -27,7 +27,8 @@ static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descri
 #define FG_EXACT(test) fcFmt(g->c, "(%s ? %d : %s)", (test), FGOV_ExactKind, orUndefined)
     const char* name;
     if (!descriptor || !*descriptor) return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : %d)", v, FGOV_UndefinedScore, FGOV_AnyScore);
-    if (streq0(descriptor, "k:int")) return FG_EXACT(fcFmt(g->c, "%s.kind == K_Int", v));
+    /* (a value of an enum - an Int with its enum in `reserved` - fits an `int` parameter below one of its enum, like the VM: SPEC 5.4.3) */
+    if (streq0(descriptor, "k:int")) return fcFmt(g->c, "(%s.kind == K_Int ? (%s.reserved == 0 ? %d : %d) : %s)", v, v, FGOV_ExactKind, FGOV_EnumToInt, orUndefined);
     if (streq0(descriptor, "k:float")) return fcFmt(g->c, "(%s.kind == K_Float ? %d : %s.kind == K_Int ? %d : %s)", v, FGOV_ExactKind, v, FGOV_IntToFloat, orUndefined);
     if (streq0(descriptor, "k:bool")) return FG_EXACT(fcFmt(g->c, "%s.kind == K_Bool", v));
     if (streq0(descriptor, "k:char")) return FG_EXACT(fcFmt(g->c, "%s.kind == K_Char", v));
@@ -42,6 +43,9 @@ static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descri
         case 'c':
             fcSetAdd(g->ovClassNames, name);
             return fcFmt(g->c, "(%s.kind == K_Class ? %s(%s) : %s)", v, OvdFn(g, name), v, orUndefined);
+        case 'e':   /* (an enum parameter: a value of exactly that enum) */
+            fcSetAdd(g->isOfTypes, name);
+            return fcFmt(g->c, "(%s.kind == K_Int && %s(%s) ? %d : %s)", v, IsOfFn(g, name), v, FGOV_ExactKind, orUndefined);
         case 'i': {
             const char* enumerable;
             fcSetAdd(g->isOfTypes, name);

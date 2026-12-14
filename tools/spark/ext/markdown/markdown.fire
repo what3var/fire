@@ -91,20 +91,11 @@ namespace SparkMarkdown {
         public defined int At = 0
         // the anchor each file of the History was followed with ("" none): back and forward scroll to it again
         public List<string> Anchors
-        // the editors by the file of their document (the last one made for it): a link with an anchor, or Help, scrolls the editor of a page that is
-        // already open as well as the one it opens (Reveal)
-        static Dictionary<string, SparkMarkdown.MarkdownEditor> editors
-        static Dictionary<string, SparkMarkdown.MarkdownEditor> Editors() {
-            if (SparkMarkdown.MarkdownEditor.editors == undefined) { SparkMarkdown.MarkdownEditor.editors = new Dictionary<string, SparkMarkdown.MarkdownEditor>() }
-            return SparkMarkdown.MarkdownEditor.editors
-        }
-
         construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
             this.History = new List<string>()
             this.History.Add(doc.Path)
             this.Anchors = new List<string>()
             this.Anchors.Add("")
-            if (doc.Path != "") { SparkMarkdown.MarkdownEditor.Editors()[doc.Path] = this }
             this.view = new UI.DockPanel(0, 0, -1, -1)
             this.Code = new SparkMarkdown.FormatCode(doc.Text(), 0, 0, 560, -1)
             this.Code.Dock = UI.Dock.Left
@@ -220,24 +211,20 @@ namespace SparkMarkdown {
                 this.ShowAt()
                 return
             }
-            if (this.Host.Open(full) && anchor != "") { SparkMarkdown.MarkdownEditor.Reveal(full, anchor) }
+            // (the tab of the page - opened, or the one open already - scrolls there through spark: IEditorHost.OpenAt and Reveal)
+            this.Host.OpenAt(full, anchor)
         }
 
-        // The editor of the file (the last one made for it, when its document is still the one open) scrolls to the heading with this anchor: after
-        // a link or Help opened the page, or found it already open. False when no Markdown editor shows it or the page has no such heading.
-        public static bool Reveal(string path, string anchor) {
-            if (path == "" || anchor == "") { return false }
-            var full = IO.Path.GetFullPath(path)
-            var all = SparkMarkdown.MarkdownEditor.Editors()
-            if (!all.ContainsKey(full)) { return false }
-            var editor = all[full]
-            if (editor.Document.Path != full) { return false }
-            if (editor.At != 0) {
+        // IEditor.Reveal (spark.api 1.7, IEditorHost.OpenAt: a link page.md#anchor or Help opened the page, or found it open): the preview scrolls to the
+        // heading with this anchor - of the document's own page (an editor that was following links goes back to it). False when the page has no such heading.
+        public override bool Reveal(string location) {
+            if (location == undefined || location == "") { return false }
+            if (this.At != 0) {
                 // (it was following links: the page of the document is the first of its history)
-                editor.At = 0
-                editor.ShowAt()
+                this.At = 0
+                this.ShowAt()
             }
-            return editor.Preview.ScrollToAnchor(anchor)
+            return this.Preview.ScrollToAnchor(location)
         }
 
         undefined ShowAt() {
