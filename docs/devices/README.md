@@ -125,7 +125,8 @@ connected is connected first. `Show sent` hides what was sent, `Follow` keeps th
 
 A program that spark runs in the VM reaches spark's devices through `FIRE_DEVICE_HOST` (the list, connect, read and write, the default device, the packet trace -
 [spark](../tools/spark.md#devices-spark-in-fire)); `DeviceManager.IsShared()` is true then. Without a host (`forge run`, a test) the program in the VM has the serial ports
-of the machine and `loopback:echo` itself.
+of the machine itself, as a native program has (`FIRE_DEVICES`; `loopback:echo` comes from spark's loopback device then, or from `-DFIRE_DEVICES="\"loopback,serial\""`
+in a native build).
 
 ## Simulations that run alongside
 
