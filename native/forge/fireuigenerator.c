@@ -484,7 +484,11 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
         }
     } else
     if (element != g->self) {
-        if (g->preview && fmReal(info->def)) fmLineF(g, "FxPreview.Current = %s", fmUiQuote(c, info->def->cls));   /* (the class that is made now: a failure names it) */
+        if (g->preview && fmReal(info->def)) {
+            /* (the class that is made now: a failure names it; `@cur` says it to the host before the class is made - a class that never returns is named by the last one) */
+            fmLineF(g, "FxPreview.Current = %s", fmUiQuote(c, info->def->cls));
+            fmLine(g, "print(\"@cur \" + FxPreview.Current)");
+        }
         fmLineF(g, "var %s = %s", local, info->def->create);
     }
     if (g->preview && !partBindings && !fmIsPart(info->def) && !element->via) {
@@ -1406,7 +1410,8 @@ static FC_LATER const char* fmPreviewSandbox(FcCtx* c, FmDocument* document) {
 
 /* GeneratePreview with the classes of the project (docs/spec/SANDBOX.md): `includes` are the files of the project that hold only declarations (NULL: none - the placeholders
  * of the plain preview), `skip` the classes that failed before, in pairs with the reason. The script sets UI.Design.Active, builds the preview, and when that throws it prints
- * `@fail <class>|<message>` and ends with the code 3: the host asks again with that class in `skip`. */
+ * `@fail <class>|<message>` and ends with the code 3: the host asks again with that class in `skip`. The script says `@start` when it begins to run (after the compile and the
+ * start of the VM: the host's time limit counts from there) and `@cur <class>` before it makes each class of the project (a class that never returns is the last one named). */
 static FC_LATER const char* fmUiGeneratePreviewReal(FcCtx* c, FmDocument* document, const char* sourceName, FcList* previewLines, FcList* includes, FcList* skip) {
     const char* text;
     FcList* oldIncludes = fmPreviewIncludes;
@@ -1422,5 +1427,5 @@ static FC_LATER const char* fmUiGeneratePreviewReal(FcCtx* c, FmDocument* docume
     } FC_END_TRY;
     fmPreviewIncludes = oldIncludes;
     fmPreviewSkip = oldSkip;
-    return fcFmt(c, "%s\nUI.Design.Active = true\nFxPreview fxP\ntry {\n    fxP = new FxPreview()\n} catch (Exception fxE) {\n    print(\"@fail \" + FxPreview.Current + \"|\" + fxE.Message.Replace(\"\\n\", \" \"))\n    terminate(3)\n}\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\nfxP.Window.Cycle()\n", text);
+    return fcFmt(c, "%s\nprint(\"@start\")\nUI.Design.Active = true\nFxPreview fxP\ntry {\n    fxP = new FxPreview()\n} catch (Exception fxE) {\n    print(\"@fail \" + FxPreview.Current + \"|\" + fxE.Message.Replace(\"\\n\", \" \"))\n    terminate(3)\n}\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\nfxP.Window.Cycle()\n", text);
 }

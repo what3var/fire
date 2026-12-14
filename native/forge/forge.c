@@ -129,6 +129,10 @@ static bool fcStrictTag(const char* path);
 #include <sys/time.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
+#ifdef __linux__
+#include <signal.h>
+#include <sys/prctl.h>
+#endif
 #endif
 #include "build/toolchain.c"
 #include "build/builder.c"
