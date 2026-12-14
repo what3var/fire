@@ -430,7 +430,13 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   spark (`spark-mcp.json` in the folder `fire` of the application data, the URL on `127.0.0.1` and a token), so AI tools and the assistant work with either. The row is kept
   (`spark.mcpServer`: the server starts with spark); *Tools > Options > AI Tools* sets it and the port (`spark.mcpPort`, 0: a free one). The server never blocks the window: it is
   `Mcp.HttpHost`, a job the window pumps like the others, and `check` answers when the build has ended. The status bar says where it listens or why it could not start.
-- **Tools > Assistant** switches the **assistant** on and off ([assistant](../ai/assistant.md), the C# spark's *Tools > Assistant*): the program `Assistant/assistant.fire`
+- **Tools > Assistant** is a submenu: *Enabled* (checkable, below), the **character** - the row is named after the one chosen (*Sparky*), its submenu has Sparky,
+  Flint and Wick as a choice of one -, *Model* (the models of the catalog of `ai.models` whose files are in the models folder, `FIRE_MODELS`, as a choice of one - the
+  one `assistant.json` names, else the one the assistant takes, the first that is there; none: a disabled "(no model installed)" - and *Download Models...*, the page of
+  the assistant of the Setup Wizard) and *Settings...* (*Tools > Options* at the page *AI Tools*). The character and the model go into `assistant.json` (what else it holds
+  stays); a running assistant hears them at once (the MCP event `{"event": "settings", "character": ..., "model": ...}`: it changes its character, loads the model when
+  it is idle - else at its next start), one that does not run reads the file at its start. The submenus are filled when they open (`UI.MenuItem.OnOpen`), so a model that
+  came with a download or a character chosen in the assistant's own menu shows. **Tools > Assistant > Enabled** switches the **assistant** on and off ([assistant](../ai/assistant.md), the C# spark's *Tools > Assistant*): the program `Assistant/assistant.fire`
   next to spark (the package `assistant`; a checkout: `src/fire.Editor/Assistant/assistant.fire`) as a process of its own that talks to spark over the MCP server - which runs
   while the assistant is on, whatever *MCP Server* says. The row is kept (`spark.assistant`: it starts with spark; also *Tools > Options > AI Tools* and the page of the
   assistant of the first start, which writes the character and the model into `assistant.json` - the catalog of `ai.models` there, with what fits this machine; *Finish*

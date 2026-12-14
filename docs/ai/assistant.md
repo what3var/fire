@@ -74,7 +74,12 @@ tool `spark_state` says - the way of a question to spark and back without a mode
 ## Principles
 
 * **Off by default.** The setup has its own, unchecked task "The assistant" (spark takes it over once, at its first start). In spark it can be switched
-  on and off at any time (*Tools > Assistant*).
+  on and off at any time (*Tools > Assistant > Enabled*).
+* **Chosen in spark too.** *Tools > Assistant* in spark in fire has, besides *Enabled*, the character (the submenu is named after the one chosen - *Sparky*
+  -, with Sparky, Flint and Wick), *Model* (the models that are there; *Download Models...* opens the page of the assistant of the Setup Wizard) and *Settings...*
+  (*Tools > Options > AI Tools*). spark writes the choice into `assistant.json`; a running assistant hears it at once - the MCP event `{"event": "settings",
+  "character": "flint", "model": "lfm3-1.7b"}`: it changes its character as with its own menu and loads the model (while it downloads, thinks or answers: at its
+  next start). The trace of the tests has `character <id>` and `model <id>` for it.
 * **Poked, not pushing.** At its very first start it says "Just poke me when you have a question: a click on me, or Ctrl+^ in spark." Afterwards it
   starts quietly (only the character, asleep). A poke - a click on it, or **Ctrl+^** in spark (the key left of 1) - opens the bubble with the question
   line; a second poke closes it.

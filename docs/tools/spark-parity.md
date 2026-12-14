@@ -204,7 +204,10 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Language >  |  | yes | erledigt | ExplorerMenuTests, ExtTests |
 | Language >  |  | yes | erledigt | ExplorerMenuTests, ExtTests |
 | Options... |  | yes | erledigt | F1Tests, F3Tests, FrameTests |
-| Assistant | Ctrl+^ | yes | erledigt | AssistantTests, MenuTipTests |
+| Assistant > Enabled | Ctrl+^ | yes | erledigt | AssistantTests, MenuTipTests |
+| Assistant > *character* (Sparky, Flint, Wick) |  | fire only (C#: the assistant's own menu) | erledigt | AssistantTests |
+| Assistant > Model (the models there; Download Models...) |  | fire only | erledigt | AssistantTests |
+| Assistant > Settings... |  | fire only | erledigt | AssistantTests, MenuTipTests |
 | MCP Server (for AI Tools) |  | yes | erledigt | McpTests |
 
 ### View
