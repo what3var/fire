@@ -12,7 +12,7 @@ True
 Cannot coerce type Int to String: '!' does not make the text of a value (write "" + x or x.ToString()).
 Cannot coerce type Int to Bool.
 Cannot coerce type Int to Undefined: the operand that gives '!' its type is undefined.
-Cannot coerce type Bool to Int.
+6
 Cannot coerce type Int to String: '!' does not make the text of a value (write "" + x or x.ToString()).
 Cannot coerce type Int to Undefined: the operand that gives '!' its type is undefined.
 Type Undefined is not numeric.

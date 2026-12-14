@@ -1560,6 +1560,7 @@ static void dbgEvArith(DbgEval* c, char op, DbgEv* a, const DbgEv* b) {
     if (c->skip || c->error) return;
     if (op == '+' && (x.kind == K_String || y.kind == K_String)) { dbgEvConcat(c, a, b); return; }
     if (x.kind == K_String || y.kind == K_String) { dbgEvFail(c, "'%s' on a string", op == '-' ? "-" : op == '*' ? "*" : op == '/' ? "/" : "%", NULL); return; }
+    charOperands(&x, &y);   /* (a char is its code, as in the program) */
     if (!isNumeric(x) || !isNumeric(y)) {
         char o[2];
         o[0] = op; o[1] = 0;
@@ -1594,6 +1595,10 @@ static int dbgEvCompare(DbgEval* c, const DbgEv* a, const DbgEv* b) {
         if (!dbgEvUnitsOk(c, a->v, b->v)) return 2;
         return compare(a->v, b->v);
     }
+    {
+        Value x = a->v, y = b->v;
+        if (charOperands(&x, &y) && isNumeric(x) && isNumeric(y)) return compare(x, y);   /* (a char and a number: its code) */
+    }
     dbgEvFail(c, "%s and %s cannot be compared", dbgEvKind(a), dbgEvKind(b));
     return 2;
 }
@@ -1606,7 +1611,7 @@ static bool dbgEvEquals(DbgEval* c, const DbgEv* a, const DbgEv* b) {
         }
         return opEq(a->v, b->v);
     }
-    if (a->v.kind == K_Word || b->v.kind == K_Word) return opEq(a->v, b->v);
+    if (a->v.kind == K_Word || b->v.kind == K_Word || (a->v.kind == K_Char) != (b->v.kind == K_Char)) return opEq(a->v, b->v);   /* (a char and a number: its code) */
     return eq(a->v, b->v);   /* (objects, arrays, buffers: by reference) */
 }
 

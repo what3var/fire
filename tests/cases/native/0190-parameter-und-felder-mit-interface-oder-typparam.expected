@@ -1,10 +1,10 @@
 13
-Parameter 'b' is an IShape, not Blob.
+Parameter 'b' is of type IShape, not Blob.
 3
 1
-Parameter 'xs' is an IEnumerable, not Int.
+Parameter 'xs' is of type IEnumerable, not Int.
 animal
-Parameter 'a' is a T (Dog), not String.
-Field 'inside' is a T (Dog), not String.
+Parameter 'a' is of type T (Dog), not String.
+Field 'inside' is of type T (Dog), not String.
 5cm
-Field 'value' is a T (in cm), not Int.
+Field 'value' is of type T (in cm), not Int.

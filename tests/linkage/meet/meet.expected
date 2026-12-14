@@ -7,7 +7,7 @@ call -1
 bag 2 4 bag True True
 total 9
 caught bad
-type Parameter 'value' is a T (int), not String.
+type Parameter 'value' is of type T (int), not String.
 dyn 2 4
 miss Method 'Nope' not found on 'Pt'.
 arity Method 'CompareTo' on 'Pt' has no overload with 0 argument(s) (available: 1 argument(s)).

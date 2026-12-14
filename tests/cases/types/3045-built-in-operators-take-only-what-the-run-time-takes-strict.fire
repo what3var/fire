@@ -1,0 +1,64 @@
+#strict
+// The built-in operators between built-in types (SPEC 1.1; DECISIONS Nachtrag 14.12.2026 (4)): where the types of both operands are known, an operand
+// the run time never takes is TC002, an error in lax mode too. Arithmetic, the order and the bit operators take numbers - int, float (not the bit
+// operators), word, an enum value and a char (its code). A string only joins with `+` and compares with a string; a bool is a number only with
+// 'b!int'; an array and a lambda take part in no arithmetic. An object, `any`, `==`/`!=` are not judged here. And `any` to a single operator of a
+// class (or to the single method of a base-type extension) is what a single method says of it: an error in strict mode (3044 is lax).
+class One {
+    public int n
+    construct(int n) { this.n = n }
+    One operator-(One o) { return new One(this.n - o.n) }
+    int operator[](int i) { return i }
+}
+char c = 'a'
+int i = 2
+float f = 1.5
+bool b = true
+string s = "x"
+word w = 5!word
+int ar[] = [1, 2]
+var l = () => 1
+print(s - 1)
+print(s * 2)
+print(i / s)
+print(s % i)
+print(s ^ 2)
+print(s < 1)
+print(c < s)
+print(s & 1)
+s -= 1
+print(b * -1)
+print(true * -1)
+print(i + b)
+print(f - b)
+print(b < false)
+print(c > b)
+print(b & b)
+print(b | false)
+print(b # true)
+print(b << 1)
+print(f & 1)
+print(i << f)
+print(w | f)
+print(ar + 1)
+print(ar * 2)
+print(l - 1)
+print(c < ar)
+// no error
+print(s + i + c + b + f + w + ar)
+print(i + s)
+print(s < "y")
+print(c * 2 + i * c + c - 'a')
+print(c < 100)
+print(c & 0x1F)
+print(w + c)
+print(b!int * -1)
+print(i == b)
+print(s != c)
+any a = new One(1)
+One o = new One(5)
+print((o - a).n)
+any k = 3
+print(o[k])
+print("a".PadLeft(k))
+//# name: types: the built-in operators take only what the run time takes (strict mode)

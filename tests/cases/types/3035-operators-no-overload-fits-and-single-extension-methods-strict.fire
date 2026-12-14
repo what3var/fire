@@ -3,7 +3,8 @@
 // nothing takes them, it is TC002, an error in lax mode too - several overloads of an operator (also by enum), one operator (its argument check),
 // `operator[]` for reading and writing, a compound assignment, an object without the operator (the built-in one takes no object), an object on the
 // right only (the class of the left operand alone is asked). The single method of a base-type extension gets the argument check of every call.
-// Nothing for `any`, `==` of an object without `operator==`, `+` with a string, a number into a 'string' parameter (TC037).
+// No error for `any` to several overloads (`b * a`), `==` of an object without `operator==`, `+` with a string, a number into a 'string' parameter
+// (TC037); `any` to the single method of a base-type extension is what a single method says of it (Nachtrag 14.12.2026 (4)): a error in strict mode.
 enum Color { Red, Green }
 enum Shade { Dark, Light }
 class Box {
@@ -45,7 +46,7 @@ print(2 * b)
 print("s" - b)
 b *= "x"
 print("a".Y("s"))
-// no error
+// no error (but `"a".Y(a)`: the any argument, see above)
 any a = "z"
 print(b * a)
 print("a".Y(a))

@@ -72,7 +72,7 @@ b.Size = undefined        // allowed
 ```
 
 The same holds for a **class**: a parameter or field declared `Point p` holds `undefined` or an object of `Point` or of a class derived from it;
-anything else is an `ArgumentException` (`Parameter 'p' is a Point, not String.`). An **interface** is checked the same way (the class of the object
+anything else is an `ArgumentException` (`Parameter 'p' is of type Point, not String.`). An **interface** is checked the same way (the class of the object
 declares it; `IEnumerable` also takes arrays, buffers and strings), and a **type parameter** by its type argument: an object keeps the type
 arguments of its `new` (`T value` of a `Box<int>` holds only ints without a unit - `Box<int : cm>` ints in cm, `Box<int : any>` ints in any
 unit -, of a `Box<float>` a float - a whole number becomes one), a call of a generic
@@ -90,7 +90,7 @@ class Show {
 print(Show.Of(new Point()))
 print(Show.Of(undefined))
 any o = new Other()
-try { Show.Of(o) } catch (ArgumentException e) { print(e.Message) }   // Parameter 'p' is a Point, not Other.
+try { Show.Of(o) } catch (ArgumentException e) { print(e.Message) }   // Parameter 'p' is of type Point, not Other.
 ```
 
 The native compiler relies on this promise: with it the arithmetic on such parameters and fields is plain C++ on the number, and the fields and
@@ -141,7 +141,7 @@ class Owner {
 var o = new Owner(new Dog("Rex"))
 print("[" + o.Label + "] " + o.Favourite + " " + o.Pet.Name)              // [] Red Rex
 any nothing = undefined
-try { o.Pet = nothing } catch (ArgumentException e) { print(e.Message) }   // Field 'Pet' is a Dog and never undefined.
+try { o.Pet = nothing } catch (ArgumentException e) { print(e.Message) }   // Field 'Pet' is of type Dog and never undefined.
 ```
 
 - A `defined string` starts at `""`, a `defined` enum at its first value.
@@ -203,7 +203,7 @@ The checker runs after every compile and in the editor while you type. Its findi
 | Code | Meaning |
 |---|---|
 | `TC001` | a value does not fit the declared type (assignment, initializer, field); a value whose type is a class or an interface that the declared class or interface is not, does not derive from and does not implement - a downcast without a cast (`Circle c = shape`, write `shape!Circle`) or a type without a relation - is always an error (also as `TC002`, `TC003`; see [Classes and interfaces go up, not down](#classes-and-interfaces-go-up-not-down)), and so is an array or a generic object whose element type or type argument does not go up (`Circle cs[] = shapes`, `List<Circle> lc = shapeList`); a value of type `any` or `class` into a specific type without a cast (`Circle c = a`, write `a!Circle` - see [`any` needs a cast](#any-needs-a-cast)) |
-| `TC002` | a call has a number of arguments that no overload takes, or an argument does not fit its parameter (on a value whose type is known - a class, an interface, a string, an array, ... -, a method or `new C(...)` with a number of arguments that nothing of that name takes, and the call of a lambda whose type is known (`g()` for a `lambda<int>`; default values of a lambda may be left out): always an error - not inside an expression tree) |
+| `TC002` | a call has a number of arguments that no overload takes, or an argument does not fit its parameter (on a value whose type is known - a class, an interface, a string, an array, ... -, a method or `new C(...)` with a number of arguments that nothing of that name takes, and the call of a lambda whose type is known (`g()` for a `lambda<int>`; default values of a lambda may be left out): always an error - not inside an expression tree); a built-in operator with an operand it never takes, where both types are known - `"a" - 1`, `true * -1` (write `true!int`), `1.5 & 1`; a `char` is its code and goes with numbers ([Operators](03-operators.md#arithmetic)) |
 | `TC003` | a return value or a lambda result does not fit |
 | `TC004` | a parameter has no type |
 | `TC005` | a method has no return type |
@@ -301,7 +301,7 @@ usually a type: `List<string>` instead of a raw `List`, a return type instead of
 
 **What the cast does.** `!Circle`, `!string`, `!bool` and the array casts (`!int[]`, `!Circle[]`, `!int[][]`) only check - an
 `ArgumentException` when the value is something else. `!int`, `!float`, `!char` and `!word` **convert**: `2.6!int` is 3, `65!char`
-is `'A'`. So where the value must already be a number, test it rather than cast it:
+is `'A'`, `'A'!int` is 65, `true!int` is 1 (`false!int` 0). So where the value must already be a number, test it rather than cast it:
 
 ```
 any x = 2.6

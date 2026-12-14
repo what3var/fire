@@ -525,7 +525,7 @@ then the elements of the project (`local:` classes), the containers, the control
   `ZIndex="0"` is left out. The order of the markup - and with it the layout of a stack or a dock panel - stays; it is one change of the text, one step of
   the undo. In other containers (a `SplitPanel`, ...) *Arrange* moves the element in the markup, whose order is the order of drawing there.
 - **Defaults in the Properties panel:** an attribute that is not given shows its default: the value of a **fresh instance** of the element's class, else the
-  `[Default v]` of the member (forge's `markupAttributes` passes it), else nothing ([markup](../ui/markup.md#defaults-for-the-designer)). The instances are made by the
+  `[Default v]` of the member (forge's `markupAttributes` passes it), else nothing ([markup](../ui/markup.md#members-of-your-own-classes-property-elements-converters-text)). The instances are made by the
   program of the design view in its sandbox, after its picture (no second process): serve's `markupModel` gets `defaults` - the elements already read - and its script makes
   each other element class it runs with the constructor the markup uses and prints the properties the panel edits as markup text (`@default <element>|<attribute>|<value>`, then
   `@defaults <element>`; enums by name, flags as `Top, Left`, colours as `#RRGGBB`, numbers, `true`/`false`). The editor keeps them per element (`Defaults`,

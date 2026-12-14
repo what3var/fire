@@ -1,8 +1,8 @@
 Rex wuff
-E1 An element of an array of Dog must be a Dog (or undefined), not Cat.
-E2 An element of an array of Dog must be a Dog (or undefined), not String.
+E1 An element of an array of Dog must be of type Dog (or undefined), not Cat.
+E2 An element of an array of Dog must be of type Dog (or undefined), not String.
 E3 An array of Animal cannot be stored where an array of Dog is declared.
-E4 An element of an array of Dog must be a Dog (or undefined), not Int.
+E4 An element of an array of Dog must be of type Dog (or undefined), not Int.
 Bello wuff undefined
 5 x
 2 L2 wuff
