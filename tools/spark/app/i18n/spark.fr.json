@@ -135,6 +135,7 @@
     "tools.options": "_Options...",
     "tools.assistant": "_Assistant",
     "tools.mcp": "Serveur _MCP (outils d’IA)",
+    "tools.mcp.tip": "Offre l'éditeur aux outils d'IA de cet ordinateur via MCP : documents, erreurs, Vérifier, Exécuter (docs/tools/spark-mcp.md).",
     "tools.language": "_Langue",
     "view": "Affic_hage",
     "view.output": "_Sortie",
@@ -354,7 +355,14 @@
     "fileTypes": "Ouvrir ces types de fichiers avec spark (pour cet utilisateur) :",
     "fileTypesRegistered": "Les types de fichiers cochés s'ouvrent maintenant avec spark.",
     "fileTypesRemoved": "Les types de fichiers de spark ont été retirés.",
-    "fileTypesFailed": "Les types de fichiers n'ont pas pu être modifiés : {reason}"
+    "fileTypesFailed": "Les types de fichiers n'ont pas pu être modifiés : {reason}",
+    "mcp": "Outils d'IA",
+    "mcpServer": "Serveur MCP : offrir l'éditeur aux outils d'IA de cet ordinateur",
+    "mcpServer.tip": "Démarre le serveur MCP de spark avec spark (Outils > Serveur MCP (outils d’IA) le bascule tout de suite) : les outils d'IA de cet ordinateur lisent les documents et les erreurs et lancent Vérifier et Exécuter.",
+    "mcpPort": "Port du serveur MCP (0 : un port libre à chaque démarrage)",
+    "mcpPort.tip": "Le port sur 127.0.0.1 où écoute le serveur MCP ; 0 en prend un libre, un port fixe échoue si un autre programme l'occupe.",
+    "mcpHint": "Le serveur n'écoute que sur 127.0.0.1 ; l'URL et le jeton sont dans spark-mcp.json, dans le dossier fire des données d'application (docs/tools/spark-mcp.md).",
+    "mcpPortBad": "Le port du serveur MCP est un nombre de 0 à 65535."
   },
   "dialog": {
     "ok": "OK",
@@ -1684,5 +1692,11 @@
     "repo.cmd.stashPop.tip": "Remet les modifications de la remise et la supprime.",
     "repo.cmd.stashDrop": "Supprimer {name}...",
     "repo.cmd.stashDrop.tip": "Jette la remise (demande d'abord)."
+  },
+  "mcp": {
+    "started": "Serveur MCP : {url} (jeton dans {file}).",
+    "stopped": "Serveur MCP arrêté.",
+    "failed": "Le serveur MCP n'a pas pu démarrer : {reason}",
+    "fileFailed": "Le fichier de connexion du serveur MCP n'a pas pu être écrit : {reason}"
   }
 }

@@ -1,0 +1,642 @@
+#import "spark.api"
+#import "spark.services"
+#import "mcp"
+#import "json"
+#import "filesystem"
+#import "process"
+#import "i18n"
+
+namespace SparkApp {
+    // spark as an MCP server (docs/tools/spark-mcp.md; the C# spark's MainWindow.Mcp and fire.Projects.Mcp): the editor's state, its documents, the
+    // errors, the output and the commands Check, Run and Stop as tools for an AI client - the assistant (packages/assistant), or any other MCP client -,
+    // and the documentation and the samples of fire. Off until Tools > MCP Server switches it on (the setting spark.mcpServer: on at the next start too).
+    //
+    // It listens on 127.0.0.1 only (spark.mcpPort, 0: a free port each time) with Mcp.HttpHost, which the dispatcher of the window pumps: every request
+    // is answered on the thread of the window between two frames, nothing waits - `check` answers when its build ended (Mcp.Result.Later). Every
+    // request needs the token; URL and token are in the connection file (only the user can read it), which Stop removes again.
+    class McpService : Spark.Services.IPumped {
+        Workbench bench
+        Mcp.Server server
+        Mcp.HttpHost host
+        // the token of this start, why the last start failed
+        public string Token = ""
+        public string Error = ""
+        // the files written at the start (the one of the newest spark, the one of this process)
+        public string ConnectionFile = ""
+        public string InstanceFile = ""
+        // what the clients were told last: the project and folder (Describe), the state (active document, run, build)
+        string project = ""
+        string folder = ""
+        string seen = ""
+        bool wasRunning = false
+        // the builds that ended (BuildEnded), and the count when `check` started its build; whether the last one succeeded
+        defined int buildEnds = 0
+        defined int checkFrom = -1
+        bool lastBuildOk = false
+        Spark.Services.DocIndex docs
+        Spark.Services.SampleTexts samples
+
+        public static string StateUri = "spark://state"
+        public static string OutputUri = "spark://output"
+
+        construct(Workbench bench) { this.bench = bench }
+
+        destruct() { try { this.Stop() } catch (Exception e) { } }
+
+        public bool IsRunning { get { return this.host != undefined } }
+        // http://127.0.0.1:<port>/mcp while it runs, else ""
+        public string Url { get { return this.host == undefined ? "" : this.host.Url } }
+        public defined int Port { get { return this.host == undefined ? 0 : this.host.Port } }
+        // the names of the connected clients
+        public List<string> Clients() {
+            if (this.server == undefined) { return new List<string>() }
+            return this.server.Clients()
+        }
+        // the server itself (the tests: its tools)
+        public Mcp.Server Server { get { return this.server } }
+
+        // ---- the connection file ----
+
+        // The folder of the connection files: FIRE_MCP_FOLDER (tests), else "fire" in the application data of the user - %APPDATA% on Windows,
+        // ~/Library/Application Support on macOS, $XDG_CONFIG_HOME or ~/.config elsewhere (the folder of the C# spark: .NET's ApplicationData).
+        public static string Folder() {
+            var own = Environment.Get("FIRE_MCP_FOLDER")
+            if (own != undefined && own != "") { return own }
+            string data = ""
+            if (Environment.Platform == "windows") {
+                var app = Environment.Get("APPDATA")
+                if (app != undefined && app != "") { data = app }
+            }
+            if (data == "") {
+                var home = Environment.Get("HOME")
+                if (home == undefined || home == "") { home = Environment.Get("USERPROFILE") }
+                if (home == undefined || home == "") { home = IO.Path.GetTempPath() }
+                if (Environment.Platform == "macos") { data = IO.Path.Combine(home, "Library", "Application Support") }
+                else {
+                    var xdg = Environment.Get("XDG_CONFIG_HOME")
+                    data = xdg != undefined && xdg != "" ? xdg : IO.Path.Combine(home, ".config")
+                }
+            }
+            return IO.Path.Combine(data, "fire")
+        }
+
+        // spark-mcp.json: the spark that started its server last. spark-mcp/<pid>.json: one per spark (a client that serves all of them reads the folder).
+        public static string ConnectionFileOf() { return IO.Path.Combine(McpService.Folder(), "spark-mcp.json") }
+        public static string InstanceFolder() { return IO.Path.Combine(McpService.Folder(), "spark-mcp") }
+
+        // The text of the files: {"url", "token", "pid", "server", "project", "folder"}.
+        string FileText() {
+            return "{\"url\":" + McpService.Q(this.Url) + ",\"token\":" + McpService.Q(this.Token) + ",\"pid\":" + Process.CurrentId + ",\"server\":\"spark\",\"project\":" +
+                   McpService.Q(this.project) + ",\"folder\":" + McpService.Q(this.folder) + "}"
+        }
+
+        // Writes a file only the user can read (POSIX: 0600 before the token goes in; Windows: the profile of the user is the user's).
+        static undefined WritePrivate(string path, string text) {
+            var dir = IO.Path.GetDirectoryName(path)
+            if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+            if (!IO.File.Exists(path) && Environment.Platform != "windows") {
+                IO.File.WriteAllText(path, "")
+                try { Process.Run("chmod", ["600", path], undefined, 5000) } catch (Exception e) { }
+            }
+            IO.File.WriteAllText(path, text)
+        }
+
+        undefined WriteFiles() {
+            try {
+                McpService.WritePrivate(this.ConnectionFile, this.FileText())
+                McpService.WritePrivate(this.InstanceFile, this.FileText())
+            } catch (Exception e) { this.bench.Status(I18n.Format("spark", "mcp.fileFailed", "reason", e.Message)) }
+        }
+
+        // The files of sparks that ended without removing them (their process is gone).
+        static undefined DropStale() {
+            var dir = McpService.InstanceFolder()
+            if (!IO.Directory.Exists(dir)) { return }
+            foreach (f in IO.Directory.GetFiles(dir, "*.json")) {
+                string file = f
+                any pid = IO.Path.GetFileNameWithoutExtension(file).TryToInt()
+                if (pid == undefined || pid == Process.CurrentId) { continue }
+                if (!Process.IsAlive(pid!int)) { try { IO.File.Delete(file) } catch (Exception e) { } }
+            }
+        }
+
+        // What this spark works on - the solution, else the folder of the active document - into its files (the assistant shows it with several sparks).
+        public undefined Describe() {
+            if (this.host == undefined) { return }
+            string path = undefined
+            if (this.bench.Explorer.IsOpen) { path = this.bench.Explorer.Workspace }
+            else if (this.bench.Active != undefined && this.bench.Active.Doc.Path != "") { path = this.bench.Active.Doc.Path }
+            string dir = ""
+            if (path != undefined) { dir = IO.Directory.Exists(path) ? path : IO.Path.GetDirectoryName(path) }
+            string name = "spark"
+            if (this.bench.Explorer.IsOpen) { name = IO.Path.GetFileNameWithoutExtension(this.bench.Explorer.Workspace) }
+            else if (dir != "") { name = IO.Path.GetFileName(dir) }
+            if (name == this.project && dir == this.folder) { return }
+            this.project = name
+            this.folder = dir
+            this.WriteFiles()
+        }
+
+        // ---- start and stop ----
+
+        // Starts the server on 127.0.0.1 (spark.mcpPort; 0: a free port) and writes the connection files. False (Error says why) when the port is taken.
+        public bool Start() {
+            if (this.host != undefined) { return true }
+            this.Error = ""
+            defined int port = 0
+            any p = this.bench.Settings.Get("spark", "mcpPort", 0)
+            if (p is of int) { port = p!int }
+            if (port < 0 || port > 65535) { port = 0 }
+            var s = new Mcp.Server("spark", Spark.Services.AboutInfo.Version)
+            s.Instructions = "spark is the editor of the fire language. The tools read the documents of the editor and its errors, open files, change the " +
+                             "selected text, check (compile) the program, run and stop it. search_docs and read_doc find answers in the documentation of fire, " +
+                             "list_samples, list_sample_files and read_sample_file show sample programs. Paths are full paths or paths relative to the solution."
+            this.server = take s
+            this.server.OnActivity = func (string text) on this => { this.bench.Status(text) }
+            this.Register()
+            try { this.host = new Mcp.HttpHost(this.server, "127.0.0.1", port) } catch (Exception e) {
+                this.Error = e.Message
+                this.server = undefined
+                this.bench.Status(I18n.Format("spark", "mcp.failed", "reason", e.Message))
+                return false
+            }
+            this.Token = Mcp.HttpHost.NewToken()
+            this.host.Token = this.Token
+            this.ConnectionFile = McpService.ConnectionFileOf()
+            this.InstanceFile = IO.Path.Combine(McpService.InstanceFolder(), "" + Process.CurrentId + ".json")
+            McpService.DropStale()
+            this.project = undefined
+            this.folder = undefined
+            this.Describe()
+            this.seen = this.StateKey()
+            this.wasRunning = this.Running()
+            this.bench.Services.Dispatcher.Add(this)
+            this.bench.Status(I18n.Format("spark", "mcp.started", "url", this.Url, "file", this.ConnectionFile))
+            return true
+        }
+
+        // Stops the server: the clients' sessions end, the files go (spark-mcp.json only while it still names this spark).
+        public undefined Stop() {
+            if (this.host == undefined) { return }
+            try { this.server.LogJson("info", "{\"event\":\"closing\"}", "spark"); this.host.Pump() } catch (Exception e) { }
+            this.bench.Services.Dispatcher.Remove(this)
+            try { this.host.Close() } catch (Exception e) { }
+            this.host = undefined
+            this.server = undefined
+            try {
+                if (IO.File.Exists(this.InstanceFile)) { IO.File.Delete(this.InstanceFile) }
+                if (IO.File.Exists(this.ConnectionFile)) {
+                    any conn = Json.Parse(IO.File.ReadAllText(this.ConnectionFile))
+                    if (conn is of JsonObject && "" + conn.Get("pid") == "" + Process.CurrentId) { IO.File.Delete(this.ConnectionFile) }
+                }
+            } catch (Exception e) { }
+            this.Token = ""
+        }
+
+        // The setting (spark.mcpServer) and the server agree: started or stopped; `restart`: a running one starts anew (another port).
+        public undefined Apply(bool restart = false) {
+            var want = this.bench.Settings.Get("spark", "mcpServer", false) == true
+            if (restart && this.IsRunning) { this.Stop() }
+            if (want && !this.IsRunning) { this.Start() }
+            if (!want && this.IsRunning) {
+                this.Stop()
+                this.bench.Status(I18n.Text("spark", "mcp.stopped"))
+            }
+        }
+
+        // ---- the cycle ----
+
+        public bool Pump() {
+            if (this.host == undefined) { return false }
+            var busy = this.host.Pump()
+            // the events the clients hear about: the active document, a run that started or ended
+            var running = this.Running()
+            if (running != this.wasRunning) {
+                this.wasRunning = running
+                this.server.LogJson("info", running ? "{\"event\":\"run started\"}" : "{\"event\":\"run ended\"}", "spark")
+                if (!running) { this.server.ResourceUpdated(McpService.OutputUri) }
+            }
+            var key = this.StateKey()
+            if (key != this.seen) {
+                this.seen = key
+                this.Describe()
+                this.server.ResourceUpdated(McpService.StateUri)
+            }
+            return busy
+        }
+
+        bool Running() { return this.bench.Runner.State == "running" || this.bench.Runner.State == "paused" }
+        bool Building() { return this.bench.Services.Build.IsRunning || this.bench.Runner.State == "building" }
+
+        string StateKey() {
+            string a = this.bench.Active == undefined ? "" : this.bench.Active.Doc.Path + "|" + this.bench.Active.Doc.Title
+            return a + "|" + this.Running() + "|" + this.Building() + "|" + this.bench.Open.Count
+        }
+
+        // A build ended (Runner.BuildEnded): the clients hear it, `check` gets its answer.
+        public undefined BuildEnded(Spark.Services.BuildResult r) {
+            this.buildEnds = this.buildEnds + 1
+            this.lastBuildOk = r.Succeeded
+            if (this.server == undefined) { return }
+            defined int errors = this.Count(1)
+            defined int warnings = this.Count(2)
+            this.server.LogJson(r.Succeeded ? "info" : "warning", "{\"event\":\"build\",\"what\":" + McpService.Q(this.bench.Runner.LastCommand) + ",\"ok\":" +
+                                (r.Succeeded ? "true" : "false") + ",\"errors\":" + errors + ",\"warnings\":" + warnings + "}", "spark")
+            this.server.ResourceUpdated(McpService.StateUri)
+        }
+
+        // ---- helpers ----
+
+        // JSON text of a string (null for undefined).
+        static string Q(any s) {
+            if (s == undefined) { return "null" }
+            return Mcp.Rpc.Text("" + s)
+        }
+
+        // An argument as text (undefined: not given).
+        static string Str(JsonObject args, string name) {
+            if (args == undefined || !args.Has(name)) { return undefined }
+            any v = args.Get(name)
+            if (v == undefined) { return undefined }
+            if (v is of string) { return v!string }
+            if (v is of float) {
+                float f = v!float
+                if (f == Math.Floor(f)) { return "" + Math.Round(f)!int }
+            }
+            return "" + v
+        }
+
+        // A number of the arguments - also from a text that begins with one ("12," of a small model); undefined: none.
+        static any Int(JsonObject args, string name) {
+            string s = McpService.Str(args, name)
+            if (s == undefined) { return undefined }
+            s = s.Trim()
+            defined int i = 0
+            if (i < s.Length && s.Substring(0, 1) == "-") { i = 1 }
+            while (i < s.Length && "0123456789".IndexOf(s.Substring(i, 1)) >= 0) { i = i + 1 }
+            if (i == 0 || (i == 1 && s.StartsWith("-"))) { return undefined }
+            return s.Substring(0, i).TryToInt()
+        }
+
+        // A path of a client: full, or relative to the solution (or to the folder of the active document); undefined for none.
+        string Resolve(string path) {
+            if (path == undefined || path.Trim() == "") { return undefined }
+            if (IO.Path.IsPathRooted(path)) { return IO.Path.GetFullPath(path) }
+            string dir = undefined
+            if (this.bench.Explorer.IsOpen) { dir = IO.Path.GetDirectoryName(this.bench.Explorer.Workspace) }
+            else if (this.bench.Active != undefined && this.bench.Active.Doc.Path != "") { dir = IO.Path.GetDirectoryName(this.bench.Active.Doc.Path) }
+            if (dir != undefined) { return IO.Path.GetFullPath(IO.Path.Combine(dir, path)) }
+            return IO.Path.GetFullPath(path)
+        }
+
+        // The open document of a full path (undefined: the active one).
+        OpenDocument DocumentOf(string full) {
+            if (full == undefined) { return this.bench.Active }
+            return this.bench.OpenOfPath(full)
+        }
+
+        static UI.Code.CodeEditor CodeOf(OpenDocument d) {
+            if (d == undefined) { return undefined }
+            if (d.Editor is of TextEditor) {
+                TextEditor t = d.Editor!TextEditor
+                return t.Code
+            }
+            try { return d.Editor.TextCode() } catch (Exception e) { }
+            return undefined
+        }
+
+        // The text of a document as the editor has it (undefined: no text).
+        static string TextOf(OpenDocument d) {
+            var code = McpService.CodeOf(d)
+            if (code != undefined) { return code.Text }
+            if (d.Doc.Kind == Spark.DocumentKind.Text) { return d.Doc.Text() }
+            return undefined
+        }
+
+        static string NameOf(OpenDocument d) { return d.Doc.Path != "" ? d.Doc.Path : d.Doc.Title }
+
+        // The first and the last line of the selection (1-based; without one the line of the caret).
+        static List<int> SelectionLines(UI.Code.CodeEditor code) {
+            defined int start = code.SelectionStart
+            defined int end = start + code.SelectionLength
+            defined int first = code.LineOf(start)
+            defined int last = code.LineOf(end)
+            if (end > start && last > first && code.OffsetOf(last, 0) == end) { last = last - 1 }
+            return new List<int>([first + 1, last + 1])
+        }
+
+        defined int Count(defined int kind) {
+            defined int n = 0
+            foreach (d in this.bench.AllDiagnostics()) { if (d.Kind!int == kind) { n = n + 1 } }
+            return n
+        }
+
+        // The error list: one line per problem, severity code file:line message.
+        string DiagnosticsText() {
+            var lines = new List<string>()
+            foreach (kind in [1, 2, 3]) {
+                foreach (d in this.bench.AllDiagnostics()) {
+                    if (d.Kind!int != kind) { continue }
+                    string severity = kind == 1 ? "Error" : (kind == 2 ? "Warning" : "Info")
+                    lines.Add(severity + " " + d.Code + " " + d.Path + ":" + d.Line + " " + d.Message)
+                }
+            }
+            if (lines.Count == 0) { return "No errors and no warnings." }
+            return "\n".Join(lines)
+        }
+
+        // ---- the state ----
+
+        string DocumentJson(OpenDocument d, bool active) {
+            string b = "{\"name\":" + McpService.Q(d.Doc.Title) + ",\"path\":" + McpService.Q(d.Doc.Path == "" ? undefined : d.Doc.Path) + ",\"kind\":" +
+                       McpService.Q(d.EditorId) + ",\"modified\":" + (d.Doc.IsDirty ? "true" : "false")
+            var code = McpService.CodeOf(d)
+            if (active && code != undefined) {
+                var lines = McpService.SelectionLines(code)
+                b += ",\"caretLine\":" + (code.CaretLine + 1) + ",\"caretColumn\":" + (code.CaretColumn + 1) + ",\"lineCount\":" + code.LineCount +
+                     ",\"selectionFirstLine\":" + lines[0] + ",\"selectionLastLine\":" + lines[1] + ",\"hasSelection\":" + (code.SelectionLength > 0 ? "true" : "false")
+            }
+            return b + "}"
+        }
+
+        public string StateJson() {
+            var b = this.bench
+            var docs = new List<string>()
+            foreach (d in b.Open) { docs.Add(this.DocumentJson(d, false)) }
+            string solution = undefined
+            string name = undefined
+            string startup = undefined
+            if (b.Explorer.IsOpen) {
+                solution = b.Explorer.Workspace
+                name = IO.Path.GetFileNameWithoutExtension(solution)
+                var plan = b.Explorer.Plan
+                if (plan != undefined) {
+                    if (plan.SolutionName != undefined) { name = plan.SolutionName }
+                    startup = plan.Startup
+                }
+            }
+            return "{\n  \"solution\": " + McpService.Q(solution) + ",\n  \"solutionName\": " + McpService.Q(name) + ",\n  \"startupProject\": " + McpService.Q(startup) +
+                   ",\n  \"activeDocument\": " + (b.Active == undefined ? "null" : this.DocumentJson(b.Active, true)) + ",\n  \"openDocuments\": [" + ",".Join(docs) +
+                   "],\n  \"running\": " + (this.Running() ? "true" : "false") + ",\n  \"building\": " + (this.Building() ? "true" : "false") +
+                   ",\n  \"errors\": " + this.Count(1) + ",\n  \"warnings\": " + this.Count(2) + "\n}"
+        }
+
+        // ---- the tools (the names, parameters and answers of the C# spark) ----
+
+        undefined Register() {
+            var s = this.server
+            s.Tool("spark_state", "The state of the editor: the solution, the active document (path, caret line and column, selection), the open documents, " +
+                                  "whether a program runs or a build is going on, the number of errors and warnings.", "",
+                   func (JsonObject a) on this => { return Mcp.Result.Text(this.StateJson()) })
+            s.Tool("read_document", "The text of a document: the open one as it is in the editor (also unsaved changes), else the file. Without a path the active document. " +
+                                    "firstLine/lastLine (1-based) give only those lines; each line starts with its number.",
+                   "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"the file (full or relative to the solution); empty: the active document\"}," +
+                   "\"firstLine\":{\"type\":\"integer\"},\"lastLine\":{\"type\":\"integer\"}}}",
+                   func (JsonObject a) on this => { return this.ReadDocument(a) })
+            s.Tool("get_selection", "The selected text of the active document, with its file and lines (empty when nothing is selected).", "",
+                   func (JsonObject a) on this => { return this.Selection() })
+            s.Tool("get_diagnostics", "The errors and warnings of the error list (the last check or build, else the live analysis of the active script): one a line, " +
+                                      "severity code file:line message.", "",
+                   func (JsonObject a) on this => { return Mcp.Result.Text(this.DiagnosticsText()) })
+            s.Tool("open_file", "Opens a file in the editor (or shows it when it is open) and puts the caret on the line.",
+                   "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"the file (full or relative to the solution)\"}," +
+                   "\"line\":{\"type\":\"integer\",\"description\":\"the line (1-based)\"}},\"required\":[\"path\"]}",
+                   func (JsonObject a) on this => { return this.OpenFile(a) })
+            s.Tool("replace_selection", "Replaces the selected text of the active document by `text` (with nothing selected: puts it in at the caret). " +
+                                        "The user sees the change and can undo it (Ctrl+Z).",
+                   "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"the new text\"}},\"required\":[\"text\"]}",
+                   func (JsonObject a) on this => { return this.ReplaceSelection(a) })
+            s.Tool("replace_lines", "Replaces the lines firstLine..lastLine (1-based) of a document by `text` (several lines with \\n; empty: the lines go). " +
+                                    "lastLine = firstLine - 1 puts the text in before firstLine. The file is opened when it is not; the user sees the change and can undo it.",
+                   "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"the file; empty: the active document\"}," +
+                   "\"firstLine\":{\"type\":\"integer\"},\"lastLine\":{\"type\":\"integer\"},\"text\":{\"type\":\"string\"}},\"required\":[\"firstLine\",\"lastLine\",\"text\"]}",
+                   func (JsonObject a) on this => { return this.ReplaceLines(a) })
+            s.Tool("list_files", "The files of the solution: each project with its source files (in compile order) and its other files.", "",
+                   func (JsonObject a) on this => { return Mcp.Result.Text(this.ListFiles()) })
+            s.Tool("check", "Compiles the project (or the active script) like Start does, without running it; the result and the errors and warnings.", "",
+                   func (JsonObject a) on this => { return this.Check() })
+            s.Tool("run", "Starts the program (like F5): the project, or the active script. Its output: the tool get_output (or the resource spark://output).", "",
+                   func (JsonObject a) on this => { return this.Run() })
+            s.Tool("stop", "Stops the program that runs (and a build).", "",
+                   func (JsonObject a) on this => {
+                       this.bench.Runner.Stop()
+                       return Mcp.Result.Text("Stopped.")
+                   })
+            s.Tool("get_output", "What the running (or the last) program wrote. `lastLines`: only the end.",
+                   "{\"type\":\"object\",\"properties\":{\"lastLines\":{\"type\":\"integer\"}}}",
+                   func (JsonObject a) on this => { return this.Output(a) })
+            s.Resource(McpService.StateUri, "spark state", "The state of the editor as JSON (subscribe: it changes with the active document, a build, a run).", "application/json",
+                       func () on this => { return this.StateJson() })
+            s.Resource(McpService.OutputUri, "program output", "What the program wrote.", "text/plain", func () on this => { return this.bench.output.Text })
+            this.RegisterKnowledge()
+        }
+
+        Mcp.Result ReadDocument(JsonObject args) {
+            string full = this.Resolve(McpService.Str(args, "path"))
+            var d = this.DocumentOf(full)
+            string text = undefined
+            if (d != undefined) { text = McpService.TextOf(d) }
+            if (text == undefined) {
+                if (full == undefined) { return Mcp.Result.Error(d == undefined ? "No document is open." : McpService.NameOf(d) + " is no text.") }
+                if (!IO.File.Exists(full)) { return Mcp.Result.Error("There is no file " + full + ".") }
+                text = IO.File.ReadAllText(full)
+            }
+            var lines = text.Replace("\r\n", "\n").Split("\n")
+            defined int first = 1
+            defined int last = lines.length
+            any f = McpService.Int(args, "firstLine")
+            any l = McpService.Int(args, "lastLine")
+            if (f != undefined && f!int > 1) { first = f!int }
+            if (l != undefined && l!int < last) { last = l!int }
+            var out = new StringBuilder()
+            for (var i = first; i <= last; i = i + 1) { out.Append("" + i + ": " + lines[i - 1] + "\n") }
+            return Mcp.Result.Text(out.ToString())
+        }
+
+        Mcp.Result Selection() {
+            var d = this.bench.Active
+            var code = McpService.CodeOf(d)
+            if (d == undefined || code == undefined) { return Mcp.Result.Text("{\"text\":\"\"}") }
+            var lines = McpService.SelectionLines(code)
+            return Mcp.Result.Text("{\"path\":" + McpService.Q(d.Doc.Path == "" ? undefined : d.Doc.Path) + ",\"firstLine\":" + lines[0] + ",\"lastLine\":" + lines[1] +
+                                   ",\"text\":" + McpService.Q(code.SelectedText) + "}")
+        }
+
+        Mcp.Result OpenFile(JsonObject args) {
+            string full = this.Resolve(McpService.Str(args, "path"))
+            if (full == undefined || !IO.File.Exists(full)) { return Mcp.Result.Error("There is no file " + McpService.Str(args, "path") + ".") }
+            defined int line = 1
+            any l = McpService.Int(args, "line")
+            if (l != undefined) { line = l!int }
+            if (!this.bench.OpenPath(full, line >= 1 ? line : 0)) { return Mcp.Result.Error(full + " could not be opened.") }
+            return Mcp.Result.Text("Opened " + full + " at line " + line + ".")
+        }
+
+        Mcp.Result ReplaceSelection(JsonObject args) {
+            string text = McpService.Str(args, "text")
+            if (text == undefined) { text = "" }
+            var d = this.bench.Active
+            if (d == undefined) { return Mcp.Result.Error("No document is open.") }
+            var code = McpService.CodeOf(d)
+            if (code == undefined || code.ReadOnly) { return Mcp.Result.Error(d.Doc.Title + " cannot be changed here (read-only, or no text).") }
+            code.InsertText(text)
+            return Mcp.Result.Text("Changed " + d.Doc.Title + " at line " + (code.CaretLine + 1) + ".")
+        }
+
+        Mcp.Result ReplaceLines(JsonObject args) {
+            string full = this.Resolve(McpService.Str(args, "path"))
+            any f = McpService.Int(args, "firstLine")
+            any l = McpService.Int(args, "lastLine")
+            if (f == undefined || l == undefined) { return Mcp.Result.Error("firstLine and lastLine are numbers of lines.") }
+            defined int first = f!int
+            defined int last = l!int
+            string text = McpService.Str(args, "text")
+            if (text == undefined) { text = "" }
+            text = text.Replace("\r\n", "\n")
+            if (text != "" && !text.EndsWith("\n")) { text = text + "\n" }
+            var d = this.DocumentOf(full)
+            if (d == undefined && full != undefined && IO.File.Exists(full)) {
+                this.bench.OpenPath(full)
+                d = this.bench.OpenOfPath(full)
+            }
+            if (d == undefined) { return Mcp.Result.Error(full == undefined ? "No document is open." : "There is no file " + full + ".") }
+            if (full != undefined) { this.bench.OpenPath(full) }
+            var code = McpService.CodeOf(d)
+            defined int count = code == undefined ? 0 : code.LineCount
+            if (code == undefined || code.ReadOnly || first < 1 || last < first - 1 || last > count || first > count + 1) {
+                return Mcp.Result.Error("The lines " + first + ".." + last + " are not in " + d.Doc.Title + " (" + count + " lines), or it cannot be changed here.")
+            }
+            string all = code.Text
+            defined int length = all.Length
+            defined int start = first - 1 < count ? code.OffsetOf(first - 1, 0) : length
+            defined int end = start
+            if (last >= first) { end = last < count ? code.OffsetOf(last, 0) : length }
+            bool endsOpen = length > 0 && !all.EndsWith("\n")
+            if (start == length && endsOpen && text != "") { text = "\n" + text.Substring(0, text.Length - 1) }
+            else if (end == length && endsOpen && text.EndsWith("\n")) { text = text.Substring(0, text.Length - 1) }
+            code.Replace(start, end - start, text)
+            return Mcp.Result.Text("Changed " + d.Doc.Title + ": lines " + first + ".." + last + ".")
+        }
+
+        string ListFiles() {
+            var b = this.bench
+            if (!b.Explorer.IsOpen) {
+                string t = "No solution or project is open."
+                if (b.Active != undefined && b.Active.Doc.Path != "") { t = t + " The active document: " + b.Active.Doc.Path }
+                return t
+            }
+            var plan = b.Explorer.Plan
+            if (plan == undefined) { return "The solution " + b.Explorer.Workspace + " is being read - ask again in a moment." }
+            var out = new StringBuilder()
+            foreach (p in plan.Projects) {
+                out.Append("Project " + p.Name + " (" + p.Path + ")\n")
+                foreach (f in p.Files) { out.Append("  " + f + "\n") }
+                foreach (f in p.ContentFiles) {
+                    string file = f
+                    out.Append("  (other) " + (IO.Path.IsPathRooted(file) ? file : IO.Path.Combine(p.Directory, file)) + "\n")
+                }
+            }
+            return out.ToString()
+        }
+
+        // check: the build of Run > Build Virtual (forge build --engine vm, the overlays of the unsaved texts) - the answer comes when it ended.
+        Mcp.Result Check() {
+            if (this.bench.Runner.IsBusy || this.Building()) { return Mcp.Result.Error("A build or a program is running - wait for it, or stop it (tool stop).") }
+            defined int before = this.buildEnds
+            this.bench.Runner.BuildVirtual()
+            if (!this.bench.Services.Build.IsRunning && this.buildEnds == before) {
+                return Mcp.Result.Error("There is nothing to check: open a script, a project or a solution.")
+            }
+            this.checkFrom = before
+            return Mcp.Result.Later(func () on this => { return this.CheckDone() })
+        }
+
+        any CheckDone() {
+            if (this.buildEnds == this.checkFrom) { return undefined }
+            this.checkFrom = -1
+            return Mcp.Result.Text((this.lastBuildOk ? "The check succeeded." : "The check failed.") + "\n" + this.DiagnosticsText())
+        }
+
+        // run: Start without the debugger (a breakpoint does not stop it), its output in the Output panel - also for a console program.
+        Mcp.Result Run() {
+            var r = this.bench.Runner
+            if (r.IsBusy || this.Building()) { return Mcp.Result.Error("Something runs already.") }
+            var windows = r.ConsoleWindows
+            r.ConsoleWindows = false
+            r.Start(false)
+            r.ConsoleWindows = windows
+            if (!r.IsBusy && r.State != "building" && r.State != "running") { return Mcp.Result.Error("There is nothing to run: open a script, a project or a solution.") }
+            return Mcp.Result.Text("Started.")
+        }
+
+        Mcp.Result Output(JsonObject args) {
+            string text = this.bench.output.Text
+            any n = McpService.Int(args, "lastLines")
+            if (n != undefined && n!int > 0) {
+                var lines = text.Split("\n")
+                defined int from = UI.M.Max(0, lines.length - n!int)
+                var keep = new List<string>()
+                for (var i = from; i < lines.length; i = i + 1) { keep.Add(lines[i]) }
+                text = "\n".Join(keep)
+            }
+            return Mcp.Result.Text(text == "" ? "(no output)" : text)
+        }
+
+        // ---- the documentation and the samples ----
+
+        undefined RegisterKnowledge() {
+            var s = this.server
+            s.Tool("search_docs", "Searches the documentation of fire (the language, the libraries, the tools) for the words of a question; the sections that fit " +
+                                  "best, each with its file and heading - read one with read_doc.",
+                   "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"the words to look for, e.g. 'list sort' or 'http server route'\"}," +
+                   "\"max\":{\"type\":\"integer\",\"description\":\"how many sections (3)\"}},\"required\":[\"query\"]}",
+                   func (JsonObject a) on this => {
+                       string q = McpService.Str(a, "query")
+                       defined int max = 3
+                       any m = McpService.Int(a, "max")
+                       if (m != undefined && m!int > 0) { max = UI.M.Min(m!int, 10) }
+                       return McpService.Answer(this.Docs().Search(q == undefined ? "" : q, max))
+                   })
+            s.Tool("read_doc", "Reads one section of a page of the documentation (the path and heading that search_docs named). Without a heading: the headings of the page.",
+                   "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"the file, e.g. 'language/07-arrays-and-lists.md'\"}," +
+                   "\"heading\":{\"type\":\"string\",\"description\":\"a heading of the file\"}},\"required\":[\"path\"]}",
+                   func (JsonObject a) on this => {
+                       string p = McpService.Str(a, "path")
+                       string h = McpService.Str(a, "heading")
+                       return McpService.Answer(this.Docs().Read(p == undefined ? "" : p, h == undefined ? "" : h))
+                   })
+            s.Tool("list_samples", "The sample programs that come with fire: name and what each shows. list_sample_files names the files of one.", "",
+                   func (JsonObject a) on this => { return McpService.Answer(this.Samples().List()) })
+            s.Tool("list_sample_files", "The files of a sample program (read one with read_sample_file).",
+                   "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"the name of the sample (list_samples)\"}},\"required\":[\"name\"]}",
+                   func (JsonObject a) on this => {
+                       string n = McpService.Str(a, "name")
+                       return McpService.Answer(this.Samples().Files(n == undefined ? "" : n))
+                   })
+            s.Tool("read_sample_file", "One file of a sample program.",
+                   "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"the name of the sample\"}," +
+                   "\"file\":{\"type\":\"string\",\"description\":\"the file (list_sample_files); empty: its main file\"}},\"required\":[\"name\"]}",
+                   func (JsonObject a) on this => {
+                       string n = McpService.Str(a, "name")
+                       string f = McpService.Str(a, "file")
+                       return McpService.Answer(this.Samples().Read(n == undefined ? "" : n, f == undefined ? "" : f))
+                   })
+        }
+
+        static Mcp.Result Answer(Spark.Services.KnowledgeAnswer k) {
+            if (k.IsError) { return Mcp.Result.Error(k.Text) }
+            return Mcp.Result.Text(k.Text)
+        }
+
+        // The index of the documentation (FIRE_DOCS, else docs/ next to spark or above it - Help > Documentation), read at the first question.
+        Spark.Services.DocIndex Docs() {
+            if (this.docs == undefined) { this.docs = new Spark.Services.DocIndex(SparkMarkdown.HelpCommand.DocsFolder()) }
+            return this.docs
+        }
+
+        Spark.Services.SampleTexts Samples() {
+            if (this.samples == undefined) { this.samples = new Spark.Services.SampleTexts(Spark.Services.SampleCatalog.BuiltinRoot(this.bench.Services.ForgePath)) }
+            return this.samples
+        }
+    }
+}

@@ -851,6 +851,7 @@ namespace SparkApp {
 
         public undefined BuildEnded(Spark.Services.BuildResult r) {
             this.Progress(0, 0)
+            if (this.bench.Mcp != undefined) { this.bench.Mcp.BuildEnded(r) }
             this.BuildTools.SetEnabled("build.cancel", false)
             this.BuildTools.Changed()
             var summary = r.Summary == undefined ? "" : r.Summary

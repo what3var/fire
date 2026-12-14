@@ -135,6 +135,7 @@
     "tools.options": "_Opcje...",
     "tools.assistant": "_Asystent",
     "tools.mcp": "Serwer _MCP (dla narzędzi AI)",
+    "tools.mcp.tip": "Udostępnia edytor narzędziom AI na tym komputerze przez MCP: dokumenty, błędy, Sprawdź, Uruchom (docs/tools/spark-mcp.md).",
     "tools.language": "_Język",
     "view": "_Widok",
     "view.output": "_Wyjście",
@@ -492,7 +493,14 @@
     "fileTypes": "Otwieraj te typy plików w spark (dla tego użytkownika):",
     "fileTypesRegistered": "Zaznaczone typy plików są teraz otwierane w spark.",
     "fileTypesRemoved": "Typy plików spark zostały ponownie usunięte.",
-    "fileTypesFailed": "Nie udało się zmienić typów plików: {reason}"
+    "fileTypesFailed": "Nie udało się zmienić typów plików: {reason}",
+    "mcp": "Narzędzia AI",
+    "mcpServer": "Serwer MCP: udostępnij edytor narzędziom AI na tym komputerze",
+    "mcpServer.tip": "Uruchamia serwer MCP spark razem ze spark (Narzędzia > Serwer MCP (dla narzędzi AI) przełącza go od razu): narzędzia AI na tym komputerze czytają dokumenty i błędy oraz uruchamiają Sprawdź i Uruchom.",
+    "mcpPort": "Port serwera MCP (0: wolny przy każdym starcie)",
+    "mcpPort.tip": "Port na 127.0.0.1, na którym nasłuchuje serwer MCP; 0 bierze wolny, stały zawodzi, gdy zajmuje go inny program.",
+    "mcpHint": "Serwer nasłuchuje tylko na 127.0.0.1; adres URL i token są w spark-mcp.json w folderze fire danych aplikacji (docs/tools/spark-mcp.md).",
+    "mcpPortBad": "Port serwera MCP to liczba od 0 do 65535."
   },
   "explorer": {
     "solution": "Rozwiązanie '{name}' (projekty: {count})",
@@ -1684,5 +1692,11 @@
     "repo.cmd.stashPop.tip": "Przywraca zmiany ze schowka i usuwa go.",
     "repo.cmd.stashDrop": "Porzuć {name}...",
     "repo.cmd.stashDrop.tip": "Wyrzuca schowek (najpierw pyta)."
+  },
+  "mcp": {
+    "started": "Serwer MCP: {url} (token w {file}).",
+    "stopped": "Serwer MCP zatrzymany.",
+    "failed": "Nie udało się uruchomić serwera MCP: {reason}",
+    "fileFailed": "Nie udało się zapisać pliku połączenia serwera MCP: {reason}"
   }
 }

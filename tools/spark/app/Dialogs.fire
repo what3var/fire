@@ -730,6 +730,9 @@ namespace SparkApp {
         public UI.Label Problem
         public List<SettingsDialogPage> Pages
         public List<DeclaredSetting> Declared
+        // the page "AI Tools": spark's MCP server at the start, its port (spark.mcpServer, spark.mcpPort)
+        public UI.CheckBox McpAtStart
+        public UI.TextBox McpPort
 
         public static List<string> Cultures() { return new List<string>(["", "en", "de", "fr", "es", "pl", "ru"]) }
         public static List<string> Themes() { return new List<string>(["system", "dark", "light"]) }
@@ -782,6 +785,7 @@ namespace SparkApp {
                 this.FileTypePicker = new FileTypeChoice(registered, FileTypes.Program() != undefined || registered.Count > 0)
                 general.Add(this.FileTypePicker.Panel)
             }
+            this.AddMcpPage()
             this.AddDeclared()
             this.AddExtensionPages()
             this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
@@ -791,6 +795,27 @@ namespace SparkApp {
         }
 
         static UI.Label MakeCaption(string text) { return new UI.Label(text) }
+
+        // The page of spark's MCP server (Tools > MCP Server, docs/tools/spark-mcp.md): on at the start, the port (0: a free one each time).
+        undefined AddMcpPage() {
+            var s = this.Bench.Settings
+            var page = this.NewPage(I18n.Text("spark", "settings.mcp"), "")
+            this.McpAtStart = new UI.CheckBox(I18n.Text("spark", "settings.mcpServer"), 0, 0, s.Get("spark", "mcpServer", false) == true)
+            this.McpAtStart.ToolTip = I18n.Text("spark", "settings.mcpServer.tip")
+            page.Add(this.McpAtStart)
+            page.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.mcpPort")))
+            this.McpPort = new UI.TextBox("" + s.Get("spark", "mcpPort", 0), 0, 0, -1, 28)
+            this.McpPort.ToolTip = I18n.Text("spark", "settings.mcpPort.tip")
+            page.Add(this.McpPort)
+            page.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.mcpHint")))
+        }
+
+        // The port of the page (undefined: no port number).
+        any McpPortValue() {
+            any n = this.McpPort.Text.Trim().TryToInt()
+            if (n == undefined || n!int < 0 || n!int > 65535) { return undefined }
+            return n
+        }
 
         // A new page (its view is added to the host, hidden until it is chosen).
         UI.StackPanel NewPage(string title, string extension) {
@@ -915,6 +940,11 @@ namespace SparkApp {
         // OK: every declared value must be one, every page of an extension must take its values; else that page is shown with why.
         public override bool Accept(string result) {
             this.Problem.Text = ""
+            if (this.McpPort != undefined && this.McpPortValue() == undefined) {
+                this.Problem.Text = I18n.Text("spark", "settings.mcpPortBad")
+                this.ShowPage(this.PageNamed(I18n.Text("spark", "settings.mcp")))
+                return false
+            }
             foreach (d in this.Declared) {
                 var why = new SettingsProblem()
                 any v = this.ValueOf(d, why)
@@ -971,6 +1001,15 @@ namespace SparkApp {
             if (t != b.ThemeChoice) { b.SetTheme(t) }
             string m = SettingsDialog.Backdrops()[UI.M.Max(0, this.Backdrop.SelectedIndex)]
             if (this.Backdrop.Enabled && m != b.BackdropChoice) { b.SetBackdrop(m) }
+            // the MCP server: started or stopped as the box says, started anew when its port changed
+            if (this.McpAtStart != undefined) {
+                any port = this.McpPortValue()
+                var portChanged = port != undefined && port!int != b.Settings.Get("spark", "mcpPort", 0)
+                if (port != undefined) { b.Settings.Set("spark", "mcpPort", port!int) }
+                b.Settings.Set("spark", "mcpServer", this.McpAtStart.IsChecked)
+                b.menuMcp.IsChecked = this.McpAtStart.IsChecked
+                b.Mcp.Apply(portChanged)
+            }
             if (c != b.Settings.Get("spark", "culture", "")) { b.SetCulture(c) }
             b.ApplyEditorSettings()
         }

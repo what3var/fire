@@ -245,7 +245,7 @@
         <MenuItem Header="{I18n spark:menu.tools.options}" Icon="{Expr SparkApp.Icons.Settings()}" OnClick="Options"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.tools.assistant}" Checkable="true" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.tools.mcp}" Checkable="true" OnClick="NotYet"/>
+        <MenuItem Name="menuMcp" Header="{I18n spark:menu.tools.mcp}" ToolTip="{I18n spark:menu.tools.mcp.tip}" Checkable="true" OnClick="McpServer"/>
       </Menu>
       <Menu Name="menuView" Header="{I18n spark:menu.view}">
         <MenuItem Name="menuViewOutput" Header="{I18n spark:menu.view.output}" Checkable="true" IsChecked="true" OnClick="ViewOutput"/>

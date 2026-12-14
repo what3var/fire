@@ -135,6 +135,7 @@
     "tools.options": "_Optionen...",
     "tools.assistant": "_Assistent",
     "tools.mcp": "_MCP-Server (für KI-Werkzeuge)",
+    "tools.mcp.tip": "Bietet den Editor KI-Werkzeugen auf diesem Rechner über MCP an: Dokumente, Fehler, Prüfen, Ausführen (docs/tools/spark-mcp.md).",
     "tools.language": "_Sprache",
     "view": "A_nsicht",
     "view.output": "_Ausgabe",
@@ -492,7 +493,14 @@
     "fileTypes": "Diese Dateitypen mit spark öffnen (für diesen Benutzer):",
     "fileTypesRegistered": "Die angehakten Dateitypen werden jetzt mit spark geöffnet.",
     "fileTypesRemoved": "Die Dateitypen von spark wurden wieder entfernt.",
-    "fileTypesFailed": "Die Dateitypen konnten nicht geändert werden: {reason}"
+    "fileTypesFailed": "Die Dateitypen konnten nicht geändert werden: {reason}",
+    "mcp": "KI-Werkzeuge",
+    "mcpServer": "MCP-Server: den Editor KI-Werkzeugen auf diesem Rechner anbieten",
+    "mcpServer.tip": "Startet den MCP-Server von spark mit spark (Extras > MCP-Server (für KI-Werkzeuge) schaltet ihn sofort): KI-Werkzeuge auf diesem Rechner lesen Dokumente und Fehler und starten Prüfen und Ausführen.",
+    "mcpPort": "Port des MCP-Servers (0: bei jedem Start ein freier)",
+    "mcpPort.tip": "Der Port auf 127.0.0.1, auf dem der MCP-Server lauscht; 0 nimmt einen freien, ein fester scheitert, wenn ein anderes Programm ihn hat.",
+    "mcpHint": "Der Server lauscht nur auf 127.0.0.1; URL und Token stehen in spark-mcp.json im Ordner fire der Anwendungsdaten (docs/tools/spark-mcp.md).",
+    "mcpPortBad": "Der Port des MCP-Servers ist eine Zahl von 0 bis 65535."
   },
   "explorer": {
     "solution": "Solution '{name}' ({count} Projekt(e))",
@@ -1684,5 +1692,11 @@
     "repo.cmd.stashPop.tip": "Legt die Änderungen des Stashs zurück und entfernt ihn.",
     "repo.cmd.stashDrop": "{name} verwerfen ...",
     "repo.cmd.stashDrop.tip": "Wirft den Stash weg (fragt vorher)."
+  },
+  "mcp": {
+    "started": "MCP-Server: {url} (Token in {file}).",
+    "stopped": "MCP-Server beendet.",
+    "failed": "Der MCP-Server konnte nicht starten: {reason}",
+    "fileFailed": "Die Verbindungsdatei des MCP-Servers konnte nicht geschrieben werden: {reason}"
   }
 }

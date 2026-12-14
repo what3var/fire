@@ -166,6 +166,7 @@ namespace SparkApp {
             if (!this.MayStopRunning()) { return }
             this.SaveLayoutIfChanged()
             this.Runner.Stop()
+            this.Mcp.Stop()
             this.Services.Shutdown()
             this.Settings.Save()
             this.Closed = true
@@ -550,6 +551,11 @@ namespace SparkApp {
         public override undefined CulturePl(any sender) { this.SetCulture("pl") }
         public override undefined CultureRu(any sender) { this.SetCulture("ru") }
         public override undefined Options(any sender) { this.ShowDialog(new SettingsDialog(this)) }
+        // Tools > MCP Server (for AI Tools): switches spark's MCP server on or off (spark.mcpServer: also at the next start; Mcp.fire)
+        public override undefined McpServer(any sender) {
+            this.Settings.Set("spark", "mcpServer", this.menuMcp.IsChecked)
+            this.Mcp.Apply()
+        }
         public override undefined FirstStartAssistant(any sender) { this.ShowFirstStart() }
         public override undefined ShowWelcome(any sender) { this.OpenWelcome() }
         // Help > Samples: the sample projects that ship with fire, copied into a folder of the user's and opened

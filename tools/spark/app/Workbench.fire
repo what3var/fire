@@ -68,6 +68,8 @@ namespace SparkApp {
         Spark.ILanguage plainLanguage
         // spark.services (one dispatcher, drained by the cycle), the solution explorer, run/build/test
         public Services Services
+        // spark as an MCP server for AI tools (Tools > MCP Server, Mcp.fire)
+        public McpService Mcp
         public Explorer Explorer
         public Runner Runner
         // the debugger (F5 under Debug, breakpoints, the panels Threads, Call Stack, Scope, Watch, Exceptions)
@@ -276,12 +278,17 @@ namespace SparkApp {
             this.CheckCulture()
             this.Bar.Make()
             this.RunStateChanged()
+            // the MCP server when the user switched it on (Tools > MCP Server, spark.mcpServer)
+            this.Mcp = new McpService(this)
+            this.menuMcp.IsChecked = this.Settings.Get("spark", "mcpServer", false) == true
+            this.Mcp.Apply()
         }
 
         // The picture of spark's windows (64 x 64, the desktop scales it).
         public static Framebuffer Icon() { return Framebuffer.FromResource(new Resource("Assets/spark-64.png")) }
 
         destruct() {
+            try { if (this.Mcp != undefined) { this.Mcp.Stop() } } catch (Exception e) { }
             try {
                 this.Services.Dispatcher.Remove(this.Runner)
                 this.Services.Dispatcher.Remove(this.Debugger.Run)
@@ -1703,6 +1710,9 @@ namespace SparkApp {
             foreach (d in this.diagnostics) { if (d.Path == path && d.Source == source) { out.Add(d) } }
             return out
         }
+
+        // Every diagnostic of the Error List, whatever its filters show (the MCP server's get_diagnostics; the list is the workbench's: read it only).
+        public List<Spark.Diagnostic> AllDiagnostics() { return this.diagnostics }
 
         // One more diagnostic (a build reports them one by one).
         public undefined AddDiagnostic(Spark.Diagnostic d) {
