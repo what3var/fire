@@ -34,6 +34,7 @@ if (play != "") {
     var player = new SparkApp.Player(window)
     var code = player.Play(play)
     window.Services.Shutdown()
+    Process.KillOwned()
     print("spark: " + (code == 0 ? "done" : "failed"))
     Environment.Exit(code)
 } else if (picture != "") {
@@ -43,6 +44,8 @@ if (play != "") {
     }
     IO.File.WriteAllBytes(picture, window.UIRoot.Framebuffer.ToPng())
     print("spark: " + (window.IsSmall ? "small" : "full") + " mode, " + window.dock.Documents().Count + " document(s), picture " + picture)
+    window.Services.Shutdown()
+    Process.KillOwned()
 } else {
     // (the main window's first frame is up before the splash goes)
     if (splash != undefined) {
@@ -51,4 +54,8 @@ if (play != "") {
         splash.Close()
     }
     window.Run()
+    // (the window is closed: everything spark started ends now - the clients' processes, and what else it owns, such as the design view of a document;
+    // what survives a crash of spark ends by itself: docs/tools/spark.md "Process ownership")
+    window.Services.Shutdown()
+    Process.KillOwned()
 }

@@ -145,8 +145,13 @@ namespace SparkApp {
             this.bench.Output(I18n.Format("spark", "status.serveEnded", "code", code, "reason", why))
         }
 
-        // Every client stops; the dispatcher forgets them.
+        // Every client stops, each process it started ends with everything that one started (docs/tools/spark.md "Process ownership": forge serve, the
+        // plan, a build - asked to cancel first, so that forge ends its tools; ended after a moment -, the program, the tests, git, ember, the jobs of
+        // the extensions); the dispatcher forgets them. Once.
+        bool shutDown = false
         public undefined Shutdown() {
+            if (this.shutDown) { return }
+            this.shutDown = true
             try {
                 this.Dispatcher.Remove(this.Serve)
                 this.Dispatcher.Remove(this.Check)
@@ -158,14 +163,21 @@ namespace SparkApp {
                 this.Dispatcher.Remove(this.Clone)
                 this.Dispatcher.Remove(this.Git)
                 this.Plans.Close()
-                this.Run.Stop()
+                this.Run.Kill()
                 this.Build.Cancel()
                 this.Tests.Cancel()
                 this.Ember.Cancel()
                 this.Clone.Cancel()
                 this.Git.Cancel()
                 if (this.Serve.IsRunning) { this.Serve.Shutdown(2000) }
-                foreach (j in this.Jobs) { j.job.Kill() }
+                foreach (j in this.Jobs) {
+                    ForgeJob f = j!SparkApp.ForgeJob
+                    f.Job.Kill()
+                }
+                // (a build that was asked to cancel: a moment to end its tools, then it ends at once)
+                var end = Spark.Services.Clock.Ticks() + 3000
+                while (this.Build.IsRunning && Spark.Services.Clock.Ticks() < end) { if (!this.Build.Pump()) { Sleep(5) } }
+                this.Build.Kill()
             } catch (Exception e) { }
         }
     }
