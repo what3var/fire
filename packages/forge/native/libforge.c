@@ -98009,6 +98009,9 @@ typedef struct SvMkTarget {
     SvIndex* x;
     const SvMember* member;     /* what 4: the field or property that is renamed (a `{Binding path}` of a data context that has it) */
     FcList* contexts;           /* what 4: the `SetDataContext(new T(...))` calls of the scope (SvDataContext) */
+    const char* ns;             /* what 2 of a rename: the namespace of the class ("" the global one) */
+    bool pairNoBase;            /* out, what 2 of a rename: a markup of the scope has the class as its `Class` and no `Base` (it generates `<Class>Base`) */
+    bool pairWithBase;          /* out: one has the class as its `Class` and a `Base` of its own */
 } SvMkTarget;
 /* a call `x.SetDataContext(new T(...))`: the class of x (NULL: not known) and T (NULL: the argument is no `new`) */
 typedef struct SvDataContext { const char* receiver; const char* context; } SvDataContext;
@@ -98039,10 +98042,10 @@ static bool svOwnerHasBase(SvIndex* x, const char* owner, const char* ns, const 
     return false;
 }
 
-/* the root element of a markup text: the values of its attributes Class and namespace (as ranges); false: none */
-static bool svMkRoot(const uint16_t* s, int n, int* cs, int* ce, int* ns, int* ne) {
+/* the root element of a markup text: the values of its attributes Class, namespace and Base (as ranges); false: none */
+static bool svMkRoot(const uint16_t* s, int n, int* cs, int* ce, int* ns, int* ne, int* bs, int* be) {
     int i = 0;
-    *cs = *ce = *ns = *ne = -1;
+    *cs = *ce = *ns = *ne = *bs = *be = -1;
     while (i + 1 < n) {
         if (s[i] == '<' && ((s[i + 1] >= 'A' && s[i + 1] <= 'Z') || (s[i + 1] >= 'a' && s[i + 1] <= 'z'))) break;
         if (s[i] == '<' && s[i + 1] == '!' && i + 3 < n && s[i + 2] == '-' && s[i + 3] == '-') {
@@ -98077,6 +98080,7 @@ static bool svMkRoot(const uint16_t* s, int n, int* cs, int* ce, int* ns, int* n
             q = s[i]; vs = i + 1; ve = vs;
             while (ve < n && s[ve] != q) ve++;
             if (svSegEq(s, a, b, "Class")) { *cs = vs; *ce = ve; }
+            else if (svSegEq(s, a, b, "Base")) { *bs = vs; *be = ve; }
             else if (svSegEq(s, a, b, "namespace") || svSegEq(s, a, b, "Namespace")) { *ns = vs; *ne = ve; }
             i = ve + 1;
         }
@@ -98191,10 +98195,10 @@ static void svBindingEdits(FcCtx* t, const char* path, const SvText* text, SvMkT
 /* the edits of one markup file for `tg` */
 static void svMarkupEdits(FcCtx* t, const char* path, const SvText* text, SvMkTarget* tg, FcList* edits) {
     const uint16_t* s = text->p;
-    int n = text->len, i, cs, ce, ns, ne;
+    int n = text->len, i, cs, ce, ns, ne, bs, be;
     const char* fxNs = "";
     const char* fxCls = "";
-    if (!svMkRoot(s, n, &cs, &ce, &ns, &ne)) return;
+    if (!svMkRoot(s, n, &cs, &ce, &ns, &ne, &bs, &be)) return;
     if (ns >= 0) fxNs = fc8FromU16(t, s + ns, ne - ns);
     if (cs >= 0) fxCls = fc8FromU16(t, s + cs, ce - cs);
     if (tg->what == 1) {
@@ -98237,6 +98241,11 @@ static void svMarkupEdits(FcCtx* t, const char* path, const SvText* text, SvMkTa
         return;
     }
     if (tg->what != 2 && tg->what != 3) return;
+    /* the class of the code behind (`Class`) is the class that is renamed: the markup follows it (the pair stays one, docs/ui/markup.md) */
+    if (tg->what == 2 && !tg->moveKey && tg->ns && cs >= 0 && strcmp(fxCls, tg->name) == 0 && strcmp(fxNs, tg->ns) == 0) {
+        svMkEdit(t, edits, path, s, n, cs, ce - cs, NULL);
+        if (bs >= 0) tg->pairWithBase = true; else tg->pairNoBase = true;
+    }
     for (i = 0; i + 5 < n; i++) {   /* {Expr ... } */
         int depth = 1, j;
         if (!(s[i] == '{' && s[i + 1] == 'E' && s[i + 2] == 'x' && s[i + 3] == 'p' && s[i + 4] == 'r' && (s[i + 5] == ' ' || s[i + 5] == '\t' || s[i + 5] == '\n' || s[i + 5] == '\r'))) continue;
@@ -98440,7 +98449,9 @@ static int svMarkupAndHints(SvServer* S, const SvScope* sc, SvMkTarget* tg, cons
     }
     for (i = 0; i < sc->visited->count; i++) {
         const char* path = (const char*)sc->visited->items[i];
-        SvText* text = svTextOfPath(S, path);
+        SvText* text;
+        if (fcEndsWith(path, ".fxml")) continue;   /* (a markup file of the project: its hints come below, once) */
+        text = svTextOfPath(S, path);
         count = svHintsIn(t, path, text, name, true, edits, hints, count);
         svTextUnref(text);
     }
@@ -98452,6 +98463,69 @@ static int svMarkupAndHints(SvServer* S, const SvScope* sc, SvMkTarget* tg, cons
     }
     (void)codeEdits;
     return count;
+}
+
+/* ---- the base class a markup generates for its code behind (`<Class>Base`) ----
+ * The generated class is no declaration of the index: its places are the identifiers of that name (or `Ns.Name` with the namespace of the class) in the
+ * code files of the scope that resolve to nothing else - no member, local, enum or declared class of that name. */
+typedef struct SvBaseCollect { const char* oldBase; const char* newBase; const char* ns; FcList* edits; FcCtx* t; } SvBaseCollect;
+static int svBaseCollectFn(SvIndex* x, const char* path, void* arg, int n) {
+    SvBaseCollect* c = (SvBaseCollect*)arg;
+    int i;
+    if (fcEndsWith(path, ".fxml")) return n;
+    for (i = 0; i < x->ntok; i++) {
+        const FcToken* tk = SVT(x, i);
+        SvResolved* r;
+        if (tk->type != TT_Identifier || strcmp(tk->lexeme, c->oldBase) != 0) continue;
+        if (i >= 1 && SVTY(x, i - 1) == TT_Dot) {   /* qualified: only with the namespace of the class */
+            int q = i - 1, k;
+            const char* qual = "";
+            while (q >= 1 && SVTY(x, q) == TT_Dot && SVTY(x, q - 1) == TT_Identifier) q -= 2;
+            if (q >= 0 && SVTY(x, q) == TT_Dot) continue;
+            for (k = q + 1; k <= i - 2; k += 2) qual = qual[0] ? fcFmt(c->t, "%s.%s", qual, SVT(x, k)->lexeme) : SVT(x, k)->lexeme;
+            if (strncmp(qual, "global.", 7) == 0) qual += 7;
+            else if (strcmp(qual, "global") == 0) qual = "";
+            if (strcmp(qual, c->ns) != 0) continue;
+        }
+        r = svResolveSymbol(x, svTokenOffset(x, i));
+        if (r && (r->member || r->localTok >= 0 || r->enumKey || r->nsName || (r->cls && !r->cls->isGenerated && r->cls->declLine > 0))) continue;
+        svAddEdit(c->t, c->edits, path, svTokenOffset(x, i), tk->length, tk->line, tk->column, c->newBase, NULL);
+        n++;
+    }
+    return n;
+}
+/* a rename of the class `target` (`name` -> `newName`) whose markup generates its base: is the base `<name>Base` the generated one? (a markup of the scope has
+ * the class as `Class` without `Base`, or the class derives from `<name>Base` and no class of that name is declared - the markup is not in the scope, or its
+ * `Class` was changed already). Its places get `<newName>Base`; NULL, or why not (that name exists). */
+static const char* svRenameGeneratedBase(SvServer* S, SvDoc* d, SvIndex* x, const SvResolved* target, const char* name, const char* newName, const SvScope* sc,
+                                         const SvMkTarget* tg, FcList* edits) {
+    FcCtx* t = S->lang.tmp;
+    const char* oldBase = fcFmt(t, "%sBase", name);
+    const char* newBase = fcFmt(t, "%sBase", newName);
+    const char* key;
+    bool derives = false;
+    int i;
+    for (i = 0; target->cls->baseNames && i < target->cls->baseNames->count; i++) {
+        const char* b = (const char*)target->cls->baseNames->items[i];
+        const char* dot = strrchr(b, '.');
+        if (strcmp(dot ? dot + 1 : b, oldBase) == 0) {
+            const char* k = svTryFindClass(x, b, -1);
+            SvClass* bk = k ? svClassGet(x, k) : NULL;
+            if (!bk || bk->isGenerated || bk->declLine <= 0) derives = true;
+        }
+    }
+    if (!tg->pairNoBase && !(derives && !tg->pairWithBase)) return NULL;
+    key = tg->ns[0] ? fcFmt(t, "%s.%s", tg->ns, newBase) : newBase;
+    if (svTypeKeyExists(x, key)) return fcFmt(t, "'%s' already exists - the markup of '%s' generates its base class under that name", key, newName);
+    {
+        SvScope two = *sc;
+        SvBaseCollect c;
+        two.visited = fcListNew(t);
+        two.dirs = fcListNew(t);
+        c.oldBase = oldBase; c.newBase = newBase; c.ns = tg->ns; c.edits = edits; c.t = t;
+        svScanScope(S, d, x, target, oldBase, &two, svBaseCollectFn, &c);
+    }
+    return NULL;
 }
 
 static const char* svKindOf(const SvResolved* r) {
@@ -98502,11 +98576,19 @@ static void svRename(SvServer* S, SvDoc* d, SvIndex* x, int offset, FcJson* para
         memset(&tg, 0, sizeof tg);
         tg.x = x; tg.name = name;
         if (target->member && target->member->kind == SM_METHOD) { tg.what = 1; tg.owner = target->member->owner; }
-        else if (target->cls) { tg.what = 2; tg.full = target->cls->name; }
+        else if (target->cls) {
+            const char* dot = strrchr(target->cls->name, '.');
+            tg.what = 2; tg.full = target->cls->name;
+            tg.ns = dot ? fcStrN(t, target->cls->name, (size_t)(dot - target->cls->name)) : "";
+        }
         else if (target->enumKey && !target->enumMember) { tg.what = 2; tg.full = target->enumKey; }
         else if (target->nsName) { tg.what = 3; tg.full = target->nsName; }
         else if (target->member && target->localTok < 0 && (target->member->kind == SM_FIELD || target->member->kind == SM_PROPERTY)) { tg.what = 4; tg.member = target->member; }
         hintCount = svMarkupAndHints(S, &sc, tg.what ? &tg : NULL, name, edits, hints);
+        if (target->cls && tg.what == 2) {   /* the code behind of a markup: its generated base follows the class */
+            why = svRenameGeneratedBase(S, d, x, target, name, newName, &sc, &tg, edits);
+            if (why) edits->count = 0;
+        }
         if (sc.kind == SV_SCOPE_PATH && target->localTok < 0) svLooseCandidates(S, &sc, name, loose);
     }
     fcBufStr(b, "{\"name\":");

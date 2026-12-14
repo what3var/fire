@@ -1,0 +1,232 @@
+// A markup file and its code-behind as one pair (docs/ui/markup.md "code-behind", docs/tools/spark.md "Rename and move"): `X.fxml` names its class with
+// `Class="A"` and generates the class `ABase` (unless `Base="..."` names it), `X.fxml.fire` declares `class A : ABase`. When the one side gets another class
+// name, the other follows - the pure part: the root of a markup text, the class declarations of a code text, the places of a word in code. What is renamed
+// in the project comes from forge serve (`rename` of the class); the app applies it like any refactoring.
+namespace Spark.Services {
+    /// <summary>The root element of a markup text as the pair sees it: the value of `Class` and where it stands, `Base` and `namespace`.</summary>
+    class MarkupRoot {
+        public bool Found = false
+        public string Class = ""
+        public defined int ClassStart = -1
+        public string Base = ""
+        public bool HasBase = false
+        public string Namespace = ""
+        construct() { }
+
+        /// The class the markup generates: `Base`, else `<Class>Base`.
+        public string Generated { get { return this.HasBase ? this.Base : this.Class + "Base" } }
+    }
+
+    class MarkupPair {
+        /// The code-behind of a markup file by the convention of the templates: `X.fxml` -> `X.fxml.fire`.
+        public static string CodeBehindOf(string markupPath) { return markupPath + ".fire" }
+
+        /// The markup file of a code-behind (`X.fxml.fire` -> `X.fxml`); "" for any other file.
+        public static string MarkupOf(string codePath) {
+            if (!codePath.ToLower().EndsWith(".fxml.fire")) { return "" }
+            return codePath.Substring(0, codePath.Length - 5)
+        }
+
+        public static bool IsMarkup(string path) { return path.ToLower().EndsWith(".fxml") }
+
+        static bool Start(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c.ToInt() > 127 }
+        static bool Part(char c) { return MarkupPair.Start(c) || (c >= '0' && c <= '9') }
+
+        /// Whether `s` can be the name of a class (a letter or `_`, then letters, digits, `_`).
+        public static bool IsName(string s) {
+            if (s == undefined || s == "" || !MarkupPair.Start(s[0])) { return false }
+            for (var i = 1; i < s.Length; i = i + 1) { if (!MarkupPair.Part(s[i])) { return false } }
+            return true
+        }
+
+        /// The root of a markup text (comments and `<?xml ...?>` before it are skipped); Found false: no root element.
+        public static MarkupRoot Root(string text) {
+            var r = new MarkupRoot()
+            var n = text.Length
+            var i = 0
+            while (i + 1 < n) {
+                if (text[i] == '<' && i + 3 < n && text[i + 1] == '!' && text[i + 2] == '-' && text[i + 3] == '-') {
+                    var end = text.IndexOf("-->", i + 4)
+                    if (end < 0) { return r }
+                    i = end + 3
+                    continue
+                }
+                if (text[i] == '<' && MarkupPair.Start(text[i + 1])) { break }
+                i = i + 1
+            }
+            if (i + 1 >= n) { return r }
+            r.Found = true
+            i = i + 1
+            while (i < n && (MarkupPair.Part(text[i]) || text[i] == ':' || text[i] == '.')) { i = i + 1 }
+            while (i < n && text[i] != '>') {
+                if (!MarkupPair.Start(text[i])) {
+                    if (text[i] == '"' || text[i] == '\'') {
+                        var close = text.IndexOf(text[i].ToString(), i + 1)
+                        if (close < 0) { return r }
+                        i = close
+                    }
+                    i = i + 1
+                    continue
+                }
+                var a = i
+                while (i < n && (MarkupPair.Part(text[i]) || text[i] == ':' || text[i] == '.' || text[i] == '-')) { i = i + 1 }
+                var name = text.Substring(a, i - a)
+                while (i < n && (text[i] == ' ' || text[i] == '\t' || text[i] == '\r' || text[i] == '\n')) { i = i + 1 }
+                if (i >= n || text[i] != '=') { continue }
+                i = i + 1
+                while (i < n && (text[i] == ' ' || text[i] == '\t' || text[i] == '\r' || text[i] == '\n')) { i = i + 1 }
+                if (i >= n || (text[i] != '"' && text[i] != '\'')) { continue }
+                var vs = i + 1
+                var ve = text.IndexOf(text[i].ToString(), vs)
+                if (ve < 0) { return r }
+                var value = text.Substring(vs, ve - vs)
+                if (name == "Class") {
+                    r.Class = value
+                    r.ClassStart = vs
+                } else if (name == "Base") {
+                    r.Base = value
+                    r.HasBase = true
+                } else if (name == "namespace" || name == "Namespace") {
+                    r.Namespace = value
+                }
+                i = ve + 1
+            }
+            return r
+        }
+
+        // The words of a code text outside comments, strings and characters: their starts and ends (pairs), in order.
+        static List<int> Words(string code) {
+            var list = new List<int>()
+            var n = code.Length
+            var i = 0
+            while (i < n) {
+                var c = code[i]
+                if (c == '/' && i + 1 < n && code[i + 1] == '/') {
+                    while (i < n && code[i] != '\n') { i = i + 1 }
+                    continue
+                }
+                if (c == '/' && i + 1 < n && code[i + 1] == '*') {
+                    var end = code.IndexOf("*/", i + 2)
+                    i = end < 0 ? n : end + 2
+                    continue
+                }
+                if (c == '"' || c == '\'') {
+                    i = i + 1
+                    while (i < n && code[i] != c && code[i] != '\n') {
+                        if (code[i] == '\\') { i = i + 1 }
+                        i = i + 1
+                    }
+                    i = i + 1
+                    continue
+                }
+                if (MarkupPair.Start(c)) {
+                    var a = i
+                    while (i < n && MarkupPair.Part(code[i])) { i = i + 1 }
+                    list.Add(a)
+                    list.Add(i)
+                    continue
+                }
+                i = i + 1
+            }
+            return list
+        }
+
+        /// The classes a code text declares (`class Name`), in order.
+        public static List<string> Classes(string code) {
+            var out = new List<string>()
+            var w = MarkupPair.Words(code)
+            for (var k = 0; k + 3 < w.Count; k = k + 2) {
+                if (code.Substring(w[k], w[k + 1] - w[k]) == "class") { out.Add(code.Substring(w[k + 2], w[k + 3] - w[k + 2])) }
+            }
+            return out
+        }
+
+        /// The offset of the name in the declaration `class <name>` of a code text; -1 when it has none.
+        public static defined int ClassAt(string code, string name) {
+            var w = MarkupPair.Words(code)
+            for (var k = 0; k + 3 < w.Count; k = k + 2) {
+                if (code.Substring(w[k], w[k + 1] - w[k]) == "class" && code.Substring(w[k + 2], w[k + 3] - w[k + 2]) == name) { return w[k + 2] }
+            }
+            return -1
+        }
+
+        /// The first base of the class `name` in a code text (`class A : ABase` -> "ABase", the last segment of a dotted name); "" when it has none.
+        public static string BaseOf(string code, string name) {
+            var at = MarkupPair.ClassAt(code, name)
+            if (at < 0) { return "" }
+            var i = at + name.Length
+            while (i < code.Length && (code[i] == ' ' || code[i] == '\t' || code[i] == '\r' || code[i] == '\n')) { i = i + 1 }
+            if (i >= code.Length || code[i] != ':') { return "" }
+            i = i + 1
+            var last = ""
+            while (true) {
+                while (i < code.Length && (code[i] == ' ' || code[i] == '\t' || code[i] == '\r' || code[i] == '\n')) { i = i + 1 }
+                var a = i
+                while (i < code.Length && MarkupPair.Part(code[i])) { i = i + 1 }
+                if (i == a) { return last }
+                last = code.Substring(a, i - a)
+                if (i < code.Length && code[i] == '.') { i = i + 1 } else { return last }
+            }
+            return last
+        }
+
+        /// The places of the word `word` in a code text (outside comments and strings) as edits of the file `path` that write `newText` there.
+        public static List<Reference> WordEdits(string path, string code, string word, string newText) {
+            var list = new List<Reference>(Owns.Values)
+            var w = MarkupPair.Words(code)
+            for (var k = 0; k + 1 < w.Count; k = k + 2) {
+                if (w[k + 1] - w[k] != word.Length || code.Substring(w[k], word.Length) != word) { continue }
+                list.Add(MarkupPair.Place(path, code, w[k], word.Length, newText, true))
+            }
+            return list
+        }
+
+        /// The edit of the value of `Class` in a markup text (it gets the new name of the refactoring); undefined: the markup has no `Class`.
+        public static Reference ClassEdit(string path, string markup) {
+            var r = MarkupPair.Root(markup)
+            if (r.ClassStart < 0) { return undefined }
+            var e = MarkupPair.Place(path, markup, r.ClassStart, r.Class.Length, "", false)
+            e.Kind = "markup"
+            return e
+        }
+
+        static Reference Place(string path, string text, defined int offset, defined int length, string newText, bool hasNewText) {
+            var e = new Reference()
+            e.Path = path
+            e.Offset = offset
+            e.Length = length
+            e.NewText = newText
+            e.HasNewText = hasNewText
+            var line = 1
+            var column = 1
+            for (var i = 0; i < offset && i < text.Length; i = i + 1) {
+                if (text[i] == '\n') {
+                    line = line + 1
+                    column = 1
+                } else { column = column + 1 }
+            }
+            e.Line = line
+            e.Column = column
+            return e
+        }
+
+        /// What became of the class of a code-behind when its text changed from `before` to `after` (typed, then saved): the markup names `old`; the code
+        /// declared it before and does not any more, and declares one new class instead (the only class it did not declare before, or the one that derives
+        /// from `generated`). "" when there is no such change.
+        public static string RenamedClass(string before, string after, string old, string generated) {
+            if (MarkupPair.ClassAt(before, old) < 0 || MarkupPair.ClassAt(after, old) >= 0) { return "" }
+            var was = MarkupPair.Classes(before)
+            var fresh = new List<string>()
+            foreach (c in MarkupPair.Classes(after)) { if (!was.Contains(c) && !fresh.Contains(c)) { fresh.Add(c) } }
+            if (fresh.Count == 1) { return fresh[0] }
+            var found = ""
+            foreach (c in fresh) {
+                if (MarkupPair.BaseOf(after, c) == generated) {
+                    if (found != "") { return "" }
+                    found = c
+                }
+            }
+            return found
+        }
+    }
+}

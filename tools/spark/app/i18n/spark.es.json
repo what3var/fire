@@ -579,7 +579,9 @@
     "stale": "Estos archivos cambiaron desde que se leyeron y se quedan como están: {files}",
     "done": "{name} ahora se llama {newName} ({files} archivo(s)).",
     "neverSaved": "El documento nunca se guardó.",
-    "exists": "«{file}» ya existe."
+    "exists": "«{file}» ya existe.",
+    "pair": "{name} ahora es {newName} en el marcado, su código subyacente y los usos de la clase ({files} archivo(s)).",
+    "pairRefused": "La clase del marcado sigue siendo {name}: {reason}"
   },
   "explorer": {
     "open": "Abrir",

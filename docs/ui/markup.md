@@ -58,6 +58,10 @@ In a project the `#include` is not needed: the `.fxml` files of a project are co
 project: by convention `Name.fxml.fire` next to `Name.fxml`. The templates **FXML Window** and **FXML View** (`forge new`, spark: Add > New) make both, and the code-behind
 carries `[Markup]` from the start: `[Markup] class Name : NameBase { }`. The generated class is never the concrete class: `Class` always names a class that you write.
 The solution explorer shows the markup as a node that opens: its first row **Designer** opens the markup editor (like a double click on the markup itself), below it is the code-behind.
+**The class of the pair.** `Class="Greeter"` and `class Greeter : GreeterBase` in the code-behind are one name in two files. In spark they stay one: renaming the class of the code-behind
+(*Edit > Refactor > Rename*) changes `Class` of the markup and `GreeterBase` everywhere (`HelloBase`); changing `Class` in the designer's Properties panel, or typing it and saving the markup, renames
+the class of the code-behind, its base and their uses in the project; typing the class line of the code-behind and saving it changes `Class` of the markup ([spark](../tools/spark.md#rename-and-move)).
+`Base="..."` keeps the name of the generated class whatever `Class` says. Renaming the files does not rename the class.
 
 `#include` treats a file ending in `.fxml` like a script: it is translated on the fly, so there is nothing to keep in sync. `forge ui Greeter.fxml [-o Greeter.fire]` writes the generated
 script (to look at it, or to ship it), and the editor shows it too (*Generated script* in the markup editor). Mistakes in the markup are reported with the line of the markup file.

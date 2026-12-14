@@ -225,4 +225,124 @@ class RefactorUiTests {
         list.All(false)
         Testing.Assert.AreEqual(150, list.TickedCount)
     }
+
+    // ---- a markup and its code-behind (MarkupPair.fire) ----
+
+    // S.firesln with App: Greeter.fxml (Class="Greeter"), its code-behind Greeter.fxml.fire (class Greeter : GreeterBase) and main.fire, which uses both.
+    static string Pair(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-pair-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "S.firesln"), "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"App/App.fireproj\"], \"startup\": \"App\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "var w = new Greeter()\nGreeterBase b = w\nw.Run()\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "Greeter.fxml"), RefactorUiTests.PairMarkup())
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "Greeter.fxml.fire"), RefactorUiTests.PairCode())
+        return IO.Path.Combine(dir, "S.firesln")
+    }
+
+    static string PairMarkup() {
+        return "<Window Class=\"Greeter\" Title=\"Greeter\" Width=\"300\" Height=\"120\">\n  <StackPanel Padding=\"8\">\n    <Button Name=\"ok\" Text=\"OK\" OnClick=\"Ok\"/>\n  </StackPanel>\n</Window>\n"
+    }
+
+    static string PairCode() {
+        return "[Markup]\nclass Greeter : GreeterBase {\n    public override undefined Ok(any sender) { print(\"OK\") }\n}\n"
+    }
+
+    // The window with the extensions (the markup designer) and the solution, the markup open in the designer and modelled.
+    static SparkMarkup.MarkupEditor PairOpened(SparkApp.MainWindow w, string sln) {
+        SparkShots.BeginFull(w)
+        Testing.Assert.IsTrue(w.Explorer.Open(sln))
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Explorer.Plans > 0 }, 60000), "the plan: " + w.Explorer.Problem)
+        var fx = IO.Path.Combine(RefactorUiTests.App(sln), "Greeter.fxml")
+        Testing.Assert.IsTrue(w.OpenPath(fx))
+        Testing.Assert.AreEqual("spark.markup", w.ActiveDocument.Extension, w.Loader.Named("spark.markup").Message + w.output.Text)
+        SparkMarkup.MarkupEditor m = w.ActiveDocument.Editor!SparkMarkup.MarkupEditor
+        Testing.Assert.IsTrue(F4.Modelled(w, m), "no model: " + m.DesignNote.Text)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Services.Serve.IsReady }, 30000))
+        return m
+    }
+
+    [Test "markup and code-behind: the Class of the markup changed in the Properties panel renames the class of the code-behind (not open: on the disk), its base GreeterBase and the uses in main.fire, and the attribute in the designer (unsaved) - one Undo Refactoring takes all back; the rename refactoring of the class in the code-behind changes the Class in the open designer"]
+    undefined PairFromProperties() {
+        var sln = RefactorUiTests.Pair("props")
+        var w = SparkShots.Make("pairprops")
+        var m = RefactorUiTests.PairOpened(w, sln)
+        var app = RefactorUiTests.App(sln)
+        var fx = IO.Path.Combine(app, "Greeter.fxml")
+        var cb = IO.Path.Combine(app, "Greeter.fxml.fire")
+        var main = IO.Path.Combine(app, "main.fire")
+        var mainBefore = IO.File.ReadAllText(main)
+        // the root selected: the Properties panel shows its attributes
+        m.Code.SetCaret(2)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { UIRoot.Update(); return this.ShownSet != undefined && this.ShownSet.Title.StartsWith("<Window>") }, 30000), "the properties of the window")
+        var row = w.ShownSet.Find("Class")
+        Testing.Assert.IsTrue(row != undefined)
+        Testing.Assert.AreEqual("Greeter", row.Value)
+        SparkApp.Workbench.SetProperty(row, "Hello")
+        Testing.Assert.AreEqual(1, w.MarkupPairs.Done, w.MarkupPairs.LastWhy + " " + w.statusText.Text)
+        Testing.Assert.IsTrue(Fixture.Has(m.Code.Text, "<Window Class=\"Hello\" Title="), m.Code.Text)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
+        Testing.Assert.AreEqual(RefactorUiTests.PairMarkup(), IO.File.ReadAllText(fx))
+        Testing.Assert.AreEqual(RefactorUiTests.PairCode().Replace("Greeter : GreeterBase", "Hello : HelloBase"), IO.File.ReadAllText(cb))
+        Testing.Assert.AreEqual("var w = new Hello()\nHelloBase b = w\nw.Run()\n", IO.File.ReadAllText(main))
+        // one undo: the code-behind, main.fire and the designer
+        Testing.Assert.AreEqual("", w.Renamer.UndoLast())
+        Testing.Assert.AreEqual(RefactorUiTests.PairMarkup(), m.Code.Text)
+        Testing.Assert.AreEqual(RefactorUiTests.PairCode(), IO.File.ReadAllText(cb))
+        Testing.Assert.AreEqual(mainBefore, IO.File.ReadAllText(main))
+        // the other way: Edit > Refactor > Rename on the class in the code-behind - the designer follows (in its text, unsaved)
+        Testing.Assert.IsTrue(F4.Modelled(w, m))
+        w.OpenPath(cb)
+        var t = Fixture.Editor(w)
+        t.Code.SetCaret(t.Code.Text.IndexOf("Greeter :") + 2)
+        w.RenameSymbol(w)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.RefactorDialog, "no dialog")
+        SparkApp.RefactorDialog ask = w.OpenDialog!SparkApp.RefactorDialog
+        ask.Field.Text = "Hello"
+        ask.Press("preview")
+        Testing.Assert.IsTrue(F1.Until(w, func () on ask => { return Planned }, 30000), "no preview: " + ask.Problem.Text)
+        ask.Press("apply")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "still open: " + ask.Problem.Text)
+        Testing.Assert.AreEqual(RefactorUiTests.PairCode().Replace("Greeter : GreeterBase", "Hello : HelloBase"), t.Code.Text)
+        Testing.Assert.IsTrue(Fixture.Has(m.Code.Text, "<Window Class=\"Hello\" Title="), m.Code.Text)
+        Testing.Assert.AreEqual(RefactorUiTests.PairMarkup(), IO.File.ReadAllText(fx))
+        Testing.Assert.AreEqual("var w = new Hello()\nHelloBase b = w\nw.Run()\n", IO.File.ReadAllText(main))
+        Testing.Assert.AreEqual("", w.Renamer.UndoLast())
+        Testing.Assert.AreEqual(RefactorUiTests.PairMarkup(), m.Code.Text)
+        Testing.Assert.AreEqual(RefactorUiTests.PairCode(), t.Code.Text)
+    }
+
+    [Test "markup and code-behind typed anew and saved: a markup saved with another Class renames the class of its code-behind and the uses; a code-behind saved with another class line gets the Class of its markup (on the disk) and its base along"]
+    undefined PairOnSave() {
+        var sln = RefactorUiTests.Pair("save")
+        var w = SparkShots.Make("pairsave")
+        var m = RefactorUiTests.PairOpened(w, sln)
+        var app = RefactorUiTests.App(sln)
+        var fx = IO.Path.Combine(app, "Greeter.fxml")
+        var cb = IO.Path.Combine(app, "Greeter.fxml.fire")
+        var main = IO.Path.Combine(app, "main.fire")
+        // the markup typed: nothing happens until it is saved
+        var at = m.Code.Text.IndexOf("Greeter")
+        m.Code.Replace(at, 7, "Hello")
+        Testing.Assert.AreEqual(RefactorUiTests.PairCode(), IO.File.ReadAllText(cb))
+        w.Answer = undefined
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
+        Testing.Assert.AreEqual(1, w.MarkupPairs.Done, w.MarkupPairs.LastWhy + " " + w.statusText.Text)
+        Testing.Assert.AreEqual(RefactorUiTests.PairCode().Replace("Greeter : GreeterBase", "Hello : HelloBase"), IO.File.ReadAllText(cb))
+        Testing.Assert.AreEqual("var w = new Hello()\nHelloBase b = w\nw.Run()\n", IO.File.ReadAllText(main))
+        // the class line of the code-behind typed (Hello -> Welcome) and saved: the markup (closed) follows, and the base in the code-behind
+        w.dock.Documents().Close(w.ActiveDocument.Tab)
+        w.OpenPath(cb)
+        var t = Fixture.Editor(w)
+        var c = t.Code.Text.IndexOf("Hello :")
+        t.Code.Replace(c, 5, "Welcome")
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
+        Testing.Assert.AreEqual(2, w.MarkupPairs.Done, w.MarkupPairs.LastWhy + " " + w.statusText.Text)
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(fx), "<Window Class=\"Welcome\" Title="), IO.File.ReadAllText(fx))
+        Testing.Assert.IsTrue(Fixture.Has(t.Code.Text, "class Welcome : WelcomeBase {"), t.Code.Text)
+        // a save without a change of the class does nothing more
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
+        Testing.Assert.AreEqual(2, w.MarkupPairs.Done)
+    }
 }

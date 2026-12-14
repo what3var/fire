@@ -805,7 +805,9 @@
     "stale": "These files changed since they were read and stay as they are: {files}",
     "done": "{name} is now {newName} ({files} file(s)).",
     "neverSaved": "The document was never saved.",
-    "exists": "\"{file}\" exists already."
+    "exists": "\"{file}\" exists already.",
+    "pair": "{name} is now {newName} in the markup, its code-behind and the places of the class ({files} file(s)).",
+    "pairRefused": "The class of the markup stays {name}: {reason}"
   },
   "reference": {
     "of": "What {project} uses: a library of the solution",

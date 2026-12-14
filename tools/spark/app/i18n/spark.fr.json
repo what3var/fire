@@ -579,7 +579,9 @@
     "stale": "Ces fichiers ont changé depuis leur lecture et restent tels quels : {files}",
     "done": "{name} s'appelle maintenant {newName} ({files} fichier(s)).",
     "neverSaved": "Le document n'a jamais été enregistré.",
-    "exists": "« {file} » existe déjà."
+    "exists": "« {file} » existe déjà.",
+    "pair": "{name} s'appelle maintenant {newName} dans le balisage, son code-behind et les usages de la classe ({files} fichier(s)).",
+    "pairRefused": "La classe du balisage reste {name} : {reason}"
   },
   "explorer": {
     "open": "Ouvrir",

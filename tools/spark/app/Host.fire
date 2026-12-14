@@ -38,6 +38,8 @@ namespace SparkApp {
         public bool OpenAt(string path, string location) { return this.Bench.OpenAt(path, location) }
         // (1.8)
         public bool ShowPanel(string id) { return this.Bench.ShowPanelNamed(id) }
+        // (1.9)
+        public bool RenameMarkupClass(Spark.IDocument doc, string oldName, string newName) { return this.Bench.MarkupPairs.RenameClass(doc, oldName, newName) }
         // whose question it is (the extension of the active editor), for the Output when its answer throws
         string Source() {
             var a = this.Bench.ActiveDocument
