@@ -247,14 +247,15 @@ static VmCands* vmCandidates(VmProgram* p, VmClass* cls, const char* name, int a
     return c;
 }
 
-enum { SC_NOMATCH = -1, SC_ANY = 10, SC_GENERIC = 20, SC_OBJECT = 15, SC_IFACE = 30, SC_CLASS = 1000, SC_EXACT = 1000, SC_INT2FLOAT = 900, SC_INT2WORD = 950, SC_UNDEF = 1 };
+enum { SC_NOMATCH = -1, SC_ANY = 10, SC_GENERIC = 20, SC_OBJECT = 15, SC_IFACE = 30, SC_CLASS = 1000, SC_EXACT = 1000, SC_INT2FLOAT = 900, SC_INT2WORD = 950, SC_ENUM2INT = 960, SC_UNDEF = 1 };
 static bool vmFitsDeclared(Vm* vm, Value v, const char* spec, Value self, TArgs ctargs);
 static int vmScore(Vm* vm, Value v, const char* d, Value owner, TArgs ctargs) {
     if (!d || !*d) return v.kind == K_Undefined ? SC_UNDEF : SC_ANY;
     if (v.kind == K_Undefined) return SC_UNDEF;
     switch (d[0]) {
         case 'k':
-            if (!strcmp(d, "k:int")) return v.kind == K_Int ? SC_EXACT : SC_NOMATCH;
+            /* (a value of an enum fits an `int` parameter only below a parameter of its enum: where nothing knew the type, the value becomes its number - SPEC 5.4.3) */
+            if (!strcmp(d, "k:int")) return v.kind == K_Int ? (enumOf(v) ? SC_ENUM2INT : SC_EXACT) : SC_NOMATCH;
             if (!strcmp(d, "k:float")) return v.kind == K_Float ? SC_EXACT : v.kind == K_Int ? SC_INT2FLOAT : SC_NOMATCH;
             if (!strcmp(d, "k:bool")) return v.kind == K_Bool ? SC_EXACT : SC_NOMATCH;
             if (!strcmp(d, "k:char")) return v.kind == K_Char ? SC_EXACT : SC_NOMATCH;
@@ -280,6 +281,10 @@ static int vmScore(Vm* vm, Value v, const char* d, Value owner, TArgs ctargs) {
             if (!c || !leafAlive(v)) return SC_NOMATCH;
             for (; c; c = c->base) { uint32_t i; for (i = 0; i < c->ninterfaces; i++) if (c->interfaces[i] && !strcmp(c->interfaces[i], d + 2)) return SC_IFACE; }
             return SC_NOMATCH;
+        }
+        case 'e': {   /* (an enum parameter: a value of exactly that enum - not a plain int, not another enum's value) */
+            const FireEnum* e = enumOf(v);
+            return e && !strcmp(e->name, d + 2) ? SC_EXACT : SC_NOMATCH;
         }
         case 'g':
             if (!d[1] || !d[2]) return SC_GENERIC;
