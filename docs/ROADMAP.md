@@ -1501,3 +1501,16 @@ forge baute ohne Meldung, spark scheiterte beim ersten Zugriff mit `Field 'ReadO
   (DECISIONS Nachtrag 13.12.2026 "ein bekannter Typfehler ist ein Fehler"; docs/tools/errors.md "TCxxx"; Tests types/3021, 3022, native 5351.)
 * **Entschieden und gebaut (13.12.2026): ein Array behaelt seinen Elementtyp.** Eine Deklaration typisiert ein Array, das schon einen Elementtyp hat, nicht um (`int` bleibt `int`, `int[8]` bleibt `int[8]`):
   `E4088` wo der Typpruefer beide Typen kennt, sonst die `ArgumentException`; der Zustand "offen" (`Arr.open`, `arrRetypeOpen`, `AE_OpenFlag`) ist entfernt (DECISIONS, SPEC 3.1 und 8.4.2; Tests 2224, 5353, types/3020).
+
+## 26. Private Methoden über Modulgrenzen: nativ wie die VM (Stand 14.12.2026)
+
+Ausgangspunkt: spark baute unter MSVC mit einer Bibliothek je Paket nicht (`LNK2019 fx_mdevices_Device__Append_0` in `mspark_services_disp_Append_1`). Der Dispatcher eines Moduls rief für
+eine Unterklasse (`LoopbackDevice : Device`) die **private** Methode der Basisklasse aus einem anderen Modul direkt auf; deren Bibliothek muss sie nicht exportieren.
+
+* **Gebaut (14.12.2026):** `ForeignPrivate`/`ModForeignPrivateCall` (native/forge/gen/moddispatch.c): für eine private Methode eines anderen Moduls erzeugt der Dispatcher nur die Zugriffsprüfung
+  (`accessDenied`, wie die VM: `AccessDeniedException`), ein erlaubter Aufrufer geht über `miss_` an die Tabellen des Moduls der Methode. Ebenso die Erweiterungen von Grundtypen
+  (`class extends string`) im `call_` und die Accessoren `get_X`/`set_X` in `FieldArms` (cppgenerator2.c). Test: `tests/linkage/private-dispatch` (VM, `static`, `shared`).
+* **Offen - eine andere Ausnahme nativ:** ruft Modul B dynamisch (`any`) eine private Methode auf einem Objekt einer Klasse von Modul A auf (keine Unterklasse, die B bedient), geht der Aufruf
+  über die Tabellen von A. Beim statischen Linken (`--linkage static`, Bibliotheken für das Programm ausgedünnt) lassen diese Tabellen eine private Methode weg, die A selbst nie mit Namen aufruft:
+  nativ kommt dann `MissingMemberException`, die VM wirft `AccessDeniedException`. Ein Fehler ist es in beiden Fällen, nur ein anderer; so war es schon vor dem Fix. Beheben hieße, die Regeln des
+  Ausdünnens und der Tabellen zu ändern (z. B. für eine weggelassene private Methode eine Zeile behalten, die nur `accessDenied` wirft). Aufgenommen auf Wunsch des Besitzers (14.12.2026).
