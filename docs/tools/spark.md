@@ -195,6 +195,38 @@ opaque; the dialogs keep acrylic, the panels in windows of their own follow the 
 - **Panels:** Output, Build log, Error list, Solution Explorer, Test Explorer ([testing](testing.md)), Todo ([notes](notes.md)), Devices
   ([devices](../devices/README.md)), Properties, Runtime. All of them dock, float or auto-hide; *View > Reset Layout* brings the start layout back.
 
+## Process ownership
+
+spark owns every process it starts, and none of them outlives it.
+
+**What spark starts** (all through `Spark.Services.Job` or `ServeClient`, each with `ProcessOptions.Owned`): `forge serve` (the language), `forge plan` (the Solution Explorer),
+`forge bytecode`/`build`/`publish`/`clean`/`pack` (Build, and the build before Run and Debug), the user's program in the VM (Run; in a console window `fire exec` and the program), the
+debugged program (Debug, also remote and the flash tools of a board), `forge test` and the VMs it starts (Tests), `forge new`/`templates`/`targets`, `ember` (Package Manager), `git`
+(the Git panel, Clone), the jobs of the extensions (`IForge.Run`, `Plan`), and the program of the markup designer (`forge run` of the design script, `HostView` with `Owned`). Not owned:
+the file manager or terminal that *Show in file manager* opens (they belong to the desktop) and the short `Process.Run` lookups (`uname`, `vswhere`, `xdg-mime`).
+
+**How spark knows what to end** - the processes record themselves ([process.md, Owned processes](../stdlib/process.md#owned-processes)): each owned start gets a report file
+(`FIRE_PROCESS_REPORT`); every VM writes its pid and start time into it when it starts (so the VM that `forge run` or `forge test` started is known, though spark did not start it), and
+the process library writes every process a fire program starts (the user's program's own children). Stop, Cancel and the end of spark use `Process.KillTree`: the recorded processes,
+the innermost first, by pid (Windows `TerminateProcess` on a handle opened for the pid, POSIX `SIGKILL`), then the process spark started, by its handle. A recorded pid whose start time
+differs (the system reused the pid) is not touched; nothing is ended by name or pattern. Chosen over "forge ends its child when told to" because it reaches every level (the program's
+children too) without a protocol in each tool, and over a process group because Windows has none without a job object. The design view: a class that never returns is stopped with
+forge and its VM (`HostView.EndedIds`, `F4SandboxTests.HangEndsTheVm`).
+
+**When spark crashes or is killed** it cannot end anything - so the processes notice it themselves: an owned process gets `FIRE_OWNER_PID` (spark's pid), and forge and the VM
+(also those started further down, they inherit it) wait for the end of that pid in a thread that blocks - Windows `OpenProcess` + `WaitForSingleObject`, Linux `pidfd_open` + `poll`,
+macOS `kqueue` `NOTE_EXIT`, other POSIX `kill(pid, 0)` every 250 ms - and then end what the tree recorded (also processes that are no fire programs) and themselves (exit code 143). The
+interpreter loop pays nothing; a program started outside spark has no variable and no thread (`native/base/fire_lifeline.h`, `tests/ide/lifeline-owner`). On Linux the VM of `forge run`
+also ends with forge through `PR_SET_PDEATHSIG` (kept, not the only mechanism). No job object and no watcher process: the lifeline works on every system for the fire processes, and the
+others of the tree are ended by the fire process that notices.
+
+**Closing spark** (the window, *File > Exit*): when something the user started still runs - the program under Run or Debug, a build, the tests - spark asks (*Stop what is
+running?*, `dialog.running.*`): **yes** ends it with everything it started and spark closes; **no** - spark stays open and it runs on. A build counts as started by the user (it is asked
+for, then cancelled: forge ends its compilers, after 3 s it is killed). Spark's own background processes (`forge serve`, the plan, git, ember, the design view) end without a question.
+At the very end `Process.KillOwned()` ends whatever owned process is still left (`F5CloseTests`).
+
+Verified on Linux (the spark tests, `tests/ide/lifeline-owner`); the Windows and macOS branches are compiled (MinGW; macOS not compiled here), not run in this environment.
+
 ## Tests
 
 *Test > Run All Tests* (Ctrl+R) runs the tests of the scope that *Test > Scope* sets: *Solution* (the default: the open solution, else the open project or file), *Project* (the project of the
@@ -206,12 +238,19 @@ The **Test Explorer** panel (*View > Tests*, at the bottom) lists the tests **be
 `[Test]` methods (the request `tests`: nothing is built, no document has to be open; where forge serve does not run the lines of the file are read, `Spark.Services.TestDiscovery`,
 `TestScan.TestsOf`). The tree is **project > class > test**, a class named as forge names it (`Spec.MathTests` for a class in a namespace), a test with the title of `[Test "title"]`. A symbol and a colour on
 every row say its state: not run (pale flask), running (blue arrows), passed (green check), failed (red cross); a class and a project show the worst state of their tests and "(2 of 4 passed)". The
-tests are found again when the plan is loaded, when a test file is saved and with the strip button *Find the tests*. The strip: *Run all* (the scope of the Test menu), *Run the selected class or test* (a
+tests are found again when the plan is loaded, when a test file is saved, when the text of an open test file changes (after forge serve has analysed it) and with the strip button
+*Find the tests*; a test file that is open and **not saved** is read from the editor, not from the disk (`TestDiscovery.TextOf`: its text goes with the request `tests`). A test with
+`[Parameters]` gets **a row per set** below it once it ran (`adds(1, 2, 3)`, as forge names the case), each with its own state and message; the test row counts them ("adds (1 of 2 passed)") and
+opens when a set failed. Two projects can have a class of the same name: every row has the state of **its own project** (a result knows its project from its file, or from the run forge names after
+the project), and running one project alone keeps the results of the class in the other. The strip: *Run all* (the scope of the Test menu), *Run the selected class or test* (a
 project node runs that project alone, a class or test node runs in its project with the class or `Class.Method` as `--filter`; the results of the others stay), *Run the failed tests*, *Debug*, *Stop*,
 *Go to test*, *Find the tests*, open / close all classes. A double click or *Go to test* opens the file at the line of the method - also for a test that never ran. Without a project the tests of the active
-script are listed (*View > Tests* or *Find the tests*) and a run gives the results as before. Not done (the C# explorer has them): rows for the parameter sets of a test with `[Parameters]`, the text of
-unsaved documents (the files on disk are read), a details area below the tree (a failed test shows the first line of its message; the Output panel has the rest). A class name that two projects of the solution
-share shares one state symbol.
+script are listed (*View > Tests* or *Find the tests*) and a run gives the results as before.
+
+**Details.** Below the tree (when the panel is much wider than high, docked at the bottom: beside it) are the details of the selected row: for a test or a set its name, description, state, the whole
+message of a failure, what it printed (*Output:*) and its file and line; for a class or project its counts and the failed tests. Next to the text is the **call stack** of the failure (the frames forge
+test puts under the message, `Store.Find (main.fire:16)`): a double click on a frame opens its file at the line (the file next to the project or the test, or the test file of that name). A set of
+`[Parameters]` runs with its test (forge runs all sets of a test): *Run* and *Go to test* on a set are those of its test.
 
 ## Live errors
 
@@ -258,7 +297,9 @@ open solution, stay normal files of their folder).
 another folder moves both (an open document of either follows), and *Delete* (Del) of an `.fxml` that has a code-behind asks once with a text that names both files and
 deletes both on *Yes* (with several selected nodes the count and the names include the code-behind). A name that is taken - the markup file's or the code-behind's - is
 reported before anything moves (rename: the status line; drag: the question to replace), so a pair is never half renamed; if the second file cannot be moved after all, the first
-goes back. The code-behind row itself is an ordinary file: renamed, moved or deleted alone it is just that file. Copying with `Ctrl` copies only what was dragged.
+goes back. The code-behind row itself is an ordinary file: renamed, moved or deleted alone it is just that file. **Copying** an `.fxml` (dragging with `Ctrl`, or dropping it from another program) always
+copies `X.fxml.fire` with it, unchanged like a rename leaves it (the copy keeps the file name, so the class name in it still fits); a taken name of either file asks once, and when the code-behind
+cannot be copied the copy of the markup file goes again. Copying the code-behind row alone copies only it.
 
 **Which folders show** ([projects](projects.md#folders-included-undecided-excluded)): a folder with code is *included* and normal; a folder without code that
 nothing names is *undecided* - pale, with the files in it (they are no part of the build, but open with a double click); an *excluded* folder (`out` in
@@ -371,10 +412,14 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   and the context menu set *Blocked*, delete, open `todo.md` and so on; the box at the bottom adds a task (to the group of the selected one).
 - **Project > Overview** opens the canvas `notes/overview.xmd` of the project (made when it is not there) in the view *Surface* of the **Markdown editor**: every Markdown
   document has the views *Text*, *Text and Preview*, *Preview* and *Surface*; the tools of a canvas (*Select, Container, Rect, Ellipse, Arrow, Pen, Text, Connect*, *Embed...*, *Color*, *Fill*, *Delete*, *Fit*)
-  are in its tool bar (shown only where they work). Text is edited in place by a double click, with the format buttons of the Markdown editor; containers show their text as
-  Markdown and `src=` documents as page, picture or link. The first tool in a plain `.md` asks whether the document becomes a canvas and renames it to `.xmd` (an unsaved one
+  are in its tool bar (shown only where they work). Text is edited in place by a double click, with the format buttons of the Markdown editor - a new container (the
+  *Container* tool) opens its text at once; while a text is edited, what lies in its container (or, for the text of the overview, the whole surface) shows at half opacity.
+  Containers show their text as Markdown and `src=` documents as page, picture or link; a `src=` that is another canvas (`.xmd`) shows that canvas as a surface of its own,
+  read only (a double click opens it; a file that is already on the way - the canvas itself, or one it is shown in - is shown by its name). A click on the box of a task
+  (`[ ]`, `[/]`, `[#]`, `[x]`) in the text of a container or of the overview moves it on like the Todo window (open, in progress, done, open; blocked becomes open) - one
+  undo step that changes only that line, also in the view *Preview*. The first tool in a plain `.md` asks whether the document becomes a canvas and renames it to `.xmd` (an unsaved one
   is made a canvas in memory; *Save As* then suggests `.xmd`).
-- **Help > The fire Language** opens the reference of the language (`docs/language/README.md`, found like the docs of *Documentation*: `FIRE_DOCS`, else `docs/` next to spark or above it) in the Markdown preview; **View > Toggle Markdown / Design Preview** (`Ctrl+Shift+V`) switches the Markdown tab between text and preview (in a canvas it ends the editing of a container first). **Help > First Steps** (`F1`) opens [first-steps.md](first-steps.md) the same way, **Help > Documentation** (`Ctrl+F1`, the command `markdown.help` of `spark.markdown`) `docs/README.md`, the start page of the documentation (no menu bar in the small mode: spark takes both keys itself). The preview of the markup designer is not there yet.
+- **Help > The fire Language** opens the reference of the language (`docs/language/README.md`, found like the docs of *Documentation*: `FIRE_DOCS`, else `docs/` next to spark or above it) in the Markdown preview; **View > Toggle Markdown / Design Preview** (`Ctrl+Shift+V`) switches the Markdown tab between text and preview (in a canvas it ends the editing of a container first; in the view *Surface* without an open text it does nothing, as in the C# spark). It is the editor command `togglePreview` of `IEditor.Edit` - the hook the design view of the markup editor will use. **Help > First Steps** (`F1`) opens [first-steps.md](first-steps.md) the same way, **Help > Documentation** (`Ctrl+F1`, the command `markdown.help` of `spark.markdown`) `docs/README.md`, the start page of the documentation (no menu bar in the small mode: spark takes both keys itself). The preview of the markup designer is not there yet.
 - **Help > Samples...** (also a link in the welcome dialog): the sample projects as tiles by category, a folder for the copy, *Copy* and *Open*.
 - **Tools > Package Manager...**: a dialog with a search text (a part of a name or description; empty: everything; `github:owner/repo[@ref]`: a package straight from GitHub) and a table of what
   the sources offer next to the installed version (and the installed packages no source offers, e.g. from a file). *Install* (*Update* when another version is installed), *Remove* (the first press changes the

@@ -26,21 +26,22 @@ class TestExplorerTests {
         return IO.Path.Combine(dir, "S.firesln")
     }
 
-    // The tree as text, one row per node, indented by level, with the state of the row in front: "[ ]" not run, "[~]" running, "[x]" passed, "[!]" failed.
+    // The tree as text, one row per node, indented by level, with the state of the row (in its project) in front: "[ ]" not run, "[~]" running, "[x]" passed, "[!]" failed.
     static string Rows(SparkApp.MainWindow w) {
         var out = new List<string>()
-        foreach (n in w.testTree.Nodes) { TestExplorerTests.Add(w, n, 0, out) }
+        foreach (n in w.testTree.Nodes) { TestExplorerTests.Add(w, n, 0, out, "") }
         return "|".Join(out)
     }
 
-    static undefined Add(SparkApp.MainWindow w, UI.TreeNode n, defined int depth, List<string> out) {
+    static undefined Add(SparkApp.MainWindow w, UI.TreeNode n, defined int depth, List<string> out, string project) {
         var pad = ""
         for (var i = 0; i < depth; i = i + 1) { pad = pad + "  " }
         string v = n.Value
-        var s = w.TestExplorer.StateOfValue(v)
+        if (v.StartsWith("project:")) { project = v.Substring(8) }
+        var s = w.TestExplorer.StateOfValue(v, project)
         var mark = s == "passed" ? "[x]" : (s == "failed" ? "[!]" : (s == "running" ? "[~]" : (s == "notrun" ? "[ ]" : "[-]")))
         out.Add(pad + mark + " " + n.Text)
-        foreach (c in n.Children) { TestExplorerTests.Add(w, c, depth + 1, out) }
+        foreach (c in n.Children) { TestExplorerTests.Add(w, c, depth + 1, out, project) }
     }
 
     static UI.TreeNode Node(SparkApp.MainWindow w, string value) {
@@ -233,7 +234,7 @@ class TestExplorerTests {
         Testing.Assert.IsTrue(rows.StartsWith("[!] T (1 of 2 passed)|  [x] Good: passed|  [!] Bad: failed - "), rows)
     }
 
-    [Test "the picture of the Test Explorer: one class run (a test passed, one failed), the other classes not run, a test of the namespace class running - the symbols of the four states"]
+    [Test "the picture of the Test Explorer: one class run (a test passed, one failed), the other classes not run, a test of the namespace class running - the symbols of the four states; beside the tree (the panel is wide) the details of the failed test and its call stack"]
     undefined Picture() {
         var w = TestExplorerTests.Found("picture")
         w.Runner.RunTestsIn(IO.Path.Combine(IO.Path.GetDirectoryName(w.Explorer.Workspace), "App", "App.fireproj"), "BTests")
@@ -241,8 +242,166 @@ class TestExplorerTests {
         w.TestExplorer.Expand(false)
         w.TestExplorer.Started("Spec.NsTests", "One")
         w.TestExplorer.Fill()
-        w.testTree.SelectNode(TestExplorerTests.Node(w, "class:CTests"))
+        w.testTree.SelectNode(TestExplorerTests.Node(w, "test:BTests.Bad"))
         Testing.Assert.AreEqual("", w.output.Text)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.testSplit.Horizontal, "the details beside the tree")
+        Testing.Assert.IsFalse(w.testDetailSplit.Horizontal)
         SparkShots.Check(w, "test-explorer")
+    }
+    // T.firesln: App with testing/same_tests.fire (SameTests: Good; ParamTests: Add with two sets of [Parameters], the second fails) and Lib with testing/same_tests.fire
+    // (SameTests: Good - it fails in Helper, a frame of its own). The class SameTests is in both projects.
+    static string MakeTwo(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-testexplorer-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "testing"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib", "testing"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "T.firesln"), "{ \"format\": 1, \"name\": \"T\", \"projects\": [\"App/App.fireproj\", \"Lib/Lib.fireproj\"], \"startup\": \"App\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "Lib.fireproj"), "{ \"format\": 1, \"name\": \"Lib\", \"type\": \"library\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(1)\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "testing", "same_tests.fire"), "#import \"testing\"\nclass SameTests {\n    [Test]\n    undefined Good() { Testing.Assert.AreEqual(1, 1) }\n}\n\nclass ParamTests {\n    [Test \"adds\"]\n    [Parameters 1, 2, 3]\n    [Parameters 2, 2, 5]\n    undefined Add(int a, int b, int sum) { Testing.Assert.AreEqual(sum, a + b) }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "lib.fire"), "class Lib { }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "testing", "same_tests.fire"), "#import \"testing\"\nclass SameTests {\n    [Test]\n    undefined Good() { SameTests.Helper() }\n\n    static undefined Helper() {\n        print(\"in the helper\")\n        Testing.Assert.AreEqual(1, 2)\n    }\n}\n")
+        return IO.Path.Combine(dir, "T.firesln")
+    }
+
+    static SparkApp.MainWindow FoundTwo(string name) {
+        var sln = TestExplorerTests.MakeTwo(name)
+        var w = Fixture.Opened("test-explorer-" + name, sln)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.TestExplorer.Discovery.Completed >= 1 && !this.TestExplorer.Discovery.IsBusy }, 60000), "the tests were not found")
+        SparkShots.Settle(w)
+        return w
+    }
+
+    // The node of a value below the project with that file name ("App", "Lib").
+    static UI.TreeNode NodeIn(SparkApp.MainWindow w, string project, string value) {
+        foreach (n in w.testTree.Nodes) {
+            string v = n.Value
+            if (v.StartsWith("project:") && IO.Path.GetFileNameWithoutExtension(v) == project) { return TestExplorerTests.Look(n, value) }
+        }
+        return undefined
+    }
+
+    [Test "a test with [Parameters] has a row per set of the run, each with its own result; the test row counts them; a class of the same name in two projects has the state of its own project"]
+    undefined ParameterRowsAndTwoProjects() {
+        var w = TestExplorerTests.FoundTwo("params")
+        var app = IO.Path.Combine(IO.Path.GetDirectoryName(w.Explorer.Workspace), "App", "App.fireproj")
+        var lib = IO.Path.Combine(IO.Path.GetDirectoryName(w.Explorer.Workspace), "Lib", "Lib.fireproj")
+        Testing.Assert.IsTrue(w.TestExplorer.Catalog.Find("ParamTests.Add").Parameters)
+        Testing.Assert.AreEqual("[ ] App (0 of 2 passed)|  [ ] SameTests (0 of 1 passed)|    [ ] Good: not run|  [ ] ParamTests (0 of 1 passed)|    [ ] adds: not run|[ ] Lib (0 of 1 passed)|  [ ] SameTests (0 of 1 passed)|    [ ] Good: not run", TestExplorerTests.Rows(w))
+        w.ToolClickedId("tests", "tests.runAll")
+        TestExplorerTests.Done(w, 4)
+        var rows = TestExplorerTests.Rows(w)
+        Testing.Assert.IsTrue(rows.StartsWith("[!] App (1 of 2 passed)|  [x] SameTests (1 of 1 passed)|    [x] Good: passed|  [!] ParamTests (0 of 1 passed)|    [!] adds (1 of 2 passed)|      [x] adds(1, 2, 3): passed|      [!] adds(2, 2, 5): failed - "), rows)
+        Testing.Assert.IsTrue(rows.IndexOf("|[!] Lib (0 of 1 passed)|  [!] SameTests (0 of 1 passed)|    [!] Good: failed - ") > 0, rows)
+        // each case has its own state; the test with a failed case opens
+        Testing.Assert.AreEqual("passed", w.TestExplorer.StateOfValue("case:ParamTests.Add|adds(1, 2, 3)", app))
+        Testing.Assert.AreEqual("failed", w.TestExplorer.StateOfValue("case:ParamTests.Add|adds(2, 2, 5)", app))
+        Testing.Assert.IsTrue(TestExplorerTests.NodeIn(w, "App", "test:ParamTests.Add").Expanded)
+        // the same class in two projects: each its own state
+        Testing.Assert.AreEqual("passed", w.TestExplorer.StateOfValue("class:SameTests", app))
+        Testing.Assert.AreEqual("failed", w.TestExplorer.StateOfValue("class:SameTests", lib))
+        Testing.Assert.AreEqual("passed", w.TestExplorer.StateOfValue("test:SameTests.Good", app))
+        Testing.Assert.AreEqual("failed", w.TestExplorer.StateOfValue("test:SameTests.Good", lib))
+        foreach (r in w.Runner.TestRows) {
+            if (r.Class == "SameTests") { Testing.Assert.AreEqual(r.Status == "passed" ? app : lib, r.Project) }
+        }
+        // the project App alone: Lib's result of SameTests stays
+        w.testTree.SelectNode(w.testTree.Nodes[0])
+        w.ToolClickedId("tests", "tests.runSelected")
+        TestExplorerTests.Done(w, 4)
+        Testing.Assert.AreEqual(4, w.Runner.TestRows.Count)
+        Testing.Assert.AreEqual("failed", w.TestExplorer.StateOfValue("test:SameTests.Good", lib))
+        Testing.Assert.AreEqual("passed", w.TestExplorer.StateOfValue("test:SameTests.Good", app))
+        // a case: Go to test is the line of its method; Run runs its test
+        w.testTree.SelectNode(TestExplorerTests.NodeIn(w, "App", "case:ParamTests.Add|adds(2, 2, 5)"))
+        Testing.Assert.IsTrue(w.Runner.GoToSelectedTest())
+        SparkApp.TextEditor ed = w.ActiveDocument.Editor!SparkApp.TextEditor
+        Testing.Assert.AreEqual(11, ed.Code.CaretLine + 1)
+        // Go to test of Lib's SameTests: Lib's file
+        w.testTree.SelectNode(TestExplorerTests.NodeIn(w, "Lib", "test:SameTests.Good"))
+        Testing.Assert.IsTrue(w.Runner.GoToSelectedTest())
+        Testing.Assert.AreEqual(IO.Path.Combine(IO.Path.GetDirectoryName(lib), "testing", "same_tests.fire"), w.ActiveDocument.Doc.Path)
+    }
+
+    [Test "the details below the tree: the message, the output and the place of the selected test or case, its call stack as a list (a double click opens the frame's file at its line); a class: its counts and failed tests"]
+    undefined Details() {
+        var w = TestExplorerTests.FoundTwo("details")
+        var lib = IO.Path.Combine(IO.Path.GetDirectoryName(w.Explorer.Workspace), "Lib", "Lib.fireproj")
+        var libFile = IO.Path.Combine(IO.Path.GetDirectoryName(lib), "testing", "same_tests.fire")
+        // nothing run yet: the state and the place
+        w.testTree.SelectNode(TestExplorerTests.NodeIn(w, "Lib", "test:SameTests.Good"))
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("SameTests.Good\n" + I18n.Text("spark", "tests.status.notrun") + "\n\n" + libFile + ":4", w.TestExplorer.DetailsText)
+        Testing.Assert.AreEqual(0, w.TestExplorer.FrameRows.Count)
+        w.ToolClickedId("tests", "tests.runAll")
+        TestExplorerTests.Done(w, 4)
+        // the failed test of Lib: message, output, place; the frames
+        w.testTree.SelectNode(TestExplorerTests.NodeIn(w, "Lib", "test:SameTests.Good"))
+        SparkShots.Settle(w)
+        var text = w.TestExplorer.DetailsText
+        Testing.Assert.IsTrue(text.StartsWith("SameTests.Good\n" + I18n.Text("spark", "tests.status.failed") + "\nexpected 1, got 2"), text)
+        Testing.Assert.IsTrue(text.IndexOf(I18n.Text("spark", "tests.details.output") + "\nin the helper") > 0, text)
+        Testing.Assert.IsTrue(text.EndsWith(libFile + ":4"), text)
+        Testing.Assert.AreEqual(text, w.testDetails.Text)
+        Testing.Assert.IsTrue(w.TestExplorer.FrameRows.Count >= 1, text)
+        Testing.Assert.IsTrue(w.TestExplorer.FrameRows[0].StartsWith("SameTests.Helper ("), w.TestExplorer.FrameRows[0])
+        // a double click on the frame: the file of Lib at the line of the assertion
+        w.testStack.SelectedIndex = 0
+        w.TestFrameActivated(w)
+        Testing.Assert.AreEqual(libFile, w.ActiveDocument.Doc.Path)
+        SparkApp.TextEditor ed = w.ActiveDocument.Editor!SparkApp.TextEditor
+        Testing.Assert.AreEqual(8, ed.Code.CaretLine + 1)
+        // a case: its own message
+        w.testTree.SelectNode(TestExplorerTests.NodeIn(w, "App", "case:ParamTests.Add|adds(2, 2, 5)"))
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.TestExplorer.DetailsText.StartsWith("ParamTests.Add  adds(2, 2, 5)\n" + I18n.Text("spark", "tests.status.failed") + "\nexpected 5, got 4"), w.TestExplorer.DetailsText)
+        w.testTree.SelectNode(TestExplorerTests.NodeIn(w, "App", "case:ParamTests.Add|adds(1, 2, 3)"))
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.TestExplorer.DetailsText.StartsWith("ParamTests.Add  adds(1, 2, 3)\n" + I18n.Text("spark", "tests.status.passed")), w.TestExplorer.DetailsText)
+        Testing.Assert.AreEqual(0, w.TestExplorer.FrameRows.Count)
+        // a class: its counts and the failed tests
+        w.testTree.SelectNode(TestExplorerTests.NodeIn(w, "App", "class:ParamTests"))
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.TestExplorer.DetailsText.StartsWith(I18n.Format("spark", "tests.classNode", "name", "ParamTests", "passed", 0, "all", 1) + "\n  ParamTests.Add: "), w.TestExplorer.DetailsText)
+        // the details stay with the row when the tree is made anew
+        w.TestExplorer.Fill()
+        Testing.Assert.IsTrue(w.TestExplorer.DetailsText.StartsWith(I18n.Format("spark", "tests.classNode", "name", "ParamTests", "passed", 0, "all", 1)), w.TestExplorer.DetailsText)
+        // the text is in all six languages
+        foreach (c in ["en", "de", "fr", "es", "pl", "ru"]) {
+            I18n.Culture = c
+            var t = I18n.Text("spark", "tests.details.output")
+            Testing.Assert.IsTrue(t != "" && t != "tests.details.output", c)
+        }
+        I18n.Culture = "en"
+    }
+
+    [Test "the tests of an open document that is not saved: Find the tests and a change of the text read the editor's text, not the file; saved or undone, the file again"]
+    undefined UnsavedDocument() {
+        var w = TestExplorerTests.Found("unsaved")
+        var dir = IO.Path.GetDirectoryName(w.Explorer.Workspace)
+        var a = IO.Path.Combine(dir, "App", "testing", "a_tests.fire")
+        var saved = IO.File.ReadAllText(a)
+        Testing.Assert.IsTrue(w.OpenPath(a))
+        var t = Fixture.Editor(w)
+        t.Code.SetCaret(t.Code.Text.LastIndexOf("}"))
+        t.Code.InsertText("    [Test \"typed\"]\n    undefined Typed() { }\n")
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
+        // forge serve analyses the text: the explorer reads the file again from the editor
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.TestExplorer.Catalog.Find("ATests.Typed") != undefined && !this.TestExplorer.Discovery.IsBusy }, 60000), TestExplorerTests.Rows(w))
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(TestExplorerTests.Rows(w).IndexOf("[ ] typed: not run") >= 0, TestExplorerTests.Rows(w))
+        Testing.Assert.AreEqual(saved, IO.File.ReadAllText(a))
+        // Find the tests: the same from the editor
+        w.ToolClickedId("tests", "tests.refresh")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.TestExplorer.Discovery.IsBusy }, 60000))
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.TestExplorer.Catalog.Find("ATests.Typed") != undefined, TestExplorerTests.Rows(w))
+        Testing.Assert.AreEqual(6, w.TestExplorer.Catalog.Find("ATests.Typed").Line)
+        // the change undone (the text is the file's again): the test is gone
+        t.Code.Undo()
+        Testing.Assert.AreEqual(saved, t.Code.Text)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.TestExplorer.Catalog.Find("ATests.Typed") == undefined && !this.TestExplorer.Discovery.IsBusy }, 60000), TestExplorerTests.Rows(w))
     }
 }

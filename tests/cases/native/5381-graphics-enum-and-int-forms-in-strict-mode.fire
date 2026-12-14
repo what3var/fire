@@ -1,7 +1,7 @@
 #strict
 #import "graphics"
 // ColorMode / BlitMode / PenShape / PathKind / FillStrategy as the enum and as an int: the same methods and constructors, overloaded on the enum
-// (new Framebuffer, FromPixels, FromImage, Blit, BlitRegion, BlitScaled, new Pen, new ToolPath, new Slicer; Slicer.Strategy stays the int) - the
+// (new Framebuffer, FromPixels, FromImage, Blit, BlitRegion, BlitScaled, new Pen, new ToolPath, new Slicer; Slicer.Strategy is the enum, the int constructor converts) - the
 // same results (SPEC 5.4.3: an enum is a type of its own for overloading).
 class Show {
     public static string Px(Framebuffer fb) {
@@ -89,12 +89,12 @@ mr.FillRect(4, 4, 32, 32, new SolidBrush(0xFFFFFFFF))
 var sl = new Slicer(2.0, 1.0)
 var counts = ""
 for (var s = 0; s < 3; s++) {
-    sl.Strategy = s
+    sl.Strategy = s!FillStrategy
     var n1 = sl.Slice(mask.ToMask(128, false, 128)).Count
     var byEnum = new Slicer(2.0, 1.0, [FillStrategy.Contour, FillStrategy.ZigZag, FillStrategy.OutlineOnly][s])
     var byInt = new Slicer(2.0, 1.0, s)
     var n2 = byEnum.Slice(mask.ToMask(128, false, 128)).Count
-    counts = counts + n1 + "/" + n2 + "/" + (byEnum.Strategy == byInt.Strategy) + "/" + byEnum.Strategy + " "
+    counts = counts + n1 + "/" + n2 + "/" + (byEnum.Strategy == byInt.Strategy) + "/" + byEnum.Strategy + "/" + (byInt.Strategy!int) + " "
 }
 print(counts)
 var tp = new ToolPath(PathKind.Outline, true, [0.0, 0.0, 1.0, 0.0, 1.0, 1.0])

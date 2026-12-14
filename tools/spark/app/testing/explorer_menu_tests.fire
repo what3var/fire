@@ -649,6 +649,100 @@ class ExplorerMenuTests {
         return w
     }
 
+    [Test "a copy of a markup file (Ctrl and drop) always copies its code-behind with it, unchanged as a rename leaves it; a taken name asks once and names it; a markup file alone, the code-behind alone and both selected copy what there is once"]
+    undefined CodeBehindPairCopy() {
+        var w = ExplorerMenuTests.DragWindow("paircopy")
+        var dir = IO.Path.GetDirectoryName(w.Explorer.Workspace)
+        var src = IO.Path.Combine(dir, "App", "src")
+        var sub = IO.Path.Combine(dir, "App", "sub")
+        var root = w.UIRoot
+        IO.File.WriteAllText(IO.Path.Combine(src, "Win.fxml"), "<Window Class=\"Win\" Title=\"x\" Width=\"200\" Height=\"100\"/>\n")
+        IO.File.WriteAllText(IO.Path.Combine(src, "Win.fxml.fire"), "class Win : WinBase { }\n")
+        IO.File.WriteAllText(IO.Path.Combine(src, "Solo.fxml"), "<View Class=\"Solo\"/>\n")
+        w.Explorer.Refresh()
+        ExplorerMenuTests.Planned(w, 0)
+        var tree = w.solutionTree
+        ExplorerMenuTests.NodeIn(tree, "src").Expanded = true
+        SparkShots.Settle(w)
+        // the markup file alone is dragged with Ctrl: both files are copied, the originals stay
+        tree.SelectNode(ExplorerMenuTests.NodeIn(tree, "Win.fxml"))
+        var data = w.Explorer.DragOfNodes(tree.SelectedNodes)
+        root.Modifiers = UI.KeyMods.LeftCtrl
+        Testing.Assert.AreEqual(UI.DropEffect.Copy, w.Explorer.DropOnto(ExplorerMenuTests.NodeIn(tree, "sub"), data))
+        root.Modifiers = UI.KeyMods.None
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(sub, "Win.fxml")) && IO.File.Exists(IO.Path.Combine(sub, "Win.fxml.fire")), "both copied")
+        Testing.Assert.AreEqual("class Win : WinBase { }\n", IO.File.ReadAllText(IO.Path.Combine(sub, "Win.fxml.fire")))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(src, "Win.fxml")) && IO.File.Exists(IO.Path.Combine(src, "Win.fxml.fire")), "the originals stay")
+        Testing.Assert.AreEqual(I18n.Format("spark", "explorer.copiedMany", "count", 2, "folder", "sub"), w.statusText.Text)
+        ExplorerMenuTests.Planned(w, 1)
+        // again: the code-behind's name is taken in the folder - one question that names it; No copies nothing, Yes replaces both
+        IO.File.Delete(IO.Path.Combine(sub, "Win.fxml"))
+        IO.File.WriteAllText(IO.Path.Combine(sub, "Win.fxml.fire"), "class Old { }\n")
+        tree = w.solutionTree
+        tree.SelectNode(ExplorerMenuTests.NodeIn(tree, "Win.fxml"))
+        data = w.Explorer.DragOfNodes(tree.SelectedNodes)
+        root.Modifiers = UI.KeyMods.LeftCtrl
+        Testing.Assert.AreEqual(UI.DropEffect.Copy, w.Explorer.DropOnto(ExplorerMenuTests.NodeIn(tree, "sub"), data))
+        root.Modifiers = UI.KeyMods.None
+        SparkApp.ConfirmDialog c = w.OpenDialog!SparkApp.ConfirmDialog
+        Testing.Assert.IsTrue(c != undefined && c.Purpose == "dropReplace", "a taken name asks")
+        Testing.Assert.IsTrue(Fixture.Has(c.Text, "Win.fxml.fire"), c.Text)
+        c.Press("cancel")
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(sub, "Win.fxml")), "nothing copied")
+        Testing.Assert.AreEqual("class Old { }\n", IO.File.ReadAllText(IO.Path.Combine(sub, "Win.fxml.fire")))
+        root.Modifiers = UI.KeyMods.LeftCtrl
+        w.Explorer.DropOnto(ExplorerMenuTests.NodeIn(tree, "sub"), data)
+        root.Modifiers = UI.KeyMods.None
+        c = w.OpenDialog!SparkApp.ConfirmDialog
+        c.Press("yes")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(sub, "Win.fxml")))
+        Testing.Assert.AreEqual("class Win : WinBase { }\n", IO.File.ReadAllText(IO.Path.Combine(sub, "Win.fxml.fire")))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(src, "Win.fxml.fire")))
+        // the markup file and its code-behind both selected: each is copied once (into the project Lib)
+        w.Explorer.Refresh()
+        ExplorerMenuTests.Planned(w, w.Explorer.Plans)
+        tree = w.solutionTree
+        ExplorerMenuTests.NodeIn(tree, "src").Expanded = true
+        SparkShots.Settle(w)
+        UI.TreeNode markup = ExplorerMenuTests.Find(ExplorerMenuTests.NodeIn(tree, "src").Children, "Win.fxml")
+        tree.SelectNode(markup)
+        tree.ToggleNode(ExplorerMenuTests.Find(markup.Children, "Win.fxml.fire"))
+        data = w.Explorer.DragOfNodes(tree.SelectedNodes)
+        UI.TreeNode lib = ExplorerMenuTests.Find(tree.Nodes[0].Children, "Lib")
+        root.Modifiers = UI.KeyMods.LeftCtrl
+        Testing.Assert.AreEqual(UI.DropEffect.Copy, w.Explorer.DropOnto(lib, data))
+        root.Modifiers = UI.KeyMods.None
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "no question")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "Lib", "Win.fxml")) && IO.File.Exists(IO.Path.Combine(dir, "Lib", "Win.fxml.fire")))
+        Testing.Assert.AreEqual(I18n.Format("spark", "explorer.copiedMany", "count", 2, "folder", "Lib"), w.statusText.Text)
+        // a markup file without a code-behind: only itself; the code-behind alone: only itself
+        w.Explorer.Refresh()
+        ExplorerMenuTests.Planned(w, w.Explorer.Plans)
+        tree = w.solutionTree
+        ExplorerMenuTests.NodeIn(tree, "src").Expanded = true
+        SparkShots.Settle(w)
+        tree.SelectNode(ExplorerMenuTests.Find(ExplorerMenuTests.NodeIn(tree, "src").Children, "Solo.fxml"))
+        data = w.Explorer.DragOfNodes(tree.SelectedNodes)
+        root.Modifiers = UI.KeyMods.LeftCtrl
+        w.Explorer.DropOnto(ExplorerMenuTests.NodeIn(tree, "deep"), data)
+        root.Modifiers = UI.KeyMods.None
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(src, "deep", "Solo.fxml")))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(src, "deep", "Solo.fxml.fire")))
+        w.Explorer.Refresh()
+        ExplorerMenuTests.Planned(w, w.Explorer.Plans)
+        tree = w.solutionTree
+        ExplorerMenuTests.NodeIn(tree, "src").Expanded = true
+        SparkShots.Settle(w)
+        markup = ExplorerMenuTests.Find(ExplorerMenuTests.NodeIn(tree, "src").Children, "Win.fxml")
+        tree.SelectNode(ExplorerMenuTests.Find(markup.Children, "Win.fxml.fire"))
+        data = w.Explorer.DragOfNodes(tree.SelectedNodes)
+        root.Modifiers = UI.KeyMods.LeftCtrl
+        w.Explorer.DropOnto(ExplorerMenuTests.NodeIn(tree, "deep"), data)
+        root.Modifiers = UI.KeyMods.None
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(src, "deep", "Win.fxml.fire")))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(src, "deep", "Win.fxml")))
+    }
+
     [Test "dragging several files and folders: what can be dragged and dropped where, Move or (with Ctrl) Copy, nothing into itself or where it is"]
     undefined DragRules() {
         var w = ExplorerMenuTests.DragWindow("dragrules")

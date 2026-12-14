@@ -85,6 +85,30 @@ class F4SandboxTests {
         w.dock.Documents().Close(w.ActiveDocument.Tab)
     }
 
+    [Test "a class that never returns: the stop ends forge and the VM that forge started (the design view owns the program: HostView.Owned) - the VM recorded its process id, and after the stop no process of the run is left (docs/tools/spark.md, Process ownership)"]
+    undefined HangEndsTheVm() {
+        var dir = F4Sandbox.Project("hangvm", true)
+        var w = SparkShots.Make("f4hangvm")
+        var m = F4Sandbox.Open(w, dir)
+        w.Host.Settings("spark.markup").Set("markup.designSeconds", 2)
+        m.Refresh()
+        Testing.Assert.IsTrue(F4Sandbox.Placeholder(w, 2), "no placeholder: " + ", ".Join(m.Skip) + " | " + m.DesignNote.Text + " | " + ", ".Join(m.Design.Messages))
+        Testing.Assert.AreEqual("App.Spin", m.Skip[0])
+        // the stop ended forge and what it had started: at least the VM, which recorded itself (FIRE_PROCESS_REPORT)
+        List<int> ended = m.Design.EndedIds
+        Testing.Assert.IsTrue(ended.Count >= 2, "ended: " + ended.Count)
+        var end = Spark.Services.Clock.Ticks() + 5000
+        var left = ""
+        while (true) {
+            left = ""
+            foreach (id in ended) { if (Process.IsAlive(id)) { left = left + " " + id } }
+            if (left == "" || Spark.Services.Clock.Ticks() >= end) { break }
+            Sleep(50)
+        }
+        Testing.Assert.AreEqual("", left, "still running after the stop:" + left)
+        w.dock.Documents().Close(w.ActiveDocument.Tab)
+    }
+
     [Test "the list of the classes that failed starts anew when the files of the project change: a document saved, a file added to the project (a new plan), a package installed (Restarted); not when nothing changed"]
     undefined SkipListResets() {
         var dir = F4Sandbox.Project("reset", false)

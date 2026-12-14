@@ -317,6 +317,19 @@ Die Grafik-API bekam ihre Enum-Formen als Ueberladungen der alten Namen (`new Fr
 entfernt (nie veroeffentlicht). Programme, die vorher uebersetzten, aendern ihr Verhalten nur dort, wo eine Zahl bisher eine Enum-Ueberladung waehlte (und deren
 Parameterpruefung warf): sie waehlt jetzt die Ueberladung, die die Zahl nimmt (`int`, `any`, ...).
 
+**Nachtrag 14.12.2026 (2): passt keine Ueberladung, ist das `TC002`** (Entscheidung des Besitzers, Folge von "ein bekannter Typfehler ist ein Fehler",
+13.12.2026). Bisher uebersetzte `G.H(1)` mit nur `H(ColorMode)` und `H(Shade)` oder `I(true)` mit `I(int)`/`I(string)` und warf erst zur Laufzeit die
+`ArgumentException`. Jetzt: kennt der Typpruefer den statischen Typ jedes Arguments und nimmt keine Ueberladung passender Stelligkeit (Vorgaben ergaenzt) sie
+nach denselben Punkten wie die Laufzeit (StaticScore = vmScore/OverloadScoreExpr), ist der Aufruf der Fehler `TC002`, in lax wie strict ("No overload of 'H'
+of 'G' takes (int) - the candidates are H(ColorMode), H(Shade)"; Konstruktoren "No constructor of 'P' takes ..."). Gilt fuer statische und Instanzmethoden,
+den Namen ohne `this.` in der Klasse, `base.`, `new`, Aufrufe ueber ein Interface und Methoden einer Basistyp-Erweiterung (`class extends string`, ab zwei
+gleichnamigen). Kein Urteil (wie bisher Laufzeitwahl; lax Warnung / strict Fehler nur, wo es das schon gab): ein Argument `any` oder sonst unbekannten Typs,
+ein Argument, dessen Klasse Basisklasse oder Interface einer Parameterklasse ist (TC_Unknown: das Objekt kann eine sein), ein Parameter vom Typparameter
+(Methode oder Klasse), ein virtueller Aufruf, wenn eine bekannte Unterklasse (oder ein Implementierer des Interfaces) eine Methode des Namens hat, die die
+Argumente nehmen kann, ein Empfaenger mit unbekannter Basis, benannte Argumente; im Ausdrucksbaum bleibt es vom Modus. Eine Methodenreferenz ohne passende
+Ueberladung war schon `TC038`. Typpruefer: typechecker3.c NoOverloadFits/SubtypeMayTake/ExtensionNoOverloadFits. Konformanz types 3032/3033, native 5392
+(der Weg ueber `any` bleibt die `ArgumentException`, VM und nativ gleich). Im Repo-Code fand sich kein solcher Aufruf.
+
 ### D4. Ein Enum als Typargument ist zur Laufzeit bekannt
 
 `Bag<Color>`: bisher ließ der Compiler das Typargument eines Enums zur Laufzeit leer - mit der Begründung, dass auch eine einzelne Deklaration

@@ -19761,7 +19761,116 @@ static const FcST* InferOverloadArg(FcTC* t, FcList* candidates, FcList* argName
     return InferExpected(t, arg, target);
 }
 
-static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidates, const char* receiverClass, bool virtualCall) {
+/* ---- no overload fits (SPEC 5.4.3, DECISIONS Nachtrag 14.12.2026): a call whose arguments all have a known type that no candidate takes ----
+ * The verdict is the run time's (Overloads.Select, vmSelect): the same scores (StaticScore), so where it says "none" the run time would throw the
+ * ArgumentException. Not decided here (false): an argument whose type is not known (`any`, a number of either kind, a class that is not fully known),
+ * a candidate that may take one (TC_Unknown: a class or an interface the value may be at run time), a parameter typed by a type parameter of the
+ * class (its type argument is checked at run time). */
+static bool fcArgsAllKnown(FcTC* t, FcList* args) {
+    int i;
+    for (i = 0; i < args->count; i++) {
+        const FcST* a = (const FcST*)args->items[i];
+        if (stIsDynamic(a)) return false;
+        if (a->kind == STK_Class && (a->cls == NULL || (!fcDictHas(&t->interfaces, a->cls) && !FullyKnown(t, a)))) return false;
+    }
+    return true;
+}
+/* 1: none of the arguments rules the candidate out (it fits, or may), 0: one does */
+static bool fcCandidateMayTake(FcTC* t, FcMethodDecl* m, FcDict* map, FcList* args) {
+    int i;
+    for (i = 0; i < args->count && i < m->params->count; i++) {
+        FcLambdaParam* p = (FcLambdaParam*)m->params->items[i];
+        int score;
+        if (p->type && map && fcDictHas(map, p->type->baseName)) continue;
+        score = StaticScore(t, (const FcST*)args->items[i], p, m, map);
+        if (score == TC_NoMatch) return false;
+    }
+    return true;
+}
+static bool NoOverloadFits(FcTC* t, FcList* candidates, FcList* args) {
+    int c;
+    if (candidates->count == 0 || !fcArgsAllKnown(t, args)) return false;
+    for (c = 0; c < candidates->count; c++) {
+        FcCand* cand = (FcCand*)candidates->items[c];
+        if (fcCandidateMayTake(t, cand->method, cand->map, args)) return false;
+    }
+    return true;
+}
+/* A class below `cls` (or one that implements the interface `cls`) whose own method `name` may take the arguments: the object of a virtual call
+ * may be one of them, and the run time chooses among its methods */
+static bool SubtypeMayTake(FcTC* t, const char* cls, const char* name, FcList* args) {
+    int k;
+    FC_DICT_EACH(t->classes, e) {
+        const char* key = (const char*)e->key;
+        FcClassDecl* d = (FcClassDecl*)e->value;
+        if (streq0(key, cls) || !(ClassDistance(t, key, cls) > 0 || Implements(t, key, cls))) continue;
+        for (k = 0; k < d->members->count; k++) {
+            FcMethodDecl* m = (FcMethodDecl*)d->members->items[k];
+            if (m->h.kind != SK_MethodDecl || m->isStatic || !streq0(m->name, name) || !Fits(m->params, args->count)) continue;
+            if (fcCandidateMayTake(t, m, NULL, args)) return true;
+        }
+    }
+    return false;
+}
+static void fcTypeRefShort(FcTC* t, FcBuf* b, FcTypeRef* r) {
+    int i;
+    fcBufStr(b, fcPlainName(TC_, r->baseName));
+    if (r->typeArgs && r->typeArgs->count > 0) {
+        fcBufChar(b, '<');
+        for (i = 0; i < r->typeArgs->count; i++) { if (i) fcBufStr(b, ", "); fcTypeRefShort(t, b, (FcTypeRef*)r->typeArgs->items[i]); }
+        fcBufChar(b, '>');
+    }
+    for (i = 0; i < r->arrayRank; i++) fcBufStr(b, "[]");
+}
+/* `H(ColorMode, int = …)`: the parameter types of a candidate (`= …`: one with a default value) */
+static const char* CandidateText(FcTC* t, const char* name, FcList* params) {
+    FcBuf b = {0};
+    int i, k;
+    fcBufStr(&b, name);
+    fcBufChar(&b, '(');
+    for (i = 0; i < params->count; i++) {
+        FcLambdaParam* p = (FcLambdaParam*)params->items[i];
+        if (i) fcBufStr(&b, ", ");
+        if (p->byRef) fcBufStr(&b, "ref ");
+        if (p->type == NULL || fcTrIsInferred(p->type)) fcBufStr(&b, "any");
+        else fcTypeRefShort(t, &b, p->type);
+        for (k = 0; k < p->arrayRanks->count; k++) fcBufStr(&b, "[]");
+        if (p->defaultValue) fcBufStr(&b, " = \xe2\x80\xa6");
+    }
+    fcBufChar(&b, ')');
+    return fcBufDone(TC_, &b);
+}
+/* The text of a call no overload takes: "No overload of 'H' of 'G' takes (bool) - the candidates are H(ColorMode), H(Shade)" */
+static const char* NoOverloadText(FcTC* t, const char* what, const char* shown, FcList* candidates, FcList* args) {
+    FcBuf types = {0};
+    FcList* texts = fcListNew(TC_);
+    int i;
+    fcBufStr(&types, "");
+    for (i = 0; i < args->count; i++) { if (i) fcBufStr(&types, ", "); fcBufStr(&types, S_(t, (const FcST*)args->items[i])); }
+    for (i = 0; i < candidates->count && i < 8; i++) fcListAdd(TC_, texts, (void*)CandidateText(t, shown, ((FcCand*)candidates->items[i])->method->params));
+    if (candidates->count > 8) fcListAdd(TC_, texts, (void*)"\xe2\x80\xa6");
+    return TF(t, "No %s takes (%s) - the candidates are %s", what, fcBufDone(TC_, &types), fcJoinDistinct(t, texts, ", "));
+}
+
+/* receiver: the class or interface whose methods the candidates are, where a call that no overload takes is an error (NULL: not decided here) */
+/* The same for the overloads of a base-type extension (`class extends string { ... }`, SPEC 5.1): a string, a number, an enum value, an array whose
+ * extension has two or more methods `name` of that number of arguments, none of which takes their types (a built-in method of the name decides alone) */
+static void ExtensionNoOverloadFits(FcTC* t, const FcST* target, const char* name, FcList* args, int line) {
+    FcClassDecl* ext;
+    FcList* candidates;
+    int i, min, max, gap;
+    if (!IsKnownValueType(target) || (ext = ValueExtension(t, target)) == NULL) return;
+    if (BuiltinValueMethod(target, name, &min, &max, &gap) && args->count >= min && args->count <= max && args->count != gap) return;
+    candidates = fcListNew(TC_);
+    for (i = 0; i < ext->members->count; i++) {
+        FcMethodDecl* m = (FcMethodDecl*)ext->members->items[i];
+        if (m->h.kind == SK_MethodDecl && !m->isStatic && streq0(m->name, name) && Fits(m->params, args->count)) fcListAdd(TC_, candidates, fcCand(t, m, NULL));
+    }
+    if (candidates->count < 2 || !NoOverloadFits(t, candidates, args)) return;
+    (t->treeTypes != NULL ? Report : ReportError)(t, TC_ArgumentCode, NoOverloadText(t, TF(t, "overload of '%s' of '%s'", name, S_(t, target)), name, candidates, args), line);
+}
+
+static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidates, const char* receiverClass, bool virtualCall, const FcST* receiver) {
     FcList* args = fcListNew(TC_);
     FcCand* picked;
     FcMethodDecl* method;
@@ -19769,7 +19878,13 @@ static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidate
     const char* hint;
     int i;
     for (i = 0; i < c->args->count; i++) fcListAdd(TC_, args, (void*)InferOverloadArg(t, candidates, c->argNames, (FcExpr*)c->args->items[i], i));
-    if (!(picked = PickOverload(t, candidates, args))) return ST_DYNAMIC;
+    if (!(picked = PickOverload(t, candidates, args))) {
+        const char* name = ((FcCand*)candidates->items[0])->method->name;
+        if (receiver != NULL && receiver->kind == STK_Class && receiver->cls != NULL && c->argNames == NULL && (FullyKnown(t, receiver) || InterfaceFullyKnown(t, receiver))
+            && NoOverloadFits(t, candidates, args) && !(virtualCall && SubtypeMayTake(t, receiver->cls, name, args)))
+            (t->treeTypes != NULL ? Report : ReportError)(t, TC_ArgumentCode, NoOverloadText(t, TF(t, "overload of '%s' of '%s'", name, S_(t, receiver)), name, candidates, args), c->h.line);
+        return ST_DYNAMIC;
+    }
     method = picked->method;
     map = picked->map;
     if (receiverClass != NULL && (hint = OverloadHintFor(t, method, candidates, args, receiverClass, virtualCall)) != NULL) fcDictPut(t->rr->overloadHints, c, (void*)hint);
@@ -19829,7 +19944,12 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         calleeTarget = target;
         if (!staticCall) NoteReceiverTypeArgs(t, (FcExpr*)c, target);
         if ((builtin = BuiltinCallType(t, target, m->name, c->args->count)) != NULL) { for (i = 0; i < c->args->count; i++) Infer(t, (FcExpr*)c->args->items[i]); return builtin; }
-        if (!staticCall && (extended = ExtensionCallType(t, target, m->name, c->args->count)) != NULL) { for (i = 0; i < c->args->count; i++) Infer(t, (FcExpr*)c->args->items[i]); return extended; }
+        if (!staticCall && (extended = ExtensionCallType(t, target, m->name, c->args->count)) != NULL) {
+            FcList* inferred = fcListNew(TC_);
+            for (i = 0; i < c->args->count; i++) fcListAdd(TC_, inferred, (void*)Infer(t, (FcExpr*)c->args->items[i]));
+            ExtensionNoOverloadFits(t, target, m->name, inferred, c->h.line);
+            return extended;
+        }
         if (target->kind == STK_Class) {
             const FcST* field;
             candidates = FindMethods(t, target, m->name, c->args->count);
@@ -19909,7 +20029,8 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         if (named->count == 1) candidates = named;
     }
     if (candidates && candidates->count > 1 && c->argNames == NULL) candidates = TreeOverloads(t, c, candidates);
-    if (candidates && candidates->count > 1) return InferOverloadedCall(t, c, candidates, receiverClass, virtualCall);
+    if (candidates && candidates->count > 1)
+        return InferOverloadedCall(t, c, candidates, receiverClass, virtualCall, c->callee->kind == EK_MemberExpr ? calleeTarget : implicitClass);
     if (candidates && candidates->count == 1) { method = ((FcCand*)candidates->items[0])->method; map = ((FcCand*)candidates->items[0])->map; }
     argParams = method == NULL ? NULL : ArgParams(t, method->params, c->argNames, c->args->count, method->name, c->h.line);
 
@@ -19963,7 +20084,10 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
     }
     if (lambda) return CallLambda(t, lambda, args, c, name);
     if (method == NULL) {
-        if (c->callee->kind == EK_MemberExpr && calleeTarget) ReportMissingMethod(t, ((FcMemberExpr*)c->callee)->name, ((FcMemberExpr*)c->callee)->h.line, calleeTarget, c->args->count);
+        if (c->callee->kind == EK_MemberExpr && calleeTarget) {
+            ExtensionNoOverloadFits(t, calleeTarget, ((FcMemberExpr*)c->callee)->name, args, c->h.line);
+            ReportMissingMethod(t, ((FcMemberExpr*)c->callee)->name, ((FcMemberExpr*)c->callee)->h.line, calleeTarget, c->args->count);
+        }
         else if (implicitClass) ReportMissingMethod(t, ((FcIdentifierExpr*)c->callee)->name, ((FcIdentifierExpr*)c->callee)->h.line, implicitClass, c->args->count);
         return ST_DYNAMIC;
     }
@@ -20093,7 +20217,9 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
                 for (i = 0; i < asMethods->count; i++) fcListAdd(TC_, methods, ((FcCand*)asMethods->items[i])->method);
                 if ((hint = ConstructorHint(t, decl, plain, chosen, methods, ctorArgs)) != NULL) fcDictPut(t->rr->overloadHints, n, (void*)hint);
             }
-        }
+        } else if (NoOverloadFits(t, asMethods, ctorArgs))
+            (t->treeTypes != NULL ? Report : ReportError)(t, TC_ArgumentCode,
+                NoOverloadText(t, TF(t, "constructor of '%s'", PlainName(t, plain)), TF(t, "new %s", PlainName(t, plain)), asMethods, ctorArgs), n->h.line);
         return stClassOf(TC_, plain, typeArgs);
     }
     args = fcListNew(TC_);
@@ -100223,6 +100349,310 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
 
 /* forge.c as a library (FIRE_FORGE_LIBRARY: libforge, docs/spec/EMBED.md) has no main: fire_embed.h is its interface (embed.c, at the end). */
 #ifndef FIRE_FORGE_LIBRARY
+/* ---- native/base/fire_lifeline.h ---- */
+/* native/base: the lifeline of a process that an owner started - forge and the VM fire end with the program that owns them (spark, docs/tools/spark.md
+ * "Process ownership"), also when that program crashes or is killed and cannot end them itself.
+ *
+ *   FIRE_OWNER_PID=<pid>          the owner (Process.Start with ProcessOptions.Owned sets it: the pid of the starting program). fireLifelineStart starts
+ *                                 one watcher thread that BLOCKS until that process has ended - Windows: OpenProcess(SYNCHRONIZE) + WaitForSingleObject;
+ *                                 Linux: pidfd_open + poll; macOS (and the BSDs): kqueue EVFILT_PROC NOTE_EXIT; another POSIX system, or a kernel without
+ *                                 pidfd: kill(pid, 0) every 250 ms (a sleeping thread, never the interpreter loop). Then it ends what the owner's tree
+ *                                 recorded (below) and this process (exit code 143, as an end by SIGTERM). An owner that is gone already when the
+ *                                 watch begins ends the process at once. Without the variable nothing happens (programs started outside spark).
+ *   FIRE_PROCESS_REPORT=<files>   the record of the tree of an owned process (Process.KillTree): files separated by ';' (Windows) or ':' (POSIX), the
+ *                                 innermost first. Every VM writes "<pid> <stamp>" of itself into each of them when it starts (fireReportSelf), the
+ *                                 process library writes the line of every process a fire program starts (fire_bridge_process.h); the stamp is the
+ *                                 start time of the process (Windows: the creation FILETIME; Linux: field 22 of /proc/<pid>/stat; macOS: pbi_start)
+ *                                 so that a pid the system has given to another process since is never ended.
+ *
+ * The same rules (the stamp, the lines, ending by them) are in packages/process/native/fire_bridge_process.h, which is built apart from this file.
+ * Header-only, static functions: the file that has main includes it (native/vm/fire.c, native/forge/forge.c - not libforge, a library has no owner). */
+#ifndef FIRE_LIFELINE_H
+#define FIRE_LIFELINE_H
+
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#if defined(_WIN32)
+#include <windows.h>
+#elif defined(__unix__) || defined(__APPLE__)
+#define FIRE_LIFELINE_POSIX 1
+#include <errno.h>
+#include <pthread.h>
+#include <signal.h>
+#include <sys/types.h>
+#include <time.h>
+#include <unistd.h>
+#if defined(__linux__)
+#include <poll.h>
+#include <sys/syscall.h>
+#ifndef SYS_pidfd_open
+#define SYS_pidfd_open 434   /* (the same number on every architecture, Linux 5.3) */
+#endif
+long syscall(long number, ...);   /* (declared by unistd.h only with _GNU_SOURCE/_DEFAULT_SOURCE, which the including file may not have set) */
+#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
+#define FIRE_LIFELINE_KQUEUE 1
+#include <sys/event.h>
+#if defined(__APPLE__)
+#include <libproc.h>
+#endif
+#endif
+#endif
+
+#if defined(_WIN32) || defined(FIRE_LIFELINE_POSIX)
+
+/* the start time of the process `pid` (0: not known) - what a line of a report holds next to the pid */
+static uint64_t fireLifelineStamp(long pid) {
+#if defined(_WIN32)
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+    FILETIME created, exited, kernel, user;
+    uint64_t t = 0;
+    if (h == NULL) return 0;
+    if (GetProcessTimes(h, &created, &exited, &kernel, &user)) t = ((uint64_t)created.dwHighDateTime << 32) | created.dwLowDateTime;
+    CloseHandle(h);
+    return t;
+#elif defined(__linux__)
+    char path[64], buf[1024];
+    FILE* f;
+    size_t n;
+    char* p;
+    int field;
+    snprintf(path, sizeof path, "/proc/%ld/stat", pid);
+    f = fopen(path, "r");
+    if (f == NULL) return 0;
+    n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    p = strrchr(buf, ')');   /* (the name of the program may hold spaces and parentheses: the fields follow the last ')') */
+    if (p == NULL) return 0;
+    p++;
+    for (field = 3; field <= 22 && *p; field++) {
+        while (*p == ' ') p++;
+        if (field == 22) return (uint64_t)strtoull(p, NULL, 10);
+        while (*p && *p != ' ') p++;
+    }
+    return 0;
+#elif defined(__APPLE__)
+    struct proc_bsdinfo bi;
+    if (proc_pidinfo((int)pid, PROC_PIDTBSDINFO, 0, &bi, (int)sizeof bi) != (int)sizeof bi) return 0;
+    return (uint64_t)bi.pbi_start_tvsec * 1000000u + (uint64_t)bi.pbi_start_tvusec;
+#else
+    (void)pid;
+    return 0;
+#endif
+}
+
+static long fireLifelineSelf(void) {
+#if defined(_WIN32)
+    return (long)GetCurrentProcessId();
+#else
+    return (long)getpid();
+#endif
+}
+
+/* calls `each(path)` for every file of FIRE_PROCESS_REPORT (Windows: the wide text of the variable, so that a folder with any letters works) */
+#if defined(_WIN32)
+static void fireLifelineEachReport(void (*each)(const wchar_t* path, void* ctx), void* ctx) {
+    wchar_t list[8192];
+    DWORD n = GetEnvironmentVariableW(L"FIRE_PROCESS_REPORT", list, (DWORD)(sizeof list / sizeof list[0]));
+    wchar_t* p = list;
+    if (n == 0 || n >= sizeof list / sizeof list[0]) return;
+    while (*p) {
+        wchar_t* end = wcschr(p, L';');
+        if (end != NULL) *end = 0;
+        if (*p) each(p, ctx);
+        if (end == NULL) break;
+        p = end + 1;
+    }
+}
+#else
+static void fireLifelineEachReport(void (*each)(const char* path, void* ctx), void* ctx) {
+    const char* v = getenv("FIRE_PROCESS_REPORT");
+    char* list;
+    char* p;
+    if (v == NULL || *v == 0) return;
+    list = strdup(v);
+    if (list == NULL) return;
+    p = list;
+    while (*p) {
+        char* end = strchr(p, ':');
+        if (end != NULL) *end = 0;
+        if (*p) each(p, ctx);
+        if (end == NULL) break;
+        p = end + 1;
+    }
+    free(list);
+}
+#endif
+
+#if defined(_WIN32)
+static void fireLifelineAppend(const wchar_t* path, void* ctx) {
+    FILE* f = _wfopen(path, L"ab");
+#else
+static void fireLifelineAppend(const char* path, void* ctx) {
+    FILE* f = fopen(path, "ab");
+#endif
+    if (f == NULL) return;
+    fputs((const char*)ctx, f);
+    fclose(f);
+}
+
+/* This process into the reports of FIRE_PROCESS_REPORT (the VM when it starts: also the one forge started, which no process library saw). */
+static void fireReportSelf(void) {
+    char line[64];
+    long self = fireLifelineSelf();
+    snprintf(line, sizeof line, "%ld %llu\n", self, (unsigned long long)fireLifelineStamp(self));
+    fireLifelineEachReport(fireLifelineAppend, line);
+}
+
+/* ends the process `pid` when it still is the one with `stamp` (0 in the line: not known - ended by its pid alone) */
+static void fireLifelineEnd(long pid, uint64_t stamp) {
+#if defined(_WIN32)
+    HANDLE h = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+    FILETIME created, exited, kernel, user;
+    if (h == NULL) return;
+    /* (the handle holds the process: its pid cannot go to another one between the look and the end) */
+    if (stamp == 0 || (GetProcessTimes(h, &created, &exited, &kernel, &user) && (((uint64_t)created.dwHighDateTime << 32) | created.dwLowDateTime) == stamp)) TerminateProcess(h, 143);
+    CloseHandle(h);
+#else
+    if (stamp != 0 && fireLifelineStamp(pid) != stamp) return;
+    kill((pid_t)pid, SIGKILL);
+#endif
+}
+
+#if defined(_WIN32)
+static void fireLifelineEndRecorded(const wchar_t* path, void* ctx) {
+    FILE* f = _wfopen(path, L"rb");
+#else
+static void fireLifelineEndRecorded(const char* path, void* ctx) {
+    FILE* f = fopen(path, "rb");
+#endif
+    char line[128];
+    long self = *(const long*)ctx;
+    if (f == NULL) return;
+    while (fgets(line, sizeof line, f) != NULL) {
+        char* end = NULL;
+        long pid = strtol(line, &end, 10);
+        uint64_t stamp = end != NULL ? (uint64_t)strtoull(end, NULL, 10) : 0;
+        if (pid > 1 && pid != self) fireLifelineEnd(pid, stamp);
+    }
+    fclose(f);
+}
+
+/* the owner has gone: what its tree recorded ends (the children of the program that are no fire processes too), then this process */
+static void fireLifelineFire(void) {
+    long self = fireLifelineSelf();
+    fireLifelineEachReport(fireLifelineEndRecorded, &self);
+#if defined(_WIN32)
+    TerminateProcess(GetCurrentProcess(), 143);
+#else
+    _exit(143);
+#endif
+}
+
+#if defined(_WIN32)
+static DWORD WINAPI fireLifelineWatch(LPVOID arg) {
+    WaitForSingleObject((HANDLE)arg, INFINITE);
+    fireLifelineFire();
+    return 0;
+}
+#else
+static long g_fireLifelineOwner;
+static int g_fireLifelineFd = -1;   /* the pidfd (Linux) or the kqueue (macOS, BSD); -1: kill(pid, 0) */
+static void* fireLifelineWatch(void* arg) {
+    (void)arg;
+#if defined(__linux__)
+    if (g_fireLifelineFd >= 0) {
+        struct pollfd pfd;
+        pfd.fd = g_fireLifelineFd;
+        pfd.events = POLLIN;
+        pfd.revents = 0;
+        while (poll(&pfd, 1, -1) < 0 && errno == EINTR) { }
+        fireLifelineFire();
+    }
+#elif defined(FIRE_LIFELINE_KQUEUE)
+    if (g_fireLifelineFd >= 0) {
+        struct kevent ev;
+        int n;
+        do n = kevent(g_fireLifelineFd, NULL, 0, &ev, 1, NULL); while (n < 0 && errno == EINTR);
+        fireLifelineFire();
+    }
+#endif
+    for (;;) {
+        struct timespec ts;
+        ts.tv_sec = 0;
+        ts.tv_nsec = 250000000L;
+        nanosleep(&ts, NULL);
+        if (kill((pid_t)g_fireLifelineOwner, 0) != 0 && errno == ESRCH) fireLifelineFire();
+    }
+    return NULL;
+}
+#endif
+
+/* FIRE_OWNER_PID: the watcher thread (see above). Called first thing in main. */
+static void fireLifelineStart(void) {
+    const char* v = getenv("FIRE_OWNER_PID");
+    char* end = NULL;
+    long owner;
+    if (v == NULL || *v == 0) return;
+    owner = strtol(v, &end, 10);
+    if (end == v || *end != 0 || owner <= 1 || owner == fireLifelineSelf()) return;
+#if defined(_WIN32)
+    {
+        HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)owner);
+        HANDLE t;
+        if (h == NULL) {
+            if (GetLastError() == ERROR_INVALID_PARAMETER) fireLifelineFire();   /* (no such process: the owner is gone already) */
+            return;
+        }
+        t = CreateThread(NULL, 64 * 1024, fireLifelineWatch, h, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+        if (t != NULL) CloseHandle(t);
+        else CloseHandle(h);
+    }
+#else
+    {
+        pthread_t t;
+        pthread_attr_t attr;
+        sigset_t all, old;
+        g_fireLifelineOwner = owner;
+#if defined(__linux__)
+        g_fireLifelineFd = (int)syscall(SYS_pidfd_open, (pid_t)owner, 0);
+        if (g_fireLifelineFd < 0 && errno == ESRCH) fireLifelineFire();
+#elif defined(FIRE_LIFELINE_KQUEUE)
+        g_fireLifelineFd = kqueue();
+        if (g_fireLifelineFd >= 0) {
+            struct kevent ev;
+            EV_SET(&ev, (uintptr_t)owner, EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, NULL);
+            if (kevent(g_fireLifelineFd, &ev, 1, NULL, 0, NULL) < 0) {
+                if (errno == ESRCH) fireLifelineFire();
+                close(g_fireLifelineFd);
+                g_fireLifelineFd = -1;
+            }
+        }
+#endif
+        if (g_fireLifelineFd < 0 && kill((pid_t)owner, 0) != 0 && errno == ESRCH) fireLifelineFire();
+        /* (the watcher takes no signal: they stay with the threads of the program) */
+        sigfillset(&all);
+        pthread_sigmask(SIG_SETMASK, &all, &old);
+        pthread_attr_init(&attr);
+        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        pthread_attr_setstacksize(&attr, 64 * 1024);
+        pthread_create(&t, &attr, fireLifelineWatch, NULL);
+        pthread_attr_destroy(&attr);
+        pthread_sigmask(SIG_SETMASK, &old, NULL);
+    }
+#endif
+}
+
+#else
+static void fireLifelineStart(void) { }
+static void fireReportSelf(void) { }
+#endif
+
+#endif
+/* ---- (native/base/fire_lifeline.h ends: native/forge/forge.c) ---- */
 int main(int argc, char** argv) {
     char preludeBuf[4096], storeBuf[4096];
 #ifdef _WIN32
@@ -100241,6 +100671,7 @@ int main(int argc, char** argv) {
     _setmode(_fileno(stdout), _O_BINARY);   /* (the output byte for byte as on Linux: no CR before LF) */
     _setmode(_fileno(stderr), _O_BINARY);
 #endif
+    fireLifelineStart();   /* (FIRE_OWNER_PID: forge ends with the program that owns it - spark -, also when that one is killed; native/base/fire_lifeline.h) */
     {
         /* (the builder, Phase D 2: Toolchains/ next to the program - AppContext.BaseDirectory -, the files of the runtime in native/ next to the tables) */
         char exeBuf[4096], tablesBuf[4096];

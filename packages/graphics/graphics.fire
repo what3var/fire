@@ -266,18 +266,18 @@ class Slicer {
     float lineWidth        // Line width or tool diameter in mm
     float pixelSize        // Edge length of a pixel of the mask in mm (e.g. 25.4 / dpi)
     defined float overlap = 0.5    // Overlap of neighbouring paths as a fraction of the line width (0 to 0.95); from 0.5 on, Contour leaves no residual islands
-    public defined int Strategy = 0       // FillStrategy as its number (0 Contour (default), 1 ZigZag, 2 OutlineOnly); the constructor also takes the enum
+    public defined FillStrategy Strategy = FillStrategy.Contour   // how the inside is cleared (Contour (default), ZigZag, OutlineOnly); the constructor also takes it as its number
     defined float simplifyTolerance = -1.0   // Tolerance of the point reduction in mm; negative = automatic (1/4 pixel), 0 = none
     public bool FlipY = true      // true: Y points up (machine coordinates), false: down, as in the image
 
-    // strategy: how the inside is cleared - `new Slicer(2.0, 0.1, FillStrategy.ZigZag)` - or the same as an int (the field Strategy).
+    // strategy: how the inside is cleared - `new Slicer(2.0, 0.1, FillStrategy.ZigZag)` - or the same as its number (0 Contour, 1 ZigZag, 2 OutlineOnly).
     construct(float lineWidth, float pixelSize, defined int strategy = 0) {
         if (lineWidth <= 0 || pixelSize <= 0) {
             throw new GraphicsException("Line thickness and pixel size must be greater than 0.")
         }
         this.lineWidth = lineWidth
         this.pixelSize = pixelSize
-        this.Strategy = strategy
+        this.Strategy = strategy!FillStrategy
     }
     construct(float lineWidth, float pixelSize, FillStrategy strategy) {
         if (lineWidth <= 0 || pixelSize <= 0) {
@@ -285,7 +285,7 @@ class Slicer {
         }
         this.lineWidth = lineWidth
         this.pixelSize = pixelSize
-        this.Strategy = strategy!int
+        this.Strategy = strategy
     }
 
     // Distance between adjacent tracks in mm
@@ -297,7 +297,7 @@ class Slicer {
         if (this.overlap < 0 || this.overlap > 0.95) {
             throw new GraphicsException("The overlap must be between 0 and 0.95.")
         }
-        any raw = __GRPHSlcSlice(mask.Id, this.lineWidth, this.pixelSize, this.overlap, this.Strategy, this.simplifyTolerance, this.FlipY)
+        any raw = __GRPHSlcSlice(mask.Id, this.lineWidth, this.pixelSize, this.overlap, this.Strategy!int, this.simplifyTolerance, this.FlipY)
         if (raw is of int) {
             throw new GraphicsException(__GRPHFbLastError())
         }

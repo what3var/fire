@@ -1,0 +1,52 @@
+// A call whose arguments all have a known type that no overload of that number of arguments takes is TC002, an error in lax mode too (SPEC 5.4.3,
+// DECISIONS Nachtrag 14.12.2026): static and instance methods, a bare name in the class, constructors, interface and virtual calls, the methods of a
+// base-type extension. The checker scores like the run time; where that could still find one it says nothing: an argument of type 'any', a class
+// below the receiver with a method that takes it, a generic method, a base class where a derived one is asked (the value may be one).
+// A method reference that no overload fits is TC038.
+enum ColorMode { Rgba, Palette }
+enum Shade { Light, Dark }
+class G {
+    public static string H(ColorMode m) { return "color" }
+    public static string H(Shade s) { return "shade" }
+    public static string I(int n) { return "int" }
+    public static string I(string s) { return "string" }
+    public string M(int n) { return "M" }
+    public string M(float f, int k = 1) { return "M" }
+    public string Inside() { return M("x") }
+    public static string Gen<T>(T x) { return "gen" }
+    public static string Gen(int a, int b) { return "two" }
+}
+class P {
+    construct(int w) { }
+    construct(ColorMode m) { }
+}
+interface IShape { string Name(int n); string Name(string s) }
+class Square : IShape { public string Name(int n) { return "i" } public string Name(string s) { return "s" } }
+class Base { public string V(int n) { return "int" } public string V(string s) { return "string" } }
+class Derived : Base { public string V(bool b) { return "bool" } }
+class Animal { }
+class Cat : Animal { }
+class Shelter { public string Take(Cat c) { return "cat" } public string Take(int n) { return "int" } }
+class extends string {
+    public string Pad(int n) { return "int" }
+    public string Pad(bool b) { return "bool" }
+}
+print(G.H(1))
+print(G.I(true))
+print(G.I(ColorMode.Rgba))
+print(new G().M(true))
+var p = new P("five")
+IShape shape = new Square()
+print(shape.Name(2.5))
+print("a".Pad("b"))
+lambda<string, bool> f = G.I
+// no error: the run time can still find one
+Base b = new Derived()
+print(b.V(true))
+any unknown = true
+print(G.I(unknown))
+print(G.Gen("x") + G.Gen(1, 2))
+Animal a = new Cat()
+print(new Shelter().Take(a))
+print(G.I(2) + G.H(Shade.Dark) + "a".Pad(true))
+//# name: types: a call that no overload takes is TC002 in lax mode too (methods, constructors, interface, virtual, extension; any and subclasses stay open)

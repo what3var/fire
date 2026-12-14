@@ -155,15 +155,46 @@ namespace SparkApp {
 
         public override undefined Exit(any sender) { this.CloseRequested(sender) }
 
-        // The window closes when every document with changes was saved or let go.
+        // The window closes when every document with changes was saved or let go, and - when something the user started still runs (the program
+        // under Run or Debug, a build, the tests) - the user agreed to end it (MayStopRunning; no: spark stays open and it runs on). Then everything
+        // spark started ends (docs/tools/spark.md "Process ownership"): what the user started with everything it started, and spark's own background
+        // processes (forge serve, the plan, git, ...) without a question.
         public override undefined CloseRequested(any sender) {
             foreach (d in this.Open) {
                 if (!this.MayClose(d)) { return }
             }
+            if (!this.MayStopRunning()) { return }
             this.SaveLayoutIfChanged()
             this.Runner.Stop()
+            this.Services.Shutdown()
             this.Settings.Save()
+            this.Closed = true
             if (this.Window != undefined) { this.Window.Close() }
+        }
+
+        // Whether the window was closed (CloseRequested went through; the tests).
+        public bool Closed = false
+
+        // What the user started that still runs, for the question at the end ("" nothing): the program (Run, Debug, a native program), a build, the tests.
+        public string RunningWork() {
+            if (this.Services.Tests.IsRunning) { return "tests" }
+            if (this.Services.Build.IsRunning || this.Runner.State == "building") { return "build" }
+            if (this.Runner.IsBusy) { return "program" }
+            return ""
+        }
+
+        // Asks whether what the user started and still runs is to be ended (yes: true - CloseRequested ends it; no: false, spark stays open and it runs
+        // on). Nothing runs: true without a question. The tests answer with Answer (Dialogs.DialogResult.Yes / No).
+        public bool MayStopRunning() {
+            var what = this.RunningWork()
+            if (what == "") { return true }
+            any r = this.Answer
+            if (r == undefined || r is of string) {
+                var shown = this.UIRoot.ShowMessage(I18n.Format("spark", "dialog.running.text", "what", I18n.Text("spark", "dialog.running." + what)), I18n.Text("spark", "dialog.running.title"), UI.MessageButtons.YesNo, UI.MessageIcon.Warning)
+                r = shown == UI.MessageResult.Yes ? Dialogs.DialogResult.Yes : Dialogs.DialogResult.No
+            }
+            this.Said.Add("running " + what + " " + (r == Dialogs.DialogResult.Yes ? "end" : "keep"))
+            return r == Dialogs.DialogResult.Yes
         }
 
         // ---- Edit: the active editor (its own undo, or the document's) ----
@@ -626,6 +657,7 @@ namespace SparkApp {
 
         // a double click in the Test Explorer: to the test (the strip runs it again)
         public override undefined TestActivated(any sender) { this.Runner.GoToSelectedTest() }
+        public override undefined TestFrameActivated(any sender) { this.TestExplorer.GoToFrame(this.testStack.SelectedIndex) }
 
         public override undefined NotYet(any sender) {
             var what = ""

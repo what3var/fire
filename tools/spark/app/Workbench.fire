@@ -250,6 +250,7 @@ namespace SparkApp {
             this.SyncPanelTools()
             this.references.ItemsSource = this.ReferenceRows
             this.testTools = this.Runner.MakeTestTools()
+            this.TestExplorer.Hook()
             this.threads.ItemsSource = this.Debugger.ThreadRows
             this.callStack.ItemsSource = this.Debugger.StackRows
             this.exceptionsList.ItemsSource = this.Debugger.ExceptionRows
@@ -1683,6 +1684,8 @@ namespace SparkApp {
             }
             foreach (x in items) { this.diagnostics.Add(SparkApp.Workbench.CopyOf(x, source)) }
             this.DiagnosticsChanged(path)
+            // (forge serve analysed the text of an editor: the Test Explorer reads the tests of a changed test file again)
+            if (source == "serve" && this.TestExplorer != undefined) { this.TestExplorer.TextChanged(path) }
         }
 
         // The diagnostics of a file that one source said (the tests; the list refers to the workbench's).

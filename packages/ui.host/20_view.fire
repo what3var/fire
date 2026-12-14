@@ -15,12 +15,15 @@ namespace UI.Host {
         public defined int Buttons = 0
         public UI.Cursor Cursor = UI.Cursor.Arrow
         public List<string> Messages
+        // the processes the last Stop ended (the program and what it started)
+        public List<int> Ended
         Brush back
         Brush text
 
         construct() {
             this.Picture = new Framebuffer(1, 1)
             this.Messages = new List<string>()
+            this.Ended = new List<int>()
         }
     }
 
@@ -44,6 +47,10 @@ namespace UI.Host {
         // The program to start instead of forge/fire ("" those next to this program, else in PATH); it gets the arguments as they are.
         [NoMarkup]
         public string Executable = ""
+        // The program belongs to this program (ProcessOptions.Owned, docs/stdlib/process.md#owned-processes): forge and the VM end with it, also when it
+        // crashes, and Stop ends the program with everything it started (the VM that `forge run` started, its children) - not only forge.
+        [NoMarkup]
+        public bool Owned = false
         public bool AutoStart = true
         // The picture is shown at the scale of the root (false: one pixel of the program is one pixel of the screen).
         [Names "line"]
@@ -84,6 +91,9 @@ namespace UI.Host {
         // What the program printed (also without OnMessage).
         [NoMarkup]
         public List<string> Messages { get { return this.st.Messages } }
+        // The ids of the processes the last Stop ended: the one it started and - Owned - what that one started (forge run: the VM).
+        [NoMarkup]
+        public List<int> EndedIds { get { return this.st.Ended } }
 
         static string Exe(string name) {
             if (Environment.Platform == "windows") { return name + ".exe" }
@@ -135,6 +145,7 @@ namespace UI.Host {
             options.RedirectOutput = true
             options.MergeError = true
             options.RedirectInput = true
+            options.Owned = this.Owned
             replace st.Proc = Process.Start(file, args, options)
             var me = this
             st.Proc.OnOutput = func (string line) on me => { Message(line) }
@@ -159,7 +170,13 @@ namespace UI.Host {
                 p.Pump()
                 Sleep(5)
             }
-            if (!p.HasExited) { p.Kill() }
+            if (!p.HasExited) {
+                // (Owned: the VM that forge started and what the program started go too - not only the process this view started)
+                st.Ended.Clear()
+                foreach (id in p.TreeIds) { st.Ended.Add(id) }
+                st.Ended.Add(p.Id)
+                p.KillTree()
+            }
             this.Ended()
         }
 

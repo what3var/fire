@@ -15,6 +15,10 @@ namespace SparkApp {
         // where the test is (forge test --report json: its file and the line of its method; "" / 0: not known)
         public string File = ""
         public defined int Line = 0
+        // the project of the test (its .fireproj; "": not known - a script, a file no project of the catalog holds), what it printed, the description of [Test]
+        public string Project = ""
+        public string Output = ""
+        public string Description = ""
         construct(string status, string name, string message, string cls = "", string method = "") {
             this.Status = status
             this.Name = name
@@ -1163,24 +1167,28 @@ namespace SparkApp {
             if (filter == undefined) { filter = this.scopeFilter }
             tests.Arguments.Clear()
             foreach (o in overlays) { tests.Arguments.Add(o) }
-            if (filter == undefined && this.forcedTarget != undefined && this.bench.TestExplorer.Catalog.ClassesOf(this.forcedTarget).Count > 0) {
-                // (one project of the solution: the rows of its classes go, the others stay)
-                var mine = this.bench.TestExplorer.Catalog.ClassesOf(this.forcedTarget)
+            // the project that runs alone (a project of the solution; undefined: all that the target holds)
+            string alone = this.forcedTarget != undefined && this.forcedTarget.EndsWith(".fireproj") ? this.forcedTarget : undefined
+            this.runProject = alone
+            if (filter == undefined && alone != undefined && this.bench.TestExplorer.Catalog.ClassesOf(alone).Count > 0) {
+                // (one project of the solution: its rows go, those of the others stay - also of a class of the same name in another project)
+                var mine = this.bench.TestExplorer.Catalog.ClassesOf(alone)
                 var k = this.TestRows.Count - 1
                 while (k >= 0) {
                     var r = this.TestRows[k]
-                    if (r.Class == "" || mine.Contains(r.Class)) { this.TestRows.RemoveAt(k) }
+                    if (r.Class == "" || r.Project == alone || (r.Project == "" && mine.Contains(r.Class))) { this.TestRows.RemoveAt(k) }
                     k = k - 1
                 }
             }
             else if (filter == undefined) { this.TestRows.Clear() }
             else {
-                // the rows of what runs again go; the others stay
+                // the rows of what runs again go (of the project that runs alone); the others stay
                 var chosen = new List<string>(filter.Split(","))
                 var i = this.TestRows.Count - 1
                 while (i >= 0) {
                     var r = this.TestRows[i]
-                    if (r.Class == "" || chosen.Contains(r.Class) || chosen.Contains(r.Class + "." + r.Method)) { this.TestRows.RemoveAt(i) }
+                    var here = alone == undefined || r.Project == alone || r.Project == ""
+                    if (r.Class == "" || (here && (chosen.Contains(r.Class) || chosen.Contains(r.Class + "." + r.Method)))) { this.TestRows.RemoveAt(i) }
                     i = i - 1
                 }
             }
@@ -1211,9 +1219,21 @@ namespace SparkApp {
         defined int testsStarted = 0
         public defined int TestsDone = 0
 
+        // the project that runs alone (undefined: the target's projects; forge names each run by its project)
+        string runProject = undefined
+
+        // The project of a case: the project of its file in the catalog, else the one named like its run, else the project that runs alone ("": not known).
+        public string ProjectOfCase(Spark.Services.TestCase c) {
+            var catalog = this.bench.TestExplorer.Catalog
+            string p = c.File != "" ? catalog.ProjectOfFile(c.File) : undefined
+            if (p == undefined && c.Run != "") { p = catalog.ProjectNamed(c.Run) }
+            if (p == undefined) { p = this.runProject }
+            return p == undefined ? "" : p
+        }
+
         public undefined TestStarted(Spark.Services.TestCase c) {
             this.testsStarted = this.testsStarted + 1
-            this.bench.TestExplorer.Started(c.Class, c.Method)
+            this.bench.TestExplorer.Started(c.Class, c.Method, this.ProjectOfCase(c))
             this.Progress(this.TestsDone, UI.M.Max(this.testsStarted, this.TestsDone + 1))
         }
 
@@ -1222,10 +1242,14 @@ namespace SparkApp {
             var row = new TestRow(c.Status, name, c.Message, c.Class, c.Method)
             row.File = c.File
             row.Line = c.Line
+            row.Output = c.Output
+            row.Description = c.Description
+            row.Project = this.ProjectOfCase(c)
+            var project = row.Project
             this.TestRows.Add(take row)
             this.TestsDone = this.TestsDone + 1
             this.Progress(this.TestsDone, UI.M.Max(this.testsStarted, this.TestsDone))
-            this.bench.TestExplorer.Ended(c.Class, c.Method)
+            this.bench.TestExplorer.Ended(c.Class, c.Method, project)
         }
 
         // the last test run went under the debugger

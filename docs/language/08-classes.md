@@ -357,6 +357,10 @@ print(Show.Of<int>(1))          // generic - written type arguments mean the gen
 
 - The values decide at run time: a variable of type `any` picks the overload of what it holds then. Where the type checker knows the argument types,
   it makes the same choice and knows the return type of that overload.
+- When it knows the type of every argument and **no overload takes them**, the call is the compile error `TC002` (in lax mode too):
+  `Show.Of(true)` with only `Of(int)` and `Of(string)` gives `No overload of 'Of' of 'Show' takes (bool) - the candidates are Of(int), Of(string)`.
+  Through `any` the values decide, and a call that none takes is the `ArgumentException` at run time. Nothing is reported where the run time could
+  still find one (an object of a base class for a parameter of a derived class, a generic parameter, a derived class with a method that takes it).
 - An `int` goes into a `float` parameter, but an exact `int` overload wins. An `int` goes into a `word` parameter too, and rather there than into
   a `float` one; a `float` never goes into a `word` parameter.
 - An **enum** is a type of its own: `Of(int n)`, `Of(Color c)` and `Of(Shade s)` are three overloads. An enum value picks its enum's overload, a number

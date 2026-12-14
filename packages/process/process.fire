@@ -41,6 +41,11 @@ class ProcessOptions {
     /// Windows: a console program gets a console window of its own (CREATE_NEW_CONSOLE) - also when this program has a console it could share; a
     /// program with a window gets none either way. Hidden wins over it. POSIX: nothing changes (no terminal window is opened).
     public bool NewConsole = false
+    /// The process belongs to this program (docs/stdlib/process.md#owned-processes): forge and the VM fire it starts - and the fire processes they start
+    /// in turn - end by themselves when this program ends, also when it crashes or is killed (FIRE_OWNER_PID: a thread of theirs waits for the end of
+    /// this process), and Process.KillTree ends the process with everything it started (FIRE_PROCESS_REPORT: each VM and each process a fire program
+    /// starts is recorded with its start time). Off: the process lives on its own.
+    public bool Owned = false
 
     construct() { }
 }
@@ -168,6 +173,12 @@ class Process {
     /// The memory the process with the id `pid` holds now (bytes: the resident set, on Windows the working set); -1: not known.
     public static int MemoryOf(int pid) { return __ProcMemory(pid) }
 
+    /// The process id of this program.
+    public static int CurrentId { get { return __ProcSelfId() } }
+
+    /// Whether the process with the id `pid` runs (false: there is none, or it has ended and only waits for its parent).
+    public static bool IsAlive(int pid) { return __ProcAlive(pid) }
+
     /// Starts `file` (a path, or a name that is looked up in PATH) with the arguments - each one reaches the program as it is (no shell, no quoting needed).
     /// `args` is a `string[]` or a `List<string>` (or undefined: none).
     public static Process Start(string file, any args = undefined, ProcessOptions options = undefined) {
@@ -176,6 +187,18 @@ class Process {
         var flags = Process.FlagsOf(options)
         var vars = options.Environment
         if (vars == undefined) { vars = Environment.Variables }
+        string report = undefined
+        if (options.Owned) {
+            report = __ProcNewReport()
+            if (report == undefined) { ProcessException.ThrowLast() }
+            var owned = new Dictionary<string, string>()
+            foreach (pair in vars) { owned[pair.Key] = pair.Value }
+            owned["FIRE_OWNER_PID"] = "" + __ProcSelfId()
+            // (the reports this program belongs to itself stay behind its own: the owner of this program can end the whole tree too)
+            var outer = Environment.Get("FIRE_PROCESS_REPORT")
+            owned["FIRE_PROCESS_REPORT"] = outer == undefined || outer == "" ? report : report + (Environment.Platform == "windows" ? ";" : ":") + outer
+            vars = owned
+        }
         var env = new string[vars.Count * 2]
         var i = 0
         foreach (pair in vars) {
@@ -184,7 +207,15 @@ class Process {
             i = i + 2
         }
         var h = __ProcStart(file, argv, options.WorkingDirectory, env, flags)
-        if (h < 0) { ProcessException.ThrowLast() }
+        if (h < 0) {
+            if (report != undefined) {
+                var e = new ProcessException(__ProcLastErrorMessage(), __ProcLastError()!ProcessCodes)
+                __ProcDropReport(report)
+                throw e
+            }
+            ProcessException.ThrowLast()
+        }
+        if (report != undefined) { __ProcOwn(h, report) }
         return Process.Of(h, options)
     }
 
@@ -559,6 +590,34 @@ class Process {
         this.Check()
         if (!__ProcKill(this.Handle)) { ProcessException.ThrowLast() }
     }
+
+    /// The ids of the processes it started that were recorded (ProcessOptions.Owned: the VMs and every process a fire program among them started;
+    /// in the order they started, ended ones too) - empty for a process that is not owned.
+    public List<int> TreeIds {
+        get {
+            var ids = new List<int>()
+            if (this.Handle < 0) { return ids }
+            foreach (line in __ProcTree(this.Handle).Split("\n")) {
+                var t = line.Trim()
+                if (t == "") { continue }
+                var space = t.IndexOf(" ")
+                var id = (space < 0 ? t : t.Substring(0, space)).ToInt()
+                if (id > 0 && !ids.Contains(id)) { ids.Add(id) }
+            }
+            return ids
+        }
+    }
+
+    /// Ends the process and everything it started (ProcessOptions.Owned: the recorded processes, the innermost first, by their ids - one whose id the
+    /// system has given to another process since is left alone - then the process itself; not owned: as Kill).
+    public undefined KillTree() {
+        this.Check()
+        if (!__ProcKillTree(this.Handle)) { ProcessException.ThrowLast() }
+    }
+
+    /// Ends every process this program started Owned that still runs, each with everything it started (KillTree) - what a program does at its end
+    /// so that nothing it owns outlives it (its handles may be anywhere). The number of processes that were ended.
+    public static int KillOwned() { return __ProcKillOwned() }
 
     /// Releases the pipes and the handle; the process itself goes on if it still runs (Kill ends it).
     public undefined Close() {
