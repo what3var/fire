@@ -45,6 +45,7 @@ class MenuTipTests {
         if (key.StartsWith("menu.file")) { return w.menuFile }
         if (key.StartsWith("menu.test")) { return w.menuTest }
         if (key.StartsWith("menu.help")) { return w.menuHelp }
+        if (key.StartsWith("menu.view")) { return w.menuView }
         if (key.StartsWith("menu.git")) { return w.menuGit }
         return w.menuTools
     }
