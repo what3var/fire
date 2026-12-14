@@ -674,6 +674,12 @@ namespace SparkApp {
         public override undefined DevicesDisconnect(any sender) { this.Devices.Disconnect() }
         public override undefined DevicesSetDefault(any sender) { this.Devices.SetDefault() }
         public override undefined DevicesClearDefault(any sender) { this.Devices.ClearDefault() }
+        public override undefined DevicesSetProjectDefault(any sender) { this.Devices.SetProjectDefault() }
+        public override undefined DevicesClearProjectDefault(any sender) { this.Devices.ClearProjectDefault() }
+        public override undefined DevicesReload(any sender) {
+            this.ShowDevices()
+            this.Devices.ReloadDrivers()
+        }
         public override undefined DevicesTrace(any sender) { this.Devices.Trace() }
         public override undefined DevicesLoopback(any sender) {
             this.Devices.SetLoopback(this.menuDevicesLoopback.IsChecked)

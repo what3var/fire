@@ -115,6 +115,14 @@ namespace SparkApp {
             return this.DeviceHost.EnvironmentValue
         }
 
+        // The devices of spark for a program without the device host (a native one; one in the VM when the host cannot listen): the drivers it has - the serial
+        // ports, the loopback device when spark shows it - and the default device that counts (the project's or the global one), as FIRE_DEVICES and
+        // FIRE_DEFAULT_DEVICE. With the host the program in the VM ignores them (it gets the same from the host).
+        public undefined DeviceVariables(Dictionary<string, string> vars) {
+            vars["FIRE_DEVICES"] = this.Devices.ProgramDrivers()
+            vars["FIRE_DEFAULT_DEVICE"] = this.Devices.DefaultIdentifier
+        }
+
         destruct() { this.Shutdown() }
 
         public bool HasForge { get { return this.ForgePath != undefined } }
