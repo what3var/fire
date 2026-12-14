@@ -715,12 +715,13 @@ namespace Spark.Services {
             return a
         }
 
-        /// Writes the bytes to the device (it must be connected); the packet trace sees them. false: not sent.
+        /// Writes the bytes (or the int of a GPIO port) to the device (it must be connected); the packet trace sees the bytes. false: not sent.
         public bool Write(DeviceSlot s, any data) {
             if (s == undefined || data == undefined || !s.Connected) { return false }
             var ok = false
             try { ok = s.Device.Write(data) } catch (Exception e) { ok = false }
-            if (ok && data.length > 0) { this.Capture(s, true, data) }
+            // (a GPIO port takes its levels as an int: no packet)
+            if (ok && !(data is of int) && data.length > 0) { this.Capture(s, true, data) }
             return ok
         }
 
