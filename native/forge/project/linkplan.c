@@ -585,7 +585,8 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, resolved, &L->store);
-    if (plan->project && plan->project->project->type != PJ_LIBRARY) fcDriverCheck(c, L, processed, program, resolved);   /* (a program: E6004) */
+    /* (a program: E6004; the sources of the command line - no project - name no file, as the warnings of the type checker) */
+    if (plan->project && plan->project->project->type != PJ_LIBRARY) fcDriverCheck(c, L, processed, program, resolved, plan->files == 0);
     /* (Linker.ForcedGlobalJobs: the project's settings.globalJobs before `#globaljobs`; GlobalJobsDefault: "globalJobs" of fire.native.json, a native build) */
     fcMonitorStep(0, "Compiling fire: generating bytecode", 3, 4);
     compiled = fcCompileJobs(c, program, resolved, &L->registry, false, plan->settings->globalJobs ? nbGlobalJobsParse(c, plan->settings->globalJobs) : -1, in->o ? in->o->globalJobs - 1 : -1);

@@ -112,8 +112,9 @@ static const char* fcDriverClass(FcCtx* c, FcResolveResult* r, FcList* processed
     return found;
 }
 
-/* the check: after the type check of a program (not of a library); the warnings go to the collector */
-static void fcDriverCheck(FcCtx* c, FcLinker* L, FcList* processed, FcList* program, FcResolveResult* resolved) {
+/* the check: after the type check of a program (not of a library); the warnings go to the collector. withFile: the warning names the file of the
+ * `#import` (a project, forge serve with the other files of a project; a single file is named by none, as the warnings of the type checker) */
+static void fcDriverCheck(FcCtx* c, FcLinker* L, FcList* processed, FcList* program, FcResolveResult* resolved, bool withFile) {
     FcDriverScan scan;
     FcDict* done;
     int i, k, m;
@@ -159,6 +160,6 @@ static void fcDriverCheck(FcCtx* c, FcLinker* L, FcList* processed, FcList* prog
         fcCollect(c, fcDiagAt(c, source, d->line,
             fcFmt(c, "The package '%s' has device drivers (%s), but the program adds none of them: DeviceManager.AddDriver(new %s()) - importing a package registers no driver",
                 pi->name, fcBufDone(c, &names), (const char*)pi->drivers->items[0]),
-            FC_SEV_WARNING, "E6004", ((FcProcessed*)processed->items[source])->name, 0));
+            FC_SEV_WARNING, "E6004", withFile ? ((FcProcessed*)processed->items[source])->name : NULL, 0));
     }
 }

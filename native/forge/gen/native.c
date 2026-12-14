@@ -148,7 +148,7 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     c->programWordWidth = t->wordWidth;   /* (Linker: TypeChecker.ProgramWordWidth = target.WordWidth) */
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, resolved, &L->store);
-    fcDriverCheck(c, L, processed, program, resolved);
+    fcDriverCheck(c, L, processed, program, resolved, false);
     compiled = fcCompileWith(c, program, resolved, &L->registry, false, o->globalJobs - 1);
     linked = (FcLinked*)fcAlloc(c, sizeof *linked);
     notSerializable = fcDictNew(c, FC_KEY_STR);

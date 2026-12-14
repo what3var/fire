@@ -29019,7 +29019,7 @@ typedef struct FcLinker {
 /* (driverwarn.c: the warning E6004) */
 static void fcDriverNoteImport(FcLinker* L, const char* name);
 static void fcDriverOwnSource(FcLinker* L, FcProcessed* p);
-static void fcDriverCheck(FcCtx* c, FcLinker* L, FcList* processed, FcList* program, FcResolveResult* resolved);
+static void fcDriverCheck(FcCtx* c, FcLinker* L, FcList* processed, FcList* program, FcResolveResult* resolved, bool withFile);
 
 /* ImportedPreludes.ParseImportName */
 static const char* fcParseImportName(FcLinker* L, const char* name) {
@@ -29555,7 +29555,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);
     fcTypeCheckRun(c, fe->program, fe->resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, fe->resolved, &L->store);
-    fcDriverCheck(c, L, processed, fe->program, fe->resolved);
+    fcDriverCheck(c, L, processed, fe->program, fe->resolved, false);
     return fe;
 }
 
@@ -29994,8 +29994,9 @@ static const char* fcDriverClass(FcCtx* c, FcResolveResult* r, FcList* processed
     return found;
 }
 
-/* the check: after the type check of a program (not of a library); the warnings go to the collector */
-static void fcDriverCheck(FcCtx* c, FcLinker* L, FcList* processed, FcList* program, FcResolveResult* resolved) {
+/* the check: after the type check of a program (not of a library); the warnings go to the collector. withFile: the warning names the file of the
+ * `#import` (a project, forge serve with the other files of a project; a single file is named by none, as the warnings of the type checker) */
+static void fcDriverCheck(FcCtx* c, FcLinker* L, FcList* processed, FcList* program, FcResolveResult* resolved, bool withFile) {
     FcDriverScan scan;
     FcDict* done;
     int i, k, m;
@@ -30041,7 +30042,7 @@ static void fcDriverCheck(FcCtx* c, FcLinker* L, FcList* processed, FcList* prog
         fcCollect(c, fcDiagAt(c, source, d->line,
             fcFmt(c, "The package '%s' has device drivers (%s), but the program adds none of them: DeviceManager.AddDriver(new %s()) - importing a package registers no driver",
                 pi->name, fcBufDone(c, &names), (const char*)pi->drivers->items[0]),
-            FC_SEV_WARNING, "E6004", ((FcProcessed*)processed->items[source])->name, 0));
+            FC_SEV_WARNING, "E6004", withFile ? ((FcProcessed*)processed->items[source])->name : NULL, 0));
     }
 }
 /* ---- (native/forge/driverwarn.c ends: native/forge/forge.c) ---- */
@@ -52954,7 +52955,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
     c->programWordWidth = t->wordWidth;   /* (Linker: TypeChecker.ProgramWordWidth = target.WordWidth) */
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, resolved, &L->store);
-    fcDriverCheck(c, L, processed, program, resolved);
+    fcDriverCheck(c, L, processed, program, resolved, false);
     compiled = fcCompileWith(c, program, resolved, &L->registry, false, o->globalJobs - 1);
     linked = (FcLinked*)fcAlloc(c, sizeof *linked);
     notSerializable = fcDictNew(c, FC_KEY_STR);
@@ -76992,7 +76993,8 @@ FIRE_NATIVE(37, "__SbCall", 0)
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, resolved, &L->store);
-    if (plan->project && plan->project->project->type != PJ_LIBRARY) fcDriverCheck(c, L, processed, program, resolved);   /* (a program: E6004) */
+    /* (a program: E6004; the sources of the command line - no project - name no file, as the warnings of the type checker) */
+    if (plan->project && plan->project->project->type != PJ_LIBRARY) fcDriverCheck(c, L, processed, program, resolved, plan->files == 0);
     /* (Linker.ForcedGlobalJobs: the project's settings.globalJobs before `#globaljobs`; GlobalJobsDefault: "globalJobs" of fire.native.json, a native build) */
     fcMonitorStep(0, "Compiling fire: generating bytecode", 3, 4);
     compiled = fcCompileJobs(c, program, resolved, &L->registry, false, plan->settings->globalJobs ? nbGlobalJobsParse(c, plan->settings->globalJobs) : -1, in->o ? in->o->globalJobs - 1 : -1);
@@ -95227,7 +95229,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
             for (i = 0; i < found->count; i++) fcListAdd(c, diagnostics, found->items[i]);
         }
         /* E6004 (driverwarn.c): a program's - not a library's -, with all its files (not the document alone of a project with other files) */
-        if (!in->ownImport && (hasOthers || in->nothers == 0)) fcDriverCheck(c, L, processed, program, resolved);
+        if (!in->ownImport && (hasOthers || in->nothers == 0)) fcDriverCheck(c, L, processed, program, resolved, true);
         fcCompile(c, program, resolved, &L->registry, false);
     } FC_CATCH(c) {
         FcError* e = &c->err;

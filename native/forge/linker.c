@@ -264,7 +264,7 @@ typedef struct FcLinker {
 /* (driverwarn.c: the warning E6004) */
 static void fcDriverNoteImport(FcLinker* L, const char* name);
 static void fcDriverOwnSource(FcLinker* L, FcProcessed* p);
-static void fcDriverCheck(FcCtx* c, FcLinker* L, FcList* processed, FcList* program, FcResolveResult* resolved);
+static void fcDriverCheck(FcCtx* c, FcLinker* L, FcList* processed, FcList* program, FcResolveResult* resolved, bool withFile);
 
 /* ImportedPreludes.ParseImportName */
 static const char* fcParseImportName(FcLinker* L, const char* name) {
@@ -586,7 +586,7 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);
     fcTypeCheckRun(c, fe->program, fe->resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, fe->resolved, &L->store);
-    fcDriverCheck(c, L, processed, fe->program, fe->resolved);
+    fcDriverCheck(c, L, processed, fe->program, fe->resolved, false);
     return fe;
 }
 

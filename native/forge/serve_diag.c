@@ -365,7 +365,7 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
             for (i = 0; i < found->count; i++) fcListAdd(c, diagnostics, found->items[i]);
         }
         /* E6004 (driverwarn.c): a program's - not a library's -, with all its files (not the document alone of a project with other files) */
-        if (!in->ownImport && (hasOthers || in->nothers == 0)) fcDriverCheck(c, L, processed, program, resolved);
+        if (!in->ownImport && (hasOthers || in->nothers == 0)) fcDriverCheck(c, L, processed, program, resolved, true);
         fcCompile(c, program, resolved, &L->registry, false);
     } FC_CATCH(c) {
         FcError* e = &c->err;
