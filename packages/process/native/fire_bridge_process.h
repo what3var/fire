@@ -971,37 +971,61 @@ static FILE* fire_proc_openReport(const char* utf8, const char* mode) {
     return fopen(utf8, mode);
 #endif
 }
-/* the files of FIRE_PROCESS_REPORT of this program (UTF-8, malloc'd, separated by 0, ended by an empty one); NULL: none */
+/* whether `path` (`n` bytes, UTF-8) may be a report: an absolute path without control characters - an empty, relative or garbled entry of
+ * FIRE_PROCESS_REPORT is never written to (it would land in the working folder; native/base/fire_lifeline.h has the same rule) */
+static int fire_proc_trustedReport(const char* path, size_t n) {
+    size_t i;
+    if (n == 0 || n >= 4096) return 0;
+    for (i = 0; i < n; i++) if ((unsigned char)path[i] < 0x20 || path[i] == 0x7f) return 0;
+#if defined(FIRE_PROC_WIN32)
+    if (n >= 3 && ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) && path[1] == ':' && (path[2] == '\\' || path[2] == '/')) return 1;
+    return n >= 3 && (path[0] == '\\' || path[0] == '/') && (path[1] == '\\' || path[1] == '/') && path[2] != '\\' && path[2] != '/';   /* (\\server\share\...) */
+#else
+    return path[0] == '/';
+#endif
+}
+/* the files of FIRE_PROCESS_REPORT of this program that may be written (fire_proc_trustedReport): UTF-8, malloc'd, each ended by 0, the list ended by
+ * an empty one (a second 0); NULL: none */
 static char* fire_proc_reports(void) {
+    char* text;
+    char* out;
+    const char* p;
+    size_t n, len = 0;
+    char sep;
 #if defined(FIRE_PROC_WIN32)
     wchar_t list[8192];
-    DWORD n = GetEnvironmentVariableW(L"FIRE_PROCESS_REPORT", list, (DWORD)(sizeof list / sizeof list[0]));
+    DWORD w = GetEnvironmentVariableW(L"FIRE_PROCESS_REPORT", list, (DWORD)(sizeof list / sizeof list[0]));
     int bytes;
-    char* out;
-    char* q;
-    if (n == 0 || n >= sizeof list / sizeof list[0]) return NULL;
+    if (w == 0 || w >= sizeof list / sizeof list[0]) return NULL;
     bytes = WideCharToMultiByte(CP_UTF8, 0, list, -1, NULL, 0, NULL, NULL);
     if (bytes <= 0) return NULL;
-    out = (char*)malloc((size_t)bytes + 1);
-    if (out == NULL) return NULL;
-    WideCharToMultiByte(CP_UTF8, 0, list, -1, out, bytes, NULL, NULL);
-    out[bytes] = 0;
-    for (q = out; *q; q++) if (*q == ';') *q = 0;
-    return out;
+    text = (char*)malloc((size_t)bytes);
+    if (text == NULL) return NULL;
+    WideCharToMultiByte(CP_UTF8, 0, list, -1, text, bytes, NULL, NULL);
+    text[bytes - 1] = 0;
+    sep = ';';
 #else
     const char* v = getenv("FIRE_PROCESS_REPORT");
-    size_t n;
-    char* out;
-    char* q;
     if (v == NULL || *v == 0) return NULL;
-    n = strlen(v);
-    out = (char*)malloc(n + 2);
-    if (out == NULL) return NULL;
-    memcpy(out, v, n + 1);
-    out[n + 1] = 0;
-    for (q = out; *q; q++) if (*q == ':') *q = 0;
-    return out;
+    text = (char*)malloc(strlen(v) + 1);
+    if (text == NULL) return NULL;
+    memcpy(text, v, strlen(v) + 1);
+    sep = ':';
 #endif
+    n = strlen(text);
+    out = (char*)malloc(n + 2);   /* (every entry with its 0, and the closing 0) */
+    if (out == NULL) { free(text); return NULL; }
+    for (p = text; ; ) {
+        const char* end = strchr(p, sep);
+        size_t k = end != NULL ? (size_t)(end - p) : strlen(p);
+        if (fire_proc_trustedReport(p, k)) { memcpy(out + len, p, k); out[len + k] = 0; len += k + 1; }
+        if (end == NULL) break;
+        p = end + 1;
+    }
+    out[len] = 0;
+    free(text);
+    if (len == 0) { free(out); return NULL; }
+    return out;
 }
 #endif
 
@@ -1012,10 +1036,8 @@ static void fire_proc_record(int64_t pid) {
     char line[64];
     if (list == NULL) return;
     snprintf(line, sizeof line, "%lld %llu\n", (long long)pid, (unsigned long long)fire_proc_stamp(pid));
-    for (path = list; ; path += strlen(path) + 1) {
-        FILE* f;
-        if (*path == 0) { if (path[1] == 0) break; continue; }
-        f = fire_proc_openReport(path, "ab");
+    for (path = list; *path; path += strlen(path) + 1) {
+        FILE* f = fire_proc_openReport(path, "ab");
         if (f != NULL) { fputs(line, f); fclose(f); }
     }
     free(list);
@@ -1059,7 +1081,7 @@ static Value fire_proc_NewReport(OwnList* list) {
     snprintf(path, sizeof path, "%s\\fire-owned-%lld-%u.pids", dir, (long long)self, ++counter);
 #else
     const char* t = getenv("TMPDIR");
-    snprintf(dir, sizeof dir, "%s", t != NULL && *t ? t : "/tmp");
+    snprintf(dir, sizeof dir, "%s", t != NULL && t[0] == '/' ? t : "/tmp");   /* (a relative TMPDIR: the report would not be trusted - fire_proc_trustedReport) */
     if (dir[0] && dir[strlen(dir) - 1] == '/' && strlen(dir) > 1) dir[strlen(dir) - 1] = 0;
     snprintf(path, sizeof path, "%s/fire-owned-%lld-%u.pids", dir, (long long)self, ++counter);
 #endif

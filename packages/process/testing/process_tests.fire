@@ -88,6 +88,70 @@ class ProcessTests {
         Testing.Assert.IsTrue(Process.IsAlive(Process.CurrentId))
     }
 
+    // the names in the working folder (a report written to a wrong path lands there)
+    static string CwdNames() {
+        var names = new List<string>()
+        foreach (e in IO.Directory.GetFileSystemEntries(IO.Directory.GetCurrentDirectory())) { names.Add(IO.Path.GetFileName(e!string)) }
+        names.Sort()
+        return "|".Join(names)
+    }
+
+    [Test "FIRE_PROCESS_REPORT: only absolute paths are written to - empty, relative and garbled entries are left out, nothing lands in the working folder (also with owned starts and heap churn)"]
+    undefined ReportsOnlyTrustedPaths() {
+        var sep = Environment.Platform == "windows" ? ";" : ":"
+        var report = IO.Path.Combine(IO.Path.GetTempPath(), "fire-process-trusted-" + Process.CurrentId + ".pids")
+        var relative = "fire-process-relative-" + Process.CurrentId + ".pids"
+        IO.File.WriteAllText(report, "")
+        var cwdBefore = ProcessTests.CwdNames()
+        var before = Environment.Get("FIRE_PROCESS_REPORT")
+        Environment.Set("FIRE_PROCESS_REPORT", sep + sep + relative + sep + "/tmp/x\tgarbled" + sep + report + sep)
+        var runs = 0
+        while (runs < 6) {
+            // (churn: strings the value of the variable could have been in, were it not copied)
+            var junk = new List<string>()
+            var k = 0
+            while (k < 2000) { junk.Add("churn-" + k + "-" + runs); k = k + 1 }
+            var r = Process.Run(ProcessTests.ShellName(), ProcessTests.ShellArgs("exit 0", "exit /b 0"))
+            Testing.Assert.AreEqual(0, r.ExitCode)
+            runs = runs + 1
+        }
+        if (Environment.Platform != "windows") {
+            var options = new ProcessOptions()
+            options.Owned = true
+            options.RedirectOutput = true
+            var p = Process.Start("sh", ["-c", "echo \"$FIRE_PROCESS_REPORT\""], options)
+            var seen = new IO.TextReader(p.StandardOutput).ReadLine().Trim()
+            Testing.Assert.IsTrue(p.WaitForExit(10000))
+            p.Close()
+            Testing.Assert.IsTrue(seen.EndsWith(sep + sep + sep + relative + sep + "/tmp/x\tgarbled" + sep + report + sep), seen)
+        }
+        Environment.Set("FIRE_PROCESS_REPORT", before == undefined ? "" : before)
+        var lines = IO.File.ReadAllText(report).Trim().Split("\n")
+        Testing.Assert.AreEqual(Environment.Platform == "windows" ? 6 : 7, lines.length, IO.File.ReadAllText(report))
+        IO.File.Delete(report)
+        Testing.Assert.IsFalse(IO.File.Exists(relative), "a relative entry is not written to")
+        Testing.Assert.AreEqual(cwdBefore, ProcessTests.CwdNames(), "nothing new in the working folder")
+    }
+
+    [Test "Environment.Set then a process: the child sees the value that was set, also after the heap has churned"]
+    undefined ChildSeesSetValue() {
+        var name = "FIRE_PROCESS_TESTS_VALUE"
+        var built = "v-" + Process.CurrentId + "-" + 12345
+        Environment.Set(name, built)
+        built = undefined
+        var junk = new List<string>()
+        var k = 0
+        while (k < 20000) {
+            junk.Add("churn-" + k)
+            if (junk.Count > 300) { junk = new List<string>() }
+            k = k + 1
+        }
+        var r = Process.Run(ProcessTests.ShellName(), ProcessTests.ShellArgs("echo \"[$FIRE_PROCESS_TESTS_VALUE]\"", "echo [%FIRE_PROCESS_TESTS_VALUE%]"))
+        Environment.Set(name, undefined)
+        Testing.Assert.AreEqual(0, r.ExitCode)
+        Testing.Assert.AreEqual("[v-" + Process.CurrentId + "-12345]", r.Output.Trim())
+    }
+
     [Test "A hidden start and a start with a console of its own run as any other (POSIX: no window to change)"]
     undefined HiddenStart() {
         var options = new ProcessOptions()

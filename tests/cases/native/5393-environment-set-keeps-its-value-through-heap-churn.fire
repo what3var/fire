@@ -1,0 +1,27 @@
+// Environment.Set copies the value: a string built at run time, dropped and the heap churned afterwards, is still what Get, Variables (and a
+// process started later) see - also after many overwrites, an empty value and a removal
+var name = "FIRE_ENV_CHURN_" + 7
+var i = 0
+while (i < 50) {
+    var built = "value-" + i + "-x" + i % 7
+    Environment.Set(name, built)
+    i = i + 1
+}
+var junk = new List<string>()
+var k = 0
+while (k < 20000) {
+    junk.Add("junk-" + k + "-" + k * 3)
+    if (junk.Count > 500) { junk = new List<string>() }
+    k = k + 1
+}
+print(Environment.Get(name))
+print(Environment.Variables[name])
+Environment.Set(name, "")
+k = 0
+while (k < 5000) { junk.Add("more-" + k); k = k + 1 }
+print("[" + Environment.Get(name) + "]")
+print(Environment.Get(name) == "")
+Environment.Set(name, undefined)
+print(Environment.Get(name) == undefined)
+print(Environment.Variables.ContainsKey(name))
+//# name: Environment.Set copies its value - Get and Variables after heap churn, overwrites, an empty value, a removal

@@ -100,8 +100,17 @@ static long fireLifelineSelf(void) {
 #endif
 }
 
-/* calls `each(path)` for every file of FIRE_PROCESS_REPORT (Windows: the wide text of the variable, so that a folder with any letters works) */
+/* calls `each(path)` for every file of FIRE_PROCESS_REPORT (Windows: the wide text of the variable, so that a folder with any letters works) - only an
+ * entry that is an absolute path without control characters (fireLifelineTrusted): an empty, relative or garbled one is never opened (it would land in
+ * the working folder; packages/process/native/fire_bridge_process.h fire_proc_trustedReport has the same rule) */
 #if defined(_WIN32)
+static int fireLifelineTrusted(const wchar_t* p) {
+    size_t i, n = wcslen(p);
+    if (n < 3 || n >= 4096) return 0;
+    for (i = 0; i < n; i++) if (p[i] < 0x20 || p[i] == 0x7f) return 0;
+    if (((p[0] >= L'A' && p[0] <= L'Z') || (p[0] >= L'a' && p[0] <= L'z')) && p[1] == L':' && (p[2] == L'\\' || p[2] == L'/')) return 1;
+    return (p[0] == L'\\' || p[0] == L'/') && (p[1] == L'\\' || p[1] == L'/') && p[2] != L'\\' && p[2] != L'/';   /* (\\server\share\...) */
+}
 static void fireLifelineEachReport(void (*each)(const wchar_t* path, void* ctx), void* ctx) {
     wchar_t list[8192];
     DWORD n = GetEnvironmentVariableW(L"FIRE_PROCESS_REPORT", list, (DWORD)(sizeof list / sizeof list[0]));
@@ -110,12 +119,18 @@ static void fireLifelineEachReport(void (*each)(const wchar_t* path, void* ctx),
     while (*p) {
         wchar_t* end = wcschr(p, L';');
         if (end != NULL) *end = 0;
-        if (*p) each(p, ctx);
+        if (fireLifelineTrusted(p)) each(p, ctx);
         if (end == NULL) break;
         p = end + 1;
     }
 }
 #else
+static int fireLifelineTrusted(const char* p) {
+    size_t i, n = strlen(p);
+    if (n == 0 || n >= 4096 || p[0] != '/') return 0;
+    for (i = 0; i < n; i++) if ((unsigned char)p[i] < 0x20 || p[i] == 0x7f) return 0;
+    return 1;
+}
 static void fireLifelineEachReport(void (*each)(const char* path, void* ctx), void* ctx) {
     const char* v = getenv("FIRE_PROCESS_REPORT");
     char* list;
@@ -127,7 +142,7 @@ static void fireLifelineEachReport(void (*each)(const char* path, void* ctx), vo
     while (*p) {
         char* end = strchr(p, ':');
         if (end != NULL) *end = 0;
-        if (*p) each(p, ctx);
+        if (fireLifelineTrusted(p)) each(p, ctx);
         if (end == NULL) break;
         p = end + 1;
     }
