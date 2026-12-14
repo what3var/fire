@@ -5979,12 +5979,17 @@ FIRE_FN Value toEnum(Value v, uint16_t index) {
 /* `value.HasFlag(flag)`: all bits of `flag` are set in `value` (a flag of 0 is always set). */
 FIRE_FN Value enumHasFlag(Value v, Value flag) { return Bool(v.kind == K_Int && flag.kind == K_Int && (v.i & flag.i) == flag.i); }
 
+/* What comes before the name of a type in a message: "of type" for a name of the program ("is of type One" - "a"/"an" cannot be told from the first
+ * letter of a name: a One, a User, an Item; DECISIONS Nachtrag 14.12.2026 (4)), "a"/"an" for a word of the language (lower case: a string, a lambda
+ * with 2 parameter(s), an int). */
+FIRE_FN const char* fire_typeArticle(const char* name) {
+    if (!(name[0] >= 'a' && name[0] <= 'z')) return "of type";
+    return strchr("aeiou", name[0]) ? "an" : "a";
+}
 /* A parameter or field declared with a class was given something else (DeclaredType.Mismatch of the VM): an ArgumentException. */
 FIRE_COLD FIRE_FN void guardClassFailed(Value v, const char* cls, const char* what) {
     char text[300];
-    /* ("is of type One": no article - "a"/"an" cannot be told from the first letter of a name, a One, a User, an Item; DECISIONS Nachtrag 14.12.2026 (4).
-     * `string` is a word of the language: "is a string" as "is an int") */
-    const char* is = strcmp(cls, "string") == 0 ? "a" : "of type";
+    const char* is = fire_typeArticle(cls);
     if (v.kind == K_Undefined)   /* (`defined Dog d`: never undefined) */
         snprintf(text, sizeof text, "%s is %s %s and never undefined.", what, is, cls);
     else
@@ -6005,7 +6010,7 @@ FIRE_COLD FIRE_FN void guardTypeArgsFailed(const char* cls, const TArg* const* w
         if (wn >= sizeof w) wn = sizeof w - 1;
         if (hn >= sizeof h) hn = sizeof h - 1;
     }
-    snprintf(text, sizeof text, "%s is of type %s<%s>, not %s<%s>.", what, cls, w, cls, h);
+    snprintf(text, sizeof text, "%s is %s %s<%s>, not %s<%s>.", what, fire_typeArticle(cls), cls, w, cls, h);
     fireError("ArgumentException", text);
 }
 
@@ -7334,7 +7339,7 @@ FIRE_COLD FIRE_FN Value arrClassWrong(const ArrTyped* t, Value v, bool* ok) {
     const FireEnum* en = enumOf(v);
     char lam[60];
     if (v.kind == K_Lambda) snprintf(lam, sizeof lam, "a lambda with %u parameter(s)", (unsigned)lamOf(v)->nparams);
-    snprintf(text, sizeof text, "An element of an array of %s must be of type %s (or undefined), not %s.", display, display,
+    snprintf(text, sizeof text, "An element of an array of %s must be %s %s (or undefined), not %s.", display, fire_typeArticle(display), display,
              v.kind == K_Class ? className(asObj(v)->cls) : en ? en->name : v.kind == K_Lambda ? lam : kindName(v));
     fireError("ArgumentException", text);
     *ok = false;

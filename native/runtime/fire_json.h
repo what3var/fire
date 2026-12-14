@@ -1243,7 +1243,7 @@ static Value jsBuildInstance(JsReader* r, JsNode* o, const char* type, OwnList* 
             typeArray(v, (uint8_t)(field->arr & 0x3F), field->arr >> 8, ac, (uint8_t)(((field->arr & 0x40) ? TU_DEFINED : 0) | (ac ? TU_CLASS : 0)), Undef(), 1);
         }
         if ((field->defined & 0x40) && !J->failed && v.kind == K_Undefined) {   /* (`defined Dog d`: null is no object) */
-            jsFail(J, jsCat3(J, jsCat3(J, path, ".", key), strcmp(field->type, "string") == 0 ? " is a " : " is of type ", jsCat3(J, field->type, " and never undefined.", "")), "ArgumentException");
+            jsFail(J, jsCat3(J, jsCat3(J, path, ".", key), " is ", jsCat3(J, fire_typeArticle(field->type), " ", jsCat3(J, field->type, " and never undefined.", ""))), "ArgumentException");
             break;
         }
         if (field->defined && !J->failed && v.kind == K_Undefined) {
@@ -1259,7 +1259,7 @@ static Value jsBuildInstance(JsReader* r, JsNode* o, const char* type, OwnList* 
     for (m = 0; !J->failed && c->fields && c->fields[m].name; m++) {
         const JsonFieldInfo* df = &c->fields[m];
         if ((df->defined & 0x40) && !df->raw && jsFieldGet(o2, df->slot, df->half).kind == K_Undefined) {
-            jsFail(J, jsCat3(J, jsCat3(J, path, ".", df->name), strcmp(df->type, "string") == 0 ? " is a " : " is of type ", jsCat3(J, df->type, " and never undefined.", "")), "ArgumentException");
+            jsFail(J, jsCat3(J, jsCat3(J, path, ".", df->name), " is ", jsCat3(J, fire_typeArticle(df->type), " ", jsCat3(J, df->type, " and never undefined.", ""))), "ArgumentException");
             break;
         }
     }
