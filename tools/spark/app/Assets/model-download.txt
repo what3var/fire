@@ -41,7 +41,7 @@ class ModelDownload {
                 if (attempts >= 3) { return d.Error }
                 attempts++
                 print("The download stopped: " + d.Error + " - again in a moment (attempt " + (attempts + 1) + " of 4; the part stays).")
-                Sleep(2000 * attempts)
+                Sleep(1000 * attempts)
                 d.Retry()
                 continue
             }

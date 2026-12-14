@@ -805,7 +805,24 @@
       "model": "Modèle :",
       "fits": "Celui qui convient à cette machine (Qwen3.5 0.8B, 507 Mo ; le plus petit sur une machine faible)",
       "stronger": "Plus fort avec les outils : LFM3 1.7B (1,05 Go, LFM Open License)",
-      "hint": "La LFM Open License est gratuite pour les entreprises sous 10 millions USD de chiffre d'affaires par an. Le modèle n'est téléchargé que lorsque l'assistant le demande et que vous acceptez ; il est vérifié par son SHA-256. Le choix est gardé dans assistant.json, que l'assistant lit."
+      "hint": "La LFM Open License est gratuite pour les entreprises sous 10 millions USD de chiffre d'affaires par an. Le modèle n'est téléchargé que lorsque l'assistant le demande et que vous acceptez ; il est vérifié par son SHA-256. Le choix est gardé dans assistant.json, que l'assistant lit.",
+      "machine": "Cette machine : {memory} de mémoire, {cores} threads{simd}.",
+      "machineUnknown": "Cette machine : la mémoire est inconnue - tous les modèles sont proposés ; {cores} threads{simd}.",
+      "machine.tip": "Le modèle calcule sur le processeur : ce qui compte, c'est la mémoire de la machine (pas celle de la carte graphique), ses threads et AVX2/NEON. Un modèle qui demande plus de mémoire qu'il n'y en a ne peut pas être choisi.",
+      "simd": ", AVX2/NEON",
+      "noSimd": ", sans AVX2/NEON (le modèle calcule environ trois fois plus lentement)",
+      "noCatalog": "Le catalogue des modèles (le paquet ai.models) est introuvable : l'assistant propose un modèle quand on le sollicite.",
+      "row": "{name} - {size}, {license}",
+      "row.tip": "{description} Licence : {license} ({url}). Terminer le télécharge et vérifie son SHA-256.",
+      "recommended": "recommandé pour cette machine",
+      "strongerMark": "plus fort avec les outils",
+      "installed": "déjà présent",
+      "partial": "{size} téléchargés - le téléchargement reprend à partir de là",
+      "needs": "demande {min} de mémoire, bien avec {good}",
+      "tooBig": "demande {memory} de mémoire - trop pour cette machine",
+      "none": "Pas de modèle maintenant",
+      "none.tip": "Rien n'est téléchargé maintenant : l'assistant propose un modèle quand on le sollicite (Ctrl+^).",
+      "hintCatalog": "Terminer télécharge le modèle choisi (vérifié par son SHA-256 ; un téléchargement interrompu reprend là où il s'est arrêté) et compile l'assistant pour cette machine. Le choix est gardé dans assistant.json ; Aide > Assistant de configuration rouvre cette page."
     },
     "standard": "Préparer spark pour cette machine maintenant : les paquets standard, leurs bibliothèques natives et les extensions à construire (recommandé ; sinon cela se fait au premier besoin)",
     "summary": {
@@ -819,7 +836,8 @@
       "fits": "le modèle pour cette machine",
       "stronger": "LFM3 1.7B",
       "fileTypesOn": "Types de fichiers ouverts avec spark : {types}",
-      "fileTypesOff": "Types de fichiers : laissés tels quels"
+      "fileTypesOff": "Types de fichiers : laissés tels quels",
+      "noModel": "pas de modèle maintenant"
     },
     "filetypes": {
       "intro": "spark peut ouvrir les fichiers de fire d'un double clic et montrer leurs icônes dans l'Explorateur : scripts (.fire, .script), interfaces (.fxml), solutions et projets, circuits, canevas, modèles de blocs et de maillage ; pour Markdown (.md), spark apparaît seulement dans « Ouvrir avec ». Un type qu'un autre programme ouvre déjà le reste. C'est inscrit pour vous seul (sans droits d'administrateur) et peut être annulé dans Outils > Options.",
@@ -1165,7 +1183,9 @@
       "standard": "Installer les paquets standard",
       "libraries": "Bibliothèques natives des paquets pour cette machine",
       "headers": "En-têtes précompilés du runtime pour les compilations natives",
-      "plugin": "Construire l'extension {name}"
+      "plugin": "Construire l'extension {name}",
+      "model": "Télécharger le modèle {name} ({size})",
+      "assistant": "Compiler l'assistant pour cette machine"
     },
     "noExtension": "L'extension {name} n'est pas là (ou est désactivée).",
     "upToDate": "Déjà construite.",
@@ -1193,7 +1213,11 @@
     "cancel": "Annuler",
     "continue": "Continuer",
     "skipStep": "Continuer quand même",
-    "retry": "Réessayer"
+    "retry": "Réessayer",
+    "assistantFailed": "forge n'a pas pu compiler l'assistant : {reason} - Continuer quand même : il tourne dans la machine virtuelle (plus lent).",
+    "resumed": "Reprise à partir de l'étape annulée.",
+    "close.title": "Arrêter la préparation ?",
+    "close.text": "{step} est encore en cours. L'arrêter et fermer ? Un téléchargement reprend la prochaine fois là où il s'est arrêté (Aide > Assistant de configuration, ou quand l'assistant le demande)."
   },
   "setup": {
     "running": "forge {what} ...",

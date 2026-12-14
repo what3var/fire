@@ -658,7 +658,24 @@
       "model": "Modell:",
       "fits": "Das passende für diesen Rechner (Qwen3.5 0.8B, 507 MB; auf einem schwachen Rechner das kleinste)",
       "stronger": "Stärker mit Werkzeugen: LFM3 1.7B (1,05 GB, LFM Open License)",
-      "hint": "Die LFM Open License ist für Firmen unter 10 Millionen USD Umsatz im Jahr frei. Das Modell wird erst geladen, wenn der Assistent danach fragt und Sie zustimmen; es wird über seine SHA-256 geprüft. Die Wahl steht in assistant.json, die der Assistent liest."
+      "hint": "Die LFM Open License ist für Firmen unter 10 Millionen USD Umsatz im Jahr frei. Das Modell wird erst geladen, wenn der Assistent danach fragt und Sie zustimmen; es wird über seine SHA-256 geprüft. Die Wahl steht in assistant.json, die der Assistent liest.",
+      "machine": "Dieser Rechner: {memory} Arbeitsspeicher, {cores} Threads{simd}.",
+      "machineUnknown": "Dieser Rechner: der Arbeitsspeicher ist unbekannt - jedes Modell wird angeboten; {cores} Threads{simd}.",
+      "machine.tip": "Das Modell rechnet auf dem Prozessor: es zählen der Arbeitsspeicher des Rechners (nicht der der Grafikkarte), seine Threads und AVX2/NEON. Ein Modell, das mehr Speicher braucht, als da ist, kann nicht gewählt werden.",
+      "simd": ", AVX2/NEON",
+      "noSimd": ", kein AVX2/NEON (das Modell rechnet etwa dreimal langsamer)",
+      "noCatalog": "Der Katalog der Modelle (das Paket ai.models) wurde nicht gefunden: der Assistent bietet ein Modell an, wenn er angestupst wird.",
+      "row": "{name} - {size}, {license}",
+      "row.tip": "{description} Lizenz: {license} ({url}). Fertigstellen lädt es und prüft seine SHA-256.",
+      "recommended": "empfohlen für diesen Rechner",
+      "strongerMark": "stärker mit Werkzeugen",
+      "installed": "schon da",
+      "partial": "{size} geladen - der Download geht dort weiter",
+      "needs": "braucht {min} Speicher, gut mit {good}",
+      "tooBig": "braucht {memory} Speicher - zu viel für diesen Rechner",
+      "none": "Jetzt kein Modell",
+      "none.tip": "Jetzt wird nichts geladen: der Assistent bietet ein Modell an, wenn er angestupst wird (Strg+^).",
+      "hintCatalog": "Fertigstellen lädt das gewählte Modell (geprüft mit seiner SHA-256; ein abgebrochener Download geht dort weiter, wo er stand) und übersetzt den Assistenten für diesen Rechner. Die Wahl steht in assistant.json; Hilfe > Einrichtungsassistent zeigt diese Seite wieder."
     },
     "standard": "spark jetzt für diesen Rechner vorbereiten: die Standardpakete, ihre nativen Bibliotheken und die zu bauenden Erweiterungen (empfohlen; sonst geschieht es, wenn sie zuerst gebraucht werden)",
     "summary": {
@@ -672,7 +689,8 @@
       "fits": "das passende Modell",
       "stronger": "LFM3 1.7B",
       "fileTypesOn": "Mit spark geöffnete Dateitypen: {types}",
-      "fileTypesOff": "Dateitypen: bleiben, wie sie sind"
+      "fileTypesOff": "Dateitypen: bleiben, wie sie sind",
+      "noModel": "jetzt kein Modell"
     },
     "filetypes": {
       "intro": "spark kann die Dateien von fire per Doppelklick öffnen und ihre Symbole im Explorer zeigen: Skripte (.fire, .script), Oberflächen (.fxml), Projektmappen und Projekte, Schaltungen, Canvas, Block- und Mesh-Modelle; bei Markdown (.md) erscheint spark nur unter \"Öffnen mit\". Ein Typ, den schon ein anderes Programm öffnet, bleibt bei ihm. Das wird nur für Sie eingetragen (ohne Administratorrechte) und lässt sich unter Extras > Optionen rückgängig machen.",
@@ -1165,7 +1183,9 @@
       "standard": "Die Standardpakete installieren",
       "libraries": "Native Bibliotheken der Pakete für diesen Rechner",
       "headers": "Vorkompilierte Köpfe der Laufzeit für native Builds",
-      "plugin": "Die Erweiterung {name} bauen"
+      "plugin": "Die Erweiterung {name} bauen",
+      "model": "Das Modell {name} laden ({size})",
+      "assistant": "Den Assistenten für diesen Rechner übersetzen"
     },
     "noExtension": "Die Erweiterung {name} ist nicht da (oder ausgeschaltet).",
     "upToDate": "Schon gebaut.",
@@ -1193,7 +1213,11 @@
     "cancel": "Abbrechen",
     "continue": "Weiter",
     "skipStep": "Trotzdem weiter",
-    "retry": "Wiederholen"
+    "retry": "Wiederholen",
+    "assistantFailed": "forge konnte den Assistenten nicht übersetzen: {reason} - Trotzdem fortfahren: er läuft in der virtuellen Maschine (langsamer).",
+    "resumed": "Erneut ab dem abgebrochenen Schritt.",
+    "close.title": "Die Vorbereitung abbrechen?",
+    "close.text": "{step} läuft noch. Abbrechen und schließen? Ein Download geht beim nächsten Mal dort weiter, wo er stand (Hilfe > Einrichtungsassistent, oder wenn der Assistent fragt)."
   },
   "setup": {
     "running": "forge {what} ...",

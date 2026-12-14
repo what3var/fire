@@ -658,7 +658,24 @@
       "model": "Model:",
       "fits": "The one for this machine (Qwen3.5 0.8B, 507 MB; the smallest on a weak machine)",
       "stronger": "Stronger with tools: LFM3 1.7B (1.05 GB, LFM Open License)",
-      "hint": "The LFM Open License is free for companies below 10 million USD revenue a year. The model is downloaded only when the assistant asks for it and you agree; it is checked by its SHA-256. The choice is kept in assistant.json, which the assistant reads."
+      "hint": "The LFM Open License is free for companies below 10 million USD revenue a year. The model is downloaded only when the assistant asks for it and you agree; it is checked by its SHA-256. The choice is kept in assistant.json, which the assistant reads.",
+      "machine": "This machine: {memory} memory, {cores} threads{simd}.",
+      "machineUnknown": "This machine: the memory is not known - every model is offered; {cores} threads{simd}.",
+      "machine.tip": "The model runs on the processor: what counts is the memory of the machine (not of the graphics card), its threads and AVX2/NEON. A model that needs more memory than there is cannot be chosen.",
+      "simd": ", AVX2/NEON",
+      "noSimd": ", no AVX2/NEON (the model computes about three times slower)",
+      "noCatalog": "The catalog of the models (the package ai.models) was not found: the assistant offers a model when it is poked.",
+      "row": "{name} - {size}, {license}",
+      "row.tip": "{description} License: {license} ({url}). Finish downloads it and checks its SHA-256.",
+      "recommended": "recommended for this machine",
+      "strongerMark": "stronger with tools",
+      "installed": "already there",
+      "partial": "{size} downloaded - the download goes on from there",
+      "needs": "needs {min} memory, good with {good}",
+      "tooBig": "needs {memory} memory - too much for this machine",
+      "none": "No model now",
+      "none.tip": "Nothing is downloaded now: the assistant offers a model when it is poked (Ctrl+^).",
+      "hintCatalog": "Finish downloads the chosen model (checked by its SHA-256; a download that is stopped goes on from where it stopped) and compiles the assistant for this machine. The choice is kept in assistant.json; Help > Setup Wizard shows this page again."
     },
     "standard": "Prepare spark for this machine now: the standard packages, their native libraries and the extensions to build (recommended; otherwise it happens when they are first needed)",
     "summary": {
@@ -672,7 +689,8 @@
       "fits": "the model for this machine",
       "stronger": "LFM3 1.7B",
       "fileTypesOn": "File types opened with spark: {types}",
-      "fileTypesOff": "File types: left as they are"
+      "fileTypesOff": "File types: left as they are",
+      "noModel": "no model now"
     },
     "filetypes": {
       "intro": "spark can open fire's files with a double click and show their icons in Explorer: scripts (.fire, .script), user interfaces (.fxml), solutions and projects, circuits, canvases, block and mesh models; for Markdown (.md) spark only goes into \"Open with\". A type another program already opens keeps it. This is written for you alone (no administrator rights needed) and can be undone in Tools > Options.",
@@ -1165,7 +1183,9 @@
       "standard": "Install the standard packages",
       "libraries": "Native libraries of the packages for this machine",
       "headers": "Precompiled headers of the runtime for native builds",
-      "plugin": "Build the extension {name}"
+      "plugin": "Build the extension {name}",
+      "model": "Download the model {name} ({size})",
+      "assistant": "Compile the assistant for this machine"
     },
     "noExtension": "The extension {name} is not there (or switched off).",
     "upToDate": "Already built.",
@@ -1193,7 +1213,11 @@
     "cancel": "Cancel",
     "continue": "Continue",
     "skipStep": "Continue anyway",
-    "retry": "Retry"
+    "retry": "Retry",
+    "assistantFailed": "forge could not compile the assistant: {reason} - Continue anyway: it runs in the virtual machine (slower).",
+    "resumed": "Again from the step that was cancelled.",
+    "close.title": "Stop the preparation?",
+    "close.text": "{step} is still running. Stop it and close? A download goes on from where it stopped next time (Help > Setup Wizard, or when the assistant asks)."
   },
   "setup": {
     "running": "forge {what} ...",

@@ -658,7 +658,24 @@
       "model": "Model:",
       "fits": "Ten dla tego komputera (Qwen3.5 0.8B, 507 MB; najmniejszy na słabym komputerze)",
       "stronger": "Mocniejszy z narzędziami: LFM3 1.7B (1,05 GB, LFM Open License)",
-      "hint": "LFM Open License jest bezpłatna dla firm o przychodach poniżej 10 milionów USD rocznie. Model jest pobierany dopiero wtedy, gdy asystent o to poprosi, a ty się zgodzisz; jest sprawdzany przez SHA-256. Wybór jest zapisywany w assistant.json, który czyta asystent."
+      "hint": "LFM Open License jest bezpłatna dla firm o przychodach poniżej 10 milionów USD rocznie. Model jest pobierany dopiero wtedy, gdy asystent o to poprosi, a ty się zgodzisz; jest sprawdzany przez SHA-256. Wybór jest zapisywany w assistant.json, który czyta asystent.",
+      "machine": "Ten komputer: {memory} pamięci, {cores} wątków{simd}.",
+      "machineUnknown": "Ten komputer: ilość pamięci jest nieznana - oferowane są wszystkie modele; {cores} wątków{simd}.",
+      "machine.tip": "Model liczy na procesorze: liczy się pamięć komputera (nie karty graficznej), jego wątki i AVX2/NEON. Modelu, który potrzebuje więcej pamięci, niż jest, nie można wybrać.",
+      "simd": ", AVX2/NEON",
+      "noSimd": ", bez AVX2/NEON (model liczy około trzy razy wolniej)",
+      "noCatalog": "Nie znaleziono katalogu modeli (pakietu ai.models): asystent zaproponuje model, gdy zostanie zaczepiony.",
+      "row": "{name} - {size}, {license}",
+      "row.tip": "{description} Licencja: {license} ({url}). Zakończ pobiera go i sprawdza jego SHA-256.",
+      "recommended": "zalecany dla tego komputera",
+      "strongerMark": "mocniejszy z narzędziami",
+      "installed": "już jest",
+      "partial": "pobrano {size} - pobieranie będzie kontynuowane od tego miejsca",
+      "needs": "potrzebuje {min} pamięci, dobrze z {good}",
+      "tooBig": "potrzebuje {memory} pamięci - za dużo dla tego komputera",
+      "none": "Na razie bez modelu",
+      "none.tip": "Teraz nic nie jest pobierane: asystent zaproponuje model, gdy zostanie zaczepiony (Ctrl+^).",
+      "hintCatalog": "Zakończ pobiera wybrany model (sprawdzany przez SHA-256; przerwane pobieranie jest kontynuowane od miejsca przerwania) i kompiluje asystenta dla tego komputera. Wybór jest zapisany w assistant.json; Pomoc > Kreator konfiguracji pokazuje tę stronę ponownie."
     },
     "standard": "Przygotuj spark teraz dla tego komputera: pakiety standardowe, ich natywne biblioteki i rozszerzenia do zbudowania (zalecane; inaczej stanie się to przy pierwszej potrzebie)",
     "summary": {
@@ -672,7 +689,8 @@
       "fits": "model dla tego komputera",
       "stronger": "LFM3 1.7B",
       "fileTypesOn": "Typy plików otwierane w spark: {types}",
-      "fileTypesOff": "Typy plików: bez zmian"
+      "fileTypesOff": "Typy plików: bez zmian",
+      "noModel": "na razie bez modelu"
     },
     "filetypes": {
       "intro": "spark może otwierać pliki fire podwójnym kliknięciem i pokazywać ich ikony w Eksploratorze: skrypty (.fire, .script), interfejsy (.fxml), rozwiązania i projekty, układy, płótna, modele blokowe i siatkowe; dla Markdown (.md) spark pojawia się tylko w „Otwórz za pomocą”. Typ, który otwiera już inny program, zostaje przy nim. Wpis dotyczy tylko Ciebie (bez uprawnień administratora) i można go cofnąć w Narzędzia > Opcje.",
@@ -1165,7 +1183,9 @@
       "standard": "Zainstaluj pakiety standardowe",
       "libraries": "Natywne biblioteki pakietów dla tego komputera",
       "headers": "Prekompilowane nagłówki środowiska uruchomieniowego dla kompilacji natywnych",
-      "plugin": "Zbuduj rozszerzenie {name}"
+      "plugin": "Zbuduj rozszerzenie {name}",
+      "model": "Pobierz model {name} ({size})",
+      "assistant": "Skompiluj asystenta dla tego komputera"
     },
     "noExtension": "Rozszerzenia {name} nie ma (lub jest wyłączone).",
     "upToDate": "Już zbudowane.",
@@ -1193,7 +1213,11 @@
     "cancel": "Anuluj",
     "continue": "Dalej",
     "skipStep": "Mimo to dalej",
-    "retry": "Ponów"
+    "retry": "Ponów",
+    "assistantFailed": "forge nie mógł skompilować asystenta: {reason} - Kontynuuj mimo to: działa w maszynie wirtualnej (wolniej).",
+    "resumed": "Ponownie od anulowanego kroku.",
+    "close.title": "Przerwać przygotowanie?",
+    "close.text": "{step} wciąż trwa. Przerwać i zamknąć? Pobieranie będzie następnym razem kontynuowane od miejsca przerwania (Pomoc > Kreator konfiguracji lub gdy asystent zapyta)."
   },
   "setup": {
     "running": "forge {what} ...",

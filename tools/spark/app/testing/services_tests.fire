@@ -602,6 +602,11 @@ class ServicesTests {
     undefined FirstStartAssistantPage() {
         var home = SparkShots.Home("first-ai")
         I18n.Culture = "en"
+        // (the catalog of the package's source; models of the test, a machine of 16 GB - never the user's models)
+        var models = IO.Path.Combine(home, "models")
+        IO.Directory.CreateDirectory(models)
+        Environment.Set("FIRE_MODELS", models)
+        Spark.Services.MachineInfo.Forced = new Spark.Services.MachineInfo(16384, 8, true)
         IO.File.WriteAllText(IO.Path.Combine(home, "assistant.json"), "{\n  \"character\": \"wick\",\n  \"muted\": \"f5\"\n}\n")
         var s =new SparkApp.MainWindow(new SparkApp.Settings(home))
         var shots = Environment.Get("FIRE_SPARK_SHOTS")
@@ -617,10 +622,10 @@ class ServicesTests {
             if (d.PageNames[d.PageIndex] == "assistant") {
                 // what assistant.json says is chosen
                 Testing.Assert.AreEqual(2, d.Character.SelectedIndex)
-                Testing.Assert.AreEqual(0, d.Model.SelectedIndex)
+                Testing.Assert.AreEqual("qwen3.5-0.8b", d.Model.SelectedId)
                 d.AssistantOn.IsChecked = true
                 d.Character.Select(1)
-                d.Model.SelectedIndex = 1
+                d.Model.Select("lfm3-1.7b")
             }
             if (folder != undefined && folder != "") {
                 SparkShots.Settle(s)
@@ -632,6 +637,9 @@ class ServicesTests {
         Testing.Assert.IsFalse(d.Toolchains.Changed())
         d.Standard.IsChecked = false
         d.Toolchains.Choice.Download = false
+        // (the download of the model is a step of the preparation - FirstStartModelTests; none here)
+        Testing.Assert.AreEqual("model:lfm3-1.7b", d.Plan()[0].Key)
+        d.StepsForTests = new List<SparkApp.SetupStep>()
         // (Finish starts the assistant that was switched on - with the MCP server, whose files go into a folder of the test; no assistant program here)
         McpFixture.Folder("first-ai")
         Environment.Set("FIRE_ASSISTANT_SCRIPT", IO.Path.Combine(home, "no-assistant.fire"))
@@ -646,6 +654,8 @@ class ServicesTests {
         var text = IO.File.ReadAllText(IO.Path.Combine(home, "assistant.json"))
         Testing.Assert.IsTrue(Fixture.Has(text, "\"character\": \"flint\"") && Fixture.Has(text, "\"model\": \"lfm3-1.7b\"") && Fixture.Has(text, "\"muted\": \"f5\""), text)
         Testing.Assert.AreEqual("flint", SparkApp.FirstStartDialog.ReadAssistant(s)[0])
+        Spark.Services.MachineInfo.Forced = undefined
+        Environment.Set("FIRE_MODELS", "")
     }
 
     [Test "the welcome dialog at the start: the tiles of a new script, circuit and project, Open and the recent files; Continue without code closes it; Show at start switches it off; a tile opens a new document. FIRE_SPARK_SHOTS=<folder> writes it (spark-welcome-dark.png, spark-welcome-light.png)"]

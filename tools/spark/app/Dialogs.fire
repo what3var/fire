@@ -166,6 +166,8 @@ namespace SparkApp {
 
         public bool Accept(string result) { return true }
         public undefined Closed(string result) { }
+        // The frame of its own window closes it (DialogHost): true lets it go (cancelled), false keeps it open.
+        public bool MayClose() { return true }
         // Every cycle of the dialog's own window (DialogHost; the tests call it themselves): work that goes on while it is open.
         public undefined Tick() { }
 
@@ -241,6 +243,9 @@ namespace SparkApp {
             }
             this.Root.OnKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => { return this.Dialog.PreviewKey(this.Root, key, mod) }
             this.Root.OnTick = func () on this => { if (!this.Dialog.IsClosed) { this.Dialog.Tick() } }
+            // (the frame asks the dialog first: MayClose - the first start while it downloads)
+            this.Window.AutoClose = false
+            this.Window.RegisterCloseRequest(func () on this => { if (this.Dialog.IsClosed || this.Dialog.MayClose()) { this.Window.Close() } })
             // where it opens when it is shown: in the middle of the main window (ParentCenter - on the screen where the desktop does not say where the
             // main window is; Wayland: where the compositor puts it)
             this.Window.Owner = bench.Window
@@ -1071,11 +1076,13 @@ namespace SparkApp {
     // Next (Finish on the last page) at the right. The pages: the language (big tiles, the languages of spark's texts); the look; git - found, or
     // the plan to install it (Setup.Tools.InstallPlan) with a button that runs it elevated (Setup.Tools.Install; the system asks); the compilers
     // (ToolchainPanel, as Tools > Toolchains: the choice for Build and Publish, a test, a portable toolchain to download); the assistant of
-    // docs/ai/assistant.md (off unless switched on; its character and model go into assistant.json, which packages/assistant reads - the model itself
-    // only after asking, when the assistant is poked); on Windows the file types (fire's files opened with spark.exe, their icons - FileTypes: the
+    // docs/ai/assistant.md (off unless switched on; its character and model go into assistant.json, which packages/assistant reads; the model from
+    // the catalog of ai.models - ModelChoice, what fits this machine - is downloaded and the assistant built natively as steps of the preparation,
+    // ModelSetup.fire; "no model now" leaves the model to the first poke); on Windows the file types (fire's files opened with spark.exe, their icons - FileTypes: the
     // registry of the user; the installer does not do it); the summary, with "prepare spark now". Finish applies everything and then - on a page of
     // its own (PreparePanel) - runs what the first use would otherwise do lazily (SetupRun: the chosen portable toolchains, the standard packages,
-    // their native libraries for this machine, the plugins of ext/), with Cancel, and Retry / Continue anyway for a step that failed; when it is
+    // their native libraries for this machine, the plugins of ext/, the model, the assistant), with Cancel (closing the window asks), Retry (also
+    // after Cancel: it goes on) / Continue anyway for a step that failed; when it is
     // through the assistant closes and the welcome dialog comes. Skip applies nothing; both keep the stamp.
     class FirstStartDialog : SparkDialog {
         // the pages in their order and the one that is shown
@@ -1108,16 +1115,15 @@ namespace SparkApp {
         public ToolchainPanel Toolchains
         public UI.CheckBox AssistantOn
         public TileChoice Character
-        public UI.RadioButtons Model
+        // the catalog of the models (ai.models; ModelSetup.fire)
+        public ModelChoice Model
         public UI.StackPanel Summary
         public UI.CheckBox Standard
         // the file types, a box per type (Windows and Linux: undefined elsewhere)
         public FileTypeChoice FileTypeChoice
 
-        // the characters of the assistant (Assistant.Settings.Character) and the models of the page (ai.models: the one for the machine - "", the
-        // assistant picks it -, or the stronger one)
+        // the characters of the assistant (Assistant.Settings.Character)
         public static List<string> Characters() { return new List<string>(["sparky", "flint", "wick"]) }
-        public static List<string> Models() { return new List<string>(["", "lfm3-1.7b"]) }
         // the width of the content (the dialog less its margins)
         static defined int Room = 680
 
@@ -1234,13 +1240,12 @@ namespace SparkApp {
             this.Character = new TileChoice(this, new List<string>(["Sparky", "Flint", "Wick"]), figures, 3, FirstStartDialog.Room, UI.M.Max(0, FirstStartDialog.Characters().IndexOf(chosen[0])))
             p.Add(this.Character)
             p.Add(new UI.Label(I18n.Text("spark", "first.assistant.model")))
-            this.Model = new UI.RadioButtons(0, 0)
-            this.Model.Spacing = 6
-            this.Model.Add(I18n.Text("spark", "first.assistant.fits"))
-            this.Model.Add(I18n.Text("spark", "first.assistant.stronger"))
-            this.Model.SelectedIndex = UI.M.Max(0, FirstStartDialog.Models().IndexOf(chosen[1]))
-            p.Add(this.Model)
-            p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.assistant.hint"), true))
+            // the catalog of ai.models with what fits this machine (the page has a fixed height: the list scrolls)
+            this.Model = new ModelChoice(this, bench.Services.ForgePath, chosen[1], FirstStartDialog.Room - 20)
+            var models = new UI.ScrollViewer(0, 0, -1, 214)
+            models.SetContent(this.Model)
+            p.Add(models)
+            p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.assistant.hintCatalog"), true))
             // the file types (Windows: in the registry of the user - spark.exe,-<ID> are the icons of Assets/filetypes/fileicons.rc; Linux: the desktop entry,
             // icons and MIME types forge wrote next to spark, installed into ~/.local/share - FileTypes.fire)
             if (FileTypes.Available) {
@@ -1353,6 +1358,13 @@ namespace SparkApp {
                 out.Add(SetupRun.Headers())
                 foreach (s in SetupRun.PluginSteps(this.Bench)) { out.Add(s) }
             }
+            // the assistant switched on: the chosen model when it is not there yet, and the assistant built for this machine
+            if (this.AssistantOn.IsChecked) {
+                var m = this.Model.Selected
+                if (m != undefined && !Spark.Services.ModelCatalog.Installed(m)) { out.Add(ModelSetup.Download(m)) }
+                var compile = ModelSetup.Compile(this.Bench)
+                if (compile != undefined) { out.Add(compile) }
+            }
             return out
         }
 
@@ -1388,7 +1400,7 @@ namespace SparkApp {
             this.Prepare.Show(run)
             var stopped = run.Finished && !run.Succeeded
             this.Stop.Visible = run.Running && !run.Waiting
-            this.Retry.Visible = run.Waiting
+            this.Retry.Visible = run.Waiting || run.CanResume
             this.SkipStep.Visible = run.Waiting
             this.Proceed.Visible = stopped
             this.DefaultResult = run.Waiting ? "retry" : (stopped ? "done" : "")
@@ -1416,7 +1428,8 @@ namespace SparkApp {
             this.Summary.Add(FirstStartDialog.Text(I18n.Format("spark", "first.summary.compilers", "build", this.CompilerName(true), "publish", this.CompilerName(false)), false))
             if (this.AssistantOn.IsChecked) {
                 var names = new List<string>(["Sparky", "Flint", "Wick"])
-                var m = I18n.Text("spark", this.Model.SelectedIndex == 1 ? "first.summary.stronger" : "first.summary.fits")
+                var chosen = this.Model.Selected
+                var m = chosen == undefined ? I18n.Text("spark", "first.summary.noModel") : chosen.Name
                 this.Summary.Add(FirstStartDialog.Text(I18n.Format("spark", "first.summary.assistantOn", "character", names[UI.M.Max(0, this.Character.SelectedIndex)], "model", m), false))
             } else {
                 this.Summary.Add(FirstStartDialog.Text(I18n.Text("spark", "first.summary.assistantOff"), false))
@@ -1493,7 +1506,7 @@ namespace SparkApp {
                 var switchedOn = this.AssistantOn.IsChecked
                 b.Settings.Set("spark", "assistant", switchedOn)
                 if (switchedOn) {
-                    var why = FirstStartDialog.WriteAssistant(b, FirstStartDialog.Characters()[UI.M.Max(0, this.Character.SelectedIndex)], FirstStartDialog.Models()[UI.M.Max(0, this.Model.SelectedIndex)])
+                    var why = FirstStartDialog.WriteAssistant(b, FirstStartDialog.Characters()[UI.M.Max(0, this.Character.SelectedIndex)], this.Model.SelectedId)
                     if (why != "") { b.Status(I18n.Format("spark", "status.fileFailed", "reason", why)) }
                 }
                 if (this.FileTypeChoice != undefined && FileTypes.Program() != undefined) {
@@ -1507,6 +1520,22 @@ namespace SparkApp {
                 if (t != b.ThemeChoice) { b.SetTheme(t) }
                 if (c != b.Settings.Get("spark", "culture", "")) { b.SetCulture(c) }
             }
+        }
+
+        // The frame of its window while the preparation runs (a download, a build): asked first - stopped, what came stays (a download goes on from
+        // there next time); the tests answer with the workbench's Answer (Dialogs.DialogResult.Yes / No).
+        public override bool MayClose() {
+            var run = this.Run
+            if (run == undefined || !run.Running || run.Waiting) { return true }
+            var s = run.Current
+            any r = this.Bench.Answer
+            if (r == undefined || r is of string) {
+                var root = this.WindowHost != undefined ? this.WindowHost.Root : this.Bench.UIRoot
+                var shown = root.ShowMessage(I18n.Format("spark", "prepare.close.text", "step", s == undefined ? "" : s.Title), I18n.Text("spark", "prepare.close.title"), UI.MessageButtons.YesNo, UI.MessageIcon.Warning)
+                r = shown == UI.MessageResult.Yes ? Dialogs.DialogResult.Yes : Dialogs.DialogResult.No
+            }
+            this.Bench.Said.Add("prepare close " + (r == Dialogs.DialogResult.Yes ? "stop" : "keep"))
+            return r == Dialogs.DialogResult.Yes
         }
 
         // Closed - after the preparation, by Skip, or by the frame or Escape (a preparation that still runs is cancelled): the stamp is kept and the

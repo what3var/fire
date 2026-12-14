@@ -1,0 +1,443 @@
+// The model and the assistant in the first start (ModelSetup.fire, docs/ai/assistant.md): the catalog of ai.models on the page of the assistant (what
+// fits a forced machine), and the preparation after Finish - the download of the chosen model from a small file server of the test (a program of its
+// own: Range, slow on request; FIRE_MODELS_MIRROR points at it) with its progress, a wrong SHA-256 and Retry, Cancel and Retry going on from the .part,
+// closing the window while it downloads (asked first), assistant.json; the native build of the assistant (a small program in its place) that works
+// and one that fails - Continue anyway. Headless; models, connection files and the catalog in folders of the tests (never the user's, never the
+// network). FIRE_SPARK_SHOTS=<folder> writes spark-first-models.png.
+#import "testing"
+#import "filesystem"
+#import "process"
+#import "hash"
+
+// The file server of the tests: serves its file for every path that ends with the file's name (else 404), "Range: bytes=a-" as 206, `chunk` bytes
+// every 40 ms (0: at once); its port in a file, a line per request in <port>.log; it ends when the file `stop` is there. The served file is read at
+// every request (a test can change it between two).
+class ModelServer {
+    public Process Proc
+    public string Folder = ""
+    public string File = ""
+    string portFile = ""
+    string stop = ""
+    public defined int Port = 0
+
+    construct(string folder, string file, defined int chunk) {
+        this.Folder = folder
+        this.File = file
+        this.portFile = IO.Path.Combine(folder, "port")
+        this.stop = IO.Path.Combine(folder, "stop")
+        var script = IO.Path.Combine(folder, "model_server.fire")
+        IO.File.WriteAllText(script, ModelServer.Source())
+        var options = new ProcessOptions()
+        options.Owned = true
+        options.RedirectOutput = true
+        options.MergeError = true
+        this.Proc = Process.Start(Spark.Services.Tools.Forge(), ["run", script, "--", file, this.portFile, this.stop, "" + chunk], options)
+        var waited = 0
+        while (!IO.File.Exists(this.portFile) && waited < 120000) {
+            Sleep(50)
+            waited = waited + 50
+        }
+        any p = IO.File.Exists(this.portFile) ? IO.File.ReadAllText(this.portFile).Trim().TryToInt() : undefined
+        if (p != undefined) { this.Port = p!int }
+    }
+
+    public string Mirror { get { return "http://127.0.0.1:" + this.Port + "/" } }
+    public string Requests() { return IO.File.Exists(this.portFile + ".log") ? IO.File.ReadAllText(this.portFile + ".log") : "" }
+
+    public undefined Close() {
+        IO.File.WriteAllText(this.stop, "")
+        var waited = 0
+        while (Process.IsAlive(this.Proc.Id) && waited < 10000) {
+            Sleep(50)
+            waited = waited + 50
+        }
+        try { this.Proc.Kill() } catch (Exception e) { }
+    }
+
+    static string Source() {
+        return "#import \"net\"\n#import \"filesystem\"\nvar args = Environment.Args\nstring file = args[0]\nstring portfile = args[1]\nstring stop = args[2]\n" +
+            "defined int chunk = args[3].TryToInt()!int\nvar name = IO.Path.GetFileName(file)\nvar listener = new Net.TcpListener(\"127.0.0.1\", 0, 8)\n" +
+            "IO.File.WriteAllText(portfile + \".tmp\", \"\" + listener.Port)\nIO.File.Move(portfile + \".tmp\", portfile)\nvar log = portfile + \".log\"\n" +
+            "while (!IO.File.Exists(stop)) {\n    var c = listener.TryAccept(100)\n    if (c == undefined) { continue }\n    try {\n        c.ReadTimeout = 5000\n" +
+            "        string head = \"\"\n        byte b[] = new byte[4096]\n        while (head.IndexOf(\"\\r\\n\\r\\n\") < 0) {\n            defined int n = c.Read(b, 0, b.length)\n" +
+            "            if (n <= 0) { break }\n            head = head + IO.Utf8.GetString(b, 0, n)\n        }\n        var lines = head.Split(\"\\r\\n\")\n" +
+            "        var parts = lines[0].Split(\" \")\n        string path = parts.length > 1 ? parts[1] : \"\"\n        defined int from = 0\n        bool ranged = false\n" +
+            "        foreach (l in lines) {\n            string line = l\n            if (line.ToLower().StartsWith(\"range: bytes=\")) {\n                var spec = line.Substring(13)\n" +
+            "                from = spec.Substring(0, spec.IndexOf(\"-\")).TryToInt()!int\n                ranged = true\n            }\n        }\n" +
+            "        IO.File.AppendAllText(log, lines[0] + (ranged ? \" range \" + from : \"\") + \"\\n\")\n" +
+            "        if (!path.EndsWith(\"/\" + name)) { c.WriteString(\"HTTP/1.1 404 Not Found\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n\") }\n" +
+            "        else {\n            var data = IO.File.ReadAllBytes(file)\n            defined int size = data.length\n            if (from > size) { from = size }\n" +
+            "            string h = \"HTTP/1.1 \" + (ranged ? \"206 Partial Content\" : \"200 OK\") + \"\\r\\nContent-Type: application/octet-stream\\r\\nContent-Length: \" + (size - from) + \"\\r\\nETag: \\\"m1\\\"\\r\\nAccept-Ranges: bytes\\r\\nConnection: close\\r\\n\"\n" +
+            "            if (ranged) { h = h + \"Content-Range: bytes \" + from + \"-\" + (size - 1) + \"/\" + size + \"\\r\\n\" }\n            c.WriteString(h + \"\\r\\n\")\n" +
+            "            defined int at = from\n            while (at < size && !IO.File.Exists(stop)) {\n                defined int n = chunk > 0 ? chunk : size - at\n" +
+            "                if (at + n > size) { n = size - at }\n                c.Write(data, at, n)\n                at = at + n\n                if (chunk > 0) { Sleep(40) }\n            }\n        }\n" +
+            "    } catch (Exception e) { }\n    c.Close()\n}\nlistener.Close()\n"
+    }
+}
+
+class ModelFixture {
+    public static defined int Size = 300000
+
+    // The bytes of the fake model (`seed` makes another file of the same size).
+    public static byte[] Bytes(defined int seed) {
+        byte data[] = new byte[ModelFixture.Size]
+        for (var i = 0; i < data.length; i = i + 1) { data[i] = (i * 7 + seed * 13 + i / 251) % 256 }
+        return data
+    }
+
+    public static string Sha(byte data[]) {
+        var h = new Hash.Sha256()
+        h.Update(data, 0, data.length)
+        return h.FinishHex().ToLower()
+    }
+
+    static string Entry(string id, string name, string file, string sha, string min) {
+        return "    all.Add(new AI.ModelInfo(\"" + id + "\", \"" + name + "\", \"A model of the tests.\",\n        \"tests/" + id + "-GGUF\", \"" + file + "\", " + ModelFixture.Size +
+               ", \"" + sha + "\",\n        \"Apache 2.0\", \"https://example.com/license\", " + min + ", " + min + "))\n"
+    }
+
+    // A folder of the test: the served file (the fake model), the catalog (fake-ok: its SHA-256; fake-bad: another one; fake-big: more memory than
+    // the forced machine has), the models (FIRE_MODELS), the connection files (FIRE_MCP_FOLDER: the download program goes there), no assistant
+    // program; the machine forced to 4 GB, 8 threads, SIMD. The folder.
+    public static string Prepare(string name) {
+        var folder = McpFixture.Folder("model-" + name)
+        var served = IO.Path.Combine(folder, "fake.gguf")
+        var data = ModelFixture.Bytes(1)
+        IO.File.WriteAllBytes(served, data)
+        var sha = ModelFixture.Sha(data)
+        var catalog = IO.Path.Combine(folder, "models.fire")
+        IO.File.WriteAllText(catalog, "class Models {\n" + ModelFixture.Entry("fake-ok", "Fake OK", "fake.gguf", sha, "1024") +
+            ModelFixture.Entry("fake-bad", "Fake Bad", "fake.gguf", "00" + sha.Substring(2), "1024") + ModelFixture.Entry("fake-big", "Fake Big", "big.gguf", sha, "65536") + "}\n")
+        Spark.Services.ModelCatalog.Source = catalog
+        Spark.Services.MachineInfo.Forced = new Spark.Services.MachineInfo(4096, 8, true)
+        var models = IO.Path.Combine(folder, "models")
+        IO.Directory.CreateDirectory(models)
+        Environment.Set("FIRE_MODELS", models)
+        Environment.Set("FIRE_ASSISTANT_SCRIPT", IO.Path.Combine(folder, "no-assistant.fire"))
+        Environment.Set("FIRE_ASSISTANT_ENGINE", "")
+        return folder
+    }
+
+    public static undefined Done() {
+        Spark.Services.ModelCatalog.Source = ""
+        Spark.Services.MachineInfo.Forced = undefined
+        foreach (v in ["FIRE_MODELS", "FIRE_MODELS_MIRROR", "FIRE_ASSISTANT_SCRIPT"]) { Environment.Set(v, "") }
+    }
+
+    // The window of the first start, on the page of the assistant: switched on, `model` chosen; the standard packages and the toolchain downloads
+    // left out (the preparation is only what the assistant needs).
+    public static SparkApp.FirstStartDialog Dialog(SparkApp.MainWindow w, string model) {
+        w.Begin(new string[0])
+        SparkApp.FirstStartDialog d = w.OpenDialog!SparkApp.FirstStartDialog
+        d.ShowPage(d.PageNames.IndexOf("assistant"))
+        d.AssistantOn.IsChecked = true
+        d.Model.Select(model)
+        d.Standard.IsChecked = false
+        d.Toolchains.Choice.Download = false
+        d.ShowPage(d.Pages.Count - 1)
+        return d
+    }
+
+    public static string Models() { return Environment.Get("FIRE_MODELS") }
+    public static string ModelFile() { return IO.Path.Combine(ModelFixture.Models(), "fake.gguf") }
+
+    public static string Log(SparkApp.FirstStartDialog d) { return "\n".Join(d.Run.Log) }
+
+    // Pumped until the step `key` runs and has at least `percent`.
+    public static bool Reached(SparkApp.MainWindow w, SparkApp.FirstStartDialog d, string key, defined int percent) {
+        var probe = new StepProbe(d, key, percent)
+        return w.Services.RunUntil(func () on probe => { return this.Holds() }, 120000)
+    }
+}
+
+class StepProbe {
+    SparkApp.FirstStartDialog d
+    string key = ""
+    defined int percent = 0
+
+    construct(SparkApp.FirstStartDialog d, string key, defined int percent) {
+        this.d = d
+        this.key = key
+        this.percent = percent
+    }
+
+    public bool Holds() {
+        this.d.Tick()
+        var s = this.d.Run.Current
+        return s != undefined && s.Key == this.key && s.State == "running" && s.Percent >= this.percent
+    }
+}
+
+class FirstStartModelTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "the catalog of ai.models on the page of the assistant: a row per model with size and license, the machine (forced: 3 GB) - what needs more memory cannot be chosen, the smallest is the one for this machine and chosen; a model that is there is marked and chosen first; with a catalog of the test the first fitting model; No model now"]
+    undefined FirstStartCatalog() {
+        var folder = McpFixture.Folder("model-catalog")
+        var models = IO.Path.Combine(folder, "models")
+        IO.Directory.CreateDirectory(models)
+        Environment.Set("FIRE_MODELS", models)
+        Spark.Services.MachineInfo.Forced = new Spark.Services.MachineInfo(3000, 8, true)
+        var w = Prep.Window("model-catalog", "dark", true)
+        w.Begin(new string[0])
+        SparkApp.FirstStartDialog d = w.OpenDialog!SparkApp.FirstStartDialog
+        var c = d.Model
+        // the package's catalog (the store of the forge of the test): four models and "No model now"
+        Testing.Assert.AreEqual(4, c.Catalog.Count)
+        Testing.Assert.AreEqual(5, c.Tiles.Count)
+        Testing.Assert.AreEqual("This machine: 2.9 GB memory, 8 threads, AVX2/NEON.", c.MachineLine.Text)
+        Testing.Assert.AreEqual("Qwen3.5 0.8B - 507 MB, Apache 2.0", c.Tiles[0].Text)
+        Testing.Assert.AreEqual("LFM3 1.7B - 1.0 GB, LFM Open License v1.0", c.Tiles[1].Text)
+        Testing.Assert.IsTrue(Prep.Has(c.Tiles[1].ToolTip, "huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-QAD-Q4_0.gguf"), c.Tiles[1].ToolTip)
+        // 3 GB: Qwen3.5 0.8B fits, LFM3 (4 GB) and Qwen3.5 2B (6 GB) do not; the smallest is the one for this machine
+        Testing.Assert.IsTrue(c.Tiles[0].Enabled)
+        Testing.Assert.IsFalse(c.Tiles[1].Enabled)
+        Testing.Assert.IsFalse(c.Tiles[2].Enabled)
+        Testing.Assert.IsTrue(c.Tiles[3].Enabled)
+        Testing.Assert.IsTrue(Prep.Has(c.Lines[1].Text, "needs 4 GB memory - too much for this machine"), c.Lines[1].Text)
+        Testing.Assert.IsTrue(Prep.Has(c.Lines[3].Text, "recommended for this machine"), c.Lines[3].Text)
+        Testing.Assert.IsTrue(Prep.Has(c.Lines[0].Text, "needs 2 GB memory, good with 4 GB"), c.Lines[0].Text)
+        Testing.Assert.AreEqual("qwen2.5-0.5b", c.SelectedId)
+        // what does not fit is not chosen; another one that fits, and none
+        c.Select("lfm3-1.7b")
+        Testing.Assert.AreEqual("qwen2.5-0.5b", c.SelectedId)
+        c.Tiles[0].Click()
+        Testing.Assert.AreEqual("qwen3.5-0.8b", c.SelectedId)
+        c.Tiles[4].Click()
+        Testing.Assert.AreEqual("", c.SelectedId)
+        Testing.Assert.IsTrue(c.Selected == undefined)
+        d.Press("cancel")
+        // a model that is there: marked, and chosen at first; a .part: how much of it came
+        IO.File.WriteAllText(IO.Path.Combine(models, "Qwen3.5-0.8B-Q4_0.gguf.part"), "12345")
+        Spark.Services.MachineInfo.Forced = new Spark.Services.MachineInfo(16384, 8, true)
+        var big = Prep.Window("model-catalog-2", "dark", true)
+        big.Begin(new string[0])
+        SparkApp.FirstStartDialog e = big.OpenDialog!SparkApp.FirstStartDialog
+        Testing.Assert.AreEqual("This machine: 16 GB memory, 8 threads, AVX2/NEON.", e.Model.MachineLine.Text)
+        Testing.Assert.AreEqual("qwen3.5-0.8b", e.Model.SelectedId)
+        Testing.Assert.IsTrue(Prep.Has(e.Model.Lines[0].Text, "recommended for this machine") && Prep.Has(e.Model.Lines[0].Text, "0 MB downloaded"), e.Model.Lines[0].Text)
+        Testing.Assert.IsTrue(Prep.Has(e.Model.Lines[1].Text, "stronger with tools"), e.Model.Lines[1].Text)
+        foreach (t in e.Model.Tiles) { Testing.Assert.IsTrue(t.Enabled) }
+        e.Press("cancel")
+        // the memory not known: every model can be chosen
+        Spark.Services.MachineInfo.Forced = new Spark.Services.MachineInfo(-1, 2, false)
+        var unknown = Prep.Window("model-catalog-3", "dark", true)
+        unknown.Begin(new string[0])
+        SparkApp.FirstStartDialog u = unknown.OpenDialog!SparkApp.FirstStartDialog
+        Testing.Assert.IsTrue(Prep.Has(u.Model.MachineLine.Text, "the memory is not known") && Prep.Has(u.Model.MachineLine.Text, "no AVX2/NEON"), u.Model.MachineLine.Text)
+        // (no SIMD and two threads: weak - the smallest)
+        Testing.Assert.AreEqual("qwen2.5-0.5b", u.Model.SelectedId)
+        u.Press("cancel")
+        // the catalog of the test: the first model fits and is chosen, the big one does not fit; assistant.json naming one chooses it
+        ModelFixture.Prepare("catalog")
+        var own = Prep.Window("model-catalog-4", "dark", true)
+        IO.File.WriteAllText(own.Settings.AssistantFile(), "{\n  \"model\": \"fake-bad\"\n}\n")
+        own.Begin(new string[0])
+        SparkApp.FirstStartDialog o = own.OpenDialog!SparkApp.FirstStartDialog
+        Testing.Assert.AreEqual(3, o.Model.Catalog.Count)
+        Testing.Assert.AreEqual("fake-bad", o.Model.SelectedId)
+        Testing.Assert.IsFalse(o.Model.Tiles[2].Enabled)
+        o.ShowPage(o.PageNames.IndexOf("assistant"))
+        o.AssistantOn.IsChecked = true
+        o.Model.Select("fake-ok")
+        Prep.Shot(own, o, "spark-first-models")
+        o.ShowPage(o.Pages.Count - 1)
+        Testing.Assert.AreEqual("Assistant: on - Sparky, Fake OK", (o.Summary.Children[3]!UI.Label).Text)
+        var plan = (o.Summary.Children[o.Summary.Children.Count - 1]!UI.Label).Text
+        Testing.Assert.IsTrue(Prep.Has(plan, "Download the model Fake OK (0 MB)"), plan)
+        o.Model.Select("")
+        o.ShowPage(o.Pages.Count - 1)
+        Testing.Assert.AreEqual("Assistant: on - Sparky, no model now", (o.Summary.Children[3]!UI.Label).Text)
+        o.Press("cancel")
+        ModelFixture.Done()
+    }
+
+    [Test "Finish downloads the chosen model from the server (FIRE_MODELS_MIRROR) as a step of the preparation: its progress, the SHA-256 checked, the file where the assistant looks (FIRE_MODELS), assistant.json names it, the dialog closes when it is through"]
+    undefined FirstStartDownload() {
+        var folder = ModelFixture.Prepare("download")
+        var server = new ModelServer(folder, IO.Path.Combine(folder, "fake.gguf"), 0)
+        Testing.Assert.IsTrue(server.Port > 0, "the server did not start")
+        Environment.Set("FIRE_MODELS_MIRROR", server.Mirror)
+        var w = Prep.Window("model-download", "dark", true)
+        var d = ModelFixture.Dialog(w, "fake-ok")
+        var plan = d.Plan()
+        Testing.Assert.AreEqual(1, plan.Count)
+        Testing.Assert.AreEqual("model:fake-ok", plan[0].Key)
+        d.Press("ok")
+        Testing.Assert.IsTrue(d.Run != undefined)
+        Testing.Assert.IsTrue(Prep.Until(w, d, "closed"), ModelFixture.Log(d))
+        Testing.Assert.IsTrue(d.Run.Succeeded)
+        var s = d.Run.Steps[0]
+        Testing.Assert.AreEqual("done", s.State)
+        Testing.Assert.AreEqual(100, s.Percent)
+        var log = ModelFixture.Log(d)
+        Testing.Assert.IsTrue(Prep.Has(log, "> Download the model Fake OK (0 MB)") && Prep.Has(log, "Downloading... 100% (0.3 MB of 0.3 MB") && Prep.Has(log, "Checking the SHA-256... 100%") &&
+                              Prep.Has(log, "SHA-256 " + ModelFixture.Sha(ModelFixture.Bytes(1)) + " - correct."), log)
+        Testing.Assert.IsTrue(Prep.Has(server.Requests(), "GET /tests/fake-ok-GGUF/resolve/main/fake.gguf HTTP/1.1"), server.Requests())
+        Testing.Assert.AreEqual(ModelFixture.Size, IO.File.Size(ModelFixture.ModelFile()))
+        Testing.Assert.IsFalse(IO.File.Exists(ModelFixture.ModelFile() + ".part"))
+        var json = IO.File.ReadAllText(w.Settings.AssistantFile())
+        Testing.Assert.IsTrue(Prep.Has(json, "\"model\": \"fake-ok\""), json)
+        // (the assistant switched on: started after the first start - there is no assistant program here)
+        Testing.Assert.IsTrue(w.Settings.Get("spark", "assistant", false))
+        w.Mcp.Stop()
+        // the next first start: the model is there, nothing to download
+        var again = Prep.Window("model-download-2", "dark", true)
+        var e = ModelFixture.Dialog(again, "fake-ok")
+        Testing.Assert.AreEqual(0, e.Plan().Count)
+        Testing.Assert.IsTrue(Prep.Has(e.Model.Lines[0].Text, "already there"), e.Model.Lines[0].Text)
+        e.Press("cancel")
+        server.Close()
+        ModelFixture.Done()
+    }
+
+    [Test "a download whose SHA-256 is not the catalog's: the step fails and says so, the file is removed, Retry and Continue anyway are offered; the right file on the server - Retry downloads it again and it is checked; a server that is not there: tried again (the part stays), then failed"]
+    undefined FirstStartWrongSha() {
+        var folder = ModelFixture.Prepare("sha")
+        var served = IO.Path.Combine(folder, "fake.gguf")
+        // the server has another file than the catalog says (the same size)
+        IO.File.WriteAllBytes(served, ModelFixture.Bytes(2))
+        var server = new ModelServer(folder, served, 0)
+        Environment.Set("FIRE_MODELS_MIRROR", server.Mirror)
+        var w = Prep.Window("model-sha", "dark", true)
+        var d = ModelFixture.Dialog(w, "fake-ok")
+        d.Press("ok")
+        Testing.Assert.IsTrue(Prep.Until(w, d, "waiting"), ModelFixture.Log(d))
+        var s = d.Run.Current
+        Testing.Assert.AreEqual("failed", s.State)
+        Testing.Assert.IsTrue(Prep.Has(s.Error, "The file is not the right one (its SHA-256 is " + ModelFixture.Sha(ModelFixture.Bytes(2)) + "); it was removed."), s.Error)
+        Testing.Assert.IsFalse(IO.File.Exists(ModelFixture.ModelFile()))
+        d.Tick()
+        Testing.Assert.IsTrue(d.Retry.Visible && d.SkipStep.Visible && !d.Stop.Visible)
+        Testing.Assert.IsTrue(d.Prepare.LogView.Visible)
+        // the right file now: Retry
+        IO.File.WriteAllBytes(served, ModelFixture.Bytes(1))
+        d.Press("retry")
+        Testing.Assert.IsTrue(Prep.Until(w, d, "closed"), ModelFixture.Log(d))
+        Testing.Assert.AreEqual("done", s.State)
+        Testing.Assert.AreEqual(ModelFixture.Size, IO.File.Size(ModelFixture.ModelFile()))
+        Testing.Assert.AreEqual(2, server.Requests().Split("GET ").length - 1)
+        w.Mcp.Stop()
+        server.Close()
+        // no server: four attempts (the part stays), then the step fails
+        IO.File.Delete(ModelFixture.ModelFile())
+        Environment.Set("FIRE_MODELS_MIRROR", "http://127.0.0.1:" + server.Port + "/")
+        var x = Prep.Window("model-sha-2", "dark", true)
+        var e = ModelFixture.Dialog(x, "fake-ok")
+        e.Press("ok")
+        Testing.Assert.IsTrue(Prep.Until(x, e, "waiting"), ModelFixture.Log(e))
+        var log = ModelFixture.Log(e)
+        Testing.Assert.IsTrue(Prep.Has(log, "again in a moment (attempt 4 of 4; the part stays)"), log)
+        Testing.Assert.AreEqual("failed", e.Run.Current.State)
+        // Continue anyway: the run ends with the failure, Continue closes
+        e.Press("skipStep")
+        e.Tick()
+        Testing.Assert.IsTrue(e.Run.Finished && !e.Run.Succeeded)
+        Testing.Assert.IsTrue(e.Proceed.Visible)
+        e.Press("done")
+        Testing.Assert.IsTrue(e.IsClosed)
+        x.Mcp.Stop()
+        ModelFixture.Done()
+    }
+
+    [Test "Cancel while the model downloads: the step is cancelled, what came stays in the .part; closing the window asks first (no: it stays and downloads, yes: cancelled); Retry goes on from the .part (Range) and the model is checked"]
+    undefined FirstStartCancelResume() {
+        var folder = ModelFixture.Prepare("cancel")
+        // slow: 4 KB every 40 ms (about 3 s for the file)
+        var server = new ModelServer(folder, IO.Path.Combine(folder, "fake.gguf"), 4096)
+        Environment.Set("FIRE_MODELS_MIRROR", server.Mirror)
+        var w = Prep.Window("model-cancel", "dark", true)
+        var d = ModelFixture.Dialog(w, "fake-ok")
+        d.Press("ok")
+        Testing.Assert.IsTrue(ModelFixture.Reached(w, d, "model:fake-ok", 10), ModelFixture.Log(d))
+        // the frame while it downloads: asked - no, it goes on
+        w.Answer = Dialogs.DialogResult.No
+        Testing.Assert.IsFalse(d.MayClose())
+        Testing.Assert.IsTrue(d.Run.Running)
+        w.Answer = Dialogs.DialogResult.Yes
+        Testing.Assert.IsTrue(d.MayClose())
+        Testing.Assert.IsTrue(Prep.Has(SparkShots.Join(w.Said), "prepare close keep,prepare close stop"), SparkShots.Join(w.Said))
+        w.Answer = undefined
+        // Cancel (Escape does the same)
+        d.Tick()
+        Testing.Assert.IsTrue(d.Stop.Visible)
+        d.Press("stop")
+        var s = d.Run.Steps[0]
+        Testing.Assert.AreEqual("cancelled", s.State)
+        Testing.Assert.IsTrue(d.Run.CanResume)
+        d.Tick()
+        Testing.Assert.IsTrue(d.Retry.Visible && d.Proceed.Visible)
+        Testing.Assert.IsFalse(d.IsClosed)
+        var part = ModelFixture.ModelFile() + ".part"
+        Testing.Assert.IsTrue(IO.File.Exists(part), ", ".Join(IO.Directory.GetFiles(ModelFixture.Models())) + " / " + ModelFixture.Log(d))
+        var had = IO.File.Size(part)
+        Testing.Assert.IsTrue(had > 0 && had < ModelFixture.Size, "" + had)
+        // Retry: on from the part
+        d.Press("retry")
+        Testing.Assert.IsTrue(d.Run.Running)
+        Testing.Assert.IsTrue(Prep.Until(w, d, "closed"), ModelFixture.Log(d))
+        Testing.Assert.AreEqual("done", s.State)
+        var log = ModelFixture.Log(d)
+        Testing.Assert.IsTrue(Prep.Has(log, "Continuing the download at") && Prep.Has(log, "- correct."), log)
+        Testing.Assert.IsTrue(Prep.Has(server.Requests(), " range "), server.Requests())
+        Testing.Assert.AreEqual(ModelFixture.Size, IO.File.Size(ModelFixture.ModelFile()))
+        w.Mcp.Stop()
+        server.Close()
+        ModelFixture.Done()
+    }
+
+    [Test "the assistant built for this machine as a step of the first start (a small program in its place, as AssistantService builds it): the binary and its key in assistant-native/; a program that does not compile - the step fails with forge's message, assistant.failed, Continue anyway (it runs in the virtual machine)"]
+    undefined FirstStartAssistantBuild() {
+        var folder = ModelFixture.Prepare("build")
+        var script = IO.Path.Combine(folder, "tiny_assistant.fire")
+        IO.File.WriteAllText(script, "print(\"tiny assistant\")\n")
+        Environment.Set("FIRE_ASSISTANT_SCRIPT", script)
+        var w = Prep.Window("model-build", "dark", true)
+        var look = SparkApp.AssistantNative.Look(w, script, Spark.Services.Tools.Forge(), SparkApp.AssistantNative.Folder())
+        if (!look.Toolchain) {
+            print("FirstStartModelTests.FirstStartAssistantBuild: no C toolchain on this machine - the native build is not tried")
+            ModelFixture.Done()
+            return
+        }
+        var d = ModelFixture.Dialog(w, "")
+        var plan = d.Plan()
+        Testing.Assert.AreEqual(1, plan.Count)
+        Testing.Assert.AreEqual("assistant", plan[0].Key)
+        Testing.Assert.AreEqual("Compile the assistant for this machine", plan[0].Title)
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on d => { this.Tick(); return this.IsClosed || this.Run.Waiting }, 300000), ModelFixture.Log(d))
+        Testing.Assert.IsTrue(d.Run.Succeeded, ModelFixture.Log(d))
+        var binary = SparkApp.AssistantNative.BinaryIn(SparkApp.AssistantNative.Folder())
+        Testing.Assert.IsTrue(IO.File.Exists(binary))
+        Testing.Assert.AreEqual(look.Key, IO.File.ReadAllText(IO.Path.Combine(SparkApp.AssistantNative.Folder(), "assistant.key")).Trim())
+        Testing.Assert.IsTrue(Prep.Has(w.output.Text, "The assistant was built as a native program (" + binary + ")."), w.output.Text)
+        // (the binary is current: the next first start has nothing to build)
+        var again = Prep.Window("model-build-2", "dark", true)
+        var e = ModelFixture.Dialog(again, "")
+        Testing.Assert.AreEqual(0, e.Plan().Count)
+        e.Press("cancel")
+        w.Assistant.SetOn(false)
+        // a program that does not compile
+        IO.File.WriteAllText(script, "print(\"tiny assistant\"\n")
+        var x = Prep.Window("model-build-3", "dark", true)
+        var f = ModelFixture.Dialog(x, "")
+        Testing.Assert.AreEqual(1, f.Plan().Count)
+        f.Press("ok")
+        Testing.Assert.IsTrue(x.Services.RunUntil(func () on f => { this.Tick(); return this.IsClosed || this.Run.Waiting }, 300000), ModelFixture.Log(f))
+        Testing.Assert.IsTrue(f.Run.Waiting)
+        var s = f.Run.Current
+        Testing.Assert.IsTrue(Prep.Has(s.Error, "forge could not compile the assistant: ") && Prep.Has(s.Error, "Continue anyway: it runs in the virtual machine (slower)."), s.Error)
+        Testing.Assert.IsTrue(f.Prepare.LogView.Visible)
+        var failed = SparkApp.AssistantNative.Look(x, script, Spark.Services.Tools.Forge(), SparkApp.AssistantNative.Folder())
+        Testing.Assert.IsTrue(failed.FailedBefore)
+        f.Press("skipStep")
+        f.Tick()
+        Testing.Assert.IsTrue(f.Proceed.Visible)
+        f.Press("done")
+        Testing.Assert.IsTrue(f.IsClosed)
+        x.Assistant.SetOn(false)
+        x.Mcp.Stop()
+        ModelFixture.Done()
+    }
+}

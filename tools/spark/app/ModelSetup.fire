@@ -19,6 +19,8 @@ namespace SparkApp {
         public static SetupStep Download(Spark.Services.ModelInfo m, string folder = "") {
             var s = new SetupStep("model:" + m.Id, I18n.Format("spark", "prepare.step.model", "name", m.Name, "size", m.SizeText()))
             s.Hooks = new ModelDownloadHooks(m, folder)
+            // (the VM writes its lines one by one into the pipe: the progress as it comes)
+            s.Variables["FIRE_STDOUT_LINES"] = "1"
             return s
         }
 
@@ -159,7 +161,7 @@ namespace SparkApp {
                 tile.FontSize = 14
                 tile.IconSize = 18
                 tile.Enabled = fits
-                tile.ToolTip = I18n.Format("spark", "first.assistant.row.tip", "description", info.Description, "license", info.License, "url", Spark.Services.ModelCatalog.UrlOf(info), "folder", Spark.Services.ModelCatalog.Folder())
+                tile.ToolTip = I18n.Format("spark", "first.assistant.row.tip", "description", info.Description, "license", info.License, "url", Spark.Services.ModelCatalog.UrlOf(info))
                 string id = info.Id
                 tile.OnClick = func () on this => { this.Select((taking id)) }
                 this.Add(tile)

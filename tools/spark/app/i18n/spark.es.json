@@ -805,7 +805,24 @@
       "model": "Modelo:",
       "fits": "El adecuado para esta máquina (Qwen3.5 0.8B, 507 MB; el más pequeño en una máquina débil)",
       "stronger": "Más fuerte con herramientas: LFM3 1.7B (1,05 GB, LFM Open License)",
-      "hint": "La LFM Open License es gratuita para empresas por debajo de 10 millones USD de ingresos al año. El modelo solo se descarga cuando el asistente lo pide y usted acepta; se comprueba con su SHA-256. La elección se guarda en assistant.json, que el asistente lee."
+      "hint": "La LFM Open License es gratuita para empresas por debajo de 10 millones USD de ingresos al año. El modelo solo se descarga cuando el asistente lo pide y usted acepta; se comprueba con su SHA-256. La elección se guarda en assistant.json, que el asistente lee.",
+      "machine": "Este equipo: {memory} de memoria, {cores} hilos{simd}.",
+      "machineUnknown": "Este equipo: la memoria es desconocida - se ofrecen todos los modelos; {cores} hilos{simd}.",
+      "machine.tip": "El modelo calcula en el procesador: cuentan la memoria del equipo (no la de la tarjeta gráfica), sus hilos y AVX2/NEON. Un modelo que necesita más memoria de la que hay no se puede elegir.",
+      "simd": ", AVX2/NEON",
+      "noSimd": ", sin AVX2/NEON (el modelo calcula unas tres veces más lento)",
+      "noCatalog": "No se encontró el catálogo de modelos (el paquete ai.models): el asistente ofrece un modelo cuando se le llama.",
+      "row": "{name} - {size}, {license}",
+      "row.tip": "{description} Licencia: {license} ({url}). Finalizar lo descarga y comprueba su SHA-256.",
+      "recommended": "recomendado para este equipo",
+      "strongerMark": "más fuerte con herramientas",
+      "installed": "ya está",
+      "partial": "{size} descargados - la descarga continúa desde ahí",
+      "needs": "necesita {min} de memoria, bien con {good}",
+      "tooBig": "necesita {memory} de memoria - demasiado para este equipo",
+      "none": "Ningún modelo ahora",
+      "none.tip": "Ahora no se descarga nada: el asistente ofrece un modelo cuando se le llama (Ctrl+^).",
+      "hintCatalog": "Finalizar descarga el modelo elegido (comprobado por su SHA-256; una descarga interrumpida continúa donde se detuvo) y compila el asistente para este equipo. La elección se guarda en assistant.json; Ayuda > Asistente de configuración vuelve a mostrar esta página."
     },
     "standard": "Preparar spark para esta máquina ahora: los paquetes estándar, sus bibliotecas nativas y las extensiones que compilar (recomendado; si no, se hace cuando se necesiten por primera vez)",
     "summary": {
@@ -819,7 +836,8 @@
       "fits": "el modelo para esta máquina",
       "stronger": "LFM3 1.7B",
       "fileTypesOn": "Tipos de archivo abiertos con spark: {types}",
-      "fileTypesOff": "Tipos de archivo: se quedan como están"
+      "fileTypesOff": "Tipos de archivo: se quedan como están",
+      "noModel": "ningún modelo ahora"
     },
     "filetypes": {
       "intro": "spark puede abrir los archivos de fire con un doble clic y mostrar sus iconos en el Explorador: scripts (.fire, .script), interfaces (.fxml), soluciones y proyectos, circuitos, lienzos, modelos de bloques y de malla; para Markdown (.md) spark solo aparece en «Abrir con». Un tipo que otro programa ya abre se queda con él. Se registra solo para usted (sin derechos de administrador) y se puede deshacer en Herramientas > Opciones.",
@@ -1165,7 +1183,9 @@
       "standard": "Instalar los paquetes estándar",
       "libraries": "Bibliotecas nativas de los paquetes para esta máquina",
       "headers": "Cabeceras precompiladas del runtime para compilaciones nativas",
-      "plugin": "Compilar la extensión {name}"
+      "plugin": "Compilar la extensión {name}",
+      "model": "Descargar el modelo {name} ({size})",
+      "assistant": "Compilar el asistente para este equipo"
     },
     "noExtension": "La extensión {name} no está (o está desactivada).",
     "upToDate": "Ya compilada.",
@@ -1193,7 +1213,11 @@
     "cancel": "Cancelar",
     "continue": "Continuar",
     "skipStep": "Continuar de todos modos",
-    "retry": "Reintentar"
+    "retry": "Reintentar",
+    "assistantFailed": "forge no pudo compilar el asistente: {reason} - Continuar de todos modos: se ejecuta en la máquina virtual (más lento).",
+    "resumed": "De nuevo desde el paso cancelado.",
+    "close.title": "¿Detener la preparación?",
+    "close.text": "{step} sigue en marcha. ¿Detenerlo y cerrar? Una descarga continúa la próxima vez donde se detuvo (Ayuda > Asistente de configuración, o cuando el asistente lo pida)."
   },
   "setup": {
     "running": "forge {what} ...",
