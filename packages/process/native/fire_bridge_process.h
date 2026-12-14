@@ -236,7 +236,7 @@ static int64_t fire_proc_start(const char* file, char** args, uint32_t argc, con
     uint32_t i;
     FireProc* p;
     int k;
-    if (!ignored) { signal(SIGPIPE, SIG_IGN); ignored = 1; }   /* (writing to a process that closed its input is an error, not the end of this program) */
+    if (!ignored) { signal(SIGPIPE, SIG_IGN); ignored = 1; }   /* (writing to a process that closed its input is an error, not the end of this program - a fire program ignores it from its start, fire_guardInit; this is for a host that embeds the library) */
     argv = (char**)calloc((size_t)argc + 2, sizeof(char*));
     if (argv == NULL) return fire_proc_fail(FIRE_PROC_OTHER, "Out of memory.");
     argv[0] = (char*)file;
@@ -270,6 +270,7 @@ static int64_t fire_proc_start(const char* file, char** args, uint32_t argc, con
         /* the child: only what is safe after fork, then exec (dup2 gives fds without FD_CLOEXEC) */
         int report[2];
         ssize_t written;
+        signal(SIGPIPE, SIG_DFL);   /* (back to the default: a fire program ignores SIGPIPE, `head` or `git` started from it end on it as usual) */
         if (fds[0] >= 0) dup2(fds[0], 0);
         if (fds[3] >= 0) dup2(fds[3], 1);
         if (flags & FIRE_PROC_MERGE_ERROR) { if (fds[3] >= 0) dup2(fds[3], 2); }
