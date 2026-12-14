@@ -217,11 +217,18 @@ static int32_t vmHostStdRead(int32_t stream, uint8_t* buffer, int32_t count) {
     { ssize_t n = read(0, buffer, (size_t)count); return n < 0 ? -1 : (int32_t)n; }
 #endif
 }
+#include <errno.h>
+/* (stdout or stderr whose reader is gone - EPIPE, SIGPIPE is ignored, DECISIONS 14.12.2026 (6) -: the text is dropped, the program goes on as with print) */
 static int32_t vmHostStdWrite(int32_t stream, const uint8_t* buffer, int32_t count) {
     FILE* f = stream == 1 ? stdout : stream == 2 ? stderr : NULL;
     if (!f || count < 0) return -1;
     if (f == stderr) fflush(stdout);   /* (what the program printed comes first) */
-    if (count > 0 && fwrite(buffer, 1, (size_t)count, f) != (size_t)count) return -1;
+    if (count > 0 && fwrite(buffer, 1, (size_t)count, f) != (size_t)count) {
+#ifdef EPIPE
+        if (errno == EPIPE) { clearerr(f); return count; }
+#endif
+        return -1;
+    }
     return count;
 }
 static int32_t vmHostStdFlush(int32_t stream) {
