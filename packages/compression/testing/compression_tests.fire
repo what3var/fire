@@ -29,6 +29,48 @@ class CompressionTests {
         Testing.Assert.IsTrue(Compression.Deflate.Compress(new byte[100000], 9).length < 200)
     }
 
+    static int x = 0
+    // the generator of C's rand(): the same numbers everywhere
+    static defined int Next() {
+        CompressionTests.x = (CompressionTests.x * 1103515245 + 12345) & 0xFFFFFFFF
+        return (CompressionTests.x >> 16) & 0x7FFF
+    }
+
+    // Random bytes with many short copies from 17 to 24 bytes back (as in machine code): the literals get codes of 8 to 10 bits and a few lengths and
+    // distances very short or very long ones - the code of the code lengths of the block came out deeper than its 7 bits by more than one level. Brought
+    // down to 7 bits it stayed oversubscribed, and the block could not be read back (a package with a program in its templates was "not a package file").
+    static byte[] Skewed(defined int n, defined int seed) {
+        var b = new byte[n]
+        CompressionTests.x = seed
+        defined int i = 0
+        while (i < n) {
+            defined int r = CompressionTests.Next()
+            if (i > 300 && r % 2 == 0) {
+                defined int length = 3
+                if (CompressionTests.Next() % 16 == 0) { length += CompressionTests.Next() % 30 } else { length += CompressionTests.Next() % 2 }
+                defined int back = 17 + CompressionTests.Next() % 8
+                if (CompressionTests.Next() % 8 == 0) { back = 1 + CompressionTests.Next() % 3000 }
+                if (back > i) { back = i }
+                for (var k = 0; k < length && i < n; k++) {
+                    b[i] = b[i - back]
+                    i++
+                }
+            } else {
+                b[i] = CompressionTests.Next() & 255
+                i++
+            }
+        }
+        return b
+    }
+
+    [Test "A block whose code of the code lengths had to be brought down to 7 bits by more than one level is read back"]
+    undefined DeepCodeLengths() {
+        var data = CompressionTests.Skewed(4096, 30)
+        Testing.Assert.IsTrue(CompressionTests.Same(data, Compression.Deflate.Decompress(Compression.Deflate.Compress(data))))
+        data = CompressionTests.Skewed(8192, 16)
+        Testing.Assert.IsTrue(CompressionTests.Same(data, Compression.ZLib.Decompress(Compression.ZLib.Compress(data))))
+    }
+
     [Test "Known bytes: gzip of other programs, zlib of \"hello\""]
     undefined Known() {
         // zlib.compress(b"hello") of Python

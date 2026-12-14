@@ -147,6 +147,7 @@
     "tools.toolchains": "_Toolchain Settings...",
     "tools.options": "_Options...",
     "tools.assistant": "_Assistant",
+    "tools.assistant.tip": "A small helper with a local AI model - tips, answers about fire, errors explained (docs/ai/assistant.md); off unless you switch it on, Ctrl+^ pokes it.",
     "tools.mcp": "_MCP Server (for AI Tools)",
     "tools.mcp.tip": "Offers the editor to AI tools on this computer over MCP: documents, errors, Check, Run (docs/tools/spark-mcp.md).",
     "tools.language": "_Language",
@@ -513,7 +514,10 @@
     "mcpPort": "Port of the MCP server (0: a free one at every start)",
     "mcpPort.tip": "The port on 127.0.0.1 the MCP server listens on; 0 takes a free one, a fixed one fails when another program has it.",
     "mcpHint": "The server listens on 127.0.0.1 only; the URL and the token are in spark-mcp.json in the folder fire of the application data (docs/tools/spark-mcp.md).",
-    "mcpPortBad": "The port of the MCP server is a number from 0 to 65535."
+    "mcpPortBad": "The port of the MCP server is a number from 0 to 65535.",
+    "assistant": "The assistant: a small helper with a local AI model (tips, answers about fire, errors explained)",
+    "assistant.tip": "Starts the assistant now and with spark (Tools > Assistant switches it too); while it is on, the MCP server runs - the assistant talks to spark over it.",
+    "assistantHint": "Its character and model are chosen in ? > Setup Wizard (assistant.json); a model is downloaded only when the assistant asks and you agree."
   },
   "explorer": {
     "solution": "Solution '{name}' ({count} project(s))",
@@ -1812,5 +1816,26 @@
     "terminal.connected": "connected",
     "terminal.disconnected": "not connected",
     "terminal.notSent": "! not sent: the device is not connected"
+  },
+  "assistant": {
+    "off": "The assistant is off.",
+    "offPoke": "The assistant is off (Tools > Assistant).",
+    "shared": "The assistant runs already - it works with this spark too (Ctrl+^ calls it here).",
+    "missing": "The assistant is not installed with this spark (Assistant/assistant.fire, forge).",
+    "starting": "The assistant starts...",
+    "startingNative": "The assistant starts (native)...",
+    "building": "Building the assistant as a native program - it starts when the build is done.",
+    "built": "The assistant was built as a native program ({file}).",
+    "builtStarted": "The assistant is built as a native program and started.",
+    "builtLater": "The assistant is built as a native program - it runs natively from its next start.",
+    "buildFailed": "The assistant could not be built natively - it runs in the virtual machine (see the Output).",
+    "buildFailedOutput": "The assistant could not be built as a native program - it runs in the virtual machine:",
+    "vmFailedBefore": "The assistant runs in the virtual machine: its native build failed before - it is tried again when spark or its packages change ({folder}).",
+    "vmNoToolchain": "The assistant runs in the virtual machine: there is no C toolchain for its native build (Tools > Toolchain Settings).",
+    "vmError": "The assistant runs in the virtual machine: its native build could not be checked ({reason}).",
+    "ended": "The assistant ended: {line} (see the Output)",
+    "endedOutput": "The assistant ended (exit code {code}):",
+    "failed": "The assistant could not start: {reason}",
+    "nativeFailed": "The native assistant could not start ({reason}) - it runs in the virtual machine."
   }
 }

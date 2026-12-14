@@ -1,0 +1,22 @@
+#import "filesystem"
+
+// What the tests of spark (tools/spark/app/testing/assistant_tests.fire) see of the assistant that spark starts - never set otherwise:
+//
+//   FIRE_ASSISTANT_TRACE=<file>     a line for each thing that happens between the assistant and the sparks: "spark <id>" (connected), "event <name> <id>"
+//                                   (poke, closing, build, ...), "gone <id>", "answer <text>", "quit".
+//   FIRE_ASSISTANT_FAKE_MODEL=1     a stand-in for the model: none is loaded (and none offered); a poke asks it at once what is open in spark, and it answers
+//                                   with what spark's tool spark_state says (through MCP) - the way of a question to spark and back, without a model.
+namespace Assistant {
+    class Probe {
+        public static bool FakeModel() {
+            var v = Environment.Get("FIRE_ASSISTANT_FAKE_MODEL")
+            return v != undefined && v != "" && v != "0"
+        }
+
+        public static undefined Trace(string line) {
+            var file = Environment.Get("FIRE_ASSISTANT_TRACE")
+            if (file == undefined || file == "") { return }
+            try { IO.File.AppendAllText(file, line.Replace("\n", " ") + "\n") } catch (Exception e) { }
+        }
+    }
+}

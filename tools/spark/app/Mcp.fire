@@ -193,15 +193,26 @@ namespace SparkApp {
             this.Token = ""
         }
 
-        // The setting (spark.mcpServer) and the server agree: started or stopped; `restart`: a running one starts anew (another port).
+        // The settings and the server agree: it runs while spark.mcpServer or the assistant (spark.assistant: it talks to spark over this server,
+        // Assistant.fire) is on, else it is stopped; `restart`: a running one starts anew (another port).
         public undefined Apply(bool restart = false) {
-            var want = this.bench.Settings.Get("spark", "mcpServer", false) == true
+            var want = this.bench.Settings.Get("spark", "mcpServer", false) == true || this.bench.Settings.Get("spark", "assistant", false) == true
             if (restart && this.IsRunning) { this.Stop() }
             if (want && !this.IsRunning) { this.Start() }
             if (!want && this.IsRunning) {
                 this.Stop()
                 this.bench.Status(I18n.Text("spark", "mcp.stopped"))
             }
+        }
+
+        // An event for the clients now (a notifications/message with `json` as its data, logger "spark" - the assistant's poke and closing): sent
+        // at once, not at the next cycle. Nothing while the server is off.
+        public undefined Notify(string json) {
+            if (this.host == undefined) { return }
+            try {
+                this.server.LogJson("info", json, "spark")
+                this.host.Pump()
+            } catch (Exception e) { }
         }
 
         // ---- the cycle ----

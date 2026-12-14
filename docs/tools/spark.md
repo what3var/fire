@@ -430,6 +430,18 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   spark (`spark-mcp.json` in the folder `fire` of the application data, the URL on `127.0.0.1` and a token), so AI tools and the assistant work with either. The row is kept
   (`spark.mcpServer`: the server starts with spark); *Tools > Options > AI Tools* sets it and the port (`spark.mcpPort`, 0: a free one). The server never blocks the window: it is
   `Mcp.HttpHost`, a job the window pumps like the others, and `check` answers when the build has ended. The status bar says where it listens or why it could not start.
+- **Tools > Assistant** switches the **assistant** on and off ([assistant](../ai/assistant.md), the C# spark's *Tools > Assistant*): the program `Assistant/assistant.fire`
+  next to spark (the package `assistant`; a checkout: `src/fire.Editor/Assistant/assistant.fire`) as a process of its own that talks to spark over the MCP server - which runs
+  while the assistant is on, whatever *MCP Server* says. The row is kept (`spark.assistant`: it starts with spark; also *Tools > Options > AI Tools* and the page of the
+  assistant of the first start, which writes the character and the model into `assistant.json`). Where a C compiler is found spark builds it natively first (`forge build
+  --engine native` into `assistant-native/` beside its settings, a job of spark at the side; GCC with `-O0 -w`, else Clang or MSVC) and starts the binary when the build is
+  done; from then on the binary starts at once, built again only when the script, the packages it uses or forge changed (the key in `assistant.key`). Without a compiler,
+  or when the build failed (remembered for its key in `assistant.failed`; the Output shows forge's messages), it runs with `forge run` in the VM; `FIRE_ASSISTANT_ENGINE=vm`
+  keeps it there. **One assistant for all sparks**: the spark that starts it writes its id into `assistant.pid`; another spark finds it running and starts none (the
+  assistant finds every spark by its connection file). It is not an owned process of that spark (it would end with it): it ends by itself when the last spark has gone
+  (its "closing", its file removed, or it no longer answers), and a spark that closes ends the process it started only when no other spark is open. **Ctrl+^** (the key
+  left of 1: `^`, `` ` `` or `²`) pokes it: the MCP event `{"event": "poke"}` - it opens its question line for this spark; when it is off the status bar says how to switch
+  it on.
 - **Git > Clone Repository...**: a dialog with the address of the repository and the folder that gets it (the last choice, else the home folder); the clone goes into a folder of its own in it (named after the
   address), a target that is not empty is refused. It runs the `git` of the system (`git clone --progress`, no prompts: only what git finds itself - credential helper, SSH agent) as a job that the window pumps
   (`Spark.Services.GitClone`); then the Explorer opens the first `.firesln`, else the first `.fireproj`, else the folder. Progress and a failure show in the status bar and in the Output panel.

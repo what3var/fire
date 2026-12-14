@@ -1,0 +1,328 @@
+// The assistant of spark (Assistant.fire, docs/ai/assistant.md): Tools > Assistant and the box of Options > AI Tools start the real assistant
+// (src/fire.Editor/Assistant/assistant.fire, the package assistant) as a process of its own - in the VM (FIRE_ASSISTANT_ENGINE=vm: no native build in
+// the tests), with the stand-in for the model of packages/assistant (FIRE_ASSISTANT_FAKE_MODEL: it answers a poke with spark's tool spark_state) and its
+// trace (FIRE_ASSISTANT_TRACE) - against the MCP server of the window (McpService): it connects, Ctrl+^ pokes it and it asks spark back, "closing" lets
+// the spark go; one assistant for several sparks (assistant.pid; a second spark of its own process, a small MCP server, stands for another spark), and it
+// ends with the last spark. Headless; the connection files, the assistant's settings and models in folders of the tests (never the user's).
+#import "testing"
+#import "filesystem"
+#import "process"
+#import "mcp"
+
+class AssistantFixture {
+    // The environment of the assistant for a test: the connection files (FIRE_MCP_FOLDER), the assistant's settings and sessions (XDG_CONFIG_HOME,
+    // APPDATA on Windows), no model (FIRE_MODELS: an empty folder), the stand-in for the model, the trace, the VM, the script of the checkout. The
+    // trace file.
+    public static string Prepare(string name) {
+        var folder = McpFixture.Folder("assistant-" + name)
+        var config = IO.Path.Combine(folder, "config")
+        IO.Directory.CreateDirectory(config)
+        Environment.Set("XDG_CONFIG_HOME", config)
+        if (Environment.Platform == "windows") { Environment.Set("APPDATA", config) }
+        var models = IO.Path.Combine(folder, "models")
+        IO.Directory.CreateDirectory(models)
+        Environment.Set("FIRE_MODELS", models)
+        Environment.Set("FIRE_ASSISTANT_ENGINE", "vm")
+        Environment.Set("FIRE_ASSISTANT_FAKE_MODEL", "1")
+        var trace = IO.Path.Combine(folder, "trace.txt")
+        Environment.Set("FIRE_ASSISTANT_TRACE", trace)
+        Environment.Set("FIRE_ASSISTANT_SCRIPT", AssistantFixture.Script())
+        return trace
+    }
+
+    // The variables of the assistant set back (the other tests of the run start none).
+    public static undefined Done() {
+        foreach (v in ["FIRE_ASSISTANT_ENGINE", "FIRE_ASSISTANT_FAKE_MODEL", "FIRE_ASSISTANT_TRACE", "FIRE_ASSISTANT_SCRIPT", "XDG_CONFIG_HOME"]) { Environment.Set(v, "") }
+    }
+
+    // src/fire.Editor/Assistant/assistant.fire of the checkout the tests run in (forge test runs in the folder of the repository).
+    public static string Script() {
+        var dir = IO.Directory.GetCurrentDirectory()
+        for (var up = 0; up < 6; up = up + 1) {
+            var f = IO.Path.Combine(IO.Path.Combine(dir, "src"), "fire.Editor", "Assistant", "assistant.fire")
+            if (IO.File.Exists(f)) { return f }
+            dir = IO.Path.GetDirectoryName(dir)
+        }
+        return ""
+    }
+
+    // the connection files in a folder (0: none, or no folder)
+    public static defined int Count(string dir) { return IO.Directory.Exists(dir) ? IO.Directory.GetFiles(dir, "*.json").Count : 0 }
+
+    public static string Trace(string file) { return IO.File.Exists(file) ? IO.File.ReadAllText(file) : "" }
+
+    // The window pumped (its dispatcher: the MCP server, the assistant's process) until the trace has the line `line` (its start) - false after `ms`.
+    public static bool WaitFor(SparkApp.MainWindow w, string trace, string line, int ms = 240000) {
+        return w.Services.RunUntil(func () => { return AssistantFixture.HasLine(AssistantFixture.Trace((taking trace)), (taking line)) }, ms)
+    }
+
+    public static bool HasLine(string text, string line) {
+        foreach (l in text.Split("\n")) { if (l.StartsWith(line)) { return true } }
+        return false
+    }
+
+    // The pid of assistant.pid (undefined: none).
+    public static int Pid() {
+        var file = SparkApp.AssistantService.PidFile()
+        if (!IO.File.Exists(file)) { return undefined }
+        any pid = IO.File.ReadAllText(file).Trim().TryToInt()
+        return pid == undefined ? undefined : pid!int
+    }
+
+    // Waits (pumping the window) until the process `pid` has ended.
+    public static bool Ended(SparkApp.MainWindow w, int pid, int ms = 60000) {
+        return w.Services.RunUntil(func () => { return !Process.IsAlive((taking pid)) }, ms)
+    }
+
+    // Another spark of its own process: a small MCP server (the package mcp) with its connection file in spark-mcp/, as a spark writes it - it ends
+    // when the file `stop` is there (and removes its connection file, as a spark that closes).
+    public static Process OtherSpark(string folder, string stop) {
+        var script = IO.Path.Combine(folder, "other_spark.fire")
+        IO.File.WriteAllText(script, "#import \"mcp\"\n#import \"filesystem\"\n#import \"process\"\n" +
+            "var s = new Mcp.Server(\"spark\", \"1.0\")\nvar host = new Mcp.HttpHost(s, \"127.0.0.1\", 0)\nvar token = Mcp.HttpHost.NewToken()\nhost.Token = token\n" +
+            "var dir = IO.Path.Combine(Environment.Get(\"FIRE_MCP_FOLDER\"), \"spark-mcp\")\nif (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }\n" +
+            "var file = IO.Path.Combine(dir, \"\" + Process.CurrentId + \".json\")\n" +
+            "IO.File.WriteAllText(file, \"{\\\"url\\\":\\\"\" + host.Url + \"\\\",\\\"token\\\":\\\"\" + token + \"\\\",\\\"pid\\\":\" + Process.CurrentId + \",\\\"server\\\":\\\"spark\\\",\\\"project\\\":\\\"other\\\",\\\"folder\\\":\\\"\\\"}\")\n" +
+            "var end = DateTime.UtcNow.Ticks + 300 * 10000000\n" +
+            "while (DateTime.UtcNow.Ticks < end && !IO.File.Exists(" + "\"" + stop.Replace("\\", "/") + "\"" + ")) {\n    if (!host.Pump()) { Sleep(5) }\n}\n" +
+            "IO.File.Delete(file)\nhost.Close()\n")
+        var options = new ProcessOptions()
+        options.Owned = true
+        options.RedirectOutput = true
+        options.MergeError = true
+        return Process.Start(Spark.Services.Tools.Forge(), ["run", script], options)
+    }
+}
+
+class AssistantTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "Tools > Assistant: the setting and the MCP server go on, the assistant starts as a process of its own (assistant.pid) and connects to this spark; Ctrl+^ pokes it - the stand-in for the model asks spark's spark_state back over MCP; off again: it hears closing, lets the spark go and ends, the pid file and the server are gone; Ctrl+^ then says how to switch it on"]
+    undefined MenuStartsPokesStops() {
+        var trace = AssistantFixture.Prepare("menu")
+        var sln = Fixture.Solution("assistant")
+        var w = Fixture.Opened("assistant-menu", sln)
+        var me = "" + Process.CurrentId
+        Testing.Assert.IsFalse(w.Assistant.IsRunning)
+        Testing.Assert.IsFalse(w.menuAssistant.IsChecked)
+        Testing.Assert.IsFalse(w.Mcp.IsRunning)
+        // the menu row switches it on (and the setting: at the next start too)
+        w.menuAssistant.IsChecked = true
+        w.ToggleAssistant(w)
+        Testing.Assert.AreEqual(true, w.Settings.Get("spark", "assistant", false))
+        Testing.Assert.IsTrue(w.Mcp.IsRunning, w.Mcp.Error)
+        Testing.Assert.AreEqual(false, w.Settings.Get("spark", "mcpServer", false))
+        Testing.Assert.IsTrue(w.Assistant.IsRunning, w.statusText.Text)
+        Testing.Assert.IsFalse(w.Assistant.Native)
+        Testing.Assert.AreEqual("The assistant starts...", w.statusText.Text)
+        int pid = w.Assistant.ProcessId
+        Testing.Assert.AreEqual(pid, AssistantFixture.Pid())
+        // it connects to this spark (its connection file in spark-mcp/)
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "spark " + me), AssistantFixture.Trace(trace))
+        // a second start does nothing (it runs)
+        w.Assistant.Start()
+        Testing.Assert.AreEqual(pid, w.Assistant.ProcessId)
+        // Ctrl+^ (the key left of 1: '^' here): the poke reaches the assistant, which asks spark what is open
+        SparkShots.Key(w.UIRoot, 94, 0x40)
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "event poke " + me), AssistantFixture.Trace(trace))
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "answer "), AssistantFixture.Trace(trace))
+        var text = AssistantFixture.Trace(trace)
+        Testing.Assert.IsTrue(Fixture.Has(text, "S.firesln") && Fixture.Has(text, "\"solutionName\""), text)
+        // '`' (an English keyboard) pokes it too
+        SparkShots.Key(w.UIRoot, 96, 0x40)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () => { return AssistantFixture.Trace((taking trace)).Split("event poke").length > 2 }, 60000), AssistantFixture.Trace(trace))
+        // off: the assistant hears that this spark goes; it was the last one - the assistant ends, the pid file goes, the server stops
+        w.menuAssistant.IsChecked = false
+        w.ToggleAssistant(w)
+        Testing.Assert.AreEqual(false, w.Settings.Get("spark", "assistant", false))
+        Testing.Assert.IsFalse(w.Assistant.IsRunning)
+        Testing.Assert.IsFalse(w.Mcp.IsRunning)
+        Testing.Assert.AreEqual("The assistant is off.", w.statusText.Text)
+        Testing.Assert.IsTrue(AssistantFixture.HasLine(AssistantFixture.Trace(trace), "event closing " + me), AssistantFixture.Trace(trace))
+        Testing.Assert.IsTrue(AssistantFixture.Ended(w, pid), "the assistant still runs")
+        Testing.Assert.IsTrue(AssistantFixture.HasLine(AssistantFixture.Trace(trace), "quit"), AssistantFixture.Trace(trace))
+        Testing.Assert.IsTrue(AssistantFixture.Pid() == undefined, "assistant.pid")
+        // Ctrl+^ while it is off
+        SparkShots.Key(w.UIRoot, 94, 0x40)
+        Testing.Assert.AreEqual("The assistant is off (Tools > Assistant).", w.statusText.Text)
+        AssistantFixture.Done()
+    }
+
+    [Test "one assistant for all sparks: a second spark finds the one in assistant.pid running and starts none; the spark that started it closes while another spark is open - the assistant lets it go and stays (the other spark still has it); that last spark closes - the assistant ends by itself"]
+    undefined OneForAllSparks() {
+        var trace = AssistantFixture.Prepare("two")
+        var folder = Environment.Get("FIRE_MCP_FOLDER")
+        var stop = IO.Path.Combine(folder, "stop-other")
+        // another spark (its own process) is open
+        var other = AssistantFixture.OtherSpark(folder, stop)
+        var instances = IO.Path.Combine(folder, "spark-mcp")
+        var w = SparkShots.Make("assistant-two")
+        w.Begin(new string[0])
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () => { return AssistantFixture.Count((taking instances)) > 0 }, 240000), "the other spark")
+        string otherId = IO.Path.GetFileNameWithoutExtension("" + IO.Directory.GetFiles(instances, "*.json")[0])
+        var me = "" + Process.CurrentId
+        w.menuAssistant.IsChecked = true
+        w.ToggleAssistant(w)
+        int pid = w.Assistant.ProcessId
+        Testing.Assert.IsTrue(pid != undefined, w.statusText.Text)
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "spark " + me), AssistantFixture.Trace(trace))
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "spark " + otherId), AssistantFixture.Trace(trace))
+        // a second spark (its own settings): the assistant runs already - none is started, the status bar says that it works with this spark too
+        var second = SparkShots.Make("assistant-two-b")
+        second.Assistant.Start()
+        Testing.Assert.IsFalse(second.Assistant.IsRunning)
+        Testing.Assert.IsTrue(Fixture.Has(second.statusText.Text, "runs already"), second.statusText.Text)
+        Testing.Assert.IsTrue(SparkApp.AssistantService.OtherAssistantRuns())
+        Testing.Assert.IsFalse(SparkApp.AssistantService.OtherAssistantRuns(pid))
+        // the spark that started it closes: the other one is open - the assistant lets this one go and stays
+        Testing.Assert.IsTrue(SparkApp.AssistantService.OtherSparksOpen())
+        w.CloseRequested(w)
+        Testing.Assert.IsTrue(w.Closed)
+        Testing.Assert.IsFalse(w.Assistant.IsRunning)
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "gone " + me), AssistantFixture.Trace(trace))
+        Testing.Assert.IsTrue(AssistantFixture.HasLine(AssistantFixture.Trace(trace), "event closing " + me), AssistantFixture.Trace(trace))
+        Testing.Assert.IsFalse(w.Services.RunUntil(func () => { return !Process.IsAlive((taking pid)) }, 5000), "the assistant ended with the first spark")
+        Testing.Assert.IsFalse(AssistantFixture.HasLine(AssistantFixture.Trace(trace), "quit"), AssistantFixture.Trace(trace))
+        Testing.Assert.AreEqual(pid, AssistantFixture.Pid())
+        // the last spark closes: the assistant ends by itself
+        IO.File.WriteAllText(stop, "")
+        Testing.Assert.IsTrue(AssistantFixture.Ended(second, pid, 120000), AssistantFixture.Trace(trace))
+        Testing.Assert.IsTrue(AssistantFixture.HasLine(AssistantFixture.Trace(trace), "gone " + otherId), AssistantFixture.Trace(trace))
+        Testing.Assert.IsTrue(AssistantFixture.HasLine(AssistantFixture.Trace(trace), "quit"), AssistantFixture.Trace(trace))
+        other.WaitForExit(30000)
+        try { other.KillTree() } catch (Exception e) { }
+        // (the pid file of an assistant that ended is not taken for a running one)
+        Testing.Assert.IsFalse(SparkApp.AssistantService.OtherAssistantRuns())
+        try { IO.File.Delete(SparkApp.AssistantService.PidFile()) } catch (Exception e) { }
+        AssistantFixture.Done()
+    }
+
+    [Test "the native build of the assistant (a small program in place of assistant.fire): the first start builds it into assistant-native/ (with GCC -O0 through a configuration of its own) and starts the binary when the build is done; the next start takes the binary at once; a changed program is built again; a build that fails is reported in the Output, remembered for its key (assistant.failed) and the program runs in the VM - the next start goes to the VM at once and says why"]
+    undefined NativeBuild() {
+        AssistantFixture.Prepare("native")
+        Environment.Set("FIRE_ASSISTANT_ENGINE", "")
+        var folder = Environment.Get("FIRE_MCP_FOLDER")
+        var script = IO.Path.Combine(folder, "tiny_assistant.fire")
+        IO.File.WriteAllText(script, "print(\"tiny assistant\")\n")
+        Environment.Set("FIRE_ASSISTANT_SCRIPT", script)
+        var w = SparkShots.Make("assistant-native")
+        w.Begin(new string[0])
+        var look = SparkApp.AssistantNative.Look(w, script, Spark.Services.Tools.Forge(), SparkApp.AssistantNative.Folder())
+        Testing.Assert.AreEqual("", look.Error)
+        Testing.Assert.AreEqual(64, look.Key.Length)
+        Testing.Assert.AreEqual("", look.Binary)
+        if (!look.Toolchain) {
+            print("AssistantTests.NativeBuild: no C toolchain on this machine - the native build is not tried")
+            AssistantFixture.Done()
+            return
+        }
+        w.Assistant.SetOn(true)
+        Testing.Assert.IsTrue(w.Assistant.IsBuilding, w.statusText.Text)
+        Testing.Assert.AreEqual("Building the assistant as a native program - it starts when the build is done.", w.statusText.Text)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Assistant.IsBuilding }, 300000), "the build did not end")
+        var binary = SparkApp.AssistantNative.BinaryIn(SparkApp.AssistantNative.Folder())
+        Testing.Assert.IsTrue(IO.File.Exists(binary), w.output.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "The assistant was built as a native program (" + binary + ")."), w.output.Text)
+        Testing.Assert.AreEqual(look.Key, IO.File.ReadAllText(IO.Path.Combine(SparkApp.AssistantNative.Folder(), "assistant.key")).Trim())
+        var config = IO.File.ReadAllText(SparkApp.AssistantNative.ConfigIn(SparkApp.AssistantNative.Folder()))
+        Testing.Assert.IsTrue(Fixture.Has(config, "\"assistant\"") && (Fixture.Has(config, "-O0") || !Fixture.Has(config, "gcc")), config)
+        Testing.Assert.AreEqual("The assistant is built as a native program and started.", w.statusText.Text)
+        Testing.Assert.IsTrue(w.Assistant.Native)
+        // (the small program ends at once)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Assistant.IsRunning }, 60000), "the program did not end")
+        // the next start: the binary at once
+        w.Assistant.Start()
+        Testing.Assert.IsFalse(w.Assistant.IsBuilding)
+        Testing.Assert.IsTrue(w.Assistant.Native)
+        Testing.Assert.AreEqual("The assistant starts (native)...", w.statusText.Text)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Assistant.IsRunning }, 60000), "the program did not end")
+        // a changed program: built again
+        IO.File.WriteAllText(script, "print(\"tiny assistant 2\")\n")
+        w.Assistant.Start()
+        Testing.Assert.IsTrue(w.Assistant.IsBuilding, w.statusText.Text)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Assistant.IsBuilding }, 300000), "the build did not end")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Assistant.IsRunning }, 60000), "the program did not end")
+        // a program that does not compile: the build fails, the Output says why, the VM runs it (it fails there too: the status bar says so)
+        IO.File.WriteAllText(script, "print(\"tiny assistant\"\n")
+        w.ClearOutput()
+        w.Assistant.Start()
+        Testing.Assert.IsTrue(w.Assistant.IsBuilding, w.statusText.Text)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Assistant.IsBuilding }, 300000), "the build did not end")
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "The assistant could not be built as a native program - it runs in the virtual machine:"), w.output.Text)
+        Testing.Assert.IsFalse(w.Assistant.Native)
+        var failed = SparkApp.AssistantNative.Look(w, script, Spark.Services.Tools.Forge(), SparkApp.AssistantNative.Folder())
+        Testing.Assert.IsTrue(failed.FailedBefore)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Assistant.IsRunning }, 120000), "the program did not end")
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "The assistant ended: ") && Fixture.Has(w.output.Text, "The assistant ended (exit code "), w.statusText.Text + " / " + w.output.Text)
+        // the next start: the VM at once, the Output says why
+        w.ClearOutput()
+        w.Assistant.Start()
+        Testing.Assert.IsFalse(w.Assistant.IsBuilding)
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "its native build failed before"), w.output.Text)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Assistant.IsRunning }, 120000), "the program did not end")
+        w.Assistant.SetOn(false)
+        AssistantFixture.Done()
+    }
+
+    [Test "the key of the native build reads the packages the assistant uses - its imports and theirs, the uses of their natives - in the packages of the checkout"]
+    undefined NativeKeyPackages() {
+        var script = AssistantFixture.Script()
+        var packages = SparkApp.AssistantNative.PackagesFolder(script, undefined)
+        Testing.Assert.IsTrue(IO.Directory.Exists(IO.Path.Combine(packages, "assistant")), packages)
+        var names = new List<string>()
+        foreach (d in SparkApp.AssistantNative.PackageFolders(script, packages)) { names.Add(IO.Path.GetFileName("" + d)) }
+        foreach (n in ["assistant", "ai", "ai.agent", "ai.models", "mcp", "ui", "graphics", "json"]) {
+            Testing.Assert.IsTrue(names.Contains(n), n + " in " + ",".Join(names))
+        }
+        Testing.Assert.AreEqual(new List<string>(["a", "b.c"]).Count, SparkApp.AssistantNative.Imports("// x\n#import \"a\"\n  #import \"b.c\"\nvar s = \"#import\"\n").Count)
+    }
+
+    [Test "Options > AI Tools: the box of the assistant starts it (with the MCP server, the setting at the next start); the window closes as the last spark - the assistant hears closing and ends, assistant.pid goes; the next start of spark starts it again by the setting"]
+    undefined OptionsAndLastSparkCloses() {
+        var trace = AssistantFixture.Prepare("options")
+        var w = SparkShots.Make("assistant-options")
+        w.Begin(new string[0])
+        var me = "" + Process.CurrentId
+        w.Options(w)
+        SparkApp.SettingsDialog d = w.OpenDialog!SparkApp.SettingsDialog
+        Testing.Assert.IsFalse(d.AssistantBox.IsChecked)
+        Testing.Assert.IsTrue(Fixture.Has(d.AssistantBox.ToolTip, "MCP server"), d.AssistantBox.ToolTip)
+        d.AssistantBox.IsChecked = true
+        d.Press("ok")
+        Testing.Assert.AreEqual(true, w.Settings.Get("spark", "assistant", false))
+        Testing.Assert.IsTrue(w.menuAssistant.IsChecked)
+        Testing.Assert.IsTrue(w.Mcp.IsRunning)
+        int pid = w.Assistant.ProcessId
+        Testing.Assert.IsTrue(pid != undefined, w.statusText.Text)
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "spark " + me), AssistantFixture.Trace(trace))
+        // the last spark closes
+        Testing.Assert.IsFalse(SparkApp.AssistantService.OtherSparksOpen())
+        w.CloseRequested(w)
+        Testing.Assert.IsTrue(AssistantFixture.Ended(w, pid), AssistantFixture.Trace(trace))
+        var text = AssistantFixture.Trace(trace)
+        Testing.Assert.IsTrue(AssistantFixture.HasLine(text, "event closing " + me) && AssistantFixture.HasLine(text, "quit"), text)
+        Testing.Assert.IsTrue(AssistantFixture.Pid() == undefined, "assistant.pid")
+        // the next start: on by the setting
+        var again = new SparkApp.MainWindow(w.Settings)
+        again.AskFirstStart = false
+        again.Begin(new string[0])
+        Testing.Assert.IsTrue(again.menuAssistant.IsChecked)
+        Testing.Assert.IsTrue(again.Mcp.IsRunning)
+        int next = again.Assistant.ProcessId
+        Testing.Assert.IsTrue(next != undefined && next != pid, again.statusText.Text)
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(again, trace, "spark " + me), AssistantFixture.Trace(trace))
+        // (a poke that came back: it listens to this spark's events - then it hears closing too and ends by itself; a poke before its stream of events
+        // is there is not heard: poked again, as a user would)
+        var heard = false
+        for (var i = 0; i < 60 && !heard; i = i + 1) {
+            again.Assistant.Poke()
+            heard = AssistantFixture.WaitFor(again, trace, "event poke", 1000)
+        }
+        Testing.Assert.IsTrue(heard, AssistantFixture.Trace(trace))
+        again.CloseRequested(again)
+        Testing.Assert.IsTrue(AssistantFixture.Ended(again, next), AssistantFixture.Trace(trace))
+        Testing.Assert.IsTrue(AssistantFixture.Trace(trace).Split("quit").length > 2, AssistantFixture.Trace(trace))
+        AssistantFixture.Done()
+    }
+}

@@ -97,7 +97,7 @@ class MenuTipTests {
         I18n.Culture = "en"
     }
 
-    [Test "Tools: the three install rows say what they install - a package file, the standard packages, the changed libraries of the solution - and a row that is not there yet has no tooltip"]
+    [Test "Tools: the three install rows say what they install - a package file, the standard packages, the changed libraries of the solution - and Tools > Assistant names Ctrl+^"]
     undefined ToolsInstallRows() {
         var w = SparkShots.Make("menu-tip-tools")
         SparkShots.BeginFull(w)
@@ -114,8 +114,8 @@ class MenuTipTests {
         var menu = MenuTipTests.Hover(w, 111, standard)
         MenuTipTests.Wait(w, 35)
         Testing.Assert.AreEqual(standard.ToolTip, MenuTipTests.Shown(root))
-        // a row that is not there yet has no tooltip
-        Testing.Assert.AreEqual("", MenuTipTests.Row(w.menuTools, "menu.tools.assistant").ToolTip)
+        // Tools > Assistant says what it is and how it is poked
+        Testing.Assert.IsTrue(Fixture.Has(MenuTipTests.Row(w.menuTools, "menu.tools.assistant").ToolTip, "Ctrl+^"), MenuTipTests.Row(w.menuTools, "menu.tools.assistant").ToolTip)
         SparkShots.Key(root, 27)
         SparkShots.Settle(w)
         Testing.Assert.AreEqual("", MenuTipTests.Shown(root))

@@ -166,6 +166,8 @@ namespace SparkApp {
             if (!this.MayStopRunning()) { return }
             this.SaveLayoutIfChanged()
             this.Runner.Stop()
+            // (the assistant hears that this spark goes; it ends when no other spark is open)
+            this.Assistant.Stop()
             this.Mcp.Stop()
             this.Services.Shutdown()
             this.Settings.Save()
@@ -551,6 +553,9 @@ namespace SparkApp {
         public override undefined CulturePl(any sender) { this.SetCulture("pl") }
         public override undefined CultureRu(any sender) { this.SetCulture("ru") }
         public override undefined Options(any sender) { this.ShowDialog(new SettingsDialog(this)) }
+        // Tools > Assistant: switches the assistant on or off (spark.assistant: also at the next start; Assistant.fire) - with it the MCP server
+        public override undefined ToggleAssistant(any sender) { this.Assistant.SetOn(this.menuAssistant.IsChecked) }
+
         // Tools > MCP Server (for AI Tools): switches spark's MCP server on or off (spark.mcpServer: also at the next start; Mcp.fire)
         public override undefined McpServer(any sender) {
             this.Settings.Set("spark", "mcpServer", this.menuMcp.IsChecked)
@@ -686,7 +691,8 @@ namespace SparkApp {
             if (this.menuDevicesLoopback.IsChecked) { this.ShowDevices() }
         }
 
-        public override undefined NotYet(any sender) {
+        // (no menu item of MainWindow.fxml names it any more - so its generated base has no NotYet to override; a handler for menus that are still to come)
+        public undefined NotYet(any sender) {
             var what = ""
             if (sender is of UI.MenuItem) { what = UI.MenuItem.LabelOf(sender.Header) }
             this.Status(I18n.Format("spark", "status.notYet", "what", what))
