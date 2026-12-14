@@ -12,7 +12,7 @@ contains " compiled, 0 from the object cache)"
 run $OUT/p/cli
 expect ../cli/cli.expected
 # (eine Zeile im Konstruktor von Item, mit einem neuen String: dieselbe Ausgabe)
-sh sed -i 's/this.count = count }/this.count = count; if (name == "-") { this.count = 0 } }/' $OUT/p/cli.fire
+sh sed -i 's/this.Count = count }/this.Count = count; if (name == "-") { this.Count = 0 } }/' $OUT/p/cli.fire
 forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli
 contains "unit fire_program_program_Item.c: "
 lacks "unit fire_program_program_Item.c: from the object cache"
