@@ -62,7 +62,7 @@ var e = 1 var f = 2    // ERROR: neither ';' nor a line break
 - **Every value but `undefined` has `ToString()`**, and every object (a class without one gives `<object Name>`); it is the text of `"" + x`, except
   for a byte buffer (`ToString()` decodes it, `"" + buffer` is `<buffer n bytes>`).
 - A **local variable** declared with int/float/bool, a class, an interface or a type parameter holds the same: a value the type checker cannot
-  prove for it (from `any`, `class`, a cast; a conflict it reports as a warning in lax mode stays unchecked) is checked when it is assigned (`ArgumentException`: `Variable 'x' is an int, not String.`). Unlike a
+  prove for it (from `any`, `class`, a cast; a conflict it reports as a warning in lax mode stays unchecked; a value of a known wrong type is a compile error, see "Type checking" below) is checked when it is assigned (`ArgumentException`: `Variable 'x' is an int, not String.`). Unlike a
   parameter or a field, a local takes the unit of its value (SPEC 3.5).
 
 ```
@@ -458,8 +458,7 @@ the copy) - belongs to the owner of the root copy. This way every copy is destro
 - Since both positions are syntactically unambiguous (prefix in front of a unary operand, suffix after an already parsed expression), a single lexer token (`Bang`) is enough; the disambiguation is done in the parser by grammar position.
 - **`~expression`** (prefix only) → bitwise inversion.
 
-**Type checking.** A conflict between two *known* types - assigning a string to an `int`, an argument that does not fit a typed parameter - is reported by the type checker ([Gradual typing](TYPES.md)): a warning in
-`lax` mode (the default), an error in `strict` mode (`--types strict`, the project setting `typeChecking`, `#strict` / `#lax` at the top of a file). `int` goes to `float` implicitly, everything goes to
+**Type checking.** A conflict between two *known* types - assigning a string to an `int`, an argument that does not fit a typed parameter - is reported by the type checker ([Gradual typing](TYPES.md)) as an **error, in `lax` mode (the default) and in `strict` mode alike** (since December 2026, DECISIONS "Nachtrag 13.12.2026: ein bekannter Typfehler ist ein Fehler"): `TC001` for a variable, a field, a property or an element, `TC002` for an argument, `TC003` for a return value - `int n = "x"`, `int k = 2.5`, `f("two")` for `f(int n)`, `a[0] = "x"` for an `int[]`, an enum value into an `int` or the other way (`Color.Red!int`, `1!Color`). What lax mode converts silently it still converts (an `int` goes to a `float`; `string` takes any value's text, `TC034`/`TC037`) - the rule adds no conversion and takes none away. Where the type of the value is **not known** (`any`, `class`, a raw `List` element, a call on `any`) the checker cannot tell: that is a warning in `lax` mode and an error in `strict` mode (`--types strict`, the project setting `typeChecking`, `#strict` / `#lax` at the top of a file), and the run time checks it. A condition that is no `bool`, a range bound and a unit that does not fit (`TC006`) stay warnings in lax mode. `int` goes to `float` implicitly, everything goes to
 `string`, `undefined` goes to everything, an object goes to the class it derives from. The type of a variable never changes. `var x = expr` has the type of its initializer (a value, a variable, a
 return value, `undefined!Type`); `var x` without an initializer is an error (declare it with a type: `int x`). A value whose type is not known - declared `any`, of type `class`, or without a type the checker knows (an element of a raw `List`, a native without a declared type) - into a specific type wants a cast or an `is of` test (5.1).
 
@@ -471,7 +470,7 @@ exactly as `int a[] = new int[n]` is, so `a[0] = "x"` is the `ArgumentException`
 in the VM and in the native build, for a local `var` and for one at the top level (since December 2026: before, the array of a `var` stayed open and took any value, with the warning `TC001` only) - **and in every other
 place a `new T[n]` can be**: `any a = new int[n]`, an argument (`f(new int[n])`), a return value, a field, an element of another array, a temporary are the same closed array. The *array* is closed, the *variable* `any` is not: `any a = new int[3]`
 may hold `[1, "two"]`, `new any[2]` or `new float[2]` afterwards, and `a[0] = "x"` on the array it holds now is the `ArgumentException` (checked at run time against the element type; where the checker knows
-the array's type - a `var`, a typed variable, a field, a parameter, a return value, `(new int[2])[0] = "x"` - it is `TC001` on the store, a warning in lax mode and an error in strict mode);
+the array's type - a `var`, a typed variable, a field, a parameter, a return value, `(new int[2])[0] = "x"` - it is `TC001` on the store, an error in lax and in strict mode - a value of a known wrong type; a value whose type is not known is the warning of lax mode and the error of strict mode);
 an initializer that says no type (`undefined`, a value of a type
 the compiler does not know) is `TC019`, a type taken from the first assignment or an `any` by accident `TC020` (docs/spec/TYPES.md, "Decisions"). A parameter without a type is taken as `any` and said so (`TC004`: a warning in lax
 mode, an error in strict mode). **A method says what it returns** (`int Area()`, `Shape[] Parts()`, `undefined Draw()`): a method without a return type is taken as returning `any` and said so
@@ -897,7 +896,7 @@ supported.
   natively. Numbers, strings and the other element types are compared as before.
 - **`any` and `class` need a cast into a specific type:** a value whose static type is not known goes into a class, an interface, an enum,
   `int`, `float`, `bool`, `char`, `word`, `string` or an array of these only with a cast (`a!Circle`, `a!int`, `a!string`, `a!int[]`) or where a
-  test narrowed it (`if (a is of Circle c)`): otherwise a warning in lax mode and an error in strict mode (`TC001`/`TC002`/`TC003`, the code of
+  test narrowed it (`if (a is of Circle c)`): otherwise a warning in lax mode and an error in strict mode (a value of a type the checker knows that does not fit is an error in both modes, 3.1) (`TC001`/`TC002`/`TC003`, the code of
   the place), at every place a value is assigned. One rule for every value whose type is not known: a declared `any` (a variable, a parameter, a
   field, a result declared `any`, a `var` initialized from one), the type `class`, and a value the checker has no type for - an element of a raw
   `List`, a member read or a call on `any`, the result of a native without a declared type, a member of a value of a type parameter. The value is
@@ -2902,8 +2901,7 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
 
 * **What goes in is checked**, like any declared kind (an `int` into a `float` becomes a float, another kind is an
   `ArgumentException`) - and `undefined` is an `ArgumentException` too ("Parameter 'a' is an int and never undefined.").
-  A value of an **enum** becomes its number - in a plain `int` declaration as well (`int n = Color.Blue` holds 2, `n is of int`; TC001 says that
-  a cast `Color.Blue!int` is meant).
+  A value of an **enum** becomes its number - in a plain `int` declaration as well (`any v = Color.Blue; int n = v` holds 2, `n is of int`; where the checker knows the value is an enum, `int n = Color.Blue` is the error `TC001`: a cast `Color.Blue!int` is meant).
 * **A field, a property's field and a variable without an initializer start at zero** in the unit they demand (`0`, `0.0`,
   `False`, the word 0, the char 0).
 * **A return value**: every `return` is checked, and the end of the body (which returns `undefined`) is the exception.

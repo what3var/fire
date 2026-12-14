@@ -31,8 +31,8 @@ switch (c) {
 - A member is written with the enum name: `Color.Red`. The members are separated by commas and may stand on several lines.
 - An enum value is **not an `int`** (like in C#): `Color.Red is of Color` is `True`, `Color.Red is of int` is `False`, and `print` and string
   concatenation show the name (`"Farbe: " + c` gives `Farbe: Blue`). A value without a member shows its number.
-- `Color` can be used as a type everywhere: `Color c = Color.Red`, parameters, fields, return values. The type checker warns (`TC001`) when an `int` is
-  assigned to a `Color` or a `Color` to an `int`.
+- `Color` can be used as a type everywhere: `Color c = Color.Red`, parameters, fields, return values. Assigning an `int` to a `Color` or a `Color` to an `int` is an
+  error (`TC001`, in lax mode too) - write `n!Color` or `c!int`.
 - Converting: `n!Color` makes an enum value of a number, `c!int` the number of an enum value. Comparing with a number (`c == 5`) and calculating
   (`c + 1`, a plain `int`) still work with the number.
 - `c.ToString()` gives the name as a string.
@@ -71,8 +71,7 @@ any five = 5
 c = five                // ArgumentException: Variable 'c' is a Color, not Int.
 ```
 
-Without the cast an enum value still goes into an `int` (the type checker warns, `TC001`) and becomes its number there, as with `c!int`: after
-`int n = Color.Blue`, `print(n)` gives `2` and `n is of int` is `True`. The same holds for a parameter, a field, a return value and an element of
+Where the type checker knows the value is an enum, `int n = Color.Blue` is the error `TC001` (write `Color.Blue!int`). Where it does not know (`any v = Color.Blue; int n = v`) the enum value still goes into an `int` and becomes its number there, as with `c!int`: `print(n)` gives `2` and `n is of int` is `True`. The same holds for a parameter, a field, a return value and an element of
 `int a[]`; a `float` takes the number as a float.
 
 The same holds for `T` in generic code when the type argument is an enum (`List<Color>`), and for the elements of `Color cs[]`.

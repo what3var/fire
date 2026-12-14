@@ -29,7 +29,7 @@ Each step is independently shippable and tested VM == native.
 ## Status
 
 Step 1 is in: `src/fire.Compiler/TypeChecker.cs` runs after the resolver on the code of the user (not the preludes and libraries). It reports conflicts between two known types as `TC001`
-(assignment, initializer, field), `TC002` (argument of a method or constructor with exactly one candidate) and `TC003` (return value, reserved); in lax mode as warnings, in strict mode as errors.
+(assignment, initializer, field), `TC002` (argument of a method or constructor with exactly one candidate) and `TC003` (return value, reserved); in lax mode as warnings, in strict mode as errors (since 13 December 2026 a conflict between two *known* types is an error in both modes, see Decisions).
 Select the mode with `--types lax|strict` (compiler switch, wins), the project setting `typeChecking`, and `#lax` / `#strict` in a file (wins for that file). The editor shows the same diagnostics while
 typing. `var x` without an initializer is the error `E4058` (fields declared `var name` in a class stay allowed: the libraries use them as untyped fields). Step 2 (the language and the standard library): `any`, `class` for objects only, no `var` fields/properties (`E4059`/`E4060`), untyped parameters reported (`TC004`), the unit `: any`. Step 2b: return types - a method without one is reported (`TC005`; constructors, destructors and operators are exempt), `undefined` is the type of "nothing", a bare `return` is `return undefined`, and a method that returns a value or nothing declares the value's type (`undefined` fits every type); calls of static methods (`Class.Method()`) are looked at too, and operators may carry a return type (`bool operator==(any o)`). The generated code of the `.fxml` markup is typed. All preludes and the UI
 library are typed (fields, properties, parameters, callbacks with their number of parameters) and a test compiles every import in strict mode with the checker looking at the library code, too
@@ -209,8 +209,8 @@ instructions (more fused ones, or registers instead of the stack) - a step of it
 
 ## Decisions
 
-* **TypeChecking mode `lax` | `strict`.** Project-wide (project setting), per file (`#lax` / `#strict`), or by compiler switch. `lax`: an incompatible assignment, argument or return between two
-  known types is a warning; `strict`: an error. `dynamic` values never report in either mode.
+* **TypeChecking mode `lax` | `strict`.** Project-wide (project setting), per file (`#lax` / `#strict`), or by compiler switch. An incompatible assignment, argument or return between two
+  *known* types is an error in both modes (since 13 December 2026, DECISIONS "Nachtrag 13.12.2026: ein bekannter Typfehler ist ein Fehler"); a value whose type is **not known** (`any`, `class`, a raw `List` element) into a specific type without a cast: `lax` a warning, `strict` an error (the run time checks it). `any` itself never reports in either mode.
 * **`var` is inferred from the initializer only.** The initializer may be a value, another variable, a return value, or `undefined!TypeName` (a typed null). `var` without an initializer is
   illegal (unlike a declaration with a type). The type of a target never changes - at run time either: an assignment the type checker cannot prove
   (or a conflict it reported, a warning in lax mode) is guarded like one into a declared local (`GuardTop`/`GuardTopType`), so `var x = 0; x += 0.5`
