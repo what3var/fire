@@ -5,7 +5,9 @@
     "mode": "Jak otwierają się pliki znaczników",
     "fit": "Widok projektu przyjmuje rozmiar swojego panelu",
     "designSeconds": "Ile sekund klasa projektu może działać w widoku projektu",
-    "grid": "Siatka kontenerów absolutnych w widoku projektu (piksele; 0: brak; z wciśniętym Alt: brak)"
+    "grid": "Siatka kontenerów absolutnych w widoku projektu (piksele; 0: brak; z wciśniętym Alt: brak)",
+    "dots": "Siatka punktów w kontenerach absolutnych widoku projektu",
+    "guides": "Linie pomocnicze (przyciągania) przy przesuwaniu lub zmianie rozmiaru w kontenerze absolutnym (z Alt: brak)"
   },
   "tool": {
     "mode": "Widok",
@@ -15,7 +17,9 @@
     "refresh": "Odśwież",
     "refresh.tip": "Narysuj widok projektu ponownie",
     "script": "Skrypt",
-    "script.tip": "Kod fire, który forge tworzy ze znaczników (tylko do odczytu)"
+    "script.tip": "Kod fire, który forge tworzy ze znaczników (tylko do odczytu)",
+    "dots": "Siatka",
+    "dots.tip": "Pokaż siatkę kontenerów absolutnych jako punkty (ustawienie markup.grid podaje jej rozmiar)"
   },
   "mode": {
     "text": "Tekst",
@@ -36,7 +40,8 @@
   "props": {
     "none": "Brak elementu",
     "hint": "Umieść kursor w elemencie albo kliknij element w widoku projektu.",
-    "unknown": "'{tag}' nie jest elementem biblioteki ui."
+    "unknown": "'{tag}' nie jest elementem biblioteki ui.",
+    "several": "{count} elementów"
   },
   "category": {
     "element": "Element",
@@ -75,6 +80,20 @@
     "forward": "Przesuń do przodu",
     "backward": "Przesuń do tyłu",
     "parent": "Zaznacz nadrzędny",
-    "properties": "Właściwości"
+    "properties": "Właściwości",
+    "align": "Wyrównaj",
+    "align.left": "Do lewej",
+    "align.center": "Środki w poziomie",
+    "align.right": "Do prawej",
+    "align.top": "Do góry",
+    "align.middle": "Środki w pionie",
+    "align.bottom": "Do dołu",
+    "size": "Ujednolić rozmiar",
+    "size.width": "Szerokość",
+    "size.height": "Wysokość",
+    "size.size": "Oba",
+    "spread": "Rozmieść",
+    "spread.hspace": "W poziomie",
+    "spread.vspace": "W pionie"
   }
 }

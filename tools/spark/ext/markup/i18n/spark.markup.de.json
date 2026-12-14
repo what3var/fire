@@ -5,7 +5,9 @@
     "mode": "Wie Markup-Dateien öffnen",
     "fit": "Die Entwurfsansicht nimmt die Größe ihres Bereichs an",
     "designSeconds": "Wie viele Sekunden eine Klasse des Projekts in der Entwurfsansicht laufen darf",
-    "grid": "Das Raster absoluter Container in der Entwurfsansicht (Pixel; 0: keins; mit gedrückter Alt-Taste: keins)"
+    "grid": "Das Raster absoluter Container in der Entwurfsansicht (Pixel; 0: keins; mit gedrückter Alt-Taste: keins)",
+    "dots": "Das Punktraster in den absoluten Containern der Entwurfsansicht",
+    "guides": "Führungslinien (Ausrichtungslinien) beim Verschieben und Größenändern in einem absoluten Container (mit Alt: keine)"
   },
   "tool": {
     "mode": "Ansicht",
@@ -15,7 +17,9 @@
     "refresh": "Aktualisieren",
     "refresh.tip": "Die Entwurfsansicht neu zeichnen",
     "script": "Skript",
-    "script.tip": "Der fire-Code, den forge aus dem Markup macht (schreibgeschützt)"
+    "script.tip": "Der fire-Code, den forge aus dem Markup macht (schreibgeschützt)",
+    "dots": "Raster",
+    "dots.tip": "Das Raster der absoluten Container als Punkte zeigen (die Einstellung markup.grid gibt seine Größe)"
   },
   "mode": {
     "text": "Text",
@@ -36,7 +40,8 @@
   "props": {
     "none": "Kein Element",
     "hint": "Setze den Cursor in ein Element oder klicke eines in der Entwurfsansicht an.",
-    "unknown": "'{tag}' ist kein Element der Bibliothek ui."
+    "unknown": "'{tag}' ist kein Element der Bibliothek ui.",
+    "several": "{count} Elemente"
   },
   "category": {
     "element": "Element",
@@ -75,6 +80,20 @@
     "forward": "Eine Ebene nach vorne",
     "backward": "Eine Ebene nach hinten",
     "parent": "Übergeordnetes auswählen",
-    "properties": "Eigenschaften"
+    "properties": "Eigenschaften",
+    "align": "Ausrichten",
+    "align.left": "Links",
+    "align.center": "Zentriert",
+    "align.right": "Rechts",
+    "align.top": "Oben",
+    "align.middle": "Mittig",
+    "align.bottom": "Unten",
+    "size": "Gleiche Größe",
+    "size.width": "Breite",
+    "size.height": "Höhe",
+    "size.size": "Beides",
+    "spread": "Verteilen",
+    "spread.hspace": "Horizontal",
+    "spread.vspace": "Vertikal"
   }
 }

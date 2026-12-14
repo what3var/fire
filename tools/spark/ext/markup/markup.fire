@@ -433,6 +433,10 @@ namespace SparkMarkup {
             this.Owned = true
             this.Places = new List<SparkMarkup.Place>(Owns.Values)
             this.Lines = new List<int>()
+            this.GuideLines = new List<int>()
+            this.MoreMarks = new List<int>()
+            this.Others = new List<int>()
+            this.Dots = new List<int>()
         }
 
         public override string StyleKey() { return "HostView" }
@@ -581,7 +585,12 @@ namespace SparkMarkup {
         public defined int MarkW = 0
         public defined int MarkH = 0
 
-        public undefined ShowDrop(SparkMarkup.Box target, SparkMarkup.Insertion ins) {
+        // the guide lines (snaplines) of the place in an absolute container (x0 y0 x1 y1 each) and the rectangles of the other elements a move of several takes
+        // along (x y w h each)
+        public List<int> GuideLines
+        public List<int> MoreMarks
+
+        public undefined ShowDrop(SparkMarkup.Box target, SparkMarkup.Insertion ins, List<int> more = undefined) {
             if (target == undefined || ins == undefined) {
                 this.ClearDrop()
                 return
@@ -595,14 +604,125 @@ namespace SparkMarkup {
             this.MarkY = ins.Y
             this.MarkW = ins.W
             this.MarkH = ins.H
+            this.GuideLines.Clear()
+            foreach (v in ins.Lines) { this.GuideLines.Add(v) }
+            this.MoreMarks.Clear()
+            if (more != undefined) { foreach (v in more) { this.MoreMarks.Add(v) } }
             this.Invalidate()
         }
 
         public undefined ClearDrop() {
-            if (this.TargetW == 0 && this.MarkKind == "") { return }
+            if (this.TargetW == 0 && this.MarkKind == "" && this.GuideLines.Count == 0) { return }
             this.TargetW = 0
             this.MarkKind = ""
+            this.GuideLines.Clear()
+            this.MoreMarks.Clear()
             this.Invalidate()
+        }
+
+        // The other elements of a selection of several (x y w h each: a thinner outline) and the rubber band (BandW 0: none) - a drag on the empty part of a
+        // container selects the children it touches; while it is drawn the view keeps the held button (Banding).
+        public List<int> Others
+        public bool Banding = false
+        public defined int BandX = 0
+        public defined int BandY = 0
+        public defined int BandW = 0
+        public defined int BandH = 0
+
+        public undefined SetOthers(List<int> rects) {
+            this.Others.Clear()
+            foreach (v in rects) { this.Others.Add(v) }
+            this.Invalidate()
+        }
+
+        // The rubber band from (x0, y0) to (x1, y1) (corners in any order).
+        public undefined SetBand(defined int x0, defined int y0, defined int x1, defined int y1) {
+            this.BandX = UI.M.Min(x0, x1)
+            this.BandY = UI.M.Min(y0, y1)
+            this.BandW = UI.M.Abs(x1 - x0)
+            this.BandH = UI.M.Abs(y1 - y0)
+            this.Invalidate()
+        }
+
+        public undefined ClearBand() {
+            this.Banding = false
+            this.BandW = 0
+            this.BandH = 0
+            this.Invalidate()
+        }
+
+        // The dot grid of the absolute containers (the grid Left/Top snap to: only in the designer, not in the program): for each container x y w h, where its
+        // Left/Top 0 is (ox oy), the number of its children and their boxes (x y w h each) - no dots there, they lie on what the container shows behind them.
+        // Step: the grid in pixels (0: no dots). DotsDrawn: how many dots the last drawing drew (the tests).
+        public List<int> Dots
+        public defined int Step = 0
+        public defined int DotsDrawn = 0
+
+        public undefined SetDots(List<int> dots, defined int step) {
+            this.Dots.Clear()
+            foreach (v in dots) { this.Dots.Add(v) }
+            this.Step = step
+            this.Invalidate()
+        }
+
+        // The step the dots are drawn in: the grid, doubled while that would put them closer than 6 px or make more than 40000 dots in a container of w x h
+        // (a fine grid or a large picture is thinned out).
+        public static defined int DotStep(defined int grid, defined int w, defined int h) {
+            if (grid <= 0) { return 0 }
+            var step = grid
+            while (step < 6 || (w / step + 1) * (h / step + 1) > 40000) { step = step * 2 }
+            return step
+        }
+
+        // The dots of the visible part (the picture inside the view): per row the children that cover it, the dots between them.
+        undefined DrawDots(UI.Root root, defined int ax, defined int ay) {
+            this.DotsDrawn = 0
+            if (this.Step <= 0) { return }
+            var r = root.Renderer
+            var brush = root.Theme.TextDisabled
+            var seeW = UI.M.Min(this.Picture.Width(), this.ActualWidth)
+            var seeH = UI.M.Min(this.Picture.Height(), this.ActualHeight)
+            var d = this.Dots
+            var i = 0
+            var kids = new List<int>()
+            while (i + 6 < d.Count) {
+                var x = d[i]
+                var y = d[i + 1]
+                var right = UI.M.Min(x + d[i + 2], seeW)
+                var bottom = UI.M.Min(y + d[i + 3], seeH)
+                var ox = d[i + 4]
+                var oy = d[i + 5]
+                var k = d[i + 6]
+                var first = i + 7
+                i = first + k * 4
+                var step = SparkMarkup.DesignView.DotStep(this.Step, d[first - 5], d[first - 4])
+                // (the first dot inside the container and the view: on the grid from Left/Top 0)
+                var x0 = ox + ((UI.M.Max(x + 1, 0) - ox + step - 1) / step) * step
+                var y0 = oy + ((UI.M.Max(y + 1, 0) - oy + step - 1) / step) * step
+                for (var dy = y0; dy < bottom; dy = dy + step) {
+                    kids.Clear()
+                    for (var c = 0; c < k; c = c + 1) {
+                        var at = first + c * 4
+                        if (dy >= d[at + 1] - 1 && dy <= d[at + 1] + d[at + 3]) {
+                            kids.Add(d[at] - 1)
+                            kids.Add(d[at] + d[at + 2])
+                        }
+                    }
+                    for (var dx = x0; dx < right; dx = dx + step) {
+                        var free = true
+                        for (var c = 0; c + 1 < kids.Count; c = c + 2) {
+                            if (dx >= kids[c] && dx <= kids[c + 1]) {
+                                free = false
+                                break
+                            }
+                        }
+                        if (free) {
+                            r.FillRect(ax + dx, ay + dy, 1, 1, brush)
+                            this.DotsDrawn = this.DotsDrawn + 1
+                        }
+                    }
+                }
+            }
         }
 
         public bool ShowsDrop() { return this.TargetW > 0 || this.MarkKind != "" }
@@ -612,6 +732,10 @@ namespace SparkMarkup {
             base.Draw(root, ax, ay)
             if (!this.HasPicture) { return }
             var r = root.Renderer
+            this.DrawDots(root, ax, ay)
+            // the other selected elements: a thin outline
+            var o = this.Others
+            for (var i = 0; i + 3 < o.Count; i = i + 4) { r.DrawRect(ax + o[i] - 1, ay + o[i + 1] - 1, o[i + 2] + 2, o[i + 3] + 2, root.Theme.BorderFocus) }
             var p = this.PlaceOf(this.Highlight)
             if (p != undefined) {
                 var color = root.Theme.BorderFocus
@@ -637,6 +761,14 @@ namespace SparkMarkup {
             } else if (this.MarkKind == "rect") {
                 var pen = new Pen(0x1E90FF, 2)
                 r.DrawRect(ax + this.MarkX, ay + this.MarkY, UI.M.Max(2, this.MarkW), UI.M.Max(2, this.MarkH), pen)
+                var more = this.MoreMarks
+                for (var i = 0; i + 3 < more.Count; i = i + 4) { r.DrawRect(ax + more[i], ay + more[i + 1], UI.M.Max(2, more[i + 2]), UI.M.Max(2, more[i + 3]), new Pen(0x1E90FF, 1)) }
+            }
+            // the guide lines: where an edge or the middle lies on one of a sibling or of the container
+            var g = this.GuideLines
+            for (var i = 0; i + 3 < g.Count; i = i + 4) { r.DrawLine(ax + g[i], ay + g[i + 1], ax + g[i + 2], ay + g[i + 3], new Pen(0xFF40FF, 1)) }
+            if (this.BandW > 0 || this.BandH > 0) {
+                r.DrawRect(ax + this.BandX, ay + this.BandY, UI.M.Max(1, this.BandW), UI.M.Max(1, this.BandH), new Pen(0x1E90FF, 1))
             }
         }
 
@@ -688,7 +820,7 @@ namespace SparkMarkup {
             if (f != undefined) { f(px - this.Ax, py - this.Ay) }
         }
 
-        public override bool KeepsMouseDrag() { return this.IsRunning || this.Placing || this.Resizing }
+        public override bool KeepsMouseDrag() { return this.IsRunning || this.Placing || this.Resizing || this.Banding }
 
         public override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
             if (this.IsRunning) { return false }
@@ -700,7 +832,7 @@ namespace SparkMarkup {
         public override UI.DragData DragStart(UI.Root root, defined int px, defined int py) {
             if (this.IsRunning) { return undefined }
             var f = this.OnDragFrom
-            if (f == undefined) { return undefined }
+            if (f == undefined || this.Banding) { return undefined }
             var data = f(px - this.Ax, py - this.Ay)
             // (a drag of the root's drag and drop takes the button over; none - a resize - leaves it to the view)
             if (data != undefined) { this.down = false }
@@ -750,6 +882,8 @@ namespace SparkMarkup {
         public defined int Mode = 1
         // the picture of the design view takes the size of its pane (else the markup's Width and Height); the size of the newest picture asked
         public bool Fit = true
+        // the dot grid in the absolute containers of the design view (the setting markup.dots, the tool Grid)
+        public bool ShowDots = true
         public defined int AskedWidth = 0
         public defined int AskedHeight = 0
         bool loading = false
@@ -800,12 +934,18 @@ namespace SparkMarkup {
         public SparkMarkup.Toolbox Toolbox
         public List<SparkMarkup.ElementKind> Catalog
         public string Armed = ""
+        // the selection of several elements: the starts of the selected elements in the text - the one at the caret (the primary: the reference of Align and the
+        // like) among them; empty or one: the element at the caret alone. A change of the designer gives the new starts; a change typed (or the undo) ends it.
+        public List<int> Picked
+        bool designing = false
         bool catalogAsked = false
         defined int catalogChanges = 0
 
         construct(Spark.IDocument doc, Spark.IEditorHost host, SparkMarkup.Toolbox toolbox = undefined) : base(doc, host) {
             this.Toolbox = toolbox
             this.Catalog = new List<SparkMarkup.ElementKind>(Owns.Values)
+            this.Picked = new List<int>()
+            this.Several = new List<string>()
             this.Menu = new List<UI.MenuItem>(Owns.Values)
             this.Skip = new List<string>()
             this.stamp = SparkMarkup.MarkupEditor.Now() % 1000000000
@@ -854,6 +994,7 @@ namespace SparkMarkup {
             if (host != undefined) {
                 chosen = host.Settings("spark.markup").Text("markup.mode", "split")
                 this.Fit = host.Settings("spark.markup").Bool("markup.fit", true)
+                this.ShowDots = host.Settings("spark.markup").Bool("markup.dots", true)
             }
             var m = SparkMarkup.MarkupEditor.Modes().IndexOf(chosen)
             if (m < 0) { m = 1 }
@@ -864,6 +1005,9 @@ namespace SparkMarkup {
             var fits = this.tools.AddCommand("markup.fit", SparkMarkup.MarkupEditor.T("tool.fit"), "Fit", SparkMarkup.MarkupEditor.T("tool.fit.tip"), func () on this => { this.SetFit(!this.Fit) })
             fits.Checkable = true
             fits.IsChecked = this.Fit
+            var dots = this.tools.AddCommand("markup.dots", SparkMarkup.MarkupEditor.T("tool.dots"), "M 3 3 L 4 3 M 8 3 L 9 3 M 13 3 L 14 3 M 3 8 L 4 8 M 8 8 L 9 8 M 13 8 L 14 8 M 3 13 L 4 13 M 8 13 L 9 13 M 13 13 L 14 13", SparkMarkup.MarkupEditor.T("tool.dots.tip"), func () on this => { this.SetDots(!this.ShowDots) })
+            dots.Checkable = true
+            dots.IsChecked = this.ShowDots
             this.tools.AddCommand("markup.refresh", SparkMarkup.MarkupEditor.T("tool.refresh"), "Refresh", SparkMarkup.MarkupEditor.T("tool.refresh.tip"), func () on this => { this.Refresh() })
             this.tools.AddCommand("markup.script", SparkMarkup.MarkupEditor.T("tool.script"), "Code", SparkMarkup.MarkupEditor.T("tool.script.tip"), func () on this => { this.ShowScript() })
             this.SetMode(m)
@@ -916,6 +1060,9 @@ namespace SparkMarkup {
         // ---- the text and the model ----
 
         undefined Edited() {
+            // (a change that is not the designer's - typed, the undo: the selection of several goes, the element at the caret stays selected)
+            if (!this.designing) { this.Picked.Clear() }
+            this.designing = false
             if (this.loading) { return }
             this.retries = 0
             this.TextVersion = this.TextVersion + 1
@@ -1032,6 +1179,34 @@ namespace SparkMarkup {
             if (this.Mode != 0) { this.Refresh() }
         }
 
+        // The dot grid in the absolute containers of the design view on or off; remembered for the next editor.
+        public undefined SetDots(bool value) {
+            this.ShowDots = value
+            if (this.Host != undefined) { this.Host.Settings("spark.markup").Set("markup.dots", value) }
+            this.tools.SetChecked("markup.dots", value)
+            this.UpdateDots()
+        }
+
+        // The dots of the design view: the boxes of the absolute containers (the root, a Canvas, a Panel) with those of their children, the grid of the setting
+        // markup.grid (none while the grid is 0 or the dots are off - not while Alt is held: the dots stay).
+        public undefined UpdateDots() {
+            var dots = new List<int>()
+            defined int grid = 8
+            if (this.Host != undefined) { grid = this.Host.Settings("spark.markup").Int("markup.grid", grid) }
+            if (!this.ShowDots || grid <= 1 || this.Model == undefined) {
+                this.Design.SetDots(dots, 0)
+                return
+            }
+            var boxes = this.Boxes()
+            foreach (b in boxes) {
+                if (!b.IsAbsolute()) { continue }
+                var kids = SparkMarkup.Layout.ChildrenOf(boxes, b.Element)
+                foreach (v in [b.X, b.Y, b.W, b.H, b.X, b.Y, kids.Count]) { dots.Add(v) }
+                foreach (k in kids) { foreach (v in [k.X, k.Y, k.W, k.H]) { dots.Add(v) } }
+            }
+            this.Design.SetDots(dots, grid)
+        }
+
         // A path for serve: the file's, or one in the temporary folder for a document that was never saved.
         string PathForServe() {
             if (this.Document.Path != "") { return this.Document.Path }
@@ -1145,6 +1320,7 @@ namespace SparkMarkup {
             this.drawnAt = 0
             this.beganAt = 0
             this.Design.TakePlaces()
+            this.UpdateDots()
             bool stopped = this.hung
             this.hung = false
             if (stopped && this.Unfinished()) { return }
@@ -1256,9 +1432,26 @@ namespace SparkMarkup {
                 if (lines[i] <= line && (best < 0 || lines[i] >= lines[best])) { best = i }
             }
             this.Design.SetHighlight(best)
-            // (the handles: an element of an absolute container whose own place is outlined)
-            this.Design.SetHandles(best >= 0 && index >= 0 && lines[best] == this.Model.Elements[index].Line && this.InAbsolute(index) && !this.Code.ReadOnly)
-            this.UpdateProperties(index)
+            // (a selection of several keeps the element at the caret among it; another element at the caret is selected alone)
+            if (this.Current() && (index < 0 || this.Picked.IndexOf(this.Model.Elements[index].Start) < 0)) {
+                this.Picked.Clear()
+                if (index >= 0) { this.Picked.Add(this.Model.Elements[index].Start) }
+            }
+            var selection = this.Selection()
+            // the others outlined
+            var others = new List<int>()
+            if (selection.Count > 1) {
+                var boxes = this.Boxes()
+                foreach (k in selection) {
+                    var b = k == index ? undefined : SparkMarkup.Layout.BoxOf(boxes, k)
+                    if (b != undefined) { foreach (v in [b.X, b.Y, b.W, b.H]) { others.Add(v) } }
+                }
+            }
+            this.Design.SetOthers(others)
+            // (the handles: one element of an absolute container whose own place is outlined)
+            this.Design.SetHandles(selection.Count <= 1 && best >= 0 && index >= 0 && lines[best] == this.Model.Elements[index].Line && this.InAbsolute(index) && !this.Code.ReadOnly)
+            if (selection.Count > 1) { this.UpdateSeveral(selection) }
+            else { this.UpdateProperties(index) }
         }
 
         public string KeyOf(defined int index) {
@@ -1340,6 +1533,163 @@ namespace SparkMarkup {
             if (!root.Get("known").AsBool()) { set.Error = I18n.Format("spark.markup", "props.unknown", "tag", e.Tag) }
             this.Sets.Add(take set)
             this.Show()
+        }
+
+        // ---- the Properties panel of a selection of several ----
+
+        // the answers of serve (markupAttributes) for the elements of the selection shown, in its order (undefined: not yet)
+        public List<string> Several
+
+        // The attributes the selected elements have in common: asked for each element; when all answers came, the rows (UpdatedSeveral).
+        undefined UpdateSeveral(List<int> selection) {
+            var key = "\u0002"
+            foreach (k in selection) { key = key + this.KeyOf(k) + "\u0003" }
+            if (key == this.ShownKey) { return }
+            this.ShownKey = key
+            this.Several.Clear()
+            if (this.Host == undefined || this.Host.Forge == undefined) { return }
+            foreach (k in selection) { this.Several.Add(undefined) }
+            for (var i = 0; i < selection.Count; i = i + 1) {
+                var e = this.Model.Elements[selection[i]]
+                var p = JsonNode.MakeObject()
+                p.Put("tag", JsonNode.MakeText(e.Tag))
+                p.Put("ancestors", JsonNode.Strings(this.Model.Ancestors(selection[i])))
+                p.Put("path", JsonNode.MakeText(this.PathForServe()))
+                p.Put("text", JsonNode.MakeText(this.Code.Text))
+                defined int at = i
+                this.Host.Forge.Serve("markupAttributes", p.ToJson(), func (string result, string error) on this => { this.SeveralAnswered(result, error, (taking at), (taking key)) })
+            }
+        }
+
+        undefined SeveralAnswered(string result, string error, defined int at, string key) {
+            if (key != this.ShownKey || at >= this.Several.Count) { return }
+            this.Several[at] = error != "" ? "{}" : result
+            foreach (r in this.Several) {
+                if (r == undefined) { return }
+            }
+            this.ShowSeveral(key)
+        }
+
+        // The rows of the attributes all selected elements have (in the order of the first): a value they share, "(mixed)" where they differ; a change sets it
+        // in all of them (one undo step).
+        undefined ShowSeveral(string key) {
+            var selection = this.Selection()
+            if (this.Model == undefined || selection.Count != this.Several.Count) { return }
+            var roots = new List<JsonNode>(Owns.Values)
+            foreach (r in this.Several) { roots.Add(JsonNode.Parse(r)) }
+            var set = new Spark.PropertySet(I18n.Format("spark.markup", "props.several", "count", selection.Count))
+            // (who is changed: start and tag of each element, and the default of the attribute for each - the default again takes it away)
+            var who = ""
+            foreach (k in selection) { who = who + this.Model.Elements[k].Start + "\u0001" + this.Model.Elements[k].Tag + "\u0002" }
+            var attrs = roots[0].Get("attributes")
+            if (attrs == undefined) { return }
+            for (var i = 0; i < attrs.Count; i = i + 1) {
+                var a = attrs.At(i)
+                var n = a.Get("name").AsString()
+                var kind = a.Get("kind").AsString()
+                var category = a.Get("category").AsString()
+                var values = new List<string>()
+                var defaults = ""
+                var common = true
+                var present = false
+                for (var s = 0; s < selection.Count && common; s = s + 1) {
+                    var mine = SparkMarkup.MarkupEditor.AttributeIn(roots[s], n)
+                    if (mine == undefined) {
+                        common = false
+                        break
+                    }
+                    var shown = mine.Get("default")
+                    string fallback = shown != undefined && shown.IsString ? shown.AsString() : ""
+                    var there = this.Model.Elements[selection[s]].Find(n)
+                    if (there != undefined) { present = true }
+                    values.Add(there != undefined ? there.Value : fallback)
+                    defaults = defaults + fallback + "\u0001"
+                }
+                if (!common) { continue }
+                var mixed = false
+                foreach (v in values) {
+                    if (v != values[0]) { mixed = true }
+                }
+                var row = set.Add(n, kind == "event" ? "text" : kind, mixed ? SparkMarkup.MarkupEditor.Mixed() : values[0], SparkMarkup.MarkupEditor.T(category == "" ? "category.element" : "category." + category))
+                row.IsSet = present
+                var detail = a.Get("detail")
+                if (detail != undefined && detail.IsString) { row.Description = detail.AsString() }
+                var choices = a.Get("choices")
+                if (choices != undefined) {
+                    for (var k = 0; k < choices.Count; k = k + 1) { row.Choices.Add(choices.At(k).AsString()) }
+                }
+                if (kind == "bool") {
+                    row.Kind = "choice"
+                    row.Choices.Add("true")
+                    row.Choices.Add("false")
+                }
+                string attribute = n
+                row.OnSet = func (string value) on this => { this.SetSeveral((taking who), (taking attribute), value, (taking defaults)) }
+            }
+            this.Sets.Add(take set)
+            this.Show()
+        }
+
+        // What a row shows where the selected elements have different values.
+        public static string Mixed() { return "(mixed)" }
+
+        // The attribute of this name in an answer of markupAttributes (undefined: none).
+        static JsonNode AttributeIn(JsonNode root, string name) {
+            var attrs = root.Get("attributes")
+            if (attrs == undefined) { return undefined }
+            for (var i = 0; i < attrs.Count; i = i + 1) {
+                var a = attrs.At(i)
+                if (a.Get("name").AsString() == name) { return a }
+            }
+            return undefined
+        }
+
+        // Sets an attribute in several elements (`who`: start and tag of each; `defaults`: the default of the attribute for each - a value that is the default
+        // takes the attribute away): one change of the text, one undo step; the selection stays.
+        public undefined SetSeveral(string who, string name, string value, string defaults) {
+            if (!this.Current() || this.Code.ReadOnly) { return }
+            var parts = who.Split("\u0002")
+            var fallbacks = defaults.Split("\u0001")
+            var text = this.Code.Text
+            var changes = new List<SparkMarkup.Change>(Owns.Values)
+            var starts = new List<int>()
+            for (var i = 0; i < parts.length; i = i + 1) {
+                string one = parts[i]
+                if (one == "") { continue }
+                var bits = one.Split("\u0001")
+                var index = this.Model.Named(bits[0].ToInt(), bits[1])
+                if (index < 0) { continue }
+                starts.Add(this.Model.Elements[index].Start)
+                string fallback = i < fallbacks.length ? fallbacks[i] : ""
+                var c = SparkMarkup.Change.Of(text, this.Model.Elements[index], name, SparkMarkup.MarkupEditor.SameValue(value, fallback) ? "" : value)
+                if (c.Length >= 0) { changes.Add(take c) }
+            }
+            this.ChangeKeeping(changes, starts, this.Selected() >= 0 ? this.Model.Elements[this.Selected()].Start : -1)
+        }
+
+        // Changes of the designer as one (one undo step) that keep the selection: `starts` the starts of the selected elements before them, `primary` the one at
+        // the caret - where they are after the changes (none of the changes may lie in front of a start inside its element's tag name).
+        undefined ChangeKeeping(List<SparkMarkup.Change> changes, List<int> starts, defined int primary) {
+            var text = this.Code.Text
+            var all = SparkMarkup.Edits.All(text, changes)
+            if (all == undefined || text.Substring(all.Start, all.Length) == all.Text) { return }
+            var now = new List<int>()
+            foreach (st in starts) { now.Add(SparkMarkup.Edits.Shifted(changes, st)) }
+            var caret = primary >= 0 ? SparkMarkup.Edits.Shifted(changes, primary) : -1
+            this.Change(all.Start, all.Length, all.Text)
+            this.PickStarts(now, caret)
+            this.Refresh()
+        }
+
+        // Selects the elements that start at `starts` in the text as it is now (the model may still be the one of the text before): the caret into the one at
+        // `primary` (-1: the first).
+        public undefined PickStarts(List<int> starts, defined int primary) {
+            this.Picked.Clear()
+            foreach (st in starts) { this.Picked.Add(st) }
+            var at = primary >= 0 ? primary : starts.Count > 0 ? starts[0] : -1
+            if (at < 0) { return }
+            this.Code.SetCaret(UI.M.Min(this.Code.Text.Length, at + 1))
+            this.Moved()
         }
 
         // Is a value the default `fallback` ("": none)? Names of flags in any order (`Left, Top` is `Top|Left`), case aside.
@@ -1531,6 +1881,7 @@ namespace SparkMarkup {
                 return
             }
             replace this.Catalog = SparkMarkup.ElementKind.FromJson(result)
+            this.UpdateDots()
             if (this.Toolbox != undefined && this.Toolbox.Editor == this) { this.Toolbox.Fill() }
         }
 
@@ -1626,6 +1977,15 @@ namespace SparkMarkup {
             return UI.M.Max(0, g)
         }
 
+        // How near (pixels) an edge or the middle of an element moved or resized in an absolute container snaps to a guide line - an edge or the middle of a
+        // sibling or of the container; the guides win over the grid (the setting markup.guides; none while Alt is held).
+        public defined int GuideReach() {
+            if (this.Host != undefined && !this.Host.Settings("spark.markup").Bool("markup.guides", true)) { return 0 }
+            var root = this.Design.Host
+            if (root != undefined && UI.Keyboard.Alt(root.Modifiers)) { return 0 }
+            return 5
+        }
+
         // Where the pointer holds the element moved by a drag of the picture (from the corner of its box; grabStart: the start of the element, -1 none).
         defined int grabStart = -1
         defined int grabX = 0
@@ -1639,7 +1999,106 @@ namespace SparkMarkup {
             if (target < 0) { return undefined }
             var model = this.Model
             var held = moving >= 0 && this.Model.Elements[moving].Start == this.grabStart
-            return SparkMarkup.Layout.Find(boxes, x, y, moving, w, h, func (int element, string name) on model => { return this.AttributeOf(element, name) }, model.ChildrenOf(target), held ? this.grabX : 0, held ? this.grabY : 0, this.GridSize())
+            var along = this.Along(moving)
+            var ins = SparkMarkup.Layout.Find(boxes, x, y, moving, w, h, func (int element, string name) on model => { return this.AttributeOf(element, name) }, model.ChildrenOf(target), held ? this.grabX : 0, held ? this.grabY : 0, this.GridSize(), this.GuideReach(), along)
+            if (ins == undefined || along.Count == 0) { return ins }
+            // (several moved: not into one of them; out of their container only when they share it and the target has room for all)
+            foreach (k in along) {
+                if (SparkMarkup.Layout.Within(boxes, ins.Container, k)) { return undefined }
+            }
+            if (!ins.InPlace && !this.TakesAll(ins, moving, along)) { return undefined }
+            return ins
+        }
+
+        // The other selected elements a move of `moving` takes along (none: it is not selected, or alone).
+        public List<int> Along(defined int moving) {
+            var out = new List<int>()
+            if (moving < 0) { return out }
+            var all = this.TopLevel(this.Selection())
+            if (all.Count < 2 || all.IndexOf(moving) < 0) { return out }
+            foreach (k in all) {
+                if (k != moving) { out.Add(k) }
+            }
+            return out
+        }
+
+        // Can the container of the insertion take the moved element and those it takes along: they share their container, and the target has room for all.
+        bool TakesAll(SparkMarkup.Insertion ins, defined int moving, List<int> along) {
+            var parent = this.Model.Elements[moving].Parent
+            foreach (k in along) {
+                if (this.Model.Elements[k].Parent != parent) { return false }
+            }
+            var n = along.Count + 1
+            var have = this.Model.ChildrenOf(ins.Container).Count - (ins.Container == parent ? n : 0)
+            if (ins.Container == this.Model.Root()) { return true }
+            var kind = this.KindOf(this.Model.Elements[ins.Container].Tag)
+            if (kind == undefined) { return true }
+            if (kind.Layout == "single" && have + n > 1) { return false }
+            return kind.Max <= 0 || have + n <= kind.Max
+        }
+
+        // The selected elements (indexes of the model, in the order of the markup): the one at the caret and the others of a selection of several - those
+        // only while the model is the one of the text.
+        public List<int> Selection() {
+            var out = new List<int>()
+            if (this.Model == undefined) { return out }
+            var primary = this.Selected()
+            if (!this.Current()) {
+                if (primary >= 0) { out.Add(primary) }
+                return out
+            }
+            for (var i = 0; i < this.Model.Elements.Count; i = i + 1) {
+                if (i == primary || this.Picked.IndexOf(this.Model.Elements[i].Start) >= 0) { out.Add(i) }
+            }
+            return out
+        }
+
+        // The elements of a selection that are not inside another one of it, without the root: what is copied, deleted or moved.
+        public List<int> TopLevel(List<int> selection) {
+            var out = new List<int>()
+            var root = this.Model == undefined ? -1 : this.Model.Root()
+            foreach (k in selection) {
+                if (k == root) { continue }
+                var inside = false
+                var up = this.Model.Elements[k].Parent
+                while (up >= 0 && !inside) {
+                    if (selection.IndexOf(up) >= 0 && up != root) { inside = true }
+                    up = this.Model.Elements[up].Parent
+                }
+                if (!inside) { out.Add(k) }
+            }
+            return out
+        }
+
+        // Selects elements (indexes of the model) with the one at `primary` at the caret.
+        public undefined SelectSeveral(List<int> elements, defined int primary) {
+            if (this.Model == undefined) { return }
+            var starts = new List<int>()
+            foreach (k in elements) { starts.Add(this.Model.Elements[k].Start) }
+            this.PickStarts(starts, primary >= 0 ? this.Model.Elements[primary].Start : -1)
+        }
+
+        // Ctrl+click: the element joins the selection or leaves it; Shift+click: it joins it. The element clicked is the primary one (when it leaves: the one selected
+        // before it). The root is no part of a selection of several.
+        public undefined Toggle(defined int element, bool off) {
+            var root = this.Model.Root()
+            if (element < 0 || element == root) { return }
+            var all = this.Selection()
+            var rootAt = all.IndexOf(root)
+            if (rootAt >= 0) { all.RemoveAt(rootAt) }
+            var at = all.IndexOf(element)
+            var primary = element
+            if (off && at >= 0) {
+                all.RemoveAt(at)
+                if (all.Count == 0) {
+                    this.Deselect()
+                    return
+                }
+                primary = this.Selected() != element && all.IndexOf(this.Selected()) >= 0 ? this.Selected() : all[all.Count - 1]
+            } else if (at < 0) {
+                all.Add(element)
+            }
+            this.SelectSeveral(all, primary)
         }
 
         // Is the element a child of an absolute container (a Canvas, a Panel, the root)?
@@ -1664,7 +2123,18 @@ namespace SparkMarkup {
                 this.Design.ClearDrop()
                 return
             }
-            this.Design.ShowDrop(SparkMarkup.Layout.BoxOf(this.Boxes(), ins.Container), ins)
+            var boxes = this.Boxes()
+            // (several moved into an absolute container: the rectangles of the others where they go, as they lie to the one held)
+            var more = new List<int>()
+            var target = SparkMarkup.Layout.BoxOf(boxes, ins.Container)
+            var held = SparkMarkup.Layout.BoxOf(boxes, moving)
+            if (target != undefined && target.IsAbsolute() && held != undefined && ins.Kind == "rect") {
+                foreach (k in this.Along(moving)) {
+                    var b = SparkMarkup.Layout.BoxOf(boxes, k)
+                    if (b != undefined && (!ins.InPlace || this.InAbsolute(k))) { foreach (v in [ins.X + b.X - held.X, ins.Y + b.Y - held.Y, b.W, b.H]) { more.Add(v) } }
+                }
+            }
+            this.Design.ShowDrop(target, ins, more)
         }
 
         // The selected element: the one at the caret (-1 none).
@@ -1684,6 +2154,7 @@ namespace SparkMarkup {
 
         // Nothing selected: the caret before the root (the outline goes, the Properties panel says so).
         public undefined Deselect() {
+            this.Picked.Clear()
             this.Code.SetCaret(0)
             this.Moved()
         }
@@ -1712,11 +2183,60 @@ namespace SparkMarkup {
                 if (handle >= 0 && this.BeginResize(handle, x, y)) { return }
             }
             var e = this.ElementAtPoint(x, y)
+            var root = this.Design.Host
+            var mods = root == undefined ? UI.KeyMods.None : root.Modifiers
+            if (button == 1 && e >= 0 && this.Current() && (UI.Keyboard.Shortcut(mods) || UI.Keyboard.Shift(mods))) {
+                this.Toggle(e, UI.Keyboard.Shortcut(mods))
+                return
+            }
+            if (button == 1 && this.BeginBand(e, x, y)) { return }
             if (e >= 0) { this.Select(e) }
             if (button == 3) { this.OpenMenu(x, y) }
         }
 
+        // ---- the rubber band ----
+
+        // the container whose children the rubber band selects (-1: none) and where it began
+        defined int bandFrom = -1
+        defined int bandX = 0
+        defined int bandY = 0
+
+        // A press on the empty part of a container (no child under the pointer) begins a rubber band - unless the container is the one selected: a drag moves it then.
+        // The container is selected.
+        bool BeginBand(defined int e, defined int x, defined int y) {
+            if (e < 0 || !this.Current()) { return false }
+            var b = SparkMarkup.Layout.BoxOf(this.Boxes(), e)
+            if (b == undefined || !b.IsContainer()) { return false }
+            if (e != this.Model.Root() && this.Selection().IndexOf(e) >= 0) { return false }
+            this.Select(e)
+            this.bandFrom = e
+            this.bandX = x
+            this.bandY = y
+            this.Design.Banding = true
+            return true
+        }
+
+        // The button let go: the children of the container the band touches are selected (none: the container stays selected; a band of a few pixels is a click).
+        undefined EndBand(defined int x, defined int y) {
+            var from = this.bandFrom
+            this.bandFrom = -1
+            this.Design.ClearBand()
+            if (from < 0 || !this.Current() || UI.M.Abs(x - this.bandX) + UI.M.Abs(y - this.bandY) < 4) { return }
+            var hits = SparkMarkup.Layout.InRect(this.Boxes(), from, this.bandX, this.bandY, x, y)
+            if (hits.Count == 0) { return }
+            this.SelectSeveral(hits, hits[0])
+        }
+
+        undefined CancelBand() {
+            this.bandFrom = -1
+            this.Design.ClearBand()
+        }
+
         undefined DraggedTo(defined int x, defined int y) {
+            if (this.bandFrom >= 0) {
+                this.Design.SetBand(this.bandX, this.bandY, x, y)
+                return
+            }
             if (this.resizing >= 0) {
                 this.ResizeTo(x, y)
                 return
@@ -1729,6 +2249,10 @@ namespace SparkMarkup {
         }
 
         undefined Released(defined int x, defined int y) {
+            if (this.bandFrom >= 0) {
+                this.EndBand(x, y)
+                return
+            }
             if (this.resizing >= 0) {
                 this.EndResize(x, y)
                 return
@@ -1780,14 +2304,22 @@ namespace SparkMarkup {
         // The pointer at (x, y) while a handle is dragged: the new bounds, shown as a rectangle in the container.
         undefined ResizeTo(defined int x, defined int y) {
             var f = this.ResizeFrom
-            replace this.ResizeBounds = SparkMarkup.Resize.Bounds(this.resizing, f[0], f[1], f[2], f[3], x - this.resizeX, y - this.resizeY, this.GridSize())
-            var r = this.ResizeBounds
             var parent = this.Model.Elements[this.resizeElement].Parent
+            var boxes = this.Boxes()
+            var container = SparkMarkup.Layout.BoxOf(boxes, parent)
+            // (in the picture: where Left/Top 0 is, from the box and its Left/Top then)
+            var ox = f[4] - f[0]
+            var oy = f[5] - f[1]
+            // the guides: the edges of the siblings and of the container (an edge within reach snaps to one before the grid)
+            var reach = this.GuideReach()
+            var guides = container == undefined || reach <= 0 ? undefined : SparkMarkup.Snaplines.Of(container, SparkMarkup.Layout.Others(boxes, parent, this.resizeElement))
+            replace this.ResizeBounds = SparkMarkup.Resize.Bounds(this.resizing, f[0], f[1], f[2], f[3], x - this.resizeX, y - this.resizeY, this.GridSize(), 4, guides, reach, ox, oy)
+            var r = this.ResizeBounds
             var ins = new SparkMarkup.Insertion()
             ins.Container = parent
-            // (in the picture: where Left/Top 0 is, from the box and its Left/Top then)
-            ins.Mark("rect", f[4] - f[0] + r[0], f[5] - f[1] + r[1], r[2], r[3])
-            this.Design.ShowDrop(SparkMarkup.Layout.BoxOf(this.Boxes(), parent), ins)
+            ins.Mark("rect", ox + r[0], oy + r[1], r[2], r[3])
+            if (guides != undefined) { replace ins.Lines = guides.Lines(ox + r[0], oy + r[1], r[2], r[3], SparkMarkup.Resize.Mask(this.resizing)) }
+            this.Design.ShowDrop(container, ins)
         }
 
         // The handle let go: Left/Top where they changed, Width/Height where the size changed - one edit of the start tag (one undo step).
@@ -1903,7 +2435,9 @@ namespace SparkMarkup {
             this.grabStart = -1
             if (ins == undefined) { return UI.DropEffect.None }
             if (moving >= 0) {
-                this.MoveTo(moving, ins)
+                var along = this.Along(moving)
+                if (along.Count > 0) { this.MoveSeveral(moving, along, ins) }
+                else { this.MoveTo(moving, ins) }
                 return UI.DropEffect.Move
             }
             if (data.Kind != SparkMarkup.Toolbox.DragKind()) { return UI.DropEffect.None }
@@ -1932,20 +2466,41 @@ namespace SparkMarkup {
         // A change of the text by the designer (not typed: no suggestions after it).
         undefined Change(defined int start, defined int length, string text) {
             this.quiet = this.Host != undefined
+            this.designing = true
             this.Code.Replace(start, length, text)
+            this.designing = false
         }
 
         // Puts markup into the text at an insertion (one step of the undo) and selects it.
+        // Several elements in the markup (pasted together) go in one after the other and are selected together.
         public undefined Put(string markup, SparkMarkup.Insertion ins, bool fresh) {
             if (this.Code.ReadOnly || !this.Current()) { return }
             var text = this.Code.Text
-            var fitted = this.Fitted(markup, ins, fresh)
-            var c = SparkMarkup.Edits.Insertion(text, this.Model, ins.Container, ins.Index, fitted)
-            var first = fitted.Split("\n")[0]
-            var at = c.Start + c.Text.IndexOf(first)
+            var pieces = SparkMarkup.Edits.Pieces(markup)
+            if (pieces.Count == 0) { return }
+            var fitted = new List<string>()
+            foreach (piece in pieces) { fitted.Add(this.Fitted(piece, ins, fresh)) }
+            var c = SparkMarkup.Edits.Insertion(text, this.Model, ins.Container, ins.Index, "\n".Join(fitted))
+            var starts = SparkMarkup.MarkupEditor.StartsIn(c, fitted, c.Start)
             this.Change(c.Start, c.Length, c.Text)
-            this.Code.SetCaret(UI.M.Min(this.Code.Text.Length, at + 1))
+            if (starts.Count > 1) { this.PickStarts(starts, starts[0]) }
+            else { this.Code.SetCaret(UI.M.Min(this.Code.Text.Length, starts[0] + 1)) }
             this.Refresh()
+        }
+
+        // Where the pieces of markup an insertion put in start in the text after it (`at`: where the insertion's text begins then).
+        static List<int> StartsIn(SparkMarkup.Change c, List<string> pieces, defined int at) {
+            var out = new List<int>()
+            var from = 0
+            foreach (piece in pieces) {
+                string one = piece
+                var first = one.Split("\n")[0]
+                var k = c.Text.IndexOf(first, from)
+                if (k < 0) { k = from }
+                out.Add(at + k)
+                from = k + first.Length
+            }
+            return out
         }
 
         // Moves an element to an insertion (cut from its place and put in at the new one: one step of the undo); at its own place only the attributes of the
@@ -1984,29 +2539,137 @@ namespace SparkMarkup {
             this.Refresh()
         }
 
+        // Moves the selected elements with the one held (`moving`; `along` the others - their places in the markup do not matter, they go in their order).
+        // Inside an absolute container (the insertion InPlace): Left/Top of each one of an absolute container change by the distance the held one moved (their
+        // positions to each other stay; none goes left of or above its container). Into another container (they share theirs): cut from their places and put in
+        // at the new one in their order - into an absolute container each where it lies to the held one. One step of the undo; they stay selected.
+        public undefined MoveSeveral(defined int moving, List<int> along, SparkMarkup.Insertion ins) {
+            if (this.Code.ReadOnly || !this.Current()) { return }
+            var text = this.Code.Text
+            var group = new List<int>()
+            for (var i = 0; i < this.Model.Elements.Count; i = i + 1) {
+                if (i == moving || along.IndexOf(i) >= 0) { group.Add(i) }
+            }
+            var changes = new List<SparkMarkup.Change>(Owns.Values)
+            var starts = new List<int>()
+            foreach (k in group) { starts.Add(this.Model.Elements[k].Start) }
+            if (ins.InPlace) {
+                var dl = SparkMarkup.MarkupEditor.Number(ins.Get("Left")) - SparkMarkup.MarkupEditor.IntOf(this.Model, moving, "Left")
+                var dt = SparkMarkup.MarkupEditor.Number(ins.Get("Top")) - SparkMarkup.MarkupEditor.IntOf(this.Model, moving, "Top")
+                var moved = new List<int>()
+                foreach (k in group) {
+                    if (this.InAbsolute(k)) { moved.Add(k) }
+                }
+                foreach (k in moved) {
+                    dl = UI.M.Max(dl, 0 - SparkMarkup.MarkupEditor.IntOf(this.Model, k, "Left"))
+                    dt = UI.M.Max(dt, 0 - SparkMarkup.MarkupEditor.IntOf(this.Model, k, "Top"))
+                }
+                if (dl == 0 && dt == 0) { return }
+                foreach (k in moved) {
+                    var l = SparkMarkup.MarkupEditor.IntOf(this.Model, k, "Left") + dl
+                    var t = SparkMarkup.MarkupEditor.IntOf(this.Model, k, "Top") + dt
+                    var c = this.TagChange(k, new List<string>(["Left", l == 0 ? "" : "" + l, "Top", t == 0 ? "" : "" + t]))
+                    if (c != undefined) { changes.Add(take c) }
+                }
+                this.ChangeKeeping(changes, starts, this.Model.Elements[moving].Start)
+                return
+            }
+            var parent = this.Model.Elements[moving].Parent
+            var boxes = this.Boxes()
+            var held = SparkMarkup.Layout.BoxOf(boxes, moving)
+            var absolute = this.LayoutOf(ins.Container) == "canvas"
+            var left = SparkMarkup.MarkupEditor.Number(ins.Get("Left"))
+            var top = SparkMarkup.MarkupEditor.Number(ins.Get("Top"))
+            var pieces = new List<string>()
+            foreach (k in group) {
+                var e = this.Model.Elements[k]
+                var mine = new SparkMarkup.Insertion()
+                mine.Container = ins.Container
+                for (var i = 0; i + 1 < ins.Attributes.Count; i = i + 2) { mine.Set(ins.Attributes[i], ins.Attributes[i + 1]) }
+                var b = SparkMarkup.Layout.BoxOf(boxes, k)
+                if (absolute && k != moving && b != undefined && held != undefined) {
+                    var l = UI.M.Max(0, left + b.X - held.X)
+                    var t = UI.M.Max(0, top + b.Y - held.Y)
+                    mine.Set("Left", l == 0 ? "" : "" + l)
+                    mine.Set("Top", t == 0 ? "" : "" + t)
+                }
+                var markup = this.Fitted(SparkMarkup.Edits.Extract(text, e), mine, false)
+                if (ins.Container != parent) { markup = SparkMarkup.Edits.SetAttribute(markup, "ZIndex", "") }
+                pieces.Add(markup)
+            }
+            // (the place: before a child that stays; behind the last that stays when the moved ones are the last)
+            var kids = this.Model.ChildrenOf(ins.Container)
+            var index = ins.Index
+            if (index >= kids.Count) {
+                index = kids.Count
+                while (index > 0 && group.IndexOf(kids[index - 1]) >= 0) { index = index - 1 }
+            }
+            var insertion = SparkMarkup.Edits.Insertion(text, this.Model, ins.Container, index, "\n".Join(pieces))
+            foreach (k in group) {
+                var r = SparkMarkup.Edits.Removal(text, this.Model.Elements[k])
+                // (the place lies in the lines that go: not possible)
+                if (insertion.Start > r.Start && insertion.Start < r.Start + r.Length) { return }
+                changes.Add(take r)
+            }
+            var at = SparkMarkup.Edits.Shifted(changes, insertion.Start)
+            var now = SparkMarkup.MarkupEditor.StartsIn(insertion, pieces, at)
+            var primary = now[group.IndexOf(moving)]
+            // (the insertion first: at the start of a removal it goes in before it)
+            changes.Insert(0, take insertion)
+            var all = SparkMarkup.Edits.All(text, changes)
+            if (all == undefined || text.Substring(all.Start, all.Length) == all.Text) { return }
+            this.Change(all.Start, all.Length, all.Text)
+            this.PickStarts(now, primary)
+            this.Refresh()
+        }
+
+        // A number of an attribute's value ("" or none: 0).
+        static defined int Number(string value) {
+            if (value == undefined || value.Trim() == "") { return 0 }
+            var v = value.Trim().TryToInt()
+            return v == undefined ? 0 : v
+        }
+
+        // The change of an element's start tag that sets attributes (pairs name, value; "" takes one away) - as small as it can be (undefined: none).
+        SparkMarkup.Change TagChange(defined int element, List<string> pairs) {
+            var e = this.Model.Elements[element]
+            var text = this.Code.Text
+            var old = text.Substring(e.Start, e.StartTagEnd - e.Start)
+            var tag = old
+            for (var i = 0; i + 1 < pairs.Count; i = i + 2) { tag = SparkMarkup.Edits.SetAttribute(tag, pairs[i], pairs[i + 1]) }
+            if (tag == old) { return undefined }
+            return SparkMarkup.Edits.Minimal(e.Start, old, tag)
+        }
+
         // ---- the clipboard and the order ----
 
-        // Can the selected element be copied (any but the root), cut or deleted (and the document be changed)?
+        // Can the selected element be copied (any but the root), cut or deleted (and the document be changed)? (A selection of several: all of them but the root
+        // and those inside another selected one.)
         public bool CanCopyElement() {
-            var s = this.Selected()
-            return this.Current() && s >= 0 && s != this.Model.Root()
+            return this.Current() && this.TopLevel(this.Selection()).Count > 0
         }
 
         public bool CanPasteElement() { return !this.Code.ReadOnly && this.Current() && SparkMarkup.Edits.IsMarkup(Clipboard.GetText()) }
 
+        // The markup of the selected elements (several: one after the other, in the order of the markup - their Left/Top keep their places to each other).
         public undefined CopyElement() {
             if (!this.CanCopyElement()) { return }
-            Clipboard.SetText(SparkMarkup.Edits.Extract(this.Code.Text, this.Model.Elements[this.Selected()]))
+            var pieces = new List<string>()
+            foreach (k in this.TopLevel(this.Selection())) { pieces.Add(SparkMarkup.Edits.Extract(this.Code.Text, this.Model.Elements[k])) }
+            Clipboard.SetText("\n".Join(pieces))
         }
 
         public undefined DeleteElement() {
             if (this.Code.ReadOnly || !this.CanCopyElement()) { return }
-            var index = this.Selected()
-            var e = this.Model.Elements[index]
-            var parent = e.Parent
-            var c = SparkMarkup.Edits.Removal(this.Code.Text, e)
+            var all = this.TopLevel(this.Selection())
+            var text = this.Code.Text
+            var changes = new List<SparkMarkup.Change>(Owns.Values)
+            foreach (k in all) { changes.Add(SparkMarkup.Edits.Removal(text, this.Model.Elements[k])) }
+            var c = SparkMarkup.Edits.All(text, changes)
+            var parent = this.Model.Elements[all[0]].Parent
             this.Change(c.Start, c.Length, c.Text)
-            // (the parent is selected: it starts where it started - the removal is after it)
+            this.Picked.Clear()
+            // (the parent of the first is selected: it starts where it started - the removals are after it)
             var p = parent >= 0 ? this.Model.Elements[parent].Start : 0
             this.Code.SetCaret(p < c.Start ? p + 1 : 0)
             this.Refresh()
@@ -2047,7 +2710,12 @@ namespace SparkMarkup {
         // markup and with it the layout stay. In other containers by the order of the markup (the last one is drawn on top).
         public undefined Arrange(string how) {
             if (this.Code.ReadOnly || !this.CanCopyElement()) { return }
-            var index = this.Selected()
+            var several = this.TopLevel(this.Selection())
+            if (several.Count > 1) {
+                this.ArrangeSeveral(several, how)
+                return
+            }
+            var index = several[0]
             var parent = this.Model.Elements[index].Parent
             var pk = this.KindOf(this.Model.Elements[parent].Tag)
             if (parent == this.Model.Root() || (pk != undefined && pk.Panel)) {
@@ -2071,6 +2739,128 @@ namespace SparkMarkup {
                 if (v != undefined) { ins.Set(n, v) }
             }
             this.MoveTo(index, ins)
+        }
+
+        // Bring to Front ... of several selected elements: in each panel by ZIndex - the selected children of a panel one after the other (to the front the lowest
+        // first, so they keep their order among each other), one change of the text for all; in other containers by the order of the markup (to the front:
+        // at the end, to the back: at the start - only when they share their container; forward and backward: one place each, the first that can move first).
+        undefined ArrangeSeveral(List<int> several, string how) {
+            defined int step = how == "front" ? 2 : how == "back" ? -2 : how == "forward" ? 1 : -1
+            var text = this.Code.Text
+            var changes = new List<SparkMarkup.Change>(Owns.Values)
+            var parents = new List<int>()
+            foreach (k in several) {
+                var parent = this.Model.Elements[k].Parent
+                if (parents.IndexOf(parent) < 0) { parents.Add(parent) }
+            }
+            foreach (parent in parents) {
+                defined int up = parent
+                var pk = this.KindOf(this.Model.Elements[up].Tag)
+                if (!(up == this.Model.Root() || (pk != undefined && pk.Panel))) {
+                    if (parents.Count == 1) { this.ArrangeInMarkup(several, up, step) }
+                    return
+                }
+                var siblings = new List<int>()
+                foreach (k in this.Model.ChildrenOf(up)) {
+                    if (!this.Model.Elements[k].Tag.Contains(".")) { siblings.Add(k) }
+                }
+                var z = new List<int>()
+                foreach (k in siblings) { z.Add(SparkMarkup.MarkupEditor.ZOf(this.Model, k)) }
+                // (the selected children from the lowest to the topmost)
+                var order = SparkMarkup.ZOrder.Of(z)
+                var mine = new List<int>()
+                foreach (at in order) {
+                    if (several.IndexOf(siblings[at]) >= 0) { mine.Add(at) }
+                }
+                var now = new List<int>()
+                foreach (v in z) { now.Add(v) }
+                var n = mine.Count
+                for (var i = 0; i < n; i = i + 1) {
+                    // front and backward: the lowest first; back and forward: the topmost first
+                    var at = step == 2 || step == -1 ? mine[i] : mine[n - 1 - i]
+                    now = SparkMarkup.ZOrder.Move(now, at, step)
+                }
+                for (var i = 0; i < siblings.Count; i = i + 1) {
+                    if (now[i] == z[i]) { continue }
+                    var c = this.TagChange(siblings[i], new List<string>(["ZIndex", now[i] == 0 ? "" : "" + now[i]]))
+                    if (c != undefined) { changes.Add(take c) }
+                }
+            }
+            var starts = new List<int>()
+            foreach (k in several) { starts.Add(this.Model.Elements[k].Start) }
+            this.ChangeKeeping(changes, starts, this.Selected() >= 0 ? this.Model.Elements[this.Selected()].Start : -1)
+        }
+
+        // Several children of a container that is drawn in the order of the markup to its end (front), its start (back), or one place on (forward, backward).
+        undefined ArrangeInMarkup(List<int> several, defined int parent, defined int step) {
+            var siblings = this.Model.ChildrenOf(parent)
+            var first = siblings.Count
+            var last = -1
+            foreach (k in several) {
+                var at = siblings.IndexOf(k)
+                first = UI.M.Min(first, at)
+                last = UI.M.Max(last, at)
+            }
+            var to = step == 2 ? siblings.Count : step == -2 ? 0 : step == 1 ? last + 2 : first - 1
+            if (to < 0 || to > siblings.Count) { return }
+            var ins = new SparkMarkup.Insertion()
+            ins.Container = parent
+            ins.Index = to
+            var moving = several[0]
+            var along = new List<int>()
+            foreach (k in several) {
+                if (k != moving) { along.Add(k) }
+            }
+            this.MoveSeveral(moving, along, ins)
+        }
+
+        // ---- Align, Make Same Size, Distribute: several elements of one absolute container ----
+
+        // The selected elements these commands change: all in the same absolute container (at least 2; Distribute 3) - else none.
+        public List<int> Alignable(defined int least = 2) {
+            var out = new List<int>()
+            if (!this.Current() || this.Code.ReadOnly) { return out }
+            var all = this.TopLevel(this.Selection())
+            if (all.Count < least) { return out }
+            var parent = this.Model.Elements[all[0]].Parent
+            foreach (k in all) {
+                if (this.Model.Elements[k].Parent != parent || !this.InAbsolute(k)) { return out }
+            }
+            foreach (k in all) { out.Add(k) }
+            return out
+        }
+
+        // Aligns the selected elements on the primary one (SparkMarkup.Arrangement: "left" "center" "right" "top" "middle" "bottom", "width" "height" "size",
+        // "hspace" "vspace"): Left/Top where they change, Width/Height of the size commands - one change of the text.
+        public undefined AlignSelection(string how) {
+            var all = this.Alignable(how == "hspace" || how == "vspace" ? 3 : 2)
+            if (all.Count == 0) { return }
+            var boxes = this.Boxes()
+            var rects = new List<int>()
+            foreach (k in all) {
+                var b = SparkMarkup.Layout.BoxOf(boxes, k)
+                rects.Add(SparkMarkup.MarkupEditor.IntOf(this.Model, k, "Left"))
+                rects.Add(SparkMarkup.MarkupEditor.IntOf(this.Model, k, "Top"))
+                rects.Add(b != undefined ? b.W : SparkMarkup.MarkupEditor.IntOf(this.Model, k, "Width"))
+                rects.Add(b != undefined ? b.H : SparkMarkup.MarkupEditor.IntOf(this.Model, k, "Height"))
+            }
+            var primary = all.IndexOf(this.Selected())
+            if (primary < 0) { primary = all.Count - 1 }
+            var now = SparkMarkup.Arrangement.Apply(how, rects, primary)
+            var changes = new List<SparkMarkup.Change>(Owns.Values)
+            var starts = new List<int>()
+            for (var i = 0; i < all.Count; i = i + 1) {
+                starts.Add(this.Model.Elements[all[i]].Start)
+                var pairs = new List<string>()
+                if (now[i * 4] != rects[i * 4]) { foreach (v in ["Left", now[i * 4] == 0 ? "" : "" + now[i * 4]]) { pairs.Add(v) } }
+                if (now[i * 4 + 1] != rects[i * 4 + 1]) { foreach (v in ["Top", now[i * 4 + 1] == 0 ? "" : "" + now[i * 4 + 1]]) { pairs.Add(v) } }
+                if (now[i * 4 + 2] != rects[i * 4 + 2]) { foreach (v in ["Width", "" + now[i * 4 + 2]]) { pairs.Add(v) } }
+                if (now[i * 4 + 3] != rects[i * 4 + 3]) { foreach (v in ["Height", "" + now[i * 4 + 3]]) { pairs.Add(v) } }
+                if (pairs.Count == 0) { continue }
+                var c = this.TagChange(all[i], pairs)
+                if (c != undefined) { changes.Add(take c) }
+            }
+            this.ChangeKeeping(changes, starts, this.Model.Elements[all[primary]].Start)
         }
 
         // Bring to Front ... in a panel: the ZIndex attributes of the siblings (SparkMarkup.ZOrder.Move), one change of the text.
@@ -2138,6 +2928,27 @@ namespace SparkMarkup {
             arrange.Add(this.Row("menu.forward", "", editable && element, func () on this => { this.Arrange("forward") }))
             arrange.Add(this.Row("menu.backward", "", editable && element, func () on this => { this.Arrange("backward") }))
             this.Menu.Add(take arrange)
+            // (several in one absolute container: aligned on the primary one, its size, equal gaps)
+            var two = this.Alignable(2).Count > 0
+            var three = this.Alignable(3).Count > 0
+            var align = this.Row("menu.align", "", two, undefined)
+            foreach (how in ["left", "center", "right", "top", "middle", "bottom"]) {
+                string one = how
+                align.Add(this.Row("menu.align." + one, "", two, func () on this => { this.AlignSelection((taking one)) }))
+            }
+            this.Menu.Add(take align)
+            var size = this.Row("menu.size", "", two, undefined)
+            foreach (how in ["width", "height", "size"]) {
+                string one = how
+                size.Add(this.Row("menu.size." + one, "", two, func () on this => { this.AlignSelection((taking one)) }))
+            }
+            this.Menu.Add(take size)
+            var spread = this.Row("menu.spread", "", three, undefined)
+            foreach (how in ["hspace", "vspace"]) {
+                string one = how
+                spread.Add(this.Row("menu.spread." + one, "", three, func () on this => { this.AlignSelection((taking one)) }))
+            }
+            this.Menu.Add(take spread)
             this.Menu.Add(this.Row("menu.parent", "", this.Selected() >= 0 && this.Model.Elements[this.Selected()].Parent >= 0, func () on this => { this.SelectParent() }))
             this.Menu.Add(UI.MenuItem.Separator())
             this.Menu.Add(this.Row("menu.properties", "", this.Selected() >= 0, func () on this => { this.FocusProperties() }))
@@ -2156,7 +2967,8 @@ namespace SparkMarkup {
         bool DesignKey(UI.Keys key, UI.KeyMods mod) {
             var ctrl = UI.Keyboard.Shortcut(mod)
             if (key == UI.Keys.Escape) {
-                if (this.resizing >= 0) { this.CancelResize() }
+                if (this.bandFrom >= 0) { this.CancelBand() }
+                else if (this.resizing >= 0) { this.CancelResize() }
                 else if (this.Armed != "") { this.Arm("") }
                 else if (this.Design.ShowsDrop()) { this.Design.ClearDrop() }
                 else { this.Deselect() }
