@@ -3,7 +3,7 @@ namespace Assistant {
         // The assistant as a program: connects to spark when it runs (its MCP server), introduces itself at its first start (otherwise it waits
         // quietly to be poked), and shows its window. `character`: sparky, flint or wick ("" for the last one chosen); `withSpark`: it ends when spark
         // ends (spark started it).
-        static undefined Run(string character = "", bool withSpark = false) {
+        public static undefined Run(string character = "", bool withSpark = false) {
             var brain = new Assistant.Brain(character)
             brain.ExitWithSpark = withSpark
             // every open spark (spark-mcp/); an older spark only has its one connection file
