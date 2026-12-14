@@ -705,6 +705,7 @@ Effort: S = a day or two, M = three to six days, L = one to two weeks of one per
 | 6 | **Property elements, user converters, collections** (done, [stand](#stand-phase-6-property-elements-converters-style-chains-data-context-13122026)) | `<Owner.Member>`, `List<T>` members, `static T Parse(string)`, text content rule, `Orientation`/`Rows`/`Data` as real properties (or the overlay rows) | M | 4 |
 | 7 | **serve and designer** | `markupModel` (types, columns), `markupAttributes`/`markupCompletion` from the index and Bind for custom elements, `diagnostics` for `.fxml`; the three scanners of `serve_markup.c` removed; design view: inlined markup classes, placeholders for code classes; spark `ext/markup` property grid for custom elements | M | 4 (5, 6 for the new features) |
 | 8 | **Drop the tables, docs** (done, [stand 8a](#stand-phase-8a-the-generated-reference-page-13122026), [8b](#stand-phase-8b-the-old-path-is-removed-13122026)) | `markupschema.c` cut to the overlay; `docs/ui/markup.md` table generated (`forge markup-schema --docs`); `forge amalgamate packages/forge/native/libforge.c` (`--check`); remove `FIRE_FXML`; update docs/ROADMAP* | S | 4-7 |
+| 9 | **Code at design time and at run time** ([phase 9](#phase-9-code-at-design-time-and-at-run-time)) | a sandbox policy for the VM (denied capability categories, `SandboxException`), `[RuntimeOnly]`/`[DesignOnly]`/`Design.Active`, the designer runs the classes of the project inside the sandbox, placeholders with the reason, `[DesignData]` | L | 7, 6e |
 
 **Tests per phase.**
 
@@ -881,6 +882,41 @@ namespace App {
 4. *Emit* writes `BrowserBase` with `var e1 = new App.Toolbar()`, `e1.Dock = UI.Dock.Top`, `e1.CanGoBack = false`, `e1.Spacing = 8`, `e1.OnNavigate = func (string a1) on this => { this.Navigate(this.bar, a1) }`, `e1.AddExtra(e2)`, `e0.Add(e1)`, `this.bar = e1` - plain fire, no reflection. The compiler type-checks it like any code.
 
 **The designer and completion.** In spark, `<local:` offers `Toolbar` (and every `[Markup]` class of the project and its libraries, under the prefixes bound on the root); inside the tag the property grid lists `CanGoBack`, `OnNavigate`, the inherited `Spacing`, `Padding`, `Left`, ... with the right editors (a check box for `bool`, a choice list for `UI.Dock`); a click in the design view lands on the element in the text. The design view shows the toolbar by *inlining* `Toolbar.fxml` (the Stack and its buttons), since `Toolbar` is generated from markup.
+
+## Phase 9: code at design time and at run time
+
+Decisions of the owner (13/14.12.2026); the design of the sandbox with the inventory of the natives is [docs/spec/SANDBOX.md](spec/SANDBOX.md). Decision 10 of section 7a ("placeholders for the classes
+of the code, running them later") is the starting point; "later" is now.
+
+**The problem.** Running the classes of a project in the design view means running their constructors and initializers. Not every project keeps productive code apart
+from design code: a database access, a file write or a network call in a constructor would run whenever the file is opened in the designer.
+
+**Four layers.**
+
+1. **The sandbox (the default, opt-out).** The designer runs the classes of the project by default, in a **sandbox** that denies the natives with side effects. The natives
+   are sorted into **capability categories** (`file-read`, `file-write`, `network`, `database`, `process`, `shell`, `library`, `thread`, `sleep`, `console`, `clipboard`,
+   `window`, `device`, `audio`, `ai`; [the table](spec/SANDBOX.md#capability-categories)), a **policy** is the set of denied categories (`design` = everything except
+   reading files and one window), a host sets it for a run (`fire --sandbox=<spec>`, `FIRE_SANDBOX`, `forge run --sandbox`, `HostView.Sandbox`). A denied call throws
+   **`SandboxException`** (message: category and native); the designer shows the class as a placeholder **with the reason**. The sandbox is a general mechanism: other previews and
+   tools can use it. **Circuits keep working:** `device` and `audio` are categories of their own that a policy can allow, and a class asks for them with
+   `[DesignAllow "device", "audio"]` (the circuit classes carry it, so a circuit view in a designer keeps its devices and its sound).
+2. **Attributes.** `[RuntimeOnly]` (class, method, constructor): not executed in the designer - a method returns `undefined` (the default of a `defined` return type), a class
+   or a class with such a constructor is shown as a placeholder. `[DesignOnly]` (method): executed only in the designer (sample data), a no-op at run time. Both are in the
+   reflection tables of the VM and of native builds ([Stripping levels and Reflection tables](../docs/language/16-probes-and-reflection.md): they are ordinary attributes, kept at
+   every level where the member is kept; a `[RuntimeOnly]`/`[DesignOnly]` marks the member as used by the designer: it is not stripped by the program's own reachability).
+   Where they may stand is checked by the compiler (`E4120`).
+3. **A query.** `UI.Design.Active` (the `ui` package, `UI.Design`, PascalCase public members) is `true` in a design host (the generated script of the design view sets it): the escape hatch
+   for a block in the middle of a method.
+4. **Sample data (last).** With a declared `DataType` ([6e](#stand-phase-6e-a-declared-data-type-13122026)) the designer takes its data context from a `[DesignData]` static method
+   of that type; without `DataType` nothing changes.
+
+**The consumer.** The design view of an `.fxml` runs real project classes inside the sandbox wherever it can. Placeholders stay for classes that fail to compile into the script,
+are `[RuntimeOnly]`, or throw `SandboxException` (or any other exception) while they are made. Inlining the markup class `Title.fxml` into the page that uses it falls out of running
+the class if its generated code runs; if it does not, it is reported.
+
+**Work order** (each step a small commit with tests and docs): 0 inventory and design (this section, SANDBOX.md); 1 attributes, `UI.Design.Active`, reflection, errors;
+2 the sandbox mechanism in the VM (and the runtime), `SandboxException`, the policy from the host, tests, the measured cost; 3 the designer runs the classes of the project;
+4 `[DesignData]`.
 
 ## Appendix A - assumptions to check in Phase 0
 
