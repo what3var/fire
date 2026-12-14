@@ -746,31 +746,35 @@ namespace SparkMarkup {
                     for (var h = 0; h < 8; h = h + 1) {
                         var hx = ax + SparkMarkup.DesignView.HandleX(p, h) - size / 2
                         var hy = ay + SparkMarkup.DesignView.HandleY(p, h) - size / 2
-                        r.FillRect(hx, hy, size, size, new SolidBrush(0xFFFFFF))
+                        r.FillRect(hx, hy, size, size, new SolidBrush(UI.Color.Rgb(255, 255, 255)))
                         r.DrawRect(hx, hy, size, size, color)
                     }
                 }
             }
             // the drop: the container outlined (dashed by two colours), the place as a line or a rectangle in the accent colour
             if (this.TargetW > 0) {
-                r.DrawRect(ax + this.TargetX, ay + this.TargetY, this.TargetW, this.TargetH, new Pen(0xE0A020, 1))
-                r.DrawRect(ax + this.TargetX + 1, ay + this.TargetY + 1, UI.M.Max(1, this.TargetW - 2), UI.M.Max(1, this.TargetH - 2), new Pen(0x302010, 1))
+                r.DrawRect(ax + this.TargetX, ay + this.TargetY, this.TargetW, this.TargetH, new Pen(UI.Color.Rgb(0xE0, 0xA0, 0x20), 1))
+                r.DrawRect(ax + this.TargetX + 1, ay + this.TargetY + 1, UI.M.Max(1, this.TargetW - 2), UI.M.Max(1, this.TargetH - 2), new Pen(UI.Color.Rgb(0x30, 0x20, 0x10), 1))
             }
             if (this.MarkKind == "line") {
-                r.FillRect(ax + this.MarkX, ay + this.MarkY, UI.M.Max(2, this.MarkW), UI.M.Max(2, this.MarkH), new SolidBrush(0x1E90FF))
+                r.FillRect(ax + this.MarkX, ay + this.MarkY, UI.M.Max(2, this.MarkW), UI.M.Max(2, this.MarkH), new SolidBrush(SparkMarkup.DesignView.Blue()))
             } else if (this.MarkKind == "rect") {
-                var pen = new Pen(0x1E90FF, 2)
+                var pen = new Pen(SparkMarkup.DesignView.Blue(), 2)
                 r.DrawRect(ax + this.MarkX, ay + this.MarkY, UI.M.Max(2, this.MarkW), UI.M.Max(2, this.MarkH), pen)
                 var more = this.MoreMarks
-                for (var i = 0; i + 3 < more.Count; i = i + 4) { r.DrawRect(ax + more[i], ay + more[i + 1], UI.M.Max(2, more[i + 2]), UI.M.Max(2, more[i + 3]), new Pen(0x1E90FF, 1)) }
+                for (var i = 0; i + 3 < more.Count; i = i + 4) { r.DrawRect(ax + more[i], ay + more[i + 1], UI.M.Max(2, more[i + 2]), UI.M.Max(2, more[i + 3]), new Pen(SparkMarkup.DesignView.Blue(), 1)) }
             }
             // the guide lines: where an edge or the middle lies on one of a sibling or of the container
             var g = this.GuideLines
-            for (var i = 0; i + 3 < g.Count; i = i + 4) { r.DrawLine(ax + g[i], ay + g[i + 1], ax + g[i + 2], ay + g[i + 3], new Pen(0xFF40FF, 1)) }
+            for (var i = 0; i + 3 < g.Count; i = i + 4) { r.DrawLine(ax + g[i], ay + g[i + 1], ax + g[i + 2], ay + g[i + 3], new Pen(SparkMarkup.DesignView.Guide(), 1)) }
             if (this.BandW > 0 || this.BandH > 0) {
-                r.DrawRect(ax + this.BandX, ay + this.BandY, UI.M.Max(1, this.BandW), UI.M.Max(1, this.BandH), new Pen(0x1E90FF, 1))
+                r.DrawRect(ax + this.BandX, ay + this.BandY, UI.M.Max(1, this.BandW), UI.M.Max(1, this.BandH), new Pen(SparkMarkup.DesignView.Blue(), 1))
             }
         }
+
+        // The colours of the place of a drop (and the rubber band) and of the guide lines (opaque: r + g*256 + b*65536 + alpha).
+        public static defined int Blue() { return UI.Color.Rgb(0x1E, 0x90, 0xFF) }
+        public static defined int Guide() { return UI.Color.Rgb(0xE0, 0x30, 0xE0) }
 
         // The designer behind the picture (the program has ended - it only draws): a press (OnPress: button, x, y in the picture), the pointer moving with a
         // button held and let go (OnDragMove, OnRelease), the keys (OnKey: true when it took the key), and the drops of the root's drag and drop
@@ -1588,6 +1592,8 @@ namespace SparkMarkup {
                 var n = a.Get("name").AsString()
                 var kind = a.Get("kind").AsString()
                 var category = a.Get("category").AsString()
+                // (a name must stay unique, so it is not offered for several elements)
+                if (n == "Name" || n == "Key" || n == "x:Name") { continue }
                 var values = new List<string>()
                 var defaults = ""
                 var common = true

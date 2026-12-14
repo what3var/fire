@@ -1228,6 +1228,7 @@ class F4DesignerTests {
         Testing.Assert.AreEqual("(mixed)", w.ShownSet.Find("Left").Value)
         Testing.Assert.AreEqual("120", w.ShownSet.Find("Width").Value)
         Testing.Assert.AreEqual("(mixed)", w.ShownSet.Find("Anchor").Value)
+        Testing.Assert.IsTrue(w.ShownSet.Find("Name") == undefined, "a name is not set on several")
         SparkApp.Workbench.SetProperty(w.ShownSet.Find("Width"), "100")
         Testing.Assert.AreEqual(F4DesignerTests.Board().Replace("Width=\"120\"", "Width=\"100\""), m.Code.Text)
         F4D.Again(w, m)
