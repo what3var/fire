@@ -33,13 +33,23 @@ namespace UI {
         public defined int GridRowSpan = 1
         [Markup "Grid.ColumnSpan"]
         public defined int GridColumnSpan = 1
-        // Absolute placement in a Panel or Canvas (docs/ui/containers.md, "Absolute layout and anchors"): Left/Top/Width/Height are meant for the size the
-        // container had when the element was first laid out in it (or when Anchor or the container's SetBounds set them anew); Anchor (below) says which edges
-        // it keeps its distance to when the container's size changes. anchorRefW/H: that size (-1: not taken yet); placedAbsolutely: a Panel/Canvas placed it last.
+        // Absolute placement in a Panel or Canvas (docs/ui/containers.md, "Absolute layout and anchors"): Left/Top/Width/Height are meant for the container's
+        // designed size (or, for a child added after the container's first layout, for its size then; Anchor and the container's SetBounds set them anew);
+        // Anchor (below) says which edges it keeps its distance to when the container's size changes. anchorRefW/H: that size (-1: not taken yet);
+        // placedAbsolutely: a Panel/Canvas placed it last.
         UI.Anchor anchorValue = UI.Anchor.Top | UI.Anchor.Left
         defined int anchorRefW = -1
         defined int anchorRefH = -1
         bool placedAbsolutely = false
+        // The designed size of the element (Place, at its first layout with a size): its Width/Height as they are then (keptW/H: as the root's panel had them
+        // before the window gave it its actual size, KeepDesignSize), without them - stretched by a container that is bigger than designed - the size less what
+        // the container grew by. grownW/H: how much bigger than designed it was laid out then; sizingFirst: that layout is running.
+        defined int keptW = -1
+        defined int keptH = -1
+        defined int grownW = 0
+        defined int grownH = 0
+        bool sizedOnce = false
+        bool sizingFirst = false
         // The drawing order among the children of a panel (docs/ui/containers.md, "ZIndex"): a higher one is drawn later - over the others - and gets the mouse
         // first; equal ones keep the order of the children. In every panel (Canvas, StackPanel, Grid, ...); the layout and the Tab order do not depend on it.
         // BringToFront, SendToBack, BringForward, SendBackward change it.
@@ -548,6 +558,13 @@ namespace UI {
             this.anchorRefH = h
         }
 
+        // Width/Height as they are now are the designed size, whatever size the element gets before its first layout: the root calls it for its panel when it
+        // is made, before a window manager, a maximized window or a restored size change it (Root.CheckSize sets the panel's Width/Height to the window's).
+        public undefined KeepDesignSize() {
+            this.keptW = this.Width
+            this.keptH = this.Height
+        }
+
         // ---- ZIndex ----
         // Brings the element over all other children of its panel (Panel.ZOrder), puts it under all of them, or one step up or down - by changing ZIndex: of this
         // element, and of others only where equal values would not give the order (the order of the children, and with it the layout, stays as it is). Nothing
@@ -655,12 +672,13 @@ namespace UI {
 
         // A Panel or Canvas of the size w x h places the element: with the default Anchor (Top, Left) at Left/Top with the size it asks for (Fill: from Left/Top to
         // the edge; Center and End: in the whole panel); with another Anchor by its distances to the edges, for the size the panel had when Left/Top/Width/Height
-        // were meant for it (taken at the first layout in it: docs/ui/containers.md, "Absolute layout and anchors").
-        public undefined ArrangeInPanel(Root root, defined int w, defined int h) {
+        // were meant for it (taken at the first layout in it: `refW` x `refH`, the panel's designed size at its own first layout, else - and with -1 - w x h;
+        // docs/ui/containers.md, "Absolute layout and anchors").
+        public undefined ArrangeInPanel(Root root, defined int w, defined int h, defined int refW = -1, defined int refH = -1) {
             this.placedAbsolutely = true
             if (this.anchorRefW < 0 && w > 0 && h > 0) {
-                this.anchorRefW = w
-                this.anchorRefH = h
+                this.anchorRefW = refW >= 0 ? refW : w
+                this.anchorRefH = refH >= 0 ? refH : h
             }
             var a = this.anchorValue
             if (a == (UI.Anchor.Top | UI.Anchor.Left)) {
@@ -711,7 +729,37 @@ namespace UI {
             this.Ry = ny
             this.ActualWidth = w
             this.ActualHeight = h
+            if (this.sizedOnce || w <= 0 || h <= 0) {
+                this.ArrangeContent(root, w, h)
+                return
+            }
+            // the first layout with a size: how much bigger than designed (the designed size: see keptW)
+            this.sizedOnce = true
+            this.grownW = this.Grown(w, this.keptW >= 0 ? this.keptW : this.Width, this.Dw - this.Margin.Left - this.Margin.Right, true)
+            this.grownH = this.Grown(h, this.keptH >= 0 ? this.keptH : this.Height, this.Dh - this.Margin.Top - this.Margin.Bottom, false)
+            this.sizingFirst = true
             this.ArrangeContent(root, w, h)
+            this.sizingFirst = false
+        }
+
+        // The size the children's Left/Top/Width/Height are meant for when a panel of the size `size` (along the width or the height) lays them out for the
+        // first time now: in its own first layout its designed size, else `size`.
+        public defined int DesignedSize(defined int size, bool horizontal) {
+            if (!this.sizingFirst) { return size }
+            return UI.M.Max(0, size - (horizontal ? this.grownW : this.grownH))
+        }
+
+        // How much bigger (negative: smaller) than designed the element is at its first layout with the size `size` (along the width or the height): with a
+        // designed size (Width/Height >= 0) the difference; without one, if its container is in its own first layout and is not of its designed size, the
+        // container's difference - when the container stretched the element (it is not of the size it asks for, `wanted`), and not below that size; else 0
+        // (the size of the first layout counts as designed).
+        defined int Grown(defined int size, defined int designed, defined int wanted, bool horizontal) {
+            if (designed >= 0) { return size - designed }
+            var p = this.Parent
+            if (p == undefined || !p.sizingFirst || size == wanted) { return 0 }
+            var by = horizontal ? p.grownW : p.grownH
+            if (by == 0) { return 0 }
+            return size - UI.M.Max(UI.M.Min(wanted, size), size - by)
         }
 
         // With a template its tree determines the size, otherwise the content of the element itself.
@@ -1045,10 +1093,14 @@ namespace UI {
         }
 
         // Every child at its Left/Top (Auto and Start: with the size it asks for; Fill: to the edge; Center and End: in the whole panel), or by its Anchor: Element.ArrangeInPanel.
+        // The children laid out for the first time in the panel's own first layout count from its designed size (Element.Place: its Width/Height, see
+        // KeepDesignSize), the others from its present size.
         public override undefined ArrangeCore(Root root, defined int w, defined int h) {
+            var rw = this.DesignedSize(w, true)
+            var rh = this.DesignedSize(h, false)
             for (var i = 0; i < this.Children.Count; i = i + 1) {
                 Element child = this.Children[i]
-                child.ArrangeInPanel(root, w, h)
+                child.ArrangeInPanel(root, w, h, rw, rh)
             }
         }
 
