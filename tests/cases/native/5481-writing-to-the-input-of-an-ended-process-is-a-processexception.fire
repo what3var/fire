@@ -1,0 +1,20 @@
+#import "process"
+#import "io"
+// SIGPIPE is ignored (DECISIONS 14.12.2026 (6)): writing to the input of a process that has ended is the error of the write (a ProcessException), not the
+// end of this program - and the program goes on
+var o = new ProcessOptions()
+o.RedirectInput = true
+var p = Process.Start("sh", ["-c", "exit 3"], o)
+p.WaitForExit()
+print("ended " + p.ExitCode)
+var data = IO.Utf8.GetBytes("some text for a process that is gone\n")
+try {
+    for (int i = 0; i < 1000; i++) { p.StandardInput.Write(data, 0, data.length) }
+    print("not reached")
+} catch (ProcessException e) { print("ProcessException: " + e.Message) }
+var w = new IO.TextWriter(p.StandardInput, true)
+try { w.WriteLine("again"); print("not reached") } catch (ProcessException e) { print("again: " + e.Message) }
+print("still running")
+//# needs: linux
+//# windows: not run - Process.Start starts 'sh', which Windows does not have
+//# name: SIGPIPE is ignored: writing to the input of a process that has ended is a ProcessException, the program goes on
