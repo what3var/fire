@@ -123,7 +123,7 @@ typedef struct { FcStmt h; FcExpr* value; } FcTimeoutDirective, FcEndWaitDirecti
 typedef struct FcEnumMember { const char* name; FcExpr* valueExpr; } FcEnumMember;
 typedef struct { FcStmt h; const char* name; FcList* members; bool isFlags; } FcEnumDecl;
 typedef struct { FcStmt h; const char* name; FcTypeRef* type; FcList* arrayRanks; FcExpr* initializer; bool isReadonly; FcList* switchValues; bool isPattern; } FcVarDeclStmt;   /* switchValues: Parser.Switches; isPattern: the variable of a pattern `x is of T y` (bound only where the test succeeded) */
-typedef struct { FcStmt h; FcExpr* condition; FcStmt* then; FcStmt* otherwise; } FcIfStmt;
+typedef struct { FcStmt h; FcExpr* condition; FcStmt* then; FcStmt* otherwise; FcStmt* undefinedBranch; } FcIfStmt;   /* undefinedBranch: `if (c) {} undefined {}` - runs when c is undefined (without one: otherwise) */
 typedef struct { FcStmt h; FcExpr* condition; FcStmt* body; } FcWhileStmt;
 typedef struct { FcStmt h; FcStmt* body; FcExpr* condition; } FcDoWhileStmt;
 typedef struct FcUnitCoerce { int line; FcCoerceDirection direction; const char* targetUnit; FcExpr* conversion; } FcUnitCoerce;

@@ -238,16 +238,22 @@ static void Check(FcTC* t, FcStmt* stmt) {
             FcList* whenFalse = fcListNew(TC_);
             bool thenLeaves, elseLeaves;
             int mark;
-            CheckCondition(t, s->condition);
+            const FcST* condType = CheckCondition(t, s->condition);
             CondFacts(t, s->condition, true, whenTrue);
             CondFacts(t, s->condition, false, whenFalse);
             mark = PushFacts(t, whenTrue);
             CheckRegion(t, s->then);
             PopFacts(t, mark);
             if (s->otherwise) { mark = PushFacts(t, whenFalse); CheckRegion(t, s->otherwise); PopFacts(t, mark); }
-            /* (after an 'if' that leaves, what its test says the other way holds for the rest of the block) */
-            thenLeaves = StmtLeaves(s->then);
-            elseLeaves = s->otherwise != NULL && StmtLeaves(s->otherwise);
+            if (s->undefinedBranch) {
+                /* (the condition undefined: nothing of it is known there) */
+                if (condType->kind == STK_Bool && condType->nul == NUL_Defined)
+                    Report(t, TC_UndefinedBranchCode, "The 'undefined' branch never runs: the condition is a 'defined bool', it is never undefined", s->undefinedBranch->line);
+                CheckRegion(t, s->undefinedBranch);
+            }
+            /* (after an 'if' that leaves, what its test says the other way holds for the rest of the block; an undefined branch that goes on lets nothing hold) */
+            thenLeaves = StmtLeaves(s->then) && (s->undefinedBranch == NULL || StmtLeaves(s->undefinedBranch));
+            elseLeaves = s->otherwise != NULL && StmtLeaves(s->otherwise) && (s->undefinedBranch == NULL || StmtLeaves(s->undefinedBranch));
             if (thenLeaves && !elseLeaves) PushFacts(t, whenFalse);
             else if (elseLeaves && !thenLeaves) PushFacts(t, whenTrue);
             break;
@@ -1141,10 +1147,17 @@ static const FcST* InferWithNull(FcTC* t, FcExpr* expr) {
         case EK_UnaryExpr: {
             FcUnaryOp op = ((FcUnaryExpr*)expr)->op;
             if (op == UOP_Trust && type->kind != STK_Undefined) return stWithNull(TC_, type, NUL_Defined);
+            if (op == UOP_LogicalNot && type->kind == STK_Bool) return type;   /* (as defined as its operand: LogicNull) */
             if ((op == UOP_Negate || op == UOP_LogicalNot || op == UOP_BitNot || op == UOP_Trust) && stIsValueKind(type)) return stWithNull(TC_, type, NUL_Defined);
             return type;
         }
-        case EK_BinaryExpr: case EK_IncDecExpr: case EK_IsOfExpr: case EK_IsInExpr: case EK_IsFromExpr:
+        case EK_BinaryExpr: {
+            /* (`&&`, `||`, `==`, `!=` built in: as defined as InferBinary says - LogicNull, EqualityIsDefined; a case of a switch never is undefined) */
+            FcBinaryOp bop = ((FcBinaryExpr*)expr)->op;
+            if (type->kind == STK_Bool && (bop == BOP_And || bop == BOP_Or || ((bop == BOP_Eq || bop == BOP_NotEq) && !((FcBinaryExpr*)expr)->caseTest))) return type;
+            return stIsValueKind(type) ? stWithNull(TC_, type, NUL_Defined) : type;
+        }
+        case EK_IncDecExpr: case EK_IsOfExpr: case EK_IsInExpr: case EK_IsFromExpr:
             return stIsValueKind(type) ? stWithNull(TC_, type, NUL_Defined) : type;
         default: return type;
     }
@@ -1339,6 +1352,7 @@ static bool NeverKind(const FcST* ty, bool pointer) {
     }
 }
 
+static const FcST* LogicNull(FcTC* t, const FcST* a, const FcST* b);
 static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     const FcST* operand = Infer(t, u->operand);
     if (u->op == UOP_Dereference && NeverKind(operand, true))
@@ -1347,7 +1361,8 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     switch (u->op) {
         /* (a char is its code: -c and ~c are ints) */
         case UOP_Negate: return operand->kind == STK_Int || operand->kind == STK_Float ? operand : operand->kind == STK_Word ? ST_WORD : operand->kind == STK_Char ? ST_INT : ST_DYNAMIC;
-        case UOP_LogicalNot: return ST_BOOL;
+        /* (`!undefined` is undefined: the result is as defined as the operand - DECISIONS Nachtrag 14.12.2026 (5)) */
+        case UOP_LogicalNot: return LogicNull(t, operand, operand);
         case UOP_BitNot:
             /* ~ of a flag enum is a value of that enum (as at run time); of a plain enum an int */
             if (operand->kind == STK_Enum && FC_VALI(fcDictGet(&t->enumNames, operand->cls))) return stWithNull(TC_, operand, NUL_Defined);
@@ -1475,6 +1490,20 @@ static void CheckBuiltinOperands(FcTC* t, FcBinaryExpr* b, const FcST* left, con
  * and the run time makes `undefined` of their `==` and `!=` (fire_rt.h fire_neverEqual) - TC043, a warning in lax and strict mode. The result is then a
  * 'bool' that may be undefined. The case of a switch (caseTest) never matches there instead (no undefined): the same warning in its words. `any`,
  * `undefined`, an object (its class decides), a type parameter: not judged. 0: none of the five. */
+/* The result of `!`, `&&`, `||`: a 'defined bool' where the operands are; one that may be undefined where one may be (undefined goes through: three-valued);
+ * otherwise a bool as a plain bool is - it may be undefined, nothing more is known (DECISIONS Nachtrag 14.12.2026 (5)) */
+static const FcST* LogicNull(FcTC* t, const FcST* a, const FcST* b) {
+    if (a->nul == NUL_MayBeUndefined || b->nul == NUL_MayBeUndefined) return stWithNull(TC_, ST_BOOL, NUL_MayBeUndefined);
+    if (a->nul == NUL_Defined && b->nul == NUL_Defined && a->kind == STK_Bool && b->kind == STK_Bool) return stWithNull(TC_, ST_BOOL, NUL_Defined);
+    return ST_BOOL;
+}
+static int EqualityKind(const FcST* s);
+/* `a == b` is never undefined: both of the same kind (or undefined), or one an object or undefined - a kind that is never "never equal" */
+static bool EqualityIsDefined(const FcST* a, const FcST* b) {
+    int l = EqualityKind(a), r = EqualityKind(b);
+    if (l != 0 && l == r) return true;
+    return (a->typeParam == NULL && (a->kind == STK_Class || a->kind == STK_Undefined)) || (b->typeParam == NULL && (b->kind == STK_Class || b->kind == STK_Undefined));
+}
 static int EqualityKind(const FcST* s) {
     if (s->typeParam != NULL) return 0;
     switch (s->kind) {
@@ -1556,6 +1585,9 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     type = InferBinaryType(t, b, left, right);
     if (type->kind == STK_Int && (left->wide | right->wide) != 0) { FcST* r = stCopy(TC_, type); r->wide = left->wide > right->wide ? left->wide : right->wide; type = r; }
     unit = BinaryUnit(t, b, CharAsNumber(t, left), CharAsNumber(t, right));
+    /* (an equality that cannot meet two kinds that are never equal is defined; one of a value whose kind is not known may be undefined, as a plain bool) */
+    if ((b->op == BOP_And || b->op == BOP_Or) && type->kind == STK_Bool) return LogicNull(t, left, right);
+    if ((b->op == BOP_Eq || b->op == BOP_NotEq) && !b->caseTest && type->kind == STK_Bool) return stWithNull(TC_, type, EqualityIsDefined(left, right) ? NUL_Defined : NUL_Unknown);
     return stIsNumber(type) ? stWithUnit(TC_, type, unit, false) : type;
 }
 static const char* BinOpText(FcBinaryOp op) {

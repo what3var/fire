@@ -162,7 +162,7 @@ static void fcWalkStmt(FcStmt* s, FcNodeVisit visit, void* self) {
             break;
         }
         case SK_VarDeclStmt: { FcVarDeclStmt* x = (FcVarDeclStmt*)s; fcWalkTypeRef(x->type, visit, self); fcWalkExprs(x->arrayRanks, visit, self); fcWalkExpr(x->initializer, visit, self); break; }
-        case SK_IfStmt: { FcIfStmt* x = (FcIfStmt*)s; fcWalkExpr(x->condition, visit, self); fcWalkStmt(x->then, visit, self); fcWalkStmt(x->otherwise, visit, self); break; }
+        case SK_IfStmt: { FcIfStmt* x = (FcIfStmt*)s; fcWalkExpr(x->condition, visit, self); fcWalkStmt(x->then, visit, self); fcWalkStmt(x->otherwise, visit, self); fcWalkStmt(x->undefinedBranch, visit, self); break; }
         case SK_WhileStmt: fcWalkExpr(((FcWhileStmt*)s)->condition, visit, self); fcWalkStmt(((FcWhileStmt*)s)->body, visit, self); break;
         case SK_DoWhileStmt: fcWalkStmt(((FcDoWhileStmt*)s)->body, visit, self); fcWalkExpr(((FcDoWhileStmt*)s)->condition, visit, self); break;
         case SK_UnitDeclStmt: {
@@ -2002,6 +2002,7 @@ static void ResolveStmtCore(FcResolver* r, FcStmt* stmt) {
             ResolveExpr(r, ifs->condition);
             ResolveStmtAsScope(r, ifs->then);
             if (ifs->otherwise) ResolveStmtAsScope(r, ifs->otherwise);
+            if (ifs->undefinedBranch) ResolveStmtAsScope(r, ifs->undefinedBranch);
             break;
         }
         case SK_WhileStmt: ResolveExpr(r, ((FcWhileStmt*)stmt)->condition); fcLoopBody(r, ((FcWhileStmt*)stmt)->body); break;
@@ -3054,7 +3055,7 @@ static void fcSiNode(FcSiWalk* w, FcNodeTag tag, void* node) {
             case SK_ExprStmt: fcSiE(w, ((FcExprStmt*)s)->expression); break;
             case SK_TimeoutDirective: case SK_EndWaitDirective: fcSiE(w, ((FcTimeoutDirective*)s)->value); break;
             case SK_VarDeclStmt: fcSiExprs(w, ((FcVarDeclStmt*)s)->arrayRanks); fcSiE(w, ((FcVarDeclStmt*)s)->initializer); break;
-            case SK_IfStmt: fcSiE(w, ((FcIfStmt*)s)->condition); fcSiS(w, ((FcIfStmt*)s)->then); fcSiS(w, ((FcIfStmt*)s)->otherwise); break;
+            case SK_IfStmt: fcSiE(w, ((FcIfStmt*)s)->condition); fcSiS(w, ((FcIfStmt*)s)->then); fcSiS(w, ((FcIfStmt*)s)->otherwise); fcSiS(w, ((FcIfStmt*)s)->undefinedBranch); break;
             case SK_WhileStmt: fcSiE(w, ((FcWhileStmt*)s)->condition); fcSiS(w, ((FcWhileStmt*)s)->body); break;
             case SK_DoWhileStmt: fcSiS(w, ((FcDoWhileStmt*)s)->body); fcSiE(w, ((FcDoWhileStmt*)s)->condition); break;
             case SK_ForStmt: fcSiS(w, ((FcForStmt*)s)->init); fcSiE(w, ((FcForStmt*)s)->condition); fcSiE(w, ((FcForStmt*)s)->increment); fcSiS(w, ((FcForStmt*)s)->body); break;

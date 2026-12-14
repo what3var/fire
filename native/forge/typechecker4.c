@@ -54,7 +54,7 @@ static void fcKids(FcTC* t, FcNodeTag tag, void* node, bool catches, FcList* kt,
             case SK_ExprStmt: KE(((FcExprStmt*)s)->expression); break;
             case SK_TimeoutDirective: case SK_EndWaitDirective: KE(((FcTimeoutDirective*)s)->value); break;
             case SK_VarDeclStmt: KEL(((FcVarDeclStmt*)s)->arrayRanks); KE(((FcVarDeclStmt*)s)->initializer); break;
-            case SK_IfStmt: KE(((FcIfStmt*)s)->condition); KS(((FcIfStmt*)s)->then); KS(((FcIfStmt*)s)->otherwise); break;
+            case SK_IfStmt: KE(((FcIfStmt*)s)->condition); KS(((FcIfStmt*)s)->then); KS(((FcIfStmt*)s)->otherwise); KS(((FcIfStmt*)s)->undefinedBranch); break;
             case SK_WhileStmt: KE(((FcWhileStmt*)s)->condition); KS(((FcWhileStmt*)s)->body); break;
             case SK_DoWhileStmt: KS(((FcDoWhileStmt*)s)->body); KE(((FcDoWhileStmt*)s)->condition); break;
             case SK_ForStmt: KS(((FcForStmt*)s)->init); KE(((FcForStmt*)s)->condition); KE(((FcForStmt*)s)->increment); KS(((FcForStmt*)s)->body); break;
@@ -863,6 +863,7 @@ static void TakeLocalWalk(FcTC* t, FcList* statements, FcTLFrame* outer, FcList*
             case SK_IfStmt:
                 TakeLocalWalk(t, fcOne(t, ((FcIfStmt*)stmt)->then), here, fcListNew(TC_));
                 if (((FcIfStmt*)stmt)->otherwise) TakeLocalWalk(t, fcOne(t, ((FcIfStmt*)stmt)->otherwise), here, fcListNew(TC_));
+                if (((FcIfStmt*)stmt)->undefinedBranch) TakeLocalWalk(t, fcOne(t, ((FcIfStmt*)stmt)->undefinedBranch), here, fcListNew(TC_));
                 break;
             case SK_WhileStmt: TakeLocalWalk(t, fcOne(t, ((FcWhileStmt*)stmt)->body), here, fcListNew(TC_)); break;
             case SK_DoWhileStmt: TakeLocalWalk(t, fcOne(t, ((FcDoWhileStmt*)stmt)->body), here, fcListNew(TC_)); break;

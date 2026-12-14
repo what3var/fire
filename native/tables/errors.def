@@ -222,6 +222,7 @@ FIRE_ERROR(E3173, PARSER, "[DesignAllow ...] stands before a class - it names th
 FIRE_ERROR(E3174, PARSER, "[DesignAllow ...] names at least one capability category (\"device\", \"audio\", ...)")
 FIRE_ERROR(E3175, PARSER, "[DesignAllow ...] takes the names of capability categories as text (\"device\", \"audio\", ...)")
 FIRE_ERROR(E3176, PARSER, "'{*}' is no capability category of the sandbox (file-read, file-write, network, database, process, shell, library, thread, sleep, console, clipboard, window, device, audio, ai)")
+FIRE_ERROR(E3177, PARSER, "An 'if' has at most one 'undefined' branch")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")
 FIRE_ERROR(E4003, RESOLVER, "'{*}' is already declared as a class")

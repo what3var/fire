@@ -84,8 +84,10 @@ static FcList* scPathsOf(FcSc* s, FcStmt* stmt) {
             FcScPath* head = scOf(s, is->condition);
             FcList* then = scJoin(s, head, scPathsOf(s, is->then));
             FcList* other = is->otherwise ? scJoin(s, head, scPathsOf(s, is->otherwise)) : scSingle(s, head);
-            if (!then || !other) return NULL;
+            FcList* undef = is->undefinedBranch ? scJoin(s, head, scPathsOf(s, is->undefinedBranch)) : NULL;
+            if (!then || !other || (is->undefinedBranch && !undef)) return NULL;
             for (i = 0; i < other->count; i++) fcListAdd(s->c, then, other->items[i]);
+            if (undef) for (i = 0; i < undef->count; i++) fcListAdd(s->c, then, undef->items[i]);
             return then;
         }
         case SK_WhileStmt: {
@@ -189,7 +191,7 @@ static void scCollectLocals(FcSc* s, FcStmt* stmt) {
     switch (stmt->kind) {
         case SK_BlockStmt: for (i = 0; i < ((FcBlockStmt*)stmt)->statements->count; i++) scCollectLocals(s, (FcStmt*)((FcBlockStmt*)stmt)->statements->items[i]); break;
         case SK_VarDeclStmt: fcSetAdd(&s->locals, ((FcVarDeclStmt*)stmt)->name); break;
-        case SK_IfStmt: scCollectLocals(s, ((FcIfStmt*)stmt)->then); if (((FcIfStmt*)stmt)->otherwise) scCollectLocals(s, ((FcIfStmt*)stmt)->otherwise); break;
+        case SK_IfStmt: scCollectLocals(s, ((FcIfStmt*)stmt)->then); if (((FcIfStmt*)stmt)->otherwise) scCollectLocals(s, ((FcIfStmt*)stmt)->otherwise); if (((FcIfStmt*)stmt)->undefinedBranch) scCollectLocals(s, ((FcIfStmt*)stmt)->undefinedBranch); break;
         case SK_WhileStmt: scCollectLocals(s, ((FcWhileStmt*)stmt)->body); break;
         case SK_DoWhileStmt: scCollectLocals(s, ((FcDoWhileStmt*)stmt)->body); break;
         case SK_ForStmt: if (((FcForStmt*)stmt)->init) scCollectLocals(s, ((FcForStmt*)stmt)->init); scCollectLocals(s, ((FcForStmt*)stmt)->body); break;
@@ -263,7 +265,7 @@ static void scAllWalk(FcSc* s, FcStmt* st, FcList* list) {
         case SK_ExprStmt: scEvents(s, ((FcExprStmt*)st)->expression, list); break;
         case SK_VarDeclStmt: scEvents(s, ((FcVarDeclStmt*)st)->initializer, list); break;
         case SK_ReturnStmt: scEvents(s, ((FcReturnStmt*)st)->value, list); break;
-        case SK_IfStmt: scEvents(s, ((FcIfStmt*)st)->condition, list); scAllWalk(s, ((FcIfStmt*)st)->then, list); scAllWalk(s, ((FcIfStmt*)st)->otherwise, list); break;
+        case SK_IfStmt: scEvents(s, ((FcIfStmt*)st)->condition, list); scAllWalk(s, ((FcIfStmt*)st)->then, list); scAllWalk(s, ((FcIfStmt*)st)->otherwise, list); scAllWalk(s, ((FcIfStmt*)st)->undefinedBranch, list); break;
         case SK_WhileStmt: scEvents(s, ((FcWhileStmt*)st)->condition, list); scAllWalk(s, ((FcWhileStmt*)st)->body, list); break;
         case SK_DoWhileStmt: scAllWalk(s, ((FcDoWhileStmt*)st)->body, list); scEvents(s, ((FcDoWhileStmt*)st)->condition, list); break;
         case SK_ForStmt: { FcForStmt* f = (FcForStmt*)st; scAllWalk(s, f->init, list); scEvents(s, f->condition, list); scAllWalk(s, f->body, list); scEvents(s, f->increment, list); break; }
