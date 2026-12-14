@@ -168,7 +168,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### Devices
 
-7 erledigt, 0 NotYet.
+10 erledigt, 0 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
@@ -179,6 +179,9 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Clear Default Device |  | yes | erledigt | DevicesTests |
 | Open Packet Trace |  | yes | erledigt | DevicesTests |
 | Show Simulated Loopback Device |  | yes | erledigt | DevicesTests |
+| Set as Default for this Project |  | no | erledigt (new: the C# spark had one global default device) | DevicesTests |
+| Clear Project Default |  | no | erledigt (new) | DevicesTests |
+| Reload Package Drivers |  | yes | erledigt (C# in the device panel; here also in the menu) | DevicesTests; services: DevicesServiceTests |
 
 ### Tools
 
@@ -265,8 +268,8 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Debugger panels: Threads, Call Stack, Scope, Watch, Exceptions, Breakpoints | erledigt | F2Tests, F2DebugTests |
 | Profile panel | erledigt | F2Tests |
 | Runtime panel (CPU, memory, events) | erledigt | FrameTests |
-| Devices panel | erledigt (F5: the drivers with their devices - state, description, the star of the default device -, Search / Connect / Disconnect / Check Availability / Packet Trace / Terminal, the default device as a selector of the strip, a context menu; new: the second line of a simulated device with its last message or the levels of its pins. NotYet: *Reload Package Drivers* - the device drivers of installed packages, C# `PackageDriverAgent`) | DevicesTests; services: DevicesServiceTests |
-| Device host for the programs spark runs (`FIRE_DEVICE_HOST`, C# `DeviceHostServer`) | erledigt (F5: a program in the VM - Ctrl+F5 and F5 - uses spark's devices, `Device.Default` is spark's default device; a native program opens the devices itself, as in C#) | DevicesTests; services: DevicesServiceTests |
+| Devices panel | erledigt (F5: the drivers with their devices - state, description, the star of the default device -, Search / Connect / Disconnect / Check Availability / Packet Trace / Terminal, the default device as a selector of the strip, a context menu; new: the second line of a simulated device with its last message or the levels of its pins, of a real device while it is connected; the drivers of the installed packages through a driver agent - *Reload Package Drivers*, C# `PackageDriverAgent`; the default device of a project with the question Overwrite / Ignore / Cancel) | DevicesTests; services: DevicesServiceTests |
+| Device host for the programs spark runs (`FIRE_DEVICE_HOST`, C# `DeviceHostServer`) | erledigt (F5: a program in the VM - Ctrl+F5 and F5 - uses spark's devices, `Device.Default` is spark's default device; a native program or one without host opens the same devices itself - `FIRE_DEVICES`, `FIRE_DEFAULT_DEVICE` -; the host passes on serial and loopback devices, not those of the driver agent) | DevicesTests; services: DevicesServiceTests |
 | Properties panel (file, element, schematic, model) | erledigt | F1Tests, F4Tests, F4CircuitTests |
 | References panel, Outline | erledigt | F1bTests, ServicesTests |
 | Git panel, diff, branches, Repository view | teilweise (F5): the panel (View > Git) with the branch line (ahead / behind), the message (Ctrl+Enter commits) and Commit / Commit & Push, the lists Staged / Changes / Untracked / Stashes with the letters and colours of the rows and the buttons of a row (stage, unstage, discard), Stage / Unstage / Discard / Ignore / Open, Fetch / Pull / Push, Stash / Apply / Pop / Drop, the diff of a file as a coloured read-only document, the branch dialog (switch, create, delete), the history dialog, the Commit Identity dialog (`git config`, opens when a commit lacks an identity); the Repository view (a window of its own: the graph of all branches with lanes, branches, servers' branches, tags, stashes, the files and changes of a commit, filters by text / author / path; check out, branch and tag here, cherry-pick, revert, merge, rebase, reset soft / mixed / hard with the loss named in the question, delete, push and delete a tag; the banner with Continue / Skip / Abort for a merge, rebase, cherry-pick or revert that stopped); the letters of the files and a `*` on folders in the Explorer (*Git > File States in the Explorer*), the branch with its distance in the status bar; system `git` as a job. NotYet: staging single lines; the view is a window of its own, not a tab | GitPanelTests, GitExtrasTests, GitRepoTests; services: GitTests |

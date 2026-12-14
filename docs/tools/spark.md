@@ -468,8 +468,9 @@ sight. While the filter is on, the tree is built again as always (a new file tha
 
 ## Devices (spark in fire)
 
-The **Devices** panel (*View > Devices*, on the right next to *Runtime*) and the **Devices** menu work on the devices of spark: the serial ports of this machine and,
-when *Devices > Show Simulated Loopback Device* is on, the simulated echo device `loopback:echo` ([devices](../devices/README.md)). They are spark's devices: a device
+The **Devices** panel (*View > Devices*, on the right next to *Runtime*) and the **Devices** menu work on the devices of spark: the serial ports of this machine,
+the devices of the drivers of the installed packages (see *The drivers of packages* below) and, when *Devices > Show Simulated Loopback Device* is on, the simulated
+echo device `loopback:echo` ([devices](../devices/README.md)). They are spark's devices: a device
 spark connected stays connected after a program ran, and the programs spark runs use the same ones (see *The device host* below). The work is done by
 `DeviceService` of `spark.services` (`58_devices.fire`); the panel is `Devices.fire`.
 
@@ -484,16 +485,23 @@ spark connected stays connected after a program ran, and the programs spark runs
   before every pin that does not follow the one before (a gap in the pins) and before every 8th bar: `0 ▮▯▮▯ 8 ▮▯ 17 ▮`. The tooltip lists every pin with its
   level (`Pins (pin=level): 0=1, 1=0, 2=1, ...`). The second line belongs to its device: a click on it chooses the device, the arrow keys go past it. The panel is drawn
   anew when the devices changed, at most every 200 ms - a device that sends all the time does not redraw it in every cycle; a simulated GPIO port is read at most
-  every 100 ms. A real device has one line (as in the C# spark).
+  every 100 ms. A **real device** has the second line only while spark connected it (*Connect*, the terminal): a device that is not connected is never read, so no
+  hardware is polled that nobody uses; the same limits of 200 ms and 100 ms hold.
 - **The strip:** *Search for Devices* (every driver looks again; every device is opened for a moment to see whether it can be - this runs on the thread of the window and
   takes a moment with many serial ports), *Connect*, *Disconnect*, *Check Availability*, *Open Packet Trace*, *Open Terminal*, and the **default device** as a selector
-  (*(none)*, the devices, and the chosen one when it is not found now). The right-click menu of a device has the same and *Set as Default Device* / *Clear Default Device*;
-  a double click opens the packet trace.
-- **The menu *Devices*:** *Search for Devices*, *Connect*, *Disconnect*, *Set as Default Device*, *Clear Default Device*, *Open Packet Trace* act on the device chosen in the
-  panel (without one the status bar says *Choose a device in the Devices panel first.* and the panel comes to the front); *Show Simulated Loopback Device* adds or removes
-  `loopback:echo`. What happened is said in the status bar (*1 device(s) found.*, *Connected: loopback:echo*, *Default device: loopback:echo*, ...).
-- **The default device** is `Device.Default` of the programs spark runs. It is kept with spark's settings (`settings.json`: `devices.default`, and `devices.loopback`
-  for the loopback device), for the user and not per solution - as the C# spark kept it (`editor-devices.txt`).
+  (*(none)*, the devices, and the chosen one when it is not found now). The right-click menu of a device has the same and *Set as Default Device* / *Clear Default Device*,
+  *Set as Default for this Project* / *Clear Project Default* and *Reload Package Drivers*; a double click opens the packet trace.
+- **The menu *Devices*:** *Search for Devices*, *Connect*, *Disconnect*, *Set as Default Device*, *Clear Default Device*, *Set as Default for this Project*, *Clear Project
+  Default*, *Open Packet Trace* act on the device chosen in the panel (without one the status bar says *Choose a device in the Devices panel first.* and the panel comes to
+  the front); *Show Simulated Loopback Device* adds or removes `loopback:echo`; *Reload Package Drivers* loads the drivers of the installed packages again. What happened is said in the status bar (*1 device(s) found.*, *Connected: loopback:echo*, *Default device: loopback:echo*, ...).
+- **The default device** is `Device.Default` of the programs spark runs. It is global: kept with spark's settings (`settings.json`: `devices.default`, and `devices.loopback`
+  for the loopback device), for the user - as the C# spark kept it (`editor-devices.txt`). A project or solution may **override** it: *Set as Default for this Project*
+  makes the chosen device the default device while that project (solution) is open, *Clear Project Default* removes it again (*Open a project or a solution first.*
+  without one). The default of a project is kept in spark's settings too (`devices.projects`: the path of the `.fireproj`/`.firesln` and the identifier; `""` means
+  "no default device" for that project), not in the project files. The star is on the default device that counts; its tooltip says whether it is the project's
+  (*The default device of this project ... - it overrides the global one*) or the global one. When the default device is changed (strip, menu, context menu) while
+  the project's counts, spark asks: **Overwrite** saves the new one as the project's; **Ignore** makes it the global default device and ignores the project's until the
+  project (solution) is opened again (the tooltip says so: *the project's (...) is ignored until the project is opened again*); **Cancel** changes nothing.
 - **The terminal** (*Open Terminal*) is a tool window that floats over spark, one per device: the state and *Connect* / *Disconnect*; what came and went in blocks per
   direction (`<<` received, `>>` sent) as **ASCII** (control bytes as `<0D>`) or as a **hex dump** (offset, 16 bytes, the characters); *Show sent*, *Follow*, *Clear*; below,
   the line to send - **ASCII** with `\r \n \t \xNN` and a line ending (none, LF, CR, CR+LF) or **Hex** (`48 65 6C`, `0x0D,0x0A`); Enter or *Send* sends (connecting the
@@ -505,9 +513,20 @@ spark connected stays connected after a program ran, and the programs spark runs
 - **The device host:** a program spark runs in the VM (*Run > Start*, F5 under the debugger, Ctrl+F5) gets `FIRE_DEVICE_HOST=tcp:127.0.0.1:PORT;token=T` and reaches
   spark's devices through it - the list, connect, read and write, `Device.Default` - with the protocol of `native/vm/vm_devhost.c`
   ([VM_C](../spec/VM_C.md)); the server is `DeviceHostServer` (`59_devicehost.fire`), started with the first run, listening on 127.0.0.1 only, and a connection that does
-  not say the token first is closed. It answers in spark's cycle. A program built **native** opens the devices of the machine itself (as in the C# spark).
-- **Not yet:** the device drivers of installed packages (the C# *Reload Package Drivers*, `PackageDriverAgent`): spark in fire has the serial ports and the loopback
-  device. Serial ports are checked on Linux only so far; Windows and macOS use the natives of `devices` (`_WIN32` and POSIX branches).
+  not say the token first is closed. It answers in spark's cycle. Through the host a program sees the devices of the drivers it would have without it - the serial
+  ports and `loopback:echo` -, not the devices of the driver agent (those stay spark's). So a program behaves the same with and without the host: every program spark
+  starts - in the VM, native, under the debugger - also gets `FIRE_DEVICES` (the drivers: `serial,loopback` as far as spark has them) and `FIRE_DEFAULT_DEVICE`
+  (the default device that counts, the project's or the global one); a program built **native**, or run without host, opens these devices itself and
+  `Device.Default` is the same device.
+- **The drivers of packages** (the C# *Reload Package Drivers*, `PackageDriverAgent`): a library lists its drivers in its project (`"drivers": [ "UsbDriver" ]`; in the
+  package `drivers` of the import in `package.json`). spark loads the drivers of the installed packages when it starts and with *Devices > Reload Package Drivers*: it
+  writes a small program, the **driver agent** (`58_packagedrivers.fire`), that imports the packages and adds each driver to its `DeviceManager`, builds it with forge and
+  runs it in the VM; spark talks to it over its standard input and output (list, refresh, connect, disconnect, check, write; what a connected device sends comes back
+  by itself). Its drivers and devices then stand in the panel like the others - connect, terminal, packet trace, default device. A driver that cannot be made (a
+  class that is not there, a constructor that throws, a package that does not compile) is left out: the agent is built again without it, the reason is a line in the
+  Output panel, and the status bar says *Device drivers of the packages: gpio, i2c, ... - 1 driver(s) could not be made (see the Output panel)*. Only installed
+  packages are loaded (as in the C# spark), not the libraries of the open solution. The agent holds a device it opened: it is busy for a program at the same time.
+- **Not checked yet:** serial ports and real devices of packages on real hardware; Windows and macOS use the natives of `devices` (`_WIN32` and POSIX branches).
 
 ## The markup designer
 

@@ -1877,7 +1877,7 @@ keinen Unterschied. `spark.api` ist unverändert (der Server lebt in der App).
 
 #### Stand F5: Geräte (14.12.2026)
 
-Das Fenster *Devices*, das Menü *Devices* (alle sieben Zeilen), das Terminal eines Geräts, die Paketaufzeichnung live und der Geräte-Host für die Programme, die spark
+Das Fenster *Devices*, das Menü *Devices* (alle sieben Zeilen, mit dem Nachtrag zehn), das Terminal eines Geräts, die Paketaufzeichnung live und der Geräte-Host für die Programme, die spark
 startet - der Teil *Geräte* von F5; Bedienung und Regeln in [spark.md](tools/spark.md#devices-spark-in-fire), die Gegenüberstellung in [spark-parity.md](tools/spark-parity.md).
 
 * **Dienst** (`spark.services`): `DeviceService` (`58_devices.fire`; die Treiber - der serielle von `devices`, der Loopback-Treiber in fire -, ihre Geräte mit Handles, Suchen,
@@ -1896,9 +1896,26 @@ startet - der Teil *Geräte* von F5; Bedienung und Regeln in [spark.md](tools/sp
   Projektmappe, wie im C#-spark (`editor-devices.txt`); die Suche läuft auf dem Faden des Fensters (das C#-spark im Hintergrund).
 * **Nebenbei behoben:** `devices` in der VM ohne Host hatte keine Geräte (die Bibliothek kannte nur den Treiber "host"): jetzt die seriellen Ports der Maschine;
   `Device.Default`/`HasDefault` waren nicht `public`; `SerialDriver.Refresh` las das private Feld `handle` von `SerialPort` (ein zweites Refresh warf `AccessDeniedException`).
-* **Offen:** die Gerätetreiber der installierten Pakete (*Reload Package Drivers*, `PackageDriverAgent` mit `LiveSession`): spark in fire hat die seriellen Ports und das
-  Loopback-Gerät. Nicht geprüft: ein echter serieller Port, Windows und macOS.
-* Tests: `DevicesTests` (5, mit 5 Bildern des Fensters), `DevicesServiceTests` (6, Dienst), `packages/devices` `DevicesTests` (2).
+* **Nachtrag (14.12.2026), Entscheidungen des Benutzers:**
+  * **Standardgerät je Projekt:** das Standardgerät bleibt global, ein Projekt (eine Projektmappe) kann es überschreiben - *Set as Default for this Project* / *Clear Project
+    Default* (Menü *Devices*, Kontextmenü; das Menü hat jetzt zehn Zeilen). Gespeichert in den Einstellungen von spark (`devices.projects`: Pfad der `.fireproj`/`.firesln`
+    und Kennung), nicht in den Projektdateien. Wird das Standardgerät geändert, während das des Projekts gilt, fragt spark: *Überschreiben* (im Projekt speichern),
+    *Ignorieren* (das neue wird das globale, das des Projekts gilt nicht, bis das Projekt wieder geöffnet wird), *Abbrechen*. Der Stern sitzt auf dem geltenden Gerät, sein
+    Tooltip sagt Projekt oder global (oder "ignoriert"). Programme aus spark bekommen das geltende.
+  * **Treiber der Pakete** (C# `PackageDriverAgent`): `58_packagedrivers.fire` schreibt einen Treiber-Agenten (ein Projekt, das die installierten Pakete importiert und
+    ihre Treiber hinzufügt), baut ihn mit forge, startet ihn in der VM und spricht über stdin/stdout mit ihm (Zeilen `seq verb args` / `R seq ok|err ...`, `T` für
+    empfangene Daten); `AgentDriver`/`AgentDevice` stellen seine Treiber und Geräte in den `DeviceService`. Beim Start von spark und mit *Devices > Reload Package Drivers*
+    (Menü und Kontextmenü, nicht in der Leiste); ein Treiber, der nicht gebaut oder gemacht werden kann, wird weggelassen (jeder einzeln geprüft, der Agent ohne ihn neu
+    gebaut) und im Ausgabefenster genannt, die Statuszeile zählt sie. Wie im C#-spark nur installierte Pakete, nicht die Bibliotheken der offenen Projektmappe.
+  * **Zweite Zeile echter Geräte** nur, solange spark sie verbunden hat; nicht verbundene echte Geräte werden nie gelesen (gleiche Drosselung 200/100 ms).
+  * **Gleich mit und ohne Host:** der Host reicht nur die Geräte der Treiber weiter, die ein Programm ohne ihn hätte (seriell, Loopback); spark setzt jedem Programm
+    `FIRE_DEVICES` und `FIRE_DEFAULT_DEVICE`, und `fire_bridge_devices.h` liest sie ohne Host (VM und nativ; nativ geht die Umgebung vor den Defines). Geprüft in
+    der VM mit und ohne Host und nativ mit und ohne `FIRE_DEVICE_HOST`: gleiche Liste, gleiches `Device.Default`.
+  * **Nebenbei behoben:** `UsbDriver.Refresh` (`packages/usb`) las die alten kleingeschriebenen Felder von `Usb.DeviceInfo` und warf; ein Treiber, dessen Refresh wirft,
+    leert die Geräteliste des Agenten nicht mehr.
+* **Offen:** nicht geprüft: echte Hardware (serieller Port, Geräte der Pakete), Windows und macOS. Die Geräte des Treiber-Agenten sind nur für spark da, nicht über den
+  Host für die Programme (im C#-spark auch für sie).
+* Tests: `DevicesTests` (7, mit 5 Bildern des Fensters), `DevicesServiceTests` (10, Dienst), `packages/devices` `DevicesTests` (2).
 
 #### Stand F5: Assistent (14.12.2026)
 
@@ -1972,7 +1989,5 @@ Vom Benutzer bestätigte Punkte, die nach dem heutigen Stand von spark in fire f
 | Gemeinsame Toolbox | eine Toolbox für alle Editoren, die Erweiterungen über die API (`spark.api`) mit ihren Einträgen füllen, statt je Erweiterung eines eigenen Panels "Toolbox" (heute: Markup-Designer und Schaltplan je eins; der Benutzer, 14.12.2026: "erst später") |
 | MCP: Keep-alive | `Mcp.HttpHost` schließt die Verbindung nach jeder Anfrage (`Connection: close`); Keep-alive als Optimierung (der Benutzer, 14.12.2026: "sollten wir einplanen, aber hat Zeit") |
 
-Von den Geräten fehlen noch die Treiber der installierten Pakete (*Reload Package Drivers*, der Treiber-Agent) - in Arbeit.
-
-**Erledigt** (aus dieser Liste): Assistent (14.12.2026, siehe *Stand F5: Assistent*); Geräte - der Dienst, das Fenster *Devices*, die Zeilen des Menüs, das Terminal, die Paketaufzeichnung, der Geräte-Host (14.12.2026, siehe
+**Erledigt** (aus dieser Liste): Assistent (14.12.2026, siehe *Stand F5: Assistent*); Geräte - der Dienst, das Fenster *Devices*, die Zeilen des Menüs, das Terminal, die Paketaufzeichnung, der Geräte-Host, die Treiber der installierten Pakete (*Reload Package Drivers*), das Standardgerät je Projekt (14.12.2026, siehe
 *Stand F5: Geräte*); MCP-Server (14.12.2026, siehe *Stand F5: MCP-Server*); Test Explorer - eine Zeile je Parametersatz, Text ungespeicherter Dokumente, Detailbereich, gleicher Klassenname in zwei Projekten (14.12.2026, siehe *Stand F5: Test Explorer, die offenen Punkte*).
