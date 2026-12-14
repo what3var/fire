@@ -947,7 +947,14 @@ corner where the pointer holds it, `Left`/`Top` on a grid (`markup.grid`, 8 px; 
 (`Width`/`Height`, `Left`/`Top`); the hit test of the picture follows `ZIndex` (`Layout.Above`); *Arrange* writes `ZIndex` in every `UI.Panel` (serve:
 `markupElements` `panel`), the order of the markup elsewhere. `[Default v]` on a property or field is now read too: `markupAttributes` passes it as `default`
 and the Properties panel shows it for an attribute that is not given (`Anchor`: *Top, Left*). Tests: `F4DesignerTests` (9).
-Open: several elements selected at once, the guide lines of an absolute layout, a drop between the elements of a list's `Items`.
+
+Done (14.12.2026): the absolute containers of the design view show the grid as **dots** (`markup.grid`, only where no child lies, thinned out where dense;
+the tool *Grid* / `markup.dots`); **guide lines** (snaplines: edges and middles of the siblings and of the container, `layout.fire` `Snaplines`; within 5 px
+they win over the grid; `markup.guides`, Alt: off) while moving and resizing; a **selection of several** (Ctrl/Shift+click, a rubber band on the empty part
+of a container): moved together (`Left`/`Top` by the same distance; into another container in their order), Copy/Cut/Delete/Paste and Arrange of all,
+the Properties panel with the attributes they share (*(mixed)*), *Align*, *Make Same Size* and *Distribute* (`Arrangement`) - each one change of the text.
+Tests: `F4DesignerTests` (15).
+Open: a drop between the elements of a list's `Items`; margin guides (a gap to a sibling) and the baseline of text; moving several elements with the arrow keys.
 
 ## Appendix A - assumptions to check in Phase 0
 

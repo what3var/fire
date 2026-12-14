@@ -215,6 +215,17 @@ namespace SparkMarkup {
             return out
         }
 
+        // Where a place of the text (not inside one of the changes) is after them: the changes before it move it by what they add or take away. A change that
+        // starts at the place itself does not move it (the place is its start).
+        public static defined int Shifted(List<SparkMarkup.Change> changes, defined int at) {
+            var out = at
+            foreach (c in changes) {
+                SparkMarkup.Change one = c
+                if (one.Length >= 0 && one.Start < at) { out = out + one.Text.Length - one.Length }
+            }
+            return out
+        }
+
         // The text after a change.
         public static string Apply(string text, SparkMarkup.Change c) {
             if (c.Length < 0) { return text }
@@ -304,6 +315,42 @@ namespace SparkMarkup {
                 i = i + 1
             }
             return -1
+        }
+
+        // The elements of a piece of markup one by one (several elements copied together: "<A/>\n<B>...</B>"), each with what is inside it; what stands
+        // between them (white space, comments) is left out. A piece that does not end (no end tag) is taken to its end.
+        public static List<string> Pieces(string markup) {
+            var out = new List<string>()
+            var n = markup.Length
+            var i = 0
+            var start = -1
+            var depth = 0
+            while (i < n) {
+                var lt = markup.IndexOf("<", i)
+                if (lt < 0) { break }
+                if (markup.IndexOf("<!--", lt) == lt) {
+                    var close = markup.IndexOf("-->", lt)
+                    i = close < 0 ? n : close + 3
+                    continue
+                }
+                // (the end of the tag, the quotes respected)
+                var gt = lt + 1 + SparkMarkup.Edits.StartTagEnd(markup.Substring(lt + 1))
+                if (gt <= lt) { gt = n - 1 }
+                var closing = lt + 1 < n && markup[lt + 1] == '/'
+                var empty = markup[gt] == '>' && gt > lt && markup[gt - 1] == '/'
+                var special = lt + 1 < n && (markup[lt + 1] == '?' || markup[lt + 1] == '!')
+                if (depth == 0 && !closing && !special) { start = lt }
+                if (closing) { depth = depth - 1 }
+                else if (!empty && !special) { depth = depth + 1 }
+                i = gt + 1
+                if (depth <= 0 && start >= 0 && (closing || empty)) {
+                    out.Add(markup.Substring(start, gt + 1 - start))
+                    start = -1
+                    depth = 0
+                }
+            }
+            if (start >= 0) { out.Add(markup.Substring(start).TrimEnd()) }
+            return out
         }
 
         // The tag of the first element of a piece of markup ("" none).

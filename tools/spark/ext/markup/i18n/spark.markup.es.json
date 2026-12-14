@@ -5,7 +5,9 @@
     "mode": "Cómo se abren los archivos de marcado",
     "fit": "La vista de diseño toma el tamaño de su panel",
     "designSeconds": "Cuántos segundos puede ejecutarse una clase del proyecto en la vista de diseño",
-    "grid": "La cuadrícula de los contenedores absolutos en la vista de diseño (píxeles; 0: ninguna; con Alt pulsada: ninguna)"
+    "grid": "La cuadrícula de los contenedores absolutos en la vista de diseño (píxeles; 0: ninguna; con Alt pulsada: ninguna)",
+    "dots": "La cuadrícula de puntos en los contenedores absolutos de la vista de diseño",
+    "guides": "Líneas guía (de ajuste) al mover o cambiar el tamaño en un contenedor absoluto (con Alt: ninguna)"
   },
   "tool": {
     "mode": "Vista",
@@ -15,7 +17,9 @@
     "refresh": "Actualizar",
     "refresh.tip": "Volver a dibujar la vista de diseño",
     "script": "Script",
-    "script.tip": "El código fire que forge genera a partir del marcado (solo lectura)"
+    "script.tip": "El código fire que forge genera a partir del marcado (solo lectura)",
+    "dots": "Cuadrícula",
+    "dots.tip": "Mostrar la cuadrícula de los contenedores absolutos como puntos (el ajuste markup.grid da su tamaño)"
   },
   "mode": {
     "text": "Texto",
@@ -36,7 +40,8 @@
   "props": {
     "none": "Ningún elemento",
     "hint": "Coloque el cursor en un elemento o haga clic en uno en la vista de diseño.",
-    "unknown": "'{tag}' no es un elemento de la biblioteca ui."
+    "unknown": "'{tag}' no es un elemento de la biblioteca ui.",
+    "several": "{count} elementos"
   },
   "category": {
     "element": "Elemento",
@@ -75,6 +80,20 @@
     "forward": "Traer adelante",
     "backward": "Enviar atrás",
     "parent": "Seleccionar el contenedor",
-    "properties": "Propiedades"
+    "properties": "Propiedades",
+    "align": "Alinear",
+    "align.left": "Izquierdas",
+    "align.center": "Centros",
+    "align.right": "Derechas",
+    "align.top": "Superiores",
+    "align.middle": "Medios",
+    "align.bottom": "Inferiores",
+    "size": "Igualar tamaño",
+    "size.width": "Ancho",
+    "size.height": "Alto",
+    "size.size": "Ambos",
+    "spread": "Distribuir",
+    "spread.hspace": "Horizontalmente",
+    "spread.vspace": "Verticalmente"
   }
 }

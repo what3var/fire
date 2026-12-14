@@ -482,6 +482,30 @@ then the elements of the project (`local:` classes), the containers, the control
 - **Resizing:** the selected element of an absolute container has **8 handles** around its outline; dragging one changes `Width`/`Height` (and
   `Left`/`Top` for the handles on the left and top), the moved edges on the grid (Alt: off it), at least 4 px - one change of its start tag, one step of
   the undo. Escape during the drag cancels it.
+- **Dot grid:** the absolute containers of the design view show the grid as **dots** - the spacing of `markup.grid`, in a subtle colour of the theme, only
+  where none of their children lies, only in the designer (the program does not have them). A fine grid or a very large container is thinned out (every
+  second dot, as long as they would come closer than 6 px or number more than 40 000). The tool **Grid** of the designer (and the setting
+  *Editors > Markup > dots*, `markup.dots`) hides them; a grid of 0 has none.
+- **Guide lines** (snaplines, as in the Visual Studio designers): while an element is moved or resized in an absolute container, a line is shown where one
+  of its edges lies on an edge of a sibling or of the container (left and right alike: aligned, or side by side), or its middle on a middle - from the
+  element to what it aligns with. Within **5 px** an edge **snaps** to such a guide, which wins over the grid; a resize snaps only the edges it moves.
+  **Alt** turns guides and grid off; the setting *guides* (`markup.guides`) turns the guides off for good.
+- **Several elements:** **Ctrl+click** adds an element to the selection or takes it away, **Shift+click** adds it; the element clicked last is the
+  *primary* one (outlined twice, at the caret; the others once, without handles). A **rubber band** - a drag that starts on the empty part of a container
+  that is not selected (the window too) - selects the children of that container it touches; a drag on a selected container moves it instead. A plain
+  click on one of the selected elements keeps the selection, a click on another element selects it alone, Escape (or typing in the text) ends it.
+  - **Moving** one of them moves all: inside absolute containers their `Left`/`Top` change by the distance the held one moved (on the grid or a guide; none
+    goes left of or above its container, so they keep their places to each other) - one step of the undo. Into another container they go when they share
+    their container and the target has room for all: cut from their places and put in at the new one in the order of the markup; into an absolute
+    container each where it lay to the held one.
+  - **Copy**, **Cut**, **Delete** and **Paste** take all of them (an element inside another selected one goes with that one): the clipboard holds their
+    markup one after the other, a paste puts all in (their `Left`/`Top` kept: in an absolute container they lie to each other as before; names made free)
+    and selects them. **Arrange** orders all of them (in a panel each by `ZIndex`, keeping their order among each other).
+  - The **Properties** panel shows the attributes all of them have - the value where they share it, *(mixed)* where they differ; a change writes it into all
+    of them (a value that is an element's default takes its attribute away), one step of the undo.
+  - In one absolute container the context menu has **Align** (*Lefts*, *Centers*, *Rights*, *Tops*, *Middles*, *Bottoms*), **Make Same Size**
+    (*Width*, *Height*, *Both*) - on the primary element - and **Distribute** (*Horizontally*, *Vertically*: three or more, the outermost stay, the gaps
+    between them become equal): `Left`/`Top` (and `Width`/`Height`) of the others, one change of the text.
 - **The text** changes as little as possible: the element is cut from its lines and put in at the new place with the indentation there (a
   self-closing container is opened); a drop is **one step of the undo**.
 - **Clipboard and keys** in the design view: **Ctrl+C**, **Ctrl+X**, **Ctrl+V** (after the selected element, or at the end of a selected container;

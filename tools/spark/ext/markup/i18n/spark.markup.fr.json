@@ -5,7 +5,9 @@
     "mode": "Ouverture des fichiers de balisage",
     "fit": "La vue de conception prend la taille de son volet",
     "designSeconds": "Combien de secondes une classe du projet peut s'exécuter dans la vue de conception",
-    "grid": "La grille des conteneurs absolus dans la vue de conception (pixels ; 0 : aucune ; Alt enfoncée : aucune)"
+    "grid": "La grille des conteneurs absolus dans la vue de conception (pixels ; 0 : aucune ; Alt enfoncée : aucune)",
+    "dots": "La grille de points dans les conteneurs absolus de la vue de conception",
+    "guides": "Lignes guides (lignes d'alignement) en déplaçant ou redimensionnant dans un conteneur absolu (Alt enfoncé : aucune)"
   },
   "tool": {
     "mode": "Affichage",
@@ -15,7 +17,9 @@
     "refresh": "Actualiser",
     "refresh.tip": "Redessiner la vue de conception",
     "script": "Script",
-    "script.tip": "Le code fire que forge produit à partir du balisage (lecture seule)"
+    "script.tip": "Le code fire que forge produit à partir du balisage (lecture seule)",
+    "dots": "Grille",
+    "dots.tip": "Afficher la grille des conteneurs absolus en points (le réglage markup.grid donne sa taille)"
   },
   "mode": {
     "text": "Texte",
@@ -36,7 +40,8 @@
   "props": {
     "none": "Aucun élément",
     "hint": "Placez le curseur dans un élément ou cliquez-en un dans la vue de conception.",
-    "unknown": "'{tag}' n'est pas un élément de la bibliothèque ui."
+    "unknown": "'{tag}' n'est pas un élément de la bibliothèque ui.",
+    "several": "{count} éléments"
   },
   "category": {
     "element": "Élément",
@@ -75,6 +80,20 @@
     "forward": "Avancer",
     "backward": "Reculer",
     "parent": "Sélectionner le parent",
-    "properties": "Propriétés"
+    "properties": "Propriétés",
+    "align": "Aligner",
+    "align.left": "Gauches",
+    "align.center": "Centres",
+    "align.right": "Droites",
+    "align.top": "Hauts",
+    "align.middle": "Milieux",
+    "align.bottom": "Bas",
+    "size": "Uniformiser la taille",
+    "size.width": "Largeur",
+    "size.height": "Hauteur",
+    "size.size": "Les deux",
+    "spread": "Répartir",
+    "spread.hspace": "Horizontalement",
+    "spread.vspace": "Verticalement"
   }
 }
