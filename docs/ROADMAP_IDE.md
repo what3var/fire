@@ -527,7 +527,7 @@ während ein großes Projekt geprüft wird; die Prüfung sieht die Dokumente, wi
 ([FORGE_SERVE.md](spec/FORGE_SERVE.md#transport), tests/ide/serve-check-busy). Und die **Zeilen nach einem `#include`**: der Präprozessor führt eine
 Zuordnung der Zeilen (Datei und Zeile jeder Zeile seines Textes), Diagnosen, die Zeilentabellen des Bytecodes (`.fbc`, Stack-Traces, Haltepunkte) und
 `#line` nativer Programme nennen die Datei und Zeile, aus der eine Zeile stammt - eine eingefügte `.fire` ist eine Quelle für sich, die Zeilen eines
-erzeugten Skripts (`.fxml`, `.fsm`, ...) sind die Zeile des `#include` ([FORGE_C.md](spec/FORGE_C.md#zeilen-nach-include), tests/ide/include-lines).
+erzeugten Skripts (`.fxml`, `.fsm`, ...) sind die Zeile des `#include` ([FORGE_C.md](spec/FORGE_C.md#zeilen-nach-include-29112026), tests/ide/include-lines).
 
 #### Stand F0, Internationalisierung (E12, 29.11.2026)
 

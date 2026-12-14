@@ -1,6 +1,6 @@
 # fire einbetten: `fire_embed.h`, libforge, libfirevm (Phase D Schritte 7 und 8)
 
-Status: **umgesetzt** (23.11.2026) für [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md#phase-d---forge-in-c) Phase D Schritt 7 und Entscheidung
+Status: **umgesetzt** (23.11.2026) für [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md#phase-d---backend-und-werkzeuge-in-c) Phase D Schritt 7 und Entscheidung
 [L6](../ROADMAP_C_PORT.md#l6-compiler-und-vm-sind-bibliotheken-und-packages) ("Einbetten: C-Schnittstelle"). Die Schnittstelle steht in
 `native/abi/fire_embed.h`; die Packages darauf: [forge](../packages/forge.md), [script](../packages/script.md). Schritt 8 (23.11.2026, [unten](#phase-d-schritt-8-libforge-als-eine-datei-im-package-forge)):
 libforge als eine C-Datei im Package `forge`, gelinkt statt geladen; `fire_forge_main` mit eigenen Strömen; `tools/forge.fire`.

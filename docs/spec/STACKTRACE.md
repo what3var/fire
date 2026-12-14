@@ -47,7 +47,7 @@ Unhandled exception of type 'NotFound': not found: b
   (`main.fire`, `lib/util.fire`); eine Quelle ohne Datei `fire:source/N`. Code des Preludes und der Preludes der Imports: `(prelude)` ohne Zeile - der Benutzer
   kann mit der Zeile nichts anfangen, und sie ändert sich mit jeder Version. Die **Zeile** ist die der Datei: nach einem `#include` zählen die eingefügten
   Zeilen nicht, eine eingefügte `.fire` steht mit ihrem eigenen Namen und ihrer Zeile da (`parts/shapes.fire:4`, eine Quelle für sich nach denen des
-  Programms), der Code eines erzeugten Skripts (`#include` einer `.fxml`, `.fsm`, ...) auf der Zeile des `#include` ([FORGE_C.md](FORGE_C.md#zeilen-nach-include)).
+  Programms), der Code eines erzeugten Skripts (`#include` einer `.fxml`, `.fsm`, ...) auf der Zeile des `#include` ([FORGE_C.md](FORGE_C.md#zeilen-nach-include-29112026)).
 * **Tiefe**: höchstens 64 Frames; bei mehr die innersten 48, eine Zeile `   ... 1234 more frames ...` und die äußersten 16 (eine Endlosrekursion soll nicht
   tausende Zeilen schreiben und beim Wurf nicht tausende Frames kopieren). Dieselbe Regel in allen Wegen.
 * **Ohne Zeilen** (ein Build mit `#stacktrace calls`, [unten](#7-empfehlung-je-modus-und-die-direktive)): `   at Store.Find (main.fire)`.
