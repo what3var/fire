@@ -53,6 +53,52 @@ class GitTests {
         Testing.Assert.AreEqual("(detached at 1234567)", detached.BranchText)
     }
 
+    [Test "the marks of the Explorer from the status: a letter per file (staged, changed, new, renamed, conflict), the strongest letter per folder, the new folders, nothing outside the repository"]
+    undefined Marks() {
+        var text = "# branch.oid 1234567890abcdef1234567890abcdef12345678\n# branch.head main\n"
+            + "1 M. N... 100644 100644 100644 aaa bbb staged.fire\n"
+            + "1 .M N... 100644 100644 100644 aaa bbb dir/sub/with space.fire\n"
+            + "1 MM N... 100644 100644 100644 aaa bbb dir/both.fire\n"
+            + "1 .D N... 100644 100644 000000 aaa bbb dir/gone.fire\n"
+            + "1 A. N... 000000 100644 100644 aaa bbb dir/added.fire\n"
+            + "2 R. N... 100644 100644 100644 aaa bbb R100 other/new name.fire\told name.fire\n"
+            + "u UU N... 100644 100644 100644 100644 aaa bbb ccc clash.fire\n"
+            + "? build/\n? new.fire\n"
+        var s = Spark.Services.GitStatus.Parse(text, "/r")
+        var m = Spark.Services.GitMarks.From(s)
+        Testing.Assert.AreEqual(9, m.Count)
+        Testing.Assert.AreEqual("M", m.Letter("/r/staged.fire"))
+        Testing.Assert.AreEqual("M", m.Letter("/r/dir/sub/with space.fire"))
+        Testing.Assert.AreEqual("M", m.Letter("/r/dir/both.fire"))
+        Testing.Assert.AreEqual("D", m.Letter("/r/dir/gone.fire"))
+        Testing.Assert.AreEqual("A", m.Letter("/r/dir/added.fire"))
+        Testing.Assert.AreEqual("R", m.Letter("/r/other/new name.fire"))
+        Testing.Assert.AreEqual("!", m.Letter("/r/clash.fire"))
+        Testing.Assert.AreEqual("U", m.Letter("/r/new.fire"))
+        // a file of a new folder is new; a file that has no change has no letter; nothing outside the repository, nor the root itself
+        Testing.Assert.AreEqual("U", m.Letter("/r/build/out.bin"))
+        Testing.Assert.AreEqual("", m.Letter("/r/clean.fire"))
+        Testing.Assert.AreEqual("", m.Letter("/elsewhere/new.fire"))
+        Testing.Assert.AreEqual("", m.Letter("/r"))
+        // the folders: the strongest letter below (a conflict beats a deletion beats a change ...), the root too
+        Testing.Assert.AreEqual("D", m.FolderLetter("/r/dir"))
+        Testing.Assert.AreEqual("M", m.FolderLetter("/r/dir/sub"))
+        Testing.Assert.AreEqual("R", m.FolderLetter("/r/other"))
+        Testing.Assert.AreEqual("!", m.FolderLetter("/r"))
+        Testing.Assert.AreEqual("U", m.FolderLetter("/r/build"))
+        Testing.Assert.AreEqual("U", m.FolderLetter("/r/build/deep"))
+        Testing.Assert.AreEqual("", m.FolderLetter("/r/unchanged"))
+        Testing.Assert.AreEqual("", m.FolderLetter("/elsewhere"))
+        // the same status gives the same signature (the Explorer paints again only when it differs); another one does not
+        var again = Spark.Services.GitMarks.From(Spark.Services.GitStatus.Parse(text, "/r"))
+        Testing.Assert.AreEqual(m.Signature, again.Signature)
+        var other = Spark.Services.GitMarks.From(Spark.Services.GitStatus.Parse("# branch.head main\n? new.fire\n", "/r"))
+        Testing.Assert.IsTrue(other.Signature != m.Signature)
+        var none = Spark.Services.GitMarks.From(Spark.Services.GitStatus.Parse("# branch.head main\n", "/r"))
+        Testing.Assert.AreEqual(0, none.Count)
+        Testing.Assert.AreEqual("", none.FolderLetter("/r"))
+    }
+
     [Test "branches, log, stash and the reasons of a failure as git writes them"]
     undefined ParseLists() {
         var b = Spark.Services.GitBranch.Parse("*\trefs/heads/main\torigin/main\t[ahead 1, behind 2]\t1a2b3c4\tfirst\n \trefs/heads/work\t\t\t5d6e7f8\tsecond\n \trefs/remotes/origin/HEAD\t\t\t1a2b3c4\tfirst\n \trefs/remotes/origin/main\t\t\t1a2b3c4\tfirst\n")

@@ -212,6 +212,93 @@ namespace Spark.Services {
         }
     }
 
+    /// <summary>What `git status` says about the files, for the marks in the Solution Explorer: a letter for a changed file (`M` changed, `A` added, `D` deleted, `R` renamed, `U` new,
+    /// `!` a conflict; of a new folder every file below is `U`) and for a folder the letter of the strongest change below it. Made from one status (`From`), looked up by absolute path
+    /// (`Letter`, `FolderLetter`) - there is no git process per file.</summary>
+    class GitMarks {
+        public string Root = ""
+        /// path of the repository (with `/`) -> letter
+        public Dictionary<string, string> Files
+        /// folder of the repository ("" the top) -> letter of the strongest change below it
+        public Dictionary<string, string> Folders
+        public List<string> NewFolders
+        /// How many changes there are, and a text that is the same for the same marks (what changed is known without comparing the dictionaries).
+        public int Count = 0
+        public string Signature = ""
+
+        construct() {
+            this.Files = new Dictionary<string, string>()
+            this.Folders = new Dictionary<string, string>()
+            this.NewFolders = new List<string>()
+        }
+
+        static int Weight(string letter) {
+            if (letter == "!") { return 5 }
+            if (letter == "D") { return 4 }
+            if (letter == "M") { return 3 }
+            if (letter == "R") { return 2 }
+            return 1
+        }
+
+        undefined Raise(string folder, string letter) {
+            if (!this.Folders.ContainsKey(folder) || GitMarks.Weight(letter) > GitMarks.Weight(this.Folders[folder])) { this.Folders[folder] = letter }
+        }
+
+        public static GitMarks From(GitStatus s) {
+            var m = new GitMarks()
+            m.Root = s.Root
+            m.Count = s.Changes.Count
+            var sig = new StringBuilder()
+            foreach (c in s.Changes) {
+                var letter = "M"
+                if (c.IsConflict) { letter = "!" }
+                else if (c.IsUntracked) { letter = "U" }
+                else if (c.IsChanged) { letter = c.Letter(false) }
+                else { letter = c.Letter(true) }
+                var path = c.Path
+                if (c.IsDirectory) { m.NewFolders.Add(path) } else { m.Files[path] = letter }
+                var folder = c.IsDirectory ? path : c.Folder
+                while (folder != "") {
+                    m.Raise(folder, letter)
+                    var i = folder.LastIndexOf("/")
+                    folder = i < 0 ? "" : folder.Substring(0, i)
+                }
+                m.Raise("", letter)
+                sig.Append(path + "=" + letter + ";")
+            }
+            m.Signature = sig.ToString()
+            return m
+        }
+
+        // The path below the root ("" the root itself; undefined: the path is not in the repository).
+        string RelativeOf(string full) {
+            var r = this.Root.Replace("\\", "/")
+            var p = full.Replace("\\", "/")
+            if (p == r) { return "" }
+            if (!r.EndsWith("/")) { r = r + "/" }
+            if (!p.StartsWith(r)) { return undefined }
+            return p.Substring(r.Length)
+        }
+
+        /// The letter of a file ("" none).
+        public string Letter(string full) {
+            var rel = this.RelativeOf(full)
+            if (rel == undefined || rel == "") { return "" }
+            if (this.Files.ContainsKey(rel)) { return this.Files[rel] }
+            foreach (f in this.NewFolders) { if (rel.StartsWith(f + "/")) { return "U" } }
+            return ""
+        }
+
+        /// The letter of the strongest change in a folder or below it ("" none). A new folder is `U`.
+        public string FolderLetter(string full) {
+            var rel = this.RelativeOf(full)
+            if (rel == undefined) { return "" }
+            if (this.Folders.ContainsKey(rel)) { return this.Folders[rel] }
+            foreach (f in this.NewFolders) { if (rel.StartsWith(f + "/")) { return "U" } }
+            return ""
+        }
+    }
+
     /// <summary>A branch (a local one, or one of a server: `origin/main`).</summary>
     class GitBranch {
         public string Name = ""
@@ -630,6 +717,7 @@ namespace Spark.Services {
         undefined Switch(string branch)
         undefined CreateBranch(string name, bool switchTo)
         undefined DeleteBranch(string name)
+        undefined ForceDeleteBranch(string name)
         undefined Fetch()
         undefined Pull()
         undefined Push()
@@ -872,6 +960,12 @@ namespace Spark.Services {
 
         public undefined DeleteBranch(string name) {
             var s = new GitStep("delete", new List<string>(["branch", "-d", name]))
+            s.Tag = name
+            this.Add(s)
+        }
+
+        public undefined ForceDeleteBranch(string name) {
+            var s = new GitStep("delete", new List<string>(["branch", "-D", name]))
             s.Tag = name
             this.Add(s)
         }
