@@ -1,0 +1,6 @@
+anchors: Top, Bottom, Left, Right / Bottom, Right / None / Top, Left
+fill 10,10 80x40 | corner 150,70 40x20 | middle 90,40 20x20
+fill 10,10 180x100 | corner 250,130 40x20 | middle 140,70 20x20 | plain 5,5 10x10
+drawn: middle fill plain corner 
+after: fill=0 middle=0 corner=3 plain=3 
+children: fill plain
