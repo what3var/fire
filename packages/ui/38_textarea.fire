@@ -58,6 +58,9 @@ namespace UI {
         // Pixels at the bottom edge in which the text fades into the background while there is more text below (not scrolled to the end); 0: none.
         public defined int FadeBottom = 0
         public lambda OnChange
+        // OnKey(key, modifiers) is called for every key the focused area gets, before the area does anything with it; it returns true when it took the key (the area
+        // then ignores it: e.g. Ctrl+Enter that commits instead of inserting a line break), anything else lets the area go on. Typed text does not come here, only keys.
+        public lambda<UI.Keys, UI.KeyMods> OnKey
         bool changed { get { return this.ts.Changed } set { this.ts.Changed = value } }
         [NoMarkup]
         public Scroller Vbar
@@ -1130,6 +1133,8 @@ namespace UI {
         }
 
         public override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+            var hook = Handler.Live(this.OnKey)
+            if (hook != undefined && hook(key, mod) == true) { return }
             this.Clamp()
             var length = this.Buffer.Length
             var shift = UI.Keyboard.Shift(mod)

@@ -197,6 +197,19 @@ Everything of the `TextBox` (selection, clipboard, undo, drag & drop, `MaxLength
 | `ContentHeight(root, width)` | the height the text needs in an area that wide (wrapped rows, padding and border) - for an area that grows with its text |
 | `AppendText(text)` | appends and scrolls to the end - for a log |
 | `vbar`, `hbar` | the scroll bars (`UI.Scroller`) |
+| `OnKey(key, modifiers)` | called for every key before the area acts on it; returns `true` to take the key (the area then ignores it), anything else lets the area go on (typed text does not come here) |
+
+`OnKey` makes a key of its own (Ctrl+Enter commits, a plain Enter still makes a line break):
+
+```fire
+area.OnKey = func (UI.Keys key, UI.KeyMods mod) on this => {
+    if (key == UI.Keys.Enter && UI.Keyboard.Shortcut(mod)) {
+        this.Commit()
+        return true
+    }
+    return false
+}
+```
 
 Up/Down keep the column across shorter lines, Ctrl+Home/End go to the start/end of the text, Page Up/Down page; a triple click selects the line.
 The composition of an input method is shown at the caret (see [Input](input.md)).

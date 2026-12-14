@@ -86,4 +86,46 @@ class TextAreaRepaintTests {
         TextAreaRepaintTests.Key(ui, UI.Keys.Home, UI.KeyMods.LeftShift)
         TextAreaRepaintTests.Same(ui, "rows")
     }
+
+    // OnKey: a key the program takes (Ctrl+Enter) never reaches the area; the keys it lets go (a plain Enter, letters, arrows) work as before.
+    [Test "TextArea.OnKey takes a key before the area does, or lets it go"]
+    undefined OnKeyHook() {
+        var ui = TextAreaRepaintTests.Root(320, 160)
+        var t = new UI.TextArea("ab", 0, 0, 320, 160)
+        ui.Add(t)
+        ui.SetFocus(t)
+        ui.Draw()
+        var seen = new List<string>()
+        t.OnKey = func (UI.Keys key, UI.KeyMods mod) on seen => {
+            if (key == UI.Keys.Enter && UI.Keyboard.Shortcut(mod)) {
+                this.Add("commit")
+                return true
+            }
+            if (key == UI.Keys.Escape) { this.Add("escape") }
+            return false
+        }
+        t.Select(2, 0)
+        ui.Update()
+        // a plain Enter is the area's: a line break
+        TextAreaRepaintTests.Key(ui, UI.Keys.Enter)
+        Testing.Assert.AreEqual("ab\n", t.Text)
+        Testing.Assert.AreEqual(0, seen.Count)
+        // Ctrl+Enter is the program's: no line break
+        TextAreaRepaintTests.Key(ui, UI.Keys.Enter, UI.KeyMods.LeftCtrl)
+        Testing.Assert.AreEqual("ab\n", t.Text)
+        Testing.Assert.AreEqual("commit", ", ".Join(seen))
+        // a key that the hook sees and lets go still works
+        TextAreaRepaintTests.Key(ui, UI.Keys.Escape)
+        TextAreaRepaintTests.Key(ui, UI.Keys.Backspace)
+        Testing.Assert.AreEqual("ab", t.Text)
+        Testing.Assert.AreEqual("commit, escape", ", ".Join(seen))
+        // typed text does not come to the hook
+        TextAreaRepaintTests.Type(ui, "x")
+        Testing.Assert.AreEqual("abx", t.Text)
+        Testing.Assert.AreEqual(2, seen.Count)
+        // without the hook nothing changes
+        t.OnKey = undefined
+        TextAreaRepaintTests.Key(ui, UI.Keys.Enter, UI.KeyMods.LeftCtrl)
+        Testing.Assert.AreEqual("abx\n", t.Text)
+    }
 }
