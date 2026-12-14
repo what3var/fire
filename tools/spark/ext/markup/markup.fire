@@ -3056,6 +3056,8 @@ namespace SparkMarkup {
         // The keys of the design view: Escape (disarms, ends a placing, takes the selection away), Delete, Ctrl+C / Ctrl+X / Ctrl+V.
         bool DesignKey(UI.Keys key, UI.KeyMods mod) {
             var ctrl = UI.Keyboard.Shortcut(mod)
+            // (Ctrl+Shift+C, X, V are not the clipboard: Ctrl+Shift+V is View > Toggle Markdown / Design Preview - the menu takes it)
+            var clip = ctrl && !UI.Keyboard.Shift(mod) && !UI.Keyboard.Alt(mod)
             if (key == UI.Keys.Escape) {
                 if (this.bandFrom >= 0) { this.CancelBand() }
                 else if (this.resizing >= 0) { this.CancelResize() }
@@ -3068,15 +3070,15 @@ namespace SparkMarkup {
                 if (UI.Keyboard.Shift(mod)) { this.CutElement() } else { this.DeleteElement() }
                 return true
             }
-            if (ctrl && key == UI.Keys.C) {
+            if (clip && key == UI.Keys.C) {
                 this.CopyElement()
                 return true
             }
-            if (ctrl && key == UI.Keys.X) {
+            if (clip && key == UI.Keys.X) {
                 this.CutElement()
                 return true
             }
-            if (ctrl && key == UI.Keys.V) {
+            if (clip && key == UI.Keys.V) {
                 this.PasteElement()
                 return true
             }
