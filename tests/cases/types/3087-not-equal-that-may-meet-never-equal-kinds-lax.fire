@@ -1,0 +1,20 @@
+// `!=` that MAY compare two kinds that are never equal (SPEC 1.1; DECISIONS Nachtrag 14.12.2026 (5) E): one side 'any', the other a bool, a number,
+// a string, an array or a lambda - TC043, a warning in lax and strict mode: undefined goes into the `else`, where true was expected. `!(a == b)` the
+// same. Not `==` (undefined goes into the `else` like the false that is expected), not `undefined`, an object or 'any' on both sides.
+class Dog { }
+any a = 1
+any j = "x"
+int n = 2
+Dog d = new Dog()
+if (a != false) { print("a != false") } else { print("else 1") }
+if (a != "1") { print("a != '1'") } else { print("else 2") }
+if (2 != a) { print("2 != a") } else { print("else 3") }
+if (!(a == "1")) { print("!(a == '1')") } else { print("else 4") }
+print(a == 1)
+print(a == true)
+print(a != undefined)
+print(a != d)
+print(a != j)
+print(n != 3)
+print(!(n == 3))
+//# name: types: != with 'any' on one side and a known kind on the other may be undefined - TC043 (lax)

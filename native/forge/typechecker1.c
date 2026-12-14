@@ -144,6 +144,7 @@ typedef struct FcTC {
     FcList* narrows;              /* FcTcNarrow*, innermost last */
     FcDict* bodyAssigned;         /* the names assigned in the body of a method or a lambda: a global variable of them is never narrowed */
     FcDict* refMethods;           /* the names of the methods with a 'ref' parameter: a name passed to one may be assigned */
+    FcExpr* negatedEquality;      /* TC043: the `a == b` of `!(a == b)` being inferred (CheckMayNeverEqual judges it as an `!=`) */
 } FcTC;
 /* name in scope (the dictionary of scopes it was declared in) is of type; off: an assignment ended it; unbound: the variable of a pattern outside the
  * place where its test succeeded */

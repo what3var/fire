@@ -1,0 +1,20 @@
+#strict
+// 3087 in strict mode: TC043 stays a warning, the program runs; '!=' of 'any' and a known kind is undefined where the kinds differ.
+any a = 1
+any j = "x"
+int n = 2
+bool b1 = a != false
+bool b2 = a != "1"
+bool b3 = !(a == 2)
+bool b4 = a == 1
+bool b5 = a != undefined
+bool b6 = a != j
+bool b7 = n != 3
+print(b1)
+print(b2)
+print(b3)
+print(b4)
+print(b5)
+print(b6)
+print(b7)
+//# name: types: != with 'any' on one side and a known kind on the other may be undefined - TC043 (strict)
