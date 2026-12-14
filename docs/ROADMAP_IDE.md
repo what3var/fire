@@ -1854,6 +1854,31 @@ oder Duplizieren hat der Solution Explorer nicht (auch im C#-spark nicht). Test:
 
 **14.12.2026 (Entscheidung des Benutzers): F1 ist *Help > First Steps*, Strg+F1 die Dokumentation.** *First Steps* liegt jetzt in den Docs: `docs/tools/first-steps.md` (der Text des C#-Editors, gegen den heutigen Stand geprüft und neu geschrieben: Menüs und Tasten von spark in fire, die Befehle von forge und ember, alle Beispiele laufen mit `forge run`); der Befehl `HelpFirstSteps` findet den Ordner wie *The fire Language* (`FIRE_DOCS`, sonst `docs/` neben spark oder darüber; fehlt er, sagt es die Statuszeile). *Help > Documentation* (`markdown.help` von `spark.markdown`, öffnet `docs/README.md`, die Startseite der Dokumentation) hat jetzt **Strg+F1**; die Zeile steht im Menü unter *First Steps*. *Welcome...* hatte Strg+F1 und hat jetzt keine Taste. Im kleinen Modus (kein Menü) nimmt `Workbench.SmallKeys` beide Tasten. Tests: `HelpMenuTests` (4: Umschalten, Sprache, First Steps, F1/Strg+F1 in vollem und kleinem Modus), `MenuTipTests` (Hinweis der Zeile *First Steps* in sechs Sprachen), `ExtTests.Help`.
 
+#### Stand F5: Geräte (14.12.2026)
+
+Das Fenster *Devices*, das Menü *Devices* (alle sieben Zeilen), das Terminal eines Geräts, die Paketaufzeichnung live und der Geräte-Host für die Programme, die spark
+startet - der Teil *Geräte* von F5; Bedienung und Regeln in [spark.md](tools/spark.md#devices-spark-in-fire), die Gegenüberstellung in [spark-parity.md](tools/spark-parity.md).
+
+* **Dienst** (`spark.services`): `DeviceService` (`58_devices.fire`; die Treiber - der serielle von `devices`, der Loopback-Treiber in fire -, ihre Geräte mit Handles, Suchen,
+  Verbinden, Prüfen, das Standardgerät, die Abonnenten der Pakete, `Pump` liest die verbundenen Geräte), `PacketLog` (das Format `.fplog` des C#-`PacketLog`), `TerminalLog`
+  (Blöcke je Richtung, ASCII, Hex-Dump, Hex und Escapes zum Senden), `DeviceHostServer` (`59_devicehost.fire`): der Server zu `native/vm/vm_devhost.c` in fire, auf
+  127.0.0.1, Token zuerst, gepumpt im Takt des Fensters; ein Programm in der VM (Strg+F5 und F5) bekommt `FIRE_DEVICE_HOST`, ein natives nicht (wie im C#-spark).
+* **Fenster** (`Devices.fire`): die Liste (Treiber, Geräte mit Zustand, Beschreibung, Stern des Standardgeräts), die Leiste (Suchen, Verbinden, Trennen, Prüfen, Mitschnitt,
+  Terminal, das Standardgerät als Auswahl), das Kontextmenü, Doppelklick öffnet den Mitschnitt. **Wunsch des Benutzers:** ein simuliertes Gerät hat eine zweite Zeile mit
+  seinem Zustand - *No Messages*, die letzte Nachricht (Text, wenn jedes Byte druckbar ist: 32..126, Tab, CR, LF; sonst jedes Byte in hex; mit `>>`/`<<` für die Richtung,
+  mit `…` abgeschnitten, ganz im Tooltip) oder bei einem GPIO-Port die Pegel seiner Pins als schmale Balken (voll 1, Umriss 0, Farben des Themes; die Nummer vor dem ersten,
+  vor jeder Lücke und vor jedem 8.; Tooltip mit allen Pins). Neu gezeichnet höchstens alle 200 ms, ein simulierter GPIO-Port gelesen höchstens alle 100 ms. Echte Geräte
+  behalten eine Zeile (wie im C#-spark).
+* **Terminal:** ein schwebendes Werkzeugfenster je Gerät (der Dock-Manager von spark), wie `DeviceTerminalWindow`. **Mitschnitt:** ein Dokument *Packets <Gerät>.fplog* im
+  Paketbetrachter (`spark.packets`, neu mit *Record* und *Clear* für einen Live-Mitschnitt), gespeichert eine `.fplog`.
+* **Festgelegt ohne Rückfrage:** das Standardgerät und das Loopback-Gerät stehen in den Einstellungen von spark (`devices.default`, `devices.loopback`) - für den Benutzer, nicht je
+  Projektmappe, wie im C#-spark (`editor-devices.txt`); die Suche läuft auf dem Faden des Fensters (das C#-spark im Hintergrund).
+* **Nebenbei behoben:** `devices` in der VM ohne Host hatte keine Geräte (die Bibliothek kannte nur den Treiber "host"): jetzt die seriellen Ports der Maschine;
+  `Device.Default`/`HasDefault` waren nicht `public`; `SerialDriver.Refresh` las das private Feld `handle` von `SerialPort` (ein zweites Refresh warf `AccessDeniedException`).
+* **Offen:** die Gerätetreiber der installierten Pakete (*Reload Package Drivers*, `PackageDriverAgent` mit `LiveSession`): spark in fire hat die seriellen Ports und das
+  Loopback-Gerät. Nicht geprüft: ein echter serieller Port, Windows und macOS.
+* Tests: `DevicesTests` (5, mit 5 Bildern des Fensters), `DevicesServiceTests` (6, Dienst), `packages/devices` `DevicesTests` (2).
+
 ### Fest eingeplant, später
 
 | Was | Phase |
@@ -1888,11 +1913,12 @@ Vom Benutzer bestätigte Punkte, die nach dem heutigen Stand von spark in fire f
 |---|---|
 | Git: einzelne Zeilen bereitstellen | Zeilen oder Blöcke eines Diffs bereitstellen und zurücknehmen (der Benutzer hat nicht entschieden: "später") |
 | Entwurfsvorschau | die zweite Hälfte von `Strg+Umschalt+V` (*Toggle Markdown / Design Preview*): die Vorschau des Markup-Editors, zusammen mit Phase 9 des Markup-Designers |
-| Geräte | der Dienst (Gerätemanager, Treiber-Agent, Paketaufzeichnung), das Fenster *Devices* mit seinen Bedienelementen und die Zeilen des Menüs *Devices* (heute alle NotYet), das Terminalfenster eines Geräts |
 | MCP-Server | der Dienst im Host (starten, anhalten, Status; dieselben Werkzeuge und Verbindungsdatei wie in [spark-mcp.md](tools/spark-mcp.md)) und die Zeile *Tools > MCP Server* |
 | Assistent | das Chat-Fenster und der Modell-Client (baut und startet `packages/assistant`, [assistant](ai/assistant.md)) und die Zeile *Tools > Assistant* |
 | Gemeinsame Toolbox | eine Toolbox für alle Editoren, die Erweiterungen über die API (`spark.api`) mit ihren Einträgen füllen, statt je Erweiterung eines eigenen Panels "Toolbox" (heute: Markup-Designer und Schaltplan je eins; der Benutzer, 14.12.2026: "erst später") |
 
-Geräte, MCP-Server und Assistent sind jeweils eine größere Arbeit für sich und werden getrennt geplant.
+MCP-Server und Assistent sind jeweils eine größere Arbeit für sich und werden getrennt geplant. Von den Geräten fehlen noch die Treiber der installierten Pakete
+(*Reload Package Drivers*, der Treiber-Agent).
 
-**Erledigt** (aus dieser Liste): Test Explorer - eine Zeile je Parametersatz, Text ungespeicherter Dokumente, Detailbereich, gleicher Klassenname in zwei Projekten (14.12.2026, siehe *Stand F5: Test Explorer, die offenen Punkte*).
+**Erledigt** (aus dieser Liste): Geräte - der Dienst, das Fenster *Devices*, die Zeilen des Menüs, das Terminal, die Paketaufzeichnung, der Geräte-Host (14.12.2026, siehe
+*Stand F5: Geräte*); Test Explorer - eine Zeile je Parametersatz, Text ungespeicherter Dokumente, Detailbereich, gleicher Klassenname in zwei Projekten (14.12.2026, siehe *Stand F5: Test Explorer, die offenen Punkte*).
