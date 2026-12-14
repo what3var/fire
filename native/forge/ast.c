@@ -327,7 +327,7 @@ static void dStmt(FcDumper* d, int ind, const char* label, const FcStmt* s) {
             if (x->switchValues) dExprList(d, k, "SwitchValues", x->switchValues);
             break;
         }
-        case SK_IfStmt: { const FcIfStmt* x = (const FcIfStmt*)s; dExpr(d, k, "Condition", x->condition); dStmt(d, k, "Then", x->then); dStmt(d, k, "Else", x->otherwise); break; }
+        case SK_IfStmt: { const FcIfStmt* x = (const FcIfStmt*)s; dExpr(d, k, "Condition", x->condition); dStmt(d, k, "Then", x->then); dStmt(d, k, "Else", x->otherwise); if (x->undefinedBranch) dStmt(d, k, "Undefined", x->undefinedBranch); break; }
         case SK_WhileStmt: { const FcWhileStmt* x = (const FcWhileStmt*)s; dExpr(d, k, "Condition", x->condition); dStmt(d, k, "Body", x->body); break; }
         case SK_DoWhileStmt: { const FcDoWhileStmt* x = (const FcDoWhileStmt*)s; dStmt(d, k, "Body", x->body); dExpr(d, k, "Condition", x->condition); break; }
         case SK_UnitDeclStmt: {

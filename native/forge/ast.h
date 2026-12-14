@@ -75,7 +75,8 @@ typedef struct FcInterpolationPart { bool isExpression; const char* text; FcExpr
 typedef struct { FcExpr h; FcList* parts; } FcInterpolatedStringExpr;
 typedef struct { FcExpr h; FcExpr* value; } FcThrowExpr;
 typedef struct { FcExpr h; FcUnaryOp op; FcExpr* operand; } FcUnaryExpr;
-typedef struct { FcExpr h; FcBinaryOp op; FcExpr* left; FcExpr* right; bool floatPower; } FcBinaryExpr;
+/* caseTest: the `==` (or `!=`) of a case of a switch with its value - a case of another kind never matches (it is no undefined, OP_EqCase) */
+typedef struct { FcExpr h; FcBinaryOp op; FcExpr* left; FcExpr* right; bool floatPower; bool caseTest; } FcBinaryExpr;
 typedef struct { FcExpr h; FcExpr* lambda; FcExpr* target; } FcRebindExpr;
 typedef struct { FcExpr h; FcExpr* condition; FcExpr* then; FcExpr* otherwise; } FcConditionalExpr;
 typedef struct { FcExpr h; FcExpr* operand; const char* targetUnitName; bool relabel; } FcUnitCoerceExpr;
@@ -122,7 +123,7 @@ typedef struct { FcStmt h; FcExpr* value; } FcTimeoutDirective, FcEndWaitDirecti
 typedef struct FcEnumMember { const char* name; FcExpr* valueExpr; } FcEnumMember;
 typedef struct { FcStmt h; const char* name; FcList* members; bool isFlags; } FcEnumDecl;
 typedef struct { FcStmt h; const char* name; FcTypeRef* type; FcList* arrayRanks; FcExpr* initializer; bool isReadonly; FcList* switchValues; bool isPattern; } FcVarDeclStmt;   /* switchValues: Parser.Switches; isPattern: the variable of a pattern `x is of T y` (bound only where the test succeeded) */
-typedef struct { FcStmt h; FcExpr* condition; FcStmt* then; FcStmt* otherwise; } FcIfStmt;
+typedef struct { FcStmt h; FcExpr* condition; FcStmt* then; FcStmt* otherwise; FcStmt* undefinedBranch; } FcIfStmt;   /* undefinedBranch: `if (c) {} undefined {}` - runs when c is undefined (without one: otherwise) */
 typedef struct { FcStmt h; FcExpr* condition; FcStmt* body; } FcWhileStmt;
 typedef struct { FcStmt h; FcStmt* body; FcExpr* condition; } FcDoWhileStmt;
 typedef struct FcUnitCoerce { int line; FcCoerceDirection direction; const char* targetUnit; FcExpr* conversion; } FcUnitCoerce;

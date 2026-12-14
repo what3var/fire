@@ -432,6 +432,68 @@ ui, ui.code; `list[x]` mit `x` any in assistant, circuits, circuits.ui) - die La
 0070 (Laufzeitfehler mit Literalen, jetzt ueber `any`), 2222 (`t!` mit int-Anker: `true` wird 1), die erwarteten Texten "is of type". Konformanz types 3034/3035
 (B), 3044 (lax), 3045 (strict), 3046 (char strikt typisiert), native 5398 (VM und nativ: char als Code, `b!int`, Laufzeitfehler ueber `any`).
 
+**Nachtrag 14.12.2026 (5): `==`/`!=` zweier Arten, die nie gleich sind, ist `undefined`; `&&`/`||` nehmen nur bools; eine Bedingung ist wahr,
+falsch oder undefined (der Zweig `undefined { }`, dreiwertige Logik); `-c` und `~c`**
+(Entscheidungen des Besitzers zu dem, was (4) nicht beurteilte):
+- A. "Das Ergebnis ist ja tatsaechlich nicht definiert": fuer `==`/`!=` gibt es fuenf Arten - **Zahl** (`int`, `float`, `word`, `char` als sein
+  Code, Enum-Wert), **bool**, **string**, **Array** (auch ein Byte-Puffer), **Lambda**. Zwei Werte zweier verschiedener Arten sind nie gleich, ihr
+  `==` und ihr `!=` ist zur Laufzeit `undefined` (VM, nativ und der Ausdruck des Debuggers; fire_rt.h fire_neverEqual/opEqV/opEqC). Nicht
+  betroffen: `undefined` auf einer Seite (`x == undefined` bleibt der Test, `false` fuer einen Wert), ein Objekt (sein `operator==`, sonst die
+  Identitaet - `false` gegen einen Wert anderer Art wie bisher; ein Objekt gegen eine Zahl ist damit *keine* der Paarungen, offen s. u.), ein
+  Zeiger, zwei Werte einer Art, Zahlen untereinander (`1 == 1.0`, `c == 97`, `Color.Red == 0` - ein Enum-Wert ist eine Zahl wie in der Matrix
+  von (4), `e == 1` war und bleibt erlaubt). Als Bedingung ist es ein undefined wie jedes andere (D.: kein `then`; der fusionierte Sprung
+  `JumpIfNotEq` springt ebenso). Uebersetzungszeit,
+  wo beide Typen bekannt sind: **`TC043`, eine Warnung in lax und strict** ("'string' == 'int' is undefined at run time, not false: a string and a
+  number are never equal - ..."). Der statische Typ des Ausdrucks ist dann ein `bool`, der undefined sein kann (NUL_MayBeUndefined): nicht
+  `undefined` selbst, denn ein Operand, der undefined sein kann, macht `false` daraus, und nicht `any` - `bool r = "1" == 1` ist nicht
+  "bekannt falsch" (ein `bool` haelt undefined), die Warnung sagt es schon. Die **Faelle eines `switch`** (`__switch == v`) nehmen kein
+  undefined: ein Fall anderer Art passt nicht (neuer Opcode `EqCase`, 172; `case != v` ist `EqCase` + `LogicalNot`), sonst wuerde jedes
+  `switch` ueber `any` mit Faellen verschiedener Arten werfen; wo die Typen bekannt sind, `TC043` "The case never matches".
+- B. **`&&`/`||` nehmen nur bools**: ein Operand eines bekannten Typs, der kein `bool` ist, ist `TC002`, lax wie strict ("The built-in operator
+  '&&' takes only bools ('int' && 'bool') - write 'n != 0'"; `s != ""` fuer einen string, `o != undefined` fuer Objekt, Array, Lambda). Ein
+  Operand `any` ist wie ein `any`-Argument einer einzelnen Methode (B von (4)): lax Warnung, strict Fehler (`TC001`, "... to an operand of '&&'
+  of type 'bool' without a cast - write 'x!bool' ..."). Unveraendert: `!x` und die Bedingungen (`if`/`while`/`for`/`?:`) - ein bekannter Typ,
+  der kein bool ist, `TC001` (lax Warnung), `any` meldet nichts (offen s. u.).
+- C. `-c` und `~c` eines `char` sind ints (sein Code negiert/komplementiert: `-'a'` ist -97, `~'a'` -98), VM und nativ; vorher "Type Char is
+  not numeric." / "'~' expects int, not Char.".
+- D. **Eine Bedingung ist wahr, falsch oder undefined** (Besitzer: "Ein normaler (nicht defined) bool darf ja auch undefined sein. if {}
+  reagiert auf true. false und undefined fallen durch. undefined {} faengt nur undefined. else {} faengt false und undefined, wenn es noch nicht
+  gefangen wurde. else und undefined duerfen vertauscht werden ..."; bestaetigt mit "Kurzschluss beibehalten, wobei wir && und || dann in
+  beide Richtungen so behandeln sollten. undefined && x ergaebe also auch false, undefined || true ergaebe true."). Vorher warfen `if
+  (undefined)`, `while`/`for`/`do` darauf und `undefined ? a : b` "A condition must be a bool, not Undefined.", `undefined && x` und
+  `undefined || x` dasselbe, `!undefined` "'!' (negation) expects bool, not Undefined."; die *rechte* Seite von `&&`/`||` wurde nicht
+  geprueft (`true && undefined`, `false || undefined` waren `undefined`). Jetzt, VM, nativ und Debugger gleich (SPEC 5.10.1):
+  `if (c) { A } undefined { U } else { E }` - true A, undefined U (ohne `undefined`-Zweig E), false E; `undefined` und `else` in beliebiger
+  Reihenfolge, je hoechstens einmal (`E3177`), immer ein Block; in einer `else if`-Kette gehoert der Zweig zum naechsten `if` (ein aeusseres
+  undefined ohne eigenen Zweig geht in sein `else`). Mehrdeutig ist nichts: `undefined {` am Anfang einer Anweisung uebersetzte vorher nicht
+  (`undefined` begann die Deklaration einer Funktion). Der Zweig ist ein Feld der if-Anweisung (Dup, IsOfType undefined vor dem Test), keine
+  Umschreibung auf eine Hilfsvariable - so bleibt die Verengung (`x != undefined`, Muster) im `then` erhalten. Schleifen enden auf undefined;
+  `c ? a : b` ist bei undefined `undefined`, keine Seite wird ausgewertet; `!undefined` ist `undefined`; `&&`/`||` dreiwertig (Kleene) mit
+  Kurzschluss: `false && x` false, `true || x` true ohne x; links undefined: x laeuft, `undefined && false` false, `undefined || true` true,
+  sonst undefined (neue Opcodes `AndRight` 173 / `OrRight` 174 nach der rechten Seite; `JumpIfFalsePeek`/`JumpIfTruePeek` springen auf
+  undefined nicht). Ein Haltepunkt mit einer Bedingung, die undefined ist, haelt nicht. Typpruefer: `!`, `&&`, `||` zweier `defined bool`
+  sind `defined bool`, mit einem Operanden, der undefined sein kann, kann es das Ergebnis sein (`TC022` in einen `defined bool`), sonst ein
+  einfacher `bool`; `==`/`!=`, das keine zwei nie gleichen Arten treffen kann (eine Art, oder ein Objekt/undefined auf einer Seite), ist
+  `defined bool`, mit `any` ein einfacher `bool`; `<`, `is of` usw. waren schon `defined bool`. **`TC044`** (immer eine Warnung): ein
+  `undefined`-Zweig einer Bedingung, die `defined bool` ist, laeuft nie.
+Fallout: Pakete in zwei Durchgaengen 0 Fehler, kein `TC043`, kein `TC002` an `&&`/`||`; 23 neue lax-Warnungen fuer einen `any`-Operanden von
+`&&`/`||` (ui 9, mcp 3, circuits.ui 2, net 2, ui.docking 2, graphics, http, markdown, net.channel, reflection je 1 - meist `x == y || a.M()`
+mit einem Aufruf auf `any`); ember 6, spark (Loesung, `--check --all`) 11 derselben Art; Beispiele und Vorlagen dieselben Meldungen wie vorher.
+Paket-Tests graphics, ui, markdown, services (spark), forge gruen. Konformanz types 3080 (lax), 3081 (strict), 3082 (`&&`/`||` lax), native
+5430 (VM und nativ); 3044/3045 melden fuer ihr `i == b`/`s != c` jetzt `TC043`. Fallout von D.: Pakete (62, zwei Durchgaenge), spark,
+ember, Beispiele - dieselben Meldungen wie vorher, kein `TC044`, kein neues `TC022`; Paket-Tests gruen; die Konformanz erwartete nirgends das
+Werfen eines undefined in einer Bedingung ausser 5430 (angepasst). Neu: native 5431 (Wahrheitstafeln, beide Reihenfolgen, `else if`,
+Schleifen, `?:`; VM und nativ), syntax 0790 (`E3177`)/0791, types 3083 (lax)/3084 (strict). Was sich zur Laufzeit aendert, wo Code sich auf
+das Werfen verliess: `if (!flag)` mit einem nie gesetzten (einfachen) `bool` warf, laeuft jetzt in sein `else`; `x == true` mit einem Wert
+anderer Art (JSON, Einstellungen) geht wie vorher (`false`) nicht ins `then`, `x != false` dagegen ging hinein (`true`) und geht jetzt ins
+`else`; Bytecode, der vor D. uebersetzt wurde (`JumpIfFalsePeek` + `Pop`), macht aus `undefined && true` `true` - Pakete neu bauen.
+Offen: (1) ein Objekt gegen einen Wert einer der fuenf Arten (ohne passenden `operator==`) bleibt `false` - auch `undefined`? (Empfehlung:
+nein, die Klasse entscheidet); (2) die Bedingungen und `!` mit einem bekannten Typ, der kein bool ist, wie `&&` zum Fehler machen ("condition
+must be a bool"), und `any` dort wie bei `&&` melden? (Empfehlung: ja, eine Regel fuer alle Stellen, die einen bool verlangen); (3) die
+Redewendung `x != false` (s. o.) - eine Warnung, wo `x` `any` ist? (Empfehlung: nein, `x == true` ist die sichere Form; in der Dokumentation
+nennen); (4) eine Bedingung, die ein `bool` ist, der undefined sein kann (`NUL_MayBeUndefined`, etwa ein `bool` ohne Wert), ohne
+`undefined`-Zweig: melden? (Empfehlung: nein - "else faengt false und undefined" ist die Regel des Besitzers).
+
 ### D4. Ein Enum als Typargument ist zur Laufzeit bekannt
 
 `Bag<Color>`: bisher ließ der Compiler das Typargument eines Enums zur Laufzeit leer - mit der Begründung, dass auch eine einzelne Deklaration

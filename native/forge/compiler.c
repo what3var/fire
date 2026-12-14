@@ -2163,9 +2163,24 @@ static bool TryCompileArithOnVariable(FcComp* cm, FcExpr* expr) {
 }
 
 static void CompileIf(FcComp* cm, FcIfStmt* s) {
-    int elseJumpAt;
+    int elseJumpAt, definedAt = -1, undefinedEndAt = -1;
     CompileExpr(cm, s->condition);
     EmitReleaseTemps(cm, s->condition);
+    if (s->undefinedBranch) {
+        /* `if (c) {} undefined {}`: [c] -> undefined: the undefined branch; otherwise the test as always (without one an undefined goes to `else`) */
+        E_op(cm, OP_Dup);
+        E_op(cm, OP_IsOfType);
+        E_u16(cm, E_str(cm, "undefined"));
+        E_op(cm, OP_JumpIfFalse);
+        definedAt = E_here(cm);
+        E_u16(cm, 0);
+        E_op(cm, OP_Pop);
+        CompileScopedBody(cm, s->undefinedBranch);
+        E_op(cm, OP_Jump);
+        undefinedEndAt = E_here(cm);
+        E_u16(cm, 0);
+        E_patch(cm, definedAt, E_here(cm));
+    }
     elseJumpAt = EmitJumpIfFalse(cm);
     CompileScopedBody(cm, s->then);
     if (s->otherwise) {
@@ -2177,6 +2192,7 @@ static void CompileIf(FcComp* cm, FcIfStmt* s) {
         CompileScopedBody(cm, s->otherwise);
         E_patch(cm, endJumpAt, E_here(cm));
     } else E_patch(cm, elseJumpAt, E_here(cm));
+    if (undefinedEndAt >= 0) E_patch(cm, undefinedEndAt, E_here(cm));
 }
 
 static void fcPatchAll(FcComp* cm, FcList* addrs, int target) { int i; for (i = 0; i < addrs->count; i++) E_patch(cm, FC_VALI(addrs->items[i]), target); }

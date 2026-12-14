@@ -1,0 +1,31 @@
+#strict
+// `==` and `!=` of two kinds that are never equal (SPEC 5.4.3; DECISIONS Nachtrag 14.12.2026 (5)) are the warning TC043 in strict mode too (3080 is
+// lax); their result is a bool that may be undefined. `&&` and `||` take only bools: an operand of a known type that is no bool is TC002 (an error in
+// lax mode too, 3082), with the test that is meant as a hint; `any` there needs a cast in strict mode (TC001). `!x` and a condition of a known type
+// that is no bool stay TC001 (a warning in lax mode). -c and ~c of a char are ints.
+class Dog { }
+int i = 1
+string s = "1"
+bool b = true
+int arr[] = [1]
+Dog d = new Dog()
+any a = true
+print(s == i)
+print(b != 1)
+switch (s) {
+    case 1: print("one")
+    case default: print("other")
+}
+bool r = s == i
+print(i && b)
+print(b || s)
+print(d && b)
+print(b && arr)
+print(a || b)
+print(1.5 && b)
+print(!s)
+if (i) print("i")
+int neg = -'a'
+int com = ~'a'
+print(a!bool && b)
+//# name: types: == of kinds that are never equal (TC043) and the operands of && and || (TC002, any TC001) in strict mode

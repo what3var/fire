@@ -119,12 +119,33 @@ Where the type checker knows the types of both operands, an operand the operator
 built-in operator '-' takes no string ('string' - 'int') - only '+' joins texts`, `The built-in operator '*' takes no bool ('bool' * 'int') - write
 'b!int' for its number (true is 1, false 0)`, `&`/`|`/`#` of two bools: write `&&`/`||`/`!=`; `The built-in operator '&' takes no float ...`); where
 the values decide (`any`) it is the run time's `ArgumentException` (`Type String is not numeric.`, `'&' expects int, not Bool.`), in the VM and in
-native code alike. Not judged by these rules: `==`/`!=` (they compare any two values; different kinds are unequal), `&&`/`||` (their operands are
-conditions, `TC001`), `??`, an object (its class's operators, 5.11) and `undefined`. An operand of type `any` to a built-in operator is not reported
-- like an argument of type `any` to a method with several overloads (5.4.3), the value chooses at run time.
+native code alike. Not judged by these rules: `==`/`!=` (below), `&&`/`||` (below), `??`, an object (its class's operators, 5.11) and `undefined`.
+An operand of type `any` to an arithmetic, order or bit operator is not reported - like an argument of type `any` to a method with several overloads
+(5.4.3), the value chooses at run time.
+
+**Equality of two kinds that are never equal** (DECISIONS Nachtrag 14.12.2026 (5)). For `==` and `!=` the built-in values are of five kinds: a
+**number** (`int`, `float`, `word`, a `char` - its code - and an enum value: they compare by their numbers, `1 == 1.0`, `c == 97`, `Color.Red == 0`),
+a **`bool`**, a **`string`**, an **array** (a byte buffer too) and a **lambda**. Two values of two different kinds are never equal, and the result of
+comparing them is not defined: **`undefined`** - for `==` and for `!=` alike (`"1" == 1`, `true == 1`, `"x" != [1]`, `'a' == "a"`, `1.5 == true`),
+in the VM, in native code and in the debugger's expressions. Used as a condition (`if ("1" == 1)`, `while`, `?:`, `!`, `&&`/`||`) it is what
+every condition `undefined` is (5.10.1): no `then` - the `else`, or the `undefined` branch of the `if`. Not affected: `undefined` on either side
+(`x == undefined` is the test for undefined, `false` for a value), an object (its class's `operator==` decides - 5.11 -, otherwise its identity:
+`false` against a value of another kind, as before), a pointer, two values of one kind. Where the type checker knows the types of both operands
+such a comparison is the warning `TC043`, in lax and in strict mode (`'string' == 'int' is undefined at run time, not false: a string and a number
+are never equal - ...`); its type is then a `bool` that may be undefined (it goes into a `bool`, not into a `defined bool`). An equality the
+checker knows can meet no two such kinds (two operands of one kind, or an object or `undefined` on one side) is a `defined bool`. The **cases of a
+`switch`** compare with `==` but take no `undefined`: a case of another kind than the value does not match (`switch (x) { case "1": ... case 1: ...
+}` over an `any` takes the case of the value's kind) - where the types are known that is `TC043` too ("The case never matches: ...").
+
+**`&&` and `||` take only bools** (DECISIONS Nachtrag 14.12.2026 (5)): an operand whose type the checker knows and that is no `bool` - a number, a
+string, an object, an array, a lambda, `undefined` - is the compile error `TC002`, in lax mode too (`The built-in operator '&&' takes only bools
+('int' && 'bool') - write 'n != 0'`; for a string `s != ""`, for an object, an array or a lambda `o != undefined`); at run time it is the
+`ArgumentException` of a condition. `undefined` is no error there: `&&`, `||` and `!` are three-valued (5.10.1). An operand of type `any` is what a single method says of an argument of type `any` (5.4.3): a warning in lax
+mode, an error in strict mode (`TC001`, "... to an operand of '&&' of type 'bool' without a cast - write 'x!bool' ..."). The operand of `!` and a
+condition (`if`, `while`, `for`, `?:`) of a known type that is no `bool` stay `TC001` (a warning in lax mode), one of type `any` is not reported.
 
 `&`/`|`/`#`/`<<`/`>>` (bitwise operators, including the unary `~`)
-accept **only** `int` (and `word`, an enum value and, except `~`, a `char` - its code) - a compile error for a `float`/
+accept **only** `int` (and `word`, an enum value and a `char` - its code: `~'a'` is `-98`, `-'a'` is `-97`, both ints) - a compile error for a `float`/
 other types whose type is known (above), a run-time error otherwise. The right operand of `<<`/`>>` (the shift distance) is
 deliberately exempt from any unit check (a pure count), and the
 result takes over the unit of the left operand unchanged; `&`/`|`/
@@ -1208,6 +1229,10 @@ the `ArgumentException`); an argument whose class is a base class or an interfac
 typed by a type parameter (a generic method, or the class's `T`); a virtual call where a class below the receiver's (or one implementing its
 interface) has a method of that name that takes the arguments; a receiver whose class has a base the checker does not know; named arguments.
 Inside an expression tree it stays of the mode (a warning in lax mode, 8.13). A method reference that no overload fits is `TC038` (4.2.2).
+The built-in operators are such overloads too (1.1): arithmetic, the order and the bit operators have several (int, float, word, string ...) - an
+operand of type `any` is not reported, the value chooses; `&&`/`||` have one (two bools) - an operand of type `any` there is what an argument of type
+`any` to a single method is (a warning in lax mode, an error in strict mode, `TC001`); `==`/`!=` take every two values, but two kinds that are never
+equal give `undefined` (`TC043`, 1.1).
 
 **Written type arguments.** A generic method can be called with its type
 arguments: `DoThis<string>(that)`. Then only the generic overloads with that
@@ -1543,6 +1568,36 @@ all scopes in between are closed cleanly in the process.
   nested `try`s from the inside out). Only out of the `finally` block itself they are an
   error (a loop INSIDE the `finally` may of course use `break`/`continue`).
 
+### 5.10.1 A condition that is `undefined`; the `undefined` branch of an `if`
+
+A plain `bool` (not `defined bool`) may be `undefined` - a comparison of two kinds that are never equal is one (1.1), a variable without a value
+another. A condition is **true, false or undefined** (DECISIONS Nachtrag 14.12.2026 (5)), in the VM, in native code and in the debugger alike:
+
+* `if (c) { A }` runs `A` only when `c` is `true`; `false` and `undefined` pass by. `else { E }` takes `false` and `undefined`.
+* `undefined { U }` takes only `undefined`: `if (c) { A } undefined { U } else { E }` - `true` runs `A`, `undefined` runs `U`, `false` runs `E`.
+  `undefined` and `else` may stand in either order, with the same meaning (`if (c) { A } else { E } undefined { U }`); each at most once per
+  `if`. In an `else if` chain an `undefined` branch belongs to the nearest `if` before it: `if (a) {} else if (b) {} undefined { U } else {}` runs
+  `U` when `b` is undefined; an `a` that is undefined (with no `undefined` branch of its own) goes to its `else` - the `if (b)`. The branch is
+  always a block (`undefined {`; `undefined f()` stays the declaration of a function), and `undefined {` right after an `if` is always this branch
+  (before, `undefined {` at the start of a statement did not compile: `undefined` began the declaration of a function).
+* `while`, `for` and `do ... while` end when their condition is `undefined`, as on `false`.
+* `c ? a : b` with `c` undefined is `undefined`; neither `a` nor `b` is evaluated.
+* `!undefined` is `undefined`. `&&` and `||` are three-valued (Kleene) and keep their short circuit: `false && x` is `false` and `true || x` is
+  `true` without evaluating `x`; `true && x` and `false || x` are `x`. With `undefined` on the left the right side is evaluated:
+  `undefined && false` is `false`, `undefined && true` and `undefined && undefined` are `undefined`; `undefined || true` is `true`,
+  `undefined || false` and `undefined || undefined` are `undefined`.
+
+| `a` \ `b` | `a && b`: true | false | undefined | `a \|\| b`: true | false | undefined |
+|---|---|---|---|---|---|---|
+| true      | true | false | undefined | true (b not run) | true (b not run) | true (b not run) |
+| false     | false (b not run) | false (b not run) | false (b not run) | true | false | undefined |
+| undefined | undefined | false | undefined | true | undefined | undefined |
+
+The type checker: `!`, `&&` and `||` of two `defined bool`s are a `defined bool`; with an operand that may be undefined the result may be
+undefined; otherwise it is a plain `bool`. An `undefined` branch whose condition is a `defined bool` (a comparison `<`, a test `is of`, two
+`defined bool`s under `&&`) never runs: the warning `TC044`, in lax and in strict mode. A pattern (`x is of T y`) binds its variable only in the
+`then`.
+
 ### 5.11 Operator overloading
 
 ```
@@ -1623,7 +1678,8 @@ operands are known, these are the compile error `TC002`, in lax mode too (as a c
 A right operand of type `any` (an index of type `any`) to the **single** operator of its symbol is what a single method says of an argument of
 type `any` (5.4.3): a warning in lax mode, an error in strict mode (`Cannot assign a value of type 'any' to parameter 'o' of 'operator-' of 'One' of
 type 'One' without a cast - write 'a!One' ...`); so is an argument of type `any` to the single method of a name of a base-type extension
-(`"a".PadLeft(k)`; DECISIONS Nachtrag 14.12.2026 (4)).
+(`"a".PadLeft(k)`; DECISIONS Nachtrag 14.12.2026 (4)), and an operand of type `any` of the built-in `&&`/`||`, which take only bools (1.1;
+DECISIONS Nachtrag 14.12.2026 (5)).
 Nothing is reported where the run time could still find one: a right operand of type `any` to several overloads (or of a class the checker does not fully know), a left
 operand whose class the checker does not fully know or that is an interface, a class derived from the left operand's class that declares an
 overload taking the operand, a parameter typed by a type parameter of the class (`Dictionary<K, V>`'s `operator[](K key)`). Inside an expression

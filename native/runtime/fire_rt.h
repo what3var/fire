@@ -2936,11 +2936,13 @@ FIRE_FN Value negate(Value v) {
     if (v.kind == K_Int) return IntOp1((int64_t)(0 - (uint64_t)v.i), v.unit, v);
     if (v.kind == K_Word) return WordV(0 - (uint64_t)v.w);   /* (wraps: -1 as a word is the largest one) */
     if (v.kind == K_Float) return Float(-v.f, v.unit);
+    if (v.kind == K_Char) return Int(0 - (int64_t)v.i);   /* (a char is its code: -'a' is -97) */
     return opFailed(v, v);
 }
 FIRE_FN Value lnot(Value v) {
     if (FIRE_UNLIKELY(v.kind != K_Bool)) {
         char text[80];
+        if (v.kind == K_Undefined) return v;   /* (!undefined is undefined) */
         snprintf(text, sizeof text, "'!' (negation) expects bool, not %s.", coerceKindName(v.kind));
         fireError("ArgumentException", text);
         return Undef();
@@ -2998,6 +3000,7 @@ FIRE_FN Value ushr(Value a, Value b) {
 }
 FIRE_FN Value bitNot(Value v) {
     if (FIRE_UNLIKELY(v.kind == K_Word)) return WordV(~(uint64_t)v.w);
+    if (FIRE_UNLIKELY(v.kind == K_Char)) return Int(~(int64_t)v.i);   /* (its code: ~'a' is -98) */
     if (FIRE_UNLIKELY(v.kind != K_Int)) return intOpFailed("~", v, v);
     if (FIRE_UNLIKELY(v.reserved != 0) && enumOf(v) && enumOf(v)->flags) return EnumV(~v.i, v.reserved);   /* (the complement of a flag value is one too) */
     return IntOp1(~v.i, v.unit, v);
@@ -3124,15 +3127,53 @@ FIRE_FN bool opEq(Value a, Value b) {
     if (a.kind == K_Int && b.kind == K_Int) return a.i == b.i;
     return FIRE_CC_FEQ(toR(a), toR(b));
 }
+/* `==` and `!=` of two kinds that are never equal (SPEC 5.4.3; DECISIONS Nachtrag 14.12.2026 (5)): a number (int, float, word, char - its code -, an
+ * enum value), a bool, a string, an array (a byte buffer too) and a lambda are five kinds; two values of two of them are never equal, and the result of
+ * comparing them is not defined: `undefined`, for `==` and `!=` alike ("1" == 1, true == 1, "x" != [1]). `undefined`, an object (its class decides with
+ * an operator==, otherwise by identity) and a pointer are compared as before (`x == undefined` is the test for undefined). The cases of a switch do not
+ * take it: a value of another kind does not match there (opEq, OP_EqCase). The kind of a value for it: 0 - none of the five. */
+FIRE_FN int fire_eqKind(Value v) {
+    switch (v.kind) {
+        case K_Int: case K_Float: case K_Word: case K_Char: return 1;
+        case K_Bool: return FIRE_BOOL_NUMBER ? 1 : 2;
+        case K_String: return 3;
+        case K_Array: case K_Buffer: return 4;
+        case K_Lambda: return 5;
+        default: return 0;
+    }
+}
+FIRE_FN bool fire_neverEqual(Value a, Value b) {
+    int x, y;
+    if (FIRE_LIKELY(a.kind == b.kind)) return false;
+    x = fire_eqKind(a); y = fire_eqKind(b);
+    return x != 0 && y != 0 && x != y;
+}
+FIRE_FN bool truthy(Value v);
+/* `a == b`, `a != b` as a value: a bool, or undefined for two kinds that are never equal */
+FIRE_FN Value opEqV(Value a, Value b) { return FIRE_UNLIKELY(fire_neverEqual(a, b)) ? Undef() : Bool(opEq(a, b)); }
+FIRE_FN Value opNeV(Value a, Value b) { return FIRE_UNLIKELY(fire_neverEqual(a, b)) ? Undef() : Bool(!opEq(a, b)); }
+/* ... as a condition (`if (a == b)`, the fused jumps): undefined is what a condition `undefined` is - not true (false, the `else`) */
+FIRE_FN bool opEqC(Value a, Value b) { if (FIRE_UNLIKELY(fire_neverEqual(a, b))) return false; return opEq(a, b); }
+FIRE_FN bool opNeC(Value a, Value b) { if (FIRE_UNLIKELY(fire_neverEqual(a, b))) return false; return !opEq(a, b); }
+/* A condition (`if`, `while`, `for`, `do`, the left side of `&&`/`||`): true goes on; false and undefined do not (a bool that is not `defined` may be
+ * undefined - DECISIONS Nachtrag 14.12.2026 (5): `if` takes true, `else` false and undefined unless an `undefined` branch takes it, a loop ends). Any
+ * other value is the ArgumentException. */
 FIRE_FN bool truthy(Value v) {
     if (FIRE_UNLIKELY(v.kind != K_Bool)) {
         char msg[64];
+        if (v.kind == K_Undefined) return false;
         snprintf(msg, sizeof msg, "A condition must be a bool, not %s.", coerceKindName(v.kind));
         fireError("ArgumentException", msg);
         return false;
     }
     return v.i != 0;
 }
+/* the test of `&&` (JumpIfFalsePeek): not false - true, and undefined, which runs the right side too (`undefined && false` is false) */
+FIRE_FN bool truthyOrUndef(Value v) { return v.kind == K_Undefined || truthy(v); }
+/* The end of `a && b` and `a || b` once the right side ran (a was true - false for `||` - or undefined): b, but `undefined && true` and `undefined || false` are
+   undefined - three-valued logic, DECISIONS Nachtrag 14.12.2026 (5) */
+FIRE_FN Value fire_andRight(Value a, Value b) { return a.kind == K_Undefined && b.kind == K_Bool && b.i ? Undef() : b; }
+FIRE_FN Value fire_orRight(Value a, Value b) { return a.kind == K_Undefined && b.kind == K_Bool && !b.i ? Undef() : b; }
 
 /* ---------------------------------------------------------------------------------------------------------------------
  * Objects and ownership (SPEC 2): every object, array and byte buffer has exactly one owner - a scope or another object - and is destroyed (for an object its

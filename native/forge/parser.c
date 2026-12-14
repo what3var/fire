@@ -1740,7 +1740,8 @@ static bool StmtLeaves(FcStmt* s) {
     switch (s->kind) {
         case SK_ReturnStmt: case SK_ThrowStmt: case SK_BreakStmt: case SK_ContinueStmt: case SK_TerminateStmt: return true;
         case SK_BlockStmt: { FcList* l = ((FcBlockStmt*)s)->statements; return l->count > 0 && StmtLeaves((FcStmt*)l->items[l->count - 1]); }
-        case SK_IfStmt: return ((FcIfStmt*)s)->otherwise != NULL && StmtLeaves(((FcIfStmt*)s)->then) && StmtLeaves(((FcIfStmt*)s)->otherwise);
+        case SK_IfStmt: return ((FcIfStmt*)s)->otherwise != NULL && StmtLeaves(((FcIfStmt*)s)->then) && StmtLeaves(((FcIfStmt*)s)->otherwise)
+            && (((FcIfStmt*)s)->undefinedBranch == NULL || StmtLeaves(((FcIfStmt*)s)->undefinedBranch));
         default: return false;
     }
 }
@@ -1830,6 +1831,7 @@ static FcStmt* ParseIf(FcParser* p) {
     FcExpr* cond;
     FcStmt* thenBranch;
     FcStmt* elseBranch = NULL;
+    FcStmt* undefinedBranch = NULL;
     FcStmt* ifStmt;
     bool inList = p->stmtListStart == Peek(p);
     int mark = p->patterns->count, markEnd, savedCond = p->patternCond;
@@ -1841,14 +1843,23 @@ static FcStmt* ParseIf(FcParser* p) {
     markEnd = p->patterns->count;
     Expect(p, TT_RParen, "Expected ')' after the if condition");
     thenBranch = ParseStatement(p);
-    if (Match(p, TT_Else)) elseBranch = ParseStatement(p);
-    ifStmt = (FcStmt*)FC_NEW(C_, FcIfStmt, .h = {SK_IfStmt, p->sourceIndex, line}, .condition = cond, .then = thenBranch, .otherwise = elseBranch);
+    /* `undefined { }` (the condition undefined) and `else`, in either order, each at most once; after an `else if` it is the inner if's (the nearest) */
+    for (;;) {
+        if (Check(p, TT_Undefined) && PeekAt(p, 1)->type == TT_LBrace) {
+            FcToken* at = Advance(p);
+            if (undefinedBranch) Error(p, "An 'if' has at most one 'undefined' branch", at);
+            undefinedBranch = ParseStatement(p);
+        } else if (!elseBranch && Match(p, TT_Else)) {
+            elseBranch = ParseStatement(p);
+        } else break;
+    }
+    ifStmt = (FcStmt*)FC_NEW(C_, FcIfStmt, .h = {SK_IfStmt, p->sourceIndex, line}, .condition = cond, .then = thenBranch, .otherwise = elseBranch, .undefinedBranch = undefinedBranch);
     if (markEnd > mark) {
         /* (the variables of patterns: declared in a block around the 'if' - or, when a negated one binds after an 'if' that leaves, before it in its block) */
         FcList* decls = L(p);
         int k;
         bool anyFalse = DesugarPatternsOf(p, &((FcIfStmt*)ifStmt)->condition, mark, markEnd, false, decls);
-        if (anyFalse && inList && elseBranch == NULL && StmtLeaves(thenBranch)) {
+        if (anyFalse && inList && elseBranch == NULL && undefinedBranch == NULL && StmtLeaves(thenBranch)) {
             for (k = 0; k < decls->count; k++) LA(p, p->pendingStmts, decls->items[k]);
             return ifStmt;
         }
@@ -2222,6 +2233,7 @@ static FcStmt* ParseSwitchStmt(FcParser* p) {
             valueExpr = ParseSwitchCaseValue(p);
             if (op == BOP_Eq) LA(p, equalValues, valueExpr);
             test = mkBinary(p, line, op, mkIdent(p, line, tempName), valueExpr);
+            ((FcBinaryExpr*)test)->caseTest = op == BOP_Eq || op == BOP_NotEq;
             condition = condition == NULL ? test : mkBinary(p, line, BOP_Or, condition, test);
         } while (Match(p, TT_Comma));
         Expect(p, TT_Colon, "Expected ':' after the case condition");

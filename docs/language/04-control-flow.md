@@ -20,6 +20,26 @@ if (n < 2) {
 - For a value that depends on a condition there is the conditional operator: `var size = n > 2 ? "big" : "small"` (see
   [Operators](03-operators.md#precedence)).
 
+### `undefined` as a condition
+
+A plain `bool` may be `undefined` (a variable without a value, or `"1" == 1` - two kinds that are never equal). Such a condition is neither true
+nor false: `if` runs its `then` only for `true`, `else` takes `false` and `undefined`. A branch `undefined { ... }` takes only `undefined`; it may
+stand before or after the `else`:
+
+```fire
+bool ready = undefined
+if (ready) {
+    print("go")
+} undefined {
+    print("not known yet")
+} else {
+    print("wait")
+}
+```
+
+In an `else if` chain an `undefined` branch belongs to the nearest `if`. `while`, `for` and `do ... while` stop on an `undefined` condition, and
+`c ? a : b` is `undefined` when `c` is (neither side is evaluated). For a `defined bool` the branch can never run: the compiler warns (`TC044`).
+
 ## `while`
 
 ```fire

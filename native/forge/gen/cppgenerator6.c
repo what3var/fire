@@ -61,8 +61,31 @@ static FgStep xCompare(FgSC* x, const char* fnName, bool negate, const char* opM
         Check(); d--; SetR(d - 1, !boolResult); return Next();
     }
     ca = SR(d - 2); cb = SR(d - 1);
+    if (streq0(fnName, "opEqV") || streq0(fnName, "opNeV")) {
+        /* (`==`, `!=`: a bool, or undefined for two kinds that are never equal - SPEC 5.4.3; nothing is thrown) */
+        const char* t = T(d - 2);
+        E("%s = %s(%s, %s);", t, fnName, ca, cb);
+        d--; SetR(d - 1, false); return Next();
+    }
     { const char* t = T(d - 2); E("%s = Bool(%s%s(%s, %s));", t, negate ? "!" : "", fnName, ca, cb); }
     xCheckIf(x, negate ? "true" : fcFmt(g->c, "%s.i == 0", S(d - 2))); d--; SetR(d - 1, false); return Next();
+}
+/* EqCase: the `==` of a case of a switch with its value - a bool; a value of another kind does not match (no undefined). An object on the left: its
+ * operator==, as the VM calls it (the wrapper's own fallback would be the undefined of `==`). */
+static bool xTypedCompare(FgSC* x, const char* op);
+static FgStep xCaseCompare(FgSC* x) {
+    const char* ca;
+    const char* cb;
+    const char* t;
+    Need(2);
+    if (xTypedCompare(x, "==")) return Next();
+    ca = SR(d - 2); cb = SR(d - 1); t = T(d - 2);
+    if (xLeftMayOverload(x, "operator==", d - 2) && UseOperator(g, "operator==")) {
+        E("%s = %s.kind == K_Class ? %s(%s, %s, &%s) : Bool(opEq(%s, %s));", t, ca, OperatorWrapper(g, "operator=="), ca, cb, OwnerList(), ca, cb);
+        Check(); d--; SetR(d - 1, true); return Next();
+    }
+    E("%s = Bool(opEq(%s, %s));", t, ca, cb);
+    d--; SetR(d - 1, false); return Next();
 }
 static FgStep xJumpIfNot(FgSC* x, const char* fnName, bool negate, const char* opMethod) {
     Need(2);
@@ -327,7 +350,7 @@ static bool xMathIntrinsic(FgSC* x, const char* method, int argc) {
     return true;
 }
 static const char* fgGenericCompare(const char* op) {
-    return streq0(op, "<") ? "lt" : streq0(op, "<=") ? "le" : streq0(op, ">") ? "gt" : streq0(op, ">=") ? "ge" : streq0(op, "==") ? "opEq" : "!opEq";
+    return streq0(op, "<") ? "lt" : streq0(op, "<=") ? "le" : streq0(op, ">") ? "gt" : streq0(op, ">=") ? "ge" : streq0(op, "==") ? "opEqC" : "opNeC";
 }
 /* A comparison of two ints of the program without a unit in C on FireInt; NULL when the operands are not such ints. */
 static bool xMaybeNarrow(FgSC* x, int k) { return BaseKindOfType(Ty(k)) == KindInt && (Ty(k) & TypeNone) == 0 && (Ty(k) & (NarrowBit | CutBit)) != 0; }
@@ -803,8 +826,28 @@ static FgStep StepCore2(FgSC* x) {
             if (SlotScalars() && IsScalar(d - 1) && NarrowInt(d - 1)) { const char* nx = SN(d - 1); SetScalar(d - 1, Ty(d - 1), fcFmt(g->c, "(FireInt)~%s", nx)); return Next(); }
             if (SlotScalars() && IsScalar(d - 1) && K(d - 1) == KindWord) { const char* wx = SW(d - 1); SetScalar(d - 1, Ty(d - 1), fcFmt(g->c, "(FireWord)~%s", wx)); return Next(); }
             return xUnary(x, "bitNot");
-        case OP_Eq: Need(2); return xTypedCompare(x, "==") ? Next() : xCompare(x, "opEq", false, "operator==");
-        case OP_NotEq: Need(2); return xTypedCompare(x, "!=") ? Next() : xCompare(x, "opEq", true, "operator!=");
+        case OP_Eq: Need(2); return xTypedCompare(x, "==") ? Next() : xCompare(x, "opEqV", false, "operator==");
+        case OP_NotEq: Need(2); return xTypedCompare(x, "!=") ? Next() : xCompare(x, "opNeV", false, "operator!=");
+        case OP_EqCase: return xCaseCompare(x);
+        case OP_AndRight: case OP_OrRight: {
+            /* (the end of `a && b`, `a || b` once b ran: a was true - false for `||` - or undefined; a known bool: the result is b) */
+            const char* ca;
+            const char* cb;
+            const char* t;
+            bool aBool, bBool;
+            uint64_t bBorrowed;
+            Need(2);
+            aBool = K(d - 2) == KindBool; bBool = K(d - 1) == KindBool;
+            ca = SR(d - 2); cb = SR(d - 1); t = T(d - 2);
+            if (aBool) E("%s = %s;", t, cb);
+            else E("%s = %s(%s, %s);", t, ins->op == OP_AndRight ? "fire_andRight" : "fire_orRight", ca, cb);
+            bBorrowed = d <= 64 ? (st->borrowed >> (d - 1)) & 1ULL : 0;
+            SetR(d - 2, R(d - 1));
+            SetT(d - 2, aBool || !bBool ? Ty(d - 1) : TypeUnknown);
+            if (d <= 64) st->borrowed = (st->borrowed & ~(1ULL << (d - 2))) | (bBorrowed << (d - 2));
+            g->kindsKept = true;
+            d--; return Next();
+        }
         case OP_Lt: Need(2); return xTypedCompare(x, "<") ? Next() : xCompare(x, "lt", false, "operator<");
         case OP_LtEq: Need(2); return xTypedCompare(x, "<=") ? Next() : xCompare(x, "le", false, "operator<=");
         case OP_Gt: Need(2); return xTypedCompare(x, ">") ? Next() : xCompare(x, "gt", false, "operator>");
@@ -835,27 +878,27 @@ static FgStep StepCore2(FgSC* x) {
             if (st->scalar != 0) MaterializeAll(g, f, st, &e, d - 1, -1);
             if (IsScalar(d - 1) && BK(d - 1) == KindBool) E("if (!%s) goto L%d;", SB(d - 1), ins->a[0]);
             else if (K(d - 1) == KindBool) E("if (!%s.i) goto L%d;", S(d - 1), ins->a[0]);
-            else xJumpOnCondition(x, S(d - 1), false, ins->a[0]);
+            else xJumpOnCondition(x, S(d - 1), false, false, ins->a[0]);
             d--; st->depth = d; g->kindsKept = true;
             return fgStepJump(ins->a[0], true);
         case OP_JumpIfFalsePeek:
             Need(1);
             if (K(d - 1) == KindBool) E("if (!%s.i) goto L%d;", S(d - 1), ins->a[0]);
-            else xJumpOnCondition(x, S(d - 1), false, ins->a[0]);
+            else xJumpOnCondition(x, S(d - 1), false, true, ins->a[0]);
             g->kindsKept = true;
             return fgStepJump(ins->a[0], true);
         case OP_JumpIfTruePeek:
             Need(1);
             if (K(d - 1) == KindBool) E("if (%s.i) goto L%d;", S(d - 1), ins->a[0]);
-            else xJumpOnCondition(x, S(d - 1), true, ins->a[0]);
+            else xJumpOnCondition(x, S(d - 1), true, true, ins->a[0]);
             g->kindsKept = true;
             return fgStepJump(ins->a[0], true);
         case OP_JumpIfNotLt: return xJumpCompare(x, "<", "lt", false, "operator<");
         case OP_JumpIfNotLtEq: return xJumpCompare(x, "<=", "le", false, "operator<=");
         case OP_JumpIfNotGt: return xJumpCompare(x, ">", "gt", false, "operator>");
         case OP_JumpIfNotGtEq: return xJumpCompare(x, ">=", "ge", false, "operator>=");
-        case OP_JumpIfNotEq: return xJumpCompare(x, "==", "opEq", false, "operator==");
-        case OP_JumpIfNotNotEq: return xJumpCompare(x, "!=", "opEq", true, "operator!=");
+        case OP_JumpIfNotEq: return xJumpCompare(x, "==", "opEqC", false, "operator==");
+        case OP_JumpIfNotNotEq: return xJumpCompare(x, "!=", "opNeC", false, "operator!=");
         case OP_EnterScope: {
             int parentId = st->scopes[st->scopeCount - 1].id;
             if (g->usesTakeUpwards) { fgISetAdd(g->c, f->needsList, ins->addr); fgISetAdd(g->c, f->needsList, parentId); }

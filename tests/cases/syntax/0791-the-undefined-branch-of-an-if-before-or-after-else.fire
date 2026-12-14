@@ -1,0 +1,22 @@
+// `undefined { }` after an `if` (SPEC 5.10.1): before or after the `else`, always a block (`undefined f()` declares a function), on the
+// next line too; in an `else if` chain it belongs to the nearest `if`
+bool c = undefined
+bool f = false
+if (c) { print("then") } undefined { print("undefined 1") } else { print("else") }
+if (c) { print("then") } else { print("else") } undefined { print("undefined 2") }
+if (c) print("then")
+undefined { print("undefined 3") }
+else print("else")
+if (c) {
+    print("then")
+}
+else {
+    print("else")
+}
+undefined {
+    print("undefined 4")
+}
+if (f) { print("then") } else if (c) { print("then 2") } undefined { print("undefined 5: the inner if") }
+if (c) { print("then") } else if (f) { print("then 2") } undefined { print("never") } else { print("else 6: the outer undefined") }
+//# modes: Release
+//# name: syntax: the undefined branch of an if, before or after the else, in an else-if chain the nearest if's

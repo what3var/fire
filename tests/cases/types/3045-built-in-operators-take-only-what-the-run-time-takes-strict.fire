@@ -2,7 +2,7 @@
 // The built-in operators between built-in types (SPEC 1.1; DECISIONS Nachtrag 14.12.2026 (4)): where the types of both operands are known, an operand
 // the run time never takes is TC002, an error in lax mode too. Arithmetic, the order and the bit operators take numbers - int, float (not the bit
 // operators), word, an enum value and a char (its code). A string only joins with `+` and compares with a string; a bool is a number only with
-// 'b!int'; an array and a lambda take part in no arithmetic. An object, `any`, `==`/`!=` are not judged here. And `any` to a single operator of a
+// 'b!int'; an array and a lambda take part in no arithmetic. An object and `any` are not judged here; `==`/`!=` of two kinds that are never equal (`i == b`) are the warning TC043 (3080). And `any` to a single operator of a
 // class (or to the single method of a base-type extension) is what a single method says of it: an error in strict mode (3044 is lax).
 class One {
     public int n

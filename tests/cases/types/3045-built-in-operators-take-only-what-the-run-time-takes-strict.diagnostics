@@ -1,3 +1,5 @@
+warning TC043: 'int' == 'bool' is undefined at run time, not false: a number and a bool are never equal - 'b!int' is its number (true is 1, false 0) (line 56)
+warning TC043: 'string' != 'char' is undefined at run time, not true: a string and a number are never equal - a char is its code: compare it with a char ('a'), or its text ('c.ToString()') with the string (line 57)
 error TC002: The built-in operator '-' takes no string ('string' - 'int') - only '+' joins texts (line 21)
 error TC002: The built-in operator '*' takes no string ('string' * 'int') - only '+' joins texts (line 22)
 error TC002: The built-in operator '/' takes no string ('int' / 'string') - only '+' joins texts (line 23)

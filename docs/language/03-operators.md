@@ -59,7 +59,7 @@ print(n < 0 ? "neg" : n == 0 ? "zero" : "pos")   // pos
 - Division of an `int` by zero throws a `DivideByZeroException`.
 - `+` joins texts as soon as one side is a `string`: `"n = " + 3` is `"n = 3"`.
 - A `char` is its code in arithmetic, comparisons and the bit operators - an `int`: `'a' + 1` is `98` (`('a' + 1)!char` is `'b'`), `c - '0'` is the
-  digit of `c`, `c < 128` and `c == 97` compare the code, `c & 0x1F` takes its bits.
+  digit of `c`, `c < 128` and `c == 97` compare the code, `c & 0x1F` takes its bits; `-c` and `~c` are ints too (`-'a'` is `-97`).
 - A `bool` is no number: write `true!int * -1` (`b!int` is `1` for `true`, `0` for `false`); `true * -1` is a compile error, as `int x = true` is.
 - A `string` only joins (`+`) and compares with another string (`<`, `<=`, `>`, `>=` by the character codes): `"a" - 1`, `"x" * 2`, `s < 1` are
   compile errors. Arrays and lambdas take part in no arithmetic.
@@ -144,6 +144,26 @@ print(p == p)               // True
 class Box { }
 ```
 
+**Kinds that are never equal.** A number (`int`, `float`, `word`, a `char` - its code - and an enum value), a `bool`, a `string`, an array and a
+lambda are five kinds. Numbers compare with numbers (`1 == 1.0`, `c == 97`), but two values of different kinds are never equal, and asking is not
+answered: `"1" == 1`, `true == 1` and `'a' == "a"` are **`undefined`** - not `false` - and so is their `!=`. As a condition it is neither true
+nor false: an `if` does not run its `then` (see [Control flow](04-control-flow.md#undefined-as-a-condition)). Where the types are known the compiler
+warns (`TC043`); compare values of one kind:
+
+```fire
+string s = "1"
+int n = 1
+// print(s == n)            // warning TC043: 'string' == 'int' is undefined at run time, not false: a string and a number are never equal
+print(s == "" + n)          // True
+print(true!int == 1)        // True
+any a = "1"
+print(a == 1)               // undefined
+print(a == undefined)       // False - the test for undefined works with every value
+```
+
+`== undefined` stays the test for `undefined`, and an object compares as before (its `operator==`, or by reference: `false` against a number). The
+cases of a `switch` take no `undefined`: a case of another kind than the value simply does not match.
+
 ## Ranges: `a..b`
 
 `a..b` is an array of the whole numbers from `a` to `b`, both included; when `b` is smaller than `a` it counts down. A unit of `a` stays on every number.
@@ -160,13 +180,22 @@ see Testing: forge test (`docs/tools/testing.md`)) a range runs a test once for 
 
 ## Logic
 
-`&&`/`and` and `||`/`or` evaluate their right side only when it is needed. `!` negates a `bool`.
+`&&`/`and` and `||`/`or` evaluate their right side only when it is needed. `!` negates a `bool`. `&&` and `||` take only bools: an operand of
+another known type is a compile error (`TC002`, also in lax mode) - write the test that is meant: `n != 0`, `s != ""`, `o != undefined`. An operand
+of type `any` needs a cast in strict mode (`a!bool`).
+
+A `bool` may also be `undefined`, and the logic is three-valued: `!undefined` is `undefined`; `false && x` is `false` and `true || x` is `true`
+(`x` is not evaluated); with `undefined` on the left the right side decides where it can - `undefined && false` is `false`, `undefined || true` is
+`true` - and otherwise the result is `undefined` (`undefined && true`, `undefined || false`).
 
 ```fire
 var list = [1, 2, 3]
 var i = 5
 if (i < list.length && list[i] > 0) { print("never reached: the index check stops it") }
 print(!(1 > 2))
+bool u = undefined
+print(u && false)           // False
+print(u || false)           // undefined
 ```
 
 ## Tests: `is of`, `is in`, `is from`, `is under`, `is alive`

@@ -1727,7 +1727,7 @@ static bool SelfNeutralHere(int op, const int* types, int depth) {
         case OP_Jump: case OP_EnterScope: case OP_JumpIfFalse: case OP_JumpIfFalsePeek: case OP_JumpIfTruePeek: return true;
         case OP_Neg: case OP_LogicalNot: case OP_CheckUnit: return fgPlainAt(types, depth - 1);
         case OP_Add: case OP_Sub: case OP_Mul: case OP_Div: case OP_Mod: case OP_BitAnd:
-        case OP_Eq: case OP_NotEq: case OP_Lt: case OP_LtEq: case OP_Gt: case OP_GtEq:
+        case OP_Eq: case OP_NotEq: case OP_EqCase: case OP_Lt: case OP_LtEq: case OP_Gt: case OP_GtEq:
         case OP_JumpIfNotLt: case OP_JumpIfNotLtEq: case OP_JumpIfNotGt: case OP_JumpIfNotGtEq: case OP_JumpIfNotEq: case OP_JumpIfNotNotEq:
             return fgPlainAt(types, depth - 1) && fgPlainAt(types, depth - 2);
         case OP_ArrayGet: return fgArrayAt(types, depth - 2) && fgPlainAt(types, depth - 1);
@@ -1748,7 +1748,7 @@ static bool AliasAware(int op) {
         case OP_StoreGlobal: case OP_StoreGlobalPop: case OP_GetField: case OP_SetField: case OP_SetFieldClaim: case OP_SetFieldOnThis: case OP_GetStaticField:
         case OP_CallMethod: case OP_CallStaticMethod: case OP_CallNative: case OP_NewObject: case OP_CallProtoWithThis: case OP_ClaimToScope: case OP_ReleaseTemps:
         case OP_CopyArgs: case OP_CheckUnit: case OP_GuardTop: case OP_Add: case OP_Sub: case OP_Mul: case OP_Div: case OP_Mod: case OP_Neg: case OP_LogicalNot:
-        case OP_Eq: case OP_NotEq: case OP_Lt: case OP_LtEq: case OP_Gt: case OP_GtEq: case OP_Return: return true;
+        case OP_Eq: case OP_NotEq: case OP_EqCase: case OP_Lt: case OP_LtEq: case OP_Gt: case OP_GtEq: case OP_Return: return true;
         default: return false;
     }
 }
@@ -1775,7 +1775,7 @@ static bool GuardTopProven(const FgFlow* st, const FgInstr* ins) {
 static bool ScalarAware(int op) {
     switch (op) {
         case OP_LoadConst: case OP_LoadLocal: case OP_StoreLocal: case OP_StoreLocalPop: case OP_DeclareLocal: case OP_Add: case OP_Sub: case OP_Mul: case OP_Mod:
-        case OP_Lt: case OP_LtEq: case OP_Gt: case OP_GtEq: case OP_Eq: case OP_NotEq: case OP_JumpIfFalse: case OP_JumpIfNotLt: case OP_JumpIfNotLtEq: case OP_JumpIfNotGt:
+        case OP_Lt: case OP_LtEq: case OP_Gt: case OP_GtEq: case OP_Eq: case OP_NotEq: case OP_EqCase: case OP_JumpIfFalse: case OP_JumpIfNotLt: case OP_JumpIfNotLtEq: case OP_JumpIfNotGt:
         case OP_JumpIfNotGtEq: case OP_JumpIfNotEq: case OP_JumpIfNotNotEq: case OP_Pop: case OP_ReleaseTemps: case OP_EnterScope: case OP_ExitScope: case OP_ClaimToScope:
         case OP_ArithLocalConstPop: case OP_BitAnd: case OP_BitOr: case OP_BitXor: case OP_ShiftLeft: case OP_ShiftRight: case OP_ShiftRightLogical: case OP_ConvertWidth:
         case OP_ArrayGet: case OP_Div: case OP_Neg: case OP_LogicalNot: case OP_CheckUnit: case OP_Dup: case OP_StepAdd: case OP_StepSub: case OP_Trust: case OP_Power:

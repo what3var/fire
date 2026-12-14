@@ -163,12 +163,14 @@ static const char* xCheckIn(FgSC* x) { return g->usesExceptions && sb ? fcFmt(g-
 static const char* xCheckExit(FgSC* x) { return g->usesExceptions && sb ? ExitLabel(g, f, st, locals) : NULL; }
 static const char* xThrower(FgSC* x, const char* stmt) { return g->usesExceptions && sb ? fcFmt(g->c, "{ %s goto %s; }", stmt, ExitLabel(g, f, st, locals)) : stmt; }
 static void xCheckIf(FgSC* x, const char* failed) { if (!g->usesExceptions || !sb) return; E("if (FIRE_UNLIKELY(%s) && FIRE_UNLIKELY(g_unwind.active)) goto %s;", failed, ExitLabel(g, f, st, locals)); }
-static void xJumpOnCondition(FgSC* x, const char* value, bool jumpIfTrue, int target) {
+/* peek: the test of `&&` (`||`) - an undefined jumps neither way (its right side runs, AndRight); a condition (JumpIfFalse): undefined is not true */
+static void xJumpOnCondition(FgSC* x, const char* value, bool jumpIfTrue, bool peek, int target) {
     const char* exit;
-    if (!g->usesExceptions || !sb) { E("if (%struthy(%s)) goto L%d;", jumpIfTrue ? "" : "!", value, target); return; }
+    const char* test = jumpIfTrue ? "truthy" : peek ? "!truthyOrUndef" : "!truthy";
+    if (!g->usesExceptions || !sb) { E("if (%s(%s)) goto L%d;", test, value, target); return; }
     exit = ExitLabel(g, f, st, locals);
     if (jumpIfTrue) E("if (truthy(%s)) { goto L%d; } FIRE_UW(%s);", value, target, exit);
-    else E("if (!truthy(%s)) { FIRE_UW(%s); goto L%d; }", value, exit, target);
+    else E("if (%s(%s)) { FIRE_UW(%s); goto L%d; }", test, value, exit, target);
 }
 static void xNeed(FgSC* x, int n) { if (d < n) FG_NOTSUP("stack underflow at %d in %s", ins->addr, x->fn); }
 #define Need(n) xNeed(x, (n))

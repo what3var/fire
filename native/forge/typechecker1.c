@@ -43,6 +43,8 @@
 #define TC_CatchCode "TC040"
 #define TC_ImplementationCode "TC041"
 #define TC_PatternVarCode "TC042"
+#define TC_NeverEqualCode "TC043"
+#define TC_UndefinedBranchCode "TC044"
 #define TC_ExceptionInterfaceCode "TC049"
 #define TC_ReadonlyWriteCode "E4052"
 #define TC_ArrayKeepsCode "E4088"
@@ -178,7 +180,8 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
     if (t->source < t->reportFrom) return;
     warningAlways = streq0(code, TC_UnitLossCode) || streq0(code, TC_AssignInConditionCode) || streq0(code, TC_SwitchMissingCode) || streq0(code, TC_SetterClaimCode)
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
-        || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode);
+        || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
+        || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode);
     d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, NULL, 0);
     fcListAdd(TC_, t->diagnostics, d);
 }
@@ -247,7 +250,7 @@ static FcList* InterfaceChain(FcTC* t, const FcST* receiver);
 static const FcST* AsBase(FcTC* t, const FcST* value, const char* baseName);
 static const char* PlainName(FcTC* t, const char* name) { return fcPlainName(TC_, name); }
 
-static void CheckCondition(FcTC* t, FcExpr* condition) {
+static const FcST* CheckCondition(FcTC* t, FcExpr* condition) {
     const FcST* type;
     if (condition->kind == EK_AssignExpr) {
         FcAssignExpr* assign = (FcAssignExpr*)condition;
@@ -258,6 +261,7 @@ static void CheckCondition(FcTC* t, FcExpr* condition) {
     }
     type = Infer(t, condition);
     if (!Assignable(t, type, ST_BOOL)) Report(t, TC_AssignCode, TF(t, "A condition must be a 'bool', not '%s'", S_(t, type)), condition->line);
+    return type;
 }
 static void CheckLogicalOperand(FcTC* t, const FcST* operand, const char* op, int line) {
     if (!Assignable(t, operand, ST_BOOL)) Report(t, TC_AssignCode, TF(t, "An operand of '%s' must be a 'bool', not '%s'", op, S_(t, operand)), line);
