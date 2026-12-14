@@ -1,0 +1,8 @@
+// A package with device drivers ("drivers" of its manifest: usb has UsbDriver) imported by a program that makes none of them: importing registers no
+// driver, so `DeviceManager.Get("usb:...")` finds nothing - the warning E6004 at the #import (lax mode: a warning, the program runs).
+// devices itself has no drivers of a package (its SerialDriver is the default): no warning.
+#import "devices"
+#import "usb"
+print(DeviceManager.Has("usb:sim"))
+//# modes: Release
+//# name: types: a package with device drivers imported, none of them added - warning E6004 (lax mode)

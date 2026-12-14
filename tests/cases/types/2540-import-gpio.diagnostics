@@ -1,0 +1,1 @@
+warning E6004: The package 'gpio' has device drivers (GpioDriver), but the program adds none of them: DeviceManager.AddDriver(new GpioDriver()) - importing a package registers no driver (line 1)
