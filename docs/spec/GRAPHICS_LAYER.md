@@ -171,7 +171,7 @@ Ein Framebuffer hat einen **Farbmodus** (`new Framebuffer(w, h, ColorMode.Rgba |
 **Enum und int.** Ein Enum ist für die Überladung ein eigener Typ (SPEC 5.4.3, DECISIONS Nachtrag 14.12.2026): jede Methode und jeder Konstruktor, der einen `ColorMode`, `BlitMode`,
 `PenShape`, `PathKind` oder `FillStrategy` nimmt, hat eine Überladung desselben Namens mit dem Enum und eine mit der Zahl (Modus 0 `Rgba`, 1 `Palette`, beim Laden -1 wie die Datei; Blit 0 `Copy`,
 1 `Transparent`, 2 `Blend`; Stift 0 `Round`, 1 `Square`; Bahn 0 `Fill`, 1 `Outline`; Strategie 0 `Contour`, 1 `ZigZag`, 2 `OutlineOnly`): `new Framebuffer`, `FromImage`/`FromResource`/`FromFile`/`FromPixels`,
-`Blit`/`BlitRegion`/`BlitScaled`, `new Pen`, `new ToolPath`, `new Slicer` (das Feld `Slicer.Strategy` bleibt eine Zahl). Die Enum-Form ruft die int-Form auf; das Ergebnis ist dasselbe.
+`Blit`/`BlitRegion`/`BlitScaled`, `new Pen`, `new ToolPath`, `new Slicer` (das Feld `Slicer.Strategy` ist eine `FillStrategy`, der int-Konstruktor wandelt die Zahl um: `1!FillStrategy`). Die Enum-Form ruft die int-Form auf; das Ergebnis ist dasselbe.
 
 - **`Rgba`** (Vorgabe): 4 Byte je Pixel (R, G, B, A), jede Farbe direkt.
 - **`Palette`** (`ColorMode.Indexed`): 1 Byte je Pixel, ein Index in die 256-Farben-`Palette` des Framebuffers (wie VGA-Modus 13h). Wer einen Palette-Eintrag ändert, ändert die Farbe ALLER Pixel mit diesem Index
@@ -268,14 +268,14 @@ var bild = Framebuffer.FromFile("logo.png")
 var maske = bild.ToMask()                    // NEUER Palette-Framebuffer: Index 1 (weiß) = ausfräsen, Index 0 (schwarz) = nicht
 var slicer = new Slicer(3.0, 0.1)            // 3-mm-Fräser, 0,1 mm je Pixel
 slicer.overlap = 0.5
-var zickzack = new Slicer(3.0, 0.1, FillStrategy.ZigZag)   // Contour (Vorgabe) | ZigZag | OutlineOnly (slicer.Strategy: dieselbe Wahl als Zahl 0, 1, 2)
+var zickzack = new Slicer(3.0, 0.1, FillStrategy.ZigZag)   // Contour (Vorgabe) | ZigZag | OutlineOnly (slicer.Strategy ist die FillStrategy; new Slicer nimmt sie auch als Zahl 0, 1, 2)
 var bahnen = slicer.Slice(maske)             // eine List von ToolPath
 foreach (b in bahnen) { print(b.Kind + " " + b.Closed + " " + b.Count()) ; print(b.X(0) + "," + b.Y(0)) }
 ```
 
 - `Framebuffer.ToMask(threshold = 128, darkIsRemoved = true, alphaThreshold = 128)`: Pixel mit geringerer Deckkraft als `alphaThreshold` zählen nie; sonst entscheidet die Helligkeit `0,299 R + 0,587 G + 0,114 B` gegen `threshold` (dunkle Pixel werden ausgefräst, mit `darkIsRemoved = false` die hellen). Bei einem Palette-Bild wird jeder Palette-Eintrag nur einmal bewertet.
   Die Maske ist ein gewöhnlicher Framebuffer (auch mit `Blit`/`GetPixelIndex` benutzbar, Index 0 ist ihr `TransparentIndex`).
-- `Slicer(linienstaerke, pixelgroesse)` mit den Feldern `overlap` (0 bis 0.95, Vorgabe 0.5; ab 0.5 bleiben bei `Contour` keine Restinseln), `Strategy`, `simplifyTolerance` (mm; negativ = automatisch 1/4 Pixel, 0 = keine Reduktion), `FlipY` (Vorgabe true: Y nach oben wie bei Maschinenkoordinaten, von der Bildhöhe gezählt) und der Eigenschaft `StepOver`.
+- `Slicer(linienstaerke, pixelgroesse)` mit den Feldern `overlap` (0 bis 0.95, Vorgabe 0.5; ab 0.5 bleiben bei `Contour` keine Restinseln), `Strategy` (eine `FillStrategy`, Vorgabe `Contour`), `simplifyTolerance` (mm; negativ = automatisch 1/4 Pixel, 0 = keine Reduktion), `FlipY` (Vorgabe true: Y nach oben wie bei Maschinenkoordinaten, von der Bildhöhe gezählt) und der Eigenschaft `StepOver`.
   `Slice(maske)` nimmt jeden Framebuffer als Maske (Palette: Index ungleich 0; RGBA: sichtbar und nicht schwarz) und liefert eine `List` von `ToolPath` - leer, wenn keine Stelle breit genug für die Linienstärke ist. Bei `Contour` kommen die Innenringe von innen nach außen, bei `ZigZag` waagerechte Zweipunktbahnen (abwechselnd links/rechts), zuletzt immer die Randkontur als Schlichtbahn.
 - `ToolPath`: `Kind` (`PathKind.Fill`/`PathKind.Outline`), `Closed`, `points` (flaches Array `[x0, y0, x1, y1, ...]`), `Count()`, `X(i)`, `Y(i)`.
 - Ein Wert außerhalb des Bereichs (Linienstärke/Pixelgröße <= 0, Überlappung außerhalb von 0 bis 0.95) ist eine `GraphicsException`.
