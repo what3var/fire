@@ -1,0 +1,349 @@
+// The edits of the designer on the text of the markup (the text stays the source: an element is put in, taken out or moved as a change of the text that
+// touches only that element's lines - its attributes, its Name, its children and the comments in it go with it). Each is one SparkMarkup.Change, applied
+// by the editor as one step of the undo.
+namespace SparkMarkup {
+    class Edits {
+        // ---- lines and indentation ----
+
+        // Where the line of `at` starts.
+        public static defined int LineStart(string text, defined int at) {
+            if (at <= 0) { return 0 }
+            var nl = text.LastIndexOf("\n", at - 1)
+            return nl < 0 ? 0 : nl + 1
+        }
+
+        static bool Blank(char c) { return c == ' ' || c == '\t' }
+
+        // The indentation before `at` when only white space stands before it on its line; undefined when there is other text.
+        public static string IndentBefore(string text, defined int at) {
+            var s = SparkMarkup.Edits.LineStart(text, at)
+            for (var i = s; i < at; i = i + 1) {
+                if (!SparkMarkup.Edits.Blank(text[i])) { return undefined }
+            }
+            return text.Substring(s, at - s)
+        }
+
+        // Where the line ends after `at` (the `\n`, or the end) when only white space follows; -1 when there is other text.
+        public static defined int RestBlank(string text, defined int at) {
+            var i = at
+            while (i < text.Length && SparkMarkup.Edits.Blank(text[i])) { i = i + 1 }
+            if (i < text.Length && text[i] == '\r') { i = i + 1 }
+            if (i >= text.Length || text[i] == '\n') { return i }
+            return -1
+        }
+
+        // The indentation of one level: a tab when the file indents with tabs, else that of the element in its parent (two spaces when it cannot be seen).
+        public static string Unit(string text, SparkMarkup.Model model, defined int container) {
+            var outer = SparkMarkup.Edits.IndentOf(text, model.Elements[container])
+            foreach (k in model.ChildrenOf(container)) {
+                var inner = SparkMarkup.Edits.IndentBefore(text, model.Elements[k].Start)
+                if (inner != undefined && inner.Length > outer.Length && inner.StartsWith(outer)) { return inner.Substring(outer.Length) }
+            }
+            if (outer.Contains("\t")) { return "\t" }
+            return "  "
+        }
+
+        // The indentation of the line an element starts on ("" when other text stands before it).
+        public static string IndentOf(string text, SparkMarkup.Element e) {
+            var i = SparkMarkup.Edits.IndentBefore(text, e.Start)
+            return i == undefined ? "" : i
+        }
+
+        // ---- the text of an element ----
+
+        // The markup of an element (its children and comments with it): the lines after the first lose the indentation of the element's line.
+        public static string Extract(string text, SparkMarkup.Element e) {
+            var body = text.Substring(e.Start, e.End - e.Start)
+            var indent = SparkMarkup.Edits.IndentBefore(text, e.Start)
+            if (indent == undefined || indent == "") { return body }
+            var lines = body.Split("\n")
+            var out = lines[0]
+            for (var i = 1; i < lines.length; i = i + 1) {
+                string line = lines[i]
+                out = out + "\n" + (line.StartsWith(indent) ? line.Substring(indent.Length) : line.TrimStart())
+            }
+            return out
+        }
+
+        // The markup with `indent` in front of every line after the first (empty lines stay empty).
+        public static string Indent(string markup, string indent) {
+            if (indent == "" || markup.IndexOf("\n") < 0) { return markup }
+            var lines = markup.Split("\n")
+            var out = lines[0]
+            for (var i = 1; i < lines.length; i = i + 1) {
+                string line = lines[i]
+                out = out + "\n" + (line.Trim() == "" ? line : indent + line)
+            }
+            return out
+        }
+
+        // The change that takes an element out: its whole lines when it stands alone on them, else only its text.
+        public static SparkMarkup.Change Removal(string text, SparkMarkup.Element e) {
+            var c = new SparkMarkup.Change()
+            var indent = SparkMarkup.Edits.IndentBefore(text, e.Start)
+            var lineEnd = SparkMarkup.Edits.RestBlank(text, e.End)
+            if (indent != undefined && lineEnd >= 0) {
+                c.Start = SparkMarkup.Edits.LineStart(text, e.Start)
+                var end = lineEnd < text.Length ? lineEnd + 1 : lineEnd
+                // (the last line of the file: the line break before it goes instead)
+                if (end >= text.Length && c.Start > 0) {
+                    c.Start = c.Start - 1
+                    if (c.Start > 0 && text[c.Start - 1] == '\r') { c.Start = c.Start - 1 }
+                }
+                c.Length = end - c.Start
+                return c
+            }
+            c.Start = e.Start
+            c.Length = e.End - e.Start
+            return c
+        }
+
+        // The change that puts `markup` (an element, its later lines indented relative to its first) into the container before its child number `index`
+        // (ChildrenOf; their count: at the end), on a line of its own with the indentation of the children. A container that closes itself (`<Stack/>`) gets an end tag.
+        public static SparkMarkup.Change Insertion(string text, SparkMarkup.Model model, defined int container, defined int index, string markup) {
+            var c = new SparkMarkup.Change()
+            c.Length = 0
+            var parent = model.Elements[container]
+            var kids = model.ChildrenOf(container)
+            var outer = SparkMarkup.Edits.IndentOf(text, parent)
+            var inner = outer + SparkMarkup.Edits.Unit(text, model, container)
+            if (parent.SelfClosing) {
+                // `<Tag a="b"/>` -> `<Tag a="b">` + the element + `</Tag>`
+                var slash = parent.End - 2
+                while (slash > parent.Start && text[slash] != '/') { slash = slash - 1 }
+                var from = slash
+                while (from > parent.Start && SparkMarkup.Edits.Blank(text[from - 1])) { from = from - 1 }
+                c.Start = from
+                c.Length = parent.End - from
+                c.Text = ">\n" + inner + SparkMarkup.Edits.Indent(markup, inner) + "\n" + outer + "</" + parent.Tag + ">"
+                return c
+            }
+            if (index < kids.Count) {
+                var before = model.Elements[kids[index]]
+                var indent = SparkMarkup.Edits.IndentBefore(text, before.Start)
+                if (indent != undefined) {
+                    c.Start = SparkMarkup.Edits.LineStart(text, before.Start)
+                    c.Text = indent + SparkMarkup.Edits.Indent(markup, indent) + "\n"
+                } else {
+                    c.Start = before.Start
+                    c.Text = SparkMarkup.Edits.Indent(markup, inner) + " "
+                }
+                return c
+            }
+            if (kids.Count > 0) {
+                var last = model.Elements[kids[kids.Count - 1]]
+                var indent = SparkMarkup.Edits.IndentBefore(text, last.Start)
+                if (indent == undefined) { indent = inner }
+                c.Start = last.End
+                c.Text = "\n" + indent + SparkMarkup.Edits.Indent(markup, indent)
+                return c
+            }
+            // no child yet: before the end tag (what stands between the tags, white space, is replaced)
+            var close = SparkMarkup.Edits.EndTagStart(text, parent)
+            var between = text.Substring(parent.StartTagEnd, close - parent.StartTagEnd)
+            if (between.Trim() == "") {
+                c.Start = parent.StartTagEnd
+                c.Length = close - parent.StartTagEnd
+                c.Text = "\n" + inner + SparkMarkup.Edits.Indent(markup, inner) + "\n" + outer
+                return c
+            }
+            c.Start = close
+            c.Text = SparkMarkup.Edits.Indent(markup, inner)
+            return c
+        }
+
+        // Where the end tag of an element that does not close itself starts (its End when there is none).
+        public static defined int EndTagStart(string text, SparkMarkup.Element e) {
+            var at = text.LastIndexOf("</", e.End - 1)
+            if (at < e.StartTagEnd) { return e.End }
+            return at
+        }
+
+        // Two changes of the same text that do not overlap as one (one step of the undo): the span from the first to the end of the last, with the text between.
+        public static SparkMarkup.Change Both(string text, SparkMarkup.Change a, SparkMarkup.Change b) {
+            var first = a.Start <= b.Start ? a : b
+            var second = a.Start <= b.Start ? b : a
+            // (a removal and an insertion at the same place: the insertion first)
+            if (a.Start == b.Start && a.Length > 0 && b.Length == 0) {
+                first = b
+                second = a
+            }
+            var c = new SparkMarkup.Change()
+            c.Start = first.Start
+            var end = UI.M.Max(first.Start + first.Length, second.Start + second.Length)
+            c.Length = end - c.Start
+            c.Text = first.Text + text.Substring(first.Start + first.Length, second.Start - (first.Start + first.Length)) + second.Text
+            return c
+        }
+
+        // The text after a change.
+        public static string Apply(string text, SparkMarkup.Change c) {
+            if (c.Length < 0) { return text }
+            return text.Substring(0, c.Start) + c.Text + text.Substring(c.Start + c.Length)
+        }
+
+        // ---- the attributes of a piece of markup ----
+
+        // The end of the start tag of a piece of markup (the index of its `>`), the quotes respected; -1 none.
+        public static defined int StartTagEnd(string markup) {
+            var q = ' '
+            for (var i = 0; i < markup.Length; i = i + 1) {
+                var c = markup[i]
+                if (q != ' ') {
+                    if (c == q) { q = ' ' }
+                } else if (c == '"' || c == '\'') {
+                    q = c
+                } else if (c == '>') {
+                    return i
+                }
+            }
+            return -1
+        }
+
+        // Sets an attribute of the first element of a piece of markup ("" takes it away): its value in place, a new one at the end of the start tag.
+        public static string SetAttribute(string markup, string name, string value) {
+            var end = SparkMarkup.Edits.StartTagEnd(markup)
+            if (end < 0) { return markup }
+            var close = end > 0 && markup[end - 1] == '/' ? end - 1 : end
+            var at = SparkMarkup.Edits.FindAttribute(markup, name, close)
+            if (at >= 0) {
+                var eq = markup.IndexOf("=", at)
+                var qs = eq + 1
+                while (qs < close && SparkMarkup.Edits.Blank(markup[qs])) { qs = qs + 1 }
+                var quote = markup[qs]
+                var qe = markup.IndexOf(quote == '\'' ? "'" : "\"", qs + 1)
+                if (value == "") {
+                    var from = at
+                    while (from > 0 && (SparkMarkup.Edits.Blank(markup[from - 1]) || markup[from - 1] == '\n' || markup[from - 1] == '\r')) { from = from - 1 }
+                    return markup.Substring(0, from) + markup.Substring(qe + 1)
+                }
+                return markup.Substring(0, qs) + "\"" + SparkMarkup.Change.Escape(value) + "\"" + markup.Substring(qe + 1)
+            }
+            if (value == "") { return markup }
+            var put = close
+            while (put > 0 && SparkMarkup.Edits.Blank(markup[put - 1])) { put = put - 1 }
+            var rest = markup.Substring(put)
+            return markup.Substring(0, put) + " " + name + "=\"" + SparkMarkup.Change.Escape(value) + "\"" + rest
+        }
+
+        // The value of an attribute of the first element (without entities); undefined when it has none.
+        public static string GetAttribute(string markup, string name) {
+            var end = SparkMarkup.Edits.StartTagEnd(markup)
+            if (end < 0) { return undefined }
+            var at = SparkMarkup.Edits.FindAttribute(markup, name, end)
+            if (at < 0) { return undefined }
+            var eq = markup.IndexOf("=", at)
+            var qs = eq + 1
+            while (qs < end && SparkMarkup.Edits.Blank(markup[qs])) { qs = qs + 1 }
+            var qe = markup.IndexOf(markup[qs] == '\'' ? "'" : "\"", qs + 1)
+            return SparkMarkup.Edits.Unescape(markup.Substring(qs + 1, qe - qs - 1))
+        }
+
+        public static string Unescape(string v) { return v.Replace("&quot;", "\"").Replace("&lt;", "<").Replace("&gt;", ">").Replace("&#10;", "\n").Replace("&apos;", "'").Replace("&amp;", "&") }
+
+        // Where the attribute `name` of the start tag that ends at `end` begins (-1: it has none): a name between white space and `=`, outside quotes.
+        static defined int FindAttribute(string markup, string name, defined int end) {
+            var q = ' '
+            var i = 1
+            while (i < end) {
+                var c = markup[i]
+                if (q != ' ') {
+                    if (c == q) { q = ' ' }
+                    i = i + 1
+                    continue
+                }
+                if (c == '"' || c == '\'') {
+                    q = c
+                    i = i + 1
+                    continue
+                }
+                if ((c == ' ' || c == '\t' || c == '\n' || c == '\r') && i + 1 + name.Length <= end && markup.Substring(i + 1, name.Length) == name) {
+                    var j = i + 1 + name.Length
+                    while (j < end && SparkMarkup.Edits.Blank(markup[j])) { j = j + 1 }
+                    if (j < end && markup[j] == '=') { return i + 1 }
+                }
+                i = i + 1
+            }
+            return -1
+        }
+
+        // The tag of the first element of a piece of markup ("" none).
+        public static string TagOf(string markup) {
+            var t = markup.TrimStart()
+            if (!t.StartsWith("<")) { return "" }
+            var i = 1
+            while (i < t.Length && SparkMarkup.MarkupLexer.NameChar(t[i])) { i = i + 1 }
+            return t.Substring(1, i - 1)
+        }
+
+        // Is the text a piece of markup that can be put in: one or more elements (it starts with `<` and a name)?
+        public static bool IsMarkup(string text) {
+            if (text == undefined) { return false }
+            var tag = SparkMarkup.Edits.TagOf(text)
+            return tag != "" && SparkMarkup.MarkupLexer.NameStart(tag[0]) && text.Trim().EndsWith(">")
+        }
+
+        // ---- names ----
+
+        // The values of the attributes `Name` of all elements of a piece of markup, in order.
+        public static List<string> Names(string markup) {
+            var out = new List<string>()
+            var i = 0
+            while (true) {
+                var at = markup.IndexOf("Name=\"", i)
+                if (at < 0) { break }
+                i = at + 6
+                // (a whole attribute name: `Name`, not `DisplayName` or `x:Name`'s prefix)
+                if (at > 0 && !(markup[at - 1] == ' ' || markup[at - 1] == '\t' || markup[at - 1] == '\n')) { continue }
+                var close = markup.IndexOf("\"", i)
+                if (close < 0) { break }
+                out.Add(markup.Substring(i, close - i))
+                i = close + 1
+            }
+            return out
+        }
+
+        // A name that is not in `taken`: the name itself, else its stem (without the digits at its end) with the first number from 2 on that is free.
+        public static string Free(string name, List<string> taken) {
+            if (taken.IndexOf(name) < 0) { return name }
+            var stem = name
+            while (stem.Length > 1 && stem[stem.Length - 1] >= '0' && stem[stem.Length - 1] <= '9') { stem = stem.Substring(0, stem.Length - 1) }
+            var n = 2
+            while (taken.IndexOf(stem + n) >= 0) { n = n + 1 }
+            return stem + n
+        }
+
+        // The markup with every Name that is in `taken` (or twice in it) made free (Edits.Free); the new names join `taken`.
+        public static string UniqueNames(string markup, List<string> taken) {
+            var out = markup
+            foreach (n in SparkMarkup.Edits.Names(markup)) {
+                string name = n
+                var free = SparkMarkup.Edits.Free(name, taken)
+                taken.Add(free)
+                if (free != name) {
+                    var at = out.IndexOf(" Name=\"" + name + "\"")
+                    if (at < 0) { at = out.IndexOf("\tName=\"" + name + "\"") }
+                    if (at < 0) { at = out.IndexOf("\nName=\"" + name + "\"") }
+                    if (at >= 0) { out = out.Substring(0, at + 7) + free + out.Substring(at + 7 + name.Length) }
+                }
+            }
+            return out
+        }
+
+        // ---- new elements ----
+
+        // The markup of a new element of the Toolbox: the tag with the attributes it needs to be seen and used (a text, a size; a container a least size, so that
+        // it can take drops).
+        public static string NewElement(string tag, string layout) {
+            var plain = tag.IndexOf(":") >= 0 ? tag.Substring(tag.IndexOf(":") + 1) : tag
+            if (plain == "Button" || plain == "Label" || plain == "CheckBox" || plain == "Run") { return "<" + tag + " Text=\"" + plain + "\"/>" }
+            if (plain == "TextBox" || plain == "AutoSuggestBox" || plain == "ComboBox" || plain == "Slider" || plain == "ProgressBar" || plain == "Stepper") { return "<" + tag + " Width=\"120\"/>" }
+            if (plain == "ListBox" || plain == "ListView" || plain == "TreeView" || plain == "DataGrid" || plain == "TextArea" || plain == "PropertyGrid") { return "<" + tag + " Width=\"160\" Height=\"100\"/>" }
+            if (plain == "Image" || plain == "Rectangle" || plain == "Ellipse" || plain == "DrawingCanvas") { return "<" + tag + " Width=\"64\" Height=\"64\"/>" }
+            if (plain == "Grid") { return "<" + tag + " Rows=\"*, *\" Columns=\"*, *\" MinWidth=\"120\" MinHeight=\"60\"/>" }
+            if (plain == "Panel" || plain == "Canvas") { return "<" + tag + " Width=\"160\" Height=\"100\"/>" }
+            if (layout != "" && layout != "parts") { return "<" + tag + " MinWidth=\"80\" MinHeight=\"40\"/>" }
+            return "<" + tag + "/>"
+        }
+    }
+}
