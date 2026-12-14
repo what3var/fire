@@ -1,0 +1,337 @@
+#import "filesystem"
+
+// The documentation and the samples of fire for the tools of spark's MCP server (docs/tools/spark-mcp.md: search_docs, read_doc, list_samples,
+// list_sample_files, read_sample_file) - a port of KnowledgeTools and DocIndex of the C# spark (src/fire.Project/Mcp/KnowledgeTools.cs). The Markdown
+// pages are cut at their headings into sections and found by the words of a question (BM25: a rare word counts more, a long section a little less, the
+// words of the heading twice). Each answer is small (a few hits, one section, one file): a small model has a small context.
+namespace Spark.Services {
+    /// <summary>The answer of a knowledge tool: its text, and whether it is an error the model should see as one.</summary>
+    class KnowledgeAnswer {
+        public string Text = ""
+        public bool IsError = false
+        construct(string text, bool error = false) {
+            this.Text = text
+            this.IsError = error
+        }
+    }
+
+    class DocSection {
+        public string File = ""
+        public string Heading = ""
+        public string Text = ""
+        // the text, and the heading with the file's words, in lower case (searched with IndexOf: the VM is quick with that, slow letter by letter)
+        public string Lower = ""
+        public string Head = ""
+        public defined int Length = 1
+        construct() { }
+    }
+
+    /// <summary>The documentation as sections, searched by words:
+    ///
+    ///     var docs = new Spark.Services.DocIndex("/path/to/docs")      // read at the first question
+    ///     print(docs.Search("list sort").Text)                         // "path: language/07-arrays-and-lists.md heading: Sorting - ..." a line per hit
+    ///     print(docs.Read("language/07-arrays-and-lists.md", "Sorting").Text)
+    /// </summary>
+    class DocIndex {
+        public string Root = ""
+        List<DocSection> sections
+        defined float average = 1.0
+        bool loaded = false
+
+        construct(string root) {
+            this.Root = root == undefined ? "" : root
+            this.sections = new List<DocSection>(Owns.Values)
+        }
+
+        /// The number of sections (read now when they were not).
+        public defined int Count {
+            get {
+                this.Load()
+                return this.sections.Count
+            }
+        }
+
+        // The words of a text: letters, digits, _ and dots, lower case, at least two; a dotted name also gives its parts, a camelCase name its parts.
+        public static List<string> Words(string text) {
+            var words = new List<string>()
+            defined int n = text.Length
+            defined int i = 0
+            while (i < n) {
+                while (i < n && !DocIndex.InWord(text[i])) { i++ }
+                defined int start = i
+                while (i < n && DocIndex.InWord(text[i])) { i++ }
+                if (i - start < 2) { continue }
+                string t = DocIndex.Ends(text.Substring(start, i - start), ".")
+                if (t.Length < 2) { continue }
+                words.Add(t.ToLower())
+                if (t.IndexOf(".") >= 0) {
+                    foreach (p in t.Split(".")) {
+                        string part = p
+                        if (part.Length >= 2) { words.Add(part.ToLower()) }
+                    }
+                }
+                defined int begin = 0
+                for (int k = 1; k < t.Length; k++) {
+                    if (t[k].IsUpper() && t[k - 1].IsLower()) {
+                        if (k - begin >= 2) { words.Add(t.Substring(begin, k - begin).ToLower()) }
+                        begin = k
+                    }
+                }
+                if (begin > 0 && t.Length - begin >= 2) { words.Add(t.Substring(begin).ToLower()) }
+            }
+            return words
+        }
+
+        static bool InWord(char c) { return c.IsLetterOrDigit() || c == '_' || c == '.' }
+
+        static bool Stop(string w) {
+            return (" the a an of in on to is are and or for with how what do does can it this that be by as at from my me use used using der die das und wie ein eine ist mit von zu den im ich ").IndexOf(" " + w + " ") >= 0
+        }
+
+        undefined Load() {
+            if (this.loaded) { return }
+            this.loaded = true
+            if (this.Root == "" || !IO.Directory.Exists(this.Root)) { return }
+            List files = IO.Directory.GetFiles(this.Root, "*.md", IO.SearchOption.AllDirectories)
+            files.Sort((string a, string b) => a.ToLower().CompareTo(b.ToLower()))
+            defined float total = 0.0
+            foreach (f in files) {
+                string file = f
+                string rel = IO.Path.GetRelativePath(this.Root, file).Replace("\\", "/")
+                string heading = IO.Path.GetFileNameWithoutExtension(file)
+                string text = ""
+                bool code = false
+                List lines = undefined
+                try { lines = IO.File.ReadAllLines(file) } catch (Exception e) { continue }
+                foreach (l in lines) {
+                    string line = l
+                    if (line.TrimStart().StartsWith("```")) { code = !code }
+                    if (!code && line.StartsWith("#")) {
+                        total += this.Add(rel, heading, text)
+                        heading = DocIndex.Lead(line, "#").Trim()
+                        text = ""
+                        continue
+                    }
+                    text += line + "\n"
+                }
+                total += this.Add(rel, heading, text)
+            }
+            if (this.sections.Count > 0) { this.average = total / this.sections.Count }
+        }
+
+        defined int Add(string file, string heading, string text) {
+            if (text.Trim() == "" && heading == "") { return 0 }
+            var s = new DocSection()
+            s.File = file
+            s.Heading = heading
+            s.Text = text
+            s.Lower = text.ToLower()
+            s.Head = (heading + " " + file.Replace("/", " ").Replace(".md", "")).ToLower()
+            // about six letters a word
+            defined int length = text.Length / 6 + 1
+            s.Length = length
+            this.sections.Add(take s)
+            return length
+        }
+
+        // How often `w` is in `text` (as a part of words too: "list" counts "lists").
+        static defined int Occurrences(string text, string w) {
+            defined int n = 0
+            defined int at = text.IndexOf(w)
+            while (at >= 0) {
+                n++
+                at = text.IndexOf(w, at + w.Length)
+            }
+            return n
+        }
+
+        static string Snippet(string text, defined int max) {
+            string plain = text.Replace("\r", " ").Replace("\n", " ").Replace("\t", " ")
+            while (plain.IndexOf("  ") >= 0) { plain = plain.Replace("  ", " ") }
+            plain = plain.Trim()
+            if (plain.Length <= max) { return plain }
+            return plain.Substring(0, max) + " ..."
+        }
+
+        /// The sections that fit the words of `query` best (at most `max`): "path: <file> heading: <heading> - <the start of its text>" a line each.
+        public KnowledgeAnswer Search(string query, defined int max = 3) {
+            this.Load()
+            var words = new List<string>()
+            foreach (x in DocIndex.Words(query)) {
+                string w = x
+                if (!DocIndex.Stop(w) && !words.Contains(w)) { words.Add(w) }
+            }
+            if (words.Count == 0 || this.sections.Count == 0) { return new KnowledgeAnswer("Nothing found for: " + query) }
+            defined int n = this.sections.Count
+            var dfs = new List<int>()
+            foreach (x in words) {
+                string w = x
+                defined int df = 0
+                for (int i = 0; i < n; i++) {
+                    var s = this.sections[i]
+                    if (s.Lower.IndexOf(w) >= 0 || s.Head.IndexOf(w) >= 0) { df++ }
+                }
+                dfs.Add(df)
+            }
+            var best = new List<int>()
+            var scores = new List()
+            for (int i = 0; i < n; i++) {
+                var s = this.sections[i]
+                defined float score = 0.0
+                for (int j = 0; j < words.Count; j++) {
+                    string w = words[j]
+                    defined int tf = DocIndex.Occurrences(s.Lower, w) + 2 * DocIndex.Occurrences(s.Head, w)
+                    if (tf == 0) { continue }
+                    defined int df = dfs[j]
+                    defined float idf = Math.Log(1.0 + (n - df + 0.5) / (df + 0.5))
+                    score += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * s.Length / this.average))
+                }
+                if (score <= 0) { continue }
+                int at = 0
+                while (at < scores.Count && scores[at] >= score) { at++ }
+                if (at < max) {
+                    best.Insert(at, i)
+                    scores.Insert(at, score)
+                    if (best.Count > max) {
+                        best.RemoveAt(max)
+                        scores.RemoveAt(max)
+                    }
+                }
+            }
+            if (best.Count == 0) { return new KnowledgeAnswer("Nothing found for: " + query) }
+            string result = ""
+            foreach (x in best) {
+                var s = this.sections[x]
+                result += "path: " + s.File + " heading: " + s.Heading + " - " + DocIndex.Snippet(s.Text, 160) + "\n"
+            }
+            return new KnowledgeAnswer(result)
+        }
+
+        /// The headings of a page (its table of contents; empty: there is no such page).
+        public List<string> Headings(string path) {
+            this.Load()
+            string p = DocIndex.Lead(path.Replace("\\", "/"), "/").ToLower()
+            var list = new List<string>()
+            foreach (s in this.sections) { if (s.File.ToLower() == p) { list.Add(s.Heading) } }
+            return list
+        }
+
+        /// The pages whose file name contains `name` (at most 5).
+        List<string> Like(string name) {
+            var list = new List<string>()
+            string want = name.ToLower()
+            foreach (s in this.sections) {
+                if (list.Count >= 5) { break }
+                if (s.File.ToLower().IndexOf(want) >= 0 && !list.Contains(s.File)) { list.Add(s.File) }
+            }
+            return list
+        }
+
+        /// One section of a page (the path and heading search_docs named); without a heading the headings of the page.
+        public KnowledgeAnswer Read(string path, string heading = "") {
+            this.Load()
+            path = DocIndex.Lead(path.Replace("\\", "/"), "/")
+            var headings = this.Headings(path)
+            if (headings.Count == 0) {
+                var like = this.Like(IO.Path.GetFileNameWithoutExtension(path))
+                return new KnowledgeAnswer("There is no page '" + path + "'." + (like.Count > 0 ? " Did you mean: " + ", ".Join(like) : ""), true)
+            }
+            if (heading == undefined || heading.Trim() == "") {
+                return new KnowledgeAnswer("The headings of " + path + " (read one with read_doc and its heading):\n- " + "\n- ".Join(headings))
+            }
+            string h = DocIndex.Lead(heading.Trim(), "#").Trim().ToLower()
+            DocSection near = undefined
+            foreach (s in this.sections) {
+                if (s.File.ToLower() != path.ToLower()) { continue }
+                if (s.Heading.ToLower() == h) { return new KnowledgeAnswer(DocIndex.Cap("## " + s.Heading + "\n" + s.Text, "\n... (the section goes on)")) }
+                if (near == undefined && s.Heading.ToLower().IndexOf(h) >= 0) { near = s }
+            }
+            if (near != undefined) { return new KnowledgeAnswer(DocIndex.Cap("## " + near.Heading + "\n" + near.Text, "\n... (the section goes on)")) }
+            return new KnowledgeAnswer(path + " has no heading '" + heading + "'. Its headings: " + " | ".Join(headings), true)
+        }
+
+        // The text without the character `c` at its start.
+        static string Lead(string text, string c) {
+            int i = 0
+            while (i < text.Length && text.Substring(i, 1) == c) { i++ }
+            return text.Substring(i)
+        }
+
+        // The text without `c` at either end.
+        static string Ends(string text, string c) {
+            string t = DocIndex.Lead(text, c)
+            int end = t.Length
+            while (end > 0 && t.Substring(end - 1, 1) == c) { end-- }
+            return t.Substring(0, end)
+        }
+
+        public static string Cap(string text, string more) {
+            if (text.Length <= 4000) { return text }
+            return text.Substring(0, 4000) + more
+        }
+    }
+
+    /// <summary>The samples for the knowledge tools: the list, the files of one, one file (SampleCatalog.Load of the folder).</summary>
+    class SampleTexts {
+        public string Root = ""
+        construct(string root) { this.Root = root == undefined ? "" : root }
+
+        /// "name: description" a line per sample.
+        public KnowledgeAnswer List() {
+            var samples = SampleCatalog.Load(this.Root)
+            if (samples.Count == 0) { return new KnowledgeAnswer("There are no samples.") }
+            var lines = new List<string>()
+            foreach (s in samples) { lines.Add(s.Name() + ": " + s.Description) }
+            return new KnowledgeAnswer("\n".Join(lines))
+        }
+
+        // The sample of a name (its folder, its title, or a part of either).
+        static SampleInfo Find(List<SampleInfo> samples, string name) {
+            string want = name.ToLower()
+            foreach (s in samples) { if (s.Name().ToLower() == want) { return s } }
+            foreach (s in samples) { if (s.Title.ToLower() == want) { return s } }
+            if (want.Length > 2) {
+                foreach (s in samples) { if (s.Name().ToLower().IndexOf(want) >= 0 || s.Title.ToLower().IndexOf(want) >= 0) { return s } }
+            }
+            return undefined
+        }
+
+        // The files of a sample (relative, with /), without sample.json and the project file.
+        static List<string> FilesOf(SampleInfo sample) {
+            var list = new List<string>()
+            foreach (f in IO.Directory.GetFiles(sample.Folder, "*", IO.SearchOption.AllDirectories)) {
+                string rel = IO.Path.GetRelativePath(sample.Folder, f).Replace("\\", "/")
+                if (rel.EndsWith("sample.json") || rel.EndsWith(".fireproj")) { continue }
+                list.Add(rel)
+            }
+            list.Sort((string a, string b) => a.CompareTo(b))
+            return list
+        }
+
+        public KnowledgeAnswer Files(string name) {
+            var samples = SampleCatalog.Load(this.Root)
+            var sample = SampleTexts.Find(samples, name)
+            if (sample == undefined) { return new KnowledgeAnswer("There is no sample '" + name + "' (list_samples names them).", true) }
+            return new KnowledgeAnswer(sample.Name() + " (" + sample.Title + "): " + ", ".Join(SampleTexts.FilesOf(sample)))
+        }
+
+        public KnowledgeAnswer Read(string name, string file = "") {
+            var samples = SampleCatalog.Load(this.Root)
+            var sample = SampleTexts.Find(samples, name)
+            if (sample == undefined) { return new KnowledgeAnswer("There is no sample '" + name + "' (list_samples names them).", true) }
+            var files = SampleTexts.FilesOf(sample)
+            if (file == undefined || file.Trim() == "") {
+                file = undefined
+                foreach (o in sample.Open) { if (file == undefined && o.EndsWith(".fire")) { file = o } }
+                foreach (f in files) { if (file == undefined && f.EndsWith(".fire")) { file = f } }
+                if (file == undefined) { return new KnowledgeAnswer("The sample " + sample.Name() + " has no fire file. Its files: " + ", ".Join(files), true) }
+            }
+            string full = IO.Path.GetFullPath(IO.Path.Combine(sample.Folder, file))
+            string root = IO.Path.GetFullPath(sample.Folder)
+            if (!full.ToLower().StartsWith(root.ToLower()) || !IO.File.Exists(full)) {
+                return new KnowledgeAnswer("The sample " + sample.Name() + " has no file '" + file + "'. Its files: " + ", ".Join(files), true)
+            }
+            return new KnowledgeAnswer(DocIndex.Cap(IO.File.ReadAllText(full), "\n... (the file goes on)"))
+        }
+    }
+}
