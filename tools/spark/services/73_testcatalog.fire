@@ -10,12 +10,78 @@ namespace Spark.Services {
         public string Title = ""
         public string Description = ""
         public defined int Line = 0
+        /// The method takes parameters: a run has a case per set of `[Parameters]` (CaseOf tells them).
+        public bool Parameters = false
         construct() { }
 
         /// "Class.Method": what forge test --filter takes and what its results carry.
         public string Key { get { return this.Class + "." + this.Method } }
         /// What the explorer shows: the title when the test has one, else the method.
         public string Name { get { return this.Title != "" ? this.Title : this.Method } }
+
+        /// The text of a case of a test from the name of a result ("Class.title(1, 2)" -> "title(1, 2)"); "" when the result is the test itself, not one of its sets.
+        public static string CaseOf(string resultName, string cls, string title) {
+            var t = resultName.StartsWith(cls + ".") ? resultName.Substring(cls.Length + 1) : resultName
+            if (t != title && t.StartsWith(title + "(") && t.EndsWith(")")) { return t }
+            return ""
+        }
+    }
+
+    /// <summary>One frame of the call stack of a failed test, as forge test puts it under the message: `   at Store.Find (main.fire:16)` - the function, the place as
+    /// written (`main.fire:16`, `prelude`), its file and line (""/0: no line, e.g. the prelude).</summary>
+    class TestFrame {
+        public string Function = ""
+        public string Where = ""
+        public string File = ""
+        public defined int Line = 0
+        construct() { }
+
+        /// The frames of a message (the lines `at <function> (<where>)`), in order; the other lines are not frames.
+        public static List<TestFrame> Of(string message) {
+            var list = new List<TestFrame>(Owns.Values)
+            foreach (raw in message.Split("\n")) {
+                var f = TestFrame.Parse(raw.TrimEnd())
+                if (f != undefined) { list.Add(take f) }
+            }
+            return list
+        }
+
+        /// One line: a frame, or undefined.
+        public static TestFrame Parse(string line) {
+            var t = line.TrimStart()
+            if (t.Length == line.Length || !t.StartsWith("at ") || !t.EndsWith(")")) { return undefined }
+            var open = t.LastIndexOf(" (")
+            if (open < 3) { return undefined }
+            var f = new TestFrame()
+            f.Function = t.Substring(3, open - 3)
+            f.Where = t.Substring(open + 2, t.Length - open - 3)
+            var colon = f.Where.LastIndexOf(":")
+            if (colon > 0 && colon + 1 < f.Where.Length) {
+                var digits = f.Where.Substring(colon + 1)
+                var ok = true
+                for (var i = 0; i < digits.Length; i = i + 1) { if (!digits[i].IsDigit()) { ok = false } }
+                if (ok) {
+                    f.File = f.Where.Substring(0, colon)
+                    f.Line = digits.ToInt()
+                }
+            }
+            return f
+        }
+
+        /// The file of a frame as a full path: as it is when it is one, else next to `near` (the file of the test), else the first of `files` with that name ("": not found).
+        public static string Resolve(string file, string near, List<string> files) {
+            if (file == "") { return "" }
+            if (IO.Path.IsPathRooted(file) && IO.File.Exists(file)) { return file }
+            if (near != undefined && near != "") {
+                var beside = IO.Path.Combine(IO.Path.GetDirectoryName(near), file)
+                if (IO.File.Exists(beside)) { return IO.Path.GetFullPath(beside) }
+            }
+            var name = IO.Path.GetFileName(file.Replace("\\", "/"))
+            if (files != undefined) {
+                foreach (f in files) { if (IO.Path.GetFileName(f) == name && IO.File.Exists(f)) { return f } }
+            }
+            return ""
+        }
     }
 
     /// <summary>The tests of a solution as `forge serve` finds them in the sources (the request `tests`), by project, class and method - the tree of the Test Explorer
@@ -51,6 +117,7 @@ namespace Spark.Services {
             c.Title = t.Title
             c.Description = t.Description
             c.Line = t.Line
+            c.Parameters = t.Parameters
             this.Tests.Add(c)
         }
 
@@ -68,9 +135,21 @@ namespace Spark.Services {
             return list
         }
 
-        /// The first test with that key ("Class.Method"), undefined: none.
-        public CatalogTest Find(string key) {
-            foreach (t in this.Tests) { if (t.Key == key) { return t } }
+        /// The first test with that key ("Class.Method"; `projectPath`: of that project only), undefined: none.
+        public CatalogTest Find(string key, string projectPath = undefined) {
+            foreach (t in this.Tests) { if (t.Key == key && (projectPath == undefined || t.ProjectPath == projectPath)) { return t } }
+            return undefined
+        }
+
+        /// The project of a file that holds tests ("": a file of no project), undefined: no test of the catalog is in that file.
+        public string ProjectOfFile(string file) {
+            foreach (t in this.Tests) { if (t.File == file) { return t.ProjectPath } }
+            return undefined
+        }
+
+        /// The project path of a project name (the title of a run of forge test), undefined: no project of the catalog has that name.
+        public string ProjectNamed(string name) {
+            foreach (t in this.Tests) { if (t.Project != "" && t.Project == name) { return t.ProjectPath } }
             return undefined
         }
 
@@ -88,6 +167,8 @@ namespace Spark.Services {
 
     /// <summary>Fills a TestCatalog from the plan of a solution: for each test file of each project the request `tests` of forge serve (no document needs to be open), answered
     /// through the pump of the client; a file that forge does not answer (it does not run, an error) is read by TestScan. `OnChanged` runs when everything asked is in.
+    /// `TextOf` (a file -> its text in the editor, undefined: the saved file) gives the text of a document that is open and not saved: forge serve and the scan read that
+    /// text (the overlay), not the file.
     ///
     ///     var d = new Spark.Services.TestDiscovery(serve)
     ///     d.OnChanged = func () on this => { this.TestsFound(d.Catalog) }
@@ -98,6 +179,8 @@ namespace Spark.Services {
         public TestCatalog Catalog
         /// Called when the last answer of a Discover or DiscoverFile came.
         public lambda OnChanged
+        /// The text of an open, unsaved document (undefined: read the file).
+        public string lambda<string> TextOf
         defined int generation = 0
         defined int pending = 0
         /// How many Discover calls completed (a test waits for it).
@@ -142,11 +225,19 @@ namespace Spark.Services {
             this.Finish()
         }
 
+        /// The text of the editor for a file (undefined: none, the file is read).
+        string Overlay(string file) {
+            if (this.TextOf == undefined) { return undefined }
+            string text = this.TextOf(file)
+            return text
+        }
+
         undefined Ask(string projectPath, string project, string file) {
+            var text = this.Overlay(file)
             if (this.serve != undefined && this.serve.IsRunning) {
                 this.pending = this.pending + 1
                 var g = this.generation
-                this.serve.Tests(file, func (TestList r) on this => { this.Answered(g, projectPath, project, file, r) })
+                this.serve.Tests(file, func (TestList r) on this => { this.Answered(g, projectPath, project, file, r) }, text)
                 return
             }
             this.Scan(projectPath, project, file)
@@ -166,9 +257,11 @@ namespace Spark.Services {
         }
 
         undefined Scan(string projectPath, string project, string file) {
-            if (!IO.File.Exists(file)) { return }
-            var text = ""
-            try { text = IO.File.ReadAllText(file) } catch (Exception e) { return }
+            var text = this.Overlay(file)
+            if (text == undefined) {
+                if (!IO.File.Exists(file)) { return }
+                try { text = IO.File.ReadAllText(file) } catch (Exception e) { return }
+            }
             if (text.IndexOf("[Test") < 0) { return }
             this.Scanned = this.Scanned + 1
             foreach (t in TestScan.TestsOf(text)) { this.Catalog.Add(projectPath, project, file, t) }

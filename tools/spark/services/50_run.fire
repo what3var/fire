@@ -700,10 +700,17 @@ namespace Spark.Services {
             this.Errors = new List<string>()
         }
 
-        /// The case of a class and method (undefined: none).
+        /// The case of a class and method (undefined: none; a test with [Parameters] and a class in several projects: the first case).
         public TestCase Find(string cls, string method) {
             foreach (c in this.Cases) { if (c.Class == cls && c.Method == method) { return c } }
             return undefined
+        }
+
+        /// The last case of a run (its title), class, method and name (undefined: none).
+        public TestCase Case(string run, string cls, string method, string name) {
+            TestCase found = undefined
+            foreach (c in this.Cases) { if (c.Run == run && c.Class == cls && c.Method == method && c.Name == name) { found = c } }
+            return found
         }
     }
 
@@ -798,7 +805,9 @@ namespace Spark.Services {
             if (type == "start" || type == "result") {
                 var cls = J.Str(o, "class", "")
                 var method = J.Str(o, "method", "")
-                var c = r.Find(cls, method)
+                // (a case per start: a test with [Parameters] starts once per set under one class and method, a solution runs a class of each project - the result
+                // belongs to the last case of that run, class, method and name)
+                var c = type == "start" ? undefined : r.Case(J.Str(o, "run", ""), cls, method, J.Str(o, "name", ""))
                 if (c == undefined) {
                     var made = new TestCase()
                     made.Run = J.Str(o, "run", "")
