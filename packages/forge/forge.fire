@@ -67,8 +67,8 @@ namespace Forge {
 
     class Compiler {
         // libforge can be used (else LoadError says why)
-        static bool Available() { return __ForgeAvailable() }
-        static string LoadError() { return __ForgeLoadError() }
+        public static bool Available() { return __ForgeAvailable() }
+        public static string LoadError() { return __ForgeLoadError() }
 
         // Translates `source` as the text of a file named `name` (its folder for #include and resources: the working folder, or the folder in the name).
         public static Forge.Compilation CompileSource(string source, string name = "script.fire", Forge.Mode mode = Forge.Mode.Default) {

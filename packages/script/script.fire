@@ -67,15 +67,15 @@ namespace Scripting {
         }
 
         // libfirevm can be used (else LoadError says why)
-        static bool Available() { return __ScriptAvailable() }
-        static string LoadError() { return __ScriptLoadError() }
+        public static bool Available() { return __ScriptAvailable() }
+        public static string LoadError() { return __ScriptLoadError() }
 
         // A script from its text (translated now; a CompileException with the diagnostics when it has errors).
         public static Scripting.Script FromSource(string source, string name = "script.fire", Forge.Mode mode = Forge.Mode.Default) {
             return Scripting.Script.Of(Forge.Compiler.CompileSource(source, name, mode))
         }
         // A script from a file or a project.
-        static Scripting.Script FromFile(string path, Forge.Mode mode = Forge.Mode.Default) {
+        public static Scripting.Script FromFile(string path, Forge.Mode mode = Forge.Mode.Default) {
             return Scripting.Script.Of(Forge.Compiler.CompileFile(path, mode))
         }
         static Scripting.Script Of(Forge.Compilation compilation) {

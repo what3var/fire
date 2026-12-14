@@ -1,5 +1,6 @@
 // The tests of forge: `forge test packages/forge/forge.fireproj` (in the VM) and `--engine native`. The compiler runs in this process (libforge).
 #import "testing"
+#import "filesystem"
 
 class ForgeTests {
     [Test "A source translates to a program file"]
@@ -64,5 +65,19 @@ class ForgeTests {
         var again = Forge.Compiler.Run(["no-such-command", "x"])
         Testing.Assert.AreEqual(2, again.ExitCode)
         Testing.Assert.Contains("Unknown command", again.Errors)
+    }
+
+    [Test "Available says whether libforge can be used (else LoadError says why); a file translates like a source"]
+    undefined AvailableAndFile() {
+        Testing.Assert.IsTrue(Forge.Compiler.Available(), Forge.Compiler.LoadError())
+        Testing.Assert.IsTrue(Forge.Compiler.LoadError() != undefined)
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "fire-forge-tests-file")
+        if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+        var path = IO.Path.Combine(dir, "hello-file.fire")
+        IO.File.WriteAllText(path, "print(\"hello\")\n")
+        var c = Forge.Compiler.CompileFile(path)
+        Testing.Assert.IsTrue(c.Succeeded, c.Report())
+        Testing.Assert.IsTrue(c.Program.Length > 1000)
+        IO.File.Delete(path)
     }
 }

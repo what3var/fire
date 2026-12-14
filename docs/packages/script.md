@@ -20,6 +20,8 @@ classes, no objects of the host; what crosses is text and bytes.
 | Call or type | What it is |
 | --- | --- |
 | `Scripting.Script.FromSource(source, name = "script.fire", mode = Forge.Mode.Default)` | translates the text as the file `name` (its folder decides `#include` and resources); throws `Scripting.CompileException` when it has errors |
+| `Scripting.Script.FromFile(path, mode = Forge.Mode.Default)` | the same for a `.fire` file or a project (`.fireproj`, `.firesln`: the project to run); a relative path is the host's working folder; the same `Scripting.CompileException` |
+| `Scripting.Script.Available()`, `Scripting.Script.LoadError()` | whether **libfirevm** can be loaded (else `LoadError()` says why - the text of the `Scripting.ScriptHostException` that a run would throw; empty when it can) |
 | `script.Run(args)` | runs the script to its end with `args` (a `string[]`; none: empty) as `Environment.Args`; throws `Scripting.ScriptException` when the script ends with an exception nothing caught, or with an error of the runtime |
 | `script.Execute(args)` | the same, but nothing is thrown for what the script did - the result says how it ended (the host goes on) |
 | `Scripting.ScriptResult` | `Status`, `ExitCode`, `Output` and `Errors` (what the script wrote to its standard and its error output), `ExceptionType`, `ExceptionMessage`, `StackTrace` (of an exception nothing caught), `Succeeded()` |
@@ -46,6 +48,22 @@ print(t.Status + " " + t.ExitCode + " " + t.Output.Trim())      // Terminated 7 
 
 A script that does not translate is the same kind of data: the first error of a script with an unknown import reads `'nothing' is not a known extension (installed packages: ...)`, with the
 code (`E2000` here, `E4022` for an unknown name), line and message in `e.Compilation.Errors[i]`.
+
+A script in a file, and a host that asks first whether it can run scripts at all (`hello_script.fire` is `print("hello " + Environment.Args[0])` and `terminate(3)`):
+
+```fire
+#import "script"
+
+if (!Scripting.Script.Available()) {
+    print("no scripts here: " + Scripting.Script.LoadError())
+    terminate(1)
+}
+var script = Scripting.Script.FromFile("hello_script.fire")
+var result = script.Execute(["world"])
+print(result.Status + " " + result.ExitCode + " " + result.Output.Trim())      // Terminated 3 hello world
+```
+
+`Available()` loads libfirevm on its first call (the first run would do it anyway) and translates nothing, so it says nothing about the compiler - that is `Forge.Compiler.Available()` ([forge](forge.md)). `LoadError()` is the empty text when the library can be used.
 
 ## What a script can import
 
@@ -81,7 +99,7 @@ the same program works in the VM and in a native build, and a script never share
 
 ## What was checked, and what was not
 
-Run for this page, with the forge of this repository on Linux x64 (`packages/script/testing`, and the programs above as a host in the VM): the six tests of `script` pass (`forge test packages/script/script.fireproj`,
+Run for this page, with the forge of this repository on Linux x64 (`packages/script/testing`, and the programs above as a host in the VM): the seven tests of `script` pass (`forge test packages/script/script.fireproj`,
 with `FIRE_TABLES` and `FIRE_NATIVE_ROOT` set as above - without them the embedded compiler says `cannot read the prelude './prelude.fire'`, because the library lives in the store, not next to forge), `Run`
 and `Execute` with arguments, an exception, `terminate(7)`, a runtime error (`Array index 5 out of range`), a script with a syntax or import error, and scripts that import a package from a project
 (`Shapes`) and one with a C native (`Calc`). The C host program of EMBED.md and the claims about threads, `exit`, shared state and the sizes are that document's.
@@ -92,6 +110,3 @@ The same host program built **native** (`forge build host.fire --engine native -
 
 Not checked: Windows and macOS (EMBED.md lists them as unchecked: the capture of the script's output uses `fopencookie` on Linux), a packed VM program that imports `script` (EMBED.md says it carries
 libfirevm), the time of the first libfirevm build.
-
-`Scripting.Script` also has `FromFile(path, mode)` and `Available()`/`LoadError()` in the source, but they are declared without `public` today and a program cannot call them (error `TC012`
-"is private and cannot be called from here"); so are `Forge.Compiler.Available()` and `LoadError()`. Read the file yourself and pass its text to `FromSource` until that changes.

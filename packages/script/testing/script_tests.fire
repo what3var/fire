@@ -1,6 +1,7 @@
 // The tests of script: `forge test packages/script/script.fireproj` (in the VM) and `--engine native`. The scripts are translated by forge (libforge) and run
 // in this process (libfirevm, a runtime of their own).
 #import "testing"
+#import "filesystem"
 
 class ScriptTests {
     [Test "A program translates and starts a script"]
@@ -80,5 +81,32 @@ class ScriptTests {
     undefined Packages() {
         var r = Scripting.Script.FromSource("#import \"io\"\nIO.Stdio.WriteLine(\"through io\")\n", "io.fire").Run()
         Testing.Assert.AreEqual("through io\n", r.Output.Replace("\r\n", "\n"))
+    }
+
+    [Test "Available says whether libfirevm can be used (else LoadError says why); with it a script from a file runs"]
+    undefined FromFileAndAvailable() {
+        var available = Scripting.Script.Available()
+        if (!available) {
+            Testing.Assert.IsTrue(Scripting.Script.LoadError() != "", "LoadError of an unavailable libfirevm")
+            return
+        }
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "fire-script-tests-fromfile")
+        if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+        var path = IO.Path.Combine(dir, "from-file.fire")
+        IO.File.WriteAllText(path, "print(\"from a file \" + Environment.Args.Length)\n")
+        var r = Scripting.Script.FromFile(path).Run(["a", "b"])
+        Testing.Assert.AreEqual(Scripting.Status.Ended, r.Status)
+        Testing.Assert.AreEqual("from a file 2\n", r.Output.Replace("\r\n", "\n"))
+        // a file with an error: the diagnostics name it
+        var bad = IO.Path.Combine(dir, "bad.fire")
+        IO.File.WriteAllText(bad, "print(nothing)\n")
+        var caught = false
+        try { Scripting.Script.FromFile(bad) } catch (Scripting.CompileException e) {
+            caught = true
+            Testing.Assert.AreEqual("E4022", e.Compilation.Errors[0].Code)
+        }
+        Testing.Assert.IsTrue(caught, "a CompileException")
+        IO.File.Delete(path)
+        IO.File.Delete(bad)
     }
 }
