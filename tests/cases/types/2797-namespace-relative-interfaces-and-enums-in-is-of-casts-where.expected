@@ -9,5 +9,5 @@ undefined undefined
 Geo.C Colors.Brush
 True y True
 side string ib paint
-deep Variable 's' is a Geo.Side, not Int.
+deep Variable 's' is of type Geo.Side, not Int.
 deep Right

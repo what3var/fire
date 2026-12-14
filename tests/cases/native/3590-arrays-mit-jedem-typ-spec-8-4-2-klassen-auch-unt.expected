@@ -1,19 +1,19 @@
-E1 An element of an array of Dog must be a Dog (or undefined), not Cat.
-E2 An element of an array of Dog must be a Dog (or undefined), not String.
+E1 An element of an array of Dog must be of type Dog (or undefined), not Cat.
+E2 An element of an array of Dog must be of type Dog (or undefined), not String.
 Rex undefined 3 1
 b
-E3 An element of an array of IShape must be an IShape (or undefined), not Dog.
+E3 An element of an array of IShape must be of type IShape (or undefined), not Dog.
 4
 []2
 E5 An element of a defined array of string cannot be undefined.
-E6 An element of an array of Color must be a Color (or undefined), not Int.
+E6 An element of an array of Color must be of type Color (or undefined), not Int.
 Red Red
-E7 An element of an array of Pt must be a Pt (or undefined), not Dog.
+E7 An element of an array of Pt must be of type Pt (or undefined), not Dog.
 3
 E8 An element of a defined array of Dog cannot be undefined.
 f2
 []3 Red
-E9 An element of an array of Dog must be a Dog (or undefined), not Cat.
+E9 An element of an array of Dog must be of type Dog (or undefined), not Cat.
 []
 E10 An array of Dog cannot be stored where an array of Cat is declared.
-E11 An element of an array of Dog must be a Dog (or undefined), not Cat.
+E11 An element of an array of Dog must be of type Dog (or undefined), not Cat.

@@ -3,4 +3,4 @@ Star
 Circle
 True False
 lambda Square
-Parameter 's' is a Shapes.Shape, not Int.
+Parameter 's' is of type Shapes.Shape, not Int.

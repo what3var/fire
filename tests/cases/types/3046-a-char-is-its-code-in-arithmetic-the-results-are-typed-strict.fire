@@ -1,0 +1,26 @@
+#strict
+// A char in arithmetic, the order and the bit operators is its code, an int (SPEC 1.1; DECISIONS Nachtrag 14.12.2026 (4)): `c + 1`, `c * i`, `c - 'a'`
+// are ints, with a float a float, with a word a word; `c < 100` compares the code, `c == 97` too (like `1 == 1.0`). A bool is a number with 'b!int'
+// (true is 1). `+` with a string joins texts. Strict mode: every result has its type, no cast is needed.
+char c = 'a'
+int i = 2
+word w = 5!word
+int a = c + 1
+int b = c * i
+int d = c - 'a'
+float g = c * 1.5
+word x = w + c
+int m = c & 0x1F
+int s = c << 1
+int p = c ^ 2
+bool lt = c < 100
+bool eq = c == 97
+int k = true!int * -1
+int n = 10
+n += c
+n -= 'b'
+char next = (c + 1)!char
+string t = "n" + c + i + " " + (c + i) + " " + c + 'b'
+print(a + " " + b + " " + d + " " + g + " " + x + " " + m + " " + s + " " + p)
+print(lt + " " + eq + " " + k + " " + n + " " + next + " " + t)
+//# name: types: a char is its code in arithmetic, the results are typed (strict mode)

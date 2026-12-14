@@ -1,0 +1,33 @@
+// The built-in operators (SPEC 1.1; DECISIONS Nachtrag 14.12.2026 (4)), VM and native alike: a char is its code in arithmetic, the order and the bit
+// operators (an int: `c + 1` is 98; with a float a float, with a word a word), `c == 97` compares the code; `b!int` is 1 for true. What the type
+// checker rejects where the types are known is still the ArgumentException where the values decide (`any`): a string in arithmetic, a bool, a
+// float in a bit operator, an array. A declaration with a class says "is of type One" (no article).
+class One { public int n }
+class Holder { public One o }
+char c = 'a'
+var plus = c + 1
+var times = c * 2
+var mixed = c * 1.5
+var word = 5!word + c
+print(plus + " " + times + " " + mixed + " " + word + " " + (c - 'a') + " " + (c & 0x1F) + " " + (c << 1) + " " + (c ^ 2) + " " + (c < 100) + " " + (c == 97))
+print((true!int * -1) + " " + (false!int + 1) + " " + ('a' + 1)!char + " " + ("x" + c + 1))
+any ac = 'b'
+any ai = 1
+any af = 1.5
+any s = "x"
+any yes = true
+any arr = [1, 2]
+any obj = new One()
+any two = 2
+any holder = new Holder()
+print((ac + ai) + " " + (ac == 98) + " " + (ac < ai) + " " + (ac * af) + " " + (ai + s) + " " + (s + ac))
+try { print(s - ai) } catch (ArgumentException e) { print("-: " + e.Message) }
+try { print(s < ai) } catch (ArgumentException e) { print("<: " + e.Message) }
+try { print(yes * -1) } catch (ArgumentException e) { print("*: " + e.Message) }
+try { print(yes & yes) } catch (ArgumentException e) { print("&: " + e.Message) }
+try { print(af & ac) } catch (ArgumentException e) { print("& float: " + e.Message) }
+try { print(arr + ai) } catch (ArgumentException e) { print("array: " + e.Message) }
+try { holder.o = two } catch (ArgumentException e) { print("o: " + e.Message) }
+holder.o = obj
+print(holder.o is of One)
+//# name: native: built-in operators - a char is its code, b!int, and the run-time errors through any (VM and native alike)

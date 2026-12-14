@@ -14,18 +14,18 @@ a1 An array of int is declared here, not String.
 a2 An array of int is declared here, not String.
 1
 1
-p1 An element of an array of Point must be a Point (or undefined), not Rock.
-p2 An element of an array of Point must be a Point (or undefined), not Rock.
+p1 An element of an array of Point must be of type Point (or undefined), not Rock.
+p2 An element of an array of Point must be of type Point (or undefined), not Rock.
 3
 3
 each An element of an array of int must be an int (or undefined), not String.
 each An element of an array of int must be an int (or undefined), not String.
 0
 0
-l1 Parameter 'l' is a List<int>, not List<string>.
-l2 Parameter 'l' is a List<int>, not List<string>.
-l1 Parameter 'l' is a List, not String.
-l2 Parameter 'l' is a List, not String.
+l1 Parameter 'l' is of type List<int>, not List<string>.
+l2 Parameter 'l' is of type List<int>, not List<string>.
+l1 Parameter 'l' is of type List, not String.
+l2 Parameter 'l' is of type List, not String.
 4464
 4464
 3
@@ -42,13 +42,13 @@ m2 An element of an array of int must be an int (or undefined), not String.
 112
 0.333251953125
 0.333251953125
-f Parameter 'x' is a T (int), not String.
-fTyped Parameter 'x' is a T (int), not String.
+f Parameter 'x' is of type T (int), not String.
+fTyped Parameter 'x' is of type T (int), not String.
 f 4
-h Parameter 'v' is a T (int), not String.
-hTyped Parameter 'v' is a T (int), not String.
-k Parameter 'v' is a T (int), not Float.
-kTyped Parameter 'v' is a T (int), not Float.
+h Parameter 'v' is of type T (int), not String.
+hTyped Parameter 'v' is of type T (int), not String.
+k Parameter 'v' is of type T (int), not Float.
+kTyped Parameter 'v' is of type T (int), not Float.
 apply Parameter 'n' is an int, not Float.
 apply Parameter 'n' is an int, not Float.
 x2 x2
