@@ -393,6 +393,8 @@ namespace Spark.Services {
         public bool NoRead = false
         /// when it was read last (GPIO: throttled)
         public defined int ReadAt = 0
+        /// spark connected it (the panel, the terminal, a program through the device host): a real device is read only then
+        public bool Opened = false
 
         construct(defined int handle, string identifier, string driver, Device device) {
             this.Handle = handle
@@ -408,6 +410,18 @@ namespace Spark.Services {
 
         public string Name { get { return this.Device.Name } }
         public bool Connected { get { return this.Device.Connected() } }
+
+        /// Whether the device list gives it a second line with its state: a simulated device always, a real one while spark has it connected.
+        public bool ShowsState {
+            get {
+                if (this.Simulated) { return true }
+                if (!this.Opened) { return false }
+                try { return this.Device.Connected() } catch (Exception e) { return false }
+            }
+        }
+
+        /// Whether Pump reads it: a simulated device, a real one only while spark has it connected (no polling of hardware that is not connected).
+        public bool Polled { get { return this.Simulated || this.Opened } }
 
         /// The pins of a GPIO port: IPinDevice.Pins(), else 0..Lines-1 (Gpio.Port), else 0..31.
         public List<int> Pins() {
@@ -476,7 +490,13 @@ namespace Spark.Services {
         List<DeviceSlot> slots
         defined int counter = 1
         string defaultId = ""
+        // the default device of the open project (undefined: it has none - the global one counts) and whether it is ignored this time
+        string projectDefault = undefined
+        bool projectIgnored = false
         bool loopback = false
+        // the device drivers of the installed packages (Reload Package Drivers): the agent and the names of its drivers in this service
+        PackageDriverAgent agent = undefined
+        List<string> agentDrivers
         List<int> subscriberIds
         List<lambda<PacketRecord>> subscribers
         defined int nextSubscriber = 1
@@ -488,12 +508,21 @@ namespace Spark.Services {
         public defined int GpioEvery = 100
         /// the packets captured so far (the tests)
         public defined int Captured = 0
+        /// the package drivers: "" not loaded, "loading", "ready", "none" (no package has drivers), "failed" (PackageDriverProblem says why)
+        public string PackageDriverState = ""
+        /// why the package drivers did not load ("" none)
+        public string PackageDriverProblem = ""
+        /// the package drivers are loaded (or failed, or there are none): PackageDriverState says which
+        public lambda OnPackageDrivers
+        /// a line of the driver agent that is not part of its protocol (a print of a driver)
+        public lambda<string> OnDriverMessage
 
         construct() {
             this.drivers = new List<Driver>(Owns.Values)
             this.slots = new List<DeviceSlot>(Owns.Values)
             this.subscriberIds = new List<int>()
             this.subscribers = new List<lambda<PacketRecord>>(Owns.Values)
+            this.agentDrivers = new List<string>()
         }
 
         /// A service with the serial ports of this machine (SerialDriver of the package devices).
@@ -513,6 +542,24 @@ namespace Spark.Services {
             this.counter = this.counter + 1
             this.drivers.Add(take driver)
             return true
+        }
+
+        /// The drivers whose devices a program has without the device host too (the serial ports, and the loopback device through FIRE_DEVICES): the device
+        /// host passes on only theirs, so that a program finds the same devices with the host and without it (docs/devices/README.md "The host").
+        public static bool ProgramDriver(string name) { return name == "serial" || name == "loopback" }
+
+        /// The devices the device host passes on to a program (ProgramDriver).
+        public List<DeviceSlot> ProgramSlots() {
+            var list = new List<DeviceSlot>()
+            foreach (s in this.slots) { if (DeviceService.ProgramDriver(s.DriverName)) { list.Add(s) } }
+            return list
+        }
+
+        /// FIRE_DEVICES for a program without the device host (a native one): the drivers of ProgramDriver in the order of this service ("serial,loopback").
+        public string ProgramDrivers() {
+            var names = new List<string>()
+            foreach (d in this.drivers) { if (DeviceService.ProgramDriver(d.Name())) { names.Add(d.Name()) } }
+            return ",".Join(names)
         }
 
         /// The names of the drivers.
@@ -643,6 +690,7 @@ namespace Spark.Services {
             var ok = false
             var why = ""
             try { ok = s.Device.Connected() || s.Device.Connect() } catch (Exception e) { why = e.Message }
+            if (ok) { s.Opened = true }
             this.Changed()
             if (ok) { return "" }
             return why != "" ? why : "Connection to '" + identifier + "' failed"
@@ -653,6 +701,7 @@ namespace Spark.Services {
             var s = this.Find(identifier)
             if (s == undefined) { return }
             try { s.Device.Disconnect() } catch (Exception e) { }
+            s.Opened = false
             this.Changed()
         }
 
@@ -666,12 +715,13 @@ namespace Spark.Services {
             return a
         }
 
-        /// Writes the bytes to the device (it must be connected); the packet trace sees them. false: not sent.
+        /// Writes the bytes (or the int of a GPIO port) to the device (it must be connected); the packet trace sees the bytes. false: not sent.
         public bool Write(DeviceSlot s, any data) {
             if (s == undefined || data == undefined || !s.Connected) { return false }
             var ok = false
             try { ok = s.Device.Write(data) } catch (Exception e) { ok = false }
-            if (ok && data.length > 0) { this.Capture(s, true, data) }
+            // (a GPIO port takes its levels as an int: no packet)
+            if (ok && !(data is of int) && data.length > 0) { this.Capture(s, true, data) }
             return ok
         }
 
@@ -693,9 +743,10 @@ namespace Spark.Services {
 
         // ---- the default device ----
 
-        /// The identifier of the default device ("" none): `Device.Default` of the programs spark runs.
+        /// The identifier of the default device that counts ("" none): `Device.Default` of the programs spark runs - the open project's when it has one
+        /// (and it is not ignored this time), else the global one. Setting it sets the global one (`devices.default` of spark's settings).
         public string DefaultIdentifier {
-            get { return this.defaultId }
+            get { return this.ProjectOverrides ? this.projectDefault : this.defaultId }
             set {
                 var v = value == undefined ? "" : value
                 if (v == this.defaultId) { return }
@@ -705,11 +756,46 @@ namespace Spark.Services {
             }
         }
 
+        /// The global default device (spark's settings, for the user) - "" none.
+        public string GlobalDefault { get { return this.defaultId } }
+
+        /// The default device of the open project (undefined: the project has none); setting it changes only the service - the owner keeps it with the project.
+        public string ProjectDefault {
+            get { return this.projectDefault }
+            set {
+                this.projectDefault = value
+                this.Changed()
+            }
+        }
+
+        /// The project's default device is ignored this time (Ignorieren: until the project is opened again) - the global one counts.
+        public bool ProjectIgnored {
+            get { return this.projectIgnored }
+            set {
+                this.projectIgnored = value
+                this.Changed()
+            }
+        }
+
+        /// Whether the project's default device counts now (it has one and it is not ignored).
+        public bool ProjectOverrides { get { return this.projectDefault != undefined && !this.projectIgnored } }
+
+        /// Where the default device that counts comes from: "project" or "global".
+        public string DefaultSource { get { return this.ProjectOverrides ? "project" : "global" } }
+
+        /// A project was opened (or closed: undefined): its default device (undefined: none), not ignored.
+        public undefined OpenProject(string projectDefault) {
+            this.projectDefault = projectDefault
+            this.projectIgnored = false
+            this.Changed()
+        }
+
         /// The handle of the default device (-1: none chosen, or not found).
         public defined int DefaultHandle {
             get {
-                if (this.defaultId == "") { return -1 }
-                var s = this.Find(this.defaultId)
+                var id = this.DefaultIdentifier
+                if (id == "") { return -1 }
+                var s = this.Find(id)
                 return s == undefined ? -1 : s.Handle
             }
         }
@@ -782,10 +868,96 @@ namespace Spark.Services {
             var n = this.slots.Count
             for (var i = 0; i < n && i < this.slots.Count; i = i + 1) {
                 var s = this.slots[i]
-                if (s.Gpio && !s.Simulated) { continue }
+                if (!s.Polled) { continue }
                 if (this.Collect(s)) { busy = true }
             }
+            if (this.agent != undefined) {
+                if (this.agent.Pump()) { busy = true }
+                if (this.PackageDriverState == "loading" && !this.agent.IsBusy) {
+                    this.AgentDone()
+                    busy = true
+                }
+            }
             return busy
+        }
+
+        // ---- the device drivers of the installed packages (PackageDriverAgent) ----
+
+        /// Loads these drivers in a driver agent - the ones loaded before go first, with their devices. The agent
+        /// is built and started in the background (Pump); then its drivers and their devices are here and OnPackageDrivers says so. `forge`: undefined
+        /// Tools.Forge().
+        public undefined LoadPackageDrivers(List<PackageDriver> drivers, string forge = undefined) {
+            this.StopPackageDrivers()
+            this.PackageDriverProblem = ""
+            if (drivers.Count == 0) {
+                this.PackageDriverState = "none"
+                this.Changed()
+                this.DriversDone()
+                return
+            }
+            this.agent = new PackageDriverAgent()
+            this.agent.ForgePath = forge
+            this.agent.OnMessage = func (string line) on this => { this.DriverMessage(line) }
+            this.PackageDriverState = "loading"
+            this.agent.Start(drivers)
+            this.Changed()
+        }
+
+        undefined DriverMessage(string line) {
+            var f = Handler.Live(this.OnDriverMessage)
+            if (f != undefined) { f(line) }
+        }
+
+        // The agent is ready or failed: its drivers come in (one per name; a name that is here already - the serial ports - is left out), their devices are
+        // looked for.
+        undefined AgentDone() {
+            var a = this.agent
+            if (!a.IsReady) {
+                this.PackageDriverState = "failed"
+                this.PackageDriverProblem = a.Failure
+                this.Changed()
+                this.DriversDone()
+                return
+            }
+            foreach (name in a.DriverNames()) {
+                if (this.AddDriver(new AgentDriver(a, name))) { this.agentDrivers.Add(name) }
+            }
+            this.PackageDriverState = "ready"
+            this.Refresh(true)
+            this.DriversDone()
+        }
+
+        undefined DriversDone() {
+            var f = Handler.Live(this.OnPackageDrivers)
+            if (f != undefined) { f() }
+        }
+
+        /// The agent (undefined: none loaded) - its drivers, its errors.
+        public PackageDriverAgent Agent { get { return this.agent } }
+
+        /// The names of the drivers of the packages in this service.
+        public List<string> PackageDriverNames() {
+            var list = new List<string>()
+            foreach (n in this.agentDrivers) { list.Add(n) }
+            return list
+        }
+
+        /// Why drivers of the packages could not be made, one line each.
+        public List<string> PackageDriverErrors() {
+            var list = new List<string>()
+            if (this.agent != undefined) { foreach (e in this.agent.Errors) { list.Add(e) } }
+            return list
+        }
+
+        /// Ends the drivers of the packages: their devices go (disconnected first), the agent ends.
+        public undefined StopPackageDrivers() {
+            foreach (name in this.agentDrivers) { this.RemoveDriver(name) }
+            this.agentDrivers.Clear()
+            if (this.agent != undefined) {
+                this.agent.Stop()
+                this.agent = undefined
+            }
+            this.PackageDriverState = ""
         }
 
         /// Disconnects every device (the end of spark).
@@ -793,6 +965,7 @@ namespace Spark.Services {
             foreach (s in this.slots) {
                 try { s.Device.Disconnect() } catch (Exception e) { }
             }
+            this.StopPackageDrivers()
         }
     }
 }

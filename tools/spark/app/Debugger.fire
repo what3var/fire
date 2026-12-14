@@ -189,6 +189,8 @@ namespace SparkApp {
                 var host = this.bench.Services.DeviceHostValue()
                 if (host != "") { this.Run.Variables["FIRE_DEVICE_HOST"] = host }
             }
+            // (without the host - a native program - the same devices and default device through FIRE_DEVICES and FIRE_DEFAULT_DEVICE)
+            this.bench.Services.DeviceVariables(this.Run.Variables)
             this.Run.BuildArguments.Clear()
             foreach (a in buildArguments) { this.Run.BuildArguments.Add(a) }
             this.SendAllBreakpoints()

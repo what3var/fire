@@ -61,6 +61,8 @@ namespace SparkApp {
             this.Workspace = file
             this.Problem = ""
             this.bench.Debugger.Restore(file)
+            // (its default device, when it has one of its own - not ignored any more)
+            if (this.bench.Devices != undefined) { this.bench.Devices.WorkspaceOpened(file) }
             this.bench.SetSmallMode(false)
             this.bench.Bar.TargetsNeeded()
             var services = this.bench.Services
@@ -107,6 +109,7 @@ namespace SparkApp {
             this.Keys.Clear()
             this.bench.ClearDiagnostics("project")
             this.Workspace = undefined
+            if (this.bench.Devices != undefined) { this.bench.Devices.WorkspaceOpened(undefined) }
             this.bench.solutionTree.Clear()
             this.bench.solutionHint.Visible = true
             this.bench.Bar.TargetsNeeded()

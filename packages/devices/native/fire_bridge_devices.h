@@ -12,6 +12,9 @@
  *   - the library for the VM: the driver "host" - the devices are those of the host (the device manager of the editor with its drivers, sharing and packet
  *     trace; the callbacks `dev_*` of `fire_host`), the identifiers are the host's. The receive buffer, the handles and the matching of `WaitFor` stay in this
  *     file. Without a host (no FIRE_DEVICE_HOST, native/vm/vm_devhost.c; spark itself) the driver "serial": the serial ports of this machine.
+ *   - both, without a host: the environment variables FIRE_DEVICES and FIRE_DEFAULT_DEVICE, when they are set, come before the defines (a program spark
+ *     runs natively gets spark's drivers and default device this way: "serial,loopback" and the identifier) - the same devices as through the host. Not on
+ *     a target without an environment (FIRE_DEV_NO_ENV).
  *
  * Differences between the two: a native build has no background threads - received data is collected when the program asks (HasData, Read..., the waiting
  * functions, Connect), not while it does something else (the receive buffer of the operating system or of the UART driver holds it meanwhile); the device list
@@ -539,15 +542,29 @@ static void fire_devb_refresh(int fast) {
     }
 }
 
-/* The drivers of FIRE_DEVICES (in this order) and the first device list. */
+/* An environment variable that is set (NULL: not set, or a target without an environment). */
+static const char* fire_devb_env(const char* name) {
+#if defined(FIRE_DEV_NO_ENV)
+    (void)name;
+    return NULL;
+#else
+    return getenv(name);
+#endif
+}
+
+/* The drivers of FIRE_DEVICES (in this order; the environment variable before the define) and the first device list. */
 static void fire_devb_init(void) {
     const char* list = FIRE_DEVICES;
+    const char* env = fire_devb_env("FIRE_DEVICES");
     size_t length, i = 0;
     if (g_devManager.ready) return;
     g_devManager.ready = 1;
 #ifdef FIRE_LIBRARY
-    /* (a program in `fire` without a host - no FIRE_DEVICE_HOST, or spark itself: the serial ports of this machine, as the program built natively has them) */
-    if (fire_devb_host() == NULL) list = "serial";
+    /* (a program in `fire` without a host - no FIRE_DEVICE_HOST, or spark itself: the serial ports of this machine, as the program built natively has them,
+     * or the drivers of the variable FIRE_DEVICES) */
+    if (fire_devb_host() == NULL) list = env != NULL && env[0] ? env : "serial";
+#else
+    if (env != NULL && env[0]) list = env;
 #endif
     length = strlen(list);
     while (i <= length) {
@@ -683,14 +700,17 @@ static Value fire_devices_MgrIsShared(void) {
 #endif
     return Bool(false);
 }
-/* The identifier of the default device into `out` (512 bytes): the host's (the editor), in a native build FIRE_DEFAULT_DEVICE; "" when there is none. */
+/* The identifier of the default device into `out` (512 bytes): the host's (the editor); without a host the environment variable FIRE_DEFAULT_DEVICE when it
+ * is set, else (a native build) the define FIRE_DEFAULT_DEVICE; "" when there is none. */
 static void fire_devb_defaultIdentifier(char* out) {
+    const char* env = fire_devb_env("FIRE_DEFAULT_DEVICE");
 #ifdef FIRE_LIBRARY
     const fire_host* host = fire_devb_host();
     out[0] = 0;
-    if (host) { int32_t handle = host->dev_default(); if (handle >= 0) fire_devb_hostText(host->dev_identifier, handle, out); }
+    if (host) { int32_t handle = host->dev_default(); if (handle >= 0) fire_devb_hostText(host->dev_identifier, handle, out); return; }
+    if (env != NULL) snprintf(out, 512, "%s", env);
 #else
-    snprintf(out, 512, "%s", FIRE_DEFAULT_DEVICE);
+    snprintf(out, 512, "%s", env != NULL ? env : FIRE_DEFAULT_DEVICE);
 #endif
 }
 static Value fire_devices_MgrDefaultHandle(void) {

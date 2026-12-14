@@ -1,5 +1,7 @@
-// The devices of spark (58_devices.fire, 59_devicehost.fire): the packet log, the terminal, the loopback device, the service, and a program in `fire`
-// that uses the devices of the service through FIRE_DEVICE_HOST (the protocol of native/vm/vm_devhost.c).
+// The devices of spark (58_devices.fire, 58_packagedrivers.fire, 59_devicehost.fire): the packet log, the terminal, the loopback device, the service, the
+// default device of a project, the drivers of packages (a driver agent with a library project that has simulated drivers), a real device read only while it
+// is connected, and a program in `fire` that uses the devices of the service through FIRE_DEVICE_HOST (the protocol of native/vm/vm_devhost.c) - and finds
+// the same devices without it, in the VM and as a native program.
 #import "testing"
 #import "devices"
 
@@ -26,6 +28,177 @@ class GappedDriver : Driver {
     construct() : base("gpio") { }
     public override undefined Refresh(bool fastScan = true) {
         if (this.Find("gpiosim") == undefined) { this.Add(new GappedPort(this)) }
+    }
+}
+
+// A device like a serial port (not simulated): an echo; it counts how often it is read.
+class FakeSerialPort : Device {
+    bool open = false
+    List<int> queue
+    public defined int Reads = 0
+    construct(Driver driver) : base(driver, "ttyFAKE0") { this.queue = new List<int>() }
+    public override bool Connected() { return this.open }
+    public override bool Connect() {
+        this.open = true
+        return true
+    }
+    public override undefined Disconnect() { this.open = false }
+    public override defined int Availability() { return 2 }
+    public override bool Write(any data) {
+        if (!this.open) { return false }
+        for (var i = 0; i < data.length; i = i + 1) { this.queue.Add(data[i]!int & 255) }
+        return true
+    }
+    public override any Read() {
+        this.Reads = this.Reads + 1
+        var data = new byte[this.queue.Count]
+        for (var i = 0; i < data.length; i = i + 1) { data[i] = this.queue[i] }
+        this.queue.Clear()
+        return data
+    }
+}
+
+class FakeSerialDriver : Driver {
+    construct() : base("fakeserial") { }
+    public override undefined Refresh(bool fastScan = true) {
+        if (this.Find("ttyFAKE0") == undefined) { this.Add(new FakeSerialPort(this)) }
+    }
+}
+
+// A library project with device drivers, as a package has them (`drivers` of its project): a simulated echo device, a real-like one, a driver whose constructor
+// throws and a class that is not there.
+class DriverLib {
+    public static string Source() {
+        var s = new List<string>()
+        s.Add("#import \"devices\"")
+        s.Add("class TestEchoPort : Device {")
+        s.Add("    bool open = false")
+        s.Add("    List<int> queue")
+        s.Add("    string about = \"\"")
+        s.Add("    construct(Driver driver, string name, string about) : base(driver, name) {")
+        s.Add("        this.queue = new List<int>()")
+        s.Add("        this.about = about")
+        s.Add("    }")
+        s.Add("    public override bool Connected() { return this.open }")
+        s.Add("    public override bool Connect() {")
+        s.Add("        this.open = true")
+        s.Add("        return true")
+        s.Add("    }")
+        s.Add("    public override undefined Disconnect() { this.open = false }")
+        s.Add("    public override string Description() { return this.about }")
+        s.Add("    public override bool Write(any data) {")
+        s.Add("        if (!this.open) { return false }")
+        s.Add("        for (var i = 0; i < data.length; i = i + 1) { this.queue.Add(data[i]!int & 255) }")
+        s.Add("        return true")
+        s.Add("    }")
+        s.Add("    public override any Read() {")
+        s.Add("        var data = new byte[this.queue.Count]")
+        s.Add("        for (var i = 0; i < data.length; i = i + 1) { data[i] = this.queue[i] }")
+        s.Add("        this.queue.Clear()")
+        s.Add("        return data")
+        s.Add("    }")
+        s.Add("}")
+        s.Add("class TestSimDriver : Driver {")
+        s.Add("    construct() : base(\"testsim\") { }")
+        s.Add("    public override undefined Refresh(bool fastScan = true) {")
+        s.Add("        if (this.Find(\"echosim\") == undefined) { this.Add(new TestEchoPort(this, \"echosim\", \"simulated echo\")) }")
+        s.Add("    }")
+        s.Add("}")
+        s.Add("class TestRealDriver : Driver {")
+        s.Add("    construct() : base(\"testreal\") { }")
+        s.Add("    public override undefined Refresh(bool fastScan = true) {")
+        s.Add("        if (this.Find(\"ttyTEST0\") == undefined) { this.Add(new TestEchoPort(this, \"ttyTEST0\", \"real-like echo\")) }")
+        s.Add("    }")
+        s.Add("}")
+        s.Add("class TestBrokenDriver : Driver {")
+        s.Add("    construct() : base(\"broken\") { throw new DeviceArgumentException(\"broken on purpose\") }")
+        s.Add("}")
+        return "\n".Join(s) + "\n"
+    }
+
+    // The library in a folder of its own: the path of its project. `drivers`: the classes of its `drivers`.
+    public static string Make(string dir, string drivers) {
+        IO.Directory.CreateDirectory(dir)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "testdrivers.fire"), DriverLib.Source())
+        var list = new List<string>()
+        foreach (c in drivers.Split(",")) { list.Add("\"" + c + "\"") }
+        var project = IO.Path.Combine(dir, "testdrivers.fireproj")
+        IO.File.WriteAllText(project, "{\n  \"format\": 1,\n  \"name\": \"fire-testdrivers\",\n  \"type\": \"library\",\n  // the drivers the agent makes\n  \"import\": \"testdrivers\",\n  \"drivers\": [ " + ", ".Join(list) + " ]\n}\n")
+        return project
+    }
+
+    // Pumps the service until its package drivers are loaded (or failed).
+    public static undefined Wait(Spark.Services.DeviceService d) {
+        var until = Spark.Services.Clock.Ticks() + 180000
+        while (d.PackageDriverState == "loading" && Spark.Services.Clock.Ticks() < until) { if (!d.Pump()) { Sleep(2) } }
+    }
+}
+
+// A program run with these variables (a .fire in the VM through `forge run`'s way - RunClient -, or a native program): its lines.
+class DevRun {
+    public static string Vm(Spark.Services.DeviceService d, Spark.Services.DeviceHostServer host, string file, Dictionary<string, string> vars) {
+        var run = new Spark.Services.RunClient()
+        var got = new DevGot()
+        run.OnOutput = func (string line) on got => { Log.Add(line) }
+        run.OnError = func (string line) on got => { Log.Add("err " + line) }
+        foreach (pair in vars) { run.Variables[pair.Key] = pair.Value }
+        Testing.Assert.IsTrue(run.Start(file))
+        var until = Spark.Services.Clock.Ticks() + 180000
+        while (run.IsBusy && Spark.Services.Clock.Ticks() < until) {
+            var busy = run.Pump()
+            if (d.Pump()) { busy = true }
+            if (host != undefined && host.Pump()) { busy = true }
+            if (!busy) { Sleep(1) }
+        }
+        Testing.Assert.AreEqual("ended", run.State, run.Failure + " " + "|".Join(got.Log))
+        return "|".Join(got.Log)
+    }
+
+    public static string Native(string exe, Dictionary<string, string> vars) {
+        var job = new Spark.Services.Job(exe, new List<string>())
+        job.KeepOutput = false
+        var got = new DevGot()
+        job.OnOutput = func (string line) on got => { Log.Add(line) }
+        job.OnError = func (string line) on got => { Log.Add("err " + line) }
+        job.Variables["FIRE_STDOUT_LINES"] = "1"
+        foreach (pair in vars) { job.Variables[pair.Key] = pair.Value }
+        Testing.Assert.IsTrue(job.Start(), job.StartError)
+        var until = Spark.Services.Clock.Ticks() + 60000
+        while (!job.Finished && Spark.Services.Clock.Ticks() < until) { if (!job.Pump()) { Sleep(1) } }
+        job.Pump()
+        Testing.Assert.IsTrue(job.Finished, "the native program ended")
+        return "|".Join(got.Log)
+    }
+
+    // The program: the drivers it has (its serial driver - the serial ports and the loopback device of FIRE_DEVICES or of the host - and the GPIO driver of
+    // the package gpio), Search, the default device, Connect, Write, Read.
+    public static string Program() {
+        var s = new List<string>()
+        s.Add("#import \"devices\"")
+        s.Add("#import \"gpio\"")
+        s.Add("DeviceManager.AddDriver(new SerialDriver())")
+        s.Add("DeviceManager.AddDriver(new GpioDriver())")
+        s.Add("DeviceManager.Refresh(false)")
+        s.Add("var ids = new List<string>()")
+        s.Add("foreach (d in DeviceManager.Devices()) { ids.Add(d.Identifier()) }")
+        s.Add("print(\"devices \" + \",\".Join(ids))")
+        s.Add("print(\"default \" + DeviceManager.Host.DefaultIdentifier() + \" \" + Device.HasDefault)")
+        s.Add("var dev = Device.Default")
+        s.Add("print(\"found \" + dev.Identifier())")
+        s.Add("if (dev.Identifier() == \"loopback:echo\") {")
+        s.Add("    print(\"available \" + dev.TestAvailability())")
+        s.Add("    print(\"connected \" + dev.Connect() + \" \" + dev.IsConnected)")
+        s.Add("    print(\"write \" + dev.WriteString(\"ping\\n\"))")
+        s.Add("    print(\"echo \" + dev.WaitForString(\"ping\", 5000))")
+        s.Add("    print(\"command \" + dev.DoCommand(\"two\"))")
+        s.Add("    print(\"echo2 \" + dev.WaitForString(\"two\", 5000))")
+        s.Add("    dev.Disconnect()")
+        s.Add("    print(\"disconnected \" + dev.IsConnected)")
+        s.Add("}")
+        s.Add("var port = DeviceManager.Get(\"gpio:gpiosim\")")
+        s.Add("port.Write(5)")
+        s.Add("print(\"gpio \" + port.Read())")
+        return "\n".Join(s) + "\n"
     }
 }
 
@@ -188,6 +361,212 @@ class DevicesServiceTests {
         Testing.Assert.IsTrue(got2.Log.Contains("has False"), "|".Join(got2.Log))
         Testing.Assert.AreEqual(0, host.Connected)
         d.Unsubscribe(id)
+        host.Close()
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "the default device of a project overrides the global one; ignored this time the global one counts; a program gets the one that counts"]
+    undefined ProjectDefault() {
+        var d = new Spark.Services.DeviceService()
+        d.Loopback = true
+        d.AddDriver(new FakeSerialDriver())
+        d.Refresh(true)
+        d.DefaultIdentifier = "loopback:echo"
+        Testing.Assert.AreEqual("global", d.DefaultSource)
+        Testing.Assert.IsFalse(d.ProjectOverrides)
+        // a project with its own default device
+        d.OpenProject("fakeserial:ttyFAKE0")
+        Testing.Assert.AreEqual("fakeserial:ttyFAKE0", d.DefaultIdentifier)
+        Testing.Assert.AreEqual("loopback:echo", d.GlobalDefault)
+        Testing.Assert.AreEqual("project", d.DefaultSource)
+        Testing.Assert.AreEqual(d.Find("fakeserial:ttyFAKE0").Handle, d.DefaultHandle)
+        // the global one changes, the project's counts
+        d.DefaultIdentifier = ""
+        Testing.Assert.AreEqual("fakeserial:ttyFAKE0", d.DefaultIdentifier)
+        // ignored this time: the global one
+        d.DefaultIdentifier = "loopback:echo"
+        d.ProjectIgnored = true
+        Testing.Assert.AreEqual("loopback:echo", d.DefaultIdentifier)
+        Testing.Assert.AreEqual("global", d.DefaultSource)
+        Testing.Assert.IsTrue(d.ProjectDefault == "fakeserial:ttyFAKE0")
+        // opened again: the project's counts again
+        d.OpenProject("fakeserial:ttyFAKE0")
+        Testing.Assert.IsFalse(d.ProjectIgnored)
+        Testing.Assert.AreEqual("fakeserial:ttyFAKE0", d.DefaultIdentifier)
+        // a project that says "none"
+        d.OpenProject("")
+        Testing.Assert.AreEqual("", d.DefaultIdentifier)
+        Testing.Assert.AreEqual(-1, d.DefaultHandle)
+        // no project
+        d.OpenProject(undefined)
+        Testing.Assert.AreEqual("loopback:echo", d.DefaultIdentifier)
+        // what a program without the device host gets
+        Testing.Assert.AreEqual("loopback", d.ProgramDrivers())
+        var s = Spark.Services.DeviceService.Default()
+        s.Loopback = true
+        Testing.Assert.AreEqual("serial,loopback", s.ProgramDrivers())
+        Testing.Assert.AreEqual(1, d.ProgramSlots().Count)
+    }
+
+    [Test "a real device (not simulated) is read only while spark has it connected, and only then has a second line; disconnected, it is not read again"]
+    undefined RealDevice() {
+        var d = new Spark.Services.DeviceService()
+        d.AddDriver(new FakeSerialDriver())
+        d.Refresh(false)
+        var s = d.Find("fakeserial:ttyFAKE0")
+        Testing.Assert.IsFalse(s.Simulated)
+        Testing.Assert.IsFalse(s.ShowsState)
+        any port = s.Device
+        for (var i = 0; i < 5; i = i + 1) { d.Pump() }
+        Testing.Assert.AreEqual(0, port.Reads, "not read while not connected")
+        Testing.Assert.AreEqual("", d.Connect("fakeserial:ttyFAKE0"))
+        Testing.Assert.IsTrue(s.ShowsState)
+        Testing.Assert.IsTrue(d.SendCommand(s, "AT"))
+        d.Pump()
+        Testing.Assert.IsTrue(port.Reads > 0)
+        Testing.Assert.AreEqual("AT", s.LastText())
+        Testing.Assert.IsFalse(s.LastSent)
+        d.Disconnect("fakeserial:ttyFAKE0")
+        Testing.Assert.IsFalse(s.ShowsState)
+        var before = port.Reads
+        for (var i = 0; i < 5; i = i + 1) { d.Pump() }
+        Testing.Assert.AreEqual(before, port.Reads, "not read after the disconnect")
+        // a device a program connected (it connects through the service) counts as connected by spark
+        port.Connect()
+        Testing.Assert.IsFalse(s.ShowsState, "connected behind spark's back: no second line, no reading")
+    }
+
+    [Test "the drivers of a package come from a driver agent: their devices are in the service (a simulated one with its second line, a real-like one), connect, write, echo, test; a driver that does not compile or throws is reported, the others go on; loaded again they are replaced; the device host does not pass them on"]
+    undefined PackageDrivers() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-drivers-test-" + Spark.Services.Clock.Ticks())
+        var lib = DriverLib.Make(dir, "TestSimDriver,TestRealDriver,TestBrokenDriver,NoSuchDriver")
+        var drivers = Spark.Services.PackageDriver.InProject(lib)
+        Testing.Assert.AreEqual(4, drivers.Count)
+        Testing.Assert.AreEqual("testdrivers", drivers[0].Import)
+        Testing.Assert.AreEqual("fire-testdrivers", drivers[0].Package)
+        // the store of forge: the standard packages list theirs (gpio, i2c, spi, usb)
+        var store = Spark.Services.PackageSources.StoreOf(Spark.Services.Tools.Forge())
+        var names = new List<string>()
+        foreach (x in Spark.Services.PackageDriver.InStore(store)) { names.Add(x.Class) }
+        Testing.Assert.IsTrue(names.Contains("GpioDriver") && names.Contains("UsbDriver"), ",".Join(names))
+        var d = Spark.Services.DeviceService.Default()
+        var done = new DevGot()
+        d.OnPackageDrivers = func () on done => { Count = Count + 1 }
+        d.LoadPackageDrivers(drivers)
+        Testing.Assert.AreEqual("loading", d.PackageDriverState)
+        DriverLib.Wait(d)
+        Testing.Assert.AreEqual("ready", d.PackageDriverState, d.PackageDriverProblem + " " + "|".Join(d.PackageDriverErrors()))
+        Testing.Assert.AreEqual(1, done.Count)
+        Testing.Assert.AreEqual("testsim,testreal", ",".Join(d.PackageDriverNames()))
+        var errors = "|".Join(d.PackageDriverErrors())
+        Testing.Assert.IsTrue(errors.Contains("The driver NoSuchDriver of fire-testdrivers could not be made"), errors)
+        Testing.Assert.IsTrue(errors.Contains("The driver TestBrokenDriver could not be made: broken on purpose"), errors)
+        Testing.Assert.AreEqual("serial,testsim,testreal", ",".Join(d.DriverNames()))
+        var sim = d.Find("testsim:echosim")
+        var real = d.Find("testreal:ttyTEST0")
+        Testing.Assert.IsTrue(sim != undefined && real != undefined)
+        Testing.Assert.IsTrue(sim.Simulated)
+        Testing.Assert.IsFalse(real.Simulated)
+        Testing.Assert.AreEqual("simulated echo", sim.Device.Description())
+        Testing.Assert.AreEqual("available", d.StateOf(sim))
+        Testing.Assert.AreEqual(2, d.Test("testsim:echosim"))
+        // connected through the agent: what is written comes back (the agent reads it, Pump brings it)
+        var got = new DevGot()
+        var id = d.Subscribe(func (Spark.Services.PacketRecord p) on got => { Log.Add(p.Device + (p.Sent ? ">" : "<") + Spark.Services.DeviceSlot.Show(p.Data)) })
+        Testing.Assert.IsFalse(d.Write(sim, DevicesServiceTests.Bytes("x")), "not connected")
+        Testing.Assert.AreEqual("", d.Connect("testsim:echosim"))
+        Testing.Assert.AreEqual("connected", d.StateOf(sim))
+        Testing.Assert.IsTrue(d.SendCommand(sim, "hello"))
+        var until = Spark.Services.Clock.Ticks() + 5000
+        while (got.Log.Count < 2 && Spark.Services.Clock.Ticks() < until) { if (!d.Pump()) { Sleep(2) } }
+        Testing.Assert.AreEqual("testsim:echosim>hello|testsim:echosim<hello", "|".Join(got.Log))
+        Testing.Assert.AreEqual("hello", sim.LastText())
+        // the real-like device: no second line until it is connected
+        Testing.Assert.IsFalse(real.ShowsState)
+        Testing.Assert.AreEqual("", d.Connect("testreal:ttyTEST0"))
+        Testing.Assert.IsTrue(real.ShowsState)
+        Testing.Assert.IsTrue(d.Write(real, [1, 2, 255]))
+        until = Spark.Services.Clock.Ticks() + 5000
+        while (got.Log.Count < 4 && Spark.Services.Clock.Ticks() < until) { if (!d.Pump()) { Sleep(2) } }
+        Testing.Assert.AreEqual("01 02 FF", real.LastText())
+        d.Disconnect("testreal:ttyTEST0")
+        Testing.Assert.IsFalse(real.Connected)
+        // the device host passes on the devices a program has without it: not those of the package drivers
+        foreach (p in d.ProgramSlots()) { Testing.Assert.IsTrue(p.DriverName == "serial", p.Identifier) }
+        d.Unsubscribe(id)
+        // loaded again (Reload Package Drivers): the old devices go, the new ones come - only the simulated driver now
+        var lib2 = DriverLib.Make(dir, "TestSimDriver")
+        d.LoadPackageDrivers(Spark.Services.PackageDriver.InProject(lib2))
+        Testing.Assert.IsTrue(d.Find("testsim:echosim") == undefined, "the old devices went")
+        DriverLib.Wait(d)
+        Testing.Assert.AreEqual("ready", d.PackageDriverState, d.PackageDriverProblem)
+        Testing.Assert.AreEqual(2, done.Count)
+        Testing.Assert.AreEqual("testsim", ",".Join(d.PackageDriverNames()))
+        Testing.Assert.AreEqual(0, d.PackageDriverErrors().Count)
+        Testing.Assert.IsTrue(d.Find("testsim:echosim") != undefined && d.Find("testreal:ttyTEST0") == undefined)
+        Testing.Assert.IsFalse(d.Find("testsim:echosim").Connected, "a new agent: not connected")
+        // no drivers at all
+        d.LoadPackageDrivers(new List<Spark.Services.PackageDriver>(Owns.Values))
+        Testing.Assert.AreEqual("none", d.PackageDriverState)
+        Testing.Assert.AreEqual("serial", ",".Join(d.DriverNames()))
+        // a library that does not compile at all
+        var bad = DriverLib.Make(dir, "NoSuchDriver")
+        d.LoadPackageDrivers(Spark.Services.PackageDriver.InProject(bad))
+        DriverLib.Wait(d)
+        Testing.Assert.AreEqual("failed", d.PackageDriverState)
+        Testing.Assert.AreEqual("no driver compiles", d.PackageDriverProblem)
+        d.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "a program finds the same devices and default device with the device host and without it - in the VM and as a native program (FIRE_DEVICES, FIRE_DEFAULT_DEVICE): Search, Default, Connect, Write, Read; the default may be a device of the program's own drivers"]
+    undefined SameWithoutHost() {
+        var d = Spark.Services.DeviceService.Default()
+        d.Loopback = true
+        // (a driver of spark's own that a program does not have: the host does not pass it on)
+        d.AddDriver(new GappedDriver())
+        d.Refresh(true)
+        d.DefaultIdentifier = "loopback:echo"
+        var host = new Spark.Services.DeviceHostServer(d)
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-devsame-" + Spark.Services.Clock.Ticks())
+        IO.Directory.CreateDirectory(dir)
+        var file = IO.Path.Combine(dir, "same.fire")
+        IO.File.WriteAllText(file, DevRun.Program())
+        var withHost = new Dictionary<string, string>()
+        withHost["FIRE_DEVICE_HOST"] = host.EnvironmentValue
+        var without = new Dictionary<string, string>()
+        without["FIRE_DEVICES"] = d.ProgramDrivers()
+        without["FIRE_DEFAULT_DEVICE"] = d.DefaultIdentifier
+        var a = DevRun.Vm(d, host, file, withHost)
+        Testing.Assert.IsTrue(a.Contains("default loopback:echo True|found loopback:echo|available 2|connected True True|write True|echo True|command True|echo2 True|disconnected False|gpio 5"), a)
+        Testing.Assert.IsTrue(a.Contains("loopback:echo,gpio:gpiosim"), a)
+        Testing.Assert.IsFalse(a.Contains("gpio:gpiosim,gpio:gpiosim"), "spark's own GPIO driver is not passed on: " + a)
+        Testing.Assert.AreEqual(1, host.ConnectionsSoFar)
+        var b = DevRun.Vm(d, undefined, file, without)
+        Testing.Assert.AreEqual(a, b, "the VM without the host")
+        // the default device is one of the program's own drivers (not one of spark's): the same with the host (handle 0) and without
+        d.DefaultIdentifier = "gpio:gpiosim"
+        d.RemoveDriver("gpio")
+        without["FIRE_DEFAULT_DEVICE"] = d.DefaultIdentifier
+        var c = DevRun.Vm(d, host, file, withHost)
+        Testing.Assert.IsTrue(c.Contains("default gpio:gpiosim True|found gpio:gpiosim|gpio 5"), c)
+        Testing.Assert.AreEqual(c, DevRun.Vm(d, undefined, file, without), "the VM without the host, a default of the program's own drivers")
+        // native: the program built by forge, run without the host and with FIRE_DEVICE_HOST (a native program has no host: the same)
+        d.DefaultIdentifier = "loopback:echo"
+        without["FIRE_DEFAULT_DEVICE"] = d.DefaultIdentifier
+        var exe = IO.Path.Combine(dir, "same-native")
+        var build = new Spark.Services.BuildClient()
+        Testing.Assert.IsTrue(build.Start("build", [file, "--engine", "native", "-o", exe]))
+        Testing.Assert.IsTrue(build.Wait(600000), "the native build ended")
+        Testing.Assert.IsTrue(build.Result.Succeeded, build.Result.Error + " " + "|".Join(build.Result.Log))
+        var program = build.Result.Output("program")
+        if (program == undefined) { program = exe }
+        Testing.Assert.AreEqual(a, DevRun.Native(program, without), "native without the host")
+        var both = new Dictionary<string, string>()
+        both["FIRE_DEVICE_HOST"] = host.EnvironmentValue
+        both["FIRE_DEVICES"] = d.ProgramDrivers()
+        both["FIRE_DEFAULT_DEVICE"] = d.DefaultIdentifier
+        Testing.Assert.AreEqual(a, DevRun.Native(program, both), "native with FIRE_DEVICE_HOST (ignored)")
         host.Close()
         IO.Directory.Delete(dir, true)
     }

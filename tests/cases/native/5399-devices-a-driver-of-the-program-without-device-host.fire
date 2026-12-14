@@ -1,0 +1,57 @@
+#import "devices"
+
+// A driver of the program itself (pure fire): without a device host (no FIRE_DEVICE_HOST, no FIRE_DEFAULT_DEVICE) the VM and a native build give the
+// same device list of it, the same echo, and no default device.
+class CaseEcho : Device {
+    bool open = false
+    List<int> queue
+    construct(Driver driver, string name) : base(driver, name) { this.queue = new List<int>() }
+    public override bool Connected() { return this.open }
+    public override bool Connect() {
+        this.open = true
+        return true
+    }
+    public override undefined Disconnect() { this.open = false }
+    public override bool Write(any data) {
+        for (var i = 0; i < data.length; i = i + 1) { this.queue.Add(data[i]!int & 255) }
+        return true
+    }
+    public override any Read() {
+        var data = new byte[this.queue.Count]
+        for (var i = 0; i < data.length; i = i + 1) { data[i] = this.queue[i] }
+        this.queue.Clear()
+        return data
+    }
+}
+
+class CaseDriver : Driver {
+    construct() : base("casesim") { }
+    public override undefined Refresh(bool fastScan = true) {
+        if (this.Find("echo0") == undefined) { this.Add(new CaseEcho(this, "echo0")) }
+        if (this.Find("echo1") == undefined) { this.Add(new CaseEcho(this, "echo1")) }
+    }
+}
+
+DeviceManager.AddDriver(new CaseDriver())
+foreach (driver in DeviceManager.Drivers()) {
+    if (driver.Name() == "casesim") {
+        foreach (d in driver.Devices()) { print(d.Identifier()) }
+    }
+}
+print(DeviceManager.IsShared())
+print(Device.HasDefault)
+try { print(Device.Default.Identifier()) } catch (DeviceNotFoundException e) { print("no default: " + e.Message) }
+var echo = DeviceManager.Get("casesim:echo1")
+print(echo.Connect())
+var bytes = new byte[3]
+bytes[0] = 104
+bytes[1] = 105
+bytes[2] = 33
+print(echo.Write(bytes))
+any back = echo.Read()
+var text = ""
+for (var i = 0; i < back.length; i = i + 1) { text = text + back[i] + " " }
+print(text)
+echo.Disconnect()
+print(echo.Connected())
+//# name: devices: a driver of the program itself without device host - the same devices, echo and no default device in the VM and native

@@ -249,6 +249,7 @@ namespace SparkApp {
             // (the program reaches the devices of spark through the device host: Device.Default is spark's default device)
             var host = this.bench.Services.DeviceHostValue()
             if (host != "") { run.Variables["FIRE_DEVICE_HOST"] = host }
+            this.bench.Services.DeviceVariables(run.Variables)
             run.Start(target, this.ArgumentsFor(target))
         }
 
@@ -890,6 +891,8 @@ namespace SparkApp {
             this.program.KeepOutput = false
             this.program.Variables["FIRE_STDOUT_LINES"] = "1"
             this.program.Variables["FIRE_CRASH_DIALOG"] = "0"   // (spark reports the end of the program itself: no message of a program with a window, docs/spec/STACKTRACE.md section 15)
+            // (a native program has no device host: spark's drivers and default device come as FIRE_DEVICES and FIRE_DEFAULT_DEVICE - the same devices)
+            this.bench.Services.DeviceVariables(this.program.Variables)
             // (the user's program: a console window of its own - on Windows with the pause at its end - or none for a program with a window)
             this.program.ConsoleProgram(Spark.Services.Tools.Subsystem(exe) == "gui", this.ConsoleWindows && !this.InPanelFor(this.nativeTarget), Environment.Platform,
                                         Spark.Services.Tools.Vm(this.bench.Services.ForgePath), IO.Path.GetFileNameWithoutExtension(exe))

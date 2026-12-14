@@ -217,10 +217,13 @@
         <MenuSeparator/>
         <MenuItem Name="menuDevicesSetDefault" Header="{I18n spark:menu.devices.setDefault}" ToolTip="{I18n spark:menu.devices.setDefault.tip}" OnClick="DevicesSetDefault"/>
         <MenuItem Name="menuDevicesClearDefault" Header="{I18n spark:menu.devices.clearDefault}" ToolTip="{I18n spark:menu.devices.clearDefault.tip}" OnClick="DevicesClearDefault"/>
+        <MenuItem Name="menuDevicesSetProjectDefault" Header="{I18n spark:menu.devices.setProjectDefault}" ToolTip="{I18n spark:menu.devices.setProjectDefault.tip}" OnClick="DevicesSetProjectDefault"/>
+        <MenuItem Name="menuDevicesClearProjectDefault" Header="{I18n spark:menu.devices.clearProjectDefault}" ToolTip="{I18n spark:menu.devices.clearProjectDefault.tip}" OnClick="DevicesClearProjectDefault"/>
         <MenuSeparator/>
         <MenuItem Name="menuDevicesTrace" Header="{I18n spark:menu.devices.trace}" ToolTip="{I18n spark:menu.devices.trace.tip}" OnClick="DevicesTrace"/>
         <MenuSeparator/>
         <MenuItem Name="menuDevicesLoopback" Header="{I18n spark:menu.devices.loopback}" ToolTip="{I18n spark:menu.devices.loopback.tip}" Checkable="true" OnClick="DevicesLoopback"/>
+        <MenuItem Name="menuDevicesReload" Header="{I18n spark:menu.devices.reload}" ToolTip="{I18n spark:menu.devices.reload.tip}" OnClick="DevicesReload"/>
       </Menu>
       <Menu Name="menuTools" Header="{I18n spark:menu.tools}">
         <MenuItem Header="{I18n spark:menu.tools.packages}" ToolTip="{I18n spark:menu.tools.packages.tip}" Icon="{Expr SparkApp.Icons.Package()}" OnClick="PackageManager"/>

@@ -53,6 +53,8 @@ if (play != "") {
         window.Cycle()
         splash.Close()
     }
+    // (the device drivers of the installed packages load in the background with the first cycles, as the C# spark loaded them at its start)
+    window.Devices.LoadDriversAtStart = true
     window.Run()
     // (the window is closed: everything spark started ends now - the clients' processes, and what else it owns, such as the design view of a document;
     // what survives a crash of spark ends by itself: docs/tools/spark.md "Process ownership")

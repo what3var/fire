@@ -85,7 +85,11 @@ A library lists the drivers it offers in its project file - the classes, each ma
 { "name": "fire-usb", "type": "library", "import": "usb", "drivers": [ "UsbDriver" ] }
 ```
 
-The list goes into the package (`drivers` of the import in `package.json`). spark loads the drivers of all installed packages when it starts: a fire program of its
+The list goes into the package (`drivers` of the import in `package.json`). **spark in fire** loads the drivers of all installed packages when it starts and with
+*Devices > Reload Package Drivers*: it writes a small program (the driver agent of `tools/spark/services/58_packagedrivers.fire`: a project that imports the packages and
+adds each driver), builds it with forge, runs it in the VM and talks to it over standard input and output; a driver that does not compile or cannot be made is left out
+(the agent is built again without it) and named in the Output panel ([spark](../tools/spark.md#devices-spark-in-fire)). What follows describes the **C# spark**:
+spark loads the drivers of all installed packages when it starts: a fire program of its
 own (the *driver agent*, `fire.Tooling.PackageDriverAgent`, compiled by forge) imports the packages, adds every driver to its `DeviceManager` and answers the device manager of spark,
 whose tree then shows their devices next to the serial ports - connect, disconnect, check availability, packet trace and terminal work as for those. A driver that
 cannot be made (a class that is not there, a constructor that throws) is left out and reported in the status bar; the others go on. After installing or removing a
@@ -116,7 +120,8 @@ connected is connected first. `Show sent` hides what was sent, `Follow` keeps th
 
 `DeviceManager.Host` (a `DeviceHost`) is what the program's host offers:
 
-- `DefaultIdentifier()`: the default device the editor chose. In a native build it comes from `FIRE_DEFAULT_DEVICE`.
+- `DefaultIdentifier()`: the default device the editor chose. Without a host (a native build, or the VM without `FIRE_DEVICE_HOST`) it comes from the environment
+  variable `FIRE_DEFAULT_DEVICE` (in a native build the define of the same name when the variable is not set).
 - `Trace(device, sent, data)`: the packets of the GPIO, I2C and SPI devices. The editor traces its serial devices itself.
 - `DevicesChanged(list)`: the device list after `AddDriver`/`Refresh`.
 
@@ -126,7 +131,9 @@ connected is connected first. `Show sent` hides what was sent, `Follow` keeps th
 A program that spark runs in the VM reaches spark's devices through `FIRE_DEVICE_HOST` (the list, connect, read and write, the default device, the packet trace -
 [spark](../tools/spark.md#devices-spark-in-fire)); `DeviceManager.IsShared()` is true then. Without a host (`forge run`, a test) the program in the VM has the serial ports
 of the machine itself, as a native program has (`FIRE_DEVICES`; `loopback:echo` comes from spark's loopback device then, or from `-DFIRE_DEVICES="\"loopback,serial\""`
-in a native build).
+in a native build). The environment variable `FIRE_DEVICES` (a list of driver names, `serial,loopback`) chooses the drivers of a program without host - in the VM and,
+over the define, in a native build. spark sets `FIRE_DEVICES` and `FIRE_DEFAULT_DEVICE` for every program it starts, and its host passes on only the devices of those
+drivers: a program sees the same devices and the same `Device.Default` with the host and without it (natively, or with the host switched off).
 
 ## Simulations that run alongside
 

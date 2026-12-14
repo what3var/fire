@@ -5,6 +5,7 @@
 #import "spark.packets"
 #import "filesystem"
 #import "i18n"
+#import "json"
 
 namespace SparkApp {
     // One row of the Devices panel: a driver (a heading), a device, the second line of a simulated device (its state), or the hint that there are none.
@@ -19,6 +20,9 @@ namespace SparkApp {
         // "connected", "available", "unchecked", "unavailable"
         public string State = ""
         public bool IsDefault = false
+        // where the default device comes from: "project" or "global" (and the project's that is ignored this time: "global" with Ignored set)
+        public string DefaultSource = ""
+        public string Ignored = ""
         // a state row: there was a message (Text), it was sent (else received), its length
         public bool HasMessage = false
         public bool Sent = false
@@ -210,7 +214,11 @@ namespace SparkApp {
             if (row.Kind == "device") {
                 var tip = I18n.Format("spark", "devices.tip.device", "id", row.Identifier, "state", I18n.Text("spark", "devices.state." + row.State))
                 if (row.Description != "") { tip = tip + "\n" + row.Description }
-                if (row.IsDefault) { tip = tip + "\n" + I18n.Text("spark", "devices.tip.default") }
+                if (row.IsDefault) {
+                    if (row.DefaultSource == "project") { tip = tip + "\n" + I18n.Text("spark", "devices.tip.defaultProject") }
+                    else if (row.Ignored != "") { tip = tip + "\n" + I18n.Format("spark", "devices.tip.defaultIgnored", "id", row.Ignored) }
+                    else { tip = tip + "\n" + I18n.Text("spark", "devices.tip.defaultGlobal") }
+                }
                 return tip
             }
             if (row.Kind != "state") { return "" }
@@ -586,11 +594,41 @@ namespace SparkApp {
         }
     }
 
+    // The question when the default device changes while the open project's counts: Overwrite (the project's becomes the new one), Ignore (the new one is
+    // the global default device; the project's is ignored until the project is opened again), Cancel.
+    class DeviceDefaultDialog : SparkDialog {
+        DevicesWindow owner
+        public string Identifier = ""
+        // the question as it is shown (the tests read it)
+        public string Text = ""
+
+        construct(Workbench bench, DevicesWindow owner, string id) : base(bench, I18n.Text("spark", "devices.question.title"), 520, 210) {
+            this.owner = owner
+            this.Identifier = id
+            var none = I18n.Text("spark", "devices.default.none")
+            var current = owner.Service.ProjectDefault
+            this.Text = I18n.Format("spark", "devices.question.text", "project", IO.Path.GetFileName(owner.Workspace == undefined ? "" : owner.Workspace), "current", current == "" ? none : current, "id", id == "" ? none : id)
+            var l = this.AddLabel(this.Text)
+            l.WordWrap = true
+            var b = this.AddButton(I18n.Text("spark", "devices.question.overwrite"), "overwrite")
+            b.ToolTip = I18n.Text("spark", "devices.question.overwrite.tip")
+            b = this.AddButton(I18n.Text("spark", "devices.question.ignore"), "ignore")
+            b.ToolTip = I18n.Text("spark", "devices.question.ignore.tip")
+            b = this.AddButton(I18n.Text("spark", "devices.question.cancel"), "cancel")
+            b.ToolTip = I18n.Text("spark", "devices.question.cancel.tip")
+            this.DefaultResult = "cancel"
+        }
+
+        public override undefined Closed(string result) { this.owner.Answered(this.Identifier, result) }
+    }
+
     // The Devices panel and the Devices menu (ROADMAP_IDE F5, docs/tools/spark.md "Devices"; src/fire.Editor DevicesPanelControl and MainWindow): the
-    // devices of the device service of spark (Services.Devices: the serial ports of the machine, the simulated loopback device when it is shown), searched,
-    // connected, disconnected, checked; the default device (Device.Default of the programs spark runs - saved with the settings of spark, as the C# spark
-    // kept it for the user, not per solution); the packet trace of a device as a document and its terminal. The strip is data (Tools); the list is drawn
-    // anew when the service changed, at most every 200 ms (a device that sends all the time does not redraw the panel every cycle).
+    // devices of the device service of spark (Services.Devices: the serial ports of the machine, the simulated loopback device when it is shown, the devices
+    // of the drivers of the installed packages - Reload Package Drivers), searched, connected, disconnected, checked; the default device (Device.Default of
+    // the programs spark runs): global - saved with the settings of spark, as the C# spark kept it for the user - and overridable per project (spark's
+    // settings, `devices.projects`: workspace -> device; a change of the default while the project's counts asks whether to overwrite the project's or to
+    // ignore it until the project is opened again); the packet trace of a device as a document and its terminal. The strip is data (Tools); the list is
+    // drawn anew when the service changed, at most every 200 ms (a device that sends all the time does not redraw the panel every cycle).
     class DevicesWindow {
         Workbench bench
         public UI.DockPanel Page
@@ -615,6 +653,15 @@ namespace SparkApp {
         UI.MenuItem menuClearDefault
         UI.MenuItem menuTrace
         UI.MenuItem menuTerminal
+        UI.MenuItem menuSetProjectDefault
+        UI.MenuItem menuClearProjectDefault
+        UI.MenuItem menuReload
+        // the workspace whose default device the service has (undefined: none open)
+        public string Workspace = undefined
+        // the package drivers are loaded with the first cycle (spark's start: main.fire); the tests load them themselves
+        public bool LoadDriversAtStart = false
+        // the answer of the question about the default device a test gives ("overwrite", "ignore", "cancel"; undefined: the dialog asks)
+        public string Answer = undefined
 
         construct(Workbench bench) {
             this.bench = bench
@@ -623,6 +670,8 @@ namespace SparkApp {
             var service = this.Service
             service.Restore(bench.Settings.Get("devices", "default", ""), bench.Settings.Get("devices", "loopback", false) == true)
             service.OnSettings = func () on this => { this.SaveSettings() }
+            service.OnPackageDrivers = func () on this => { this.DriversLoaded() }
+            service.OnDriverMessage = func (string line) on this => { this.bench.Output(line) }
             // (the devices the drivers know now, without opening one: Search checks them)
             service.Refresh(true)
         }
@@ -634,7 +683,7 @@ namespace SparkApp {
         // The default device and the loopback device go into spark's settings.
         undefined SaveSettings() {
             var service = this.Service
-            this.bench.Settings.Set("devices", "default", service.DefaultIdentifier)
+            this.bench.Settings.Set("devices", "default", service.GlobalDefault)
             this.bench.Settings.Set("devices", "loopback", service.Loopback)
             try { this.bench.Settings.Save() } catch (Exception e) { this.bench.Status(e.Message) }
         }
@@ -663,11 +712,18 @@ namespace SparkApp {
             holder.Add(this.menuSetDefault)
             this.menuClearDefault = new UI.MenuItem(DevicesWindow.T("clearDefault"), func () on this => { this.ClearDefault() })
             holder.Add(this.menuClearDefault)
+            this.menuSetProjectDefault = new UI.MenuItem(DevicesWindow.T("setProjectDefault"), func () on this => { this.SetProjectDefault() })
+            holder.Add(this.menuSetProjectDefault)
+            this.menuClearProjectDefault = new UI.MenuItem(DevicesWindow.T("clearProjectDefault"), func () on this => { this.ClearProjectDefault() })
+            holder.Add(this.menuClearProjectDefault)
             holder.Add(UI.MenuItem.Separator())
             this.menuTrace = new UI.MenuItem(DevicesWindow.T("trace"), func () on this => { this.Trace() })
             holder.Add(this.menuTrace)
             this.menuTerminal = new UI.MenuItem(DevicesWindow.T("terminal"), func () on this => { this.Terminal() })
             holder.Add(this.menuTerminal)
+            holder.Add(UI.MenuItem.Separator())
+            this.menuReload = new UI.MenuItem(DevicesWindow.T("reload"), func () on this => { this.ReloadDrivers() })
+            holder.Add(this.menuReload)
             this.View.SetContextMenu(holder)
         }
 
@@ -692,6 +748,10 @@ namespace SparkApp {
         // From the cycle of spark: the list anew when the service changed (at most every FillEvery ms), the terminals and the traces.
         public undefined Poll() {
             var service = this.Service
+            if (this.LoadDriversAtStart) {
+                this.LoadDriversAtStart = false
+                this.ReloadDrivers()
+            }
             if (service.Version != this.shownVersion) {
                 var now = Spark.Services.Clock.Ticks()
                 if (now - this.filledAt >= this.FillEvery) { this.Fill() }
@@ -733,8 +793,13 @@ namespace SparkApp {
                     if (row.Description == undefined) { row.Description = "" }
                     row.State = service.StateOf(s)
                     row.IsDefault = s.Identifier == service.DefaultIdentifier
+                    if (row.IsDefault) {
+                        row.DefaultSource = service.DefaultSource
+                        if (service.ProjectIgnored && service.ProjectDefault != undefined) { row.Ignored = service.ProjectDefault == "" ? DevicesWindow.T("default.none") : service.ProjectDefault }
+                    }
                     rows.Add(take row)
-                    if (s.Simulated) {
+                    // (a second line: a simulated device always, a real one while spark has it connected)
+                    if (s.ShowsState) {
                         var state = new DeviceRow("state", s.Identifier, "")
                         state.Gpio = s.Gpio
                         if (s.Gpio) {
@@ -842,6 +907,9 @@ namespace SparkApp {
                 this.menuClearDefault.Enabled = current != ""
                 this.menuTrace.Enabled = s != undefined
                 this.menuTerminal.Enabled = s != undefined
+                this.menuSetProjectDefault.Enabled = s != undefined && this.Workspace != undefined && service.ProjectDefault != s.Identifier
+                this.menuClearProjectDefault.Enabled = this.Workspace != undefined && service.ProjectDefault != undefined
+                this.menuReload.Enabled = service.PackageDriverState != "loading"
             }
             var w = this.bench
             w.menuDevicesConnect.Enabled = s != undefined && !connected
@@ -849,6 +917,9 @@ namespace SparkApp {
             w.menuDevicesSetDefault.Enabled = s != undefined && s.Identifier != current
             w.menuDevicesClearDefault.Enabled = current != ""
             w.menuDevicesTrace.Enabled = s != undefined
+            w.menuDevicesSetProjectDefault.Enabled = s != undefined && this.Workspace != undefined && service.ProjectDefault != s.Identifier
+            w.menuDevicesClearProjectDefault.Enabled = this.Workspace != undefined && service.ProjectDefault != undefined
+            w.menuDevicesReload.Enabled = service.PackageDriverState != "loading"
             w.menuDevicesLoopback.IsChecked = service.Loopback
         }
 
@@ -903,28 +974,150 @@ namespace SparkApp {
         public undefined SetDefault() {
             var s = this.Need()
             if (s == undefined) { return }
-            this.Service.DefaultIdentifier = s.Identifier
-            this.bench.Status(I18n.Format("spark", "devices.status.default", "id", s.Identifier))
-            this.Fill()
+            this.ChangeDefault(s.Identifier)
         }
 
-        public undefined ClearDefault() {
-            this.Service.DefaultIdentifier = ""
-            this.bench.Status(DevicesWindow.T("status.noDefault"))
-            this.Fill()
-        }
+        public undefined ClearDefault() { this.ChangeDefault("") }
 
         // The selector of the default device.
         undefined DefaultChosen(defined int i) {
             var sel = this.Tools.Find("devices.default")
             if (sel == undefined || i < 0 || i >= sel.Choices.Count) { return }
-            if (i == 0) { this.ClearDefault() }
-            else {
-                var id = sel.Choices[i]
-                this.Service.DefaultIdentifier = id
-                this.bench.Status(I18n.Format("spark", "devices.status.default", "id", id))
-                this.Fill()
+            this.ChangeDefault(i == 0 ? "" : sel.Choices[i])
+        }
+
+        // The default device changes to `id` ("" none): the global one - unless the open project has its own, which counts now: then the question whether
+        // to overwrite the project's ("overwrite"), to ignore it this time ("ignore": the global one changes and counts until the project is opened again)
+        // or to change nothing ("cancel").
+        public undefined ChangeDefault(string id) {
+            var service = this.Service
+            if (service.ProjectOverrides && id != service.DefaultIdentifier) {
+                if (this.Answer != undefined) {
+                    this.Answered(id, this.Answer)
+                    return
+                }
+                this.bench.ShowDialog(new DeviceDefaultDialog(this.bench, this, id))
+                return
             }
+            service.DefaultIdentifier = id
+            this.bench.Status(id == "" ? DevicesWindow.T("status.noDefault") : I18n.Format("spark", "devices.status.default", "id", id))
+            this.Fill()
+        }
+
+        // The answer of the question about the default device.
+        public undefined Answered(string id, string answer) {
+            var service = this.Service
+            if (answer == "overwrite") {
+                this.SaveProjectDefault(id)
+                this.bench.Status(id == "" ? DevicesWindow.T("status.projectNone") : I18n.Format("spark", "devices.status.projectDefault", "id", id))
+            } else if (answer == "ignore") {
+                service.DefaultIdentifier = id
+                service.ProjectIgnored = true
+                this.bench.Status(I18n.Format("spark", "devices.status.defaultIgnored", "id", id == "" ? DevicesWindow.T("default.none") : id))
+            }
+            this.Fill()
+        }
+
+        // ---- the default device of the project (spark's settings: devices.projects, workspace -> identifier) ----
+
+        any ProjectTable() {
+            var text = this.bench.Settings.Json("devices.projects")
+            if (text == undefined || text == "") { return undefined }
+            try { return Json.Parse(text) } catch (Exception e) { return undefined }
+        }
+
+        // The default device the settings keep for a workspace (undefined: none).
+        public string StoredProjectDefault(string workspace) {
+            if (workspace == undefined) { return undefined }
+            any v = Spark.Services.J.Get(this.ProjectTable(), workspace)
+            if (v is of string) { return v }
+            return undefined
+        }
+
+        // The workspace opened (a solution, a project; undefined: closed): its default device counts, not ignored (Ignore lasts until it is opened again).
+        public undefined WorkspaceOpened(string workspace) {
+            this.Workspace = workspace
+            this.Service.OpenProject(this.StoredProjectDefault(workspace))
+            this.Fill()
+        }
+
+        // Keeps `id` ("" none; undefined: the project has none of its own) as the default device of the open workspace.
+        undefined SaveProjectDefault(string id) {
+            if (this.Workspace == undefined) { return }
+            var w = new Spark.Services.JsonWriter()
+            w.BeginObject()
+            any table = this.ProjectTable()
+            if (Spark.Services.J.IsObject(table)) {
+                foreach (key in table.Keys()) {
+                    any v = table.Get(key)
+                    if (key != this.Workspace && v is of string) { w.Name(key).String(v) }
+                }
+            }
+            if (id != undefined) { w.Name(this.Workspace).String(id) }
+            w.EndObject()
+            this.bench.Settings.SetJson("devices.projects", w.ToString())
+            try { this.bench.Settings.Save() } catch (Exception e) { this.bench.Status(e.Message) }
+            this.Service.OpenProject(id)
+        }
+
+        // Set as Default for this Project: the chosen device is the default device of the open project.
+        public undefined SetProjectDefault() {
+            if (this.Workspace == undefined) {
+                this.bench.Status(DevicesWindow.T("status.noProject"))
+                return
+            }
+            var s = this.Need()
+            if (s == undefined) { return }
+            this.SaveProjectDefault(s.Identifier)
+            this.bench.Status(I18n.Format("spark", "devices.status.projectDefault", "id", s.Identifier))
+            this.Fill()
+        }
+
+        // Clear Project Default: the open project has no default device of its own any more (the global one counts).
+        public undefined ClearProjectDefault() {
+            if (this.Workspace == undefined) {
+                this.bench.Status(DevicesWindow.T("status.noProject"))
+                return
+            }
+            this.SaveProjectDefault(undefined)
+            this.bench.Status(DevicesWindow.T("status.projectDefaultCleared"))
+            this.Fill()
+        }
+
+        // ---- the device drivers of the packages ----
+
+        // Reload Package Drivers: the drivers of the installed packages (their `drivers`) in a driver agent - the ones loaded before go first.
+        public undefined ReloadDrivers() {
+            var forge = this.bench.Services.ForgePath
+            var store = Spark.Services.PackageSources.StoreOf(forge == undefined ? Spark.Services.Tools.Forge() : forge)
+            this.LoadDrivers(Spark.Services.PackageDriver.InStore(store))
+        }
+
+        // Loads these drivers (Reload Package Drivers; the tests give a library of their own).
+        public undefined LoadDrivers(List<Spark.Services.PackageDriver> drivers) {
+            this.bench.Status(DevicesWindow.T("status.driversLoading"))
+            this.Service.LoadPackageDrivers(drivers, this.bench.Services.ForgePath)
+            this.Fill()
+        }
+
+        // The drivers of the packages are there (or none, or they failed): the status bar says so, the drivers that could not be made go to the Output panel.
+        undefined DriversLoaded() {
+            var service = this.Service
+            var state = service.PackageDriverState
+            var errors = service.PackageDriverErrors()
+            foreach (e in errors) { this.bench.Output(e) }
+            if (state == "none") { this.bench.Status(DevicesWindow.T("status.driversNone")) }
+            else if (state == "failed") {
+                var why = service.PackageDriverProblem
+                if (errors.Count > 0) { why = why + " - " + "; ".Join(errors) }
+                this.bench.Output(I18n.Format("spark", "devices.status.driversFailed", "reason", why))
+                this.bench.Status(I18n.Format("spark", "devices.status.driversFailed", "reason", why))
+            } else {
+                var text = I18n.Format("spark", "devices.status.drivers", "names", ", ".Join(service.PackageDriverNames()))
+                if (errors.Count > 0) { text = text + " - " + I18n.Format("spark", "devices.status.driversErrors", "n", errors.Count) }
+                this.bench.Status(text)
+            }
+            this.Fill()
         }
 
         // Shows or removes the simulated loopback device (Devices > Show Simulated Loopback Device).
