@@ -133,7 +133,7 @@
     "devices.trace.tip": "Abre la traza de paquetes del dispositivo elegido en una pestaña nueva (guardada, es un .fplog)",
     "devices.loopback.tip": "Muestra el dispositivo simulado loopback:echo, que devuelve lo que recibe - para probar programas sin hardware",
     "devices.setProjectDefault": "Establecer como predeterminado para este _proyecto",
-    "devices.setProjectDefault.tip": "Hace del dispositivo elegido el dispositivo predeterminado del proyecto o de la solución abiertos: allí sustituye al predeterminado global (guardado en la configuración de spark, no en los archivos del proyecto)",
+    "devices.setProjectDefault.tip": "Hace del dispositivo elegido el dispositivo predeterminado del proyecto o de la solución abiertos: allí sustituye al predeterminado global (guardado en el archivo del proyecto o de la solución: settings.defaultDevice)",
     "devices.clearProjectDefault": "Quitar el predeterminado del pro_yecto",
     "devices.clearProjectDefault.tip": "El proyecto abierto ya no tiene dispositivo predeterminado propio: vuelve a contar el predeterminado global",
     "devices.reload": "_Recargar los controladores de los paquetes",

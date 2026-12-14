@@ -133,7 +133,7 @@
     "devices.trace.tip": "Opens the packet trace of the chosen device in a new tab (saved, it is a .fplog)",
     "devices.loopback.tip": "Shows the simulated device loopback:echo, which sends back what it gets - to try programs without hardware",
     "devices.setProjectDefault": "Set as Default for this _Project",
-    "devices.setProjectDefault.tip": "Makes the chosen device the default device of the open project or solution: it overrides the global default device there (kept in spark's settings, not in the project files)",
+    "devices.setProjectDefault.tip": "Makes the chosen device the default device of the open project or solution: it overrides the global default device there (saved in the project or solution file: settings.defaultDevice)",
     "devices.clearProjectDefault": "Clear Pro_ject Default",
     "devices.clearProjectDefault.tip": "The open project has no default device of its own any more: the global default device counts again",
     "devices.reload": "_Reload Package Drivers",

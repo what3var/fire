@@ -133,7 +133,7 @@
     "devices.trace.tip": "Öffnet den Paketaufzeichnung des gewählten Geräts in einem neuen Tab (gespeichert ist er eine .fplog)",
     "devices.loopback.tip": "Zeigt das simulierte Gerät loopback:echo, das zurückschickt, was es bekommt - um Programme ohne Hardware zu probieren",
     "devices.setProjectDefault": "Als Standard für dieses _Projekt",
-    "devices.setProjectDefault.tip": "Macht das gewählte Gerät zum Standardgerät des offenen Projekts oder der Projektmappe: es gilt dort statt des globalen (gespeichert in den Einstellungen von spark, nicht in den Projektdateien)",
+    "devices.setProjectDefault.tip": "Macht das gewählte Gerät zum Standardgerät des offenen Projekts oder der Projektmappe: es gilt dort statt des globalen (gespeichert in der Projekt- oder Projektmappendatei: settings.defaultDevice)",
     "devices.clearProjectDefault": "Projekt-Standard _entfernen",
     "devices.clearProjectDefault.tip": "Das offene Projekt hat kein eigenes Standardgerät mehr: das globale Standardgerät gilt wieder",
     "devices.reload": "Paket-Treiber _neu laden",

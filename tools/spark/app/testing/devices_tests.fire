@@ -428,8 +428,12 @@ class DevicesTests {
         IO.Directory.CreateDirectory(dir)
         IO.File.WriteAllText(IO.Path.Combine(dir, "main.fire"), "print(\"p\")\n")
         var proj = IO.Path.Combine(dir, "P.fireproj")
-        IO.File.WriteAllText(proj, "{\n  \"format\": 1,\n  \"name\": \"P\",\n  \"entry\": \"main.fire\"\n}\n")
+        // (a comment and settings of its own: they stay when spark writes the default device into the file)
+        var original = "{\n  // the project\n  \"format\": 1,\n  \"name\": \"P\",\n  \"entry\": \"main.fire\",\n  \"settings\": { \"mode\": \"debug\" }\n}\n"
+        IO.File.WriteAllText(proj, original)
         w.Explorer.Open(proj)
+        // opened, chosen, nothing set for the project: the file stays as it is
+        Testing.Assert.AreEqual(original, IO.File.ReadAllText(proj))
         Testing.Assert.AreEqual(IO.Path.GetFullPath(proj), w.Devices.Workspace)
         Testing.Assert.IsTrue(w.Devices.Select("gpio:gpiosim"))
         Testing.Assert.IsTrue(w.menuDevicesSetProjectDefault.Enabled)
@@ -443,8 +447,16 @@ class DevicesTests {
         at = w.Devices.View.IndexOf("gpio:gpiosim")
         Testing.Assert.IsTrue(DevShots.Has(w.Devices.View.TipOf(at), "The default device of this project"), w.Devices.View.TipOf(at))
         Testing.Assert.IsTrue(w.menuDevicesClearProjectDefault.Enabled)
+        // in the project file (settings.defaultDevice; its comment and its other settings stay), not in spark's settings
+        var text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsTrue(DevShots.Has(text, "\"defaultDevice\": \"gpio:gpiosim\"") && DevShots.Has(text, "\"mode\": \"debug\"") && DevShots.Has(text, "// the project"), text)
         var settings = IO.File.ReadAllText(IO.Path.Combine(IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-tests-devices-project"), "settings.json"))
-        Testing.Assert.IsTrue(DevShots.Has(settings, "P.fireproj") && DevShots.Has(settings, "gpio:gpiosim"), settings)
+        Testing.Assert.IsFalse(DevShots.Has(settings, "\"projects\"") || DevShots.Has(settings, "gpio:gpiosim"), settings)
+        // forge reads the project with the new setting (and leaves it alone)
+        var plan = w.Services.Plans.LoadNow(proj)
+        Testing.Assert.IsTrue(plan != undefined, "forge plan")
+        Testing.Assert.AreEqual("P", plan.Projects[0].Name)
+        Testing.Assert.AreEqual(0, plan.AllProblems().Count, "|".Join(plan.AllProblems()))
         // a program gets the one that counts (with the host, and without it: FIRE_DEFAULT_DEVICE)
         var vars = new Dictionary<string, string>()
         w.Services.DeviceVariables(vars)
@@ -460,6 +472,7 @@ class DevicesTests {
         q.Press("cancel")
         Testing.Assert.AreEqual("gpio:gpiosim", d.DefaultIdentifier)
         Testing.Assert.AreEqual("loopback:echo", d.GlobalDefault)
+        Testing.Assert.AreEqual(text, IO.File.ReadAllText(proj))
         // Overwrite: the project's becomes the new one (here: none, by Clear Default Device), the global one stays
         w.DevicesClearDefault(w)
         Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.DeviceDefaultDialog, "the question again")
@@ -468,6 +481,8 @@ class DevicesTests {
         Testing.Assert.AreEqual("", d.ProjectDefault)
         Testing.Assert.AreEqual("loopback:echo", d.GlobalDefault)
         Testing.Assert.IsFalse(DevShots.Has(DevShots.Rows(w), "*"), DevShots.Rows(w))
+        text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsTrue(DevShots.Has(text, "\"defaultDevice\": \"\""), text)
         // Ignore (answered without the dialog: Answer): the global one changes and counts until the project is opened again
         w.Devices.Answer = "ignore"
         Testing.Assert.IsTrue(w.Devices.Select("gpio:gpiosim"))
@@ -484,18 +499,21 @@ class DevicesTests {
         w.DevicesSetDefault(w)
         Testing.Assert.IsTrue(w.OpenDialog == undefined, "no question while the project's is ignored")
         Testing.Assert.AreEqual("loopback:echo", d.DefaultIdentifier)
+        // Ignore writes nothing into the project
+        Testing.Assert.AreEqual(text, IO.File.ReadAllText(proj))
         // opened again: the project's counts again
         w.Explorer.Close()
         Testing.Assert.AreEqual("loopback:echo", d.DefaultIdentifier)
         w.Explorer.Open(proj)
         Testing.Assert.IsFalse(d.ProjectIgnored)
         Testing.Assert.AreEqual("", d.DefaultIdentifier)
-        // another window with the same settings and the project: its default device is there
-        var w2 = new SparkApp.MainWindow(new SparkApp.Settings(IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-tests-devices-project")))
+        // another spark with settings of its own (a fresh folder) and the project: the project's default device comes with the project
+        var w2 = new SparkApp.MainWindow(new SparkApp.Settings(SparkShots.Home("devices-project-fresh")))
         w2.AskFirstStart = false
         w2.Explorer.Open(proj)
         Testing.Assert.AreEqual("", w2.Services.Devices.ProjectDefault)
-        Testing.Assert.AreEqual("loopback:echo", w2.Services.Devices.GlobalDefault)
+        Testing.Assert.AreEqual("", w2.Services.Devices.DefaultIdentifier)
+        Testing.Assert.IsTrue(w2.Services.Devices.ProjectOverrides)
         w2.Services.Shutdown()
         // Clear Project Default: the global one counts
         w.DevicesClearProjectDefault(w)
@@ -503,6 +521,9 @@ class DevicesTests {
         Testing.Assert.IsTrue(d.ProjectDefault == undefined)
         Testing.Assert.AreEqual("loopback:echo", d.DefaultIdentifier)
         Testing.Assert.IsFalse(w.menuDevicesClearProjectDefault.Enabled)
+        // ... out of the file again; its comment and its other settings stay
+        text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsTrue(!DevShots.Has(text, "defaultDevice") && DevShots.Has(text, "\"mode\": \"debug\"") && DevShots.Has(text, "// the project"), text)
         w.Explorer.Close()
         w.Services.Shutdown()
         IO.Directory.Delete(dir, true)

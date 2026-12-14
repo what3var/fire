@@ -625,8 +625,8 @@ namespace SparkApp {
     // The Devices panel and the Devices menu (ROADMAP_IDE F5, docs/tools/spark.md "Devices"; src/fire.Editor DevicesPanelControl and MainWindow): the
     // devices of the device service of spark (Services.Devices: the serial ports of the machine, the simulated loopback device when it is shown, the devices
     // of the drivers of the installed packages - Reload Package Drivers), searched, connected, disconnected, checked; the default device (Device.Default of
-    // the programs spark runs): global - saved with the settings of spark, as the C# spark kept it for the user - and overridable per project (spark's
-    // settings, `devices.projects`: workspace -> device; a change of the default while the project's counts asks whether to overwrite the project's or to
+    // the programs spark runs): global - saved with the settings of spark, as the C# spark kept it for the user - and overridable per project (in the project or
+    // solution file, `settings.defaultDevice`, written only by Set as Default for this Project / Clear Project Default / Overwrite; a change of the default while the project's counts asks whether to overwrite the project's or to
     // ignore it until the project is opened again); the packet trace of a device as a document and its terminal. The strip is data (Tools); the list is
     // drawn anew when the service changed, at most every 200 ms (a device that sends all the time does not redraw the panel every cycle).
     class DevicesWindow {
@@ -1008,7 +1008,7 @@ namespace SparkApp {
         public undefined Answered(string id, string answer) {
             var service = this.Service
             if (answer == "overwrite") {
-                this.SaveProjectDefault(id)
+                if (!this.SaveProjectDefault(id)) { return }
                 this.bench.Status(id == "" ? DevicesWindow.T("status.projectNone") : I18n.Format("spark", "devices.status.projectDefault", "id", id))
             } else if (answer == "ignore") {
                 service.DefaultIdentifier = id
@@ -1018,46 +1018,61 @@ namespace SparkApp {
             this.Fill()
         }
 
-        // ---- the default device of the project (spark's settings: devices.projects, workspace -> identifier) ----
+        // ---- the default device of the project (in the project or solution file: settings.defaultDevice, as settings.port of a board) ----
 
-        any ProjectTable() {
-            var text = this.bench.Settings.Json("devices.projects")
-            if (text == undefined || text == "") { return undefined }
-            try { return Json.Parse(text) } catch (Exception e) { return undefined }
-        }
-
-        // The default device the settings keep for a workspace (undefined: none).
-        public string StoredProjectDefault(string workspace) {
-            if (workspace == undefined) { return undefined }
-            any v = Spark.Services.J.Get(this.ProjectTable(), workspace)
-            if (v is of string) { return v }
+        // The default device a project or solution file keeps (`settings.defaultDevice`; "": none; undefined: the project has none of its own).
+        public static string StoredProjectDefault(string workspace) {
+            if (workspace == undefined || !IO.File.Exists(workspace)) { return undefined }
+            try {
+                // (a project file may have comments: JsonText reads them)
+                var settings = new Spark.Services.JsonText(IO.File.ReadAllText(workspace)).Member("settings")
+                if (settings == undefined) { return undefined }
+                var v = new Spark.Services.JsonText(settings).Member("defaultDevice")
+                if (v == undefined) { return undefined }
+                any id = Json.Parse(v)
+                if (id is of string) { return id }
+            } catch (Exception e) { }
             return undefined
         }
 
         // The workspace opened (a solution, a project; undefined: closed): its default device counts, not ignored (Ignore lasts until it is opened again).
         public undefined WorkspaceOpened(string workspace) {
             this.Workspace = workspace
-            this.Service.OpenProject(this.StoredProjectDefault(workspace))
+            this.Service.OpenProject(DevicesWindow.StoredProjectDefault(workspace))
             this.Fill()
         }
 
-        // Keeps `id` ("" none; undefined: the project has none of its own) as the default device of the open workspace.
-        undefined SaveProjectDefault(string id) {
-            if (this.Workspace == undefined) { return }
-            var w = new Spark.Services.JsonWriter()
-            w.BeginObject()
-            any table = this.ProjectTable()
-            if (Spark.Services.J.IsObject(table)) {
-                foreach (key in table.Keys()) {
-                    any v = table.Get(key)
-                    if (key != this.Workspace && v is of string) { w.Name(key).String(v) }
+        // Writes `id` ("" none; undefined: the project has none of its own - the member goes, and `settings` when nothing else is in it) into the file of
+        // the open workspace, in place (its comments, order and spaces stay). Only Set as Default for this Project, Clear Project Default and Overwrite
+        // write it. false: the file could not be written (the status bar says why).
+        bool SaveProjectDefault(string id) {
+            if (this.Workspace == undefined) { return false }
+            try {
+                var t = new Spark.Services.JsonText(IO.File.ReadAllText(this.Workspace))
+                var settings = t.Member("settings")
+                if (id != undefined) {
+                    var value = Spark.Services.JsonWriter.Quote(id)
+                    if (settings == undefined) { t.SetMember("settings", "{ \"defaultDevice\": " + value + " }") }
+                    else {
+                        var inner = new Spark.Services.JsonText(settings)
+                        inner.SetMember("defaultDevice", value)
+                        t.SetMember("settings", inner.Text)
+                    }
+                } else if (settings != undefined) {
+                    var inner = new Spark.Services.JsonText(settings)
+                    if (inner.RemoveMember("defaultDevice")) {
+                        any rest = Json.Parse(inner.Text)
+                        if (Spark.Services.J.IsObject(rest) && rest.Keys().length == 0) { t.RemoveMember("settings") }
+                        else { t.SetMember("settings", inner.Text) }
+                    }
                 }
+                IO.File.WriteAllText(this.Workspace, t.Text)
+            } catch (Exception e) {
+                this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.Message))
+                return false
             }
-            if (id != undefined) { w.Name(this.Workspace).String(id) }
-            w.EndObject()
-            this.bench.Settings.SetJson("devices.projects", w.ToString())
-            try { this.bench.Settings.Save() } catch (Exception e) { this.bench.Status(e.Message) }
             this.Service.OpenProject(id)
+            return true
         }
 
         // Set as Default for this Project: the chosen device is the default device of the open project.
@@ -1068,7 +1083,7 @@ namespace SparkApp {
             }
             var s = this.Need()
             if (s == undefined) { return }
-            this.SaveProjectDefault(s.Identifier)
+            if (!this.SaveProjectDefault(s.Identifier)) { return }
             this.bench.Status(I18n.Format("spark", "devices.status.projectDefault", "id", s.Identifier))
             this.Fill()
         }
@@ -1079,7 +1094,7 @@ namespace SparkApp {
                 this.bench.Status(DevicesWindow.T("status.noProject"))
                 return
             }
-            this.SaveProjectDefault(undefined)
+            if (!this.SaveProjectDefault(undefined)) { return }
             this.bench.Status(DevicesWindow.T("status.projectDefaultCleared"))
             this.Fill()
         }

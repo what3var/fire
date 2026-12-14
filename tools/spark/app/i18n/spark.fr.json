@@ -133,7 +133,7 @@
     "devices.trace.tip": "Ouvre la trace des paquets de l’appareil choisi dans un nouvel onglet (enregistrée, c’est un .fplog)",
     "devices.loopback.tip": "Montre l’appareil simulé loopback:echo, qui renvoie ce qu’il reçoit - pour essayer des programmes sans matériel",
     "devices.setProjectDefault": "Définir par défaut pour ce _projet",
-    "devices.setProjectDefault.tip": "Fait de l’appareil choisi l’appareil par défaut du projet ou de la solution ouverts : il y remplace l’appareil par défaut global (gardé dans les réglages de spark, pas dans les fichiers du projet)",
+    "devices.setProjectDefault.tip": "Fait de l’appareil choisi l’appareil par défaut du projet ou de la solution ouverts : il y remplace l’appareil par défaut global (enregistré dans le fichier du projet ou de la solution : settings.defaultDevice)",
     "devices.clearProjectDefault": "Effacer le défaut du pro_jet",
     "devices.clearProjectDefault.tip": "Le projet ouvert n’a plus d’appareil par défaut à lui : l’appareil par défaut global compte de nouveau",
     "devices.reload": "_Recharger les pilotes des paquets",

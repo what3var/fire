@@ -133,7 +133,7 @@
     "devices.trace.tip": "Otwiera śledzenie pakietów wybranego urządzenia w nowej karcie (zapisane jest plikiem .fplog)",
     "devices.loopback.tip": "Pokazuje symulowane urządzenie loopback:echo, które odsyła to, co dostaje - by próbować programów bez sprzętu",
     "devices.setProjectDefault": "Ustaw jako domyślne dla tego _projektu",
-    "devices.setProjectDefault.tip": "Czyni wybrane urządzenie urządzeniem domyślnym otwartego projektu lub rozwiązania: zastępuje tam globalne urządzenie domyślne (zapisane w ustawieniach spark, nie w plikach projektu)",
+    "devices.setProjectDefault.tip": "Czyni wybrane urządzenie urządzeniem domyślnym otwartego projektu lub rozwiązania: zastępuje tam globalne urządzenie domyślne (zapisane w pliku projektu lub rozwiązania: settings.defaultDevice)",
     "devices.clearProjectDefault": "Usuń domyślne pro_jektu",
     "devices.clearProjectDefault.tip": "Otwarty projekt nie ma już własnego urządzenia domyślnego: znów obowiązuje globalne urządzenie domyślne",
     "devices.reload": "Załaduj _ponownie sterowniki pakietów",
