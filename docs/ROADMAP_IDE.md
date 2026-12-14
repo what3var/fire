@@ -1063,7 +1063,7 @@ Ende-zu-Ende `tests/spark/debugger`):
 * **Einstellungsseiten der Erweiterungen**: `ISettingsPage` aus `registry.SettingsPage` (auch aus Plugins - der Dialog lädt die Erweiterung dafür)
   und die in der Beschreibung erklärten Einstellungen im Einstellungsdialog (wie seit F1, jetzt aus den gefundenen Erweiterungen).
 * **Die kleinen Editoren als Erweiterungen** (`tools/spark/ext`, je eine Bibliothek mit Beschreibung, Leiste als Daten und Texten de/en/fr/es):
-  `spark.markdown` (Text, Vorschau oder beides; Links in der Vorschau mit Zurück/Vor; die Hilfe: Hilfe > Dokumentation, F1 - `docs/README.md`),
+  `spark.markdown` (Text, Vorschau oder beides; Links in der Vorschau mit Zurück/Vor; die Hilfe: Hilfe > Dokumentation, Strg+F1 - `docs/README.md`),
   `spark.stats` (`.stats.json`), `spark.profile` (`.fireprofile`; neu *Ausführen > Profil speichern* aus dem Panel Profil), `spark.packets` (`.fplog`),
   `spark.pixel` (PNG/BMP/GIF über *Öffnen mit*; Stift, Radierer, Füllen, Pipette, Palette, Zoom, Raster, eigenes Undo, gespeichert als PNG) -
   statisch, dieselbe Registrierung; **`spark.hex`** (Binärdateien, jede Datei über *Öffnen mit*; ein Hex-Zeichen überschreibt ein Halbbyte, Undo,
@@ -1751,9 +1751,11 @@ Der Test Explorer von spark in fire findet die Tests **vor** einem Lauf (Entsche
 * Tests: `TestExplorerTests` (7: vor dem Lauf, Zum Test, Zustände und Läufe, läuft, gespeicherte Datei, Skript, Bild `test-explorer`), `TestCatalogTests` (4) und `TestScanTests` (3) im Dienst, `tests/ide/serve-tests`
   (die Anfrage selbst: Namespace, Titel, Zeile, Text statt Datei, Datei ohne Tests, nicht lesbar).
 
-#### Stand F5: Hilfemenue (13.12.2026)
+#### Stand F5: Hilfemenue (13.12.2026, ergänzt 14.12.2026)
 
-*Help > The fire Language* oeffnet `docs/language/README.md` (Ordner wie beim Befehl `markdown.help`), *View > Toggle Markdown / Design Preview* (`Ctrl+Shift+V`) schaltet den Markdown-Reiter zwischen Text und Vorschau (neuer Editorbefehl `togglePreview` von `IEditor.Edit`). Offen: *Help > First Steps* (der Text liegt nur in `src/fire.Editor/Help/First Steps.md`; Ort im Install und in den Docs ist zu entscheiden), die Entwurfsvorschau des Markup-Editors. Tests `HelpMenuTests` (2), `MenuTipTests`.
+*Help > The fire Language* oeffnet `docs/language/README.md` (Ordner wie beim Befehl `markdown.help`), *View > Toggle Markdown / Design Preview* (`Ctrl+Shift+V`) schaltet den Markdown-Reiter zwischen Text und Vorschau (neuer Editorbefehl `togglePreview` von `IEditor.Edit`). Offen: die Entwurfsvorschau des Markup-Editors (siehe unten). Tests `HelpMenuTests`, `MenuTipTests`.
+
+**14.12.2026 (Entscheidung des Benutzers): F1 ist *Help > First Steps*, Strg+F1 die Dokumentation.** *First Steps* liegt jetzt in den Docs: `docs/tools/first-steps.md` (der Text des C#-Editors, gegen den heutigen Stand geprüft und neu geschrieben: Menüs und Tasten von spark in fire, die Befehle von forge und ember, alle Beispiele laufen mit `forge run`); der Befehl `HelpFirstSteps` findet den Ordner wie *The fire Language* (`FIRE_DOCS`, sonst `docs/` neben spark oder darüber; fehlt er, sagt es die Statuszeile). *Help > Documentation* (`markdown.help` von `spark.markdown`, öffnet `docs/README.md`, die Startseite der Dokumentation) hat jetzt **Strg+F1**; die Zeile steht im Menü unter *First Steps*. *Welcome...* hatte Strg+F1 und hat jetzt keine Taste. Im kleinen Modus (kein Menü) nimmt `Workbench.SmallKeys` beide Tasten. Tests: `HelpMenuTests` (4: Umschalten, Sprache, First Steps, F1/Strg+F1 in vollem und kleinem Modus), `MenuTipTests` (Hinweis der Zeile *First Steps* in sechs Sprachen), `ExtTests.Help`.
 
 ### Fest eingeplant, später
 
@@ -1767,3 +1769,34 @@ Der Test Explorer von spark in fire findet die Tests **vor** einem Lauf (Entsche
 | Neugliederung von Menüs und Symbolleisten (Vorgabe des Benutzers) | F1, sobald festgelegt |
 | Schrift: Shaping mit Umordnung (indische Schriften, Khmer, Myanmar), explizite Bidi-Einbettungen und Isolates | F4 (mit Chinesisch und der Übersetzung) |
 | Schrift: farbige Emoji (COLR, CBDT/sbix), variable Schriften (CFF2, gvar) | F5 |
+
+## Offen: spätere Punkte (Stand 14.12.2026)
+
+Vom Benutzer bestätigte Punkte, die nach dem heutigen Stand von spark in fire folgen (Grundlage: [spark-parity.md](tools/spark-parity.md)); je Punkt eine Zeile, was fehlt und warum.
+
+**In Arbeit** (ein anderer Agent baut sie jetzt; die Liste soll vollständig sein):
+
+| Punkt | Inhalt |
+|---|---|
+| Git: Repository-Ansicht | Graph der Commits, Rebase, Merge, Cherry-pick, Revert, Reset, Tags (die Zeile *Git > Repository* ist noch NotYet) |
+| Git: Buchstaben im Explorer | der Zustand einer Datei (geändert, neu, ...) als Buchstabe im Solution Explorer, wie in der Liste des Git-Fensters |
+| Git: Zweig in der Statuszeile | der Name des Zweigs in der Statuszeile, ein Klick öffnet den Dialog der Zweige |
+| Git: Knöpfe in jeder Zeile | Stage, Unstage, Discard als Knopf in der Zeile statt nur Leiste und Kontextmenü |
+| Git: Name und Adresse des Commits | ein Dialog für die Identität (`user.name`, `user.email`); heute sagt eine Meldung die zwei Befehle |
+| Git: Strg+Eingabe im Nachrichtenfeld | Strg+Eingabe im Feld der Commit-Nachricht bestätigt den Commit (`UI.TextArea` braucht dafür einen Tastenhaken) |
+
+**Später** (noch nicht begonnen):
+
+| Punkt | Inhalt |
+|---|---|
+| Test Explorer: eine Zeile je Parametersatz | ein Test mit `[Parameters]` erscheint mit einer Zeile je Satz, jede mit eigenem Ergebnis (das C#-spark hat sie) |
+| Test Explorer: Text ungespeicherter Dokumente | der Katalog der Tests liest den Text aus dem Editor (Überlagerung), nicht nur die gespeicherte Datei |
+| Test Explorer: Detailbereich | unter dem Baum die Meldung, die Ausgabe und der Aufrufstapel des gewählten Tests |
+| Test Explorer: gleicher Klassenname in zwei Projekten | zwei Projekte mit einer Klasse gleichen Namens teilen heute ein Zustandssymbol; der Zustand soll je Projekt und Klasse gelten |
+| Git: einzelne Zeilen bereitstellen | Zeilen oder Blöcke eines Diffs bereitstellen und zurücknehmen (der Benutzer hat nicht entschieden: "später") |
+| Entwurfsvorschau | die zweite Hälfte von `Strg+Umschalt+V` (*Toggle Markdown / Design Preview*): die Vorschau des Markup-Editors, zusammen mit Phase 9 des Markup-Designers |
+| Geräte | der Dienst (Gerätemanager, Treiber-Agent, Paketaufzeichnung), das Fenster *Devices* mit seinen Bedienelementen und die Zeilen des Menüs *Devices* (heute alle NotYet), das Terminalfenster eines Geräts |
+| MCP-Server | der Dienst im Host (starten, anhalten, Status; dieselben Werkzeuge und Verbindungsdatei wie in [spark-mcp.md](tools/spark-mcp.md)) und die Zeile *Tools > MCP Server* |
+| Assistent | das Chat-Fenster und der Modell-Client (baut und startet `packages/assistant`, [assistant](ai/assistant.md)) und die Zeile *Tools > Assistant* |
+
+Geräte, MCP-Server und Assistent sind jeweils eine größere Arbeit für sich und werden getrennt geplant.
