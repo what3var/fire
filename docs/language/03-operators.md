@@ -201,7 +201,8 @@ print(u || false)           // undefined
 
 For a value that may be no bool at all (`any` - JSON, settings) **`x == true` is the safe test**: a value of another kind is never equal to a bool, so
 `x == true` is `undefined` for it, and `if` does not run its `then`. `x != false` is *not* the same: for `1` or `"yes"` it is `undefined` as well, so
-`if (x != false)` skips its `then` there too - write `if (x == true)` and let `else` take the rest.
+`if (x != false)` skips its `then` there too - write `if (x == true)` and let `else` take the rest. The compiler warns about a `!=` (or `!(a == b)`)
+of a value of type `any` and a bool, a number, a string, an array or a lambda (`TC043`): it is undefined, not `true`, when the kinds differ.
 
 ## Tests: `is of`, `is in`, `is from`, `is under`, `is alive`
 

@@ -493,6 +493,29 @@ must be a bool"), und `any` dort wie bei `&&` melden? (Empfehlung: ja, eine Rege
 Redewendung `x != false` (s. o.) - eine Warnung, wo `x` `any` ist? (Empfehlung: nein, `x == true` ist die sichere Form; in der Dokumentation
 nennen); (4) eine Bedingung, die ein `bool` ist, der undefined sein kann (`NUL_MayBeUndefined`, etwa ein `bool` ohne Wert), ohne
 `undefined`-Zweig: melden? (Empfehlung: nein - "else faengt false und undefined" ist die Regel des Besitzers).
+- E. (Nachtrag zu den offenen Punkten) Besitzer zu (2): "Das sollte so sein" - **`!x` und jede Bedingung nehmen nur bools**, wie `&&`/`||`:
+  ein bekannter Typ, der kein `bool` ist (Zahl, `char`, Enum-Wert, string, Objekt, Array, Lambda), als Bedingung (`if`, auch mit
+  `undefined`-Zweig, `while`, `for`, `do`, `?:`) oder als Operand von `!` ist `TC002`, lax wie strict ("A condition must be a 'bool', not 'int' -
+  write 'n != 0'", "The built-in operator '!' takes only a bool ('int') - write 'n == 0'"; fuer `!` der umgekehrte Test: `s == ""`,
+  `o == undefined`); vorher `TC001`, lax eine Warnung. `any` dort wie bei `&&`/`||`: `TC001`, lax Warnung, strict Fehler (vorher meldete es
+  nichts). Ein `bool`, der undefined sein kann, `undefined` selbst und ein Typparameter: nichts. Zur Laufzeit unveraendert: eine Bedingung, die
+  kein bool ist, wirft `ArgumentException` "A condition must be a bool, not Int.", `!5` "'!' (negation) expects bool, not Int."
+  (typechecker1.c CheckBoolValue). Zu (3) und (4) wie empfohlen: `x == true` ist die sichere Form fuer einen Wert, der kein bool sein muss
+  (SPEC 5.10.1, Sprache "Operators"/"Control flow"); (4) meldet nichts. Zu (3) dann der Besitzer: "Da sollten wir allerdings warnen, wenn so eine
+  Situation moeglich ist", eingeengt auf `!=`: **`TC043` auch fuer ein `!=` (und `!(a == b)`), das zwei nie gleiche Arten treffen *kann*** - ein
+  Operand `any` (gleich woher: deklariert, JSON, ein Member eines unbekannten Typs), der andere eine der fuenf Arten ("'any' != 'bool' may be
+  undefined at run time, not true: when 'x' is not a bool ... - 'if (x == true)' is the safe test ..."; sonst "cast it first ('x!int') ... or
+  test it ('x is of int')"), immer eine Warnung. Nicht fuer `==`: ein `==`, das undefined wird, landet im `else` wie das erwartete `false`; ein
+  `!=`, das undefined wird, landet ebenfalls im `else`, erwartet war aber `true`. Nicht fuer `undefined`, Objekte, `any` auf beiden Seiten, die
+  Faelle eines `switch` (typechecker2.c CheckMayNeverEqual). Fuer `==` und `!=` gemessen waren es in den Paketen 227 Warnungen (davon 24 an
+  `!=`) - daher die Einengung.
+  Fallout: Pakete (62, zwei Durchgaenge) 0 Fehler, kein neues `TC002` (kein Paket hatte eine Bedingung oder ein `!` eines bekannten
+  Nicht-bool); neu 72 lax-Warnungen `TC001` fuer eine Bedingung oder ein `!` auf `any` und 24 `TC043` an `!=` (data 5, ui 3, circuits.ui 3,
+  reflection 2, http.rpc 2, circuits 2, ai.models 2, ui.docking, http.pages, gpio, data.memory, assistant je 1). spark (Loesung `--check
+  --all`): 39 `TC001` + 15 `TC043`; die Erweiterungen ausserhalb der Loesung (mesh 1, hex 1, datamodel 8, markup 10, circuit 10, blocks 4): 34
+  `TC001`; ember 4 `TC001` + 2 `TC043`; Beispiele (24) und Projektvorlagen (Terminal, Library): dieselben Meldungen wie vorher. Kein Code
+  musste geaendert werden. Tests: types 3085 (lax)/3086 (strict) Bedingungen und `!`, 3087 (lax)/3088 (strict) `!=` mit `any`; 3081/3082
+  erwarten jetzt `TC002`; native 0070 geht fuer das Werfen zur Laufzeit ueber `any`.
 
 ### D4. Ein Enum als Typargument ist zur Laufzeit bekannt
 

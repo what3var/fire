@@ -135,7 +135,9 @@ such a comparison is the warning `TC043`, in lax and in strict mode (`'string' =
 are never equal - ...`); its type is then a `bool` that may be undefined (it goes into a `bool`, not into a `defined bool`). An equality the
 checker knows can meet no two such kinds (two operands of one kind, or an object or `undefined` on one side) is a `defined bool`. The **cases of a
 `switch`** compare with `==` but take no `undefined`: a case of another kind than the value does not match (`switch (x) { case "1": ... case 1: ...
-}` over an `any` takes the case of the value's kind) - where the types are known that is `TC043` too ("The case never matches: ...").
+}` over an `any` takes the case of the value's kind) - where the types are known that is `TC043` too ("The case never matches: ..."). A `!=`
+(or `!(a == b)`) of a value of type `any` and one of the five kinds *may* be such a comparison: `TC043` as well, in its own words (`'any' != 'int'
+may be undefined at run time, not true: ...`; not for `==` - 5.10.1).
 
 **`&&` and `||` take only bools** (DECISIONS Nachtrag 14.12.2026 (5)): an operand whose type the checker knows and that is no `bool` - a number, a
 string, an object, an array, a lambda, `undefined` - is the compile error `TC002`, in lax mode too (`The built-in operator '&&' takes only bools
@@ -1599,9 +1601,12 @@ another. A condition is **true, false or undefined** (DECISIONS Nachtrag 14.12.2
 
 **`x == true` is the safe test of a value that may be no bool** (`any`: JSON, settings): it is `true` only for `true` - for a value of another
 kind it is undefined (two kinds that are never equal, 1.1), which is no `then`. `x != false` is not its opposite there: on a number or a string it
-is undefined too, so `if (x != false)` does *not* run its `then` for `x = 1` (before December 2026 it did - `!=` of two kinds was `true`). The
-compiler does not warn about `x != false` on `any`; write `if (x == true)` (or `x is of bool b && b`): its `else` takes `false`, `undefined` and
-every value of another kind.
+is undefined too, so `if (x != false)` does *not* run its `then` for `x = 1` (before December 2026 it did - `!=` of two kinds was `true`). Write
+`if (x == true)` (or `x is of bool b && b`): its `else` takes `false`, `undefined` and every value of another kind. The compiler warns where a `!=`
+*may* meet two such kinds - one operand of type `any` (wherever it comes from), the other a `bool`, a number, a string, an array or a lambda;
+`!(a == b)` the same: `TC043` (always a warning; `'any' != 'bool' may be undefined at run time, not true: when 'x' is not a bool ... - 'if (x ==
+true)' is the safe test ...`). Not for `==`: an `==` that is undefined goes into the `else` like the `false` that is expected, while an undefined
+`!=` goes into the `else` where `true` was expected. Not for `undefined`, an object or `any` on both sides.
 
 The type checker: `!`, `&&` and `||` of two `defined bool`s are a `defined bool`; with an operand that may be undefined the result may be
 undefined; otherwise it is a plain `bool`. An `undefined` branch whose condition is a `defined bool` (a comparison `<`, a test `is of`, two
