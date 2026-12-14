@@ -1407,8 +1407,71 @@ static const char* OverloadableSymbol(FcBinaryOp op) {
     }
 }
 static void CheckOperatorText(FcTC* t, const FcST* receiver, const char* name, int argc, const FcST* index, int line);
-static const FcST* InferClassOperator(FcTC* t, FcBinaryOp op, const char* symbol, const FcST* left, const FcST* right, int line);
-static const FcST* IndexOperator(FcTC* t, const FcST* target, const char* name, int argc, const FcST* index, const FcST* value, int line);
+static const FcST* InferClassOperator(FcTC* t, FcBinaryOp op, const char* symbol, const FcST* left, const FcST* right, FcExpr* rightExpr, int line);
+
+/* ---- the built-in operators between built-in types (SPEC 1.1; DECISIONS Nachtrag 14.12.2026 (4)) ----
+ * Where the types of both operands are known, an operand the built-in operator never takes is TC002, in lax mode too: arithmetic (`+ - * / % ^`), the
+ * order (`< <= > >=`) and the bit operators (`& | # << >> >>>`) take numbers - int, float (not for the bit operators), word, an enum value and a char,
+ * which is its code (an int); `+` with a string on either side joins texts; `<` and the others compare two strings too. A string anywhere else, a bool
+ * (TC_BOOL_IS_NUMBER), an array or a lambda is the error. `==`/`!=`, `&&`/`||`, `??`, `any`, an object (the operators of a class), a type parameter and
+ * `undefined` are not judged here. */
+/* The switch of the decision the owner still confirms (bool in arithmetic): false - a bool is a number only with a cast ('b!int': true is 1, false 0), as
+ * `int x = true` is an error; true - a bool is its number in arithmetic, the order and the bit operators. The run time says the same with FIRE_BOOL_NUMBER
+ * (native/runtime/fire_rt.h). */
+#define TC_BOOL_IS_NUMBER false
+static bool fcIsComparison(FcBinaryOp op);
+static void ReportOperator(FcTC* t, const char* text, int line);
+typedef enum FcOperandClass { OPC_Skip, OPC_Number, OPC_Float, OPC_Bool, OPC_String, OPC_Thing } FcOperandClass;
+static FcOperandClass OperandClass(const FcST* s) {
+    if (s->typeParam != NULL) return OPC_Skip;
+    switch (s->kind) {
+        case STK_Int: case STK_Word: case STK_Char: case STK_Enum: return OPC_Number;
+        case STK_Float: return OPC_Float;
+        case STK_Bool: return TC_BOOL_IS_NUMBER ? OPC_Number : OPC_Bool;
+        case STK_String: return OPC_String;
+        case STK_Array: case STK_Lambda: return OPC_Thing;
+        default: return OPC_Skip;   /* (any, an object, undefined) */
+    }
+}
+/* the text of an operand for a hint: its name or its literal, otherwise 'x' */
+static const char* OperandText(FcExpr* e) {
+    if (e->kind == EK_IdentifierExpr) return ((FcIdentifierExpr*)e)->name;
+    if (e->kind == EK_LiteralExpr && ((FcLiteralExpr*)e)->value.kind == VK_Bool) return ((FcLiteralExpr*)e)->value.b ? "true" : "false";
+    return "x";
+}
+static void CheckBuiltinOperands(FcTC* t, FcBinaryExpr* b, const FcST* left, const FcST* right) {
+    FcBinaryOp op = b->op;
+    const char* symbol = OverloadableSymbol(op);
+    FcOperandClass l, r;
+    bool bits, order;
+    const char* pair;
+    if (symbol == NULL || op == BOP_Eq || op == BOP_NotEq) return;
+    l = OperandClass(left); r = OperandClass(right);
+    if (l == OPC_Skip || r == OPC_Skip) return;
+    if (op == BOP_Add && (l == OPC_String || r == OPC_String)) return;   /* (joins the texts) */
+    order = fcIsComparison(op);
+    bits = op == BOP_BitAnd || op == BOP_BitOr || op == BOP_BitXor || op == BOP_ShiftLeft || op == BOP_ShiftRight || op == BOP_ShiftRightLogical;
+    if (order && l == OPC_String && r == OPC_String) return;
+    if ((l == OPC_Number || (l == OPC_Float && !bits)) && (r == OPC_Number || (r == OPC_Float && !bits))) return;
+    pair = TF(t, "'%s' %s '%s'", S_(t, left), symbol, S_(t, right));
+    if (l == OPC_String || r == OPC_String)
+        ReportOperator(t, order ? TF(t, "The built-in operator '%s' compares a string only with a string (%s)", symbol, pair)
+            : TF(t, "The built-in operator '%s' takes no string (%s) - only '+' joins texts", symbol, pair), b->h.line);
+    else if (l == OPC_Bool || r == OPC_Bool) {
+        if ((op == BOP_BitAnd || op == BOP_BitOr || op == BOP_BitXor) && l == OPC_Bool && r == OPC_Bool)
+            ReportOperator(t, TF(t, "The built-in operator '%s' takes no bool (%s) - write %s", symbol, pair,
+                op == BOP_BitAnd ? "'&&' for the logical and" : op == BOP_BitOr ? "'||' for the logical or" : "'!=' for the exclusive or of two bools"), b->h.line);
+        else
+            ReportOperator(t, TF(t, "The built-in operator '%s' takes no bool (%s) - write '%s!int' for its number (true is 1, false 0)", symbol, pair,
+                OperandText(l == OPC_Bool ? b->left : b->right)), b->h.line);
+    }
+    else if (l == OPC_Thing || r == OPC_Thing)
+        ReportOperator(t, TF(t, "The built-in operator '%s' takes no %s (%s)", symbol, (l == OPC_Thing ? left : right)->kind == STK_Array ? "array" : "lambda", pair), b->h.line);
+    else ReportOperator(t, TF(t, "The built-in operator '%s' takes no float (%s) - it takes int, word and char ('x!int' rounds a float)", symbol, pair), b->h.line);
+}
+static const FcST* IndexOperator(FcTC* t, const FcST* target, const char* name, int argc, const FcST* index, const FcST* value, FcExpr* indexExpr, int line);
+/* a char as the number it is in arithmetic (its code: an int without a unit) */
+static const FcST* CharAsNumber(FcTC* t, const FcST* s) { return s->kind == STK_Char || (TC_BOOL_IS_NUMBER && s->kind == STK_Bool) ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : s; }
 static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     const FcST* left;
     const FcST* right;
@@ -1419,7 +1482,8 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     if ((symbol = OverloadableSymbol(b->op)) != NULL) {
         const FcST* overloaded;
         if (left->kind == STK_Class && left->cls) CheckOperatorText(t, left, TF(t, "operator%s", symbol), 1, right, b->h.line);
-        if ((overloaded = InferClassOperator(t, b->op, symbol, left, right, b->h.line)) != NULL) return overloaded;
+        if ((overloaded = InferClassOperator(t, b->op, symbol, left, right, b->right, b->h.line)) != NULL) return overloaded;
+        CheckBuiltinOperands(t, b, left, right);
     }
     if (b->op == BOP_Coalesce) {
         /* `a ?? b`: the common type of both; defined when a is or b is */
@@ -1434,7 +1498,7 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     }
     type = InferBinaryType(t, b, left, right);
     if (type->kind == STK_Int && (left->wide | right->wide) != 0) { FcST* r = stCopy(TC_, type); r->wide = left->wide > right->wide ? left->wide : right->wide; type = r; }
-    unit = BinaryUnit(t, b, left, right);
+    unit = BinaryUnit(t, b, CharAsNumber(t, left), CharAsNumber(t, right));
     return stIsNumber(type) ? stWithUnit(TC_, type, unit, false) : type;
 }
 static const char* BinOpText(FcBinaryOp op) {
@@ -1485,6 +1549,11 @@ static const FcST* InferBinaryType(FcTC* t, FcBinaryExpr* b, const FcST* left, c
     if (fcIsComparison(op) && (left->kind == STK_Enum || right->kind == STK_Enum)) return ST_BOOL;
     if (left->kind == STK_Enum) left = ST_INT;
     if (right->kind == STK_Enum) right = ST_INT;
+    /* (a char in arithmetic and the bit operators is its code, an int: `'a' + 1` is 98, `c * 2` an int; the order compares it as one) */
+    if (op != BOP_And && op != BOP_Or && op != BOP_Coalesce && !(op == BOP_Add && (left->kind == STK_String || right->kind == STK_String)) && !(left->kind == STK_Char && right->kind == STK_Char && fcIsComparison(op))) {
+        if (left->kind == STK_Char || (TC_BOOL_IS_NUMBER && left->kind == STK_Bool)) left = ST_INT;
+        if (right->kind == STK_Char || (TC_BOOL_IS_NUMBER && right->kind == STK_Bool)) right = ST_INT;
+    }
     if ((left->kind == STK_Word || right->kind == STK_Word) && !(op == BOP_And || op == BOP_Or || fcIsComparison(op)) && left->kind != STK_String && right->kind != STK_String) {
         const FcST* other = left->kind == STK_Word ? right : left;
         if (other->kind == STK_Int || other->kind == STK_Word) return ST_WORD;
@@ -1590,7 +1659,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
                 FcLambdaParam* p1 = (FcLambdaParam*)setter->params->items[1];
                 target = DeclaredOrDynamic(t, p1->type, p1->arrayRanks->count, map);
                 CheckOperatorText(t, tt, "SetIndex", 2, index, ix->h.line);
-                IndexOperator(t, tt, "SetIndex", 2, index, NULL, ix->h.line);
+                IndexOperator(t, tt, "SetIndex", 2, index, NULL, ix->index, ix->h.line);
                 if (!p1->byRef) parameter = TF(t, "parameter '%s' of 'operator[]' of '%s'", p1->name, S_(t, tt));
             } else {
                 target = ST_DYNAMIC;
@@ -1602,7 +1671,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
         default: target = ST_DYNAMIC; break;
     }
     value = InferExpected(t, a->value, target);
-    if (overloadedIndex != NULL) IndexOperator(t, indexed, "SetIndex", 2, overloadedIndex, value, a->h.line);
+    if (overloadedIndex != NULL) IndexOperator(t, indexed, "SetIndex", 2, overloadedIndex, value, ((FcIndexExpr*)a->target)->index, a->h.line);
     if (a->target->kind == EK_IdentifierExpr && fcDictCount(&t->pendingVars) > 0) TypePendingVar(t, (FcIdentifierExpr*)a->target, value);
     if (t->deriveDefined && (a->target->kind == EK_MemberExpr || (a->target->kind == EK_IdentifierExpr && IsFieldRef(t, (FcIdentifierExpr*)a->target))))
         NoteFieldWrite(t, a->target, a->target->kind == EK_MemberExpr ? ((FcMemberExpr*)a->target)->name : ((FcIdentifierExpr*)a->target)->name, a->value, value);
@@ -1663,7 +1732,7 @@ static const FcST* InferIndex(FcTC* t, FcIndexExpr* ix) {
     if (target->kind == STK_Array) return target->element;
     if (target->kind == STK_String) return ST_CHAR;
     if (target->kind == STK_Class) {
-        const FcST* overloaded = IndexOperator(t, target, "GetIndex", 1, index, NULL, ix->h.line);
+        const FcST* overloaded = IndexOperator(t, target, "GetIndex", 1, index, NULL, ix->index, ix->h.line);
         if ((getter = FindMethod(t, target, "GetIndex", 1, &map)) != NULL) return getter->returnType ? DeclaredOrDynamic(t, getter->returnType, 0, map) : ST_DYNAMIC;
         if (overloaded) return overloaded;
     }
