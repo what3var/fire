@@ -1,0 +1,447 @@
+// Absolute layout (docs/ui/containers.md, "Absolute layout and anchors"): children of a Panel/Canvas at Left/Top/Width/Height, kept at their distances to the
+// edges named by Anchor when the container changes its size (like WinForms), the designer's SetBounds/BoundsOf, and ZIndex (drawing order and hit testing in
+// every panel, BringToFront ... SendBackward), in code, in the markup (MarkupAbsolute.fxml) and in the PropertyGrid (a flags editor for Anchor).
+#import "testing"
+#include "MarkupAbsolute.fxml"
+
+class AbsoluteWindow : MarkupAbsoluteBase {
+    construct() : base() { }
+}
+
+class AbsoluteTests {
+    // a box of a fixed size at (x, y)
+    static UI.Canvas Box(defined int x, defined int y, defined int w, defined int h) { return new UI.Canvas(x, y, w, h) }
+
+    // a box of a colour, drawn
+    static UI.Panel Colored(defined int x, defined int y, defined int w, defined int h, defined int rgb) {
+        var p = new UI.Panel(x, y, w, h)
+        p.Background = new SolidBrush(UI.Theme.FromRgb(rgb))
+        return p
+    }
+
+    // The canvas in the root (once), with this size, laid out again.
+    static undefined Size(UI.Root root, UI.Canvas canvas, defined int w, defined int h) {
+        if (canvas.Parent == undefined) { root.Add(canvas) }
+        canvas.Width = w
+        canvas.Height = h
+        canvas.Invalidate()
+        root.Draw()
+    }
+
+    static undefined Place(UI.Element e, defined int x, defined int y, defined int w, defined int h, string what) {
+        Testing.Assert.AreEqual(x, e.Rx, what + ": x")
+        Testing.Assert.AreEqual(y, e.Ry, what + ": y")
+        Testing.Assert.AreEqual(w, e.ActualWidth, what + ": width")
+        Testing.Assert.AreEqual(h, e.ActualHeight, what + ": height")
+    }
+
+    [Test]
+    undefined AnchorValues() {
+        var e = AbsoluteTests.Box(0, 0, 10, 10)
+        Testing.Assert.AreEqual(UI.Anchor.Top | UI.Anchor.Left, e.Anchor)
+        Testing.Assert.AreEqual(1, UI.Anchor.Top!int)
+        Testing.Assert.AreEqual(2, UI.Anchor.Bottom!int)
+        Testing.Assert.AreEqual(4, UI.Anchor.Left!int)
+        Testing.Assert.AreEqual(8, UI.Anchor.Right!int)
+        Testing.Assert.AreEqual(0, e.ZIndex)
+    }
+
+    // all 16 combinations: Left/Right (and Top/Bottom) both - it grows; one - it keeps that distance; neither - it moves by half the change
+    [Test]
+    undefined EveryAnchorOnResize() {
+        var root = AbsoluteTests.RootOf(400, 300)
+        var canvas = new UI.Canvas()
+        var kids = new List()
+        var tops = [UI.Anchor.None, UI.Anchor.Top, UI.Anchor.Bottom, UI.Anchor.Top | UI.Anchor.Bottom]
+        var sides = [UI.Anchor.None, UI.Anchor.Left, UI.Anchor.Right, UI.Anchor.Left | UI.Anchor.Right]
+        for (var v = 0; v < 4; v = v + 1) {
+            for (var h = 0; h < 4; h = h + 1) {
+                var box = AbsoluteTests.Box(20, 10, 40, 20)
+                box.Anchor = tops[v] | sides[h]
+                canvas.Add(box)
+                kids.Add(box)
+            }
+        }
+        AbsoluteTests.Size(root, canvas, 200, 100)
+        for (var i = 0; i < kids.Count; i = i + 1) { AbsoluteTests.Place(kids[i], 20, 10, 40, 20, "designed " + kids[i].Anchor) }
+        // 100 wider, 60 higher
+        AbsoluteTests.Size(root, canvas, 300, 160)
+        var wantX = [70, 20, 120, 20]
+        var wantW = [40, 40, 40, 140]
+        var wantY = [40, 10, 70, 10]
+        var wantH = [20, 20, 20, 80]
+        for (var v = 0; v < 4; v = v + 1) {
+            for (var h = 0; h < 4; h = h + 1) {
+                AbsoluteTests.Place(kids[v * 4 + h], wantX[h], wantY[v], wantW[h], wantH[v], "grown " + kids[v * 4 + h].Anchor)
+            }
+        }
+        // smaller than designed: the distances stay, a stretched one shrinks (not below 0)
+        AbsoluteTests.Size(root, canvas, 160, 60)
+        var box = kids[15]
+        AbsoluteTests.Place(box, 20, 10, 0, 0, "shrunk")
+        AbsoluteTests.Place(kids[10], 20 - 40, 10 - 40, 40, 20, "shrunk right, bottom")
+        // back to the designed size: everything where it was
+        AbsoluteTests.Size(root, canvas, 200, 100)
+        for (var i = 0; i < kids.Count; i = i + 1) { AbsoluteTests.Place(kids[i], 20, 10, 40, 20, "again " + kids[i].Anchor) }
+    }
+
+    static UI.Root RootOf(defined int w, defined int h) {
+        var fb = new Framebuffer(w, h)
+        var root = new UI.Root(fb, systemScale: false)
+        root.Theme.Font = ""
+        root.Theme.FontSize = 14
+        root.Transparency = false
+        root.Glass = false
+        root.Dark = false
+        root.Accent = 0x0078D7
+        return root
+    }
+
+    // Width/Height -1: the size the element asks for; a margin lies outside the element (Left/Top are its corner)
+    [Test]
+    undefined DesiredSizeAndMargin() {
+        var root = AbsoluteTests.RootOf(400, 300)
+        var canvas = new UI.Canvas()
+        var auto = new UI.Canvas(30, 20)
+        auto.Add(AbsoluteTests.Box(0, 0, 50, 15))
+        auto.Anchor = UI.Anchor.Left | UI.Anchor.Right | UI.Anchor.Bottom
+        canvas.Add(auto)
+        var margined = AbsoluteTests.Box(10, 10, 20, 20)
+        margined.Margin = new UI.Thickness(5)
+        margined.Anchor = UI.Anchor.Right | UI.Anchor.Bottom
+        canvas.Add(margined)
+        AbsoluteTests.Size(root, canvas, 200, 100)
+        AbsoluteTests.Place(auto, 30, 20, 50, 15, "auto")
+        AbsoluteTests.Place(margined, 15, 15, 20, 20, "margined")
+        AbsoluteTests.Size(root, canvas, 250, 130)
+        AbsoluteTests.Place(auto, 30, 50, 100, 15, "auto grown")
+        AbsoluteTests.Place(margined, 65, 45, 20, 20, "margined grown")
+    }
+
+    // The size Left/Top/... are meant for is the one of the first layout in the container: a child added later counts from the size then.
+    [Test]
+    undefined ReferenceIsTheFirstLayout() {
+        var root = AbsoluteTests.RootOf(400, 300)
+        var canvas = new UI.Canvas()
+        var first = AbsoluteTests.Box(150, 10, 40, 20)
+        first.Anchor = UI.Anchor.Top | UI.Anchor.Right
+        canvas.Add(first)
+        AbsoluteTests.Size(root, canvas, 200, 100)
+        AbsoluteTests.Size(root, canvas, 300, 100)
+        AbsoluteTests.Place(first, 250, 10, 40, 20, "first")
+        // added at 300 wide: its Left is meant for 300
+        var later = AbsoluteTests.Box(250, 40, 40, 20)
+        later.Anchor = UI.Anchor.Top | UI.Anchor.Right
+        canvas.Add(later)
+        root.Draw()
+        AbsoluteTests.Place(later, 250, 40, 40, 20, "later")
+        AbsoluteTests.Size(root, canvas, 200, 100)
+        AbsoluteTests.Place(first, 150, 10, 40, 20, "first back")
+        AbsoluteTests.Place(later, 150, 40, 40, 20, "later back")
+        // taken out and in again: meant for the size of then
+        canvas.Remove(later)
+        canvas.Add(later)
+        root.Draw()
+        AbsoluteTests.Place(later, 250, 40, 40, 20, "moved in again")
+    }
+
+    // A new Anchor on a laid out element keeps it where it is: its place becomes its Left/Top (and its size its Width, where it was stretched).
+    [Test]
+    undefined NewAnchorKeepsThePlace() {
+        var root = AbsoluteTests.RootOf(400, 300)
+        var canvas = new UI.Canvas()
+        var box = AbsoluteTests.Box(20, 10, 40, 20)
+        box.Anchor = UI.Anchor.Top | UI.Anchor.Left | UI.Anchor.Right
+        canvas.Add(box)
+        AbsoluteTests.Size(root, canvas, 200, 100)
+        AbsoluteTests.Size(root, canvas, 300, 100)
+        AbsoluteTests.Place(box, 20, 10, 140, 20, "stretched")
+        box.Anchor = UI.Anchor.Top | UI.Anchor.Right
+        root.Draw()
+        AbsoluteTests.Place(box, 20, 10, 140, 20, "kept")
+        Testing.Assert.AreEqual(140, box.Width)
+        AbsoluteTests.Size(root, canvas, 350, 100)
+        AbsoluteTests.Place(box, 70, 10, 140, 20, "moves with the right edge")
+        // the same value again changes nothing
+        box.Anchor = UI.Anchor.Top | UI.Anchor.Right
+        AbsoluteTests.Size(root, canvas, 300, 100)
+        AbsoluteTests.Place(box, 20, 10, 140, 20, "back")
+    }
+
+    // The default anchor keeps the alignments (Fill, Center, End) of the Panel; the root's own panel anchors too (it is the window).
+    [Test]
+    undefined DefaultKeepsAlignmentAndRootAnchors() {
+        var root = AbsoluteTests.RootOf(200, 100)
+        var canvas = new UI.Canvas()
+        var centered = AbsoluteTests.Box(0, 0, 20, 10)
+        centered.HorizontalAlign = UI.HAlign.Center
+        canvas.Add(centered)
+        AbsoluteTests.Size(root, canvas, 200, 100)
+        AbsoluteTests.Place(centered, 90, 0, 20, 10, "centered")
+        var corner = AbsoluteTests.Box(170, 80, 20, 10)
+        corner.Anchor = UI.Anchor.Right | UI.Anchor.Bottom
+        root.Add(corner)
+        root.Draw()
+        AbsoluteTests.Place(corner, 170, 80, 20, 10, "in the root")
+        root.Content.Width = 260
+        root.Content.Height = 140
+        root.Invalidate()
+        root.Draw()
+        AbsoluteTests.Place(corner, 230, 120, 20, 10, "the window grew")
+    }
+
+    // The designer's API: SetBounds in the present coordinates (the element's corner, without margin), BoundsOf gives them back; the anchors count from now.
+    [Test]
+    undefined SetBoundsAndBoundsOf() {
+        var root = AbsoluteTests.RootOf(400, 300)
+        var canvas = new UI.Canvas()
+        var box = AbsoluteTests.Box(0, 0, 10, 10)
+        box.Margin = new UI.Thickness(2)
+        box.Anchor = UI.Anchor.Bottom | UI.Anchor.Right
+        canvas.Add(box)
+        AbsoluteTests.Size(root, canvas, 200, 100)
+        AbsoluteTests.Size(root, canvas, 300, 150)
+        canvas.SetBounds(box, 100, 60, 50, 30)
+        root.Draw()
+        AbsoluteTests.Place(box, 100, 60, 50, 30, "set")
+        var r = canvas.BoundsOf(box)
+        Testing.Assert.AreEqual(100, r.X)
+        Testing.Assert.AreEqual(60, r.Y)
+        Testing.Assert.AreEqual(50, r.W)
+        Testing.Assert.AreEqual(30, r.H)
+        Testing.Assert.AreEqual(98, box.Left)
+        Testing.Assert.AreEqual(58, box.Top)
+        AbsoluteTests.Size(root, canvas, 320, 160)
+        AbsoluteTests.Place(box, 120, 70, 50, 30, "from the size it was set for")
+        // -1: the size it asks for
+        canvas.SetBounds(box, 10, 10, -1, -1)
+        root.Draw()
+        AbsoluteTests.Place(box, 10, 10, 0, 0, "asks for nothing")
+    }
+
+    // ZIndex: the higher one is drawn over the others and gets the mouse; equal ones in the order of the children
+    [Test]
+    undefined ZIndexDrawsAndHits() {
+        var root = AbsoluteTests.RootOf(120, 80)
+        var canvas = new UI.Canvas()
+        var red = AbsoluteTests.Colored(10, 10, 60, 40, 0xFF0000)
+        var green = AbsoluteTests.Colored(30, 20, 60, 40, 0x00FF00)
+        var blue = AbsoluteTests.Colored(50, 30, 60, 40, 0x0000FF)
+        canvas.Add(red)
+        canvas.Add(green)
+        canvas.Add(blue)
+        AbsoluteTests.Size(root, canvas, 120, 80)
+        Testing.Assert.AreEqual(0x0000FF, AbsoluteTests.Pixel(root, 60, 40), "equal: the last on top")
+        Testing.Assert.IsTrue(AbsoluteTests.Hit(root, 60, 40) == blue)
+        Testing.Assert.IsTrue(canvas.ZOrder() == canvas.Children)
+        red.ZIndex = 2
+        root.Invalidate()
+        root.Draw()
+        Testing.Assert.AreEqual(0xFF0000, AbsoluteTests.Pixel(root, 60, 40), "the higher on top")
+        Testing.Assert.IsTrue(AbsoluteTests.Hit(root, 60, 40) == red)
+        Testing.Assert.AreEqual(0x0000FF, AbsoluteTests.Pixel(root, 100, 60), "blue alone")
+        Testing.Assert.AreEqual(0x00FF00, AbsoluteTests.Pixel(root, 40, 55), "green over nothing")
+        var order = canvas.ZOrder()
+        Testing.Assert.IsTrue(order[0] == green && order[1] == blue && order[2] == red)
+        // the children (and with them the layout and the Tab order) keep their order
+        Testing.Assert.IsTrue(canvas.Children[0] == red)
+        // a negative one goes under those with 0
+        blue.ZIndex = -1
+        var under = canvas.ZOrder()
+        Testing.Assert.IsTrue(under[0] == blue && under[1] == green && under[2] == red)
+    }
+
+    // the element under the pointer at (x, y)
+    static UI.Element Hit(UI.Root root, defined int x, defined int y) {
+        root.Dispatch([9, x, y])
+        return root.HoverElement
+    }
+
+    // the colour at (x, y) as 0xRRGGBB (the renderer keeps r + g*256 + b*65536)
+    static defined int Pixel(UI.Root root, defined int x, defined int y) {
+        defined int c = new Renderer(root.Framebuffer).GetPixel(x, y)
+        return ((c & 255) << 16) + (c & 0xFF00) + ((c >> 16) & 255)
+    }
+
+    static string Names(UI.Panel panel) {
+        var order = panel.ZOrder()
+        var text = ""
+        for (var i = 0; i < order.Count; i = i + 1) { text = text + order[i].Name }
+        return text
+    }
+
+    // BringToFront, SendToBack, BringForward, SendBackward: the order changes by ZIndex only (the children stay as they are)
+    [Test]
+    undefined BringAndSend() {
+        var panel = new UI.Panel()
+        var names = ["a", "b", "c", "d"]
+        for (var i = 0; i < 4; i = i + 1) {
+            var box = AbsoluteTests.Box(0, 0, 10, 10)
+            box.Name = names[i]
+            panel.Add(box)
+        }
+        var a = panel.Children[0]
+        var b = panel.Children[1]
+        var c = panel.Children[2]
+        var d = panel.Children[3]
+        Testing.Assert.AreEqual("abcd", AbsoluteTests.Names(panel))
+        a.BringToFront()
+        Testing.Assert.AreEqual("bcda", AbsoluteTests.Names(panel))
+        Testing.Assert.AreEqual(1, a.ZIndex)
+        Testing.Assert.AreEqual(0, b.ZIndex + c.ZIndex + d.ZIndex)
+        a.BringToFront()
+        Testing.Assert.AreEqual("bcda", AbsoluteTests.Names(panel))
+        d.SendToBack()
+        Testing.Assert.AreEqual("dbca", AbsoluteTests.Names(panel))
+        Testing.Assert.AreEqual(-1, d.ZIndex)
+        b.BringForward()
+        Testing.Assert.AreEqual("dcba", AbsoluteTests.Names(panel))
+        c.SendBackward()
+        Testing.Assert.AreEqual("cdba", AbsoluteTests.Names(panel))
+        a.SendBackward()
+        Testing.Assert.AreEqual("cdab", AbsoluteTests.Names(panel))
+        c.SendBackward()
+        Testing.Assert.AreEqual("cdab", AbsoluteTests.Names(panel))
+        b.BringForward()
+        Testing.Assert.AreEqual("cdab", AbsoluteTests.Names(panel))
+        a.SendToBack()
+        Testing.Assert.AreEqual("acdb", AbsoluteTests.Names(panel))
+        Testing.Assert.IsTrue(panel.Children[0] == a && panel.Children[3] == d)
+        // outside a panel nothing happens
+        var alone = AbsoluteTests.Box(0, 0, 10, 10)
+        alone.BringToFront()
+        Testing.Assert.AreEqual(0, alone.ZIndex)
+    }
+
+    // in a StackPanel ZIndex changes the drawing, not the layout
+    [Test]
+    undefined ZIndexInAStack() {
+        var root = AbsoluteTests.RootOf(100, 40)
+        var stack = new UI.StackPanel(0, 0, -1, -1, true, -10, 0)
+        var left = AbsoluteTests.Colored(0, 0, 40, 20, 0xFF0000)
+        var right = AbsoluteTests.Colored(0, 0, 40, 20, 0x0000FF)
+        stack.Add(left)
+        stack.Add(right)
+        root.Add(stack)
+        root.Draw()
+        Testing.Assert.AreEqual(30, right.Rx)
+        Testing.Assert.AreEqual(0x0000FF, AbsoluteTests.Pixel(root, 35, 10))
+        left.BringToFront()
+        root.Invalidate()
+        root.Draw()
+        Testing.Assert.AreEqual(30, right.Rx)
+        Testing.Assert.AreEqual(0xFF0000, AbsoluteTests.Pixel(root, 35, 10))
+        Testing.Assert.IsTrue(AbsoluteTests.Hit(root, 35, 10) == left)
+    }
+
+    // the markup: Anchor with one or several members (commas or |, any case), ZIndex
+    [Test]
+    undefined Markup() {
+        var w = new AbsoluteWindow()
+        Testing.Assert.AreEqual(UI.Anchor.Top | UI.Anchor.Bottom | UI.Anchor.Left | UI.Anchor.Right, w.list.Anchor)
+        Testing.Assert.AreEqual(UI.Anchor.Bottom | UI.Anchor.Right, w.ok.Anchor)
+        Testing.Assert.AreEqual(UI.Anchor.Top | UI.Anchor.Right, w.badge.Anchor)
+        Testing.Assert.AreEqual(UI.Anchor.None, w.middle.Anchor)
+        Testing.Assert.AreEqual(UI.Anchor.Top | UI.Anchor.Left, w.plain.Anchor)
+        Testing.Assert.AreEqual(2, w.badge.ZIndex)
+        var root = w.UIRoot
+        root.Draw()
+        AbsoluteTests.Place(w.list, 10, 10, 80, 60, "list")
+        w.area.Width = 300
+        w.area.Height = 160
+        w.area.Invalidate()
+        root.Draw()
+        AbsoluteTests.Place(w.list, 10, 10, 180, 100, "list grown")
+        AbsoluteTests.Place(w.ok, 220, 130, 70, 20, "ok")
+        AbsoluteTests.Place(w.badge, 250, 10, 40, 20, "badge")
+        AbsoluteTests.Place(w.middle, 140, 70, 20, 20, "middle")
+        AbsoluteTests.Place(w.plain, 5, 5, 10, 10, "plain")
+        Testing.Assert.IsTrue(w.area.ZOrder()[4] == w.badge)
+    }
+
+    // the PropertyGrid shows Anchor of an element with a check box for each edge, ZIndex as a number
+    [Test]
+    undefined PropertyGridFlags() {
+        var root = AbsoluteTests.RootOf(420, 400)
+        var box = AbsoluteTests.Box(0, 0, 10, 10)
+        var grid = new UI.PropertyGrid(0, 0, 420, 400)
+        grid.SetObject(box)
+        root.Add(grid)
+        root.Draw()
+        var anchor = grid.Find("Anchor")
+        Testing.Assert.AreEqual(UI.PropertyKind.Flags, anchor.Kind)
+        Testing.Assert.AreEqual(UI.PropertyKind.Integer, grid.Find("ZIndex").Kind)
+        Testing.Assert.AreEqual(UI.PropertyKind.Enum, grid.Find("HorizontalAlign").Kind)
+        any editor = grid.RowOf(anchor).Editor
+        Testing.Assert.IsTrue(editor is of UI.FlagsEditor)
+        Testing.Assert.IsUndefined(editor.BoxOf("None"))
+        Testing.Assert.IsTrue(editor.BoxOf("Top").IsChecked)
+        Testing.Assert.IsTrue(editor.BoxOf("Left").IsChecked)
+        Testing.Assert.IsFalse(editor.BoxOf("Right").IsChecked)
+        editor.BoxOf("Right").Toggle()
+        root.Draw()
+        Testing.Assert.AreEqual(UI.Anchor.Top | UI.Anchor.Left | UI.Anchor.Right, box.Anchor)
+        editor.BoxOf("Top").Toggle()
+        editor.BoxOf("Left").Toggle()
+        editor.BoxOf("Right").Toggle()
+        root.Draw()
+        Testing.Assert.AreEqual(UI.Anchor.None, box.Anchor)
+        // a value set elsewhere shows
+        box.Anchor = UI.Anchor.Bottom
+        root.Draw()
+        Testing.Assert.IsTrue(editor.BoxOf("Bottom").IsChecked)
+        Testing.Assert.IsFalse(editor.BoxOf("Top").IsChecked)
+    }
+
+    // flags as text (the rows of a designer: the names, joined with ", ")
+    [Test]
+    undefined FlagsAsText() {
+        var bag = new FlagBag()
+        var root = AbsoluteTests.RootOf(300, 100)
+        var grid = new UI.PropertyGrid(0, 0, 300, 100)
+        grid.AddFlags("Layout", "Anchor", bag, ["Top", "Bottom", "Left", "Right"])
+        root.Add(grid)
+        root.Draw()
+        any editor = grid.RowOf(grid.Find("Anchor")).Editor
+        Testing.Assert.IsTrue(editor.BoxOf("Top").IsChecked)
+        Testing.Assert.IsTrue(editor.BoxOf("Right").IsChecked)
+        Testing.Assert.IsFalse(editor.BoxOf("Left").IsChecked)
+        editor.BoxOf("Left").Toggle()
+        root.Draw()
+        Testing.Assert.AreEqual("Top, Left, Right", bag.Anchor)
+        Testing.Assert.IsTrue(UI.PropertyItem.HasFlag("bottom|RIGHT", "Right"))
+        Testing.Assert.IsFalse(UI.PropertyItem.HasFlag("Bottom", "Top"))
+    }
+
+    // the picture: anchored boxes after the canvas grew, and three overlapping ones in the order of their ZIndex
+    [Test]
+    undefined Picture() {
+        var root = AbsoluteTests.RootOf(240, 140)
+        var canvas = new UI.Canvas()
+        var stretched = AbsoluteTests.Colored(10, 10, 100, 20, 0x2B579A)
+        stretched.Anchor = UI.Anchor.Top | UI.Anchor.Left | UI.Anchor.Right
+        var corner = AbsoluteTests.Colored(150, 90, 30, 20, 0xC00000)
+        corner.Anchor = UI.Anchor.Bottom | UI.Anchor.Right
+        var middle = AbsoluteTests.Colored(80, 50, 20, 20, 0x107C10)
+        middle.Anchor = UI.Anchor.None
+        canvas.Add(stretched)
+        canvas.Add(corner)
+        canvas.Add(middle)
+        var under = AbsoluteTests.Colored(10, 50, 40, 40, 0xFFB900)
+        var over = AbsoluteTests.Colored(25, 65, 40, 40, 0x881798)
+        var top = AbsoluteTests.Colored(40, 80, 40, 40, 0x00B7C3)
+        under.ZIndex = 5
+        top.ZIndex = -1
+        canvas.Add(under)
+        canvas.Add(over)
+        canvas.Add(top)
+        AbsoluteTests.Size(root, canvas, 190, 120)
+        AbsoluteTests.Size(root, canvas, 240, 140)
+        Shots.Check(root, "absolute")
+    }
+}
+
+class FlagBag {
+    public string Anchor = "Top, Right"
+    construct() { }
+}

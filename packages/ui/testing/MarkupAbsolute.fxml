@@ -1,0 +1,9 @@
+<Window Class="MarkupAbsolute" Title="Absolute" Width="200" Height="120">
+  <Canvas Name="area" Width="200" Height="120">
+    <Canvas Name="list" Left="10" Top="10" Width="80" Height="60" Anchor="Top, Bottom, Left, Right"/>
+    <Canvas Name="ok" Left="120" Top="90" Width="70" Height="20" Anchor="Bottom|Right"/>
+    <Canvas Name="badge" Left="150" Top="10" Width="40" Height="20" Anchor="top,right" ZIndex="2"/>
+    <Canvas Name="middle" Left="90" Top="50" Width="20" Height="20" Anchor="None"/>
+    <Canvas Name="plain" Left="5" Top="5" Width="10" Height="10"/>
+  </Canvas>
+</Window>

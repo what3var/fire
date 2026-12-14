@@ -1,8 +1,9 @@
 namespace UI {
     // The editor a row of a PropertyGrid gets: a text field (Text), a field for a number with a fraction (Number) or a whole one (Integer), a check box (Bool),
     // a choice of values (Enum: PropertyItem.Choices), a colour (Color: 0xRRGGBB as a number or a SolidBrush, "#RRGGBB" in a text field next to a swatch),
-    // or an element of the program (Custom: PropertyItem.Editor, or PropertyGrid.EditorFor for any kind).
-    enum PropertyKind { Text = 0, Number = 1, Integer = 2, Bool = 3, Enum = 4, Color = 5, Custom = 6 }
+    // an element of the program (Custom: PropertyItem.Editor, or PropertyGrid.EditorFor for any kind), or the members of a flag enum (Flags: a check box
+    // for each of PropertyItem.Choices, see FlagsEditor).
+    enum PropertyKind { Text = 0, Number = 1, Integer = 2, Bool = 3, Enum = 4, Color = 5, Custom = 6, Flags = 7 }
 
     // A property in a PropertyGrid: its name and category, the objects it belongs to (`targets`; several: the value of all of them - "(mixed)" while they
     // differ, an edit sets all), the member it reads and writes (`Member`, a path "a.b" is allowed) - or `Getter`/`Setter` instead -, the kind of its editor,
@@ -157,6 +158,43 @@ namespace UI {
             else { for (var i = 0; i < choices.length; i = i + 1) { this.Choices.Add(choices[i]) } }
         }
 
+        // Flags: is `flag` set in `value`? Values of a flag enum by their bits; texts (the rows of a designer) by the names, separated by commas or |.
+        public static bool HasFlag(any value, any flag) {
+            if (value == undefined || flag == undefined) { return false }
+            if (flag is of string) {
+                var names = ("" + value).Replace("|", ",").Split(",")
+                for (var i = 0; i < names.length; i = i + 1) {
+                    if (names[i].Trim().ToLower() == flag.ToLower()) { return true }
+                }
+                return false
+            }
+            if (value is of string) { return false }
+            return (value & flag) == flag
+        }
+
+        // Flags: is the choice the value without any flag (None)? (a text never is: a designer leaves it out)
+        public static bool IsNoFlag(any choice) {
+            if (choice == undefined || choice is of string) { return false }
+            return choice == (choice # choice)
+        }
+
+        // Flags: the value of the choices `set` (those of the flag enum combined with |; texts: their names joined with ", ", "" for none). `choices` gives the
+        // empty value of the enum when nothing is set.
+        public static any CombineFlags(List set, List choices) {
+            any none = undefined
+            for (var i = 0; i < choices.Count; i = i + 1) {
+                if (!(choices[i] is of string)) { none = choices[i] # choices[i] }
+            }
+            if (none == undefined) {
+                var text = ""
+                for (var i = 0; i < set.Count; i = i + 1) { text = text + (i > 0 ? ", " : "") + set[i] }
+                return text
+            }
+            any value = none
+            for (var i = 0; i < set.Count; i = i + 1) { value = value | set[i] }
+            return value
+        }
+
         // The choices as a List.
         public List ChoiceList() {
             var list = new List()
@@ -168,6 +206,82 @@ namespace UI {
             }
             for (var i = 0; i < c.length; i = i + 1) { list.Add(c[i]) }
             return list
+        }
+    }
+
+    // An enum a PropertyGrid shows by itself (PropertyGrid.AddEnumType): its name, its values, a flag enum or not.
+    class EnumType {
+        public string Name = ""
+        public List Values
+        public bool Flags = false
+
+        construct(string name, any values, bool flags) {
+            this.Name = name
+            this.Flags = flags
+            this.Values = new List()
+            for (var i = 0; i < values.length; i = i + 1) { this.Values.Add(values[i]) }
+        }
+    }
+
+    // The editor of a Flags row of a PropertyGrid: side by side a check box for every choice of the item that is not None; the value is what is checked
+    // (PropertyItem.CombineFlags: the members combined with |, or, for choices that are texts, their names joined with ", ").
+    class FlagsEditor : StackPanel {
+        public UI.PropertyItem Item
+        List<UI.CheckBox> boxes
+        List flags
+
+        construct(UI.PropertyItem item) : base(0, 0, -1, -1, true, 6, 0) {
+            this.Item = item
+            this.Filled = false
+            this.boxes = new List<UI.CheckBox>()
+            this.flags = new List()
+            var choices = item.ChoiceList()
+            for (var i = 0; i < choices.Count; i = i + 1) {
+                if (UI.PropertyItem.IsNoFlag(choices[i])) { continue }
+                var box = new UI.CheckBox(UI.PropertyItem.Text(choices[i]))
+                box.VerticalAlign = UI.VAlign.Center
+                this.boxes.Add(box)
+                this.flags.Add(choices[i])
+                this.Add(box)
+            }
+        }
+
+        public override string StyleKey() { return "FlagsEditor" }
+
+        // The check box of a choice (by its text; undefined: none).
+        public UI.CheckBox BoxOf(string name) {
+            for (var i = 0; i < this.boxes.Count; i = i + 1) {
+                if (this.boxes[i].Text.ToLower() == name.ToLower()) { return this.boxes[i] }
+            }
+            return undefined
+        }
+
+        // The boxes show `value` (all empty while the objects differ).
+        public undefined Show(any value, bool mixed) {
+            for (var i = 0; i < this.boxes.Count; i = i + 1) {
+                var box = this.boxes[i]
+                bool checked = !mixed && UI.PropertyItem.HasFlag(value, this.flags[i])
+                if (box.IsChecked != checked) { box.IsChecked = checked }
+                box.TakeChanged()
+            }
+        }
+
+        // Has a box been clicked since the last question?
+        public bool TakeChanged() {
+            var changed = false
+            for (var i = 0; i < this.boxes.Count; i = i + 1) {
+                if (this.boxes[i].TakeChanged()) { changed = true }
+            }
+            return changed
+        }
+
+        // What is checked as the value of the item.
+        public any Value() {
+            var set = new List()
+            for (var i = 0; i < this.boxes.Count; i = i + 1) {
+                if (this.boxes[i].IsChecked) { set.Add(this.flags[i]) }
+            }
+            return UI.PropertyItem.CombineFlags(set, this.Item.ChoiceList())
         }
     }
 
@@ -231,6 +345,7 @@ namespace UI {
             }
             if (e == undefined) {
                 if (item.Kind == UI.PropertyKind.Bool) { e = new UI.CheckBox("") }
+                else if (item.Kind == UI.PropertyKind.Flags) { e = new UI.FlagsEditor(item) }
                 else if (item.Kind == UI.PropertyKind.Enum) {
                     var combo = new UI.ComboBox(0, 0, -1, -1)
                     var choices = item.ChoiceList()
@@ -262,6 +377,8 @@ namespace UI {
                 bool checked = value == true && !item.Mixed()
                 if (e.IsChecked != checked) { e.IsChecked = checked }
                 e.TakeChanged()
+            } else if (e is of UI.FlagsEditor) {
+                e.Show(value, item.Mixed())
             } else if (e is of UI.ComboBox) {
                 var choices = item.ChoiceList()
                 var index = -1
@@ -308,6 +425,12 @@ namespace UI {
             } else if (e is of UI.CheckBox) {
                 if (e.TakeChanged()) {
                     this.Item.SetValue(e.IsChecked)
+                    if (!(this.Item is alive)) { return }
+                    this.grid.Changed(this.Item)
+                }
+            } else if (e is of UI.FlagsEditor) {
+                if (e.TakeChanged()) {
+                    this.Item.SetValue(e.Value())
                     if (!(this.Item is alive)) { return }
                     this.grid.Changed(this.Item)
                 }
@@ -494,6 +617,13 @@ namespace UI {
             return item
         }
 
+        // A flag enum: a check box for each of `choices` that is not None (`UI.Anchor.Values()`; texts - the names - for a value that is a text: "Top, Left").
+        public UI.PropertyItem AddFlags(string category, string name, any target, any choices, string member = "") {
+            var item = this.AddItem(category, name, UI.PropertyKind.Flags, target, member)
+            item.SetChoices(choices)
+            return item
+        }
+
         // A row with an editor of the program: `editor` makes it for the item (the row keeps it).
         public UI.PropertyItem AddCustom(string category, string name, any target, UI.Element lambda<UI.PropertyItem> editor, string member = "") {
             var item = this.AddItem(category, name, UI.PropertyKind.Custom, target, member)
@@ -533,10 +663,12 @@ namespace UI {
             var type = Type.Of(targets[0])
             for (var i = 0; i < type.All.Count; i = i + 1) {
                 any m = type.All[i]
-                if (!(m.IsField() || m.IsProperty()) || m.IsStatic || !m.CanRead || m.Access != "public") { continue }
+                if (!(m.Kind == "field" || m.Kind == "property") || m.IsStatic || !m.CanRead || m.Access != "public") { continue }
                 any browsable = m.FindAttribute("Browsable")
                 if (browsable != undefined && browsable.ArgCount() > 0 && browsable.Args[0] == false) { continue }
                 var kind = UI.PropertyGrid.KindOf(m.TypeName)
+                var known = UI.PropertyGrid.EnumType(m.TypeName)
+                if (known != undefined) { kind = known.Flags ? UI.PropertyKind.Flags!int : UI.PropertyKind.Enum!int }
                 if (kind < 0) { continue }
                 var common = true
                 for (var k = 1; k < targets.Count; k = k + 1) {
@@ -550,6 +682,7 @@ namespace UI {
                 any description = m.FindAttribute("Description")
                 if (description != undefined && description.ArgCount() > 0) { item.Description = "" + description.Args[0] }
                 item.ReadOnly = !m.CanWrite || m.IsReadonly
+                if (known != undefined) { item.SetChoices(known.Values) }
                 this.Add(item)
             }
         }
@@ -564,6 +697,39 @@ namespace UI {
             if (t == "string") { return UI.PropertyKind.Text!int }
             if (t == "Brush" || t == "SolidBrush") { return UI.PropertyKind.Color!int }
             return -1
+        }
+
+        // ---- the enums SetObjects shows ----
+        // An enum is a choice (a flag enum: check boxes) where the grid knows its values: those of ui (HAlign, VAlign, Dock, Anchor, Orientation, Cursor,
+        // SelectionMode) and the ones a program adds with AddEnumType("App.Mode", App.Mode.Values()) - by the name Member.TypeName gives (the qualified one).
+        static List<UI.EnumType> enumTypes
+
+        public static undefined AddEnumType(string typeName, any values, bool flags = false) {
+            UI.PropertyGrid.KnownEnums()
+            var known = new UI.EnumType(typeName, values, flags)
+            UI.PropertyGrid.enumTypes.Add(take known)
+        }
+
+        static undefined KnownEnums() {
+            if (UI.PropertyGrid.enumTypes != undefined) { return }
+            UI.PropertyGrid.enumTypes = new List<UI.EnumType>(Owns.Values)
+            UI.PropertyGrid.enumTypes.Add(new UI.EnumType("UI.HAlign", [UI.HAlign.Start, UI.HAlign.Center, UI.HAlign.End, UI.HAlign.Fill, UI.HAlign.Auto], false))
+            UI.PropertyGrid.enumTypes.Add(new UI.EnumType("UI.VAlign", [UI.VAlign.Start, UI.VAlign.Center, UI.VAlign.End, UI.VAlign.Fill, UI.VAlign.Auto], false))
+            UI.PropertyGrid.enumTypes.Add(new UI.EnumType("UI.Dock", UI.Dock.Values(), false))
+            UI.PropertyGrid.enumTypes.Add(new UI.EnumType("UI.Anchor", UI.Anchor.Values(), true))
+            UI.PropertyGrid.enumTypes.Add(new UI.EnumType("UI.Cursor", UI.Cursor.Values(), false))
+            UI.PropertyGrid.enumTypes.Add(new UI.EnumType("UI.SelectionMode", UI.SelectionMode.Values(), false))
+        }
+
+        // The enum of that type name (undefined: the grid does not know it).
+        public static UI.EnumType EnumType(string typeName) {
+            UI.PropertyGrid.KnownEnums()
+            var t = typeName
+            if (t.StartsWith("defined ")) { t = t.Substring(8, t.Length - 8) }
+            for (var i = 0; i < UI.PropertyGrid.enumTypes.Count; i = i + 1) {
+                if (UI.PropertyGrid.enumTypes[i].Name == t) { return UI.PropertyGrid.enumTypes[i] }
+            }
+            return undefined
         }
 
         // ---- categories ----
