@@ -8,13 +8,13 @@ P p = new P(3, 4)
 print(p.x + " " + p.n + " " + p.b + " " + p.Len())
 any s = "text"
 try { p.n = s } catch (ArgumentException e) { print(e.Message) }
-try { p.n = 2.5 } catch (ArgumentException e) { print(e.Message) }
+try { any f25 = 2.5; p.n = f25 } catch (ArgumentException e) { print(e.Message) }
 p.x = 7
 print(p.x / 2)
 p.x = undefined
 print(p.x)
 try { P q = new P(s, 1) } catch (ArgumentException e) { print(e.Message) }
-try { P q2 = new P(1, 1.5) } catch (ArgumentException e) { print(e.Message) }
+try { any f15 = 1.5; P q2 = new P(1, f15) } catch (ArgumentException e) { print(e.Message) }
 P r = new P(undefined, undefined)
 print(r.x + " " + r.n)
 class H { public static int Twice(int a) { return a * 2 }

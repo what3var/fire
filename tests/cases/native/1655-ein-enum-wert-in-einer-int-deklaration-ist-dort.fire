@@ -1,45 +1,47 @@
 enum Color { Red, Green, Blue }
 class H {
+    public static any blue = Color.Blue      // (a value the checker knows is an enum goes into an int only with a cast: through `any` it is its number, decision D8)
+    public static any green = Color.Green
     public int f = 1
     public static int s = 1
     public int Take(int p) { return p }
     public int Ret() { any c = Color.Green; return c }
     public undefined Local() {
-        int k = Color.Blue
+        int k = H.blue
         print("local " + k + " " + (k is of int))
         int j = 1
-        j = Color.Blue
+        j = H.blue
         print("assigned " + j + " " + (j is of int))
         any a = Color.Blue
         int viaAny = a
         print("any " + viaAny + " " + (viaAny is of int) + " " + (a is of Color))
-        float fl = Color.Blue
+        float fl = H.blue
         print("float " + fl + " " + (fl is of float))
         int arr[] = new int[2]
-        arr[0] = Color.Blue
+        arr[0] = H.blue
         print("element " + arr[0] + " " + (arr[0] is of int))
-        this.f = Color.Green
+        this.f = H.green
         print("own field " + this.f + " " + (this.f is of int))
     }
 }
-int n = Color.Blue
+int n = H.blue
 print(n)
 print(n is of int)
 print(n + 1)
 var h = new H()
 h.Local()
-h.f = Color.Blue
+h.f = H.blue
 print("field " + h.f + " " + (h.f is of int))
 any ah = h
 ah.f = Color.Red
 print("field through any " + h.f + " " + (h.f is of int))
-H.s = Color.Green
+H.s = H.green
 print("static " + H.s + " " + (H.s is of int))
-var r = h.Take(Color.Blue)
+var r = h.Take(H.blue)
 print("parameter " + r + " " + (r is of int))
 var q = h.Ret()
 print("return " + q + " " + (q is of int))
 Color c = Color.Blue
 print(c + " " + (c is of Color) + " " + (c is of int) + " " + c!int)
-try { c = 2; print("an int went into a Color") } catch (ArgumentException e) { print(e.Message) }
+try { any two = 2; c = two; print("an int went into a Color") } catch (ArgumentException e) { print(e.Message) }
 //# name: Ein Enum-Wert in einer int-Deklaration ist dort seine Zahl: Variable, Feld (auch an einem Objekt bekannter Klasse), statisches Feld, Parameter, Rueckgabe, Element, ueber any, in einer generischen Klasse

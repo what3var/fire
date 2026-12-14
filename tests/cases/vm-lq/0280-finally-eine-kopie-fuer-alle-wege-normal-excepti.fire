@@ -6,7 +6,7 @@ class T {
     static RC() { var y = 3; try { throw new Exception("c") } catch (e) { return y + 1 } finally { print("RC fin y=" + y) } }
     static CE() { try { throw new Exception("a") } catch (e) { throw new Exception("b") } finally { print("CE fin") } }
     static RR() { try { try { return 1 } finally { print("inner") } } finally { print("outer") } }
-    static RF(class l) { try { foreach (x in l) { return x } } finally { print("RF fin") } return 0 }
+    static RF(any l) { try { foreach (x in l) { return x } } finally { print("RF fin") } return 0 }
     static FR() { try { return 1 } finally { return 2 } }
     public static Run() {
         print(1 + T.N() + 1)

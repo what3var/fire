@@ -1,10 +1,12 @@
 List<int> xs = new List<int>()
 xs.Add(1)
-try { xs.Add("zwei") } catch (ArgumentException ex) { print(ex.Message) }
-try { bool wrong = xs[0] } catch (ArgumentException e) { }
-foreach (x in xs) { try { bool b = x } catch (ArgumentException e) { } }
+any zw = "zwei"
+try { xs.Add(zw) } catch (ArgumentException ex) { print(ex.Message) }
+try { any wrongA = xs[0]; bool wrong = wrongA } catch (ArgumentException e) { }
+foreach (x in xs) { try { any bA = x; bool b = bA } catch (ArgumentException e) { } }
 List<string> names = new List<string>()
-try { names = xs } catch (ArgumentException e) { }
+any xa = xs
+try { names = xa } catch (ArgumentException e) { }
 List raw = new List()
 raw.Add("a")
 xs = raw
@@ -13,17 +15,18 @@ class Box<T> { public T item
     public T Get() { return this.item }
 }
 var bi = new Box<int>(4)
-try { bool bb = bi.Get() } catch (ArgumentException e) { }
-try { var bad = new Box<int>("x") } catch (ArgumentException ex) { print(ex.Message) }
+try { any bbA = bi.Get(); bool bb = bbA } catch (ArgumentException e) { }
+any xs1 = "x"
+try { var bad = new Box<int>(xs1) } catch (ArgumentException ex) { print(ex.Message) }
 List<List<int>> nested = new List<List<int>>()
 nested.Add(xs)
-try { bool deep = nested[0][0] } catch (ArgumentException e) { }
+try { any deepA = nested[0][0]; bool deep = deepA } catch (ArgumentException e) { }
 class Bag : IEnumerable<float> {
     public List<float> items
     construct() { this.items = new List<float>() }
     public IEnumerator<float> GetEnumerator() { return this.items.GetEnumerator() }
 }
-foreach (f in new Bag()) { try { bool fb = f } catch (ArgumentException e) { } }
+foreach (f in new Bag()) { try { any fbA = f; bool fb = fbA } catch (ArgumentException e) { } }
 IEnumerable<int> e = xs
 print(xs.Count)
 //# modes: Release

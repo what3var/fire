@@ -24,7 +24,7 @@ class Box { public int v = 1
 Box bx = new Box()
 bx.Set(41)
 print(bx.Get() + 1)
-try { bx.v = "s" } catch (ArgumentException e) { print(e.Message) }
+try { any s = "s"; bx.v = s } catch (ArgumentException e) { print(e.Message) }
 class Counter { public int count = 0
   public undefined Tick() { this.count = this.count + 1 } }
 Counter c = new Counter()

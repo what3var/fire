@@ -46,10 +46,10 @@ class K {
         var b = a
         a[0] = 1
         b[1] = 2
-        try { b[2] = "three" } catch (e) { print("local: " + e.Message) }
+        try { any three = "three"; b[2] = three } catch (e) { print("local: " + e.Message) }
         a[2] = 3
         var f = new float[2]
-        try { f[1] = "x" } catch (e) { print("local float: " + e.Message) }
+        try { any x = "x"; f[1] = x } catch (e) { print("local float: " + e.Message) }
         return K.Sum(a)
     }
 }

@@ -9,8 +9,8 @@ a[3] = 127
 a[3]++
 print(a[3])
 print(a[0] = 500)
-try { a[0] = "x" } catch (ArgumentException e) { print("A: " + e.Message) }
-try { a[0] = 2.5 } catch (ArgumentException e) { print("A: " + e.Message) }
+try { any x = "x"; a[0] = x } catch (ArgumentException e) { print("A: " + e.Message) }
+try { any f = 2.5; a[0] = f } catch (ArgumentException e) { print("A: " + e.Message) }
 try { a[0] = 5cm } catch (UnitMismatchException e) { print("U: " + e.Message) }
 a[0] = undefined
 print(a[0])
@@ -40,7 +40,7 @@ n[0] = 0.0 / 0.0
 print(n[0] + " " + n[1])
 bool b[3]
 b[0] = true
-try { b[1] = 1 } catch (ArgumentException e) { print("A: " + e.Message) }
+try { any one = 1; b[1] = one } catch (ArgumentException e) { print("A: " + e.Message) }
 print(b[0] + " " + b[1])
 float:cm w[] = [1cm, 2m]
 print(w[1])

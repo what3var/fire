@@ -1,8 +1,8 @@
 class Pair {
-    public class first
-    public class second
+    public any first
+    public any second
 
-    construct(class first, class second) {
+    construct(any first, any second) {
         this.first = first
         this.second = second
     }
@@ -12,7 +12,7 @@ class Pair {
         return this.second
     }
 
-    operator[](int index, class value) {
+    operator[](int index, any value) {
         if (index == 0) { this.first = value }
         else { this.second = value }
     }

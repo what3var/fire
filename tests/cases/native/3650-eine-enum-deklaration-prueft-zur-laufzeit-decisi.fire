@@ -31,7 +31,7 @@ try { Box.last = five } catch (ArgumentException e) { print("E6 " + e.Message) }
 try { Color loc = five; print("no error " + loc) } catch (ArgumentException e) { print("E7 " + e.Message) }
 Color g = Color.Green
 try { g = five } catch (ArgumentException e) { print("E8 " + e.Message) }
-try { g = "Blue" } catch (ArgumentException e) { print("E9 " + e.Message) }
+try { any blue = "Blue"; g = blue } catch (ArgumentException e) { print("E9 " + e.Message) }
 try { Reflect.Set(b, "c", five) } catch (ArgumentException e) { print("E10 " + e.Message) }
 try { b.a = five } catch (ArgumentException e) { print("E11 " + e.Message) }
 g = five!Color
@@ -39,7 +39,8 @@ b.c = 1!Color
 b.Paint(2!Color)
 Color viaCast = 0!Color
 print(g + " " + b.c + " " + viaCast)
-int n = Color.Blue
+any cb = Color.Blue
+int n = cb
 print(n + 1)
 var back = Json.Deserialize<Box>("{\"c\":\"Green\",\"a\":3}")
 print(back.c + " " + back.a)
