@@ -42,11 +42,12 @@ class HostTests {
         return (fb.ReadByte(o) << 16) | (fb.ReadByte(o + 1) << 8) | fb.ReadByte(o + 2)
     }
 
-    static string ChildSource() {
+    // (`scaled`: the program takes the scale it is given - FIRE_SCALE from the view)
+    static string ChildSource(bool scaled = false) {
         return "#import \"ui\"\n" +
             "var fb = new Framebuffer(200, 120)\n" +
             "var win = new Window(fb, \"child\")\n" +
-            "var ui = new UI.Root(fb, win, false)\n" +
+            "var ui = new UI.Root(fb, win, " + (scaled ? "true" : "false") + ")\n" +
             "ui.Dark = false\n" +
             "ui.Theme.Font = \"\"\n" +
             "ui.Theme.Glass = false\n" +
@@ -103,6 +104,69 @@ class HostTests {
         Testing.Assert.AreEqual(0, view.ExitCode)
         Testing.Assert.IsTrue(view.Messages.Contains("bye"), ", ".Join(view.Messages))
         Testing.Assert.AreEqual(1, ended.Count)
+    }
+
+    // A root at 150 %: the program draws at that scale (FIRE_SCALE) - its picture has the pixels of the screen and is shown one to one, its logical size is
+    // the view's; a click at a pixel of the screen reaches the button there (the view gives the program the mouse in its pixels).
+    [Test]
+    undefined Scaled() {
+        var source = IO.Path.Combine(this.folder, "scaled.fire")
+        IO.File.WriteAllText(source, HostTests.ChildSource(true))
+        var fb = new Framebuffer(300, 180)
+        var ui = new UI.Root(fb, systemScale: false)
+        ui.SetScale(1.5, false)
+        Testing.Assert.AreEqual(200, ui.Width)
+        var view = new UI.Host.HostView(0, 0, 200, 120)
+        view.Program = source
+        ui.Add(view)
+        ui.Update()
+        Testing.Assert.IsTrue(view.IsRunning, "not running: " + view.LastError)
+        Testing.Assert.IsTrue(view.Scale == 1.5, "scale " + view.Scale)
+        Testing.Assert.IsTrue(view.WaitForFrame(60000), "no picture: " + ", ".Join(view.Messages))
+        var end = DateTime.UtcNow.Ticks / 10000 + 20000
+        while (view.Picture.Width() != 300 && DateTime.UtcNow.Ticks / 10000 < end) {
+            view.WaitForFrame(1000)
+        }
+        ui.Update()
+        Testing.Assert.AreEqual(300, view.Picture.Width())
+        Testing.Assert.AreEqual(180, view.Picture.Height())
+        Testing.Assert.AreEqual(200, view.PictureWidth)
+        Testing.Assert.AreEqual(120, view.PictureHeight)
+        Testing.Assert.AreEqual(30, view.ToProgram(20))
+        Testing.Assert.AreEqual(2, view.ToProgram(1))
+        Testing.Assert.AreEqual(20, view.ToView(30))
+        // the button (logical 20, 20, 120 x 40) is at 30, 30 .. 210, 90 of the picture - and of the root's framebuffer, one to one
+        Testing.Assert.IsTrue(HostTests.Pixel(view.Picture, 150, 60) != HostTests.Pixel(view.Picture, 2, 2), "no button in the picture")
+        Testing.Assert.AreEqual(HostTests.Pixel(view.Picture, 150, 60), HostTests.Pixel(fb, 150, 60))
+        Testing.Assert.AreEqual(HostTests.Pixel(view.Picture, 200, 85), HostTests.Pixel(fb, 200, 85))
+        Testing.Assert.AreEqual(HostTests.Pixel(view.Picture, 250, 150), HostTests.Pixel(fb, 250, 150))
+        // a click right of the button (240 of the screen: logical 160) misses it - given as logical pixels, the program would take 160 for 106, on the button
+        var frames = view.Display.EventsTaken
+        ui.Dispatch([9, 240, 60])
+        ui.Dispatch([8, 1, 240, 60])
+        ui.Dispatch([11, 1, 240, 60])
+        end = DateTime.UtcNow.Ticks / 10000 + 20000
+        while (view.Display.EventsTaken < frames + 3 && DateTime.UtcNow.Ticks / 10000 < end) {
+            ui.Update()
+            Sleep(10)
+        }
+        for (var i = 0; i < 30; i++) {
+            ui.Update()
+            Sleep(10)
+        }
+        Testing.Assert.IsFalse(view.Messages.Contains("clicked"), ", ".Join(view.Messages))
+        // one near its right end (205: logical 136) hits it
+        ui.Dispatch([9, 205, 60])
+        ui.Dispatch([8, 1, 205, 60])
+        ui.Dispatch([11, 1, 205, 60])
+        end = DateTime.UtcNow.Ticks / 10000 + 20000
+        while (!view.Messages.Contains("clicked") && DateTime.UtcNow.Ticks / 10000 < end) {
+            ui.Update()
+            Sleep(10)
+        }
+        Testing.Assert.IsTrue(view.Messages.Contains("clicked"), "no click: " + ", ".Join(view.Messages))
+        view.Stop(10000)
+        Testing.Assert.AreEqual(0, view.ExitCode)
     }
 
     // What docs/ui/host.md names for the program (WorkingDirectory, Start, Pump, HasExited, HasPicture, Restart): a program that draws once and ends

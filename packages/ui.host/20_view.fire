@@ -13,6 +13,8 @@ namespace UI.Host {
         public defined int SentW = 0
         public defined int SentH = 0
         public defined int Buttons = 0
+        // the scale of the root that shows the view (0: not known yet - not polled, laid out or drawn)
+        public defined float Scale = 0.0
         public UI.Cursor Cursor = UI.Cursor.Arrow
         public List<string> Messages
         // the processes the last Stop ended (the program and what it started)
@@ -52,7 +54,6 @@ namespace UI.Host {
         [NoMarkup]
         public bool Owned = false
         public bool AutoStart = true
-        // The picture is shown at the scale of the root (false: one pixel of the program is one pixel of the screen).
         [Names "line"]
         public lambda<string> OnMessage
         [Names "code"]
@@ -91,6 +92,35 @@ namespace UI.Host {
         // What the program printed (also without OnMessage).
         [NoMarkup]
         public List<string> Messages { get { return this.st.Messages } }
+        // The scale of the root that shows the view (UI.Root.Scaling, 1.5 = 150 %; 1.0 until it was polled, laid out or drawn). The program draws at this
+        // scale - it gets it as FIRE_SCALE -, so its picture is in pixels of the screen and is shown one to one (sharp); the view gives it its size, the mouse
+        // in those pixels. The places a program reports (its elements' Ax, Ay, ActualWidth ...) are logical pixels, like the view's own.
+        [NoMarkup]
+        public defined float Scale { get { return this.st.Scale > 0 ? this.st.Scale : 1.0 } }
+        // The size of the picture in logical pixels of the view (its framebuffer divided by Scale).
+        [NoMarkup]
+        public defined int PictureWidth { get { return this.ToView(this.st.Picture.Width()) } }
+        [NoMarkup]
+        public defined int PictureHeight { get { return this.ToView(this.st.Picture.Height()) } }
+
+        // A length in logical pixels of the view -> pixels of the program (rounded up: the program's root, which rounds down, gets the same logical pixel back).
+        public defined int ToProgram(defined int v) {
+            var s = this.Scale
+            if (s == 1.0) { return v }
+            return Math.Ceiling(v * s - 0.0001)!int
+        }
+        // Pixels of the program -> logical pixels of the view (rounded).
+        public defined int ToView(defined int v) {
+            var s = this.Scale
+            if (s == 1.0) { return v }
+            return Math.Floor(v / s + 0.5)!int
+        }
+
+        // The scale of the root, as it is now.
+        undefined TakeScale(UI.Root root) {
+            if (root != undefined) { this.st.Scale = root.Scaling }
+        }
+
         // The ids of the processes the last Stop ended: the one it started and - Owned - what that one started (forge run: the VM).
         [NoMarkup]
         public List<int> EndedIds { get { return this.st.Ended } }
@@ -141,6 +171,8 @@ namespace UI.Host {
             // (its lines as they come, not when its buffer is full)
             vars["FIRE_STDOUT_LINES"] = "1"
             if (this.Sandbox != "") { vars["FIRE_SANDBOX"] = this.Sandbox }
+            // (the program draws at the scale of the root that shows it, not at its own idea of the system's)
+            if (st.Scale > 0) { vars["FIRE_SCALE"] = "" + st.Scale }
             options.Environment = vars
             options.RedirectOutput = true
             options.MergeError = true
@@ -237,6 +269,7 @@ namespace UI.Host {
 
         public override undefined Poll(UI.Root root) {
             base.Poll(root)
+            this.TakeScale(root)
             if (!this.st.Started && this.AutoStart && this.Program != "") {
                 try { this.Start() } catch (Exception e) {
                     this.st.Started = true
@@ -247,21 +280,23 @@ namespace UI.Host {
         }
 
         public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
+            this.TakeScale(root)
             this.Cw = 320
             this.Ch = 240
             if (this.st.HasPicture) {
-                this.Cw = this.st.Picture.Width()
-                this.Ch = this.st.Picture.Height()
+                this.Cw = this.PictureWidth
+                this.Ch = this.PictureHeight
             }
         }
 
         public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
             var st = this.st
-            // the program's window takes the size of the view
+            this.TakeScale(root)
+            // the program's window takes the size of the view (in its pixels: the view's times the scale)
             if (st.Running && (w != st.SentW || h != st.SentH) && w > 0 && h > 0) {
                 st.SentW = w
                 st.SentH = h
-                st.Display.Resize(w, h)
+                st.Display.Resize(this.ToProgram(w), this.ToProgram(h))
             }
         }
 
@@ -269,11 +304,18 @@ namespace UI.Host {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var st = this.st
             var r = root.Renderer
+            this.TakeScale(root)
             r.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, root.Theme.InputBack)
             if (st.HasPicture) {
-                var pw = UI.M.Min(st.Picture.Width(), this.ActualWidth)
-                var ph = UI.M.Min(st.Picture.Height(), this.ActualHeight)
-                r.BlitRegion(st.Picture, 0, 0, pw, ph, ax, ay)
+                // (one pixel of the picture is one pixel of the screen: the program drew at the root's scale)
+                var px = r.Px(ax)
+                var py = r.Px(ay)
+                var pw = UI.M.Min(st.Picture.Width(), r.Px(ax + this.ActualWidth) - px)
+                var ph = UI.M.Min(st.Picture.Height(), r.Px(ay + this.ActualHeight) - py)
+                var scale = r.Scale
+                r.Scale = 1.0
+                if (pw > 0 && ph > 0) { r.BlitRegion(st.Picture, 0, 0, pw, ph, px, py) }
+                r.Scale = scale
             } else {
                 var say = "The program does not run."
                 if (st.Running) { say = "Starting " + this.Program + " ..." }
@@ -290,27 +332,27 @@ namespace UI.Host {
             var st = this.st
             if (!st.Running) { return }
             st.Buttons = st.Buttons | (1 << (button - 1))
-            st.Display.MouseDown(button, px - this.Ax, py - this.Ay)
+            st.Display.MouseDown(button, this.ToProgram(px - this.Ax), this.ToProgram(py - this.Ay))
         }
 
         public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
             var st = this.st
             if (!st.Running) { return }
             st.Buttons = st.Buttons & ~(1 << (button - 1))
-            st.Display.MouseUp(button, px - this.Ax, py - this.Ay)
+            st.Display.MouseUp(button, this.ToProgram(px - this.Ax), this.ToProgram(py - this.Ay))
         }
 
         public override undefined MouseMove(UI.Root root, defined int px, defined int py) {
-            if (this.st.Running) { this.st.Display.MouseMove(px - this.Ax, py - this.Ay, this.st.Buttons) }
+            if (this.st.Running) { this.st.Display.MouseMove(this.ToProgram(px - this.Ax), this.ToProgram(py - this.Ay), this.st.Buttons) }
         }
 
         public override undefined Hover(UI.Root root, defined int px, defined int py) {
-            if (this.st.Running && this.st.Buttons == 0) { this.st.Display.MouseMove(px - this.Ax, py - this.Ay, 0) }
+            if (this.st.Running && this.st.Buttons == 0) { this.st.Display.MouseMove(this.ToProgram(px - this.Ax), this.ToProgram(py - this.Ay), 0) }
         }
 
         public override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
             if (!this.st.Running) { return false }
-            this.st.Display.Wheel(dx, dy, root.MouseX - this.Ax, root.MouseY - this.Ay)
+            this.st.Display.Wheel(dx, dy, this.ToProgram(root.MouseX - this.Ax), this.ToProgram(root.MouseY - this.Ay))
             return true
         }
 

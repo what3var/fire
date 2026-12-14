@@ -32,11 +32,21 @@ ui.Run()
 | `IsRunning`, `HasExited`, `ExitCode`, `LastError` | its state |
 | `OnMessage(line)`, `Messages` | what the program prints, line by line (its stdout and stderr, `FIRE_STDOUT_LINES=1`) |
 | `OnExited(code)` | its end |
-| `Picture`, `HasPicture`, `Display` | the last picture (a `Framebuffer`), the display file |
+| `Picture`, `HasPicture`, `Display` | the last picture (a `Framebuffer`, pixels of the screen), the display file |
+| `Scale`, `PictureWidth`, `PictureHeight`, `ToProgram(v)`, `ToView(v)` | the scale the program draws at, the picture in logical pixels, the conversions ([Scaling](#scaling)) |
 | `Pump()`, `WaitForFrame(timeout, after)` | take what the program did (the root does it before every update); wait for a new picture |
 
 The view gives the program its size (a `Resize` event when the view's size changes - the program's framebuffer follows with `AutoResize`), the mouse
 (buttons, moves, the wheel, in pixels of the picture), the keys and typed text while it has the focus (Tab too), and shows the pointer the program wants.
+
+### Scaling
+
+The program draws at the **scale of the root** that shows the view (`UI.Root.Scaling`, 1.5 = 150 %): it gets it in the variable `FIRE_SCALE`
+([SystemTheme](windows.md#the-look-of-the-system)), so its framebuffer has the pixels of the screen and the view shows the picture **one to one** - sharp,
+the same size as the view's own interface. The size it is given and the mouse positions are pixels of the program (the view's logical pixels times the
+scale; the program's root turns them back into the same logical ones), and what a program reports about its elements (`Ax`, `ActualWidth`, ...) is in
+logical pixels like the view itself. `view.Scale` is the scale (1.0 until the view was polled or drawn), `PictureWidth`/`PictureHeight` the picture in
+logical pixels, `ToProgram(v)`/`ToView(v)` convert. A program started before the view knew the scale takes its own system's.
 
 ## `UI.Host.DisplayFile`
 
