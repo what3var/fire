@@ -673,7 +673,7 @@ bis unter 100 MB: [NATIVE_BACKEND.md](spec/NATIVE_BACKEND.md), "Speicher von for
   Änderung als eine `serve.Edit` + `check.Changed` (das Neueste gewinnt, eine veraltete Analyse wird auf dem Server abgebrochen), Diagnosen über
   `host.Publish` in die Fehlerliste (Fehler vor Warnungen, Zahl im Titel, Klick springt) und als Kringel (vom Spaltenanfang bis Wortende; Spalte 0:
   die Zeile), Vervollständigung, Hover (Kopf + Doc-Kommentar), Signaturhilfe, Definition (F12, auch in andere Dateien - sie öffnen sich; eine Prelude
-  schreibgeschützt aus `preludeSource`), Verweise (Shift+F12, Panel *Verweise*), Gliederung (Panel *Gliederung*, folgt dem aktiven Dokument, Doppelklick
+  schreibgeschützt aus `preludeSource`, seit 14.12.2026 im Datei-Viewer wie `FileViewerWindow` des C#-spark), Verweise (Shift+F12, Panel *Verweise*), Gliederung (Panel *Gliederung*, folgt dem aktiven Dokument, Doppelklick
   springt), Faltung und `#if`-Bereiche nach jeder Analyse; Save As öffnet unter dem neuen Pfad, ein Dokument ohne Datei bekommt einen Pfad im
   Temp-Ordner. Neustart von serve (`OnReady(n > 1)`): Statusmeldung "Sprachdienste neu gestartet", die Analysen kommen neu.
 * **`IForge`** (`Forge.fire`) auf den Clients: `Serve` (rohe Antwort als JSON), `Generate` (über serve), `Run`/`Plan` als Jobs, `Cancel`.

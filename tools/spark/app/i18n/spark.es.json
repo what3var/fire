@@ -1740,6 +1740,13 @@
     "failed": "El servidor MCP no pudo iniciarse: {reason}",
     "fileFailed": "No se pudo escribir el archivo de conexión del servidor MCP: {reason}"
   },
+  "viewer": {
+    "title": "Ver archivo - {file}",
+    "hint": "(solo lectura - Ctrl+clic salta a una definición o un include)",
+    "hint.tip": "Ctrl+clic en un nombre muestra dónde se declara: en este texto el cursor va allí, otro preludio o archivo se abre en su propia ventana",
+    "path.tip": "El archivo o preludio integrado que muestra esta ventana; aquí no se puede modificar",
+    "failed": "// No se pudo abrir el archivo:\n// {file}\n// {reason}"
+  },
   "devices": {
     "state.connected": "conectado",
     "state.available": "disponible",

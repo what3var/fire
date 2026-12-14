@@ -1740,6 +1740,13 @@
     "failed": "Nie udało się uruchomić serwera MCP: {reason}",
     "fileFailed": "Nie udało się zapisać pliku połączenia serwera MCP: {reason}"
   },
+  "viewer": {
+    "title": "Podgląd pliku - {file}",
+    "hint": "(tylko do odczytu - Ctrl+klik przechodzi do definicji lub include)",
+    "hint.tip": "Ctrl+klik na nazwie pokazuje, gdzie jest zadeklarowana: w tym tekście kursor przechodzi tam, inne preludium lub plik otwiera się we własnym oknie",
+    "path.tip": "Plik lub wbudowane preludium pokazywane w tym oknie; nie można go tu zmienić",
+    "failed": "// Nie można otworzyć pliku:\n// {file}\n// {reason}"
+  },
   "devices": {
     "state.connected": "połączone",
     "state.available": "dostępne",

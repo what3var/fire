@@ -317,7 +317,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Data model designer (`.fdata`, database) | erledigt | F4DataTests |
 | Hex editor, image viewer, pixel editor | erledigt | ExtTests |
 | Build statistics viewer, profile viewer, packet recordings | erledigt (F5: a packet recording also live from the Devices panel, with Record and Clear) | ExtTests, F2Tests, DevicesTests |
-| File viewer window | NotYet | - |
+| File viewer window | erledigt (F5: `FileViewer.fire` - Go to Definition of a name of a prelude (the standard library, a package) shows it read only in a window that floats over spark, at the declaration (the caret line marked) instead of a tab; one per prelude, a further jump moves it, closed it comes back; Ctrl+click in it jumps on (in the text, another prelude, a file in a viewer of its own); a file that cannot be read shows why) | FileViewerTests |
 
 ## What the processes underneath have
 
