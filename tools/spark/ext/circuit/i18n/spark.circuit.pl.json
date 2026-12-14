@@ -113,7 +113,8 @@
   },
   "toolbox": {
     "title": "Przybornik",
-    "none": "Otwórz obwód (.biscuit): jego elementy umieszcza się stąd."
+    "none": "Otwórz obwód (.biscuit): jego elementy umieszcza się stąd.",
+    "pointer": "Wskaźnik"
   },
   "ports": {
     "title": "Wejścia i wyjścia",

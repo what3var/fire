@@ -113,7 +113,8 @@
   },
   "toolbox": {
     "title": "Boîte à outils",
-    "none": "Ouvrez un circuit (.biscuit) : ses composants se placent d'ici."
+    "none": "Ouvrez un circuit (.biscuit) : ses composants se placent d'ici.",
+    "pointer": "Pointeur"
   },
   "ports": {
     "title": "Entrées et sorties",

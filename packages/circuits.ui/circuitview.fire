@@ -157,7 +157,8 @@ namespace UI {
         }
 
         undefined CancelPlace() { this.BeginPlace("") }
-        string PlaceType { get { return this.placeType } }
+        /// <summary>What the next press places ("": nothing - BeginPlace; Escape stops placing).</summary>
+        public string PlaceType { get { return this.placeType } }
 
         /// <summary>The selected elements.</summary>
         public List Selection() { return this.selection }

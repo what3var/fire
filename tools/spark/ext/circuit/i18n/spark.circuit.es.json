@@ -113,7 +113,8 @@
   },
   "toolbox": {
     "title": "Cuadro de herramientas",
-    "none": "Abra un circuito (.biscuit): sus componentes se colocan desde aquí."
+    "none": "Abra un circuito (.biscuit): sus componentes se colocan desde aquí.",
+    "pointer": "Puntero"
   },
   "ports": {
     "title": "Entradas y salidas",
