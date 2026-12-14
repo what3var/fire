@@ -566,7 +566,7 @@ class UsbDriver : Driver {
         try { found = Usb.Bus.Devices() } catch (Usb.UsbException e) { return }
         foreach (info in found) {
             if (this.Find(info.Id) == undefined) {
-                var made = new Usb.DeviceInfo(info.id + "|" + info.vendorId + "|" + info.productId + "|" + info.deviceClass + "|" + info.manufacturer + "|" + info.product + "|" + info.serialNumber + "|" + info.bus + "|" + info.address)
+                var made = new Usb.DeviceInfo(info.Id + "|" + info.VendorId + "|" + info.ProductId + "|" + info.DeviceClass + "|" + info.Manufacturer + "|" + info.Product + "|" + info.SerialNumber + "|" + info.Bus + "|" + info.Address)
                 this.Add(new Usb.Port(this, made))
             }
         }
