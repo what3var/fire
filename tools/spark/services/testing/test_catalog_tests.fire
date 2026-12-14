@@ -135,4 +135,102 @@ class TestCatalogTests {
         d.DiscoverScript(IO.Path.Combine(dir, "nothing.fire"))
         Testing.Assert.AreEqual(0, d.Catalog.Tests.Count)
     }
+    [Test "a case of a test with [Parameters]: the name of a result without the class is the case when it is the title with values; the test itself is no case"]
+    undefined Cases() {
+        Testing.Assert.AreEqual("Add(1, 2)", Spark.Services.CatalogTest.CaseOf("T.Add(1, 2)", "T", "Add"))
+        Testing.Assert.AreEqual("adds(3)", Spark.Services.CatalogTest.CaseOf("Ns.T.adds(3)", "Ns.T", "adds"))
+        Testing.Assert.AreEqual("", Spark.Services.CatalogTest.CaseOf("T.Add", "T", "Add"))
+        Testing.Assert.AreEqual("", Spark.Services.CatalogTest.CaseOf("T.Other(1)", "T", "Add"))
+    }
+
+    [Test "the frames of a failed test's message: function, place, file and line; a line that is no frame and the prelude (no line) are told apart; a file is found next to the test or among the files"]
+    undefined Frames() {
+        var text = "expected 1, got 2\n   at Store.Find (main.fire:16)\n   at T.Bad (testing/t_tests.fire:7)\n   at <main> (prelude)\nat Not.AFrame (x.fire:1)"
+        var frames = Spark.Services.TestFrame.Of(text)
+        Testing.Assert.AreEqual(3, frames.Count)
+        Testing.Assert.AreEqual("Store.Find", frames[0].Function)
+        Testing.Assert.AreEqual("main.fire", frames[0].File)
+        Testing.Assert.AreEqual(16, frames[0].Line)
+        Testing.Assert.AreEqual("testing/t_tests.fire", frames[1].File)
+        Testing.Assert.AreEqual(7, frames[1].Line)
+        Testing.Assert.AreEqual("prelude", frames[2].Where)
+        Testing.Assert.AreEqual("", frames[2].File)
+        Testing.Assert.AreEqual(0, frames[2].Line)
+        var dir = FakeServe.Folder()
+        var main = IO.Path.Combine(dir, "main.fire")
+        IO.File.WriteAllText(main, "print(1)\n")
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "testing"))
+        var test = IO.Path.Combine(dir, "testing", "t_tests.fire")
+        IO.File.WriteAllText(test, "\n")
+        Testing.Assert.AreEqual(IO.Path.GetFullPath(test), Spark.Services.TestFrame.Resolve("t_tests.fire", test, undefined))
+        Testing.Assert.AreEqual(main, Spark.Services.TestFrame.Resolve("main.fire", test, new List<string>([test, main])))
+        Testing.Assert.AreEqual(main, Spark.Services.TestFrame.Resolve(main, "", undefined))
+        Testing.Assert.AreEqual("", Spark.Services.TestFrame.Resolve("gone.fire", test, new List<string>([test, main])))
+        Testing.Assert.AreEqual("", Spark.Services.TestFrame.Resolve("", test, undefined))
+    }
+
+    [Test "two projects with a class of the same name: Find, the project of a file and of a run's title keep them apart"]
+    undefined SameClassTwoProjects() {
+        var c = new Spark.Services.TestCatalog()
+        var t = new Spark.Services.TestInfo()
+        t.Class = "Same"
+        t.Method = "One"
+        c.Add("/p/P.fireproj", "P", "/p/testing/a.fire", t)
+        var u = new Spark.Services.TestInfo()
+        u.Class = "Same"
+        u.Method = "One"
+        u.Title = "of q"
+        c.Add("/q/Q.fireproj", "Q", "/q/testing/a.fire", u)
+        Testing.Assert.AreEqual("One", c.Find("Same.One").Name)
+        Testing.Assert.AreEqual("of q", c.Find("Same.One", "/q/Q.fireproj").Name)
+        Testing.Assert.IsUndefined(c.Find("Same.One", "/r/R.fireproj"))
+        Testing.Assert.AreEqual("/q/Q.fireproj", c.ProjectOfFile("/q/testing/a.fire"))
+        Testing.Assert.IsUndefined(c.ProjectOfFile("/r/a.fire"))
+        Testing.Assert.AreEqual("/p/P.fireproj", c.ProjectNamed("P"))
+        Testing.Assert.IsUndefined(c.ProjectNamed("R"))
+        Testing.Assert.AreEqual("Same", ",".Join(c.ClassesOf("/q/Q.fireproj")))
+    }
+
+    [Test "the text of an unsaved document (TextOf, the overlay): forge serve and the line scan read it instead of the file; a test with [Parameters] is marked"]
+    undefined Overlay() {
+        var dir = TestCatalogTests.Make()
+        var plans = new Spark.Services.PlanClient()
+        var plan = plans.LoadNow(IO.Path.Combine(dir, "S.firesln"))
+        var file = IO.Path.Combine(dir, "App", "testing", "app_tests.fire")
+        var unsaved = "#import \"testing\"\n\nclass AppTests {\n    [Test]\n    undefined Starts() { }\n\n    [Test \"adds\"]\n    [Parameters 1, 2]\n    [Parameters 3, 4]\n    undefined Add(int a, int b) { }\n}\n"
+        // without forge serve: the scan reads the editor's text
+        var none = new Spark.Services.ServeClient()
+        var d = new Spark.Services.TestDiscovery(none)
+        d.TextOf = func (string path) => { return path == (taking file) ? (taking unsaved) : undefined }
+        d.Discover(plan)
+        Testing.Assert.AreEqual(5, d.Catalog.Tests.Count, TestCatalogTests.Rows(d.Catalog))
+        Testing.Assert.IsTrue(TestCatalogTests.Rows(d.Catalog).IndexOf("App:AppTests.Add(adds)@app_tests.fire:10") >= 0, TestCatalogTests.Rows(d.Catalog))
+        // forge serve: the text goes with the request
+        var serve = ServeTests.Started()
+        var e = new Spark.Services.TestDiscovery(serve)
+        e.TextOf = func (string path) => { return path == (taking file) ? (taking unsaved) : undefined }
+        e.Discover(plan)
+        var end = Spark.Services.Clock.Ticks() + 30000
+        while (e.IsBusy && Spark.Services.Clock.Ticks() < end) {
+            if (!serve.Pump()) { Sleep(2) }
+        }
+        Testing.Assert.AreEqual("serve", e.Catalog.Source)
+        Testing.Assert.AreEqual(5, e.Catalog.Tests.Count, TestCatalogTests.Rows(e.Catalog))
+        var add = e.Catalog.Find("AppTests.Add")
+        Testing.Assert.AreEqual(10, add.Line)
+        Testing.Assert.AreEqual("adds", add.Name)
+        Testing.Assert.IsTrue(add.Parameters)
+        Testing.Assert.IsFalse(e.Catalog.Find("AppTests.Starts").Parameters)
+        // the file on the disk did not change
+        Testing.Assert.IsTrue(IO.File.ReadAllText(file).IndexOf("Add") < 0)
+        // no text for the file: the saved file again
+        e.TextOf = func (string path) => { return undefined }
+        e.DiscoverFile(IO.Path.Combine(dir, "App", "App.fireproj"), "App", file)
+        end = Spark.Services.Clock.Ticks() + 30000
+        while (e.IsBusy && Spark.Services.Clock.Ticks() < end) {
+            if (!serve.Pump()) { Sleep(2) }
+        }
+        Testing.Assert.AreEqual(4, e.Catalog.Tests.Count, TestCatalogTests.Rows(e.Catalog))
+        serve.Shutdown()
+    }
 }

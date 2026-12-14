@@ -729,6 +729,7 @@
     "status.problem": "problema",
     "debug": "Depurar",
     "debug.tip": "Ejecutar la clase o la prueba elegida con el depurador (en la VM): los puntos de interrupción se detienen en las pruebas",
+    "details.output": "Salida:",
     "status.notrun": "sin ejecutar",
     "runFailed": "Ejecutar las pruebas fallidas",
     "runFailed.tip": "Ejecutar de nuevo las pruebas de los últimos resultados que fallaron o terminaron con error",

@@ -840,6 +840,7 @@
     "status.problem": "problem",
     "debug": "Debuguj",
     "debug.tip": "Uruchom wybraną klasę lub test pod debugerem (w VM): punkty przerwania zatrzymują się w testach",
+    "details.output": "Wyjście:",
     "status.notrun": "nie uruchomiony",
     "runFailed": "Uruchom nieudane testy",
     "runFailed.tip": "Uruchom ponownie testy z ostatnich wyników, które się nie powiodły lub zakończyły błędem",

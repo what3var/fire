@@ -657,6 +657,7 @@ namespace SparkApp {
 
         // a double click in the Test Explorer: to the test (the strip runs it again)
         public override undefined TestActivated(any sender) { this.Runner.GoToSelectedTest() }
+        public override undefined TestFrameActivated(any sender) { this.TestExplorer.GoToFrame(this.testStack.SelectedIndex) }
 
         public override undefined NotYet(any sender) {
             var what = ""

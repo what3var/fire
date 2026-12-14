@@ -840,6 +840,7 @@
     "status.problem": "problem",
     "debug": "Debug",
     "debug.tip": "Run the selected class or test under the debugger (in the VM): the breakpoints stop in the tests",
+    "details.output": "Output:",
     "status.notrun": "not run",
     "runFailed": "Run the failed tests",
     "runFailed.tip": "Run the tests of the last results that failed or ended in an error again",

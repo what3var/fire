@@ -573,6 +573,8 @@ namespace Spark.Services {
         public string Title = ""
         public string Description = ""
         public defined int Line = 0
+        /// The method takes parameters (its sets come from `[Parameters]`: each set is a case of its own in a run).
+        public bool Parameters = false
         construct() { }
     }
 
@@ -592,6 +594,7 @@ namespace Spark.Services {
                 t.Title = J.Str(o, "title", "")
                 t.Description = J.Str(o, "description", "")
                 t.Line = J.Int(o, "line")
+                t.Parameters = J.Bool(o, "parameters")
                 this.Tests.Add(t)
             }
             this.Problems = J.Strings(r, "problems")

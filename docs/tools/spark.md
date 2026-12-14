@@ -238,12 +238,19 @@ The **Test Explorer** panel (*View > Tests*, at the bottom) lists the tests **be
 `[Test]` methods (the request `tests`: nothing is built, no document has to be open; where forge serve does not run the lines of the file are read, `Spark.Services.TestDiscovery`,
 `TestScan.TestsOf`). The tree is **project > class > test**, a class named as forge names it (`Spec.MathTests` for a class in a namespace), a test with the title of `[Test "title"]`. A symbol and a colour on
 every row say its state: not run (pale flask), running (blue arrows), passed (green check), failed (red cross); a class and a project show the worst state of their tests and "(2 of 4 passed)". The
-tests are found again when the plan is loaded, when a test file is saved and with the strip button *Find the tests*. The strip: *Run all* (the scope of the Test menu), *Run the selected class or test* (a
+tests are found again when the plan is loaded, when a test file is saved, when the text of an open test file changes (after forge serve has analysed it) and with the strip button
+*Find the tests*; a test file that is open and **not saved** is read from the editor, not from the disk (`TestDiscovery.TextOf`: its text goes with the request `tests`). A test with
+`[Parameters]` gets **a row per set** below it once it ran (`adds(1, 2, 3)`, as forge names the case), each with its own state and message; the test row counts them ("adds (1 of 2 passed)") and
+opens when a set failed. Two projects can have a class of the same name: every row has the state of **its own project** (a result knows its project from its file, or from the run forge names after
+the project), and running one project alone keeps the results of the class in the other. The strip: *Run all* (the scope of the Test menu), *Run the selected class or test* (a
 project node runs that project alone, a class or test node runs in its project with the class or `Class.Method` as `--filter`; the results of the others stay), *Run the failed tests*, *Debug*, *Stop*,
 *Go to test*, *Find the tests*, open / close all classes. A double click or *Go to test* opens the file at the line of the method - also for a test that never ran. Without a project the tests of the active
-script are listed (*View > Tests* or *Find the tests*) and a run gives the results as before. Not done (the C# explorer has them): rows for the parameter sets of a test with `[Parameters]`, the text of
-unsaved documents (the files on disk are read), a details area below the tree (a failed test shows the first line of its message; the Output panel has the rest). A class name that two projects of the solution
-share shares one state symbol.
+script are listed (*View > Tests* or *Find the tests*) and a run gives the results as before.
+
+**Details.** Below the tree (when the panel is much wider than high, docked at the bottom: beside it) are the details of the selected row: for a test or a set its name, description, state, the whole
+message of a failure, what it printed (*Output:*) and its file and line; for a class or project its counts and the failed tests. Next to the text is the **call stack** of the failure (the frames forge
+test puts under the message, `Store.Find (main.fire:16)`): a double click on a frame opens its file at the line (the file next to the project or the test, or the test file of that name). A set of
+`[Parameters]` runs with its test (forge runs all sets of a test): *Run* and *Go to test* on a set are those of its test.
 
 ## Live errors
 
@@ -290,7 +297,9 @@ open solution, stay normal files of their folder).
 another folder moves both (an open document of either follows), and *Delete* (Del) of an `.fxml` that has a code-behind asks once with a text that names both files and
 deletes both on *Yes* (with several selected nodes the count and the names include the code-behind). A name that is taken - the markup file's or the code-behind's - is
 reported before anything moves (rename: the status line; drag: the question to replace), so a pair is never half renamed; if the second file cannot be moved after all, the first
-goes back. The code-behind row itself is an ordinary file: renamed, moved or deleted alone it is just that file. Copying with `Ctrl` copies only what was dragged.
+goes back. The code-behind row itself is an ordinary file: renamed, moved or deleted alone it is just that file. **Copying** an `.fxml` (dragging with `Ctrl`, or dropping it from another program) always
+copies `X.fxml.fire` with it, unchanged like a rename leaves it (the copy keeps the file name, so the class name in it still fits); a taken name of either file asks once, and when the code-behind
+cannot be copied the copy of the markup file goes again. Copying the code-behind row alone copies only it.
 
 **Which folders show** ([projects](projects.md#folders-included-undecided-excluded)): a folder with code is *included* and normal; a folder without code that
 nothing names is *undecided* - pale, with the files in it (they are no part of the build, but open with a double click); an *excluded* folder (`out` in
