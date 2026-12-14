@@ -1863,6 +1863,7 @@ static void dbgEvUnary(DbgEval* c, DbgEv* out) {
             dbgEvSet(out, negate(out->v));   /* (a char: its code, negated - an int) */
         } else {
             bool b;
+            if (out->v.kind == K_Undefined) return;   /* (!undefined is undefined) */
             if (!dbgEvBool(c, out, &b)) return;
             dbgEvSet(out, Bool(!b));
         }
@@ -1981,26 +1982,30 @@ static void dbgEvAnd(DbgEval* c, DbgEv* out) {
     dbgEvEq(c, out);
     while (!c->error && dbgEvOp(c, "&&")) {
         DbgEv b;
-        bool x, y;
-        if (!dbgEvBool(c, out, &x)) return;
+        bool x, y, undef = !c->skip && out->v.kind == K_Undefined;   /* (undefined && x: x false -> false, otherwise undefined - three-valued, as the VM) */
+        if (undef) x = true;
+        else if (!dbgEvBool(c, out, &x)) return;
         if (!x) c->skip++;
         dbgEvEq(c, &b);
         if (!x) { c->skip--; if (!c->skip) dbgEvSet(out, Bool(false)); continue; }
+        if (!c->skip && b.v.kind == K_Undefined) { dbgEvSet(out, Undef()); continue; }
         if (!dbgEvBool(c, &b, &y)) return;
-        if (!c->skip) dbgEvSet(out, Bool(y));
+        if (!c->skip) dbgEvSet(out, undef && y ? Undef() : Bool(y));
     }
 }
 static void dbgEvOr(DbgEval* c, DbgEv* out) {
     dbgEvAnd(c, out);
     while (!c->error && dbgEvOp(c, "||")) {
         DbgEv b;
-        bool x, y;
-        if (!dbgEvBool(c, out, &x)) return;
+        bool x, y, undef = !c->skip && out->v.kind == K_Undefined;   /* (undefined || x: x true -> true, otherwise undefined - three-valued, as the VM) */
+        if (undef) x = false;
+        else if (!dbgEvBool(c, out, &x)) return;
         if (x) c->skip++;
         dbgEvAnd(c, &b);
         if (x) { c->skip--; if (!c->skip) dbgEvSet(out, Bool(true)); continue; }
+        if (!c->skip && b.v.kind == K_Undefined) { dbgEvSet(out, Undef()); continue; }
         if (!dbgEvBool(c, &b, &y)) return;
-        if (!c->skip) dbgEvSet(out, Bool(y));
+        if (!c->skip) dbgEvSet(out, undef && !y ? Undef() : Bool(y));
     }
 }
 /* Evaluates `text` in frame `frame` of the thread `t` (stopped, or at a breakpoint it checks): false with `c->error`. */
@@ -2070,6 +2075,7 @@ static int dbgBreakpointHit(DbgThread* t, DbgBp* bp) {
             free(c);
             return 1;
         }
+        if (e.v.kind == K_Undefined) { free(c); return 0; }   /* (undefined is not true: as `if`, no stop) */
         if (e.v.kind != K_Bool) {
             snprintf(t->condError, sizeof t->condError, "the condition is %s, not a bool", dbgEvKind(&e));
             free(c);

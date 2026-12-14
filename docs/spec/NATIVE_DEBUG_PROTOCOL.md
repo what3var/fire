@@ -280,7 +280,9 @@ Number  := Int | Float
   String des Ausdrucks, nicht des Programms (kein `ref`).
 * `<`, `<=`, `>`, `>=` auf Zahlen, `char`s und Strings (ordinal); `==`, `!=` wie die Sprache (`1 == 1.0`; Strings nach ihrem Text; Objekte, Arrays, Buffer nach
   ihrer Referenz; verschiedene Arten sind ungleich).
-* `!`, `&&`, `||` nehmen nur `bool` (sonst ein Fehler: "a condition must be a bool, not int").
+* `!`, `&&`, `||` nehmen nur `bool` (sonst ein Fehler: "a condition must be a bool, not int") - und `undefined`, dreiwertig wie die Sprache (SPEC 5.10.1:
+  `!undefined` ist `undefined`, `undefined && false` ist `false`, `undefined || true` ist `true`, sonst `undefined`). Eine Bedingung eines Haltepunkts, die
+  `undefined` ist, hält nicht an (wie ein `if`).
 * `x is alive` wie die Sprache (`false` für `undefined` und ein zerstörtes Objekt, Array, Buffer); `x is of T`: `T` ist eine Klasse (die Kette der Klasse:
   `DbgClass.isa`, vom Generator bzw. der VM; eine generische auch ohne ihre Typargumente, ein Name auch ohne seinen Namensraum), eine **Schnittstelle**
   (additiv: `isa` nennt nach den Klassen der Kette deren Schnittstellen) oder `int`, `float`, `bool`, `string`, `char`, `class`. `is of` auf einem zerstörten

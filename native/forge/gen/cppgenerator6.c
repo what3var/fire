@@ -829,6 +829,25 @@ static FgStep StepCore2(FgSC* x) {
         case OP_Eq: Need(2); return xTypedCompare(x, "==") ? Next() : xCompare(x, "opEqV", false, "operator==");
         case OP_NotEq: Need(2); return xTypedCompare(x, "!=") ? Next() : xCompare(x, "opNeV", false, "operator!=");
         case OP_EqCase: return xCaseCompare(x);
+        case OP_AndRight: case OP_OrRight: {
+            /* (the end of `a && b`, `a || b` once b ran: a was true - false for `||` - or undefined; a known bool: the result is b) */
+            const char* ca;
+            const char* cb;
+            const char* t;
+            bool aBool, bBool;
+            uint64_t bBorrowed;
+            Need(2);
+            aBool = K(d - 2) == KindBool; bBool = K(d - 1) == KindBool;
+            ca = SR(d - 2); cb = SR(d - 1); t = T(d - 2);
+            if (aBool) E("%s = %s;", t, cb);
+            else E("%s = %s(%s, %s);", t, ins->op == OP_AndRight ? "fire_andRight" : "fire_orRight", ca, cb);
+            bBorrowed = d <= 64 ? (st->borrowed >> (d - 1)) & 1ULL : 0;
+            SetR(d - 2, R(d - 1));
+            SetT(d - 2, aBool || !bBool ? Ty(d - 1) : TypeUnknown);
+            if (d <= 64) st->borrowed = (st->borrowed & ~(1ULL << (d - 2))) | (bBorrowed << (d - 2));
+            g->kindsKept = true;
+            d--; return Next();
+        }
         case OP_Lt: Need(2); return xTypedCompare(x, "<") ? Next() : xCompare(x, "lt", false, "operator<");
         case OP_LtEq: Need(2); return xTypedCompare(x, "<=") ? Next() : xCompare(x, "le", false, "operator<=");
         case OP_Gt: Need(2); return xTypedCompare(x, ">") ? Next() : xCompare(x, "gt", false, "operator>");
@@ -859,19 +878,19 @@ static FgStep StepCore2(FgSC* x) {
             if (st->scalar != 0) MaterializeAll(g, f, st, &e, d - 1, -1);
             if (IsScalar(d - 1) && BK(d - 1) == KindBool) E("if (!%s) goto L%d;", SB(d - 1), ins->a[0]);
             else if (K(d - 1) == KindBool) E("if (!%s.i) goto L%d;", S(d - 1), ins->a[0]);
-            else xJumpOnCondition(x, S(d - 1), false, ins->a[0]);
+            else xJumpOnCondition(x, S(d - 1), false, false, ins->a[0]);
             d--; st->depth = d; g->kindsKept = true;
             return fgStepJump(ins->a[0], true);
         case OP_JumpIfFalsePeek:
             Need(1);
             if (K(d - 1) == KindBool) E("if (!%s.i) goto L%d;", S(d - 1), ins->a[0]);
-            else xJumpOnCondition(x, S(d - 1), false, ins->a[0]);
+            else xJumpOnCondition(x, S(d - 1), false, true, ins->a[0]);
             g->kindsKept = true;
             return fgStepJump(ins->a[0], true);
         case OP_JumpIfTruePeek:
             Need(1);
             if (K(d - 1) == KindBool) E("if (%s.i) goto L%d;", S(d - 1), ins->a[0]);
-            else xJumpOnCondition(x, S(d - 1), true, ins->a[0]);
+            else xJumpOnCondition(x, S(d - 1), true, true, ins->a[0]);
             g->kindsKept = true;
             return fgStepJump(ins->a[0], true);
         case OP_JumpIfNotLt: return xJumpCompare(x, "<", "lt", false, "operator<");

@@ -800,6 +800,12 @@ static void vmRun(Vm* vm, int32_t base) {
             sp[-1] = Bool(op == OP_Eq ? r : !r);
             break;
         }
+        case OP_AndRight: case OP_OrRight: {
+            /* (the end of `a && b`, `a || b` once b ran: a is true - false for `||` - or undefined) */
+            Value b = POP();
+            sp[-1] = op == OP_AndRight ? fire_andRight(sp[-1], b) : fire_orRight(sp[-1], b);
+            break;
+        }
         case OP_EqCase: {
             /* (a case of a switch: a value of another kind does not match) */
             Value b, a;
@@ -933,6 +939,7 @@ static void vmRun(Vm* vm, int32_t base) {
             bool t;
             ip += 2;
             if (FIRE_LIKELY(c.kind == K_Bool)) t = c.i != 0;
+            else if (c.kind == K_Undefined) t = op == OP_JumpIfFalsePeek;   /* (a condition undefined: no `then`, as false; `undefined && x`, `undefined || x` run x - AndRight, OrRight) */
             else { SYNC(); t = truthy(c); CHECK(); }
             if (t == (op == OP_JumpIfTruePeek)) { VM_LOOP_POINT(to, 3); ip = fr->chunk->code + to; }
             break;

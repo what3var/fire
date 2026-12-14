@@ -2942,6 +2942,7 @@ FIRE_FN Value negate(Value v) {
 FIRE_FN Value lnot(Value v) {
     if (FIRE_UNLIKELY(v.kind != K_Bool)) {
         char text[80];
+        if (v.kind == K_Undefined) return v;   /* (!undefined is undefined) */
         snprintf(text, sizeof text, "'!' (negation) expects bool, not %s.", coerceKindName(v.kind));
         fireError("ArgumentException", text);
         return Undef();
@@ -3151,18 +3152,28 @@ FIRE_FN bool truthy(Value v);
 /* `a == b`, `a != b` as a value: a bool, or undefined for two kinds that are never equal */
 FIRE_FN Value opEqV(Value a, Value b) { return FIRE_UNLIKELY(fire_neverEqual(a, b)) ? Undef() : Bool(opEq(a, b)); }
 FIRE_FN Value opNeV(Value a, Value b) { return FIRE_UNLIKELY(fire_neverEqual(a, b)) ? Undef() : Bool(!opEq(a, b)); }
-/* ... as a condition (`if (a == b)`, the fused jumps): undefined is what a condition `undefined` is - the ArgumentException */
-FIRE_FN bool opEqC(Value a, Value b) { if (FIRE_UNLIKELY(fire_neverEqual(a, b))) return truthy(Undef()); return opEq(a, b); }
-FIRE_FN bool opNeC(Value a, Value b) { if (FIRE_UNLIKELY(fire_neverEqual(a, b))) return truthy(Undef()); return !opEq(a, b); }
+/* ... as a condition (`if (a == b)`, the fused jumps): undefined is what a condition `undefined` is - not true (false, the `else`) */
+FIRE_FN bool opEqC(Value a, Value b) { if (FIRE_UNLIKELY(fire_neverEqual(a, b))) return false; return opEq(a, b); }
+FIRE_FN bool opNeC(Value a, Value b) { if (FIRE_UNLIKELY(fire_neverEqual(a, b))) return false; return !opEq(a, b); }
+/* A condition (`if`, `while`, `for`, `do`, the left side of `&&`/`||`): true goes on; false and undefined do not (a bool that is not `defined` may be
+ * undefined - DECISIONS Nachtrag 14.12.2026 (5): `if` takes true, `else` false and undefined unless an `undefined` branch takes it, a loop ends). Any
+ * other value is the ArgumentException. */
 FIRE_FN bool truthy(Value v) {
     if (FIRE_UNLIKELY(v.kind != K_Bool)) {
         char msg[64];
+        if (v.kind == K_Undefined) return false;
         snprintf(msg, sizeof msg, "A condition must be a bool, not %s.", coerceKindName(v.kind));
         fireError("ArgumentException", msg);
         return false;
     }
     return v.i != 0;
 }
+/* the test of `&&` (JumpIfFalsePeek): not false - true, and undefined, which runs the right side too (`undefined && false` is false) */
+FIRE_FN bool truthyOrUndef(Value v) { return v.kind == K_Undefined || truthy(v); }
+/* The end of `a && b` and `a || b` once the right side ran (a was true - false for `||` - or undefined): b, but `undefined && true` and `undefined || false` are
+   undefined - three-valued logic, DECISIONS Nachtrag 14.12.2026 (5) */
+FIRE_FN Value fire_andRight(Value a, Value b) { return a.kind == K_Undefined && b.kind == K_Bool && b.i ? Undef() : b; }
+FIRE_FN Value fire_orRight(Value a, Value b) { return a.kind == K_Undefined && b.kind == K_Bool && !b.i ? Undef() : b; }
 
 /* ---------------------------------------------------------------------------------------------------------------------
  * Objects and ownership (SPEC 2): every object, array and byte buffer has exactly one owner - a scope or another object - and is destroyed (for an object its

@@ -250,8 +250,22 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_ConditionalTargetExpr: break;
         case EK_ConditionalExpr: {
             FcConditionalExpr* ce = (FcConditionalExpr*)expr;
-            int elseJumpAt, endJumpAt;
+            int elseJumpAt, endJumpAt, undefJumpAt = -1, undefEndAt = -1;
+            FcBinaryOp cop = ce->condition->kind == EK_BinaryExpr ? ((FcBinaryExpr*)ce->condition)->op : BOP__NONE;
             CompileExpr(cm, ce->condition);
+            if (!(cop == BOP_Lt || cop == BOP_LtEq || cop == BOP_Gt || cop == BOP_GtEq || ce->condition->kind == EK_LiteralExpr)) {
+                /* (a condition undefined: the result is undefined, neither side is evaluated - DECISIONS Nachtrag 14.12.2026 (5)) */
+                E_op(cm, OP_Dup);
+                E_op(cm, OP_IsOfType);
+                E_u16(cm, E_str(cm, "undefined"));
+                E_op(cm, OP_JumpIfFalse);
+                undefJumpAt = E_here(cm);
+                E_u16(cm, 0);
+                E_op(cm, OP_Jump);
+                undefEndAt = E_here(cm);
+                E_u16(cm, 0);
+                E_patch(cm, undefJumpAt, E_here(cm));
+            }
             elseJumpAt = EmitJumpIfFalse(cm);
             CompileExpr(cm, ce->then);
             E_op(cm, OP_Jump);
@@ -260,6 +274,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             E_patch(cm, elseJumpAt, E_here(cm));
             CompileExpr(cm, ce->otherwise);
             E_patch(cm, endJumpAt, E_here(cm));
+            if (undefEndAt >= 0) E_patch(cm, undefEndAt, E_here(cm));
             break;
         }
         case EK_UnitCoerceExpr: {
@@ -1582,14 +1597,16 @@ static void CompileAddressOf(FcComp* cm, FcExpr* operand) {
 }
 
 static void EmitCoercedOperands(FcComp* cm, FcExpr* leftExpr, FcExpr* rightExpr);
+/* `a && b`: [a] -> a false: the result (b is not evaluated); a true or undefined: [a, b] -> AndRight - b, or for a undefined three-valued (`undefined && false`
+   is false, `undefined && true` undefined); `||` the same way round - DECISIONS Nachtrag 14.12.2026 (5) */
 static void CompileLogicalAnd(FcComp* cm, FcBinaryExpr* b) {
     int endJumpAt;
     CompileExpr(cm, b->left);
     E_op(cm, OP_JumpIfFalsePeek);
     endJumpAt = E_here(cm);
     E_u16(cm, 0);
-    E_op(cm, OP_Pop);
     CompileExpr(cm, b->right);
+    E_op(cm, OP_AndRight);
     E_patch(cm, endJumpAt, E_here(cm));
 }
 static void CompileLogicalOr(FcComp* cm, FcBinaryExpr* b) {
@@ -1598,8 +1615,8 @@ static void CompileLogicalOr(FcComp* cm, FcBinaryExpr* b) {
     E_op(cm, OP_JumpIfTruePeek);
     endJumpAt = E_here(cm);
     E_u16(cm, 0);
-    E_op(cm, OP_Pop);
     CompileExpr(cm, b->right);
+    E_op(cm, OP_OrRight);
     E_patch(cm, endJumpAt, E_here(cm));
 }
 /* `a ?? b`: [a] -> [a, a] -> is it undefined? Then a goes and b is evaluated; otherwise a is the result (b is not evaluated). */
