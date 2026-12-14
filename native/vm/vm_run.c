@@ -369,7 +369,7 @@ static bool vmTypeArgsFailed(Vm* vm, Value v, const char* text, Value self, TArg
         if (wn >= sizeof w) wn = sizeof w - 1;
         if (hn >= sizeof h) hn = sizeof h - 1;
     }
-    snprintf(text2, sizeof text2, "%s is %s %s<%s>, not %s<%s>.", what, strchr("AEIOUaeiou", sp->display[0]) ? "an" : "a", sp->display, w, sp->display, h);
+    snprintf(text2, sizeof text2, "%s is of type %s<%s>, not %s<%s>.", what, sp->display, w, sp->display, h);
     fireError("ArgumentException", text2);
     return true;
 }

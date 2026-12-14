@@ -2654,6 +2654,22 @@ FIRE_FN uint64_t wordOfReal(double f) {
     return (uint64_t)(int64_t)r;
 }
 
+/* A char in arithmetic, the order and the bit operators is its code, an int (SPEC 1.1; DECISIONS Nachtrag 14.12.2026 (4)): `'a' + 1` is 98, `c < 100`
+ * compares the code, `c & 0x1F` takes its bits. FIRE_BOOL_NUMBER (the decision the owner still confirms; the type checker's TC_BOOL_IS_NUMBER says the
+ * same): 1 - a bool is its number there too (true 1, false 0); 0 - it is one only with `b!int`. True when an operand became its int (the other one is a
+ * number, a word or such an operand: `'a' + "b"` stays text, `'a' * [1]` the error of the operation). */
+#ifndef FIRE_BOOL_NUMBER
+#define FIRE_BOOL_NUMBER 0
+#endif
+FIRE_FN bool fire_codeOperand(Value v) { return v.kind == K_Char || (FIRE_BOOL_NUMBER && v.kind == K_Bool); }
+FIRE_COLD FIRE_FN bool charOperands(Value* a, Value* b) {
+    bool ca = fire_codeOperand(*a), cb = fire_codeOperand(*b);
+    if (!ca && !cb) return false;
+    if (!(ca || isNumeric(*a) || a->kind == K_Word) || !(cb || isNumeric(*b) || b->kind == K_Word)) return false;
+    if (ca) *a = Int((int64_t)a->i);
+    if (cb) *b = Int((int64_t)b->i);
+    return true;
+}
 FIRE_FN Value add(Value a, Value b) {
     if (isPtr(a) && b.kind == K_Int) return ptrOffset(a, b.i);
     if (FIRE_LIKELY(a.unit == b.unit)) {
@@ -2661,6 +2677,7 @@ FIRE_FN Value add(Value a, Value b) {
         if (isNumeric(a) && isNumeric(b)) return Float(toR(a) + toR(b), a.unit);
     } else if (isNumeric(a) && isNumeric(b)) return addUnits(a, b);
     if (a.kind == K_Word || b.kind == K_Word) return wordOp(W_ADD, a, b);
+    if (charOperands(&a, &b)) return add(a, b);
     return opFailed(a, b);
 }
 FIRE_FN Value ptrDiff(Value a, Value b);
@@ -2672,6 +2689,7 @@ FIRE_FN Value sub(Value a, Value b) {
         if (isNumeric(a) && isNumeric(b)) return Float(toR(a) - toR(b), a.unit);
     } else if (isNumeric(a) && isNumeric(b)) return subUnits(a, b);
     if (a.kind == K_Word || b.kind == K_Word) return wordOp(W_SUB, a, b);
+    if (charOperands(&a, &b)) return sub(a, b);
     return opFailed(a, b);
 }
 FIRE_FN Value mul(Value a, Value b) {
@@ -2680,6 +2698,7 @@ FIRE_FN Value mul(Value a, Value b) {
         if (isNumeric(a) && isNumeric(b)) return Float(toR(a) * toR(b));
     } else if (isNumeric(a) && isNumeric(b)) return mulUnits(a, b);
     if (a.kind == K_Word || b.kind == K_Word) return wordOp(W_MUL, a, b);
+    if (charOperands(&a, &b)) return mul(a, b);
     return opFailed(a, b);
 }
 FIRE_FN Value divide(Value a, Value b) {
@@ -2692,6 +2711,7 @@ FIRE_FN Value divide(Value a, Value b) {
         if (isNumeric(a) && isNumeric(b)) return Float(toR(a) / toR(b));
     } else if (isNumeric(a) && isNumeric(b)) return divUnits(a, b);
     if (a.kind == K_Word || b.kind == K_Word) return wordOp(W_DIV, a, b);
+    if (charOperands(&a, &b)) return divide(a, b);
     return opFailed(a, b);
 }
 FIRE_FN Value modulo(Value a, Value b) {
@@ -2704,6 +2724,7 @@ FIRE_FN Value modulo(Value a, Value b) {
         if (isNumeric(a) && isNumeric(b)) return Float(fmod(toR(a), toR(b)), a.unit);
     } else if (isNumeric(a) && isNumeric(b)) return modUnits(a, b);
     if (a.kind == K_Word || b.kind == K_Word) return wordOp(W_MOD, a, b);
+    if (charOperands(&a, &b)) return modulo(a, b);
     return opFailed(a, b);
 }
 FIRE_FN int64_t intPower(int64_t b, int64_t e) {
@@ -2715,7 +2736,7 @@ FIRE_FN int64_t intPower(int64_t b, int64_t e) {
  * 0 a DivideByZeroException), anything with a float the float power. The units must be equal. */
 FIRE_FN Value power(Value a, Value b) {
     if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) return wordOp(W_POW, a, b);
-    if (FIRE_UNLIKELY(!isNumeric(a) || !isNumeric(b))) return opFailed(a, b);
+    if (FIRE_UNLIKELY(!isNumeric(a) || !isNumeric(b))) return charOperands(&a, &b) ? power(a, b) : opFailed(a, b);
     if (FIRE_UNLIKELY(!unitEq(a.unit, b.unit))) { unitConflict(a.unit, b.unit); return Undef(); }
     if (a.kind == K_Int && b.kind == K_Int) {
         if (b.i < 0) {
@@ -2729,7 +2750,7 @@ FIRE_FN Value power(Value a, Value b) {
 /* `a ^ b` whose target is a float (OpCode.PowerFloat): always the float power, also of two ints (`float f = 2 ^ -1` is 0.5). */
 FIRE_FN Value powerF(Value a, Value b) {
     if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) return wordOp(W_POW, a, b);
-    if (FIRE_UNLIKELY(!isNumeric(a) || !isNumeric(b))) return opFailed(a, b);
+    if (FIRE_UNLIKELY(!isNumeric(a) || !isNumeric(b))) return charOperands(&a, &b) ? powerF(a, b) : opFailed(a, b);
     if (FIRE_UNLIKELY(!unitEq(a.unit, b.unit))) { unitConflict(a.unit, b.unit); return Undef(); }
     return Float((Real)pow((double)toR(a), (double)toR(b)), a.unit);
 }
@@ -2809,6 +2830,7 @@ FIRE_FN Value coerceType(Value v, uint8_t target) {
     if (v.kind == K_Float && target == K_Char) return Char((uint16_t)(int64_t)nearbyint((double)v.f));
     if (v.kind == K_Char && target == K_Int) return Int(v.i);
     if (v.kind == K_Char && target == K_Float) return Float((Real)v.i);
+    if (v.kind == K_Bool && target == K_Int) return Int((int64_t)(v.i != 0));   /* (`b!int`: true is 1, false 0) */
     return coerceWrong(v.kind, target);
 }
 
@@ -2929,7 +2951,7 @@ FIRE_FN Value lnot(Value v) {
 #define FIRE_BITOP(NAME, OP, SYM, WOP)                                                         \
     FIRE_FN Value NAME(Value a, Value b) {                                                     \
         if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) return wordOp(WOP, a, b);     \
-        if (FIRE_UNLIKELY(a.kind != K_Int || b.kind != K_Int)) return intOpFailed(SYM, a, b);   \
+        if (FIRE_UNLIKELY(a.kind != K_Int || b.kind != K_Int) && (!charOperands(&a, &b) || a.kind != K_Int || b.kind != K_Int)) return intOpFailed(SYM, a, b); \
         if (FIRE_UNLIKELY(!unitEq(a.unit, b.unit))) { unitConflict(a.unit, b.unit); return Undef(); } \
         if (FIRE_UNLIKELY(a.reserved != 0) && a.reserved == b.reserved && enumOf(a) && enumOf(a)->flags) return EnumV(a.i OP b.i, a.reserved); \
         return IntOp(a.i OP b.i, a.unit, a, b);                                                \
@@ -2940,12 +2962,12 @@ FIRE_BITOP(bitXor, ^, "#", W_XOR)
 #undef FIRE_BITOP
 FIRE_FN Value shl(Value a, Value b) {
     if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) return wordOp(W_SHL, a, b);
-    if (FIRE_UNLIKELY(a.kind != K_Int || b.kind != K_Int)) return intOpFailed("<<", a, b);
+    if (FIRE_UNLIKELY(a.kind != K_Int || b.kind != K_Int) && (!charOperands(&a, &b) || a.kind != K_Int || b.kind != K_Int)) return intOpFailed("<<", a, b);
     return IntOp1((int64_t)((uint64_t)a.i << (b.i & 63)), a.unit, a);
 }
 FIRE_FN Value shr(Value a, Value b) {
     if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) return wordOp(W_SHR, a, b);
-    if (FIRE_UNLIKELY(a.kind != K_Int || b.kind != K_Int)) return intOpFailed(">>", a, b);
+    if (FIRE_UNLIKELY(a.kind != K_Int || b.kind != K_Int) && (!charOperands(&a, &b) || a.kind != K_Int || b.kind != K_Int)) return intOpFailed(">>", a, b);
     return IntOp1(a.i >> (b.i & 63), a.unit, a);
 }
 /* `>>>` (Value.ShiftRightLogical): the int as the unsigned number of its width (the program's int, or the wider width the value keeps), zeros in at the
@@ -2968,7 +2990,7 @@ FIRE_FN Value ushr(Value a, Value b) {
     int w, c;
     uint64_t bits;
     if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) return wordOp(W_SHR, a, b);
-    if (FIRE_UNLIKELY(a.kind != K_Int || b.kind != K_Int)) return intOpFailed(">>>", a, b);
+    if (FIRE_UNLIKELY(a.kind != K_Int || b.kind != K_Int) && (!charOperands(&a, &b) || a.kind != K_Int || b.kind != K_Int)) return intOpFailed(">>>", a, b);
     w = fire_intBitsOf(a);
     c = (int)(b.i & 63);
     bits = w >= 64 ? (uint64_t)a.i : (uint64_t)a.i & ((1ull << w) - 1);
@@ -3017,6 +3039,7 @@ FIRE_FN int compare(Value a, Value b) {
     if (a.kind == K_Char && b.kind == K_Char) return a.i < b.i ? -1 : (a.i > b.i ? 1 : 0);
     if (a.kind == K_String && b.kind == K_String) return compareText(a, b);   /* texts by their codes (ordinal) */
     if (a.kind == K_Word || b.kind == K_Word) return wordCompare(a, b);
+    if (charOperands(&a, &b)) return compare(a, b);
     if (deadOperandError(a, b)) return 2;
     snprintf(msg, sizeof msg, "Type %s is not numeric.", coerceKindName(isNumeric(a) ? b.kind : a.kind));
     fireError("ArgumentException", msg);
@@ -3090,6 +3113,7 @@ FIRE_FN bool recordEq(Value a, Value b);
  * content (step 9). */
 FIRE_FN bool opEq(Value a, Value b) {
     if (a.kind == K_Class && b.kind == K_Class && recordEq(a, b)) return true;
+    if (FIRE_UNLIKELY(a.kind != b.kind) && (fire_codeOperand(a) || fire_codeOperand(b))) charOperands(&a, &b);   /* (`c == 97`: the code, like `1 == 1.0`) */
     if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word) && (isNumeric(a) || a.kind == K_Word) && (isNumeric(b) || b.kind == K_Word)) {
         /* a word and a number by value: an int taken as a word (`w == -1` for the largest word), a float by its value */
         if (a.kind == K_Float || b.kind == K_Float) return FIRE_CC_FEQ((a.kind == K_Word ? wordReal(a) : toR(a)), (b.kind == K_Word ? wordReal(b) : toR(b)));
@@ -4802,6 +4826,7 @@ FIRE_COLD FIRE_FN Value addSlow(Value a, Value b, OwnList* list) {
     if (a.kind == K_String || b.kind == K_String) return concat(a, b, list);
     if (isNumeric(a) && isNumeric(b)) return addUnits(a, b);
     if (a.kind == K_Word || b.kind == K_Word) return wordOp(W_ADD, a, b);
+    if (charOperands(&a, &b)) return add(a, b);
     return opFailed(a, b);
 }
 
@@ -5957,11 +5982,13 @@ FIRE_FN Value enumHasFlag(Value v, Value flag) { return Bool(v.kind == K_Int && 
 /* A parameter or field declared with a class was given something else (DeclaredType.Mismatch of the VM): an ArgumentException. */
 FIRE_COLD FIRE_FN void guardClassFailed(Value v, const char* cls, const char* what) {
     char text[300];
-    bool vowel = strchr("AEIOUaeiou", cls[0]) != NULL;
+    /* ("is of type One": no article - "a"/"an" cannot be told from the first letter of a name, a One, a User, an Item; DECISIONS Nachtrag 14.12.2026 (4).
+     * `string` is a word of the language: "is a string" as "is an int") */
+    const char* is = strcmp(cls, "string") == 0 ? "a" : "of type";
     if (v.kind == K_Undefined)   /* (`defined Dog d`: never undefined) */
-        snprintf(text, sizeof text, "%s is %s %s and never undefined.", what, vowel ? "an" : "a", cls);
+        snprintf(text, sizeof text, "%s is %s %s and never undefined.", what, is, cls);
     else
-        snprintf(text, sizeof text, "%s is %s %s, not %s.", what, vowel ? "an" : "a", cls, v.kind == K_Class ? className(asObj(v)->cls) : enumOf(v) ? enumOf(v)->name : kindName(v));
+        snprintf(text, sizeof text, "%s is %s %s, not %s.", what, is, cls, v.kind == K_Class ? className(asObj(v)->cls) : enumOf(v) ? enumOf(v)->name : kindName(v));
     fireError("ArgumentException", text);
 }
 
@@ -5978,11 +6005,11 @@ FIRE_COLD FIRE_FN void guardTypeArgsFailed(const char* cls, const TArg* const* w
         if (wn >= sizeof w) wn = sizeof w - 1;
         if (hn >= sizeof h) hn = sizeof h - 1;
     }
-    snprintf(text, sizeof text, "%s is %s %s<%s>, not %s<%s>.", what, strchr("AEIOUaeiou", cls[0]) ? "an" : "a", cls, w, cls, h);
+    snprintf(text, sizeof text, "%s is of type %s<%s>, not %s<%s>.", what, cls, w, cls, h);
     fireError("ArgumentException", text);
 }
 
-/* A declaration with a type parameter (`T value`) whose type argument is known was given something else: "is a T (int), not String." */
+/* A declaration with a type parameter (`T value`) whose type argument is known was given something else: "is of type T (int), not String." */
 FIRE_COLD FIRE_FN void guardTArgFailed(Value v, const char* param, const TArg* ta, const char* what) {
     char display[160];
     snprintf(display, sizeof display, "%s (%s)", param, ta->display);
@@ -7307,7 +7334,7 @@ FIRE_COLD FIRE_FN Value arrClassWrong(const ArrTyped* t, Value v, bool* ok) {
     const FireEnum* en = enumOf(v);
     char lam[60];
     if (v.kind == K_Lambda) snprintf(lam, sizeof lam, "a lambda with %u parameter(s)", (unsigned)lamOf(v)->nparams);
-    snprintf(text, sizeof text, "An element of an array of %s must be %s %s (or undefined), not %s.", display, strchr("AEIOUaeiou", display[0]) ? "an" : "a", display,
+    snprintf(text, sizeof text, "An element of an array of %s must be of type %s (or undefined), not %s.", display, display,
              v.kind == K_Class ? className(asObj(v)->cls) : en ? en->name : v.kind == K_Lambda ? lam : kindName(v));
     fireError("ArgumentException", text);
     *ok = false;
