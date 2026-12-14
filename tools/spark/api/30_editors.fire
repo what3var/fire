@@ -33,6 +33,10 @@ namespace Spark {
         // (1.7) go to a place named by text, the `location` of IEditorHost.OpenAt (the Markdown editor: the anchor of a heading, "section-3"): true when
         // the editor has the place and shows it now, false when it has no such place or no named places at all (EditorBase)
         bool Reveal(string location)
+        // (1.9) the code editor that holds the content of an editor whose document is a text it shows as code (the markup editor's text side); undefined: none
+        // (EditorBase). A refactoring of spark (renaming a class across files) reads the text there and changes it as one step of its undo - unsaved, like an
+        // open code file - instead of writing the file under the editor
+        UI.Code.CodeEditor TextCode()
         // the tab closes: let go of what the editor holds outside its objects (threads, watches)
         undefined Dispose()
     }
@@ -96,6 +100,12 @@ namespace Spark {
         // (1.8) Bring a panel to the front (shown again when it was closed): "properties" - spark's Properties panel, the keyboard focus in its rows (the
         // designer's context menu "Properties") -, or the id of a panel of an extension (its description's "panels"). False: there is no such panel.
         bool ShowPanel(string id)
+        // (1.9) The class of a markup file is to get another name (the designer's Properties panel: `Class` of the root from `oldName` to `newName`): spark
+        // renames it as a refactoring - the class of the code-behind (`X.fxml.fire`), the base class the markup generates (`<Class>Base`), the places of both in
+        // the project and the `Class` of the markup in its editor (IEditor.TextCode) -, taken back as one by Edit > Refactor > Undo Refactoring. True when spark
+        // took it (done, or the status bar says why not); false: there is nothing to rename with it (no code-behind with that class and no `<Class>Base` in it,
+        // forge cannot) - the editor sets the attribute itself.
+        bool RenameMarkupClass(Spark.IDocument doc, string oldName, string newName)
     }
 
     // The settings of one extension: values by key, written as JSON into spark's settings. The description declares them (type, default, title, page);
@@ -139,6 +149,7 @@ namespace Spark {
         public string Position() { return "" }
         public undefined GoTo(defined int line, defined int column) { }
         public bool Reveal(string location) { return false }
+        public UI.Code.CodeEditor TextCode() { return undefined }
         public undefined Dispose() { }
     }
 }
