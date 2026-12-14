@@ -159,6 +159,8 @@ namespace Mcp {
         public string ProtocolVersion = ""
         // sent with every request (e.g. "Authorization": "Bearer ...")
         public Http.Headers Headers
+        // How long one request may take (milliseconds): an answer that comes later (a build) keeps the request open.
+        public defined int Timeout = 60000
         Net.TcpClient stream = undefined
         string pending = ""
         string streamBody = ""
@@ -183,6 +185,7 @@ namespace Mcp {
         }
 
         public undefined Send(string message) {
+            this.client.Timeout = this.Timeout
             var r = this.client.Post(this.url, message, "application/json", this.RequestHeaders())
             var sid = r.Header("Mcp-Session-Id")
             if (sid != undefined && sid != "") { this.SessionId = sid }
@@ -403,7 +406,7 @@ namespace Mcp {
         // the capabilities of the server (JSON text)
         public string Capabilities = "{}"
         // How long a request may take (milliseconds).
-        defined int Timeout = 60000
+        public defined int Timeout = 60000
         // Called for every notification of the server (Poll and the requests deliver them); undefined: they are kept (Notifications()).
         any OnNotification = undefined
 
@@ -989,7 +992,7 @@ namespace Mcp {
                     if (v == undefined) { return "" }
                 }
                 catch (Exception e) { v = Mcp.Result.Error(e.Message) }
-                Mcp.Result r = v
+                Mcp.Result r = v!Mcp.Result
                 string answer = Mcp.Rpc.Result(d.Id, r.Json())
                 this.Activity("MCP: " + d.Tool + (r.IsError ? " (error)" : ""))
                 this.deferred.RemoveAt(i)
@@ -1141,7 +1144,7 @@ namespace Mcp {
             while (t.Open) {
                 any line = t.Receive(0)
                 if (line == undefined) { break }
-                string answer = this.Wait(this.Handle(line))
+                string answer = this.Wait(this.Handle(line!string))
                 if (answer != "") { t.Send(answer) }
                 foreach (n in this.TakeNotifications()) { t.Send(n) }
             }
