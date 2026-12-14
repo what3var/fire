@@ -412,6 +412,31 @@ sight. While the filter is on, the tree is built again as always (a new file tha
 `.fxml` files open with the **design view** next to the text - drawn by the `ui` library itself, so it looks exactly like the program. A click in the
 picture puts the caret into the element; the *Properties* panel lists and edits its attributes ([markup](../ui/markup.md#the-editor)).
 
+**With the mouse.** The **Toolbox** (a panel on the left while a markup file is active, *View > Toolbox*) lists what can be placed: **Pointer** first,
+then the elements of the project (`local:` classes), the containers, the controls and the elements of other packages - all from forge's schema
+(`markupElements` of [forge serve](../spec/FORGE_SERVE.md)); a filter narrows the list.
+
+- **Placing:** a row arms its element (the status bar says so); a click in the design view puts it there, or drag the row into the view. Afterwards the
+  Pointer is marked again. *Pointer* and **Escape** stop placing. A new element comes with a few defaults (`Text` of a button, a size of a list, the
+  rows and columns of a grid).
+- **Moving:** a press selects an element (the caret goes into its start tag, the Properties panel shows it), dragging moves it - the element, its
+  children and its comments. Escape during the drag cancels it.
+- **Where it goes:** while dragging, the container under the pointer is outlined and the place is shown: a **line** between the children of a stack
+  (vertical, horizontal, wrap), a **rectangle** in a dock panel (the side nearest the pointer, `DockPanel.Dock`, or the middle that fills), in a grid
+  (the cell from `Rows`/`Columns`: `Grid.Row`, `Grid.Column`) and in an absolute container (the window itself, `Canvas`, `Panel`: `Left`, `Top` at the
+  pointer). The deepest container under the pointer takes the drop - except in a band of 2 px at its inner edge, where its parent does: so a child that
+  fills its container completely still lets you drop into the container. A container with its single child, the moved element and what is in it take
+  nothing. The attributes of the old container (`Grid.Row`, `DockPanel.Dock`, `Left`, `Top`) go when an element changes containers.
+- **The text** changes as little as possible: the element is cut from its lines and put in at the new place with the indentation there (a
+  self-closing container is opened); a drop is **one step of the undo**.
+- **Clipboard and keys** in the design view: **Ctrl+C**, **Ctrl+X**, **Ctrl+V** (after the selected element, or at the end of a selected container;
+  `Name`s are made unique - `ok` becomes `ok2`), **Delete**; Escape takes the selection away. The Edit menu does the same while the design view has
+  the focus.
+- **The context menu** (right click): *Cut*, *Copy*, *Paste*, *Delete*, *Arrange* (*Bring to Front*, *Send to Back*, *Bring Forward*, *Send Backward*
+  - the order of the markup, which is the order of drawing), *Select Parent*, *Properties* (the Properties panel to the front, with the focus).
+
+The circuit editor's Toolbox has the same *Pointer* row first; Escape in the schematic stops placing and marks it.
+
 ## The Markdown editor
 
 `.md` files open in the Markdown editor (`spark.markdown`): the text, the preview, or both side by side (the first choice of its tool bar). In the text and

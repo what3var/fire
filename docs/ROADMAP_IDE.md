@@ -1253,6 +1253,23 @@ Ende-zu-Ende `tests/spark/debugger`):
   ist das so gewollt? `new float[3]` hat `undefined` in den Elementen, nicht 0 (erst eine Rechnung damit scheitert). `on`, `flat`, `copy`, `word`
   sind Schlüsselwörter, keine Namen.
 
+#### Stand F4: der Markup-Designer mit der Maus (14.12.2026)
+
+* **Werkzeugkasten** (`markup.toolbox`, links, solange eine Markup-Datei aktiv ist): *Zeiger* zuerst, dann die Klassen des Projekts, die Container, die
+  Controls und die Elemente anderer Packages aus dem Schema (serve `markupElements`, neu), mit Filter. Eine Zeile rüstet das Element, ein Klick in die
+  Entwurfsansicht oder ein Ziehen der Zeile setzt es ein; danach ist wieder der Zeiger markiert, Escape und der Zeiger brechen ab. Der Werkzeugkasten des
+  Schaltplans hat ebenso *Zeiger* als erste Zeile (Escape markiert ihn wieder).
+* **Ziehen und Ablegen** in der Entwurfsansicht: der Container unter dem Zeiger wird umrandet, die Stelle als Linie (Stapel) oder Rechteck (Dock-Seite,
+  Gitterzelle, absolute Stelle mit `Left`/`Top`) gezeigt; der tiefste Container nimmt es, außer in einem Rand von 2 px, dort sein Elternteil. Der Text
+  ändert sich minimal, ein Ablegen ist ein Schritt des Rückgängig-Machens, Escape bricht ab.
+* **Zwischenablage und Kontextmenü**: Strg+C/X/V (eindeutige `Name`), Entf, Escape; Ausschneiden, Kopieren, Einfügen, Löschen, Anordnen (nach vorn/hinten,
+  eins vor/zurück: die Reihenfolge des Markups), Elternelement wählen, Eigenschaften (spark.api **1.8**: `IEditorHost.ShowPanel(id)`).
+* Ein Wechsel des Designers am Text (und Rückgängig) öffnet keine Vorschläge mehr (das `<` vor dem Caret).
+* Tests: `F4DesignerTests` (7: Treffertest, Stellen, Textänderungen, Werkzeugkasten, Verschieben, Zwischenablage, Kontextmenü), `F4CircuitTests`
+  (Zeiger, Escape), `ide/serve-markup-model` (`markupElements`), `tools/spark/api` (1.8).
+* Offen: Mehrfachauswahl, Größe mit Griffen ändern, Hilfslinien, Ablegen in die `Items` einer Liste; der kommende absolute Container bekommt seine eigene
+  `Placement`.
+
 #### Stand F4: das Markup-Schema und der UI-Code (12.12.2026)
 
 Cause: `UI.TreeView.SelectionMode` was missing in FXML; every new UI property has to be written in two places (the class in `packages/ui*` and the schema table `markupschema.c` of forge-c; the C# mirror `src/fire.UI.Markup` is obsolete). The first analysis concluded that the schema could not be derived completely and not without new language means, so only a consistency check was added.
