@@ -3,7 +3,8 @@
   "editor": "Diseñador de marcado",
   "setting": {
     "mode": "Cómo se abren los archivos de marcado",
-    "fit": "La vista de diseño toma el tamaño de su panel"
+    "fit": "La vista de diseño toma el tamaño de su panel",
+    "designSeconds": "Cuántos segundos puede ejecutarse una clase del proyecto en la vista de diseño"
   },
   "tool": {
     "mode": "Vista",
@@ -26,7 +27,9 @@
   "design": {
     "noForge": "La vista de diseño necesita forge (forge serve no está en marcha).",
     "failed": "No se pudo dibujar la vista de diseño: {reason}",
-    "waiting": "El marcado tiene errores: la vista de diseño muestra la última imagen que se pudo dibujar."
+    "waiting": "El marcado tiene errores: la vista de diseño muestra la última imagen que se pudo dibujar.",
+    "hung": "no terminó (detenida tras {seconds} s)",
+    "hungPlain": "La vista de diseño no terminó en {seconds} s y se detuvo."
   },
   "props": {
     "none": "Ningún elemento",

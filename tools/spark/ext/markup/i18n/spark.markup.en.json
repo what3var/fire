@@ -3,7 +3,8 @@
   "editor": "Markup Designer",
   "setting": {
     "mode": "How markup files open",
-    "fit": "The design view takes the size of its pane"
+    "fit": "The design view takes the size of its pane",
+    "designSeconds": "How many seconds a class of the project may run in the design view"
   },
   "tool": {
     "mode": "View",
@@ -26,7 +27,9 @@
   "design": {
     "noForge": "The design view needs forge (forge serve is not running).",
     "failed": "The design view could not be drawn: {reason}",
-    "waiting": "The markup has problems: the design view shows the last picture that could be drawn."
+    "waiting": "The markup has problems: the design view shows the last picture that could be drawn.",
+    "hung": "did not end (stopped after {seconds} s)",
+    "hungPlain": "The design view did not end within {seconds} s and was stopped."
   },
   "props": {
     "none": "No element",

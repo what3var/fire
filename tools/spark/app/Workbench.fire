@@ -57,6 +57,10 @@ namespace SparkApp {
         public string SaveFilter = ""
         public string SaveTitle = ""
         public bool Small = false
+        // How many times the files of the project changed (IEditorHost.ProjectChanges): a document saved, a file of the disk changed in the folder of an open document, a new plan of
+        // the explorer (a file added, removed, renamed; a project file changed), a package installed or removed. The designer starts its list of failed classes anew when it differs.
+        public defined int ProjectChanges = 0
+        public undefined ProjectChanged() { this.ProjectChanges = this.ProjectChanges + 1 }
         // the colour of the small mode's title bar without a material behind the window (TitleSurface)
         Brush titleShell
         defined int untitled = 0
@@ -1063,6 +1067,7 @@ namespace SparkApp {
                 this.Status(I18n.Format("spark", "status.cannotOpen", "file", path, "reason", e.Message))
                 return false
             }
+            this.ProjectChanged()
             this.Settings.AddRecent(path)
             this.FillRecent()
             this.Status(I18n.Format("spark", "status.saved", "file", d.Doc.Title))

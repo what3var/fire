@@ -1,0 +1,130 @@
+// F4, the designer runs the classes of the project in the sandbox (docs/spec/SANDBOX.md, phase 9): a class that never returns is stopped after the time limit
+// and shown as a placeholder "did not end"; the list of the classes that failed starts anew when the files of the project change. Headless, against the real
+// forge: the design view really starts a program of its own (forge run) for each script.
+#import "testing"
+#import "filesystem"
+
+class F4Sandbox {
+    // A project `name` with the markup Shell.fxml, whose classes are Fine, Leaky (writes a file in its constructor: the sandbox refuses it) and, with `hang`, Spin (a
+    // constructor that never returns); the folder is returned.
+    public static string Project(string name, bool hang) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-f4-sandbox-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "app.fireproj"), "{ \"format\": 1, \"name\": \"app\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "main.fire"), "print(1)\n")
+        var items = "#import \"filesystem\"\nnamespace App {\n"
+            + "    [Markup]\n    class Fine : UI.Label {\n        construct() : base(\"fine\") { }\n    }\n"
+        if (hang) {
+            items = items + "    [Markup]\n    class Spin : UI.Label {\n        construct() : base(\"spin\") {\n            var i = 0\n            while (true) { i = i + 1 }\n        }\n    }\n"
+        } else {
+            items = items + "    [Markup]\n    class Leaky : UI.Label {\n        construct() : base(\"leaky\") { IO.File.WriteAllText(\"sandbox-leak.txt\", \"x\") }\n    }\n"
+        }
+        IO.File.WriteAllText(IO.Path.Combine(dir, "items.fire"), items + "}\n")
+        var tag = hang ? "Spin" : "Leaky"
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Shell.fxml"), "<Window Class=\"Shell\" namespace=\"App\" Width=\"300\" Height=\"200\">\n  <Stack>\n    <local:Fine/>\n    <local:" + tag + "/>\n  </Stack>\n</Window>\n")
+        return dir
+    }
+
+    // The window with the project open (its plan read, serve knows its files) and Shell.fxml open in the designer.
+    public static SparkMarkup.MarkupEditor Open(SparkApp.MainWindow w, string dir) {
+        SparkShots.BeginFull(w)
+        Testing.Assert.IsTrue(w.Explorer.Open(IO.Path.Combine(dir, "app.fireproj")))
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Explorer.Plans > 0 }, 60000), "the plan: " + w.Explorer.Problem)
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "Shell.fxml")))
+        Testing.Assert.AreEqual("spark.markup", w.ActiveDocument.Extension, w.Loader.Named("spark.markup").Message + w.output.Text)
+        SparkMarkup.MarkupEditor m = w.ActiveDocument.Editor!SparkMarkup.MarkupEditor
+        return m
+    }
+
+    // The design view has drawn (after `runs` scripts: the one that failed or hung, then the one with the placeholder) and the class is on the skip list.
+    public static bool Placeholder(SparkApp.MainWindow w, defined int runs, defined int limit = 120000) {
+        return w.Services.RunUntil(func () on w => {
+            UIRoot.Update()
+            SparkMarkup.MarkupEditor e = ActiveDocument.Editor
+            return e.Skip.Count == 2 && e.Runs >= (taking runs) && e.Draws == e.Runs && e.Design.HasExited && e.Design.HasPicture && e.PendingScript == undefined && e.Due == 0
+        }, limit)
+    }
+}
+
+class F4SandboxTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "a class of the project that never returns does not freeze the design view: the program is stopped after the time limit (the setting markup.designSeconds, counted from the script's @start), the class it was in is a placeholder with the reason 'did not end', the picture comes"]
+    undefined HangIsStopped() {
+        Testing.Assert.AreEqual(5, SparkMarkup.MarkupEditor.DefaultSeconds())
+        var dir = F4Sandbox.Project("hang", true)
+        var w = SparkShots.Make("f4hang")
+        var m = F4Sandbox.Open(w, dir)
+        Testing.Assert.AreEqual(5, m.LimitSeconds())
+        w.Host.Settings("spark.markup").Set("markup.designSeconds", 2)
+        Testing.Assert.AreEqual(2, m.LimitSeconds())
+        var start = Spark.Services.Clock.Ticks()
+        // (the text was drawn once when the editor opened, with the default limit: draw again with the new one)
+        m.Refresh()
+        Testing.Assert.IsTrue(F4Sandbox.Placeholder(w, 2), "no placeholder: " + ", ".Join(m.Skip) + " | " + m.DesignNote.Text + " | " + ", ".Join(m.Design.Messages))
+        // the class that was made last is the one that hung; its reason is the translated "did not end" with the limit
+        Testing.Assert.AreEqual("App.Spin", m.Skip[0])
+        Testing.Assert.IsTrue(m.Skip[1].StartsWith("did not end"), m.Skip[1])
+        Testing.Assert.IsTrue(m.Skip[1].Contains("2 s"), m.Skip[1])
+        Testing.Assert.IsTrue(m.Model.Preview.Contains("did not end"), "the placeholder shows the reason")
+        Testing.Assert.IsFalse(m.Model.Preview.Contains("new App.Spin()"))
+        Testing.Assert.IsTrue(m.Model.Preview.Contains("new App.Fine()"))
+        Testing.Assert.AreEqual(0, m.Design.ExitCode)
+        Testing.Assert.AreEqual("", m.DesignNote.Text)
+        // (the program that hung was ended at the limit, not much later)
+        Testing.Assert.IsTrue(Spark.Services.Clock.Ticks() - start < 40000, "took " + (Spark.Services.Clock.Ticks() - start) + " ms")
+        // an edit of the text goes on with the placeholder (the hang is not run again), the plain Refresh too
+        var runs = m.Runs
+        m.Refresh()
+        Testing.Assert.IsTrue(F4Sandbox.Placeholder(w, runs + 1))
+        Testing.Assert.AreEqual(1, (m.Skip.Count / 2))
+        // the reason is translated
+        Testing.Assert.IsTrue(I18n.Format("spark.markup", "design.hung", "seconds", 3).Length > 0)
+        w.dock.Documents().Close(w.ActiveDocument.Tab)
+    }
+
+    [Test "the list of the classes that failed starts anew when the files of the project change: a document saved, a file added to the project (a new plan), a package installed (Restarted); not when nothing changed"]
+    undefined SkipListResets() {
+        var dir = F4Sandbox.Project("reset", false)
+        var w = SparkShots.Make("f4reset")
+        var m = F4Sandbox.Open(w, dir)
+        Testing.Assert.IsTrue(F4Sandbox.Placeholder(w, 2), "no placeholder: " + ", ".Join(m.Skip) + " | " + m.DesignNote.Text)
+        Testing.Assert.AreEqual("App.Leaky", m.Skip[0])
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "sandbox-leak.txt")))
+        // nothing changed: the list stays, Refresh asks with it
+        var runs = m.Runs
+        m.Refresh()
+        Testing.Assert.AreEqual(2, m.Skip.Count)
+        Testing.Assert.IsTrue(F4Sandbox.Placeholder(w, runs + 1))
+        // a document saved (any): the list is empty at the next Refresh, the class runs again and fails again (a new entry)
+        runs = m.Runs
+        var changes = w.ProjectChanges
+        w.Answer = undefined
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
+        Testing.Assert.IsTrue(w.ProjectChanges > changes)
+        m.Refresh()
+        Testing.Assert.AreEqual(0, m.Skip.Count)
+        Testing.Assert.IsFalse(m.NoReal)
+        Testing.Assert.IsTrue(F4Sandbox.Placeholder(w, runs + 2), "no placeholder after the save: " + ", ".Join(m.Skip) + " | " + m.DesignNote.Text)
+        // a file added to the project (the watcher of the explorer: a new plan)
+        runs = m.Runs
+        var plans = w.Explorer.Plans
+        IO.File.WriteAllText(IO.Path.Combine(dir, "extra.fire"), "namespace App { class Extra { } }\n")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Explorer.Plans > (taking plans) }, 60000), "no new plan")
+        m.Refresh()
+        Testing.Assert.AreEqual(0, m.Skip.Count)
+        Testing.Assert.IsTrue(F4Sandbox.Placeholder(w, runs + 2), "no placeholder after the new file")
+        // a package installed or removed (the Package Manager says so with Restarted)
+        runs = m.Runs
+        changes = w.ProjectChanges
+        w.FireLanguage.Restarted()
+        Testing.Assert.IsTrue(w.ProjectChanges > changes)
+        m.Refresh()
+        Testing.Assert.AreEqual(0, m.Skip.Count)
+        Testing.Assert.IsTrue(F4Sandbox.Placeholder(w, runs + 2), "no placeholder after the package")
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "sandbox-leak.txt")))
+        w.dock.Documents().Close(w.ActiveDocument.Tab)
+    }
+}

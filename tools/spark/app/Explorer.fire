@@ -120,6 +120,7 @@ namespace SparkApp {
 
         undefined PlanFilled(Spark.Services.SolutionPlan plan) {
             this.Plans = this.Plans + 1
+            this.bench.ProjectChanged()
             var serve = this.bench.Services.Serve
             foreach (k in this.Keys) { serve.DropProject(k) }
             this.Keys.Clear()

@@ -67,6 +67,8 @@ namespace SparkApp {
         public bool Watches(string folder) { return this.folders.Contains(folder) }
 
         undefined Noticed(IO.FileSystemEvent e) {
+            // (any file of the folder: the project's files changed - the designer's list of failed classes starts anew)
+            this.bench.ProjectChanged()
             var path = e.FullPath
             if (e.Change == IO.WatcherChange.Deleted) {
                 // (looked at in the next cycle: a program that writes a file anew - delete, then create - is no deletion)

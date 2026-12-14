@@ -436,6 +436,28 @@ namespace SparkMarkup {
             this.Invalidate()
         }
 
+        // Has the script begun to run (`@start`: after forge compiled it and the VM started - the first start of a program can take long, a package whose native library is not built yet)?
+        public bool Began() {
+            var all = this.Messages
+            for (var i = this.FirstMessage; i < all.Count; i = i + 1) {
+                string m = all[i]
+                if (m == "@start") { return true }
+            }
+            return false
+        }
+
+        // The class of the project the script made last (`@cur <class>`, printed before each one): the class a script that never returns hung in; "" none.
+        public string LastClass() {
+            var all = this.Messages
+            var i = all.Count - 1
+            while (i >= this.FirstMessage) {
+                string m = all[i]
+                if (m.StartsWith("@cur ")) { return m.Substring(5) }
+                i = i - 1
+            }
+            return ""
+        }
+
         // The index (`@N`) of the smallest element under a point of the picture; -1 none.
         public defined int IndexAt(defined int x, defined int y) {
             var best = -1
@@ -532,6 +554,14 @@ namespace SparkMarkup {
         public bool NoReal = false
         // the new scripts since the last edit of the text (a class that failed asks for one more)
         defined int retries = 0
+        // the time limit of the program of the design view (the setting markup.designSeconds, default MarkupEditor.DefaultSeconds), counted from `@start`, the moment the script runs:
+        // when the program was started (0: not running) and when it said `@start` (0: not yet - until then only MarkupEditor.StartupSeconds count: compile, a first start), and that it
+        // was stopped because it passed (Drawn then asks again with the class it was in as a placeholder: "did not end")
+        defined int drawnAt = 0
+        defined int beganAt = 0
+        bool hung = false
+        // IEditorHost.ProjectChanges as the list of failed classes saw it
+        defined int seenChanges = 0
         // the runs whose end was taken (their places read)
         public defined int Draws = 0
         string folder = ""
@@ -678,6 +708,11 @@ namespace SparkMarkup {
                 this.Due = 0
                 this.Refresh()
             }
+            if (this.drawnAt != 0 && this.Design.IsRunning) {
+                var now = SparkMarkup.MarkupEditor.Now()
+                if (this.beganAt == 0 && this.Design.Began()) { this.beganAt = now }
+                if (this.beganAt != 0 ? now - this.beganAt >= this.LimitSeconds() * 1000 : now - this.drawnAt >= SparkMarkup.MarkupEditor.StartupSeconds() * 1000) { this.Hang() }
+            }
         }
 
         // Asks serve for the model of the text (and the script of the design view while it is shown).
@@ -688,6 +723,12 @@ namespace SparkMarkup {
             if (forge == undefined || !forge.Available) {
                 this.Note(SparkMarkup.MarkupEditor.T("design.noForge"))
                 return
+            }
+            // (a file of the project changed - saved, added, removed, a package installed: the classes that failed may work now, they run again)
+            defined int changes = this.Host.ProjectChanges
+            if (changes != this.seenChanges) {
+                this.seenChanges = changes
+                this.ForgetFailures()
             }
             var p = JsonNode.MakeObject()
             p.Put("path", JsonNode.MakeText(this.PathForServe()))
@@ -710,6 +751,25 @@ namespace SparkMarkup {
             this.Asked = this.TextVersion
             defined int version = this.TextVersion
             forge.Serve("markupModel", p.ToJson(), func (string result, string error) on this => { this.Answered(result, error, (taking version)) })
+        }
+
+        // The classes that failed (placeholders) and the plain placeholders (NoReal) are forgotten: the next script runs the classes of the project again.
+        public undefined ForgetFailures() {
+            this.Skip.Clear()
+            this.NoReal = false
+            this.retries = 0
+        }
+
+        // The time the program of the design view may run (it draws once and ends; a class that never returns would freeze the preview): seconds, the setting
+        // markup.designSeconds. Normal previews take a fraction of a second (docs/spec/SANDBOX.md "Stand").
+        public static defined int DefaultSeconds() { return 5 }
+        // what a script may need before it begins (forge compiles it; the first start of a program builds the native libraries of the packages it uses: some 15 s on a slow machine)
+        public static defined int StartupSeconds() { return 60 }
+
+        public defined int LimitSeconds() {
+            defined int s = SparkMarkup.MarkupEditor.DefaultSeconds()
+            if (this.Host != undefined) { s = this.Host.Settings("spark.markup").Int("markup.designSeconds", s) }
+            return UI.M.Max(1, s)
         }
 
         // (a pane smaller than this keeps the markup's size)
@@ -830,6 +890,8 @@ namespace SparkMarkup {
             this.Design.Sandbox = this.Model != undefined ? this.Model.PreviewSandbox : "design"
             try {
                 this.Design.Start()
+                this.drawnAt = SparkMarkup.MarkupEditor.Now()
+                this.beganAt = 0
             } catch (Exception e) {
                 this.Note(I18n.Format("spark.markup", "design.failed", "reason", e.Message))
             }
@@ -838,7 +900,12 @@ namespace SparkMarkup {
         // The program of the design view ended: its places, or why it drew nothing; then the one that waited.
         public undefined Drawn(defined int exitCode) {
             this.Draws = this.Draws + 1
+            this.drawnAt = 0
+            this.beganAt = 0
             this.Design.TakePlaces()
+            bool stopped = this.hung
+            this.hung = false
+            if (stopped && this.Unfinished()) { return }
             if ((exitCode != 0 || !this.Design.HasPicture) && this.Retry(exitCode)) { return }
             if (exitCode != 0 || !this.Design.HasPicture) {
                 var said = new List<string>()
@@ -847,7 +914,7 @@ namespace SparkMarkup {
                     string m = all[i]
                     if (!m.StartsWith("@") && said.Count < 3) { said.Add(m) }
                 }
-                this.Note(I18n.Format("spark.markup", "design.failed", "reason", said.Count > 0 ? " | ".Join(said) : "exit code " + exitCode))
+                this.Note(I18n.Format("spark.markup", "design.failed", "reason", stopped ? I18n.Format("spark.markup", "design.hungPlain", "seconds", this.LimitSeconds()) : said.Count > 0 ? " | ".Join(said) : "exit code " + exitCode))
             } else {
                 this.Note("")
             }
@@ -859,6 +926,37 @@ namespace SparkMarkup {
                 foreach (x in this.PendingLines) { l.Add(x) }
                 this.Draw(s, l)
             }
+        }
+
+        // The program of the design view ran longer than the limit (a class that never returns): it is ended - the process this editor started, by its handle - and serve is asked again with
+        // the class it was in as a placeholder with the reason "did not end" (Unfinished, when Drawn sees the end).
+        undefined Hang() {
+            this.drawnAt = 0
+            this.beganAt = 0
+            this.hung = true
+            try { this.Design.Stop(0) } catch (Exception e) { }
+            // (a program that was gone already: Drawn came from its own end)
+            if (this.hung && !this.Design.IsRunning) { this.Drawn(this.Design.ExitCode) }
+        }
+
+        // The program was stopped for the time: which class it was in is the one the script made last (`@cur`, the same heuristic as for `@fail`: a failure of a property setter after a
+        // child was made names the child). A class: a placeholder with the reason, a new script; no class (the script hung before the first one, or it is the plain one): the plain
+        // placeholders once; else false - the note says that the design view did not end. True: a new script was asked for.
+        bool Unfinished() {
+            if (this.retries >= 8) { return false }
+            var name = this.Design.LastClass()
+            if (name != "") {
+                this.Skip.Add(name)
+                this.Skip.Add(I18n.Format("spark.markup", "design.hung", "seconds", this.LimitSeconds()))
+            } else if (this.NoReal) {
+                return false
+            } else {
+                this.NoReal = true
+            }
+            this.retries = this.retries + 1
+            this.PendingScript = undefined
+            this.Refresh()
+            return true
         }
 
         // The script of the design view failed: a class of the project threw in the sandbox (`@fail class|message`, exit code 3) - serve draws it as a placeholder with that

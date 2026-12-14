@@ -281,6 +281,8 @@ namespace SparkApp {
 
         // serve was started again (OnReady n > 1): the client sent the documents again; their analyses are planned anew.
         public undefined Restarted() {
+            // (also what the Package Manager says after it installed or removed a package: what the scripts can import changed)
+            this.bench.ProjectChanged()
             foreach (d in this.docs) { this.bench.Services.Check.Changed(d.Path) }
         }
 
