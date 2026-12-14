@@ -211,9 +211,13 @@ of the bridge):
 | `ElevationDenied` | the user declined the question of the system (UAC, pkexec, macOS) |
 | `InvalidArgument`, `Other` | a wrong argument; any other error of the operating system (with its message) |
 
+Writing to `StandardInput` of a process that has ended or closed its input is a `ProcessException` (`Other`, "The process does not read its input any
+more.") - not the end of this program: a fire program ignores SIGPIPE (POSIX). The processes it starts get SIGPIPE back at its default before
+their `exec`, so `head`, `git` or `yes | head` behave as when a shell starts them.
+
 ## How it works
 
 `packages/process/native/fire_bridge_process.h` (C99, also with TinyCC) is the one implementation (in the VM a shared library built from it, natively part of the program). POSIX:
-`fork` and `execvp` (an error of `exec` comes back through a pipe, so `Start` reports "not found" at once), pipes that do not block. Windows: `CreateProcessW`
+`fork` and `execvp` (an error of `exec` comes back through a pipe, so `Start` reports "not found" at once; the child sets SIGPIPE back to `SIG_DFL` first), pipes that do not block. Windows: `CreateProcessW`
 with anonymous pipes (the ends of this program do not wait), the command line quoted by the rules of the C runtime (each argument arrives as it was given),
 a Unicode environment block. Elevated: `pkexec`/`sudo -A`/`osascript` are started like any process (the words built in C, `fire_proc_elevatedArgv`), Windows uses `ShellExecuteExW` "runas" and waits on the handle of the process. The tests: `forge test packages/process/process.fireproj` (also with `--engine native`).
