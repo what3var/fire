@@ -1,0 +1,20 @@
+#import "filesystem"
+#import "io"
+// `design` denies writing and deleting files (file-write) and allows reading them (file-read): the library's own IOException is not what the program sees.
+var path = IO.Path.Combine(IO.Path.GetTempPath(), "fire_sandbox_case_0020.txt")
+try {
+    IO.File.WriteAllText(path, "x")
+    print("written")
+} catch (SandboxException e) {
+    print("denied " + e.Capability)
+}
+try {
+    IO.File.Delete(path)
+    print("deleted")
+} catch (SandboxException e) {
+    print("denied " + e.Capability)
+}
+print(IO.File.Exists(path))
+print(IO.File.ReadAllText("0020-the-design-policy-denies-writing-files-and-allows-reading.fire").Length > 100)
+//# name: sandbox: design denies writing and deleting files and allows reading them
+//# sandbox: design

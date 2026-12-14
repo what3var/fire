@@ -14,6 +14,7 @@
     "description": "The standard library 'gpio' of fire: prelude and C sources."
   },
   "native": {
+    "capability": "device",
     "sources": [
       "native/fire_bridge_gpio.h"
     ],

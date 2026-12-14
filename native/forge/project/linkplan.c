@@ -137,11 +137,13 @@ static FcPkgImport* pjOverlayImport(FcCtx* c, const PjNativePart* part, const ch
     pi->functions = fcListNew(c);
     pi->returns = fcListNew(c);
     pi->hosts = fcListNew(c);
+    pi->capabilities = fcListNew(c);
     for (k = 0; k < part->native->m.functions->count; k++) {
         const FgPkgFn* fn = (const FgPkgFn*)part->native->m.functions->items[k];
         fcListAdd(c, pi->functions, (void*)fn->name);
         fcListAdd(c, pi->returns, (void*)fn->returns);
         fcListAdd(c, pi->hosts, FC_IVAL(fn->host));
+        fcListAdd(c, pi->capabilities, (void*)(fn->capability ? fn->capability : part->native->m.capability ? part->native->m.capability : "unknown"));
     }
     pi->dir = part->directory;
     pi->packageName = fcFmt(c, "project:%s", part->projectName);
@@ -650,7 +652,7 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     linked->firstUserSource = firstUserSource;
     linked->mode = in->o ? (in->o->mode >= 0 ? in->o->mode : L->executionMode) : (in->modeOverride >= 0 ? in->modeOverride : L->executionMode);
     linked->nativeImports = &L->nativeImports;
-    fcPackageNativesOf(L, &linked->packageNatives, &linked->packageNativeLibraries);
+    fcPackageNativesOf(L, &linked->packageNatives, &linked->packageNativeLibraries, &linked->packageNativeCapabilities);
     /* SourceFilesOf: the files of the libraries behind the prelude, the files of the program at the end; SourceHashesOf: the program's */
     linked->sourceFiles = fcListNew(c);
     linked->sourceHashes = fcListNew(c);

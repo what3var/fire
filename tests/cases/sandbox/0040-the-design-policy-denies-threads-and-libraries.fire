@@ -1,0 +1,16 @@
+// `fire` (a thread) and Library.Load are denied by `design`.
+try {
+    fire { print("in the thread") }
+    print("started")
+} catch (SandboxException e) {
+    print("denied " + e.Capability + " " + e.Native)
+}
+try {
+    var lib = Library.Load("libm.so.6")
+    print("loaded")
+} catch (SandboxException e) {
+    print("denied " + e.Capability + " " + e.Native)
+}
+//# name: sandbox: design denies threads and Library.Load
+//# sandbox: design
+//# needs: linux

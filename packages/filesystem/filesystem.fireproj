@@ -11,6 +11,7 @@
     "description": "The standard library 'filesystem' of fire: files, directories and paths (IO.File, IO.Directory, IO.Path, IO.FileStream) on the streams of 'io', and a watcher of folders (IO.FileWatcher: inotify, kqueue, ReadDirectoryChangesW, else comparing listings)."
   },
   "native": {
+    "capability": "file-read",
     "sources": [
       "native/fire_bridge_fswatch.h"
     ],

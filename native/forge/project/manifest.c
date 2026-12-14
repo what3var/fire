@@ -138,6 +138,7 @@ static void pkWFunctions(PkW* w, const FcList* l) {
         pkWName(w, "host"); pkWBool(w, fn->host);
         if (fn->returns) { pkWName(w, "returns"); pkWStr(w, fn->returns); }
         if (fn->parameters) { pkWName(w, "parameters"); pkWStrList(w, fn->parameters); }
+        if (fn->capability) { pkWName(w, "capability"); pkWStr(w, fn->capability); }
         pkWEnd(w, '}');
     }
     pkWEnd(w, ']');
@@ -161,6 +162,7 @@ static void pkWNative(FcCtx* c, PkW* w, const PkNative* n) {
     pkWName(w, "bridge"); pkWFunctions(w, n->m.bridge);
     pkWName(w, "exceptions"); pkWStrList(w, n->m.exceptions);
     pkWName(w, "threadSafe"); pkWBool(w, n->m.threadSafe);
+    if (n->m.capability) { pkWName(w, "capability"); pkWStr(w, n->m.capability); }
     if (n->reset) { pkWName(w, "reset"); pkWStr(w, n->reset); }
     pkWName(w, "uses"); pkWStart(w, '[');
     for (i = 0; i < n->m.uses->count; i++) {
@@ -297,6 +299,7 @@ static FcList* pkFunctions(FcCtx* c, const FjValue* v) {
         fn->host = pkBool(c, e, "host");
         fn->returns = pkStr(c, e, "returns", NULL);
         fn->parameters = pkStrList(c, e, "parameters", true);
+        fn->capability = pkStr(c, e, "capability", NULL);
         fcListAdd(c, l, fn);
     }
     return l;
@@ -316,6 +319,7 @@ static PkNative* pkNativeParse(FcCtx* c, const FjValue* v) {
     n->m.bridge = pkFunctions(c, fjProp(v, "bridge"));
     n->m.exceptions = pkStrList(c, v, "exceptions", false);
     n->m.threadSafe = pkBool(c, v, "threadSafe");
+    n->m.capability = pkStr(c, v, "capability", NULL);
     n->reset = pkStr(c, v, "reset", NULL);
     if ((x = fjProp(v, "uses")) != NULL && x->kind == FJK_ARRAY)
         for (i = 0; i < x->items->count; i++) {

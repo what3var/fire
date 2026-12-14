@@ -11,6 +11,7 @@
     "description": "The standard library 'scene3d' of fire: prelude and C sources (the software renderer and the hardware renderer, Vulkan)."
   },
   "native": {
+    "capability": "none",
     "sources": [
       "native/s3d_engine.h",
       "native/s3d_lean.h",

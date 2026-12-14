@@ -196,6 +196,11 @@ class SensorKit {
 * `linkLibraries` (in `native`, optional): system libraries the C++ needs on one platform or target, by the same keys as `platformSources`, e.g. `"linkLibraries": { "windows": [ "ws2_32" ] }` - the build links them (`-lws2_32`, `ws2_32.lib`).
 * `exceptions` (in `native`): the exception classes of your prelude that your natives throw, e.g. `"exceptions": [ "SensorException" ]`. The class needs a constructor with one text
   argument; the native throws it with `return fireError("SensorException", "no answer");` (a native build constructs the class by name, the VM gets the class and the text from the library).
+* `capability` (in `native` for all functions of the package, per function to differ; optional): the category of the [sandbox](../spec/SANDBOX.md) the native belongs to -
+  `none` (no effect on the world outside the process: text, math, drawing into memory), `file-read`, `file-write`, `network`, `database`, `process`, `shell`, `library`,
+  `thread`, `sleep`, `console`, `clipboard`, `window`, `device`, `audio`, `ai`. A host that runs code without effects (the designer of spark) denies categories; a call of a
+  denied native throws a `SandboxException` before the library is called. A native that says nothing is `unknown` and denied by `all` and `design`: declare it, a package
+  that has none of these effects says `"capability": "none"` once in `native`. `forge pack` carries it into `package.json`; the linker puts it into the program file.
 * `threadSafe` (in `native`, optional, default `false`): your natives may be called by several fire threads at the same time. Without it a native build calls the
   natives of one package one at a time - a lock per package, taken around each call; a native that waits (`gilRelease()` ... `gilAcquire()`, see below) and a
   callback into fire code that reaches a safe point let go of it meanwhile, so other threads can call the package then, just as with the old global lock. Set it

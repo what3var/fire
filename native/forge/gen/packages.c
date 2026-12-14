@@ -12,6 +12,7 @@ typedef struct FgPkgFn {
     const char* name; int arguments; const char* cpp; const char* cfn; bool needsList, returnsReference, host;
     const char* returns;     /* NULL: none */
     FcList* parameters;      /* NULL: none */
+    const char* capability;  /* the category of the sandbox it belongs to (docs/spec/SANDBOX.md); NULL: not declared (the package's `capability`, else unknown) */
 } FgPkgFn;
 typedef struct FgPkgNativeM {
     const char* language; bool isC;
@@ -23,6 +24,7 @@ typedef struct FgPkgNativeM {
     FcList* bridge;            /* FgPkgFn*: the natives of the display (graphics, windows) */
     FcList* exceptions;
     bool threadSafe;
+    const char* capability;    /* the default category of the sandbox for its functions (`native.capability`); NULL: none declared */
     FcList* uses;              /* FgNativeUse* */
     FcList* headers;
     FcList* units;             /* C files compiled on their own and linked in (`native.units`, D8: libforge in the package forge) - forge-c only */
@@ -101,10 +103,12 @@ static FgPkgNativeM* fgJsonNative(FcCtx* c, const FcJson* v) {
             fn->host = (y = fcJsonGet(e, "host")) && y->kind == FJ_BOOL && y->b;
             fn->returns = fcJsonStr(e, "returns");
             fn->parameters = (y = fcJsonGet(e, "parameters")) && y->kind == FJ_ARR ? fgJsonStrings(c, y) : NULL;
+            fn->capability = fcJsonStr(e, "capability");
             fcListAdd(c, list == 0 ? n->functions : n->bridge, fn);
         }
     n->exceptions = fgJsonStrings(c, fcJsonGet(v, "exceptions"));
     n->threadSafe = (x = fcJsonGet(v, "threadSafe")) && x->kind == FJ_BOOL && x->b;
+    n->capability = fcJsonStr(v, "capability");
     n->uses = fcListNew(c);
     if ((x = fcJsonGet(v, "uses")) != NULL && x->kind == FJ_ARR)
         for (i = 0; i < x->items->count; i++) {

@@ -11,6 +11,7 @@
     "description": "The standard library 'xms' of fire: extended memory above 1 MB through the XMS driver of DOS (prelude and C sources)."
   },
   "native": {
+    "capability": "device",
     "sources": [
       {
         "file": "native/fire_xms_c.h",

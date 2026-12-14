@@ -11,6 +11,7 @@
     "description": "The standard library 'io' of fire: prelude and C sources."
   },
   "native": {
+    "capability": "none",
     "sources": [
       "native/fire_bridge_io.h"
     ],
@@ -348,6 +349,7 @@
       },
       {
         "name": "__IOStdReadLine",
+        "capability": "console",
         "returns": "string",
         "arguments": 0,
         "needsList": true,
@@ -356,6 +358,7 @@
       },
       {
         "name": "__IOStdReadAll",
+        "capability": "console",
         "returns": "string",
         "arguments": 0,
         "needsList": true,

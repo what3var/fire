@@ -1,0 +1,21 @@
+#import "process"
+#import "net"
+try {
+    Process.Run("/bin/true")
+    print("ran")
+} catch (SandboxException e) {
+    print("denied " + e.Capability)
+}
+try {
+    var c = new Net.TcpClient("127.0.0.1", 9)
+    print("connected")
+} catch (SandboxException e) {
+    print("denied " + e.Capability)
+}
+try {
+    print(Net.Dns.Resolve("localhost").Count)
+} catch (SandboxException e) {
+    print("denied " + e.Capability)
+}
+//# name: sandbox: design denies starting a process and the network
+//# sandbox: design

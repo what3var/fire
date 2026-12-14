@@ -11,6 +11,7 @@
     "description": "The standard library 'ui.host' of fire: the host's side of the display of a program in another process (FIRE_DISPLAY_SHM) - a display file in shared memory (UI.Host.DisplayFile: the program's pictures, its pointer, a ring of events for it) and a control that shows the program, forwards the mouse and the keys and starts, stops and restarts it (UI.Host.HostView)."
   },
   "native": {
+    "capability": "process",
     "sources": [
       "native/fire_bridge_host.h"
     ],

@@ -894,6 +894,7 @@ Value makeDestroyedError(Value message) { return vmMakeException("DestroyedExcep
 Value makeAccessError(Value message) { return vmMakeException("AccessDeniedException", 1, &message); }
 Value makeReflectError(Value message) { return vmMakeException("ReflectionException", 1, &message); }
 Value makeUnitError(Value message, Value expected, Value actual) { Value a[3]; a[0] = message; a[1] = expected; a[2] = actual; return vmMakeException("UnitMismatchException", 3, a); }
+Value makeSandboxError(Value message, Value capability, Value native) { Value a[3]; a[0] = message; a[1] = capability; a[2] = native; return vmMakeException("SandboxException", 3, a); }
 Value makeIndexError(Value message, int64_t index, int64_t length) { Value a[3]; a[0] = message; a[1] = Int(index); a[2] = Int(length); return vmMakeException("IndexOutOfBoundsException", 3, a); }
 /* `fireError("Class", "text")` (a native of a package - over the C ABI only the class and the text come - or of the runtime): the exception of that class
  * with the message. A class without a constructor of one argument (IndexOutOfBoundsException: message, index, length; UnitMismatchException) gets the

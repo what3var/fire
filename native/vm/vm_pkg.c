@@ -195,7 +195,18 @@ static Value vmPkgFromNative(const fire_val* in, OwnList* list) {
 }
 
 /* ---- the host (fire_host) ---- */
-static int32_t vmHostIoAllow(const char* path, int32_t access, char* reason, int32_t size) { (void)path; (void)access; (void)reason; (void)size; return 1; }
+/* The sandbox (docs/spec/SANDBOX.md): the files a package opens are asked here. A write or delete is of the category file-write, a read or a listing file-read; a denied
+ * one is noted (the first, per thread) and the call that is running (vmPkgCall) throws the SandboxException when the native is back - the natives report it as their own
+ * error until then. */
+static FIRE_TLS int g_vmSbHitCap = 0;
+static FIRE_TLS char g_vmSbHitWhat[300];
+static int32_t vmHostIoAllow(const char* path, int32_t access, char* reason, int32_t size) {
+    int cap = (access & (2 | 4)) ? FIRE_CAP_FILE_WRITE : FIRE_CAP_FILE_READ;
+    if (FIRE_LIKELY(!(g_fireDeny & FIRE_CAP_BIT(cap)))) return 1;
+    if (!g_vmSbHitCap) { g_vmSbHitCap = cap; snprintf(g_vmSbHitWhat, sizeof g_vmSbHitWhat, "'%s'", path ? path : ""); }
+    if (reason && size > 0) snprintf(reason, (size_t)size, "The sandbox does not allow %s '%s'.", cap == FIRE_CAP_FILE_WRITE ? "writing" : "reading", path ? path : "");
+    return 0;
+}
 static int32_t vmHostNetAllow(const char* host, int32_t port, int32_t access, char* reason, int32_t size) { (void)host; (void)port; (void)access; (void)reason; (void)size; return 1; }
 static int32_t vmHostStdRead(int32_t stream, uint8_t* buffer, int32_t count) {
     if (stream != 0 || count <= 0) return -1;
@@ -602,8 +613,10 @@ static Value vmPkgCall(VmPkgLib* lib, int index, const char* name, const FireFnI
     fire_val result;
     char error[512];
     VmPkgArena arena;
-    int i, rc;
+    int i, rc, sbHit;
+    const int outerHit = g_vmSbHitCap;
     memset(&arena, 0, sizeof arena);
+    g_vmSbHitCap = 0;
     if (argc > 8) fargs = (fire_val*)vmPkgAlloc(&arena, (size_t)argc * sizeof(fire_val));
     for (i = 0; i < argc; i++)
         if (!vmPkgToNative(&arena, args[i], &fargs[i], name)) { vmPkgArenaFree(&arena); return Undef(); }
@@ -630,6 +643,9 @@ static Value vmPkgCall(VmPkgLib* lib, int index, const char* name, const FireFnI
     g_vmPkgNat = outerNat;
     vmPkgWordsBack(&arena);
     vmPkgArenaFree(&arena);
+    sbHit = g_vmSbHitCap;
+    g_vmSbHitCap = outerHit;
+    if (FIRE_UNLIKELY(sbHit)) return fireSandboxDenyAbout(sbHit, name, g_vmSbHitWhat);   /* (a file the policy denied: not the library's error) */
     if (g_vmPkgDeferredSet && g_vmPkgDepth <= g_vmPkgBarrier) {
         /* a callback of this native threw: thrown here, the same object (SPEC 8.1.4) */
         Value x = g_vmPkgDeferred;

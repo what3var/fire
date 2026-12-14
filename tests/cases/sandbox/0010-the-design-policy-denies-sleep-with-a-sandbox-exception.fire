@@ -1,0 +1,12 @@
+#import "time"
+// `design`: the natives with effects throw a SandboxException that names the category and the native; the program goes on.
+try {
+    Sleep(10)
+    print("slept")
+} catch (SandboxException e) {
+    print("denied " + e.Capability + " " + e.Native)
+    print(e is of Exception)
+}
+print("after")
+//# name: sandbox: design denies Sleep with a SandboxException (Capability, Native) and the program goes on
+//# sandbox: design

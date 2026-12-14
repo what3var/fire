@@ -7122,6 +7122,89 @@ FIRE_FN void setDefaultTimeout(Value t) {
     g_defaultTimeoutTicks = ticks;
 }
 
+/* ---- the sandbox (docs/spec/SANDBOX.md): the categories of the natives that have effects, the policy a host sets for a run, the exception of a denied call ----
+ * A native belongs to one category (or to none); a policy is the set of denied categories. The check on the call path is one test: `g_fireDeny & bit` - the global is 0
+ * unless a host set a policy. A category with a limit (`window=N`) stays in the mask while the limit is not used up and the slow path `fireSandboxAllows` counts. */
+enum { FIRE_CAP_NONE = 0, FIRE_CAP_FILE_READ, FIRE_CAP_FILE_WRITE, FIRE_CAP_NETWORK, FIRE_CAP_DATABASE, FIRE_CAP_PROCESS, FIRE_CAP_SHELL, FIRE_CAP_LIBRARY, FIRE_CAP_THREAD,
+       FIRE_CAP_SLEEP, FIRE_CAP_CONSOLE, FIRE_CAP_CLIPBOARD, FIRE_CAP_WINDOW, FIRE_CAP_DEVICE, FIRE_CAP_AUDIO, FIRE_CAP_AI, FIRE_CAP_UNKNOWN, FIRE_CAP_COUNT };
+#define FIRE_CAP_BIT(cap) ((uint32_t)1u << (cap))
+extern FIRE_RT_DATA uint32_t g_fireDeny;          /* bit FIRE_CAP_BIT(c): c is denied - or counted (window) */
+extern FIRE_RT_DATA int32_t g_fireWindowLimit;    /* the windows the policy allows (-1: no limit), */
+extern FIRE_RT_DATA int32_t g_fireWindowCount;    /* and how many were created */
+FIRE_FN const char* fireCapName(int cap) {
+    static const char* const names[FIRE_CAP_COUNT] = { "none", "file-read", "file-write", "network", "database", "process", "shell", "library", "thread", "sleep", "console",
+                                                       "clipboard", "window", "device", "audio", "ai", "unknown" };
+    return cap >= 0 && cap < FIRE_CAP_COUNT ? names[cap] : "?";
+}
+/* the category of a name (n characters of it): 1 .. FIRE_CAP_COUNT - 1, 0 when it is none (also "none" itself) */
+FIRE_FN int fireCapByName(const char* name, size_t n) {
+    int c;
+    for (c = 1; c < FIRE_CAP_COUNT; c++) if (strlen(fireCapName(c)) == n && strncmp(fireCapName(c), name, n) == 0) return c;
+    return 0;
+}
+/* A policy from its text (docs/spec/SANDBOX.md "The policy"): `all`, `none`, `design`, `+category`, `-category`, `window=N`, separated by commas, read from left to right
+ * on top of what is set now. false: an item that is none of these (error: its text, errorSize bytes). */
+FIRE_FN bool fireSandboxSet(const char* spec, char* error, size_t errorSize) {
+    const char* p = spec;
+    uint32_t all = 0;
+    int c;
+    for (c = 1; c < FIRE_CAP_COUNT; c++) all |= FIRE_CAP_BIT(c);
+    while (*p) {
+        const char* end;
+        size_t n;
+        while (*p == ' ' || *p == ',' || *p == ';') p++;
+        if (!*p) break;
+        end = p;
+        while (*end && *end != ',' && *end != ';' && *end != ' ') end++;
+        n = (size_t)(end - p);
+        if (n == 3 && strncmp(p, "all", 3) == 0) { g_fireDeny = all; g_fireWindowLimit = -1; }
+        else if (n == 4 && strncmp(p, "none", 4) == 0) { g_fireDeny = 0; g_fireWindowLimit = -1; }
+        else if (n == 6 && strncmp(p, "design", 6) == 0) {
+            g_fireDeny = all & ~FIRE_CAP_BIT(FIRE_CAP_FILE_READ);
+            g_fireWindowLimit = 1;   /* (the preview's own window: the window bit stays set, fireSandboxAllows counts) */
+        }
+        else if ((*p == '+' || *p == '-') && n > 1 && (c = fireCapByName(p + 1, n - 1)) != 0) {
+            if (*p == '+') g_fireDeny &= ~FIRE_CAP_BIT(c); else g_fireDeny |= FIRE_CAP_BIT(c);
+            if (c == FIRE_CAP_WINDOW) g_fireWindowLimit = -1;
+        }
+        else if (n > 7 && strncmp(p, "window=", 7) == 0 && p[7] >= '0' && p[7] <= '9') {
+            g_fireWindowLimit = (int32_t)atoi(p + 7);
+            g_fireDeny |= FIRE_CAP_BIT(FIRE_CAP_WINDOW);
+        }
+        else {
+            if (error && errorSize) snprintf(error, errorSize, "'%.*s' is no sandbox item (all, none, design, +category, -category, window=N; categories: file-read, file-write, network, database, process, shell, library, thread, sleep, console, clipboard, window, device, audio, ai, unknown)", (int)n, p);
+            return false;
+        }
+        p = end;
+    }
+    if (g_fireWindowLimit >= 0 && (g_fireDeny & FIRE_CAP_BIT(FIRE_CAP_WINDOW)) == 0) g_fireWindowLimit = -1;
+    return true;
+}
+/* The slow path of the check: the category of a call that the mask names. true: allowed after all (a window that is within the limit - counted). */
+FIRE_FN bool fireSandboxAllows(int cap) {
+    if (cap == FIRE_CAP_WINDOW && g_fireWindowLimit >= 0 && g_fireWindowCount < g_fireWindowLimit) { g_fireWindowCount++; return true; }
+    return false;
+}
+
+#ifdef FIRE_VM   /* (the VM enforces the policy; a native build has no check yet: docs/spec/SANDBOX.md "Stand") */
+/* The VM: builds a SandboxException (message, capability, native) owned by the global scope. */
+FIRE_HOST_EXTERN Value makeSandboxError(Value message, Value capability, Value native);
+/* A call the policy denies (docs/spec/SANDBOX.md): the SandboxException that names the category and the native (and what it was about: a path, a host - NULL: nothing);
+ * without exceptions in the program the end of it. */
+FIRE_FN Value fireSandboxDenyAbout(int cap, const char* native, const char* what) {
+    char text[900];
+    if (what && *what) snprintf(text, sizeof text, "The sandbox does not allow '%s' (capability '%s') in this run: %.400s", native, fireCapName(cap), what);
+    else snprintf(text, sizeof text, "The sandbox does not allow '%s' (capability '%s') in this run.", native, fireCapName(cap));
+#ifdef FIRE_EXCEPTIONS
+    return throwValue(makeSandboxError(fire_asciiMessage(text), fire_asciiMessage(fireCapName(cap)), fire_asciiMessage(native)));
+#else
+    fatalException("SandboxException", text);
+    FIRE_NOT_REACHED(Undef())
+#endif
+}
+FIRE_FN Value fireSandboxDeny(int cap, const char* native) { return fireSandboxDenyAbout(cap, native, NULL); }
+#endif
+
 /* Generated: builds a DestroyedException (message) owned by the global scope. */
 FIRE_HOST_EXTERN Value makeDestroyedError(Value message);
 
@@ -15029,6 +15112,9 @@ ProbeNode* g_probeNodes = NULL;
 int64_t g_probeNextId = 1;
 #endif
 int64_t g_defaultTimeoutTicks = 30LL * 10000000;
+uint32_t g_fireDeny = 0;
+int32_t g_fireWindowLimit = -1;
+int32_t g_fireWindowCount = 0;
 EnumerateItemsFn g_enumerateItems = NULL;
 #ifdef FIRE_THREADS
 Gil g_gil;

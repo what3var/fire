@@ -10,7 +10,7 @@ spark as `forge`) is the forge.
 
 | Command | What it does |
 | --- | --- |
-| `forge run <file>... [-- args]` | compiles the files into one program and runs it in the VM - `fire run <program.fbc> -- <args>`, the VM in C, with forge's console (as forge-c); what follows `--` is `Environment.Args` |
+| `forge run <file>... [-- args]` | compiles the files into one program and runs it in the VM - `fire run <program.fbc> -- <args>`, the VM in C, with forge's console (as forge-c); what follows `--` is `Environment.Args`; `--sandbox=<spec>` runs it under a [sandbox policy](../spec/SANDBOX.md) (`fire run --sandbox=<spec>`; the environment variable `FIRE_SANDBOX` does the same for every run) |
 | `forge run <project.fireproj \| solution.firesln> [-p name]` | runs a project (of a solution: the startup project, or `-p`) |
 | `forge build <file \| project \| solution> [-o out]` | a program: a self-contained VM program ([the VM in C with the program behind it](#programs-of-the-vm-build---engine-vm)), or with `--engine native` a native one; a library project: a package (`.fpk`) |
 | `forge native <file>... [-o out.c]` | only translates to C (next to the runtime header), without building |

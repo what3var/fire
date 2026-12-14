@@ -739,7 +739,7 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
             snprintf(path, sizeof path, "%s/%s", f->dir, lib);
             lib = absolute ? lib : vmPlExists(path) ? fbStrDup(&hp->arena, path, strlen(path)) : lib;
         }
-        vmNatAdd(&n, vmName(hp, name), lib);
+        vmNatAdd(&n, vmName(hp, name), lib, NULL);
         g_vmNatCount = n;
     }
     memset(&visit, 0, sizeof visit);

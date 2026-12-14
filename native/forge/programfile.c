@@ -345,7 +345,7 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
     FcPfWriter* w = &W;
     FcBuf body = {0}, tables = {0};
     const FcCompiled* p = linked->program;
-    bool sources, trace;
+    bool sources, trace, caps;
     FcList* modules;
     int i, k;
     memset(w, 0, sizeof W);
@@ -369,6 +369,9 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
     pfOptStrList(w, linked->packageNatives);
     pfOptStrList(w, linked->packageNativeLibraries);
     pfOptStrList(w, linked->graphicsNatives);
+    /* the category of the sandbox of each native of a package (docs/spec/SANDBOX.md; the flag 16 of the header): a list parallel to packageNatives */
+    caps = linked->packageNativeCapabilities && linked->packageNatives && linked->packageNativeCapabilities->count == linked->packageNatives->count && linked->packageNatives->count > 0;
+    if (caps) pfOptStrList(w, linked->packageNativeCapabilities);
 
     pfCount(w, p->customUnits->count);
     for (i = 0; i < p->customUnits->count; i++) {
@@ -442,7 +445,7 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
     w->out = result;
     fcBufPut(result, "FBC\x1A", 4);
     pfU8(w, 1);
-    pfU8(w, (lineTables ? 1 : 0) | (sources ? 2 : 0) | (trace ? 4 : 0) | (modules ? 8 : 0));
+    pfU8(w, (lineTables ? 1 : 0) | (sources ? 2 : 0) | (trace ? 4 : 0) | (modules ? 8 : 0) | (caps ? 16 : 0));
     pfCount(w, w->stringList->count);
     for (i = 0; i < w->stringList->count; i++) {
         FcBuf utf8 = {0};

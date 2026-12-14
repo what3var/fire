@@ -119,6 +119,7 @@ typedef struct FcPkgImport {
     FcList* functions;            /* names */
     FcList* returns;              /* their "returns" (NULL: none), in the same order */
     FcList* hosts;                /* their "host" (FC_IVAL(0/1)), in the same order */
+    FcList* capabilities;         /* their category of the sandbox (a name: the function's `capability`, else the package's, else "unknown"), in the same order */
     const char* dir;              /* the package's folder */
     const char* packageName;      /* the "name" of the package */
     const char* packageVersion;   /* its "version" (a project's reference to it, Phase D 3) */
@@ -196,6 +197,7 @@ static void fcStoreLoadCore(FcCtx* c, FcStore* store) {
             pi->functions = fcListNew(c);
             pi->returns = fcListNew(c);
             pi->hosts = fcListNew(c);
+            pi->capabilities = fcListNew(c);
             pi->packageName = fcJsonStr(manifest, "name");
             pi->packageVersion = fcJsonStr(manifest, "version");
             v = fcJsonGet(im, "native");
@@ -209,6 +211,7 @@ static void fcStoreLoadCore(FcCtx* c, FcStore* store) {
                         fcListAdd(c, pi->functions, (void*)fcJsonStr(fn, "name"));
                         fcListAdd(c, pi->returns, (void*)fcJsonStr(fn, "returns"));
                         { FcJson* h = fcJsonGet(fn, "host"); fcListAdd(c, pi->hosts, FC_IVAL(h && h->kind == FJ_BOOL && h->b)); }
+                        { const char* cap = fcJsonStr(fn, "capability"); if (!cap) cap = fcJsonStr(v, "capability"); fcListAdd(c, pi->capabilities, (void*)(cap ? cap : "unknown")); }
                     }
             }
             pi->dir = dir;
@@ -646,12 +649,13 @@ static const char* fcPkgSafe(FcCtx* c, const char* text) {
 #define FC_LIB_EXT ".so"
 #endif
 /* PackageImports.NativesOf */
-static void fcPackageNativesOf(FcLinker* L, FcList** names, FcList** libraries) {
+static void fcPackageNativesOf(FcLinker* L, FcList** names, FcList** libraries, FcList** capabilities) {
     FcCtx* c = L->c;
     FcList* keys = fcListNew(c);
     int i, f;
     *names = fcListNew(c);
     *libraries = fcListNew(c);
+    *capabilities = fcListNew(c);
     FC_DICT_EACH(&L->nativeImports, e) if (fcStartsWith((const char*)e->key, "pkg:")) fcListAdd(c, keys, (void*)e->key);
     if (keys->count > 1) qsort(keys->items, (size_t)keys->count, sizeof(void*), fcCmpOrdinal);
     for (i = 0; i < keys->count; i++) {
@@ -661,6 +665,7 @@ static void fcPackageNativesOf(FcLinker* L, FcList** names, FcList** libraries) 
             const char* name = (const char*)pi->functions->items[f];
             if (fcListHasStr(*names, name)) continue;
             fcListAdd(c, *names, (void*)name);
+            fcListAdd(c, *capabilities, pi->capabilities && f < pi->capabilities->count ? pi->capabilities->items[f] : (void*)"unknown");
             if (FC_VALI(pi->hosts->items[f])) fcListAdd(c, *libraries, (void*)"@host");
             else fcListAdd(c, *libraries, (void*)fcFmt(c, FC_LIB_PREFIX "fire_pkg_%s_%s" FC_LIB_EXT, fcPkgSafe(c, pi->packageName ? pi->packageName : ""), fcPkgSafe(c, pi->name)));
         }
@@ -867,7 +872,7 @@ static FcLinked* fcLinkFileFe(FcCtx* c, const char* path, const char* preludePat
     linked->mode = modeOverride >= 0 ? modeOverride : L->executionMode;
     linked->asmInfo = &L->asmInfo;
     linked->nativeImports = &L->nativeImports;
-    fcPackageNativesOf(L, &linked->packageNatives, &linked->packageNativeLibraries);
+    fcPackageNativesOf(L, &linked->packageNatives, &linked->packageNativeLibraries, &linked->packageNativeCapabilities);
     linked->graphicsNatives = NULL;
     /* SourceFilesOf / SourceHashesOf: the user's file is the last source (`forge test`: before the driver, "<tests>") */
     linked->sourceFiles = fcListNew(c);

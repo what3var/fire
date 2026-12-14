@@ -11,6 +11,7 @@
     "description": "The standard library 'tracker' of fire: prelude and C sources."
   },
   "native": {
+    "capability": "none",
     "sources": [
       "native/fire_bridge_tracker.h"
     ],

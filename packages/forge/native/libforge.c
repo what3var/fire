@@ -1586,6 +1586,15 @@ FIRE_ERROR(E3164, PARSER, "Expected the C body '{ ... }' of the 'inline c' funct
 FIRE_ERROR(E3165, PARSER, "'replace' needs an assignment with '=': replace this.field = value")
 FIRE_ERROR(E3166, PARSER, "'replace' assigns a field (replace this.field = value, replace Class.field = value) - not an element or a pointer")
 FIRE_ERROR(E3167, PARSER, "'#stacktrace' expects off, calls or lines")
+FIRE_ERROR(E3168, PARSER, "[{*}] takes no arguments")
+FIRE_ERROR(E3169, PARSER, "[RuntimeOnly] stands before a class, a method or a constructor - not before a field or a property")
+FIRE_ERROR(E3170, PARSER, "[DesignOnly] stands before a method - not before a class, a constructor, a field or a property")
+FIRE_ERROR(E3171, PARSER, "[RuntimeOnly] and [DesignOnly] exclude each other - a member is not executed in the designer, or only there")
+FIRE_ERROR(E3172, PARSER, "A [DesignOnly] method returns nothing (undefined): at run time it does nothing, so it has no result to give")
+FIRE_ERROR(E3173, PARSER, "[DesignAllow ...] stands before a class - it names the capabilities its code needs in the designer")
+FIRE_ERROR(E3174, PARSER, "[DesignAllow ...] names at least one capability category (\"device\", \"audio\", ...)")
+FIRE_ERROR(E3175, PARSER, "[DesignAllow ...] takes the names of capability categories as text (\"device\", \"audio\", ...)")
+FIRE_ERROR(E3176, PARSER, "'{*}' is no capability category of the sandbox (file-read, file-write, network, database, process, shell, library, thread, sleep, console, clipboard, window, device, audio, ai)")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")
 FIRE_ERROR(E4003, RESOLVER, "'{*}' is already declared as a class")
@@ -4359,14 +4368,14 @@ typedef struct { FcStmt h; FcTypeRef* typeRef; const char* varName; FcBlockStmt*
 typedef struct { FcStmt h; const char* varName; FcBlockStmt* body; } FcCatchTerminateDecl;
 typedef struct FcCatchClause { int source; int line; FcTypeRef* typeRef; const char* varName; FcBlockStmt* body; } FcCatchClause;
 typedef struct { FcStmt h; FcBlockStmt* tryBlock; FcList* catches; FcBlockStmt* finallyBlock; bool isSyncSection; } FcTryStmt;
-typedef struct FcAttributeDecl { int line; const char* name; FcList* args; FcList* argTexts; } FcAttributeDecl;
+typedef struct FcAttributeDecl { int line; int column; const char* name; FcList* args; FcList* argTexts; } FcAttributeDecl;
 typedef struct { FcStmt h; FcTypeRef* type; FcList* arrayRanks; const char* name; FcExpr* initializer; bool isReadonly; FcAccess access; bool isStatic; FcList* attributes; bool accessExplicit; } FcFieldDecl;
 typedef struct FcTypeConstraint { FcConstraintKind kind; const char* name; FcList* namespaces; } FcTypeConstraint;   /* namespaces: where it stands (`is of IB`) */
 typedef struct FcTypeConstraintGroup { FcList* constraints; } FcTypeConstraintGroup;
 typedef struct FcTypeParam { const char* name; FcList* constraintGroups; } FcTypeParam;
 typedef struct { FcStmt h; FcTypeRef* returnType; const char* name; FcList* params; FcBlockStmt* body; FcList* typeParams; FcAccess access; bool isStatic;
     FcList* attributes; bool isOverride; FcList* specialization; bool accessExplicit; } FcMethodDecl;
-typedef struct { FcStmt h; FcList* params; FcList* baseArgs; FcBlockStmt* body; FcAccess access; bool accessExplicit; } FcConstructorDecl;
+typedef struct { FcStmt h; FcList* params; FcList* baseArgs; FcBlockStmt* body; FcAccess access; bool accessExplicit; FcList* attributes; } FcConstructorDecl;
 typedef struct { FcStmt h; FcBlockStmt* body; } FcDestructorDecl, FcUnsafeStmt;
 typedef struct { FcStmt h; const char* name; FcList* baseRefs; FcList* members; FcList* typeParams; bool isActor; FcList* attributes; bool isRecord; } FcClassDecl;
 typedef struct FcInterfaceMethodSig { int line; FcTypeRef* returnType; const char* name; FcList* params; } FcInterfaceMethodSig;
@@ -8125,6 +8134,9 @@ static FcList* ParseClassMember(FcParser* p) {
     return result;
 }
 
+enum { DA_Class, DA_Method, DA_Constructor, DA_Field, DA_Property };   /* ([RuntimeOnly], [DesignOnly], [DesignAllow]: where an attribute stands) */
+static void CheckDesignAttributes(FcParser* p, FcList* attributes, int where, const FcTypeRef* returnType);
+
 /* AttributesBeforeClass: a ParseException while the attributes are read means they are no attributes (the position goes back; what the
  * `finally` blocks of the code in between restore is restored, as in C#) */
 static FcList* fcTryAttributes(FcParser* p, int start, int depth) {
@@ -8148,6 +8160,7 @@ static FcStmt* AttributesBeforeClass(FcParser* p) {
     if (attributes->count == 0 || !(Check(p, TT_Class) || Check(p, TT_Actor) || IsRecordStart(p))) { p->pos = start; return NULL; }
     decl = (FcClassDecl*)(Check(p, TT_Class) ? ParseClassDecl(p) : IsRecordStart(p) ? ParseRecordDecl(p) : ParseActorDecl(p));
     decl = (FcClassDecl*)fcNodeDup(p->ctx, decl, sizeof *decl);
+    CheckDesignAttributes(p, attributes, DA_Class, NULL);
     decl->attributes = attributes;
     return (FcStmt*)decl;
 }
@@ -8155,10 +8168,88 @@ static FcStmt* AttributesBeforeClass(FcParser* p) {
 static FcExpr* ParseBraceArray(FcParser* p);
 static const char* TokensText(FcParser* p, int first, int end);
 
+/* ---- [RuntimeOnly], [DesignOnly], [DesignAllow ...] (docs/spec/SANDBOX.md, docs/ui/markup.md "Code at design time and at run time") ----
+ * Three attributes the compiler itself reads. Where they may stand is checked here (E3168 - E3171); `[RuntimeOnly]` on a method or a constructor and `[DesignOnly]` on a method
+ * are lowered into a first statement of the body that tests the design flag of the `ui` package: `if (UI.Design.Active) { return }` / `if (!UI.Design.Active) { return }`
+ * (a method with a result returns undefined, or 0, 0.0, false, "" where its type is `defined`). The attributes stay in the lists the reflection tables are built from. */
+static const char* const kDesignCapabilities[] = { "file-read", "file-write", "network", "database", "process", "shell", "library", "thread", "sleep", "console", "clipboard", "window", "device", "audio", "ai", NULL };
+
+static FcAttributeDecl* FindAttribute(FcList* attributes, const char* name) {
+    int i;
+    if (!attributes) return NULL;
+    for (i = 0; i < attributes->count; i++) if (streq(((FcAttributeDecl*)attributes->items[i])->name, name)) return (FcAttributeDecl*)attributes->items[i];
+    return NULL;
+}
+
+static void CheckDesignAttributes(FcParser* p, FcList* attributes, int where, const FcTypeRef* returnType) {
+    FcAttributeDecl* runtimeOnly = FindAttribute(attributes, "RuntimeOnly");
+    FcAttributeDecl* designOnly = FindAttribute(attributes, "DesignOnly");
+    FcAttributeDecl* designAllow = FindAttribute(attributes, "DesignAllow");
+    int i, k;
+    if (runtimeOnly && runtimeOnly->args->count > 0) ParseError(p, "[RuntimeOnly] takes no arguments", runtimeOnly->line, runtimeOnly->column);
+    if (designOnly && designOnly->args->count > 0) ParseError(p, "[DesignOnly] takes no arguments", designOnly->line, designOnly->column);
+    if (runtimeOnly && where != DA_Class && where != DA_Method && where != DA_Constructor)
+        ParseError(p, "[RuntimeOnly] stands before a class, a method or a constructor - not before a field or a property", runtimeOnly->line, runtimeOnly->column);
+    if (designOnly && where != DA_Method)
+        ParseError(p, "[DesignOnly] stands before a method - not before a class, a constructor, a field or a property", designOnly->line, designOnly->column);
+    if (runtimeOnly && designOnly)
+        ParseError(p, "[RuntimeOnly] and [DesignOnly] exclude each other - a member is not executed in the designer, or only there", designOnly->line, designOnly->column);
+    if (designOnly && returnType && !(streq(returnType->baseName, "undefined") && returnType->pointerDepth == 0))
+        ParseError(p, "A [DesignOnly] method returns nothing (undefined): at run time it does nothing, so it has no result to give", designOnly->line, designOnly->column);
+    if (designAllow && where != DA_Class)
+        ParseError(p, "[DesignAllow ...] stands before a class - it names the capabilities its code needs in the designer", designAllow->line, designAllow->column);
+    if (designAllow) {
+        if (designAllow->args->count == 0) ParseError(p, "[DesignAllow ...] names at least one capability category (\"device\", \"audio\", ...)", designAllow->line, designAllow->column);
+        for (i = 0; i < designAllow->args->count; i++) {
+            FcExpr* e = (FcExpr*)designAllow->args->items[i];
+            bool known = false;
+            if (e->kind != EK_LiteralExpr || ((FcLiteralExpr*)e)->value.kind != VK_String)
+                ParseError(p, "[DesignAllow ...] takes the names of capability categories as text (\"device\", \"audio\", ...)", designAllow->line, designAllow->column);
+            for (k = 0; kDesignCapabilities[k]; k++) if (streq(kDesignCapabilities[k], ((FcLiteralExpr*)e)->value.s)) known = true;
+            if (!known)
+                ParseError(p, S(p, "'%s' is no capability category of the sandbox (file-read, file-write, network, database, process, shell, library, thread, sleep, console, clipboard, window, device, audio, ai)",
+                    ((FcLiteralExpr*)e)->value.s), designAllow->line, designAllow->column);
+        }
+    }
+}
+
+/* the value `return` gives in a lowered guard: nothing for undefined, else undefined - or the zero of a `defined` type */
+static FcExpr* DesignGuardResult(FcParser* p, int line, const FcTypeRef* returnType) {
+    FcValue v;
+    const char* b;
+    if (!returnType || (streq(returnType->baseName, "undefined") && returnType->pointerDepth == 0)) return NULL;
+    memset(&v, 0, sizeof v);
+    b = returnType->baseName;
+    if (returnType->nonNull && returnType->pointerDepth == 0 && returnType->arrayRank == 0) {
+        if (streq(b, "int") || streq(b, "byte") || streq(b, "word") || streq(b, "long")) { v.kind = VK_Int; return (FcExpr*)FC_NEW(C_, FcLiteralExpr, .h = {EK_LiteralExpr, line}, .value = v); }
+        if (streq(b, "float")) { v.kind = VK_Float; return (FcExpr*)FC_NEW(C_, FcLiteralExpr, .h = {EK_LiteralExpr, line}, .value = v); }
+        if (streq(b, "bool")) { v.kind = VK_Bool; return (FcExpr*)FC_NEW(C_, FcLiteralExpr, .h = {EK_LiteralExpr, line}, .value = v); }
+        if (streq(b, "string")) { v.kind = VK_String; v.s = ""; return (FcExpr*)FC_NEW(C_, FcLiteralExpr, .h = {EK_LiteralExpr, line}, .value = v); }
+    }
+    return mkUndefined(p, line);
+}
+
+/* `if (UI.Design.Active) { return <result> }` (negate: `if (!UI.Design.Active) ...`) as the first statement of a body */
+static FcBlockStmt* DesignGuard(FcParser* p, FcBlockStmt* body, int line, bool negate, const FcTypeRef* returnType) {
+    FcExpr* active = mkMember(p, line, mkMember(p, line, mkIdent(p, line, "UI"), "Design"), "Active");
+    FcBlockStmt* then = mkBlock(p, line, L1(p, mkReturn(p, line, DesignGuardResult(p, line, returnType))));
+    FcStmt* guard = (FcStmt*)FC_NEW(C_, FcIfStmt, .h = {SK_IfStmt, p->sourceIndex, line}, .condition = negate ? mkUnary(p, line, UOP_LogicalNot, active) : active, .then = (FcStmt*)then);
+    FcList* statements = L(p);
+    int i;
+    FcBlockStmt* copy;
+    if (!body) return body;
+    LA(p, statements, guard);
+    for (i = 0; i < body->statements->count; i++) LA(p, statements, body->statements->items[i]);
+    copy = (FcBlockStmt*)fcNodeDup(p->ctx, body, sizeof *body);
+    copy->statements = statements;
+    return copy;
+}
+
 static FcList* ParseAttributes(FcParser* p) {
     FcList* attributes = L(p);
     while (Check(p, TT_LBracket) && PeekAt(p, 1)->type == TT_Identifier) {
-        int line = Advance(p)->line;
+        FcToken* open = Advance(p);
+        int line = open->line;
         const char* name = Advance(p)->lexeme;
         FcList* args = L(p);
         FcList* texts = L(p);
@@ -8172,7 +8263,7 @@ static FcList* ParseAttributes(FcParser* p) {
         }
         Expect(p, TT_RBracket, S(p, "Expected ']' after the attribute '%s'", name));
         a = (FcAttributeDecl*)fcAlloc(p->ctx, sizeof *a);
-        a->line = line; a->name = name; a->args = args; a->argTexts = texts;
+        a->line = line; a->column = open->column; a->name = name; a->args = args; a->argTexts = texts;
         LA(p, attributes, a);
     }
     return attributes;
@@ -8254,18 +8345,34 @@ static FcList* ParseClassMemberCore(FcParser* p) {
     if (attributes->count == 0) return result;
     for (i = 0; i < result->count; i++) {
         FcStmtKind k = ((FcStmt*)result->items[i])->kind;
-        if (k != SK_MethodDecl && k != SK_FieldDecl && k != SK_PropertyDecl) allMembers = false;
+        if (k != SK_MethodDecl && k != SK_FieldDecl && k != SK_PropertyDecl && k != SK_ConstructorDecl) allMembers = false;
         if (k != SK_FieldDecl) anyNotField = true;
     }
     if (result->count == 0 || !allMembers || (result->count > 1 && anyNotField))
-        Error(p, "Attributes ('[Name ...]') can only stand before a method, a field or a property", &p->tokens[p->pos - 1 > 0 ? p->pos - 1 : 0]);
+        Error(p, "Attributes ('[Name ...]') can only stand before a method, a constructor, a field or a property", &p->tokens[p->pos - 1 > 0 ? p->pos - 1 : 0]);
     withAttributes = L(p);
     for (i = 0; i < result->count; i++) {
         FcStmt* m = (FcStmt*)result->items[i];
         switch (m->kind) {
-            case SK_MethodDecl: { FcMethodDecl* x = (FcMethodDecl*)fcNodeDup(p->ctx, m, sizeof *x); x->attributes = attributes; m = (FcStmt*)x; break; }
-            case SK_FieldDecl: { FcFieldDecl* x = (FcFieldDecl*)fcNodeDup(p->ctx, m, sizeof *x); x->attributes = attributes; m = (FcStmt*)x; break; }
-            case SK_PropertyDecl: { FcPropertyDecl* x = (FcPropertyDecl*)fcNodeDup(p->ctx, m, sizeof *x); x->attributes = attributes; m = (FcStmt*)x; break; }
+            case SK_MethodDecl: {
+                FcMethodDecl* x = (FcMethodDecl*)fcNodeDup(p->ctx, m, sizeof *x);
+                CheckDesignAttributes(p, attributes, DA_Method, x->returnType);
+                x->attributes = attributes;
+                if (FindAttribute(attributes, "RuntimeOnly")) x->body = DesignGuard(p, x->body, FindAttribute(attributes, "RuntimeOnly")->line, false, x->returnType);
+                else if (FindAttribute(attributes, "DesignOnly")) x->body = DesignGuard(p, x->body, FindAttribute(attributes, "DesignOnly")->line, true, x->returnType);
+                m = (FcStmt*)x;
+                break;
+            }
+            case SK_ConstructorDecl: {
+                FcConstructorDecl* x = (FcConstructorDecl*)fcNodeDup(p->ctx, m, sizeof *x);
+                CheckDesignAttributes(p, attributes, DA_Constructor, NULL);
+                x->attributes = attributes;
+                if (FindAttribute(attributes, "RuntimeOnly")) x->body = DesignGuard(p, x->body, FindAttribute(attributes, "RuntimeOnly")->line, false, NULL);
+                m = (FcStmt*)x;
+                break;
+            }
+            case SK_FieldDecl: { FcFieldDecl* x = (FcFieldDecl*)fcNodeDup(p->ctx, m, sizeof *x); CheckDesignAttributes(p, attributes, DA_Field, NULL); x->attributes = attributes; m = (FcStmt*)x; break; }
+            case SK_PropertyDecl: { FcPropertyDecl* x = (FcPropertyDecl*)fcNodeDup(p->ctx, m, sizeof *x); CheckDesignAttributes(p, attributes, DA_Property, NULL); x->attributes = attributes; m = (FcStmt*)x; break; }
             default: break;
         }
         LA(p, withAttributes, m);
@@ -22725,6 +22832,7 @@ typedef struct FcLinked {
     int firstUserSource;
     FcDict* nativeImports;    /* HashSet<string> */
     FcList* packageNatives; FcList* packageNativeLibraries; FcList* graphicsNatives;   /* NULL: none */
+    FcList* packageNativeCapabilities;   /* the category of the sandbox of each of packageNatives (a name: "none", "file-read", ..., "unknown"); NULL: none declared (an older program file) */
     FcList* sourceFiles; FcList* sourceHashes;   /* fc8 or NULL entries */
     int optimize;             /* OptimizeFor (a native build, gen/native.c): 0 Speed, 1 Size */
     FcList* sourceModules;    /* LinkedProgram.SourceModules: "core", then the module of each source (NULL: a source of the program); NULL: none */
@@ -23773,6 +23881,7 @@ static FcClassMeta* BuildClassMeta(FcComp* cm, FcClassDecl* cd) {
                 m = fcMemberMetaNew(CC_);
                 m->name = cd->name; m->kind = "constructor"; m->access = AccessText(ctor->access);
                 fcMetaAddParams(cm, m, ctor->params);
+                m->attributes = fcOrEmpty(cm, AttributeMetas(cm, ctor->attributes));
                 fcListAdd(CC_, meta->members, m);
                 break;
             }
@@ -27551,7 +27660,7 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
     FcPfWriter* w = &W;
     FcBuf body = {0}, tables = {0};
     const FcCompiled* p = linked->program;
-    bool sources, trace;
+    bool sources, trace, caps;
     FcList* modules;
     int i, k;
     memset(w, 0, sizeof W);
@@ -27575,6 +27684,9 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
     pfOptStrList(w, linked->packageNatives);
     pfOptStrList(w, linked->packageNativeLibraries);
     pfOptStrList(w, linked->graphicsNatives);
+    /* the category of the sandbox of each native of a package (docs/spec/SANDBOX.md; the flag 16 of the header): a list parallel to packageNatives */
+    caps = linked->packageNativeCapabilities && linked->packageNatives && linked->packageNativeCapabilities->count == linked->packageNatives->count && linked->packageNatives->count > 0;
+    if (caps) pfOptStrList(w, linked->packageNativeCapabilities);
 
     pfCount(w, p->customUnits->count);
     for (i = 0; i < p->customUnits->count; i++) {
@@ -27648,7 +27760,7 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
     w->out = result;
     fcBufPut(result, "FBC\x1A", 4);
     pfU8(w, 1);
-    pfU8(w, (lineTables ? 1 : 0) | (sources ? 2 : 0) | (trace ? 4 : 0) | (modules ? 8 : 0));
+    pfU8(w, (lineTables ? 1 : 0) | (sources ? 2 : 0) | (trace ? 4 : 0) | (modules ? 8 : 0) | (caps ? 16 : 0));
     pfCount(w, w->stringList->count);
     for (i = 0; i < w->stringList->count; i++) {
         FcBuf utf8 = {0};
@@ -28116,6 +28228,7 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
     linked->packageNatives = prOptStrList(r);
     linked->packageNativeLibraries = prOptStrList(r);
     linked->graphicsNatives = prOptStrList(r);
+    if (headerFlags & 16) linked->packageNativeCapabilities = prOptStrList(r);   /* (the category of the sandbox of each native of a package) */
     p->customUnits = fcListNew(c);
     for (n = prCount(r); n > 0; n--) {
         FcCustomUnit* u = (FcCustomUnit*)fcAlloc(c, sizeof *u);
@@ -28328,6 +28441,7 @@ typedef struct FcPkgImport {
     FcList* functions;            /* names */
     FcList* returns;              /* their "returns" (NULL: none), in the same order */
     FcList* hosts;                /* their "host" (FC_IVAL(0/1)), in the same order */
+    FcList* capabilities;         /* their category of the sandbox (a name: the function's `capability`, else the package's, else "unknown"), in the same order */
     const char* dir;              /* the package's folder */
     const char* packageName;      /* the "name" of the package */
     const char* packageVersion;   /* its "version" (a project's reference to it, Phase D 3) */
@@ -28405,6 +28519,7 @@ static void fcStoreLoadCore(FcCtx* c, FcStore* store) {
             pi->functions = fcListNew(c);
             pi->returns = fcListNew(c);
             pi->hosts = fcListNew(c);
+            pi->capabilities = fcListNew(c);
             pi->packageName = fcJsonStr(manifest, "name");
             pi->packageVersion = fcJsonStr(manifest, "version");
             v = fcJsonGet(im, "native");
@@ -28418,6 +28533,7 @@ static void fcStoreLoadCore(FcCtx* c, FcStore* store) {
                         fcListAdd(c, pi->functions, (void*)fcJsonStr(fn, "name"));
                         fcListAdd(c, pi->returns, (void*)fcJsonStr(fn, "returns"));
                         { FcJson* h = fcJsonGet(fn, "host"); fcListAdd(c, pi->hosts, FC_IVAL(h && h->kind == FJ_BOOL && h->b)); }
+                        { const char* cap = fcJsonStr(fn, "capability"); if (!cap) cap = fcJsonStr(v, "capability"); fcListAdd(c, pi->capabilities, (void*)(cap ? cap : "unknown")); }
                     }
             }
             pi->dir = dir;
@@ -29069,12 +29185,13 @@ static const char* fcPkgSafe(FcCtx* c, const char* text) {
 #define FC_LIB_EXT ".so"
 #endif
 /* PackageImports.NativesOf */
-static void fcPackageNativesOf(FcLinker* L, FcList** names, FcList** libraries) {
+static void fcPackageNativesOf(FcLinker* L, FcList** names, FcList** libraries, FcList** capabilities) {
     FcCtx* c = L->c;
     FcList* keys = fcListNew(c);
     int i, f;
     *names = fcListNew(c);
     *libraries = fcListNew(c);
+    *capabilities = fcListNew(c);
     FC_DICT_EACH(&L->nativeImports, e) if (fcStartsWith((const char*)e->key, "pkg:")) fcListAdd(c, keys, (void*)e->key);
     if (keys->count > 1) qsort(keys->items, (size_t)keys->count, sizeof(void*), fcCmpOrdinal);
     for (i = 0; i < keys->count; i++) {
@@ -29084,6 +29201,7 @@ static void fcPackageNativesOf(FcLinker* L, FcList** names, FcList** libraries) 
             const char* name = (const char*)pi->functions->items[f];
             if (fcListHasStr(*names, name)) continue;
             fcListAdd(c, *names, (void*)name);
+            fcListAdd(c, *capabilities, pi->capabilities && f < pi->capabilities->count ? pi->capabilities->items[f] : (void*)"unknown");
             if (FC_VALI(pi->hosts->items[f])) fcListAdd(c, *libraries, (void*)"@host");
             else fcListAdd(c, *libraries, (void*)fcFmt(c, FC_LIB_PREFIX "fire_pkg_%s_%s" FC_LIB_EXT, fcPkgSafe(c, pi->packageName ? pi->packageName : ""), fcPkgSafe(c, pi->name)));
         }
@@ -29290,7 +29408,7 @@ static FcLinked* fcLinkFileFe(FcCtx* c, const char* path, const char* preludePat
     linked->mode = modeOverride >= 0 ? modeOverride : L->executionMode;
     linked->asmInfo = &L->asmInfo;
     linked->nativeImports = &L->nativeImports;
-    fcPackageNativesOf(L, &linked->packageNatives, &linked->packageNativeLibraries);
+    fcPackageNativesOf(L, &linked->packageNatives, &linked->packageNativeLibraries, &linked->packageNativeCapabilities);
     linked->graphicsNatives = NULL;
     /* SourceFilesOf / SourceHashesOf: the user's file is the last source (`forge test`: before the driver, "<tests>") */
     linked->sourceFiles = fcListNew(c);
@@ -30673,6 +30791,7 @@ typedef struct FgPkgFn {
     const char* name; int arguments; const char* cpp; const char* cfn; bool needsList, returnsReference, host;
     const char* returns;     /* NULL: none */
     FcList* parameters;      /* NULL: none */
+    const char* capability;  /* the category of the sandbox it belongs to (docs/spec/SANDBOX.md); NULL: not declared (the package's `capability`, else unknown) */
 } FgPkgFn;
 typedef struct FgPkgNativeM {
     const char* language; bool isC;
@@ -30684,6 +30803,7 @@ typedef struct FgPkgNativeM {
     FcList* bridge;            /* FgPkgFn*: the natives of the display (graphics, windows) */
     FcList* exceptions;
     bool threadSafe;
+    const char* capability;    /* the default category of the sandbox for its functions (`native.capability`); NULL: none declared */
     FcList* uses;              /* FgNativeUse* */
     FcList* headers;
     FcList* units;             /* C files compiled on their own and linked in (`native.units`, D8: libforge in the package forge) - forge-c only */
@@ -30762,10 +30882,12 @@ static FgPkgNativeM* fgJsonNative(FcCtx* c, const FcJson* v) {
             fn->host = (y = fcJsonGet(e, "host")) && y->kind == FJ_BOOL && y->b;
             fn->returns = fcJsonStr(e, "returns");
             fn->parameters = (y = fcJsonGet(e, "parameters")) && y->kind == FJ_ARR ? fgJsonStrings(c, y) : NULL;
+            fn->capability = fcJsonStr(e, "capability");
             fcListAdd(c, list == 0 ? n->functions : n->bridge, fn);
         }
     n->exceptions = fgJsonStrings(c, fcJsonGet(v, "exceptions"));
     n->threadSafe = (x = fcJsonGet(v, "threadSafe")) && x->kind == FJ_BOOL && x->b;
+    n->capability = fcJsonStr(v, "capability");
     n->uses = fcListNew(c);
     if ((x = fcJsonGet(v, "uses")) != NULL && x->kind == FJ_ARR)
         for (i = 0; i < x->items->count; i++) {
@@ -52270,7 +52392,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
     linked->mode = o->mode >= 0 ? o->mode : L->executionMode;
     linked->asmInfo = &L->asmInfo;
     linked->nativeImports = &L->nativeImports;
-    fcPackageNativesOf(L, &linked->packageNatives, &linked->packageNativeLibraries);
+    fcPackageNativesOf(L, &linked->packageNatives, &linked->packageNativeLibraries, &linked->packageNativeCapabilities);
     linked->sourceFiles = fcListNew(c);
     linked->sourceHashes = fcListNew(c);
     for (i = 0; i < total; i++) { fcListAdd(c, linked->sourceFiles, NULL); fcListAdd(c, linked->sourceHashes, NULL); }
@@ -72297,7 +72419,7 @@ static bool pjRefIsProject(const PjReference* r) { return r->project && *r->proj
 /* ProjectNative (the part `native` of a project file): NULL lists are not set */
 typedef struct PjNative {
     FgSrcList* sources; const char* language; FcList* platformSources /* FgKeyed (FgSrcList*) */; FcList* platforms; FcList* linkLibraries /* FgKeyed (FcList*) */;
-    FcList* functions /* FgPkgFn* */; FcList* bridge; FcList* exceptions; int threadSafe /* -1: not set */; const char* reset; FcList* uses /* FgNativeUse* */;
+    FcList* functions /* FgPkgFn* */; FcList* bridge; FcList* exceptions; int threadSafe /* -1: not set */; const char* reset; const char* capability; FcList* uses /* FgNativeUse* */;
     FgSrcList* headers; int discover /* -1: not set */;
     FgSrcList* units;   /* (`units`: C files compiled on their own - forge-c, D8) */
 } PjNative;
@@ -72580,6 +72702,7 @@ static FcList* pjFunctions(PjJson* j, const FjValue* v, const char* path) {
         fn->host = pjBool(j, e, "host", p, 0) == 1;
         fn->returns = pjStr(j, e, "returns", p);
         fn->parameters = pjStrList(j, e, "parameters", p);
+        fn->capability = pjStr(j, e, "capability", p);
         fcListAdd(j->c, l, fn);
     }
     return l;
@@ -72934,6 +73057,7 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
         n->exceptions = pjStrList(&j, v, "exceptions", "$.native");
         n->threadSafe = pjBool(&j, v, "threadSafe", "$.native", -1);
         n->reset = pjStr(&j, v, "reset", "$.native");
+        n->capability = pjStr(&j, v, "capability", "$.native");
         n->uses = pjUses(&j, pjProp(v, "uses"), "$.native.uses");
         n->headers = pjSrcList(&j, pjProp(v, "headers"), "$.native.headers");
         n->units = pjSrcList(&j, pjProp(v, "units"), "$.native.units");
@@ -74006,6 +74130,7 @@ static void pkWFunctions(PkW* w, const FcList* l) {
         pkWName(w, "host"); pkWBool(w, fn->host);
         if (fn->returns) { pkWName(w, "returns"); pkWStr(w, fn->returns); }
         if (fn->parameters) { pkWName(w, "parameters"); pkWStrList(w, fn->parameters); }
+        if (fn->capability) { pkWName(w, "capability"); pkWStr(w, fn->capability); }
         pkWEnd(w, '}');
     }
     pkWEnd(w, ']');
@@ -74029,6 +74154,7 @@ static void pkWNative(FcCtx* c, PkW* w, const PkNative* n) {
     pkWName(w, "bridge"); pkWFunctions(w, n->m.bridge);
     pkWName(w, "exceptions"); pkWStrList(w, n->m.exceptions);
     pkWName(w, "threadSafe"); pkWBool(w, n->m.threadSafe);
+    if (n->m.capability) { pkWName(w, "capability"); pkWStr(w, n->m.capability); }
     if (n->reset) { pkWName(w, "reset"); pkWStr(w, n->reset); }
     pkWName(w, "uses"); pkWStart(w, '[');
     for (i = 0; i < n->m.uses->count; i++) {
@@ -74165,6 +74291,7 @@ static FcList* pkFunctions(FcCtx* c, const FjValue* v) {
         fn->host = pkBool(c, e, "host");
         fn->returns = pkStr(c, e, "returns", NULL);
         fn->parameters = pkStrList(c, e, "parameters", true);
+        fn->capability = pkStr(c, e, "capability", NULL);
         fcListAdd(c, l, fn);
     }
     return l;
@@ -74184,6 +74311,7 @@ static PkNative* pkNativeParse(FcCtx* c, const FjValue* v) {
     n->m.bridge = pkFunctions(c, fjProp(v, "bridge"));
     n->m.exceptions = pkStrList(c, v, "exceptions", false);
     n->m.threadSafe = pkBool(c, v, "threadSafe");
+    n->m.capability = pkStr(c, v, "capability", NULL);
     n->reset = pkStr(c, v, "reset", NULL);
     if ((x = fjProp(v, "uses")) != NULL && x->kind == FJK_ARRAY)
         for (i = 0; i < x->items->count; i++) {
@@ -74684,6 +74812,7 @@ static PjNativePart* pjNativesResolve(FcCtx* c, const PjLoaded* project, FcList*
     native->m.language = n->language;
     native->m.isC = n->language && streq0(n->language, "c");
     native->m.threadSafe = n->threadSafe == 1;
+    native->m.capability = n->capability;
     defaults = pkSrcListNew(c);
     pkSrcAdd(c, defaults, "native/**/*.{h,hpp,hh,c,cc,cpp,cxx}", INT_MIN);
     native->m.sources = pjExpandOrdered(c, dir, n->sources ? n->sources : defaults, found, n->sources ? NULL : pjHeaderRank);
@@ -75543,11 +75672,13 @@ static FcPkgImport* pjOverlayImport(FcCtx* c, const PjNativePart* part, const ch
     pi->functions = fcListNew(c);
     pi->returns = fcListNew(c);
     pi->hosts = fcListNew(c);
+    pi->capabilities = fcListNew(c);
     for (k = 0; k < part->native->m.functions->count; k++) {
         const FgPkgFn* fn = (const FgPkgFn*)part->native->m.functions->items[k];
         fcListAdd(c, pi->functions, (void*)fn->name);
         fcListAdd(c, pi->returns, (void*)fn->returns);
         fcListAdd(c, pi->hosts, FC_IVAL(fn->host));
+        fcListAdd(c, pi->capabilities, (void*)(fn->capability ? fn->capability : part->native->m.capability ? part->native->m.capability : "unknown"));
     }
     pi->dir = part->directory;
     pi->packageName = fcFmt(c, "project:%s", part->projectName);
@@ -76097,7 +76228,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
     linked->firstUserSource = firstUserSource;
     linked->mode = in->o ? (in->o->mode >= 0 ? in->o->mode : L->executionMode) : (in->modeOverride >= 0 ? in->modeOverride : L->executionMode);
     linked->nativeImports = &L->nativeImports;
-    fcPackageNativesOf(L, &linked->packageNatives, &linked->packageNativeLibraries);
+    fcPackageNativesOf(L, &linked->packageNatives, &linked->packageNativeLibraries, &linked->packageNativeCapabilities);
     /* SourceFilesOf: the files of the libraries behind the prelude, the files of the program at the end; SourceHashesOf: the program's */
     linked->sourceFiles = fcListNew(c);
     linked->sourceHashes = fcListNew(c);
@@ -82463,6 +82594,7 @@ static bool tcIsSymbol(const char* s) {
 static bool tcIn(TcCommand c, TcCommand a, TcCommand b, TcCommand d) { return c == a || c == b || c == d; }
 #define TC_FAIL(msg) do { o->error = (msg); return o; } while (0)
 #define TC_NEXT(inl) ((inl) ? (inl) : (i + 1 < argc ? argv[++i] : NULL))
+static const char* tcSandboxSpec = NULL;   /* run --sandbox=<spec> */
 /* CommandLineParser.Parse (argv[1] is the command) */
 static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
     TcOptions* o = (TcOptions*)fcAlloc(c, sizeof *o);
@@ -82657,6 +82789,11 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
             v = TC_NEXT(inl);
             if (!v || !*fgTrim(c, v)) TC_FAIL("-o must be followed by the file name.");
             o->output = tcUnquote(c, v);
+        } else if (strncmp(arg, "--sandbox=", 10) == 0) {
+            /* the policy of the run (docs/spec/SANDBOX.md): handed to the VM as `fire run --sandbox=<spec>` */
+            if (k != TC_RUN) TC_FAIL("--sandbox is only available with run.");
+            if (!arg[10]) TC_FAIL("--sandbox= must be followed by the policy (all, none, design, +category, -category, window=N).");
+            tcSandboxSpec = tcUnquote(c, arg + 10);
         } else if (arg[0] == '-' && arg[1]) {
             TC_FAIL(fcFmt(c, "Unknown option '%s'.", arg));
         } else {
@@ -82861,10 +82998,11 @@ static int tcRunInVm(FcCtx* c, FcLinked* linked, FcList* libraries, FcList* argu
     f = fopen(file, "wb");
     if (f) { fwrite(fbc.p, 1, fbc.len, f); fclose(f); }
     fcBufFree(&fbc);
-    argv = (char**)fcAlloc(c, sizeof(char*) * (size_t)(n + 5));
-    argv[0] = (char*)vm; argv[1] = (char*)"run"; argv[2] = (char*)file; argv[3] = (char*)"--";
-    for (i = 0; i < n; i++) argv[4 + i] = (char*)arguments->items[i];
-    argv[4 + n] = NULL;
+    argv = (char**)fcAlloc(c, sizeof(char*) * (size_t)(n + 6));
+    argv[0] = (char*)vm; argv[1] = (char*)"run";
+    { int at = 2; if (tcSandboxSpec) argv[at++] = (char*)fcFmt(c, "--sandbox=%s", tcSandboxSpec); argv[at++] = (char*)file; argv[at++] = (char*)"--";
+      for (i = 0; i < n; i++) argv[at + i] = (char*)arguments->items[i];
+      argv[at + n] = NULL; }
     fflush(stdout);
     fflush(stderr);
 #ifdef _WIN32
@@ -84012,6 +84150,15 @@ FIRE_ERROR(E3164, PARSER, "Expected the C body '{ ... }' of the 'inline c' funct
 FIRE_ERROR(E3165, PARSER, "'replace' needs an assignment with '=': replace this.field = value")
 FIRE_ERROR(E3166, PARSER, "'replace' assigns a field (replace this.field = value, replace Class.field = value) - not an element or a pointer")
 FIRE_ERROR(E3167, PARSER, "'#stacktrace' expects off, calls or lines")
+FIRE_ERROR(E3168, PARSER, "[{*}] takes no arguments")
+FIRE_ERROR(E3169, PARSER, "[RuntimeOnly] stands before a class, a method or a constructor - not before a field or a property")
+FIRE_ERROR(E3170, PARSER, "[DesignOnly] stands before a method - not before a class, a constructor, a field or a property")
+FIRE_ERROR(E3171, PARSER, "[RuntimeOnly] and [DesignOnly] exclude each other - a member is not executed in the designer, or only there")
+FIRE_ERROR(E3172, PARSER, "A [DesignOnly] method returns nothing (undefined): at run time it does nothing, so it has no result to give")
+FIRE_ERROR(E3173, PARSER, "[DesignAllow ...] stands before a class - it names the capabilities its code needs in the designer")
+FIRE_ERROR(E3174, PARSER, "[DesignAllow ...] names at least one capability category (\"device\", \"audio\", ...)")
+FIRE_ERROR(E3175, PARSER, "[DesignAllow ...] takes the names of capability categories as text (\"device\", \"audio\", ...)")
+FIRE_ERROR(E3176, PARSER, "'{*}' is no capability category of the sandbox (file-read, file-write, network, database, process, shell, library, thread, sleep, console, clipboard, window, device, audio, ai)")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")
 FIRE_ERROR(E4003, RESOLVER, "'{*}' is already declared as a class")
@@ -86213,6 +86360,7 @@ typedef struct CfCase {
     const char* windows;     /* `//# windows: <why>`: the output differs on Windows by the nature of the system (--wine counts it apart) */
     char* build[8];          /* `//# build: <options>`: what the native build gets after its own options (`--stack-guard off`), split at the spaces */
     int buildCount;
+    const char* sandbox;     /* `//# sandbox: <spec>`: the VM runs it under that policy (fire --sandbox=<spec>, docs/spec/SANDBOX.md); the native build has no sandbox, so no native run (NULL: none) */
     bool nativeOnly;         /* `//# engine: native`: a case of the native build only (the VM does not run it - a property of the native code) */
     char* cgen;              /* `.cgen-contains`: patterns the generated C must (and with ! must not) contain (NULL: none) */
     char* steps;             /* a case of a suite (tests/<suite>/<case>/steps, conformance-steps.c): its steps (NULL: a case of tests/cases) */
@@ -86537,6 +86685,7 @@ static CfCase* cfLoadCase(const char* group, const char* dir, const char* name) 
         else if (strncmp(line, "//# types: ", 11) == 0) k->types = cfDup(line + 11);
         else if (strncmp(line, "//# needs: ", 11) == 0) k->needs = cfDup(line + 11);
         else if (strncmp(line, "//# windows: ", 13) == 0) k->windows = cfDup(line + 13);
+        else if (strncmp(line, "//# sandbox: ", 13) == 0) k->sandbox = cfDup(line + 13);
         else if (strcmp(line, "//# engine: native") == 0) k->nativeOnly = true;
         else if (strncmp(line, "//# build: ", 11) == 0) {
             char* p = line + 11;
@@ -86649,18 +86798,26 @@ static void cfSpawnWine(CfRunner* R, char* const* argv, const char* cwd, int tim
     cfUnCr(&r->err);
 }
 /* the VM with a program file: `fire x.fbc`, or under Wine `fire.exe Z:\...\x.fbc` */
-static void cfRunVm(CfRunner* R, const char* fbc, const char* cwd, CfRun* run) {
+static void cfRunVm(CfRunner* R, const char* fbc, const char* cwd, const char* sandbox, CfRun* run) {
+    char* option = sandbox ? cfPrintf("--sandbox=%s", sandbox) : NULL;
     if (R->wine) {
         char* w = cfWinPath(fbc);
-        char* argv[3];
-        argv[0] = (char*)R->winFire; argv[1] = w; argv[2] = NULL;
+        char* argv[4];
+        int a = 0;
+        argv[a++] = (char*)R->winFire;
+        if (option) argv[a++] = option;
+        argv[a++] = w; argv[a] = NULL;
         cfSpawnWine(R, argv, cwd, R->vmTimeout, NULL, NULL, run);
         free(w);
     } else {
-        char* argv[3];
-        argv[0] = (char*)R->fire; argv[1] = (char*)fbc; argv[2] = NULL;
+        char* argv[4];
+        int a = 0;
+        argv[a++] = (char*)R->fire;
+        if (option) argv[a++] = option;
+        argv[a++] = (char*)fbc; argv[a] = NULL;
         cfSpawn(R->fire, argv, cwd, R->vmTimeout, run);
     }
+    free(option);
 }
 
 /* ---- the VM (run-cases-vm.sh `one`) ---- */
@@ -86708,7 +86865,7 @@ static void cfVmCase(CfRunner* R, CfJob* j) {
         ccode = codeText ? atoi(codeText) : 1;
         free(codeText);
         if (ccode == 0 && nbFileExists(fbc)) {
-            cfRunVm(R, fbc, k->dir, &run);
+            cfRunVm(R, fbc, k->dir, k->sandbox, &run);
             code = run.code;
         } else {
             cfBufInit(&run.out); cfBufInit(&run.err);
@@ -88051,7 +88208,8 @@ static const char* const cfUsage =
     "<case>.expected (.diagnostics, .error, .unhandled); --engine native builds the cases of the group native as native programs with the C compiler\n"
     "of this machine and runs them (all: both). The groups are the folders of tests/cases (default: all); <group>/<case>: the cases whose name starts so.\n"
     "A case with <case>.cgen-contains also has the C forge generates for it checked against the patterns there; `//# needs: ...` names what the machine\n"
-    "must have (else the case is not run, with the reason); `//# build: <options>` goes to its native build, `//# engine: native` runs it only there.\n"
+    "must have (else the case is not run, with the reason); `//# build: <options>` goes to its native build, `//# engine: native` runs it only there, `//# sandbox: <spec>` runs it in the VM\n"
+    "under that policy (fire --sandbox=<spec>).\n"
     "The suites are the folders next to tests/cases whose cases are folders with a file `steps` (tests/linkage, tests/wine, ...): projects, linkages, plugins,\n"
     "Windows under Wine - run only when named.\n"
     "--filter  only the cases whose title or name contains the text (several separated by |, case does not matter)\n"
@@ -88316,7 +88474,7 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
             /* (ThreadSanitizer: the cases of threads - "Threads:", "[NoCopy] Threads:" - only) */
             if (R.sanitize && streq0(R.sanitize, "thread") && !(strncmp(k->title, "Threads:", 8) == 0 || strncmp(k->title, "[NoCopy] Threads:", 17) == 0)) continue;
             if (vm && !k->nativeOnly) fcListAdd(c, jobs, cfNewJob(k, CF_VM));
-            if (native && streq0(group, "native")) fcListAdd(c, jobs, cfNewJob(k, CF_NATIVE));
+            if (native && streq0(group, "native") && !k->sandbox) fcListAdd(c, jobs, cfNewJob(k, CF_NATIVE));
             if (k->cgen && !R.sanitize && !R.werror && !wine) fcListAdd(c, jobs, cfNewJob(k, CF_CGEN));
         }
         for (f = 0; f < n; f++) free(files[f]);

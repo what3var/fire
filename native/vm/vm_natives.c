@@ -32,6 +32,7 @@ typedef struct VmNative {
     const char* file;       /* the library's file name (VN_LIB, and an unbound one that has one) */
     int index;              /* in the library */
     FireFnInfo trace;       /* its frame below a lambda it calls back (`at __GRPHWinTick (native)`, vm_trace.c) */
+    uint8_t cap;            /* its category of the sandbox (FIRE_CAP_*, 0: none - docs/spec/SANDBOX.md) */
 } VmNative;
 
 static VmNative* g_vmNat = NULL;    /* the natives of the imports of the program that runs, by index - VM_NNATIVES */
@@ -175,11 +176,23 @@ static bool vmImports(VmProgram* p, const char* name) {
     return false;
 }
 
-static void vmNatAdd(uint32_t* n, const char* name, const char* file) {
+/* The category of the sandbox of a native: what its package declares (`cap`, the program file; NULL: none declared), and for those the VM brings itself - the bridges of
+ * windows and the host's Sleep - by name. */
+static uint8_t vmNatCap(const char* name, const char* cap) {
+    if (strcmp(name, "Sleep") == 0) return FIRE_CAP_SLEEP;
+    if (strcmp(name, "__GRPHWinCreate") == 0) return FIRE_CAP_WINDOW;
+    if (strncmp(name, "__GRPHWinClipboard", 18) == 0 || strcmp(name, "__GRPHWinStartDrag") == 0) return FIRE_CAP_CLIPBOARD;
+    if (!cap) return 0;
+    if (strcmp(cap, "unknown") == 0) return FIRE_CAP_UNKNOWN;
+    return (uint8_t)fireCapByName(cap, strlen(cap));
+}
+
+static void vmNatAdd(uint32_t* n, const char* name, const char* file, const char* cap) {
     VmNative* e = &g_vmNat[(*n)++];
     const VmHostNative* h;
     memset(e, 0, sizeof *e);
     e->name = name;
+    e->cap = vmNatCap(name, cap);
     e->file = file;
     e->index = -1;
     e->trace.name = name;
@@ -204,10 +217,10 @@ static void vmNativesBind(Vm* vm) {
     g_vmNatCap = cap;
     vmCoreBind();
     g_vmPkgUsesGraphics = graphics;
-    if (graphics) for (i = 0; g_vmBridgeGraphics[i]; i++) vmNatAdd(&n, g_vmBridgeGraphics[i], gfx);
-    if (windows) for (i = 0; g_vmBridgeWindows[i]; i++) vmNatAdd(&n, g_vmBridgeWindows[i], gfx);
-    if (reflection) for (i = 0; g_vmBridgeReflection[i]; i++) vmNatAdd(&n, g_vmBridgeReflection[i], NULL);
-    for (i = 0; i < p->npackageNatives; i++) vmNatAdd(&n, p->packageNatives[i], i < p->npackageLibraries ? p->packageLibraries[i] : "");
+    if (graphics) for (i = 0; g_vmBridgeGraphics[i]; i++) vmNatAdd(&n, g_vmBridgeGraphics[i], gfx, NULL);
+    if (windows) for (i = 0; g_vmBridgeWindows[i]; i++) vmNatAdd(&n, g_vmBridgeWindows[i], gfx, NULL);
+    if (reflection) for (i = 0; g_vmBridgeReflection[i]; i++) vmNatAdd(&n, g_vmBridgeReflection[i], NULL, NULL);
+    for (i = 0; i < p->npackageNatives; i++) vmNatAdd(&n, p->packageNatives[i], i < p->npackageLibraries ? p->packageLibraries[i] : "", i < p->npackageNativeCaps ? p->packageNativeCaps[i] : NULL);
     g_vmNatCount = n;
 }
 
@@ -230,6 +243,7 @@ static const char* vmNativeName(uint32_t idx) {
 /* A native of an import: bound on its first call (its library loaded), then called. */
 static Value vmCallImported(Vm* vm, VmFrame* fr, VmNative* e, uint32_t argc, Value* a, OwnList* list) {
     char text[900];
+    if (FIRE_UNLIKELY(g_fireDeny & FIRE_CAP_BIT(e->cap)) && !fireSandboxAllows(e->cap)) return fireSandboxDeny(e->cap, e->name);   /* (the sandbox, docs/spec/SANDBOX.md: one test of a global on the way) */
     if (e->kind == VN_UNBOUND) {
         if (e->file && strcmp(e->file, "@host") == 0) {
             snprintf(text, sizeof text, "The native function '%s' is run by the host, and this host does not provide it.", e->name);

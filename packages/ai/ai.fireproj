@@ -11,6 +11,7 @@
     "description": "The standard library 'ai' of fire: a small language model on the CPU (GGUF files: Qwen 2.5, SmolLM, Llama style; Q8_0, Q4_0, F16, F32) - own C, no library."
   },
   "native": {
+    "capability": "ai",
     "sources": [
       "native/fire_ai_engine.h",
       "native/fire_bridge_ai.h"
