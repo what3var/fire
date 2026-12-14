@@ -8,6 +8,8 @@
 //   5 default, 6 manager_shared, 7 shared(a), 8 availability(a), 9 test_availability(a), 10 connected(a), 11 port_name(a; text), 12 connect(a),
 //   13 disconnect(a), 14 write(a, payload: the bytes), 15 send_command(a, payload: the text), 16 poll(a, payload: i32 room; the result the length of the
 //   next packet or -1, the packet in the payload when it fits - else it is kept for the next poll)
+// The program gets the devices it would have without the host (DeviceService.ProgramDriver: the serial ports and the loopback device - the devices of the
+// package drivers and of other drivers of spark stay spark's), and the default device of spark - also one that is no device of the service (handle 0).
 // What a device receives waits in a queue per device and connection until the program polls it; when the connection ends, its queues go. The server is
 // pumped on spark's thread: the program waits for each answer until the next Pump (a call is a round trip through spark's loop).
 #import "net"
@@ -245,15 +247,26 @@ namespace Spark.Services {
 
         defined int Handle(HostConnection conn, defined int op, defined int a, any payload) {
             var d = this.devices
+            // (the program gets the devices of the drivers it has without the host too - the serial ports, the loopback device: DeviceService.ProgramDriver)
             if (op == 1) {
                 d.Refresh(a != 0)
-                return d.Count
+                return d.ProgramSlots().Count
             }
-            if (op == 2) { return d.Count }
-            if (op == 3) { return a >= 0 && a < d.Count ? d.Slots[a].Handle : -1 }
+            if (op == 2) { return d.ProgramSlots().Count }
+            if (op == 3) {
+                var mine = d.ProgramSlots()
+                return a >= 0 && a < mine.Count ? mine[a].Handle : -1
+            }
             var s = d.ByHandle(a)
-            if (op == 4) { return s == undefined ? -1 : this.Text(s.Identifier) }
-            if (op == 5) { return d.DefaultHandle }
+            // (handle 0 is no device's: the default device that is not one of the service - a device of the program's own drivers, `gpio:gpiosim`)
+            if (op == 4) {
+                if (a == 0 && s == undefined) { return d.DefaultIdentifier == "" ? -1 : this.Text(d.DefaultIdentifier) }
+                return s == undefined ? -1 : this.Text(s.Identifier)
+            }
+            if (op == 5) {
+                if (d.DefaultIdentifier == "") { return -1 }
+                return d.DefaultHandle >= 0 ? d.DefaultHandle : 0
+            }
             if (op == 6) { return 1 }
             if (op == 7) { return s == undefined ? 0 : 1 }
             if (op == 8) { return d.Availability(s) }

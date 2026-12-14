@@ -1,0 +1,672 @@
+// The device drivers of the installed packages in spark's device service (docs/devices/README.md "Drivers in packages and the device manager of spark"; a port of
+// src/fire.Tooling/PackageDriverAgent.cs): a package lists its driver classes under `drivers` (the import of its package.json); spark cannot import a package
+// it was not built with, so a fire program of its own - the *driver agent* - imports the packages, makes every driver with `new Class()`, adds it to its
+// DeviceManager and answers spark in lines on its standard input and output (the protocol of the C# agent, unchanged):
+//   command  `seq\tverb\targs` - list, drivers, refresh(fast 1|0), connect(id), disconnect(id), test(id), write(id, hex | #int), quit
+//   answer   `R\tseq\tok|err\tpayload`; a device as `id|driver|name|connected|availability|description|lines` (devices separated by `^`)
+//   traffic  `T\tid\t0\thex` what a connected device received (`#n`: the levels of a GPIO port, sent when they change)
+//   problem  `E\tClass\tmessage` a driver that could not be made (the others go on)
+// The agent runs in `fire` (the VM in C; `extern string __HostCommand()` reads its standard input without waiting), built by forge as a project: the
+// installed packages come by `#import`, a library project (`PackageDriver.Project`: the tests' simulated driver) as a reference of the project. A build
+// that fails is tried again driver by driver: a driver that does not compile is reported and left out (as in the C# agent). The agent reads only the
+// devices spark connected (no polling of hardware that is not connected). AgentDriver and AgentDevice are its drivers and devices in spark's
+// DeviceService. The C# agent loaded a package as a VM plugin first - gone since M3 (it imported the packages): the agent imports them.
+#import "devices"
+#import "json"
+#import "io"
+#import "filesystem"
+
+namespace Spark.Services {
+    /// A device driver of a package: the class its manifest names under `drivers`.
+    class PackageDriver {
+        /// the package ("fire-usb") or the name of the library project
+        public string Package = ""
+        /// the import of the package ("usb")
+        public string Import = ""
+        /// the class ("UsbDriver")
+        public string Class = ""
+        /// a library project (its .fireproj) instead of an installed package: the agent references it ("" none)
+        public string Project = ""
+
+        construct(string package, string import, string cls, string project = "") {
+            this.Package = package
+            this.Import = import
+            this.Class = cls
+            this.Project = project
+        }
+
+        /// The drivers of the installed packages of a store (the folders with a package.json; the `drivers` of their imports), by package name.
+        public static List<PackageDriver> InStore(string store) {
+            var found = new List<PackageDriver>(Owns.Values)
+            if (store == undefined || store == "" || !IO.Directory.Exists(store)) { return found }
+            var dirs = new List<string>()
+            try { foreach (d in IO.Directory.GetDirectories(store)) { dirs.Add(d) } } catch (Exception e) { return found }
+            dirs.Sort((string a, string b) => a.CompareTo(b))
+            foreach (dir in dirs) {
+                var file = IO.Path.Combine(dir, "package.json")
+                if (!IO.File.Exists(file)) { continue }
+                try {
+                    any o = Json.Parse(IO.File.ReadAllText(file), new JsonReadOptions(true))
+                    var name = J.Str(o, "name", IO.Path.GetFileName(dir))
+                    foreach (imp in J.Arr(o, "imports")) {
+                        var import = J.Str(imp, "name", "")
+                        foreach (c in J.Arr(imp, "drivers")) {
+                            if (c is of string && c.Trim() != "" && import != "") { found.Add(new PackageDriver(name, import, c.Trim())) }
+                        }
+                    }
+                } catch (Exception e) { }
+            }
+            return found
+        }
+
+        /// The drivers of a library project (its `drivers`, its `import`).
+        public static List<PackageDriver> InProject(string fireproj) {
+            var found = new List<PackageDriver>(Owns.Values)
+            try {
+                any o = Json.Parse(IO.File.ReadAllText(fireproj), new JsonReadOptions(true))
+                var import = J.Str(o, "import", "")
+                var name = J.Str(o, "name", IO.Path.GetFileNameWithoutExtension(fireproj))
+                foreach (c in J.Arr(o, "drivers")) {
+                    if (c is of string && c.Trim() != "" && import != "") { found.Add(new PackageDriver(name, import, c.Trim(), IO.Path.GetFullPath(fireproj))) }
+                }
+            } catch (Exception e) { }
+            return found
+        }
+    }
+
+    /// The program of the driver agent and its process (see the head of this file):
+    ///
+    ///     var agent = new Spark.Services.PackageDriverAgent()
+    ///     agent.Start(Spark.Services.PackageDriver.InStore(store))     // building, starting, then State "ready" (Pump)
+    ///     ... agent.Request("connect", "usb:sim")                      // waits for the answer (at most Timeout ms)
+    class PackageDriverAgent : IPumped {
+        /// forge (undefined: Tools.Forge())
+        public string ForgePath = undefined
+        /// the drivers it runs (after a failed build: the ones that compile)
+        public List<PackageDriver> Drivers
+        /// why drivers could not be made, one line each (a build, a constructor that threw)
+        public List<string> Errors
+        /// "idle", "building", "checking" (a driver alone after a failed build), "starting", "ready", "failed", "ended"
+        public string State = "idle"
+        /// why it failed or ended ("" none)
+        public string Failure = ""
+        /// how long a request waits for its answer (ms)
+        public defined int Timeout = 10000
+        /// a line of the agent that is not part of the protocol (a print of a driver)
+        public lambda<string> OnMessage
+        RunClient run
+        BuildClient check
+        defined int checking = -1
+        List<PackageDriver> good
+        string folder = ""
+        defined int seq = 0
+        List<int> replyIds
+        List<string> replies
+        // what the connected devices received and has not been read yet: per packet the device and the hex (`#n` the levels of a port)
+        List<string> receivedIds
+        List<string> received
+        // the device list of the last refresh and when it came (AgentDriver.Refresh asks once for all drivers)
+        List<string> listed
+        defined int listedAt = 0
+        bool listedFast = true
+        // the folders made for the agent so far (deleted when it stops)
+        List<string> folders
+        defined int folderCount = 0
+
+        construct() {
+            this.Drivers = new List<PackageDriver>(Owns.Values)
+            this.Errors = new List<string>()
+            this.good = new List<PackageDriver>(Owns.Values)
+            this.replyIds = new List<int>()
+            this.replies = new List<string>()
+            this.receivedIds = new List<string>()
+            this.received = new List<string>()
+            this.listed = new List<string>()
+            this.folders = new List<string>()
+            this.run = new RunClient()
+            this.run.OnOutput = func (string line) on this => { this.Line(line) }
+            this.run.OnError = func (string line) on this => { this.Note(line) }
+            this.run.OnExit = func (int code) on this => { this.Exited(code) }
+            this.check = new BuildClient()
+            this.check.OnEnd = func (BuildResult r) on this => { this.Checked(r) }
+        }
+
+        destruct() { this.Stop() }
+
+        public bool IsReady { get { return this.State == "ready" } }
+        public bool IsBusy { get { return this.State == "building" || this.State == "checking" || this.State == "starting" } }
+
+        /// The program of the agent for these drivers: the imports, the loop, a line per driver.
+        public static string Script(List<PackageDriver> drivers) {
+            var s = new List<string>()
+            var imports = new List<string>()
+            imports.Add("devices")
+            foreach (d in drivers) { if (!imports.Contains(d.Import)) { imports.Add(d.Import) } }
+            foreach (i in imports) { s.Add("#import \"" + i + "\"") }
+            PackageDriverAgent.Body(s)
+            foreach (d in drivers) {
+                s.Add("try { DeviceManager.AddDriver(new " + d.Class + "()) } catch (Exception e) { print(\"E\\t" + d.Class + "\\t\" + DriverAgent.Clean(e.Message)) }")
+            }
+            s.Add("DriverAgent.Run()")
+            return "\n".Join(s) + "\n"
+        }
+
+        /// The project of the agent: its program, and the library projects of the drivers as references.
+        public static string ProjectText(List<PackageDriver> drivers) {
+            var refs = new List<string>()
+            foreach (d in drivers) {
+                if (d.Project == "") { continue }
+                var r = "{ \"project\": " + JsonWriter.ToJson(d.Project.Replace("\\", "/")) + " }"
+                if (!refs.Contains(r)) { refs.Add(r) }
+            }
+            return "{ \"format\": 1, \"name\": \"spark-driver-agent\", \"type\": \"exe\", \"entry\": \"agent.fire\", \"settings\": { \"subsystem\": \"console\" }, \"references\": [ " + ", ".Join(refs) + " ] }\n"
+        }
+
+        /// Builds and starts the agent for these drivers. false: there are none (State "failed").
+        public bool Start(List<PackageDriver> drivers) {
+            this.Stop()
+            this.Drivers.Clear()
+            foreach (d in drivers) { this.Drivers.Add(new PackageDriver(d.Package, d.Import, d.Class, d.Project)) }
+            this.Errors.Clear()
+            this.Failure = ""
+            if (this.Drivers.Count == 0) {
+                this.State = "failed"
+                this.Failure = "no driver"
+                return false
+            }
+            this.Launch()
+            return true
+        }
+
+        // A folder of its own with the project of the agent for `drivers`: the path of the project.
+        string Write(List<PackageDriver> drivers) {
+            this.folderCount = this.folderCount + 1
+            var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-drivers-" + Clock.Ticks() + "-" + this.folderCount)
+            IO.Directory.CreateDirectory(dir)
+            this.folders.Add(dir)
+            IO.File.WriteAllText(IO.Path.Combine(dir, "agent.fire"), PackageDriverAgent.Script(drivers))
+            var project = IO.Path.Combine(dir, "agent.fireproj")
+            IO.File.WriteAllText(project, PackageDriverAgent.ProjectText(drivers))
+            return project
+        }
+
+        undefined Launch() {
+            this.State = "building"
+            this.run.ForgePath = this.ForgePath
+            this.run.OwnWindow = false
+            var project = ""
+            try { project = this.Write(this.Drivers) } catch (Exception e) {
+                this.Fail(e.Message)
+                return
+            }
+            if (!this.run.Start(project)) { this.Fail("the agent did not start") }
+        }
+
+        undefined Fail(string why) {
+            this.State = "failed"
+            this.Failure = why
+        }
+
+        // The end of the agent: a build that failed is tried driver by driver; a running agent that ends has ended.
+        undefined Exited(int code) {
+            if (this.State == "building") {
+                var errors = 0
+                foreach (d in this.run.Diagnostics) { if (d.IsError) { errors = errors + 1 } }
+                if (errors > 0) {
+                    this.checking = -1
+                    this.good.Clear()
+                    this.State = "checking"
+                    this.CheckNext()
+                    return
+                }
+                this.Fail(this.run.Failure != "" ? this.run.Failure : "the agent did not start")
+                return
+            }
+            if (this.State == "starting" || this.State == "ready") {
+                this.State = "ended"
+                this.Failure = "the driver agent ended (exit code " + code + ")"
+            }
+        }
+
+        // The next driver alone (a failed build): its errors make the line of the driver, the ones that compile go on.
+        undefined CheckNext() {
+            this.checking = this.checking + 1
+            if (this.checking >= this.Drivers.Count) {
+                if (this.good.Count == 0) {
+                    this.Fail("no driver compiles")
+                    return
+                }
+                var keep = new List<PackageDriver>(Owns.Values)
+                while (this.good.Count > 0) { keep.Add(this.good.TakeAt(0)) }
+                this.Drivers = take keep
+                this.Launch()
+                return
+            }
+            var one = new List<PackageDriver>(Owns.Values)
+            var d = this.Drivers[this.checking]
+            one.Add(new PackageDriver(d.Package, d.Import, d.Class, d.Project))
+            try {
+                var project = this.Write(one)
+                var out = IO.Path.Combine(IO.Path.GetDirectoryName(project), "agent.fbc")
+                this.check.ForgePath = this.ForgePath
+                if (!this.check.Start("bytecode", [project, "-o", out])) { this.Errors.Add(PackageDriverAgent.CannotMake(d, "forge did not start")) }
+            } catch (Exception e) {
+                this.Errors.Add(PackageDriverAgent.CannotMake(d, e.Message))
+                this.CheckNext()
+            }
+        }
+
+        static string CannotMake(PackageDriver d, string why) { return "The driver " + d.Class + " of " + d.Package + " could not be made: " + why }
+
+        undefined Checked(BuildResult r) {
+            if (this.State != "checking" || this.checking < 0 || this.checking >= this.Drivers.Count) { return }
+            var d = this.Drivers[this.checking]
+            if (r.Succeeded) { this.good.Add(new PackageDriver(d.Package, d.Import, d.Class, d.Project)) }
+            else {
+                var why = r.Error
+                foreach (x in r.Diagnostics) {
+                    if (x.IsError) {
+                        why = x.Message
+                        break
+                    }
+                }
+                this.Errors.Add(PackageDriverAgent.CannotMake(d, why == undefined || why == "" ? "it does not compile" : why))
+            }
+            this.CheckNext()
+        }
+
+        // A line of the agent.
+        undefined Line(string line) {
+            if (line == "ready" && this.State == "building") {
+                this.State = "ready"
+                return
+            }
+            if (line.StartsWith("R\t")) {
+                var a = line.IndexOf("\t", 2)
+                if (a > 2) {
+                    this.replyIds.Add(line.Substring(2, a - 2).ToInt())
+                    this.replies.Add(line.Substring(a + 1))
+                }
+                return
+            }
+            if (line.StartsWith("T\t")) {
+                var f = line.Split("\t")
+                if (f.length >= 4 && f[2] == "0") {
+                    this.receivedIds.Add(f[1])
+                    this.received.Add(f[3])
+                }
+                return
+            }
+            if (line.StartsWith("E\t")) {
+                var f = line.Split("\t")
+                this.Errors.Add("The driver " + (f.length > 1 ? f[1] : "?") + " could not be made: " + (f.length > 2 ? f[2] : ""))
+                return
+            }
+            this.Note(line)
+        }
+
+        undefined Note(string line) {
+            var f = Handler.Live(this.OnMessage)
+            if (f != undefined) { f(line) }
+        }
+
+        /// Builds, starts, reads the agent's lines. true when something happened.
+        public bool Pump() {
+            var busy = this.run.Pump()
+            if (this.check.Pump()) { busy = true }
+            return busy
+        }
+
+        /// Sends a command and waits for its answer (pumping the agent): the payload; throws DeviceConnectionException with the agent's error, or when it
+        /// does not run or answer.
+        public string Request(string verb, string a = undefined, string b = undefined) {
+            if (this.State != "ready") { throw new DeviceConnectionException("The driver agent is not running" + (this.Failure != "" ? ": " + this.Failure : ".")) }
+            this.seq = this.seq + 1
+            var id = this.seq
+            var line = "" + id + "\t" + verb
+            if (a != undefined) { line = line + "\t" + a }
+            if (b != undefined) { line = line + "\t" + b }
+            if (!this.run.WriteLine(line)) { throw new DeviceConnectionException("The driver agent is not running.") }
+            var until = Clock.Ticks() + this.Timeout
+            while (true) {
+                var at = this.replyIds.IndexOf(id)
+                if (at >= 0) {
+                    string reply = this.replies[at]
+                    this.replyIds.RemoveAt(at)
+                    this.replies.RemoveAt(at)
+                    var tab = reply.IndexOf("\t")
+                    var status = tab < 0 ? reply : reply.Substring(0, tab)
+                    var payload = tab < 0 ? "" : reply.Substring(tab + 1)
+                    if (status != "ok") { throw new DeviceConnectionException(payload) }
+                    return payload
+                }
+                if (this.State != "ready") { throw new DeviceConnectionException("The driver agent is not running: " + this.Failure) }
+                if (Clock.Ticks() > until) { throw new DeviceConnectionException("The driver agent did not answer '" + verb + "'.") }
+                if (!this.run.Pump()) { Sleep(1) }
+            }
+            return ""
+        }
+
+        /// The names of the drivers the agent made.
+        public List<string> DriverNames() {
+            var list = new List<string>()
+            try {
+                var p = this.Request("drivers")
+                if (p != "") { foreach (n in p.Split("|")) { list.Add(n) } }
+            } catch (Exception e) { }
+            return list
+        }
+
+        /// The devices of all drivers as the agent describes them (`refresh`: they look again; one list for the drivers that ask within 500 ms).
+        public List<string> Devices(bool fastScan) {
+            var now = Clock.Ticks()
+            if (this.listedAt == 0 || now - this.listedAt > 500 || (this.listedFast && !fastScan)) {
+                this.listed.Clear()
+                try {
+                    var p = this.Request("refresh", fastScan ? "1" : "0")
+                    if (p != "") { foreach (x in p.Split("^")) { this.listed.Add(x) } }
+                } catch (Exception e) { }
+                this.listedAt = Clock.Ticks()
+                this.listedFast = fastScan
+            }
+            var dup = new List<string>()
+            foreach (x in this.listed) { dup.Add(x) }
+            return dup
+        }
+
+        /// The next packet the device received: a byte buffer (empty: none), or an int (the levels of a GPIO port - the newest, the older ones go).
+        public any TakeReceived(string identifier) {
+            var at = this.receivedIds.IndexOf(identifier)
+            if (at < 0) { return new byte[0] }
+            string hex = this.received[at]
+            this.receivedIds.RemoveAt(at)
+            this.received.RemoveAt(at)
+            if (hex.StartsWith("#")) {
+                var next = this.receivedIds.IndexOf(identifier)
+                while (next >= 0 && this.received[next].StartsWith("#")) {
+                    hex = this.received[next]
+                    this.receivedIds.RemoveAt(next)
+                    this.received.RemoveAt(next)
+                    next = this.receivedIds.IndexOf(identifier)
+                }
+                return hex.Substring(1).ToInt()
+            }
+            var data = new byte[hex.Length / 2]
+            var digits = "0123456789abcdef"
+            var low = hex.ToLower()
+            for (var i = 0; i < data.length; i = i + 1) { data[i] = digits.IndexOf(low.Substring(2 * i, 1)) * 16 + digits.IndexOf(low.Substring(2 * i + 1, 1)) }
+            return data
+        }
+
+        /// Forgets what a device received (it was disconnected).
+        public undefined Forget(string identifier) {
+            var i = this.receivedIds.Count - 1
+            while (i >= 0) {
+                if (this.receivedIds[i] == identifier) {
+                    this.receivedIds.RemoveAt(i)
+                    this.received.RemoveAt(i)
+                }
+                i = i - 1
+            }
+        }
+
+        /// Ends the agent (`quit`, then the process) and deletes its folders.
+        public undefined Stop() {
+            if (this.State == "ready") {
+                try { this.run.WriteLine("0\tquit") } catch (Exception e) { }
+            }
+            try { this.run.Kill() } catch (Exception e) { }
+            try { this.check.Kill() } catch (Exception e) { }
+            if (this.State != "idle") { this.State = "ended" }
+            foreach (dir in this.folders) {
+                try { if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) } } catch (Exception e) { }
+            }
+            this.folders.Clear()
+            this.replyIds.Clear()
+            this.replies.Clear()
+            this.receivedIds.Clear()
+            this.received.Clear()
+            this.listed.Clear()
+            this.listedAt = 0
+        }
+
+        // The class DriverAgent of the agent's program: its loop (commands of spark, then the connected devices are read).
+        static undefined Body(List<string> s) {
+            s.Add("extern string __HostCommand()")
+            s.Add("class DriverAgent {")
+            s.Add("    static List<string> listening")
+            s.Add("    static List<string> lastValues")
+            s.Add("")
+            s.Add("    public static string Hex(any data) {")
+            s.Add("        if (data is of int) { return \"#\" + data }")
+            s.Add("        var digits = \"0123456789abcdef\"")
+            s.Add("        var sb = \"\"")
+            s.Add("        for (var i = 0; i < data.length; i = i + 1) {")
+            s.Add("            defined int b = data[i]!int & 255")
+            s.Add("            sb = sb + digits.Substring(b >> 4, 1) + digits.Substring(b & 15, 1)")
+            s.Add("        }")
+            s.Add("        return sb")
+            s.Add("    }")
+            s.Add("")
+            s.Add("    public static byte[] Bytes(string hex) {")
+            s.Add("        var digits = \"0123456789abcdef\"")
+            s.Add("        var n = hex.Length / 2")
+            s.Add("        var data = new byte[n]")
+            s.Add("        var low = hex.ToLower()")
+            s.Add("        for (var i = 0; i < n; i = i + 1) { data[i] = digits.IndexOf(low.Substring(2 * i, 1)) * 16 + digits.IndexOf(low.Substring(2 * i + 1, 1)) }")
+            s.Add("        return data")
+            s.Add("    }")
+            s.Add("")
+            s.Add("    public static string Clean(string text) {")
+            s.Add("        if (text == undefined) { return \"\" }")
+            s.Add("        return text.Replace(\"\\t\", \" \").Replace(\"\\n\", \" \").Replace(\"\\r\", \" \").Replace(\"|\", \"/\").Replace(\"^\", \" \")")
+            s.Add("    }")
+            s.Add("")
+            s.Add("    static string Describe(Device d) {")
+            s.Add("        var c = DriverAgent.listening.IndexOf(d.Identifier()) >= 0 ? \"1\" : \"0\"")
+            s.Add("        var lines = 0")
+            s.Add("        try {")
+            s.Add("            any dd = d")
+            s.Add("            any l = dd.Lines")
+            s.Add("            if (l is of int) { lines = l!int }")
+            s.Add("        } catch (Exception e) { }")
+            s.Add("        var description = \"\"")
+            s.Add("        try { description = d.Description() } catch (Exception e) { }")
+            s.Add("        return d.Identifier() + \"|\" + d.Owner().Name() + \"|\" + d.Name + \"|\" + c + \"|\" + d.Availability() + \"|\" + DriverAgent.Clean(description) + \"|\" + lines")
+            s.Add("    }")
+            s.Add("")
+            s.Add("    static string List() {")
+            s.Add("        var parts = new List<string>()")
+            s.Add("        foreach (driver in DeviceManager.Drivers()) {")
+            s.Add("            foreach (d in driver.Devices()) { parts.Add(DriverAgent.Describe(d!Device)) }")
+            s.Add("        }")
+            s.Add("        return \"^\".Join(parts)")
+            s.Add("    }")
+            s.Add("")
+            s.Add("    static string Do(string verb, List<string> args) {")
+            s.Add("        if (verb == \"list\") { return DriverAgent.List() }")
+            s.Add("        if (verb == \"drivers\") {")
+            s.Add("            var names = new List<string>()")
+            s.Add("            foreach (driver in DeviceManager.Drivers()) { names.Add(driver.Name()!string) }")
+            s.Add("            return \"|\".Join(names)")
+            s.Add("        }")
+            s.Add("        if (verb == \"refresh\") {")
+            s.Add("            foreach (driver in DeviceManager.Drivers()) { driver.Refresh(args[0] == \"1\") }")
+            s.Add("            return DriverAgent.List()")
+            s.Add("        }")
+            s.Add("        var d = DeviceManager.Get(args[0])")
+            s.Add("        var id = d.Identifier()")
+            s.Add("        if (verb == \"connect\") {")
+            s.Add("            if (!d.Connected() && !d.Connect()) { throw new DeviceConnectionException(\"Connection to '\" + id + \"' failed\") }")
+            s.Add("            if (DriverAgent.listening.IndexOf(id) < 0) {")
+            s.Add("                DriverAgent.listening.Add(id)")
+            s.Add("                DriverAgent.lastValues.Add(\"\")")
+            s.Add("            }")
+            s.Add("            return DriverAgent.Describe(d)")
+            s.Add("        }")
+            s.Add("        if (verb == \"disconnect\") {")
+            s.Add("            var at = DriverAgent.listening.IndexOf(id)")
+            s.Add("            if (at >= 0) {")
+            s.Add("                DriverAgent.listening.RemoveAt(at)")
+            s.Add("                DriverAgent.lastValues.RemoveAt(at)")
+            s.Add("            }")
+            s.Add("            d.Disconnect()")
+            s.Add("            return DriverAgent.Describe(d)")
+            s.Add("        }")
+            s.Add("        if (verb == \"test\") { return \"\" + d.TestAvailability() }")
+            s.Add("        if (verb == \"write\") {")
+            s.Add("            if (DriverAgent.listening.IndexOf(id) < 0) { return \"0\" }")
+            s.Add("            any data = DriverAgent.Bytes(args[1])")
+            s.Add("            if (args[1].StartsWith(\"#\")) { data = args[1].Substring(1).ToInt() }")
+            s.Add("            any ok = d.Write(data)")
+            s.Add("            if (ok == false) { return \"0\" }")
+            s.Add("            return \"1\"")
+            s.Add("        }")
+            s.Add("        throw new DeviceArgumentException(\"Unknown command '\" + verb + \"'\")")
+            s.Add("    }")
+            s.Add("")
+            s.Add("    static bool Handle(string command) {")
+            s.Add("        var f = command.Split(\"\\t\")")
+            s.Add("        if (f.length < 2) { return true }")
+            s.Add("        string seq = f[0]")
+            s.Add("        string verb = f[1]")
+            s.Add("        if (verb == \"quit\") {")
+            s.Add("            print(\"R\\t\" + seq + \"\\tok\\t\")")
+            s.Add("            return false")
+            s.Add("        }")
+            s.Add("        var args = new List<string>()")
+            s.Add("        for (var i = 2; i < f.length; i = i + 1) { args.Add(f[i]) }")
+            s.Add("        try { print(\"R\\t\" + seq + \"\\tok\\t\" + DriverAgent.Do(verb, args)) } catch (Exception e) { print(\"R\\t\" + seq + \"\\terr\\t\" + DriverAgent.Clean(e.Message)) }")
+            s.Add("        return true")
+            s.Add("    }")
+            s.Add("")
+            s.Add("    // reads the devices the host connected; true if something came")
+            s.Add("    static bool Poll() {")
+            s.Add("        var any = false")
+            s.Add("        for (var i = 0; i < DriverAgent.listening.Count; i = i + 1) {")
+            s.Add("            try {")
+            s.Add("                var d = DeviceManager.Get(DriverAgent.listening[i])")
+            s.Add("                any got = d.Read()")
+            s.Add("                if (got == undefined) { continue }")
+            s.Add("                if (got is of int) {")
+            s.Add("                    var text = \"#\" + got")
+            s.Add("                    if (DriverAgent.lastValues[i] != text) {")
+            s.Add("                        DriverAgent.lastValues[i] = text")
+            s.Add("                        print(\"T\\t\" + d.Identifier() + \"\\t0\\t\" + text)")
+            s.Add("                    }")
+            s.Add("                } else if (got.length > 0) {")
+            s.Add("                    print(\"T\\t\" + d.Identifier() + \"\\t0\\t\" + DriverAgent.Hex(got))")
+            s.Add("                    any = true")
+            s.Add("                }")
+            s.Add("            } catch (Exception e) { }")
+            s.Add("        }")
+            s.Add("        return any")
+            s.Add("    }")
+            s.Add("")
+            s.Add("    public static undefined Run() {")
+            s.Add("        var l = new List<string>()")
+            s.Add("        l.TakeGlobal()")
+            s.Add("        DriverAgent.listening = l")
+            s.Add("        var v = new List<string>()")
+            s.Add("        v.TakeGlobal()")
+            s.Add("        DriverAgent.lastValues = v")
+            s.Add("        print(\"ready\")")
+            s.Add("        while (true) {")
+            s.Add("            string command = \"\" + __HostCommand()")
+            s.Add("            while (command != \"\") {")
+            s.Add("                if (!DriverAgent.Handle(command)) { return }")
+            s.Add("                command = __HostCommand()")
+            s.Add("            }")
+            s.Add("            if (!DriverAgent.Poll()) { Sleep(5) }")
+            s.Add("        }")
+            s.Add("    }")
+            s.Add("}")
+        }
+    }
+
+    /// A device of the driver agent in spark's DeviceService: its state is the agent's, Connect/Disconnect/Write/TestAvailability are requests to it, Read
+    /// takes what the agent sent of it. It counts as connected when spark connected it (the agent reads only those).
+    class AgentDevice : Device {
+        PackageDriverAgent agent
+        string id = ""
+        bool listening = false
+        defined int availability = 1
+        string description = ""
+        /// the lines of a GPIO port (0: not one, or not known)
+        public defined int Lines = 0
+
+        construct(Driver driver, PackageDriverAgent agent, string name, string identifier) : base(driver, name) {
+            this.agent = agent
+            this.id = identifier
+        }
+
+        public override string Identifier() { return this.id }
+        public override bool Connected() { return this.listening }
+        public override bool Shared() { return true }
+        public override defined int Availability() { return this.availability }
+        public override string Description() { return this.description }
+
+        /// The state the agent described: `id|driver|name|connected|availability|description|lines`.
+        public undefined Update(string text) {
+            var f = text.Split("|")
+            if (f.length < 6) { return }
+            this.listening = f[3] == "1"
+            var a = f[4].ToInt()
+            this.availability = a < 0 ? 0 : (a > 2 ? 2 : a)
+            this.description = f[5]
+            if (f.length > 6) { this.Lines = f[6].ToInt() }
+        }
+
+        public override defined int TestAvailability() {
+            try {
+                var a = this.agent.Request("test", this.id).ToInt()
+                this.availability = a < 0 ? 0 : (a > 2 ? 2 : a)
+            } catch (Exception e) { this.availability = 0 }
+            return this.availability
+        }
+
+        public override bool Connect() {
+            this.Update(this.agent.Request("connect", this.id))
+            return this.listening
+        }
+
+        public override undefined Disconnect() {
+            try { this.Update(this.agent.Request("disconnect", this.id)) } catch (Exception e) { }
+            this.listening = false
+            this.agent.Forget(this.id)
+        }
+
+        public override bool Write(any data) {
+            if (!this.listening || data == undefined) { return false }
+            var hex = data is of int ? "#" + data : PacketLog.Hex(data).Replace(" ", "")
+            return this.agent.Request("write", this.id, hex) == "1"
+        }
+
+        public override any Read() {
+            if (!this.listening) { return new byte[0] }
+            return this.agent.TakeReceived(this.id)
+        }
+    }
+
+    /// A driver of the driver agent in spark's DeviceService (one per driver the agent made): its devices are those the agent lists for it.
+    class AgentDriver : Driver {
+        PackageDriverAgent agent
+
+        construct(PackageDriverAgent agent, string name) : base(name) { this.agent = agent }
+
+        public override undefined Refresh(bool fastScan = true) {
+            foreach (text in this.agent.Devices(fastScan)) {
+                var f = text.Split("|")
+                if (f.length < 6 || f[1] != this.Name()) { continue }
+                any known = this.Find(f[2])
+                if (known != undefined) {
+                    known.Update(text)
+                    continue
+                }
+                var made = new AgentDevice(this, this.agent, f[2], f[0])
+                made.Update(text)
+                this.Add(made)
+            }
+        }
+    }
+}
