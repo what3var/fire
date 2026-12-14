@@ -138,13 +138,6 @@ namespace Spark.Services {
         public bool IsRunning { get { return this.running } }
         /// Whether the server answered `initialize` (the capabilities are known).
         public bool IsReady { get { return this.ready } }
-        /// The process id of forge serve while it runs (undefined otherwise).
-        public int ProcessId {
-            get {
-                if (this.child == undefined || !this.running) { return undefined }
-                try { return this.child.Id } catch (ProcessException e) { return undefined }
-            }
-        }
         /// What the server said it can do (`initialize`): diagnostics, completion, hover, signature, definition, references, symbols, folding, inactive, ...
         List<string> Capabilities { get { return this.capabilities } }
         /// Whether the server can do `name` (a capability).
