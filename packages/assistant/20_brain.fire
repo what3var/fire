@@ -78,6 +78,10 @@ namespace Assistant {
         // A change that waits for the user's "Allow" (undefined: none); the question line takes a commit message next (the menu's Commit).
         Assistant.PendingAction Pending = undefined
         bool WantsCommitMessage = false
+        // A character spark chose (Tools > Assistant: the MCP event "settings"); the view takes it in its next cycle ("" none).
+        public string WantedCharacter = ""
+        // the file of the model that answers ("" none loaded)
+        string modelPath = ""
 
         construct(string characterId = "") {
             this.Settings = Assistant.Settings.Load()
@@ -329,6 +333,25 @@ namespace Assistant {
 
         // ---- the model ----
 
+        // The model `id` from now on (spark's Tools > Assistant > Model; "" the one that fits): kept in the settings and loaded at once when it is there
+        // and another one answers now - while the assistant downloads, thinks or answers, at its next start.
+        public undefined UseModel(string id) {
+            if (id == this.Settings.Model) { return }
+            this.Settings.Model = id
+            this.Settings.Save()
+            Assistant.Probe.Trace("model " + id)
+            if (Assistant.Probe.FakeModel()) { return }
+            if (this.Phase == Assistant.Phase.Downloading || this.Phase == Assistant.Phase.Thinking || this.Phase == Assistant.Phase.Answering || this.Phase == Assistant.Phase.Loading) { return }
+            string path = AI.Models.Pick(id)
+            if (path == "" || path == this.modelPath) { return }
+            if (this.agent != undefined) {
+                this.KeepSession()
+                this.agent.Close()
+                this.agent = undefined
+            }
+            this.Load(path)
+        }
+
         undefined Load(string path) {
             this.Phase = Assistant.Phase.Loading
             try {
@@ -341,6 +364,7 @@ namespace Assistant {
                 this.ReplaySession()
                 // (the instructions and tools are read now, before the first question)
                 this.agent.Prepare()
+                this.modelPath = path
                 this.Phase = Assistant.Phase.Idle
                 if (this.pendingQuestion != "") {
                     string q = this.pendingQuestion
@@ -937,6 +961,14 @@ namespace Assistant {
                 return false
             }
             if (ev == "closing") { return true }
+            // Tools > Assistant in a spark: another character or model (spark wrote them into assistant.json as well)
+            if (ev == "settings") {
+                any c = data.Get("character")
+                if (c != undefined && c != "" && c != this.Character.Id) { this.WantedCharacter = "" + c }
+                any m = data.Get("model")
+                if (m != undefined) { this.UseModel("" + m) }
+                return false
+            }
             // (the events of another spark than the current one are not the user's concern now)
             if (id != this.SparkId) { return false }
             if (ev == "build") {

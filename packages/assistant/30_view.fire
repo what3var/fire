@@ -421,6 +421,12 @@ namespace Assistant {
             if (this.picked >= 0) { this.TakePicked() }
             if (this.pickedSession != "") { this.TakeSession() }
             if (this.pickedMenu != "") { this.TakeMenu() }
+            // another character that spark chose (Tools > Assistant, the MCP event "settings")
+            if (this.Brain.WantedCharacter != "") {
+                string wanted = this.Brain.WantedCharacter
+                this.Brain.WantedCharacter = ""
+                this.SetCharacter(wanted)
+            }
             // the menu closed
             if (this.menuOpen && this.UIRoot.Popups.Count == 0) {
                 this.menuOpen = false
@@ -718,6 +724,7 @@ namespace Assistant {
         undefined SetCharacter(string id) {
             if (id == this.Brain.Character.Id) { return }
             Assistant.Character next = Assistant.Character.Find(id)
+            Assistant.Probe.Trace("character " + next.Id)
             this.Brain.Character = next
             this.PaintIcon()
             this.Brain.Settings.Character = next.Id
