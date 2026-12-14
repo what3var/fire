@@ -103,6 +103,10 @@ namespace SparkPackets {
         public SparkPackets.PacketLog Log
         public List<SparkPackets.Packet> Rows
         public defined int Filter = 0
+        // a live trace of the Devices panel (spark's Devices.fire puts the packets into the document): Record and Clear are shown; Recording is what
+        // Record says
+        public bool Live = false
+        public bool Recording = true
 
         construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
             this.Rows = new List<SparkPackets.Packet>()
@@ -123,12 +127,42 @@ namespace SparkPackets {
             this.tools.AddSelector("packets.filter", SparkPackets.PacketView.T("tool.filter"),
                 SparkPackets.PacketView.T("filter.all") + "|" + SparkPackets.PacketView.T("filter.h2d") + "|" + SparkPackets.PacketView.T("filter.d2h"), 0, func (int i) on this => { this.SetFilter(i) })
             this.tools.AddCommand("packets.copy", SparkPackets.PacketView.T("tool.copy"), "Copy", SparkPackets.PacketView.T("tool.copy.tip"), func () on this => { this.CopyText() })
+            var record = this.tools.AddCommand("packets.record", SparkPackets.PacketView.T("tool.record"), "Breakpoint", SparkPackets.PacketView.T("tool.record.tip"), func () on this => { this.RecordToggled() })
+            record.Checkable = true
+            record.IsChecked = true
+            record.IconColor = 0xC42B1C
+            record.ShowText = true
+            record.Visible = false
+            var clear = this.tools.AddCommand("packets.clear", SparkPackets.PacketView.T("tool.clear"), "Delete", SparkPackets.PacketView.T("tool.clear.tip"), func () on this => { this.Clear() })
+            clear.Visible = false
             this.Read(doc.Text())
         }
 
         static string T(string key) { return I18n.Text("spark.packets", key) }
 
         public override UI.Element View() { return this.view }
+
+        // A live trace (true): Record and Clear are shown.
+        public undefined SetLive(bool live) {
+            this.Live = live
+            this.tools.SetVisible("packets.record", live)
+            this.tools.SetVisible("packets.clear", live)
+        }
+
+        undefined RecordToggled() {
+            var item = this.tools.Find("packets.record")
+            this.Recording = item == undefined || item.IsChecked
+            this.tools.Changed()
+        }
+
+        // Clear: the packets leave the document (the header stays).
+        public undefined Clear() {
+            var doc = this.Document
+            if (doc == undefined) { return }
+            doc.SetText("# fire-packetlog 1\n")
+            doc.MarkChanged()
+            this.Read(doc.Text())
+        }
 
         public undefined Read(string text) {
             replace this.Log = SparkPackets.PacketLog.Parse(text)

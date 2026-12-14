@@ -183,6 +183,12 @@ namespace SparkApp {
             this.firstSteps = 0
             this.Run.ForgePath = this.bench.Services.ForgePath
             this.Run.Engine = engine == 1 ? "native" : "vm"
+            // (a program in the VM reaches the devices of spark through the device host; a native one opens them itself)
+            this.Run.Variables.Remove("FIRE_DEVICE_HOST")
+            if (engine != 1) {
+                var host = this.bench.Services.DeviceHostValue()
+                if (host != "") { this.Run.Variables["FIRE_DEVICE_HOST"] = host }
+            }
             this.Run.BuildArguments.Clear()
             foreach (a in buildArguments) { this.Run.BuildArguments.Add(a) }
             this.SendAllBreakpoints()

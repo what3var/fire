@@ -211,16 +211,16 @@
         <MenuItem Name="menuScopeFile" Header="{I18n spark:menu.test.scopeFile}" ToolTip="{I18n spark:menu.test.scopeFile.tip}" Checkable="true" OnClick="TestScopeFile"/>
       </Menu>
       <Menu Name="menuDevices" Header="{I18n spark:menu.devices}">
-        <MenuItem Header="{I18n spark:menu.devices.search}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.devices.connect}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.devices.disconnect}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.devices.search}" ToolTip="{I18n spark:menu.devices.search.tip}" Icon="{Expr SparkApp.Icons.Find()}" OnClick="DevicesSearch"/>
+        <MenuItem Name="menuDevicesConnect" Header="{I18n spark:menu.devices.connect}" ToolTip="{I18n spark:menu.devices.connect.tip}" OnClick="DevicesConnect"/>
+        <MenuItem Name="menuDevicesDisconnect" Header="{I18n spark:menu.devices.disconnect}" ToolTip="{I18n spark:menu.devices.disconnect.tip}" OnClick="DevicesDisconnect"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.devices.setDefault}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.devices.clearDefault}" OnClick="NotYet"/>
+        <MenuItem Name="menuDevicesSetDefault" Header="{I18n spark:menu.devices.setDefault}" ToolTip="{I18n spark:menu.devices.setDefault.tip}" OnClick="DevicesSetDefault"/>
+        <MenuItem Name="menuDevicesClearDefault" Header="{I18n spark:menu.devices.clearDefault}" ToolTip="{I18n spark:menu.devices.clearDefault.tip}" OnClick="DevicesClearDefault"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.devices.trace}" OnClick="NotYet"/>
+        <MenuItem Name="menuDevicesTrace" Header="{I18n spark:menu.devices.trace}" ToolTip="{I18n spark:menu.devices.trace.tip}" OnClick="DevicesTrace"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.devices.loopback}" Checkable="true" OnClick="NotYet"/>
+        <MenuItem Name="menuDevicesLoopback" Header="{I18n spark:menu.devices.loopback}" ToolTip="{I18n spark:menu.devices.loopback.tip}" Checkable="true" OnClick="DevicesLoopback"/>
       </Menu>
       <Menu Name="menuTools" Header="{I18n spark:menu.tools}">
         <MenuItem Header="{I18n spark:menu.tools.packages}" ToolTip="{I18n spark:menu.tools.packages.tip}" Icon="{Expr SparkApp.Icons.Package()}" OnClick="PackageManager"/>
@@ -356,8 +356,9 @@
           <DrawingCanvas Name="memoryGraph" Width="-1" Height="70" OnPaint="PaintMemory"/>
         </StackPanel>
       </dock:ToolWindow>
+      <!-- the Devices panel (Devices.fire): the devices of spark's device service; its page is made in the code (the list draws its rows itself) -->
       <dock:ToolWindow Name="panelDevices" Title="{I18n spark:panel.devices}" Side="Right" Group="right">
-        <Label Text="{I18n spark:panel.devices.none}" Margin="10" Color="#A094A8"/>
+        <DockPanel Name="devicesPage"/>
       </dock:ToolWindow>
       <dock:ToolWindow Name="panelProperties" Title="{I18n spark:panel.properties}" Side="Right" Group="properties">
         <DockPanel>

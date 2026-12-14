@@ -11,7 +11,11 @@
   "tool": {
     "filter": "Richtung",
     "copy": "Kopieren",
-    "copy.tip": "Die gezeigten Pakete als Text kopieren"
+    "copy.tip": "Die gezeigten Pakete als Text kopieren",
+    "record": "Aufzeichnen",
+    "record.tip": "Aufzeichnung ein oder aus (eine Live-Aufzeichnung des Geräte-Fensters)",
+    "clear": "Leeren",
+    "clear.tip": "Entfernt alle Pakete aus der Aufzeichnung"
   },
   "filter": {
     "all": "Alle Pakete",

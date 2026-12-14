@@ -11,7 +11,11 @@
   "tool": {
     "filter": "Direction",
     "copy": "Copier",
-    "copy.tip": "Copier les paquets affichés en texte"
+    "copy.tip": "Copier les paquets affichés en texte",
+    "record": "Enregistrer",
+    "record.tip": "Enregistrement activé ou désactivé (une trace en direct du panneau Appareils)",
+    "clear": "Effacer",
+    "clear.tip": "Retire tous les paquets de l’enregistrement"
   },
   "filter": {
     "all": "Tous les paquets",

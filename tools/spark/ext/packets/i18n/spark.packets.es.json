@@ -11,7 +11,11 @@
   "tool": {
     "filter": "Dirección",
     "copy": "Copiar",
-    "copy.tip": "Copiar los paquetes mostrados como texto"
+    "copy.tip": "Copiar los paquetes mostrados como texto",
+    "record": "Grabar",
+    "record.tip": "Grabación activada o desactivada (una traza en vivo del panel Dispositivos)",
+    "clear": "Vaciar",
+    "clear.tip": "Quita todos los paquetes de la grabación"
   },
   "filter": {
     "all": "Todos los paquetes",

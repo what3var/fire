@@ -11,7 +11,11 @@
   "tool": {
     "filter": "Direction",
     "copy": "Copy",
-    "copy.tip": "Copy the shown packets as text"
+    "copy.tip": "Copy the shown packets as text",
+    "record": "Record",
+    "record.tip": "Recording on or off (a live trace of the Devices panel)",
+    "clear": "Clear",
+    "clear.tip": "Removes all packets from the recording"
   },
   "filter": {
     "all": "All packets",

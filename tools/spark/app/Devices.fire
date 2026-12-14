@@ -1,0 +1,1003 @@
+#import "ui"
+#import "ui.docking"
+#import "spark.api"
+#import "spark.services"
+#import "spark.packets"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // One row of the Devices panel: a driver (a heading), a device, the second line of a simulated device (its state), or the hint that there are none.
+    // The rows are a picture of the device service at the time they were made (the panel makes them anew when its Version changed).
+    class DeviceRow {
+        // "driver", "device", "state" or "none"
+        public string Kind = "device"
+        public string Identifier = ""
+        // the driver's title, the device's name, the message of a state row
+        public string Text = ""
+        public string Description = ""
+        // "connected", "available", "unchecked", "unavailable"
+        public string State = ""
+        public bool IsDefault = false
+        // a state row: there was a message (Text), it was sent (else received), its length
+        public bool HasMessage = false
+        public bool Sent = false
+        public defined int Length = 0
+        // a state row of a GPIO port: its pins and their levels (-1: not read yet)
+        public bool Gpio = false
+        public List<int> Pins
+        public defined int Levels = -1
+
+        construct(string kind = "device", string identifier = "", string text = "") {
+            this.Kind = kind
+            this.Identifier = identifier
+            this.Text = text
+            this.Pins = new List<int>()
+        }
+    }
+
+    // The list of the Devices panel (src/fire.Editor/Panels/DevicesPanelControl): the drivers as headings, their devices with a round mark of their state
+    // (green connected, the accent colour available, red unavailable, an empty ring unchecked), the name, the description, the state and a star for the
+    // default device. A simulated device (the loopback device, a `...sim` device) has a second line with its state: "No Messages", its last message (the
+    // text when every byte is printable, else the bytes in hex; cut with an ellipsis at the edge) or - a GPIO port - the levels of its pins as narrow
+    // upright bars (filled 1, outlined 0), with the number of a pin before the first, before every pin that does not follow the one before and before
+    // every 8th. The second line belongs to its device: a click on it chooses the device.
+    class DeviceView : UI.ListBox {
+        public List<DeviceRow> Entries
+        // the row that was chosen before (the keys move over the second lines)
+        public defined int LastIndex = -1
+
+        construct() : base(0, 0, -1, -1) {
+            this.Entries = new List<DeviceRow>(Owns.Values)
+        }
+
+        public override defined int RowHeight(UI.Root root) { return UI.M.Max(base.RowHeight(root), 24) }
+
+        // The rows: `rows` belong to the list from now on.
+        public undefined SetEntries(List<DeviceRow> rows) {
+            var texts = new List()
+            foreach (r in rows) { texts.Add(r.Text) }
+            this.Entries = new List<DeviceRow>(Owns.Values)
+            foreach (r in rows) { this.Entries.Add(take r) }
+            this.SetItems(texts)
+        }
+
+        // The row of the device `identifier` (-1: none).
+        public defined int IndexOf(string identifier) {
+            for (var i = 0; i < this.Entries.Count; i = i + 1) {
+                if (this.Entries[i].Kind == "device" && this.Entries[i].Identifier == identifier) { return i }
+            }
+            return -1
+        }
+
+        // The colour of the mark of a state.
+        static defined int StateColor(string state, defined int accent) {
+            if (state == "connected") { return 0x4CC04C }
+            if (state == "available") { return accent }
+            if (state == "unavailable") { return 0xD9534F }
+            return -1
+        }
+
+        // `text` cut to `width` pixels with an ellipsis at the end.
+        public string Fit(UI.Root root, string text, defined int width) {
+            if (width <= 0) { return "" }
+            if (this.TextWidth(root, text) <= width) { return text }
+            var dots = "…"
+            var one = UI.M.Max(1, this.TextWidth(root, "0"))
+            var n = UI.M.Min(text.Length, width / one + 2)
+            while (n > 0 && this.TextWidth(root, text.Substring(0, n) + dots) > width) { n = n - 1 }
+            return text.Substring(0, n) + dots
+        }
+
+        public override undefined DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
+            if (index < 0 || index >= this.Entries.Count) { return }
+            var row = this.Entries[index]
+            var theme = root.Theme
+            var ty = y + (h - this.TextHeight(root)) / 2
+            var accent = UI.Theme.RgbOf(UI.Theme.ColorOf(theme.Accent, 0x0078D7))
+            if (row.Kind == "driver") {
+                this.DrawString(root, x + 6, ty, row.Text, textColor)
+                root.Renderer.DrawLine(x + 4, y + h - 2, x + w - 4, y + h - 2, theme.Border)
+                return
+            }
+            if (row.Kind == "none") {
+                this.DrawString(root, x + 8, ty, this.Fit(root, row.Text, w - 12), theme.TextDisabled)
+                return
+            }
+            if (row.Kind == "state") {
+                this.DrawState(root, index, row, x, y, w, h, ty, accent)
+                return
+            }
+            // a device: the mark of its state, the name, the description, the state, the star of the default device
+            var size = 10
+            var mx = x + 18
+            var my = y + (h - size) / 2
+            var color = DeviceView.StateColor(row.State, accent)
+            if (color >= 0) { root.Box(mx, my, size, size, new SolidBrush(UI.Theme.Mix(color, color, 0.0)), undefined, size / 2) }
+            else { root.Box(mx, my, size, size, undefined, new Pen(UI.Theme.Mix(UI.Theme.RgbOf(UI.Theme.ColorOf(theme.TextDisabled, 0x808080)), 0, 0.0), 1), size / 2) }
+            var tx = mx + size + 8
+            var right = x + w - 6
+            var star = row.IsDefault ? "★" : ""
+            var starW = star == "" ? 0 : this.TextWidth(root, star) + 6
+            var state = I18n.Text("spark", "devices.state." + row.State)
+            var stateW = this.TextWidth(root, state)
+            var name = this.Fit(root, row.Text, right - tx - starW - stateW - 10)
+            this.DrawString(root, tx, ty, name, textColor)
+            var at = tx + this.TextWidth(root, name) + 8
+            if (row.Description != "" && at < right - stateW - starW - 20) {
+                var d = this.Fit(root, row.Description, right - stateW - starW - 10 - at)
+                this.DrawString(root, at, ty, d, theme.TextDisabled)
+                at = at + this.TextWidth(root, d) + 8
+            }
+            this.DrawString(root, at, ty, state, theme.TextDisabled)
+            at = at + stateW + 6
+            if (star != "") { this.DrawString(root, at, ty, star, new SolidBrush(UI.Theme.Mix(0xE0B030, 0xE0B030, 0.0))) }
+        }
+
+        // The second line of a simulated device (it is drawn chosen when its device is).
+        undefined DrawState(UI.Root root, defined int index, DeviceRow row, defined int x, defined int y, defined int w, defined int h, defined int ty, defined int accent) {
+            var theme = root.Theme
+            Brush text = theme.TextDisabled
+            var chosen = index > 0 && this.SelectedIndex == index - 1
+            if (chosen) {
+                root.Box(x + 2, y, w - 4, h, theme.Selection, undefined, UI.M.Min(theme.Radius, 3))
+                text = theme.SelectionText
+                // (the bars of the pins in the colour of the chosen text: the accent would vanish in the selection)
+                accent = UI.Theme.RgbOf(UI.Theme.ColorOf(theme.SelectionText, 0xFFFFFF))
+            }
+            var left = x + 36
+            var right = x + w - 6
+            if (row.Gpio) {
+                this.DrawPins(root, row, left, right, y, h, ty, accent, text)
+                return
+            }
+            if (!row.HasMessage) {
+                this.DrawString(root, left, ty, this.Fit(root, I18n.Text("spark", "devices.noMessages"), right - left), text)
+                return
+            }
+            // (the marks of the terminal: >> sent, << received)
+            var arrow = row.Sent ? ">> " : "<< "
+            this.DrawString(root, left, ty, this.Fit(root, arrow + row.Text, right - left), text)
+        }
+
+        // The levels of the pins of a GPIO port: a narrow bar per pin, the number of the pin before the first, before a pin that does not follow the one
+        // before and before every 8th; what does not fit ends with an ellipsis.
+        undefined DrawPins(UI.Root root, DeviceRow row, defined int left, defined int right, defined int y, defined int h, defined int ty, defined int accent, Brush text) {
+            var theme = root.Theme
+            var bw = 5
+            var bh = UI.M.Min(12, h - 8)
+            var by = y + (h - bh) / 2
+            var fill = new SolidBrush(UI.Theme.Mix(accent, accent, 0.0))
+            var dim = UI.Theme.RgbOf(UI.Theme.ColorOf(theme.TextDisabled, 0x808080))
+            var line = new Pen(UI.Theme.Mix(dim, dim, 0.0), 1)
+            var dotsW = this.TextWidth(root, "…") + 2
+            var bx = left
+            var run = 0
+            var pins = row.Pins
+            for (var k = 0; k < pins.Count; k = k + 1) {
+                var pin = pins[k]
+                var label = k == 0 || pin != pins[k - 1] + 1 || run == 8
+                var room = right - (k < pins.Count - 1 ? dotsW : 0)
+                if (label) {
+                    run = 0
+                    if (k > 0) { bx = bx + 5 }
+                    var number = "" + pin
+                    var nw = this.TextWidth(root, number)
+                    if (bx + nw + 3 + bw > room) {
+                        this.DrawString(root, bx, ty, "…", text)
+                        return
+                    }
+                    this.DrawString(root, bx, ty, number, text)
+                    bx = bx + nw + 3
+                }
+                if (bx + bw > room) {
+                    this.DrawString(root, bx, ty, "…", text)
+                    return
+                }
+                var high = row.Levels >= 0 && pin >= 0 && pin < 63 && ((row.Levels >> pin) & 1) == 1
+                if (high) { root.Box(bx, by, bw, bh, fill, undefined, 0) }
+                else { root.Box(bx, by, bw, bh, undefined, line, 0) }
+                bx = bx + bw + 2
+                run = run + 1
+            }
+        }
+
+        // The tooltip of a row: a device says its identifier and state (and that it is the default one), the second line its whole message or the levels of
+        // all its pins.
+        public string TipOf(defined int index) {
+            if (index < 0 || index >= this.Entries.Count) { return "" }
+            var row = this.Entries[index]
+            if (row.Kind == "device") {
+                var tip = I18n.Format("spark", "devices.tip.device", "id", row.Identifier, "state", I18n.Text("spark", "devices.state." + row.State))
+                if (row.Description != "") { tip = tip + "\n" + row.Description }
+                if (row.IsDefault) { tip = tip + "\n" + I18n.Text("spark", "devices.tip.default") }
+                return tip
+            }
+            if (row.Kind != "state") { return "" }
+            if (row.Gpio) {
+                var parts = new List<string>()
+                foreach (pin in row.Pins) {
+                    var level = row.Levels < 0 ? "?" : ((pin >= 0 && pin < 63 && ((row.Levels >> pin) & 1) == 1) ? "1" : "0")
+                    parts.Add(pin + "=" + level)
+                }
+                return I18n.Format("spark", "devices.tip.pins", "list", ", ".Join(parts))
+            }
+            if (!row.HasMessage) { return I18n.Text("spark", "devices.tip.noMessages") }
+            return I18n.Format("spark", row.Sent ? "devices.tip.sent" : "devices.tip.received", "n", row.Length, "text", row.Text)
+        }
+
+        public override undefined Hover(UI.Root root, defined int px, defined int py) {
+            base.Hover(root, px, py)
+            this.ToolTip = this.TipOf(this.RowAt(root, px, py))
+        }
+
+        // A right click chooses the device its menu is about (on its second line too).
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            if (button == 2 && !this.OverBar(px, py)) {
+                var at = this.RowAt(root, px, py)
+                if (at >= 0) { this.Select(at) }
+                return
+            }
+            base.MouseDown(root, button, px, py)
+        }
+    }
+
+    // The terminal of a device (src/fire.Editor/Dialogs/DeviceTerminalWindow.cs): a tool window that floats over spark - the state of the device and a
+    // button to connect it, what came and went as text (ASCII) or as a hex dump (with or without what was sent, following the end or not), and a line
+    // to send text (`\r \n \t \xNN` work; a line ending is added) or bytes in hex. One per device; closing it hides it (it opens again empty).
+    class DeviceTerminal {
+        DevicesWindow owner
+        public string Identifier = ""
+        public UI.Docking.ToolWindow Window
+        public Spark.Services.TerminalLog Log
+        public UI.Label StateLabel
+        public UI.Button ConnectButton
+        public UI.ComboBox Display
+        public UI.CheckBox ShowSent
+        public UI.CheckBox Follow
+        public UI.TextArea Output
+        public UI.TextBox Input
+        public UI.ComboBox SendMode
+        public UI.ComboBox Ending
+        public UI.Button SendButton
+        defined int subscription = 0
+        bool dirty = false
+        defined int renderedAt = 0
+        defined int seenVersion = -1
+        // the text of the terminal's own lines (a problem): kept until the log is shown anew
+        string notes = ""
+        public bool IsOpen = false
+
+        construct(DevicesWindow owner, string identifier) {
+            this.owner = owner
+            this.Identifier = identifier
+            this.Log = new Spark.Services.TerminalLog()
+        }
+
+        static string T(string key) { return I18n.Text("spark", "devices.terminal." + key) }
+
+        // Makes the window (once) and lets it float over spark; one that is open comes to the front.
+        public undefined Open(UI.Docking.DockManager dock) {
+            if (this.Window == undefined) { this.Make() }
+            if (this.IsOpen && !this.Window.IsHidden) {
+                this.Window.Activate()
+                return
+            }
+            this.Log.Clear()
+            this.notes = ""
+            this.Output.SetText("")
+            this.Subscribe()
+            this.IsOpen = true
+            if (this.Window.Manager == undefined) { dock.AddFloating(this.Window, 120, 90, 620, 380) }
+            else { this.Window.Show() }
+            this.UpdateState()
+            var root = this.Input.Host
+            if (root != undefined) { root.SetFocus(this.Input) }
+        }
+
+        undefined Subscribe() {
+            if (this.subscription != 0) { return }
+            this.subscription = this.owner.Service.Subscribe(func (Spark.Services.PacketRecord p) on this => { this.Packet(p) })
+        }
+
+        undefined Unsubscribe() {
+            if (this.subscription == 0) { return }
+            this.owner.Service.Unsubscribe(this.subscription)
+            this.subscription = 0
+        }
+
+        undefined Make() {
+            var page = new UI.DockPanel(0, 0, -1, -1)
+            var top = new UI.StackPanel(0, 0, -1, 30, true, 6, 0)
+            top.Dock = UI.Dock.Top
+            top.Margin = new UI.Thickness(6, 4, 6, 4)
+            this.StateLabel = new UI.Label("")
+            this.StateLabel.VerticalAlign = UI.VAlign.Center
+            top.Add(this.StateLabel)
+            this.ConnectButton = new UI.Button(DeviceTerminal.T("connect"), 0, 0, 100, 26)
+            this.ConnectButton.ToolTip = DeviceTerminal.T("connect.tip")
+            this.ConnectButton.OnClick = func () on this => { this.ToggleConnection() }
+            top.Add(this.ConnectButton)
+            var display = new UI.Label(DeviceTerminal.T("display"))
+            display.VerticalAlign = UI.VAlign.Center
+            display.Margin = new UI.Thickness(10, 0, 0, 0)
+            top.Add(display)
+            this.Display = new UI.ComboBox(0, 0, 80, 26)
+            this.Display.Add(DeviceTerminal.T("ascii"))
+            this.Display.Add(DeviceTerminal.T("hex"))
+            this.Display.SelectedIndex = 0
+            this.Display.ToolTip = DeviceTerminal.T("display.tip")
+            this.Display.OnSelect = func () on this => { this.Changed() }
+            top.Add(this.Display)
+            this.ShowSent = new UI.CheckBox(DeviceTerminal.T("showSent"), 0, 0, true)
+            this.ShowSent.VerticalAlign = UI.VAlign.Center
+            this.ShowSent.ToolTip = DeviceTerminal.T("showSent.tip")
+            this.ShowSent.OnChange = func () on this => { this.Changed() }
+            top.Add(this.ShowSent)
+            this.Follow = new UI.CheckBox(DeviceTerminal.T("follow"), 0, 0, true)
+            this.Follow.VerticalAlign = UI.VAlign.Center
+            this.Follow.ToolTip = DeviceTerminal.T("follow.tip")
+            top.Add(this.Follow)
+            var clear = new UI.Button(DeviceTerminal.T("clear"), 0, 0, 70, 26)
+            clear.ToolTip = DeviceTerminal.T("clear.tip")
+            clear.OnClick = func () on this => { this.Clear() }
+            top.Add(clear)
+            page.Add(top)
+            var bottom = new UI.DockPanel(0, 0, -1, 30)
+            bottom.Dock = UI.Dock.Bottom
+            bottom.Margin = new UI.Thickness(6, 4, 6, 4)
+            this.SendButton = new UI.Button(DeviceTerminal.T("send"), 0, 0, 70, 26)
+            this.SendButton.Dock = UI.Dock.Right
+            this.SendButton.ToolTip = DeviceTerminal.T("send.tip")
+            this.SendButton.OnClick = func () on this => { this.Send() }
+            bottom.Add(this.SendButton)
+            this.Ending = new UI.ComboBox(0, 0, 130, 26)
+            this.Ending.Dock = UI.Dock.Right
+            this.Ending.Add(DeviceTerminal.T("ending.none"))
+            this.Ending.Add("LF")
+            this.Ending.Add("CR")
+            this.Ending.Add("CR+LF")
+            this.Ending.SelectedIndex = 1
+            this.Ending.ToolTip = DeviceTerminal.T("ending.tip")
+            bottom.Add(this.Ending)
+            this.SendMode = new UI.ComboBox(0, 0, 80, 26)
+            this.SendMode.Dock = UI.Dock.Right
+            this.SendMode.Add(DeviceTerminal.T("ascii"))
+            this.SendMode.Add(DeviceTerminal.T("hex"))
+            this.SendMode.SelectedIndex = 0
+            this.SendMode.ToolTip = DeviceTerminal.T("mode.tip")
+            this.SendMode.OnSelect = func () on this => { this.ModeChanged() }
+            bottom.Add(this.SendMode)
+            this.Input = new UI.TextBox("", 0, 0, -1, 26)
+            this.Input.Font = TextEditor.CodeFont()
+            this.Input.Hint = DeviceTerminal.T("input.text")
+            this.Input.OnEnter = func () on this => { this.Send() }
+            bottom.Add(this.Input)
+            page.Add(bottom)
+            this.Output = new UI.TextArea("", 0, 0, -1, -1)
+            this.Output.ReadOnly = true
+            this.Output.Font = TextEditor.CodeFont()
+            page.Add(this.Output)
+            this.Window = new UI.Docking.ToolWindow(I18n.Format("spark", "devices.terminal.title", "id", this.Identifier), page)
+            this.Window.OnClose = func () on this => { this.Closed() }
+        }
+
+        undefined ModeChanged() {
+            this.Input.Hint = this.SendMode.SelectedIndex == 1 ? DeviceTerminal.T("input.hex") : DeviceTerminal.T("input.text")
+            this.Ending.Enabled = this.SendMode.SelectedIndex != 1
+            this.Input.Invalidate()
+        }
+
+        // The window was closed: the terminal stops listening (it opens again empty).
+        undefined Closed() {
+            this.IsOpen = false
+            this.Unsubscribe()
+        }
+
+        // Spark ends: the terminal stops listening.
+        public undefined Shutdown() { this.Unsubscribe() }
+
+        undefined Packet(Spark.Services.PacketRecord p) {
+            if (p.Device != this.Identifier) { return }
+            this.Log.Add(p.Sent, p.Data, p.Ticks)
+            this.dirty = true
+        }
+
+        undefined Changed() { this.dirty = true }
+
+        public undefined Clear() {
+            this.Log.Clear()
+            this.notes = ""
+            this.Output.SetText("")
+        }
+
+        // From the cycle of spark: the text anew (at most every 60 ms), the state when the devices changed.
+        public undefined Poll() {
+            if (!this.IsOpen) { return }
+            if (this.Window.IsHidden) {
+                this.Closed()
+                return
+            }
+            if (this.owner.Service.Version != this.seenVersion) { this.UpdateState() }
+            if (!this.dirty) { return }
+            var now = Spark.Services.Clock.Ticks()
+            if (now - this.renderedAt < 60) { return }
+            this.Render()
+        }
+
+        // The log as the window shows it now (what Output shows).
+        public string Text() { return this.Log.Render(this.Display.SelectedIndex == 1, this.ShowSent.IsChecked) + this.notes }
+
+        public undefined Render() {
+            this.dirty = false
+            this.renderedAt = Spark.Services.Clock.Ticks()
+            var text = this.Text()
+            var shown = this.Output.Text
+            if (text.StartsWith(shown) && shown != "" && this.Follow.IsChecked) {
+                this.Output.AppendText(text.Substring(shown.Length))
+                return
+            }
+            this.Output.SetText(text)
+            if (this.Follow.IsChecked) { this.Output.AppendText("") }
+        }
+
+        public undefined UpdateState() {
+            var s = this.owner.Service.Find(this.Identifier)
+            this.seenVersion = this.owner.Service.Version
+            if (this.StateLabel == undefined) { return }
+            var connected = s != undefined && s.Connected
+            this.StateLabel.Text = s == undefined ? DeviceTerminal.T("notFound") : (connected ? DeviceTerminal.T("connected") : DeviceTerminal.T("disconnected"))
+            this.StateLabel.Foreground = new SolidBrush(UI.Theme.FromRgb(connected ? 0x4CC04C : 0x999999))
+            this.ConnectButton.Text = connected ? DeviceTerminal.T("disconnect") : DeviceTerminal.T("connect")
+            this.ConnectButton.Enabled = s != undefined
+            this.Window.Invalidate()
+        }
+
+        public undefined ToggleConnection() {
+            var service = this.owner.Service
+            var s = service.Find(this.Identifier)
+            if (s == undefined) { return }
+            if (s.Connected) { service.Disconnect(this.Identifier) }
+            else {
+                var why = service.Connect(this.Identifier)
+                if (why != "") { this.Note("! " + why) }
+            }
+            this.UpdateState()
+            this.owner.Changed()
+        }
+
+        // Sends the line of the input (connects first when needed); false when nothing was sent (the reason is in the terminal).
+        public bool Send() {
+            var service = this.owner.Service
+            var s = service.Find(this.Identifier)
+            if (s == undefined) { return false }
+            var data = this.Bytes(this.Input.Text)
+            if (data == undefined) { return false }
+            if (data.length == 0) { return false }
+            if (!s.Connected) {
+                var why = service.Connect(this.Identifier)
+                if (why != "") {
+                    this.Note("! " + why)
+                    return false
+                }
+                this.UpdateState()
+            }
+            if (!service.Write(s, data)) {
+                this.Note(DeviceTerminal.T("notSent"))
+                return false
+            }
+            this.Input.Text = ""
+            this.owner.Changed()
+            return true
+        }
+
+        // The bytes of the input: hex, or the text with its line ending (undefined: it is no hex - the terminal says why).
+        byte[] Bytes(string text) {
+            if (this.SendMode.SelectedIndex == 1) {
+                var parsed = Spark.Services.TerminalLog.ParseHex(text)
+                if (parsed == undefined) { this.Note("! " + Spark.Services.TerminalLog.Problem) }
+                return parsed
+            }
+            var i = this.Ending.SelectedIndex
+            var ending = i == 1 ? "\n" : (i == 2 ? "\r" : (i == 3 ? "\r\n" : ""))
+            return Spark.Services.TerminalLog.TextToBytes(text, ending)
+        }
+
+        // A line of the terminal itself (a problem) - not part of the traffic.
+        undefined Note(string text) {
+            this.notes = this.notes + text + "\n"
+            this.Render()
+        }
+    }
+
+    // A live packet trace (src/fire.Editor MainWindow.OpenTrace + PacketTraceControl.Attach): a document "Packets <device>.fplog" without a file in the
+    // packet viewer (spark.packets) that grows with every packet of the device while Record is on; saved, it is a .fplog like any other.
+    class LiveTrace {
+        DevicesWindow owner
+        public string Identifier = ""
+        public OpenDocument Shown
+        List<string> pending
+        defined int subscription = 0
+        defined int flushedAt = 0
+        public bool Ended = false
+        // the packets written into the document so far
+        public defined int Written = 0
+
+        construct(DevicesWindow owner, string identifier, OpenDocument shown) {
+            this.owner = owner
+            this.Identifier = identifier
+            this.Shown = shown
+            this.pending = new List<string>()
+            this.subscription = owner.Service.Subscribe(func (Spark.Services.PacketRecord p) on this => { this.Packet(p) })
+            if (shown.Editor is of SparkPackets.PacketView) {
+                SparkPackets.PacketView v = shown.Editor!SparkPackets.PacketView
+                v.SetLive(true)
+            }
+        }
+
+        // The title of the trace of a device (what a file name cannot have becomes "_").
+        public static string TitleOf(string identifier) {
+            var name = identifier
+            foreach (c in [":", "/", "\\", "*", "?", "\"", "<", ">", "|"]) { name = name.Replace(c, "_") }
+            return I18n.Format("spark", "devices.trace.title", "id", name) + Spark.Services.PacketLog.Extension()
+        }
+
+        bool Recording() {
+            if (this.Shown.Editor is of SparkPackets.PacketView) {
+                SparkPackets.PacketView v = this.Shown.Editor!SparkPackets.PacketView
+                return v.Recording
+            }
+            return true
+        }
+
+        undefined Packet(Spark.Services.PacketRecord p) {
+            if (this.Ended || p.Device != this.Identifier || !this.Recording()) { return }
+            this.pending.Add(Spark.Services.PacketLog.Line(p))
+        }
+
+        // From the cycle of spark: the packets that came go into the document (at most every 150 ms; DocumentClosed ends the trace).
+        public undefined Poll(Workbench bench) {
+            if (this.Ended) { return }
+            if (this.pending.Count == 0) { return }
+            var now = Spark.Services.Clock.Ticks()
+            if (now - this.flushedAt < 150) { return }
+            this.Flush()
+        }
+
+        public undefined Flush() {
+            if (this.pending.Count == 0) { return }
+            this.flushedAt = Spark.Services.Clock.Ticks()
+            var doc = this.Shown.Doc
+            var text = doc.Text()
+            if (text != "" && !text.EndsWith("\n")) { text = text + "\n" }
+            text = text + "\n".Join(this.pending) + "\n"
+            this.Written = this.Written + this.pending.Count
+            this.pending.Clear()
+            doc.SetText(text)
+            doc.SetDirty(true)
+            this.Shown.Editor.Reload(doc)
+        }
+
+        public undefined End() {
+            if (this.Ended) { return }
+            this.Ended = true
+            this.owner.Service.Unsubscribe(this.subscription)
+            this.subscription = 0
+        }
+    }
+
+    // The Devices panel and the Devices menu (ROADMAP_IDE F5, docs/tools/spark.md "Devices"; src/fire.Editor DevicesPanelControl and MainWindow): the
+    // devices of the device service of spark (Services.Devices: the serial ports of the machine, the simulated loopback device when it is shown), searched,
+    // connected, disconnected, checked; the default device (Device.Default of the programs spark runs - saved with the settings of spark, as the C# spark
+    // kept it for the user, not per solution); the packet trace of a device as a document and its terminal. The strip is data (Tools); the list is drawn
+    // anew when the service changed, at most every 200 ms (a device that sends all the time does not redraw the panel every cycle).
+    class DevicesWindow {
+        Workbench bench
+        public UI.DockPanel Page
+        public DeviceView View
+        public Spark.Toolbar Tools
+        public UI.Docking.ToolStrip Strip
+        // the identifier of the chosen device ("" none)
+        public string Selected = ""
+        public List<DeviceTerminal> Terminals
+        public List<LiveTrace> Traces
+        defined int shownVersion = -1
+        defined int filledAt = 0
+        // how often the list was made anew (the tests)
+        public defined int Fills = 0
+        // the list is made anew at most every so many ms
+        public defined int FillEvery = 200
+        bool syncing = false
+        UI.MenuItem menuConnect
+        UI.MenuItem menuDisconnect
+        UI.MenuItem menuTest
+        UI.MenuItem menuSetDefault
+        UI.MenuItem menuClearDefault
+        UI.MenuItem menuTrace
+        UI.MenuItem menuTerminal
+
+        construct(Workbench bench) {
+            this.bench = bench
+            this.Terminals = new List<DeviceTerminal>(Owns.Values)
+            this.Traces = new List<LiveTrace>(Owns.Values)
+            var service = this.Service
+            service.Restore(bench.Settings.Get("devices", "default", ""), bench.Settings.Get("devices", "loopback", false) == true)
+            service.OnSettings = func () on this => { this.SaveSettings() }
+            // (the devices the drivers know now, without opening one: Search checks them)
+            service.Refresh(true)
+        }
+
+        public Spark.Services.DeviceService Service { get { return this.bench.Services.Devices } }
+
+        static string T(string key) { return I18n.Text("spark", "devices." + key) }
+
+        // The default device and the loopback device go into spark's settings.
+        undefined SaveSettings() {
+            var service = this.Service
+            this.bench.Settings.Set("devices", "default", service.DefaultIdentifier)
+            this.bench.Settings.Set("devices", "loopback", service.Loopback)
+            try { this.bench.Settings.Save() } catch (Exception e) { this.bench.Status(e.Message) }
+        }
+
+        public undefined Make(UI.DockPanel page) {
+            this.Page = page
+            this.View = new DeviceView()
+            this.View.OnSelect = func () on this => { this.Chosen() }
+            this.View.OnActivate = func () on this => { this.Trace() }
+            this.MakeMenu()
+            page.Add(this.View)
+            this.Tools = this.MakeTools()
+            this.Fill()
+        }
+
+        undefined MakeMenu() {
+            var holder = new UI.MenuItem("")
+            this.menuConnect = new UI.MenuItem(DevicesWindow.T("connect"), func () on this => { this.Connect() })
+            holder.Add(this.menuConnect)
+            this.menuDisconnect = new UI.MenuItem(DevicesWindow.T("disconnect"), func () on this => { this.Disconnect() })
+            holder.Add(this.menuDisconnect)
+            this.menuTest = new UI.MenuItem(DevicesWindow.T("test"), func () on this => { this.Test() })
+            holder.Add(this.menuTest)
+            holder.Add(UI.MenuItem.Separator())
+            this.menuSetDefault = new UI.MenuItem(DevicesWindow.T("setDefault"), func () on this => { this.SetDefault() })
+            holder.Add(this.menuSetDefault)
+            this.menuClearDefault = new UI.MenuItem(DevicesWindow.T("clearDefault"), func () on this => { this.ClearDefault() })
+            holder.Add(this.menuClearDefault)
+            holder.Add(UI.MenuItem.Separator())
+            this.menuTrace = new UI.MenuItem(DevicesWindow.T("trace"), func () on this => { this.Trace() })
+            holder.Add(this.menuTrace)
+            this.menuTerminal = new UI.MenuItem(DevicesWindow.T("terminal"), func () on this => { this.Terminal() })
+            holder.Add(this.menuTerminal)
+            this.View.SetContextMenu(holder)
+        }
+
+        Spark.Toolbar MakeTools() {
+            var bar = new Spark.Toolbar()
+            bar.AddCommand("devices.search", DevicesWindow.T("search"), "Find", DevicesWindow.T("search.tip"), func () on this => { this.Search() })
+            bar.AddSeparator()
+            bar.AddCommand("devices.connect", DevicesWindow.T("connect"), "Circuit", DevicesWindow.T("connect.tip"), func () on this => { this.Connect() })
+            bar.AddCommand("devices.disconnect", DevicesWindow.T("disconnect"), "Cancel", DevicesWindow.T("disconnect.tip"), func () on this => { this.Disconnect() })
+            bar.AddCommand("devices.test", DevicesWindow.T("test"), "Check", DevicesWindow.T("test.tip"), func () on this => { this.Test() })
+            bar.AddSeparator()
+            bar.AddCommand("devices.trace", DevicesWindow.T("trace"), "Summary", DevicesWindow.T("trace.tip"), func () on this => { this.Trace() })
+            bar.AddCommand("devices.terminal", DevicesWindow.T("terminal"), "Console", DevicesWindow.T("terminal.tip"), func () on this => { this.Terminal() })
+            bar.AddSeparator()
+            bar.AddSelector("devices.default", DevicesWindow.T("default.tip"), [DevicesWindow.T("default.none")], 0, func (int i) on this => { this.DefaultChosen(i) })
+            foreach (t in bar.Items) { t.ShowText = false }
+            return bar
+        }
+
+        // ---- showing ----
+
+        // From the cycle of spark: the list anew when the service changed (at most every FillEvery ms), the terminals and the traces.
+        public undefined Poll() {
+            var service = this.Service
+            if (service.Version != this.shownVersion) {
+                var now = Spark.Services.Clock.Ticks()
+                if (now - this.filledAt >= this.FillEvery) { this.Fill() }
+            }
+            foreach (t in this.Terminals) { t.Poll() }
+            var i = this.Traces.Count - 1
+            while (i >= 0) {
+                this.Traces[i].Poll(this.bench)
+                if (this.Traces[i].Ended) { this.Traces.RemoveAt(i) }
+                i = i - 1
+            }
+        }
+
+        // Something changed that the list shows: it is made anew in the next cycles.
+        public undefined Changed() { this.shownVersion = -1 }
+
+        // The title of a driver.
+        public static string DriverTitle(string driver) {
+            var key = "devices.driver." + driver
+            var text = I18n.Text("spark", key)
+            if (text == key || text == "") { return driver }
+            return text
+        }
+
+        // The rows: the drivers in their order, their devices in the order they were found, a second line for a simulated device.
+        List<DeviceRow> BuildRows() {
+            var service = this.Service
+            var rows = new List<DeviceRow>()
+            foreach (driver in service.DriverNames()) {
+                var headed = false
+                foreach (s in service.Slots) {
+                    if (s.DriverName != driver) { continue }
+                    if (!headed) {
+                        rows.Add(new DeviceRow("driver", "", DevicesWindow.DriverTitle(driver)))
+                        headed = true
+                    }
+                    var row = new DeviceRow("device", s.Identifier, s.Name)
+                    try { row.Description = s.Device.Description() } catch (Exception e) { }
+                    if (row.Description == undefined) { row.Description = "" }
+                    row.State = service.StateOf(s)
+                    row.IsDefault = s.Identifier == service.DefaultIdentifier
+                    rows.Add(take row)
+                    if (s.Simulated) {
+                        var state = new DeviceRow("state", s.Identifier, "")
+                        state.Gpio = s.Gpio
+                        if (s.Gpio) {
+                            state.Pins = s.Pins()
+                            state.Levels = s.Levels
+                        } else if (s.HasMessage) {
+                            state.HasMessage = true
+                            state.Sent = s.LastSent
+                            state.Length = s.Last.length
+                            state.Text = s.LastText()
+                        }
+                        rows.Add(take state)
+                    }
+                }
+            }
+            if (rows.Count == 0) { rows.Add(new DeviceRow("none", "", DevicesWindow.T("empty"))) }
+            return rows
+        }
+
+        public undefined Fill() {
+            var service = this.Service
+            this.shownVersion = service.Version
+            this.filledAt = Spark.Services.Clock.Ticks()
+            this.Fills = this.Fills + 1
+            this.syncing = true
+            var rows = this.BuildRows()
+            this.View.SetEntries(rows)
+            var at = this.Selected == "" ? -1 : this.View.IndexOf(this.Selected)
+            if (at < 0) { this.Selected = "" }
+            this.View.Select(at)
+            this.View.LastIndex = at
+            this.syncing = false
+            this.SyncTools()
+            this.View.Invalidate()
+        }
+
+        // The chosen device (undefined: none).
+        public Spark.Services.DeviceSlot SelectedSlot() {
+            if (this.Selected == "") { return undefined }
+            return this.Service.Find(this.Selected)
+        }
+
+        // Chooses the device `identifier` in the list (false: it is not there).
+        public bool Select(string identifier) {
+            if (this.shownVersion != this.Service.Version) { this.Fill() }
+            var at = this.View.IndexOf(identifier)
+            if (at < 0) { return false }
+            this.View.Select(at)
+            return true
+        }
+
+        // The user chose a row: the second line of a device chooses the device (the keys go past it).
+        undefined Chosen() {
+            if (this.syncing) { return }
+            var i = this.View.SelectedIndex
+            var entries = this.View.Entries
+            if (i >= 0 && i < entries.Count && entries[i].Kind == "state") {
+                var to = i - 1
+                if (this.View.LastIndex == i - 1 && i + 1 < entries.Count) { to = i + 1 }
+                this.View.LastIndex = to
+                this.View.Select(to)
+                return
+            }
+            this.View.LastIndex = i
+            if (i >= 0 && i < entries.Count && entries[i].Kind == "device") { this.Selected = entries[i].Identifier }
+            else { this.Selected = "" }
+            this.SyncTools()
+        }
+
+        // What the strip, the context menu and the Devices menu may do now.
+        public undefined SyncTools() {
+            var service = this.Service
+            var s = this.SelectedSlot()
+            var connected = s != undefined && s.Connected
+            this.Tools.SetEnabled("devices.connect", s != undefined && !connected)
+            this.Tools.SetEnabled("devices.disconnect", connected)
+            this.Tools.SetEnabled("devices.test", s != undefined)
+            this.Tools.SetEnabled("devices.trace", s != undefined)
+            this.Tools.SetEnabled("devices.terminal", s != undefined)
+            // the default device: "(none)", the devices, and the chosen one when it is not found (any more)
+            var names = new List<string>()
+            names.Add(DevicesWindow.T("default.none"))
+            foreach (slot in service.Slots) { names.Add(slot.Identifier) }
+            var current = service.DefaultIdentifier
+            if (current != "" && names.IndexOf(current) < 0) { names.Add(current) }
+            var index = current == "" ? 0 : names.IndexOf(current)
+            var sel = this.Tools.Find("devices.default")
+            if (sel != undefined) {
+                var changed = false
+                if ("|".Join(sel.Choices) != "|".Join(names)) {
+                    sel.Choices = take names
+                    changed = true
+                }
+                if (sel.Selected != index) {
+                    sel.Selected = index
+                    changed = true
+                }
+                if (changed) { this.Tools.Changed() }
+            }
+            if (this.menuConnect != undefined) {
+                this.menuConnect.Enabled = s != undefined && !connected
+                this.menuDisconnect.Enabled = connected
+                this.menuTest.Enabled = s != undefined
+                this.menuSetDefault.Enabled = s != undefined && s.Identifier != current
+                this.menuClearDefault.Enabled = current != ""
+                this.menuTrace.Enabled = s != undefined
+                this.menuTerminal.Enabled = s != undefined
+            }
+            var w = this.bench
+            w.menuDevicesConnect.Enabled = s != undefined && !connected
+            w.menuDevicesDisconnect.Enabled = connected
+            w.menuDevicesSetDefault.Enabled = s != undefined && s.Identifier != current
+            w.menuDevicesClearDefault.Enabled = current != ""
+            w.menuDevicesTrace.Enabled = s != undefined
+            w.menuDevicesLoopback.IsChecked = service.Loopback
+        }
+
+        // ---- the commands ----
+
+        // The chosen device, or a word in the status bar (and the panel in front) when there is none.
+        Spark.Services.DeviceSlot Need() {
+            var s = this.SelectedSlot()
+            if (s == undefined) {
+                this.bench.Status(DevicesWindow.T("status.choose"))
+                this.Reveal()
+            }
+            return s
+        }
+
+        // Search for Devices: every driver looks again and every device is checked whether it can be opened (a serial port is opened for a moment).
+        public undefined Search() {
+            this.bench.Status(DevicesWindow.T("status.searching"))
+            try {
+                this.Service.Refresh(false)
+                this.bench.Status(I18n.Format("spark", "devices.status.found", "n", this.Service.Count))
+            } catch (Exception e) { this.bench.Status(I18n.Format("spark", "devices.status.searchFailed", "reason", e.Message)) }
+            this.Fill()
+        }
+
+        public undefined Connect() {
+            var s = this.Need()
+            if (s == undefined) { return }
+            var why = this.Service.Connect(s.Identifier)
+            if (why == "") { this.bench.Status(I18n.Format("spark", "devices.status.connected", "id", s.Identifier)) }
+            else { this.bench.Status(I18n.Format("spark", "devices.status.connectFailed", "id", s.Identifier, "reason", why)) }
+            this.Fill()
+        }
+
+        public undefined Disconnect() {
+            var s = this.Need()
+            if (s == undefined) { return }
+            this.Service.Disconnect(s.Identifier)
+            this.bench.Status(I18n.Format("spark", "devices.status.disconnected", "id", s.Identifier))
+            this.Fill()
+        }
+
+        // Check Availability: the device is opened for a moment.
+        public undefined Test() {
+            var s = this.Need()
+            if (s == undefined) { return }
+            var a = this.Service.Test(s.Identifier)
+            this.bench.Status(I18n.Format("spark", a == 2 ? "devices.status.available" : "devices.status.unavailable", "id", s.Identifier))
+            this.Fill()
+        }
+
+        public undefined SetDefault() {
+            var s = this.Need()
+            if (s == undefined) { return }
+            this.Service.DefaultIdentifier = s.Identifier
+            this.bench.Status(I18n.Format("spark", "devices.status.default", "id", s.Identifier))
+            this.Fill()
+        }
+
+        public undefined ClearDefault() {
+            this.Service.DefaultIdentifier = ""
+            this.bench.Status(DevicesWindow.T("status.noDefault"))
+            this.Fill()
+        }
+
+        // The selector of the default device.
+        undefined DefaultChosen(defined int i) {
+            var sel = this.Tools.Find("devices.default")
+            if (sel == undefined || i < 0 || i >= sel.Choices.Count) { return }
+            if (i == 0) { this.ClearDefault() }
+            else {
+                var id = sel.Choices[i]
+                this.Service.DefaultIdentifier = id
+                this.bench.Status(I18n.Format("spark", "devices.status.default", "id", id))
+                this.Fill()
+            }
+        }
+
+        // Shows or removes the simulated loopback device (Devices > Show Simulated Loopback Device).
+        public undefined SetLoopback(bool shown) {
+            this.Service.Loopback = shown
+            this.bench.Status(DevicesWindow.T(shown ? "status.loopbackOn" : "status.loopbackOff"))
+            if (shown && this.Selected == "") { this.Selected = "loopback:echo" }
+            this.Fill()
+        }
+
+        // The packet trace of the chosen device: a document that grows with its packets (one that is open already comes to the front).
+        public LiveTrace Trace() {
+            var s = this.Need()
+            if (s == undefined) { return undefined }
+            return this.TraceOf(s.Identifier)
+        }
+
+        public LiveTrace TraceOf(string identifier) {
+            foreach (t in this.Traces) {
+                if (t.Identifier == identifier && !t.Ended) {
+                    this.bench.dock.Documents().Activate(t.Shown.Tab)
+                    return t
+                }
+            }
+            var doc = new Document("", LiveTrace.TitleOf(identifier), Spark.DocumentKind.Text)
+            doc.SetText(Spark.Services.PacketLog.Header() + "\n")
+            doc.SaveExtension = Spark.Services.PacketLog.Extension()
+            var shown = this.bench.ShowDocument(take doc)
+            if (shown == undefined) { return undefined }
+            this.Traces.Add(new LiveTrace(this, identifier, shown))
+            this.bench.Status(I18n.Format("spark", "devices.status.traceStarted", "id", identifier))
+            return this.Traces[this.Traces.Count - 1]
+        }
+
+        // A document closes (Workbench.DocumentClosed): the trace that writes into it ends.
+        public undefined DocumentClosed(OpenDocument d) {
+            var i = this.Traces.Count - 1
+            while (i >= 0) {
+                if (this.Traces[i].Shown == d) {
+                    this.Traces[i].End()
+                    this.Traces.RemoveAt(i)
+                }
+                i = i - 1
+            }
+        }
+
+        // The terminal of the chosen device.
+        public DeviceTerminal Terminal() {
+            var s = this.Need()
+            if (s == undefined) { return undefined }
+            return this.TerminalOf(s.Identifier)
+        }
+
+        public DeviceTerminal TerminalOf(string identifier) {
+            DeviceTerminal found = undefined
+            foreach (t in this.Terminals) {
+                if (t.Identifier == identifier) { found = t }
+            }
+            if (found == undefined) {
+                this.Terminals.Add(new DeviceTerminal(this, identifier))
+                found = this.Terminals[this.Terminals.Count - 1]
+            }
+            found.Open(this.bench.dock)
+            return found
+        }
+
+        // The panel in front.
+        public undefined Reveal() { this.bench.ShowDevices() }
+
+        // Spark ends: the terminals and traces stop listening, every device is disconnected.
+        public undefined Shutdown() {
+            foreach (t in this.Terminals) { t.Shutdown() }
+            foreach (t in this.Traces) { t.End() }
+        }
+    }
+}

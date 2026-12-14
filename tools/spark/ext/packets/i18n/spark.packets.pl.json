@@ -11,7 +11,11 @@
   "tool": {
     "filter": "Kierunek",
     "copy": "Kopiuj",
-    "copy.tip": "Skopiuj widoczne pakiety jako tekst"
+    "copy.tip": "Skopiuj widoczne pakiety jako tekst",
+    "record": "Nagrywaj",
+    "record.tip": "Nagrywanie włączone lub wyłączone (śledzenie na żywo z panelu Urządzenia)",
+    "clear": "Wyczyść",
+    "clear.tip": "Usuwa wszystkie pakiety z nagrania"
   },
   "filter": {
     "all": "Wszystkie pakiety",

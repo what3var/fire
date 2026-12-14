@@ -118,6 +118,9 @@ namespace SparkApp {
         defined int todoToolsShown = -1
         // the Git panel (Git.fire): the state of the working tree, commit, branches; its strip is data (GitWindow.Tools)
         public GitWindow GitWindow
+        // the Devices panel and menu (Devices.fire): the devices of Services.Devices, their terminals and packet traces; its strip is data (Devices.Tools)
+        public DevicesWindow Devices
+        defined int devicesToolsShown = -1
         public TestExplorer TestExplorer
         defined int gitToolsShown = -1
         // the language of a diff (the changes of a file, Git.fire)
@@ -250,6 +253,8 @@ namespace SparkApp {
             this.Todo.Make(this.todoPage)
             this.GitWindow = new GitWindow(this)
             this.GitWindow.Make(this.gitPage)
+            this.Devices = new DevicesWindow(this)
+            this.Devices.Make(this.devicesPage)
             this.SyncPanelTools()
             this.references.ItemsSource = this.ReferenceRows
             this.testTools = this.Runner.MakeTestTools()
@@ -643,6 +648,7 @@ namespace SparkApp {
             this.Debugger.Poll()
             this.Todo.Poll()
             if (this.GitWindow != undefined) { this.GitWindow.Poll() }
+            if (this.Devices != undefined) { this.Devices.Poll() }
             if (this.cycle % 120 == 0) { this.SaveLayoutIfChanged() }
             while (this.posted.Count > 0) {
                 lambda work = this.posted.TakeAt(0)
@@ -840,6 +846,9 @@ namespace SparkApp {
             doc.ReadOnly = true
             return this.Show(take doc)
         }
+
+        // A document without a file in its editor (a live packet trace, Devices.fire): it belongs to spark from now on.
+        public OpenDocument ShowDocument(Document doc) { return this.Show(take doc) }
 
         // A new document without a file ("Untitled 1"), a script or Markdown.
         public OpenDocument NewDocument(string extension) {
@@ -1169,6 +1178,8 @@ namespace SparkApp {
                 var d = this.Open[i]
                 if (d.Tab == tab) {
                     if (this.Active == d) { this.Active = undefined }
+                    // (a live packet trace of the Devices panel ends with its document)
+                    if (this.Devices != undefined) { this.Devices.DocumentClosed(d) }
                     // (bound to the document: a captured tab would be a copy, and the editor was never told)
                     this.Guard(d, func () on d => { this.Editor.Dispose() })
                     d.Doc.Unwatch(d.Watch)
@@ -1830,6 +1841,11 @@ namespace SparkApp {
             if (tt.Version != this.todoToolsShown) {
                 this.Todo.Strip = this.PanelStrip(this.todoPage, this.Todo.Strip, tt, "todo")
                 this.todoToolsShown = tt.Version
+            }
+            var dt = this.Devices.Tools
+            if (dt.Version != this.devicesToolsShown) {
+                this.Devices.Strip = this.PanelStrip(this.devicesPage, this.Devices.Strip, dt, "devices")
+                this.devicesToolsShown = dt.Version
             }
             var gt = this.GitWindow.Tools
             if (gt.Version != this.gitToolsShown) {
@@ -2864,6 +2880,12 @@ namespace SparkApp {
                 if (x.Description.About != "") { text = text + "\n" + x.Description.About }
             }
             if (this.extensionInfo.Text != text) { this.extensionInfo.Text = text }
+        }
+
+        // The Devices panel in front.
+        public undefined ShowDevices() {
+            this.ShowPanel(this.panelDevices)
+            this.menuViewDevices.IsChecked = true
         }
 
         // The Todo window in front, with the list of the project that is current now.
