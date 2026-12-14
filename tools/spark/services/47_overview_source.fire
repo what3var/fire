@@ -18,10 +18,13 @@ namespace Spark.Services {
     /// <summary>What is in a container (or on the overview) besides its text: `Own` the own lines, `Blocks` the lines of each element in it, `Defs` the lines between containers.</summary>
     class OvParts {
         public List<string> Own
+        // the line of the document each line of `Own` is (from 0)
+        public List<int> OwnLines
         public List<List<string>> Blocks
         public List<string> Defs
         construct() {
             this.Own = new List<string>()
+            this.OwnLines = new List<int>()
             this.Blocks = new List<List<string>>(Owns.Values)
             this.Defs = new List<string>()
         }
@@ -411,15 +414,76 @@ namespace Spark.Services {
                 }
                 var isLine = false
                 foreach (l in doc.Lines) { if (l.Line == i) { isLine = true } }
-                if (isLine) { parts.Defs.Add(lines[i]) } else { parts.Own.Add(lines[i]) }
+                if (isLine) { parts.Defs.Add(lines[i]) } else {
+                    parts.Own.Add(lines[i])
+                    parts.OwnLines.Add(i)
+                }
                 i = i + 1
             }
-            OverviewSource.TrimBlank(parts.Own)
+            // (the blank lines at the start and the end go; the line numbers go with them)
+            while (parts.Own.Count > 0 && parts.Own[0].Trim().Length == 0) {
+                parts.Own.RemoveAt(0)
+                parts.OwnLines.RemoveAt(0)
+            }
+            while (parts.Own.Count > 0 && parts.Own[parts.Own.Count - 1].Trim().Length == 0) {
+                parts.Own.RemoveAt(parts.Own.Count - 1)
+                parts.OwnLines.RemoveAt(parts.OwnLines.Count - 1)
+            }
             // where elements were taken out, their empty lines stay: one empty line is enough (Markdown does not tell them apart)
             for (var k = parts.Own.Count - 1; k > 0; k = k - 1) {
-                if (parts.Own[k].Trim().Length == 0 && parts.Own[k - 1].Trim().Length == 0) { parts.Own.RemoveAt(k) }
+                if (parts.Own[k].Trim().Length == 0 && parts.Own[k - 1].Trim().Length == 0) {
+                    parts.Own.RemoveAt(k)
+                    parts.OwnLines.RemoveAt(k)
+                }
             }
             return parts
+        }
+
+        /// The line of the document (from 0) that is the line `index` of the own text of a container (undefined: of the overview), as OwnText gives it; -1: none.
+        public static int OwnLine(List<string> lines, OverviewDocument doc, OvContainer container, int index) {
+            var parts = OverviewSource.Split(lines, doc, container)
+            if (index < 0 || index >= parts.OwnLines.Count) { return -1 }
+            return parts.OwnLines[index]
+        }
+
+        /// The mark of the task a line of Markdown is (" ", "/", "#", "x" or "X" - "- [/] text", "  1. [x] text", "> - [ ] text"); undefined: it is no task.
+        public static string TaskMarkOf(string line) {
+            var at = OverviewSource.TaskMarkAt(line)
+            return at < 0 ? undefined : line.Substring(at, 1)
+        }
+
+        /// The line of a task with another mark (" ", "/", "#", "x"); the line as it was when it is no task. Only the character between the brackets changes.
+        public static string SetTaskMark(string line, string mark) {
+            var at = OverviewSource.TaskMarkAt(line)
+            if (at < 0 || mark.Length != 1) { return line }
+            return line.Substring(0, at) + mark + line.Substring(at + 1)
+        }
+
+        // Where the mark of a task stands in a line (the character after "["), -1: the line is no task: the quote marks, the indentation, a bullet (- * +) or
+        // a number with . or ), a space, then "[m]" and a space or the end.
+        static int TaskMarkAt(string line) {
+            var i = 0
+            var n = line.Length
+            while (i < n && (line.Substring(i, 1) == " " || line.Substring(i, 1) == "\t" || line.Substring(i, 1) == ">")) { i = i + 1 }
+            if (i >= n) { return -1 }
+            var c = line.Substring(i, 1)
+            if (c == "-" || c == "*" || c == "+") { i = i + 1 }
+            else {
+                var digits = 0
+                while (i < n && digits < 9 && "0123456789".IndexOf(line.Substring(i, 1)) >= 0) {
+                    i = i + 1
+                    digits = digits + 1
+                }
+                if (digits == 0 || i >= n || (line.Substring(i, 1) != "." && line.Substring(i, 1) != ")")) { return -1 }
+                i = i + 1
+            }
+            if (i >= n || line.Substring(i, 1) != " ") { return -1 }
+            while (i < n && line.Substring(i, 1) == " ") { i = i + 1 }
+            if (i + 3 > n) { return -1 }
+            if (line.Substring(i, 1) != "[" || line.Substring(i + 2, 1) != "]") { return -1 }
+            if (" /#xX".IndexOf(line.Substring(i + 1, 1)) < 0) { return -1 }
+            if (i + 3 < n && line.Substring(i + 3, 1) != " " && line.Substring(i + 3, 1) != "\t") { return -1 }
+            return i + 1
         }
 
         static undefined TrimBlank(List<string> list) {
