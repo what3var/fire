@@ -222,7 +222,7 @@ namespace Http {
                 var cls = "f-mi"
                 if (!item.Enabled) { cls = "f-mi f-dis" }
                 var check = ""
-                if (item.Checkable && item.IsChecked) { check = "<span class=\"f-chk\">&#10003;</span>" }
+                if ((item.Checkable || item.Radio) && item.IsChecked) { check = "<span class=\"f-chk\">" + (item.Radio ? "&#9679;" : "&#10003;") + "</span>" }
                 var key = ""
                 if (item.Shortcut != "") { key = "<span class=\"f-key\">" + Http.PageHtml.Escape(item.Shortcut) + "</span>" }
                 var sub = ""

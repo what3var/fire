@@ -1,0 +1,125 @@
+// MenuItem.Radio (a choice of one) and MenuItem.OnOpen (a submenu filled when it opens). `forge test packages/ui/ui.fireproj`
+#import "testing"
+
+class RadioHits {
+    public List<string> List
+    // (the rows of a menu are a field of their owner while it is open)
+    public List<UI.MenuItem> Rows
+    public defined int Opened = 0
+    construct() {
+        this.List = new List<string>(Owns.Values)
+        this.Rows = new List<UI.MenuItem>(Owns.Values)
+    }
+    public undefined Add(string what) { this.List.Add(what) }
+}
+
+class MenuRadioTests {
+    static UI.MenuItem Radio(RadioHits hits, string name, bool on) {
+        var row = new UI.MenuItem(name, func () on hits => { this.Add(taking name) })
+        row.Radio = true
+        row.IsChecked = on
+        return row
+    }
+
+    [Test "a radio row: a click checks it and unchecks the other radio rows between the same separators; a checked row stays checked"]
+    undefined RadioRows() {
+        var hits = new RadioHits()
+        var rows = hits.Rows
+        var a = MenuRadioTests.Radio(hits, "a", true)
+        var b = MenuRadioTests.Radio(hits, "b", false)
+        rows.Add(a)
+        rows.Add(b)
+        rows.Add(UI.MenuItem.Separator())
+        var c = MenuRadioTests.Radio(hits, "c", true)
+        rows.Add(c)
+        Testing.Assert.IsTrue(a.HasSubmenu() == false)
+        var root = Shots.Root(300, 200)
+        var menu = root.ShowMenu(rows, 10, 10)
+        root.Draw()
+        root.Dispatch([24, UI.Keys.Down, 0, UI.KeyMods.None, false])
+        root.Dispatch([24, UI.Keys.Down, 0, UI.KeyMods.None, false])
+        Testing.Assert.AreEqual(1, menu.Hot)
+        root.Dispatch([24, UI.Keys.Enter, 0, UI.KeyMods.None, false])
+        Testing.Assert.AreEqual(0, root.Popups.Count)
+        Testing.Assert.AreEqual("b", hits.List[0])
+        Testing.Assert.IsTrue(b.IsChecked)
+        Testing.Assert.IsFalse(a.IsChecked)
+        Testing.Assert.IsTrue(c.IsChecked, "(another group: after the separator)")
+        // the checked row chosen again stays checked (no toggle)
+        b.Activate()
+        Testing.Assert.IsTrue(b.IsChecked)
+        Testing.Assert.AreEqual(2, hits.List.Count)
+        // the helper does what a click does
+        UI.MenuItem.CheckRadio(rows, a)
+        Testing.Assert.IsTrue(a.IsChecked)
+        Testing.Assert.IsFalse(b.IsChecked)
+        Testing.Assert.IsTrue(c.IsChecked)
+    }
+
+    [Test "OnOpen fills a submenu right before it opens (every time); a row with OnOpen and no rows after it opens nothing"]
+    undefined FilledWhenOpened() {
+        var hits = new RadioHits()
+        var rows = hits.Rows
+        var more = new UI.MenuItem("More")
+        more.OnOpen = func () on hits => {
+            this.Opened = this.Opened + 1
+            var m = this.Rows[0]
+            m.Items.Clear()
+            for (var i = 0; i < this.Opened; i = i + 1) { m.Add(new UI.MenuItem("row " + i)) }
+        }
+        rows.Add(more)
+        var empty = new UI.MenuItem("Empty")
+        empty.OnOpen = func () on hits => { this.Opened = this.Opened + 100 }
+        rows.Add(empty)
+        Testing.Assert.IsTrue(more.HasSubmenu(), "(a row with OnOpen is a submenu while it has no rows yet)")
+        var root = Shots.Root(300, 240)
+        var menu = root.ShowMenu(rows, 10, 10)
+        menu.Keyboard = true
+        root.Draw()
+        root.Dispatch([24, UI.Keys.Down, 0, UI.KeyMods.None, false])
+        root.Dispatch([24, UI.Keys.Right, 0, UI.KeyMods.None, false])
+        Testing.Assert.AreEqual(1, hits.Opened)
+        Testing.Assert.IsTrue(menu.Sub != undefined)
+        Testing.Assert.AreEqual(1, menu.Sub.Entries.Count)
+        root.Dispatch([24, UI.Keys.Left, 0, UI.KeyMods.None, false])
+        Testing.Assert.IsTrue(menu.Sub == undefined)
+        root.Dispatch([24, UI.Keys.Right, 0, UI.KeyMods.None, false])
+        Testing.Assert.AreEqual(2, hits.Opened, "(filled again)")
+        Testing.Assert.AreEqual(2, menu.Sub.Entries.Count)
+        root.Dispatch([24, UI.Keys.Left, 0, UI.KeyMods.None, false])
+        root.Dispatch([24, UI.Keys.Down, 0, UI.KeyMods.None, false])
+        Testing.Assert.AreEqual(1, menu.Hot)
+        root.Dispatch([24, UI.Keys.Right, 0, UI.KeyMods.None, false])
+        Testing.Assert.AreEqual(102, hits.Opened)
+        Testing.Assert.IsTrue(menu.Sub == undefined, "(nothing to show)")
+        root.Dispatch([24, UI.Keys.Escape, 0, UI.KeyMods.None, false])
+        Testing.Assert.AreEqual(0, root.Popups.Count)
+    }
+
+    [Test "a menu of the bar with OnOpen is filled when it opens"]
+    undefined BarMenuFilled() {
+        var root = Shots.Root(300, 240)
+        var bar = new UI.MenuBar(0, 0, 300, -1)
+        var file = new UI.MenuItem("File")
+        // (the bar owns the row: the lambda reaches it through the bar)
+        file.OnOpen = func () on bar => {
+            var m = this.Menus[0]
+            var n = m.Items.Count
+            m.Items.Clear()
+            m.Add(new UI.MenuItem("fresh " + (n + 1)))
+        }
+        bar.Add(file)
+        root.Add(bar)
+        root.Draw()
+        root.Dispatch([8, 1, 10, 4])
+        root.Dispatch([11, 1, 10, 4])
+        Testing.Assert.IsTrue(bar.OpenMenu != undefined)
+        Testing.Assert.AreEqual("fresh 1", bar.OpenMenu.Entries[0].Header)
+        root.Dispatch([8, 1, 280, 200])
+        Testing.Assert.AreEqual(0, root.Popups.Count)
+        root.Dispatch([8, 1, 10, 4])
+        root.Dispatch([11, 1, 10, 4])
+        Testing.Assert.AreEqual("fresh 2", bar.OpenMenu.Entries[0].Header, "(filled again)")
+        root.Dispatch([8, 1, 280, 200])
+    }
+}

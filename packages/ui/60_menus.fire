@@ -25,6 +25,12 @@ namespace UI {
         public bool Heading = false
         // How many steps (14 px each) the header is moved to the right: the rows of a heading in a flat menu that looks like a tree.
         public defined int Indent = 0
+        // A choice of one: a click checks the row (a checked row stays checked) and, chosen in an open menu, unchecks the other radio rows of that menu
+        // between the same separators; it shows a dot instead of the check mark. (Checkable is not needed for it.)
+        public bool Radio = false
+        // Called right before the submenu of the row opens (a menu of the bar too): it may fill Items anew - a list that changes (the files of a folder,
+        // what is installed). A row with it counts as a submenu even while Items is empty; it opens only when Items has rows after the call.
+        public lambda OnOpen
 
         construct(string header = "", any onClick = undefined) {
             this.Header = header
@@ -46,7 +52,25 @@ namespace UI {
             return item
         }
 
-        public bool HasSubmenu() { return this.Items.Count > 0 }
+        public bool HasSubmenu() { return this.Items.Count > 0 || this.OnOpen != undefined }
+
+        // The submenu is about to open: OnOpen fills it (see there).
+        public undefined Opening() {
+            var callback = Handler.Live(this.OnOpen)
+            if (callback != undefined) { callback() }
+        }
+
+        // `chosen` becomes the checked radio row of `rows`: the other radio rows between the same separators are unchecked (MenuPopup does it for a click).
+        public static undefined CheckRadio(List<MenuItem> rows, UI.MenuItem chosen) {
+            var at = rows.IndexOf(chosen)
+            if (at < 0) { return }
+            var from = at
+            while (from > 0 && !rows[from - 1].IsSeparator) { from = from - 1 }
+            for (var i = from; i < rows.Count && !rows[i].IsSeparator; i = i + 1) {
+                if (rows[i].Radio && i != at) { rows[i].IsChecked = false }
+            }
+            chosen.IsChecked = true
+        }
 
         // Can the pointer or the keys choose this row (no separator, no heading, enabled)?
         public bool Selectable() { return !this.IsSeparator && !this.Heading && this.Enabled }
@@ -121,7 +145,8 @@ namespace UI {
 
         // Executes the action (toggle the check mark, call the lambda).
         public undefined Activate() {
-            if (this.Checkable) { this.IsChecked = !this.IsChecked }
+            if (this.Radio) { this.IsChecked = true }
+            else if (this.Checkable) { this.IsChecked = !this.IsChecked }
             var callback = Handler.Live(this.OnClick)
             if (callback != undefined) { callback() }
         }
@@ -324,6 +349,10 @@ namespace UI {
                     var iy = y + (h - size) / 2
                     if (item.IsChecked) { root.Box(ix - 4, iy - 3, size + 8, size + 6, undefined, theme.BorderFocus, UI.M.Min(theme.Radius, 4)) }
                     icon.DrawSymbol(root, ix, iy, size, text)
+                } else if (item.IsChecked && item.Radio) {
+                    // a dot (a choice of one)
+                    var dx = ax + 8 + (gutter - 28) / 2 + 4
+                    r.FillCircle(dx, y + h / 2, 3, text)
                 } else if (item.IsChecked) {
                     // a check mark
                     var cx = ax + 8 + (gutter - 28) / 2
@@ -364,6 +393,8 @@ namespace UI {
             if (this.subIndex == index && this.Sub != undefined) { return }
             this.CloseSub(root)
             if (!item.HasSubmenu() || !item.Enabled) { return }
+            item.Opening()
+            if (item.Items.Count == 0) { return }
             var menu = new MenuPopup(item.Items)
             menu.parentMenu = this
             menu.Keyboard = this.Keyboard
@@ -380,6 +411,7 @@ namespace UI {
                 this.OpenSub(root, index)
                 return
             }
+            if (item.Radio) { UI.MenuItem.CheckRadio(this.Entries, item) }
             root.CloseAllPopups()
             item.Activate()
         }
@@ -645,6 +677,11 @@ namespace UI {
             if (!item.Enabled || !item.HasSubmenu()) {
                 this.OpenIndex = -1
                 item.Activate()
+                return
+            }
+            item.Opening()
+            if (item.Items.Count == 0) {
+                this.OpenIndex = -1
                 return
             }
             this.OpenMenu = root.ShowMenu(item.Items, this.HeaderLeft(root, index), this.Ay + this.ActualHeight, this)
