@@ -1,5 +1,6 @@
 warning TC001: Cannot assign a value of type 'any' to a condition of type 'bool' without a cast - write 'a!bool' where the value certainly is one (or test it: 'if (a is of bool b)') (line 29)
 warning TC001: Cannot assign a value of type 'any' to the operand of '!' of type 'bool' without a cast - write 'a!bool' where the value certainly is one (or test it: 'if (a is of bool b)') (line 30)
+warning TC043: 'any' != 'bool' may be undefined at run time, not true: when 'a' is not a bool (a bool and a value of another kind are never equal) - 'if (a == true)' is the safe test (its 'else' takes false, undefined and every other kind) (line 35)
 error TC002: A condition must be a 'bool', not 'int' - write 'n != 0' (line 19)
 error TC002: A condition must be a 'bool', not 'float' - write 'f != 0' (line 20)
 error TC002: A condition must be a 'bool', not 'char' - write 'c != 0' (line 21)

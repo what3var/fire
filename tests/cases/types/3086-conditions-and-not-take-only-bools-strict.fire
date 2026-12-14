@@ -1,6 +1,6 @@
 #strict
 // 3085 in strict mode: a known type that is no bool is TC002 as in lax mode; 'any' as a condition or the operand of '!' is an error (TC001).
-// A bool that may be undefined, 'undefined', a cast and 'a != false' on 'any' are fine.
+// A bool that may be undefined, 'undefined' and a cast are fine; 'a != false' on 'any' is the warning TC043 (3088).
 enum Color { Red, Green }
 class Dog { }
 int n = 1
