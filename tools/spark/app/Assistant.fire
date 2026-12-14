@@ -676,6 +676,11 @@ namespace SparkApp {
             this.FillMenu()
         }
 
+        // Another character for a running assistant (the file already written): the settings event without a model - it changes its character at once.
+        public undefined TellCharacter(string character) {
+            if (this.bench.Mcp.IsRunning) { this.bench.Mcp.Notify("{\"event\":\"settings\",\"character\":" + Spark.Services.JsonWriter.Quote(character) + "}") }
+        }
+
         // ---- the process ----
 
         // Starts the assistant's process: the native binary, or forge with its arguments (not owned: see the class). false when it did not start.

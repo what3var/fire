@@ -1540,9 +1540,14 @@ namespace SparkApp {
                     // AssistantService.AskWaitingModel)
                     var before = FirstStartDialog.ReadAssistant(b)
                     bool ask = b.Assistant.Connected && model != before[1]
-                    var why = FirstStartDialog.WriteAssistant(b, FirstStartDialog.Characters()[UI.M.Max(0, this.Character.SelectedIndex)], ask ? before[1] : model)
+                    string character = FirstStartDialog.Characters()[UI.M.Max(0, this.Character.SelectedIndex)]
+                    var why = FirstStartDialog.WriteAssistant(b, character, ask ? before[1] : model)
                     if (why != "") { b.Status(I18n.Format("spark", "status.fileFailed", "reason", why)) }
-                    else if (ask) { b.Assistant.ModelToAsk = model }
+                    else {
+                        // (another character: a running assistant takes it at once, as from the menu)
+                        if (b.Assistant.Connected && character != before[0]) { b.Assistant.TellCharacter(character) }
+                        if (ask) { b.Assistant.ModelToAsk = model }
+                    }
                 }
                 if (this.FileTypeChoice != undefined && FileTypes.Program() != undefined) {
                     var types = this.FileTypeChoice.Selected()
