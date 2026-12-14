@@ -26,6 +26,12 @@ enum UI.Dock  [00_core.fire]
   Top = 1
   Right = 2
   Bottom = 3
+flag enum UI.Anchor  [00_core.fire]
+  None = 0
+  Top = 1
+  Bottom = 2
+  Left = 4
+  Right = 8
 enum UI.SelectionMode  [00_core.fire]
   Single = 0
   Multiple = 1
@@ -417,6 +423,11 @@ class UI.Element  [20_elements.fire]
   field public GridRowSpan : defined int
   @Markup "Grid.ColumnSpan"
   field public GridColumnSpan : defined int
+  field private anchorValue : UI.Anchor
+  field private anchorRefW : defined int
+  field private anchorRefH : defined int
+  field private placedAbsolutely : bool
+  field public ZIndex : defined int
   field public Visible : bool
   field public Enabled : bool
   field public ClipToBounds : bool
@@ -519,6 +530,14 @@ class UI.Element  [20_elements.fire]
   method public PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) : bool
   method public Focusable() : bool
   prop public HasFocus : bool
+  prop public Anchor : UI.Anchor
+  method private FreezePlace() : undefined
+  method public AnchorFrom(defined int w, defined int h) : undefined
+  method public BringToFront() : undefined
+  method public SendToBack() : undefined
+  method public BringForward() : undefined
+  method public SendBackward() : undefined
+  method private ZMove(defined int how) : undefined
   method public Focus() : bool
   method public PopupRadius(UI.Root root) : defined int
   method public MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
@@ -527,6 +546,9 @@ class UI.Element  [20_elements.fire]
   method public FillsWidth() : bool
   method public FillsHeight() : bool
   method public Arrange(UI.Root root, defined int px, defined int py, defined int pw, defined int ph) : undefined
+  method public ArrangeExact(UI.Root root, defined int px, defined int py, defined int w, defined int h) : undefined
+  method public ArrangeInPanel(UI.Root root, defined int w, defined int h) : undefined
+  method private Place(UI.Root root, defined int nx, defined int ny, defined int w, defined int h) : undefined
   method private MeasureContent(UI.Root root, defined int iw, defined int ih) : undefined
   method private ArrangeContent(UI.Root root, defined int w, defined int h) : undefined
   method public DrawTemplate(UI.Root root, defined int ax, defined int ay) : bool
@@ -598,6 +620,10 @@ class UI.Panel : UI.Element  [20_elements.fire]
   method public override Poll(UI.Root root) : undefined
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
   method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method public SetBounds(UI.Element child, defined int x, defined int y, defined int w, defined int h) : undefined
+  method public BoundsOf(UI.Element child) : UI.Rect
+  method public ZOrder() : List<UI.Element>
+  method public MoveInZOrder(UI.Element child, defined int how) : undefined
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
   method private DrawChildren(UI.Root root, defined int ax, defined int ay) : undefined
   method public override HitTest(defined int px, defined int py) : UI.Element
@@ -2159,6 +2185,7 @@ enum UI.PropertyKind  [66_propertygrid.fire]
   Enum = 4
   Color = 5
   Custom = 6
+  Flags = 7
 class UI.PropertyItem  [66_propertygrid.fire]
   field public Name : string
   field public Category : string
@@ -2185,7 +2212,25 @@ class UI.PropertyItem  [66_propertygrid.fire]
   method public Format(any value) : string
   method public Parse(string text) : any
   method public SetChoices(any choices) : undefined
+  method public static HasFlag(any value, any flag) : bool
+  method public static IsNoFlag(any choice) : bool
+  method public static CombineFlags(List set, List choices) : any
   method public ChoiceList() : List
+class UI.EnumType  [66_propertygrid.fire]
+  field public Name : string
+  field public Values : List
+  field public Flags : bool
+  ctor public EnumType(string name, any values, bool flags)
+class UI.FlagsEditor : UI.StackPanel  [66_propertygrid.fire]
+  field public Item : UI.PropertyItem
+  field private boxes : List<UI.CheckBox>
+  field private flags : List
+  ctor public FlagsEditor(UI.PropertyItem item)
+  method public override StyleKey() : string
+  method public BoxOf(string name) : UI.CheckBox
+  method public Show(any value, bool mixed) : undefined
+  method public TakeChanged() : bool
+  method public Value() : any
 class UI.PropertyCategoryRow : UI.Element  [66_propertygrid.fire]
   field private Text : string
   field public Grid : UI.PropertyGrid
@@ -2245,12 +2290,17 @@ class UI.PropertyGrid : UI.Element  [66_propertygrid.fire]
   method public AddBool(string category, string name, any target, string member = "") : UI.PropertyItem
   method public AddColor(string category, string name, any target, string member = "") : UI.PropertyItem
   method public AddEnum(string category, string name, any target, any choices, string member = "") : UI.PropertyItem
+  method public AddFlags(string category, string name, any target, any choices, string member = "") : UI.PropertyItem
   method public AddCustom(string category, string name, any target, UI.Element lambda<UI.PropertyItem> editor, string member = "") : UI.PropertyItem
   method public Clear() : undefined
   method public Find(string name) : UI.PropertyItem
   method public SetObject(any target) : undefined
   method public SetObjects(List targets) : undefined
   method private static KindOf(string typeName) : defined int
+  field private static enumTypes : List<UI.EnumType>
+  method public static AddEnumType(string typeName, any values, bool flags = false) : undefined
+  method private static KnownEnums() : undefined
+  method public static EnumType(string typeName) : UI.EnumType
   method public IsCollapsed(string category) : bool
   method public Toggle(string category) : undefined
   method public Categories() : List

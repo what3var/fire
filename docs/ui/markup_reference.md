@@ -3,7 +3,7 @@
 
 Every element and attribute the markup knows, read from the classes of the packages (`[Markup]`, `[NoMarkup]`, `[Content]`, see [markup](markup.md#members-of-your-own-classes-property-elements-converters-text)). The prose is in [markup.md](markup.md); this page is the list and is made by the tool.
 
-**Every element** has: `AllowDrop`, `Background`, `ClipToBounds`, `Cursor`, `DataContext`, `DockPanel.Dock`, `Enabled`, `Font`, `FontSize`, `Foreground`, `Grid.Column`, `Grid.ColumnSpan`, `Grid.Row`, `Grid.RowSpan`, `HasFocus`, `Height`, `HorizontalAlign`, `Left`, `Ligatures`, `Margin`, `MaxHeight`, `MaxWidth`, `MinHeight`, `MinWidth`, `Pen`, `Style`, `Template`, `ToolTip`, `Top`, `VerticalAlign`, `Visible`, `Width`; events `OnDragOver`, `OnDragStart`, `OnDrop`.
+**Every element** has: `AllowDrop`, `Anchor`, `Background`, `ClipToBounds`, `Cursor`, `DataContext`, `DockPanel.Dock`, `Enabled`, `Font`, `FontSize`, `Foreground`, `Grid.Column`, `Grid.ColumnSpan`, `Grid.Row`, `Grid.RowSpan`, `HasFocus`, `Height`, `HorizontalAlign`, `Left`, `Ligatures`, `Margin`, `MaxHeight`, `MaxWidth`, `MinHeight`, `MinWidth`, `Pen`, `Style`, `Template`, `ToolTip`, `Top`, `VerticalAlign`, `Visible`, `Width`, `ZIndex`; events `OnDragOver`, `OnDragStart`, `OnDrop`.
 
 | element | class | package | children | other properties | other events |
 |---|---|---|---|---|---|

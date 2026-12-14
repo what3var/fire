@@ -61,6 +61,8 @@ is laid out; `ui.OnResize = func (int w, int h) => { panel.Width = w; panel.Heig
 | `HorizontalAlign` | `Fill` (default), `Start`, `Center`, `End` - where the element sits in the width its container gives it, see [Alignment](#alignment) |
 | `VerticalAlign` | `Fill` (default), `Start`, `Center`, `End` - the same for the height |
 | `Left`, `Top` | the position - only in a `Panel` and a `Canvas` |
+| `Anchor` | the edges of a `Panel`/`Canvas` the element keeps its distance to when the container changes its size: `Top, Left` (default), any of `Top`, `Bottom`, `Left`, `Right`, or `None` - see [Absolute layout and anchors](#absolute-layout-and-anchors) |
+| `ZIndex` | the drawing order among the children of any panel: higher ones are drawn over the others and get the mouse first (default 0) - see [ZIndex](#zindex) |
 | `Visible` | an invisible element takes no space in a stack, dock or wrap panel and gets no input |
 | `ClipToBounds` | `true` (default): what the element draws stays inside its rectangle and that of its parent - a label too long for its `Width` is cut at the edge; `false` lets it reach out (popups and their shadows are drawn by the root and are never cut by the element that opened them) |
 | `Enabled` | a disabled element is drawn greyed and takes no input |
@@ -98,7 +100,7 @@ How the containers use the values:
 | `DockPanel` | across the side of a docked child: the space that is left (a `Top` child has the whole width, a `Left` child the height that is left). In the dock direction the child gets its size, whatever the value; the last child gets all that is left and positions itself in it |
 | `Grid` | in the cell (or in the cells it spans) |
 | `WrapPanel` | across the row (column): the thickness of the row is that of its biggest child; in the running direction every child gets its size (`ItemWidth`/`ItemHeight`) |
-| `Panel`, `Canvas` | `Start` (and the default) puts the child at `Left`/`Top` with the size it asks for. `Fill` stretches it from `Left`/`Top` to the edge of the panel, `Center` and `End` place it in the whole panel (`Left`/`Top` do not apply on that axis) |
+| `Panel`, `Canvas` | `Start` (and the default) puts the child at `Left`/`Top` with the size it asks for. `Fill` stretches it from `Left`/`Top` to the edge of the panel, `Center` and `End` place it in the whole panel (`Left`/`Top` do not apply on that axis). A child with an `Anchor` other than `Top, Left` is placed by its anchors; the alignments do not apply to it |
 | `Border`, `ScrollViewer`, `SplitPanel`, tab pages, `DockManager`... | in the space the container gives the one child (the pane, the page, the viewport; in the `ScrollViewer` the content is at least as big as the viewport) |
 
 The top element of a window is a child of the root's `Panel`: it follows the `Panel` row (`Fill` fills the window, `Center` centers it).
@@ -117,6 +119,80 @@ is why `ui.Add(new UI.Button("OK", 20, 40))` places the button at (20, 40).
 ```
 
 `panel.Add(child)`, `panel.Remove(child)` (not destroyed: it still belongs to the panel), `panel.Clear()` (destroys all children), `panel.Children`.
+
+## Absolute layout and anchors
+
+A `Canvas` (and a `Panel`, and the root's own panel - the window) is an absolute container like a WinForms form: every child sits at `Left`/`Top` with
+`Width`/`Height` (`-1`: the size it asks for), and its `Anchor` says which edges it keeps its distance to when the container gets bigger or smaller.
+
+```xml
+<!-- Find.fxml -->
+<Window Class="Find" Title="Find" Width="360" Height="200">
+  <Canvas HorizontalAlign="Fill" VerticalAlign="Fill">
+    <Label   Left="10"  Top="14" Text="Find:"/>
+    <TextBox Left="60"  Top="10" Width="190" Anchor="Top, Left, Right"/>
+    <Button  Left="260" Top="10" Text="Next" Anchor="Top, Right"/>
+    <TextArea Left="10" Top="44" Width="340" Height="110" Anchor="Top, Bottom, Left, Right"/>
+    <Button  Left="260" Top="164" Text="Close" Anchor="Bottom, Right"/>
+    <Label   Left="150" Top="168" Text="tip" ZIndex="1" Anchor="None"/>
+  </Canvas>
+</Window>
+```
+
+When the window is made wider, the text box grows with it, the buttons move along with the right edge, the text area grows in both directions, and the
+"tip" stays in the middle. In code: `box.Anchor = UI.Anchor.Top | UI.Anchor.Left | UI.Anchor.Right`. In markup the members are separated by commas (or `|`,
+any case): `Anchor="top|right"`; `None` is none of them.
+
+What each axis does (the same for `Top`/`Bottom` and the height), as in WinForms:
+
+| Anchor | when the container is `d` pixels wider |
+| --- | --- |
+| `Left` (and the default `Top, Left`) | the element stays where it is, with its size |
+| `Right` | it moves `d` to the right: its distance to the right edge stays |
+| `Left, Right` | it stays and gets `d` wider: both distances stay (smaller than designed: narrower, not below 0) |
+| neither (`None`, `Top`, `Bottom`) | it moves `d / 2`: it keeps its place relative to the middle (WinForms: "moves half of the distance the container is resized") |
+
+**The size the distances count from.** `Left`, `Top`, `Width` and `Height` are meant for the size the container has when the child is first laid out in it -
+in WinForms the size of the form in the designer. A window opens with the size of its markup, so the numbers of the markup are what the designer showed. A
+child added later counts from the container's size then; one that is taken out and put into a panel again counts from the size of its next layout there.
+Two things take the present size anew, as WinForms does: a new `Anchor` on an element that is laid out already keeps it where it is (its place becomes its
+`Left`/`Top`, its stretched size its `Width`/`Height`), and `SetBounds` (below). A `Left` or `Width` set in code later is meant for the size it counts from.
+
+A child with the default `Top, Left` keeps the alignments of the `Panel` row in [Alignment](#alignment) (`Fill` to the edge, `Center`, `End`); a child
+with any other anchor is placed by its anchors only.
+
+**For a designer** (moving and sizing children with the mouse):
+
+| Code | Meaning |
+| --- | --- |
+| `canvas.SetBounds(child, x, y, w, h)` | puts the child at (x, y) - the corner of the element itself, its `Margin` lies outside - with the size w x h (`-1`: what it asks for), in the container's present coordinates; sets `Left`/`Top`/`Width`/`Height`, the anchors count from the present size |
+| `canvas.BoundsOf(child)` | where the child is after the last layout: a `UI.Rect` (`X`, `Y`, `W`, `H`) in the same coordinates - what `SetBounds` takes |
+| `child.Anchor = ...` | a new anchor; the child stays where it is |
+| `canvas.ZOrder()`, `child.BringToFront()` ... | the drawing order, see [ZIndex](#zindex) |
+
+## ZIndex
+
+`ZIndex` (an `int`, default 0) orders the children of **any** panel - `Canvas`, `StackPanel`, `Grid`, `DockPanel` ... - when they overlap: a child with a
+higher `ZIndex` is drawn later, over the others, and gets the mouse first (hover, clicks, drops). Children with the same `ZIndex` keep the order of the
+panel's children (the last one on top), which is how panels drew before. A negative `ZIndex` puts a child under those with 0. Only the drawing and the hit
+test change: the layout, `Children` and the order of the Tab key stay as they are.
+
+```xml
+<Canvas Width="200" Height="120">
+  <Border Left="10" Top="10" Width="100" Height="60" Background="#FFB900" ZIndex="2"/>   <!-- on top, although it comes first -->
+  <Border Left="40" Top="30" Width="100" Height="60" Background="#881798"/>
+</Canvas>
+```
+
+| Code | Meaning |
+| --- | --- |
+| `child.ZIndex = 2` | sets it |
+| `panel.ZOrder()` | the children in the order they are drawn (the last one on top) |
+| `child.BringToFront()`, `child.SendToBack()` | over (under) all other children of its panel |
+| `child.BringForward()`, `child.SendBackward()` | one step up (down) in that order |
+
+The four methods change `ZIndex`, not the children: the child gets the value that puts it there, and others change theirs only where equal values in the
+order of the children would not give the new order (`BringToFront` on one of three children with 0 makes it 1). Outside a panel they do nothing.
 
 ## StackPanel
 

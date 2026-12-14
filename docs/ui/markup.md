@@ -177,7 +177,9 @@ without `.fxml` files is not affected.
 
 Every element has the properties it shares with all others - `Left Top Width Height Visible Enabled HasFocus` (`HasFocus="true"`: the element has the keyboard focus when the window opens - the start focus; if several elements say so, the later one in the markup wins and only one has it; at run time `HasFocus` says whether it is focused and setting it moves the focus, [Focus and activation](windows.md#focus-and-activation)), `Margin` (`4`, `4,2` = horizontal, vertical, or `1,2,3,4` = left, top, right, bottom), `HorizontalAlign` and
 `VerticalAlign` (`Fill Start Center End`; the earlier `Stretch Left Right Top Bottom` still work, see [containers](containers.md#alignment)), `MinWidth MinHeight MaxWidth MaxHeight`, `Background` `Foreground` (colours), `Pen` (a pen: `#RRGGBB` or `#RRGGBB,3` with the width), `Font` (a font name for `Fonts.Get`, [Fonts: bitmap and TrueType text](../graphics/fonts.md); empty = that of the surrounding element) and `FontSize` (pixels), `ToolTip` (the text that appears when the pointer rests on the element), `Style`, `Template` (keys of
-resources, see below) - plus `Name`, and its own properties. The attached properties of the containers are written as in XAML: `Grid.Row`, `Grid.Column`, `Grid.RowSpan`, `Grid.ColumnSpan`, `DockPanel.Dock` (`Left Top Right Bottom`).
+resources, see below), `Anchor` (the edges of a `Canvas`/`Panel` the element keeps its distance to: `Top, Left` (default), several of `Top Bottom Left Right`
+separated by commas or `|`, or `None` - a flag enum takes several members this way) and `ZIndex` (the drawing order in any panel), see
+[Absolute layout and anchors](containers.md#absolute-layout-and-anchors) - plus `Name`, and its own properties. The attached properties of the containers are written as in XAML: `Grid.Row`, `Grid.Column`, `Grid.RowSpan`, `Grid.ColumnSpan`, `DockPanel.Dock` (`Left Top Right Bottom`).
 The attribute names are written in PascalCase (case does not matter when they are read). Each sets the field of the element with exactly the same name
 (`Text` sets `button.Text`, `IsChecked` sets `IsChecked`, `OnClick` sets `OnClick`, `Left`/`Top` set `Left`/`Top`), so code and markup use the same names -
 only the attached properties differ (`Grid.Row` sets `GridRow`, `DockPanel.Dock` sets `Dock`) and `Orientation` of a stack sets `Horizontal`.
@@ -185,7 +187,7 @@ The old names `x`, `y`, `halign`, ... are reported with the new one.
 
 | element | properties | events |
 |---|---|---|
-| `Panel`, `Canvas` (container: children are positioned by `Left`/`Top`) | `ShowBorder`, `Filled` | |
+| `Panel`, `Canvas` (container: children are positioned by `Left`/`Top`/`Width`/`Height` and kept by their `Anchor`) | `ShowBorder`, `Filled` | |
 | `Stack` (container, one row or column) | `Orientation` (`Horizontal`/`Vertical`), `Horizontal`, `Spacing`, `Padding`, `ShowBorder`, `Filled` | |
 | `StackPanel` (like `Stack`, but fits its content instead of 100 x 100) | the same | |
 | `DockPanel` (container) | `LastChildFill`; the children say `DockPanel.Dock` | |
@@ -585,7 +587,8 @@ while there are mistakes). Image files (`<Image Source="logo.png"/>`) are looked
 
 The tool window **Properties** (View > Properties) lists the attributes the element at the caret can have - its own properties, the ones all elements share, the attached
 properties of the containers and the events - with the ones it has in white. Changing a value writes the attribute into the text (one step of Undo; the rest of the
-file stays as it is), choosing *(default)* or emptying a field removes it. Choices (`HorizontalAlign`, `true`/`false`, enums) are lists, colours show a swatch.
+file stays as it is), choosing *(default)* or emptying a field removes it. Choices (`HorizontalAlign`, `true`/`false`, enums) are lists, a flag enum (`Anchor`) is a
+check box for each member (none checked writes `None`), colours show a swatch.
 
 In the spark written in fire the editor is the extension `spark.markup` (`tools/spark/ext/markup`): the text with completion and problems from
 `forge serve` (`markupCompletion`, `markupModel`), the design view through the host display of `ui.host` (the script of the picture comes from

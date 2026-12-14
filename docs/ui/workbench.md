@@ -88,18 +88,19 @@ The properties of one object or of several, grouped by category, with an editor 
 
 | Member | Meaning |
 | --- | --- |
-| `SetObject(obj)`, `SetObjects(list)` | the public fields and properties of the kinds `int`, `float`, `bool`, `string` and `Brush`, read by reflection; `[Category "..."]`, `[Description "..."]` (the tooltip of the row) and `[Browsable false]` are read from the attributes. Several objects: what they have in common; a value that differs shows `(mixed)`, an edit sets it in all |
+| `SetObject(obj)`, `SetObjects(list)` | the public fields and properties of the kinds `int`, `float`, `bool`, `string` and `Brush`, and of the enums the grid knows (those of ui - `HAlign`, `VAlign`, `Dock`, `Cursor`, `SelectionMode`, the flag enum `Anchor` - and the ones added with `UI.PropertyGrid.AddEnumType("App.Mode", App.Mode.Values(), flags)`), read by reflection; `[Category "..."]`, `[Description "..."]` (the tooltip of the row) and `[Browsable false]` are read from the attributes. Several objects: what they have in common; a value that differs shows `(mixed)`, an edit sets it in all |
 | `AddText`, `AddNumber`, `AddInteger`, `AddBool`, `AddColor (category, name, target, member = name)` | an item (`UI.PropertyItem`) of the program; `member` may be a path `a.b` |
 | `AddEnum(category, name, target, choices)` | a choice of values: an array (`UI.HAlign.Values()`) or a `List` |
+| `AddFlags(category, name, target, choices)` | the members of a flag enum: a check box for each choice that is not `None` (`UI.Anchor.Values()`; the value is the checked ones combined with `\|`). Choices that are texts (`["Top", "Left"]`) work on a text value: the checked names joined with `, ` |
 | `AddCustom(category, name, target, editor)` | a row with an editor of the program: `editor` is a `lambda<UI.PropertyItem>` that makes the element |
 | `EditorFor` | a hook for every row: `lambda<UI.PropertyItem>` that gives an element, or `undefined` for the built-in editor |
 | `OnChanged` | after every edit (`lambda<UI.PropertyItem>`); `PropertyItem.OnChanged` for one item |
 | `Categorized` (true), `Toggle(category)`, `NameWidth` (120) | groups (a click on a heading folds it), or one list sorted by name; the column of names (the line between the columns can be dragged) |
 | `Find(name)`, `RowOf(item)`, `Clear()` | the items and their rows |
 
-A `PropertyItem` has `Name`, `Category`, `Description`, `Kind` (`UI.PropertyKind`: `Text Number Integer Bool Enum Color Custom`), `targets`, `Member` - or
+A `PropertyItem` has `Name`, `Category`, `Description`, `Kind` (`UI.PropertyKind`: `Text Number Integer Bool Enum Color Custom Flags`), `targets`, `Member` - or
 `Getter`/`Setter` (lambdas) instead -, `ReadOnly`, `Decimals` (a `Number` with this many digits), `GetValue()`, `SetValue(v)`, `Mixed()`. The editors: a text
-field (an edit goes in with Enter or when it loses the focus; a number that is none goes back to the value), a check box, a combo box, a colour as `#RRGGBB`
+field (an edit goes in with Enter or when it loses the focus; a number that is none goes back to the value), a check box, a combo box, check boxes side by side (`UI.FlagsEditor`, `BoxOf(name)`), a colour as `#RRGGBB`
 with a swatch (the value is `0xRRGGBB` or a `SolidBrush`). A value that changes elsewhere shows at the next layout.
 
 ## DataGrid
