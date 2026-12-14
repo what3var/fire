@@ -685,7 +685,8 @@ namespace SparkApp {
             if (this.menuDevicesLoopback.IsChecked) { this.ShowDevices() }
         }
 
-        public override undefined NotYet(any sender) {
+        // (no menu item of MainWindow.fxml names it any more - so its generated base has no NotYet to override; a handler for menus that are still to come)
+        public undefined NotYet(any sender) {
             var what = ""
             if (sender is of UI.MenuItem) { what = UI.MenuItem.LabelOf(sender.Header) }
             this.Status(I18n.Format("spark", "status.notYet", "what", what))
