@@ -24,6 +24,8 @@ typedef struct FmPropDef {
     const char* parse;            /* derived, PK_Parse: the static method that makes the value from the text: "Parse" (throws) or "TryParse" (undefined for a text that is no value); both: "Parse" (the name shown) */
     bool hasParse, hasTryParse;   /* derived, PK_Parse: which of the two the class has (the binding mode of the markup decides, fireuigenerator.c fmConvert) */
     bool context;                 /* derived: the data context of the element (set by SetDataContext; a binding to it follows the context of the parent) */
+    bool flags;                   /* derived, PK_Enum: a `flag enum` - the value may name several members (`Top, Right`, `Top|Right`), they are combined with | */
+    const char* flagNone;         /* derived, flags: the member of the value 0 (`None`; NULL: none) - the designer's check boxes leave it out */
 } FmPropDef;
 static const char* fmFieldName(const FmPropDef* p) { return p->field ? p->field : p->name; }
 

@@ -375,8 +375,10 @@ static FmPropDef* fmdMakeProp(FmdState* st, const FdxClass* owner, const FdxMemb
             const FdxEnumValue* v = (const FdxEnumValue*)en->values->items[i];
             if (v->aliasOf) { fcListAdd(c, al, (void*)v->name); fcListAdd(c, al, (void*)v->aliasOf); }
             else fcListAdd(c, ch, (void*)v->name);
+            if (!v->aliasOf && v->value == 0 && !p->flagNone) p->flagNone = v->name;
         }
         p->enumType = en->name;
+        p->flags = en->isFlag;
         p->choices = fmdStrArray(st, ch);
         p->aliases = fmdStrArray(st, al);
     }
@@ -788,6 +790,7 @@ static void fmdDumpProp(FcCtx* c, FcBuf* b, const FmPropDef* p) {
     if (p->field) fcBufFmt(b, " field=%s", p->field);
     if (p->method) fcBufFmt(b, " method=%s", p->method);
     if (p->enumType) fcBufFmt(b, " enum=%s [%s]", p->enumType, fmdJoin(c, p->choices, ","));
+    if (p->flags) fcBufStr(b, " flags");
     fcBufChar(b, '\n');
 }
 static void fmdDumpEvent(FcCtx* c, FcBuf* b, const FmEventDef* e) {

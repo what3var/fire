@@ -221,6 +221,7 @@ static const char* smDescribe(FcCtx* t, const FmPropDef* p) {
             int i;
             fcBufStr(&b, "");
             for (i = 0; p->choices && p->choices[i]; i++) fcBufFmt(&b, "%s%s", i ? " | " : "", p->choices[i]);
+            if (p->flags) fcBufStr(&b, " (several, separated by commas)");
             return fcBufDone(t, &b);
         }
         case PK_Number: return "number: 0.5, 100";
@@ -801,8 +802,16 @@ static void smAttrKind(FcBuf* b, const FmPropDef* p, bool event) {
         case PK_Color: fcBufStr(b, ",\"kind\":\"color\""); return;
         case PK_Orientation: fcBufStr(b, ",\"kind\":\"choice\",\"choices\":[\"Horizontal\",\"Vertical\"]"); return;
         case PK_Enum:
-            fcBufStr(b, ",\"kind\":\"choice\",\"choices\":[");
-            for (i = 0; p->choices && p->choices[i]; i++) { if (i) fcBufChar(b, ','); svJsonEsc(b, p->choices[i]); }
+            fcBufStr(b, p->flags ? ",\"kind\":\"flags\",\"choices\":[" : ",\"kind\":\"choice\",\"choices\":[");
+            {
+                bool first = true;
+                for (i = 0; p->choices && p->choices[i]; i++) {
+                    if (p->flags && p->flagNone && !strcmp(p->choices[i], p->flagNone)) continue;   /* (no check box for None: none checked is None) */
+                    if (!first) fcBufChar(b, ',');
+                    first = false;
+                    svJsonEsc(b, p->choices[i]);
+                }
+            }
             fcBufChar(b, ']');
             return;
         default: fcBufStr(b, ",\"kind\":\"text\""); return;

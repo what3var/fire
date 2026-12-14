@@ -324,6 +324,22 @@ static const char* fmConvert(FmGen* g, const FmPropDef* property, const char* te
             return NULL;
         }
         case PK_Enum:
+            if (property->flags) {
+                /* a flag enum: one member or several, separated by commas or | (`Top, Right`): combined with | */
+                FcList* parts = fmSplitTrim(c, trimmed, ",|", false);
+                FcBuf o = {0};
+                bool ok = parts->count > 0;
+                for (i = 0; ok && i < parts->count; i++) {
+                    const char* member = fmEnumChoice(property, (const char*)parts->items[i]);
+                    if (!member) { ok = false; break; }
+                    if (i) fcBufStr(&o, " | ");
+                    fcBufFmt(&o, "%s.%s", property->enumType, member);
+                }
+                if (ok) return parts->count == 1 ? fcBufDone(c, &o) : fcFmt(c, "(%s)", fcBufDone(c, &o));
+                fcBufDone(c, &o);
+                fmError(g, line, fcFmt(c, "'%s' needs one or more of %s (several: separated by commas), not '%s'.", property->name, fmJoinChoices(c, property->choices), text));
+                return NULL;
+            }
             {
                 const char* member = fmEnumChoice(property, trimmed);
                 if (member) return fcFmt(c, "%s.%s", property->enumType, member);

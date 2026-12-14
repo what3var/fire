@@ -61537,6 +61537,8 @@ typedef struct FmPropDef {
     const char* parse;            /* derived, PK_Parse: the static method that makes the value from the text: "Parse" (throws) or "TryParse" (undefined for a text that is no value); both: "Parse" (the name shown) */
     bool hasParse, hasTryParse;   /* derived, PK_Parse: which of the two the class has (the binding mode of the markup decides, fireuigenerator.c fmConvert) */
     bool context;                 /* derived: the data context of the element (set by SetDataContext; a binding to it follows the context of the parent) */
+    bool flags;                   /* derived, PK_Enum: a `flag enum` - the value may name several members (`Top, Right`, `Top|Right`), they are combined with | */
+    const char* flagNone;         /* derived, flags: the member of the value 0 (`None`; NULL: none) - the designer's check boxes leave it out */
 } FmPropDef;
 static const char* fmFieldName(const FmPropDef* p) { return p->field ? p->field : p->name; }
 
@@ -62188,8 +62190,10 @@ static FmPropDef* fmdMakeProp(FmdState* st, const FdxClass* owner, const FdxMemb
             const FdxEnumValue* v = (const FdxEnumValue*)en->values->items[i];
             if (v->aliasOf) { fcListAdd(c, al, (void*)v->name); fcListAdd(c, al, (void*)v->aliasOf); }
             else fcListAdd(c, ch, (void*)v->name);
+            if (!v->aliasOf && v->value == 0 && !p->flagNone) p->flagNone = v->name;
         }
         p->enumType = en->name;
+        p->flags = en->isFlag;
         p->choices = fmdStrArray(st, ch);
         p->aliases = fmdStrArray(st, al);
     }
@@ -62601,6 +62605,7 @@ static void fmdDumpProp(FcCtx* c, FcBuf* b, const FmPropDef* p) {
     if (p->field) fcBufFmt(b, " field=%s", p->field);
     if (p->method) fcBufFmt(b, " method=%s", p->method);
     if (p->enumType) fcBufFmt(b, " enum=%s [%s]", p->enumType, fmdJoin(c, p->choices, ","));
+    if (p->flags) fcBufStr(b, " flags");
     fcBufChar(b, '\n');
 }
 static void fmdDumpEvent(FcCtx* c, FcBuf* b, const FmEventDef* e) {
@@ -65417,6 +65422,22 @@ static const char* fmConvert(FmGen* g, const FmPropDef* property, const char* te
             return NULL;
         }
         case PK_Enum:
+            if (property->flags) {
+                /* a flag enum: one member or several, separated by commas or | (`Top, Right`): combined with | */
+                FcList* parts = fmSplitTrim(c, trimmed, ",|", false);
+                FcBuf o = {0};
+                bool ok = parts->count > 0;
+                for (i = 0; ok && i < parts->count; i++) {
+                    const char* member = fmEnumChoice(property, (const char*)parts->items[i]);
+                    if (!member) { ok = false; break; }
+                    if (i) fcBufStr(&o, " | ");
+                    fcBufFmt(&o, "%s.%s", property->enumType, member);
+                }
+                if (ok) return parts->count == 1 ? fcBufDone(c, &o) : fcFmt(c, "(%s)", fcBufDone(c, &o));
+                fcBufDone(c, &o);
+                fmError(g, line, fcFmt(c, "'%s' needs one or more of %s (several: separated by commas), not '%s'.", property->name, fmJoinChoices(c, property->choices), text));
+                return NULL;
+            }
             {
                 const char* member = fmEnumChoice(property, trimmed);
                 if (member) return fcFmt(c, "%s.%s", property->enumType, member);
@@ -99441,6 +99462,7 @@ static const char* smDescribe(FcCtx* t, const FmPropDef* p) {
             int i;
             fcBufStr(&b, "");
             for (i = 0; p->choices && p->choices[i]; i++) fcBufFmt(&b, "%s%s", i ? " | " : "", p->choices[i]);
+            if (p->flags) fcBufStr(&b, " (several, separated by commas)");
             return fcBufDone(t, &b);
         }
         case PK_Number: return "number: 0.5, 100";
@@ -100021,8 +100043,16 @@ static void smAttrKind(FcBuf* b, const FmPropDef* p, bool event) {
         case PK_Color: fcBufStr(b, ",\"kind\":\"color\""); return;
         case PK_Orientation: fcBufStr(b, ",\"kind\":\"choice\",\"choices\":[\"Horizontal\",\"Vertical\"]"); return;
         case PK_Enum:
-            fcBufStr(b, ",\"kind\":\"choice\",\"choices\":[");
-            for (i = 0; p->choices && p->choices[i]; i++) { if (i) fcBufChar(b, ','); svJsonEsc(b, p->choices[i]); }
+            fcBufStr(b, p->flags ? ",\"kind\":\"flags\",\"choices\":[" : ",\"kind\":\"choice\",\"choices\":[");
+            {
+                bool first = true;
+                for (i = 0; p->choices && p->choices[i]; i++) {
+                    if (p->flags && p->flagNone && !strcmp(p->choices[i], p->flagNone)) continue;   /* (no check box for None: none checked is None) */
+                    if (!first) fcBufChar(b, ',');
+                    first = false;
+                    svJsonEsc(b, p->choices[i]);
+                }
+            }
             fcBufChar(b, ']');
             return;
         default: fcBufStr(b, ",\"kind\":\"text\""); return;
