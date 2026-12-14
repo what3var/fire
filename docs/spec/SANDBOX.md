@@ -1,7 +1,7 @@
 # The sandbox: code that must not have effects
 
-Status (14.12.2026): the mechanism is built **in the VM in C** (phase 9, steps 1-2 of [ROADMAP_FXML.md](../ROADMAP_FXML.md#phase-9-code-at-design-time-and-at-run-time)); the
-native backend has no check yet and the designer does not use it yet. What is built and what is not is listed under "Stand" at the end.
+Status (14.12.2026): the mechanism is built **in the VM in C** (phase 9, steps 1-3 of [ROADMAP_FXML.md](../ROADMAP_FXML.md#phase-9-code-at-design-time-and-at-run-time)); the
+native backend has no check yet; the designer of spark uses it. What is built and what is not is listed under "Stand" at the end.
 
 A program normally does what it says. Some hosts run code that nobody asked to have effects: the **design view** of spark runs the constructors and
 initializers of the classes of a project to draw them, and the project does not always keep productive code (a database, a file, a network call in a
@@ -145,7 +145,8 @@ Built (14.12.2026, VM in C):
   against `window=N`, the clipboard bridges), of the host's `Sleep`, of `fire` (threads) and of `Library.Load`/`Get`/`Call`; files through `io_allow` (`vm_pkg.c`);
 * `SandboxException` in the prelude, `fire --sandbox=<spec>`, `FIRE_SANDBOX`, `forge run <file> --sandbox=<spec>`;
 * the `capability` of the manifests of the 28 standard packages with natives, carried through `package.json` into the program file (header flag `16`);
-* the conformance directive `//# sandbox: <spec>` and the cases `tests/cases/sandbox`.
+* the conformance directive `//# sandbox: <spec>` and the cases `tests/cases/sandbox`;
+* the designer (phase 9 step 3, [ROADMAP_FXML.md](../ROADMAP_FXML.md#stand-phase-9-14122026)): `markupModel` `real`/`skip` and `previewSandbox`, `HostView.Sandbox`, `[DesignAllow]` on `Circuits.Circuit` and `UI.CircuitView`; test `tests/ide/serve-design-sandbox`.
 
 Cost of the check, measured with callgrind on a loop of 300000 calls of `IO.Path.GetTempPath()` (a cheap native of a package): 7 instructions more per call (2.1 million
 over the program's 1377 million, 0.15 %); the run times of the two VMs are within the noise of the machine (0.13 s). The calls that are not imported natives (core natives,
@@ -157,4 +158,4 @@ Not built:
 * tasks and actors that start threads through other routes than the `fire` statement (`fire global`, the job queue) are not counted as `thread`;
 * the environment natives (`__EnvCall`: arguments, environment variables, the program path) have no category - they read, they do not change the world;
 * a policy that is **changed** while the program runs, a path policy for `file-read` (open questions), libfirevm entry for the policy;
-* the designer does not use the sandbox yet (phase 9 step 3).
+* a hang: a class of the project that waits for ever blocks the preview process (the sandbox has no clock; spark has no limit yet).

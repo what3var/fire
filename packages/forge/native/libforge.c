@@ -9749,6 +9749,7 @@ typedef struct FdxFile {
     FcList* includes;        /* const char* */
     FcList* inactive;        /* intptr_t pairs: first line, last line (from 1) of the runs `#if` leaves out */
     bool conditional;        /* the file has #if/#else/#elif */
+    bool topLevelCode;       /* the file has statements outside of classes, interfaces and enums: running it does something (the designer includes only files without) */
 } FdxFile;
 
 typedef struct FdxCache {
@@ -10271,6 +10272,7 @@ static void fdxScanTokens(FdxScan* s) {
         if (t == TT_Enum) { i = fdxEnum(s, i, false, pending); pending = NULL; continue; }
         if (t == TT_Identifier && !strcmp(FDXT(s, i)->lexeme, "flag") && i + 1 < s->ntok && FDXTY(s, i + 1) == TT_Enum) { i = fdxEnum(s, i + 1, true, pending); pending = NULL; continue; }
         if (!fdxIsModifier(FDXT(s, i))) pending = NULL;
+        if (!fdxIsModifier(FDXT(s, i)) && t != TT_Semicolon && t != TT_RBrace) s->f->topLevelCode = true;
         i++;
     }
 }
@@ -61507,6 +61509,10 @@ typedef struct FmElementDef {
     const char* package;           /* derived (markupderive.c): the package the class comes from (NULL: ui; fmElementImport) */
     bool custom;                   /* derived: a class of the project or of a library of it (markupbind.c: found by prefix only, its tag is the qualified class name) */
     const FmPropDef* textProp;     /* derived: where the text between the tags goes when there is no `Text` (the [Content] member of type string) */
+    const char* file;              /* derived: the file the class is declared in (NULL: unknown) - the design view includes the files of the project's classes */
+    bool runtimeOnly;              /* derived: the class has [RuntimeOnly]: the design view shows a placeholder */
+    bool topLevelCode;             /* derived: the file of the class has statements outside of classes (running it does something: it is not included) */
+    const char* allow;             /* derived: the categories of [DesignAllow] of the class and its bases, comma separated (NULL: none) */
 } FmElementDef;
 
 static int fmCount(const char* const* l) { int n = 0; while (l && l[n]) n++; return n; }
@@ -62176,6 +62182,23 @@ static FmElementDef* fmdBuildElement(FmdState* st, const FdxClass* k, const char
     d->cls = k->name;
     d->custom = package == FMD_PROJECT_MARK;
     d->package = package && !d->custom && strcmp(package, "ui") != 0 ? package : NULL;
+    d->file = k->file ? k->file->path : NULL;
+    d->topLevelCode = k->file && k->file->topLevelCode;
+    for (ci = 0; ci <= chain->count; ci++) {   /* (the class, then its bases: [RuntimeOnly] of the class itself; [DesignAllow] of any of them) */
+        const FdxClass* kc = ci == 0 ? k : (const FdxClass*)chain->items[ci - 1];
+        for (i = 0; i < kc->attrs->count; i++) {
+            const FdxAttr* at = (const FdxAttr*)kc->attrs->items[i];
+            if (ci == 0 && !strcmp(at->name, "RuntimeOnly")) d->runtimeOnly = true;
+            if (!strcmp(at->name, "DesignAllow"))
+                for (j = 0; at->args && j < at->args->count; j++) {
+                    const char* a = (const char*)at->args->items[j];
+                    size_t n = strlen(a);
+                    if (n >= 2 && a[0] == '"' && a[n - 1] == '"') a = fcStrN(c, a + 1, n - 2);
+                    if (!d->allow) d->allow = a;
+                    else if (!strstr(fcFmt(c, ",%s,", d->allow), fcFmt(c, ",%s,", a))) d->allow = fcFmt(c, "%s,%s", d->allow, a);
+                }
+        }
+    }
     d->properties = fcListNew(c);
     d->events = fcListNew(c);
     d->create = fmdCreateText(st, k);
@@ -65433,7 +65456,27 @@ static const char* fmReplacePlaceholder(FcCtx* c, const char* s, const char* pla
 /* The design view does not have the classes of the project (docs/ROADMAP_FXML.md decision 10): an element of a class of the project - or of a package that is not of the ui
  * family: `custom` - is a placeholder there: a stack panel with a label that names the tag, taking the layout attributes of any element (what `UI.Element` has) and the
  * children that a container takes with `Add`. Its own properties, its bindings, its list rows and its property elements are left out. */
-static bool fmPlaceholder(const FmGen* g, const FmElementDef* def) { return g->preview && def->custom; }
+/* The design view that runs the classes of the project (docs/spec/SANDBOX.md, phase 9): `fmPreviewIncludes` - the files of the project that hold only declarations - makes the
+ * classes of those files real (the script includes them and creates them); a class that is [RuntimeOnly], whose file is not included, or that failed in an earlier run
+ * (`fmPreviewSkip`: pairs of class and reason) stays a placeholder, now with its reason in a second label. NULL: all classes of the project are placeholders. */
+static FcList* fmPreviewIncludes = NULL;
+static FcList* fmPreviewSkip = NULL;
+static const char* fmSkipReason(const FmElementDef* def) {
+    int i;
+    for (i = 0; fmPreviewSkip && i + 1 < fmPreviewSkip->count; i += 2) if (strcmp((const char*)fmPreviewSkip->items[i], def->cls) == 0) return (const char*)fmPreviewSkip->items[i + 1];
+    return NULL;
+}
+static bool fmReal(const FmElementDef* def) {
+    return fmPreviewIncludes && def->custom && !def->runtimeOnly && !def->topLevelCode && def->file && fcListHasStr(fmPreviewIncludes, def->file) && !fmSkipReason(def);
+}
+static const char* fmWhyPlaceholder(const FmElementDef* def) {
+    const char* r = fmSkipReason(def);
+    if (r) return r;
+    if (def->runtimeOnly) return "[RuntimeOnly]: the class is not created in the design view";
+    if (def->custom && def->topLevelCode) return "its file has statements outside of classes: it is not run in the design view";
+    return NULL;
+}
+static bool fmPlaceholder(const FmGen* g, const FmElementDef* def) { return g->preview && def->custom && !fmReal(def); }
 static const char* fmClassOf(const FmGen* g, const FmElementDef* def) { return fmPlaceholder(g, def) ? "UI.StackPanel" : def->cls; }
 
 static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, const FmElementDef* parentDef, FcList* partBindings,
@@ -65466,8 +65509,15 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
         fmLineF(g, "var %s = new UI.StackPanel(0, 0, -1, -1)", local);
         fmLineF(g, "var %sName = new UI.Label(%s, 0, 0)", local, fmUiQuote(c, fcFmt(c, "\xE2\x80\xB9%s\xE2\x80\xBA", element->tag)));
         fmLineF(g, "%s.Add(%sName)", local, local);
+        if (fmPreviewIncludes && fmWhyPlaceholder(info->def)) {
+            fmLineF(g, "var %sWhy = new UI.Label(%s, 0, 0)", local, fmUiQuote(c, fmWhyPlaceholder(info->def)));
+            fmLineF(g, "%s.Add(%sWhy)", local, local);
+        }
     } else
-    if (element != g->self) fmLineF(g, "var %s = %s", local, info->def->create);
+    if (element != g->self) {
+        if (g->preview && fmReal(info->def)) fmLineF(g, "FxPreview.Current = %s", fmUiQuote(c, info->def->cls));   /* (the class that is made now: a failure names it) */
+        fmLineF(g, "var %s = %s", local, info->def->create);
+    }
     if (g->preview && !partBindings && !fmIsPart(info->def) && !element->via) {
         fmLineF(g, "this.fxAll.Add(%s)", local);
         if (g->previewLines) fcListAdd(c, g->previewLines, (void*)(intptr_t)element->line);
@@ -66166,6 +66216,14 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
             fmLineF(g, "#import \"%s\"", imp);
         }
     }
+    /* the files of the classes of the project that the design view makes real: before the `#using` lines of the document */
+    for (i = 0; preview && fmPreviewIncludes && i < fmPreviewIncludes->count; i++) {
+        const char* path = (const char*)fmPreviewIncludes->items[i];
+        char* slashed = (char*)fcStr(c, path);
+        char* q;
+        for (q = slashed; *q; q++) if (*q == '\\') *q = '/';
+        fmLineF(g, "#include %s", fmUiQuote(c, slashed));
+    }
     /* the namespaces of the markup: an unqualified type name is looked up in them (a name that two of them have must be written with its prefix) */
     for (i = 0; i < document->nsValues->count; i++) {
         bool dup = false;
@@ -66196,6 +66254,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         if (document->kind == FM_VIEW) fmLine(g, "public UI.Panel View");   /* (the panel the view's elements go into: `this.View` below) */
     }
     if (preview) fmLine(g, "List fxAll");
+    if (preview) fmLine(g, "public static string Current = \"\"");   /* (the class of the project made last: the design view says which class failed) */
     for (i = 0; i < g->infoValues->count; i++) {
         FmInfo* info = (FmInfo*)g->infoValues->items[i];
         if (info->field) fmLineF(g, "%spublic %s %s", document->kind == FM_ELEMENT ? "[NoMarkup] " : "", fmClassOf(g, info->def), info->field);
@@ -66350,6 +66409,51 @@ static const char* fmUiGenerateScript(FcCtx* c, FmDocument* document, const char
 /* GeneratePreview: a script that only draws the interface, for the design view of the editor */
 static FC_LATER const char* fmUiGeneratePreview(FcCtx* c, FmDocument* document, const char* sourceName, FcList* previewLines) {
     return fcFmt(c, "%s\nvar fxP = new FxPreview()\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\nfxP.Window.Cycle()\n", fmUiGenerateLines(c, document, sourceName, true, previewLines));
+}
+
+/* The sandbox policy the design view of a document runs with: `design` and the categories that the classes of its elements ask for with [DesignAllow] (docs/spec/SANDBOX.md) */
+static FC_LATER const char* fmPreviewSandbox(FcCtx* c, FmDocument* document) {
+    FcList* lists[3];
+    const char* spec = "design";
+    int l, i;
+    lists[0] = fmAllElements(c, document);
+    lists[1] = fmTemplateElements(c, document);
+    lists[2] = fmDataTemplateElements(c, document);
+    for (l = 0; l < 3; l++)
+        for (i = 0; i < lists[l]->count; i++) {
+            const FmElement* e = (const FmElement*)lists[l]->items[i];
+            const char* allow = e->def ? e->def->allow : NULL;
+            const char* p = allow;
+            while (p && *p) {
+                const char* end = strchr(p, ',');
+                size_t n = end ? (size_t)(end - p) : strlen(p);
+                const char* item = fcFmt(c, ",+%s", fcStrN(c, p, n));
+                if (!strstr(spec, item)) spec = fcFmt(c, "%s%s", spec, item);
+                p = end ? end + 1 : p + n;
+            }
+        }
+    return spec;
+}
+
+/* GeneratePreview with the classes of the project (docs/spec/SANDBOX.md): `includes` are the files of the project that hold only declarations (NULL: none - the placeholders
+ * of the plain preview), `skip` the classes that failed before, in pairs with the reason. The script sets UI.Design.Active, builds the preview, and when that throws it prints
+ * `@fail <class>|<message>` and ends with the code 3: the host asks again with that class in `skip`. */
+static FC_LATER const char* fmUiGeneratePreviewReal(FcCtx* c, FmDocument* document, const char* sourceName, FcList* previewLines, FcList* includes, FcList* skip) {
+    const char* text;
+    FcList* oldIncludes = fmPreviewIncludes;
+    FcList* oldSkip = fmPreviewSkip;
+    fmPreviewIncludes = includes;
+    fmPreviewSkip = skip;
+    FC_TRY(c) {
+        text = fmUiGenerateLines(c, document, sourceName, true, previewLines);
+    } FC_CATCH(c) {
+        fmPreviewIncludes = oldIncludes;
+        fmPreviewSkip = oldSkip;
+        fcRethrow(c);
+    } FC_END_TRY;
+    fmPreviewIncludes = oldIncludes;
+    fmPreviewSkip = oldSkip;
+    return fcFmt(c, "%s\nUI.Design.Active = true\nFxPreview fxP\ntry {\n    fxP = new FxPreview()\n} catch (Exception fxE) {\n    print(\"@fail \" + FxPreview.Current + \"|\" + fxE.Message.Replace(\"\\n\", \" \"))\n    terminate(3)\n}\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\nfxP.Window.Cycle()\n", text);
 }
 /* ---- (native/forge/fireuigenerator.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/markupbind.c ---- */
@@ -95386,6 +95490,30 @@ static FcList* svMarkupSources(FcCtx* t, SvServer* S, const SvProject* p, const 
     }
     return list;
 }
+/* The files of the project (and of its libraries) the design view may include to run its classes: code that only declares - no statement outside of a class - and markup
+ * (docs/spec/SANDBOX.md, phase 9). `ownPath`, the document itself, is not there: the preview class stands for it. */
+static FcList* svPreviewIncludes(FcCtx* t, SvServer* S, const SvProject* p, const char* ownPath) {
+    FcList* list = fcListNew(t);
+    int i, k;
+    if (!p) return list;
+    for (i = -1; i < p->nlibs; i++) {
+        const SvPFile* files = i < 0 ? p->files : p->libs[i].files;
+        int n = i < 0 ? p->nfiles : p->libs[i].nfiles;
+        for (k = 0; k < n; k++) {
+            const SvText* x;
+            if (!pjDeclarationFile(files[k].path) || (ownPath && svSamePath(files[k].path, ownPath))) continue;
+            x = svOverlayIn(S, NULL, &files[k]);
+            if (!x) continue;
+            if (fmIsUiMarkup(files[k].path)) { fcListAdd(t, list, (void*)fcStr(t, files[k].path)); continue; }
+            {
+                FdxFile* f = fdxScanFile(NULL, files[k].path, x->p, x->len, NULL);
+                if (!f->lexFailed && !f->topLevelCode) fcListAdd(t, list, (void*)fcStr(t, files[k].path));
+                fdxFileFree(f);
+            }
+        }
+    }
+    return list;
+}
 /* the project of a request about a document: the open document's, else `key` (a project sent with `project`), else the first project that has the file among its
  * files or those of its libraries (the designer of spark asks about a markup file without opening it) */
 static const SvProject* svMarkupProjectOf(SvServer* S, const char* path, FcJson* params) {
@@ -99686,7 +99814,10 @@ static FcList* smTElements(FcCtx* t, const uint16_t* s, int n) {
 /* `markupModel`: path, text? (else the open document, else the file), preview? (true: also the script of the design view), width?, height? (the
  * size of the picture of the design view instead of the markup's Width/Height - the size of the pane that shows it). Result:
  * {"elements":[{"tag","line","start","startTagEnd","end","insertAt","selfClosing","parent","attributes":[{"name","value","nameStart","valueStart","valueEnd"}]}],
- *  "problems":[{"line","column","code","message"}] (column and code: of the problems of Bind), "preview": the script | null, "previewLines":[the line of the element of each `@N` the script prints]} */
+ *  "problems":[{"line","column","code","message"}] (column and code: of the problems of Bind), "preview": the script | null, "previewLines":[the line of the element of each `@N` the script prints],
+ *  "previewSandbox": the policy the script is to run with (`fire --sandbox`, FIRE_SANDBOX: "design" and the categories the classes of the elements ask for with [DesignAllow]) | null}
+ * `real` (with preview): the classes of the project run in the script - the files of the project that only declare are included, the script sets UI.Design.Active; a class that
+ * throws ends it with `@fail <class>|<message>` and exit code 3, `skip` {class: reason} asks again with those as placeholders (docs/spec/SANDBOX.md) */
 static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     FcCtx t;
     const char* path = params ? svJStr(params, "path") : NULL;
@@ -99698,6 +99829,7 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     FcList* volatile problems;
     FcList* lines;
     const char* volatile script = NULL;
+    const char* volatile sandbox = NULL;
     volatile bool other = false;
     FcList* sources;
     FcList* contextOld = NULL;
@@ -99728,7 +99860,20 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
                 /* (the design view lays the interface out in the size of its pane, as the window of the program is laid out when it is resized) */
                 if (width >= 1 && width <= 16384) shown->width = (int)width;
                 if (height >= 1 && height <= 16384) shown->height = (int)height;
-                script = fmUiGeneratePreview(&t, shown, path, lines);
+                FcJson* real = params ? fcJsonGet(params, "real") : NULL;
+                if (real && real->kind == FJ_BOOL && real->b) {
+                    /* the classes of the project run in the preview (docs/spec/SANDBOX.md): `skip` {class: reason} are those that failed before */
+                    FcJson* skip = fcJsonGet(params, "skip");
+                    FcList* pairs = fcListNew(&t);
+                    int q;
+                    for (q = 0; skip && skip->kind == FJ_OBJ && skip->keys && q < skip->keys->count; q++) {
+                        FcJson* reason = (FcJson*)skip->items->items[q];
+                        fcListAdd(&t, pairs, (void*)skip->keys->items[q]);
+                        fcListAdd(&t, pairs, (void*)(reason && reason->kind == FJ_STR && reason->s ? reason->s : ""));
+                    }
+                    script = fmUiGeneratePreviewReal(&t, shown, path, lines, svPreviewIncludes(&t, S, svMarkupProjectOf(S, path, params), path), pairs);
+                } else script = fmUiGeneratePreview(&t, shown, path, lines);
+                sandbox = fmPreviewSandbox(&t, shown);
             }
         }
     } FC_CATCH(&t) {
@@ -99776,7 +99921,9 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     if (script) svJsonEsc(b, script); else fcBufStr(b, "null");
     fcBufStr(b, ",\"previewLines\":[");
     for (i = 0; script && i < lines->count; i++) fcBufFmt(b, "%s%d", i ? "," : "", (int)(intptr_t)lines->items[i]);
-    fcBufStr(b, "]}");
+    fcBufStr(b, "],\"previewSandbox\":");
+    if (script && sandbox) svJsonEsc(b, sandbox); else fcBufStr(b, "null");
+    fcBufStr(b, "}");
     fcU16Free(&u);
     fcCtxFree(&t);
 }

@@ -57,6 +57,15 @@ class F4Tests {
     [PrepareTesting]
     undefined Headless() { SparkShots.Headless() }
 
+    [Test "the model of serve carries the sandbox policy of the design view (previewSandbox, docs/spec/SANDBOX.md); a plain HostView has none"]
+    undefined ModelSandbox() {
+        var m = SparkMarkup.Model.FromJson("{\"elements\":[],\"problems\":[],\"preview\":null,\"previewLines\":[],\"previewSandbox\":\"design,+device,+audio\"}", 1)
+        Testing.Assert.AreEqual("design,+device,+audio", m.PreviewSandbox)
+        var none = SparkMarkup.Model.FromJson("{\"elements\":[],\"problems\":[],\"preview\":null,\"previewLines\":[],\"previewSandbox\":null}", 1)
+        Testing.Assert.AreEqual("", none.PreviewSandbox)
+        Testing.Assert.AreEqual("", new UI.Host.HostView().Sandbox)
+    }
+
     [Test "the lexer of markup: tags, attribute names, values with their {...}, comments over lines"]
     undefined Lexer() {
         var l = new SparkMarkup.MarkupLexer()

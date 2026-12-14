@@ -242,6 +242,8 @@ namespace SparkMarkup {
         public List<SparkMarkup.Problem> Problems
         public string Preview
         public List<int> PreviewLines
+        // the sandbox policy the preview is run with (serve: previewSandbox, docs/spec/SANDBOX.md); "" none
+        public string PreviewSandbox = ""
         public defined int Version = -1
 
         construct() {
@@ -295,6 +297,8 @@ namespace SparkMarkup {
             }
             var preview = root.Get("preview")
             if (preview != undefined && preview.IsString) { m.Preview = preview.AsString() }
+            var sandbox = root.Get("previewSandbox")
+            if (sandbox != undefined && sandbox.IsString) { m.PreviewSandbox = sandbox.AsString() }
             var lines = root.Get("previewLines")
             if (lines != undefined) {
                 for (var i = 0; i < lines.Count; i = i + 1) { m.PreviewLines.Add(lines.At(i).AsInt()) }
@@ -522,6 +526,12 @@ namespace SparkMarkup {
         public string PendingScript
         public List<int> PendingLines
         public defined int Runs = 0
+        // the classes of the project that failed in the sandbox of the design view - class, reason, class, reason ... - are drawn as placeholders with the reason (serve: skip);
+        // NoReal: the classes of the project do not run at all (the script with them did not even compile): serve gives the placeholders. Both stay while the editor is open.
+        public List<string> Skip
+        public bool NoReal = false
+        // the new scripts since the last edit of the text (a class that failed asks for one more)
+        defined int retries = 0
         // the runs whose end was taken (their places read)
         public defined int Draws = 0
         string folder = ""
@@ -538,6 +548,7 @@ namespace SparkMarkup {
         public List<UI.Code.CompletionItem> Offered
 
         construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
+            this.Skip = new List<string>()
             this.stamp = SparkMarkup.MarkupEditor.Now() % 1000000000
             this.PendingLines = new List<int>()
             this.PendingSet = new List<string>()
@@ -640,6 +651,7 @@ namespace SparkMarkup {
 
         undefined Edited() {
             if (this.loading) { return }
+            this.retries = 0
             this.TextVersion = this.TextVersion + 1
             this.Document.MarkChanged()
             this.Due = SparkMarkup.MarkupEditor.Now() + 300
@@ -681,6 +693,11 @@ namespace SparkMarkup {
             p.Put("path", JsonNode.MakeText(this.PathForServe()))
             p.Put("text", JsonNode.MakeText(this.Code.Text))
             p.Put("preview", JsonNode.MakeBool(this.Mode != 0))
+            // (the classes of the project run in the sandbox of the design view; those that failed are placeholders - docs/spec/SANDBOX.md)
+            p.Put("real", JsonNode.MakeBool(!this.NoReal))
+            var skip = JsonNode.MakeObject()
+            for (var i = 0; i + 1 < this.Skip.Count; i = i + 2) { skip.Put(this.Skip[i], JsonNode.MakeText(this.Skip[i + 1])) }
+            p.Put("skip", skip)
             // (the size of the picture: the pane's, while it is laid out and the picture follows it)
             this.AskedWidth = 0
             this.AskedHeight = 0
@@ -810,6 +827,7 @@ namespace SparkMarkup {
             this.Design.FirstMessage = this.Design.Messages.Count
             this.Design.Program = file
             this.Design.WorkingDirectory = this.folder
+            this.Design.Sandbox = this.Model != undefined ? this.Model.PreviewSandbox : "design"
             try {
                 this.Design.Start()
             } catch (Exception e) {
@@ -821,6 +839,7 @@ namespace SparkMarkup {
         public undefined Drawn(defined int exitCode) {
             this.Draws = this.Draws + 1
             this.Design.TakePlaces()
+            if ((exitCode != 0 || !this.Design.HasPicture) && this.Retry(exitCode)) { return }
             if (exitCode != 0 || !this.Design.HasPicture) {
                 var said = new List<string>()
                 var all = this.Design.Messages
@@ -840,6 +859,36 @@ namespace SparkMarkup {
                 foreach (x in this.PendingLines) { l.Add(x) }
                 this.Draw(s, l)
             }
+        }
+
+        // The script of the design view failed: a class of the project threw in the sandbox (`@fail class|message`, exit code 3) - serve draws it as a placeholder with that
+        // reason; or the script did not compile with the files of the project - serve gives the plain placeholders. True: a new script was asked for.
+        bool Retry(defined int exitCode) {
+            // (only a script that ended by itself: 3 is its `@fail`, 1 a script that did not compile or ran into an error - not one that was closed or killed with the editor)
+            if (this.retries >= 8 || (exitCode != 3 && exitCode != 1)) { return false }
+            var all = this.Design.Messages
+            for (var i = this.Design.FirstMessage; i < all.Count; i = i + 1) {
+                string m = all[i]
+                if (m.StartsWith("@fail ")) {
+                    var rest = m.Substring(6)
+                    var bar = rest.IndexOf("|")
+                    if (bar <= 0) { return false }
+                    this.Skip.Add(rest.Substring(0, bar))
+                    this.Skip.Add(rest.Substring(bar + 1))
+                    this.retries = this.retries + 1
+                    this.PendingScript = undefined
+                    this.Refresh()
+                    return true
+                }
+            }
+            if (!this.NoReal) {
+                this.NoReal = true
+                this.retries = this.retries + 1
+                this.PendingScript = undefined
+                this.Refresh()
+                return true
+            }
+            return false
         }
 
         // A click on an element of the design view: the caret goes into its start tag.

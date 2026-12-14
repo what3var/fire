@@ -25,6 +25,7 @@ ui.Run()
 | Member | Meaning |
 |---|---|
 | `Program`, `Arguments`, `WorkingDirectory` | what runs: a `.fire` file or a project with `forge run`, a program file `.fbc` with `fire run` (the `forge`/`fire` next to this program, `FIRE_FORGE`/`FIRE_VM`, else from `PATH`) |
+| `Sandbox` | a [sandbox policy](../spec/SANDBOX.md) for the program (`""` none; `design`, `all`, `+file-write`, ...): the variable `FIRE_SANDBOX` of the program - its natives with effects throw a `SandboxException` |
 | `Executable` | another program to start instead (it gets `Program` and the arguments as they are) |
 | `AutoStart` | start when the view is first polled (default true) |
 | `Start()`, `Stop(wait = 2000)`, `Restart()` | stop: the window is closed (the program's loop ends), a program that does not end within `wait` ms is ended |

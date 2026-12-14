@@ -317,7 +317,7 @@ data-template rules stay as documented in `docs/ui/markup.md`.
 
 * Parse + Bind run for `markupModel` (problems with columns, element types, the resolved class), `markupAttributes` (members of the *resolved* class chain, kinds and choices from the derived definition - also for `local:` elements and for unsaved code of the same project), `markupCompletion` (element names from the index: default namespaces + bound prefixes; attributes; enum members; `[Content]` children), `diagnostics` of the `.fxml` document (Bind problems in the Error List with codes).
 * The three scanners of `serve_markup.c` collapse: `smTElements` becomes Parse itself (it already has the spans), `smSuggest` asks Parse's tolerant tree for "which element/attribute is at the caret", `smReadInfo` (keys, names, handlers by pattern) reads the same tree. The JSON of `markupModel` stays compatible (new fields only: `type`, `column`).
-* **Design view with custom elements.** The preview script runs in a separate process that has only the library packages. For classes **generated from markup** the preview emits the tree *inlined* (the root's base type plus its children, as if written in place). For classes of the **code** the preview emits the nearest base class that is in a library package plus an outline with the class name (a placeholder, like `{Expr}` values are left out today). Classes of libraries the project imports are real (`#import` goes into the preview script; they are not part of the "safe" `UI.*` test but are run as code of the user - *Assumption A7*: same trust as running the program). Including the project's own classes in the preview process is **not** planned (decision 10).
+* **Design view with custom elements.** The preview script runs in a separate process that has only the library packages. For classes **generated from markup** the preview emits the tree *inlined* (the root's base type plus its children, as if written in place). For classes of the **code** the preview emits the nearest base class that is in a library package plus an outline with the class name (a placeholder, like `{Expr}` values are left out today). Classes of libraries the project imports are real (`#import` goes into the preview script; they are not part of the "safe" `UI.*` test but are run as code of the user - *Assumption A7*: same trust as running the program). Including the project's own classes in the preview process was not planned (decision 10); [phase 9](#phase-9-code-at-design-time-and-at-run-time) does it, in a sandbox.
 * Property grid of spark: unchanged protocol (`kind` + `choices`); more kinds only if new ones appear.
 
 ### Stand phase 2: DeclIndex (12.12.2026)
@@ -915,6 +915,18 @@ the class if its generated code runs; if it does not, it is reported.
 **Work order** (each step a small commit with tests and docs): 0 inventory and design (this section, SANDBOX.md); 1 attributes, `UI.Design.Active`, reflection, errors;
 2 the sandbox mechanism in the VM (and the runtime), `SandboxException`, the policy from the host, tests, the measured cost; 3 the designer runs the classes of the project;
 4 `[DesignData]`.
+
+### Stand phase 9 (14.12.2026)
+
+Built: steps 0 to 3 of the work order - the attributes with `UI.Design.Active` (E3168-E3176), the sandbox in the VM ([SANDBOX.md, Stand](spec/SANDBOX.md#stand)), and the consumer:
+`markupModel` with `"real": true` makes a script that `#include`s the files of the project (and of its libraries) that hold only declarations (no statement outside of a class;
+`.fxml` files too, so the markup classes `Title.fxml` run as real classes), sets `UI.Design.Active`, creates the project's classes and reports a class that throws as
+`@fail <class>|<message>` with exit code 3; asked again with `"skip": {class: reason}` the class is a placeholder with the reason in a second label, as is a `[RuntimeOnly]` class.
+The answer carries `previewSandbox` (`design` plus the `[DesignAllow]` categories of the classes of the document: the circuit classes bring `device` and `audio`).
+spark's design view (`HostView.Sandbox` = `FIRE_SANDBOX`) runs the script under it, asks again for each class that failed (at most 8 times per edit) and falls back to the plain
+placeholder script (`"real": false`) when the script with the project's files does not compile. Limits: which class failed is the one made last (`FxPreview.Current`: the error
+of a property setter after a child was made names the child); the skip list and the fallback stay while the editor is open; a hang (a class that waits for ever) is not stopped.
+Not built: step 4, `[DesignData]`.
 
 ## Appendix A - assumptions to check in Phase 0
 

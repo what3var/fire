@@ -1,6 +1,7 @@
 namespace Circuits {
     /// <summary>A circuit: parts and nested circuits, its own ports (to use it as a part of a larger one) and a ground. Run/Step simulate it in time steps.
     /// The first step after a change compiles the circuit into a plan for the kernel of the package.</summary>
+    [DesignAllow "device", "audio"]
     class Circuit : Part {
         List<Part> parts
         List instruments

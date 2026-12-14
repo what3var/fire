@@ -810,6 +810,7 @@ element HostView  class UI.Host.HostView  package ui.host
   prop MinWidth int
   prop Pen pen
   prop Program text
+  prop Sandbox text
   prop Style style
   prop Template template
   prop ToolTip text

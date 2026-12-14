@@ -1,0 +1,33 @@
+title: forge serve - the design view runs the classes of the project in the sandbox (docs/spec/SANDBOX.md, phase 9): markupModel with real includes the files of the project and sets UI.Design.Active; a class that writes a file fails with the SandboxException and is asked again as a placeholder with its reason; a [RuntimeOnly] class is a placeholder at once
+env FIRE_DISPLAY=headless
+env FIRE_MARKUP_SOURCES=$CASE/../../../packages
+sh cp -r $CASE/app $OUT/app
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"method":"project","params":{"key":"k1","files":[{"path":"$OUT/app/items.fire"},{"path":"$OUT/app/Shell.fxml"},{"path":"$OUT/app/main.fire"}]}}' '{"id":2,"method":"markupModel","params":{"path":"$OUT/app/Shell.fxml","key":"k1","preview":true,"real":true}}' '{"id":3,"method":"markupModel","params":{"path":"$OUT/app/Shell.fxml","key":"k1","preview":true,"real":true,"skip":{"App.Leaky":"threw in the sandbox"}}}' '{"id":4,"method":"markupModel","params":{"path":"$OUT/app/Shell.fxml","key":"k1","preview":true}}' '{"id":5,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
+save serve
+# the policy of the preview, and the real script: the file of the classes is included, the flag is set, a failure is reported with its class
+contains "\"previewSandbox\":\"design\""
+sh test ! -s $OUT/serve.err
+sh grep '^{"id":2,' $OUT/serve.out | sed 's/.*"preview":"//; s/","previewLines".*//' | sed 's/\\u000A/\n/g; s/\\"/"/g; s/\\\\/\\/g' > $OUT/real.fire
+sh grep -q '#include ".*items.fire"' $OUT/real.fire
+sh grep -q 'UI.Design.Active = true' $OUT/real.fire
+sh grep -q 'FxPreview.Current = "App.Leaky"' $OUT/real.fire
+sh grep -q 'new App.Fine()' $OUT/real.fire
+sh ! grep -q 'new App.Later()' $OUT/real.fire
+# run under the policy of the design view: the class that writes a file throws the SandboxException and the script says which class
+env FIRE_SANDBOX=design
+cd $OUT/app
+forge=3 run $OUT/real.fire
+contains "@fail App.Leaky|The sandbox does not allow"
+contains "capability 'file-write'"
+sh test ! -e $OUT/app/sandbox-leak.txt
+# asked again with the class that failed: a placeholder with the reason, the script draws
+sh grep '^{"id":3,' $OUT/serve.out | sed 's/.*"preview":"//; s/","previewLines".*//' | sed 's/\\u000A/\n/g; s/\\"/"/g; s/\\\\/\\/g' > $OUT/again.fire
+sh grep -q 'threw in the sandbox' $OUT/again.fire
+sh grep -q 'RuntimeOnly' $OUT/again.fire
+sh ! grep -q 'new App.Leaky()' $OUT/again.fire
+forge run $OUT/again.fire
+contains "@1 "
+sh test ! -e $OUT/app/sandbox-leak.txt
+# without `real` the preview is what it was: placeholders, no include
+sh ! grep '^{"id":4,' $OUT/serve.out | grep -q '#include'
