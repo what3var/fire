@@ -1,69 +1,126 @@
 # fire documentation
 
-fire is a programming language with its own tools:
+**fire** is a programming language with its own tools: a compiler that runs programs in a virtual machine or builds them natively for desktops, browsers and
+boards, an editor with debugger and designers, and a package manager. This is the start page of the documentation: what you want to do, where each subject
+lives, and the lists to look things up. In spark, `Ctrl+F1` (*Help > Documentation*) opens this page, `F1` the tutorial.
 
-| Name | What it is |
+| Tool | What it is |
 | --- | --- |
-| **fire** | the language |
-| **forge** | the compiler and runner: VM, native builds, tests (`forge run`, `forge build`, `forge test`) |
-| **spark** | the editor (IDE) with debugger, designers and the device panel |
-| **ember** | the package manager |
+| **fire** | the language, and the program `fire` that runs compiled programs |
+| **forge** | the compiler and runner on the command line: `forge run`, `forge build`, `forge test` ([forge](tools/forge.md)) |
+| **spark** | the editor (IDE) with debugger, test explorer, designers and the device panel ([spark](tools/spark.md)) |
+| **ember** | the package manager: `ember find`, `ember install` ([ember](tools/ember.md)) |
 
-New here? Start with **First Steps** in spark (*Help > First Steps*, [source](../src/fire.Editor/Help/First%20Steps.md)) and then
-[the language](language/README.md).
+## I want to ...
 
-## The language
-
-The [language reference](language/README.md) - one page per topic, with examples that run as they are and exercises. It is also in spark under
-*Help > The fire Language*.
-
-* Basics, types, operators, control flow, [units](language/05-units.md), strings, [arrays and lists](language/07-arrays-and-lists.md)
-* [Classes](language/08-classes.md), [interfaces and generics](language/09-interfaces-and-generics.md), enums, extensions, lambdas
-* [Ownership](language/13-ownership.md) - who owns an object, `take`, `copy`/`flat`, `[NoCopy]`, ownership in property accessors
-* [Exceptions](language/14-exceptions.md), [threads and actors](language/15-threads-and-actors.md) (`fire`, `taking`, `handover`, `sync`)
-* [Probes and reflection](language/16-probes-and-reflection.md), [directives](language/17-preprocessor.md), [native code](language/18-native-code.md)
-* [The standard library](language/19-standard-library.md), [Time](language/20-time.md)
-* [Planned for the language](language/roadmap.md)
-
-## Libraries by topic
-
-| Topic | Pages |
+| I want to ... | Start here |
 | --- | --- |
-| **User interfaces** | [Overview and first window](ui/README.md) · [Layout and containers](ui/containers.md) · [Controls](ui/controls.md) · [Lists and trees](ui/lists.md) · [Menus, tool bars, popups](ui/menus.md) · [Shapes, images, drawing](ui/shapes.md) · [Styles, templates, binding](ui/styling.md) · [Input, drag & drop](ui/input.md) · [Windows, theme, effects](ui/windows.md) · [Common dialogs](ui/dialogs.md) · [Docking](ui/docking.md) · [Markup (`.fxml`)](ui/markup.md) |
-| **Graphics** | [2D: framebuffers, renderer, windows](graphics/README.md) · [Fonts](graphics/fonts.md) · [3D scenes](graphics/3d.md) · [Models and animations](graphics/models.md) · [Terrains](graphics/terrain.md) · [Particles and effects](graphics/effects.md) · [Physics](graphics/physics.md) |
-| **Networking** | [Overview, TCP and UDP](networking/README.md) · [HTTP](networking/http.md) · [TLS](networking/tls.md) · [MCP](networking/mcp.md) · [WiFi](networking/wifi.md) |
-| **AI** | [A small language model on the CPU](ai/README.md) · [The models](ai/models.md) · [An agent with tools](ai/agent.md) · [The assistant of spark](ai/assistant.md) |
-| **Audio** | [Sound output and input](audio/README.md) · [Tracker modules](audio/tracker.md) |
-| **Circuits** | [Simulation, schematics, the circuit editor](circuits/README.md) |
-| **Devices** | [Device framework](devices/README.md) · [GPIO](devices/gpio.md) · [I2C](devices/i2c.md) · [SPI](devices/spi.md) · [USB](devices/usb.md) |
-| **Standard library** | [Files](stdlib/filesystem.md) · [Streams](stdlib/io.md) · [Console](stdlib/console.md) · [Machine](stdlib/machine.md) · [DOS and XMS](stdlib/dos.md) · [JSON](stdlib/json.md) · [Hashes](stdlib/hash.md) · [Compression, Zip and Tar](stdlib/compression.md) · [Regular expressions](stdlib/regex.md) · [Processes](stdlib/process.md) · [Resources](stdlib/resources.md) · [Random, Guid, LINQ](stdlib/more.md) · [Setup: program stamp, tools](stdlib/setup.md) · [Translations, plurals, number and date formats (`i18n`)](i18n/README.md) |
+| install fire and run my first program | [First Steps](tools/first-steps.md) (`F1` in spark) · [building fire from the sources](BUILDING.md) · [Help > Samples in spark](tools/spark.md) |
+| learn the language | [The language reference](language/README.md): one page per topic, examples that run as they are, exercises |
+| find my way around the editor | [spark, the editor](tools/spark.md) · [projects and solutions](tools/projects.md) · [templates](tools/templates.md) · [git](tools/git.md) · [notes and todo lists](tools/notes.md) |
+| build a window, a form or a tool with a user interface | [User interfaces](ui/README.md) · [controls](ui/controls.md) · [markup (`.fxml`)](ui/markup.md) |
+| draw, animate, make a 3D scene or a game | [Graphics 2D](graphics/README.md) · [3D scenes](graphics/3d.md) · [physics](graphics/physics.md) · [input](ui/input.md) |
+| play sound or music | [Audio](audio/README.md) · [tracker modules](audio/tracker.md) |
+| read and write files, text, JSON, ZIP | [Files](stdlib/filesystem.md) · [streams](stdlib/io.md) · [JSON](stdlib/json.md) · [compression](stdlib/compression.md) |
+| store data in a database | [Data: databases](data/README.md) · [data models (`.fdata`)](data/designer.md) |
+| talk over the network, call or serve HTTP | [Networking](networking/README.md) · [HTTP](networking/http.md) · [TLS](networking/tls.md) |
+| talk to hardware: serial ports, GPIO, I2C, SPI, USB | [Devices](devices/README.md) · [GPIO](devices/gpio.md) · [I2C](devices/i2c.md) · [SPI](devices/spi.md) · [USB](devices/usb.md) |
+| run a program in the browser, on an ESP32, or on an old PC | [Targets](targets/README.md) · [Browser](targets/wasm.md) · [ESP32](targets/esp32.md) · [DOS and old PCs](targets/dos.md) |
+| make a native program or publish one | [Targets: native builds](targets/README.md) · [forge build](tools/forge.md) · [projects: publish](tools/projects.md) |
+| write tests | [Testing](tools/testing.md) (`[Test]`, `forge test`, the Test Explorer) |
+| use a package or share my own code | [Packages and ember](packages/README.md) · [libraries and plugins](libraries/README.md) · [a library in fire only](libraries/building.md) |
+| translate my program | [Translations, plurals, number and date formats](i18n/README.md) |
+| run a small language model or an agent | [AI](ai/README.md) · [an agent with tools](ai/agent.md) · [the assistant of spark](ai/assistant.md) |
+| make circuits and simulate them | [Circuits](circuits/README.md) |
+| understand an error or a warning | [Error codes and warnings](tools/errors.md) |
+| extend spark or embed fire in a C program | [spark.api](spark/API.md) · [generators in a package](spec/GENERATORS.md) · [embedding](spec/EMBED.md) |
+| see what is planned | [Roadmaps and decisions](#roadmaps-and-decisions) |
 
-## Building and sharing code
+There is no separate page for troubleshooting yet. For a build that fails, the *Build Log* and the *Error List* of spark (or the output of `forge build`)
+name an error code that [errors.md](tools/errors.md) explains; a missing C compiler is offered by forge and by spark's *Help > Setup Wizard...*; stale packages
+are repaired by `forge install-standard` ([forge](tools/forge.md)).
 
-| Topic | Pages |
+## The areas
+
+### Language and libraries
+
+| Area | What is in it | Start |
+| --- | --- | --- |
+| **The language** | 20 chapters: basics, types, units, classes, ownership, exceptions, threads and actors, probes, directives, native code | [language/README.md](language/README.md) |
+| **Standard library** | files, streams, console, processes, JSON, hashes, compression, regular expressions, resources, random numbers, queries, the PC hardware | [language/19-standard-library.md](language/19-standard-library.md) |
+| **User interfaces** | windows, layout, controls, lists, menus, styles and binding, docking, dialogs, the markup `.fxml` and its designer | [ui/README.md](ui/README.md) |
+| **Graphics** | 2D framebuffers, fonts, 3D scenes, models, terrains, particles, physics | [graphics/README.md](graphics/README.md) |
+| **Audio** | sound output and input, tracker modules | [audio/README.md](audio/README.md) |
+| **Networking** | TCP, UDP, HTTP client and server, TLS, MCP, WiFi | [networking/README.md](networking/README.md) |
+| **Data** | databases (SQLite, MySQL, PostgreSQL, SQL Server, memory), the ORM, migrations | [data/README.md](data/README.md) |
+| **AI** | a language model on the CPU, an agent with tools, the assistant of spark | [ai/README.md](ai/README.md) |
+| **Devices** | the device framework, GPIO, I2C, SPI, USB | [devices/README.md](devices/README.md) |
+| **Circuits** | simulation, schematics, the circuit editor | [circuits/README.md](circuits/README.md) |
+| **Translations** | `i18n`: texts, plurals, number and date formats | [i18n/README.md](i18n/README.md) |
+
+### Building and sharing code
+
+| Area | What is in it | Start |
+| --- | --- | --- |
+| **Packages** | using packages with ember, building a package, packages with natives in C | [packages/README.md](packages/README.md) |
+| **Libraries** | libraries and plugins, building one, libraries with natives | [libraries/README.md](libraries/README.md) |
+| **Targets** | Windows, Linux, macOS, the browser (wasm), ESP32, ESP8266, FreeRTOS, DOS and old PCs | [targets/README.md](targets/README.md) |
+
+### Tools
+
+| Area | What is in it | Start |
+| --- | --- | --- |
+| **spark** | the editor, the debugger, the Test Explorer, the designers; as an MCP server; what is done in spark in fire | [spark.md](tools/spark.md) · [MCP](tools/spark-mcp.md) · [parity list](tools/spark-parity.md) |
+| **forge** | every command of the compiler and runner, the report for tools | [forge.md](tools/forge.md) |
+| **Projects** | `.fireproj` and `.firesln`: files, references, settings, build actions, publish | [projects.md](tools/projects.md) |
+| **Testing** | `[Test]` methods, `forge test`, the Test Explorer | [testing.md](tools/testing.md) |
+| **Errors** | the codes `E`, `TC`, `W` and what to do | [errors.md](tools/errors.md) |
+| **Notes, git, templates** | todo lists and overviews, git in the editor, templates for new files and projects | [notes](tools/notes.md) · [git](tools/git.md) · [templates](tools/templates.md) |
+
+### Inside fire
+
+For contributors and the curious: how the compiler, the VM and the native backend work. These pages describe the implementation; where they and the code
+disagree, the code is right. Several are written in German.
+
+| Subject | Pages |
 | --- | --- |
-| **Packages** | [Using packages, ember](packages/README.md) · [Building a package (fire only)](packages/building.md) · [Packages with natives (C/C++)](packages/natives.md) |
-| **Libraries** | [Libraries and plugins](libraries/README.md) · [Building a library (fire only)](libraries/building.md) · [Libraries with natives](libraries/natives.md) |
-| **Targets** | [Overview, native builds](targets/README.md) · [Windows](targets/windows.md) · [Linux](targets/linux.md) · [macOS](targets/macos.md) · [Browser (wasm)](targets/wasm.md) · [ESP32](targets/esp32.md) · [FreeRTOS](targets/freertos.md) |
+| **The language** | [specification](spec/SPEC.md) · [gradual typing](spec/TYPES.md) · [threading design](spec/THREADING_DESIGN.md) · [lambdas, reflection and probes](spec/DESIGN_LAMBDA_REFLECTION_PROBE.md) · [stack traces](spec/STACKTRACE.md) |
+| **Compiler and VM** | [forge in C](spec/FORGE_C.md) · [the VM in C](spec/VM_C.md) · [bytecode](spec/BYTECODE.md) · [`forge serve`](spec/FORGE_SERVE.md) · [`forge plan --json`](spec/PLAN_JSON.md) · [embedding](spec/EMBED.md) |
+| **Native backend** | [fire to C](spec/NATIVE_BACKEND.md) · [debug protocol](spec/NATIVE_DEBUG_PROTOCOL.md) · [splitting the C](spec/NATIVE_SPLIT.md) |
+| **Graphics and UI platform** | [graphics layer](spec/GRAPHICS_LAYER.md) · [display layer and effects](spec/UI_PLATFORM.md) |
+| **Extensions and generators** | [generators of packages](spec/GENERATORS.md) · [the scope of a plugin](spec/PLUGINS.md) · [spark.api](spark/API.md) · [spark.services](spark/SERVICES.md) |
 
-## Tools
+## Reference lists
 
-* [spark, the editor](tools/spark.md) · [spark as an MCP server](tools/spark-mcp.md) · [the list of equality: C# spark and spark in fire](tools/spark-parity.md)
-* [Projects and solutions](tools/projects.md) (`.fireproj`, `.firesln`)
-* [forge on the command line](tools/forge.md)
-* [Building fire](BUILDING.md) (`fire.sln`: forge-c, forge and the VM, ember, spark; Visual Studio on Windows)
-* [Benchmarks](BENCHMARKS.md): fire (VM and native) against C, Rust, Java, C#, Node, Python, Ruby and PHP (`tests/bench/compare`)
-* [Testing](tools/testing.md) (`[Test]`, `forge test`, the Test Explorer)
-* [Error codes and warnings](tools/errors.md)
-* spark: [templates](tools/templates.md), [git](tools/git.md), [notes](tools/notes.md)
+| List | Where |
+| --- | --- |
+| **Language** | the [chapters](language/README.md) · [specification](spec/SPEC.md) · [types](spec/TYPES.md) · [directives and warnings](language/17-preprocessor.md) |
+| **Standard library** | [files](stdlib/filesystem.md) · [streams](stdlib/io.md) · [console](stdlib/console.md) · [machine](stdlib/machine.md) · [DOS and XMS](stdlib/dos.md) · [x86](stdlib/x86.md) · [JSON](stdlib/json.md) · [hashes](stdlib/hash.md) · [compression](stdlib/compression.md) · [regular expressions](stdlib/regex.md) · [processes](stdlib/process.md) · [resources](stdlib/resources.md) · [random, Guid, LINQ](stdlib/more.md) · [setup and program stamp](stdlib/setup.md) |
+| **Packages** | [ember and the sources](packages/README.md) · [forge as a package](packages/forge.md) · [natives](packages/natives.md) · [time](language/20-time.md) |
+| **User interface** | [controls](ui/controls.md) · [markup reference](ui/markup_reference.md) (generated from the code) · [code editor](ui/code.md) · [Markdown view](ui/markdown.md) · [workbench controls](ui/workbench.md) · [programs in a view](ui/host.md) |
+| **Tools** | [forge commands](tools/forge.md) · [ember commands](tools/ember.md) · [project files](tools/projects.md) · [error codes](tools/errors.md) |
+| **Specifications** | [Inside fire](#inside-fire) |
 
-## Inside fire
+## Roadmaps and decisions
 
-For contributors: how the compiler, the VM and the native backend work. These pages describe the implementation; where they and the code disagree,
-the code is right.
+What is planned, and what has been decided. Several pages are written in German.
 
-* [Language specification](spec/SPEC.md), [bytecode](spec/BYTECODE.md), [gradual typing](spec/TYPES.md), [threading design](spec/THREADING_DESIGN.md)
-* [Native backend (fire -> C)](spec/NATIVE_BACKEND.md), [debug protocol of native programs](spec/NATIVE_DEBUG_PROTOCOL.md), [splitting the C into several files (concept)](spec/NATIVE_SPLIT.md)
-* [Graphics layer](spec/GRAPHICS_LAYER.md), [own display layer and effects](spec/UI_PLATFORM.md)
-* [Roadmap](ROADMAP.md) - what is planned and in which order
-* [Decisions](DECISIONS.md) - open and settled questions about the language and the runtime
+| Page | What it is |
+| --- | --- |
+| [ROADMAP.md](ROADMAP.md) | the main roadmap: fire in fire, the language and the libraries |
+| [language/roadmap.md](language/roadmap.md) | what is planned for the language and its tools |
+| [DECISIONS.md](DECISIONS.md) | open and settled questions about the language and the runtime |
+| [ROADMAP_IDE.md](ROADMAP_IDE.md) | spark from C# to fire: phases, state and the open points |
+| [ROADMAP_C_PORT.md](ROADMAP_C_PORT.md) | the VM and the compiler from .NET to C |
+| [ROADMAP_FXML.md](ROADMAP_FXML.md) | the markup `.fxml` and its designer |
+| [ROADMAP_TASKS.md](ROADMAP_TASKS.md) | tasks, `await` and multicore |
+| [ROADMAP_DATA.md](ROADMAP_DATA.md) | databases and the ORM |
+| [ROADMAP_EXPRESSIONS.md](ROADMAP_EXPRESSIONS.md) | expression trees |
+| [ROADMAP_HTTP.md](ROADMAP_HTTP.md) | HTTP serving |
+| [BENCHMARKS.md](BENCHMARKS.md) | fire (VM and native) against C, Rust, Java, C#, Node, Python, Ruby and PHP |
+
+## About these pages
+
+Every code block on the pages of the language and the libraries is a complete program that you can copy into a new file in spark and run with `F5`, or run with
+`forge run file.fire`. `// 42` after a statement shows what it prints. Words in `this style` are code. The pictures are made from the examples of the pages
+themselves ([how](images/README.md)). The pages are plain Markdown: spark shows them in the preview, and GitHub shows them as they are.
