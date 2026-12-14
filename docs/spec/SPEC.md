@@ -1143,8 +1143,27 @@ Per argument the closeness is, from the closest:
 6. `class` (any object),
 7. an untyped or `any` parameter.
 
-An **enum** parameter counts as an `int` one here (an enum value is an `int` under its type name): `M(int x)` next to `M(Color c)` - or `M(Color c)` next to `M(Shade s)` - is
-the same signature, and the second declaration is an error. An enum value does not go into an `int` parameter without `!int` (`TC002`), so where both forms are wanted they need different names.
+An **enum** is a type of its own here (DECISIONS D8, Nachtrag 14.12.2026): `M(int x)` next to `M(Color c)` and `M(Color c)` next to
+`M(Shade s)` are overloads; the same enum twice (also spelled `Side` and `Geo.Side`) is the same signature (`E4000`). A value of an enum fits a parameter
+of exactly its enum, like an exact basic type (1.); a number fits no enum parameter, and where the type checker chooses by the static types an
+enum value fits no `int` parameter either (no implicit conversion, as for an assignment: `TC001`/`TC002`). Where the values decide (`any`), a value of an
+enum that has no overload of its enum still goes into an `int` parameter - as it does into a single method (it is its number there, 8.10b) - ranked
+just below the exact type, above the `int` for a `word` or `float` parameter (3.). So with `F(int a, int m = 0)` next to `F(int a, Color m)`,
+`F(1, 1)` runs the first and `F(1, Color.Red)` the second, also when the argument is an `any`; a method reference chooses by its target type
+(`lambda<Color>` the enum overload, 4.2.2). Constructors are overloaded the same way.
+
+```
+class Show {
+    public static string Of(int n) { return "int" }
+    public static string Of(Color c) { return "color" }
+    public static string Of(Shade s) { return "shade" }
+}
+Show.Of(2)               // int
+Show.Of(Color.Red)       // color
+any v = Shade.Dark
+Show.Of(v)               // shade
+Show.Of(Color.Red!int)   // int
+```
 
 So between a derived class, its base class, an interface and a generic
 parameter the priority is exactly that order: **derived > base > interface >
