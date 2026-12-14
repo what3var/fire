@@ -1879,6 +1879,13 @@
     "ended": "Der Assistent wurde beendet: {line} (siehe Ausgabe)",
     "endedOutput": "Der Assistent wurde beendet (Exitcode {code}):",
     "failed": "Der Assistent konnte nicht starten: {reason}",
-    "nativeFailed": "Der native Assistent konnte nicht starten ({reason}) - er läuft in der virtuellen Maschine."
+    "nativeFailed": "Der native Assistent konnte nicht starten ({reason}) - er läuft in der virtuellen Maschine.",
+    "modelWhen.title": "Anderes Modell",
+    "modelWhen.text": "Der Assistent läuft. Wann soll er {model} nehmen?",
+    "modelWhen.answer": "Nach der nächsten Antwort",
+    "modelWhen.answer.tip": "Sobald der Assistent seine laufende Antwort beendet hat - sofort, wenn er gerade nicht antwortet.",
+    "modelWhen.session": "Mit der nächsten Sitzung",
+    "modelWhen.session.tip": "Der Assistent behält sein Modell, bis er eine andere Sitzung beginnt (Neue Sitzung, eine andere aus seiner Liste) oder neu startet.",
+    "modelWhen.cancel.tip": "Behält das Modell, das der Assistent hat."
   }
 }

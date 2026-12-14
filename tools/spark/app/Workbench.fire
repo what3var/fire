@@ -384,7 +384,9 @@ namespace SparkApp {
             if (this.firstStart != undefined) { this.firstStart.Done() }
             // (switched on or off there - it may have written its model into assistant.json)
             this.Assistant.Apply()
-            if (this.AskFirstStart && this.welcomeAtStart) { this.ShowWelcomeAtStart() }
+            // (another model chosen there while the assistant ran: when it takes it - the question instead of the welcome dialog)
+            if (this.Assistant.ModelToAsk != "") { this.Assistant.AskWaitingModel() }
+            else if (this.AskFirstStart && this.welcomeAtStart) { this.ShowWelcomeAtStart() }
         }
 
         // ---- dialogs ----

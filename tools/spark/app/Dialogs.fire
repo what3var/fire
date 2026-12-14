@@ -437,6 +437,35 @@ namespace SparkApp {
         }
     }
 
+    // Another model for the assistant while it runs (Tools > Assistant > Model, the page of the assistant of the first start): when it takes it - "answer"
+    // (as soon as its current answer is through; at once when it does not answer), "session" (when it begins another session or starts again) - or
+    // "cancel" (the model stays). AssistantService.ModelAnswered hears it.
+    class ModelWhenDialog : SparkDialog {
+        public string Character = ""
+        public string Model = ""
+        // the question as it is shown (the tests read it)
+        public string Text = ""
+
+        construct(Workbench bench, string character, string model, string name) : base(bench, I18n.Text("spark", "assistant.modelWhen.title"), 520, 170) {
+            this.Character = character
+            this.Model = model
+            this.Text = I18n.Format("spark", "assistant.modelWhen.text", "model", name)
+            var l = this.AddLabel(this.Text)
+            l.WordWrap = true
+            var a = this.AddButton(I18n.Text("spark", "assistant.modelWhen.answer"), "answer")
+            a.ToolTip = I18n.Text("spark", "assistant.modelWhen.answer.tip")
+            var s = this.AddButton(I18n.Text("spark", "assistant.modelWhen.session"), "session")
+            s.ToolTip = I18n.Text("spark", "assistant.modelWhen.session.tip")
+            var c = this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            c.ToolTip = I18n.Text("spark", "assistant.modelWhen.cancel.tip")
+            this.DefaultResult = "answer"
+        }
+
+        public override undefined Closed(string result) {
+            this.Bench.Assistant.ModelAnswered(this.Character, this.Model, result == "answer" || result == "session" ? result : "")
+        }
+    }
+
     // (spark.api 1.3) A question of an extension - IEditorHost.Confirm, Ask, Input, Message: its text (broken into lines), its buttons, for Input a
     // field. The answer goes to the lambda of the extension when the dialog closes, also when it was cancelled; what the lambda throws goes to the
     // Output panel (spark goes on).
@@ -1506,8 +1535,14 @@ namespace SparkApp {
                 var switchedOn = this.AssistantOn.IsChecked
                 b.Settings.Set("spark", "assistant", switchedOn)
                 if (switchedOn) {
-                    var why = FirstStartDialog.WriteAssistant(b, FirstStartDialog.Characters()[UI.M.Max(0, this.Character.SelectedIndex)], this.Model.SelectedId)
+                    string model = this.Model.SelectedId
+                    // (another model while the assistant runs: the file keeps the model it has; when it is taken is asked after this dialog -
+                    // AssistantService.AskWaitingModel)
+                    var before = FirstStartDialog.ReadAssistant(b)
+                    bool ask = b.Assistant.Connected && model != before[1]
+                    var why = FirstStartDialog.WriteAssistant(b, FirstStartDialog.Characters()[UI.M.Max(0, this.Character.SelectedIndex)], ask ? before[1] : model)
                     if (why != "") { b.Status(I18n.Format("spark", "status.fileFailed", "reason", why)) }
+                    else if (ask) { b.Assistant.ModelToAsk = model }
                 }
                 if (this.FileTypeChoice != undefined && FileTypes.Program() != undefined) {
                     var types = this.FileTypeChoice.Selected()

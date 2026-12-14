@@ -300,6 +300,9 @@ namespace SparkApp {
         // a poke that waits until the assistant has connected to this spark (its MCP session): until then it would be lost - the clock time up to
         // which it waits (0: none waits)
         public defined int PokeDue = 0
+        // A model the page of the assistant of the first start chose while the assistant ran ("" none): asked when that dialog has closed
+        // (Workbench.FirstStartDone).
+        public string ModelToAsk = ""
 
         construct(Workbench bench) {
             this.bench = bench
@@ -610,25 +613,65 @@ namespace SparkApp {
         // Another character: into assistant.json (the model stays), and a running assistant takes it at once.
         public undefined ChooseCharacter(string id) {
             var chosen = FirstStartDialog.ReadAssistant(this.bench)
-            this.Choose(id, chosen[1])
+            this.Choose(id, chosen[1], "")
         }
 
-        // Another model: into assistant.json (the character stays), and a running assistant loads it.
+        // Another model: with the assistant running (connected to this spark) spark asks first when it is to take it - after the next answer or with
+        // the next session (ModelWhenDialog; Cancel keeps the model); else it goes into assistant.json, which the assistant reads at its start.
         public undefined ChooseModel(string id) {
             var chosen = FirstStartDialog.ReadAssistant(this.bench)
-            this.Choose(chosen[0], id)
+            if (id == chosen[1]) {
+                this.FillMenu()
+                return
+            }
+            if (this.Connected) {
+                this.AskModel(chosen[0], id)
+                return
+            }
+            this.Choose(chosen[0], id, "answer")
         }
 
-        // The choice written (the muted tips and the session in the file stay); a running assistant hears it (the MCP event {"event": "settings",
-        // "character": ..., "model": ...}: it changes its character, loads the model) - one that does not run reads the file at its start.
-        undefined Choose(string character, string model) {
+        // The question of ModelWhenDialog for the model `id` (the name of the catalog in the text).
+        public undefined AskModel(string character, string id) {
+            string name = id
+            var catalog = Spark.Services.ModelCatalog.Load(this.bench.Services.ForgePath)
+            foreach (x in catalog) { if (x.Id == id) { name = x.Name } }
+            this.bench.ShowDialog(new ModelWhenDialog(this.bench, character, id, name))
+        }
+
+        // The answer of ModelWhenDialog: "answer", "session" - or "" (cancelled: the model stays; the menu shows it again).
+        public undefined ModelAnswered(string character, string model, string apply) {
+            if (apply == "") {
+                this.FillMenu()
+                return
+            }
+            this.Choose(character, model, apply)
+        }
+
+        public undefined AskWaitingModel() {
+            if (this.ModelToAsk == "") { return }
+            string id = this.ModelToAsk
+            this.ModelToAsk = ""
+            var chosen = FirstStartDialog.ReadAssistant(this.bench)
+            if (id == chosen[1]) { return }
+            if (this.Connected) { this.AskModel(chosen[0], id) }
+            else { this.Choose(chosen[0], id, "answer") }
+        }
+
+        // The choice written (the muted tips and the session in the file stay); a running assistant hears it - the MCP event {"event": "settings",
+        // "character": ..., "model": ..., "apply": "answer" | "session"}: it changes its character, and takes the model after its next answer (at once
+        // when it is idle) or with its next session (a new or another session, its next start); `apply` "": the character alone (no model in the
+        // event). One that does not run reads the file at its start.
+        undefined Choose(string character, string model, string apply) {
             var why = FirstStartDialog.WriteAssistant(this.bench, character, model)
             if (why != "") {
                 this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", why))
                 return
             }
             if (this.bench.Mcp.IsRunning) {
-                this.bench.Mcp.Notify("{\"event\":\"settings\",\"character\":" + Spark.Services.JsonWriter.Quote(character) + ",\"model\":" + Spark.Services.JsonWriter.Quote(model) + "}")
+                string ev = "{\"event\":\"settings\",\"character\":" + Spark.Services.JsonWriter.Quote(character)
+                if (apply != "") { ev = ev + ",\"model\":" + Spark.Services.JsonWriter.Quote(model) + ",\"apply\":" + Spark.Services.JsonWriter.Quote(apply) }
+                this.bench.Mcp.Notify(ev + "}")
             }
             this.FillMenu()
         }

@@ -78,8 +78,14 @@ tool `spark_state` says - the way of a question to spark and back without a mode
 * **Chosen in spark too.** *Tools > Assistant* in spark in fire has, besides *Enabled*, the character (the submenu is named after the one chosen - *Sparky*
   -, with Sparky, Flint and Wick), *Model* (the models that are there; *Download Models...* opens the page of the assistant of the Setup Wizard) and *Settings...*
   (*Tools > Options > AI Tools*). spark writes the choice into `assistant.json`; a running assistant hears it at once - the MCP event `{"event": "settings",
-  "character": "flint", "model": "lfm3-1.7b"}`: it changes its character as with its own menu and loads the model (while it downloads, thinks or answers: at its
-  next start). The trace of the tests has `character <id>` and `model <id>` for it.
+  "character": "flint", "model": "lfm3-1.7b", "apply": "answer"}` (a character alone: without `model` and `apply`): it changes its character as with its own
+  menu. **Another model while it runs** (connected to this spark): spark asks first - *After the next answer*, *With the next session* or *Cancel* (the model
+  stays, nothing is written); the same question comes after the page of the assistant of the first start (*Help > Setup Wizard*, *Download Models...*) when a
+  model other than the one in `assistant.json` was chosen there. `"apply": "answer"` takes the model as soon as no answer runs - at once when the assistant is
+  idle, else when the answer (its thinking, a download, a load) is through; `"apply": "session"` keeps the model it has until **another session begins** -
+  *New session* or another one of the list (below), or its next start, which loads the model of `assistant.json` anyway. An event without `apply` counts as
+  `answer`. Either way the model is in `assistant.json` at once. The trace of the tests has `character <id>`, `model <id> answer|session` (heard) and
+  `model taken <id>` (taken; also at the start) for it.
 * **Poked, not pushing.** At its very first start it says "Just poke me when you have a question: a click on me, or Ctrl+^ in spark." Afterwards it
   starts quietly (only the character, asleep). A poke - a click on it, or **Ctrl+^** in spark (the key left of 1) - opens the bubble with the question
   line; a second poke closes it.

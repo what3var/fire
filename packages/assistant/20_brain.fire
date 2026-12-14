@@ -82,6 +82,9 @@ namespace Assistant {
         public string WantedCharacter = ""
         // the file of the model that answers ("" none loaded)
         string modelPath = ""
+        // When the model of the settings (another one spark chose) is to be taken: "answer" - as soon as no answer runs, "session" - when another
+        // session begins (NewSession, SwitchSession; else at the next start, which loads the model of the settings anyway); "" nothing waits.
+        public string ModelWhen = ""
 
         construct(string characterId = "") {
             this.Settings = Assistant.Settings.Load()
@@ -137,6 +140,7 @@ namespace Assistant {
             this.ReplaySession()
             this.Say(this.Current.Title == "New session" ? "A new session. What would you like to know?" : "Back in \"" + this.Current.Title + "\".")
             this.Asking = true
+            this.SessionBegan()
         }
 
         // A new session in the folder of the current one (or in `folder`).
@@ -150,6 +154,14 @@ namespace Assistant {
             if (this.agent != undefined) { this.agent.Forget() }
             this.Say("A new session. What would you like to know?")
             this.Asking = true
+            this.SessionBegan()
+        }
+
+        // Another session began: a model that waits for it is taken now (after the answer that runs, if one does).
+        undefined SessionBegan() {
+            if (this.ModelWhen != "session") { return }
+            this.ModelWhen = "answer"
+            this.TakeWaitingModel()
         }
 
         // The session works in `folder` from now on (the user agreed).
@@ -212,6 +224,8 @@ namespace Assistant {
             bool first = !this.Settings.Existed
             if (first) { this.Settings.Save() }
             // (the stand-in of the tests loads none: Assistant.Probe)
+            // (the model of the settings: also one that waited for the next session)
+            if (this.Settings.Model != "") { Assistant.Probe.Trace("model taken " + this.Settings.Model) }
             string path = Assistant.Probe.FakeModel() ? "" : AI.Models.Pick(this.Settings.Model)
             if (path != "") { this.Load(path) }
             if (first) { this.Say(this.Character.Hello + "\n\nJust poke me when you have a question: a click on me, or Ctrl+^ in spark.") }
@@ -333,16 +347,27 @@ namespace Assistant {
 
         // ---- the model ----
 
-        // The model `id` from now on (spark's Tools > Assistant > Model; "" the one that fits): kept in the settings and loaded at once when it is there
-        // and another one answers now - while the assistant downloads, thinks or answers, at its next start.
-        public undefined UseModel(string id) {
-            if (id == this.Settings.Model) { return }
-            this.Settings.Model = id
-            this.Settings.Save()
-            Assistant.Probe.Trace("model " + id)
-            if (Assistant.Probe.FakeModel()) { return }
+        // The model `id` from now on (spark's Tools > Assistant > Model; "" the one that fits): kept in the settings, and taken - `apply` "answer": as
+        // soon as no answer runs (at once when the assistant is idle; while it downloads, thinks, answers or loads, when that is through); "session":
+        // when another session begins (or at the next start). The trace says "model <id> <apply>" and, when it is taken, "model taken <id>".
+        public undefined UseModel(string id, string apply = "answer") {
+            Assistant.Probe.Trace("model " + id + " " + apply)
+            if (id != this.Settings.Model) {
+                this.Settings.Model = id
+                this.Settings.Save()
+            }
+            this.ModelWhen = apply == "session" ? "session" : "answer"
+            this.TakeWaitingModel()
+        }
+
+        // A model that waits for the end of an answer is taken when nothing runs.
+        undefined TakeWaitingModel() {
+            if (this.ModelWhen != "answer") { return }
             if (this.Phase == Assistant.Phase.Downloading || this.Phase == Assistant.Phase.Thinking || this.Phase == Assistant.Phase.Answering || this.Phase == Assistant.Phase.Loading) { return }
-            string path = AI.Models.Pick(id)
+            this.ModelWhen = ""
+            Assistant.Probe.Trace("model taken " + this.Settings.Model)
+            if (Assistant.Probe.FakeModel()) { return }
+            string path = AI.Models.Pick(this.Settings.Model)
             if (path == "" || path == this.modelPath) { return }
             if (this.agent != undefined) {
                 this.KeepSession()
@@ -966,7 +991,9 @@ namespace Assistant {
                 any c = data.Get("character")
                 if (c != undefined && c != "" && c != this.Character.Id) { this.WantedCharacter = "" + c }
                 any m = data.Get("model")
-                if (m != undefined) { this.UseModel("" + m) }
+                // (when: "answer" - after the answer that runs, at once when idle -, "session" - with the next session; without it: "answer")
+                any applyAt = data.Get("apply")
+                if (m != undefined) { this.UseModel("" + m, applyAt == "session" ? "session" : "answer") }
                 return false
             }
             // (the events of another spark than the current one are not the user's concern now)
@@ -1083,6 +1110,8 @@ namespace Assistant {
                 }
             }
             this.SparkEvents()
+            // a model spark chose that waits for the end of the answer
+            if (this.ModelWhen == "answer") { this.TakeWaitingModel() }
             return this.Text != before || this.Choices.Count != choices
         }
     }

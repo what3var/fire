@@ -458,6 +458,8 @@ class AssistantTests {
         sub.Sub.Hot = 1
         root.Dispatch([24, UI.Keys.Enter, 0, UI.KeyMods.None, false])
         Testing.Assert.AreEqual(0, root.Popups.Count)
+        // (the assistant is off: nothing is asked)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "asked although the assistant is off")
         var chosen = SparkApp.FirstStartDialog.ReadAssistant(w)
         Testing.Assert.AreEqual("sparky", chosen[0])
         Testing.Assert.AreEqual("big-one", chosen[1])
@@ -500,7 +502,7 @@ class AssistantTests {
         AssistantFixture.Done()
     }
 
-    [Test "the submenu with the assistant running: Enabled switches it on; another character and another model reach it at once (the MCP event settings: it changes its character, takes the model); Enabled off ends it"]
+    [Test "the submenu with the assistant running: Enabled switches it on; another character reaches it at once (the MCP event settings: it changes its character); another model is asked first - after the next answer (taken at once: it is idle), with the next session (kept until its next start), Cancel (nothing changes); Enabled off ends it"]
     undefined SubmenuSwitchesRunning() {
         var trace = AssistantFixture.Prepare("switch")
         var folder = Environment.Get("FIRE_MCP_FOLDER")
@@ -528,12 +530,50 @@ class AssistantTests {
         AssistantTests.RowNamed(w.menuAssistantCharacter, "Wick").Activate()
         Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "event settings " + me), AssistantFixture.Trace(trace))
         Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "character wick"), AssistantFixture.Trace(trace))
-        // Big One: it takes the model
+        // Big One: spark asks when it is to take it - after the next answer: it is idle, it takes it at once
         AssistantTests.RowNamed(w.menuAssistantModel, "Big One").Activate()
-        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "model big-one"), AssistantFixture.Trace(trace))
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ModelWhenDialog, "no question")
+        SparkApp.ModelWhenDialog q = w.OpenDialog!SparkApp.ModelWhenDialog
+        Testing.Assert.IsTrue(Fixture.Has(q.Text, "Big One"), q.Text)
+        // (nothing written before the answer)
+        Testing.Assert.AreEqual("", SparkApp.FirstStartDialog.ReadAssistant(w)[1])
+        q.Press("answer")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "model big-one answer"), AssistantFixture.Trace(trace))
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "model taken big-one"), AssistantFixture.Trace(trace))
         var chosen = SparkApp.FirstStartDialog.ReadAssistant(w)
         Testing.Assert.AreEqual("wick", chosen[0])
         Testing.Assert.AreEqual("big-one", chosen[1])
+        Testing.Assert.AreEqual("*Big One|-|_Download Models...", AssistantTests.Rows(w.menuAssistantModel))
+        // Small One with the next session: written, heard, not taken (a poke and its answer in between) - until the assistant starts again
+        IO.File.WriteAllText(IO.Path.Combine(Environment.Get("FIRE_MODELS"), "small.gguf"), "1234")
+        w.menuAssistantModel.Opening()
+        AssistantTests.RowNamed(w.menuAssistantModel, "Small One").Activate()
+        q = w.OpenDialog!SparkApp.ModelWhenDialog
+        q.Press("session")
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "model small-one session"), AssistantFixture.Trace(trace))
+        Testing.Assert.AreEqual("small-one", SparkApp.FirstStartDialog.ReadAssistant(w)[1])
+        w.Assistant.Poke()
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "answer "), AssistantFixture.Trace(trace))
+        Testing.Assert.IsFalse(AssistantFixture.HasLine(AssistantFixture.Trace(trace), "model taken small-one"), AssistantFixture.Trace(trace))
+        // Cancel: nothing changes (the file, the menu, the assistant hears nothing)
+        AssistantTests.RowNamed(w.menuAssistantModel, "Big One").Activate()
+        q = w.OpenDialog!SparkApp.ModelWhenDialog
+        q.Press("cancel")
+        Testing.Assert.AreEqual("small-one", SparkApp.FirstStartDialog.ReadAssistant(w)[1])
+        Testing.Assert.AreEqual("*Small One|Big One|-|_Download Models...", AssistantTests.Rows(w.menuAssistantModel))
+        // the same model again: no question
+        AssistantTests.RowNamed(w.menuAssistantModel, "Small One").Activate()
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "asked for the model it has")
+        // the next start of the assistant: it takes Small One
+        w.menuAssistant.Activate()
+        Testing.Assert.IsTrue(AssistantFixture.Ended(w, pid), "the assistant still runs")
+        Testing.Assert.IsFalse(AssistantFixture.HasLine(AssistantFixture.Trace(trace), "model taken small-one"), AssistantFixture.Trace(trace))
+        Testing.Assert.AreEqual(1, AssistantFixture.Trace(trace).Split("model big-one").length - 1, AssistantFixture.Trace(trace))
+        w.menuAssistant.Activate()
+        Testing.Assert.IsTrue(w.Assistant.IsRunning, w.statusText.Text)
+        pid = w.Assistant.ProcessId
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "model taken small-one"), AssistantFixture.Trace(trace))
         // Enabled off: it ends
         w.menuAssistant.Activate()
         Testing.Assert.IsFalse(w.menuAssistant.IsChecked)

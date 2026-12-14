@@ -1879,6 +1879,13 @@
     "ended": "El asistente terminó: {line} (ver la Salida)",
     "endedOutput": "El asistente terminó (código de salida {code}):",
     "failed": "El asistente no pudo iniciarse: {reason}",
-    "nativeFailed": "El asistente nativo no pudo iniciarse ({reason}) - funciona en la máquina virtual."
+    "nativeFailed": "El asistente nativo no pudo iniciarse ({reason}) - funciona en la máquina virtual.",
+    "modelWhen.title": "Otro modelo",
+    "modelWhen.text": "El asistente está en ejecución. ¿Cuándo debe tomar {model}?",
+    "modelWhen.answer": "Después de la próxima respuesta",
+    "modelWhen.answer.tip": "En cuanto el asistente termine su respuesta actual - enseguida si no está respondiendo.",
+    "modelWhen.session": "Con la próxima sesión",
+    "modelWhen.session.tip": "El asistente conserva su modelo hasta que empiece otra sesión (Nueva sesión, otra de su lista) o se inicie de nuevo.",
+    "modelWhen.cancel.tip": "Conserva el modelo que tiene el asistente."
   }
 }

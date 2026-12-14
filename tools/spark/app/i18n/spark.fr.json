@@ -1879,6 +1879,13 @@
     "ended": "L'assistant s'est arrêté : {line} (voir la Sortie)",
     "endedOutput": "L'assistant s'est arrêté (code de sortie {code}) :",
     "failed": "L'assistant n'a pas pu démarrer : {reason}",
-    "nativeFailed": "L'assistant natif n'a pas pu démarrer ({reason}) - il tourne dans la machine virtuelle."
+    "nativeFailed": "L'assistant natif n'a pas pu démarrer ({reason}) - il tourne dans la machine virtuelle.",
+    "modelWhen.title": "Autre modèle",
+    "modelWhen.text": "L'assistant est en cours d'exécution. Quand doit-il prendre {model} ?",
+    "modelWhen.answer": "Après la prochaine réponse",
+    "modelWhen.answer.tip": "Dès que l'assistant a terminé sa réponse en cours - tout de suite s'il ne répond pas.",
+    "modelWhen.session": "À la prochaine session",
+    "modelWhen.session.tip": "L'assistant garde son modèle jusqu'à ce qu'il commence une autre session (Nouvelle session, une autre de sa liste) ou redémarre.",
+    "modelWhen.cancel.tip": "Garde le modèle qu'a l'assistant."
   }
 }

@@ -1879,6 +1879,13 @@
     "ended": "Asystent zakończył działanie: {line} (zobacz Wyjście)",
     "endedOutput": "Asystent zakończył działanie (kod wyjścia {code}):",
     "failed": "Nie udało się uruchomić asystenta: {reason}",
-    "nativeFailed": "Nie udało się uruchomić natywnego asystenta ({reason}) - działa w maszynie wirtualnej."
+    "nativeFailed": "Nie udało się uruchomić natywnego asystenta ({reason}) - działa w maszynie wirtualnej.",
+    "modelWhen.title": "Inny model",
+    "modelWhen.text": "Asystent działa. Kiedy ma przejść na {model}?",
+    "modelWhen.answer": "Po następnej odpowiedzi",
+    "modelWhen.answer.tip": "Gdy tylko asystent skończy bieżącą odpowiedź - od razu, jeśli właśnie nie odpowiada.",
+    "modelWhen.session": "Od następnej sesji",
+    "modelWhen.session.tip": "Asystent zachowuje swój model, dopóki nie zacznie innej sesji (Nowa sesja, inna z jego listy) lub nie uruchomi się ponownie.",
+    "modelWhen.cancel.tip": "Zachowuje model, który ma asystent."
   }
 }

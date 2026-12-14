@@ -1879,6 +1879,13 @@
     "ended": "The assistant ended: {line} (see the Output)",
     "endedOutput": "The assistant ended (exit code {code}):",
     "failed": "The assistant could not start: {reason}",
-    "nativeFailed": "The native assistant could not start ({reason}) - it runs in the virtual machine."
+    "nativeFailed": "The native assistant could not start ({reason}) - it runs in the virtual machine.",
+    "modelWhen.title": "Another model",
+    "modelWhen.text": "The assistant is running. When should it take {model}?",
+    "modelWhen.answer": "After the next answer",
+    "modelWhen.answer.tip": "As soon as the assistant has finished its current answer - at once when it is not answering.",
+    "modelWhen.session": "With the next session",
+    "modelWhen.session.tip": "The assistant keeps its model until it begins another session (New session, another one in its list) or starts again.",
+    "modelWhen.cancel.tip": "Keeps the model the assistant has."
   }
 }
