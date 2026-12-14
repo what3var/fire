@@ -1497,7 +1497,7 @@ forge baute ohne Meldung, spark scheiterte beim ersten Zugriff mit `Field 'ReadO
 * **Entschieden und gebaut (13.12.2026): ein statisch bekannt falscher Wert ist ein Fehler.** `TC001` (Variable, Feld, Eigenschaft, Array-Element), `TC002` (Argument, auch der Parameter einer Lambda) und `TC003`
   (Rueckgabe), wo der Typpruefer den Typ des Werts kennt, sind in lax **und** strict ein Fehler (`int n = "x"`, `a[0] = "x"`, Enum <-> `int` ohne Cast); was lax still umwandelt (`int` -> `float`) bleibt still.
   Die Geschwister "Typ nicht bekannt" (`any`, `class`, Element einer rohen `List`) bleiben lax-Warnung / strict-Fehler. Offen geblieben (bewusst nicht angefasst): "A condition must be a 'bool'" (TC001 an
-  Bedingungen), Bereichsgrenzen, `TC006` (Einheit) und Typargumente generischer Methoden sind weiter lax-Warnungen (Empfehlung: dieselbe Regel, wenn der Besitzer es will; Fallout bisher nicht gemessen).
+  Bedingungen; seit 14.12.2026 `TC002`, ein Fehler auch lax, DECISIONS Nachtrag 14.12.2026 (5) E), Bereichsgrenzen, `TC006` (Einheit) und Typargumente generischer Methoden sind weiter lax-Warnungen (Empfehlung: dieselbe Regel, wenn der Besitzer es will; Fallout bisher nicht gemessen).
   (DECISIONS Nachtrag 13.12.2026 "ein bekannter Typfehler ist ein Fehler"; docs/tools/errors.md "TCxxx"; Tests types/3021, 3022, native 5351.)
 * **Entschieden und gebaut (13.12.2026): ein Array behaelt seinen Elementtyp.** Eine Deklaration typisiert ein Array, das schon einen Elementtyp hat, nicht um (`int` bleibt `int`, `int[8]` bleibt `int[8]`):
   `E4088` wo der Typpruefer beide Typen kennt, sonst die `ArgumentException`; der Zustand "offen" (`Arr.open`, `arrRetypeOpen`, `AE_OpenFlag`) ist entfernt (DECISIONS, SPEC 3.1 und 8.4.2; Tests 2224, 5353, types/3020).

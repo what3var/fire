@@ -180,9 +180,10 @@ see Testing: forge test (`docs/tools/testing.md`)) a range runs a test once for 
 
 ## Logic
 
-`&&`/`and` and `||`/`or` evaluate their right side only when it is needed. `!` negates a `bool`. `&&` and `||` take only bools: an operand of
-another known type is a compile error (`TC002`, also in lax mode) - write the test that is meant: `n != 0`, `s != ""`, `o != undefined`. An operand
-of type `any` needs a cast in strict mode (`a!bool`).
+`&&`/`and` and `||`/`or` evaluate their right side only when it is needed. `!` negates a `bool`. `&&`, `||` and `!` take only bools, and so does
+every condition (`if`, `while`, `for`, `do`, `?:`): a value of another known type is a compile error (`TC002`, also in lax mode) - write the test
+that is meant: `n != 0`, `s != ""`, `o != undefined` (for `!`: `n == 0`, `s == ""`, `o == undefined`). A value of type `any` needs a cast in strict
+mode (`a!bool`).
 
 A `bool` may also be `undefined`, and the logic is three-valued: `!undefined` is `undefined`; `false && x` is `false` and `true || x` is `true`
 (`x` is not evaluated); with `undefined` on the left the right side decides where it can - `undefined && false` is `false`, `undefined || true` is
@@ -197,6 +198,10 @@ bool u = undefined
 print(u && false)           // False
 print(u || false)           // undefined
 ```
+
+For a value that may be no bool at all (`any` - JSON, settings) **`x == true` is the safe test**: a value of another kind is never equal to a bool, so
+`x == true` is `undefined` for it, and `if` does not run its `then`. `x != false` is *not* the same: for `1` or `"yes"` it is `undefined` as well, so
+`if (x != false)` skips its `then` there too - write `if (x == true)` and let `else` take the rest.
 
 ## Tests: `is of`, `is in`, `is from`, `is under`, `is alive`
 

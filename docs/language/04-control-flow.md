@@ -16,6 +16,9 @@ if (n < 2) {
 ```
 
 - Braces are optional for a single statement: `if (n == 3) print("three")`.
+- The condition is a `bool`: `if (count)` or `if (name)` is a compile error (`TC002`) - write the test that is meant, `if (count != 0)`,
+  `if (name != "")`, `if (node != undefined)`. For a value of type `any` that may be no bool, `if (x == true)` is the safe form (see
+  [Operators](03-operators.md#logic)).
 - `else` may stand on the line after the closing `}`.
 - For a value that depends on a condition there is the conditional operator: `var size = n > 2 ? "big" : "small"` (see
   [Operators](03-operators.md#precedence)).
