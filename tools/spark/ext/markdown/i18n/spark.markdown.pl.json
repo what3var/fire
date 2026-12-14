@@ -17,7 +17,7 @@
     "forward": "Dalej",
     "forward.tip": "Przejdź do następnej strony",
     "help": "Pomoc",
-    "help.tip": "Dokumentacja fire (F1)"
+    "help.tip": "Dokumentacja fire (Ctrl+F1)"
   },
   "mode": {
     "edit": "Tekst",

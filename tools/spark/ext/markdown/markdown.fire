@@ -6,7 +6,7 @@
 #import "filesystem"
 
 // spark.markdown (ROADMAP_IDE F3): the editor of Markdown files - the text (ui.code), the preview (Markdown.MarkdownView) or both - and the help
-// view (Help > Documentation, F1: the docs of fire in the preview, links followed in the same tab with back and forward). Built into spark
+// view (Help > Documentation, Ctrl+F1: the docs of fire in the preview, links followed in the same tab with back and forward). Built into spark
 // (statically, docs/spark/API.md "Loading extensions"); a port of src/fire.Editor/Editors/MarkdownEditorControl.axaml.cs.
 namespace SparkMarkdown {
     class Extension : Spark.IExtension {
@@ -36,7 +36,7 @@ namespace SparkMarkdown {
         public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new SparkMarkdown.MarkdownEditor(doc, host) }
     }
 
-    // Help > Documentation (F1): docs/README.md of fire - FIRE_DOCS, else docs/ next to spark or in a folder above it, else in the working folder.
+    // Help > Documentation (Ctrl+F1): docs/README.md of fire - FIRE_DOCS, else docs/ next to spark or in a folder above it, else in the working folder.
     class HelpCommand : Spark.ICommand {
         construct() { }
 

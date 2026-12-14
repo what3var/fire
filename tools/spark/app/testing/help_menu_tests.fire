@@ -1,4 +1,4 @@
-// View > Toggle Markdown / Design Preview (Ctrl+Shift+V) and Help > The fire Language (ROADMAP_IDE F5).
+// View > Toggle Markdown / Design Preview (Ctrl+Shift+V), Help > The fire Language, Help > First Steps (F1) and Help > Documentation (Ctrl+F1) (ROADMAP_IDE F5).
 #import "testing"
 #import "filesystem"
 
@@ -57,5 +57,80 @@ class HelpMenuTests {
         Testing.Assert.AreEqual(doc, w.ActiveDocument.Doc.Path.Replace("\\", "/"))
         Testing.Assert.AreEqual(I18n.Text("spark.markdown", "help.missing"), w.statusText.Text)
         IO.Directory.Delete(empty, true)
+    }
+
+    [Test "Help > First Steps: docs/tools/first-steps.md opens in the preview, found like the other docs (FIRE_DOCS, else docs/ next to spark or above it); without the docs the status bar says so and nothing opens"]
+    undefined FirstSteps() {
+        var w = Ext.Window("helpmenu-firststeps")
+        Environment.Set("FIRE_DOCS", "")
+        w.HelpFirstSteps(undefined)
+        Testing.Assert.IsTrue(w.ActiveDocument != undefined)
+        var doc = w.ActiveDocument.Doc.Path.Replace("\\", "/")
+        Testing.Assert.IsTrue(doc.EndsWith("docs/tools/first-steps.md"), doc)
+        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        Testing.Assert.AreEqual(2, m.Mode)
+        Testing.Assert.IsTrue(m.Preview.Text.StartsWith("# First Steps"))
+        // docs without the page (a folder with a README only): the status bar says so, the tab stays
+        var empty = IO.Path.Combine(IO.Path.GetTempPath(), "spark-helpmenu-nofirststeps")
+        if (IO.Directory.Exists(empty)) { IO.Directory.Delete(empty, true) }
+        IO.Directory.CreateDirectory(empty)
+        IO.File.WriteAllText(IO.Path.Combine(empty, "README.md"), "# docs\n")
+        Environment.Set("FIRE_DOCS", empty)
+        w.HelpFirstSteps(undefined)
+        Environment.Set("FIRE_DOCS", "")
+        Testing.Assert.AreEqual(doc, w.ActiveDocument.Doc.Path.Replace("\\", "/"))
+        Testing.Assert.AreEqual(I18n.Text("spark.markdown", "help.missing"), w.statusText.Text)
+        IO.Directory.Delete(empty, true)
+    }
+
+    [Test "F1 is First Steps and Ctrl+F1 the documentation: the menu rows carry the keys, the keys open docs/tools/first-steps.md and docs/README.md; the hints name Ctrl+F1 in six languages"]
+    undefined F1AndCtrlF1() {
+        var w = Ext.Window("helpmenu-f1")
+        Environment.Set("FIRE_DOCS", "")
+        // the rows: First Steps has F1, Documentation (the command of spark.markdown) has Ctrl+F1, the welcome window none; nothing else uses F1
+        var first = MenuTipTests.Row(w.menuHelp, "menu.help.firstSteps")
+        Testing.Assert.IsTrue(first != undefined)
+        Testing.Assert.AreEqual("F1", first.Shortcut)
+        UI.MenuItem docs = undefined
+        var f1Rows = 0
+        foreach (r in w.menuHelp.Items) {
+            if (r.IsSeparator) { continue }
+            if (r.Header == I18n.Text("spark.markdown", "command.help")) { docs = r }
+            if (r.Shortcut == "F1" || r.Shortcut == "Ctrl+F1") { f1Rows = f1Rows + 1 }
+        }
+        Testing.Assert.IsTrue(docs != undefined, "the Documentation row")
+        Testing.Assert.AreEqual("Ctrl+F1", docs.Shortcut)
+        Testing.Assert.AreEqual(2, f1Rows)
+        Testing.Assert.AreEqual("", MenuTipTests.Row(w.menuHelp, "menu.help.welcome").Shortcut)
+        // the keys: F1 first steps
+        var f1 = UI.Keys.F1!int
+        SparkShots.Settle(w)
+        SparkShots.Key(w.UIRoot, f1)
+        SparkShots.Settle(w)
+        var doc = w.ActiveDocument.Doc.Path.Replace("\\", "/")
+        Testing.Assert.IsTrue(doc.EndsWith("docs/tools/first-steps.md"), doc)
+        // Ctrl+F1 (Ctrl is 0x40 of the keys of the display): the start page of the documentation, in the preview
+        SparkShots.Key(w.UIRoot, f1, 0x40)
+        SparkShots.Settle(w)
+        doc = w.ActiveDocument.Doc.Path.Replace("\\", "/")
+        Testing.Assert.IsTrue(doc.EndsWith("docs/README.md"), doc)
+        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        Testing.Assert.AreEqual(2, m.Mode)
+        // the small mode has no menu bar: the keys work there too
+        w.SetSmallMode(true)
+        SparkShots.Settle(w)
+        SparkShots.Key(w.UIRoot, f1)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Path.Replace("\\", "/").EndsWith("docs/tools/first-steps.md"))
+        SparkShots.Key(w.UIRoot, f1, 0x40)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Path.Replace("\\", "/").EndsWith("docs/README.md"))
+        // the hints (the row of First Steps, the button of the Markdown tool bar): the keys in the six languages
+        foreach (c in ["en", "de", "fr", "es", "pl", "ru"]) {
+            I18n.Culture = c
+            Testing.Assert.IsTrue(I18n.Text("spark", "menu.help.firstSteps.tip") != "menu.help.firstSteps.tip", c)
+            Testing.Assert.IsTrue(I18n.Text("spark.markdown", "tool.help.tip").IndexOf("Ctrl+F1") >= 0, c)
+        }
+        I18n.Culture = "en"
     }
 }

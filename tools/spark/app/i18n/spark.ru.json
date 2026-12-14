@@ -264,7 +264,8 @@
     "git.refresh.tip": "Заново читает состояние репозитория (git мог использоваться вне spark).",
     "view.git.tip": "Показывает или скрывает панель Git: ветка, изменения рабочего дерева, коммит, тайник.",
     "view.preview.tip": "Переключает файл Markdown во вкладке между текстом и предпросмотром (холст: сначала завершает правку контейнера).",
-    "help.language.tip": "Открывает описание языка fire (docs/language) в предпросмотре Markdown."
+    "help.language.tip": "Открывает описание языка fire (docs/language) в предпросмотре Markdown.",
+    "help.firstSteps.tip": "Открывает руководство Первые шаги (docs/tools/first-steps.md) в предпросмотре Markdown. Ctrl+F1 открывает всю документацию."
   },
   "hamburger": {
     "tip": "Меню (Alt+M)",

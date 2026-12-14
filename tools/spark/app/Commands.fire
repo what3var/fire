@@ -522,9 +522,14 @@ namespace SparkApp {
         // View > Toggle Markdown / Design Preview (Ctrl+Shift+V): the editor of the tab, when it has views to toggle
         public override undefined ViewPreview(any sender) { this.EditCommand("togglePreview") }
         // Help > The fire Language: the reference of the language (docs/language) in the Markdown preview, from the docs of the installation
-        public override undefined HelpLanguage(any sender) {
+        public override undefined HelpLanguage(any sender) { this.OpenDocsPage("language", "README.md") }
+        // Help > First Steps (F1): docs/tools/first-steps.md, found like the rest of the docs (FIRE_DOCS, else docs/ next to spark or above it)
+        public override undefined HelpFirstSteps(any sender) { this.OpenDocsPage("tools", "first-steps.md") }
+
+        // A page of the documentation in the Markdown preview: `folder`/`file` of the docs folder; without the docs the status bar says so and nothing opens
+        undefined OpenDocsPage(string folder, string file) {
             var docs = SparkMarkdown.HelpCommand.DocsFolder()
-            var page = docs == "" ? "" : IO.Path.Combine(IO.Path.Combine(docs, "language"), "README.md")
+            var page = docs == "" ? "" : IO.Path.Combine(IO.Path.Combine(docs, folder), file)
             if (page == "" || !IO.File.Exists(page)) {
                 this.Status(I18n.Text("spark.markdown", "help.missing"))
                 return

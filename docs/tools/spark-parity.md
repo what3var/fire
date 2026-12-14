@@ -241,13 +241,14 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### ?
 
-5 erledigt, 1 NotYet.
+7 erledigt, 0 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
-| Welcome... | Ctrl+F1 | yes | erledigt | F4CircuitTests, F5SamplesTests, SparkTitleBarTests |
+| Welcome... |  | yes | erledigt (no key: Ctrl+F1 of the C# spark now opens the documentation) | F4CircuitTests, F5SamplesTests, SparkTitleBarTests |
 | Setup Wizard... |  | yes | erledigt | - |
-| First Steps | F1 | yes | NotYet | - |
+| First Steps | F1 | yes | erledigt (`docs/tools/first-steps.md` in der Vorschau; Ordner wie bei The fire Language) | HelpMenuTests |
+| Documentation (the command `markdown.help` of `spark.markdown`) | Ctrl+F1 | no (new in spark in fire: the extension command of the Markdown editor; the C# spark has no row for it) | erledigt (`docs/README.md` in der Vorschau; the row stands below First Steps; F1 and Ctrl+F1 also in the small mode) | HelpMenuTests, ExtTests |
 | The fire Language |  | yes | erledigt (`docs/language/README.md` in der Vorschau; Ordner wie bei Help > Documentation: FIRE_DOCS, `docs/` neben spark oder darueber) | HelpMenuTests |
 | Samples... |  | yes | erledigt | F5SamplesTests |
 | About spark... |  | yes | erledigt | AboutTests |
