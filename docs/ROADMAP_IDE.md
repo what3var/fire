@@ -1285,6 +1285,21 @@ Ende-zu-Ende `tests/spark/debugger`):
 * Tests: `F4DesignerTests` (9: dazu die Regeln des absoluten Containers und der Designer im Canvas), `ide/serve-markup-model` (`panel`, `default`),
   `ide/markup-schema`, `ide/declindex`.
 
+#### Stand F4: Punktraster, Hilfslinien und Mehrfachauswahl im Designer (14.12.2026)
+
+* **Punktraster:** die absoluten Container der Entwurfsansicht zeigen das Raster (`markup.grid`) als Punkte in einer dezenten Farbe des Themas - nur dort,
+  wo kein Kind liegt, nur im Designer; ein feines Raster oder ein großer Container wird ausgedünnt. Werkzeug *Raster* und Einstellung `markup.dots` blenden es aus.
+* **Hilfslinien** (wie in Visual Studio): beim Verschieben und Größenändern in einem absoluten Container eine Linie, wo eine Kante auf der Kante eines
+  Geschwisters oder des Containers liegt (oder die Mitte auf einer Mitte); innerhalb von 5 px rastet die Kante dort ein - vor dem Raster. Alt schaltet beides
+  ab, `markup.guides` die Hilfslinien ganz (`layout.fire`: `Snaplines`).
+* **Mehrfachauswahl:** Strg+Klick schaltet um, Umschalt+Klick fügt hinzu, ein Auswahlrahmen auf der leeren Fläche eines Containers wählt die berührten
+  Kinder. Verschieben bewegt alle (in absoluten Containern `Left`/`Top` um denselben Weg, ein Schritt des Rückgängig-Machens; in einen anderen Container,
+  wenn sie denselben teilen, in ihrer Reihenfolge); Kopieren, Ausschneiden, Löschen, Einfügen (die Lage zueinander bleibt) und Anordnen für alle; das
+  Eigenschaften-Panel zeigt die gemeinsamen Attribute (*(mixed)*, eine Änderung schreibt sie in alle); Kontextmenü *Ausrichten*, *Gleiche Größe*,
+  *Verteilen* in einem absoluten Container (`Arrangement`).
+* Tests: `F4DesignerTests` (15: dazu Hilfslinien, Regeln der Mehrfachauswahl, Punktraster, Hilfslinien beim Ziehen, Mehrfachauswahl, ihre Befehle).
+* Offen: Abstandslinien (Margin), Pfeiltasten zum Verschieben.
+
 #### Stand F4: das Markup-Schema und der UI-Code (12.12.2026)
 
 Cause: `UI.TreeView.SelectionMode` was missing in FXML; every new UI property has to be written in two places (the class in `packages/ui*` and the schema table `markupschema.c` of forge-c; the C# mirror `src/fire.UI.Markup` is obsolete). The first analysis concluded that the schema could not be derived completely and not without new language means, so only a consistency check was added.
