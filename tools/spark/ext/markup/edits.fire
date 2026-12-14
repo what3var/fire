@@ -176,6 +176,45 @@ namespace SparkMarkup {
             return c
         }
 
+        // The change from `old` (the text at `start`) to `now`, as small as it can be: what both begin and end with stays (an attribute set in a start tag
+        // touches only its value).
+        public static SparkMarkup.Change Minimal(defined int start, string old, string now) {
+            var head = 0
+            var limit = UI.M.Min(old.Length, now.Length)
+            while (head < limit && old[head] == now[head]) { head = head + 1 }
+            var tail = 0
+            while (tail < limit - head && old[old.Length - 1 - tail] == now[now.Length - 1 - tail]) { tail = tail + 1 }
+            var c = new SparkMarkup.Change()
+            c.Start = start + head
+            c.Length = old.Length - head - tail
+            c.Text = now.Substring(head, now.Length - head - tail)
+            return c
+        }
+
+        // Changes of the same text that do not overlap as one (one step of the undo); undefined when there is none. The changes in any order.
+        public static SparkMarkup.Change All(string text, List<SparkMarkup.Change> changes) {
+            var sorted = new List<SparkMarkup.Change>()
+            foreach (c in changes) {
+                SparkMarkup.Change one = c
+                var k = sorted.Count
+                while (k > 0 && sorted[k - 1].Start > one.Start) { k = k - 1 }
+                sorted.Insert(k, one)
+            }
+            if (sorted.Count == 0) { return undefined }
+            var out = new SparkMarkup.Change()
+            out.Start = sorted[0].Start
+            var t = ""
+            var at = out.Start
+            foreach (c in sorted) {
+                SparkMarkup.Change one = c
+                t = t + text.Substring(at, one.Start - at) + one.Text
+                at = one.Start + one.Length
+            }
+            out.Length = at - out.Start
+            out.Text = t
+            return out
+        }
+
         // The text after a change.
         public static string Apply(string text, SparkMarkup.Change c) {
             if (c.Length < 0) { return text }
