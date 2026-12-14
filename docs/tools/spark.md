@@ -152,8 +152,8 @@ syntax colours.
   to load, the code by origin (the C of the packages, the runtime, the C library, the generated fire code by module), the data, how much of the generated
   functions are C numbers, the biggest functions. A `.stats.json` next to a program opens in the same viewer.
 - **Runtime panel:** docked on the right, it shows itself while a program runs and hides again a few seconds after it ended (unless it was open
-  before): CPU and memory of the last minute as curves, CPU now and on average, memory now and at its peak, threads, lines of output, for the VM the
-  collections of the .NET heap, and the events of the run (start, pauses, errors, new threads, the end with exit code and duration). spark samples
+  before): CPU and memory of the last minute as curves with the values of now, and the state of the run (building, running, paused in the debugger, ended with its exit code)
+  with the engine (VM or native) and the process. Memory is what the operating system counts for the process - the VM's runtime has no garbage collector to report on (it frees by ownership). spark samples
   the processes of the run (`ProcessStats.SampleRun`) and shows the **sum**, stacked in two colours of spark's palette: at the bottom the **base** -
   `fire exec` around the program in a console window of its own (its id comes from `<base>.pid`) and, for a run in the VM, the memory the VM held at
   the first sample of the program (the VM's own baseline; its CPU counts to the program) - in grey (the comments' `#8B7F93`, light `#A094A8`), on top

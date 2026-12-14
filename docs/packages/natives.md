@@ -391,9 +391,10 @@ In the VM your functions run in a shared library, so values are **copied** at th
 
 * numbers, `bool`, `char`, text, byte buffers and **arrays of these** (also nested) go in and out;
 * an array you receive is a copy: changing it does not change the caller's array - return the new one;
-* a **byte buffer you receive is the caller's own memory** (no copy): the VM pins it for the call, you read and write the bytes in place (`b->bytes()`), exactly like in a native build, where a buffer
-  never moves either. So a native can fill a read buffer (`Read(handle, buffer, ...)`) or draw into a framebuffer of any size without a copy; the length is fixed. Buffers of 16 KiB and more live on the
-  pinned heap of .NET, so they keep their address for their whole life. A buffer you *return* is copied;
+* a **byte buffer you receive is the caller's own memory** (no copy): the VM hands the native the address of the bytes of its own buffer and keeps the buffer alive for the call, you read and write
+  the bytes in place (`b->bytes()`), exactly like in a native build, where a buffer never moves either. So a native can fill a read buffer (`Read(handle, buffer, ...)`) or draw into a framebuffer of
+  any size without a copy; the length is fixed. Nothing has to be pinned: the runtime of the VM (C) has no moving collector - a buffer is one block of memory that is freed when its owner lets go of
+  it, never moved or compacted - so its bytes keep their address for the buffer's whole life, whatever its size. A buffer you *return* is copied;
 * objects and pointers cannot cross (an error says so); units are not carried;
 * **a lambda** crosses into a package in **C** as a handle of the host (`FIRE_LAMBDA`): the native gets a `Value` of kind `K_Lambda` and calls it with `callLam(lam, argc, args, &list)`
   (keep it with `retain(lamKeep(lam))` to call it later). During a call of the program on the VM's thread it runs at once, nested, with the real globals; from another thread it runs
