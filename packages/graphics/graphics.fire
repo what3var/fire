@@ -512,7 +512,7 @@ class Renderer {
         get { return (this.textFlags & 8) != 0 }
         set { this.SetTextFlag(8, value) }
     }
-    // Bold text without a bold font (default: off): TrueType glyphs are emboldened in the rasterizer - one coverage image whose stems are one pixel wider (two from 24 px, ...), so
+    // Bold text without a bold font (default: off): TrueType glyphs are emboldened in the rasterizer - one coverage image whose stems are size / 14 pixels wider (at least one: 1 px up to 17 px, 2.25 px at 32 px, ...; a fraction is the weight of the last sample), so
     // the anti-aliased edges are not blended twice as drawing the text a second time one pixel to the right would do; the bitmap fonts draw the text twice, one pixel apart
     // (their pixels are opaque). The text is that much wider: TextWidth of a bold text counts it. A real bold face (`Fonts.Get("Segoe UI Bold")`) looks better where there is one.
     public bool TextBold {
