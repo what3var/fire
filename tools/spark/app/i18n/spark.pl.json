@@ -264,7 +264,8 @@
     "git.refresh.tip": "Odczytuje stan repozytorium ponownie (git mógł być użyty poza sparkiem).",
     "view.git.tip": "Pokazuje lub ukrywa panel Git: gałąź, zmiany w katalogu roboczym, commit, schowek.",
     "view.preview.tip": "Przełącza plik Markdown w karcie między tekstem a podglądem (płótno: najpierw kończy edycję kontenera).",
-    "help.language.tip": "Otwiera opis języka fire (docs/language) w podglądzie Markdown."
+    "help.language.tip": "Otwiera opis języka fire (docs/language) w podglądzie Markdown.",
+    "help.firstSteps.tip": "Otwiera przewodnik Pierwsze kroki (docs/tools/first-steps.md) w podglądzie Markdown. Ctrl+F1 otwiera całą dokumentację."
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",

@@ -281,10 +281,10 @@
         <MenuItem Header="{I18n spark:menu.view.resetLayout}" ToolTip="{I18n spark:menu.view.resetLayout.tip}" Icon="{Expr SparkApp.Icons.Refresh()}" OnClick="ResetLayout"/>
       </Menu>
       <Menu Name="menuHelp" Header="{I18n spark:menu.help}">
-        <MenuItem Header="{I18n spark:menu.help.welcome}" Icon="{Expr SparkApp.Icons.Home()}" Shortcut="Ctrl+F1" OnClick="ShowWelcome"/>
+        <MenuItem Header="{I18n spark:menu.help.welcome}" Icon="{Expr SparkApp.Icons.Home()}" OnClick="ShowWelcome"/>
         <MenuItem Header="{I18n spark:menu.help.setup}" Icon="{Expr SparkApp.Icons.Robot()}" OnClick="FirstStartAssistant"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.help.firstSteps}" Icon="{Expr SparkApp.Icons.Help()}" Shortcut="F1" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.help.firstSteps}" ToolTip="{I18n spark:menu.help.firstSteps.tip}" Icon="{Expr SparkApp.Icons.Help()}" Shortcut="F1" OnClick="HelpFirstSteps"/>
         <MenuItem Header="{I18n spark:menu.help.language}" ToolTip="{I18n spark:menu.help.language.tip}" OnClick="HelpLanguage"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.help.samples}" Icon="{Expr SparkApp.Icons.Samples()}" OnClick="HelpSamples"/>

@@ -264,7 +264,8 @@
     "git.refresh.tip": "Relit l'état du dépôt (git a pu être utilisé en dehors de spark).",
     "view.git.tip": "Affiche ou masque le panneau Git : branche, modifications de l'arbre de travail, commit, remise.",
     "view.preview.tip": "Bascule le fichier Markdown de l'onglet entre le texte et l'aperçu (canevas : termine d'abord la modification d'un conteneur).",
-    "help.language.tip": "Ouvre la référence du langage fire (docs/language) dans l'aperçu Markdown."
+    "help.language.tip": "Ouvre la référence du langage fire (docs/language) dans l'aperçu Markdown.",
+    "help.firstSteps.tip": "Ouvre le didacticiel Premiers pas (docs/tools/first-steps.md) dans l'aperçu Markdown. Ctrl+F1 ouvre toute la documentation."
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",

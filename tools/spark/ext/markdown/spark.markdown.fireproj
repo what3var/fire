@@ -15,7 +15,7 @@
     "entry": "SparkMarkdown.Extension",
     "title": "@title",
     "editors": [ { "id": "markdown", "class": "SparkMarkdown.Factory", "files": ["*.md", "*.markdown", "*.mdown", "*.xmd"], "title": "@editor" } ],
-    "commands": [ { "id": "markdown.help", "title": "@command.help", "class": "SparkMarkdown.HelpCommand", "menu": "Help", "keys": "F1" } ],
+    "commands": [ { "id": "markdown.help", "title": "@command.help", "class": "SparkMarkdown.HelpCommand", "menu": "Help", "keys": "Ctrl+F1" } ],
     "settings": [ { "id": "markdown.mode", "type": "choice", "default": "split", "choices": ["edit", "split", "preview"], "title": "@setting.mode", "page": "Editors/Markdown" } ]
   }
 }

@@ -264,7 +264,8 @@
     "git.refresh.tip": "Vuelve a leer el estado del repositorio (git pudo usarse fuera de spark).",
     "view.git.tip": "Muestra u oculta el panel Git: rama, cambios del árbol de trabajo, commit, stash.",
     "view.preview.tip": "Alterna el archivo Markdown de la pestaña entre el texto y la vista previa (lienzo: termina antes la edición de un contenedor).",
-    "help.language.tip": "Abre la referencia del lenguaje fire (docs/language) en la vista previa de Markdown."
+    "help.language.tip": "Abre la referencia del lenguaje fire (docs/language) en la vista previa de Markdown.",
+    "help.firstSteps.tip": "Abre el tutorial Primeros pasos (docs/tools/first-steps.md) en la vista previa de Markdown. Ctrl+F1 abre toda la documentación."
   },
   "hamburger": {
     "tip": "Menú (Alt+M)",

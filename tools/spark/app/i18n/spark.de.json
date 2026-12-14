@@ -264,7 +264,8 @@
     "git.refresh.tip": "Liest den Zustand des Repositorys neu (Git kann außerhalb von spark benutzt worden sein).",
     "view.git.tip": "Zeigt oder verbirgt das Git-Fenster: Branch, Änderungen des Arbeitsverzeichnisses, Commit, Stash.",
     "view.preview.tip": "Schaltet die Markdown-Datei im Reiter zwischen Text und Vorschau um (Leinwand: beendet zuerst die Bearbeitung eines Containers).",
-    "help.language.tip": "Öffnet die Referenz der Sprache fire (docs/language) in der Markdown-Vorschau."
+    "help.language.tip": "Öffnet die Referenz der Sprache fire (docs/language) in der Markdown-Vorschau.",
+    "help.firstSteps.tip": "Öffnet die Anleitung Erste Schritte (docs/tools/first-steps.md) in der Markdown-Vorschau. Strg+F1 öffnet die ganze Dokumentation."
   },
   "hamburger": {
     "tip": "Menü (Alt+M)",

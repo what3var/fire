@@ -652,7 +652,8 @@ namespace SparkApp {
 
         public undefined Post(lambda work) { this.posted.Add(take work) }
 
-        // The keys of the menus in the small mode (there is no menu bar to take them): run, build, save, open, new, definition, references.
+        // The keys of the menus in the small mode (there is no menu bar to take them): run, build, save, open, new, definition, references, F1 (First Steps)
+        // and Ctrl+F1 (Help > Documentation, the command markdown.help of spark.markdown).
         bool SmallKeys(UI.Keys key, UI.KeyMods mod) {
             var shift = UI.Keyboard.Shift(mod)
             var ctrl = UI.Keyboard.Shortcut(mod)
@@ -679,6 +680,8 @@ namespace SparkApp {
             else if (key == UI.Keys.F12 && shift) { this.FindReferences(this) }
             else if (key == UI.Keys.F12) { this.GoToDefinition(this) }
             else if (key == UI.Keys.F2 && !shift && !ctrl) { this.RenameSymbol(this) }
+            else if (key == UI.Keys.F1 && !shift && ctrl) { this.RunExtensionCommand("markdown.help") }
+            else if (key == UI.Keys.F1 && !shift && !ctrl) { this.HelpFirstSteps(this) }
             else if (ctrl && shift && key == UI.Keys.B) { this.Build(this) }
             else if (ctrl && !shift && key == UI.Keys.S) { this.Save(this) }
             else if (ctrl && !shift && key == UI.Keys.O) { this.OpenFile(this) }
@@ -2663,7 +2666,7 @@ namespace SparkApp {
                     if (m.StartsWith("edit")) { this.menuEdit.Add(row) }
                     else if (m.StartsWith("view")) { this.menuView.Add(row) }
                     else if (m.StartsWith("file")) { this.menuFile.Add(row) }
-                    else if (m.StartsWith("help")) { this.menuHelp.Add(row) }
+                    else if (m.StartsWith("help")) { this.AddHelpRow(row) }
                     else { this.menuTools.Add(row) }
                 }
                 // the panels: View shows them (and loads their extension)
@@ -2673,6 +2676,20 @@ namespace SparkApp {
                 }
             }
             this.FillExtensionRows()
+        }
+
+        // A command of an extension for the Help menu goes below First Steps (the row with F1), before the language reference; at the end when there is none.
+        undefined AddHelpRow(UI.MenuItem row) {
+            var at = -1
+            for (var i = 0; i < this.menuHelp.Items.Count; i = i + 1) {
+                if (this.menuHelp.Items[i].Shortcut == "F1") { at = i + 1 }
+            }
+            if (at < 0) {
+                this.menuHelp.Add(row)
+                return
+            }
+            row.TakeTo(this.menuHelp)
+            this.menuHelp.Items.Insert(at, row)
         }
 
         // The panel of an extension (View): its extension is loaded first; a panel that was closed is shown again.
