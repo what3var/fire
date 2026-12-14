@@ -1935,6 +1935,7 @@ Vom Benutzer bestätigte Punkte, die nach dem heutigen Stand von spark in fire f
 | Entwurfsvorschau | die zweite Hälfte von `Strg+Umschalt+V` (*Toggle Markdown / Design Preview*): die Vorschau des Markup-Editors, zusammen mit Phase 9 des Markup-Designers |
 | Assistent | das Chat-Fenster und der Modell-Client (baut und startet `packages/assistant`, [assistant](ai/assistant.md)) und die Zeile *Tools > Assistant* |
 | Gemeinsame Toolbox | eine Toolbox für alle Editoren, die Erweiterungen über die API (`spark.api`) mit ihren Einträgen füllen, statt je Erweiterung eines eigenen Panels "Toolbox" (heute: Markup-Designer und Schaltplan je eins; der Benutzer, 14.12.2026: "erst später") |
+| MCP: Keep-alive | `Mcp.HttpHost` schließt die Verbindung nach jeder Anfrage (`Connection: close`); Keep-alive als Optimierung (der Benutzer, 14.12.2026: "sollten wir einplanen, aber hat Zeit") |
 
 Der Assistent ist eine größere Arbeit für sich und wird getrennt geplant. Von den Geräten fehlen noch die Treiber der installierten Pakete
 (*Reload Package Drivers*, der Treiber-Agent).
