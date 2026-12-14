@@ -675,7 +675,10 @@ static FcList* smTElements(FcCtx* t, const uint16_t* s, int n) {
 /* `markupModel`: path, text? (else the open document, else the file), preview? (true: also the script of the design view), width?, height? (the
  * size of the picture of the design view instead of the markup's Width/Height - the size of the pane that shows it). Result:
  * {"elements":[{"tag","line","start","startTagEnd","end","insertAt","selfClosing","parent","attributes":[{"name","value","nameStart","valueStart","valueEnd"}]}],
- *  "problems":[{"line","column","code","message"}] (column and code: of the problems of Bind), "preview": the script | null, "previewLines":[the line of the element of each `@N` the script prints]} */
+ *  "problems":[{"line","column","code","message"}] (column and code: of the problems of Bind), "preview": the script | null, "previewLines":[the line of the element of each `@N` the script prints],
+ *  "previewSandbox": the policy the script is to run with (`fire --sandbox`, FIRE_SANDBOX: "design" and the categories the classes of the elements ask for with [DesignAllow]) | null}
+ * `real` (with preview): the classes of the project run in the script - the files of the project that only declare are included, the script sets UI.Design.Active; a class that
+ * throws ends it with `@fail <class>|<message>` and exit code 3, `skip` {class: reason} asks again with those as placeholders (docs/spec/SANDBOX.md) */
 static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     FcCtx t;
     const char* path = params ? svJStr(params, "path") : NULL;
@@ -687,6 +690,7 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     FcList* volatile problems;
     FcList* lines;
     const char* volatile script = NULL;
+    const char* volatile sandbox = NULL;
     volatile bool other = false;
     FcList* sources;
     FcList* contextOld = NULL;
@@ -717,7 +721,20 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
                 /* (the design view lays the interface out in the size of its pane, as the window of the program is laid out when it is resized) */
                 if (width >= 1 && width <= 16384) shown->width = (int)width;
                 if (height >= 1 && height <= 16384) shown->height = (int)height;
-                script = fmUiGeneratePreview(&t, shown, path, lines);
+                FcJson* real = params ? fcJsonGet(params, "real") : NULL;
+                if (real && real->kind == FJ_BOOL && real->b) {
+                    /* the classes of the project run in the preview (docs/spec/SANDBOX.md): `skip` {class: reason} are those that failed before */
+                    FcJson* skip = fcJsonGet(params, "skip");
+                    FcList* pairs = fcListNew(&t);
+                    int q;
+                    for (q = 0; skip && skip->kind == FJ_OBJ && skip->keys && q < skip->keys->count; q++) {
+                        FcJson* reason = (FcJson*)skip->items->items[q];
+                        fcListAdd(&t, pairs, (void*)skip->keys->items[q]);
+                        fcListAdd(&t, pairs, (void*)(reason && reason->kind == FJ_STR && reason->s ? reason->s : ""));
+                    }
+                    script = fmUiGeneratePreviewReal(&t, shown, path, lines, svPreviewIncludes(&t, S, svMarkupProjectOf(S, path, params), path), pairs);
+                } else script = fmUiGeneratePreview(&t, shown, path, lines);
+                sandbox = fmPreviewSandbox(&t, shown);
             }
         }
     } FC_CATCH(&t) {
@@ -765,7 +782,9 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     if (script) svJsonEsc(b, script); else fcBufStr(b, "null");
     fcBufStr(b, ",\"previewLines\":[");
     for (i = 0; script && i < lines->count; i++) fcBufFmt(b, "%s%d", i ? "," : "", (int)(intptr_t)lines->items[i]);
-    fcBufStr(b, "]}");
+    fcBufStr(b, "],\"previewSandbox\":");
+    if (script && sandbox) svJsonEsc(b, sandbox); else fcBufStr(b, "null");
+    fcBufStr(b, "}");
     fcU16Free(&u);
     fcCtxFree(&t);
 }

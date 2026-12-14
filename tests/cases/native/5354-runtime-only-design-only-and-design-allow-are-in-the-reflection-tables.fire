@@ -1,0 +1,46 @@
+// The attributes of the designer are ordinary attributes: classes, methods and - new - constructors list them in the reflection tables (VM and native).
+#import "reflection"
+
+namespace UI {
+    class Design {
+        public static bool Active = false
+    }
+}
+
+[RuntimeOnly]
+class Gate {
+    public construct() { }
+}
+
+[DesignAllow "device", "audio"]
+class Board {
+    [RuntimeOnly]
+    public construct(string port) { }
+    public construct() { }
+
+    [DesignOnly]
+    public undefined Fill() { }
+
+    [RuntimeOnly]
+    public undefined Open() { }
+
+    public undefined Plain() { }
+}
+
+foreach (n in ["Gate", "Board"]) {
+    var t = Type.Of(n)
+    foreach (a in t.Attributes) { print(n + " class: " + a.Name + " " + a.ArgCount()) }
+    foreach (c in t.Constructors()) {
+        var line = n + " constructor(" + c.ParamCount() + "):"
+        foreach (a in c.Attributes) { line = line + " " + a.Name }
+        print(line)
+    }
+    foreach (m in t.Methods()) {
+        var line = n + " " + m.Name + ":"
+        foreach (a in m.Attributes) { line = line + " " + a.Name }
+        print(line)
+    }
+}
+var board = Type.Of("Board").FindAttribute("DesignAllow")
+print(board.ArgTexts[0] + " " + board.ArgTexts[1])
+//# name: Attributes: [RuntimeOnly], [DesignOnly] and [DesignAllow] are in the reflection tables, also those of a constructor

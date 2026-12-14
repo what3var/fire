@@ -38,6 +38,9 @@ namespace UI.Host {
         public string Arguments = ""
         // The folder the program starts in ("" this program's current one).
         public string WorkingDirectory = ""
+        // A sandbox policy for the program ("" none): the variable FIRE_SANDBOX of the program, `design`, `all`, `+file-write`, ... (docs/spec/SANDBOX.md) - the program's calls
+        // of natives with effects throw a SandboxException instead of running. The design view of spark runs the classes of a project so.
+        public string Sandbox = ""
         // The program to start instead of forge/fire ("" those next to this program, else in PATH); it gets the arguments as they are.
         [NoMarkup]
         public string Executable = ""
@@ -127,6 +130,7 @@ namespace UI.Host {
             vars["FIRE_DISPLAY_SHM"] = st.Display.Path
             // (its lines as they come, not when its buffer is full)
             vars["FIRE_STDOUT_LINES"] = "1"
+            if (this.Sandbox != "") { vars["FIRE_SANDBOX"] = this.Sandbox }
             options.Environment = vars
             options.RedirectOutput = true
             options.MergeError = true

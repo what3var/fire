@@ -8,6 +8,7 @@
 // edit properties (double click), undo and redo.
 namespace UI {
     /// <summary>The schematic of a circuit, simulated live and (unless readOnly) editable.</summary>
+    [DesignAllow "device", "audio"]
     class CircuitView : Element {
         Circuits.Circuit circuit
         /// <summary>Only look and switch: no editing.</summary>

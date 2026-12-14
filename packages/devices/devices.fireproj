@@ -11,6 +11,7 @@
     "description": "The standard library 'devices' of fire: prelude and C sources."
   },
   "native": {
+    "capability": "device",
     "sources": [
       "native/fire_bridge_devices.h"
     ],

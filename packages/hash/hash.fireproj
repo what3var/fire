@@ -11,6 +11,7 @@
     "description": "The standard library 'hash' of fire: MD5, SHA-1, SHA-256/384/512, CRC-32, Adler-32 and HMAC (prelude and C sources)."
   },
   "native": {
+    "capability": "none",
     "sources": [
       "native/fire_bridge_hash.h"
     ],

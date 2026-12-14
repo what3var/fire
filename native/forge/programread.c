@@ -450,6 +450,7 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
     linked->packageNatives = prOptStrList(r);
     linked->packageNativeLibraries = prOptStrList(r);
     linked->graphicsNatives = prOptStrList(r);
+    if (headerFlags & 16) linked->packageNativeCapabilities = prOptStrList(r);   /* (the category of the sandbox of each native of a package) */
     p->customUnits = fcListNew(c);
     for (n = prCount(r); n > 0; n--) {
         FcCustomUnit* u = (FcCustomUnit*)fcAlloc(c, sizeof *u);

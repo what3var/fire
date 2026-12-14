@@ -258,7 +258,7 @@ A text that starts with a brace is written `{}{like this}`.
 **Objects:** `[Type Arg1, Arg2]` assigns a new instance of `Type` - the arguments go to its constructor: `Background="[SolidBrush #336699]"`, `ItemsSource="[Names 'Ada', 'Bob']"`.
 An argument is a number (also with a unit: `2.5mm`), a text in quotes (`'it''s'` - single quotes are easiest inside an attribute; two quotes stand for one), `#RRGGBB` (a colour number),
 `true`/`false`/`undefined`, `{Enum ...}`/`{Static ...}`/`{Expr ...}` or another object (`[Pair 1, [Point 2, 3]]`). The value is used as it is: a colour property gets the brush itself, not a
-`SolidBrush` around it. The design view makes objects of the libraries (`UI.*`, `SolidBrush`, `Pen`); objects of your own classes are left out there, like `{Expr ...}`. An element of a class of your code (`<local:Toolbar .../>`) is drawn as a **placeholder**: a panel with the tag (`‹local:Toolbar›`) in a label; the attributes the element has as a `UI.Element` (`Width`, `Height`, `Margin`, `Visible`, ...) are kept, so it takes its place in the layout, the others are dropped; its children are placed inside the panel.
+`SolidBrush` around it. The design view makes objects of the libraries (`UI.*`, `SolidBrush`, `Pen`); objects of your own classes are left out there, like `{Expr ...}`. An element of a class of your code (`<local:Toolbar .../>`) runs in the design view too, **in a sandbox** ([below](#code-at-design-time-and-at-run-time)), when the class and the files it needs are plain declarations; where it cannot run - the class is `[RuntimeOnly]`, its file has statements outside of classes, or its code threw (a `SandboxException` for a file written, a connection opened, ...) - it is drawn as a **placeholder** with the reason in a second label: a panel with the tag (`‹local:Toolbar›`) in a label; the attributes the element has as a `UI.Element` (`Width`, `Height`, `Margin`, `Visible`, ...) are kept, so it takes its place in the layout, the others are dropped; its children are placed inside the panel.
 A text that starts with `[` and a name is written `{}[like this]`.
 
 **Handlers:** `OnClick="Ok"` calls the method `undefined Ok(any sender)` of the object. The generated base class defines it empty, so a derived class overrides it - and a handler you do not
@@ -536,12 +536,50 @@ In the **strict** mode the generated class checks the object that is given as th
 DataType="local:Cart" (App.Cart), not ...") - also when the window follows the context of its parent. An `undefined` is fine. In the lax mode any object is accepted, as without the declaration. Nothing else changes: the context is
 assigned by the code as before, a document without `DataType` is bound and generated exactly as before.
 
+## Code at design time and at run time
+
+The design view of spark ([the editor](#the-editor)) draws the elements of your own classes. A class of the project has a constructor and initializers, and not every project keeps
+productive code (a database, a file, a network call) apart from the code that draws. Three tools let you say what may run in the designer; the sandbox that keeps the rest
+from doing harm is [docs/spec/SANDBOX.md](../spec/SANDBOX.md).
+
+**`UI.Design.Active`** is `true` in the process of the design view (its script sets it before anything of the project runs) and `false` everywhere else. It is the query for a block in the middle
+of a method:
+
+```fire
+construct() {
+    this.Title = "Orders"
+    if (UI.Design.Active) { this.Items = Order.Samples() } else { this.Load() }
+}
+```
+
+**`[RuntimeOnly]`** before a class, a method or a constructor: not executed in the designer. A method returns `undefined` at once (`0`, `0.0`, `false`, `""` where its return type is
+`defined`), a constructor ends at once, a class - or a class with such a constructor - is drawn as a placeholder. **`[DesignOnly]`** before a method: executed only in the designer (it fills a sample
+list), at run time it does nothing - so it returns nothing (`undefined`):
+
+```fire
+class OrderPage : UI.Stack {
+    [RuntimeOnly]
+    undefined Connect() { this.db = new Db("orders.sqlite") }
+
+    [DesignOnly]
+    undefined Sample() { this.Orders.Add(new Order("A-1", 12)) }
+}
+```
+
+The compiler turns both into a first statement of the body, `if (UI.Design.Active) { return }` (`[DesignOnly]`: `if (!UI.Design.Active) { return }`), so they work in the VM and in native builds the same and
+cost one test of a field; the attributes stay in the reflection tables (`Type.Attributes`, `Member.Attributes`; a constructor has them too - `[RuntimeOnly] construct(...)` - and
+`Type.Constructors()` lists them), which is where the designer finds a `[RuntimeOnly]` class. The package `ui` has to be imported (the guard names `UI.Design`). Where the attributes may stand is checked: `[RuntimeOnly]` on a field or a
+property is `E3169`, `[DesignOnly]` anywhere but before a method `E3170`, both on one member `E3171`, a `[DesignOnly]` method with a result `E3172` ([errors](../tools/errors.md)).
+
+**`[DesignAllow "device", "audio"]`** before a class says which capabilities of the sandbox the designer lets the code of the project use (`E3173` to `E3176`):
+the categories in [SANDBOX.md](../spec/SANDBOX.md#capability-categories). The circuit classes carry it for their devices and their sound.
+
 ## The editor
 
 ![The markup designer of spark](../images/spark-designer.png)
 
 `.fxml` files open in a markup editor (File > New > Script... > FXML Window or FXML View): XML with colours, next to it the **design view** - the picture of the interface drawn by the library `ui` itself (the same code that runs in your program, so sizes,
-layout, styles and templates are exact; the markup is translated into a script that only draws and is run in the background - no handler and none of your own code runs, `{Enum ...}` and `{Expr ...}` values are left out and a bound text
+layout, styles and templates are exact; the markup is translated into a script that only draws and is run in the background in a **sandbox** (`UI.Design.Active` is set, natives with effects are denied: files cannot be written, nothing is sent, no process or thread starts; only the classes of your project that declare things are run, no handler), `{Enum ...}` and `{Expr ...}` values are left out and a bound text
 is shown as `‹Path›`). A click on an element in the picture puts the caret into it; nothing else in it reacts to the mouse. The element at the caret is outlined and mistakes of the markup are listed under the picture and underlined in the text (the last good picture stays
 while there are mistakes). Image files (`<Image Source="logo.png"/>`) are looked for next to the markup file. *Insert* adds a snippet at the caret, *Generated script* opens the script that the markup becomes.
 

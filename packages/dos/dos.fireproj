@@ -11,6 +11,7 @@
     "description": "The standard library 'dos' of fire: interrupts of DOS and the BIOS, DOS memory, interrupt vectors (prelude and C sources)."
   },
   "native": {
+    "capability": "device",
     "sources": [
       {
         "file": "native/fire_dos_c.h",

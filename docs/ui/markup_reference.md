@@ -27,7 +27,7 @@ Every element and attribute the markup knows, read from the classes of the packa
 | `FindBar` | `UI.Code.FindBar` | ui.code | elements | `Filled`, `Horizontal`, `MatchCase`, `Padding`, `ShowBorder`, `Spacing`, `Target`, `UseRegex`, `WholeWord` | `OnClose` |
 | `FlowPanel` | `UI.FlowPanel` | ui | elements | `Filled`, `LineSpacing`, `ShowBorder` |  |
 | `Grid` | `UI.Grid` | ui | elements | `Columns`, `Filled`, `Rows`, `ShowBorder` |  |
-| `HostView` | `UI.Host.HostView` | ui.host | none | `Arguments`, `AutoStart`, `Program`, `WorkingDirectory` | `OnExited`, `OnMessage` |
+| `HostView` | `UI.Host.HostView` | ui.host | none | `Arguments`, `AutoStart`, `Program`, `Sandbox`, `WorkingDirectory` | `OnExited`, `OnMessage` |
 | `Image` | `UI.Image` | ui | none | `Source`, `SourceConverter`, `Stretch (None/Fill/Uniform/UniformToFill)` |  |
 | `Item` | `-` | ui | none | `Text` |  |
 | `Label` | `UI.Label` | ui | none | `Color`, `Text`, `WordWrap` |  |

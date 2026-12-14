@@ -425,7 +425,27 @@ static const char* fmReplacePlaceholder(FcCtx* c, const char* s, const char* pla
 /* The design view does not have the classes of the project (docs/ROADMAP_FXML.md decision 10): an element of a class of the project - or of a package that is not of the ui
  * family: `custom` - is a placeholder there: a stack panel with a label that names the tag, taking the layout attributes of any element (what `UI.Element` has) and the
  * children that a container takes with `Add`. Its own properties, its bindings, its list rows and its property elements are left out. */
-static bool fmPlaceholder(const FmGen* g, const FmElementDef* def) { return g->preview && def->custom; }
+/* The design view that runs the classes of the project (docs/spec/SANDBOX.md, phase 9): `fmPreviewIncludes` - the files of the project that hold only declarations - makes the
+ * classes of those files real (the script includes them and creates them); a class that is [RuntimeOnly], whose file is not included, or that failed in an earlier run
+ * (`fmPreviewSkip`: pairs of class and reason) stays a placeholder, now with its reason in a second label. NULL: all classes of the project are placeholders. */
+static FcList* fmPreviewIncludes = NULL;
+static FcList* fmPreviewSkip = NULL;
+static const char* fmSkipReason(const FmElementDef* def) {
+    int i;
+    for (i = 0; fmPreviewSkip && i + 1 < fmPreviewSkip->count; i += 2) if (strcmp((const char*)fmPreviewSkip->items[i], def->cls) == 0) return (const char*)fmPreviewSkip->items[i + 1];
+    return NULL;
+}
+static bool fmReal(const FmElementDef* def) {
+    return fmPreviewIncludes && def->custom && !def->runtimeOnly && !def->topLevelCode && def->file && fcListHasStr(fmPreviewIncludes, def->file) && !fmSkipReason(def);
+}
+static const char* fmWhyPlaceholder(const FmElementDef* def) {
+    const char* r = fmSkipReason(def);
+    if (r) return r;
+    if (def->runtimeOnly) return "[RuntimeOnly]: the class is not created in the design view";
+    if (def->custom && def->topLevelCode) return "its file has statements outside of classes: it is not run in the design view";
+    return NULL;
+}
+static bool fmPlaceholder(const FmGen* g, const FmElementDef* def) { return g->preview && def->custom && !fmReal(def); }
 static const char* fmClassOf(const FmGen* g, const FmElementDef* def) { return fmPlaceholder(g, def) ? "UI.StackPanel" : def->cls; }
 
 static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, const FmElementDef* parentDef, FcList* partBindings,
@@ -458,8 +478,15 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
         fmLineF(g, "var %s = new UI.StackPanel(0, 0, -1, -1)", local);
         fmLineF(g, "var %sName = new UI.Label(%s, 0, 0)", local, fmUiQuote(c, fcFmt(c, "\xE2\x80\xB9%s\xE2\x80\xBA", element->tag)));
         fmLineF(g, "%s.Add(%sName)", local, local);
+        if (fmPreviewIncludes && fmWhyPlaceholder(info->def)) {
+            fmLineF(g, "var %sWhy = new UI.Label(%s, 0, 0)", local, fmUiQuote(c, fmWhyPlaceholder(info->def)));
+            fmLineF(g, "%s.Add(%sWhy)", local, local);
+        }
     } else
-    if (element != g->self) fmLineF(g, "var %s = %s", local, info->def->create);
+    if (element != g->self) {
+        if (g->preview && fmReal(info->def)) fmLineF(g, "FxPreview.Current = %s", fmUiQuote(c, info->def->cls));   /* (the class that is made now: a failure names it) */
+        fmLineF(g, "var %s = %s", local, info->def->create);
+    }
     if (g->preview && !partBindings && !fmIsPart(info->def) && !element->via) {
         fmLineF(g, "this.fxAll.Add(%s)", local);
         if (g->previewLines) fcListAdd(c, g->previewLines, (void*)(intptr_t)element->line);
@@ -1158,6 +1185,14 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
             fmLineF(g, "#import \"%s\"", imp);
         }
     }
+    /* the files of the classes of the project that the design view makes real: before the `#using` lines of the document */
+    for (i = 0; preview && fmPreviewIncludes && i < fmPreviewIncludes->count; i++) {
+        const char* path = (const char*)fmPreviewIncludes->items[i];
+        char* slashed = (char*)fcStr(c, path);
+        char* q;
+        for (q = slashed; *q; q++) if (*q == '\\') *q = '/';
+        fmLineF(g, "#include %s", fmUiQuote(c, slashed));
+    }
     /* the namespaces of the markup: an unqualified type name is looked up in them (a name that two of them have must be written with its prefix) */
     for (i = 0; i < document->nsValues->count; i++) {
         bool dup = false;
@@ -1188,6 +1223,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         if (document->kind == FM_VIEW) fmLine(g, "public UI.Panel View");   /* (the panel the view's elements go into: `this.View` below) */
     }
     if (preview) fmLine(g, "List fxAll");
+    if (preview) fmLine(g, "public static string Current = \"\"");   /* (the class of the project made last: the design view says which class failed) */
     for (i = 0; i < g->infoValues->count; i++) {
         FmInfo* info = (FmInfo*)g->infoValues->items[i];
         if (info->field) fmLineF(g, "%spublic %s %s", document->kind == FM_ELEMENT ? "[NoMarkup] " : "", fmClassOf(g, info->def), info->field);
@@ -1342,4 +1378,49 @@ static const char* fmUiGenerateScript(FcCtx* c, FmDocument* document, const char
 /* GeneratePreview: a script that only draws the interface, for the design view of the editor */
 static FC_LATER const char* fmUiGeneratePreview(FcCtx* c, FmDocument* document, const char* sourceName, FcList* previewLines) {
     return fcFmt(c, "%s\nvar fxP = new FxPreview()\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\nfxP.Window.Cycle()\n", fmUiGenerateLines(c, document, sourceName, true, previewLines));
+}
+
+/* The sandbox policy the design view of a document runs with: `design` and the categories that the classes of its elements ask for with [DesignAllow] (docs/spec/SANDBOX.md) */
+static FC_LATER const char* fmPreviewSandbox(FcCtx* c, FmDocument* document) {
+    FcList* lists[3];
+    const char* spec = "design";
+    int l, i;
+    lists[0] = fmAllElements(c, document);
+    lists[1] = fmTemplateElements(c, document);
+    lists[2] = fmDataTemplateElements(c, document);
+    for (l = 0; l < 3; l++)
+        for (i = 0; i < lists[l]->count; i++) {
+            const FmElement* e = (const FmElement*)lists[l]->items[i];
+            const char* allow = e->def ? e->def->allow : NULL;
+            const char* p = allow;
+            while (p && *p) {
+                const char* end = strchr(p, ',');
+                size_t n = end ? (size_t)(end - p) : strlen(p);
+                const char* item = fcFmt(c, ",+%s", fcStrN(c, p, n));
+                if (!strstr(spec, item)) spec = fcFmt(c, "%s%s", spec, item);
+                p = end ? end + 1 : p + n;
+            }
+        }
+    return spec;
+}
+
+/* GeneratePreview with the classes of the project (docs/spec/SANDBOX.md): `includes` are the files of the project that hold only declarations (NULL: none - the placeholders
+ * of the plain preview), `skip` the classes that failed before, in pairs with the reason. The script sets UI.Design.Active, builds the preview, and when that throws it prints
+ * `@fail <class>|<message>` and ends with the code 3: the host asks again with that class in `skip`. */
+static FC_LATER const char* fmUiGeneratePreviewReal(FcCtx* c, FmDocument* document, const char* sourceName, FcList* previewLines, FcList* includes, FcList* skip) {
+    const char* text;
+    FcList* oldIncludes = fmPreviewIncludes;
+    FcList* oldSkip = fmPreviewSkip;
+    fmPreviewIncludes = includes;
+    fmPreviewSkip = skip;
+    FC_TRY(c) {
+        text = fmUiGenerateLines(c, document, sourceName, true, previewLines);
+    } FC_CATCH(c) {
+        fmPreviewIncludes = oldIncludes;
+        fmPreviewSkip = oldSkip;
+        fcRethrow(c);
+    } FC_END_TRY;
+    fmPreviewIncludes = oldIncludes;
+    fmPreviewSkip = oldSkip;
+    return fcFmt(c, "%s\nUI.Design.Active = true\nFxPreview fxP\ntry {\n    fxP = new FxPreview()\n} catch (Exception fxE) {\n    print(\"@fail \" + FxPreview.Current + \"|\" + fxE.Message.Replace(\"\\n\", \" \"))\n    terminate(3)\n}\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\nfxP.Window.Cycle()\n", text);
 }

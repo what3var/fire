@@ -276,6 +276,7 @@ static PjNativePart* pjNativesResolve(FcCtx* c, const PjLoaded* project, FcList*
     native->m.language = n->language;
     native->m.isC = n->language && streq0(n->language, "c");
     native->m.threadSafe = n->threadSafe == 1;
+    native->m.capability = n->capability;
     defaults = pkSrcListNew(c);
     pkSrcAdd(c, defaults, "native/**/*.{h,hpp,hh,c,cc,cpp,cxx}", INT_MIN);
     native->m.sources = pjExpandOrdered(c, dir, n->sources ? n->sources : defaults, found, n->sources ? NULL : pjHeaderRank);

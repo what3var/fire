@@ -701,6 +701,20 @@ class DestroyedException : Exception {
     }
 }
 
+/// A call the sandbox of this run does not allow (docs/spec/SANDBOX.md): `Capability` is the category ("network", "file-write", "sleep", ...), `Native` the function that was
+/// denied. The message names both. A host sets the policy (`fire --sandbox=design`, the environment variable FIRE_SANDBOX); the designer of the markup editor runs
+/// the classes of the project in it.
+class SandboxException : Exception {
+    public string Capability = ""
+    public string Native = ""
+
+    construct(string message, string capability = "", string native = "") {
+        this.message = message
+        this.Capability = capability
+        this.Native = native
+    }
+}
+
 class AccessDeniedException : Exception {
 
     construct(string message) {

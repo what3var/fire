@@ -11,6 +11,7 @@
     "description": "The standard library 'console' of fire: the text console - colours, cursor, Clear, single keys (prelude and C sources)."
   },
   "native": {
+    "capability": "console",
     "sources": [
       {
         "file": "native/fire_console_c.h",

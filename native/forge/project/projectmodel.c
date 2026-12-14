@@ -28,7 +28,7 @@ static bool pjRefIsProject(const PjReference* r) { return r->project && *r->proj
 /* ProjectNative (the part `native` of a project file): NULL lists are not set */
 typedef struct PjNative {
     FgSrcList* sources; const char* language; FcList* platformSources /* FgKeyed (FgSrcList*) */; FcList* platforms; FcList* linkLibraries /* FgKeyed (FcList*) */;
-    FcList* functions /* FgPkgFn* */; FcList* bridge; FcList* exceptions; int threadSafe /* -1: not set */; const char* reset; FcList* uses /* FgNativeUse* */;
+    FcList* functions /* FgPkgFn* */; FcList* bridge; FcList* exceptions; int threadSafe /* -1: not set */; const char* reset; const char* capability; FcList* uses /* FgNativeUse* */;
     FgSrcList* headers; int discover /* -1: not set */;
     FgSrcList* units;   /* (`units`: C files compiled on their own - forge-c, D8) */
 } PjNative;
@@ -311,6 +311,7 @@ static FcList* pjFunctions(PjJson* j, const FjValue* v, const char* path) {
         fn->host = pjBool(j, e, "host", p, 0) == 1;
         fn->returns = pjStr(j, e, "returns", p);
         fn->parameters = pjStrList(j, e, "parameters", p);
+        fn->capability = pjStr(j, e, "capability", p);
         fcListAdd(j->c, l, fn);
     }
     return l;
@@ -665,6 +666,7 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
         n->exceptions = pjStrList(&j, v, "exceptions", "$.native");
         n->threadSafe = pjBool(&j, v, "threadSafe", "$.native", -1);
         n->reset = pjStr(&j, v, "reset", "$.native");
+        n->capability = pjStr(&j, v, "capability", "$.native");
         n->uses = pjUses(&j, pjProp(v, "uses"), "$.native.uses");
         n->headers = pjSrcList(&j, pjProp(v, "headers"), "$.native.headers");
         n->units = pjSrcList(&j, pjProp(v, "units"), "$.native.units");

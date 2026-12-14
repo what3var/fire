@@ -1,0 +1,19 @@
+#import "windows"
+// `design` has window=1: the preview's own window opens, a second one is denied; the clipboard is denied.
+var fb = new Framebuffer(100, 60)
+var first = new Window(fb, "one")
+print("first " + (first.Id >= 0))
+try {
+    var second = new Window(fb, "two")
+    print("second")
+} catch (SandboxException e) {
+    print("denied " + e.Capability + " " + e.Native)
+}
+try {
+    Clipboard.SetText("x")
+    print("copied")
+} catch (SandboxException e) {
+    print("denied " + e.Capability)
+}
+//# name: sandbox: design allows one window (window=1), denies the second and the clipboard
+//# sandbox: design

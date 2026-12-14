@@ -11,6 +11,7 @@
     "description": "The standard library 'compression' of fire: Deflate, zlib, gzip and Zip archives (prelude and C sources)."
   },
   "native": {
+    "capability": "none",
     "sources": [
       "native/fire_cmp_deflate.h",
       "native/fire_bridge_compression.h"

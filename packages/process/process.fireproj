@@ -11,6 +11,7 @@
     "description": "The standard library 'process' of fire: starting programs, pipes, exit codes, elevated processes (pkexec, sudo -A, osascript, runas) (prelude and C sources)."
   },
   "native": {
+    "capability": "process",
     "sources": [
       "native/fire_bridge_process.h"
     ],
@@ -18,12 +19,14 @@
     "functions": [
       {
         "name": "__ProcLastError",
+        "capability": "none",
         "returns": "int",
         "arguments": 0,
         "c": "fire_proc_LastError"
       },
       {
         "name": "__ProcLastErrorMessage",
+        "capability": "none",
         "returns": "string",
         "arguments": 0,
         "needsList": true,
@@ -32,12 +35,14 @@
       },
       {
         "name": "__ProcOpenCount",
+        "capability": "none",
         "returns": "int",
         "arguments": 0,
         "c": "fire_proc_OpenCount"
       },
       {
         "name": "__ProcSupported",
+        "capability": "none",
         "returns": "bool",
         "arguments": 0,
         "c": "fire_proc_Supported"
@@ -98,12 +103,14 @@
       },
       {
         "name": "__ProcIsElevated",
+        "capability": "none",
         "returns": "bool",
         "arguments": 0,
         "c": "fire_proc_IsElevated"
       },
       {
         "name": "__ProcWhich",
+        "capability": "file-read",
         "returns": "string",
         "arguments": 2,
         "needsList": true,
@@ -112,6 +119,7 @@
       },
       {
         "name": "__ProcElevatedCommand",
+        "capability": "shell",
         "returns": "any[]",
         "arguments": 6,
         "needsList": true,
@@ -120,18 +128,21 @@
       },
       {
         "name": "__ProcStartElevated",
+        "capability": "shell",
         "returns": "int",
         "arguments": 6,
         "c": "fire_proc_StartElevated"
       },
       {
         "name": "__ProcCpuTime",
+        "capability": "none",
         "returns": "int",
         "arguments": 1,
         "c": "fire_proc_CpuTime"
       },
       {
         "name": "__ProcMemory",
+        "capability": "none",
         "returns": "int",
         "arguments": 1,
         "c": "fire_proc_Memory"

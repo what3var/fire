@@ -1,0 +1,19 @@
+#import "filesystem"
+#import "time"
+#import "io"
+// `design,+sleep,+file-write`: what the policy allows works as without a sandbox, the rest is denied.
+Sleep(5)
+print("slept")
+var path = IO.Path.Combine(IO.Path.GetTempPath(), "fire_sandbox_case_0050.txt")
+IO.File.WriteAllText(path, "ok")
+print(IO.File.ReadAllText(path))
+IO.File.Delete(path)
+try {
+    fire { print("thread") }
+} catch (SandboxException e) {
+    print("denied " + e.Capability)
+} catch (Exception e) {
+    print("other")
+}
+//# name: sandbox: the categories a policy allows (+sleep, +file-write) work as without a sandbox
+//# sandbox: design,+sleep,+file-write

@@ -70,6 +70,7 @@ typedef struct FdxFile {
     FcList* includes;        /* const char* */
     FcList* inactive;        /* intptr_t pairs: first line, last line (from 1) of the runs `#if` leaves out */
     bool conditional;        /* the file has #if/#else/#elif */
+    bool topLevelCode;       /* the file has statements outside of classes, interfaces and enums: running it does something (the designer includes only files without) */
 } FdxFile;
 
 typedef struct FdxCache {
@@ -592,6 +593,7 @@ static void fdxScanTokens(FdxScan* s) {
         if (t == TT_Enum) { i = fdxEnum(s, i, false, pending); pending = NULL; continue; }
         if (t == TT_Identifier && !strcmp(FDXT(s, i)->lexeme, "flag") && i + 1 < s->ntok && FDXTY(s, i + 1) == TT_Enum) { i = fdxEnum(s, i + 1, true, pending); pending = NULL; continue; }
         if (!fdxIsModifier(FDXT(s, i))) pending = NULL;
+        if (!fdxIsModifier(FDXT(s, i)) && t != TT_Semicolon && t != TT_RBrace) s->f->topLevelCode = true;
         i++;
     }
 }

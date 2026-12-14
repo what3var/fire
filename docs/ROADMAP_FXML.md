@@ -317,7 +317,7 @@ data-template rules stay as documented in `docs/ui/markup.md`.
 
 * Parse + Bind run for `markupModel` (problems with columns, element types, the resolved class), `markupAttributes` (members of the *resolved* class chain, kinds and choices from the derived definition - also for `local:` elements and for unsaved code of the same project), `markupCompletion` (element names from the index: default namespaces + bound prefixes; attributes; enum members; `[Content]` children), `diagnostics` of the `.fxml` document (Bind problems in the Error List with codes).
 * The three scanners of `serve_markup.c` collapse: `smTElements` becomes Parse itself (it already has the spans), `smSuggest` asks Parse's tolerant tree for "which element/attribute is at the caret", `smReadInfo` (keys, names, handlers by pattern) reads the same tree. The JSON of `markupModel` stays compatible (new fields only: `type`, `column`).
-* **Design view with custom elements.** The preview script runs in a separate process that has only the library packages. For classes **generated from markup** the preview emits the tree *inlined* (the root's base type plus its children, as if written in place). For classes of the **code** the preview emits the nearest base class that is in a library package plus an outline with the class name (a placeholder, like `{Expr}` values are left out today). Classes of libraries the project imports are real (`#import` goes into the preview script; they are not part of the "safe" `UI.*` test but are run as code of the user - *Assumption A7*: same trust as running the program). Including the project's own classes in the preview process is **not** planned (decision 10).
+* **Design view with custom elements.** The preview script runs in a separate process that has only the library packages. For classes **generated from markup** the preview emits the tree *inlined* (the root's base type plus its children, as if written in place). For classes of the **code** the preview emits the nearest base class that is in a library package plus an outline with the class name (a placeholder, like `{Expr}` values are left out today). Classes of libraries the project imports are real (`#import` goes into the preview script; they are not part of the "safe" `UI.*` test but are run as code of the user - *Assumption A7*: same trust as running the program). Including the project's own classes in the preview process was not planned (decision 10); [phase 9](#phase-9-code-at-design-time-and-at-run-time) does it, in a sandbox.
 * Property grid of spark: unchanged protocol (`kind` + `choices`); more kinds only if new ones appear.
 
 ### Stand phase 2: DeclIndex (12.12.2026)
@@ -705,6 +705,7 @@ Effort: S = a day or two, M = three to six days, L = one to two weeks of one per
 | 6 | **Property elements, user converters, collections** (done, [stand](#stand-phase-6-property-elements-converters-style-chains-data-context-13122026)) | `<Owner.Member>`, `List<T>` members, `static T Parse(string)`, text content rule, `Orientation`/`Rows`/`Data` as real properties (or the overlay rows) | M | 4 |
 | 7 | **serve and designer** | `markupModel` (types, columns), `markupAttributes`/`markupCompletion` from the index and Bind for custom elements, `diagnostics` for `.fxml`; the three scanners of `serve_markup.c` removed; design view: inlined markup classes, placeholders for code classes; spark `ext/markup` property grid for custom elements | M | 4 (5, 6 for the new features) |
 | 8 | **Drop the tables, docs** (done, [stand 8a](#stand-phase-8a-the-generated-reference-page-13122026), [8b](#stand-phase-8b-the-old-path-is-removed-13122026)) | `markupschema.c` cut to the overlay; `docs/ui/markup.md` table generated (`forge markup-schema --docs`); `forge amalgamate packages/forge/native/libforge.c` (`--check`); remove `FIRE_FXML`; update docs/ROADMAP* | S | 4-7 |
+| 9 | **Code at design time and at run time** ([phase 9](#phase-9-code-at-design-time-and-at-run-time)) | a sandbox policy for the VM (denied capability categories, `SandboxException`), `[RuntimeOnly]`/`[DesignOnly]`/`Design.Active`, the designer runs the classes of the project inside the sandbox, placeholders with the reason, `[DesignData]` | L | 7, 6e |
 
 **Tests per phase.**
 
@@ -881,6 +882,51 @@ namespace App {
 4. *Emit* writes `BrowserBase` with `var e1 = new App.Toolbar()`, `e1.Dock = UI.Dock.Top`, `e1.CanGoBack = false`, `e1.Spacing = 8`, `e1.OnNavigate = func (string a1) on this => { this.Navigate(this.bar, a1) }`, `e1.AddExtra(e2)`, `e0.Add(e1)`, `this.bar = e1` - plain fire, no reflection. The compiler type-checks it like any code.
 
 **The designer and completion.** In spark, `<local:` offers `Toolbar` (and every `[Markup]` class of the project and its libraries, under the prefixes bound on the root); inside the tag the property grid lists `CanGoBack`, `OnNavigate`, the inherited `Spacing`, `Padding`, `Left`, ... with the right editors (a check box for `bool`, a choice list for `UI.Dock`); a click in the design view lands on the element in the text. The design view shows the toolbar by *inlining* `Toolbar.fxml` (the Stack and its buttons), since `Toolbar` is generated from markup.
+
+## Phase 9: code at design time and at run time
+
+Decisions of the owner (13/14.12.2026); the design of the sandbox with the inventory of the natives is [docs/spec/SANDBOX.md](spec/SANDBOX.md). Decision 10 of section 7a ("placeholders for the classes
+of the code, running them later") is the starting point; "later" is now.
+
+**The problem.** Running the classes of a project in the design view means running their constructors and initializers. Not every project keeps productive code apart
+from design code: a database access, a file write or a network call in a constructor would run whenever the file is opened in the designer.
+
+**Four layers.**
+
+1. **The sandbox (the default, opt-out).** The designer runs the classes of the project by default, in a **sandbox** that denies the natives with side effects. The natives
+   are sorted into **capability categories** (`file-read`, `file-write`, `network`, `database`, `process`, `shell`, `library`, `thread`, `sleep`, `console`, `clipboard`,
+   `window`, `device`, `audio`, `ai`; [the table](spec/SANDBOX.md#capability-categories)), a **policy** is the set of denied categories (`design` = everything except
+   reading files and one window), a host sets it for a run (`fire --sandbox=<spec>`, `FIRE_SANDBOX`, `forge run --sandbox`, `HostView.Sandbox`). A denied call throws
+   **`SandboxException`** (message: category and native); the designer shows the class as a placeholder **with the reason**. The sandbox is a general mechanism: other previews and
+   tools can use it. **Circuits keep working:** `device` and `audio` are categories of their own that a policy can allow, and a class asks for them with
+   `[DesignAllow "device", "audio"]` (the circuit classes carry it, so a circuit view in a designer keeps its devices and its sound).
+2. **Attributes.** `[RuntimeOnly]` (class, method, constructor): not executed in the designer - a method returns `undefined` (the default of a `defined` return type), a class
+   or a class with such a constructor is shown as a placeholder. `[DesignOnly]` (method): executed only in the designer (sample data), a no-op at run time. Both are in the
+   reflection tables of the VM and of native builds (they are ordinary attributes of the class, method and - new - constructor, kept wherever the member is kept at every stripping level, [reflection in native builds](language/16-probes-and-reflection.md#reflection-in-native-builds); they do not make a member `[Keep]`). The compiler lowers `[RuntimeOnly]` and `[DesignOnly]` into a first statement of the body that tests `UI.Design.Active` (below), so VM and native build behave the same and a native build keeps `UI.Design` because the guard names it. Where they may stand is checked by the compiler (`E3168`-`E3176`).
+3. **A query.** `UI.Design.Active` (the `ui` package, `UI.Design`, PascalCase public members) is `true` in a design host (the generated script of the design view sets it): the escape hatch
+   for a block in the middle of a method.
+4. **Sample data (last).** With a declared `DataType` ([6e](#stand-phase-6e-a-declared-data-type-13122026)) the designer takes its data context from a `[DesignData]` static method
+   of that type; without `DataType` nothing changes.
+
+**The consumer.** The design view of an `.fxml` runs real project classes inside the sandbox wherever it can. Placeholders stay for classes that fail to compile into the script,
+are `[RuntimeOnly]`, or throw `SandboxException` (or any other exception) while they are made. Inlining the markup class `Title.fxml` into the page that uses it falls out of running
+the class if its generated code runs; if it does not, it is reported.
+
+**Work order** (each step a small commit with tests and docs): 0 inventory and design (this section, SANDBOX.md); 1 attributes, `UI.Design.Active`, reflection, errors;
+2 the sandbox mechanism in the VM (and the runtime), `SandboxException`, the policy from the host, tests, the measured cost; 3 the designer runs the classes of the project;
+4 `[DesignData]`.
+
+### Stand phase 9 (14.12.2026)
+
+Built: steps 0 to 3 of the work order - the attributes with `UI.Design.Active` (E3168-E3176), the sandbox in the VM ([SANDBOX.md, Stand](spec/SANDBOX.md#stand)), and the consumer:
+`markupModel` with `"real": true` makes a script that `#include`s the files of the project (and of its libraries) that hold only declarations (no statement outside of a class;
+`.fxml` files too, so the markup classes `Title.fxml` run as real classes), sets `UI.Design.Active`, creates the project's classes and reports a class that throws as
+`@fail <class>|<message>` with exit code 3; asked again with `"skip": {class: reason}` the class is a placeholder with the reason in a second label, as is a `[RuntimeOnly]` class.
+The answer carries `previewSandbox` (`design` plus the `[DesignAllow]` categories of the classes of the document: the circuit classes bring `device` and `audio`).
+spark's design view (`HostView.Sandbox` = `FIRE_SANDBOX`) runs the script under it, asks again for each class that failed (at most 8 times per edit) and falls back to the plain
+placeholder script (`"real": false`) when the script with the project's files does not compile. Limits: which class failed is the one made last (`FxPreview.Current`: the error
+of a property setter after a child was made names the child); the skip list and the fallback stay while the editor is open; a hang (a class that waits for ever) is not stopped.
+Not built: step 4, `[DesignData]`.
 
 ## Appendix A - assumptions to check in Phase 0
 

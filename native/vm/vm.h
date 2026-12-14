@@ -198,6 +198,8 @@ struct VmProgram {
     uint32_t nnativeImports;
     const char** packageNatives;   /* the natives behind the fixed ones (natives.def): those of the packages and libraries the program imports */
     uint32_t npackageNatives;
+    const char** packageNativeCaps;   /* the capability category of each of them (docs/spec/SANDBOX.md), NULL: the file declares none */
+    uint32_t npackageNativeCaps;
     const char** packageLibraries; /* per package native the file name of its library ("@host": the VM runs it) */
     uint32_t npackageLibraries;
     struct VmExtern { const char* name; const char* lib; const char* signature; bool inlineC; const char* displayName; void* fn; } * externs;   /* `extern` (SPEC 8.1) */

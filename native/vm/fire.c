@@ -593,6 +593,8 @@ static void vmUsage(FILE* to) {
           "  --debug <spec>   waits for the debugger: tcp:HOST:PORT;token=T or stdio[;token=T][;wait=MS] (as FIRE_DEBUG)\n"
           "  --stats          prints after each program what is still alive in the runtime\n"
           "  --time           prints after each program how long it took to load, run and take down\n"
+          "  --sandbox=<spec> a policy: the natives of the categories it denies throw a SandboxException (all, none, design, +category, -category, window=N;\n"
+          "                   docs/spec/SANDBOX.md); the environment variable FIRE_SANDBOX takes the same text\n"
           "  --sandbox        loads no native library (Library.Load fails, no package library): how forge runs the generators of packages\n"
           "\n"
           "exit code: 0, 1 for an exception nothing caught or an error of the runtime, the code of terminate(code), 2 when a program cannot be loaded\n"
@@ -641,6 +643,12 @@ static int vmOption(int argc, char** argv, int* i, bool* stats) {
     if (strcmp(argv[*i], "--stats") == 0) { *stats = true; return 1; }
     if (strcmp(argv[*i], "--time") == 0) { g_vmTime = true; return 1; }
     if (strcmp(argv[*i], "--sandbox") == 0) { g_vmSandbox = true; return 1; }
+    if (strncmp(argv[*i], "--sandbox=", 10) == 0) {
+        /* the policy of the run (docs/spec/SANDBOX.md): the categories of natives this run may not call - a SandboxException instead */
+        char why[300];
+        if (!fireSandboxSet(argv[*i] + 10, why, sizeof why)) { fprintf(stderr, "fire: --sandbox: %s\n", why); return -1; }
+        return 1;
+    }
     if (strcmp(argv[*i], "--debug") == 0) {
         /* the debugger (docs/spec/NATIVE_DEBUG_PROTOCOL.md): tcp:HOST:PORT;token=T or stdio[;token=T][;wait=MS], like FIRE_DEBUG */
         if (*i + 1 >= argc) { fputs("fire: --debug needs the transport (tcp:HOST:PORT;token=T or stdio)\n", stderr); return -1; }
@@ -721,6 +729,7 @@ int main(int argc, char** argv) {
     uint32_t nentries;
     int packed;
     vmEndWithParent();
+    { const char* policy = getenv("FIRE_SANDBOX"); char why[300]; if (policy != NULL && *policy && !fireSandboxSet(policy, why, sizeof why)) { fprintf(stderr, "fire: FIRE_SANDBOX: %s\n", why); return 2; } }
     fire_guardInit();   /* (the stack limit of the main thread, the memory reserve, the crash handler - fire_rt.h "The guards") */
     /* FIRE_STDOUT_LINES=1: stdout is written line by line also into a pipe (spark's Output panel shows a running program's lines as they come; the C runtime
      * of Windows has no line buffering - _IOLBF is full buffering there - so stdout is not buffered at all) */

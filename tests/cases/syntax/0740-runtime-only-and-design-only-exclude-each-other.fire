@@ -1,0 +1,7 @@
+class A {
+    [RuntimeOnly]
+    [DesignOnly]
+    public undefined M() { }
+}
+//# modes: Release
+//# name: syntax: [RuntimeOnly] and [DesignOnly] exclude each other

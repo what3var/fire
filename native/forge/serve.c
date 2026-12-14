@@ -964,6 +964,30 @@ static FcList* svMarkupSources(FcCtx* t, SvServer* S, const SvProject* p, const 
     }
     return list;
 }
+/* The files of the project (and of its libraries) the design view may include to run its classes: code that only declares - no statement outside of a class - and markup
+ * (docs/spec/SANDBOX.md, phase 9). `ownPath`, the document itself, is not there: the preview class stands for it. */
+static FcList* svPreviewIncludes(FcCtx* t, SvServer* S, const SvProject* p, const char* ownPath) {
+    FcList* list = fcListNew(t);
+    int i, k;
+    if (!p) return list;
+    for (i = -1; i < p->nlibs; i++) {
+        const SvPFile* files = i < 0 ? p->files : p->libs[i].files;
+        int n = i < 0 ? p->nfiles : p->libs[i].nfiles;
+        for (k = 0; k < n; k++) {
+            const SvText* x;
+            if (!pjDeclarationFile(files[k].path) || (ownPath && svSamePath(files[k].path, ownPath))) continue;
+            x = svOverlayIn(S, NULL, &files[k]);
+            if (!x) continue;
+            if (fmIsUiMarkup(files[k].path)) { fcListAdd(t, list, (void*)fcStr(t, files[k].path)); continue; }
+            {
+                FdxFile* f = fdxScanFile(NULL, files[k].path, x->p, x->len, NULL);
+                if (!f->lexFailed && !f->topLevelCode) fcListAdd(t, list, (void*)fcStr(t, files[k].path));
+                fdxFileFree(f);
+            }
+        }
+    }
+    return list;
+}
 /* the project of a request about a document: the open document's, else `key` (a project sent with `project`), else the first project that has the file among its
  * files or those of its libraries (the designer of spark asks about a markup file without opening it) */
 static const SvProject* svMarkupProjectOf(SvServer* S, const char* path, FcJson* params) {

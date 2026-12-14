@@ -1,0 +1,7 @@
+<Window Class="Shell" namespace="App" Width="300" Height="200">
+  <Stack>
+    <local:Fine/>
+    <local:Leaky/>
+    <local:Later/>
+  </Stack>
+</Window>

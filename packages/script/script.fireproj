@@ -11,6 +11,7 @@
     "description": "The library 'script' of fire: fire scripts compiled and run in this process - their output, exit code and exceptions as data (libfirevm, fire_embed.h)."
   },
   "native": {
+    "capability": "process",
     "sources": [
       "native/fire_bridge_script.h"
     ],
@@ -18,12 +19,14 @@
     "functions": [
       {
         "name": "__ScriptAvailable",
+        "capability": "none",
         "returns": "bool",
         "arguments": 0,
         "c": "fire_script_Available"
       },
       {
         "name": "__ScriptLoadError",
+        "capability": "none",
         "returns": "string",
         "arguments": 0,
         "needsList": true,
@@ -38,18 +41,21 @@
       },
       {
         "name": "__ScriptStatus",
+        "capability": "none",
         "returns": "int",
         "arguments": 1,
         "c": "fire_script_Status"
       },
       {
         "name": "__ScriptExitCode",
+        "capability": "none",
         "returns": "int",
         "arguments": 1,
         "c": "fire_script_ExitCode"
       },
       {
         "name": "__ScriptText",
+        "capability": "none",
         "returns": "string",
         "arguments": 2,
         "needsList": true,
@@ -58,6 +64,7 @@
       },
       {
         "name": "__ScriptFree",
+        "capability": "none",
         "returns": "bool",
         "arguments": 1,
         "c": "fire_script_Free"

@@ -145,6 +145,7 @@ static bool vmFire(Vm* vm, VmFrame* fr, VmProto* body, uint32_t globalSlots, uin
     VmFireStart start;
     OwnList* travel;
     if (argc > 256) fatal("fire: too many values for the thread.");
+    if (FIRE_UNLIKELY(g_fireDeny & FIRE_CAP_BIT(FIRE_CAP_THREAD))) { fireSandboxDeny(FIRE_CAP_THREAD, "fire"); return false; }   /* (the sandbox, docs/spec/SANDBOX.md) */
     if (taking > 0 && !((copies == 0 || takingNoCopyFree(first, copies)) && (handover == 0 || handoverFree(first + copies, handover)))) return false;
     travel = newTravel();
     for (i = 0; i < copies; i++) av[3 + i] = takeCopy(first[i], travel);

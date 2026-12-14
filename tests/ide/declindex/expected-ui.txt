@@ -1,6 +1,8 @@
 class UI.Color  [00_core.fire]
   method public static Rgb(defined int r, defined int g, defined int b) : defined int
   method public static Transparent() : defined int
+class UI.Design  [00_core.fire]
+  field public static Active : bool
 enum UI.HAlign  [00_core.fire]
   Fill = 0
   Start = 1
@@ -492,6 +494,8 @@ class UI.Element  [20_elements.fire]
   method public TextWidth(UI.Root root, string text) : defined int
   method public TextHeight(UI.Root root) : defined int
   method public DrawString(UI.Root root, defined int x, defined int y, string text, Brush brush) : undefined
+  method public BoldTextWidth(UI.Root root, string text) : defined int
+  method public DrawBoldString(UI.Root root, defined int x, defined int y, string text, Brush brush) : undefined
   method public StyleKey() : string
   method public StyleKeys() : List<string>
   field private static styleChains : Dictionary<string, List<string>>
@@ -2400,6 +2404,8 @@ class UI.Root  [90_root.fire]
   field private ch : defined int
   field private fontNames : List<string>
   field private fontObjects : List<Font>
+  field private boldNames : List<string>
+  field private boldObjects : List<any>
   field public Closed : bool
   field public MouseX : defined int
   field public MouseY : defined int
@@ -2541,6 +2547,7 @@ class UI.Root  [90_root.fire]
   method public SetSize(defined int width, defined int height) : undefined
   method public ToLogical(defined int v) : defined int
   method public FontFor(string name) : Font
+  method public BoldFontFor(string name) : Font
   method private Touched(any o) : undefined
   method private static TouchedElement(any o) : undefined
   method public Watch(UI.Element element) : undefined

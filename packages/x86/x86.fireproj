@@ -11,6 +11,7 @@
     "description": "The standard library 'x86' of fire: the modes of the x86 processor - real mode to 32-bit protected mode or 64-bit long mode and back, memory above 1 MB (prelude and C sources)."
   },
   "native": {
+    "capability": "device",
     "sources": [
       {
         "file": "native/fire_x86_c.h",

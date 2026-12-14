@@ -58,6 +58,10 @@ typedef struct FmElementDef {
     const char* package;           /* derived (markupderive.c): the package the class comes from (NULL: ui; fmElementImport) */
     bool custom;                   /* derived: a class of the project or of a library of it (markupbind.c: found by prefix only, its tag is the qualified class name) */
     const FmPropDef* textProp;     /* derived: where the text between the tags goes when there is no `Text` (the [Content] member of type string) */
+    const char* file;              /* derived: the file the class is declared in (NULL: unknown) - the design view includes the files of the project's classes */
+    bool runtimeOnly;              /* derived: the class has [RuntimeOnly]: the design view shows a placeholder */
+    bool topLevelCode;             /* derived: the file of the class has statements outside of classes (running it does something: it is not included) */
+    const char* allow;             /* derived: the categories of [DesignAllow] of the class and its bases, comma separated (NULL: none) */
 } FmElementDef;
 
 static int fmCount(const char* const* l) { int n = 0; while (l && l[n]) n++; return n; }

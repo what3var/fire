@@ -1,0 +1,1 @@
+0740-runtime-only-and-design-only-exclude-each-other.fire(3): error E3171: [RuntimeOnly] and [DesignOnly] exclude each other - a member is not executed in the designer, or only there

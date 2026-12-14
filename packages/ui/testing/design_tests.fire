@@ -1,0 +1,74 @@
+// UI.Design.Active and the attributes of the designer: [RuntimeOnly] (a method, a constructor) does not run while it is set, [DesignOnly] (a method) only then.
+#import "testing"
+
+class DesignProbe : UI.Stack {
+    public List<string> Log
+    public string How = "plain"
+
+    [RuntimeOnly]
+    construct(int n) { this.Log = new List<string>(); this.How = "runtime" }
+    construct() { this.Log = new List<string>() }
+
+    [RuntimeOnly]
+    public defined int Connect() { this.Log.Add("connect"); return 5 }
+
+    [RuntimeOnly]
+    public string Load() { this.Log.Add("load"); return "data" }
+
+    [DesignOnly]
+    public undefined Sample() { this.Log.Add("sample") }
+
+    public undefined Midway() {
+        if (UI.Design.Active) { this.Log.Add("design") } else { this.Log.Add("run") }
+    }
+}
+
+[RuntimeOnly]
+[DesignAllow "device"]
+class DesignGate : UI.Stack {
+}
+
+class DesignTests {
+    [Test]
+    undefined NotActiveByDefault() {
+        Testing.Assert.IsFalse(UI.Design.Active)
+    }
+
+    [Test]
+    undefined RuntimeOnlyRunsAtRunTimeDesignOnlyDoesNot() {
+        var probe = new DesignProbe()
+        Testing.Assert.AreEqual(5, probe.Connect())
+        Testing.Assert.AreEqual("data", probe.Load())
+        probe.Sample()
+        probe.Midway()
+        Testing.Assert.AreEqual("connect,load,run", ",".Join(probe.Log))
+        Testing.Assert.AreEqual("runtime", new DesignProbe(1).How)
+    }
+
+    [Test]
+    undefined InTheDesignerRuntimeOnlyIsSkippedAndDesignOnlyRuns() {
+        UI.Design.Active = true
+        var probe = new DesignProbe()
+        var number = probe.Connect()
+        var text = probe.Load()
+        probe.Sample()
+        probe.Midway()
+        var how = new DesignProbe(1).How
+        UI.Design.Active = false
+        Testing.Assert.AreEqual(0, number)
+        Testing.Assert.AreEqual(undefined, text)
+        Testing.Assert.AreEqual("sample,design", ",".Join(probe.Log))
+        Testing.Assert.AreEqual("plain", how)
+    }
+
+    [Test]
+    undefined TheAttributesAreInTheReflectionTables() {
+        var gate = Type.Of(new DesignGate())
+        Testing.Assert.IsTrue(gate.HasAttribute("RuntimeOnly"))
+        Testing.Assert.AreEqual("\"device\"", gate.FindAttribute("DesignAllow").ArgTexts[0])
+        var probe = Type.Of(new DesignProbe())
+        Testing.Assert.IsTrue(probe.Find("Connect").HasAttribute("RuntimeOnly"))
+        Testing.Assert.IsTrue(probe.Find("Sample").HasAttribute("DesignOnly"))
+        Testing.Assert.IsFalse(probe.Find("Midway").HasAttribute("RuntimeOnly"))
+    }
+}

@@ -11,6 +11,7 @@
     "description": "The standard library 'machine' of fire: the hardware of the PC - ports, physical memory, CPU, hardware interrupts, CMOS clock, speaker, PCI (prelude and C sources)."
   },
   "native": {
+    "capability": "device",
     "sources": [
       {
         "file": "native/fire_machine_c.h",

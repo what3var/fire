@@ -431,6 +431,23 @@ static FmElementDef* fmdBuildElement(FmdState* st, const FdxClass* k, const char
     d->cls = k->name;
     d->custom = package == FMD_PROJECT_MARK;
     d->package = package && !d->custom && strcmp(package, "ui") != 0 ? package : NULL;
+    d->file = k->file ? k->file->path : NULL;
+    d->topLevelCode = k->file && k->file->topLevelCode;
+    for (ci = 0; ci <= chain->count; ci++) {   /* (the class, then its bases: [RuntimeOnly] of the class itself; [DesignAllow] of any of them) */
+        const FdxClass* kc = ci == 0 ? k : (const FdxClass*)chain->items[ci - 1];
+        for (i = 0; i < kc->attrs->count; i++) {
+            const FdxAttr* at = (const FdxAttr*)kc->attrs->items[i];
+            if (ci == 0 && !strcmp(at->name, "RuntimeOnly")) d->runtimeOnly = true;
+            if (!strcmp(at->name, "DesignAllow"))
+                for (j = 0; at->args && j < at->args->count; j++) {
+                    const char* a = (const char*)at->args->items[j];
+                    size_t n = strlen(a);
+                    if (n >= 2 && a[0] == '"' && a[n - 1] == '"') a = fcStrN(c, a + 1, n - 2);
+                    if (!d->allow) d->allow = a;
+                    else if (!strstr(fcFmt(c, ",%s,", d->allow), fcFmt(c, ",%s,", a))) d->allow = fcFmt(c, "%s,%s", d->allow, a);
+                }
+        }
+    }
     d->properties = fcListNew(c);
     d->events = fcListNew(c);
     d->create = fmdCreateText(st, k);

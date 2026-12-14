@@ -12,6 +12,7 @@
     "defaultNamespace": "Circuits"
   },
   "native": {
+    "capability": "none",
     "sources": [
       "native/fire_bridge_circuits.h"
     ],

@@ -1,0 +1,6 @@
+class A {
+    [DesignOnly]
+    public int M() { return 1 }
+}
+//# modes: Release
+//# name: syntax: a [DesignOnly] method returns nothing

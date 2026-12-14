@@ -1,0 +1,1 @@
+0760-design-allow-names-capability-categories.fire(1): error E3176: 'toaster' is no capability category of the sandbox (file-read, file-write, network, database, process, shell, library, thread, sleep, console, clipboard, window, device, audio, ai)

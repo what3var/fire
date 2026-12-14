@@ -11,6 +11,7 @@
     "description": "The standard library 'data.sqlite' of fire: the SQLite driver of Data (SQLite 3.54.1 built in, no library of the system)."
   },
   "native": {
+    "capability": "database",
     "sources": [
       {
         "file": "native/fire_sqlite_config.h",

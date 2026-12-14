@@ -271,7 +271,8 @@ any other word a program on the PATH. `//# windows: <why>` - the output differs 
 it differs); `//# windows: not run - <why>`: it cannot end there (it waits for `/bin/sh`), `--wine` leaves it out. The files a case reads with
 `new Resource("resources/...")` (and the fonts of "the system", `FIRE_FONT_DIRS`) are in `tests/cases/native/resources/`. `//# build: <options>` - what the
 native build of the case gets after its own options (`--stack-guard off`, `-m performance`); `//# engine: native` - a case of the native build only, the VM
-does not run it (a property of the generated code, such as the native stack guard).
+does not run it (a property of the generated code, such as the native stack guard); `//# sandbox: <spec>` - the VM runs the case under that [sandbox policy](../spec/SANDBOX.md)
+(`fire --sandbox=<spec>`; the native build has no sandbox, so the case is not built natively; the folder `tests/cases/sandbox` holds such cases).
 
 **The generated C of a case:** `<case>.cgen-contains` next to a case of the group native holds patterns the C that `forge native` writes for it must hold
 (the checks of the generator that were code in `Program.cs`): a line is a text the C contains (`*` is any text within a line, `\b` at the start: the match

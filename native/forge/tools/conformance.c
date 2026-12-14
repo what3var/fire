@@ -37,6 +37,7 @@ typedef struct CfCase {
     const char* windows;     /* `//# windows: <why>`: the output differs on Windows by the nature of the system (--wine counts it apart) */
     char* build[8];          /* `//# build: <options>`: what the native build gets after its own options (`--stack-guard off`), split at the spaces */
     int buildCount;
+    const char* sandbox;     /* `//# sandbox: <spec>`: the VM runs it under that policy (fire --sandbox=<spec>, docs/spec/SANDBOX.md); the native build has no sandbox, so no native run (NULL: none) */
     bool nativeOnly;         /* `//# engine: native`: a case of the native build only (the VM does not run it - a property of the native code) */
     char* cgen;              /* `.cgen-contains`: patterns the generated C must (and with ! must not) contain (NULL: none) */
     char* steps;             /* a case of a suite (tests/<suite>/<case>/steps, conformance-steps.c): its steps (NULL: a case of tests/cases) */
@@ -361,6 +362,7 @@ static CfCase* cfLoadCase(const char* group, const char* dir, const char* name) 
         else if (strncmp(line, "//# types: ", 11) == 0) k->types = cfDup(line + 11);
         else if (strncmp(line, "//# needs: ", 11) == 0) k->needs = cfDup(line + 11);
         else if (strncmp(line, "//# windows: ", 13) == 0) k->windows = cfDup(line + 13);
+        else if (strncmp(line, "//# sandbox: ", 13) == 0) k->sandbox = cfDup(line + 13);
         else if (strcmp(line, "//# engine: native") == 0) k->nativeOnly = true;
         else if (strncmp(line, "//# build: ", 11) == 0) {
             char* p = line + 11;
@@ -473,18 +475,26 @@ static void cfSpawnWine(CfRunner* R, char* const* argv, const char* cwd, int tim
     cfUnCr(&r->err);
 }
 /* the VM with a program file: `fire x.fbc`, or under Wine `fire.exe Z:\...\x.fbc` */
-static void cfRunVm(CfRunner* R, const char* fbc, const char* cwd, CfRun* run) {
+static void cfRunVm(CfRunner* R, const char* fbc, const char* cwd, const char* sandbox, CfRun* run) {
+    char* option = sandbox ? cfPrintf("--sandbox=%s", sandbox) : NULL;
     if (R->wine) {
         char* w = cfWinPath(fbc);
-        char* argv[3];
-        argv[0] = (char*)R->winFire; argv[1] = w; argv[2] = NULL;
+        char* argv[4];
+        int a = 0;
+        argv[a++] = (char*)R->winFire;
+        if (option) argv[a++] = option;
+        argv[a++] = w; argv[a] = NULL;
         cfSpawnWine(R, argv, cwd, R->vmTimeout, NULL, NULL, run);
         free(w);
     } else {
-        char* argv[3];
-        argv[0] = (char*)R->fire; argv[1] = (char*)fbc; argv[2] = NULL;
+        char* argv[4];
+        int a = 0;
+        argv[a++] = (char*)R->fire;
+        if (option) argv[a++] = option;
+        argv[a++] = (char*)fbc; argv[a] = NULL;
         cfSpawn(R->fire, argv, cwd, R->vmTimeout, run);
     }
+    free(option);
 }
 
 /* ---- the VM (run-cases-vm.sh `one`) ---- */
@@ -532,7 +542,7 @@ static void cfVmCase(CfRunner* R, CfJob* j) {
         ccode = codeText ? atoi(codeText) : 1;
         free(codeText);
         if (ccode == 0 && nbFileExists(fbc)) {
-            cfRunVm(R, fbc, k->dir, &run);
+            cfRunVm(R, fbc, k->dir, k->sandbox, &run);
             code = run.code;
         } else {
             cfBufInit(&run.out); cfBufInit(&run.err);
@@ -1157,7 +1167,8 @@ static const char* const cfUsage =
     "<case>.expected (.diagnostics, .error, .unhandled); --engine native builds the cases of the group native as native programs with the C compiler\n"
     "of this machine and runs them (all: both). The groups are the folders of tests/cases (default: all); <group>/<case>: the cases whose name starts so.\n"
     "A case with <case>.cgen-contains also has the C forge generates for it checked against the patterns there; `//# needs: ...` names what the machine\n"
-    "must have (else the case is not run, with the reason); `//# build: <options>` goes to its native build, `//# engine: native` runs it only there.\n"
+    "must have (else the case is not run, with the reason); `//# build: <options>` goes to its native build, `//# engine: native` runs it only there, `//# sandbox: <spec>` runs it in the VM\n"
+    "under that policy (fire --sandbox=<spec>).\n"
     "The suites are the folders next to tests/cases whose cases are folders with a file `steps` (tests/linkage, tests/wine, ...): projects, linkages, plugins,\n"
     "Windows under Wine - run only when named.\n"
     "--filter  only the cases whose title or name contains the text (several separated by |, case does not matter)\n"
@@ -1422,7 +1433,7 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
             /* (ThreadSanitizer: the cases of threads - "Threads:", "[NoCopy] Threads:" - only) */
             if (R.sanitize && streq0(R.sanitize, "thread") && !(strncmp(k->title, "Threads:", 8) == 0 || strncmp(k->title, "[NoCopy] Threads:", 17) == 0)) continue;
             if (vm && !k->nativeOnly) fcListAdd(c, jobs, cfNewJob(k, CF_VM));
-            if (native && streq0(group, "native")) fcListAdd(c, jobs, cfNewJob(k, CF_NATIVE));
+            if (native && streq0(group, "native") && !k->sandbox) fcListAdd(c, jobs, cfNewJob(k, CF_NATIVE));
             if (k->cgen && !R.sanitize && !R.werror && !wine) fcListAdd(c, jobs, cfNewJob(k, CF_CGEN));
         }
         for (f = 0; f < n; f++) free(files[f]);
