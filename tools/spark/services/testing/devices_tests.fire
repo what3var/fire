@@ -1,0 +1,194 @@
+// The devices of spark (58_devices.fire, 59_devicehost.fire): the packet log, the terminal, the loopback device, the service, and a program in `fire`
+// that uses the devices of the service through FIRE_DEVICE_HOST (the protocol of native/vm/vm_devhost.c).
+#import "testing"
+#import "devices"
+
+class DevGot {
+    public List<string> Log
+    public defined int Count = 0
+    public defined int Code = -99
+    construct() { this.Log = new List<string>() }
+}
+
+// A simulated GPIO port with a gap in its pins (0..3, 8, 9, 17): Read gives the levels.
+class GappedPort : Device, Spark.Services.IPinDevice {
+    public defined int Levels = 0
+    construct(Driver driver) : base(driver, "gpiosim") { }
+    public List<int> Pins() { return new List<int>([0, 1, 2, 3, 8, 9, 17]) }
+    public override any Read() { return this.Levels }
+    public override bool Write(any data) {
+        this.Levels = data
+        return true
+    }
+}
+
+class GappedDriver : Driver {
+    construct() : base("gpio") { }
+    public override undefined Refresh(bool fastScan = true) {
+        if (this.Find("gpiosim") == undefined) { this.Add(new GappedPort(this)) }
+    }
+}
+
+class DevicesServiceTests {
+    static byte[] Bytes(string text) { return IO.Utf8.GetBytes(text) }
+
+    [Test "the packet log: a line per packet with time, direction, device and hex; read back, bad lines reported"]
+    undefined LogFile() {
+        var list = new List<Spark.Services.PacketRecord>(Owns.Values)
+        list.Add(new Spark.Services.PacketRecord("loopback:echo", true, DevicesServiceTests.Bytes("Hi\n"), 638700000001234567))
+        list.Add(new Spark.Services.PacketRecord("loopback:echo", false, DevicesServiceTests.Bytes("Hi\n"), 638700000011234567))
+        var text = Spark.Services.PacketLog.Text(list)
+        var lines = text.Split("\n")
+        Testing.Assert.AreEqual("# fire-packetlog 1", lines[0])
+        Testing.Assert.IsTrue(lines[1].EndsWith("\tH2D\tloopback:echo\t48 69 0A"), lines[1])
+        Testing.Assert.IsTrue(lines[1].StartsWith("2024-") || lines[1].StartsWith("2025-"), lines[1])
+        Testing.Assert.IsTrue(lines[1].Contains(".1234567Z\t"), lines[1])
+        var back = Spark.Services.PacketLog.Parse(text)
+        Testing.Assert.AreEqual("", back.Problem)
+        Testing.Assert.AreEqual(2, back.Packets.Count)
+        Testing.Assert.IsFalse(back.Packets[1].Sent)
+        Testing.Assert.AreEqual(3, back.Packets[1].Length)
+        Testing.Assert.AreEqual(text, Spark.Services.PacketLog.Text(back.Packets))
+        Testing.Assert.AreEqual("Line 2: unknown direction 'X' (expected H2D or D2H).", Spark.Services.PacketLog.Parse("# x\n2026-01-01T00:00:00Z\tX\td\t00\n").Problem)
+        Testing.Assert.AreEqual("Line 1: invalid content (expected hex bytes like '48 65 6C').", Spark.Services.PacketLog.Parse("2026-01-01T00:00:00Z\tD2H\td\tZZ\n").Problem)
+        Testing.Assert.AreEqual("Line 1: expected time, direction, device and content (separated by tabs).", Spark.Services.PacketLog.Parse("nothing").Problem)
+    }
+
+    [Test "the terminal: blocks per direction, ASCII with control bytes, a hex dump, hex and escapes to send"]
+    undefined Terminal() {
+        var t = new Spark.Services.TerminalLog()
+        t.Add(true, DevicesServiceTests.Bytes("AT\r\n"))
+        t.Add(false, DevicesServiceTests.Bytes("OK"))
+        t.Add(false, [1, 13, 10])
+        Testing.Assert.AreEqual(2, t.Blocks.Count)
+        Testing.Assert.AreEqual(">> AT\n<< OK<01>\n", t.Render(false))
+        Testing.Assert.AreEqual("<< OK<01>\n", t.Render(false, false))
+        var dump = Spark.Services.TerminalLog.HexDump(DevicesServiceTests.Bytes("0123456789abcdefXY"))
+        Testing.Assert.AreEqual("0000  30 31 32 33 34 35 36 37  38 39 61 62 63 64 65 66  0123456789abcdef\n0010  58 59" + "                                             " + "XY\n", dump)
+        var hex = Spark.Services.TerminalLog.ParseHex("48 65,0x6C-6c6F")
+        Testing.Assert.AreEqual("48 65 6C 6C 6F", Spark.Services.PacketLog.Hex(hex))
+        Testing.Assert.IsTrue(Spark.Services.TerminalLog.ParseHex("4") != undefined)
+        Testing.Assert.IsTrue(Spark.Services.TerminalLog.ParseHex("123") == undefined)
+        Testing.Assert.AreEqual("'123' has an odd number of hex digits.", Spark.Services.TerminalLog.Problem)
+        Testing.Assert.IsTrue(Spark.Services.TerminalLog.ParseHex("4G") == undefined)
+        Testing.Assert.AreEqual("41 09 0D 42 7F 0D 0A", Spark.Services.PacketLog.Hex(Spark.Services.TerminalLog.TextToBytes("A\\t\\rB\\x7F", "\r\n")))
+        t.Limit = 3
+        t.Add(true, DevicesServiceTests.Bytes("x"))
+        Testing.Assert.AreEqual(1, t.Blocks.Count)
+    }
+
+    [Test "the loopback device: found by Refresh, connected, the echo comes back in Pump and reaches the subscribers"]
+    undefined Loopback() {
+        var d = new Spark.Services.DeviceService()
+        var saved = new DevGot()
+        d.OnSettings = func () on saved => { Count = Count + 1 }
+        d.Loopback = true
+        Testing.Assert.AreEqual(1, saved.Count)
+        var s = d.Find("loopback:echo")
+        Testing.Assert.IsTrue(s != undefined)
+        Testing.Assert.IsTrue(s.Simulated)
+        Testing.Assert.AreEqual("available", d.StateOf(s))
+        var got = new DevGot()
+        var id = d.Subscribe(func (Spark.Services.PacketRecord p) on got => { Log.Add((p.Sent ? ">" : "<") + Spark.Services.DeviceSlot.Show(p.Data)) })
+        Testing.Assert.IsFalse(d.Write(s, DevicesServiceTests.Bytes("x")), "not connected")
+        Testing.Assert.AreEqual("", d.Connect("loopback:echo"))
+        Testing.Assert.AreEqual("connected", d.StateOf(s))
+        Testing.Assert.IsTrue(d.SendCommand(s, "hello"))
+        Testing.Assert.IsTrue(d.Write(s, [1, 2, 255]))
+        var until = Spark.Services.Clock.Ticks() + 2000
+        while (got.Log.Count < 4 && Spark.Services.Clock.Ticks() < until) { if (!d.Pump()) { Sleep(2) } }
+        Testing.Assert.AreEqual(">hello|>01 02 FF|<hello|<01 02 FF", "|".Join(got.Log))
+        Testing.Assert.AreEqual("01 02 FF", s.LastText())
+        d.Unsubscribe(id)
+        d.DefaultIdentifier = "loopback:echo"
+        Testing.Assert.AreEqual(2, saved.Count)
+        Testing.Assert.AreEqual(s.Handle, d.DefaultHandle)
+        d.Disconnect("loopback:echo")
+        Testing.Assert.IsFalse(s.Connected)
+        d.Loopback = false
+        Testing.Assert.IsTrue(d.Find("loopback:echo") == undefined)
+        Testing.Assert.AreEqual(-1, d.DefaultHandle)
+        Testing.Assert.AreEqual("loopback:echo", d.DefaultIdentifier)
+    }
+
+    [Test "a simulated GPIO port: its levels are read (throttled) and its pins come from IPinDevice"]
+    undefined Gpio() {
+        var d = new Spark.Services.DeviceService()
+        d.AddDriver(new GappedDriver())
+        d.Refresh(true)
+        var s = d.Find("gpio:gpiosim")
+        Testing.Assert.IsTrue(s.Simulated && s.Gpio)
+        Testing.Assert.AreEqual("0,1,2,3,8,9,17", ",".Join(s.Pins()))
+        any port = s.Device
+        port.Levels = 0b100000001000000101
+        d.Pump()
+        Testing.Assert.AreEqual(0b100000001000000101, s.Levels)
+        port.Levels = 1
+        d.Pump()
+        Testing.Assert.AreEqual(0b100000001000000101, s.Levels, "throttled")
+        Sleep(120)
+        d.Pump()
+        Testing.Assert.AreEqual(1, s.Levels)
+    }
+
+    [Test "the serial driver lists the ports of this machine in the VM without a host (the library of devices)"]
+    undefined Serial() {
+        var d = Spark.Services.DeviceService.Default()
+        d.Refresh(true)
+        foreach (s in d.Slots) { Testing.Assert.IsTrue(s.Identifier.StartsWith("serial:"), s.Identifier) }
+        Testing.Assert.AreEqual("serial", d.DriverNames()[0])
+    }
+
+    [Test "a program in fire uses the loopback device of the service through FIRE_DEVICE_HOST; a wrong token gets the devices of the machine"]
+    undefined Host() {
+        var d = new Spark.Services.DeviceService()
+        d.Loopback = true
+        d.DefaultIdentifier = "loopback:echo"
+        var host = new Spark.Services.DeviceHostServer(d)
+        var traced = new DevGot()
+        var id = d.Subscribe(func (Spark.Services.PacketRecord p) on traced => { Log.Add((p.Sent ? ">" : "<") + Spark.Services.DeviceSlot.Show(p.Data)) })
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-devhost-" + Spark.Services.Clock.Ticks())
+        IO.Directory.CreateDirectory(dir)
+        var file = IO.Path.Combine(dir, "dev.fire")
+        IO.File.WriteAllText(file, "#import \"devices\"\nprint(\"shared \" + DeviceManager.IsShared())\nvar dev = Device.Default\nprint(\"default \" + dev.Identifier())\nprint(\"connected \" + dev.Connect())\ndev.WriteString(\"ping\\n\")\nprint(\"echo \" + dev.WaitForString(\"ping\", 5000))\nprint(\"command \" + dev.DoCommand(\"two\"))\nprint(\"echo2 \" + dev.WaitForString(\"two\", 5000))\n")
+        var run = new Spark.Services.RunClient()
+        var got = new DevGot()
+        run.OnOutput = func (string line) on got => { Log.Add(line) }
+        run.OnError = func (string line) on got => { Log.Add("err " + line) }
+        run.Variables["FIRE_DEVICE_HOST"] = host.EnvironmentValue
+        Testing.Assert.IsTrue(run.Start(file))
+        var until = Spark.Services.Clock.Ticks() + 120000
+        while (run.IsBusy && Spark.Services.Clock.Ticks() < until) {
+            var busy = run.Pump()
+            if (d.Pump()) { busy = true }
+            if (host.Pump()) { busy = true }
+            if (!busy) { Sleep(1) }
+        }
+        Testing.Assert.AreEqual("ended", run.State, run.Failure + " " + "|".Join(got.Log))
+        Testing.Assert.AreEqual("shared True|default loopback:echo|connected True|echo True|command True|echo2 True", "|".Join(got.Log))
+        Testing.Assert.AreEqual(1, host.ConnectionsSoFar)
+        Testing.Assert.AreEqual(">ping|<ping|>two|<two", "|".Join(traced.Log))
+        // the device stays connected after the run (it belongs to spark)
+        Testing.Assert.IsTrue(d.Find("loopback:echo").Connected)
+        // a wrong token: the program gets the devices of the machine (no loopback there)
+        var got2 = new DevGot()
+        var run2 = new Spark.Services.RunClient()
+        run2.OnOutput = func (string line) on got2 => { Log.Add(line) }
+        run2.OnError = func (string line) on got2 => { Log.Add("err " + line) }
+        run2.Variables["FIRE_DEVICE_HOST"] = "tcp:127.0.0.1:" + host.Port + ";token=nope"
+        IO.File.WriteAllText(file, "#import \"devices\"\nprint(\"shared \" + DeviceManager.IsShared())\nprint(\"has \" + DeviceManager.Has(\"loopback:echo\"))\n")
+        Testing.Assert.IsTrue(run2.Start(file))
+        until = Spark.Services.Clock.Ticks() + 120000
+        while (run2.IsBusy && Spark.Services.Clock.Ticks() < until) {
+            var busy = run2.Pump()
+            if (host.Pump()) { busy = true }
+            if (!busy) { Sleep(1) }
+        }
+        Testing.Assert.IsTrue(got2.Log.Contains("shared False"), "|".Join(got2.Log))
+        Testing.Assert.IsTrue(got2.Log.Contains("has False"), "|".Join(got2.Log))
+        Testing.Assert.AreEqual(0, host.Connected)
+        d.Unsubscribe(id)
+        host.Close()
+        IO.Directory.Delete(dir, true)
+    }
+}

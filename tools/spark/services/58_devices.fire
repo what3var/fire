@@ -1,0 +1,798 @@
+// The devices of spark (ROADMAP_IDE "Stand F5: Geräte"; docs/tools/spark.md "Devices"): a port of src/fire.Device.Manager (DeviceManager, the loopback
+// device, PacketRecord/PacketLog, TerminalLog) and of src/fire.Editor/Debugging/EditorDeviceService.cs. The devices are those of the package devices
+// (`Device`, `Driver`: the serial ports of this machine through `SerialDriver`, the simulated echo device `loopback:echo` of LoopbackDriver, any other
+// driver added with AddDriver); DeviceService is the device manager of spark - shared by spark and the programs it runs (DeviceHostServer), its packet
+// trace sees all traffic, whoever sends. Everything runs on the thread that pumps it (the window's): received data is read in Pump.
+#import "devices"
+#import "time"
+#import "io"
+
+namespace Spark.Services {
+    /// A packet that was sent (host to device) or received (device to host).
+    class PacketRecord {
+        /// the time (UTC ticks of DateTime)
+        public defined int Ticks = 0
+        /// the device identifier (`serial:COM3`, `loopback:echo`)
+        public string Device = ""
+        /// true: from the host to the device (H2D); false: from the device (D2H)
+        public bool Sent = false
+        public byte Data[]
+        /// (a packet read from a log) the time as written there
+        public string TimeText = ""
+
+        construct(string device, bool sent, any data, defined int ticks = 0) {
+            this.Device = device
+            this.Sent = sent
+            this.Ticks = ticks == 0 ? DateTime.UtcNow.Ticks : ticks
+            var n = data == undefined ? 0 : data.length
+            var dup = new byte[n]
+            for (var i = 0; i < n; i = i + 1) { dup[i] = data[i] }
+            this.Data = take dup
+        }
+
+        public defined int Length { get { return this.Data.length } }
+    }
+
+    /// A log read from a `.fplog`: its packets, or the problem of its first bad line ("" none).
+    class PacketLogRead {
+        public List<PacketRecord> Packets
+        public string Problem = ""
+        construct() { this.Packets = new List<PacketRecord>(Owns.Values) }
+    }
+
+    /// The file format of the packet logs (`.fplog`, src/fire.Device.Manager PacketLog): a text file, `# fire-packetlog 1`, then one line per packet with
+    /// tabs - the time (ISO 8601, UTC), the direction (`H2D`/`D2H`), the device, the bytes in hex ("48 65 6C"). Lines with `#` and empty lines are skipped.
+    class PacketLog {
+        public static string Header() { return "# fire-packetlog 1" }
+        public static string Extension() { return ".fplog" }
+
+        /// The bytes in hex, separated by spaces ("48 65 6C").
+        public static string Hex(any data) {
+            var digits = "0123456789ABCDEF"
+            var sb = ""
+            for (var i = 0; i < data.length; i = i + 1) {
+                var b = data[i] & 255
+                if (i > 0) { sb = sb + " " }
+                sb = sb + digits.Substring(b >> 4, 1) + digits.Substring(b & 15, 1)
+            }
+            return sb
+        }
+
+        static string Pad(defined int value, defined int width) {
+            var s = "" + value
+            while (s.Length < width) { s = "0" + s }
+            return s
+        }
+
+        /// UTC ticks as ISO 8601 with seven digits of the second ("2026-12-14T16:33:01.1234567Z", like .NET's "o").
+        public static string Iso(defined int ticks) {
+            var t = DateTime.FromTicks(ticks, "utc")
+            return t.ToString("yyyy-MM-dd") + "T" + t.ToString("HH:mm:ss") + "." + PacketLog.Pad(ticks % 10000000, 7) + "Z"
+        }
+
+        /// The local time of day of UTC ticks: "HH:mm:ss.fff".
+        public static string TimeOfDay(defined int ticks) {
+            var t = DateTime.FromTicks(ticks, "utc").ToLocal()
+            return t.ToString("HH:mm:ss") + "." + PacketLog.Pad((ticks % 10000000) / 10000, 3)
+        }
+
+        /// One line of a log (without the line break).
+        public static string Line(PacketRecord p) {
+            var time = p.TimeText != "" ? p.TimeText : PacketLog.Iso(p.Ticks)
+            var device = p.Device.Replace("\t", " ").Replace("\n", " ")
+            return time + "\t" + (p.Sent ? "H2D" : "D2H") + "\t" + device + "\t" + PacketLog.Hex(p.Data)
+        }
+
+        /// A whole log: the header and a line per packet.
+        public static string Text(List<PacketRecord> packets) {
+            var sb = PacketLog.Header() + "\n"
+            foreach (p in packets) { sb = sb + PacketLog.Line(p) + "\n" }
+            return sb
+        }
+
+        static defined int HexDigit(string c) { return "0123456789ABCDEF".IndexOf(c.ToUpper()) }
+
+        /// Reads a log; the first bad line ends it with a problem ("Line 3: ...").
+        public static PacketLogRead Parse(string text) {
+            var log = new PacketLogRead()
+            var n = 0
+            foreach (raw in text.Replace("\r\n", "\n").Split("\n")) {
+                n = n + 1
+                var line = raw.TrimEnd()
+                if (line.Trim() == "" || line.StartsWith("#")) { continue }
+                var cols = line.Split("\t")
+                if (cols.length < 3) {
+                    log.Problem = "Line " + n + ": expected time, direction, device and content (separated by tabs)."
+                    return log
+                }
+                var time = cols[0].Trim()
+                if (time.Length < 10 || "0123456789".IndexOf(time.Substring(0, 1)) < 0) {
+                    log.Problem = "Line " + n + ": invalid timestamp '" + cols[0] + "'."
+                    return log
+                }
+                var dir = cols[1].Trim().ToUpper()
+                if (dir != "H2D" && dir != "D2H") {
+                    log.Problem = "Line " + n + ": unknown direction '" + cols[1] + "' (expected H2D or D2H)."
+                    return log
+                }
+                var bytes = new List<int>()
+                var hex = cols.length > 3 ? cols[3] : ""
+                foreach (t in hex.Split(" ")) {
+                    if (t == "") { continue }
+                    var hi = t.Length == 2 ? PacketLog.HexDigit(t.Substring(0, 1)) : (t.Length == 1 ? 0 : -1)
+                    var lo = PacketLog.HexDigit(t.Substring(t.Length - 1, 1))
+                    if (hi < 0 || lo < 0) {
+                        log.Problem = "Line " + n + ": invalid content (expected hex bytes like '48 65 6C')."
+                        return log
+                    }
+                    bytes.Add(hi * 16 + lo)
+                }
+                var data = new byte[bytes.Count]
+                for (var i = 0; i < bytes.Count; i = i + 1) { data[i] = bytes[i] }
+                var p = new PacketRecord(cols[2], dir == "H2D", data, 1)
+                p.TimeText = time
+                log.Packets.Add(take p)
+            }
+            return log
+        }
+    }
+
+    /// A block of the terminal: bytes of one direction that followed each other.
+    class TerminalBlock {
+        public bool Sent = false
+        public defined int Ticks = 0
+        public byte Data[]
+        public defined int Count = 0
+        construct(bool sent, defined int ticks) {
+            this.Sent = sent
+            this.Ticks = ticks
+            var b = new byte[64]
+            this.Data = take b
+        }
+        public undefined Append(any data) {
+            if (this.Count + data.length > this.Data.length) {
+                var cap = this.Data.length * 2
+                while (cap < this.Count + data.length) { cap = cap * 2 }
+                var grown = new byte[cap]
+                for (var i = 0; i < this.Count; i = i + 1) { grown[i] = this.Data[i] }
+                this.Data = take grown
+            }
+            for (var i = 0; i < data.length; i = i + 1) { this.Data[this.Count + i] = data[i] }
+            this.Count = this.Count + data.length
+        }
+    }
+
+    /// What a device terminal shows (src/fire.Device.Manager TerminalLog): the bytes from and to the device in blocks of one direction, as text (ASCII) or
+    /// as a hex dump (16 bytes per line, then the characters). Keeps at most Limit bytes (the oldest blocks go).
+    class TerminalLog {
+        public List<TerminalBlock> Blocks
+        public defined int Count = 0
+        public defined int Limit = 262144
+
+        construct() { this.Blocks = new List<TerminalBlock>(Owns.Values) }
+
+        public undefined Add(bool sent, any data, defined int ticks = 0) {
+            if (data == undefined || data.length == 0) { return }
+            if (this.Blocks.Count == 0 || this.Blocks[this.Blocks.Count - 1].Sent != sent) {
+                this.Blocks.Add(new TerminalBlock(sent, ticks == 0 ? DateTime.UtcNow.Ticks : ticks))
+            }
+            this.Blocks[this.Blocks.Count - 1].Append(data)
+            this.Count = this.Count + data.length
+            while (this.Count > this.Limit && this.Blocks.Count > 1) {
+                this.Count = this.Count - this.Blocks[0].Count
+                this.Blocks.RemoveAt(0)
+            }
+        }
+
+        public undefined Clear() {
+            this.Blocks.Clear()
+            this.Count = 0
+        }
+
+        /// The whole log: `hex` a hex dump per block, else the characters; `showSent` false leaves out what was sent. `<<` received, `>>` sent.
+        public string Render(bool hex, bool showSent = true) {
+            var sb = ""
+            foreach (b in this.Blocks) {
+                if (!showSent && b.Sent) { continue }
+                var arrow = b.Sent ? ">>" : "<<"
+                if (hex) {
+                    sb = sb + arrow + " " + PacketLog.TimeOfDay(b.Ticks) + "  " + b.Count + (b.Count == 1 ? " byte" : " bytes") + "\n"
+                    sb = sb + TerminalLog.HexDump(b.Data, b.Count)
+                } else {
+                    sb = sb + arrow + " " + TerminalLog.Ascii(b.Data, b.Count)
+                    if (!sb.EndsWith("\n")) { sb = sb + "\n" }
+                }
+            }
+            return sb
+        }
+
+        static string Hex2(defined int b) {
+            var digits = "0123456789ABCDEF"
+            return digits.Substring((b >> 4) & 15, 1) + digits.Substring(b & 15, 1)
+        }
+
+        /// A hex dump: per line the offset (4 hex digits), 16 bytes in hex separated by spaces (a wider gap after 8) and the 16 characters ('.' for those that
+        /// cannot be shown). `count`: the bytes of `data` (-1 all).
+        public static string HexDump(any data, defined int count = -1) {
+            if (count < 0) { count = data.length }
+            var sb = ""
+            for (var row = 0; row < count; row = row + 16) {
+                sb = sb + TerminalLog.Hex2(row >> 8) + TerminalLog.Hex2(row & 255) + "  "
+                for (var i = 0; i < 16; i = i + 1) {
+                    if (i == 8) { sb = sb + " " }
+                    if (row + i < count) { sb = sb + TerminalLog.Hex2(data[row + i] & 255) + " " } else { sb = sb + "   " }
+                }
+                sb = sb + " "
+                for (var i = 0; i < 16 && row + i < count; i = i + 1) {
+                    var c = data[row + i] & 255
+                    sb = sb + (c >= 32 && c < 127 ? (c!char) + "" : ".")
+                }
+                sb = sb + "\n"
+            }
+            return sb
+        }
+
+        /// The bytes as text, a character per byte: line breaks and tabs stay (a CR before an LF goes), other control bytes and 0x7F..0x9F as `<0D>`.
+        public static string Ascii(any data, defined int count = -1) {
+            if (count < 0) { count = data.length }
+            var sb = ""
+            for (var i = 0; i < count; i = i + 1) {
+                var c = data[i] & 255
+                if (c == 10 || c == 9) { sb = sb + (c!char) }
+                else if (c == 13 && i + 1 < count && (data[i + 1] & 255) == 10) { continue }
+                else if ((c >= 32 && c < 127) || c >= 160) { sb = sb + (c!char) }
+                else { sb = sb + "<" + TerminalLog.Hex2(c) + ">" }
+            }
+            return sb
+        }
+
+        /// Bytes written in hex: pairs of digits, separated or not by spaces, commas, dashes or semicolons, each with `0x` or not ("48 65 6c", "48656C",
+        /// "0x48,0x65"). undefined when it is not hex (Problem says why).
+        public static string Problem = ""
+        public static byte[] ParseHex(string text) {
+            var bytes = new List<int>()
+            TerminalLog.Problem = ""
+            var norm = text.Replace(",", " ").Replace("-", " ").Replace(";", " ").Replace("\t", " ").Replace("\r", " ").Replace("\n", " ")
+            foreach (token in norm.Split(" ")) {
+                if (token == "") { continue }
+                var t = token.ToLower().StartsWith("0x") ? token.Substring(2) : token
+                if (t.Length == 1) { t = "0" + t }
+                if (t.Length % 2 != 0) {
+                    TerminalLog.Problem = "'" + token + "' has an odd number of hex digits."
+                    return undefined
+                }
+                for (var i = 0; i < t.Length; i = i + 2) {
+                    var hi = "0123456789ABCDEF".IndexOf(t.Substring(i, 1).ToUpper())
+                    var lo = "0123456789ABCDEF".IndexOf(t.Substring(i + 1, 1).ToUpper())
+                    if (hi < 0 || lo < 0) {
+                        TerminalLog.Problem = "'" + token + "' is not hex."
+                        return undefined
+                    }
+                    bytes.Add(hi * 16 + lo)
+                }
+            }
+            var data = new byte[bytes.Count]
+            for (var i = 0; i < bytes.Count; i = i + 1) { data[i] = bytes[i] }
+            return data
+        }
+
+        /// The bytes of a text to send in ASCII mode (a byte per character, Latin-1, '?' above; `\r`, `\n`, `\t`, `\\` and `\xNN` are understood) and the line ending.
+        public static byte[] TextToBytes(string text, string lineEnding) {
+            var bytes = new List<int>()
+            var i = 0
+            while (i < text.Length) {
+                var c = text.Substring(i, 1)
+                if (c == "\\" && i + 1 < text.Length) {
+                    var n = text.Substring(i + 1, 1)
+                    if (n == "r") { bytes.Add(13); i = i + 2; continue }
+                    if (n == "n") { bytes.Add(10); i = i + 2; continue }
+                    if (n == "t") { bytes.Add(9); i = i + 2; continue }
+                    if (n == "\\") { bytes.Add(92); i = i + 2; continue }
+                    if (n == "x" && i + 3 < text.Length) {
+                        var hi = "0123456789ABCDEF".IndexOf(text.Substring(i + 2, 1).ToUpper())
+                        var lo = "0123456789ABCDEF".IndexOf(text.Substring(i + 3, 1).ToUpper())
+                        if (hi >= 0 && lo >= 0) {
+                            bytes.Add(hi * 16 + lo)
+                            i = i + 4
+                            continue
+                        }
+                    }
+                }
+                defined int code = text[i]!int
+                bytes.Add(code <= 255 ? code : 63)
+                i = i + 1
+            }
+            for (var k = 0; k < lineEnding.Length; k = k + 1) { bytes.Add(lineEnding[k]!int) }
+            var data = new byte[bytes.Count]
+            for (var k = 0; k < bytes.Count; k = k + 1) { data[k] = bytes[k] }
+            return data
+        }
+    }
+
+    /// An echo of the loopback device: the bytes and when they come back.
+    class LoopbackEcho {
+        public byte Data[]
+        public defined int Due = 0
+        construct(any data, defined int due) {
+            var dup = new byte[data.length]
+            for (var i = 0; i < data.length; i = i + 1) { dup[i] = data[i] }
+            this.Data = take dup
+            this.Due = due
+        }
+    }
+
+    /// The simulated device `loopback:echo` (src/fire.Device.Manager LoopbackDevice): what is written comes back, 5 ms later and in order - as with real
+    /// hardware, not in the call that wrote it. Writing needs a connection.
+    class LoopbackDevice : Device {
+        bool connected = false
+        List<LoopbackEcho> echoes
+
+        construct(Driver driver) : base(driver, "echo") { this.echoes = new List<LoopbackEcho>(Owns.Values) }
+
+        public override bool Connected() { return this.connected }
+        public override bool Shared() { return true }
+        public override defined int Availability() { return 2 }
+        public override defined int TestAvailability() { return 2 }
+        public override string Description() { return "" }
+        public override bool Connect() {
+            this.connected = true
+            return true
+        }
+        public override undefined Disconnect() {
+            this.connected = false
+            this.echoes.Clear()
+        }
+        public override bool Write(any data) {
+            if (!this.connected) { return false }
+            this.echoes.Add(new LoopbackEcho(data, Clock.Ticks() + 5))
+            return true
+        }
+        /// The next echo that is due (an empty buffer when none is).
+        public override any Read() {
+            if (this.echoes.Count == 0 || this.echoes[0].Due > Clock.Ticks()) { return new byte[0] }
+            var e = this.echoes.TakeAt(0)
+            var dup = new byte[e.Data.length]
+            for (var i = 0; i < dup.length; i = i + 1) { dup[i] = e.Data[i] }
+            return dup
+        }
+        /// Echoes that are not back yet.
+        public defined int Waiting { get { return this.echoes.Count } }
+    }
+
+    /// The driver of the simulated echo device (identifier `loopback:echo`): for trying out programs, the default device and the packet trace without hardware.
+    class LoopbackDriver : Driver {
+        construct() : base("loopback") { }
+        public override undefined Refresh(bool fastScan = true) {
+            if (this.Find("echo") == undefined) { this.Add(new LoopbackDevice(this)) }
+        }
+    }
+
+    /// A device whose pins are not 0..n-1 (a GPIO port with gaps): the device list shows the levels of these pins (bit n of Read() = pin n).
+    interface IPinDevice {
+        List<int> Pins()
+    }
+
+    /// A device of the service: its handle (for the programs, DeviceHostServer), identifier, driver and what the device list shows about it.
+    class DeviceSlot {
+        public defined int Handle = 0
+        public string Identifier = ""
+        public string DriverName = ""
+        /// the device (it belongs to its driver)
+        public Device Device
+        /// a simulated device (the loopback device, `gpiosim`, `usb:sim`, ...): the device list gives it a second line with its state
+        public bool Simulated = false
+        /// a GPIO port: Read() gives the levels as an int
+        public bool Gpio = false
+        /// the levels last read of a GPIO port (-1: not read yet)
+        public defined int Levels = -1
+        /// the last message (sent or received; HasMessage false: none yet)
+        public bool HasMessage = false
+        public bool LastSent = false
+        public byte Last[]
+        /// the device cannot be read (NotSupported): Pump leaves it alone
+        public bool NoRead = false
+        /// when it was read last (GPIO: throttled)
+        public defined int ReadAt = 0
+
+        construct(defined int handle, string identifier, string driver, Device device) {
+            this.Handle = handle
+            this.Identifier = identifier
+            this.DriverName = driver
+            this.Device = device
+            var name = device.Name
+            this.Simulated = driver == "loopback" || name == "sim" || name.EndsWith("sim")
+            this.Gpio = driver == "gpio"
+            var none = new byte[0]
+            this.Last = take none
+        }
+
+        public string Name { get { return this.Device.Name } }
+        public bool Connected { get { return this.Device.Connected() } }
+
+        /// The pins of a GPIO port: IPinDevice.Pins(), else 0..Lines-1 (Gpio.Port), else 0..31.
+        public List<int> Pins() {
+            any d = this.Device
+            if (d is of IPinDevice) {
+                IPinDevice p = d
+                return p.Pins()
+            }
+            var n = 32
+            try {
+                any lines = d.Lines
+                if (lines is of int && lines!int > 0 && lines!int <= 64) { n = lines!int }
+            } catch (Exception e) { }
+            var list = new List<int>()
+            for (var i = 0; i < n; i = i + 1) { list.Add(i) }
+            return list
+        }
+
+        public undefined Remember(bool sent, any data) {
+            this.HasMessage = true
+            this.LastSent = sent
+            var dup = new byte[data.length]
+            for (var i = 0; i < data.length; i = i + 1) { dup[i] = data[i] }
+            this.Last = take dup
+        }
+
+        /// The last message as the device list shows it: the text when every byte is printable (32..126, tab, CR, LF; a line break at the end left out,
+        /// the others as spaces), else the bytes in hex. "" when there is none.
+        public string LastText() {
+            if (!this.HasMessage) { return "" }
+            return DeviceSlot.Show(this.Last)
+        }
+
+        public static string Show(any data) {
+            var n = data.length
+            while (n > 0 && (data[n - 1] == 10 || data[n - 1] == 13)) { n = n - 1 }
+            var printable = n > 0
+            for (var i = 0; i < n; i = i + 1) {
+                var c = data[i] & 255
+                if (!((c >= 32 && c < 127) || c == 9 || c == 10 || c == 13)) { printable = false }
+            }
+            if (!printable) { return PacketLog.Hex(data) }
+            var sb = ""
+            for (var i = 0; i < n; i = i + 1) {
+                var c = data[i] & 255
+                sb = sb + (c < 32 ? " " : (c!char) + "")
+            }
+            return sb
+        }
+    }
+
+    /// The device manager of spark (src/fire.Editor EditorDeviceService + src/fire.Device.Manager DeviceManager): the drivers (the serial ports of the
+    /// machine, the loopback device when it is shown, any other added with AddDriver), their devices with handles, the default device, the packet trace.
+    /// It is SHARED: spark and every program it runs use the same devices (an open connection stays open after a run), and its packet trace sees the
+    /// traffic of all of them. Pump reads what the connected devices received.
+    ///
+    ///     var devices = new Spark.Services.DeviceService()
+    ///     devices.Loopback = true                    // the simulated echo device loopback:echo
+    ///     devices.Refresh(false)                     // search: list the devices and check whether each can be opened
+    ///     devices.Connect("loopback:echo")
+    ///     var id = devices.Subscribe(func (Spark.Services.PacketRecord p) on this => { ... })
+    ///     devices.SendText("loopback:echo", "hello")
+    ///     dispatcher.Add(devices)                    // Pump: the echo comes back
+    class DeviceService : IPumped {
+        List<Driver> drivers
+        List<DeviceSlot> slots
+        defined int counter = 1
+        string defaultId = ""
+        bool loopback = false
+        List<int> subscriberIds
+        List<lambda<PacketRecord>> subscribers
+        defined int nextSubscriber = 1
+        /// grows with every change the device list shows (devices, states, the default, a message): the panel redraws when it changed
+        public defined int Version = 0
+        /// the settings changed (the default device, the loopback device): the owner saves them (`default`, `loopback`)
+        public lambda OnSettings
+        /// how often the GPIO ports are read at most (ms)
+        public defined int GpioEvery = 100
+        /// the packets captured so far (the tests)
+        public defined int Captured = 0
+
+        construct() {
+            this.drivers = new List<Driver>(Owns.Values)
+            this.slots = new List<DeviceSlot>(Owns.Values)
+            this.subscriberIds = new List<int>()
+            this.subscribers = new List<lambda<PacketRecord>>(Owns.Values)
+        }
+
+        /// A service with the serial ports of this machine (SerialDriver of the package devices).
+        public static DeviceService Default() {
+            var s = new DeviceService()
+            s.AddDriver(new SerialDriver())
+            return s
+        }
+
+        // ---- the drivers ----
+
+        /// Adds a driver (once per name; the service owns it). Its devices come with the next Refresh. false: there is one of that name.
+        public bool AddDriver(Driver driver) {
+            foreach (d in this.drivers) {
+                if (d.Name() == driver.Name()) { return false }
+            }
+            this.counter = this.counter + 1
+            this.drivers.Add(take driver)
+            return true
+        }
+
+        /// The names of the drivers.
+        public List<string> DriverNames() {
+            var list = new List<string>()
+            foreach (d in this.drivers) { list.Add(d.Name()) }
+            return list
+        }
+
+        /// Removes the driver with its devices (they are disconnected first). false when there is none.
+        public bool RemoveDriver(string name) {
+            var at = -1
+            for (var i = 0; i < this.drivers.Count; i = i + 1) {
+                if (this.drivers[i].Name() == name) { at = i }
+            }
+            if (at < 0) { return false }
+            var i = 0
+            while (i < this.slots.Count) {
+                if (this.slots[i].DriverName == name) {
+                    try { this.slots[i].Device.Disconnect() } catch (Exception e) { }
+                    this.slots.RemoveAt(i)
+                } else { i = i + 1 }
+            }
+            this.drivers.RemoveAt(at)
+            this.Changed()
+            return true
+        }
+
+        /// The simulated echo device `loopback:echo` (Devices > Show Simulated Loopback Device; saved with the settings).
+        public bool Loopback {
+            get { return this.loopback }
+            set {
+                if (this.loopback == value) { return }
+                this.loopback = value
+                if (value) {
+                    this.AddDriver(new LoopbackDriver())
+                    this.Refresh(true)
+                } else { this.RemoveDriver("loopback") }
+                this.Saved()
+            }
+        }
+
+        /// The settings as they were saved (spark's start): the default device and the loopback device - without telling OnSettings.
+        public undefined Restore(string defaultId, bool loopback) {
+            this.defaultId = defaultId == undefined ? "" : defaultId
+            if (loopback && !this.loopback) {
+                this.loopback = true
+                this.AddDriver(new LoopbackDriver())
+            }
+            this.Changed()
+        }
+
+        undefined Saved() {
+            var f = Handler.Live(this.OnSettings)
+            if (f != undefined) { f() }
+        }
+
+        undefined Changed() { this.Version = this.Version + 1 }
+
+        // ---- the devices ----
+
+        /// Looks for devices: every driver looks again (new devices get a handle, known ones stay); without `fastScan` every device of the driver is
+        /// checked whether it can be opened (a serial port is opened for a moment - takes a while).
+        public undefined Refresh(bool fastScan = true) {
+            foreach (driver in this.drivers) {
+                try { driver.Refresh(fastScan) } catch (Exception e) { }
+                foreach (device in driver.Devices()) {
+                    Device dev = device
+                    var id = dev.Identifier()
+                    if (this.Find(id) == undefined) {
+                        this.slots.Add(new DeviceSlot(this.counter, id, driver.Name(), dev))
+                        this.counter = this.counter + 1
+                    }
+                }
+                if (!fastScan) {
+                    foreach (s in this.slots) {
+                        if (s.DriverName == driver.Name()) {
+                            try { s.Device.TestAvailability() } catch (Exception e) { }
+                        }
+                    }
+                }
+            }
+            this.Changed()
+        }
+
+        /// The devices, in the order they were found.
+        public List<DeviceSlot> Slots { get { return this.slots } }
+        public defined int Count { get { return this.slots.Count } }
+
+        /// The device with this identifier (undefined: none).
+        public DeviceSlot Find(string identifier) {
+            foreach (s in this.slots) {
+                if (s.Identifier == identifier) { return s }
+            }
+            return undefined
+        }
+
+        /// The device with this handle (undefined: none).
+        public DeviceSlot ByHandle(defined int handle) {
+            foreach (s in this.slots) {
+                if (s.Handle == handle) { return s }
+            }
+            return undefined
+        }
+
+        /// 0 unavailable, 1 unchecked, 2 available (a connected device is available).
+        public defined int Availability(DeviceSlot s) {
+            if (s == undefined) { return 0 }
+            try {
+                if (s.Device.Connected()) { return 2 }
+                return s.Device.Availability()
+            } catch (Exception e) { return 0 }
+        }
+
+        /// "connected", "available", "unchecked" or "unavailable".
+        public string StateOf(DeviceSlot s) {
+            if (s.Connected) { return "connected" }
+            var a = this.Availability(s)
+            if (a == 2) { return "available" }
+            if (a == 0) { return "unavailable" }
+            return "unchecked"
+        }
+
+        /// Connects the device: "" when it is connected, else why not.
+        public string Connect(string identifier) {
+            var s = this.Find(identifier)
+            if (s == undefined) { return "No device with identifier '" + identifier + "'" }
+            var ok = false
+            var why = ""
+            try { ok = s.Device.Connected() || s.Device.Connect() } catch (Exception e) { why = e.Message }
+            this.Changed()
+            if (ok) { return "" }
+            return why != "" ? why : "Connection to '" + identifier + "' failed"
+        }
+
+        /// Disconnects the device (never fails).
+        public undefined Disconnect(string identifier) {
+            var s = this.Find(identifier)
+            if (s == undefined) { return }
+            try { s.Device.Disconnect() } catch (Exception e) { }
+            this.Changed()
+        }
+
+        /// Checks whether the device can be opened: its availability (0 unavailable, 1 unchecked, 2 available).
+        public defined int Test(string identifier) {
+            var s = this.Find(identifier)
+            if (s == undefined) { return 0 }
+            var a = 0
+            try { a = s.Device.Connected() ? 2 : s.Device.TestAvailability() } catch (Exception e) { a = 0 }
+            this.Changed()
+            return a
+        }
+
+        /// Writes the bytes to the device (it must be connected); the packet trace sees them. false: not sent.
+        public bool Write(DeviceSlot s, any data) {
+            if (s == undefined || data == undefined || !s.Connected) { return false }
+            var ok = false
+            try { ok = s.Device.Write(data) } catch (Exception e) { ok = false }
+            if (ok && data.length > 0) { this.Capture(s, true, data) }
+            return ok
+        }
+
+        public bool WriteTo(string identifier, any data) { return this.Write(this.Find(identifier), data) }
+
+        /// A command: the text and a line break ("\n"), in UTF-8 for the loopback device, else ASCII ('?' for what ASCII has not) - as the devices of the C#
+        /// spark sent it.
+        public bool SendCommand(DeviceSlot s, string text) {
+            if (s == undefined) { return false }
+            var line = text + "\n"
+            if (s.DriverName == "loopback") { return this.Write(s, IO.Utf8.GetBytes(line)) }
+            var data = new byte[line.Length]
+            for (var i = 0; i < line.Length; i = i + 1) {
+                defined int c = line[i]!int
+                data[i] = c < 128 ? c : 63
+            }
+            return this.Write(s, data)
+        }
+
+        // ---- the default device ----
+
+        /// The identifier of the default device ("" none): `Device.Default` of the programs spark runs.
+        public string DefaultIdentifier {
+            get { return this.defaultId }
+            set {
+                var v = value == undefined ? "" : value
+                if (v == this.defaultId) { return }
+                this.defaultId = v
+                this.Changed()
+                this.Saved()
+            }
+        }
+
+        /// The handle of the default device (-1: none chosen, or not found).
+        public defined int DefaultHandle {
+            get {
+                if (this.defaultId == "") { return -1 }
+                var s = this.Find(this.defaultId)
+                return s == undefined ? -1 : s.Handle
+            }
+        }
+
+        // ---- the packet trace ----
+
+        /// `handler` gets every packet from now on (sent and received, of every device); the id ends it (Unsubscribe).
+        public defined int Subscribe(lambda<PacketRecord> handler) {
+            var id = this.nextSubscriber
+            this.nextSubscriber = this.nextSubscriber + 1
+            this.subscriberIds.Add(id)
+            this.subscribers.Add(take handler)
+            return id
+        }
+
+        public undefined Unsubscribe(defined int id) {
+            var i = this.subscriberIds.IndexOf(id)
+            if (i < 0) { return }
+            this.subscriberIds.RemoveAt(i)
+            this.subscribers.RemoveAt(i)
+        }
+
+        undefined Capture(DeviceSlot s, bool sent, any data) {
+            var p = new PacketRecord(s.Identifier, sent, data)
+            s.Remember(sent, data)
+            this.Captured = this.Captured + 1
+            this.Changed()
+            var n = this.subscribers.Count
+            for (var i = 0; i < n && i < this.subscribers.Count; i = i + 1) {
+                var f = this.subscribers[i]
+                try { f(p) } catch (Exception e) { HandlerFault.Report(undefined, "devices: a packet", e) }
+            }
+        }
+
+        /// Reads what the device received (the packet trace and the subscribers get it). true when something came.
+        public bool Collect(DeviceSlot s) {
+            if (s == undefined || s.NoRead) { return false }
+            var busy = false
+            try {
+                if (!s.Device.Connected()) { return false }
+                if (s.Gpio) {
+                    var now = Clock.Ticks()
+                    if (s.ReadAt != 0 && now - s.ReadAt < this.GpioEvery) { return false }
+                    s.ReadAt = now
+                }
+                for (var k = 0; k < 64; k = k + 1) {
+                    any got = s.Device.Read()
+                    if (got == undefined) { break }
+                    if (got is of int) {
+                        s.Gpio = true
+                        if (got!int != s.Levels) {
+                            s.Levels = got!int
+                            this.Capture(s, false, IO.Utf8.GetBytes("#" + got))
+                            busy = true
+                        }
+                        break
+                    }
+                    if (got.length == 0) { break }
+                    this.Capture(s, false, got)
+                    busy = true
+                }
+            } catch (Exception e) { s.NoRead = true }
+            return busy
+        }
+
+        /// Reads the connected devices: what came goes to the packet trace and the subscribers. A GPIO port is read only when it is simulated (its state in the
+        /// device list) and at most every GpioEvery ms.
+        public bool Pump() {
+            var busy = false
+            var n = this.slots.Count
+            for (var i = 0; i < n && i < this.slots.Count; i = i + 1) {
+                var s = this.slots[i]
+                if (s.Gpio && !s.Simulated) { continue }
+                if (this.Collect(s)) { busy = true }
+            }
+            return busy
+        }
+
+        /// Disconnects every device (the end of spark).
+        public undefined Shutdown() {
+            foreach (s in this.slots) {
+                try { s.Device.Disconnect() } catch (Exception e) { }
+            }
+        }
+    }
+}

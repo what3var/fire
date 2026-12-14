@@ -388,7 +388,7 @@ namespace Spark.Services {
         /// The folder the program runs in (undefined: the one of the target).
         string WorkingDirectory = undefined
         /// Variables for the program.
-        Dictionary<string, string> Variables
+        public Dictionary<string, string> Variables
         /// The .fbc that is written (undefined: one in the temporary folder, deleted when the client ends).
         string ProgramFile = undefined
 
