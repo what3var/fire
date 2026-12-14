@@ -449,6 +449,9 @@ class SerialPort : Device {
         this.handle = handle
     }
 
+    /// <summary>The handle of the port in the device manager of the platform (the driver tells its ports apart by it).</summary>
+    public defined int Handle { get { return this.handle } }
+
     public override string Identifier() { return __DEVIdentifier(this.handle) }
     public override bool Connected() { return __DEVIsConnected(this.handle) }
     public override bool Shared() { return __DEVIsShared(this.handle) }
@@ -506,7 +509,7 @@ class SerialDriver : Driver {
             if (h < 0) { continue }
             var known = false
             foreach (d in this.devices) {
-                if (d.handle == h) { known = true }
+                if (d.Handle == h) { known = true }
             }
             if (!known) { this.Add(new SerialPort(this, h)) }
         }
