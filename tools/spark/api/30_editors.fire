@@ -21,7 +21,8 @@ namespace Spark {
         undefined Redo()
         // the commands of the Edit menu: "cut", "copy", "paste", "delete", "selectAll", "find", "replace", "findNext", "findPrevious", "goToLine",
         // "toggleComment", "goToDefinition"; "togglePreview" is View > Toggle Markdown / Design Preview (Ctrl+Shift+V): an editor with a text and a view of
-        // it switches between them (the Markdown editor; the markup editor's design view is the place for its own); false: the editor does not have it
+        // it switches between them (the Markdown editor: the text and the preview; the markup editor: its design view hidden and shown again); false: the
+        // editor does not have it
         bool CanEdit(string command)
         bool Edit(string command)
         // the selected text (for copying, the MCP tools): "" when nothing is selected or the editor has no text

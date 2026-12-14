@@ -909,6 +909,8 @@ namespace SparkMarkup {
         public SparkMarkup.DesignView Design
         // 0 text, 1 text and design, 2 design
         public defined int Mode = 1
+        // the view with the design that Ctrl+Shift+V (View > Toggle Markdown / Design Preview) brings back after it hid the design view (1 or 2)
+        public defined int DesignMode = 1
         // the picture of the design view takes the size of its pane (else the markup's Width and Height); the size of the newest picture asked
         public bool Fit = true
         // the dot grid in the absolute containers of the design view (the setting markup.dots, the tool Grid)
@@ -3127,7 +3129,20 @@ namespace SparkMarkup {
             this.Code.Redo()
         }
 
+        // Ctrl+Shift+V (View > Toggle Markdown / Design Preview), as the button "Design view" of the C# spark: the design view is hidden (the text alone) and
+        // shown again (the view it was in: text and design, or the design alone).
+        public bool TogglePreview() {
+            if (this.Mode != 0) {
+                this.DesignMode = this.Mode
+                this.SetMode(0)
+            } else {
+                this.SetMode(this.DesignMode)
+            }
+            return true
+        }
+
         public override bool CanEdit(string command) {
+            if (command == "togglePreview") { return true }
             // (the design view has the focus: the commands are about the selected element)
             if (this.DesignActive()) {
                 if (command == "copy") { return this.CanCopyElement() }
@@ -3141,6 +3156,7 @@ namespace SparkMarkup {
         }
 
         public override bool Edit(string command) {
+            if (command == "togglePreview") { return this.TogglePreview() }
             if (this.DesignActive() && (command == "cut" || command == "copy" || command == "paste" || command == "delete")) {
                 if (command == "cut") { this.CutElement() }
                 else if (command == "copy") { this.CopyElement() }
