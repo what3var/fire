@@ -311,11 +311,16 @@ class HelpMenuTests {
         foreach (name in Type.Names()) {
             if (!name.StartsWith("SparkMarkdown.")) { continue }
             types = types + 1
-            foreach (f in Type.Of(name).Fields()) { Testing.Assert.IsFalse(f.IsStatic, name + "." + f.Name) }
+            foreach (f in Type.Of(name).Fields()) {
+                // (the fields of its own classes - an element of the canvas inherits the static style cache of UI.Element, which holds texts)
+                string owner = "" + f.DeclaredIn
+                if (owner.StartsWith("SparkMarkdown.")) { Testing.Assert.IsFalse(f.IsStatic, name + "." + f.Name) }
+            }
         }
         Testing.Assert.IsTrue(types > 3, "the classes of SparkMarkdown")
         // (the check sees static fields: spark's own SparkApp.Explorer.BusyKey is one)
         Testing.Assert.IsTrue(Type.Of("SparkApp.Explorer").Find("BusyKey").IsStatic)
+        Testing.Assert.AreEqual("SparkApp.Explorer", "" + Type.Of("SparkApp.Explorer").Find("BusyKey").DeclaredIn)
         // opened again: a new editor, at the heading
         Testing.Assert.IsTrue(w.Host.OpenAt(c, "section-10"))
         SparkShots.Settle(w)
