@@ -116,7 +116,7 @@ class MarkdownFormatTests {
         Testing.Assert.IsFalse(FormatUi.Checked(m, "bold"))
     }
 
-    [Test "the keys: Ctrl+B, Ctrl+I, Ctrl+K, Ctrl+` and Ctrl+E, Ctrl+Shift+X, the headings with Ctrl+0 to Ctrl+6, the lists, the quote, the indentation and the code block"]
+    [Test "the keys: Ctrl+B, Ctrl+I, Ctrl+K, Ctrl+< (ISO), Ctrl+Shift+, (US) and Ctrl+E, Ctrl+Shift+X, the headings with Ctrl+0 to Ctrl+6, the lists, the quote, the indentation and the code block"]
     undefined Keys() {
         var w = Ext.Window("fmtkeys")
         var m = FormatUi.Open(w, "fmtkeys.md", "one two three")
@@ -133,9 +133,19 @@ class MarkdownFormatTests {
         FormatUi.Key(w, 120, ctrl | shift)
         Testing.Assert.AreEqual("one ~~two~~ three", m.Code.Text)
         FormatUi.Key(w, 120, ctrl | shift)
-        FormatUi.Key(w, 96, ctrl)
+        // inline code: Ctrl+< (the key < of an ISO keyboard, 60), Ctrl+Shift+, (an American keyboard: 44 with Shift), Ctrl+E
+        FormatUi.Key(w, 60, ctrl)
+        Testing.Assert.AreEqual("one `two` three", m.Code.Text)
+        FormatUi.Key(w, 44, ctrl | shift)
+        Testing.Assert.AreEqual("one two three", m.Code.Text)
+        FormatUi.Key(w, 101, ctrl)
         Testing.Assert.AreEqual("one `two` three", m.Code.Text)
         FormatUi.Key(w, 101, ctrl)
+        Testing.Assert.AreEqual("one two three", m.Code.Text)
+        // Ctrl+, without Shift is no format key; Ctrl+` is the assistant's (the poke), not inline code
+        FormatUi.Key(w, 44, ctrl)
+        Testing.Assert.AreEqual("one two three", m.Code.Text)
+        FormatUi.Key(w, 96, ctrl)
         Testing.Assert.AreEqual("one two three", m.Code.Text)
         FormatUi.Key(w, 107, ctrl)
         Testing.Assert.AreEqual("one [two]() three", m.Code.Text)

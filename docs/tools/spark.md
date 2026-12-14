@@ -635,7 +635,7 @@ in the text-and-preview view the tool bar has the **format tools**; in the previ
 | **Bold** | Ctrl+B | `**text**` |
 | *Italic* | Ctrl+I | `*text*` (`_text_` is recognized too and removed again) |
 | Strikethrough | Ctrl+Shift+X | `~~text~~` |
-| Code | Ctrl+` or Ctrl+E | `` `text` `` |
+| Code | Ctrl+< or Ctrl+E (US keyboard: Ctrl+Shift+,) | `` `text` `` |
 | Bullet list, numbered list, task list | Ctrl+Shift+8, Ctrl+Shift+7, Ctrl+Shift+L | `- `, `1. `, `- [ ] ` on every line of the selection; the same again takes it off; numbers are counted again |
 | Quote | Ctrl+Shift+Q | `> ` on every line |
 | Outdent, indent | Ctrl+[, Ctrl+] | list items by the width of their marker (nested lists), quotes by one level, other lines by two spaces |
@@ -650,8 +650,9 @@ in the text-and-preview view the tool bar has the **format tools**; in the previ
 - **One format is one step of the undo** (Ctrl+Z takes it back, with the selection it had).
 - **Tab / Shift+Tab** in a list line indent / outdent the item; in other lines they are what they were. **Enter** in a list item goes on with the list
   (the next number, an open task, the same quote); an empty item ends the list.
-- The tools are also in the right-click menu of the text (*Format*), with their keys. *Ctrl+E* is there for keyboard layouts where the back tick is a
-  dead key.
+- The tools are also in the right-click menu of the text (*Format*), with their keys. Inline code is **Ctrl+<**: the key `<` of a German or another ISO keyboard (left
+  of Y / Z); an American keyboard has no such key, there it is **Ctrl+Shift+,** (Shift+, types `<`; both are taken everywhere). Ctrl+` is not a format
+  key: it pokes the assistant, like Ctrl+^ (*Tools > Assistant*). *Ctrl+E* does the same as Ctrl+< on every layout.
 - The work is done by `TextFormat` of `spark.services` ([SERVICES](../spark/SERVICES.md#textformat-46_formatfire)), which knows nothing of the editor:
   other text fields can use it through `SparkMarkdown.FormatBar` and `IFormatTarget`.
 

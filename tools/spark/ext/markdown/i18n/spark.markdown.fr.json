@@ -80,7 +80,7 @@
     "strike": "Barré",
     "strike.tip": "Barré (Ctrl+Maj+X)",
     "code": "Code",
-    "code.tip": "Code en ligne (Ctrl+`)",
+    "code.tip": "Code en ligne (Ctrl+<)",
     "heading": "Titre",
     "heading.tip": "Niveau de titre (Ctrl+1 à Ctrl+6, Ctrl+0 pour un paragraphe)",
     "paragraph": "Paragraphe",

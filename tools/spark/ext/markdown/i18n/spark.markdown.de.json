@@ -80,7 +80,7 @@
     "strike": "Durchgestrichen",
     "strike.tip": "Durchgestrichen (Strg+Umschalt+X)",
     "code": "Code",
-    "code.tip": "Code im Text (Strg+`)",
+    "code.tip": "Code im Text (Strg+<)",
     "heading": "Überschrift",
     "heading.tip": "Überschriftenebene (Strg+1 bis Strg+6, Strg+0 für einen Absatz)",
     "paragraph": "Absatz",

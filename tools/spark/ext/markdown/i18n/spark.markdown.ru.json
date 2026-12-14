@@ -80,7 +80,7 @@
     "strike": "Зачёркнутый",
     "strike.tip": "Зачёркнутый (Ctrl+Shift+X)",
     "code": "Код",
-    "code.tip": "Код в тексте (Ctrl+`)",
+    "code.tip": "Код в тексте (Ctrl+<)",
     "heading": "Заголовок",
     "heading.tip": "Уровень заголовка (Ctrl+1 … Ctrl+6, Ctrl+0 для абзаца)",
     "paragraph": "Абзац",

@@ -80,7 +80,7 @@
     "strike": "Strikethrough",
     "strike.tip": "Strikethrough (Ctrl+Shift+X)",
     "code": "Code",
-    "code.tip": "Inline code (Ctrl+`)",
+    "code.tip": "Inline code (Ctrl+<)",
     "heading": "Heading",
     "heading.tip": "Heading level (Ctrl+1 to Ctrl+6, Ctrl+0 for a paragraph)",
     "paragraph": "Paragraph",

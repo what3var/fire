@@ -80,7 +80,7 @@
     "strike": "Tachado",
     "strike.tip": "Tachado (Ctrl+Mayús+X)",
     "code": "Código",
-    "code.tip": "Código en línea (Ctrl+`)",
+    "code.tip": "Código en línea (Ctrl+<)",
     "heading": "Título",
     "heading.tip": "Nivel de título (Ctrl+1 a Ctrl+6, Ctrl+0 para un párrafo)",
     "paragraph": "Párrafo",

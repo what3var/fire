@@ -80,7 +80,7 @@
     "strike": "Przekreślenie",
     "strike.tip": "Przekreślenie (Ctrl+Shift+X)",
     "code": "Kod",
-    "code.tip": "Kod w tekście (Ctrl+`)",
+    "code.tip": "Kod w tekście (Ctrl+<)",
     "heading": "Nagłówek",
     "heading.tip": "Poziom nagłówka (Ctrl+1 do Ctrl+6, Ctrl+0 dla akapitu)",
     "paragraph": "Akapit",
