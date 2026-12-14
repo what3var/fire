@@ -3,7 +3,8 @@
   "editor": "Concepteur de balisage",
   "setting": {
     "mode": "Ouverture des fichiers de balisage",
-    "fit": "La vue de conception prend la taille de son volet"
+    "fit": "La vue de conception prend la taille de son volet",
+    "designSeconds": "Combien de secondes une classe du projet peut s'exécuter dans la vue de conception"
   },
   "tool": {
     "mode": "Affichage",
@@ -26,7 +27,9 @@
   "design": {
     "noForge": "La vue de conception a besoin de forge (forge serve ne tourne pas).",
     "failed": "La vue de conception n'a pas pu être dessinée : {reason}",
-    "waiting": "Le balisage contient des erreurs : la vue de conception montre la dernière image dessinée."
+    "waiting": "Le balisage contient des erreurs : la vue de conception montre la dernière image dessinée.",
+    "hung": "ne s'est pas terminée (arrêtée après {seconds} s)",
+    "hungPlain": "La vue de conception ne s'est pas terminée en {seconds} s et a été arrêtée."
   },
   "props": {
     "none": "Aucun élément",

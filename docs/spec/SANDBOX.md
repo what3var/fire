@@ -1,7 +1,8 @@
 # The sandbox: code that must not have effects
 
 Status (14.12.2026): the mechanism is built **in the VM in C** (phase 9, steps 1-3 of [ROADMAP_FXML.md](../ROADMAP_FXML.md#phase-9-code-at-design-time-and-at-run-time)); the
-native backend has no check yet; the designer of spark uses it. What is built and what is not is listed under "Stand" at the end.
+native backend has no check yet (deliberately: later); the designer of spark uses it, with a time limit for a class that never returns and a skip list that starts anew when the
+files of the project change. What is built and what is not is listed under "Stand" at the end.
 
 A program normally does what it says. Some hosts run code that nobody asked to have effects: the **design view** of spark runs the constructors and
 initializers of the classes of a project to draw them, and the project does not always keep productive code (a database, a file, a network call in a
@@ -132,10 +133,36 @@ with `--sandbox` (no cost without it). **This is not built** ("Stand"): a native
 
 ## Open questions
 
-* A **path policy** for `file-read` (the designer reads only below the project folder and the system's font and resource folders): the category allows all reads now, because
-  the fonts, images and resources of a preview come from many folders; recommendation: leave it, the reads have no effect.
-* **Hangs**: a constructor that waits on a channel or a task forever blocks the preview process although `sleep` is denied. The design view should stop the process after a time
-  (spark: a limit of a few seconds for the preview, then the placeholder "did not end"); the sandbox has no clock of its own.
+* A **path policy** for `file-read` (the designer reads only below the project folder and the system's font and resource folders): **decided: leave it** (owner, 14.12.2026). The category allows
+  all reads now, because the fonts, images and resources of a preview come from many folders, and a read has no effect; a project that must hide a file from the designer does not put it
+  where a class of the project reads it at design time (`[RuntimeOnly]`, `UI.Design.Active`).
+* **Native enforcement** (a policy in a native build): **later** (owner, 14.12.2026), see "The native backend".
+
+Closed (14.12.2026): **hangs** - see the next section.
+
+## A class that never returns
+
+The sandbox has no clock of its own: a constructor that waits on a channel or a task for ever, or loops, blocks the program although `sleep` is denied. The **host** limits the time. spark's
+design view runs the script of the preview as a process of its own and stops it after a **time limit**:
+
+* the script prints **`@start`** when it begins to run (after forge compiled it and the VM started: the first start of a program can take long - the native libraries of the packages are built
+  once - and does not count) and **`@cur <class>`** before it makes each class of the project;
+* the limit is the setting **`markup.designSeconds`** (Settings > Editors > Markup; default **5** seconds, `MarkupEditor.DefaultSeconds`), counted from `@start`; until `@start` came, the
+  program has 60 seconds (`MarkupEditor.StartupSeconds`) - a script that does not even begin is a mistake of forge or the machine, not of a class;
+* at the limit spark ends the process **it started**, by its handle (`HostView.Stop`: the window is closed, then the process is killed; on Linux the VM that `forge run` started ends with
+  forge: `PR_SET_PDEATHSIG`), and treats the script like a failed one: the class named by the last `@cur` becomes a **placeholder with the reason** "did not end (stopped after N s)"
+  (translated: `design.hung` in `spark.markup.*.json`), the next script is asked for with that class in `skip`, as for a `@fail`; the retries of an edit stay at most 8;
+* **which class hung** is the same heuristic as for a failure: **the class made last**. A class that hangs in a property setter or in the layout after its children were made is named by the
+  last child; a script that hangs before it made any class of the project (a static initializer) has no class: spark asks once for the plain placeholders (`real: false`), and when that hangs
+  too the note under the picture says "did not end within N s and was stopped";
+* the limit is checked in the tick of the editor (the `Poll` of its view): a design view whose tab is not polled (not shown) is stopped when it is polled again.
+
+Measured on the development machine (4 cores, VM, forge-c): compile and start of the script of a design view with three classes, 0.5 s unloaded, 0.9 to 2.1 s with six busy loops on the
+four cores (load 4 to 5); from `@start` to the end of the program 14 ms unloaded and 50 to 70 ms loaded - 5 s is some 70 times that. The first run in a fresh store took 16 s before
+`@start` (the native libraries of `graphics`, `io`, `filesystem`, `time` were built); that is what the 60 seconds are for.
+
+Not covered: **Windows** - the VM that `forge run` starts is not tied to forge there (no job object in `fwRun`), so killing forge leaves the VM of a class that never returns running until it
+ends by itself; macOS likewise (no `PR_SET_PDEATHSIG`). The preview itself is not blocked (spark does not wait for the process), the process is a leak.
 
 ## Stand
 
@@ -146,7 +173,8 @@ Built (14.12.2026, VM in C):
 * `SandboxException` in the prelude, `fire --sandbox=<spec>`, `FIRE_SANDBOX`, `forge run <file> --sandbox=<spec>`;
 * the `capability` of the manifests of the 28 standard packages with natives, carried through `package.json` into the program file (header flag `16`);
 * the conformance directive `//# sandbox: <spec>` and the cases `tests/cases/sandbox`;
-* the designer (phase 9 step 3, [ROADMAP_FXML.md](../ROADMAP_FXML.md#stand-phase-9-14122026)): `markupModel` `real`/`skip` and `previewSandbox`, `HostView.Sandbox`, `[DesignAllow]` on `Circuits.Circuit` and `UI.CircuitView`; test `tests/ide/serve-design-sandbox`.
+* the designer (phase 9 step 3, [ROADMAP_FXML.md](../ROADMAP_FXML.md#stand-phase-9-14122026)): `markupModel` `real`/`skip` and `previewSandbox`, `HostView.Sandbox`, `[DesignAllow]` on `Circuits.Circuit` and `UI.CircuitView`; test `tests/ide/serve-design-sandbox`;
+* the limits of the designer: the time limit for a class that never returns and the skip list that starts anew with the files of the project (below; `F4SandboxTests`).
 
 Cost of the check, measured with callgrind on a loop of 300000 calls of `IO.Path.GetTempPath()` (a cheap native of a package): 7 instructions more per call (2.1 million
 over the program's 1377 million, 0.15 %); the run times of the two VMs are within the noise of the machine (0.13 s). The calls that are not imported natives (core natives,
@@ -155,7 +183,24 @@ opcodes) have no check.
 Not built:
 
 * a **native build** has no check (the generator would emit it, see above); `forge run --engine native` and a program built to an executable run without a policy;
-* tasks and actors that start threads through other routes than the `fire` statement (`fire global`, the job queue) are not counted as `thread`;
-* the environment natives (`__EnvCall`: arguments, environment variables, the program path) have no category - they read, they do not change the world;
-* a policy that is **changed** while the program runs, a path policy for `file-read` (open questions), libfirevm entry for the policy;
-* a hang: a class of the project that waits for ever blocks the preview process (the sandbox has no clock; spark has no limit yet).
+* a policy that is **changed** while the program runs, libfirevm entry for the policy;
+* a **path policy** for `file-read`: deliberately open, decided to leave it (open questions);
+* **native enforcement**: deliberately open, later (above);
+* the process that `forge run` starts is not killed with forge on Windows and macOS (the section above).
+
+Checked and **not a gap**:
+
+* *Threads through other routes than `fire`.* The VM starts a thread in one place, the `fire` statement (`vmFire`), and it is checked there. `fire global` and `await on` do not start a
+  thread: they queue a job that the main program runs ([threads](../language/15-threads-and-actors.md)); `await [a(), b()]` runs the calls in tasks of the runtime's pool, but the caller waits
+  for all of them before it goes on, so nothing outlives the call, and what the calls do goes through the natives, which are checked; an actor has no thread of its own (its home is the
+  strand that made it, which `fire` started). Natives that start a thread of their own (a server, the file watcher) have their category (`network`, `file-read`).
+* *`__EnvCall`* (arguments, environment variables, the program path; also the exception trace, the platform name): no category, as the table says - a read of the process's own
+  state; `Environment.Set` changes the environment of this process, which only a child process would see, and `process` is denied.
+
+**The skip list** (the classes of the project shown as placeholders because they threw or did not end, and the fallback to the plain placeholders) stays while the files of the project are
+as they were, also over edits of the markup, and is emptied at the next refresh after `Workbench.ProjectChanges` counted a change: a document saved (any), a file of the disk changed in the
+folder of an open document (the watcher of the open documents: also a file of another program), a new plan of the Solution Explorer (a file added, removed or renamed in the project; a
+project file changed), the Package Manager closed after it installed or removed a package, a restart of serve. **Not covered:** a change of a file that nobody has open, in a folder
+without an open document, that is no project file and does not add or remove a file (another program writes `items.fire` and the user has no document in that folder open): the list
+stays until one of the above happens - saving anything, or closing and opening the designer, starts it anew; `forge install` on the command line while spark runs is seen only through the
+restart of serve or a save.

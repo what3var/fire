@@ -52770,6 +52770,10 @@ static void fgDumpNative(FcCtx* c, const char* options, const char* path, const 
 #include <sys/time.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
+#ifdef __linux__
+#include <signal.h>
+#include <sys/prctl.h>
+#endif
 #endif
 /* ---- native/forge/build/toolchain.c ---- */
 /* native/forge/build/toolchain.c - the toolchains of a native build (Phase D 2, commit 6f21d1a4): src/fire.Native/Toolchain.cs (ToolchainDef with its built-in
@@ -65561,7 +65565,11 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
         }
     } else
     if (element != g->self) {
-        if (g->preview && fmReal(info->def)) fmLineF(g, "FxPreview.Current = %s", fmUiQuote(c, info->def->cls));   /* (the class that is made now: a failure names it) */
+        if (g->preview && fmReal(info->def)) {
+            /* (the class that is made now: a failure names it; `@cur` says it to the host before the class is made - a class that never returns is named by the last one) */
+            fmLineF(g, "FxPreview.Current = %s", fmUiQuote(c, info->def->cls));
+            fmLine(g, "print(\"@cur \" + FxPreview.Current)");
+        }
         fmLineF(g, "var %s = %s", local, info->def->create);
     }
     if (g->preview && !partBindings && !fmIsPart(info->def) && !element->via) {
@@ -66483,7 +66491,8 @@ static FC_LATER const char* fmPreviewSandbox(FcCtx* c, FmDocument* document) {
 
 /* GeneratePreview with the classes of the project (docs/spec/SANDBOX.md): `includes` are the files of the project that hold only declarations (NULL: none - the placeholders
  * of the plain preview), `skip` the classes that failed before, in pairs with the reason. The script sets UI.Design.Active, builds the preview, and when that throws it prints
- * `@fail <class>|<message>` and ends with the code 3: the host asks again with that class in `skip`. */
+ * `@fail <class>|<message>` and ends with the code 3: the host asks again with that class in `skip`. The script says `@start` when it begins to run (after the compile and the
+ * start of the VM: the host's time limit counts from there) and `@cur <class>` before it makes each class of the project (a class that never returns is the last one named). */
 static FC_LATER const char* fmUiGeneratePreviewReal(FcCtx* c, FmDocument* document, const char* sourceName, FcList* previewLines, FcList* includes, FcList* skip) {
     const char* text;
     FcList* oldIncludes = fmPreviewIncludes;
@@ -66499,7 +66508,7 @@ static FC_LATER const char* fmUiGeneratePreviewReal(FcCtx* c, FmDocument* docume
     } FC_END_TRY;
     fmPreviewIncludes = oldIncludes;
     fmPreviewSkip = oldSkip;
-    return fcFmt(c, "%s\nUI.Design.Active = true\nFxPreview fxP\ntry {\n    fxP = new FxPreview()\n} catch (Exception fxE) {\n    print(\"@fail \" + FxPreview.Current + \"|\" + fxE.Message.Replace(\"\\n\", \" \"))\n    terminate(3)\n}\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\nfxP.Window.Cycle()\n", text);
+    return fcFmt(c, "%s\nprint(\"@start\")\nUI.Design.Active = true\nFxPreview fxP\ntry {\n    fxP = new FxPreview()\n} catch (Exception fxE) {\n    print(\"@fail \" + FxPreview.Current + \"|\" + fxE.Message.Replace(\"\\n\", \" \"))\n    terminate(3)\n}\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\nfxP.Window.Cycle()\n", text);
 }
 /* ---- (native/forge/fireuigenerator.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/markupbind.c ---- */
@@ -83128,6 +83137,15 @@ static const char* tcPkgPath(FcCtx* c, FcList* libraries) {
     return fgJoin(c, dirs, ":");
 #endif
 }
+/* The VM that `run` starts ends with forge (Linux: the kernel kills it when forge ends, PR_SET_PDEATHSIG): a host that kills the forge it started - the design view of
+ * spark does so for a class that never returns - does not leave the program running. Called in the child before the exec; `parent` is forge's pid. */
+#if defined(__linux__)
+static void tcEndWithForge(pid_t parent) {
+    if (prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0) == 0 && getppid() != parent) _exit(143);   /* (forge ended between the fork and the prctl) */
+}
+#else
+#define tcEndWithForge(parent) ((void)(parent))
+#endif
 /* runs the program file with the VM of its widths: its stdin, stdout and stderr are this process's (libforge with the host's streams: its output goes
  * there); the exit code of the VM */
 static int tcRunInVm(FcCtx* c, FcLinked* linked, FcList* libraries, FcList* arguments) {
@@ -83185,8 +83203,10 @@ static int tcRunInVm(FcCtx* c, FcLinked* linked, FcList* libraries, FcList* argu
         struct pollfd fds[2];
         if (pipe(po) != 0) return 1;
         if (pipe(pe) != 0) { close(po[0]); close(po[1]); return 1; }
+        pid_t parent = getpid();
         pid = fork();
         if (pid == 0) {
+            tcEndWithForge(parent);
             dup2(po[1], 1); dup2(pe[1], 2);
             close(po[0]); close(po[1]); close(pe[0]); close(pe[1]);
             if (*pkgPath) setenv("FIRE_PKG_PATH", pkgPath, 1);
@@ -83213,8 +83233,10 @@ static int tcRunInVm(FcCtx* c, FcLinked* linked, FcList* libraries, FcList* argu
     } else
 #endif
     {
+        pid_t parent = getpid();
         pid = fork();
         if (pid == 0) {
+            tcEndWithForge(parent);
             if (*pkgPath) setenv("FIRE_PKG_PATH", pkgPath, 1);
             execv(argv[0], argv);
             _exit(127);

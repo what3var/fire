@@ -80,6 +80,10 @@ namespace Spark {
         // (1.5) A document that was never saved is saved with a suggestion when it first gets a file: Save As proposes `extension` (".xmd") first and shows
         // `hint` (a line of explanation) as the title of the dialog. For a document that became another kind of file in memory.
         undefined SuggestSave(Spark.IDocument doc, string extension, string hint)
+        // (1.6) Counts the changes of the files that make up the project the open documents belong to: a document saved (any), a file of the disk changed in the folder of an open
+        // document, a file added, removed or renamed in the project (a new plan of the Solution Explorer), a project file changed, a package installed or removed. An editor
+        // that keeps something derived from the files (the designer's list of classes that failed to run) compares it with the number it saw and starts anew when it differs.
+        defined int ProjectChanges { get; }
     }
 
     // The settings of one extension: values by key, written as JSON into spark's settings. The description declares them (type, default, title, page);

@@ -3,7 +3,8 @@
   "editor": "Markup-Designer",
   "setting": {
     "mode": "Wie Markup-Dateien öffnen",
-    "fit": "Die Entwurfsansicht nimmt die Größe ihres Bereichs an"
+    "fit": "Die Entwurfsansicht nimmt die Größe ihres Bereichs an",
+    "designSeconds": "Wie viele Sekunden eine Klasse des Projekts in der Entwurfsansicht laufen darf"
   },
   "tool": {
     "mode": "Ansicht",
@@ -26,7 +27,9 @@
   "design": {
     "noForge": "Die Entwurfsansicht braucht forge (forge serve läuft nicht).",
     "failed": "Die Entwurfsansicht konnte nicht gezeichnet werden: {reason}",
-    "waiting": "Das Markup hat Fehler: die Entwurfsansicht zeigt das letzte Bild, das gezeichnet werden konnte."
+    "waiting": "Das Markup hat Fehler: die Entwurfsansicht zeigt das letzte Bild, das gezeichnet werden konnte.",
+    "hung": "ist nicht zu Ende gegangen (nach {seconds} s gestoppt)",
+    "hungPlain": "Die Entwurfsansicht ist nicht innerhalb von {seconds} s zu Ende gegangen und wurde gestoppt."
   },
   "props": {
     "none": "Kein Element",

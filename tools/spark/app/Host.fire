@@ -32,6 +32,8 @@ namespace SparkApp {
         // (1.5)
         public undefined ChooseFile(string title, string filter, string folder, lambda<string> reply) { this.Bench.ChooseFileFor(title, filter, folder, take reply) }
         public undefined SuggestSave(Spark.IDocument doc, string extension, string hint) { this.Bench.SuggestSave(doc, extension, hint) }
+        // (1.6)
+        public defined int ProjectChanges { get { return this.Bench.ProjectChanges } }
         // whose question it is (the extension of the active editor), for the Output when its answer throws
         string Source() {
             var a = this.Bench.ActiveDocument

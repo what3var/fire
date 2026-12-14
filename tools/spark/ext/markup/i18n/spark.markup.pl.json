@@ -3,7 +3,8 @@
   "editor": "Projektant znaczników",
   "setting": {
     "mode": "Jak otwierają się pliki znaczników",
-    "fit": "Widok projektu przyjmuje rozmiar swojego panelu"
+    "fit": "Widok projektu przyjmuje rozmiar swojego panelu",
+    "designSeconds": "Ile sekund klasa projektu może działać w widoku projektu"
   },
   "tool": {
     "mode": "Widok",
@@ -26,7 +27,9 @@
   "design": {
     "noForge": "Widok projektu potrzebuje forge (forge serve nie działa).",
     "failed": "Nie udało się narysować widoku projektu: {reason}",
-    "waiting": "Znaczniki zawierają błędy: widok projektu pokazuje ostatni obraz, który udało się narysować."
+    "waiting": "Znaczniki zawierają błędy: widok projektu pokazuje ostatni obraz, który udało się narysować.",
+    "hung": "nie zakończyła się (zatrzymana po {seconds} s)",
+    "hungPlain": "Widok projektu nie zakończył się w ciągu {seconds} s i został zatrzymany."
   },
   "props": {
     "none": "Brak elementu",

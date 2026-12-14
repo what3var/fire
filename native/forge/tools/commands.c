@@ -446,6 +446,15 @@ static const char* tcPkgPath(FcCtx* c, FcList* libraries) {
     return fgJoin(c, dirs, ":");
 #endif
 }
+/* The VM that `run` starts ends with forge (Linux: the kernel kills it when forge ends, PR_SET_PDEATHSIG): a host that kills the forge it started - the design view of
+ * spark does so for a class that never returns - does not leave the program running. Called in the child before the exec; `parent` is forge's pid. */
+#if defined(__linux__)
+static void tcEndWithForge(pid_t parent) {
+    if (prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0) == 0 && getppid() != parent) _exit(143);   /* (forge ended between the fork and the prctl) */
+}
+#else
+#define tcEndWithForge(parent) ((void)(parent))
+#endif
 /* runs the program file with the VM of its widths: its stdin, stdout and stderr are this process's (libforge with the host's streams: its output goes
  * there); the exit code of the VM */
 static int tcRunInVm(FcCtx* c, FcLinked* linked, FcList* libraries, FcList* arguments) {
@@ -503,8 +512,10 @@ static int tcRunInVm(FcCtx* c, FcLinked* linked, FcList* libraries, FcList* argu
         struct pollfd fds[2];
         if (pipe(po) != 0) return 1;
         if (pipe(pe) != 0) { close(po[0]); close(po[1]); return 1; }
+        pid_t parent = getpid();
         pid = fork();
         if (pid == 0) {
+            tcEndWithForge(parent);
             dup2(po[1], 1); dup2(pe[1], 2);
             close(po[0]); close(po[1]); close(pe[0]); close(pe[1]);
             if (*pkgPath) setenv("FIRE_PKG_PATH", pkgPath, 1);
@@ -531,8 +542,10 @@ static int tcRunInVm(FcCtx* c, FcLinked* linked, FcList* libraries, FcList* argu
     } else
 #endif
     {
+        pid_t parent = getpid();
         pid = fork();
         if (pid == 0) {
+            tcEndWithForge(parent);
             if (*pkgPath) setenv("FIRE_PKG_PATH", pkgPath, 1);
             execv(argv[0], argv);
             _exit(127);

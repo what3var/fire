@@ -13,11 +13,17 @@ sh grep -q '#include ".*items.fire"' $OUT/real.fire
 sh grep -q 'UI.Design.Active = true' $OUT/real.fire
 sh grep -q 'FxPreview.Current = "App.Leaky"' $OUT/real.fire
 sh grep -q 'new App.Fine()' $OUT/real.fire
+# the script tells the host where it is: `@start` when it begins to run (the host's time limit counts from there), `@cur <class>` before each class of the project is made
+sh grep -q 'print("@start")' $OUT/real.fire
+sh grep -q 'print("@cur " + FxPreview.Current)' $OUT/real.fire
 sh ! grep -q 'new App.Later()' $OUT/real.fire
 # run under the policy of the design view: the class that writes a file throws the SandboxException and the script says which class
 env FIRE_SANDBOX=design
 cd $OUT/app
 forge=3 run $OUT/real.fire
+contains "@start"
+contains "@cur App.Fine"
+contains "@cur App.Leaky"
 contains "@fail App.Leaky|The sandbox does not allow"
 contains "capability 'file-write'"
 sh test ! -e $OUT/app/sandbox-leak.txt
