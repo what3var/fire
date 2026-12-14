@@ -1,0 +1,257 @@
+// The tests of the mcp package: `forge test packages/mcp/mcp.fireproj` - sessions, answers that come later (Mcp.Result.Later) and Mcp.HttpHost, the
+// Streamable HTTP host that a program pumps (its client runs in a fire thread: the host answers only while the main program pumps it).
+#import "testing"
+#import "mcp"
+#import "json"
+#import "http"
+#import "time"
+
+// What the client thread found (written back with sync).
+class McpBox {
+    public string Text = ""
+    public bool Done = false
+}
+
+// A counter for the tools (the work of a tool that takes a few turns).
+class McpWork {
+    public defined int Turns = 0
+    public defined int Polls = 0
+    public Mcp.Server Server
+    construct() { }
+
+    // The answer of the tool "slow": the result comes after a few turns.
+    public Mcp.Result Start() {
+        this.Turns = 3
+        this.Polls = 0
+        return Mcp.Result.Later(func () on this => { return this.Poll() })
+    }
+
+    public any Poll() {
+        this.Polls = this.Polls + 1
+        if (this.Polls < this.Turns) { return undefined }
+        return Mcp.Result.Text("done after " + this.Polls)
+    }
+}
+
+class McpTests {
+    static Mcp.Server Make(McpWork work) {
+        var server = new Mcp.Server("test-server", "2.0")
+        server.Instructions = "For tests."
+        server.Tool("add", "Adds", "", (JsonObject args) => Mcp.Result.Text("" + (args.Get("a") + args.Get("b"))))
+        server.Tool("slow", "Takes a few turns", "", func (JsonObject args) on work => Start())
+        server.Resource("test://state", "state", "The state", "application/json", () => "{\"n\":1}")
+        return server
+    }
+
+    [Test "An answer that comes later: the request stays open until the poll gives the result (DirectTransport)"]
+    undefined Later() {
+        var work = new McpWork()
+        var server = McpTests.Make(work)
+        var client = new Mcp.Client(new Mcp.DirectTransport(server))
+        client.Initialize("tester")
+        var r = client.CallTool("slow")
+        Testing.Assert.AreEqual("done after 3", r.Text)
+        Testing.Assert.IsFalse(r.IsError)
+        // the raw protocol: Handle gives "" and the key, Collect the answer
+        Testing.Assert.AreEqual("", server.Handle("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"slow\"}}"))
+        defined int key = server.LastDeferred
+        Testing.Assert.IsTrue(key > 0)
+        Testing.Assert.AreEqual("", server.Collect(key))
+        Testing.Assert.AreEqual("", server.Collect(key))
+        var answer = server.Collect(key)
+        Testing.Assert.IsTrue(answer.StartsWith("{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":"), answer)
+        Testing.Assert.IsTrue(answer.Contains("done after"), answer)
+        Testing.Assert.AreEqual("", server.Collect(key))
+        // a normal answer resets the key
+        server.Handle("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"ping\"}")
+        Testing.Assert.AreEqual(0, server.LastDeferred)
+    }
+
+    [Test "Sessions: subscriptions and notifications per session, the client's name, JSON in a log message, the end of a session"]
+    undefined Sessions() {
+        var work = new McpWork()
+        var server = McpTests.Make(work)
+        server.Handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"clientInfo\":{\"name\":\"one\"}}}", "s1")
+        server.Handle("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", "s1")
+        server.Handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"two\"}}}", "s2")
+        server.Handle("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"resources/subscribe\",\"params\":{\"uri\":\"test://state\"}}", "s2")
+        Testing.Assert.AreEqual(2, server.Clients().Count)
+        Testing.Assert.AreEqual("one", server.Clients()[0])
+        Testing.Assert.AreEqual("two", server.Clients()[1])
+        server.ResourceUpdated("test://state")
+        Testing.Assert.AreEqual(0, server.TakeNotifications("s1").Count)
+        var two = server.TakeNotifications("s2")
+        Testing.Assert.AreEqual(1, two.Count)
+        Testing.Assert.IsTrue(two[0].Contains("notifications/resources/updated"))
+        server.LogJson("info", "{\"event\":\"build\",\"ok\":true}", "spark")
+        var one = server.TakeNotifications("s1")
+        Testing.Assert.AreEqual(1, one.Count)
+        Testing.Assert.AreEqual("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\",\"params\":{\"level\":\"info\",\"logger\":\"spark\",\"data\":{\"event\":\"build\",\"ok\":true}}}", one[0])
+        Testing.Assert.AreEqual(1, server.TakeNotifications("s2").Count)
+        // the session "" was never used: it keeps nothing
+        Testing.Assert.AreEqual(0, server.TakeNotifications("").Count)
+        // a new tool: only the session that finished initialize hears it
+        server.Tool("later", "", "", (JsonObject a) => Mcp.Result.Text("x"))
+        Testing.Assert.AreEqual(1, server.TakeNotifications("s1").Count)
+        Testing.Assert.AreEqual(0, server.TakeNotifications("s2").Count)
+        Testing.Assert.IsTrue(server.EndSession("s1"))
+        Testing.Assert.IsFalse(server.HasSession("s1"))
+        Testing.Assert.IsFalse(server.EndSession("s1"))
+        Testing.Assert.AreEqual(1, server.Clients().Count)
+        // a client that never takes its notifications keeps only the newest MaxPending
+        server.MaxPending = 3
+        for (var i = 0; i < 10; i++) { server.Log("info", "n" + i) }
+        var kept = server.TakeNotifications("s2")
+        Testing.Assert.AreEqual(3, kept.Count)
+        Testing.Assert.IsTrue(kept[2].Contains("n9"))
+    }
+
+    [Test "Origins and hosts of this computer"]
+    undefined Local() {
+        Testing.Assert.IsTrue(Mcp.HttpHost.LocalOrigin(""))
+        Testing.Assert.IsTrue(Mcp.HttpHost.LocalOrigin("null"))
+        Testing.Assert.IsTrue(Mcp.HttpHost.LocalOrigin("http://localhost:3000"))
+        Testing.Assert.IsTrue(Mcp.HttpHost.LocalOrigin("http://127.0.0.1"))
+        Testing.Assert.IsFalse(Mcp.HttpHost.LocalOrigin("http://localhost.evil.com"))
+        Testing.Assert.IsFalse(Mcp.HttpHost.LocalOrigin("https://example.com"))
+        Testing.Assert.IsTrue(Mcp.HttpHost.LocalHost("127.0.0.1:4000"))
+        Testing.Assert.IsTrue(Mcp.HttpHost.LocalHost("LOCALHOST"))
+        Testing.Assert.IsFalse(Mcp.HttpHost.LocalHost("attacker.example:4000"))
+        Testing.Assert.AreEqual(48, Mcp.HttpHost.NewToken().Length)
+    }
+
+    // Pumps the host until the thread is done (at most 30 s).
+    static undefined PumpUntil(Mcp.HttpHost host, McpBox box) {
+        var end = DateTime.UtcNow.Ticks / 10000 + 30000
+        while (!box.Done && DateTime.UtcNow.Ticks / 10000 < end) {
+            if (!host.Pump()) { Sleep(1ms) }
+        }
+        // (the last answers: the thread may still close its session)
+        for (var i = 0; i < 50; i++) { host.Pump(); Sleep(1ms) }
+    }
+
+    [Test "HttpHost: a client of the package over Streamable HTTP - initialize, tools, a call, an answer that comes later, a resource, notifications on the stream of the session, the end of the session"]
+    undefined Host() {
+        var work = new McpWork()
+        var server = McpTests.Make(work)
+        server.Tool("touch", "Changes the state", "", func (JsonObject args) on server => {
+            ResourceUpdated("test://state")
+            LogJson("info", "{\"event\":\"touched\"}", "test")
+            return Mcp.Result.Text("touched")
+        })
+        var host = new Mcp.HttpHost(server, "127.0.0.1", 0)
+        host.Token = Mcp.HttpHost.NewToken()
+        Testing.Assert.IsTrue(host.Port > 0)
+        Testing.Assert.AreEqual("http://127.0.0.1:" + host.Port + "/mcp", host.Url)
+        var box = new McpBox()
+        string url = host.Url
+        string token = host.Token
+        fire taking box taking url taking token {
+            string out = ""
+            try {
+                var transport = new Mcp.HttpTransport(url)
+                transport.Headers.Set("Authorization", "Bearer " + token)
+                var client = new Mcp.Client(transport)
+                client.Initialize("thread-client", "1.0")
+                out += "server " + client.ServerName + " " + client.ServerVersion + " " + client.ProtocolVersion + " " + client.Instructions + "\n"
+                foreach (t in client.Tools()) { Mcp.Tool tool = t; out += "tool " + tool.Name + "\n" }
+                out += "add " + client.CallTool("add", "{\"a\":2,\"b\":40}").Text + "\n"
+                out += "slow " + client.CallTool("slow").Text + "\n"
+                out += "read " + client.ReadResource("test://state") + "\n"
+                client.Subscribe("test://state")
+                out += "listen " + transport.Listen() + "\n"
+                out += "touch " + client.CallTool("touch").Text + "\n"
+                // the notifications come on the stream
+                var notes = new List<string>()
+                var waited = 0
+                while (notes.Count < 2 && waited < 5000) {
+                    foreach (n in client.Notifications()) { Mcp.Notification note = n; notes.Add(note.Method + " " + note.Params) }
+                    Sleep(10ms)
+                    waited += 10
+                }
+                foreach (n in notes) { out += "note " + n + "\n" }
+                client.Close()
+            } catch (Exception e) { out += "error " + e.Message + "\n" }
+            box.Text = out
+            box.Done = true
+            sync box
+        }
+        McpTests.PumpUntil(host, box)
+        Testing.Assert.IsTrue(box.Done, "the client thread did not end")
+        var lines = box.Text
+        Testing.Assert.IsTrue(lines.Contains("server test-server 2.0 2025-11-25 For tests.\n"), lines)
+        Testing.Assert.IsTrue(lines.Contains("tool add\ntool slow\n"), lines)
+        Testing.Assert.IsTrue(lines.Contains("add 42\n"), lines)
+        Testing.Assert.IsTrue(lines.Contains("slow done after 3\n"), lines)
+        Testing.Assert.IsTrue(lines.Contains("read {\"n\":1}\n"), lines)
+        Testing.Assert.IsTrue(lines.Contains("listen True\n"), lines)
+        Testing.Assert.IsTrue(lines.Contains("touch touched\n"), lines)
+        Testing.Assert.IsTrue(lines.Contains("note notifications/resources/updated {\"uri\":\"test://state\"}\n"), lines)
+        Testing.Assert.IsTrue(lines.Contains("note notifications/message {\"level\":\"info\",\"logger\":\"test\",\"data\":{\"event\":\"touched\"}}\n"), lines)
+        Testing.Assert.IsFalse(lines.Contains("error"), lines)
+        // the client ended its session (DELETE)
+        Testing.Assert.AreEqual(0, server.Clients().Count)
+        host.Close()
+        Testing.Assert.IsFalse(host.IsOpen)
+    }
+
+    [Test "HttpHost refuses: no token or a wrong one (401), a page of another site (403), another Host (403), another path (404), a stream without a session (400), an unknown session (404)"]
+    undefined Refused() {
+        var work = new McpWork()
+        var server = McpTests.Make(work)
+        var host = new Mcp.HttpHost(server, "127.0.0.1", 0)
+        host.Token = "secret"
+        var box = new McpBox()
+        string url = host.Url
+        string root = "http://127.0.0.1:" + host.Port
+        fire taking box taking url taking root {
+            string out = ""
+            try {
+                var http = new Http.Client()
+                http.Timeout = 10000
+                string ping = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"
+                out += "none " + http.Post(url, ping, "application/json").Status + "\n"
+                var wrong = new Http.Headers()
+                wrong.Set("Authorization", "Bearer nope")
+                out += "wrong " + http.Post(url, ping, "application/json", wrong).Status + "\n"
+                var good = new Http.Headers()
+                good.Set("Authorization", "Bearer secret")
+                out += "good " + http.Post(url, ping, "application/json", good).Status + "\n"
+                var page = new Http.Headers()
+                page.Set("Authorization", "Bearer secret")
+                page.Set("Origin", "https://evil.example")
+                out += "origin " + http.Post(url, ping, "application/json", page).Status + "\n"
+                var rebound = new Http.Headers()
+                rebound.Set("Authorization", "Bearer secret")
+                rebound.Set("Host", "evil.example")
+                out += "host " + http.Post(url, ping, "application/json", rebound).Status + "\n"
+                out += "path " + http.Post(root + "/other", ping, "application/json", good).Status + "\n"
+                out += "stream " + http.Get(url, good).Status + "\n"
+                var stale = new Http.Headers()
+                stale.Set("Authorization", "Bearer secret")
+                stale.Set("Mcp-Session-Id", "gone")
+                out += "session " + http.Post(url, ping, "application/json", stale).Status + "\n"
+            } catch (Exception e) { out += "error " + e.Message + "\n" }
+            box.Text = out
+            box.Done = true
+            sync box
+        }
+        McpTests.PumpUntil(host, box)
+        var lines = box.Text
+        Testing.Assert.AreEqual("none 401\nwrong 401\ngood 200\norigin 403\nhost 403\npath 404\nstream 400\nsession 404\n", lines)
+        Testing.Assert.AreEqual(7, host.Refused)
+        host.Close()
+    }
+
+    [Test "HttpHost: a port that is taken cannot be listened on a second time"]
+    undefined PortInUse() {
+        var server = new Mcp.Server("a", "1")
+        var first = new Mcp.HttpHost(server, "127.0.0.1", 0)
+        var failed = false
+        try {
+            var second = new Mcp.HttpHost(server, "127.0.0.1", first.Port)
+        } catch (Exception e) { failed = true }
+        Testing.Assert.IsTrue(failed, "the second host listened on the same port")
+        first.Close()
+    }
+}
