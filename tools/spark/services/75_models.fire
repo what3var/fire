@@ -1,0 +1,334 @@
+#import "filesystem"
+#import "process"
+
+// The catalog of the models of the assistant for spark's first start (docs/ai/assistant.md; the C# spark's ModelCatalog and MachineInfo of
+// src/fire.Editor/Setup): read from the source of the package ai.models - the list belongs to the package and is not repeated here -, with the same
+// choice for this machine (AI.Models.Recommended, Stronger, Fits), the same folder (AI.Models.Folder: FIRE_MODELS) and the same address
+// (ModelInfo.Url: FIRE_MODELS_MIRROR). spark does not import ai.models (it would bring the C engine of the model into spark): it reads the
+// `new AI.ModelInfo(...)` calls of the source as the C# spark did.
+//
+//     var catalog = Spark.Services.ModelCatalog.Load(forge)
+//     var machine = Spark.Services.MachineInfo.Current()
+//     var m = Spark.Services.ModelCatalog.Recommended(catalog, machine)
+//     print(m.Name + " " + m.SizeText() + " fits: " + Spark.Services.ModelCatalog.Fits(m, machine))
+namespace Spark.Services {
+    /// <summary>A model of the catalog, as ai.models' AI.ModelInfo has it.</summary>
+    class ModelInfo {
+        public string Id = ""
+        public string Name = ""
+        public string Description = ""
+        public string Repo = ""
+        public string File = ""
+        public defined int Size = 0
+        public string Sha256 = ""
+        public string License = ""
+        public string LicenseUrl = ""
+        public defined int MinMemoryMB = 0
+        public defined int GoodMemoryMB = 0
+
+        construct() { }
+
+        /// "507 MB", "1.0 GB" (as ModelInfo.SizeText).
+        public string SizeText() { return ModelCatalog.SizeText(this.Size) }
+
+        /// "needs 2 GB memory, good with 4 GB".
+        public string MemoryNeeds() { return ModelCatalog.Gb(this.MinMemoryMB) }
+        public string MemoryGood() { return ModelCatalog.Gb(this.GoodMemoryMB) }
+    }
+
+    /// <summary>What the choice of a model looks at: the memory of the machine (MB, -1 not known), its threads and whether the processor has SIMD for
+    /// the model (AVX2, NEON) - as the C# spark's MachineInfo (its memory from the runtime; the model runs on the processor, the memory of a graphics
+    /// card does not count). `Forced` (the tests) stands for the machine.</summary>
+    class MachineInfo {
+        public defined int MemoryMB = -1
+        public defined int Cores = 1
+        public bool Simd = false
+        /// The machine the tests say (undefined: this one).
+        public static MachineInfo Forced = undefined
+        static MachineInfo found = undefined
+
+        construct(defined int memoryMB = -1, defined int cores = 1, bool simd = false) {
+            this.MemoryMB = memoryMB
+            this.Cores = cores
+            this.Simd = simd
+        }
+
+        /// This machine (looked at once): Linux /proc/meminfo and /proc/cpuinfo; macOS sysctl; Windows NUMBER_OF_PROCESSORS and the memory of
+        /// Win32_ComputerSystem (PowerShell, at most five seconds) - SIMD there for x64 and ARM64 (AVX2 is in every x64 processor of the last ten
+        /// years; the package ai checks it exactly when it runs).
+        public static MachineInfo Current() {
+            if (MachineInfo.Forced != undefined) { return MachineInfo.Forced }
+            if (MachineInfo.found == undefined) { MachineInfo.found = MachineInfo.Detect() }
+            return MachineInfo.found
+        }
+
+        static MachineInfo Detect() {
+            var m = new MachineInfo(-1, 1, false)
+            try {
+                if (Environment.Platform == "linux") {
+                    if (IO.File.Exists("/proc/meminfo")) {
+                        foreach (l in IO.File.ReadAllText("/proc/meminfo").Split("\n")) {
+                            string line = l
+                            if (line.StartsWith("MemTotal:")) {
+                                any kb = line.Substring(9).Replace("kB", "").Trim().TryToInt()
+                                if (kb != undefined) { m.MemoryMB = kb!int / 1024 }
+                            }
+                        }
+                    }
+                    if (IO.File.Exists("/proc/cpuinfo")) {
+                        var n = 0
+                        foreach (l in IO.File.ReadAllText("/proc/cpuinfo").Split("\n")) {
+                            string line = l
+                            if (line.StartsWith("processor")) { n = n + 1 }
+                            if ((line.StartsWith("flags") && line.IndexOf(" avx2") >= 0) || (line.StartsWith("Features") && line.IndexOf(" asimd") >= 0)) { m.Simd = true }
+                        }
+                        if (n > 0) { m.Cores = n }
+                    }
+                } else if (Environment.Platform == "macos") {
+                    var r = Process.Run("sysctl", ["-n", "hw.memsize", "hw.ncpu"], undefined, 5000)
+                    var parts = r.Output.Trim().Split("\n")
+                    if (parts.length >= 2) {
+                        any bytes = parts[0].Trim().TryToInt()
+                        any n = parts[1].Trim().TryToInt()
+                        if (bytes != undefined) { m.MemoryMB = bytes!int / 1048576 }
+                        if (n != undefined) { m.Cores = n!int }
+                    }
+                    foreach (key in ["hw.optional.avx2_0", "hw.optional.neon"]) {
+                        try {
+                            if (Process.Run("sysctl", ["-n", "" + key], undefined, 5000).Output.Trim() == "1") { m.Simd = true }
+                        } catch (Exception e) { }
+                    }
+                } else if (Environment.Platform == "windows") {
+                    any n = Environment.Get("NUMBER_OF_PROCESSORS")
+                    if (n != undefined) {
+                        any c = ("" + n).TryToInt()
+                        if (c != undefined) { m.Cores = c!int }
+                    }
+                    any arch = Environment.Get("PROCESSOR_ARCHITECTURE")
+                    m.Simd = arch != undefined && (arch == "AMD64" || arch == "ARM64")
+                    var r = Process.Run("powershell", ["-NoProfile", "-NonInteractive", "-Command", "(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory"], undefined, 5000)
+                    any bytes = r.Output.Trim().TryToInt()
+                    if (bytes != undefined) { m.MemoryMB = bytes!int / 1048576 }
+                }
+            } catch (Exception e) { }
+            return m
+        }
+
+        /// "16 GB memory, 8 threads, AVX2/NEON" (the line of the first start; the parts are the caller's texts).
+        public string MemoryText() { return this.MemoryMB < 0 ? "" : ModelCatalog.Gb(this.MemoryMB) }
+    }
+
+    /// <summary>The catalog of ai.models (docs/ai/models.md) for spark: read from the package's source, the choice for this machine, where the models
+    /// are and where they come from.</summary>
+    class ModelCatalog {
+        /// The source to read instead (the tests: a catalog of their own; "" the package's).
+        public static string Source = ""
+
+        /// Where the source of ai.models is: the package store of forge (its installed source), else Source/ai.models next to forge (a dist), else
+        /// packages/ai.models of a checkout above forge; "" when none is there.
+        public static string SourceFile(string forge) {
+            if (ModelCatalog.Source != "") { return ModelCatalog.Source }
+            var store = PackageSources.StoreOf(forge)
+            if (store != "") {
+                var installed = IO.Path.Combine(store, "fire-ai.models", "ai.models", "ai.models.fire")
+                if (IO.File.Exists(installed)) { return installed }
+            }
+            if (forge == undefined) { return "" }
+            var dir = IO.Path.GetDirectoryName(IO.Path.GetFullPath(forge))
+            var next = IO.Path.Combine(dir, "Source", "ai.models", "models.fire")
+            if (IO.File.Exists(next)) { return next }
+            for (var up = 0; up < 6 && dir != undefined && dir != ""; up = up + 1) {
+                var checkout = IO.Path.Combine(dir, "packages", "ai.models", "models.fire")
+                if (IO.File.Exists(checkout)) { return checkout }
+                var parent = IO.Path.GetDirectoryName(dir)
+                if (parent == undefined || parent == dir) { break }
+                dir = parent
+            }
+            return ""
+        }
+
+        /// The models of the catalog, in its order (the default first); empty when its source is not there.
+        public static List<ModelInfo> Load(string forge) {
+            var file = ModelCatalog.SourceFile(forge)
+            if (file == "") { return new List<ModelInfo>() }
+            try { return ModelCatalog.Parse(IO.File.ReadAllText(file)) } catch (Exception e) { }
+            return new List<ModelInfo>()
+        }
+
+        /// The models of a source of ai.models: every `new AI.ModelInfo(...)` with its eleven arguments (strings and numbers); others are left out.
+        public static List<ModelInfo> Parse(string source) {
+            var list = new List<ModelInfo>()
+            var marker = "new AI.ModelInfo("
+            defined int at = 0
+            while (true) {
+                at = source.IndexOf(marker, at)
+                if (at < 0) { break }
+                at = at + marker.Length
+                var args = new List<string>()
+                at = ModelCatalog.Arguments(source, at, args)
+                if (at < 0 || args.Count != 11) {
+                    if (at < 0) { break }
+                    continue
+                }
+                any size = args[5].TryToInt()
+                any min = args[9].TryToInt()
+                any good = args[10].TryToInt()
+                if (size == undefined || min == undefined || good == undefined) { continue }
+                var m = new ModelInfo()
+                m.Id = args[0]
+                m.Name = args[1]
+                m.Description = args[2]
+                m.Repo = args[3]
+                m.File = args[4]
+                m.Size = size!int
+                m.Sha256 = args[6]
+                m.License = args[7]
+                m.LicenseUrl = args[8]
+                m.MinMemoryMB = min!int
+                m.GoodMemoryMB = good!int
+                list.Add(take m)
+            }
+            return list
+        }
+
+        // The arguments of a call up to its ')' (string literals - their text - and numbers) into `args`; where it went on, or -1 at the end of the
+        // text. An argument that is neither (an expression) leaves `args` with another count.
+        static defined int Arguments(string s, defined int from, List<string> args) {
+            defined int i = from
+            while (i < s.Length) {
+                while (i < s.Length && ModelCatalog.Space(s[i])) { i = i + 1 }
+                if (i >= s.Length) { return -1 }
+                var c = s[i]
+                if (c == ')') { return i + 1 }
+                if (c == '"') {
+                    var text = ""
+                    i = i + 1
+                    while (i < s.Length && s[i] != '"') {
+                        if (s[i] == '\\' && i + 1 < s.Length) {
+                            i = i + 1
+                            var e = s[i]
+                            if (e == 'n') { text = text + "\n" }
+                            else if (e == 't') { text = text + "\t" }
+                            else { text = text + e }
+                        } else { text = text + s[i] }
+                        i = i + 1
+                    }
+                    i = i + 1
+                    args.Add(text)
+                } else if (c.IsDigit() || c == '-') {
+                    defined int start = i
+                    i = i + 1
+                    while (i < s.Length && s[i].IsDigit()) { i = i + 1 }
+                    args.Add(s.Substring(start, i - start))
+                } else {
+                    // (an expression: the call is not one of the catalog - its count of arguments is wrong)
+                    args.Add("?")
+                    args.Add("?")
+                    while (i < s.Length && s[i] != ')') { i = i + 1 }
+                    return i < s.Length ? i + 1 : -1
+                }
+                while (i < s.Length && ModelCatalog.Space(s[i])) { i = i + 1 }
+                if (i < s.Length && s[i] == ',') { i = i + 1 }
+            }
+            return -1
+        }
+
+        static bool Space(char c) { return c == ' ' || c == '\n' || c == '\r' || c == '\t' }
+
+        /// The model for this machine without asking (as AI.Models.Recommended): the smallest on a weak one (less than 3 GB memory, or no SIMD with
+        /// less than four threads), else the default (Qwen3.5 0.8B; the first of the catalog when these are not in it).
+        public static ModelInfo Recommended(List<ModelInfo> catalog, MachineInfo machine) {
+            if (catalog.Count == 0) { return undefined }
+            var weak = (machine.MemoryMB > 0 && machine.MemoryMB < 3072) || (!machine.Simd && machine.Cores < 4)
+            ModelInfo m = ModelCatalog.Find(catalog, weak ? "qwen2.5-0.5b" : "qwen3.5-0.8b")
+            if (m == undefined) { m = catalog[0] }
+            return m
+        }
+
+        /// The stronger model to offer when the machine is good enough for it (as AI.Models.Stronger: its good memory, four threads, SIMD); undefined
+        /// when it is not.
+        public static ModelInfo Stronger(List<ModelInfo> catalog, MachineInfo machine) {
+            ModelInfo m = ModelCatalog.Find(catalog, "lfm3-1.7b")
+            if (m == undefined) { return undefined }
+            if ((machine.MemoryMB < 0 || machine.MemoryMB >= m.GoodMemoryMB) && machine.Cores >= 4 && machine.Simd) { return m }
+            return undefined
+        }
+
+        /// Can the model run here at all (enough memory; not known: yes)?
+        public static bool Fits(ModelInfo m, MachineInfo machine) { return machine.MemoryMB < 0 || machine.MemoryMB >= m.MinMemoryMB }
+
+        /// A model by its id or its file name (undefined: none).
+        public static ModelInfo Find(List<ModelInfo> catalog, string id) {
+            foreach (x in catalog) {
+                ModelInfo m = x
+                if (m.Id == id || m.File == id) { return m }
+            }
+            return undefined
+        }
+
+        /// The folder of the models (as AI.Models.Folder): FIRE_MODELS, else fire/models in the folder of the user's application data.
+        public static string Folder() {
+            var env = Environment.Get("FIRE_MODELS")
+            if (env != undefined && env != "") { return env }
+            return IO.Path.Combine(ModelCatalog.DataFolder(), "fire", "models")
+        }
+
+        /// The folder of the user's application data as ai.models has it (%AppData%, ~/Library/Application Support, XDG_CONFIG_HOME or ~/.config).
+        public static string DataFolder() {
+            any v = undefined
+            if (Environment.Platform == "windows") {
+                v = Environment.Get("APPDATA")
+                if (v != undefined && v != "") { return v }
+            }
+            any home = Environment.Get("HOME")
+            if (home == undefined || home == "") { home = Environment.Get("USERPROFILE") }
+            if (home == undefined || home == "") { return IO.Path.GetTempPath() }
+            if (Environment.Platform == "macos") { return IO.Path.Combine(home, "Library", "Application Support") }
+            v = Environment.Get("XDG_CONFIG_HOME")
+            if (v != undefined && v != "") { return v }
+            return IO.Path.Combine(home, ".config")
+        }
+
+        public static string PathOf(ModelInfo m, string folder = "") { return IO.Path.Combine(folder != "" ? folder : ModelCatalog.Folder(), m.File) }
+
+        /// Is it there in full (a download leaves a ".part" file until it is done)?
+        public static bool Installed(ModelInfo m, string folder = "") {
+            var path = ModelCatalog.PathOf(m, folder)
+            try { return IO.File.Exists(path) && IO.File.Size(path) == m.Size } catch (Exception e) { }
+            return false
+        }
+
+        /// What a download that stopped left (its .part: the bytes so far; 0 none).
+        public static defined int PartBytes(ModelInfo m, string folder = "") {
+            var part = ModelCatalog.PathOf(m, folder) + ".part"
+            try { if (IO.File.Exists(part)) { return IO.File.Size(part) } } catch (Exception e) { }
+            return 0
+        }
+
+        /// The address of the file (as ModelInfo.Url): Hugging Face, or the mirror of FIRE_MODELS_MIRROR.
+        public static string UrlOf(ModelInfo m, string mirror = "") {
+            var url = mirror
+            if (url == "") {
+                var env = Environment.Get("FIRE_MODELS_MIRROR")
+                if (env != undefined) { url = env }
+            }
+            if (url == "") { url = "https://huggingface.co/" }
+            if (!url.EndsWith("/")) { url = url + "/" }
+            return url + m.Repo + "/resolve/main/" + m.File
+        }
+
+        /// "507 MB", "1.0 GB" (decimal units, as ai.models).
+        public static string SizeText(defined int bytes) {
+            if (bytes < 1000000000) { return (bytes / 1000000) + " MB" }
+            defined int tenths = bytes / 100000000
+            return (tenths / 10) + "." + (tenths % 10) + " GB"
+        }
+
+        /// "2 GB", "1.5 GB" (memory in MB, binary as the catalog counts it).
+        public static string Gb(defined int mb) {
+            if (mb % 1024 == 0) { return (mb / 1024) + " GB" }
+            defined int tenths = mb * 10 / 1024
+            return (tenths / 10) + "." + (tenths % 10) + " GB"
+        }
+    }
+}
