@@ -198,6 +198,86 @@ class AssistantTests {
         AssistantFixture.Done()
     }
 
+    [Test "the native build of the assistant (a small program in place of assistant.fire): the first start builds it into assistant-native/ (with GCC -O0 through a configuration of its own) and starts the binary when the build is done; the next start takes the binary at once; a changed program is built again; a build that fails is reported in the Output, remembered for its key (assistant.failed) and the program runs in the VM - the next start goes to the VM at once and says why"]
+    undefined NativeBuild() {
+        AssistantFixture.Prepare("native")
+        Environment.Set("FIRE_ASSISTANT_ENGINE", "")
+        var folder = Environment.Get("FIRE_MCP_FOLDER")
+        var script = IO.Path.Combine(folder, "tiny_assistant.fire")
+        IO.File.WriteAllText(script, "print(\"tiny assistant\")\n")
+        Environment.Set("FIRE_ASSISTANT_SCRIPT", script)
+        var w = SparkShots.Make("assistant-native")
+        w.Begin(new string[0])
+        var look = SparkApp.AssistantNative.Look(w, script, Spark.Services.Tools.Forge(), SparkApp.AssistantNative.Folder())
+        Testing.Assert.AreEqual("", look.Error)
+        Testing.Assert.AreEqual(64, look.Key.Length)
+        Testing.Assert.AreEqual("", look.Binary)
+        if (!look.Toolchain) {
+            print("AssistantTests.NativeBuild: no C toolchain on this machine - the native build is not tried")
+            AssistantFixture.Done()
+            return
+        }
+        w.Assistant.SetOn(true)
+        Testing.Assert.IsTrue(w.Assistant.IsBuilding, w.statusText.Text)
+        Testing.Assert.AreEqual("Building the assistant as a native program - it starts when the build is done.", w.statusText.Text)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Assistant.IsBuilding }, 300000), "the build did not end")
+        var binary = SparkApp.AssistantNative.BinaryIn(SparkApp.AssistantNative.Folder())
+        Testing.Assert.IsTrue(IO.File.Exists(binary), w.output.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "The assistant was built as a native program (" + binary + ")."), w.output.Text)
+        Testing.Assert.AreEqual(look.Key, IO.File.ReadAllText(IO.Path.Combine(SparkApp.AssistantNative.Folder(), "assistant.key")).Trim())
+        var config = IO.File.ReadAllText(SparkApp.AssistantNative.ConfigIn(SparkApp.AssistantNative.Folder()))
+        Testing.Assert.IsTrue(Fixture.Has(config, "\"assistant\"") && (Fixture.Has(config, "-O0") || !Fixture.Has(config, "gcc")), config)
+        Testing.Assert.AreEqual("The assistant is built as a native program and started.", w.statusText.Text)
+        Testing.Assert.IsTrue(w.Assistant.Native)
+        // (the small program ends at once)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Assistant.IsRunning }, 60000), "the program did not end")
+        // the next start: the binary at once
+        w.Assistant.Start()
+        Testing.Assert.IsFalse(w.Assistant.IsBuilding)
+        Testing.Assert.IsTrue(w.Assistant.Native)
+        Testing.Assert.AreEqual("The assistant starts (native)...", w.statusText.Text)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Assistant.IsRunning }, 60000), "the program did not end")
+        // a changed program: built again
+        IO.File.WriteAllText(script, "print(\"tiny assistant 2\")\n")
+        w.Assistant.Start()
+        Testing.Assert.IsTrue(w.Assistant.IsBuilding, w.statusText.Text)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Assistant.IsBuilding }, 300000), "the build did not end")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Assistant.IsRunning }, 60000), "the program did not end")
+        // a program that does not compile: the build fails, the Output says why, the VM runs it (it fails there too: the status bar says so)
+        IO.File.WriteAllText(script, "print(\"tiny assistant\"\n")
+        w.ClearOutput()
+        w.Assistant.Start()
+        Testing.Assert.IsTrue(w.Assistant.IsBuilding, w.statusText.Text)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Assistant.IsBuilding }, 300000), "the build did not end")
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "The assistant could not be built as a native program - it runs in the virtual machine:"), w.output.Text)
+        Testing.Assert.IsFalse(w.Assistant.Native)
+        var failed = SparkApp.AssistantNative.Look(w, script, Spark.Services.Tools.Forge(), SparkApp.AssistantNative.Folder())
+        Testing.Assert.IsTrue(failed.FailedBefore)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Assistant.IsRunning }, 120000), "the program did not end")
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "The assistant ended: ") && Fixture.Has(w.output.Text, "The assistant ended (exit code "), w.statusText.Text + " / " + w.output.Text)
+        // the next start: the VM at once, the Output says why
+        w.ClearOutput()
+        w.Assistant.Start()
+        Testing.Assert.IsFalse(w.Assistant.IsBuilding)
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "its native build failed before"), w.output.Text)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Assistant.IsRunning }, 120000), "the program did not end")
+        w.Assistant.SetOn(false)
+        AssistantFixture.Done()
+    }
+
+    [Test "the key of the native build reads the packages the assistant uses - its imports and theirs, the uses of their natives - in the packages of the checkout"]
+    undefined NativeKeyPackages() {
+        var script = AssistantFixture.Script()
+        var packages = SparkApp.AssistantNative.PackagesFolder(script, undefined)
+        Testing.Assert.IsTrue(IO.Directory.Exists(IO.Path.Combine(packages, "assistant")), packages)
+        var names = new List<string>()
+        foreach (d in SparkApp.AssistantNative.PackageFolders(script, packages)) { names.Add(IO.Path.GetFileName("" + d)) }
+        foreach (n in ["assistant", "ai", "ai.agent", "ai.models", "mcp", "ui", "graphics", "json"]) {
+            Testing.Assert.IsTrue(names.Contains(n), n + " in " + ",".Join(names))
+        }
+        Testing.Assert.AreEqual(new List<string>(["a", "b.c"]).Count, SparkApp.AssistantNative.Imports("// x\n#import \"a\"\n  #import \"b.c\"\nvar s = \"#import\"\n").Count)
+    }
+
     [Test "Options > AI Tools: the box of the assistant starts it (with the MCP server, the setting at the next start); the window closes as the last spark - the assistant hears closing and ends, assistant.pid goes; the next start of spark starts it again by the setting"]
     undefined OptionsAndLastSparkCloses() {
         var trace = AssistantFixture.Prepare("options")
