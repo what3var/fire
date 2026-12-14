@@ -24,6 +24,10 @@ namespace UI {
     enum VAlign { Fill = 0, Start = 1, Center = 2, End = 3, Auto = 4, Stretch = 0, Top = 1, Bottom = 3 }
     // Where a child of a DockPanel sits (the last child fills what is left, unless lastChildFill is off)
     enum Dock { Left = 0, Top = 1, Right = 2, Bottom = 3 }
+    // The edges of a Panel or Canvas a child keeps its distance to when the container changes its size (Element.Anchor, like WinForms; docs/ui/containers.md,
+    // "Absolute layout and anchors"): Top, Left (the default) keeps its place; Left and Right: it grows with the width; Right alone: it moves with the right edge;
+    // neither Left nor Right: it moves by half the change (it stays where it is relative to the middle). The same for Top and Bottom.
+    flag enum Anchor { None = 0, Top = 1, Bottom = 2, Left = 4, Right = 8 }
     // How many items of a list or tree can be selected: one (Single) or several (Multiple: Ctrl+click, Shift+click, Shift+arrows) - TreeView.SelectionMode.
     enum SelectionMode { Single = 0, Multiple = 1 }
     /// <summary>The mouse pointers of the system (Element.Cursor; -1 there: the element takes the one of the element around it).</summary>

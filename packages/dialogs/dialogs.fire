@@ -288,7 +288,7 @@ namespace Dialogs {
         // a range with Shift starts. Folders are never marked: a click on one only moves the caret (so Enter or a double click opens it).
         public bool Multi = false
         public List<Dialogs.Entry> Marks
-        public defined int Anchor = -1
+        public defined int SelectAnchor = -1
         Brush markBrush
 
         construct(Dialogs.FileDialog owner) : base(0, 0, -1, -1) {
@@ -392,7 +392,7 @@ namespace Dialogs {
         // Forgets the marks (the folder or the rows changed); nobody is told.
         public undefined ClearMarks() {
             this.Marks = new List<Dialogs.Entry>()
-            this.Anchor = -1
+            this.SelectAnchor = -1
         }
 
         // The marks are the files of the rows `a` to `b` (the folders between are skipped).
@@ -411,7 +411,7 @@ namespace Dialogs {
         // Ctrl+A: all files of the rows shown.
         public undefined MarkAll() {
             this.MarkRange(0, this.Items.Count - 1)
-            if (this.Anchor < 0) { this.Anchor = 0 }
+            if (this.SelectAnchor < 0) { this.SelectAnchor = 0 }
         }
 
         // Ctrl+click: the file of the row is marked or not (a folder: nothing).
@@ -439,20 +439,20 @@ namespace Dialogs {
             var shift = UI.Keyboard.Shift(root.Modifiers)
             var ctrl = UI.Keyboard.Shortcut(root.Modifiers)
             if (index >= 0 && shift) {
-                if (this.Anchor < 0) { this.Anchor = this.SelectedIndex >= 0 ? this.SelectedIndex : index }
+                if (this.SelectAnchor < 0) { this.SelectAnchor = this.SelectedIndex >= 0 ? this.SelectedIndex : index }
                 this.Select(index)
-                this.MarkRange(this.Anchor, index)
+                this.MarkRange(this.SelectAnchor, index)
                 return
             }
             if (index >= 0 && ctrl) {
                 this.Select(index)
-                this.Anchor = index
+                this.SelectAnchor = index
                 this.Toggle(index)
                 return
             }
             // (a plain click: the row alone; a double click is the base's, it activates)
             base.MouseDown(root, button, px, py)
-            this.Anchor = index
+            this.SelectAnchor = index
             this.MarkRange(index, index)
         }
 
@@ -467,10 +467,10 @@ namespace Dialogs {
             if (key != UI.Keys.Down && key != UI.Keys.Up && key != UI.Keys.Home && key != UI.Keys.End && key != UI.Keys.PageUp && key != UI.Keys.PageDown) { return }
             var index = this.SelectedIndex
             if (UI.Keyboard.Shift(mod)) {
-                if (this.Anchor < 0) { this.Anchor = before >= 0 ? before : index }
-                this.MarkRange(this.Anchor, index)
+                if (this.SelectAnchor < 0) { this.SelectAnchor = before >= 0 ? before : index }
+                this.MarkRange(this.SelectAnchor, index)
             } else {
-                this.Anchor = index
+                this.SelectAnchor = index
                 this.MarkRange(index, index)
             }
         }

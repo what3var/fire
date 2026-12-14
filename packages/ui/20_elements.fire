@@ -7,7 +7,7 @@ namespace UI {
     //                           actualWidth/actualHeight (size) are fixed.
     // width/height are the REQUESTED size (-1: by the content or the space), minWidth/maxWidth/minHeight/maxHeight limit it, margin is the distance
     // to the outside, HorizontalAlign/VerticalAlign (Start, Center, End, Fill) say where the element sits in its space (Fill: it fills it, unless it has a fixed size - then it sits at the start).
-    // x/y only apply in a Canvas (and in the Panel, which arranges like a Canvas). ax/ay is the position on the screen at the last drawing
+    // x/y (Left/Top) and Anchor only apply in a Canvas (and in the Panel, which arranges like a Canvas); ZIndex in every panel. ax/ay is the position on the screen at the last drawing
     // (so that hit testing and drawing always mean the same).
     [Markup "-"]
     class Element {
@@ -33,6 +33,17 @@ namespace UI {
         public defined int GridRowSpan = 1
         [Markup "Grid.ColumnSpan"]
         public defined int GridColumnSpan = 1
+        // Absolute placement in a Panel or Canvas (docs/ui/containers.md, "Absolute layout and anchors"): Left/Top/Width/Height are meant for the size the
+        // container had when the element was first laid out in it (or when Anchor or the container's SetBounds set them anew); Anchor (below) says which edges
+        // it keeps its distance to when the container's size changes. anchorRefW/H: that size (-1: not taken yet); placedAbsolutely: a Panel/Canvas placed it last.
+        UI.Anchor anchorValue = UI.Anchor.Top | UI.Anchor.Left
+        defined int anchorRefW = -1
+        defined int anchorRefH = -1
+        bool placedAbsolutely = false
+        // The drawing order among the children of a panel (docs/ui/containers.md, "ZIndex"): a higher one is drawn later - over the others - and gets the mouse
+        // first; equal ones keep the order of the children. In every panel (Canvas, StackPanel, Grid, ...); the layout and the Tab order do not depend on it.
+        // BringToFront, SendToBack, BringForward, SendBackward change it.
+        public defined int ZIndex = 0
         public bool Visible = true
         public bool Enabled = true
         // What the element draws stays inside its own rectangle (and inside that of its parent): text that is too long is cut at the edge. false
@@ -505,6 +516,53 @@ namespace UI {
             }
         }
 
+        // The edges of the Panel or Canvas the element keeps its distance to (UI.Anchor; default Top, Left - see the enum and docs/ui/containers.md). In markup
+        // `Anchor="Top, Right"` (also `Top|Right`, `None`). Setting it on an element that a Panel/Canvas has laid out already keeps it where it is now: its
+        // present place and size become its Left/Top (Width/Height where it was stretched), meant for the container's present size - as WinForms does.
+        // With an anchor other than Top, Left the alignments (HorizontalAlign, VerticalAlign) do not apply.
+        public UI.Anchor Anchor {
+            get { return this.anchorValue }
+            set {
+                if (value == this.anchorValue) { return }
+                if (this.Laid && this.placedAbsolutely && this.Parent != undefined) {
+                    this.FreezePlace()
+                    this.Parent.Invalidate()
+                }
+                this.anchorValue = value
+            }
+        }
+
+        // The present place and size (of the last layout) become Left/Top (and Width/Height where the element was stretched), meant for the container's present size.
+        undefined FreezePlace() {
+            this.Left = this.Rx - this.Margin.Left
+            this.Top = this.Ry - this.Margin.Top
+            if (this.ActualWidth != this.Dw - this.Margin.Left - this.Margin.Right) { this.Width = this.ActualWidth }
+            if (this.ActualHeight != this.Dh - this.Margin.Top - this.Margin.Bottom) { this.Height = this.ActualHeight }
+            this.anchorRefW = -1
+            this.anchorRefH = -1
+        }
+
+        // For a designer (Panel.SetBounds): Left/Top/Width/Height were set for the container's present size `w` x `h` (-1: the size at the next layout).
+        public undefined AnchorFrom(defined int w, defined int h) {
+            this.anchorRefW = w
+            this.anchorRefH = h
+        }
+
+        // ---- ZIndex ----
+        // Brings the element over all other children of its panel (Panel.ZOrder), puts it under all of them, or one step up or down - by changing ZIndex: of this
+        // element, and of others only where equal values would not give the order (the order of the children, and with it the layout, stays as it is). Nothing
+        // happens outside a panel.
+        public undefined BringToFront() { this.ZMove(2) }
+        public undefined SendToBack() { this.ZMove(-2) }
+        public undefined BringForward() { this.ZMove(1) }
+        public undefined SendBackward() { this.ZMove(-1) }
+
+        undefined ZMove(defined int how) {
+            any p = this.Parent
+            if (p == undefined || !(p is of UI.Panel)) { return }
+            p.MoveInZOrder(this, how)
+        }
+
         // Moves the focus of the window to this element (HasFocus = true); false: it does not take the focus (see HasFocus). Before the element is part of a window
         // it asks for the start focus (true then).
         public bool Focus() {
@@ -582,8 +640,68 @@ namespace UI {
             else if (this.HorizontalAlign == UI.HAlign.End) { ox = ew - w }
             if (this.VerticalAlign == UI.VAlign.Center) { oy = (eh - h) / 2 }
             else if (this.VerticalAlign == UI.VAlign.End) { oy = eh - h }
-            var nx = px + ml + ox
-            var ny = py + mt + oy
+            this.Place(root, px + ml + ox, py + mt + oy, w, h)
+        }
+
+        // Puts the element at (px, py) in its container (the corner of its margin) with the size w x h (without margin; MinWidth...MaxHeight apply), whatever its
+        // alignment says - for containers that decide the size themselves (Panel and Canvas with an Anchor).
+        public undefined ArrangeExact(Root root, defined int px, defined int py, defined int w, defined int h) {
+            if (!this.Visible) {
+                this.Arrange(root, px, py, 0, 0)
+                return
+            }
+            this.Place(root, px + this.Margin.Left, py + this.Margin.Top, UI.M.Clamp(UI.M.Max(0, w), this.MinWidth, this.MaxWidth), UI.M.Clamp(UI.M.Max(0, h), this.MinHeight, this.MaxHeight))
+        }
+
+        // A Panel or Canvas of the size w x h places the element: with the default Anchor (Top, Left) at Left/Top with the size it asks for (Fill: from Left/Top to
+        // the edge; Center and End: in the whole panel); with another Anchor by its distances to the edges, for the size the panel had when Left/Top/Width/Height
+        // were meant for it (taken at the first layout in it: docs/ui/containers.md, "Absolute layout and anchors").
+        public undefined ArrangeInPanel(Root root, defined int w, defined int h) {
+            this.placedAbsolutely = true
+            if (this.anchorRefW < 0 && w > 0 && h > 0) {
+                this.anchorRefW = w
+                this.anchorRefH = h
+            }
+            var a = this.anchorValue
+            if (a == (UI.Anchor.Top | UI.Anchor.Left)) {
+                var px = this.Left
+                var py = this.Top
+                var pw = this.Dw
+                var ph = this.Dh
+                var ha = this.HorizontalAlign
+                var va = this.VerticalAlign
+                if (ha == UI.HAlign.Fill) { pw = UI.M.Max(this.Dw, w - this.Left) }
+                else if (ha == UI.HAlign.Center || ha == UI.HAlign.End) {
+                    px = 0
+                    pw = UI.M.Max(this.Dw, w)
+                }
+                if (va == UI.VAlign.Fill) { ph = UI.M.Max(this.Dh, h - this.Top) }
+                else if (va == UI.VAlign.Center || va == UI.VAlign.End) {
+                    py = 0
+                    ph = UI.M.Max(this.Dh, h)
+                }
+                this.Arrange(root, px, py, pw, ph)
+                return
+            }
+            // the change of the panel's size since then (0 while it was never laid out with a size)
+            var dw = this.anchorRefW < 0 ? 0 : w - this.anchorRefW
+            var dh = this.anchorRefH < 0 ? 0 : h - this.anchorRefH
+            var x = this.Left
+            var y = this.Top
+            var cw = this.Dw - this.Margin.Left - this.Margin.Right
+            var ch = this.Dh - this.Margin.Top - this.Margin.Bottom
+            if (a.HasFlag(UI.Anchor.Left)) {
+                if (a.HasFlag(UI.Anchor.Right)) { cw = cw + dw }
+            } else if (a.HasFlag(UI.Anchor.Right)) { x = x + dw }
+            else { x = x + dw / 2 }
+            if (a.HasFlag(UI.Anchor.Top)) {
+                if (a.HasFlag(UI.Anchor.Bottom)) { ch = ch + dh }
+            } else if (a.HasFlag(UI.Anchor.Bottom)) { y = y + dh }
+            else { y = y + dh / 2 }
+            this.ArrangeExact(root, x, y, cw, ch)
+        }
+
+        undefined Place(Root root, defined int nx, defined int ny, defined int w, defined int h) {
             // if the position or size has changed (or it is the first time), everything must be repainted: what lies next to it may have moved along
             if (!this.Laid || this.Rx != nx || this.Ry != ny || this.ActualWidth != w || this.ActualHeight != h) {
                 root.LayoutMoved = true
@@ -745,6 +863,10 @@ namespace UI {
 
         /// <summary>A container calls it after it made `Parent` of the element: an element without a context of its own takes the context of the new parent (and gives it up with the parent).</summary>
         public undefined ParentChanged() {
+            // (Left/Top/Width/Height are meant for the size of the new container)
+            this.anchorRefW = -1
+            this.anchorRefH = -1
+            this.placedAbsolutely = false
             // (an element that has been prepared already may be the source of a binding that is found from an element below: they look again)
             if (this.Host != undefined) { UI.Element.TreeVersion = UI.Element.TreeVersion + 1 }
             if (UI.Element.TreeWatchers > 0) { this.fxTreeChanged() }
@@ -922,28 +1044,86 @@ namespace UI {
             this.Ch = h
         }
 
+        // Every child at its Left/Top (Auto and Start: with the size it asks for; Fill: to the edge; Center and End: in the whole panel), or by its Anchor: Element.ArrangeInPanel.
         public override undefined ArrangeCore(Root root, defined int w, defined int h) {
             for (var i = 0; i < this.Children.Count; i = i + 1) {
                 Element child = this.Children[i]
-                // Auto and Start: at Left/Top with the size it asks for. Fill: from Left/Top to the edge. Center and End: in the whole panel.
-                var px = child.Left
-                var py = child.Top
-                var pw = child.Dw
-                var ph = child.Dh
-                var ha = child.HorizontalAlign
-                var va = child.VerticalAlign
-                if (ha == UI.HAlign.Fill) { pw = UI.M.Max(child.Dw, w - child.Left) }
-                else if (ha == UI.HAlign.Center || ha == UI.HAlign.End) {
-                    px = 0
-                    pw = UI.M.Max(child.Dw, w)
-                }
-                if (va == UI.VAlign.Fill) { ph = UI.M.Max(child.Dh, h - child.Top) }
-                else if (va == UI.VAlign.Center || va == UI.VAlign.End) {
-                    py = 0
-                    ph = UI.M.Max(child.Dh, h)
-                }
-                child.Arrange(root, px, py, pw, ph)
+                child.ArrangeInPanel(root, w, h)
             }
+        }
+
+        // ---- for a designer: the place of a child (docs/ui/containers.md, "Absolute layout and anchors") ----
+
+        // Puts the child at (x, y) in the panel - the corner of the element itself, its margin is outside - with the size w x h (-1: the size it asks for), in
+        // the panel's present coordinates: Left/Top/Width/Height are set, and the anchors count from the panel's present size on. (For a child with the default
+        // alignment: Fill, Center and End place it themselves, see ArrangeInPanel.)
+        public undefined SetBounds(Element child, defined int x, defined int y, defined int w, defined int h) {
+            child.Left = x - child.Margin.Left
+            child.Top = y - child.Margin.Top
+            child.Width = w
+            child.Height = h
+            if (this.Laid) { child.AnchorFrom(this.ActualWidth, this.ActualHeight) } else { child.AnchorFrom(-1, -1) }
+            this.Invalidate()
+        }
+
+        // Where the child is after the last layout: the corner of the element itself (without its margin) in the panel's coordinates, and its size - what
+        // SetBounds takes.
+        public UI.Rect BoundsOf(Element child) { return new UI.Rect(child.Rx, child.Ry, child.ActualWidth, child.ActualHeight) }
+
+        // ---- ZIndex ----
+
+        // The children in the order they are drawn: by ZIndex, equal ones in the order of Children (the last one on top). Children itself while that is the order.
+        public List<Element> ZOrder() {
+            var kids = this.Children
+            var sorted = true
+            for (var i = 1; i < kids.Count && sorted; i = i + 1) {
+                if (kids[i].ZIndex < kids[i - 1].ZIndex) { sorted = false }
+            }
+            if (sorted) { return kids }
+            var order = new List<Element>()
+            for (var i = 0; i < kids.Count; i = i + 1) {
+                Element child = kids[i]
+                // (stable: in after the last one that is not higher)
+                var k = order.Count
+                while (k > 0 && order[k - 1].ZIndex > child.ZIndex) { k = k - 1 }
+                order.Insert(k, child)
+            }
+            return order
+        }
+
+        // Element.BringToFront ... SendBackward: `how` 2 to the front, -2 to the back, 1 one step up, -1 one step down (in ZOrder). The child gets the ZIndex that
+        // puts it there; the others keep theirs where they can (only where equal values in the order of the children would not give the new order do they move).
+        public undefined MoveInZOrder(Element child, defined int how) {
+            var now = this.ZOrder()
+            var order = new List<Element>()
+            for (var i = 0; i < now.Count; i = i + 1) { order.Add(now[i]) }
+            var at = order.IndexOf(child)
+            if (at < 0) { return }
+            var to = at
+            if (how >= 2) { to = order.Count - 1 }
+            else if (how <= -2) { to = 0 }
+            else { to = UI.M.Clamp(at + how, 0, order.Count - 1) }
+            if (to == at) { return }
+            order.RemoveAt(at)
+            order.Insert(to, child)
+            if (to > at) {
+                // upwards: from the bottom, each at least as high as the one before (higher where it comes earlier among the children)
+                for (var i = 1; i < order.Count; i = i + 1) {
+                    var low = order[i - 1].ZIndex
+                    if (this.Children.IndexOf(order[i]) < this.Children.IndexOf(order[i - 1])) { low = low + 1 }
+                    if (order[i] == child || order[i].ZIndex < low) { order[i].ZIndex = low }
+                }
+            } else {
+                // downwards: from the top, each at most as high as the one after it
+                var i = order.Count - 2
+                while (i >= 0) {
+                    var high = order[i + 1].ZIndex
+                    if (this.Children.IndexOf(order[i]) > this.Children.IndexOf(order[i + 1])) { high = high - 1 }
+                    if (order[i] == child || order[i].ZIndex > high) { order[i].ZIndex = high }
+                    i = i - 1
+                }
+            }
+            this.Invalidate()
         }
 
         public override undefined Draw(Root root, defined int ax, defined int ay) {
@@ -964,19 +1144,23 @@ namespace UI {
             this.DrawChildren(root, ax, ay)
         }
 
+        // (in ZOrder: the last one on top)
         undefined DrawChildren(Root root, defined int ax, defined int ay) {
-            for (var i = 0; i < this.Children.Count; i = i + 1) {
-                Element child = this.Children[i]
+            var order = this.ZOrder()
+            for (var i = 0; i < order.Count; i = i + 1) {
+                Element child = order[i]
                 if (child.Visible) { root.DrawChild(child, ax + child.Rx, ay + child.Ry) }
             }
         }
 
+        // (the child on top first: ZOrder from the end)
         public override UI.Element HitTest(defined int px, defined int py) {
             if (!this.Visible) { return undefined }
             if (!this.Contains(px, py)) { return undefined }
-            var i = this.Children.Count - 1
+            var order = this.ZOrder()
+            var i = order.Count - 1
             while (i >= 0) {
-                var hit = this.Children[i].HitTest(px, py)
+                var hit = order[i].HitTest(px, py)
                 if (hit != undefined) { return hit }
                 i = i - 1
             }
@@ -1002,7 +1186,8 @@ namespace UI {
         }
     }
 
-    // Like Panel, but transparent and without a frame: children at fixed positions (x/y).
+    // Like Panel, but transparent and without a frame: the absolute container - children at Left/Top with Width/Height, kept at their distances to the
+    // edges named by their Anchor when the canvas changes its size (like WinForms), drawn by ZIndex (docs/ui/containers.md, "Absolute layout and anchors").
     [Markup]
     class Canvas : Panel {
         public override string StyleKey() { return "Canvas" }
