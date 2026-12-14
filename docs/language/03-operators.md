@@ -146,8 +146,9 @@ class Box { }
 
 **Kinds that are never equal.** A number (`int`, `float`, `word`, a `char` - its code - and an enum value), a `bool`, a `string`, an array and a
 lambda are five kinds. Numbers compare with numbers (`1 == 1.0`, `c == 97`), but two values of different kinds are never equal, and asking is not
-answered: `"1" == 1`, `true == 1` and `'a' == "a"` are **`undefined`** - not `false` - and so is their `!=`. As a condition that is the
-`ArgumentException` "A condition must be a bool, not Undefined.". Where the types are known the compiler warns (`TC043`); compare values of one kind:
+answered: `"1" == 1`, `true == 1` and `'a' == "a"` are **`undefined`** - not `false` - and so is their `!=`. As a condition it is neither true
+nor false: an `if` does not run its `then` (see [Control flow](04-control-flow.md#undefined-as-a-condition)). Where the types are known the compiler
+warns (`TC043`); compare values of one kind:
 
 ```fire
 string s = "1"
@@ -183,11 +184,18 @@ see Testing: forge test (`docs/tools/testing.md`)) a range runs a test once for 
 another known type is a compile error (`TC002`, also in lax mode) - write the test that is meant: `n != 0`, `s != ""`, `o != undefined`. An operand
 of type `any` needs a cast in strict mode (`a!bool`).
 
+A `bool` may also be `undefined`, and the logic is three-valued: `!undefined` is `undefined`; `false && x` is `false` and `true || x` is `true`
+(`x` is not evaluated); with `undefined` on the left the right side decides where it can - `undefined && false` is `false`, `undefined || true` is
+`true` - and otherwise the result is `undefined` (`undefined && true`, `undefined || false`).
+
 ```fire
 var list = [1, 2, 3]
 var i = 5
 if (i < list.length && list[i] > 0) { print("never reached: the index check stops it") }
 print(!(1 > 2))
+bool u = undefined
+print(u && false)           // False
+print(u || false)           // undefined
 ```
 
 ## Tests: `is of`, `is in`, `is from`, `is under`, `is alive`
