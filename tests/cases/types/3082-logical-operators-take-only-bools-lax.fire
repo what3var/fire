@@ -1,0 +1,28 @@
+// `&&` and `||` take only bools (SPEC 5.4.3; DECISIONS Nachtrag 14.12.2026 (5)): an operand whose type is known and no bool is TC002, an error in lax
+// mode too - the run time throws there ("A condition must be a bool, not Int."). The hint is the test that is meant: 'n != 0', 's != ""',
+// 'o != undefined'. `any` is a warning in lax mode (TC001), a cast ('a!bool') says nothing. `!x` and conditions are not changed: TC001, a warning.
+enum Color { Red, Green }
+class Dog { }
+int n = 1
+float f = 1.5
+char c = 'a'
+string s = "x"
+bool b = true
+Color col = Color.Red
+Dog o = new Dog()
+var l = () => 1
+any a = true
+print(n && b)
+print(b || f)
+print(c && b)
+print(s || b)
+print(col && b)
+print(b && o)
+print(l || b)
+print(undefined && b)
+print(a && b)
+print(a!bool || b)
+print(!n)
+if (s) print("s")
+var x = n ? 1 : 2
+//# name: types: && and || take only bools - a known type that is no bool is TC002 in lax mode too, any a warning

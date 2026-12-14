@@ -1,0 +1,56 @@
+// `==` and `!=` of two kinds that are never equal (SPEC 5.4.3; DECISIONS Nachtrag 14.12.2026 (5)), VM and native alike: a number (int, float, word,
+// char - its code -, an enum value), a bool, a string, an array and a lambda are five kinds; comparing two of them is `undefined`, for `==` and `!=`
+// (here through `any`, where the type checker cannot see it). A condition `undefined` is the ArgumentException it always was ("A condition must be a
+// bool"), `!` and `&&` of it too. Numbers among themselves, `undefined` (the test), objects (their operator== or identity) are compared as before.
+// The case of a switch takes no undefined: a value of another kind does not match it. -c and ~c of a char are ints (its code).
+enum Color { Red, Green }
+class One {
+    public int n
+    construct(int n) { this.n = n }
+    bool operator==(int k) { return this.n == k }
+}
+class Two { }
+any s = "1"
+any one = 1
+any yes = true
+any arr = [1]
+any lam = () => 1
+any ch = 'a'
+any fl = 1.0
+any u = undefined
+any o = new One(1)
+any t = new Two()
+any col = Color.Green
+print((s == one) + " " + (s != one) + " " + (yes == one) + " " + (yes != 1) + " " + (arr == lam) + " " + (ch == "a") + " " + (fl == s))
+print((one == fl) + " " + (ch == 97) + " " + (ch != 98) + " " + (s == "1") + " " + (yes == true) + " " + (u == one) + " " + (s != undefined) + " " + (u == u))
+print((o == one) + " " + (t == s) + " " + (s == t) + " " + (col == 1) + " " + (col == s))
+var r = s == one
+print(r is of bool)
+try {
+    if (s == one) print("then")
+    else print("else")
+} catch (ArgumentException e) { print("if ==: " + e.Message) }
+try {
+    if (s != one) print("then")
+} catch (ArgumentException e) { print("if !=: " + e.Message) }
+try { print(!(s == one)) } catch (ArgumentException e) { print("!: " + e.Message) }
+try { print((s == one) && true) } catch (ArgumentException e) { print("&&: " + e.Message) }
+try { while (yes == 1) { break } } catch (ArgumentException e) { print("while: " + e.Message) }
+foreach (v in [s, one, yes, ch, fl, arr]) {
+    switch (v) {
+        case "1": print("string 1")
+        case 1: print("number 1")
+        case true: print("true")
+        case 'a': print("char a")
+        case default: print("other")
+    }
+}
+switch (one) {
+    case != "x": print("not x")
+    case default: print("x")
+}
+char c = 'a'
+int neg = -c
+int com = ~c
+print(neg + " " + com + " " + (-ch) + " " + (~ch) + " " + (-'b' + 1))
+//# name: native: == and != of two kinds that are never equal are undefined, a switch case of another kind does not match, -c and ~c of a char (VM and native alike)

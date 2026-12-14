@@ -1,0 +1,17 @@
+undefined undefined undefined undefined undefined undefined undefined
+True True True True True False True True
+True False False True undefined
+False
+if ==: A condition must be a bool, not Undefined.
+if !=: A condition must be a bool, not Undefined.
+!: '!' (negation) expects bool, not Undefined.
+&&: A condition must be a bool, not Undefined.
+while: A condition must be a bool, not Undefined.
+string 1
+number 1
+true
+char a
+number 1
+other
+not x
+-97 -98 -97 -98 -97

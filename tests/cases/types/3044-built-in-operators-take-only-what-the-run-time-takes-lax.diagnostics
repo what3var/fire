@@ -1,3 +1,5 @@
+warning TC043: 'int' == 'bool' is undefined at run time, not false: a number and a bool are never equal - 'b!int' is its number (true is 1, false 0) (line 55)
+warning TC043: 'string' != 'char' is undefined at run time, not true: a string and a number are never equal - a char is its code: compare it with a char ('a'), or its text ('c.ToString()') with the string (line 56)
 warning TC002: Cannot assign a value of type 'any' to parameter 'o' of 'operator-' of 'One' of type 'One' without a cast - write 'a!One' where the value certainly is one (or test it: 'if (a is of One o)') (line 59)
 warning TC002: Cannot assign a value of type 'any' to parameter 'i' of 'operator[]' of 'One' of type 'int' without a cast - 'k!int' converts it (2.6!int is 3), or test that it is one: 'if (k is of int i)' (line 61)
 warning TC002: Cannot assign a value of type 'any' to parameter 'width' of 'PadLeft' of type 'int' without a cast - 'k!int' converts it (2.6!int is 3), or test that it is one: 'if (k is of int i)' (line 62)

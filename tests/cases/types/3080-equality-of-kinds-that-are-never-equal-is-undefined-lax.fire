@@ -1,0 +1,40 @@
+// `==` and `!=` of two kinds that are never equal (SPEC 5.4.3; DECISIONS Nachtrag 14.12.2026 (5)): a number (int, float, word, char, an enum value),
+// a bool, a string, an array and a lambda are five kinds - where the types of both operands are known, their comparison is the warning TC043 (lax and
+// strict), and the run time makes it `undefined` (not false, not true). The case of a switch of another kind never matches (no undefined). Not judged:
+// `undefined` (`x == undefined` is the test), an object (its class decides), `any`, numbers among themselves (`col == 1`, `i == c`). `any` as an
+// operand of `&&`/`||` is a warning in lax mode (TC001); -c and ~c of a char are ints (its code).
+enum Color { Red, Green }
+class Dog { }
+int i = 1
+float f = 1.5
+char c = 'a'
+string s = "1"
+bool b = true
+int arr[] = [1]
+var l = () => 1
+Color col = Color.Green
+any a = 1
+Dog d = new Dog()
+print(s == i)
+print(i != s)
+print(b == 1)
+print(c == "a")
+print(arr == l)
+print(f != b)
+print(col == s)
+print(s == arr)
+print(l == i)
+print(b == s)
+print((d == s) + " " + (a == s) + " " + (s == undefined) + " " + (i == c) + " " + (col == 1) + " " + (f == i) + " " + (s == "1"))
+switch (i) {
+    case "1": print("the text")
+    case 1: print("the number")
+}
+var r = s == i
+print(r is of bool)
+any yes = true
+print(yes && b)
+int neg = -c
+int com = ~c
+print(neg + " " + com)
+//# name: types: == and != of two kinds that are never equal are undefined - TC043, a warning (lax mode); a switch case of another kind never matches
