@@ -97,7 +97,7 @@ class MenuTipTests {
         I18n.Culture = "en"
     }
 
-    [Test "Tools: the three install rows say what they install - a package file, the standard packages, the changed libraries of the solution - and Tools > Assistant names Ctrl+^"]
+    [Test "Tools: the three install rows say what they install - a package file, the standard packages, the changed libraries of the solution - and Tools > Assistant (a submenu: Enabled, the character, Model, Settings...) names Ctrl+^"]
     undefined ToolsInstallRows() {
         var w = SparkShots.Make("menu-tip-tools")
         SparkShots.BeginFull(w)
@@ -126,7 +126,7 @@ class MenuTipTests {
         var w = SparkShots.Make("menu-tip-run")
         SparkShots.BeginFull(w)
         SparkShots.Settle(w)
-        var keys = ["menu.run.build", "menu.run.buildVirtual", "menu.run.clean", "menu.run.publish", "menu.run.quickBuild", "menu.project.pack", "menu.tools.toolchains", "menu.project.addExisting", "menu.project.addReference", "menu.project.addProject", "menu.project.setStartup", "menu.file.templates.open", "menu.file.templates.copy", "menu.file.templates.folder", "menu.test.runFile", "menu.test.runFailed", "menu.test.scopeSolution", "menu.test.scopeProject", "menu.test.scopeFile", "menu.help.about", "menu.tools.packages", "menu.git.clone", "menu.git.init", "menu.git.commit", "menu.git.pull", "menu.git.push", "menu.git.fetch", "menu.git.server", "menu.git.history", "menu.git.fileHistory", "menu.git.fileChanges", "menu.git.fileDiscard", "menu.git.branches", "menu.view.preview", "menu.help.language", "menu.help.firstSteps"]
+        var keys = ["menu.run.build", "menu.run.buildVirtual", "menu.run.clean", "menu.run.publish", "menu.run.quickBuild", "menu.project.pack", "menu.tools.toolchains", "menu.project.addExisting", "menu.project.addReference", "menu.project.addProject", "menu.project.setStartup", "menu.file.templates.open", "menu.file.templates.copy", "menu.file.templates.folder", "menu.test.runFile", "menu.test.runFailed", "menu.test.scopeSolution", "menu.test.scopeProject", "menu.test.scopeFile", "menu.help.about", "menu.tools.packages", "menu.git.clone", "menu.git.init", "menu.git.commit", "menu.git.pull", "menu.git.push", "menu.git.fetch", "menu.git.server", "menu.git.history", "menu.git.fileHistory", "menu.git.fileChanges", "menu.git.fileDiscard", "menu.git.branches", "menu.view.preview", "menu.help.language", "menu.help.firstSteps", "menu.tools.assistant.enabled", "menu.tools.assistant.model", "menu.tools.assistant.settings"]
         foreach (c in ["en", "de", "fr", "es", "pl", "ru"]) {
             I18n.Culture = c
             SparkShots.Settle(w)

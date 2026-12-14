@@ -364,4 +364,182 @@ class AssistantTests {
         Testing.Assert.IsTrue(AssistantFixture.Trace(trace).Split("quit").length > 2, AssistantFixture.Trace(trace))
         AssistantFixture.Done()
     }
+
+    // A model of a catalog of the test (`size` bytes: its file is "there" when it has that size).
+    static string Entry(string id, string name, string file, defined int size) {
+        return "    all.Add(new AI.ModelInfo(\"" + id + "\", \"" + name + "\", \"A model of the tests.\",\n        \"tests/" + id + "-GGUF\", \"" + file + "\", " + size +
+               ", \"00\",\n        \"Apache 2.0\", \"https://example.com/license\", 1024, 1024))\n"
+    }
+
+    // The catalog of the test (three models; none of them there yet) instead of the package's.
+    static undefined Catalog(string folder) {
+        var catalog = IO.Path.Combine(folder, "models.fire")
+        IO.File.WriteAllText(catalog, "class Models {\n" + AssistantTests.Entry("small-one", "Small One", "small.gguf", 4) + AssistantTests.Entry("big-one", "Big One", "big.gguf", 6) +
+            AssistantTests.Entry("absent", "Absent", "absent.gguf", 5) + "}\n")
+        Spark.Services.ModelCatalog.Source = catalog
+    }
+
+    // The row of `menu` with this header (undefined: none).
+    static UI.MenuItem RowNamed(UI.MenuItem menu, string header) {
+        foreach (r in menu.Items) { if (!r.IsSeparator && r.Header == header) { return r } }
+        return undefined
+    }
+
+    // The headers of the rows of `menu` ("-" a separator; "*" in front: checked, "!" in front: disabled).
+    static string Rows(UI.MenuItem menu) {
+        var out = new List<string>()
+        foreach (r in menu.Items) {
+            if (r.IsSeparator) { out.Add("-") }
+            else { out.Add((r.IsChecked ? "*" : "") + (r.Enabled ? "" : "!") + r.Header) }
+        }
+        return "|".Join(out)
+    }
+
+    [Test "Tools > Assistant is a submenu: Enabled (checkable), the character (its header: the one chosen; Sparky, Flint, Wick a choice of one), Model (the models that are there, a choice of one; none: a disabled row; Download Models... opens the page of the assistant of the Setup Wizard), Settings... (Options at AI Tools); every row has its tooltip; a choice goes into assistant.json and the rows follow it - also when the submenu opens"]
+    undefined Submenu() {
+        AssistantFixture.Prepare("submenu")
+        var folder = Environment.Get("FIRE_MCP_FOLDER")
+        var models = Environment.Get("FIRE_MODELS")
+        AssistantTests.Catalog(folder)
+        var w = SparkShots.Make("assistant-submenu")
+        SparkShots.BeginFull(w)
+        SparkShots.Settle(w)
+        var top = w.menuAssistantMenu
+        Testing.Assert.IsTrue(top == MenuTipTests.Row(w.menuTools, "menu.tools.assistant"), "the row Tools > Assistant")
+        Testing.Assert.IsTrue(Fixture.Has(top.ToolTip, "Ctrl+^"), top.ToolTip)
+        Testing.Assert.AreEqual(6, top.Items.Count)
+        Testing.Assert.IsTrue(top.Items[0] == w.menuAssistant)
+        Testing.Assert.AreEqual("_Enabled", w.menuAssistant.Header)
+        Testing.Assert.IsTrue(w.menuAssistant.Checkable)
+        Testing.Assert.IsFalse(w.menuAssistant.IsChecked)
+        Testing.Assert.IsTrue(top.Items[1] == w.menuAssistantCharacter)
+        Testing.Assert.IsTrue(top.Items[2].IsSeparator && top.Items[4].IsSeparator)
+        Testing.Assert.IsTrue(top.Items[3] == w.menuAssistantModel)
+        Testing.Assert.AreEqual("_Model", w.menuAssistantModel.Header)
+        Testing.Assert.AreEqual("_Settings...", top.Items[5].Header)
+        // the characters: Sparky by default (assistant.json says nothing)
+        var character = w.menuAssistantCharacter
+        Testing.Assert.AreEqual("Sparky", character.Header)
+        Testing.Assert.AreEqual("*Sparky|Flint|Wick", AssistantTests.Rows(character))
+        foreach (r in character.Items) { Testing.Assert.IsTrue(r.Radio) }
+        // no model there: a disabled row that says so, Download Models...
+        var model = w.menuAssistantModel
+        Testing.Assert.AreEqual("!(no model installed)|-|_Download Models...", AssistantTests.Rows(model))
+        Testing.Assert.IsTrue(Fixture.Has(model.Items[0].ToolTip, models), model.Items[0].ToolTip)
+        // every row has a tooltip, in every language
+        foreach (c in ["en", "de", "fr", "es", "pl", "ru"]) {
+            I18n.Culture = c
+            w.Assistant.FillMenu()
+            foreach (r in [top, w.menuAssistant, character, model, top.Items[5], character.Items[0], character.Items[1], character.Items[2], model.Items[0], model.Items[2]]) {
+                UI.MenuItem row = r
+                Testing.Assert.IsTrue(row.ToolTip != "" && !row.ToolTip.StartsWith("menu."), c + " " + row.Header + ": " + row.ToolTip)
+            }
+        }
+        I18n.Culture = "en"
+        // two models come (a download): the submenu is filled when it opens - the first one checked (the assistant takes it: assistant.json says nothing)
+        IO.File.WriteAllText(IO.Path.Combine(models, "small.gguf"), "1234")
+        IO.File.WriteAllText(IO.Path.Combine(models, "big.gguf"), "123456")
+        IO.File.WriteAllText(IO.Path.Combine(models, "absent.gguf.part"), "12")
+        var root = w.UIRoot
+        SparkShots.Key(root, 111, 0x100)
+        SparkShots.Settle(w)
+        var tools = w.menu.OpenMenu
+        Testing.Assert.IsTrue(tools != undefined, "Tools is open")
+        tools.Hot = tools.Entries.IndexOf(top)
+        root.Dispatch([24, UI.Keys.Right, 0, UI.KeyMods.None, false])
+        var sub = tools.Sub
+        Testing.Assert.IsTrue(sub != undefined, "the submenu is open")
+        sub.Hot = 3
+        root.Dispatch([24, UI.Keys.Right, 0, UI.KeyMods.None, false])
+        Testing.Assert.IsTrue(sub.Sub != undefined, "Model is open")
+        Testing.Assert.AreEqual("*Small One|Big One|-|_Download Models...", AssistantTests.Rows(model))
+        Testing.Assert.IsTrue(Fixture.Has(model.Items[1].ToolTip, "6 B") || Fixture.Has(model.Items[1].ToolTip, "Apache 2.0"), model.Items[1].ToolTip)
+        // Big One chosen (Enter): into assistant.json, the character stays
+        sub.Sub.Hot = 1
+        root.Dispatch([24, UI.Keys.Enter, 0, UI.KeyMods.None, false])
+        Testing.Assert.AreEqual(0, root.Popups.Count)
+        var chosen = SparkApp.FirstStartDialog.ReadAssistant(w)
+        Testing.Assert.AreEqual("sparky", chosen[0])
+        Testing.Assert.AreEqual("big-one", chosen[1])
+        Testing.Assert.AreEqual("Small One|*Big One|-|_Download Models...", AssistantTests.Rows(model))
+        // Flint: the character in assistant.json, the model stays; the header of the submenu is the character
+        AssistantTests.RowNamed(character, "Flint").Activate()
+        chosen = SparkApp.FirstStartDialog.ReadAssistant(w)
+        Testing.Assert.AreEqual("flint", chosen[0])
+        Testing.Assert.AreEqual("big-one", chosen[1])
+        Testing.Assert.AreEqual("Flint", character.Header)
+        Testing.Assert.AreEqual("Sparky|*Flint|Wick", AssistantTests.Rows(character))
+        // assistant.json changed elsewhere (the assistant's own menu): the rows follow it when the submenu opens
+        SparkApp.FirstStartDialog.WriteAssistant(w, "wick", "small-one")
+        top.Opening()
+        Testing.Assert.AreEqual("Wick", character.Header)
+        Testing.Assert.AreEqual("Sparky|Flint|*Wick", AssistantTests.Rows(character))
+        Testing.Assert.AreEqual("*Small One|Big One|-|_Download Models...", AssistantTests.Rows(model))
+        // the model chosen is no longer there: the one the assistant takes is checked
+        IO.File.Delete(IO.Path.Combine(models, "small.gguf"))
+        model.Opening()
+        Testing.Assert.AreEqual("*Big One|-|_Download Models...", AssistantTests.Rows(model))
+        // Settings...: Options at the page AI Tools
+        top.Items[5].Activate()
+        SparkApp.SettingsDialog d = w.OpenDialog!SparkApp.SettingsDialog
+        var page = d.PageNamed("AI Tools")
+        Testing.Assert.IsTrue(page > 0, "no page")
+        Testing.Assert.IsTrue(d.Pages[page].View.Visible)
+        Testing.Assert.IsFalse(d.Pages[0].View.Visible)
+        d.Press("cancel")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        // Download Models...: the Setup Wizard at the page of the assistant
+        AssistantTests.RowNamed(model, "_Download Models...").Activate()
+        SparkApp.FirstStartDialog f = w.OpenDialog!SparkApp.FirstStartDialog
+        Testing.Assert.AreEqual(f.PageNames.IndexOf("assistant"), f.PageIndex)
+        f.Press("cancel")
+        // nothing was started: Enabled is off
+        Testing.Assert.IsFalse(w.Assistant.IsRunning)
+        Testing.Assert.AreEqual(false, w.Settings.Get("spark", "assistant", false))
+        Spark.Services.ModelCatalog.Source = ""
+        AssistantFixture.Done()
+    }
+
+    [Test "the submenu with the assistant running: Enabled switches it on; another character and another model reach it at once (the MCP event settings: it changes its character, takes the model); Enabled off ends it"]
+    undefined SubmenuSwitchesRunning() {
+        var trace = AssistantFixture.Prepare("switch")
+        var folder = Environment.Get("FIRE_MCP_FOLDER")
+        AssistantTests.Catalog(folder)
+        IO.File.WriteAllText(IO.Path.Combine(Environment.Get("FIRE_MODELS"), "big.gguf"), "123456")
+        var sln = Fixture.Solution("assistant-switch")
+        var w = Fixture.Opened("assistant-switch", sln)
+        var me = "" + Process.CurrentId
+        // Enabled (chosen in the open submenu; the full menu bar)
+        w.SetSmallMode(false)
+        var root = w.UIRoot
+        SparkShots.Settle(w)
+        w.menu.Open(root, w.menu.Menus.IndexOf(w.menuTools))
+        var tools = w.menu.OpenMenu
+        tools.Hot = tools.Entries.IndexOf(w.menuAssistantMenu)
+        root.Dispatch([24, UI.Keys.Right, 0, UI.KeyMods.None, false])
+        tools.Sub.Hot = 0
+        root.Dispatch([24, UI.Keys.Enter, 0, UI.KeyMods.None, false])
+        Testing.Assert.IsTrue(w.menuAssistant.IsChecked)
+        Testing.Assert.AreEqual(true, w.Settings.Get("spark", "assistant", false))
+        Testing.Assert.IsTrue(w.Assistant.IsRunning, w.statusText.Text)
+        int pid = w.Assistant.ProcessId
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Assistant.Connected }, 240000), AssistantFixture.Trace(trace))
+        // Wick: the assistant hears it and changes
+        AssistantTests.RowNamed(w.menuAssistantCharacter, "Wick").Activate()
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "event settings " + me), AssistantFixture.Trace(trace))
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "character wick"), AssistantFixture.Trace(trace))
+        // Big One: it takes the model
+        AssistantTests.RowNamed(w.menuAssistantModel, "Big One").Activate()
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "model big-one"), AssistantFixture.Trace(trace))
+        var chosen = SparkApp.FirstStartDialog.ReadAssistant(w)
+        Testing.Assert.AreEqual("wick", chosen[0])
+        Testing.Assert.AreEqual("big-one", chosen[1])
+        // Enabled off: it ends
+        w.menuAssistant.Activate()
+        Testing.Assert.IsFalse(w.menuAssistant.IsChecked)
+        Testing.Assert.AreEqual(false, w.Settings.Get("spark", "assistant", false))
+        Testing.Assert.IsTrue(AssistantFixture.Ended(w, pid), "the assistant still runs")
+        Spark.Services.ModelCatalog.Source = ""
+        AssistantFixture.Done()
+    }
 }
