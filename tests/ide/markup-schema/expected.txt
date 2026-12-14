@@ -4,7 +4,7 @@ element AutoSuggestBox  class UI.AutoSuggestBox  package -
   add {p}.Add({e})
   parts Suggestion
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -24,7 +24,7 @@ element AutoSuggestBox  class UI.AutoSuggestBox  package -
   prop Height int
   prop Hint text
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -40,12 +40,12 @@ element AutoSuggestBox  class UI.AutoSuggestBox  package -
   prop Template template
   prop Text text
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop UndoLimit int
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnChange()
   event OnChosen()
   event OnDragOver(UI.DragData a1, int a2, int a3)
@@ -57,7 +57,7 @@ element Border  class UI.Border  package -
   create new UI.Border()
   add {p}.SetChild({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop CornerRadius int
@@ -75,7 +75,7 @@ element Border  class UI.Border  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -88,11 +88,11 @@ element Border  class UI.Border  package -
   prop Template template
   prop Thickness int
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -101,7 +101,7 @@ element Button  class UI.Button  package -
   create new UI.Button("")
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop ContentAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
@@ -122,7 +122,7 @@ element Button  class UI.Button  package -
   prop Icon geometry
   prop IconSize int
   prop Image image
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -134,12 +134,12 @@ element Button  class UI.Button  package -
   prop Template template
   prop Text text
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
   prop WordWrap bool
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnClick()
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
@@ -149,7 +149,7 @@ element Canvas  class UI.Canvas  package -
   create new UI.Canvas()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -167,7 +167,7 @@ element Canvas  class UI.Canvas  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -179,11 +179,11 @@ element Canvas  class UI.Canvas  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -192,7 +192,7 @@ element CheckBox  class UI.CheckBox  package -
   create new UI.CheckBox("")
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -210,7 +210,7 @@ element CheckBox  class UI.CheckBox  package -
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
   prop IsChecked bool
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -222,11 +222,11 @@ element CheckBox  class UI.CheckBox  package -
   prop Template template
   prop Text text
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnChange()
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
@@ -236,7 +236,7 @@ element CodeEditor  class UI.Code.CodeEditor  package ui.code
   create new UI.Code.CodeEditor("", 0, 0, -1, -1)
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop AutoComplete bool
   prop AutoIndent bool
   prop Background color
@@ -262,7 +262,7 @@ element CodeEditor  class UI.Code.CodeEditor  package ui.code
   prop HoverDelay int
   prop InsertSpaces bool
   prop Language text
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MatchBrackets bool
@@ -281,13 +281,13 @@ element CodeEditor  class UI.Code.CodeEditor  package ui.code
   prop Template template
   prop Text text
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
   prop WordWrap bool
   prop WrapColumn int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnCaret()
   event OnChange()
   event OnCompletion(int offset)
@@ -314,7 +314,7 @@ element ComboBox  class UI.ComboBox  package -
   add {p}.Add({e})
   parts Item
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -333,7 +333,7 @@ element ComboBox  class UI.ComboBox  package -
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
   prop ItemsSource collection
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxDropDownItems int
@@ -346,11 +346,11 @@ element ComboBox  class UI.ComboBox  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -367,7 +367,7 @@ element DataGrid  class UI.DataGrid  package -
   add {p}.Add({e})
   parts DataGridColumn
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop CurrentColumn int
@@ -386,7 +386,7 @@ element DataGrid  class UI.DataGrid  package -
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
   prop ItemsSource collection
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -400,11 +400,11 @@ element DataGrid  class UI.DataGrid  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnCellEdited(any row, UI.DataGridColumn column)
   event OnCommit(any row, UI.DataGridColumn column, any value) -> bool default=true
   event OnDragOver(UI.DragData a1, int a2, int a3)
@@ -432,7 +432,7 @@ element DockManager  class UI.Docking.DockManager  package ui.docking
   add {p}.Add({e})
   parts Documents StatusBar ToolStrip ToolWindow
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop BottomSize int
   prop ClipToBounds bool
@@ -450,7 +450,7 @@ element DockManager  class UI.Docking.DockManager  package ui.docking
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop LeftSize int
   prop Ligatures bool
   prop Margin thickness
@@ -464,12 +464,12 @@ element DockManager  class UI.Docking.DockManager  package ui.docking
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop TopSize int
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -478,7 +478,7 @@ element DockPanel  class UI.DockPanel  package -
   create new UI.DockPanel()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -497,7 +497,7 @@ element DockPanel  class UI.DockPanel  package -
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
   prop LastChildFill bool
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -509,11 +509,11 @@ element DockPanel  class UI.DockPanel  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -539,7 +539,7 @@ element Documents  class UI.Docking.DocumentArea  package ui.docking
   partof DockManager
   addcalls DockManager={p}.SetContent({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -558,7 +558,7 @@ element Documents  class UI.Docking.DocumentArea  package ui.docking
   prop Height int
   prop Horizontal bool
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -570,11 +570,11 @@ element Documents  class UI.Docking.DocumentArea  package ui.docking
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnClosed(UI.TabItem tab)
   event OnClosing(UI.TabItem tab) -> bool default=true
   event OnDragOver(UI.DragData a1, int a2, int a3)
@@ -586,7 +586,7 @@ element DrawingCanvas  class UI.DrawingCanvas  package -
   create new UI.DrawingCanvas()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Continuous bool
@@ -604,7 +604,7 @@ element DrawingCanvas  class UI.DrawingCanvas  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -615,11 +615,11 @@ element DrawingCanvas  class UI.DrawingCanvas  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -632,7 +632,7 @@ element Ellipse  class UI.Ellipse  package -
   create new UI.Ellipse()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -650,7 +650,7 @@ element Ellipse  class UI.Ellipse  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -662,11 +662,11 @@ element Ellipse  class UI.Ellipse  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -675,7 +675,7 @@ element FindBar  class UI.Code.FindBar  package ui.code
   create new UI.Code.FindBar()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -694,7 +694,7 @@ element FindBar  class UI.Code.FindBar  package ui.code
   prop Height int
   prop Horizontal bool
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MatchCase bool
@@ -710,13 +710,13 @@ element FindBar  class UI.Code.FindBar  package ui.code
   prop Target code
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop UseRegex bool
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop WholeWord bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnClose()
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
@@ -726,7 +726,7 @@ element FlowPanel  class UI.FlowPanel  package -
   create new UI.FlowPanel()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -744,7 +744,7 @@ element FlowPanel  class UI.FlowPanel  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop LineSpacing int
   prop Margin thickness
@@ -757,11 +757,11 @@ element FlowPanel  class UI.FlowPanel  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -770,7 +770,7 @@ element Grid  class UI.Grid  package -
   create new UI.Grid()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Columns text method=SetColumns
@@ -789,7 +789,7 @@ element Grid  class UI.Grid  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -802,11 +802,11 @@ element Grid  class UI.Grid  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -815,7 +815,7 @@ element HostView  class UI.Host.HostView  package ui.host
   create new UI.Host.HostView()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Arguments text
   prop AutoStart bool
   prop Background color
@@ -834,7 +834,7 @@ element HostView  class UI.Host.HostView  package ui.host
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -847,12 +847,12 @@ element HostView  class UI.Host.HostView  package ui.host
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
   prop WorkingDirectory text
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -863,7 +863,7 @@ element Image  class UI.Image  package -
   create new UI.Image()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -880,7 +880,7 @@ element Image  class UI.Image  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -894,11 +894,11 @@ element Image  class UI.Image  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -913,7 +913,7 @@ element Label  class UI.Label  package -
   create new UI.Label("")
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Color color
@@ -931,7 +931,7 @@ element Label  class UI.Label  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -943,12 +943,12 @@ element Label  class UI.Label  package -
   prop Template template
   prop Text text
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
   prop WordWrap bool
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -957,7 +957,7 @@ element Line  class UI.Line  package -
   create new UI.Line()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -975,7 +975,7 @@ element Line  class UI.Line  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -987,7 +987,7 @@ element Line  class UI.Line  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
@@ -995,7 +995,7 @@ element Line  class UI.Line  package -
   prop X2 int
   prop Y1 int
   prop Y2 int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -1004,7 +1004,7 @@ element LineBreak  class UI.LineBreak  package -
   create new UI.LineBreak()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1021,7 +1021,7 @@ element LineBreak  class UI.LineBreak  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1032,11 +1032,11 @@ element LineBreak  class UI.LineBreak  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -1046,7 +1046,7 @@ element ListBox  class UI.ListBox  package -
   add {p}.Add({e})
   parts Item
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1067,7 +1067,7 @@ element ListBox  class UI.ListBox  package -
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
   prop ItemTemplate datatemplate
   prop ItemsSource collection
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1079,12 +1079,12 @@ element ListBox  class UI.ListBox  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop View view method=SetView
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnActivate()
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
@@ -1096,7 +1096,7 @@ element ListView  class UI.ListView  package -
   add {p}.Add({e})
   parts Column Item
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1117,7 +1117,7 @@ element ListView  class UI.ListView  package -
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
   prop ItemTemplate datatemplate
   prop ItemsSource collection
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1129,12 +1129,12 @@ element ListView  class UI.ListView  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop View view method=SetView
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnActivate()
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
@@ -1145,7 +1145,7 @@ element MarkdownView  class Markdown.MarkdownView  package markdown
   create new Markdown.MarkdownView()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop BasePath text
   prop Bordered bool
@@ -1165,7 +1165,7 @@ element MarkdownView  class Markdown.MarkdownView  package markdown
   prop Height int
   prop HighlightCode bool
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1179,11 +1179,11 @@ element MarkdownView  class Markdown.MarkdownView  package markdown
   prop Template template
   prop Text text
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -1203,7 +1203,7 @@ element MenuBar  class UI.MenuBar  package -
   add {p}.Add({e})
   parts Menu
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1220,7 +1220,7 @@ element MenuBar  class UI.MenuBar  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1231,11 +1231,11 @@ element MenuBar  class UI.MenuBar  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -1265,7 +1265,7 @@ element Panel  class UI.Panel  package -
   create new UI.Panel(0, 0, 100, 100)
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1283,7 +1283,7 @@ element Panel  class UI.Panel  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1295,11 +1295,11 @@ element Panel  class UI.Panel  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -1308,7 +1308,7 @@ element Path  class UI.Path  package -
   create new UI.Path()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1327,7 +1327,7 @@ element Path  class UI.Path  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1339,11 +1339,11 @@ element Path  class UI.Path  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -1352,7 +1352,7 @@ element ProgressBar  class UI.ProgressBar  package -
   create new UI.ProgressBar()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1371,7 +1371,7 @@ element ProgressBar  class UI.ProgressBar  package -
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
   prop IndeterminateWidth int
   prop IsIndeterminate bool
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1386,12 +1386,12 @@ element ProgressBar  class UI.ProgressBar  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop Value number
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -1400,7 +1400,7 @@ element PropertyGrid  class UI.PropertyGrid  package -
   create new UI.PropertyGrid()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop Categorized bool
   prop ClipToBounds bool
@@ -1418,7 +1418,7 @@ element PropertyGrid  class UI.PropertyGrid  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1431,11 +1431,11 @@ element PropertyGrid  class UI.PropertyGrid  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnChanged(UI.PropertyItem item)
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
@@ -1446,7 +1446,7 @@ element RadioButtons  class UI.RadioButtons  package -
   add {p}.Add({e})
   parts Item
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1466,7 +1466,7 @@ element RadioButtons  class UI.RadioButtons  package -
   prop Height int
   prop Horizontal bool
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1479,11 +1479,11 @@ element RadioButtons  class UI.RadioButtons  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnChange()
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
@@ -1493,7 +1493,7 @@ element Rectangle  class UI.Rectangle  package -
   create new UI.Rectangle()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1511,7 +1511,7 @@ element Rectangle  class UI.Rectangle  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1523,11 +1523,11 @@ element Rectangle  class UI.Rectangle  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -1536,7 +1536,7 @@ element Run  class UI.Run  package -
   create new UI.Run()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Color color
@@ -1554,7 +1554,7 @@ element Run  class UI.Run  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1566,12 +1566,12 @@ element Run  class UI.Run  package -
   prop Template template
   prop Text text
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
   prop WordWrap bool
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -1580,7 +1580,7 @@ element ScrollViewer  class UI.ScrollViewer  package -
   create new UI.ScrollViewer()
   add {p}.SetContent({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1598,7 +1598,7 @@ element ScrollViewer  class UI.ScrollViewer  package -
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
   prop HorizontalScrollMode enum enum=UI.ScrollMode [Disabled,Auto,Visible]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1609,12 +1609,12 @@ element ScrollViewer  class UI.ScrollViewer  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop VerticalScrollMode enum enum=UI.ScrollMode [Disabled,Auto,Visible]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -1623,7 +1623,7 @@ element Separator  class UI.Separator  package -
   create new UI.Separator()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1640,7 +1640,7 @@ element Separator  class UI.Separator  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1651,11 +1651,11 @@ element Separator  class UI.Separator  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -1664,7 +1664,7 @@ element Slider  class UI.Slider  package -
   create new UI.Slider()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1683,7 +1683,7 @@ element Slider  class UI.Slider  package -
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
   prop LargeStep number
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1698,12 +1698,12 @@ element Slider  class UI.Slider  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop Value number
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnChange()
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
@@ -1713,7 +1713,7 @@ element SplitPanel  class UI.SplitPanel  package -
   create new UI.SplitPanel()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1732,7 +1732,7 @@ element SplitPanel  class UI.SplitPanel  package -
   prop Horizontal bool
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
   prop KeepRatio bool
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1749,11 +1749,11 @@ element SplitPanel  class UI.SplitPanel  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -1763,7 +1763,7 @@ element Stack  class UI.Stack  package -
   create new UI.Stack(0, 0, 100, 100)
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1782,7 +1782,7 @@ element Stack  class UI.Stack  package -
   prop Height int
   prop Horizontal bool
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1797,11 +1797,11 @@ element Stack  class UI.Stack  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -1810,7 +1810,7 @@ element StackPanel  class UI.StackPanel  package -
   create new UI.StackPanel()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1829,7 +1829,7 @@ element StackPanel  class UI.StackPanel  package -
   prop Height int
   prop Horizontal bool
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1844,11 +1844,11 @@ element StackPanel  class UI.StackPanel  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -1859,7 +1859,7 @@ element StatusBar  class UI.Docking.StatusBar  package ui.docking
   partof DockManager
   addcalls DockManager={p}.SetStatusBar({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop CanOverflow bool
   prop ClipToBounds bool
@@ -1879,7 +1879,7 @@ element StatusBar  class UI.Docking.StatusBar  package ui.docking
   prop Height int
   prop Horizontal bool
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1896,11 +1896,11 @@ element StatusBar  class UI.Docking.StatusBar  package ui.docking
   prop Template template
   prop Text text
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -1910,7 +1910,7 @@ element Stepper  class UI.Stepper  package -
   add {p}.Add({e})
   parts Item
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1929,7 +1929,7 @@ element Stepper  class UI.Stepper  package -
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
   prop ItemsSource collection
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1941,12 +1941,12 @@ element Stepper  class UI.Stepper  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
   prop Wrap bool
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnChange()
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
@@ -1964,7 +1964,7 @@ element TabControl  class UI.TabControl  package -
   parts Document TabItem
   prop AllowDrop bool
   prop AllowReorder bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1981,7 +1981,7 @@ element TabControl  class UI.TabControl  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -1997,11 +1997,11 @@ element TabControl  class UI.TabControl  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnClosed(UI.TabItem tab)
   event OnClosing(UI.TabItem tab) -> bool default=true
   event OnDragOver(UI.DragData a1, int a2, int a3)
@@ -2026,7 +2026,7 @@ element TextArea  class UI.TextArea  package -
   prop AcceptsReturn bool
   prop AcceptsTab bool
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -2044,7 +2044,7 @@ element TextArea  class UI.TextArea  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -2059,13 +2059,13 @@ element TextArea  class UI.TextArea  package -
   prop Template template
   prop Text text
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop UndoLimit int
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
   prop WordWrap bool
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnChange()
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
@@ -2076,7 +2076,7 @@ element TextBox  class UI.TextBox  package -
   create new UI.TextBox("")
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -2095,7 +2095,7 @@ element TextBox  class UI.TextBox  package -
   prop Height int
   prop Hint text
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -2110,12 +2110,12 @@ element TextBox  class UI.TextBox  package -
   prop Template template
   prop Text text
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop UndoLimit int
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnChange()
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
@@ -2126,7 +2126,7 @@ element TitleBar  class UI.TitleBar  package -
   create new UI.TitleBar()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop BarHeight int
   prop ButtonRule text
@@ -2152,7 +2152,7 @@ element TitleBar  class UI.TitleBar  package -
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
   prop KeepDesktopFrame bool
   prop LastChildFill bool
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop MakeFrameless bool
   prop Margin thickness
@@ -2169,11 +2169,11 @@ element TitleBar  class UI.TitleBar  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnClose()
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
@@ -2183,7 +2183,7 @@ element ToolBar  class UI.ToolBar  package -
   create new UI.ToolBar()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -2202,7 +2202,7 @@ element ToolBar  class UI.ToolBar  package -
   prop Height int
   prop Horizontal bool
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -2216,11 +2216,11 @@ element ToolBar  class UI.ToolBar  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -2231,7 +2231,7 @@ element ToolStrip  class UI.Docking.ToolStrip  package ui.docking
   partof DockManager
   addcalls DockManager={p}.PlaceStrip({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop CanOverflow bool
   prop ClipToBounds bool
@@ -2251,7 +2251,7 @@ element ToolStrip  class UI.Docking.ToolStrip  package ui.docking
   prop Height int
   prop Horizontal bool
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -2268,11 +2268,11 @@ element ToolStrip  class UI.Docking.ToolStrip  package ui.docking
   prop Template template
   prop Text text
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -2281,7 +2281,7 @@ element ToolStripButton  class UI.Docking.ToolStripButton  package ui.docking
   create new UI.Docking.ToolStripButton()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop Checkable bool
   prop ClipToBounds bool
@@ -2301,7 +2301,7 @@ element ToolStripButton  class UI.Docking.ToolStripButton  package ui.docking
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
   prop Icon geometry
   prop IsChecked bool
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -2316,11 +2316,11 @@ element ToolStripButton  class UI.Docking.ToolStripButton  package ui.docking
   prop Template template
   prop Text text
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnClick()
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
@@ -2330,7 +2330,7 @@ element ToolStripLabel  class UI.Docking.ToolStripLabel  package ui.docking
   create new UI.Docking.ToolStripLabel()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Color color
@@ -2348,7 +2348,7 @@ element ToolStripLabel  class UI.Docking.ToolStripLabel  package ui.docking
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -2362,12 +2362,12 @@ element ToolStripLabel  class UI.Docking.ToolStripLabel  package ui.docking
   prop Template template
   prop Text text
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
   prop WordWrap bool
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -2376,7 +2376,7 @@ element ToolStripProgressBar  class UI.Docking.ToolStripProgressBar  package ui.
   create new UI.Docking.ToolStripProgressBar()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -2393,7 +2393,7 @@ element ToolStripProgressBar  class UI.Docking.ToolStripProgressBar  package ui.
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -2407,12 +2407,12 @@ element ToolStripProgressBar  class UI.Docking.ToolStripProgressBar  package ui.
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop Value int
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -2421,7 +2421,7 @@ element ToolStripSeparator  class UI.Docking.ToolStripSeparator  package ui.dock
   create new UI.Docking.ToolStripSeparator()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -2438,7 +2438,7 @@ element ToolStripSeparator  class UI.Docking.ToolStripSeparator  package ui.dock
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -2451,11 +2451,11 @@ element ToolStripSeparator  class UI.Docking.ToolStripSeparator  package ui.dock
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -2466,7 +2466,7 @@ element ToolWindow  class UI.Docking.ToolWindow  package ui.docking
   partof DockManager
   addcalls DockManager={p}.Place({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop CanClose bool
   prop CanFloat bool
@@ -2493,7 +2493,7 @@ element ToolWindow  class UI.Docking.ToolWindow  package ui.docking
   prop Hidden bool
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
   prop Icon geometry
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -2506,11 +2506,11 @@ element ToolWindow  class UI.Docking.ToolWindow  package ui.docking
   prop Template template
   prop Title text
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnClose()
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
@@ -2535,7 +2535,7 @@ element TreeView  class UI.TreeView  package -
   add {p}.Add({e})
   parts TreeNode
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -2555,7 +2555,7 @@ element TreeView  class UI.TreeView  package -
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
   prop Indent int
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -2567,11 +2567,11 @@ element TreeView  class UI.TreeView  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnActivate()
   event OnContextMenu(UI.TreeNode a1, UI.MenuItem a2)
   event OnDragOver(UI.DragData a1, int a2, int a3)
@@ -2587,7 +2587,7 @@ element WrapPanel  class UI.WrapPanel  package -
   create new UI.WrapPanel()
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -2607,7 +2607,7 @@ element WrapPanel  class UI.WrapPanel  package -
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
   prop ItemHeight int
   prop ItemWidth int
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -2619,12 +2619,12 @@ element WrapPanel  class UI.WrapPanel  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop Vertical bool
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
@@ -2643,7 +2643,7 @@ target Element  class UI.Element  package -
   style Element
   add {p}.Add({e})
   prop AllowDrop bool
-  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -2660,7 +2660,7 @@ target Element  class UI.Element  package -
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop Left int
+  prop Left int default=0
   prop Ligatures bool
   prop Margin thickness
   prop MaxHeight int
@@ -2671,11 +2671,11 @@ target Element  class UI.Element  package -
   prop Style style
   prop Template template
   prop ToolTip text
-  prop Top int
+  prop Top int default=0
   prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
   prop Visible bool
   prop Width int
-  prop ZIndex int
+  prop ZIndex int default=0
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)

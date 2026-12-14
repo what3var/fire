@@ -10,7 +10,9 @@
  *   [Content] [Content N]  on a method with one parameter (or a field/property of an element type, or a List of them): how a child is added; at most N children
  *   [MarkupCreate a, b]    on a class: the arguments of the constructor call that creates it
  *   [Names "x", "y"]       on a lambda member: the names of the parameters of the generated handler (a1..aN without it)
- *   [Default v]            on a lambda member with a result: what the generated handler gives back (true for bool, else the default of the type)
+ *   [Default v]            on a lambda member with a result: what the generated handler gives back (true for bool, else the default of the type); on a
+ *                          property or field: the value it has while the markup does not give it, as markup text (`[Default "Top, Left"]`) - what the
+ *                          designer's Properties panel shows for an attribute that is not there (serve's markupAttributes)
  *
  * and builds the structures of markupdefs.c (FmElementDef, FmPropDef, FmEventDef) that Bind (markupbind.c), the generator (fireuigenerator.c) and serve use.
  * What is not a class stays by hand (the "overlay": the parts Item, Suggestion, Column, Menu, MenuSeparator, ContextMenu - fmOverlaySpecs of markupdefs.c - and
@@ -350,6 +352,7 @@ static FmPropDef* fmdMakeProp(FmdState* st, const FdxClass* owner, const FdxMemb
     const FdxClass* en = NULL;
     p->name = name;
     p->kind = fmdKindOf(st, owner, m, &en);
+    p->shown = fmdArg(c, fmdAttr(m->attrs, "Default"), 0);
     if (m->kind == FDX_METHOD) p->method = m->name;
     else if (strcmp(name, m->name) != 0) p->field = m->name;
     {
@@ -791,6 +794,7 @@ static void fmdDumpProp(FcCtx* c, FcBuf* b, const FmPropDef* p) {
     if (p->method) fcBufFmt(b, " method=%s", p->method);
     if (p->enumType) fcBufFmt(b, " enum=%s [%s]", p->enumType, fmdJoin(c, p->choices, ","));
     if (p->flags) fcBufStr(b, " flags");
+    if (p->shown) fcBufFmt(b, " default=%s", p->shown);
     fcBufChar(b, '\n');
 }
 static void fmdDumpEvent(FcCtx* c, FcBuf* b, const FmEventDef* e) {
