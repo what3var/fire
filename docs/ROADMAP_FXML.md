@@ -924,9 +924,13 @@ Built: steps 0 to 3 of the work order - the attributes with `UI.Design.Active` (
 `@fail <class>|<message>` with exit code 3; asked again with `"skip": {class: reason}` the class is a placeholder with the reason in a second label, as is a `[RuntimeOnly]` class.
 The answer carries `previewSandbox` (`design` plus the `[DesignAllow]` categories of the classes of the document: the circuit classes bring `device` and `audio`).
 spark's design view (`HostView.Sandbox` = `FIRE_SANDBOX`) runs the script under it, asks again for each class that failed (at most 8 times per edit) and falls back to the plain
-placeholder script (`"real": false`) when the script with the project's files does not compile. Limits: which class failed is the one made last (`FxPreview.Current`: the error
-of a property setter after a child was made names the child); the skip list and the fallback stay while the editor is open; a hang (a class that waits for ever) is not stopped.
-Not built: step 4, `[DesignData]`.
+placeholder script (`"real": false`) when the script with the project's files does not compile. **Time limit (14.12.2026):** a class that never returns is stopped - the script prints `@start`
+and `@cur <class>`, spark ends the process it started after `markup.designSeconds` (default 5, counted from `@start`; 60 s for the start itself) and the class named last is a placeholder with
+the reason "did not end" (translated); the process that `forge run` starts ends with forge on Linux. **Skip list (14.12.2026):** it (and the fallback) start anew when the files of the project
+change - a document saved, a file of an open document's folder changed, a new plan of the explorer (a file added, removed, renamed), a package installed (`IEditorHost.ProjectChanges`,
+spark.api 1.6). Limits: which class failed or hung is the one made last (`FxPreview.Current`: the error of a property setter after a child was made names the child); a change of a
+file nobody has open in a folder without an open document is not seen; on Windows and macOS the VM of a class that never returns is not killed with forge. Deliberately open: a path
+policy for `file-read` (decided: leave it) and the check in native builds (later). Not built: step 4, `[DesignData]`. Details: [SANDBOX.md](spec/SANDBOX.md#stand).
 
 ## Appendix A - assumptions to check in Phase 0
 
