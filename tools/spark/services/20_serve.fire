@@ -897,7 +897,7 @@ namespace Spark.Services {
         }
 
         /// The [Test] methods of a file (`text`: its text, undefined: the server reads it): lambda<TestList>.
-        int Tests(string path, any done = undefined, string text = undefined) {
+        public defined int Tests(string path, any done = undefined, string text = undefined) {
             var w = new JsonWriter()
             w.BeginObject().Name("path").String(path)
             if (text != undefined) { w.Name("text").String(text) }

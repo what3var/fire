@@ -21,6 +21,8 @@ namespace SparkApp {
         public Spark.Services.EmberClient Ember
         // Git > Clone Repository (the git of the system)
         public Spark.Services.GitClone Clone
+        // the Git panel and the Git menu (the git of the system, one command at a time)
+        public Spark.Services.GitCli Git
         // forge (FIRE_FORGE, next to the program, PATH); undefined: not found - the editor has colours only
         public string ForgePath
         bool serveStarted = false
@@ -75,6 +77,9 @@ namespace SparkApp {
             this.Clone.OnProgress = func (string line) on this => { this.bench.CloneProgress(line) }
             this.Clone.OnEnd = func (string error, string folder) on this => { this.bench.Cloned(error, folder) }
             this.Clone.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
+            this.Git = new Spark.Services.GitCli()
+            this.Git.Listen(func (Spark.Services.GitResult r) on this => { this.bench.GitWindow.Result(r) })
+            this.Git.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
             this.Dispatcher.Add(this.Serve)
             this.Dispatcher.Add(this.Check)
             this.Dispatcher.Add(this.Plans)
@@ -83,6 +88,7 @@ namespace SparkApp {
             this.Dispatcher.Add(this.Tests)
             this.Dispatcher.Add(this.Ember)
             this.Dispatcher.Add(this.Clone)
+            this.Dispatcher.Add(this.Git)
         }
 
         destruct() { this.Shutdown() }
@@ -150,12 +156,14 @@ namespace SparkApp {
                 this.Dispatcher.Remove(this.Tests)
                 this.Dispatcher.Remove(this.Ember)
                 this.Dispatcher.Remove(this.Clone)
+                this.Dispatcher.Remove(this.Git)
                 this.Plans.Close()
                 this.Run.Stop()
                 this.Build.Cancel()
                 this.Tests.Cancel()
                 this.Ember.Cancel()
                 this.Clone.Cancel()
+                this.Git.Cancel()
                 if (this.Serve.IsRunning) { this.Serve.Shutdown(2000) }
                 foreach (j in this.Jobs) { j.job.Kill() }
             } catch (Exception e) { }

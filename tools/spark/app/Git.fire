@@ -1,0 +1,1285 @@
+#import "ui"
+#import "ui.code"
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // The colours of a diff (a document of the code editor with the language "diff"): added lines, removed lines, the hunks, the headers of the files.
+    class DiffLexer : UI.Code.ILexer {
+        construct() { }
+        public defined int StartState() { return 0 }
+
+        // TokenKind: String 4 (added), Invalid 10 (removed), Preprocessor 6 (a hunk), Comment 5 (the headers)
+        public defined int Lex(string line, defined int state, UI.Code.Spans spans) {
+            if (line.Length == 0) { return 0 }
+            var kind = 0
+            if (line.StartsWith("+++") || line.StartsWith("---") || line.StartsWith("diff ") || line.StartsWith("index ") || line.StartsWith("new file") || line.StartsWith("deleted file") || line.StartsWith("rename ") || line.StartsWith("similarity ")) { kind = 5 }
+            else if (line.StartsWith("+")) { kind = 4 }
+            else if (line.StartsWith("-")) { kind = 10 }
+            else if (line.StartsWith("@@")) { kind = 6 }
+            if (kind != 0) { spans.Add(0, line.Length, kind) }
+            return 0
+        }
+    }
+
+    // The language of a diff: colours only (the title of a document that shows changes ends with `.diff`).
+    class DiffLanguage : Spark.ILanguage {
+        construct() { }
+        public string Id { get { return "diff" } }
+        public UI.Code.ILexer Lexer() { return new DiffLexer() }
+        public undefined Opened(Spark.IDocument doc, string text) { }
+        public undefined Changed(Spark.IDocument doc, string text) { }
+        public undefined Closed(Spark.IDocument doc) { }
+        public undefined Complete(Spark.IDocument doc, defined int offset, lambda<List, int> reply) { reply(new List<UI.Code.CompletionItem>(), -1) }
+        public undefined Hover(Spark.IDocument doc, defined int offset, lambda<string> reply) { reply("") }
+        public undefined Signature(Spark.IDocument doc, defined int offset, lambda<string, List, int, string> reply) { reply("", new List<string>(), 0, "") }
+        public undefined Definition(Spark.IDocument doc, defined int offset, lambda<Spark.Location> reply) { reply(undefined) }
+        public undefined References(Spark.IDocument doc, defined int offset, lambda<List> reply) { reply(new List<Spark.Location>()) }
+        public undefined Folding(Spark.IDocument doc, lambda<any, any> reply) { reply(new int[0], new int[0]) }
+        public undefined Inactive(Spark.IDocument doc, lambda<any, any> reply) { reply(new int[0], new int[0]) }
+        public undefined Symbols(Spark.IDocument doc, lambda<List> reply) { reply(new List<Spark.Symbol>()) }
+    }
+
+    // A row of the tree of the Git panel (the Value of its node): a heading of a list ("section"), a changed file ("file"), a stash, or a line that says there are more.
+    // It holds copies of what git said (the answers of the client live only until the next one).
+    class GitNode {
+        public string Kind = ""
+        // "staged", "changes", "untracked", "stashes"
+        public string Section = ""
+        public string Path = ""
+        public string From = ""
+        public string Index = " "
+        public string Work = " "
+        public bool IsDirectory = false
+        // a stash: its name (`stash@{0}`)
+        public string Name = ""
+        public defined int Count = 0
+        construct(string kind = "", string section = "") {
+            this.Kind = kind
+            this.Section = section
+        }
+
+        // The key that tells a row again after the tree was made anew.
+        public string Key { get { return this.Kind + ":" + this.Section + ":" + this.Path + this.Name } }
+
+        // A new row with the same content (a tree node takes the value it is given: the lists of the panel keep their own).
+        public GitNode Duplicate() {
+            var n = new GitNode(this.Kind, this.Section)
+            n.Path = this.Path
+            n.From = this.From
+            n.Index = this.Index
+            n.Work = this.Work
+            n.IsDirectory = this.IsDirectory
+            n.Name = this.Name
+            n.Count = this.Count
+            return n
+        }
+
+        public Spark.Services.GitChange ToChange() {
+            var c = new Spark.Services.GitChange(this.Path, this.Index, this.Work)
+            c.From = this.From
+            c.IsDirectory = this.IsDirectory
+            return c
+        }
+    }
+
+    // A question of the Git panel that is answered with Yes or No (discarding changes, dropping a stash, committing everything).
+    class GitConfirmDialog : SparkDialog {
+        public string Purpose = ""
+        public string Payload = ""
+
+        construct(Workbench bench, string title, string text, string yes, string purpose, string payload) : base(bench, title, 520, 190) {
+            this.Purpose = purpose
+            this.Payload = payload
+            var l = this.AddLabel(text)
+            l.WordWrap = true
+            this.AddButton(yes, "yes")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            this.DefaultResult = "cancel"
+        }
+
+        public override undefined Closed(string result) {
+            this.Bench.GitWindow.Confirmed(this.Purpose, this.Payload, result == "yes")
+        }
+    }
+
+    // A line of text asked for by the Git panel (the message of a stash, the address of the server).
+    class GitInputDialog : SparkDialog {
+        public UI.TextBox Field
+        public UI.Label Problem
+        public string Purpose = ""
+        bool required = true
+
+        construct(Workbench bench, string title, string prompt, string value, string purpose, bool required) : base(bench, title, 520, 200) {
+            this.Purpose = purpose
+            this.required = required
+            var l = this.AddLabel(prompt)
+            l.WordWrap = true
+            this.Field = new UI.TextBox(value, 0, 0, -1, 28)
+            this.AddElement(this.Field)
+            this.Problem = this.AddLabel("", true)
+            this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+        }
+
+        public override bool Accept(string result) {
+            if (result != "ok" || !this.required) { return true }
+            var empty = this.Field.Text.Trim() == ""
+            this.Problem.Text = empty ? I18n.Text("spark", "git.input.empty") : ""
+            return !empty
+        }
+
+        public override undefined Closed(string result) {
+            if (result != "ok") { return }
+            this.Bench.GitWindow.Entered(this.Purpose, this.Field.Text.Trim())
+        }
+    }
+
+    // Git > Branches: the local branches and those of the servers, Switch (a server's branch: a local one that follows it), Delete (asks again at the button), and a
+    // box that makes a new branch at the commit you are on and switches to it. The list fills when git answers.
+    class GitBranchesDialog : SparkDialog {
+        public UI.ListBox List
+        public UI.TextBox NameBox
+        public UI.Label Problem
+        public UI.Label Info
+        public UI.Button SwitchButton
+        public UI.Button DeleteButton
+        // the branches as listed (copies: name, current, remote)
+        public List<string> Names
+        public List<bool> Remote
+        public List<bool> Current
+        string deleting = ""
+        public bool Changed = false
+
+        construct(Workbench bench) : base(bench, I18n.Text("spark", "git.branches.title"), 620, 520) {
+            this.Names = new List<string>()
+            this.Remote = new List<bool>()
+            this.Current = new List<bool>()
+            this.Info = this.AddLabel(I18n.Text("spark", "git.branches.info"), true)
+            this.Info.WordWrap = true
+            this.List = new UI.ListBox(0, 0, -1, 260)
+            this.List.OnSelect = func () on this => { this.Selected() }
+            this.List.OnActivate = func () on this => { this.Press("switch") }
+            this.AddElement(this.List)
+            this.AddLabel(I18n.Text("spark", "git.branches.new"))
+            this.NameBox = new UI.TextBox("", 0, 0, -1, 28)
+            this.NameBox.OnEnter = func () on this => { this.Press("create") }
+            this.AddElement(this.NameBox)
+            this.Problem = this.AddLabel("", true)
+            this.Problem.WordWrap = true
+            this.SwitchButton = this.AddButton(I18n.Text("spark", "git.branches.switch"), "switch")
+            this.AddButton(I18n.Text("spark", "git.branches.create"), "create")
+            this.DeleteButton = this.AddButton(I18n.Text("spark", "git.branches.delete"), "delete")
+            this.AddButton(I18n.Text("spark", "git.close"), "cancel")
+            this.DefaultResult = "cancel"
+            this.Selected()
+        }
+
+        // The rows (from the answer of git).
+        public undefined Fill(List<Spark.Services.GitBranch> branches) {
+            this.Names.Clear()
+            this.Remote.Clear()
+            this.Current.Clear()
+            var texts = new List()
+            foreach (b in branches) {
+                if (b.IsRemote) { continue }
+                this.Add(b, texts)
+            }
+            foreach (b in branches) {
+                if (!b.IsRemote) { continue }
+                this.Add(b, texts)
+            }
+            this.List.SetItems(texts)
+            for (var i = 0; i < this.Current.Count; i = i + 1) { if (this.Current[i]) { this.List.SelectedIndex = i } }
+            this.Selected()
+        }
+
+        undefined Add(Spark.Services.GitBranch b, List texts) {
+            this.Names.Add(b.Name)
+            this.Remote.Add(b.IsRemote)
+            this.Current.Add(b.IsCurrent)
+            var text = (b.IsCurrent ? "* " : "  ") + b.Name
+            if (b.IsRemote) { text = text + "   (" + I18n.Text("spark", "git.branches.server") + ")" }
+            if (b.Upstream != "") { text = text + "   -> " + b.Upstream }
+            if (b.Track != "") { text = text + "   [" + b.Track + "]" }
+            if (b.Subject != "") { text = text + "   " + b.Subject }
+            texts.Add(text)
+        }
+
+        // The name of the branch of the selected row ("" none).
+        public string SelectedName {
+            get {
+                var i = this.List.SelectedIndex
+                if (i < 0 || i >= this.Names.Count) { return "" }
+                return this.Names[i]
+            }
+        }
+
+        public bool SelectedIsCurrent {
+            get {
+                var i = this.List.SelectedIndex
+                return i >= 0 && i < this.Current.Count && this.Current[i]
+            }
+        }
+
+        public bool SelectedIsRemote {
+            get {
+                var i = this.List.SelectedIndex
+                return i >= 0 && i < this.Remote.Count && this.Remote[i]
+            }
+        }
+
+        public undefined Selected() {
+            this.deleting = ""
+            var has = this.SelectedName != ""
+            this.SwitchButton.Enabled = has && !this.SelectedIsCurrent
+            this.DeleteButton.Enabled = has && !this.SelectedIsCurrent && !this.SelectedIsRemote
+            this.DeleteButton.Text = I18n.Text("spark", "git.branches.delete")
+        }
+
+        public override bool Accept(string result) {
+            if (result == "switch") {
+                if (this.SelectedName != "" && !this.SelectedIsCurrent) {
+                    this.Changed = true
+                    this.Bench.GitWindow.SwitchTo(this.SelectedName, this.SelectedIsRemote)
+                }
+                return false
+            }
+            if (result == "create") {
+                var name = this.NameBox.Text.Trim()
+                var why = SparkApp.GitWindow.CheckBranchName(name)
+                this.Problem.Text = why
+                if (why == "") {
+                    this.Changed = true
+                    this.NameBox.Text = ""
+                    this.Bench.GitWindow.NewBranch(name)
+                }
+                return false
+            }
+            if (result == "delete") {
+                var name = this.SelectedName
+                if (name == "" || this.SelectedIsCurrent || this.SelectedIsRemote) { return false }
+                // (pressed twice: the first press only asks)
+                if (this.deleting != name) {
+                    this.deleting = name
+                    this.DeleteButton.Text = I18n.Format("spark", "git.branches.deleteSure", "name", name)
+                    return false
+                }
+                this.deleting = ""
+                this.DeleteButton.Text = I18n.Text("spark", "git.branches.delete")
+                this.Bench.GitWindow.DeleteBranch(name)
+                return false
+            }
+            return true
+        }
+
+        // What git answered to a switch, a new branch or a delete (the window says it in the status bar too): shown under the list.
+        public undefined Said(string text) { this.Problem.Text = text }
+    }
+
+    // Git > History (of the repository or of a file): the commits, newest first, and what the selected one changed (git show).
+    class GitHistoryDialog : SparkDialog {
+        public UI.ListBox List
+        public UI.TextArea Details
+        public UI.Label Info
+        // the commits as listed (copies of their ids)
+        public List<string> Ids
+        // "" the repository, else the file (of the repository: its path)
+        public string Path = ""
+        string shown = ""
+
+        construct(Workbench bench, string path) : base(bench, path == "" ? I18n.Text("spark", "git.history.title") : I18n.Format("spark", "git.history.titleFile", "file", path), 820, 640) {
+            this.Path = path
+            this.Ids = new List<string>()
+            this.Info = this.AddLabel(I18n.Text("spark", "git.history.loading"), true)
+            this.List = new UI.ListBox(0, 0, -1, 230)
+            this.List.OnSelect = func () on this => { this.Selected() }
+            this.AddElement(this.List)
+            this.Details = new UI.TextArea("", 0, 0, -1, 290)
+            this.Details.ReadOnly = true
+            this.AddElement(this.Details)
+            this.AddButton(I18n.Text("spark", "git.close"), "cancel")
+            this.DefaultResult = "cancel"
+        }
+
+        public undefined Fill(List<Spark.Services.GitCommit> log) {
+            this.Ids.Clear()
+            var texts = new List()
+            foreach (c in log) {
+                this.Ids.Add(c.Id)
+                texts.Add(c.Short + "   " + c.Date + "   " + c.Author + "   " + c.Subject + (c.Refs == "" ? "" : "   (" + c.Refs + ")"))
+            }
+            this.List.SetItems(texts)
+            this.Info.Text = log.Count == 0 ? I18n.Text("spark", "git.history.none") : I18n.Format("spark", "git.history.count", "count", "" + log.Count)
+            if (log.Count > 0) { this.List.SelectedIndex = 0 }
+            this.Selected()
+        }
+
+        public undefined Selected() {
+            var i = this.List.SelectedIndex
+            if (i < 0 || i >= this.Ids.Count) { return }
+            if (this.Ids[i] == this.shown) { return }
+            this.shown = this.Ids[i]
+            this.Bench.GitWindow.AskShow(this.shown)
+        }
+
+        // The text of a commit (git show).
+        public undefined ShowText(string id, string text) {
+            if (id != this.shown) { return }
+            this.Details.Text = text
+        }
+    }
+
+    // The Git panel (docs/tools/git.md): the branch and how far it is from the server's, the changes of the working tree in three lists - staged, changes, untracked - and the
+    // stashes, the message of a commit, and the commands of Git. The state is read with the git of the system (Spark.Services.GitCli, one command at a time, pumped by the
+    // window): when the repository is found, after every command of the panel, when a document is saved, when the panel is shown and now and then while it is open.
+    class GitWindow {
+        Workbench bench
+        public UI.DockPanel Page
+        public UI.Label BranchLabel
+        public UI.Label Notice
+        public UI.Label Empty
+        public UI.Button InitButton
+        public UI.Label MessageLabel
+        public UI.TextArea Message
+        public UI.DockPanel CommitRow
+        public UI.Button CommitButton
+        public UI.Button CommitPushButton
+        public UI.TreeView Tree
+        public Spark.Toolbar Tools
+        public UI.Docking.ToolStrip Strip
+        public defined int ToolsShown = -1
+
+        // what was read: the repository (its root; "" none), the branch, the distance to the server's, the unfinished operation
+        public string Root = ""
+        public bool HasRepo = false
+        public string BranchText = ""
+        public defined int Ahead = 0
+        public defined int Behind = 0
+        public bool HasUpstream = false
+        public bool Unborn = false
+        public bool Merging = false
+        public string Operation = ""
+        public defined int StagedCount = 0
+        public defined int ChangedCount = 0
+        public defined int UntrackedCount = 0
+        public defined int StashCount = 0
+        // how often the status was read (the tests)
+        public defined int Reads = 0
+        // the last message of the panel (the notice) and whether it is an error
+        public string NoticeText = ""
+        // what the panel did last: the kind and the error of the last answer of a command ("" none)
+        public string LastKind = ""
+        public string LastError = ""
+        // the copies of the changes and the stashes (the tree is made from them)
+        List<GitNode> files
+        List<GitNode> stashes
+        // the sections the user closed
+        List<string> collapsed
+        // the keys of the selected rows (kept over a refresh)
+        List<string> keep
+        // what waits for an answer: a push after the commit, the changes to discard, the dialogs that wait for a list
+        bool pushAfter = false
+        List<GitNode> pending
+        public GitBranchesDialog BranchesOpen
+        public GitHistoryDialog HistoryOpen
+        string probed = ""
+        bool dirty = false
+        defined int idle = 0
+        defined int ticks = 0
+        // the panel shows what Tools says: the version of the strip
+        bool built = false
+
+        construct(Workbench bench) {
+            this.bench = bench
+            this.files = new List<GitNode>(Owns.Values)
+            this.stashes = new List<GitNode>(Owns.Values)
+            this.pending = new List<GitNode>(Owns.Values)
+            this.collapsed = new List<string>()
+            this.keep = new List<string>()
+        }
+
+        Spark.Services.GitCli Git { get { return this.bench.Services.Git } }
+
+        static string T(string key) { return I18n.Text("spark", key) }
+
+        // ---- the page ----
+
+        public undefined Make(UI.DockPanel page) {
+            this.Page = page
+            this.BranchLabel = new UI.Label("")
+            this.BranchLabel.Dock = UI.Dock.Top
+            this.BranchLabel.Margin = new UI.Thickness(8, 4, 8, 2)
+            page.Add(this.BranchLabel)
+            this.Notice = new UI.Label("")
+            this.Notice.Dock = UI.Dock.Top
+            this.Notice.Margin = new UI.Thickness(8, 0, 8, 2)
+            this.Notice.WordWrap = true
+            this.Notice.Visible = false
+            page.Add(this.Notice)
+            this.MessageLabel = new UI.Label(SparkApp.GitWindow.T("git.message"))
+            this.MessageLabel.Dock = UI.Dock.Top
+            this.MessageLabel.Margin = new UI.Thickness(8, 2, 8, 0)
+            this.MessageLabel.Foreground = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            page.Add(this.MessageLabel)
+            this.Message = new UI.TextArea("", 0, 0, -1, 62)
+            this.Message.Dock = UI.Dock.Top
+            this.Message.Margin = new UI.Thickness(6, 2, 6, 2)
+            this.Message.WordWrap = true
+            page.Add(this.Message)
+            this.CommitRow = new UI.DockPanel(0, 0, -1, 32)
+            this.CommitRow.Dock = UI.Dock.Top
+            this.CommitRow.Margin = new UI.Thickness(6, 2, 6, 4)
+            this.CommitPushButton = new UI.Button(SparkApp.GitWindow.T("git.commitPush"), 0, 0, 120, 28)
+            this.CommitPushButton.Dock = UI.Dock.Right
+            this.CommitPushButton.Margin = new UI.Thickness(6, 0, 0, 0)
+            this.CommitPushButton.ToolTip = SparkApp.GitWindow.T("git.commitPush.tip")
+            this.CommitPushButton.OnClick = func () on this => { this.Commit(true) }
+            this.CommitRow.Add(this.CommitPushButton)
+            this.CommitButton = new UI.Button(SparkApp.GitWindow.T("git.commit"), 0, 0, 100, 28)
+            this.CommitButton.ToolTip = SparkApp.GitWindow.T("git.commit.tip")
+            this.CommitButton.OnClick = func () on this => { this.Commit(false) }
+            this.CommitRow.Add(this.CommitButton)
+            page.Add(this.CommitRow)
+            this.Empty = new UI.Label("")
+            this.Empty.Dock = UI.Dock.Top
+            this.Empty.Margin = new UI.Thickness(10, 8, 10, 4)
+            this.Empty.WordWrap = true
+            this.Empty.Foreground = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            page.Add(this.Empty)
+            this.InitButton = new UI.Button(SparkApp.GitWindow.T("git.init.button"), 0, 0, 180, 28)
+            this.InitButton.Dock = UI.Dock.Top
+            this.InitButton.HorizontalAlign = UI.HAlign.Start
+            this.InitButton.Margin = new UI.Thickness(10, 2, 10, 4)
+            this.InitButton.OnClick = func () on this => { this.Init() }
+            page.Add(this.InitButton)
+            this.Tree = new UI.TreeView(0, 0, -1, -1)
+            this.Tree.SelectionMode = UI.SelectionMode.Multiple
+            this.Tree.OnActivate = func () on this => { this.Activated() }
+            this.Tree.OnSelect = func () on this => { this.SyncTools() }
+            this.Tree.OnContextMenu = func (UI.TreeNode node, UI.MenuItem holder) on this => { this.MenuFor(node, holder) }
+            page.Add(this.Tree)
+            this.Tools = this.MakeTools()
+            this.built = true
+            this.Show()
+        }
+
+        Spark.Toolbar MakeTools() {
+            var bar = new Spark.Toolbar()
+            bar.AddCommand("git.fetch", SparkApp.GitWindow.T("git.fetch"), "Download", SparkApp.GitWindow.T("git.fetch.tip"), func () on this => { this.Fetch() })
+            bar.AddCommand("git.pull", SparkApp.GitWindow.T("git.pull"), "Down", SparkApp.GitWindow.T("git.pull.tip"), func () on this => { this.Pull() })
+            bar.AddCommand("git.push", SparkApp.GitWindow.T("git.push"), "Up", SparkApp.GitWindow.T("git.push.tip"), func () on this => { this.Push() })
+            bar.AddCommand("git.refresh", SparkApp.GitWindow.T("git.refresh"), "Refresh", SparkApp.GitWindow.T("git.refresh.tip"), func () on this => { this.RefreshNow() })
+            bar.AddSeparator()
+            bar.AddCommand("git.stage", SparkApp.GitWindow.T("git.stage"), "Add", SparkApp.GitWindow.T("git.stage.tip"), func () on this => { this.StageSelected() })
+            bar.AddCommand("git.unstage", SparkApp.GitWindow.T("git.unstage"), "Back", SparkApp.GitWindow.T("git.unstage.tip"), func () on this => { this.UnstageSelected() })
+            bar.AddCommand("git.discard", SparkApp.GitWindow.T("git.discard"), "Delete", SparkApp.GitWindow.T("git.discard.tip"), func () on this => { this.DiscardSelected() })
+            bar.AddSeparator()
+            bar.AddCommand("git.branches", SparkApp.GitWindow.T("git.branches"), "Git", SparkApp.GitWindow.T("git.branches.tip"), func () on this => { this.Branches() })
+            bar.AddCommand("git.stash", SparkApp.GitWindow.T("git.stash"), "Package", SparkApp.GitWindow.T("git.stash.tip"), func () on this => { this.StashAsk() })
+            bar.AddCommand("git.history", SparkApp.GitWindow.T("git.history"), "Summary", SparkApp.GitWindow.T("git.history.tip"), func () on this => { this.History("") })
+            foreach (t in bar.Items) { t.ShowText = false }
+            return bar
+        }
+
+        // The tools that fit the state: no repository, nothing to commit, the selection.
+        public undefined SyncTools() {
+            if (!this.built) { return }
+            var busy = this.Git.IsBusy
+            var bar = this.Tools
+            var has = this.HasRepo
+            foreach (id in ["git.fetch", "git.pull", "git.refresh", "git.branches", "git.history"]) { bar.SetEnabled(id, has && !busy) }
+            bar.SetEnabled("git.push", has && !busy && !this.Unborn)
+            bar.SetEnabled("git.stash", has && !busy && !this.Unborn && (this.ChangedCount + this.StagedCount + this.UntrackedCount) > 0)
+            var sel = this.SelectedFiles()
+            var staged = false
+            var unstaged = false
+            foreach (n in sel) {
+                if (n.Section == "staged") { staged = true } else { unstaged = true }
+            }
+            bar.SetEnabled("git.stage", has && !busy && unstaged)
+            bar.SetEnabled("git.unstage", has && !busy && staged)
+            bar.SetEnabled("git.discard", has && !busy && unstaged)
+            bar.Changed()
+            this.CommitButton.Enabled = has && !busy && (this.StagedCount + this.ChangedCount + this.UntrackedCount > 0 || this.Merging)
+            this.CommitPushButton.Enabled = this.CommitButton.Enabled
+        }
+
+        // Shows what is known: the tree and the line of the branch, or why there is no repository.
+        public undefined Show() {
+            if (!this.built) { return }
+            var has = this.HasRepo
+            this.Tree.Visible = has
+            this.MessageLabel.Visible = has
+            this.Message.Visible = has
+            this.CommitRow.Visible = has
+            this.BranchLabel.Visible = has
+            this.Empty.Visible = !has
+            var seed = this.Probe()
+            this.InitButton.Visible = !has && seed != ""
+            this.Empty.Text = seed == "" ? SparkApp.GitWindow.T("git.empty.open") : SparkApp.GitWindow.T("git.empty.none")
+            if (has) { this.BranchLabel.Text = this.BranchLine() }
+            this.SyncTools()
+            this.Page.Invalidate()
+        }
+
+        // "main  -  2 to push, 1 to pull" (a branch without a server branch: "no server branch yet")
+        public string BranchLine() {
+            var text = this.BranchText
+            var d = ""
+            if (this.Merging) { d = I18n.Format("spark", "git.operation", "operation", this.Operation) }
+            else if (!this.HasUpstream) { d = SparkApp.GitWindow.T("git.noUpstream") }
+            else if (this.Ahead == 0 && this.Behind == 0) { d = SparkApp.GitWindow.T("git.upToDate") }
+            else {
+                var parts = new List<string>()
+                if (this.Ahead > 0) { parts.Add(I18n.Format("spark", "git.ahead", "n", "" + this.Ahead)) }
+                if (this.Behind > 0) { parts.Add(I18n.Format("spark", "git.behind", "n", "" + this.Behind)) }
+                d = ", ".Join(parts)
+            }
+            return text + "   -   " + d
+        }
+
+        // ---- where the repository is ----
+
+        // The path that says which repository is meant: the open solution or project, else the file of the active document ("": none).
+        public string Probe() {
+            if (this.bench.Explorer.IsOpen) { return this.bench.Explorer.Workspace }
+            var a = this.bench.Active
+            if (a != undefined && a.Doc.Path != "") { return a.Doc.Path }
+            return ""
+        }
+
+        // Looks for the repository of the probe path when it is another one (or none was found yet and `force`).
+        public undefined Follow(bool force = false) {
+            var seed = this.Probe()
+            if (seed == "") {
+                if (this.HasRepo || this.probed != "") {
+                    this.probed = ""
+                    this.Forget()
+                }
+                return
+            }
+            if (!force && seed == this.probed) { return }
+            this.probed = seed
+            this.Git.Open(seed)
+        }
+
+        undefined Forget() {
+            this.HasRepo = false
+            this.Root = ""
+            this.files.Clear()
+            this.stashes.Clear()
+            this.Tree.Clear()
+            this.StagedCount = 0
+            this.ChangedCount = 0
+            this.UntrackedCount = 0
+            this.StashCount = 0
+            this.Show()
+        }
+
+        // The panel was opened (View > Git, Git > Show Git Panel): the repository is looked for again and the state read.
+        public undefined Reveal() {
+            this.Follow(true)
+            this.dirty = false
+            this.idle = 0
+        }
+
+        // Something changed on disk that git may see (a file was saved): the state is read soon (once, not for every save of a burst).
+        public undefined Touch() {
+            if (!this.HasRepo) { return }
+            this.dirty = true
+            this.idle = 0
+        }
+
+        public bool IsShown { get { return !this.bench.panelGit.IsHidden } }
+
+        // From the cycle of the window: the repository follows the open project, a change is read after a short rest, an open panel is read now and then.
+        public undefined Poll() {
+            if (!this.built) { return }
+            this.ticks = this.ticks + 1
+            if (this.ticks % 20 == 0) { this.Follow() }
+            if (!this.HasRepo || this.Git.IsBusy) { return }
+            this.idle = this.idle + 1
+            if (this.dirty && this.idle >= 8) {
+                this.RefreshNow()
+                return
+            }
+            if (this.IsShown && this.idle >= 900) { this.RefreshNow() }
+        }
+
+        // Reads the state of the working tree now.
+        public undefined RefreshNow() {
+            this.dirty = false
+            this.idle = 0
+            if (!this.HasRepo) {
+                this.Follow(true)
+                return
+            }
+            this.Git.Refresh()
+            this.Git.Stashes()
+        }
+
+        // ---- what git answered ----
+
+        public undefined Result(Spark.Services.GitResult r) {
+            var k = r.Kind
+            if (k == "open") {
+                if (r.Root == "") {
+                    this.Forget()
+                    if (!r.Ok) { this.Say(this.Describe(r), true) }
+                } else {
+                    this.Root = r.Root
+                }
+                return
+            }
+            if (k == "status") {
+                if (r.Ok) { this.ReadStatus(r.Status) } else { this.Say(this.Describe(r), true) }
+                return
+            }
+            if (k == "stashes") {
+                if (r.Ok) { this.ReadStashes(r.Stashes) }
+                return
+            }
+            if (k == "branches") {
+                var b = this.BranchesOpen
+                if (b != undefined && !b.IsClosed && r.Ok) { b.Fill(r.Branches) }
+                return
+            }
+            if (k == "log") {
+                var h = this.HistoryOpen
+                if (h != undefined && !h.IsClosed) {
+                    if (r.Ok) { h.Fill(r.Log) } else { h.Info.Text = this.Describe(r) }
+                }
+                return
+            }
+            if (k == "show") {
+                var h = this.HistoryOpen
+                if (h != undefined && !h.IsClosed) { h.ShowText(r.Tag, r.Ok ? r.Text : this.Describe(r)) }
+                return
+            }
+            if (k == "diff") {
+                if (!r.Ok) {
+                    this.Say(this.Describe(r), true)
+                    return
+                }
+                this.ShowDiff(r.Tag, r.Text)
+                return
+            }
+            this.Done(r)
+        }
+
+        // The answer of a command that changes something: said in the status bar and the notice, then the state is read again.
+        undefined Done(Spark.Services.GitResult r) {
+            this.LastKind = r.Kind
+            this.LastError = r.Error
+            var dlg = this.BranchesOpen
+            if (!r.Ok) {
+                var why = this.Describe(r)
+                this.Say(why, true)
+                this.bench.Output("git " + r.Kind + ": " + (r.Detail == "" ? r.Error : r.Detail))
+                this.pushAfter = false
+                if (dlg != undefined && !dlg.IsClosed) { dlg.Said(why) }
+                if (r.Kind != "commit" && r.Kind != "push" || r.ErrorKind == "conflict") { this.RefreshNow() }
+                else { this.SyncTools() }
+                return
+            }
+            var kind = r.Kind
+            var text = I18n.Format("spark", "git.done." + kind, "name", r.Tag)
+            if (kind == "commit") {
+                this.Message.Text = ""
+                var first = r.Text.Split("\n")[0].Trim()
+                if (first != "") { text = text + " " + first }
+            }
+            this.Say(text, false)
+            if (dlg != undefined && !dlg.IsClosed) {
+                dlg.Said("")
+                this.Git.Branches()
+            }
+            // (files may have come, gone or changed: the explorer reads the project again)
+            if (kind == "switch" || kind == "pull" || kind == "discard" || kind == "stashApply" || kind == "stashPop" || kind == "stash" || kind == "branch") { this.bench.Explorer.Refresh() }
+            if (kind == "init") {
+                this.Follow(true)
+                return
+            }
+            if (kind == "server") { this.Say(I18n.Format("spark", "git.done.server", "name", r.Tag), false) }
+            this.RefreshNow()
+            if (kind == "commit" && this.pushAfter) {
+                this.pushAfter = false
+                this.Git.Push()
+                this.SyncTools()
+            }
+        }
+
+        // The sentence for a failure: what to do about it, in the language of spark, with the words of git.
+        public string Describe(Spark.Services.GitResult r) {
+            var kind = r.ErrorKind
+            var key = "git.err." + kind
+            var known = kind == "credentials" || kind == "identity" || kind == "conflict" || kind == "dirty" || kind == "nothing" || kind == "noremote" || kind == "noupstream" || kind == "rejected" || kind == "nogit" || kind == "notrepo" || kind == "nocommits"
+            if (!known) { return I18n.Format("spark", "git.err.other", "reason", r.Error) }
+            return I18n.Format("spark", key, "reason", r.Error)
+        }
+
+        // The notice at the top of the panel and the status bar.
+        public undefined Say(string text, bool error) {
+            this.NoticeText = text
+            this.Notice.Text = text
+            this.Notice.Visible = text != ""
+            this.Notice.Foreground = new SolidBrush(UI.Theme.FromRgb(error ? 0xE86A6A : 0xA094A8))
+            if (text != "") { this.bench.Status(text) }
+            this.Page.Invalidate()
+        }
+
+        undefined ReadStatus(Spark.Services.GitStatus s) {
+            this.Reads = this.Reads + 1
+            this.HasRepo = true
+            this.Root = s.Root
+            this.BranchText = s.BranchText
+            this.Ahead = s.Ahead
+            this.Behind = s.Behind
+            this.HasUpstream = s.HasUpstream
+            this.Unborn = s.Unborn
+            this.Merging = s.Merging
+            this.Operation = s.Operation
+            this.files.Clear()
+            this.StagedCount = 0
+            this.ChangedCount = 0
+            this.UntrackedCount = 0
+            foreach (c in s.Changes) {
+                if (c.IsStaged) {
+                    this.files.Add(SparkApp.GitWindow.Node(c, "staged"))
+                    this.StagedCount = this.StagedCount + 1
+                }
+                if (c.IsChanged) {
+                    this.files.Add(SparkApp.GitWindow.Node(c, "changes"))
+                    this.ChangedCount = this.ChangedCount + 1
+                }
+                if (c.IsUntracked) {
+                    this.files.Add(SparkApp.GitWindow.Node(c, "untracked"))
+                    this.UntrackedCount = this.UntrackedCount + 1
+                }
+            }
+            this.Rebuild()
+            this.Show()
+        }
+
+        static GitNode Node(Spark.Services.GitChange c, string section) {
+            var n = new GitNode("file", section)
+            n.Path = c.Path
+            n.From = c.From
+            n.Index = c.Index
+            n.Work = c.Work
+            n.IsDirectory = c.IsDirectory
+            return n
+        }
+
+        undefined ReadStashes(List<Spark.Services.GitStash> list) {
+            this.stashes.Clear()
+            foreach (s in list) {
+                var n = new GitNode("stash", "stashes")
+                n.Name = s.Name
+                n.Path = s.Message
+                this.stashes.Add(n)
+            }
+            this.StashCount = this.stashes.Count
+            this.Rebuild()
+            this.SyncTools()
+        }
+
+        // ---- the tree ----
+
+        // The most rows of a list (the rest is one line that says how many more there are: a build that is not ignored yet can be tens of thousands of files).
+        public static defined int RowLimit() { return 2000 }
+
+        static Brush ColorOf(GitNode n) {
+            var c = n.Section == "staged" ? n.Index : n.Work
+            if (n.Section == "untracked") { c = "?" }
+            var rgb = 0xF0A040
+            if (c == "A" || c == "?" || c == "C") { rgb = 0x7FD97F }
+            else if (c == "D" || c == "U") { rgb = 0xE86A6A }
+            else if (c == "R") { rgb = 0xB78CF0 }
+            if (n.Section == "changes" && (n.Index == "U" || n.Work == "U" || (n.Index == "A" && n.Work == "A") || (n.Index == "D" && n.Work == "D"))) { rgb = 0xE86A6A }
+            return new SolidBrush(UI.Theme.FromRgb(rgb))
+        }
+
+        // The letter of a row: M changed, A added, D deleted, R renamed, U new, ! a conflict.
+        public static string LetterOf(GitNode n) {
+            var c = n.ToChange()
+            if (n.Section == "untracked") { return "U" }
+            return c.Letter(n.Section == "staged")
+        }
+
+        public static string TextOf(GitNode n) {
+            var name = n.Path
+            var slash = name.LastIndexOf("/")
+            var folder = slash < 0 ? "" : name.Substring(0, slash)
+            if (slash >= 0) { name = name.Substring(slash + 1) }
+            var text = SparkApp.GitWindow.LetterOf(n) + "  " + name + (n.IsDirectory ? "/" : "")
+            if (n.From != "") { text = text + "  <- " + n.From }
+            if (folder != "") { text = text + "   " + folder }
+            return text
+        }
+
+        public static string SectionTitle(string section, defined int count) {
+            return I18n.Format("spark", "git.section." + section, "count", "" + count)
+        }
+
+        undefined AddSection(string section, List<GitNode> source) {
+            var count = 0
+            foreach (n in source) { if (n.Section == section) { count = count + 1 } }
+            if (count == 0) { return }
+            var node = new UI.TreeNode(SparkApp.GitWindow.SectionTitle(section, count), new GitNode("section", section))
+            node.Bold = true
+            node.Expanded = !this.collapsed.Contains(section)
+            var shown = 0
+            foreach (n in source) {
+                if (n.Section != section) { continue }
+                if (shown >= SparkApp.GitWindow.RowLimit()) {
+                    var more = new UI.TreeNode(I18n.Format("spark", "git.more", "count", "" + (count - shown)), new GitNode("more", section))
+                    more.Faded = true
+                    node.Add(more)
+                    break
+                }
+                var row = new UI.TreeNode(section == "stashes" ? n.Name + "  " + n.Path : SparkApp.GitWindow.TextOf(n), n.Duplicate())
+                if (section != "stashes") { row.Color = SparkApp.GitWindow.ColorOf(n) }
+                node.Add(row)
+                shown = shown + 1
+            }
+            this.Tree.AddNode(node)
+        }
+
+        // The tree anew from the copies; the open lists and the selected rows stay.
+        undefined Rebuild() {
+            this.RememberView()
+            this.Tree.Clear()
+            var all = new List<GitNode>()
+            foreach (n in this.files) { all.Add(n) }
+            foreach (n in this.stashes) { all.Add(n) }
+            this.AddSection("staged", all)
+            this.AddSection("changes", all)
+            this.AddSection("untracked", all)
+            this.AddSection("stashes", all)
+            this.RestoreSelection()
+            this.Tree.Invalidate()
+        }
+
+        // The sections the user closed and the rows that were selected (before the tree is made anew).
+        undefined RememberView() {
+            this.keep.Clear()
+            foreach (top in this.Tree.Nodes) {
+                var v = top.Value
+                if (v is of GitNode) {
+                    GitNode g = v
+                    if (!top.Expanded) { if (!this.collapsed.Contains(g.Section)) { this.collapsed.Add(g.Section) } }
+                    else { this.collapsed.Remove(g.Section) }
+                }
+            }
+            foreach (n in this.Tree.SelectedNodes) {
+                var v = n.Value
+                if (v is of GitNode) {
+                    GitNode g = v
+                    this.keep.Add(g.Key)
+                }
+            }
+        }
+
+        undefined RestoreSelection() {
+            if (this.keep.Count == 0) { return }
+            var first = true
+            foreach (top in this.Tree.Nodes) {
+                foreach (n in top.Children) {
+                    var v = n.Value
+                    if (v is of GitNode) {
+                        GitNode g = v
+                        if (this.keep.Contains(g.Key)) {
+                            if (first) { this.Tree.SelectNode(n) }
+                            first = false
+                        }
+                    }
+                }
+            }
+        }
+
+        // The files of the selected rows (a heading takes all the rows of its list), without a repeated one.
+        public List<GitNode> SelectedFiles() {
+            var list = new List<GitNode>()
+            if (this.Tree == undefined) { return list }
+            foreach (n in this.Tree.SelectedNodes) {
+                var v = n.Value
+                if (!(v is of GitNode)) { continue }
+                GitNode g = v
+                if (g.Kind == "file") {
+                    if (!list.Contains(g)) { list.Add(g) }
+                } else if (g.Kind == "section" && g.Section != "stashes") {
+                    foreach (c in n.Children) {
+                        var cv = c.Value
+                        if (cv is of GitNode) {
+                            GitNode f = cv
+                            if (f.Kind == "file" && !list.Contains(f)) { list.Add(f) }
+                        }
+                    }
+                }
+            }
+            return list
+        }
+
+        // The stash of the selected row (undefined: none).
+        public GitNode SelectedStash() {
+            foreach (n in this.Tree.SelectedNodes) {
+                var v = n.Value
+                if (v is of GitNode) {
+                    GitNode g = v
+                    if (g.Kind == "stash") { return g }
+                }
+            }
+            return undefined
+        }
+
+        // A double click or Enter: the changes of the file (a stash: applied is in the menu).
+        public undefined Activated() {
+            var sel = this.SelectedFiles()
+            if (sel.Count == 0) { return }
+            this.ShowChangesOf(sel[0])
+        }
+
+        // The context menu of a row.
+        public undefined MenuFor(UI.TreeNode node, UI.MenuItem holder) {
+            if (node == undefined || !this.HasRepo) { return }
+            var v = node.Value
+            if (!(v is of GitNode)) { return }
+            GitNode g = v
+            if (g.Kind == "stash") {
+                holder.Add(new UI.MenuItem(SparkApp.GitWindow.T("git.stash.apply"), func () on this => { this.StashApplySelected(false) }))
+                holder.Add(new UI.MenuItem(SparkApp.GitWindow.T("git.stash.pop"), func () on this => { this.StashApplySelected(true) }))
+                holder.Add(new UI.MenuItem(SparkApp.GitWindow.T("git.stash.drop"), func () on this => { this.StashDropSelected() }))
+                return
+            }
+            if (g.Kind != "file" && g.Kind != "section") { return }
+            var staged = g.Section == "staged"
+            if (g.Kind == "file") {
+                if (!g.IsDirectory && g.Work != "D" && g.Index != "D") { holder.Add(new UI.MenuItem(SparkApp.GitWindow.T("git.menu.open"), func () on this => { this.OpenSelected() })) }
+                holder.Add(new UI.MenuItem(SparkApp.GitWindow.T("git.menu.changes"), func () on this => { this.Activated() }))
+            }
+            if (staged) { holder.Add(new UI.MenuItem(SparkApp.GitWindow.T("git.unstage.menu"), func () on this => { this.UnstageSelected() })) }
+            else {
+                holder.Add(new UI.MenuItem(SparkApp.GitWindow.T("git.stage.menu"), func () on this => { this.StageSelected() }))
+                holder.Add(new UI.MenuItem(g.Section == "untracked" ? SparkApp.GitWindow.T("git.delete.menu") : SparkApp.GitWindow.T("git.discard.menu"), func () on this => { this.DiscardSelected() }))
+            }
+            if (g.Section == "untracked" && g.Kind == "file") {
+                holder.Add(UI.MenuItem.Separator())
+                holder.Add(new UI.MenuItem(SparkApp.GitWindow.T("git.menu.ignore"), func () on this => { this.IgnoreSelected() }))
+            }
+        }
+
+        // ---- commands ----
+
+        // true when there is a repository; else the status bar says what to do.
+        public bool Need() {
+            if (this.HasRepo) { return true }
+            this.Say(SparkApp.GitWindow.T(this.Probe() == "" ? "git.empty.open" : "git.noRepo"), true)
+            return false
+        }
+
+        // Saves the open documents that changed (git sees the files, not the editors).
+        undefined SaveAll() {
+            foreach (d in this.bench.Open) {
+                if (d.Doc.IsDirty && d.Doc.Path != "") { this.bench.SaveDocument(d, false) }
+            }
+        }
+
+        public undefined Fetch() {
+            if (!this.Need() || this.Git.IsBusy) { return }
+            this.Say(SparkApp.GitWindow.T("git.running.fetch"), false)
+            this.Git.Fetch()
+            this.SyncTools()
+        }
+
+        public undefined Pull() {
+            if (!this.Need() || this.Git.IsBusy) { return }
+            this.SaveAll()
+            this.Say(SparkApp.GitWindow.T("git.running.pull"), false)
+            this.Git.Pull()
+            this.SyncTools()
+        }
+
+        public undefined Push() {
+            if (!this.Need() || this.Git.IsBusy) { return }
+            this.Say(SparkApp.GitWindow.T("git.running.push"), false)
+            this.Git.Push()
+            this.SyncTools()
+        }
+
+        public undefined Init() {
+            if (this.Git.IsBusy) { return }
+            var seed = this.Probe()
+            if (seed == "") {
+                this.Say(SparkApp.GitWindow.T("git.empty.open"), true)
+                return
+            }
+            var folder = IO.File.Exists(seed) ? IO.Path.GetDirectoryName(seed) : seed
+            this.bench.ShowDialog(new GitConfirmDialog(this.bench, SparkApp.GitWindow.T("git.init.title"), I18n.Format("spark", "git.init.ask", "folder", folder), SparkApp.GitWindow.T("git.init.create"), "init", folder))
+        }
+
+        // Git > Commit: the panel with the message in front; the commit itself is the button.
+        public undefined FocusCommit() {
+            if (!this.Need()) { return }
+            this.Reveal()
+            this.bench.UIRoot.SetFocus(this.Message)
+        }
+
+        // The commit: the message must not be empty; with nothing staged it asks whether all changes go in.
+        public undefined Commit(bool push) {
+            if (!this.Need() || this.Git.IsBusy) { return }
+            var message = this.Message.Text.Trim()
+            if (message == "") {
+                this.Say(SparkApp.GitWindow.T("git.noMessage"), true)
+                this.bench.UIRoot.SetFocus(this.Message)
+                return
+            }
+            if (this.StagedCount == 0 && !this.Merging) {
+                if (this.ChangedCount + this.UntrackedCount == 0) {
+                    this.Say(SparkApp.GitWindow.T("git.err.nothing"), true)
+                    return
+                }
+                this.bench.ShowDialog(new GitConfirmDialog(this.bench, SparkApp.GitWindow.T("git.commit.title"), SparkApp.GitWindow.T("git.commit.all"), SparkApp.GitWindow.T("git.commit.allYes"), "commitAll", push ? "push" : ""))
+                return
+            }
+            this.DoCommit(false, push)
+        }
+
+        undefined DoCommit(bool all, bool push) {
+            this.SaveAll()
+            this.pushAfter = push
+            this.Say(SparkApp.GitWindow.T("git.running.commit"), false)
+            this.Git.Commit(this.Message.Text.Trim(), all)
+            this.SyncTools()
+        }
+
+        // The paths of files for git (relative to the root).
+        List<string> PathsOf(List<GitNode> nodes) {
+            var list = new List<string>()
+            foreach (n in nodes) { if (!list.Contains(n.Path)) { list.Add(n.Path) } }
+            return list
+        }
+
+        public undefined StageSelected() {
+            if (!this.Need() || this.Git.IsBusy) { return }
+            var list = new List<GitNode>()
+            foreach (n in this.SelectedFiles()) { if (n.Section != "staged") { list.Add(n) } }
+            if (list.Count == 0) { return }
+            this.SaveAll()
+            this.Git.Stage(this.PathsOf(list))
+            this.SyncTools()
+        }
+
+        public undefined UnstageSelected() {
+            if (!this.Need() || this.Git.IsBusy) { return }
+            var list = new List<GitNode>()
+            foreach (n in this.SelectedFiles()) { if (n.Section == "staged") { list.Add(n) } }
+            if (list.Count == 0) { return }
+            this.Git.Unstage(this.PathsOf(list))
+            this.SyncTools()
+        }
+
+        // Throwing changes away asks first (it cannot be undone).
+        public undefined DiscardSelected() {
+            if (!this.Need() || this.Git.IsBusy) { return }
+            var list = new List<GitNode>()
+            foreach (n in this.SelectedFiles()) { if (n.Section != "staged") { list.Add(n) } }
+            if (list.Count == 0) { return }
+            this.pending.Clear()
+            foreach (n in list) {
+                var dup = new GitNode("file", n.Section)
+                dup.Path = n.Path
+                dup.From = n.From
+                dup.Index = n.Index
+                dup.Work = n.Work
+                dup.IsDirectory = n.IsDirectory
+                this.pending.Add(dup)
+            }
+            var names = new List<string>()
+            for (var i = 0; i < list.Count && i < 5; i = i + 1) { names.Add(list[i].Path) }
+            var shown = ", ".Join(names) + (list.Count > 5 ? ", ..." : "")
+            this.bench.ShowDialog(new GitConfirmDialog(this.bench, SparkApp.GitWindow.T("git.discard.title"), I18n.Format("spark", "git.discard.ask", "count", "" + list.Count, "names", shown), SparkApp.GitWindow.T("git.discard.yes"), "discard", ""))
+        }
+
+        public undefined OpenSelected() {
+            var sel = this.SelectedFiles()
+            if (sel.Count == 0 || sel[0].IsDirectory) { return }
+            this.bench.OpenPath(IO.Path.Combine(this.Root, sel[0].Path))
+        }
+
+        public undefined IgnoreSelected() {
+            if (!this.Need() || this.Git.IsBusy) { return }
+            var sel = this.SelectedFiles()
+            if (sel.Count == 0 || sel[0].Section != "untracked") { return }
+            var path = sel[0].Path
+            this.Git.Ignore(sel[0].IsDirectory ? path + "/" : path)
+            this.SyncTools()
+        }
+
+        // The changes of a file: its rows of a list say against what (staged: the index against the last commit, changes: the working tree against the index).
+        public undefined ShowChangesOf(GitNode n) {
+            if (!this.Need() || this.Git.IsBusy) { return }
+            if (n.IsDirectory) { return }
+            this.Git.Diff(n.Path, n.Section == "staged" ? "staged" : "worktree")
+        }
+
+        // Git > Show Changes of This File: the active document's file against the last commit.
+        public undefined FileChanges() {
+            var path = this.ActivePath()
+            if (path == "") {
+                this.Say(SparkApp.GitWindow.T("git.noFile"), true)
+                return
+            }
+            if (!this.Need() || this.Git.IsBusy) { return }
+            this.Git.Diff(Spark.Services.GitCli.Relative(this.Root, path), "head")
+        }
+
+        // Git > Discard Changes of This File...
+        public undefined FileDiscard() {
+            var path = this.ActivePath()
+            if (path == "") {
+                this.Say(SparkApp.GitWindow.T("git.noFile"), true)
+                return
+            }
+            if (!this.Need() || this.Git.IsBusy) { return }
+            var rel = Spark.Services.GitCli.Relative(this.Root, path)
+            GitNode found = undefined
+            foreach (n in this.files) { if (n.Path == rel && n.Section != "staged") { found = n } }
+            if (found == undefined) {
+                this.Say(I18n.Format("spark", "git.fileClean", "file", rel), false)
+                return
+            }
+            this.pending.Clear()
+            var dup = new GitNode("file", found.Section)
+            dup.Path = found.Path
+            dup.Index = found.Index
+            dup.Work = found.Work
+            this.pending.Add(dup)
+            this.bench.ShowDialog(new GitConfirmDialog(this.bench, SparkApp.GitWindow.T("git.discard.title"), I18n.Format("spark", "git.discard.ask", "count", "1", "names", rel), SparkApp.GitWindow.T("git.discard.yes"), "discard", ""))
+        }
+
+        // The file of the active document ("": none).
+        public string ActivePath() {
+            var a = this.bench.Active
+            if (a == undefined) { return "" }
+            return a.Doc.Path
+        }
+
+        // The changes of the document as a read-only document with colours (a diff; one that was shown is replaced).
+        public undefined ShowDiff(string path, string text) {
+            var name = path
+            var slash = name.LastIndexOf("/")
+            if (slash >= 0) { name = name.Substring(slash + 1) }
+            if (text.Trim() == "") {
+                this.Say(I18n.Format("spark", "git.noChanges", "file", path), false)
+                return
+            }
+            this.bench.ShowText(I18n.Format("spark", "git.diffTitle", "file", name) + ".diff", text)
+        }
+
+        public undefined Server() {
+            if (!this.Need() || this.Git.IsBusy) { return }
+            this.bench.ShowDialog(new GitInputDialog(this.bench, SparkApp.GitWindow.T("git.server.title"), SparkApp.GitWindow.T("git.server.prompt"), "", "server", true))
+        }
+
+        public undefined Branches() {
+            if (!this.Need()) { return }
+            var d = new GitBranchesDialog(this.bench)
+            this.BranchesOpen = d
+            this.bench.ShowDialog(d)
+            this.Git.Branches()
+        }
+
+        // `path`: "" the repository, else a file (an absolute path or one of the repository).
+        public undefined History(string path) {
+            if (!this.Need()) { return }
+            var rel = path == "" ? "" : Spark.Services.GitCli.Relative(this.Root, path)
+            var d = new GitHistoryDialog(this.bench, rel)
+            this.HistoryOpen = d
+            this.bench.ShowDialog(d)
+            this.Git.Log(rel, 300)
+        }
+
+        public undefined AskShow(string id) { this.Git.Show(id) }
+
+        public undefined StashAsk() {
+            if (!this.Need() || this.Git.IsBusy) { return }
+            this.bench.ShowDialog(new GitInputDialog(this.bench, SparkApp.GitWindow.T("git.stash.title"), SparkApp.GitWindow.T("git.stash.prompt"), "", "stash", false))
+        }
+
+        public undefined StashApplySelected(bool drop) {
+            var s = this.SelectedStash()
+            if (s == undefined || this.Git.IsBusy) { return }
+            this.Git.StashApply(s.Name, drop)
+            this.SyncTools()
+        }
+
+        public undefined StashDropSelected() {
+            var s = this.SelectedStash()
+            if (s == undefined || this.Git.IsBusy) { return }
+            this.bench.ShowDialog(new GitConfirmDialog(this.bench, SparkApp.GitWindow.T("git.stash.dropTitle"), I18n.Format("spark", "git.stash.dropAsk", "name", s.Name), SparkApp.GitWindow.T("git.stash.drop"), "dropStash", s.Name))
+        }
+
+        // From the dialog of the branches: a switch (a server's branch: to a local one that follows it - git makes it when there is none) and a new branch.
+        public undefined SwitchTo(string name, bool remote) {
+            if (this.Git.IsBusy) { return }
+            this.SaveAll()
+            var branch = name
+            if (remote) {
+                // origin/feature -> feature: `git checkout feature` makes the local branch that follows origin/feature
+                var slash = name.IndexOf("/")
+                if (slash >= 0) { branch = name.Substring(slash + 1) }
+            }
+            this.Git.Switch(branch)
+        }
+
+        public undefined NewBranch(string name) {
+            if (this.Git.IsBusy) { return }
+            this.Git.CreateBranch(name, true)
+        }
+
+        public undefined DeleteBranch(string name) {
+            if (this.Git.IsBusy) { return }
+            this.Git.DeleteBranch(name)
+        }
+
+        // "" when git can take `name` as a branch name, else why not (a name with a space or one of the characters git refuses).
+        public static string CheckBranchName(string name) {
+            if (name == "") { return SparkApp.GitWindow.T("git.branches.noName") }
+            if (name.StartsWith("-") || name.StartsWith("/") || name.EndsWith("/") || name.EndsWith(".") || name.EndsWith(".lock") || name.Contains("..") || name.Contains("//") || name.Contains("@{")) { return I18n.Format("spark", "git.branches.badName", "name", name) }
+            foreach (bad in [" ", "~", "^", ":", "?", "*", "[", "\\", "\t"]) {
+                if (name.Contains(bad)) { return I18n.Format("spark", "git.branches.badName", "name", name) }
+            }
+            return ""
+        }
+
+        // The answer of a ConfirmDialog of the panel.
+        public undefined Confirmed(string purpose, string payload, bool yes) {
+            if (!yes) {
+                this.pending.Clear()
+                return
+            }
+            if (purpose == "init") { this.Git.Init(payload) }
+            else if (purpose == "commitAll") { this.DoCommit(true, payload == "push") }
+            else if (purpose == "dropStash") { this.Git.StashDrop(payload) }
+            else if (purpose == "discard") {
+                var changes = new List<Spark.Services.GitChange>(Owns.Values)
+                foreach (n in this.pending) { changes.Add(n.ToChange()) }
+                this.pending.Clear()
+                this.SaveAll()
+                this.Git.Discard(changes)
+            }
+            this.SyncTools()
+        }
+
+        // The answer of an InputDialog of the panel.
+        public undefined Entered(string purpose, string text) {
+            if (purpose == "server") { this.Git.SetServer(text) }
+            else if (purpose == "stash") { this.Git.Stash(text) }
+            this.SyncTools()
+        }
+    }
+}

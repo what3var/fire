@@ -1,0 +1,973 @@
+#import "filesystem"
+#import "setup"
+
+// The git of spark (the Git panel and the Git menu): the repository is read and changed with the git program of the system - `git status`, `git add`,
+// `git commit`, `git diff`, `git switch`, `git fetch`, `git pull`, `git push`, `git stash`, `git log` - as jobs that nothing waits for (a Job each, pumped by
+// the window, one after the other). There is no libgit2 in fire: git runs with what it finds itself - a credential helper, an SSH agent, the identity of
+// `git config` - and never asks (GIT_TERMINAL_PROMPT=0, GCM_INTERACTIVE=never): a server that needs credentials git cannot find fails with the message of git
+// and ErrorKind "credentials". What the window needs is the interface IGit (operations that return at once, answers as GitResult to one handler), so
+// another backend (libgit2 as a native, a git of a remote machine) can take the place of GitCli without a change of the panel.
+namespace Spark.Services {
+    /// <summary>One changed file of `git status`: its path (relative to the root of the repository, with `/`), what the index and the working tree say about it
+    /// (the letters of `git status --short`: `M` changed, `A` added, `D` deleted, `R` renamed, `C` copied, `U` conflict, `?` untracked, ` ` nothing).</summary>
+    class GitChange {
+        public string Path = ""
+        /// The old name of a renamed file ("" otherwise).
+        public string From = ""
+        public string Index = " "
+        public string Work = " "
+        /// An untracked folder (git shows a new folder as one entry, `name/`); its Path has no `/` at the end.
+        public bool IsDirectory = false
+
+        construct(string path = "", string index = " ", string work = " ") {
+            this.Path = path
+            this.Index = index
+            this.Work = work
+        }
+
+        public bool IsUntracked { get { return this.Index == "?" } }
+        public bool IsConflict {
+            get {
+                if (this.Index == "U" || this.Work == "U") { return true }
+                return (this.Index == "A" && this.Work == "A") || (this.Index == "D" && this.Work == "D")
+            }
+        }
+        /// There is something in the index for the next commit.
+        public bool IsStaged { get { return !this.IsUntracked && !this.IsConflict && this.Index != " " && this.Index != "!" } }
+        /// The file differs from the index (or is a conflict - it is not solved until it is staged).
+        public bool IsChanged { get { return !this.IsUntracked && (this.IsConflict || (this.Work != " " && this.Work != "!")) } }
+
+        /// The letter the panel shows for a column: "M", "A", "D", "R", "U" (new, untracked), "!" (a conflict).
+        public string Letter(bool staged) {
+            if (this.IsConflict) { return "!" }
+            if (this.IsUntracked) { return "U" }
+            var c = staged ? this.Index : this.Work
+            if (c == "C") { return "A" }
+            if (c == "T") { return "M" }
+            return c
+        }
+
+        /// The folder of the path ("" at the top) and its name.
+        public string Folder {
+            get {
+                var i = this.Path.LastIndexOf("/")
+                return i < 0 ? "" : this.Path.Substring(0, i)
+            }
+        }
+        public string Name {
+            get {
+                var i = this.Path.LastIndexOf("/")
+                return i < 0 ? this.Path : this.Path.Substring(i + 1)
+            }
+        }
+    }
+
+    /// <summary>The state of a working tree: the branch, how far it is from the branch of the server, and the changes.</summary>
+    class GitStatus {
+        public string Root = ""
+        /// The branch ("" detached or no commit yet; Detached tells which), its server branch ("" none), the commit.
+        public string Branch = ""
+        public string Upstream = ""
+        public string Commit = ""
+        public bool Detached = false
+        /// No commit yet on this branch (a new repository).
+        public bool Unborn = false
+        public bool HasUpstream = false
+        public int Ahead = 0
+        public int Behind = 0
+        /// A merge, cherry-pick, revert or rebase that is not finished (conflicts), and what it is.
+        public bool Merging = false
+        public string Operation = ""
+        public List<GitChange> Changes
+
+        construct() { this.Changes = new List<GitChange>(Owns.Values) }
+
+        /// The name to show: the branch, `(detached at 1a2b3c4)`, or `(no commit yet)`.
+        public string BranchText {
+            get {
+                if (this.Detached) { return "(detached at " + (this.Commit.Length > 7 ? this.Commit.Substring(0, 7) : this.Commit) + ")" }
+                if (this.Branch == "") { return "(no commit yet)" }
+                return this.Branch
+            }
+        }
+
+        public List<GitChange> Staged() {
+            var list = new List<GitChange>()
+            foreach (c in this.Changes) { if (c.IsStaged) { list.Add(c) } }
+            return list
+        }
+        public List<GitChange> Unstaged() {
+            var list = new List<GitChange>()
+            foreach (c in this.Changes) { if (c.IsChanged) { list.Add(c) } }
+            return list
+        }
+        public List<GitChange> Untracked() {
+            var list = new List<GitChange>()
+            foreach (c in this.Changes) { if (c.IsUntracked) { list.Add(c) } }
+            return list
+        }
+
+        public GitChange Find(string path) {
+            foreach (c in this.Changes) { if (c.Path == path) { return c } }
+            return undefined
+        }
+
+        // ---- reading `git status --porcelain=v2 --branch` ----
+
+        /// A path as git writes it: quoted (`"a\tb"`) when it has odd characters (with core.quotepath=false only control characters, `"` and `\`).
+        public static string Unquote(string text) {
+            if (text.Length < 2 || !text.StartsWith("\"") || !text.EndsWith("\"")) { return text }
+            var body = text.Substring(1, text.Length - 2)
+            var out = new StringBuilder()
+            var i = 0
+            while (i < body.Length) {
+                var c = body.Substring(i, 1)
+                if (c != "\\" || i + 1 >= body.Length) {
+                    out.Append(c)
+                    i = i + 1
+                    continue
+                }
+                var n = body.Substring(i + 1, 1)
+                if (n == "t") { out.Append("\t"); i = i + 2 }
+                else if (n == "n") { out.Append("\n"); i = i + 2 }
+                else if (n == "r") { out.Append("\r"); i = i + 2 }
+                else if (n == "\\" || n == "\"") { out.Append(n); i = i + 2 }
+                else if (i + 3 < body.Length && n.CompareTo("0") >= 0 && n.CompareTo("3") <= 0) {
+                    var code = body.Substring(i + 1, 1).ToInt() * 64 + body.Substring(i + 2, 1).ToInt() * 8 + body.Substring(i + 3, 1).ToInt()
+                    out.Append(code.ToChar().ToString())
+                    i = i + 4
+                } else { out.Append(n); i = i + 2 }
+            }
+            return out.ToString()
+        }
+
+        // The rest of a line after `count` spaces (paths may hold spaces).
+        static string After(string line, int count) {
+            var at = 0
+            for (var i = 0; i < count; i = i + 1) {
+                at = line.IndexOf(" ", at)
+                if (at < 0) { return "" }
+                at = at + 1
+            }
+            return line.Substring(at)
+        }
+
+        static string Letter(string xy, int at) {
+            var c = xy.Substring(at, 1)
+            return c == "." ? " " : c
+        }
+
+        /// The status of the text `git status --porcelain=v2 --branch` wrote (`root`: the folder of the repository).
+        public static GitStatus Parse(string text, string root) {
+            var s = new GitStatus()
+            s.Root = root
+            foreach (raw in text.Split("\n")) {
+                var line = raw
+                if (line.EndsWith("\r")) { line = line.Substring(0, line.Length - 1) }
+                if (line == "") { continue }
+                if (line.StartsWith("# branch.oid ")) {
+                    var oid = line.Substring(13)
+                    if (oid == "(initial)") { s.Unborn = true } else { s.Commit = oid }
+                } else if (line.StartsWith("# branch.head ")) {
+                    var head = line.Substring(14)
+                    if (head == "(detached)") { s.Detached = true } else { s.Branch = head }
+                } else if (line.StartsWith("# branch.upstream ")) {
+                    s.Upstream = line.Substring(18)
+                    s.HasUpstream = true
+                } else if (line.StartsWith("# branch.ab ")) {
+                    var parts = line.Substring(12).Split(" ")
+                    if (parts.Length >= 2) {
+                        s.Ahead = parts[0].Replace("+", "").ToInt()
+                        s.Behind = parts[1].Replace("-", "").ToInt()
+                    }
+                } else if (line.StartsWith("1 ")) {
+                    // 1 XY sub mH mI mW hH hI path
+                    var c = new GitChange(GitStatus.Unquote(GitStatus.After(line, 8)), GitStatus.Letter(line.Substring(2, 2), 0), GitStatus.Letter(line.Substring(2, 2), 1))
+                    s.Changes.Add(c)
+                } else if (line.StartsWith("2 ")) {
+                    // 2 XY sub mH mI mW hH hI Xscore path<TAB>origPath
+                    var rest = GitStatus.After(line, 9)
+                    var tab = rest.IndexOf("\t")
+                    var c = new GitChange(GitStatus.Unquote(tab < 0 ? rest : rest.Substring(0, tab)), GitStatus.Letter(line.Substring(2, 2), 0), GitStatus.Letter(line.Substring(2, 2), 1))
+                    if (tab >= 0) { c.From = GitStatus.Unquote(rest.Substring(tab + 1)) }
+                    s.Changes.Add(c)
+                } else if (line.StartsWith("u ")) {
+                    // u XY sub m1 m2 m3 mW h1 h2 h3 path
+                    var c = new GitChange(GitStatus.Unquote(GitStatus.After(line, 10)), line.Substring(2, 1), line.Substring(3, 1))
+                    s.Changes.Add(c)
+                } else if (line.StartsWith("? ")) {
+                    var path = GitStatus.Unquote(line.Substring(2))
+                    var c = new GitChange(path, "?", "?")
+                    if (path.EndsWith("/")) {
+                        c.Path = path.Substring(0, path.Length - 1)
+                        c.IsDirectory = true
+                    }
+                    s.Changes.Add(c)
+                }
+            }
+            return s
+        }
+    }
+
+    /// <summary>A branch (a local one, or one of a server: `origin/main`).</summary>
+    class GitBranch {
+        public string Name = ""
+        public bool IsCurrent = false
+        public bool IsRemote = false
+        /// The server branch a local branch follows ("" none).
+        public string Upstream = ""
+        /// What git says of the distance: "ahead 1", "behind 2", "ahead 1, behind 2", "gone" ("" in step).
+        public string Track = ""
+        public string Commit = ""
+        public string Subject = ""
+        construct() { }
+
+        /// `git for-each-ref --format=%(HEAD)%09%(refname)%09%(upstream:short)%09%(upstream:track)%09%(objectname:short)%09%(subject) refs/heads refs/remotes`
+        public static List<GitBranch> Parse(string text) {
+            var list = new List<GitBranch>(Owns.Values)
+            foreach (raw in text.Split("\n")) {
+                var line = raw
+                if (line.EndsWith("\r")) { line = line.Substring(0, line.Length - 1) }
+                if (line.Length < 3) { continue }
+                var f = line.Substring(1).Split("\t")
+                if (f.Length < 2) { continue }
+                var b = new GitBranch()
+                b.IsCurrent = line.StartsWith("*")
+                var ref = f[1]
+                if (ref.StartsWith("refs/heads/")) { b.Name = ref.Substring(11) }
+                else if (ref.StartsWith("refs/remotes/")) {
+                    b.Name = ref.Substring(13)
+                    b.IsRemote = true
+                    // (origin/HEAD points to a branch: not a branch of its own)
+                    if (b.Name.EndsWith("/HEAD")) { continue }
+                } else { continue }
+                if (f.Length > 2) { b.Upstream = f[2] }
+                if (f.Length > 3) { b.Track = f[3].Replace("[", "").Replace("]", "").Trim() }
+                if (f.Length > 4) { b.Commit = f[4] }
+                if (f.Length > 5) { b.Subject = f[5] }
+                list.Add(b)
+            }
+            return list
+        }
+    }
+
+    /// <summary>A commit of the log.</summary>
+    class GitCommit {
+        public string Id = ""
+        public string Short = ""
+        public string Author = ""
+        public string Date = ""
+        /// The names that point there (`HEAD -> main, origin/main, tag: v1`).
+        public string Refs = ""
+        public string Subject = ""
+        construct() { }
+
+        /// `git log --format=%H%x09%h%x09%an%x09%ad%x09%D%x09%s --date=short`
+        public static List<GitCommit> Parse(string text) {
+            var list = new List<GitCommit>(Owns.Values)
+            foreach (raw in text.Split("\n")) {
+                var line = raw
+                if (line.EndsWith("\r")) { line = line.Substring(0, line.Length - 1) }
+                var f = line.Split("\t")
+                if (f.Length < 6) { continue }
+                var c = new GitCommit()
+                c.Id = f[0]
+                c.Short = f[1]
+                c.Author = f[2]
+                c.Date = f[3]
+                c.Refs = f[4]
+                var subject = f[5]
+                for (var i = 6; i < f.Length; i = i + 1) { subject = subject + "\t" + f[i] }
+                c.Subject = subject
+                list.Add(c)
+            }
+            return list
+        }
+    }
+
+    /// <summary>An entry of the stash.</summary>
+    class GitStash {
+        /// `stash@{0}`
+        public string Name = ""
+        /// `On main: my message` / `WIP on main: 1a2b3c4 subject`
+        public string Message = ""
+        construct() { }
+
+        /// `git stash list --format=%gd%x09%gs`
+        public static List<GitStash> Parse(string text) {
+            var list = new List<GitStash>(Owns.Values)
+            foreach (raw in text.Split("\n")) {
+                var line = raw
+                if (line.EndsWith("\r")) { line = line.Substring(0, line.Length - 1) }
+                var tab = line.IndexOf("\t")
+                if (tab < 0) { continue }
+                var s = new GitStash()
+                s.Name = line.Substring(0, tab)
+                s.Message = line.Substring(tab + 1)
+                list.Add(s)
+            }
+            return list
+        }
+    }
+
+    /// <summary>What went wrong, from the words of git: "credentials" (git needs a user name and password or a key it does not find - it never asks), "identity"
+    /// (no `user.name` and `user.email`), "conflict", "dirty" (uncommitted changes in the way), "nothing" (nothing to commit), "notrepo", "noupstream", "noremote",
+    /// "rejected" (the server has commits you do not have), "nocommits" (no commit yet), "other".</summary>
+    class GitErrors {
+        static bool Has(string text, string part) { return text.ToLower().Contains(part.ToLower()) }
+
+        public static string Classify(string text) {
+            if (text == "") { return "" }
+            foreach (p in ["could not read Username", "could not read Password", "terminal prompts disabled", "Authentication failed", "Permission denied (publickey", "Host key verification failed", "HTTP Basic: Access denied", "Invalid username or password", "no credentials"]) {
+                if (GitErrors.Has(text, p)) { return "credentials" }
+            }
+            foreach (p in ["Please tell me who you are", "Author identity unknown", "unable to auto-detect email address", "empty ident name"]) {
+                if (GitErrors.Has(text, p)) { return "identity" }
+            }
+            if (GitErrors.Has(text, "not a git repository")) { return "notrepo" }
+            if (GitErrors.Has(text, "nothing to commit") || GitErrors.Has(text, "nothing added to commit") || GitErrors.Has(text, "no changes added to commit")) { return "nothing" }
+            foreach (p in ["has no upstream branch", "no tracking information", "no upstream configured"]) {
+                if (GitErrors.Has(text, p)) { return "noupstream" }
+            }
+            foreach (p in ["No configured push destination", "No remote repository specified", "'origin' does not appear to be a git repository", "No such remote", "no remote"]) {
+                if (GitErrors.Has(text, p)) { return "noremote" }
+            }
+            foreach (p in ["CONFLICT", "Automatic merge failed", "unmerged paths", "unresolved conflict", "fix conflicts"]) {
+                if (text.Contains(p) || GitErrors.Has(text, p)) { return "conflict" }
+            }
+            foreach (p in ["would be overwritten", "commit your changes or stash", "local changes"]) {
+                if (GitErrors.Has(text, p)) { return "dirty" }
+            }
+            foreach (p in ["non-fast-forward", "fetch first", "[rejected]", "failed to push some refs"]) {
+                if (GitErrors.Has(text, p)) { return "rejected" }
+            }
+            if (GitErrors.Has(text, "does not have any commits yet") || GitErrors.Has(text, "bad revision 'HEAD'") || GitErrors.Has(text, "unknown revision or path") && GitErrors.Has(text, "HEAD")) { return "nocommits" }
+            return "other"
+        }
+    }
+
+    /// <summary>The answer of an operation of IGit: what it was (Kind: "open", "status", "stage", "unstage", "discard", "commit", "diff", "branches", "switch", "branch", "delete",
+    /// "fetch", "pull", "push", "server", "remotes", "init", "log", "show", "stashes", "stash", "stashApply", "stashPop", "stashDrop", "ignore"), the Tag the caller gave,
+    /// "" or why it failed (Error: git's last line, Detail: all that git said, ErrorKind: GitErrors) and what it brings.</summary>
+    class GitResult {
+        public string Kind = ""
+        public string Tag = ""
+        public string Error = ""
+        public string Detail = ""
+        public string ErrorKind = ""
+        /// What git wrote (diff, show, the first line of a commit, the remotes `name url`).
+        public string Text = ""
+        /// The root of the repository of an "open" ("" when the path is in none).
+        public string Root = ""
+        public GitStatus Status = undefined
+        public List<GitBranch> Branches = undefined
+        public List<GitCommit> Log = undefined
+        public List<GitStash> Stashes = undefined
+        construct() { }
+
+        public bool Ok { get { return this.Error == "" } }
+    }
+
+    /// <summary>The operations on a repository - what the Git panel and the Git menu ask for. Every call returns at once; the answer comes to the handler
+    /// (Listen) as a GitResult, from the pump of the window (`Pump`, never from another thread). One operation runs at a time, the others wait.</summary>
+    interface IGit {
+        /// The handler of every answer.
+        undefined Listen(lambda<GitResult> handler)
+        /// The folder of the repository (undefined: none open).
+        string Root { get; }
+        bool IsBusy { get; }
+        /// Finds the repository of a file or folder ("open" answer, Root "" when there is none) and reads its status.
+        undefined Open(string path)
+        undefined Refresh()
+        undefined Init(string folder)
+        undefined Stage(List<string> paths)
+        undefined Unstage(List<string> paths)
+        /// Throws the changes away: tracked files go back to the last commit, new files are deleted.
+        undefined Discard(List<GitChange> changes)
+        undefined Commit(string message, bool all)
+        /// `mode`: "worktree" (against the index), "staged" (the index against the last commit), "head" (the working tree against the last commit).
+        undefined Diff(string path, string mode)
+        undefined Show(string commit)
+        undefined Log(string path, int limit)
+        undefined Branches()
+        undefined Switch(string branch)
+        undefined CreateBranch(string name, bool switchTo)
+        undefined DeleteBranch(string name)
+        undefined Fetch()
+        undefined Pull()
+        undefined Push()
+        undefined Remotes()
+        undefined SetServer(string url)
+        undefined Stashes()
+        undefined Stash(string message)
+        undefined StashApply(string name, bool drop)
+        undefined StashDrop(string name)
+        undefined Ignore(string path)
+        undefined Cancel()
+    }
+
+    /// One thing git is asked to do.
+    class GitStep {
+        public string Kind = ""
+        public string Tag = ""
+        public List<string> Args
+        public string Dir = ""
+        /// Gets no result when it works (a step of an operation that has more).
+        public bool Silent = false
+        /// Talks to a server (it may take long: a longer limit, and the output is progress).
+        public bool Network = false
+        /// A failure is no error (the text is still there): `git log` of a repository without commits.
+        public bool Tolerant = false
+        public string Path = ""
+        public string Mode = ""
+        public string Extra = ""
+        construct(string kind = "", List<string> args = undefined) {
+            this.Kind = kind
+            this.Args = new List<string>()
+            if (args != undefined) { foreach (a in args) { this.Args.Add(a) } }
+        }
+    }
+
+    /// <summary>IGit with the program git. `git` is found like spark finds its tools (the PATH, the usual places - Setup.Tools.Find), or `Program` is given.
+    ///
+    ///     var g = new Spark.Services.GitCli()
+    ///     g.Listen(func (Spark.Services.GitResult r) on this => { ... })
+    ///     g.Open("/work/kit")
+    ///     g.Wait()
+    /// </summary>
+    class GitCli : IGit, IPumped {
+        /// The program git (undefined: found).
+        public string Program = undefined
+        public Dictionary<string, string> Variables
+        /// The limit of a command in milliseconds (of one that talks to a server: NetworkTimeout); the job is killed after it.
+        public int Timeout = 120000
+        public int NetworkTimeout = 300000
+        /// A handler threw.
+        public lambda<HandlerFault> OnFault
+        /// The commands that were run (a log for the tests: `git status ...`).
+        public List<string> Commands
+
+        private lambda<GitResult> handler
+        private string root = undefined
+        private string gitDir = ""
+        private List<GitStep> queue
+        private Job job = undefined
+        private GitStep step = undefined
+        private string problem = ""
+        private int startedAt = 0
+
+        construct() {
+            this.Variables = new Dictionary<string, string>()
+            this.Commands = new List<string>()
+            this.queue = new List<GitStep>(Owns.Values)
+        }
+
+        public undefined Listen(lambda<GitResult> handler) { this.handler = take handler }
+
+        public string Root { get { return this.root } }
+        public bool IsBusy { get { return this.job != undefined || this.queue.Count > 0 || this.problem != "" } }
+
+        /// The program git: the one given, else the one Setup finds (undefined: none).
+        public string GitProgram() {
+            if (this.Program != undefined) { return this.Program }
+            var found = Setup.Tools.Find("git")
+            return found == undefined ? undefined : found.Path
+        }
+
+        // ---- queueing ----
+
+        undefined Add(GitStep s) {
+            if (s.Dir == "") { s.Dir = this.root == undefined ? "" : this.root }
+            this.queue.Add(take s)
+        }
+
+        static List<string> Paths(List<string> paths, string first[]) {
+            var args = new List<string>(first)
+            args.Add("--")
+            foreach (p in paths) { args.Add(p) }
+            return args
+        }
+
+        public undefined Open(string path) {
+            var dir = path
+            if (IO.File.Exists(path) || !IO.Directory.Exists(path)) { dir = IO.Path.GetDirectoryName(path) }
+            var s = new GitStep("open", new List<string>(["rev-parse", "--show-toplevel", "--absolute-git-dir"]))
+            s.Dir = dir
+            s.Tolerant = true
+            this.Add(s)
+        }
+
+        public undefined Refresh() {
+            if (this.root == undefined) { return }
+            // (one refresh waits for the operations before it, but a second one that is queued as well is no use)
+            foreach (q in this.queue) { if (q.Kind == "status") { return } }
+            var s = new GitStep("status", new List<string>(["status", "--porcelain=v2", "--branch", "--untracked-files=normal"]))
+            this.Add(s)
+        }
+
+        public undefined Init(string folder) {
+            var s = new GitStep("init", new List<string>(["init"]))
+            s.Dir = folder
+            this.Add(s)
+        }
+
+        public undefined Stage(List<string> paths) {
+            this.Add(new GitStep("stage", GitCli.Paths(paths, ["add", "-A"])))
+        }
+
+        public undefined Unstage(List<string> paths) {
+            var s = new GitStep("unstage", GitCli.Paths(paths, ["reset", "-q"]))
+            // (no commit yet: nothing to reset to - the files leave the index)
+            s.Mode = "reset"
+            this.Add(s)
+        }
+
+        public undefined Discard(List<GitChange> changes) {
+            var tracked = new List<string>()
+            var added = new List<string>()
+            var fresh = new List<string>()
+            foreach (c in changes) {
+                if (c.IsUntracked) { fresh.Add(c.Path) }
+                else if (c.Index == "A" || c.Index == "C") { added.Add(c.Path) }
+                else { tracked.Add(c.Path) }
+            }
+            var steps = new List<GitStep>()
+            if (tracked.Count > 0) { steps.Add(new GitStep("discard", GitCli.Paths(tracked, ["checkout", "-q", "HEAD"]))) }
+            if (added.Count > 0) { steps.Add(new GitStep("discard", GitCli.Paths(added, ["rm", "-f", "-q", "-r"]))) }
+            if (fresh.Count > 0) { steps.Add(new GitStep("discard", GitCli.Paths(fresh, ["clean", "-f", "-d", "-q"]))) }
+            if (steps.Count == 0) {
+                var none = new GitStep("discard", new List<string>(["status", "--porcelain"]))
+                steps.Add(none)
+            }
+            for (var i = 0; i < steps.Count - 1; i = i + 1) { steps[i].Silent = true }
+            foreach (s in steps) { this.Add(take s) }
+        }
+
+        public undefined Commit(string message, bool all) {
+            if (all) {
+                var add = new GitStep("stage", new List<string>(["add", "-A"]))
+                add.Silent = true
+                this.Add(add)
+            }
+            this.Add(new GitStep("commit", new List<string>(["commit", "-m", message])))
+        }
+
+        public undefined Diff(string path, string mode) {
+            var args = new List<string>(["diff", "--no-color", "--no-ext-diff"])
+            if (mode == "staged") { args.Add("--cached") }
+            else if (mode == "head") { args.Add("HEAD") }
+            args.Add("--")
+            args.Add(path)
+            var s = new GitStep("diff", args)
+            s.Tag = path
+            s.Path = path
+            s.Mode = mode
+            this.Add(s)
+        }
+
+        public undefined Show(string commit) {
+            var s = new GitStep("show", new List<string>(["show", "--no-color", "--no-ext-diff", "--format=fuller", "--stat", "--patch", commit]))
+            s.Tag = commit
+            this.Add(s)
+        }
+
+        public undefined Log(string path, int limit) {
+            var args = new List<string>(["log", "--max-count=" + limit, "--date=short", "--format=%H%x09%h%x09%an%x09%ad%x09%D%x09%s"])
+            if (path != undefined && path != "") {
+                args.Add("--follow")
+                args.Add("--")
+                args.Add(path)
+            }
+            var s = new GitStep("log", args)
+            s.Tag = path == undefined ? "" : path
+            s.Tolerant = true
+            this.Add(s)
+        }
+
+        public undefined Branches() {
+            var s = new GitStep("branches", new List<string>(["for-each-ref", "--format=%(HEAD)%09%(refname)%09%(upstream:short)%09%(upstream:track)%09%(objectname:short)%09%(subject)", "refs/heads", "refs/remotes"]))
+            s.Tolerant = true
+            this.Add(s)
+        }
+
+        public undefined Switch(string branch) {
+            var s = new GitStep("switch", new List<string>(["checkout", "-q", branch, "--"]))
+            s.Tag = branch
+            // (a branch of a server: a local one that follows it)
+            this.Add(s)
+        }
+
+        public undefined CreateBranch(string name, bool switchTo) {
+            var s = new GitStep("branch", switchTo ? new List<string>(["checkout", "-q", "-b", name]) : new List<string>(["branch", name]))
+            s.Tag = name
+            this.Add(s)
+        }
+
+        public undefined DeleteBranch(string name) {
+            var s = new GitStep("delete", new List<string>(["branch", "-d", name]))
+            s.Tag = name
+            this.Add(s)
+        }
+
+        public undefined Fetch() {
+            var s = new GitStep("fetch", new List<string>(["fetch", "--prune", "--progress"]))
+            s.Network = true
+            this.Add(s)
+        }
+
+        public undefined Pull() {
+            var s = new GitStep("pull", new List<string>(["pull", "--no-rebase", "--no-edit", "--progress"]))
+            s.Network = true
+            this.Add(s)
+        }
+
+        // `Push` asks for the branch first: the first push of a branch sets the server branch it follows.
+        public undefined Push() {
+            var s = new GitStep("push-status", new List<string>(["status", "--porcelain=v2", "--branch"]))
+            s.Silent = true
+            this.Add(s)
+        }
+
+        public undefined Remotes() {
+            var s = new GitStep("remotes", new List<string>(["remote", "-v"]))
+            this.Add(s)
+        }
+
+        public undefined SetServer(string url) {
+            var s = new GitStep("server-list", new List<string>(["remote"]))
+            s.Silent = true
+            s.Extra = url
+            this.Add(s)
+        }
+
+        public undefined Stashes() {
+            this.Add(new GitStep("stashes", new List<string>(["stash", "list", "--format=%gd%x09%gs"])))
+        }
+
+        public undefined Stash(string message) {
+            var args = new List<string>(["stash", "push", "--include-untracked"])
+            if (message != undefined && message.Trim() != "") {
+                args.Add("-m")
+                args.Add(message.Trim())
+            }
+            this.Add(new GitStep("stash", args))
+        }
+
+        public undefined StashApply(string name, bool drop) {
+            var s = new GitStep(drop ? "stashPop" : "stashApply", new List<string>(["stash", drop ? "pop" : "apply", name]))
+            s.Tag = name
+            this.Add(s)
+        }
+
+        public undefined StashDrop(string name) {
+            var s = new GitStep("stashDrop", new List<string>(["stash", "drop", name]))
+            s.Tag = name
+            this.Add(s)
+        }
+
+        /// Adds `path` (of the repository) to the `.gitignore` at the root: a line `/path` (`/path/` for a folder).
+        public undefined Ignore(string path) {
+            var s = new GitStep("ignore", new List<string>(["status", "--porcelain=v2", "--branch"]))
+            s.Path = path
+            this.Add(s)
+        }
+
+        public undefined Cancel() {
+            this.queue.Clear()
+            if (this.job != undefined) { this.job.Kill() }
+        }
+
+        // ---- running ----
+
+        // starts the step that is `this.step`
+        undefined Begin() {
+            var s = this.step
+            var git = this.GitProgram()
+            if (git == undefined) {
+                this.problem = "git was not found (it is needed for the git functions: the program git on the PATH)."
+                return
+            }
+            var args = new List<string>(["-c", "core.quotepath=false"])
+            foreach (a in s.Args) { args.Add(a) }
+            this.Commands.Add("git " + " ".Join(s.Args))
+            this.job = new Job(git, args)
+            if (s.Dir != "") { this.job.WorkingDirectory = s.Dir }
+            // (the progress of a server comes on stderr: one stream)
+            this.job.MergeError = s.Network
+            this.job.Variables["GIT_TERMINAL_PROMPT"] = "0"
+            this.job.Variables["GCM_INTERACTIVE"] = "never"
+            this.job.Variables["GIT_OPTIONAL_LOCKS"] = "0"
+            this.job.Variables["LC_ALL"] = "C"
+            foreach (pair in this.Variables) { this.job.Variables[pair.Key] = pair.Value }
+            if (!this.job.Start()) {
+                this.problem = "git did not start: " + this.job.StartError
+                this.job = undefined
+            }
+            this.startedAt = Clock.Ticks()
+        }
+
+        // the last answer (it belongs to the client until the next one: a handler may keep the reference that long)
+        private GitResult last = undefined
+        public GitResult Last { get { return this.last } }
+
+        undefined Deliver(GitResult r) {
+            replace this.last = take r
+            var f = Handler.Live(this.handler)
+            if (f == undefined) { return }
+            try { f(this.last) } catch (Exception x) { HandlerFault.Report(this.OnFault, "git: " + this.last.Kind, x) }
+        }
+
+        // what git said when it failed: its message (the first line that says `fatal:` or `error:`, else the last line) without that word
+        static string Why(string text, int code) {
+            var t = text.Trim()
+            if (t == "") { return "git ended with exit code " + code + "." }
+            var lines = t.Split("\n")
+            var pick = -1
+            var last = -1
+            for (var i = 0; i < lines.Length; i = i + 1) {
+                var l = lines[i].Trim()
+                if (l == "" || l.StartsWith("hint:")) { continue }
+                last = i
+                if (pick < 0 && (l.StartsWith("fatal: ") || l.StartsWith("error: "))) { pick = i }
+            }
+            if (pick < 0) { pick = last }
+            if (pick < 0) { return "git ended with exit code " + code + "." }
+            var m = lines[pick].Trim()
+            if (m.StartsWith("fatal: ") || m.StartsWith("error: ")) { m = m.Substring(7) }
+            return m
+        }
+
+        static string Text(Job j) { return (j.Output + (j.Error == "" ? "" : "\n" + j.Error)).Trim() }
+
+        public bool Pump() {
+            if (this.job == undefined) {
+                if (this.problem != "") {
+                    var why = this.problem
+                    this.problem = ""
+                    var failed = this.step
+                    this.Fail(failed, why, why, "nogit")
+                    this.step = undefined
+                    return true
+                }
+                if (this.queue.Count == 0) { return false }
+                replace this.step = this.queue.TakeAt(0)
+                this.Begin()
+                return true
+            }
+            var busy = this.job.Pump()
+            if (!this.job.Finished) {
+                var limit = this.step.Network ? this.NetworkTimeout : this.Timeout
+                if (limit > 0 && Clock.Ticks() - this.startedAt > limit) { this.job.Kill() }
+                return busy
+            }
+            var j = this.job
+            var done = this.step
+            this.job = undefined
+            this.step = undefined
+            this.Finished(done, j)
+            return true
+        }
+
+        undefined Fail(GitStep s, string error, string detail, string kind) {
+            // (the steps that wait for it are dropped: a failed `add` is no reason to commit)
+            if (s.Silent) { this.queue.Clear() }
+            var r = new GitResult()
+            r.Kind = s.Kind == "push-status" ? "push" : s.Kind == "server-list" ? "server" : s.Kind
+            r.Tag = s.Tag
+            r.Error = error
+            r.Detail = detail
+            r.ErrorKind = kind
+            this.Deliver(r)
+        }
+
+        undefined Finished(GitStep s, Job j) {
+            var text = GitCli.Text(j)
+            if (j.ExitCode != 0 && !s.Tolerant) {
+                if (s.Kind == "unstage" && s.Mode == "reset") {
+                    // (a repository without a commit: `git reset` has nothing to go back to)
+                    var args = new List<string>(["rm", "--cached", "-r", "-q", "--"])
+                    var seen = false
+                    foreach (a in s.Args) {
+                        if (seen) { args.Add(a) }
+                        if (a == "--") { seen = true }
+                    }
+                    var again = new GitStep("unstage", args)
+                    again.Dir = s.Dir
+                    this.queue.Insert(0, take again)
+                    return
+                }
+                this.Fail(s, GitCli.Why(text, j.ExitCode), text, GitErrors.Classify(text))
+                return
+            }
+            var r = new GitResult()
+            r.Kind = s.Kind
+            r.Tag = s.Tag
+            var kind = s.Kind
+            if (kind == "open") {
+                if (j.ExitCode != 0) {
+                    this.root = undefined
+                    this.Deliver(r)
+                    return
+                }
+                var lines = j.Output.Trim().Split("\n")
+                this.root = lines[0].Trim()
+                this.gitDir = lines.Length > 1 ? lines[1].Trim() : IO.Path.Combine(this.root, ".git")
+                r.Root = this.root
+                this.Deliver(r)
+                this.Refresh()
+                return
+            }
+            if (kind == "status") {
+                var status = GitStatus.Parse(j.Output, this.root)
+                this.Operation(status)
+                r.Root = this.root
+                r.Status = take status
+                this.Deliver(r)
+                return
+            }
+            if (kind == "branches") {
+                r.Branches = GitBranch.Parse(j.ExitCode == 0 ? j.Output : "")
+                this.Deliver(r)
+                return
+            }
+            if (kind == "log") {
+                if (j.ExitCode != 0 && GitErrors.Classify(text) != "nocommits") {
+                    this.Fail(s, GitCli.Why(text, j.ExitCode), text, GitErrors.Classify(text))
+                    return
+                }
+                r.Log = GitCommit.Parse(j.ExitCode == 0 ? j.Output : "")
+                this.Deliver(r)
+                return
+            }
+            if (kind == "stashes") {
+                r.Stashes = GitStash.Parse(j.Output)
+                this.Deliver(r)
+                return
+            }
+            if (kind == "diff") {
+                var diff = j.Output
+                if (diff == "" && s.Mode == "worktree" || diff == "" && s.Mode == "head") {
+                    // a file git does not know yet: all of it is new
+                    diff = GitCli.NewFileDiff(this.root, s.Path)
+                }
+                r.Text = diff
+                this.Deliver(r)
+                return
+            }
+            if (kind == "show" || kind == "remotes") {
+                r.Text = j.Output
+                this.Deliver(r)
+                return
+            }
+            if (kind == "push-status") {
+                // the first push of a branch: `push -u origin <branch>`; without a server there is nothing to push to
+                var st = GitStatus.Parse(j.Output, this.root)
+                var push = new GitStep("push", new List<string>(["push", "--progress"]))
+                if (!st.HasUpstream && st.Branch != "") {
+                    push.Args.Add("-u")
+                    push.Args.Add("origin")
+                    push.Args.Add(st.Branch)
+                }
+                push.Network = true
+                push.Dir = s.Dir
+                this.queue.Insert(0, take push)
+                return
+            }
+            if (kind == "server-list") {
+                var has = false
+                foreach (n in j.Output.Split("\n")) { if (n.Trim() == "origin") { has = true } }
+                var set = new GitStep("server", new List<string>(["remote", has ? "set-url" : "add", "origin", s.Extra]))
+                set.Dir = s.Dir
+                this.queue.Insert(0, take set)
+                return
+            }
+            if (kind == "ignore") {
+                this.Ignored(s)
+                r.Text = s.Path
+                this.Deliver(r)
+                return
+            }
+            if (kind == "init") {
+                this.AddGitignore(s.Dir)
+                r.Root = s.Dir
+                this.Deliver(r)
+                return
+            }
+            if (s.Silent) { return }
+            r.Text = j.Output.Trim()
+            this.Deliver(r)
+        }
+
+        // the unfinished operation of a status: a merge, cherry-pick, revert or rebase leaves a file in the git folder
+        undefined Operation(GitStatus status) {
+            if (this.gitDir == "") { return }
+            foreach (pair in [["MERGE_HEAD", "merge"], ["CHERRY_PICK_HEAD", "cherry-pick"], ["REVERT_HEAD", "revert"], ["rebase-merge", "rebase"], ["rebase-apply", "rebase"]]) {
+                string name = pair[0]
+                string op = pair[1]
+                var p = IO.Path.Combine(this.gitDir, name)
+                if (IO.File.Exists(p) || IO.Directory.Exists(p)) {
+                    status.Merging = true
+                    status.Operation = op
+                    return
+                }
+            }
+        }
+
+        /// The `.gitignore` of a new repository: what a build writes.
+        public static string IgnoreText() { return "bin/\nobj/\n*.fpk\n.vs/\n" }
+
+        undefined AddGitignore(string folder) {
+            var p = IO.Path.Combine(folder, ".gitignore")
+            if (IO.File.Exists(p)) { return }
+            try { IO.File.WriteAllText(p, GitCli.IgnoreText()) } catch (Exception x) { }
+        }
+
+        undefined Ignored(GitStep s) {
+            if (this.root == undefined) { return }
+            var p = IO.Path.Combine(this.root, ".gitignore")
+            var text = IO.File.Exists(p) ? IO.File.ReadAllText(p) : ""
+            var line = "/" + s.Path
+            foreach (l in text.Split("\n")) { if (l.Trim() == line || l.Trim() == line + "/") { return } }
+            if (text != "" && !text.EndsWith("\n")) { text = text + "\n" }
+            IO.File.WriteAllText(p, text + line + "\n")
+        }
+
+        /// The diff of a new file as `git diff` would write it: every line added.
+        public static string NewFileDiff(string root, string path) {
+            var full = IO.Path.Combine(root, path)
+            if (!IO.File.Exists(full)) { return "" }
+            string text = undefined
+            try { text = IO.File.ReadAllText(full) } catch (Exception x) { return "" }
+            var lines = text.Split("\n")
+            var count = lines.Length
+            if (count > 0 && lines[count - 1] == "") { count = count - 1 }
+            var out = new StringBuilder()
+            out.Append("diff --git a/" + path + " b/" + path + "\nnew file\n--- /dev/null\n+++ b/" + path + "\n@@ -0,0 +1," + count + " @@\n")
+            for (var i = 0; i < count; i = i + 1) {
+                var l = lines[i]
+                if (l.EndsWith("\r")) { l = l.Substring(0, l.Length - 1) }
+                out.Append("+" + l + "\n")
+            }
+            return out.ToString()
+        }
+
+        /// The files of an operation: git does its work in the repository the folder belongs to; `.git` and the paths git writes use `/` also on Windows.
+        public static string Relative(string root, string path) {
+            var r = root.Replace("\\", "/")
+            var p = path.Replace("\\", "/")
+            if (!r.EndsWith("/")) { r = r + "/" }
+            if (p.StartsWith(r)) { return p.Substring(r.Length) }
+            return p
+        }
+
+        /// Pumps until everything asked for is done (at most `timeoutMs`).
+        public bool Wait(int timeoutMs = 120000) {
+            var end = Clock.Ticks() + timeoutMs
+            while (this.IsBusy) {
+                if (Clock.Ticks() >= end) { return false }
+                if (!this.Pump()) { Sleep(2) }
+            }
+            return true
+        }
+    }
+}

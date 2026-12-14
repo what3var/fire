@@ -1,0 +1,189 @@
+namespace Spark.Services {
+    /// <summary>One test that is there before any run (the Test Explorer): its project, file, class and method, the title of `[Test "title"]` and the line of the method.</summary>
+    class CatalogTest {
+        /// The .fireproj it belongs to ("": a file that no project holds).
+        public string ProjectPath = ""
+        public string Project = ""
+        public string File = ""
+        public string Class = ""
+        public string Method = ""
+        public string Title = ""
+        public string Description = ""
+        public defined int Line = 0
+        construct() { }
+
+        /// "Class.Method": what forge test --filter takes and what its results carry.
+        public string Key { get { return this.Class + "." + this.Method } }
+        /// What the explorer shows: the title when the test has one, else the method.
+        public string Name { get { return this.Title != "" ? this.Title : this.Method } }
+    }
+
+    /// <summary>The tests of a solution as `forge serve` finds them in the sources (the request `tests`), by project, class and method - the tree of the Test Explorer
+    /// before a run. Only what is read (no build); the order is that of the files of the plan, then of the file.</summary>
+    class TestCatalog {
+        public List<CatalogTest> Tests
+        /// "": nothing read yet, "serve": forge serve read them, "scan": the lines were read here (no forge), "mixed": both.
+        public string Source = ""
+
+        construct() { this.Tests = new List<CatalogTest>(Owns.Values) }
+
+        public undefined Clear() {
+            this.Tests.Clear()
+            this.Source = ""
+        }
+
+        /// The tests of one file go (it is read again).
+        public undefined RemoveFile(string file) {
+            var i = this.Tests.Count - 1
+            while (i >= 0) {
+                if (this.Tests[i].File == file) { this.Tests.RemoveAt(i) }
+                i = i - 1
+            }
+        }
+
+        public undefined Add(string projectPath, string project, string file, TestInfo t) {
+            var c = new CatalogTest()
+            c.ProjectPath = projectPath
+            c.Project = project
+            c.File = file
+            c.Class = t.Class
+            c.Method = t.Method
+            c.Title = t.Title
+            c.Description = t.Description
+            c.Line = t.Line
+            this.Tests.Add(c)
+        }
+
+        /// The paths of the projects that have tests, in order ("" for tests of no project).
+        public List<string> ProjectPaths() {
+            var list = new List<string>()
+            foreach (t in this.Tests) { if (!list.Contains(t.ProjectPath)) { list.Add(t.ProjectPath) } }
+            return list
+        }
+
+        /// The classes of a project in the order of their first test.
+        public List<string> ClassesOf(string projectPath) {
+            var list = new List<string>()
+            foreach (t in this.Tests) { if (t.ProjectPath == projectPath && !list.Contains(t.Class)) { list.Add(t.Class) } }
+            return list
+        }
+
+        /// The first test with that key ("Class.Method"), undefined: none.
+        public CatalogTest Find(string key) {
+            foreach (t in this.Tests) { if (t.Key == key) { return t } }
+            return undefined
+        }
+
+        /// The tests of a project that a filter ("A,B.One") names - as forge test would run them.
+        public List<CatalogTest> Named(string projectPath, string filter) {
+            var list = new List<CatalogTest>()
+            var chosen = new List<string>(filter.Split(","))
+            foreach (t in this.Tests) {
+                if (t.ProjectPath != projectPath) { continue }
+                if (chosen.Contains(t.Class) || chosen.Contains(t.Key)) { list.Add(t) }
+            }
+            return list
+        }
+    }
+
+    /// <summary>Fills a TestCatalog from the plan of a solution: for each test file of each project the request `tests` of forge serve (no document needs to be open), answered
+    /// through the pump of the client; a file that forge does not answer (it does not run, an error) is read by TestScan. `OnChanged` runs when everything asked is in.
+    ///
+    ///     var d = new Spark.Services.TestDiscovery(serve)
+    ///     d.OnChanged = func () on this => { this.TestsFound(d.Catalog) }
+    ///     d.Discover(plan)
+    /// </summary>
+    class TestDiscovery {
+        ServeClient serve
+        public TestCatalog Catalog
+        /// Called when the last answer of a Discover or DiscoverFile came.
+        public lambda OnChanged
+        defined int generation = 0
+        defined int pending = 0
+        /// How many Discover calls completed (a test waits for it).
+        public defined int Completed = 0
+        /// The answers of forge serve that were used, and the files read by hand.
+        public defined int Served = 0
+        public defined int Scanned = 0
+
+        construct(ServeClient serve = undefined) {
+            this.serve = serve
+            this.Catalog = new TestCatalog()
+        }
+
+        public bool IsBusy { get { return this.pending > 0 } }
+
+        /// All test files of the plan: the catalog is made anew.
+        public undefined Discover(SolutionPlan plan) {
+            this.generation = this.generation + 1
+            this.pending = 0
+            this.Catalog.Clear()
+            if (plan != undefined) {
+                foreach (p in plan.Projects) {
+                    foreach (f in p.TestFiles) { this.Ask(p.Path, p.Name, f) }
+                }
+            }
+            this.Finish()
+        }
+
+        /// One file that is not in a plan (a script with tests): the catalog is made anew from it.
+        public undefined DiscoverScript(string file) {
+            this.generation = this.generation + 1
+            this.pending = 0
+            this.Catalog.Clear()
+            if (file != undefined && file != "") { this.Ask("", "", file) }
+            this.Finish()
+        }
+
+        /// A file again (it was saved): its tests are read anew, the rest stays.
+        public undefined DiscoverFile(string projectPath, string project, string file) {
+            this.Catalog.RemoveFile(file)
+            this.Ask(projectPath, project, file)
+            this.Finish()
+        }
+
+        undefined Ask(string projectPath, string project, string file) {
+            if (this.serve != undefined && this.serve.IsRunning) {
+                this.pending = this.pending + 1
+                var g = this.generation
+                this.serve.Tests(file, func (TestList r) on this => { this.Answered(g, projectPath, project, file, r) })
+                return
+            }
+            this.Scan(projectPath, project, file)
+        }
+
+        undefined Answered(defined int g, string projectPath, string project, string file, TestList r) {
+            if (g != this.generation) { return }
+            this.pending = this.pending - 1
+            if (r.Ok) {
+                this.Served = this.Served + 1
+                foreach (t in r.Tests) { this.Catalog.Add(projectPath, project, file, t) }
+                this.Mark("serve")
+            } else {
+                this.Scan(projectPath, project, file)
+            }
+            this.Finish()
+        }
+
+        undefined Scan(string projectPath, string project, string file) {
+            if (!IO.File.Exists(file)) { return }
+            var text = ""
+            try { text = IO.File.ReadAllText(file) } catch (Exception e) { return }
+            if (text.IndexOf("[Test") < 0) { return }
+            this.Scanned = this.Scanned + 1
+            foreach (t in TestScan.TestsOf(text)) { this.Catalog.Add(projectPath, project, file, t) }
+            this.Mark("scan")
+        }
+
+        undefined Mark(string source) {
+            if (this.Catalog.Source == "" || this.Catalog.Source == source) { this.Catalog.Source = source }
+            else { this.Catalog.Source = "mixed" }
+        }
+
+        undefined Finish() {
+            if (this.pending > 0) { return }
+            this.Completed = this.Completed + 1
+            if (this.OnChanged != undefined) { this.OnChanged() }
+        }
+    }
+}

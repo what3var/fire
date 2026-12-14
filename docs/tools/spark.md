@@ -202,6 +202,17 @@ active document, else of the selected node, else the startup project; no project
 as `--filter`, else the file as a program of its own). *Run Tests of This File* sets that scope and runs; a file of a project without a test says so in the status bar. *Run Failed Tests*
 runs the failed tests of the results again (`Class.Method` as `--filter`; the other results stay). The check mark of the menu and `Runner.TestScope` say which scope is set.
 
+The **Test Explorer** panel (*View > Tests*, at the bottom) lists the tests **before a run**: for every test file (`testing/`) of every project of the plan spark asks `forge serve` for the
+`[Test]` methods (the request `tests`: nothing is built, no document has to be open; where forge serve does not run the lines of the file are read, `Spark.Services.TestDiscovery`,
+`TestScan.TestsOf`). The tree is **project > class > test**, a class named as forge names it (`Spec.MathTests` for a class in a namespace), a test with the title of `[Test "title"]`. A symbol and a colour on
+every row say its state: not run (pale flask), running (blue arrows), passed (green check), failed (red cross); a class and a project show the worst state of their tests and "(2 of 4 passed)". The
+tests are found again when the plan is loaded, when a test file is saved and with the strip button *Find the tests*. The strip: *Run all* (the scope of the Test menu), *Run the selected class or test* (a
+project node runs that project alone, a class or test node runs in its project with the class or `Class.Method` as `--filter`; the results of the others stay), *Run the failed tests*, *Debug*, *Stop*,
+*Go to test*, *Find the tests*, open / close all classes. A double click or *Go to test* opens the file at the line of the method - also for a test that never ran. Without a project the tests of the active
+script are listed (*View > Tests* or *Find the tests*) and a run gives the results as before. Not done (the C# explorer has them): rows for the parameter sets of a test with `[Parameters]`, the text of
+unsaved documents (the files on disk are read), a details area below the tree (a failed test shows the first line of its message; the Output panel has the rest). A class name that two projects of the solution
+share shares one state symbol.
+
 ## Live errors
 
 While you type, spark checks the document in the background - nothing of it runs on the keystroke itself:
@@ -363,6 +374,7 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   are in its tool bar (shown only where they work). Text is edited in place by a double click, with the format buttons of the Markdown editor; containers show their text as
   Markdown and `src=` documents as page, picture or link. The first tool in a plain `.md` asks whether the document becomes a canvas and renames it to `.xmd` (an unsaved one
   is made a canvas in memory; *Save As* then suggests `.xmd`).
+- **Help > The fire Language** opens the reference of the language (`docs/language/README.md`, found like the docs of *Documentation*: `FIRE_DOCS`, else `docs/` next to spark or above it) in the Markdown preview; **View > Toggle Markdown / Design Preview** (`Ctrl+Shift+V`) switches the Markdown tab between text and preview (in a canvas it ends the editing of a container first). *Help > First Steps* and the preview of the markup designer are not there yet.
 - **Help > Samples...** (also a link in the welcome dialog): the sample projects as tiles by category, a folder for the copy, *Copy* and *Open*.
 - **Tools > Package Manager...**: a dialog with a search text (a part of a name or description; empty: everything; `github:owner/repo[@ref]`: a package straight from GitHub) and a table of what
   the sources offer next to the installed version (and the installed packages no source offers, e.g. from a file). *Install* (*Update* when another version is installed), *Remove* (the first press changes the
@@ -372,6 +384,18 @@ sight. While the filter is on, the tree is built again as always (a new file tha
 - **Git > Clone Repository...**: a dialog with the address of the repository and the folder that gets it (the last choice, else the home folder); the clone goes into a folder of its own in it (named after the
   address), a target that is not empty is refused. It runs the `git` of the system (`git clone --progress`, no prompts: only what git finds itself - credential helper, SSH agent) as a job that the window pumps
   (`Spark.Services.GitClone`); then the Explorer opens the first `.firesln`, else the first `.fireproj`, else the folder. Progress and a failure show in the status bar and in the Output panel.
+- **View > Git** (and *Git > Show Git Panel*) shows the **Git** panel (docked left with the Solution Explorer, hidden at first) for the repository of the open solution or project (else of the active file).
+  Everything runs through the `git` of the system as a job that the window pumps - the same rule as *Clone*: `GIT_TERMINAL_PROMPT=0`, no credential prompt of spark: only what git finds itself (a
+  credential helper, an SSH agent); when git asks for credentials the notice says what to set up. The panel shows the branch with how far it is from the server ("2 to push, 1 to pull"), the box for
+  the message with *Commit* (what is staged; with nothing staged it asks whether all changes go in, new files too) and *Commit & Push*, and four lists: **Staged Changes**, **Changes**, **Untracked**
+  and **Stashes**, with the letter and colour of each row (M, A, D, R, U, `!` for a conflict). The tool bar: Fetch, Pull, Push, Refresh | Stage, Unstage, Discard | Branches, Stash, History; the context
+  menu of a row: Open, Show Changes, Stage / Unstage, Discard Changes (asks first; a new file is deleted), Add to .gitignore (a new file), and for a stash Apply, Apply and Remove, Drop. A double click or
+  *Enter* shows the changes of the file as a read-only document with a `.diff` title (green / red lines, headings of the hunks). *Git > Branches...* lists the local branches and those of the servers
+  (switch - a server's branch gets a local one that follows it; create at the commit you are on; delete, which asks again at the button and says why an unmerged branch stays); *Git > History...* and
+  *History of This File...* list the commits (newest first) with what the selected one changed; *Server Address...* sets `origin`; *Create Repository...* runs `git init` with a `.gitignore` for what a
+  build writes. Unsaved documents are saved before a commit, a discard or a switch; after a pull, a switch, a discard or a stash the Explorer reads the project again. The state is read again after
+  every command, after a save and now and then while the panel is shown. The service layer is `Spark.Services.IGit` with the backend `GitCli` (`72_git.fire`): the panel only knows the interface and
+  `GitResult`, so another backend (libgit2) can replace the CLI later. The Repository view (commit graph, rebase, merge, cherry-pick, reset) and the file letters in the Explorer are not ported yet.
 - **Help > About spark...**: the picture, the version (`Spark.Services.AboutInfo.Version`, the `MyAppVersion` of `setup-fire.iss`; a test keeps them the same), the copyright and the system, the works spark
   is built with (libschrift, pcface, Material Design Icons, Raven, Falstad: authors, license, address) and the license texts (`tools/spark/app/Assets/licenses`); *Copy Info* puts version and system on the clipboard.
 

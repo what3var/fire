@@ -138,24 +138,24 @@
         <MenuItem Header="{I18n spark:menu.project.properties}" Icon="{Expr SparkApp.Icons.Settings()}" OnClick="ProjectProperties"/>
       </Menu>
       <Menu Name="menuGit" Header="{I18n spark:menu.git}">
-        <MenuItem Header="{I18n spark:menu.git.init}" Icon="{Expr SparkApp.Icons.Git()}" OnClick="NotYet"/>
+        <MenuItem Name="menuGitInit" Header="{I18n spark:menu.git.init}" ToolTip="{I18n spark:menu.git.init.tip}" Icon="{Expr SparkApp.Icons.Git()}" OnClick="GitInit"/>
         <MenuItem Header="{I18n spark:menu.git.clone}" ToolTip="{I18n spark:menu.git.clone.tip}" Icon="{Expr SparkApp.Icons.Download()}" OnClick="GitClone"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.git.commit}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.git.pull}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.git.push}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.git.fetch}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.git.server}" OnClick="NotYet"/>
+        <MenuItem Name="menuGitCommit" Header="{I18n spark:menu.git.commit}" ToolTip="{I18n spark:menu.git.commit.tip}" OnClick="GitCommit"/>
+        <MenuItem Name="menuGitPull" Header="{I18n spark:menu.git.pull}" ToolTip="{I18n spark:menu.git.pull.tip}" OnClick="GitPull"/>
+        <MenuItem Name="menuGitPush" Header="{I18n spark:menu.git.push}" ToolTip="{I18n spark:menu.git.push.tip}" OnClick="GitPush"/>
+        <MenuItem Name="menuGitFetch" Header="{I18n spark:menu.git.fetch}" ToolTip="{I18n spark:menu.git.fetch.tip}" OnClick="GitFetch"/>
+        <MenuItem Name="menuGitServer" Header="{I18n spark:menu.git.server}" ToolTip="{I18n spark:menu.git.server.tip}" OnClick="GitServer"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.git.repository}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.git.history}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.git.fileHistory}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.git.fileChanges}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.git.fileDiscard}" OnClick="NotYet"/>
+        <MenuItem Name="menuGitHistory" Header="{I18n spark:menu.git.history}" ToolTip="{I18n spark:menu.git.history.tip}" OnClick="GitHistory"/>
+        <MenuItem Name="menuGitFileHistory" Header="{I18n spark:menu.git.fileHistory}" ToolTip="{I18n spark:menu.git.fileHistory.tip}" OnClick="GitFileHistory"/>
+        <MenuItem Name="menuGitFileChanges" Header="{I18n spark:menu.git.fileChanges}" ToolTip="{I18n spark:menu.git.fileChanges.tip}" OnClick="GitFileChanges"/>
+        <MenuItem Name="menuGitFileDiscard" Header="{I18n spark:menu.git.fileDiscard}" ToolTip="{I18n spark:menu.git.fileDiscard.tip}" OnClick="GitFileDiscard"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.git.branches}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.git.panel}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.git.refresh}" Icon="{Expr SparkApp.Icons.Refresh()}" OnClick="NotYet"/>
+        <MenuItem Name="menuGitBranches" Header="{I18n spark:menu.git.branches}" ToolTip="{I18n spark:menu.git.branches.tip}" OnClick="GitBranches"/>
+        <MenuItem Header="{I18n spark:menu.git.panel}" ToolTip="{I18n spark:menu.git.panel.tip}" OnClick="GitShowPanel"/>
+        <MenuItem Header="{I18n spark:menu.git.refresh}" ToolTip="{I18n spark:menu.git.refresh.tip}" Icon="{Expr SparkApp.Icons.Refresh()}" OnClick="GitRefresh"/>
       </Menu>
       <Menu Name="menuRun" Header="{I18n spark:menu.run}">
         <MenuItem Header="{I18n spark:menu.run.start}" Icon="{Expr SparkApp.Icons.Play()}" Shortcut="F5" OnClick="Start"/>
@@ -259,7 +259,7 @@
         <MenuItem Header="{I18n spark:menu.view.extensions}" Icon="{Expr SparkApp.Icons.Extension()}" OnClick="ViewExtensions"/>
         <MenuItem Name="menuViewDevices" Header="{I18n spark:menu.view.devices}" Checkable="true" IsChecked="true" OnClick="ViewDevices"/>
         <MenuItem Name="menuViewSolution" Header="{I18n spark:menu.view.solution}" Checkable="true" IsChecked="true" OnClick="ViewSolution"/>
-        <MenuItem Header="{I18n spark:menu.view.git}" Checkable="true" OnClick="NotYet"/>
+        <MenuItem Name="menuViewGit" Header="{I18n spark:menu.view.git}" ToolTip="{I18n spark:menu.view.git.tip}" Checkable="true" OnClick="ViewGit"/>
         <MenuItem Header="{I18n spark:menu.view.tests}" Icon="{Expr SparkApp.Icons.Test()}" OnClick="ViewTests"/>
         <MenuItem Header="{I18n spark:menu.view.references}" OnClick="ViewReferences"/>
         <MenuItem Header="{I18n spark:menu.view.outline}" Icon="{Expr SparkApp.Icons.Summary()}" OnClick="ViewOutline"/>
@@ -269,7 +269,7 @@
         <MenuItem Name="menuViewRuntime" Header="{I18n spark:menu.view.runtime}" Checkable="true" IsChecked="true" OnClick="ViewRuntime"/>
         <MenuSeparator/>
         <MenuItem Name="menuViewToolbars" Header="{I18n spark:menu.view.toolbars}" Checkable="true" IsChecked="true" OnClick="ViewToolbars"/>
-        <MenuItem Header="{I18n spark:menu.view.preview}" Icon="{Expr SparkApp.Icons.Preview()}" Shortcut="Ctrl+Shift+V" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.view.preview}" Icon="{Expr SparkApp.Icons.Preview()}" Shortcut="Ctrl+Shift+V" ToolTip="{I18n spark:menu.view.preview.tip}" OnClick="ViewPreview"/>
         <MenuSeparator/>
         <MenuItem Name="menuSmallMode" Header="{I18n spark:menu.view.smallMode}" OnClick="SmallMode"/>
         <MenuItem Header="{I18n spark:menu.view.theme}" Icon="{Expr SparkApp.Icons.ThemeSystem()}">
@@ -285,7 +285,7 @@
         <MenuItem Header="{I18n spark:menu.help.setup}" Icon="{Expr SparkApp.Icons.Robot()}" OnClick="FirstStartAssistant"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.help.firstSteps}" Icon="{Expr SparkApp.Icons.Help()}" Shortcut="F1" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.help.language}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.help.language}" ToolTip="{I18n spark:menu.help.language.tip}" OnClick="HelpLanguage"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.help.samples}" Icon="{Expr SparkApp.Icons.Samples()}" OnClick="HelpSamples"/>
         <MenuSeparator/>
@@ -473,6 +473,10 @@
       <!-- the Todo window (Todo.fire): the tasks of notes/todo.md of the project or the solution; its page is made in the code (the list draws its rows itself) -->
       <dock:ToolWindow Name="panelTodo" Title="{I18n spark:panel.todo}" Side="Right" Group="properties" Hidden="true">
         <DockPanel Name="todoPage"/>
+      </dock:ToolWindow>
+      <!-- the Git panel (Git.fire): the branch, the commit message, the changes of the working tree in lists, the stashes; its page is made in the code -->
+      <dock:ToolWindow Name="panelGit" Title="{I18n spark:panel.git}" Side="Left" Group="left" Hidden="true">
+        <DockPanel Name="gitPage"/>
       </dock:ToolWindow>
       <dock:Documents Name="documents" EmptyText="{I18n spark:documents.empty}" OnSelect="DocumentSelected" OnClosing="DocumentClosing" OnClosed="DocumentClosed"/>
       <dock:StatusBar>

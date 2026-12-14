@@ -364,6 +364,38 @@ namespace SparkApp {
         // Tools > Install Package File (.fpk)...: a file dialog, then forge install <file>.fpk (the tests answer with the path)
         // Git > Clone Repository: the address and the folder; the clone runs in the background, then the solution in it opens
         public override undefined GitClone(any sender) { this.ShowDialog(new CloneDialog(this)) }
+        // Git (Git.fire, docs/tools/git.md): the git of the system - the panel shows the state, the commands run as jobs
+        public override undefined GitInit(any sender) { this.GitWindow.Init() }
+        public override undefined GitCommit(any sender) {
+            this.ShowGitPanel()
+            this.GitWindow.FocusCommit()
+        }
+        public override undefined GitPull(any sender) { this.GitWindow.Pull() }
+        public override undefined GitPush(any sender) { this.GitWindow.Push() }
+        public override undefined GitFetch(any sender) { this.GitWindow.Fetch() }
+        public override undefined GitServer(any sender) { this.GitWindow.Server() }
+        public override undefined GitHistory(any sender) { this.GitWindow.History("") }
+        public override undefined GitFileHistory(any sender) {
+            var path = this.GitWindow.ActivePath()
+            if (path == "") { this.Status(I18n.Text("spark", "git.noFile")) }
+            else { this.GitWindow.History(path) }
+        }
+        public override undefined GitFileChanges(any sender) { this.GitWindow.FileChanges() }
+        public override undefined GitFileDiscard(any sender) { this.GitWindow.FileDiscard() }
+        public override undefined GitBranches(any sender) { this.GitWindow.Branches() }
+        public override undefined GitShowPanel(any sender) { this.ShowGitPanel() }
+        public override undefined GitRefresh(any sender) { this.GitWindow.RefreshNow() }
+        // View > Git (shows and hides the panel)
+        public override undefined ViewGit(any sender) {
+            this.Toggle(this.panelGit, this.menuViewGit)
+            if (this.menuViewGit.IsChecked) { this.GitWindow.Reveal() }
+        }
+        // The Git panel in front, its state read
+        public undefined ShowGitPanel() {
+            this.ShowPanel(this.panelGit)
+            this.menuViewGit.IsChecked = true
+            this.GitWindow.Reveal()
+        }
         // Tools > Package Manager: search the package sources, install, update and remove packages with ember
         public override undefined PackageManager(any sender) { this.ShowDialog(new PackageManagerDialog(this)) }
         public override undefined InstallPackageFile(any sender) {
@@ -455,7 +487,10 @@ namespace SparkApp {
         public override undefined ViewProperties(any sender) { this.Toggle(this.panelProperties, this.menuViewProperties) }
         public override undefined ViewRuntime(any sender) { this.Toggle(this.panelRuntime, this.menuViewRuntime) }
 
-        public override undefined ViewTests(any sender) { this.ShowPanel(this.panelTests) }
+        public override undefined ViewTests(any sender) {
+            this.ShowPanel(this.panelTests)
+            if (this.TestExplorer.Catalog.Tests.Count == 0 && !this.TestExplorer.Discovery.IsBusy) { this.TestExplorer.Discover() }
+        }
         public override undefined ViewReferences(any sender) { this.ShowPanel(this.panelReferences) }
         public override undefined ViewOutline(any sender) { this.ShowPanel(this.panelOutline) }
         public override undefined ViewGenerated(any sender) { this.ShowGenerated() }
@@ -484,6 +519,18 @@ namespace SparkApp {
         public override undefined ShowWelcome(any sender) { this.OpenWelcome() }
         // Help > Samples: the sample projects that ship with fire, copied into a folder of the user's and opened
         public override undefined HelpSamples(any sender) { SamplesActions.Show(this) }
+        // View > Toggle Markdown / Design Preview (Ctrl+Shift+V): the editor of the tab, when it has views to toggle
+        public override undefined ViewPreview(any sender) { this.EditCommand("togglePreview") }
+        // Help > The fire Language: the reference of the language (docs/language) in the Markdown preview, from the docs of the installation
+        public override undefined HelpLanguage(any sender) {
+            var docs = SparkMarkdown.HelpCommand.DocsFolder()
+            var page = docs == "" ? "" : IO.Path.Combine(IO.Path.Combine(docs, "language"), "README.md")
+            if (page == "" || !IO.File.Exists(page)) {
+                this.Status(I18n.Text("spark.markdown", "help.missing"))
+                return
+            }
+            this.OpenPath(page)
+        }
         // Help > About spark: the version, what spark is built with, the license texts
         public override undefined HelpAbout(any sender) { this.ShowDialog(new AboutDialog(this)) }
 

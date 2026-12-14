@@ -136,6 +136,7 @@ namespace SparkApp {
             foreach (x in problems) { this.bench.Output(x) }
             this.Fill(plan)
             check.ProjectChanged()
+            this.bench.TestExplorer.Discover()
             var name = plan.SolutionName != undefined ? plan.SolutionName : IO.Path.GetFileName(this.Workspace)
             this.bench.Status(I18n.Format("spark", "status.planned", "name", name, "projects", plan.Projects.Count))
         }

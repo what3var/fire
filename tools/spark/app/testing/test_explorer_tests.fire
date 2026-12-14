@@ -1,0 +1,248 @@
+// The Test Explorer (TestExplorer.fire, services 73_testcatalog.fire): the tests are in the tree before a run (the request `tests` of forge serve for each test file of the
+// plan), project > class > test with a state symbol on every row (not run, running, passed, failed); run all, run the selected project, class or test, run the failed ones,
+// jump to the source, a saved test file is read again. Headless, against the real forge and its VM.
+#import "testing"
+#import "filesystem"
+
+class TestExplorerTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    // S.firesln: App with testing/a_tests.fire (ATests: Good) and testing/b_tests.fire (BTests: Fine, Bad - fails; Spec.NsTests.One in a namespace) and Lib with
+    // testing/c_tests.fire (CTests: Good).
+    static string Make(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-testexplorer-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "testing"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib", "testing"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "S.firesln"), "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"App/App.fireproj\", \"Lib/Lib.fireproj\"], \"startup\": \"App\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "Lib.fireproj"), "{ \"format\": 1, \"name\": \"Lib\", \"type\": \"library\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(1)\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "testing", "a_tests.fire"), "#import \"testing\"\nclass ATests {\n    [Test]\n    undefined Good() { Testing.Assert.AreEqual(1, 1) }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "testing", "b_tests.fire"), "#import \"testing\"\nclass BTests {\n    [Test]\n    undefined Fine() { Testing.Assert.AreEqual(1, 1) }\n\n    [Test \"fails on purpose\"]\n    undefined Bad() { Testing.Assert.AreEqual(1, 2) }\n}\n\nnamespace Spec {\n    class NsTests {\n        [Test]\n        undefined One() { Testing.Assert.AreEqual(1, 1) }\n    }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "lib.fire"), "class Lib { }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "testing", "c_tests.fire"), "#import \"testing\"\nclass CTests {\n    [Test]\n    undefined Good() { Testing.Assert.AreEqual(2, 2) }\n}\n")
+        return IO.Path.Combine(dir, "S.firesln")
+    }
+
+    // The tree as text, one row per node, indented by level, with the state of the row in front: "[ ]" not run, "[~]" running, "[x]" passed, "[!]" failed.
+    static string Rows(SparkApp.MainWindow w) {
+        var out = new List<string>()
+        foreach (n in w.testTree.Nodes) { TestExplorerTests.Add(w, n, 0, out) }
+        return "|".Join(out)
+    }
+
+    static undefined Add(SparkApp.MainWindow w, UI.TreeNode n, defined int depth, List<string> out) {
+        var pad = ""
+        for (var i = 0; i < depth; i = i + 1) { pad = pad + "  " }
+        string v = n.Value
+        var s = w.TestExplorer.StateOfValue(v)
+        var mark = s == "passed" ? "[x]" : (s == "failed" ? "[!]" : (s == "running" ? "[~]" : (s == "notrun" ? "[ ]" : "[-]")))
+        out.Add(pad + mark + " " + n.Text)
+        foreach (c in n.Children) { TestExplorerTests.Add(w, c, depth + 1, out) }
+    }
+
+    static UI.TreeNode Node(SparkApp.MainWindow w, string value) {
+        foreach (n in w.testTree.Nodes) {
+            var found = TestExplorerTests.Look(n, value)
+            if (found != undefined) { return found }
+        }
+        return undefined
+    }
+
+    static UI.TreeNode Look(UI.TreeNode n, string value) {
+        if (n.Value == value) { return n }
+        foreach (c in n.Children) {
+            var f = TestExplorerTests.Look(c, value)
+            if (f != undefined) { return f }
+        }
+        return undefined
+    }
+
+    // the solution open and the tests found (before any run)
+    static SparkApp.MainWindow Found(string name) {
+        var sln = TestExplorerTests.Make(name)
+        var w = Fixture.Opened("test-explorer-" + name, sln)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.TestExplorer.Discovery.Completed >= 1 && !this.TestExplorer.Discovery.IsBusy }, 60000), "the tests were not found")
+        SparkShots.Settle(w)
+        return w
+    }
+
+    static undefined Done(SparkApp.MainWindow w, defined int rows) {
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.TestRows.Count >= (taking rows) && !this.Services.Tests.IsRunning }, 180000), "rows: " + w.Runner.TestRows.Count + " " + w.statusText.Text)
+        SparkShots.Settle(w)
+    }
+
+    [Test "before a run the tree lists the tests of the solution: project > class > test, every row not run; the strip has Run Failed and Find the tests; the names are those forge uses (a class in a namespace: Spec.NsTests)"]
+    undefined ListedBeforeARun() {
+        var w = TestExplorerTests.Found("listed")
+        Testing.Assert.AreEqual("serve", w.TestExplorer.Catalog.Source)
+        Testing.Assert.AreEqual(0, w.Runner.TestRows.Count)
+        var rows = TestExplorerTests.Rows(w)
+        Testing.Assert.AreEqual("[ ] App (0 of 4 passed)|  [ ] ATests (0 of 1 passed)|    [ ] Good: not run|  [ ] BTests (0 of 2 passed)|    [ ] Fine: not run|    [ ] fails on purpose: not run|  [ ] Spec.NsTests (0 of 1 passed)|    [ ] One: not run|[ ] Lib (0 of 1 passed)|  [ ] CTests (0 of 1 passed)|    [ ] Good: not run", rows)
+        // the projects are open, the classes closed (until one fails)
+        UI.TreeNode app = w.testTree.Nodes[0]
+        Testing.Assert.IsTrue(app.Expanded)
+        Testing.Assert.IsFalse(app.Children[0].Expanded)
+        // the strip
+        Testing.Assert.IsTrue(w.TestTools.Find("tests.runFailed") != undefined)
+        Testing.Assert.IsTrue(w.TestTools.Find("tests.refresh") != undefined)
+        Testing.Assert.AreEqual(I18n.Text("spark", "tests.runFailed.tip"), w.TestTools.Find("tests.runFailed").ToolTip)
+        // Find the tests: the same again, and the status bar says how many
+        w.ToolClickedId("tests", "tests.refresh")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.TestExplorer.Discovery.IsBusy && this.TestExplorer.Discovery.Completed >= 2 }, 60000))
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(rows, TestExplorerTests.Rows(w))
+        Testing.Assert.AreEqual(I18n.Format("spark", "tests.found", "count", "5", "projects", "2"), w.statusText.Text)
+        // the texts are in all six languages
+        foreach (c in ["en", "de", "fr", "es", "pl", "ru"]) {
+            I18n.Culture = c
+            foreach (key in ["tests.status.notrun", "tests.runFailed", "tests.runFailed.tip", "tests.refresh", "tests.refresh.tip", "tests.found", "tests.noneFound"]) {
+                var text = I18n.Text("spark", key)
+                Testing.Assert.IsTrue(text != "" && text != key, c + " " + key)
+            }
+        }
+        I18n.Culture = "en"
+    }
+
+    [Test "Go to test: a test that was never run opens its file at the line of the method (also a class and a project)"]
+    undefined GoToBeforeARun() {
+        var w = TestExplorerTests.Found("goto")
+        var dir = IO.Path.GetDirectoryName(w.Explorer.Workspace)
+        var b = IO.Path.Combine(dir, "App", "testing", "b_tests.fire")
+        w.testTree.SelectNode(TestExplorerTests.Node(w, "test:BTests.Bad"))
+        Testing.Assert.IsTrue(w.Runner.GoToSelectedTest())
+        Testing.Assert.AreEqual(b, w.ActiveDocument.Doc.Path)
+        SparkApp.TextEditor ed = w.ActiveDocument.Editor!SparkApp.TextEditor
+        Testing.Assert.AreEqual(7, ed.Code.CaretLine + 1)
+        // a double click (the tree's OnActivate) does the same for the namespace class' test
+        w.testTree.SelectNode(TestExplorerTests.Node(w, "test:Spec.NsTests.One"))
+        w.TestActivated(w)
+        SparkApp.TextEditor ed2 = w.ActiveDocument.Editor!SparkApp.TextEditor
+        Testing.Assert.AreEqual(13, ed2.Code.CaretLine + 1)
+        // a class: its first test; a project: its first test file
+        w.testTree.SelectNode(TestExplorerTests.Node(w, "class:CTests"))
+        Testing.Assert.IsTrue(w.Runner.GoToSelectedTest())
+        Testing.Assert.AreEqual(IO.Path.Combine(dir, "Lib", "testing", "c_tests.fire"), w.ActiveDocument.Doc.Path)
+        w.testTree.SelectNode(w.testTree.Nodes[0])
+        Testing.Assert.IsTrue(w.Runner.GoToSelectedTest())
+        Testing.Assert.AreEqual(IO.Path.Combine(dir, "App", "testing", "a_tests.fire"), w.ActiveDocument.Doc.Path)
+        // nothing chosen: the status says so
+        w.testTree.ClearSelection()
+        Testing.Assert.IsFalse(w.Runner.GoToSelectedTest())
+        Testing.Assert.AreEqual(I18n.Text("spark", "tests.noPlace"), w.statusText.Text)
+    }
+
+    [Test "Run all gives every row its state: passed, failed (the class opens), the counts follow; Run Failed runs only the failed tests; the selected project runs only its tests and keeps the results of the others"]
+    undefined RunStates() {
+        var w = TestExplorerTests.Found("run")
+        w.ToolClickedId("tests", "tests.runAll")
+        TestExplorerTests.Done(w, 5)
+        var rows = TestExplorerTests.Rows(w)
+        Testing.Assert.IsTrue(rows.StartsWith("[!] App (3 of 4 passed)|  [x] ATests (1 of 1 passed)|    [x] Good: passed|  [!] BTests (1 of 2 passed)|    [x] Fine: passed|    [!] fails on purpose: failed - "), rows)
+        Testing.Assert.IsTrue(rows.EndsWith("|  [x] Spec.NsTests (1 of 1 passed)|    [x] One: passed|[x] Lib (1 of 1 passed)|  [x] CTests (1 of 1 passed)|    [x] Good: passed"), rows)
+        // (the class with the failed test is open, the others are as they were)
+        Testing.Assert.IsTrue(TestExplorerTests.Node(w, "class:BTests").Expanded)
+        Testing.Assert.IsFalse(TestExplorerTests.Node(w, "class:ATests").Expanded)
+        // Run Failed: only Bad runs again; the other results stay
+        w.RunFailedTests(w)
+        TestExplorerTests.Done(w, 5)
+        Testing.Assert.AreEqual(5, w.Runner.TestRows.Count)
+        Testing.Assert.IsTrue(TestExplorerTests.Rows(w).StartsWith("[!] App (3 of 4 passed)"))
+        // the project Lib alone: App's results stay, Lib's are new (and its row is the only one to run)
+        w.testTree.SelectNode(TestExplorerTests.Node(w, "project:" + IO.Path.Combine(IO.Path.GetDirectoryName(w.Explorer.Workspace), "Lib", "Lib.fireproj")))
+        w.ToolClickedId("tests", "tests.runSelected")
+        TestExplorerTests.Done(w, 5)
+        Testing.Assert.AreEqual(5, w.Runner.TestRows.Count)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Services.Tests.IsRunning }, 60000))
+        // a class, then a test
+        w.testTree.SelectNode(TestExplorerTests.Node(w, "class:BTests"))
+        w.ToolClickedId("tests", "tests.runSelected")
+        TestExplorerTests.Done(w, 5)
+        Testing.Assert.AreEqual(5, w.Runner.TestRows.Count)
+        w.testTree.SelectNode(TestExplorerTests.Node(w, "test:BTests.Fine"))
+        w.ToolClickedId("tests", "tests.runSelected")
+        TestExplorerTests.Done(w, 5)
+        Testing.Assert.AreEqual(5, w.Runner.TestRows.Count)
+        Testing.Assert.AreEqual("BTests.Fine", w.testTree.Selected.Value.Substring(5))
+        Testing.Assert.AreEqual("passed", w.TestExplorer.StateOfValue("test:BTests.Fine"))
+        Testing.Assert.AreEqual("failed", w.TestExplorer.StateOfValue("test:BTests.Bad"))
+    }
+
+    [Test "a test that started and has no result is running (blue), a result replaces it, the end of a run clears what is left running"]
+    undefined RunningState() {
+        var w = TestExplorerTests.Found("running")
+        w.TestExplorer.Started("ATests", "Good")
+        w.TestExplorer.Fill()
+        Testing.Assert.AreEqual("running", w.TestExplorer.StateOfValue("test:ATests.Good"))
+        Testing.Assert.AreEqual("running", w.TestExplorer.StateOfValue("class:ATests"))
+        Testing.Assert.AreEqual("running", w.TestExplorer.StateOfValue("project:" + IO.Path.Combine(IO.Path.GetDirectoryName(w.Explorer.Workspace), "App", "App.fireproj")))
+        Testing.Assert.IsTrue(TestExplorerTests.Rows(w).IndexOf("[~] Good: running") >= 0, TestExplorerTests.Rows(w))
+        Testing.Assert.AreEqual("notrun", w.TestExplorer.StateOfValue("test:BTests.Fine"))
+        // a result (as forge test brings it)
+        var c = new Spark.Services.TestCase()
+        c.Class = "ATests"
+        c.Method = "Good"
+        c.Status = "passed"
+        w.Runner.TestResult(c)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("passed", w.TestExplorer.StateOfValue("test:ATests.Good"))
+        // the end of a run clears what is still running
+        w.TestExplorer.Started("BTests", "Fine")
+        w.TestExplorer.RunEnded()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("notrun", w.TestExplorer.StateOfValue("test:BTests.Fine"))
+    }
+
+    [Test "a saved test file is read again: a new test is in the tree before it runs; a test file that is new in the project comes with the next plan"]
+    undefined SavedFile() {
+        var w = TestExplorerTests.Found("saved")
+        var dir = IO.Path.GetDirectoryName(w.Explorer.Workspace)
+        var a = IO.Path.Combine(dir, "App", "testing", "a_tests.fire")
+        Testing.Assert.IsTrue(w.OpenPath(a))
+        IO.File.WriteAllText(a, "#import \"testing\"\nclass ATests {\n    [Test]\n    undefined Good() { Testing.Assert.AreEqual(1, 1) }\n\n    [Test \"later\"]\n    undefined Later() { }\n}\n")
+        var before = w.TestExplorer.Discovery.Completed
+        w.TestExplorer.FileSaved(a)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.TestExplorer.Discovery.IsBusy && this.TestExplorer.Discovery.Completed > (taking before) }, 60000))
+        SparkShots.Settle(w)
+        var rows = TestExplorerTests.Rows(w)
+        Testing.Assert.IsTrue(rows.IndexOf("[ ] ATests (0 of 2 passed)") >= 0, rows)
+        Testing.Assert.IsTrue(rows.IndexOf("[ ] later: not run") >= 0, rows)
+        Testing.Assert.AreEqual(7, w.TestExplorer.Catalog.Find("ATests.Later").Line)
+        // a file of another kind is no business of the explorer
+        before = w.TestExplorer.Discovery.Completed
+        w.TestExplorer.FileSaved(IO.Path.Combine(dir, "S.firesln"))
+        Testing.Assert.AreEqual(before, w.TestExplorer.Discovery.Completed)
+    }
+
+    [Test "without a project the explorer lists the tests of the active script (View > Tests finds them), then the run gives them their states"]
+    undefined ScriptWithTests() {
+        var w = SparkShots.Make("test-explorer-script")
+        w.Begin(new string[0])
+        var path = SparkShots.Sample("explorer_script_tests.fire", "#import \"testing\"\nclass T {\n    [Test]\n    undefined Good() { Testing.Assert.AreEqual(1, 1) }\n    [Test]\n    undefined Bad() { Testing.Assert.AreEqual(1, 2) }\n}\n")
+        w.OpenPath(path)
+        SparkShots.Settle(w)
+        w.ViewTests(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.TestExplorer.Discovery.IsBusy && this.TestExplorer.Discovery.Completed >= 1 }, 60000))
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("[ ] T (0 of 2 passed)|  [ ] Good: not run|  [ ] Bad: not run", TestExplorerTests.Rows(w))
+        w.ToolClickedId("tests", "tests.runAll")
+        TestExplorerTests.Done(w, 2)
+        var rows = TestExplorerTests.Rows(w)
+        Testing.Assert.IsTrue(rows.StartsWith("[!] T (1 of 2 passed)|  [x] Good: passed|  [!] Bad: failed - "), rows)
+    }
+
+    [Test "the picture of the Test Explorer: one class run (a test passed, one failed), the other classes not run, a test of the namespace class running - the symbols of the four states"]
+    undefined Picture() {
+        var w = TestExplorerTests.Found("picture")
+        w.Runner.RunTestsIn(IO.Path.Combine(IO.Path.GetDirectoryName(w.Explorer.Workspace), "App", "App.fireproj"), "BTests")
+        TestExplorerTests.Done(w, 2)
+        w.TestExplorer.Expand(false)
+        w.TestExplorer.Started("Spec.NsTests", "One")
+        w.TestExplorer.Fill()
+        w.testTree.SelectNode(TestExplorerTests.Node(w, "class:CTests"))
+        Testing.Assert.AreEqual("", w.output.Text)
+        SparkShots.Check(w, "test-explorer")
+    }
+}

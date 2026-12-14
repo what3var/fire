@@ -21,7 +21,7 @@ namespace SparkApp {
             this.Code = new UI.Code.CodeEditor(doc.Text(), 0, 0, -1, -1)
             this.Code.FontSize = 14
             this.Code.ReadOnly = doc.ReadOnly
-            this.Language = host.LanguageFor(doc.Path)
+            this.Language = host.LanguageFor(doc.Path != "" || !doc.Title.EndsWith(".diff") ? doc.Path : doc.Title)
             if (this.Language != undefined) {
                 this.Code.Lexer = this.Language.Lexer()
                 this.isScript = this.Language.Id == "fire"
