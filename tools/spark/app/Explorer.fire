@@ -974,8 +974,8 @@ namespace SparkApp {
             var folder = SparkApp.Explorer.FolderOf(node)
             var sources = this.DroppedInto(data, folder)
             var dup = effect == UI.DropEffect.Copy
-            // a markup file that moves takes its code-behind along
-            if (!dup) { sources = SparkApp.Explorer.WithCodeBehinds(sources) }
+            // a markup file that moves or is copied takes its code-behind along (the pair is one thing: a copy of X.fxml without X.fxml.fire would have no class)
+            sources = SparkApp.Explorer.WithCodeBehinds(sources)
             // the names: two with one name cannot go into one folder, one that is there already is asked about
             var names = new List<string>()
             var clashes = new List<string>()
@@ -1020,6 +1020,8 @@ namespace SparkApp {
                     if (dup) {
                         SparkApp.Explorer.CopyTree(from, to)
                         copied.Add(to)
+                        prevFrom = from
+                        prevTo = to
                     } else {
                         if (IO.Directory.Exists(from)) { IO.Directory.Move(from, to) } else { IO.File.Move(from, to) }
                         this.bench.Renamed(from, to)
@@ -1031,7 +1033,7 @@ namespace SparkApp {
                     last = to
                 } catch (Exception e) {
                     failure = e.Message
-                    // a markup file and its code-behind move as a pair: when the second cannot go, the first goes back
+                    // a markup file and its code-behind move as a pair: when the second cannot go, the first goes back (a copy: the copy of the first goes)
                     if (!dup && prevFrom != "" && from == prevFrom + ".fire") {
                         try {
                             IO.File.Move(prevTo, prevFrom)
@@ -1039,6 +1041,13 @@ namespace SparkApp {
                             this.FollowRename(prevTo, prevFrom)
                             done = done - 1
                         } catch (Exception back) { }
+                    }
+                    if (dup && prevFrom != "" && from == prevFrom + ".fire") {
+                        try {
+                            IO.File.Delete(prevTo)
+                            copied.Remove(prevTo)
+                            done = done - 1
+                        } catch (Exception gone) { }
                     }
                     break
                 }
