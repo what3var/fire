@@ -272,7 +272,7 @@ static inline int fire_plat_getenv(const char* name, char* out, size_t cap) {
 static inline void fire_plat_setenv(const char* name, const char* value) {
     wchar_t* wname = fire_plat_toWide(name);
     wchar_t* wvalue = value != NULL ? fire_plat_toWide(value) : NULL;
-    if (wname != NULL) SetEnvironmentVariableW(wname, wvalue);
+    if (wname != NULL && (value == NULL || wvalue != NULL)) SetEnvironmentVariableW(wname, wvalue);   /* (out of memory for the value: unchanged, never removed) */
     free(wvalue);
     free(wname);
 }
