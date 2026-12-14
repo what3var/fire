@@ -1,0 +1,20 @@
+int 1 0 -1
+int 1 1 -1
+enum 1 Palette
+int 1 2 3
+color Rgba
+shade Dark
+int 7
+shade 3
+int 1
+SubG color Palette / M int 4
+M color Rgba / M int 5
+int 3
+mode Palette
+shade Dark 1
+shade Light 2
+shade Light
+int 5
+enum 2 Palette
+mode Rgba
+SubG color Rgba / M int 5

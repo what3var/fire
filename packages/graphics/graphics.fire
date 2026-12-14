@@ -36,9 +36,8 @@ class ImageException : GraphicsException {
 class Framebuffer {
     public defined int Id
 
-    // mode: 0 = ColorMode.Rgba (default) or 1 = ColorMode.Palette, as an int. (mode -2 is internal: an empty shell for the factory methods below.)
-    // With the enum - `Framebuffer.Create(width, height, ColorMode.Palette)` - or an int: `new Framebuffer(width, height, 1)`
-    // (the language cannot overload by enum: an enum parameter is an int one for the overloads, so the enum form has its own name).
+    // mode: ColorMode.Rgba (default) or ColorMode.Palette - `new Framebuffer(width, height, ColorMode.Palette)` - or the same as an int (0 Rgba,
+    // 1 Palette): `new Framebuffer(width, height, 1)`. (mode -2 is internal: an empty shell for the factory methods below.)
     construct(defined int width, defined int height, defined int mode = 0) {
         if (mode == -2) {
             this.Id = 0
@@ -50,22 +49,24 @@ class Framebuffer {
         }
     }
 
+    construct(defined int width, defined int height, ColorMode mode) {
+        this.Id = __GRPHFbCreate(width, height, mode!int)
+        if (this.Id == -1) {
+            throw new HandleUnavailableException("The framebuffer could not be created.")
+        }
+    }
+
     destruct() {
         if (this.Id > 0) {
             __GRPHFbDestroy(this.Id)
         }
     }
 
-    // A new picture with the colour mode as the enum: `Framebuffer.Create(w, h, ColorMode.Palette)`; the same as `new Framebuffer(w, h, ColorMode.Palette!int)`.
-    public static Framebuffer Create(defined int width, defined int height, ColorMode mode) {
-        return new Framebuffer(width, height, mode!int)
-    }
-
     // Load an image: PNG, BMP or GIF - as the content of a file (FromImage: a byte buffer with the bytes of the file) or from a path
     // (FromFile; the host decides what may be read). The framebuffer has the size of the image. mode -1 (default): like the image -
     // an image with a palette (PNG with palette, GIF, BMP up to 8 bit) becomes a palette framebuffer with the palette of the file, everything else
-    // RGBA; mode 0 (ColorMode.Rgba) / 1 (ColorMode.Palette) forces a mode (an RGBA image is then mapped onto the default palette): as an int here,
-    // as the enum with FromImageAs / FromResourceAs / FromFileAs. Error: ImageException.
+    // RGBA; ColorMode.Rgba / ColorMode.Palette (or the int 0 / 1) forces a mode (an RGBA image is then mapped onto the default palette).
+    // Error: ImageException.
     public static Framebuffer FromImage(byte data[], defined int mode = -1) {
         var fb = new Framebuffer(0, 0, -2)
         fb.Id = __GRPHFbLoadImage(data, mode)
@@ -75,16 +76,14 @@ class Framebuffer {
         return fb
     }
 
-    // FromImage with the colour mode as the enum: `Framebuffer.FromImageAs(bytes, ColorMode.Rgba)`.
-    public static Framebuffer FromImageAs(byte data[], ColorMode mode) { return Framebuffer.FromImage(data, mode!int) }
+    public static Framebuffer FromImage(byte data[], ColorMode mode) { return Framebuffer.FromImage(data, mode!int) }
 
     // An image from an embedded resource (`Framebuffer.FromResource(new Resource("images/logo.png"))`): the file is inside the program.
     public static Framebuffer FromResource(any resource, defined int mode = -1) {
         return Framebuffer.FromImage(resource.Bytes(), mode)
     }
 
-    // FromResource with the colour mode as the enum.
-    public static Framebuffer FromResourceAs(any resource, ColorMode mode) { return Framebuffer.FromImage(resource.Bytes(), mode!int) }
+    public static Framebuffer FromResource(any resource, ColorMode mode) { return Framebuffer.FromImage(resource.Bytes(), mode!int) }
 
     public static Framebuffer FromFile(string path, defined int mode = -1) {
         var fb = new Framebuffer(0, 0, -2)
@@ -95,8 +94,7 @@ class Framebuffer {
         return fb
     }
 
-    // FromFile with the colour mode as the enum.
-    public static Framebuffer FromFileAs(string path, ColorMode mode) { return Framebuffer.FromFile(path, mode!int) }
+    public static Framebuffer FromFile(string path, ColorMode mode) { return Framebuffer.FromFile(path, mode!int) }
 
     // Raw pixels from a byte buffer, row by row from top to bottom: ColorMode.Rgba width*height*4 bytes (R, G, B, A per pixel),
     // ColorMode.Palette width*height bytes (one index per pixel) and optionally a palette (768 bytes RGB or 1024 bytes RGBA).
@@ -109,8 +107,7 @@ class Framebuffer {
         return fb
     }
 
-    // FromPixels with the colour mode as the enum: `Framebuffer.FromPixelsAs(2, 2, bytes, ColorMode.Palette)`.
-    public static Framebuffer FromPixelsAs(defined int width, defined int height, any pixels, ColorMode mode, any palette = undefined) {
+    public static Framebuffer FromPixels(defined int width, defined int height, any pixels, ColorMode mode, any palette = undefined) {
         return Framebuffer.FromPixels(width, height, pixels, mode!int, palette)
     }
 
@@ -241,18 +238,21 @@ enum FillStrategy {
 
 // A tool path (polyline of the tool centre) in millimetres.
 class ToolPath {
-    public int Kind          // PathKind
+    public int Kind          // PathKind as its number (0 Fill, 1 Outline); `path.Kind == PathKind.Outline` compares as it is
     public bool Closed       // true: the last point is connected to the first
     float points[]    // flat array [x0, y0, x1, y1, ...]
 
+    // kind: PathKind.Fill / PathKind.Outline - `new ToolPath(PathKind.Outline, true, points)` - or the same as an int (0, 1).
     construct(defined int kind, bool closed, float points[]) {
         this.Kind = kind
         this.Closed = closed
         this.points = try take points
     }
-
-    // A tool path of the given kind as the enum (the constructor takes the int: 0 Fill, 1 Outline); `path.Kind == PathKind.Outline` compares as it is.
-    public static ToolPath Create(PathKind kind, bool closed, float points[]) { return new ToolPath(kind!int, closed, try take points) }
+    construct(PathKind kind, bool closed, float points[]) {
+        this.Kind = kind!int
+        this.Closed = closed
+        this.points = try take points
+    }
 
     public defined int Count() { return this.points.length / 2 }
     public float X(defined int index) { return this.points[index * 2] }
@@ -266,22 +266,26 @@ class Slicer {
     float lineWidth        // Line width or tool diameter in mm
     float pixelSize        // Edge length of a pixel of the mask in mm (e.g. 25.4 / dpi)
     defined float overlap = 0.5    // Overlap of neighbouring paths as a fraction of the line width (0 to 0.95); from 0.5 on, Contour leaves no residual islands
-    public defined int Strategy = 0       // FillStrategy as an int (0 Contour (default), 1 ZigZag, 2 OutlineOnly); `Fill` is the same as the enum
+    public defined int Strategy = 0       // FillStrategy as its number (0 Contour (default), 1 ZigZag, 2 OutlineOnly); the constructor also takes the enum
     defined float simplifyTolerance = -1.0   // Tolerance of the point reduction in mm; negative = automatic (1/4 pixel), 0 = none
     public bool FlipY = true      // true: Y points up (machine coordinates), false: down, as in the image
 
-    construct(float lineWidth, float pixelSize) {
+    // strategy: how the inside is cleared - `new Slicer(2.0, 0.1, FillStrategy.ZigZag)` - or the same as an int (the field Strategy).
+    construct(float lineWidth, float pixelSize, defined int strategy = 0) {
         if (lineWidth <= 0 || pixelSize <= 0) {
             throw new GraphicsException("Line thickness and pixel size must be greater than 0.")
         }
         this.lineWidth = lineWidth
         this.pixelSize = pixelSize
+        this.Strategy = strategy
     }
-
-    // How the inside is cleared, as the enum: `slicer.Fill = FillStrategy.ZigZag` (the field Strategy takes and gives the int).
-    public FillStrategy Fill {
-        get { return this.Strategy!FillStrategy }
-        set { this.Strategy = value!int }
+    construct(float lineWidth, float pixelSize, FillStrategy strategy) {
+        if (lineWidth <= 0 || pixelSize <= 0) {
+            throw new GraphicsException("Line thickness and pixel size must be greater than 0.")
+        }
+        this.lineWidth = lineWidth
+        this.pixelSize = pixelSize
+        this.Strategy = strategy!int
     }
 
     // Distance between adjacent tracks in mm
@@ -351,15 +355,19 @@ class SolidBrush : Brush {
 class Pen {
     public defined int Id
 
-    // shape: 0 = PenShape.Round (default) or 1 = PenShape.Square as an int; `Pen.Create(color, width, PenShape.Square)` takes the enum.
+    // shape: PenShape.Round (default) or PenShape.Square - `new Pen(color, 3, PenShape.Square)` - or the same as an int (0, 1).
     construct(defined int color, defined int width = 1, defined int shape = 0) {
         this.Id = __GRPHPenCreate(color, width, shape)
         if (this.Id == -1) {
             throw new HandleUnavailableException("The pen could not be created.")
         }
     }
-
-    public static Pen Create(defined int color, defined int width, PenShape shape) { return new Pen(color, width, shape!int) }
+    construct(defined int color, defined int width, PenShape shape) {
+        this.Id = __GRPHPenCreate(color, width, shape!int)
+        if (this.Id == -1) {
+            throw new HandleUnavailableException("The pen could not be created.")
+        }
+    }
 
     destruct() {
         if (this.Id > 0) {
@@ -916,7 +924,7 @@ class Renderer {
     }
 
     // ---- Kopieren ----
-    // Copies another framebuffer (e.g. a loaded image) here, also between the colour modes (see BlitMode: 0 Copy, 1 Transparent, 2 Blend as an int; BlitAs, BlitRegionAs and BlitScaledAs take the enum; Blend only blends with AlphaBlending). Blit: the whole image
+    // Copies another framebuffer (e.g. a loaded image) here, also between the colour modes (the mode: BlitMode - `r.Blit(image, 10, 10, BlitMode.Blend)` - or the same as an int: 0 Copy, 1 Transparent, 2 Blend; Blend only blends with AlphaBlending). Blit: the whole image
     // with its top left corner at (x, y); BlitRegion: the section (sx, sy, sw, sh) to (dx, dy); BlitScaled: additionally brought to the size dw x dh (nearest neighbour;
     // a NEGATIVE width/height mirrors). `key`: for a palette image the transparent index (-1 = its TransparentIndex).
     public undefined Blit(Framebuffer source, defined int x, defined int y, defined int mode = 0, defined int key = -1) {
@@ -931,12 +939,11 @@ class Renderer {
         this.Note("[\"u\"]")
         __GRPHRndBlit(this.id, source.Id, sx, sy, sw, sh, this.Px(dx), this.Px(dy), this.Px(dx + dw) - this.Px(dx), this.Px(dy + dh) - this.Px(dy), mode, key)
     }
-    // The same with the mode as the enum (`renderer.BlitAs(image, 10, 10, BlitMode.Blend)`; the methods above take it as an int: 0 Copy, 1 Transparent, 2 Blend).
-    public undefined BlitAs(Framebuffer source, defined int x, defined int y, BlitMode mode, defined int key = -1) { this.Blit(source, x, y, mode!int, key) }
-    public undefined BlitRegionAs(Framebuffer source, defined int sx, defined int sy, defined int sw, defined int sh, defined int dx, defined int dy, BlitMode mode, defined int key = -1) {
+    public undefined Blit(Framebuffer source, defined int x, defined int y, BlitMode mode, defined int key = -1) { this.Blit(source, x, y, mode!int, key) }
+    public undefined BlitRegion(Framebuffer source, defined int sx, defined int sy, defined int sw, defined int sh, defined int dx, defined int dy, BlitMode mode, defined int key = -1) {
         this.BlitRegion(source, sx, sy, sw, sh, dx, dy, mode!int, key)
     }
-    public undefined BlitScaledAs(Framebuffer source, defined int sx, defined int sy, defined int sw, defined int sh, defined int dx, defined int dy, defined int dw, defined int dh, BlitMode mode, defined int key = -1) {
+    public undefined BlitScaled(Framebuffer source, defined int sx, defined int sy, defined int sw, defined int sh, defined int dx, defined int dy, defined int dw, defined int dh, BlitMode mode, defined int key = -1) {
         this.BlitScaled(source, sx, sy, sw, sh, dx, dy, dw, dh, mode!int, key)
     }
 }

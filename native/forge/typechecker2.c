@@ -539,13 +539,12 @@ static const char* OverloadDescriptor(FcTC* t, FcLambdaParam* p, FcClassDecl* ow
     if (streq0(ty->baseName, "class")) return "k:class";
     if (streq0(ty->baseName, "word")) return "k:word";
     if (streq0(ty->baseName, "any")) return "";
-    if (fcDictHas(&t->enumNames, ty->baseName)) return "k:int";
     {
         FcKnown kn;
-        kn.fn = kTcKnown; kn.self = t;
+        kn.fn = kTcKnownOrEnum; kn.self = t;
         name = ty->typeArgs && ty->typeArgs->count > 0 ? fcResolveNewTarget(TC_, ty, ty->typeArgs->count, kn) : fcTrResolveBaseName(TC_, ty, kn);
     }
-    if (fcDictHas(&t->enumNames, name)) return "k:int";
+    if (fcDictHas(&t->enumNames, name)) return fcFmt(TC_, "e:%s", name);   /* (an enum is a type of its own, also for overloading: SPEC 5.4.3) */
     if (fcDictHas(&t->interfaces, name)) return fcFmt(TC_, "i:%s", name);
     if (fcDictHas(t->classes, name)) return fcFmt(TC_, "c:%s", name);
     return "";

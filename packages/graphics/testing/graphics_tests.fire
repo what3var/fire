@@ -21,19 +21,19 @@ class GraphicsTests {
         Testing.Assert.AreNotEqual(0x7F00FF00, r.GetPixel(2, 2))
     }
 
-    [Test "The colour mode as the enum (Create) and as an int (the constructor)"]
+    [Test "The colour mode as the enum and as an int (overloads of the constructor and FromPixels)"]
     undefined ColorModes() {
-        Testing.Assert.AreEqual(ColorMode.Rgba, Framebuffer.Create(4, 2, ColorMode.Rgba).Mode())
-        Testing.Assert.AreEqual(ColorMode.Palette, Framebuffer.Create(4, 2, ColorMode.Palette).Mode())
+        Testing.Assert.AreEqual(ColorMode.Rgba, new Framebuffer(4, 2, ColorMode.Rgba).Mode())
+        Testing.Assert.AreEqual(ColorMode.Palette, new Framebuffer(4, 2, ColorMode.Palette).Mode())
         Testing.Assert.AreEqual(ColorMode.Palette, new Framebuffer(4, 2, 1).Mode())
         Testing.Assert.AreEqual(ColorMode.Rgba, new Framebuffer(4, 2).Mode())
-        Testing.Assert.AreEqual(ColorMode.Palette, Framebuffer.FromPixelsAs(2, 1, new byte[2], ColorMode.Palette).Mode())
+        Testing.Assert.AreEqual(ColorMode.Palette, Framebuffer.FromPixels(2, 1, new byte[2], ColorMode.Palette).Mode())
         Testing.Assert.AreEqual(ColorMode.Palette, Framebuffer.FromPixels(2, 1, new byte[2], 1).Mode())
     }
 
-    [Test "BlitAs with the enum draws as Blit with the int"]
+    [Test "Blit with the enum draws as Blit with the int"]
     undefined BlitModes() {
-        var src = Framebuffer.FromPixelsAs(1, 1, [255, 0, 0, 0], ColorMode.Rgba)
+        var src = Framebuffer.FromPixels(1, 1, [255, 0, 0, 0], ColorMode.Rgba)
         var a = new Framebuffer(2, 1)
         var b = new Framebuffer(2, 1)
         var ra = new Renderer(a)
@@ -41,12 +41,26 @@ class GraphicsTests {
         ra.ClearTo(0x7F0000FF)
         rb.ClearTo(0x7F0000FF)
         ra.Blit(src, 0, 0, 1)
-        rb.BlitAs(src, 0, 0, BlitMode.Transparent)
+        rb.Blit(src, 0, 0, BlitMode.Transparent)
         Testing.Assert.AreEqual(0x7F0000FF, ra.GetPixel(0, 0))
         Testing.Assert.AreEqual(ra.GetPixel(0, 0), rb.GetPixel(0, 0))
         ra.Blit(src, 1, 0)
-        rb.BlitAs(src, 1, 0, BlitMode.Copy)
+        rb.Blit(src, 1, 0, BlitMode.Copy)
         Testing.Assert.AreEqual(ra.GetPixel(1, 0), rb.GetPixel(1, 0))
         Testing.Assert.AreNotEqual(0x7F0000FF, rb.GetPixel(1, 0))
+    }
+
+    [Test "Pen, ToolPath and Slicer take the enum as well as the int"]
+    undefined EnumOverloads() {
+        var a = new Framebuffer(9, 9)
+        var b = new Framebuffer(9, 9)
+        new Renderer(a).DrawLine(1, 1, 7, 7, new Pen(0xFFFFFFFF, 5, 1))
+        new Renderer(b).DrawLine(1, 1, 7, 7, new Pen(0xFFFFFFFF, 5, PenShape.Square))
+        Testing.Assert.AreEqual(new Renderer(a).GetPixel(1, 3), new Renderer(b).GetPixel(1, 3))
+        Testing.Assert.AreEqual(1, new ToolPath(PathKind.Outline, true, [0.0, 0.0, 1.0, 1.0]).Kind)
+        Testing.Assert.AreEqual(0, new ToolPath(0, false, [0.0, 0.0]).Kind)
+        Testing.Assert.AreEqual(2, new Slicer(1.0, 1.0, FillStrategy.OutlineOnly).Strategy)
+        Testing.Assert.AreEqual(1, new Slicer(1.0, 1.0, 1).Strategy)
+        Testing.Assert.AreEqual(0, new Slicer(1.0, 1.0).Strategy)
     }
 }

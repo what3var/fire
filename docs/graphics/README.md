@@ -53,9 +53,9 @@ changed: `fb.SetPaletteColor(i, color)`, `SetPaletteRgb(i, r, g, b)`, `GetPalett
 
 | Member | Meaning |
 | --- | --- |
-| `Framebuffer.Create(width, height, mode = ColorMode.Rgba)`, `new Framebuffer(width, height, mode = 0)` | a new picture; `ColorMode.Palette`: one byte per pixel, an index into the palette (changing a palette entry recolours every pixel with that index - palette animation). `Create` takes the `ColorMode` enum, the constructor the int (0 = `Rgba`, 1 = `Palette`; `new Framebuffer(w, h)` is RGBA either way) |
-| `Framebuffer.FromFile(path)`, `FromImage(bytes)`, `FromResource(resource)` | a picture from a PNG, BMP or GIF (the format is recognised by its first bytes; GIF: the first frame). An indexed picture becomes a palette framebuffer with the file's palette, everything else RGBA; a `mode` forces one: `FromFileAs(path, ColorMode.Palette)`, `FromImageAs(bytes, mode)`, `FromResourceAs(resource, mode)` take the enum, the three above the int (-1 = like the file, 0, 1) |
-| `Framebuffer.FromPixelsAs(width, height, bytes, ColorMode.Rgba, palette)`, `FromPixels(width, height, bytes, mode, palette)` | from raw pixels (RGBA: 4 bytes per pixel, palette: 1); the enum form first, `FromPixels` takes the mode as an int |
+| `new Framebuffer(width, height, mode = ColorMode.Rgba)` | a new picture; `ColorMode.Palette`: one byte per pixel, an index into the palette (changing a palette entry recolours every pixel with that index - palette animation) |
+| `Framebuffer.FromFile(path)`, `FromImage(bytes)`, `FromResource(resource)` | a picture from a PNG, BMP or GIF (the format is recognised by its first bytes; GIF: the first frame). An indexed picture becomes a palette framebuffer with the file's palette, everything else RGBA; a `mode` forces one: `FromFile(path, ColorMode.Palette)` |
+| `Framebuffer.FromPixels(width, height, bytes, mode = ColorMode.Rgba, palette)` | from raw pixels (RGBA: 4 bytes per pixel, palette: 1) |
 | `Width()`, `Height()`, `Mode()`, `Resize(w, h)` | size and mode |
 | `ToPng()` | the picture as the bytes of a PNG file - `IO.File.WriteAllBytes("x.png", fb.ToPng())` ([files](../stdlib/filesystem.md)) |
 | `ReadBytes()`, `WriteBytes(bytes)`, `ReadByte(i)`, `WriteByte(i, v)`, `ByteCount()` | raw access, row by row from the top |
@@ -64,9 +64,9 @@ changed: `fb.SetPaletteColor(i, color)`, `SetPaletteRgb(i, r, g, b)`, `GetPalett
 | `TransparentIndex` | the transparent palette index of a loaded picture (-1: none) |
 | `Accelerated` | true when the framebuffer lives on the GPU (below) |
 
-**Enums and ints.** A parameter of an enum type is an `int` one for overloading, so the same call cannot exist twice (`new Framebuffer(w, h, ColorMode.Palette)` is an error: an enum value does not go into an `int`
-parameter without `!int`). The enum forms therefore have their own names, ending in `As` (or `Create`): the int forms stay as they were and take what an enum value is
-under the hood (`ColorMode.Palette!int`, or just `1`).
+**Enums and ints.** Every member that takes a `ColorMode`, `BlitMode`, `PenShape`, `PathKind` or `FillStrategy` takes it as the enum and, as an overload
+of the same name, as its number (`new Framebuffer(w, h, 1)` is `new Framebuffer(w, h, ColorMode.Palette)`; the loaders also take -1: like the file) - an enum
+is a type of its own for overloading ([SPEC 5.4.3](../spec/SPEC.md#543-overloading-by-parameter-type)).
 
 Errors are a `GraphicsException`; a picture that cannot be read is an `ImageException`. `FromFile` reads only what the host allows (in spark and
 `forge` everything, an embedding host can restrict it).
@@ -82,7 +82,7 @@ Errors are a `GraphicsException`; a picture that cannot be read is an `ImageExce
 | areas (brush) | `FillRect`, `Fill(brush)` (everything), `FillCircle(cx, cy, r, b)`, `FillEllipse(cx, cy, rx, ry, b)`, `FillTriangle`, `FillPolygon(points, b)`, `FloodFill(x, y, b)`, `FloodFillBorder(x, y, b, borderColor)`, `FillRoundRect(x, y, w, h, radius, b)` |
 | lines (pen) | `DrawPoint`, `DrawLine(x0, y0, x1, y1, p)`, `DrawPath(points, p, closed)`, `DrawRect`, `DrawCircle`, `DrawEllipse`, `DrawTriangle`, `DrawPolygon(points, p, closed)`, `DrawRoundRect(x, y, w, h, radius, p)` |
 | text | `DrawText(x, y, text, brush, background, font, size)`, `TextWidth(text, font, size)`, `TextHeight(font, size)`, `TextAscent(font, size)` - see [fonts](fonts.md) |
-| pictures | `BlitAs(source, x, y, BlitMode.Blend, key)`, `BlitRegionAs(source, sx, sy, sw, sh, dx, dy, mode, key)`, `BlitScaledAs(source, sx, sy, sw, sh, dx, dy, dw, dh, mode, key)` with a `BlitMode`; `Blit`, `BlitRegion` and `BlitScaled` with the same arguments take the mode as an int (0 `Copy`, the default, 1 `Transparent`, 2 `Blend`) (a negative width or height mirrors) |
+| pictures | `Blit(source, x, y, mode, key)`, `BlitRegion(source, sx, sy, sw, sh, dx, dy, mode, key)`, `BlitScaled(source, sx, sy, sw, sh, dx, dy, dw, dh, mode, key)` with a `BlitMode` (`BlitMode.Copy` the default; or its number) (a negative width or height mirrors) |
 | effects | `DrawShadow`, `Blur`, `DrawMaterial` (below) |
 | clipping | `SetClip(x, y, w, h)`, `ResetClip()` - every drawing call stays inside |
 | a text console | `Print(text)`, `Locate(row, column)`, `SetColor(foreground, background)`, `CellWidth()`, `CellHeight()` - the framebuffer as a text screen with the console font |
@@ -90,8 +90,8 @@ Errors are a `GraphicsException`; a picture that cannot be read is an `ImageExce
 `points` is a flat array `[x0, y0, x1, y1, ...]`; polygons are filled with the even-odd rule. `BlitMode`: `Copy` (everything), `Transparent` (leave out
 transparent source pixels - alpha 0, or the colour key / transparent index of a palette picture), `Blend` (mix by alpha).
 
-**Brushes and pens:** `new SolidBrush(color)` (`Color` can be changed), `Pen.Create(color, width, PenShape.Square)` or `new Pen(color, width = 1, shape = 0)` (`Color`, `Width` 1..512;
-the shape `PenShape.Round` (0, default) or `Square` (1): the enum for `Pen.Create`, an int for the constructor). A translucent pen blends the whole line once (overlaps are not blended twice).
+**Brushes and pens:** `new SolidBrush(color)` (`Color` can be changed), `new Pen(color, width = 1, shape = PenShape.Round)` (`Color`, `Width` 1..512,
+`Shape`: `Round` or `Square`). A translucent pen blends the whole line once (overlaps are not blended twice).
 
 **Alpha blending** (`renderer.AlphaBlending`, on by default) mixes translucent colours with what is below - in an RGBA framebuffer. In a palette
 framebuffer an alpha from 128 is opaque, below it nothing is drawn. `Clear` and `ClearTo` always set the pixels as they are.
@@ -235,15 +235,15 @@ r.ClearTo(0xFFFFFFFF)
 r.FillCircle(50, 50, 30, new SolidBrush(0xFF000000))
 var mask = picture.ToMask()                    // dark pixels become the area to work
 var slicer = new Slicer(0.4, 25.4 / 100)       // line width 0.4 mm, a pixel is 1/100 inch
-slicer.Fill = FillStrategy.Contour             // or ZigZag, OutlineOnly (`slicer.Strategy` is the same as an int: 0, 1, 2)
+var zigzag = new Slicer(0.4, 25.4 / 100, FillStrategy.ZigZag)   // the strategy (default Contour; or ZigZag, OutlineOnly)
 var paths = slicer.Slice(mask)
 print(paths.Count > 0)                         // True
 var first = paths[0]
 print(first.Kind == PathKind.Outline || first.Kind == PathKind.Fill)   // True
 ```
 
-`Slicer(lineWidth, pixelSize)` with `overlap` (0.5), `Fill` (a `FillStrategy`; `Strategy` the same as an int), `simplifyTolerance`, `FlipY` (true: Y points up, like machine coordinates). Each
-`ToolPath` has `Kind` (an int that compares with `PathKind.Fill` or `Outline`; `ToolPath.Create(PathKind.Outline, closed, points)` makes one), `Closed`, `points` (`[x0, y0, x1, y1, ...]`), `Count()`, `X(i)`, `Y(i)`.
+`Slicer(lineWidth, pixelSize, strategy = FillStrategy.Contour)` with `overlap` (0.5), `Strategy` (the strategy as its number: 0, 1, 2), `simplifyTolerance`, `FlipY` (true: Y points up, like machine coordinates). Each
+`ToolPath` has `Kind` (an int that compares with `PathKind.Fill` or `Outline`; `new ToolPath(PathKind.Outline, closed, points)` makes one), `Closed`, `points` (`[x0, y0, x1, y1, ...]`), `Count()`, `X(i)`, `Y(i)`.
 
 ## See also
 

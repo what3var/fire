@@ -76,6 +76,9 @@ Where the type checker knows the value is an enum, `int n = Color.Blue` is the e
 
 The same holds for `T` in generic code when the type argument is an enum (`List<Color>`), and for the elements of `Color cs[]`.
 
+An enum is a type of its own for **overloading** too: `Show(int n)`, `Show(Color c)` and `Show(Shade s)` can stand side by side, an enum value runs the
+overload of its enum and a number the `int` one ([Overloading by type](08-classes.md#overloading-by-type)).
+
 ### A property with the enum's name
 
 A class may name a property (or field, parameter, local) after its enum type - `public StartupPosition StartupPosition`. Inside the class

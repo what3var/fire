@@ -96,6 +96,11 @@ static const char* ClassHolds(FgGen* g, const char* v, const char* name, bool is
     enumerable = isInterface && streq0(fcPlainName(g->c, name), "IEnumerable") ? fcFmt(g->c, "%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String || ", v, v, v) : "";
     return fcFmt(g->c, "(%s(%s.kind == K_Class && %s(%s)))", enumerable, v, IsOfFn(g, name), v);
 }
+/* (a value of the enum `name`: an Int that carries it) */
+static const char* EnumHolds(FgGen* g, const char* v, const char* name) {
+    fcSetAdd(g->isOfTypes, name);
+    return fcFmt(g->c, "(%s.kind == K_Int && %s(%s))", v, IsOfFn(g, name), v);
+}
 /* The C++ test that the arguments are what the hint assumed (OverloadHint.Holds). */
 static const char* HintHolds(FgGen* g, const FgHint* hint, const char* (*arg)(void* ctx, int i), void* ctx) {
     FcList* tests = fcListNew(g->c);
@@ -105,10 +110,11 @@ static const char* HintHolds(FgGen* g, const FgHint* hint, const char* (*arg)(vo
         const char* v = arg(ctx, i);
         const char* test;
         if (!*a) continue;
-        test = streq0(a, "u") ? fcFmt(g->c, "%s.kind == K_Undefined", v) : streq0(a, "k:int") ? fcFmt(g->c, "%s.kind == K_Int", v) : streq0(a, "k:float") ? fcFmt(g->c, "%s.kind == K_Float", v)
+        test = streq0(a, "u") ? fcFmt(g->c, "%s.kind == K_Undefined", v) : streq0(a, "k:int") ? fcFmt(g->c, "(%s.kind == K_Int && %s.reserved == 0)", v, v) : streq0(a, "k:float") ? fcFmt(g->c, "%s.kind == K_Float", v)
             : streq0(a, "k:bool") ? fcFmt(g->c, "%s.kind == K_Bool", v) : streq0(a, "k:char") ? fcFmt(g->c, "%s.kind == K_Char", v) : streq0(a, "k:string") ? fcFmt(g->c, "%s.kind == K_String", v)
             : streq0(a, "k:lambda") ? fcFmt(g->c, "%s.kind == K_Lambda", v) : streq0(a, "k:array") ? fcFmt(g->c, "(%s.kind == K_Array || %s.kind == K_Buffer)", v, v)
-            : streq0(a, "k:class") ? fcFmt(g->c, "%s.kind == K_Class", v) : streq0(a, "k:word") ? fcFmt(g->c, "%s.kind == K_Word", v) : ClassHolds(g, v, a + 2, a[0] == 'i');
+            : streq0(a, "k:class") ? fcFmt(g->c, "%s.kind == K_Class", v) : streq0(a, "k:word") ? fcFmt(g->c, "%s.kind == K_Word", v)
+            : a[0] == 'e' ? EnumHolds(g, v, a + 2) : ClassHolds(g, v, a + 2, a[0] == 'i');
         fcListAdd(g->c, tests, (void*)test);
     }
     return tests->count == 0 ? "true" : fgJoin(g->c, tests, " && ");

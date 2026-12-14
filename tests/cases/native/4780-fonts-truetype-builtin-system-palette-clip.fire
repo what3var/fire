@@ -44,7 +44,7 @@ r.DrawText(2, 30, "8x14 é中", ghost, blue, Fonts.Get("8x14"), 99)
 r.DrawText(2, 48, "console font", white, undefined, Fonts.Console(), 30)
 print(H.Of(fb))
 // 6: a palette framebuffer: from alpha 128 up a pixel is drawn
-var pfb = Framebuffer.Create(130, 40, ColorMode.Palette)
+var pfb = new Framebuffer(130, 40, ColorMode.Palette)
 var pr = new Renderer(pfb)
 pr.DrawText(2, 2, "AVAVHO iAi.", new SolidBrush(7), undefined, f, 20)
 pr.DrawText(2, 22, "HOAV", new SolidBrush(0xFFFF0000), new SolidBrush(2), f, 14)

@@ -78,7 +78,7 @@ while (win.Tick()) {
     }
     menu.Tick()                                         // draws what changed into `layer`
     // ... draw the scene into `screen` ...
-    screenRenderer.BlitAs(layer, 0, 0, BlitMode.Blend)
+    screenRenderer.Blit(layer, 0, 0, BlitMode.Blend)
 }
 ```
 

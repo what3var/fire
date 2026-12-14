@@ -1,0 +1,49 @@
+// An enum is a type of its own for overloading (SPEC 5.4.3, DECISIONS 14.12.2026): `F(int)` beside `F(ColorMode)`, two different enums, an enum
+// overload beside one with default values, constructors - chosen by the static types and, where only the values know (`any`), by the values.
+enum ColorMode { Rgba, Palette }
+enum Shade { Light, Dark }
+class G {
+    public static string F(int a, int m = 0, int key = -1) { return "int " + a + " " + m + " " + key }
+    public static string F(int a, ColorMode m) { return "enum " + a + " " + m }
+    public static string H(ColorMode m) { return "color " + m }
+    public static string H(Shade s) { return "shade " + s }
+    public static string H(int n) { return "int " + n }
+    public string M(ColorMode m) { return "M color " + m }
+    public string M(int n) { return "M int " + n }
+}
+class SubG : G {
+    public override string M(ColorMode m) { return "SubG color " + m }
+}
+class P {
+    public string what
+    construct(int w) { what = "int " + w }
+    construct(ColorMode m) { what = "mode " + m }
+    construct(Shade s, int n = 1) { what = "shade " + s + " " + n }
+}
+print(G.F(1))
+print(G.F(1, 1))
+print(G.F(1, ColorMode.Palette))
+print(G.F(1, 2, 3))
+print(G.H(ColorMode.Rgba))
+print(G.H(Shade.Dark))
+print(G.H(7))
+print(G.H(3!Shade))
+print(G.H(ColorMode.Palette!int))
+G g = new SubG()
+print(g.M(ColorMode.Palette) + " / " + g.M(4))
+print(new G().M(ColorMode.Rgba) + " / " + new G().M(5))
+print(new P(3).what)
+print(new P(ColorMode.Palette).what)
+print(new P(Shade.Dark).what)
+print(new P(Shade.Light, 2).what)
+// `any`: the values choose (5.4.3) - an enum value its enum's overload, a number the int one
+any a = Shade.Light
+print(G.H(a))
+any b = 5
+print(G.H(b))
+any c = ColorMode.Palette
+print(G.F(2, c))
+any d = ColorMode.Rgba
+print(new P(d).what)
+print(g.M(d) + " / " + g.M(b))
+//# name: native: overloads on enum parameters - int vs enum, two enums, defaults and arity, constructors, override, any
