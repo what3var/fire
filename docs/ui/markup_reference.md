@@ -38,7 +38,7 @@ Every element and attribute the markup knows, read from the classes of the packa
 | `MarkdownView` | `Markdown.MarkdownView` | markdown | none | `BasePath`, `Bordered`, `HighlightCode`, `Padding`, `TaskMarks`, `Text` | `OnLink` |
 | `Menu` | `UI.MenuItem` | ui | parts | `Header` |  |
 | `MenuBar` | `UI.MenuBar` | ui | parts |  |  |
-| `MenuItem` | `UI.MenuItem` | ui | parts | `Checkable`, `Header`, `Heading`, `Icon`, `Indent`, `IsChecked`, `Shortcut` | `OnClick` |
+| `MenuItem` | `UI.MenuItem` | ui | parts | `Checkable`, `Header`, `Heading`, `Icon`, `Indent`, `IsChecked`, `Radio`, `Shortcut` | `OnClick`, `OnOpen` |
 | `MenuSeparator` | `-` | ui | none |  |  |
 | `Panel` | `UI.Panel` | ui | elements | `Filled`, `ShowBorder` |  |
 | `Path` | `UI.Path` | ui | none | `Data`, `Fill`, `Stroke` |  |

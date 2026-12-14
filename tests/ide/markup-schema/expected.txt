@@ -1252,9 +1252,11 @@ element MenuItem  class UI.MenuItem  package -
   prop Icon geometry
   prop Indent int
   prop IsChecked bool
+  prop Radio bool
   prop Shortcut text
   prop ToolTip text
   event OnClick()
+  event OnOpen()
 element MenuSeparator  class -  package -
   children none
   create -

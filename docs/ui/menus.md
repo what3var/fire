@@ -64,6 +64,8 @@ window.Run()
 | `<MenuSeparator/>` | `menu.Add(UI.MenuItem.Separator())` | a line |
 | `Shortcut="Ctrl+O"` | `item.Shortcut = "Ctrl+O"` | the short key: shown on the right, and the key runs the row of a `MenuBar` of the window (below) |
 | `Checkable`, `IsChecked` | the same | a check mark; a click toggles it before the action runs |
+| `Radio="true"` | `item.Radio = true` | a choice of one: a dot instead of the check mark; a click checks the row (a checked one stays checked) and unchecks the other radio rows of the menu between the same separators (`UI.MenuItem.CheckRadio(rows, item)` does the same in code) |
+| `OnOpen="Fill"` | `item.OnOpen = func () => { ... }` | called right before the submenu of the row opens (a menu of the bar too): it may fill `item.Items` anew - a list that changes (what is installed, the files of a folder). A row with it is a submenu while it has no rows yet; it opens only when it has rows after the call |
 | `Enabled="false"` | `item.Enabled = false` | greyed, cannot be chosen |
 | `ToolTip="Writes the file"` | `item.ToolTip = "Writes the file"` | a hint next to the row ([tooltips of menu rows](#tooltips)); `{I18n spark:menu.save.tip}` as for `Header` |
 | `Icon="Folder"` | `item.Icon = UI.Icons.Folder()` | a symbol in a column on the left (16 px, in the colour of the text): a name of `UI.Icons`, path data or `{Expr ...}` giving a `UI.Geometry` |
