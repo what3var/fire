@@ -330,6 +330,28 @@ Argumente nehmen kann, ein Empfaenger mit unbekannter Basis, benannte Argumente;
 Ueberladung war schon `TC038`. Typpruefer: typechecker3.c NoOverloadFits/SubtypeMayTake/ExtensionNoOverloadFits. Konformanz types 3032/3033, native 5392
 (der Weg ueber `any` bleibt die `ArgumentException`, VM und nativ gleich). Im Repo-Code fand sich kein solcher Aufruf.
 
+**Nachtrag 14.12.2026 (3): Operatoren und die einzelne Erweiterungsmethode** (Entscheidung des Besitzers: "We still have to check the operator
+overloads. At that point we can also tackle 1)."). Offen geblieben waren aus (2): eine Methode einer Basistyp-Erweiterung, die als einzige ihres Namens
+passt (`"a".Y("s")` mit nur `Y(int n)` uebersetzte und warf zur Laufzeit), und die Operatoren einer Klasse. Jetzt:
+- Die einzelne Erweiterungsmethode bekommt die Argumentpruefung jedes Aufrufs (die Meldungen von CheckAssignable: Klasse, Array, andere Art, TC037)
+  fuer die Argumente bekannten Typs: `TC002` "Cannot assign a value of type 'string' to parameter 'n' of 'Y' of type 'int'", lax wie strict; eine Zahl
+  in einen `string`-Parameter ist `TC037` (Warnung). `any`/unbekannt, ein Lambda, ein Array-Literal, ein generischer oder Lambda-Parameter: unveraendert
+  (Laufzeit); keine neuen Laufzeit-Einheitenpruefungen am Aufruf (der Code bleibt gleich).
+- Operatoren (`operator*`, `operator==`, ..., `operator[]` lesen/schreiben) werden wie Aufrufe gewaehlt und geprueft: die Kandidaten der Klasse des
+  linken Operanden, der rechte (Index; Index und Wert) als Argument. Ein gewaehlter Operator gibt dem Ausdruck seinen Ergebnistyp (`Box c = b *
+  Color.Red`, `b *= 2` und `bool x = b < 5` brauchen in strict keinen Cast mehr; bei Laufzeitwahl der gemeinsame Ergebnistyp aller Ueberladungen).
+  `TC002`, lax wie strict, wo die Typen bekannt sind: mehrere Ueberladungen und keine nimmt den Operanden ("No operator '*' of 'Box' takes (Shade) -
+  the candidates are operator*(int), operator*(Color)"); ein einzelner Operator, dessen Parameter ihn nie nimmt ("Cannot assign ... to parameter 'i' of
+  'operator[]' of 'One' ..."); ein Objekt, dessen Klasse (und keine abgeleitete) den Operator nicht hat - der eingebaute nimmt kein Objekt, ausser
+  `==`/`!=` und `+` mit einem String rechts; ein Objekt nur rechts (`2 * box`: es zaehlt nur der linke Operand, SPEC 5.11). Kein Urteil: rechter
+  Operand `any` oder nicht voll bekannt, links ein Interface oder eine nicht voll bekannte Klasse, eine abgeleitete Klasse mit passender Ueberladung,
+  Typparameter der Klasse; im Ausdrucksbaum vom Modus. Ein zusammengesetzter Zuweisungsoperator ist Operator plus Zuweisung und folgt dem. Doppelte
+  Operator-Signaturen waren schon `E4000` (die Meldung nennt bei GetIndex/SetIndex jetzt `operator[]`). Laufzeit (VM, nativ) war schon richtig und
+  gleich: Wahl nach den Punkten von 5.4.3 (Enum eigener Typ), passt keiner, laeuft der erste und seine Parameterpruefung wirft. Nicht geaendert: die
+  eingebauten Operatoren unter sich (`true * 2`, `"a" - 1`) bleiben Laufzeitfehler; es gibt keine ueberladbaren unaeren Operatoren und keine
+  Konvertierungen. Typpruefer: typechecker3.c InferClassOperator/ClassOperator/IndexOperator, ExtensionNoOverloadFits/CheckExtensionArgument. Konformanz
+  types 3034-3037, native 5393/5394.
+
 ### D4. Ein Enum als Typargument ist zur Laufzeit bekannt
 
 `Bag<Color>`: bisher ließ der Compiler das Typargument eines Enums zur Laufzeit leer - mit der Begründung, dass auch eine einzelne Deklaration
