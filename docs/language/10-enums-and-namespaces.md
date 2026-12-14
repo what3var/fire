@@ -60,7 +60,7 @@ try { Color.Parse("Pink") } catch (ArgumentException e) { print(e.Message) }
 ### Declarations with an enum are checked
 
 A parameter, a field, a property, a return value or a variable declared with an enum (`Color c`) takes a value of that enum or `undefined`.
-Anything else is an `ArgumentException` at run time (`Parameter 'c' is a Color, not Int.`) - also a value of another enum. A number goes in with a
+Anything else is an `ArgumentException` at run time (`Parameter 'c' is of type Color, not Int.`) - also a value of another enum. A number goes in with a
 cast, and the number of an enum value comes out with one:
 
 ```fire
@@ -68,7 +68,7 @@ Color c = Color.Green
 c = 2!Color             // a number: with a cast
 int n = c!int           // 2
 any five = 5
-c = five                // ArgumentException: Variable 'c' is a Color, not Int.
+c = five                // ArgumentException: Variable 'c' is of type Color, not Int.
 ```
 
 Where the type checker knows the value is an enum, `int n = Color.Blue` is the error `TC001` (write `Color.Blue!int`). Where it does not know (`any v = Color.Blue; int n = v`) the enum value still goes into an `int` and becomes its number there, as with `c!int`: `print(n)` gives `2` and `n is of int` is `True`. The same holds for a parameter, a field, a return value and an element of

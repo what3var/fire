@@ -1844,6 +1844,16 @@ static void CheckExtensionArgument(FcTC* t, FcMethodDecl* m, FcLambdaParam* p, c
     if (!Assignable(t, arg, declared)) { ReportError(t, TC_ArgumentCode, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, arg), what, S_(t, declared)), ae->line); return; }
     CheckNumberAsText(t, arg, declared, what, ae->line);
 }
+/* An argument whose type is not known (`any`) for the single extension method: what every single method says of it - a warning in lax mode, an error in
+ * strict mode (DECISIONS Nachtrag 14.12.2026 (4)); the parameters ExtensionCheckedParam leaves to the run time are left */
+static void ExtensionDynamicArgument(FcTC* t, FcMethodDecl* m, int i, const FcST* arg, FcExpr* ae) {
+    FcLambdaParam* p = i < m->params->count ? (FcLambdaParam*)m->params->items[i] : NULL;
+    const FcST* declared;
+    if (p == NULL || p->byRef || p->type == NULL || fcTrIsInferred(p->type) || fcHasTypeParamNamed(m->typeParams, p->type->baseName)
+        || (p->type->typeArgs && p->type->typeArgs->count > 0) || streq0(p->type->baseName, "lambda") || p->type->lambdaSignature != NULL) return;
+    if ((declared = Declared(t, p->type, p->arrayRanks->count, NULL)) == NULL || stIsDynamic(declared)) return;
+    CheckDynamicAssignable(t, arg, declared, ae->line, TF(t, "parameter '%s' of '%s'", p->name, m->name), TC_ArgumentCode, ae);
+}
 /* The arguments of a call of a base-type extension's method: one method of the name - the argument check of every call for the arguments whose
  * type is known; two or more - TC002 where none takes the types of the arguments (SPEC 5.4.3) */
 static void ExtensionNoOverloadFits(FcTC* t, const FcST* target, const char* name, FcList* args, FcList* argExprs, int line) {
@@ -1855,6 +1865,7 @@ static void ExtensionNoOverloadFits(FcTC* t, const FcST* target, const char* nam
             FcExpr* ae = (FcExpr*)argExprs->items[i];
             FcLambdaParam* p = ExtensionCheckedParam(t, m, i, (const FcST*)args->items[i], ae);
             if (p) CheckExtensionArgument(t, m, p, (const FcST*)args->items[i], ae);
+            else if (IsDynamicValue((const FcST*)args->items[i]) && t->treeTypes == NULL) ExtensionDynamicArgument(t, m, i, (const FcST*)args->items[i], ae);
         }
         return;
     }
@@ -1877,7 +1888,7 @@ static bool SubtypeDeclares(FcTC* t, const char* cls, const char* name) {
 static void ReportOperator(FcTC* t, const char* text, int line) { (t->treeTypes != NULL ? Report : ReportError)(t, TC_ArgumentCode, text, line); }
 /* The candidates of the operator `name` (operator*, GetIndex, SetIndex) of the left operand's class for these operands: the result type of the one
  * that runs where the types decide (NULL: not known here); TC002 where none takes them */
-static const FcST* ClassOperator(FcTC* t, const FcST* receiver, const char* name, const char* symbol, int argc, FcList* args, int line) {
+static const FcST* ClassOperator(FcTC* t, const FcST* receiver, const char* name, const char* symbol, int argc, FcList* args, FcExpr* firstExpr, int line) {
     FcList* candidates = FindMethods(t, receiver, name, argc);
     const FcST* same = NULL;
     FcCand* picked;
@@ -1891,7 +1902,15 @@ static const FcST* ClassOperator(FcTC* t, const FcST* receiver, const char* name
             FcLambdaParam* p = (FcLambdaParam*)c->method->params->items[i];
             const FcST* arg = (const FcST*)args->items[i];
             const FcST* declared;
-            if (p->byRef || !fcArgKnown(t, arg) || (p->type && c->map && fcDictHas(c->map, p->type->baseName))) continue;
+            if (p->byRef || (p->type && c->map && fcDictHas(c->map, p->type->baseName))) continue;
+            if (!fcArgKnown(t, arg)) {
+                /* (an operand whose type is not known: what a single method says of such an argument - a warning in lax mode, an error in strict mode,
+                 * DECISIONS Nachtrag 14.12.2026 (4); the run time checks it) */
+                if (IsDynamicValue(arg) && t->treeTypes == NULL && (declared = Declared(t, p->type, p->arrayRanks->count, c->map)) != NULL && !stIsDynamic(declared))
+                    CheckDynamicAssignable(t, arg, declared, line, TF(t, "parameter '%s' of 'operator%s' of '%s'", p->name, symbol, S_(t, receiver)), TC_ArgumentCode,
+                        i == 0 ? firstExpr : NULL);
+                continue;
+            }
             declared = Declared(t, p->type, p->arrayRanks->count, c->map);
             if (declared == NULL || stIsDynamic(declared) || StaticScore(t, arg, p, c->method, c->map) != TC_NoMatch || Assignable(t, arg, declared)) continue;
             if (SubtypeMayTake(t, receiver->cls, name, args)) break;
@@ -1917,16 +1936,16 @@ static const FcST* ClassOperator(FcTC* t, const FcST* receiver, const char* name
 }
 /* `x[i]` (GetIndex, argc 1) and `x[i] = v` (SetIndex, argc 2; value NULL: the index alone is checked) of an object: the result of the `operator[]`
  * that runs where the types decide; TC002 where the types are known and none takes them */
-static const FcST* IndexOperator(FcTC* t, const FcST* target, const char* name, int argc, const FcST* index, const FcST* value, int line) {
+static const FcST* IndexOperator(FcTC* t, const FcST* target, const char* name, int argc, const FcST* index, const FcST* value, FcExpr* indexExpr, int line) {
     FcList* args = fcListNew(TC_);
     if (target->cls == NULL || IsInterface(t, target->cls) || !FullyKnown(t, target)) return NULL;
     fcListAdd(TC_, args, (void*)index);
     if (value) fcListAdd(TC_, args, (void*)value);
-    return ClassOperator(t, target, name, "[]", argc, args, line);
+    return ClassOperator(t, target, name, "[]", argc, args, indexExpr, line);
 }
 /* A binary operator a class may declare: the type of its result where an operator of the left operand's class runs (NULL: the built-in one, or not
  * known); TC002 where the operands are known and neither an operator of the class nor the built-in one takes them */
-static const FcST* InferClassOperator(FcTC* t, FcBinaryOp op, const char* symbol, const FcST* left, const FcST* right, int line) {
+static const FcST* InferClassOperator(FcTC* t, FcBinaryOp op, const char* symbol, const FcST* left, const FcST* right, FcExpr* rightExpr, int line) {
     const char* name = TF(t, "operator%s", symbol);
     bool equality = op == BOP_Eq || op == BOP_NotEq;
     FcList* args = fcListNew(TC_);
@@ -1942,7 +1961,7 @@ static const FcST* InferClassOperator(FcTC* t, FcBinaryOp op, const char* symbol
         return NULL;
     }
     if (left->cls == NULL || IsInterface(t, left->cls) || !FullyKnown(t, left)) return NULL;
-    if ((result = ClassOperator(t, left, name, symbol, 1, args, line)) != NULL) return result;
+    if ((result = ClassOperator(t, left, name, symbol, 1, args, rightExpr, line)) != NULL) return result;
     if (FindMethods(t, left, name, 1)->count > 0 || equality || !fcArgKnown(t, right) || right->kind == STK_Undefined || (op == BOP_Add && right->kind == STK_String)
         || SubtypeDeclares(t, left->cls, name)) return NULL;
     ReportOperator(t, TF(t, "No operator '%s' of '%s' takes (%s) - '%s' declares no 'operator%s', and the built-in '%s' takes no object", symbol, S_(t, left), S_(t, right),

@@ -352,6 +352,40 @@ passt (`"a".Y("s")` mit nur `Y(int n)` uebersetzte und warf zur Laufzeit), und d
   Konvertierungen. Typpruefer: typechecker3.c InferClassOperator/ClassOperator/IndexOperator, ExtensionNoOverloadFits/CheckExtensionArgument. Konformanz
   types 3034-3037, native 5393/5394.
 
+**Nachtrag 14.12.2026 (4): die eingebauten Operatoren unter eingebauten Typen, `any` am einzelnen Operator, die Laufzeitmeldung ohne Artikel**
+(Entscheidungen des Besitzers zu den offenen Punkten von (3)):
+- A. `b[1] = 5` mit nur `operator[](int, string)`/`operator[](Color, string)` bleibt `TC002`, obwohl die Laufzeit die Zahl in den `string`-Parameter
+  als Text nehmen wuerde ("this case must be cast explicitly"): der Text wird ausdruecklich uebergeben, `5.ToString()` oder `"" + 5` (`5!string`
+  macht keinen Text, `TC013`). SPEC 5.4.3.
+- B. Ein Operand `any` am einzelnen Operator seines Symbols einer Klasse (auch `operator[]`, Index) und ein Argument `any` an der einzelnen
+  Methode eines Namens einer Basistyp-Erweiterung (`"a".PadLeft(k)`) bekommen, was eine einzelne Methode zu einem `any`-Argument sagt: lax
+  Warnung, strict Fehler ("Cannot assign a value of type 'any' to parameter 'o' of 'operator-' of 'One' of type 'One' without a cast - ...").
+  Mehrere Ueberladungen: weiter nichts (die Werte waehlen). Typpruefer: typechecker3.c ClassOperator, ExtensionDynamicArgument.
+- C. Die eingebauten Operatoren werden zur Uebersetzungszeit geprueft, wo beide Typen bekannt sind - `TC002`, lax wie strict (SPEC 1.1):
+  Arithmetik (`+ - * / % ^`) und Ordnung (`< <= > >=`) nehmen Zahlen (`int`, `float`, `word`, Enum-Wert, `char`), die Bitoperatoren
+  (`& | # << >> >>>`) dieselben ohne `float`. **Ein `char` ist sein Code, ein `int`** (`'a' + 1` ist 98, `c * 1.5` ein float, `w + c` ein word,
+  `c < 100` und `c == 97` vergleichen den Code wie `1 == 1.0`); das war vorher auch zur Laufzeit ein Fehler ("Type Char is not numeric.") und
+  gilt jetzt in VM und nativ (fire_rt.h charOperands, auch der Debugger-Ausdruck). **Ein `bool` ist keine Zahl**: `true * -1` ist
+  `TC002` ("... takes no bool ('bool' * 'int') - write 'true!int' for its number (true is 1, false 0)"; `&`/`|`/`#` zweier bools: `&&`/`||`/`!=`);
+  `true!int * -1` ist ein `int` (-1) - `b!int` gibt es seit heute (vorher "Cannot coerce type Bool to Int."). Das ist die Empfehlung (gerader:
+  wie `int x = true` und Enums mit `!int`); der Besitzer bestaetigt sie noch. Die andere Wahl ist je eine Zeile: `TC_BOOL_IS_NUMBER`
+  (typechecker2.c) und `FIRE_BOOL_NUMBER` (fire_rt.h). **Ein `string`** verbindet mit `+` (links oder rechts, mit jedem Wert - unveraendert)
+  und vergleicht sich mit einem string (`<` ...); jeder andere Operator mit einem string ist der Fehler ("The built-in operator '-' takes no
+  string ('string' - 'int') - only '+' joins texts"); Arrays und Lambdas nehmen an keiner Arithmetik teil, ein float an keinem Bitoperator.
+  Nicht beurteilt: `==`/`!=` (verschiedene Arten sind ungleich, kein Laufzeitfehler), `&&`/`||` (Bedingungen, `TC001`), `??`, Objekte (5.11),
+  `undefined`, `any`. Ein Operand `any` am eingebauten Operator meldet nichts: der eingebaute Operator ist wie eine Methode mit mehreren
+  Ueberladungen (int, float, word, string ...), die Werte waehlen, und das Ergebnis ist `any` (in strict braucht es beim Speichern ohnehin einen
+  Cast). Ergebnistypen: `int`/`char` mit `int`/`char` -> `int`, mit `float` -> `float`, mit `word` -> `word`, `b!int * int` -> `int`.
+- D. Die Laufzeitmeldung einer Deklaration mit Klasse, Enum, Typparameter oder generischer Klasse raet keinen Artikel mehr ("Parameter 'o' is
+  an One"): "Parameter 'o' is of type One, not Int.", "... is of type Dog and never undefined.", "... is of type Bag<int>, not Bag<string>.",
+  "An element of an array of Cat must be of type Cat (or undefined), not Int." (VM und nativ, JSON ebenso); die festen Arten bleiben ("is an
+  int", "is a string"). Nicht geaendert: die Warnungen des VM-Dangling-Watch ("of a Shelf", nur VM).
+Fallout: kein Paket, keine App, kein Beispiel, keine Vorlage traf C (Pakete in zwei Durchgaengen 0 Fehler; spark, Erweiterungen, ember, Samples,
+Vorlagen: dieselben Meldungen wie vorher); B gibt in den Paketen 19 neue lax-Warnungen (`Substring`/`IndexOf` mit `any`-Argument in http, regex,
+ui, ui.code; `list[x]` mit `x` any in assistant, circuits, circuits.ui) - die Laufzeit prueft sie wie bisher. Getroffen wurden nur Tests: native
+0070 (Laufzeitfehler mit Literalen, jetzt ueber `any`), 2222 (`t!` mit int-Anker: `true` wird 1), die erwarteten Texten "is of type". Konformanz types 3034/3035
+(B), 3044 (lax), 3045 (strict), 3046 (char strikt typisiert), native 5398 (VM und nativ: char als Code, `b!int`, Laufzeitfehler ueber `any`).
+
 ### D4. Ein Enum als Typargument ist zur Laufzeit bekannt
 
 `Bag<Color>`: bisher ließ der Compiler das Typargument eines Enums zur Laufzeit leer - mit der Begründung, dass auch eine einzelne Deklaration

@@ -128,7 +128,7 @@ class Cat : Animal { }
 Dog dogs[] = new Dog[2]
 dogs[0] = new Dog()
 any other = new Cat()
-try { dogs[1] = other } catch (ArgumentException e) { print(e.Message) }   // An element of an array of Dog must be a Dog (or undefined), not Cat.
+try { dogs[1] = other } catch (ArgumentException e) { print(e.Message) }   // An element of an array of Dog must be of type Dog (or undefined), not Cat.
 Animal all[] = dogs                 // fine: every Dog is an Animal
 try { all[1] = other } catch (ArgumentException e) { print(e.Message) }    // the same: it is still the Dog array
 defined Color colors[] = new Color[2]

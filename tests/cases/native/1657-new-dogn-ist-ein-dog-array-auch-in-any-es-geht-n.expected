@@ -1,7 +1,7 @@
 1 An array of Dog cannot be stored where an array of Cat is declared.
 2 An array of Dog cannot be stored where an array of Stone is declared.
 3 accepted
-4 An element of an array of Dog must be a Dog (or undefined), not Cat.
+4 An element of an array of Dog must be of type Dog (or undefined), not Cat.
 5 accepted
 6 An array of Dog cannot be stored where an array of Cat is declared.
 7 An array of Dog cannot be stored where an array of Cat is declared.
@@ -15,5 +15,5 @@
 15 accepted
 16 An array of Dog cannot be stored where an array of Cat is declared.
 17 accepted
-18 An element of an array of Dog must be a Dog (or undefined), not Cat.
+18 An element of an array of Dog must be of type Dog (or undefined), not Cat.
 44 0.5m []
