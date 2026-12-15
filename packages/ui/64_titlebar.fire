@@ -83,7 +83,8 @@ namespace UI {
         }
 
         bool CanMin(Root root) { return this.CanMinimize && this.Floating(root) == undefined }
-        bool CanMax(Root root) { return this.CanMaximize && this.Floating(root) == undefined }
+        // (a window that is not Resizable cannot be maximized by the user: no button, no double click)
+        bool CanMax(Root root) { return this.CanMaximize && this.Floating(root) == undefined && (root == undefined || root.Window == undefined || root.Window.Resizable) }
 
         // The buttons shown, from the left: their kinds (0 minimize, 1 maximize, 2 close), by the rule.
         public List Shown(Root root) {

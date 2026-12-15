@@ -68,6 +68,7 @@
 #define FIRE_DISPLAY_CAPTION 1
 #define FIRE_DISPLAY_CLASS 1
 #define FIRE_DISPLAY_OWNER 1
+#define FIRE_DISPLAY_LIMITS 1
 #ifdef FIRE_DD_WIN32
 #define FIRE_DISPLAY_LIVE_RESIZE 1
 #endif
@@ -285,6 +286,12 @@ static int fire_display_windowOp(FireDisplayWindow* w, int op) {
     FIRE_DD_SWITCH(w->kind, FIRE_DD_B)
 #undef FIRE_DD_B
     return 0;
+}
+/* Window.Resizable, MinWidth, MinHeight, MaxWidth, MaxHeight (0: no limit): see fire_display_c.h. Also for a window that is not open yet. */
+static void fire_display_setLimits(FireDisplayWindow* w, int resizable, int minW, int minH, int maxW, int maxH) {
+#define FIRE_DD_B(m, p) fire_##p##_setLimits(&w->u.m, resizable, minW, minH, maxW, maxH); break;
+    FIRE_DD_SWITCH(w->kind, FIRE_DD_B)
+#undef FIRE_DD_B
 }
 /* Window.Title: the new text of the title bar (UTF-8), for a window that is open. */
 static void fire_display_setTitle(FireDisplayWindow* w, const char* title) {

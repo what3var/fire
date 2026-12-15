@@ -51,6 +51,12 @@
  *                                                             - where the desktop moves the window, and its buttons (Windows: the hit test, snap layouts on maximize)
  *   int  fire_display_presentPath(w)                        [FIRE_DISPLAY_PRESENT_PATH] how the window shows its frames: 2 through DirectComposition (Windows),
  *                                                             1 the display's usual way (Window.PresentPath)
+ *   void fire_display_setLimits(w, resizable, minW, minH, maxW, maxH)   [FIRE_DISPLAY_LIMITS] Window.Resizable and Window.MinWidth/MinHeight/MaxWidth/MaxHeight: what the
+ *                                                             user may do with the size of the window - `resizable` 0: nothing (no sizing border, no maximize box, or the same minimum and maximum
+ *                                                             size said to the window manager), the others: the smallest and the largest size of the window as fire_display_setSize counts it (the
+ *                                                             content, without the frame; 0: no limit; max >= min where both are set). Called before the window opens (the display keeps them for the
+ *                                                             window it makes) and whenever they change; a window that is open and outside them is brought inside (a FIRE_EV_RESIZE follows). The
+ *                                                             program's own fire_display_setSize is kept inside them by the bridge already; a window with `resizable` 0 is still sized by it
  *   void fire_display_setLive(w, fn, ctx)                   [FIRE_DISPLAY_LIVE_RESIZE] Window.AutoResize = Fluent: while the user drags the edge of the window the desktop runs
  *                                                             a loop of its own that blocks fire_display_pump (Windows); a display that has this calls fn(ctx) from inside that loop - about 60
  *                                                             times a second - so that the program goes on (the bridge runs a cycle of the window in it: events, drawing, frame). fn is only set

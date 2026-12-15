@@ -29554,6 +29554,7 @@ FIRE_BRIDGE_NATIVE(windows, 53, "__GRPHWinSetTitle")
 FIRE_BRIDGE_NATIVE(windows, 54, "__GRPHWinSetCaption")
 FIRE_BRIDGE_NATIVE(windows, 55, "__GRPHWinUserRegistry")
 FIRE_BRIDGE_NATIVE(windows, 56, "__GRPHWinClass")
+FIRE_BRIDGE_NATIVE(windows, 57, "__GRPHWinSetLimits")
 FIRE_BRIDGE_NATIVE(reflection, 0, "__refl_class_name")
 FIRE_BRIDGE_NATIVE(reflection, 1, "__refl_class_info")
 FIRE_BRIDGE_NATIVE(reflection, 2, "__refl_members")
@@ -63473,8 +63474,18 @@ static const char* fmdElementImport(const char* tag) {
     }
     return NULL;
 }
+/* the attributes of `<Window>` that are a setting of the root under a shorter name (like Title, Width and Height are the window's: `<Window AutoSize="true" MinWidth="320">`
+ * is `UIRoot.AutoSize` and `UIRoot.WindowMinWidth`); the longer name keeps working. The names are the ones of the root's settings that the window has under that name. */
+static const char* const fmdWindowAliases[][2] = {
+    { "AutoSize", "UIRoot.AutoSize" }, { "Resizable", "UIRoot.Resizable" },
+    { "MinWidth", "UIRoot.WindowMinWidth" }, { "MinHeight", "UIRoot.WindowMinHeight" },
+    { "MaxWidth", "UIRoot.WindowMaxWidth" }, { "MaxHeight", "UIRoot.WindowMaxHeight" }
+};
 static const FmPropDef* fmdRootProperty(const char* attribute) {
     int i;
+    for (i = 0; i < (int)(sizeof fmdWindowAliases / sizeof fmdWindowAliases[0]); i++) {
+        if (fmIEq(attribute, fmdWindowAliases[i][0])) { attribute = fmdWindowAliases[i][1]; break; }
+    }
     if (!fmdState) return NULL;
     for (i = 0; i < fmdState->roots->count; i++) {
         const FmPropDef* p = (const FmPropDef*)fmdState->roots->items[i];
@@ -68604,6 +68615,7 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
             fcListAdd(c, names, (void*)"Class"); fcListAdd(c, names, (void*)"Base"); fcListAdd(c, names, (void*)"namespace"); fcListAdd(c, names, (void*)"Binding"); fcListAdd(c, names, (void*)"DataType"); fcListAdd(c, names, (void*)"Width"); fcListAdd(c, names, (void*)"Height");
             if (kind == FM_WINDOW) {
                 fcListAdd(c, names, (void*)"Title");
+                fcListAdd(c, names, (void*)"AutoSize"); fcListAdd(c, names, (void*)"Resizable"); fcListAdd(c, names, (void*)"MinWidth"); fcListAdd(c, names, (void*)"MinHeight"); fcListAdd(c, names, (void*)"MaxWidth"); fcListAdd(c, names, (void*)"MaxHeight");
                 if (b->st) { for (k = 0; k < (size_t)b->st->roots->count; k++) fcListAdd(c, names, (void*)((const FmPropDef*)b->st->roots->items[k])->name); }
             }
             fmbP(b, FMB_E_ROOT_ATTRIBUTE, line, col, fmbWithHint(c, fcFmt(c, "'%s' has no attribute '%s'.", root->local, name), fmbNearest(name, names)));
@@ -100620,6 +100632,15 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
         if (fmIEq(tag, "Window")) smAddAttr(t, items, "Title", "the title of the window");
         smAddAttr(t, items, "Width", "pixels");
         smAddAttr(t, items, "Height", "pixels");
+        if (fmIEq(tag, "Window")) {
+            /* (the settings of the root that the window has under a shorter name: UIRoot.AutoSize, UIRoot.Resizable, UIRoot.WindowMinWidth ...) */
+            static const char* const shortNames[] = { "AutoSize", "Resizable", "MinWidth", "MinHeight", "MaxWidth", "MaxHeight", NULL };
+            int k;
+            for (k = 0; shortNames[k]; k++) {
+                const FmPropDef* rp = fmRootProperty(shortNames[k]);
+                if (rp) smAddAttr(t, items, shortNames[k], fcFmt(t, "the window: %s", smDescribe(t, rp)));
+            }
+        }
         if (fmIEq(tag, "Window") && fmdRootProperties())
             for (i = 0; i < fmdRootProperties()->count; i++) {
                 const FmPropDef* rp = (const FmPropDef*)fmdRootProperties()->items[i];

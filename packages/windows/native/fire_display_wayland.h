@@ -269,6 +269,8 @@ typedef struct FireDwlWindow {
     int maxFull;                  /* Maximize of a frameless window: through set_fullscreen (1 asked or given, 2 being left) - IsMaximized, not IsFullscreen */
     int fsW, fsH;                 /* the size before full screen (a compositor may leave the size of the window to it afterwards: configure 0 x 0) */
     int winW, winH;          /* the framebuffer's part of the window (logical pixels) */
+    int fixedSize, limMinW, limMinH, limMaxW, limMaxH;   /* Window.Resizable = false, Window.MinWidth ... MaxHeight (the framebuffer's part; 0: no limit) */
+    int limSent[4];          /* what xdg_toplevel was told last (min width, min height, max width, max height of the whole surface; -1: nothing yet) */
     int vsync, touchMouse, cursor, direct, backdrop;
     char* title;
     FireDwlBuffer buffers[2];
@@ -318,6 +320,7 @@ static void fire_dwl_init(FireDwlWindow* w) {
     memset(w, 0, sizeof *w);
     w->vsync = 1; w->touchMouse = 1; w->cursor = -1; w->intScale = 1; w->touchMouseFinger = -1;
     w->repeatRate = 25; w->repeatDelay = 600;
+    w->limSent[0] = w->limSent[1] = w->limSent[2] = w->limSent[3] = -1;
     pthread_mutex_init(&w->lock, NULL);
 }
 
@@ -325,6 +328,33 @@ static double fire_dwl_scaleOf(const FireDwlWindow* w) { return w->fracScale120 
 /* (fire's own title bar: drawn when the compositor draws no frame - not in full screen) */
 static int fire_dwl_bar(const FireDwlWindow* w) { return w->csd && !w->fullscreen; }
 static int fire_dwl_titleH(const FireDwlWindow* w) { return fire_dwl_bar(w) ? FIRE_DWL_TITLE : 0; }
+/* A size of the framebuffer's part kept inside Window.MinWidth ... MaxHeight (the largest first: the smallest wins). */
+static void fire_dwl_clamp(const FireDwlWindow* w, int* width, int* height) {
+    if (w->limMaxW > 0 && *width > w->limMaxW) *width = w->limMaxW;
+    if (w->limMaxH > 0 && *height > w->limMaxH) *height = w->limMaxH;
+    if (w->limMinW > 0 && *width < w->limMinW) *width = w->limMinW;
+    if (w->limMinH > 0 && *height < w->limMinH) *height = w->limMinH;
+}
+/* xdg_toplevel.set_min_size / set_max_size (0: none; the size of the whole surface - fire's own title bar is part of it): Window.MinWidth ... MaxHeight, and for a
+ * window that is not Resizable the present size as both (the compositor then offers no sizing). Only what changed is sent; it takes effect with the next commit. The
+ * caller holds the lock (or the window is not shared yet). Full screen is the compositor's business: no limits then. */
+static void fire_dwl_applyLimits(FireDwlWindow* w) {
+    int v[4], T;
+    if (w->toplevel == NULL) return;
+    T = fire_dwl_titleH(w);
+    if (w->fixedSize && !w->fullscreen) {
+        int cw = w->winW, ch = w->winH;
+        fire_dwl_clamp(w, &cw, &ch);
+        v[0] = v[2] = cw; v[1] = v[3] = ch + T;
+    } else {
+        v[0] = w->fullscreen ? 0 : w->limMinW; v[1] = (w->fullscreen || w->limMinH <= 0) ? 0 : w->limMinH + T;
+        v[2] = w->fullscreen ? 0 : w->limMaxW; v[3] = (w->fullscreen || w->limMaxH <= 0) ? 0 : w->limMaxH + T;
+    }
+    if (v[0] == w->limSent[0] && v[1] == w->limSent[1] && v[2] == w->limSent[2] && v[3] == w->limSent[3]) return;
+    memcpy(w->limSent, v, sizeof v);
+    FIRE_WL_REQ(w->l, w->toplevel, 8, v[0], v[1]);   /* set_min_size */
+    FIRE_WL_REQ(w->l, w->toplevel, 7, v[2], v[3]);   /* set_max_size */
+}
 
 /* ---- the registry ---- */
 static void fire_dwl_outputGeometry(void* data, void* o, int32_t x, int32_t y, int32_t pw, int32_t ph, int32_t sub, const char* make, const char* model, int32_t tr) {
@@ -433,6 +463,7 @@ static void fire_dwl_xdgConfigure(void* data, void* xs, uint32_t serial) {
             if (w->configured) fire_display_queueResize(&w->queue, w->winW, w->winH);
         }
     }
+    fire_dwl_applyLimits(w);   /* (full screen came or went; the title bar with it) */
     w->configured = 1;
 }
 static const struct { void (*configure)(void*, void*, uint32_t); } fire_dwlXdgSurfaceListener = { fire_dwl_xdgConfigure };
@@ -454,7 +485,7 @@ static void fire_dwl_toplevelClose(void* data, void* t) { FireDwlWindow* w = (Fi
 static const struct { void (*configure)(void*, void*, int32_t, int32_t, FireWlArray*); void (*close)(void*, void*); } fire_dwlToplevelListener = { fire_dwl_toplevelConfigure, fire_dwl_toplevelClose };
 /* (FIRE_WAYLAND_CSD=0: no title bar of fire's own - the tests, on a compositor that draws none) */
 static int fire_dwl_ownTitleBar(void) { const char* e = getenv("FIRE_WAYLAND_CSD"); return e == NULL || strcmp(e, "0") != 0; }
-static void fire_dwl_decoConfigure(void* data, void* d, uint32_t mode) { FireDwlWindow* w = (FireDwlWindow*)data; (void)d; w->serverDecorations = mode == 2; w->csd = mode != 2 && fire_dwl_ownTitleBar() && !w->frameless; }
+static void fire_dwl_decoConfigure(void* data, void* d, uint32_t mode) { FireDwlWindow* w = (FireDwlWindow*)data; (void)d; w->serverDecorations = mode == 2; w->csd = mode != 2 && fire_dwl_ownTitleBar() && !w->frameless; fire_dwl_applyLimits(w); }
 static const struct { void (*configure)(void*, void*, uint32_t); } fire_dwlDecoListener = { fire_dwl_decoConfigure };
 
 /* ---- the cursor ---- */
@@ -1259,6 +1290,7 @@ static int fire_dwl_open(FireDwlWindow* w, const char* title, int width, int hei
     w->d = l->connect(NULL);
     if (w->d == NULL) return 0;
     w->vsync = vsync;
+    fire_dwl_clamp(w, &width, &height);   /* (Window.MinWidth ...: it opens inside them) */
     w->winW = width; w->winH = height;
     w->title = (char*)fire_display_copyBytes(title ? title : "", strlen(title ? title : ""));
     fire_display_queueInit(&w->queue);
@@ -1295,6 +1327,7 @@ static int fire_dwl_open(FireDwlWindow* w, const char* title, int width, int hei
         w->textInput = l->marshalConstructor(w->textMgr, 1, &fire_wlText, NULL, w->seat);
         l->addListener(w->textInput, (FireWlVoid*)(void*)&fire_dwlTextListener, w);
     }
+    fire_dwl_applyLimits(w);   /* (before the first commit: the compositor knows them when it sizes the window) */
     FIRE_WL_REQ0(l, w->surface, 6);   /* commit: the first configure comes */
     for (k = 0; k < 100 && !w->configured && !w->closed; k++) fire_dwl_dispatch(w, 20);
     if (!w->configured) { w->closed = 1; }
@@ -1373,8 +1406,36 @@ static void fire_dwl_setVSync(FireDwlWindow* w, int v) { w->vsync = v; }
 static void fire_dwl_setTouchMouse(FireDwlWindow* w, int v) { w->touchMouse = v; }
 /* (Wayland: a client cannot size its window from outside - the next frame has the new size, as the compositor sees it) */
 static void fire_dwl_setSize(FireDwlWindow* w, int width, int height) {
+    fire_dwl_clamp(w, &width, &height);
     if (w->fullscreen) { w->fsW = width; w->fsH = height; return; }   /* (in full screen: the size after it) */
     w->winW = width; w->winH = height;
+    if (w->fixedSize && w->d != NULL) {
+        /* (a window that is not Resizable: the new size is its minimum and its maximum, said with the next commit) */
+        pthread_mutex_lock(&w->lock);
+        fire_dwl_applyLimits(w);
+        pthread_mutex_unlock(&w->lock);
+    }
+}
+/* Window.Resizable and the limits of the size: xdg_toplevel.set_min_size / set_max_size (see fire_dwl_applyLimits); a window that is open and outside them is
+ * brought inside (the next frame has the new size - a resize event for the program). */
+static void fire_dwl_setLimits(FireDwlWindow* w, int resizable, int minW, int minH, int maxW, int maxH) {
+    w->fixedSize = !resizable;
+    w->limMinW = minW; w->limMinH = minH; w->limMaxW = maxW; w->limMaxH = maxH;
+    if (w->d == NULL || w->toplevel == NULL) return;
+    pthread_mutex_lock(&w->lock);
+    if (!w->fullscreen) {
+        int cw = w->winW, ch = w->winH;
+        fire_dwl_clamp(w, &cw, &ch);
+        if (cw != w->winW || ch != w->winH) {
+            w->winW = cw; w->winH = ch;
+            w->damageAll = 1;
+            fire_display_queueResize(&w->queue, cw, ch);
+        }
+    }
+    fire_dwl_applyLimits(w);
+    if (w->configured) FIRE_WL_REQ0(w->l, w->surface, 6);   /* commit: the compositor gets them now */
+    w->l->flush(w->d);
+    pthread_mutex_unlock(&w->lock);
 }
 static void fire_dwl_setCursor(FireDwlWindow* w, int c) {
     if (c == w->cursor) return;
@@ -1436,6 +1497,7 @@ static int fire_dwl_setStyle(FireDwlWindow* w, int flags) {
         /* maximized and the frame comes back or goes: maximized the other way (the work area / the whole output) */
         if (w->toplevel != NULL && !w->fullMax && w->maxFull == 1) { w->maxFull = 2; FIRE_WL_REQ0(w->l, w->toplevel, 12); FIRE_WL_REQ0(w->l, w->toplevel, 9); }
         else if (w->toplevel != NULL && w->fullMax && w->maximized && !w->fullscreen) { w->maxFull = 1; FIRE_WL_REQ0(w->l, w->toplevel, 10); FIRE_WL_REQ(w->l, w->toplevel, 11, (void*)NULL); }
+        fire_dwl_applyLimits(w);   /* (fire's own title bar comes or goes: it is part of the surface the limits are about) */
         if (w->lastFrame != NULL && !w->direct) fire_dwl_draw(w);
         w->l->flush(w->d);
     }

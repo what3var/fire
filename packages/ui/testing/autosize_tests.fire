@@ -211,8 +211,12 @@ class AutoSizeTests {
         AutoSizeTests.Lay(root, free)
         var lineHeight = free.ActualHeight
         var lineWidth = free.ActualWidth
-        // in a canvas (the root's content) a child is not bounded by the room: one line, as wide as the text
-        Testing.Assert.IsTrue(lineWidth > 300)
+        // directly in the root (a canvas) a child with AutoSize is bounded by what is left of the window behind its Left: the text breaks at the window width
+        Testing.Assert.IsTrue(lineWidth <= 300)
+        var single = new UI.Label("one")
+        single.AutoSize = true
+        AutoSizeTests.Lay(root, single)
+        Testing.Assert.IsTrue(lineHeight > single.ActualHeight)
         // inside a bordered container of 120 pixels the text breaks into several lines
         var box = new UI.Border()
         box.Width = 120
@@ -224,6 +228,48 @@ class AutoSizeTests {
         AutoSizeTests.Lay(root, box)
         Testing.Assert.IsTrue(wrapped.ActualWidth <= 120)
         Testing.Assert.IsTrue(wrapped.ActualHeight > lineHeight)
+    }
+
+    [Test "A child of a canvas with AutoSize gets the rest of the room from its position; the other children are not bounded"]
+    undefined CanvasChildren() {
+        var root = Shots.Root(300, 200)
+        var text = "one two three four five six seven eight nine ten"
+        // a label further right has less room: it breaks earlier
+        var left = new UI.Label(text)
+        left.WordWrap = true
+        left.AutoSize = true
+        AutoSizeTests.Lay(root, left)
+        var right = new UI.Label(text)
+        right.WordWrap = true
+        right.AutoSize = true
+        right.Left = 150
+        AutoSizeTests.Lay(root, right)
+        Testing.Assert.IsTrue(right.Left + right.ActualWidth <= 300)
+        Testing.Assert.IsTrue(left.Left + left.ActualWidth <= 300)
+        Testing.Assert.IsTrue(right.ActualWidth <= 150)
+        Testing.Assert.IsTrue(right.ActualHeight > left.ActualHeight)
+        // a child without AutoSize is not bounded: a label without WordWrap is one line, as wide as its text, even if that is wider than the window
+        var plain = new UI.Label(text)
+        plain.Left = 150
+        AutoSizeTests.Lay(root, plain)
+        Testing.Assert.IsTrue(plain.Dw > 150)
+        // and an AutoSize child without WordWrap keeps its text on one line (nothing to break)
+        var one = new UI.Label(text)
+        one.AutoSize = true
+        one.Left = 150
+        AutoSizeTests.Lay(root, one)
+        Testing.Assert.AreEqual(plain.Dw, one.ActualWidth)
+        // a ScrollViewer with AutoSize in the root is as big as its content, up to the room: the content scrolls
+        var scroll = new UI.ScrollViewer(0, 0, -1, -1)
+        scroll.AutoSize = true
+        scroll.Left = 100
+        scroll.Top = 50
+        scroll.SetContent(AutoSizeTests.Box(900, 700))
+        AutoSizeTests.Lay(root, scroll)
+        Testing.Assert.IsTrue(scroll.ActualWidth <= 200)
+        Testing.Assert.IsTrue(scroll.ActualHeight <= 150)
+        Testing.Assert.IsTrue(scroll.ActualWidth >= 190)
+        Testing.Assert.IsTrue(scroll.ActualHeight >= 140)
     }
 
     [Test "A ScrollViewer as big as its content, up to the room of its container"]

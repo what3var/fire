@@ -155,7 +155,19 @@ typedef struct FireDw32Window {
     void (*liveFn)(void*); void* liveCtx;
     int liveMove, liveSizing, liveBusy;
     double liveLast;
+    /* Window.Resizable = false (fixedSize: no sizing border, no maximize box) and Window.MinWidth ... MaxHeight (the content, as SetSize counts it; 0: no limit) -
+     * WM_GETMINMAXINFO gives them to Windows as the sizes of the whole window */
+    int fixedSize, limMinW, limMinH, limMaxW, limMaxH;
 } FireDw32Window;
+
+static void fire_dw32_outer(FireDw32Window* w, int width, int height, int* ow, int* oh);
+/* A client size kept inside Window.MinWidth ... MaxHeight (the largest first: the smallest wins). */
+static void fire_dw32_clamp(const FireDw32Window* w, int* width, int* height) {
+    if (w->limMaxW > 0 && *width > w->limMaxW) *width = w->limMaxW;
+    if (w->limMaxH > 0 && *height > w->limMaxH) *height = w->limMaxH;
+    if (w->limMinW > 0 && *width < w->limMinW) *width = w->limMinW;
+    if (w->limMinH > 0 && *height < w->limMinH) *height = w->limMinH;
+}
 
 /* The id of the timer that keeps the program cycling while the user holds the edge without moving the mouse (an animation goes on). */
 #define FIRE_DW32_LIVE_TIMER 0x4651
@@ -179,6 +191,7 @@ static DWORD fire_dw32_styleBits(const FireDw32Window* w) {
     else bits = (w->style & FIRE_STYLE_FRAMELESS) ? (WS_POPUP | WS_MINIMIZEBOX) : WS_OVERLAPPEDWINDOW;
     if (w->style & FIRE_STYLE_NOMINIMIZE) bits &= ~(DWORD)WS_MINIMIZEBOX;
     if (w->style & FIRE_STYLE_NOMAXIMIZE) bits &= ~(DWORD)WS_MAXIMIZEBOX;
+    if (w->fixedSize) bits &= ~(DWORD)(WS_THICKFRAME | WS_MAXIMIZEBOX);   /* (Window.Resizable = false: the edges and the box that grow the window go) */
     if (fire_dw32_noSysMenu(w)) bits &= ~(DWORD)WS_SYSMENU;
     return bits;
 }
@@ -493,6 +506,21 @@ static LRESULT CALLBACK fire_dw32_wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             }
             fire_dw32_live(w);
             return 0;
+        case WM_GETMINMAXINFO:
+            /* Window.MinWidth ... MaxHeight: the smallest and the largest size of the whole window the user may drag it to (and that a maximized window gets); full screen
+             * is the program's own business */
+            if (!w->fullscreen && (w->limMinW > 0 || w->limMinH > 0 || w->limMaxW > 0 || w->limMaxH > 0)) {
+                MINMAXINFO* mm = (MINMAXINFO*)lp;
+                int ow, oh;
+                fire_dw32_outer(w, w->limMinW > 0 ? w->limMinW : 1, w->limMinH > 0 ? w->limMinH : 1, &ow, &oh);
+                if (w->limMinW > 0) mm->ptMinTrackSize.x = ow;
+                if (w->limMinH > 0) mm->ptMinTrackSize.y = oh;
+                fire_dw32_outer(w, w->limMaxW > 0 ? w->limMaxW : 1, w->limMaxH > 0 ? w->limMaxH : 1, &ow, &oh);
+                if (w->limMaxW > 0) { mm->ptMaxTrackSize.x = ow; if (mm->ptMaxSize.x > ow) mm->ptMaxSize.x = ow; }
+                if (w->limMaxH > 0) { mm->ptMaxTrackSize.y = oh; if (mm->ptMaxSize.y > oh) mm->ptMaxSize.y = oh; }
+                return 0;
+            }
+            break;
         case WM_ENTERSIZEMOVE: w->liveMove = 1; w->liveSizing = 0; break;
         case WM_SIZING:
             /* (only a resize: moving the window does not send it) */
@@ -619,7 +647,7 @@ static LRESULT CALLBACK fire_dw32_wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
                 ScreenToClient(hwnd, &p);
                 GetClientRect(hwnd, &rc);
                 f = fire_dw32_frameY(w);
-                if (!IsZoomed(hwnd) && p.y >= 0 && p.y < f) {
+                if (!w->fixedSize && !IsZoomed(hwnd) && p.y >= 0 && p.y < f) {
                     if (p.x < f * 2) return HTTOPLEFT;
                     if (p.x >= rc.right - f * 2) return HTTOPRIGHT;
                     return HTTOP;
@@ -888,6 +916,7 @@ static int fire_dw32_open(FireDw32Window* w, const char* title, int width, int h
     if (width <= 0 || height <= 0) return 0;
     fire_display_queueInit(&w->queue);
     w->vsync = vsync;
+    fire_dw32_clamp(w, &width, &height);   /* (Window.MinWidth ...: it opens inside them) */
     w->winW = width; w->winH = height;
     free(w->title);
     w->title = fire_dw32_wide(title ? title : "");
@@ -959,10 +988,30 @@ static void fire_dw32_setTouchMouse(FireDw32Window* w, int v) { w->touchMouse = 
 static void fire_dw32_setSize(FireDw32Window* w, int width, int height) {
     int ow, oh;
     if (w->hwnd == NULL) return;
+    fire_dw32_clamp(w, &width, &height);
     if (w->fullscreen) { w->fsSizeW = width; w->fsSizeH = height; return; }   /* (in full screen: the size after it) */
     w->winW = width; w->winH = height;   /* (no resize event comes back for the program's own size) */
     fire_dw32_outer(w, width, height, &ow, &oh);
     SetWindowPos(w->hwnd, NULL, 0, 0, ow, oh, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+static int fire_dw32_setStyle(FireDw32Window* w, int flags);
+/* Window.Resizable and the limits of the size. The frame follows Resizable (fire_dw32_styleBits: without WS_THICKFRAME and WS_MAXIMIZEBOX); the limits are said to
+ * Windows when it asks (WM_GETMINMAXINFO). A window that is open and outside them is brought inside (WM_SIZE sends the resize event). */
+static void fire_dw32_setLimits(FireDw32Window* w, int resizable, int minW, int minH, int maxW, int maxH) {
+    int fixed = !resizable;
+    int framed = fixed != w->fixedSize;
+    w->fixedSize = fixed;
+    w->limMinW = minW; w->limMinH = minH; w->limMaxW = maxW; w->limMaxH = maxH;
+    if (w->hwnd == NULL) return;
+    if (framed) fire_dw32_setStyle(w, w->style);   /* (the frame changes with the style: the client area keeps its size) */
+    if (!w->fullscreen && !IsZoomed(w->hwnd) && !IsIconic(w->hwnd)) {
+        int cw = w->winW, ch = w->winH, ow, oh;
+        fire_dw32_clamp(w, &cw, &ch);
+        if (cw != w->winW || ch != w->winH) {
+            fire_dw32_outer(w, cw, ch, &ow, &oh);
+            SetWindowPos(w->hwnd, NULL, 0, 0, ow, oh, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
 }
 static void fire_dw32_setCursor(FireDw32Window* w, int c) {
     POINT p;

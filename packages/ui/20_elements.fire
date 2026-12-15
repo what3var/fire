@@ -1113,8 +1113,9 @@ namespace UI {
             var h = 0
             for (var i = 0; i < this.Children.Count; i = i + 1) {
                 Element child = this.Children[i]
-                // (with AutoSize and a limit - the second round of MeasureAuto: the content did not fit - a child gets what is left of the room behind its Left/Top)
-                if (this.AutoSize && (aw >= 0 || ah >= 0)) {
+                // (a child with AutoSize is bounded by the room: what is left of it behind its Left/Top - a label with WordWrap breaks there, a ScrollViewer scrolls. So is every
+                // child of a canvas with AutoSize and a limit - the second round of MeasureAuto: the content did not fit. The other children of a canvas are not limited)
+                if ((child.AutoSize || this.AutoSize) && (aw >= 0 || ah >= 0)) {
                     child.Measure(root, aw < 0 ? -1 : UI.M.Max(0, aw - child.Left), ah < 0 ? -1 : UI.M.Max(0, ah - child.Top))
                 } else {
                     child.Measure(root, -1, -1)
