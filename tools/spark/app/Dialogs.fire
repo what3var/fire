@@ -1522,6 +1522,11 @@ namespace SparkApp {
             }
             // the additional targets: each one a lane of its own - they are downloaded and installed side by side with the rest
             foreach (id in this.Targets.Wanted()) {
+                // (ESP8266_RTOS_SDK needs a Python 3: fire installs one before it where there is none - Windows)
+                if (id == "esp8266") {
+                    var python = TargetSetup.PythonStep(this.Bench)
+                    if (python != undefined) { out.Add(python) }
+                }
                 foreach (k in this.Targets.Kinds) { if (k.Id == id) { out.Add(TargetSetup.Step(this.Bench, k)) } }
             }
             // the assistant switched on: the chosen model when it is not there yet, and the assistant built for this machine
@@ -1562,6 +1567,7 @@ namespace SparkApp {
         // buttons follow it; when it went through the assistant closes.
         public override undefined Tick() {
             var run = this.Run
+            if (this.Targets != undefined && !this.IsClosed) { this.Targets.Poll() }
             if (run == undefined || this.IsClosed) { return }
             if (this.WindowHost != undefined && this.WindowHost.Running && run.Running) { this.Bench.Services.Drain() }
             this.Prepare.Show(run)

@@ -565,12 +565,14 @@ choose what fire builds for besides programs for this computer:
 | Box | What is installed | Size |
 | --- | --- | --- |
 | **Old systems: DOS, Windows 3.1, Windows 9x, BIOS** | Open Watcom (the targets `dos16`, `dos32`, `bios16`, [Old PCs](../targets/dos.md)) | about 90 MB |
-| **ESP32 boards** | ESP-IDF with its tools, installed with Espressif's installer EIM ([ESP32](../targets/esp32.md)) | about 2.6 GB |
-| **ESP8266 boards** | ESP8266_RTOS_SDK v3.4 with its tools and Python environment ([ESP8266](../targets/esp8266.md); needs git and Python 3) | about 0.7 GB |
+| **ESP32 boards** | the newest stable ESP-IDF that Espressif's installer EIM offers (the card shows the version; v6.1.1 where the list cannot be read) with its tools for the chips `esp32`, `esp32s2`, `esp32s3`, `esp32c2`, `esp32c3`, `esp32c6`, `esp32h2`, `esp32p4` ([ESP32](../targets/esp32.md)) | about 3 GB, a long download |
+| **ESP8266 boards** | ESP8266_RTOS_SDK v3.4 with its tools and Python environment ([ESP8266](../targets/esp8266.md)); needs git (the page *Git* installs it) and Python 3 - on Windows a step *Python 3.11* installs it first when there is none; Linux and macOS: your package manager | about 0.7 GB (Windows: and about 30 MB of Python) |
 
 Tick what you want and press **Finish**: the downloads run side by side with the standard packages, each with a progress bar of its own, and can be cancelled and
 started again where they stopped. A target that is there already is shown as installed and not downloaded again. The targets go into the folder `Toolchains`
-next to spark; where that cannot be written, into your own folders (the box says which), and spark and forge find them there. Not now? **Tools > Install
+next to spark; where that cannot be written, into your own folders (the box says which), and spark and forge find them there - also when you copy the
+`Toolchains` folder to another place or machine (nothing is stored as an absolute path). The tools of Espressif (compilers, OpenOCD, Python environments) stay where Espressif
+keeps them (`~/.espressif`, `%USERPROFILE%\.espressif`, EIM's own folder), only the SDKs and Python go into `Toolchains`. Not now? **Tools > Install
 Additional Targets...** shows only this page whenever you want it ([the details](spark.md)).
 
 ## Other targets: the ESP32

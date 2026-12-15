@@ -590,4 +590,98 @@ class EspIdfTests {
         Testing.Assert.IsTrue(IO.File.ReadAllText(cmake).Contains("set(COMPONENTS main)"))
         IO.Directory.Delete(dir, true)
     }
+    [Test "espidf: a portable Toolchains folder - esp/<version>/esp-idf is found whoever installed it; a tools folder next to the SDK (esp/<version>/.espressif, esp/.espressif) makes the command set IDF_TOOLS_PATH, else nothing is set (Espressif's usual ~/.espressif stays); not with EIM's activation script or a variable of the machine"]
+    undefined PortableTools() {
+        var dir = EspIdfTests.Fresh("portable")
+        var forge = IO.Path.Combine(dir, "spark")
+        var esp = IO.Path.Combine(IO.Path.Combine(forge, "Toolchains"), "esp")
+        var idf = EspIdfTests.Idf(IO.Path.Combine(IO.Path.Combine(esp, "v6.1.1"), "esp-idf"), "6.1.1")
+        var l = EspIdfTests.Empty()
+        l.ProgramFolders.Add(forge)
+        l.Patterns = undefined
+        var mine = new List<string>()
+        foreach (p in l.PatternsOf()) { if (p.StartsWith(forge)) { mine.Add(p) } }
+        l.Patterns = mine
+        var found = l.Find()
+        Testing.Assert.AreEqual(idf, found.Root)
+        Testing.Assert.AreEqual("", found.ToolsPath, "no tools folder next to it: Espressif's usual place")
+        var plain = Spark.Services.EspIdf.Command("linux", found, new List<string>(["build"]))
+        Testing.Assert.IsFalse(plain[2].Contains("IDF_TOOLS_PATH"), plain[2])
+        // a folder that is no tools folder (no tools, python_env, dist) is not taken
+        var tools = IO.Path.Combine(IO.Path.Combine(esp, "v6.1.1"), ".espressif")
+        IO.Directory.CreateDirectory(tools)
+        Testing.Assert.AreEqual("", l.Find().ToolsPath)
+        // a tools folder as idf_tools.py makes it
+        IO.Directory.CreateDirectory(IO.Path.Combine(tools, "python_env"))
+        found = l.Find()
+        Testing.Assert.AreEqual(tools, found.ToolsPath)
+        var lin = Spark.Services.EspIdf.Command("linux", found, new List<string>(["-p", "/dev/ttyUSB0", "flash"]))
+        Testing.Assert.IsTrue(lin[2].StartsWith("export IDF_TOOLS_PATH='" + tools + "'; s=\"$1\"; shift;"), lin[2])
+        Testing.Assert.AreEqual("fire-idf|" + idf + "/export.sh|-p|/dev/ttyUSB0|flash", "|".Join(EspIdfTests.From(lin, 3)))
+        var win = Spark.Services.EspIdf.Command("windows", found, new List<string>(["flash"]))
+        Testing.Assert.IsTrue(win[6].StartsWith("$env:IDF_TOOLS_PATH = '" + tools + "'; . '"), win[6])
+        // a quote in the folder is doubled / escaped
+        var odd = found.Copy()
+        odd.ToolsPath = "/tmp/it's/.espressif"
+        Testing.Assert.IsTrue(Spark.Services.EspIdf.Command("linux", odd, new List<string>(["build"]))[2].StartsWith("export IDF_TOOLS_PATH='/tmp/it'\\''s/.espressif'; "))
+        Testing.Assert.IsTrue(Spark.Services.EspIdf.Command("windows", odd, new List<string>(["build"]))[6].StartsWith("$env:IDF_TOOLS_PATH = '/tmp/it''s/.espressif'; "))
+        // the tools of the machine are the user's choice; EIM's script sets them itself
+        l.IdfToolsVariable = "/somewhere/tools"
+        Testing.Assert.AreEqual("", l.Find().ToolsPath)
+        l.IdfToolsVariable = undefined
+        var script = IO.Path.Combine(dir, "activate_idf_v6.1.1.sh")
+        IO.File.WriteAllText(script, "")
+        var eimFile = IO.Path.Combine(dir, "eim_idf.json")
+        IO.File.WriteAllText(eimFile, "{\"idfInstalled\": [{\"id\": \"a\", \"name\": \"v6.1.1\", \"path\": " + "\"" + idf + "\"" + ", \"activationScript\": " + "\"" + script + "\"" + "}], \"idfSelectedId\": \"a\"}")
+        l.EimFiles = new List<string>([eimFile])
+        var viaEim = l.Find()
+        Testing.Assert.AreEqual(script, viaEim.Activation)
+        Testing.Assert.AreEqual("", viaEim.ToolsPath)
+        // a tools folder in esp/ itself (one for every version)
+        l.EimFiles = new List<string>()
+        IO.Directory.Delete(tools, true)
+        var shared = IO.Path.Combine(esp, ".espressif")
+        IO.Directory.CreateDirectory(IO.Path.Combine(shared, "tools"))
+        Testing.Assert.AreEqual(shared, l.Find().ToolsPath)
+        // a folder named tools beside the SDK counts only with what a tools folder of Espressif has
+        IO.Directory.Delete(shared, true)
+        var named = IO.Path.Combine(IO.Path.Combine(esp, "v6.1.1"), "tools")
+        IO.Directory.CreateDirectory(IO.Path.Combine(named, "xtensa-esp-elf"))
+        Testing.Assert.AreEqual("", l.Find().ToolsPath)
+        IO.Directory.CreateDirectory(IO.Path.Combine(named, "python_env"))
+        Testing.Assert.AreEqual(named, l.Find().ToolsPath)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "espidf, esp8266: ESP8266_RTOS_SDK in Toolchains/esp/<tag>/ESP8266_RTOS_SDK with a tools folder next to it - found, the command sets IDF_TOOLS_PATH (PowerShell and bash); the Python of the setup wizard (Toolchains/python) is the one a Windows command takes when the SDK has no environment of its own yet"]
+    undefined PortableRtos() {
+        var dir = EspIdfTests.Fresh("portable8266")
+        var esp = IO.Path.Combine(IO.Path.Combine(dir, "Toolchains"), "esp")
+        var sdk = EspIdfTests.Rtos(IO.Path.Combine(IO.Path.Combine(esp, "v3.4"), "ESP8266_RTOS_SDK"))
+        var tools = IO.Path.Combine(IO.Path.Combine(esp, "v3.4"), ".espressif")
+        IO.Directory.CreateDirectory(IO.Path.Combine(tools, "dist"))
+        var l = EspIdfTests.Empty()
+        l.Target = "esp8266"
+        l.ProgramFolders.Add(dir)
+        l.Patterns = undefined
+        var mine = new List<string>()
+        foreach (p in l.PatternsOf()) { if (p.StartsWith(dir)) { mine.Add(p) } }
+        l.Patterns = mine
+        var found = l.Find()
+        Testing.Assert.AreEqual(sdk, found.Root)
+        Testing.Assert.AreEqual(tools, found.ToolsPath)
+        var lin = Spark.Services.EspIdf.Command("linux", found, new List<string>(["build"]))
+        Testing.Assert.IsTrue(lin[2].Contains("export IDF_PATH=\"$d\"; export IDF_TOOLS_PATH='" + tools + "'; "), lin[2])
+        var win = Spark.Services.EspIdf.Command("windows", found, new List<string>(["build"]))
+        Testing.Assert.IsTrue(win[6].Contains("$env:IDF_PATH = '" + sdk + "'; $env:IDF_TOOLS_PATH = '" + tools + "'; "), win[6])
+        Testing.Assert.IsTrue(win[6].Contains("$p = 'python'; $v = Get-ChildItem"), "no python of the wizard yet")
+        var python = IO.Path.Combine(IO.Path.Combine(dir, "Toolchains"), "python")
+        IO.Directory.CreateDirectory(python)
+        IO.File.WriteAllText(IO.Path.Combine(python, "python.exe"), "")
+        var withPython = Spark.Services.EspIdf.Command("windows", found, new List<string>(["build"]))[6]
+        // (the path as a Windows command writes it; here the folder is a Linux one)
+        var q = "'" + dir + "/Toolchains\\python\\python.exe'"
+        Testing.Assert.IsTrue(withPython.Contains("$p = " + q + "; $v = Get-ChildItem") && withPython.Contains("else { $p = " + q + "; if ($env:IDF_PYTHON_ENV_PATH)"), withPython)
+        IO.Directory.Delete(dir, true)
+    }
 }

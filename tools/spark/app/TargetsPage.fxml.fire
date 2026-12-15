@@ -8,10 +8,13 @@ namespace SparkApp {
     class TargetsPage : TargetsPageBase {
         public List<TargetKind> Kinds
         public List<TargetCard> Cards
+        Workbench bench
 
-        // Fills the cards: what is there on this machine, what was chosen before (`chosen`: the ids), where each would go.
+        // Fills the cards: what is there on this machine, what was chosen before (`chosen`: the ids), where each would go. ESP-IDF's version is read in the
+        // background (TargetSetup.Choice) and shows when it is there (Poll).
         public undefined Fill(Workbench bench, List<TargetKind> kinds, List<string> chosen) {
             var dark = bench.UIRoot.Dark
+            this.bench = bench
             this.Kinds = take kinds
             this.Cards = new List<TargetCard>()
             this.Cards.Add(this.oldCard)
@@ -20,18 +23,47 @@ namespace SparkApp {
             this.intro.Color = TargetCard.Dim(dark)
             this.total.Color = TargetCard.Dim(dark)
             this.where.Color = TargetCard.Dim(dark)
-            for (var i = 0; i < kinds.Count; i = i + 1) {
-                var k = kinds[i]
-                var place = ""
-                if (!k.Installed && k.CanInstall) {
-                    var p = TargetSetup.PlaceOf(bench, k.Id)
-                    place = p.Fallback ? p.Note : I18n.Format("spark", "targets.goesTo", "folder", TargetSetup.TargetFolder(k.Id, p.Folder))
-                }
-                var card = this.Cards[i]
-                card.Fill(k, dark, chosen.Contains(k.Id), place)
-                card.OnPick = func () on this => { this.Sum() }
+            for (var i = 0; i < this.Kinds.Count; i = i + 1) {
+                var k = this.Kinds[i]
+                this.FillCard(i, chosen.Contains(k.Id))
+                this.Cards[i].OnPick = func () on this => { this.Sum() }
             }
+            var e = this.Kinds[1]
+            if (e.CanInstall && !e.Installed) { TargetSetup.Choice.Start(bench) }
             this.Sum()
+        }
+
+        undefined FillCard(defined int i, bool ticked) {
+            var k = this.Kinds[i]
+            var place = ""
+            if (!k.Installed && k.CanInstall) {
+                var p = TargetSetup.PlaceOf(this.bench, k.Id)
+                place = p.Fallback ? p.Note : I18n.Format("spark", "targets.goesTo", "folder", TargetSetup.TargetFolder(k.Id, p.Folder))
+            }
+            this.Cards[i].Fill(k, this.bench.UIRoot.Dark, ticked, place)
+        }
+
+        // The source of the choice the cards show ("": still being looked up)
+        string shown = ""
+
+        // While the version of ESP-IDF is being looked up: follows the job; when it is known the card shows the version (the ticks stay).
+        public undefined Poll() {
+            if (this.Kinds == undefined) { return }
+            TargetSetup.Choice.Pump()
+            if (TargetSetup.Choice.Source != this.shown) {
+                this.shown = TargetSetup.Choice.Source
+                this.Refresh()
+            }
+        }
+
+        public undefined Refresh() {
+            var k = this.Kinds[1]
+            TargetSetup.ShowChoice(k)
+            var pick = this.Cards[1].OnPick
+            this.Cards[1].OnPick = undefined
+            this.FillCard(1, this.Cards[1].Box.IsChecked)
+            this.Cards[1].OnPick = pick
+            this.Invalidate()
         }
 
         // The ids of the ticked targets that are still to be installed (in the order of the page).

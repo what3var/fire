@@ -1,15 +1,22 @@
 // The installation of an additional target for spark's first start (TargetSetup.fire, docs/tools/first-steps.md): Open Watcom for the old PC targets, ESP-IDF
-// through Espressif's installer EIM, ESP8266_RTOS_SDK with git and python - as a program of its own that spark runs with `forge run` as a step of its
-// preparation, so the window never waits for the network or the disk. Every download goes into "<file>.part" (a download that was stopped goes on where it
-// stopped: Range, If-Range) with a few attempts when the network goes away. The lines it writes are the progress spark shows ("Downloading... 42% (213 MB
-// of 507 MB, 4.2 MB/s)", "Unpacking... 50% (1980 of 3957 files)"); exit code 0 when the target is there, 1 with the reason in the last line.
+// through Espressif's installer EIM, Python 3.11 for ESP8266_RTOS_SDK where there is none (Windows), ESP8266_RTOS_SDK with git and python - as a program of
+// its own that spark runs with `forge run` as a step of its preparation, so the window never waits for the network or the disk. Every download goes into
+// "<file>.part" (a download that was stopped goes on where it stopped: Range, If-Range) with a few attempts when the network goes away. The lines it writes
+// are the progress spark shows ("Downloading... 42% (213 MB of 507 MB, 4.2 MB/s)", "Unpacking... 50% (1980 of 3957 files)"); exit code 0 when the target is
+// there, 1 with the reason in the last line.
 //
 //     forge run target-install.fire -- watcom <url> <folder of the toolchains> <work folder> <note>
-//     forge run target-install.fire -- eim <base> <esp folder> <work folder> <idf version> <chips> <note> [<eim program>]
-//     forge run target-install.fire -- esp8266 <repository> <tag> <folder of the SDK> <note>
+//     forge run target-install.fire -- eim <base> <esp folder> <work folder> <idf version or latest> <chips or auto> <note> [<eim program>]
+//     forge run target-install.fire -- python <address> <folder of python> <work folder> <note> <check the signature 1|0> <folders of the toolchains, | between>
+//     forge run target-install.fire -- esp8266 <repository> <tag> <folder of the SDK> <note> <folders of the toolchains, | between>
+//     forge run target-install.fire -- latest <base> <work folder>        (what `eim` would take: idf-version=, idf-chips=, idf-source=eim|fallback)
 //
 // <note>: a line spark wants said first (the folder that could not be written and the one that is taken instead). The mirror for tests and the like is
-// the <url>/<base> that spark hands over (FIRE_TARGETS_MIRROR); the programs that are looked for come from the environment (FIRE_TARGETS_PYTHON, FIRE_TARGETS_GIT).
+// the <url>/<base>/<address> that spark hands over (FIRE_TARGETS_MIRROR); the programs that are looked for come from the environment (FIRE_TARGETS_PYTHON,
+// FIRE_TARGETS_GIT). ESP-IDF: "latest" is the newest stable release of EIM's own list <base>/dl/esp-idf/idf_versions.json (a name v<numbers>, no
+// pre-release), "auto" the chips of it that fire builds for (every production chip of ESP-IDF); when the list cannot be read the minimum below is taken.
+// The tools of Espressif (compilers, OpenOCD, the Python environment) stay where EIM and idf_tools.py put them (~/.espressif, %USERPROFILE%\.espressif):
+// they are no portable part of Toolchains.
 #import "http"
 #import "hash"
 #import "filesystem"
@@ -48,7 +55,7 @@ class Say {
 
 class Fetch {
     // Downloads `url` into `path` (the .part, the attempts); "" when the file is there in full - `size` (-1: the server's length) is checked -, else why not.
-    public static string Get(string url, string path, defined int size) {
+    public static string Get(string url, string path, defined int size, defined int retries = 3) {
         if (IO.File.Exists(path) && size >= 0 && IO.File.Size(path) == size) { return "" }
         if (IO.File.Exists(path)) { IO.File.Delete(path) }
         var part = path + ".part"
@@ -63,9 +70,9 @@ class Fetch {
         string speed = ""
         while (true) {
             if (d.Error != "") {
-                if (attempts >= 3) { return d.Error }
+                if (attempts >= retries) { return d.Error }
                 attempts++
-                print("The download stopped: " + d.Error + " - again in a moment (attempt " + (attempts + 1) + " of 4; the part stays).")
+                print("The download stopped: " + d.Error + " - again in a moment (attempt " + (attempts + 1) + " of " + (retries + 1) + "; the part stays).")
                 Sleep(1000 * attempts)
                 d.Retry()
                 continue
@@ -273,6 +280,89 @@ class Watcom {
     }
 }
 
+// The versions and chips of ESP-IDF that EIM offers (its list idf_versions.json): the newest stable release, and what of the chips of fire it can build.
+class Idf {
+    // when the list cannot be read (offline, a mirror without it): the minimum - a release of 12/2026 and the chips the owner's boards use
+    public static string FallbackVersion = "v6.1.1"
+    public static string FallbackChips = "esp32,esp32s2,esp32s3,esp32c3,esp32c6"
+    // the production chips of ESP-IDF 5.x and 6.x (the preview ones - esp32s31, esp32c5, esp32c61 - are left out)
+    static List<string> Wanted() { return new List<string>(["esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c3", "esp32c6", "esp32h2", "esp32p4"]) }
+
+    // "v6.1.1": a v and numbers separated by dots, nothing else (not "latest", "v6.2-beta1", "release/v5.5")
+    public static bool Stable(string name) {
+        if (!name.StartsWith("v") || name.Length < 2) { return false }
+        var digits = "0123456789."
+        for (var i = 1; i < name.Length; i++) { if (!digits.Contains(name.Substring(i, 1))) { return false } }
+        return !name.EndsWith(".") && name.IndexOf("..") < 0
+    }
+
+    public static List<int> Numbers(string name) {
+        var r = new List<int>()
+        foreach (part in name.Substring(1).Split(".")) { r.Add(part.ToInt()) }
+        return r
+    }
+
+    // 1 when a is the newer one (v6.1.1 > v6.1 > v5.5.6; a missing number is 0)
+    public static defined int Compare(string a, string b) {
+        var x = Idf.Numbers(a)
+        var y = Idf.Numbers(b)
+        defined int n = x.Count > y.Count ? x.Count : y.Count
+        for (var i = 0; i < n; i++) {
+            defined int p = i < x.Count ? x[i] : 0
+            defined int q = i < y.Count ? y[i] : 0
+            if (p != q) { return p < q ? -1 : 1 }
+        }
+        return 0
+    }
+
+    // The newest stable version of the list text and its chips - "<version>|<chips>"; "" when the list has none.
+    public static string Pick(string text) {
+        any o = undefined
+        try { o = Json.Parse(text) } catch (Exception e) { return "" }
+        string best = ""
+        List<string> chips = new List<string>()
+        try {
+            foreach (v in o.Get("VERSIONS")) {
+                string name = v.Get("name")!string
+                any pre = v.Get("pre_release")
+                if (!Idf.Stable(name) || (pre != undefined && pre!bool)) { continue }
+                if (best != "" && Idf.Compare(name, best) <= 0) { continue }
+                best = name
+                chips = new List<string>()
+                any targets = v.Get("supported_targets")
+                if (targets != undefined) {
+                    foreach (t in targets) {
+                        string chip = t!string
+                        if (Idf.Wanted().Contains(chip) && !chips.Contains(chip)) { chips.Add(chip) }
+                    }
+                }
+            }
+        } catch (Exception e) { return "" }
+        if (best == "") { return "" }
+        return best + "|" + (chips.Count > 0 ? ",".Join(chips) : Idf.FallbackChips)
+    }
+
+    // "<version>|<chips>|<source>" - the source "eim" (the list of EIM) or "fallback" (the minimum; the reason is said on the way).
+    public static string Choose(string baseUrl, string work, defined int retries) {
+        var why = Say.Folder(work)
+        string text = ""
+        if (why == "") {
+            var file = IO.Path.Combine(work, "idf-versions.json")
+            why = Fetch.Get(baseUrl + "/dl/esp-idf/idf_versions.json", file, -1, retries)
+            if (why == "") {
+                text = IO.File.ReadAllText(file)
+                IO.File.Delete(file)
+            }
+        }
+        var picked = text == "" ? "" : Idf.Pick(text)
+        if (picked == "") {
+            print("The list of ESP-IDF versions of EIM could not be read" + (why != "" ? " (" + why + ")" : "") + " - taking " + Idf.FallbackVersion + ", the minimum.")
+            return Idf.FallbackVersion + "|" + Idf.FallbackChips + "|fallback"
+        }
+        return picked + "|eim"
+    }
+}
+
 class Eim {
     static string Arch() {
         var p = Environment.Get("PROCESSOR_ARCHITECTURE")
@@ -342,12 +432,19 @@ class Eim {
         return exe
     }
 
-    // ESP-IDF with its tools into <esp folder>/<version>/esp-idf (EIM: `eim install -n true -a true -p <folder> -i <version> -t <chips>`; on Windows it also
-    // installs the programs it needs, git and python; the installation is recorded in eim_idf.json, which spark's lookup reads).
+    // ESP-IDF into <esp folder>/<version>/esp-idf (EIM: `eim install -n true -a true -p <folder> -i <version> -t <chips>`; -p is the base of the SDK, EIM keeps
+    // its tools, Python environment and eim_idf.json in its own folder ~/.espressif - verified with EIM 0.23: idfToolsPath of eim_idf.json -, where the usual
+    // lookups of Espressif look as well; on Windows it also installs the programs it needs, git and python, itself - `-a true`).
     public static string Install(string baseUrl, string folder, string work, string version, string chips, string supplied) {
         var why = Say.Folder(folder)
         if (why == "") { why = Say.Folder(work) }
         if (why != "") { return why }
+        if (version == "latest" || chips == "auto") {
+            var choice = Idf.Choose(baseUrl, work, 1).Split("|")
+            if (version == "latest") { version = choice[0] }
+            if (chips == "auto") { chips = choice[1] }
+            print("ESP-IDF " + version + (choice[2] == "eim" ? ", the newest stable release EIM offers" : ", the minimum") + "; chips: " + chips)
+        }
         var program = Eim.Program(baseUrl, work, supplied)
         if (program == "") { return Eim.Asset() == "" ? "Espressif's installer EIM is not offered for this system." : "Espressif's installer EIM could not be downloaded." }
         print("Installing ESP-IDF " + version + " for " + chips + " into " + folder + " with " + program)
@@ -363,34 +460,193 @@ class Eim {
     }
 }
 
+// A Python 3 as a program with its arguments (`py -3.11` is the program py with the argument -3.11; a folder with a space is no problem).
+class PyCmd {
+    public string Program = ""
+    public List<string> Args
+    public string Text = ""
+    // the minor of 3.x (0: not known)
+    public defined int Minor = 0
+
+    construct(string program, any args) {
+        this.Program = program
+        this.Args = new List<string>()
+        foreach (a in args) { this.Args.Add(a!string) }
+        var parts = new List<string>([program])
+        foreach (a in this.Args) { parts.Add(a) }
+        this.Text = " ".Join(parts)
+    }
+
+    // The arguments of this command and then `more`.
+    public List<string> With(any more) {
+        var r = new List<string>()
+        foreach (a in this.Args) { r.Add(a) }
+        foreach (a in more) { r.Add(a!string) }
+        return r
+    }
+
+    // 3.8 to 3.11: the Pythons ESP8266_RTOS_SDK v3.4 is made for (3.12 removed distutils and imp, which its old packages and scripts use)
+    public bool Fits { get { return this.Minor >= 8 && this.Minor <= 11 } }
+}
+
+class Python {
+    // the version of the installer of python.org that fire takes: the last 3.11 release that has installers (3.11.10 and later are source only); 3.11 is
+    // the newest Python that still has distutils and imp (removed in 3.12, PEP 632 and 594), which ESP8266_RTOS_SDK v3.4 and the old packages of its
+    // requirements.txt need; `idf_tools.py install-python-env` of the SDK makes its environment with it
+    public static string Version = "3.11.9"
+
+    // The file of the installer for this machine ("python-3.11.9-amd64.exe"; FIRE_TARGETS_PYTHON_INSTALLER - the file of a test's mirror - instead).
+    public static string Installer() {
+        var own = Environment.Get("FIRE_TARGETS_PYTHON_INSTALLER")
+        if (own != undefined && own != "") { return own }
+        if (!Say.Windows()) { return "" }
+        var arch = Environment.Get("PROCESSOR_ARCHITECTURE")
+        return "python-" + Python.Version + (arch != undefined && arch.ToUpper() == "ARM64" ? "-arm64.exe" : "-amd64.exe")
+    }
+
+    // The program in a folder where fire installs it (Windows: python.exe; the test's fake: bin/python3).
+    public static string ProgramIn(string folder) {
+        return Say.Windows() ? IO.Path.Combine(folder, "python.exe") : IO.Path.Combine(IO.Path.Combine(folder, "bin"), "python3")
+    }
+
+    // `cmd --version` says Python 3.x: the command with its minor; undefined when not.
+    static PyCmd Probe(string program, any args) {
+        var c = new PyCmd(program, args)
+        var a = c.With(["--version"])
+        try {
+            var r = Process.Run(program, a, undefined, 15000)
+            var text = r.Output + r.Error
+            var at = text.IndexOf("Python 3")
+            if (r.ExitCode != 0 || at < 0) { return undefined }
+            var rest = text.Substring(at + 9)
+            defined int minor = 0
+            var digits = ""
+            for (var i = 0; i < rest.Length && "0123456789".Contains(rest.Substring(i, 1)); i++) { digits = digits + rest.Substring(i, 1) }
+            if (digits != "") { minor = digits.ToInt() }
+            c.Minor = minor
+            return c
+        } catch (Exception e) { return undefined }
+    }
+
+    // The Python 3 to use: the program of FIRE_TARGETS_PYTHON when it is set (any Python 3); else the first of Toolchains/python (`roots`: the folders of
+    // the toolchains), then the usual ones that fits (3.8-3.11) - and, when none fits, the first Python 3 of any version (`fits` says which one it is).
+    public static PyCmd Find(List<string> roots, bool windows) {
+        var given = Environment.Get("FIRE_TARGETS_PYTHON")
+        if (given != undefined && given != "") {
+            var parts = given.Split(" ")
+            var tail = new List<string>()
+            for (var i = 1; i < parts.length; i++) { tail.Add(parts[i]) }
+            var only = Python.Probe(IO.File.Exists(given) ? given : parts[0], IO.File.Exists(given) ? new List<string>() : tail)
+            // (the one that was named is the choice: it counts as fitting)
+            if (only != undefined) { only.Minor = 11 }
+            return only
+        }
+        var specs = new List<PyCmd>()
+        foreach (r in roots) {
+            var own = Python.ProgramIn(IO.Path.Combine(r, "python"))
+            if (IO.File.Exists(own)) { specs.Add(new PyCmd(own, new List<string>())) }
+        }
+        if (windows) {
+            foreach (v in ["-3.11", "-3.10", "-3.9", "-3.8"]) { specs.Add(new PyCmd("py", [v])) }
+            specs.Add(new PyCmd("python", new List<string>()))
+            specs.Add(new PyCmd("python3", new List<string>()))
+            specs.Add(new PyCmd("py", ["-3"]))
+        } else {
+            foreach (n in ["python3.11", "python3.10", "python3.9", "python3.8", "python3", "python"]) { specs.Add(new PyCmd(n, new List<string>())) }
+        }
+        PyCmd lenient = undefined
+        foreach (spec in specs) {
+            var c = Python.Probe(spec.Program, spec.Args)
+            if (c == undefined) { continue }
+            if (c.Fits) { return c }
+            if (lenient == undefined) { lenient = take c }
+        }
+        return lenient
+    }
+
+    public static List<string> Roots(string joined) {
+        var r = new List<string>()
+        foreach (x in joined.Split("|")) { if (x != "" && !r.Contains(x)) { r.Add(x) } }
+        return r
+    }
+
+    // What to do where there is no Python (the machine's package manager; fire installs it on Windows only).
+    public static string Missing() {
+        if (Say.Windows()) { return "Python 3 was not found - the step \"Python " + Python.Version + "\" of the setup wizard installs it (Tools > Install Additional Targets...), or install Python 3.11 from python.org." }
+        return "Python 3 was not found - ESP8266_RTOS_SDK needs it (3.8 to 3.11). Install it with the package manager of this system: Debian/Ubuntu: sudo apt install python3 python3-venv python3-pip; "
+            + "Fedora: sudo dnf install python3 python3-pip; Arch: sudo pacman -S python python-pip; macOS: brew install python@3.11."
+    }
+
+    // Whether the installer is signed by the Python Software Foundation (Windows: Authenticode, with PowerShell) - python.org publishes no SHA-256 of its
+    // installers, the signature is the check; "" when it is right, else why not.
+    static string Signed(string file) {
+        var text = "$s = Get-AuthenticodeSignature -LiteralPath '" + file.Replace("'", "''") + "'; "
+            + "if ($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -like '*Python Software Foundation*') { Write-Host ('Signed by ' + $s.SignerCertificate.Subject); exit 0 } "
+            + "else { Write-Host ('Signature: ' + $s.Status); exit 1 }"
+        try {
+            var r = Process.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", text], undefined, 120000)
+            print((r.Output + r.Error).Trim())
+            if (r.ExitCode == 0) { return "" }
+            return "The installer is not signed by the Python Software Foundation - it was removed."
+        } catch (Exception e) { return "The signature of the installer could not be checked: " + e.Message }
+    }
+
+    // Python 3.11 into <folder> for this user (no administrator, no PATH, no launcher, no file associations): the installer of python.org run silently. Nothing
+    // is done when a Python that fits is there already.
+    public static string Install(string address, string folder, string work, bool check, List<string> roots) {
+        var there = Python.Find(roots, Say.Windows())
+        if (there != undefined && there.Fits) {
+            print("Python is there already: " + there.Text)
+            return ""
+        }
+        var name = Python.Installer()
+        if (name == "") { return Python.Missing() }
+        var why = Say.Folder(folder)
+        if (why == "") { why = Say.Folder(work) }
+        if (why != "") { return why }
+        var file = IO.Path.Combine(work, name)
+        why = Fetch.Get(address + "/" + name, file, -1)
+        if (why != "") { return "Downloading Python failed: " + why }
+        if (check && Say.Windows()) {
+            why = Python.Signed(file)
+            if (why != "") {
+                IO.File.Delete(file)
+                return why
+            }
+        }
+        if (!Say.Windows()) { try { Process.Run("chmod", ["+x", file], undefined, 10000) } catch (Exception e) { } }
+        print("Installing Python " + Python.Version + " into " + folder + " ...")
+        var log = IO.Path.Combine(work, "python-install.log")
+        var args = new List<string>(["/quiet", "/log", log, "InstallAllUsers=0", "Include_launcher=0", "Include_pip=1", "Include_test=0", "Include_doc=0", "Include_tcltk=0",
+            "Include_dev=0", "PrependPath=0", "Shortcuts=0", "AssociateFiles=0", "CompileAll=0", "TargetDir=" + folder])
+        var code = Run.Program(file, args, work, undefined)
+        // (3010: done, a restart is asked for)
+        if (code != 0 && code != 3010) { return "The installer of Python ended with exit code " + code + " - its log is " + log + "." }
+        var program = Python.ProgramIn(folder)
+        var c = IO.File.Exists(program) ? Python.Probe(program, new List<string>()) : undefined
+        if (c == undefined) { return "Python was installed, but " + program + " does not answer (the log of the installer: " + log + ")." }
+        foreach (module in ["pip", "venv"]) {
+            var r = Process.Run(program, ["-m", module, "--help"], undefined, 60000)
+            if (r.ExitCode != 0) { return "Python was installed to " + folder + ", but its module " + module + " does not work: " + (r.Output + r.Error).Trim() }
+        }
+        IO.File.Delete(file)
+        print("Python " + Python.Version + " is ready: " + program)
+        return ""
+    }
+}
+
 class Esp8266 {
     // ESP8266_RTOS_SDK: git clone --recursive of the tag, then the tools of the SDK (idf_tools.py install: xtensa-lx106-elf, cmake, ninja ... into the folder of
-    // the tools - IDF_TOOLS_PATH, else ~/.espressif) and its Python environment (install-python-env) with setuptools below 70 (the SDK's
-    // check_python_dependencies.py needs pkg_resources). docs/targets/esp8266.md.
-    public static string Install(string repository, string tag, string folder) {
+    // the tools - IDF_TOOLS_PATH, else ~/.espressif, Espressif's usual place) and its Python environment (install-python-env) with setuptools below 70 (the
+    // SDK's check_python_dependencies.py needs pkg_resources). The Python is the one of Toolchains/python (the step before installs it on Windows), else a
+    // Python 3.8-3.11 of the machine. docs/targets/esp8266.md.
+    public static string Install(string repository, string tag, string folder, List<string> roots) {
         var git = Run.Find(Esp8266.Names("FIRE_TARGETS_GIT", ["git"]), ["--version"])
-        if (git == undefined) { return "git was not found - ESP8266_RTOS_SDK is fetched with it (install git: the page Git of this wizard)." }
-        var pythons = Esp8266.Names("FIRE_TARGETS_PYTHON", Say.Windows() ? ["py -3.11", "py -3.10", "py -3.9", "py -3", "python", "python3"] : ["python3", "python"])
-        string python = undefined
-        foreach (candidate in pythons) {
-            var parts = (candidate!string).Split(" ")
-            var program = parts[0]
-            var args = new List<string>()
-            for (var i = 1; i < parts.length; i++) { args.Add(parts[i]) }
-            args.Add("--version")
-            try {
-                var r = Process.Run(program, args, undefined, 15000)
-                if (r.ExitCode == 0 && (r.Output + r.Error).IndexOf("Python 3") >= 0) {
-                    python = candidate!string
-                    break
-                }
-            } catch (Exception e) { }
-        }
-        if (python == undefined) { return "Python 3 was not found - the tools of ESP8266_RTOS_SDK need it (python.org, or: winget install Python.Python.3.11)." }
-        print("git: " + git + ", python: " + python)
-        var py = python.Split(" ")
-        var pyArgs = new List<string>()
-        for (var i = 1; i < py.length; i++) { pyArgs.Add(py[i]) }
+        if (git == undefined) { return "git was not found - ESP8266_RTOS_SDK is fetched with it (install git: the page Git of this wizard, or your package manager)." }
+        var python = Python.Find(roots, Say.Windows())
+        if (python == undefined) { return Python.Missing() }
+        if (!python.Fits) { print("Python " + python.Text + " is newer than ESP8266_RTOS_SDK was made for (3.8 to 3.11) - if the Python environment of the SDK fails, install Python 3.11.") }
+        print("git: " + git + ", python: " + python.Text)
         var tools = IO.Path.Combine(IO.Path.Combine(folder, "tools"), "idf_tools.py")
         var parent = IO.Path.GetDirectoryName(folder)
         var why = Say.Folder(parent)
@@ -406,18 +662,10 @@ class Esp8266 {
         var env = new Dictionary<string, string>()
         env["IDF_PATH"] = folder
         print("Installing the tools of the SDK (idf_tools.py install) ...")
-        var toolArgs = new List<string>()
-        foreach (a in pyArgs) { toolArgs.Add(a!string) }
-        toolArgs.Add(tools)
-        toolArgs.Add("install")
-        var done = Run.Program(py[0], toolArgs, folder, Esp8266.WithEnvironment(env))
+        var done = Run.Program(python.Program, python.With([tools, "install"]), folder, Esp8266.WithEnvironment(env))
         if (done != 0) { return "idf_tools.py install ended with exit code " + done + " - the lines above say why." }
         print("Installing the Python environment of the SDK (idf_tools.py install-python-env) ...")
-        var envArgs = new List<string>()
-        foreach (a in pyArgs) { envArgs.Add(a!string) }
-        envArgs.Add(tools)
-        envArgs.Add("install-python-env")
-        done = Run.Program(py[0], envArgs, folder, Esp8266.WithEnvironment(env))
+        done = Run.Program(python.Program, python.With([tools, "install-python-env"]), folder, Esp8266.WithEnvironment(env))
         if (done != 0) { return "idf_tools.py install-python-env ended with exit code " + done + " - the lines above say why." }
         // (the Python of the environment the SDK made: rtos3.4_py3.<n>_env in the folder of the tools)
         var home = Environment.Get("IDF_TOOLS_PATH")
@@ -461,7 +709,7 @@ class Esp8266 {
 
 var args = Environment.Args
 if (args.length < 3) {
-    print("usage: forge run target-install.fire -- watcom|eim|esp8266 ...")
+    print("usage: forge run target-install.fire -- watcom|eim|python|esp8266|latest ...")
     Environment.Exit(2)
 }
 string command = args[0]
@@ -476,10 +724,19 @@ try {
         note = args[6]
         if (note != "") { print(note) }
         why = Eim.Install(args[1], args[2], args[3], args[4], args[5], args.length > 7 ? args[7] : "")
+    } else if (command == "python" && args.length >= 5) {
+        note = args[4]
+        if (note != "") { print(note) }
+        why = Python.Install(args[1], args[2], args[3], args.length > 5 ? args[5] == "1" : false, Python.Roots(args.length > 6 ? args[6] : ""))
     } else if (command == "esp8266" && args.length >= 4) {
         note = args.length > 4 ? args[4] : ""
         if (note != "") { print(note) }
-        why = Esp8266.Install(args[1], args[2], args[3])
+        why = Esp8266.Install(args[1], args[2], args[3], Python.Roots(args.length > 5 ? args[5] : ""))
+    } else if (command == "latest" && args.length >= 3) {
+        var choice = Idf.Choose(args[1], args[2], 0).Split("|")
+        print("idf-version=" + choice[0])
+        print("idf-chips=" + choice[1])
+        print("idf-source=" + choice[2])
     } else {
         why = "Unknown command or too few arguments: " + command
     }
