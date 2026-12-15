@@ -1,4 +1,4 @@
-// The size the user may give the window (docs/ui/windows.md, "Window size"): UI.Root.Resizable and UIRoot.WindowMinWidth ... WindowMaxHeight (`UIRoot.Resizable` ... in
+// The size the user may give the window (docs/ui/windows.md, "Window size"): UI.Root.Resizable and UIRoot.MinWidth ... MaxHeight (`UIRoot.Resizable` ... in
 // markup, MarkupLimits.fxml), forwarded to the window (Window.Resizable, MinWidth ... MaxHeight; logical pixels times the scale); UI.DialogWindow forwards them to its
 // root. An AutoSize window stays inside them, and a window the user sized does not spring back. The tests need a display that opens windows: FIRE_DISPLAY=headless.
 #import "testing"
@@ -29,41 +29,41 @@ class WindowLimitsTests {
     undefined Forwards() {
         var root = WindowLimitsTests.Plain(300, 200)
         Testing.Assert.IsTrue(root.Resizable)
-        Testing.Assert.AreEqual(0, root.WindowMinWidth)
-        Testing.Assert.AreEqual(0, root.WindowMaxHeight)
+        Testing.Assert.AreEqual(0, root.MinWidth)
+        Testing.Assert.AreEqual(0, root.MaxHeight)
         root.Resizable = false
-        root.WindowMinWidth = 200
-        root.WindowMinHeight = 100
-        root.WindowMaxWidth = 500
-        root.WindowMaxHeight = 400
+        root.MinWidth = 200
+        root.MinHeight = 100
+        root.MaxWidth = 500
+        root.MaxHeight = 400
         Testing.Assert.IsFalse(root.Window.Resizable)
         Testing.Assert.AreEqual(200, root.Window.MinWidth)
         Testing.Assert.AreEqual(100, root.Window.MinHeight)
         Testing.Assert.AreEqual(500, root.Window.MaxWidth)
         Testing.Assert.AreEqual(400, root.Window.MaxHeight)
         Testing.Assert.IsFalse(root.Resizable)
-        Testing.Assert.AreEqual(500, root.WindowMaxWidth)
+        Testing.Assert.AreEqual(500, root.MaxWidth)
         // a negative size is no limit
-        root.WindowMinWidth = -4
-        Testing.Assert.AreEqual(0, root.WindowMinWidth)
+        root.MinWidth = -4
+        Testing.Assert.AreEqual(0, root.MinWidth)
         Testing.Assert.AreEqual(0, root.Window.MinWidth)
         root.Window.Close()
         var alone = new UI.Root(new Framebuffer(50, 50), systemScale: false)
         alone.Resizable = false
-        alone.WindowMaxWidth = 70
+        alone.MaxWidth = 70
         Testing.Assert.IsFalse(alone.Resizable)
-        Testing.Assert.AreEqual(70, alone.WindowMaxWidth)
+        Testing.Assert.AreEqual(70, alone.MaxWidth)
     }
 
     [Test "The limits are logical pixels: the window gets them times the scale"]
     undefined Scaled() {
         var root = WindowLimitsTests.Plain(300, 200)
         root.SetScale(2.0)
-        root.WindowMinWidth = 100
-        root.WindowMaxHeight = 150
+        root.MinWidth = 100
+        root.MaxHeight = 150
         Testing.Assert.AreEqual(200, root.Window.MinWidth)
         Testing.Assert.AreEqual(300, root.Window.MaxHeight)
-        Testing.Assert.AreEqual(100, root.WindowMinWidth)
+        Testing.Assert.AreEqual(100, root.MinWidth)
         // the scale changes: the window follows
         root.SetScale(1.0)
         Testing.Assert.AreEqual(100, root.Window.MinWidth)
@@ -74,10 +74,10 @@ class WindowLimitsTests {
     [Test "SetSize of the root stays inside the limits - the framebuffer is what the window gets"]
     undefined SetSizeClamped() {
         var root = WindowLimitsTests.Plain(300, 200)
-        root.WindowMinWidth = 200
-        root.WindowMaxWidth = 400
-        root.WindowMinHeight = 100
-        root.WindowMaxHeight = 250
+        root.MinWidth = 200
+        root.MaxWidth = 400
+        root.MinHeight = 100
+        root.MaxHeight = 250
         root.SetSize(100, 50)
         Testing.Assert.AreEqual(200, root.Framebuffer.Width())
         Testing.Assert.AreEqual(100, root.Framebuffer.Height())
@@ -90,14 +90,14 @@ class WindowLimitsTests {
         root.Window.Close()
     }
 
-    [Test "In markup: UIRoot.Resizable and UIRoot.WindowMinWidth ... on the window"]
+    [Test "In markup: UIRoot.Resizable and UIRoot.MinWidth ... on the window"]
     undefined Markup() {
         var w = new LimitsWindow()
         Testing.Assert.IsFalse(w.UIRoot.Resizable)
-        Testing.Assert.AreEqual(200, w.UIRoot.WindowMinWidth)
-        Testing.Assert.AreEqual(120, w.UIRoot.WindowMinHeight)
-        Testing.Assert.AreEqual(400, w.UIRoot.WindowMaxWidth)
-        Testing.Assert.AreEqual(260, w.UIRoot.WindowMaxHeight)
+        Testing.Assert.AreEqual(200, w.UIRoot.MinWidth)
+        Testing.Assert.AreEqual(120, w.UIRoot.MinHeight)
+        Testing.Assert.AreEqual(400, w.UIRoot.MaxWidth)
+        Testing.Assert.AreEqual(260, w.UIRoot.MaxHeight)
         Testing.Assert.IsFalse(w.Window.Resizable)
         Testing.Assert.AreEqual(200, w.Window.MinWidth)
         Testing.Assert.AreEqual(260, w.Window.MaxHeight)
@@ -112,10 +112,10 @@ class WindowLimitsTests {
         var w = new AttributesWindow()
         Testing.Assert.IsTrue(w.UIRoot.AutoSize)
         Testing.Assert.IsFalse(w.UIRoot.Resizable)
-        Testing.Assert.AreEqual(150, w.UIRoot.WindowMinWidth)
-        Testing.Assert.AreEqual(40, w.UIRoot.WindowMinHeight)
-        Testing.Assert.AreEqual(320, w.UIRoot.WindowMaxWidth)
-        Testing.Assert.AreEqual(90, w.UIRoot.WindowMaxHeight)
+        Testing.Assert.AreEqual(150, w.UIRoot.MinWidth)
+        Testing.Assert.AreEqual(40, w.UIRoot.MinHeight)
+        Testing.Assert.AreEqual(320, w.UIRoot.MaxWidth)
+        Testing.Assert.AreEqual(90, w.UIRoot.MaxHeight)
         Testing.Assert.IsFalse(w.Window.Resizable)
         Testing.Assert.AreEqual(150, w.Window.MinWidth)
         Testing.Assert.AreEqual(90, w.Window.MaxHeight)
@@ -131,19 +131,19 @@ class WindowLimitsTests {
         var d = new UI.DialogWindow("Limits", 200, 100)
         Testing.Assert.IsTrue(d.Resizable)
         d.Resizable = false
-        d.WindowMinWidth = 150
-        d.WindowMinHeight = 90
-        d.WindowMaxWidth = 600
-        d.WindowMaxHeight = 500
+        d.MinWidth = 150
+        d.MinHeight = 90
+        d.MaxWidth = 600
+        d.MaxHeight = 500
         Testing.Assert.IsFalse(d.Root.Resizable)
-        Testing.Assert.AreEqual(150, d.Root.WindowMinWidth)
-        Testing.Assert.AreEqual(90, d.Root.WindowMinHeight)
-        Testing.Assert.AreEqual(600, d.Root.WindowMaxWidth)
-        Testing.Assert.AreEqual(500, d.Root.WindowMaxHeight)
+        Testing.Assert.AreEqual(150, d.Root.MinWidth)
+        Testing.Assert.AreEqual(90, d.Root.MinHeight)
+        Testing.Assert.AreEqual(600, d.Root.MaxWidth)
+        Testing.Assert.AreEqual(500, d.Root.MaxHeight)
         Testing.Assert.IsFalse(d.HostWindow.Resizable)
         Testing.Assert.AreEqual(150, d.HostWindow.MinWidth)
         Testing.Assert.AreEqual(500, d.HostWindow.MaxHeight)
-        Testing.Assert.AreEqual(150, d.WindowMinWidth)
+        Testing.Assert.AreEqual(150, d.MinWidth)
         d.HostWindow.Close()
     }
 
@@ -156,14 +156,14 @@ class WindowLimitsTests {
         // 60 + 8 wide, 10 + 14 + 2 + 8 high (MarkupAutoSize)
         Testing.Assert.AreEqual(68, w.Framebuffer.Width())
         Testing.Assert.AreEqual(34, w.Framebuffer.Height())
-        w.UIRoot.WindowMinWidth = 150
-        w.UIRoot.WindowMaxHeight = 30
+        w.UIRoot.MinWidth = 150
+        w.UIRoot.MaxHeight = 30
         w.UIRoot.Update()
         Testing.Assert.AreEqual(150, w.Framebuffer.Width())
         Testing.Assert.AreEqual(30, w.Framebuffer.Height())
         // the limits taken away: the content again
-        w.UIRoot.WindowMinWidth = 0
-        w.UIRoot.WindowMaxHeight = 0
+        w.UIRoot.MinWidth = 0
+        w.UIRoot.MaxHeight = 0
         w.UIRoot.Update()
         Testing.Assert.AreEqual(68, w.Framebuffer.Width())
         Testing.Assert.AreEqual(34, w.Framebuffer.Height())
@@ -174,10 +174,10 @@ class WindowLimitsTests {
     undefined AutoSizeBoth() {
         var w = new LimitsAutoWindow()
         w.UIRoot.Content.MinWidth = 120
-        w.UIRoot.WindowMinWidth = 90
+        w.UIRoot.MinWidth = 90
         w.UIRoot.Update()
         Testing.Assert.AreEqual(120, w.Framebuffer.Width())
-        w.UIRoot.WindowMinWidth = 160
+        w.UIRoot.MinWidth = 160
         w.UIRoot.Update()
         Testing.Assert.AreEqual(160, w.Framebuffer.Width())
         w.Window.Close()
@@ -186,7 +186,7 @@ class WindowLimitsTests {
     [Test "A content wider than the largest size of the window wraps there"]
     undefined AutoSizeWraps() {
         var w = new LimitsAutoWindow()
-        w.UIRoot.WindowMaxWidth = 100
+        w.UIRoot.MaxWidth = 100
         var text = new UI.Label("one two three four five six seven eight nine ten")
         text.WordWrap = true
         text.AutoSize = true

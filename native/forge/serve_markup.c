@@ -263,7 +263,7 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
         smAddAttr(t, items, "Width", "pixels");
         smAddAttr(t, items, "Height", "pixels");
         if (fmIEq(tag, "Window")) {
-            /* (the settings of the root that the window has under a shorter name: UIRoot.AutoSize, UIRoot.Resizable, UIRoot.WindowMinWidth ...) */
+            /* (the settings of the root that the window has under a shorter name: UIRoot.AutoSize, UIRoot.Resizable, UIRoot.MinWidth ...) */
             static const char* const shortNames[] = { "AutoSize", "Resizable", "MinWidth", "MinHeight", "MaxWidth", "MaxHeight", NULL };
             int k;
             for (k = 0; shortNames[k]; k++) {

@@ -2598,21 +2598,21 @@ class UI.Root  [90_root.fire]
   @Markup "UIRoot.StartupPosition"
   prop public StartupPosition : StartupPosition
   field private resizable : bool
-  field private windowMinWidth : defined int
-  field private windowMinHeight : defined int
-  field private windowMaxWidth : defined int
-  field private windowMaxHeight : defined int
+  field private minWidth : defined int
+  field private minHeight : defined int
+  field private maxWidth : defined int
+  field private maxHeight : defined int
   field private limitsSet : bool
   @Markup "UIRoot.Resizable"
   prop public Resizable : bool
-  @Markup "UIRoot.WindowMinWidth"
-  prop public WindowMinWidth : defined int
-  @Markup "UIRoot.WindowMinHeight"
-  prop public WindowMinHeight : defined int
-  @Markup "UIRoot.WindowMaxWidth"
-  prop public WindowMaxWidth : defined int
-  @Markup "UIRoot.WindowMaxHeight"
-  prop public WindowMaxHeight : defined int
+  @Markup "UIRoot.MinWidth"
+  prop public MinWidth : defined int
+  @Markup "UIRoot.MinHeight"
+  prop public MinHeight : defined int
+  @Markup "UIRoot.MaxWidth"
+  prop public MaxWidth : defined int
+  @Markup "UIRoot.MaxHeight"
+  prop public MaxHeight : defined int
   method private ApplyWindowLimits() : undefined
   method private LimitPx(defined int logical) : defined int
   method private LimitWidth(defined int px) : defined int
@@ -2824,10 +2824,10 @@ class UI.DialogWindow  [93_dialogwindow.fire]
   method public ApplyLook(Backdrop material) : undefined
   prop public AutoSize : bool
   prop public Resizable : bool
-  prop public WindowMinWidth : defined int
-  prop public WindowMinHeight : defined int
-  prop public WindowMaxWidth : defined int
-  prop public WindowMaxHeight : defined int
+  prop public MinWidth : defined int
+  prop public MinHeight : defined int
+  prop public MaxWidth : defined int
+  prop public MaxHeight : defined int
   prop public Backdrop : Backdrop
   method public RunModal() : UI.MessageResult
   method public Finish(UI.MessageResult answer) : undefined

@@ -2740,10 +2740,10 @@ root  prop UIRoot.Glass bool field=Glass
 root  prop UIRoot.WindowBackdrop enum field=WindowBackdrop enum=Backdrop [None,Transparent,Blur,Acrylic,Mica]
 root  prop UIRoot.StartupPosition enum field=StartupPosition enum=StartupPosition [Default,ParentCenter,ScreenCenter,Minimized,Maximized]
 root  prop UIRoot.Resizable bool field=Resizable
-root  prop UIRoot.WindowMinWidth int field=WindowMinWidth
-root  prop UIRoot.WindowMinHeight int field=WindowMinHeight
-root  prop UIRoot.WindowMaxWidth int field=WindowMaxWidth
-root  prop UIRoot.WindowMaxHeight int field=WindowMaxHeight
+root  prop UIRoot.MinWidth int field=MinWidth
+root  prop UIRoot.MinHeight int field=MinHeight
+root  prop UIRoot.MaxWidth int field=MaxWidth
+root  prop UIRoot.MaxHeight int field=MaxHeight
 root  prop UIRoot.Transparency bool field=Transparency
 root  prop UIRoot.Dark bool field=Dark
 root  prop UIRoot.Accent int field=Accent

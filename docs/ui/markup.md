@@ -162,14 +162,14 @@ The attributes `UIRoot.Name` of `<Window>` set a property of its `UI.Root` (the 
 | `UIRoot.WindowBackground` | a colour (`#RRGGBB`, `{Expr ...}` for a brush): what fills the window behind the interface | `window.UIRoot.WindowBackground = new SolidBrush(...)` |
 | `UIRoot.AutoSize` | `true`/`false`: the window is as big as its content, follows it when it changes ([windows](windows.md#a-window-as-big-as-its-content)); the elements have the same `AutoSize` ([containers](containers.md#autosize)) | `window.UIRoot.AutoSize = true` |
 | `UIRoot.Resizable` | `true`/`false`: may the user change the size of the window (no sizing border, no maximize button when `false`; `SetSize` and `AutoSize` still work) ([windows](windows.md#what-the-user-may-do-with-the-size-resizable-smallest-and-largest-size)) | `window.UIRoot.Resizable = false` |
-| `UIRoot.WindowMinWidth`, `UIRoot.WindowMinHeight`, `UIRoot.WindowMaxWidth`, `UIRoot.WindowMaxHeight` | the smallest and the largest size of the window, logical pixels; 0: none | `window.UIRoot.WindowMinWidth = 320` |
+| `UIRoot.MinWidth`, `UIRoot.MinHeight`, `UIRoot.MaxWidth`, `UIRoot.MaxHeight` | the smallest and the largest size of the window, logical pixels; 0: none (not the `MinWidth` of an element: that is the size of the element) | `window.UIRoot.MinWidth = 320` |
 | `UIRoot.Dark` | `true`/`false`: the dark look, whatever the system says | `window.UIRoot.Dark = true` |
 | `UIRoot.Accent` | the accent colour as a number (`0x8854D0`) | `window.UIRoot.Accent = 0x8854D0` |
 | `UIRoot.Glass`, `UIRoot.Transparency` | `true`/`false`: glass behind menus, translucent surfaces and shadows | `window.UIRoot.Glass = false` |
 
 `AutoSize`, `Resizable`, `MinWidth`, `MinHeight`, `MaxWidth` and `MaxHeight` can be written on `<Window>` without the prefix, like `Title`, `Width` and `Height`:
 `<Window Class="Login" Title="Sign in" Resizable="false" AutoSize="true">` is `UIRoot.Resizable="false" UIRoot.AutoSize="true"`; `MinWidth` ... `MaxHeight` are
-`UIRoot.WindowMinWidth` ... `UIRoot.WindowMaxHeight`. (On `<Window>` they are the settings of the window; the `MinWidth` of an element inside is the element's.)
+`UIRoot.MinWidth` ... `UIRoot.MaxHeight`. (On `<Window>` they are the settings of the window; the `MinWidth` of an element inside is the element's.)
 
 The field is called `UIRoot`, not `UI`: `UI` is the namespace of the library, and a field of that name would hide it in the code of the class and of the code-behind
 (`UI.Color.Rgb(...)` would mean the field).

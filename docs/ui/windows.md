@@ -149,8 +149,8 @@ bottom stays where it was).
 ### What the user may do with the size: `Resizable`, smallest and largest size
 
 `ui.Resizable = false` keeps the user from changing the size of the window: no sizing border, no maximize button (the desktop's, and the one of a `UI.TitleBar` -
-it hides it, and its double click and the edges of its window do nothing). The program still sizes it (`SetSize`, `AutoSize`). `ui.WindowMinWidth`, `WindowMinHeight`,
-`WindowMaxWidth` and `WindowMaxHeight` are the smallest and the largest size (logical pixels as `Width`/`Height`, times the scale; 0, the default, is no limit - on that side).
+it hides it, and its double click and the edges of its window do nothing). The program still sizes it (`SetSize`, `AutoSize`). `ui.MinWidth`, `ui.MinHeight`,
+`ui.MaxWidth` and `ui.MaxHeight` (of the root: the window) are the smallest and the largest size (logical pixels as `Width`/`Height`, times the scale; 0, the default, is no limit - on that side).
 In markup they are attributes of `<Window>`, like `Title`, `Width` and `Height`:
 
 ```xml
@@ -159,10 +159,9 @@ In markup they are attributes of `<Window>`, like `Title`, `Width` and `Height`:
 ```
 
 `AutoSize`, `Resizable`, `MinWidth`, `MinHeight`, `MaxWidth` and `MaxHeight` on `<Window>` are the settings of the root `UIRoot.AutoSize`, `UIRoot.Resizable`,
-`UIRoot.WindowMinWidth`, `UIRoot.WindowMinHeight`, `UIRoot.WindowMaxWidth` and `UIRoot.WindowMaxHeight` under a shorter name (the long names keep working). A
-`UI.DialogWindow` has `Resizable` and the four `Window...` sizes as well and passes them on to its root. The root's `MinWidth` ... of the *content*
-(`ui.Content.MinWidth`) is another thing: the size of the content, see below. The names `WindowMinWidth` ... are the root's because `MinWidth` of an element is the
-element's.
+`UIRoot.MinWidth`, `UIRoot.MinHeight`, `UIRoot.MaxWidth` and `UIRoot.MaxHeight` under a shorter name (the long names keep working). A
+`UI.DialogWindow` has `Resizable` and the four sizes `MinWidth` ... `MaxHeight` as well and passes them on to its root. `ui.MinWidth` (the root: the size of the
+*window*) is not `ui.Content.MinWidth` (the content element: the size of the *content*, see below), nor the `MinWidth` of any other element.
 
 The root passes them to `Window.Resizable`, `Window.MinWidth`, `Window.MinHeight`, `Window.MaxWidth` and `Window.MaxHeight` (size of the content of the window in pixels,
 as `SetSize` takes it; reading gives what was set last) - a program that has no root takes them from the window. They can be set before the window is shown and while
@@ -205,14 +204,14 @@ content wants:
 - The window gets its size before it opens (`Show`, `Run`) and again whenever the size of the content changes: a text that changes, an element that is added, removed or
   hidden. It never gets more than the work area of the screen less the frame of the window; what does not fit wraps or scrolls where the elements can (a `Label` with
   `WordWrap`, a `ScrollViewer`, a `Grid` with stars - see the rules of `AutoSize`).
-- `ui.Content.MinWidth`, `MinHeight`, `MaxWidth` and `MaxHeight` are the smallest and the largest size of the window, and so are `WindowMinWidth` ... `WindowMaxHeight`
+- `ui.Content.MinWidth`, `MinHeight`, `MaxWidth` and `MaxHeight` are the smallest and the largest size of the window, and so are `ui.MinWidth` ... `ui.MaxHeight`
   ([above](#what-the-user-may-do-with-the-size-resizable-smallest-and-largest-size)): the window is inside both (the larger smallest size and the smaller largest one win).
 - The user can still drag the window to another size (the content stays where it is; with `Resizable = false` they cannot). The window does not spring back: it keeps
   the size the user gave it until the size that the content asks for changes - a text that changes, an element that is added, removed or hidden - and then it is the size of the content
   again (inside the limits). Not while the window is maximized or in full screen, and not for a root without a window.
 - A `Label` with `WordWrap` and `AutoSize` that sits directly in the root breaks at the width of the window; so does any `AutoSize` child of the root's canvas: it gets what is
   left of the room behind its `Left`/`Top`. When the window takes its size from the content, that room is the work area of the screen (less the frame of the window) or
-  `WindowMaxWidth`/`WindowMaxHeight`, whichever is smaller. Elements without `AutoSize` are not limited.
+  `ui.MaxWidth`/`ui.MaxHeight`, whichever is smaller. Elements without `AutoSize` are not limited.
 - The frame of the window (what the desktop adds around the content) is `Size()` of the window less the framebuffer, where the display reports the size of the frame
   (Windows, macOS) once the window is open; X11, Wayland and a window that is not open yet report none (0), and a window that reports no size at all gets a guess
   of 16 x 48 pixels. The room of the first layout is therefore a few pixels more than the window can have on those.

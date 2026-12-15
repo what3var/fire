@@ -280,10 +280,10 @@ namespace UI {
         // ---- what the user may do with the size of the window (Window.Resizable, MinWidth ... MaxHeight; docs/ui/windows.md, "Window size") ----
 
         bool resizable = true
-        defined int windowMinWidth = 0
-        defined int windowMinHeight = 0
-        defined int windowMaxWidth = 0
-        defined int windowMaxHeight = 0
+        defined int minWidth = 0
+        defined int minHeight = 0
+        defined int maxWidth = 0
+        defined int maxHeight = 0
         // (one of them was set: from then on the root says them to the window, also when the scale changes - until then the window keeps what the program gave it)
         bool limitsSet = false
 
@@ -301,36 +301,36 @@ namespace UI {
 
         // The smallest and the largest size of the window (logical pixels as Width and Height - the window gets them times the scale; 0, the default: no limit): for the
         // user dragging an edge, for SetSize and for the size an AutoSize window takes from its content (it stays inside them, in addition to Content.MinWidth ...
-        // MaxHeight). Window.MinWidth ...; `UIRoot.WindowMinWidth="320"` ... in the markup (a blank MinWidth ... MaxHeight on `<Window>` says the same).
-        [Markup "UIRoot.WindowMinWidth"]
-        public defined int WindowMinWidth {
-            get { return this.windowMinWidth }
+        // MaxHeight). Window.MinWidth ...; `UIRoot.MinWidth="320"` ... in the markup (a blank MinWidth ... MaxHeight on `<Window>` says the same).
+        [Markup "UIRoot.MinWidth"]
+        public defined int MinWidth {
+            get { return this.minWidth }
             set {
-                this.windowMinWidth = value < 0 ? 0 : value
+                this.minWidth = value < 0 ? 0 : value
                 this.ApplyWindowLimits()
             }
         }
-        [Markup "UIRoot.WindowMinHeight"]
-        public defined int WindowMinHeight {
-            get { return this.windowMinHeight }
+        [Markup "UIRoot.MinHeight"]
+        public defined int MinHeight {
+            get { return this.minHeight }
             set {
-                this.windowMinHeight = value < 0 ? 0 : value
+                this.minHeight = value < 0 ? 0 : value
                 this.ApplyWindowLimits()
             }
         }
-        [Markup "UIRoot.WindowMaxWidth"]
-        public defined int WindowMaxWidth {
-            get { return this.windowMaxWidth }
+        [Markup "UIRoot.MaxWidth"]
+        public defined int MaxWidth {
+            get { return this.maxWidth }
             set {
-                this.windowMaxWidth = value < 0 ? 0 : value
+                this.maxWidth = value < 0 ? 0 : value
                 this.ApplyWindowLimits()
             }
         }
-        [Markup "UIRoot.WindowMaxHeight"]
-        public defined int WindowMaxHeight {
-            get { return this.windowMaxHeight }
+        [Markup "UIRoot.MaxHeight"]
+        public defined int MaxHeight {
+            get { return this.maxHeight }
             set {
-                this.windowMaxHeight = value < 0 ? 0 : value
+                this.maxHeight = value < 0 ? 0 : value
                 this.ApplyWindowLimits()
             }
         }
@@ -343,10 +343,10 @@ namespace UI {
             var win = this.Window
             if (win == undefined) { return }
             win.Resizable = this.resizable
-            win.MinWidth = this.LimitPx(this.windowMinWidth)
-            win.MinHeight = this.LimitPx(this.windowMinHeight)
-            win.MaxWidth = this.LimitPx(this.windowMaxWidth)
-            win.MaxHeight = this.LimitPx(this.windowMaxHeight)
+            win.MinWidth = this.LimitPx(this.minWidth)
+            win.MinHeight = this.LimitPx(this.minHeight)
+            win.MaxWidth = this.LimitPx(this.maxWidth)
+            win.MaxHeight = this.LimitPx(this.maxHeight)
             this.Invalidate()
         }
         defined int LimitPx(defined int logical) { return logical <= 0 ? 0 : Math.Round(logical * this.scaling)!int }
@@ -769,7 +769,7 @@ namespace UI {
                 aw = UI.M.Max(1, this.ToLogical(work[2] - frameW))
                 ah = UI.M.Max(1, this.ToLogical(work[3] - frameH))
             }
-            // the largest size of the window (Window.MaxWidth/MaxHeight, UIRoot.WindowMaxWidth ...) limits the room as the screen does: the content wraps or scrolls there
+            // the largest size of the window (Window.MaxWidth/MaxHeight, UIRoot.MaxWidth ...) limits the room as the screen does: the content wraps or scrolls there
             var maxW = win.MaxWidth
             var maxH = win.MaxHeight
             if (maxW > 0) { aw = aw < 0 ? UI.M.Max(1, this.ToLogical(maxW)) : UI.M.Min(aw, UI.M.Max(1, this.ToLogical(maxW))) }
