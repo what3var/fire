@@ -13,7 +13,7 @@
     <AssemblyName>spark</AssemblyName>
     <LangVersion>latest</LangVersion>
     <AssemblyTitle>fire spark</AssemblyTitle>
-    <!--<ApplicationIcon>Assets\Logo.ico</ApplicationIcon>-->
+    <!--<ApplicationIcon>..\..\images\old-icons\Assets\Logo.ico</ApplicationIcon>-->
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     <!-- The live analyses compile whole programs in the background; with the workstation GC their objects (alive until the analysis ends) were copied in gen0/gen1 pauses of
@@ -55,27 +55,24 @@
     <None Include="..\..\docs\language\*.md" Link="Help\Language\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- The whole documentation (docs, without the roadmaps): Help\Docs\, for the tools search_docs and read_doc of the MCP server (docs/tools/spark-mcp.md). -->
     <!-- The assistant (docs/ai/assistant.md): a fire program spark starts with forge when it is switched on (Tools > Assistant). -->
-    <None Include="Assistant\assistant.fire" Link="Assistant\assistant.fire" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\tools\assistant\assistant.fire" Link="Assistant\assistant.fire" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\docs\**\*.md" Exclude="..\..\docs\ROADMAP*.md" Link="Help\Docs\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <AvaloniaResource Include="Assets\icons\*.png" />
-    <AvaloniaResource Include="Assets\treeicons\*.png" />
-    <None Remove="Assets\ico fire 2.ico" />
-    <None Remove="Assets\logo2_64.png" />
-    <None Remove="Assets\splash.png" />
-    <None Remove="fileicons.res" />
-    <AvaloniaResource Include="Assets\ico fire 2.ico" />
-    <AvaloniaResource Include="Assets\Logo-64.png" />
+    <!-- the icons and images of the C# spark: images/old-icons of the repository, under their old names (avares://spark/Assets/...) -->
+    <AvaloniaResource Include="..\..\images\old-icons\Assets\icons\*.png" Link="Assets\icons\%(Filename)%(Extension)" />
+    <AvaloniaResource Include="..\..\images\old-icons\Assets\treeicons\*.png" Link="Assets\treeicons\%(Filename)%(Extension)" />
+    <AvaloniaResource Include="..\..\images\old-icons\Assets\ico fire 2.ico" Link="Assets\ico fire 2.ico" />
+    <AvaloniaResource Include="..\..\images\old-icons\Assets\Logo-64.png" Link="Assets\Logo-64.png" />
     <!-- the license texts the About window shows (the ones of the repository linked in) -->
     <AvaloniaResource Include="Assets\Licenses\*.txt" />
     <AvaloniaResource Include="..\..\LICENSE" Link="Assets\Licenses\LICENSE-fire.txt" />
     <AvaloniaResource Include="..\..\packages\graphics\native\LICENSE-pcface.md" Link="Assets\Licenses\LICENSE-pcface.txt" />
     <AvaloniaResource Include="..\..\packages\graphics\native\LICENSE-libschrift.md" Link="Assets\Licenses\LICENSE-libschrift.txt" />
-    <AvaloniaResource Include="Assets\logo2_64.png" />
-    <AvaloniaResource Include="Assets\splash.png" />
+    <AvaloniaResource Include="..\..\images\old-icons\Assets\logo2_64.png" Link="Assets\logo2_64.png" />
+    <AvaloniaResource Include="..\..\images\old-icons\Assets\splash.png" Link="Assets\splash.png" />
   </ItemGroup>
 
   <PropertyGroup>
-	  <Win32Resource>fileicons.res</Win32Resource>
+	  <Win32Resource>..\..\images\old-icons\fileicons.res</Win32Resource>
   </PropertyGroup>
 
   <!--

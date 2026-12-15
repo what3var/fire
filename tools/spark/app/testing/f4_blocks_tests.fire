@@ -5,9 +5,9 @@
 #import "testing"
 
 class F4Blocks {
-    // the samples of the repository (src/fire.Project/Samples/Graphics and UI/Scene3D Models)
+    // the samples of the repository (samples/Graphics and UI/Scene3D Models)
     public static string Sample(string name) {
-        return IO.Path.Combine(IO.Directory.GetCurrentDirectory(), "src/fire.Project/Samples/Graphics and UI/Scene3D Models", name)
+        return IO.Path.Combine(IO.Directory.GetCurrentDirectory(), "samples/Graphics and UI/Scene3D Models", name)
     }
 
     public static string Folder(string name) {

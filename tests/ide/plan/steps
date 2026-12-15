@@ -1,7 +1,7 @@
 title: forge plan --json: das Modell von Projekten und Solutions fuer spark (ein Sample, eine Solution wie ruhrpott-raser, Packages.firesln, ein Sample mit Markup, Fehler)
 env ROOT=$CASE/../../..
-# ein Sample allein (src/fire.Project/Samples): ein Projekt, seine Dateien, sein Programm
-forge plan --json $ROOT/src/fire.Project/Samples/Language/HelloWorld/HelloWorld.fireproj --relative
+# ein Sample allein (samples/ des Repositorys): ein Projekt, seine Dateien, sein Programm
+forge plan --json $ROOT/samples/Language/HelloWorld/HelloWorld.fireproj --relative
 contains "\"format\": 1"
 contains "\"workspace\": \"HelloWorld\""
 contains "\"solution\": null"
@@ -13,15 +13,15 @@ contains "\"sample.json\""
 contains "\"builtin\": \"fxml\""
 contains "\"builtin\": \"model\""
 # ohne --relative: absolute Pfade
-forge plan --json $ROOT/src/fire.Project/Samples/Language/HelloWorld/HelloWorld.fireproj
-contains "/src/fire.Project/Samples/Language/HelloWorld/main.fire\""
+forge plan --json $ROOT/samples/Language/HelloWorld/HelloWorld.fireproj
+contains "/samples/Language/HelloWorld/main.fire\""
 lacks "\"path\": \"HelloWorld.fireproj\""
 # jedes Sample hat einen Plan ohne Fehler (jedes ein Programm mit Startprojekt)
-sh n=0; for f in "$ROOT"/src/fire.Project/Samples/*/*/*.fireproj; do "$FORGE" plan --json "$f" > "$OUT/sample.json" || { echo "no plan: $f"; exit 1; }; grep -q '"errors": \[\]' "$OUT/sample.json" || { echo "errors: $f"; exit 1; }; n=$((n+1)); done; echo "$n samples"
+sh n=0; for f in "$ROOT"/samples/*/*/*.fireproj; do "$FORGE" plan --json "$f" > "$OUT/sample.json" || { echo "no plan: $f"; exit 1; }; grep -q '"errors": \[\]' "$OUT/sample.json" || { echo "errors: $f"; exit 1; }; n=$((n+1)); done; echo "$n samples"
 contains " samples"
 lacks "no plan"
 # ein Sample mit Markup: die Quelle nennt ihren Generator
-forge plan --json "$ROOT/src/fire.Project/Samples/Graphics and UI/FxmlBinding/FxmlBinding.fireproj" --relative
+forge plan --json "$ROOT/samples/Graphics and UI/FxmlBinding/FxmlBinding.fireproj" --relative
 contains "\"generator\": \"fxml\""
 # die Solution wie ruhrpott-raser: Startprojekt, Bauordnung, Bibliotheken mit Importnamen und Namespaces, Reihenfolge, Build-Aktionen, Inhalte, Tests, Fehler
 forge plan --json raser/Raser.firesln --relative

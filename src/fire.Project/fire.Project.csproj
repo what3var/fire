@@ -19,10 +19,9 @@
     <None Include="..\..\templates\**\*" Link="Templates\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- The sample projects (Help > Samples): copied to Samples\ next to the program. -->
+  <!-- The sample projects (Help > Samples): `samples/` of the repository, copied to Samples\ next to the program. -->
   <ItemGroup>
-    <None Update="Samples\**\*" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="Samples\**\*.fireproj" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\samples\**\*" Link="Samples\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

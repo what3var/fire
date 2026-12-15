@@ -10,7 +10,7 @@ using Avalonia.Platform;
 namespace fire.Editor
 {
     /// <summary>
-    /// The icons of the solution explorer: the file type icons (filetypes hires/png) as 16 px pictures, and as 32 px for screens with a scaling of 1.5 and more
+    /// The icons of the solution explorer: the file type icons (images/old-icons/filetypes-hires/png) as 16 px pictures, and as 32 px for screens with a scaling of 1.5 and more
     /// (made by treeicons.sh). Loaded once.
     /// </summary>
     internal static class TreeIcons

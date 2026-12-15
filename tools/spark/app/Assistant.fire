@@ -193,7 +193,7 @@ namespace SparkApp {
                 var source = IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Source")
                 if (IO.Directory.Exists(source)) { return source }
             }
-            // <checkout>/src/fire.Editor/Assistant/assistant.fire
+            // <checkout>/tools/assistant/assistant.fire
             var dir = IO.Path.GetDirectoryName(IO.Path.GetFullPath(script))
             for (var up = 0; up < 4 && dir != undefined && dir != ""; up = up + 1) {
                 var packages = IO.Path.Combine(dir, "packages")
@@ -364,8 +364,8 @@ namespace SparkApp {
             return false
         }
 
-        // The program of the assistant: FIRE_ASSISTANT_SCRIPT, else Assistant/assistant.fire next to spark or next to forge (a dist: src/SparkFire.targets),
-        // else src/fire.Editor/Assistant/assistant.fire of a checkout above spark or the working folder; "" when there is none.
+        // The program of the assistant: FIRE_ASSISTANT_SCRIPT, else Assistant/assistant.fire next to spark or next to forge (a dist: build.bat, Makefile),
+        // else tools/assistant/assistant.fire of a checkout above spark or the working folder; "" when there is none.
         public static string Script(string forge) {
             var env = Environment.Get("FIRE_ASSISTANT_SCRIPT")
             if (env != undefined && env != "") { return IO.File.Exists(env) ? env : "" }
@@ -381,7 +381,7 @@ namespace SparkApp {
             foreach (start in starts) {
                 string dir = start
                 for (var up = 0; up < 7 && dir != undefined && dir != ""; up = up + 1) {
-                    var checkout = IO.Path.Combine(IO.Path.Combine(dir, "src"), "fire.Editor", "Assistant", "assistant.fire")
+                    var checkout = IO.Path.Combine(IO.Path.Combine(dir, "tools"), "assistant", "assistant.fire")
                     if (IO.File.Exists(checkout)) { return checkout }
                     var parent = IO.Path.GetDirectoryName(dir)
                     if (parent == undefined || parent == dir) { break }
