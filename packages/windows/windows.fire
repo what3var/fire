@@ -597,12 +597,41 @@ class Window {
         set { __GRPHWinSetVSync(this.Id, value) }
     }
 
-    // true: if the user drags the window to another size, the framebuffer gets exactly that size (as long as it is valid, see Framebuffer.Resize) - instead of its content
-    // being stretched to the window (default: false, as before). The program receives the event EventType.Resize and redraws at the new size; the mouse positions
-    // are then pixels of the framebuffer 1:1. (A UI.Root switches it on: `root.autoResize`.)
-    public bool AutoResize {
-        get { return __GRPHWinGetAutoResize(this.Id) }
-        set { __GRPHWinSetAutoResize(this.Id, value) }
+    // What happens to the picture when the user drags the window to another size (AutoResizeMode; default None, as always):
+    //   None     the framebuffer keeps its size, its content is stretched to the window;
+    //   Trivial  the framebuffer gets exactly the size of the window (as long as it is valid, see Framebuffer.Resize) and the program receives the event
+    //            EventType.Resize and redraws at the new size - the mouse positions are then pixels of the framebuffer 1:1. Where the desktop holds the program
+    //            while the edge is dragged (Windows: its own loop for it runs inside the message pump) nothing is drawn until the user lets go - the picture is
+    //            stretched meanwhile;
+    //   Fluent   like Trivial, and the program goes on while the edge is dragged: its events are handled, its cycle (OnCycle, a UI.Root: the layout) runs and
+    //            the frame it draws is shown at the new size each time. Windows: the cycle runs from the message loop of the drag (not for a window that a
+    //            manager's own thread shows - Show without Run -, there it is Trivial); X11 and Wayland keep sending events during the drag, so a program
+    //            gets its cycles anyway (Fluent = Trivial there); macOS: Trivial.
+    // (A UI.Root switches it on by itself, see docs/ui/windows.md.) Reading the property gives what was set.
+    public AutoResizeMode AutoResize {
+        get { return __GRPHWinGetAutoResize(this.Id)!AutoResizeMode }
+        set {
+            __GRPHWinSetAutoResize(this.Id, value!int)
+            if (value == AutoResizeMode.Fluent && !this.liveRegistered) {
+                // (the cycle the display asks for while the user drags the edge - see LiveCycle)
+                this.liveRegistered = true
+                __GRPHWinRegisterEvent(this.Id, 90, func () on this => { this.LiveCycle() })
+            }
+        }
+    }
+    bool liveRegistered = false
+    bool liveRunning = false
+
+    // One cycle of this window from inside the loop that the desktop runs while the user drags its edge (AutoResize = Fluent; Windows) - the same as the cycle of
+    // the manager (a window that waits below a modal one only gets its events and its frame). Never from inside itself.
+    undefined LiveCycle() {
+        if (this.liveRunning || this.IsClosed) { return }
+        this.liveRunning = true
+        try {
+            if (this.IsBlocked) { this.Idle() } else { this.Cycle() }
+        } finally {
+            this.liveRunning = false
+        }
     }
 
     // true (default): when the user asks to close the window (the button in its frame, Alt+F4), it closes - Tick/Cycle say false, a Run or Show(true)
@@ -1018,6 +1047,14 @@ enum StartupPosition
     ScreenCenter = 2,
     Minimized = 3,
     Maximized = 4
+}
+
+// What happens to the picture when the user drags a window to another size (Window.AutoResize).
+enum AutoResizeMode
+{
+    None = 0,
+    Trivial = 1,
+    Fluent = 2
 }
 
 // What the desktop shows behind a window (Window.Backdrop).

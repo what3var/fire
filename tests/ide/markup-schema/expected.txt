@@ -5,6 +5,7 @@ element AutoSuggestBox  class UI.AutoSuggestBox  package -
   parts Suggestion
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -58,6 +59,7 @@ element Border  class UI.Border  package -
   add {p}.SetChild({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop CornerRadius int
@@ -102,6 +104,7 @@ element Button  class UI.Button  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop ContentAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
@@ -150,6 +153,7 @@ element Canvas  class UI.Canvas  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -193,6 +197,7 @@ element CheckBox  class UI.CheckBox  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -239,6 +244,7 @@ element CodeEditor  class UI.Code.CodeEditor  package ui.code
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop AutoComplete bool
   prop AutoIndent bool
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -315,6 +321,7 @@ element ComboBox  class UI.ComboBox  package -
   parts Item
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -368,6 +375,7 @@ element DataGrid  class UI.DataGrid  package -
   parts DataGridColumn
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop CurrentColumn int
@@ -433,6 +441,7 @@ element DockManager  class UI.Docking.DockManager  package ui.docking
   parts Documents StatusBar ToolStrip ToolWindow
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop BottomSize int
   prop ClipToBounds bool
@@ -479,6 +488,7 @@ element DockPanel  class UI.DockPanel  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -540,6 +550,7 @@ element Documents  class UI.Docking.DocumentArea  package ui.docking
   addcalls DockManager={p}.SetContent({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -587,6 +598,7 @@ element DrawingCanvas  class UI.DrawingCanvas  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Continuous bool
@@ -633,6 +645,7 @@ element Ellipse  class UI.Ellipse  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -676,6 +689,7 @@ element FindBar  class UI.Code.FindBar  package ui.code
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -727,6 +741,7 @@ element FlowPanel  class UI.FlowPanel  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -771,6 +786,7 @@ element Grid  class UI.Grid  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Columns text method=SetColumns
@@ -817,6 +833,7 @@ element HostView  class UI.Host.HostView  package ui.host
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop Arguments text
+  prop AutoSize bool
   prop AutoStart bool
   prop Background color
   prop ClipToBounds bool
@@ -864,6 +881,7 @@ element Image  class UI.Image  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -914,6 +932,7 @@ element Label  class UI.Label  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Color color
@@ -958,6 +977,7 @@ element Line  class UI.Line  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1005,6 +1025,7 @@ element LineBreak  class UI.LineBreak  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1047,6 +1068,7 @@ element ListBox  class UI.ListBox  package -
   parts Item
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1097,6 +1119,7 @@ element ListView  class UI.ListView  package -
   parts Column Item
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1146,6 +1169,7 @@ element MarkdownView  class Markdown.MarkdownView  package markdown
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop BasePath text
   prop Bordered bool
@@ -1204,6 +1228,7 @@ element MenuBar  class UI.MenuBar  package -
   parts Menu
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1268,6 +1293,7 @@ element Panel  class UI.Panel  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1311,6 +1337,7 @@ element Path  class UI.Path  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1355,6 +1382,7 @@ element ProgressBar  class UI.ProgressBar  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1403,6 +1431,7 @@ element PropertyGrid  class UI.PropertyGrid  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop Categorized bool
   prop ClipToBounds bool
@@ -1449,6 +1478,7 @@ element RadioButtons  class UI.RadioButtons  package -
   parts Item
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1496,6 +1526,7 @@ element Rectangle  class UI.Rectangle  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1539,6 +1570,7 @@ element Run  class UI.Run  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Color color
@@ -1583,6 +1615,7 @@ element ScrollViewer  class UI.ScrollViewer  package -
   add {p}.SetContent({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1626,6 +1659,7 @@ element Separator  class UI.Separator  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1667,6 +1701,7 @@ element Slider  class UI.Slider  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1716,6 +1751,7 @@ element SplitPanel  class UI.SplitPanel  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1766,6 +1802,7 @@ element Stack  class UI.Stack  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1813,6 +1850,7 @@ element StackPanel  class UI.StackPanel  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1862,6 +1900,7 @@ element StatusBar  class UI.Docking.StatusBar  package ui.docking
   addcalls DockManager={p}.SetStatusBar({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop CanOverflow bool
   prop ClipToBounds bool
@@ -1913,6 +1952,7 @@ element Stepper  class UI.Stepper  package -
   parts Item
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -1967,6 +2007,7 @@ element TabControl  class UI.TabControl  package -
   prop AllowDrop bool
   prop AllowReorder bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -2029,6 +2070,7 @@ element TextArea  class UI.TextArea  package -
   prop AcceptsTab bool
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -2079,6 +2121,7 @@ element TextBox  class UI.TextBox  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -2129,6 +2172,7 @@ element TitleBar  class UI.TitleBar  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop BarHeight int
   prop ButtonRule text
@@ -2186,6 +2230,7 @@ element ToolBar  class UI.ToolBar  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -2234,6 +2279,7 @@ element ToolStrip  class UI.Docking.ToolStrip  package ui.docking
   addcalls DockManager={p}.PlaceStrip({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop CanOverflow bool
   prop ClipToBounds bool
@@ -2284,6 +2330,7 @@ element ToolStripButton  class UI.Docking.ToolStripButton  package ui.docking
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop Checkable bool
   prop ClipToBounds bool
@@ -2333,6 +2380,7 @@ element ToolStripLabel  class UI.Docking.ToolStripLabel  package ui.docking
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Color color
@@ -2379,6 +2427,7 @@ element ToolStripProgressBar  class UI.Docking.ToolStripProgressBar  package ui.
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -2424,6 +2473,7 @@ element ToolStripSeparator  class UI.Docking.ToolStripSeparator  package ui.dock
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -2469,6 +2519,7 @@ element ToolWindow  class UI.Docking.ToolWindow  package ui.docking
   addcalls DockManager={p}.Place({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop CanClose bool
   prop CanFloat bool
@@ -2538,6 +2589,7 @@ element TreeView  class UI.TreeView  package -
   parts TreeNode
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -2590,6 +2642,7 @@ element WrapPanel  class UI.WrapPanel  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -2646,6 +2699,7 @@ target Element  class UI.Element  package -
   add {p}.Add({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
@@ -2688,3 +2742,4 @@ root  prop UIRoot.StartupPosition enum field=StartupPosition enum=StartupPositio
 root  prop UIRoot.Transparency bool field=Transparency
 root  prop UIRoot.Dark bool field=Dark
 root  prop UIRoot.Accent int field=Accent
+root  prop UIRoot.AutoSize bool field=AutoSize

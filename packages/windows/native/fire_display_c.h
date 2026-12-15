@@ -51,6 +51,11 @@
  *                                                             - where the desktop moves the window, and its buttons (Windows: the hit test, snap layouts on maximize)
  *   int  fire_display_presentPath(w)                        [FIRE_DISPLAY_PRESENT_PATH] how the window shows its frames: 2 through DirectComposition (Windows),
  *                                                             1 the display's usual way (Window.PresentPath)
+ *   void fire_display_setLive(w, fn, ctx)                   [FIRE_DISPLAY_LIVE_RESIZE] Window.AutoResize = Fluent: while the user drags the edge of the window the desktop runs
+ *                                                             a loop of its own that blocks fire_display_pump (Windows); a display that has this calls fn(ctx) from inside that loop - about 60
+ *                                                             times a second - so that the program goes on (the bridge runs a cycle of the window in it: events, drawing, frame). fn is only set
+ *                                                             around a pump of the program's thread (NULL: none), and a call of fire_display_pump from inside fn takes what the loop has queued and
+ *                                                             fetches no messages. A display without such a loop (X11, Wayland: events keep coming while the window is dragged) leaves it out.
  * fire's own displays (fire_display_win32.h, _x11.h, _wayland.h, _cocoa.h, _web.h, _headless.h) share fire_display_common.h: the keys (fire_display_keys.h), the queue of a
  * window, drops, compositions and the events of the tests.
  * A board package of your own provides its own `fire_display.h` (see fire_display_headless.h for the simplest complete one) and puts the pixels on its screen. */

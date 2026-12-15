@@ -412,6 +412,7 @@ class UI.Element  [20_elements.fire]
   field public MinHeight : defined int
   field public MaxWidth : defined int
   field public MaxHeight : defined int
+  field public AutoSize : bool
   field public Margin : UI.Thickness
   field public HorizontalAlign : UI.HAlign
   field public VerticalAlign : UI.VAlign
@@ -553,6 +554,7 @@ class UI.Element  [20_elements.fire]
   method public PopupRadius(UI.Root root) : defined int
   method public MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
   method public Measure(UI.Root root, defined int aw, defined int ah) : undefined
+  method private MeasureAuto(UI.Root root, defined int iw, defined int ih) : undefined
   method public ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
   method public FillsWidth() : bool
   method public FillsHeight() : bool
@@ -2626,6 +2628,11 @@ class UI.Root  [90_root.fire]
   method public Draw() : undefined
   method private Poll() : undefined
   method public Update() : bool
+  @Markup "UIRoot.AutoSize"
+  prop public AutoSize : bool
+  field private fitW : defined int
+  field private fitH : defined int
+  method private FitWindow() : undefined
   method private CheckSize() : bool
   method private LayoutPopups() : undefined
   method private Paint() : undefined
@@ -2795,6 +2802,7 @@ class UI.DialogWindow  [93_dialogwindow.fire]
   prop public Owner : Window
   ctor public DialogWindow(string title, defined int width, defined int contentHeight)
   method public ApplyLook(Backdrop material) : undefined
+  prop public AutoSize : bool
   prop public Backdrop : Backdrop
   method public RunModal() : UI.MessageResult
   method public Finish(UI.MessageResult answer) : undefined

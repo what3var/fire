@@ -149,7 +149,16 @@ typedef struct FireDw32Window {
     WCHAR* cls;            /* Window.WindowClass as the AppUserModelID of the window (NULL: none - the program's own identity); given again to a window made anew */
     HWND owner;            /* Window.Owner: the window it is owned by (NULL: none) - it stays above it, has no button of its own in the task bar */
     int ownerModal, ownerDisabled;   /* modal (Show(true)): the owner is disabled while the window is open (ownerDisabled: by us, enabled again on close) */
+    /* Window.AutoResize = Fluent (fire_display_setLive): while the user drags the edge Windows runs a loop of its own inside DispatchMessage; from its messages (WM_SIZE
+     * and a timer) the program gets cycles - liveFn(liveCtx) - so that it keeps drawing. liveSizing: that loop is on and it is a resize (WM_SIZING came); liveBusy: liveFn
+     * runs now (the pump it calls fetches no messages); liveLast: when it ran last (seconds). */
+    void (*liveFn)(void*); void* liveCtx;
+    int liveMove, liveSizing, liveBusy;
+    double liveLast;
 } FireDw32Window;
+
+/* The id of the timer that keeps the program cycling while the user holds the edge without moving the mouse (an animation goes on). */
+#define FIRE_DW32_LIVE_TIMER 0x4651
 
 /* The window style for w->style: a popup without frame and title bar, or the usual window - also for a title bar of the program's own (CUSTOMCAPTION: the
  * frame stays, WM_NCCALCSIZE gives its caption to the client area); without the boxes of the buttons the window does not offer (they also rule Win+Up,
@@ -442,6 +451,20 @@ static void fire_dw32_windowMenu(FireDw32Window* w, int x, int y) {
     if (cmd != 0) PostMessageW(w->hwnd, WM_SYSCOMMAND, (WPARAM)cmd, 0);
 }
 
+/* A cycle for the program from inside the loop Windows runs while the user drags the edge of the window (Window.AutoResize = Fluent): at most about 60 times a second,
+ * never from inside itself. liveFn (the bridge) hands the resize to the program, lets it draw and shows its frame - fire_dw32_pump meanwhile takes what the window
+ * procedure has queued and fetches no messages: the loop of Windows keeps them. */
+static void fire_dw32_live(FireDw32Window* w) {
+    double now;
+    if (w->liveFn == NULL || !w->liveSizing || w->liveBusy) return;
+    now = fire_dw32_now();
+    if (w->liveLast > 0 && now - w->liveLast < 0.012) return;
+    w->liveBusy = 1;
+    w->liveFn(w->liveCtx);
+    w->liveBusy = 0;
+    w->liveLast = fire_dw32_now();
+}
+
 static LRESULT CALLBACK fire_dw32_wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     FireDw32Window* w = (FireDw32Window*)(LONG_PTR)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     if (w == NULL) {
@@ -468,7 +491,20 @@ static LRESULT CALLBACK fire_dw32_wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
                 int cw = (int)(short)LOWORD(lp), ch = (int)(short)HIWORD(lp);
                 if (cw > 0 && ch > 0 && (cw != w->winW || ch != w->winH)) { w->winW = cw; w->winH = ch; fire_display_queueResize(&w->queue, cw, ch); }
             }
+            fire_dw32_live(w);
             return 0;
+        case WM_ENTERSIZEMOVE: w->liveMove = 1; w->liveSizing = 0; break;
+        case WM_SIZING:
+            /* (only a resize: moving the window does not send it) */
+            if (w->liveMove && !w->liveSizing && w->liveFn != NULL) { w->liveSizing = 1; SetTimer(hwnd, FIRE_DW32_LIVE_TIMER, 16, NULL); }
+            break;
+        case WM_EXITSIZEMOVE:
+            if (w->liveSizing) KillTimer(hwnd, FIRE_DW32_LIVE_TIMER);
+            w->liveMove = 0; w->liveSizing = 0;
+            break;
+        case WM_TIMER:
+            if (wp == FIRE_DW32_LIVE_TIMER) { fire_dw32_live(w); return 0; }
+            break;
         case 0x02E0: {   /* WM_DPICHANGED: the new scale, and the size Windows suggests for it */
             RECT* r = (RECT*)lp;
             w->scale = LOWORD(wp) / 96.0;
@@ -1216,11 +1252,15 @@ static int fire_dw32_workArea(FireDw32Window* w, int* r) {
 
 static double fire_dw32_scale(FireDw32Window* w) { return w->scale; }
 
+/* Window.AutoResize = Fluent: `fn(ctx)` is called from inside the loop Windows runs while the user drags the edge (see fire_dw32_live); NULL: none. */
+static void fire_dw32_setLive(FireDw32Window* w, void (*fn)(void*), void* ctx) { w->liveFn = fn; w->liveCtx = ctx; }
+
 static int fire_dw32_pump(FireDw32Window* w, FireDisplayEvents* out, int fbWidth, int fbHeight) {
     MSG m;
     if (w->hwnd == NULL) return 0;
-    /* (the messages of this thread: every window of it takes its own into its queue) */
-    while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) {
+    /* (the messages of this thread: every window of it takes its own into its queue; not from inside a live cycle - the loop of Windows that runs it is the one that
+     * reads them) */
+    while (!w->liveBusy && PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) {
         if (m.message == WM_QUIT) { PostQuitMessage((int)m.wParam); break; }
         TranslateMessage(&m);
         DispatchMessageW(&m);

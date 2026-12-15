@@ -1,0 +1,129 @@
+// Window.AutoResize (None, Trivial, Fluent): the property, and what the three modes do when the window changes its size. The tests need a display they may
+// resize from the code: with FIRE_DISPLAY=headless `Fullscreen = true` is a resize event to the size of the screen (FIRE_DISPLAY_SCREEN, 1920x1080 by default),
+// `Fullscreen = false` brings the old size back - elsewhere the tests only check the property.
+// `forge test packages/windows/windows.fireproj` (with FIRE_DISPLAY=headless)
+#import "testing"
+
+class AutoResizeTests {
+    static bool Headless() { return Environment.Get("FIRE_DISPLAY") == "headless" }
+
+    // Opens the window (the first Tick), true when it did.
+    static bool Open(Window w) { return w.Tick() }
+
+    // Goes to full screen and back; returns the size of the framebuffer on the way [width, height].
+    static int[] GoFullscreen(Window w, Framebuffer fb) {
+        w.Fullscreen = true
+        w.Tick()
+        w.Tick()
+        return [fb.Width(), fb.Height()]
+    }
+
+    static undefined Restore(Window w) {
+        w.Fullscreen = false
+        w.Tick()
+        w.Tick()
+    }
+
+    [Test "AutoResize is None, Trivial or Fluent - the enum has three values for 0, 1, 2"]
+    undefined Values() {
+        Testing.Assert.AreEqual(0, AutoResizeMode.None!int)
+        Testing.Assert.AreEqual(1, AutoResizeMode.Trivial!int)
+        Testing.Assert.AreEqual(2, AutoResizeMode.Fluent!int)
+    }
+
+    [Test "A window starts with None - the picture is stretched, nothing follows"]
+    undefined DefaultIsNone() {
+        var w = new Window(new Framebuffer(120, 80), "default")
+        Testing.Assert.AreEqual(AutoResizeMode.None, w.AutoResize)
+        w.Close()
+    }
+
+    [Test]
+    [Parameters 0]
+    [Parameters 1]
+    [Parameters 2]
+    undefined ReadBack(int mode) {
+        var w = new Window(new Framebuffer(120, 80), "readback")
+        w.AutoResize = mode!AutoResizeMode
+        Testing.Assert.AreEqual(mode, w.AutoResize!int)
+        // still the same once the window is open, and when it is set again (also back down)
+        w.Tick()
+        Testing.Assert.AreEqual(mode, w.AutoResize!int)
+        w.AutoResize = AutoResizeMode.Fluent
+        Testing.Assert.AreEqual(AutoResizeMode.Fluent, w.AutoResize)
+        w.AutoResize = AutoResizeMode.None
+        Testing.Assert.AreEqual(AutoResizeMode.None, w.AutoResize)
+        w.AutoResize = AutoResizeMode.Trivial
+        Testing.Assert.AreEqual(AutoResizeMode.Trivial, w.AutoResize)
+        w.Close()
+    }
+
+    [Test "None: the framebuffer keeps its size when the window is resized"]
+    undefined NoneKeepsFramebuffer() {
+        if (!AutoResizeTests.Headless()) { return }
+        var fb = new Framebuffer(120, 80)
+        var w = new Window(fb, "none")
+        w.AutoResize = AutoResizeMode.None
+        Testing.Assert.IsTrue(AutoResizeTests.Open(w))
+        var size = AutoResizeTests.GoFullscreen(w, fb)
+        Testing.Assert.AreEqual(120, size[0])
+        Testing.Assert.AreEqual(80, size[1])
+        AutoResizeTests.Restore(w)
+        w.Close()
+    }
+
+    [Test "Trivial: the framebuffer follows the window, and back"]
+    undefined TrivialFollows() {
+        if (!AutoResizeTests.Headless()) { return }
+        var fb = new Framebuffer(120, 80)
+        var w = new Window(fb, "trivial")
+        w.AutoResize = AutoResizeMode.Trivial
+        Testing.Assert.IsTrue(AutoResizeTests.Open(w))
+        var area = w.WorkArea()
+        var size = AutoResizeTests.GoFullscreen(w, fb)
+        Testing.Assert.AreEqual(area[2], size[0])
+        Testing.Assert.AreEqual(area[3], size[1])
+        AutoResizeTests.Restore(w)
+        Testing.Assert.AreEqual(120, fb.Width())
+        Testing.Assert.AreEqual(80, fb.Height())
+        w.Close()
+    }
+
+    [Test "Fluent: the framebuffer follows the window as with Trivial (live drawing is the Windows desktop's extra)"]
+    undefined FluentFollows() {
+        if (!AutoResizeTests.Headless()) { return }
+        var fb = new Framebuffer(120, 80)
+        var w = new Window(fb, "fluent")
+        w.AutoResize = AutoResizeMode.Fluent
+        Testing.Assert.IsTrue(AutoResizeTests.Open(w))
+        var area = w.WorkArea()
+        var size = AutoResizeTests.GoFullscreen(w, fb)
+        Testing.Assert.AreEqual(area[2], size[0])
+        Testing.Assert.AreEqual(area[3], size[1])
+        AutoResizeTests.Restore(w)
+        Testing.Assert.AreEqual(120, fb.Width())
+        Testing.Assert.AreEqual(80, fb.Height())
+        w.Close()
+    }
+
+    [Test "The mode can be changed while the window is open: None - resized pictures stay, Trivial from then on follow"]
+    undefined SwitchWhileOpen() {
+        if (!AutoResizeTests.Headless()) { return }
+        var fb = new Framebuffer(120, 80)
+        var w = new Window(fb, "switch")
+        Testing.Assert.IsTrue(AutoResizeTests.Open(w))
+        var area = w.WorkArea()
+        var size = AutoResizeTests.GoFullscreen(w, fb)
+        Testing.Assert.AreEqual(120, size[0])
+        AutoResizeTests.Restore(w)
+        w.AutoResize = AutoResizeMode.Trivial
+        size = AutoResizeTests.GoFullscreen(w, fb)
+        Testing.Assert.AreEqual(area[2], size[0])
+        AutoResizeTests.Restore(w)
+        w.AutoResize = AutoResizeMode.None
+        size = AutoResizeTests.GoFullscreen(w, fb)
+        Testing.Assert.AreEqual(120, size[0])
+        AutoResizeTests.Restore(w)
+        w.Close()
+    }
+}

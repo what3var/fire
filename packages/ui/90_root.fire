@@ -430,9 +430,10 @@ namespace UI {
                 window.EnableEvents()
                 // the cycle of the window's manager (Window.Show/Run, WindowManager): the events of the window are distributed and the interface is drawn
                 window.OnCycle = func () on this => { this.Cycle() }
-                // If the user drags the window to another size, the framebuffer gets it (as long as it is valid) and the interface arranges itself anew - instead of its image being stretched.
-                // `window.AutoResize = false` leaves it at stretching.
-                window.AutoResize = true
+                // If the user drags the window to another size, the framebuffer gets it (as long as it is valid) and the interface arranges itself anew - instead of its image being stretched -,
+                // and the interface goes on - lays itself out and draws - while the edge is still dragged (AutoResizeMode.Fluent; where the desktop lets the program do so: Windows,
+                // X11, Wayland). `window.AutoResize = AutoResizeMode.None` leaves it at stretching, Trivial at doing it when the user lets go.
+                window.AutoResize = AutoResizeMode.Fluent
                 // The finger guides the interface itself (tapping, dragging, swiping, see TouchDown): the display should not additionally make mouse events out of it.
                 window.TouchMouse = false
             }
@@ -617,6 +618,7 @@ namespace UI {
                 }
             }
             if (!this.Dirty && !this.fullRedraw) { return false }
+            if (this.Content.AutoSize) { this.FitWindow() }
             this.Painting = true
             this.LayoutMoved = false
             this.Content.Measure(this, this.Width, this.Height)
@@ -629,6 +631,59 @@ namespace UI {
             this.fullRedraw = false
             this.hasDirtyRect = false
             return true
+        }
+
+        // The window is as big as its content (the same as Content.AutoSize; `<Window UIRoot.AutoSize="true">` in markup): its framebuffer - and the window with it - get the
+        // size the content wants (Element.AutoSize: the root's content is a Panel, a canvas: its children at Left/Top, and what they ask for - their Margin counts, so a
+        // Margin on the child is the border around it) at the first show and whenever that size changes - a text that changes, an element that is added or hidden. It
+        // never gets more than the work area of the screen less the frame of the window (what does not fit wraps or scrolls where the elements can, see
+        // Element.AutoSize), and Content.MinWidth/MinHeight/MaxWidth/MaxHeight are the smallest and largest size of the window. The user can still drag the window to
+        // another size (the content stays where it is); the next change of the content makes it the size of the content again. Not while the window is maximized or
+        // in full screen, and not for a root without a window (its framebuffer is the program's). docs/ui/windows.md, "A window as big as its content".
+        [Markup "UIRoot.AutoSize"]
+        public bool AutoSize {
+            get { return this.Content.AutoSize }
+            set {
+                this.Content.AutoSize = value
+                this.fitW = -1
+                this.fitH = -1
+                this.Invalidate()
+            }
+        }
+        // the size of the content that the window was last made for (-1: not yet)
+        defined int fitW = -1
+        defined int fitH = -1
+
+        // The size of the content decides the size of the window (AutoSize): measured against the room of the screen, the window gets it when it differs from what it was last given.
+        // (Update does it before the layout; only with a window, and not maximized or in full screen.)
+        undefined FitWindow() {
+            var win = this.Window
+            if (win == undefined || !this.Content.AutoSize || win.IsMaximized || win.IsFullscreen) { return }
+            var aw = -1
+            var ah = -1
+            // the room: the work area of the screen less the frame of the window (what the desktop says of it; else a guess) - logical pixels
+            var work = win.WorkArea()
+            if (work[2] <= 0 || work[3] <= 0) { work = win.PointerWorkArea() }
+            if (work[2] > 0 && work[3] > 0) {
+                var frameW = 16
+                var frameH = 48
+                var size = win.Size()
+                if (size[0] > 0 && size[1] > 0 && size[0] >= this.Framebuffer.Width() && size[1] >= this.Framebuffer.Height()) {
+                    frameW = size[0] - this.Framebuffer.Width()
+                    frameH = size[1] - this.Framebuffer.Height()
+                }
+                aw = UI.M.Max(1, this.ToLogical(work[2] - frameW))
+                ah = UI.M.Max(1, this.ToLogical(work[3] - frameH))
+            }
+            this.Content.Measure(this, aw, ah)
+            var w = UI.M.Max(1, this.Content.Dw)
+            var h = UI.M.Max(1, this.Content.Dh)
+            if (aw >= 0) { w = UI.M.Min(w, aw) }
+            if (ah >= 0) { h = UI.M.Min(h, ah) }
+            if (w == this.fitW && h == this.fitH) { return }
+            this.fitW = w
+            this.fitH = h
+            if (w != this.Width || h != this.Height) { this.SetSize(w, h) }
         }
 
         // Does the framebuffer have a different size than the interface (the window was dragged, see Window.AutoResize)? Then the top level gets the new size, everything is
@@ -1188,6 +1243,8 @@ namespace UI {
         // Shows the window (Window.Show): on its manager, which gets a thread of its own if nobody runs it yet; the events are handled at the program's safe
         // points. `modal`: returns when the window is closed, the other windows of the manager take no input meanwhile.
         public undefined Show(bool modal = false) {
+            // (a window as big as its content gets its size before it opens: it does not jump)
+            if (this.Content.AutoSize) { this.Update() }
             if (this.Window != undefined) { this.Window.Show(modal) }
         }
 
@@ -1440,6 +1497,8 @@ namespace UI {
         // (a root) it is attached beforehand: `ui.Run(second)` processes both windows.
         public undefined Run(Root other = undefined) {
             if (other != undefined) { this.Attach(other) }
+            if (this.Content.AutoSize) { this.Update() }
+            if (other != undefined && other.Content.AutoSize) { other.Update() }
             if (this.Window != undefined) { this.Window.Run() }
         }
 

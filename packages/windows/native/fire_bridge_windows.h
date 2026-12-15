@@ -252,7 +252,9 @@ typedef struct FireWinState {
     fire_gfx_size queueHead;
     int queueOn;
     int touchMouse;            /* Window.TouchMouse */
-    int autoResize;            /* a resize of the window resizes the framebuffer (Window.AutoResize) */
+    int autoResize;            /* Window.AutoResize (AutoResizeMode): 0 None - the picture is stretched; 1 Trivial - a resize of the window resizes the framebuffer; 2 Fluent - and the program
+                                * goes on cycling while the user still drags the edge (fire_winb_liveHere: where the desktop blocks the loop meanwhile) */
+    int liveBusy;              /* a live cycle runs (Fluent): the cycle it runs does not start another */
     int blocked;               /* a modal window of its manager is open: its input is dropped (Window.Show(true)) */
     int autoClose;             /* a close request (the frame's button) closes the window (Window.AutoClose) */
     int closeRequested;
@@ -719,6 +721,27 @@ static int fire_winb_openHere(FireWinState* w) {
     return 1;
 }
 
+/* Window.AutoResize = Fluent: the number of the callback that the window of the program registers for its live cycle (Window.LiveCycle: one cycle of the window - events,
+ * OnCycle, frame); no event of a display has it. */
+#define FIRE_WINB_EV_LIVE 90
+#ifdef FIRE_DISPLAY_LIVE_RESIZE
+/* Called by the display from inside the loop the desktop runs while the user drags the edge of the window (it blocks fire_display_pump): one cycle of the program. */
+static void fire_winb_liveHere(void* ctx) {
+    FireWinState* w = (FireWinState*)ctx;
+    fire_gfx_size i;
+    Value lam;
+    if (w->liveBusy || g_unwind.active) return;
+    for (i = 0; i < w->callbackCount; i++) if (w->callbacks[i].type == FIRE_WINB_EV_LIVE) break;
+    if (i == w->callbackCount) return;
+    lam = w->callbacks[i].lam;
+    w->liveBusy = 1;
+    retain(lam);
+    fire_winb_runCallback(lam, 0, NULL);
+    release(lam);
+    w->liveBusy = 0;
+}
+#endif
+
 /* The events of a window of this thread: what the waits of the main program read meanwhile, then what the system has now. */
 static int fire_winb_pumpHere(FireWinState* w, FireDisplayEvents* events) {
     int open;
@@ -726,7 +749,14 @@ static int fire_winb_pumpHere(FireWinState* w, FireDisplayEvents* events) {
     size_t k;
     w->sh->inbox.items = NULL; w->sh->inbox.count = w->sh->inbox.cap = 0;
     FIRE_WINB_DISPLAY_BEGIN();
+#ifdef FIRE_DISPLAY_LIVE_RESIZE
+    /* (Fluent: the display may run a cycle of the program while it is inside the pump - the loop of the desktop for dragging the edge) */
+    if (w->autoResize == 2 && !w->liveBusy) fire_display_setLive(&w->sh->display, fire_winb_liveHere, w);
+#endif
     open = fire_display_pump(&w->sh->display, events, w->fb->width, w->fb->height);
+#ifdef FIRE_DISPLAY_LIVE_RESIZE
+    if (!w->liveBusy) fire_display_setLive(&w->sh->display, NULL, NULL);
+#endif
     FIRE_WINB_DISPLAY_END();
     if (early.count) {
         for (k = 0; k < events->count; k++) fire_display_push(&early, &events->items[k]);
@@ -1526,8 +1556,9 @@ static Value fire_win_WinSetTouchMouse(Value id, Value on) {
     return Undef();
 }
 static Value fire_win_WinGetTouchMouse(Value id) { return Bool(fire_winb_windowOf(id)->touchMouse != 0); }
-static Value fire_win_WinSetAutoResize(Value id, Value on) { fire_winb_windowOf(id)->autoResize = on.i != 0; return Undef(); }
-static Value fire_win_WinGetAutoResize(Value id) { return Bool(fire_winb_windowOf(id)->autoResize != 0); }
+/* Window.AutoResize: the AutoResizeMode as a number - 0 None, 1 Trivial, 2 Fluent (what is not one of them counts as None). */
+static Value fire_win_WinSetAutoResize(Value id, Value mode) { fire_winb_windowOf(id)->autoResize = (mode.i >= 1 && mode.i <= 2) ? (int)mode.i : 0; return Undef(); }
+static Value fire_win_WinGetAutoResize(Value id) { return Int((int64_t)fire_winb_windowOf(id)->autoResize); }
 static Value fire_win_WinSetAutoClose(Value id, Value on) { fire_winb_windowOf(id)->autoClose = on.i != 0; return Undef(); }
 static Value fire_win_WinGetAutoClose(Value id) { return Bool(fire_winb_windowOf(id)->autoClose != 0); }
 static Value fire_win_WinSetBlocked(Value id, Value on) { fire_winb_windowOf(id)->blocked = on.i != 0; return Undef(); }
