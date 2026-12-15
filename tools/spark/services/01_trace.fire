@@ -1,0 +1,461 @@
+#import "filesystem"
+#import "process"
+#import "time"
+
+// The trace of spark (docs/tools/spark.md "Trace: where does the time go"): opt in with the environment variable FIRE_SPARK_TRACE=<file> (`1`: the file
+// trace.log in spark's folder of the user's settings) or the command line option `--trace[=<file>]`. Every line starts with the milliseconds since the start
+// of spark: the phases of the start and of the change of the mode, every program spark starts (what, arguments, start, end, exit code), what runs
+// on the thread of the window and takes long (a call that waits for a program, a client that is pumped, a cycle of the window), and the gaps in which
+// the window did not run its cycle at all. Without the variable only the one thing that is worth a warning is kept: a window that did not cycle for
+// BlockedWarning ms (Blocked, which the workbench shows in the Output panel).
+namespace Spark.Services {
+    /// <summary>The trace of spark: off unless FIRE_SPARK_TRACE or `--trace` switched it on. Lines go to a file (appended, one write per line, so that what
+    /// was there when spark hung is there).
+    ///
+    ///     SparkTrace.Start("1", "")                                    // at the start of the program (main.fire)
+    ///     SparkTrace.Mark("the workbench is made")
+    ///     var t = SparkTrace.Begin()
+    ///     ... a call that waits ...
+    ///     SparkTrace.End("forge targets", t)                           // a line when it took long (SlowMs) - always one when the trace is on and it took 20 ms
+    ///     var id = SparkTrace.Started("job", "forge", ["plan", "x.firesln"], "")
+    ///     SparkTrace.Ended(id, 0, startedAt, 12)                       // exit code, the tick it started at, the lines it wrote
+    /// </summary>
+    class SparkTrace {
+        /// Whether a trace is written.
+        public static bool On = false
+        /// The file of the trace ("" when there is none).
+        public static string Target = ""
+        /// The milliseconds (Clock.Ticks) of the start of the trace; 0: not started.
+        public static defined int Origin = 0
+        /// A call on the thread of the window that takes this long (ms) is a line of the trace.
+        public static defined int SlowMs = 200
+        /// A cycle of the window that did not come for this long (ms) is a warning, with or without a trace.
+        public static defined int BlockedWarning = 5000
+        // the programs started (their numbers in the trace)
+        static defined int processes = 0
+        // when the last cycle of the window began (0: none yet) and what took long since (the names, for the warning)
+        static defined int cycleAt = 0
+        static string slow = ""
+        static defined int lastWarning = 0
+        // what the trace of the programs has not seen end yet (the number of them)
+        static defined int running = 0
+        // ---- the main loop (the window's cycle is cut into sections: Enter/Leave; a report every ReportMs) ----
+        /// How often (ms) the trace says what the main loop did (cycles, the time in each section, the time outside the cycle, counters).
+        public static defined int ReportMs = 5000
+        // shared memory between the thread of the window and the watchdog (word elements: 0 the tick of the last cycle, 1 the id of the section the window is in
+        // (0: outside), 2 stop the watchdog, 3 the number of cycles)
+        static word beat[] = new word[8]
+        static List<string> sectionNames = new List<string>()
+        static List<int> sectionTotal = new List<int>()
+        static List<int> sectionMax = new List<int>()
+        static List<string> counterNames = new List<string>()
+        static List<int> counterTotal = new List<int>()
+        static defined int cycles = 0
+        static defined int reportAt = 0
+        static defined int reportCycles = 0
+        static defined int insideTicks = 0
+        static defined int cycleBegan = 0
+        static defined int cycleEnded = 0
+        static defined int outsideTicks = 0
+        static defined int maxCycleTicks = 0
+        static string cycleParts = ""
+        static bool watching = false
+        // the enumerations of folders (Scanned): per caller the number, the entries and the time since the last report, and in all
+        static List<string> dirNames = new List<string>()
+        static List<int> dirCount = new List<int>()
+        static List<int> dirEntries = new List<int>()
+        static List<int> dirTicks = new List<int>()
+        static List<int> dirAllCount = new List<int>()
+        static List<int> dirAllTicks = new List<int>()
+
+        /// Where `1` leads: trace.log in the folder of spark's settings (FIRE_SPARK_HOME, else %APPDATA%\fire\spark, else ~/.config/fire/spark).
+        public static string DefaultFile() {
+            var own = Environment.Get("FIRE_SPARK_HOME")
+            string folder = ""
+            if (own != undefined && own != "") { folder = own }
+            else {
+                var appData = Environment.Get("APPDATA")
+                if (appData != undefined && appData != "") { folder = IO.Path.Combine(IO.Path.Combine(appData, "fire"), "spark") }
+                else {
+                    var xdg = Environment.Get("XDG_CONFIG_HOME")
+                    if (xdg == undefined || xdg == "") { xdg = IO.Path.Combine(IO.Directory.GetHomeDirectory(), ".config") }
+                    folder = IO.Path.Combine(IO.Path.Combine(xdg, "fire"), "spark")
+                }
+            }
+            return IO.Path.Combine(folder, "trace.log")
+        }
+
+        /// Switches the trace on at the start of spark. `setting`: the value of FIRE_SPARK_TRACE (undefined or "": nothing; "1", "true", "on": the default
+        /// file; else a file), `option`: the command line (`--trace`: "1", `--trace=<file>`: the file; "" none) - the option wins. The file is made anew
+        /// (the trace of this start), its first line says what started. Never throws: a trace that cannot be written is off.
+        public static undefined Start(string setting, string option) {
+            if (SparkTrace.Origin == 0) { SparkTrace.Origin = Clock.Ticks() }
+            string want = option
+            if (want == undefined || want == "") { want = setting }
+            if (want == undefined || want == "" || want == "0" || want.ToLower() == "off" || want.ToLower() == "false") { return }
+            var low = want.ToLower()
+            string file = want
+            if (want == "1" || low == "on" || low == "true") { file = SparkTrace.DefaultFile() }
+            try {
+                var dir = IO.Path.GetDirectoryName(IO.Path.GetFullPath(file))
+                if (dir != undefined && dir != "" && !IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+                IO.File.WriteAllText(file, "spark trace, " + Environment.Platform + ", " + DateTime.UtcNow.ToString() + " UTC\n")
+            } catch (Exception e) { return }
+            SparkTrace.Target = file
+            SparkTrace.On = true
+            string program = Environment.ProgramPath
+            SparkTrace.Mark("start: " + (program == undefined ? "" : program))
+        }
+
+        // ---- the main loop: sections, counters, the report, the watchdog ----
+
+        /// The time in units of 100 ns (the sections are short).
+        public static defined int Tick() { return DateTime.UtcNow.Ticks }
+
+        static defined int SectionId(string name) {
+            var at = SparkTrace.sectionNames.IndexOf(name)
+            if (at >= 0) { return at + 1 }
+            SparkTrace.sectionNames.Add(name)
+            SparkTrace.sectionTotal.Add(0)
+            SparkTrace.sectionMax.Add(0)
+            SparkTrace.Mark("section #" + SparkTrace.sectionNames.Count + " = " + name)
+            return SparkTrace.sectionNames.Count
+        }
+
+        /// The thread of the window enters a section of its cycle (with the trace off: nothing, 0). The watchdog says in which one the window stands when it
+        /// does not come back. Sections do not nest: the next Enter replaces the one that was.
+        public static defined int Enter(string name) {
+            if (!SparkTrace.On) { return 0 }
+            SparkTrace.beat[1] = SparkTrace.SectionId(name)
+            return SparkTrace.Tick()
+        }
+
+        /// The section that was entered ends: its time is counted (`began` 0: the trace was off).
+        public static undefined Leave(defined int began) {
+            if (began == 0 || !SparkTrace.On) { return }
+            var took = SparkTrace.Tick() - began
+            var id = SparkTrace.beat[1]!int
+            SparkTrace.beat[1] = 0
+            if (id <= 0 || id > SparkTrace.sectionNames.Count) { return }
+            SparkTrace.sectionTotal[id - 1] = SparkTrace.sectionTotal[id - 1] + took
+            if (took > SparkTrace.sectionMax[id - 1]) { SparkTrace.sectionMax[id - 1] = took }
+            // (a section of 20 ms or more is named in the line of a slow cycle)
+            if (took >= 200000) { SparkTrace.cycleParts = SparkTrace.cycleParts + " " + SparkTrace.sectionNames[id - 1] + " " + (took / 10000) + " ms;" }
+        }
+
+        /// The start of an enumeration of folders (Scanned); 0 when nothing is recorded.
+        public static defined int ScanBegin() { return SparkTrace.Tick() }
+
+        /// An enumeration of folders ended: who asked (`caller`, e.g. "ESP-IDF lookup"), how many entries it saw. The trace counts them by caller (the report of
+        /// the main loop and Summary list the number, the entries and the time of each), and one of SlowMs or more is a line of its own and is remembered for the warning
+        /// of a blocked window. The time is the whole call of the caller, not only the system's.
+        public static undefined Scanned(string caller, defined int began, defined int entries = 0) {
+            var took = SparkTrace.Tick() - began
+            if (took >= SparkTrace.SlowMs * 10000) { SparkTrace.Remember("folders: " + caller, took / 10000) }
+            if (!SparkTrace.On) { return }
+            var at = SparkTrace.dirNames.IndexOf(caller)
+            if (at < 0) {
+                SparkTrace.dirNames.Add(caller)
+                SparkTrace.dirCount.Add(0)
+                SparkTrace.dirEntries.Add(0)
+                SparkTrace.dirTicks.Add(0)
+                SparkTrace.dirAllCount.Add(0)
+                SparkTrace.dirAllTicks.Add(0)
+                at = SparkTrace.dirNames.Count - 1
+            }
+            SparkTrace.dirCount[at] = SparkTrace.dirCount[at] + 1
+            SparkTrace.dirEntries[at] = SparkTrace.dirEntries[at] + entries
+            SparkTrace.dirTicks[at] = SparkTrace.dirTicks[at] + took
+            SparkTrace.dirAllCount[at] = SparkTrace.dirAllCount[at] + 1
+            SparkTrace.dirAllTicks[at] = SparkTrace.dirAllTicks[at] + took
+            if (took >= SparkTrace.SlowMs * 10000) {
+                SparkTrace.Mark("folders: " + caller + ": " + (took / 10000) + " ms, " + entries + " entries" + (SparkTrace.cycleBegan != 0 ? "  <-- on the thread of the window" : ""))
+            }
+        }
+
+        // the enumerations of the period as text ("" when there were none); `all`: those since the start
+        static string ScansText(bool all) {
+            var text = ""
+            for (var i = 0; i < SparkTrace.dirNames.Count; i = i + 1) {
+                var n = all ? SparkTrace.dirAllCount[i] : SparkTrace.dirCount[i]
+                if (n == 0) { continue }
+                var t = all ? SparkTrace.dirAllTicks[i] : SparkTrace.dirTicks[i]
+                text = text + " " + SparkTrace.dirNames[i] + " x" + n + (all ? "" : " (" + SparkTrace.dirEntries[i] + " entries)") + " " + (t / 10000) + " ms;"
+            }
+            return text
+        }
+
+        /// What the trace counted in all (the folders enumerated by caller) - a line; at the end of the program.
+        public static undefined Summary() {
+            if (!SparkTrace.On) { return }
+            var scans = SparkTrace.ScansText(true)
+            SparkTrace.Mark("summary: " + SparkTrace.cycles + " cycles; folders enumerated:" + (scans == "" ? " none" : scans))
+        }
+
+        /// Counts an event of the main loop by name (a size set, a window resized, ...): the report lists what was counted since the last one.
+        public static undefined Count(string name) {
+            if (!SparkTrace.On) { return }
+            var at = SparkTrace.counterNames.IndexOf(name)
+            if (at < 0) {
+                SparkTrace.counterNames.Add(name)
+                SparkTrace.counterTotal.Add(1)
+                return
+            }
+            SparkTrace.counterTotal[at] = SparkTrace.counterTotal[at] + 1
+        }
+
+        // the end of the cycle of the window: its time, a line when it was slow (with its long sections)
+        public static undefined CycleEnd() {
+            if (!SparkTrace.On || SparkTrace.cycleBegan == 0) { return }
+            var now = SparkTrace.Tick()
+            var took = now - SparkTrace.cycleBegan
+            SparkTrace.insideTicks = SparkTrace.insideTicks + took
+            if (took > SparkTrace.maxCycleTicks) { SparkTrace.maxCycleTicks = took }
+            SparkTrace.cycleEnded = now
+            if (took >= SparkTrace.SlowMs * 10000) {
+                SparkTrace.Mark("slow cycle #" + SparkTrace.cycles + ": " + (took / 10000) + " ms in the cycle;" + SparkTrace.cycleParts)
+            }
+            SparkTrace.cycleParts = ""
+        }
+
+        // the report of the main loop: cycles, where their time went, what happens outside of them (events, layout, drawing), the counters
+        static undefined Report(defined int ms) {
+            var text = "main loop: " + SparkTrace.reportCycles + " cycles in " + ms + " ms; in the cycle " + (SparkTrace.insideTicks / 10000) + " ms (longest " + (SparkTrace.maxCycleTicks / 10000) + " ms), outside of it (events, layout, drawing) " + (SparkTrace.outsideTicks / 10000) + " ms"
+            var parts = ""
+            for (var i = 0; i < SparkTrace.sectionNames.Count; i = i + 1) {
+                var total = SparkTrace.sectionTotal[i]
+                if (total >= 10000) { parts = parts + " " + SparkTrace.sectionNames[i] + " " + (total / 10000) + " ms (longest " + (SparkTrace.sectionMax[i] / 10000) + ");" }
+                SparkTrace.sectionTotal[i] = 0
+                SparkTrace.sectionMax[i] = 0
+            }
+            if (parts != "") { text = text + "; sections:" + parts }
+            var counted = ""
+            for (var k = 0; k < SparkTrace.counterNames.Count; k = k + 1) { counted = counted + " " + SparkTrace.counterNames[k] + " x" + SparkTrace.counterTotal[k] + ";" }
+            if (counted != "") { text = text + "; counted:" + counted }
+            var scans = SparkTrace.ScansText(false)
+            if (scans != "") { text = text + "; folders enumerated:" + scans }
+            for (var d = 0; d < SparkTrace.dirNames.Count; d = d + 1) {
+                SparkTrace.dirCount[d] = 0
+                SparkTrace.dirEntries[d] = 0
+                SparkTrace.dirTicks[d] = 0
+            }
+            SparkTrace.counterNames.Clear()
+            SparkTrace.counterTotal.Clear()
+            SparkTrace.insideTicks = 0
+            SparkTrace.outsideTicks = 0
+            SparkTrace.maxCycleTicks = 0
+            SparkTrace.reportCycles = 0
+            SparkTrace.Mark(text)
+        }
+
+        /// Starts the watchdog (with the trace on only): a thread of its own that looks every second whether the window still starts cycles, and says in the
+        /// trace when it did not for `afterMs` - also while the window is stuck for good in a loop (what no line of the window's own thread can say): which
+        /// section it is in, how many cycles it made. It ends with the program (Stop, or `Unwatch`).
+        public static undefined Watch(defined int afterMs = 5000) {
+            if (!SparkTrace.On || SparkTrace.watching) { return }
+            SparkTrace.watching = true
+            SparkTrace.beat[2] = 0
+            var target = SparkTrace.Target
+            var origin = SparkTrace.Origin
+            fire taking target taking origin taking afterMs {
+                defined int reported = 0
+                while (SparkTrace.beat[2] == 0) {
+                    Sleep(afterMs < 3000 ? afterMs / 3 + 1 : 1000)
+                    if (SparkTrace.beat[2] != 0) { break }
+                    var now = Clock.Ticks()
+                    var last = SparkTrace.beat[0]
+                    if (last == 0) { last = origin }
+                    // (a report for each afterMs of the same standstill)
+                    if (now - last < afterMs || now - reported < afterMs) { continue }
+                    reported = now
+                    var id = SparkTrace.beat[1]!int
+                    // (the names of the sections are lines "section #n = name" of the trace: a thread cannot read the list of the window)
+                    var where = id > 0 ? "section #" + id : "no section of the cycle (events, layout, drawing)"
+                    var line = "[" + (now - origin) + " ms] WATCHDOG: the window has started no cycle for " + ((now - last) / 1000) + " s - it is in " + where + "; " + SparkTrace.beat[3] + " cycles so far\n"
+                    try { IO.File.AppendAllText(target, line) } catch (Exception e) { }
+                }
+            }
+        }
+
+        /// Ends the watchdog.
+        public static undefined Unwatch() {
+            SparkTrace.beat[2] = 1
+            SparkTrace.watching = false
+        }
+
+        /// Switches the trace off and forgets what it counted (the end of the tests; spark never needs it).
+        public static undefined Stop() {
+            SparkTrace.On = false
+            SparkTrace.Target = ""
+            SparkTrace.Origin = 0
+            SparkTrace.processes = 0
+            SparkTrace.running = 0
+            SparkTrace.cycleAt = 0
+            SparkTrace.slow = ""
+            SparkTrace.lastWarning = 0
+            SparkTrace.BlockedBy = ""
+            SparkTrace.beat[2] = 1
+            SparkTrace.watching = false
+            SparkTrace.sectionNames.Clear()
+            SparkTrace.sectionTotal.Clear()
+            SparkTrace.sectionMax.Clear()
+            SparkTrace.counterNames.Clear()
+            SparkTrace.counterTotal.Clear()
+            SparkTrace.cycles = 0
+            SparkTrace.reportAt = 0
+            SparkTrace.reportCycles = 0
+            SparkTrace.insideTicks = 0
+            SparkTrace.outsideTicks = 0
+            SparkTrace.maxCycleTicks = 0
+            SparkTrace.cycleBegan = 0
+            SparkTrace.cycleEnded = 0
+            SparkTrace.cycleParts = ""
+            SparkTrace.dirNames.Clear()
+            SparkTrace.dirCount.Clear()
+            SparkTrace.dirEntries.Clear()
+            SparkTrace.dirTicks.Clear()
+            SparkTrace.dirAllCount.Clear()
+            SparkTrace.dirAllTicks.Clear()
+        }
+
+        // the milliseconds since the start, padded to 7 places
+        static string Stamp(defined int ms) {
+            var text = "" + ms
+            while (text.Length < 7) { text = " " + text }
+            return "[" + text + " ms] "
+        }
+
+        /// The milliseconds since the start of the trace.
+        public static defined int Elapsed() {
+            if (SparkTrace.Origin == 0) { SparkTrace.Origin = Clock.Ticks() }
+            return Clock.Ticks() - SparkTrace.Origin
+        }
+
+        /// A line of the trace (when it is on).
+        public static undefined Mark(string text) {
+            if (!SparkTrace.On) { return }
+            try { IO.File.AppendAllText(SparkTrace.Target, SparkTrace.Stamp(SparkTrace.Elapsed()) + text + "\n") } catch (Exception e) { }
+        }
+
+        /// The tick for End (cheap; also with the trace off, for the warning).
+        public static defined int Begin() { return Clock.Ticks() }
+
+        /// Ends what began at `began`: a line when the trace is on and it took 20 ms or more - a call on the thread of the window that waited
+        /// (SlowMs and more is remembered for the warning of a blocked window).
+        public static undefined End(string what, defined int began) {
+            var took = Clock.Ticks() - began
+            if (took >= SparkTrace.SlowMs) {
+                SparkTrace.Remember(what, took)
+            }
+            if (SparkTrace.On && took >= 20) { SparkTrace.Mark(what + ": " + took + " ms" + (took >= SparkTrace.SlowMs ? "  <-- on the thread of the window" : "")) }
+        }
+
+        // what took long, for the warning (the last ones)
+        static undefined Remember(string what, defined int took) {
+            var text = SparkTrace.slow + (SparkTrace.slow == "" ? "" : "; ") + what + " " + took + " ms"
+            if (text.Length > 700) { text = text.Substring(text.Length - 700) }
+            SparkTrace.slow = text
+        }
+
+        // the arguments as one line (those with a space in quotes)
+        public static string ArgsText(any args) {
+            if (args == undefined) { return "" }
+            var parts = new List<string>()
+            try {
+                foreach (a in args) {
+                    var t = "" + a
+                    parts.Add(t.IndexOf(" ") >= 0 ? "\"" + t + "\"" : t)
+                }
+            } catch (Exception e) { return "" }
+            return " ".Join(parts)
+        }
+
+        // ---- the programs ----
+
+        /// A program was started (`kind`: job, serve, sync - a call that waits, assistant): its number in the trace.
+        public static defined int Started(string kind, string program, any args, string folder) {
+            SparkTrace.processes = SparkTrace.processes + 1
+            SparkTrace.running = SparkTrace.running + 1
+            var id = SparkTrace.processes
+            if (SparkTrace.On) {
+                var text = "program #" + id + " starts (" + kind + "): " + program + " " + SparkTrace.ArgsText(args)
+                if (folder != undefined && folder != "") { text = text + "   in " + folder }
+                SparkTrace.Mark(text)
+            }
+            return id
+        }
+
+        /// The program of number `id` ended with `code` (`startedAt`: Clock.Ticks() when it started; `lines`: what it wrote, -1: not counted).
+        public static undefined Ended(defined int id, defined int code, defined int startedAt, defined int lines) {
+            SparkTrace.running = SparkTrace.running - 1
+            if (!SparkTrace.On) { return }
+            var text = "program #" + id + " ended: exit code " + code + " after " + (Clock.Ticks() - startedAt) + " ms"
+            if (lines >= 0) { text = text + ", " + lines + " lines" }
+            SparkTrace.Mark(text)
+        }
+
+        /// The program of number `id` could not be started or was ended by force (`why`).
+        public static undefined Failed(defined int id, defined int startedAt, string why) {
+            SparkTrace.running = SparkTrace.running - 1
+            if (!SparkTrace.On) { return }
+            SparkTrace.Mark("program #" + id + " failed after " + (Clock.Ticks() - startedAt) + " ms: " + why)
+        }
+
+        /// Process.Run (it waits for the end of the program on the thread of the caller), traced: the same arguments, the same result and exceptions.
+        public static ProcessResult Run(string program, any args = undefined, ProcessOptions options = undefined, any timeout = undefined) {
+            var id = SparkTrace.Started("sync", program, args, "")
+            var began = Clock.Ticks()
+            ProcessResult r = undefined
+            try { r = Process.Run(program, args, options, timeout) } catch (Exception e) {
+                SparkTrace.Failed(id, began, e.Message)
+                SparkTrace.End("Process.Run " + program, began)
+                throw e
+            }
+            SparkTrace.Ended(id, r.ExitCode, began, -1)
+            SparkTrace.End("Process.Run " + program, began)
+            return r
+        }
+
+        // ---- the window ----
+
+        /// How many programs are running (the ones that were started and have not ended).
+        public static defined int RunningCount() { return SparkTrace.running }
+
+        /// What took long (a call that waited, a client that was pumped) in the gap that the last warning of Cycle is about ("" none).
+        public static string BlockedBy = ""
+
+        /// The window begins a cycle: the time since the last one. A gap of SlowMs or more is a line of the trace (with what took long meanwhile); one
+        /// of BlockedWarning or more is returned in ms (and BlockedBy says what took long) - at most one in 30 s, else 0 -, and the workbench puts a
+        /// warning into the Output panel.
+        public static defined int Cycle() {
+            var now = Clock.Ticks()
+            var gap = SparkTrace.cycleAt == 0 ? 0 : now - SparkTrace.cycleAt
+            SparkTrace.cycleAt = now
+            if (SparkTrace.On) {
+                SparkTrace.cycles = SparkTrace.cycles + 1
+                SparkTrace.reportCycles = SparkTrace.reportCycles + 1
+                SparkTrace.beat[0] = now
+                SparkTrace.beat[3] = SparkTrace.cycles
+                var tick = SparkTrace.Tick()
+                if (SparkTrace.cycleEnded != 0) { SparkTrace.outsideTicks = SparkTrace.outsideTicks + (tick - SparkTrace.cycleEnded) }
+                SparkTrace.cycleBegan = tick
+                if (SparkTrace.reportAt == 0) { SparkTrace.reportAt = now }
+                else if (now - SparkTrace.reportAt >= SparkTrace.ReportMs) {
+                    SparkTrace.Report(now - SparkTrace.reportAt)
+                    SparkTrace.reportAt = now
+                }
+            }
+            if (gap < SparkTrace.SlowMs) { return 0 }
+            var what = SparkTrace.slow
+            SparkTrace.slow = ""
+            if (SparkTrace.On) {
+                SparkTrace.Mark("the window did not cycle for " + gap + " ms" + (what == "" ? "" : " (took long meanwhile: " + what + ")") + ", " + SparkTrace.running + " program(s) running")
+            }
+            if (gap < SparkTrace.BlockedWarning) { return 0 }
+            if (SparkTrace.lastWarning != 0 && now - SparkTrace.lastWarning < 30000) { return 0 }
+            SparkTrace.lastWarning = now
+            SparkTrace.BlockedBy = what
+            return gap
+        }
+    }
+}

@@ -21,6 +21,8 @@ namespace SparkApp {
         string targetsConfig = ""
         // how often forge was asked (the tests)
         public defined int TargetReads = 0
+        // forge is asked for them (in the background) and has not answered yet: the box shows the targets it knew when it was built
+        public bool TargetsLoading = false
         // a face is being set from the state: its own handler does not answer
         bool syncing = false
         // the target of each entry of the box ("": this machine), in the order of the entries
@@ -373,7 +375,9 @@ namespace SparkApp {
         }
 
         // The targets of forge for the open project (its fire.native.json counts), again when the project or its configuration changed - in the full mode
-        // only (the small mode has no strip). forge is asked in a fraction of a second (Spark.Services.Targets).
+        // only (the small mode has no strip). forge is asked in the background (Spark.Services.TargetsReader; its first call installs the standard packages,
+        // which takes long on a new machine, and waits for another forge that does): the box shows the targets of this forge's build at once and the
+        // answer (TargetsCame) takes their place. The window never waits for it.
         public undefined TargetsNeeded() {
             var b = this.bench
             if (b.Small || this.TargetBox == undefined) { return }
@@ -384,11 +388,22 @@ namespace SparkApp {
             this.TargetsRead = true
             this.targetsConfig = key
             this.TargetReads = this.TargetReads + 1
-            var service = new Spark.Services.Targets()
+            this.TargetsLoading = true
             this.Targets.Clear()
-            foreach (t in service.List(folder)) { this.Targets.Add(new Spark.Services.TargetInfo(t.Name, t.Group)) }
-            // (a target that this forge or this project does not have any more: this machine)
-            if (this.Targets.Count > 0 && b.Runner.TargetName != "" && !this.Has(b.Runner.TargetName)) { this.SetTarget("", true) }
+            foreach (t in Spark.Services.Targets.Defaults()) { this.Targets.Add(t) }
+            this.FillTargets()
+            b.Services.TargetReader.Start(folder)
+        }
+
+        // forge answered (or could not be asked: the targets it knew when it was built stay, `error` says why): the box shows them.
+        public undefined TargetsCame(List<Spark.Services.TargetInfo> list, string error) {
+            var b = this.bench
+            this.TargetsLoading = false
+            if (error != "") { b.Output(I18n.Format("spark", "status.targetsFailed", "reason", error)) }
+            this.Targets.Clear()
+            foreach (t in list) { this.Targets.Add(new Spark.Services.TargetInfo(t.Name, t.Group)) }
+            // (a target that this forge or this project does not have any more: this machine - only when forge really answered)
+            if (error == "" && this.Targets.Count > 0 && b.Runner.TargetName != "" && !this.Has(b.Runner.TargetName)) { this.SetTarget("", true) }
             this.FillTargets()
         }
 

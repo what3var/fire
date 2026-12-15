@@ -1103,6 +1103,7 @@ namespace SparkApp {
 
         // Reload Package Drivers: the drivers of the installed packages (their `drivers`) in a driver agent - the ones loaded before go first.
         public undefined ReloadDrivers() {
+            Spark.Services.SparkTrace.Mark("the package drivers are asked for (the driver agent is built and started in the background)")
             var forge = this.bench.Services.ForgePath
             var store = Spark.Services.PackageSources.StoreOf(forge == undefined ? Spark.Services.Tools.Forge() : forge)
             this.LoadDrivers(Spark.Services.PackageDriver.InStore(store))
@@ -1119,6 +1120,7 @@ namespace SparkApp {
         undefined DriversLoaded() {
             var service = this.Service
             var state = service.PackageDriverState
+            Spark.Services.SparkTrace.Mark("the package drivers are loaded: " + state)
             var errors = service.PackageDriverErrors()
             foreach (e in errors) { this.bench.Output(e) }
             if (state == "none") { this.bench.Status(DevicesWindow.T("status.driversNone")) }

@@ -245,6 +245,41 @@ At the very end `Process.KillOwned()` ends whatever owned process is still left 
 
 Verified on Linux (the spark tests, `tests/ide/lifeline-owner`); the Windows and macOS branches are compiled (MinGW; macOS not compiled here), not run in this environment.
 
+## Trace: where does the time of the start go
+
+When spark stands still or starts slowly, switch the trace on: `FIRE_SPARK_TRACE=<file>` in the environment (`1`: the file `trace.log` in spark's settings folder - `%APPDATA%\fire\spark` on
+Windows, `FIRE_SPARK_HOME` where set) or the option `--trace` / `--trace=<file>` (the option wins). The file is made anew at every start and every line is written at once, so what was
+going on when spark hung is in it. Every line begins with the milliseconds since the start:
+
+```
+[    412 ms] the mode changes: full
+[    418 ms] program #1 starts (job): C:\Program Files\fire\forge.exe native C:\Users\me\AppData\Local\Temp\spark-targets\probe.fire -t -   in ...
+[  11600 ms] program #1 ended: exit code 2 after 11182 ms, 0 lines
+[  11601 ms] targets of forge: 11188 ms  <-- on the thread of the window
+```
+
+What it records: the phases of the start (splash, workbench made, `Begin`, first cycle, the window runs) and of every change of the mode (`Full Mode`, a project opened); **every program
+spark starts** - what (`job`, `serve`, `program`, `assistant`, `sync`: a short call that waits, such as `vswhere` or `uname`), its arguments and folder, its end with the exit code, the
+time it took and the lines it wrote; every call that **waits on the thread of the window** and takes 20 ms or more (marked `<-- on the thread of the window` from 200 ms); the
+clients that took 200 ms or more when they were pumped; and every gap of 200 ms or more in which the window ran no cycle at all (with what took long meanwhile and how many programs run). A
+program that starts and ends again and again shows as a run of `program #n` lines, a program that never ends as a `starts` without an `ended`.
+
+**The main loop.** The cycle of the window is cut into sections (services, polls, posted work, tools, panels, commands ...). Every 5 s the trace says how many cycles the window made, how long they
+took in all and at the longest, how much time went on *outside* of the cycle (events, layout, drawing) and where the time of the cycle went (`section ... ms (longest ...)`); a cycle of 200 ms or
+more is a line of its own with its long sections; `counted:` lists events that are counted by name, such as `window resized to 800x600 x1500` - a window that is resized again and again shows
+there, and `a repaint was waiting at the start of the cycle x...` counts the cycles that start with something to repaint (a window that is repainted in every cycle without anybody touching it
+is a full core). A **watchdog thread** (only with the trace on) looks every second whether the window still starts cycles and writes `WATCHDOG: the window has started no cycle for 12 s - it is in section
+#5` when it does not - also when the window is stuck in a loop that never ends and cannot write a line itself (`section #5 = ...` names the sections; *no section* means events, layout or
+drawing). `folders enumerated:` counts what spark listed on the disk, by caller, with the number of calls, the entries seen and the time (an enumeration of 200 ms or more is a line of its own);
+the line `summary:` at the end gives the totals. A start that is slow because of what is on the disk (a large SDK in `Toolchains`, a project in a big folder) shows there - the lookups of
+ESP-IDF and ESP8266_RTOS_SDK list one level of folders per pattern (`esp/*/esp-idf`), never the folders of the SDK.
+
+Without the trace spark keeps one warning: a window that did not run its cycle for 5 s writes a line into the *Output* panel (how long, what took long, how to switch the trace on).
+
+The Full Mode switch and the target box never wait for forge: the box shows the targets of this version at once, and `Spark.Services.TargetsReader` asks forge in the background (a first
+call of forge installs the standard packages and waits for another forge that does - one installation at a time per store - which takes long on a new machine). `spark --play` knows the
+steps `full-mode`, `drivers` and `idle <seconds>` for a headless run (`FIRE_DISPLAY=headless FIRE_SPARK_TRACE=trace.log spark --play steps.txt`).
+
 ## Tests
 
 *Test > Run All Tests* (Ctrl+R) runs the tests of the scope that *Test > Scope* sets: *Solution* (the default: the open solution, else the open project or file), *Project* (the project of the

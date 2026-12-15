@@ -492,10 +492,12 @@ namespace Spark.Services {
             var prefix = part.Substring(0, at).ToLower()
             var suffix = part.Substring(at + 1).ToLower()
             List<string> subs = undefined
+            var scan = SparkTrace.ScanBegin()
             try {
                 if (!IO.Directory.Exists(parent)) { return r }
                 subs = IO.Directory.GetDirectories(parent)
             } catch (Exception e) { return r }
+            SparkTrace.Scanned("ESP SDK lookup (folders of a pattern)", scan, subs.Count)
             var names = new List<string>()
             foreach (s in subs) { names.Add(IO.Path.GetFileName(s)) }
             names.Sort((string x, string y) => x.CompareTo(y))

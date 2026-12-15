@@ -523,6 +523,7 @@
     "handlerFailedShort": "Erreur interne dans {source} - voir la sortie",
     "serveEnded": "forge serve s'est terminé (code de sortie {code}) : {reason}",
     "planning": "Lecture de {file} ...",
+    "targetsFailed": "forge n'a pas pu être interrogé sur ses cibles ({reason}) - la liste des cibles montre celles de cette version.",
     "planned": "{name} : {projects} projet(s).",
     "planFailed": "Le plan de la solution n'a pas pu être lu : {reason}",
     "fileFailed": "Cela n'a pas fonctionné : {reason}",
@@ -1969,5 +1970,10 @@
     "nothing": "Rien de sélectionné : rien à télécharger.",
     "later": "Pas maintenant ? Outils > Installer des cibles supplémentaires... affiche de nouveau cette page à tout moment.",
     "point": ","
+  },
+  "trace": {
+    "blocked": "La fenêtre n'a pas répondu pendant {seconds} s. Ce qui a pris du temps : {what}. {hint}",
+    "blocked.how": "FIRE_SPARK_TRACE=1 (ou l'option --trace) écrit une trace de l'emploi du temps (docs/tools/spark.md, Trace).",
+    "blocked.file": "La trace se trouve dans {file}."
   }
 }

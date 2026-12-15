@@ -85,7 +85,7 @@ namespace Spark.Services {
                         if (n > 0) { m.Cores = n }
                     }
                 } else if (Environment.Platform == "macos") {
-                    var r = Process.Run("sysctl", ["-n", "hw.memsize", "hw.ncpu"], undefined, 5000)
+                    var r = SparkTrace.Run("sysctl", ["-n", "hw.memsize", "hw.ncpu"], undefined, 5000)
                     var parts = r.Output.Trim().Split("\n")
                     if (parts.length >= 2) {
                         any bytes = parts[0].Trim().TryToInt()
@@ -95,7 +95,7 @@ namespace Spark.Services {
                     }
                     foreach (key in ["hw.optional.avx2_0", "hw.optional.neon"]) {
                         try {
-                            if (Process.Run("sysctl", ["-n", "" + key], undefined, 5000).Output.Trim() == "1") { m.Simd = true }
+                            if (SparkTrace.Run("sysctl", ["-n", "" + key], undefined, 5000).Output.Trim() == "1") { m.Simd = true }
                         } catch (Exception e) { }
                     }
                 } else if (Environment.Platform == "windows") {
@@ -106,7 +106,7 @@ namespace Spark.Services {
                     }
                     any arch = Environment.Get("PROCESSOR_ARCHITECTURE")
                     m.Simd = arch != undefined && (arch == "AMD64" || arch == "ARM64")
-                    var r = Process.Run("powershell", ["-NoProfile", "-NonInteractive", "-Command", "(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory"], undefined, 5000)
+                    var r = SparkTrace.Run("powershell", ["-NoProfile", "-NonInteractive", "-Command", "(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory"], undefined, 5000)
                     any bytes = r.Output.Trim().TryToInt()
                     if (bytes != undefined) { m.MemoryMB = bytes!int / 1048576 }
                 }

@@ -99,6 +99,7 @@ namespace Spark.Services {
             var busy = false
             var i = 0
             while (i < this.sources.Count) {
+                var began = SparkTrace.Begin()
                 try {
                     if (this.sources[i].Pump()) { busy = true }
                 } catch (Exception e) {
@@ -106,15 +107,18 @@ namespace Spark.Services {
                     HandlerFault.Report(this.OnFault, "dispatcher: pump", e)
                     busy = true
                 }
+                SparkTrace.End("dispatcher: client " + i + " pumped", began)
                 i = i + 1
             }
             var n = this.queue.Count
             while (n > 0 && this.queue.Count > 0) {
                 var action = this.queue.TakeAt(0)
+                var began = SparkTrace.Begin()
                 try { action() } catch (Exception e) {
                     this.Faults = this.Faults + 1
                     HandlerFault.Report(this.OnFault, "dispatcher: post", e)
                 }
+                SparkTrace.End("dispatcher: posted action", began)
                 busy = true
                 n = n - 1
             }

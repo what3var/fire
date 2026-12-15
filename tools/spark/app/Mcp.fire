@@ -96,7 +96,7 @@ namespace SparkApp {
             if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
             if (!IO.File.Exists(path) && Environment.Platform != "windows") {
                 IO.File.WriteAllText(path, "")
-                try { Process.Run("chmod", ["600", path], undefined, 5000) } catch (Exception e) { }
+                try { Spark.Services.SparkTrace.Run("chmod", ["600", path], undefined, 5000) } catch (Exception e) { }
             }
             IO.File.WriteAllText(path, text)
         }

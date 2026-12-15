@@ -1,3 +1,4 @@
+#import "spark.services"
 #import "windows"
 #import "i18n"
 #import "filesystem"
@@ -307,7 +308,7 @@ namespace SparkApp {
 
         static undefined Tool(string program, string args[]) {
             if (!FileTypes.RunTools || Process.Which(program) == undefined) { return }
-            try { Process.Run(program, args) } catch (Exception e) { }
+            try { Spark.Services.SparkTrace.Run(program, args) } catch (Exception e) { }
         }
 
         static string RegisterLinux(string exe, List<string> keys) {
@@ -355,9 +356,9 @@ namespace SparkApp {
             if (FileTypes.RunTools && Process.Which("xdg-mime") != undefined) {
                 foreach (t in types) {
                     try {
-                        var now = Process.Run("xdg-mime", ["query", "default", t]).Output.Trim()
+                        var now = Spark.Services.SparkTrace.Run("xdg-mime", ["query", "default", t]).Output.Trim()
                         if (now == "" || now == name + ".desktop") {
-                            Process.Run("xdg-mime", ["default", name + ".desktop", t])
+                            Spark.Services.SparkTrace.Run("xdg-mime", ["default", name + ".desktop", t])
                             installed.Add("default " + t)
                         }
                     } catch (Exception e) { }

@@ -28,6 +28,8 @@ namespace SparkApp {
         public Spark.Services.DeviceService Devices
         // the device host of the programs spark runs in the VM (FIRE_DEVICE_HOST; started with the first run)
         public Spark.Services.DeviceHostServer DeviceHost
+        // the targets of forge for the target box (BuildBar.TargetsNeeded): asked in the background - the window never waits for forge
+        public Spark.Services.TargetsReader TargetReader
         // forge (FIRE_FORGE, next to the program, PATH); undefined: not found - the editor has colours only
         public string ForgePath
         bool serveStarted = false
@@ -86,6 +88,9 @@ namespace SparkApp {
             this.Git.Listen(func (Spark.Services.GitResult r) on this => { this.bench.GitWindow.Result(r) })
             this.Git.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
             this.Devices = Spark.Services.DeviceService.Default()
+            this.TargetReader = new Spark.Services.TargetsReader()
+            this.TargetReader.ForgePath = this.ForgePath
+            this.TargetReader.OnDone = func (List<Spark.Services.TargetInfo> list, string error) on this => { this.bench.Bar.TargetsCame(list, error) }
             this.Dispatcher.Add(this.Serve)
             this.Dispatcher.Add(this.Check)
             this.Dispatcher.Add(this.Plans)
@@ -96,6 +101,7 @@ namespace SparkApp {
             this.Dispatcher.Add(this.Clone)
             this.Dispatcher.Add(this.Git)
             this.Dispatcher.Add(this.Devices)
+            this.Dispatcher.Add(this.TargetReader)
         }
 
         // The value of FIRE_DEVICE_HOST for a program that runs in the VM (the device host starts with the first one; "" when it cannot listen - the
@@ -166,6 +172,7 @@ namespace SparkApp {
 
         undefined Ready(defined int n) {
             this.ReadyCount = n
+            Spark.Services.SparkTrace.Mark("forge serve is ready (start " + n + ")")
             if (n > 1) {
                 this.bench.Status(I18n.Format("spark", "status.serveRestarted", "n", n - 1))
                 this.bench.Output(I18n.Format("spark", "status.serveRestarted", "n", n - 1))
@@ -174,6 +181,7 @@ namespace SparkApp {
         }
 
         undefined Ended(int code, string why) {
+            Spark.Services.SparkTrace.Mark("forge serve ended: exit code " + code + ", " + why)
             this.bench.Output(I18n.Format("spark", "status.serveEnded", "code", code, "reason", why))
         }
 
@@ -195,6 +203,8 @@ namespace SparkApp {
                 this.Dispatcher.Remove(this.Clone)
                 this.Dispatcher.Remove(this.Git)
                 this.Dispatcher.Remove(this.Devices)
+                this.Dispatcher.Remove(this.TargetReader)
+                this.TargetReader.Cancel()
                 if (this.DeviceHost != undefined) {
                     this.Dispatcher.Remove(this.DeviceHost)
                     this.DeviceHost.Close()

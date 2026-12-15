@@ -3,6 +3,20 @@
 #import "testing"
 #import "filesystem"
 
+// what a reader delivered (a lambda works on its target: the results go into one)
+class TargetsAnswer {
+    public List<Spark.Services.TargetInfo> List
+    public string Error = "?"
+    public bool Done = false
+    construct() { this.List = new List<Spark.Services.TargetInfo>(Owns.Values) }
+
+    public undefined Came(List<Spark.Services.TargetInfo> list, string why) {
+        foreach (t in list) { this.List.Add(new Spark.Services.TargetInfo(t.Name, t.Group)) }
+        this.Error = why
+        this.Done = true
+    }
+}
+
 class TargetsTests {
     static bool Has(List<Spark.Services.TargetInfo> list, string name, string group) {
         foreach (t in list) { if (t.Name == name && t.Group == group) { return true } }
@@ -49,5 +63,81 @@ class TargetsTests {
         none.ForgePath = IO.Path.Combine(dir, "no-forge")
         Testing.Assert.AreEqual(0, none.List(undefined).Count)
         Testing.Assert.IsTrue(none.LastError != "")
+    }
+
+    // pumps the reader until it is through (the answer, or the end of 120 s)
+    static TargetsAnswer Read(Spark.Services.TargetsReader reader, string folder) {
+        var answer = new TargetsAnswer()
+        reader.OnDone = func (List<Spark.Services.TargetInfo> list, string why) on answer => { Came(list, why) }
+        reader.Start(folder)
+        var end = Spark.Services.Clock.Ticks() + 120000
+        while (!answer.Done && Spark.Services.Clock.Ticks() < end) {
+            if (!reader.Pump()) { Sleep(2) }
+        }
+        return answer
+    }
+
+    [Test "targets: the reader asks forge without waiting - Start returns at once, Pump brings the same list as List (also with the targets of a fire.native.json)"]
+    undefined Reader() {
+        var dir = FakeServe.Folder()
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "proj"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "proj", "fire.native.json"), "{ \"targets\": { \"my-board\": { \"extends\": \"freertos\" } } }\n")
+        var reader = new Spark.Services.TargetsReader()
+        var answer = new TargetsAnswer()
+        reader.OnDone = func (List<Spark.Services.TargetInfo> list, string why) on answer => { Came(list, why) }
+        var began = Spark.Services.Clock.Ticks()
+        reader.Start(IO.Path.Combine(dir, "proj"))
+        Testing.Assert.IsTrue(Spark.Services.Clock.Ticks() - began < 1500, "Start does not wait for forge")
+        Testing.Assert.IsTrue(reader.IsBusy)
+        Testing.Assert.IsFalse(answer.Done)
+        var end = Spark.Services.Clock.Ticks() + 120000
+        while (!answer.Done && Spark.Services.Clock.Ticks() < end) { if (!reader.Pump()) { Sleep(2) } }
+        Testing.Assert.IsTrue(answer.Done)
+        Testing.Assert.AreEqual("", answer.Error)
+        Testing.Assert.IsFalse(reader.IsBusy)
+        var direct = new Spark.Services.Targets().List(IO.Path.Combine(dir, "proj"))
+        Testing.Assert.AreEqual(direct.Count, answer.List.Count)
+        Testing.Assert.IsTrue(TargetsTests.Has(answer.List, "linux", "desktop"))
+        Testing.Assert.IsTrue(TargetsTests.Has(answer.List, "my-board", "project"))
+    }
+
+    [Test "targets: the reader gives the defaults and why when forge is not there, does not answer in time, or says nothing of its targets; Cancel gives the read up"]
+    undefined ReaderFailures() {
+        var dir = FakeServe.Folder()
+        var reader = new Spark.Services.TargetsReader()
+        reader.ForgePath = IO.Path.Combine(dir, "no-forge")
+        var gone = TargetsTests.Read(reader, undefined)
+        Testing.Assert.IsTrue(gone.Error != "" && gone.Error != "?", gone.Error)
+        Testing.Assert.IsTrue(TargetsTests.Has(gone.List, "esp32", "embedded") && TargetsTests.Has(gone.List, "linux", "desktop"))
+        Testing.Assert.AreEqual(Spark.Services.Targets.Defaults().Count, gone.List.Count)
+        if (Environment.Platform == "windows") { return }
+        var slow = IO.Path.Combine(dir, "forge-slow")
+        IO.File.WriteAllText(slow, "#!/bin/sh\nexec sleep 30\n")
+        Process.Run("chmod", ["+x", slow])
+        var late = new Spark.Services.TargetsReader()
+        late.ForgePath = slow
+        late.Timeout = 300
+        var began = Spark.Services.Clock.Ticks()
+        var lateAnswer = TargetsTests.Read(late, undefined)
+        Testing.Assert.IsTrue(lateAnswer.Error.Contains("did not end in time"), lateAnswer.Error)
+        Testing.Assert.IsTrue(Spark.Services.Clock.Ticks() - began < 10000, "ended after the timeout, not after the 30 s of the program")
+        Testing.Assert.AreEqual(Spark.Services.Targets.Defaults().Count, lateAnswer.List.Count)
+        var mute = IO.Path.Combine(dir, "forge-mute")
+        IO.File.WriteAllText(mute, "#!/bin/sh\necho hello\n")
+        Process.Run("chmod", ["+x", mute])
+        var quiet = new Spark.Services.TargetsReader()
+        quiet.ForgePath = mute
+        Testing.Assert.IsTrue(TargetsTests.Read(quiet, undefined).Error.Contains("does not list its targets"))
+        // Cancel: the read is given up, nothing comes
+        var cancelled = new Spark.Services.TargetsReader()
+        cancelled.ForgePath = slow
+        var answer = new TargetsAnswer()
+        cancelled.OnDone = func (List<Spark.Services.TargetInfo> list, string why) on answer => { Came(list, why) }
+        cancelled.Start(undefined)
+        Testing.Assert.IsTrue(cancelled.IsBusy)
+        cancelled.Cancel()
+        Testing.Assert.IsFalse(cancelled.IsBusy)
+        Testing.Assert.IsFalse(cancelled.Pump())
+        Testing.Assert.IsFalse(answer.Done)
     }
 }

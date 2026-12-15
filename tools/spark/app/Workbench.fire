@@ -312,6 +312,7 @@ namespace SparkApp {
         // mode without a document and the welcome dialog over it (modal, centred on the main window): what is chosen there decides - a project or a
         // solution (new, opened, recent) switches to the full mode (Explorer.Open), a file (new, opened, recent) or closing it stays small.
         public undefined Begin(string args[]) {
+            Spark.Services.SparkTrace.Mark("Begin")
             this.BeginWith(args)
             // the assistant when it is on (Tools > Assistant) - after the assistant of the first start when that came (FirstStartDone)
             this.Assistant.AtStart(this.OpenDialog != undefined && this.OpenDialog is of FirstStartDialog)
@@ -665,6 +666,7 @@ namespace SparkApp {
         }
 
         undefined Resized(defined int w, defined int h) {
+            if (Spark.Services.SparkTrace.On) { Spark.Services.SparkTrace.Count("window resized to " + w + "x" + h) }
             this.frame.Width = w
             this.frame.Height = h
         }
@@ -676,27 +678,81 @@ namespace SparkApp {
         // What runs once per cycle of the window (also from the tests): the posted work, the tools of the active editor, the state of the commands.
         public undefined Cycle() {
             this.cycle = this.cycle + 1
+            // (the gap since the last cycle: a window that did not run for 5 s says so in the Output panel - the trace says why, docs/tools/spark.md "Trace")
+            var blocked = Spark.Services.SparkTrace.Cycle()
+            if (blocked > 0) { this.BlockedWarning(blocked) }
+            // (a window that is repainted in every cycle without anybody touching it is a full core: the trace counts the cycles that start with a repaint waiting)
+            if (Spark.Services.SparkTrace.On && this.UIRoot.Dirty) { Spark.Services.SparkTrace.Count("a repaint was waiting at the start of the cycle") }
+            // (with the trace on, the cycle is cut in sections: the report of the main loop and the watchdog say which one takes the time - docs/tools/spark.md "Trace")
+            var t = Spark.Services.SparkTrace.Enter("dialog hosts")
             this.DropDialogHosts()
+            Spark.Services.SparkTrace.Leave(t)
+            t = Spark.Services.SparkTrace.Enter("services (drain)")
             this.Services.Drain()
+            Spark.Services.SparkTrace.Leave(t)
+            t = Spark.Services.SparkTrace.Enter("polls (settings, disk, debugger, todo)")
             this.Settings.Poll()
             this.Disk.Poll()
             this.Debugger.Poll()
             this.Todo.Poll()
-            if (this.GitWindow != undefined) { this.GitWindow.Poll() }
-            if (this.Devices != undefined) { this.Devices.Poll() }
-            if (this.cycle % 120 == 0) { this.SaveLayoutIfChanged() }
+            Spark.Services.SparkTrace.Leave(t)
+            if (this.GitWindow != undefined) {
+                t = Spark.Services.SparkTrace.Enter("git window")
+                this.GitWindow.Poll()
+                Spark.Services.SparkTrace.Leave(t)
+            }
+            if (this.Devices != undefined) {
+                t = Spark.Services.SparkTrace.Enter("devices")
+                this.Devices.Poll()
+                Spark.Services.SparkTrace.Leave(t)
+            }
+            if (this.cycle % 120 == 0) {
+                t = Spark.Services.SparkTrace.Enter("layout save")
+                this.SaveLayoutIfChanged()
+                Spark.Services.SparkTrace.Leave(t)
+            }
             while (this.posted.Count > 0) {
+                t = Spark.Services.SparkTrace.Enter("posted work")
                 lambda work = this.posted.TakeAt(0)
                 try { work() } catch (Exception e) { this.HandlerFailed(new Spark.Services.HandlerFault("spark: post", e)) }
+                Spark.Services.SparkTrace.Leave(t)
             }
+            t = Spark.Services.SparkTrace.Enter("title surface")
             this.TitleSurface()
+            Spark.Services.SparkTrace.Leave(t)
+            t = Spark.Services.SparkTrace.Enter("tools")
             this.SyncTools()
             this.SyncPanelTools()
+            Spark.Services.SparkTrace.Leave(t)
+            t = Spark.Services.SparkTrace.Enter("panels")
             this.SyncPanels()
+            Spark.Services.SparkTrace.Leave(t)
+            t = Spark.Services.SparkTrace.Enter("generators")
             this.Generators.Poll()
+            Spark.Services.SparkTrace.Leave(t)
+            t = Spark.Services.SparkTrace.Enter("commands")
             this.SyncCommands()
-            if (this.extensionsDirty) { this.FillExtensionRows() }
-            if (this.dialogHosts.Count > 0) { this.RunDialogWindows() }
+            Spark.Services.SparkTrace.Leave(t)
+            if (this.extensionsDirty) {
+                t = Spark.Services.SparkTrace.Enter("extension rows")
+                this.FillExtensionRows()
+                Spark.Services.SparkTrace.Leave(t)
+            }
+            if (this.dialogHosts.Count > 0) {
+                t = Spark.Services.SparkTrace.Enter("dialog windows")
+                this.RunDialogWindows()
+                Spark.Services.SparkTrace.Leave(t)
+            }
+            if (this.cycle == 1) { Spark.Services.SparkTrace.Mark("the first cycle is done") }
+            Spark.Services.SparkTrace.CycleEnd()
+        }
+
+        // The window did not run its cycle for `ms` (Spark.Services.SparkTrace.Cycle): the Output panel says so, with what took long and where the trace is - or
+        // how to switch it on.
+        undefined BlockedWarning(defined int ms) {
+            var by = Spark.Services.SparkTrace.BlockedBy
+            var hint = Spark.Services.SparkTrace.On ? I18n.Format("spark", "trace.blocked.file", "file", Spark.Services.SparkTrace.Target) : I18n.Text("spark", "trace.blocked.how")
+            this.Output(I18n.Format("spark", "trace.blocked", "seconds", "" + (ms / 1000), "what", by == "" ? "-" : by, "hint", hint))
         }
 
         public undefined Post(lambda work) { this.posted.Add(take work) }
@@ -751,6 +807,8 @@ namespace SparkApp {
         // The small mode (one document): the title bar of spark instead of the frame of the desktop, no menus and main strips, the panels the concept
         // names (output, runtime, devices, properties); the full mode: menus, strips, the solution explorer.
         public undefined SetSmallMode(bool small) {
+            Spark.Services.SparkTrace.Mark("the mode changes: " + (small ? "small" : "full"))
+            var modeBegan = Spark.Services.SparkTrace.Begin()
             this.Small = small
             this.titleBar.Visible = small
             this.captionBar.Visible = !small
@@ -776,8 +834,12 @@ namespace SparkApp {
                 this.UIRoot.ResizeBorder = 5
             }
             if (!small) {
+                var prepared = Spark.Services.SparkTrace.Begin()
                 this.PrepareFull()
+                Spark.Services.SparkTrace.End("the full mode is prepared (layout, welcome page)", prepared)
+                prepared = Spark.Services.SparkTrace.Begin()
                 this.Bar.TargetsNeeded()
+                Spark.Services.SparkTrace.End("the targets of forge for the target box", prepared)
             }
             foreach (d in this.Open) { d.ShownVersion = -1 }
             this.titleVersion = -1
@@ -785,6 +847,7 @@ namespace SparkApp {
             this.SyncTools()
             this.UpdateTitle()
             this.UIRoot.Invalidate()
+            Spark.Services.SparkTrace.Mark("the mode is " + (small ? "small" : "full") + " (" + (Spark.Services.SparkTrace.Begin() - modeBegan) + " ms)")
         }
 
         // ---- documents ----

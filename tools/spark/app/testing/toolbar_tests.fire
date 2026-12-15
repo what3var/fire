@@ -52,6 +52,11 @@ class ToolbarTests {
         return out
     }
 
+    // The answer of forge for the target box has come (the full mode asks in the background; the box shows what this version knows meanwhile).
+    static undefined Loaded(SparkApp.MainWindow w) {
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Bar.TargetsLoading }, 120000), "forge answered for the target box")
+    }
+
     // A second window on the same settings (a later session of spark).
     static SparkApp.MainWindow Again(SparkApp.MainWindow w) {
         var again = new SparkApp.MainWindow(new SparkApp.Settings(w.Settings.Folder))
@@ -193,6 +198,7 @@ class ToolbarTests {
         Testing.Assert.IsTrue(again.menuQuickBuild.IsChecked)
         // Build: --quick, and the target (what forge builds for)
         w.Bar.TargetsNeeded()
+        ToolbarTests.Loaded(w)
         Testing.Assert.IsTrue(w.Bar.Has("windows"), "forge's targets")
         w.Bar.SetTarget("windows")
         w.Build(w)
@@ -222,6 +228,7 @@ class ToolbarTests {
         SparkShots.BeginFull(w)
         var bar = w.Bar
         Testing.Assert.IsTrue(bar.TargetsRead, "read when the full mode came")
+        ToolbarTests.Loaded(w)
         var before = bar.TargetReads
         // forge's own list: the built-in targets, in groups
         Testing.Assert.IsTrue(bar.Has("linux") && bar.Has("windows") && bar.Has("macos") && bar.Has("esp32") && bar.Has("wasm"), ToolbarTests.Names(bar))
@@ -245,6 +252,7 @@ class ToolbarTests {
         // a project with a fire.native.json: its targets are in the tree
         Testing.Assert.IsTrue(w.Explorer.Open(IO.Path.Combine(dir, "P.fireproj")))
         Testing.Assert.IsTrue(bar.TargetReads > before, "read again for the project")
+        ToolbarTests.Loaded(w)
         Testing.Assert.IsTrue(bar.Has("my-board"), ToolbarTests.Names(bar))
         Testing.Assert.IsTrue(ToolbarTests.Row(w, "Of this project (fire.native.json)", "my-board") != undefined)
         // a choice: the row of the tree
@@ -271,8 +279,45 @@ class ToolbarTests {
         Testing.Assert.AreEqual("my-board", w.Runner.TargetName)
         w.Explorer.Close()
         Testing.Assert.IsFalse(bar.Has("my-board"))
+        ToolbarTests.Loaded(w)
         Testing.Assert.AreEqual("", w.Runner.TargetName)
         Testing.Assert.AreEqual("This machine", bar.TargetBox.Text)
+    }
+
+    [Test "the full mode does not wait for forge: the target box shows the targets this version knows at once, forge's answer (slow here) takes their place; forge that does not answer - the targets stay and the Output says why"]
+    undefined FullModeDoesNotWait() {
+        // (a forge that is slow, as a first call that installs the standard packages is: a script - not on Windows)
+        if (Environment.Platform == "windows") { return }
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-slow-forge")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        var slow = IO.Path.Combine(dir, "forge-slow")
+        IO.File.WriteAllText(slow, "#!/bin/sh\nsleep 3\necho \"unknown target '-' (known: windows, linux, my-own)\" >&2\nexit 2\n")
+        Process.Run("chmod", ["+x", slow])
+        var w = SparkShots.Make("toolbars-slow-forge")
+        w.Services.TargetReader.ForgePath = slow
+        var began = Spark.Services.Clock.Ticks()
+        SparkShots.BeginFull(w)
+        SparkShots.Settle(w)
+        var took = Spark.Services.Clock.Ticks() - began
+        Testing.Assert.IsTrue(took < 2500, "the switch did not wait for forge: " + took + " ms")
+        Testing.Assert.IsFalse(w.IsSmall)
+        Testing.Assert.IsTrue(w.Bar.TargetsLoading)
+        Testing.Assert.IsTrue(w.Bar.Has("esp32") && w.Bar.Has("linux"), "the box has the targets of this version meanwhile: " + ToolbarTests.Names(w.Bar))
+        Testing.Assert.IsFalse(w.Bar.Has("my-own"))
+        ToolbarTests.Loaded(w)
+        Testing.Assert.IsTrue(w.Bar.Has("my-own") && w.Bar.Has("linux"), ToolbarTests.Names(w.Bar))
+        Testing.Assert.IsFalse(w.Bar.Has("esp32"), "forge's own list replaced the first one")
+        // forge that says nothing of its targets: the first list stays, the Output says why
+        var mute = IO.Path.Combine(dir, "forge-mute")
+        IO.File.WriteAllText(mute, "#!/bin/sh\necho hello\nexit 0\n")
+        Process.Run("chmod", ["+x", mute])
+        var w2 = SparkShots.Make("toolbars-mute-forge")
+        w2.Services.TargetReader.ForgePath = mute
+        SparkShots.BeginFull(w2)
+        ToolbarTests.Loaded(w2)
+        Testing.Assert.IsTrue(w2.Bar.Has("esp32") && w2.Bar.Has("linux"), ToolbarTests.Names(w2.Bar))
+        Testing.Assert.IsTrue(w2.output.Text.Contains("forge does not list its targets"), w2.output.Text)
     }
 
     [Test "remote line: the box Interface, its baud box, the refresh and Remote show only for a remote target; refresh reads the ports again, the choice stays - marked unavailable - when its port goes; the baud is per line; the settings keep both"]

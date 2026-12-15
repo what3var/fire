@@ -442,6 +442,7 @@
     "handlerFailedShort": "Внутренняя ошибка в {source} - см. Вывод",
     "serveEnded": "forge serve завершился (код выхода {code}): {reason}",
     "planning": "Чтение {file} ...",
+    "targetsFailed": "Не удалось спросить у forge его цели ({reason}) - в списке целей показаны цели этой версии.",
     "planned": "{name}: проектов: {projects}.",
     "planFailed": "Не удалось прочитать план решения: {reason}",
     "fileFailed": "Не получилось: {reason}",
@@ -1969,5 +1970,10 @@
     "nothing": "Ничего не выбрано - загружать нечего.",
     "later": "Не сейчас? Сервис > Установить дополнительные цели... в любой момент покажет эту страницу снова.",
     "point": ","
+  },
+  "trace": {
+    "blocked": "Окно не отвечало {seconds} с. Что заняло много времени: {what}. {hint}",
+    "blocked.how": "FIRE_SPARK_TRACE=1 (или параметр --trace) записывает журнал того, куда уходит время (docs/tools/spark.md, Trace).",
+    "blocked.file": "Журнал находится в {file}."
   }
 }

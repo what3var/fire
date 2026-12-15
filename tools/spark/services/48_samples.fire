@@ -68,7 +68,9 @@ namespace Spark.Services {
             if (root == undefined) { root = SampleCatalog.BuiltinRoot() }
             var list = new List<SampleInfo>(Owns.Values)
             if (root == "" || !IO.Directory.Exists(root)) { return list }
+            var scan = SparkTrace.ScanBegin()
             SampleCatalog.Collect(root, "", list)
+            SparkTrace.Scanned("samples", scan, list.Count)
             list.Sort((SampleInfo a, SampleInfo b) => SampleCatalog.Compare(a, b))
             return list
         }

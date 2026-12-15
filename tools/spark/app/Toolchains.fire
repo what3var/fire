@@ -161,7 +161,7 @@ namespace SparkApp {
             var p = Environment.Get("PROCESSOR_ARCHITECTURE")
             if (p != undefined && p != "") { return p.ToUpper() == "AMD64" || p.ToUpper() == "ARM64" }
             try {
-                var r = Process.Run("uname", ["-m"], undefined, 3000)
+                var r = Spark.Services.SparkTrace.Run("uname", ["-m"], undefined, 3000)
                 var m = r.Output.Trim()
                 return m == "x86_64" || m == "aarch64" || m == "arm64" || m == "amd64"
             } catch (Exception e) { }
@@ -191,7 +191,9 @@ namespace SparkApp {
         // The folders forge looks in before the PATH (nbSearchDirectories): those of each folder of portable toolchains (Roots), then the usual places.
         public static List<string> Folders(List<string> roots) {
             var dirs = new List<string>()
+            var scan = Spark.Services.SparkTrace.ScanBegin()
             foreach (root in roots) { ToolchainScan.FoldersOf(root, dirs) }
+            Spark.Services.SparkTrace.Scanned("toolchain folders (one level of Toolchains)", scan, dirs.Count)
             if (ToolchainScan.IsWindows) {
                 var known = new List<string>(["C:/w64devkit/bin"])
                 var home = Environment.Get("USERPROFILE")
@@ -264,7 +266,7 @@ namespace SparkApp {
             var vswhere = IO.Path.Combine(x86, "Microsoft Visual Studio\\Installer\\vswhere.exe")
             if (!IO.File.Exists(vswhere)) { return undefined }
             try {
-                var r = Process.Run(vswhere, ["-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"], undefined, 10000)
+                var r = Spark.Services.SparkTrace.Run(vswhere, ["-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"], undefined, 10000)
                 var install = r.Output.Trim()
                 if (install == "") { return undefined }
                 var tools = IO.Path.Combine(install, "VC\\Tools\\MSVC")
@@ -286,20 +288,20 @@ namespace SparkApp {
         public static undefined Ask(ToolchainInfo r) {
             try {
                 if (r.Kind == "gcc" || r.Kind == "clang") {
-                    var v = Process.Run(r.Path, ["--version"], undefined, 5000)
+                    var v = Spark.Services.SparkTrace.Run(r.Path, ["--version"], undefined, 5000)
                     r.Version = Setup.Tools.VersionIn(ToolchainScan.FirstLine(v.Output + v.Error))
-                    var m = Process.Run(r.Path, ["-dumpmachine"], undefined, 5000)
+                    var m = Spark.Services.SparkTrace.Run(r.Path, ["-dumpmachine"], undefined, 5000)
                     var triple = m.Output.Trim()
                     if (triple != "") { r.Arch = triple.Split("-")[0] }
                 } else if (r.Kind == "tcc") {
-                    var v = Process.Run(r.Path, ["-v"], undefined, 5000)
+                    var v = Spark.Services.SparkTrace.Run(r.Path, ["-v"], undefined, 5000)
                     var line = ToolchainScan.FirstLine(v.Output + v.Error)
                     r.Version = Setup.Tools.VersionIn(line)
                     var open = line.IndexOf("(")
                     var close = line.IndexOf(")")
                     if (open >= 0 && close > open) { r.Arch = line.Substring(open + 1, close - open - 1).Split(" ")[0] }
                 } else if (r.Kind == "msvc") {
-                    var v = Process.Run(r.Path, [], undefined, 5000)
+                    var v = Spark.Services.SparkTrace.Run(r.Path, [], undefined, 5000)
                     var line = ToolchainScan.FirstLine(v.Error + "\n" + v.Output)
                     r.Version = Setup.Tools.VersionIn(line)
                     var at = line.LastIndexOf(" for ")

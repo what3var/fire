@@ -57,6 +57,7 @@ namespace SparkApp {
                 this.bench.Status(I18n.Format("spark", "status.notFound", "file", file))
                 return false
             }
+            Spark.Services.SparkTrace.Mark("Explorer.Open " + file)
             this.Close()
             this.Workspace = file
             this.Problem = ""
@@ -118,6 +119,7 @@ namespace SparkApp {
 
         // A plan came (the first, or after a change in the folder): the projects go to serve, the documents get their context, the tree is made anew.
         public undefined PlanLoaded(Spark.Services.SolutionPlan plan) {
+            Spark.Services.SparkTrace.Mark("the plan of the project came (" + plan.Projects.Count + " project(s))")
             try { this.PlanFilled(plan) } finally { this.OpeningEnded(true, "") }
         }
 
