@@ -92,6 +92,17 @@
 FIRE_CC_RUNTIME_BEGIN
 #define FIRE_FN static inline
 
+/* Without an optimiser (docs/spec/NATIVE_BACKEND.md, "Ohne Optimierung"): a C compiler that does not optimise - gcc and clang at -O0 (`__NO_INLINE__`), TinyCC -
+ * makes a real call of every small function below and passes a 16-byte Value through memory, where the program builds a number, tests a handle or reaches a field;
+ * the generated code, made of such calls, runs 10 to 30 times slower than at -O2. The functions whose body is one expression are macros there, right behind their
+ * definition: the same expression in place (the function stays: its address can be taken, the call with parentheses around the name is the function). Nothing
+ * changes with an optimiser (the same instructions) and not for MSVC or C++ (compound literals; MSVC has /Od only with the debug build, which keeps its calls).
+ * A macro of this kind evaluates its argument once - where it does not (leafAlive, leave: the end of the file) the argument is a name or `&name`.
+ * FIRE_NO_UNOPT_MACROS switches them off (to find out whether a failure is one of them). */
+#if !defined(FIRE_NO_UNOPT_MACROS) && !defined(__cplusplus) && (defined(__TINYC__) || (defined(__GNUC__) && defined(__NO_INLINE__)))
+#define FIRE_UNOPT_MACROS 1
+#endif
+
 /* Thread-local storage of the compiler (only with fire threads; FIRE_TLS_STRUCT platforms keep the state on the task instead). */
 #if defined(FIRE_THREADS) && !defined(FIRE_TLS_STRUCT) && !defined(FIRE_TLS_EMULATED)
 #define FIRE_TLS FIRE_TLS_KEYWORD
@@ -302,6 +313,9 @@ FIRE_FN bool isPtr(Value v) { return FIRE_IS_PTR_KIND(v.kind); }
  * Construction
  * --------------------------------------------------------------------------------------------------------------------- */
 FIRE_FN Value fire_IntU(int64_t v, uint32_t unit) { Value r; r.kind = K_Int; FIRE_PAD0(r) r.reserved = 0; r.unit = unit; r.i = FIRE_INT_CUT(v); return r; }
+#ifdef FIRE_UNOPT_MACROS
+#define fire_IntU(v, unit) ((Value){K_Int, 0, 0, (unit), {FIRE_INT_CUT(v)}})
+#endif
 /* An int that keeps the width `wide` (64, 32; 0: the program's) - Value.CutInt of the VM. Without `#intwidth` every int has 64 bits and the mark says nothing. */
 #ifdef FIRE_INT32
 FIRE_FN Value IntW(int64_t v, uint32_t unit, uint8_t wide) {
@@ -324,12 +338,30 @@ FIRE_FN Value IntW(int64_t v, uint32_t unit, uint8_t wide) { Value r = fire_IntU
 #endif
 #define IntNative(v) IntNativeU((v), 0)
 FIRE_FN Value fire_Int1(int64_t v) { return fire_IntU(v, 0); }
+#ifdef FIRE_UNOPT_MACROS
+#define fire_Int1(v) ((Value){K_Int, 0, 0, 0, {FIRE_INT_CUT(v)}})
+#endif
 FIRE_FN Value fire_FloatU(Real v, uint32_t unit) { Value r; r.kind = K_Float; FIRE_PAD0(r) r.reserved = 0; r.unit = unit; r.f = v; return r; }
+#ifdef FIRE_UNOPT_MACROS
+#define fire_FloatU(v, unit) ((Value){K_Float, 0, 0, (unit), {.f = (v)}})
+#endif
 FIRE_FN Value fire_Float1(Real v) { return fire_FloatU(v, 0); }
+#ifdef FIRE_UNOPT_MACROS
+#define fire_Float1(v) ((Value){K_Float, 0, 0, 0, {.f = (v)}})
+#endif
 FIRE_FN Value Bool(bool v) { Value r; r.kind = K_Bool; FIRE_PAD0(r) r.reserved = 0; r.unit = 0; r.i = v ? 1 : 0; return r; }
+#ifdef FIRE_UNOPT_MACROS
+#define Bool(v) ((Value){K_Bool, 0, 0, 0, {(v) ? 1 : 0}})
+#endif
 FIRE_FN Value Char(uint32_t c) { Value r; r.kind = K_Char; FIRE_PAD0(r) r.reserved = 0; r.unit = 0; r.i = c; return r; }
 FIRE_FN Value UndefU(uint32_t unit) { Value r; r.kind = K_Undefined; FIRE_PAD0(r) r.reserved = 0; r.unit = unit; r.i = 0; return r; }
+#ifdef FIRE_UNOPT_MACROS
+#define UndefU(unit) ((Value){K_Undefined, 0, 0, (unit), {0}})
+#endif
 FIRE_FN Value Undef(void) { return UndefU(0); }
+#ifdef FIRE_UNOPT_MACROS
+#define Undef() ((Value){K_Undefined, 0, 0, 0, {0}})
+#endif
 /* A machine word (SPEC 8.10): the bits cut to FIRE_WORD_BITS. */
 FIRE_FN Value WordV(uint64_t v) { Value r; r.kind = K_Word; FIRE_PAD0(r) r.reserved = 0; r.unit = 0; r.i = 0; r.w = (FireWord)(v & FIRE_WORD_MASK); return r; }
 
@@ -674,6 +706,10 @@ static inline uintptr_t fire_spNow(void) {
     return sp;
 }
 #define FIRE_SP() fire_spNow()
+#if defined(FIRE_UNOPT_MACROS) && defined(__GNUC__) && defined(__x86_64__)
+#undef FIRE_SP
+#define FIRE_SP() ({ uintptr_t sp_; __asm__("movq %%rsp, %0" : "=r"(sp_)); sp_; })   /* (the entry of every function: not a call) */
+#endif
 #else
 #define FIRE_SP() ((uintptr_t)__builtin_frame_address(0))
 #endif
@@ -1682,6 +1718,9 @@ FIRE_FN OwnList scopeList(uint32_t mark) {
     l.home = NULL;
     return l;
 }
+#ifdef FIRE_UNOPT_MACROS
+#define scopeList(mark) ((OwnList){NULL, NULL, (mark), 0, NULL, NULL, NULL})
+#endif
 /* The lists of the scopes of a generated function, all at once (a function optimised for size: one call instead of one per list). `kinds`: two characters per list -
  * its mark ('f' the end of the pool: a list of statement temporaries, 'p' the pool's height now, 'z' 0) and its home ('-' none, else '0' + the index of the list). */
 FIRE_FN uint32_t poolMark(void);
@@ -2075,6 +2114,9 @@ FIRE_FN Owned* leafOf(Value v) {
     FIRE_DOM_TOUCH(v.p);
     return (Owned*)v.p;
 }
+#if defined(FIRE_UNOPT_MACROS) && !(defined(FIRE_THREADS) && defined(FIRE_NO_GIL))   /* (not with the flag of the shared domain of the threads) */
+#define leafOf(v) ((Owned*)(v).p)
+#endif
 /* Do two Values of objects, arrays or buffers name the same one? (A `fire handover` gives a value the next generation; the address stays: `==` is true, as in the VM.) */
 /* The address alone is not the identity: a destroyed one's memory (and its slot) can be had by a new one, and a stale reference must not equal it (SPEC 2.3:
  * `==` answers for a dead reference, it compares the object). The handle decides - the same slot and generation; another generation of the same slot only
@@ -2165,9 +2207,15 @@ FIRE_FN Value ArrV(Arr* a) { Value r; r.kind = K_Array; FIRE_PAD0(r) leafSet(&r,
 FIRE_FN Value BufV(Buf* b) { Value r; r.kind = K_Buffer; FIRE_PAD0(r) leafSet(&r, &b->h); return r; }
 
 FIRE_FN bool isRef(Value v) { return ((0x50u >> v.kind) & 1u) != 0; }  /* String, Lambda (counted values) */
+#ifdef FIRE_UNOPT_MACROS
+#define isRef(v) ((((0x50u) >> (v).kind) & 1u) != 0)
+#endif
 FIRE_FN Ref* refOf(Value v) { return (Ref*)v.p; }
 FIRE_FN const Str* strOf(Value v) { return (const Str*)v.p; }
 FIRE_FN Arr* arrOf(Value v) { return (Arr*)leafOf(v); }
+#ifdef FIRE_UNOPT_MACROS
+#define arrOf(v) ((Arr*)leafOf(v))
+#endif
 /* An element of a buffer, read or written in place (the generated code, arrayGet/arraySet, ptrRead/ptrWrite). Plain C - a buffer of the shared domain is
  * shared memory without any guarantee between threads (docs/language/15-threads-and-actors.md "Global buffers: shared memory"). Under ThreadSanitizer
  * without the GIL they are relaxed atomic operations: they compile to the same loads and stores, and they tell the sanitizer that such a race is
@@ -3196,6 +3244,9 @@ typedef struct Obj {
 #endif
 } Obj;
 FIRE_FN Value* objFields(Obj* o) { return (Value*)((char*)o + FIRE_HDR(Obj)); }
+#ifdef FIRE_UNOPT_MACROS
+#define objFields(o) ((Value*)((char*)(o) + FIRE_HDR(Obj)))
+#endif
 /* The packed fields of an object (`defined int n`: a C number, laid out by the generator - CppGenerator.Packed.cs): right behind its Value slots. */
 FIRE_FN char* objRaw(Obj* o) { return (char*)objFields(o) + (size_t)o->nfields * sizeof(Value); }
 #if defined(FIRE_HEAP_STATS) && defined(FIRE_SLOT_HDR)
@@ -3628,6 +3679,9 @@ FIRE_FN bool recordCtorEnd(Value self, uint32_t cls) {
 }
 /* The object of a value the generator proved to be one (an object of a known class). */
 FIRE_FN Obj* objAt(Value v) { return (Obj*)leafOf(v); }
+#ifdef FIRE_UNOPT_MACROS
+#define objAt(v) ((Obj*)leafOf(v))
+#endif
 
 #ifdef FIRE_THREADS
 extern FIRE_RT_DATA bool g_domainOn;   /* a fire thread exists: the objects of the global scope are the shared domain (flag 64) */
@@ -15900,6 +15954,9 @@ FIRE_ALWAYS_INLINE FIRE_FN void retainP(const Value* v) { retainQ(*v); }
 FIRE_ALWAYS_INLINE FIRE_FN void releaseP(const Value* v) { releaseQ(*v); }
 FIRE_FN bool truthyP(const Value* v) { return truthy(*v); }
 FIRE_FN Obj* objAtP(const Value* v) { return objAt(*v); }
+#ifdef FIRE_UNOPT_MACROS
+#define objAtP(pv) objAt(*(pv))
+#endif
 /* (the cheap tests in front of the calls that only matter for a value with a header: an int, a float, a bool, a char or `undefined` is no owner's business - what the
  * generated code does after almost every expression, and on plain numbers nearly always) */
 #define FIRE_OWNKIND(k) ((0xC60u >> (k)) & 1u)   /* K_Class, K_Lambda, K_Array, K_Buffer: what ownedOf can give a header for */
@@ -17007,6 +17064,19 @@ void fire_crash(const char* what) {
 #endif
 
 FIRE_END
+
+/* (without an optimiser, the macros that evaluate their argument twice: the generated code and the bridges give a name, `&name` or `*pointer` here, no call) */
+#ifdef FIRE_UNOPT_MACROS
+#ifndef FIRE_SLOT_DOM
+#ifdef FIRE_UNCHECKED
+#define leafAlive(v) (1)
+#else
+#define leafAlive(v) FIRE_LIKELY(slotGenGet(FIRE_VSLOT(v)) == FIRE_VGEN(v))
+#endif
+#define leafAliveP(pv) leafAlive(*(pv))
+#endif
+#define leave(list) ((void)((FIRE_UNLIKELY((list)->head != NULL) || FIRE_UNLIKELY(g_pool.top > (list)->mark)) ? (leaveSlow(list), 0) : 0))
+#endif
 
 FIRE_CC_RUNTIME_END
 
