@@ -288,7 +288,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Dialog (C#) | spark in fire | Test |
 |---|---|---|
 | Welcome window (new project, open, recent; with *Samples...* link in spark in fire) | erledigt | FrameTests, ServicesTests, F5SamplesTests |
-| Setup wizard (first start, compilers, models) | erledigt: language, compilers, the preparation after *Finish*; the model catalog of the C# wizard (`ModelCatalog`: read from the source of `ai.models`, size, license, memory, what fits the machine - `MachineInfo`, a model too big cannot be chosen) and `ModelDownload` (a step of the preparation: progress, Cancel, Retry from the `.part`, attempts, SHA-256) plus the native build of the assistant as a step (fire only: C# built it at the assistant's start) | FirstStartModelTests, PrepareTests, ServicesTests; services: ModelCatalogTests |
+| Setup wizard (first start, compilers, models) | erledigt: language, compilers, the preparation after *Finish*; the model catalog of the C# wizard (`ModelCatalog`: read from the source of `ai.models`, size, license, memory, what fits the machine - `MachineInfo`, a model too big cannot be chosen) and `ModelDownload` (a step of the preparation: progress, Cancel, Retry from the `.part`, attempts, SHA-256) plus the native build of the assistant as a step (fire only: C# built it at the assistant's start) | FirstStartModelTests, PrepareTests, TargetSetupTests, ServicesTests; services: ModelCatalogTests |
 | Splash window | erledigt | FrameTests |
 | Options (General, Editors, extension pages, file types, language) | erledigt | F1Tests, F3Tests, FrameTests |
 | Project properties and the native build options (compiler, targets, defines) | erledigt | F2Tests, SplitTests |

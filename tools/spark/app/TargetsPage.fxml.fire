@@ -1,0 +1,64 @@
+#import "spark.api"
+#import "i18n"
+
+namespace SparkApp {
+    // The page "Additional targets" (TargetsPage.fxml) of the setup wizard: a card per target, the sum of what the choice downloads and the hint where to do it
+    // later. The page only holds the choice; FirstStartDialog turns it into steps (TargetSetup.Step).
+    [Markup]
+    class TargetsPage : TargetsPageBase {
+        public List<TargetKind> Kinds
+        public List<TargetCard> Cards
+
+        // Fills the cards: what is there on this machine, what was chosen before (`chosen`: the ids), where each would go.
+        public undefined Fill(Workbench bench, List<TargetKind> kinds, List<string> chosen) {
+            var dark = bench.UIRoot.Dark
+            this.Kinds = take kinds
+            this.Cards = new List<TargetCard>()
+            this.Cards.Add(this.oldCard)
+            this.Cards.Add(this.esp32Card)
+            this.Cards.Add(this.esp8266Card)
+            this.intro.Color = TargetCard.Dim(dark)
+            this.total.Color = TargetCard.Dim(dark)
+            this.where.Color = TargetCard.Dim(dark)
+            for (var i = 0; i < kinds.Count; i = i + 1) {
+                var k = kinds[i]
+                var place = ""
+                if (!k.Installed && k.CanInstall) {
+                    var p = TargetSetup.PlaceOf(bench, k.Id)
+                    place = p.Fallback ? p.Note : I18n.Format("spark", "targets.goesTo", "folder", TargetSetup.TargetFolder(k.Id, p.Folder))
+                }
+                var card = this.Cards[i]
+                card.Fill(k, dark, chosen.Contains(k.Id), place)
+                card.OnPick = func () on this => { this.Sum() }
+            }
+            this.Sum()
+        }
+
+        // The ids of the ticked targets that are still to be installed (in the order of the page).
+        public List<string> Wanted() {
+            var r = new List<string>()
+            foreach (c in this.Cards) { if (c.Wanted) { r.Add(c.Kind.Id) } }
+            return r
+        }
+
+        // The ids ticked, installed ones too (what the settings keep).
+        public List<string> Ticked() {
+            var r = new List<string>()
+            foreach (c in this.Cards) { if (c.Box.IsChecked && c.Kind.CanInstall) { r.Add(c.Kind.Id) } }
+            return r
+        }
+
+        public defined int TotalMb() {
+            defined int mb = 0
+            foreach (c in this.Cards) { if (c.Wanted) { mb = mb + c.Kind.SizeMb } }
+            return mb
+        }
+
+        public undefined Sum() {
+            var mb = this.TotalMb()
+            this.total.Text = mb == 0 ? I18n.Text("spark", "targets.nothing") : I18n.Format("spark", "targets.total", "size", TargetSetup.SizeText(mb))
+            this.where.Text = I18n.Text("spark", "targets.later")
+            this.Invalidate()
+        }
+    }
+}

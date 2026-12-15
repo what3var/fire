@@ -300,7 +300,9 @@
     "git.identity": "_Tożsamość commitów...",
     "git.identity.tip": "Ustawia imię i adres e-mail, które git zapisuje w commitach (user.name i user.email), dla tego repozytorium lub dla wszystkich. Okno otwiera się też samo, gdy commit się nie uda, bo git nie wie, kim jesteś.",
     "git.marks": "_Stany plików w eksploratorze",
-    "git.marks.tip": "Pokazuje kolorową literę przy każdym zmienionym pliku (M zmieniony, A dodany, D usunięty, R zmieniona nazwa, ? nowy, ! konflikt) i * przy folderach, które takie pliki zawierają. Jedno git status obsługuje wszystkie; wyłączone, gdy folder nie jest repozytorium."
+    "git.marks.tip": "Pokazuje kolorową literę przy każdym zmienionym pliku (M zmieniony, A dodany, D usunięty, R zmieniona nazwa, ? nowy, ! konflikt) i * przy folderach, które takie pliki zawierają. Jedno git status obsługuje wszystkie; wyłączone, gdy folder nie jest repozytorium.",
+    "tools.targets": "Zainstaluj dodatkowe _cele...",
+    "tools.targets.tip": "Otwiera stronę Dodatkowe cele kreatora konfiguracji: stare systemy (DOS, Windows 3.1/9x, BIOS z Open Watcom), ESP32 i ESP8266 - pobierane i instalowane obok forge."
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -678,7 +680,8 @@
       "summary": "Podsumowanie",
       "language": "Wybór języka",
       "look": "Wygląd",
-      "filetypes": "Typy plików"
+      "filetypes": "Typy plików",
+      "targets": "Dodatkowe cele"
     },
     "back": "Wstecz",
     "next": "Dalej",
@@ -708,7 +711,7 @@
       "none.tip": "Teraz nic nie jest pobierane: asystent zaproponuje model, gdy zostanie zaczepiony (Ctrl+^).",
       "hintCatalog": "Zakończ pobiera wybrany model (sprawdzany przez SHA-256; przerwane pobieranie jest kontynuowane od miejsca przerwania) i kompiluje asystenta dla tego komputera. Wybór jest zapisany w assistant.json; Pomoc > Kreator konfiguracji pokazuje tę stronę ponownie."
     },
-    "standard": "Przygotuj spark teraz dla tego komputera: pakiety standardowe, ich natywne biblioteki i rozszerzenia do zbudowania (zalecane; inaczej stanie się to przy pierwszej potrzebie)",
+    "standard": "Przygotuj spark teraz dla tego komputera (zalecane)",
     "summary": {
       "noCompiler": "brak",
       "prepare": "Zakończ wykona następnie: {steps}",
@@ -721,13 +724,18 @@
       "stronger": "LFM3 1.7B",
       "fileTypesOn": "Typy plików otwierane w spark: {types}",
       "fileTypesOff": "Typy plików: bez zmian",
-      "noModel": "na razie bez modelu"
+      "noModel": "na razie bez modelu",
+      "targets": "Dodatkowe cele: {targets} ({size})",
+      "targetsNone": "Dodatkowe cele: na razie żadne"
     },
     "filetypes": {
       "intro": "spark może otwierać pliki fire podwójnym kliknięciem i pokazywać ich ikony w Eksploratorze: skrypty (.fire, .script), interfejsy (.fxml), rozwiązania i projekty, układy, płótna, modele blokowe i siatkowe; dla Markdown (.md) spark pojawia się tylko w „Otwórz za pomocą”. Typ, który otwiera już inny program, zostaje przy nim. Wpis dotyczy tylko Ciebie (bez uprawnień administratora) i można go cofnąć w Narzędzia > Opcje.",
       "introLinux": "spark może otwierać pliki fire podwójnym kliknięciem i pokazywać ich ikony w menedżerze plików: skrypty (.fire, .script), interfejsy (.fxml), rozwiązania i projekty, układy, płótna, modele blokowe i siatkowe; dla Markdown (.md) spark pojawia się tylko w „Otwórz za pomocą”. Typ, który otwiera już inny program, zostaje przy nim. Wpis pulpitu, ikony i typy plików są instalowane tylko dla Ciebie (w ~/.local/share, bez uprawnień administratora) i można je usunąć w Narzędzia > Opcje.",
       "on": "Zaznacz typy, które ma otwierać spark:"
-    }
+    },
+    "lookIntro": "Ciemny lub jasny: „System” podąża za ustawieniem pulpitu.",
+    "summaryIntro": "Tak działa Zakończ - wcześniej nic się nie dzieje.",
+    "standardHint": "Pakiety standardowe, ich natywne biblioteki i rozszerzenia do zbudowania. Inaczej stanie się to przy pierwszej potrzebie."
   },
   "run": {
     "busy": "Program, kompilacja lub testy nadal działają.",
@@ -1216,7 +1224,8 @@
       "headers": "Prekompilowane nagłówki środowiska uruchomieniowego dla kompilacji natywnych",
       "plugin": "Zbuduj rozszerzenie {name}",
       "model": "Pobierz model {name} ({size})",
-      "assistant": "Skompiluj asystenta dla tego komputera"
+      "assistant": "Skompiluj asystenta dla tego komputera",
+      "target": "Zainstaluj {name} ({size})"
     },
     "noExtension": "Rozszerzenia {name} nie ma (lub jest wyłączone).",
     "upToDate": "Już zbudowane.",
@@ -1239,7 +1248,8 @@
       "cancelled": "Przygotowanie anulowano - reszta nastąpi przy pierwszej potrzebie.",
       "done": "spark jest gotowy.",
       "doneWithErrors": "Gotowe - {n} krok(i) nie powiodło się; zostaną powtórzone przy pierwszej potrzebie.",
-      "waiting": "Rozpoczynanie ..."
+      "waiting": "Rozpoczynanie ...",
+      "parallel": "Gotowe kroki: {n} z {count}"
     },
     "cancel": "Anuluj",
     "continue": "Dalej",
@@ -1248,7 +1258,9 @@
     "assistantFailed": "forge nie mógł skompilować asystenta: {reason} - Kontynuuj mimo to: działa w maszynie wirtualnej (wolniej).",
     "resumed": "Ponownie od anulowanego kroku.",
     "close.title": "Przerwać przygotowanie?",
-    "close.text": "{step} wciąż trwa. Przerwać i zamknąć? Pobieranie będzie następnym razem kontynuowane od miejsca przerwania (Pomoc > Kreator konfiguracji lub gdy asystent zapyta)."
+    "close.text": "{step} wciąż trwa. Przerwać i zamknąć? Pobieranie będzie następnym razem kontynuowane od miejsca przerwania (Pomoc > Kreator konfiguracji lub gdy asystent zapyta).",
+    "cancelStep": "Anuluj ten krok",
+    "stepCancelled": "Anulowano: {step}."
   },
   "setup": {
     "running": "forge {what} ...",
@@ -1900,5 +1912,39 @@
     "modelWhen.session": "Od następnej sesji",
     "modelWhen.session.tip": "Asystent zachowuje swój model, dopóki nie zacznie innej sesji (Nowa sesja, inna z jego listy) lub nie uruchomi się ponownie.",
     "modelWhen.cancel.tip": "Zachowuje model, który ma asystent."
+  },
+  "targets": {
+    "intro": "Oprócz programów dla Windows i Linuksa fire buduje dla starszych systemów i płytek ESP. Zaznacz, czego chcesz: pobieranie odbywa się równolegle z pakietami standardowymi.",
+    "old": {
+      "name": "Stare systemy: DOS, Windows 3.1, Windows 9x, BIOS",
+      "detail": "Kompilator Open Watcom dla 16- i 32-bitowych programów tych systemów, przenośny; forge znajduje go w folderze Toolchains.",
+      "short": "Open Watcom (DOS, Windows 3.1/9x, BIOS)"
+    },
+    "esp32": {
+      "name": "Płytki ESP32",
+      "detail": "ESP-IDF z narzędziami (kompilatory, CMake, Ninja, OpenOCD, środowisko Pythona) dla ESP32, ESP32-S3 i ESP32-C3, instalowany instalatorem Espressif.",
+      "short": "ESP-IDF (ESP32)"
+    },
+    "esp8266": {
+      "name": "Płytki ESP8266",
+      "detail": "ESP8266_RTOS_SDK v3.4 z narzędziami i środowiskiem Pythona (na tym komputerze muszą być git i Python 3).",
+      "short": "ESP8266_RTOS_SDK (ESP8266)"
+    },
+    "unavailable": {
+      "old": "Niedostępne na tym komputerze: Open Watcom działa w 64-bitowym Windows i Linuksie.",
+      "esp": "Niedostępne w tym systemie."
+    },
+    "installed": "Zainstalowano: {folder}",
+    "goesTo": "Trafi do {folder}",
+    "fallback": "Nie można zapisywać w {wanted} - instalacja dla tego użytkownika: {folder}",
+    "noFolder": "Folder obok forge",
+    "installedForUser": "Brak prawa zapisu, zainstalowano dla tego użytkownika: {folder}",
+    "notFound": "Instalacja się zakończyła, ale spark nie znajduje jej w {folder}.",
+    "sizeMb": "około {size} MB",
+    "sizeGb": "około {size} GB",
+    "total": "Do pobrania: {size}",
+    "nothing": "Nic nie zaznaczono - nic do pobrania.",
+    "later": "Nie teraz? Narzędzia > Zainstaluj dodatkowe cele... w każdej chwili pokaże tę stronę ponownie.",
+    "point": ","
   }
 }

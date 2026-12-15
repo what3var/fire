@@ -300,7 +300,9 @@
     "git.identity": "_Identität für Commits...",
     "git.identity.tip": "Setzt Name und E-Mail-Adresse, die Git in deine Commits schreibt (user.name und user.email), für dieses Repository oder für alle. Der Dialog öffnet sich auch von selbst, wenn ein Commit scheitert, weil Git nicht weiß, wer du bist.",
     "git.marks": "_Dateizustände im Explorer",
-    "git.marks.tip": "Zeigt neben jeder geänderten Datei einen farbigen Buchstaben (M geändert, A neu im Index, D gelöscht, R umbenannt, ? neu, ! Konflikt) und ein * an Ordnern, die solche Dateien enthalten. Ein einziges git status bedient alle; aus, wenn der Ordner kein Repository ist."
+    "git.marks.tip": "Zeigt neben jeder geänderten Datei einen farbigen Buchstaben (M geändert, A neu im Index, D gelöscht, R umbenannt, ? neu, ! Konflikt) und ein * an Ordnern, die solche Dateien enthalten. Ein einziges git status bedient alle; aus, wenn der Ordner kein Repository ist.",
+    "tools.targets": "Zusätzliche _Targets installieren...",
+    "tools.targets.tip": "Öffnet die Seite Zusätzliche Targets des Einrichtungsassistenten: alte Systeme (DOS, Windows 3.1/9x, BIOS mit Open Watcom), ESP32 und ESP8266 - geladen und neben forge installiert."
   },
   "hamburger": {
     "tip": "Menü (Alt+M)",
@@ -678,7 +680,8 @@
       "summary": "Zusammenfassung",
       "language": "Sprachauswahl",
       "look": "Aussehen",
-      "filetypes": "Dateitypen"
+      "filetypes": "Dateitypen",
+      "targets": "Zusätzliche Targets"
     },
     "back": "Zurück",
     "next": "Weiter",
@@ -708,7 +711,7 @@
       "none.tip": "Jetzt wird nichts geladen: der Assistent bietet ein Modell an, wenn er angestupst wird (Strg+^).",
       "hintCatalog": "Fertigstellen lädt das gewählte Modell (geprüft mit seiner SHA-256; ein abgebrochener Download geht dort weiter, wo er stand) und übersetzt den Assistenten für diesen Rechner. Die Wahl steht in assistant.json; Hilfe > Einrichtungsassistent zeigt diese Seite wieder."
     },
-    "standard": "spark jetzt für diesen Rechner vorbereiten: die Standardpakete, ihre nativen Bibliotheken und die zu bauenden Erweiterungen (empfohlen; sonst geschieht es, wenn sie zuerst gebraucht werden)",
+    "standard": "spark jetzt für diesen Rechner vorbereiten (empfohlen)",
     "summary": {
       "noCompiler": "keiner",
       "prepare": "Fertigstellen erledigt dann: {steps}",
@@ -721,13 +724,18 @@
       "stronger": "LFM3 1.7B",
       "fileTypesOn": "Mit spark geöffnete Dateitypen: {types}",
       "fileTypesOff": "Dateitypen: bleiben, wie sie sind",
-      "noModel": "jetzt kein Modell"
+      "noModel": "jetzt kein Modell",
+      "targets": "Zusätzliche Targets: {targets} ({size})",
+      "targetsNone": "Zusätzliche Targets: jetzt keine"
     },
     "filetypes": {
       "intro": "spark kann die Dateien von fire per Doppelklick öffnen und ihre Symbole im Explorer zeigen: Skripte (.fire, .script), Oberflächen (.fxml), Projektmappen und Projekte, Schaltungen, Canvas, Block- und Mesh-Modelle; bei Markdown (.md) erscheint spark nur unter \"Öffnen mit\". Ein Typ, den schon ein anderes Programm öffnet, bleibt bei ihm. Das wird nur für Sie eingetragen (ohne Administratorrechte) und lässt sich unter Extras > Optionen rückgängig machen.",
       "introLinux": "spark kann die Dateien von fire per Doppelklick öffnen und ihre Symbole im Dateimanager zeigen: Skripte (.fire, .script), Oberflächen (.fxml), Projektmappen und Projekte, Schaltungen, Canvas, Block- und Mesh-Modelle; bei Markdown (.md) erscheint spark nur unter \"Öffnen mit\". Ein Typ, den schon ein anderes Programm öffnet, bleibt bei ihm. Desktop-Eintrag, Symbole und Dateitypen werden nur für Sie eingerichtet (in ~/.local/share, ohne Administratorrechte) und lassen sich unter Extras > Optionen wieder entfernen.",
       "on": "Die Typen anhaken, die spark öffnen soll:"
-    }
+    },
+    "lookIntro": "Dunkel oder hell: \"System\" folgt der Einstellung deines Desktops.",
+    "summaryIntro": "Das macht „Fertigstellen“ - vorher passiert nichts.",
+    "standardHint": "Die Standardpakete, ihre nativen Bibliotheken und die zu bauenden Erweiterungen. Sonst geschieht es, wenn sie zuerst gebraucht werden."
   },
   "run": {
     "busy": "Ein Programm, ein Build oder ein Testlauf läuft noch.",
@@ -1216,7 +1224,8 @@
       "headers": "Vorkompilierte Köpfe der Laufzeit für native Builds",
       "plugin": "Die Erweiterung {name} bauen",
       "model": "Das Modell {name} laden ({size})",
-      "assistant": "Den Assistenten für diesen Rechner übersetzen"
+      "assistant": "Den Assistenten für diesen Rechner übersetzen",
+      "target": "{name} installieren ({size})"
     },
     "noExtension": "Die Erweiterung {name} ist nicht da (oder ausgeschaltet).",
     "upToDate": "Schon gebaut.",
@@ -1239,7 +1248,8 @@
       "cancelled": "Die Vorbereitung wurde abgebrochen - der Rest geschieht, wenn er zuerst gebraucht wird.",
       "done": "spark ist bereit.",
       "doneWithErrors": "Fertig - {n} Schritt(e) schlugen fehl; das geschieht erneut, wenn es zuerst gebraucht wird.",
-      "waiting": "Beginnt ..."
+      "waiting": "Beginnt ...",
+      "parallel": "{n} von {count} Schritten erledigt"
     },
     "cancel": "Abbrechen",
     "continue": "Weiter",
@@ -1248,7 +1258,9 @@
     "assistantFailed": "forge konnte den Assistenten nicht übersetzen: {reason} - Trotzdem fortfahren: er läuft in der virtuellen Maschine (langsamer).",
     "resumed": "Erneut ab dem abgebrochenen Schritt.",
     "close.title": "Die Vorbereitung abbrechen?",
-    "close.text": "{step} läuft noch. Abbrechen und schließen? Ein Download geht beim nächsten Mal dort weiter, wo er stand (Hilfe > Einrichtungsassistent, oder wenn der Assistent fragt)."
+    "close.text": "{step} läuft noch. Abbrechen und schließen? Ein Download geht beim nächsten Mal dort weiter, wo er stand (Hilfe > Einrichtungsassistent, oder wenn der Assistent fragt).",
+    "cancelStep": "Diesen Schritt abbrechen",
+    "stepCancelled": "{step} wurde abgebrochen."
   },
   "setup": {
     "running": "forge {what} ...",
@@ -1900,5 +1912,39 @@
     "modelWhen.session": "Mit der nächsten Sitzung",
     "modelWhen.session.tip": "Der Assistent behält sein Modell, bis er eine andere Sitzung beginnt (Neue Sitzung, eine andere aus seiner Liste) oder neu startet.",
     "modelWhen.cancel.tip": "Behält das Modell, das der Assistent hat."
+  },
+  "targets": {
+    "intro": "Neben Programmen für Windows und Linux baut fire auch für ältere Systeme und für ESP-Boards. Hake an, was du möchtest: Die Downloads laufen parallel zu den Standardpaketen.",
+    "old": {
+      "name": "Alte Systeme: DOS, Windows 3.1, Windows 9x, BIOS",
+      "detail": "Der Open-Watcom-Compiler für 16- und 32-Bit-Programme dieser Systeme, portabel; forge findet ihn im Ordner Toolchains.",
+      "short": "Open Watcom (DOS, Windows 3.1/9x, BIOS)"
+    },
+    "esp32": {
+      "name": "ESP32-Boards",
+      "detail": "ESP-IDF mit seinen Werkzeugen (Compiler, CMake, Ninja, OpenOCD, Python-Umgebung) für ESP32, ESP32-S3 und ESP32-C3, installiert mit dem Installer von Espressif.",
+      "short": "ESP-IDF (ESP32)"
+    },
+    "esp8266": {
+      "name": "ESP8266-Boards",
+      "detail": "ESP8266_RTOS_SDK v3.4 mit Werkzeugen und Python-Umgebung (git und Python 3 müssen auf diesem Rechner vorhanden sein).",
+      "short": "ESP8266_RTOS_SDK (ESP8266)"
+    },
+    "unavailable": {
+      "old": "Auf diesem Rechner nicht verfügbar: Open Watcom läuft auf 64-Bit-Windows und Linux.",
+      "esp": "Auf diesem System nicht verfügbar."
+    },
+    "installed": "Installiert: {folder}",
+    "goesTo": "Kommt nach {folder}",
+    "fallback": "{wanted} ist nicht beschreibbar - installiert wird für diesen Benutzer: {folder}",
+    "noFolder": "Der Ordner neben forge",
+    "installedForUser": "Nicht beschreibbar, für diesen Benutzer installiert: {folder}",
+    "notFound": "Die Installation ist beendet, spark findet sie aber nicht in {folder}.",
+    "sizeMb": "etwa {size} MB",
+    "sizeGb": "etwa {size} GB",
+    "total": "Zu laden: {size}",
+    "nothing": "Nichts ausgewählt - nichts zu laden.",
+    "later": "Jetzt nicht? Extras > Zusätzliche Targets installieren... zeigt diese Seite jederzeit wieder.",
+    "point": ","
   }
 }

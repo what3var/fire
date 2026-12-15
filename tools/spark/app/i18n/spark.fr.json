@@ -300,7 +300,9 @@
     "git.identity": "_Identité des commits...",
     "git.identity.tip": "Définit le nom et l'adresse e-mail que git inscrit dans vos commits (user.name et user.email), pour ce dépôt ou pour tous. La fenêtre s'ouvre aussi toute seule quand un commit échoue parce que git ne sait pas qui vous êtes.",
     "git.marks": "_États des fichiers dans l'explorateur",
-    "git.marks.tip": "Affiche une lettre colorée à côté de chaque fichier modifié (M modifié, A ajouté, D supprimé, R renommé, ? nouveau, ! conflit) et un * sur les dossiers qui en contiennent. Un seul git status sert pour tous ; inactif si le dossier n'est pas un dépôt."
+    "git.marks.tip": "Affiche une lettre colorée à côté de chaque fichier modifié (M modifié, A ajouté, D supprimé, R renommé, ? nouveau, ! conflit) et un * sur les dossiers qui en contiennent. Un seul git status sert pour tous ; inactif si le dossier n'est pas un dépôt.",
+    "tools.targets": "Installer des cibles s_upplémentaires...",
+    "tools.targets.tip": "Ouvre la page Cibles supplémentaires de l'assistant de configuration : anciens systèmes (DOS, Windows 3.1/9x, BIOS avec Open Watcom), ESP32 et ESP8266, téléchargés et installés à côté de forge."
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -825,7 +827,8 @@
       "summary": "Résumé",
       "language": "Choix de la langue",
       "look": "Apparence",
-      "filetypes": "Types de fichiers"
+      "filetypes": "Types de fichiers",
+      "targets": "Cibles supplémentaires"
     },
     "back": "Précédent",
     "next": "Suivant",
@@ -855,7 +858,7 @@
       "none.tip": "Rien n'est téléchargé maintenant : l'assistant propose un modèle quand on le sollicite (Ctrl+^).",
       "hintCatalog": "Terminer télécharge le modèle choisi (vérifié par son SHA-256 ; un téléchargement interrompu reprend là où il s'est arrêté) et compile l'assistant pour cette machine. Le choix est gardé dans assistant.json ; Aide > Assistant de configuration rouvre cette page."
     },
-    "standard": "Préparer spark pour cette machine maintenant : les paquets standard, leurs bibliothèques natives et les extensions à construire (recommandé ; sinon cela se fait au premier besoin)",
+    "standard": "Préparer spark pour cette machine maintenant (recommandé)",
     "summary": {
       "noCompiler": "aucun",
       "prepare": "Terminer fera ensuite : {steps}",
@@ -868,13 +871,18 @@
       "stronger": "LFM3 1.7B",
       "fileTypesOn": "Types de fichiers ouverts avec spark : {types}",
       "fileTypesOff": "Types de fichiers : laissés tels quels",
-      "noModel": "pas de modèle maintenant"
+      "noModel": "pas de modèle maintenant",
+      "targets": "Cibles supplémentaires : {targets} ({size})",
+      "targetsNone": "Cibles supplémentaires : aucune pour l'instant"
     },
     "filetypes": {
       "intro": "spark peut ouvrir les fichiers de fire d'un double clic et montrer leurs icônes dans l'Explorateur : scripts (.fire, .script), interfaces (.fxml), solutions et projets, circuits, canevas, modèles de blocs et de maillage ; pour Markdown (.md), spark apparaît seulement dans « Ouvrir avec ». Un type qu'un autre programme ouvre déjà le reste. C'est inscrit pour vous seul (sans droits d'administrateur) et peut être annulé dans Outils > Options.",
       "introLinux": "spark peut ouvrir les fichiers de fire d'un double clic et montrer leurs icônes dans le gestionnaire de fichiers : scripts (.fire, .script), interfaces (.fxml), solutions et projets, circuits, canevas, modèles de blocs et de maillage ; pour Markdown (.md), spark apparaît seulement dans « Ouvrir avec ». Un type qu'un autre programme ouvre déjà le reste. L'entrée de bureau, les icônes et les types de fichiers sont installés pour vous seul (dans ~/.local/share, sans droits d'administrateur) et peuvent être retirés dans Outils > Options.",
       "on": "Cochez les types que spark doit ouvrir :"
-    }
+    },
+    "lookIntro": "Sombre ou clair : « Système » suit le réglage de votre bureau.",
+    "summaryIntro": "Voici ce que fait Terminer - rien ne se passe avant.",
+    "standardHint": "Les paquets standard, leurs bibliothèques natives et les extensions à construire. Sinon cela se fait au premier besoin."
   },
   "run": {
     "busy": "Un programme, une génération ou des tests sont encore en cours.",
@@ -1216,7 +1224,8 @@
       "headers": "En-têtes précompilés du runtime pour les compilations natives",
       "plugin": "Construire l'extension {name}",
       "model": "Télécharger le modèle {name} ({size})",
-      "assistant": "Compiler l'assistant pour cette machine"
+      "assistant": "Compiler l'assistant pour cette machine",
+      "target": "Installer {name} ({size})"
     },
     "noExtension": "L'extension {name} n'est pas là (ou est désactivée).",
     "upToDate": "Déjà construite.",
@@ -1239,7 +1248,8 @@
       "cancelled": "La préparation a été annulée - le reste se fera au premier besoin.",
       "done": "spark est prêt.",
       "doneWithErrors": "Terminé - {n} étape(s) ont échoué ; cela se refera au premier besoin.",
-      "waiting": "Démarrage ..."
+      "waiting": "Démarrage ...",
+      "parallel": "{n} étapes sur {count} terminées"
     },
     "cancel": "Annuler",
     "continue": "Continuer",
@@ -1248,7 +1258,9 @@
     "assistantFailed": "forge n'a pas pu compiler l'assistant : {reason} - Continuer quand même : il tourne dans la machine virtuelle (plus lent).",
     "resumed": "Reprise à partir de l'étape annulée.",
     "close.title": "Arrêter la préparation ?",
-    "close.text": "{step} est encore en cours. L'arrêter et fermer ? Un téléchargement reprend la prochaine fois là où il s'est arrêté (Aide > Assistant de configuration, ou quand l'assistant le demande)."
+    "close.text": "{step} est encore en cours. L'arrêter et fermer ? Un téléchargement reprend la prochaine fois là où il s'est arrêté (Aide > Assistant de configuration, ou quand l'assistant le demande).",
+    "cancelStep": "Annuler cette étape",
+    "stepCancelled": "{step} a été annulé."
   },
   "setup": {
     "running": "forge {what} ...",
@@ -1900,5 +1912,39 @@
     "modelWhen.session": "À la prochaine session",
     "modelWhen.session.tip": "L'assistant garde son modèle jusqu'à ce qu'il commence une autre session (Nouvelle session, une autre de sa liste) ou redémarre.",
     "modelWhen.cancel.tip": "Garde le modèle qu'a l'assistant."
+  },
+  "targets": {
+    "intro": "En plus des programmes pour Windows et Linux, fire compile pour d'anciens systèmes et pour les cartes ESP. Cochez ce que vous voulez : les téléchargements se font en parallèle des paquets standard.",
+    "old": {
+      "name": "Anciens systèmes : DOS, Windows 3.1, Windows 9x, BIOS",
+      "detail": "Le compilateur Open Watcom pour les programmes 16 et 32 bits de ces systèmes, portable ; forge le trouve dans le dossier Toolchains.",
+      "short": "Open Watcom (DOS, Windows 3.1/9x, BIOS)"
+    },
+    "esp32": {
+      "name": "Cartes ESP32",
+      "detail": "ESP-IDF avec ses outils (compilateurs, CMake, Ninja, OpenOCD, environnement Python) pour ESP32, ESP32-S3 et ESP32-C3, installé avec l'installateur d'Espressif.",
+      "short": "ESP-IDF (ESP32)"
+    },
+    "esp8266": {
+      "name": "Cartes ESP8266",
+      "detail": "ESP8266_RTOS_SDK v3.4 avec ses outils et son environnement Python (git et Python 3 doivent être présents sur cet ordinateur).",
+      "short": "ESP8266_RTOS_SDK (ESP8266)"
+    },
+    "unavailable": {
+      "old": "Indisponible sur cet ordinateur : Open Watcom fonctionne sous Windows et Linux 64 bits.",
+      "esp": "Indisponible sur ce système."
+    },
+    "installed": "Installé : {folder}",
+    "goesTo": "Va dans {folder}",
+    "fallback": "{wanted} n'est pas accessible en écriture - installation pour cet utilisateur : {folder}",
+    "noFolder": "Le dossier à côté de forge",
+    "installedForUser": "Non accessible en écriture, installé pour cet utilisateur : {folder}",
+    "notFound": "L'installation est terminée, mais spark ne le trouve pas dans {folder}.",
+    "sizeMb": "environ {size} Mo",
+    "sizeGb": "environ {size} Go",
+    "total": "À télécharger : {size}",
+    "nothing": "Rien de sélectionné : rien à télécharger.",
+    "later": "Pas maintenant ? Outils > Installer des cibles supplémentaires... affiche de nouveau cette page à tout moment.",
+    "point": ","
   }
 }

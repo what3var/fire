@@ -336,8 +336,8 @@ class ServicesTests {
         // git: found, or the plan to install it (only planned here - Install would ask the system for the rights)
         Testing.Assert.IsTrue(d.GitState.Text != "")
         if (d.InstallPlan != undefined) { Testing.Assert.IsTrue(Fixture.Has(d.GitState.Text, "git")) }
-        // the pages: one is seen at a time; Next and Back turn them (the dialog stays), Enter is Next up to the summary (on Windows a page more: the file types)
-        var count = SparkApp.FileTypes.Available ? 7 : 6
+        // the pages: one is seen at a time; Next and Back turn them (the dialog stays), Enter is Next up to the summary (on Windows and Linux a page more: the file types)
+        var count = SparkApp.FileTypes.Available ? 8 : 7
         Testing.Assert.AreEqual(count, d.Pages.Count)
         Testing.Assert.AreEqual(SparkApp.FileTypes.Available, d.FileTypeChoice != undefined)
         Testing.Assert.AreEqual("Language selection", d.Step.Text)
@@ -362,10 +362,19 @@ class ServicesTests {
         d.Press(d.DefaultResult)
         Testing.Assert.AreEqual("4/" + count, d.Counter.Text)
         Testing.Assert.AreEqual("toolchains", d.PageNames[d.PageIndex])
-        // the toolchains: the same panel as Tools > Toolchains (Automatic, TinyCC, GCC, Clang - MSVC only on Windows), Automatic chosen
-        Testing.Assert.IsTrue(d.Toolchains.Choice.Rows.Count >= 4)
+        // the toolchains: the same panel as Tools > Toolchains (Automatic, TinyCC, GCC, Clang - MSVC only on Windows; Open Watcom is on the page of the additional targets), Automatic chosen
+        Testing.Assert.IsTrue(d.Toolchains.Choice.Rows.Count >= 3)
+        // (Open Watcom is not here: the page of the additional targets installs it)
+        Testing.Assert.IsTrue(d.Toolchains.Choice.Row("watcom") == undefined)
         Testing.Assert.AreEqual("auto", d.Toolchains.Chosen(true))
         Testing.Assert.AreEqual("auto", d.Toolchains.Chosen(false))
+        d.Press("next")
+        // the additional targets (TargetSetupTests has the rest): a card each, nothing ticked, so nothing to install
+        Testing.Assert.AreEqual("5/" + count, d.Counter.Text)
+        Testing.Assert.AreEqual("targets", d.PageNames[d.PageIndex])
+        Testing.Assert.AreEqual("Additional targets", d.Step.Text)
+        Testing.Assert.AreEqual(3, d.Targets.Cards.Count)
+        Testing.Assert.AreEqual(0, d.Targets.Wanted().Count)
         d.Press("next")
         Testing.Assert.AreEqual("assistant", d.PageNames[d.PageIndex])
         Testing.Assert.IsFalse(d.AssistantOn.IsChecked)

@@ -1187,6 +1187,8 @@ namespace SparkApp {
         // the name of the page and "n/count" in the band
         public UI.Label Step
         public UI.Label Counter
+        // the bar of steps in the band: a segment per page (the ones up to the shown page lit)
+        public UI.StackPanel Dots
         public UI.Button Back
         public UI.Button Next
         public UI.Button Finish
@@ -1201,6 +1203,8 @@ namespace SparkApp {
         public PreparePanel Prepare
         // the steps instead of the plan (the tests)
         public List<SetupStep> StepsForTests
+        // steps that come with the plan (the tests: a slow one next to the targets - only steps without hooks: a copy of a step that holds the workbench would copy it)
+        public List<SetupStep> MoreStepsForTests
         bool applied = false
         public TileChoice Culture
         public TileChoice Theme
@@ -1208,6 +1212,9 @@ namespace SparkApp {
         UI.Button install
         public Setup.InstallPlan InstallPlan
         public ToolchainPanel Toolchains
+        // the page of the additional targets (TargetsPage.fxml) and the page the dialog is reduced to ("": the whole wizard)
+        public TargetsPage Targets
+        public string Single = ""
         public UI.CheckBox AssistantOn
         public TileChoice Character
         // the catalog of the models (ai.models; ModelSetup.fire)
@@ -1220,34 +1227,40 @@ namespace SparkApp {
         // the characters of the assistant (Assistant.Settings.Character)
         public static List<string> Characters() { return new List<string>(["sparky", "flint", "wick"]) }
         // the width of the content (the dialog less its margins)
-        static defined int Room = 680
+        static defined int Room = 720
+        // the look the texts are made for (set by the dialog: only one is open at a time)
+        static bool DarkLook = true
 
-        construct(Workbench bench, Setup.FoundTool git) : base(bench, I18n.Text("spark", "first.title"), 720, 652) {
+        construct(Workbench bench, Setup.FoundTool git) : base(bench, I18n.Text("spark", "first.title"), 760, 716) {
             // (a window of its own, with the desktop's frame: DialogHost)
             this.OwnWindow = true
+            FirstStartDialog.DarkLook = bench.UIRoot.Dark
             this.Pages = new List<UI.StackPanel>()
             this.PageNames = new List<string>()
-            // the band and the row of buttons
+            // the band: "Welcome to spark" small with "n/N" at its right, the name of the page big, the bar of steps; and the row of buttons
             var band = new UI.Border(0, 0, -1, -1)
             band.Background = new SolidBrush(UI.Theme.FromRgb(0xB70052))
             band.Thickness = 0
-            band.Padding = new UI.Thickness(20, 14, 20, 12)
-            var head = new UI.DockPanel(0, 0, -1, -1)
-            var title = new UI.Label(I18n.Text("spark", "first.title"))
-            title.FontSize = 26
-            title.Color = new SolidBrush(UI.Theme.FromRgb(0xFFFFFF))
-            title.Dock = UI.Dock.Top
-            title.Margin = new UI.Thickness(0, 0, 0, 6)
-            head.Add(title)
+            band.Padding = new UI.Thickness(20, 14, 20, 16)
+            var head = new UI.StackPanel(0, 0, -1, -1, false, 4, 0)
+            var top = new UI.DockPanel(0, 0, -1, -1)
             this.Counter = new UI.Label("")
             this.Counter.Color = new SolidBrush(UI.Theme.FromRgb(0xF6C4D8))
-            this.Counter.FontSize = 15
+            this.Counter.FontSize = 13
             this.Counter.Dock = UI.Dock.Right
-            head.Add(this.Counter)
+            top.Add(this.Counter)
+            var brand = new UI.Label(I18n.Text("spark", "first.title"))
+            brand.FontSize = 13
+            brand.Color = new SolidBrush(UI.Theme.FromRgb(0xF6C4D8))
+            top.Add(brand)
+            head.Add(top)
             this.Step = new UI.Label("")
             this.Step.Color = new SolidBrush(UI.Theme.FromRgb(0xFFFFFF))
-            this.Step.FontSize = 15
+            this.Step.FontSize = 26
             head.Add(this.Step)
+            this.Dots = new UI.StackPanel(0, 0, -1, 4, true, 4, 0)
+            this.Dots.Margin = new UI.Thickness(0, 6, 0, 0)
+            head.Add(this.Dots)
             band.SetChild(head)
             var foot = new UI.DockPanel(0, 0, -1, -1)
             foot.LastChildFill = false
@@ -1288,13 +1301,14 @@ namespace SparkApp {
             var names = new List<string>([I18n.Text("spark", "settings.system"), "English", "Deutsch", "Français", "Español", "Polski", "Русский"])
             var globes = new List<string>()
             foreach (n in names) { globes.Add("Translate") }
+            p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.intro"), true))
             this.Culture = new TileChoice(this, names, globes, 2, FirstStartDialog.Room, UI.M.Max(0, SettingsDialog.Cultures().IndexOf(bench.Settings.Get("spark", "culture", ""))))
             p.Add(this.Culture)
-            p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.intro"), true))
             // the look
             p = this.Page("look")
             var looks = new List<string>([I18n.Text("spark", "settings.system"), I18n.Text("spark", "settings.dark"), I18n.Text("spark", "settings.light")])
             var lookIcons = new List<string>(["ThemeSystem", "ThemeDark", "ThemeLight"])
+            p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.lookIntro"), true))
             this.Theme = new TileChoice(this, looks, lookIcons, 3, FirstStartDialog.Room, UI.M.Max(0, SettingsDialog.Themes().IndexOf(bench.ThemeChoice)))
             p.Add(this.Theme)
             // git
@@ -1321,23 +1335,28 @@ namespace SparkApp {
             p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.toolchainsIntro"), true))
             this.Toolchains = new ToolchainPanel(bench, true)
             // (the page has a fixed height: the table scrolls where a machine has more rows than fit - MSVC, an own compiler)
-            var scroll = new UI.ScrollViewer(0, 0, -1, 380)
+            var scroll = new UI.ScrollViewer(0, 0, -1, 400)
             scroll.SetContent(this.Toolchains)
             p.Add(scroll)
+            // the additional targets (old PC systems, ESP32, ESP8266): downloaded and installed side by side with the standard packages
+            p = this.Page("targets")
+            this.Targets = new TargetsPage()
+            this.Targets.Fill(bench, TargetSetup.Kinds(bench), TargetSetup.Chosen(bench))
+            p.Add(this.Targets)
             // the assistant
             p = this.Page("assistant")
             p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.assistant.intro"), true))
             this.AssistantOn = new UI.CheckBox(I18n.Text("spark", "first.assistant.on"), 0, 0, bench.Settings.Get("spark", "assistant", false))
             p.Add(this.AssistantOn)
             var chosen = FirstStartDialog.ReadAssistant(bench)
-            p.Add(new UI.Label(I18n.Text("spark", "first.assistant.character")))
+            p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.assistant.character"), false))
             var figures = new List<string>(["Flame", "Stone", "Candle"])
             this.Character = new TileChoice(this, new List<string>(["Sparky", "Flint", "Wick"]), figures, 3, FirstStartDialog.Room, UI.M.Max(0, FirstStartDialog.Characters().IndexOf(chosen[0])))
             p.Add(this.Character)
-            p.Add(new UI.Label(I18n.Text("spark", "first.assistant.model")))
+            p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.assistant.model"), false))
             // the catalog of ai.models with what fits this machine (the page has a fixed height: the list scrolls)
-            this.Model = new ModelChoice(this, bench.Services.ForgePath, chosen[1], FirstStartDialog.Room - 20)
-            var models = new UI.ScrollViewer(0, 0, -1, 214)
+            this.Model = new ModelChoice(this, bench.Services.ForgePath, chosen[1], FirstStartDialog.Room - 24)
+            var models = new UI.ScrollViewer(0, 0, -1, 196)
             models.SetContent(this.Model)
             p.Add(models)
             p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.assistant.hintCatalog"), true))
@@ -1358,16 +1377,50 @@ namespace SparkApp {
             }
             // the summary
             p = this.Page("summary")
+            p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.summaryIntro"), true))
+            var card = new UI.Border(0, 0, -1, -1)
+            card.CornerRadius = 8
+            card.Thickness = 1
+            card.Padding = new UI.Thickness(16, 12, 16, 12)
+            card.Background = new SolidBrush(UI.Theme.FromRgb(FirstStartDialog.DarkLook ? 0x2A2530 : 0xF6F3F8))
+            card.Pen = new Pen(UI.Theme.FromRgb(FirstStartDialog.DarkLook ? 0x40384A : 0xDDD5E2), 1)
             this.Summary = new UI.StackPanel(0, 0, -1, -1, false, 8, 0)
-            p.Add(this.Summary)
+            card.SetChild(this.Summary)
+            p.Add(card)
             this.Standard = new UI.CheckBox(I18n.Text("spark", "first.standard"), 0, 0, true)
             this.Standard.OnChange = func () on this => { this.Summarize() }
-            p.Add(this.Standard)
+            var standardBox = new UI.StackPanel(0, 0, -1, -1, false, 4, 0)
+            standardBox.Add(this.Standard)
+            var standardHint = FirstStartDialog.Text(I18n.Text("spark", "first.standardHint"), true)
+            standardHint.Margin = new UI.Thickness(26, 0, 0, 0)
+            standardBox.Add(standardHint)
+            p.Add(standardBox)
             // the preparation after Finish (not one of the pages: shown instead of them)
             this.Prepare = new PreparePanel(bench)
             this.Prepare.Visible = false
             this.AddElement(this.Prepare)
+            this.BuildDots()
             this.ShowPage(0)
+        }
+
+        // The bar of steps in the band: a segment per page.
+        undefined BuildDots() {
+            defined int n = this.Pages.Count
+            defined int each = (FirstStartDialog.Room - (n - 1) * 4) / n
+            for (var i = 0; i < n; i = i + 1) {
+                var seg = new UI.Border(0, 0, each, 4)
+                seg.CornerRadius = 2
+                seg.Thickness = 0
+                this.Dots.Add(seg)
+            }
+        }
+
+        // The segments up to page `index` are lit, the others dim.
+        undefined LightDots(defined int index) {
+            for (var i = 0; i < this.Dots.Children.Count; i = i + 1) {
+                var seg = this.Dots.Children[i]!UI.Border
+                seg.Background = new SolidBrush(UI.Theme.FromRgb(i <= index ? 0xFFFFFF : 0xD2457F))
+            }
         }
 
         static UI.Button FootButton(UI.Button b) {
@@ -1390,7 +1443,7 @@ namespace SparkApp {
         static UI.Label Text(string text, bool dim) {
             var l = new UI.Label(text)
             l.WordWrap = true
-            if (dim) { l.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8)) }
+            if (dim) { l.Color = new SolidBrush(UI.Theme.FromRgb(FirstStartDialog.DarkLook ? 0xA094A8 : 0x6E6475)) }
             return l
         }
 
@@ -1399,15 +1452,26 @@ namespace SparkApp {
         public undefined ShowPage(defined int i) {
             this.PageIndex = UI.M.Clamp(i, 0, this.Pages.Count - 1)
             for (var k = 0; k < this.Pages.Count; k = k + 1) { this.Pages[k].Visible = k == this.PageIndex }
-            var last = this.PageIndex == this.Pages.Count - 1
-            if (last) { this.Summarize() }
+            var single = this.Single != ""
+            var last = single || this.PageIndex == this.Pages.Count - 1
+            if (last && !single) { this.Summarize() }
             this.Step.Text = I18n.Text("spark", "first.page." + this.PageNames[this.PageIndex])
-            this.Counter.Text = "" + (this.PageIndex + 1) + "/" + this.Pages.Count
-            this.Back.Visible = this.PageIndex > 0
+            this.Counter.Text = single ? "" : "" + (this.PageIndex + 1) + "/" + this.Pages.Count
+            this.Dots.Visible = !single
+            this.LightDots(this.PageIndex)
+            this.Back.Visible = this.PageIndex > 0 && !single
             this.Next.Visible = !last
             this.Finish.Visible = last
             this.DefaultResult = last ? "ok" : "next"
             this.Invalidate()
+        }
+
+        // Reduces the dialog to one page (Tools > Install Additional Targets): no turning, its choice is the whole plan, Finish installs it.
+        public undefined ShowOnly(string name) {
+            this.Single = name
+            this.Standard.IsChecked = false
+            this.AssistantOn.IsChecked = false
+            this.ShowPage(this.PageNames.IndexOf(name))
         }
 
         // The page of the given name (language, look, git, toolchains, assistant, filetypes - Windows only -, summary).
@@ -1446,12 +1510,19 @@ namespace SparkApp {
         public List<SetupStep> Plan() {
             var out = new List<SetupStep>(Owns.Values)
             if (!this.Bench.Services.HasForge) { return out }
-            foreach (id in this.Toolchains.Choice.Downloads()) { out.Add(SetupRun.Download(id)) }
+            if (this.Single == "") {
+                foreach (id in this.Toolchains.Choice.Downloads()) { out.Add(SetupRun.Download(id)) }
+            }
+            if (this.MoreStepsForTests != undefined) { foreach (s in this.MoreStepsForTests) { out.Add(copy s) } }
             if (this.Standard.IsChecked) {
                 out.Add(SetupRun.Standard())
                 out.Add(SetupRun.Libraries())
                 out.Add(SetupRun.Headers())
                 foreach (s in SetupRun.PluginSteps(this.Bench)) { out.Add(s) }
+            }
+            // the additional targets: each one a lane of its own - they are downloaded and installed side by side with the rest
+            foreach (id in this.Targets.Wanted()) {
+                foreach (k in this.Targets.Kinds) { if (k.Id == id) { out.Add(TargetSetup.Step(this.Bench, k)) } }
             }
             // the assistant switched on: the chosen model when it is not there yet, and the assistant built for this machine
             if (this.AssistantOn.IsChecked) {
@@ -1477,6 +1548,7 @@ namespace SparkApp {
             this.Prepare.Visible = true
             this.Step.Text = I18n.Text("spark", "prepare.title")
             this.Counter.Text = ""
+            this.Dots.Visible = false
             this.Skip.Visible = false
             this.Back.Visible = false
             this.Next.Visible = false
@@ -1528,6 +1600,14 @@ namespace SparkApp {
                 this.Summary.Add(FirstStartDialog.Text(I18n.Format("spark", "first.summary.assistantOn", "character", names[UI.M.Max(0, this.Character.SelectedIndex)], "model", m), false))
             } else {
                 this.Summary.Add(FirstStartDialog.Text(I18n.Text("spark", "first.summary.assistantOff"), false))
+            }
+            var wanted = this.Targets.Wanted()
+            if (wanted.Count > 0) {
+                var names = new List<string>()
+                foreach (k in this.Targets.Kinds) { if (wanted.Contains(k.Id)) { names.Add(k.Short) } }
+                this.Summary.Add(FirstStartDialog.Text(I18n.Format("spark", "first.summary.targets", "targets", ", ".Join(names), "size", TargetSetup.SizeText(this.Targets.TotalMb())), false))
+            } else {
+                this.Summary.Add(FirstStartDialog.Text(I18n.Text("spark", "first.summary.targetsNone"), false))
             }
             if (this.FileTypeChoice != undefined) {
                 var chosen = ""
@@ -1594,6 +1674,9 @@ namespace SparkApp {
             var b = this.Bench
             if (result == "ok") {
                 this.applied = true
+                // (the choice of the targets is kept - installed or not: a step that failed is offered again next time)
+                TargetSetup.SaveChosen(b, this.Targets.Ticked())
+                if (this.Single != "") { return }
                 string c = SettingsDialog.Cultures()[UI.M.Max(0, this.Culture.SelectedIndex)]
                 string t = SettingsDialog.Themes()[UI.M.Max(0, this.Theme.SelectedIndex)]
                 // (the compilers only when they were changed: toolchain.json belongs to the machine)
@@ -1649,7 +1732,7 @@ namespace SparkApp {
         public override undefined Closed(string result) {
             this.Apply(result)
             if (this.Run != undefined && this.Run.Running) { this.Run.Cancel() }
-            this.Bench.FirstStartDone()
+            if (this.Single == "") { this.Bench.FirstStartDone() }
         }
     }
 

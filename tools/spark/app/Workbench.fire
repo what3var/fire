@@ -379,6 +379,14 @@ namespace SparkApp {
             this.ShowDialog(d)
         }
 
+        // Tools > Install Additional Targets: the dialog of the first start reduced to the page of the targets (Old systems, ESP32, ESP8266).
+        public undefined ShowTargets() {
+            if (this.firstStart == undefined) { replace this.firstStart = new Spark.Services.FirstStart(this.Settings.Store, "0.1.0") }
+            var d = new FirstStartDialog(this, this.firstStart.Git)
+            d.ShowOnly("targets")
+            this.ShowDialog(d)
+        }
+
         // The assistant ended or was skipped: the stamp is kept (it comes again after the next update).
         public undefined FirstStartDone() {
             if (this.firstStart != undefined) { this.firstStart.Done() }

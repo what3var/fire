@@ -1,0 +1,490 @@
+// The installation of an additional target for spark's first start (TargetSetup.fire, docs/tools/first-steps.md): Open Watcom for the old PC targets, ESP-IDF
+// through Espressif's installer EIM, ESP8266_RTOS_SDK with git and python - as a program of its own that spark runs with `forge run` as a step of its
+// preparation, so the window never waits for the network or the disk. Every download goes into "<file>.part" (a download that was stopped goes on where it
+// stopped: Range, If-Range) with a few attempts when the network goes away. The lines it writes are the progress spark shows ("Downloading... 42% (213 MB
+// of 507 MB, 4.2 MB/s)", "Unpacking... 50% (1980 of 3957 files)"); exit code 0 when the target is there, 1 with the reason in the last line.
+//
+//     forge run target-install.fire -- watcom <url> <folder of the toolchains> <work folder> <note>
+//     forge run target-install.fire -- eim <base> <esp folder> <work folder> <idf version> <chips> <note> [<eim program>]
+//     forge run target-install.fire -- esp8266 <repository> <tag> <folder of the SDK> <note>
+//
+// <note>: a line spark wants said first (the folder that could not be written and the one that is taken instead). The mirror for tests and the like is
+// the <url>/<base> that spark hands over (FIRE_TARGETS_MIRROR); the programs that are looked for come from the environment (FIRE_TARGETS_PYTHON, FIRE_TARGETS_GIT).
+#import "http"
+#import "hash"
+#import "filesystem"
+#import "process"
+#import "json"
+#import "compression"
+
+class Say {
+    public static string Mb(defined int bytes) {
+        if (bytes < 10000000) {
+            defined int tenths = bytes / 100000
+            return (tenths / 10) + "." + (tenths % 10) + " MB"
+        }
+        return (bytes / 1000000) + " MB"
+    }
+
+    public static defined int Now() { return DateTime.UtcNow.Ticks / 10000 }
+
+    public static bool Windows() { return Environment.Platform == "windows" }
+
+    // The folder of the downloads is made; "" when it is there.
+    public static string Folder(string path) {
+        try {
+            if (!IO.Directory.Exists(path)) { IO.Directory.CreateDirectory(path) }
+        } catch (Exception e) { return "The folder '" + path + "' cannot be made: " + e.Message }
+        return ""
+    }
+
+    // A folder with all it holds is removed (a folder that is not there is not an error).
+    public static undefined Remove(string path) {
+        try {
+            if (IO.Directory.Exists(path)) { IO.Directory.Delete(path, true) }
+        } catch (Exception e) { print("Could not remove '" + path + "': " + e.Message) }
+    }
+}
+
+class Fetch {
+    // Downloads `url` into `path` (the .part, the attempts); "" when the file is there in full - `size` (-1: the server's length) is checked -, else why not.
+    public static string Get(string url, string path, defined int size) {
+        if (IO.File.Exists(path) && size >= 0 && IO.File.Size(path) == size) { return "" }
+        if (IO.File.Exists(path)) { IO.File.Delete(path) }
+        var part = path + ".part"
+        if (IO.File.Exists(part) && IO.File.Size(part) > 0) { print("Continuing the download at " + Say.Mb(IO.File.Size(part))) }
+        print("From " + url)
+        var d = new Http.Download(url, path)
+        d.Start()
+        defined int attempts = 0
+        defined int shown = -1
+        defined int since = Say.Now()
+        defined int sinceBytes = d.Received
+        string speed = ""
+        while (true) {
+            if (d.Error != "") {
+                if (attempts >= 3) { return d.Error }
+                attempts++
+                print("The download stopped: " + d.Error + " - again in a moment (attempt " + (attempts + 1) + " of 4; the part stays).")
+                Sleep(1000 * attempts)
+                d.Retry()
+                continue
+            }
+            if (d.Done) { break }
+            d.Step(262144)
+            defined int total = d.Total > 0 ? d.Total : size
+            defined int now = Say.Now()
+            if (now - since >= 1000) {
+                defined int per = (d.Received - sinceBytes) * 1000 / (now - since)
+                speed = per > 0 ? ", " + Say.Mb(per) + "/s" : ""
+                since = now
+                sinceBytes = d.Received
+            }
+            defined int percent = total > 0 ? d.Received * 100 / total : 0
+            if (percent != shown) {
+                shown = percent
+                print("Downloading... " + percent + "% (" + Say.Mb(d.Received) + (total > 0 ? " of " + Say.Mb(total) : "") + speed + ")")
+            }
+        }
+        d.Close()
+        defined int got = IO.File.Exists(path) ? IO.File.Size(path) : 0
+        if (size >= 0 && got != size) {
+            if (IO.File.Exists(path)) { IO.File.Delete(path) }
+            return "The file has " + got + " bytes, not " + size + "; it was removed."
+        }
+        return ""
+    }
+
+    // The text of a page (the release list of EIM); "" and the error in `why` on failure.
+    public static string Text(string url, string path) {
+        var why = Fetch.Get(url, path, -1)
+        if (why != "") { return "" }
+        var text = IO.File.ReadAllText(path)
+        IO.File.Delete(path)
+        return text
+    }
+
+    // The SHA-256 of the file against `sha256` ("": not checked); a wrong file is removed. "" when it is right.
+    public static string Check(string path, string sha256) {
+        if (sha256 == "") { return "" }
+        var hasher = new Hash.Sha256()
+        var input = IO.File.OpenRead(path)
+        defined int total = IO.File.Size(path)
+        defined int done = 0
+        defined int shown = -1
+        byte chunk[] = new byte[1048576]
+        while (true) {
+            defined int n = input.Read(chunk, 0, chunk.length)
+            if (n <= 0) { break }
+            hasher.Update(chunk, 0, n)
+            done = done + n
+            defined int percent = total > 0 ? done * 100 / total : 100
+            if (percent != shown && percent % 10 == 0) {
+                shown = percent
+                print("Checking the SHA-256... " + percent + "%")
+            }
+        }
+        input.Close()
+        string sum = hasher.FinishHex().ToLower()
+        if (sum != sha256.ToLower()) {
+            IO.File.Delete(path)
+            return "The file is not the right one (its SHA-256 is " + sum + "); it was removed."
+        }
+        print("SHA-256 " + sum + " - correct.")
+        return ""
+    }
+}
+
+class Unpack {
+    // Where an entry goes inside `root`; "" for a name that would leave it.
+    static string Target(string root, string name) {
+        var n = name.Replace("\\", "/")
+        if (n.StartsWith("/") || n == ".." || n.StartsWith("../") || n.IndexOf("/../") >= 0 || n.EndsWith("/..") || (n.Length > 1 && n.Substring(1, 1) == ":")) { return "" }
+        return IO.Path.Combine(root, n)
+    }
+
+    // The zip into `folder`, a line for every percent that passed; "" or why not.
+    public static string Extract(string zip, string folder) {
+        Zip.Archive a = undefined
+        try {
+            a = Zip.Archive.Open(zip)
+            var count = a.Entries.Count
+            IO.Directory.CreateDirectory(folder)
+            defined int shown = -1
+            for (var i = 0; i < count; i++) {
+                var e = a.Entries[i]
+                var target = Unpack.Target(folder, e.FullName)
+                if (target == "") { return "The archive holds the name '" + e.FullName + "' that leaves the folder." }
+                e.ExtractToFile(target, true)
+                defined int percent = (i + 1) * 100 / count
+                if (percent != shown && (percent % 2 == 0 || percent == 100)) {
+                    shown = percent
+                    print("Unpacking... " + percent + "% (" + (i + 1) + " of " + count + " files)")
+                }
+            }
+            a.Close()
+        } catch (Exception e) { return "The archive is damaged: " + e.Message }
+        return ""
+    }
+}
+
+class Run {
+    // Runs a program and passes its lines on (they are the progress of the step); the exit code, -1 when it cannot start.
+    public static defined int Program(string file, any args, string folder, Dictionary<string, string> variables) {
+        var options = new ProcessOptions()
+        options.RedirectOutput = true
+        options.MergeError = true
+        options.Owned = true
+        if (folder != undefined && folder != "") { options.WorkingDirectory = folder }
+        if (variables != undefined) { options.Environment = variables }
+        try {
+            var p = Process.Start(file, args, options)
+            p.OnOutput = func (string line) => { print(line) }
+            p.WaitForExit()
+            return p.ExitCode
+        } catch (Exception e) {
+            print("Cannot start " + file + ": " + e.Message)
+            return -1
+        }
+    }
+
+    // The first of the programs that answers `--version` (or `args`) with exit code 0; undefined when none.
+    public static string Find(any names, any args) {
+        foreach (n in names) {
+            string name = n!string
+            if (name == "") { continue }
+            try {
+                var r = Process.Run(name, args, undefined, 15000)
+                if (r.ExitCode == 0) { return name }
+            } catch (Exception e) { }
+        }
+        return undefined
+    }
+}
+
+class Watcom {
+    static bool IsRoot(string dir) {
+        if (!IO.Directory.Exists(IO.Path.Combine(dir, "h"))) { return false }
+        foreach (b in ["binnt64", "binl64", "binnt", "binl"]) { if (IO.Directory.Exists(IO.Path.Combine(dir, b))) { return true } }
+        return false
+    }
+
+    // The folder of the archive with h/ and the compilers (up to two folders down, as forge toolchain-setup looks).
+    static string FindRoot(string dir, defined int depth) {
+        if (Watcom.IsRoot(dir)) { return dir }
+        if (depth >= 3) { return "" }
+        var subs = IO.Directory.GetDirectories(dir)
+        if (subs.Count != 1) {
+            foreach (s in subs) { if (Watcom.IsRoot(s!string)) { return s!string } }
+            return ""
+        }
+        return Watcom.FindRoot(subs[0]!string, depth + 1)
+    }
+
+    public static string Compiler(string root) {
+        foreach (b in Say.Windows() ? ["binnt64", "binnt"] : ["binl64", "binl"]) {
+            var f = IO.Path.Combine(IO.Path.Combine(root, b), Say.Windows() ? "owcc.exe" : "owcc")
+            if (IO.File.Exists(f)) { return f }
+        }
+        return ""
+    }
+
+    // Open Watcom into <toolchains>/watcom - what `forge toolchain-setup watcom` does, with the folder, the mirror and the progress of spark.
+    public static string Install(string url, string toolchains, string work) {
+        var why = Say.Folder(toolchains)
+        if (why == "") { why = Say.Folder(work) }
+        if (why != "") { return why }
+        var zip = IO.Path.Combine(work, "fire-watcom.zip")
+        why = Fetch.Get(url, zip, -1)
+        if (why != "") { return "Installing Open Watcom failed: " + why }
+        // (beside the target: the move is a rename on the same volume)
+        var temp = IO.Path.Combine(toolchains, ".watcom-unpack")
+        Say.Remove(temp)
+        print("Unpacking to " + IO.Path.Combine(toolchains, "watcom") + " ...")
+        why = Unpack.Extract(zip, temp)
+        if (why != "") {
+            Say.Remove(temp)
+            return "The archive of Open Watcom is damaged: " + why
+        }
+        var root = Watcom.FindRoot(temp, 0)
+        if (root == "") {
+            Say.Remove(temp)
+            return "The archive holds no Open Watcom (no folder with h and binnt64/binnt/binl64/binl)."
+        }
+        var target = IO.Path.Combine(toolchains, "watcom")
+        Say.Remove(target)
+        try { IO.Directory.Move(root, target) } catch (Exception e) {
+            Say.Remove(temp)
+            return "Could not move '" + root + "' to '" + target + "': " + e.Message
+        }
+        Say.Remove(temp)
+        if (!Say.Windows()) {
+            foreach (b in ["bin", "binl", "binl64"]) {
+                var dir = IO.Path.Combine(target, b)
+                if (IO.Directory.Exists(dir)) { try { Process.Run("chmod", ["-R", "a+x", dir], undefined, 120000) } catch (Exception e) { } }
+            }
+        }
+        var owcc = Watcom.Compiler(target)
+        if (owcc == "") { return "Open Watcom was unpacked to '" + target + "', but owcc is in none of its compiler folders." }
+        IO.File.Delete(zip)
+        print("Compiler: " + owcc)
+        print("Open Watcom is ready: " + target)
+        return ""
+    }
+}
+
+class Eim {
+    static string Arch() {
+        var p = Environment.Get("PROCESSOR_ARCHITECTURE")
+        if (p != undefined && p != "") { return p.ToUpper() == "ARM64" ? "aarch64" : "x64" }
+        try {
+            var r = Process.Run("uname", ["-m"], undefined, 5000)
+            var m = r.Output.Trim()
+            if (m == "aarch64" || m == "arm64") { return "aarch64" }
+            if (m.StartsWith("armv7")) { return "armv7" }
+        } catch (Exception e) { }
+        return "x64"
+    }
+
+    // The file of the release EIM offers for this machine ("" none).
+    public static string Asset() {
+        if (Say.Windows()) { return "eim-cli-windows-x64.exe" }
+        var arch = Eim.Arch()
+        if (Environment.Platform == "macos") { return "eim-cli-macos-" + (arch == "aarch64" ? "aarch64" : "x64") + ".zip" }
+        if (Environment.Platform == "linux") { return "eim-cli-linux-" + arch + ".zip" }
+        return ""
+    }
+
+    // Espressif's installer: its release list <base>/dl/eim/eim_unified_release.json names the file and its SHA-256, the file is <base>/github_assets/espressif/
+    // idf-im-ui/releases/download/<tag>/<file> (the mirror of Espressif - github.com may be blocked where dl.espressif.com is not). Returns the program ("" and
+    // the reason in `why`).
+    public static string Program(string baseUrl, string work, string supplied) {
+        if (supplied != "" && IO.File.Exists(supplied)) { return supplied }
+        var name = Eim.Asset()
+        if (name == "") { return "" }
+        var listText = Fetch.Text(baseUrl + "/dl/eim/eim_unified_release.json", IO.Path.Combine(work, "eim-release.json"))
+        if (listText == "") { return "" }
+        any release = Json.Parse(listText)
+        string tag = release.Get("tag_name")!string
+        string sha = ""
+        defined int size = -1
+        foreach (a in release.Get("assets")) {
+            if (a.Get("name") == name) {
+                any digestValue = a.Get("digest")
+                string digest = digestValue == undefined ? "" : digestValue!string
+                if (digest.StartsWith("sha256:")) { sha = digest.Substring(7) }
+                any s = a.Get("size")
+                if (s != undefined) { size = s!int }
+            }
+        }
+        var file = IO.Path.Combine(work, name)
+        var why = Fetch.Get(baseUrl + "/github_assets/espressif/idf-im-ui/releases/download/" + tag + "/" + name, file, size)
+        if (why == "") { why = Fetch.Check(file, sha) }
+        if (why != "") {
+            print(why)
+            return ""
+        }
+        if (!name.EndsWith(".zip")) { return file }
+        // (the zip holds the program `eim`)
+        var folder = IO.Path.Combine(work, "eim-" + tag)
+        Say.Remove(folder)
+        why = Unpack.Extract(file, folder)
+        if (why != "") {
+            print(why)
+            return ""
+        }
+        var exe = IO.Path.Combine(folder, "eim")
+        if (!IO.File.Exists(exe)) {
+            print("The archive of EIM holds no program eim.")
+            return ""
+        }
+        try { Process.Run("chmod", ["+x", exe], undefined, 10000) } catch (Exception e) { }
+        return exe
+    }
+
+    // ESP-IDF with its tools into <esp folder>/<version>/esp-idf (EIM: `eim install -n true -a true -p <folder> -i <version> -t <chips>`; on Windows it also
+    // installs the programs it needs, git and python; the installation is recorded in eim_idf.json, which spark's lookup reads).
+    public static string Install(string baseUrl, string folder, string work, string version, string chips, string supplied) {
+        var why = Say.Folder(folder)
+        if (why == "") { why = Say.Folder(work) }
+        if (why != "") { return why }
+        var program = Eim.Program(baseUrl, work, supplied)
+        if (program == "") { return Eim.Asset() == "" ? "Espressif's installer EIM is not offered for this system." : "Espressif's installer EIM could not be downloaded." }
+        print("Installing ESP-IDF " + version + " for " + chips + " into " + folder + " with " + program)
+        var args = new List<string>(["install", "-n", "true", "-a", "true", "-p", folder, "-i", version, "-t", chips, "--do-not-track", "true"])
+        var code = Run.Program(program, args, work, undefined)
+        if (code != 0) {
+            return "EIM ended with exit code " + code + " - the lines above say why" + (Say.Windows() ? "." : " (here EIM needs git, cmake, ninja, flex, gperf, ccache, dfu-util and python3 installed - on Debian and Ubuntu: sudo apt install git cmake ninja-build flex gperf ccache dfu-util python3-venv).")
+        }
+        var idf = IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(folder, version), "esp-idf"), "tools")
+        if (!IO.File.Exists(IO.Path.Combine(idf, "idf.py"))) { return "EIM ended, but there is no ESP-IDF in " + IO.Path.Combine(folder, version) + "." }
+        print("ESP-IDF is ready: " + IO.Path.GetDirectoryName(idf))
+        return ""
+    }
+}
+
+class Esp8266 {
+    // ESP8266_RTOS_SDK: git clone --recursive of the tag, then the tools of the SDK (idf_tools.py install: xtensa-lx106-elf, cmake, ninja ... into the folder of
+    // the tools - IDF_TOOLS_PATH, else ~/.espressif) and its Python environment (install-python-env) with setuptools below 70 (the SDK's
+    // check_python_dependencies.py needs pkg_resources). docs/targets/esp8266.md.
+    public static string Install(string repository, string tag, string folder) {
+        var git = Run.Find(Esp8266.Names("FIRE_TARGETS_GIT", ["git"]), ["--version"])
+        if (git == undefined) { return "git was not found - ESP8266_RTOS_SDK is fetched with it (install git: the page Git of this wizard)." }
+        var pythons = Esp8266.Names("FIRE_TARGETS_PYTHON", Say.Windows() ? ["py -3.11", "py -3.10", "py -3.9", "py -3", "python", "python3"] : ["python3", "python"])
+        string python = undefined
+        foreach (candidate in pythons) {
+            var parts = (candidate!string).Split(" ")
+            var program = parts[0]
+            var args = new List<string>()
+            for (var i = 1; i < parts.length; i++) { args.Add(parts[i]) }
+            args.Add("--version")
+            try {
+                var r = Process.Run(program, args, undefined, 15000)
+                if (r.ExitCode == 0 && (r.Output + r.Error).IndexOf("Python 3") >= 0) {
+                    python = candidate!string
+                    break
+                }
+            } catch (Exception e) { }
+        }
+        if (python == undefined) { return "Python 3 was not found - the tools of ESP8266_RTOS_SDK need it (python.org, or: winget install Python.Python.3.11)." }
+        print("git: " + git + ", python: " + python)
+        var py = python.Split(" ")
+        var pyArgs = new List<string>()
+        for (var i = 1; i < py.length; i++) { pyArgs.Add(py[i]) }
+        var tools = IO.Path.Combine(IO.Path.Combine(folder, "tools"), "idf_tools.py")
+        var parent = IO.Path.GetDirectoryName(folder)
+        var why = Say.Folder(parent)
+        if (why != "") { return why }
+        if (!IO.File.Exists(tools)) {
+            // (a folder that a clone that was stopped left is made again)
+            Say.Remove(folder)
+            print("Cloning ESP8266_RTOS_SDK " + tag + " (with its submodules) into " + folder + " ...")
+            var code = Run.Program(git, ["clone", "--recursive", "--depth", "1", "--shallow-submodules", "--progress", "--branch", tag, repository, folder], parent, undefined)
+            if (code != 0) { return "git clone ended with exit code " + code + " - the lines above say why." }
+        } else { print("ESP8266_RTOS_SDK is there already: " + folder) }
+        if (!IO.File.Exists(tools)) { return "The clone has no tools/idf_tools.py: " + folder }
+        var env = new Dictionary<string, string>()
+        env["IDF_PATH"] = folder
+        print("Installing the tools of the SDK (idf_tools.py install) ...")
+        var toolArgs = new List<string>()
+        foreach (a in pyArgs) { toolArgs.Add(a!string) }
+        toolArgs.Add(tools)
+        toolArgs.Add("install")
+        var done = Run.Program(py[0], toolArgs, folder, Esp8266.WithEnvironment(env))
+        if (done != 0) { return "idf_tools.py install ended with exit code " + done + " - the lines above say why." }
+        print("Installing the Python environment of the SDK (idf_tools.py install-python-env) ...")
+        var envArgs = new List<string>()
+        foreach (a in pyArgs) { envArgs.Add(a!string) }
+        envArgs.Add(tools)
+        envArgs.Add("install-python-env")
+        done = Run.Program(py[0], envArgs, folder, Esp8266.WithEnvironment(env))
+        if (done != 0) { return "idf_tools.py install-python-env ended with exit code " + done + " - the lines above say why." }
+        // (the Python of the environment the SDK made: rtos3.4_py3.<n>_env in the folder of the tools)
+        var home = Environment.Get("IDF_TOOLS_PATH")
+        if (home == undefined || home == "") { home = IO.Path.Combine(IO.Directory.GetHomeDirectory(), ".espressif") }
+        var envs = IO.Path.Combine(home, "python_env")
+        string interpreter = ""
+        if (IO.Directory.Exists(envs)) {
+            var names = new List<string>()
+            foreach (d in IO.Directory.GetDirectories(envs)) {
+                var leaf = IO.Path.GetFileName(d!string)
+                if (leaf.StartsWith("rtos") && leaf.EndsWith("_env")) { names.Add(leaf) }
+            }
+            names.Sort()
+            if (names.Count > 0) { interpreter = IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(envs, names[names.Count - 1]), Say.Windows() ? "Scripts" : "bin"), Say.Windows() ? "python.exe" : "python") }
+        }
+        if (interpreter == "" || !IO.File.Exists(interpreter)) { return "The Python environment of the SDK is not in " + envs + " (rtos*_env)." }
+        print("Installing setuptools below 70 into " + interpreter + " ...")
+        done = Run.Program(interpreter, ["-m", "pip", "install", "setuptools<70"], folder, undefined)
+        if (done != 0) { return "pip install setuptools<70 ended with exit code " + done + " - the lines above say why." }
+        print("ESP8266_RTOS_SDK is ready: " + folder)
+        return ""
+    }
+
+    // The programs to look for: the one the environment names (the tests), else the usual ones.
+    static List<string> Names(string variable, any usual) {
+        var r = new List<string>()
+        var given = Environment.Get(variable)
+        if (given != undefined && given != "") { r.Add(given) }
+        else { foreach (u in usual) { r.Add(u!string) } }
+        return r
+    }
+
+    // The environment of this process with `extra` on top (Process takes a whole environment or none).
+    static Dictionary<string, string> WithEnvironment(Dictionary<string, string> extra) {
+        var all = new Dictionary<string, string>()
+        foreach (pair in Environment.Variables) { all[pair.Key] = pair.Value }
+        foreach (pair in extra) { all[pair.Key] = pair.Value }
+        return all
+    }
+}
+
+var args = Environment.Args
+if (args.length < 3) {
+    print("usage: forge run target-install.fire -- watcom|eim|esp8266 ...")
+    Environment.Exit(2)
+}
+string command = args[0]
+string note = ""
+string why = ""
+try {
+    if (command == "watcom" && args.length >= 5) {
+        note = args.length > 4 ? args[4] : ""
+        if (note != "") { print(note) }
+        why = Watcom.Install(args[1], args[2], args[3])
+    } else if (command == "eim" && args.length >= 7) {
+        note = args[6]
+        if (note != "") { print(note) }
+        why = Eim.Install(args[1], args[2], args[3], args[4], args[5], args.length > 7 ? args[7] : "")
+    } else if (command == "esp8266" && args.length >= 4) {
+        note = args.length > 4 ? args[4] : ""
+        if (note != "") { print(note) }
+        why = Esp8266.Install(args[1], args[2], args[3])
+    } else {
+        why = "Unknown command or too few arguments: " + command
+    }
+} catch (Exception e) { why = e.Message }
+if (why != "") {
+    print(why)
+    Environment.Exit(1)
+}

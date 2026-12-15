@@ -79,9 +79,13 @@ namespace SparkApp {
         public static List<string> Roots(Workbench bench) {
             var roots = new List<string>()
             var forge = bench.Services.ForgePath
-            if (forge == undefined) { return roots }
-            roots.Add(IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Toolchains"))
-            roots.Add(IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Toolchain"))
+            // (FIRE_TARGETS_ROOT: the tests' own Toolchains)
+            var own = Environment.Get("FIRE_TARGETS_ROOT")
+            if (own != undefined && own != "") { roots.Add(own) }
+            else if (forge != undefined) { roots.Add(IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Toolchains")) }
+            if (forge != undefined) { roots.Add(IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Toolchain")) }
+            // the per-user Toolchains, where a target goes when Toolchains next to forge cannot be written (forge looks there too)
+            roots.Add(TargetSetup.UserRoot())
             return roots
         }
 
@@ -476,7 +480,7 @@ namespace SparkApp {
             var keepBuild = this.Choice != undefined ? this.Choice.Build : this.before[0]
             var keepPublish = this.Choice != undefined ? this.Choice.Publish : this.before[1]
             var keepDownload = this.Choice != undefined ? this.Choice.Download : true
-            replace this.Choice = new ToolchainChoice(ToolchainScan.Detect(this.bench, this.Custom))
+            replace this.Choice = new ToolchainChoice(ToolchainScan.Detect(this.bench, this.Custom, this.Assistant))
             this.Choice.Download = keepDownload
             // (a choice of a compiler that is not a row - e.g. uninstalled since: automatic until it is there again)
             this.Choice.Build = this.Known(keepBuild)

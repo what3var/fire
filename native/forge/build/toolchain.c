@@ -169,6 +169,20 @@ static const char* nbBaseDirectory = ".";
 static const char* nbToolchainRoot(FcCtx* c) { return nbCombine(c, nbBaseDirectory, "Toolchains"); }
 /* Toolchain/ next to the program: where fire kept them before - still looked in (read only) */
 static const char* nbToolchainRootOld(FcCtx* c) { return nbCombine(c, nbBaseDirectory, "Toolchain"); }
+/* Toolchains/ of the user (%LOCALAPPDATA%\fire\Toolchains on Windows, else $XDG_DATA_HOME/fire/Toolchains or ~/.local/share/fire/Toolchains; NULL without
+ * a home): where spark's first start puts a target (Open Watcom) when Toolchains/ next to the program cannot be written - looked in after it, read only here. */
+static const char* nbToolchainRootUser(FcCtx* c) {
+    const char* xdg = getenv("XDG_DATA_HOME");
+    const char* home = getenv("HOME");
+#ifdef _WIN32
+    const char* local = getenv("LOCALAPPDATA");
+    if (local && *local) return nbCombine(c, nbCombine(c, local, "fire"), "Toolchains");
+    if (!home || !*home) home = getenv("USERPROFILE");
+#endif
+    if (xdg && *xdg && nbIsRooted(xdg)) return nbCombine(c, nbCombine(c, xdg, "fire"), "Toolchains");
+    if (home && *home) return nbCombine(c, nbCombine(c, nbCombine(c, home, ".local"), "share"), nbCombine(c, "fire", "Toolchains"));
+    return NULL;
+}
 /* The folder "fire" of the user's configuration (spark's settings are in its spark/): %APPDATA%\fire on Windows, else $XDG_CONFIG_HOME/fire or ~/.config/fire;
  * NULL without a home. */
 static const char* nbUserConfigDir(FcCtx* c) {
@@ -243,8 +257,10 @@ static void nbSearchRoot(FcCtx* c, FcList* r, const char* root) {
  * (Directory.GetDirectories: in the order of the file system, here by name). */
 static FcList* nbSearchDirectories(FcCtx* c) {
     FcList* r = fcListNew(c);
+    const char* user = nbToolchainRootUser(c);
     nbSearchRoot(c, r, nbToolchainRoot(c));
     nbSearchRoot(c, r, nbToolchainRootOld(c));
+    if (user) nbSearchRoot(c, r, user);
 #ifdef _WIN32
     {
         /* (Windows: the well-known places of MinGW, MSYS2 and LLVM) */
@@ -311,6 +327,7 @@ static const char* nbWatcomLocate(FcCtx* c, const NbToolchain* t) {
     if (env && *env && (found = nbWatcomCompilerIn(c, env, name)) != NULL) return found;
     if ((found = nbWatcomCompilerIn(c, nbCombine(c, nbToolchainRoot(c), "watcom"), name)) != NULL) return found;
     if ((found = nbWatcomCompilerIn(c, nbCombine(c, nbToolchainRootOld(c), "watcom"), name)) != NULL) return found;
+    if (nbToolchainRootUser(c) && (found = nbWatcomCompilerIn(c, nbCombine(c, nbToolchainRootUser(c), "watcom"), name)) != NULL) return found;
 #ifdef _WIN32
     return nbWatcomCompilerIn(c, "C:/WATCOM", name);
 #else

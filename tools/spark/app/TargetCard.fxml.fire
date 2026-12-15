@@ -1,0 +1,52 @@
+#import "spark.api"
+#import "i18n"
+
+namespace SparkApp {
+    // The box of one additional target on the page "Additional targets" (TargetCard.fxml): the check box with the name, what it is for, and what the machine says
+    // about it - installed (where), the size of the download and where it goes, or why it cannot be installed here.
+    [Markup]
+    class TargetCard : TargetCardBase {
+        public TargetKind Kind
+        // told when the box is ticked or cleared (the page sums the sizes up)
+        public lambda OnPick
+
+        // Shows `k`: `place` is the line of where it goes (the folder, or the note that it is the folder of the user); `ticked` the choice.
+        public undefined Fill(TargetKind k, bool dark, bool ticked, string place) {
+            this.Kind = k
+            this.Background = new SolidBrush(UI.Theme.FromRgb(dark ? 0x2A2530 : 0xF6F3F8))
+            this.Pen = new Pen(UI.Theme.FromRgb(dark ? 0x40384A : 0xDDD5E2), 1)
+            this.box.Text = k.Name + "  (" + TargetSetup.SizeText(k.SizeMb) + ")"
+            this.detail.Text = k.Detail
+            this.detail.Color = TargetCard.Dim(dark)
+            if (k.Installed) {
+                this.box.IsChecked = true
+                this.box.Enabled = false
+                this.state.Text = I18n.Format("spark", "targets.installed", "folder", k.Found)
+                this.state.Color = new SolidBrush(UI.Theme.FromRgb(dark ? 0x7FD99A : 0x1E7B3C))
+            } else if (!k.CanInstall) {
+                this.box.IsChecked = false
+                this.box.Enabled = false
+                this.state.Text = k.Unavailable
+                this.state.Color = TargetCard.Dim(dark)
+            } else {
+                this.box.IsChecked = ticked
+                this.box.Enabled = true
+                this.state.Text = place
+                this.state.Color = TargetCard.Dim(dark)
+            }
+        }
+
+        // The colour of the dim texts (a brush of its own for each label: an element owns its brush).
+        public static Brush Dim(bool dark) { return new SolidBrush(UI.Theme.FromRgb(dark ? 0xB5ABBD : 0x6B6272)) }
+
+        // Ticked and still to be installed?
+        public bool Wanted { get { return this.Kind != undefined && this.Kind.CanInstall && !this.Kind.Installed && this.box.IsChecked } }
+
+        public UI.CheckBox Box { get { return this.box } }
+
+        public override undefined BoxChanged(any sender) {
+            var callback = Handler.Live(this.OnPick)
+            if (callback != undefined) { callback() }
+        }
+    }
+}

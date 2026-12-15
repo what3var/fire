@@ -1,0 +1,334 @@
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // An additional target of the first start (the page "Additional targets" of the setup wizard, Tools > Install Additional Targets): what it is, how big
+    // the download is, whether it is there already (the same lookups that forge and spark use later) and where it would go.
+    class TargetKind {
+        // "old" (Open Watcom: DOS, Windows 3.1, Windows 9x, BIOS), "esp32" (ESP-IDF with its tools), "esp8266" (ESP8266_RTOS_SDK with its tools)
+        public string Id = ""
+        // the lane of the preparation it runs in: "old", "esp" (the two SDKs one after the other - they share git, python and the network)
+        public string Lane = ""
+        public defined int SizeMb = 0
+        // where it is (the compiler / the SDK folder; "" it is not there)
+        public string Found = ""
+        // why it cannot be installed on this machine ("" it can)
+        public string Unavailable = ""
+
+        construct(string id, string lane, defined int sizeMb) {
+            this.Id = id
+            this.Lane = lane
+            this.SizeMb = sizeMb
+        }
+
+        public bool Installed { get { return this.Found != "" } }
+        public bool CanInstall { get { return this.Unavailable == "" } }
+        public string Name { get { return I18n.Text("spark", "targets." + this.Id + ".name") } }
+        // the short name (the step, the summary)
+        public string Short { get { return I18n.Text("spark", "targets." + this.Id + ".short") } }
+        public string Detail { get { return I18n.Text("spark", "targets." + this.Id + ".detail") } }
+    }
+
+    // Where a target goes: the folder, and whether it is the per-user folder because the shared one cannot be written.
+    class TargetPlace {
+        public string Folder = ""
+        public bool Fallback = false
+        // the line the step says first when it is the per-user folder ("")
+        public string Note = ""
+    }
+
+    // The additional targets: the catalog (what exists, how it is found), the places (the folder Toolchains next to forge - shared by the users of the machine,
+    // writable for everyone after the installation of fire -; when that cannot be written the folders of the user), the choice that is kept in the settings
+    // and the steps of the preparation that install them - each one a lane of its own, so they run side by side with the standard packages.
+    // For tests and mirrors: FIRE_TARGETS_MIRROR (the base address of the files fire downloads itself: Open Watcom's zip, EIM's release list and program),
+    // FIRE_TARGETS_ESP8266_REPO (the git repository), FIRE_TARGETS_ROOT (the folder Toolchains), FIRE_TARGETS_USER_ROOT (the per-user Toolchains),
+    // FIRE_TARGETS_USER_ESP (the per-user esp folder), FIRE_TARGETS_WORK (downloads), FIRE_TARGETS_GIT / FIRE_TARGETS_PYTHON (the programs).
+    class TargetSetup {
+        // the versions and addresses (the one place to change them)
+        public static string IdfVersion = "v5.5.6"
+        public static string IdfChips = "esp32,esp32s3,esp32c3"
+        public static string Esp8266Tag = "v3.4"
+        public static string Esp8266Repository = "https://github.com/espressif/ESP8266_RTOS_SDK.git"
+        public static string WatcomUrl = "https://openwatcom.org/ftp/source/ow_portable_v2_stable.zip"
+        public static string EimBase = "https://dl.espressif.com"
+
+        // The ids in the order of the page.
+        public static List<string> Ids() { return new List<string>(["old", "esp32", "esp8266"]) }
+
+        static string Env(string name) {
+            var v = Environment.Get(name)
+            return v == undefined ? "" : v
+        }
+
+        // The base address of the downloads of the mirror ("": the original servers), without a trailing slash.
+        public static string Mirror() {
+            var m = TargetSetup.Env("FIRE_TARGETS_MIRROR")
+            while (m.EndsWith("/")) { m = m.Substring(0, m.Length - 1) }
+            return m
+        }
+
+        public static string WatcomAddress() {
+            var m = TargetSetup.Mirror()
+            return m == "" ? TargetSetup.WatcomUrl : m + "/ow_portable_v2_stable.zip"
+        }
+
+        public static string EimAddress() {
+            var m = TargetSetup.Mirror()
+            return m == "" ? TargetSetup.EimBase : m
+        }
+
+        public static string RepositoryAddress() {
+            var r = TargetSetup.Env("FIRE_TARGETS_ESP8266_REPO")
+            return r == "" ? TargetSetup.Esp8266Repository : r
+        }
+
+        // ---- the machine ----
+
+        static bool X64() { return ToolchainScan.IsX64() }
+
+        // Why a target cannot be installed on this machine ("" it can).
+        public static string UnavailableFor(string id) {
+            var os = Environment.Platform
+            if (id == "old") {
+                if (!TargetSetup.X64() || (os != "windows" && os != "linux")) { return I18n.Text("spark", "targets.unavailable.old") }
+            }
+            if (id == "esp32") {
+                if (os != "windows" && os != "linux" && os != "macos") { return I18n.Text("spark", "targets.unavailable.esp") }
+            }
+            return ""
+        }
+
+        // ---- the places ----
+
+        // The folder Toolchains next to forge (shared by the users of the machine); undefined without forge.
+        public static string SharedRoot(Workbench bench) {
+            var own = TargetSetup.Env("FIRE_TARGETS_ROOT")
+            if (own != "") { return own }
+            return ToolchainScan.Root(bench)
+        }
+
+        // The per-user folder of the portable toolchains (the fallback when Toolchains cannot be written): %LOCALAPPDATA%\fire\Toolchains on Windows, else
+        // $XDG_DATA_HOME/fire/Toolchains or ~/.local/share/fire/Toolchains - forge looks there as well (build/toolchain.c, nbToolchainRootUser).
+        public static string UserRoot() {
+            var own = TargetSetup.Env("FIRE_TARGETS_USER_ROOT")
+            if (own != "") { return own }
+            var local = TargetSetup.Env("LOCALAPPDATA")
+            if (Environment.Platform == "windows" && local != "") { return IO.Path.Combine(IO.Path.Combine(local, "fire"), "Toolchains") }
+            var xdg = TargetSetup.Env("XDG_DATA_HOME")
+            if (xdg == "") { xdg = IO.Path.Combine(TargetSetup.Home(), ".local/share") }
+            return IO.Path.Combine(IO.Path.Combine(xdg, "fire"), "Toolchains")
+        }
+
+        // The per-user folder of the ESP SDKs: ~/esp (%USERPROFILE%\esp) - the usual place of the lookup of ESP-IDF and ESP8266_RTOS_SDK.
+        public static string UserEsp() {
+            var own = TargetSetup.Env("FIRE_TARGETS_USER_ESP")
+            if (own != "") { return own }
+            return IO.Path.Combine(TargetSetup.Home(), "esp")
+        }
+
+        static string Home() {
+            var h = TargetSetup.Env(Environment.Platform == "windows" ? "USERPROFILE" : "HOME")
+            if (h == "") { h = TargetSetup.Env("HOME") }
+            if (h == "") {
+                try { h = IO.Directory.GetHomeDirectory() } catch (Exception e) { }
+            }
+            return h
+        }
+
+        // The downloads of the steps (the archives; what is unpacked on the way): the folder of forge's downloads - %LOCALAPPDATA%\fire\downloads, else
+        // ~/.cache/fire/downloads.
+        public static string WorkFolder() {
+            var own = TargetSetup.Env("FIRE_TARGETS_WORK")
+            if (own != "") { return own }
+            var local = TargetSetup.Env("LOCALAPPDATA")
+            if (Environment.Platform == "windows" && local != "") { return IO.Path.Combine(IO.Path.Combine(local, "fire"), "downloads") }
+            var xdg = TargetSetup.Env("XDG_CACHE_HOME")
+            if (xdg == "") { xdg = IO.Path.Combine(TargetSetup.Home(), ".cache") }
+            return IO.Path.Combine(IO.Path.Combine(xdg, "fire"), "downloads")
+        }
+
+        // Whether files can be made in a folder - or in the folder above it that exists, where the folder would be made: a file is written there and taken
+        // away again (a real try - the rights of one installation may differ from what they should be); nothing is left behind.
+        public static bool Writable(string dir) {
+            if (dir == undefined || dir == "") { return false }
+            try {
+                var at = dir
+                while (!IO.Directory.Exists(at)) {
+                    if (IO.File.Exists(at)) { return false }
+                    var up = IO.Path.GetDirectoryName(at)
+                    if (up == undefined || up == "" || up == at) { return false }
+                    at = up
+                }
+                var probe = IO.Path.Combine(at, ".spark-write-test")
+                IO.File.WriteAllText(probe, "")
+                IO.File.Delete(probe)
+                return true
+            } catch (Exception e) { return false }
+        }
+
+        // The place of a target: the shared folder when it can be written, else the folder of the user (with the note the step says first).
+        public static TargetPlace PlaceOf(Workbench bench, string id) {
+            var p = new TargetPlace()
+            var shared = TargetSetup.SharedRoot(bench)
+            var esp = id != "old"
+            var wanted = shared == undefined ? "" : shared
+            var place = wanted == "" ? "" : (esp ? IO.Path.Combine(wanted, "esp") : wanted)
+            if (place != "" && TargetSetup.Writable(place)) {
+                p.Folder = place
+                return p
+            }
+            p.Fallback = true
+            p.Folder = esp ? TargetSetup.UserEsp() : TargetSetup.UserRoot()
+            p.Note = I18n.Format("spark", "targets.fallback", "wanted", wanted == "" ? I18n.Text("spark", "targets.noFolder") : wanted, "folder", p.Folder)
+            return p
+        }
+
+        // The folder an SDK or toolchain goes into inside the place: Open Watcom <place>/watcom, ESP-IDF <place>/<version>/esp-idf, ESP8266_RTOS_SDK
+        // <place>/<tag>/ESP8266_RTOS_SDK (both found by the lookup of spark by the pattern `esp/*/...`).
+        public static string TargetFolder(string id, string place) {
+            if (id == "old") { return IO.Path.Combine(place, "watcom") }
+            if (id == "esp32") { return IO.Path.Combine(IO.Path.Combine(place, TargetSetup.IdfVersion), "esp-idf") }
+            return IO.Path.Combine(IO.Path.Combine(place, TargetSetup.Esp8266Tag), "ESP8266_RTOS_SDK")
+        }
+
+        // ---- what is there ----
+
+        // The lookup of the ESP SDK of a target as spark does it later (the settings of spark, IDF_PATH, EIM, the usual folders and the Toolchains folders).
+        public static Spark.Services.EspIdfLookup Lookup(Workbench bench, string target) {
+            var idf = bench.Settings.Get("spark", "idfPath", "")
+            var idf8266 = bench.Settings.Get("spark", "idf8266Path", "")
+            var l = Spark.Services.EspIdfLookup.ForMachine(idf!string, bench.Services.ForgePath, target, idf8266!string)
+            var own = TargetSetup.Env("FIRE_TARGETS_ROOT")
+            if (own != "") {
+                l.ProgramFolders.Clear()
+                l.ProgramFolders.Add(IO.Path.GetDirectoryName(own))
+            }
+            return l
+        }
+
+        // Where a target is already ("": it is not): Open Watcom's owcc as forge finds it; ESP-IDF / ESP8266_RTOS_SDK as the lookup finds it.
+        public static string FoundOf(Workbench bench, string id) {
+            if (id == "old") {
+                var f = ToolchainScan.Find("watcom", ToolchainScan.Roots(bench))
+                // (the compiler is <root>/<binl64 ...>/owcc: the folder of the toolchain is shown)
+                return f == undefined ? "" : IO.Path.GetDirectoryName(IO.Path.GetDirectoryName(f))
+            }
+            var install = TargetSetup.Lookup(bench, id).Find()
+            return install == undefined ? "" : install.Root
+        }
+
+        // The targets of the page with what is there on this machine.
+        public static List<TargetKind> Kinds(Workbench bench) {
+            var r = new List<TargetKind>(Owns.Values)
+            var old = new TargetKind("old", "old", 90)
+            var e32 = new TargetKind("esp32", "esp", 2600)
+            var e8266 = new TargetKind("esp8266", "esp", 700)
+            foreach (k in [old, e32, e8266]) {
+                k.Unavailable = TargetSetup.UnavailableFor(k.Id)
+                k.Found = TargetSetup.FoundOf(bench, k.Id)
+            }
+            r.Add(old)
+            r.Add(e32)
+            r.Add(e8266)
+            return r
+        }
+
+        // ---- the choice (the settings: spark.targetsChosen "old,esp32"; the folders spark.targetFolder<Id>) ----
+
+        public static List<string> Chosen(Workbench bench) {
+            var r = new List<string>()
+            var text = bench.Settings.Get("spark", "targetsChosen", "")!string
+            foreach (part in text.Split(",")) {
+                var t = part.Trim()
+                if (t != "" && TargetSetup.Ids().Contains(t) && !r.Contains(t)) { r.Add(t) }
+            }
+            return r
+        }
+
+        public static undefined SaveChosen(Workbench bench, List<string> ids) {
+            bench.Settings.Set("spark", "targetsChosen", ",".Join(ids))
+        }
+
+        static string FolderKey(string id) { return "targetFolder" + (id == "old" ? "Old" : (id == "esp32" ? "Esp32" : "Esp8266")) }
+
+        // The folder an installation put the target into (the settings; "": not installed by spark).
+        public static string FolderOf(Workbench bench, string id) { return bench.Settings.Get("spark", TargetSetup.FolderKey(id), "")!string }
+
+        public static undefined RememberFolder(Workbench bench, string id, string folder) { bench.Settings.Set("spark", TargetSetup.FolderKey(id), folder) }
+
+        // ---- the steps ----
+
+        public static string ScriptFile() { return IO.Path.Combine(McpService.Folder(), "target-install.fire") }
+
+        // The step that installs a target; its title says what and how much.
+        public static SetupStep Step(Workbench bench, TargetKind k) {
+            var s = new SetupStep("target:" + k.Id, I18n.Format("spark", "prepare.step.target", "name", k.Short, "size", TargetSetup.SizeText(k.SizeMb)))
+            s.Lane = k.Lane
+            s.Hooks = new TargetHooks(bench, k.Id)
+            // (the VM writes its lines one by one into the pipe: the progress as it comes)
+            s.Variables["FIRE_STDOUT_LINES"] = "1"
+            return s
+        }
+
+        // "about 90 MB", "about 2.6 GB"
+        public static string SizeText(defined int mb) {
+            if (mb >= 1000) {
+                defined int tenths = (mb + 50) / 100
+                return I18n.Format("spark", "targets.sizeGb", "size", (tenths / 10) + I18n.Text("spark", "targets.point") + (tenths % 10))
+            }
+            return I18n.Format("spark", "targets.sizeMb", "size", mb)
+        }
+    }
+
+    // What a target step does around its program (the script Assets/target-install.txt run by forge): where it goes and the arguments before, the check by the
+    // lookups that find it later and the folder kept in the settings after.
+    class TargetHooks : ISetupHooks {
+        Workbench bench
+        string id = ""
+        string folder = ""
+
+        construct(Workbench bench, string id) {
+            this.bench = bench
+            this.id = id
+        }
+
+        public string Before(SetupStep s) {
+            // (found by the time it is its turn - e.g. the lane's step before installed it too: nothing to do)
+            if (TargetSetup.FoundOf(this.bench, this.id) != "") { return "done" }
+            var script = TargetSetup.ScriptFile()
+            var dir = IO.Path.GetDirectoryName(script)
+            if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+            IO.File.WriteAllText(script, new Resource("Assets/target-install.txt").Text())
+            var place = TargetSetup.PlaceOf(this.bench, this.id)
+            this.folder = TargetSetup.TargetFolder(this.id, place.Folder)
+            if (place.Fallback) { s.Detail = I18n.Format("spark", "targets.installedForUser", "folder", this.folder) }
+            else { s.Detail = this.folder }
+            var work = TargetSetup.WorkFolder()
+            var args = new List<string>(["run", script, "--"])
+            if (this.id == "old") {
+                foreach (a in ["watcom", TargetSetup.WatcomAddress(), place.Folder, work, place.Note]) { args.Add(a) }
+            } else if (this.id == "esp32") {
+                foreach (a in ["eim", TargetSetup.EimAddress(), place.Folder, work, TargetSetup.IdfVersion, TargetSetup.IdfChips, place.Note]) { args.Add(a) }
+                // (a test hands over the program of EIM it has instead of the download)
+                var eim = Environment.Get("FIRE_TARGETS_EIM")
+                if (eim != undefined && eim != "") { args.Add(eim) }
+            } else {
+                foreach (a in ["esp8266", TargetSetup.RepositoryAddress(), TargetSetup.Esp8266Tag, this.folder, place.Note]) { args.Add(a) }
+            }
+            s.Arguments.Clear()
+            foreach (a in args) { s.Arguments.Add("" + a) }
+            return "run"
+        }
+
+        public string After(SetupStep s, defined int code) {
+            if (code != 0) { return s.Last != "" ? s.Last : I18n.Format("spark", "prepare.exitCode", "code", code) }
+            // (what spark finds later must find it: the same lookup as the page's "already installed")
+            var found = TargetSetup.FoundOf(this.bench, this.id)
+            if (found == "") { return I18n.Format("spark", "targets.notFound", "folder", this.folder) }
+            TargetSetup.RememberFolder(this.bench, this.id, this.folder)
+            return ""
+        }
+    }
+}

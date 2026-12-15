@@ -222,7 +222,8 @@ Two kinds of SDK: ESP-IDF (the ESP32 family) and ESP8266_RTOS_SDK (the target `e
 * `EspIdfLookup` - where ESP-IDF is (all of it fields, so the tests give folders of their own and build Windows command lines on Linux): `Os`, `Target`
   (`esp32`; `esp8266` wants ESP8266_RTOS_SDK - `Wanted()`), `Configured` (spark's `idfPath`), `Configured8266` (`idf8266Path`; `ConfiguredRoot()` the
   one of the target's kind), `Mismatch` (an SDK of the other kind the last `Find` saw when there was none of the wanted one), `IdfPathVariable`, `PathVariable`, `Home`, `ProgramFolders` (spark's and forge's: `Toolchains/esp-idf`,
-  `Toolchains/esp/*/esp-idf`), `EimFiles` and `Patterns` (undefined: `EimFilesOf()`, `PatternsOf()` of the platform and the target - `PatternsOfIdf()`, `PatternsOf8266()`);
+  `Toolchains/esp/*/esp-idf` - where the setup wizard of the frame puts ESP-IDF, `TargetSetup` in `tools/spark/app/Targets.fire`; the folder of the user, `~/esp/<version>/esp-idf`, is one of the usual
+  patterns), `EimFiles` and `Patterns` (undefined: `EimFilesOf()`, `PatternsOf()` of the platform and the target - `PatternsOfIdf()`, `PatternsOf8266()`);
   `ForMachine(configured, forge, target, configured8266)`; `Exported()` (IDF_PATH set, not of the other kind, and `idf.py` - Windows `idf.py.exe` - on the PATH); `Find()` - the setting, IDF_PATH, `eim_idf.json` (the selected
   installation, else the highest version), the usual folders (the highest version); a folder counts with `tools/idf.py`, its `tools` folder is taken as
   its parent; a folder of the other kind is passed over and noted in `Mismatch`; the activation script of EIM goes with a folder EIM lists -; `Looked`,

@@ -233,6 +233,7 @@
         <MenuItem Header="{I18n spark:menu.tools.installProjectSources}" ToolTip="{I18n spark:menu.tools.installProjectSources.tip}" Icon="{Expr SparkApp.Icons.Package()}" OnClick="InstallSources"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.tools.toolchains}" ToolTip="{I18n spark:menu.tools.toolchains.tip}" Icon="{Expr SparkApp.Icons.Tools()}" OnClick="Toolchains"/>
+        <MenuItem Header="{I18n spark:menu.tools.targets}" ToolTip="{I18n spark:menu.tools.targets.tip}" Icon="{Expr SparkApp.Icons.Download()}" OnClick="InstallTargets"/>
         <MenuItem Header="{I18n spark:menu.tools.extensions}" Icon="{Expr SparkApp.Icons.Extension()}" OnClick="ViewExtensions"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.tools.language}" Icon="{Expr SparkApp.Icons.Translate()}">

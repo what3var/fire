@@ -1,6 +1,7 @@
 # Old PCs: DOS, BIOS and Windows 3.x - and debugging them over a serial line
 
-`-t dos16`, `-t dos32`, `-t bios16` (and `bios16-dos`) and `-t win16` build with Open Watcom (spark downloads it where it can; `WATCOM` names a folder). This page is about
+`-t dos16`, `-t dos32`, `-t bios16` (and `bios16-dos`) and `-t win16` build with Open Watcom (spark's setup wizard downloads it where it can - the page **Additional targets**, *Old systems*, also *Tools > Install Additional Targets...* - into `Toolchains/watcom` next to forge, or, where that
+cannot be written, into the Toolchains folder of the user; `WATCOM` names a folder). This page is about
 one thing they have in common: **debugging a program that runs on the old machine** (a real PC, DOSBox-X, QEMU) from spark over a **serial line (COM port)**.
 
 | Target | Machine | Debug transport | Status |

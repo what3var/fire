@@ -5,7 +5,9 @@ debugs it on the board over its serial port.
 
 ## Setup
 
-1. Install ESP-IDF (5.x or 6.x; tested with 5.5) - for example with Espressif's installer EIM (Windows: `C:\esp\v6.1.1\esp-idf`). spark finds it by
+1. Install ESP-IDF (5.x or 6.x; tested with 5.5) - the easiest way is spark's setup wizard: its page **Additional targets** (also
+   *Tools > Install Additional Targets...*) ticks **ESP32 boards** and installs ESP-IDF v5.5 with its tools through Espressif's installer EIM into `Toolchains/esp/<version>/esp-idf`
+   next to forge (about 2.6 GB; where that folder cannot be written: `~/esp/<version>/esp-idf`). On Windows EIM also installs the programs it needs (git, Python); on Linux and macOS git, cmake, ninja, flex, gperf, ccache, dfu-util and Python 3 must be installed already (the step says so when EIM stops for it). Or with EIM yourself (Windows: `C:\esp\v6.1.1\esp-idf`). spark finds it by
    itself ([below](#how-spark-finds-esp-idf)); it does not have to be exported and need not be on the `PATH`.
 2. Only when it is somewhere else: in spark *Tools > Options > General > ESP-IDF folder* (`spark.idfPath` in spark's `settings.json`) - the folder with
    `tools/idf.py` (its `tools` folder itself is taken as well). The line below the field says which ESP-IDF spark takes.

@@ -333,6 +333,8 @@ namespace SparkApp {
             this.Status(I18n.Text("spark", "project.needsProject"))
         }
         public override undefined Toolchains(any sender) { this.ShowDialog(new ToolchainDialog(this)) }
+        // Tools > Install Additional Targets: the page of the targets of the Setup Wizard on its own
+        public override undefined InstallTargets(any sender) { this.ShowTargets() }
         // Tools > Open the Package Sources Folder: the folder of forge's standard package sources (Source/ next to forge) in the file manager
         public override undefined OpenPackageSources(any sender) {
             var folder = this.Setup.PackageSourcesFolder()

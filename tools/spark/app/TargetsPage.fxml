@@ -1,0 +1,11 @@
+<!-- The page "Additional targets" of the setup wizard (FirstStartDialog; also Tools > Install Additional Targets): a card per target - the old PC systems
+     (Open Watcom: DOS, Windows 3.1, Windows 9x, BIOS), the ESP32 family (ESP-IDF with its tools) and the ESP8266 (ESP8266_RTOS_SDK) -, where they go and how
+     much they bring. The texts come from the i18n domain "spark" (targets.*); the code behind is TargetsPage.fxml.fire. -->
+<StackPanel Class="TargetsPage" namespace="SparkApp" Spacing="10">
+  <Label Name="intro" Text="{I18n spark:targets.intro}" WordWrap="true"/>
+  <local:TargetCard Name="oldCard"/>
+  <local:TargetCard Name="esp32Card"/>
+  <local:TargetCard Name="esp8266Card"/>
+  <Label Name="total" WordWrap="true"/>
+  <Label Name="where" WordWrap="true"/>
+</StackPanel>

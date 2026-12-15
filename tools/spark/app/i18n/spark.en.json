@@ -300,7 +300,9 @@
     "git.identity": "_Commit Identity...",
     "git.identity.tip": "Sets the name and e-mail address that git writes into your commits (user.name and user.email), for this repository or for all of them. It also opens by itself when a commit fails because git does not know who you are.",
     "git.marks": "File _States in the Explorer",
-    "git.marks.tip": "Shows a coloured letter next to each file the working tree has changed (M changed, A added, D deleted, R renamed, ? new, ! conflict) and a * on the folders that hold such files. One git status serves all of them; off when the folder is no repository."
+    "git.marks.tip": "Shows a coloured letter next to each file the working tree has changed (M changed, A added, D deleted, R renamed, ? new, ! conflict) and a * on the folders that hold such files. One git status serves all of them; off when the folder is no repository.",
+    "tools.targets": "Install Additional _Targets...",
+    "tools.targets.tip": "Opens the page Additional targets of the Setup Wizard: old systems (DOS, Windows 3.1/9x, BIOS with Open Watcom), ESP32 and ESP8266 - downloaded and installed next to forge."
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -678,7 +680,8 @@
       "summary": "Summary",
       "language": "Language selection",
       "look": "Look",
-      "filetypes": "File types"
+      "filetypes": "File types",
+      "targets": "Additional targets"
     },
     "back": "Previous",
     "next": "Next",
@@ -708,7 +711,7 @@
       "none.tip": "Nothing is downloaded now: the assistant offers a model when it is poked (Ctrl+^).",
       "hintCatalog": "Finish downloads the chosen model (checked by its SHA-256; a download that is stopped goes on from where it stopped) and compiles the assistant for this machine. The choice is kept in assistant.json; Help > Setup Wizard shows this page again."
     },
-    "standard": "Prepare spark for this machine now: the standard packages, their native libraries and the extensions to build (recommended; otherwise it happens when they are first needed)",
+    "standard": "Prepare spark for this machine now (recommended)",
     "summary": {
       "noCompiler": "none",
       "prepare": "Finish then does: {steps}",
@@ -721,13 +724,18 @@
       "stronger": "LFM3 1.7B",
       "fileTypesOn": "File types opened with spark: {types}",
       "fileTypesOff": "File types: left as they are",
-      "noModel": "no model now"
+      "noModel": "no model now",
+      "targets": "Additional targets: {targets} ({size})",
+      "targetsNone": "Additional targets: none now"
     },
     "filetypes": {
       "intro": "spark can open fire's files with a double click and show their icons in Explorer: scripts (.fire, .script), user interfaces (.fxml), solutions and projects, circuits, canvases, block and mesh models; for Markdown (.md) spark only goes into \"Open with\". A type another program already opens keeps it. This is written for you alone (no administrator rights needed) and can be undone in Tools > Options.",
       "introLinux": "spark can open fire's files with a double click and show their icons in the file manager: scripts (.fire, .script), user interfaces (.fxml), solutions and projects, circuits, canvases, block and mesh models; for Markdown (.md) spark only goes into \"Open with\". A type another program already opens keeps it. The desktop entry, the icons and the file types are installed for you alone (into ~/.local/share, no administrator rights needed) and can be taken out again in Tools > Options.",
       "on": "Tick the types spark should open:"
-    }
+    },
+    "lookIntro": "Dark or light: \"System\" follows the setting of your desktop.",
+    "summaryIntro": "This is what Finish does - nothing happens before.",
+    "standardHint": "The standard packages, their native libraries and the extensions to build. Otherwise this happens when they are first needed."
   },
   "run": {
     "busy": "A program, a build or a test run is still running.",
@@ -1216,7 +1224,8 @@
       "headers": "Precompiled headers of the runtime for native builds",
       "plugin": "Build the extension {name}",
       "model": "Download the model {name} ({size})",
-      "assistant": "Compile the assistant for this machine"
+      "assistant": "Compile the assistant for this machine",
+      "target": "Install {name} ({size})"
     },
     "noExtension": "The extension {name} is not there (or switched off).",
     "upToDate": "Already built.",
@@ -1239,7 +1248,8 @@
       "cancelled": "The preparation was cancelled - the rest is done when it is first needed.",
       "done": "spark is ready.",
       "doneWithErrors": "Done - {n} step(s) failed; that part is done again when it is first needed.",
-      "waiting": "Starting ..."
+      "waiting": "Starting ...",
+      "parallel": "{n} of {count} steps done"
     },
     "cancel": "Cancel",
     "continue": "Continue",
@@ -1248,7 +1258,9 @@
     "assistantFailed": "forge could not compile the assistant: {reason} - Continue anyway: it runs in the virtual machine (slower).",
     "resumed": "Again from the step that was cancelled.",
     "close.title": "Stop the preparation?",
-    "close.text": "{step} is still running. Stop it and close? A download goes on from where it stopped next time (Help > Setup Wizard, or when the assistant asks)."
+    "close.text": "{step} is still running. Stop it and close? A download goes on from where it stopped next time (Help > Setup Wizard, or when the assistant asks).",
+    "cancelStep": "Cancel this step",
+    "stepCancelled": "{step} was cancelled."
   },
   "setup": {
     "running": "forge {what} ...",
@@ -1900,5 +1912,39 @@
     "modelWhen.session": "With the next session",
     "modelWhen.session.tip": "The assistant keeps its model until it begins another session (New session, another one in its list) or starts again.",
     "modelWhen.cancel.tip": "Keeps the model the assistant has."
+  },
+  "targets": {
+    "intro": "Besides programs for Windows and Linux, fire builds for older systems and for ESP boards. Tick what you want: the downloads run side by side with the standard packages.",
+    "old": {
+      "name": "Old systems: DOS, Windows 3.1, Windows 9x, BIOS",
+      "detail": "The Open Watcom compiler for 16 and 32 bit programs of these systems, portable, found by forge in the folder Toolchains.",
+      "short": "Open Watcom (DOS, Windows 3.1/9x, BIOS)"
+    },
+    "esp32": {
+      "name": "ESP32 boards",
+      "detail": "ESP-IDF with its tools (compilers, CMake, Ninja, OpenOCD, Python environment) for ESP32, ESP32-S3 and ESP32-C3, installed with Espressif's installer.",
+      "short": "ESP-IDF (ESP32)"
+    },
+    "esp8266": {
+      "name": "ESP8266 boards",
+      "detail": "ESP8266_RTOS_SDK v3.4 with its tools and Python environment (git and Python 3 must be on this computer).",
+      "short": "ESP8266_RTOS_SDK (ESP8266)"
+    },
+    "unavailable": {
+      "old": "Not available on this machine: Open Watcom runs on 64-bit Windows and Linux.",
+      "esp": "Not available on this system."
+    },
+    "installed": "Installed: {folder}",
+    "goesTo": "Goes to {folder}",
+    "fallback": "{wanted} cannot be written - it will be installed for this user: {folder}",
+    "noFolder": "The folder next to forge",
+    "installedForUser": "Not writable, installed for this user: {folder}",
+    "notFound": "The installation ended, but spark does not find it in {folder}.",
+    "sizeMb": "about {size} MB",
+    "sizeGb": "about {size} GB",
+    "total": "To download: {size}",
+    "nothing": "Nothing selected - nothing to download.",
+    "later": "Not now? Tools > Install Additional Targets... shows this page again at any time.",
+    "point": "."
   }
 }

@@ -182,14 +182,32 @@ opaque; the dialogs keep acrylic, the panels in windows of their own follow the 
   program has natives in C++ and Build is TinyCC (chosen or automatic), the build hands it to the next compiler (GCC, else Clang or MSVC) and the build log
   says so in one line ([natives](../packages/natives.md#0-c-or-c)). Below the grid, *Quick build (the hare)* chooses the optimisation level of a quick build:
   -O0 or -O1.
-- **Setup wizard** (at the first start, *? > Setup Wizard*): its page *Compilers* is the same grid with the same checkbox (and, on Windows, Open Watcom for
-  the old PC targets); Start saves the choice and downloads what it lists.
+- **Setup wizard** (at the first start, *Help > Setup Wizard...*): one page at a time, each with its title, a short text, its choice and the row of buttons
+  (*Skip*, *Previous*, *Next*, *Finish*); the bar in the band shows where you are (*n/N*). *Enter* is *Next*, *Esc* skips. The pages: *Language*, *Look*,
+  *Git*, *Compilers* (the same grid as *Tools > Toolchain Settings*), **Additional targets**, *The assistant*, *File types* (Windows and Linux) and the *Summary*
+  with what *Finish* does. *Finish* applies the choices and prepares spark on a page of its own: a row per step with its progress bar, *Cancel* (one step by its
+  own button, or all), *Retry* and *Continue anyway* for a step that failed; the steps of different lanes run side by side (the standard packages, the model of
+  the assistant, each additional target), so the downloads do not wait for each other.
+  **Additional targets** offers what fire can also build for, each as a box with its size: *Old systems - DOS, Windows 3.1, Windows 9x, BIOS* (Open
+  Watcom, about 90 MB; 64-bit Windows and Linux), *ESP32 boards* (ESP-IDF with its tools through Espressif's installer EIM, about 2.6 GB) and *ESP8266 boards*
+  (ESP8266_RTOS_SDK v3.4 with its tools and Python environment, about 0.7 GB; needs git and Python 3). What is installed already is shown as such with its
+  folder (the lookups are the ones that forge and spark use later) and is not downloaded again; the choice is kept in `spark.targetsChosen`, the folder an
+  installation used in `spark.targetFolderOld`, `targetFolderEsp32` and `targetFolderEsp8266`. **Where it goes:** into the folder `Toolchains` next to forge
+  (`Toolchains/watcom`, `Toolchains/esp/<version>/esp-idf`, `Toolchains/esp/v3.4/ESP8266_RTOS_SDK`) - the setup of fire makes it writable for everyone - when spark can
+  really write a file there; when it cannot, the targets go to the folders of the user - Open Watcom into `%LOCALAPPDATA%\fire\Toolchains` (Linux and macOS:
+  `$XDG_DATA_HOME/fire/Toolchains`, else `~/.local/share/fire/Toolchains`), ESP-IDF and ESP8266_RTOS_SDK into `~/esp` (`%USERPROFILE%\esp`) - and the box and the step say
+  "installed for this user: <folder>"; forge and spark look there too. **Later:** *Tools > Install Additional Targets...* opens only this page (no other
+  page, nothing else is applied); the downloads, the progress and the failures are the same ([first steps](first-steps.md#the-setup-wizard)).
+  For tests and mirrors the addresses and folders can be changed by the environment: `FIRE_TARGETS_MIRROR` (the base address of the downloads fire does itself),
+  `FIRE_TARGETS_ESP8266_REPO`, `FIRE_TARGETS_ROOT`, `FIRE_TARGETS_USER_ROOT`, `FIRE_TARGETS_USER_ESP`, `FIRE_TARGETS_WORK`, `FIRE_TARGETS_GIT`, `FIRE_TARGETS_PYTHON`,
+  `FIRE_TARGETS_EIM`.
 - **The start** (the spark written in fire, `tools/spark`): `spark <file>` opens the file in the **small mode** (one document: spark's own title bar
   with the ☰ menu, the editor, output and runtime - no menus, strips or solution explorer). `spark <project | solution | folder>` starts in the **full
   mode** with its solution explorer and the welcome page. `spark` alone starts **small, without a document**, and shows the **welcome dialog** over it -
   modal, in a window of its own in the middle of the main window: a project or a solution chosen there (*New project*, *Open...*, a recent one) switches
   to the full mode; a file (*New script*, *New biscuit*, a recent file) or closing the dialog stays in the small mode (☰ > *Full Mode* switches by hand).
-  At the first start (and after an update) the setup wizard comes first, then the welcome dialog (*Options > General* switches the welcome dialog off).
+  At the first start (and after an update) the setup wizard comes first, then the welcome dialog (*Options > General* switches the welcome dialog off); *Tools > Install
+  Additional Targets...* brings back its page of the old systems, ESP32 and ESP8266.
   The dialogs of spark that have a window of their own open in the middle of the main window (`StartupPosition.ParentCenter`,
   [windows](../ui/windows.md#where-a-window-opens); on Wayland the compositor places them).
 - **Panels:** Output, Build log, Error list, Solution Explorer, Test Explorer ([testing](testing.md)), Todo ([notes](notes.md)), Devices

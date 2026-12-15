@@ -1,0 +1,715 @@
+// The additional targets of the setup wizard (Targets.fire, TargetsPage.fxml, Assets/target-install.txt, docs/tools/first-steps.md): the page with its cards, the
+// steps it makes, the installation from a mirror of the test (a file server and fake archives - never the network), what is found afterwards, a failure with
+// Retry, Cancel, the fallback folder of the user, what the settings keep. Headless; every folder is the test's own (FIRE_TARGETS_*, HOME).
+// FIRE_SPARK_SHOTS=<folder> writes the pages of the wizard (spark-wizard-<language>-<theme>-<page>.png).
+#import "testing"
+#import "filesystem"
+#import "process"
+#import "hash"
+#import "compression"
+
+// A file server for a folder (a program of its own, like ModelServer): every path is a file of the folder (404 otherwise), "Range: bytes=a-" as 206,
+// `chunk` bytes every 40 ms (0: at once); its port in a file, a line per request in <port>.log; it ends when the file `stop` is there.
+class FolderServer {
+    public Process Proc
+    public string Folder = ""
+    string portFile = ""
+    string stop = ""
+    public defined int Port = 0
+
+    construct(string root, string work, defined int chunk) {
+        this.Folder = root
+        this.portFile = IO.Path.Combine(work, "port")
+        this.stop = IO.Path.Combine(work, "stop")
+        var script = IO.Path.Combine(work, "folder_server.fire")
+        IO.File.WriteAllText(script, FolderServer.Source())
+        var options = new ProcessOptions()
+        options.Owned = true
+        options.RedirectOutput = true
+        options.MergeError = true
+        this.Proc = Process.Start(Spark.Services.Tools.Forge(), ["run", script, "--", root, this.portFile, this.stop, "" + chunk], options)
+        var waited = 0
+        while (!IO.File.Exists(this.portFile) && waited < 120000) {
+            Sleep(50)
+            waited = waited + 50
+        }
+        any p = IO.File.Exists(this.portFile) ? IO.File.ReadAllText(this.portFile).Trim().TryToInt() : undefined
+        if (p != undefined) { this.Port = p!int }
+    }
+
+    public string Mirror { get { return "http://127.0.0.1:" + this.Port } }
+    public string Requests() { return IO.File.Exists(this.portFile + ".log") ? IO.File.ReadAllText(this.portFile + ".log") : "" }
+
+    public undefined Close() {
+        IO.File.WriteAllText(this.stop, "")
+        var waited = 0
+        while (Process.IsAlive(this.Proc.Id) && waited < 10000) {
+            Sleep(50)
+            waited = waited + 50
+        }
+        try { this.Proc.Kill() } catch (Exception e) { }
+    }
+
+    static string Source() {
+        var lines = new List<string>()
+        lines.Add("#import \"net\"")
+        lines.Add("#import \"filesystem\"")
+        lines.Add("var args = Environment.Args")
+        lines.Add("string root = args[0]")
+        lines.Add("string portfile = args[1]")
+        lines.Add("string stop = args[2]")
+        lines.Add("defined int chunk = args[3].TryToInt()!int")
+        lines.Add("var listener = new Net.TcpListener(\"127.0.0.1\", 0, 8)")
+        lines.Add("IO.File.WriteAllText(portfile + \".tmp\", \"\" + listener.Port)")
+        lines.Add("IO.File.Move(portfile + \".tmp\", portfile)")
+        lines.Add("var log = portfile + \".log\"")
+        lines.Add("while (!IO.File.Exists(stop)) {")
+        lines.Add("    var c = listener.TryAccept(100)")
+        lines.Add("    if (c == undefined) { continue }")
+        lines.Add("    try {")
+        lines.Add("        c.ReadTimeout = 5000")
+        lines.Add("        string head = \"\"")
+        lines.Add("        byte b[] = new byte[4096]")
+        lines.Add("        while (head.IndexOf(\"\\r\\n\\r\\n\") < 0) {")
+        lines.Add("            defined int n = c.Read(b, 0, b.length)")
+        lines.Add("            if (n <= 0) { break }")
+        lines.Add("            head = head + IO.Utf8.GetString(b, 0, n)")
+        lines.Add("        }")
+        lines.Add("        var lines = head.Split(\"\\r\\n\")")
+        lines.Add("        var parts = lines[0].Split(\" \")")
+        lines.Add("        string path = parts.length > 1 ? parts[1] : \"\"")
+        lines.Add("        defined int from = 0")
+        lines.Add("        bool ranged = false")
+        lines.Add("        foreach (l in lines) {")
+        lines.Add("            string line = l")
+        lines.Add("            if (line.ToLower().StartsWith(\"range: bytes=\")) {")
+        lines.Add("                var spec = line.Substring(13)")
+        lines.Add("                from = spec.Substring(0, spec.IndexOf(\"-\")).TryToInt()!int")
+        lines.Add("                ranged = true")
+        lines.Add("            }")
+        lines.Add("        }")
+        lines.Add("        IO.File.AppendAllText(log, lines[0] + (ranged ? \" range \" + from : \"\") + \"\\n\")")
+        lines.Add("        var file = IO.Path.Combine(root, path.Substring(1))")
+        lines.Add("        if (path.IndexOf(\"..\") >= 0 || !IO.File.Exists(file)) { c.WriteString(\"HTTP/1.1 404 Not Found\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n\") }")
+        lines.Add("        else {")
+        lines.Add("            var data = IO.File.ReadAllBytes(file)")
+        lines.Add("            defined int size = data.length")
+        lines.Add("            if (from > size) { from = size }")
+        lines.Add("            string h = \"HTTP/1.1 \" + (ranged ? \"206 Partial Content\" : \"200 OK\") + \"\\r\\nContent-Type: application/octet-stream\\r\\nContent-Length: \" + (size - from) + \"\\r\\nETag: \\\"t1\\\"\\r\\nAccept-Ranges: bytes\\r\\nConnection: close\\r\\n\"")
+        lines.Add("            if (ranged) { h = h + \"Content-Range: bytes \" + from + \"-\" + (size - 1) + \"/\" + size + \"\\r\\n\" }")
+        lines.Add("            c.WriteString(h + \"\\r\\n\")")
+        lines.Add("            defined int at = from")
+        lines.Add("            while (at < size && !IO.File.Exists(stop)) {")
+        lines.Add("                defined int n = chunk > 0 ? chunk : size - at")
+        lines.Add("                if (at + n > size) { n = size - at }")
+        lines.Add("                c.Write(data, at, n)")
+        lines.Add("                at = at + n")
+        lines.Add("                if (chunk > 0) { Sleep(40) }")
+        lines.Add("            }")
+        lines.Add("        }")
+        lines.Add("    } catch (Exception e) { }")
+        lines.Add("    c.Close()")
+        lines.Add("}")
+        lines.Add("listener.Close()")
+        return "\n".Join(lines) + "\n"
+    }
+}
+
+
+class TargetFixture {
+    public static bool Windows() { return Environment.Platform == "windows" }
+
+    // A folder of the test with its own Toolchains, per-user folders and downloads; HOME points into it (the lookups of ESP-IDF look nowhere else). The mirror
+    // and the programs the steps look for are the test's (or nothing: no network by accident).
+    public static string Prepare(string name) {
+        var folder = McpFixture.Folder("targets-" + name)
+        foreach (sub in ["Toolchains", "user-toolchains", "work", "home", "served", "serverwork", "tools-home"]) { IO.Directory.CreateDirectory(IO.Path.Combine(folder, sub)) }
+        Environment.Set("FIRE_TARGETS_ROOT", IO.Path.Combine(folder, "Toolchains"))
+        Environment.Set("FIRE_TARGETS_USER_ROOT", IO.Path.Combine(folder, "user-toolchains"))
+        Environment.Set("FIRE_TARGETS_USER_ESP", IO.Path.Combine(IO.Path.Combine(folder, "home"), "esp"))
+        Environment.Set("FIRE_TARGETS_WORK", IO.Path.Combine(folder, "work"))
+        Environment.Set("FIRE_TARGETS_MIRROR", "http://127.0.0.1:1")
+        Environment.Set("HOME", IO.Path.Combine(folder, "home"))
+        Environment.Set("USERPROFILE", IO.Path.Combine(folder, "home"))
+        Environment.Set("IDF_TOOLS_PATH", IO.Path.Combine(folder, "tools-home"))
+        Environment.Set("IDF_PATH", "")
+        return folder
+    }
+
+    public static undefined Done() {
+        foreach (v in ["FIRE_TARGETS_ROOT", "FIRE_TARGETS_USER_ROOT", "FIRE_TARGETS_USER_ESP", "FIRE_TARGETS_WORK", "FIRE_TARGETS_MIRROR", "FIRE_TARGETS_ESP8266_REPO", "FIRE_TARGETS_EIM", "FIRE_TARGETS_GIT", "FIRE_TARGETS_PYTHON", "IDF_TOOLS_PATH"]) { Environment.Set(v, "") }
+    }
+
+    // The window of the first start reduced to what the targets need: no standard packages, no downloads of compilers.
+    public static SparkApp.FirstStartDialog Dialog(SparkApp.MainWindow w) {
+        w.Begin(new string[0])
+        SparkApp.FirstStartDialog d = w.OpenDialog!SparkApp.FirstStartDialog
+        d.Standard.IsChecked = false
+        d.Toolchains.Choice.Download = false
+        return d
+    }
+
+    // Ticks the card of the target `id` (as a click does: the sum follows).
+    public static undefined Tick(SparkApp.FirstStartDialog d, string id) {
+        foreach (c in d.Targets.Cards) { if (c.Kind.Id == id && !c.Box.IsChecked) { c.Box.Toggle() } }
+    }
+
+    public static string Keys(List<SparkApp.SetupStep> steps) {
+        var keys = new List<string>()
+        foreach (s in steps) { keys.Add(s.Key) }
+        return ",".Join(keys)
+    }
+
+    // Bytes that do not compress (so a download has a size).
+    public static byte[] Noise(defined int size) {
+        byte data[] = new byte[size]
+        defined int x = 12345
+        for (var i = 0; i < size; i = i + 1) {
+            x = (x * 1103515245 + 12345) % 2147483648
+            data[i] = (x / 65536) % 256
+        }
+        return data
+    }
+
+    static undefined Put(string dir, string rel, string content) {
+        var file = IO.Path.Combine(dir, rel)
+        IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(file))
+        IO.File.WriteAllText(file, content)
+    }
+
+    static undefined PutBytes(string dir, string rel, byte data[]) {
+        var file = IO.Path.Combine(dir, rel)
+        IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(file))
+        IO.File.WriteAllBytes(file, data)
+    }
+
+    // What Open Watcom's archive looks like (h/ and the folders of the compilers; `extra` bytes of filler).
+    public static undefined WatcomTree(string dir, defined int extra) {
+        foreach (rel in ["h/stdio.h", "binl/owcc", "binl64/owcc", "binnt/owcc.exe", "binnt64/owcc.exe"]) { TargetFixture.Put(dir, rel, "fake\n") }
+        if (extra > 0) { TargetFixture.PutBytes(dir, "lib386/filler.bin", TargetFixture.Noise(extra)) }
+    }
+
+    // The zip of the fake Open Watcom in the folder the mirror serves (as ow_portable_v2_stable.zip).
+    public static string WatcomZip(string folder, string served, defined int extra) {
+        var tree = IO.Path.Combine(folder, "watcom-tree")
+        if (IO.Directory.Exists(tree)) { IO.Directory.Delete(tree, true) }
+        TargetFixture.WatcomTree(tree, extra)
+        var zip = IO.Path.Combine(served, "ow_portable_v2_stable.zip")
+        if (IO.File.Exists(zip)) { IO.File.Delete(zip) }
+        Zip.Archive.CreateFromDirectory(tree, zip)
+        return zip
+    }
+
+    // Espressif's installer as the mirror offers it: the release list with the SHA-256 and the zip (a shell script `eim` that makes <folder>/<version>/esp-idf).
+    public static undefined EimMirror(string folder, string served) {
+        var tree = IO.Path.Combine(folder, "eim-tree")
+        if (IO.Directory.Exists(tree)) { IO.Directory.Delete(tree, true) }
+        var script = "#!/bin/sh\nfolder=\"\"\nver=\"\"\nwhile [ $# -gt 0 ]; do\n  case \"$1\" in\n    -p) folder=\"$2\"; shift;;\n    -i) ver=\"$2\"; shift;;\n  esac\n  shift\ndone\n" +
+                     "echo \"fake eim installs $ver into $folder\"\nmkdir -p \"$folder/$ver/esp-idf/tools\" || exit 3\necho \"#\" > \"$folder/$ver/esp-idf/tools/idf.py\"\nexit 0\n"
+        TargetFixture.Put(tree, "eim", script)
+        var zip = IO.Path.Combine(folder, "eim.zip")
+        if (IO.File.Exists(zip)) { IO.File.Delete(zip) }
+        Zip.Archive.CreateFromDirectory(tree, zip)
+        var bytes = IO.File.ReadAllBytes(zip)
+        var sha = ModelFixture.Sha(bytes)
+        var assets = new List<string>()
+        var releases = IO.Path.Combine(served, "github_assets/espressif/idf-im-ui/releases/download/v0.0.1")
+        IO.Directory.CreateDirectory(releases)
+        foreach (name in ["eim-cli-linux-x64.zip", "eim-cli-linux-aarch64.zip", "eim-cli-macos-x64.zip", "eim-cli-macos-aarch64.zip", "eim-cli-linux-armv7.zip"]) {
+            IO.File.WriteAllBytes(IO.Path.Combine(releases, name), bytes)
+            assets.Add("{\"name\": \"" + name + "\", \"size\": " + bytes.length + ", \"digest\": \"sha256:" + sha + "\"}")
+        }
+        TargetFixture.Put(served, "dl/eim/eim_unified_release.json", "{\"tag_name\": \"v0.0.1\", \"assets\": [" + ",".Join(assets) + "]}")
+    }
+
+    // A git repository with the tag v3.4 that holds what the installation of ESP8266_RTOS_SDK needs of the SDK (a fake idf_tools.py that makes the Python
+    // environment rtos3.4_py3.11_env in IDF_TOOLS_PATH); "" when git or python is not there.
+    public static string FakeRepository(string folder) {
+        var repo = IO.Path.Combine(folder, "esp8266-src")
+        try {
+            foreach (tool in [["git", "--version"], ["python3", "--version"]]) {
+                var r = Process.Run(tool[0], [tool[1]], undefined, 15000)
+                if (r.ExitCode != 0) { return "" }
+            }
+        } catch (Exception e) { return "" }
+        TargetFixture.Put(repo, "components/esp8266/include/esp_idf_version.h", "#define ESP_IDF_VERSION_MAJOR 3\n")
+        TargetFixture.Put(repo, "tools/idf.py", "#\n")
+        var py = "import os, sys\nprint('fake idf_tools', sys.argv[1], os.environ.get('IDF_PATH'))\nif sys.argv[1] == 'install-python-env':\n" +
+                 "    d = os.path.join(os.environ['IDF_TOOLS_PATH'], 'python_env', 'rtos3.4_py3.11_env', 'bin')\n    os.makedirs(d, exist_ok=True)\n" +
+                 "    p = os.path.join(d, 'python')\n    open(p, 'w').write('#!/bin/sh\\necho fake python $@\\nexit 0\\n')\n    os.chmod(p, 0o755)\n"
+        TargetFixture.Put(repo, "tools/idf_tools.py", py)
+        foreach (args in [["init", "-q", "."], ["add", "-A"], ["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "fake"], ["tag", "v3.4"]]) {
+            var options = new ProcessOptions()
+            options.WorkingDirectory = repo
+            var r = Process.Run("git", args, options, 30000)
+            if (r.ExitCode != 0) { return "" }
+        }
+        return repo
+    }
+}
+
+// Pumps the run until one step is in a state (and, for "running", at least some percent), as the cycle of the dialog's window would.
+class TargetProbe {
+    SparkApp.FirstStartDialog d
+    string key = ""
+    string state = ""
+    string other = ""
+    string otherState = ""
+
+    construct(SparkApp.FirstStartDialog d, string key, string state, string other = "", string otherState = "") {
+        this.d = d
+        this.key = key
+        this.state = state
+        this.other = other
+        this.otherState = otherState
+    }
+
+    static SparkApp.SetupStep Find(SparkApp.FirstStartDialog d, string key) {
+        foreach (s in d.Run.Steps) { if (s.Key == key) { return s } }
+        return undefined
+    }
+
+    public bool Holds() {
+        if (!this.d.IsClosed) { this.d.Tick() }
+        var s = TargetProbe.Find(this.d, this.key)
+        if (s == undefined || s.State != this.state) { return false }
+        if (this.other == "") { return true }
+        var o = TargetProbe.Find(this.d, this.other)
+        return o != undefined && o.State == this.otherState
+    }
+}
+
+// Until both steps of the lanes show their progress.
+class LanesProbe {
+    SparkApp.FirstStartDialog d
+
+    construct(SparkApp.FirstStartDialog d) { this.d = d }
+
+    public bool Holds() {
+        this.d.Tick()
+        return this.d.Run.Steps[1].Percent >= 34 && this.d.Run.Steps[2].Percent >= 62
+    }
+}
+
+class TargetSetupTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    static bool Until(SparkApp.MainWindow w, SparkApp.FirstStartDialog d, string key, string state, string other = "", string otherState = "") {
+        var probe = new TargetProbe(d, key, state, other, otherState)
+        return w.Services.RunUntil(func () on probe => { return this.Holds() }, 120000)
+    }
+
+    [Test "the page of the additional targets (after the compilers): a card per target - old systems (Open Watcom), ESP32, ESP8266 - none ticked at first; ticking sums the downloads up and makes steps (each target a lane of its own, next to the standard packages); the summary names them"]
+    undefined PageAndPlan() {
+        TargetFixture.Prepare("page")
+        var w = Prep.Window("targets-page", "dark", true)
+        var d = TargetFixture.Dialog(w)
+        Testing.Assert.AreEqual("toolchains", d.PageNames[3])
+        Testing.Assert.AreEqual("targets", d.PageNames[4])
+        Testing.Assert.AreEqual("assistant", d.PageNames[5])
+        Testing.Assert.AreEqual(3, d.Targets.Cards.Count)
+        foreach (c in d.Targets.Cards) {
+            Testing.Assert.IsFalse(c.Kind.Installed)
+            Testing.Assert.IsFalse(c.Box.IsChecked)
+        }
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[0].Kind.Name, "DOS") && Prep.Has(d.Targets.Cards[0].Kind.Name, "BIOS"), d.Targets.Cards[0].Kind.Name)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[1].Kind.Name, "ESP32") && Prep.Has(d.Targets.Cards[2].Kind.Name, "ESP8266"))
+        // (a size on each, and where it goes)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[0].Box.Text, "90 MB"), d.Targets.Cards[0].Box.Text)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[1].Box.Text, "2.6 GB"), d.Targets.Cards[1].Box.Text)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[0].state.Text, IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "watcom")), d.Targets.Cards[0].state.Text)
+        Testing.Assert.IsFalse(Prep.Has(TargetFixture.Keys(d.Plan()), "target:"))
+        Testing.Assert.AreEqual("Nothing selected - nothing to download.", d.Targets.total.Text)
+        d.Standard.IsChecked = true
+        TargetFixture.Tick(d, "old")
+        TargetFixture.Tick(d, "esp8266")
+        Testing.Assert.AreEqual("To download: about 790 MB", d.Targets.total.Text)
+        var plan = d.Plan()
+        var keys = TargetFixture.Keys(plan)
+        Testing.Assert.IsTrue(Prep.Has(keys, "standard") && Prep.Has(keys, "target:old") && Prep.Has(keys, "target:esp8266") && !Prep.Has(keys, "target:esp32"), keys)
+        foreach (s in plan) {
+            if (s.Key == "target:old") { Testing.Assert.AreEqual("old", s.Lane) }
+            if (s.Key == "target:esp8266") { Testing.Assert.AreEqual("esp", s.Lane) }
+            if (s.Key == "standard") { Testing.Assert.AreEqual("main", s.Lane) }
+        }
+        d.ShowPage(d.Pages.Count - 1)
+        var text = ""
+        foreach (l in d.Summary.Children) { text = text + (l!UI.Label).Text + "\n" }
+        Testing.Assert.IsTrue(Prep.Has(text, "Additional targets: Open Watcom"), text)
+        Testing.Assert.IsTrue(Prep.Has(text, "ESP8266_RTOS_SDK (ESP8266)"), text)
+        d.Press("cancel")
+        TargetFixture.Done()
+    }
+
+    [Test "targets that are there already are shown as installed (where - the same lookups that forge and spark use later), cannot be ticked and make no step: Open Watcom in Toolchains, ESP-IDF in Toolchains/esp, ESP8266_RTOS_SDK in ~/esp; a step of one that is found by then is done at once without the network"]
+    undefined Installed() {
+        var folder = TargetFixture.Prepare("installed")
+        var root = Environment.Get("FIRE_TARGETS_ROOT")
+        TargetFixture.WatcomTree(IO.Path.Combine(root, "watcom"), 0)
+        IO.Directory.CreateDirectory(IO.Path.Combine(root, "esp/v5.4/esp-idf/tools"))
+        IO.File.WriteAllText(IO.Path.Combine(root, "esp/v5.4/esp-idf/tools/idf.py"), "#\n")
+        var sdk8266 = IO.Path.Combine(folder, "home/esp/v3.4/ESP8266_RTOS_SDK")
+        IO.Directory.CreateDirectory(IO.Path.Combine(sdk8266, "tools"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(sdk8266, "components/esp8266"))
+        IO.File.WriteAllText(IO.Path.Combine(sdk8266, "tools/idf.py"), "#\n")
+        var w = Prep.Window("targets-installed", "dark", true)
+        var d = TargetFixture.Dialog(w)
+        foreach (c in d.Targets.Cards) {
+            Testing.Assert.IsTrue(c.Kind.Installed, c.Kind.Id)
+            Testing.Assert.IsFalse(c.Box.Enabled)
+            Testing.Assert.IsTrue(c.Box.IsChecked)
+            Testing.Assert.IsTrue(Prep.Has(c.state.Text, "Installed: "), c.state.Text)
+        }
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[0].state.Text, IO.Path.Combine(root, "watcom")), d.Targets.Cards[0].state.Text)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[1].state.Text, "esp-idf"), d.Targets.Cards[1].state.Text)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[2].state.Text, "ESP8266_RTOS_SDK"), d.Targets.Cards[2].state.Text)
+        Testing.Assert.AreEqual("", TargetFixture.Keys(d.Plan()))
+        Testing.Assert.AreEqual(0, d.Targets.Wanted().Count)
+        d.ShowPage(d.PageNames.IndexOf("targets"))
+        Prep.Shot(w, d, "spark-targets-installed")
+        // (a step for it all the same - the lane's step before it installed it: nothing to do, no network - the mirror of the test is no server)
+        var step = SparkApp.TargetSetup.Step(w, d.Targets.Kinds[0])
+        Testing.Assert.AreEqual("done", step.Hooks.Before(step))
+        Testing.Assert.AreEqual(0, IO.Directory.GetFiles(Environment.Get("FIRE_TARGETS_WORK")).Count)
+        TargetFixture.Done()
+    }
+
+    [Test "what the page chose is kept in the settings (spark.targetsChosen) and ticked again the next time; Tools > Install Additional Targets shows only that page (no turning, Finish installs, nothing else is applied and the first start is not marked done)"]
+    undefined Remembered() {
+        TargetFixture.Prepare("remembered")
+        var w = Prep.Window("targets-remembered", "dark", true)
+        var d = TargetFixture.Dialog(w)
+        TargetFixture.Tick(d, "esp32")
+        TargetFixture.Tick(d, "old")
+        d.StepsForTests = new List<SparkApp.SetupStep>(Owns.Values)
+        d.ShowPage(d.Pages.Count - 1)
+        d.Press("ok")
+        Testing.Assert.IsTrue(d.IsClosed)
+        Testing.Assert.AreEqual("old,esp32", w.Settings.Get("spark", "targetsChosen", "")!string)
+        // the command of the menu: only the page of the targets
+        w.InstallTargets(undefined)
+        SparkApp.FirstStartDialog again = w.OpenDialog!SparkApp.FirstStartDialog
+        Testing.Assert.IsTrue(again != undefined && again.Single == "targets")
+        Testing.Assert.AreEqual("targets", again.PageNames[again.PageIndex])
+        Testing.Assert.IsTrue(again.Targets.Cards[0].Box.IsChecked && again.Targets.Cards[1].Box.IsChecked && !again.Targets.Cards[2].Box.IsChecked)
+        Testing.Assert.IsFalse(again.Back.Visible || again.Next.Visible)
+        Testing.Assert.IsTrue(again.Finish.Visible)
+        Testing.Assert.AreEqual("", again.Counter.Text)
+        Testing.Assert.AreEqual("Additional targets", again.Step.Text)
+        Testing.Assert.AreEqual("target:old,target:esp32", TargetFixture.Keys(again.Plan()))
+        TargetFixture.Tick(again, "esp8266")
+        again.Targets.Cards[0].Box.Toggle()
+        again.StepsForTests = new List<SparkApp.SetupStep>(Owns.Values)
+        again.Press("ok")
+        Testing.Assert.IsTrue(again.IsClosed)
+        Testing.Assert.AreEqual("esp32,esp8266", w.Settings.Get("spark", "targetsChosen", "")!string)
+        // (the language, the look and the rest were not touched)
+        Testing.Assert.AreEqual("", w.Settings.Get("spark", "culture", "")!string)
+        TargetFixture.Done()
+    }
+
+    [Test "Open Watcom from the mirror (FIRE_TARGETS_MIRROR, a file server of the test with a fake archive): the step downloads and unpacks it with its progress into Toolchains/watcom - where forge's toolchain lookup finds it -, the dialog closes, the folder is kept in the settings (spark.targetFolderOld), the archive is taken away again"]
+    undefined WatcomFromMirror() {
+        var folder = TargetFixture.Prepare("watcom")
+        var served = IO.Path.Combine(folder, "served")
+        TargetFixture.WatcomZip(folder, served, 200000)
+        var server = new FolderServer(served, IO.Path.Combine(folder, "serverwork"), 0)
+        Testing.Assert.IsTrue(server.Port > 0)
+        Environment.Set("FIRE_TARGETS_MIRROR", server.Mirror)
+        var w = Prep.Window("targets-watcom", "dark", true)
+        var d = TargetFixture.Dialog(w)
+        TargetFixture.Tick(d, "old")
+        d.ShowPage(d.Pages.Count - 1)
+        d.Press("ok")
+        Testing.Assert.IsTrue(d.Run != undefined && d.Run.Steps.Count == 1)
+        Testing.Assert.IsTrue(Prep.Until(w, d, "closed"), "the installation did not end")
+        var log = ModelFixture.Log(d)
+        var target = IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "watcom")
+        Testing.Assert.AreEqual("done", d.Run.Steps[0].State, log)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(target, "h/stdio.h")), log)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(target, TargetFixture.Windows() ? "binnt64/owcc.exe" : "binl64/owcc")), log)
+        Testing.Assert.IsTrue(Prep.Has(log, "Downloading... ") && Prep.Has(log, "Unpacking... "), log)
+        Testing.Assert.IsTrue(Prep.Has(server.Requests(), "GET /ow_portable_v2_stable.zip"), server.Requests())
+        // (the lookup of spark - the one of forge: native/forge/build/toolchain.c - finds it, the page says installed)
+        Testing.Assert.AreEqual(1, SparkApp.ToolchainScan.Find("watcom", SparkApp.ToolchainScan.Roots(w)) != undefined ? 1 : 0)
+        Testing.Assert.AreEqual(target, w.Settings.Get("spark", "targetFolderOld", "")!string)
+        Testing.Assert.AreEqual("old", w.Settings.Get("spark", "targetsChosen", "")!string)
+        Testing.Assert.AreEqual(0, IO.Directory.GetFiles(Environment.Get("FIRE_TARGETS_WORK")).Count)
+        Testing.Assert.IsFalse(IO.Directory.Exists(IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), ".watcom-unpack")))
+        w.ShowFirstStart("targets")
+        SparkApp.FirstStartDialog next = w.OpenDialog!SparkApp.FirstStartDialog
+        Testing.Assert.IsTrue(next.Targets.Cards[0].Kind.Installed)
+        server.Close()
+        TargetFixture.Done()
+    }
+
+    [Test "the targets run side by side with the standard packages (a lane each): while a slow step of the main lane runs the target of another lane goes through; two targets of the one esp lane run one after the other"]
+    undefined Parallel() {
+        var folder = TargetFixture.Prepare("parallel")
+        var served = IO.Path.Combine(folder, "served")
+        TargetFixture.WatcomZip(folder, served, 1000)
+        var server = new FolderServer(served, IO.Path.Combine(folder, "serverwork"), 0)
+        Environment.Set("FIRE_TARGETS_MIRROR", server.Mirror)
+        var slow = IO.Path.Combine(folder, "slow.fire")
+        IO.File.WriteAllText(slow, "#import \"process\"\nSleep(9000)\nprint(\"slow done\")\n")
+        var w = Prep.Window("targets-parallel", "dark", true)
+        var d = TargetFixture.Dialog(w)
+        d.MoreStepsForTests = new List<SparkApp.SetupStep>(Owns.Values)
+        d.MoreStepsForTests.Add(new SparkApp.SetupStep("slow", "Slow step", ["run", slow]))
+        TargetFixture.Tick(d, "old")
+        d.ShowPage(d.Pages.Count - 1)
+        d.Press("ok")
+        Testing.Assert.AreEqual(2, d.Run.Lanes.Count)
+        Testing.Assert.IsTrue(TargetSetupTests.Until(w, d, "target:old", "done", "slow", "running"), "the target did not finish while the slow step ran: " + ModelFixture.Log(d))
+        Testing.Assert.IsTrue(Prep.Until(w, d, "closed"))
+        Testing.Assert.AreEqual("done", d.Run.Steps[0].State)
+        Testing.Assert.AreEqual("done", d.Run.Steps[1].State)
+        Testing.Assert.IsTrue(Prep.Has(d.Prepare.Headline.Text, "ready") || d.Prepare.Headline.Text != "")
+        server.Close()
+        TargetFixture.Done()
+    }
+
+    [Test "ESP-IDF through Espressif's installer from the mirror (a release list with the SHA-256, a fake EIM that makes the folder of the version): into Toolchains/esp/<version>/esp-idf, where the lookup of ESP-IDF finds it; Linux and macOS (the fake is a shell script)"]
+    undefined EspFromMirror() {
+        if (TargetFixture.Windows()) { return }
+        var folder = TargetFixture.Prepare("esp")
+        var served = IO.Path.Combine(folder, "served")
+        TargetFixture.EimMirror(folder, served)
+        var server = new FolderServer(served, IO.Path.Combine(folder, "serverwork"), 0)
+        Environment.Set("FIRE_TARGETS_MIRROR", server.Mirror)
+        var w = Prep.Window("targets-esp", "dark", true)
+        var d = TargetFixture.Dialog(w)
+        TargetFixture.Tick(d, "esp32")
+        d.ShowPage(d.Pages.Count - 1)
+        d.Press("ok")
+        Testing.Assert.IsTrue(Prep.Until(w, d, "closed"), "the installation did not end: " + ModelFixture.Log(d))
+        var log = ModelFixture.Log(d)
+        var idf = IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "esp/" + SparkApp.TargetSetup.IdfVersion + "/esp-idf")
+        Testing.Assert.AreEqual("done", d.Run.Steps[0].State, log)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(idf, "tools/idf.py")), log)
+        Testing.Assert.IsTrue(Prep.Has(log, "SHA-256") && Prep.Has(log, "fake eim installs " + SparkApp.TargetSetup.IdfVersion), log)
+        Testing.Assert.IsTrue(Prep.Has(server.Requests(), "/dl/eim/eim_unified_release.json"), server.Requests())
+        Testing.Assert.IsTrue(Prep.Has(server.Requests(), "/github_assets/espressif/idf-im-ui/releases/download/v0.0.1/eim-cli-"), server.Requests())
+        // (the lookup of spark finds it for a board of the ESP32 family)
+        Testing.Assert.AreEqual(idf, SparkApp.TargetSetup.Lookup(w, "esp32").Find().Root)
+        Testing.Assert.AreEqual(idf, w.Settings.Get("spark", "targetFolderEsp32", "")!string)
+        server.Close()
+        TargetFixture.Done()
+    }
+
+    [Test "ESP8266_RTOS_SDK: git clone of the tag (a repository of the test, FIRE_TARGETS_ESP8266_REPO), the tools of the SDK (a fake idf_tools.py) and its Python environment, setuptools below 70 into it - found by the lookup of the target esp8266; needs git and python 3 (the test ends where they are not)"]
+    undefined Esp8266Clone() {
+        if (TargetFixture.Windows()) { return }
+        var folder = TargetFixture.Prepare("esp8266")
+        var repo = TargetFixture.FakeRepository(folder)
+        if (repo == "") { return }
+        Environment.Set("FIRE_TARGETS_ESP8266_REPO", repo)
+        var w = Prep.Window("targets-esp8266", "dark", true)
+        var d = TargetFixture.Dialog(w)
+        TargetFixture.Tick(d, "esp8266")
+        d.ShowPage(d.Pages.Count - 1)
+        d.Press("ok")
+        Testing.Assert.IsTrue(Prep.Until(w, d, "closed"), "the installation did not end: " + ModelFixture.Log(d))
+        var log = ModelFixture.Log(d)
+        var sdk = IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "esp/" + SparkApp.TargetSetup.Esp8266Tag + "/ESP8266_RTOS_SDK")
+        Testing.Assert.AreEqual("done", d.Run.Steps[0].State, log)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(sdk, "tools/idf_tools.py")), log)
+        Testing.Assert.IsTrue(Prep.Has(log, "fake idf_tools install") && Prep.Has(log, "fake idf_tools install-python-env"), log)
+        Testing.Assert.IsTrue(Prep.Has(log, "fake python -m pip install setuptools<70"), log)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(folder, "tools-home/python_env/rtos3.4_py3.11_env/bin/python")))
+        Testing.Assert.AreEqual(sdk, SparkApp.TargetSetup.Lookup(w, "esp8266").Find().Root)
+        Testing.Assert.AreEqual(sdk, w.Settings.Get("spark", "targetFolderEsp8266", "")!string)
+        TargetFixture.Done()
+    }
+
+    [Test "a download that fails (the file is not on the server): the step fails after its attempts and says so, Retry and Continue anyway are offered; the file on the server - Retry installs it and the dialog closes"]
+    undefined FailureAndRetry() {
+        var folder = TargetFixture.Prepare("failure")
+        var served = IO.Path.Combine(folder, "served")
+        var server = new FolderServer(served, IO.Path.Combine(folder, "serverwork"), 0)
+        Environment.Set("FIRE_TARGETS_MIRROR", server.Mirror)
+        var w = Prep.Window("targets-failure", "dark", true)
+        var d = TargetFixture.Dialog(w)
+        TargetFixture.Tick(d, "old")
+        d.ShowPage(d.Pages.Count - 1)
+        d.Press("ok")
+        Testing.Assert.IsTrue(TargetSetupTests.Until(w, d, "target:old", "failed"), "the step did not fail: " + ModelFixture.Log(d))
+        Testing.Assert.IsTrue(d.Retry.Visible && d.SkipStep.Visible && !d.Stop.Visible)
+        Testing.Assert.IsTrue(d.Run.Steps[0].Error != "")
+        Testing.Assert.IsTrue(Prep.Has(ModelFixture.Log(d), "Installing Open Watcom failed"), ModelFixture.Log(d))
+        Testing.Assert.IsFalse(IO.Directory.Exists(IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "watcom")))
+        Testing.Assert.AreEqual("", w.Settings.Get("spark", "targetFolderOld", "")!string)
+        // (now it is there)
+        TargetFixture.WatcomZip(folder, served, 1000)
+        d.Press("retry")
+        Testing.Assert.IsTrue(Prep.Until(w, d, "closed"), "Retry did not install: " + ModelFixture.Log(d))
+        Testing.Assert.AreEqual("done", d.Run.Steps[0].State)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "watcom/h/stdio.h")))
+        server.Close()
+        TargetFixture.Done()
+    }
+
+    [Test "Cancel while an archive comes: the step is cancelled, what came stays in the .part; Retry goes on from there (Range) and the installation is through"]
+    undefined CancelAndResume() {
+        var folder = TargetFixture.Prepare("cancel")
+        var served = IO.Path.Combine(folder, "served")
+        TargetFixture.WatcomZip(folder, served, 1500000)
+        var server = new FolderServer(served, IO.Path.Combine(folder, "serverwork"), 12000)
+        Environment.Set("FIRE_TARGETS_MIRROR", server.Mirror)
+        var w = Prep.Window("targets-cancel", "dark", true)
+        var d = TargetFixture.Dialog(w)
+        TargetFixture.Tick(d, "old")
+        d.ShowPage(d.Pages.Count - 1)
+        d.Press("ok")
+        Testing.Assert.IsTrue(ModelFixture.Reached(w, d, "target:old", 15), "the download did not run: " + ModelFixture.Log(d))
+        Testing.Assert.IsTrue(d.Run.Steps[0].Percent >= 15)
+        d.Press("stop")
+        Testing.Assert.AreEqual("cancelled", d.Run.Steps[0].State)
+        Testing.Assert.IsTrue(d.Retry.Visible)
+        var part = IO.Path.Combine(Environment.Get("FIRE_TARGETS_WORK"), "fire-watcom.zip.part")
+        Testing.Assert.IsTrue(IO.File.Exists(part) && IO.File.Size(part) > 0)
+        Testing.Assert.IsFalse(IO.Directory.Exists(IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "watcom")))
+        d.Press("retry")
+        Testing.Assert.IsTrue(Prep.Until(w, d, "closed"), "the installation did not go on: " + ModelFixture.Log(d))
+        Testing.Assert.AreEqual("done", d.Run.Steps[0].State)
+        Testing.Assert.IsTrue(Prep.Has(server.Requests(), " range "), server.Requests())
+        Testing.Assert.IsTrue(Prep.Has(ModelFixture.Log(d), "Continuing the download"), ModelFixture.Log(d))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "watcom/h/stdio.h")))
+        server.Close()
+        TargetFixture.Done()
+    }
+
+    [Test "the folder Toolchains cannot be written (a real try: it cannot be made): the targets go to the folders of the user - Open Watcom into its per-user Toolchains, ESP-IDF into ~/esp/<version>/esp-idf - the card and the step say so, the lookups find them there, the settings keep the folders; Linux and macOS (the fake EIM is a shell script)"]
+    undefined Fallback() {
+        if (TargetFixture.Windows()) { return }
+        var folder = TargetFixture.Prepare("fallback")
+        // (a file where the parent folder of Toolchains should be: it cannot be made, whoever runs the test)
+        var blocked = IO.Path.Combine(folder, "blocked")
+        IO.File.WriteAllText(blocked, "a file")
+        var shared = IO.Path.Combine(blocked, "Toolchains")
+        Environment.Set("FIRE_TARGETS_ROOT", shared)
+        var served = IO.Path.Combine(folder, "served")
+        TargetFixture.WatcomZip(folder, served, 1000)
+        TargetFixture.EimMirror(folder, served)
+        var server = new FolderServer(served, IO.Path.Combine(folder, "serverwork"), 0)
+        Environment.Set("FIRE_TARGETS_MIRROR", server.Mirror)
+        var w = Prep.Window("targets-fallback", "dark", true)
+        var place = SparkApp.TargetSetup.PlaceOf(w, "old")
+        Testing.Assert.IsTrue(place.Fallback)
+        Testing.Assert.AreEqual(IO.Path.Combine(folder, "user-toolchains"), place.Folder)
+        Testing.Assert.IsTrue(Prep.Has(place.Note, shared) && Prep.Has(place.Note, place.Folder), place.Note)
+        var espPlace = SparkApp.TargetSetup.PlaceOf(w, "esp32")
+        Testing.Assert.IsTrue(espPlace.Fallback)
+        Testing.Assert.AreEqual(IO.Path.Combine(folder, "home/esp"), espPlace.Folder)
+        var d = TargetFixture.Dialog(w)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[0].state.Text, "cannot be written") && Prep.Has(d.Targets.Cards[0].state.Text, "user-toolchains"), d.Targets.Cards[0].state.Text)
+        TargetFixture.Tick(d, "old")
+        TargetFixture.Tick(d, "esp32")
+        d.ShowPage(d.PageNames.IndexOf("targets"))
+        Prep.Shot(w, d, "spark-targets-fallback")
+        d.ShowPage(d.Pages.Count - 1)
+        d.Press("ok")
+        Testing.Assert.AreEqual(2, d.Run.Lanes.Count)
+        Testing.Assert.IsTrue(Prep.Until(w, d, "closed"), "the installation did not end: " + ModelFixture.Log(d))
+        var log = ModelFixture.Log(d)
+        Testing.Assert.AreEqual("done", d.Run.Steps[0].State, log)
+        Testing.Assert.AreEqual("done", d.Run.Steps[1].State, log)
+        var watcom = IO.Path.Combine(folder, "user-toolchains/watcom")
+        var idf = IO.Path.Combine(folder, "home/esp/" + SparkApp.TargetSetup.IdfVersion + "/esp-idf")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(watcom, "h/stdio.h")), log)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(idf, "tools/idf.py")), log)
+        Testing.Assert.IsTrue(Prep.Has(log, "installed for this user") || Prep.Has(log, "cannot be written"), log)
+        Testing.Assert.IsTrue(Prep.Has(d.Run.Steps[0].Detail, "installed for this user"), d.Run.Steps[0].Detail)
+        // (the lookups find them there: forge's - the user's Toolchains next to the shared one -, spark's ESP lookup)
+        Testing.Assert.IsTrue(SparkApp.ToolchainScan.Find("watcom", SparkApp.ToolchainScan.Roots(w)) != undefined)
+        Testing.Assert.AreEqual(idf, SparkApp.TargetSetup.Lookup(w, "esp32").Find().Root)
+        Testing.Assert.AreEqual(watcom, w.Settings.Get("spark", "targetFolderOld", "")!string)
+        Testing.Assert.AreEqual(idf, w.Settings.Get("spark", "targetFolderEsp32", "")!string)
+        server.Close()
+        TargetFixture.Done()
+    }
+
+    [Test "a run with lanes on its page (FIRE_SPARK_SHOTS writes spark-prepare-lanes-<theme>.png): the headline counts the steps, a row per step with its place and bar and a button that stops that step alone - the other lane goes on -, Retry takes the stopped one up again, Cancel stops what runs"]
+    undefined LanesAndStepButtons() {
+        var folder = TargetFixture.Prepare("lanes")
+        var one = IO.Path.Combine(folder, "one.fire")
+        var two = IO.Path.Combine(folder, "two.fire")
+        IO.File.WriteAllText(one, "#import \"process\"\nprint(\"Downloading... 34% (30 MB of 90 MB, 4.2 MB/s)\")\nSleep(30000)\n")
+        IO.File.WriteAllText(two, "#import \"process\"\nprint(\"Downloading... 62% (1.6 GB of 2.6 GB, 11 MB/s)\")\nSleep(30000)\n")
+        foreach (theme in ["dark", "light"]) {
+            var w = Prep.Window("targets-lanes-" + theme, theme, true)
+            var d = TargetFixture.Dialog(w)
+            d.StepsForTests = new List<SparkApp.SetupStep>(Owns.Values)
+            var a = new SparkApp.SetupStep("target:old", "Install Open Watcom (DOS, Windows 3.1/9x, BIOS) (about 90 MB)", ["run", one])
+            a.Lane = "old"
+            a.Detail = IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "watcom")
+            var b = new SparkApp.SetupStep("target:esp32", "Install ESP-IDF (ESP32) (about 2.6 GB)", ["run", two])
+            b.Lane = "esp"
+            b.Detail = "Not writable, installed for this user: " + IO.Path.Combine(folder, "home/esp/v5.5.6/esp-idf")
+            foreach (s in [a, b]) { s.Variables["FIRE_STDOUT_LINES"] = "1" }
+            d.StepsForTests.Add(Prep.Good("standard"))
+            d.StepsForTests.Add(a)
+            d.StepsForTests.Add(b)
+            d.ShowPage(d.Pages.Count - 1)
+            d.Press("ok")
+            Testing.Assert.AreEqual(3, d.Run.Lanes.Count)
+            var probe = new LanesProbe(d)
+            Testing.Assert.IsTrue(w.Services.RunUntil(func () on probe => { return this.Holds() }, 90000), "the steps did not run: " + ModelFixture.Log(d))
+            Testing.Assert.AreEqual(34, d.Run.Steps[1].Percent)
+            Testing.Assert.AreEqual(62, d.Run.Steps[2].Percent)
+            Testing.Assert.IsTrue(Prep.Has(d.Prepare.Headline.Text, "of 3 steps done"), d.Prepare.Headline.Text)
+            Testing.Assert.IsTrue(d.Prepare.Stops[1].Visible && d.Prepare.Stops[2].Visible)
+            Testing.Assert.IsTrue(Prep.Has(d.Prepare.Lines[1].Text, "34%"), d.Prepare.Lines[1].Text)
+            Prep.Shot(w, d, "spark-prepare-lanes-" + theme)
+            // the first one alone is stopped: the other goes on
+            d.Prepare.Stops[1].Click()
+            Testing.Assert.AreEqual("cancelled", d.Run.Steps[1].State)
+            Testing.Assert.AreEqual("running", d.Run.Steps[2].State)
+            d.Tick()
+            Testing.Assert.IsTrue(d.Retry.Visible)
+            Testing.Assert.IsFalse(d.Prepare.Stops[1].Visible)
+            // Cancel: the rest is stopped
+            d.Press("stop")
+            Testing.Assert.AreEqual("cancelled", d.Run.Steps[2].State)
+            Testing.Assert.IsTrue(d.Run.Finished)
+            d.Run.Cancel()
+            d.Press("done")
+            Testing.Assert.IsTrue(d.IsClosed)
+        }
+        TargetFixture.Done()
+    }
+
+    [Test "the pages of the wizard in every language and both looks. FIRE_SPARK_SHOTS=<folder> writes spark-wizard-<language>-<theme>-<page>.png"]
+    undefined Pictures() {
+        var folder = Prep.Shots()
+        var cultures = new List<string>(["en"])
+        var themes = new List<string>(["dark"])
+        if (folder != "") {
+            cultures = new List<string>(["en", "de", "es", "fr", "pl", "ru"])
+            themes = new List<string>(["dark", "light"])
+        }
+        TargetFixture.Prepare("pictures")
+        foreach (culture in cultures) {
+            foreach (theme in themes) {
+                var w = Prep.Window("wizard-" + culture + "-" + theme, theme, true)
+                I18n.Culture = culture
+                w.Begin(new string[0])
+                SparkApp.FirstStartDialog d = w.OpenDialog!SparkApp.FirstStartDialog
+                Testing.Assert.IsTrue(d != undefined)
+                for (var i = 0; i < d.Pages.Count; i = i + 1) {
+                    if (d.PageNames[i] == "targets") {
+                        d.Targets.Cards[0].Box.IsChecked = true
+                        d.Targets.Cards[2].Box.IsChecked = true
+                        d.Targets.Sum()
+                    }
+                    d.ShowPage(i)
+                    Prep.Shot(w, d, "spark-wizard-" + culture + "-" + theme + "-" + d.PageNames[i])
+                }
+                d.Press("cancel")
+            }
+        }
+        I18n.Culture = "en"
+        TargetFixture.Done()
+    }
+}

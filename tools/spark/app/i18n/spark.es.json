@@ -300,7 +300,9 @@
     "git.identity": "_Identidad de los commits...",
     "git.identity.tip": "Fija el nombre y el correo que git escribe en sus commits (user.name y user.email), para este repositorio o para todos. También se abre sola cuando un commit falla porque git no sabe quién es usted.",
     "git.marks": "_Estados de archivos en el explorador",
-    "git.marks.tip": "Muestra una letra de color junto a cada archivo cambiado (M cambiado, A añadido, D borrado, R renombrado, ? nuevo, ! conflicto) y un * en las carpetas que los contienen. Un solo git status sirve para todos; desactivado si la carpeta no es un repositorio."
+    "git.marks.tip": "Muestra una letra de color junto a cada archivo cambiado (M cambiado, A añadido, D borrado, R renombrado, ? nuevo, ! conflicto) y un * en las carpetas que los contienen. Un solo git status sirve para todos; desactivado si la carpeta no es un repositorio.",
+    "tools.targets": "Instalar destinos _adicionales...",
+    "tools.targets.tip": "Abre la página Destinos adicionales del asistente de configuración: sistemas antiguos (DOS, Windows 3.1/9x, BIOS con Open Watcom), ESP32 y ESP8266, descargados e instalados junto a forge."
   },
   "hamburger": {
     "tip": "Menú (Alt+M)",
@@ -825,7 +827,8 @@
       "summary": "Resumen",
       "language": "Selección de idioma",
       "look": "Aspecto",
-      "filetypes": "Tipos de archivo"
+      "filetypes": "Tipos de archivo",
+      "targets": "Destinos adicionales"
     },
     "back": "Anterior",
     "next": "Siguiente",
@@ -855,7 +858,7 @@
       "none.tip": "Ahora no se descarga nada: el asistente ofrece un modelo cuando se le llama (Ctrl+^).",
       "hintCatalog": "Finalizar descarga el modelo elegido (comprobado por su SHA-256; una descarga interrumpida continúa donde se detuvo) y compila el asistente para este equipo. La elección se guarda en assistant.json; Ayuda > Asistente de configuración vuelve a mostrar esta página."
     },
-    "standard": "Preparar spark para esta máquina ahora: los paquetes estándar, sus bibliotecas nativas y las extensiones que compilar (recomendado; si no, se hace cuando se necesiten por primera vez)",
+    "standard": "Preparar spark para esta máquina ahora (recomendado)",
     "summary": {
       "noCompiler": "ninguno",
       "prepare": "Terminar hará luego: {steps}",
@@ -868,13 +871,18 @@
       "stronger": "LFM3 1.7B",
       "fileTypesOn": "Tipos de archivo abiertos con spark: {types}",
       "fileTypesOff": "Tipos de archivo: se quedan como están",
-      "noModel": "ningún modelo ahora"
+      "noModel": "ningún modelo ahora",
+      "targets": "Destinos adicionales: {targets} ({size})",
+      "targetsNone": "Destinos adicionales: ninguno ahora"
     },
     "filetypes": {
       "intro": "spark puede abrir los archivos de fire con un doble clic y mostrar sus iconos en el Explorador: scripts (.fire, .script), interfaces (.fxml), soluciones y proyectos, circuitos, lienzos, modelos de bloques y de malla; para Markdown (.md) spark solo aparece en «Abrir con». Un tipo que otro programa ya abre se queda con él. Se registra solo para usted (sin derechos de administrador) y se puede deshacer en Herramientas > Opciones.",
       "introLinux": "spark puede abrir los archivos de fire con un doble clic y mostrar sus iconos en el gestor de archivos: scripts (.fire, .script), interfaces (.fxml), soluciones y proyectos, circuitos, lienzos, modelos de bloques y de malla; para Markdown (.md) spark solo aparece en «Abrir con». Un tipo que otro programa ya abre se queda con él. La entrada de escritorio, los iconos y los tipos de archivo se instalan solo para usted (en ~/.local/share, sin derechos de administrador) y se pueden quitar en Herramientas > Opciones.",
       "on": "Marca los tipos que spark debe abrir:"
-    }
+    },
+    "lookIntro": "Oscuro o claro: \"Sistema\" sigue el ajuste del escritorio.",
+    "summaryIntro": "Esto es lo que hace Finalizar; antes no ocurre nada.",
+    "standardHint": "Los paquetes estándar, sus bibliotecas nativas y las extensiones que compilar. Si no, se hace cuando se necesiten por primera vez."
   },
   "run": {
     "busy": "Todavía se está ejecutando un programa, una compilación o unas pruebas.",
@@ -1216,7 +1224,8 @@
       "headers": "Cabeceras precompiladas del runtime para compilaciones nativas",
       "plugin": "Compilar la extensión {name}",
       "model": "Descargar el modelo {name} ({size})",
-      "assistant": "Compilar el asistente para este equipo"
+      "assistant": "Compilar el asistente para este equipo",
+      "target": "Instalar {name} ({size})"
     },
     "noExtension": "La extensión {name} no está (o está desactivada).",
     "upToDate": "Ya compilada.",
@@ -1239,7 +1248,8 @@
       "cancelled": "La preparación se canceló - el resto se hace cuando se necesite por primera vez.",
       "done": "spark está listo.",
       "doneWithErrors": "Hecho - {n} paso(s) fallaron; eso se repite cuando se necesite por primera vez.",
-      "waiting": "Comenzando ..."
+      "waiting": "Comenzando ...",
+      "parallel": "{n} de {count} pasos hechos"
     },
     "cancel": "Cancelar",
     "continue": "Continuar",
@@ -1248,7 +1258,9 @@
     "assistantFailed": "forge no pudo compilar el asistente: {reason} - Continuar de todos modos: se ejecuta en la máquina virtual (más lento).",
     "resumed": "De nuevo desde el paso cancelado.",
     "close.title": "¿Detener la preparación?",
-    "close.text": "{step} sigue en marcha. ¿Detenerlo y cerrar? Una descarga continúa la próxima vez donde se detuvo (Ayuda > Asistente de configuración, o cuando el asistente lo pida)."
+    "close.text": "{step} sigue en marcha. ¿Detenerlo y cerrar? Una descarga continúa la próxima vez donde se detuvo (Ayuda > Asistente de configuración, o cuando el asistente lo pida).",
+    "cancelStep": "Cancelar este paso",
+    "stepCancelled": "{step} se canceló."
   },
   "setup": {
     "running": "forge {what} ...",
@@ -1900,5 +1912,39 @@
     "modelWhen.session": "Con la próxima sesión",
     "modelWhen.session.tip": "El asistente conserva su modelo hasta que empiece otra sesión (Nueva sesión, otra de su lista) o se inicie de nuevo.",
     "modelWhen.cancel.tip": "Conserva el modelo que tiene el asistente."
+  },
+  "targets": {
+    "intro": "Además de programas para Windows y Linux, fire compila para sistemas antiguos y para placas ESP. Marca lo que quieras: las descargas se hacen a la vez que los paquetes estándar.",
+    "old": {
+      "name": "Sistemas antiguos: DOS, Windows 3.1, Windows 9x, BIOS",
+      "detail": "El compilador Open Watcom para programas de 16 y 32 bits de estos sistemas, portátil; forge lo encuentra en la carpeta Toolchains.",
+      "short": "Open Watcom (DOS, Windows 3.1/9x, BIOS)"
+    },
+    "esp32": {
+      "name": "Placas ESP32",
+      "detail": "ESP-IDF con sus herramientas (compiladores, CMake, Ninja, OpenOCD, entorno de Python) para ESP32, ESP32-S3 y ESP32-C3, instalado con el instalador de Espressif.",
+      "short": "ESP-IDF (ESP32)"
+    },
+    "esp8266": {
+      "name": "Placas ESP8266",
+      "detail": "ESP8266_RTOS_SDK v3.4 con sus herramientas y entorno de Python (git y Python 3 deben estar en este equipo).",
+      "short": "ESP8266_RTOS_SDK (ESP8266)"
+    },
+    "unavailable": {
+      "old": "No disponible en este equipo: Open Watcom funciona en Windows y Linux de 64 bits.",
+      "esp": "No disponible en este sistema."
+    },
+    "installed": "Instalado: {folder}",
+    "goesTo": "Va a {folder}",
+    "fallback": "No se puede escribir en {wanted}: se instalará para este usuario en {folder}",
+    "noFolder": "La carpeta junto a forge",
+    "installedForUser": "Sin permiso de escritura, instalado para este usuario: {folder}",
+    "notFound": "La instalación terminó, pero spark no lo encuentra en {folder}.",
+    "sizeMb": "unos {size} MB",
+    "sizeGb": "unos {size} GB",
+    "total": "A descargar: {size}",
+    "nothing": "Nada seleccionado: nada que descargar.",
+    "later": "¿Ahora no? Herramientas > Instalar destinos adicionales... muestra esta página cuando quieras.",
+    "point": ","
   }
 }

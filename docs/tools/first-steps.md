@@ -15,6 +15,7 @@ whole [documentation](../README.md).
 - [More than one file: projects, tests and the command line](#more-than-one-file-projects-tests-and-the-command-line)
 - [Debugging](#debugging)
 - [Builds that take a while](#builds-that-take-a-while)
+- [The setup wizard: additional targets](#the-setup-wizard)
 - [Other targets: the ESP32](#other-targets-the-esp32)
 - [Talking to devices](#talking-to-devices)
 - [Documenting your code](#documenting-your-code)
@@ -555,6 +556,23 @@ The text of the editor is built as it is - spark does not save before a build, c
 *N unsaved file(s) are built as they are in the editor*). The **quick build** (the hare in the Build strip, also *Run > Quick Build*) is for tests, not for
 releases: the C compiler works without optimisation and the program is compiled in several parts side by side, which builds much faster.
 
+## The setup wizard
+
+The first time spark starts (and after an update) its **setup wizard** asks for a few things on pages of their own - the language, the look, git, the compilers for
+Build and Publish, the assistant - and prepares the standard packages for this machine when you press **Finish**. Its page **Additional targets** is where you
+choose what fire builds for besides programs for this computer:
+
+| Box | What is installed | Size |
+| --- | --- | --- |
+| **Old systems: DOS, Windows 3.1, Windows 9x, BIOS** | Open Watcom (the targets `dos16`, `dos32`, `bios16`, [Old PCs](../targets/dos.md)) | about 90 MB |
+| **ESP32 boards** | ESP-IDF with its tools, installed with Espressif's installer EIM ([ESP32](../targets/esp32.md)) | about 2.6 GB |
+| **ESP8266 boards** | ESP8266_RTOS_SDK v3.4 with its tools and Python environment ([ESP8266](../targets/esp8266.md); needs git and Python 3) | about 0.7 GB |
+
+Tick what you want and press **Finish**: the downloads run side by side with the standard packages, each with a progress bar of its own, and can be cancelled and
+started again where they stopped. A target that is there already is shown as installed and not downloaded again. The targets go into the folder `Toolchains`
+next to spark; where that cannot be written, into your own folders (the box says which), and spark and forge find them there. Not now? **Tools > Install
+Additional Targets...** shows only this page whenever you want it ([the details](spark.md)).
+
 ## Other targets: the ESP32
 
 With the target `esp32` (Build strip), spark turns the program into an ESP-IDF project, builds and flashes it with `idf.py` and then talks to the board over
@@ -563,7 +581,7 @@ on the board and is debugged like a program on this machine (breakpoints, steppi
 
 | Setting | Where | What it is |
 | --- | --- | --- |
-| **ESP-IDF folder** | **Tools > Options > General > ESP-IDF folder** | Usually nothing to do: spark finds ESP-IDF by itself - `IDF_PATH`, the installations of Espressif's installer EIM (`eim_idf.json`), `C:\esp\<version>\esp-idf`, `~/esp/esp-idf` and the other usual folders, the highest version - and runs `idf.py` with ESP-IDF's environment (no export, no `PATH`). Set the folder with `tools/idf.py` here only when it is somewhere else ([how spark finds ESP-IDF](../targets/esp32.md#how-spark-finds-esp-idf)). |
+| **ESP-IDF folder** | **Tools > Options > General > ESP-IDF folder** | Usually nothing to do (the [setup wizard](#the-setup-wizard) installs it, too): spark finds ESP-IDF by itself - `IDF_PATH`, the installations of Espressif's installer EIM (`eim_idf.json`), `C:\esp\<version>\esp-idf`, `~/esp/esp-idf` and the other usual folders, the highest version - and runs `idf.py` with ESP-IDF's environment (no export, no `PATH`). Set the folder with `tools/idf.py` here only when it is somewhere else ([how spark finds ESP-IDF](../targets/esp32.md#how-spark-finds-esp-idf)). |
 | **ESP8266_RTOS_SDK folder** | **Tools > Options > General > ESP8266_RTOS_SDK folder** | Only for an **ESP8266** board (target `esp8266`): it needs ESP8266_RTOS_SDK, never ESP-IDF. spark finds `C:\esp\ESP8266_RTOS_SDK`, `~/esp/ESP8266_RTOS_SDK` and the other usual folders by itself; with only ESP-IDF installed the run stops before the build and says so ([setup of the SDK](../targets/esp8266.md#setup)). |
 | **Serial port** | **Project > Project Properties > Native & Toolchain > Board (ESP32)** | A list of the serial ports of this machine, or type one (`COM7`, `/dev/ttyUSB1`). *auto* (the default) takes the only USB serial port. |
 | **Baud rate** | the same place | The speed of the board's console; empty: 115200. |
@@ -636,4 +654,5 @@ Fenced code blocks marked with ` ```fire ` are coloured just like in the code ed
 - [The fire language](../language/README.md) (**Help > The fire Language**): one page per topic, every example runs as it is.
 - [User interfaces](../ui/README.md): windows and controls in fire, with the markup `.fxml`.
 - [spark](spark.md): what is where in the editor; [forge](forge.md): every command; [error codes](errors.md): what `E4022` and `TC012` mean.
-- **Help > Welcome...** opens the start window with your recent projects; **Help > Setup Wizard...** repeats the first start (compilers, the standard packages).
+- **Help > Welcome...** opens the start window with your recent projects; **Help > Setup Wizard...** repeats the first start (compilers, additional targets, the standard packages,
+  the assistant); **Tools > Install Additional Targets...** brings back only its page for the old systems, ESP32 and ESP8266 ([below](#the-setup-wizard)).
