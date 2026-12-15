@@ -1924,7 +1924,20 @@
       "name": "Placas ESP32",
       "detail": "ESP-IDF {version} (la última versión estable) con sus herramientas (compiladores, CMake, Ninja, OpenOCD, entorno de Python) para {chips}, instalado con el instalador de Espressif.",
       "short": "ESP-IDF (ESP32)",
-      "shortVersion": "ESP-IDF {version} (ESP32)"
+      "shortVersion": "ESP-IDF {version} (ESP32)",
+      "shortMore": "ESP-IDF (ESP32 y más chips)",
+      "shortVersionMore": "ESP-IDF {version} (ESP32 y más chips)"
+    },
+    "esp32more": {
+      "name": "Más chips ESP32",
+      "detail": {
+        "with": "{chips} usan el mismo compilador RISC-V que ESP32-C3 y C6: sin descarga adicional. Marcada sola, esta tarjeta instala ESP-IDF para todos los chips ({size}).",
+        "add": "{chips} necesitan el compilador RISC-V de Espressif, que el ESP-IDF encontrado aquí aún no tiene. EIM lo añade a esa instalación ({size}).",
+        "have": "{chips} usan el compilador RISC-V de este ESP-IDF, que está instalado (el mismo de ESP32-C3 y C6): no hay nada más que descargar."
+      },
+      "short": "Más chips ESP32",
+      "addsTo": "Añade las herramientas en {folder}",
+      "noSdk": "No se encontró ESP-IDF: los demás chips lo necesitan."
     },
     "esp8266": {
       "name": "Placas ESP8266",
@@ -1940,7 +1953,8 @@
     },
     "unavailable": {
       "old": "No disponible en este equipo: Open Watcom funciona en Windows y Linux de 64 bits.",
-      "esp": "No disponible en este sistema."
+      "esp": "No disponible en este sistema.",
+      "espmore": "El ESP-IDF de {folder} no está en una carpeta <versión>/esp-idf con la que EIM pueda continuar. Instala allí las herramientas RISC-V tú mismo (idf_tools.py install riscv32-esp-elf riscv32-esp-elf-gdb) o deja que spark instale ESP-IDF."
     },
     "installed": "Instalado: {folder}",
     "goesTo": "Va a {folder}",
@@ -1950,6 +1964,7 @@
     "notFound": "La instalación terminó, pero spark no lo encuentra en {folder}.",
     "sizeMb": "unos {size} MB",
     "sizeGb": "unos {size} GB",
+    "sizeNone": "sin descarga adicional",
     "total": "A descargar: {size}",
     "nothing": "Nada seleccionado: nada que descargar.",
     "later": "¿Ahora no? Herramientas > Instalar destinos adicionales... muestra esta página cuando quieras.",

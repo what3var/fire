@@ -1,7 +1,7 @@
 <!-- One additional target on the page "Additional targets" of the setup wizard (TargetsPage.fxml): its box with the name, what it is for and what the machine
      says about it (installed - where; the size of the download; why it cannot be installed). The code behind is TargetCard.fxml.fire. -->
-<Border Class="TargetCard" namespace="SparkApp" CornerRadius="8" Thickness="1" Padding="14,10,14,10">
-  <StackPanel Spacing="3">
+<Border Class="TargetCard" namespace="SparkApp" CornerRadius="8" Thickness="1" Padding="14,8,14,8">
+  <StackPanel Spacing="2">
     <CheckBox Name="box" Text="" OnChange="BoxChanged"/>
     <Label Name="detail" WordWrap="true" Margin="26,0,0,0"/>
     <Label Name="state" WordWrap="true" Margin="26,0,0,0"/>

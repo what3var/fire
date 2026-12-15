@@ -560,12 +560,13 @@ releases: the C compiler works without optimisation and the program is compiled 
 
 The first time spark starts (and after an update) its **setup wizard** asks for a few things on pages of their own - the language, the look, git, the compilers for
 Build and Publish, the assistant - and prepares the standard packages for this machine when you press **Finish**. Its page **Additional targets** is where you
-choose what fire builds for besides programs for this computer:
+choose what fire builds for besides programs for this computer (four boxes, none ticked at first):
 
 | Box | What is installed | Size |
 | --- | --- | --- |
 | **Old systems: DOS, Windows 3.1, Windows 9x, BIOS** | Open Watcom (the targets `dos16`, `dos32`, `bios16`, [Old PCs](../targets/dos.md)) | about 90 MB |
-| **ESP32 boards** | the newest stable ESP-IDF that Espressif's installer EIM offers (the card shows the version; v6.1.1 where the list cannot be read) with its tools for the chips `esp32`, `esp32s2`, `esp32s3`, `esp32c2`, `esp32c3`, `esp32c6`, `esp32h2`, `esp32p4` ([ESP32](../targets/esp32.md)) | about 3 GB, a long download |
+| **ESP32 boards** | the newest stable ESP-IDF that Espressif's installer EIM offers (the card shows the version; v6.1.1 where the list cannot be read) with its tools for the common chips `esp32`, `esp32s2`, `esp32s3`, `esp32c3`, `esp32c6` ([ESP32](../targets/esp32.md)) | about 3 GB, a long download |
+| **Further ESP32 chips** | the rarer chips of that ESP-IDF - `esp32c2`, `esp32h2`, `esp32p4` and whatever else EIM offers as stable (not the preview chips `esp32s31`, `esp32c5`, `esp32c61`). They need **no tools of their own**: they use the RISC-V compiler that `esp32c3` and `esp32c6` bring (it is one `riscv32-esp-elf` toolchain for all of them), so the card says *no extra download*. Ticked **alone** with no ESP-IDF on the machine, it installs ESP-IDF for all the chips (the SDK is needed anyway; the sum shows the 3 GB of ESP32). With an ESP-IDF that is **there already** it is installed as soon as that RISC-V compiler is found (an ESP-IDF that spark installed has it); if the compiler is missing (an ESP-IDF made for `esp32` and `esp32s3` only) the card offers to add it (about 450 MB, on Windows about 1 GB: `riscv32-esp-elf` and its debugger) with the same EIM command - it needs the layout `<folder>/<version>/esp-idf` EIM makes ([ESP32](../targets/esp32.md#further-chips)) | none, or about 450 MB (Windows 1 GB) for an ESP-IDF without the RISC-V compiler |
 | **ESP8266 boards** | ESP8266_RTOS_SDK v3.4 with its tools and Python environment ([ESP8266](../targets/esp8266.md)); needs git (the page *Git* installs it) and Python 3 - on Windows a step *Python 3.11* installs it first when there is none; Linux and macOS: your package manager | about 0.7 GB (Windows: and about 30 MB of Python) |
 
 Tick what you want and press **Finish**: the downloads run side by side with the standard packages, each with a progress bar of its own, and can be cancelled and
@@ -657,4 +658,4 @@ Fenced code blocks marked with ` ```fire ` are coloured just like in the code ed
 - [User interfaces](../ui/README.md): windows and controls in fire, with the markup `.fxml`.
 - [spark](spark.md): what is where in the editor; [forge](forge.md): every command; [error codes](errors.md): what `E4022` and `TC012` mean.
 - **Help > Welcome...** opens the start window with your recent projects; **Help > Setup Wizard...** repeats the first start (compilers, additional targets, the standard packages,
-  the assistant); **Tools > Install Additional Targets...** brings back only its page for the old systems, ESP32 and ESP8266 ([below](#the-setup-wizard)).
+  the assistant); **Tools > Install Additional Targets...** brings back only its page for the old systems, ESP32 (with the further chips) and ESP8266 ([below](#the-setup-wizard)).

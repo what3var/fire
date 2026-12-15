@@ -15,7 +15,7 @@ namespace SparkApp {
             this.Kind = k
             this.Background = new SolidBrush(UI.Theme.FromRgb(dark ? 0x2A2530 : 0xF6F3F8))
             this.Pen = new Pen(UI.Theme.FromRgb(dark ? 0x40384A : 0xDDD5E2), 1)
-            this.box.Text = k.Name + "  (" + TargetSetup.SizeText(k.SizeMb) + ")"
+            this.box.Text = k.Name + "  (" + k.SizeLabel + ")"
             this.detail.Text = k.Detail
             this.detail.Color = TargetCard.Dim(dark)
             if (k.Installed) {

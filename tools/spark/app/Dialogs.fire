@@ -1338,11 +1338,14 @@ namespace SparkApp {
             var scroll = new UI.ScrollViewer(0, 0, -1, 400)
             scroll.SetContent(this.Toolchains)
             p.Add(scroll)
-            // the additional targets (old PC systems, ESP32, ESP8266): downloaded and installed side by side with the standard packages
+            // the additional targets (old PC systems, ESP32, the further ESP32 chips, ESP8266): downloaded and installed side by side with the standard packages
             p = this.Page("targets")
             this.Targets = new TargetsPage()
             this.Targets.Fill(bench, TargetSetup.Kinds(bench), TargetSetup.Chosen(bench))
-            p.Add(this.Targets)
+            // (four cards, and a card's place line may be long - the folder of the user, a long path -: what does not fit scrolls, nothing is cut off)
+            var targetsScroll = new UI.ScrollViewer(0, 0, -1, 516)
+            targetsScroll.SetContent(this.Targets)
+            p.Add(targetsScroll)
             // the assistant
             p = this.Page("assistant")
             p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.assistant.intro"), true))
@@ -1527,7 +1530,7 @@ namespace SparkApp {
                     var python = TargetSetup.PythonStep(this.Bench)
                     if (python != undefined) { out.Add(python) }
                 }
-                foreach (k in this.Targets.Kinds) { if (k.Id == id) { out.Add(TargetSetup.Step(this.Bench, k)) } }
+                foreach (k in this.Targets.Kinds) { if (k.Id == id) { out.Add(TargetSetup.Step(this.Bench, k, id == "esp32" && this.Targets.WithMore())) } }
             }
             // the assistant switched on: the chosen model when it is not there yet, and the assistant built for this machine
             if (this.AssistantOn.IsChecked) {

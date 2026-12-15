@@ -19,6 +19,7 @@ namespace SparkApp {
             this.Cards = new List<TargetCard>()
             this.Cards.Add(this.oldCard)
             this.Cards.Add(this.esp32Card)
+            this.Cards.Add(this.esp32moreCard)
             this.Cards.Add(this.esp8266Card)
             this.intro.Color = TargetCard.Dim(dark)
             this.total.Color = TargetCard.Dim(dark)
@@ -28,17 +29,34 @@ namespace SparkApp {
                 this.FillCard(i, chosen.Contains(k.Id))
                 this.Cards[i].OnPick = func () on this => { this.Sum() }
             }
-            var e = this.Kinds[1]
-            if (e.CanInstall && !e.Installed) { TargetSetup.Choice.Start(bench) }
+            // (the version and chips of EIM's list: for the card of ESP32 and the one of the further chips, as long as one of them is still to be installed)
+            var e = this.KindOf("esp32")
+            var m = this.KindOf("esp32more")
+            if ((e.CanInstall && !e.Installed) || (m.CanInstall && !m.Installed)) { TargetSetup.Choice.Start(bench) }
             this.Sum()
+        }
+
+        public TargetKind KindOf(string id) {
+            foreach (k in this.Kinds) { if (k.Id == id) { return k } }
+            return undefined
+        }
+
+        public TargetCard CardOf(string id) {
+            foreach (c in this.Cards) { if (c.Kind.Id == id) { return c } }
+            return undefined
         }
 
         undefined FillCard(defined int i, bool ticked) {
             var k = this.Kinds[i]
             var place = ""
             if (!k.Installed && k.CanInstall) {
-                var p = TargetSetup.PlaceOf(this.bench, k.Id)
-                place = p.Fallback ? p.Note : I18n.Format("spark", "targets.goesTo", "folder", TargetSetup.TargetFolder(k.Id, p.Folder))
+                if (k.Id == "esp32more" && k.Mode == "add") {
+                    // (an ESP-IDF that is there: the tools are added to it)
+                    place = I18n.Format("spark", "targets.esp32more.addsTo", "folder", this.KindOf("esp32").Found)
+                } else {
+                    var p = TargetSetup.PlaceOf(this.bench, k.Id)
+                    place = p.Fallback ? p.Note : I18n.Format("spark", "targets.goesTo", "folder", TargetSetup.TargetFolder(k.Id, p.Folder))
+                }
             }
             this.Cards[i].Fill(k, this.bench.UIRoot.Dark, ticked, place)
         }
@@ -56,20 +74,47 @@ namespace SparkApp {
             }
         }
 
+        // The cards that show what EIM's list says (the version, the chips) once it is read.
         public undefined Refresh() {
-            var k = this.Kinds[1]
-            TargetSetup.ShowChoice(k)
-            var pick = this.Cards[1].OnPick
-            this.Cards[1].OnPick = undefined
-            this.FillCard(1, this.Cards[1].Box.IsChecked)
-            this.Cards[1].OnPick = pick
+            for (var i = 0; i < this.Kinds.Count; i = i + 1) {
+                var k = this.Kinds[i]
+                if (k.Id != "esp32" && k.Id != "esp32more") { continue }
+                TargetSetup.ShowChoice(k)
+                var pick = this.Cards[i].OnPick
+                this.Cards[i].OnPick = undefined
+                this.FillCard(i, this.Cards[i].Box.IsChecked)
+                this.Cards[i].OnPick = pick
+            }
+            this.Sync()
             this.Invalidate()
         }
 
-        // The ids of the ticked targets that are still to be installed (in the order of the page).
+        // The further chips are ticked and there is no ESP-IDF here: ESP-IDF is installed with them (its step takes all chips; the card has no step of its own).
+        public bool WithMore() {
+            var c = this.CardOf("esp32more")
+            return c != undefined && c.Wanted && c.Kind.Mode == "with"
+        }
+
+        // The card of ESP32 knows whether it brings the further chips (its name in the summary and in the step).
+        undefined Sync() {
+            var e = this.KindOf("esp32")
+            if (e != undefined) { e.WithMore = this.WithMore() }
+        }
+
+        // The ids of the ticked targets that are still to be installed (in the order of the page): the further chips ticked without an ESP-IDF stand for ESP32.
         public List<string> Wanted() {
             var r = new List<string>()
-            foreach (c in this.Cards) { if (c.Wanted) { r.Add(c.Kind.Id) } }
+            var withMore = this.WithMore()
+            foreach (c in this.Cards) {
+                var id = c.Kind.Id
+                if (id == "esp32") {
+                    if (c.Wanted || withMore) { r.Add(id) }
+                } else if (id == "esp32more") {
+                    if (c.Wanted && !withMore) { r.Add(id) }
+                } else if (c.Wanted) {
+                    r.Add(id)
+                }
+            }
             return r
         }
 
@@ -82,11 +127,12 @@ namespace SparkApp {
 
         public defined int TotalMb() {
             defined int mb = 0
-            foreach (c in this.Cards) { if (c.Wanted) { mb = mb + c.Kind.SizeMb } }
+            foreach (id in this.Wanted()) { mb = mb + this.KindOf(id).SizeMb }
             return mb
         }
 
         public undefined Sum() {
+            this.Sync()
             var mb = this.TotalMb()
             this.total.Text = mb == 0 ? I18n.Text("spark", "targets.nothing") : I18n.Format("spark", "targets.total", "size", TargetSetup.SizeText(mb))
             this.where.Text = I18n.Text("spark", "targets.later")

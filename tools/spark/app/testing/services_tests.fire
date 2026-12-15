@@ -369,11 +369,11 @@ class ServicesTests {
         Testing.Assert.AreEqual("auto", d.Toolchains.Chosen(true))
         Testing.Assert.AreEqual("auto", d.Toolchains.Chosen(false))
         d.Press("next")
-        // the additional targets (TargetSetupTests has the rest): a card each, nothing ticked, so nothing to install
+        // the additional targets (TargetSetupTests has the rest): a card each (old systems, ESP32, the further ESP32 chips, ESP8266), nothing ticked, so nothing to install
         Testing.Assert.AreEqual("5/" + count, d.Counter.Text)
         Testing.Assert.AreEqual("targets", d.PageNames[d.PageIndex])
         Testing.Assert.AreEqual("Additional targets", d.Step.Text)
-        Testing.Assert.AreEqual(3, d.Targets.Cards.Count)
+        Testing.Assert.AreEqual(4, d.Targets.Cards.Count)
         Testing.Assert.AreEqual(0, d.Targets.Wanted().Count)
         d.Press("next")
         Testing.Assert.AreEqual("assistant", d.PageNames[d.PageIndex])

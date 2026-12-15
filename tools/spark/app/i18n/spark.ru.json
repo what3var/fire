@@ -1924,7 +1924,20 @@
       "name": "Платы ESP32",
       "detail": "ESP-IDF {version} (последняя стабильная версия) с инструментами (компиляторы, CMake, Ninja, OpenOCD, окружение Python) для {chips}, устанавливается установщиком Espressif.",
       "short": "ESP-IDF (ESP32)",
-      "shortVersion": "ESP-IDF {version} (ESP32)"
+      "shortVersion": "ESP-IDF {version} (ESP32)",
+      "shortMore": "ESP-IDF (ESP32 и другие чипы)",
+      "shortVersionMore": "ESP-IDF {version} (ESP32 и другие чипы)"
+    },
+    "esp32more": {
+      "name": "Другие чипы ESP32",
+      "detail": {
+        "with": "{chips} используют тот же компилятор RISC-V, что ESP32-C3 и C6: дополнительной загрузки нет. Если отметить только эту карточку, она установит ESP-IDF для всех чипов ({size}).",
+        "add": "{chips} нужен компилятор RISC-V от Espressif, которого в найденном здесь ESP-IDF ещё нет. EIM добавит его в эту установку ({size}).",
+        "have": "{chips} используют компилятор RISC-V этого ESP-IDF, он установлен (тот же, что у ESP32-C3 и C6): загружать больше нечего."
+      },
+      "short": "Другие чипы ESP32",
+      "addsTo": "Добавляет инструменты в {folder}",
+      "noSdk": "ESP-IDF не найден - другим чипам он нужен."
     },
     "esp8266": {
       "name": "Платы ESP8266",
@@ -1940,7 +1953,8 @@
     },
     "unavailable": {
       "old": "Недоступно на этом компьютере: Open Watcom работает в 64-разрядных Windows и Linux.",
-      "esp": "Недоступно в этой системе."
+      "esp": "Недоступно в этой системе.",
+      "espmore": "ESP-IDF в {folder} лежит не в папке <версия>/esp-idf, с которой EIM может продолжить. Установите инструменты RISC-V там самостоятельно (idf_tools.py install riscv32-esp-elf riscv32-esp-elf-gdb) или позвольте spark установить ESP-IDF."
     },
     "installed": "Установлено: {folder}",
     "goesTo": "Будет в {folder}",
@@ -1950,6 +1964,7 @@
     "notFound": "Установка завершилась, но spark не находит её в {folder}.",
     "sizeMb": "около {size} МБ",
     "sizeGb": "около {size} ГБ",
+    "sizeNone": "без дополнительной загрузки",
     "total": "К загрузке: {size}",
     "nothing": "Ничего не выбрано - загружать нечего.",
     "later": "Не сейчас? Сервис > Установить дополнительные цели... в любой момент покажет эту страницу снова.",

@@ -1924,7 +1924,20 @@
       "name": "Płytki ESP32",
       "detail": "ESP-IDF {version} (najnowsza stabilna wersja) z narzędziami (kompilatory, CMake, Ninja, OpenOCD, środowisko Pythona) dla {chips}, instalowany instalatorem Espressif.",
       "short": "ESP-IDF (ESP32)",
-      "shortVersion": "ESP-IDF {version} (ESP32)"
+      "shortVersion": "ESP-IDF {version} (ESP32)",
+      "shortMore": "ESP-IDF (ESP32 i dalsze układy)",
+      "shortVersionMore": "ESP-IDF {version} (ESP32 i dalsze układy)"
+    },
+    "esp32more": {
+      "name": "Dalsze układy ESP32",
+      "detail": {
+        "with": "{chips} używają tego samego kompilatora RISC-V co ESP32-C3 i C6: bez dodatkowego pobierania. Zaznaczona sama, ta karta instaluje ESP-IDF dla wszystkich układów ({size}).",
+        "add": "{chips} potrzebują kompilatora RISC-V firmy Espressif, którego znalezione tu ESP-IDF jeszcze nie ma. EIM dodaje go do tej instalacji ({size}).",
+        "have": "{chips} używają kompilatora RISC-V tego ESP-IDF, który jest zainstalowany (tego samego co ESP32-C3 i C6): nie ma już nic do pobrania."
+      },
+      "short": "Dalsze układy ESP32",
+      "addsTo": "Dodaje narzędzia w {folder}",
+      "noSdk": "Nie znaleziono ESP-IDF - dalsze układy go potrzebują."
     },
     "esp8266": {
       "name": "Płytki ESP8266",
@@ -1940,7 +1953,8 @@
     },
     "unavailable": {
       "old": "Niedostępne na tym komputerze: Open Watcom działa w 64-bitowym Windows i Linuksie.",
-      "esp": "Niedostępne w tym systemie."
+      "esp": "Niedostępne w tym systemie.",
+      "espmore": "ESP-IDF w {folder} nie leży w folderze <wersja>/esp-idf, z którym EIM może kontynuować. Zainstaluj tam narzędzia RISC-V samodzielnie (idf_tools.py install riscv32-esp-elf riscv32-esp-elf-gdb) albo pozwól, by spark zainstalował ESP-IDF."
     },
     "installed": "Zainstalowano: {folder}",
     "goesTo": "Trafi do {folder}",
@@ -1950,6 +1964,7 @@
     "notFound": "Instalacja się zakończyła, ale spark nie znajduje jej w {folder}.",
     "sizeMb": "około {size} MB",
     "sizeGb": "około {size} GB",
+    "sizeNone": "bez dodatkowego pobierania",
     "total": "Do pobrania: {size}",
     "nothing": "Nic nie zaznaczono - nic do pobrania.",
     "later": "Nie teraz? Narzędzia > Zainstaluj dodatkowe cele... w każdej chwili pokaże tę stronę ponownie.",

@@ -9,9 +9,10 @@ debugs it on the board over its serial port.
    *Tools > Install Additional Targets...*) ticks **ESP32 boards** and installs the **newest stable ESP-IDF** that Espressif's installer EIM offers
    (read from EIM's own list `https://dl.espressif.com/dl/esp-idf/idf_versions.json` - a release `v<numbers>`, no pre-release -, not a version fire pins; v6.1.1 in
    12/2026, shown on the card; when the list cannot be read - offline, a mirror without it - the minimum **v6.1.1** is taken and the card says so) with its tools through EIM
-   into `Toolchains/esp/<version>/esp-idf` next to forge (about 3 GB; where that folder cannot be written: `~/esp/<version>/esp-idf`). The chips are those of
-   that release that fire builds for: `esp32`, `esp32s2`, `esp32s3`, `esp32c2`, `esp32c3`, `esp32c6`, `esp32h2`, `esp32p4` (the preview chips
-   of a release - `esp32s31`, `esp32c5`, `esp32c61` - are left out; the minimum is `esp32`, `esp32s2`, `esp32s3`, `esp32c3`, `esp32c6`); spark's target is `esp32`, the other chips are there for `idf.py set-target`.
+   into `Toolchains/esp/<version>/esp-idf` next to forge (about 3 GB; where that folder cannot be written: `~/esp/<version>/esp-idf`). The **ESP32 boards** card
+   installs the common chips of that release: `esp32`, `esp32s2`, `esp32s3`, `esp32c3`, `esp32c6` (the same ones are the minimum when the list cannot be read). The
+   rarer chips are a card of their own, **Further ESP32 chips** ([below](#further-chips)); the preview chips of a release - `esp32s31`, `esp32c5`, `esp32c61` -
+   are on neither card. spark's target is `esp32`, the other chips are there for `idf.py set-target`.
    **The tools stay where Espressif keeps them:** EIM puts the compilers, OpenOCD, the Python environment and its record `eim_idf.json` into its own place
    (`~/.espressif/tools` on Linux and macOS - checked with EIM 0.23: `idfToolsPath` of `eim_idf.json`, with `-p` pointing elsewhere -, `C:\Espressif\tools` on
    Windows, `--esp-idf-json-path` of `eim install`), not into `Toolchains`; only the SDK itself goes into `Toolchains`. On Windows EIM also installs the
@@ -41,6 +42,42 @@ build into an ESP-IDF project (`main` component plus a `CMakeLists.txt`; for a p
 machine: breakpoints, stepping, variables, the board's console in the **Output** panel and the input field as the board's standard input ([spark, "Debugging on a remote target"](../tools/spark.md),
 [protocol](../spec/NATIVE_DEBUG_PROTOCOL.md)). *Not tried on a board*: the debug build, the UART frames and the late `hello` are tested with the VM as a fake board and the C of the agent compiles
 for the ESP8266 SDK; the ESP32 build of the agent and the flash were not run here.
+
+### Further chips
+
+The card **Further ESP32 chips** (unticked at first) is `esp32c2`, `esp32h2`, `esp32p4` and whatever else EIM's list names as supported by the newest stable release
+(its list has no flag for preview chips: fire's own allow-list leaves out `esp32s31`, `esp32c5`, `esp32c61`; the minimum names `esp32c2`, `esp32h2`, `esp32p4`).
+
+**What they cost.** Almost nothing. In `tools/tools.json` of ESP-IDF v6.1.1 the toolchain `riscv32-esp-elf` (394 MB, with its debugger 43 MB; Linux x64, macOS 398 + 55 MB, Windows 964 + 45 MB) lists the targets `esp32c2`, `esp32c3`,
+`esp32c6`, `esp32h2`, `esp32p4` (and `esp32s2`/`esp32s3` for their RISC-V ULP coprocessor) - one toolchain for all of them - and OpenOCD, the ROM ELFs and `clangd` are for all chips. The
+ESP32 card installs `esp32c3` and `esp32c6`, so **after it every further chip already has its tools** and the card says *no extra download*; the SDK itself (`components` for every
+chip) is the same. (Measured from the tools list of v6.1.1; not an installation run to the end here, [below](#what-was-checked).)
+
+**What ticking does.**
+
+| The machine has | The card | Ticked |
+| --- | --- | --- |
+| no ESP-IDF | *no extra download*, "ticked alone this installs ESP-IDF for all chips" | the step of the ESP32 card runs with **all** chips (`eim install -t esp32,esp32s2,esp32s3,esp32c3,esp32c6,esp32c2,esp32h2,esp32p4`), the title says *ESP-IDF v... (ESP32 and further chips)*, the sum is the 3 GB of ESP32; the card has no step of its own - the simplest consistent rule: the SDK is needed anyway |
+| an ESP-IDF with the RISC-V compiler (installed by spark, or by EIM for `esp32c3`/`esp32c6`) | **installed** (its folder), not ticked again | nothing |
+| an ESP-IDF **without** it (made for `esp32` and `esp32s3` only) | about 450 MB (Windows: 1 GB - its archive of the compiler is 964 MB): *EIM adds the RISC-V compiler to that installation* | the step runs the same `eim install -p <folder> -i <version> -t <all chips>` against the SDK that is there |
+| an ESP-IDF that is not in `<folder>/<version>/esp-idf` (an unpacked one, `/opt/esp-idf`, `IDF_PATH`) and has no RISC-V compiler | not installable: the card says to run `idf_tools.py install riscv32-esp-elf riscv32-esp-elf-gdb` yourself, or to let spark install ESP-IDF | - |
+
+**How spark knows they are there.** The same lookup as the other cards: ESP-IDF is found as [below](#how-spark-finds-esp-idf), then its RISC-V compiler `riscv32-esp-elf/<version>` is looked for - the version
+that `tools/tools.json` of that ESP-IDF recommends (a compiler of another version does not count; any version when the file cannot be read) - in the tools folders `<folder>/<tool>/<version>` of
+EIM (`idfToolsPath` of the record in `eim_idf.json`; `EimTools` of `EspIdfInstall`), `<IDF_TOOLS_PATH>/tools`, the portable tools folder next to the SDK and `~/.espressif/tools`
+(`C:\Espressif\tools` on Windows). That is the check `eim list-tools` does itself (observed with EIM 0.23.4: a folder `<idfToolsPath>/<tool>/<version>`). The folder of an installation is also kept in `spark.targetFolderEsp32more`; the choice in `spark.targetsChosen` (`esp32more`).
+
+**Why EIM again.** `idf_tools.py install --targets=...` would also write `idf-env.json` with *only those targets*, and ESP-IDF's `export` then leaves out the tools of the others (the Xtensa
+compiler of `esp32`); EIM's activation script would not know a tool that was added behind its back. EIM itself, run again for the same `-p` and `-i`, **goes on with the SDK that is there** (EIM 0.23.4 said:
+*The install directory is already there, so installation continues*), installs the tools that are missing and writes its record and activation script again.
+
+#### What was checked
+
+Checked against the real thing: the list of versions of EIM (`idf_versions.json`: which chips v6.1.1 and v5.5.6 offer), `tools/tools.json` of ESP-IDF v6.1.1 (the targets and sizes of every tool - the
+claim *no extra download*), EIM 0.23.4's `list-tools` against a fake record (where it looks for a tool, the layout above) and the source of `idf_tools.py` v6.1.1 (`--targets` writes `idf-env.json`).
+**Not checked:** an installation run to the end - `github.com` (the clone of the SDK) cannot be reached from the machine this was built on, only `dl.espressif.com` -, so that EIM goes on over an SDK
+that is there, installs the missing compiler and rewrites its activation script is EIM's documented behaviour and its message above, not something seen to finish. The tests use a fake EIM (a shell script)
+and fake tools folders.
 
 ### How spark finds ESP-IDF
 

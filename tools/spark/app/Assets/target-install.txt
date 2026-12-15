@@ -6,15 +6,18 @@
 // there, 1 with the reason in the last line.
 //
 //     forge run target-install.fire -- watcom <url> <folder of the toolchains> <work folder> <note>
-//     forge run target-install.fire -- eim <base> <esp folder> <work folder> <idf version or latest> <chips or auto> <note> [<eim program>]
+//     forge run target-install.fire -- eim <base> <esp folder> <work folder> <idf version or latest> <chips, auto or auto+more> <note> [<eim program>]
 //     forge run target-install.fire -- python <address> <folder of python> <work folder> <note> <check the signature 1|0> <folders of the toolchains, | between>
 //     forge run target-install.fire -- esp8266 <repository> <tag> <folder of the SDK> <note> <folders of the toolchains, | between>
-//     forge run target-install.fire -- latest <base> <work folder>        (what `eim` would take: idf-version=, idf-chips=, idf-source=eim|fallback)
+//     forge run target-install.fire -- latest <base> <work folder>        (what `eim` would take: idf-version=, idf-chips=, idf-more=, idf-source=eim|fallback)
 //
 // <note>: a line spark wants said first (the folder that could not be written and the one that is taken instead). The mirror for tests and the like is
 // the <url>/<base>/<address> that spark hands over (FIRE_TARGETS_MIRROR); the programs that are looked for come from the environment (FIRE_TARGETS_PYTHON,
 // FIRE_TARGETS_GIT). ESP-IDF: "latest" is the newest stable release of EIM's own list <base>/dl/esp-idf/idf_versions.json (a name v<numbers>, no
-// pre-release), "auto" the chips of it that fire builds for (every production chip of ESP-IDF); when the list cannot be read the minimum below is taken.
+// pre-release), "auto" its standard chips (the common ones, Idf.Standard) and "auto+more" the standard chips and the further ones that fire builds for
+// (the page's second card "Further ESP32 chips"); when the list cannot be read the minimum below is taken. The command `eim` also serves the card of the
+// further chips for an ESP-IDF that is there already: EIM (0.23.4, observed) goes on with the folder <esp folder>/<version>/esp-idf that exists - "The
+// install directory is already there, so installation continues" - and adds the tools that are missing for the chips (the RISC-V compiler).
 // The tools of Espressif (compilers, OpenOCD, the Python environment) stay where EIM and idf_tools.py put them (~/.espressif, %USERPROFILE%\.espressif):
 // they are no portable part of Toolchains.
 #import "http"
@@ -285,8 +288,12 @@ class Idf {
     // when the list cannot be read (offline, a mirror without it): the minimum - a release of 12/2026 and the chips the owner's boards use
     public static string FallbackVersion = "v6.1.1"
     public static string FallbackChips = "esp32,esp32s2,esp32s3,esp32c3,esp32c6"
-    // the production chips of ESP-IDF 5.x and 6.x (the preview ones - esp32s31, esp32c5, esp32c61 - are left out)
+    // ... and the further chips of that release (it supports them: its entry in the list of EIM names them)
+    public static string FallbackMore = "esp32c2,esp32h2,esp32p4"
+    // the production chips of ESP-IDF 5.x and 6.x (the preview ones - esp32s31, esp32c5, esp32c61 - are left out; EIM's list marks no chip as preview, fire does)
     static List<string> Wanted() { return new List<string>(["esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c3", "esp32c6", "esp32h2", "esp32p4"]) }
+    // the common chips - the card "ESP32 boards"; the rest of Wanted is the card "Further ESP32 chips"
+    static List<string> Standard() { return new List<string>(["esp32", "esp32s2", "esp32s3", "esp32c3", "esp32c6"]) }
 
     // "v6.1.1": a v and numbers separated by dots, nothing else (not "latest", "v6.2-beta1", "release/v5.5")
     public static bool Stable(string name) {
@@ -315,12 +322,13 @@ class Idf {
         return 0
     }
 
-    // The newest stable version of the list text and its chips - "<version>|<chips>"; "" when the list has none.
+    // The newest stable version of the list text and its chips - "<version>|<standard chips>|<further chips>"; "" when the list has none.
     public static string Pick(string text) {
         any o = undefined
         try { o = Json.Parse(text) } catch (Exception e) { return "" }
         string best = ""
         List<string> chips = new List<string>()
+        List<string> more = new List<string>()
         try {
             foreach (v in o.Get("VERSIONS")) {
                 string name = v.Get("name")!string
@@ -329,20 +337,22 @@ class Idf {
                 if (best != "" && Idf.Compare(name, best) <= 0) { continue }
                 best = name
                 chips = new List<string>()
+                more = new List<string>()
                 any targets = v.Get("supported_targets")
                 if (targets != undefined) {
                     foreach (t in targets) {
                         string chip = t!string
-                        if (Idf.Wanted().Contains(chip) && !chips.Contains(chip)) { chips.Add(chip) }
+                        if (!Idf.Wanted().Contains(chip) || chips.Contains(chip) || more.Contains(chip)) { continue }
+                        if (Idf.Standard().Contains(chip)) { chips.Add(chip) } else { more.Add(chip) }
                     }
                 }
             }
         } catch (Exception e) { return "" }
         if (best == "") { return "" }
-        return best + "|" + (chips.Count > 0 ? ",".Join(chips) : Idf.FallbackChips)
+        return best + "|" + (chips.Count > 0 ? ",".Join(chips) : Idf.FallbackChips) + "|" + ",".Join(more)
     }
 
-    // "<version>|<chips>|<source>" - the source "eim" (the list of EIM) or "fallback" (the minimum; the reason is said on the way).
+    // "<version>|<standard chips>|<further chips>|<source>" - the source "eim" (the list of EIM) or "fallback" (the minimum; the reason is said on the way).
     public static string Choose(string baseUrl, string work, defined int retries) {
         var why = Say.Folder(work)
         string text = ""
@@ -357,7 +367,7 @@ class Idf {
         var picked = text == "" ? "" : Idf.Pick(text)
         if (picked == "") {
             print("The list of ESP-IDF versions of EIM could not be read" + (why != "" ? " (" + why + ")" : "") + " - taking " + Idf.FallbackVersion + ", the minimum.")
-            return Idf.FallbackVersion + "|" + Idf.FallbackChips + "|fallback"
+            return Idf.FallbackVersion + "|" + Idf.FallbackChips + "|" + Idf.FallbackMore + "|fallback"
         }
         return picked + "|eim"
     }
@@ -439,15 +449,17 @@ class Eim {
         var why = Say.Folder(folder)
         if (why == "") { why = Say.Folder(work) }
         if (why != "") { return why }
-        if (version == "latest" || chips == "auto") {
+        if (version == "latest" || chips == "auto" || chips == "auto+more") {
             var choice = Idf.Choose(baseUrl, work, 1).Split("|")
             if (version == "latest") { version = choice[0] }
             if (chips == "auto") { chips = choice[1] }
-            print("ESP-IDF " + version + (choice[2] == "eim" ? ", the newest stable release EIM offers" : ", the minimum") + "; chips: " + chips)
+            if (chips == "auto+more") { chips = choice[2] == "" ? choice[1] : choice[1] + "," + choice[2] }
+            print("ESP-IDF " + version + (choice[3] == "eim" ? ", the newest stable release EIM offers" : ", the minimum") + "; chips: " + chips)
         }
         var program = Eim.Program(baseUrl, work, supplied)
         if (program == "") { return Eim.Asset() == "" ? "Espressif's installer EIM is not offered for this system." : "Espressif's installer EIM could not be downloaded." }
-        print("Installing ESP-IDF " + version + " for " + chips + " into " + folder + " with " + program)
+        var there = IO.File.Exists(IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(folder, version), "esp-idf"), "tools"), "idf.py"))
+        print((there ? "ESP-IDF " + version + " is there already in " + IO.Path.Combine(folder, version) + " - EIM adds what the chips need: " + chips + " with " : "Installing ESP-IDF " + version + " for " + chips + " into " + folder + " with ") + program)
         var args = new List<string>(["install", "-n", "true", "-a", "true", "-p", folder, "-i", version, "-t", chips, "--do-not-track", "true"])
         var code = Run.Program(program, args, work, undefined)
         if (code != 0) {
@@ -736,7 +748,8 @@ try {
         var choice = Idf.Choose(args[1], args[2], 0).Split("|")
         print("idf-version=" + choice[0])
         print("idf-chips=" + choice[1])
-        print("idf-source=" + choice[2])
+        print("idf-more=" + choice[2])
+        print("idf-source=" + choice[3])
     } else {
         why = "Unknown command or too few arguments: " + command
     }

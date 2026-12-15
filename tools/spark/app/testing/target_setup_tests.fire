@@ -250,7 +250,8 @@ class TargetFixture {
         var tree = IO.Path.Combine(folder, "eim-tree")
         if (IO.Directory.Exists(tree)) { IO.Directory.Delete(tree, true) }
         var script = "#!/bin/sh\nfolder=\"\"\nver=\"\"\nchips=\"\"\nwhile [ $# -gt 0 ]; do\n  case \"$1\" in\n    -p) folder=\"$2\"; shift;;\n    -i) ver=\"$2\"; shift;;\n    -t) chips=\"$2\"; shift;;\n  esac\n  shift\ndone\n" +
-                     "echo \"fake eim installs $ver ($chips) into $folder\"\nmkdir -p \"$folder/$ver/esp-idf/tools\" || exit 3\necho \"#\" > \"$folder/$ver/esp-idf/tools/idf.py\"\nexit 0\n"
+                     "echo \"fake eim installs $ver ($chips) into $folder\"\nmkdir -p \"$folder/$ver/esp-idf/tools\" || exit 3\necho \"#\" > \"$folder/$ver/esp-idf/tools/idf.py\"\n" +
+                     "case \",$chips,\" in *,esp32c3,*|*,esp32c6,*|*,esp32c2,*) mkdir -p \"$IDF_TOOLS_PATH/tools/riscv32-esp-elf/esp-15.2.0_20251204/riscv32-esp-elf/bin\" || exit 4;; esac\nexit 0\n"
         TargetFixture.Put(tree, "eim", script)
         var zip = IO.Path.Combine(folder, "eim.zip")
         if (IO.File.Exists(zip)) { IO.File.Delete(zip) }
@@ -373,7 +374,7 @@ class TargetSetupTests {
         return w.Services.RunUntil(func () on probe => { return this.Holds() }, 60000)
     }
 
-    [Test "the page of the additional targets (after the compilers): a card per target - old systems (Open Watcom), ESP32, ESP8266 - none ticked at first; ticking sums the downloads up and makes steps (each target a lane of its own, next to the standard packages); the summary names them"]
+    [Test "the page of the additional targets (after the compilers): a card per target - old systems (Open Watcom), ESP32, the further ESP32 chips, ESP8266 - none ticked at first; ticking sums the downloads up and makes steps (each target a lane of its own, next to the standard packages); the summary names them"]
     undefined PageAndPlan() {
         TargetFixture.Prepare("page")
         var w = Prep.Window("targets-page", "dark", true)
@@ -381,13 +382,16 @@ class TargetSetupTests {
         Testing.Assert.AreEqual("toolchains", d.PageNames[3])
         Testing.Assert.AreEqual("targets", d.PageNames[4])
         Testing.Assert.AreEqual("assistant", d.PageNames[5])
-        Testing.Assert.AreEqual(3, d.Targets.Cards.Count)
+        Testing.Assert.AreEqual(4, d.Targets.Cards.Count)
         foreach (c in d.Targets.Cards) {
             Testing.Assert.IsFalse(c.Kind.Installed)
             Testing.Assert.IsFalse(c.Box.IsChecked)
         }
         Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[0].Kind.Name, "DOS") && Prep.Has(d.Targets.Cards[0].Kind.Name, "BIOS"), d.Targets.Cards[0].Kind.Name)
-        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[1].Kind.Name, "ESP32") && Prep.Has(d.Targets.Cards[2].Kind.Name, "ESP8266"))
+        Testing.Assert.AreEqual("esp32", d.Targets.Cards[1].Kind.Id)
+        Testing.Assert.AreEqual("esp32more", d.Targets.Cards[2].Kind.Id)
+        Testing.Assert.AreEqual("esp8266", d.Targets.Cards[3].Kind.Id)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[1].Kind.Name, "ESP32") && Prep.Has(d.Targets.Cards[2].Kind.Name, "Further ESP32 chips") && Prep.Has(d.Targets.Cards[3].Kind.Name, "ESP8266"))
         // (a size on each, and where it goes)
         Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[0].Box.Text, "90 MB"), d.Targets.Cards[0].Box.Text)
         Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[1].Box.Text, "about 3 GB"), d.Targets.Cards[1].Box.Text)
@@ -397,6 +401,11 @@ class TargetSetupTests {
         Testing.Assert.AreEqual("fallback", SparkApp.TargetSetup.Choice.Source)
         Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[1].detail.Text, "v6.1.1, the minimum") && Prep.Has(d.Targets.Cards[1].detail.Text, "ESP32, S2, S3, C3, C6"), d.Targets.Cards[1].detail.Text)
         Testing.Assert.AreEqual("ESP-IDF v6.1.1 (ESP32)", d.Targets.Cards[1].Kind.Short)
+        // (the further chips: the ones of the minimum, no download of their own - and it is said so; no ESP-IDF here: ticked alone it brings ESP-IDF)
+        Testing.Assert.AreEqual("with", d.Targets.Cards[2].Kind.Mode)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[2].detail.Text, "C2, H2, P4") && Prep.Has(d.Targets.Cards[2].detail.Text, "no extra download") && Prep.Has(d.Targets.Cards[2].detail.Text, "about 3 GB"), d.Targets.Cards[2].detail.Text)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[2].Box.Text, "no extra download"), d.Targets.Cards[2].Box.Text)
+        Testing.Assert.IsFalse(Prep.Has(d.Targets.Cards[2].detail.Text, "S31") || Prep.Has(d.Targets.Cards[2].detail.Text, "C5") || Prep.Has(d.Targets.Cards[2].detail.Text, "C61"))
         Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[0].state.Text, IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "watcom")), d.Targets.Cards[0].state.Text)
         Testing.Assert.IsFalse(Prep.Has(TargetFixture.Keys(d.Plan()), "target:"))
         Testing.Assert.AreEqual("Nothing selected - nothing to download.", d.Targets.total.Text)
@@ -407,6 +416,18 @@ class TargetSetupTests {
         var plan = d.Plan()
         var keys = TargetFixture.Keys(plan)
         Testing.Assert.IsTrue(Prep.Has(keys, "standard") && Prep.Has(keys, "target:old") && Prep.Has(keys, "target:esp8266") && !Prep.Has(keys, "target:esp32"), keys)
+        // (the further chips alone, no ESP-IDF here: the step of ESP32 - for all chips - and none of their own, in the lane of the SDKs; the size is ESP-IDF's)
+        TargetFixture.Tick(d, "esp32more")
+        Testing.Assert.AreEqual("To download: about 3.8 GB", d.Targets.total.Text)
+        Testing.Assert.AreEqual("old,esp32,esp8266", ",".Join(d.Targets.Wanted()))
+        Testing.Assert.IsTrue(d.Targets.WithMore())
+        Testing.Assert.IsFalse(d.Targets.Cards[1].Box.IsChecked)
+        keys = TargetFixture.Keys(d.Plan())
+        Testing.Assert.IsTrue(Prep.Has(keys, "target:esp32") && !Prep.Has(keys, "target:esp32more"), keys)
+        foreach (s in d.Plan()) { if (s.Key == "target:esp32") { Testing.Assert.AreEqual("esp", s.Lane); Testing.Assert.IsTrue(Prep.Has(s.Title, "ESP-IDF v6.1.1 (ESP32 and further chips)"), s.Title) } }
+        d.Targets.CardOf("esp32more").Box.Toggle()
+        Testing.Assert.AreEqual("To download: about 790 MB", d.Targets.total.Text)
+        Testing.Assert.IsFalse(d.Targets.WithMore())
         foreach (s in plan) {
             if (s.Key == "target:old") { Testing.Assert.AreEqual("old", s.Lane) }
             if (s.Key == "target:esp8266") { Testing.Assert.AreEqual("esp", s.Lane) }
@@ -428,6 +449,8 @@ class TargetSetupTests {
         TargetFixture.WatcomTree(IO.Path.Combine(root, "watcom"), 0)
         IO.Directory.CreateDirectory(IO.Path.Combine(root, "esp/v5.4/esp-idf/tools"))
         IO.File.WriteAllText(IO.Path.Combine(root, "esp/v5.4/esp-idf/tools/idf.py"), "#\n")
+        // (Espressif's RISC-V compiler where idf_tools.py keeps it: <IDF_TOOLS_PATH>/tools/<tool>/<version> - the tools of the further chips are there then)
+        IO.Directory.CreateDirectory(IO.Path.Combine(folder, "tools-home/tools/riscv32-esp-elf/esp-15.2.0_20251204/riscv32-esp-elf/bin"))
         var sdk8266 = IO.Path.Combine(folder, "home/esp/v3.4/ESP8266_RTOS_SDK")
         IO.Directory.CreateDirectory(IO.Path.Combine(sdk8266, "tools"))
         IO.Directory.CreateDirectory(IO.Path.Combine(sdk8266, "components/esp8266"))
@@ -442,7 +465,10 @@ class TargetSetupTests {
         }
         Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[0].state.Text, IO.Path.Combine(root, "watcom")), d.Targets.Cards[0].state.Text)
         Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[1].state.Text, "esp-idf"), d.Targets.Cards[1].state.Text)
-        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[2].state.Text, "ESP8266_RTOS_SDK"), d.Targets.Cards[2].state.Text)
+        Testing.Assert.AreEqual("have", d.Targets.Cards[2].Kind.Mode)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[2].state.Text, "esp-idf"), d.Targets.Cards[2].state.Text)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[2].detail.Text, "nothing more to download") && Prep.Has(d.Targets.Cards[2].detail.Text, "C2, H2, P4"), d.Targets.Cards[2].detail.Text)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[3].state.Text, "ESP8266_RTOS_SDK"), d.Targets.Cards[3].state.Text)
         Testing.Assert.AreEqual("", TargetFixture.Keys(d.Plan()))
         Testing.Assert.AreEqual(0, d.Targets.Wanted().Count)
         d.ShowPage(d.PageNames.IndexOf("targets"))
@@ -471,18 +497,26 @@ class TargetSetupTests {
         SparkApp.FirstStartDialog again = w.OpenDialog!SparkApp.FirstStartDialog
         Testing.Assert.IsTrue(again != undefined && again.Single == "targets")
         Testing.Assert.AreEqual("targets", again.PageNames[again.PageIndex])
-        Testing.Assert.IsTrue(again.Targets.Cards[0].Box.IsChecked && again.Targets.Cards[1].Box.IsChecked && !again.Targets.Cards[2].Box.IsChecked)
+        Testing.Assert.IsTrue(again.Targets.Cards[0].Box.IsChecked && again.Targets.Cards[1].Box.IsChecked && !again.Targets.Cards[2].Box.IsChecked && !again.Targets.Cards[3].Box.IsChecked)
         Testing.Assert.IsFalse(again.Back.Visible || again.Next.Visible)
         Testing.Assert.IsTrue(again.Finish.Visible)
         Testing.Assert.AreEqual("", again.Counter.Text)
         Testing.Assert.AreEqual("Additional targets", again.Step.Text)
         Testing.Assert.AreEqual("target:old,target:esp32", TargetFixture.Keys(again.Plan()))
         TargetFixture.Tick(again, "esp8266")
+        TargetFixture.Tick(again, "esp32more")
         again.Targets.Cards[0].Box.Toggle()
         again.StepsForTests = new List<SparkApp.SetupStep>(Owns.Values)
         again.Press("ok")
         Testing.Assert.IsTrue(again.IsClosed)
-        Testing.Assert.AreEqual("esp32,esp8266", w.Settings.Get("spark", "targetsChosen", "")!string)
+        Testing.Assert.AreEqual("esp32,esp32more,esp8266", w.Settings.Get("spark", "targetsChosen", "")!string)
+        // (the further chips are kept as well - ticked again the next time, without ESP32 ticked: ESP-IDF is what they bring)
+        w.InstallTargets(undefined)
+        SparkApp.FirstStartDialog third = w.OpenDialog!SparkApp.FirstStartDialog
+        Testing.Assert.IsTrue(third.Targets.CardOf("esp32more").Box.IsChecked && third.Targets.CardOf("esp32").Box.IsChecked)
+        third.Targets.CardOf("esp32").Box.Toggle()
+        Testing.Assert.AreEqual("target:esp32,target:esp8266", TargetFixture.Keys(third.Plan()))
+        third.Press("cancel")
         // (the language, the look and the rest were not touched)
         Testing.Assert.AreEqual("", w.Settings.Get("spark", "culture", "")!string)
         TargetFixture.Done()
@@ -569,7 +603,7 @@ class TargetSetupTests {
         var idf = IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "esp/v6.3.0/esp-idf")
         Testing.Assert.AreEqual("done", d.Run.Steps[0].State, log)
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(idf, "tools/idf.py")), log)
-        Testing.Assert.IsTrue(Prep.Has(log, "SHA-256") && Prep.Has(log, "fake eim installs v6.3.0 (esp32,esp32s2,esp32s3,esp32c2,esp32c3,esp32c6,esp32h2,esp32p4)"), log)
+        Testing.Assert.IsTrue(Prep.Has(log, "SHA-256") && Prep.Has(log, "fake eim installs v6.3.0 (esp32,esp32s2,esp32s3,esp32c3,esp32c6)"), log)
         Testing.Assert.IsTrue(Prep.Has(d.Run.Steps[0].Title, "ESP-IDF v6.3.0 (ESP32)"), d.Run.Steps[0].Title)
         Testing.Assert.IsTrue(Prep.Has(server.Requests(), "/dl/esp-idf/idf_versions.json"), server.Requests())
         Testing.Assert.IsTrue(Prep.Has(server.Requests(), "/dl/eim/eim_unified_release.json"), server.Requests())
@@ -577,6 +611,9 @@ class TargetSetupTests {
         // (the lookup of spark finds it for a board of the ESP32 family)
         Testing.Assert.AreEqual(idf, SparkApp.TargetSetup.Lookup(w, "esp32").Find().Root)
         Testing.Assert.AreEqual(idf, w.Settings.Get("spark", "targetFolderEsp32", "")!string)
+        // (the common chips bring the RISC-V compiler along: the card of the further chips finds its tools there - installed, no download of its own)
+        Testing.Assert.AreEqual(idf, SparkApp.TargetSetup.FoundOf(w, "esp32more"))
+        Testing.Assert.AreEqual("", w.Settings.Get("spark", "targetFolderEsp32more", "")!string)
         server.Close()
         TargetFixture.Done()
     }
@@ -594,10 +631,14 @@ class TargetSetupTests {
         Testing.Assert.IsTrue(TargetSetupTests.Chosen(w, d), "the version was not looked up")
         Testing.Assert.AreEqual("eim", SparkApp.TargetSetup.Choice.Source)
         Testing.Assert.AreEqual("v6.3.0", SparkApp.TargetSetup.Choice.Version)
-        Testing.Assert.AreEqual("esp32,esp32s2,esp32s3,esp32c2,esp32c3,esp32c6,esp32h2,esp32p4", SparkApp.TargetSetup.Choice.Chips)
+        // (the list splits into the common chips - the card ESP32 - and the further ones - the second card -; the preview chips are in neither)
+        Testing.Assert.AreEqual("esp32,esp32s2,esp32s3,esp32c3,esp32c6", SparkApp.TargetSetup.Choice.Chips)
+        Testing.Assert.AreEqual("esp32c2,esp32h2,esp32p4", SparkApp.TargetSetup.Choice.More)
         var detail = d.Targets.Cards[1].detail.Text
-        Testing.Assert.IsTrue(Prep.Has(detail, "ESP-IDF v6.3.0 (the newest stable release)") && Prep.Has(detail, "ESP32, S2, S3, C2, C3, C6, H2, P4"), detail)
-        Testing.Assert.IsFalse(Prep.Has(detail, "S31") || Prep.Has(detail, "C5"), detail)
+        Testing.Assert.IsTrue(Prep.Has(detail, "ESP-IDF v6.3.0 (the newest stable release)") && Prep.Has(detail, "ESP32, S2, S3, C3, C6"), detail)
+        Testing.Assert.IsFalse(Prep.Has(detail, "S31") || Prep.Has(detail, "C5") || Prep.Has(detail, "C2"), detail)
+        var moreDetail = d.Targets.Cards[2].detail.Text
+        Testing.Assert.IsTrue(Prep.Has(moreDetail, "C2, H2, P4") && !Prep.Has(moreDetail, "S31") && !Prep.Has(moreDetail, "C5") && !Prep.Has(moreDetail, "C61"), moreDetail)
         Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[1].state.Text, "esp/v6.3.0/esp-idf") || Prep.Has(d.Targets.Cards[1].state.Text, "esp\\v6.3.0\\esp-idf"), d.Targets.Cards[1].state.Text)
         server.Close()
         // (a mirror without the list: the minimum, said in the card and by the installation)
@@ -620,6 +661,143 @@ class TargetSetupTests {
         Testing.Assert.IsTrue(Prep.Has(log, "fake eim installs v6.1.1 (esp32,esp32s2,esp32s3,esp32c3,esp32c6)"), log)
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "esp/v6.1.1/esp-idf/tools/idf.py")), log)
         server2.Close()
+        TargetFixture.Done()
+    }
+
+    [Test "the further ESP32 chips with no ESP-IDF here: ticked alone the card makes the step of ESP32 for all the chips (the fake EIM is told the common and the further ones) and none of its own - the title says so, the settings keep both cards, the folder of the further chips is the SDK's; afterwards both cards are installed (the RISC-V tools of the common chips are what the further ones need); Linux and macOS (the fake is a shell script)"]
+    undefined MoreWithoutSdk() {
+        if (TargetFixture.Windows()) { return }
+        var folder = TargetFixture.Prepare("more-without")
+        var served = IO.Path.Combine(folder, "served")
+        TargetFixture.EimMirror(folder, served)
+        var server = new FolderServer(served, IO.Path.Combine(folder, "serverwork"), 0)
+        Environment.Set("FIRE_TARGETS_MIRROR", server.Mirror)
+        var w = Prep.Window("targets-more-without", "dark", true)
+        var d = TargetFixture.Dialog(w)
+        Testing.Assert.IsTrue(TargetSetupTests.Chosen(w, d), "the version was not looked up")
+        var more = d.Targets.CardOf("esp32more")
+        Testing.Assert.AreEqual("with", more.Kind.Mode)
+        Testing.Assert.IsFalse(more.Box.IsChecked)
+        Testing.Assert.IsTrue(Prep.Has(more.detail.Text, "C2, H2, P4"), more.detail.Text)
+        TargetFixture.Tick(d, "esp32more")
+        Testing.Assert.AreEqual("To download: about 3 GB", d.Targets.total.Text)
+        Testing.Assert.AreEqual("target:esp32", TargetFixture.Keys(d.Plan()))
+        d.ShowPage(d.Pages.Count - 1)
+        d.Press("ok")
+        Testing.Assert.AreEqual(1, d.Run.Steps.Count)
+        Testing.Assert.IsTrue(Prep.Has(d.Run.Steps[0].Title, "ESP-IDF v6.3.0 (ESP32 and further chips)"), d.Run.Steps[0].Title)
+        Testing.Assert.IsTrue(Prep.Until(w, d, "closed"), "the installation did not end: " + ModelFixture.Log(d))
+        var log = ModelFixture.Log(d)
+        var idf = IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "esp/v6.3.0/esp-idf")
+        Testing.Assert.AreEqual("done", d.Run.Steps[0].State, log)
+        Testing.Assert.IsTrue(Prep.Has(log, "fake eim installs v6.3.0 (esp32,esp32s2,esp32s3,esp32c3,esp32c6,esp32c2,esp32h2,esp32p4)"), log)
+        Testing.Assert.AreEqual("esp32more", w.Settings.Get("spark", "targetsChosen", "")!string)
+        Testing.Assert.AreEqual(idf, w.Settings.Get("spark", "targetFolderEsp32", "")!string)
+        Testing.Assert.AreEqual(idf, w.Settings.Get("spark", "targetFolderEsp32more", "")!string)
+        w.ShowFirstStart("targets")
+        SparkApp.FirstStartDialog next = w.OpenDialog!SparkApp.FirstStartDialog
+        Testing.Assert.IsTrue(next.Targets.CardOf("esp32").Kind.Installed && next.Targets.CardOf("esp32more").Kind.Installed)
+        Testing.Assert.AreEqual("have", next.Targets.CardOf("esp32more").Kind.Mode)
+        Testing.Assert.AreEqual(0, next.Targets.Wanted().Count)
+        server.Close()
+        TargetFixture.Done()
+    }
+
+    [Test "the further ESP32 chips next to an ESP-IDF that is there without the RISC-V compiler (the version its tools/tools.json recommends - a tool of another version does not count): the card offers to add the tools (about 450 MB), the step is the one of EIM that goes on with <folder>/<version>/esp-idf (-p, -i of the SDK found, all chips) and says the SDK is there already, afterwards the card is installed and the settings keep the folder; Linux and macOS (the fake EIM is a shell script)"]
+    undefined MoreAddsToSdk() {
+        if (TargetFixture.Windows()) { return }
+        var folder = TargetFixture.Prepare("more-add")
+        var served = IO.Path.Combine(folder, "served")
+        TargetFixture.EimMirror(folder, served)
+        var server = new FolderServer(served, IO.Path.Combine(folder, "serverwork"), 0)
+        Environment.Set("FIRE_TARGETS_MIRROR", server.Mirror)
+        var root = Environment.Get("FIRE_TARGETS_ROOT")
+        var idf = IO.Path.Combine(root, "esp/v6.3.0/esp-idf")
+        IO.Directory.CreateDirectory(IO.Path.Combine(idf, "tools"))
+        IO.File.WriteAllText(IO.Path.Combine(idf, "tools/idf.py"), "#\n")
+        IO.File.WriteAllText(IO.Path.Combine(idf, "tools/tools.json"), "{\"version\": 3, \"tools\": [{\"name\": \"riscv32-esp-elf\", \"versions\": [{\"name\": \"esp-14.2.0_20240906\", \"status\": \"supported\"}, {\"name\": \"esp-15.2.0_20251204\", \"status\": \"recommended\"}]}]}")
+        // (a RISC-V compiler of another version is there: not the one this ESP-IDF wants)
+        IO.Directory.CreateDirectory(IO.Path.Combine(folder, "tools-home/tools/riscv32-esp-elf/esp-14.2.0_20240906/riscv32-esp-elf/bin"))
+        var w = Prep.Window("targets-more-add", "dark", true)
+        var d = TargetFixture.Dialog(w)
+        Testing.Assert.IsTrue(TargetSetupTests.Chosen(w, d), "the version was not looked up")
+        var more = d.Targets.CardOf("esp32more")
+        Testing.Assert.IsTrue(d.Targets.CardOf("esp32").Kind.Installed)
+        Testing.Assert.AreEqual("add", more.Kind.Mode)
+        Testing.Assert.IsFalse(more.Kind.Installed)
+        Testing.Assert.IsTrue(more.Box.Enabled && !more.Box.IsChecked)
+        Testing.Assert.AreEqual(450, more.Kind.SizeMb)
+        Testing.Assert.IsTrue(Prep.Has(more.Box.Text, "about 450 MB"), more.Box.Text)
+        Testing.Assert.IsTrue(Prep.Has(more.detail.Text, "C2, H2, P4") && Prep.Has(more.detail.Text, "EIM adds it to that installation (about 450 MB)"), more.detail.Text)
+        Testing.Assert.IsTrue(Prep.Has(more.state.Text, "Adds the tools to " + idf), more.state.Text)
+        Testing.Assert.AreEqual("", TargetFixture.Keys(d.Plan()))
+        TargetFixture.Tick(d, "esp32more")
+        Testing.Assert.AreEqual("To download: about 450 MB", d.Targets.total.Text)
+        Testing.Assert.AreEqual("target:esp32more", TargetFixture.Keys(d.Plan()))
+        Testing.Assert.AreEqual("esp", d.Plan()[0].Lane)
+        d.ShowPage(d.PageNames.IndexOf("targets"))
+        Prep.Shot(w, d, "spark-targets-more-add")
+        d.ShowPage(d.Pages.Count - 1)
+        d.Press("ok")
+        Testing.Assert.IsTrue(Prep.Until(w, d, "closed"), "the installation did not end: " + ModelFixture.Log(d))
+        var log = ModelFixture.Log(d)
+        Testing.Assert.AreEqual("done", d.Run.Steps[0].State, log)
+        // (EIM goes on with the folder of the SDK: -p is the folder above the version, -i the version, the chips all of them)
+        Testing.Assert.IsTrue(Prep.Has(log, "fake eim installs v6.3.0 (esp32,esp32s2,esp32s3,esp32c3,esp32c6,esp32c2,esp32h2,esp32p4) into " + IO.Path.Combine(root, "esp")), log)
+        Testing.Assert.IsTrue(Prep.Has(log, "is there already"), log)
+        Testing.Assert.AreEqual(idf, SparkApp.TargetSetup.FoundOf(w, "esp32more"))
+        Testing.Assert.AreEqual(idf, w.Settings.Get("spark", "targetFolderEsp32more", "")!string)
+        Testing.Assert.AreEqual("", w.Settings.Get("spark", "targetFolderEsp32", "")!string)
+        // (the ticks the page showed: ESP32 is installed - ticked and locked - and the further chips)
+        Testing.Assert.AreEqual("esp32,esp32more", w.Settings.Get("spark", "targetsChosen", "")!string)
+        w.ShowFirstStart("targets")
+        SparkApp.FirstStartDialog next = w.OpenDialog!SparkApp.FirstStartDialog
+        Testing.Assert.IsTrue(next.Targets.CardOf("esp32more").Kind.Installed)
+        server.Close()
+        TargetFixture.Done()
+    }
+
+    [Test "the tools of the further chips as the lookup finds them: the folder EIM keeps its tools in (idfToolsPath of its record in eim_idf.json: <folder>/<tool>/<version>), found with no setting; an ESP-IDF that does not lie in <version>/esp-idf is no one EIM can go on with - the card says what to do by hand and the step stops with it"]
+    undefined MoreTools() {
+        if (TargetFixture.Windows()) { return }
+        var folder = TargetFixture.Prepare("more-tools")
+        var root = Environment.Get("FIRE_TARGETS_ROOT")
+        // (an ESP-IDF in a folder that is no <version>/esp-idf)
+        var odd = IO.Path.Combine(root, "esp-idf")
+        IO.Directory.CreateDirectory(IO.Path.Combine(odd, "tools"))
+        IO.File.WriteAllText(IO.Path.Combine(odd, "tools/idf.py"), "#\n")
+        var w = Prep.Window("targets-more-tools", "dark", true)
+        var d = TargetFixture.Dialog(w)
+        var more = d.Targets.CardOf("esp32more")
+        Testing.Assert.AreEqual("add", more.Kind.Mode)
+        Testing.Assert.IsFalse(more.Kind.CanInstall)
+        Testing.Assert.IsFalse(more.Box.Enabled)
+        Testing.Assert.IsTrue(Prep.Has(more.state.Text, "does not lie in a folder") && Prep.Has(more.state.Text, "idf_tools.py install riscv32-esp-elf"), more.state.Text)
+        var step = SparkApp.TargetSetup.Step(w, more.Kind)
+        Testing.Assert.IsTrue(Prep.Has(step.Hooks.Before(step), "does not lie in a folder"))
+        IO.Directory.Delete(odd, true)
+        // (an installation of EIM somewhere else, with its record: the tools folder of the record)
+        var eimRoot = IO.Path.Combine(folder, "eim-sdk/v5.5/esp-idf")
+        IO.Directory.CreateDirectory(IO.Path.Combine(eimRoot, "tools"))
+        IO.File.WriteAllText(IO.Path.Combine(eimRoot, "tools/idf.py"), "#\n")
+        IO.File.WriteAllText(IO.Path.Combine(eimRoot, "tools/tools.json"), "{\"tools\": [{\"name\": \"riscv32-esp-elf\", \"versions\": [{\"name\": \"esp-15.2.0_20251204\", \"status\": \"recommended\"}]}]}")
+        var eimTools = IO.Path.Combine(folder, "eim-tools")
+        IO.Directory.CreateDirectory(eimTools)
+        var record = IO.Path.Combine(folder, "home/.espressif/tools")
+        IO.Directory.CreateDirectory(record)
+        IO.File.WriteAllText(IO.Path.Combine(record, "eim_idf.json"), "{\"idfInstalled\": [{\"id\": \"a\", \"name\": \"v5.5\", \"path\": \"" + eimRoot + "\", \"idfToolsPath\": \"" + eimTools + "\"}], \"idfSelectedId\": \"a\"}")
+        var found = SparkApp.TargetSetup.Lookup(w, "esp32").Find()
+        Testing.Assert.AreEqual(eimRoot, found.Root)
+        Testing.Assert.AreEqual(eimTools, found.EimTools)
+        Testing.Assert.AreEqual("", SparkApp.TargetSetup.FoundOf(w, "esp32more"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(eimTools, "riscv32-esp-elf/esp-14.2.0_20240906"))
+        Testing.Assert.AreEqual("", SparkApp.TargetSetup.FoundOf(w, "esp32more"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(eimTools, "riscv32-esp-elf/esp-15.2.0_20251204"))
+        Testing.Assert.AreEqual(eimRoot, SparkApp.TargetSetup.FoundOf(w, "esp32more"))
+        // (the layout of EIM: <folder>/<version>/esp-idf)
+        Testing.Assert.AreEqual(IO.Path.Combine(folder, "eim-sdk") + ",v5.5", ",".Join(SparkApp.TargetSetup.EimLayout(eimRoot)))
+        Testing.Assert.AreEqual(0, SparkApp.TargetSetup.EimLayout(IO.Path.Combine(root, "esp-idf")).Count)
+        Testing.Assert.AreEqual(0, SparkApp.TargetSetup.EimLayout(IO.Path.Combine(root, "esp/latest/esp-idf")).Count)
         TargetFixture.Done()
     }
 
@@ -934,11 +1112,14 @@ class TargetSetupTests {
                         var c = SparkApp.TargetSetup.Choice
                         c.Stop()
                         c.Version = "v6.1.1"
-                        c.Chips = "esp32,esp32s2,esp32s3,esp32c2,esp32c3,esp32c6,esp32h2,esp32p4"
+                        c.Chips = "esp32,esp32s2,esp32s3,esp32c3,esp32c6"
+                        c.More = "esp32c2,esp32h2,esp32p4"
                         c.Source = "eim"
                         d.Targets.Poll()
+                        // (Open Watcom, the further chips - they bring ESP-IDF - and ESP8266 ticked: the page as it is fullest)
                         d.Targets.Cards[0].Box.IsChecked = true
                         d.Targets.Cards[2].Box.IsChecked = true
+                        d.Targets.Cards[3].Box.IsChecked = true
                         d.Targets.Sum()
                     }
                     d.ShowPage(i)

@@ -1924,7 +1924,20 @@
       "name": "ESP32-Boards",
       "detail": "ESP-IDF {version} (die neueste stabile Version) mit ihren Werkzeugen (Compiler, CMake, Ninja, OpenOCD, Python-Umgebung) für {chips}, installiert mit dem Installer von Espressif.",
       "short": "ESP-IDF (ESP32)",
-      "shortVersion": "ESP-IDF {version} (ESP32)"
+      "shortVersion": "ESP-IDF {version} (ESP32)",
+      "shortMore": "ESP-IDF (ESP32 und weitere Chips)",
+      "shortVersionMore": "ESP-IDF {version} (ESP32 und weitere Chips)"
+    },
+    "esp32more": {
+      "name": "Weitere ESP32-Chips",
+      "detail": {
+        "with": "{chips} nutzen denselben RISC-V-Compiler wie ESP32-C3 und C6: kein zusätzlicher Download. Allein angehakt installiert diese Karte ESP-IDF für alle Chips ({size}).",
+        "add": "{chips} brauchen den RISC-V-Compiler von Espressif, den das hier gefundene ESP-IDF noch nicht hat. EIM ergänzt ihn in dieser Installation ({size}).",
+        "have": "{chips} nutzen den RISC-V-Compiler dieses ESP-IDF, der installiert ist (derselbe wie bei ESP32-C3 und C6): nichts mehr zu laden."
+      },
+      "short": "Weitere ESP32-Chips",
+      "addsTo": "Ergänzt die Werkzeuge in {folder}",
+      "noSdk": "ESP-IDF wurde nicht gefunden - die weiteren Chips brauchen es."
     },
     "esp8266": {
       "name": "ESP8266-Boards",
@@ -1940,7 +1953,8 @@
     },
     "unavailable": {
       "old": "Auf diesem Rechner nicht verfügbar: Open Watcom läuft auf 64-Bit-Windows und Linux.",
-      "esp": "Auf diesem System nicht verfügbar."
+      "esp": "Auf diesem System nicht verfügbar.",
+      "espmore": "Das ESP-IDF in {folder} liegt nicht in einem Ordner <Version>/esp-idf, mit dem EIM weitermachen kann. Installiere die RISC-V-Werkzeuge dort selbst (idf_tools.py install riscv32-esp-elf riscv32-esp-elf-gdb) oder lass spark ESP-IDF installieren."
     },
     "installed": "Installiert: {folder}",
     "goesTo": "Kommt nach {folder}",
@@ -1950,6 +1964,7 @@
     "notFound": "Die Installation ist beendet, spark findet sie aber nicht in {folder}.",
     "sizeMb": "etwa {size} MB",
     "sizeGb": "etwa {size} GB",
+    "sizeNone": "kein zusätzlicher Download",
     "total": "Zu laden: {size}",
     "nothing": "Nichts ausgewählt - nichts zu laden.",
     "later": "Jetzt nicht? Extras > Zusätzliche Targets installieren... zeigt diese Seite jederzeit wieder.",

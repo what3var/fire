@@ -30,6 +30,8 @@ namespace Spark.Services {
         /// EIM's activation script nor the environment of the machine says where the tools are; "" otherwise: Espressif's usual place (~/.espressif,
         /// %USERPROFILE%\.espressif) stays what idf_tools.py and the export scripts take
         public string ToolsPath = ""
+        /// the folder EIM keeps the tools of this installation in (`idfToolsPath` of its record in eim_idf.json: <folder>/<tool>/<version>; "" not an EIM installation)
+        public string EimTools = ""
         construct(string root, string source, string kind = "esp-idf") {
             this.Root = root
             this.Source = source
@@ -43,6 +45,7 @@ namespace Spark.Services {
             r.Activation = this.Activation
             r.Selected = this.Selected
             r.ToolsPath = this.ToolsPath
+            r.EimTools = this.EimTools
             return r
         }
         /// "ESP-IDF v6.1.1 (ESP32 family)", "ESP8266_RTOS_SDK v3.4.0" (no version: without it)
@@ -273,6 +276,7 @@ namespace Spark.Services {
                     var root = EspIdf.RootOf(path)
                     if (root == undefined) { continue }
                     var it = EspIdf.InstallOf(root, "eim")
+                    it.EimTools = J.Str(x, "idfToolsPath", "")
                     var script = J.Str(x, "activationScript", "")
                     if (script != "" && EspIdf.ScriptFits(this.Os, script) && IO.File.Exists(script)) { it.Activation = script }
                     if (it.Version.Count == 0) { it.Version = EspIdf.ParseVersion(J.Str(x, "name", "")) }

@@ -1924,7 +1924,20 @@
       "name": "ESP32 boards",
       "detail": "ESP-IDF {version} (the newest stable release) with its tools (compilers, CMake, Ninja, OpenOCD, Python environment) for {chips}, installed with Espressif's installer.",
       "short": "ESP-IDF (ESP32)",
-      "shortVersion": "ESP-IDF {version} (ESP32)"
+      "shortVersion": "ESP-IDF {version} (ESP32)",
+      "shortMore": "ESP-IDF (ESP32 and further chips)",
+      "shortVersionMore": "ESP-IDF {version} (ESP32 and further chips)"
+    },
+    "esp32more": {
+      "name": "Further ESP32 chips",
+      "detail": {
+        "with": "{chips} use the same RISC-V compiler as ESP32-C3 and C6: no extra download. Ticked alone, this card installs ESP-IDF for all chips ({size}).",
+        "add": "{chips} need Espressif's RISC-V compiler, which the ESP-IDF found here does not have yet. EIM adds it to that installation ({size}).",
+        "have": "{chips} use the RISC-V compiler of this ESP-IDF, which is installed (the one ESP32-C3 and C6 use): nothing more to download."
+      },
+      "short": "Further ESP32 chips",
+      "addsTo": "Adds the tools to {folder}",
+      "noSdk": "ESP-IDF was not found - the further chips need it."
     },
     "esp8266": {
       "name": "ESP8266 boards",
@@ -1940,7 +1953,8 @@
     },
     "unavailable": {
       "old": "Not available on this machine: Open Watcom runs on 64-bit Windows and Linux.",
-      "esp": "Not available on this system."
+      "esp": "Not available on this system.",
+      "espmore": "The ESP-IDF at {folder} does not lie in a folder <version>/esp-idf that EIM can continue with. Install the RISC-V tools there yourself (idf_tools.py install riscv32-esp-elf riscv32-esp-elf-gdb) or let spark install ESP-IDF."
     },
     "installed": "Installed: {folder}",
     "goesTo": "Goes to {folder}",
@@ -1950,6 +1964,7 @@
     "notFound": "The installation ended, but spark does not find it in {folder}.",
     "sizeMb": "about {size} MB",
     "sizeGb": "about {size} GB",
+    "sizeNone": "no extra download",
     "total": "To download: {size}",
     "nothing": "Nothing selected - nothing to download.",
     "later": "Not now? Tools > Install Additional Targets... shows this page again at any time.",

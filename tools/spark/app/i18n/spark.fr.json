@@ -1924,7 +1924,20 @@
       "name": "Cartes ESP32",
       "detail": "ESP-IDF {version} (la dernière version stable) avec ses outils (compilateurs, CMake, Ninja, OpenOCD, environnement Python) pour {chips}, installé avec l'installateur d'Espressif.",
       "short": "ESP-IDF (ESP32)",
-      "shortVersion": "ESP-IDF {version} (ESP32)"
+      "shortVersion": "ESP-IDF {version} (ESP32)",
+      "shortMore": "ESP-IDF (ESP32 et autres puces)",
+      "shortVersionMore": "ESP-IDF {version} (ESP32 et autres puces)"
+    },
+    "esp32more": {
+      "name": "Autres puces ESP32",
+      "detail": {
+        "with": "{chips} utilisent le même compilateur RISC-V que ESP32-C3 et C6 : aucun téléchargement supplémentaire. Cochée seule, cette carte installe ESP-IDF pour toutes les puces ({size}).",
+        "add": "{chips} ont besoin du compilateur RISC-V d'Espressif, que l'ESP-IDF trouvé ici n'a pas encore. EIM l'ajoute à cette installation ({size}).",
+        "have": "{chips} utilisent le compilateur RISC-V de cet ESP-IDF, qui est installé (le même que pour ESP32-C3 et C6) : plus rien à télécharger."
+      },
+      "short": "Autres puces ESP32",
+      "addsTo": "Ajoute les outils dans {folder}",
+      "noSdk": "ESP-IDF est introuvable - les autres puces en ont besoin."
     },
     "esp8266": {
       "name": "Cartes ESP8266",
@@ -1940,7 +1953,8 @@
     },
     "unavailable": {
       "old": "Indisponible sur cet ordinateur : Open Watcom fonctionne sous Windows et Linux 64 bits.",
-      "esp": "Indisponible sur ce système."
+      "esp": "Indisponible sur ce système.",
+      "espmore": "L'ESP-IDF de {folder} ne se trouve pas dans un dossier <version>/esp-idf avec lequel EIM peut continuer. Installez-y vous-même les outils RISC-V (idf_tools.py install riscv32-esp-elf riscv32-esp-elf-gdb) ou laissez spark installer ESP-IDF."
     },
     "installed": "Installé : {folder}",
     "goesTo": "Va dans {folder}",
@@ -1950,6 +1964,7 @@
     "notFound": "L'installation est terminée, mais spark ne le trouve pas dans {folder}.",
     "sizeMb": "environ {size} Mo",
     "sizeGb": "environ {size} Go",
+    "sizeNone": "aucun téléchargement supplémentaire",
     "total": "À télécharger : {size}",
     "nothing": "Rien de sélectionné : rien à télécharger.",
     "later": "Pas maintenant ? Outils > Installer des cibles supplémentaires... affiche de nouveau cette page à tout moment.",
