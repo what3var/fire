@@ -667,9 +667,24 @@ class Esp8266 {
             // (a folder that a clone that was stopped left is made again)
             Say.Remove(folder)
             print("Cloning ESP8266_RTOS_SDK " + tag + " (with its submodules) into " + folder + " ...")
-            var code = Run.Program(git, ["clone", "--recursive", "--depth", "1", "--shallow-submodules", "--progress", "--branch", tag, repository, folder], parent, undefined)
-            if (code != 0) { return "git clone ended with exit code " + code + " - the lines above say why." }
-        } else { print("ESP8266_RTOS_SDK is there already: " + folder) }
+            var cloneArgs = Esp8266.GitRewrites()
+            foreach (a in ["clone", "--recursive", "--depth", "1", "--shallow-submodules", "--progress", "--branch", tag, repository, folder]) { cloneArgs.Add(a!string) }
+            var code = Run.Program(git, cloneArgs, parent, undefined)
+            if (code != 0) {
+                // (a clone that stopped half way would be taken for a finished one at the next try)
+                Say.Remove(folder)
+                return "git clone ended with exit code " + code + " - the lines above say why."
+            }
+        } else {
+            print("ESP8266_RTOS_SDK is there already: " + folder)
+            if (IO.Directory.Exists(IO.Path.Combine(folder, ".git"))) {
+                // (a clone that was stopped or failed at a submodule: the missing ones are fetched now)
+                var fix = Esp8266.GitRewrites()
+                foreach (a in ["submodule", "update", "--init", "--recursive", "--depth", "1", "--progress"]) { fix.Add(a!string) }
+                var fixed = Run.Program(git, fix, folder, undefined)
+                if (fixed != 0) { return "git submodule update ended with exit code " + fixed + " - the lines above say why." }
+            }
+        }
         if (!IO.File.Exists(tools)) { return "The clone has no tools/idf_tools.py: " + folder }
         var env = new Dictionary<string, string>()
         env["IDF_PATH"] = folder
@@ -707,6 +722,15 @@ class Esp8266 {
         var given = Environment.Get(variable)
         if (given != undefined && given != "") { r.Add(given) }
         else { foreach (u in usual) { r.Add(u!string) } }
+        return r
+    }
+
+    // The options that go before the git command: the submodule of libcoap points to git.eclipse.org, which answers with a redirect to GitHub that git
+    // does not follow ("unable to update url base from redirection"), so that address is read as the one at GitHub.
+    static List<string> GitRewrites() {
+        var r = new List<string>()
+        r.Add("-c")
+        r.Add("url.https://github.com/eclipse-tinydtls/tinydtls.git.insteadOf=https://git.eclipse.org/r/tinydtls/org.eclipse.tinydtls")
         return r
     }
 
