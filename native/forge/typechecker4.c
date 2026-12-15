@@ -947,6 +947,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->strictBySource, FC_KEY_STR);
     fcDictInit(c, &t->interfaceClosures, FC_KEY_STR);
     fcDictInit(c, &t->derivedClasses, FC_KEY_STR);
+    fcDictInit(c, &t->plainOperators, FC_KEY_STR);
     fcDictInit(c, &t->pendingVars, FC_KEY_STR);
     fcDictInit(c, &t->mixedJoins, FC_KEY_PTR);
     fcDictInit(c, &t->placeholderTypes, FC_KEY_PTR);

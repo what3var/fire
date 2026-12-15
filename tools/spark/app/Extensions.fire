@@ -412,7 +412,7 @@ namespace SparkApp {
 
         undefined Register(Extension x) {
             var registry = new Registry(this.bench, x)
-            x.Entry?.Register(registry)
+            if (x.Entry != undefined) { x.Entry.Register(registry) }
             this.bench.ExtensionLoaded(x)
         }
 

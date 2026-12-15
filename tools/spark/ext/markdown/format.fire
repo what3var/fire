@@ -158,7 +158,7 @@ namespace SparkMarkdown {
 
         /// The buttons show the formatting at the selection of the target (pressed: bold, italic, strikethrough, code, link, a list, a quote; the heading level).
         public undefined Sync() {
-            if (!(this.target is of SparkMarkdown.IFormatTarget)) { return }
+            if (this.target == undefined) { return }
             var text = this.target.TargetText()
             var st = new Spark.Services.FormatState()
             // (the state is read from the whole text - a block of code may open far above: a very long text shows none)
@@ -194,7 +194,7 @@ namespace SparkMarkdown {
         // a click on a button (a checkable one has toggled itself: Sync shows the truth afterwards)
         undefined Click(string name) {
             this.Run(name)
-            this.target?.TargetFocus()
+            if (this.target != undefined) { this.target.TargetFocus() }
         }
 
         // a choice of the heading selector: that level (the paragraph for 0), not toggled

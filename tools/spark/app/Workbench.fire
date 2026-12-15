@@ -998,7 +998,7 @@ namespace SparkApp {
                     var e = d.EditorNamed(id)
                     if (e == undefined || !e.Matches(path)) { continue }
                     var f = this.FactoryOfEditor(d, e, into)
-                    if (f is of Spark.IEditorFactory) { return f }
+                    if (f != undefined) { return f }
                 }
             }
             foreach (d in this.Descriptions()) {
@@ -1006,7 +1006,7 @@ namespace SparkApp {
                 var e = d.EditorFor(path)
                 if (e == undefined) { continue }
                 var f = this.FactoryOfEditor(d, e, into)
-                if (f is of Spark.IEditorFactory) { return f }
+                if (f != undefined) { return f }
             }
             into.Extension = "spark"
             into.EditorId = "text"
@@ -1030,7 +1030,7 @@ namespace SparkApp {
                 return this.pendingFactory
             }
             var f = this.Loader.FactoryOf(x, e)
-            if (!(f is of Spark.IEditorFactory)) { return undefined }
+            if (f == undefined) { return undefined }
             into.Extension = d.Name
             into.EditorId = e.Id
             return f
@@ -2625,7 +2625,7 @@ namespace SparkApp {
         // the document stays as it is.
         public undefined Reopen(OpenDocument d) {
             var old = d.Editor
-            if (old is of Spark.IEditor) {
+            if (old != undefined) {
                 // (the editor puts its content into the document first - an editor with its own model)
                 try { if (d.Doc.IsDirty) { old.Save(d.Doc) } } catch (Exception e) { }
                 try { old.Deactivate() } catch (Exception e) { }

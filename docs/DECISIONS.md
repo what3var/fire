@@ -525,6 +525,33 @@ nennen); (4) eine Bedingung, die ein `bool` ist, der undefined sein kann (`NUL_M
   Interface gegen `undefined` (der Checker typisiert es `any`, weil eine Klasse `operator==` erklaeren koennte) `x?.M()`, wo der Rumpf dieser
   eine Aufruf war, sonst `x is of I`; ein Objekt gegen ein `any` mit dem Objekt links (dann eine einfache Identitaet). Danach melden Pakete,
   spark (Loesung und Erweiterungen) und ember keines der beiden mehr und keine neue Meldung (einige `TC001`-`TC003` an denselben Stellen fallen weg).
+- G. Besitzer: "Ja, korrigiere den Typpruefer fuer Vergleiche mit undefined. Ausserdem muessten wir doch vorab schon herleiten koennen, welche
+  Operatorueberladungen existieren." (1) Geprueft: `x == undefined` ist **nicht** immer ein `bool` - die Klasse von `x` entscheidet (Offen (1) von (5):
+  Empfehlung "die Klasse entscheidet"): hat sie einen `operator==`, ruft die VM ihn mit `undefined` auf, nativ ebenso (OP_Eq/JumpIfNotEq,
+  vmBinaryOperator; nur `undefined` auf der *linken* Seite und `!=` ohne `operator!=` rufen nichts). Die Sprache ist nicht geaendert; "immer bool" gilt
+  daher nur, wo kein solcher Operator existiert. (2) Das ist die Herleitung: der Typpruefer liest alle Quellen des Laufs (Prelude, Pakete, Bibliotheken,
+  Programm - ROADMAP 24) und kennt die Operatoren vorab (PlainComparison, typechecker2.c; vorher war nur eine vollstaendig bekannte *Klasse* ein `bool`, jedes
+  Interface und jedes `any` links `any`). Eine Klasse: sie und ihre abgeleiteten; ein **Interface**: es selbst und jede Klasse, die es implementiert
+  (direkt, ueber ein Interface oder eine Basisklasse; hat eine davon eine Basis, die der Pruefer nicht kennt: `any`); `any`/`object` links: jede Klasse
+  des Laufs (wie schon beim `+` mit einem Text); `operator==` und `operator!=` sind zwei Operatoren, ebenso die der Ordnung. Ohne Treffer ist der Vergleich
+  ein `bool` (auch `s != undefined` eines Interfaces, `a == obj` eines `any`), mit Treffer bleibt es `any` wie bisher. Gemerkt je Operator und Typ.
+  **Grenze, entschieden:** der Lauf ist alles, was der Pruefer weiss - ein Paket wird allein mit den Klassen seines Laufs geprueft, eine Klasse eines
+  spaeteren Programms oder Plugins, die das Interface des Pakets mit einem `operator==` implementiert, fehlt dort. Das aendert nur, was gemeldet wird
+  (eine Bedingung `any` waere `TC001`); der erzeugte Code liest den Typ nie (VM und nativ sehen das Objekt) und ruft den Operator, wo es ihn gibt. Eine
+  Ausnahme fuer exportierte Interfaces haette dieselbe Luecke bei den Klassen (die Sprache kennt kein `sealed`, eine abgeleitete Klasse eines Pakets kann
+  ebenso einen Operator haben - das war schon vorher so) und die 75 Stellen wieder `any` gemacht. (3) Messung (Pakete `install-standard` + `build
+  Packages.firesln --all --check`, spark `--all --check`, Erweiterungen ausserhalb der Loesung, ember), Warnungen vorher -> nachher (alle Arten, davon
+  `TC001`): Pakete 803 (309) -> 801 (307), spark 330 (89) -> 320 (79), ember 30 (16) -> 25 (11), blocks 14 (10) -> 6 (2), circuit 22 (18) -> 13 (9),
+  datamodel 10 (6) -> 4 (0), markup 32 (17) -> 16 (1), mesh 3 (3) -> 2 (2), hex und image 0 -> 0; es fallen 57 weg (32 `&&`-, 24 `||`-Operanden und ein
+  `bool quiet =`, die ein Vergleich mit `any` als Ergebnis waren), keine kommt hinzu; `TC043` und `TC001`/`TC002` an Bedingungen und `!`: 0 vorher und
+  nachher. Die 75 Stellen aus F, die nur wegen des Interface-Vergleichs umgeschrieben waren (`x?.M()`, `x is of I`, `!(x is of I)`), sind wieder
+  `x != undefined`/`x == undefined` (Pakete: http 11, data, markdown, mcp, ui.code je 1; spark: TextEditor 9, Workbench 4, Dienste 5, Extensions, Rename je 1; Erweiterungen:
+  circuit 10, markup 10, datamodel 8, blocks 4, markdown 3, hex, mesh, packets, pixel, profile je 1); mit denselben Meldungen wie vorher. **Nicht angefasst:**
+  die fuenf Stellen in `tools/spark/app/Dialogs.fire` (3, `page`/`p.Page`) und `Prepare.fire` (2, `s.Hooks`) - der Willkommensassistent wird gerade
+  umgebaut; sie bleiben `is of`, bis dieser fertig ist. Nicht zurueckgenommen, weil sie andere Gruende hatten: `c is of string s` (assistant), `n is of int
+  || ...` (data), `v is of int i` (data), die Casts und Typen. Tests: types 3090/3091 (kein Operator im Programm: `bool` fuer Interface, Klasse und `any`,
+  lax/strict), 3092/3093 (der Operator einer Klasse, die das Interface implementiert, einer abgeleiteten Klasse, `==` und `!=` getrennt, `undefined`
+  ruft den Operator; `any` bleibt, `TC001` als Bedingung), 3094 (der Operator eines importierten Pakets - `time` - macht `any == Objekt` zu `any`).
 
 ### D4. Ein Enum als Typargument ist zur Laufzeit bekannt
 

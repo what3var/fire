@@ -213,7 +213,7 @@ namespace UI.Code {
             get { return this.lexer }
             set {
                 this.lexer = value
-                if (!(value is of UI.Code.ILexer)) { this.lexer = new UI.Code.PlainLexer() }
+                if (value == undefined) { this.lexer = new UI.Code.PlainLexer() }
                 this.Highlighter.SetLexer(this.lexer)
                 this.st.KindLine = -1
                 this.Invalidate()

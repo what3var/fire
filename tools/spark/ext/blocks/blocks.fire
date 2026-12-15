@@ -301,7 +301,7 @@ namespace SparkBlocks {
         // ---- the export: the model file of fire next to the document (forge's converter on the text, as a build makes it) ----
 
         public undefined Export(string target = "") {
-            if (!(this.Host is of Spark.IEditorHost)) { return }
+            if (this.Host == undefined) { return }
             if (target == "" && this.Document.Path == "") {
                 this.Host.Message(SparkBlocks.ModelEditor.T("export.title"), SparkBlocks.ModelEditor.T("export.unsaved"))
                 return
@@ -603,7 +603,7 @@ namespace SparkBlocks {
 
         public override undefined Deactivate() {
             this.Active = false
-            this.Host?.ShowProperties(undefined)
+            if (this.Host != undefined) { this.Host.ShowProperties(undefined) }
         }
 
         public override bool Save(Spark.IDocument doc) {
@@ -718,7 +718,7 @@ namespace SparkBlocks {
             var h = I18n.Format("spark.blocks", "status.cell", "x", x, "y", y, "z", z)
             if (h != this.Hover) {
                 this.Hover = h
-                this.Host?.Status(h)
+                if (this.Host != undefined) { this.Host.Status(h) }
             }
         }
 
@@ -818,7 +818,7 @@ namespace SparkBlocks {
         // ---- the Properties panel: the model, the part chosen, its key at the time of the animation chosen ----
 
         public override undefined ShowPropertiesNow() {
-            if (!(this.Host is of Spark.IEditorHost)) { return }
+            if (this.Host == undefined) { return }
             var set = new Spark.PropertySet(SparkBlocks.ModelEditor.T("props.title"))
             if (this.Broken != "") { set.Error = this.Broken }
             var cm = SparkBlocks.ModelEditor.T("props.model")

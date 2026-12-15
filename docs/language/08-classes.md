@@ -404,6 +404,11 @@ print(bag[1])
 
 Without `operator==`, `==` compares objects by reference (the same instance).
 
+`x == undefined` of an object whose class declares `operator==` calls that operator with `undefined`. The type checker knows up front which operators exist -
+it reads every source of the run, the packages and the libraries too -, so a comparison with an object is a `bool` unless the class of the left operand (for
+an interface: a class that implements it; for an `any`: any class) or a class derived from it declares that operator; then its type is `any`, because an
+operator may return anything, and a condition of it is the warning `TC001` ([SPEC 5.11](../spec/SPEC.md#511-operator-overloading)).
+
 An operator is overloaded by the type of the right operand like a method, and an enum is a type of its own there:
 
 ```fire

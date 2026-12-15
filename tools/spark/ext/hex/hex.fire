@@ -166,7 +166,7 @@ namespace SparkHex {
             this.Changed = new List<int>()
             this.Changes = new List<SparkHex.Change>(Owns.Values)
             this.Bytes = SparkHex.HexEditor.Copy(doc.Bytes())
-            if (host is of Spark.IEditorHost) {
+            if (host != undefined) {
                 var c = host.Settings("spark.hex").Text("hex.columns", "16").TryToInt()
                 if (c == 8 || c == 16 || c == 32) { this.Columns = c }
             }
