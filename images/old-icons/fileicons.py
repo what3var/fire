@@ -1,7 +1,7 @@
 """Builds fileicons.res from fileicons.rc, like `rc /fo fileicons.res fileicons.rc` does - for when no Windows SDK is at hand.
 
 Only the subset of the .rc this project uses: `#define NAME number` and `NAME ICON "file.ico"`.
-Usage (in src/fire.Editor):   python fileicons.py
+Usage (in images/old-icons):   python fileicons.py
 """
 import os, re, struct
 

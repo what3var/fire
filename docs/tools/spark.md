@@ -6,8 +6,8 @@ through it; this page shows what is where. `Ctrl+F1` (*Help > Documentation*) op
 **spark has no compiler** (milestone M3 of [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md)): forge (`native/forge`, a C program) compiles, builds and tests, and
 answers the editor's questions (`forge serve`: completion, live errors, hover, signature, definition, the tests of a file - [FORGE_SERVE.md](../spec/FORGE_SERVE.md));
 programs run in `fire` (`native/vm`); the Package Manager runs `ember` (`tools/ember`). They are next to spark - the build and the publish of spark put the
-folder of `forge package-dist` there (forge, fire, `native/`, `Source/`, `Prebuilt/`) and ember (`src/ForgeDist.targets`; the solution builds forge-c and that folder
-before spark - [Building on Windows with Visual Studio](../BUILDING.md#building-on-windows-with-visual-studio)); `FIRE_FORGE` names another forge,
+folder of `forge package-dist` there (forge, fire, `native/`, `Source/`, `Prebuilt/`) and ember (`build.bat` and `make`: [Building fire](../BUILDING.md); the
+C# spark: `src/ForgeDist.targets`, [Building on Windows with Visual Studio](../BUILDING.md#building-on-windows-with-visual-studio)); `FIRE_FORGE` names another forge,
 and without one spark builds forge-c from `native/forge` of the repository it runs in. What spark keeps in C# without a compiler is `src/fire.Tooling`: the
 way to these programs, the data of their reports, the debugger's client, the child processes of the previews, the models of the editors, the lexer of the
 syntax colours.
@@ -440,7 +440,7 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   (nothing changes); the page of the assistant of the first start asks the same when it closes ([assistant](../ai/assistant.md)). One that does not run reads
   the file at its start. The submenus are filled when they open (`UI.MenuItem.OnOpen`), so a model that
   came with a download or a character chosen in the assistant's own menu shows. **Tools > Assistant > Enabled** switches the **assistant** on and off ([assistant](../ai/assistant.md), the C# spark's *Tools > Assistant*): the program `Assistant/assistant.fire`
-  next to spark (the package `assistant`; a checkout: `src/fire.Editor/Assistant/assistant.fire`) as a process of its own that talks to spark over the MCP server - which runs
+  next to spark (the package `assistant`; a checkout: `tools/assistant/assistant.fire`) as a process of its own that talks to spark over the MCP server - which runs
   while the assistant is on, whatever *MCP Server* says. The row is kept (`spark.assistant`: it starts with spark; also *Tools > Options > AI Tools* and the page of the
   assistant of the first start, which writes the character and the model into `assistant.json` - the catalog of `ai.models` there, with what fits this machine; *Finish*
   downloads the chosen model and builds the assistant, see "First start" in [assistant](../ai/assistant.md)). Where a C compiler is found spark builds it natively first (`forge build

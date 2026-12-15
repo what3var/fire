@@ -108,9 +108,9 @@ static class McpServerTests
         string repo = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
         foreach (string start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
             for (string? d = start; !string.IsNullOrEmpty(d); d = Path.GetDirectoryName(d))
-                if (Directory.Exists(Path.Combine(d, "docs", "language")) && Directory.Exists(Path.Combine(d, "src", "fire.Project", "Samples"))) { repo = d; goto found; }
+                if (Directory.Exists(Path.Combine(d, "docs", "language")) && Directory.Exists(Path.Combine(d, "samples"))) { repo = d; goto found; }
         found:
-        KnowledgeTools.Register(server, Path.Combine(repo, "docs"), Path.Combine(repo, "src", "fire.Project", "Samples"));
+        KnowledgeTools.Register(server, Path.Combine(repo, "docs"), Path.Combine(repo, "samples"));
         string Call(string tool, string args)
         {
             var (a, _) = server.HandleAsync("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"" + tool + "\",\"arguments\":" + args + "}}", session).Result;

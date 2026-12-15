@@ -1555,7 +1555,7 @@ Zeit); ein Debug-Build auch über seinen Ordner (seine Debug-Informationen nenne
 nicht mit `--stats`. Das geht, weil der Generator für dasselbe Programm dasselbe C schreibt (Byte für Byte). Die neuesten 8 Programme bleiben, in `programs/` des
 Caches der Libraries (`FIRE_NATIVE_CACHE`, `ember cache clean`); `FIRE_PROGRAM_CACHE=0` schaltet ihn ab. Das Log sagt *taken from the cache*.
 
-Gemessen (der Assistent, `src/fire.Editor/Assistant/assistant.fire` mit ai, ui, windows, http, mcp: 417 655 Zeilen C, 1708 Funktionen; 4 Kerne, mit Last von außen):
+Gemessen (der Assistent, `tools/assistant/assistant.fire` mit ai, ui, windows, http, mcp: 417 655 Zeilen C, 1708 Funktionen; 4 Kerne, mit Last von außen):
 
 | Phase | vorher | nachher |
 |---|---|---|

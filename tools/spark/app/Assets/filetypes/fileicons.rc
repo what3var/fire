@@ -1,5 +1,5 @@
 // The icons 101 and 102 of spark.exe: Win32 resources (build action win32Resource in spark.fireproj - forge compiles this file with the resource compiler of
-// the toolchain, rc.exe, windres or llvm-rc, and links it into spark.exe; any other target leaves it out). Taken over from src/fire.Editor/fileicons.rc
+// the toolchain, rc.exe, windres or llvm-rc, and links it into spark.exe; any other target leaves it out). Taken over from images/old-icons/fileicons.rc
 // (the C# spark), where they were the first of its icons; no file type has them.
 //
 // The icons of fire's file types (103 ... 111) are not here any more: they are the `icon`s of the `fileTypes` in spark.fireproj, which forge writes into

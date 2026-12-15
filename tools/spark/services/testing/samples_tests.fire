@@ -94,7 +94,7 @@ class SamplesTests {
     [Test "the samples of the repository: found, every one has a project file, a title and a description, and a copy has the files to open"]
     undefined Shipped() {
         var root = Spark.Services.SampleCatalog.BuiltinRoot()
-        Testing.Assert.AreNotEqual("", root, "no Samples folder found (FIRE_SAMPLES, next to forge, src/fire.Project/Samples of the checkout)")
+        Testing.Assert.AreNotEqual("", root, "no Samples folder found (FIRE_SAMPLES, next to forge, samples/ of the checkout)")
         var list = Spark.Services.SampleCatalog.Load(root)
         Testing.Assert.IsTrue(list.Count >= 20, "" + list.Count)
         foreach (s in list) {

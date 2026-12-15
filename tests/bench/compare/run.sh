@@ -5,7 +5,7 @@
 #   tests/bench/compare/run.sh [-r reps] [-b "fib loop"] [-l "c rs fire-vm"] [--dist <fire dist>] [--report-only]
 #
 # Languages: c rs java cs node py rb php fire-vm fire-native.  Needs for fire a dist (native/forge/package-dist.sh <dir>): FIRE_DIST or --dist,
-# else src/ember/bin/dist, else it is built into build/dist (about 5 minutes).
+# else out/spark (`make`, build.bat), else src/ember/bin/dist, else it is built into build/dist (about 5 minutes).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
@@ -41,7 +41,8 @@ while read -r b n m; do [ -z "${b:-}" ] || [ "${b:0:1}" = "#" ] || { SN[$b]=$n; 
 # --- fire dist
 if [ $report_only = 0 ] && [[ " $langs " == *" fire-"* ]]; then
     if [ -z "$dist" ]; then
-        if [ -x "$repo/src/ember/bin/dist/forge" ]; then dist=$repo/src/ember/bin/dist
+        if [ -x "$repo/out/spark/forge" ]; then dist=$repo/out/spark
+        elif [ -x "$repo/src/ember/bin/dist/forge" ]; then dist=$repo/src/ember/bin/dist
         else dist=$B/dist; [ -x "$dist/forge" ] || "$repo/native/forge/package-dist.sh" "$dist" || exit 1; fi
     fi
     echo "fire dist: $dist"

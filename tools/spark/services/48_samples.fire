@@ -2,7 +2,7 @@
 #import "filesystem"
 
 // The sample projects that ship with fire (Help > Samples) without a user interface: where they are (`Samples/` next to forge or the program - `forge package-dist`
-// puts it there -, FIRE_SAMPLES, or src/fire.Project/Samples of a checkout), what each is (title, description, category, the files to open: `sample.json`) and
+// puts it there -, FIRE_SAMPLES, or samples/ of a checkout), what each is (title, description, category, the files to open: `sample.json`) and
 // how one becomes a copy in a folder of the user's choice. A port of SampleCatalog of the C# spark (src/fire.Project/SampleCatalog.cs); the folder is the same.
 namespace Spark.Services {
     /// <summary>One sample project (a folder under `Samples/`): its title and description from `sample.json`, the project file, the files to open afterwards.</summary>
@@ -33,7 +33,7 @@ namespace Spark.Services {
             return Environment.Platform == "windows" ? name + ".exe" : name
         }
 
-        /// The folder of the samples that ship with fire: FIRE_SAMPLES, `Samples/` next to forge, next to the running program, `src/fire.Project/Samples` of a
+        /// The folder of the samples that ship with fire: FIRE_SAMPLES, `Samples/` next to forge, next to the running program, `samples/` of a
         /// checkout above the program or the working folder; "" when there is none.
         public static string BuiltinRoot(string forge = undefined) {
             var env = Environment.Get("FIRE_SAMPLES")
@@ -51,8 +51,9 @@ namespace Spark.Services {
             foreach (start in starts) {
                 var dir = start
                 for (var up = 0; up < 7 && dir != undefined && dir != ""; up = up + 1) {
-                    var checkout = IO.Path.Combine(IO.Path.Combine(dir, "src"), IO.Path.Combine("fire.Project", "Samples"))
-                    if (IO.Directory.Exists(checkout)) { return checkout }
+                    // (samples/ of the repository: only where native/forge is next to it - not any folder called samples)
+                    var checkout = IO.Path.Combine(dir, "samples")
+                    if (IO.Directory.Exists(checkout) && IO.File.Exists(IO.Path.Combine(dir, "native", "forge", "forge.c"))) { return checkout }
                     var parent = IO.Path.GetDirectoryName(dir)
                     if (parent == undefined || parent == dir) { break }
                     dir = parent

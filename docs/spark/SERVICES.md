@@ -283,7 +283,7 @@ described in [notes](../tools/notes.md):
 * `OverviewSource` changes **lines**: `SetAttributes` (a moved or resized container, only its line), `Insert` and `AddShape` (a new container, sketch, shape or line at the end of a
   container or of the overview), `Remove`/`RemoveShape` (a container or shape with what belongs to it), `MoveShape`, `ResizeShape`, `ReplaceOwnText`, `UniqueName`; the result of
   a change is an `OvChange` (first line, count, new lines) that `Apply` carries out. The canvas of the Markdown editor of spark (`tools/spark/ext/markdown/canvas.fire`) is built on these.
-* `SampleCatalog` finds the samples of fire (`FIRE_SAMPLES`, `Samples/` next to forge, `src/fire.Project/Samples` of a checkout), reads their `sample.json`
+* `SampleCatalog` finds the samples of fire (`FIRE_SAMPLES`, `Samples/` next to forge, `samples/` of a checkout), reads their `sample.json`
   (`title`, `description`, `open`, `order`), sorts them by `order` and title, and `CopyTo(sample, folder)` copies one without `sample.json` (a folder that is not empty is refused,
   `ProposeTarget` proposes `~/spark/samples/<Name>`).
 

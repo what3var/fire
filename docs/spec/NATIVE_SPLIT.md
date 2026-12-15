@@ -11,7 +11,7 @@ der Versuch von vorher mit dem von Hand (mit einem Skript) geteilten C des Assis
 
 ### Ausgangslage
 
-Der Assistent (`src/fire.Editor/Assistant/assistant.fire`, mit ai, ui, windows, http, mcp) ist das größte Programm, das wir nativ bauen
+Der Assistent (`tools/assistant/assistant.fire`, mit ai, ui, windows, http, mcp) ist das größte Programm, das wir nativ bauen
 (NATIVE_BACKEND.md "Bauzeiten (`FIRE_BUILD_TIMES`) und der Cache der Programme"):
 
 | | |

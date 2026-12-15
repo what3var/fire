@@ -1,5 +1,5 @@
 // The assistant of spark (Assistant.fire, docs/ai/assistant.md): Tools > Assistant and the box of Options > AI Tools start the real assistant
-// (src/fire.Editor/Assistant/assistant.fire, the package assistant) as a process of its own - in the VM (FIRE_ASSISTANT_ENGINE=vm: no native build in
+// (tools/assistant/assistant.fire, the package assistant) as a process of its own - in the VM (FIRE_ASSISTANT_ENGINE=vm: no native build in
 // the tests), with the stand-in for the model of packages/assistant (FIRE_ASSISTANT_FAKE_MODEL: it answers a poke with spark's tool spark_state) and its
 // trace (FIRE_ASSISTANT_TRACE) - against the MCP server of the window (McpService): it connects, Ctrl+^ pokes it and it asks spark back, "closing" lets
 // the spark go; one assistant for several sparks (assistant.pid; a second spark of its own process, a small MCP server, stands for another spark), and it
@@ -35,11 +35,11 @@ class AssistantFixture {
         foreach (v in ["FIRE_ASSISTANT_ENGINE", "FIRE_ASSISTANT_FAKE_MODEL", "FIRE_ASSISTANT_TRACE", "FIRE_ASSISTANT_SCRIPT", "XDG_CONFIG_HOME"]) { Environment.Set(v, "") }
     }
 
-    // src/fire.Editor/Assistant/assistant.fire of the checkout the tests run in (forge test runs in the folder of the repository).
+    // tools/assistant/assistant.fire of the checkout the tests run in (forge test runs in the folder of the repository).
     public static string Script() {
         var dir = IO.Directory.GetCurrentDirectory()
         for (var up = 0; up < 6; up = up + 1) {
-            var f = IO.Path.Combine(IO.Path.Combine(dir, "src"), "fire.Editor", "Assistant", "assistant.fire")
+            var f = IO.Path.Combine(IO.Path.Combine(dir, "tools"), "assistant", "assistant.fire")
             if (IO.File.Exists(f)) { return f }
             dir = IO.Path.GetDirectoryName(dir)
         }

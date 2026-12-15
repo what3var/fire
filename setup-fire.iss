@@ -2,8 +2,9 @@
 ; SEE THE DOCUMENTATION FOR DETAILS ON CREATING INNO SETUP SCRIPT FILES!
 ; Non-commercial use only
 ;
-; The installer of the spark written in fire (tools/spark): it packs src\fire.Editor\bin\publish\spark-fire\ (src/SparkFire.targets, docs/BUILDING.md
-; "Publishing") - spark built natively with forge, fire, ember, native\, Source\, Prebuilt\, ext\, api\ and docs\ next to it.
+; The installer of the spark written in fire (tools/spark): it packs out\spark\ of the repository, made by build.bat (docs/BUILDING.md "Building with
+; build.bat") - spark built natively with forge, fire, ember, native\, Source\, Templates\, Samples\, Prebuilt\, ext\, api\, docs\ and Assistant\ next to it.
+; Another folder: iscc /DSparkOut=<folder> setup-fire.iss.
 ; The C# spark (spark-sharp) has its own installer: setup-sharp.iss. Both are the same application (the same AppId, the same folder): one replaces the other.
 
 #define MyAppName "spark"
@@ -11,6 +12,9 @@
 #define MyAppPublisher "what3var"
 #define MyAppURL "https://github.com/what3var/fire/"
 #define MyAppExeName "spark.exe"
+#ifndef SparkOut
+#define SparkOut "C:\Users\david\source\repos\what3var\fire\out\spark"
+#endif
 ; The file types (.fire, .script, .fxml, .firesln, .fireproj, .biscuit, .xmd, .fblocks, .fmesh, .md) are not associated here: spark does it for the user who
 ; asks for it - in the assistant of its first start or later in Tools > Options (tools/spark/app/FileTypes.fire: HKEY_CURRENT_USER\Software\Classes, no rights
 ; of an administrator; the icons are spark.exe,-101 ... -111 of tools/spark/app/Assets/filetypes/fileicons.rc); the same switch there takes out again what
@@ -61,14 +65,14 @@ Name: "{app}\Toolchains"; Permissions: users-modify
 
 [Files]
 ; spark-fire: the native spark and everything it needs - forge, fire and its variants, ember, native\, Source\, Prebuilt\ (forge-c package-dist), the
-; extensions as sources (ext\, api\) and the documentation (docs\)
+; extensions as sources (ext\, api\), the documentation (docs\) and the assistant (Assistant\)
 #ifdef ForgeDist
 ; Or forge, the VM and ember from a folder of their own: iscc /DForgeDist=<folder> setup-fire.iss, the folder made by `native/forge/package-dist.sh <folder>`
 ; and ember built into it (`<folder>\forge.exe build tools\ember\ember.fireproj -o <folder>\ember.exe`)
-Source: "C:\Users\david\source\repos\what3var\fire\src\fire.Editor\bin\publish\spark-fire\*"; DestDir: "{app}"; Excludes: "\forge.exe,\ember.exe,\fire.exe,\fire.exe.key,\fire-*,\Source\*,\Prebuilt\*,\native\*,\packages\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SparkOut}\*"; DestDir: "{app}"; Excludes: "\forge.exe,\ember.exe,\fire.exe,\fire.exe.key,\fire-*,\Source\*,\Prebuilt\*,\native\*,\packages\*"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#ForgeDist}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 #else
-Source: "C:\Users\david\source\repos\what3var\fire\src\fire.Editor\bin\publish\spark-fire\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SparkOut}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 #endif
 ; NOTE: Don't use "Flags: ignoreversion" on any shared system files
 
