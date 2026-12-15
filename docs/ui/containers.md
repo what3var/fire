@@ -318,7 +318,9 @@ The rules:
   (a `Fill` child is as wide as the widest one).
 - **The content is measured without limit first.** Only if that is bigger than the space the container offers (or than `MaxWidth`/`MaxHeight`) is it measured
   again within that space: a `Label` with `WordWrap` breaks its lines there, a `Grid` shares the room among its star tracks, a `ScrollViewer` is as big as the
-  room and shows its bars. A `Canvas` child is bounded by the room only in that second round - the canvas itself does not limit its children.
+  room and shows its bars. A child of a `Canvas` with `AutoSize` is bounded by the room only in that second round. A child that has `AutoSize` itself is bounded by the room
+  of a `Canvas` (the root's content, a `Panel`) always: what is left of the canvas behind the child's `Left` and `Top` - a `Label` with `WordWrap` and `AutoSize` put
+  straight into a window breaks at the width of the window, a `ScrollViewer` scrolls. The other children of a `Canvas` are not limited.
 - **Windows:** the root's content can be `AutoSize`; then the window is as big as the content, see [windows](windows.md#a-window-as-big-as-its-content).
 
 From code: `element.AutoSize = true`.

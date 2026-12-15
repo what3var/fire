@@ -868,6 +868,7 @@ typedef struct FireDx11Window {
     float dndX, dndY;
     FireDisplayQueue queue;
     char cls[256];          /* Window.WindowClass: WM_CLASS (res_name and res_class; "": the program's name, fire_display_appId) */
+    int fixedSize, limMinW, limMinH, limMaxW, limMaxH;   /* Window.Resizable = false, and Window.MinWidth ... MaxHeight (0: no limit): WM_NORMAL_HINTS and the functions of _MOTIF_WM_HINTS */
 } FireDx11Window;
 
 static void fire_dx11_threadDone(void) {}
@@ -1077,6 +1078,27 @@ static int fire_dx11_makeImage(FireDx11Window* w, int width, int height) {
     return 1;
 }
 
+/* A size kept inside Window.MinWidth ... MaxHeight (the largest first: the smallest wins). */
+static void fire_dx11_clamp(const FireDx11Window* w, int* width, int* height) {
+    if (w->limMaxW > 0 && *width > w->limMaxW) *width = w->limMaxW;
+    if (w->limMaxH > 0 && *height > w->limMaxH) *height = w->limMaxH;
+    if (w->limMinW > 0 && *width < w->limMinW) *width = w->limMinW;
+    if (w->limMinH > 0 && *height < w->limMinH) *height = w->limMinH;
+}
+/* WM_NORMAL_HINTS (ICCCM XSizeHints: flags, 4 obsolete, min, max, increments, aspects, base, gravity - 18 longs): the smallest and the largest size the window
+ * manager lets the user give the window - Window.MinWidth ... MaxHeight; a window that is not Resizable has its present size as both. Without a limit: no
+ * PMinSize/PMaxSize (an axis without one: 1 and 32767). */
+static void fire_dx11_applyHints(FireDx11Window* w) {
+    long h[18];
+    int minW = w->limMinW, minH = w->limMinH, maxW = w->limMaxW, maxH = w->limMaxH;
+    if (w->d == NULL || w->win == 0) return;
+    memset(h, 0, sizeof h);
+    if (w->fixedSize) { minW = maxW = w->winW; minH = maxH = w->winH; fire_dx11_clamp(w, &minW, &minH); maxW = minW; maxH = minH; }
+    if (minW > 0 || minH > 0) { h[0] |= 16 /* PMinSize */; h[5] = minW > 0 ? minW : 1; h[6] = minH > 0 ? minH : 1; }
+    if (maxW > 0 || maxH > 0) { h[0] |= 32 /* PMaxSize */; h[7] = maxW > 0 ? maxW : 32767; h[8] = maxH > 0 ? maxH : 32767; }
+    w->x->ChangeProperty(w->d, w->win, 40 /* XA_WM_NORMAL_HINTS */, 41 /* XA_WM_SIZE_HINTS */, 32, 0 /* PropModeReplace */, (const unsigned char*)h, 18);
+}
+
 /* Makes the X window (again, with a 32-bit visual when `argb`). */
 /* The style of the window (w->style): without the frame of the window manager (_MOTIF_WM_HINTS, understood by all the usual ones) and above the other windows
  * (_NET_WM_STATE_ABOVE - before the window is mapped as a property, afterwards as a request to the window manager). */
@@ -1084,10 +1106,12 @@ static void fire_dx11_applyStyle(FireDx11Window* w, int mapped) {
     FireXlib* x = w->x;
     long hints[5] = { 2 /* MWM_HINTS_DECORATIONS */, 0, (w->style & FIRE_STYLE_FRAMELESS) ? 0 : 1, 0, 0 };
     /* the buttons the window does not offer (Window.CanMinimize/CanMaximize/CanClose): the functions the window manager leaves out - its frame shows no
-     * button for them (MWM_HINTS_FUNCTIONS; MWM_FUNC_ALL with MINIMIZE 8, MAXIMIZE 16, CLOSE 32 taken away) */
-    if (w->style & (FIRE_STYLE_NOMINIMIZE | FIRE_STYLE_NOMAXIMIZE | FIRE_STYLE_NOCLOSE)) {
+     * button for them (MWM_HINTS_FUNCTIONS; MWM_FUNC_ALL with MINIMIZE 8, MAXIMIZE 16, CLOSE 32 taken away); Window.Resizable = false takes RESIZE 2 and MAXIMIZE 16
+     * away, and with the frame the decorations RESIZEH 4 and MAXIMIZE 0x40 */
+    if (w->style & (FIRE_STYLE_NOMINIMIZE | FIRE_STYLE_NOMAXIMIZE | FIRE_STYLE_NOCLOSE) || w->fixedSize) {
         hints[0] |= 1;
-        hints[1] = 1 | ((w->style & FIRE_STYLE_NOMINIMIZE) ? 8 : 0) | ((w->style & FIRE_STYLE_NOMAXIMIZE) ? 16 : 0) | ((w->style & FIRE_STYLE_NOCLOSE) ? 32 : 0);
+        hints[1] = 1 | ((w->style & FIRE_STYLE_NOMINIMIZE) ? 8 : 0) | ((w->style & (FIRE_STYLE_NOMAXIMIZE) || w->fixedSize) ? 16 : 0) | ((w->style & FIRE_STYLE_NOCLOSE) ? 32 : 0) | (w->fixedSize ? 2 : 0);
+        if (w->fixedSize && !(w->style & FIRE_STYLE_FRAMELESS)) hints[2] = 1 | 4 | 0x40;
     }
     x->ChangeProperty(w->d, w->win, w->a.motifHints, w->a.motifHints, 32, 0 /* PropModeReplace */, (const unsigned char*)hints, 5);
     if (!mapped) {
@@ -1240,6 +1264,7 @@ static int fire_dx11_makeWindow(FireDx11Window* w, int argb) {
     }
     fire_dx11_applyOwner(w);
     fire_dx11_applyStyle(w, 0);
+    fire_dx11_applyHints(w);
     fire_dx11_applyIcon(w);
     if (w->inputShape != NULL) fire_dx11_applyInputShape(w);
     if (w->posSet && x->MoveWindow != NULL && !(w->fullscreen && w->fsNoWm)) x->MoveWindow(w->d, w->win, w->posX, w->posY);
@@ -1279,6 +1304,7 @@ static int fire_dx11_open(FireDx11Window* w, const char* title, int width, int h
     w->d = fire_dx11_connect(x);
     if (w->d == NULL) return 0;
     w->vsync = vsync;
+    fire_dx11_clamp(w, &width, &height);   /* (Window.MinWidth ...: it opens inside them) */
     w->winW = width; w->winH = height;
     w->title = (char*)fire_display_copyBytes(title ? title : "", strlen(title ? title : ""));
     w->screen = x->DefaultScreen(w->d);
@@ -1379,6 +1405,7 @@ static void fire_dx11_setTouchMouse(FireDx11Window* w, int v) { w->touchMouse = 
 
 static void fire_dx11_setSize(FireDx11Window* w, int width, int height) {
     if (w->d == NULL) return;
+    fire_dx11_clamp(w, &width, &height);
     if (w->fullscreen || FIRE_DX11_MAX_WM(w)) {
         /* (in full screen: the size after it) */
         if (w->fsNoWm) { w->fsW = width; w->fsH = height; } else { w->fsSizeW = width; w->fsSizeH = height; }
@@ -1386,7 +1413,26 @@ static void fire_dx11_setSize(FireDx11Window* w, int width, int height) {
     }
     if (w->maxFull == FIRE_DX11_MAX_GEOMETRY) { w->maxW = width; w->maxH = height; return; }   /* (maximized over the monitor: the size after it) */
     w->winW = width; w->winH = height;
+    if (w->fixedSize) fire_dx11_applyHints(w);   /* (a window of fixed size: the new size is the minimum and the maximum, before the window manager sees the request) */
     w->x->ResizeWindow(w->d, w->win, (unsigned)width, (unsigned)height);
+    w->x->Flush(w->d);
+}
+
+/* Window.Resizable and the limits of the size: the hints and the functions of the window manager; a window that is open and outside them is brought inside (the
+ * ConfigureNotify that follows is its resize event). Before the window is made they are only kept. */
+static void fire_dx11_setLimits(FireDx11Window* w, int resizable, int minW, int minH, int maxW, int maxH) {
+    int fixed = !resizable;
+    int framed = fixed != w->fixedSize;
+    w->fixedSize = fixed;
+    w->limMinW = minW; w->limMinH = minH; w->limMaxW = maxW; w->limMaxH = maxH;
+    if (w->d == NULL || w->win == 0) return;
+    fire_dx11_applyHints(w);
+    if (framed) fire_dx11_applyStyle(w, 1);
+    if (!w->fullscreen && !FIRE_DX11_MAX_WM(w) && w->maxFull != FIRE_DX11_MAX_GEOMETRY && w->winState != 1) {
+        int cw = w->winW, ch = w->winH;
+        fire_dx11_clamp(w, &cw, &ch);
+        if (cw != w->winW || ch != w->winH) w->x->ResizeWindow(w->d, w->win, (unsigned)cw, (unsigned)ch);
+    }
     w->x->Flush(w->d);
 }
 

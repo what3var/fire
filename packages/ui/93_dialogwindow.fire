@@ -147,6 +147,29 @@ namespace UI {
             }
         }
 
+        // What the user may do with the size of the dialog (UI.Root.Resizable, WindowMinWidth, WindowMinHeight, WindowMaxWidth, WindowMaxHeight; logical pixels,
+        // 0: no limit): not resizable - no sizing border, no maximize -, the smallest and the largest size. A dialog that is AutoSize stays inside them as well.
+        public bool Resizable {
+            get { return this.Root.Resizable }
+            set { this.Root.Resizable = value }
+        }
+        public defined int WindowMinWidth {
+            get { return this.Root.WindowMinWidth }
+            set { this.Root.WindowMinWidth = value }
+        }
+        public defined int WindowMinHeight {
+            get { return this.Root.WindowMinHeight }
+            set { this.Root.WindowMinHeight = value }
+        }
+        public defined int WindowMaxWidth {
+            get { return this.Root.WindowMaxWidth }
+            set { this.Root.WindowMaxWidth = value }
+        }
+        public defined int WindowMaxHeight {
+            get { return this.Root.WindowMaxHeight }
+            set { this.Root.WindowMaxHeight = value }
+        }
+
         // The material behind this dialog's window (Backdrop.Mica, Acrylic, None): as DefaultBackdrop at first.
         public Backdrop Backdrop {
             get { return this.Root.WindowBackdrop }

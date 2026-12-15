@@ -556,8 +556,9 @@ class Window {
     public bool IsMinimized { get { return __GRPHWinWindowOp(this.Id, 0) == 2 } }
     // Like BeginMove, for an edge of a frameless window: the desktop resizes the window with the held button. `edge`: 0 top left, 1 top, 2 top right,
     // 3 right, 4 bottom right, 5 bottom, 6 bottom left, 7 left. (macOS resizes a borderless window at its edges by itself.)
+    // (nothing for a window that is not Resizable)
     public undefined BeginResize(defined int edge) {
-        if (edge >= 0 && edge < 8) { __GRPHWinWindowOp(this.Id, 16 + edge) }
+        if (edge >= 0 && edge < 8 && this.resizable) { __GRPHWinWindowOp(this.Id, 16 + edge) }
     }
 
     // The desktop without its panels and task bars, in screen pixels: [x, y, width, height]; [-1, -1, -1, -1] while it is not known (a window on a manager's
@@ -644,7 +645,73 @@ class Window {
 
     // Brings the window to a new size in pixels of the screen (before it is shown: the size it opens with). The framebuffer keeps its size; with AutoResize it
     // follows when the window has its new size. False for a size that is not above 0.
+    // The size is kept inside MinWidth..MaxWidth and MinHeight..MaxHeight (0 = no limit; the smallest wins where they contradict). A window that is not
+    // resizable can still be sized by the program.
     public bool SetSize(defined int width, defined int height) { return __GRPHWinSetSize(this.Id, width, height) }
+
+    // ---- what the user may do with the size (Resizable, MinWidth, MinHeight, MaxWidth, MaxHeight) ----
+
+    bool resizable = true
+    defined int minWidth = 0
+    defined int minHeight = 0
+    defined int maxWidth = 0
+    defined int maxHeight = 0
+
+    /// <summary>true (default): the user may change the size of the window - at its edges, with the maximize button of its frame. false: not - Windows takes the
+    /// sizing border and the maximize box away (WS_THICKFRAME, WS_MAXIMIZEBOX), X11 says the same to the window manager as minimum and maximum size (WM_NORMAL_HINTS)
+    /// and as the functions it leaves out (_MOTIF_WM_HINTS), Wayland sets xdg_toplevel's minimum and maximum size to the size of the window, macOS leaves the
+    /// resizable bit and the zoom button of the window out; the browser has no window of its own - the page decides. The program can still size the window (SetSize,
+    /// within MinWidth..MaxHeight) and ask for Maximize and Fullscreen, which some window managers refuse for a window of fixed size. Settable before the window
+    /// is shown and at any time after (a window that is shown changes its frame at once). Reading it gives what was set last.</summary>
+    public bool Resizable {
+        get { return this.resizable }
+        set {
+            this.resizable = value
+            this.ApplyLimits()
+        }
+    }
+
+    /// <summary>The smallest size the window may have (pixels of the window as SetSize counts them, the content without the frame; 0, the default: no limit). It
+    /// holds for the user dragging an edge (Windows WM_GETMINMAXINFO, X11 the minimum size of WM_NORMAL_HINTS, Wayland xdg_toplevel.set_min_size, macOS
+    /// contentMinSize) and for SetSize, which is kept inside it. A window that is smaller when this is set becomes this big (a Resize event follows, with
+    /// AutoResize the framebuffer too). Where MaxWidth is smaller than this one, this one wins. Negative values count as 0. Settable before the window is shown and
+    /// afterwards; reading it gives what was set last.</summary>
+    public defined int MinWidth {
+        get { return this.minWidth }
+        set {
+            this.minWidth = value < 0 ? 0 : value
+            this.ApplyLimits()
+        }
+    }
+    /// <summary>The smallest height of the window (like MinWidth).</summary>
+    public defined int MinHeight {
+        get { return this.minHeight }
+        set {
+            this.minHeight = value < 0 ? 0 : value
+            this.ApplyLimits()
+        }
+    }
+    /// <summary>The largest size the window may have (like MinWidth: pixels of the window, 0 - the default - no limit; for the user dragging an edge and for
+    /// SetSize; a window that is bigger when this is set becomes this big). Maximizing a window with a limit gives it at most this size where the desktop lets a
+    /// program say so (Windows); Fullscreen ignores it.</summary>
+    public defined int MaxWidth {
+        get { return this.maxWidth }
+        set {
+            this.maxWidth = value < 0 ? 0 : value
+            this.ApplyLimits()
+        }
+    }
+    /// <summary>The largest height of the window (like MaxWidth).</summary>
+    public defined int MaxHeight {
+        get { return this.maxHeight }
+        set {
+            this.maxHeight = value < 0 ? 0 : value
+            this.ApplyLimits()
+        }
+    }
+
+    // (to the display: it keeps them for a window that is not open yet and gives them to the desktop as that has a way to say it)
+    undefined ApplyLimits() { __GRPHWinSetLimits(this.Id, this.resizable ? 1 : 0, this.minWidth, this.minHeight, this.maxWidth, this.maxHeight) }
 
     // true (default): a finger on the touchscreen ALSO triggers mouse events (as the desktops do by themselves), so a program that only listens to the mouse can be operated with a finger.
     // false: only the touch events (EventType.TouchDown/TouchMove/TouchUp). A UI.Root switches it off and evaluates the fingers itself.

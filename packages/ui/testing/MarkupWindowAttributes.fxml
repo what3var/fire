@@ -1,0 +1,5 @@
+<Window Class="MarkupWindowAttributes" Title="Attributes" Width="300" Height="200" AutoSize="true" Resizable="false" MinWidth="150" MinHeight="40" MaxWidth="320" MaxHeight="90">
+  <StackPanel Name="column" Padding="4" Spacing="2" AutoSize="true">
+    <Canvas Name="wide" Width="60" Height="10"/>
+  </StackPanel>
+</Window>

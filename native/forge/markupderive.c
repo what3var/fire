@@ -756,8 +756,18 @@ static const char* fmdElementImport(const char* tag) {
     }
     return NULL;
 }
+/* the attributes of `<Window>` that are a setting of the root under a shorter name (like Title, Width and Height are the window's: `<Window AutoSize="true" MinWidth="320">`
+ * is `UIRoot.AutoSize` and `UIRoot.WindowMinWidth`); the longer name keeps working. The names are the ones of the root's settings that the window has under that name. */
+static const char* const fmdWindowAliases[][2] = {
+    { "AutoSize", "UIRoot.AutoSize" }, { "Resizable", "UIRoot.Resizable" },
+    { "MinWidth", "UIRoot.WindowMinWidth" }, { "MinHeight", "UIRoot.WindowMinHeight" },
+    { "MaxWidth", "UIRoot.WindowMaxWidth" }, { "MaxHeight", "UIRoot.WindowMaxHeight" }
+};
 static const FmPropDef* fmdRootProperty(const char* attribute) {
     int i;
+    for (i = 0; i < (int)(sizeof fmdWindowAliases / sizeof fmdWindowAliases[0]); i++) {
+        if (fmIEq(attribute, fmdWindowAliases[i][0])) { attribute = fmdWindowAliases[i][1]; break; }
+    }
     if (!fmdState) return NULL;
     for (i = 0; i < fmdState->roots->count; i++) {
         const FmPropDef* p = (const FmPropDef*)fmdState->roots->items[i];

@@ -2597,6 +2597,26 @@ class UI.Root  [90_root.fire]
   field private startupPosition : StartupPosition
   @Markup "UIRoot.StartupPosition"
   prop public StartupPosition : StartupPosition
+  field private resizable : bool
+  field private windowMinWidth : defined int
+  field private windowMinHeight : defined int
+  field private windowMaxWidth : defined int
+  field private windowMaxHeight : defined int
+  field private limitsSet : bool
+  @Markup "UIRoot.Resizable"
+  prop public Resizable : bool
+  @Markup "UIRoot.WindowMinWidth"
+  prop public WindowMinWidth : defined int
+  @Markup "UIRoot.WindowMinHeight"
+  prop public WindowMinHeight : defined int
+  @Markup "UIRoot.WindowMaxWidth"
+  prop public WindowMaxWidth : defined int
+  @Markup "UIRoot.WindowMaxHeight"
+  prop public WindowMaxHeight : defined int
+  method private ApplyWindowLimits() : undefined
+  method private LimitPx(defined int logical) : defined int
+  method private LimitWidth(defined int px) : defined int
+  method private LimitHeight(defined int px) : defined int
   field private windowClass : string
   prop public WindowHandle : int
   prop public WindowClass : string
@@ -2803,6 +2823,11 @@ class UI.DialogWindow  [93_dialogwindow.fire]
   ctor public DialogWindow(string title, defined int width, defined int contentHeight)
   method public ApplyLook(Backdrop material) : undefined
   prop public AutoSize : bool
+  prop public Resizable : bool
+  prop public WindowMinWidth : defined int
+  prop public WindowMinHeight : defined int
+  prop public WindowMaxWidth : defined int
+  prop public WindowMaxHeight : defined int
   prop public Backdrop : Backdrop
   method public RunModal() : UI.MessageResult
   method public Finish(UI.MessageResult answer) : undefined

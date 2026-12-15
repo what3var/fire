@@ -109,8 +109,18 @@ typedef struct FireDnsWindow {
     int maxFull;           /* Maximize of a frameless window: over the whole frame of its screen, the menu bar and the Dock hidden until the mouse goes there */
     FireNSRect maxFrame;   /* the frame of the window before */
     int startPos, startX, startY;   /* before it opens (Window.StartupPosition): its top left corner (fire's screen pixels; startPos 0: centred, as before) */
+    int fixedSize, limMinW, limMinH, limMaxW, limMaxH;   /* Window.Resizable = false (no resizable bit, no zoom button), Window.MinWidth ... MaxHeight (points of the content; 0: no limit) */
     FireDisplayQueue queue;
 } FireDnsWindow;
+static unsigned long fire_dns_mask(const FireDnsWindow* w);
+static void fire_dns_applyContentLimits(FireDnsWindow* w);
+/* A size kept inside Window.MinWidth ... MaxHeight (the largest first: the smallest wins). */
+static void fire_dns_clamp(const FireDnsWindow* w, int* width, int* height) {
+    if (w->limMaxW > 0 && *width > w->limMaxW) *width = w->limMaxW;
+    if (w->limMaxH > 0 && *height > w->limMaxH) *height = w->limMaxH;
+    if (w->limMinW > 0 && *width < w->limMinW) *width = w->limMinW;
+    if (w->limMinH > 0 && *height < w->limMinH) *height = w->limMinH;
+}
 /* Window.WindowHandle: the NSWindow (its address - what the APIs of AppKit take; windowNumber is a message to it); 0 before it is made. Window.WindowClass has
  * no meaning on macOS: the Dock groups the windows of a program by the program (its bundle). */
 static long long fire_dns_handle(FireDnsWindow* w) { return (long long)(intptr_t)w->window; }
@@ -442,9 +452,10 @@ static int fire_dns_open(FireDnsWindow* w, const char* title, int width, int hei
     fire_dns_classes();
     fire_display_queueInit(&w->queue);
     w->vsync = vsync;
+    fire_dns_clamp(w, &width, &height);   /* (Window.MinWidth ...: it opens inside them) */
     w->winW = width; w->winH = height;
     w->window = FIRE_NS(FireId, (FireId, FireSel, FireNSRect, unsigned long, unsigned long, signed char), FIRE_NS0(FireId, (FireId)(void*)fire_dns_windowClass, "alloc"),
-                        "initWithContentRect:styleMask:backing:defer:", fire_dns_rectMake(0, 0, width, height), 15ul /* titled, closable, miniaturizable, resizable */, 2ul /* buffered */, (signed char)0);
+                        "initWithContentRect:styleMask:backing:defer:", fire_dns_rectMake(0, 0, width, height), fire_dns_mask(w) /* titled, closable, miniaturizable, resizable */, 2ul /* buffered */, (signed char)0);
     if (w->window == NULL) { objc_autoreleasePoolPop(pool); return 0; }
     FIRE_NS(void, (FireId, FireSel, signed char), w->window, "setReleasedWhenClosed:", (signed char)0);
     FIRE_NS(void, (FireId, FireSel, FireId), w->window, "setTitle:", fire_dns_str(title));
@@ -468,6 +479,7 @@ static int fire_dns_open(FireDnsWindow* w, const char* title, int width, int hei
     w->delegate = FIRE_NS0(FireId, FIRE_NS0(FireId, (FireId)(void*)fire_dns_delegateClass, "alloc"), "init");
     fire_dns_setIvar(w->delegate, w);
     FIRE_NS(void, (FireId, FireSel, FireId), w->window, "setDelegate:", w->delegate);
+    fire_dns_applyContentLimits(w);
     if (w->startPos) {
         /* (the place asked for before it opened - Window.StartupPosition) */
         FireNSPoint p;
@@ -511,6 +523,7 @@ static void fire_dns_setTouchMouse(FireDnsWindow* w, int v) { w->touchMouse = v;
 static void fire_dns_setSize(FireDnsWindow* w, int width, int height) {
     FireNSSize s;
     if (w->window == NULL) return;
+    fire_dns_clamp(w, &width, &height);
     if (w->fullscreen) { w->fsSizeW = width; w->fsSizeH = height; return; }   /* (in full screen: the size after it) */
     if (w->maxFull) {
         /* (maximized over the screen: the size after it - borderless, the frame is the content; the top left corner stays) */
@@ -521,6 +534,32 @@ static void fire_dns_setSize(FireDnsWindow* w, int width, int height) {
     w->winW = width; w->winH = height;
     s.width = width; s.height = height;
     FIRE_NS(void, (FireId, FireSel, FireNSSize), w->window, "setContentSize:", s);
+}
+/* Window.Resizable and the limits of the size: the resizable bit of the style mask, contentMinSize and contentMaxSize; a window that is open and outside them is
+ * brought inside (windowDidResize reports it). */
+static void fire_dns_setLimits(FireDnsWindow* w, int resizable, int minW, int minH, int maxW, int maxH) {
+    int fixed = !resizable;
+    int framed = fixed != w->fixedSize;
+    w->fixedSize = fixed;
+    w->limMinW = minW; w->limMinH = minH; w->limMaxW = maxW; w->limMaxH = maxH;
+    if (w->window == NULL) return;
+    fire_dns_applyContentLimits(w);
+    if (w->fullscreen || w->maxFull) return;
+    if (framed && !(w->style & FIRE_STYLE_FRAMELESS)) {
+        FireNSSize size;
+        FIRE_NS(void, (FireId, FireSel, unsigned long), w->window, "setStyleMask:", fire_dns_mask(w));
+        size.width = w->winW; size.height = w->winH;
+        FIRE_NS(void, (FireId, FireSel, FireNSSize), w->window, "setContentSize:", size);
+    }
+    {
+        int cw = w->winW, ch = w->winH;
+        fire_dns_clamp(w, &cw, &ch);
+        if (cw != w->winW || ch != w->winH) {
+            FireNSSize size;
+            size.width = cw; size.height = ch;
+            FIRE_NS(void, (FireId, FireSel, FireNSSize), w->window, "setContentSize:", size);   /* (the delegate says it as a resize) */
+        }
+    }
 }
 static void fire_dns_setCursor(FireDnsWindow* w, int c) {
     w->cursor = c;
@@ -582,11 +621,24 @@ static double fire_dns_primaryHeight(void) {
  * before. (A borderless window is not kept below the menu bar: constrainFrameRect:toScreen: is for titled windows.) */
 /* The style mask of a window with its frame: titled, closable, miniaturizable, resizable - without the buttons it does not offer (CanClose/CanMinimize false: the
  * traffic light is greyed, as macOS shows it; the green one stays for the size). */
-static unsigned long fire_dns_mask(int style) {
+static unsigned long fire_dns_mask(const FireDnsWindow* w) {
     unsigned long m = 15ul;
-    if (style & FIRE_STYLE_NOCLOSE) m &= ~2ul;
-    if (style & FIRE_STYLE_NOMINIMIZE) m &= ~4ul;
+    if (w->style & FIRE_STYLE_NOCLOSE) m &= ~2ul;
+    if (w->style & FIRE_STYLE_NOMINIMIZE) m &= ~4ul;
+    if (w->fixedSize) m &= ~8ul;   /* Window.Resizable = false: no resizable bit - macOS greys the zoom button with it */
     return m;
+}
+/* Window.MinWidth ... MaxHeight to the window (contentMinSize, contentMaxSize; without a limit 0 and FLT_MAX, AppKit's own defaults) - not while the window is over the
+ * screen (full screen, maximized over it: that is the program's, not the user's resize). */
+static void fire_dns_applyContentLimits(FireDnsWindow* w) {
+    FireNSSize lo, hi;
+    int over;
+    if (w->window == NULL) return;
+    over = w->fullscreen || w->maxFull == 1;
+    lo.width = (!over && w->limMinW > 0) ? w->limMinW : 0; lo.height = (!over && w->limMinH > 0) ? w->limMinH : 0;
+    hi.width = (!over && w->limMaxW > 0) ? w->limMaxW : 3.4028234663852886e38; hi.height = (!over && w->limMaxH > 0) ? w->limMaxH : 3.4028234663852886e38;
+    FIRE_NS(void, (FireId, FireSel, FireNSSize), w->window, "setContentMinSize:", lo);
+    FIRE_NS(void, (FireId, FireSel, FireNSSize), w->window, "setContentMaxSize:", hi);
 }
 /* `visible` (a title bar of the program's own, FIRE_STYLE_CUSTOMCAPTION): maximized like a window with a frame instead - the visible frame of the screen, below
  * the menu bar and beside the Dock, which stay (maxFull 2). */
@@ -598,6 +650,7 @@ static void fire_dns_maximizeFull(FireDnsWindow* w, int visible) {
     if (screen == NULL) return;
     w->maxFrame = fire_dns_rect(w->window, "frame");
     w->maxFull = visible ? 2 : 1;
+    fire_dns_applyContentLimits(w);
     if (!visible && g_fireDnsMaxFull++ == 0)
         FIRE_NS(void, (FireId, FireSel, unsigned long), FIRE_NS0(FireId, FIRE_CLS("NSApplication"), "sharedApplication"), "setPresentationOptions:", (1ul << 0) | (1ul << 2) /* AutoHideDock | AutoHideMenuBar */);
     FIRE_NS(void, (FireId, FireSel, FireNSRect, signed char), w->window, "setFrame:display:", fire_dns_rect(screen, visible ? "visibleFrame" : "frame"), (signed char)1);
@@ -606,6 +659,7 @@ static void fire_dns_restoreFull(FireDnsWindow* w) {
     int was = w->maxFull;
     if (!w->maxFull) return;
     w->maxFull = 0;
+    fire_dns_applyContentLimits(w);
     if (was == 1 && --g_fireDnsMaxFull == 0) FIRE_NS(void, (FireId, FireSel, unsigned long), FIRE_NS0(FireId, FIRE_CLS("NSApplication"), "sharedApplication"), "setPresentationOptions:", 0ul);
     FIRE_NS(void, (FireId, FireSel, FireNSRect, signed char), w->window, "setFrame:display:", w->maxFrame, (signed char)1);
 }
@@ -625,7 +679,7 @@ static int fire_dns_setStyle(FireDnsWindow* w, int flags) {
     /* (zoomed and the frame goes: maximized over the whole screen afterwards, from the frame before the zoom) */
     fullAfter = (flags & FIRE_STYLE_FRAMELESS) && !(was & FIRE_STYLE_FRAMELESS) && !w->maxFull && FIRE_NS0(signed char, w->window, "isZoomed") != 0;
     if (fullAfter) FIRE_NS(void, (FireId, FireSel, FireId), w->window, "zoom:", NULL);
-    FIRE_NS(void, (FireId, FireSel, unsigned long), w->window, "setStyleMask:", (flags & FIRE_STYLE_FRAMELESS) ? 0ul /* borderless */ : fire_dns_mask(flags));
+    FIRE_NS(void, (FireId, FireSel, unsigned long), w->window, "setStyleMask:", (flags & FIRE_STYLE_FRAMELESS) ? 0ul /* borderless */ : fire_dns_mask(w));
     size.width = w->winW; size.height = w->winH;
     FIRE_NS(void, (FireId, FireSel, FireNSSize), w->window, "setContentSize:", size);
     FIRE_NS(void, (FireId, FireSel, long), w->window, "setLevel:", (flags & FIRE_STYLE_TOPMOST) ? 3L /* NSFloatingWindowLevel */ : 0L);
@@ -658,13 +712,15 @@ static int fire_dns_setFullscreen(FireDnsWindow* w, int on) {
         f = fire_dns_rect(screen, "frame");
         w->fsFrame = fire_dns_rect(w->window, "frame");
         w->fullscreen = 1;
+        fire_dns_applyContentLimits(w);
         FIRE_NS(void, (FireId, FireSel, unsigned long), app, "setPresentationOptions:", (1ul << 1) | (1ul << 3) /* HideDock | HideMenuBar */);
         FIRE_NS(void, (FireId, FireSel, unsigned long), w->window, "setStyleMask:", 0ul /* borderless */);
         FIRE_NS(void, (FireId, FireSel, FireNSRect, signed char), w->window, "setFrame:display:", f, (signed char)1);
     } else {
         w->fullscreen = 0;
+        fire_dns_applyContentLimits(w);
         FIRE_NS(void, (FireId, FireSel, unsigned long), app, "setPresentationOptions:", 0ul);
-        FIRE_NS(void, (FireId, FireSel, unsigned long), w->window, "setStyleMask:", (w->style & FIRE_STYLE_FRAMELESS) ? 0ul : fire_dns_mask(w->style));
+        FIRE_NS(void, (FireId, FireSel, unsigned long), w->window, "setStyleMask:", (w->style & FIRE_STYLE_FRAMELESS) ? 0ul : fire_dns_mask(w));
         FIRE_NS(void, (FireId, FireSel, FireNSRect, signed char), w->window, "setFrame:display:", w->fsFrame, (signed char)1);
         FIRE_NS(void, (FireId, FireSel, long), w->window, "setLevel:", (w->style & FIRE_STYLE_TOPMOST) ? 3L : 0L);
         if (w->fsSizeW > 0 && w->fsSizeH > 0) {

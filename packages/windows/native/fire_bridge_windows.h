@@ -67,6 +67,9 @@ typedef struct FireWinShared {
     int frontNew;
     int vsyncReq, touchReq;       /* settings for the thread */
     int sizeReqW, sizeReqH;       /* a new size of the window for the thread (0: none) */
+    int fixedSize;                /* Window.Resizable = false (0: the user may resize it) */
+    int limMinW, limMinH, limMaxW, limMaxH;   /* Window.MinWidth, MinHeight, MaxWidth, MaxHeight (pixels of the window as SetSize counts them; 0: no limit) */
+    int limReq;                   /* the limits changed: for the thread (the display is told before the window opens and whenever they change) */
     int cursorReq;                /* a new cursor for the thread (-1: none) */
     int textRect[4], textRectReq; /* where the program's text cursor is (Window.SetTextInputArea), for the thread (textRectReq: new) */
     int backdropReq;              /* what the desktop should show behind the window (FIRE_BACKDROP_*; -1: nothing new) */
@@ -122,6 +125,22 @@ static FireWinShared* fire_winb_sharedNew(const char* title, int width, int heig
     s->fullscreenReq = -1;
     s->winOpReq = -1;
     return s;
+}
+/* Window.MinWidth ... MaxHeight: `*w` x `*h` kept inside the limits (0: none; where the largest is below the smallest, the smallest wins - the display is told the
+ * same, see fire_winb_applyLimits). The size of a window that is not Resizable is not limited by this: the program may size it. */
+static void fire_winb_clamp(const FireWinShared* s, int* w, int* h) {
+    if (s->limMaxW > 0 && *w > s->limMaxW) *w = s->limMaxW;
+    if (s->limMaxH > 0 && *h > s->limMaxH) *h = s->limMaxH;
+    if (s->limMinW > 0 && *w < s->limMinW) *w = s->limMinW;
+    if (s->limMinH > 0 && *h < s->limMinH) *h = s->limMinH;
+}
+/* Tells the display the limits (Window.Resizable, MinWidth...; also before it opens: it keeps them for the window it makes). On the thread that owns the window. */
+static void fire_winb_applyLimits(FireWinShared* s) {
+    if (!s->limReq) return;
+    s->limReq = 0;
+#ifdef FIRE_DISPLAY_LIMITS
+    fire_display_setLimits(&s->display, s->fixedSize ? 0 : 1, s->limMinW, s->limMinH, s->limMaxW, s->limMaxH);
+#endif
 }
 /* Shows a frame in the window (on the thread that owns it): through the presenter of the framebuffer (`fn`; it draws into the window itself and lays the frame over its picture),
  * or - without one, or when it cannot - as the display shows framebuffers. */
@@ -237,6 +256,9 @@ static void fire_winb_sharedDelete(FireWinShared* s) {
 static FireWinShared* fire_winb_sharedFresh(const FireWinShared* old, int width, int height) {
     FireWinShared* s = fire_winb_sharedNew(old->title, width, height);
     if (old->cls != NULL) s->cls = fire_gfx_strdup(old->cls);
+    s->fixedSize = old->fixedSize;
+    s->limMinW = old->limMinW; s->limMinH = old->limMinH; s->limMaxW = old->limMaxW; s->limMaxH = old->limMaxH;
+    s->limReq = 1;
     return s;
 }
 
@@ -512,6 +534,7 @@ static void fire_winb_dropBlocked(FireWinState* w, FireDisplayEvents* events) {
 /* What the program asked for of the window that only the display can do (on the thread that owns the window, under s->m when it is threaded): where the text cursor is,
  * what lies behind the window; and what the display says about its scale. */
 static void fire_winb_applyRequests(FireWinShared* s) {
+    fire_winb_applyLimits(s);   /* (before anything that sizes the window: X11 says the limits before it resizes a window of fixed size) */
 #ifdef FIRE_DISPLAY_TITLE
     if (s->titleReq) { fire_display_setTitle(&s->display, s->title != NULL ? s->title : ""); s->titleReq = 0; }
 #else
@@ -617,6 +640,9 @@ static int fire_winb_ensureOpen(FireWinShared* s, int vsync) {
     /* (the owner it is made with: Windows makes it an owned window, X11 says WM_TRANSIENT_FOR and the modal state before it is mapped) */
     if (s->ownerReq) { fire_display_setOwner(&s->display, s->ownerHandle, s->ownerModal); s->ownerReq = 0; }
 #endif
+    /* (the limits are said before the window is made: it opens inside them, with the frame and the hints they ask for) */
+    fire_winb_applyLimits(s);
+    fire_winb_clamp(s, &s->width, &s->height);
     if (!fire_display_open(&s->display, s->title, s->width, s->height, vsync)) { s->failed = 1; fire_winb_reportOpenFailure(s); }
     else fire_winb_applyRequests(s);
     return !s->failed;
@@ -869,6 +895,7 @@ static void fire_winb_pumpThread(void* arg) {
             if (!fire_winb_ensureOpen(s, s->vsyncReq != 0)) { s->closed = 1; fire_winb_unlock(&s->m); continue; }
             if (s->vsyncReq >= 0) { fire_display_setVSync(&s->display, s->vsyncReq != 0); s->vsyncReq = -1; }
             if (s->touchReq >= 0) { fire_display_setTouchMouse(&s->display, s->touchReq != 0); s->touchReq = -1; }
+            fire_winb_applyLimits(s);
             if (s->sizeReqW > 0) { fire_display_setSize(&s->display, s->sizeReqW, s->sizeReqH); s->sizeReqW = s->sizeReqH = 0; }
             if (s->cursorReq >= 0) { fire_display_setCursor(&s->display, s->cursorReq); s->cursorReq = -1; }
             fire_winb_applyRequests(s);
@@ -1571,11 +1598,42 @@ static Value fire_win_WinSetSize(Value id, Value width, Value height) {
     s = w->sh;
     if (fire_winb_threaded(w)) {
         fire_winb_lock(&s->m);
+        fire_winb_clamp(s, &wd, &ht);   /* (Window.MinWidth ... MaxHeight) */
         if (!s->opened) { s->width = wd; s->height = ht; } else { s->sizeReqW = wd; s->sizeReqH = ht; }
         fire_winb_unlock(&s->m);
-    } else if (!s->opened) { s->width = wd; s->height = ht; }
-    else fire_display_setSize(&s->display, wd, ht);
+    } else {
+        fire_winb_clamp(s, &wd, &ht);
+        if (!s->opened) { s->width = wd; s->height = ht; }
+        else fire_display_setSize(&s->display, wd, ht);
+    }
     return Bool(true);
+}
+/* Window.Resizable, MinWidth, MinHeight, MaxWidth, MaxHeight (0: no limit): kept for the window and given to the display - before it opens (it opens inside them), and
+ * whenever they change (a window that is open and outside them is brought inside: its resize event follows). Negative values count as 0; a largest below the smallest
+ * is the smallest. Before the window opens its size is kept inside them as well (and the framebuffer follows with AutoResize: it is not shown yet). */
+static Value fire_win_WinSetLimits(Value id, Value resizable, Value minW, Value minH, Value maxW, Value maxH) {
+    FireWinState* w = fire_winb_windowOf(id);
+    FireWinShared* s = w->sh;
+    int threaded = fire_winb_threaded(w);
+    int nw = (int)minW.i, nh = (int)minH.i, xw = (int)maxW.i, xh = (int)maxH.i;
+    if (nw < 0) nw = 0;
+    if (nh < 0) nh = 0;
+    if (xw < 0) xw = 0;
+    if (xh < 0) xh = 0;
+    if (xw > 0 && xw < nw) xw = nw;
+    if (xh > 0 && xh < nh) xh = nh;
+    if (threaded) fire_winb_lock(&s->m);
+    s->fixedSize = resizable.i == 0;
+    s->limMinW = nw; s->limMinH = nh; s->limMaxW = xw; s->limMaxH = xh;
+    s->limReq = 1;
+    if (!s->opened) {
+        int cw = s->width, ch = s->height;
+        fire_winb_clamp(s, &cw, &ch);
+        if ((cw != s->width || ch != s->height) && w->autoResize && w->fb != NULL && fire_gfx_validSize(cw, ch)) fire_gfx_fbResize(w->fb, cw, ch);
+        s->width = cw; s->height = ch;
+    } else if (!threaded && !s->failed) fire_winb_applyRequests(s);
+    if (threaded) fire_winb_unlock(&s->m);
+    return Undef();
 }
 /* Window.Cursor: the system cursor over the window (FIRE_CURSOR_* numbering of fire_display_keys.h; the thread of a managed window sets it at its next cycle). */
 static Value fire_win_WinSetCursor(Value id, Value cursor) {

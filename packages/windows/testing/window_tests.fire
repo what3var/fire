@@ -1,4 +1,5 @@
-// Window.AutoResize (None, Trivial, Fluent): the property, and what the three modes do when the window changes its size. The tests need a display they may
+// Window.AutoResize (None, Trivial, Fluent): the property, and what the three modes do when the window changes its size. WindowLimitsTests below: Window.Resizable
+// and MinWidth/MinHeight/MaxWidth/MaxHeight, which the headless display keeps and applies to SetSize and to the size the window opens with. The tests need a display they may
 // resize from the code: with FIRE_DISPLAY=headless `Fullscreen = true` is a resize event to the size of the screen (FIRE_DISPLAY_SCREEN, 1920x1080 by default),
 // `Fullscreen = false` brings the old size back - elsewhere the tests only check the property.
 // `forge test packages/windows/windows.fireproj` (with FIRE_DISPLAY=headless)
@@ -124,6 +125,212 @@ class AutoResizeTests {
         size = AutoResizeTests.GoFullscreen(w, fb)
         Testing.Assert.AreEqual(120, size[0])
         AutoResizeTests.Restore(w)
+        w.Close()
+    }
+}
+
+
+// Window.Resizable, MinWidth, MinHeight, MaxWidth, MaxHeight. The values are kept by the window (reading gives what was set last); the display keeps the size of
+// the window inside them - SetSize, the size it opens with, and a window that is open when they are set. What the desktop does with them (the sizing border, the
+// hints of the window manager) is for the displays of the desktops: the headless display only keeps the size.
+class WindowLimitsTests {
+    static bool Headless() { return Environment.Get("FIRE_DISPLAY") == "headless" }
+
+    static Window Make(string title) { return new Window(new Framebuffer(120, 80), title) }
+
+    // The size of the open window (the window answers after a cycle: Tick opens it).
+    static int[] Open(Window w) {
+        w.Tick()
+        return w.Size()
+    }
+
+    [Test "A window may be resized, and has no limits, until it is told otherwise"]
+    undefined Defaults() {
+        var w = WindowLimitsTests.Make("limits defaults")
+        Testing.Assert.IsTrue(w.Resizable)
+        Testing.Assert.AreEqual(0, w.MinWidth)
+        Testing.Assert.AreEqual(0, w.MinHeight)
+        Testing.Assert.AreEqual(0, w.MaxWidth)
+        Testing.Assert.AreEqual(0, w.MaxHeight)
+        w.Close()
+    }
+
+    [Test "Reading gives what was set last - before the window is shown, and after"]
+    undefined ReadBack() {
+        var w = WindowLimitsTests.Make("limits readback")
+        w.Resizable = false
+        w.MinWidth = 100
+        w.MinHeight = 60
+        w.MaxWidth = 400
+        w.MaxHeight = 300
+        Testing.Assert.IsFalse(w.Resizable)
+        Testing.Assert.AreEqual(100, w.MinWidth)
+        Testing.Assert.AreEqual(60, w.MinHeight)
+        Testing.Assert.AreEqual(400, w.MaxWidth)
+        Testing.Assert.AreEqual(300, w.MaxHeight)
+        w.Tick()
+        Testing.Assert.IsFalse(w.Resizable)
+        Testing.Assert.AreEqual(100, w.MinWidth)
+        Testing.Assert.AreEqual(300, w.MaxHeight)
+        // changed again while it is open
+        w.Resizable = true
+        w.MinWidth = 90
+        w.MaxWidth = 0
+        Testing.Assert.IsTrue(w.Resizable)
+        Testing.Assert.AreEqual(90, w.MinWidth)
+        Testing.Assert.AreEqual(0, w.MaxWidth)
+        Testing.Assert.AreEqual(300, w.MaxHeight)
+        w.Close()
+    }
+
+    [Test "A negative limit counts as no limit"]
+    undefined Negative() {
+        var w = WindowLimitsTests.Make("limits negative")
+        w.MinWidth = -5
+        w.MaxHeight = -1
+        Testing.Assert.AreEqual(0, w.MinWidth)
+        Testing.Assert.AreEqual(0, w.MaxHeight)
+        w.Close()
+    }
+
+    [Test "SetSize keeps the size inside the limits - before the window is shown, the size it opens with"]
+    undefined SetSizeBeforeOpen() {
+        if (!WindowLimitsTests.Headless()) { return }
+        var w = WindowLimitsTests.Make("limits before")
+        w.MinWidth = 100
+        w.MaxWidth = 300
+        w.MinHeight = 90
+        w.MaxHeight = 200
+        Testing.Assert.IsTrue(w.SetSize(50, 50))
+        var size = w.Size()
+        Testing.Assert.AreEqual(100, size[0])
+        Testing.Assert.AreEqual(90, size[1])
+        Testing.Assert.IsTrue(w.SetSize(1000, 1000))
+        size = w.Size()
+        Testing.Assert.AreEqual(300, size[0])
+        Testing.Assert.AreEqual(200, size[1])
+        Testing.Assert.IsTrue(w.SetSize(200, 150))
+        size = w.Size()
+        Testing.Assert.AreEqual(200, size[0])
+        Testing.Assert.AreEqual(150, size[1])
+        // the size it opens with is that
+        size = WindowLimitsTests.Open(w)
+        Testing.Assert.AreEqual(200, size[0])
+        Testing.Assert.AreEqual(150, size[1])
+        w.Close()
+    }
+
+    [Test "SetSize keeps the size inside the limits of an open window; 0 is no limit on that side"]
+    undefined SetSizeOpen() {
+        if (!WindowLimitsTests.Headless()) { return }
+        var w = WindowLimitsTests.Make("limits open")
+        WindowLimitsTests.Open(w)
+        w.MaxWidth = 300
+        w.MinHeight = 70
+        w.SetSize(1000, 20)
+        var size = w.Size()
+        Testing.Assert.AreEqual(300, size[0])
+        Testing.Assert.AreEqual(70, size[1])
+        // only the height has a smallest, the width has no limit at the bottom
+        w.SetSize(10, 500)
+        size = w.Size()
+        Testing.Assert.AreEqual(10, size[0])
+        Testing.Assert.AreEqual(500, size[1])
+        // the limits taken away: the size is free again
+        w.MaxWidth = 0
+        w.MinHeight = 0
+        w.SetSize(1000, 20)
+        size = w.Size()
+        Testing.Assert.AreEqual(1000, size[0])
+        Testing.Assert.AreEqual(20, size[1])
+        // a size that is not above 0 is no size
+        Testing.Assert.IsFalse(w.SetSize(0, 50))
+        w.Close()
+    }
+
+    [Test "Where the largest is below the smallest, the smallest wins"]
+    undefined MinimumWins() {
+        if (!WindowLimitsTests.Headless()) { return }
+        var w = WindowLimitsTests.Make("limits contradict")
+        w.MinWidth = 200
+        w.MaxWidth = 100
+        WindowLimitsTests.Open(w)
+        w.SetSize(50, 50)
+        Testing.Assert.AreEqual(200, w.Size()[0])
+        w.SetSize(500, 50)
+        Testing.Assert.AreEqual(200, w.Size()[0])
+        w.Close()
+    }
+
+    [Test "A window that is open and outside the limits is brought inside - the resize event follows, with AutoResize the framebuffer"]
+    undefined BroughtInside() {
+        if (!WindowLimitsTests.Headless()) { return }
+        var fb = new Framebuffer(120, 80)
+        var w = new Window(fb, "limits inside")
+        w.AutoResize = AutoResizeMode.Trivial
+        WindowLimitsTests.Open(w)
+        w.MinWidth = 200
+        w.MaxHeight = 50
+        var size = w.Size()
+        Testing.Assert.AreEqual(200, size[0])
+        Testing.Assert.AreEqual(50, size[1])
+        w.Tick()
+        w.Tick()
+        Testing.Assert.AreEqual(200, fb.Width())
+        Testing.Assert.AreEqual(50, fb.Height())
+        // and a window that is inside is left alone
+        w.MinWidth = 100
+        w.MaxHeight = 60
+        size = w.Size()
+        Testing.Assert.AreEqual(200, size[0])
+        Testing.Assert.AreEqual(50, size[1])
+        w.Close()
+    }
+
+    [Test "Before the window is shown the framebuffer follows the limits with AutoResize; without it it keeps its size and is stretched"]
+    undefined FramebufferBeforeOpen() {
+        if (!WindowLimitsTests.Headless()) { return }
+        var fb = new Framebuffer(120, 80)
+        var w = new Window(fb, "limits fb")
+        w.AutoResize = AutoResizeMode.Trivial
+        w.MinWidth = 160
+        Testing.Assert.AreEqual(160, fb.Width())
+        Testing.Assert.AreEqual(80, fb.Height())
+        var plain = new Framebuffer(120, 80)
+        var p = new Window(plain, "limits fb none")
+        p.MinWidth = 160
+        Testing.Assert.AreEqual(120, plain.Width())
+        Testing.Assert.AreEqual(160, p.Size()[0])
+        w.Close()
+        p.Close()
+    }
+
+    [Test "A window that is not Resizable is still sized by the program - inside its limits"]
+    undefined FixedSizeIsSizedByTheProgram() {
+        if (!WindowLimitsTests.Headless()) { return }
+        var w = WindowLimitsTests.Make("limits fixed")
+        w.Resizable = false
+        w.MaxWidth = 250
+        WindowLimitsTests.Open(w)
+        Testing.Assert.IsTrue(w.SetSize(200, 100))
+        var size = w.Size()
+        Testing.Assert.AreEqual(200, size[0])
+        Testing.Assert.AreEqual(100, size[1])
+        w.SetSize(900, 100)
+        Testing.Assert.AreEqual(250, w.Size()[0])
+        Testing.Assert.IsFalse(w.Resizable)
+        w.Close()
+    }
+
+    [Test "BeginResize does nothing for a window that is not Resizable"]
+    undefined NoResizeFromTheEdge() {
+        var w = WindowLimitsTests.Make("limits edge")
+        w.Resizable = false
+        // (nothing to see on a display without edges; it must not fail)
+        w.BeginResize(4)
+        w.Resizable = true
+        w.BeginResize(4)
+        Testing.Assert.IsTrue(w.Resizable)
         w.Close()
     }
 }

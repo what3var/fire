@@ -275,6 +275,8 @@ static void fire_dweb_setCursor(FireDwebWindow* w, int c) { if (w->open) fire_dw
 static void fire_dweb_setTextInputRect(FireDwebWindow* w, int x, int y, int width, int height) { if (w->open) fire_dwebjs_setTextRect(w->id, x, y, width, height); }
 /* (the page is the window: no frame of its own to take away, no place to move it to) */
 static int fire_dweb_setStyle(FireDwebWindow* w, int flags) { (void)w; return flags & FIRE_STYLE_FRAMELESS; }
+/* Window.Resizable, MinWidth ... MaxHeight: the page is the window - the user does not drag its edges, the page (CSS, the browser's window) decides: not supported */
+static void fire_dweb_setLimits(FireDwebWindow* w, int resizable, int minW, int minH, int maxW, int maxH) { (void)w; (void)resizable; (void)minW; (void)minH; (void)maxW; (void)maxH; }
 static void fire_dweb_move(FireDwebWindow* w, int x, int y) { (void)w; (void)x; (void)y; }
 static int fire_dweb_beginMove(FireDwebWindow* w) { (void)w; return 0; }
 /* Window.Title: the page's title (document.title) for the window of the page's canvas (a further window has no title of its own) */

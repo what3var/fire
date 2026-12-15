@@ -277,6 +277,98 @@ namespace UI {
             }
         }
 
+        // ---- what the user may do with the size of the window (Window.Resizable, MinWidth ... MaxHeight; docs/ui/windows.md, "Window size") ----
+
+        bool resizable = true
+        defined int windowMinWidth = 0
+        defined int windowMinHeight = 0
+        defined int windowMaxWidth = 0
+        defined int windowMaxHeight = 0
+        // (one of them was set: from then on the root says them to the window, also when the scale changes - until then the window keeps what the program gave it)
+        bool limitsSet = false
+
+        // true (default): the user may change the size of the window. false: not - no sizing border, no maximize button (the title bar of the program's own shows
+        // none either, and its edges do not resize); the program (SetSize, AutoSize) still sizes it. Window.Resizable; `<Window ... UIRoot.Resizable="false">` in
+        // the markup. A root without a window keeps the value.
+        [Markup "UIRoot.Resizable"]
+        public bool Resizable {
+            get { return this.Window != undefined ? this.Window.Resizable : this.resizable }
+            set {
+                this.resizable = value
+                this.ApplyWindowLimits()
+            }
+        }
+
+        // The smallest and the largest size of the window (logical pixels as Width and Height - the window gets them times the scale; 0, the default: no limit): for the
+        // user dragging an edge, for SetSize and for the size an AutoSize window takes from its content (it stays inside them, in addition to Content.MinWidth ...
+        // MaxHeight). Window.MinWidth ...; `UIRoot.WindowMinWidth="320"` ... in the markup (a blank MinWidth ... MaxHeight on `<Window>` says the same).
+        [Markup "UIRoot.WindowMinWidth"]
+        public defined int WindowMinWidth {
+            get { return this.windowMinWidth }
+            set {
+                this.windowMinWidth = value < 0 ? 0 : value
+                this.ApplyWindowLimits()
+            }
+        }
+        [Markup "UIRoot.WindowMinHeight"]
+        public defined int WindowMinHeight {
+            get { return this.windowMinHeight }
+            set {
+                this.windowMinHeight = value < 0 ? 0 : value
+                this.ApplyWindowLimits()
+            }
+        }
+        [Markup "UIRoot.WindowMaxWidth"]
+        public defined int WindowMaxWidth {
+            get { return this.windowMaxWidth }
+            set {
+                this.windowMaxWidth = value < 0 ? 0 : value
+                this.ApplyWindowLimits()
+            }
+        }
+        [Markup "UIRoot.WindowMaxHeight"]
+        public defined int WindowMaxHeight {
+            get { return this.windowMaxHeight }
+            set {
+                this.windowMaxHeight = value < 0 ? 0 : value
+                this.ApplyWindowLimits()
+            }
+        }
+
+        // The limits to the window (pixels: logical times the scale) and the AutoSize window follows them.
+        undefined ApplyWindowLimits() {
+            this.limitsSet = true
+            this.fitW = -1
+            this.fitH = -1
+            var win = this.Window
+            if (win == undefined) { return }
+            win.Resizable = this.resizable
+            win.MinWidth = this.LimitPx(this.windowMinWidth)
+            win.MinHeight = this.LimitPx(this.windowMinHeight)
+            win.MaxWidth = this.LimitPx(this.windowMaxWidth)
+            win.MaxHeight = this.LimitPx(this.windowMaxHeight)
+            this.Invalidate()
+        }
+        defined int LimitPx(defined int logical) { return logical <= 0 ? 0 : Math.Round(logical * this.scaling)!int }
+
+        // A width (height) in pixels of the window kept inside the limits of the window - the largest first, the smallest wins (as the window itself does it).
+        defined int LimitWidth(defined int px) {
+            var win = this.Window
+            if (win == undefined) { return px }
+            var v = px
+            if (win.MaxWidth > 0 && v > win.MaxWidth) { v = win.MaxWidth }
+            if (win.MinWidth > 0 && v < win.MinWidth) { v = win.MinWidth }
+            return v
+        }
+        defined int LimitHeight(defined int px) {
+            var win = this.Window
+            if (win == undefined) { return px }
+            var v = px
+            if (win.MaxHeight > 0 && v > win.MaxHeight) { v = win.MaxHeight }
+            if (win.MinHeight > 0 && v < win.MinHeight) { v = win.MinHeight }
+            return v
+        }
+
         // (a root without a window: the class it keeps)
         string windowClass = undefined
 
@@ -463,8 +555,9 @@ namespace UI {
                 this.Invalidate()
                 return
             }
-            var pw = Math.Round(this.Width * s)!int
-            var ph = Math.Round(this.Height * s)!int
+            if (this.limitsSet) { this.ApplyWindowLimits() }   // (the limits are logical pixels: the window gets them at the new scale)
+            var pw = this.LimitWidth(Math.Round(this.Width * s)!int)
+            var ph = this.LimitHeight(Math.Round(this.Height * s)!int)
             if (pw != this.Framebuffer.Width() || ph != this.Framebuffer.Height()) {
                 this.Framebuffer.Resize(pw, ph)
                 if (this.Window != undefined) { this.Window.SetSize(pw, ph) }
@@ -476,8 +569,9 @@ namespace UI {
         // shows. Everything is arranged anew; onResize is called.
         public undefined SetSize(defined int width, defined int height) {
             if (width <= 0 || height <= 0) { return }
-            var pw = Math.Round(width * this.scaling)!int
-            var ph = Math.Round(height * this.scaling)!int
+            // (kept inside Window.MinWidth ... MaxHeight, as the window itself does it: the framebuffer is the size the window gets)
+            var pw = this.LimitWidth(Math.Round(width * this.scaling)!int)
+            var ph = this.LimitHeight(Math.Round(height * this.scaling)!int)
             if (pw != this.Framebuffer.Width() || ph != this.Framebuffer.Height()) {
                 this.Framebuffer.Resize(pw, ph)
                 if (this.Window != undefined) { this.Window.SetSize(pw, ph) }
@@ -675,11 +769,21 @@ namespace UI {
                 aw = UI.M.Max(1, this.ToLogical(work[2] - frameW))
                 ah = UI.M.Max(1, this.ToLogical(work[3] - frameH))
             }
+            // the largest size of the window (Window.MaxWidth/MaxHeight, UIRoot.WindowMaxWidth ...) limits the room as the screen does: the content wraps or scrolls there
+            var maxW = win.MaxWidth
+            var maxH = win.MaxHeight
+            if (maxW > 0) { aw = aw < 0 ? UI.M.Max(1, this.ToLogical(maxW)) : UI.M.Min(aw, UI.M.Max(1, this.ToLogical(maxW))) }
+            if (maxH > 0) { ah = ah < 0 ? UI.M.Max(1, this.ToLogical(maxH)) : UI.M.Min(ah, UI.M.Max(1, this.ToLogical(maxH))) }
             this.Content.Measure(this, aw, ah)
             var w = UI.M.Max(1, this.Content.Dw)
             var h = UI.M.Max(1, this.Content.Dh)
             if (aw >= 0) { w = UI.M.Min(w, aw) }
             if (ah >= 0) { h = UI.M.Min(h, ah) }
+            // the smallest size of the window (Window.MinWidth/MinHeight): the window is not smaller, whatever the content asks for (it wins over the room, as in the window)
+            var minW = win.MinWidth
+            var minH = win.MinHeight
+            if (minW > 0) { w = UI.M.Max(w, Math.Ceiling(minW / this.scaling)!int) }
+            if (minH > 0) { h = UI.M.Max(h, Math.Ceiling(minH / this.scaling)!int) }
             if (w == this.fitW && h == this.fitH) { return }
             this.fitW = w
             this.fitH = h
@@ -1964,7 +2068,7 @@ namespace UI {
             var top = py < b
             var bottom = py >= h - b
             if (!left && !right && !top && !bottom) { return -1 }
-            if (!this.Window.ResizedByProgram || this.Window.IsMaximized || this.Window.IsFullscreen) { return -1 }
+            if (!this.Window.ResizedByProgram || !this.Window.Resizable || this.Window.IsMaximized || this.Window.IsFullscreen) { return -1 }
             if ((top && px < corner) || (left && py < corner)) { return 0 }
             if ((top && px >= w - corner) || (right && py < corner)) { return 2 }
             if ((bottom && px >= w - corner) || (right && py >= h - corner)) { return 4 }

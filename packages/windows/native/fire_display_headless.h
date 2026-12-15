@@ -65,7 +65,16 @@ typedef struct FireDhlWindow {
     long long owner; int ownerModal;   /* Window.Owner (kept) */
     int posSet, posX, posY;       /* Window.SetPosition: noted (Position says it back once it was set) */
     char cls[256];                /* Window.WindowClass (kept: there is no desktop) */
+    int fixedSize;                /* Window.Resizable = false (kept: there is no frame to take the sizing border from) */
+    int limMinW, limMinH, limMaxW, limMaxH;   /* Window.MinWidth ... MaxHeight (0: no limit) */
 } FireDhlWindow;
+/* A size kept inside the limits (the largest first, the smallest wins). */
+static void fire_dhl_clamp(const FireDhlWindow* w, int* width, int* height) {
+    if (w->limMaxW > 0 && *width > w->limMaxW) *width = w->limMaxW;
+    if (w->limMaxH > 0 && *height > w->limMaxH) *height = w->limMaxH;
+    if (w->limMinW > 0 && *width < w->limMinW) *width = w->limMinW;
+    if (w->limMinH > 0 && *height < w->limMinH) *height = w->limMinH;
+}
 static void fire_dhl_setClass(FireDhlWindow* w, const char* cls) { snprintf(w->cls, sizeof w->cls, "%s", cls ? cls : ""); }
 /* Window.WindowHandle: the window's number in this process (from 1), while it is open */
 /* Window.Owner: only kept - no desktop to keep the window above it. */
@@ -95,6 +104,7 @@ static int fire_dhl_open(FireDhlWindow* w, const char* title, int width, int hei
     if (width <= 0 || height <= 0) return 0;
     fire_dhl_setTitle(w, title);
     fire_display_queueInit(&w->queue);
+    fire_dhl_clamp(w, &width, &height);   /* (Window.MinWidth ...: it opens inside them) */
     w->open = 1; w->vsync = vsync; w->winW = width; w->winH = height;
     w->id = ++g_fireDhlSerial;
 #ifdef FIRE_DISPLAY_HAS_SELFTEST
@@ -117,8 +127,23 @@ static int fire_dhl_vsync(const FireDhlWindow* w) { return w->vsync; }
 /* (the program asks for the size: no resize event comes back, as on the desktop; in full screen it is the size to go back to) */
 static void fire_dhl_setSize(FireDhlWindow* w, int width, int height) {
     if (width <= 0 || height <= 0) return;
+    fire_dhl_clamp(w, &width, &height);
     if (w->fullscreen) { w->savedW = width; w->savedH = height; }
     else { w->winW = width; w->winH = height; }
+}
+/* Window.Resizable and the limits of the size: only kept (nothing to take a sizing border from); a window that is open and outside them is brought inside, with the
+ * resize event a desktop sends (not in full screen: that is the screen's size; a host's window keeps what the host gives it). */
+static void fire_dhl_setLimits(FireDhlWindow* w, int resizable, int minW, int minH, int maxW, int maxH) {
+    w->fixedSize = !resizable;
+    w->limMinW = minW; w->limMinH = minH; w->limMaxW = maxW; w->limMaxH = maxH;
+    if (w->open && !w->fullscreen && !g_fireDisplayHosted) {
+        int cw = w->winW, ch = w->winH;
+        fire_dhl_clamp(w, &cw, &ch);
+        if (cw != w->winW || ch != w->winH) {
+            w->winW = cw; w->winH = ch;
+            fire_display_queueResize(&w->queue, cw, ch);
+        }
+    }
 }
 static void fire_dhl_setCursor(FireDhlWindow* w, int c) {
     if (c < 0 || c >= FIRE_CURSOR_COUNT || c == w->cursor) return;
@@ -193,7 +218,12 @@ static double fire_dhl_scale(FireDhlWindow* w) { (void)w; return 1.0; }
 static void fire_dhl_headlessPush(FireDhlWindow* w, const FireDisplayEvent* e) {
     FireDisplayEvent copy = *e;
     if (e->data != NULL) copy.data = (char*)fire_display_copyBytes(e->data, strlen(e->data));
-    if (e->type == FIRE_EV_RESIZE) { w->winW = e->width; w->winH = e->height; }
+    if (e->type == FIRE_EV_RESIZE) {
+        /* (the user drags an edge: the desktop keeps the size inside Window.MinWidth ... MaxHeight) */
+        int cw = e->width, ch = e->height;
+        fire_dhl_clamp(w, &cw, &ch);
+        w->winW = cw; w->winH = ch; copy.width = cw; copy.height = ch;
+    }
     fire_display_queuePush(&w->queue, &copy);
 }
 
