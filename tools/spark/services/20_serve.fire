@@ -116,6 +116,9 @@ namespace Spark.Services {
         private string lastError = ""
         private string serverName = ""
         private int initializeId = -1
+        // the number of the process in the trace (SparkTrace) and when it started
+        private defined int traceId = 0
+        private defined int traceAt = 0
 
         construct() {
             this.CommandArguments = new List<string>()
@@ -196,6 +199,8 @@ namespace Spark.Services {
             this.child.OnOutput = func (string line) on this => { Received(line) }
             this.child.OnError = func (string line) on this => { ErrorLine(line) }
             this.child.OnExit = func (int code) on this => { Exited(code) }
+            this.traceAt = Clock.Ticks()
+            this.traceId = SparkTrace.Started("serve (start " + (this.starts + 1) + ")", program, args, "")
             this.running = true
             this.ready = false
             this.endedFlag = false
@@ -292,6 +297,10 @@ namespace Spark.Services {
             this.ready = false
             var why = this.FatalLine()
             if (why == "") { why = "EOF" }
+            if (this.traceId > 0) {
+                SparkTrace.Ended(this.traceId, code, this.traceAt, -1)
+                this.traceId = 0
+            }
             if (!this.stopping) { this.lastError = "forge serve ended (exit code " + code + "): " + why }
             this.FailAll("ended", "forge serve ended (exit code " + code + ").")
             // (a handler that throws does not stop the restart)

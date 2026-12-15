@@ -188,7 +188,9 @@ namespace SparkApp {
                 }
                 this.Add(take x)
             }
+            var scan = Spark.Services.SparkTrace.ScanBegin()
             foreach (f in folders) { this.Scan(f, 0) }
+            Spark.Services.SparkTrace.Scanned("extension folders", scan, this.All.Count)
         }
 
         undefined Scan(string folder, defined int depth) {
@@ -353,7 +355,9 @@ namespace SparkApp {
         public bool EnsureNow(Extension x, defined int ms = 300000) {
             if (this.Ensure(x)) { return true }
             if (x.State != "building") { return false }
+            var began = Spark.Services.SparkTrace.Begin()
             this.bench.Services.RunUntil(func () on x => { return this.State != "building" }, ms)
+            Spark.Services.SparkTrace.End("waiting for the build of the extension " + x.Name, began)
             return x.State == "loaded"
         }
 
@@ -465,11 +469,13 @@ namespace SparkApp {
         undefined HashFolder(string folder, string prefix, List<string> into) {
             if (folder == "" || !IO.Directory.Exists(folder)) { return }
             var files = new List<string>()
+            var scan = Spark.Services.SparkTrace.ScanBegin()
             foreach (f in IO.Directory.GetFiles(folder, "*", IO.SearchOption.AllDirectories)) {
                 string rel = f.Substring(folder.Length).Replace("\\", "/")
                 if (rel.StartsWith("/bin/") || rel.StartsWith("/obj/") || rel.IndexOf("/.") >= 0 || rel.StartsWith("/testing/")) { continue }
                 files.Add(rel)
             }
+            Spark.Services.SparkTrace.Scanned("extension sources (every file below the folder)", scan, files.Count)
             files.Sort()
             foreach (rel in files) {
                 var full = folder + rel

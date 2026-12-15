@@ -217,6 +217,7 @@ namespace Spark.Services {
             foreach (f in p.TestFiles) { files.Add(f) }
             foreach (f in p.ContentFiles) { files.Add(f) }
             live.Add(dir)
+            var scan = SparkTrace.ScanBegin()
             foreach (d in live) {
                 try {
                     foreach (f in IO.Directory.GetFiles(d)) {
@@ -226,6 +227,7 @@ namespace Spark.Services {
                     }
                 } catch (Exception e) { }
             }
+            SparkTrace.Scanned("explorer: files of a project's folders", scan, files.Count)
             foreach (f in files) {
                 var path = f.Replace("\\", "/")
                 if (seen.ContainsKey(path)) { continue }
@@ -987,7 +989,9 @@ namespace Spark.Services {
         // the folders below `dir` that the plan knows are walked, the others are skipped
         static undefined Visit(WatchPlan w, string dir, Dictionary<string, bool> known) {
             List subs = undefined
+            var scan = SparkTrace.ScanBegin()
             try { subs = IO.Directory.GetDirectories(dir) } catch (Exception e) { return }
+            SparkTrace.Scanned("watch plan (folders of the workspace)", scan, subs.Count)
             foreach (s in subs) {
                 string sub = WatchPlan.Slashes(s)
                 if (known.ContainsKey(sub)) { WatchPlan.Visit(w, sub, known) }

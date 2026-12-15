@@ -7,6 +7,8 @@ namespace SparkApp {
     // cases of tests/spark (forge-c conformance spark). One step per line (`#` a comment; the texts take \n and \t):
     //
     //     open <path>            a file, a project or a solution (relative to the working folder)
+    //     full-mode              the command Full Mode (SetSmallMode(false)); idle <seconds>: the window cycles without anything to do (what keeps running in the background)
+    //     drivers                the package drivers as spark loads them at its start (the driver agent is built and started); waits until it is through
     //     wait-plan              until the plan of the solution was read
     //     wait-check             until the background check is quiet
     //     caret <line> <column>  the caret of the active editor (from 1); `caret end`: the end of the text
@@ -97,6 +99,28 @@ namespace SparkApp {
                 if (ext == ".firesln" || ext == ".fireproj" || IO.Directory.Exists(rest)) { w.Explorer.Open(rest) } else { w.OpenPath(rest) }
                 this.Settle()
                 print("spark: opened " + IO.Path.GetFileName(rest) + (w.IsSmall ? " (small mode)" : " (full mode)"))
+            } else if (verb == "full-mode") {
+                // (the command Full Mode: what the owner does after a start without a document)
+                var began = Spark.Services.Clock.Ticks()
+                w.SetSmallMode(false)
+                this.Settle()
+                print("spark: full mode (" + (Spark.Services.Clock.Ticks() - began) + " ms)")
+            } else if (verb == "idle") {
+                // (the window runs without anything to do: the cycles show what keeps coming in the background - the trace, FIRE_SPARK_TRACE)
+                var seconds = rest.ToInt()
+                var end = Spark.Services.Clock.Ticks() + seconds * 1000
+                while (Spark.Services.Clock.Ticks() < end) {
+                    w.Cycle()
+                    // (as the loop of a window does: it paints when something changed - the trace counts the frames, and the cycles that start with a repaint waiting)
+                    if (root.Update()) { Spark.Services.SparkTrace.Count("frame painted") }
+                    Sleep(5)
+                }
+                print("spark: idle " + seconds + " s")
+            } else if (verb == "drivers") {
+                // (what the window does with its first cycles: the drivers of the installed packages load in the background)
+                w.Devices.ReloadDrivers()
+                this.Wait("drivers", func () on w => { return this.Services.Devices.PackageDriverState != "loading" })
+                print("spark: drivers " + w.Services.Devices.PackageDriverState)
             } else if (verb == "wait-plan") {
                 this.Wait("planned", func () on w => { return this.Explorer.Plans > 0 && !this.Services.Plans.IsBusy })
                 if (w.Explorer.Plan != undefined) { foreach (p in w.Explorer.Plan.Projects) { print("spark: project " + p.Name + " (" + p.Files.Count + " files)") } }

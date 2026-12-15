@@ -68,6 +68,10 @@ namespace Spark.Services {
         private defined int errRead = 0
         private IO.MemoryStream errPending
         private int startedAt = 0
+        // the number of the program in the trace (SparkTrace) and how many lines it wrote
+        private defined int traceId = 0
+        private defined int traceLines = 0
+        private defined int traceAt = 0
         private int polledAt = 0
         private bool childEnded = false
         private int childCode = undefined
@@ -379,6 +383,9 @@ namespace Spark.Services {
             this.child.OnExit = func (int code) on this => { Ended(code) }
             this.running = true
             this.startedAt = Clock.Ticks()
+            this.traceId = SparkTrace.Started(this.mode == "helper" ? "job" : "program (" + this.mode + ")", file, args, this.WorkingDirectory)
+            this.traceLines = 0
+            this.traceAt = Clock.Ticks()
             if (piped) { this.CloseInput() }
             return true
         }
@@ -408,6 +415,7 @@ namespace Spark.Services {
         private bool heldEmpty = false
 
         private undefined Line(string line) {
+            this.traceLines = this.traceLines + 1
             if (this.KeepOutput) {
                 this.output.Append(line)
                 this.output.Append("\n")
@@ -592,6 +600,13 @@ namespace Spark.Services {
             if (this.exitedFlag) {
                 this.running = false
                 this.finished = true
+                if (this.traceId > 0) {
+                    defined int traced = -1
+                    int exit = this.exitCode
+                    if (exit != undefined) { traced = trust exit }
+                    SparkTrace.Ended(this.traceId, traced, this.traceAt, this.traceLines)
+                    this.traceId = 0
+                }
                 if (this.released && this.ConsoleToPipes && !this.childEnded) {
                     // (its last lines in the pipe)
                     try { this.child.Pump() } catch (ProcessException e) { }

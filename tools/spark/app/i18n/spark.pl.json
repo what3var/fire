@@ -442,6 +442,7 @@
     "handlerFailedShort": "Błąd wewnętrzny w {source} - zobacz Wyjście",
     "serveEnded": "forge serve zakończył działanie (kod wyjścia {code}): {reason}",
     "planning": "Odczytywanie {file} ...",
+    "targetsFailed": "Nie udało się zapytać forge o jego cele ({reason}) - lista celów pokazuje cele tej wersji.",
     "planned": "{name}: projekty: {projects}.",
     "planFailed": "Nie udało się odczytać planu rozwiązania: {reason}",
     "fileFailed": "To się nie udało: {reason}",
@@ -1969,5 +1970,10 @@
     "nothing": "Nic nie zaznaczono - nic do pobrania.",
     "later": "Nie teraz? Narzędzia > Zainstaluj dodatkowe cele... w każdej chwili pokaże tę stronę ponownie.",
     "point": ","
+  },
+  "trace": {
+    "blocked": "Okno nie reagowało przez {seconds} s. Co trwało długo: {what}. {hint}",
+    "blocked.how": "FIRE_SPARK_TRACE=1 (lub opcja --trace) zapisuje dziennik tego, na co idzie czas (docs/tools/spark.md, Trace).",
+    "blocked.file": "Dziennik jest w {file}."
   }
 }

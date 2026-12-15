@@ -461,11 +461,14 @@ namespace Spark.Services {
                 this.lastError = j.StartError
                 return undefined
             }
+            var began = SparkTrace.Begin()
             if (!j.Wait(timeoutMs)) {
                 j.Kill()
+                SparkTrace.End("forge plan (timed out)", began)
                 this.lastError = "forge plan did not end in time."
                 return undefined
             }
+            SparkTrace.End("forge plan (waited)", began)
             return this.ParseOf(j)
         }
 

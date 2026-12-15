@@ -1,0 +1,285 @@
+// The trace of spark (01_trace.fire): off unless asked for, the lines of the phases and of the programs, what blocks the window. No program of its own is
+// started except forge (FIRE_FORGE, which `forge test` names) and only when it is there.
+#import "testing"
+#import "filesystem"
+
+class TraceTests {
+    static string Fresh() {
+        var dir = FakeServe.Folder()
+        return IO.Path.Combine(dir, "trace.log")
+    }
+
+    static string Text(string file) { return IO.File.Exists(file) ? IO.File.ReadAllText(file) : "" }
+
+    // the next test starts from nothing: the trace off and the limits as they are
+    static undefined Reset() {
+        Spark.Services.SparkTrace.Stop()
+        Spark.Services.SparkTrace.SlowMs = 200
+        Spark.Services.SparkTrace.BlockedWarning = 5000
+    }
+
+    [Test "trace: nothing is written without FIRE_SPARK_TRACE or --trace (also not for 0 and off)"]
+    undefined OffByDefault() {
+        TraceTests.Reset()
+        var file = TraceTests.Fresh()
+        Spark.Services.SparkTrace.Start("", "")
+        Testing.Assert.IsFalse(Spark.Services.SparkTrace.On)
+        Spark.Services.SparkTrace.Start(undefined, "")
+        Testing.Assert.IsFalse(Spark.Services.SparkTrace.On)
+        Spark.Services.SparkTrace.Start("0", "")
+        Testing.Assert.IsFalse(Spark.Services.SparkTrace.On)
+        Spark.Services.SparkTrace.Start("off", "")
+        Testing.Assert.IsFalse(Spark.Services.SparkTrace.On)
+        Spark.Services.SparkTrace.Mark("nobody writes this")
+        Testing.Assert.IsFalse(IO.File.Exists(file))
+        Spark.Services.SparkTrace.Stop()
+    }
+
+    [Test "trace: a file is the trace, every line starts with the milliseconds since the start; the option of the command line wins over the variable"]
+    undefined Lines() {
+        TraceTests.Reset()
+        var viaVariable = TraceTests.Fresh()
+        var viaOption = TraceTests.Fresh() + ".option"
+        Spark.Services.SparkTrace.Start(viaVariable, viaOption)
+        Testing.Assert.IsTrue(Spark.Services.SparkTrace.On)
+        Testing.Assert.AreEqual(viaOption, Spark.Services.SparkTrace.Target)
+        Spark.Services.SparkTrace.Mark("the workbench is made")
+        Sleep(30)
+        Spark.Services.SparkTrace.Mark("the mode changes: full")
+        var text = TraceTests.Text(viaOption)
+        Testing.Assert.IsTrue(text.StartsWith("spark trace, "), text)
+        Testing.Assert.IsTrue(text.Contains(" ms] start: "), text)
+        Testing.Assert.IsTrue(text.Contains(" ms] the workbench is made\n"), text)
+        Testing.Assert.IsTrue(text.Contains(" ms] the mode changes: full\n"), text)
+        Testing.Assert.IsFalse(IO.File.Exists(viaVariable), "the variable was not used")
+        Testing.Assert.IsTrue(Spark.Services.SparkTrace.Elapsed() >= 30)
+        // (a start again makes the file anew)
+        Spark.Services.SparkTrace.Stop()
+        Spark.Services.SparkTrace.Start(viaOption, "")
+        Testing.Assert.IsFalse(TraceTests.Text(viaOption).Contains("the workbench is made"))
+        Spark.Services.SparkTrace.Stop()
+    }
+
+    [Test "trace: `1` is trace.log in the folder of spark's settings"]
+    undefined DefaultFile() {
+        var file = Spark.Services.SparkTrace.DefaultFile()
+        Testing.Assert.AreEqual("trace.log", IO.Path.GetFileName(file))
+        Testing.Assert.IsTrue(file.Contains("spark") || Environment.Get("FIRE_SPARK_HOME") != undefined, file)
+    }
+
+    [Test "trace: the programs - start (what, arguments, folder), end (exit code, time, lines); arguments with a space are quoted"]
+    undefined Programs() {
+        TraceTests.Reset()
+        var file = TraceTests.Fresh()
+        Spark.Services.SparkTrace.Start(file, "")
+        Testing.Assert.AreEqual("plan --json \"C:\\My Files\\x.firesln\"", Spark.Services.SparkTrace.ArgsText(["plan", "--json", "C:\\My Files\\x.firesln"]))
+        Testing.Assert.AreEqual("", Spark.Services.SparkTrace.ArgsText(undefined))
+        var began = Spark.Services.Clock.Ticks()
+        var id = Spark.Services.SparkTrace.Started("job", "forge", ["plan", "a.fireproj"], "/work")
+        Testing.Assert.AreEqual(1, Spark.Services.SparkTrace.RunningCount())
+        Spark.Services.SparkTrace.Ended(id, 3, began, 12)
+        Testing.Assert.AreEqual(0, Spark.Services.SparkTrace.RunningCount())
+        var id2 = Spark.Services.SparkTrace.Started("serve (start 2)", "forge", ["serve"], "")
+        Spark.Services.SparkTrace.Failed(id2, began, "no such file")
+        var text = TraceTests.Text(file)
+        Testing.Assert.IsTrue(text.Contains("program #1 starts (job): forge plan a.fireproj   in /work\n"), text)
+        Testing.Assert.IsTrue(text.Contains("program #1 ended: exit code 3 after "), text)
+        Testing.Assert.IsTrue(text.Contains(", 12 lines\n"), text)
+        Testing.Assert.IsTrue(text.Contains("program #2 starts (serve (start 2)): forge serve\n"), text)
+        Testing.Assert.IsTrue(text.Contains("program #2 failed after "), text)
+        Testing.Assert.IsTrue(text.Contains("no such file\n"), text)
+        Spark.Services.SparkTrace.Stop()
+    }
+
+    [Test "trace: a Job and the call that waits for a program (SparkTrace.Run) are in the trace"]
+    undefined JobAndRun() {
+        TraceTests.Reset()
+        var forge = Spark.Services.Tools.Forge()
+        if (forge == undefined) { return }
+        var file = TraceTests.Fresh()
+        Spark.Services.SparkTrace.Start(file, "")
+        var job = new Spark.Services.Job(forge, ["version"])
+        Testing.Assert.IsTrue(job.Start())
+        Testing.Assert.IsTrue(job.Wait(30000))
+        var r = Spark.Services.SparkTrace.Run(forge, ["version"], undefined, 30000)
+        var text = TraceTests.Text(file)
+        Testing.Assert.IsTrue(text.Contains("program #1 starts (job): " + forge + " version"), text)
+        Testing.Assert.IsTrue(text.Contains("program #1 ended: exit code " + job.ExitCode), text)
+        Testing.Assert.IsTrue(text.Contains("program #2 starts (sync): " + forge + " version"), text)
+        Testing.Assert.IsTrue(text.Contains("program #2 ended: exit code " + r.ExitCode), text)
+        Testing.Assert.AreEqual(0, Spark.Services.SparkTrace.RunningCount())
+        // (a program that is not there: the exception goes on, the trace has the failure)
+        var thrown = false
+        try { Spark.Services.SparkTrace.Run(IO.Path.Combine(FakeServe.Folder(), "no-such-program"), [], undefined, 5000) } catch (Exception e) { thrown = true }
+        Testing.Assert.IsTrue(thrown)
+        Testing.Assert.IsTrue(TraceTests.Text(file).Contains("program #3 failed after "), TraceTests.Text(file))
+        Spark.Services.SparkTrace.Stop()
+    }
+
+    [Test "trace: a window that did not cycle is a line of the trace and, after BlockedWarning ms, a warning - with the calls that took long meanwhile"]
+    undefined Blocked() {
+        TraceTests.Reset()
+        Spark.Services.SparkTrace.SlowMs = 20
+        Spark.Services.SparkTrace.BlockedWarning = 60
+        var file = TraceTests.Fresh()
+        Spark.Services.SparkTrace.Start(file, "")
+        // (the first cycle only starts the clock; a quick one is nothing)
+        Testing.Assert.AreEqual(0, Spark.Services.SparkTrace.Cycle())
+        Testing.Assert.AreEqual(0, Spark.Services.SparkTrace.Cycle())
+        var began = Spark.Services.SparkTrace.Begin()
+        Sleep(90)
+        Spark.Services.SparkTrace.End("targets of forge", began)
+        var gap = Spark.Services.SparkTrace.Cycle()
+        Testing.Assert.IsTrue(gap >= 60, "the gap in ms: " + gap)
+        Testing.Assert.IsTrue(Spark.Services.SparkTrace.BlockedBy.Contains("targets of forge"), Spark.Services.SparkTrace.BlockedBy)
+        var text = TraceTests.Text(file)
+        Testing.Assert.IsTrue(text.Contains("targets of forge: "), text)
+        Testing.Assert.IsTrue(text.Contains("<-- on the thread of the window"), text)
+        Testing.Assert.IsTrue(text.Contains("the window did not cycle for "), text)
+        // (one warning in 30 s: the next gap is a line of the trace only)
+        Sleep(90)
+        Testing.Assert.AreEqual(0, Spark.Services.SparkTrace.Cycle())
+        Spark.Services.SparkTrace.Stop()
+        TraceTests.Reset()
+    }
+
+    [Test "trace: without a trace the warning of a blocked window still comes (the gap is returned), the calls that took long are remembered"]
+    undefined WarningWithoutTrace() {
+        TraceTests.Reset()
+        Spark.Services.SparkTrace.SlowMs = 20
+        Spark.Services.SparkTrace.BlockedWarning = 60
+        Testing.Assert.IsFalse(Spark.Services.SparkTrace.On)
+        Spark.Services.SparkTrace.Cycle()
+        var began = Spark.Services.SparkTrace.Begin()
+        Sleep(90)
+        Spark.Services.SparkTrace.End("Process.Run vswhere", began)
+        Testing.Assert.IsTrue(Spark.Services.SparkTrace.Cycle() >= 60)
+        Testing.Assert.IsTrue(Spark.Services.SparkTrace.BlockedBy.Contains("Process.Run vswhere"), Spark.Services.SparkTrace.BlockedBy)
+        TraceTests.Reset()
+    }
+
+    [Test "trace: the cycle of the window is cut in sections - the report of the main loop, a slow cycle, the counters"]
+    undefined MainLoop() {
+        TraceTests.Reset()
+        Spark.Services.SparkTrace.SlowMs = 30
+        Spark.Services.SparkTrace.ReportMs = 60
+        var file = TraceTests.Fresh()
+        Spark.Services.SparkTrace.Start(file, "")
+        Spark.Services.SparkTrace.Cycle()
+        var t = Spark.Services.SparkTrace.Enter("polls")
+        Sleep(50)
+        Spark.Services.SparkTrace.Leave(t)
+        t = Spark.Services.SparkTrace.Enter("layout")
+        Spark.Services.SparkTrace.Leave(t)
+        Spark.Services.SparkTrace.Count("window resized to 800x600")
+        Spark.Services.SparkTrace.Count("window resized to 800x600")
+        Spark.Services.SparkTrace.CycleEnd()
+        Sleep(70)
+        // (the next cycle brings the report of the period)
+        Spark.Services.SparkTrace.Cycle()
+        var text = TraceTests.Text(file)
+        Testing.Assert.IsTrue(text.Contains("section #1 = polls"), text)
+        Testing.Assert.IsTrue(text.Contains("slow cycle #1: "), text)
+        Testing.Assert.IsTrue(text.Contains(" polls "), text)
+        Testing.Assert.IsTrue(text.Contains("main loop: 2 cycles in "), text)
+        Testing.Assert.IsTrue(text.Contains("window resized to 800x600 x2;"), text)
+        Spark.Services.SparkTrace.Stop()
+        // (off: nothing is cut, nothing is kept)
+        Testing.Assert.AreEqual(0, Spark.Services.SparkTrace.Enter("polls"))
+        Spark.Services.SparkTrace.Leave(0)
+        TraceTests.Reset()
+        Spark.Services.SparkTrace.ReportMs = 5000
+    }
+
+    [Test "trace: the enumerations of folders are counted by caller (number, entries, time) and a slow one is a line of its own"]
+    undefined Scans() {
+        TraceTests.Reset()
+        Spark.Services.SparkTrace.SlowMs = 30
+        Spark.Services.SparkTrace.ReportMs = 60
+        var file = TraceTests.Fresh()
+        Spark.Services.SparkTrace.Start(file, "")
+        Spark.Services.SparkTrace.Cycle()
+        var a = Spark.Services.SparkTrace.ScanBegin()
+        Spark.Services.SparkTrace.Scanned("toolchain folders", a, 4)
+        a = Spark.Services.SparkTrace.ScanBegin()
+        Spark.Services.SparkTrace.Scanned("toolchain folders", a, 6)
+        a = Spark.Services.SparkTrace.ScanBegin()
+        Sleep(50)
+        Spark.Services.SparkTrace.Scanned("ESP SDK lookup", a, 1000)
+        Sleep(70)
+        Spark.Services.SparkTrace.Cycle()
+        var text = TraceTests.Text(file)
+        Testing.Assert.IsTrue(text.Contains("folders: ESP SDK lookup: "), text)
+        Testing.Assert.IsTrue(text.Contains("1000 entries"), text)
+        Testing.Assert.IsTrue(text.Contains("folders enumerated: toolchain folders x2 (10 entries)"), text)
+        Spark.Services.SparkTrace.Summary()
+        text = TraceTests.Text(file)
+        Testing.Assert.IsTrue(text.Contains("summary: 2 cycles; folders enumerated: toolchain folders x2 "), text)
+        Testing.Assert.IsTrue(text.Contains("ESP SDK lookup x1 "), text)
+        Spark.Services.SparkTrace.Stop()
+        TraceTests.Reset()
+        Spark.Services.SparkTrace.ReportMs = 5000
+    }
+
+    [Test "trace: the watchdog says in which section the window stands when it starts no cycle (a loop that never ends says so, too)"]
+    undefined Watchdog() {
+        TraceTests.Reset()
+        var file = TraceTests.Fresh()
+        Spark.Services.SparkTrace.Start(file, "")
+        Spark.Services.SparkTrace.Watch(300)
+        Spark.Services.SparkTrace.Cycle()
+        var t = Spark.Services.SparkTrace.Enter("stuck here")
+        Sleep(900)
+        Spark.Services.SparkTrace.Leave(t)
+        Spark.Services.SparkTrace.Unwatch()
+        Sleep(200)
+        var text = TraceTests.Text(file)
+        Testing.Assert.IsTrue(text.Contains("WATCHDOG: the window has started no cycle for "), text)
+        Testing.Assert.IsTrue(text.Contains("it is in section #1"), text)
+        Testing.Assert.IsTrue(text.Contains("section #1 = stuck here"), text)
+        Spark.Services.SparkTrace.Stop()
+        TraceTests.Reset()
+    }
+
+    [Test "trace: ESP-IDF and ESP8266_RTOS_SDK are found by one level of folders, however big the folders of the SDK are"]
+    undefined BigFoldersAreNotWalked() {
+        TraceTests.Reset()
+        var file = TraceTests.Fresh()
+        Spark.Services.SparkTrace.Start(file, "")
+        var root = IO.Path.Combine(FakeServe.Folder(), "Toolchains")
+        var sdk = EspIdfTests.Rtos(IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(root, "esp"), "v3.4"), "ESP8266_RTOS_SDK"))
+        var idf = EspIdfTests.Idf(IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(root, "esp"), "v6.1.1"), "esp-idf"), "6.1.1")
+        // (a clone with many folders and files, a half cloned submodule with its .git: nothing of it is looked at)
+        var files = 0
+        foreach (top in [sdk, idf]) {
+            for (var i = 0; i < 12; i = i + 1) {
+                var dir = IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(top, "components"), "big" + i), ".git")
+                IO.Directory.CreateDirectory(dir)
+                for (var j = 0; j < 150; j = j + 1) {
+                    IO.File.WriteAllText(IO.Path.Combine(dir, "f" + j + ".c"), "x")
+                    files = files + 1
+                }
+            }
+        }
+        var l = EspIdfTests.Empty()
+        l.Patterns = new List<string>([IO.Path.Combine(IO.Path.Combine(root, "esp"), "*") + "/ESP8266_RTOS_SDK", IO.Path.Combine(IO.Path.Combine(root, "esp"), "*") + "/esp-idf"])
+        var began = Spark.Services.Clock.Ticks()
+        l.Target = "esp8266"
+        var found = l.Find()
+        l.Target = "esp32"
+        var other = l.Find()
+        var took = Spark.Services.Clock.Ticks() - began
+        Testing.Assert.IsTrue(found != undefined && found.Root == sdk, "found")
+        Testing.Assert.IsTrue(other != undefined && other.Root == idf, "found")
+        Testing.Assert.IsTrue(files >= 3600, "files: " + files)
+        Testing.Assert.IsTrue(took < 2000, "the lookups took " + took + " ms")
+        // (the folders that were listed: the ones of `esp/` - a handful of entries for each pattern - not the 3600 files below)
+        var text = TraceTests.Text(file)
+        Spark.Services.SparkTrace.Summary()
+        text = TraceTests.Text(file)
+        Testing.Assert.IsTrue(text.Contains("ESP SDK lookup (folders of a pattern) x"), text)
+        Testing.Assert.IsFalse(text.Contains("(3600 entries)"), text)
+        Spark.Services.SparkTrace.Stop()
+        TraceTests.Reset()
+    }
+}

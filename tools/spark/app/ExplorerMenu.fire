@@ -368,7 +368,7 @@ namespace SparkApp {
                 try {
                     if (c.Wait) {
                         if (Process.Which(c.Program) == undefined) { continue }
-                        var r = Process.Run(c.Program, c.Args, undefined, 4000)
+                        var r = Spark.Services.SparkTrace.Run(c.Program, c.Args, undefined, 4000)
                         if (r.ExitCode == 0) { return "" }
                         why = c.Program + ": " + r.ExitCode
                     } else {

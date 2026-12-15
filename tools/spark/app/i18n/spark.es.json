@@ -523,6 +523,7 @@
     "handlerFailedShort": "Error interno en {source}: ver la salida",
     "serveEnded": "forge serve terminó (código de salida {code}): {reason}",
     "planning": "Leyendo {file} ...",
+    "targetsFailed": "No se pudo preguntar a forge por sus destinos ({reason}); el cuadro de destinos muestra los de esta versión.",
     "planned": "{name}: {projects} proyecto(s).",
     "planFailed": "No se pudo leer el plan de la solución: {reason}",
     "fileFailed": "No funcionó: {reason}",
@@ -1969,5 +1970,10 @@
     "nothing": "Nada seleccionado: nada que descargar.",
     "later": "¿Ahora no? Herramientas > Instalar destinos adicionales... muestra esta página cuando quieras.",
     "point": ","
+  },
+  "trace": {
+    "blocked": "La ventana no respondió durante {seconds} s. Lo que tardó: {what}. {hint}",
+    "blocked.how": "FIRE_SPARK_TRACE=1 (o la opción --trace) escribe un registro de dónde se va el tiempo (docs/tools/spark.md, Trace).",
+    "blocked.file": "El registro está en {file}."
   }
 }

@@ -40,7 +40,9 @@ namespace Spark.Services {
             var found = new List<PackageDriver>(Owns.Values)
             if (store == undefined || store == "" || !IO.Directory.Exists(store)) { return found }
             var dirs = new List<string>()
+            var scan = SparkTrace.ScanBegin()
             try { foreach (d in IO.Directory.GetDirectories(store)) { dirs.Add(d) } } catch (Exception e) { return found }
+            SparkTrace.Scanned("package drivers (the package store)", scan, dirs.Count)
             dirs.Sort((string a, string b) => a.CompareTo(b))
             foreach (dir in dirs) {
                 var file = IO.Path.Combine(dir, "package.json")

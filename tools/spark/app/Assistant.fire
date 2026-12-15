@@ -690,7 +690,10 @@ namespace SparkApp {
             options.RedirectError = true
             options.Hidden = true
             Process p = undefined
+            var traceAt = Spark.Services.Clock.Ticks()
+            var traceId = Spark.Services.SparkTrace.Started(native ? "assistant (native)" : "assistant (VM)", file, args, "")
             try { p = Process.Start(file, args, options) } catch (ProcessException e) {
+                Spark.Services.SparkTrace.Failed(traceId, traceAt, e.Message)
                 if (native) {
                     // (a native build that does not start here: the VM, as without one)
                     this.bench.Output(I18n.Format("spark", "assistant.nativeFailed", "reason", e.Message))
@@ -718,6 +721,7 @@ namespace SparkApp {
         }
 
         undefined Exited(int code) {
+            Spark.Services.SparkTrace.Mark("the assistant ended: exit code " + code)
             this.exited = true
             this.exitCode = code == undefined ? 0 : code
         }

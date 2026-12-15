@@ -13,7 +13,7 @@ class EspIdfTests {
     }
 
     // an ESP-IDF folder: tools/idf.py, export.sh, export.ps1 and (version not "") tools/cmake/version.cmake
-    static string Idf(string root, string version = "") {
+    public static string Idf(string root, string version = "") {
         var tools = IO.Path.Combine(root, "tools")
         IO.Directory.CreateDirectory(IO.Path.Combine(tools, "cmake"))
         IO.File.WriteAllText(IO.Path.Combine(tools, "idf.py"), "#!/usr/bin/env python\n")
@@ -29,7 +29,7 @@ class EspIdfTests {
 
     // an ESP8266_RTOS_SDK folder as v3.4 has it: tools/idf.py, export.sh (no export.ps1, no export.bat), components/esp8266/include/esp_idf_version.h with
     // `version` and tools/cmake/version.cmake that says 4.0.0 (the ESP-IDF it was forked from)
-    static string Rtos(string root, string version = "3.4") {
+    public static string Rtos(string root, string version = "3.4") {
         var tools = IO.Path.Combine(root, "tools")
         IO.Directory.CreateDirectory(IO.Path.Combine(tools, "cmake"))
         IO.File.WriteAllText(IO.Path.Combine(tools, "idf.py"), "#!/usr/bin/env python\n")
@@ -47,7 +47,7 @@ class EspIdfTests {
     }
 
     // a lookup that sees nothing of this machine: no variables, no EIM file, no usual folders
-    static Spark.Services.EspIdfLookup Empty(string os = "linux") {
+    public static Spark.Services.EspIdfLookup Empty(string os = "linux") {
         var l = new Spark.Services.EspIdfLookup(os)
         l.EimFiles = new List<string>()
         l.Patterns = new List<string>()

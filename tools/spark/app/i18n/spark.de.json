@@ -442,6 +442,7 @@
     "handlerFailedShort": "Interner Fehler in {source} - siehe Ausgabe",
     "serveEnded": "forge serve hat sich beendet (Exit-Code {code}): {reason}",
     "planning": "{file} wird gelesen ...",
+    "targetsFailed": "forge konnte nicht nach seinen Zielen gefragt werden ({reason}) - die Zielauswahl zeigt die dieser Version.",
     "planned": "{name}: {projects} Projekt(e).",
     "planFailed": "Der Plan der Solution konnte nicht gelesen werden: {reason}",
     "fileFailed": "Das ging nicht: {reason}",
@@ -1969,5 +1970,10 @@
     "nothing": "Nichts ausgewählt - nichts zu laden.",
     "later": "Jetzt nicht? Extras > Zusätzliche Targets installieren... zeigt diese Seite jederzeit wieder.",
     "point": ","
+  },
+  "trace": {
+    "blocked": "Das Fenster hat {seconds} s lang nicht gearbeitet. Was lange gedauert hat: {what}. {hint}",
+    "blocked.how": "FIRE_SPARK_TRACE=1 (oder die Option --trace) schreibt einen Ablaufbericht, wohin die Zeit geht (docs/tools/spark.md, Trace).",
+    "blocked.file": "Der Ablaufbericht liegt in {file}."
   }
 }

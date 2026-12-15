@@ -184,10 +184,14 @@ namespace Spark.Services {
         static string Run(Job j, int timeoutMs) {
             if (j.Program == undefined || j.Program == "") { return "forge was not found (FIRE_FORGE, next to the program, PATH)." }
             if (!j.Start()) { return "forge did not start: " + j.StartError }
+            // (the thread of the caller waits here: the trace says how long)
+            var began = SparkTrace.Begin()
             if (!j.Wait(timeoutMs)) {
                 j.Kill()
+                SparkTrace.End("forge templates/new (timed out)", began)
                 return "forge did not end in time."
             }
+            SparkTrace.End("forge templates/new", began)
             if (j.ExitCode != 0) {
                 var text = (j.Error + j.Output).Trim()
                 if (text == "") { text = "exit code " + j.ExitCode }

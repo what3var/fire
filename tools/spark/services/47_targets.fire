@@ -46,24 +46,40 @@ namespace Spark.Services {
             if (folder == undefined || folder == "") { return undefined }
             var dir = IO.Path.GetFullPath(folder)
             if (!IO.Directory.Exists(dir)) { dir = IO.Path.GetDirectoryName(dir) }
+            var scan = SparkTrace.ScanBegin()
+            var levels = 0
             while (dir != undefined && dir != "") {
                 var file = IO.Path.Combine(dir, "fire.native.json")
-                if (IO.File.Exists(file)) { return file }
+                levels = levels + 1
+                if (IO.File.Exists(file)) {
+                    SparkTrace.Scanned("fire.native.json search (folders upwards)", scan, levels)
+                    return file
+                }
                 var up = IO.Path.GetDirectoryName(dir)
                 if (up == undefined || up == "" || up == dir) { break }
                 dir = up
             }
+            SparkTrace.Scanned("fire.native.json search (folders upwards)", scan, levels)
             return undefined
         }
 
-        /// The names forge lists for `-t` (with `config`, a fire.native.json, also its targets); empty with LastError set when forge says nothing.
-        public List<string> Names(string config = undefined) {
-            var out = new List<string>()
+        /// The targets forge knows when it cannot be asked (yet): the answer of the forge of this build, to show in the box until the real one comes.
+        public static List<TargetInfo> Defaults() {
+            var out = new List<TargetInfo>(Owns.Values)
+            foreach (n in ["windows", "linux", "macos", "esp32", "esp8266", "freertos", "wasm", "dos16", "dos32", "win16", "bios16", "bios16-dos"]) {
+                out.Add(new TargetInfo(n, Targets.GroupOf(n)))
+            }
+            return out
+        }
+
+        /// The job that asks forge for the names (with `config`, a fire.native.json, also its targets), started; undefined with LastError set when it could not
+        /// be started. Its answer: NamesOf.
+        public Job Probe(string config = undefined) {
             var forge = this.ForgePath
             if (forge == undefined) { forge = Tools.Forge() }
             if (forge == undefined) {
                 this.LastError = "forge was not found (FIRE_FORGE, next to the program, PATH)."
-                return out
+                return undefined
             }
             var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-targets")
             if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
@@ -78,13 +94,14 @@ namespace Spark.Services {
             j.WorkingDirectory = dir
             if (!j.Start()) {
                 this.LastError = "forge did not start: " + j.StartError
-                return out
+                return undefined
             }
-            if (!j.Wait(this.Timeout)) {
-                j.Kill()
-                this.LastError = "forge did not end in time."
-                return out
-            }
+            return j
+        }
+
+        /// The names in the answer of a Probe job that has ended (empty with LastError set when forge says nothing of its targets).
+        public List<string> NamesOf(Job j) {
+            var out = new List<string>()
             var text = j.Output + "\n" + j.Error
             var at = text.IndexOf("(known: ")
             if (at < 0) {
@@ -104,6 +121,24 @@ namespace Spark.Services {
             return out
         }
 
+        /// The names forge lists for `-t` (with `config`, a fire.native.json, also its targets); empty with LastError set when forge says nothing.
+        /// WAITS for forge on the thread of the caller (up to Timeout): never from the thread of a window - TargetsReader asks without waiting.
+        public List<string> Names(string config = undefined) {
+            var out = new List<string>()
+            // (the thread waits here: the trace says how long)
+            var began = SparkTrace.Begin()
+            var j = this.Probe(config)
+            if (j == undefined) { return out }
+            if (!j.Wait(this.Timeout)) {
+                j.Kill()
+                SparkTrace.End("targets of forge (timed out)", began)
+                this.LastError = "forge did not end in time."
+                return out
+            }
+            SparkTrace.End("targets of forge", began)
+            return this.NamesOf(j)
+        }
+
         /// The targets for the project in `folder` (undefined: the built-in ones only), in the order forge names them: the built-in ones, then those of
         /// its fire.native.json ("project"). Empty with LastError set when forge could not be asked.
         public List<TargetInfo> List(string folder = undefined) {
@@ -120,6 +155,110 @@ namespace Spark.Services {
                 }
             }
             return out
+        }
+    }
+
+    /// <summary>The same read without waiting: the one that a window uses (a forge that installs the standard packages on its first call, or waits for another
+    /// forge that does, takes minutes - the window must not stand still for it). Add it to a Dispatcher (or Pump it); `Start` begins, OnDone is called from
+    /// Pump with the list and "" - or the defaults and why forge could not be asked.
+    ///
+    ///     var reader = new Spark.Services.TargetsReader()
+    ///     reader.OnDone = func (List<Spark.Services.TargetInfo> list, string error) on this => { Show(list) }
+    ///     reader.Start("/work/solution")
+    /// </summary>
+    class TargetsReader : IPumped {
+        /// The program forge (undefined: Tools.Forge()).
+        public string ForgePath = undefined
+        /// How long forge may take for one question (ms); then it is ended and the defaults are given.
+        public defined int Timeout = 120000
+        /// The read is done: the targets (the defaults when forge could not be asked) and why not ("" when it could).
+        public lambda<List<TargetInfo>, string> OnDone
+        Job job = undefined
+        Targets service = undefined
+        string config = undefined
+        List<string> builtIn = undefined
+        defined int began = 0
+        /// How many reads were started (the tests).
+        public defined int Starts = 0
+
+        construct() { }
+
+        destruct() { this.Cancel() }
+
+        public bool IsBusy { get { return this.job != undefined } }
+
+        /// Reads the targets for the project in `folder` (undefined: the built-in ones only); one that is on its way is given up.
+        public undefined Start(string folder = undefined) {
+            this.Cancel()
+            this.Starts = this.Starts + 1
+            this.service = new Targets()
+            this.service.ForgePath = this.ForgePath
+            this.config = Targets.ConfigFor(folder)
+            this.builtIn = undefined
+            this.began = Clock.Ticks()
+            this.job = this.service.Probe(undefined)
+            if (this.job == undefined) { this.Done(Targets.Defaults(), this.service.LastError) }
+        }
+
+        /// Gives up the read that is on its way (its forge ends; OnDone does not come).
+        public undefined Cancel() {
+            if (this.job != undefined) {
+                try { this.job.Kill() } catch (Exception e) { }
+                this.job = undefined
+            }
+        }
+
+        undefined Done(List<TargetInfo> list, string error) {
+            this.job = undefined
+            var f = Handler.Live(this.OnDone)
+            if (f != undefined) { f(list, error) }
+        }
+
+        public bool Pump() {
+            if (this.job == undefined) { return false }
+            var busy = false
+            try { busy = this.job.Pump() } catch (Exception e) { }
+            if (!this.job.Finished) {
+                if (Clock.Ticks() - this.began >= this.Timeout) {
+                    this.Cancel()
+                    SparkTrace.Mark("targets of forge: no answer after " + this.Timeout + " ms")
+                    this.Done(Targets.Defaults(), "forge did not end in time.")
+                    return true
+                }
+                return busy
+            }
+            var done = this.job
+            this.job = undefined
+            var names = this.service.NamesOf(done)
+            if (names.Count == 0) {
+                this.Done(Targets.Defaults(), this.service.LastError)
+                return true
+            }
+            if (this.builtIn == undefined) {
+                this.builtIn = take names
+                // (the project's own: a second question with its fire.native.json)
+                if (this.config != undefined) {
+                    this.began = Clock.Ticks()
+                    this.job = this.service.Probe(this.config)
+                    if (this.job != undefined) { return true }
+                }
+                this.Finish(new List<string>())
+                return true
+            }
+            this.Finish(names)
+            return true
+        }
+
+        // the built-in names, then those of the project's configuration that are not among them ("project")
+        undefined Finish(List<string> withConfig) {
+            var out = new List<TargetInfo>(Owns.Values)
+            foreach (n in this.builtIn) { out.Add(new TargetInfo(n, Targets.GroupOf(n))) }
+            foreach (n in withConfig) {
+                var known = false
+                foreach (b in this.builtIn) { if (b.ToLower() == n.ToLower()) { known = true } }
+                if (!known) { out.Add(new TargetInfo(n, "project")) }
+            }
+            this.Done(out, "")
         }
     }
 }

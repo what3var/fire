@@ -442,6 +442,7 @@
     "handlerFailedShort": "Internal error in {source} - see Output",
     "serveEnded": "forge serve ended (exit code {code}): {reason}",
     "planning": "Reading {file} ...",
+    "targetsFailed": "forge could not be asked for its targets ({reason}) - the target box shows those of this version.",
     "planned": "{name}: {projects} project(s).",
     "planFailed": "The plan of the solution could not be read: {reason}",
     "fileFailed": "That did not work: {reason}",
@@ -1969,5 +1970,10 @@
     "nothing": "Nothing selected - nothing to download.",
     "later": "Not now? Tools > Install Additional Targets... shows this page again at any time.",
     "point": "."
+  },
+  "trace": {
+    "blocked": "The window did not run for {seconds} s. What took long: {what}. {hint}",
+    "blocked.how": "FIRE_SPARK_TRACE=1 (or the option --trace) writes a trace of where the time goes (docs/tools/spark.md, Trace).",
+    "blocked.file": "The trace is in {file}."
   }
 }
