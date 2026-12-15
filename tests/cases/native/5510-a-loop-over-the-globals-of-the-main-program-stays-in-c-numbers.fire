@@ -1,0 +1,10 @@
+var n = 1000
+var sum = 0
+var odd = 0
+for (var i = 0; i < n; i = i + 1) {
+    sum = sum + i * 2
+    if (i % 2 == 1) { odd = odd + 1 }
+}
+print(sum)
+print(odd)
+//# name: Eine Schleife über die Globalen des Hauptprogramms bleibt in C-Zahlen (kein Value dazwischen)
