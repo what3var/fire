@@ -4352,7 +4352,7 @@ typedef struct { FcStmt h; bool strict; } FcTypeCheckDirective;
 typedef struct { FcStmt h; FcExpr* value; } FcTimeoutDirective, FcEndWaitDirective;
 typedef struct FcEnumMember { const char* name; FcExpr* valueExpr; } FcEnumMember;
 typedef struct { FcStmt h; const char* name; FcList* members; bool isFlags; } FcEnumDecl;
-typedef struct { FcStmt h; const char* name; FcTypeRef* type; FcList* arrayRanks; FcExpr* initializer; bool isReadonly; FcList* switchValues; bool isPattern; } FcVarDeclStmt;   /* switchValues: Parser.Switches; isPattern: the variable of a pattern `x is of T y` (bound only where the test succeeded) */
+typedef struct { FcStmt h; const char* name; FcTypeRef* type; FcList* arrayRanks; FcExpr* initializer; bool isReadonly; FcList* switchValues; bool isPattern; bool isGenerated; } FcVarDeclStmt;   /* switchValues: Parser.Switches; isPattern: the variable of a pattern `x is of T y` (bound only where the test succeeded); isGenerated: a variable the parser made (`__switchN__`, `__withN__`) - no diagnostics about its type */
 typedef struct { FcStmt h; FcExpr* condition; FcStmt* then; FcStmt* otherwise; FcStmt* undefinedBranch; } FcIfStmt;   /* undefinedBranch: `if (c) {} undefined {}` - runs when c is undefined (without one: otherwise) */
 typedef struct { FcStmt h; FcExpr* condition; FcStmt* body; } FcWhileStmt;
 typedef struct { FcStmt h; FcStmt* body; FcExpr* condition; } FcDoWhileStmt;
@@ -7048,6 +7048,7 @@ static FcStmt* ParseWithStmt(FcParser* p) {
     LA(p, p->withVarStack, tempName);
     Expect(p, TT_LBrace, "Expected '{' after the with expression");
     statements = L1(p, mkVarDecl(p, line, tempName, NULL, L(p), target, false));
+    ((FcVarDeclStmt*)statements->items[0])->isGenerated = true;
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         if (Match(p, TT_Semicolon)) continue;
         if (Check(p, TT_Catch)) { LA(p, statements, ParseImplicitCatchTail(p)); break; }
@@ -7143,6 +7144,7 @@ static FcStmt* ParseSwitchStmt(FcParser* p) {
         chain = (FcStmt*)FC_NEW(C_, FcIfStmt, .h = {SK_IfStmt, p->sourceIndex, line}, .condition = (FcExpr*)caseConditions->items[i],
             .then = (FcStmt*)mkBlock(p, line, (FcList*)caseBodies->items[i]), .otherwise = chain);
     subjectDecl = (FcVarDeclStmt*)mkVarDecl(p, line, tempName, NULL, L(p), subject, false);
+    subjectDecl->isGenerated = true;
     if (!defaultBody) subjectDecl->switchValues = equalValues;
     outerStatements = L1(p, subjectDecl);
     if (chain) LA(p, outerStatements, chain);
@@ -16837,7 +16839,8 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
         bool pending = false;
         const char* mixed;
         if (stIsValueKind(type) && type->nul == NUL_Defined) type = stWithNull(TC_, type, NUL_Inferred);
-        if (init->kind == STK_Undefined) pending = true;
+        if (v->isGenerated) { }   /* `__switchN__` / `__withN__`: what the program wrote is checked where it uses the value, not as a variable */
+        else if (init->kind == STK_Undefined) pending = true;
         else if (stIsDynamic(init) && v->initializer != NULL) {
             if ((mixed = (const char*)fcDictGet(&t->mixedJoins, v->initializer)) != NULL)
                 Report(t, TC_LateVarTypeCode, TF(t, "The values of '%s' have unrelated types (%s): it becomes 'any' - nothing about it is checked and it takes the wide values of the native backend; give it one type, or write 'any %s = ...' if that is meant", v->name, mixed, v->name), v->h.line);

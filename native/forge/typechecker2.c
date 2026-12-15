@@ -435,7 +435,8 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
         bool pending = false;
         const char* mixed;
         if (stIsValueKind(type) && type->nul == NUL_Defined) type = stWithNull(TC_, type, NUL_Inferred);
-        if (init->kind == STK_Undefined) pending = true;
+        if (v->isGenerated) { }   /* `__switchN__` / `__withN__`: what the program wrote is checked where it uses the value, not as a variable */
+        else if (init->kind == STK_Undefined) pending = true;
         else if (stIsDynamic(init) && v->initializer != NULL) {
             if ((mixed = (const char*)fcDictGet(&t->mixedJoins, v->initializer)) != NULL)
                 Report(t, TC_LateVarTypeCode, TF(t, "The values of '%s' have unrelated types (%s): it becomes 'any' - nothing about it is checked and it takes the wide values of the native backend; give it one type, or write 'any %s = ...' if that is meant", v->name, mixed, v->name), v->h.line);
