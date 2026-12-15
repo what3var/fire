@@ -135,7 +135,7 @@ namespace SparkApp {
             this.Folders = new List<string>()
             this.Building = new List<string>()
             this.CacheRoot = IO.Path.Combine(bench.Settings.Folder, "extensions-cache")
-            any p = Environment.ProgramPath
+            string p = Environment.ProgramPath
             if (p != undefined && p != "") {
                 this.Program = p
                 var host = IO.Path.Combine(IO.Path.GetDirectoryName(p), IO.Path.GetFileNameWithoutExtension(p) + ".firehost")
@@ -249,7 +249,7 @@ namespace SparkApp {
 
         undefined SetUserDisabled(string name, bool off) {
             var list = new List<string>()
-            foreach (n in this.bench.Settings.Get("spark", "extensions.disabled", "").Split("|")) {
+            foreach (n in (this.bench.Settings.Get("spark", "extensions.disabled", "")!string).Split("|")) {
                 if (n != "" && n != name) { list.Add(n) }
             }
             if (off) { list.Add(name) }
@@ -412,7 +412,7 @@ namespace SparkApp {
 
         undefined Register(Extension x) {
             var registry = new Registry(this.bench, x)
-            if (x.Entry != undefined) { x.Entry.Register(registry) }
+            x.Entry?.Register(registry)
             this.bench.ExtensionLoaded(x)
         }
 

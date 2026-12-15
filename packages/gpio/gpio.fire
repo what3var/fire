@@ -371,7 +371,7 @@ class GpioDriver : Driver {
         foreach (chip in chips) {
             string name = "gpiosim"
             int lines = Gpio.Sim.Lines()
-            if (chip != "sim") {
+            if (chip!string != "sim") {
                 name = "gpio" + "abcdefghijklmnopqrstuvwxyz".Substring(letter, 1)
                 letter = letter + 1
                 lines = this.width

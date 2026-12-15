@@ -485,13 +485,13 @@ namespace Spark.Services {
             try { message = Json.Parse(line) } catch (Exception e) { return }
             if (!J.IsObject(message)) { return }
             any id = message.Get("id")
-            if (id != undefined && !message.Has("method")) {
+            if (id != undefined && message.Has("method") == false) {
                 if (!(id is of int) || !this.pending.ContainsKey(id)) { return }
                 var entry = this.pending[id]
                 var answer = this.Shape(entry, message)
                 answer.Id = id
                 answer.Method = entry.Method
-                if (message.Has("error")) {
+                if (message.Has("error") == true) {
                     any err = message.Get("error")
                     answer.Fail(J.Str(err, "code", "internal"), J.Str(err, "message", ""))
                 }

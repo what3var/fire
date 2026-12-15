@@ -803,7 +803,8 @@ namespace SparkApp {
                 b.HitCount = Spark.Services.J.Int(o, "hitCount")
                 b.HitOp = Spark.Services.J.Str(o, "hitOp", "eq")
                 b.Log = Spark.Services.J.Str(o, "log", "")
-                b.Enabled = Spark.Services.J.Get(o, "enabled") != false
+                any enabled = Spark.Services.J.Get(o, "enabled")
+                b.Enabled = enabled == undefined || enabled == true
                 this.Breakpoints[full].Add(take b)
             }
             foreach (x in Spark.Services.J.Arr(mine, "watches")) {
@@ -838,7 +839,7 @@ namespace SparkApp {
             w.BeginObject()
             if (Spark.Services.J.IsObject(state)) {
                 var others = new List<string>()
-                foreach (key in state.Keys()) { if (key != this.Workspace) { others.Add(key) } }
+                foreach (key in state.Keys()) { if (key!string != this.Workspace) { others.Add(key) } }
                 var drop = others.Count + 1 - SparkApp.Debugger.MaxWorkspaces
                 for (var i = 0; i < others.Count; i = i + 1) {
                     if (i < drop) { continue }

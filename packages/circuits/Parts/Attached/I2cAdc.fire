@@ -10,7 +10,7 @@ namespace Circuits {
         defined int address
         defined float reference
         defined int bits
-        List codes
+        List<int> codes
 
         construct(defined int address = 0x48, defined int channels = 4, defined float reference : any = 5, defined int bits = 8) : base("ADC", 5, 10) {
             if (channels < 1 || channels > 64) { throw new ArgumentException("An ADC has 1 to 64 channels.") }
@@ -18,7 +18,7 @@ namespace Circuits {
             this.address = address
             this.reference = Circuits.Units.Volts(reference)
             this.bits = bits
-            this.codes = new List()
+            this.codes = new List<int>()
             for (int i = 0; i < channels; i++) {
                 this.AddPin("in" + i)
                 this.codes.Add(-1)

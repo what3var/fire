@@ -403,7 +403,7 @@ namespace Markdown {
             this.box.Decos.Add(take back)
             var lexer = this.view.LexerFor(n.Language)
             var state = 0
-            if (lexer != undefined) { state = lexer.StartState() }
+            if (lexer is of UI.Code.ILexer) { state = lexer.StartState() }
             var content = Markdown.BlockText.CodeText(n)
             var lines = content.Split("\n")
             var count = lines.length

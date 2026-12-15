@@ -1112,7 +1112,7 @@ namespace UI.Docking {
             }
             for (var i = 0; i < this.Floats.Count; i = i + 1) {
                 any f = this.Floats[i]
-                if (f.HoldsStrip()) { list.Add(f.Body) }
+                if (f.HoldsStrip() == true) { list.Add(f.Body) }
             }
             return list
         }
@@ -1309,7 +1309,7 @@ namespace UI.Docking {
                 if (window.Group != "") {
                     var all = this.ToolWindows()
                     for (var i = 0; i < all.Count && other == undefined; i = i + 1) {
-                        if (all[i] != window && all[i].Group == window.Group && !all[i].IsHidden) { other = all[i]!UI.Docking.ToolWindow }
+                        if (all[i] != window && all[i].Group == window.Group && all[i].IsHidden == false) { other = all[i]!UI.Docking.ToolWindow }
                     }
                 }
                 if (other != undefined) { this.AddTabbed(window, other) } else { this.Add(window, window.DockSide) }

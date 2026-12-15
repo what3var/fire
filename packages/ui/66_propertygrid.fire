@@ -662,7 +662,7 @@ namespace UI {
             if (targets.Count == 0) { return }
             var type = Type.Of(targets[0])
             for (var i = 0; i < type.All.Count; i = i + 1) {
-                any m = type.All[i]
+                Member m = type.All[i]!Member
                 if (!(m.Kind == "field" || m.Kind == "property") || m.IsStatic || !m.CanRead || m.Access != "public") { continue }
                 any browsable = m.FindAttribute("Browsable")
                 if (browsable != undefined && browsable.ArgCount() > 0 && browsable.Args[0] == false) { continue }

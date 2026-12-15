@@ -71,7 +71,7 @@ namespace SparkPixel {
 
         construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
             this.Strokes = new List<SparkPixel.Stroke>(Owns.Values)
-            if (host != undefined) {
+            if (host is of Spark.IEditorHost) {
                 var s = host.Settings("spark.pixel")
                 this.Grid = s.Bool("pixel.grid", true)
                 var z = s.Text("pixel.zoom", "8").TryToInt()

@@ -230,7 +230,9 @@ namespace Data {
             if (v == undefined) { return false }
             if (v is of bool) { return v }
             if (v is of string) { string t = v; return t == "1" || t.ToLower() == "true" }
-            return v != 0
+            if (v is of int i) { return i != 0 }
+            if (v is of float f) { return f != 0.0 }
+            return undefined   // (a value of another kind, a blob: never equal to 0 - undefined, as `v != 0` was)
         }
         byte[] Bytes(any column) { return this.Get(column) }
 
@@ -326,7 +328,7 @@ namespace Data {
             if (colon <= 0) { throw new ArgumentException("Data.Connection: the URL needs a scheme ('sqlite:app.db', 'mysql://host/db'), not '" + url + "'.") }
             string scheme = url.Substring(0, colon).ToLower()
             Data.IDriver d = Data.Connection.Driver(scheme)
-            if (d == undefined) { throw new Data.ConnectionException("Data.Connection: no driver for '" + scheme + ":' - import its package (#import \"data." + scheme + "\").") }
+            if (!(d is of Data.IDriver)) { throw new Data.ConnectionException("Data.Connection: no driver for '" + scheme + ":' - import its package (#import \"data." + scheme + "\").") }
             this.driver = d.Open(url.Substring(colon + 1), credentials)
         }
 
@@ -532,7 +534,7 @@ namespace Data {
                 return
             }
             any n = this.Scalar(ask, [table, name])
-            if (n != undefined && n != 0) { return }
+            if ((n is of int || n is of float) && n!float != 0.0) { return }
             this.driver.Exec("CREATE " + kind + " " + d.Quote(name) + " ON " + d.Quote(table) + " (" + d.Quote(column) + ")" + d.IndexSuffix(d.Quote(column), unique))
         }
 
@@ -1508,7 +1510,7 @@ namespace Data {
                 any k = Reflect.Get(o, map.Key.Field)
                 if (k != undefined && keys.IndexOf(k) < 0) { keys.Add(k) }
             }
-            var pairThis = new List()
+            var pairThis = new List<string>()
             var pairOther = new List()
             for (var start = 0; start < keys.Count; start = start + Data.Loader.Chunk()) {
                 var marks = ""
@@ -2077,7 +2079,7 @@ namespace Data {
                 bool ok = true
                 for (var h = 0; h < this.havings.Count; h++) {
                     LambdaExpression c = this.havings[h]
-                    if (!c.Invoke(groups[i])) { ok = false }
+                    if (c.Invoke(groups[i]) == false) { ok = false }
                 }
                 if (ok) { kept.Add(groups[i]) }
             }
@@ -2139,7 +2141,7 @@ namespace Data {
             for (var k = 0; k < orders.Count; k++) {
                 LambdaExpression e = orders[k]!LambdaExpression
                 int c = Data.InProgram.Compare(Data.InProgram.KeyOf(e, x, pair), Data.InProgram.KeyOf(e, y, pair))
-                if (descending[k]) { c = 0 - c }
+                if (descending[k] == true) { c = 0 - c }
                 if (c != 0) { return c < 0 }
             }
             return false
@@ -3213,7 +3215,9 @@ namespace Data {
         public static string Value(any v, any kind) {
             if (kind == "bool") {
                 if (v is of string) { string t = v; return Json.Serialize(t == "1" || t.ToLower() == "true") }
-                return Json.Serialize(v != 0)
+                if (v is of int i) { return Json.Serialize(i != 0) }
+                if (v is of float f) { return Json.Serialize(f != 0.0) }
+                return Json.Serialize(undefined)   // (a value of another kind - a bool, a blob - is never equal to 0: undefined, as `v != 0` was)
             }
             if (kind == "string" && !(v is of string)) { return Json.Serialize("" + v) }
             if (kind == "int" && v is of float) { float f = v; return Json.Serialize(f!int) }
@@ -3498,7 +3502,9 @@ namespace Data {
             if (v == undefined) { return false }
             if (v is of bool) { bool b = v; return b }
             if (v is of string) { string t = v; return t == "1" || t.ToLower() == "true" || t.ToLower() == "yes" }
-            return v != 0
+            if (v is of int i) { return i != 0 }
+            if (v is of float f) { return f != 0.0 }
+            return undefined   // (a value of another kind: never equal to 0 - undefined, as `v != 0` was)
         }
         // (the tables of the database - not the table of the migrations)
         public static List Read(Data.Connection db) {

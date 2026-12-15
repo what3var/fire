@@ -344,9 +344,9 @@ namespace Spark.Services {
 
         /// The program forge; undefined when there is none.
         public static string Forge() {
-            any env = Environment.Get("FIRE_FORGE")
+            string env = Environment.Get("FIRE_FORGE")
             if (env != undefined && env != "" && IO.File.Exists(env)) { return env }
-            any program = Environment.ProgramPath
+            string program = Environment.ProgramPath
             if (program != undefined && program != "") {
                 var next = IO.Path.Combine(IO.Path.GetDirectoryName(program), Tools.Exe("forge"))
                 if (IO.File.Exists(next)) { return next }

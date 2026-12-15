@@ -244,7 +244,7 @@ namespace UI {
 
         defined int RowHeight(Root root) { return this.TextHeight(root) + 8 }
 
-        defined int HeightOf(Root root, any item) {
+        defined int HeightOf(Root root, MenuItem item) {
             if (item.IsSeparator) { return 7 }
             return this.RowHeight(root)
         }
@@ -389,7 +389,7 @@ namespace UI {
         }
 
         undefined OpenSub(Root root, defined int index) {
-            any item = this.Entries[index]
+            MenuItem item = this.Entries[index]
             if (this.subIndex == index && this.Sub != undefined) { return }
             this.CloseSub(root)
             if (!item.HasSubmenu() || !item.Enabled) { return }
@@ -405,7 +405,7 @@ namespace UI {
 
         // Selects the row: a submenu opens, otherwise the action runs and everything closes.
         undefined Choose(Root root, defined int index) {
-            any item = this.Entries[index]
+            MenuItem item = this.Entries[index]
             if (!item.Selectable()) { return }
             if (item.HasSubmenu()) {
                 this.OpenSub(root, index)

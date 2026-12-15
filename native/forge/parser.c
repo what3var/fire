@@ -2151,6 +2151,7 @@ static FcStmt* ParseWithStmt(FcParser* p) {
     LA(p, p->withVarStack, tempName);
     Expect(p, TT_LBrace, "Expected '{' after the with expression");
     statements = L1(p, mkVarDecl(p, line, tempName, NULL, L(p), target, false));
+    ((FcVarDeclStmt*)statements->items[0])->isGenerated = true;
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         if (Match(p, TT_Semicolon)) continue;
         if (Check(p, TT_Catch)) { LA(p, statements, ParseImplicitCatchTail(p)); break; }
@@ -2246,6 +2247,7 @@ static FcStmt* ParseSwitchStmt(FcParser* p) {
         chain = (FcStmt*)FC_NEW(C_, FcIfStmt, .h = {SK_IfStmt, p->sourceIndex, line}, .condition = (FcExpr*)caseConditions->items[i],
             .then = (FcStmt*)mkBlock(p, line, (FcList*)caseBodies->items[i]), .otherwise = chain);
     subjectDecl = (FcVarDeclStmt*)mkVarDecl(p, line, tempName, NULL, L(p), subject, false);
+    subjectDecl->isGenerated = true;
     if (!defaultBody) subjectDecl->switchValues = equalValues;
     outerStatements = L1(p, subjectDecl);
     if (chain) LA(p, outerStatements, chain);

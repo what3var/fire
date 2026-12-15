@@ -112,7 +112,7 @@ namespace SparkMarkdown {
             this.Canvas = new SparkMarkdown.CanvasPart(this, doc.Text())
             this.view.Add(this.Canvas.Surface)
             string chosen = "split"
-            if (host != undefined) { chosen = host.Settings("spark.markdown").Text("markdown.mode", "split") }
+            if (host is of Spark.IEditorHost) { chosen = host.Settings("spark.markdown").Text("markdown.mode", "split") }
             var m = SparkMarkdown.MarkdownEditor.Modes().IndexOf(chosen)
             if (m < 0) { m = 1 }
             if (this.Canvas.IsCanvas()) { m = 3 }

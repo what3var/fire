@@ -184,7 +184,7 @@ namespace SparkApp {
 
         ServedDocument Find(Spark.IDocument doc) {
             foreach (d in this.docs) {
-                if (d.Doc == doc) { return d }
+                if ((d.Doc == doc) == true) { return d }
             }
             return undefined
         }
@@ -259,7 +259,7 @@ namespace SparkApp {
 
         public undefined Closed(Spark.IDocument doc) {
             for (var i = 0; i < this.docs.Count; i = i + 1) {
-                if (this.docs[i].Doc == doc) {
+                if ((this.docs[i].Doc == doc) == true) {
                     var path = this.docs[i].Path
                     this.Serve.Close(path)
                     this.bench.Services.Check.Forget(path)

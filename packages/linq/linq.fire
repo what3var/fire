@@ -13,7 +13,7 @@ class LinqWhereEnumerator : IEnumerator {
         var p = this.pred
         while (this.inner.MoveNext()) {
             any item = this.inner.GetCurrent()
-            if (p(item)) { this.current = item; return true }
+            if (p(item) == true) { this.current = item; return true }
         }
         return false
     }
@@ -44,7 +44,7 @@ class LinqSelectManyEnumerator : IEnumerator {
         var f = this.fn
         while (true) {
             if (this.sub != undefined) {
-                if (this.sub.MoveNext()) { this.current = this.sub.GetCurrent(); return true }
+                if (this.sub.MoveNext() == true) { this.current = this.sub.GetCurrent(); return true }
                 this.sub = undefined
             }
             if (!this.inner.MoveNext()) { return false }
@@ -93,7 +93,7 @@ class LinqTakeWhileEnumerator : IEnumerator {
         var p = this.pred
         if (this.inner.MoveNext()) {
             any item = this.inner.GetCurrent()
-            if (p(item)) { this.current = item; return true }
+            if (p(item) == true) { this.current = item; return true }
         }
         this.done = true
         return false
@@ -111,7 +111,7 @@ class LinqSkipWhileEnumerator : IEnumerator {
         this.started = true
         var p = this.pred
         while (this.inner.MoveNext()) {
-            if (!p(this.inner.GetCurrent())) { return true }
+            if (p(this.inner.GetCurrent()) == false) { return true }
         }
         return false
     }

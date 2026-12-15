@@ -196,7 +196,7 @@ namespace SparkApp {
 
         // Asks serve: reply(plan) - the plan, which may be refused or have a conflict (the dialog shows it).
         public undefined Plan(string target, string scope, string root, RefactorDialog asking) {
-            if (this.Doc == undefined) { return }
+            if (!(this.Doc is of Spark.IDocument)) { return }
             this.bench.ProgressBegin("refactor", I18n.Text("spark", this.Kind == "move" ? "refactor.moving" : "refactor.renaming"))
             this.dialog = asking
             this.MarkupTextsToServe()

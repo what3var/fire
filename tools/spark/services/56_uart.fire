@@ -90,12 +90,12 @@ namespace Spark.Services {
         }
 
         undefined Send(string frame) {
-            if (this.Link != undefined) { this.Link.Write(frame + "\n") }
+            this.Link?.Write(frame + "\n")
         }
 
         /// A line for the program's standard input (the agent passes what is not a frame on to the program).
         public bool WriteLine(string line) {
-            if (this.Link == undefined) { return false }
+            if (!(this.Link is of ISerialLink)) { return false }
             while (line.StartsWith(DebugFraming.RS())) { line = line.Substring(1) }
             return this.Link.Write(line + "\n")
         }
@@ -151,7 +151,7 @@ namespace Spark.Services {
         /// Ends the session (terminate restarts the board) and closes the line.
         public undefined Close() {
             this.Client.Close()
-            if (this.Link != undefined) { this.Link.Close() }
+            this.Link?.Close()
             if (this.state != "failed") { this.state = "ended" }
         }
 
@@ -281,7 +281,7 @@ namespace Spark.Services {
                 return
             }
             // (the flash ends with a hard reset of the board: the program starts and waits 3 s for the debugger - the line opens right away)
-            var link = this.Link == undefined ? new SerialLink(this.Port) : this.Link
+            var link = !(this.Link is of ISerialLink) ? new SerialLink(this.Port) : this.Link
             if (!this.Uart.Begin(link)) {
                 this.Fail(this.Uart.Failure)
                 return

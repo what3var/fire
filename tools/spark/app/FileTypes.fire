@@ -204,7 +204,7 @@ namespace SparkApp {
         // $XDG_DATA_HOME, else ~/.local/share
         public static string DataHome() {
             if (FileTypes.DataHomeOverride != "") { return FileTypes.DataHomeOverride }
-            any xdg = Environment.Get("XDG_DATA_HOME")
+            string xdg = Environment.Get("XDG_DATA_HOME")
             if (xdg != undefined && xdg != "") { return xdg }
             return IO.Path.Combine(IO.Path.Combine(IO.Directory.GetHomeDirectory(), ".local"), "share")
         }

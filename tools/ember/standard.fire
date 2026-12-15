@@ -73,7 +73,7 @@ class Standard {
         } catch (ProcessException e) { throw new PackageException("forge could not be started.") }
         var lines = Standard.Lines(r.Output)
         var built = new List<string>()
-        if (IO.Directory.Exists(output)) { foreach (f in IO.Directory.GetFiles(output)) { if (f.EndsWith(Fpk.Extension)) { built.Add(f) } } }
+        if (IO.Directory.Exists(output)) { foreach (f in IO.Directory.GetFiles(output)) { if ((f!string).EndsWith(Fpk.Extension)) { built.Add(f) } } }
         if (r.ExitCode != 0 || built.Count != 1) {
             var last = new List<string>()
             for (int i = Math.Max(0, lines.Count - 20); i < lines.Count; i++) { last.Add(lines[i]) }

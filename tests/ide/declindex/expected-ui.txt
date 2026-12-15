@@ -1809,7 +1809,7 @@ class UI.MenuPopup : UI.Element  [60_menus.fire]
   method public override StyleKey() : string
   method public override PopupRadius(UI.Root root) : defined int
   method private RowHeight(UI.Root root) : defined int
-  method private HeightOf(UI.Root root, any item) : defined int
+  method private HeightOf(UI.Root root, UI.MenuItem item) : defined int
   method public Gutter() : defined int
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
   method private RowAt(UI.Root root, defined int py) : defined int
@@ -2107,7 +2107,7 @@ class UI.Geometry  [65_shapes.fire]
   method public Height() : defined int
   method public static Parse(string data) : UI.Geometry
   method private static ArgCount(defined int command) : defined int
-  method private Apply(defined int command, any args) : undefined
+  method private Apply(defined int command, List<int> args) : undefined
   method private ArcTo(defined int radiusX, defined int radiusY, bool large, bool sweep, defined int x, defined int y) : undefined
 @Markup "-"
 class UI.Shape : UI.Element  [65_shapes.fire]

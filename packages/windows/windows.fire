@@ -130,7 +130,7 @@ class Window {
         } finally {
             Window.running = outer
             __GRPHWinPresent(this.Id)
-            if (!open) { this.IsClosed = true }
+            if (open == false) { this.IsClosed = true }
         }
         return !this.IsClosed
     }
@@ -142,7 +142,7 @@ class Window {
         if (!this.placed) { this.Place() }
         any open = __GRPHWinPump(this.Id)
         __GRPHWinPresent(this.Id)
-        if (!open) { this.IsClosed = true }
+        if (open == false) { this.IsClosed = true }
         return !this.IsClosed
     }
 
@@ -153,7 +153,7 @@ class Window {
     public bool Tick() {
         if (!this.placed) { this.Place() }
         any open = __GRPHWinTick(this.Id)
-        if (!open) { this.IsClosed = true }
+        if (open == false) { this.IsClosed = true }
         return open
     }
 
@@ -900,7 +900,7 @@ class WindowManager {
             var i = 0
             while (i < this.windows.Count) {
                 any window = this.windows[i]
-                if (!window.Cycle()) {
+                if (window.Cycle() == false) {
                     this.Detach(window!Window)
                     continue
                 }
@@ -954,8 +954,8 @@ class WindowManager {
                 var i = 0
                 while (i < this.windows.Count) {
                     any window = this.windows[i]
-                    any open = window.IsBlocked ? window.Idle() : window.Cycle()
-                    if (!open) {
+                    any open = window.IsBlocked == true ? window.Idle() : window.Cycle()
+                    if (open == false) {
                         this.Detach(window!Window)
                         continue
                     }

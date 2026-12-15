@@ -989,7 +989,7 @@ namespace Assistant {
             // Tools > Assistant in a spark: another character or model (spark wrote them into assistant.json as well)
             if (ev == "settings") {
                 any c = data.Get("character")
-                if (c != undefined && c != "" && c != this.Character.Id) { this.WantedCharacter = "" + c }
+                if (c is of string s && s != "" && s != this.Character.Id) { this.WantedCharacter = s }
                 any m = data.Get("model")
                 // (when: "answer" - after the answer that runs, at once when idle -, "session" - with the next session; without it: "answer")
                 any applyAt = data.Get("apply")

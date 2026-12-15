@@ -7,7 +7,7 @@ namespace Circuits {
 
         public bool IsOn {
             get {
-                any s = this.StateOf(0)
+                float s = this.StateOf(0)
                 return s != undefined && s != 0.0
             }
         }

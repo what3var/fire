@@ -158,11 +158,11 @@ namespace UI {
 
         // A feature of the visible nodes (count, texts, expanded state): if it changes - for example by `node.expanded = true` - it is repainted.
         defined int Signature() {
-            var list = new List()
+            var list = new List<TreeNode>()
             for (var i = 0; i < this.Nodes.Count; i = i + 1) { this.Collect_(list, this.Nodes[i]) }
             var sig = list.Count
             for (var i = 0; i < list.Count; i = i + 1) {
-                any n = list[i]
+                TreeNode n = list[i]
                 sig = (sig * 31 + n.Text.Length * 7 + n.Depth()) % 1000000007
                 if (n.Expanded) { sig = (sig * 31 + 1) % 1000000007 }
                 if (n.Color != undefined) { sig = (sig * 31 + 2) % 1000000007 }
@@ -570,7 +570,7 @@ namespace UI {
             }
             var index = this.RowAt(root, px, py)
             if (index < 0) { return }
-            any node = this.VisibleNodes[index]
+            TreeNode node = this.VisibleNodes[index]
             any boxX = this.Ax + 3 + node.Depth() * this.Indent
             if (node.HasChildren() && px >= boxX && px < boxX + 12) {
                 node.Expanded = !node.Expanded

@@ -516,6 +516,15 @@ nennen); (4) eine Bedingung, die ein `bool` ist, der undefined sein kann (`NUL_M
   `TC001`; ember 4 `TC001` + 2 `TC043`; Beispiele (24) und Projektvorlagen (Terminal, Library): dieselben Meldungen wie vorher. Kein Code
   musste geaendert werden. Tests: types 3085 (lax)/3086 (strict) Bedingungen und `!`, 3087 (lax)/3088 (strict) `!=` mit `any`; 3081/3082
   erwarten jetzt `TC002`; native 0070 geht fuer das Werfen zur Laufzeit ueber `any`.
+- F. Besitzer zum Fallout von E.: "Mach das bitte" / "Alles klar, ich bitte drum" - (1) ein `switch` ueber `any` (oder `undefined`) meldete
+  `TC020`/`TC019` fuer die Hilfsvariable des Compilers (`__switchN__`, ebenso `__withN__` eines `with`): der Parser markiert sie
+  (FcVarDeclStmt.isGenerated), die Typpruefung meldet ihren Typ nicht (types 3089). (2) Die 191 Stellen in unserem Code sind im Code behoben,
+  mit demselben Ergebnis zur Laufzeit: ein Wert, der sicher einer Art ist, bekommt seinen Typ oder einen Cast (`x!string` - undefined bleibt
+  undefined); ein bool in einem `any` (Lambda, Native, Einstellung, JSON) `x == true` bzw. fuer `!x` `x == false`; `v != 0`/`v != ""` eines
+  Werts unbekannter Art `v is of string s && s != ""` bzw. `is of int`/`is of float` und undefined fuer eine andere Art wie vorher; ein
+  Interface gegen `undefined` (der Checker typisiert es `any`, weil eine Klasse `operator==` erklaeren koennte) `x?.M()`, wo der Rumpf dieser
+  eine Aufruf war, sonst `x is of I`; ein Objekt gegen ein `any` mit dem Objekt links (dann eine einfache Identitaet). Danach melden Pakete,
+  spark (Loesung und Erweiterungen) und ember keines der beiden mehr und keine neue Meldung (einige `TC001`-`TC003` an denselben Stellen fallen weg).
 
 ### D4. Ein Enum als Typargument ist zur Laufzeit bekannt
 

@@ -414,7 +414,7 @@ namespace Mcp {
         construct(Mcp.ITransport transport) { this.transport = take transport }
 
         destruct() { this.Close() }
-        public undefined Close() { if (this.transport != undefined) { this.transport.Close() } }
+        public undefined Close() { this.transport?.Close() }
 
         // Starts the session: who the client is; the server says who it is and what it can.
         public undefined Initialize(string clientName, string clientVersion = "1.0") {
@@ -1010,7 +1010,7 @@ namespace Mcp {
         }
 
         static string Param(any p, string name) {
-            if (p == undefined || !p.Has(name)) { throw new Mcp.McpException("The parameter '" + name + "' is missing.", -32602) }
+            if (p == undefined || p.Has(name) == false) { throw new Mcp.McpException("The parameter '" + name + "' is missing.", -32602) }
             return p.Get(name)
         }
 

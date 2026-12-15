@@ -658,7 +658,7 @@ namespace Zip {
 
         // Adds an empty folder entry ("name/").
         public Zip.Entry AddDirectory(string name, DateTime time = undefined) {
-            any n = name.Replace("\\", "/")
+            string n = name.Replace("\\", "/")
             if (!n.EndsWith("/")) { n = n + "/" }
             return this.Add(n, new byte[0], 0, time)
         }
@@ -823,7 +823,7 @@ namespace Zip {
 
         // The path below `root` with "/" between the parts.
         static string Relative(string root, string path) {
-            any r = path.Substring(root.Length)
+            string r = path.Substring(root.Length)
             r = r.Replace("\\", "/")
             while (r.StartsWith("/")) { r = r.Substring(1) }
             return r

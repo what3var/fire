@@ -288,7 +288,7 @@ namespace SparkData {
                 var sel = this.tools.Find("data.mode")
                 sel.Selected = 1
                 this.tools.Changed()
-                if (this.Host != undefined) { this.Host.Status(this.Broken) }
+                this.Host?.Status(this.Broken)
                 return
             }
             if (m == 1) {
@@ -646,7 +646,7 @@ namespace SparkData {
         undefined DatabaseDone(string output, string error) {
             this.DbOutput = error != "" ? error : output
             this.DbResult = error != "" ? "error" : "ok"
-            if (this.Host == undefined) { return }
+            if (!(this.Host is of Spark.IEditorHost)) { return }
             this.Host.Status(error != "" ? I18n.Format("spark.datamodel", "db.failed", "reason", error.Split("\n")[0]) : output.Trim().Split("\n")[0])
             if (output.Trim() != "" || error != "") { this.Host.Output((error != "" ? error : output).Trim()) }
         }
@@ -1150,7 +1150,7 @@ namespace SparkData {
                     var name = value.Trim()
                     if (!this.Model.Rename(box, name)) {
                         this.UndoStack.RemoveAt(this.UndoStack.Count - 1)
-                        if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.datamodel", "rename.taken", "name", name)) }
+                        this.Host?.Status(I18n.Format("spark.datamodel", "rename.taken", "name", name))
                         this.UpdateProperties()
                         return
                     }
@@ -1349,7 +1349,7 @@ namespace SparkData {
             var box = SparkData.DataModelEditor.BoxOf(this.Selected)
             if (box == "") { return }
             if (this.Diagram <= 0) {
-                if (this.Host != undefined) { this.Host.Status(SparkData.DataModelEditor.T("hide.main")) }
+                this.Host?.Status(SparkData.DataModelEditor.T("hide.main"))
                 return
             }
             if (!this.Model.Diagrams[this.Diagram].Has(box)) { return }
@@ -1362,7 +1362,7 @@ namespace SparkData {
         // Deletes the diagram shown (not the main one); its boxes stay in the model. The main diagram is shown then.
         public undefined DeleteDiagram() {
             if (this.Diagram <= 0) {
-                if (this.Host != undefined) { this.Host.Status(SparkData.DataModelEditor.T("diagram.mainStays")) }
+                this.Host?.Status(SparkData.DataModelEditor.T("diagram.mainStays"))
                 return
             }
             this.Before()
@@ -1376,7 +1376,7 @@ namespace SparkData {
             this.Before()
             if (!this.Model.RenameDiagram(this.Diagram, name)) {
                 this.UndoStack.RemoveAt(this.UndoStack.Count - 1)
-                if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.datamodel", "diagram.taken", "name", name.Trim())) }
+                this.Host?.Status(I18n.Format("spark.datamodel", "diagram.taken", "name", name.Trim()))
                 this.UpdateProperties()
                 return false
             }
@@ -1388,7 +1388,7 @@ namespace SparkData {
 
         public override undefined Activate() {
             this.active = true
-            if (this.Host != undefined) {
+            if (this.Host is of Spark.IEditorHost) {
                 if (this.Shown == undefined) { this.UpdateProperties() }
                 else { this.Host.ShowProperties(this.Shown) }
             }
@@ -1396,7 +1396,7 @@ namespace SparkData {
 
         public override undefined Deactivate() {
             this.active = false
-            if (this.Host != undefined) { this.Host.ShowProperties(undefined) }
+            this.Host?.ShowProperties(undefined)
         }
 
         public override bool Save(Spark.IDocument doc) {

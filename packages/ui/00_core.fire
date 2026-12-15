@@ -393,11 +393,11 @@ namespace UI {
     class NotConverter : Converter {
         public override bool Convert(any value) {
             if (value == undefined) { return undefined }
-            return !value
+            return !(value!bool)
         }
         public override bool ConvertBack(any value) {
             if (value == undefined) { return undefined }
-            return !value
+            return !(value!bool)
         }
     }
 

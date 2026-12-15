@@ -140,7 +140,7 @@ namespace Spark.Services {
             try {
                 DeviceManager.Refresh()
                 foreach (d in DeviceManager.Devices()) {
-                    var id = d.Identifier()
+                    var id = d.Identifier()!string
                     if (id.StartsWith("serial:")) { names.Add(id.Substring(7)) }
                 }
             } catch (Exception e) { }

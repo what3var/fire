@@ -242,7 +242,7 @@ namespace UI {
             return 1
         }
 
-        undefined Apply(defined int command, any args) {
+        undefined Apply(defined int command, List<int> args) {
             var relative = command >= 97
             var c = command
             if (relative) { c = c - 32 }

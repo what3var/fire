@@ -324,7 +324,7 @@ namespace SparkApp {
             var originNames = new List<string>()
             originNames.Add(I18n.Text("spark", "split.original.empty"))
             originNames.Add(I18n.Text("spark", "split.original.delete"))
-            this.Origin = SparkDialog.Choice(originNames, bench.Settings.Get("spark", "splitDelete", false) ? 1 : 0)
+            this.Origin = SparkDialog.Choice(originNames, bench.Settings.Get("spark", "splitDelete", false) == true ? 1 : 0)
             this.AddElement(this.Origin)
             this.Summary = this.AddLabel("")
             this.BusyBar = new UI.ProgressBar(0.0, 0, 0, -1, 4)

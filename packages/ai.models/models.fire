@@ -123,7 +123,7 @@ namespace AI {
 
         // The folder of the user's application data (as .NET's ApplicationData: spark's settings are there as well).
         public static string DataFolder() {
-            any v = undefined
+            string v = undefined
             if (Environment.Platform == "windows") {
                 v = Environment.Get("APPDATA")
                 if (v != undefined && v != "") { return v }
