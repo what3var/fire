@@ -449,7 +449,7 @@ namespace UI {
         public defined int ReplaceAll(string find, string replacement, bool selectionOnly = false) {
             if (this.ReadOnly || find == "") { return 0 }
             var s = this.Schematic
-            var list = new List()
+            var list = new List<Circuits.Element>()
             foreach (e in s.Elements()) {
                 if (selectionOnly && this.selection.IndexOf(e) < 0) { continue }
                 if (UI.CircuitView.Matches(e, find.ToLower()) && (e.Name.Contains(find) || UI.CircuitView.ValueContains(e, find))) { list.Add(e) }
@@ -548,7 +548,7 @@ namespace UI {
                 this.Remember()
                 this.circuit.Speed = sp
             } else if (key == "timeStep") {
-                any text = v
+                string text = v
                 if (text.EndsWith("s")) { text = text.Substring(0, text.Length - 1) }
                 var dt = Circuits.Symbols.Number(text)
                 if (dt == undefined || dt <= 0.0 || dt > 1.0) { return false }
@@ -1283,7 +1283,7 @@ namespace UI {
 
         /// <summary>The color of "#RRGGBB" (or "RRGGBB", "0xRRGGBB"); gray if it is none.</summary>
         public static any HexColor(string text) {
-            any t = text.Trim()
+            string t = text.Trim()
             if (t.StartsWith("#")) { t = t.Substring(1) }
             else if (t.StartsWith("0x") || t.StartsWith("0X")) { t = t.Substring(2) }
             if (t.Length != 6) { return UI.Color.Rgb(160, 160, 160) }
@@ -3001,7 +3001,7 @@ namespace UI {
             var idx = 0
             foreach (e in els) {
                 result.Add(0.0)
-                any t = e.Type
+                string t = (e!Circuits.Element).Type
                 if (t == "Wire" || t == "Label" || t == "LogicOutput" || t == "Probe" || t == "Text" || t == "Scope") {
                     idx = idx + 1
                     continue

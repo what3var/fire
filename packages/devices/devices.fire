@@ -344,7 +344,7 @@ class DeviceManager {
     static undefined RemoveDriver(Driver driver) {
         var all = DeviceManager.Drivers()
         for (int i = 0; i < all.Count; i++) {
-            if (all[i] == driver) {
+            if (driver == all[i]) {
                 all.RemoveAt(i)
                 DeviceManager.Host.DevicesChanged(DeviceManager.Devices())
                 return

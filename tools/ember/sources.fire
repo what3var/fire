@@ -253,7 +253,7 @@ class Sources {
     /// <summary>The .fpk files of a folder, by name (not case sensitive).</summary>
     public static List<string> FpkFiles(string folder) {
         var files = new List<string>()
-        foreach (f in IO.Directory.GetFiles(folder)) { if (f.EndsWith(Fpk.Extension)) { files.Add(f) } }
+        foreach (f in IO.Directory.GetFiles(folder)) { if ((f!string).EndsWith(Fpk.Extension)) { files.Add(f) } }
         files.Sort((string a, string b) => Ci.Compare(a, b))
         return files
     }
@@ -473,7 +473,7 @@ class Downloads {
             IO.File.Copy(source, target, true)
         }
         int actual = IO.File.Size(target)
-        if (version.Size != undefined && actual != version.Size) { throw new PackageException("'" + url + "' has " + actual + " bytes, the index says " + version.Size + " - the file is not the one that was published.") }
+        if (version.Size != undefined && actual != version.Size!int) { throw new PackageException("'" + url + "' has " + actual + " bytes, the index says " + version.Size + " - the file is not the one that was published.") }
         if (!Ci.IsBlank(version.Sha256) && !Ci.Eq(Downloads.Sha256Of(target), version.Sha256.Trim())) { throw new PackageException("The checksum of '" + url + "' does not match the index - the file is not the one that was published.") }
         return target
     }

@@ -1744,7 +1744,7 @@ namespace Data {
                 string s = v
                 return s.ToFloat() != 0.0
             }
-            if (v is of int || v is of float) { return v != 0 }
+            if (v is of int || v is of float) { return v!float != 0.0 }
             return true
         }
         static any Bool(bool b) {

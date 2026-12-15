@@ -324,7 +324,7 @@ namespace UI.Docking {
             var list = new List()
             var all = this.Documents()
             for (var i = 0; i < all.Count; i = i + 1) {
-                if (all[i].IsDirty) { list.Add(all[i]) }
+                if (all[i].IsDirty == true) { list.Add(all[i]) }
             }
             return list
         }

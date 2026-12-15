@@ -78,7 +78,7 @@ namespace SparkProfile {
         public undefined Show() {
             this.Places.Clear()
             var top = 25
-            if (this.Host != undefined) { top = this.Host.Settings("spark.profile").Int("profile.top", 25) }
+            if (this.Host is of Spark.IEditorHost) { top = this.Host.Settings("spark.profile").Int("profile.top", 25) }
             this.ReportText = this.Report(this.Document.Text(), top)
             this.Valid = this.ReportText != ""
             if (!this.Valid) { this.ReportText = "# " + SparkProfile.ProfileView.T("title") + "\n\n" + SparkProfile.ProfileView.T("none") + "\n" }

@@ -783,7 +783,7 @@ namespace UI {
                 if (this.shown != undefined && this.shown != this.Source) { delete this.shown }
                 any made = c.ConvertFor(root, this.Source)
                 if (made == undefined) { made = this.Source }
-                if (made != this.Source) { made.TakeTo(this) }
+                if (this.Source != made) { made.TakeTo(this) }
                 this.shown = made!Framebuffer
                 this.shownFrom = this.Source
                 this.shownDark = root.Dark

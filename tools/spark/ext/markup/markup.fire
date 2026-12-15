@@ -1030,7 +1030,7 @@ namespace SparkMarkup {
             this.Panel.Add(this.DesignSide)
             if (doc.Path != "") { this.folder = IO.Path.GetDirectoryName(doc.Path) }
             string chosen = "split"
-            if (host != undefined) {
+            if (host is of Spark.IEditorHost) {
                 chosen = host.Settings("spark.markup").Text("markup.mode", "split")
                 this.Fit = host.Settings("spark.markup").Bool("markup.fit", true)
                 this.ShowDots = host.Settings("spark.markup").Bool("markup.dots", true)
@@ -1145,7 +1145,7 @@ namespace SparkMarkup {
         // Asks serve for the model of the text (and the script of the design view while it is shown).
         public undefined Refresh() {
             this.Due = 0
-            if (this.Host == undefined) { return }
+            if (!(this.Host is of Spark.IEditorHost)) { return }
             var forge = this.Host.Forge
             if (forge == undefined || !forge.Available) {
                 this.Note(SparkMarkup.MarkupEditor.T("design.noForge"))
@@ -1200,7 +1200,7 @@ namespace SparkMarkup {
 
         public defined int LimitSeconds() {
             defined int s = SparkMarkup.MarkupEditor.DefaultSeconds()
-            if (this.Host != undefined) { s = this.Host.Settings("spark.markup").Int("markup.designSeconds", s) }
+            if (this.Host is of Spark.IEditorHost) { s = this.Host.Settings("spark.markup").Int("markup.designSeconds", s) }
             return UI.M.Max(1, s)
         }
 
@@ -1218,7 +1218,7 @@ namespace SparkMarkup {
         // The picture takes the size of the pane (true) or the markup's Width and Height; remembered for the next editor.
         public undefined SetFit(bool value) {
             this.Fit = value
-            if (this.Host != undefined) { this.Host.Settings("spark.markup").Set("markup.fit", value) }
+            this.Host?.Settings("spark.markup").Set("markup.fit", value)
             this.tools.SetChecked("markup.fit", value)
             if (this.Mode != 0) { this.Refresh() }
         }
@@ -1226,7 +1226,7 @@ namespace SparkMarkup {
         // The dot grid in the absolute containers of the design view on or off; remembered for the next editor.
         public undefined SetDots(bool value) {
             this.ShowDots = value
-            if (this.Host != undefined) { this.Host.Settings("spark.markup").Set("markup.dots", value) }
+            this.Host?.Settings("spark.markup").Set("markup.dots", value)
             this.tools.SetChecked("markup.dots", value)
             this.UpdateDots()
         }
@@ -1236,7 +1236,7 @@ namespace SparkMarkup {
         public undefined UpdateDots() {
             var dots = new List<int>()
             defined int grid = 8
-            if (this.Host != undefined) { grid = this.Host.Settings("spark.markup").Int("markup.grid", grid) }
+            if (this.Host is of Spark.IEditorHost) { grid = this.Host.Settings("spark.markup").Int("markup.grid", grid) }
             if (!this.ShowDots || grid <= 1 || this.Model == undefined) {
                 this.Design.SetDots(dots, 0)
                 return
@@ -2061,7 +2061,7 @@ namespace SparkMarkup {
         // The grid of the absolute containers in pixels (the setting markup.grid, 8; 0: none) - none while Alt is held.
         public defined int GridSize() {
             defined int g = 8
-            if (this.Host != undefined) { g = this.Host.Settings("spark.markup").Int("markup.grid", g) }
+            if (this.Host is of Spark.IEditorHost) { g = this.Host.Settings("spark.markup").Int("markup.grid", g) }
             var root = this.Design.Host
             if (root != undefined && UI.Keyboard.Alt(root.Modifiers)) { return 0 }
             return UI.M.Max(0, g)
@@ -2255,7 +2255,7 @@ namespace SparkMarkup {
             this.Design.Placing = tag != ""
             if (tag == "") { this.Design.ClearDrop() }
             if (this.Toolbox != undefined && this.Toolbox.Editor == this) { this.Toolbox.Sync(tag) }
-            if (this.Host != undefined) { this.Host.Status(tag == "" ? "" : I18n.Format("spark.markup", "design.place", "tag", tag)) }
+            this.Host?.Status(tag == "" ? "" : I18n.Format("spark.markup", "design.place", "tag", tag))
         }
 
         // A press in the design view: with an armed element it is placed where the button is let go; on a handle of the selected element (in an absolute
@@ -2996,7 +2996,7 @@ namespace SparkMarkup {
 
         // The Properties panel to the front (its rows show the selected element).
         public undefined FocusProperties() {
-            if (this.Host == undefined) { return }
+            if (!(this.Host is of Spark.IEditorHost)) { return }
             if (this.Shown != undefined) { this.Host.ShowProperties(this.Shown) }
             this.Host.ShowPanel("properties")
         }
@@ -3100,7 +3100,7 @@ namespace SparkMarkup {
             this.active = false
             if (this.Armed != "") { this.Arm("") }
             if (this.Toolbox != undefined) { this.Toolbox.Detach(this) }
-            if (this.Host != undefined) { this.Host.ShowProperties(undefined) }
+            this.Host?.ShowProperties(undefined)
         }
 
         public override bool Save(Spark.IDocument doc) {

@@ -646,7 +646,7 @@ namespace UI.Docking {
         public static bool SpringOf(any item) { return Reflect.Has(item, "Spring") && item.Spring }
 
         static undefined Flag(any item, bool inOverflow) {
-            if (Reflect.Has(item, "InOverflow") && item.InOverflow != inOverflow) { item.InOverflow = inOverflow }
+            if (Reflect.Has(item, "InOverflow") && item.InOverflow!bool != inOverflow) { item.InOverflow = inOverflow }
         }
 
         // An item has done its work (a click): the overflow menu of its strip closes.
@@ -731,7 +731,7 @@ namespace UI.Docking {
             var fixedLength = 0
             for (var i = 0; i < this.Children.Count; i = i + 1) {
                 any c = this.Children[i]
-                if (!c.Visible) { continue }
+                if (c.Visible == false) { continue }
                 var mode = UI.Docking.ToolStrip.ModeOf(c)
                 if (mode == UI.Docking.Overflow.Always) {
                     always = true
@@ -747,7 +747,7 @@ namespace UI.Docking {
             var full = false
             for (var i = 0; i < this.Children.Count; i = i + 1) {
                 any c = this.Children[i]
-                if (!c.Visible) { continue }
+                if (c.Visible == false) { continue }
                 var mode = UI.Docking.ToolStrip.ModeOf(c)
                 var keep = true
                 if (mode == UI.Docking.Overflow.Always) { keep = !this.CanOverflowNow() }

@@ -466,7 +466,7 @@ namespace UI {
                     var bx = x + (column.Width - 12) / 2
                     var by = y + (rh - 12) / 2
                     root.Box(bx, by, 12, 12, theme.InputBack, theme.Border, UI.M.Min(theme.Radius, 3))
-                    if (value) { root.Box(bx + 3, by + 3, 6, 6, theme.Accent, undefined, 1) }
+                    if (value == true) { root.Box(bx + 3, by + 3, 6, 6, theme.Accent, undefined, 1) }
                 } else {
                     root.PushClip(x, y, UI.M.Max(0, column.Width - 4), rh)
                     UI.Geometry symbol = undefined

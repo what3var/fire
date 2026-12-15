@@ -44,7 +44,7 @@ class X86 {
         if (code.length == 0) { throw new ArgumentException("The routine has no bytes.") }
         var at = __X86LinearOf(code, 0)
         var out = __X86Run(at, r.Eax, r.Ebx, r.Ecx, r.Edx, r.Esi, r.Edi)
-        if (!out[0]) { throw new X86Exception("The switch into the protected mode failed (A20 could not be turned on, or no memory for the switch).") }
+        if (out[0] == false) { throw new X86Exception("The switch into the protected mode failed (A20 could not be turned on, or no memory for the switch).") }
         r.Eax = out[1]
         r.Ebx = out[2]
         r.Ecx = out[3]
@@ -64,7 +64,7 @@ class X86 {
         if (!__X86CanLong()) { throw new X86Exception("This processor has no long mode (64 bit).") }
         if (code.length == 0) { throw new ArgumentException("The routine has no bytes.") }
         var out = __X86RunLong(__X86LinearOf(code, 0), r.Eax, r.Ebx, r.Ecx, r.Edx, r.Esi, r.Edi)
-        if (!out[0]) { throw new X86Exception("The switch into the long mode failed (A20 could not be turned on, or no memory for the switch).") }
+        if (out[0] == false) { throw new X86Exception("The switch into the long mode failed (A20 could not be turned on, or no memory for the switch).") }
         r.Eax = out[1]
         r.Ebx = out[2]
         r.Ecx = out[3]

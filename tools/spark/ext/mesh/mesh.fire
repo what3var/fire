@@ -472,7 +472,7 @@ namespace SparkMesh {
         // ---- the Properties panel: the model, the faces chosen, the part and its key ----
 
         public override undefined ShowPropertiesNow() {
-            if (this.Host == undefined) { return }
+            if (!(this.Host is of Spark.IEditorHost)) { return }
             var set = new Spark.PropertySet(SparkMesh.MeshEditor.T("props.title"))
             if (this.Broken != "") { set.Error = this.Broken }
             var cm = SparkMesh.MeshEditor.T("props.model")

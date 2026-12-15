@@ -934,13 +934,13 @@ namespace SparkApp {
                     var view = this.NewPage(title, x.Name)
                     var p = this.Pages[this.Pages.Count - 1]
                     Spark.ISettingsPage page = this.Bench.SettingsPageOf(x.Name, info.Id)
-                    if (page == undefined) {
+                    if (!(page is of Spark.ISettingsPage)) {
                         // (the page of an extension that is not loaded yet: loaded now - a plugin whose build is current; one that has to be built first
                         // says so and comes the next time)
                         var ext = this.Bench.Loader.Named(x.Name)
                         if (ext != undefined && this.Bench.Loader.Ensure(ext)) { page = this.Bench.SettingsPageOf(x.Name, info.Id) }
                     }
-                    if (page == undefined) {
+                    if (!(page is of Spark.ISettingsPage)) {
                         view.Add(SettingsDialog.MakeCaption(I18n.Format("spark", "settings.notLoaded", "name", x.Name)))
                         continue
                     }
@@ -997,7 +997,7 @@ namespace SparkApp {
             }
             for (var i = 0; i < this.Pages.Count; i = i + 1) {
                 var p = this.Pages[i]
-                if (p.Page == undefined) { continue }
+                if (!(p.Page is of Spark.ISettingsPage)) { continue }
                 var ok = false
                 try { ok = p.Page.Apply(new ExtensionSettings(this.Bench.Settings, p.Extension)) } catch (Exception e) {
                     this.Bench.Failed(p.Extension, p.Title, e.Message)
@@ -1045,7 +1045,7 @@ namespace SparkApp {
             // the MCP server: started or stopped as the box says, started anew when its port changed
             if (this.McpAtStart != undefined) {
                 any port = this.McpPortValue()
-                var portChanged = port != undefined && port!int != b.Settings.Get("spark", "mcpPort", 0)
+                var portChanged = port != undefined && port!int != b.Settings.Get("spark", "mcpPort", 0)!float
                 if (port != undefined) { b.Settings.Set("spark", "mcpPort", port!int) }
                 b.Settings.Set("spark", "mcpServer", this.McpAtStart.IsChecked)
                 b.menuMcp.IsChecked = this.McpAtStart.IsChecked
@@ -1053,7 +1053,7 @@ namespace SparkApp {
             }
             // the assistant: switched on or off as the box says (with it the MCP server)
             if (this.AssistantBox != undefined && this.AssistantBox.IsChecked != b.Assistant.IsOn) { b.Assistant.SetOn(this.AssistantBox.IsChecked) }
-            if (c != b.Settings.Get("spark", "culture", "")) { b.SetCulture(c) }
+            if (c != b.Settings.Get("spark", "culture", "")!string) { b.SetCulture(c) }
             b.ApplyEditorSettings()
         }
     }
@@ -1558,7 +1558,7 @@ namespace SparkApp {
                     }
                 }
                 if (t != b.ThemeChoice) { b.SetTheme(t) }
-                if (c != b.Settings.Get("spark", "culture", "")) { b.SetCulture(c) }
+                if (c != b.Settings.Get("spark", "culture", "")!string) { b.SetCulture(c) }
             }
         }
 

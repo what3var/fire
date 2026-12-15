@@ -1232,7 +1232,7 @@ namespace UI {
                 var popup = this.Popups[i]
                 if (popup is of UI.MenuPopup) {
                     any menu = popup
-                    if (menu.TipOfRow(menu.Hot) != "") {
+                    if (menu.TipOfRow(menu.Hot)!string != "") {
                         this.TipElement = popup
                         this.tipRow = menu.Hot
                         this.tipSince = this.ClickTime()
@@ -1549,7 +1549,7 @@ namespace UI {
             var bestScore = -1
             for (var k = 0; k < list.Count; k = k + 1) {
                 any c = list[k]
-                if (c == current) { continue }
+                if (current == c) { continue }
                 any dx = c.Ax + c.ActualWidth / 2 - cx
                 any dy = c.Ay + c.ActualHeight / 2 - cy
                 var gap = 0

@@ -388,7 +388,7 @@ namespace SparkApp {
                 string v = n.Value
                 var i = this.expanded.IndexOf(v)
                 if (n.Expanded && i < 0) { this.expanded.Add(v) }
-                if (!n.Expanded && i >= 0) { this.expanded.RemoveAt(i) }
+                if (n.Expanded == false && i >= 0) { this.expanded.RemoveAt(i) }
                 this.Remember(n.Children)
             }
         }

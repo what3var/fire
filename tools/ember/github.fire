@@ -316,7 +316,7 @@ class GitHubSource {
                 string sha = check[0]
                 string verified = check[1]
                 string target = IO.Path.Combine(directory, IO.Path.GetFileName(name))
-                any size = undefined
+                int size = undefined
                 var sz = chosen.Get("size")
                 if (sz != undefined && sz.IsWholeNumber()) { size = sz.Text.ToInt() }
                 if (size != undefined && size > Downloads.MaxPackageBytes) { throw new PackageException(name + " has " + size + " bytes - more than ember takes (" + Downloads.MaxPackageBytes + " bytes).") }
@@ -536,7 +536,7 @@ class GitHubSource {
             return Fpk.Forge(description, output)[0]
         }
         var projects = new List<string>()
-        foreach (f in IO.Directory.GetFiles(root)) { if (f.EndsWith(".fireproj")) { projects.Add(f) } }
+        foreach (f in IO.Directory.GetFiles(root)) { if ((f!string).EndsWith(".fireproj")) { projects.Add(f) } }
         if (projects.Count == 0) { GitHubSource.FindProjects(root, 0, projects) }
         if (projects.Count == 0) { throw new PackageException("The source has no " + Fpk.ManifestEntry + " (a package description) and no library project (.fireproj) to build a package from.") }
         var libraries = new List<string>()
@@ -561,7 +561,7 @@ class GitHubSource {
 
     /// <summary>The .fireproj files of the tree, at most three folders down (EnumerationOptions.MaxRecursionDepth = 3).</summary>
     static undefined FindProjects(string dir, int depth, List<string> found) {
-        foreach (f in IO.Directory.GetFiles(dir)) { if (f.EndsWith(".fireproj")) { found.Add(f) } }
+        foreach (f in IO.Directory.GetFiles(dir)) { if ((f!string).EndsWith(".fireproj")) { found.Add(f) } }
         if (depth >= 3) { return }
         foreach (d in IO.Directory.GetDirectories(dir)) { GitHubSource.FindProjects(d, depth + 1, found) }
     }

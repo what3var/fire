@@ -38,7 +38,7 @@ namespace Http {
                     if (httpMethod == "GET") { return Http.RpcCall.Ok(m.Get(instance)) }
                     if (httpMethod != "POST") { return Http.RpcCall.Fail(405, "A property is read with GET and written with POST.", "") }
                     any parsed = Http.RpcCall.Parse(body)
-                    if (!Http.RpcCall.IsArray(parsed) || parsed.length != 1) { return Http.RpcCall.Fail(400, "A property is written with [value].", "") }
+                    if (!Http.RpcCall.IsArray(parsed) || parsed.length!int != 1) { return Http.RpcCall.Fail(400, "A property is written with [value].", "") }
                     m.Set(instance, Http.RpcCall.Convert(parsed[0], m.TypeName))
                     return Http.RpcCall.Ok(undefined)
                 }
@@ -54,7 +54,7 @@ namespace Http {
         static any Args(string body, Member m) {
             any parsed = Http.RpcCall.Parse(body)
             if (!Http.RpcCall.IsArray(parsed)) { return undefined }
-            if (parsed.length != m.ParamCount()) { return undefined }
+            if (parsed.length!int != m.ParamCount()) { return undefined }
             any types = m.ParamTypes
             var args = new any[parsed.length]
             for (var i = 0; i < parsed.length; i++) { args[i] = Http.RpcCall.Convert(parsed[i], types[i]) }

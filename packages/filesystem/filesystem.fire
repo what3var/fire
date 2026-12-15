@@ -58,10 +58,10 @@ namespace IO {
         // "dir/name.txt", ".md" -> "dir/name.md"; "md" works too; "" or undefined removes the extension.
         public static string ChangeExtension(string path, any extension) {
             var old = IO.Path.GetExtension(path)
-            any stem = path.Substring(0, path.length - old.length)
+            string stem = path.Substring(0, path.length - old.length)
             if (stem.EndsWith(".")) { stem = stem.Substring(0, stem.length - 1) }
             if (extension == undefined || extension == "") { return stem }
-            if (extension.StartsWith(".")) { return stem + extension }
+            if ((extension!string).StartsWith(".")) { return stem + extension }
             return stem + "." + extension
         }
 

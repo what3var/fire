@@ -77,7 +77,7 @@ namespace Markdown {
         static bool IsPunct(defined int c) {
             if (c < 128) { return Markdown.Inlines.IsAsciiPunct(c) }
             if (Markdown.Inlines.IsWs(c)) { return false }
-            return !c.ToChar().IsLetterOrDigit()
+            return c.ToChar().IsLetterOrDigit() == false
         }
 
         static bool IsAlnum(defined int c) { return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) }

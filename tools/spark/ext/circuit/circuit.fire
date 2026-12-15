@@ -341,7 +341,7 @@ namespace SparkCircuit {
             this.Schematic.FitToView()
             this.ImportResult = "ok"
             this.AskImport(false)
-            if (this.Host != undefined) { this.Host.Status(SparkCircuit.CircuitEditor.T("import.done")) }
+            this.Host?.Status(SparkCircuit.CircuitEditor.T("import.done"))
         }
 
         // An example replaces the schematic (Undo brings the old one back), fitted into the view; the status says what it shows.
@@ -351,7 +351,7 @@ namespace SparkCircuit {
             this.Schematic.LoadText(SparkCircuit.Samples.Text(index))
             this.Schematic.FitToView()
             string id = ids[index]
-            if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "samples.loaded", "title", SparkCircuit.CircuitEditor.T("sample." + id), "about", SparkCircuit.CircuitEditor.T("sample." + id + ".about"))) }
+            this.Host?.Status(I18n.Format("spark.circuit", "samples.loaded", "title", SparkCircuit.CircuitEditor.T("sample." + id), "about", SparkCircuit.CircuitEditor.T("sample." + id + ".about")))
             return true
         }
 
@@ -630,7 +630,7 @@ namespace SparkCircuit {
             var els = this.Schematic.Schematic.Elements()
             if (what == "") {
                 if (!this.Schematic.SetCircuitProperty(key, value)) {
-                    if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "props.invalid", "key", key, "value", value)) }
+                    this.Host?.Status(I18n.Format("spark.circuit", "props.invalid", "key", key, "value", value))
                     this.UpdateProperties()
                 }
                 return
@@ -654,7 +654,7 @@ namespace SparkCircuit {
             if (key == "name") {
                 var name = value.Trim()
                 if (name != "" && name != e.Name && this.Schematic.Schematic.Find(name) != undefined) {
-                    if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "props.taken", "name", name)) }
+                    this.Host?.Status(I18n.Format("spark.circuit", "props.taken", "name", name))
                     this.UpdateProperties()
                     return
                 }
@@ -686,7 +686,7 @@ namespace SparkCircuit {
         public bool SetPortColor(defined int index, string color) {
             var c = SparkCircuit.Swatch.Parse(color)
             if (c < 0) {
-                if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "props.invalid", "key", "color", "value", color)) }
+                this.Host?.Status(I18n.Format("spark.circuit", "props.invalid", "key", "color", "value", color))
                 return false
             }
             this.Choosing = -1
@@ -833,7 +833,7 @@ namespace SparkCircuit {
             var t = this.FindText.Text
             if (t == "" || this.Schematic.ReadOnly) { return 0 }
             var n = this.Schematic.ReplaceAll(t, this.ReplaceText.Text, false)
-            if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "find.replaced", "count", n)) }
+            this.Host?.Status(I18n.Format("spark.circuit", "find.replaced", "count", n))
             return n
         }
 
@@ -886,13 +886,13 @@ namespace SparkCircuit {
             this.ImportOutput = output != "" ? output : error
             if (error != "" || !IO.File.Exists(target)) {
                 this.ImportResult = "error"
-                if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "import.failed", "reason", error != "" ? error : output)) }
+                this.Host?.Status(I18n.Format("spark.circuit", "import.failed", "reason", error != "" ? error : output))
                 return
             }
             var text = IO.File.ReadAllText(target)
             try { IO.File.Delete(target) } catch (Exception e) { }
             // what the package has not got is named in the output
-            if (this.Host != undefined) {
+            if (this.Host is of Spark.IEditorHost) {
                 foreach (l in output.Split("\n")) {
                     string line = l
                     if (line.Trim() != "") { this.Host.Output(line) }
@@ -943,7 +943,7 @@ namespace SparkCircuit {
             this.Toolbox.Attach(this)
             this.Schematic.Running = this.wasRunning
             if (this.tools != undefined) { this.ShowRunning(this.wasRunning) }
-            if (this.Host != undefined) {
+            if (this.Host is of Spark.IEditorHost) {
                 if (this.Shown == undefined) { this.UpdateProperties() }
                 else { this.Host.ShowProperties(this.Shown) }
             }
@@ -956,7 +956,7 @@ namespace SparkCircuit {
             this.wasRunning = this.Schematic.Running
             this.Schematic.Running = false
             this.Circuit.RestartRealTime()
-            if (this.Host != undefined) { this.Host.ShowProperties(undefined) }
+            this.Host?.ShowProperties(undefined)
         }
 
         public override bool Save(Spark.IDocument doc) {

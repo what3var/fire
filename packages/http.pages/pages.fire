@@ -310,7 +310,7 @@ namespace Http {
         }
 
         public static defined int IdOf(List elements, UI.Element e) {
-            for (var i = 0; i < elements.Count; i++) { if (elements[i] == e) { return i } }
+            for (var i = 0; i < elements.Count; i++) { if (e == elements[i]) { return i } }
             return -1
         }
 
@@ -593,7 +593,7 @@ namespace Http {
         public UI.Root Root
         any page
         List<UI.Element> elements
-        List props
+        List<string> props
         // what goes to the browser with the next answer (JS calls) and the callbacks of the calls by their number
         public List Outbox
         public List Callbacks
@@ -620,7 +620,7 @@ namespace Http {
             UI.Element view = this.page.View!UI.Element
             this.Root.Content.Add(view)
             this.elements = new List<UI.Element>()
-            this.props = new List()
+            this.props = new List<string>()
             this.Outbox = new List()
             this.Callbacks = new List()
             // (a page with a field `Http.Browser browser` gets the browser: browser.Call(...), browser.Run(...))
@@ -661,7 +661,7 @@ namespace Http {
             UI.Element view = this.page.View!UI.Element
             this.elements = new List<UI.Element>()
             Http.PageHtml.Collect(view, this.elements)
-            this.props = new List()
+            this.props = new List<string>()
             for (var i = 0; i < this.elements.Count; i++) { this.props.Add(Http.PageHtml.Props(this.elements[i])) }
             return Http.PageHtml.Render(view, this.elements)
         }
@@ -908,7 +908,7 @@ namespace Http {
                 try { ev = c.state.Link.Receive(100ms) } catch (TimeoutException t) { ev = "" }
                 if (ev == undefined) { break }   // (the socket ended)
                 c.Handle(ev)   // (a message to itself: the handlers run as messages of the circuit - a browser.Call that waits there serves the others)
-                while (try process c) { }
+                while ((try process c) == true) { }
             }
             // (the socket ended: the directory ends the circuit - Remove, Stop -; until then it is still there for its messages)
             while (!c.stopped) { process c }

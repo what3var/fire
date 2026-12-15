@@ -370,7 +370,7 @@ namespace SparkApp {
             var env = Environment.Get("FIRE_ASSISTANT_SCRIPT")
             if (env != undefined && env != "") { return IO.File.Exists(env) ? env : "" }
             var starts = new List<string>()
-            any program = Environment.ProgramPath
+            string program = Environment.ProgramPath
             if (program != undefined && program != "") { starts.Add(IO.Path.GetDirectoryName(IO.Path.GetFullPath(program))) }
             if (forge != undefined) { starts.Add(IO.Path.GetDirectoryName(IO.Path.GetFullPath(forge))) }
             foreach (s in starts) {
@@ -413,7 +413,7 @@ namespace SparkApp {
             if (this.IsOn) { this.Start() }
             else if (this.IsRunning || this.IsBuilding) { this.SwitchOff() }
             // (off, and another spark's assistant served this one: it lets this spark go, the MCP server only as Tools > MCP Server wants it)
-            else if (this.bench.Mcp.IsRunning && this.bench.Settings.Get("spark", "mcpServer", false) != true) {
+            else if (this.bench.Mcp.IsRunning && this.bench.Settings.Get("spark", "mcpServer", false) == false) {
                 this.Stop()
                 this.bench.Mcp.Apply()
             }

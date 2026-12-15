@@ -22,7 +22,7 @@ namespace SparkApp {
             this.Code.FontSize = 14
             this.Code.ReadOnly = doc.ReadOnly
             this.Language = host.LanguageFor(doc.Path != "" || !doc.Title.EndsWith(".diff") ? doc.Path : doc.Title)
-            if (this.Language != undefined) {
+            if (this.Language is of Spark.ILanguage) {
                 this.Code.Lexer = this.Language.Lexer()
                 this.isScript = this.Language.Id == "fire"
                 this.Language.Opened(doc, doc.Text())
@@ -119,7 +119,7 @@ namespace SparkApp {
             this.highlightedWord = ""
             this.highlightStart = -1
             this.Document.MarkChanged()
-            if (this.Language != undefined) { this.Language.Changed(this.Document, this.Code.Text) }
+            this.Language?.Changed(this.Document, this.Code.Text)
             // (the breakpoints moved with their lines: the debugger hears it at once, also while a session runs)
             if (this.Host is of EditorHost) {
                 EditorHost h = this.Host!EditorHost
@@ -168,14 +168,14 @@ namespace SparkApp {
         static bool IsDigit(char ch) { return ch >= '0' && ch <= '9' }
 
         undefined Complete(defined int offset) {
-            if (this.Language == undefined) { return }
+            if (!(this.Language is of Spark.ILanguage)) { return }
             this.Language.Complete(this.Document, offset, func (List items, int start) on this => {
                 if (items != undefined && items.Count > 0) { this.Code.ShowCompletion(items, start) }
             })
         }
 
         public undefined SignatureAt(defined int offset) {
-            if (this.Language == undefined) { return }
+            if (!(this.Language is of Spark.ILanguage)) { return }
             this.Language.Signature(this.Document, offset, func (string label, List parameters, int active, string documentation) on this => {
                 string names[] = new string[parameters.Count]
                 for (var i = 0; i < parameters.Count; i = i + 1) { names[i] = parameters[i] }
@@ -185,7 +185,7 @@ namespace SparkApp {
 
         // F12: where the name at the caret is declared - this file, another one (it opens), or a prelude (read only).
         undefined GoToDefinition() {
-            if (this.Language == undefined) { return }
+            if (!(this.Language is of Spark.ILanguage)) { return }
             this.Language.Definition(this.Document, this.Code.Caret, func (Spark.Location place) on this => {
                 if (place == undefined) {
                     this.Host.Status(I18n.Text("spark", "status.noDefinition"))
@@ -197,7 +197,7 @@ namespace SparkApp {
 
         // Shift+F12: every place of the name at the caret, in the References panel.
         undefined FindReferences() {
-            if (this.Language == undefined) { return }
+            if (!(this.Language is of Spark.ILanguage)) { return }
             var name = this.WordAtCaret()
             this.Language.References(this.Document, this.Code.Caret, func (List places) on this => { this.ShowReferences(places, name) })
         }
@@ -301,7 +301,7 @@ namespace SparkApp {
                 EditorHost h = this.Host!EditorHost
                 if (h.Bench.Debugger.Hover(this, SparkApp.TextEditor.ExpressionAt(this.Code.Text, offset), offset)) { return }
             }
-            if (this.Language == undefined) { return }
+            if (!(this.Language is of Spark.ILanguage)) { return }
             this.Language.Hover(this.Document, offset, func (string text) on this => {
                 if (text != undefined && text != "") { this.Code.ShowHover(text, offset) }
             })
@@ -316,7 +316,7 @@ namespace SparkApp {
             this.loading = true
             this.Code.SetText(doc.Text())
             this.loading = false
-            if (this.Language != undefined) { this.Language.Changed(this.Document, this.Code.Text) }
+            this.Language?.Changed(this.Document, this.Code.Text)
         }
 
         public override bool OwnUndo { get { return true } }
@@ -389,7 +389,7 @@ namespace SparkApp {
         }
 
         public override undefined Dispose() {
-            if (this.Language != undefined) { this.Language.Closed(this.Document) }
+            this.Language?.Closed(this.Document)
         }
     }
 }

@@ -140,7 +140,7 @@ class Framebuffer {
     // is resolved through its palette (its transparent index becomes transparent); Framebuffer.FromImage reads it back.
     public byte[] ToPng() { return __GRPHFbToPng(this.Id) }
     public undefined WriteBytes(byte data[]) {
-        if (!__GRPHFbWriteBytes(this.Id, data)) {
+        if (__GRPHFbWriteBytes(this.Id, data) == false) {
             throw new GraphicsException(__GRPHFbLastError())
         }
     }
@@ -155,7 +155,7 @@ class Framebuffer {
         return color
     }
     undefined SetPaletteColor(defined int index, defined int color) {
-        if (!__GRPHFbSetPaletteColor(this.Id, index, color)) {
+        if (__GRPHFbSetPaletteColor(this.Id, index, color) == false) {
             throw new GraphicsException(__GRPHFbLastError())
         }
     }
@@ -163,7 +163,7 @@ class Framebuffer {
     // 768 bytes (R, G, B per entry) or, with withAlpha, 1024 bytes (R, G, B, A)
     public any ReadPalette(bool withAlpha = false) { return __GRPHFbReadPalette(this.Id, withAlpha) }
     public undefined WritePalette(byte data[]) {
-        if (!__GRPHFbWritePalette(this.Id, data)) {
+        if (__GRPHFbWritePalette(this.Id, data) == false) {
             throw new GraphicsException(__GRPHFbLastError())
         }
     }
@@ -747,7 +747,7 @@ class Renderer {
             int height = 0
             if (fontId == 0) { height = __GRPHRndCellHeight(this.id) } else { height = this.TextSize(size) }
             if (fc == -1 || (background != undefined && bc == -1)) { this.Recording.Add("[\"u\"]") }
-            else { this.Recording.Add("[\"t\"," + this.Px(x) + "," + this.Px(y) + "," + Renderer.Quote(text) + "," + fc + "," + bc + "," + height + "," + Renderer.JsonBool(fontId == 0) + ((this.textFlags & 64) != 0 && fontId != 0 && !font.IsBitmap() ? ",true" : "") + "]") }
+            else { this.Recording.Add("[\"t\"," + this.Px(x) + "," + this.Px(y) + "," + Renderer.Quote(text) + "," + fc + "," + bc + "," + height + "," + Renderer.JsonBool(fontId == 0) + ((this.textFlags & 64) != 0 && fontId != 0 && font.IsBitmap() == false ? ",true" : "") + "]") }
         }
         if (fontId == 0) {
             __GRPHRndDrawText(this.id, this.Px(x), this.Px(y), text, foreground.Id, back)

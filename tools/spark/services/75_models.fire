@@ -275,7 +275,7 @@ namespace Spark.Services {
 
         /// The folder of the user's application data as ai.models has it (%AppData%, ~/Library/Application Support, XDG_CONFIG_HOME or ~/.config).
         public static string DataFolder() {
-            any v = undefined
+            string v = undefined
             if (Environment.Platform == "windows") {
                 v = Environment.Get("APPDATA")
                 if (v != undefined && v != "") { return v }
