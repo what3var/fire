@@ -101,6 +101,7 @@ typedef struct FcTC {
     FcList* collectedReturns;
     FcDict interfaceClosures;
     FcDict derivedClasses;
+    FcDict plainOperators;        /* "operator==|type" -> 1: no class that can be the object declares the operator (PlainComparison; absent or NULL: one does) */
     FcDict pendingVars;           /* "scope\x01name" -> FcPendingVar* */
     FcDict mixedJoins;            /* Expr* -> fc8 */
     FcDict placeholderTypes;      /* ConditionalTargetExpr* -> FcST* */

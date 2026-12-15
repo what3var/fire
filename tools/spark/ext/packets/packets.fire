@@ -158,7 +158,7 @@ namespace SparkPackets {
         // Clear: the packets leave the document (the header stays).
         public undefined Clear() {
             var doc = this.Document
-            if (!(doc is of Spark.IDocument)) { return }
+            if (doc == undefined) { return }
             doc.SetText("# fire-packetlog 1\n")
             doc.MarkChanged()
             this.Read(doc.Text())

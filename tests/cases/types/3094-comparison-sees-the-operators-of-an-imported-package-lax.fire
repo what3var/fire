@@ -1,0 +1,13 @@
+// The classes of the packages a program imports are in the run, so their operators are known up front too: the package `time` declares `operator==` and
+// `operator!=` in DateTime and TimeSpan, so an `any` (it may be one of them) against an object is 'any' - a condition of it is TC001 - while an
+// object on the left decides for itself (a `Plain`, and no class derived from it declares one).
+#import "time"
+class Plain { }
+Plain p = new Plain()
+any a = new Plain()
+if (a == p) { print("1 a == p") } else { print("1 else") }       // 'any': DateTime declares operator==
+if (a != p) { print("2 a != p") } else { print("2 else") }       // 'any': DateTime declares operator!=
+if (p == a) { print("3 p == a") } else { print("3 else") }       // 'bool': the left operand is a Plain, nothing derived from it declares one
+DateTime d = DateTime.Now
+if (d == undefined) { print("4 d == undefined") } else { print("4 else") }   // 'bool': the operator of DateTime says so
+//# name: types: the run's operators include those of an imported package - an any against an object is 'any' while DateTime declares ==/!= (lax)

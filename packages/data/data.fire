@@ -328,7 +328,7 @@ namespace Data {
             if (colon <= 0) { throw new ArgumentException("Data.Connection: the URL needs a scheme ('sqlite:app.db', 'mysql://host/db'), not '" + url + "'.") }
             string scheme = url.Substring(0, colon).ToLower()
             Data.IDriver d = Data.Connection.Driver(scheme)
-            if (!(d is of Data.IDriver)) { throw new Data.ConnectionException("Data.Connection: no driver for '" + scheme + ":' - import its package (#import \"data." + scheme + "\").") }
+            if (d == undefined) { throw new Data.ConnectionException("Data.Connection: no driver for '" + scheme + ":' - import its package (#import \"data." + scheme + "\").") }
             this.driver = d.Open(url.Substring(colon + 1), credentials)
         }
 

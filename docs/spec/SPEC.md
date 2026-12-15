@@ -1701,6 +1701,20 @@ overload taking the operand, a parameter typed by a type parameter of the class 
 tree it is of the mode. Operators of the built-in types among themselves (`true * 2`, `"a" - 1`, `'a' + 1`) follow 1.1 (`TC002` where the types are known). There are
 no unary operators to overload and no user-defined conversions.
 
+**The type of a comparison with an object** (DECISIONS Nachtrag 14.12.2026 (5) G). `a == b`, `a != b`, `a < b` ... of an object on the left is a `bool` unless
+an operator of a class may decide it - then the result is `any`, because an operator may return anything (and `x == undefined` is no exception: the class's
+`operator==` is called with `undefined`, in the VM and in native code). Which operators exist is known up front, because the type checker reads every source
+of the run (the prelude, the packages, the libraries and the program, ROADMAP 24): for a class the operator is asked of the class and of every class derived
+from it (an operator is inherited and overridden); for an **interface** of the interface itself and of every class that implements it, directly, through
+another interface or through a base class; for an `any` or `object` on the left (it may hold any object) of every class of the run; and `==` and `!=`
+are two operators (`operator==` for `==`, `operator!=` for `!=`). A class the checker does not fully know (a base it does not see) keeps `any`. When none
+of them declares the operator, the comparison is a `bool` - an interface compared with `undefined` needs no `x?.M()` or `x is of I` for the condition.
+**Limit:** the run is all the checker knows. A library or package is checked with the classes of its own run, so a class that a program adds later - a
+class of the program that implements the interface of a package and declares an `operator==`, or a plugin loaded at run time - is not in the set while the
+package is checked alone. That changes only what the checker reports there (a condition of type `any` is `TC001`, which a `bool` is not): the code
+generated for `==` looks at the object at run time, never at this type, and calls the class's operator wherever one exists. Every class and interface is
+treated alike (the language has no `sealed`); nothing is kept `any` for the types a package exports.
+
 ### 5.12 Attributes
 
 `[Name arg1, arg2, ...]` on the lines before a class, a method, a field or a property (several are allowed, each in its own brackets): a name and arguments without parentheses, as in C#

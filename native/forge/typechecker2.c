@@ -1650,14 +1650,40 @@ static const FcU* BinaryUnit(FcTC* t, FcBinaryExpr* b, const FcST* left, const F
 static bool fcIsComparison(FcBinaryOp op) { return op == BOP_Eq || op == BOP_NotEq || op == BOP_Lt || op == BOP_LtEq || op == BOP_Gt || op == BOP_GtEq; }
 static bool HasMethodNamed(FcTC* t, const FcST* receiver, const char* name);
 static bool FullyKnown(FcTC* t, const FcST* receiver);
-/* A comparison with an object is a 'bool' unless an operator of a class may decide it (the left operand's class, or one derived from it, declares
- * 'operator==' ...): the left operand is no object and not 'any', or a class the checker fully knows of which no class declares the operator. */
+/* A comparison with an object is a 'bool' unless an operator of a class may decide it. Which operators exist is known up front - the checker reads every
+ * source of the run (the prelude, the packages, the libraries, the program: ROADMAP 24) - so the question is asked of the classes that can be the object:
+ *   - a class: itself and every class derived from it (an operator is inherited and overridden);
+ *   - an interface: itself (it may declare the operator) and every class that implements it, directly or through another interface or a base class;
+ *   - an `any` or `object` on the left (an object may be anywhere in it): every class of the run;
+ *   - anything else on the left (a number, text, bool, array, lambda, `undefined`): none - only an object on the left runs an operator (SPEC 5.11).
+ * Plain: no class of that set declares 'operator==' (for `==`; '!=' asks for 'operator!=' - they are two operators), so the comparison is a 'bool' ('undefined'
+ * on the right is no exception: the class's operator is called with it). Not plain ('any' - the operator may return anything): the type of the left operand
+ * is not fully known, or a class of the set declares the operator, or one of them has a base the checker does not know. The answer is cached by operator
+ * and type. Limit: the run is all the checker knows - a class a library or a program adds later in another run (a plugin, a program that implements the
+ * interface of a package with an 'operator==') is not in the set when the package is checked alone; the type decides diagnostics only, the run time
+ * calls the operator that is there (the VM and the native code look at the object, not at this type). */
+static bool InterfaceFullyKnown(FcTC* t, const FcST* receiver);
 static bool PlainComparison(FcTC* t, FcBinaryOp op, const FcST* left) {
     const char* name = TF(t, "operator%s", OverloadableSymbol(op));
-    if (left->kind != STK_Class) return !stIsDynamic(left) && left->kind != STK_Object;
-    if (left->cls == NULL || !FullyKnown(t, left)) return false;
-    FC_DICT_EACH(t->classes, e) if (DerivesFrom(t, (const char*)e->key, left->cls) && HasMethodNamed(t, stClassOf(TC_, (const char*)e->key, NULL), name)) return false;
-    return true;
+    bool anyLeft = left->kind == STK_Dynamic || left->kind == STK_Object;
+    bool isInterface = left->kind == STK_Class && IsInterface(t, left->cls);
+    const char* key;
+    void* cached;
+    bool plain = true;
+    if (left->kind != STK_Class && !anyLeft) return true;
+    if (left->kind == STK_Class && (left->cls == NULL || !(isInterface ? InterfaceFullyKnown(t, left) : FullyKnown(t, left)))) return false;
+    key = TF(t, "%s|%s", name, anyLeft ? "" : left->cls);
+    if (fcDictTry(&t->plainOperators, key, &cached)) return cached != NULL;
+    if (isInterface && HasMethodNamed(t, left, name)) plain = false;
+    FC_DICT_EACH(t->classes, e) {
+        const FcST* candidate;
+        if (!plain) break;
+        candidate = stClassOf(TC_, (const char*)e->key, NULL);
+        if (!anyLeft && !DerivesFrom(t, (const char*)e->key, left->cls)) continue;
+        if (HasMethodNamed(t, candidate, name) || (isInterface && !FullyKnown(t, candidate))) plain = false;
+    }
+    fcDictPut(&t->plainOperators, key, plain ? FC_IVAL(1) : NULL);
+    return plain;
 }
 static bool fcIsBitOp(FcBinaryOp op) { return op == BOP_BitAnd || op == BOP_BitOr || op == BOP_BitXor; }
 static bool fcIsShift(FcBinaryOp op) { return op == BOP_ShiftLeft || op == BOP_ShiftRight || op == BOP_ShiftRightLogical; }

@@ -487,13 +487,13 @@ namespace Http {
         // A response of Http.Client.Send: the body comes from `stream` - piece by piece with `stream.Read(buffer, offset, count)`, into a file with SaveTo
         // or into `body` with ReadBody. Close() closes the connection (needed when the body is not read to its end; SaveTo and ReadBody close it).
         public undefined Close() {
-            this.Stream?.Close()
+            if (this.Stream != undefined) { this.Stream.Close() }
         }
 
         // The (rest of the) streamed body into a file (created or replaced), a piece at a time: the number of bytes written. When it fails (too large, the
         // connection ended) the file is deleted. Then the connection is closed.
         public defined int SaveTo(string path) {
-            if (!(this.Stream is of IO.IStream)) {
+            if (this.Stream == undefined) {
                 IO.File.WriteAllBytes(path, this.Body)
                 return this.Body.length
             }
@@ -520,7 +520,7 @@ namespace Http {
 
         // The (rest of the) streamed body into `body`, in memory as Http.Client.Request reads it; then the connection is closed.
         public undefined ReadBody() {
-            if (!(this.Stream is of IO.IStream)) { return }
+            if (this.Stream == undefined) { return }
             var sink = new IO.MemoryStream()
             try {
                 var buffer = new byte[65536]
@@ -889,7 +889,7 @@ namespace Http {
 
         public override undefined Close() {
             this.done = true
-            this.connection?.Close()
+            if (this.connection != undefined) { this.connection.Close() }
         }
     }
 
@@ -1390,7 +1390,7 @@ namespace Http {
 
         // (the connection of an answer that is not read further)
         undefined Drop() {
-            if (this.stream is of Net.IConnection) { try { this.stream.Close() } catch (Exception e) { } this.stream = undefined }
+            if (this.stream != undefined) { try { this.stream.Close() } catch (Exception e) { } this.stream = undefined }
             this.reader = undefined
         }
 
@@ -1899,7 +1899,7 @@ namespace Http {
                 // (a chain that cannot be copied for a task - a [NoCopy] object in a router: the connection is served here, one request without
                 // keep-alive)
                 Net.IConnection connection = Http.AppServer.Secure(tcp, tls, this.settings)
-                if (connection is of Net.IConnection) { Http.AppServer.Serve(connection, this.chain, this.settings, false) }
+                if (connection != undefined) { Http.AppServer.Serve(connection, this.chain, this.settings, false) }
             }
             return true
         }
@@ -1917,7 +1917,7 @@ namespace Http {
             try {
                 fire handover tcp taking chain taking settings taking tls {
                     Net.IConnection connection = Http.AppServer.Secure(tcp, tls, settings)
-                    if (connection is of Net.IConnection) { Http.AppServer.Serve(connection, chain, settings, true) }
+                    if (connection != undefined) { Http.AppServer.Serve(connection, chain, settings, true) }
                 }
             } catch (ArgumentException e) {
                 return false
@@ -1973,7 +1973,7 @@ namespace Http {
                         if (e.Code == 4) { status = 413 }
                         response = Http.Response.Error(status, e.Message)
                     }
-                    if (response.Upgrade is of Http.IWebSocketHandler) {
+                    if (response.Upgrade != undefined) {
                         // (a WebSocket: the 101 goes out, then the handler has the connection until it ends)
                         Http.AppServer.Send(connection, response, false, true, settings)
                         connection.ReadTimeout = undefined
@@ -2043,7 +2043,7 @@ namespace Http {
             for (var i = 0; i < response.Headers.Count; i++) { h.Add(response.Headers.Names[i], response.Headers.Values[i]) }
             var noBody = head || Http.Status.NoBody(response.Status)
             var chunked = false
-            if (response.Stream is of IO.IStream) {
+            if (response.Stream != undefined) {
                 if (response.StreamLength >= 0) { h.Set("Content-Length", "" + response.StreamLength) }
                 else if (!noBody) { h.Set("Transfer-Encoding", "chunked"); chunked = true }
             } else {
@@ -2052,7 +2052,7 @@ namespace Http {
             if (response.Status == 101) { h.Remove("Content-Length") }
             else if (keep) { h.Set("Connection", "keep-alive") } else { h.Set("Connection", "close") }
             if (!h.Has("Server")) { h.Set("Server", settings.ServerName) }
-            if (!(response.Stream is of IO.IStream)) {
+            if (response.Stream == undefined) {
                 var body = response.Body
                 if (noBody) { body = undefined }
                 Http.Wire.Write(connection, "HTTP/1.1 " + response.Status + " " + response.Reason, h, body)
@@ -2669,7 +2669,7 @@ namespace Http {
             this.cookie = cookie
             this.secure = secure
             this.timeoutMs = timeoutMs
-            if (!(store is of Http.ISessionStore)) { store = new Http.MemorySessionStore() }
+            if (store == undefined) { store = new Http.MemorySessionStore() }
             var ready = new Completion()
             var back = ready.Share()
             Http.Sessions.StartHome(take store, timeoutMs, take back)
