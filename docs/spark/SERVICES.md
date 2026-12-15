@@ -204,11 +204,27 @@ native debug build (`forge build --engine native -m DEBUG --debug-info`) both sp
   came, in pieces of any size: whole lines to the client or, not a frame, to `OnOutput` - also the log of ESP-IDF before a frame on the same line),
   `Pump`, `WriteLine` (the program's stdin), `Close`, `Until`; `State` `connecting`, `connected`, `ended`, `failed` (`Failure`: no hello within
   `Client.ConnectTimeout`), `Client`.
-* `DebugEsp32` - an ESP32 program under the debugger: `IdfProject` (an ESP-IDF project; forge's output is its `main/`), `Port`, `IdfPy`,
+* `DebugEsp32` - an ESP32 program under the debugger: `IdfProject` (an ESP-IDF project; forge's output is its `main/`), `Port`, `IdfPy` (as it is;
+  undefined: `EspIdf.Flash` with `Idf`, the lookup - undefined: `EspIdfLookup.ForMachine(IdfPath, ForgePath)`), `IdfPath`, `Idf`,
   `BuildArguments`, `Link` (default `SerialLink(Port)`); `Start(target)`: `forge build <target> -t esp32 -m DEBUG --debug-info -o <IdfProject>/main`,
   then `Flash()` - a build action of its own: `idf.py -p <Port> flash` in the project, its log to `OnBuildLine` - then `DebugUart` on the port;
-  `State` `building`, `flashing`, `connecting`, `debugging`, `ended`, `failed`; `BuildCommand(target)`, `FlashCommand()`, `Stop()`. Not tested on a
-  board (none here): the tests run the transport against a fake serial pair.
+  `State` `building`, `flashing`, `connecting`, `debugging`, `ended`, `failed`; `BuildCommand(target)`, `FlashCommand()`, `FlashPlan()`, `Stop()`. Not tested on a
+  board (none here): the tests run the transport against a fake serial pair. `RemoteSession` has the same `IdfPy`, `IdfPath`, `Idf` for `DebugRun`.
+
+## ESP-IDF without the PATH (`56_espidf.fire`)
+
+* `EspIdfLookup` - where ESP-IDF is (all of it fields, so the tests give folders of their own and build Windows command lines on Linux): `Os`,
+  `Configured` (spark's `idfPath`), `IdfPathVariable`, `PathVariable`, `Home`, `ProgramFolders` (spark's and forge's: `Toolchains/esp-idf`,
+  `Toolchains/esp/*/esp-idf`), `EimFiles` and `Patterns` (undefined: `EimFilesOf()`, `PatternsOf()` of the platform); `ForMachine(configured, forge)`;
+  `Exported()` (IDF_PATH set and `idf.py` - Windows `idf.py.exe` - on the PATH); `Find()` - the setting, IDF_PATH, `eim_idf.json` (the selected
+  installation, else the highest version), the usual folders (the highest version); a folder counts with `tools/idf.py`, its `tools` folder is taken as
+  its parent; the activation script of EIM goes with a folder EIM lists -; `Looked`, `NotFound()` (*ESP-IDF not found: set IDF_PATH ... Looked in: ...*).
+* `EspIdf` - `RootOf(folder)`, `Expand(pattern)`, `ParseVersion`, `VersionOfRoot` (`tools/cmake/version.cmake`, else the folder name), `Compare`
+  (numbers: 6.1.1 > 5.5, 5.10 > 5.9), `Command(os, install, args)` (Windows: `powershell.exe ... -Command` that dot-sources EIM's `.ps1` or `export.ps1`,
+  calls `idf.py` and exits with its code - only single-quoted PowerShell literals; ESP-IDF before 4.0: `cmd.exe /d /c call export.bat >nul && idf.py`;
+  elsewhere `bash -c ... fire-idf <export.sh or activate_idf_*.sh> <args>`), `Resolve(lookup, idfPy, args)` and `Flash(lookup, idfPy, port)` -
+  an `EspIdfCommand` (`Command`, `Failure`, `Install`; without ESP-IDF the flash fails with `Failure` before anything starts). Tests:
+  `testing/espidf_tests.fire`.
 
 ## Settings, RecentList, FirstStart (`60_settings.fire`)
 

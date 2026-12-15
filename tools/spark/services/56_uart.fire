@@ -175,8 +175,12 @@ namespace Spark.Services {
         public string Port = ""
         /// the target of the build: "esp32" or "esp8266" (ESP8266_RTOS_SDK: the same idf.py project, flash and console)
         public string Target = "esp32"
-        /// `idf.py` (undefined: from the PATH - an ESP-IDF that was exported)
+        /// `idf.py` as it is (undefined: the ESP-IDF that EspIdf finds, with its environment - see IdfPath, Idf)
         public string IdfPy = undefined
+        /// the ESP-IDF folder chosen by the user (spark's setting `idfPath`; undefined: IDF_PATH, EIM, the usual folders - EspIdfLookup)
+        public string IdfPath = undefined
+        /// where ESP-IDF is looked for (undefined: this machine - EspIdfLookup.ForMachine(IdfPath, ForgePath); the tests give one of their own)
+        public EspIdfLookup Idf = undefined
         public List<string> BuildArguments
         public DebugUart Uart
         /// the line to the board (undefined: SerialLink on Port)
@@ -223,15 +227,13 @@ namespace Spark.Services {
             return b
         }
 
-        /// The flash: the program and its arguments.
-        public List<string> FlashCommand() {
-            var a = new List<string>()
-            a.Add(this.IdfPy == undefined ? "idf.py" : this.IdfPy)
-            a.Add("-p")
-            a.Add(this.Port)
-            a.Add("flash")
-            return a
+        /// The flash: the program and its arguments, or why there is no ESP-IDF (EspIdf.Flash).
+        public EspIdfCommand FlashPlan() {
+            return EspIdf.Flash(this.Idf != undefined ? this.Idf : EspIdfLookup.ForMachine(this.IdfPath, this.ForgePath), this.IdfPy, this.Port)
         }
+
+        /// The flash: the program and its arguments.
+        public List<string> FlashCommand() { return this.FlashPlan().Command }
 
         public bool Start(string target) {
             if (this.state == "building" || this.state == "flashing" || this.state == "connecting" || this.state == "debugging") { return false }
@@ -252,7 +254,12 @@ namespace Spark.Services {
 
         /// The flash step alone (a build action: after a build of its own).
         public undefined Flash() {
-            var cmd = this.FlashCommand()
+            var plan = this.FlashPlan()
+            if (!plan.Ok) {
+                this.Fail(plan.Failure)
+                return
+            }
+            var cmd = plan.Command
             var args = new List<string>()
             for (var i = 1; i < cmd.Count; i = i + 1) { args.Add(cmd[i]) }
             this.flash = new Job(cmd[0], args)
@@ -260,8 +267,9 @@ namespace Spark.Services {
             this.flash.MergeError = true
             this.flash.OnOutput = func (string line) on this => { if (this.OnBuildLine != undefined) { this.OnBuildLine(line) } }
             if (!this.flash.Start()) {
+                var why = this.flash.StartError
                 this.flash = undefined
-                this.Fail("idf.py did not start (is ESP-IDF exported - IDF_PATH, PATH?)")
+                this.Fail(cmd[0] + " did not start (the flash with idf.py: " + why + ")")
                 return
             }
             this.SetState("flashing")

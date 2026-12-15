@@ -563,7 +563,7 @@ on the board and is debugged like a program on this machine (breakpoints, steppi
 
 | Setting | Where | What it is |
 | --- | --- | --- |
-| **ESP-IDF folder** | **Tools > Toolchain Settings > ESP32 Board** | The folder with `export.sh` / `export.bat` and `tools/idf.py`. Empty: the environment variable `IDF_PATH`. |
+| **ESP-IDF folder** | **Tools > Options > General > ESP-IDF folder** | Usually nothing to do: spark finds ESP-IDF by itself - `IDF_PATH`, the installations of Espressif's installer EIM (`eim_idf.json`), `C:\esp\<version>\esp-idf`, `~/esp/esp-idf` and the other usual folders, the highest version - and runs `idf.py` with ESP-IDF's environment (no export, no `PATH`). Set the folder with `tools/idf.py` here only when it is somewhere else ([how spark finds ESP-IDF](../targets/esp32.md#how-spark-finds-esp-idf)). |
 | **Serial port** | **Project > Project Properties > Native & Toolchain > Board (ESP32)** | A list of the serial ports of this machine, or type one (`COM7`, `/dev/ttyUSB1`). *auto* (the default) takes the only USB serial port. |
 | **Baud rate** | the same place | The speed of the board's console; empty: 115200. |
 

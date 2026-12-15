@@ -786,6 +786,14 @@ class DebugTests {
         var esp = new Spark.Services.DebugEsp32()
         esp.IdfProject = dir
         esp.Port = "/dev/ttyUSB0"
+        // (an ESP-IDF that was exported: idf.py of the PATH as it is - espidf_tests.fire has the rest)
+        var bin = IO.Path.Combine(dir, "idf-bin")
+        IO.Directory.CreateDirectory(bin)
+        IO.File.WriteAllText(IO.Path.Combine(bin, "idf.py"), "")
+        if (Environment.Platform != "windows") { Process.Run("chmod", ["+x", IO.Path.Combine(bin, "idf.py")]) }
+        esp.Idf = new Spark.Services.EspIdfLookup("linux")
+        esp.Idf.IdfPathVariable = dir
+        esp.Idf.PathVariable = bin
         Testing.Assert.AreEqual(file + " -t esp32 -m DEBUG --debug-info -o " + IO.Path.Combine(dir, "main"), " ".Join(esp.BuildCommand(file)))
         Testing.Assert.AreEqual("idf.py -p /dev/ttyUSB0 flash", " ".Join(esp.FlashCommand()))
         esp.Target = "esp8266"

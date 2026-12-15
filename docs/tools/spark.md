@@ -135,7 +135,7 @@ syntax colours.
   refresh button; the chosen interface stays chosen - marked *(not available)* when its port is gone - and is never changed to another one behind your back (*Remote* then says so
   instead of starting). **Remote** builds the program for the target as a debug build (`forge build -t <target> -m DEBUG --debug-info`), flashes a board (`idf.py -p <port> flash` in an
   ESP-IDF project - of a project in its folder `native/out/<target>/idf` (the same every time, so `idf.py` builds on from the last time and `sdkconfig` stays; spark writes `/native/out/` into the `.gitignore`
-  once, with *Sync .gitignore* on), of a single file in a new folder of the temporary folder; ESP-IDF must be exported), opens the line, connects and debugs **as on this machine**: breakpoints, step over/into/out, the Scope, Call Stack and
+  once, with *Sync .gitignore* on), of a single file in a new folder of the temporary folder; idf.py runs with ESP-IDF's environment - the ESP-IDF folder of *Options*, else the one spark finds: `IDF_PATH`, EIM's `eim_idf.json`, `C:\esp\*\esp-idf`, `~/esp/esp-idf`, ..., the highest version - so it need not be exported, [ESP32](../targets/esp32.md#how-spark-finds-esp-idf)), opens the line, connects and debugs **as on this machine**: breakpoints, step over/into/out, the Scope, Call Stack and
   Watch panels, `evaluate`, Stop; what the program writes goes to the Output panel, the input field sends its standard input over the same line ([protocol](../spec/NATIVE_DEBUG_PROTOCOL.md)).
   For a PC target there is no upload: the program is built to a temporary `.exe` (the Output panel names it), you copy it to the PC and start it; spark waits for it and connects ([old PCs](../targets/dos.md)).
   **Wait for the debugger:** the box after the baud rate is how many seconds the program waits for the debugger's first command after it started (a board 3, a PC 30 - the
@@ -167,7 +167,7 @@ syntax colours.
   project properties. *General*: the language, the theme, the **window background** of the main window (Mica - the default -, Acrylic or None:
 opaque; shown at once, kept in `spark.backdrop`; only Windows has these materials - elsewhere the choice is shown but cannot be made, and the window is
 opaque; the dialogs keep acrylic, the panels in windows of their own follow the main window), the welcome window at the start, the engine of a script that is in no project (from `fire.native.json`, VM or native - also
-  *Run > Run Engine*), the assistant and the MCP server on or off, the ESP-IDF folder, and a button that runs the setup wizard again. *Compilers*: a grid with
+  *Run > Run Engine*), the assistant and the MCP server on or off, the ESP-IDF folder (`spark.idfPath`; empty: spark looks for it - the line below the field says which one it takes), and a button that runs the setup wizard again. *Compilers*: a grid with
   one row per C/C++ toolchain - the ones found with their version and path, the ones fire can download marked "not installed - download (size)", the others
   with how to get them (Linux: the package manager, e.g. `sudo apt install tcc` / `g++`) - and two columns of radio buttons: **Build** (spark's Build, Run,
   Debug and Build Solution, `forge build`, `forge test`) and **Publish** (Publish, `forge publish`), one choice per column. *Automatic* (the first row) takes the

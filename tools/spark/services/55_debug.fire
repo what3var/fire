@@ -1265,15 +1265,15 @@ namespace Spark.Services {
             return true
         }
 
-        /// The flash of a board: the program and its arguments (the tests look at them).
-        public List<string> FlashCommand() {
-            var a = new List<string>()
-            a.Add(this.Remote.IdfPy == undefined ? "idf.py" : this.Remote.IdfPy)
-            a.Add("-p")
-            a.Add(this.Remote.Port)
-            a.Add("flash")
-            return a
+        /// The flash of a board: the program and its arguments, or why there is no ESP-IDF (EspIdf.Flash: an IdfPy of the session as it is, else the
+        /// ESP-IDF that is found, with its environment).
+        public EspIdfCommand FlashPlan() {
+            var r = this.Remote
+            return EspIdf.Flash(r.Idf != undefined ? r.Idf : EspIdfLookup.ForMachine(r.IdfPath, this.ForgePath), r.IdfPy, r.Port)
         }
+
+        /// The flash of a board: the program and its arguments (the tests look at them).
+        public List<string> FlashCommand() { return this.FlashPlan().Command }
 
         /// Only the connection, for a program that is on the target already (flashed, copied and started by hand; the tests): no build, no flash.
         /// The line is opened and the program asked for its hello. false when it is busy or has no Remote.
@@ -1292,7 +1292,12 @@ namespace Spark.Services {
 
         private undefined RemoteBuilt() {
             if (RemoteConnections.NeedsFlash(this.Remote.Target)) {
-                var cmd = this.FlashCommand()
+                var plan = this.FlashPlan()
+                if (!plan.Ok) {
+                    this.Fail(plan.Failure)
+                    return
+                }
+                var cmd = plan.Command
                 var args = new List<string>()
                 for (var i = 1; i < cmd.Count; i = i + 1) { args.Add(cmd[i]) }
                 this.flash = new Job(cmd[0], args)
@@ -1300,8 +1305,9 @@ namespace Spark.Services {
                 this.flash.MergeError = true
                 this.flash.OnOutput = func (string line) on this => { if (this.OnOutput != undefined) { this.OnOutput(line) } }
                 if (!this.flash.Start()) {
+                    var why = this.flash.StartError
                     this.flash = undefined
-                    this.Fail("idf.py did not start (is ESP-IDF exported - IDF_PATH, PATH?)")
+                    this.Fail(cmd[0] + " did not start (the flash with idf.py: " + why + ")")
                     return
                 }
                 this.SetState("flashing")

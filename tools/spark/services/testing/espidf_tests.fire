@@ -1,0 +1,329 @@
+// ESP-IDF without the PATH (56_espidf.fire): where EspIdfLookup finds an ESP-IDF - the setting, IDF_PATH, eim_idf.json of EIM, the usual folders, the
+// highest version, the folder `esp-idf/tools` itself - in folders of the temporary folder only (the lookups get their files and folders, nothing of this
+// machine), and the command lines that run idf.py with ESP-IDF's environment on Windows (PowerShell), Linux and macOS (bash), built here for each of them.
+#import "testing"
+#import "filesystem"
+
+class EspIdfTests {
+    static string Fresh(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-espidf-" + name + "-" + Spark.Services.Clock.Ticks())
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        return dir
+    }
+
+    // an ESP-IDF folder: tools/idf.py, export.sh, export.ps1 and (version not "") tools/cmake/version.cmake
+    static string Idf(string root, string version = "") {
+        var tools = IO.Path.Combine(root, "tools")
+        IO.Directory.CreateDirectory(IO.Path.Combine(tools, "cmake"))
+        IO.File.WriteAllText(IO.Path.Combine(tools, "idf.py"), "#!/usr/bin/env python\n")
+        IO.File.WriteAllText(Spark.Services.EspIdf.Join("linux", [root, "export.sh"]), "")
+        IO.File.WriteAllText(IO.Path.Combine(root, "export.ps1"), "")
+        if (version != "") {
+            var v = Spark.Services.EspIdf.ParseVersion(version)
+            var text = "set(IDF_VERSION_MAJOR " + v[0] + ")\nset(IDF_VERSION_MINOR " + (v.Count > 1 ? v[1] : 0) + ")\nset(IDF_VERSION_PATCH " + (v.Count > 2 ? v[2] : 0) + ")\n"
+            IO.File.WriteAllText(IO.Path.Combine(IO.Path.Combine(tools, "cmake"), "version.cmake"), text)
+        }
+        return root
+    }
+
+    // a lookup that sees nothing of this machine: no variables, no EIM file, no usual folders
+    static Spark.Services.EspIdfLookup Empty(string os = "linux") {
+        var l = new Spark.Services.EspIdfLookup(os)
+        l.EimFiles = new List<string>()
+        l.Patterns = new List<string>()
+        return l
+    }
+
+    // the items from `start` on
+    static List<string> From(List<string> list, defined int start) {
+        var r = new List<string>()
+        for (var i = start; i < list.Count; i = i + 1) { r.Add(list[i]) }
+        return r
+    }
+
+    static List<int> P(string t) { return Spark.Services.EspIdf.ParseVersion(t) }
+
+    static string Q(string s) { return s.Replace("\\", "\\\\") }
+
+    static string Dump(List<int> v) {
+        var parts = new List<string>()
+        foreach (n in v) { parts.Add("" + n) }
+        return ".".Join(parts)
+    }
+
+    [Test "espidf: versions are compared as numbers - v6.1.1 > v5.5 > v5.4.2 > v5.4, 5.10 > 5.9; the version of a folder from version.cmake, else its name or the one above"]
+    undefined Versions() {
+        Testing.Assert.AreEqual("6.1.1", EspIdfTests.Dump(Spark.Services.EspIdf.ParseVersion("v6.1.1")))
+        Testing.Assert.AreEqual("5.5", EspIdfTests.Dump(Spark.Services.EspIdf.ParseVersion("esp-idf-v5.5")))
+        Testing.Assert.AreEqual("5.4", EspIdfTests.Dump(Spark.Services.EspIdf.ParseVersion("ESP-IDF v5.4-dev")))
+        Testing.Assert.AreEqual("", EspIdfTests.Dump(Spark.Services.EspIdf.ParseVersion("esp-idf")))
+        Testing.Assert.AreEqual(1, Spark.Services.EspIdf.Compare(EspIdfTests.P("v6.1.1"), EspIdfTests.P("v5.5")))
+        Testing.Assert.AreEqual(1, Spark.Services.EspIdf.Compare(EspIdfTests.P("v5.5"), EspIdfTests.P("v5.4.2")))
+        Testing.Assert.AreEqual(1, Spark.Services.EspIdf.Compare(EspIdfTests.P("v5.4.2"), EspIdfTests.P("v5.4")))
+        Testing.Assert.AreEqual(1, Spark.Services.EspIdf.Compare(EspIdfTests.P("5.10"), EspIdfTests.P("5.9")), "not as text")
+        Testing.Assert.AreEqual(0, Spark.Services.EspIdf.Compare(EspIdfTests.P("5.4"), EspIdfTests.P("5.4.0")))
+        Testing.Assert.AreEqual(-1, Spark.Services.EspIdf.Compare(EspIdfTests.P("esp-idf"), EspIdfTests.P("v4.4")), "no version is below every version")
+        var dir = EspIdfTests.Fresh("version")
+        var a = EspIdfTests.Idf(IO.Path.Combine(dir, "x"), "5.3.1")
+        Testing.Assert.AreEqual("5.3.1", EspIdfTests.Dump(Spark.Services.EspIdf.VersionOfRoot(a)))
+        var b = EspIdfTests.Idf(IO.Path.Combine(IO.Path.Combine(dir, "v6.1.1"), "esp-idf"))
+        Testing.Assert.AreEqual("6.1.1", EspIdfTests.Dump(Spark.Services.EspIdf.VersionOfRoot(b)))
+        var c = EspIdfTests.Idf(IO.Path.Combine(dir, "esp-idf-v5.2"))
+        Testing.Assert.AreEqual("5.2", EspIdfTests.Dump(Spark.Services.EspIdf.VersionOfRoot(c)))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "espidf: a folder counts with tools/idf.py; the folder esp-idf/tools itself is taken as its parent (also with a slash at the end); others are none"]
+    undefined Roots() {
+        var dir = EspIdfTests.Fresh("roots")
+        var root = EspIdfTests.Idf(IO.Path.Combine(dir, "esp-idf"))
+        Testing.Assert.AreEqual(root, Spark.Services.EspIdf.RootOf(root))
+        Testing.Assert.AreEqual(root, Spark.Services.EspIdf.RootOf(IO.Path.Combine(root, "tools")))
+        Testing.Assert.AreEqual(root, Spark.Services.EspIdf.RootOf(IO.Path.Combine(root, "tools") + "/"))
+        Testing.Assert.AreEqual(root, Spark.Services.EspIdf.RootOf("  " + root + "  "))
+        Testing.Assert.IsTrue(Spark.Services.EspIdf.RootOf(dir) == undefined)
+        Testing.Assert.IsTrue(Spark.Services.EspIdf.RootOf(IO.Path.Combine(dir, "none")) == undefined)
+        Testing.Assert.IsTrue(Spark.Services.EspIdf.RootOf("") == undefined)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "espidf: the order - the setting before IDF_PATH before EIM before the usual folders; a setting without idf.py falls through; IDF_PATH may be the tools folder"]
+    undefined Order() {
+        var dir = EspIdfTests.Fresh("order")
+        var mine = EspIdfTests.Idf(IO.Path.Combine(dir, "mine"), "5.1")
+        var env = EspIdfTests.Idf(IO.Path.Combine(dir, "env"), "5.2")
+        var eimRoot = EspIdfTests.Idf(IO.Path.Combine(IO.Path.Combine(dir, "v5.3"), "esp-idf"))
+        var usual = EspIdfTests.Idf(IO.Path.Combine(IO.Path.Combine(dir, "esp"), "esp-idf"), "6.0")
+        var eim = IO.Path.Combine(dir, "eim_idf.json")
+        IO.File.WriteAllText(eim, "{\"gitPath\":\"/usr/bin/git\",\"idfInstalled\":[{\"activationScript\":\"\",\"id\":\"a\",\"idfToolsPath\":\"\",\"name\":\"v5.3\",\"path\":\"" + eimRoot.Replace("\\", "\\\\") + "\",\"python\":\"\"}],\"idfSelectedId\":\"a\"}")
+        var l = EspIdfTests.Empty()
+        l.Configured = mine
+        l.IdfPathVariable = IO.Path.Combine(env, "tools")
+        l.EimFiles = new List<string>([eim])
+        l.Patterns = new List<string>([usual])
+        var found = l.Find()
+        Testing.Assert.AreEqual(mine, found.Root)
+        Testing.Assert.AreEqual("setting", found.Source)
+        l.Configured = IO.Path.Combine(dir, "nothing")
+        found = l.Find()
+        Testing.Assert.AreEqual(env, found.Root, "IDF_PATH: the tools folder is taken as its parent")
+        Testing.Assert.AreEqual("IDF_PATH", found.Source)
+        l.IdfPathVariable = undefined
+        found = l.Find()
+        Testing.Assert.AreEqual(eimRoot, found.Root, "EIM before the usual folders, though they have a higher version")
+        Testing.Assert.AreEqual("eim", found.Source)
+        Testing.Assert.AreEqual("5.3", found.VersionText())
+        l.EimFiles = new List<string>([IO.Path.Combine(dir, "missing.json")])
+        found = l.Find()
+        Testing.Assert.AreEqual(usual, found.Root)
+        Testing.Assert.AreEqual("folder", found.Source)
+        // nothing: the message names IDF_PATH and where it looked
+        var none = EspIdfTests.Empty()
+        none.Configured = IO.Path.Combine(dir, "nothing")
+        none.EimFiles = new List<string>([IO.Path.Combine(dir, "missing.json")])
+        none.Patterns = new List<string>([IO.Path.Combine(dir, "*", "esp-idf-x")])
+        Testing.Assert.IsTrue(none.Find() == undefined)
+        var text = none.NotFound()
+        Testing.Assert.IsTrue(text.StartsWith("ESP-IDF not found: set IDF_PATH"), text)
+        Testing.Assert.IsTrue(text.Contains(IO.Path.Combine(dir, "nothing") + " (idfPath)") && text.Contains("missing.json") && text.Contains(IO.Path.Combine(dir, "*", "esp-idf-x")), text)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "espidf: eim_idf.json with two installations - the selected one wins, else the highest version; its activation script is taken (a .sh here, a .ps1 on Windows); broken JSON and folders without idf.py count as none"]
+    undefined Eim() {
+        var dir = EspIdfTests.Fresh("eim")
+        var old = EspIdfTests.Idf(IO.Path.Combine(IO.Path.Combine(dir, "v5.4.2"), "esp-idf"))
+        var newer = EspIdfTests.Idf(IO.Path.Combine(IO.Path.Combine(dir, "v6.1.1"), "esp-idf"))
+        var script = IO.Path.Combine(dir, "activate_idf_v5.4.2.sh")
+        IO.File.WriteAllText(script, "")
+        var ps1 = IO.Path.Combine(dir, "Microsoft.PowerShell_profile.ps1")
+        IO.File.WriteAllText(ps1, "")
+        var eim = IO.Path.Combine(dir, "eim_idf.json")
+        var body = "\"idfInstalled\": [\n"
+            + "  {\"activationScript\": \"" + EspIdfTests.Q(script) + "\", \"id\": \"esp-idf-old\", \"idfToolsPath\": \"" + EspIdfTests.Q(dir) + "\", \"name\": \"ESP-IDF v5.4.2\", \"path\": \"" + EspIdfTests.Q(old) + "\", \"python\": \"python3\"},\n"
+            + "  {\"activationScript\": \"" + EspIdfTests.Q(ps1) + "\", \"id\": \"esp-idf-new\", \"idfToolsPath\": \"" + EspIdfTests.Q(dir) + "\", \"name\": \"v6.1.1\", \"path\": \"" + EspIdfTests.Q(newer) + "\", \"python\": \"python3\"},\n"
+            + "  {\"activationScript\": \"\", \"id\": \"gone\", \"name\": \"v9.9\", \"path\": \"" + EspIdfTests.Q(IO.Path.Combine(dir, "gone")) + "\"}\n"
+            + "]"
+        IO.File.WriteAllText(eim, "{\n\"gitPath\": \"git\",\n" + body + ",\n\"idfSelectedId\": \"esp-idf-old\"\n}\n")
+        var l = EspIdfTests.Empty()
+        l.EimFiles = new List<string>([eim])
+        var found = l.Find()
+        Testing.Assert.AreEqual(old, found.Root, "the selected one, though it is older")
+        Testing.Assert.AreEqual(script, found.Activation)
+        Testing.Assert.AreEqual("5.4.2", found.VersionText())
+        // nothing selected (an id that is not there): the highest version; a .ps1 is no script for Linux
+        IO.File.WriteAllText(eim, "{\n" + body + ",\n\"idfSelectedId\": \"esp-idf-none\"\n}\n")
+        found = l.Find()
+        Testing.Assert.AreEqual(newer, found.Root)
+        Testing.Assert.AreEqual("", found.Activation)
+        Testing.Assert.AreEqual("6.1.1", found.VersionText())
+        var w = EspIdfTests.Empty("windows")
+        w.EimFiles = new List<string>([eim])
+        Testing.Assert.AreEqual(ps1, w.Find().Activation, "Windows takes the .ps1")
+        // IDF_PATH on a folder of EIM: its activation script with it
+        l.IdfPathVariable = old
+        found = l.Find()
+        Testing.Assert.AreEqual("IDF_PATH", found.Source)
+        Testing.Assert.AreEqual(script, found.Activation)
+        // broken JSON: no installation
+        IO.File.WriteAllText(eim, "{ not json")
+        l.IdfPathVariable = undefined
+        Testing.Assert.IsTrue(l.Find() == undefined)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "espidf: the usual folders - the highest version of all of them (v6.1.1 before v5.5 and esp-idf-v5.10 before esp-idf-v5.9), `*` matches a part; the list of Windows and of Linux"]
+    undefined Usual() {
+        var dir = EspIdfTests.Fresh("usual")
+        var home = IO.Path.Combine(dir, "home")
+        EspIdfTests.Idf(IO.Path.Combine(IO.Path.Combine(home, "esp"), "esp-idf"))
+        EspIdfTests.Idf(IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(home, "esp"), "v5.5"), "esp-idf"))
+        var best = EspIdfTests.Idf(IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(home, "esp"), "v6.1.1"), "esp-idf"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(home, "esp"), "v7.0"), "esp-idf"))
+        var l = EspIdfTests.Empty()
+        l.Home = home
+        l.Patterns = undefined
+        var patterns = new List<string>()
+        foreach (p in l.PatternsOf()) { if (p.StartsWith(home)) { patterns.Add(p) } }
+        l.Patterns = patterns
+        var found = l.Find()
+        Testing.Assert.AreEqual(best, found.Root, "v7.0 has no idf.py")
+        Testing.Assert.AreEqual("folder", found.Source)
+        // the frameworks of the installer of before: esp-idf-v5.10 is higher than esp-idf-v5.9
+        var fw = IO.Path.Combine(IO.Path.Combine(dir, "Espressif"), "frameworks")
+        EspIdfTests.Idf(IO.Path.Combine(fw, "esp-idf-v5.9"))
+        var ten = EspIdfTests.Idf(IO.Path.Combine(fw, "esp-idf-v5.10"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(fw, "other"))
+        var f = EspIdfTests.Empty()
+        f.Patterns = new List<string>([IO.Path.Combine(fw, "esp-idf-*")])
+        Testing.Assert.AreEqual(ten, f.Find().Root)
+        // the folders next to forge: Toolchains/esp-idf, Toolchains/esp/<version>/esp-idf
+        var forge = IO.Path.Combine(dir, "spark")
+        var bundled = EspIdfTests.Idf(IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(forge, "Toolchains"), "esp"), "v5.5"), "esp-idf"))
+        var t = EspIdfTests.Empty()
+        t.ProgramFolders.Add(forge)
+        t.Patterns = undefined
+        var mine = new List<string>()
+        foreach (p in t.PatternsOf()) { if (p.StartsWith(forge)) { mine.Add(p) } }
+        t.Patterns = mine
+        Testing.Assert.AreEqual(bundled, t.Find().Root)
+        // the lists themselves
+        var lin = new Spark.Services.EspIdfLookup("linux")
+        lin.Home = "/home/u"
+        lin.ProgramFolders.Add("/usr/lib/spark")
+        Testing.Assert.AreEqual("/home/u/esp/esp-idf|/home/u/esp/*/esp-idf|/home/u/.espressif/*/esp-idf|/home/u/.espressif/frameworks/esp-idf-*|/opt/esp-idf|/opt/esp/esp-idf|"
+            + "/usr/lib/spark/Toolchains/esp-idf|/usr/lib/spark/Toolchains/esp/*/esp-idf", "|".Join(lin.PatternsOf()))
+        Testing.Assert.AreEqual("/home/u/.espressif/tools/eim_idf.json", "|".Join(lin.EimFilesOf()))
+        var win = new Spark.Services.EspIdfLookup("windows")
+        win.Home = "C:\\Users\\Anna"
+        win.ProgramFolders.Add("C:\\Program Files\\spark")
+        Testing.Assert.AreEqual("C:\\esp\\*\\esp-idf|C:\\esp\\esp-idf|C:\\Users\\Anna\\esp\\*\\esp-idf|C:\\Users\\Anna\\esp\\esp-idf|C:\\Espressif\\frameworks\\esp-idf-*|"
+            + "C:\\Users\\Anna\\.espressif\\frameworks\\esp-idf-*|C:\\Program Files\\spark\\Toolchains\\esp-idf|C:\\Program Files\\spark\\Toolchains\\esp\\*\\esp-idf", "|".Join(win.PatternsOf()))
+        Testing.Assert.AreEqual("C:\\Espressif\\tools\\eim_idf.json|C:\\Users\\Anna\\.espressif\\tools\\eim_idf.json", "|".Join(win.EimFilesOf()))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "espidf: the command lines - Windows powershell with EIM's script or export.ps1 (quotes doubled, exit code of idf.py), Linux/macOS bash with export.sh or EIM's script"]
+    undefined Commands() {
+        var args = new List<string>(["-p", "COM3", "flash"])
+        // the owner's layout: EIM's v6.1.1 in C:\esp\v6.1.1\esp-idf, without EIM's script: export.ps1 of ESP-IDF
+        var plain = new Spark.Services.EspIdfInstall("C:\\esp\\v6.1.1\\esp-idf", "folder")
+        var c = Spark.Services.EspIdf.Command("windows", plain, args)
+        Testing.Assert.AreEqual(7, c.Count)
+        Testing.Assert.AreEqual("powershell.exe|-NoProfile|-NonInteractive|-ExecutionPolicy|Bypass|-Command|", "|".Join(EspIdfTests.From(c, 0)).Replace(c[6], ""))
+        Testing.Assert.AreEqual(". 'C:\\esp\\v6.1.1\\esp-idf\\export.ps1' | Out-Null; if (-not (Get-Command idf.py -ErrorAction SilentlyContinue)) { Write-Output ('ESP-IDF: ' + "
+            + "'C:\\esp\\v6.1.1\\esp-idf\\export.ps1' + ' did not set up idf.py'); exit 1 }; $global:LASTEXITCODE = 1; idf.py '-p' 'COM3' 'flash'; exit $LASTEXITCODE", c[6])
+        Testing.Assert.IsFalse(c[6].Contains("\""), "no double quote: nothing for the quoting of the command line to escape")
+        // EIM's activation script, a path with a space and a quote
+        var eim = new Spark.Services.EspIdfInstall("C:\\esp\\v6.1.1\\esp-idf", "eim")
+        eim.Activation = "C:\\Users\\O'Neil Smith\\esp\\Microsoft.PowerShell_profile.ps1"
+        c = Spark.Services.EspIdf.Command("windows", eim, args)
+        Testing.Assert.IsTrue(c[6].StartsWith(". 'C:\\Users\\O''Neil Smith\\esp\\Microsoft.PowerShell_profile.ps1' | Out-Null; "), c[6])
+        // a port with a quote stays one argument
+        c = Spark.Services.EspIdf.Command("windows", plain, new List<string>(["-p", "CO'M", "flash"]))
+        Testing.Assert.IsTrue(c[6].Contains("idf.py '-p' 'CO''M' 'flash'; exit $LASTEXITCODE"), c[6])
+        // Linux / macOS: export.sh of the folder, the arguments after the script
+        var lin = new Spark.Services.EspIdfInstall("/home/u/esp/v6.1.1/esp-idf", "folder")
+        c = Spark.Services.EspIdf.Command("linux", lin, new List<string>(["-p", "/dev/ttyUSB0", "flash"]))
+        Testing.Assert.AreEqual("bash", c[0])
+        Testing.Assert.AreEqual("-c", c[1])
+        Testing.Assert.AreEqual("s=\"$1\"; shift; a=(\"$@\"); set --; . \"$s\" >/dev/null 2>&1 || { echo \"ESP-IDF: $s failed (run it in a terminal to see why)\" >&2; exit 1; }; exec idf.py \"${a[@]}\"", c[2])
+        Testing.Assert.AreEqual("fire-idf|/home/u/esp/v6.1.1/esp-idf/export.sh|-p|/dev/ttyUSB0|flash", "|".Join(EspIdfTests.From(c, 3)))
+        lin.Activation = "/home/u/.espressif/activate_idf_v6.1.1.sh"
+        c = Spark.Services.EspIdf.Command("macos", lin, new List<string>(["flash"]))
+        Testing.Assert.AreEqual("fire-idf|/home/u/.espressif/activate_idf_v6.1.1.sh|flash", "|".Join(EspIdfTests.From(c, 3)))
+    }
+
+    [Test "espidf: Resolve - an IdfPy as it is, an exported ESP-IDF directly (idf.py, idf.py.exe on Windows), else the one found with its environment, else the failure"]
+    undefined Resolve() {
+        var dir = EspIdfTests.Fresh("resolve")
+        var root = EspIdfTests.Idf(IO.Path.Combine(dir, "esp-idf"), "6.1.1")
+        var bin = IO.Path.Combine(dir, "bin")
+        IO.Directory.CreateDirectory(bin)
+        IO.File.WriteAllText(IO.Path.Combine(bin, "idf.py"), "")
+        IO.File.WriteAllText(IO.Path.Combine(bin, "idf.py.exe"), "")
+        if (Environment.Platform != "windows") { Process.Run("chmod", ["+x", IO.Path.Combine(bin, "idf.py"), IO.Path.Combine(bin, "idf.py.exe")]) }
+        // given: as it is, nothing is looked for
+        var l = EspIdfTests.Empty()
+        var r = Spark.Services.EspIdf.Flash(l, "/opt/idf/idf.py", "/dev/ttyUSB0")
+        Testing.Assert.IsTrue(r.Ok)
+        Testing.Assert.AreEqual("/opt/idf/idf.py -p /dev/ttyUSB0 flash", " ".Join(r.Command))
+        // exported: IDF_PATH and idf.py on the PATH
+        l.IdfPathVariable = root
+        l.PathVariable = bin
+        r = Spark.Services.EspIdf.Flash(l, undefined, "/dev/ttyUSB0")
+        Testing.Assert.AreEqual("idf.py -p /dev/ttyUSB0 flash", " ".Join(r.Command))
+        Testing.Assert.IsTrue(r.Install == undefined)
+        var w = EspIdfTests.Empty("windows")
+        w.IdfPathVariable = root
+        w.PathVariable = bin
+        Testing.Assert.AreEqual("idf.py.exe -p COM3 flash", " ".Join(Spark.Services.EspIdf.Flash(w, undefined, "COM3").Command))
+        // IDF_PATH without the PATH: export.sh around it
+        l.PathVariable = IO.Path.Combine(dir, "nothing")
+        r = Spark.Services.EspIdf.Flash(l, undefined, "/dev/ttyUSB0")
+        Testing.Assert.IsTrue(r.Ok, r.Failure)
+        Testing.Assert.AreEqual("bash", r.Command[0])
+        Testing.Assert.AreEqual(Spark.Services.EspIdf.Join("linux", [root, "export.sh"]), r.Command[4])
+        Testing.Assert.AreEqual("6.1.1", r.Install.VersionText())
+        // a setting wins over an exported ESP-IDF
+        var other = EspIdfTests.Idf(IO.Path.Combine(dir, "other"))
+        l.PathVariable = bin
+        l.Configured = IO.Path.Combine(other, "tools")
+        r = Spark.Services.EspIdf.Flash(l, undefined, "/dev/ttyUSB0")
+        Testing.Assert.AreEqual(Spark.Services.EspIdf.Join("linux", [other, "export.sh"]), r.Command[4])
+        // nothing: the failure, the command of the PATH as before
+        var none = EspIdfTests.Empty()
+        r = Spark.Services.EspIdf.Flash(none, undefined, "/dev/ttyUSB0")
+        Testing.Assert.IsFalse(r.Ok)
+        Testing.Assert.IsTrue(r.Failure.StartsWith("ESP-IDF not found"), r.Failure)
+        Testing.Assert.AreEqual("idf.py -p /dev/ttyUSB0 flash", " ".Join(r.Command))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "espidf: the flash of DebugEsp32 and of a remote session takes the lookup it is given; without ESP-IDF the flash fails with the message before anything starts"]
+    undefined Flash() {
+        var dir = EspIdfTests.Fresh("flash")
+        var root = EspIdfTests.Idf(IO.Path.Combine(dir, "esp-idf"))
+        var esp = new Spark.Services.DebugEsp32()
+        esp.IdfProject = dir
+        esp.Port = "/dev/ttyUSB0"
+        esp.Idf = EspIdfTests.Empty()
+        esp.Idf.Configured = root
+        var c = esp.FlashCommand()
+        Testing.Assert.AreEqual("bash", c[0])
+        Testing.Assert.AreEqual(Spark.Services.EspIdf.Join("linux", [root, "export.sh"]) + "|-p|/dev/ttyUSB0|flash", "|".Join(EspIdfTests.From(c, 4)))
+        esp.Idf = EspIdfTests.Empty()
+        esp.Flash()
+        Testing.Assert.AreEqual("failed", esp.State)
+        Testing.Assert.IsTrue(esp.Failure.StartsWith("ESP-IDF not found"), esp.Failure)
+        var run = new Spark.Services.DebugRun()
+        run.Remote = new Spark.Services.RemoteSession("esp32", "COM7", 115200)
+        run.Remote.Idf = EspIdfTests.Empty("windows")
+        run.Remote.Idf.IdfPathVariable = IO.Path.Combine(root, "tools")
+        c = run.FlashCommand()
+        Testing.Assert.AreEqual("powershell.exe", c[0])
+        Testing.Assert.IsTrue(c[6].Contains("idf.py '-p' 'COM7' 'flash'"), c[6])
+        IO.Directory.Delete(dir, true)
+    }
+}

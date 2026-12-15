@@ -302,6 +302,9 @@ namespace SparkApp {
             // (a project keeps the ESP-IDF project of a board in native/out/<target>/idf; a single file has none)
             if (b.Explorer.IsOpen && b.Explorer.StartupProject != undefined) { session.OutputProject = b.Explorer.StartupProject.Path }
             if (b.Bar.Lines.WaitIsSet(kind)) { session.WaitMs = b.Bar.Lines.Wait(kind) }
+            // (the ESP-IDF folder of settings.json, "spark.idfPath" - empty: IDF_PATH, the installations of EIM, the usual folders: Spark.Services.EspIdfLookup)
+            any idf = b.Settings.Get("spark", "idfPath", "")
+            if (idf is of string && idf!string != "") { session.IdfPath = idf!string }
             b.Debugger.StartRemote(program, take session, overlays)
         }
 

@@ -325,6 +325,35 @@ class F1Tests {
         again.Press("cancel")
     }
 
+    [Test "the settings dialog: the ESP-IDF folder (spark.idfPath) on General - the line below says what is found (the folder esp-idf/tools as its parent), a folder without tools/idf.py says so, OK keeps it"]
+    undefined IdfFolder() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-idf-setting-" + Spark.Services.Clock.Ticks())
+        var root = IO.Path.Combine(IO.Path.Combine(dir, "v6.1.1"), "esp-idf")
+        IO.Directory.CreateDirectory(IO.Path.Combine(root, "tools"))
+        IO.File.WriteAllText(IO.Path.Combine(IO.Path.Combine(root, "tools"), "idf.py"), "")
+        var w = SparkShots.Make("idfsetting")
+        w.Begin(new string[0])
+        w.Options(w)
+        SparkApp.SettingsDialog s = w.OpenDialog!SparkApp.SettingsDialog
+        Testing.Assert.AreEqual("", s.IdfPath.Text)
+        Testing.Assert.IsTrue(s.IdfFound.Text != "", "the line says what is found or where it looked")
+        var none = IO.Path.Combine(dir, "nothing")
+        s.IdfPath.Text = none
+        s.ShowIdf()
+        Testing.Assert.IsTrue(s.IdfFound.Text.Contains(none), s.IdfFound.Text)
+        s.IdfPath.Text = IO.Path.Combine(root, "tools")
+        s.ShowIdf()
+        Testing.Assert.AreEqual("ESP-IDF 6.1.1 in " + root + " (setting).", s.IdfFound.Text)
+        s.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.AreEqual(IO.Path.Combine(root, "tools"), w.Settings.Get("spark", "idfPath", ""))
+        w.Options(w)
+        SparkApp.SettingsDialog again = w.OpenDialog!SparkApp.SettingsDialog
+        Testing.Assert.AreEqual(IO.Path.Combine(root, "tools"), again.IdfPath.Text)
+        again.Press("cancel")
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "the explorer's context menu: what fits the node (files, a project, the solution), set as startup project, add a reference; a file dragged into a folder moves (an open document follows)"]
     undefined ExplorerMenuAndDrag() {
         var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-sln-menu")

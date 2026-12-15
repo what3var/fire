@@ -1,0 +1,493 @@
+#import "json"
+#import "process"
+#import "filesystem"
+
+// ESP-IDF without the PATH (docs/targets/esp32.md "spark"): where an ESP-IDF is (EspIdfLookup.Find - the folder of spark's settings, IDF_PATH, the
+// installations of Espressif's installer EIM in eim_idf.json, the usual folders; the highest version) and the command that runs its idf.py with ESP-IDF's
+// environment (EspIdf.Command: the activation script of EIM or ESP-IDF's own export script around idf.py - PowerShell on Windows, bash elsewhere), so that
+// the flash of a board works without an ESP-IDF that was exported before spark started. Everything that depends on the machine (the platform, the
+// variables, the home folder, the folders to look in) is a field of the lookup: the tests give folders of their own and build the command lines of
+// Windows on Linux.
+namespace Spark.Services {
+    /// An ESP-IDF that was found.
+    class EspIdfInstall {
+        /// the folder of ESP-IDF (the one with tools/idf.py)
+        public string Root = ""
+        /// its version as numbers (6, 1, 1; empty: unknown)
+        public List<int> Version
+        /// the activation script of EIM for it ("" none: ESP-IDF's own export script is taken)
+        public string Activation = ""
+        /// where it came from: "setting", "IDF_PATH", "eim", "folder"
+        public string Source = ""
+        /// the installation EIM selected (idfSelectedId)
+        public bool Selected = false
+        construct(string root, string source) {
+            this.Root = root
+            this.Source = source
+            this.Version = new List<int>()
+        }
+        public string VersionText() {
+            if (this.Version.Count == 0) { return "" }
+            var parts = new List<string>()
+            foreach (n in this.Version) { parts.Add("" + n) }
+            return ".".Join(parts)
+        }
+    }
+
+    /// What runs idf.py: the command (program first), or why there is none (Failure; Command is then the plain `idf.py` of the PATH).
+    class EspIdfCommand {
+        public List<string> Command
+        public string Failure = ""
+        /// the ESP-IDF it runs (undefined: an IdfPy as it was given, or an ESP-IDF that was exported - idf.py from the PATH)
+        public EspIdfInstall Install = undefined
+        construct() { this.Command = new List<string>() }
+        public bool Ok { get { return this.Failure == "" } }
+    }
+
+    /// Where ESP-IDF is looked for, in this order: Configured (spark's setting `idfPath`; the folder `esp-idf/tools` itself is taken as well), IDF_PATH,
+    /// the installations of EIM (eim_idf.json: the one it selected, else the highest version), then the usual folders (the highest version of all of
+    /// them). A folder counts when it has tools/idf.py. When IDF_PATH is set and idf.py is on the PATH (an ESP-IDF that was exported), Exported() is true:
+    /// idf.py is called as it is.
+    class EspIdfLookup {
+        /// "windows", "macos", "linux"
+        public string Os = "linux"
+        /// a folder chosen by the user (spark's setting `idfPath`; undefined or "": none)
+        public string Configured = undefined
+        /// the values of IDF_PATH and PATH
+        public string IdfPathVariable = undefined
+        public string PathVariable = undefined
+        /// the home folder (HOME, USERPROFILE)
+        public string Home = undefined
+        /// the folders of spark and forge (each with Toolchains/esp-idf, Toolchains/esp/*/esp-idf)
+        public List<string> ProgramFolders
+        /// the files eim_idf.json can be (undefined: Os and Home decide - EimFilesOf)
+        public List<string> EimFiles = undefined
+        /// the usual folders, `*` for any one name in a part (undefined: Os, Home and ProgramFolders decide - PatternsOf)
+        public List<string> Patterns = undefined
+        /// what Find looked at (for the message when there is nothing)
+        public List<string> Looked
+
+        construct(string os = "linux") {
+            this.Os = os
+            this.ProgramFolders = new List<string>()
+            this.Looked = new List<string>()
+        }
+
+        /// The lookup of this machine: its platform and variables, the folder of spark and of `forge` (undefined: Tools.Forge()), `configured` the folder
+        /// of spark's settings.
+        public static EspIdfLookup ForMachine(string configured = undefined, string forge = undefined) {
+            var l = new EspIdfLookup(Environment.Platform == "windows" ? "windows" : (Environment.Platform == "macos" ? "macos" : "linux"))
+            l.Configured = configured
+            l.IdfPathVariable = Environment.Get("IDF_PATH")
+            l.PathVariable = Environment.Get("PATH")
+            any home = Environment.Get(l.Os == "windows" ? "USERPROFILE" : "HOME")
+            if (home == undefined || home == "") { home = Environment.Get("HOME") }
+            if (home == undefined || home == "") {
+                try { home = IO.Directory.GetHomeDirectory() } catch (Exception e) { }
+            }
+            if (home is of string) { l.Home = home!string }
+            if (forge == undefined) { forge = Tools.Forge() }
+            if (forge != undefined && forge != "") { l.ProgramFolders.Add(IO.Path.GetDirectoryName(forge)) }
+            any program = Environment.ProgramPath
+            if (program is of string && program!string != "") {
+                var dir = IO.Path.GetDirectoryName(program!string)
+                if (!l.ProgramFolders.Contains(dir)) { l.ProgramFolders.Add(dir) }
+            }
+            return l
+        }
+
+        /// The ESP-IDF that was exported: IDF_PATH set and idf.py on the PATH (Windows: idf.py.exe - a script cannot be started there).
+        public bool Exported() {
+            if (this.IdfPathVariable == undefined || this.IdfPathVariable == "" || this.PathVariable == undefined || this.PathVariable == "") { return false }
+            return Process.Which(EspIdf.DirectName(this.Os), this.PathVariable) != undefined
+        }
+
+        /// The files of EIM: Windows C:\Espressif\tools\eim_idf.json and <home>\.espressif\tools\eim_idf.json, elsewhere ~/.espressif/tools/eim_idf.json.
+        public List<string> EimFilesOf() {
+            if (this.EimFiles != undefined) { return this.EimFiles }
+            var r = new List<string>()
+            if (this.Os == "windows") { r.Add("C:\\Espressif\\tools\\eim_idf.json") }
+            if (this.Home != undefined && this.Home != "") { r.Add(EspIdf.Join(this.Os, [this.Home, ".espressif", "tools", "eim_idf.json"])) }
+            return r
+        }
+
+        /// The usual folders of an ESP-IDF, in the order they are looked at (a `*` is any one name).
+        public List<string> PatternsOf() {
+            if (this.Patterns != undefined) { return this.Patterns }
+            var os = this.Os
+            var r = new List<string>()
+            var home = this.Home != undefined && this.Home != "" ? this.Home : undefined
+            if (os == "windows") {
+                // (EIM puts a version into C:\esp\<version>\esp-idf; the installer of before into C:\Espressif\frameworks\esp-idf-v<version>)
+                r.Add("C:\\esp\\*\\esp-idf")
+                r.Add("C:\\esp\\esp-idf")
+                if (home != undefined) {
+                    r.Add(EspIdf.Join(os, [home, "esp", "*", "esp-idf"]))
+                    r.Add(EspIdf.Join(os, [home, "esp", "esp-idf"]))
+                }
+                r.Add("C:\\Espressif\\frameworks\\esp-idf-*")
+                if (home != undefined) { r.Add(EspIdf.Join(os, [home, ".espressif", "frameworks", "esp-idf-*"])) }
+            } else {
+                if (home != undefined) {
+                    r.Add(EspIdf.Join(os, [home, "esp", "esp-idf"]))
+                    r.Add(EspIdf.Join(os, [home, "esp", "*", "esp-idf"]))
+                    // (EIM on Linux and macOS: ~/.espressif/<version>/esp-idf; the installer of before: ~/.espressif/frameworks/esp-idf-v<version>)
+                    r.Add(EspIdf.Join(os, [home, ".espressif", "*", "esp-idf"]))
+                    r.Add(EspIdf.Join(os, [home, ".espressif", "frameworks", "esp-idf-*"]))
+                }
+                r.Add("/opt/esp-idf")
+                r.Add("/opt/esp/esp-idf")
+            }
+            foreach (p in this.ProgramFolders) {
+                r.Add(EspIdf.Join(os, [p, "Toolchains", "esp-idf"]))
+                r.Add(EspIdf.Join(os, [p, "Toolchains", "esp", "*", "esp-idf"]))
+            }
+            return r
+        }
+
+        /// The installations of eim_idf.json (EIM: idfInstalled[] with path, activationScript, name; idfSelectedId) - those whose folder has tools/idf.py; the
+        /// selected one first. A file that is not there or not JSON: none.
+        public List<EspIdfInstall> EimInstalls() {
+            var r = new List<EspIdfInstall>()
+            foreach (file in this.EimFilesOf()) {
+                if (!IO.File.Exists(file)) {
+                    this.Looked.Add(file)
+                    continue
+                }
+                this.Looked.Add(file)
+                any o = undefined
+                try { o = Json.Parse(IO.File.ReadAllText(file)) } catch (Exception e) { continue }
+                var selected = J.Str(o, "idfSelectedId", "")
+                foreach (x in J.Arr(o, "idfInstalled")) {
+                    var path = J.Str(x, "path", "")
+                    if (path == "") { continue }
+                    var root = EspIdf.RootOf(path)
+                    if (root == undefined) { continue }
+                    var it = new EspIdfInstall(root, "eim")
+                    var script = J.Str(x, "activationScript", "")
+                    if (script != "" && EspIdf.ScriptFits(this.Os, script) && IO.File.Exists(script)) { it.Activation = script }
+                    it.Version = EspIdf.VersionOfRoot(root)
+                    if (it.Version.Count == 0) { it.Version = EspIdf.ParseVersion(J.Str(x, "name", "")) }
+                    it.Selected = selected != "" && J.Str(x, "id", "") == selected
+                    if (it.Selected) { r.Insert(0, take it) }
+                    else { r.Add(take it) }
+                }
+            }
+            return r
+        }
+
+        /// The ESP-IDF to use (undefined: none - Looked says where Find looked). An exported one is not looked for here (Exported()).
+        public EspIdfInstall Find() {
+            this.Looked.Clear()
+            List<EspIdfInstall> eim = undefined
+            // 1. the folder of spark's settings, 2. IDF_PATH
+            var given = this.Given(this.Configured, "setting")
+            if (given == undefined) { given = this.Given(this.IdfPathVariable, "IDF_PATH") }
+            if (given != undefined) {
+                eim = this.EimInstalls()
+                this.TakeActivation(given, eim)
+                return given
+            }
+            // 3. EIM: the installation it selected, else the highest version
+            eim = this.EimInstalls()
+            if (eim.Count > 0) { return EspIdf.Highest(eim, eim[0].Selected ? eim[0] : undefined) }
+            // 4. the usual folders: the highest version
+            var found = new List<EspIdfInstall>()
+            foreach (pattern in this.PatternsOf()) {
+                this.Looked.Add(pattern)
+                foreach (dir in EspIdf.Expand(pattern)) {
+                    var root = EspIdf.RootOf(dir)
+                    if (root == undefined) { continue }
+                    var it = new EspIdfInstall(root, "folder")
+                    it.Version = EspIdf.VersionOfRoot(root)
+                    found.Add(take it)
+                }
+            }
+            if (found.Count == 0) { return undefined }
+            return EspIdf.Highest(found, undefined)
+        }
+
+        // a folder that was given (the setting, IDF_PATH): its ESP-IDF, undefined when it has none
+        EspIdfInstall Given(string folder, string source) {
+            if (folder == undefined || folder.Trim() == "") { return undefined }
+            this.Looked.Add(folder.Trim() + (source == "setting" ? " (idfPath)" : " (IDF_PATH)"))
+            var root = EspIdf.RootOf(folder.Trim())
+            if (root == undefined) { return undefined }
+            var it = new EspIdfInstall(root, source)
+            it.Version = EspIdf.VersionOfRoot(root)
+            return it
+        }
+
+        // the activation script of EIM for the same folder
+        undefined TakeActivation(EspIdfInstall it, List<EspIdfInstall> eim) {
+            foreach (e in eim) {
+                if (e.Activation != "" && EspIdf.SameFolder(this.Os, e.Root, it.Root)) {
+                    it.Activation = e.Activation
+                    return
+                }
+            }
+        }
+
+        /// The message when there is no ESP-IDF.
+        public string NotFound() {
+            return "ESP-IDF not found: set IDF_PATH (or \"idfPath\" in spark's settings) to the ESP-IDF folder - the one with tools/idf.py -, or install it "
+                + "with Espressif's installer (EIM). Looked in: " + ", ".Join(this.Looked)
+        }
+    }
+
+    /// The pieces of the lookup and the command lines (pure: the platform is a parameter).
+    class EspIdf {
+        /// idf.py as a program of the PATH: Windows idf.py.exe (the launcher of ESP-IDF; a .py cannot be started there), elsewhere idf.py.
+        public static string DirectName(string os) { return os == "windows" ? "idf.py.exe" : "idf.py" }
+
+        /// The parts joined with the separator of `os`.
+        public static string Join(string os, any parts) {
+            var sep = os == "windows" ? "\\" : "/"
+            var r = ""
+            foreach (x in parts) {
+                string p = x!string
+                if (r == "") { r = p }
+                else if (r.EndsWith("/") || r.EndsWith("\\")) { r = r + p }
+                else { r = r + sep + p }
+            }
+            return r
+        }
+
+        /// The ESP-IDF folder of `folder`: itself when it has tools/idf.py, its parent when it is that tools folder (`...\esp-idf\tools`); else undefined.
+        public static string RootOf(string folder) {
+            if (folder == undefined) { return undefined }
+            var f = folder.Trim()
+            while (f.Length > 3 && (f.EndsWith("/") || f.EndsWith("\\"))) { f = f.Substring(0, f.Length - 1) }
+            if (f == "") { return undefined }
+            try {
+                if (IO.File.Exists(IO.Path.Combine(IO.Path.Combine(f, "tools"), "idf.py"))) { return f }
+                if (IO.File.Exists(IO.Path.Combine(f, "idf.py"))) {
+                    var up = IO.Path.GetDirectoryName(f)
+                    if (up != undefined && up != "" && IO.File.Exists(IO.Path.Combine(IO.Path.Combine(up, "tools"), "idf.py"))) { return up }
+                }
+            } catch (Exception e) { }
+            return undefined
+        }
+
+        /// The folders a pattern names (a `*` in a part: each folder there whose name fits; the rest of the pattern below it).
+        public static List<string> Expand(string pattern) {
+            var r = new List<string>()
+            var star = pattern.IndexOf("*")
+            if (star < 0) {
+                if (IO.Directory.Exists(pattern)) { r.Add(pattern) }
+                return r
+            }
+            var cut = EspIdf.LastSeparator(pattern.Substring(0, star))
+            if (cut < 0) { return r }
+            var parent = pattern.Substring(0, cut)
+            if (parent == "" || parent.EndsWith(":")) { parent = parent + pattern.Substring(cut, 1) }
+            var rest = pattern.Substring(cut + 1)
+            var next = EspIdf.FirstSeparator(rest)
+            var part = next < 0 ? rest : rest.Substring(0, next)
+            var below = next < 0 ? "" : rest.Substring(next + 1)
+            var at = part.IndexOf("*")
+            var prefix = part.Substring(0, at).ToLower()
+            var suffix = part.Substring(at + 1).ToLower()
+            List<string> subs = undefined
+            try {
+                if (!IO.Directory.Exists(parent)) { return r }
+                subs = IO.Directory.GetDirectories(parent)
+            } catch (Exception e) { return r }
+            var names = new List<string>()
+            foreach (s in subs) { names.Add(IO.Path.GetFileName(s)) }
+            names.Sort((string x, string y) => x.CompareTo(y))
+            foreach (name in names) {
+                var low = name.ToLower()
+                if (low.Length < prefix.Length + suffix.Length || !low.StartsWith(prefix) || !low.EndsWith(suffix)) { continue }
+                var dir = IO.Path.Combine(parent, name)
+                if (below == "") { r.Add(dir) }
+                else { foreach (x in EspIdf.Expand(IO.Path.Combine(dir, below))) { r.Add(x) } }
+            }
+            return r
+        }
+
+        static defined int LastSeparator(string s) {
+            var a = s.LastIndexOf("/")
+            var b = s.LastIndexOf("\\")
+            return a > b ? a : b
+        }
+
+        static defined int FirstSeparator(string s) {
+            var a = s.IndexOf("/")
+            var b = s.IndexOf("\\")
+            if (a < 0) { return b }
+            if (b < 0) { return a }
+            return a < b ? a : b
+        }
+
+        /// The numbers of a version in a text: "v6.1.1" 6.1.1, "esp-idf-v5.5" 5.5, "ESP-IDF v5.4-dev" 5.4 (the first run of digits and dots; empty: none).
+        public static List<int> ParseVersion(string text) {
+            var r = new List<int>()
+            if (text == undefined) { return r }
+            var digits = "0123456789"
+            var i = 0
+            while (i < text.Length && !digits.Contains(text.Substring(i, 1))) { i = i + 1 }
+            var current = ""
+            while (i < text.Length) {
+                var c = text.Substring(i, 1)
+                if (digits.Contains(c)) { current = current + c }
+                else if (c == "." && current != "") {
+                    r.Add(current.ToInt())
+                    current = ""
+                } else { break }
+                i = i + 1
+            }
+            if (current != "") { r.Add(current.ToInt()) }
+            return r
+        }
+
+        /// The version of an ESP-IDF folder: tools/cmake/version.cmake (IDF_VERSION_MAJOR/MINOR/PATCH), else the name of the folder or of the one above it
+        /// (`v6.1.1\esp-idf`, `esp-idf-v5.5`).
+        public static List<int> VersionOfRoot(string root) {
+            var r = new List<int>()
+            try {
+                var file = IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(root, "tools"), "cmake"), "version.cmake")
+                if (IO.File.Exists(file)) {
+                    var text = IO.File.ReadAllText(file)
+                    foreach (key in ["IDF_VERSION_MAJOR", "IDF_VERSION_MINOR", "IDF_VERSION_PATCH"]) {
+                        var at = text.IndexOf(key + " ")
+                        if (at < 0) { break }
+                        var from = at + key.Length
+                        var v = EspIdf.ParseVersion(text.Substring(from, text.Length - from < 8 ? text.Length - from : 8))
+                        if (v.Count == 0) { break }
+                        r.Add(v[0])
+                    }
+                    if (r.Count > 0) { return r }
+                }
+            } catch (Exception e) { }
+            r = EspIdf.ParseVersion(IO.Path.GetFileName(root))
+            if (r.Count == 0) { r = EspIdf.ParseVersion(IO.Path.GetFileName(IO.Path.GetDirectoryName(root))) }
+            return r
+        }
+
+        /// Compares two versions by their numbers (6.1.1 > 5.5 > 5.4.2; a missing number is 0; no version is below every version).
+        public static defined int Compare(List<int> a, List<int> b) {
+            if (a.Count == 0 || b.Count == 0) { return a.Count == b.Count ? 0 : (a.Count == 0 ? -1 : 1) }
+            var n = a.Count > b.Count ? a.Count : b.Count
+            for (var i = 0; i < n; i = i + 1) {
+                var x = i < a.Count ? a[i] : 0
+                var y = i < b.Count ? b[i] : 0
+                if (x != y) { return x < y ? -1 : 1 }
+            }
+            return 0
+        }
+
+        /// `preferred` when it is given, else the highest version of `list` (the first of the same version).
+        public static EspIdfInstall Highest(List<EspIdfInstall> list, EspIdfInstall preferred) {
+            if (preferred != undefined) { return preferred }
+            EspIdfInstall best = undefined
+            foreach (x in list) {
+                if (best == undefined || EspIdf.Compare(x.Version, best.Version) > 0) { best = x }
+            }
+            return best
+        }
+
+        /// Whether the script of EIM is one this platform runs: Windows a .ps1, elsewhere a shell script (not a .ps1, .bat).
+        public static bool ScriptFits(string os, string script) {
+            var low = script.ToLower()
+            if (os == "windows") { return low.EndsWith(".ps1") }
+            return !low.EndsWith(".ps1") && !low.EndsWith(".bat") && !low.EndsWith(".cmd")
+        }
+
+        /// Whether two folders are the same (Windows: without case, either slash).
+        public static bool SameFolder(string os, string a, string b) {
+            var x = a.Replace("\\", "/")
+            var y = b.Replace("\\", "/")
+            while (x.EndsWith("/")) { x = x.Substring(0, x.Length - 1) }
+            while (y.EndsWith("/")) { y = y.Substring(0, y.Length - 1) }
+            if (os == "windows") { return x.ToLower() == y.ToLower() }
+            return x == y
+        }
+
+        /// A text as a PowerShell literal: in single quotes, a quote doubled (also the typographic ones PowerShell takes as quotes).
+        public static string PsQuote(string text) {
+            var t = text.Replace("'", "''").Replace("\u2018", "\u2018\u2018").Replace("\u2019", "\u2019\u2019").Replace("\u201A", "\u201A\u201A").Replace("\u201B", "\u201B\u201B")
+            return "'" + t + "'"
+        }
+
+        /// The script that sets up the environment of `install` on `os`: the activation script of EIM, else ESP-IDF's export.ps1 (Windows; export.bat
+        /// when there is no export.ps1) or export.sh.
+        public static string ScriptOf(string os, EspIdfInstall install) {
+            if (install.Activation != "") { return install.Activation }
+            if (os == "windows") {
+                var ps1 = EspIdf.Join(os, [install.Root, "export.ps1"])
+                if (os == Environment.Platform && !IO.File.Exists(ps1) && IO.File.Exists(EspIdf.Join(os, [install.Root, "export.bat"]))) { return EspIdf.Join(os, [install.Root, "export.bat"]) }
+                return ps1
+            }
+            return EspIdf.Join(os, [install.Root, "export.sh"])
+        }
+
+        /// The command that runs `idf.py <args>` of `install` with its environment on `os` (the program first):
+        /// - Windows, a .ps1 (EIM's activation script, ESP-IDF's export.ps1): `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command
+        ///   <text>` - the text dot-sources the script and calls idf.py (an alias or function the script defines, or idf.py.exe of its PATH), the exit code of
+        ///   idf.py is that of powershell; only single quotes in the text (paths with spaces or quotes are PowerShell literals), so the quoting of the command
+        ///   line (CommandLineToArgvW) has nothing to escape in it.
+        /// - Windows with only export.bat (ESP-IDF before 4.0): `cmd.exe /d /c call <export.bat> >nul && idf.py <args>`, each a word of its own (cmd gets
+        ///   the quoted path as it is: the line does not start with a quote, so cmd strips none).
+        /// - elsewhere: `bash -c <text> fire-idf <script> <args...>` - the script is sourced without arguments, then `exec idf.py "$@"`.
+        public static List<string> Command(string os, EspIdfInstall install, List<string> args) {
+            var r = new List<string>()
+            var script = EspIdf.ScriptOf(os, install)
+            if (os == "windows") {
+                if (script.ToLower().EndsWith(".bat")) {
+                    foreach (x in ["cmd.exe", "/d", "/c", "call", script, ">nul", "&&", "idf.py"]) { r.Add(x) }
+                    foreach (a in args) { r.Add(a) }
+                    return r
+                }
+                var words = new List<string>()
+                foreach (a in args) { words.Add(EspIdf.PsQuote(a)) }
+                var s = EspIdf.PsQuote(script)
+                var text = ". " + s + " | Out-Null; "
+                    + "if (-not (Get-Command idf.py -ErrorAction SilentlyContinue)) { Write-Output ('ESP-IDF: ' + " + s + " + ' did not set up idf.py'); exit 1 }; "
+                    + "$global:LASTEXITCODE = 1; idf.py " + " ".Join(words) + "; exit $LASTEXITCODE"
+                foreach (x in ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", text]) { r.Add(x) }
+                return r
+            }
+            r.Add("bash")
+            r.Add("-c")
+            r.Add("s=\"$1\"; shift; a=(\"$@\"); set --; . \"$s\" >/dev/null 2>&1 || { echo \"ESP-IDF: $s failed (run it in a terminal to see why)\" >&2; exit 1; }; exec idf.py \"${a[@]}\"")
+            r.Add("fire-idf")
+            r.Add(script)
+            foreach (a in args) { r.Add(a) }
+            return r
+        }
+
+        /// What runs `idf.py <args>`: an IdfPy that was given as it is; an ESP-IDF that was exported as idf.py of the PATH; else the ESP-IDF the lookup
+        /// finds with its environment (Command) - or the failure that says where it looked.
+        public static EspIdfCommand Resolve(EspIdfLookup lookup, string idfPy, List<string> args) {
+            var r = new EspIdfCommand()
+            if (idfPy != undefined && idfPy != "") {
+                r.Command.Add(idfPy)
+                foreach (a in args) { r.Command.Add(a) }
+                return r
+            }
+            // (a folder of the settings that is an ESP-IDF wins over an exported one)
+            var configured = lookup.Configured != undefined && EspIdf.RootOf(lookup.Configured) != undefined
+            if (!configured && lookup.Exported()) {
+                r.Command.Add(EspIdf.DirectName(lookup.Os))
+                foreach (a in args) { r.Command.Add(a) }
+                return r
+            }
+            var install = lookup.Find()
+            if (install == undefined) {
+                r.Failure = lookup.NotFound()
+                r.Command.Add("idf.py")
+                foreach (a in args) { r.Command.Add(a) }
+                return r
+            }
+            r.Install = install
+            r.Command = EspIdf.Command(lookup.Os, install, args)
+            return r
+        }
+
+        /// The flash of a board (`idf.py -p <port> flash`) - see Resolve.
+        public static EspIdfCommand Flash(EspIdfLookup lookup, string idfPy, string port) {
+            return EspIdf.Resolve(lookup, idfPy, new List<string>(["-p", port, "flash"]))
+        }
+    }
+}

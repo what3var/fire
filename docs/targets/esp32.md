@@ -5,8 +5,10 @@ debugs it on the board over its serial port.
 
 ## Setup
 
-1. Install ESP-IDF (5.x; tested with 5.5) and note its folder (the one with `export.sh` / `export.bat`).
-2. In spark: *Tools > Toolchain Settings > ESP32 Board* - the ESP-IDF folder (empty: `IDF_PATH`).
+1. Install ESP-IDF (5.x or 6.x; tested with 5.5) - for example with Espressif's installer EIM (Windows: `C:\esp\v6.1.1\esp-idf`). spark finds it by
+   itself ([below](#how-spark-finds-esp-idf)); it does not have to be exported and need not be on the `PATH`.
+2. Only when it is somewhere else: in spark *Tools > Options > General > ESP-IDF folder* (`spark.idfPath` in spark's `settings.json`) - the folder with
+   `tools/idf.py` (its `tools` folder itself is taken as well). The line below the field says which ESP-IDF spark takes.
 3. Plug in the board. The serial port and the baud rate are in *Project > Properties > Native & Toolchain > Board (ESP32)*; *auto* finds the only USB
    serial port.
 
@@ -22,10 +24,47 @@ for (var i = 0; i < 5; i++) {
 ```
 
 In spark: choose the target **esp32** in the *Build* tool strip, then the **Interface** (serial port) and its baud rate that appear next to it, then **Remote**. spark builds a debug
-build into an ESP-IDF project (`main` component plus a `CMakeLists.txt`; for a project in `native/out/esp32/idf` beside the project file, kept between runs so `idf.py` builds incrementally and `sdkconfig` stays - forge does not take it as source - for a single file in the temporary folder), runs `idf.py -p <port> flash` (ESP-IDF exported), connects over the serial line and debugs as on this
+build into an ESP-IDF project (`main` component plus a `CMakeLists.txt`; for a project in `native/out/esp32/idf` beside the project file, kept between runs so `idf.py` builds incrementally and `sdkconfig` stays - forge does not take it as source - for a single file in the temporary folder), runs `idf.py -p <port> flash` (with ESP-IDF's environment, [below](#how-spark-finds-esp-idf)), connects over the serial line and debugs as on this
 machine: breakpoints, stepping, variables, the board's console in the **Output** panel and the input field as the board's standard input ([spark, "Debugging on a remote target"](../tools/spark.md),
 [protocol](../spec/NATIVE_DEBUG_PROTOCOL.md)). *Not tried on a board*: the debug build, the UART frames and the late `hello` are tested with the VM as a fake board and the C of the agent compiles
 for the ESP8266 SDK; the ESP32 build of the agent and the flash were not run here.
+
+### How spark finds ESP-IDF
+
+spark (`Spark.Services.EspIdfLookup`, `tools/spark/services/56_espidf.fire`) takes the first of these that has `tools/idf.py` (a `.../esp-idf/tools` folder
+counts as its parent):
+
+1. the **ESP-IDF folder** of spark's settings (`spark.idfPath`);
+2. an **exported** ESP-IDF - `IDF_PATH` is set and `idf.py` is on the `PATH` (Windows: `idf.py.exe`): idf.py is called as it is, nothing else is done;
+3. `IDF_PATH` (not exported);
+4. the installations of **EIM** (Espressif's installer) in `eim_idf.json` - Windows `C:\Espressif\tools\eim_idf.json` and
+   `%USERPROFILE%\.espressif\tools\eim_idf.json`, Linux/macOS `~/.espressif/tools/eim_idf.json`: the one EIM selected (`idfSelectedId`), else the
+   highest version;
+5. the usual folders - Windows `C:\esp\*\esp-idf`, `C:\esp\esp-idf`, `%USERPROFILE%\esp\*\esp-idf`, `%USERPROFILE%\esp\esp-idf`,
+   `C:\Espressif\frameworks\esp-idf-*`, `%USERPROFILE%\.espressif\frameworks\esp-idf-*`; Linux/macOS `~/esp/esp-idf`, `~/esp/*/esp-idf`,
+   `~/.espressif/*/esp-idf`, `~/.espressif/frameworks/esp-idf-*`, `/opt/esp-idf`, `/opt/esp/esp-idf`; then `Toolchains/esp-idf` and
+   `Toolchains/esp/*/esp-idf` next to spark and forge - of all of them the **highest version** (`tools/cmake/version.cmake`, else the folder name:
+   v6.1.1 is above v5.5, v5.10 above v5.9).
+
+Nothing found: the flash fails with *ESP-IDF not found: set IDF_PATH (or "idfPath" in spark's settings) ... Looked in: ...* and the list of what was
+looked at.
+
+idf.py then runs with ESP-IDF's environment (cmake, ninja, the Xtensa/RISC-V compilers, its Python), set up for this one call:
+
+- **Windows**: `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "<text>"` - the text dot-sources EIM's activation script of that
+  installation (`activationScript` of `eim_idf.json`, a `.ps1`) or ESP-IDF's own `export.ps1`, then calls `idf.py` and ends with its exit code. For
+  `C:\esp\v6.1.1\esp-idf` without an EIM script the text is
+
+  ```powershell
+  . 'C:\esp\v6.1.1\esp-idf\export.ps1' | Out-Null; if (-not (Get-Command idf.py -ErrorAction SilentlyContinue)) { Write-Output ('ESP-IDF: ' + 'C:\esp\v6.1.1\esp-idf\export.ps1' + ' did not set up idf.py'); exit 1 }; $global:LASTEXITCODE = 1; idf.py '-p' 'COM3' 'flash'; exit $LASTEXITCODE
+  ```
+
+  Every path and argument is a PowerShell literal in single quotes (a quote in it doubled), so the text has no double quote and the quoting of the
+  command line has nothing to escape in it - also for folders with spaces. (Only an ESP-IDF older than 4.0, without `export.ps1`, takes
+  `cmd.exe /d /c call <export.bat> >nul && idf.py ...`.)
+- **Linux/macOS**: `bash -c 's="$1"; shift; a=("$@"); set --; . "$s" >/dev/null 2>&1 || { ...; exit 1; }; exec idf.py "${a[@]}"' fire-idf <export.sh or
+  EIM's activate_idf_*.sh> -p /dev/ttyUSB0 flash` - the script is sourced without arguments, idf.py replaces the shell (its exit code is the one of the
+  command).
 
 From the command line:
 

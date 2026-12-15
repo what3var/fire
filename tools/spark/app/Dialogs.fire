@@ -769,6 +769,9 @@ namespace SparkApp {
         public UI.TextBox McpPort
         // and the assistant (spark.assistant, Tools > Assistant)
         public UI.CheckBox AssistantBox
+        // the ESP-IDF of the boards (spark.idfPath; empty: IDF_PATH, the installations of EIM, the usual folders) and what is found with it
+        public UI.TextBox IdfPath
+        public UI.Label IdfFound
 
         public static List<string> Cultures() { return new List<string>(["", "en", "de", "fr", "es", "pl", "ru"]) }
         public static List<string> Themes() { return new List<string>(["system", "dark", "light"]) }
@@ -821,6 +824,16 @@ namespace SparkApp {
                 this.FileTypePicker = new FileTypeChoice(registered, FileTypes.Program() != undefined || registered.Count > 0)
                 general.Add(this.FileTypePicker.Panel)
             }
+            general.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.idfPath")))
+            this.IdfPath = new UI.TextBox("" + s.Get("spark", "idfPath", ""), 0, 0, -1, 28)
+            this.IdfPath.Hint = I18n.Text("spark", "settings.idfPath.hint")
+            this.IdfPath.ToolTip = I18n.Text("spark", "settings.idfPath.tip")
+            this.IdfPath.OnChange = func () on this => { this.ShowIdf() }
+            general.Add(this.IdfPath)
+            this.IdfFound = new UI.Label("")
+            this.IdfFound.WordWrap = true
+            general.Add(this.IdfFound)
+            this.ShowIdf()
             this.AddMcpPage()
             this.AddDeclared()
             this.AddExtensionPages()
@@ -831,6 +844,21 @@ namespace SparkApp {
         }
 
         static UI.Label MakeCaption(string text) { return new UI.Label(text) }
+
+        // What the ESP-IDF folder of the page finds (Spark.Services.EspIdfLookup: the folder, else IDF_PATH, EIM, the usual folders).
+        public undefined ShowIdf() {
+            var text = this.IdfPath.Text.Trim()
+            var lookup = Spark.Services.EspIdfLookup.ForMachine(text, this.Bench.Services.ForgePath)
+            if (Spark.Services.EspIdf.RootOf(text) == undefined && lookup.Exported()) {
+                this.IdfFound.Text = text == "" ? I18n.Format("spark", "settings.idfExported", "folder", lookup.IdfPathVariable)
+                    : I18n.Format("spark", "settings.idfNotThere", "folder", text, "other", lookup.IdfPathVariable)
+                return
+            }
+            var found = lookup.Find()
+            if (found == undefined) { this.IdfFound.Text = lookup.NotFound() }
+            else if (text != "" && found.Source != "setting") { this.IdfFound.Text = I18n.Format("spark", "settings.idfNotThere", "folder", text, "other", found.Root) }
+            else { this.IdfFound.Text = I18n.Format("spark", "settings.idfFound", "version", found.VersionText() == "" ? "?" : found.VersionText(), "folder", found.Root, "from", found.Source) }
+        }
 
         // The page of spark's MCP server (Tools > MCP Server, docs/tools/spark-mcp.md): on at the start, the port (0: a free one each time).
         undefined AddMcpPage() {
@@ -1029,6 +1057,7 @@ namespace SparkApp {
             string t = SettingsDialog.Themes()[UI.M.Max(0, this.theme.SelectedIndex)]
             b.Settings.Set("editor", "fontSize", Math.Round(this.FontSizeSlider.Value)!int)
             b.Settings.Set("editor", "tabSize", Math.Round(this.TabSize.Value)!int)
+            if (this.IdfPath.Text.Trim() != "" + b.Settings.Get("spark", "idfPath", "")) { b.Settings.Set("spark", "idfPath", this.IdfPath.Text.Trim()) }
             // (the file types only when the ticks changed: the ticked ones registered for this spark, the others spark wrote taken out; the choice is kept)
             if (this.FileTypePicker != undefined) {
                 var chosen = this.FileTypePicker.Selected()

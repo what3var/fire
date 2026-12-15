@@ -1665,6 +1665,13 @@ startet das Board neu (RTS, wie `idf.py monitor`):
   (`Esp32Launch.CommonBauds`, 115200 zuerst) oder getippt (keine Zahl: markiert, nicht übernommen). Der Ordner von ESP-IDF unter *Tools > Toolchain Settings > ESP32 Board*
   (`idfPath` in `spark-settings.json`, leer: `IDF_PATH`) mit Ordnerauswahl und der Prüfung `Esp32Launch.CheckIdf` (*idf.py found* - `export.sh`/`export.bat` und
   `tools/idf.py` sind da - oder warum nicht); die Projekteigenschaften zeigen diese Prüfung mit an.
+* **spark in fire** (`tools/spark`, Remote in der Build-Leiste): flasht mit `idf.py -p PORT flash` und findet ESP-IDF selbst (`Spark.Services.EspIdfLookup`,
+  `tools/spark/services/56_espidf.fire`): `spark.idfPath` (*Tools > Options > General*), ein exportiertes ESP-IDF (`IDF_PATH` und `idf.py` im `PATH`: so
+  aufgerufen), `IDF_PATH`, die Installationen von EIM in `eim_idf.json` (die ausgewählte, sonst die höchste Version), dann die üblichen Ordner
+  (`C:\esp\*\esp-idf`, `~/esp/esp-idf`, `~/.espressif/*/esp-idf`, `Toolchains/esp-idf` neben spark/forge, ...; die höchste Version) - gültig ist ein Ordner
+  mit `tools/idf.py`, auch der Ordner `tools` selbst. idf.py läuft dann in der Umgebung von ESP-IDF, ohne `PATH`: Windows
+  `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ". '<EIM-Skript oder export.ps1>' | Out-Null; ...; idf.py '-p' 'COM3' 'flash'; exit $LASTEXITCODE"`,
+  sonst `bash -c '... . "$s" ...; exec idf.py "${a[@]}"' fire-idf <export.sh> <Argumente>` (Einzelheiten: [ESP32](../targets/esp32.md#how-spark-finds-esp-idf)).
 * **Run** (Release/Performance): die Konsole des Boards im Output-Panel (Rahmen eines Debug-Builds werden ausgefiltert); unter dem Output-Panel ist eine
   **Eingabezeile**, deren Zeilen das Board als Standardeingabe bekommt. *Stop* schließt die Schnittstelle.
 * **Debug**: ein Debug-Build (`FIRE_DEBUG_TRANSPORT_UART`, Hauptstack der Task 32 KB statt 16 KB) sagt beim Start `hello` über die Konsolen-UART und wartet 3 s auf

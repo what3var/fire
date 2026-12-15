@@ -236,8 +236,12 @@ namespace Spark.Services {
         public string OutputProject = undefined
         /// the ESP-IDF project of a board (undefined: see OutputProject, else a folder of spark's, next to the build; esp32 gets a CMakeLists.txt there when it has none)
         public string IdfProject = undefined
-        /// `idf.py` (undefined: from the PATH - an ESP-IDF that was exported)
+        /// `idf.py` as it is (undefined: the ESP-IDF that EspIdf finds, with its environment - see IdfPath, Idf)
         public string IdfPy = undefined
+        /// the ESP-IDF folder chosen by the user (spark's setting `idfPath`; undefined: IDF_PATH, EIM, the usual folders - EspIdfLookup)
+        public string IdfPath = undefined
+        /// where ESP-IDF is looked for (undefined: this machine - EspIdfLookup.ForMachine; the tests give one of their own)
+        public EspIdfLookup Idf = undefined
         /// (the tests) the line to the board instead of the serial port
         public ISerialLink Link = undefined
         /// how long the program may take to say hello (ms): a board that was flashed a moment ago answers within seconds, a PC program is started by hand
