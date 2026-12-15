@@ -354,6 +354,49 @@ class F1Tests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "the settings dialog: the ESP8266_RTOS_SDK folder (spark.idf8266Path) below the ESP-IDF folder - its line names the SDK it takes, only ESP-IDF there: the message of the target esp8266; an ESP8266_RTOS_SDK in the ESP-IDF field says where it belongs; OK keeps it"]
+    undefined Idf8266Folder() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-idf8266-setting-" + Spark.Services.Clock.Ticks())
+        var idf = IO.Path.Combine(IO.Path.Combine(dir, "v6.1.1"), "esp-idf")
+        IO.Directory.CreateDirectory(IO.Path.Combine(idf, "tools"))
+        IO.File.WriteAllText(IO.Path.Combine(IO.Path.Combine(idf, "tools"), "idf.py"), "")
+        var sdk = IO.Path.Combine(dir, "ESP8266_RTOS_SDK")
+        var include = IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(sdk, "components"), "esp8266"), "include")
+        IO.Directory.CreateDirectory(include)
+        IO.Directory.CreateDirectory(IO.Path.Combine(sdk, "tools"))
+        IO.File.WriteAllText(IO.Path.Combine(IO.Path.Combine(sdk, "tools"), "idf.py"), "")
+        IO.File.WriteAllText(IO.Path.Combine(include, "esp_idf_version.h"), "#define ESP_IDF_VERSION_MAJOR   3\n#define ESP_IDF_VERSION_MINOR   4\n#define ESP_IDF_VERSION_PATCH   0\n")
+        var w = SparkShots.Make("idf8266setting")
+        w.Begin(new string[0])
+        w.Options(w)
+        SparkApp.SettingsDialog s = w.OpenDialog!SparkApp.SettingsDialog
+        Testing.Assert.AreEqual("", s.Idf8266Path.Text)
+        Testing.Assert.IsTrue(s.Idf8266Found.Text != "", "the line says what is found or where it looked")
+        s.Idf8266Path.Text = sdk
+        s.ShowIdf()
+        Testing.Assert.AreEqual("ESP8266_RTOS_SDK 3.4.0 in " + sdk + " (setting).", s.Idf8266Found.Text)
+        // only ESP-IDF (the ESP-IDF field): the line of the ESP8266 says what is missing
+        s.Idf8266Path.Text = ""
+        s.IdfPath.Text = idf
+        s.ShowIdf()
+        Testing.Assert.AreEqual("ESP-IDF 6.1.1 in " + idf + " (setting).", s.IdfFound.Text)
+        Testing.Assert.IsTrue(s.Idf8266Found.Text.StartsWith("The target esp8266 needs ESP8266_RTOS_SDK; found only ESP-IDF v6.1.1 (ESP32 family) at " + idf), s.Idf8266Found.Text)
+        // the SDK in the ESP-IDF field: that line says where it belongs, the ESP8266 takes it
+        s.IdfPath.Text = sdk
+        s.ShowIdf()
+        Testing.Assert.IsTrue(s.IdfFound.Text.Contains(sdk) && s.IdfFound.Text.Contains("esp8266"), s.IdfFound.Text)
+        Testing.Assert.AreEqual("ESP8266_RTOS_SDK 3.4.0 in " + sdk + " (setting).", s.Idf8266Found.Text)
+        s.IdfPath.Text = ""
+        s.Idf8266Path.Text = sdk
+        s.Press("ok")
+        Testing.Assert.AreEqual(sdk, w.Settings.Get("spark", "idf8266Path", ""))
+        w.Options(w)
+        SparkApp.SettingsDialog again = w.OpenDialog!SparkApp.SettingsDialog
+        Testing.Assert.AreEqual(sdk, again.Idf8266Path.Text)
+        again.Press("cancel")
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "the explorer's context menu: what fits the node (files, a project, the solution), set as startup project, add a reference; a file dragged into a folder moves (an open document follows)"]
     undefined ExplorerMenuAndDrag() {
         var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-sln-menu")

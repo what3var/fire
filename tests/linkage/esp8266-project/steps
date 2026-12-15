@@ -24,3 +24,15 @@ sh grep -q '^#define FIRE_DEBUG_TRANSPORT_UART 1' $OUT/c/main/fire_program.c
 sh test -f $OUT/c/main/fire_debug.h
 # ein Bau ohne Debug hat keinen Agenten
 sh ! grep -q 'FIRE_DEBUG_TRANSPORT_UART' $OUT/a/main/fire_program.c
+# nur das ESP8266_RTOS_SDK baut das Projekt: CMakeLists.txt bricht mit einer klaren Meldung ab, wenn IDF_PATH kein ESP8266_RTOS_SDK ist (ESP-IDF v6 scheiterte sonst spaet an einem fehlenden Header)
+sh grep -q 'if(NOT EXISTS .*/components/esp8266")' $OUT/a/CMakeLists.txt
+sh grep -q 'The target esp8266 needs ESP8266_RTOS_SDK' $OUT/a/CMakeLists.txt
+# eine CMakeLists.txt, die ein frueheres forge schrieb (old-CMakeLists.txt) und die unveraendert ist, bekommt die Pruefung; eine geaenderte bleibt
+sh mkdir -p $OUT/d && cp old-CMakeLists.txt $OUT/d/CMakeLists.txt
+forge build hello.fire -t esp8266 -o $OUT/d
+contains "CMakeLists.txt: updated (the project)"
+sh grep -q 'components/esp8266' $OUT/d/CMakeLists.txt && grep -q '^project(d)$' $OUT/d/CMakeLists.txt
+sh echo "# mine" >> $OUT/d/CMakeLists.txt
+forge build hello.fire -t esp8266 -o $OUT/d
+lacks "CMakeLists.txt: updated"
+sh grep -q '^# mine$' $OUT/d/CMakeLists.txt

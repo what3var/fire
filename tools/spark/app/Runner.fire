@@ -305,6 +305,9 @@ namespace SparkApp {
             // (the ESP-IDF folder of settings.json, "spark.idfPath" - empty: IDF_PATH, the installations of EIM, the usual folders: Spark.Services.EspIdfLookup)
             any idf = b.Settings.Get("spark", "idfPath", "")
             if (idf is of string && idf!string != "") { session.IdfPath = idf!string }
+            // (the target esp8266: ESP8266_RTOS_SDK, "spark.idf8266Path" - empty: IDF_PATH when it is one, the usual folders)
+            any idf8266 = b.Settings.Get("spark", "idf8266Path", "")
+            if (idf8266 is of string && idf8266!string != "") { session.Idf8266Path = idf8266!string }
             b.Debugger.StartRemote(program, take session, overlays)
         }
 

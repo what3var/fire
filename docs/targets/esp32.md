@@ -9,6 +9,8 @@ debugs it on the board over its serial port.
    itself ([below](#how-spark-finds-esp-idf)); it does not have to be exported and need not be on the `PATH`.
 2. Only when it is somewhere else: in spark *Tools > Options > General > ESP-IDF folder* (`spark.idfPath` in spark's `settings.json`) - the folder with
    `tools/idf.py` (its `tools` folder itself is taken as well). The line below the field says which ESP-IDF spark takes.
+   ESP-IDF is the SDK of the **ESP32 family only**. An **ESP8266** board is the target `esp8266` and needs
+   [ESP8266_RTOS_SDK](esp8266.md#setup) - its own field below that one ([below](#esp-idf-or-esp8266_rtos_sdk)).
 3. Plug in the board. The serial port and the baud rate are in *Project > Properties > Native & Toolchain > Board (ESP32)*; *auto* finds the only USB
    serial port.
 
@@ -32,7 +34,8 @@ for the ESP8266 SDK; the ESP32 build of the agent and the flash were not run her
 ### How spark finds ESP-IDF
 
 spark (`Spark.Services.EspIdfLookup`, `tools/spark/services/56_espidf.fire`) takes the first of these that has `tools/idf.py` (a `.../esp-idf/tools` folder
-counts as its parent):
+counts as its parent) and **is an ESP-IDF** - a folder with `components/esp8266` is an ESP8266_RTOS_SDK and is never taken for an esp32
+([below](#esp-idf-or-esp8266_rtos_sdk)):
 
 1. the **ESP-IDF folder** of spark's settings (`spark.idfPath`);
 2. an **exported** ESP-IDF - `IDF_PATH` is set and `idf.py` is on the `PATH` (Windows: `idf.py.exe`): idf.py is called as it is, nothing else is done;
@@ -48,6 +51,23 @@ counts as its parent):
 
 Nothing found: the flash fails with *ESP-IDF not found: set IDF_PATH (or "idfPath" in spark's settings) ... Looked in: ...* and the list of what was
 looked at.
+
+### ESP-IDF or ESP8266_RTOS_SDK
+
+The two SDKs of Espressif look alike (both have `tools/idf.py`, `export.sh`, `idf.py build flash`) but build different chips: **ESP-IDF** (4.x, 5.x,
+6.x) the ESP32 family, **ESP8266_RTOS_SDK** (v3.4: `components/esp8266`, its version in `components/esp8266/include/esp_idf_version.h` - its
+`tools/cmake/version.cmake` says 4.0, the ESP-IDF it was forked from) only the ESP8266. The lookup is **per target**: `esp32` takes only ESP-IDF, `esp8266`
+only ESP8266_RTOS_SDK ([esp8266.md](esp8266.md#how-spark-finds-esp8266_rtos_sdk)). When only the other kind is there, the run stops **before the build**
+with what is missing - for an ESP8266 on a machine with only EIM's ESP-IDF:
+
+> The target esp8266 needs ESP8266_RTOS_SDK; found only ESP-IDF v6.1.1 (ESP32 family) at C:\esp\v6.1.1\esp-idf. Install ESP8266_RTOS_SDK or set its
+> folder in Options > General (or pick target esp32 for an ESP32 board).
+
+(and the same the other way round). Without this, ESP-IDF v6 built the ESP8266 project as an ESP32 (*Creating ESP32 image*, a bootloader for the ESP32) and
+ninja stopped with *BUG: component_requirements.py: cannot match original component filename for source component main* - the hint module of ESP-IDF
+tripping over a header of the ESP8266 SDK that ESP-IDF does not have. The `CMakeLists.txt` spark writes for an esp32 run stops at once when `IDF_PATH` is
+an ESP8266_RTOS_SDK (the one forge writes for an esp8266 when it is not); a `CMakeLists.txt` an earlier spark wrote is brought up to date when it is
+unchanged, one you edited stays.
 
 idf.py then runs with ESP-IDF's environment (cmake, ninja, the Xtensa/RISC-V compilers, its Python), set up for this one call:
 
@@ -85,6 +105,12 @@ project(hello)
 
 then `idf.py build flash monitor` in `hello/`.
 
+
+What ends up in the image (measured 12/2026 with ESP-IDF v6.1.1, the same GPIO program as on the [ESP8266](esp8266.md#memory)): `blink.bin binary size
+0x39ba0 bytes. Smallest app partition is 0x100000 bytes. 0xc6460 bytes (77%) free.` - 231 KB, 23 % of the 1 MB app partition (the debug build of spark's
+*Remote* 0x52a00, 32 %). The largest parts: the fire runtime with the program (`libmain`) 77 KB, `esp_stdio` 31 KB, FreeRTOS 18 KB, `spi_flash`,
+`esp_hw_support`, `esp_system`, newlib and `heap` 12-14 KB each, the GPIO driver 6 KB; no WiFi, lwIP or Bluetooth. The line `Bootloader binary size
+0x6530 bytes. 0xad0 bytes (10%) free.` of every ESP-IDF build is the **bootloader** in its own 28 KB partition, not the program.
 ## Specifics
 
 - **`float` is 32 bits** (the FPU of the ESP32 is single precision); `int` stays 64 bits unless `#intwidth 32`.

@@ -179,7 +179,10 @@ namespace Spark.Services {
         public string IdfPy = undefined
         /// the ESP-IDF folder chosen by the user (spark's setting `idfPath`; undefined: IDF_PATH, EIM, the usual folders - EspIdfLookup)
         public string IdfPath = undefined
-        /// where ESP-IDF is looked for (undefined: this machine - EspIdfLookup.ForMachine(IdfPath, ForgePath); the tests give one of their own)
+        /// the ESP8266_RTOS_SDK folder chosen by the user (spark's setting `idf8266Path`; the target esp8266 takes only an ESP8266_RTOS_SDK - EspIdfLookup)
+        public string Idf8266Path = undefined
+        /// where ESP-IDF is looked for (undefined: this machine - EspIdfLookup.ForMachine(IdfPath, ForgePath); the tests give one of their own; its Target
+        /// is set to Target)
         public EspIdfLookup Idf = undefined
         public List<string> BuildArguments
         public DebugUart Uart
@@ -229,7 +232,9 @@ namespace Spark.Services {
 
         /// The flash: the program and its arguments, or why there is no ESP-IDF (EspIdf.Flash).
         public EspIdfCommand FlashPlan() {
-            return EspIdf.Flash(this.Idf != undefined ? this.Idf : EspIdfLookup.ForMachine(this.IdfPath, this.ForgePath), this.IdfPy, this.Port)
+            var lookup = this.Idf != undefined ? this.Idf : EspIdfLookup.ForMachine(this.IdfPath, this.ForgePath, this.Target, this.Idf8266Path)
+            lookup.Target = this.Target
+            return EspIdf.Flash(lookup, this.IdfPy, this.Port)
         }
 
         /// The flash: the program and its arguments.
@@ -238,6 +243,12 @@ namespace Spark.Services {
         public bool Start(string target) {
             if (this.state == "building" || this.state == "flashing" || this.state == "connecting" || this.state == "debugging") { return false }
             this.Failure = ""
+            // (only the other kind of SDK is there - ESP-IDF for an esp8266: nothing is built, the message says what is missing)
+            var plan = this.FlashPlan()
+            if (plan.Mismatch) {
+                this.Fail(plan.Failure)
+                return true
+            }
             this.build.ForgePath = this.ForgePath
             this.SetState("building")
             this.build.Start("build", this.BuildCommand(target))

@@ -240,6 +240,8 @@ namespace Spark.Services {
         public string IdfPy = undefined
         /// the ESP-IDF folder chosen by the user (spark's setting `idfPath`; undefined: IDF_PATH, EIM, the usual folders - EspIdfLookup)
         public string IdfPath = undefined
+        /// the ESP8266_RTOS_SDK folder chosen by the user (spark's setting `idf8266Path`; the target esp8266 takes only an ESP8266_RTOS_SDK - EspIdfLookup)
+        public string Idf8266Path = undefined
         /// where ESP-IDF is looked for (undefined: this machine - EspIdfLookup.ForMachine; the tests give one of their own)
         public EspIdfLookup Idf = undefined
         /// (the tests) the line to the board instead of the serial port

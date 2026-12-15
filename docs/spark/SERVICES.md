@@ -209,21 +209,33 @@ native debug build (`forge build --engine native -m DEBUG --debug-info`) both sp
   `BuildArguments`, `Link` (default `SerialLink(Port)`); `Start(target)`: `forge build <target> -t esp32 -m DEBUG --debug-info -o <IdfProject>/main`,
   then `Flash()` - a build action of its own: `idf.py -p <Port> flash` in the project, its log to `OnBuildLine` - then `DebugUart` on the port;
   `State` `building`, `flashing`, `connecting`, `debugging`, `ended`, `failed`; `BuildCommand(target)`, `FlashCommand()`, `FlashPlan()`, `Stop()`. Not tested on a
-  board (none here): the tests run the transport against a fake serial pair. `RemoteSession` has the same `IdfPy`, `IdfPath`, `Idf` for `DebugRun`.
+  board (none here): the tests run the transport against a fake serial pair. `RemoteSession` has the same `IdfPy`, `IdfPath`, `Idf8266Path`, `Idf` for
+  `DebugRun`. Both set the lookup's `Target` to their target and stop **before the build** when `FlashPlan().Mismatch` (only the other kind of SDK);
+  `DebugRun.Esp32Project(name)` / `WriteEsp32Project(folder, name)`: the `CMakeLists.txt` of an esp32 run (stops when `IDF_PATH` is an ESP8266_RTOS_SDK;
+  written when missing or when it is the unchanged file of an earlier spark).
 
 ## ESP-IDF without the PATH (`56_espidf.fire`)
 
-* `EspIdfLookup` - where ESP-IDF is (all of it fields, so the tests give folders of their own and build Windows command lines on Linux): `Os`,
-  `Configured` (spark's `idfPath`), `IdfPathVariable`, `PathVariable`, `Home`, `ProgramFolders` (spark's and forge's: `Toolchains/esp-idf`,
-  `Toolchains/esp/*/esp-idf`), `EimFiles` and `Patterns` (undefined: `EimFilesOf()`, `PatternsOf()` of the platform); `ForMachine(configured, forge)`;
-  `Exported()` (IDF_PATH set and `idf.py` - Windows `idf.py.exe` - on the PATH); `Find()` - the setting, IDF_PATH, `eim_idf.json` (the selected
+Two kinds of SDK: ESP-IDF (the ESP32 family) and ESP8266_RTOS_SDK (the target `esp8266`; a folder with `components/esp8266`, its version from
+`components/esp8266/include/esp_idf_version.h`). The lookup takes only the kind of its `Target`.
+
+* `EspIdfLookup` - where ESP-IDF is (all of it fields, so the tests give folders of their own and build Windows command lines on Linux): `Os`, `Target`
+  (`esp32`; `esp8266` wants ESP8266_RTOS_SDK - `Wanted()`), `Configured` (spark's `idfPath`), `Configured8266` (`idf8266Path`; `ConfiguredRoot()` the
+  one of the target's kind), `Mismatch` (an SDK of the other kind the last `Find` saw when there was none of the wanted one), `IdfPathVariable`, `PathVariable`, `Home`, `ProgramFolders` (spark's and forge's: `Toolchains/esp-idf`,
+  `Toolchains/esp/*/esp-idf`), `EimFiles` and `Patterns` (undefined: `EimFilesOf()`, `PatternsOf()` of the platform and the target - `PatternsOfIdf()`, `PatternsOf8266()`);
+  `ForMachine(configured, forge, target, configured8266)`; `Exported()` (IDF_PATH set, not of the other kind, and `idf.py` - Windows `idf.py.exe` - on the PATH); `Find()` - the setting, IDF_PATH, `eim_idf.json` (the selected
   installation, else the highest version), the usual folders (the highest version); a folder counts with `tools/idf.py`, its `tools` folder is taken as
-  its parent; the activation script of EIM goes with a folder EIM lists -; `Looked`, `NotFound()` (*ESP-IDF not found: set IDF_PATH ... Looked in: ...*).
-* `EspIdf` - `RootOf(folder)`, `Expand(pattern)`, `ParseVersion`, `VersionOfRoot` (`tools/cmake/version.cmake`, else the folder name), `Compare`
+  its parent; a folder of the other kind is passed over and noted in `Mismatch`; the activation script of EIM goes with a folder EIM lists -; `Looked`,
+  `NotFound()` (`EspIdf.MismatchText` when only the other kind is there, else *ESP-IDF not found: ...* / *ESP8266_RTOS_SDK not found: ...* with where it looked).
+* `EspIdf` - `Idf`, `Rtos` (the kinds), `KindFor(target)`, `KindOf(root)`, `InstallOf(root, source)`, `MismatchText(target, other)` (*The target
+  esp8266 needs ESP8266_RTOS_SDK; found only ESP-IDF v6.1.1 (ESP32 family) at ...*), `RootOf(folder)`, `Expand(pattern)`, `ParseVersion`, `VersionOfRoot` (`tools/cmake/version.cmake`, else the folder name), `Compare`
   (numbers: 6.1.1 > 5.5, 5.10 > 5.9), `Command(os, install, args)` (Windows: `powershell.exe ... -Command` that dot-sources EIM's `.ps1` or `export.ps1`,
   calls `idf.py` and exits with its code - only single-quoted PowerShell literals; ESP-IDF before 4.0: `cmd.exe /d /c call export.bat >nul && idf.py`;
-  elsewhere `bash -c ... fire-idf <export.sh or activate_idf_*.sh> <args>`), `Resolve(lookup, idfPy, args)` and `Flash(lookup, idfPy, port)` -
-  an `EspIdfCommand` (`Command`, `Failure`, `Install`; without ESP-IDF the flash fails with `Failure` before anything starts). Tests:
+  elsewhere `bash -c ... fire-idf <export.sh or activate_idf_*.sh> <args>`; ESP8266_RTOS_SDK - no export.ps1/.bat - `IDF_PATH` set to the SDK, the
+  toolchain next to it on the PATH, Windows `idf_tools.py export --format key-value` through the Python of `python_env\rtos*_env` and its variables set,
+  Linux `bash -c ... fire-idf <export.sh> <SDK> <args>`, then `tools/idf.py` through the environment's Python), `Resolve(lookup, idfPy, args)` and
+  `Flash(lookup, idfPy, port)` - an `EspIdfCommand` (`Command`, `Failure`, `Install`, `Mismatch`; without an SDK the flash fails with `Failure` before
+  anything starts). Tests:
   `testing/espidf_tests.fire`.
 
 ## Settings, RecentList, FirstStart (`60_settings.fire`)

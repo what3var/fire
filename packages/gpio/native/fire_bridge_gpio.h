@@ -97,8 +97,8 @@ typedef struct FireGpioSim {
     unsigned char wire[FIRE_GPIOB_SIM_LINES][FIRE_GPIOB_SIM_LINES];
 } FireGpioSim;
 
-static FireGpioSim g_gpioSim;
-static int g_gpioSimReady = 0;
+/* (on the heap, made when it is first used: 8 KB that a program on a board - an ESP8266 has 80 KB of RAM - only pays for when it uses the chip "sim") */
+static FireGpioSim* g_gpioSim = NULL;
 
 /* The simulated chip as it starts: nothing open, no wires, nobody drives. */
 static void fire_gpiob_simInit(FireGpioSim* s) {
@@ -106,9 +106,14 @@ static void fire_gpiob_simInit(FireGpioSim* s) {
     memset(s, 0, sizeof *s);
     for (i = 0; i < FIRE_GPIOB_SIM_LINES; i++) s->line[i].drive = -1;
 }
+/* The simulated chip (NULL: out of memory - the error is set). A pin of the chip exists only after it was made: its functions need not check. */
 static FireGpioSim* fire_gpiob_sim(void) {
-    if (!g_gpioSimReady) { fire_gpiob_simInit(&g_gpioSim); g_gpioSimReady = 1; }
-    return &g_gpioSim;
+    if (g_gpioSim == NULL) {
+        g_gpioSim = (FireGpioSim*)malloc(sizeof *g_gpioSim);
+        if (g_gpioSim == NULL) { fire_gpiob_fail(FIRE_GPIO_E_OTHER, "Out of memory (the simulated chip)."); return NULL; }
+        fire_gpiob_simInit(g_gpioSim);
+    }
+    return g_gpioSim;
 }
 
 /* The lines that are connected to `start` by wires (including itself). */
@@ -185,7 +190,7 @@ typedef struct FireGpioPin {
 static void fire_gpiob_release(FireGpioPin* p) {
     if (p == NULL) return;
     if (p->isSim) {
-        FireGpioSimLine* l = &fire_gpiob_sim()->line[p->simLine];
+        FireGpioSimLine* l = &g_gpioSim->line[p->simLine];
         if (p->configured) {
             l->claimed = 0;
             l->configured = 0;
@@ -208,8 +213,7 @@ static void fire_gpio_reset(void) {
         fire_gpiob_release(g_gpioPins[i]);
         g_gpioPins[i] = NULL;
     }
-    fire_gpiob_simInit(&g_gpioSim);
-    g_gpioSimReady = 1;
+    if (g_gpioSim != NULL) fire_gpiob_simInit(g_gpioSim);
 }
 
 /* Puts a pin into the table: the handle (-1: out of memory, the pin is released). */
@@ -295,6 +299,7 @@ static Value fire_gpio_Open(Value chip, Value number) {
             fire_gpiob_release(p);
             return Int(fire_gpiob_failf(FIRE_GPIO_E_NOT_FOUND, "The simulated chip has the lines 0..%d, not %lld.", FIRE_GPIOB_SIM_LINES - 1, (long long)number.i));
         }
+        if (fire_gpiob_sim() == NULL) { fire_gpiob_release(p); return Int(-1); }
         p->isSim = 1;
         p->simLine = (int)number.i;
     } else {
@@ -410,9 +415,10 @@ static Value fire_gpio_Close(Value h) {
 }
 
 /* ---- the simulated chip from the outside ----------------------------------------------------------------------------------------------------- */
+/* (and the chip is made: 0 when there is no memory for it) */
 static int fire_gpiob_simLine(int64_t n) {
     if (n < 0 || n >= FIRE_GPIOB_SIM_LINES) { fire_gpiob_failf(FIRE_GPIO_E_NOT_FOUND, "The simulated chip has the lines 0..%d, not %lld.", FIRE_GPIOB_SIM_LINES - 1, (long long)n); return 0; }
-    return 1;
+    return fire_gpiob_sim() != NULL;
 }
 /* Connects two lines of the simulated chip by a wire (what one drives, the other sees). */
 static Value fire_gpio_SimWire(Value a, Value b) {
@@ -461,8 +467,10 @@ static Value fire_gpio_SimOutput(Value line) {
 }
 /* Takes all wires and drives away (the pins that are open stay open). */
 static Value fire_gpio_SimReset(void) {
-    FireGpioSim* s = fire_gpiob_sim();
+    FireGpioSim* s = g_gpioSim;
     int i, j;
+    fire_gpiob_ok();
+    if (s == NULL) return Bool(true);   /* (not made yet: nothing to take away) */
     for (i = 0; i < FIRE_GPIOB_SIM_LINES; i++) {
         s->line[i].drive = -1;
         for (j = 0; j < FIRE_GPIOB_SIM_LINES; j++) s->wire[i][j] = 0;

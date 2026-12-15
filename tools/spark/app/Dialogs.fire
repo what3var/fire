@@ -772,6 +772,9 @@ namespace SparkApp {
         // the ESP-IDF of the boards (spark.idfPath; empty: IDF_PATH, the installations of EIM, the usual folders) and what is found with it
         public UI.TextBox IdfPath
         public UI.Label IdfFound
+        // the ESP8266_RTOS_SDK of the target esp8266 (spark.idf8266Path; empty: idfPath or IDF_PATH when they are one, the usual folders) and what is found
+        public UI.TextBox Idf8266Path
+        public UI.Label Idf8266Found
 
         public static List<string> Cultures() { return new List<string>(["", "en", "de", "fr", "es", "pl", "ru"]) }
         public static List<string> Themes() { return new List<string>(["system", "dark", "light"]) }
@@ -833,6 +836,15 @@ namespace SparkApp {
             this.IdfFound = new UI.Label("")
             this.IdfFound.WordWrap = true
             general.Add(this.IdfFound)
+            general.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.idf8266Path")))
+            this.Idf8266Path = new UI.TextBox("" + s.Get("spark", "idf8266Path", ""), 0, 0, -1, 28)
+            this.Idf8266Path.Hint = I18n.Text("spark", "settings.idf8266Path.hint")
+            this.Idf8266Path.ToolTip = I18n.Text("spark", "settings.idf8266Path.tip")
+            this.Idf8266Path.OnChange = func () on this => { this.ShowIdf() }
+            general.Add(this.Idf8266Path)
+            this.Idf8266Found = new UI.Label("")
+            this.Idf8266Found.WordWrap = true
+            general.Add(this.Idf8266Found)
             this.ShowIdf()
             this.AddMcpPage()
             this.AddDeclared()
@@ -845,11 +857,18 @@ namespace SparkApp {
 
         static UI.Label MakeCaption(string text) { return new UI.Label(text) }
 
-        // What the ESP-IDF folder of the page finds (Spark.Services.EspIdfLookup: the folder, else IDF_PATH, EIM, the usual folders).
+        // What the ESP-IDF folder of the page finds (Spark.Services.EspIdfLookup: the folder, else IDF_PATH, EIM, the usual folders) and what the
+        // ESP8266_RTOS_SDK folder finds for the target esp8266 (only an ESP8266_RTOS_SDK; only ESP-IDF there: the line says so).
         public undefined ShowIdf() {
+            this.ShowIdf8266()
             var text = this.IdfPath.Text.Trim()
             var lookup = Spark.Services.EspIdfLookup.ForMachine(text, this.Bench.Services.ForgePath)
-            if (Spark.Services.EspIdf.RootOf(text) == undefined && lookup.Exported()) {
+            var given = Spark.Services.EspIdf.RootOf(text)
+            if (given != undefined && Spark.Services.EspIdf.KindOf(given) == Spark.Services.EspIdf.Rtos) {
+                this.IdfFound.Text = I18n.Format("spark", "settings.idfIsRtos", "folder", given)
+                return
+            }
+            if (given == undefined && lookup.Exported()) {
                 this.IdfFound.Text = text == "" ? I18n.Format("spark", "settings.idfExported", "folder", lookup.IdfPathVariable)
                     : I18n.Format("spark", "settings.idfNotThere", "folder", text, "other", lookup.IdfPathVariable)
                 return
@@ -858,6 +877,23 @@ namespace SparkApp {
             if (found == undefined) { this.IdfFound.Text = lookup.NotFound() }
             else if (text != "" && found.Source != "setting") { this.IdfFound.Text = I18n.Format("spark", "settings.idfNotThere", "folder", text, "other", found.Root) }
             else { this.IdfFound.Text = I18n.Format("spark", "settings.idfFound", "version", found.VersionText() == "" ? "?" : found.VersionText(), "folder", found.Root, "from", found.Source) }
+        }
+
+        undefined ShowIdf8266() {
+            if (this.Idf8266Path == undefined || this.Idf8266Found == undefined) { return }
+            var text = this.Idf8266Path.Text.Trim()
+            var lookup = Spark.Services.EspIdfLookup.ForMachine(this.IdfPath.Text.Trim(), this.Bench.Services.ForgePath, "esp8266", text)
+            if (lookup.ConfiguredRoot() == undefined && lookup.Exported()) {
+                this.Idf8266Found.Text = I18n.Format("spark", "settings.idf8266Exported", "folder", lookup.IdfPathVariable)
+                return
+            }
+            var found = lookup.Find()
+            if (found == undefined) { this.Idf8266Found.Text = lookup.NotFound() }
+            else if (text != "" && found.Source != "setting") { this.Idf8266Found.Text = I18n.Format("spark", "settings.idf8266NotThere", "folder", text, "other", found.Root) }
+            else if (text != "" && !Spark.Services.EspIdf.SameFolder(lookup.Os, found.Root, "" + Spark.Services.EspIdf.RootOf(text))) {
+                this.Idf8266Found.Text = I18n.Format("spark", "settings.idf8266NotThere", "folder", text, "other", found.Root)
+            }
+            else { this.Idf8266Found.Text = I18n.Format("spark", "settings.idf8266Found", "version", found.VersionText() == "" ? "?" : found.VersionText(), "folder", found.Root, "from", found.Source) }
         }
 
         // The page of spark's MCP server (Tools > MCP Server, docs/tools/spark-mcp.md): on at the start, the port (0: a free one each time).
@@ -1058,6 +1094,7 @@ namespace SparkApp {
             b.Settings.Set("editor", "fontSize", Math.Round(this.FontSizeSlider.Value)!int)
             b.Settings.Set("editor", "tabSize", Math.Round(this.TabSize.Value)!int)
             if (this.IdfPath.Text.Trim() != "" + b.Settings.Get("spark", "idfPath", "")) { b.Settings.Set("spark", "idfPath", this.IdfPath.Text.Trim()) }
+            if (this.Idf8266Path.Text.Trim() != "" + b.Settings.Get("spark", "idf8266Path", "")) { b.Settings.Set("spark", "idf8266Path", this.Idf8266Path.Text.Trim()) }
             // (the file types only when the ticks changed: the ticked ones registered for this spark, the others spark wrote taken out; the choice is kept)
             if (this.FileTypePicker != undefined) {
                 var chosen = this.FileTypePicker.Selected()

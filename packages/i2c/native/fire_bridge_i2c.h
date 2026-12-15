@@ -86,11 +86,13 @@ typedef struct FireI2cSimDevice {
     uint8_t regs[FIRE_I2CB_SIM_REGISTERS];
     int pointer;     /* the register the next byte is written to / read from */
 } FireI2cSimDevice;
-typedef struct FireI2cSim {
-    FireI2cSimDevice device[FIRE_I2CB_SIM_ADDRESSES];
-} FireI2cSim;
-
-static FireI2cSim g_i2cSim;   /* (all zero: no device on the bus) */
+/* The devices on the simulated bus, one per address (NULL: nobody there). A device is made on the heap when it is put on the bus: the 33 KB of a bus with all
+ * 128 addresses would be half the RAM of an ESP8266, and a program on a board pays for nothing it does not use. */
+static FireI2cSimDevice* g_i2cSim[FIRE_I2CB_SIM_ADDRESSES];
+static void fire_i2cb_simClear(void) {
+    int i;
+    for (i = 0; i < FIRE_I2CB_SIM_ADDRESSES; i++) { free(g_i2cSim[i]); g_i2cSim[i] = NULL; }
+}
 
 /* A write: the first byte selects the register, the others are stored from there on (an empty write only asks "is anybody there"). */
 static void fire_i2cb_simWrite(FireI2cSimDevice* d, const uint8_t* bytes, int n) {
@@ -135,7 +137,7 @@ static void fire_i2c_reset(void) {
         fire_i2cb_release(g_i2cBuses[i]);
         g_i2cBuses[i] = NULL;
     }
-    memset(&g_i2cSim, 0, sizeof g_i2cSim);
+    fire_i2cb_simClear();
 }
 
 /* Puts a bus into the table: the handle (-1: out of memory, the bus is released). */
@@ -258,8 +260,8 @@ static Value fire_i2c_Write(Value h, Value address, Value buffer, Value offset, 
     if (b == NULL) return Int(-1);
     bytes = in.data + offset.i;
     if (b->isSim) {
-        FireI2cSimDevice* d = &g_i2cSim.device[address.i];
-        if (!d->present) return Int(fire_i2cb_noAck(address.i));
+        FireI2cSimDevice* d = g_i2cSim[address.i];
+        if (d == NULL) return Int(fire_i2cb_noAck(address.i));
         fire_i2cb_simWrite(d, bytes, (int)count.i);
     } else {
         FireI2cStatus st;
@@ -280,8 +282,8 @@ static Value fire_i2c_Read(Value h, Value address, Value buffer, Value offset, V
     if (b == NULL) return Int(-1);
     bytes = target->data + offset.i;
     if (b->isSim) {
-        FireI2cSimDevice* d = &g_i2cSim.device[address.i];
-        if (!d->present) return Int(fire_i2cb_noAck(address.i));
+        FireI2cSimDevice* d = g_i2cSim[address.i];
+        if (d == NULL) return Int(fire_i2cb_noAck(address.i));
         fire_i2cb_simRead(d, bytes, (int)count.i);
     } else {
         FireI2cStatus st;
@@ -307,8 +309,8 @@ static Value fire_i2c_WriteRead(Value h, Value address, Value outBuffer, Value o
     out = sent.data + outOffset.i;
     in = target->data + inOffset.i;
     if (b->isSim) {
-        FireI2cSimDevice* d = &g_i2cSim.device[address.i];
-        if (!d->present) return Int(fire_i2cb_noAck(address.i));
+        FireI2cSimDevice* d = g_i2cSim[address.i];
+        if (d == NULL) return Int(fire_i2cb_noAck(address.i));
         fire_i2cb_simWrite(d, out, (int)outCount.i);
         fire_i2cb_simRead(d, in, (int)inCount.i);
     } else {
@@ -326,7 +328,7 @@ static Value fire_i2c_Probe(Value h, Value address) {
     if (!fire_i2cb_checkAddress(address.i)) return Int(-1);
     b = fire_i2cb_find(h);
     if (b == NULL) return Int(-1);
-    if (b->isSim) present = g_i2cSim.device[address.i].present;
+    if (b->isSim) present = g_i2cSim[address.i] != NULL;
     else {
         FireI2cStatus st;
         if (!fire_i2c_probe(b->bus, (int)address.i, &present, &st)) return Int(fire_i2cb_failStatus(&st));
@@ -348,14 +350,17 @@ static Value fire_i2c_Close(Value h) {
 /* Puts a device on the simulated bus (its registers are all 0); an existing one is replaced. */
 static Value fire_i2c_SimAdd(Value address) {
     if (!fire_i2cb_checkAddress(address.i)) return Bool(false);
-    memset(&g_i2cSim.device[address.i], 0, sizeof(FireI2cSimDevice));
-    g_i2cSim.device[address.i].present = 1;
+    if (g_i2cSim[address.i] == NULL) g_i2cSim[address.i] = (FireI2cSimDevice*)malloc(sizeof(FireI2cSimDevice));
+    if (g_i2cSim[address.i] == NULL) { fire_i2cb_fail(FIRE_I2C_E_OTHER, "Out of memory (the simulated device)."); return Bool(false); }
+    memset(g_i2cSim[address.i], 0, sizeof(FireI2cSimDevice));
+    g_i2cSim[address.i]->present = 1;
     fire_i2cb_ok();
     return Bool(true);
 }
 static Value fire_i2c_SimRemove(Value address) {
     if (!fire_i2cb_checkAddress(address.i)) return Bool(false);
-    memset(&g_i2cSim.device[address.i], 0, sizeof(FireI2cSimDevice));
+    free(g_i2cSim[address.i]);
+    g_i2cSim[address.i] = NULL;
     fire_i2cb_ok();
     return Bool(true);
 }
@@ -363,8 +368,8 @@ static FireI2cSimDevice* fire_i2cb_simDevice(Value address, Value reg) {
     FireI2cSimDevice* d;
     if (!fire_i2cb_checkAddress(address.i)) return NULL;
     if (reg.i < 0 || reg.i >= FIRE_I2CB_SIM_REGISTERS) { fire_i2cb_failf(FIRE_I2C_E_INVALID_ARGUMENT, "Invalid register %lld (0..255).", (long long)reg.i); return NULL; }
-    d = &g_i2cSim.device[address.i];
-    if (!d->present) {
+    d = g_i2cSim[address.i];
+    if (d == NULL) {
         char hex[16];
         fire_i2cb_failf(FIRE_I2C_E_NO_ACK, "There is no simulated device at address %s.", fire_i2cb_hex(hex, address.i));
         return NULL;
@@ -388,7 +393,7 @@ static Value fire_i2c_SimGetRegister(Value address, Value reg) {
 }
 /* Takes all devices off the simulated bus (open buses stay open). */
 static Value fire_i2c_SimReset(void) {
-    memset(&g_i2cSim, 0, sizeof g_i2cSim);
+    fire_i2cb_simClear();
     fire_i2cb_ok();
     return Bool(true);
 }

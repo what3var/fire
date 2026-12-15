@@ -27,6 +27,25 @@ class EspIdfTests {
         return root
     }
 
+    // an ESP8266_RTOS_SDK folder as v3.4 has it: tools/idf.py, export.sh (no export.ps1, no export.bat), components/esp8266/include/esp_idf_version.h with
+    // `version` and tools/cmake/version.cmake that says 4.0.0 (the ESP-IDF it was forked from)
+    static string Rtos(string root, string version = "3.4") {
+        var tools = IO.Path.Combine(root, "tools")
+        IO.Directory.CreateDirectory(IO.Path.Combine(tools, "cmake"))
+        IO.File.WriteAllText(IO.Path.Combine(tools, "idf.py"), "#!/usr/bin/env python\n")
+        IO.File.WriteAllText(IO.Path.Combine(tools, "idf_tools.py"), "#!/usr/bin/env python\n")
+        IO.File.WriteAllText(IO.Path.Combine(root, "export.sh"), "")
+        IO.File.WriteAllText(IO.Path.Combine(IO.Path.Combine(tools, "cmake"), "version.cmake"), "set(IDF_VERSION_MAJOR 4)\nset(IDF_VERSION_MINOR 0)\nset(IDF_VERSION_PATCH 0)\n")
+        var include = IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(root, "components"), "esp8266"), "include")
+        IO.Directory.CreateDirectory(include)
+        if (version != "") {
+            var v = Spark.Services.EspIdf.ParseVersion(version)
+            IO.File.WriteAllText(IO.Path.Combine(include, "esp_idf_version.h"), "/** Major version number (X.x.x) */\n#define ESP_IDF_VERSION_MAJOR   " + v[0]
+                + "\n/** Minor version number (x.X.x) */\n#define ESP_IDF_VERSION_MINOR   " + (v.Count > 1 ? v[1] : 0) + "\n/** Patch version number (x.x.X) */\n#define ESP_IDF_VERSION_PATCH   " + (v.Count > 2 ? v[2] : 0) + "\n")
+        }
+        return root
+    }
+
     // a lookup that sees nothing of this machine: no variables, no EIM file, no usual folders
     static Spark.Services.EspIdfLookup Empty(string os = "linux") {
         var l = new Spark.Services.EspIdfLookup(os)
@@ -327,6 +346,248 @@ class EspIdfTests {
         c = run.FlashCommand()
         Testing.Assert.AreEqual("powershell.exe", c[0])
         Testing.Assert.IsTrue(c[6].Contains("idf.py '-p' 'COM7' 'flash'"), c[6])
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "espidf, esp8266: the kinds of SDK - ESP8266_RTOS_SDK by components/esp8266 (its version from esp_idf_version.h: 3.4.0, not the 4.0 of its version.cmake), ESP-IDF otherwise; the kind a target needs"]
+    undefined Kinds() {
+        var dir = EspIdfTests.Fresh("kinds")
+        var rtos = EspIdfTests.Rtos(IO.Path.Combine(dir, "sdk8266"))
+        var idf = EspIdfTests.Idf(IO.Path.Combine(dir, "esp-idf"), "6.1.1")
+        Testing.Assert.AreEqual(Spark.Services.EspIdf.Rtos, Spark.Services.EspIdf.KindOf(rtos))
+        Testing.Assert.AreEqual(Spark.Services.EspIdf.Idf, Spark.Services.EspIdf.KindOf(idf))
+        Testing.Assert.AreEqual("3.4.0", EspIdfTests.Dump(Spark.Services.EspIdf.VersionOfRoot(rtos)))
+        var it = Spark.Services.EspIdf.InstallOf(rtos, "folder")
+        Testing.Assert.AreEqual("ESP8266_RTOS_SDK v3.4.0", it.Describe())
+        Testing.Assert.AreEqual("ESP-IDF v6.1.1 (ESP32 family)", Spark.Services.EspIdf.InstallOf(idf, "folder").Describe())
+        // the name alone (a copy without components/esp8266 yet): ESP8266_RTOS_SDK, its version from the name
+        var named = EspIdfTests.Idf(IO.Path.Combine(dir, "ESP8266_RTOS_SDK-v3.4"))
+        Testing.Assert.AreEqual(Spark.Services.EspIdf.Rtos, Spark.Services.EspIdf.KindOf(named))
+        Testing.Assert.AreEqual("3.4", EspIdfTests.Dump(Spark.Services.EspIdf.VersionOfRoot(named)))
+        Testing.Assert.AreEqual(Spark.Services.EspIdf.Rtos, Spark.Services.EspIdf.KindFor("esp8266"))
+        Testing.Assert.AreEqual(Spark.Services.EspIdf.Rtos, Spark.Services.EspIdf.KindFor(" ESP8266 "))
+        Testing.Assert.AreEqual(Spark.Services.EspIdf.Idf, Spark.Services.EspIdf.KindFor("esp32"))
+        Testing.Assert.AreEqual(Spark.Services.EspIdf.Idf, Spark.Services.EspIdf.KindFor("esp32s3"))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "espidf, esp8266: the target picks the kind - idf8266Path, idfPath and IDF_PATH only when they are an ESP8266_RTOS_SDK, the usual folders of both kinds; an esp32 never takes an ESP8266_RTOS_SDK"]
+    undefined TargetAware() {
+        var dir = EspIdfTests.Fresh("target")
+        var rtos = EspIdfTests.Rtos(IO.Path.Combine(dir, "ESP8266_RTOS_SDK"))
+        var other = EspIdfTests.Rtos(IO.Path.Combine(dir, "rtos-copy"), "3.3")
+        var idf = EspIdfTests.Idf(IO.Path.Combine(IO.Path.Combine(dir, "v6.1.1"), "esp-idf"), "6.1.1")
+        // the setting of the target esp8266
+        var l = EspIdfTests.Empty()
+        l.Target = "esp8266"
+        l.Configured = idf
+        l.Configured8266 = IO.Path.Combine(rtos, "tools")
+        var found = l.Find()
+        Testing.Assert.AreEqual(rtos, found.Root)
+        Testing.Assert.AreEqual("setting", found.Source)
+        Testing.Assert.AreEqual(Spark.Services.EspIdf.Rtos, found.Kind)
+        // the ESP-IDF folder of the settings is for the esp32
+        l.Target = "esp32"
+        Testing.Assert.AreEqual(idf, l.Find().Root)
+        // idfPath that is an ESP8266_RTOS_SDK (the one field of before): taken for esp8266, not for esp32
+        l.Configured = other
+        l.Configured8266 = undefined
+        l.Target = "esp8266"
+        Testing.Assert.AreEqual(other, l.Find().Root)
+        l.Target = "esp32"
+        Testing.Assert.IsTrue(l.Find() == undefined)
+        Testing.Assert.AreEqual(other, l.Mismatch.Root)
+        // IDF_PATH: only of the kind of the target
+        var e = EspIdfTests.Empty()
+        e.Target = "esp8266"
+        e.IdfPathVariable = idf
+        Testing.Assert.IsTrue(e.Find() == undefined, "ESP-IDF in IDF_PATH is no SDK for an esp8266")
+        Testing.Assert.AreEqual(idf, e.Mismatch.Root)
+        e.IdfPathVariable = rtos
+        Testing.Assert.AreEqual("IDF_PATH", e.Find().Source)
+        e.Target = "esp32"
+        Testing.Assert.IsTrue(e.Find() == undefined, "an ESP8266_RTOS_SDK in IDF_PATH is no ESP-IDF")
+        // the usual folders hold both kinds: each target its own
+        var u = EspIdfTests.Empty()
+        u.Patterns = new List<string>([IO.Path.Combine(dir, "*"), IO.Path.Combine(IO.Path.Combine(dir, "*"), "esp-idf")])
+        u.Target = "esp8266"
+        found = u.Find()
+        Testing.Assert.AreEqual(rtos, found.Root, "the highest version of ESP8266_RTOS_SDK (3.4 before 3.3)")
+        Testing.Assert.AreEqual("folder", found.Source)
+        u.Target = "esp32"
+        Testing.Assert.AreEqual(idf, u.Find().Root)
+        Testing.Assert.IsTrue(u.Mismatch == undefined)
+        // EIM's installations are ESP-IDF: never one for an esp8266
+        var eim = IO.Path.Combine(dir, "eim_idf.json")
+        IO.File.WriteAllText(eim, "{\"idfInstalled\":[{\"activationScript\":\"\",\"id\":\"a\",\"name\":\"v6.1.1\",\"path\":\"" + EspIdfTests.Q(idf) + "\"}],\"idfSelectedId\":\"a\"}")
+        var m = EspIdfTests.Empty()
+        m.EimFiles = new List<string>([eim])
+        Testing.Assert.AreEqual(idf, m.Find().Root)
+        m.Target = "esp8266"
+        Testing.Assert.IsTrue(m.Find() == undefined)
+        Testing.Assert.AreEqual("eim", m.Mismatch.Source)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "espidf, esp8266: only the other kind is there - the message says which SDK the target needs, what was found and where; Resolve fails with it (Mismatch) and runs nothing; the same for an esp32 with only ESP8266_RTOS_SDK"]
+    undefined Mismatch() {
+        var dir = EspIdfTests.Fresh("mismatch")
+        var idf = EspIdfTests.Idf(IO.Path.Combine(IO.Path.Combine(dir, "v6.1.1"), "esp-idf"), "6.1.1")
+        // the owner's machine: EIM's ESP-IDF v6.1.1, the target esp8266
+        var eim = IO.Path.Combine(dir, "eim_idf.json")
+        IO.File.WriteAllText(eim, "{\"idfInstalled\":[{\"activationScript\":\"\",\"id\":\"a\",\"name\":\"v6.1.1\",\"path\":\"" + EspIdfTests.Q(idf) + "\"}],\"idfSelectedId\":\"a\"}")
+        var l = EspIdfTests.Empty()
+        l.Target = "esp8266"
+        l.EimFiles = new List<string>([eim])
+        var r = Spark.Services.EspIdf.Flash(l, undefined, "COM5")
+        Testing.Assert.IsFalse(r.Ok)
+        Testing.Assert.IsTrue(r.Mismatch)
+        Testing.Assert.AreEqual("The target esp8266 needs ESP8266_RTOS_SDK; found only ESP-IDF v6.1.1 (ESP32 family) at " + idf + ". Install ESP8266_RTOS_SDK or set its folder "
+            + "in Options > General (or pick target esp32 for an ESP32 board).", r.Failure)
+        Testing.Assert.IsTrue(r.Install == undefined)
+        // Windows: the same with the owner's folder
+        var w = new Spark.Services.EspIdfInstall("C:\\esp\\v6.1.1\\esp-idf", "eim")
+        w.Version = Spark.Services.EspIdf.ParseVersion("6.1.1")
+        Testing.Assert.AreEqual("The target esp8266 needs ESP8266_RTOS_SDK; found only ESP-IDF v6.1.1 (ESP32 family) at C:\\esp\\v6.1.1\\esp-idf. Install ESP8266_RTOS_SDK or set "
+            + "its folder in Options > General (or pick target esp32 for an ESP32 board).", Spark.Services.EspIdf.MismatchText("esp8266", w))
+        // nothing of either kind: not a mismatch - the message of the kind the target needs
+        var none = EspIdfTests.Empty()
+        none.Target = "esp8266"
+        r = Spark.Services.EspIdf.Flash(none, undefined, "COM5")
+        Testing.Assert.IsFalse(r.Ok)
+        Testing.Assert.IsFalse(r.Mismatch)
+        Testing.Assert.IsTrue(r.Failure.StartsWith("ESP8266_RTOS_SDK not found: the target esp8266 needs ESP8266_RTOS_SDK (not ESP-IDF)."), r.Failure)
+        // an exported ESP-IDF (IDF_PATH and idf.py on the PATH) is not taken for an esp8266
+        var bin = IO.Path.Combine(dir, "bin")
+        IO.Directory.CreateDirectory(bin)
+        IO.File.WriteAllText(IO.Path.Combine(bin, "idf.py"), "")
+        if (Environment.Platform != "windows") { Process.Run("chmod", ["+x", IO.Path.Combine(bin, "idf.py")]) }
+        var x = EspIdfTests.Empty()
+        x.Target = "esp8266"
+        x.IdfPathVariable = idf
+        x.PathVariable = bin
+        Testing.Assert.IsFalse(x.Exported())
+        r = Spark.Services.EspIdf.Flash(x, undefined, "/dev/ttyUSB0")
+        Testing.Assert.IsTrue(r.Mismatch, r.Failure)
+        x.Target = "esp32"
+        Testing.Assert.IsTrue(x.Exported())
+        // an esp32 with only ESP8266_RTOS_SDK
+        var rtos = EspIdfTests.Rtos(IO.Path.Combine(dir, "ESP8266_RTOS_SDK"))
+        var y = EspIdfTests.Empty()
+        y.Patterns = new List<string>([rtos])
+        r = Spark.Services.EspIdf.Flash(y, undefined, "/dev/ttyUSB0")
+        Testing.Assert.IsTrue(r.Mismatch)
+        Testing.Assert.AreEqual("The target esp32 needs ESP-IDF; found only ESP8266_RTOS_SDK v3.4.0 at " + rtos + ". Install ESP-IDF (Espressif's installer EIM) or set its "
+            + "folder in Options > General (or pick target esp8266 for an ESP8266 board).", r.Failure)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "espidf, esp8266: the usual folders of ESP8266_RTOS_SDK on Windows and Linux"]
+    undefined Patterns8266() {
+        var lin = new Spark.Services.EspIdfLookup("linux")
+        lin.Target = "esp8266"
+        lin.Home = "/home/u"
+        lin.ProgramFolders.Add("/usr/lib/spark")
+        Testing.Assert.AreEqual("/home/u/esp/ESP8266_RTOS_SDK|/home/u/esp/*/ESP8266_RTOS_SDK|/opt/ESP8266_RTOS_SDK|/opt/esp/ESP8266_RTOS_SDK|"
+            + "/usr/lib/spark/Toolchains/ESP8266_RTOS_SDK|/usr/lib/spark/Toolchains/esp/*/ESP8266_RTOS_SDK", "|".Join(lin.PatternsOf()))
+        var win = new Spark.Services.EspIdfLookup("windows")
+        win.Target = "esp8266"
+        win.Home = "C:\\Users\\Anna"
+        win.ProgramFolders.Add("C:\\Program Files\\spark")
+        Testing.Assert.AreEqual("C:\\esp\\ESP8266_RTOS_SDK|C:\\esp\\*\\ESP8266_RTOS_SDK|C:\\Users\\Anna\\esp\\ESP8266_RTOS_SDK|C:\\Users\\Anna\\esp\\*\\ESP8266_RTOS_SDK|"
+            + "C:\\Espressif\\frameworks\\ESP8266_RTOS_SDK*|C:\\Users\\Anna\\.espressif\\frameworks\\ESP8266_RTOS_SDK*|C:\\msys32\\home\\*\\esp\\ESP8266_RTOS_SDK|"
+            + "C:\\Program Files\\spark\\Toolchains\\ESP8266_RTOS_SDK|C:\\Program Files\\spark\\Toolchains\\esp\\*\\ESP8266_RTOS_SDK", "|".Join(win.PatternsOf()))
+        // the esp32 keeps its own list
+        win.Target = "esp32"
+        Testing.Assert.IsTrue(win.PatternsOf()[0] == "C:\\esp\\*\\esp-idf")
+    }
+
+    [Test "espidf, esp8266: the command lines of ESP8266_RTOS_SDK - IDF_PATH set to the SDK first, the toolchain next to it, Windows: idf_tools.py export through the Python of the SDK's environment, Linux: export.sh, then tools/idf.py through the environment's Python"]
+    undefined RtosCommands() {
+        var args = new List<string>(["-p", "COM5", "flash"])
+        var sdk = new Spark.Services.EspIdfInstall("C:\\esp\\ESP8266_RTOS_SDK", "folder", Spark.Services.EspIdf.Rtos)
+        var c = Spark.Services.EspIdf.Command("windows", sdk, args)
+        Testing.Assert.AreEqual(7, c.Count)
+        Testing.Assert.AreEqual("powershell.exe|-NoProfile|-NonInteractive|-ExecutionPolicy|Bypass|-Command|", "|".Join(c).Replace(c[6], ""))
+        Testing.Assert.AreEqual("$env:IDF_PATH = 'C:\\esp\\ESP8266_RTOS_SDK'; $t = 'C:\\esp\\ESP8266_RTOS_SDK\\..\\xtensa-lx106-elf\\bin'; "
+            + "if (Test-Path $t) { $env:PATH = (Resolve-Path $t).Path + ';' + $env:PATH }; "
+            + "$h = $env:IDF_TOOLS_PATH; if (-not $h) { $h = Join-Path $env:USERPROFILE '.espressif' }; "
+            + "$p = 'python'; $v = Get-ChildItem (Join-Path $h 'python_env') -Directory -Filter 'rtos*_env' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1; "
+            + "if ($v) { $p = Join-Path $v.FullName 'Scripts\\python.exe' }; "
+            + "$e = & $p 'C:\\esp\\ESP8266_RTOS_SDK\\tools\\idf_tools.py' export --format key-value; "
+            + "if ($LASTEXITCODE -ne 0) { Write-Host 'ESP8266_RTOS_SDK: idf_tools.py export failed - install the tools of the SDK first (python tools\\idf_tools.py install, then install-python-env)'; exit 1 }; "
+            + "foreach ($l in $e) { $i = $l.IndexOf('='); if ($i -gt 0 -and -not $l.StartsWith('#')) { Set-Item -Path ('env:' + $l.Substring(0, $i)) -Value $l.Substring($i + 1).Replace('%PATH%', $env:PATH) } }; "
+            + "$global:LASTEXITCODE = 1; $c = Get-Command idf.py -ErrorAction SilentlyContinue; "
+            + "if ($c -and ($c.CommandType -eq 'Alias' -or $c.CommandType -eq 'Function' -or $c.Source -like '*.exe')) { idf.py '-p' 'COM5' 'flash' } "
+            + "else { $p = 'python'; if ($env:IDF_PYTHON_ENV_PATH) { $p = Join-Path $env:IDF_PYTHON_ENV_PATH 'Scripts\\python.exe' }; & $p 'C:\\esp\\ESP8266_RTOS_SDK\\tools\\idf.py' '-p' 'COM5' 'flash' }; "
+            + "exit $LASTEXITCODE", c[6])
+        Testing.Assert.IsFalse(c[6].Contains("\""), "no double quote")
+        // a path with a quote
+        var q = new Spark.Services.EspIdfInstall("C:\\Users\\O'Neil\\esp\\ESP8266_RTOS_SDK", "folder", Spark.Services.EspIdf.Rtos)
+        c = Spark.Services.EspIdf.Command("windows", q, args)
+        Testing.Assert.IsTrue(c[6].StartsWith("$env:IDF_PATH = 'C:\\Users\\O''Neil\\esp\\ESP8266_RTOS_SDK'; "), c[6])
+        // Linux / macOS: export.sh of the SDK, the SDK's folder, the arguments
+        var lin = new Spark.Services.EspIdfInstall("/home/u/esp/ESP8266_RTOS_SDK", "folder", Spark.Services.EspIdf.Rtos)
+        c = Spark.Services.EspIdf.Command("linux", lin, new List<string>(["-p", "/dev/ttyUSB0", "flash"]))
+        Testing.Assert.AreEqual("bash", c[0])
+        Testing.Assert.AreEqual("-c", c[1])
+        Testing.Assert.AreEqual("s=\"$1\"; d=\"$2\"; shift 2; a=(\"$@\"); set --; export IDF_PATH=\"$d\"; "
+            + "if [ -d \"$d/../xtensa-lx106-elf/bin\" ]; then export PATH=\"$(cd \"$d/../xtensa-lx106-elf/bin\" && pwd):$PATH\"; fi; "
+            + ". \"$s\" >/dev/null 2>&1 || { echo \"ESP8266_RTOS_SDK: $s failed (run it in a terminal to see why)\" >&2; exit 1; }; "
+            + "p=python; if [ -n \"$IDF_PYTHON_ENV_PATH\" ] && [ -x \"$IDF_PYTHON_ENV_PATH/bin/python\" ]; then p=\"$IDF_PYTHON_ENV_PATH/bin/python\"; "
+            + "elif ! command -v python >/dev/null 2>&1; then p=python3; fi; exec \"$p\" \"$d/tools/idf.py\" \"${a[@]}\"", c[2])
+        Testing.Assert.AreEqual("fire-idf|/home/u/esp/ESP8266_RTOS_SDK/export.sh|/home/u/esp/ESP8266_RTOS_SDK|-p|/dev/ttyUSB0|flash", "|".Join(EspIdfTests.From(c, 3)))
+        // found by the lookup: the command of its kind
+        var dir = EspIdfTests.Fresh("rtoscmd")
+        var root = EspIdfTests.Rtos(IO.Path.Combine(dir, "ESP8266_RTOS_SDK"))
+        var l = EspIdfTests.Empty()
+        l.Target = "esp8266"
+        l.Configured8266 = root
+        var r = Spark.Services.EspIdf.Flash(l, undefined, "/dev/ttyUSB0")
+        Testing.Assert.IsTrue(r.Ok, r.Failure)
+        Testing.Assert.AreEqual(Spark.Services.EspIdf.Join("linux", [root, "export.sh"]) + "|" + root + "|-p|/dev/ttyUSB0|flash", "|".Join(EspIdfTests.From(r.Command, 4)))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "espidf, esp8266: a run of an esp8266 with only ESP-IDF on the machine fails before its build (DebugEsp32 and the remote run) with the message; the esp32 project's CMakeLists.txt stops an ESP8266_RTOS_SDK, an old one of spark is brought up to date, the user's stays"]
+    undefined NothingRuns() {
+        var dir = EspIdfTests.Fresh("nothing")
+        var idf = EspIdfTests.Idf(IO.Path.Combine(dir, "esp-idf"), "6.1.1")
+        var esp = new Spark.Services.DebugEsp32()
+        esp.IdfProject = dir
+        esp.Port = "/dev/ttyUSB0"
+        esp.Target = "esp8266"
+        esp.Idf = EspIdfTests.Empty()
+        esp.Idf.Configured = idf
+        Testing.Assert.IsTrue(esp.Start(IO.Path.Combine(dir, "blink.fire")))
+        Testing.Assert.AreEqual("failed", esp.State)
+        Testing.Assert.IsTrue(esp.Failure.StartsWith("The target esp8266 needs ESP8266_RTOS_SDK; found only ESP-IDF v6.1.1 (ESP32 family) at " + idf), esp.Failure)
+        Testing.Assert.IsFalse(esp.Pump(), "nothing was started")
+        var run = new Spark.Services.DebugRun()
+        run.Remote = new Spark.Services.RemoteSession("esp8266", "/dev/ttyUSB0", 115200)
+        run.Remote.IdfProject = IO.Path.Combine(dir, "idf")
+        run.Remote.Idf = EspIdfTests.Empty()
+        run.Remote.Idf.IdfPathVariable = idf
+        Testing.Assert.IsTrue(run.Start(IO.Path.Combine(dir, "blink.fire")))
+        Testing.Assert.AreEqual("failed", run.State)
+        Testing.Assert.IsTrue(run.Failure.StartsWith("The target esp8266 needs ESP8266_RTOS_SDK"), run.Failure)
+        Testing.Assert.IsFalse(IO.Directory.Exists(IO.Path.Combine(dir, "idf")), "no project was made")
+        // the CMakeLists.txt of an esp32 run
+        var text = Spark.Services.DebugRun.Esp32Project("blink")
+        Testing.Assert.IsTrue(text.StartsWith("# Generated by spark for target 'esp32'"), text)
+        Testing.Assert.IsTrue(text.Contains("if(EXISTS \"${FIRE_SDK}/components/esp8266\")\n    message(FATAL_ERROR \"The target esp32 needs ESP-IDF"), text)
+        Testing.Assert.IsTrue(text.EndsWith("include($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(blink)\n"), text)
+        var project = IO.Path.Combine(dir, "p32")
+        IO.Directory.CreateDirectory(project)
+        var cmake = IO.Path.Combine(project, "CMakeLists.txt")
+        Testing.Assert.IsTrue(Spark.Services.DebugRun.WriteEsp32Project(project, "blink"))
+        Testing.Assert.AreEqual(text, IO.File.ReadAllText(cmake))
+        IO.File.WriteAllText(cmake, "cmake_minimum_required(VERSION 3.16)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(blink)\n")
+        Testing.Assert.IsTrue(Spark.Services.DebugRun.WriteEsp32Project(project, "blink"), "the file of an earlier spark")
+        Testing.Assert.AreEqual(text, IO.File.ReadAllText(cmake))
+        IO.File.WriteAllText(cmake, "cmake_minimum_required(VERSION 3.16)\nset(COMPONENTS main)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(blink)\n")
+        Testing.Assert.IsFalse(Spark.Services.DebugRun.WriteEsp32Project(project, "blink"), "the user's file")
+        Testing.Assert.IsTrue(IO.File.ReadAllText(cmake).Contains("set(COMPONENTS main)"))
         IO.Directory.Delete(dir, true)
     }
 }
