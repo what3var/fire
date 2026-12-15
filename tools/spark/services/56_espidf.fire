@@ -26,6 +26,10 @@ namespace Spark.Services {
         public bool Selected = false
         /// the kind of SDK: "esp-idf" (ESP32 family) or "esp8266-rtos-sdk" (EspIdf.KindOf)
         public string Kind = "esp-idf"
+        /// the folder of the tools (IDF_TOOLS_PATH) the command sets - only a portable one that lies next to the SDK (EspIdf.ToolsNear) and only when neither
+        /// EIM's activation script nor the environment of the machine says where the tools are; "" otherwise: Espressif's usual place (~/.espressif,
+        /// %USERPROFILE%\.espressif) stays what idf_tools.py and the export scripts take
+        public string ToolsPath = ""
         construct(string root, string source, string kind = "esp-idf") {
             this.Root = root
             this.Source = source
@@ -38,6 +42,7 @@ namespace Spark.Services {
             foreach (n in this.Version) { r.Version.Add(n) }
             r.Activation = this.Activation
             r.Selected = this.Selected
+            r.ToolsPath = this.ToolsPath
             return r
         }
         /// "ESP-IDF v6.1.1 (ESP32 family)", "ESP8266_RTOS_SDK v3.4.0" (no version: without it)
@@ -83,6 +88,8 @@ namespace Spark.Services {
         public EspIdfInstall Mismatch = undefined
         /// the values of IDF_PATH and PATH
         public string IdfPathVariable = undefined
+        /// the value of IDF_TOOLS_PATH (the user's own choice of the tools folder: a portable one next to the SDK does not override it)
+        public string IdfToolsVariable = undefined
         public string PathVariable = undefined
         /// the home folder (HOME, USERPROFILE)
         public string Home = undefined
@@ -109,6 +116,7 @@ namespace Spark.Services {
             l.Configured8266 = configured8266
             l.Target = target == undefined || target == "" ? "esp32" : target
             l.IdfPathVariable = Environment.Get("IDF_PATH")
+            l.IdfToolsVariable = Environment.Get("IDF_TOOLS_PATH")
             l.PathVariable = Environment.Get("PATH")
             any home = Environment.Get(l.Os == "windows" ? "USERPROFILE" : "HOME")
             if (home == undefined || home == "") { home = Environment.Get("HOME") }
@@ -123,7 +131,21 @@ namespace Spark.Services {
                 var dir = IO.Path.GetDirectoryName(program!string)
                 if (!l.ProgramFolders.Contains(dir)) { l.ProgramFolders.Add(dir) }
             }
+            // (the Toolchains of the user - where the setup wizard puts what cannot go next to forge, or a copy of a Toolchains folder is kept)
+            var user = EspIdfLookup.UserFolder(l.Os, l.Home)
+            if (user != "" && !l.ProgramFolders.Contains(user)) { l.ProgramFolders.Add(user) }
             return l
+        }
+
+        /// The folder `fire` of the user, whose Toolchains is the per-user one (forge's lookup: %LOCALAPPDATA%\fire on Windows, else $XDG_DATA_HOME/fire or
+        /// ~/.local/share/fire); "" without a home.
+        public static string UserFolder(string os, string home) {
+            var local = Environment.Get("LOCALAPPDATA")
+            if (os == "windows" && local != undefined && local != "") { return EspIdf.Join(os, [local, "fire"]) }
+            var xdg = Environment.Get("XDG_DATA_HOME")
+            if (xdg != undefined && xdg != "") { return EspIdf.Join(os, [xdg, "fire"]) }
+            if (home != undefined && home != "") { return EspIdf.Join(os, [home, ".local", "share", "fire"]) }
+            return ""
         }
 
         /// The kind of SDK the Target wants (EspIdf.Rtos for esp8266, else EspIdf.Idf).
@@ -271,6 +293,7 @@ namespace Spark.Services {
             var found = this.FindKind(wanted, true)
             if (found != undefined) {
                 this.Mismatch = undefined
+                this.PlaceTools(found)
                 return found
             }
             if (this.Mismatch == undefined) {
@@ -327,6 +350,15 @@ namespace Spark.Services {
             }
             if (found.Count == 0) { return undefined }
             return EspIdf.Highest(found, undefined)
+        }
+
+        // The portable tools folder next to the SDK, when there is one and nothing else says where the tools are (the activation script of EIM sets
+        // IDF_TOOLS_PATH itself, a variable of the machine is the user's choice): else Espressif's usual place stays - nothing is set.
+        undefined PlaceTools(EspIdfInstall it) {
+            it.ToolsPath = ""
+            if (it.Activation != "" || (this.IdfToolsVariable != undefined && this.IdfToolsVariable != "")) { return }
+            var near = EspIdf.ToolsNear(it.Root)
+            if (near != undefined) { it.ToolsPath = near }
         }
 
         // a folder that was given (a setting, IDF_PATH): its SDK when it is of `kind`, else undefined (one of the other kind: Mismatch when `note`)
@@ -592,6 +624,46 @@ namespace Spark.Services {
             return x == y
         }
 
+        /// A portable folder of Espressif's tools (IDF_TOOLS_PATH) next to the SDK `root` (the SDK is `<place>/<version>/esp-idf`): `<version>/.espressif`,
+        /// `<version>/tools`, `<place>/.espressif` - the first one that is there and looks like such a folder (it holds `tools`, `python_env` or `dist`, or
+        /// `idf-env.json`; `<version>/tools` only with `python_env`, `dist` or `idf-env.json`, since a folder tools is common). undefined: none - then the
+        /// usual place of Espressif (~/.espressif) is the one, nothing is set. Relative to the SDK only: a copy of the Toolchains folder keeps working.
+        public static string ToolsNear(string root) {
+            try {
+                var up = IO.Path.GetDirectoryName(root)
+                if (up == undefined || up == "") { return undefined }
+                var top = IO.Path.GetDirectoryName(up)
+                var dirs = new List<string>([IO.Path.Combine(up, ".espressif"), IO.Path.Combine(up, "tools")])
+                if (top != undefined && top != "") { dirs.Add(IO.Path.Combine(top, ".espressif")) }
+                foreach (dir in dirs) {
+                    if (!IO.Directory.Exists(dir)) { continue }
+                    // (a folder named tools is common: it counts only with what a tools folder of Espressif has besides the tools)
+                    var strict = IO.Path.GetFileName(dir) == "tools"
+                    foreach (m in strict ? ["python_env", "dist"] : ["tools", "python_env", "dist"]) { if (IO.Directory.Exists(IO.Path.Combine(dir, m!string))) { return dir } }
+                    if (IO.File.Exists(IO.Path.Combine(dir, "idf-env.json"))) { return dir }
+                }
+            } catch (Exception e) { }
+            return undefined
+        }
+
+        /// The python of the setup wizard next to the SDK (`<Toolchains>/python`: the SDK is `<Toolchains>/esp/<version>/ESP8266_RTOS_SDK`), the program;
+        /// undefined when it is not there.
+        public static string PythonNear(string os, string root) {
+            try {
+                var up = IO.Path.GetDirectoryName(root)
+                var esp = up == undefined ? undefined : IO.Path.GetDirectoryName(up)
+                var toolchains = esp == undefined ? undefined : IO.Path.GetDirectoryName(esp)
+                if (toolchains == undefined || toolchains == "") { return undefined }
+                // (the folder is looked at on this machine; `os` only says which program a Windows command wants)
+                var py = IO.Path.Combine(IO.Path.Combine(toolchains, "python"), "python.exe")
+                if (IO.File.Exists(py)) { return os == "windows" ? EspIdf.Join(os, [toolchains, "python", "python.exe"]) : py }
+            } catch (Exception e) { }
+            return undefined
+        }
+
+        /// A text as a POSIX shell literal: in single quotes, a quote as '\''.
+        public static string ShQuote(string text) { return "'" + text.Replace("'", "'\\''") + "'" }
+
         /// A text as a PowerShell literal: in single quotes, a quote doubled (also the typographic ones PowerShell takes as quotes).
         public static string PsQuote(string text) {
             var t = text.Replace("'", "''").Replace("\u2018", "\u2018\u2018").Replace("\u2019", "\u2019\u2019").Replace("\u201A", "\u201A\u201A").Replace("\u201B", "\u201B\u201B")
@@ -619,6 +691,10 @@ namespace Spark.Services {
         ///   the quoted path as it is: the line does not start with a quote, so cmd strips none).
         /// - elsewhere: `bash -c <text> fire-idf <script> <args...>` - the script is sourced without arguments, then `exec idf.py "$@"`.
         ///
+        /// The tools of Espressif are where Espressif puts them (`~/.espressif`, `%USERPROFILE%\.espressif`, IDF_TOOLS_PATH of the machine, EIM's activation
+        /// script): nothing is set for that. Only an SDK with a portable folder of tools next to it (EspIdf.ToolsNear - a copy of a Toolchains folder
+        /// with `esp/<version>/.espressif`) gets `IDF_TOOLS_PATH=<that folder>` first, in every command below.
+        ///
         /// ESP8266_RTOS_SDK (v3.4 has export.sh, install.sh and the Python script tools/idf_tools.py - no export.ps1, no export.bat): IDF_PATH is set to it
         /// first (an IDF_PATH of the machine that names ESP-IDF must not win), a toolchain next to the SDK (`<SDK>/../xtensa-lx106-elf/bin`, the SDK's own
         /// guide) goes onto the PATH, idf.py is the Python script tools/idf.py through the Python of the SDK's environment (IDF_PYTHON_ENV_PATH).
@@ -641,7 +717,8 @@ namespace Spark.Services {
                 var py = EspIdf.PsQuote(EspIdf.Join(os, [install.Root, "tools", "idf.py"]))
                 // (idf.py as the script sets it up: an alias or function, or idf.py.exe; else - only the Python script tools\idf.py, which Windows cannot
                 // start by itself - through the Python of ESP-IDF's environment, IDF_PYTHON_ENV_PATH, else python of the PATH)
-                var text = ". " + s + " | Out-Null; $global:LASTEXITCODE = 1; "
+                var text = (install.ToolsPath != "" && install.Activation == "" ? "$env:IDF_TOOLS_PATH = " + EspIdf.PsQuote(install.ToolsPath) + "; " : "")
+                    + ". " + s + " | Out-Null; $global:LASTEXITCODE = 1; "
                     + "$c = Get-Command idf.py -ErrorAction SilentlyContinue; "
                     + "if ($c -and ($c.CommandType -eq 'Alias' -or $c.CommandType -eq 'Function' -or $c.Source -like '*.exe')) { idf.py " + " ".Join(words) + " } "
                     + "else { $p = 'python'; if ($env:IDF_PYTHON_ENV_PATH) { $p = Join-Path $env:IDF_PYTHON_ENV_PATH 'Scripts\\python.exe' }; & $p " + py + " " + " ".Join(words) + " }; "
@@ -651,7 +728,8 @@ namespace Spark.Services {
             }
             r.Add("bash")
             r.Add("-c")
-            r.Add("s=\"$1\"; shift; a=(\"$@\"); set --; . \"$s\" >/dev/null 2>&1 || { echo \"ESP-IDF: $s failed (run it in a terminal to see why)\" >&2; exit 1; }; exec idf.py \"${a[@]}\"")
+            r.Add((install.ToolsPath != "" && install.Activation == "" ? "export IDF_TOOLS_PATH=" + EspIdf.ShQuote(install.ToolsPath) + "; " : "")
+                + "s=\"$1\"; shift; a=(\"$@\"); set --; . \"$s\" >/dev/null 2>&1 || { echo \"ESP-IDF: $s failed (run it in a terminal to see why)\" >&2; exit 1; }; exec idf.py \"${a[@]}\"")
             r.Add("fire-idf")
             r.Add(script)
             foreach (a in args) { r.Add(a) }
@@ -666,13 +744,17 @@ namespace Spark.Services {
                 foreach (a in args) { words.Add(EspIdf.PsQuote(a)) }
                 var root = EspIdf.PsQuote(install.Root)
                 var py = EspIdf.PsQuote(EspIdf.Join(os, [install.Root, "tools", "idf.py"]))
+                // (the Python the setup wizard installed next to the SDK serves when the SDK has no environment of its own yet)
+                var near = EspIdf.PythonNear(os, install.Root)
+                var pyq = near == undefined ? "'python'" : EspIdf.PsQuote(near)
                 var text = "$env:IDF_PATH = " + root + "; "
+                    + (install.ToolsPath != "" && install.Activation == "" ? "$env:IDF_TOOLS_PATH = " + EspIdf.PsQuote(install.ToolsPath) + "; " : "")
                     + "$t = " + EspIdf.PsQuote(EspIdf.Join(os, [install.Root, "..", "xtensa-lx106-elf", "bin"])) + "; if (Test-Path $t) { $env:PATH = (Resolve-Path $t).Path + ';' + $env:PATH }; "
                 if (script.ToLower().EndsWith(".ps1") && (install.Activation != "" || IO.File.Exists(script))) {
                     text = text + ". " + EspIdf.PsQuote(script) + " | Out-Null; "
                 } else {
                     text = text + "$h = $env:IDF_TOOLS_PATH; if (-not $h) { $h = Join-Path $env:USERPROFILE '.espressif' }; "
-                        + "$p = 'python'; $v = Get-ChildItem (Join-Path $h 'python_env') -Directory -Filter 'rtos*_env' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1; "
+                        + "$p = " + pyq + "; $v = Get-ChildItem (Join-Path $h 'python_env') -Directory -Filter 'rtos*_env' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1; "
                         + "if ($v) { $p = Join-Path $v.FullName 'Scripts\\python.exe' }; "
                         + "$e = & $p " + EspIdf.PsQuote(EspIdf.Join(os, [install.Root, "tools", "idf_tools.py"])) + " export --format key-value; "
                         + "if ($LASTEXITCODE -ne 0) { Write-Host 'ESP8266_RTOS_SDK: idf_tools.py export failed - install the tools of the SDK first (python tools\\idf_tools.py install, then install-python-env)'; exit 1 }; "
@@ -681,7 +763,7 @@ namespace Spark.Services {
                 text = text + "$global:LASTEXITCODE = 1; "
                     + "$c = Get-Command idf.py -ErrorAction SilentlyContinue; "
                     + "if ($c -and ($c.CommandType -eq 'Alias' -or $c.CommandType -eq 'Function' -or $c.Source -like '*.exe')) { idf.py " + " ".Join(words) + " } "
-                    + "else { $p = 'python'; if ($env:IDF_PYTHON_ENV_PATH) { $p = Join-Path $env:IDF_PYTHON_ENV_PATH 'Scripts\\python.exe' }; & $p " + py + " " + " ".Join(words) + " }; "
+                    + "else { $p = " + pyq + "; if ($env:IDF_PYTHON_ENV_PATH) { $p = Join-Path $env:IDF_PYTHON_ENV_PATH 'Scripts\\python.exe' }; & $p " + py + " " + " ".Join(words) + " }; "
                     + "exit $LASTEXITCODE"
                 foreach (x in ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", text]) { r.Add(x) }
                 return r
@@ -689,6 +771,7 @@ namespace Spark.Services {
             r.Add("bash")
             r.Add("-c")
             r.Add("s=\"$1\"; d=\"$2\"; shift 2; a=(\"$@\"); set --; export IDF_PATH=\"$d\"; "
+                + (install.ToolsPath != "" && install.Activation == "" ? "export IDF_TOOLS_PATH=" + EspIdf.ShQuote(install.ToolsPath) + "; " : "")
                 + "if [ -d \"$d/../xtensa-lx106-elf/bin\" ]; then export PATH=\"$(cd \"$d/../xtensa-lx106-elf/bin\" && pwd):$PATH\"; fi; "
                 + ". \"$s\" >/dev/null 2>&1 || { echo \"ESP8266_RTOS_SDK: $s failed (run it in a terminal to see why)\" >&2; exit 1; }; "
                 + "p=python; if [ -n \"$IDF_PYTHON_ENV_PATH\" ] && [ -x \"$IDF_PYTHON_ENV_PATH/bin/python\" ]; then p=\"$IDF_PYTHON_ENV_PATH/bin/python\"; "

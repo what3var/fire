@@ -122,6 +122,10 @@ class TargetFixture {
     // A folder of the test with its own Toolchains, per-user folders and downloads; HOME points into it (the lookups of ESP-IDF look nowhere else). The mirror
     // and the programs the steps look for are the test's (or nothing: no network by accident).
     public static string Prepare(string name) {
+        // (what an earlier test that ended early left: a narrowed PATH, programs of its own)
+        if (TargetFixture.SavedPath != "") { Environment.Set("PATH", TargetFixture.SavedPath) }
+        TargetFixture.SavedPath = ""
+        foreach (v in ["FIRE_TARGETS_ESP8266_REPO", "FIRE_TARGETS_EIM", "FIRE_TARGETS_GIT", "FIRE_TARGETS_PYTHON", "FIRE_TARGETS_PYTHON_INSTALLER"]) { Environment.Set(v, "") }
         var folder = McpFixture.Folder("targets-" + name)
         foreach (sub in ["Toolchains", "user-toolchains", "work", "home", "served", "serverwork", "tools-home"]) { IO.Directory.CreateDirectory(IO.Path.Combine(folder, sub)) }
         Environment.Set("FIRE_TARGETS_ROOT", IO.Path.Combine(folder, "Toolchains"))
@@ -133,11 +137,37 @@ class TargetFixture {
         Environment.Set("USERPROFILE", IO.Path.Combine(folder, "home"))
         Environment.Set("IDF_TOOLS_PATH", IO.Path.Combine(folder, "tools-home"))
         Environment.Set("IDF_PATH", "")
+        SparkApp.TargetSetup.ResetChoice()
         return folder
     }
 
     public static undefined Done() {
-        foreach (v in ["FIRE_TARGETS_ROOT", "FIRE_TARGETS_USER_ROOT", "FIRE_TARGETS_USER_ESP", "FIRE_TARGETS_WORK", "FIRE_TARGETS_MIRROR", "FIRE_TARGETS_ESP8266_REPO", "FIRE_TARGETS_EIM", "FIRE_TARGETS_GIT", "FIRE_TARGETS_PYTHON", "IDF_TOOLS_PATH"]) { Environment.Set(v, "") }
+        foreach (v in ["FIRE_TARGETS_ROOT", "FIRE_TARGETS_USER_ROOT", "FIRE_TARGETS_USER_ESP", "FIRE_TARGETS_WORK", "FIRE_TARGETS_MIRROR", "FIRE_TARGETS_ESP8266_REPO", "FIRE_TARGETS_EIM", "FIRE_TARGETS_GIT", "FIRE_TARGETS_PYTHON", "FIRE_TARGETS_PYTHON_INSTALLER", "IDF_TOOLS_PATH"]) { Environment.Set(v, "") }
+        if (TargetFixture.SavedPath != "") { Environment.Set("PATH", TargetFixture.SavedPath) }
+        TargetFixture.SavedPath = ""
+        SparkApp.TargetSetup.ResetChoice()
+    }
+
+    // the text of the bash command that runs idf.py of `install` on Linux
+    public static string CommandText(Spark.Services.EspIdfInstall install) {
+        return Spark.Services.EspIdf.Command("linux", install, new List<string>(["build"]))[2]
+    }
+
+    // the PATH before a test narrowed it (Done puts it back)
+    public static string SavedPath = ""
+
+    // The PATH of the test is a folder of its own with links to the programs the step may use (`names`: chmod, git, python3 ... of this machine): nothing
+    // else of this machine is found - no python3.11 that would be taken instead of the fake.
+    public static string NarrowPath(string folder, any names) {
+        var bin = IO.Path.Combine(folder, "pathbin")
+        IO.Directory.CreateDirectory(bin)
+        foreach (n in names) {
+            string name = n!string
+            var r = Process.Run("sh", ["-c", "ln -sf \"$(command -v " + name + ")\" \"" + IO.Path.Combine(bin, name) + "\""], undefined, 15000)
+        }
+        TargetFixture.SavedPath = Environment.Get("PATH")
+        Environment.Set("PATH", bin)
+        return bin
     }
 
     // The window of the first start reduced to what the targets need: no standard packages, no downloads of compilers.
@@ -200,12 +230,27 @@ class TargetFixture {
         return zip
     }
 
-    // Espressif's installer as the mirror offers it: the release list with the SHA-256 and the zip (a shell script `eim` that makes <folder>/<version>/esp-idf).
-    public static undefined EimMirror(string folder, string served) {
+    // The list of versions of EIM (dl/esp-idf/idf_versions.json) as the mirror offers it: the newest stable release is v6.3.0 (what the test expects to be
+    // taken, not a pinned one), with a pre-release above it and chips that fire does not build for.
+    public static undefined VersionList(string served) {
+        var chips = "[\"esp32\", \"esp32s2\", \"esp32s3\", \"esp32s31\", \"esp32c2\", \"esp32c3\", \"esp32c5\", \"esp32c6\", \"esp32h2\", \"esp32p4\"]"
+        var old = "[\"esp32\", \"esp32s2\", \"esp32s3\", \"esp32c3\"]"
+        TargetFixture.Put(served, "dl/esp-idf/idf_versions.json", "{\"VERSIONS\": ["
+            + "{\"name\": \"latest\", \"has_targets\": true, \"supported_targets\": " + chips + "},"
+            + "{\"name\": \"v6.4-beta1\", \"pre_release\": true, \"has_targets\": true, \"supported_targets\": " + chips + "},"
+            + "{\"name\": \"v6.3.0\", \"old\": false, \"has_targets\": true, \"supported_targets\": " + chips + "},"
+            + "{\"name\": \"v6.3\", \"old\": true, \"has_targets\": true, \"supported_targets\": " + chips + "},"
+            + "{\"name\": \"v5.5.6\", \"old\": false, \"has_targets\": true, \"supported_targets\": " + old + "}"
+            + "], \"IDF_TARGETS\": []}")
+    }
+
+    // Espressif's installer as the mirror offers it: the release list with the SHA-256, the zip (a shell script `eim` that makes <folder>/<version>/esp-idf and
+    // says its arguments) and - `withList` - the list of the versions.
+    public static undefined EimMirror(string folder, string served, bool withList = true) {
         var tree = IO.Path.Combine(folder, "eim-tree")
         if (IO.Directory.Exists(tree)) { IO.Directory.Delete(tree, true) }
-        var script = "#!/bin/sh\nfolder=\"\"\nver=\"\"\nwhile [ $# -gt 0 ]; do\n  case \"$1\" in\n    -p) folder=\"$2\"; shift;;\n    -i) ver=\"$2\"; shift;;\n  esac\n  shift\ndone\n" +
-                     "echo \"fake eim installs $ver into $folder\"\nmkdir -p \"$folder/$ver/esp-idf/tools\" || exit 3\necho \"#\" > \"$folder/$ver/esp-idf/tools/idf.py\"\nexit 0\n"
+        var script = "#!/bin/sh\nfolder=\"\"\nver=\"\"\nchips=\"\"\nwhile [ $# -gt 0 ]; do\n  case \"$1\" in\n    -p) folder=\"$2\"; shift;;\n    -i) ver=\"$2\"; shift;;\n    -t) chips=\"$2\"; shift;;\n  esac\n  shift\ndone\n" +
+                     "echo \"fake eim installs $ver ($chips) into $folder\"\nmkdir -p \"$folder/$ver/esp-idf/tools\" || exit 3\necho \"#\" > \"$folder/$ver/esp-idf/tools/idf.py\"\nexit 0\n"
         TargetFixture.Put(tree, "eim", script)
         var zip = IO.Path.Combine(folder, "eim.zip")
         if (IO.File.Exists(zip)) { IO.File.Delete(zip) }
@@ -220,6 +265,16 @@ class TargetFixture {
             assets.Add("{\"name\": \"" + name + "\", \"size\": " + bytes.length + ", \"digest\": \"sha256:" + sha + "\"}")
         }
         TargetFixture.Put(served, "dl/eim/eim_unified_release.json", "{\"tag_name\": \"v0.0.1\", \"assets\": [" + ",".Join(assets) + "]}")
+        if (withList) { TargetFixture.VersionList(served) }
+    }
+
+    // The fake installer of Python the mirror serves (FIRE_TARGETS_PYTHON_INSTALLER): it makes <TargetDir>/bin/python3, a program that answers like Python 3.11.9.
+    public static undefined PythonMirror(string served, string name) {
+        var inner = "#!/bin/sh\ncase \"$1\" in\n  --version) echo \"Python 3.11.9\";;\n  -m) case \"$2\" in pip|venv) exit 0;; esac; exec python3 \"$@\";;\n  *) exec python3 \"$@\";;\nesac\n"
+        var script = "#!/bin/sh\ndir=\"\"\nfor a in \"$@\"; do\n  case \"$a\" in TargetDir=*) dir=\"${a#TargetDir=}\";; esac\ndone\n" +
+                     "echo \"fake python installer: $@\"\n[ -n \"$dir\" ] || exit 4\nmkdir -p \"$dir/bin\" || exit 3\n" +
+                     "printf '%s' '" + inner.Replace("'", "'\\''") + "' > \"$dir/bin/python3\"\nchmod +x \"$dir/bin/python3\"\nexit 0\n"
+        TargetFixture.Put(served, name, script)
     }
 
     // A git repository with the tag v3.4 that holds what the installation of ESP8266_RTOS_SDK needs of the SDK (a fake idf_tools.py that makes the Python
@@ -279,6 +334,18 @@ class TargetProbe {
     }
 }
 
+// Until the version of ESP-IDF is known (the job that reads EIM's list is through), as the cycle of the dialog's window would pump it.
+class ChoiceProbe {
+    SparkApp.FirstStartDialog d
+
+    construct(SparkApp.FirstStartDialog d) { this.d = d }
+
+    public bool Holds() {
+        this.d.Tick()
+        return SparkApp.TargetSetup.Choice.Known
+    }
+}
+
 // Until both steps of the lanes show their progress.
 class LanesProbe {
     SparkApp.FirstStartDialog d
@@ -300,6 +367,12 @@ class TargetSetupTests {
         return w.Services.RunUntil(func () on probe => { return this.Holds() }, 120000)
     }
 
+    // Waits for the version of ESP-IDF the page looks up (the card shows it then).
+    static bool Chosen(SparkApp.MainWindow w, SparkApp.FirstStartDialog d) {
+        var probe = new ChoiceProbe(d)
+        return w.Services.RunUntil(func () on probe => { return this.Holds() }, 60000)
+    }
+
     [Test "the page of the additional targets (after the compilers): a card per target - old systems (Open Watcom), ESP32, ESP8266 - none ticked at first; ticking sums the downloads up and makes steps (each target a lane of its own, next to the standard packages); the summary names them"]
     undefined PageAndPlan() {
         TargetFixture.Prepare("page")
@@ -317,7 +390,13 @@ class TargetSetupTests {
         Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[1].Kind.Name, "ESP32") && Prep.Has(d.Targets.Cards[2].Kind.Name, "ESP8266"))
         // (a size on each, and where it goes)
         Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[0].Box.Text, "90 MB"), d.Targets.Cards[0].Box.Text)
-        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[1].Box.Text, "2.6 GB"), d.Targets.Cards[1].Box.Text)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[1].Box.Text, "about 3 GB"), d.Targets.Cards[1].Box.Text)
+        // (the version is looked up in the background: the card says so; the mirror of this test is no server - the minimum is taken and the card says that)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[1].detail.Text, "looking up"), d.Targets.Cards[1].detail.Text)
+        Testing.Assert.IsTrue(TargetSetupTests.Chosen(w, d), "the version was not looked up")
+        Testing.Assert.AreEqual("fallback", SparkApp.TargetSetup.Choice.Source)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[1].detail.Text, "v6.1.1, the minimum") && Prep.Has(d.Targets.Cards[1].detail.Text, "ESP32, S2, S3, C3, C6"), d.Targets.Cards[1].detail.Text)
+        Testing.Assert.AreEqual("ESP-IDF v6.1.1 (ESP32)", d.Targets.Cards[1].Kind.Short)
         Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[0].state.Text, IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "watcom")), d.Targets.Cards[0].state.Text)
         Testing.Assert.IsFalse(Prep.Has(TargetFixture.Keys(d.Plan()), "target:"))
         Testing.Assert.AreEqual("Nothing selected - nothing to download.", d.Targets.total.Text)
@@ -480,21 +559,67 @@ class TargetSetupTests {
         Environment.Set("FIRE_TARGETS_MIRROR", server.Mirror)
         var w = Prep.Window("targets-esp", "dark", true)
         var d = TargetFixture.Dialog(w)
+        Testing.Assert.IsTrue(TargetSetupTests.Chosen(w, d), "the version was not looked up")
         TargetFixture.Tick(d, "esp32")
         d.ShowPage(d.Pages.Count - 1)
         d.Press("ok")
         Testing.Assert.IsTrue(Prep.Until(w, d, "closed"), "the installation did not end: " + ModelFixture.Log(d))
         var log = ModelFixture.Log(d)
-        var idf = IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "esp/" + SparkApp.TargetSetup.IdfVersion + "/esp-idf")
+        // (the newest stable release of the list on the mirror - v6.3.0, not a pinned one -, the chips of fire that it offers, not the preview ones)
+        var idf = IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "esp/v6.3.0/esp-idf")
         Testing.Assert.AreEqual("done", d.Run.Steps[0].State, log)
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(idf, "tools/idf.py")), log)
-        Testing.Assert.IsTrue(Prep.Has(log, "SHA-256") && Prep.Has(log, "fake eim installs " + SparkApp.TargetSetup.IdfVersion), log)
+        Testing.Assert.IsTrue(Prep.Has(log, "SHA-256") && Prep.Has(log, "fake eim installs v6.3.0 (esp32,esp32s2,esp32s3,esp32c2,esp32c3,esp32c6,esp32h2,esp32p4)"), log)
+        Testing.Assert.IsTrue(Prep.Has(d.Run.Steps[0].Title, "ESP-IDF v6.3.0 (ESP32)"), d.Run.Steps[0].Title)
+        Testing.Assert.IsTrue(Prep.Has(server.Requests(), "/dl/esp-idf/idf_versions.json"), server.Requests())
         Testing.Assert.IsTrue(Prep.Has(server.Requests(), "/dl/eim/eim_unified_release.json"), server.Requests())
         Testing.Assert.IsTrue(Prep.Has(server.Requests(), "/github_assets/espressif/idf-im-ui/releases/download/v0.0.1/eim-cli-"), server.Requests())
         // (the lookup of spark finds it for a board of the ESP32 family)
         Testing.Assert.AreEqual(idf, SparkApp.TargetSetup.Lookup(w, "esp32").Find().Root)
         Testing.Assert.AreEqual(idf, w.Settings.Get("spark", "targetFolderEsp32", "")!string)
         server.Close()
+        TargetFixture.Done()
+    }
+
+    [Test "ESP-IDF: the version is the newest stable one of EIM's list on the mirror (not a pinned one - v6.3.0 above the pre-release v6.4-beta1, v6.3 and v5.5.6), the card shows it with the chips of fire that it offers (the preview chips are left out), the step hands it over; without the list the minimum v6.1.1 is taken and the card and the log say so"]
+    undefined EspVersionChoice() {
+        if (TargetFixture.Windows()) { return }
+        var folder = TargetFixture.Prepare("espversion")
+        var served = IO.Path.Combine(folder, "served")
+        TargetFixture.EimMirror(folder, served)
+        var server = new FolderServer(served, IO.Path.Combine(folder, "serverwork"), 0)
+        Environment.Set("FIRE_TARGETS_MIRROR", server.Mirror)
+        var w = Prep.Window("targets-espversion", "dark", true)
+        var d = TargetFixture.Dialog(w)
+        Testing.Assert.IsTrue(TargetSetupTests.Chosen(w, d), "the version was not looked up")
+        Testing.Assert.AreEqual("eim", SparkApp.TargetSetup.Choice.Source)
+        Testing.Assert.AreEqual("v6.3.0", SparkApp.TargetSetup.Choice.Version)
+        Testing.Assert.AreEqual("esp32,esp32s2,esp32s3,esp32c2,esp32c3,esp32c6,esp32h2,esp32p4", SparkApp.TargetSetup.Choice.Chips)
+        var detail = d.Targets.Cards[1].detail.Text
+        Testing.Assert.IsTrue(Prep.Has(detail, "ESP-IDF v6.3.0 (the newest stable release)") && Prep.Has(detail, "ESP32, S2, S3, C2, C3, C6, H2, P4"), detail)
+        Testing.Assert.IsFalse(Prep.Has(detail, "S31") || Prep.Has(detail, "C5"), detail)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.Cards[1].state.Text, "esp/v6.3.0/esp-idf") || Prep.Has(d.Targets.Cards[1].state.Text, "esp\\v6.3.0\\esp-idf"), d.Targets.Cards[1].state.Text)
+        server.Close()
+        // (a mirror without the list: the minimum, said in the card and by the installation)
+        var bare = IO.Path.Combine(folder, "bare")
+        IO.Directory.CreateDirectory(IO.Path.Combine(bare, "w"))
+        TargetFixture.EimMirror(folder, bare, false)
+        var server2 = new FolderServer(bare, IO.Path.Combine(bare, "w"), 0)
+        Environment.Set("FIRE_TARGETS_MIRROR", server2.Mirror)
+        SparkApp.TargetSetup.ResetChoice()
+        var w2 = Prep.Window("targets-espversion2", "dark", true)
+        var d2 = TargetFixture.Dialog(w2)
+        TargetFixture.Tick(d2, "esp32")
+        Testing.Assert.IsTrue(TargetSetupTests.Chosen(w2, d2))
+        Testing.Assert.AreEqual("fallback", SparkApp.TargetSetup.Choice.Source)
+        Testing.Assert.IsTrue(Prep.Has(d2.Targets.Cards[1].detail.Text, "v6.1.1, the minimum - the list of versions could not be read"), d2.Targets.Cards[1].detail.Text)
+        d2.ShowPage(d2.Pages.Count - 1)
+        d2.Press("ok")
+        Testing.Assert.IsTrue(Prep.Until(w2, d2, "closed"), "the installation did not end: " + ModelFixture.Log(d2))
+        var log = ModelFixture.Log(d2)
+        Testing.Assert.IsTrue(Prep.Has(log, "fake eim installs v6.1.1 (esp32,esp32s2,esp32s3,esp32c3,esp32c6)"), log)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "esp/v6.1.1/esp-idf/tools/idf.py")), log)
+        server2.Close()
         TargetFixture.Done()
     }
 
@@ -520,6 +645,112 @@ class TargetSetupTests {
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(folder, "tools-home/python_env/rtos3.4_py3.11_env/bin/python")))
         Testing.Assert.AreEqual(sdk, SparkApp.TargetSetup.Lookup(w, "esp8266").Find().Root)
         Testing.Assert.AreEqual(sdk, w.Settings.Get("spark", "targetFolderEsp8266", "")!string)
+        TargetFixture.Done()
+    }
+
+    [Test "ESP8266 without a Python: the step of Python 3.11 comes first in the lane of the SDKs (Windows; here the installer is a fake of the test's mirror, FIRE_TARGETS_PYTHON_INSTALLER, and the PATH holds no other Python): it installs into Toolchains/python without PATH or launcher, the step of the SDK finds exactly that Python and builds its environment with it, the settings keep the folder"]
+    undefined PythonBeforeTheSdk() {
+        if (TargetFixture.Windows()) { return }
+        var folder = TargetFixture.Prepare("python")
+        var repo = TargetFixture.FakeRepository(folder)
+        if (repo == "") { return }
+        var served = IO.Path.Combine(folder, "served")
+        TargetFixture.PythonMirror(served, "fake-python-installer.sh")
+        var server = new FolderServer(served, IO.Path.Combine(folder, "serverwork"), 0)
+        Environment.Set("FIRE_TARGETS_MIRROR", server.Mirror)
+        Environment.Set("FIRE_TARGETS_ESP8266_REPO", repo)
+        Environment.Set("FIRE_TARGETS_PYTHON_INSTALLER", "fake-python-installer.sh")
+        var w = Prep.Window("targets-python", "dark", true)
+        var d = TargetFixture.Dialog(w)
+        TargetFixture.Tick(d, "esp8266")
+        Testing.Assert.AreEqual("target:python,target:esp8266", TargetFixture.Keys(d.Plan()))
+        foreach (st in d.Plan()) { Testing.Assert.AreEqual("esp", st.Lane) }
+        TargetFixture.NarrowPath(folder, ["chmod", "mkdir", "git", "python3", "env", "basename", "sed", "uname", "dirname", "cat", "rm", "tr", "expr", "mv"])
+        d.ShowPage(d.Pages.Count - 1)
+        d.Press("ok")
+        Testing.Assert.IsTrue(Prep.Until(w, d, "closed"), "the installation did not end: " + ModelFixture.Log(d))
+        var log = ModelFixture.Log(d)
+        var python = IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "python")
+        Testing.Assert.AreEqual("done", d.Run.Steps[0].State, log)
+        Testing.Assert.AreEqual("done", d.Run.Steps[1].State, log)
+        Testing.Assert.IsTrue(Prep.Has(d.Run.Steps[0].Title, "Python 3.11") && Prep.Has(d.Run.Steps[1].Title, "ESP8266_RTOS_SDK"), d.Run.Steps[0].Title)
+        Testing.Assert.IsTrue(Prep.Has(log, "fake python installer: /quiet") && Prep.Has(log, "InstallAllUsers=0") && Prep.Has(log, "PrependPath=0") && Prep.Has(log, "Include_launcher=0") && Prep.Has(log, "TargetDir=" + python), log)
+        Testing.Assert.IsTrue(Prep.Has(server.Requests(), "GET /fake-python-installer.sh"), server.Requests())
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(python, "bin/python3")), log)
+        Testing.Assert.IsTrue(Prep.Has(log, "python: " + IO.Path.Combine(python, "bin/python3")), log)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "esp/v3.4/ESP8266_RTOS_SDK/tools/idf_tools.py")), log)
+        Testing.Assert.AreEqual(python, w.Settings.Get("spark", "targetFolderPython", "")!string)
+        server.Close()
+        TargetFixture.Done()
+    }
+
+    [Test "ESP8266 without git or without Python (nothing on Linux or macOS installs them for the user): the step stops with a clear message - git: the page Git of the wizard; Python: the packages of the system"]
+    undefined MissingPrograms() {
+        if (TargetFixture.Windows()) { return }
+        var folder = TargetFixture.Prepare("missing")
+        var w = Prep.Window("targets-missing", "dark", true)
+        var d = TargetFixture.Dialog(w)
+        TargetFixture.Tick(d, "esp8266")
+        Testing.Assert.AreEqual("target:esp8266", TargetFixture.Keys(d.Plan()))
+        TargetFixture.NarrowPath(folder, ["chmod", "mkdir", "python3"])
+        d.ShowPage(d.Pages.Count - 1)
+        d.Press("ok")
+        Testing.Assert.IsTrue(TargetSetupTests.Until(w, d, "target:esp8266", "failed"), ModelFixture.Log(d))
+        Testing.Assert.IsTrue(Prep.Has(d.Run.Steps[0].Error, "git was not found") && Prep.Has(d.Run.Steps[0].Error, "page Git"), d.Run.Steps[0].Error)
+        d.Press("stop")
+        d.Press("cancel")
+        TargetFixture.Done()
+        var folder2 = TargetFixture.Prepare("missing2")
+        var w2 = Prep.Window("targets-missing2", "dark", true)
+        var d2 = TargetFixture.Dialog(w2)
+        TargetFixture.Tick(d2, "esp8266")
+        TargetFixture.NarrowPath(folder2, ["chmod", "mkdir", "git"])
+        d2.ShowPage(d2.Pages.Count - 1)
+        d2.Press("ok")
+        Testing.Assert.IsTrue(TargetSetupTests.Until(w2, d2, "target:esp8266", "failed"), ModelFixture.Log(d2))
+        Testing.Assert.IsTrue(Prep.Has(d2.Run.Steps[0].Error, "Python 3 was not found") && Prep.Has(d2.Run.Steps[0].Error, "sudo apt install python3 python3-venv python3-pip"), d2.Run.Steps[0].Error)
+        d2.Press("stop")
+        d2.Press("cancel")
+        TargetFixture.Done()
+    }
+
+    [Test "a Toolchains folder that somebody copied in - Toolchains/esp/<version>/esp-idf, Toolchains/esp/<tag>/ESP8266_RTOS_SDK, also a portable copy of the whole folder elsewhere - is found by the lookups with no setting at all; a tools folder next to the SDK (esp/<version>/.espressif) is the one the command sets as IDF_TOOLS_PATH, without it nothing is set (Espressif's usual ~/.espressif stays)"]
+    undefined PortableToolchains() {
+        var folder = TargetFixture.Prepare("portable")
+        Environment.Set("IDF_TOOLS_PATH", "")
+        var root = Environment.Get("FIRE_TARGETS_ROOT")
+        var idf = IO.Path.Combine(root, "esp/v6.1.1/esp-idf")
+        IO.Directory.CreateDirectory(IO.Path.Combine(idf, "tools"))
+        IO.File.WriteAllText(IO.Path.Combine(idf, "tools/idf.py"), "#\n")
+        var sdk = IO.Path.Combine(root, "esp/v3.4/ESP8266_RTOS_SDK")
+        IO.Directory.CreateDirectory(IO.Path.Combine(sdk, "tools"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(sdk, "components/esp8266"))
+        IO.File.WriteAllText(IO.Path.Combine(sdk, "tools/idf.py"), "#\n")
+        var w = Prep.Window("targets-portable", "dark", true)
+        var found = SparkApp.TargetSetup.Lookup(w, "esp32").Find()
+        Testing.Assert.AreEqual(idf, found.Root)
+        Testing.Assert.AreEqual("", found.ToolsPath)
+        Testing.Assert.AreEqual(sdk, SparkApp.TargetSetup.Lookup(w, "esp8266").Find().Root)
+        Testing.Assert.IsFalse(TargetFixture.CommandText(found).Contains("IDF_TOOLS_PATH"))
+        // (the tools folder next to the SDK)
+        var tools = IO.Path.Combine(root, "esp/v6.1.1/.espressif")
+        IO.Directory.CreateDirectory(IO.Path.Combine(tools, "python_env"))
+        found = SparkApp.TargetSetup.Lookup(w, "esp32").Find()
+        Testing.Assert.AreEqual(tools, found.ToolsPath)
+        Testing.Assert.IsTrue(TargetFixture.CommandText(found).StartsWith("export IDF_TOOLS_PATH='" + tools + "'; "), TargetFixture.CommandText(found))
+        Testing.Assert.AreEqual("", SparkApp.TargetSetup.Lookup(w, "esp8266").Find().ToolsPath)
+        // (a copy of the folder, somewhere else, with nothing of the old place in it: relative to the SDK only)
+        var moved = IO.Path.Combine(folder, "stick/Toolchains")
+        IO.Directory.CreateDirectory(IO.Path.Combine(folder, "stick"))
+        Testing.Assert.AreEqual(0, Process.Run("cp", ["-r", root, moved], undefined, 60000).ExitCode)
+        IO.Directory.Delete(root, true)
+        Environment.Set("FIRE_TARGETS_ROOT", moved)
+        var relocated = SparkApp.TargetSetup.Lookup(w, "esp32").Find()
+        Testing.Assert.AreEqual(IO.Path.Combine(moved, "esp/v6.1.1/esp-idf"), relocated.Root)
+        Testing.Assert.AreEqual(IO.Path.Combine(moved, "esp/v6.1.1/.espressif"), relocated.ToolsPath)
+        // (the choice of the machine wins)
+        Environment.Set("IDF_TOOLS_PATH", IO.Path.Combine(folder, "tools-home"))
+        Testing.Assert.AreEqual("", SparkApp.TargetSetup.Lookup(w, "esp32").Find().ToolsPath)
         TargetFixture.Done()
     }
 
@@ -616,7 +847,7 @@ class TargetSetupTests {
         Testing.Assert.AreEqual("done", d.Run.Steps[0].State, log)
         Testing.Assert.AreEqual("done", d.Run.Steps[1].State, log)
         var watcom = IO.Path.Combine(folder, "user-toolchains/watcom")
-        var idf = IO.Path.Combine(folder, "home/esp/" + SparkApp.TargetSetup.IdfVersion + "/esp-idf")
+        var idf = IO.Path.Combine(folder, "home/esp/v6.3.0/esp-idf")
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(watcom, "h/stdio.h")), log)
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(idf, "tools/idf.py")), log)
         Testing.Assert.IsTrue(Prep.Has(log, "installed for this user") || Prep.Has(log, "cannot be written"), log)
@@ -636,7 +867,7 @@ class TargetSetupTests {
         var one = IO.Path.Combine(folder, "one.fire")
         var two = IO.Path.Combine(folder, "two.fire")
         IO.File.WriteAllText(one, "#import \"process\"\nprint(\"Downloading... 34% (30 MB of 90 MB, 4.2 MB/s)\")\nSleep(30000)\n")
-        IO.File.WriteAllText(two, "#import \"process\"\nprint(\"Downloading... 62% (1.6 GB of 2.6 GB, 11 MB/s)\")\nSleep(30000)\n")
+        IO.File.WriteAllText(two, "#import \"process\"\nprint(\"Downloading... 62% (1.8 GB of 3 GB, 11 MB/s)\")\nSleep(30000)\n")
         foreach (theme in ["dark", "light"]) {
             var w = Prep.Window("targets-lanes-" + theme, theme, true)
             var d = TargetFixture.Dialog(w)
@@ -644,9 +875,9 @@ class TargetSetupTests {
             var a = new SparkApp.SetupStep("target:old", "Install Open Watcom (DOS, Windows 3.1/9x, BIOS) (about 90 MB)", ["run", one])
             a.Lane = "old"
             a.Detail = IO.Path.Combine(Environment.Get("FIRE_TARGETS_ROOT"), "watcom")
-            var b = new SparkApp.SetupStep("target:esp32", "Install ESP-IDF (ESP32) (about 2.6 GB)", ["run", two])
+            var b = new SparkApp.SetupStep("target:esp32", "Install ESP-IDF v6.1.1 (ESP32) (about 3 GB)", ["run", two])
             b.Lane = "esp"
-            b.Detail = "Not writable, installed for this user: " + IO.Path.Combine(folder, "home/esp/v5.5.6/esp-idf")
+            b.Detail = "Not writable, installed for this user: " + IO.Path.Combine(folder, "home/esp/v6.1.1/esp-idf")
             foreach (s in [a, b]) { s.Variables["FIRE_STDOUT_LINES"] = "1" }
             d.StepsForTests.Add(Prep.Good("standard"))
             d.StepsForTests.Add(a)
@@ -699,6 +930,13 @@ class TargetSetupTests {
                 Testing.Assert.IsTrue(d != undefined)
                 for (var i = 0; i < d.Pages.Count; i = i + 1) {
                     if (d.PageNames[i] == "targets") {
+                        // (as the page shows it once EIM's list was read - what the lookup finds is tested elsewhere)
+                        var c = SparkApp.TargetSetup.Choice
+                        c.Stop()
+                        c.Version = "v6.1.1"
+                        c.Chips = "esp32,esp32s2,esp32s3,esp32c2,esp32c3,esp32c6,esp32h2,esp32p4"
+                        c.Source = "eim"
+                        d.Targets.Poll()
                         d.Targets.Cards[0].Box.IsChecked = true
                         d.Targets.Cards[2].Box.IsChecked = true
                         d.Targets.Sum()

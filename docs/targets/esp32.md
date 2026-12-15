@@ -5,9 +5,18 @@ debugs it on the board over its serial port.
 
 ## Setup
 
-1. Install ESP-IDF (5.x or 6.x; tested with 5.5) - the easiest way is spark's setup wizard: its page **Additional targets** (also
-   *Tools > Install Additional Targets...*) ticks **ESP32 boards** and installs ESP-IDF v5.5 with its tools through Espressif's installer EIM into `Toolchains/esp/<version>/esp-idf`
-   next to forge (about 2.6 GB; where that folder cannot be written: `~/esp/<version>/esp-idf`). On Windows EIM also installs the programs it needs (git, Python); on Linux and macOS git, cmake, ninja, flex, gperf, ccache, dfu-util and Python 3 must be installed already (the step says so when EIM stops for it). Or with EIM yourself (Windows: `C:\esp\v6.1.1\esp-idf`). spark finds it by
+1. Install ESP-IDF (5.x or 6.x; tested with 5.5 and 6.1) - the easiest way is spark's setup wizard: its page **Additional targets** (also
+   *Tools > Install Additional Targets...*) ticks **ESP32 boards** and installs the **newest stable ESP-IDF** that Espressif's installer EIM offers
+   (read from EIM's own list `https://dl.espressif.com/dl/esp-idf/idf_versions.json` - a release `v<numbers>`, no pre-release -, not a version fire pins; v6.1.1 in
+   12/2026, shown on the card; when the list cannot be read - offline, a mirror without it - the minimum **v6.1.1** is taken and the card says so) with its tools through EIM
+   into `Toolchains/esp/<version>/esp-idf` next to forge (about 3 GB; where that folder cannot be written: `~/esp/<version>/esp-idf`). The chips are those of
+   that release that fire builds for: `esp32`, `esp32s2`, `esp32s3`, `esp32c2`, `esp32c3`, `esp32c6`, `esp32h2`, `esp32p4` (the preview chips
+   of a release - `esp32s31`, `esp32c5`, `esp32c61` - are left out; the minimum is `esp32`, `esp32s2`, `esp32s3`, `esp32c3`, `esp32c6`); spark's target is `esp32`, the other chips are there for `idf.py set-target`.
+   **The tools stay where Espressif keeps them:** EIM puts the compilers, OpenOCD, the Python environment and its record `eim_idf.json` into its own place
+   (`~/.espressif/tools` on Linux and macOS - checked with EIM 0.23: `idfToolsPath` of `eim_idf.json`, with `-p` pointing elsewhere -, `C:\Espressif\tools` on
+   Windows, `--esp-idf-json-path` of `eim install`), not into `Toolchains`; only the SDK itself goes into `Toolchains`. On Windows EIM also installs the
+   programs it needs (git, Python - `-a true`, so ESP-IDF needs no Python step of fire); on Linux and macOS git, cmake, ninja, flex, gperf, ccache, dfu-util and Python 3 must be installed already (the
+   step says so when EIM stops for it; Linux users manage their packages themselves). Or with EIM yourself (Windows: `C:\esp\v6.1.1\esp-idf`). spark finds it by
    itself ([below](#how-spark-finds-esp-idf)); it does not have to be exported and need not be on the `PATH`.
 2. Only when it is somewhere else: in spark *Tools > Options > General > ESP-IDF folder* (`spark.idfPath` in spark's `settings.json`) - the folder with
    `tools/idf.py` (its `tools` folder itself is taken as well). The line below the field says which ESP-IDF spark takes.
@@ -50,6 +59,15 @@ counts as its parent) and **is an ESP-IDF** - a folder with `components/esp8266`
    `~/.espressif/*/esp-idf`, `~/.espressif/frameworks/esp-idf-*`, `/opt/esp-idf`, `/opt/esp/esp-idf`; then `Toolchains/esp-idf` and
    `Toolchains/esp/*/esp-idf` next to spark and forge - of all of them the **highest version** (`tools/cmake/version.cmake`, else the folder name:
    v6.1.1 is above v5.5, v5.10 above v5.9).
+
+**Toolchains next to forge and a copy of it:** `Toolchains/esp/<version>/esp-idf` and `Toolchains/esp/*/esp-idf` are looked at in every case, also for an ESP-IDF that
+the wizard did not install - an unpacked or copied one, a portable copy of the whole `Toolchains` folder (on a stick, on another machine: nothing is stored
+as an absolute path, the search is relative to the folder of forge and to the `Toolchains` of the user, `%LOCALAPPDATA%\fire\Toolchains` or `~/.local/share/fire/Toolchains`).
+The tools of Espressif are taken where Espressif puts them (`~/.espressif`, `%USERPROFILE%\.espressif`, EIM's activation script, an `IDF_TOOLS_PATH` of the
+machine), so nothing is set for them. **Only** when a tools folder lies next to the SDK - `Toolchains/esp/<version>/.espressif` (or `<version>/tools` with
+`python_env` or `dist` in it, or `Toolchains/esp/.espressif`; it must exist and hold `tools`, `python_env`, `dist` or `idf-env.json`) - the command begins with
+`IDF_TOOLS_PATH=<that folder>` (PowerShell `$env:IDF_TOOLS_PATH = '...'; ` before the export script, bash `export IDF_TOOLS_PATH='...'; `), neither with EIM's activation
+script (it sets the tools itself) nor against an `IDF_TOOLS_PATH` of the machine.
 
 Nothing found: the flash fails with *ESP-IDF not found: set IDF_PATH (or "idfPath" in spark's settings) ... Looked in: ...* and the list of what was
 looked at.

@@ -189,11 +189,11 @@ opaque; the dialogs keep acrylic, the panels in windows of their own follow the 
   own button, or all), *Retry* and *Continue anyway* for a step that failed; the steps of different lanes run side by side (the standard packages, the model of
   the assistant, each additional target), so the downloads do not wait for each other.
   **Additional targets** offers what fire can also build for, each as a box with its size: *Old systems - DOS, Windows 3.1, Windows 9x, BIOS* (Open
-  Watcom, about 90 MB; 64-bit Windows and Linux), *ESP32 boards* (ESP-IDF with its tools through Espressif's installer EIM, about 2.6 GB) and *ESP8266 boards*
-  (ESP8266_RTOS_SDK v3.4 with its tools and Python environment, about 0.7 GB; needs git and Python 3). What is installed already is shown as such with its
+  Watcom, about 90 MB; 64-bit Windows and Linux), *ESP32 boards* (the newest stable ESP-IDF that Espressif's installer EIM offers, read from its list when the page is shown - the card shows the version -, with its tools, about 3 GB) and *ESP8266 boards*
+  (ESP8266_RTOS_SDK v3.4 with its tools and Python environment, about 0.7 GB; needs git - the page *Git* - and Python 3, which a step *Python 3.11* installs on Windows when there is none). What is installed already is shown as such with its
   folder (the lookups are the ones that forge and spark use later) and is not downloaded again; the choice is kept in `spark.targetsChosen`, the folder an
-  installation used in `spark.targetFolderOld`, `targetFolderEsp32` and `targetFolderEsp8266`. **Where it goes:** into the folder `Toolchains` next to forge
-  (`Toolchains/watcom`, `Toolchains/esp/<version>/esp-idf`, `Toolchains/esp/v3.4/ESP8266_RTOS_SDK`) - the setup of fire makes it writable for everyone - when spark can
+  installation used in `spark.targetFolderOld`, `targetFolderEsp32`, `targetFolderEsp8266` and `targetFolderPython`. **Where it goes:** into the folder `Toolchains` next to forge
+  (`Toolchains/watcom`, `Toolchains/python`, `Toolchains/esp/<version>/esp-idf`, `Toolchains/esp/v3.4/ESP8266_RTOS_SDK`; Espressif's tools stay in `~/.espressif`) - the setup of fire makes it writable for everyone - when spark can
   really write a file there; when it cannot, the targets go to the folders of the user - Open Watcom into `%LOCALAPPDATA%\fire\Toolchains` (Linux and macOS:
   `$XDG_DATA_HOME/fire/Toolchains`, else `~/.local/share/fire/Toolchains`), ESP-IDF and ESP8266_RTOS_SDK into `~/esp` (`%USERPROFILE%\esp`) - and the box and the step say
   "installed for this user: <folder>"; forge and spark look there too. **Later:** *Tools > Install Additional Targets...* opens only this page (no other

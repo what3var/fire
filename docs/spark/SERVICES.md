@@ -221,12 +221,14 @@ Two kinds of SDK: ESP-IDF (the ESP32 family) and ESP8266_RTOS_SDK (the target `e
 
 * `EspIdfLookup` - where ESP-IDF is (all of it fields, so the tests give folders of their own and build Windows command lines on Linux): `Os`, `Target`
   (`esp32`; `esp8266` wants ESP8266_RTOS_SDK - `Wanted()`), `Configured` (spark's `idfPath`), `Configured8266` (`idf8266Path`; `ConfiguredRoot()` the
-  one of the target's kind), `Mismatch` (an SDK of the other kind the last `Find` saw when there was none of the wanted one), `IdfPathVariable`, `PathVariable`, `Home`, `ProgramFolders` (spark's and forge's: `Toolchains/esp-idf`,
+  one of the target's kind), `Mismatch` (an SDK of the other kind the last `Find` saw when there was none of the wanted one), `IdfPathVariable`, `IdfToolsVariable`, `PathVariable`, `Home`, `ProgramFolders` (spark's and forge's and the per-user `fire` folder, `EspIdfLookup.UserFolder`: `Toolchains/esp-idf`,
   `Toolchains/esp/*/esp-idf` - where the setup wizard of the frame puts ESP-IDF, `TargetSetup` in `tools/spark/app/Targets.fire`; the folder of the user, `~/esp/<version>/esp-idf`, is one of the usual
   patterns), `EimFiles` and `Patterns` (undefined: `EimFilesOf()`, `PatternsOf()` of the platform and the target - `PatternsOfIdf()`, `PatternsOf8266()`);
   `ForMachine(configured, forge, target, configured8266)`; `Exported()` (IDF_PATH set, not of the other kind, and `idf.py` - Windows `idf.py.exe` - on the PATH); `Find()` - the setting, IDF_PATH, `eim_idf.json` (the selected
   installation, else the highest version), the usual folders (the highest version); a folder counts with `tools/idf.py`, its `tools` folder is taken as
-  its parent; a folder of the other kind is passed over and noted in `Mismatch`; the activation script of EIM goes with a folder EIM lists -; `Looked`,
+  its parent; a portable tools folder next to the found SDK (`EspIdf.ToolsNear`: `<version>/.espressif`, `<version>/tools` with `python_env`/`dist`, `esp/.espressif`) becomes
+  `EspIdfInstall.ToolsPath` - only without EIM's activation script and without an `IDF_TOOLS_PATH` of the machine - and `Command` sets `IDF_TOOLS_PATH` to it first, else Espressif's usual
+  `~/.espressif` stays; `EspIdf.PythonNear` is the Python the setup wizard put into `Toolchains/python` (Windows ESP8266 command); a folder of the other kind is passed over and noted in `Mismatch`; the activation script of EIM goes with a folder EIM lists -; `Looked`,
   `NotFound()` (`EspIdf.MismatchText` when only the other kind is there, else *ESP-IDF not found: ...* / *ESP8266_RTOS_SDK not found: ...* with where it looked).
 * `EspIdf` - `Idf`, `Rtos` (the kinds), `KindFor(target)`, `KindOf(root)`, `InstallOf(root, source)`, `MismatchText(target, other)` (*The target
   esp8266 needs ESP8266_RTOS_SDK; found only ESP-IDF v6.1.1 (ESP32 family) at ...*), `RootOf(folder)`, `Expand(pattern)`, `ParseVersion`, `VersionOfRoot` (`tools/cmake/version.cmake`, else the folder name), `Compare`

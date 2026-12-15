@@ -1922,13 +1922,21 @@
     },
     "esp32": {
       "name": "Cartes ESP32",
-      "detail": "ESP-IDF avec ses outils (compilateurs, CMake, Ninja, OpenOCD, environnement Python) pour ESP32, ESP32-S3 et ESP32-C3, installé avec l'installateur d'Espressif.",
-      "short": "ESP-IDF (ESP32)"
+      "detail": "ESP-IDF {version} (la dernière version stable) avec ses outils (compilateurs, CMake, Ninja, OpenOCD, environnement Python) pour {chips}, installé avec l'installateur d'Espressif.",
+      "short": "ESP-IDF (ESP32)",
+      "shortVersion": "ESP-IDF {version} (ESP32)"
     },
     "esp8266": {
       "name": "Cartes ESP8266",
-      "detail": "ESP8266_RTOS_SDK v3.4 avec ses outils et son environnement Python (git et Python 3 doivent être présents sur cet ordinateur).",
+      "detail": "ESP8266_RTOS_SDK v3.4 avec ses outils et son environnement Python. Nécessite git (de la page Git) et Python 3.8 - 3.11 : sous Windows, fire installe Python 3.11 s'il n'y en a pas, ailleurs le gestionnaire de paquets.",
       "short": "ESP8266_RTOS_SDK (ESP8266)"
+    },
+    "python": {
+      "short": "Python 3.11"
+    },
+    "version": {
+      "pending": "recherche ...",
+      "fallback": "{version}, le minimum : la liste des versions est inaccessible"
     },
     "unavailable": {
       "old": "Indisponible sur cet ordinateur : Open Watcom fonctionne sous Windows et Linux 64 bits.",
