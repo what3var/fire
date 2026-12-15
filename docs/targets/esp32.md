@@ -56,8 +56,11 @@ idf.py then runs with ESP-IDF's environment (cmake, ninja, the Xtensa/RISC-V com
   `C:\esp\v6.1.1\esp-idf` without an EIM script the text is
 
   ```powershell
-  . 'C:\esp\v6.1.1\esp-idf\export.ps1' | Out-Null; if (-not (Get-Command idf.py -ErrorAction SilentlyContinue)) { Write-Output ('ESP-IDF: ' + 'C:\esp\v6.1.1\esp-idf\export.ps1' + ' did not set up idf.py'); exit 1 }; $global:LASTEXITCODE = 1; idf.py '-p' 'COM3' 'flash'; exit $LASTEXITCODE
+  . 'C:\esp\v6.1.1\esp-idf\export.ps1' | Out-Null; $global:LASTEXITCODE = 1; $c = Get-Command idf.py -ErrorAction SilentlyContinue; if ($c -and ($c.CommandType -eq 'Alias' -or $c.CommandType -eq 'Function' -or $c.Source -like '*.exe')) { idf.py '-p' 'COM3' 'flash' } else { $p = 'python'; if ($env:IDF_PYTHON_ENV_PATH) { $p = Join-Path $env:IDF_PYTHON_ENV_PATH 'Scripts\python.exe' }; & $p 'C:\esp\v6.1.1\esp-idf\tools\idf.py' '-p' 'COM3' 'flash' }; exit $LASTEXITCODE
   ```
+
+  When the script sets up `idf.py` as an alias, a function or `idf.py.exe`, that one is called; otherwise - `tools\idf.py` is a Python script, which
+  Windows cannot start by itself - it runs through the Python of ESP-IDF's environment (`IDF_PYTHON_ENV_PATH\Scripts\python.exe`, else `python` of the PATH).
 
   Every path and argument is a PowerShell literal in single quotes (a quote in it doubled), so the text has no double quote and the quoting of the
   command line has nothing to escape in it - also for folders with spaces. (Only an ESP-IDF older than 4.0, without `export.ps1`, takes

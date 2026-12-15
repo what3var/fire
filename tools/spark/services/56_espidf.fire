@@ -442,9 +442,14 @@ namespace Spark.Services {
                 var words = new List<string>()
                 foreach (a in args) { words.Add(EspIdf.PsQuote(a)) }
                 var s = EspIdf.PsQuote(script)
-                var text = ". " + s + " | Out-Null; "
-                    + "if (-not (Get-Command idf.py -ErrorAction SilentlyContinue)) { Write-Output ('ESP-IDF: ' + " + s + " + ' did not set up idf.py'); exit 1 }; "
-                    + "$global:LASTEXITCODE = 1; idf.py " + " ".Join(words) + "; exit $LASTEXITCODE"
+                var py = EspIdf.PsQuote(EspIdf.Join(os, [install.Root, "tools", "idf.py"]))
+                // (idf.py as the script sets it up: an alias or function, or idf.py.exe; else - only the Python script tools\idf.py, which Windows cannot
+                // start by itself - through the Python of ESP-IDF's environment, IDF_PYTHON_ENV_PATH, else python of the PATH)
+                var text = ". " + s + " | Out-Null; $global:LASTEXITCODE = 1; "
+                    + "$c = Get-Command idf.py -ErrorAction SilentlyContinue; "
+                    + "if ($c -and ($c.CommandType -eq 'Alias' -or $c.CommandType -eq 'Function' -or $c.Source -like '*.exe')) { idf.py " + " ".Join(words) + " } "
+                    + "else { $p = 'python'; if ($env:IDF_PYTHON_ENV_PATH) { $p = Join-Path $env:IDF_PYTHON_ENV_PATH 'Scripts\\python.exe' }; & $p " + py + " " + " ".Join(words) + " }; "
+                    + "exit $LASTEXITCODE"
                 foreach (x in ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", text]) { r.Add(x) }
                 return r
             }

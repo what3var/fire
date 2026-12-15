@@ -232,8 +232,10 @@ class EspIdfTests {
         var c = Spark.Services.EspIdf.Command("windows", plain, args)
         Testing.Assert.AreEqual(7, c.Count)
         Testing.Assert.AreEqual("powershell.exe|-NoProfile|-NonInteractive|-ExecutionPolicy|Bypass|-Command|", "|".Join(EspIdfTests.From(c, 0)).Replace(c[6], ""))
-        Testing.Assert.AreEqual(". 'C:\\esp\\v6.1.1\\esp-idf\\export.ps1' | Out-Null; if (-not (Get-Command idf.py -ErrorAction SilentlyContinue)) { Write-Output ('ESP-IDF: ' + "
-            + "'C:\\esp\\v6.1.1\\esp-idf\\export.ps1' + ' did not set up idf.py'); exit 1 }; $global:LASTEXITCODE = 1; idf.py '-p' 'COM3' 'flash'; exit $LASTEXITCODE", c[6])
+        Testing.Assert.AreEqual(". 'C:\\esp\\v6.1.1\\esp-idf\\export.ps1' | Out-Null; $global:LASTEXITCODE = 1; $c = Get-Command idf.py -ErrorAction SilentlyContinue; "
+            + "if ($c -and ($c.CommandType -eq 'Alias' -or $c.CommandType -eq 'Function' -or $c.Source -like '*.exe')) { idf.py '-p' 'COM3' 'flash' } "
+            + "else { $p = 'python'; if ($env:IDF_PYTHON_ENV_PATH) { $p = Join-Path $env:IDF_PYTHON_ENV_PATH 'Scripts\\python.exe' }; & $p 'C:\\esp\\v6.1.1\\esp-idf\\tools\\idf.py' '-p' 'COM3' 'flash' }; "
+            + "exit $LASTEXITCODE", c[6])
         Testing.Assert.IsFalse(c[6].Contains("\""), "no double quote: nothing for the quoting of the command line to escape")
         // EIM's activation script, a path with a space and a quote
         var eim = new Spark.Services.EspIdfInstall("C:\\esp\\v6.1.1\\esp-idf", "eim")
@@ -242,7 +244,8 @@ class EspIdfTests {
         Testing.Assert.IsTrue(c[6].StartsWith(". 'C:\\Users\\O''Neil Smith\\esp\\Microsoft.PowerShell_profile.ps1' | Out-Null; "), c[6])
         // a port with a quote stays one argument
         c = Spark.Services.EspIdf.Command("windows", plain, new List<string>(["-p", "CO'M", "flash"]))
-        Testing.Assert.IsTrue(c[6].Contains("idf.py '-p' 'CO''M' 'flash'; exit $LASTEXITCODE"), c[6])
+        Testing.Assert.IsTrue(c[6].Contains("{ idf.py '-p' 'CO''M' 'flash' }"), c[6])
+        Testing.Assert.IsTrue(c[6].Contains("tools\\idf.py' '-p' 'CO''M' 'flash' }; exit $LASTEXITCODE"), c[6])
         // Linux / macOS: export.sh of the folder, the arguments after the script
         var lin = new Spark.Services.EspIdfInstall("/home/u/esp/v6.1.1/esp-idf", "folder")
         c = Spark.Services.EspIdf.Command("linux", lin, new List<string>(["-p", "/dev/ttyUSB0", "flash"]))
