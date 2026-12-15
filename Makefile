@@ -14,10 +14,13 @@
 #   files     tools/spark/ext and tools/spark/api (the extensions as sources, without bin/obj/testing), docs/ (without ROADMAP*.md),
 #             tools/assistant/assistant.fire                                                -> $(OUT)/ext, api, docs, Assistant
 # Each step runs again only when what it is made of changed. FIRE_BUILD_JOBS (the parallel compiles of forge) is passed through as it is.
+# FIRE_BUILD_TIMES is 1 here unless it is set (the time of each phase and each compiler as "[build-times] what: N ms"; FIRE_BUILD_TIMES=0 turns it off).
 
 OUT ?= out/spark
 QUICK ?=
 BUILD ?= $(OUT).build
+FIRE_BUILD_TIMES ?= 1
+export FIRE_BUILD_TIMES
 
 REPO := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 O := $(abspath $(OUT))
@@ -87,7 +90,7 @@ $(O)/ember$(EXE): $(B)/dist.stamp $(B)/ember.inputs
 	$(PKGENV) "$(FORGE)" build "$(REPO)/tools/ember/ember.fireproj" -o "$@"
 
 $(O)/spark$(EXE): $(B)/dist.stamp $(B)/spark.inputs $(B)/spark.args
-	@echo "spark: forge build tools/spark/app/spark.fireproj $(SPARK_ARGS) (a few minutes)"
+	@echo "spark: forge build tools/spark/app/spark.fireproj $(SPARK_ARGS) (the long step: minutes to most of an hour)"
 	$(PKGENV) "$(FORGE)" build "$(REPO)/tools/spark/app/spark.fireproj" $(SPARK_ARGS) -o "$@"
 
 # ---- the files spark reads at run time, as sources (copied fresh: nothing of an older copy stays)
