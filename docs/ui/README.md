@@ -99,7 +99,7 @@ properties by name) with it; a markup file imports `ui` itself.
 - it makes a `Renderer` for the framebuffer (`ui.Renderer`), a `Theme` (`ui.Theme`, the colours) and a `ResourceDictionary` (`ui.Resources`);
 - it switches on the event queue of the window and hooks itself into the window's cycle;
 - it takes the look of the system: scaling, dark or light mode, accent colour and font ([Windows and appearance](windows.md#the-look-of-the-system));
-- it lets the window resize the framebuffer (`window.AutoResize = true`) and lays the interface out anew when the user resizes the window.
+- it lets the window resize the framebuffer (`window.AutoResize = AutoResizeMode.Fluent`) and lays the interface out anew when the user resizes the window.
 
 `new UI.Root(framebuffer)` - without a window - is an interface as a layer over a picture of the program's own (the menu of a game): the program
 hands it the events (`ui.Dispatch(e)`), lets it draw (`ui.Update()`, `ui.Tick()`) and shows the framebuffer itself

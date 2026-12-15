@@ -136,6 +136,17 @@ namespace UI {
             this.Root.BackdropEmulation = true
         }
 
+        // true: the dialog is as big as its content (Body and the root's content are AutoSize, see UI.Root.AutoSize): the width and the content height given to the
+        // constructor are only where it starts, the size follows what is put into Body - also when it changes while the dialog is open. The screen limits it
+        // (what does not fit wraps or scrolls where the elements can). false (default): the size the constructor gave.
+        public bool AutoSize {
+            get { return this.Root.AutoSize }
+            set {
+                this.Body.AutoSize = value
+                this.Root.AutoSize = value
+            }
+        }
+
         // The material behind this dialog's window (Backdrop.Mica, Acrylic, None): as DefaultBackdrop at first.
         public Backdrop Backdrop {
             get { return this.Root.WindowBackdrop }
@@ -144,6 +155,8 @@ namespace UI {
 
         // Shows the window modal (Window.Show(true)) until the dialog is finished; its answer. Closing the window with its frame gives cancelAnswer.
         public UI.MessageResult RunModal() {
+            // (a dialog as big as its content gets its size before it opens, so that it is centred over its owner as it is)
+            if (this.Root.AutoSize) { this.Root.Update() }
             this.window.Show(true)
             if (!this.done) {
                 this.answer = this.CancelAnswer

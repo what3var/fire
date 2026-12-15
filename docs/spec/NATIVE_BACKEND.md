@@ -1110,8 +1110,10 @@ macOS, der Browser und `fire_display_none.h` sagen 0; `fire_display_canStartDrag
 ohne die GIL. Die Tests ziehen unter Xvfb mit einer "Hand" aus XTest aus einem Fenster (nativ, `Window.Show`, die VM) in ein natives Programm und unter Wine (OLE, zwei Prozesse) genauso; Wayland
 mit weston (X11-Backend unter Xvfb), die Hand findet die Fenster dort an ihrer Farbe.
 
-Ändert der Nutzer die Fenstergröße, liefert `pump` das Ereignis `FIRE_EV_RESIZE` (4, mit `width`/`height`; nur wenn sich die Größe wirklich geändert hat); `Window.AutoResize` bringt dann den Framebuffer
-(`fire_gfx_fbResize`, gleiche Gültigkeitsgrenzen wie in der VM) auf diese Größe. `-DFIRE_DISPLAY_SELFTEST_RESIZE` speist stattdessen ein Resize auf 90x70 ein.
+Ändert der Nutzer die Fenstergröße, liefert `pump` das Ereignis `FIRE_EV_RESIZE` (4, mit `width`/`height`; nur wenn sich die Größe wirklich geändert hat); `Window.AutoResize` (`AutoResizeMode`: 0 `None`, 1 `Trivial`, 2 `Fluent`; `FireWinState.autoResize`) bringt dann den Framebuffer
+(`fire_gfx_fbResize`, gleiche Gültigkeitsgrenzen wie in der VM) auf diese Größe. Mit `Fluent` setzt `fire_winb_pumpHere` vor `fire_display_pump` den Hook `fire_display_setLive(display, fn, ctx)` (nur mit `FIRE_DISPLAY_LIVE_RESIZE`, heute
+nur `win32`): die Größenschleife des Systems (`WM_ENTERSIZEMOVE`..`WM_EXITSIZEMOVE`, `WM_SIZE`, ein 16-ms-Zeitgeber) ruft ihn, er führt den Rückruf des Typs 90 (`Window.LiveCycle`, derselbe Zyklus wie `Tick`) aus; `liveBusy` in Anzeige, Brücke und
+Fire-Seite verhindert Verschachtelung. Andere Anzeigen ignorieren `Fluent` (Ereignisse kommen auch beim Ziehen, oder die Plattform erlaubt es nicht) und verhalten sich wie `Trivial`. `-DFIRE_DISPLAY_SELFTEST_RESIZE` speist stattdessen ein Resize auf 90x70 ein.
 Finger und Joysticks meldet die Anzeige als `FIRE_EV_TOUCH_DOWN/MOVE/UP` (16-18; `finger`, `x`, `y` in Framebuffer-Pixeln, `pressure`) und `FIRE_EV_JOY_AXIS/BUTTON_DOWN/BUTTON_UP/HAT/ADDED/REMOVED` (32-37; `joystick`, `index`, `value`); `fire_display_setTouchMouse`/`fire_display_touchMouse` schalten die Mausereignisse aus Fingern (Window.TouchMouse). `-DFIRE_DISPLAY_SELFTEST_INPUT` speist eine feste Folge solcher Ereignisse ein.
 
 **Zeiger** (`unsafe`, SPEC 8.3): ein Zeiger ist ein `K_Pointer`-Wert auf die Speicherstelle einer Variablen, eines Feldes oder eines Array-/Puffer-Elements (`ref`-Argumente). `&`, `*`, `*p = v`,

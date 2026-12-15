@@ -393,7 +393,7 @@ einmal nach der Schleife) oder `win.VSync = false` setzen, dann kehrt `Tick` sof
 
 ## Fenstergröße ändern (`AutoResize`)
 
-Ein Fenster darf vom Nutzer in der Größe geändert werden. Ohne weiteres (Vorgabe) wird der Framebuffer dann auf das Fenster **gestreckt**. Mit `window.AutoResize = true` bekommt der Framebuffer stattdessen genau die neue
+Ein Fenster darf vom Nutzer in der Größe geändert werden. Ohne weiteres (Vorgabe) wird der Framebuffer dann auf das Fenster **gestreckt**. Mit `window.AutoResize = AutoResizeMode.Trivial` (oder `Fluent`) bekommt der Framebuffer stattdessen genau die neue
 Größe des Fensters - das Bild wird nicht gestreckt, die Mauspositionen sind Pixel des Framebuffers 1:1, und das Programm zeichnet in der neuen Größe neu. Dazu:
 
 - `framebuffer.Resize(breite, höhe)` (auch von Hand zu rufen) liefert `true`, wenn die Größe **gültig** ist: beide Seiten von 1 bis 16384 und höchstens 64 Millionen Pixel. Eine ungültige Größe lässt den Framebuffer
@@ -404,10 +404,24 @@ Größe des Fensters - das Bild wird nicht gestreckt, die Mauspositionen sind Pi
   Framebuffer die Größe schon, wenn das Ereignis ankommt (und ist sie ungültig, behält er die alte).
 - VM und natives Backend verhalten sich gleich (`__GRPHFbResize`, `__GRPHWinSetAutoResize`/`GetAutoResize`; die Plattform liefert `EV_RESIZE` mit `width`/`height`).
 
-Die UI-Bibliothek schaltet `AutoResize` selbst ein (siehe [User interfaces](../ui/README.md), "Fenstergröße").
+`AutoResize` ist die Aufzählung `AutoResizeMode` (Brücke: 0, 1, 2 statt des früheren `bool`; ein `bool` gibt es nicht mehr):
+
+| Wert | Bedeutung |
+| --- | --- |
+| `None` (0, Vorgabe) | der Framebuffer behält seine Größe, das Bild wird auf das Fenster gestreckt |
+| `Trivial` (1) | der Framebuffer folgt dem Fenster, sobald das Ereignis `Resize` ankommt. Auf Windows läuft das Programm während des Ziehens an der Kante nicht weiter (Windows hält den Aufrufer von `DispatchMessage` in einer eigenen Schleife fest); das Bild erscheint neu, wenn der Nutzer loslässt (bei Zwischenschritten des Systems davor) |
+| `Fluent` (2) | wie `Trivial`, und der Zyklus des Fensters (`OnCycle`: Ereignisse verteilen, die Oberfläche neu anordnen, zeichnen und zeigen) läuft **auch während des Ziehens** weiter ("live resize") |
+
+`Fluent` hängt von der Plattform ab: **Windows** (Anzeige `win32`): die Größenschleife von `DefWindowProc` ruft aus `WM_SIZE`/`WM_SIZING` und einem 16-ms-Zeitgeber (`WM_ENTERSIZEMOVE` bis `WM_EXITSIZEMOVE`) den Zyklus
+des Fensters (`FIRE_DISPLAY_LIVE_RESIZE`, `fire_display_setLive`; höchstens alle 12 ms, nicht verschachtelt - ein Rückruf, der selbst `Tick` ruft, löst keinen zweiten Lauf aus) - nur für Fenster, die das Programm
+selbst treibt (`Tick`, `Run` im Programm-Thread); ein Fenster, das ein gestarteter Manager-Thread zeigt (`Show` ohne `Run`), verhält sich wie `Trivial`. **X11 und Wayland**: die Ereignisse kommen auch während des Ziehens, `Fluent`
+ist dort gleich `Trivial`. **macOS** (Cocoa läuft in einer eigenen Verfolgungsschleife), Browser und die übrigen Anzeigen: wie `Trivial`. Der Test ohne Fenstersystem: mit `FIRE_DISPLAY=headless` löst `window.Fullscreen = true`
+ein Resize auf die Bildschirmgröße (`FIRE_DISPLAY_SCREEN=BxH`, Vorgabe 1920x1080) aus, `false` bringt die alte Größe zurück (`packages/windows/testing/window_tests.fire`).
+
+Die UI-Bibliothek schaltet `AutoResize` selbst ein (siehe [User interfaces](../ui/README.md), "Fenstergröße"): `Fluent`.
 
 
-`window.SetSize(breite, höhe)` gibt dem Fenster selbst eine neue Größe in Bildschirmpixeln (vor dem ersten Zeigen: die Größe, mit der es aufgeht); der Framebuffer behält seine, mit `AutoResize` folgt er.
+`window.SetSize(breite, höhe)` gibt dem Fenster selbst eine neue Größe in Bildschirmpixeln (vor dem ersten Zeigen: die Größe, mit der es aufgeht); der Framebuffer behält seine, mit `AutoResize` (`Trivial`, `Fluent`) folgt er.
 
 `SystemTheme.Current()` sagt, wie Programme auf dem Desktop aussehen sollen: `Scale` (1.5 = 150 %), `Dark`, `Accent` (0xRRGGBB), `Font` (die erste installierte Schrift der Oberfläche, `""` = keine),
 `FontSize` (logische Pixel) und `Embedded` (ein Board ohne Desktop). Die UI-Bibliothek nutzt es von selbst ([User interfaces](../ui/README.md) "Systemaussehen"); `FIRE_SYSTEM_THEME=off` schaltet die Abfrage ab.

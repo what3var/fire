@@ -7,6 +7,7 @@ namespace UI {
     //                           actualWidth/actualHeight (size) are fixed.
     // width/height are the REQUESTED size (-1: by the content or the space), minWidth/maxWidth/minHeight/maxHeight limit it, margin is the distance
     // to the outside, HorizontalAlign/VerticalAlign (Start, Center, End, Fill) say where the element sits in its space (Fill: it fills it, unless it has a fixed size - then it sits at the start).
+    // AutoSize: the element is as big as its content (see below) instead of what Width/Height say or of the space its container gives it.
     // x/y (Left/Top) and Anchor only apply in a Canvas (and in the Panel, which arranges like a Canvas); ZIndex in every panel. ax/ay is the position on the screen at the last drawing
     // (so that hit testing and drawing always mean the same).
     [Markup "-"]
@@ -22,6 +23,14 @@ namespace UI {
         public defined int MinHeight = 0
         public defined int MaxWidth = -1
         public defined int MaxHeight = -1
+        // false (default): the size is what Width/Height say, else what the container gives (HorizontalAlign/VerticalAlign Fill, Auto) or the content asks for. true: both
+        // dimensions follow the content - the text, the picture, the elements inside (docs/ui/containers.md, "AutoSize"): Measure asks the content what it needs with
+        // Width/Height ignored (MinWidth...MaxHeight and Margin still apply), and Arrange gives the element exactly that - it does not stretch (Fill, Auto, an Anchor that
+        // stretches, a Fill in a StackPanel: the content counts, not the room) and sits at the start of its space, or in the middle or at the end with
+        // Center and End. The content is measured without limit first; only if that does not fit the space the container offers (or MaxWidth/MaxHeight) it is measured
+        // again within it, so a text that wraps breaks there, a Grid shares the room among its stars and a ScrollViewer shows its bars. The root's content (UI.Root.AutoSize)
+        // makes the window as big as its content.
+        public bool AutoSize = false
         public Thickness Margin
         public UI.HAlign HorizontalAlign = UI.HAlign.Auto
         public UI.VAlign VerticalAlign = UI.VAlign.Auto
@@ -551,8 +560,8 @@ namespace UI {
         undefined FreezePlace() {
             this.Left = this.Rx - this.Margin.Left
             this.Top = this.Ry - this.Margin.Top
-            if (this.ActualWidth != this.Dw - this.Margin.Left - this.Margin.Right) { this.Width = this.ActualWidth }
-            if (this.ActualHeight != this.Dh - this.Margin.Top - this.Margin.Bottom) { this.Height = this.ActualHeight }
+            if (!this.AutoSize && this.ActualWidth != this.Dw - this.Margin.Left - this.Margin.Right) { this.Width = this.ActualWidth }
+            if (!this.AutoSize && this.ActualHeight != this.Dh - this.Margin.Top - this.Margin.Bottom) { this.Height = this.ActualHeight }
             this.anchorRefW = -1
             this.anchorRefH = -1
         }
@@ -613,30 +622,45 @@ namespace UI {
             var ih = ah
             if (iw >= 0) { iw = UI.M.Max(0, iw - mw) }
             if (ih >= 0) { ih = UI.M.Max(0, ih - mh) }
-            // a fixed size applies, no matter how much space is available
-            if (this.Width >= 0) { iw = this.Width }
-            if (this.Height >= 0) { ih = this.Height }
+            // a fixed size applies, no matter how much space is available (AutoSize: the content decides, Width and Height are not looked at)
+            var auto = this.AutoSize
+            if (!auto && this.Width >= 0) { iw = this.Width }
+            if (!auto && this.Height >= 0) { ih = this.Height }
             if (this.MaxWidth >= 0 && (iw < 0 || iw > this.MaxWidth)) { iw = this.MaxWidth }
             if (this.MaxHeight >= 0 && (ih < 0 || ih > this.MaxHeight)) { ih = this.MaxHeight }
             this.Cw = 0
             this.Ch = 0
-            this.MeasureContent(root, iw, ih)
+            if (auto) { this.MeasureAuto(root, iw, ih) } else { this.MeasureContent(root, iw, ih) }
             var w = this.Cw
             var h = this.Ch
-            if (this.Width >= 0) { w = this.Width }
-            if (this.Height >= 0) { h = this.Height }
+            if (!auto && this.Width >= 0) { w = this.Width }
+            if (!auto && this.Height >= 0) { h = this.Height }
             w = UI.M.Clamp(w, this.MinWidth, this.MaxWidth)
             h = UI.M.Clamp(h, this.MinHeight, this.MaxHeight)
             this.Dw = w + mw
             this.Dh = h + mh
         }
 
+        // AutoSize: the content as big as it wants - measured without limit - and, only if that is more than there is room for (iw x ih: -1 no limit; MaxWidth/MaxHeight
+        // are in it already), measured again within the room. The axis along which it fitted keeps the size it wanted (a Grid does not stretch its stars there, a
+        // text does not wrap), so a content that is too high only wraps/scrolls along the height.
+        undefined MeasureAuto(Root root, defined int iw, defined int ih) {
+            this.MeasureContent(root, -1, -1)
+            var nw = this.Cw
+            var nh = this.Ch
+            var fitsW = iw < 0 || nw <= iw
+            var fitsH = ih < 0 || nh <= ih
+            if (fitsW && fitsH) { return }
+            this.MeasureContent(root, fitsW ? nw : iw, fitsH ? nh : ih)
+        }
+
         // Arranges the children (their space is w x h). An element without children does nothing.
         public undefined ArrangeCore(Root root, defined int w, defined int h) { }
 
-        // Does the element fill the width (height) of its space? (Fill, and Auto: the default) A fixed Width (Height) wins: then it sits at the start.
-        public bool FillsWidth() { return this.HorizontalAlign == UI.HAlign.Fill || this.HorizontalAlign == UI.HAlign.Auto }
-        public bool FillsHeight() { return this.VerticalAlign == UI.VAlign.Fill || this.VerticalAlign == UI.VAlign.Auto }
+        // Does the element fill the width (height) of its space? (Fill, and Auto: the default) A fixed Width (Height) wins: then it sits at the start. AutoSize wins
+        // over all of it: the content gives the size.
+        public bool FillsWidth() { return !this.AutoSize && (this.HorizontalAlign == UI.HAlign.Fill || this.HorizontalAlign == UI.HAlign.Auto) }
+        public bool FillsHeight() { return !this.AutoSize && (this.VerticalAlign == UI.VAlign.Fill || this.VerticalAlign == UI.VAlign.Auto) }
 
         // The space in the container is (px, py, pw, ph), margin included.
         public undefined Arrange(Root root, defined int px, defined int py, defined int pw, defined int ph) {
@@ -713,12 +737,13 @@ namespace UI {
             var y = this.Top
             var cw = this.Dw - this.Margin.Left - this.Margin.Right
             var ch = this.Dh - this.Margin.Top - this.Margin.Bottom
+            // (AutoSize: the content gives the size - an anchor to both edges keeps the left/top one)
             if (a.HasFlag(UI.Anchor.Left)) {
-                if (a.HasFlag(UI.Anchor.Right)) { cw = cw + dw }
+                if (a.HasFlag(UI.Anchor.Right) && !this.AutoSize) { cw = cw + dw }
             } else if (a.HasFlag(UI.Anchor.Right)) { x = x + dw }
             else { x = x + dw / 2 }
             if (a.HasFlag(UI.Anchor.Top)) {
-                if (a.HasFlag(UI.Anchor.Bottom)) { ch = ch + dh }
+                if (a.HasFlag(UI.Anchor.Bottom) && !this.AutoSize) { ch = ch + dh }
             } else if (a.HasFlag(UI.Anchor.Bottom)) { y = y + dh }
             else { y = y + dh / 2 }
             this.ArrangeExact(root, x, y, cw, ch)
@@ -1088,7 +1113,12 @@ namespace UI {
             var h = 0
             for (var i = 0; i < this.Children.Count; i = i + 1) {
                 Element child = this.Children[i]
-                child.Measure(root, -1, -1)
+                // (with AutoSize and a limit - the second round of MeasureAuto: the content did not fit - a child gets what is left of the room behind its Left/Top)
+                if (this.AutoSize && (aw >= 0 || ah >= 0)) {
+                    child.Measure(root, aw < 0 ? -1 : UI.M.Max(0, aw - child.Left), ah < 0 ? -1 : UI.M.Max(0, ah - child.Top))
+                } else {
+                    child.Measure(root, -1, -1)
+                }
                 if (!child.Visible) { continue }
                 w = UI.M.Max(w, child.Left + child.Dw)
                 h = UI.M.Max(h, child.Top + child.Dh)
@@ -1307,6 +1337,7 @@ namespace UI {
         // Fill in the running direction (HorizontalAlign of a horizontal stack, VerticalAlign of a vertical one): the child takes a share of the space the
         // others leave. Not with a fixed Width (Height), and not with Auto (the default).
         bool Flexible(Element child) {
+            if (child.AutoSize) { return false }
             if (this.Horizontal) { return child.HorizontalAlign == UI.HAlign.Fill && child.Width < 0 }
             return child.VerticalAlign == UI.VAlign.Fill && child.Height < 0
         }
@@ -1874,9 +1905,10 @@ namespace UI {
         public override undefined ArrangeCore(Root root, defined int w, defined int h) {
             var rows = this.Tracks(this.Rows)
             var cols = this.Tracks(this.Columns)
-            // with the final size: redistribute the stars
-            this.Restar(rows, h)
-            this.Restar(cols, w)
+            // with the final size: redistribute the stars (AutoSize and the size it measured: the stars keep what their content asked for - the weights would
+            // give a star less than its content needs)
+            if (!(this.AutoSize && h == this.Ch)) { this.Restar(rows, h) }
+            if (!(this.AutoSize && w == this.Cw)) { this.Restar(cols, w) }
             for (var c = 0; c < this.Children.Count; c = c + 1) {
                 Element child = this.Children[c]
                 if (!child.Visible) { continue }

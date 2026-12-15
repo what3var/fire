@@ -36,7 +36,7 @@ ui.Run()
 | `Scale`, `PictureWidth`, `PictureHeight`, `ToProgram(v)`, `ToView(v)` | the scale the program draws at, the picture in logical pixels, the conversions ([Scaling](#scaling)) |
 | `Pump()`, `WaitForFrame(timeout, after)` | take what the program did (the root does it before every update); wait for a new picture |
 
-The view gives the program its size (a `Resize` event when the view's size changes - the program's framebuffer follows with `AutoResize`), the mouse
+The view gives the program its size (a `Resize` event when the view's size changes - the program's framebuffer follows with `AutoResize` - `Trivial` or `Fluent`), the mouse
 (buttons, moves, the wheel, in pixels of the picture), the keys and typed text while it has the focus (Tab too), and shows the pointer the program wants.
 
 ### Scaling

@@ -143,7 +143,7 @@ while (win.Tick()) {                       // shows the frame, fetches the event
 | `Tick()` | one cycle: show the frame, collect the events; `false` once the window is closed (waits for the display's refresh with `VSync`, on by default) |
 | `Show(modal)`, `Run()` | on the window manager (below) |
 | `Close()`, `IsClosed`, `AutoClose` | closing; with `AutoClose = false` a click on the close button only reports `CloseRequest` and the program decides |
-| `AutoResize` | the framebuffer follows the window's size (when the user resizes it); off: the picture is stretched |
+| `AutoResize` | `AutoResizeMode`: `None` (default) the picture is stretched; `Trivial` the framebuffer follows the window's size (when the user resizes it); `Fluent` the same, and the program keeps drawing while the edge is dragged, where the desktop allows (Windows, see the layer spec) |
 | `SetSize(w, h)`, `Scale` | the window's size; the display scale |
 | `Cursor` | the mouse pointer (0 arrow, 1 text, 2 wait, 3 cross, 4 progress, 5-9 sizes and move, 10 not allowed, 11 hand) |
 | `Backdrop` | what the desktop shows behind the window: `Backdrop.None`, `Transparent`, `Blur`, `Acrylic`, `Mica` (what was given) |

@@ -51,7 +51,7 @@ window, and in every cycle it distributes the events, paints what changed and ca
 
 A game draws its own picture (a `scene3d` image, a framebuffer of its own) in its own loop, and puts a menu or a HUD over it. For that the root gets
 only a framebuffer - `new UI.Root(framebuffer)` - and touches no window: it does not take its events (`EnableEvents`), hooks into no cycle
-(`OnCycle`), resizes nothing (`AutoResize`), leaves `TouchMouse` and the cursor of the window alone and hands no area to the window
+(`OnCycle`), resizes nothing (`AutoResize` stays `None`), leaves `TouchMouse` and the cursor of the window alone and hands no area to the window
 (`PresentArea`). The program does that part:
 
 ```fire
@@ -125,10 +125,19 @@ class MainWindow : MainBase {
 
 ## Window size
 
-The root makes the window resizable into its framebuffer (`window.AutoResize = true`): when the user resizes the window, the framebuffer gets the new
+The root makes the window resizable into its framebuffer (`window.AutoResize = AutoResizeMode.Fluent`): when the user resizes the window, the framebuffer gets the new
 size, the interface is laid out anew and painted. `ui.Width`, `ui.Height` are the current size, `ui.OnResize = func (int w, int h) => { ... }` is
 called afterwards. Note that the top container does not stretch by itself ([filling the window](containers.md#filling-the-window)).
-`window.AutoResize = false` stretches the fixed picture instead.
+
+`AutoResize` has three stages (`AutoResizeMode`; it was a `bool` before):
+
+| Value | What happens when the user drags the window's edge |
+| --- | --- |
+| `None` | the fixed picture is stretched |
+| `Trivial` | the framebuffer follows the window and the interface is laid out anew - on Windows only when the user lets go (the system holds the program in its own loop while the edge is dragged) |
+| `Fluent` | the same, and the program goes on while the edge is dragged: the interface is laid out and painted live. The root uses this. It needs the desktop's help: on Windows the window's cycle is run from the resize loop (not for a window shown by a manager thread of its own - `Show` without `Run` - there it is `Trivial`), X11 and Wayland deliver the events while dragging anyway (`Fluent` is the same as `Trivial` there), macOS and the browser: `Trivial` |
+
+`window.AutoResize = AutoResizeMode.None` stretches the fixed picture instead; a program that draws its own picture in its own loop (a game) takes `Trivial`.
 
 An element that is taken out of its panel or destroyed while the pointer is on it (a click that makes its buttons anew) is forgotten by the root: hover,
 pressed, focus, drag and tool tip let go of it (`Root.Forget`, called by `Panel.Remove`, `Panel.Clear` and the lists).
@@ -136,6 +145,32 @@ pressed, focus, drag and tool tip let go of it (`Root.Forget`, called by `Panel.
 The program can size the window itself: `ui.SetSize(width, height)` (logical pixels) brings the framebuffer and the window to it (times the scale) and lays the
 interface out anew - for a window that is as big as what it shows (the assistant's bubble grows with its text; with `window.Position()` and `SetPosition` its
 bottom stays where it was).
+
+## A window as big as its content
+
+A window can take its size from its content instead of the other way round. `ui.AutoSize = true` (in markup `UIRoot.AutoSize="true"` on `<Window>`; it is the same as
+`ui.Content.AutoSize = true`, see [AutoSize](containers.md#autosize) for the rules of the elements) makes the framebuffer - and the window with it, `SetSize` - the size the
+content wants:
+
+```xml
+<Window Class="About" Title="About" UIRoot.AutoSize="true">
+  <StackPanel AutoSize="true" Padding="12" Spacing="6">
+    <Label Text="spark"/>
+    <Label Text="The version and the licence"/>
+  </StackPanel>
+</Window>
+```
+
+- The root's content is a canvas: the children are at their `Left`/`Top` and as big as they ask for (their `Margin` counts - a `Margin` on the child is the border around it). The
+  `Width`/`Height` of the `<Window>` are the size of the framebuffer before the first layout.
+- The window gets its size before it opens (`Show`, `Run`) and again whenever the size of the content changes: a text that changes, an element that is added, removed or
+  hidden. It never gets more than the work area of the screen less the frame of the window; what does not fit wraps or scrolls where the elements can (a `Label` with
+  `WordWrap`, a `ScrollViewer`, a `Grid` with stars - see the rules of `AutoSize`).
+- `ui.Content.MinWidth`, `MinHeight`, `MaxWidth` and `MaxHeight` are the smallest and the largest size of the window.
+- The user can still drag the window to another size (the content stays where it is, the window has no minimum of its own); the next change of the content makes it the
+  size of the content again. Not while the window is maximized or in full screen, and not for a root without a window.
+- A dialog: `dialog.AutoSize = true` on a `UI.DialogWindow` does the same for its body: the `width` and `contentHeight`
+  of the constructor are the first size before the layout; `RunModal` lays it out first so that the dialog opens at the right size.
 
 ## Where a window opens
 
@@ -374,7 +409,7 @@ of a dock manager in windows of their own take the class of the main window when
 ## Full screen
 
 `window.Fullscreen = true` puts the window over the whole screen it is on, without a frame or title bar (a game); `false` brings back the size, place
-and frame it had before. The new size comes as a resize event (`EventType.Resize`), so with `AutoResize` (a root has it on) the framebuffer follows and
+and frame it had before. The new size comes as a resize event (`EventType.Resize`), so with `AutoResize` (a root has it on: `Fluent`) the framebuffer follows and
 the interface is laid out anew. A size the program asks for while the window is in full screen (`SetSize`) is the size it gets afterwards.
 
 `window.Fullscreen` says what the program asked for last; `window.IsFullscreen` says the state the desktop reports. They differ for a moment while a window

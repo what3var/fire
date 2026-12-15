@@ -68,6 +68,9 @@
 #define FIRE_DISPLAY_CAPTION 1
 #define FIRE_DISPLAY_CLASS 1
 #define FIRE_DISPLAY_OWNER 1
+#ifdef FIRE_DD_WIN32
+#define FIRE_DISPLAY_LIVE_RESIZE 1
+#endif
 
 enum { FIRE_DD_NONE = 0, FIRE_DD_HEADLESS = 1, FIRE_DD_KIND_X11 = 2, FIRE_DD_KIND_WAYLAND = 3, FIRE_DD_KIND_WIN32 = 4, FIRE_DD_KIND_COCOA = 5, FIRE_DD_KIND_WEB = 6 };
 
@@ -297,6 +300,16 @@ static void fire_display_setCaption(FireDisplayWindow* w, const int* areas, int 
 #endif
     (void)w; (void)areas; (void)count;
 }
+/* Window.AutoResize = Fluent: the function the display calls from inside the loop the desktop runs while the user drags the edge of the window (Windows; the others
+ * have no such loop: their events keep coming, a cycle of the program runs anyway). NULL: none. */
+#ifdef FIRE_DISPLAY_LIVE_RESIZE
+static void fire_display_setLive(FireDisplayWindow* w, void (*fn)(void*), void* ctx) {
+#ifdef FIRE_DD_WIN32
+    if (w->kind == FIRE_DD_KIND_WIN32) { fire_dw32_setLive(&w->u.w32, fn, ctx); return; }
+#endif
+    (void)w; (void)fn; (void)ctx;
+}
+#endif
 /* Where the window takes clicks: rectangles x, y, w, h in framebuffer pixels (count -1: everywhere). */
 static void fire_display_setInputShape(FireDisplayWindow* w, const int* rects, int count, int fbW, int fbH) {
 #define FIRE_DD_B(m, p) fire_##p##_setInputShape(&w->u.m, rects, count, fbW, fbH); return;

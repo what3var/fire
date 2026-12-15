@@ -1,0 +1,380 @@
+// Element.AutoSize (docs/ui/containers.md, "AutoSize"): the outer size follows the content - a text, the children - on both axes, Width/Height are ignored while it is on,
+// nothing stretches; and UI.Root.AutoSize (`UIRoot.AutoSize` in markup, MarkupAutoSize.fxml): the window is as big as its content. The sizes are read from the layout
+// (ActualWidth/ActualHeight, Rx/Ry); AutoSize.png is the picture of one of them.
+#import "testing"
+#include "MarkupAutoSize.fxml"
+
+class AutoSizeWindow : MarkupAutoSizeBase {
+    construct() : base() { }
+}
+
+class AutoSizeTests {
+    static UI.Canvas Box(defined int w, defined int h) { return new UI.Canvas(0, 0, w, h) }
+
+    // Puts the element into the root (once) and lays it out again.
+    static undefined Lay(UI.Root root, UI.Element e) {
+        if (e.Parent == undefined) { root.Add(e) }
+        e.Invalidate()
+        root.Draw()
+    }
+
+    // ---- off by default
+
+    [Test "AutoSize is off by default, for every kind of element and for the root"]
+    undefined DefaultIsOff() {
+        var root = Shots.Root(300, 200)
+        Testing.Assert.IsFalse(new UI.Label("x").AutoSize)
+        Testing.Assert.IsFalse(new UI.Canvas().AutoSize)
+        Testing.Assert.IsFalse(new UI.StackPanel(0, 0, 10, 10).AutoSize)
+        Testing.Assert.IsFalse(new UI.Border().AutoSize)
+        Testing.Assert.IsFalse(new UI.Grid().AutoSize)
+        Testing.Assert.IsFalse(new UI.ScrollViewer(0, 0, 10, 10).AutoSize)
+        Testing.Assert.IsFalse(root.AutoSize)
+        Testing.Assert.IsFalse(root.Content.AutoSize)
+        // off: a size is what Width/Height say, and a stack stretches in a canvas as before
+        var stack = new UI.StackPanel(0, 0, 100, 60)
+        stack.Add(AutoSizeTests.Box(20, 10))
+        AutoSizeTests.Lay(root, stack)
+        Testing.Assert.AreEqual(100, stack.ActualWidth)
+        Testing.Assert.AreEqual(60, stack.ActualHeight)
+    }
+
+    // ---- text
+
+    [Test "A label as big as its text; Width and Height are ignored; the text changes the size"]
+    undefined LabelFollowsText() {
+        var root = Shots.Root(300, 200)
+        var plain = new UI.Label("Hello")
+        var auto = new UI.Label("Hello")
+        auto.AutoSize = true
+        auto.Width = 250
+        auto.Height = 90
+        AutoSizeTests.Lay(root, plain)
+        AutoSizeTests.Lay(root, auto)
+        // the size of the text, which a label without a size asks for (the plain one is stretched in the root, so its Dw is the measure)
+        Testing.Assert.AreEqual(plain.Dw, auto.ActualWidth)
+        Testing.Assert.AreEqual(plain.Dh, auto.ActualHeight)
+        Testing.Assert.IsTrue(auto.ActualWidth < 100)
+        Testing.Assert.AreEqual(0, auto.Rx)
+        // a longer text: wider
+        var before = auto.ActualWidth
+        auto.Text = "Hello, wide world"
+        auto.Invalidate()
+        root.Draw()
+        Testing.Assert.IsTrue(auto.ActualWidth > before)
+        Testing.Assert.AreEqual(plain.Dh, auto.ActualHeight)
+        // off again: Width/Height count again
+        auto.AutoSize = false
+        root.Draw()
+        Testing.Assert.AreEqual(250, auto.ActualWidth)
+        Testing.Assert.AreEqual(90, auto.ActualHeight)
+    }
+
+    [Test "No stretching: Fill, Auto and the other alignments are about where it sits"]
+    undefined NoStretch() {
+        var root = Shots.Root(300, 200)
+        var panel = new UI.Panel(0, 0, 300, 200)
+        var a = new UI.Label("abc")
+        a.AutoSize = true
+        a.HorizontalAlign = UI.HAlign.Fill
+        a.VerticalAlign = UI.VAlign.Fill
+        var c = new UI.Label("abc")
+        c.AutoSize = true
+        c.HorizontalAlign = UI.HAlign.Center
+        var e = new UI.Label("abc")
+        e.AutoSize = true
+        e.HorizontalAlign = UI.HAlign.End
+        panel.Add(a)
+        panel.Add(c)
+        panel.Add(e)
+        AutoSizeTests.Lay(root, panel)
+        Testing.Assert.IsTrue(a.ActualWidth < 100)
+        Testing.Assert.IsTrue(a.ActualHeight < 40)
+        Testing.Assert.AreEqual(a.ActualWidth, c.ActualWidth)
+        Testing.Assert.IsFalse(a.FillsWidth())
+        Testing.Assert.IsFalse(a.FillsHeight())
+    }
+
+    // ---- children
+
+    [Test "A stack as big as its children: the widest one, the heights and the spacing added, the padding around"]
+    undefined StackOfChildren() {
+        var root = Shots.Root(300, 200)
+        var stack = new UI.StackPanel(0, 0, 250, 150, false, 3, 5)
+        stack.AutoSize = true
+        stack.Add(AutoSizeTests.Box(60, 10))
+        stack.Add(AutoSizeTests.Box(20, 14))
+        stack.Add(AutoSizeTests.Box(40, 6))
+        AutoSizeTests.Lay(root, stack)
+        // 3 and 5: the spacing and the padding (StackPanel(x, y, w, h, horizontal, spacing, padding))
+        Testing.Assert.AreEqual(60 + 2 * 5, stack.ActualWidth)
+        Testing.Assert.AreEqual(10 + 14 + 6 + 2 * 3 + 2 * 5, stack.ActualHeight)
+        // in a row it is the other way round
+        var row = new UI.StackPanel(0, 0, 250, 150, true, 3, 5)
+        row.AutoSize = true
+        row.Add(AutoSizeTests.Box(60, 10))
+        row.Add(AutoSizeTests.Box(20, 14))
+        AutoSizeTests.Lay(root, row)
+        Testing.Assert.AreEqual(60 + 20 + 3 + 2 * 5, row.ActualWidth)
+        Testing.Assert.AreEqual(14 + 2 * 5, row.ActualHeight)
+    }
+
+    [Test "Children that stretch (Fill) count with their content, they do not claim the room"]
+    undefined StretchingChildren() {
+        var root = Shots.Root(300, 200)
+        var stack = new UI.StackPanel(0, 0, 250, 150, false, 0, 0)
+        stack.AutoSize = true
+        var fill = new UI.Canvas()
+        fill.Height = 10
+        fill.HorizontalAlign = UI.HAlign.Fill
+        var flex = new UI.Canvas()
+        flex.VerticalAlign = UI.VAlign.Fill
+        var label = new UI.Label("some text")
+        stack.Add(label)
+        stack.Add(fill)
+        stack.Add(flex)
+        AutoSizeTests.Lay(root, stack)
+        Testing.Assert.AreEqual(label.ActualWidth, stack.ActualWidth)
+        Testing.Assert.AreEqual(label.ActualWidth, fill.ActualWidth)
+        Testing.Assert.AreEqual(label.ActualHeight + 10, stack.ActualHeight)
+        Testing.Assert.AreEqual(0, flex.ActualHeight)
+    }
+
+    [Test "Nested: a border around a stack around a label; the sizes add up from the inside"]
+    undefined Nested() {
+        var root = Shots.Root(300, 200)
+        var border = new UI.Border()
+        border.AutoSize = true
+        border.Thickness = 2
+        border.Padding = new UI.Thickness(4)
+        var stack = new UI.StackPanel(0, 0, -1, -1, false, 2, 0)
+        stack.AutoSize = true
+        var label = new UI.Label("Nested")
+        stack.Add(label)
+        stack.Add(AutoSizeTests.Box(30, 8))
+        border.SetChild(stack)
+        AutoSizeTests.Lay(root, border)
+        Testing.Assert.AreEqual(label.ActualWidth, stack.ActualWidth)
+        Testing.Assert.AreEqual(label.ActualHeight + 2 + 8, stack.ActualHeight)
+        Testing.Assert.AreEqual(stack.ActualWidth + 2 * 2 + 2 * 4, border.ActualWidth)
+        Testing.Assert.AreEqual(stack.ActualHeight + 2 * 2 + 2 * 4, border.ActualHeight)
+        // a change deep inside reaches the outside
+        var h = border.ActualHeight
+        stack.Add(AutoSizeTests.Box(30, 20))
+        root.Draw()
+        Testing.Assert.AreEqual(h + 2 + 20, border.ActualHeight)
+        // the stack is set to the content of the label
+        label.Text = "A much longer line of Nested text"
+        label.Invalidate()
+        root.Draw()
+        Testing.Assert.AreEqual(label.ActualWidth, stack.ActualWidth)
+        Testing.Assert.IsTrue(border.ActualWidth > 100)
+    }
+
+    [Test "The margin counts: it is the room around the element"]
+    undefined WithMargin() {
+        var root = Shots.Root(300, 200)
+        var stack = new UI.StackPanel(0, 0, -1, -1, false, 0, 0)
+        stack.AutoSize = true
+        stack.Margin = new UI.Thickness(7)
+        stack.Add(AutoSizeTests.Box(40, 20))
+        AutoSizeTests.Lay(root, stack)
+        Testing.Assert.AreEqual(40, stack.ActualWidth)
+        Testing.Assert.AreEqual(20, stack.ActualHeight)
+        Testing.Assert.AreEqual(40 + 14, stack.Dw)
+        Testing.Assert.AreEqual(7, stack.Rx)
+        Testing.Assert.AreEqual(7, stack.Ry)
+    }
+
+    [Test "MinWidth, MinHeight, MaxWidth and MaxHeight limit it"]
+    undefined Limits() {
+        var root = Shots.Root(300, 200)
+        var stack = new UI.StackPanel(0, 0, -1, -1)
+        stack.AutoSize = true
+        stack.MinWidth = 80
+        stack.MaxHeight = 25
+        stack.Add(AutoSizeTests.Box(30, 40))
+        AutoSizeTests.Lay(root, stack)
+        Testing.Assert.AreEqual(80, stack.ActualWidth)
+        Testing.Assert.AreEqual(25, stack.ActualHeight)
+    }
+
+    // ---- what does not fit
+
+    [Test "A text with WordWrap breaks at the room of its container; without room it is one line"]
+    undefined WrapsInRoom() {
+        var root = Shots.Root(300, 200)
+        var text = "one two three four five six seven eight nine ten"
+        var free = new UI.Label(text)
+        free.WordWrap = true
+        free.AutoSize = true
+        AutoSizeTests.Lay(root, free)
+        var lineHeight = free.ActualHeight
+        var lineWidth = free.ActualWidth
+        // in a canvas (the root's content) a child is not bounded by the room: one line, as wide as the text
+        Testing.Assert.IsTrue(lineWidth > 300)
+        // inside a bordered container of 120 pixels the text breaks into several lines
+        var box = new UI.Border()
+        box.Width = 120
+        box.Thickness = 0
+        var wrapped = new UI.Label(text)
+        wrapped.WordWrap = true
+        wrapped.AutoSize = true
+        box.SetChild(wrapped)
+        AutoSizeTests.Lay(root, box)
+        Testing.Assert.IsTrue(wrapped.ActualWidth <= 120)
+        Testing.Assert.IsTrue(wrapped.ActualHeight > lineHeight)
+    }
+
+    [Test "A ScrollViewer as big as its content, up to the room of its container"]
+    undefined ScrollCapped() {
+        var root = Shots.Root(300, 200)
+        var outer = new UI.Border()
+        outer.Thickness = 0
+        outer.Width = 100
+        outer.Height = 60
+        var scroll = new UI.ScrollViewer(0, 0, -1, -1)
+        scroll.AutoSize = true
+        var small = AutoSizeTests.Box(30, 20)
+        scroll.SetContent(small)
+        outer.SetChild(scroll)
+        AutoSizeTests.Lay(root, outer)
+        // fits: as big as the content (plus what the bars would need, which they do not)
+        Testing.Assert.IsTrue(scroll.ActualWidth >= 30 && scroll.ActualWidth <= 40)
+        Testing.Assert.IsTrue(scroll.ActualHeight >= 20 && scroll.ActualHeight <= 30)
+        // too big: the room of the container, the content scrolls
+        scroll.SetContent(AutoSizeTests.Box(400, 300))
+        AutoSizeTests.Lay(root, outer)
+        Testing.Assert.IsTrue(scroll.ActualWidth <= 100)
+        Testing.Assert.IsTrue(scroll.ActualHeight <= 60)
+        Testing.Assert.IsTrue(scroll.ActualWidth >= 90)
+        Testing.Assert.IsTrue(scroll.ActualHeight >= 50)
+    }
+
+    [Test "A grid with star columns is as wide as the content of the columns, not as the room"]
+    undefined GridStars() {
+        var root = Shots.Root(300, 200)
+        var grid = new UI.Grid(0, 0, -1, -1)
+        grid.AutoSize = true
+        grid.SetColumns("*, *")
+        grid.SetRows("auto")
+        var a = AutoSizeTests.Box(50, 10)
+        var b = AutoSizeTests.Box(30, 16)
+        grid.AddAt(a, 0, 0)
+        grid.AddAt(b, 0, 1)
+        AutoSizeTests.Lay(root, grid)
+        Testing.Assert.AreEqual(50 + 30, grid.ActualWidth)
+        Testing.Assert.AreEqual(16, grid.ActualHeight)
+        // the stars keep to their content
+        Testing.Assert.AreEqual(50, a.Rx + a.ActualWidth)
+        Testing.Assert.AreEqual(50, b.Rx)
+    }
+
+    // ---- window
+
+    [Test "The root's content: the window gets the size of the content, the content decides when it changes"]
+    undefined WindowRoot() {
+        var w = new AutoSizeWindow()
+        // the markup: 300 x 200 as designed, UIRoot.AutoSize="true" and AutoSize="true" on the stack
+        Testing.Assert.IsTrue(w.UIRoot.AutoSize)
+        Testing.Assert.IsTrue(w.column.AutoSize)
+        w.UIRoot.Update()
+        // padding 4, spacing 2: 60 + 8 wide, 10 + 14 + 2 + 8 high
+        Testing.Assert.AreEqual(60 + 8, w.column.ActualWidth)
+        Testing.Assert.AreEqual(10 + 14 + 2 + 8, w.column.ActualHeight)
+        Testing.Assert.AreEqual(w.column.ActualWidth, w.Framebuffer.Width())
+        Testing.Assert.AreEqual(w.column.ActualHeight, w.Framebuffer.Height())
+        Testing.Assert.AreEqual(w.Framebuffer.Width(), w.UIRoot.Width)
+        // a change of the content: the window follows
+        var added = AutoSizeTests.Box(100, 20)
+        w.column.Add(added)
+        w.UIRoot.Update()
+        Testing.Assert.AreEqual(100 + 8, w.Framebuffer.Width())
+        Testing.Assert.AreEqual(10 + 14 + 20 + 4 + 8, w.Framebuffer.Height())
+        // an element that is hidden takes no room
+        added.Visible = false
+        w.UIRoot.Update()
+        Testing.Assert.AreEqual(60 + 8, w.Framebuffer.Width())
+        Testing.Assert.AreEqual(10 + 14 + 2 + 8, w.Framebuffer.Height())
+        // switched off: it keeps the size it has
+        w.UIRoot.AutoSize = false
+        added.Visible = true
+        w.UIRoot.Update()
+        Testing.Assert.AreEqual(60 + 8, w.Framebuffer.Width())
+        w.Window.Close()
+    }
+
+    [Test "The window respects the smallest and the largest size of the root's content"]
+    undefined WindowLimits() {
+        var w = new AutoSizeWindow()
+        w.UIRoot.Content.MinWidth = 150
+        w.UIRoot.Content.MaxHeight = 30
+        w.UIRoot.Update()
+        Testing.Assert.AreEqual(150, w.Framebuffer.Width())
+        Testing.Assert.AreEqual(30, w.Framebuffer.Height())
+        w.Window.Close()
+    }
+
+    [Test "A window that does not fit the screen gets the room of the screen"]
+    undefined WindowScreen() {
+        var w = new AutoSizeWindow()
+        var area = w.Window.WorkArea()
+        w.UIRoot.Update()
+        // (a display that does not say gives no limit - headless says: FIRE_DISPLAY_SCREEN, 1920x1080)
+        area = w.Window.WorkArea()
+        w.column.Add(AutoSizeTests.Box(20000, 20000))
+        w.UIRoot.Update()
+        if (area[2] > 0 && area[3] > 0) {
+            Testing.Assert.IsTrue(w.Framebuffer.Width() <= area[2])
+            Testing.Assert.IsTrue(w.Framebuffer.Height() <= area[3])
+        }
+        w.Window.Close()
+    }
+
+    [Test "A root without AutoSize keeps the size of its framebuffer when the content changes"]
+    undefined WindowWithout() {
+        var root = Shots.Root(120, 80)
+        var stack = new UI.StackPanel(0, 0, -1, -1)
+        stack.Add(AutoSizeTests.Box(300, 300))
+        AutoSizeTests.Lay(root, stack)
+        Testing.Assert.AreEqual(120, root.Framebuffer.Width())
+        Testing.Assert.AreEqual(80, root.Framebuffer.Height())
+    }
+
+    [Test "A dialog window with AutoSize: its body and its root"]
+    undefined DialogWindow() {
+        var d = new UI.DialogWindow("Auto", 200, 100)
+        Testing.Assert.IsFalse(d.AutoSize)
+        d.AutoSize = true
+        Testing.Assert.IsTrue(d.AutoSize)
+        Testing.Assert.IsTrue(d.Body.AutoSize)
+        Testing.Assert.IsTrue(d.Root.AutoSize)
+        d.HostWindow.Close()
+    }
+
+    // ---- the picture
+
+    [Test "The picture: a border around a stack with a label and two boxes"]
+    undefined Picture() {
+        var root = Shots.Root(160, 90)
+        var border = new UI.Border()
+        border.AutoSize = true
+        border.Padding = new UI.Thickness(6)
+        border.Background = new SolidBrush(UI.Color.Rgb(235, 240, 250))
+        var stack = new UI.StackPanel(0, 0, -1, -1, false, 4, 0)
+        stack.AutoSize = true
+        stack.Add(new UI.Label("AutoSize"))
+        var one = AutoSizeTests.Box(70, 10)
+        one.Filled = true
+        one.Background = new SolidBrush(UI.Color.Rgb(0, 120, 215))
+        var two = AutoSizeTests.Box(40, 10)
+        two.Filled = true
+        two.Background = new SolidBrush(UI.Color.Rgb(200, 80, 40))
+        stack.Add(one)
+        stack.Add(two)
+        border.SetChild(stack)
+        border.Margin = new UI.Thickness(10)
+        AutoSizeTests.Lay(root, border)
+        Shots.Check(root, "autosize")
+    }
+}

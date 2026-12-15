@@ -63,6 +63,7 @@ is laid out; `ui.OnResize = func (int w, int h) => { panel.Width = w; panel.Heig
 | `Left`, `Top` | the position - only in a `Panel` and a `Canvas` |
 | `Anchor` | the edges of a `Panel`/`Canvas` the element keeps its distance to when the container changes its size: `Top, Left` (default), any of `Top`, `Bottom`, `Left`, `Right`, or `None` - see [Absolute layout and anchors](#absolute-layout-and-anchors) |
 | `ZIndex` | the drawing order among the children of any panel: higher ones are drawn over the others and get the mouse first (default 0) - see [ZIndex](#zindex) |
+| `AutoSize` | `false` (default). `true`: the element is as big as its content, on both axes - see [AutoSize](#autosize) |
 | `Visible` | an invisible element takes no space in a stack, dock or wrap panel and gets no input |
 | `ClipToBounds` | `true` (default): what the element draws stays inside its rectangle and that of its parent - a label too long for its `Width` is cut at the edge; `false` lets it reach out (popups and their shadows are drawn by the root and are never cut by the element that opened them) |
 | `Enabled` | a disabled element is drawn greyed and takes no input |
@@ -291,6 +292,36 @@ Without rows or columns a grid has one star row and one star column.
 
 Exactly one child with a frame (`Thickness`, pixels; `0`: none), the frame's `Pen`, a `Background` and an inner margin (`Padding`). In code:
 `border.SetChild(element)`.
+
+## AutoSize
+
+`AutoSize="true"` (a `bool`, off by default, for every element) makes the outer size follow the content: the text of a `Label`, the elements inside a
+`StackPanel`, `Border`, `Grid` or `Canvas`, nested as deep as you like. It is one switch for both axes (a stack that should be as high as its children but as wide
+as its space does not set it: it stays `Fill`).
+
+```xml
+<Border AutoSize="true" Padding="6" Thickness="1">
+  <StackPanel AutoSize="true" Spacing="4">
+    <Label Text="As big as what is in it"/>
+    <Canvas Width="70" Height="10"/>
+  </StackPanel>
+</Border>
+```
+
+The rules:
+
+- **It wins over `Width` and `Height`** while it is on: they are ignored (and count again when `AutoSize` is switched off). `MinWidth`, `MinHeight`,
+  `MaxWidth`, `MaxHeight` and `Margin` still apply: the limits clamp the content's size, the margin is the room around it.
+- **Nothing stretches.** `HorizontalAlign`/`VerticalAlign` `Fill` and `Auto`, a stretching `Anchor` and a `Fill` child in a `StackPanel` do not make the element
+  take the room of its container; the element sits at the start of the space it is given, or in the middle or at the end with `Center` and `End`. Inside an
+  `AutoSize` container the children that would stretch (`Fill`, the flexible children of a stack, the star tracks of a grid) count with their content, they do not claim the room
+  (a `Fill` child is as wide as the widest one).
+- **The content is measured without limit first.** Only if that is bigger than the space the container offers (or than `MaxWidth`/`MaxHeight`) is it measured
+  again within that space: a `Label` with `WordWrap` breaks its lines there, a `Grid` shares the room among its star tracks, a `ScrollViewer` is as big as the
+  room and shows its bars. A `Canvas` child is bounded by the room only in that second round - the canvas itself does not limit its children.
+- **Windows:** the root's content can be `AutoSize`; then the window is as big as the content, see [windows](windows.md#a-window-as-big-as-its-content).
+
+From code: `element.AutoSize = true`.
 
 ## ScrollViewer
 
