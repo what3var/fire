@@ -388,8 +388,8 @@ extern char** environ;
 typedef struct NbRunResult { bool ok; char* text; size_t len; long long ms, cpuMs; bool cached; } NbRunResult;   /* text: malloc'd, stdout then stderr; ms: wall, cpuMs: the CPU time of the tool (user + system, -1: not known) */
 /* the milliseconds of the log (Stopwatch) */
 static long long nbNowMs(void) { struct timeval tv; gettimeofday(&tv, NULL); return (long long)tv.tv_sec * 1000 + tv.tv_usec / 1000; }
-/* FIRE_BUILD_TIMES=1: the time of each phase and each compiler of a build on the error output, `[build-times] what: N ms` (docs/spec/NATIVE_BACKEND.md) */
-static bool nbTimes(void) { const char* v = getenv("FIRE_BUILD_TIMES"); return v && *v && !streq0(v, "0"); }
+/* The time of each phase and each compiler of a build on the error output, `[build-times] what: N ms` (docs/spec/NATIVE_BACKEND.md): on unless FIRE_BUILD_TIMES=0 */
+static bool nbTimes(void) { const char* v = getenv("FIRE_BUILD_TIMES"); return !(v && streq0(v, "0")); }
 static void nbTimeLine(const char* fmt, ...) {
     va_list ap;
     char line[1024];

@@ -19,7 +19,6 @@ rem   4 spark     <out>\forge build tools\spark\app\spark.fireproj --engine nati
 rem   5 files     tools\spark\ext, tools\spark\api (without bin, obj, testing), docs\ (without ROADMAP*.md), tools\assistant\assistant.fire
 rem               -> <out>\ext, api, docs, Assistant
 rem Every run builds everything again (the output folder is made fresh). FIRE_BUILD_JOBS (the parallel compiles of forge) is passed through.
-rem FIRE_BUILD_TIMES is 1 here unless it is set (forge writes the time of each phase and each compiler as "[build-times] what: N ms"; FIRE_BUILD_TIMES=0 turns it off).
 
 setlocal EnableExtensions DisableDelayedExpansion
 
@@ -82,7 +81,6 @@ exit /b 0
 rem ---- the compiler: w64devkit's gcc, first on the PATH
 if not exist "%W64DEVKIT%\bin\gcc.exe" goto :nogcc
 set "PATH=%W64DEVKIT%\bin;%PATH%"
-if not defined FIRE_BUILD_TIMES set "FIRE_BUILD_TIMES=1"
 rem (variables of another build must not steer this one; FIRE_PACKAGES: the store of the standard packages the build installs, not the user's)
 set "FIRE_TABLES="
 set "FIRE_NATIVE_ROOT="

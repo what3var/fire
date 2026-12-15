@@ -1545,10 +1545,10 @@ echten ESP-IDF und Windows.
 
 #### Bauzeiten (`FIRE_BUILD_TIMES`) und der Cache der Programme
 
-**`FIRE_BUILD_TIMES=1`** schreibt die Zeit jeder Phase eines Baus auf die Fehlerausgabe (`[build-times] phase: N ms`, `fire.Native.BuildTimes`): das Frontend
+**`FIRE_BUILD_TIMES`** (ohne die Variable wie `1`; `FIRE_BUILD_TIMES=0` schaltet es ab) schreibt die Zeit jeder Phase eines Baus auf die Fehlerausgabe (`[build-times] phase: N ms`, `fire.Native.BuildTimes`): das Frontend
 (Präprozessor mit Imports und Preludes, Parsen, Namen, Typen, Bytecode, das Binden), jede Runde des C-Generators (mit der Zahl der Funktionen), das Zusammensetzen
 der Datei, das Schreiben der Dateien und jeden Befehl des Compilers, dazu die Größe des C (Zeilen, KB, Funktionen); mit linkage `static` das Übersetzen der Module
-(nebeneinander) und das des Programms. Ohne die Variable wird nichts gemessen. forge-c nennt je Einheit und je Modul auch die **CPU-Zeit** des Compilers
+(nebeneinander) und das des Programms. Mit `FIRE_BUILD_TIMES=0` wird nichts gemessen. forge-c nennt je Einheit und je Modul auch die **CPU-Zeit** des Compilers
 (`wait4`, `GetProcessTimes`), je Lauf nebeneinander die Summe, die längste Kette und die Einheiten aus dem Cache der Objekte (NATIVE_SPLIT.md, 8.).
 
 **Der Cache der Programme** (linkage `source`, `NativeBuilder.ProgramCache`): ein Bau, dessen Dateien und Befehle genau die eines früheren sind, nimmt dessen Programm,

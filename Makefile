@@ -14,13 +14,10 @@
 #   files     tools/spark/ext and tools/spark/api (the extensions as sources, without bin/obj/testing), docs/ (without ROADMAP*.md),
 #             tools/assistant/assistant.fire                                                -> $(OUT)/ext, api, docs, Assistant
 # Each step runs again only when what it is made of changed. FIRE_BUILD_JOBS (the parallel compiles of forge) is passed through as it is.
-# FIRE_BUILD_TIMES is 1 here unless it is set (the time of each phase and each compiler as "[build-times] what: N ms"; FIRE_BUILD_TIMES=0 turns it off).
 
 OUT ?= out/spark
 QUICK ?=
 BUILD ?= $(OUT).build
-FIRE_BUILD_TIMES ?= 1
-export FIRE_BUILD_TIMES
 
 REPO := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 O := $(abspath $(OUT))
