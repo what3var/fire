@@ -494,7 +494,7 @@ namespace UI {
             var old = this.contextHolder
             this.contextHolder = undefined
             this.ContextMenu = undefined
-            if (old != undefined) { delete old }
+            if (old != undefined && old is from this) { delete old }   // (one that was given to somebody else stays)
             if (holder == undefined) { return }
             holder.TakeTo(this)
             this.contextHolder = holder
@@ -508,7 +508,7 @@ namespace UI {
         public List<MenuItem> KeepMenu(MenuItem holder) {
             var old = this.builtInHolder
             this.builtInHolder = undefined
-            if (old != undefined) { delete old }
+            if (old != undefined && old is from this) { delete old }
             holder.TakeTo(this)
             this.builtInHolder = holder
             return holder.Items
@@ -1091,13 +1091,15 @@ namespace UI {
             }
         }
 
-        // Destroy all children.
+        // Takes all children out. The ones that belong to this panel (`Add` gave them) are destroyed, the others - a child that was given to somebody else with `TakeTo`
+        // after it was added - stay alive and are only taken out, like with `Remove`.
         public undefined Clear() {
             for (var i = 0; i < this.Children.Count; i = i + 1) {
                 Element child = this.Children[i]
                 if (this.Host != undefined) { this.Host.Forget(child) }
                 child.Parent = undefined
-                delete child
+                if (child is from this) { delete child }
+                else { child.ParentChanged() }
             }
             this.Children.Clear()   // (the list stays: `= new List<..>()` would keep the old one until the panel goes)
             this.Invalidate()

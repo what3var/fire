@@ -1,0 +1,45 @@
+ok: items count
+ok: Remove destroys the item that was added
+ok: Remove only takes out what is somebody else's
+ok: Clear destroys what the box owns and keeps the others
+ok: Clear empties the list that is there
+ok: the list of ItemsSource shows its elements
+ok: Clear lets go of the source and its elements
+ok: a new list instead of the source: the source stays
+ok: SetItems with an owned list
+ok: SetItems keeps the elements of the new list and destroys the others
+ok: SetItems with the same list changes nothing
+ok: Clear after it
+ok: twice in the list
+ok: Remove takes one place: the element stays while one is left
+ok: and goes with the last
+ok: Clear destroys it once
+ok: sorted by its view
+ok: Clear of a sorted list
+ok: combo box items
+ok: ComboBox.Remove of an object of somebody else
+ok: ComboBox.Remove of an item that was added
+ok: ComboBox.Clear
+ok: ComboBox.SetItems: the list that was there goes with what the box owned
+ok: ComboBox.Clear of the list that it owns now: an element of somebody else stays
+ok: ItemsSource replaces an owned list: it goes with what the box owned
+ok: ComboBox.Clear of a list that is somebody else's
+ok: SetItems of a new list replaces the list of somebody else
+ok: the list a box began with stays while another one is shown (the markup puts it back)
+ok: stepper items
+ok: Stepper.Clear
+ok: Stepper.SetItems
+ok: panel children
+ok: Panel.Clear destroys the children it owns
+ok: tabs
+ok: Remove(index, true) leaves a page of somebody else alive
+ok: and destroys its own
+ok: menu rows
+ok: MenuItem.Clear destroys the rows it owns and keeps the others
+ok: grid items
+ok: PropertyGrid.Clear
+ok: tree nodes
+ok: TreeView.Clear destroys the nodes it owns
+ok: a node of somebody else stays with what it owns
+ok: a child of somebody else below a node that goes stays, without a parent
+ok: TreeNode.Clear

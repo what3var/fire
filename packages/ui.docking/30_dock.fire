@@ -61,7 +61,7 @@ namespace UI.Docking {
                 var old = this.content
                 this.content = undefined
                 old.Parent = undefined
-                delete old
+                if (old is from this) { delete old }   // (one that was given to somebody else stays alive)
             }
             content.TakeTo(this)
             content.Parent = this
@@ -1010,7 +1010,7 @@ namespace UI.Docking {
                 var old = this.Content
                 this.Content = undefined
                 old.Parent = undefined
-                delete old
+                if (old is from this) { delete old }   // (one that was given to somebody else stays alive)
             }
             element.TakeTo(this)
             element.Parent = this
@@ -1042,7 +1042,7 @@ namespace UI.Docking {
                 var old = this.StatusBar
                 this.StatusBar = undefined
                 old.Parent = undefined
-                delete old
+                if (old is from this) { delete old }   // (one that was given to somebody else stays alive)
             }
             bar.TakeTo(this)
             bar.Parent = this

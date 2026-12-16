@@ -1,0 +1,220 @@
+#import "ui"
+// Clear, Remove and SetItems of the controls destroy what the control owns (what Add gave to it) and nothing else: an object of the program that was only put into
+// the list survives, numbers and text are values anyway. Every control is looked at twice: once with what it owns, once with what is somebody else's.
+class Thing {
+    public static int Alive = 0
+    public string Name
+    construct(string name) { this.Name = name; Thing.Alive = Thing.Alive + 1 }
+    destruct() { Thing.Alive = Thing.Alive - 1 }
+}
+class Check {
+    public static undefined Say(string what, bool ok) { print((ok ? "ok: " : "WRONG: ") + what) }
+}
+
+var fb = new Framebuffer(600, 400)
+var ui = new UI.Root(fb, systemScale: false)
+
+// ---- ListBox: Add owns, the list of ItemsSource does not
+var mine = new Thing("mine")          // (the program's own: it belongs to this scope)
+var box = new UI.ListBox(0, 0, 200, 100)
+ui.Add(box)
+box.Add(new Thing("a"))
+box.Add(new Thing("b"))
+box.Add(5)
+box.Add("text")
+box.Items.Add(mine)
+Check.Say("items count", box.Count == 5 && Thing.Alive == 3)
+box.Select(1)
+box.Remove(box.Items[1])
+Check.Say("Remove destroys the item that was added", Thing.Alive == 2 && box.Count == 4)
+box.Remove(mine)
+Check.Say("Remove only takes out what is somebody else's", Thing.Alive == 2 && mine is alive && box.Count == 3)
+box.Clear()
+Check.Say("Clear destroys what the box owns and keeps the others", Thing.Alive == 1 && mine is alive && box.Count == 0)
+var own = box.Items
+box.Add(new Thing("c"))
+box.Clear()
+Check.Say("Clear empties the list that is there", box.Items == own && Thing.Alive == 1)
+
+var source = new List()
+var s1 = new Thing("s1")
+source.Add(s1)
+source.Add(mine)
+box.ItemsSource = source
+Check.Say("the list of ItemsSource shows its elements", box.Count == 2)
+box.Clear()
+Check.Say("Clear lets go of the source and its elements", source.Count == 2 && s1 is alive && mine is alive && Thing.Alive == 2 && box.Count == 0)
+box.ItemsSource = source
+box.ItemsSource = new List()
+Check.Say("a new list instead of the source: the source stays", source.Count == 2 && s1 is alive && Thing.Alive == 2)
+
+// SetItems: the list that was there goes with what the box owns; what the new list holds stays
+var list1 = new List()
+list1.Add(new Thing("l1"))
+list1.Add(new Thing("l2"))
+box.SetItems(list1)
+box.Add(new Thing("l3"))
+Check.Say("SetItems with an owned list", box.Count == 3 && Thing.Alive == 5)
+var list2 = new List()
+list2.Add(box.Items[0])
+list2.Add(s1)
+box.SetItems(list2)
+Check.Say("SetItems keeps the elements of the new list and destroys the others", Thing.Alive == 3 && box.Count == 2 && s1 is alive)
+box.SetItems(list2)
+Check.Say("SetItems with the same list changes nothing", Thing.Alive == 3 && box.Count == 2)
+box.Clear()
+Check.Say("Clear after it", Thing.Alive == 2 && box.Count == 0)
+
+// the same element twice in the list
+box.Add(new Thing("twice"))
+box.Items.Add(box.Items[0])
+Check.Say("twice in the list", box.Count == 2 && Thing.Alive == 3)
+box.Remove(box.Items[0])
+Check.Say("Remove takes one place: the element stays while one is left", Thing.Alive == 3 && box.Count == 1)
+box.Remove(box.Items[0])
+Check.Say("and goes with the last", Thing.Alive == 2 && box.Count == 0)
+box.Add(new Thing("twice 2"))
+box.Items.Add(box.Items[0])
+box.Clear()
+Check.Say("Clear destroys it once", Thing.Alive == 2 && box.Count == 0)
+
+// a ListView with a CollectionView on the own list (a click on a column sorts)
+var lv = new UI.ListView(0, 110, 200, 100)
+lv.AddColumn("Name", "Name", 100)
+ui.Add(lv)
+lv.Add(new Thing("z"))
+lv.Add(new Thing("y"))
+lv.SortBy("Name")
+ui.Update()
+Check.Say("sorted by its view", lv.Count == 2 && lv.Rows()[0].Name == "y" && Thing.Alive == 4)
+lv.Clear()
+ui.Update()
+Check.Say("Clear of a sorted list", lv.Count == 0 && Thing.Alive == 2)
+
+// ---- ComboBox, Stepper
+var combo = new UI.ComboBox(210, 0, 150, 24)
+ui.Add(combo)
+combo.Add(new Thing("c1"))
+combo.Add(new Thing("c2"))
+combo.Add("text")
+combo.ItemsSource.Add(mine)
+Check.Say("combo box items", combo.Count == 4 && Thing.Alive == 4)
+combo.Select(0)
+combo.Remove(mine)
+Check.Say("ComboBox.Remove of an object of somebody else", combo.Count == 3 && mine is alive && Thing.Alive == 4)
+combo.Remove(combo.ItemsSource[0])
+Check.Say("ComboBox.Remove of an item that was added", combo.Count == 2 && Thing.Alive == 3)
+combo.ItemsSource.Add(mine)
+combo.Clear()
+Check.Say("ComboBox.Clear", combo.Count == 0 && mine is alive && Thing.Alive == 2)
+combo.Add(new Thing("c3"))
+var cl = new List()
+cl.Add(mine)
+combo.SetItems(cl)
+Check.Say("ComboBox.SetItems: the list that was there goes with what the box owned", Thing.Alive == 2 && combo.Count == 1 && mine is alive)
+combo.Clear()
+Check.Say("ComboBox.Clear of the list that it owns now: an element of somebody else stays", cl.Count == 0 && combo.Count == 0 && mine is alive)
+var shown = new List()
+shown.Add(mine)
+combo.Add(new Thing("c4"))
+combo.ItemsSource = shown
+Check.Say("ItemsSource replaces an owned list: it goes with what the box owned", combo.Count == 1 && Thing.Alive == 2 && mine is alive)
+combo.Clear()
+Check.Say("ComboBox.Clear of a list that is somebody else's", shown.Count == 1 && combo.Count == 0 && mine is alive)
+combo.SetItems(new List())
+Check.Say("SetItems of a new list replaces the list of somebody else", shown.Count == 1 && Thing.Alive == 2)
+var fresh = new UI.ComboBox(210, 90, 150, 24)
+ui.Add(fresh)
+fresh.Add(new Thing("f1"))
+fresh.ItemsSource = shown
+Check.Say("the list a box began with stays while another one is shown (the markup puts it back)", fresh.Count == 1 && Thing.Alive == 3)
+
+var stepper = new UI.Stepper(210, 40, 150, 24)
+ui.Add(stepper)
+stepper.Add(new Thing("t1"))
+stepper.Add(new Thing("t2"))
+stepper.Add(7)
+Check.Say("stepper items", Thing.Alive == 5)
+stepper.Clear()
+Check.Say("Stepper.Clear", Thing.Alive == 3 && mine is alive)
+stepper.Add(new Thing("t3"))
+var sl = new List()
+sl.Add(mine)
+stepper.SetItems(sl)
+Check.Say("Stepper.SetItems", Thing.Alive == 3 && mine is alive)
+
+// ---- Panel, tabs
+class Plate : UI.Label {
+    public static int Alive = 0
+    construct(string text) : base(text) { Plate.Alive = Plate.Alive + 1 }
+    destruct() { Plate.Alive = Plate.Alive - 1 }
+}
+var panel = new UI.StackPanel(0, 220, 150, 100)
+ui.Add(panel)
+var stay = new Plate("stays")           // (an element of the program, put into the panel but given to somebody else after that)
+panel.Add(new Plate("p1"))
+panel.Add(stay)
+panel.Add(new Plate("p2"))
+var holder = new UI.StackPanel(300, 220, 50, 50)
+ui.Add(holder)
+stay.TakeTo(holder)
+Check.Say("panel children", panel.Children.Count == 3 && Plate.Alive == 3)
+panel.Clear()
+Check.Say("Panel.Clear destroys the children it owns", panel.Children.Count == 0 && Plate.Alive == 1 && stay is alive && stay.Parent == undefined)
+
+var tabs = new UI.TabControl(160, 220, 130, 100)
+ui.Add(tabs)
+var kept = new UI.TabItem("kept")
+tabs.Add(new UI.TabItem("one"))
+tabs.Add(kept)
+kept.TakeTo(holder)
+Check.Say("tabs", tabs.Tabs.Count == 2)
+tabs.Remove(1, true)
+Check.Say("Remove(index, true) leaves a page of somebody else alive", tabs.Tabs.Count == 1 && kept is alive)
+tabs.Remove(0, true)
+Check.Say("and destroys its own", tabs.Tabs.Count == 0)
+
+// ---- menu rows
+var menu = new UI.MenuItem("menu")
+menu.Add(new UI.MenuItem("r1", func () on this => { Thing.Alive = Thing.Alive }))
+menu.Add(new UI.MenuItem("r2"))
+var foreign = new UI.MenuItem("foreign")
+menu.Items.Add(foreign)
+Check.Say("menu rows", menu.Items.Count == 3)
+menu.Clear()
+Check.Say("MenuItem.Clear destroys the rows it owns and keeps the others", menu.Items.Count == 0 && foreign is alive)
+
+// ---- the property grid
+var grid = new UI.PropertyGrid(0, 330, 200, 60)
+ui.Add(grid)
+var target = new Thing("target")
+grid.AddText("c", "Name", target, "Name")
+grid.AddEnum("c", "E", target, ["a", "b"], "Name")
+Check.Say("grid items", grid.Items.Count == 2)
+grid.Clear()
+Check.Say("PropertyGrid.Clear", grid.Items.Count == 0 && target is alive)
+
+// ---- the tree: a node that belongs to somebody else stays
+var tree = new UI.TreeView(210, 80, 150, 130)
+ui.Add(tree)
+var outsideNode = new UI.TreeNode("outside")
+var inside = new UI.TreeNode("inside")
+tree.AddNode(inside)
+inside.Add(new UI.TreeNode("child"))
+var guest = new UI.TreeNode("guest")        // (a child that belongs to this scope)
+inside.Children.Add(guest)
+tree.Nodes.Add(outsideNode)
+outsideNode.Add(new UI.TreeNode("below the outside"))
+tree.SelectNode(inside)
+Check.Say("tree nodes", tree.Nodes.Count == 2)
+tree.Clear()
+Check.Say("TreeView.Clear destroys the nodes it owns", tree.Nodes.Count == 0 && !(inside is alive) && tree.Selected == undefined)
+Check.Say("a node of somebody else stays with what it owns", outsideNode is alive && outsideNode.Children.Count == 1 && outsideNode.Children[0] is alive)
+Check.Say("a child of somebody else below a node that goes stays, without a parent", guest is alive && guest.Parent == undefined)
+var node = new UI.TreeNode("parent")
+node.Add(new UI.TreeNode("c1"))
+var c2 = node.Add(new UI.TreeNode("c2"))
+node.Children.Add(guest)
+node.Clear()
+Check.Say("TreeNode.Clear", node.Children.Count == 0 && !(c2 is alive) && guest is alive)
+//# name: Items, nodes, rows and pages are destroyed only when their control owns them (VM and native)

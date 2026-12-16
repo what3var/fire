@@ -151,11 +151,14 @@ namespace UI {
 
         // The choices of an Enum from an array (`UI.HAlign.Values()`) or a List: kept as a List of the item's own.
         public undefined SetChoices(any choices) {
-            // (assigned directly: the list belongs to the item)
-            this.Choices = new List()
-            if (choices == undefined) { return }
-            if (choices is of List) { for (var i = 0; i < choices.Count; i = i + 1) { this.Choices.Add(choices[i]) } }
-            else { for (var i = 0; i < choices.length; i = i + 1) { this.Choices.Add(choices[i]) } }
+            // (the new list is made first - `choices` may be the old list -, then it takes the place of the old one, which goes: a new list in the field with `=` would keep the
+            // old one until the item goes)
+            var next = new List()
+            if (choices != undefined) {
+                if (choices is of List) { for (var i = 0; i < choices.Count; i = i + 1) { next.Add(choices[i]) } }
+                else { for (var i = 0; i < choices.length; i = i + 1) { next.Add(choices[i]) } }
+            }
+            replace this.Choices = take next
         }
 
         // Flags: is `flag` set in `value`? Values of a flag enum by their bits; texts (the rows of a designer) by the names, separated by commas or |.
@@ -634,7 +637,7 @@ namespace UI {
         public undefined Clear() {
             for (var i = 0; i < this.Items.Count; i = i + 1) {
                 var item = this.Items[i]
-                delete item
+                if (item is from this) { delete item }   // (an item that belongs to somebody else stays alive)
             }
             this.Items.Clear()
             this.stale = true

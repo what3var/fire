@@ -208,6 +208,8 @@ namespace UI {
     [Markup]
     class Stepper : Element {
         List items
+        // the list the stepper began with: while another list is shown without being owned (`ItemsSource`) it stays - the markup puts it back when a binding has no value
+        List homeItems
         public string DisplayMember = ""
         public defined int SelectedIndex = -1
         public bool Wrap = true
@@ -220,6 +222,7 @@ namespace UI {
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.items = new List()
+            this.homeItems = this.items
         }
 
         public override string StyleKey() { return "Stepper" }
@@ -237,18 +240,37 @@ namespace UI {
             return item
         }
 
-        undefined Clear() {
-            if (this.items is from this) { this.items.Clear() } else { this.items = new List() }
+        // Removes all choices. Those that belong to the stepper are destroyed, the others (numbers, text, objects of somebody else) are not. The own list stays and is emptied;
+        // the list of `ItemsSource` belongs to somebody else: it is let go as it is.
+        public undefined Clear() {
             this.SelectedIndex = -1
+            if (this.items is from this) {
+                var doomed = UI.M.Leaving(this, this.items, undefined)
+                this.items.Clear()
+                UI.M.Destroy(this, doomed)
+            } else {
+                this.items = new List()
+            }
             this.Invalidate()
         }
 
-        // Replaces the choices by `list` (`own`: it belongs to the stepper from now on); the first one is chosen.
-        undefined SetItems(List list, bool own = true) {
+        // Replaces the choices by `list` (`own`: it belongs to the stepper from now on); the first one is chosen. The list that was there goes, when it was the stepper's own,
+        // with the choices the stepper owns and `list` does not hold; the list of `ItemsSource` and its choices stay. A list that is shown without being owned (`own` false,
+        // `ItemsSource`) does not take the place of the list the stepper began with: that one stays with its choices, it may come back.
+        public undefined SetItems(List list, bool own = true) {
+            List old = undefined
+            List doomed = undefined
+            if (this.items is from this && this.items != list && (own || this.items != this.homeItems)) {
+                old = this.items
+                if (old == this.homeItems) { this.homeItems = undefined }
+                doomed = UI.M.Leaving(this, old, list)
+            }
             if (own) { list.TakeTo(this) }
             this.items = list
             this.SelectedIndex = list.Count > 0 ? 0 : -1
             this.Invalidate()
+            if (old != undefined) { delete old }
+            if (doomed != undefined) { UI.M.Destroy(this, doomed) }
         }
 
         public List ItemsSource {

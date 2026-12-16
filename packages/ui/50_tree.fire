@@ -41,6 +41,30 @@ namespace UI {
             return node
         }
 
+        // Takes all children out. The ones that belong to this node (`Add` gave them) are destroyed with what they own, the others (nodes that somebody put into `Children`
+        // that belong to somebody else) stay alive and are only let go. The list stays and is emptied.
+        public undefined Clear() {
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                any child = this.Children[i]
+                if (child is from this) {
+                    child.LetGo_()
+                    delete child
+                } else if (child is alive) {
+                    child.Parent = undefined
+                }
+            }
+            this.Children.Clear()
+        }
+
+        // Before this node is destroyed: the nodes below it that belong to somebody else stay alive, and no longer point to a parent that is gone.
+        undefined LetGo_() {
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                any child = this.Children[i]
+                if (child is from this) { child.LetGo_() }
+                else if (child is alive) { child.Parent = undefined }
+            }
+        }
+
         public bool HasChildren() { return this.Children.Count > 0 }
 
         public defined int Depth() {
@@ -143,10 +167,12 @@ namespace UI {
             return node
         }
 
-        // Removes all nodes - they are destroyed (a node belongs to its tree, and a tree that is made anew at every change, spark's explorer, would keep every old one until
-        // it goes); the lists stay and are emptied (`= new List<..>()` would keep the old ones, too).
+        // Removes all nodes. The ones that belong to the tree (`AddNode` gave them) are destroyed with their children - a tree that is made anew at every change, spark's
+        // explorer, would keep every old one until it goes -, the others (a node somebody put into `Nodes` that belongs to somebody else) stay alive and are only let go.
+        // The lists stay and are emptied (`= new List<..>()` would keep the old ones, too).
         public undefined Clear() {
             this.Selected = undefined
+            foreach (o in this.picked) { if (o is alive) { o.Pick = false } }
             this.picked.Clear()
             this.anchor = undefined
             this.releaseNode = undefined
@@ -155,8 +181,11 @@ namespace UI {
             this.lastClickNode = undefined
             this.VisibleNodes.Clear()
             for (var i = 0; i < this.Nodes.Count; i = i + 1) {
-                TreeNode node = this.Nodes[i]
-                delete node
+                any node = this.Nodes[i]
+                if (node is from this) {
+                    node.Clear()   // (what is below it and belongs to somebody else stays alive and is let go; the rest goes with the node)
+                    delete node
+                }
             }
             this.Nodes.Clear()
             this.Invalidate()
@@ -179,8 +208,24 @@ namespace UI {
             return sig
         }
 
+        // A node that the program destroyed (`delete node`, `TreeNode.Clear` of a node in the tree) no longer counts as the selected, the anchor or the node under the pointer.
+        undefined DropDead_() {
+            if (this.Selected != undefined && !(this.Selected is alive)) { this.Selected = undefined }
+            if (this.anchor != undefined && !(this.anchor is alive)) { this.anchor = undefined }
+            if (this.releaseNode != undefined && !(this.releaseNode is alive)) { this.releaseNode = undefined }
+            if (this.DropNode != undefined && !(this.DropNode is alive)) { this.DropNode = undefined }
+            if (this.restNode != undefined && !(this.restNode is alive)) { this.restNode = undefined }
+            if (this.lastClickNode != undefined && !(this.lastClickNode is alive)) { this.lastClickNode = undefined }
+            var i = 0
+            while (i < this.picked.Count) {
+                any n = this.picked[i]
+                if (n is alive) { i = i + 1 } else { this.picked.RemoveAt(i) }
+            }
+        }
+
         public override undefined Poll(Root root) {
             base.Poll(root)
+            this.DropDead_()
             if (this.overData != undefined) {
                 if (root.IsDragging) { this.DragTick(root) }
                 else { this.EndOver() }

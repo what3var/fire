@@ -48,7 +48,7 @@ namespace UI {
             if (old == undefined) { return }
             if (this.Host != undefined) { this.Host.Forget(old) }
             old.Parent = undefined
-            delete old
+            if (old is from this) { delete old }   // (one that was given to somebody else stays alive)
         }
 
         // The first pane (left or top); it belongs to the panel, the one before is destroyed.

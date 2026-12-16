@@ -156,6 +156,8 @@ namespace UI {
     class ItemsControl : Element {
         [NoMarkup]
         public List Items
+        // the list the control began with: while another list is shown without being owned (`ItemsSource`) it stays - the markup puts it back when a binding has no value
+        List homeItems
         [NoMarkup]
         public CollectionView View
         public string DisplayMember = ""
@@ -197,6 +199,7 @@ namespace UI {
 
         construct(defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 120) : base(x, y, width, height) {
             this.Items = new List()
+            this.homeItems = this.Items
             this.scroller = new Scroller(false)
             this.scroller.Owner = this
             this.RowElements = new List<Element>()
@@ -226,25 +229,49 @@ namespace UI {
             return item
         }
 
-        undefined Remove(any item) {
+        // Takes the element out of the list. An object that belongs to this control is destroyed, one that belongs to somebody else (an element of the list of `ItemsSource`,
+        // an object of the program) is only taken out - numbers and text are values anyway. To keep an element that was added, give it to its new holder first
+        // (`item.TakeTo(holder)`).
+        public undefined Remove(any item) {
             var index = this.Items.IndexOf(item)
             if (index < 0) { return }
             this.DropRows()   // (the rows hold the items as their data context: they go first)
+            bool ours = UI.M.Owns(this, this.Items, item)
             this.Items.RemoveAt(index)
             if (this.SelectedIndex >= this.Items.Count) { this.SelectedIndex = this.Items.Count - 1 }
             this.seenSelected = this.SelectedIndex
             this.Refresh()
             this.SelectedChanged()
+            // (last: whoever watched `selectedItem` has been told that the element is gone; one that is in the list twice stays while one place is left)
+            if (ours && this.Items.IndexOf(item) < 0) { delete item }
         }
 
-        undefined Clear() {
-            this.DropRows()
-            this.Items = new List()
+        // The selection leaves its element and the watchers of `selectedItem` are told while the old elements are still alive.
+        undefined ResetSelection_() {
+            // (the list of `ItemsSource` may have been destroyed by its owner: the control gets a list of its own again before it looks at the rows)
+            if (!(this.Items is alive)) { this.Items = new List() }
             this.SelectedIndex = -1
             this.seenSelected = -1
+            this.SelectedChanged()
+        }
+
+        // Removes all elements. Those that belong to this control are destroyed, the others (numbers, text, objects of somebody else) are not. The own list stays and is
+        // emptied; the list of `ItemsSource` belongs to somebody else: it is let go as it is, and an element that `Add` gave to the control while it was shown stays
+        // with the control (it is in that list) until the control goes.
+        public undefined Clear() {
+            this.DropRows()
+            this.ResetSelection_()
+            List doomed = undefined
+            if (this.Items is from this) {
+                doomed = UI.M.Leaving(this, this.Items, undefined)
+                this.Items.Clear()
+            } else {
+                this.Items = new List()
+            }
             this.scroller.Set(0)
             this.Refresh()
             this.SelectedChanged()
+            if (doomed != undefined) { UI.M.Destroy(this, doomed) }
         }
 
         // The list of elements; assigning it shows the list without owning it (it belongs to whoever has it, e.g. the window; changes in it
@@ -254,17 +281,27 @@ namespace UI {
             set { this.SetItems(value, false); this.Items = value }   // (a new list - no one else has it - belongs to the control: the field claims it, SPEC 2.1)
         }
 
-        // Replaces the elements by `list`; `own`: the list belongs to this control from now on.
+        // Replaces the elements by `list`; `own`: the list belongs to this control from now on. The list that was there goes, when it was the control's own, with the
+        // elements the control owns and `list` does not hold; the list of `ItemsSource` and its elements stay (they belong to somebody else). A list that is shown without
+        // being owned (`own` false, `ItemsSource`) does not take the place of the list the control began with: that one stays with its elements, it may come back.
         public undefined SetItems(List list, bool own = true) {
             this.DropRows()
+            this.ResetSelection_()
+            List old = undefined
+            List doomed = undefined
+            if (this.Items is from this && this.Items != list && (own || this.Items != this.homeItems)) {
+                old = this.Items
+                if (old == this.homeItems) { this.homeItems = undefined }
+                doomed = UI.M.Leaving(this, old, list)
+            }
             if (own) { list.TakeTo(this) }
-            this.View = undefined
+            replace this.View = undefined   // (a view that belongs to this control goes with the list it showed)
             this.Items = list
-            this.SelectedIndex = -1
-            this.seenSelected = -1
             this.scroller.Set(0)
             this.Refresh()
             this.SelectedChanged()
+            if (old != undefined) { delete old }
+            if (doomed != undefined) { UI.M.Destroy(this, doomed) }
         }
 
         // Shows the elements of a CollectionView (the selection follows its `current`).
@@ -272,7 +309,7 @@ namespace UI {
         public undefined SetView(CollectionView source, bool own = true) {
             this.DropRows()
             if (own) { source.TakeTo(this) }
-            this.View = source
+            replace this.View = source   // (the view that was there goes when it belonged to this control)
             this.SelectedIndex = source.Current
             this.seenSelected = source.Current
             this.scroller.Set(0)

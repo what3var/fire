@@ -52,6 +52,17 @@ namespace UI {
             return item
         }
 
+        // Takes all submenu rows out - what an `OnOpen` does before it fills the rows anew. The rows that belong to this row (`Add` gave them) are destroyed with their action
+        // and their own rows, the others (a row that somebody put into `Items` that belongs to somebody else) stay alive. The list stays and is emptied (`Items.Clear()` alone
+        // would leave the rows with this row until it goes: a list does not own what `Add` gave to the row).
+        public undefined Clear() {
+            for (var i = 0; i < this.Items.Count; i = i + 1) {
+                any row = this.Items[i]
+                if (row is from this) { delete row }
+            }
+            this.Items.Clear()
+        }
+
         public bool HasSubmenu() { return this.Items.Count > 0 || this.OnOpen != undefined }
 
         // The submenu is about to open: OnOpen fills it (see there).

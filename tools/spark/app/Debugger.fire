@@ -1088,7 +1088,7 @@ namespace SparkApp {
             UI.TreeNode node = this.loadingNodes[at]
             this.loading.RemoveAt(at)
             this.loadingNodes.RemoveAt(at)
-            node.Children.Clear()
+            node.Clear()
             if (r.Ok) {
                 foreach (v in r.Values(member)) { node.Add(this.NodeOf(v, parent)) }
             } else {

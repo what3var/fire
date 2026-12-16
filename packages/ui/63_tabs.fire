@@ -26,7 +26,7 @@ namespace UI {
             this.Content = undefined
             if (old != undefined) {
                 old.Parent = undefined
-                delete old
+                if (old is from this) { delete old }   // (one that was given to somebody else stays alive)
             }
             content.TakeTo(this)
             this.Content = content
@@ -271,7 +271,8 @@ namespace UI {
             return true
         }
 
-        // Takes the page out without asking (`destroy`: it is destroyed, else it no longer belongs to the control - the caller takes it with `take`).
+        // Takes the page out without asking (`destroy`: it is destroyed - when it belongs to the control; one that was given to somebody else is only taken out and handed
+        // back -, else it no longer belongs to the control - the caller takes it with `take`).
         public UI.TabItem Remove(defined int index, bool destroy = true) {
             var tab = this.TabAt(index)
             if (tab == undefined) { return undefined }
@@ -302,7 +303,7 @@ namespace UI {
                 this.Select(next)
             }
             this.Invalidate()
-            if (destroy) {
+            if (destroy && tab is from this) {
                 delete tab
                 return undefined
             }

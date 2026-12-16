@@ -2593,7 +2593,7 @@ namespace SparkApp {
 
         public undefined FillRecent() {
             var m = this.menuRecent
-            m.Items.Clear()
+            m.Clear()
             var solutions = this.Settings.RecentSolutions
             for (var k = 0; k < solutions.Count; k = k + 1) {
                 string sln = solutions[k]

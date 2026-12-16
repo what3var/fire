@@ -566,7 +566,7 @@ namespace SparkApp {
             var at = UI.M.Max(0, ids.IndexOf(chosen[0]))
             var menu = this.bench.menuAssistantCharacter
             menu.Header = names[at]
-            menu.Items.Clear()
+            menu.Clear()
             for (var i = 0; i < ids.Count; i = i + 1) {
                 string id = ids[i]
                 var row = new UI.MenuItem(names[i], func () on this => { this.ChooseCharacter(taking id) })
@@ -583,7 +583,7 @@ namespace SparkApp {
         public undefined FillModels() {
             var chosen = FirstStartDialog.ReadAssistant(this.bench)
             var menu = this.bench.menuAssistantModel
-            menu.Items.Clear()
+            menu.Clear()
             // (the catalog owns its models: the rows are made while it lives)
             var catalog = Spark.Services.ModelCatalog.Load(this.bench.Services.ForgePath)
             var there = new List<string>()

@@ -410,6 +410,8 @@ namespace UI {
     [Markup]
     class ComboBox : Element {
         List items
+        // the list the box began with: while another list is shown without being owned (`ItemsSource`) it stays - the markup puts it back when a binding has no value
+        List homeItems
         public string DisplayMember = ""
         public defined int SelectedIndex = -1
         defined int seenSelected = -1
@@ -425,6 +427,7 @@ namespace UI {
 
         construct(defined int x = 0, defined int y = 0, defined int width = 140, defined int height = 24) : base(x, y, width, height) {
             this.items = new List()
+            this.homeItems = this.items
             this.popupList = new ComboList()
         }
 
@@ -443,9 +446,13 @@ namespace UI {
             return item
         }
 
+        // Takes the element out. An object that belongs to the box (`Add` gave it to it) is destroyed, one that belongs to somebody else is only taken out (numbers and text
+        // are values anyway); to keep an element that was added, give it to its new holder first (`item.TakeTo(holder)`).
         public undefined Remove(any item) {
             var index = this.items.IndexOf(item)
             if (index < 0) { return }
+            bool ours = UI.M.Owns(this, this.items, item)
+            if (ours) { this.CloseDropDown() }   // (the list of the drop-down shows these elements)
             this.items.RemoveAt(index)
             if (index == this.SelectedIndex) { this.Select(-1) }
             else if (index < this.SelectedIndex) {
@@ -453,25 +460,49 @@ namespace UI {
                 this.seenSelected = this.SelectedIndex
             }
             this.Invalidate()
+            // (last: the watchers of `selectedItem` have been told that it is gone; one that is in the list twice stays while one place is left)
+            if (ours && this.items.IndexOf(item) < 0) { delete item }
         }
 
+        // Removes all elements. Those that belong to the box are destroyed, the others (numbers, text, objects of somebody else) are not. The own list stays and is emptied;
+        // the list of `ItemsSource` belongs to somebody else: it is let go as it is (an element that `Add` gave to the box while it was shown stays with the box).
         public undefined Clear() {
             this.CloseDropDown()
-            // (the list of the box is emptied; one that belongs to someone else - ItemsSource - is let go: a new list in the field would keep the old own one until the box goes)
-            if (this.items is from this) { this.items.Clear() } else { this.items = new List() }
+            if (!(this.items is alive)) { this.items = new List() }   // (the list of `ItemsSource` may have been destroyed by its owner)
             this.Select(-1)
+            List doomed = undefined
+            if (this.items is from this) {
+                doomed = UI.M.Leaving(this, this.items, undefined)
+                this.items.Clear()
+            } else {
+                this.items = new List()
+            }
             this.Invalidate()
+            if (doomed != undefined) { UI.M.Destroy(this, doomed) }
         }
 
-        // Replaces the elements by `list`; `own`: the list belongs to the box from now on.
+        // Replaces the elements by `list`; `own`: the list belongs to the box from now on. The list that was there goes, when it was the box's own, with the elements the box
+        // owns and `list` does not hold; the list of `ItemsSource` and its elements stay (they belong to somebody else). A list that is shown without being owned (`own` false,
+        // `ItemsSource`) does not take the place of the list the box began with: that one stays with its elements, it may come back.
         public undefined SetItems(List list, bool own = true) {
             this.CloseDropDown()
-            if (own) { list.TakeTo(this) }
-            this.items = list
             this.SelectedIndex = -1
             this.seenSelected = -1
             this.SelectedChanged()
+            List old = undefined
+            List doomed = undefined
+            if (this.items is from this && this.items != list && (own || this.items != this.homeItems)) {
+                old = this.items
+                if (old == this.homeItems) { this.homeItems = undefined }
+                doomed = UI.M.Leaving(this, old, list)
+                // (the drop-down list shows the elements of the box: it lets go of the list that goes)
+                if (this.popupList.Items == old) { this.popupList.SetItems(new List()) }
+            }
+            if (own) { list.TakeTo(this) }
+            this.items = list
             this.Invalidate()
+            if (old != undefined) { delete old }
+            if (doomed != undefined) { UI.M.Destroy(this, doomed) }
         }
 
         public List ItemsSource {
