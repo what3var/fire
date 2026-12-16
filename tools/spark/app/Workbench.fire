@@ -1548,6 +1548,7 @@ namespace SparkApp {
                     this.BuildEditorStrip(d, bar)
                 } else if (!want && d.Strip != undefined) {
                     d.Page.Remove(d.Strip)
+                    delete d.Strip   // (Remove only takes it out: it would stay with the page, with every button and lambda, for each change of the toolbar)
                     d.Strip = undefined
                     d.ShownVersion = -1
                 }
@@ -1570,7 +1571,10 @@ namespace SparkApp {
 
         // The strip of an editor in full mode: at the top of its page.
         undefined BuildEditorStrip(OpenDocument d, Spark.Toolbar bar) {
-            if (d.Strip != undefined) { d.Page.Remove(d.Strip) }
+            if (d.Strip != undefined) {
+                d.Page.Remove(d.Strip)
+                delete d.Strip
+            }
             var strip = new UI.Docking.ToolStrip("")
             strip.ShowGrip = false
             this.FillStrip(strip, bar.Items, true)
@@ -2022,7 +2026,10 @@ namespace SparkApp {
 
         // The strip of a panel's toolbar at the top of its page (the one before goes).
         UI.Docking.ToolStrip PanelStrip(UI.DockPanel page, UI.Docking.ToolStrip old, Spark.Toolbar bar, string owner) {
-            if (old != undefined) { page.Remove(old) }
+            if (old != undefined) {
+                page.Remove(old)
+                delete old   // (Remove only takes it out of the page: the strip would stay, with its buttons, until the page goes)
+            }
             var strip = new UI.Docking.ToolStrip("")
             strip.ShowGrip = false
             this.FillStrip(strip, bar.Items, false, owner)
