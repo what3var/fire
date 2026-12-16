@@ -1,0 +1,2 @@
+Unhandled exception of type 'Ex': final
+   at <main> (5524-an-exception-with-finally-without-a-variable-in-a-destructor-deep-and-uncaught-the-handler-scope-frees-it.fire:72)

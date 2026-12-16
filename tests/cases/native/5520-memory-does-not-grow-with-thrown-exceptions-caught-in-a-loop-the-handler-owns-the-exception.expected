@@ -1,0 +1,12 @@
+throw and catch: ok
+typed catch: ok
+three calls deep: ok
+catch that does not match goes on to the next: ok
+rethrow through two handlers: ok
+a new exception holds the old one: ok
+finally: ok
+resume: ok
+error of the runtime: ok
+division by zero: ok
+return the exception: ok
+thrown in a lambda: ok

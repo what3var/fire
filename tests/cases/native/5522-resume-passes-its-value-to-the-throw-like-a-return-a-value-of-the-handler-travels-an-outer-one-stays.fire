@@ -1,0 +1,69 @@
+// `e.resume(value)` goes on at the place of the `throw`, which then gives `value` (SPEC 7.5). The value goes there like the value of a `return`: what belongs to
+// the scopes of the handler travels to the scope of the throw and is the result of the `throw` expression there; what belongs to an outer scope stays with it.
+// The handler is over at the resume: the exception and everything else it owns die then, before the throw site goes on.
+class Ask : Exception {
+    public string what
+    construct(string what) : base("ask " + what) { this.what = what }
+    destruct() { print("  ~Ask " + this.what) }
+}
+class Res {
+    public string name
+    construct(string name) { this.name = name }
+    destruct() { print("  ~Res " + this.name) }
+}
+class T {
+    public static Res Get(string what) {
+        Res r = throw new Ask(what)
+        print("  Get goes on with " + (r == undefined ? "nothing" : r.name))
+        return r
+    }
+    public static Res Make(string name) { return new Res(name) }
+    public static undefined Helper(Ask e) {
+        var local = new Res("made in the helper")
+        e.resume(local)
+    }
+    public static undefined Run() {
+        var outer = new Res("outer")
+
+        print("a a value made in the handler")
+        try { var r = T.Get("a"); print("a got " + r.name) } catch (Ask e) { e.resume(new Res("made in the handler")) }
+        print("after a")
+
+        print("b a value of a block inside the handler")
+        try { var r = T.Get("b"); print("b got " + r.name) } catch (Ask e) {
+            if (e.what == "b") { var inner = new Res("made in a block"); e.resume(inner) }
+        }
+        print("after b")
+
+        print("c a value of an outer scope stays there")
+        try { var r = T.Get("c"); print("c got " + r.name) } catch (Ask e) { e.resume(outer) }
+        print("after c: " + outer.name + " still alive")
+
+        print("d a value that a call in the handler made")
+        try { var r = T.Get("d"); print("d got " + r.name) } catch (Ask e) { e.resume(T.Make("made by a call")) }
+        print("after d")
+
+        print("e resume without a value")
+        try { var r = T.Get("e"); print("e got " + (r == undefined)) } catch (Ask e) { e.resume() }
+        print("after e")
+
+        print("f resume from another method")
+        try { var r = T.Get("f"); print("f got " + r.name) } catch (Ask e) { T.Helper(e) }
+        print("after f")
+
+        print("g the exception can be taken out and does not resume any more")
+        Ask saved = undefined
+        try { var r = T.Get("g") } catch (Ask e) { saved = take e }
+        print("saved: " + saved.Message)
+        try { saved.resume(1) } catch (ArgumentException x) { print("cannot resume: " + x.Message) }
+        print("after g")
+
+        print("h a throw statement: the value is not used")
+        try { throw new Ask("h"); print("h goes on") } catch (Ask e) { e.resume(new Res("for a statement")) }
+        print("after h")
+        print("end of Run")
+    }
+}
+T.Run()
+print("end")
+//# name: resume passes its value to the throw like a return: a value of the handler travels, an outer one stays; the handler is over at the resume

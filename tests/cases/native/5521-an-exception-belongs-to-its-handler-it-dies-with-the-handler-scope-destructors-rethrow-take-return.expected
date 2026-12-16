@@ -1,0 +1,56 @@
+1 the handler ends
+handler: boom one
+  ~Res thrower one
+  ~Res mid one
+  ~Boom one
+after 1
+2 rethrow: it dies with the last handler
+pass: boom two
+outer handler: boom two
+  ~Res thrower two
+  ~Res mid two
+  ~Boom two
+after 2
+3 a new exception from a handler
+got boom from inner
+  ~Boom inner
+  ~Boom from inner
+after 3
+4 no match: it goes on, nothing dies on the way
+  ~Res thrower four
+  ~Res mid four
+right handler: boom four
+  ~Boom four
+after 4
+5 return it
+  ~Res thrower five
+  ~Res mid five
+given: boom five
+6 take it into a variable of the outer block
+  ~Res thrower six
+  ~Res mid six
+kept: boom six
+7 take it into a field
+  ~Res thrower seven
+  ~Res mid seven
+held: boom seven
+8 assigned in a loop: the variable of the outer block keeps the last one
+last: boom loop 2
+9 an object of the handler dies with it
+in handler
+  ~Boom nine
+  ~Res handler object
+after 9
+10 finally and return
+inner finally
+  ~Boom ten
+outer finally
+result 8
+end of Run
+  ~Boom five
+  ~Boom six
+  ~Boom seven
+  ~Boom loop 0
+  ~Boom loop 1
+  ~Boom loop 2
+end

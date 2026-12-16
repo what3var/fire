@@ -1,0 +1,33 @@
+1 a lambda throws, the caller catches
+caught boom lambda 1
+  ~Res lambda local 1
+  ~Res apply 1
+  ~Boom lambda 1
+after 1
+2 a lambda catches its own exception and returns it
+got boom inside 2
+3 a lambda rethrows
+lambda handler again 3
+outer again 3
+  ~Boom again 3
+after 3
+4 an exception in a destructor, caught there
+  the destructor caught boom in a destructor
+  ~Boom in a destructor
+  the destructor goes on
+after 4
+5 a constructor throws
+caught boom constructor
+  ~Res part of fragile
+  ~Boom constructor
+after 5
+6 a handler in a handler
+inner handler inner six while outer six is handled
+  ~Boom inner six
+outer handler goes on with outer six
+  ~Boom outer six
+after 6
+end of Run
+  ~Boom inside 2
+main catches the exception of a thread: thread
+end

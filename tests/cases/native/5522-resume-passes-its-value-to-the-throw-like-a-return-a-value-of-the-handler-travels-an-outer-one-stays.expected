@@ -1,0 +1,47 @@
+a a value made in the handler
+  ~Ask a
+  Get goes on with made in the handler
+a got made in the handler
+  ~Res made in the handler
+after a
+b a value of a block inside the handler
+  ~Ask b
+  Get goes on with made in a block
+b got made in a block
+  ~Res made in a block
+after b
+c a value of an outer scope stays there
+  ~Ask c
+  Get goes on with outer
+c got outer
+after c: outer still alive
+d a value that a call in the handler made
+  ~Ask d
+  Get goes on with made by a call
+d got made by a call
+  ~Res made by a call
+after d
+e resume without a value
+  ~Ask e
+  Get goes on with nothing
+e got True
+after e
+f resume from another method
+  ~Ask f
+  Get goes on with made in the helper
+f got made in the helper
+  ~Res made in the helper
+after f
+g the exception can be taken out and does not resume any more
+saved: ask g
+cannot resume: resume() was called, but this exception is not being handled right now (either it was already resumed, or there is no active catch for it).
+after g
+h a throw statement: the value is not used
+  ~Ask h
+h goes on
+  ~Res for a statement
+after h
+end of Run
+  ~Res outer
+  ~Ask g
+end
