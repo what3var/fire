@@ -1,0 +1,10 @@
+List<int>: ok
+new int[20]: ok
+new string[4]: ok
+new Point[4]: ok
+new int[3][3]: ok
+Dictionary<string, int>: ok
+object with a list, a dictionary, an array: ok
+lambda with a capture: ok
+string pieces: ok
+cycle: ok

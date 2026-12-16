@@ -212,6 +212,7 @@ struct VmProgram {
     /* the strings of the constants (immortal Str, freed with the program) */
     Str** strs;
     uint32_t nstrs, capStrs;
+    FbMap constStrs;        /* the texts the VM makes a constant string of at run time (vmConstStrUtf8): text -> its Str, made once (not on every `new int[n]`) */
     /* the debugger (vm_debug.c): the first source of the program itself, the files and SHA-256 of the sources (NULL: the file has none) */
     int32_t firstUserSource;
     struct VmChunk** chunks;   /* every chunk of the program (the debugger: the lines with code) */

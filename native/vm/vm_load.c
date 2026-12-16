@@ -123,14 +123,20 @@ static Value vmConstStr(VmProgram* p, const fire_char16* d, uint32_t n) {
     p->strs[p->nstrs++] = s;
     return StrV(s);
 }
+/* A constant string of a text the VM names at run time ("(no unit)", the display of a unit or class): made once per text and program - it is called for every
+ * `new int[n]` and every typed field array, and each call used to add another immortal Str to the program (a leak of ~140 bytes per array until it ended). */
 static Value vmConstStrUtf8(VmProgram* p, const char* s) {
     fire_char16 small[256];
     uint32_t n = (uint32_t)strlen(s);
-    fire_char16* d = n + 2 < 256 ? small : (fire_char16*)fire_malloc((n + 2) * sizeof(fire_char16));
+    fire_char16* d;
     Value v;
+    Str* known = (Str*)fbMapGet(&p->constStrs, s);
+    if (known) return StrV(known);
+    d = n + 2 < 256 ? small : (fire_char16*)fire_malloc((n + 2) * sizeof(fire_char16));
     n = utf8ToUtf16(s, d, n + 2);
     v = vmConstStr(p, d, n);
     if (d != small) free(d);
+    fbMapPut(&p->constStrs, vmName(p, s), p->strs[p->nstrs - 1]);
     return v;
 }
 
@@ -518,6 +524,7 @@ static VmProgram* vmLoadWith(const uint8_t* in, size_t len, VmProgram* host, cha
         free(r.protos); free(r.chunks);
         for (i = 0; i < q->nstrs; i++) free(q->strs[i]);
         free(q->strs);
+        fbMapFree(&q->constStrs);
         fbMapFree(&q->classByName);
         fbArenaFree(&q->arena);
         free(q);
@@ -647,6 +654,7 @@ static void vmUnload(VmProgram* p) {
     free(p->chunks);
     for (i = 0; i < p->nstrs; i++) free(p->strs[i]);
     free(p->strs);
+    fbMapFree(&p->constStrs);
     fbMapFree(&p->classByName);
     fbArenaFree(&p->arena);
     free(p);
