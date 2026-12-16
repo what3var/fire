@@ -344,11 +344,18 @@ C#-Exception-Mechanismus für die Skript-Ebene nötig (nur für den
   separater Tracking-Stack nötig. Läuft NUR noch für Handler, an denen
   vorbeipropagiert wird (kein Match) - für einen TREFFER wird stattdessen
   eingefroren, siehe `resume` unten.
-- **Wichtige Falle**: das geworfene Exception-Objekt gehört noch dem
-  werfenden Scope - ohne Gegenmaßnahme würde es beim (evtl. verzögerten)
-  Unwinding selbst kaskadierend mit zerstört, bevor der `catch`-Block es lesen
-  kann. `ThrowException` übergibt es deshalb sofort per `TakeGlobal` dem
-  globalen Scope.
+- **Wichtige Falle** (Eigentum der Exception, Stand 16.12.2026, DECISIONS.md): das geworfene Exception-Objekt gehört beim `throw` noch dem werfenden Scope
+  (oder, bei `throw e` im Handler, dem Scope des Handlers) - ohne Gegenmaßnahme würde es beim (evtl. verzögerten) Unwinding selbst kaskadierend mit zerstört,
+  bevor der `catch`-Block es lesen kann. Der Wurf (`throwValueR`, `excTravel`) nimmt es deshalb aus seinem Besitzer: es gehört niemandem, solange es
+  unterwegs ist (wie ein Rückgabewert, `owner` leer) - früher übergab er es per `TakeGlobal` dem globalen Scope, wo es bis zum Programmende blieb (rund 210 Byte
+  nativ, 240 in der VM je Wurf). Den catch-Block betritt es mit `excCatch`: es gehört dem Scope des Handlers (der Scope der catch-Variablen, ein eigener je
+  `catch`; VM: `vmCatchFn` verknüpft es mit dem Scope des Pseudo-Frames, nativ: der Anfang der catch-Funktion, `excCatch(e, &B<n>)` - die Liste des
+  catch-Scopes gibt es immer). Es stirbt mit diesem Scope, **nach** den Scopes der Wurfstelle (VM: `vmLeaveDeferred`, nativ: `deferCatchRelease` des Generators, NATIVE_BACKEND.md "Ausnahmen"),
+  mit Destruktor, ObjExt und FireTrace. `throw e` im Handler nimmt es wieder aus dem Handler-Scope und reist zum nächsten Handler (der dann sein Besitzer
+  wird); `return e`, `x = take e` und die Zuweisung an eine Variable eines äußeren Blocks (`ClaimToScope` mit Hochziehen - im catch-Block der VM zählt die
+  Funktion, die den `try` besitzt: `vmCodeFrame`) geben es wie bei jedem Objekt weiter. Nicht gefangen: das Hauptprogramm endet mit der Meldung; ein
+  Callback ohne Wartenden (`fire_cbReport`) meldet und zerstört sie (`excDiscard`); die Ausnahme eines Threads oder Jobs bleibt im globalen Scope ihres
+  Threads, bis das Programm endet (`threadUnhandled`, `jobUnhandled`).
 
 ### `resume`
 
