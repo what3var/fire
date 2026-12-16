@@ -3209,6 +3209,7 @@ FIRE_FN char* objRaw(Obj* o) { return (char*)objFields(o) + (size_t)o->nfields *
 #endif
 #endif
 extern FIRE_RT_DATA fire_atomic32 g_heapStrs, g_heapStrUnits;
+FIRE_RT_FN const char* className(uint32_t cls);
 FIRE_FN void fire_heapReport(void) {
     const char* want = getenv("FIRE_STATS");
     uint32_t i, n;
@@ -3257,6 +3258,22 @@ FIRE_FN void fire_heapReport(void) {
         objs, objSlots, numbers, undefs, refs, rawBytes, withExt);
     fprintf(stderr, "  %lu arrays (%lu Value elements, %lu packed with about %lu bytes), %lu buffers (%lu bytes), %lu lambdas, %u strings (%u characters); a Value is %u bytes\n",
         arrs, arrValues, arrPacked, arrPackedBytes, bufs, bufBytes, lams, fire_atomic_load(&g_heapStrs), fire_atomic_load(&g_heapStrUnits), (unsigned)sizeof(Value));
+    if (want[0] == 'c' || (want[0] == '2' && !want[1])) {   /* (`FIRE_STATS=classes`: the classes with the most live objects - what piles up in a long run, e.g. a field assigned `new X()` again and again, D16) */
+        uint32_t top = 0, *count, k, shown;
+        for (i = 0; i < n; i++) { Owned* h = slotHdr(i); if (h && h->okind == O_Object && ((Obj*)h)->cls >= top) top = ((Obj*)h)->cls + 1; }
+        count = (uint32_t*)calloc(top ? top : 1, sizeof *count);
+        if (count) {
+            for (i = 0; i < n; i++) { Owned* h = slotHdr(i); if (h && h->okind == O_Object) count[((Obj*)h)->cls]++; }
+            for (shown = 0; shown < 25; shown++) {
+                uint32_t best = 0;
+                for (k = 1; k < top; k++) if (count[k] > count[best]) best = k;
+                if (count[best] == 0) break;
+                fprintf(stderr, "  %8u live objects of %s\n", (unsigned)count[best], className(best));
+                count[best] = 0;
+            }
+            free(count);
+        }
+    }
 #ifdef FIRE_HEAP_MALLINFO
     { struct mallinfo2 mi = mallinfo2(); fprintf(stderr, "  the C library's heap: %lu bytes in use, %lu bytes mapped\n", (unsigned long)mi.uordblks, (unsigned long)(mi.arena + mi.hblkhd)); }
 #endif
