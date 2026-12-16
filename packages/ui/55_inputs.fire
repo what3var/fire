@@ -457,7 +457,8 @@ namespace UI {
 
         public undefined Clear() {
             this.CloseDropDown()
-            this.items = new List()
+            // (the list of the box is emptied; one that belongs to someone else - ItemsSource - is let go: a new list in the field would keep the old own one until the box goes)
+            if (this.items is from this) { this.items.Clear() } else { this.items = new List() }
             this.Select(-1)
             this.Invalidate()
         }

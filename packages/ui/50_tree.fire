@@ -143,16 +143,22 @@ namespace UI {
             return node
         }
 
+        // Removes all nodes - they are destroyed (a node belongs to its tree, and a tree that is made anew at every change, spark's explorer, would keep every old one until
+        // it goes); the lists stay and are emptied (`= new List<..>()` would keep the old ones, too).
         public undefined Clear() {
             this.Selected = undefined
-            this.picked = new List<TreeNode>()
+            this.picked.Clear()
             this.anchor = undefined
             this.releaseNode = undefined
             this.DropNode = undefined
             this.restNode = undefined
             this.lastClickNode = undefined
-            this.Nodes = new List<TreeNode>()
-            this.VisibleNodes = new List<TreeNode>()
+            this.VisibleNodes.Clear()
+            for (var i = 0; i < this.Nodes.Count; i = i + 1) {
+                TreeNode node = this.Nodes[i]
+                delete node
+            }
+            this.Nodes.Clear()
             this.Invalidate()
         }
 
@@ -330,13 +336,13 @@ namespace UI {
             if (this.SelectionMode == UI.SelectionMode.Multiple) {
                 if (this.Selected != undefined && !this.Selected.Pick) {
                     foreach (o in this.picked) { o.Pick = false }
-                    this.picked = new List<TreeNode>()
+                    this.picked.Clear()
                     this.picked.Add(this.Selected)
                     this.Selected.Pick = true
                 }
             } else if (this.picked.Count > 0) {
                 foreach (o in this.picked) { o.Pick = false }
-                this.picked = new List<TreeNode>()
+                this.picked.Clear()
             }
         }
 
@@ -400,13 +406,15 @@ namespace UI {
             var currentChanged = current != this.Selected
             if (setChanged) {
                 foreach (o in this.picked) { o.Pick = false }
-                // (a list of its own: `set` belongs to the caller)
-                var own = new List<TreeNode>()
+                // (`picked` is filled again - `set` belongs to the caller and may be `picked` itself: it is copied first; a new list in the field would be one more kept
+                // until the tree goes, at every change of the selection)
+                var next = new List<TreeNode>()
                 foreach (n in set) {
                     n.Pick = true
-                    own.Add(n)
+                    next.Add(n)
                 }
-                this.picked = try take own
+                this.picked.Clear()
+                foreach (n in next) { this.picked.Add(n) }
             }
             this.Selected = current
             if (!setChanged && !currentChanged) { return }

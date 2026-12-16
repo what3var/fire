@@ -397,8 +397,13 @@ namespace UI.Docking {
         // Empties the tree (headings and entries).
         public undefined ClearTree() {
             this.CloseDropDown()
-            this.Rows = new List<UI.MenuItem>()
-            this.rowOf = new List<int>()
+            // (the rows belong to the box: they go, and the lists stay - the box is filled again at every change of the targets)
+            for (var i = 0; i < this.Rows.Count; i = i + 1) {
+                UI.MenuItem row = this.Rows[i]
+                delete row
+            }
+            this.Rows.Clear()
+            this.rowOf.Clear()
             this.Clear()
         }
 

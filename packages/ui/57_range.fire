@@ -238,7 +238,7 @@ namespace UI {
         }
 
         undefined Clear() {
-            this.items = new List()
+            if (this.items is from this) { this.items.Clear() } else { this.items = new List() }
             this.SelectedIndex = -1
             this.Invalidate()
         }

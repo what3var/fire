@@ -1,0 +1,35 @@
+#import "ui"
+#import "process"
+// Clear of a TreeView, a ComboBox and a Panel put a new empty list in the field and left the old one - with the nodes, the items, the children it owned - until the control
+// went (`=` never destroys the old value). A window that fills its tree again (spark: the explorer, the outline and the test tree at every change) lost all of them every time.
+// 100 rounds to warm up, then 1000 rounds of Clear and fill again, each with a repaint: the resident memory may not grow by more than 512 KB.
+class Frames {
+    public static int Rss() { return Process.MemoryOf(Process.CurrentId) }
+}
+var fb = new Framebuffer(600, 400)
+var ui = new UI.Root(fb, systemScale: false)
+var tree = new UI.TreeView(0, 0, 250, 200)
+var combo = new UI.ComboBox(260, 0, 150, 24)
+var panel = new UI.StackPanel(260, 40, 150, 150)
+ui.Add(tree); ui.Add(combo); ui.Add(panel)
+ui.Draw()
+var before = 0
+for (var f = 1; f <= 1100; f++) {
+    if (f == 101) { before = Frames.Rss() }
+    tree.Clear()
+    for (var i = 0; i < 8; i++) {
+        var node = new UI.TreeNode("node " + i, i)
+        node.Add(new UI.TreeNode("child " + i, i))
+        tree.AddNode(node)
+    }
+    combo.Clear()
+    for (var i = 0; i < 10; i++) { combo.Add("choice " + i) }
+    panel.Clear()
+    for (var i = 0; i < 6; i++) { panel.Add(new UI.Label("label " + i)) }
+    ui.Invalidate()
+    ui.Update()
+}
+var after = Frames.Rss()
+if (before < 0 || after - before < 512 * 1024) { print("ok: no growth with the rounds") }
+else { print("grew by " + ((after - before) / 1024) + " KB in 1000 rounds") }
+//# name: Memory does not grow with the frames: containers that are cleared and filled again (VM and native)

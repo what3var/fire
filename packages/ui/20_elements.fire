@@ -406,7 +406,7 @@ namespace UI {
                 if (state.Active) { state.Deactivate() }
                 delete state
             }
-            this.StyleStates = new List<TriggerState>()
+            this.StyleStates.Clear()   // (the list stays: `= new List<..>()` would keep the old one until the element goes)
         }
 
         // Builds the parts from the template.
@@ -1099,7 +1099,7 @@ namespace UI {
                 child.Parent = undefined
                 delete child
             }
-            this.Children = new List<Element>()
+            this.Children.Clear()   // (the list stays: `= new List<..>()` would keep the old one until the panel goes)
             this.Invalidate()
         }
 
