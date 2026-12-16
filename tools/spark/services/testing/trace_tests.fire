@@ -241,6 +241,92 @@ class TraceTests {
         TraceTests.Reset()
     }
 
+    [Test "trace: a modal dialog loop is no standstill - no watchdog line, its time is not the time of the cycle or of its section"]
+    undefined ModalLoop() {
+        TraceTests.Reset()
+        var file = TraceTests.Fresh()
+        Spark.Services.SparkTrace.Start(file, "")
+        Spark.Services.SparkTrace.Watch(300)
+        Spark.Services.SparkTrace.Cycle()
+        var t = Spark.Services.SparkTrace.Enter("dialog windows")
+        var modal = Spark.Services.SparkTrace.Modal("Welcome")
+        Sleep(900)
+        Spark.Services.SparkTrace.ModalEnd(modal)
+        Spark.Services.SparkTrace.Leave(t)
+        Spark.Services.SparkTrace.CycleEnd()
+        Spark.Services.SparkTrace.Unwatch()
+        var text = TraceTests.Text(file)
+        Testing.Assert.IsFalse(text.Contains("WATCHDOG"), text)
+        Testing.Assert.IsTrue(text.Contains("a modal dialog loop begins: Welcome"), text)
+        Testing.Assert.IsTrue(text.Contains("the modal dialog loop ended after "), text)
+        // (the next cycle: the time of the dialog is no gap, no slow cycle, and its section did not take it)
+        Testing.Assert.AreEqual(0, Spark.Services.SparkTrace.Cycle())
+        Testing.Assert.IsFalse(TraceTests.Text(file).Contains("slow cycle"), TraceTests.Text(file))
+        Testing.Assert.IsFalse(TraceTests.Text(file).Contains("the window did not cycle for "), TraceTests.Text(file))
+        Spark.Services.SparkTrace.Stop()
+        TraceTests.Reset()
+    }
+
+    [Test "trace: the watchdog does not count a beat that comes after its clock as a standstill (no number without a sign)"]
+    undefined WatchdogNoUnderflow() {
+        TraceTests.Reset()
+        var file = TraceTests.Fresh()
+        Spark.Services.SparkTrace.Start(file, "")
+        Spark.Services.SparkTrace.Watch(100)
+        // (cycles at the pace of the watchdog's own polls: a beat taken just after its clock must not be a gap of years)
+        for (var i = 0; i < 300; i = i + 1) {
+            Spark.Services.SparkTrace.Cycle()
+            Spark.Services.SparkTrace.CycleEnd()
+            Sleep(2)
+        }
+        Spark.Services.SparkTrace.Unwatch()
+        Sleep(150)
+        var text = TraceTests.Text(file)
+        Testing.Assert.IsFalse(text.Contains("WATCHDOG"), text)
+        Testing.Assert.IsFalse(text.Contains("18446744"), text)
+        Spark.Services.SparkTrace.Stop()
+        TraceTests.Reset()
+    }
+
+    [Test "trace: the report splits the time outside of the cycle into the stages of the interface, names the sources of repaints and says the state of the window"]
+    undefined StagesAndSources() {
+        TraceTests.Reset()
+        Spark.Services.SparkTrace.SlowMs = 5000
+        Spark.Services.SparkTrace.ReportMs = 60
+        var file = TraceTests.Fresh()
+        Spark.Services.SparkTrace.Start(file, "")
+        Spark.Services.SparkTrace.State = func () => { return "elements 12, memory 30 MB" }
+        Spark.Services.SparkTrace.Cycle()
+        Spark.Services.SparkTrace.CycleEnd()
+        // the totals of the interface: 20 ms of layout, 30 ms of drawing, and 10 ms of events since the first look
+        Spark.Services.SparkTrace.Stage("layout", 0)
+        Spark.Services.SparkTrace.Stage("drawing", 0)
+        Spark.Services.SparkTrace.Stage("layout", 20 * 10000)
+        Spark.Services.SparkTrace.Stage("drawing", 30 * 10000)
+        for (var i = 0; i < 5; i = i + 1) { Spark.Services.SparkTrace.Invalidated("UI.Docking.ToolStripTreeComboBox Rows") }
+        Spark.Services.SparkTrace.Invalidated("UI.TextArea 'output' Reveal")
+        Sleep(90)
+        Spark.Services.SparkTrace.Cycle()
+        var text = TraceTests.Text(file)
+        Testing.Assert.IsTrue(text.Contains("outside of the cycle: layout 20 ms; drawing 30 ms; rest (the window system, waiting for the frame, sleeping) "), text)
+        Testing.Assert.IsTrue(text.Contains("repaints asked for by source (6 in all): UI.Docking.ToolStripTreeComboBox Rows x5; UI.TextArea 'output' Reveal x1;"), text)
+        Testing.Assert.IsTrue(text.Contains("; state: elements 12, memory 30 MB"), text)
+        // (the next period starts from nothing: no sources, no stage time)
+        Sleep(90)
+        Spark.Services.SparkTrace.Cycle()
+        text = TraceTests.Text(file)
+        var second = text.Substring(text.LastIndexOf("main loop: "))
+        Testing.Assert.IsFalse(second.Contains("repaints asked for by source"), second)
+        Testing.Assert.IsTrue(second.Contains("layout 0 ms; drawing 0 ms;"), second)
+        Spark.Services.SparkTrace.Stop()
+        Testing.Assert.IsTrue(Spark.Services.SparkTrace.State == undefined)
+        // (off: nothing is kept)
+        Spark.Services.SparkTrace.Invalidated("nobody")
+        Spark.Services.SparkTrace.Stage("layout", 5)
+        TraceTests.Reset()
+        Spark.Services.SparkTrace.ReportMs = 5000
+    }
+
     [Test "trace: ESP-IDF and ESP8266_RTOS_SDK are found by one level of folders, however big the folders of the SDK are"]
     undefined BigFoldersAreNotWalked() {
         TraceTests.Reset()

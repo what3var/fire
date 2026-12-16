@@ -603,6 +603,43 @@ class FrameTests {
         Testing.Assert.AreEqual(UI.Theme.FromRgb(UI.SparkTheme.Shell()), UI.Theme.ColorOf(w.titleBar.Background, 0))
         w.SetSmallMode(false)
     }
+
+    // After the switch to the full mode the window comes to rest: what comes from the background once (the targets read by forge) repaints once, and then
+    // 20 cycles in a row ask for no repaint, paint no frame and leave the tree of the interface as it is (the Windows trace had a repaint waiting at the start
+    // of every cycle). A line into the Output panel is one repaint, not a loop.
+    [Test]
+    undefined TheFullModeComesToRest() {
+        var w = SparkShots.Make("rest")
+        w.Begin(new string[0])
+        var root = w.UIRoot
+        var asked = new List<string>()
+        root.OnInvalidate = func (any source, string what) on asked => { this.Add(SparkApp.Workbench.SourceName(source) + " " + what) }
+        w.SetSmallMode(false)
+        var elements = FrameTests.Rest(w, asked, "after the switch to the full mode")
+        w.Output("a line for the output panel")
+        FrameTests.Rest(w, asked, "after a line of output")
+        Testing.Assert.AreEqual(elements, root.ElementCount(), "the tree of the interface grew")
+    }
+
+    // Cycles of the window until 20 in a row were quiet (at most 300); the number of the elements then.
+    static defined int Rest(SparkApp.MainWindow w, List<string> asked, string when) {
+        var root = w.UIRoot
+        var quiet = 0
+        var at = 0
+        asked.Clear()
+        while (quiet < 20 && at < 300) {
+            var before = asked.Count
+            w.Cycle()
+            var painted = root.Update()
+            at = at + 1
+            if (asked.Count == before && !painted && !root.Dirty) { quiet = quiet + 1 } else { quiet = 0 }
+            if (quiet == 0) { Sleep(5) }
+        }
+        var names = new List<string>()
+        for (var i = 0; i < asked.Count && i < 12; i = i + 1) { names.Add(asked[i]) }
+        Testing.Assert.IsTrue(quiet >= 20, "the window does not come to rest " + when + " (" + asked.Count + " repaints asked for in " + at + " cycles): " + ", ".Join(names))
+        return root.ElementCount()
+    }
 }
 
 class LogStep : Spark.IUndoStep {

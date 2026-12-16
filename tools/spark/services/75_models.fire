@@ -106,9 +106,15 @@ namespace Spark.Services {
                     }
                     any arch = Environment.Get("PROCESSOR_ARCHITECTURE")
                     m.Simd = arch != undefined && (arch == "AMD64" || arch == "ARM64")
-                    var r = SparkTrace.Run("powershell", ["-NoProfile", "-NonInteractive", "-Command", "(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory"], undefined, 5000)
-                    any bytes = r.Output.Trim().TryToInt()
-                    if (bytes != undefined) { m.MemoryMB = bytes!int / 1048576 }
+                    // (the runtime knows the physical memory - GlobalMemoryStatusEx; PowerShell took 0.8 s of the start of spark, on the thread of the window)
+                    any total = Environment.TotalMemory
+                    if (total != undefined && total!int > 0) {
+                        m.MemoryMB = total!int / 1048576
+                    } else {
+                        var r = SparkTrace.Run("powershell", ["-NoProfile", "-NonInteractive", "-Command", "(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory"], undefined, 5000)
+                        any bytes = r.Output.Trim().TryToInt()
+                        if (bytes != undefined) { m.MemoryMB = bytes!int / 1048576 }
+                    }
                 }
             } catch (Exception e) { }
             return m

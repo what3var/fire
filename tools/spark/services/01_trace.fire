@@ -43,7 +43,7 @@ namespace Spark.Services {
         /// How often (ms) the trace says what the main loop did (cycles, the time in each section, the time outside the cycle, counters).
         public static defined int ReportMs = 5000
         // shared memory between the thread of the window and the watchdog (word elements: 0 the tick of the last cycle, 1 the id of the section the window is in
-        // (0: outside), 2 stop the watchdog, 3 the number of cycles)
+        // (0: outside), 2 stop the watchdog, 3 the number of cycles, 4 a modal loop of a dialog runs (1: the window does not cycle by design))
         static word beat[] = new word[8]
         static List<string> sectionNames = new List<string>()
         static List<int> sectionTotal = new List<int>()
@@ -59,6 +59,20 @@ namespace Spark.Services {
         static defined int outsideTicks = 0
         static defined int maxCycleTicks = 0
         static string cycleParts = ""
+        // the time (100 ns) the window spent in modal loops of dialogs (Modal/ModalEnd): in this cycle, and when the section that runs now was entered
+        static defined int modalTicks = 0
+        static defined int modalAtEnter = 0
+        // what the interface counted (Stage): the totals as they were at the last report, by the name of the stage
+        static List<string> stageNames = new List<string>()
+        static List<int> stageLast = new List<int>()
+        static List<int> stageNow = new List<int>()
+        // the repaints (Invalidated): by source, since the last report and in all
+        static List<string> sourceNames = new List<string>()
+        static List<int> sourceCount = new List<int>()
+        static defined int invalidations = 0
+        /// What the workbench says of its own state in the report of the main loop (the number of elements in the tree of the window, the lines of the panels):
+        /// the cost of a frame grows with them. undefined: nothing.
+        public static string lambda State
         static bool watching = false
         // the enumerations of folders (Scanned): per caller the number, the entries and the time since the last report, and in all
         static List<string> dirNames = new List<string>()
@@ -127,13 +141,16 @@ namespace Spark.Services {
         public static defined int Enter(string name) {
             if (!SparkTrace.On) { return 0 }
             SparkTrace.beat[1] = SparkTrace.SectionId(name)
+            SparkTrace.modalAtEnter = SparkTrace.modalTicks
             return SparkTrace.Tick()
         }
 
         /// The section that was entered ends: its time is counted (`began` 0: the trace was off).
         public static undefined Leave(defined int began) {
             if (began == 0 || !SparkTrace.On) { return }
-            var took = SparkTrace.Tick() - began
+            // (what a modal loop of a dialog took inside the section is not the time of the section: the window runs its dialog there)
+            var took = SparkTrace.Tick() - began - (SparkTrace.modalTicks - SparkTrace.modalAtEnter)
+            if (took < 0) { took = 0 }
             var id = SparkTrace.beat[1]!int
             SparkTrace.beat[1] = 0
             if (id <= 0 || id > SparkTrace.sectionNames.Count) { return }
@@ -192,6 +209,93 @@ namespace Spark.Services {
             SparkTrace.Mark("summary: " + SparkTrace.cycles + " cycles; folders enumerated:" + (scans == "" ? " none" : scans))
         }
 
+        /// The window runs the modal loop of a dialog (Workbench.RunDialogWindows: the dialog's window is shown modal and returns when it is closed): the window starts
+        /// no cycle of its own meanwhile, and that is no standstill - the watchdog stays quiet, the gap is no blocked window, the time is not the time of the cycle.
+        /// Returns the tick for ModalEnd (0: the trace is off).
+        public static defined int Modal(string what) {
+            SparkTrace.beat[4] = 1
+            if (!SparkTrace.On) { return 0 }
+            SparkTrace.Mark("a modal dialog loop begins: " + what + " (the window starts no cycle until it ends)")
+            return SparkTrace.Tick()
+        }
+
+        /// The modal loop of a dialog returned. The time of it is taken out of the cycle and of its section, and the gap since the last cycle is not counted as one.
+        public static undefined ModalEnd(defined int began) {
+            var now = Clock.Ticks()
+            SparkTrace.beat[0] = now
+            SparkTrace.beat[4] = 0
+            // (the gap of the cycle that holds the modal loop: the cycle began before it)
+            SparkTrace.cycleAt = now
+            if (began == 0 || !SparkTrace.On) { return }
+            var took = SparkTrace.Tick() - began
+            SparkTrace.modalTicks = SparkTrace.modalTicks + took
+            SparkTrace.Mark("the modal dialog loop ended after " + (took / 10000) + " ms")
+        }
+
+        /// The interface adds up how long its stages took (in units of 100 ns; `total`: the sum since it began): events, bindings and styles (poll), layout, painting. The report
+        /// of the main loop gives each one's share of the time outside of the cycle and says what is left (the window system, waiting for the next frame, sleeping).
+        public static undefined Stage(string name, defined int total) {
+            if (!SparkTrace.On) { return }
+            var at = SparkTrace.stageNames.IndexOf(name)
+            if (at < 0) {
+                SparkTrace.stageNames.Add(name)
+                SparkTrace.stageLast.Add(total)
+                SparkTrace.stageNow.Add(total)
+                return
+            }
+            SparkTrace.stageNow[at] = total
+        }
+
+        /// Something asked for a repaint (UI.Root.OnInvalidate): `source` names the element (its class and name) and what changed. The report lists the sources by number.
+        public static undefined Invalidated(string source) {
+            if (!SparkTrace.On) { return }
+            SparkTrace.invalidations = SparkTrace.invalidations + 1
+            var at = SparkTrace.sourceNames.IndexOf(source)
+            if (at < 0) {
+                if (SparkTrace.sourceNames.Count >= 200) { return }
+                SparkTrace.sourceNames.Add(source)
+                SparkTrace.sourceCount.Add(1)
+                return
+            }
+            SparkTrace.sourceCount[at] = SparkTrace.sourceCount[at] + 1
+        }
+
+        // the most frequent sources of repaints since the last report ("" none), the list is emptied
+        static string SourcesText() {
+            var text = ""
+            for (var n = 0; n < 6; n = n + 1) {
+                var best = -1
+                var most = 0
+                for (var i = 0; i < SparkTrace.sourceNames.Count; i = i + 1) {
+                    if (SparkTrace.sourceCount[i] > most) {
+                        most = SparkTrace.sourceCount[i]
+                        best = i
+                    }
+                }
+                if (best < 0) { break }
+                text = text + " " + SparkTrace.sourceNames[best] + " x" + most + ";"
+                SparkTrace.sourceCount[best] = 0
+            }
+            SparkTrace.sourceNames.Clear()
+            SparkTrace.sourceCount.Clear()
+            return text
+        }
+
+        // what the stages of the interface took since the last report as text ("" none) and what of the time outside of the cycle is left
+        static string StagesText(defined int outsideTicks) {
+            var text = ""
+            var rest = outsideTicks
+            for (var i = 0; i < SparkTrace.stageNames.Count; i = i + 1) {
+                var took = SparkTrace.stageNow[i] - SparkTrace.stageLast[i]
+                SparkTrace.stageLast[i] = SparkTrace.stageNow[i]
+                text = text + " " + SparkTrace.stageNames[i] + " " + (took / 10000) + " ms;"
+                rest = rest - took
+            }
+            if (text == "") { return "" }
+            if (rest < 0) { rest = 0 }
+            return text + " rest (the window system, waiting for the frame, sleeping) " + (rest / 10000) + " ms;"
+        }
+
         /// Counts an event of the main loop by name (a size set, a window resized, ...): the report lists what was counted since the last one.
         public static undefined Count(string name) {
             if (!SparkTrace.On) { return }
@@ -208,7 +312,9 @@ namespace Spark.Services {
         public static undefined CycleEnd() {
             if (!SparkTrace.On || SparkTrace.cycleBegan == 0) { return }
             var now = SparkTrace.Tick()
-            var took = now - SparkTrace.cycleBegan
+            var took = now - SparkTrace.cycleBegan - SparkTrace.modalTicks
+            if (took < 0) { took = 0 }
+            SparkTrace.modalTicks = 0
             SparkTrace.insideTicks = SparkTrace.insideTicks + took
             if (took > SparkTrace.maxCycleTicks) { SparkTrace.maxCycleTicks = took }
             SparkTrace.cycleEnded = now
@@ -221,6 +327,11 @@ namespace Spark.Services {
         // the report of the main loop: cycles, where their time went, what happens outside of them (events, layout, drawing), the counters
         static undefined Report(defined int ms) {
             var text = "main loop: " + SparkTrace.reportCycles + " cycles in " + ms + " ms; in the cycle " + (SparkTrace.insideTicks / 10000) + " ms (longest " + (SparkTrace.maxCycleTicks / 10000) + " ms), outside of it (events, layout, drawing) " + (SparkTrace.outsideTicks / 10000) + " ms"
+            // (the state first: it hands over the totals of the stages of the interface)
+            var stateText = ""
+            var hook = SparkTrace.State
+            var state = Handler.Live(hook)
+            if (state != undefined) { stateText = state() }
             var parts = ""
             for (var i = 0; i < SparkTrace.sectionNames.Count; i = i + 1) {
                 var total = SparkTrace.sectionTotal[i]
@@ -229,11 +340,17 @@ namespace Spark.Services {
                 SparkTrace.sectionMax[i] = 0
             }
             if (parts != "") { text = text + "; sections:" + parts }
+            var stages = SparkTrace.StagesText(SparkTrace.outsideTicks)
+            if (stages != "") { text = text + "; outside of the cycle:" + stages }
+            var sources = SparkTrace.SourcesText()
+            if (sources != "") { text = text + "; repaints asked for by source (" + SparkTrace.invalidations + " in all):" + sources }
+            SparkTrace.invalidations = 0
             var counted = ""
             for (var k = 0; k < SparkTrace.counterNames.Count; k = k + 1) { counted = counted + " " + SparkTrace.counterNames[k] + " x" + SparkTrace.counterTotal[k] + ";" }
             if (counted != "") { text = text + "; counted:" + counted }
             var scans = SparkTrace.ScansText(false)
             if (scans != "") { text = text + "; folders enumerated:" + scans }
+            if (stateText != "") { text = text + "; state: " + stateText }
             for (var d = 0; d < SparkTrace.dirNames.Count; d = d + 1) {
                 SparkTrace.dirCount[d] = 0
                 SparkTrace.dirEntries[d] = 0
@@ -262,9 +379,14 @@ namespace Spark.Services {
                 while (SparkTrace.beat[2] == 0) {
                     Sleep(afterMs < 3000 ? afterMs / 3 + 1 : 1000)
                     if (SparkTrace.beat[2] != 0) { break }
+                    // (the tick of the last cycle first, the clock after it: the window may start a cycle in between - then it is not later than now.
+                    // The beat is a word (without a sign): a difference of two times is made of ints, never of it)
+                    defined int last = SparkTrace.beat[0]!int
                     var now = Clock.Ticks()
-                    var last = SparkTrace.beat[0]
                     if (last == 0) { last = origin }
+                    if (last > now) { last = now }
+                    // (a modal loop of a dialog is no standstill: the window does not cycle while the dialog is open, by design)
+                    if (SparkTrace.beat[4] != 0) { continue }
                     // (a report for each afterMs of the same standstill)
                     if (now - last < afterMs || now - reported < afterMs) { continue }
                     reported = now
@@ -310,6 +432,16 @@ namespace Spark.Services {
             SparkTrace.cycleBegan = 0
             SparkTrace.cycleEnded = 0
             SparkTrace.cycleParts = ""
+            SparkTrace.modalTicks = 0
+            SparkTrace.modalAtEnter = 0
+            SparkTrace.beat[4] = 0
+            SparkTrace.stageNames.Clear()
+            SparkTrace.stageLast.Clear()
+            SparkTrace.stageNow.Clear()
+            SparkTrace.sourceNames.Clear()
+            SparkTrace.sourceCount.Clear()
+            SparkTrace.invalidations = 0
+            SparkTrace.State = undefined
             SparkTrace.dirNames.Clear()
             SparkTrace.dirCount.Clear()
             SparkTrace.dirEntries.Clear()

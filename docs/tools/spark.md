@@ -268,9 +268,13 @@ program that starts and ends again and again shows as a run of `program #n` line
 took in all and at the longest, how much time went on *outside* of the cycle (events, layout, drawing) and where the time of the cycle went (`section ... ms (longest ...)`); a cycle of 200 ms or
 more is a line of its own with its long sections; `counted:` lists events that are counted by name, such as `window resized to 800x600 x1500` - a window that is resized again and again shows
 there, and `a repaint was waiting at the start of the cycle x...` counts the cycles that start with something to repaint (a window that is repainted in every cycle without anybody touching it
-is a full core). A **watchdog thread** (only with the trace on) looks every second whether the window still starts cycles and writes `WATCHDOG: the window has started no cycle for 12 s - it is in section
-#5` when it does not - also when the window is stuck in a loop that never ends and cannot write a line itself (`section #5 = ...` names the sections; *no section* means events, layout or
-drawing). `folders enumerated:` counts what spark listed on the disk, by caller, with the number of calls, the entries seen and the time (an enumeration of 200 ms or more is a line of its own);
+is a full core). The time *outside* of the cycle is cut up: `outside of the cycle: events ...; poll (bindings, styles) ...; layout ...; drawing ...; rest (the window system, waiting for the frame,
+sleeping) ...`; `repaints asked for by source (n in all):` names the elements that asked for a repaint most often in the period (their class and name, and what changed - `Invalidate`, a field
+such as `Rows`, `Reveal`), and `state:` gives what grows with the time (the elements in the tree of the window, popups, frames painted, documents, rows of the panels, the memory of the
+program). A window that stays busy with nobody touching it names its cause there. A **watchdog thread** (only with the trace on) looks every second whether the window still starts cycles and writes
+`WATCHDOG: the window has started no cycle for 12 s - it is in section #5` when it does not - also when the window is stuck in a loop that never ends and cannot write a line itself (`section #5 = ...`
+names the sections; *no section* means events, layout or drawing). The modal loop of a dialog (the welcome dialog, a message box) is no standstill: the trace says `a modal dialog loop begins` and
+`... ended after n ms`, and neither the watchdog nor the gap nor the time of the cycle count what the dialog took. `folders enumerated:` counts what spark listed on the disk, by caller, with the number of calls, the entries seen and the time (an enumeration of 200 ms or more is a line of its own);
 the line `summary:` at the end gives the totals. A start that is slow because of what is on the disk (a large SDK in `Toolchains`, a project in a big folder) shows there - the lookups of
 ESP-IDF and ESP8266_RTOS_SDK list one level of folders per pattern (`esp/*/esp-idf`), never the folders of the SDK.
 
@@ -278,7 +282,8 @@ Without the trace spark keeps one warning: a window that did not run its cycle f
 
 The Full Mode switch and the target box never wait for forge: the box shows the targets of this version at once, and `Spark.Services.TargetsReader` asks forge in the background (a first
 call of forge installs the standard packages and waits for another forge that does - one installation at a time per store - which takes long on a new machine). `spark --play` knows the
-steps `full-mode`, `drivers` and `idle <seconds>` for a headless run (`FIRE_DISPLAY=headless FIRE_SPARK_TRACE=trace.log spark --play steps.txt`).
+steps `full-mode`, `drivers` and `idle <seconds>` for a headless run (`FIRE_DISPLAY=headless FIRE_SPARK_TRACE=trace.log spark --play steps.txt`); `idle` runs the
+real cycle of the window (events, the interface up to date, the cycle of the workbench, the frame), so the trace of `full-mode` followed by `idle 30` shows what keeps a window busy at rest.
 
 ## Tests
 

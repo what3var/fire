@@ -484,9 +484,15 @@ class Window {
         }
     }
 
+    // the style the display was given last (-1: none yet)
+    defined int appliedStyle = -1
+
     undefined ApplyStyle() {
         var bits = (this.frameless || this.customTitleBar ? 1 : 0) + (this.topMost ? 2 : 0) + (this.showInTaskbar ? 0 : 4) + (this.customTitleBar ? 8 : 0)
         bits = bits + (this.canMinimize ? 0 : 16) + (this.canMaximize ? 0 : 32) + (this.canClose ? 0 : 64)
+        // (the same style again changes nothing: the desktop would lay the frame out anew for nothing - a program that sets CustomTitleBar in every mode)
+        if (bits == this.appliedStyle) { return }
+        this.appliedStyle = bits
         __GRPHWinSetStyle(this.Id, bits)
     }
 

@@ -136,6 +136,18 @@ namespace UI {
         UI.ToolTipPopup tipPopup
         // Invalidate: if something has changed, Update arranges anew and repaints - only the area that has changed, as long as no element has moved elsewhere.
         public bool Dirty = true
+        // ---- the trace of a program (opt-in: spark with FIRE_SPARK_TRACE; nothing is measured or called while these are not set) ----
+        // A clock in units of 100 ns: with it the root adds up the time of its stages (TimeEvents, TimePoll, TimeLayout, TimePaint).
+        public int lambda Stamp
+        // Called for every change that asks for a repaint: the element that changed (undefined: the root itself, the theme) and what it was - the member whose value
+        // changed ("Text"), "Invalidate" (Element.Invalidate), "Root.Invalidate", "Theme". A program counts them to see who repaints the interface in every cycle.
+        public lambda<any, string> OnInvalidate
+        // The time (Stamp units) the cycles spent in distributing the events, in Poll (bindings, styles, lists), in arranging and in painting, and the frames painted
+        public defined int TimeEvents = 0
+        public defined int TimePoll = 0
+        public defined int TimeLayout = 0
+        public defined int TimePaint = 0
+        public defined int FramesPainted = 0
         // I18n.Version when the root was last laid out: a change of the culture lays it out again (the texts bound with I18n.Bind changed already)
         defined int textsVersion = 0
         bool fullRedraw = true
@@ -531,9 +543,9 @@ namespace UI {
             }
 
             // Every change of a field of an element (and of the theme) is reported by a probe (see SPEC 8.14): the elements call Touched as soon as they are arranged for the first time (Watch)
-            this.watcher = func (o, n, a, b) on this => { this.Touched(o) }
+            this.watcher = func (o, n, a, b) on this => { this.Touched(o, "Theme." + n) }
             Reflect.ProbeAll(this.Theme, "changed", this.watcher)
-            this.elementWatcher = func (o, n, a, b) => { UI.Root.TouchedElement(o) }
+            this.elementWatcher = func (o, n, a, b) => { UI.Root.TouchedElement(o, n) }
             if (scaleOfSystem != 1.0) { this.ApplyScaling(scaleOfSystem, window != undefined) }
             // the size the window is made with (that of its markup) is what the anchors of its panel's children count from, also when the window opens
             // bigger - maximized, with a size it had before (docs/ui/containers.md, "Absolute layout and anchors")
@@ -619,16 +631,51 @@ namespace UI {
         }
 
         // An element or the theme has changed.
-        undefined Touched(any o) {
+        undefined Touched(any o, string what = "") {
             if (this.Painting) { return }
             this.Dirty = true
-            if (o is of Element) { o.Invalidate() } else { this.fullRedraw = true }
+            if (o is of Element) {
+                this.Noted(o, what)
+                this.InvalidateRect(o.Ax, o.Ay, o.ActualWidth, o.ActualHeight)
+            } else {
+                this.Noted(undefined, what)
+                this.fullRedraw = true
+            }
+        }
+
+        // The trace wants to know who asks for a repaint (OnInvalidate).
+        public undefined Noted(any source, string what) {
+            var hook = Handler.Live(this.OnInvalidate)
+            if (hook != undefined) { hook(source, what) }
         }
 
         // A field of an element changed: the root it belongs to now hears of it.
-        static undefined TouchedElement(any o) {
+        static undefined TouchedElement(any o, string what = "") {
             any root = o.Host
-            if (root != undefined) { root.Touched(o) }
+            if (root != undefined) { root.Touched(o, what) }
+        }
+
+        /// <summary>The number of elements in the tree of the interface (the content and the floating elements, each with everything below it - what ContextChildren
+        /// lists): a trace that wants to know whether the tree grows from cycle to cycle.</summary>
+        public defined int ElementCount() {
+            var n = UI.Root.CountBelow(this.Content)
+            for (var i = 0; i < this.Popups.Count; i = i + 1) { n = n + UI.Root.CountBelow(this.Popups[i]) }
+            return n
+        }
+
+        static defined int CountBelow(Element e) {
+            var n = 1
+            var kids = e.ContextChildren()
+            if (kids == undefined) { return n }
+            for (var i = 0; i < kids.Count; i = i + 1) { n = n + UI.Root.CountBelow(kids[i]) }
+            return n
+        }
+
+        // The time now in Stamp units (0: no clock, nothing is measured).
+        defined int Mark() {
+            var clock = Handler.Live(this.Stamp)
+            if (clock == undefined) { return 0 }
+            return clock()
         }
 
         // Observes the fields of the element (once).
@@ -661,6 +708,7 @@ namespace UI {
 
         // Everything must be repainted (for example after changing a brush that elements use).
         public undefined Invalidate() {
+            this.Noted(undefined, "Root.Invalidate")
             this.Dirty = true
             this.fullRedraw = true
         }
@@ -694,8 +742,9 @@ namespace UI {
         }
 
         // Brings the interface up to date: polls, arranges anew and paints - but only if something has changed, and only the changed area, as long as no element
-        // has changed its position or size. Returns true if painting took place.
+        // has changed its position or size. Returns true if something was painted (a pass that only arranged returns false).
         public bool Update() {
+            var began = this.Mark()
             this.DropClosed()
             this.CheckSize()
             this.Poll()
@@ -711,6 +760,8 @@ namespace UI {
                     this.Invalidate()
                 }
             }
+            var polled = this.Mark()
+            if (began != 0) { this.TimePoll = this.TimePoll + (polled - began) }
             if (!this.Dirty && !this.fullRedraw) { return false }
             if (this.Content.AutoSize) { this.FitWindow() }
             this.Painting = true
@@ -719,12 +770,21 @@ namespace UI {
             this.Content.Arrange(this, 0, 0, this.Width, this.Height)
             this.LayoutPopups()
             if (this.LayoutMoved) { this.fullRedraw = true }
+            var laid = this.Mark()
+            if (began != 0) { this.TimeLayout = this.TimeLayout + (laid - polled) }
             this.Paint()
+            if (began != 0) {
+                this.TimePaint = this.TimePaint + (this.Mark() - laid)
+                this.FramesPainted = this.FramesPainted + 1
+            }
             this.Painting = false
+            // (a layout pass that left nothing to repaint - a size that did not change anything, a pending scroll - paints nothing: the window is told so and hands over
+            // no frame, UpdateAndSay)
+            var painted = this.fullRedraw || this.hasDirtyRect
             this.Dirty = false
             this.fullRedraw = false
             this.hasDirtyRect = false
-            return true
+            return painted
         }
 
         // The window is as big as its content (the same as Content.AutoSize; `<Window UIRoot.AutoSize="true">` in markup): its framebuffer - and the window with it - get the
@@ -1334,7 +1394,9 @@ namespace UI {
             this.Cycles = this.Cycles + 1
             this.ForgetDestroyed()
             if (this.Window != undefined) {
+                var began = this.Mark()
                 this.DispatchEvents()
+                if (began != 0) { this.TimeEvents = this.TimeEvents + (this.Mark() - began) }
                 if (this.Window.IsClosed) { this.Closed = true }
             }
             this.JoyRepeat()

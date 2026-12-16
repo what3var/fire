@@ -760,8 +760,10 @@ static void fire_dw32_outer(FireDw32Window* w, int width, int height, int* ow, i
     FireW32* lib = fire_dw32_lib();
     RECT r;
     DWORD style = fire_dw32_styleBits(w);
-    /* (an own title bar: the frame at the sides and below, no caption and no edge above - WM_NCCALCSIZE gives those to the client area) */
-    if (fire_dw32_custom(w)) style &= ~(DWORD)WS_CAPTION;
+    /* (an own title bar: the frame at the sides and below, no caption and no edge above - WM_NCCALCSIZE gives those to the client area. The style stays the
+     * one of the window, with WS_CAPTION: WM_NCCALCSIZE asks DefWindowProc for the sides and the bottom with it, and AdjustWindowRect must give back the
+     * same - without WS_CAPTION it leaves out the 1 pixel of the border (WS_BORDER) at each side, and every call - the first size, every SetStyle - made the
+     * client area 2 x 1 pixels smaller than it was) */
     SetRect(&r, 0, 0, width, height);
     if (lib->AdjustWindowRectExForDpi != NULL && lib->GetDpiForWindow != NULL && w->hwnd != NULL) lib->AdjustWindowRectExForDpi(&r, style, FALSE, 0, lib->GetDpiForWindow(w->hwnd));
     else AdjustWindowRectEx(&r, style, FALSE, 0);

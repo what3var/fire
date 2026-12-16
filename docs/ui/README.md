@@ -191,6 +191,10 @@ pointer state of the elements.
   `ui.Invalidate()`), or assign a new brush. A `DrawingCanvas` with `Continuous = true` paints in every cycle.
 - `ui.Draw()` paints everything. `ui.PartialPresent` (on) lets the window show only the changed area.
 - Own elements start `Draw` with `if (!this.NeedsDraw(root, ax, ay)) { return }` and report changes that are not fields with `Invalidate()`.
+- `Update()` returns true when it painted; a pass that only arranged (a size that changed nothing) returns false. A window that is repainted in every cycle with nobody
+  touching it has something that asks for it in every cycle: `ui.OnInvalidate = func (any source, string what) on app => { ... }` hears every request with the element
+  and what changed (`Invalidate`, the name of a field, `Root.Invalidate`) - a program's trace counts them by source (spark: `FIRE_SPARK_TRACE`, [spark.md](../tools/spark.md)).
+  `ui.ElementCount()` counts the tree of the interface, for a trace that asks whether it grows.
 
 ## Fonts
 

@@ -432,7 +432,10 @@ namespace UI {
         // IN an object it uses - a brush, a list, a geometry - you call this yourself).
         public undefined Invalidate() {
             var r = this.Host
-            if (r != undefined) { r.InvalidateRect(this.Ax, this.Ay, this.ActualWidth, this.ActualHeight) }
+            if (r != undefined) {
+                r.Noted(this, "Invalidate")
+                r.InvalidateRect(this.Ax, this.Ay, this.ActualWidth, this.ActualHeight)
+            }
         }
 
         // Before every arranging and painting (Root.Update): apply the style (the first time), build the template, reconcile bindings, check triggers, and poll the descendants.

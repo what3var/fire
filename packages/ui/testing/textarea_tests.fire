@@ -129,3 +129,70 @@ class TextAreaRepaintTests {
         Testing.Assert.AreEqual("abx\n", t.Text)
     }
 }
+
+// A text area that is not shown (an Output panel on a tab that is not in front, a hidden panel) and gets text: the caret is to be scrolled into view when it is
+// laid out next - until then it must cost nothing. (A pending scroll that kept asking for a new layout in every cycle made the whole window repaint, in spark,
+// for as long as the panel stayed hidden.)
+class TextAreaHiddenTests {
+    static UI.Root Root() {
+        var root = new UI.Root(new Framebuffer(320, 160), systemScale: false)
+        root.Theme.Font = ""
+        root.Transparency = false
+        root.Glass = false
+        root.Dark = false
+        return root
+    }
+
+    [Test]
+    undefined AppendToAHiddenAreaDoesNotKeepTheInterfaceBusy() {
+        var ui = TextAreaHiddenTests.Root()
+        var panel = new UI.Panel(0, 0, 320, 160)
+        var t = new UI.TextArea("", 0, 0, 320, 160)
+        panel.Add(t)
+        ui.Add(panel)
+        ui.Draw()
+        panel.Visible = false
+        ui.Update()
+        for (var i = 0; i < 20; i++) { t.AppendText("line " + i + "\n") }
+        var busy = 0
+        for (var k = 0; k < 10; k++) {
+            if (ui.Update()) { busy++ }
+        }
+        Testing.Assert.IsTrue(busy <= 2, "the hidden area made " + busy + " of 10 updates paint")
+        Testing.Assert.IsTrue(!ui.Dirty, "the interface is still waiting for a repaint")
+    }
+
+    [Test]
+    undefined TheAreaScrollsToItsCaretWhenItIsShownAgain() {
+        var ui = TextAreaHiddenTests.Root()
+        var panel = new UI.Panel(0, 0, 320, 160)
+        var t = new UI.TextArea("", 0, 0, 320, 160)
+        panel.Add(t)
+        ui.Add(panel)
+        ui.Draw()
+        panel.Visible = false
+        ui.Update()
+        for (var i = 0; i < 40; i++) { t.AppendText("line " + i + "\n") }
+        ui.Update()
+        ui.Update()
+        panel.Visible = true
+        ui.Update()
+        ui.Update()
+        Testing.Assert.IsTrue(t.Vbar.Offset > 0, "the area was not scrolled to its caret: " + t.Vbar.Offset)
+    }
+
+    // The text area that is shown: appending scrolls to the end and the interface rests afterwards.
+    [Test]
+    undefined AppendToAShownAreaScrollsAndRests() {
+        var ui = TextAreaHiddenTests.Root()
+        var t = new UI.TextArea("", 0, 0, 320, 160)
+        ui.Add(t)
+        ui.Draw()
+        for (var i = 0; i < 40; i++) { t.AppendText("line " + i + "\n") }
+        ui.Update()
+        ui.Update()
+        Testing.Assert.IsTrue(t.Vbar.Offset > 0, "the area was not scrolled to its caret")
+        Testing.Assert.IsTrue(!ui.Update(), "an update painted although nothing changed")
+        Testing.Assert.IsTrue(!ui.Dirty, "the interface is waiting for a repaint")
+    }
+}

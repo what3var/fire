@@ -606,7 +606,16 @@ namespace UI {
                 t.DrawnCaret = t.Caret
                 t.DrawnAnchor = t.Anchor
             }
-            if (t.Reveal) { root.Dirty = true }
+            // The caret is to be scrolled into view by the next layout: one is asked for. An area that is not laid out - hidden, on a tab that is not in front - keeps
+            // the request until it is (showing it changes a field, which lays it out), instead of asking in every cycle: that kept the whole interface busy for as long
+            // as a panel with a log stayed hidden.
+            if (t.Reveal) {
+                if (!t.RevealAsked) {
+                    t.RevealAsked = true
+                    root.Noted(this, "Reveal")
+                    root.Dirty = true
+                }
+            } else { t.RevealAsked = false }
         }
 
         // The caret or the other end of the selection moved: the rows that showed the selection and the caret, and the rows that show them now, are repainted.
@@ -795,6 +804,7 @@ namespace UI {
             this.hbar.Set(this.hbar.Offset)
             if (this.ts.Reveal) {
                 this.ts.Reveal = false
+                this.ts.RevealAsked = false
                 this.ScrollToCaret(root)
             }
         }
@@ -1333,6 +1343,8 @@ namespace UI {
         public defined int Widest = -1
         public defined int GoalX = -1
         public bool Reveal = false
+        // a layout was asked for the pending Reveal (TextArea.Poll) and has not scrolled yet
+        public bool RevealAsked = false
         public defined int PendingKind = 0
         public string Composition = ""
         public defined int CompositionCursor = 0

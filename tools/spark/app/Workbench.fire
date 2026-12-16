@@ -293,6 +293,38 @@ namespace SparkApp {
             this.menuMcp.IsChecked = this.Settings.Get("spark", "mcpServer", false) == true
             this.Mcp.Apply()
             this.Assistant = new AssistantService(this)
+            if (Spark.Services.SparkTrace.On) { this.TraceHooks() }
+        }
+
+        // The trace (FIRE_SPARK_TRACE) asks more of the interface: the time of its stages, who asks for a repaint, what the state of the window is (the report of the
+        // main loop, docs/tools/spark.md "Trace"). Only with the trace on; the tests call it themselves.
+        public undefined TraceHooks() {
+            var root = this.UIRoot
+            root.Stamp = func () => { return Spark.Services.SparkTrace.Tick() }
+            root.OnInvalidate = func (any source, string what) => { Spark.Services.SparkTrace.Invalidated(SparkApp.Workbench.SourceName(source) + " " + what) }
+            Spark.Services.SparkTrace.State = func () on this => { return this.TraceState() }
+        }
+
+        // The element that asked for a repaint as a name: its class and its name.
+        public static string SourceName(any source) {
+            if (source == undefined) { return "(root)" }
+            string kind = __refl_class_name(source)
+            string name = ""
+            try { name = source.Name } catch (Exception e) { }
+            return kind + (name == "" || name == undefined ? "" : " '" + name + "'")
+        }
+
+        // What grows with the time in the window and with it the cost of a frame: the elements of the tree, the lines of the panels; and what the program holds.
+        // The stages of the interface (events, layout, painting) go to the trace with it.
+        string TraceState() {
+            var root = this.UIRoot
+            Spark.Services.SparkTrace.Stage("events", root.TimeEvents)
+            Spark.Services.SparkTrace.Stage("poll (bindings, styles)", root.TimePoll)
+            Spark.Services.SparkTrace.Stage("layout", root.TimeLayout)
+            Spark.Services.SparkTrace.Stage("drawing", root.TimePaint)
+            var memory = Process.MemoryOf(Process.CurrentId)
+            return "elements " + root.ElementCount() + ", popups " + root.Popups.Count + ", frames painted " + root.FramesPainted + ", documents " + this.Open.Count + ", error rows "
+                + this.ErrorRows.Count + ", said " + this.Said.Count + ", memory " + (memory < 0 ? "?" : "" + (memory / 1048576) + " MB")
         }
 
         // The picture of spark's windows (64 x 64, the desktop scales it).

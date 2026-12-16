@@ -256,7 +256,12 @@ namespace SparkApp {
         public undefined Run() {
             this.Shown = true
             this.Running = true
-            try { this.Window.Show(true) } finally { this.Running = false }
+            // (the main window starts no cycle while this loop runs, as it should: the trace does not count that as a standstill)
+            var modal = Spark.Services.SparkTrace.Modal(this.Dialog.Caption.Text)
+            try { this.Window.Show(true) } finally {
+                this.Running = false
+                Spark.Services.SparkTrace.ModalEnd(modal)
+            }
             if (!this.Dialog.IsClosed) { this.Dialog.Press("cancel") }
         }
 

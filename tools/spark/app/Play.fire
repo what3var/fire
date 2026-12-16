@@ -106,13 +106,16 @@ namespace SparkApp {
                 this.Settle()
                 print("spark: full mode (" + (Spark.Services.Clock.Ticks() - began) + " ms)")
             } else if (verb == "idle") {
-                // (the window runs without anything to do: the cycles show what keeps coming in the background - the trace, FIRE_SPARK_TRACE)
+                // (the window runs without anything to do: the cycles show what keeps coming in the background - the trace, FIRE_SPARK_TRACE. Each step is a cycle of the window as its
+                // manager runs it - events, the interface up to date (it paints when something changed), the cycle of the workbench, the frame -, so what the trace counts is what a
+                // window on a desktop does)
                 var seconds = rest.ToInt()
                 var end = Spark.Services.Clock.Ticks() + seconds * 1000
                 while (Spark.Services.Clock.Ticks() < end) {
-                    w.Cycle()
-                    // (as the loop of a window does: it paints when something changed - the trace counts the frames, and the cycles that start with a repaint waiting)
-                    if (root.Update()) { Spark.Services.SparkTrace.Count("frame painted") }
+                    if (w.Window != undefined) { w.Window.Cycle() } else {
+                        w.Cycle()
+                        if (root.Update()) { Spark.Services.SparkTrace.Count("frame painted") }
+                    }
                     Sleep(5)
                 }
                 print("spark: idle " + seconds + " s")
