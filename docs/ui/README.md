@@ -179,6 +179,31 @@ destroys the old value, so every frame leaves one more list behind until the ele
 a frame). Fill the list that is there again (`items.Clear()`), `replace this.items = new List<Row>()`, or keep what is made once. A native program built with
 `--stats` and run with `FIRE_STATS=classes` names the classes that pile up ([forge](../tools/forge.md)).
 
+### Leaks found so far, and how to avoid them
+
+Every one of these was a field or an outer variable that got a new object with `=` in code that runs again and again:
+
+| Where | What leaked | Now |
+| --- | --- | --- |
+| `FlowPanel.Flow` (Measure and Arrange of every frame) | a new `Pieces` list with all its `FlowPiece` objects and their substrings, twice a frame | `Pieces.Clear()` |
+| `TreeView.Flatten` | a new list of rows per frame | the list is filled again |
+| `ItemsControl` row cache (`DropRows`) and `CollectionView.Refresh` | new lists at every change of the row count or of the source - one per appended line in a log | `Clear()` and refill |
+| `Element.ClearStyle`, `Panel.Clear`, `TreeView.Clear`, `ComboBox.Clear`, `Stepper.Clear`, `ToolStripTreeComboBox.ClearTree` | `Clear` replaced the list by an empty one and left the old one with what it owned (`TreeView.Clear` now also destroys the nodes it owns) | the list is cleared in place |
+| spark: tool strips of the tool windows and of the editor | `Page.Remove(strip)` only takes the strip out, it stays owned by the page - every rebuild of a toolbar left the old one with its buttons and lambdas | `Remove`, then `delete strip` |
+
+Rules that came out of this:
+
+- **A field that is rebuilt**: `list.Clear()` and fill again - never `this.list = new List<T>()` outside the constructor. If the old list may still be held elsewhere,
+  `replace this.list = new ...` (destroys the old one when the holder owns it). `Clear()` destroys what the list owns (items added with `new` or `take`); a default list
+  does not own objects that already belong to somebody else.
+- **`Remove` does not destroy**: after `panel.Remove(child)` the child is still the panel's. If it is not added elsewhere, `delete child`.
+- **Temporaries are fine**: `var pen = new Pen(...)` in `Draw` is destroyed at the end of the block. It used to cost an id of the pen table in the graphics bridge, which was
+  never given back (8 bytes a pen and brush; at a TreeView of 50 rows that were 5 pens a frame) - the slots of destroyed brushes and pens are reused now, and an id carries a
+  use counter, so an id kept longer than its object stays invalid and never reaches the next object in its slot ([graphics](../graphics/README.md)).
+- **Look for it** with `spark --play steps.txt` and the step `frames <n>` ([spark](../tools/spark.md)): it repaints the whole window n times and prints the bytes a frame (a
+  frame of an idle program should cost 0, the noise is a few dozen bytes); `tests/cases/native/5491` and `5492` and the leak cases next to them do the same for the
+  families (items, trees, strips, tabs, text, markdown, docking). In a single-file program `FIRE_STATS=classes` names the classes that pile up.
+
 The root does **not** own the framebuffer and the window it gets - keep them in variables of their own. `new UI.Root(fb, new Window(fb, "x"))`
 fails: the window made inside the call belongs to that statement and is destroyed right after it (a `DestroyedException` at the first cycle).
 
