@@ -9352,6 +9352,8 @@ FIRE_FN void fire_carryFromArgs(Value v, OwnList* al) {
 FIRE_FN void finishArgs(Value result, OwnList* al) {
     Owned* o = ownedOf(result);
     g_argIn = NULL;   /* (`try x.Take...`: a callee that was no fire function did not take it) */
+    /* (a `resume(value)` that passes this call on its way to the throw: the value goes to the throw like a returned one - what the call took in `al` goes along, SPEC 7.6) */
+    if (FIRE_UNLIKELY(g_unwind.active) && g_unwind.kind == UW_RESUME && al->head) transferTree(g_unwind.value, &al, 1);
     if (o && o->owner && (o->owner == al || (al->head && scopeListOf(o) == al))) ownUnlink(o);
     if (al->head) fire_carryFromArgs(result, al);
     if (al->head) destroyList(al);

@@ -47775,6 +47775,7 @@ static FgStep xCall(FgSC* x) {
     const char* owner;
     int64_t lamMask;
     FcList* argItems;
+    bool anyTake = false;
     Need(argc + 1);
     slot = d - argc - 1;
     owner = OwnerList();
@@ -47786,6 +47787,16 @@ static FgStep xCall(FgSC* x) {
             E("%s = copyValue(%s, %s, &%s);", s, s, bits == 2 ? "true" : "false", owner);
             Check();
         }
+        else if (bits == 8) {   /* (`f(take x)`: x belongs to the call - the lambda has it like a function has its argument, and what it leaves dies at the end of the call) */
+            f->needsArgList = true; anyTake = true;
+            ES(xTryTakeStmt(x, S(slot + 1 + i), fcFmt(g->c, "takeArg(%s, &%s, &AL);", S(slot + 1 + i), owner)));
+            Check();
+        }
+        else if (bits == 5) {
+            f->needsArgList = true; anyTake = true;
+            E("if (takeAlive(%s)) takeArg(%s, &%s, &AL);", S(slot + 1 + i), S(slot + 1 + i), owner);
+            Check();
+        }
     }
     argItems = fcListNew(g->c);
     if (argc == 0) fcListAdd(g->c, argItems, (void*)"Undef()");
@@ -47795,6 +47806,7 @@ static FgStep xCall(FgSC* x) {
         const char* s = S(slot);
         E("{ %s%s = callLamU(%s, %d, args, &%s); }", decl, s, s, argc, owner);
     }
+    if (anyTake) E("finishArgs(%s, &AL);", S(slot));
     Check();
     AdoptResult(slot, TypeUnknown);
     d = slot + 1; return Next();

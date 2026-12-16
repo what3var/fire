@@ -1,0 +1,62 @@
+1 B gives x to C without take
+  ~Res local of B, passed without take
+  ~Ask 1
+  the value was destroyed: Access to a destroyed object.
+2 B gives x to C with take
+  ~Ask 2
+  Get goes on with local of B, passed with take
+2 got local of B, passed with take
+  ~Res local of B, passed with take
+3 x is a local of C
+  ~Ask 3
+  Get goes on with local of C
+3 got local of C
+  ~Res local of C
+4 x is a field of an object of C
+  ~Holder
+  ~Ask 4
+  Get goes on with field of C's holder
+4 got field of C's holder
+  ~Res field of C's holder
+5 x is a field of an object of B, not taken
+  ~Holder
+  ~Res holder of B
+  ~Ask 5
+  the value was destroyed: Access to a destroyed object.
+6 x is a field of an object that B takes to C
+  ~Holder
+  ~Ask 6
+  Get goes on with holder of B taken
+6 got holder of B taken
+  ~Res holder of B taken
+7 x is a local of the handler block, passed to the helper without take
+  ~Ask 7
+  ~Res local of the handler
+  the value was destroyed: Access to a destroyed object.
+8 taken on through two calls
+  ~Ask 8
+  Get goes on with local of B, taken through two calls
+8 got local of B, taken through two calls
+  ~Res local of B, taken through two calls
+9 a method of an object and a lambda take it
+  ~Ask 9
+  Get goes on with local of the handler, taken by a method
+9 got local of the handler, taken by a method
+  ~Res local of the handler, taken by a method
+  ~Ask 9b
+  Get goes on with local of the handler, taken by a lambda
+9b got local of the handler, taken by a lambda
+  ~Res local of the handler, taken by a lambda
+10 an array, an element of a list, a string made in C
+  ~Ask 10
+  10 got 42
+  ~Ask 11
+  Get goes on with element of a list of C
+11 got element of a list of C
+  ~Res element of a list of C
+  ~Ask 12
+  12 got text of C
+end of Run
+memory
+a value taken to the resuming function: ok
+end
