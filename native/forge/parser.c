@@ -2601,7 +2601,7 @@ static FcExpr* ParseAwaitAll(FcParser* p, FcToken* awaitTok) {
             res = (FcExpr*)FC_NEW(C_, FcIndexExpr, .h = {EK_IndexExpr, at}, .target = mkIdent(p, at, "__res"), .index = mkIdent(p, at, "__i"));
             fails = (FcExpr*)FC_NEW(C_, FcIndexExpr, .h = {EK_IndexExpr, at}, .target = mkIdent(p, at, "__fails"), .index = mkIdent(p, at, "__i"));
             tryBlock = mkBlock(p, at, L1(p, mkExprStmt(p, at, mkAssign(p, at, res, call))));
-            catchBody = mkBlock(p, at, L1(p, mkExprStmt(p, at, mkAssign(p, at, fails, mkIdent(p, at, "__e")))));
+            catchBody = mkBlock(p, at, L1(p, mkExprStmt(p, at, mkAssign(p, at, fails, mkUnary(p, at, UOP_Take, mkIdent(p, at, "__e"))))));   /* (the exception belongs to its handler: `take` hands it to the array, which keeps it for `throw fails[i]`) */
             exceptionType = newTypeRef(p, "Exception", FC_NULL_INT, 0);
             cc = (FcCatchClause*)fcAlloc(p->ctx, sizeof *cc);
             cc->source = p->sourceIndex; cc->line = at; cc->typeRef = exceptionType; cc->varName = "__e"; cc->body = catchBody;
