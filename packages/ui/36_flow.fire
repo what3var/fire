@@ -87,7 +87,9 @@ namespace UI {
 
         // Breaks the children into lines `limit` pixels wide (-1: no limit); sets the pieces and the size of the content.
         undefined Flow(Root root, defined int limit) {
-            this.Pieces = new List<FlowPiece>()
+            // (the list stays and is filled again - it owns its pieces, Clear destroys them: Measure and Arrange of every painted frame come here, and a new list in the
+            // field would keep every old list with all its pieces until the panel goes)
+            this.Pieces.Clear()
             var x = 0
             var lineTop = 0
             var lineHeight = 0
