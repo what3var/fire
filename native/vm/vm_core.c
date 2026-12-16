@@ -956,6 +956,7 @@ static void vmCatchFn(void* ctx, uint32_t ci, Value e) {
     rec->exitIp = NULL;
     s = scNew(vm, rec->scope);
     scDefine(s, e);
+    excCatch(e, &s->own);   /* (the exception belongs to the scope of its handler: it dies when the handler is left - SPEC 2.1) */
     f = &vm->frames[vm->nframes++];
     f->chunk = owner->chunk;
     f->ip = owner->chunk->code + rec->t->addrs[ci];
@@ -987,6 +988,7 @@ static void vmUnhandledFn(void* ctx, uint32_t ci, Value e) {
     if (FIRE_UNLIKELY(g_dbgArmed) && vmDbgUnhandled(e)) return;   /* (the debugger: stopped at the throw site; `resume` - the throw gives undefined) */
     vmEmbedUnhandled(e);   /* (the exception as data for the host of libfirevm, vm_embed.c) */
     reportUnhandled(e);
+    if (e.kind == K_Class && leafAlive(e)) takeGlobal(asObj(e));   /* (reported: it goes with the global scope, which the end of the script destroys) */
     vm->failed = 1;
     if (!vm->quiet) { vm->quiet = 1; g_zombies.quiet++; }
     exitJump(&vm->bottom, 0);

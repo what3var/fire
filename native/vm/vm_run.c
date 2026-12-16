@@ -592,6 +592,12 @@ static bool vmFieldStore(Vm* vm, Value* x, const VmFieldInfo* fi, const char* na
     return true;
 }
 
+/* The frame of the function whose code runs in `fr`: a catch block runs on a pseudo frame of the function that owns its `try` (also one inside another catch block). */
+static VmFrame* vmCodeFrame(Vm* vm, VmFrame* fr) {
+    while (fr->kind == FR_CATCH) fr = &vm->frames[fr->rec->frame];
+    return fr;
+}
+
 /* `return r` that leaves a catch block (r has the count of its trip): the value leaves the catch's scopes, the owner of the try returns (exitReturn). */
 static void vmCatchReturn(Vm* vm, VmFrame* fr, Value r) {
     OwnList* lists[64];
@@ -964,7 +970,8 @@ static void vmRun(Vm* vm, int32_t base) {
         }
         case OP_ClaimToScope: {
             uint32_t depth = U16(ip), flags = ip[2];
-            VmScope* target = depth == 0xFFFF ? (fr->kind == FR_TOP ? vm->global : NULL) : scAncestor(fr->scope, depth);
+            VmFrame* cf = vmCodeFrame(vm, fr);   /* (a catch block is code of the function that owns its try: its scopes and the top level are that function's) */
+            VmScope* target = depth == 0xFFFF ? (cf->kind == FR_TOP ? vm->global : NULL) : scAncestor(fr->scope, depth);
             Value v = sp[-1];
             OwnList* to = target ? &target->own : g_globalOwn;
             ip += 3;
@@ -977,7 +984,7 @@ static void vmRun(Vm* vm, int32_t base) {
                     for (s = fr->scope; s && s != target; s = s->parent) {
                         hoistFrom(v, &s->own, to);
                         hoistFrom(v, &s->temp, to);
-                        if (s == fr->base) break;
+                        if (s == cf->base) break;
                     }
                 }
             }
@@ -988,8 +995,9 @@ static void vmRun(Vm* vm, int32_t base) {
              * program: the global scope) - never out of the call (VM.HoistValue) */
             Owned* o = ownedOf(sp[-1]);
             if (o && o->owner) {
-                VmScope* stop = vmStopOf(vm, fr);
-                VmScope* target = fr->kind == FR_TOP ? vm->global : fr->base;
+                VmFrame* cf = vmCodeFrame(vm, fr);
+                VmScope* stop = vmStopOf(vm, cf);
+                VmScope* target = cf->kind == FR_TOP ? vm->global : cf->base;
                 VmScope* s;
                 for (s = fr->scope; s && s != stop && s != target; s = s->parent)
                     if (o->owner == &s->own || o->owner == &s->temp) { ownUnlink(o); ownLink(&target->own, o); break; }
@@ -2121,10 +2129,23 @@ static void vmRun(Vm* vm, int32_t base) {
             SYNC();
             r = throwValue(x);
             CHECK();
-            PUSH(r);   /* (resumed: the value of the throw) */
+            adopt(r, &fr->scope->temp);   /* (resumed: the value of the throw comes from the handler like the result of a call - the statement's temporaries own it) */
+            PUSH(r);
             break;
         }
-        case OP_ResumeException: { Value v = POP(), e = POP(); SYNC(); resumeThrow(e, v); CHECK(); PUSH(Undef()); break; }
+        case OP_ResumeException: {
+            /* the value goes to the throw like a returned one: what belongs to the scopes of the catch block (or, called from a function, of that function)
+             * that are left now does not die with them (SPEC 2.1); what belongs to an outer scope stays there - like a native build (CppGenerator OP_ResumeException) */
+            Value v = POP(), e = POP();
+            OwnList* lists[64];
+            int n = 0;
+            VmScope* s;
+            VmScope* stop = vmStopOf(vm, fr);
+            SYNC();
+            for (s = fr->scope; s && s != stop && n < 62; s = s->parent) { lists[n++] = &s->temp; lists[n++] = &s->own; }
+            resumeThrowIn(e, v, lists, n);
+            CHECK(); PUSH(Undef()); break;
+        }
         case OP_ClearPendingResume: { Value e = POP(); clearPending(e); break; }
         case OP_EnterFinallyNormal: PUSH(Undef()); PUSH(Int(FIN_K_NORMAL)); break;
         case OP_PushJump: { uint32_t to = U16(ip); ip += 2; PUSH(Int((int64_t)to)); PUSH(Int(FIN_K_JUMP)); break; }
