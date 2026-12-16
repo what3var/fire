@@ -91,7 +91,9 @@ Errors are a `GraphicsException`; a picture that cannot be read is an `ImageExce
 transparent source pixels - alpha 0, or the colour key / transparent index of a palette picture), `Blend` (mix by alpha).
 
 **Brushes and pens:** `new SolidBrush(color)` (`Color` can be changed), `new Pen(color, width = 1, shape = PenShape.Round)` (`Color`, `Width` 1..512,
-`Shape`: `Round` or `Square`). A translucent pen blends the whole line once (overlaps are not blended twice).
+`Shape`: `Round` or `Square`). A translucent pen blends the whole line once (overlaps are not blended twice). A brush or a pen is destroyed with its owner (a local
+of a method goes at its end) and its slot in the table of the library is used again - drawing code may make one for every call; the `Id` of a destroyed brush or pen
+never becomes valid for another one (it carries a counter of how often its slot was used), so a number kept longer than its object only fails.
 
 **Alpha blending** (`renderer.AlphaBlending`, on by default) mixes translucent colours with what is below - in an RGBA framebuffer. In a palette
 framebuffer an alpha from 128 is opaque, below it nothing is drawn. `Clear` and `ClearTo` always set the pixels as they are.

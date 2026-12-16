@@ -221,6 +221,8 @@ static void fire_gfx_host_reset(void) {
     for (i = 1; i < t->bshCount; i++) { free(t->brushes[i]); t->brushes[i] = NULL; }
     for (i = 1; i < t->penCount; i++) { free(t->pens[i]); t->pens[i] = NULL; }
     t->rndCount = t->fbCount = t->bshCount = t->penCount = 1;
+    fire_gfxb_poolReset(&t->bshPool);
+    fire_gfxb_poolReset(&t->penPool);
     /* the fonts the program added (the built-in ones, 1 and 2, stay), and what it looked for on the system and did not find */
     for (i = 3; i < t->fonts.count; i++) fire_gfx_fontTableDestroy(&t->fonts, (int64_t)i);
     if (t->fonts.count > 3) t->fonts.count = 3;

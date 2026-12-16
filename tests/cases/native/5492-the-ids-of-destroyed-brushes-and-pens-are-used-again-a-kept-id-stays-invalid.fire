@@ -1,0 +1,52 @@
+// A brush or a pen is a number (its Id) in a table of the graphics library. The interface makes some for what it draws (a SolidBrush or a Pen in a Draw method, destroyed at the
+// end of the call), and the table gave every one a slot of its own that was never used again: 8 bytes in the table for each, a window painted all day grew by them, and the
+// ids went up and up. Now the slot of a destroyed brush or pen is given again; the id carries a counter of how often its slot was used, so an id that was kept longer than its
+// object stays invalid and never reaches the next one that got the slot.
+// 1. The ids stay low while brushes and pens are made and destroyed 20000 times (before: more than 20000).
+// 2. A kept id of a destroyed brush is not the id of the brush that took its place, and a second object with the old id (new Brush(id)) destroys nothing of the new one.
+// 3. The ids of live brushes are different, and what is drawn with a brush still uses its own colour.
+class Probe {
+    public static int Rgb(int rgb) { return rgb + 255 * 16777216 }
+    public static int Rounds = 0
+    public static undefined Make(int i) {
+        var b = new SolidBrush(i)
+        var p = new Pen(i, 1)
+        Probe.Rounds = Probe.Rounds + (b.Id > 0 && p.Id > 0 ? 1 : 0)
+    }
+}
+for (var i = 0; i < 20000; i++) { Probe.Make(i) }
+var b1 = new SolidBrush(Probe.Rgb(0x112233))
+var p1 = new Pen(Probe.Rgb(0x445566), 1)
+print("rounds " + Probe.Rounds)
+print("ids stay low: " + (b1.Id < 16 && p1.Id < 16))
+
+var old = new SolidBrush(Probe.Rgb(0xAA0000))
+int kept = old.Id
+delete old
+var next = new SolidBrush(Probe.Rgb(0x00BB00))
+print("a kept id is not the id of the next brush: " + (kept != next.Id))
+// (a second object that holds the old id destroys nothing of the brush in its slot)
+var echo = new Brush(kept)
+delete echo
+print("the next brush lives: " + (next.Color == Probe.Rgb(0x00BB00)))
+
+var live = new List<SolidBrush>(Owns.Values)
+var dead = new List<SolidBrush>(Owns.Values)
+for (var i = 0; i < 50; i++) {
+    var b = new SolidBrush(Probe.Rgb(i + 1000))
+    if (i % 2 == 0) { dead.Add(take b) } else { live.Add(take b) }
+}
+dead.Clear()
+for (var i = 0; i < 25; i++) {
+    var b = new SolidBrush(Probe.Rgb(i + 5000))
+    live.Add(take b)
+}
+var ids = new HashSet<int>()
+var ok = true
+for (var i = 0; i < live.Count; i++) {
+    SolidBrush s = live[i]
+    ids.Add(s.Id)
+    if (s.Color != Probe.Rgb(i < 25 ? 2 * i + 1 + 1000 : i - 25 + 5000)) { ok = false }
+}
+print("50 live brushes with 50 different ids and their own colours: " + (ids.Count == 50 && ok))
+//# name: The ids of destroyed brushes and pens are used again; an id kept longer than its object stays invalid (VM and native)

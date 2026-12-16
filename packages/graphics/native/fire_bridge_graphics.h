@@ -20,13 +20,26 @@
 #include "fire_gfx_fx.h"
 #include "fire_gfx_gpu.h"
 
-/* The framebuffers, renderers, brushes and pens by id (ids start at 1 and are not used again, like the VM's IdManager). */
+/* The ids of the brushes and the pens are used again once the object is destroyed (the interface makes a brush or a pen for a thing it draws, and a window that is
+ * painted all day would grow the table by 8 bytes for each): the table keeps the slots that are free in a stack, and an id is the slot (22 bits) with a generation (9
+ * bits, the number of times the slot was given away and taken back) above it - an id that was kept past the destruction of its object is the generation before the slot's,
+ * `fire_gfxb_slotOf` does not find it, and the object that got the slot is not touched by a second `Destroy`. The first id of a slot has generation 0, so the ids
+ * of a program that destroys nothing are 1, 2, 3, ... as before; a slot that has been used 511 times is never given again (an id is never valid for two objects). */
+#define FIRE_GFXB_SLOT_BITS 22
+#define FIRE_GFXB_SLOT_MASK 0x3FFFFFL
+#define FIRE_GFXB_GEN_MAX 511
+typedef struct FireGfxIdPool {
+    uint16_t* gen; fire_gfx_size genCap;      /* the generation of each slot of the table */
+    fire_gfx_size* freed; fire_gfx_size freedCount, freedCap;   /* the slots that can be given again (last in, first out) */
+} FireGfxIdPool;
+
+/* The framebuffers, renderers, brushes and pens by id (ids start at 1 and are not used again, like the VM's IdManager: those of the brushes and pens are, see above). */
 typedef struct FireGfxTables {
     fire_gfx_int ready;
     FireGfxFramebuffer** framebuffers; fire_gfx_size fbCount, fbCap;
     FireGfxRenderer** renderers; fire_gfx_size rndCount, rndCap;
-    FireGfxBrush** brushes; fire_gfx_size bshCount, bshCap;
-    FireGfxPen** pens; fire_gfx_size penCount, penCap;
+    FireGfxBrush** brushes; fire_gfx_size bshCount, bshCap; FireGfxIdPool bshPool;
+    FireGfxPen** pens; fire_gfx_size penCount, penCap; FireGfxIdPool penPool;
     FireGfxFontTable fonts;
 } FireGfxTables;
 static FireGfxTables g_fireGfxTables;
@@ -37,6 +50,60 @@ static int64_t fire_gfxb_push(void*** items, fire_gfx_size* count, fire_gfx_size
     (*items)[(*count)++] = item;
     return (int64_t)*count - 1;
 }
+/* Gives an item a slot of a table with a pool of free ones: its id, -1 without memory (or when the table is full). */
+static int64_t fire_gfxb_pushPooled(void*** items, fire_gfx_size* count, fire_gfx_size* cap, FireGfxIdPool* pool, void* item) {
+    fire_gfx_size slot;
+    if (pool->freedCount > 0) {
+        slot = pool->freed[--pool->freedCount];
+        (*items)[slot] = item;
+        return ((int64_t)pool->gen[slot] << FIRE_GFXB_SLOT_BITS) | (int64_t)slot;
+    }
+    if (*count >= (fire_gfx_size)FIRE_GFXB_SLOT_MASK) return -1;
+    if (!fire_gfx_grow((void**)items, cap, *count, sizeof(void*))) return -1;
+    if (pool->genCap < *cap) {
+        uint16_t* g = (uint16_t*)fire_gfx_realloc(pool->gen, pool->genCap * sizeof(uint16_t), *cap * sizeof(uint16_t));
+        if (g == NULL) return -1;
+        pool->gen = g;
+        pool->genCap = *cap;
+    }
+    slot = (*count)++;
+    pool->gen[slot] = 0;
+    (*items)[slot] = item;
+    return (int64_t)slot;
+}
+/* The slot of an id (> 0, a live item of the generation the id was given with), 0: none. */
+static fire_gfx_size fire_gfxb_slotOf(void** items, fire_gfx_size count, const FireGfxIdPool* pool, int64_t id) {
+    fire_gfx_size slot;
+    if (id <= 0) return 0;
+    slot = (fire_gfx_size)(id & FIRE_GFXB_SLOT_MASK);
+    if (slot == 0 || slot >= count || items == NULL || items[slot] == NULL) return 0;
+    if ((int64_t)pool->gen[slot] != (id >> FIRE_GFXB_SLOT_BITS)) return 0;
+    return slot;
+}
+/* Takes the item of an id out of its table (the caller frees it), the slot goes to the free ones; NULL: no such item (an id that is not valid any more is the
+ * same as one that never was). */
+static void* fire_gfxb_unpush(void** items, fire_gfx_size count, FireGfxIdPool* pool, int64_t id) {
+    fire_gfx_size slot = fire_gfxb_slotOf(items, count, pool, id);
+    void* item;
+    if (slot == 0) return NULL;
+    item = items[slot];
+    items[slot] = NULL;
+    if (pool->gen[slot] < FIRE_GFXB_GEN_MAX) {
+        if (pool->freedCount >= pool->freedCap) {
+            fire_gfx_size cap = pool->freedCap == 0 ? 64 : pool->freedCap * 2;
+            fire_gfx_size* f = (fire_gfx_size*)fire_gfx_realloc(pool->freed, pool->freedCap * sizeof(fire_gfx_size), cap * sizeof(fire_gfx_size));
+            if (f == NULL) return item;   /* (the slot stays unused: not worth failing for) */
+            pool->freed = f;
+            pool->freedCap = cap;
+        }
+        pool->gen[slot]++;
+        pool->freed[pool->freedCount++] = slot;
+    }
+    return item;
+}
+/* The pool of an emptied table (the program ended: the host frees the items and sets the count back to 1). */
+static void fire_gfxb_poolReset(FireGfxIdPool* pool) { pool->freedCount = 0; if (pool->gen != NULL) memset(pool->gen, 0, (size_t)pool->genCap * sizeof(uint16_t)); }
+
 static FireGfxTables* fire_gfxb_tables(void) {
     FireGfxTables* t = &g_fireGfxTables;
     if (!t->ready) {
@@ -90,14 +157,16 @@ static FireGfxRenderer* fire_gfxb_rendererOf(Value id) {
 static FireGfxBrush* fire_gfxb_brushOf(Value id) {
     int64_t i = (int32_t)id.i;
     FireGfxTables* t = fire_gfxb_tables();
-    if (i > 0 && (fire_gfx_size)i < t->bshCount && t->brushes[(fire_gfx_size)i]) return t->brushes[(fire_gfx_size)i];
+    fire_gfx_size slot = fire_gfxb_slotOf((void**)t->brushes, t->bshCount, &t->bshPool, i);
+    if (slot != 0) return t->brushes[slot];
     fire_gfxb_noResource(i);
     return NULL;
 }
 static FireGfxPen* fire_gfxb_penOf(Value id) {
     int64_t i = (int32_t)id.i;
     FireGfxTables* t = fire_gfxb_tables();
-    if (i > 0 && (fire_gfx_size)i < t->penCount && t->pens[(fire_gfx_size)i]) return t->pens[(fire_gfx_size)i];
+    fire_gfx_size slot = fire_gfxb_slotOf((void**)t->pens, t->penCount, &t->penPool, i);
+    if (slot != 0) return t->pens[slot];
     fire_gfxb_noResource(i);
     return NULL;
 }
@@ -935,14 +1004,15 @@ static Value fire_gfx_BshCreateSolid(Value color) {
     int64_t id;
     if (b == NULL) fire_gfxb_outOfMemory();
     b->color = fire_gfx_paintArgument(fire_gfxb_I(color));
-    id = fire_gfxb_push((void***)&t->brushes, &t->bshCount, &t->bshCap, b);
+    id = fire_gfxb_pushPooled((void***)&t->brushes, &t->bshCount, &t->bshCap, &t->bshPool, b);
     if (id < 0) fire_gfxb_outOfMemory();
     return Int(id);
 }
 static Value fire_gfx_BshDestroy(Value id) {
     int64_t i = (int32_t)id.i;
     FireGfxTables* t = fire_gfxb_tables();
-    if (i > 0 && (fire_gfx_size)i < t->bshCount && t->brushes[(fire_gfx_size)i]) { fire_gfx_free(t->brushes[(fire_gfx_size)i]); t->brushes[(fire_gfx_size)i] = NULL; return Bool(true); }
+    void* b = fire_gfxb_unpush((void**)t->brushes, t->bshCount, &t->bshPool, i);
+    if (b != NULL) { fire_gfx_free(b); return Bool(true); }
     return Bool(false);
 }
 static Value fire_gfx_BshGetColor(Value id) { return fire_gfxb_colorNumber(fire_gfxb_brushOf(id)->color); }
@@ -955,14 +1025,15 @@ static Value fire_gfx_PenCreate(Value color, Value width, Value shape) {
     int64_t id;
     if (p == NULL) fire_gfxb_outOfMemory();
     fire_gfx_penInit(p, fire_gfx_paintArgument(fire_gfxb_I(color)), fire_gfxb_I(width), fire_gfxb_I(shape));
-    id = fire_gfxb_push((void***)&t->pens, &t->penCount, &t->penCap, p);
+    id = fire_gfxb_pushPooled((void***)&t->pens, &t->penCount, &t->penCap, &t->penPool, p);
     if (id < 0) fire_gfxb_outOfMemory();
     return Int(id);
 }
 static Value fire_gfx_PenDestroy(Value id) {
     int64_t i = (int32_t)id.i;
     FireGfxTables* t = fire_gfxb_tables();
-    if (i > 0 && (fire_gfx_size)i < t->penCount && t->pens[(fire_gfx_size)i]) { fire_gfx_free(t->pens[(fire_gfx_size)i]); t->pens[(fire_gfx_size)i] = NULL; return Bool(true); }
+    void* p = fire_gfxb_unpush((void**)t->pens, t->penCount, &t->penPool, i);
+    if (p != NULL) { fire_gfx_free(p); return Bool(true); }
     return Bool(false);
 }
 static Value fire_gfx_PenGetColor(Value id) { return fire_gfxb_colorNumber(fire_gfxb_penOf(id)->color); }
