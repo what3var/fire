@@ -1,0 +1,58 @@
+#import "ui"
+#import "process"
+// What Add gives to a control belongs to the control, and a list does not own it: `Items.Clear()`, a new list and `Menu.Items.Clear()` left every item, row and node behind
+// until the control went (spark's recent files, the menus of the assistant, the children of a node of the debugger's tree, the rows of a log). Clear, Remove and SetItems of
+// the controls destroy what they own now. 100 rounds to warm up, then 1000 rounds of each, with a repaint: the resident memory may not grow by more than 512 KB.
+class Entry {
+    public string Name
+    public int Size
+    construct(string name, int size) { this.Name = name; this.Size = size }
+}
+class Frames {
+    public static int Rss() { return Process.MemoryOf(Process.CurrentId) }
+}
+var fb = new Framebuffer(600, 400)
+var ui = new UI.Root(fb, systemScale: false)
+var box = new UI.ListBox(0, 0, 200, 120)
+var view = new UI.ListView(210, 0, 200, 120)
+view.AddColumn("Name", "Name", 120)
+var combo = new UI.ComboBox(420, 0, 150, 24)
+var stepper = new UI.Stepper(420, 40, 150, 24)
+var tree = new UI.TreeView(0, 130, 200, 120)
+var menu = new UI.MenuItem("recent")
+var panel = new UI.StackPanel(210, 130, 150, 120)
+ui.Add(box); ui.Add(view); ui.Add(combo); ui.Add(stepper); ui.Add(tree); ui.Add(panel)
+var parent = new UI.TreeNode("loading")
+tree.AddNode(parent)
+var keep = new Entry("kept by the program", 0)
+ui.Draw()
+var before = 0
+for (var f = 1; f <= 1100; f++) {
+    if (f == 101) { before = Frames.Rss() }
+    box.Clear()
+    for (var i = 0; i < 20; i++) { box.Add(new Entry("entry " + i, i)) }
+    box.Items.Add(keep)   // (put into the list, not given to the box with Add: it stays the program's)
+    box.Remove(box.Items[3])
+    view.SetItems(new List())
+    for (var i = 0; i < 10; i++) { view.Add(new Entry("row " + i, i)) }
+    view.SortBy("Name")
+    combo.Clear()
+    for (var i = 0; i < 6; i++) { combo.Add(new Entry("choice " + i, i)) }
+    combo.Remove(combo.ItemsSource[0])
+    stepper.Clear()
+    for (var i = 0; i < 4; i++) { stepper.Add(new Entry("step " + i, i)) }
+    menu.Clear()
+    for (var i = 0; i < 8; i++) { menu.Add(new UI.MenuItem("file " + i, func () on keep => { keep.Size = keep.Size + 1 })) }
+    parent.Clear()
+    for (var i = 0; i < 6; i++) { parent.Add(new UI.TreeNode("child " + i, i)) }
+    panel.Clear()
+    for (var i = 0; i < 5; i++) { panel.Add(new UI.Label("label " + i)) }
+    ui.Invalidate()
+    ui.Update()
+}
+var after = Frames.Rss()
+if (keep.Name == "kept by the program" && box.Count == 20) { print("ok: what the program owns is still there") }
+else { print("WRONG: the entry of the program is gone") }
+if (before < 0 || after - before < 512 * 1024) { print("ok: no growth with the rounds") }
+else { print("grew by " + ((after - before) / 1024) + " KB in 1000 rounds") }
+//# name: Memory does not grow with the rounds: lists, trees and menus whose items belong to the control and are cleared (VM and native)

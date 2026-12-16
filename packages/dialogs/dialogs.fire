@@ -308,7 +308,8 @@ namespace Dialogs {
             defined int hover = UI.Theme.ColorOf(t.FaceHover, 0)
             defined int accent = UI.Theme.RgbOf(UI.Theme.ColorOf(t.Accent, 0))
             // (the selected row: the accent faintly over the layer - stronger while the list has the keyboard)
-            this.markBrush = new SolidBrush(Dialogs.Look.Alpha(UI.Theme.FromRgb(accent), this.Focused ? 0x40 : 0x2C))
+            // (`replace`: a new brush in the field with `=` would leave the one of the last frame behind - the list is painted again and again)
+            replace this.markBrush = new SolidBrush(Dialogs.Look.Alpha(UI.Theme.FromRgb(accent), this.Focused ? 0x40 : 0x2C))
             UI.Theme.Paint(t.Selection, Dialogs.Look.Alpha(UI.Theme.FromRgb(accent), this.Multi ? 0 : (this.Focused ? 0x40 : 0x2C)))
             UI.Theme.Paint(t.SelectionText, UI.Theme.ColorOf(t.Text, 0))
             UI.Theme.Paint(t.FaceHover, Dialogs.Look.Subtle(root, 1))
@@ -391,7 +392,7 @@ namespace Dialogs {
 
         // Forgets the marks (the folder or the rows changed); nobody is told.
         public undefined ClearMarks() {
-            this.Marks = new List<Dialogs.Entry>()
+            this.Marks.Clear()   // (the entries belong to the rows; the list stays)
             this.SelectAnchor = -1
         }
 
@@ -404,7 +405,7 @@ namespace Dialogs {
                 Dialogs.Entry e = this.Items[i]!Dialogs.Entry
                 if (!e.Folder) { found.Add(e) }
             }
-            this.Marks = take found
+            replace this.Marks = take found
             this.fileDialog.MarksChanged()
         }
 
@@ -426,7 +427,7 @@ namespace Dialogs {
                 if (e.Path == entry.Path) { was = true } else { found.Add(e) }
             }
             if (!was) { found.Add(entry) }
-            this.Marks = take found
+            replace this.Marks = take found
             this.fileDialog.MarksChanged()
         }
 
@@ -512,7 +513,7 @@ namespace Dialogs {
         }
 
         public undefined SetPath(string path) {
-            this.Paths = Dialogs.Crumbs.Of(path)
+            replace this.Paths = Dialogs.Crumbs.Of(path)
             this.Invalidate()
         }
 
@@ -542,8 +543,9 @@ namespace Dialogs {
                 used = used + wPart
                 start = start - 1
             }
-            this.partX = new List<int>()
-            this.partW = new List<int>()
+            // (the lists stay and are filled again: a new list in the field with `=` would keep every old one until the bar goes - it is painted again and again)
+            this.partX.Clear()
+            this.partW.Clear()
             var x = ax + 34
             this.moreX = -1
             if (start > 0) {
@@ -689,7 +691,7 @@ namespace Dialogs {
             if (start == "" && this.FileName != "" && IO.Path.GetDirectoryName(this.FileName) != "") { start = IO.Path.GetDirectoryName(this.FileName) }
             if (start == "" || !this.Navigate(start)) { this.Navigate(IO.Directory.GetCurrentDirectory()) }
             // (where the dialog started is no step back)
-            this.BackStack = new List<string>()
+            replace this.BackStack = new List<string>()
             this.UpdateButtons()
             if (this.FileName != "") { this.NameBox.SetText(IO.Path.GetFileName(this.FileName)) }
             this.Dialog.Root.SetFocus(this.NameBox)
@@ -895,8 +897,8 @@ namespace Dialogs {
         }
 
         public undefined ParseFilter() {
-            this.FilterNames = new List<string>()
-            this.FilterPatterns = new List()
+            replace this.FilterNames = new List<string>()
+            replace this.FilterPatterns = new List()
             
             if (this.Filter != "") {
                 var parts = this.Filter.Split("|")
@@ -1067,7 +1069,7 @@ namespace Dialogs {
             if (!this.ShowFolder(folder)) { return false }
             if (from != "" && !Dialogs.FileDialog.IsSameFolder(from, this.Current)) {
                 this.BackStack.Add(from)
-                this.ForwardStack = new List<string>()
+                this.ForwardStack.Clear()
             }
             this.UpdateButtons()
             return true
