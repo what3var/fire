@@ -872,7 +872,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         for (i = 0; i < scalarLocals->count; i++) { fcListAdd(g->c, scalarNames, scalarLocals->items[i]); fcListAdd(g->c, scalarTypes, (void*)ScalarVarCType(g, f, (const char*)scalarLocals->items[i])); }
         scalarKeys = fgSortedKeys(g->c, f->scalars, true);
         for (i = 0; i < scalarKeys->count; i++) { fcListAdd(g->c, scalarNames, scalarKeys->items[i]); fcListAdd(g->c, scalarTypes, fcDictGet(f->scalars, scalarKeys->items[i])); }
-        if (g->collectStats) f->stat = StatOf(g, f, localsToDeclare->count, scalarLocals->count);
+        if (g->collectStats) f->stat = FG_PERM(FgFuncStat*, StatOf(g, f, localsToDeclare->count, scalarLocals->count));   /* (read when the sources are put together, after the scratch of the chunk is gone: --stats crashed) */
         for (i = 0; i < scalarNames->count; i++) {
             const char* sn = (const char*)scalarNames->items[i];
             const char* stype = (const char*)scalarTypes->items[i];

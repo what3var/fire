@@ -63,7 +63,9 @@ static size_t g_fireHostShmCount = 0;
 static char g_fireHostShmError[512];
 
 #if FIRE_HOSTSHM_OK
-#if defined(_WIN32)
+#if defined(__TINYC__) && (defined(__x86_64__) || defined(__i386__))
+#define FIRE_HOSTSHM_FENCE() __asm__ __volatile__("mfence" : : : "memory")   /* (TinyCC has neither __sync_synchronize - `undefined symbol` at the link - nor MemoryBarrier) */
+#elif defined(_WIN32)
 #define FIRE_HOSTSHM_FENCE() MemoryBarrier()
 #else
 #define FIRE_HOSTSHM_FENCE() __sync_synchronize()

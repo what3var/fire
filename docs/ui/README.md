@@ -174,6 +174,11 @@ receiving them by a callback (a window callback would run on an isolated copy of
 the whole tree; when the root goes, everything in it goes. `panel.Remove(child)` takes a child out without destroying it - it still belongs to the
 panel until it is added elsewhere. Brushes, pens, styles and templates assigned to an element's properties belong to the element from then on.
 
+Code that runs in every frame (`MeasureCore`, `ArrangeCore`, `Draw`, a poll) must not give a field a new object with `=` (`this.items = new List<Row>()`): `=` never
+destroys the old value, so every frame leaves one more list behind until the element goes (a `TreeView` did this in `Flatten` - 1 KB a frame, in spark 12 KB
+a frame). Fill the list that is there again (`items.Clear()`), `replace this.items = new List<Row>()`, or keep what is made once. A native program built with
+`--stats` and run with `FIRE_STATS=classes` names the classes that pile up ([forge](../tools/forge.md)).
+
 The root does **not** own the framebuffer and the window it gets - keep them in variables of their own. `new UI.Root(fb, new Window(fb, "x"))`
 fails: the window made inside the call belongs to that statement and is destroyed right after it (a `DestroyedException` at the first cycle).
 

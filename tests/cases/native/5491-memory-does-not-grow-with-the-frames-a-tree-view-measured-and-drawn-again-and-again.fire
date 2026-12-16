@@ -1,0 +1,33 @@
+#import "ui"
+#import "process"
+// Every painted frame measures the interface again. A TreeView made a new List of its visible nodes in every measure (Flatten) and kept each old one until the
+// tree went - `=` never destroys the old value of a field - about 1 KB a frame, 12 KB a frame in a window with a few trees (spark in full mode: 30 MB to 200 MB in minutes).
+// 200 frames to warm up, then 2000 frames of a window with a tree and a list: the resident memory may not grow by more than 512 KB (with the old Flatten it was 1 MB, now 170 KB: the ids of the pens that DrawBox makes are not used again).
+class Frames {
+    public static int Rss() { return Process.MemoryOf(Process.CurrentId) }
+}
+var fb = new Framebuffer(400, 300)
+var ui = new UI.Root(fb, systemScale: false)
+var stack = new UI.StackPanel()
+stack.Spacing = 4
+var label = new UI.Label("frame 0")
+stack.Add(label)
+var tree = new UI.TreeView(0, 0, 200, 120)
+for (var i = 0; i < 5; i++) {
+    var node = new UI.TreeNode("node " + i, i)
+    node.Add(new UI.TreeNode("child " + i, i))
+    tree.AddNode(node)
+}
+stack.Add(tree)
+var list = new UI.ListBox(0, 0, 200, 80)
+for (var i = 0; i < 20; i++) { list.Add("item " + i) }
+stack.Add(list)
+ui.Add(take stack)
+ui.Draw()
+for (var f = 1; f <= 200; f++) { label.Text = "frame " + f; ui.Invalidate(); ui.Update() }
+var before = Frames.Rss()
+for (var f = 201; f <= 2200; f++) { label.Text = "frame " + f; ui.Invalidate(); ui.Update() }
+var after = Frames.Rss()
+if (before < 0 || after - before < 512 * 1024) { print("ok: no growth with the frames") }
+else { print("grew by " + ((after - before) / 1024) + " KB in 2000 frames") }
+//# name: Memory does not grow with the frames: a tree view that is measured and drawn again and again (VM and native)
