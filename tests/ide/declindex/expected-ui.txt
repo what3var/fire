@@ -1238,6 +1238,7 @@ class UI.TextAreaState  [38_textarea.fire]
   field public Widest : defined int
   field public GoalX : defined int
   field public Reveal : bool
+  field public RevealAsked : bool
   field public PendingKind : defined int
   field public Composition : string
   field public CompositionCursor : defined int
@@ -2538,6 +2539,13 @@ class UI.Root  [90_root.fire]
   field private tipRow : defined int
   field private tipPopup : UI.ToolTipPopup
   field public Dirty : bool
+  lambda public Stamp() -> int [no <>]
+  lambda public OnInvalidate(any, string)
+  field public TimeEvents : defined int
+  field public TimePoll : defined int
+  field public TimeLayout : defined int
+  field public TimePaint : defined int
+  field public FramesPainted : defined int
   field private textsVersion : defined int
   field private fullRedraw : bool
   field private hasDirtyRect : bool
@@ -2638,8 +2646,12 @@ class UI.Root  [90_root.fire]
   method public ToLogical(defined int v) : defined int
   method public FontFor(string name) : Font
   method public BoldFontFor(string name) : Font
-  method private Touched(any o) : undefined
-  method private static TouchedElement(any o) : undefined
+  method private Touched(any o, string what = "") : undefined
+  method public Noted(any source, string what) : undefined
+  method private static TouchedElement(any o, string what = "") : undefined
+  method public ElementCount() : defined int
+  method private static CountBelow(UI.Element e) : defined int
+  method private Mark() : defined int
   method public Watch(UI.Element element) : undefined
   method public InvalidateRect(defined int x, defined int y, defined int w, defined int h) : undefined
   method public Invalidate() : undefined
