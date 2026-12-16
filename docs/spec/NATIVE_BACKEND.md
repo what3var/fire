@@ -810,6 +810,50 @@ Für gcc zählt die Menge der Anweisungen, nicht die der Zeichen: Schritt 1 alle
 verbliebenen Funktionen haben Schleifen (`Circuits.Symbols.Create` 260 KB, `UI.CircuitView.DrawElement` 112 KB, `SparkApp.Player.Step` 82 KB) und
 bleiben ganz, damit ihre Variablen in Registern bleiben.
 
+### Ohne Optimierung: gcc/clang `-O0` und TinyCC (15.12.2026)
+
+Ein C-Compiler ohne Optimierer (Debug-Builds, `--quick`, TinyCC) ruft jede kleine `static inline`-Funktion der Runtime wirklich auf und reicht das
+16-Byte-`Value` über den Speicher (Store-Forwarding-Stalls). Callgrind auf dem erzeugten C: `fire_IntU`, `fire_Int1`, `leafAlive`, `leafOf`, `objAt`,
+`objFields`, `isRef`, `scopeList`, `UndefU` und `fire_spNow` waren die häufigsten Aufrufe. `always_inline` brachte nur 10-36 %; Makros mehr.
+
+1. **Makros statt Funktionen (`FIRE_UNOPT_MACROS`, fire_rt.h).** Gilt für TinyCC (`__TINYC__`) und gcc/clang mit `__NO_INLINE__` (das setzt der
+   Compiler bei `-O0`); nicht für C++ und nicht für MSVC. Dieselben Ausdrücke, direkt hinter der jeweiligen Funktion: `fire_IntU`/`fire_Int1`/
+   `fire_FloatU`/`fire_Float1`/`Bool`/`Undef`/`UndefU`, `isRef`, `arrOf`, `objFields`, `objAt`, `objAtP`, `scopeList`, `leafOf` (nicht mit
+   `FIRE_THREADS && FIRE_NO_GIL`), der Stack-Zeiger des Eingangswächters (`FIRE_SP()`, x86-64) und am Dateiende die Makros, die ihr Argument
+   zweimal auswerten (`leafAlive`, `leafAliveP`, `leave`). Mit Optimierer (`-O1` und höher) sind die Makros nicht da: das C und das Ergebnis von
+   `-O2` sind unverändert. `-DFIRE_NO_UNOPT_MACROS` schaltet sie aus (zum Eingrenzen).
+2. **Globale des Hauptprogramms bleiben C-Zahlen.** `LoadGlobal`/`StoreGlobal`/`StoreGlobalPop` waren nicht "skalar-bewusst" und machten aus jeder
+   Zahl auf dem Operandenstack erst ein `Value`; sie berühren nur ihren Slot, also bleiben die Schatten der anderen Slots stehen
+   (`ScalarAware` in `cppgenerator3.c`; das veraltete Schatten-Bit des geschriebenen Slots wird gelöscht). Betrifft Skripte und alles auf der obersten
+   Ebene (so sind `tests/bench` geschrieben).
+
+Kernzeit der Benchmarks aus `tests/bench/compare` (Problemgrößen /5, ms, Median von 3, beide Spalten mit dem Stand vor und nach den zwei Änderungen; `loopf`... `methodf` sind dieselben Programme in einer Funktion; Rechner mit ~15 % Rauschen; TinyCC 0.9.27 ignoriert `-O2`):
+
+| Benchmark | gcc -O0 vorher | nachher | TinyCC vorher | nachher |
+|---|---:|---:|---:|---:|
+| fib | 109 | 92 | 89 | 89 |
+| loop | 650 | 129 | 1209 | 128 |
+| float | 184 | 81 | 375 | 81 |
+| array | 1951 | 503 | 3602 | 1720 |
+| list | 1735 | 798 | 3153 | 1858 |
+| alloc | 754 | 441 | 1259 | 830 |
+| method | 619 | 264 | 1303 | 562 |
+| lambda | 1244 | 716 | 2376 | 1560 |
+| string | 908 | 550 | 1559 | 1158 |
+| loopf | 102 | 106 | 104 | 106 |
+| arrayf | 1496 | 502 | 2585 | 1704 |
+| floatf | 81 | 82 | 81 | 82 |
+| methodf | 489 | 263 | 922 | 545 |
+
+Zum Vergleich gcc `-O2` (unverändert): fib 35, loop 30, float 35, array 114, list 264, alloc 118, method 32, lambda 368, string 139. Der Rest der `-O0`-Kosten verteilt sich auf das Innere der Runtime (Allokation und Zerstören, Strings, Listen,
+Lambdas); Schleifen in Funktionen mit lokalen Zahlen (`loopf`, `floatf`) liegen schon nahe an -O0-C von Hand.
+
+Bewusst nicht gemacht (Semantik oder Wirkung): das wiederholte `leafAlive` je Feldzugriff bleibt (ein Destruktor kann `self` zerstören); der
+Array-Schreibpfad nutzt den Cache `P2_ok/P2_len/P2_d` des Lesepfads nicht (im Handversuch -12 % bis -23 %, bräuchte aber ein erneutes Laden nach dem
+langsamen Pfad `aset_g`); Falten konstanter Divisoren (`% 7`; ~10 % auf Schleifen, bräuchte Konstantenverfolgung je Slot); `arrPackedAt` je
+Elementtyp spezialisieren; `TF.fn`/`TF.line` je Label nur einmal schreiben (13 -> 5 Stores, in der Messung ohne Wirkung); MSVC (`__forceinline`,
+`/Ob1` im Debug-Build) - dort ist nichts messbar gewesen, die Entscheidung liegt beim Besitzer.
+
 ## Stand
 
 Übersetzt wird eine Teilmenge der ISA:
