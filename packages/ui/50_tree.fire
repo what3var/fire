@@ -201,7 +201,9 @@ namespace UI {
 
         // Rebuilds the list of visible nodes.
         public undefined Flatten() {
-            this.VisibleNodes = new List<TreeNode>()
+            // (the list stays and is filled again: the measure of every painted frame comes here, and `this.VisibleNodes = new List<TreeNode>()` kept each old list
+            // until the tree went - `=` never destroys the old value of a field)
+            this.VisibleNodes.Clear()
             for (var i = 0; i < this.Nodes.Count; i = i + 1) { this.Collect_(this.VisibleNodes, this.Nodes[i]) }
         }
 
