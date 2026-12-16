@@ -180,6 +180,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
         }
         case OP_LoadGlobal: {
             const char* gv = GlobalVar(g, ins->a[0], locals);
+            if (d < 64) st->scalar &= ~(1ULL << d);   /* (the slot is written whole: a number an earlier use left in its shadow is not wanted - no Value made of it first) */
             /* (what a call can not change under the caller: a global that no function but the main program writes is not overwritten while the main program waits for a
              * call, and not while another function waits for one either - unless a thread runs besides the main program: then only the main program's own reads count) */
             if (gv[0] != 'B' && !DebugBuild && !fgISetHas(g->c, g->writtenGlobals, ins->a[0]) && (f->kind == FK_Main || !g->usesThreads)) g->noBorrow = true;

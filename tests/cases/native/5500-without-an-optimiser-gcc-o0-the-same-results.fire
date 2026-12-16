@@ -1,0 +1,68 @@
+// A build without an optimiser (gcc -O0 through --quick): the small runtime functions are macros there (fire_rt.h, "FIRE_UNOPT_MACROS") - numbers, handles,
+// fields, arrays, scopes and the errors of a dead object and an index out of range give what they give in the VM.
+class Counter {
+    int count
+    int step
+    float scale
+    public construct(int step) { this.count = 0; this.step = step; this.scale = 0.5 }
+    public undefined Inc() { this.count = this.count + this.step }
+    public int Get() { return this.count }
+    public float Scaled() { return this.count * this.scale }
+}
+class Run {
+    public static int Sum(int n) {
+        var a = new int[n]
+        var total = 0
+        for (var i = 0; i < n; i = i + 1) { a[i] = i * 3 - 7 }
+        for (var i = 0; i < n; i = i + 1) { total = total + a[i] }
+        return total
+    }
+    public static float Mix(int n) {
+        var x = 0.0
+        for (var i = 1; i < n; i = i + 1) { x = x + i * 0.25 - x / 3.0 }
+        return x
+    }
+}
+// the top level: its variables are globals of the program (a loop over them stays in C numbers)
+var n = 1000
+var sum = 0
+var mod = 0
+for (var i = 0; i < n; i = i + 1) {
+    sum = sum + i * i
+    mod = mod + i % 7
+}
+print(sum)
+print(mod)
+var c = new Counter(3)
+for (var i = 0; i < 10; i = i + 1) { c.Inc() }
+print(c.Get())
+print(c.Scaled())
+print(Run.Sum(100))
+print(Run.Mix(50))
+var u = 5
+var half = u / 2
+print(half)
+print(9223372036854775807 + 1)
+print(-7 % 3)
+print(7 / -2)
+var text = "x" + c.Get() + "|" + Run.Sum(10)
+print(text)
+var b = c.Get() > 20 && sum != 0
+print(b)
+try {
+    var arr = new int[3]
+    arr[3] = 1
+}
+catch (e) {
+    print("index: " + e.Message)
+}
+delete c
+try {
+    print(c.Get())
+}
+catch (DestroyedException e) {
+    print("dead: " + e.Message)
+}
+//# build: --toolchain gcc --quick
+//# needs: gcc
+//# name: A build without an optimiser (gcc -O0, --quick): the runtime functions of one expression are macros (fire_rt.h) - numbers, fields, arrays, scopes, the errors of an index and of a dead object as in the VM

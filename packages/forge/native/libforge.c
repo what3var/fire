@@ -38462,7 +38462,9 @@ static bool ScalarAware(int op) {
         case OP_JumpIfNotGtEq: case OP_JumpIfNotEq: case OP_JumpIfNotNotEq: case OP_Pop: case OP_ReleaseTemps: case OP_EnterScope: case OP_ExitScope: case OP_ClaimToScope:
         case OP_ArithLocalConstPop: case OP_BitAnd: case OP_BitOr: case OP_BitXor: case OP_ShiftLeft: case OP_ShiftRight: case OP_ShiftRightLogical: case OP_ConvertWidth:
         case OP_ArrayGet: case OP_Div: case OP_Neg: case OP_LogicalNot: case OP_CheckUnit: case OP_Dup: case OP_StepAdd: case OP_StepSub: case OP_Trust: case OP_Power:
-        case OP_PowerFloat: case OP_CoerceType: case OP_BitNot: case OP_ClaimToArray: case OP_ArraySet: case OP_CopyArgs: case OP_LoadThis: return true;
+        case OP_PowerFloat: case OP_CoerceType: case OP_BitNot: case OP_ClaimToArray: case OP_ArraySet: case OP_CopyArgs: case OP_LoadThis:
+        /* (they touch only their own slot: the numbers in the shadows of the others stay C numbers - a loop in the main program, over its globals) */
+        case OP_LoadGlobal: case OP_StoreGlobal: case OP_StoreGlobalPop: return true;
         default: return false;
     }
 }
@@ -45031,6 +45033,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
         }
         case OP_LoadGlobal: {
             const char* gv = GlobalVar(g, ins->a[0], locals);
+            if (d < 64) st->scalar &= ~(1ULL << d);   /* (the slot is written whole: a number an earlier use left in its shadow is not wanted - no Value made of it first) */
             /* (what a call can not change under the caller: a global that no function but the main program writes is not overwritten while the main program waits for a
              * call, and not while another function waits for one either - unless a thread runs besides the main program: then only the main program's own reads count) */
             if (gv[0] != 'B' && !DebugBuild && !fgISetHas(g->c, g->writtenGlobals, ins->a[0]) && (f->kind == FK_Main || !g->usesThreads)) g->noBorrow = true;

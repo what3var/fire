@@ -1779,7 +1779,9 @@ static bool ScalarAware(int op) {
         case OP_JumpIfNotGtEq: case OP_JumpIfNotEq: case OP_JumpIfNotNotEq: case OP_Pop: case OP_ReleaseTemps: case OP_EnterScope: case OP_ExitScope: case OP_ClaimToScope:
         case OP_ArithLocalConstPop: case OP_BitAnd: case OP_BitOr: case OP_BitXor: case OP_ShiftLeft: case OP_ShiftRight: case OP_ShiftRightLogical: case OP_ConvertWidth:
         case OP_ArrayGet: case OP_Div: case OP_Neg: case OP_LogicalNot: case OP_CheckUnit: case OP_Dup: case OP_StepAdd: case OP_StepSub: case OP_Trust: case OP_Power:
-        case OP_PowerFloat: case OP_CoerceType: case OP_BitNot: case OP_ClaimToArray: case OP_ArraySet: case OP_CopyArgs: case OP_LoadThis: return true;
+        case OP_PowerFloat: case OP_CoerceType: case OP_BitNot: case OP_ClaimToArray: case OP_ArraySet: case OP_CopyArgs: case OP_LoadThis:
+        /* (they touch only their own slot: the numbers in the shadows of the others stay C numbers - a loop in the main program, over its globals) */
+        case OP_LoadGlobal: case OP_StoreGlobal: case OP_StoreGlobalPop: return true;
         default: return false;
     }
 }
