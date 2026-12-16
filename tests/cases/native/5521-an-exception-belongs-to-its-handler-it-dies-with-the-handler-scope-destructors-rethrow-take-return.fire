@@ -1,0 +1,91 @@
+// The exception belongs to the scope of the catch block that takes it (SPEC 2.1, 2.3): its destructor runs when the handler is left - after the scopes of the
+// throw site, which die as the stack unwinds -, a rethrow gives it on to the next handler (it dies with that one), `take` / `return` / an assignment to an outer
+// variable hand it over like they do for any object, and what the handler does not take dies with it.
+class Boom : Exception {
+    public string tag
+    construct(string tag) : base("boom " + tag) { this.tag = tag }
+    destruct() { print("  ~Boom " + this.tag) }
+}
+class Res {
+    public string name
+    construct(string name) { this.name = name }
+    destruct() { print("  ~Res " + this.name) }
+}
+class Box { public Boom held }
+class T {
+    public static undefined Thrower(string tag) {
+        var r = new Res("thrower " + tag)
+        throw new Boom(tag)
+    }
+    public static undefined Mid(string tag) {
+        var r = new Res("mid " + tag)
+        T.Thrower(tag)
+    }
+    public static undefined Pass(string tag) {
+        try { T.Mid(tag) } catch (Boom e) {
+            print("pass: " + e.Message)
+            throw e
+        }
+    }
+    public static Boom Give(string tag) {
+        try { T.Mid(tag) } catch (Boom e) { return e }
+    }
+    public static undefined Run() {
+        print("1 the handler ends")
+        try { T.Mid("one") } catch (Boom e) { print("handler: " + e.Message) }
+        print("after 1")
+
+        print("2 rethrow: it dies with the last handler")
+        try { T.Pass("two") } catch (Boom e) { print("outer handler: " + e.Message) }
+        print("after 2")
+
+        print("3 a new exception from a handler")
+        try {
+            try { throw new Boom("inner") } catch (Boom e) { throw new Boom("from " + e.tag) }
+        } catch (Boom e) { print("got " + e.Message) }
+        print("after 3")
+
+        print("4 no match: it goes on, nothing dies on the way")
+        try {
+            try { T.Mid("four") } catch (ArgumentException e) { print("wrong handler") }
+        } catch (Boom e) { print("right handler: " + e.Message) }
+        print("after 4")
+
+        print("5 return it")
+        Boom given = T.Give("five")
+        print("given: " + given.Message)
+
+        print("6 take it into a variable of the outer block")
+        Boom kept = undefined
+        try { T.Mid("six") } catch (Boom e) { kept = take e }
+        print("kept: " + kept.Message)
+
+        print("7 take it into a field")
+        var box = new Box()
+        try { T.Mid("seven") } catch (Boom e) { box.held = take e }
+        print("held: " + box.held.Message)
+
+        print("8 assigned in a loop: the variable of the outer block keeps the last one")
+        Boom last = undefined
+        for (var i = 0; i < 3; i++) {
+            try { throw new Boom("loop " + i) } catch (Boom e) { last = e }
+        }
+        print("last: " + last.Message)
+
+        print("9 an object of the handler dies with it")
+        try { throw new Boom("nine") } catch (Boom e) { var mine = new Res("handler object"); print("in handler") }
+        print("after 9")
+
+        print("10 finally and return")
+        print("result " + T.Fin())
+        print("end of Run")
+    }
+    public static int Fin() {
+        try {
+            try { throw new Boom("ten") } finally { print("inner finally") }
+        } catch (Boom e) { return e.Message.Length } finally { print("outer finally") }
+    }
+}
+T.Run()
+print("end")
+//# name: An exception belongs to its handler: it dies with the handler scope - destructor order, rethrow, take, return, assignment, finally

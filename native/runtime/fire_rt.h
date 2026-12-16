@@ -3948,6 +3948,7 @@ FIRE_FN void ctorEnd(Value o) { if (FIRE_UNLIKELY(g_unwind.active) && o.kind == 
 extern uint32_t g_vmDangling;
 void fire_vmDangling(Obj* o, OwnList* owner);
 #endif
+FIRE_FN void excDiscard(Value e);
 FIRE_FN void destroy(Obj* o) {
     if (o->h.flags & 1) return;
 #ifdef FIRE_VM
@@ -3968,6 +3969,7 @@ FIRE_FN void destroy(Obj* o) {
         UnwindState saved = g_unwind;
         g_unwind.active = 0;
         runDestructors(o);
+        if (FIRE_UNLIKELY(g_unwind.active) && g_unwind.kind == UW_RETHROW) excDiscard(g_unwind.value);   /* (an exception that leaves the destructor is dropped: it dies) */
         g_unwind = saved;
     } else runDestructors(o);
     if (o->ext) destroyList(&o->ext->owned);
@@ -4073,8 +4075,8 @@ FIRE_FN void leafFree(Owned* o) {
     dataFree(o);
 }
 
-/* Leaving a scope: destroys what it owns and lets go of the strings/arrays it created. What reaches the scope while it is destroyed - an exception that a
- * destructor throws and catches (it belongs to the global scope), an object a destructor gives to it - is destroyed as well, but without destructors: the VM's
+/* Leaving a scope: destroys what it owns and lets go of the strings/arrays it created. What reaches the scope while it is destroyed - an object a
+ * destructor gives to it (an exception that a destructor throws and catches belongs to its handler's scope and dies with it) - is destroyed as well, but without destructors: the VM's
  * scope drops it (so this ends: without destructors nothing runs that could add more). */
 FIRE_FN void leaveSlow(OwnList* list) {
     if (list->head) {
@@ -6267,6 +6269,26 @@ FIRE_FN void takeGlobal(Obj* o) {
     if (o->h.owner) ownUnlink(&o->h);
     ownLink(g_globalOwn, &o->h);
 }
+/* A thrown exception belongs to nobody while it travels (SPEC 2.1, docs/spec/BYTECODE.md "Eigentum der Exception"): the throw takes it from its owner
+ * (excTravel - a scope of the throw site, the catch variable of a handler that throws it again, the global scope for the ones the runtime makes), so that
+ * the scopes that are left on the way up do not destroy it; the catch block that takes it owns it in the scope of its handler (excCatch) and it dies with
+ * that scope. One that nobody takes any more - reported, or replaced - goes by excDiscard. */
+FIRE_FN void excTravel(Obj* o) {
+    if (o->h.owner) ownUnlink(&o->h);
+}
+FIRE_FN void excCatch(Value e, OwnList* scope) {
+    Owned* o = ownedOf(e);
+    if (o && !o->owner) ownLink(scope, o);
+}
+/* An exception that nobody takes any more (it was reported - a callback, a thread - or a finally replaced it): destroyed with what it owns, destructors run. */
+FIRE_FN void excDiscard(Value e) {
+    Owned* o = e.kind == K_Class ? ownedOf(e) : NULL;
+    OwnList l;
+    if (!o || o->owner) return;
+    l = scopeList(0xFFFFFFFFu);
+    ownLink(&l, o);
+    leave(&l);
+}
 
 /* The index of the field `message` of an object of the class, -1 when the class has none (the descriptor of the class). */
 FIRE_RT_FN int32_t excMessageIndex(uint32_t cls);
@@ -6623,7 +6645,7 @@ FIRE_FN Value throwValueR(Value exception, bool resumable) {
         snprintf(text, sizeof text, "throw on an object of class '%s', which is no Exception - only an Exception (or a class derived from it) can be thrown.", className(asObj(exception)->cls));
         return fireError("ArgumentException", text);
     }
-    takeGlobal(asObj(exception));
+    excTravel(asObj(exception));
 #ifdef FIRE_VM
     fire_vmTraceThrow(asObj(exception));   /* (the stack of its first throw, docs/spec/STACKTRACE.md) */
 #else
@@ -6693,19 +6715,29 @@ FIRE_FN Value throwValueR(Value exception, bool resumable) {
 FIRE_FN Value fire_throwValue1(Value exception) { return throwValueR(exception, true); }
 #define throwValue(...) FIRE_EXPAND(FIRE_PICK2(__VA_ARGS__, throwValueR, fire_throwValue1, 0)(__VA_ARGS__))
 
-/* `e.resume(value)`: continue at the throw that `e` belongs to, which then evaluates to `value`. */
-FIRE_FN void resumeThrow(Value exception, Value value) {
+FIRE_FN void transferTree(Value v, OwnList* const* lists, int n);
+/* `e.resume(value)`: continue at the throw that `e` belongs to, which then evaluates to `value`. The value goes to the throw like the value of a `return`
+ * (SPEC 2.1): what belongs to the scopes of the function that calls resume that are left now - `lists`: the scopes of the catch block, or all of the function's -
+ * does not die with them (it becomes the result of the `throw` expression, which adopts it); what belongs to an outer scope stays there. */
+FIRE_FN void resumeThrowIn(Value exception, Value value, OwnList* const* lists, int n) {
     Pending* p;
     for (p = g_pending; p; p = p->prev)
         if (!p->cleared && sameRef(p->exception, exception)) {
             if (!p->resumable) fatal("resume() across a finally block or a rethrow is not supported by the native backend.");
             p->cleared = 1;
+            if (n > 0) transferTree(value, lists, n);
             retain(value);
             g_unwind.active = 1; g_unwind.kind = UW_RESUME; g_unwind.target = NULL; g_unwind.value = value; g_unwind.token = p->token;
             return;
         }
     /* (the VM's catchable ArgumentException; the generated code goes to the unwinding exit after the call when the flag is set) */
     fireError("ArgumentException", "resume() was called, but this exception is not being handled right now (either it was already resumed, or there is no active catch for it).");
+}
+FIRE_FN void resumeThrow(Value exception, Value value) { resumeThrowIn(exception, value, NULL, 0); }
+/* In the unwinding of a catch block that ends with the resume of its own throw (not one that is left by another exception, or by the resume of another
+ * throw): the scope of the catch block ends now - the handler is over - and not after the scopes of the throw site (SPEC 2.3). */
+FIRE_FN bool resumeHere(void) {
+    return g_unwind.active && g_unwind.kind == UW_RESUME && g_pending && g_unwind.token == g_pending->token;
 }
 
 /* The end of a catch block that did not resume: the throw site is given up. */
@@ -6800,7 +6832,7 @@ FIRE_FN void fire_cbReport(void) {
         Value x = g_unwind.value;
         clearUnwind();
 #if defined(FIRE_EXCEPTIONS) && !defined(FIRE_LIBRARY)
-        if (x.kind == K_Class) reportUnhandledIn(x, "(unhandled exception in the callback: ", ")");
+        if (x.kind == K_Class) { reportUnhandledIn(x, "(unhandled exception in the callback: ", ")"); excDiscard(x); }   /* (reported: gone) */
 #else
         (void)x;
 #endif
@@ -13638,6 +13670,7 @@ FIRE_FN Value awaitReplyOf(ActorReply* reply) {
 
 /* A job runs on the main program with the real globals; an exception that it does not catch ends the job and goes to `catch threads`. */
 FIRE_FN Value jobUnhandled(Value exception) {
+    takeGlobal(asObj(exception));
     pendingExcPush(exception);
     fire_atomic_or(&g_attn, ATTN_MAIN);
     unwindTo(UW_LEAVE, NULL, Undef(), 0);
@@ -14749,6 +14782,7 @@ FIRE_FN Value terminateValue(void) {
 
 /* A fire thread ends with an exception that nothing caught: it unwinds (finally blocks run) and the exception goes to the main program. */
 FIRE_FN Value threadUnhandled(Value exception) {
+    takeGlobal(asObj(exception));   /* (it goes to another thread: it stays with the global scope of this one, which waits in the graveyard) */
     pendingExcPush(exception);
     g_threadFailed = 1;
     fire_atomic_or(&g_attn, ATTN_MAIN);

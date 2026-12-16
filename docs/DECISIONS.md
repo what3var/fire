@@ -14,6 +14,49 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 16.12.2026: eine geworfene Ausnahme gehoert dem Handler, der sie faengt (kein Parken im globalen Scope)
+
+Anlass: `try { throw new Exception(..) } catch (e) { }` hielt je Wurf rund 210 Byte (nativ) und 240 Byte (VM) bis zum Programmende - das geworfene Objekt ging
+beim `throw` per `TakeGlobal` an den globalen Scope (BYTECODE.md "Wichtige Falle"), SPEC 2.1 sagte dagegen "gehoert der catch-Variablen". Bei Fehlerbehandlung in
+einer Schleife wuchs der Speicher ohne Grenze; nur `finally` leckte nicht. Entscheidung des Besitzers: "die Catch-Haendler bekommen einen eigenen Scope, dem
+die Exception gehoert. Rethrowen gibt den Besitz wie ein Return an den naechsthoeheren Handler weiter. Resume reicht den Rueckgabewert zum Ziel durch,
+solange er im aktuellen Scope liegt." Umgesetzt wie folgt (VM und nativ gleich, ein Code in der Laufzeit `native/runtime/fire_rt.h`):
+- **Der Wurf nimmt sie an sich** (`excTravel`, vorher `takeGlobal`): sie wird aus ihrem Besitzer genommen - dem Scope der Wurfstelle, der catch-Variablen
+  eines Handlers, der sie noch einmal wirft (`throw e`), dem globalen Scope bei den Ausnahmen, die die Laufzeit selbst macht - und gehoert niemandem, solange sie
+  unterwegs ist (wie ein Rueckgabewert, `owner` leer). Die Scopes, die das Abwickeln verlaesst, zerstoeren sie nicht. Kein passender Handler in dieser
+  Funktion: sie reist mit dem Abwickeln zum naechsten Handler (`UW_RETHROW`, auch durch `finally` - der Wert im Slot des `finally`).
+- **Der Handler besitzt sie** (`excCatch`): am Anfang des catch-Blocks gehoert die Ausnahme dem Scope des Handlers (der Scope der catch-Variablen, ein
+  eigener je `catch`, immer da - nativ jetzt auch ohne `usesTakeUpwards`). Sie stirbt, wenn der Handler verlassen wird, mit Destruktor (auch die von
+  Unterklassen), ihre ObjExt und ihr FireTrace gehen mit ihr. Verlassen heisst wie bisher (SPEC 2.3): der Scope des Handlers endet **nach** den Scopes der
+  Wurfstelle (`DeferCatchRelease`, VM `vmLeaveDeferred`), beim Landen. `catch` ohne Variable, mehrere `catch`-Zweige, `catch (Type e)` mit Filter (passt der
+  Typ nicht, laeuft die Ausnahme weiter, ohne dass ein Handler sie je besass) - alles dasselbe.
+- **Rethrow** (`throw e` im Handler): der Besitz geht an den naechsthoeheren Handler, wie bei `return`: `e` verlaesst den Handler-Scope (`excTravel`), der
+  naechste Handler, der passt, besitzt sie. Ein anderer Wurf im Handler mit einem neuen Objekt, das die alte Ausnahme haelt (`new Cause("..", take e)`), ist
+  gewoehnliche Zuweisung: die alte gehoert dem neuen Objekt und stirbt mit ihm.
+- **Herausnehmen** wie bei jedem Objekt: `return e` im Handler (Besitz an den Aufrufer), `outer = take e` / `outer = e` auf eine Variable eines aeusseren
+  Blocks (Besitz wandert nach oben, SPEC 2.1 "Assignment moves ownership up", Hochziehen auch im catch-Block der VM - vorher nur nativ), `h.f = take e`. Wer
+  `h.f = e` ohne `take` schreibt, verweist nur auf sie: sie stirbt mit dem Handler und die Benutzung ist eine `DestroyedException` (vorher lebte sie bis zum
+  Programmende - das war das Leck).
+- **resume(wert)** beendet den Handler **sofort** (die Ausnahme und was der Handler besitzt sterben vor der Wurfstelle, VM: `vmUnwind`, nativ: `resumeHere()`
+  im Abbau des catch-Scopes - vorher kam die native Variante nie dazu und liess den Scope offen). Der Wert reist wie ein Rueckgabewert zur Wurfstelle
+  (`resumeThrowIn`, `transferTree`): gehoert er dem Scope des Handlers (oder einem Temporaeren darin, auch dem Wert, den ein Aufruf im Handler machte, oder dem
+  Scope der Funktion, die `resume` ruft), wird er das Ergebnis des `throw`-Ausdrucks und dort von den Temporaeren der Anweisung uebernommen (`adopt`, jetzt auch
+  in der VM); gehoert er einem aeusseren Scope (Variable ausserhalb des `try`, Feld), bleibt der Besitz dort. Ein gespeichertes `e`, das nach dem Ende des
+  Handlers `resume` ruft: wie bisher die `ArgumentException` "this exception is not being handled right now" - kein Leck.
+- **Nicht gefangen**: das Hauptprogramm endet mit der Meldung (kein Abwickeln, kein Destruktor - die VM gibt alles ohne Destruktoren frei, nativ endet der Prozess);
+  der Callback, den kein Native erwartet, und die Lambda-Grenze des Hosts (`fire_cbReport`): gemeldet, danach `excDiscard` (zerstoert, Destruktoren laufen);
+  die Ausnahme eines `fire`-Threads und eines Jobs gehoert weiter dem globalen Scope des Threads (`threadUnhandled`/`jobUnhandled`: sie reist zu einem anderen
+  Thread und der Scope ihres Threads wartet im Friedhof) und stirbt mit dem Programm.
+- `await [ a, b ]` (Parser, `__Await.All`): der generierte `catch` gibt die Ausnahme mit `take` an das Array der Fehler (`__fails[__i] = take __e`), das sie
+  fuer `throw fails[i]` haelt.
+Offene Punkte (nicht entschieden, konservativ gelassen): (1) wird ein `finally` durch ein eigenes `throw` oder `return` verlassen, waehrend eine Ausnahme durch
+es hindurch reist, verliert es sie - sie hat dann keinen Besitzer mehr und wird nicht freigegeben (je Fall ein Objekt, wie vorher: damals im globalen Scope bis zum
+Ende); (2) `resume` mit einem Wert, der einer Funktion zwischen Handler und der Funktion, die `resume` ruft, gehoert (A ruft B, B ruft C, C ruft `e.resume(x)`
+mit einem Wert von B), zerstoert ihn mit B - VM und nativ gleich; (3) die Ausnahme eines Threads stirbt erst mit dem Programm (s.o.).
+Tests: Konformanz native 5520 (Speicher waechst nicht: 50000 Wuerfe in 12 Mustern), 5521 (Reihenfolge der Destruktoren, Rethrow, `take`, `return`, Zuweisung),
+5522 (`resume` mit dem Wert eines Handlers, eines Blocks, eines Aufrufs, einer anderen Methode, einem aeusseren), 5523 (Lambda, Konstruktor, Destruktor, Handler
+im Handler, `catch threads`), 5524 (`finally`, `catch` ohne Variable, Ausnahme im Destruktor, tiefer Stapel, nicht gefangen am Ende), vm-life 0150. Doku: [Exceptions](language/14-exceptions.md#exceptions-and-ownership), SPEC 2.1, 2.3 und 7.6, BYTECODE.md "Wichtige Falle".
+
 ### Nachtrag 14.12.2026 (7): ein Treiberpaket, das importiert, aber nicht benutzt wird, gibt eine Warnung (E6004)
 
 Entscheidung des Besitzers: "Ein Mittelweg waere zumindest schoen: Wenn ein Geraetetreiber-Paket importiert wird, aber mit keiner seiner Klassen ein

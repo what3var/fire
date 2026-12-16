@@ -546,7 +546,8 @@ static FgStep xRegisterHandler(FgSC* x) {
     FgEdges edges = {0};
     UseExceptions(g);
     region = GetRegion(g, f, t, st);
-    if (g->usesTakeUpwards && region->catchCount > 0) { fgISetAdd(g->c, f->needsList, region->catchScopeId); fgISetAdd(g->c, f->needsList, st->scopes[st->scopeCount - 1].id); }
+    if (region->catchCount > 0) fgISetAdd(g->c, f->needsList, region->catchScopeId);   /* (the exception belongs to the scope of its handler) */
+    if (g->usesTakeUpwards && region->catchCount > 0) fgISetAdd(g->c, f->needsList, st->scopes[st->scopeCount - 1].id);
     if (region->catchCount > 0) E("H%d.fn = %s; H%d.ctx = FR;", t, CatchName(g, f, region), t);
     else E("H%d.fn = NULL; H%d.ctx = NULL;", t, t);
     E("H%d.info = &HI_%s_%d; pushHandler(&H%d);", t, x->fn, t, t);
@@ -1177,7 +1178,17 @@ static FgStep StepCore4(FgSC* x) {
         }
         case OP_ResumeException:
             UseExceptions(g); Need(2);
-            { const char* a = S(d - 2); E("resumeThrow(%s, %s);", a, S(d - 1)); }
+            {   /* (the value goes to the throw like a returned one: what belongs to the scopes of the catch block - or of the function - does not die with them) */
+                const char* a = S(d - 2);
+                FcList* leaving = fcListNew(g->c);
+                int si, from = st->region ? fgRegionScopeBase(st->region) : 0;
+                for (si = st->scopeCount - 1; si >= from; si--) {
+                    if (fgISetHas(g->c, f->needsList, TempOf(st->scopes[si].id))) fcListAdd(g->c, leaving, (void*)fcFmt(g->c, "&%s", ListName(g, TempOf(st->scopes[si].id))));
+                    if (fgISetHas(g->c, f->needsList, st->scopes[si].id)) fcListAdd(g->c, leaving, (void*)fcFmt(g->c, "&%s", ListName(g, st->scopes[si].id)));
+                }
+                if (leaving->count > 0) E("{ %sresumeThrowIn(%s, %s, T_, %d); }", CArray(g, "OwnList*", "T_", leaving), a, S(d - 1), leaving->count);
+                else E("resumeThrow(%s, %s);", a, S(d - 1));
+            }
             if (sb) E("if (FIRE_LIKELY(g_unwind.active)) goto %s;", ExitLabel(g, f, st, locals));
             E("%s = Undef();", S(d - 2));
             d--; SetR(d - 1, false); return Next();

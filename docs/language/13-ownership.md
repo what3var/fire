@@ -42,6 +42,7 @@ print("after the block")
 ```
 
 The objects of a scope are destroyed when the scope is left - at the end of the block, at `return`, at `break`, and when an exception passes through.
+A thrown exception is an object like the others: it belongs to the scope of the `catch` block that catches it and dies with that (see [Exceptions and ownership](14-exceptions.md#exceptions-and-ownership)).
 
 ## Temporaries die at the end of the statement
 

@@ -97,7 +97,7 @@ Skript -> Lexer -> Parser -> Resolver -> Compiler -> Bytecode (LinkedProgram)
 * Objekte werden beim Zerstören **freigegeben** - aber erst am Ende des **Zerstörungsstapels** (`DestroyBatch`: das Verlassen eines Scopes, ein `delete`, das Ende des Programms):
   alle Destruktoren eines Scopes sehen die Objekte des Scopes also noch (die Reihenfolge ist die der Erzeugung: der Destruktor eines Writers leert einen Stream, der schon
   zerstört ist). Arrays und Puffer ebenso (`destroyLeaf` zerstört sofort, was sie besitzen, ihre Elemente und ihr Speicher gehen mit dem Stapel: `g_zombies.few`/`more`, `leafFree`).
-  Was während des Zerstörens in die Liste kommt (eine im Destruktor gefangene Ausnahme gehört dem globalen Scope), räumt `leaveSlow` danach ohne Destruktoren ab (`g_zombies.quiet`, wie die VM). Danach ist das Objekt **tot** (SPEC 2.3): sein Handle läuft ab, jede Benutzung wirft eine `DestroyedException` (ohne Ausnahmen im Programm: Programmende mit Meldung).
+  Was während des Zerstörens in die Liste kommt (eine im Destruktor gefangene Ausnahme gehört dem Scope ihres Handlers und stirbt mit ihm, "Ausnahmen"), räumt `leaveSlow` danach ohne Destruktoren ab (`g_zombies.quiet`, wie die VM). Danach ist das Objekt **tot** (SPEC 2.3): sein Handle läuft ab, jede Benutzung wirft eine `DestroyedException` (ohne Ausnahmen im Programm: Programmende mit Meldung).
   Mit `-DFIRE_KEEP_DESTROYED` bleibt der Speicher stehen (Fehlersuche). Die Tests laufen unter AddressSanitizer/UBSan.
 
 #### Tote Objekte, `return` und `Takes`
@@ -391,6 +391,16 @@ Funktionen mit `try`) wird von oben durchsucht:
   (`return` im `catch`): das Lambda kehrt zurück, die Frames der Wurfstelle rollen sich ab (erst jetzt laufen ihre Destruktoren, wie in der VM
   nach `ClearPendingResume`), und die Landestelle der Funktion macht dort weiter. Operanden, die der Sprung mitnimmt (der Abschluss eines `finally`),
   reisen in `g_unwind.regs`.
+* **Wem die Ausnahme gehört** (SPEC 7.6, DECISIONS.md 16.12.2026): `throwValueR` nimmt das geworfene Objekt aus seinem Besitzer (`excTravel`: der Scope der
+  Wurfstelle, die catch-Variable eines Handlers, der es noch einmal wirft) - unterwegs gehört es niemandem, die Scopes, die das Abrollen verlässt, zerstören es
+  nicht. Der Anfang der catch-Funktion (`init` der `case`-Zweige, cppgenerator3.c) verknüpft es mit der Liste des catch-Scopes (`excCatch(e, &O<n>)`; die Liste gibt es
+  für jeden `try` mit `catch`, `xRegisterHandler` trägt sie in `needsList` ein). Der Scope wird wie bisher erst an der Landestelle verlassen, **nach** den Scopes
+  der Wurfstelle (`deferCatchRelease`); dort stirbt die Ausnahme mit Destruktor, ObjExt und Trace. `return e` aus dem `catch` und `x = take e` / die Zuweisung an eine
+  äußere Variable nehmen sie wie jedes Objekt aus der Liste. **`resume(wert)`** beendet den Handler sofort: `resumeThrowIn` nimmt den Wert (`transferTree`) aus den Listen
+  der Scopes des `catch`-Blocks (oder der Funktion, die `resume` ruft), und an der Stelle, an der der Abbau den catch-Scope sonst aufschöbe, verlässt ihn
+  `if (resumeHere()) { leave(..) }` gleich (`g_unwind` ist `UW_RESUME` mit dem Token dieses Wurfs); das `throw` übernimmt den Wert mit `adopt` in die Temporären der
+  Anweisung. Eine Ausnahme, die niemand fängt, meldet das Hauptprogramm und endet; ein Callback, auf den niemand wartet, meldet sie (`fire_cbReport`) und zerstört sie
+  (`excDiscard`); die eines Threads oder Jobs hängt `threadUnhandled`/`jobUnhandled` an den globalen Scope des Threads.
 * **`finally`**: ein Block pro `try`, mit dem Abschluss (Nutzlast, Art) in zwei Operanden-Slots wie im Bytecode (`EnterFinallyNormal`, `PushJump`,
   `EndFinally`). `return` durch ein `finally` läuft statisch: der Generator kennt die offenen Handler an der Stelle (`Flow.Handlers`) und springt
   ins `finally`; `EndFinally` setzt die Rückkehr fort.
@@ -430,7 +440,6 @@ Bekannte Abweichungen zur VM:
 
 * `resume` geht nur an die Wurfstelle selbst. Läuft die Ausnahme an einem `try` ohne passenden `catch` vorbei (oder durch ein `finally`), ist die
   Wurfstelle schon abgerollt; `resume` meldet dann einen Fehler (die VM setzt dort an einer verschobenen Stelle fort).
-* Ein Objekt, das erst im `catch` mit `new` entsteht, kann nicht an `resume` übergeben werden (es gehört dem `catch`-Scope, der endet).
 * `resume` nach einer `UnitMismatchException` setzt hinter dem `CheckUnit` fort; die VM schiebt dort einen zusätzlichen Wert auf den Stack.
 * Eine Ausnahme, die ein Destruktor wirft, wird beim Abrollen ignoriert.
 

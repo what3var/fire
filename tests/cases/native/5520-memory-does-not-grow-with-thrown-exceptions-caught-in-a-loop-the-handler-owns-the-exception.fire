@@ -1,0 +1,110 @@
+#import "process"
+// A thrown exception belongs to the handler that catches it (SPEC 2.1: "claimed by the throw ... belongs to the catch variable when it is caught"): it dies
+// when the handler ends - with the object, its message, its trace and what hangs on it. Every pattern throws and catches 5000 times to warm up the
+// allocator, then 50000 times, and the resident memory may not grow by more than 3 MB over the 50000 (a leak of 60 bytes per throw is 3 MB). Before, a
+// thrown object was handed to the global scope at the throw and stayed there until the program ended (about 210 bytes native, 240 in the VM per throw).
+class Failure : Exception {
+    public int code
+    public int data[]
+    construct(string message, int code) : base(message) { this.code = code; this.data = new int[4] }
+}
+class Cause : Exception {
+    public Exception inner
+    construct(string message, Exception inner) : base(message) { this.inner = take inner }
+}
+class Run {
+    public static int Rss() { return Process.MemoryOf(Process.CurrentId) }
+    public static int Deep(int n, int i) {
+        if (n == 0) { throw new Failure("deep " + i, i) }
+        return Run.Deep(n - 1, i) + 1
+    }
+    public static int Rethrow(int i) {
+        try {
+            return Run.Deep(2, i)
+        } catch (Failure e) {
+            throw e
+        }
+    }
+    public static int Wrap(int i) {
+        try {
+            return Run.Rethrow(i)
+        } catch (Failure e) {
+            throw new Cause("wrapped", e)
+        }
+    }
+    public static int Resumable(int i) {
+        int v = throw new Failure("ask", i)
+        return v + 1
+    }
+    public static int Step(string what, int i) {
+        if (what == "throw and catch") {
+            try { throw new Exception("boom " + i) } catch (e) { return e.Message.Length }
+        }
+        if (what == "typed catch") {
+            try { throw new Failure("typed", i) } catch (Failure e) { return e.code }
+        }
+        if (what == "three calls deep") {
+            try { return Run.Deep(3, i) } catch (Failure e) { return e.code }
+        }
+        if (what == "catch that does not match goes on to the next") {
+            try {
+                try { throw new Failure("x", i) } catch (ArgumentException e) { return -1 }
+            } catch (Failure e) { return e.code }
+        }
+        if (what == "rethrow through two handlers") {
+            try { return Run.Rethrow(i) } catch (Failure e) { return e.code }
+        }
+        if (what == "a new exception holds the old one") {
+            try { return Run.Wrap(i) } catch (Cause e) { return e.inner.Message.Length }
+        }
+        if (what == "finally") {
+            try {
+                try { throw new Failure("f", i) } finally { i = i + 1 }
+            } catch (Failure e) { return e.code }
+        }
+        if (what == "resume") {
+            try { return Run.Resumable(i) } catch (Failure e) { e.resume(e.code) }
+        }
+        if (what == "error of the runtime") {
+            var a = new int[2]
+            try { return a[i % 3 + 2] } catch (IndexOutOfBoundsException e) { return e.Index }
+        }
+        if (what == "division by zero") {
+            try { return 10 / (i - i) } catch (DivideByZeroException e) { return 1 }
+        }
+        if (what == "return the exception") {
+            Exception got = Run.Make(i)
+            return got.Message.Length
+        }
+        if (what == "thrown in a lambda") {
+            var f = func (int k) => { throw new Failure("lambda", k) }
+            try { return (f(i)!int) } catch (Failure e) { return e.code }
+        }
+        return 0
+    }
+    public static Exception Make(int i) {
+        try { throw new Failure("made " + i, i) } catch (Failure e) { return e }
+    }
+    public static undefined Measure(string what) {
+        var sum = 0
+        for (var i = 0; i < 5000; i++) { sum = sum + Run.Step(what, i) }
+        var before = Run.Rss()
+        for (var i = 0; i < 50000; i++) { sum = sum + Run.Step(what, i) }
+        var after = Run.Rss()
+        if (before < 0 || after - before < 3 * 1024 * 1024) { print(what + ": ok") }
+        else { print(what + ": grew by " + ((after - before) / 1024) + " KB (" + sum + ")") }
+    }
+}
+Run.Measure("throw and catch")
+Run.Measure("typed catch")
+Run.Measure("three calls deep")
+Run.Measure("catch that does not match goes on to the next")
+Run.Measure("rethrow through two handlers")
+Run.Measure("a new exception holds the old one")
+Run.Measure("finally")
+Run.Measure("resume")
+Run.Measure("error of the runtime")
+Run.Measure("division by zero")
+Run.Measure("return the exception")
+Run.Measure("thrown in a lambda")
+//# name: Memory does not grow with thrown exceptions: every handler owns its exception (typed, rethrown, wrapped, resumed, returned, in a lambda; VM and native)

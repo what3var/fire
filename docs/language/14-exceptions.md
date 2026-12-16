@@ -344,8 +344,51 @@ spark turn the message off for the programs they run. Details: docs/spec/STACKTR
 
 ## Exceptions and ownership
 
-When an exception leaves a block or a method, the objects of that scope are destroyed as usual (destructors run) before the exception is caught.
-With `resume` nothing is left, so nothing is destroyed. See [Ownership](13-ownership.md).
+When an exception leaves a block or a method, the objects of that scope are destroyed as usual (destructors run). With `resume` nothing is left, so
+nothing is destroyed. See [Ownership](13-ownership.md).
+
+**An exception belongs to its handler.** Every `catch` block has a scope of its own, and the exception it catches belongs to that scope: it is destroyed -
+destructor, message, stack trace and everything it holds - when the handler is left, after the objects of the code that threw it. A loop that throws and
+catches does not grow:
+
+```fire
+class Boom : Exception {
+    public string Tag
+    construct(string tag) : base("boom " + tag) { this.Tag = tag }
+    destruct() { print("destroyed " + this.Tag) }
+}
+for (var i = 0; i < 2; i++) {
+    try { throw new Boom("#" + i) } catch (Boom e) { print("caught " + e.Tag) }
+    print("after the handler")
+}
+// caught #0, destroyed #0, after the handler, caught #1, destroyed #1, after the handler
+```
+
+- **Rethrow:** `throw e` inside a handler hands the exception on, like `return` does: it belongs to the next handler that catches it and dies with that
+  one - not with the first. A `catch (Type e)` that does not match never owns it; it goes on, and nothing is destroyed on the way except the scopes that the
+  unwinding leaves. A **new** exception thrown in a handler is another object; it can hold the old one (`new Wrapper("...", take e)`).
+- **Taking it out of the handler** works like for every object (see [Ownership](13-ownership.md)): `return e` gives it to the caller, `saved = e` with a
+  variable of a block around the `try` moves it there, `box.last = take e` gives it to an object. `box.last = e` alone only refers to it: the exception dies
+  with the handler and using it later is a `DestroyedException`. (Before December 2026 every thrown exception lived until the program ended, which is a
+  leak for errors that are handled in a loop.)
+- **`resume(value)`** ends the handler at once - the exception and what the handler made die first - and goes on at the `throw`. `value` goes there like a
+  return value: if it belongs to the handler (an object made in it, in a block of it, or by a call in it) it becomes the result of the `throw` and is owned there; if
+  it belongs to a scope around the `try` it stays with its owner.
+
+  ```fire
+  try {
+      Res r = throw new Ask("res")             // the value of the throw: owned by the scope of `r`
+  } catch (Ask e) {
+      e.resume(new Res("made in the handler")) // goes to the throw, is not destroyed with the handler
+  }
+  ```
+
+  An exception that was taken out of its handler (`saved = take e`) can no longer be resumed: `saved.resume(1)` is an `ArgumentException`.
+- **Nobody catches it:** the program ends after the message - nothing runs after it, neither the destructor of the exception nor those of the open scopes. A callback that a
+  native calls back and that nobody waits for (an event handler) writes the message on the error output, and the exception is destroyed after that. The
+  exception of a `fire` thread goes to `catch threads` of the main program.
+- `finally`: while an exception passes through it, it belongs to nobody, and the code of the `finally` runs as usual; one that is left by its own `throw` or
+  `return` drops the exception it was carrying.
 
 ## Exceptions in threads
 

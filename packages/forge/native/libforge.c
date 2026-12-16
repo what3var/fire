@@ -7498,7 +7498,7 @@ static FcExpr* ParseAwaitAll(FcParser* p, FcToken* awaitTok) {
             res = (FcExpr*)FC_NEW(C_, FcIndexExpr, .h = {EK_IndexExpr, at}, .target = mkIdent(p, at, "__res"), .index = mkIdent(p, at, "__i"));
             fails = (FcExpr*)FC_NEW(C_, FcIndexExpr, .h = {EK_IndexExpr, at}, .target = mkIdent(p, at, "__fails"), .index = mkIdent(p, at, "__i"));
             tryBlock = mkBlock(p, at, L1(p, mkExprStmt(p, at, mkAssign(p, at, res, call))));
-            catchBody = mkBlock(p, at, L1(p, mkExprStmt(p, at, mkAssign(p, at, fails, mkIdent(p, at, "__e")))));
+            catchBody = mkBlock(p, at, L1(p, mkExprStmt(p, at, mkAssign(p, at, fails, mkUnary(p, at, UOP_Take, mkIdent(p, at, "__e"))))));   /* (the exception belongs to its handler: `take` hands it to the array, which keeps it for `throw fails[i]`) */
             exceptionType = newTypeRef(p, "Exception", FC_NULL_INT, 0);
             cc = (FcCatchClause*)fcAlloc(p->ctx, sizeof *cc);
             cc->source = p->sourceIndex; cc->line = at; cc->typeRef = exceptionType; cc->varName = "__e"; cc->body = catchBody;
@@ -37672,8 +37672,9 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         fcBufStr(&catchCode, "    switch (ci) {\n");
         for (k = 0; k < region->catchCount; k++) {
             const char* init = fcFmt(g->c, "%s%s", fcDictHas(locals, catchVar) ? fcFmt(g->c, "%s = e; ", catchVar) : "(void)e; ",
-                fgISetHas(g->c, f->needsList, region->catchScopeId) ? fcFmt(g->c, "%s.mark = poolMark(); %s", ListName(g, region->catchScopeId),
-                    g->usesTakeUpwards ? fcFmt(g->c, "%s.parent = &%s; ", ListName(g, region->catchScopeId), ListName(g, region->reg->scopes[region->reg->scopeCount - 1].id)) : "") : "");
+                fgISetHas(g->c, f->needsList, region->catchScopeId) ? fcFmt(g->c, "%s.mark = poolMark(); %sexcCatch(e, &%s); ", ListName(g, region->catchScopeId),
+                    g->usesTakeUpwards ? fcFmt(g->c, "%s.parent = &%s; ", ListName(g, region->catchScopeId), ListName(g, region->reg->scopes[region->reg->scopeCount - 1].id)) : "",
+                    ListName(g, region->catchScopeId)) : "");
             fcBufFmt(&catchCode, "    case %d: { %sgoto L%d; }\n", k, init, region->catches[k].addr);
         }
         fcBufStr(&catchCode, "    default: break;\n");
@@ -38119,7 +38120,17 @@ static void ReleaseScopes(FgGen* g, FgFunc* f, FgFlow* st, int fromCount, int do
     for (i = fromCount - 1; i >= downTo; i--) {
         int id = st->scopes[i].id;
         FcList* vars;
-        if (st->region && id == st->region->catchScopeId && i == fgRegionScopeBase(st->region)) { st->region->deferCatchRelease = true; continue; }
+        if (st->region && id == st->region->catchScopeId && i == fgRegionScopeBase(st->region)) {
+            st->region->deferCatchRelease = true;
+            if (!transfer) {   /* (a `resume` of its own throw ends the handler at once: the scope does not wait for the landing, the throw site goes on) */
+                EMITS(emit, "if (resumeHere()) {");
+                EmitLeave(g, f, id, emit);
+                vars = ScopeVariables(g, f, id, locals);
+                for (k = 0; k < vars->count; k++) { const char* v = (const char*)vars->items[k]; if (VarRef(g, VarKey(g, f, v))) EMIT(emit, "    release(%s); %s = Undef();", v, v); }
+                EMITS(emit, "}");
+            }
+            continue;
+        }
         EmitLeave(g, f, id, emit);
         vars = ScopeVariables(g, f, id, locals);
         for (k = 0; k < vars->count; k++) {
@@ -48230,7 +48241,8 @@ static FgStep xRegisterHandler(FgSC* x) {
     FgEdges edges = {0};
     UseExceptions(g);
     region = GetRegion(g, f, t, st);
-    if (g->usesTakeUpwards && region->catchCount > 0) { fgISetAdd(g->c, f->needsList, region->catchScopeId); fgISetAdd(g->c, f->needsList, st->scopes[st->scopeCount - 1].id); }
+    if (region->catchCount > 0) fgISetAdd(g->c, f->needsList, region->catchScopeId);   /* (the exception belongs to the scope of its handler) */
+    if (g->usesTakeUpwards && region->catchCount > 0) fgISetAdd(g->c, f->needsList, st->scopes[st->scopeCount - 1].id);
     if (region->catchCount > 0) E("H%d.fn = %s; H%d.ctx = FR;", t, CatchName(g, f, region), t);
     else E("H%d.fn = NULL; H%d.ctx = NULL;", t, t);
     E("H%d.info = &HI_%s_%d; pushHandler(&H%d);", t, x->fn, t, t);
@@ -48861,7 +48873,17 @@ static FgStep StepCore4(FgSC* x) {
         }
         case OP_ResumeException:
             UseExceptions(g); Need(2);
-            { const char* a = S(d - 2); E("resumeThrow(%s, %s);", a, S(d - 1)); }
+            {   /* (the value goes to the throw like a returned one: what belongs to the scopes of the catch block - or of the function - does not die with them) */
+                const char* a = S(d - 2);
+                FcList* leaving = fcListNew(g->c);
+                int si, from = st->region ? fgRegionScopeBase(st->region) : 0;
+                for (si = st->scopeCount - 1; si >= from; si--) {
+                    if (fgISetHas(g->c, f->needsList, TempOf(st->scopes[si].id))) fcListAdd(g->c, leaving, (void*)fcFmt(g->c, "&%s", ListName(g, TempOf(st->scopes[si].id))));
+                    if (fgISetHas(g->c, f->needsList, st->scopes[si].id)) fcListAdd(g->c, leaving, (void*)fcFmt(g->c, "&%s", ListName(g, st->scopes[si].id)));
+                }
+                if (leaving->count > 0) E("{ %sresumeThrowIn(%s, %s, T_, %d); }", CArray(g, "OwnList*", "T_", leaving), a, S(d - 1), leaving->count);
+                else E("resumeThrow(%s, %s);", a, S(d - 1));
+            }
             if (sb) E("if (FIRE_LIKELY(g_unwind.active)) goto %s;", ExitLabel(g, f, st, locals));
             E("%s = Undef();", S(d - 2));
             d--; SetR(d - 1, false); return Next();

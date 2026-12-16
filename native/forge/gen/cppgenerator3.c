@@ -989,8 +989,9 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         fcBufStr(&catchCode, "    switch (ci) {\n");
         for (k = 0; k < region->catchCount; k++) {
             const char* init = fcFmt(g->c, "%s%s", fcDictHas(locals, catchVar) ? fcFmt(g->c, "%s = e; ", catchVar) : "(void)e; ",
-                fgISetHas(g->c, f->needsList, region->catchScopeId) ? fcFmt(g->c, "%s.mark = poolMark(); %s", ListName(g, region->catchScopeId),
-                    g->usesTakeUpwards ? fcFmt(g->c, "%s.parent = &%s; ", ListName(g, region->catchScopeId), ListName(g, region->reg->scopes[region->reg->scopeCount - 1].id)) : "") : "");
+                fgISetHas(g->c, f->needsList, region->catchScopeId) ? fcFmt(g->c, "%s.mark = poolMark(); %sexcCatch(e, &%s); ", ListName(g, region->catchScopeId),
+                    g->usesTakeUpwards ? fcFmt(g->c, "%s.parent = &%s; ", ListName(g, region->catchScopeId), ListName(g, region->reg->scopes[region->reg->scopeCount - 1].id)) : "",
+                    ListName(g, region->catchScopeId)) : "");
             fcBufFmt(&catchCode, "    case %d: { %sgoto L%d; }\n", k, init, region->catches[k].addr);
         }
         fcBufStr(&catchCode, "    default: break;\n");
@@ -1436,7 +1437,17 @@ static void ReleaseScopes(FgGen* g, FgFunc* f, FgFlow* st, int fromCount, int do
     for (i = fromCount - 1; i >= downTo; i--) {
         int id = st->scopes[i].id;
         FcList* vars;
-        if (st->region && id == st->region->catchScopeId && i == fgRegionScopeBase(st->region)) { st->region->deferCatchRelease = true; continue; }
+        if (st->region && id == st->region->catchScopeId && i == fgRegionScopeBase(st->region)) {
+            st->region->deferCatchRelease = true;
+            if (!transfer) {   /* (a `resume` of its own throw ends the handler at once: the scope does not wait for the landing, the throw site goes on) */
+                EMITS(emit, "if (resumeHere()) {");
+                EmitLeave(g, f, id, emit);
+                vars = ScopeVariables(g, f, id, locals);
+                for (k = 0; k < vars->count; k++) { const char* v = (const char*)vars->items[k]; if (VarRef(g, VarKey(g, f, v))) EMIT(emit, "    release(%s); %s = Undef();", v, v); }
+                EMITS(emit, "}");
+            }
+            continue;
+        }
         EmitLeave(g, f, id, emit);
         vars = ScopeVariables(g, f, id, locals);
         for (k = 0; k < vars->count; k++) {

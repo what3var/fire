@@ -1,0 +1,32 @@
+fin A1
+catch B 1
+~Res1
+fin B
+catch C 1
+~Ex1
+fin C
+11
+catch no var
+~Ex4
+after D
+fin E1
+~Ex5
+5
+fin A20
+loop 20
+~Res20
+~Ex20
+fin A21
+loop 21
+~Res21
+~Ex21
+fin A22
+loop 22
+~Res22
+~Ex22
+end
+caught in destruct 7
+~Ex7
+deep 9
+~Ex9
+before the last throw
