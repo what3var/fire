@@ -1,3 +1,4 @@
+#import "graphics"
 // A brush or a pen is a number (its Id) in a table of the graphics library. The interface makes some for what it draws (a SolidBrush or a Pen in a Draw method, destroyed at the
 // end of the call), and the table gave every one a slot of its own that was never used again: 8 bytes in the table for each, a window painted all day grew by them, and the
 // ids went up and up. Now the slot of a destroyed brush or pen is given again; the id carries a counter of how often its slot was used, so an id that was kept longer than its
@@ -18,7 +19,8 @@ for (var i = 0; i < 20000; i++) { Probe.Make(i) }
 var b1 = new SolidBrush(Probe.Rgb(0x112233))
 var p1 = new Pen(Probe.Rgb(0x445566), 1)
 print("rounds " + Probe.Rounds)
-print("ids stay low: " + (b1.Id < 16 && p1.Id < 16))
+// (the slot is the low part of the id, the high part counts the uses of the slot; a slot that was used 511 times is retired - 20000 rounds use about 40 slots)
+print("ids stay low: " + ((b1.Id & 4194303) < 100 && (p1.Id & 4194303) < 100))
 
 var old = new SolidBrush(Probe.Rgb(0xAA0000))
 int kept = old.Id
