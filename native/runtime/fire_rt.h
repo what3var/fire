@@ -6280,6 +6280,15 @@ FIRE_FN void excCatch(Value e, OwnList* scope) {
     Owned* o = ownedOf(e);
     if (o && !o->owner) ownLink(scope, o);
 }
+/* The exception that travels through a `finally` (the completion of kind "throw") belongs to the scope of the block of the finally while it runs (`hold`: at its
+ * start; not hold: at its normal end the exception is taken out again and goes on): a block that is left by its own `return` or `throw` drops the exception, which
+ * dies with that scope - after what the block declared, before the scopes around it (SPEC 7.6). */
+FIRE_FN void finallyHold(Value exception, OwnList* scope, bool hold) {
+    Owned* o = exception.kind == K_Class ? ownedOf(exception) : NULL;
+    if (!o) return;
+    if (hold) { if (!o->owner) ownLink(scope, o); }
+    else if (o->owner == scope) ownUnlink(o);
+}
 /* An exception that nobody takes any more (it was reported - a callback, a thread - or a finally replaced it): destroyed with what it owns, destructors run. */
 FIRE_FN void excDiscard(Value e) {
     Owned* o = e.kind == K_Class ? ownedOf(e) : NULL;

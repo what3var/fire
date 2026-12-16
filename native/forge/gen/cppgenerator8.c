@@ -1213,6 +1213,13 @@ static FgStep StepCore4(FgSC* x) {
             d += 2; return Next();
         }
         case OP_EndFinally: return xEndFinally(x);
+        case OP_FinallyHold: {   /* (the exception that travels through the finally belongs to the scope of its block meanwhile, SPEC 7.6) */
+            int sid = st->scopes[st->scopeCount - 1].id;
+            Need(2);
+            fgISetAdd(g->c, f->needsList, sid);
+            E("if (%s.i == 1 || %s.i == 2) finallyHold(%s, &%s, %s);", S(d - 1), S(d - 1), S(d - 2), ListName(g, sid), ins->a[0] == 0 ? "true" : "false");
+            return Next();
+        }
         case OP_Fire: return xFire(x);
         case OP_Sync: {
             const char* s;
