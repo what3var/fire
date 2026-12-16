@@ -34,6 +34,8 @@ namespace SparkApp {
     //     editor                 prints the active document: its title, extension:editor and the editor's position
     //     tool <id>              a tool of the active editor's toolbar;  command <id>: a command of an extension
     //     open-with <path> <choice>  Open With... ("spark:text", "<extension>:<editor>");  extension <name> enable|disable|rebuild
+    //     frames <n>             n frames of the whole window, each one painted again from the top (a repaint asked for, then the cycle of the window as in `idle`); prints the
+    //                            resident memory before and after - what a long run pays for a frame (it should be 0 after the first dozens)
     //     picture <file.png>     the picture of the window
     //
     // Every step prints a line ("spark: ..."); a wait that does not come within 60 s prints "spark: TIMEOUT ..." and the program ends with 1.
@@ -65,6 +67,16 @@ namespace SparkApp {
             for (var i = 0; i < 2; i = i + 1) {
                 this.window.Cycle()
                 this.window.UIRoot.Draw()
+            }
+        }
+
+        // one frame of the whole window: everything asked to be painted again, then the cycle of the window
+        undefined Frame() {
+            var w = this.window
+            w.UIRoot.Invalidate()
+            if (w.Window != undefined) { w.Window.Cycle() } else {
+                w.Cycle()
+                w.UIRoot.Update()
             }
         }
 
@@ -119,6 +131,17 @@ namespace SparkApp {
                     Sleep(5)
                 }
                 print("spark: idle " + seconds + " s")
+            } else if (verb == "frames") {
+                var count = rest.ToInt()
+                // (a few frames first: the caches that fill once - fonts, glyphs, rows - are not what is measured)
+                var warm = count / 4 > 20 ? 20 : count / 4
+                for (var f = 0; f < warm; f = f + 1) { this.Frame() }
+                var before = Process.MemoryOf(Process.CurrentId)
+                var painted = root.FramesPainted
+                for (var f = 0; f < count; f = f + 1) { this.Frame() }
+                var after = Process.MemoryOf(Process.CurrentId)
+                var kb = before < 0 || after < 0 || count <= 0 ? 0 : (after - before) / count
+                print("spark: frames " + count + " (" + (root.FramesPainted - painted) + " painted; memory " + (before < 0 ? "?" : "" + (before / 1048576)) + " MB -> " + (after < 0 ? "?" : "" + (after / 1048576)) + " MB, " + kb + " bytes a frame)")
             } else if (verb == "drivers") {
                 // (what the window does with its first cycles: the drivers of the installed packages load in the background)
                 w.Devices.ReloadDrivers()

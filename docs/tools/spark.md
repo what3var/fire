@@ -282,8 +282,8 @@ Without the trace spark keeps one warning: a window that did not run its cycle f
 
 The Full Mode switch and the target box never wait for forge: the box shows the targets of this version at once, and `Spark.Services.TargetsReader` asks forge in the background (a first
 call of forge installs the standard packages and waits for another forge that does - one installation at a time per store - which takes long on a new machine). `spark --play` knows the
-steps `full-mode`, `drivers` and `idle <seconds>` for a headless run (`FIRE_DISPLAY=headless FIRE_SPARK_TRACE=trace.log spark --play steps.txt`); `idle` runs the
-real cycle of the window (events, the interface up to date, the cycle of the workbench, the frame), so the trace of `full-mode` followed by `idle 30` shows what keeps a window busy at rest.
+steps `full-mode`, `drivers`, `idle <seconds>` and `frames <n>` for a headless run (`FIRE_DISPLAY=headless FIRE_SPARK_TRACE=trace.log spark --play steps.txt`); `idle` runs the
+real cycle of the window (events, the interface up to date, the cycle of the workbench, the frame), so the trace of `full-mode` followed by `idle 30` shows what keeps a window busy at rest. `frames <n>` paints the whole window again n times and says how much the resident memory grew (bytes a frame): the test for a leak that comes with the frames (a native spark: `--stats` and `FIRE_STATS=classes` name the classes that pile up).
 
 ## Tests
 
