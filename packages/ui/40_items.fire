@@ -37,13 +37,21 @@ namespace UI {
         // Rebuilds `items`: filter, then sort stably; the current element stays current if it is still there.
         undefined Refresh() {
             any keep = this.CurrentItem()
-            this.Items = new List()
+            // (the list stays and is filled again: every change of the source comes here, and a new list in the field would keep each old one until the view goes - for a
+            // list that grows line by line, an output, the whole list again at every line)
+            this.Items.Clear()
             var test = this.Filter
             for (var i = 0; this.Source != undefined && i < this.Source.Count; i = i + 1) {
                 any item = this.Source[i]
                 if (test == undefined || test(item)) { this.Items.Add(item) }
             }
-            if (this.Comparer != undefined || this.sortMember != "") { this.Items = this.Sorted(this.Items) }
+            if (this.Comparer != undefined || this.sortMember != "") {
+                var sorted = this.Sorted(this.Items)
+                if (sorted != this.Items) {
+                    this.Items.Clear()
+                    for (var k = 0; k < sorted.Count; k = k + 1) { this.Items.Add(sorted[k]) }
+                }
+            }
             this.sourceCount = -1
             if (this.Source != undefined) { this.sourceCount = this.Source.Count }
             this.seenSource = this.Source
@@ -329,8 +337,10 @@ namespace UI {
                     delete row
                 }
             }
-            this.RowElements = new List<Element>()
-            this.rowItems = new List()
+            // (the lists stay and are emptied: a new list in the field would keep each old one until the control goes - and the rows are made anew at every change of the number
+            // of rows, an output that grows line by line)
+            this.RowElements.Clear()
+            this.rowItems.Clear()
             this.BuiltCount = -1
         }
 
