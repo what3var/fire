@@ -1542,5 +1542,11 @@ die lange Form `try x.TakeTo(this)` gefolgt von `this.field = x` oder `this.list
   die scene3d-Setter. Die übrigen Stellen mit der langen Form sind gleichwertig und laufen auf beiden Engines: compression, io (`TextReader`/`TextWriter`), http (`Response.Body`), linq, die circuits-Modelle,
   ui.docking (Icons), json (`Set`) und die `Add`-Methoden der Listen-Controls.
 * **Zu tun:** diese Stellen mechanisch auf die kurze Form bringen (jeweils mit den vorhandenen Tests absichern), danach den Hinweis auf die lange Form in der Doku streichen.
-* **Nicht gemeint:** Felder, die ein **Lambda** immer übernehmen sollen (`OnClick`, Handler, Factory: `this.OnClick = take onClick`). Dort bleibt `take`, weil `try take` ein Lambda in einer Variablen des Aufrufers
-  nicht übernähme und es am Ende der Methode des Aufrufers sterben könnte.
+* **Offene Entscheidung - Setter von Properties, die ein Lambda nehmen (`OnClick`, Handler, Factory; Stand 17.12.2026):** Die Setter übernehmen das Lambda heute **immer** mit plain `take`
+  (`this.OnClick = take onClick`, `ui/60_menus.fire`, `ui/55_inputs.fire`, `ui/12_style.fire`): auch ein Lambda in einer **Variablen des Aufrufers** (`var save = () => ...; item.OnClick = save`) geht an das
+  Element, der Aufrufer muss nichts sagen. Die Frage des Besitzers: soll der Setter es mit `try take` übernehmen? Dann wird nur übernommen, was der Aufruf mit Besitz übergibt - ein frisches Lambda
+  (`OnClick = () => ...`) oder ein mit `take` übergebenes (`OnClick = take save`); eine Variable des Aufrufers würde nur referenziert und könnte am Ende der Methode des Aufrufers sterben (der Klick träfe ein
+  zerstörtes Lambda, `DestroyedException`), bis der Aufrufer `take` schreibt.
+  * **Für `try take`:** eine Regel für alle Setter (der Aufrufer stimmt dem Verschieben mit `take` zu; frische Werte gehen immer mit Besitz, Variablen nur, wenn der Aufrufer es sagt).
+  * **Für `take`:** der häufige Fall `var f = ...; x.OnClick = f` funktioniert ohne Zusatz; nichts bricht.
+  * **Aufwand bei Umstellung:** alle Aufrufer in packages/ und tools/spark durchsehen, die ein Lambda aus einer Variablen übergeben (`take` ergänzen), Tests 5544 bis 5546 und die Lambda-Fälle prüfen.
