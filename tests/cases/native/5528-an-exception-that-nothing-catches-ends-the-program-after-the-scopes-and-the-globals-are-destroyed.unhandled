@@ -3,5 +3,3 @@ Unhandled exception of type 'Boom': boom final
    at T.Level (5528-an-exception-that-nothing-catches-ends-the-program-after-the-scopes-and-the-globals-are-destroyed.fire:28)
    at T.Level (5528-an-exception-that-nothing-catches-ends-the-program-after-the-scopes-and-the-globals-are-destroyed.fire:28)
    at <main> (5528-an-exception-that-nothing-catches-ends-the-program-after-the-scopes-and-the-globals-are-destroyed.fire:39)
-Unhandled exception of type 'Boom': boom from a destructor
-   at Shaky.destruct (5528-an-exception-that-nothing-catches-ends-the-program-after-the-scopes-and-the-globals-are-destroyed.fire:15)

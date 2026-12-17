@@ -6,10 +6,13 @@ caught from inner shaky in main
   ~Boom from inner shaky
 end of the program
 ~Bad static
+  ~Boom from static
 ~Good a
 ~Bad b
+  ~Boom from b
 ~Careful caught inside
   ~Boom inside
 ~Careful goes on
 ~Bad d
+  ~Boom from d
 ~Good e

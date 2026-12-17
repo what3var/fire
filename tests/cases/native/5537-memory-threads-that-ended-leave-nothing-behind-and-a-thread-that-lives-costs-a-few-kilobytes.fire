@@ -1,0 +1,44 @@
+#import "process"
+#import "time"
+// The memory of `fire` threads. A thread that has ended leaves nothing behind (20,000 threads that run one after the other: the resident memory of the process may
+// not grow by more than 8 MB - before, every thread of the VM kept 64 KB for its crash handler: 1.2 GB), and a thread that lives costs a few KB, not hundreds
+// (2,000 threads that wait: at most 64 KB each - the VM took 330-480 KB each, because the blocks for the stack and the frames of a thread came from the arenas of the
+// allocator and were written with zeros). The same for `fire dedicated`, a system thread of its own.
+int done = 0
+int ready = 0
+class Run {
+    public static int Rss() { return Process.MemoryOf(Process.CurrentId) }
+    public static undefined After(bool dedicated, int count) {
+        for (var i = 0; i < count; i++) {
+            if (dedicated) { fire dedicated { sync global { done++ } } }
+            else { fire { sync global { done++ } } }
+            while (done < i + 1) { Sleep(0) }
+        }
+        done = 0
+    }
+    public static undefined Ended(string what, bool dedicated, int count) {
+        Run.After(dedicated, count / 10)
+        var before = Run.Rss()
+        Run.After(dedicated, count)
+        var grown = Run.Rss() - before
+        if (before < 0 || grown < 8 * 1024 * 1024) { print(what + ": ok") }
+        else { print(what + ": the memory grew by " + (grown / 1024) + " KB") }
+    }
+    public static undefined Alive(string what, bool dedicated, int count) {
+        var before = Run.Rss()
+        ready = 0
+        for (var i = 0; i < count; i++) {
+            if (dedicated) { fire dedicated { sync global { ready++ } Sleep(3000ms) } }
+            else { fire { sync global { ready++ } Sleep(3000ms) } }
+        }
+        while (ready < count) { Sleep(10ms) }
+        var each = (Run.Rss() - before) / count
+        if (before < 0 || each < 64 * 1024) { print(what + ": ok") }
+        else { print(what + ": " + each + " bytes for every thread") }
+        terminate(0)
+    }
+}
+Run.Ended("fire, ended", false, 20000)
+Run.Ended("fire dedicated, ended", true, 2000)
+Run.Alive("fire, alive", false, 2000)
+//# name: Threads: threads that have ended leave nothing behind (20,000 one after the other) and a thread that lives costs a few KB (2,000 at once)

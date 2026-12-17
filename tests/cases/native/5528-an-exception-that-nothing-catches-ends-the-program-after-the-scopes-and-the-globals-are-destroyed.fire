@@ -1,6 +1,6 @@
 // An exception that nothing catches (SPEC 7.6): it is reported, then the program ends like at its normal end - the open scopes of the throw site are left (innermost
 // first, with their destructors, `finally` blocks run on the way), then the globals are destroyed in the order of their creation; the exception itself dies last,
-// with the global scope. The exit code is 1. An exception that a destructor throws on the way is reported and dropped (it does not stop the destruction).
+// with the global scope. The exit code is 1. An exception that a destructor throws on the way is dropped without a message (a Debug build says so; it does not stop the destruction).
 class Boom : Exception {
     public string tag
     construct(string tag) : base("boom " + tag) { this.tag = tag }

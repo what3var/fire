@@ -1,0 +1,6 @@
+Unhandled exception of type 'Boom': from the handler
+   at <lambda> (5536-a-handler-that-throws-while-more-exceptions-wait-the-others-are-reported-and-the-program-ends.fire:19)
+   at <main> (5536-a-handler-that-throws-while-more-exceptions-wait-the-others-are-reported-and-the-program-ends.fire:24)
+Unhandled exception of type 'Boom': two
+   at <fire> (5536-a-handler-that-throws-while-more-exceptions-wait-the-others-are-reported-and-the-program-ends.fire:22)
+   in thread 'Fire #2', started at 5536-a-handler-that-throws-while-more-exceptions-wait-the-others-are-reported-and-the-program-ends.fire:22

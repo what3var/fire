@@ -1,0 +1,6 @@
+Unhandled exception of type 'Boom': first
+   at <fire> (5535-every-exception-of-a-thread-that-no-handler-takes-is-reported-also-those-that-come-after-the-program-has-failed.fire:18)
+   in thread 'Fire #1', started at 5535-every-exception-of-a-thread-that-no-handler-takes-is-reported-also-those-that-come-after-the-program-has-failed.fire:18
+Unhandled exception of type 'Boom': second
+   at <fire> (5535-every-exception-of-a-thread-that-no-handler-takes-is-reported-also-those-that-come-after-the-program-has-failed.fire:19)
+   in thread 'Fire #2', started at 5535-every-exception-of-a-thread-that-no-handler-takes-is-reported-also-those-that-come-after-the-program-has-failed.fire:19
