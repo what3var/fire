@@ -1,0 +1,40 @@
+#import "ui"
+#import "process"
+// The drop-down list of a combo box (and the list of suggestions of an auto-suggest box) is made with the box and given to the root while it is open (Root.ShowPopup:
+// "it belongs to the root from now on") - and stayed with the root when the box went: a list, its rows and its scroll bar for each combo box of a dialog that was opened once
+// and closed. Closing a popup of that kind gives it back to the element that opened it now, and one whose element is gone goes with it.
+// Half of the boxes go with the list closed, half with the list open.
+// 100 rounds to warm up, then 1000: the resident memory may not grow by more than 512 KB.
+class Frames {
+    public static int Rss() { return Process.MemoryOf(Process.CurrentId) }
+}
+var fb = new Framebuffer(600, 400)
+var ui = new UI.Root(fb, systemScale: false)
+var host = new UI.StackPanel(0, 0, 400, 300)
+ui.Add(host)
+ui.Draw()
+var before = 0
+for (var f = 1; f <= 1100; f++) {
+    if (f == 101) { before = Frames.Rss() }
+    var combo = new UI.ComboBox(0, 0, 150, 24)
+    for (var i = 0; i < 12; i++) { combo.Add("choice " + i) }
+    var suggest = new UI.AutoSuggestBox("", 0, 40, 150, 24)
+    suggest.AddSuggestion("alpha")
+    suggest.AddSuggestion("alpine")
+    host.Add(combo)
+    host.Add(suggest)
+    ui.Update()
+    combo.OpenDropDown()
+    suggest.SetText("al")
+    ui.Update()
+    if (f % 2 == 0) { combo.CloseDropDown() }   // (the other rounds: the box goes while its list is open)
+    ui.Update()
+    host.Clear()
+    ui.Update()
+}
+var after = Frames.Rss()
+if (ui.Popups.Count == 0) { print("ok: no popup is left with the root") }
+else { print("WRONG: " + ui.Popups.Count + " popups") }
+if (before < 0 || after - before < 512 * 1024) { print("ok: no growth with the rounds") }
+else { print("grew by " + ((after - before) / 1024) + " KB in 1000 rounds") }
+//# name: A combo box that goes takes its drop-down list along: the root does not keep it (VM and native)

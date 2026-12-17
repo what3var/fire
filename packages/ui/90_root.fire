@@ -737,6 +737,7 @@ namespace UI {
 
         // Polls the elements (bindings, triggers, styles, lists); everything that changes in the process reports itself via Touched.
         undefined Poll() {
+            this.ForgetDestroyed()
             this.Content.Poll(this)
             for (var i = 0; i < this.Popups.Count; i = i + 1) { this.Popups[i].Poll(this) }
         }
@@ -1227,8 +1228,10 @@ namespace UI {
 
         // Shows an element floating at the screen position (x, y) above everything; it belongs to the root from now on. `transient`: destroy
         // on closing (menus). `owner`: the element that opened it (a click on it only closes, does not reopen right away).
+        // A popup that stays (not transient) and belongs to its `owner` (the drop-down list that a combo box made) stays with it: the list goes with the box. The root
+        // would keep it until the window is closed, a list with its rows and scroll bar for each box that was opened once and is gone.
         public undefined ShowPopup(Element popup, defined int x, defined int y, bool transient = true, Element owner = undefined) {
-            popup.TakeTo(this)
+            if (transient || owner == undefined || !(popup is under owner)) { popup.TakeTo(this) }
             popup.Left = x
             popup.Top = y
             popup.Transient = transient
@@ -1253,6 +1256,15 @@ namespace UI {
         public undefined Forget(Element gone) {
             this.ForgetDestroyed()
             if (gone == undefined) { return }
+            // (the lists that stay with their element - a combo box's drop-down - are closed with it, else the root would show a destroyed list)
+            var p = this.Popups.Count - 1
+            while (p >= 0) {
+                if (p < this.Popups.Count) {
+                    var open = this.Popups[p]
+                    if (!open.Transient && open != gone && open != this.tipPopup && open.Owner != undefined && this.Holds(open.Owner, gone)) { this.ClosePopup(open) }
+                }
+                p = p - 1
+            }
             if (this.Holds(this.HoverElement, gone)) { this.HoverElement = undefined }
             if (this.Holds(this.pressedElement, gone)) { this.pressedElement = undefined }
             if (this.Holds(this.FocusedElement, gone)) { this.FocusedElement = undefined }
@@ -1275,6 +1287,11 @@ namespace UI {
         // What the root remembers and is destroyed by now (an element deleted while it was under the pointer, pressed or focused, without Forget - a
         // destroyed object only answers `is alive`): forgotten, so neither Forget nor the next event touches it.
         undefined ForgetDestroyed() {
+            var q = this.Popups.Count - 1
+            while (q >= 0) {
+                if (!(this.Popups[q] is alive)) { this.Popups.RemoveAt(q); this.Dirty = true }
+                q = q - 1
+            }
             if (!(this.HoverElement is alive)) { this.HoverElement = undefined }
             if (!(this.pressedElement is alive)) { this.pressedElement = undefined }
             if (!(this.FocusedElement is alive)) { this.FocusedElement = undefined }
