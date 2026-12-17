@@ -310,7 +310,8 @@ does not pass on there (`TC018`: the value dies with the setter on that path). A
   - The setter's `value`: an **unclaimed** value (2.1, `obj.Prop = new X()`) belongs to the setter call and goes to its claim site - a field or a
     property of **any** object (not only of `this`), or a call (2.1, "Setters"). A value that is **not** unclaimed (an object of the caller, `obj.Prop = tmp`)
     stays with its owner and needs `take`/`TakeTo`; methods keep the rules above. An auto-property (`{ get; set; }`) is a field: its setter claims the value
-    like `this.f = value`.
+    like `this.f = value`. `this.f = try take value` in a setter takes exactly the unclaimed value (and one given with `take`) and leaves the rest: the value of a property assignment is
+    owned by the setter call (like an argument that is a new object), also when a probe (8.14) watches the property - the probes hear of the write with the object alive.
 
 ### 2.3 Lifetime / cascade deletion
 

@@ -71,7 +71,7 @@ window.Run()
   with the control). `Remove`, `Clear` and `SetItems` act on the list that is shown and destroy what that **list owns** (what came in with `new` or `take`) - exactly what
   `List.Clear()` of the language does, see [ownership](../language/13-ownership.md) - never an object that belongs to somebody else: it is only taken out (see
   [ownership](README.md#ownership)). The same holds for `ComboBox`, `Stepper`, `DataGrid.Add` and `AutoSuggestBox.AddSuggestion`.
-- **`ItemsSource`** shows a list that belongs to someone else (the control does not take it - except a list the call owns: `list.ItemsSource = take mine`, or one made in the assignment before the control is shown; that one belongs to the control and goes when another list is assigned): changes in it (items added or removed) appear by themselves.
+- **`ItemsSource`** shows a list that belongs to someone else (the control does not take it - except a list the call owns: `list.ItemsSource = new List(...)` or `list.ItemsSource = take mine`, also in a running window; that one belongs to the control and goes when another list is assigned): changes in it (items added or removed) appear by themselves.
   `Add`, `Remove` and `Clear` then work **on that list** - an item added with `new` or `take` goes to the list (its owner owns it, the control does not), `Clear` empties
   the list (it stays attached; the objects it owns are destroyed, the others are only taken out). Assigning another list shows that one; **`ItemsSource = undefined`**
   lets go of the source and shows the own list again - the one the control began with, with its items (the markup does this when a binding has no value). The

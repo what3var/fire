@@ -14,6 +14,22 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 17.12.2026 (3): `this.field = try take value` im Setter und ein frisches Objekt an eine Property mit Probe
+
+(Written in English like the docs; the older entries of this file are German.) Two bugs of the implementation, not changes of the specification: (1) `this.f = try take
+value` in a property setter did not take a new object written in the call (`ed.Lexer = new FLx()`) natively (a `DestroyedException` at the next use), while the VM did;
+the setter's value travels in the hand-over list of the accessor, not in the argument list the `try` looked at - fixed in the generator (`MYARGS` of a setter is that list).
+(2) In the VM a property with a probe (every property of an element in a running window has one, `Reflect.ProbeAll` of the root) did not hand a new object to the setter:
+the assignment went through `vmProbedSet`, which called the setter without the hand-over that the unprobed assignment does, so `value is from this` was false and the object died
+at the end of the statement. Decisions of the owner on 17.12.2026, as given: **"Hier sollte `try take` eigentlich funktionieren"** (the setter form `this.field = try take
+value`, instead of `this.lexer = value` + `try value.TakeTo(this)`), and on the probe: **"`new X()` direkt an die Property sollte eigentlich übernommen werden"**; and: **"Frische werte werden immer mit besitz übergeben. und das ziel sollte hoffentlich darauf gerüstet sein, den besitz passend zu behandeln."** - fresh values
+are always handed over with their ownership (like a fresh argument or a returned value), and the target deals with the ownership as it fits: `try take value` takes it,
+a setter that does not take it lets it die once the probes have heard of it, a variable of the caller is never handed over. Implemented as: the assignment to a probed property
+hands the value over like the unprobed one (`vmSetterHand`, `vmProbedSet`) and keeps what the setter did not take alive until the probes have run (as native); the setters of
+the interface (`Lexer`, `ItemsSource` of the list controls, combo box, stepper and data grid, `DataContext`) and of scene3d (`Texture`, `EmissiveTexture`, `Material`) write
+`this.field = try take value`. Tests `tests/cases/native/5544` (try take in setter, method, constructor, interface, `any`, lambda), `5545` (probes) and `5546` (controls
+in a running window). The sentence "a new object in the assignment is not taken after the first picture" is gone from the docs.
+
 ### Nachtrag 17.12.2026 (2): die Ausnahme eines Threads oder Jobs gehoert dem Handler des Wartenden; ein Destruktor, der am normalen Ende wirft
 
 (Written in English like the docs; the older entries of this file are German.) Follow-up of the entries of 16.12. and 17.12.2026 (item 3 there: "the exception of

@@ -225,19 +225,19 @@ somebody else (an object the caller added without `take`, or an element a model 
 A list from `ItemsSource` is a **view of somebody else's list**: `Add`, `Remove` and `Clear` change that list (the objects it owns go, the others are only taken out - a model
 that is shown in a list and a `Clear()` on the control empties the model). **`ItemsSource = undefined`** lets go of it (and nothing else) and shows the own list again, with its
 items, so `Clear` leaves no ghost lists behind. A source that its owner destroyed is replaced by the own list at the next `Clear` or `SetItems`. `ItemsSource` takes a list only when the call owns it
-(`ctl.ItemsSource = take mine`, or a list made in the assignment before the control is in a running window - the markup's `ItemsSource="[Names 'Ada']"`); the list of a
+(`ctl.ItemsSource = take mine`, or a list made in the assignment - `ctl.ItemsSource = new List(...)`, the markup's `ItemsSource="[Names 'Ada']"` - also in a running window); the list of a
 variable stays the program's. To give the control a list that it owns for good use `SetItems(list)` (it takes whatever it is given). The helpers are `UI.M.IsObject(value)` and `UI.M.Own(owner, value)`.
 `tests/cases/native/5496` checks that what is not owned survives, `5497` that the memory stays flat with the rounds, `5542` that `Add(new X())`, `Add(take x)` and
 `Add(x)` end up where this table says, with a source, after the first picture, on VM and native.
 
 ### A setter that keeps an object
 
-`this.field = take value` in a setter ([language](../language/13-ownership.md#in-setters)) is how a control takes what it is given; the caller writes `ctl.Prop = take x`
-(`x` belongs to the caller's scope and goes to the control), or `ctl.Prop = new X()`. A property of an element in a running window is watched by a probe: **a new object in the
-assignment is then not taken by a setter that writes `this.field = value` or `try take value`** - it is destroyed at the end of the statement (`editor.Lexer = new
-UI.Code.FireLexer()` after the first picture), so the setters of the library that keep an object write `take value` or ask for `take` from the caller. Where the object
-may also be one the program keeps (the lexer of the code editor: `editor.Lexer = mine`), the setter takes only what the call owns (`this.lexer = value` and `try value.TakeTo(this)`) and the caller gives `take` for what the editor is to own:
-`editor.Lexer = take lexer`. A setter that only refers to what it gets (`FindBar`, `Target`, `SelectedObject`, `Owner`) takes nothing.
+`this.field = try take value` in a setter ([language](../language/13-ownership.md#in-setters)) is how a control takes what it is given: the caller writes `ctl.Prop = new X()` (a new
+object belongs to the call and goes to the control) or `ctl.Prop = take x` (`x` belongs to the caller's scope and goes to the control), and `ctl.Prop = x` for an object the program keeps
+(the control only refers to it). This holds in a running window as well, where every property is watched by a probe: the new object is handed to the setter all the same
+(`editor.Lexer = new UI.Code.FireLexer()` after the first picture, `list.ItemsSource = new List(...)`), and a setter that does not take it lets it die once the bindings have heard
+of the change. A setter that only refers to what it gets (`FindBar`, `Target`, `SelectedObject`, `Owner`) takes nothing. `tests/cases/native/5546` checks it for `ItemsSource` and `Lexer`
+before and after the first picture, `5545` for the probe itself.
 
 ### Families checked for growth
 
@@ -274,7 +274,7 @@ Rules that came out of this:
   does not own objects that already belong to somebody else.
 - **A property that is a list of the object** (`dialog.FileNames`) stays with the object and goes with it: whoever needs it longer makes a list of his own, `var names = copy dialog.FileNames`. A
   method that **returns** a list gives it to the caller (`OpenFileDialog.ShowMultiple` returns a copy of `FileNames`).
-- **A setter that keeps an object writes `take value`** and the caller gives `ctl.Prop = take x` ([above](#a-setter-that-keeps-an-object)); `ctl.Prop = new X()` after the first picture is not taken.
+- **A setter that keeps an object writes `try take value`**: the caller gives `ctl.Prop = new X()` or `ctl.Prop = take x` for what the control is to own, `ctl.Prop = x` for what the program keeps ([above](#a-setter-that-keeps-an-object)).
 - **A list control's `Add` hands the new object to the list that is shown**: `Add(new X())` and `Add(take x)` work, `Add(x)` only refers; `ItemsSource = undefined` shows the own list again.
 - **`Remove` does not destroy**: after `panel.Remove(child)` the child is still the panel's. If it is not added elsewhere, `delete child`.
 - **Temporaries are fine**: `var pen = new Pen(...)` in `Draw` is destroyed at the end of the block. It used to cost an id of the pen table in the graphics bridge, which was

@@ -456,14 +456,14 @@ The compiler decides this for every path through the setter. If the path that ru
 value is destroyed when the setter returns. Only the name `value` counts (`var v = value; this.f = v` does not pass it on). A value that is not new
 (`shelf.Top = existing`) stays with its owner; the setter only refers to it.
 
-**A setter that keeps its value writes `take`.** `this.field = take value` takes the object whoever owned it - a new object in the assignment, a variable of the
-caller, an object given with `take` - and the field's holder owns it from then on (the caller's variable stays a valid reference as long as the holder lives).
-`this.field = try take value` takes it only when the setter call owns it - an object the caller gave with `take` (`shelf.Top = take item`) - and leaves a
-variable, a field or an object of somebody else with its owner. **A property that has a probe** ([probes](16-probes-and-reflection.md): every property of an element
-of a running window has one, the interface watches them for its bindings) does not give the setter a new object written in the assignment - `obj.Prop = new X()` belongs
-to the statement and dies at its end, so a plain `this.field = value` and `try take value` leave the field with a destroyed object; `this.field = take value` takes it
-(and takes a variable of the caller as well). `obj.Prop = take x` works in every case. A setter that wants the caller's choice writes `try take value`, one that always owns what it gets
-writes `take value`:
+**A setter that keeps its value writes `try take`.** `this.field = try take value` takes the value when the setter call owns it - a new object written in the assignment
+(`shelf.Top = new Item()`) or an object the caller gave with `take` (`shelf.Top = take item`) - and the field's holder owns it from then on. A variable, a field or an object of
+somebody else stays with its owner (`shelf.Top = existing`): the field then only refers to it, as long as the owner keeps it. `this.field = take value` takes it whoever owned it
+(a variable of the caller as well - the caller's variable stays a valid reference as long as the holder lives), for a setter that always wants the object. A new object is handed
+over to the setter like a new object as a parameter or a returned one: **the same holds when a probe watches the property** ([probes](16-probes-and-reflection.md): every property of an
+element of a running window has one, the interface watches them for its bindings) - the probes hear of the write with the object still alive, and a setter that does not take it lets
+it die once they have. A `changing` probe that says no leaves the object with the statement. The caller writes `obj.Prop = new X()` or `obj.Prop = take x` for what the object is to own and
+`obj.Prop = x` for what the program keeps:
 
 ```fire
 class Item {
@@ -472,7 +472,7 @@ class Item {
 }
 class Holder {
     Item kept
-    // takes what it is given with `take`; an object the caller keeps stays the caller's
+    // takes what the call owns; an object the caller keeps stays the caller's
     public Item Held {
         get { return this.kept }
         set { this.kept = try take value }
@@ -487,8 +487,8 @@ print(h.Held is from h)                     // True - the holder owns it
 var mine = new Item("mine")
 h.Held = mine
 print(h.Held is from h)                     // False - the caller keeps what it does not give away
-watched.Held = new Item("lost")             // a watched property: the new object belongs to the statement
-try { print(watched.Held.Name) } catch (DestroyedException e) { print("destroyed at the end of the statement") }
+watched.Held = new Item("fresh")            // a watched property: the new object is handed over all the same
+print(watched.Held.Name + " " + (watched.Held is from watched))   // fresh True
 ```
 
 ## `delete`
