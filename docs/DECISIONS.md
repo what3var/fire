@@ -14,6 +14,42 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 17.12.2026: finally mit eigenem throw/return, resume aus einer Funktion tiefer, nicht gefangene Ausnahme im Hauptprogramm
+
+(Written in English like the docs; the older entries of this file are German.) Follow-up of the entry of 16.12.2026; its open points (1) and (2) are decided
+here, (3) stays. Reasons and scope:
+
+- **`finally` that is left by its own `throw` or `return` while an exception travels through it.** Before: the exception had no owner on its journey, so the
+  displacing `throw`/`return` dropped the last reference and it leaked (one object per case). Now: while the `finally` block runs, the traveling exception (and an
+  ownerless object that a `return` carries through the `finally`) is linked to the scope of the `finally` block (`FinallyHold`, VM and native, `finallyHold` in
+  `fire_rt.h`); at the normal end it is unlinked again and travels on. If the block leaves by its own `throw`/`return`, it dies with that scope. **Destructor
+  order (my choice, to be confirmed):** it is the oldest object of the `finally` scope, so it dies before the objects the block declared (a scope destroys oldest
+  first, SPEC 2.3). With a `throw` that is during the unwinding of the new exception: the `catch` body of the new exception has run on top of the throw site, then
+  the displaced one dies, then the handler scope of the new exception. The alternative - destroying it at the `throw` statement, before the new object is
+  thrown - was not chosen: it needs a second kind of destruction point and would change the order against `return`. `break`/`continue` cannot leave a `finally`
+  (compile errors E4027/E4029), so the cases are `throw` and `return`; checked in a method, a lambda, a generator and a `fire` thread (`catch threads`),
+  nested, in loops, with an exception inside the `finally`: VM and native identical, memory flat over 50,000 rounds (native 5525). The returned object that a
+  `finally`'s own `return` replaces got the same treatment (an addition to the request).
+- **`resume(value)` from a function below the handler.** The rule is: what counts is the function that calls `resume`. Its own scopes (local, object made there,
+  field of an object it owns) and **what it took (`take`) in the argument list of the call** go to the throw site, through any number of calls that pass it
+  on with `take`, for methods and lambdas. A value passed in without `take` stays with its owner (`B`) and dies when `B` ends: the throw site gets a
+  destroyed object. This answers the owner's question: yes, passing it with `take` to `C` makes it go on to the throw. Corrections: the VM already did this;
+  native destroyed the taken value in `finishArgs` of `B` (`finishArgs` now hands the resume value on with `transferTree` while a `UW_RESUME` unwinding is
+  active), and a **lambda** call ignored `take` natively (the argument stayed with the caller until its block ended, the VM destroys it at the end of the
+  call): `xCall` in `cppgenerator8.c` now takes and finishes the argument list like a method call. That second part is a general VM/native fix (5527). The
+  documentation said "or the scope of the function that calls `resume`"; it now names the argument list too (SPEC 7.6, `14-exceptions.md`). Tests: native 5526.
+- **Uncaught exception in the main program.** After the report, the open scopes of the throw site and then the globals are destroyed in the usual order, then the
+  program ends with exit code 1 as before (SPEC 2.3, 7.6). The exception itself dies last (it is handed to the global scope after the report). An exception
+  from a destructor during the teardown is reported and discarded, the teardown goes on, no loop. A destructor that throws at the **normal** end (no earlier
+  failure) still ends the program at once, in both engines (unchanged). Crashes are untouched. VM: `vmUnhandledFn`/`fire.c`, no `quiet` any more. Native:
+  `fire_failEnd` unwinds with `UW_LEAVE`, `g_halting`/`g_failExit` for the end of `main`, the exit code and the trace of a destructor exception (`<main>` is not
+  shown during teardown, like in the VM). **Cost and rule:** native only unwinds when the program uses exceptions, so a class with a `destruct()` now switches
+  the exception machinery on (`UseExceptions` in `RegisterTargets`): otherwise an error without any `try`/`throw` (a division by zero) would not run
+  destructors natively but would in the VM. A small program with a destructor grows by a few KB of generated C (8 KB to 33 KB in the measured toy example).
+  Changed `.expected`: 0660 (the four `free` lines after the report, the old text documented "no destructors") and 5524 (`~Ex99`); new: 5528 and 5525-5527.
+- **Still open:** the exception of a `fire` thread or job stays with the global scope of its thread until the program ends (item 3 of 16.12.2026); a callback
+  without a waiting caller destroys it after the report as before.
+
 ### Nachtrag 16.12.2026: eine geworfene Ausnahme gehoert dem Handler, der sie faengt (kein Parken im globalen Scope)
 
 Anlass: `try { throw new Exception(..) } catch (e) { }` hielt je Wurf rund 210 Byte (nativ) und 240 Byte (VM) bis zum Programmende - das geworfene Objekt ging
@@ -43,7 +79,7 @@ solange er im aktuellen Scope liegt." Umgesetzt wie folgt (VM und nativ gleich, 
   Scope der Funktion, die `resume` ruft), wird er das Ergebnis des `throw`-Ausdrucks und dort von den Temporaeren der Anweisung uebernommen (`adopt`, jetzt auch
   in der VM); gehoert er einem aeusseren Scope (Variable ausserhalb des `try`, Feld), bleibt der Besitz dort. Ein gespeichertes `e`, das nach dem Ende des
   Handlers `resume` ruft: wie bisher die `ArgumentException` "this exception is not being handled right now" - kein Leck.
-- **Nicht gefangen**: das Hauptprogramm endet mit der Meldung (kein Abwickeln, kein Destruktor - die VM gibt alles ohne Destruktoren frei, nativ endet der Prozess);
+- **Nicht gefangen** (superseded by the entry of 17.12.2026: the destructors now run after the report): das Hauptprogramm endet mit der Meldung (kein Abwickeln, kein Destruktor - die VM gibt alles ohne Destruktoren frei, nativ endet der Prozess);
   der Callback, den kein Native erwartet, und die Lambda-Grenze des Hosts (`fire_cbReport`): gemeldet, danach `excDiscard` (zerstoert, Destruktoren laufen);
   die Ausnahme eines `fire`-Threads und eines Jobs gehoert weiter dem globalen Scope des Threads (`threadUnhandled`/`jobUnhandled`: sie reist zu einem anderen
   Thread und der Scope ihres Threads wartet im Friedhof) und stirbt mit dem Programm.
