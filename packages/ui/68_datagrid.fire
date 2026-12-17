@@ -41,6 +41,8 @@ namespace UI {
     [Markup]
     class DataGrid : Element {
         List items
+        // the own list of the grid (it goes with the grid): `ItemsSource = undefined` shows it again
+        List homeItems
         [NoMarkup]
         public List<DataGridColumn> Columns
         // display row -> index in items (sorted); the column it is sorted by (-1: as the list has them)
@@ -86,6 +88,7 @@ namespace UI {
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.items = new List()
+            this.homeItems = this.items
             this.Columns = new List<DataGridColumn>()
             this.order = new int[0]
             this.Vbar = new Scroller(false)
@@ -103,20 +106,21 @@ namespace UI {
         [NoMarkup]
         public defined int Count { get { return this.items.Count } }
 
-        // Appends a row; an object belongs to the table from now on.
+        // Appends a row; the list owns what it is given with `take` or as a new object (`grid.Add(new Row())`), a row that the caller keeps is only referred to.
         public any Add(any item) {
-            UI.M.Own(this, item)
             this.items.Add(item)
+            if (UI.M.IsObject(item)) { try item.TakeTo(this.items) }
             this.Invalidate()
             return item
         }
 
-        // The rows: a list of the program (it stays its owner's; changes in it show by themselves).
+        // The rows: a list of the program (it stays its owner's; changes in it show by themselves); `Add` then works on that list. `undefined` shows the own list of the
+        // grid again (the one it began with, with its rows).
         public List ItemsSource {
             get { return this.items }
             set {
                 this.CancelEdit()
-                this.items = value
+                this.items = value == undefined ? this.homeItems : value
                 this.seenCount = -1
                 this.SelectedIndex = -1
                 this.Vbar.Set(0)

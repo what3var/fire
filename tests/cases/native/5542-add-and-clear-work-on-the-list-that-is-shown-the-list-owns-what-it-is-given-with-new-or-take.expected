@@ -1,0 +1,16 @@
+ok: own list: new, take, a variable, a number, a text
+ok: the source is shown
+ok: Add on a source: the source holds the elements and owns what came with new or take
+ok: Remove on a source destroys what the source owns
+ok: and only takes out what it does not own
+ok: Clear empties the source, it stays attached, what it owns goes
+ok: ItemsSource = undefined shows the own list again, with its elements
+ok: Clear of the own list
+ok: a source that is destroyed: Clear works on the own list
+ok: ComboBox.Add on a source
+ok: ComboBox.Clear empties the source
+ok: ComboBox: the own list again
+ok: Stepper.Add on a source
+ok: Stepper.Clear empties the source
+ok: no object of the rounds is left
+ok: no growth with the rounds

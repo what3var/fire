@@ -37,7 +37,9 @@ In markup ([Markup](markup.md)) the editor is the element `CodeEditor` of the na
 The handlers get the editor and the arguments of the event: `undefined Complete(any sender, int offset)`, `undefined Hover(any sender, int offset,
 int line, int column)`, `undefined Signature(any sender, int offset)`; they answer with `this.code.ShowCompletion(...)` / `ShowHover(...)` /
 `ShowSignature(...)`. `Language` is the name of a language (`fire`; anything else: no colours) - a lexer of another language is set from code with
-`Lexer`. A find bar of the window is the element `FindBar` (below): `<code:FindBar Name="find" Target="{Expr this.code}"/>` after the editor, or
+`Lexer`: `editor.Lexer = take lexer` gives it to the editor (it goes with the editor, and when another lexer or `Language` replaces it); a lexer that the program keeps in a variable (`editor.Lexer = mine`)
+stays the program's. `editor.Lexer = new UI.Code.FireLexer()` is not reliable: in a running window a new object in the assignment dies at the end of the
+statement (the property is watched), so give it with `take` ([ownership](README.md#a-setter-that-keeps-an-object)). A find bar of the window is the element `FindBar` (below): `<code:FindBar Name="find" Target="{Expr this.code}"/>` after the editor, or
 `FindBar="{Expr this.find}"` on the editor after the bar - either ties the two (`{Expr ...}` is evaluated where the element is made, so the other one
 must come first).
 

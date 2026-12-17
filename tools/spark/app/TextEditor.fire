@@ -23,7 +23,8 @@ namespace SparkApp {
             this.Code.ReadOnly = doc.ReadOnly
             this.Language = host.LanguageFor(doc.Path != "" || !doc.Title.EndsWith(".diff") ? doc.Path : doc.Title)
             if (this.Language != undefined) {
-                this.Code.Lexer = this.Language.Lexer()
+                var lexer = this.Language.Lexer()
+                this.Code.Lexer = take lexer   // (the editor owns the lexer of its language)
                 this.isScript = this.Language.Id == "fire"
                 this.Language.Opened(doc, doc.Text())
             }

@@ -170,7 +170,8 @@ namespace SparkCircuit {
             this.Bottom.Add(this.ProblemList)
             this.Script = new UI.Code.CodeEditor("", 0, 0, -1, -1)
             this.Script.ReadOnly = true
-            this.Script.Lexer = new UI.Code.FireLexer()
+            var lexer = new UI.Code.FireLexer()
+            this.Script.Lexer = take lexer
             this.Bottom.Add(this.Script)
             this.view.Add(this.Bottom)
             // the palette: spark's Toolbox, or one of its own

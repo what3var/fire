@@ -156,7 +156,8 @@ namespace UI {
     class ItemsControl : Element {
         [NoMarkup]
         public List Items
-        // the list the control began with: while another list is shown without being owned (`ItemsSource`) it stays - the markup puts it back when a binding has no value
+        // the own list of the control (it belongs to the control and goes with it): while another list is shown without being owned (`ItemsSource`) it stays - the markup
+        // puts it back when a binding has no value
         List homeItems
         [NoMarkup]
         public CollectionView View
@@ -221,87 +222,86 @@ namespace UI {
 
         public override bool Focusable() { return true }
 
-        // Appends an element; an object belongs to the list from now on (numbers and text belong to nobody).
+        // Appends an element to the list that is shown (the own one, or the list of `ItemsSource`). The list owns what it is given with `take` (`list.Add(take x)`) or
+        // as a new object (`list.Add(new Row())`): `Add(new Row())` and `Add(take row)` hand the element to the list; an element that the caller keeps (a variable,
+        // a field, an object of somebody else) is only referred to and stays the caller's. Numbers and text belong to nobody. The control owns no element itself.
         public any Add(any item) {
-            UI.M.Own(this, item)
             this.Items.Add(item)
+            if (UI.M.IsObject(item)) { try item.TakeTo(this.Items) }   // (the new object or the one given with `take`: the list; with the list that is shown, a foreign one too)
             this.Invalidate()
             return item
         }
 
-        // Takes the element out of the list. An object that belongs to this control is destroyed, one that belongs to somebody else (an element of the list of `ItemsSource`,
-        // an object of the program) is only taken out - numbers and text are values anyway. To keep an element that was added, give it to its new holder first
-        // (`item.TakeTo(holder)`).
+        // Takes the element out of the list that is shown. What the list owns is destroyed (after the selection and its watchers have moved off it), an element that
+        // belongs to somebody else (an object of the program that the list only refers to) is only taken out - numbers and text are values anyway. To keep an element
+        // that the list owns, give it to its new holder first (`item.TakeTo(holder)`).
         public undefined Remove(any item) {
             var index = this.Items.IndexOf(item)
             if (index < 0) { return }
             this.DropRows()   // (the rows hold the items as their data context: they go first)
-            bool ours = UI.M.Owns(this, this.Items, item)
+            bool ours = UI.M.IsObject(item) && item is from this.Items
+            if (ours) { item.TakeTo(this) }   // (the list lets go of it, it dies below)
             this.Items.RemoveAt(index)
             if (this.SelectedIndex >= this.Items.Count) { this.SelectedIndex = this.Items.Count - 1 }
             this.seenSelected = this.SelectedIndex
             this.Refresh()
             this.SelectedChanged()
             // (last: whoever watched `selectedItem` has been told that the element is gone; one that is in the list twice stays while one place is left)
-            if (ours && this.Items.IndexOf(item) < 0) { delete item }
+            if (ours) {
+                if (this.Items.IndexOf(item) < 0) { delete item } else { item.TakeTo(this.Items) }
+            }
         }
 
         // The selection leaves its element and the watchers of `selectedItem` are told while the old elements are still alive.
         undefined ResetSelection_() {
-            // (the list of `ItemsSource` may have been destroyed by its owner: the control gets a list of its own again before it looks at the rows)
-            if (!(this.Items is alive)) { this.Items = new List() }
+            // (the list of `ItemsSource` may have been destroyed by its owner: the control shows its own list again before it looks at the rows)
+            if (!(this.Items is alive)) { this.Items = this.homeItems }
             this.SelectedIndex = -1
             this.seenSelected = -1
             this.SelectedChanged()
         }
 
-        // Removes all elements. Those that belong to this control are destroyed, the others (numbers, text, objects of somebody else) are not. The own list stays and is
-        // emptied; the list of `ItemsSource` belongs to somebody else: it is let go as it is, and an element that `Add` gave to the control while it was shown stays
-        // with the control (it is in that list) until the control goes.
+        // Removes all elements of the list that is shown - the own list or the list of `ItemsSource`, which stays attached (it is emptied; to let go of it, `ItemsSource =
+        // undefined`). What the list owns is destroyed (`List.Clear()`: what was added with `take` or as a new object), what it only refers to is not.
         public undefined Clear() {
             this.DropRows()
             this.ResetSelection_()
-            List doomed = undefined
-            if (this.Items is from this) {
-                doomed = UI.M.Leaving(this, this.Items, undefined)
-                this.Items.Clear()
-            } else {
-                this.Items = new List()
-            }
+            this.Items.Clear()
             this.scroller.Set(0)
             this.Refresh()
             this.SelectedChanged()
-            if (doomed != undefined) { UI.M.Destroy(this, doomed) }
         }
 
-        // The list of elements; assigning it shows the list without owning it (it belongs to whoever has it, e.g. the window; changes in it
-        // are shown by the list by itself).
+        // The list of elements: another list is shown without being owned (it belongs to whoever has it, e.g. the window; changes in it are shown by the list by itself).
+        // `Add`, `Remove` and `Clear` then work on that list. `undefined` lets go of it and shows the own list again (the one the control began with, with its elements).
+        // The list is not taken: use `SetItems` to give the control a list.
         public List ItemsSource {
             get { return this.Items }
-            set { this.SetItems(value, false); this.Items = value }   // (a new list - no one else has it - belongs to the control: the field claims it, SPEC 2.1)
+            set { this.SetItems(value == undefined ? this.homeItems : value, false) }
         }
 
-        // Replaces the elements by `list`; `own`: the list belongs to this control from now on. The list that was there goes, when it was the control's own, with the
-        // elements the control owns and `list` does not hold; the list of `ItemsSource` and its elements stay (they belong to somebody else). A list that is shown without
-        // being owned (`own` false, `ItemsSource`) does not take the place of the list the control began with: that one stays with its elements, it may come back.
+        // Shows `list`. `own`: it becomes the own list of the control and belongs to it (it goes with the control); the own list that was there goes with the elements it owns
+        // and `list` does not hold (those that `list` holds go to `list`). Without `own` (what `ItemsSource` does) the list belongs to somebody else: the own list stays,
+        // with its elements, and comes back with `ItemsSource = undefined`.
         public undefined SetItems(List list, bool own = true) {
             this.DropRows()
             this.ResetSelection_()
             List old = undefined
-            List doomed = undefined
-            if (this.Items is from this && this.Items != list && (own || this.Items != this.homeItems)) {
-                old = this.Items
-                if (old == this.homeItems) { this.homeItems = undefined }
-                doomed = UI.M.Leaving(this, old, list)
+            if (own && this.homeItems != list) {
+                old = this.homeItems
+                for (var i = 0; i < list.Count; i = i + 1) {
+                    any item = list[i]
+                    if (UI.M.IsObject(item) && item is from old) { item.TakeTo(list) }
+                }
+                list.TakeTo(this)
+                this.homeItems = list
             }
-            if (own) { list.TakeTo(this) }
             replace this.View = undefined   // (a view that belongs to this control goes with the list it showed)
             this.Items = list
             this.scroller.Set(0)
             this.Refresh()
             this.SelectedChanged()
             if (old != undefined) { delete old }
-            if (doomed != undefined) { UI.M.Destroy(this, doomed) }
         }
 
         // Shows the elements of a CollectionView (the selection follows its `current`).

@@ -1,4 +1,3 @@
-not watched, new: True, owned by the slot: True
 watched, take: True, owned by the slot: True
 watched, a variable of the caller: True, owned by the slot: False, mine owned by the slot: False
 editor, take: True, owned by the editor: True

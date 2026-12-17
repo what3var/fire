@@ -1,6 +1,6 @@
 #import "ui"
-// Clear, Remove and SetItems of the controls destroy what the control owns (what Add gave to it) and nothing else: an object of the program that was only put into
-// the list survives, numbers and text are values anyway. Every control is looked at twice: once with what it owns, once with what is somebody else's.
+// Clear, Remove and SetItems of the controls destroy what the list that is shown owns (what Add gave to it with `new` or `take`) and nothing else: an object of the program
+// that was only put into the list survives, numbers and text are values anyway. Every control is looked at twice: once with what it owns, once with what is somebody else's.
 class Thing {
     public static int Alive = 0
     public string Name
@@ -43,10 +43,12 @@ source.Add(mine)
 box.ItemsSource = source
 Check.Say("the list of ItemsSource shows its elements", box.Count == 2)
 box.Clear()
-Check.Say("Clear lets go of the source and its elements", source.Count == 2 && s1 is alive && mine is alive && Thing.Alive == 2 && box.Count == 0)
-box.ItemsSource = source
-box.ItemsSource = new List()
-Check.Say("a new list instead of the source: the source stays", source.Count == 2 && s1 is alive && Thing.Alive == 2)
+Check.Say("Clear empties the source (it stays attached) and destroys only what the source owns", source.Count == 0 && box.Items == source && s1 is alive && mine is alive && Thing.Alive == 2 && box.Count == 0)
+source.Add(s1)
+source.Add(mine)
+var elsewhere = new List()
+box.ItemsSource = elsewhere
+Check.Say("another list instead of the source: the source stays", source.Count == 2 && s1 is alive && Thing.Alive == 2)
 
 // SetItems: the list that was there goes with what the box owns; what the new list holds stays
 var list1 = new List()
@@ -54,7 +56,7 @@ list1.Add(new Thing("l1"))
 list1.Add(new Thing("l2"))
 box.SetItems(list1)
 box.Add(new Thing("l3"))
-Check.Say("SetItems with an owned list", box.Count == 3 && Thing.Alive == 5)
+Check.Say("SetItems with an owned list", box.Count == 3 && Thing.Alive == 5 && list1 is alive)
 var list2 = new List()
 list2.Add(box.Items[0])
 list2.Add(s1)
@@ -118,16 +120,19 @@ var shown = new List()
 shown.Add(mine)
 combo.Add(new Thing("c4"))
 combo.ItemsSource = shown
-Check.Say("ItemsSource replaces an owned list: it goes with what the box owned", combo.Count == 1 && Thing.Alive == 2 && mine is alive)
+Check.Say("ItemsSource shows another list: the own list stays with what it owns", combo.Count == 1 && Thing.Alive == 3 && mine is alive)
 combo.Clear()
-Check.Say("ComboBox.Clear of a list that is somebody else's", shown.Count == 1 && combo.Count == 0 && mine is alive)
+Check.Say("ComboBox.Clear empties the list of somebody else and keeps what it does not own", shown.Count == 0 && combo.Count == 0 && mine is alive && Thing.Alive == 3)
+shown.Add(mine)
 combo.SetItems(new List())
-Check.Say("SetItems of a new list replaces the list of somebody else", shown.Count == 1 && Thing.Alive == 2)
+Check.Say("SetItems of a new list replaces the own list (c4 goes with it), the list of somebody else stays", shown.Count == 1 && Thing.Alive == 2)
 var fresh = new UI.ComboBox(210, 90, 150, 24)
 ui.Add(fresh)
 fresh.Add(new Thing("f1"))
 fresh.ItemsSource = shown
-Check.Say("the list a box began with stays while another one is shown (the markup puts it back)", fresh.Count == 1 && Thing.Alive == 3)
+Check.Say("the list a box began with stays while another one is shown", fresh.Count == 1 && Thing.Alive == 3)
+fresh.ItemsSource = undefined
+Check.Say("ItemsSource = undefined puts the own list back (the markup does it when a binding has no value)", fresh.Count == 1 && fresh.ItemsSource != shown && shown.Count == 1 && Thing.Alive == 3)
 
 var stepper = new UI.Stepper(210, 40, 150, 24)
 ui.Add(stepper)

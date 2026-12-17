@@ -1,0 +1,112 @@
+#import "ui"
+#import "process"
+// The list of a control (the own one, or the one of `ItemsSource`) owns what it is given with `Add(new X())` or `Add(take x)`; an element that the caller keeps (a variable)
+// is only referred to. `Clear` and `Remove` work on the list that is shown: the list of `ItemsSource` is emptied (and stays attached), `ItemsSource = undefined` shows the own list again.
+// Nothing is destroyed twice and no list is left behind. Looked at after the first picture, when the control is watched by its window.
+// 100 rounds to warm up, then 1500 rounds: the resident memory may not grow by more than 512 KB, and no object of the rounds stays.
+class Thing {
+    public static int Alive = 0
+    public string Name
+    construct(string name) { this.Name = name; Thing.Alive = Thing.Alive + 1 }
+    destruct() { Thing.Alive = Thing.Alive - 1 }
+}
+class Check {
+    public static undefined Say(string what, bool ok) { print((ok ? "ok: " : "WRONG: ") + what) }
+    public static int Rss() { return Process.MemoryOf(Process.CurrentId) }
+}
+var fb = new Framebuffer(600, 400)
+var ui = new UI.Root(fb, systemScale: false)
+var box = new UI.ListBox(0, 0, 200, 100)
+var combo = new UI.ComboBox(210, 0, 150, 24)
+var stepper = new UI.Stepper(210, 40, 150, 24)
+ui.Add(box)
+ui.Add(combo)
+ui.Add(stepper)
+ui.Draw()
+var mine = new Thing("mine")
+
+// the own list: a new object and `take` are the list's, a variable is only referred to
+box.Add(new Thing("new"))
+var given = new Thing("given")
+box.Add(take given)
+box.Add(mine)
+box.Add(3)
+box.Add("text")
+Check.Say("own list: new, take, a variable, a number, a text", box.Count == 5 && box.Items[0] is from box.Items && box.Items[1] is from box.Items && !(box.Items[2] is from box.Items) && !(box.Items[0] is from box))
+var home = box.Items
+
+// a list of the program as source: Add works on it, the source owns what comes with new or take
+var source = new List()
+box.ItemsSource = source
+Check.Say("the source is shown", box.Items == source && box.Count == 0)
+box.Add(new Thing("s1"))
+var s2 = new Thing("s2")
+box.Add(take s2)
+box.Add(mine)
+Check.Say("Add on a source: the source holds the elements and owns what came with new or take", source.Count == 3 && source[0] is from source && source[1] is from source && !(source[2] is from source) && Thing.Alive == 5)
+box.Remove(source[0])
+Check.Say("Remove on a source destroys what the source owns", source.Count == 2 && Thing.Alive == 4)
+box.Remove(mine)
+Check.Say("and only takes out what it does not own", source.Count == 1 && mine is alive && Thing.Alive == 4)
+box.Add(mine)
+box.Clear()
+Check.Say("Clear empties the source, it stays attached, what it owns goes", source.Count == 0 && box.Items == source && Thing.Alive == 3 && mine is alive)
+box.ItemsSource = undefined
+Check.Say("ItemsSource = undefined shows the own list again, with its elements", box.Items == home && box.Count == 5 && home is alive && Thing.Alive == 3)
+box.Clear()
+Check.Say("Clear of the own list", box.Count == 0 && box.Items == home && Thing.Alive == 1 && mine is alive)
+
+// a source that its owner destroys: the control shows its own list again
+var gone = new List()
+gone.Add(new Thing("g"))
+box.ItemsSource = gone
+delete gone
+box.Clear()
+Check.Say("a source that is destroyed: Clear works on the own list", box.Items == home && Thing.Alive == 1)
+
+// the combo box and the stepper do the same
+var cs = new List()
+combo.ItemsSource = cs
+combo.Add(new Thing("c1"))
+combo.Add(mine)
+Check.Say("ComboBox.Add on a source", cs.Count == 2 && cs[0] is from cs && !(cs[1] is from cs) && Thing.Alive == 2)
+combo.Clear()
+Check.Say("ComboBox.Clear empties the source", cs.Count == 0 && Thing.Alive == 1 && mine is alive)
+combo.ItemsSource = undefined
+combo.Add(new Thing("c2"))
+Check.Say("ComboBox: the own list again", combo.Count == 1 && combo.ItemsSource != cs && Thing.Alive == 2)
+var ss = new List()
+stepper.ItemsSource = ss
+stepper.Add(new Thing("t1"))
+stepper.Add(mine)
+Check.Say("Stepper.Add on a source", ss.Count == 2 && ss[0] is from ss && !(ss[1] is from ss) && Thing.Alive == 3)
+stepper.Clear()
+Check.Say("Stepper.Clear empties the source", ss.Count == 0 && Thing.Alive == 2 && mine is alive)
+stepper.ItemsSource = undefined
+
+// the rounds
+box.Clear()
+combo.Clear()
+var before = 0
+var round = new List()
+for (var f = 1; f <= 1600; f++) {
+    if (f == 101) { before = Check.Rss() }
+    box.ItemsSource = round
+    box.Add(new Thing("a"))
+    var t = new Thing("b")
+    box.Add(take t)
+    box.Add(mine)
+    box.Remove(round[0])
+    box.Clear()
+    box.ItemsSource = undefined
+    box.Add(new Thing("c"))
+    combo.Add(new Thing("d"))
+    box.Clear()
+    combo.Clear()
+    ui.Draw()
+}
+var after = Check.Rss()
+Check.Say("no object of the rounds is left", Thing.Alive == 1 && mine is alive && box.Count == 0 && combo.Count == 0)
+if (before < 0 || after - before < 512 * 1024) { print("ok: no growth with the rounds") }
+else { print("grew by " + ((after - before) / 1024) + " KB in 1500 rounds") }
+//# name: Add and Clear work on the list that is shown, the list owns what it is given with new or take (VM and native)

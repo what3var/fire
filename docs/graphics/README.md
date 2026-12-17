@@ -95,6 +95,36 @@ transparent source pixels - alpha 0, or the colour key / transparent index of a 
 of a method goes at its end) and its slot in the table of the library is used again - drawing code may make one for every call; the `Id` of a destroyed brush or pen
 never becomes valid for another one (it carries a counter of how often its slot was used), so a number kept longer than its object only fails.
 
+### What stays of a framebuffer or a renderer that is destroyed: one slot
+
+A `Framebuffer`, a `Renderer` and a font are numbers (`Id`) into tables of the graphics bridge (`fire_bridge_graphics.h`: `FireGfxTables`). Destroying one frees what it
+holds - the pixels (and the twin on the GPU), the renderer with its reference to the target, a loaded font - and leaves **its slot**: one pointer (8 bytes on a 64-bit
+target, 4 on a 32-bit one) in the table of the framebuffers and one in that of the renderers. The tables **never reuse a slot of a framebuffer, a renderer or a font** (unlike
+brushes and pens, see above), they only grow, by doubling their capacity. A slot costs 8 bytes in each table (400,000 renderers or framebuffers made and destroyed: +3.1 MB; the same number of brushes: +0). Measured with 2000 opens and closes each (VM and
+native alike, 64 bit; `Framebuffer.Id` of a new one after the rounds minus the one before):
+
+| What is opened and closed | Ids of framebuffers taken | Slots kept | Memory after the warm-up |
+| --- | --- | --- | --- |
+| a popup that is a plain element (`ShowPopup`/`ClosePopup`) | 0 | none | 0 |
+| a context menu or the menu of a menu bar (`ShowMenu`, `MenuBar.Open`) | 1 per open (the kept surface of the popup, with its renderer) | 8 + 8 bytes | 16 bytes per open |
+| a dialog window (`UI.DialogWindow`, 640 x 480: 1.2 MB of pixels) | 2 per dialog | 2 framebuffer slots and the renderer slots of its root: 16 to 32 bytes | 12 to 16 bytes per dialog measured (8000 dialogs: +16 KB per 1000 after the warm-up) - the 1.2 MB of pixels are freed (2.4 GB would be left after 2000 dialogs otherwise) |
+| a frame | 0 | none | 0 |
+
+So the cost is **a few dozen bytes for each popup, menu or dialog that is opened - never for a frame**, and nothing but the table slot: the pixel buffers, the renderers and
+the native handles are freed with their objects (`fire_gfx_fbRelease`, `fire_gfx_rendererDelete`). A window that is used all day grows by about 16 bytes for each menu opened:
+**a megabyte is reached after about 65,000 menus** (about 32,000 dialogs - 2 framebuffers each), because the capacity of a table doubles (the real use is at most twice the
+slots). A program that opens a surface in a loop of its own (an image for every frame) is different: `Framebuffer.Id` goes up with each `new Framebuffer`, so keep and
+reuse such a picture (`Resize`) instead of making a new one.
+
+**Why there is no pool yet:** a slot can be given again only when an id that was kept longer than its object cannot reach the next object in it. Brushes and pens have that
+(the high bits of the id count how often the slot was used, `FireGfxIdPool`); the framebuffer, renderer and font ids are plain indices, and several places read them as
+such: `fire_gfxb_fbOf`/`fire_gfxb_rendererOf` and the direct `t->framebuffers[id]`/`t->renderers[id]` of `fire_bridge_graphics.h` (also `Framebuffer.Destroy`,
+`Slice`, `RndCreate`, the presenter hooks), `native/abi/fire_gfx_host.h` (the host of the VM and the editor: `fire_gfx_host_reset` empties the tables at the end of a program,
+and the host finds a framebuffer by its number to show it), the scene3d bridge (`fire_bridge_scene3d.h`, DirectDrawing reads `t->framebuffers[fb.i]`), the windows bridge
+(a window holds the id of the framebuffer it shows) and `libforge.c`, which includes the host header. All of them would have to carry the generation counter, and a window
+that shows a framebuffer by number would show another one if a destroyed id were given again. The ROADMAP ("Id tables of framebuffers, renderers and fonts: a free list and
+a generation counter") has it as a last item; it becomes worth doing when a program is meant to run for months and open surfaces without a pause (a kiosk), not before.
+
 **Alpha blending** (`renderer.AlphaBlending`, on by default) mixes translucent colours with what is below - in an RGBA framebuffer. In a palette
 framebuffer an alpha from 128 is opaque, below it nothing is drawn. `Clear` and `ClearTo` always set the pixels as they are.
 

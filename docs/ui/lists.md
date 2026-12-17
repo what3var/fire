@@ -62,15 +62,20 @@ window.Run()
 | Way | Markup | Code |
 | --- | --- | --- |
 | items of the element | `<Item>Ada</Item>` | `list.Add(item)`, `Remove(item)`, `Clear()`, `SetItems(list)` |
-| a list of the program | `ItemsSource="{Binding People}"` | `list.ItemsSource = people` |
+| a list of the program | `ItemsSource="{Binding People}"` | `list.ItemsSource = people` (`= undefined` lets go of it) |
 | a sorted / filtered view | `View="ByName"` with a `<CollectionView Key="ByName" .../>` in the resources | `list.SetView(view, false)` |
 
-- An **item** is any value: a text, a number or an object. An object given to `Add` belongs to the list from then on; `SetItems(list, own = true)`
-  hands over a whole list. `Remove`, `Clear` and `SetItems` (and a new `ItemsSource`) destroy only what the control **owns**: the objects that `Add` gave to it, never
-  an object that already belonged to somebody else - one put into the list with `list.Items.Add(x)`, or a model list shown with `ItemsSource`, stays alive and
-  is only taken out (see [ownership](README.md#ownership)). The same holds for `ComboBox`, `Stepper` and `MenuItem.Clear()`.
-- **`ItemsSource`** shows a list that belongs to someone else: changes in it (items added or removed) appear by themselves, and assigning another
-  list shows that one. After a change *inside* the items (a name changed) call `list.Refresh()`.
+- An **item** is any value: a text, a number or an object. The **list** that is shown owns its objects, the control owns no item itself: `list.Add(new Person(...))` and
+  `list.Add(take person)` give the object to the list; `list.Add(person)` with an object that the caller keeps (a variable, a field, an object of somebody else)
+  only refers to it - the caller has to keep it alive as long as the list shows it. `SetItems(list, own = true)` makes `list` the own list of the control (it goes
+  with the control). `Remove`, `Clear` and `SetItems` act on the list that is shown and destroy what that **list owns** (what came in with `new` or `take`) - exactly what
+  `List.Clear()` of the language does, see [ownership](../language/13-ownership.md) - never an object that belongs to somebody else: it is only taken out (see
+  [ownership](README.md#ownership)). The same holds for `ComboBox`, `Stepper`, `DataGrid.Add` and `AutoSuggestBox.AddSuggestion`.
+- **`ItemsSource`** shows a list that belongs to someone else (the control does not take it): changes in it (items added or removed) appear by themselves.
+  `Add`, `Remove` and `Clear` then work **on that list** - an item added with `new` or `take` goes to the list (its owner owns it, the control does not), `Clear` empties
+  the list (it stays attached; the objects it owns are destroyed, the others are only taken out). Assigning another list shows that one; **`ItemsSource = undefined`**
+  lets go of the source and shows the own list again - the one the control began with, with its items (the markup does this when a binding has no value). The
+  own list is the only list the control owns, so `Clear` makes no ghost lists. After a change *inside* the items (a name changed) call `list.Refresh()`.
 - **`DisplayMember`** names the property shown for an object; without it the item itself is shown as text.
 - **`ItemTemplate`** (a [`DataTemplate`](styling.md#data-templates)) builds an element for every row; such rows are for display only.
 

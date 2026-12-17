@@ -4,8 +4,8 @@ ok: Remove only takes out what is somebody else's
 ok: Clear destroys what the box owns and keeps the others
 ok: Clear empties the list that is there
 ok: the list of ItemsSource shows its elements
-ok: Clear lets go of the source and its elements
-ok: a new list instead of the source: the source stays
+ok: Clear empties the source (it stays attached) and destroys only what the source owns
+ok: another list instead of the source: the source stays
 ok: SetItems with an owned list
 ok: SetItems keeps the elements of the new list and destroys the others
 ok: SetItems with the same list changes nothing
@@ -22,10 +22,11 @@ ok: ComboBox.Remove of an item that was added
 ok: ComboBox.Clear
 ok: ComboBox.SetItems: the list that was there goes with what the box owned
 ok: ComboBox.Clear of the list that it owns now: an element of somebody else stays
-ok: ItemsSource replaces an owned list: it goes with what the box owned
-ok: ComboBox.Clear of a list that is somebody else's
-ok: SetItems of a new list replaces the list of somebody else
-ok: the list a box began with stays while another one is shown (the markup puts it back)
+ok: ItemsSource shows another list: the own list stays with what it owns
+ok: ComboBox.Clear empties the list of somebody else and keeps what it does not own
+ok: SetItems of a new list replaces the own list (c4 goes with it), the list of somebody else stays
+ok: the list a box began with stays while another one is shown
+ok: ItemsSource = undefined puts the own list back (the markup does it when a binding has no value)
 ok: stepper items
 ok: Stepper.Clear
 ok: Stepper.SetItems

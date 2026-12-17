@@ -1,9 +1,10 @@
 #import "ui"
 #import "ui.code"
 // Assigning to a property (a setter) hands the value to the setter call. A setter that keeps it writes `this.field = try take value` (or `= take value`): the object is
-// the owner's from then on when the caller gave it with `take` - and when the caller wrote a new object in the assignment, as long as nobody watches the property: a
-// property that has a probe (the elements of a running window have) does not take a new object made in the statement, it dies at the end of the statement. The lexer of a code
-// editor is such a property: a lexer given with `take` belongs to the editor and goes with the next one; one that the program keeps stays the program's.
+// the owner's from then on when the caller gave it with `take`; one that the caller keeps (a variable) stays the caller's. A new object written in the assignment
+// (`h.Held = new Mark()`) is not taken by a property that has a probe (the elements of a running window have), it dies at the end of the statement - so `take` is
+// the form that works everywhere. The lexer of a code editor is such a property: a lexer given with `take` belongs to the editor and goes with the next one; one that the
+// program keeps stays the program's.
 interface IMark { }
 class Mark : IMark {
     public string Name
@@ -16,11 +17,7 @@ class Slot {
         set { this.kept = try take value }
     }
 }
-// not watched: a new object in the assignment is taken
-var plain = new Slot()
-plain.Held = new Mark("fresh")
-print("not watched, new: " + (plain.Held is alive) + ", owned by the slot: " + (plain.Held is from plain))
-// watched (a probe, like the elements of a window): `take` works, a new object in the assignment does not
+// watched (a probe, like the elements of a window)
 var watched = new Slot()
 probe watched.Held changed { var seen = 1 }
 var given = new Mark("given")

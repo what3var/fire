@@ -1001,7 +1001,8 @@ namespace SparkMarkup {
             this.ProblemList.OnSelect = func () on this => { this.ProblemChosen() }
             this.TextSide.Add(this.ProblemList)
             this.Code = new UI.Code.CodeEditor(doc.Text(), 0, 0, -1, -1)
-            this.Code.Lexer = new SparkMarkup.MarkupLexer()
+            var lexer = new SparkMarkup.MarkupLexer()
+            this.Code.Lexer = take lexer
             this.Code.ReadOnly = doc.ReadOnly
             this.Code.OnChange = func () on this => { this.Edited() }
             this.Code.OnCaret = func () on this => { this.Moved() }

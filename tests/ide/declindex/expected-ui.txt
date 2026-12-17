@@ -78,9 +78,7 @@ class UI.M  [00_core.fire]
   method public static Abs(defined int a) : defined int
   method public static Clamp(defined int v, defined int low, defined int high) : defined int
   method public static Own(any owner, any value) : undefined
-  method public static Owns(any owner, any list, any item) : bool
-  method public static Leaving(any owner, List old, List keep) : List
-  method public static Destroy(any owner, List doomed) : undefined
+  method public static IsObject(any value) : bool
   method public static Sin(defined int degrees) : defined int
   method public static Cos(defined int degrees) : defined int
   method public static IsPlain(any value) : bool
@@ -2371,6 +2369,7 @@ class UI.DataGridColumn  [68_datagrid.fire]
 @Markup
 class UI.DataGrid : UI.Element  [68_datagrid.fire]
   field private items : List
+  field private homeItems : List
   @NoMarkup
   field public Columns : List<UI.DataGridColumn>
   field private order : int[]

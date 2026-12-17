@@ -231,51 +231,48 @@ namespace UI {
 
         int Count { get { return this.items.Count } }
 
-        // Appends a choice; an object belongs to the stepper from now on. The first one is chosen.
+        // Appends a choice to the list that is shown (the own one, or the list of `ItemsSource`). The list owns what it is given with `take` or as a new object
+        // (`stepper.Add(new Choice())`); a choice that the caller keeps is only referred to. The first one is chosen.
         public any Add(any item) {
-            UI.M.Own(this, item)
             this.items.Add(item)
+            if (UI.M.IsObject(item)) { try item.TakeTo(this.items) }
             if (this.SelectedIndex < 0) { this.SelectedIndex = 0 }
             this.Invalidate()
             return item
         }
 
-        // Removes all choices. Those that belong to the stepper are destroyed, the others (numbers, text, objects of somebody else) are not. The own list stays and is emptied;
-        // the list of `ItemsSource` belongs to somebody else: it is let go as it is.
+        // Removes all choices of the list that is shown (the own one, or the list of `ItemsSource`, which stays attached and is emptied; `ItemsSource = undefined` lets go of it).
+        // What the list owns is destroyed, what it only refers to is not.
         public undefined Clear() {
             this.SelectedIndex = -1
-            if (this.items is from this) {
-                var doomed = UI.M.Leaving(this, this.items, undefined)
-                this.items.Clear()
-                UI.M.Destroy(this, doomed)
-            } else {
-                this.items = new List()
-            }
+            if (!(this.items is alive)) { this.items = this.homeItems }
+            this.items.Clear()
             this.Invalidate()
         }
 
-        // Replaces the choices by `list` (`own`: it belongs to the stepper from now on); the first one is chosen. The list that was there goes, when it was the stepper's own,
-        // with the choices the stepper owns and `list` does not hold; the list of `ItemsSource` and its choices stay. A list that is shown without being owned (`own` false,
-        // `ItemsSource`) does not take the place of the list the stepper began with: that one stays with its choices, it may come back.
+        // Shows `list`; the first choice is chosen. `own`: it becomes the own list of the stepper and goes with it, the own list that was there goes with the choices it owns and
+        // `list` does not hold. Without `own` (`ItemsSource`) the list belongs to somebody else: the own list stays and comes back with `ItemsSource = undefined`.
         public undefined SetItems(List list, bool own = true) {
             List old = undefined
-            List doomed = undefined
-            if (this.items is from this && this.items != list && (own || this.items != this.homeItems)) {
-                old = this.items
-                if (old == this.homeItems) { this.homeItems = undefined }
-                doomed = UI.M.Leaving(this, old, list)
+            if (own && this.homeItems != list) {
+                old = this.homeItems
+                for (var i = 0; i < list.Count; i = i + 1) {
+                    any item = list[i]
+                    if (UI.M.IsObject(item) && item is from old) { item.TakeTo(list) }
+                }
+                list.TakeTo(this)
+                this.homeItems = list
             }
-            if (own) { list.TakeTo(this) }
             this.items = list
             this.SelectedIndex = list.Count > 0 ? 0 : -1
             this.Invalidate()
             if (old != undefined) { delete old }
-            if (doomed != undefined) { UI.M.Destroy(this, doomed) }
         }
 
+        // The list of choices: another list is shown without being owned; `undefined` shows the own list again.
         public List ItemsSource {
             get { return this.items }
-            set { this.SetItems(value, false); this.items = value }   // (a new list - no one else has it - belongs to the control: the field claims it, SPEC 2.1)
+            set { this.SetItems(value == undefined ? this.homeItems : value, false) }
         }
 
         string ItemText(any item) { return UI.M.Text(UI.M.Member(item, this.DisplayMember)) }

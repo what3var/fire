@@ -49,7 +49,8 @@ namespace SparkApp {
             this.Code = new UI.Code.CodeEditor("", 0, 0, -1, -1)
             this.Code.FontSize = 14
             this.Code.ReadOnly = true
-            this.Code.Lexer = new UI.Code.FireLexer()
+            var lexer = new UI.Code.FireLexer()
+            this.Code.Lexer = take lexer
             this.Code.OnCtrlClick = func (int offset) on this => { this.Jump(offset) }
             page.Add(this.Code)
             this.Window = new UI.Docking.ToolWindow(title, page)

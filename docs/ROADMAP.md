@@ -40,6 +40,7 @@ Leitlinien:
 | 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude, die Exceptions, `ui.docking`, `http`, `data`, `circuits`, `ui.code`, `markdown`, `ui`, spark, ember und die kleinen Pakete sind umgestellt (die letzten Reste `ticks`, `SystemTheme` ... am 13.12.2026) |
 | 6 | [Reflection: lange Namen, JSON-Tabellen](#23-reflection-lange-namen-json-tabellen) | - | ~~ein Grenzfall der Namenssuche (Korrektheit)~~ (erledigt) und später eine globale Einstellung für die Größe |
 | 0 | ~~[Prüfung über Modulgrenzen (E6003)](#24-prüfung-über-modulgrenzen-e6003)~~ (umgesetzt) | - | ein Paket im Store, das älter ist als die Bibliothek, die es benutzt, ließ den Bau durch und scheiterte erst zur Laufzeit (`MissingMemberException`) |
+| 9 | [Id-Tabellen der Framebuffer, Renderer und Fonts poolen](#27-id-tabellen-der-framebuffer-renderer-und-fonts-poolen-ganz-hinten) | - | **ganz hinten:** Entscheidung des Benutzers (Dezember 2026) - jeder geöffnete Popup, jedes Menü und jeder Dialog behält einen Slot (8 Byte je Tabelle), nie je Frame; erst für Programme, die Monate laufen, relevant |
 
 **Arbeitsreihenfolge (Entscheidung des Benutzers, nach Tasks Schritt 8):**
 
@@ -1514,3 +1515,19 @@ eine Unterklasse (`LoopbackDevice : Device`) die **private** Methode der Basiskl
   über die Tabellen von A. Beim statischen Linken (`--linkage static`, Bibliotheken für das Programm ausgedünnt) lassen diese Tabellen eine private Methode weg, die A selbst nie mit Namen aufruft:
   nativ kommt dann `MissingMemberException`, die VM wirft `AccessDeniedException`. Ein Fehler ist es in beiden Fällen, nur ein anderer; so war es schon vor dem Fix. Beheben hieße, die Regeln des
   Ausdünnens und der Tabellen zu ändern (z. B. für eine weggelassene private Methode eine Zeile behalten, die nur `accessDenied` wirft). Aufgenommen auf Wunsch des Besitzers (14.12.2026).
+
+## 27. Id-Tabellen der Framebuffer, Renderer und Fonts poolen (ganz hinten)
+
+Entscheidung des Besitzers (Dezember 2026): vorerst **kein Pool**, die Folgen sind gemessen und dokumentiert ([Graphics](graphics/README.md#what-stays-of-a-framebuffer-or-a-renderer-that-is-destroyed-one-slot), [UI: Ownership und Lecks](ui/README.md#families-checked-for-growth)).
+
+* **Stand:** Brushes und Pens geben den Slot einer zerstörten Instanz wieder her (Free-List und Generationszähler in den oberen Bits der Id, `FireGfxIdPool` in `fire_bridge_graphics.h`).
+  Die Tabellen der **Framebuffer**, **Renderer** und **Fonts** vergeben jede Id nur einmal: das Objekt (Pixelpuffer, GPU-Zwilling, Renderer, Font) wird beim Zerstören freigegeben, übrig
+  bleibt der **Slot** - ein Zeiger (8 Byte auf 64-Bit, 4 auf 32-Bit) je Tabelle, nie je Frame, sondern je geöffnetem Popup mit Oberfläche, Menü (1 Framebuffer + 1 Renderer), je Dialogfenster (2 Framebuffer)
+  und je neuer Oberfläche. Gemessen: 2000 Menüs, Menüleisten-Menüs oder Dialoge (640 x 480) ohne Wachstum der Pixelpuffer, 12 bis 16 Byte je Dialog und 16 Byte je Menü; 1 MB nach etwa 65.000 Menüs.
+* **Zu tun:** dieselbe Technik für die drei Tabellen - `FireGfxIdPool` je Tabelle, `fire_gfxb_pushPooled`/`fire_gfxb_unpush` statt `fire_gfxb_push`, Ids mit Generationszähler. Dafür müssen alle Stellen, die
+  die Ids als reine Indizes lesen, auf `fire_gfxb_slotOf` umgestellt werden: `fire_bridge_graphics.h` (`fire_gfxb_fbOf`, `fire_gfxb_rendererOf`, `FbDestroy`, `RndCreate`, `RndDestroy`, Slicer, die
+  Presenter-Hooks `attach`/`detach`), `native/abi/fire_gfx_host.h` (Fenster zeigt einen Framebuffer über seine Nummer; `fire_gfx_host_reset`), die Scene3D-Bridge (`fire_bridge_scene3d.h`, DirectDrawing),
+  die Windows-Bridge (`fire_display_c.h`) und die Rückgabe an die VM-Seite; ein Fenster, das eine Nummer hält, darf nach dem Zerstören nicht den nächsten Framebuffer in dem Slot zeigen.
+  Danach `libforge.c` neu erzeugen (`--check`), weil die Hostheader in die Bibliothek eingehen.
+* **Wann:** wenn ein Programm Monate ohne Neustart läuft und laufend Oberflächen öffnet (Kiosk, Dauerläufer); bis dahin kostet es Bytes, keine Megabytes.
+

@@ -456,6 +456,41 @@ The compiler decides this for every path through the setter. If the path that ru
 value is destroyed when the setter returns. Only the name `value` counts (`var v = value; this.f = v` does not pass it on). A value that is not new
 (`shelf.Top = existing`) stays with its owner; the setter only refers to it.
 
+**A setter that keeps its value writes `take`.** `this.field = take value` takes the object whoever owned it - a new object in the assignment, a variable of the
+caller, an object given with `take` - and the field's holder owns it from then on (the caller's variable stays a valid reference as long as the holder lives).
+`this.field = try take value` takes it only when the setter call owns it - an object the caller gave with `take` (`shelf.Top = take item`) - and leaves a
+variable, a field or an object of somebody else with its owner. **A property that has a probe** ([probes](16-probes-and-reflection.md): every property of an element
+of a running window has one, the interface watches them for its bindings) does not give the setter a new object written in the assignment - `obj.Prop = new X()` belongs
+to the statement and dies at its end, so a plain `this.field = value` and `try take value` leave the field with a destroyed object; `this.field = take value` takes it
+(and takes a variable of the caller as well). `obj.Prop = take x` works in every case. A setter that wants the caller's choice writes `try take value`, one that always owns what it gets
+writes `take value`:
+
+```fire
+class Item {
+    public string Name
+    construct(string n) { this.Name = n }
+}
+class Holder {
+    Item kept
+    // takes what it is given with `take`; an object the caller keeps stays the caller's
+    public Item Held {
+        get { return this.kept }
+        set { this.kept = try take value }
+    }
+}
+var h = new Holder()
+var watched = new Holder()
+probe watched.Held changed { var seen = 1 }
+var item = new Item("kept")
+h.Held = take item
+print(h.Held is from h)                     // True - the holder owns it
+var mine = new Item("mine")
+h.Held = mine
+print(h.Held is from h)                     // False - the caller keeps what it does not give away
+watched.Held = new Item("lost")             // a watched property: the new object belongs to the statement
+try { print(watched.Held.Name) } catch (DestroyedException e) { print("destroyed at the end of the statement") }
+```
+
 ## `delete`
 
 `delete x` destroys an object, array or buffer at once:

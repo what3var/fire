@@ -189,39 +189,59 @@ Every one of these was a field or an outer variable that got a new object with `
 | `TreeView.Flatten` | a new list of rows per frame | the list is filled again |
 | `ItemsControl` row cache (`DropRows`) and `CollectionView.Refresh` | new lists at every change of the row count or of the source - one per appended line in a log | `Clear()` and refill |
 | `Element.ClearStyle`, `Panel.Clear`, `TreeView.Clear`, `ComboBox.Clear`, `Stepper.Clear`, `ToolStripTreeComboBox.ClearTree` | `Clear` replaced the list by an empty one and left the old one with what it owned (`TreeView.Clear` now also destroys the nodes it owns) | the list is cleared in place |
-| `ItemsControl.Clear`/`Remove`/`SetItems`, `ComboBox`, `Stepper`, `TreeView.Clear`, `TreeNode.Clear`, `MenuItem.Clear`, `TabItem.SetContent`, `TabControl.Remove`, `Panel.Clear`, the setters of the docking panes, `PropertyGrid.Clear` | `Items.Clear()`, `Menu.Items.Clear()`, `Children.Clear()` or a new list took the rows, items and nodes out and left them behind - they belonged to the control and nobody else destroyed them (spark: the recent files, the menus of the assistant, the tree of the debugger) | the control destroys what it owns, see below |
+| `ItemsControl.Clear`/`Remove`/`SetItems`, `ComboBox`, `Stepper`, `TreeView.Clear`, `TreeNode.Clear`, `MenuItem.Clear`, `TabItem.SetContent`, `TabControl.Remove`, `Panel.Clear`, the setters of the docking panes, `PropertyGrid.Clear` | `Items.Clear()`, `Menu.Items.Clear()`, `Children.Clear()` or a new list took the rows, items and nodes out and left them behind - they belonged to the control and nobody else destroyed them (spark: the recent files, the menus of the assistant, the tree of the debugger) | the list (or the control, for rows, nodes and pages) destroys what it owns, see below |
+| `FileDialog.FileNames`, `ChooseMany`, `ShowMultiple` | a new list of the result with `=` at every choice, and the list of the dialog handed out as it was (the caller's variable pointed into a dialog that was gone) | the list belongs to the dialog, the caller keeps a `copy`; `ShowMultiple` returns a copy that is the caller's ([dialogs](dialogs.md)) |
 | `PropertyItem.SetChoices` | a new `Choices` list with `=` at every change | the list is built first, then `replace` |
-| `CodeEditor.Language` / `Lexer` | every switch of the language made a lexer (the lexer of fire holds two sets of words) and kept the old one: about 5 KB a switch | the editor destroys the lexer it made; one given with `Lexer` stays the program's |
+| `CodeEditor.Language` / `Lexer` | every switch of the language made a lexer (the lexer of fire holds two sets of words) and kept the old one: about 5 KB a switch | the editor destroys the lexer it made and one it was given with `take`; one the program keeps (a variable) stays the program's |
 | `Dialogs.FileList.Draw`, `AddressBar.Draw`, `FileDialog.ShowFolder`, marking | a brush and two lists for each frame of an open file dialog, new `Marks`/`Paths` lists, and the rows of every folder that was left (3 KB a navigation) | `replace`, lists filled again, the rows of the folder before go when the list shows the new ones |
 | the drop-down list of a `ComboBox`, the suggestions of an `AutoSuggestBox`, the find bar, completion and hover boxes of the code editor, the overflow popup of a tool strip | `Root.ShowPopup` gave them to the root, which kept them after the element went (a list, its rows and its scroll bar for each box that was opened once) | a popup that stays (`transient: false`) and belongs to its owner stays with it, and `Forget` closes it with the element |
 | spark: tool strips of the tool windows and of the editor | `Page.Remove(strip)` only takes the strip out, it stays owned by the page - every rebuild of a toolbar left the old one with its buttons and lambdas | `Remove`, then `delete strip` |
 
-### Clearing destroys only what the control owns
+### A list owns its items, the control does not
 
-`Clear`, `Remove`, `SetItems` and a new `ItemsSource` of a list control, a combo box, a stepper, a tree, a menu row, a panel and a tab control destroy the items,
-rows, nodes and pages **that the control owns** - never an object that belongs to somebody else. An object that was given with `Add` (or made with `new` inside
-the control, or handed over with `UI.M.Own(this, x)` / `x.TakeTo(this)`) belongs to the control; an object that the program put into the list itself (`list.Items.Add(x)`,
-a model list shown with `ItemsSource`) is still the program's and is only taken out.
+The list that a list control shows (`ListBox`, `ListView`, `ItemsControl`, `ComboBox`, `Stepper`, `DataGrid`, `AutoSuggestBox`) owns its objects - the control itself owns no
+item. The own list of the control belongs to the control and goes with it; a list given with `ItemsSource` belongs to whoever has it. `Add` hands the new element to
+the list that is shown, whichever it is:
 
-| Control | Takes out | Destroys (if it owns it) |
+| Call | The list | The caller |
 | --- | --- | --- |
-| `ListBox`, `ListView`, `ItemsControl` | `Remove(item)`, `Clear()`, `SetItems(list)`, `ItemsSource = other` | the item (not while it is still elsewhere in the list - duplicates - or in the list that is shown now), the rows built for it, the old list of the control |
-| `ComboBox`, `Stepper` | the same | the same; `Clear` closes the drop-down first and sets the selection to -1 |
-| `TreeView`, `TreeNode` | `Clear()` (the nodes, recursively) | the nodes and their children; foreign children are taken out (`Parent = undefined`) and stay alive |
+| `list.Add(new Row(...))` | owns the new object | nothing to do - a new object in the argument works as before (also after the first picture) |
+| `list.Add(take row)` | owns it (it moves from the caller's scope to the list) | the variable stays a valid reference as long as the list keeps it |
+| `list.Add(row)` with a variable, a field or an object of somebody else | only refers to it | keeps it alive as long as the list shows it |
+| `list.Add(5)`, `list.Add("text")` | numbers and text are values, nobody owns them | |
+
+`Clear`, `Remove` and `SetItems` work on the list that is shown and destroy **what that list owns**, the way `List.Clear()` of the language does - never an object that belongs to
+somebody else (an object the caller added without `take`, or an element a model list owns elsewhere): it is only taken out.
+
+| Control | Takes out | Destroys (if the list owns it) |
+| --- | --- | --- |
+| `ListBox`, `ListView`, `ItemsControl`, `ComboBox`, `Stepper` | `Remove(item)`, `Clear()`, `SetItems(list)`, `ItemsSource = other` | `Remove` and `Clear` act on the list that is shown (the own one or the `ItemsSource`, which stays attached and is emptied) and destroy the items it owns (after the selection and its watchers have moved off them), the rows built for them; `SetItems(list)` makes `list` the own list and destroys the one before with what it owns and `list` does not hold |
+| `TreeView`, `TreeNode` | `Clear()` (the nodes, recursively) | the nodes and their children that the tree owns; foreign children are taken out (`Parent = undefined`) and stay alive |
 | `MenuItem` (a menu or submenu) | `Clear()` | the rows made with `Add` |
 | `Panel` and the containers | `Clear()` | the children that belong to the panel (`Add` gave them); `Remove(child)` still never destroys |
 | `TabControl`, `TabItem` | `Remove(index, destroy)`, `SetContent` | the page or content the tab owns |
 | `PropertyGrid`, `ToolStripTreeComboBox`, `SplitPanel`, `DockPane` and `DockWindow` setters | `Clear`, `ClearTree`, `SetContent`, `SetStatusBar` | the items, rows and contents they own |
 
-Two details: the control that was made with its own list keeps that first list (`ItemsSource = other` shows another list but does not destroy the home list, which
-the markup falls back to when a binding has no value); and `Clear` on a list that belongs to somebody else (`ItemsSource`) only lets go of it - the program clears its
-own list. The helpers are `UI.M.Owns(owner, list, item)`, `UI.M.Leaving(owner, old, keep)` and `UI.M.Destroy(owner, doomed)`.
-`tests/cases/native/5496` checks that what is not owned survives, `5497` that the memory stays flat with the rounds.
+A list from `ItemsSource` is a **view of somebody else's list**: `Add`, `Remove` and `Clear` change that list (the objects it owns go, the others are only taken out - a model
+that is shown in a list and a `Clear()` on the control empties the model). **`ItemsSource = undefined`** lets go of it (and nothing else) and shows the own list again, with its
+items, so `Clear` leaves no ghost lists behind. A source that its owner destroyed is replaced by the own list at the next `Clear` or `SetItems`. `ItemsSource` does not
+take the list; to give the control a list use `SetItems(list)` (it takes whatever it is given). The helpers are `UI.M.IsObject(value)` and `UI.M.Own(owner, value)`.
+`tests/cases/native/5496` checks that what is not owned survives, `5497` that the memory stays flat with the rounds, `5542` that `Add(new X())`, `Add(take x)` and
+`Add(x)` end up where this table says, with a source, after the first picture, on VM and native.
+
+### A setter that keeps an object
+
+`this.field = take value` in a setter ([language](../language/13-ownership.md#in-setters)) is how a control takes what it is given; the caller writes `ctl.Prop = take x`
+(`x` belongs to the caller's scope and goes to the control), or `ctl.Prop = new X()`. A property of an element in a running window is watched by a probe: **a new object in the
+assignment is then not taken by a setter that writes `this.field = value` or `try take value`** - it is destroyed at the end of the statement (`editor.Lexer = new
+UI.Code.FireLexer()` after the first picture), so the setters of the library that keep an object write `take value` or ask for `take` from the caller. Where the object
+may also be one the program keeps (the lexer of the code editor: `editor.Lexer = mine`), the setter writes `try take value` and the caller gives `take` for what the editor is to own:
+`editor.Lexer = take lexer`. A setter that only refers to what it gets (`FindBar`, `Target`, `SelectedObject`, `Owner`) takes nothing.
 
 ### Families checked for growth
 
 Each was run 1000 times (native, `--toolchain gcc`; the resident memory before and after, after a warm-up of 100 rounds): open and close, then paint. Numbers are KB
-over 1000 rounds; "ids" is the number of ids of framebuffers the graphics bridge handed out (see below).
+over 1000 rounds; "ids" is the number of ids of framebuffers the graphics bridge handed out (they stay, see below).
 
 | Family | Growth | Remark |
 | --- | --- | --- |
@@ -239,15 +259,22 @@ over 1000 rounds; "ids" is the number of ids of framebuffers the graphics bridge
 | code editor, language switch | was 5 KB per switch | fixed, `tests/cases/native/5498` |
 | combo, suggestions and find bar of elements that go | was 4 KB per element | fixed, `tests/cases/native/5501` |
 
-The tables of framebuffers and renderers of the graphics bridge never reuse an id (8 bytes per id and table, unlike brushes and pens, whose slots are reused). The
-ids go up with a popup, a menu, a dialog or a resize that makes a new surface - never with a frame - so a window that is used all day grows by a few bytes per menu
-opened; that is why they stay as they are.
+**What stays behind - the ids, and only the ids.** The tables of framebuffers and renderers of the graphics bridge never reuse a slot (8 bytes per slot and table, unlike brushes and
+pens, whose slots are reused). Every popup that keeps a surface (a context menu, the menu of a menu bar: 1 framebuffer and 1 renderer), every dialog window (2 framebuffers and their
+renderers) and every resize that makes a new surface takes a slot that is never given back - **the pixel buffers, the renderers, the fonts and the native handles are freed with their
+objects** (measured: 2000 dialogs of 640 x 480 leave 12 to 16 bytes each, not 1.2 MB). The ids go up with a popup, a menu, a dialog or a resize - never with a frame - so a window that
+is used all day grows by about 16 bytes for each menu opened; a megabyte takes about 65,000 menus or 32,000 dialogs. That is why there is no pool: [graphics](../graphics/README.md#what-stays-of-a-framebuffer-or-a-renderer-that-is-destroyed-one-slot) says
+where the tables are read as plain indices (bridge, host, scene3d, windows), what a generation counter would have to change, and the ROADMAP has it as a last item.
 
 Rules that came out of this:
 
 - **A field that is rebuilt**: `list.Clear()` and fill again - never `this.list = new List<T>()` outside the constructor. If the old list may still be held elsewhere,
   `replace this.list = new ...` (destroys the old one when the holder owns it). `Clear()` destroys what the list owns (items added with `new` or `take`); a default list
   does not own objects that already belong to somebody else.
+- **A property that is a list of the object** (`dialog.FileNames`) stays with the object and goes with it: whoever needs it longer makes a list of his own, `var names = copy dialog.FileNames`. A
+  method that **returns** a list gives it to the caller (`OpenFileDialog.ShowMultiple` returns a copy of `FileNames`).
+- **A setter that keeps an object writes `take value`** and the caller gives `ctl.Prop = take x` ([above](#a-setter-that-keeps-an-object)); `ctl.Prop = new X()` after the first picture is not taken.
+- **A list control's `Add` hands the new object to the list that is shown**: `Add(new X())` and `Add(take x)` work, `Add(x)` only refers; `ItemsSource = undefined` shows the own list again.
 - **`Remove` does not destroy**: after `panel.Remove(child)` the child is still the panel's. If it is not added elsewhere, `delete child`.
 - **Temporaries are fine**: `var pen = new Pen(...)` in `Draw` is destroyed at the end of the block. It used to cost an id of the pen table in the graphics bridge, which was
   never given back (8 bytes a pen and brush; at a TreeView of 50 rows that were 5 pens a frame) - the slots of destroyed brushes and pens are reused now, and an id carries a

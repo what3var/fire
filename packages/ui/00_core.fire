@@ -118,55 +118,16 @@ namespace UI {
 
         // `value` (a Brush, Pen, Style, ...) belongs to `owner` from now on; simple values (number, text, ...) and undefined belong to nobody.
         public static undefined Own(any owner, any value) {
-            if (value == undefined) { return }
-            if (value is of int || value is of float || value is of bool || value is of string || value is of char) { return }
+            if (!UI.M.IsObject(value)) { return }
             value.TakeTo(owner)
         }
 
-        // Does `owner` own `item`? An object that `Own` (or `TakeTo`) gave to it, or - with `list`, a list of the owner - one that this list holds as its own (it was added to it
-        // as a new object). Numbers, text, `undefined` and objects of somebody else are not the owner's: whoever removes them from a list leaves them alone.
-        public static bool Owns(any owner, any list, any item) {
-            if (item == undefined) { return false }
-            if (item is from owner) { return true }
-            return list != undefined && list is from owner && item is from list
-        }
-
-        // The elements of `old` (a list of `owner`: `old is from owner`) that the owner has to destroy when `old` goes and `keep` (the list that takes its place; undefined:
-        // none) does not hold them: what `Own` gave to the owner (the list does not own it, so destroying the list does not reach it) - collected in a new list, to be
-        // destroyed with `UI.M.Destroy` once the selection and the watchers have moved off them. An element that the list owns itself and `keep` holds, too, is given to the
-        // owner, so that it survives the list.
-        public static List Leaving(any owner, List old, List keep) {
-            var doomed = new List()
-            HashSet<any> kept = undefined
-            for (var i = 0; i < old.Count; i = i + 1) {
-                any item = old[i]
-                bool inList = item is from old
-                bool ours = item is from owner
-                if (!inList && !ours) { continue }
-                if (keep != undefined && keep.Count > 0) {
-                    if (kept == undefined) {
-                        kept = new HashSet<any>()
-                        for (var k = 0; k < keep.Count; k = k + 1) {
-                            any other = keep[k]
-                            if (other is from owner || other is from old) { kept.Add(other) }
-                        }
-                    }
-                    if (kept.Contains(item)) {
-                        if (inList) { item.TakeTo(owner) }
-                        continue
-                    }
-                }
-                if (ours) { doomed.Add(item) }
-            }
-            return doomed
-        }
-
-        // Destroys the elements `Leaving` collected (one that is in the list twice goes with its first place).
-        public static undefined Destroy(any owner, List doomed) {
-            for (var i = 0; i < doomed.Count; i = i + 1) {
-                any item = doomed[i]
-                if (item is from owner) { delete item }
-            }
+        // Is `value` something that has an owner - an object, an array, a buffer? Numbers, text, a character, `undefined` and truth values are plain values: they belong to nobody
+        // and have no `TakeTo`.
+        public static bool IsObject(any value) {
+            if (value == undefined) { return false }
+            if (value is of int || value is of float || value is of bool || value is of string || value is of char) { return false }
+            return true
         }
 
         // Sine of an angle in degrees, times 1000 (integer, Taylor series in the first quadrant).
