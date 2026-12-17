@@ -5,7 +5,7 @@
 // `FileNames` is a property of the file dialog: the dialog keeps the list and destroys it with itself, whoever needs the names longer makes a list of his own with `copy`.
 // A method that returns a list gives it to its caller (the way `OpenFileDialog.ShowMultiple` does with the copy of `FileNames`). Each choice also left a list of the dialog behind
 // (`this.FileNames = new List<string>()` with `=` never destroys the one before).
-// 100 rounds to warm up, then 1000 dialogs that are built, choose files, are copied from and destroyed: the resident memory may not grow by more than 512 KB.
+// 50 rounds to warm up, then 300 dialogs that are built, choose files, are copied from and destroyed: the resident memory may not grow by more than 128 KB.
 class Frames {
     public static int Rss() { return Process.MemoryOf(Process.CurrentId) }
 }
@@ -62,13 +62,13 @@ delete d
 if (theirs is alive) { print("WRONG: the list of the dialog outlives it") } else { print("ok: the list of the dialog went with it") }
 if (mine is alive && mine.Count == 3) { print("ok: the copy is still there") } else { print("WRONG: the copy") }
 var before = 0
-for (var f = 1; f <= 1100; f++) {
-    if (f == 101) { before = Frames.Rss() }
+for (var f = 1; f <= 350; f++) {
+    if (f == 51) { before = Frames.Rss() }
     var names = Chooser.Names(dir, f % 2 == 0)
     if (names == undefined || names.Count == 0) { print("WRONG: no names in round " + f) }
 }
 var after = Frames.Rss()
-if (before < 0 || after - before < 512 * 1024) { print("ok: no growth with the dialogs") }
-else { print("grew by " + ((after - before) / 1024) + " KB in 1000 dialogs") }
+if (before < 0 || after - before < 128 * 1024) { print("ok: no growth with the dialogs") }
+else { print("grew by " + ((after - before) / 1024) + " KB in 300 dialogs") }
 IO.Directory.Delete(dir, true)
 //# name: The list of files of a dialog belongs to the dialog, the one a method gives back and a copy belong to the caller (VM and native)

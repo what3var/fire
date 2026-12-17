@@ -1550,3 +1550,15 @@ die lange Form `try x.TakeTo(this)` gefolgt von `this.field = x` oder `this.list
   * **Für `try take`:** eine Regel für alle Setter (der Aufrufer stimmt dem Verschieben mit `take` zu; frische Werte gehen immer mit Besitz, Variablen nur, wenn der Aufrufer es sagt).
   * **Für `take`:** der häufige Fall `var f = ...; x.OnClick = f` funktioniert ohne Zusatz; nichts bricht.
   * **Aufwand bei Umstellung:** alle Aufrufer in packages/ und tools/spark durchsehen, die ein Lambda aus einer Variablen übergeben (`take` ergänzen), Tests 5544 bis 5546 und die Lambda-Fälle prüfen.
+
+## 29. Aufwecken der Wartenden beim Ende eines Threads (noch zu evaluieren)
+
+Befund des Exception-Agenten (17.12.2026, in beiden Engines gleich, schon vorher so): Jeder endende Thread weckt **alle** Threads, die auf irgendein Thread-Ende warten (`join`, Warteschlange `g_pendingExc`,
+`mainFinish`/`vmThreadsEnd`). Das ist die einfachste korrekte Lösung, kostet bei n gleichzeitig wartenden Threads aber n Weckrufe je endendem Thread, zusammen etwa **O(n²)**; bei Hunderten
+schlafender Threads wäre ein Test mit lebenden Threads auf 45 bis 90 s gekommen.
+
+* **Entscheidung des Besitzers (17.12.2026):** nicht jetzt ändern, **als noch zu evaluieren** festhalten. Im normalen Betrieb (einige bis wenige Dutzend Threads) fällt es nicht auf; gemessen wurde es nur
+  bis 2.000 lebende Threads, ein Lauf mit 16.000 steht aus (allein das Starten dauert Minuten).
+* **Zu evaluieren:** (1) Messung bei 200, 1.000 und 5.000 wartenden Threads (VM und nativ): Zeit des Endes aller Threads, CPU-Last durch Weckrufe; (2) ob gezieltes Wecken (je Thread eine Bedingung oder
+  ein Warteobjekt statt eines gemeinsamen Broadcasts) die Zeit senkt und wie groß der Eingriff in die Thread-Verwaltung (`fire_rt.h`, `vm_threads.c`) wäre; (3) ob das Risiko (verlorene Weckrufe, Deadlocks
+  beim Programmende, `terminate`) den Nutzen aufwiegt.
