@@ -1,0 +1,41 @@
+// An exception that nothing catches (SPEC 7.6): it is reported, then the program ends like at its normal end - the open scopes of the throw site are left (innermost
+// first, with their destructors, `finally` blocks run on the way), then the globals are destroyed in the order of their creation; the exception itself dies last,
+// with the global scope. The exit code is 1. An exception that a destructor throws on the way is reported and dropped (it does not stop the destruction).
+class Boom : Exception {
+    public string tag
+    construct(string tag) : base("boom " + tag) { this.tag = tag }
+    destruct() { print("  ~Boom " + this.tag) }
+}
+class Res {
+    public string name
+    construct(string name) { this.name = name }
+    destruct() { print("  ~Res " + this.name) }
+}
+class Shaky {
+    destruct() { print("  ~Shaky throws"); throw new Boom("from a destructor") }
+}
+class Box {
+    public Res part
+    construct(string name) { this.part = new Res(name + " (part of a box)") }
+    destruct() { print("  ~Box") }
+}
+class T {
+    public static Res kept = new Res("static")
+    public static undefined Level(int n) {
+        var r = new Res("level " + n)
+        try {
+            if (n == 0) { print("throwing"); throw new Boom("final") }
+            T.Level(n - 1)
+        } finally {
+            print("  finally of level " + n)
+        }
+    }
+}
+var first = new Res("global 1")
+var shaky = new Shaky()
+var box = new Box("global 2")
+var last = new Res("global 3")
+print("start")
+T.Level(2)
+print("never")
+//# name: Abbruch: an exception that nothing catches ends the program after the open scopes and the globals are destroyed (destructors, finally, a destructor that throws; exit code 1)

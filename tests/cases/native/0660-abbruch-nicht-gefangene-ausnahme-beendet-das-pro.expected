@@ -1,1 +1,5 @@
 start
+free f0
+free f1
+free f2
+free global
