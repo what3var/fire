@@ -176,7 +176,7 @@ Check.Say("and destroys its own", tabs.Tabs.Count == 0)
 
 // ---- menu rows
 var menu = new UI.MenuItem("menu")
-menu.Add(new UI.MenuItem("r1", func () on this => { Thing.Alive = Thing.Alive }))
+menu.Add(new UI.MenuItem("r1", func () on mine => { Thing.Alive = Thing.Alive }))
 menu.Add(new UI.MenuItem("r2"))
 var foreign = new UI.MenuItem("foreign")
 menu.Items.Add(foreign)
