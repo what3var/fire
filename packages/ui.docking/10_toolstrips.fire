@@ -679,8 +679,8 @@ namespace UI.Docking {
 
         bool CanOverflowNow() { return this.CanOverflow && !this.Floating }
 
-        // The shortest length the strip can have: grip, » button and the items that never overflow.
-        defined int MinLength() {
+        // The shortest length the strip can have: grip, » button and the items that never overflow (public: the ToolStripPanel shortens the strips of a row down to it when they do not fit).
+        public defined int MinLength() {
             var length = this.GripSize() + 2 * this.Pad
             if (this.CanOverflowNow()) { length = length + this.OverflowSize() }
             for (var i = 0; i < this.Children.Count; i = i + 1) {
