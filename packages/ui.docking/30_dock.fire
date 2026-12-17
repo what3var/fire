@@ -636,7 +636,8 @@ namespace UI.Docking {
             return list
         }
 
-        bool HoldsStrip() { return this.Body != undefined && this.Body is of UI.Docking.ToolStrip }
+        // Does the window hold a toolstrip (a floating strip), not a tool window? (public: DockManager.ToolStrips asks it)
+        public bool HoldsStrip() { return this.Body != undefined && this.Body is of UI.Docking.ToolStrip }
 
         defined int TitleHeight(UI.Root root) {
             if (this.HoldsStrip()) { return this.TextHeight(root) + 6 }

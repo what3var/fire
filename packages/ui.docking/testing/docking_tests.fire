@@ -102,3 +102,90 @@ class ManagerTests {
         Testing.Assert.AreEqual(1, dm.ToolStrips().Count)
     }
 }
+
+// A row of strips that is wider than its panel: the strips are laid out one after the other from the start and the last ones are shortened, down to their
+// MinLength (ToolStripPanel.ArrangeCore asks every strip for it). A window that is not maximized gets there at once; the error that this had (MinLength was
+// private) came out of Root.Update in every cycle, so nothing was painted any more.
+class CrowdedRowTests {
+    static UI.Docking.ToolStrip Strip(string name, defined int buttons, bool overflow) {
+        var strip = new UI.Docking.ToolStrip(name)
+        strip.CanOverflow = overflow
+        for (var i = 0; i < buttons; i = i + 1) { strip.AddButton(name + " button " + (i + 1)) }
+        return strip
+    }
+
+    static undefined Check(UI.Dock side, defined int width, defined int height, bool overflow) {
+        var root = DockShots.Root(width, height)
+        // the manager gives the panel at its edge the size of the window: the strips are wider (5 buttons each) and do not fit into it
+        var dm = new UI.Docking.DockManager()
+        var a = dm.AddToolStrip(CrowdedRowTests.Strip("A", 5, overflow), side, 0)
+        var b = dm.AddToolStrip(CrowdedRowTests.Strip("B", 5, overflow), side, 0)
+        var c = dm.AddToolStrip(CrowdedRowTests.Strip("C", 5, overflow), side, 0)
+        var panel = a.Parent!UI.Docking.ToolStripPanel
+        root.Add(dm)
+        // no OnFault: an exception of the layout or of the painting ends the test
+        root.Draw()
+        root.Draw()
+        var length = width
+        if (!panel.Horizontal()) { length = height }
+        var strips = panel.RowStrips(0)
+        Testing.Assert.AreEqual(3, strips.Count)
+        defined int sum = 0
+        defined int next = 0
+        for (var i = 0; i < strips.Count; i = i + 1) {
+            // (not typed: a private MinLength would then fail the build of the test, not the layout)
+            any s = strips[i]
+            defined int along = s.ActualWidth
+            defined int start = s.Rx
+            if (!panel.Horizontal()) {
+                along = s.ActualHeight
+                start = s.Ry
+            }
+            // one after the other from the start, none shorter than it can be
+            Testing.Assert.AreEqual(next, start, "start of strip " + s.Text)
+            Testing.Assert.IsTrue(along >= s.MinLength(), "strip " + s.Text + " is " + along + " long, its minimum is " + s.MinLength())
+            next = start + along
+            sum = sum + along
+        }
+        // it is wider than the panel: the strips take what is there, as far as their minimum allows
+        any first = a
+        any second = b
+        any third = c
+        Testing.Assert.IsTrue(first.MinLength() > 0 && second.MinLength() > 0 && third.MinLength() > 0)
+        if (overflow) { Testing.Assert.AreEqual(length, sum, "the strips fill the panel exactly") }
+        else { Testing.Assert.IsTrue(sum > length, "strips without overflow keep their length") }
+    }
+
+    [Test "too little room in a horizontal row: the last strips are shortened, not below MinLength, and layout and painting throw nothing"]
+    undefined HorizontalRow() {
+        CrowdedRowTests.Check(UI.Dock.Top, 360, 80, true)
+    }
+
+    [Test "the same in a vertical row (a panel at the side)"]
+    undefined VerticalRow() {
+        CrowdedRowTests.Check(UI.Dock.Left, 120, 200, true)
+    }
+
+    [Test "strips that cannot overflow keep their length; nothing throws"]
+    undefined StripsWithoutOverflow() {
+        CrowdedRowTests.Check(UI.Dock.Top, 360, 80, false)
+        CrowdedRowTests.Check(UI.Dock.Right, 120, 200, false)
+    }
+
+    [Test "a floating strip: DockManager.ToolStrips lists docked and floating strips"]
+    undefined FloatingStripsAreListed() {
+        var root = DockShots.Root(500, 300)
+        var dm = new UI.Docking.DockManager()
+        root.Add(dm)
+        var docked = CrowdedRowTests.Strip("D", 2, true)
+        dm.TopStrips.Add(docked, 0)
+        var loose = CrowdedRowTests.Strip("F", 2, true)
+        dm.TopStrips.Add(loose, 1)
+        root.Draw()
+        Testing.Assert.AreEqual(2, dm.ToolStrips().Count)
+        dm.FloatToolStrip(loose, 100, 100)
+        root.Draw()
+        Testing.Assert.AreEqual(2, dm.ToolStrips().Count)
+        root.Draw()
+    }
+}
