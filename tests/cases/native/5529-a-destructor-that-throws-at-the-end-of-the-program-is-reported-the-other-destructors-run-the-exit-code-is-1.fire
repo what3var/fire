@@ -1,0 +1,43 @@
+// A destructor that throws while the globals are destroyed at the normal end of the program (SPEC 7.6): nothing catches it there - it is reported like an
+// exception that nothing caught, the rest of the program is destroyed (the other destructors still run), the exit code is 1. What the destructors that run after
+// it throw is reported and dropped. A destructor that catches its own exception is not affected. (Before, the first such exception ended the program at once.)
+class Boom : Exception {
+    public string tag
+    construct(string tag) : base("boom " + tag) { this.tag = tag }
+    destruct() { print("  ~Boom " + this.tag) }
+}
+class Good {
+    public string name
+    construct(string name) { this.name = name }
+    destruct() { print("~Good " + this.name) }
+}
+class Bad {
+    public string name
+    construct(string name) { this.name = name }
+    destruct() { print("~Bad " + this.name); throw new Boom("from " + this.name) }
+}
+class Careful {
+    destruct() {
+        try { throw new Boom("inside") } catch (Boom e) { print("~Careful caught " + e.tag) }
+        print("~Careful goes on")
+    }
+}
+class Holder {
+    public static Bad kept = new Bad("static")
+}
+class Scope {
+    public static undefined Run() {
+        var inner = new Good("inner")
+        var shaky = new Bad("inner shaky")
+        print("end of Run")
+    }
+}
+var a = new Good("a")
+var b = new Bad("b")
+var c = new Careful()
+var d = new Bad("d")
+var e = new Good("e")
+print("start")
+try { Scope.Run() } catch (Boom x) { print("caught " + x.tag + " in main") }
+print("end of the program")
+//# name: Abbruch: a destructor that throws at the normal end of the program is reported, the other destructors run, the exit code is 1

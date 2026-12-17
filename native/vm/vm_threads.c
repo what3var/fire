@@ -35,7 +35,7 @@ static Vm* vmStrandNew(Vm* top, uint32_t sharedCount) {
     vm->freeScopes = NULL;
     vm->pinned = NULL;
     vm->dbg = NULL;   /* (the debugger: its own, vm_debug.c) */
-    vm->failed = 0; vm->quiet = 0; vm->terminated = 0; vm->exitCode = 0;
+    vm->failed = 0; vm->ending = 0; vm->quiet = 0; vm->terminated = 0; vm->exitCode = 0;
     vm->ret = Undef();
     vm->copyMask = 0;
     vm->pendingTArgs = NULL; vm->pendingTArgsFor = 0; vm->pendingExplicit = 0; vm->pendingTArgsN = 0; vm->pendingArgNames = NULL;
@@ -55,9 +55,9 @@ static Vm* vmStrandNew(Vm* top, uint32_t sharedCount) {
     vm->global->hi = vm->global->n;
     return vm;
 }
-/* The end of a strand: its frames, scopes and what they own go (destructors run - not after a failure, `keepGlobal`: the global scope's objects live on
- * in the graveyard, an exception among them is on its way to the main program). */
-static void vmStrandFree(Vm* vm, bool keepGlobal) {
+/* The end of a strand: its frames, scopes and what they own go (destructors run - not after a failure of the runtime, which keeps them quiet; an exception that
+ * ends the thread is not among them: it travels to the main program, owned by nobody, and the global scope of the strand goes in the usual way). */
+static void vmStrandFree(Vm* vm) {
     Handler* stop = NULL;
     while (g_handlers && g_handlers != stop) {
         Handler* h = g_handlers;
@@ -73,14 +73,7 @@ static void vmStrandFree(Vm* vm, bool keepGlobal) {
         vm->nframes--;
     }
     vm->sp = 0;
-    if (keepGlobal) {
-        uint32_t i;
-        leave(&vm->global->temp);
-        graveyardAdd(&vm->global->own);
-        for (i = 0; i < vm->global->hi; i++) release(vm->global->slots[i]);
-        vm->global->n = vm->global->hi = 0;
-        vm->global->nextFree = vm->freeScopes; vm->freeScopes = vm->global;
-    } else scLeave(vm, vm->global);
+    scLeave(vm, vm->global);
     vmFreePinned(vm);
     while (vm->freeScopes) { VmScope* s = vm->freeScopes; vm->freeScopes = s->nextFree; free(s->slots); free(s->names); free(s); }
     vmDbgFree(vm);
@@ -119,7 +112,6 @@ static void vmThreadBody(const Value* args) {
         vm->failed = 2;
         if (!vm->quiet) { vm->quiet = 1; g_zombies.quiet++; }
         g_zombies.depth = 0;
-        g_threadFailed = 1;
         terminateRequest(Int(1));
     }
     vm->exitJump = NULL;
@@ -127,7 +119,7 @@ static void vmThreadBody(const Value* args) {
     g_leaving = 1;   /* (the thread's end: no more signals while its global scope goes) */
     {
         int quiet = vm->quiet;
-        vmStrandFree(vm, g_threadFailed != 0);
+        vmStrandFree(vm);
         if (g_pool.top) poolRelease(0);   /* (what the thread still had in its temporary pool: threadEntry frees the pool as it is) */
         if (quiet) g_zombies.quiet--;
     }
@@ -453,6 +445,18 @@ static void vmThreadsFinish(Vm* vm) {
     if (vm->failed && !terminateRequested()) terminateRequest(Int(1));   /* (an exception nothing caught ends the program: its threads leave) */
     mainFinish();
 }
+/* An exception of a fire thread or a job that no `catch threads` handler of the main program takes (deliverThreadExceptions): reported by the caller, then the main
+ * program ends as at the bottom handler - the open scopes and the globals are destroyed, destructors included, the exception dies with the global scope, exit code 1. */
+void fire_vmMainFail(Value e) {
+    Vm* vm = g_vmMain;
+    if (!vm) exitNow(1);
+    if (!vm->failed) vmEmbedUnhandled(e);
+    if (e.kind == K_Class && leafAlive(e)) takeGlobal(asObj(e));
+    vm->failed = 1;
+    if (!terminateRequested()) terminateRequest(Int(1));   /* (the other threads leave, as when the script ends with an exception) */
+    startLeave();   /* (like `leave`: the frames are left, their scopes destroyed, the end of the script goes on from there - as fire_failEnd does natively) */
+}
+
 static bool vmNoThreads(void* ctx) { (void)ctx; return fire_atomic_load(&g_threadsLive) == 0; }
 static void vmThreadsEnd(void) {
     uint32_t i;
@@ -469,14 +473,11 @@ static void vmThreadsEnd(void) {
         g_threadList.items = NULL; g_threadList.count = 0; g_threadList.cap = 0;
         fire_mutex_unlock(&g_thrM);
         gilRelease();   /* (a thread that ends gives the GIL back last: the join waits for it without it) */
-        for (i = 0; i < list.count; i++) fire_thread_join((fire_thread*)list.items[i]);
+        for (i = 0; i < list.count; i++) { ThreadSlot* sl = (ThreadSlot*)list.items[i]; fire_thread_join(sl->t); free(sl); }
         gilAcquire();
         free(list.items);
     }
-    { Value e; while (pendingExcPop(&e)) { (void)e; } }   /* (what no `catch threads` took: it lives in the graveyard, which goes now) */
-    /* (the graveyard: what threads that failed left - their exceptions went to the main program) */
-    for (i = 0; i < g_graveyard.count; i++) { OwnList* l = (OwnList*)g_graveyard.items[i]; destroyList(l); free(l); }
-    free(g_graveyard.items); g_graveyard.items = NULL; g_graveyard.count = g_graveyard.cap = 0;
+    pendingExcClear();   /* (what no `catch threads` took and mainFinish did not get to: a fatal error ended the script) */
     if (terminateRequested()) { Value v = g_terminate.value; if (!ownedOf(v)) release(v); }
     destroyList(&g_terminateOwn);
     fire_atomic_store(&g_terminate.requested, 0);

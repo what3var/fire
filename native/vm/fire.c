@@ -306,7 +306,9 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
     while (g_handlers) { Handler* h = g_handlers; popHandler(); if (h->fn == vmCatchFn) free(h); }
     g_pending = NULL;
     clearUnwind();
-    if (vm->failed == 1) { pushHandler(&vm->bottom); unwindTo(UW_LEAVE, NULL, Undef(), 0); }
+    vm->ending = 1;
+    pushHandler(&vm->bottom);   /* (an exception that a destructor throws on the way ends the script like one nothing caught: reported, the rest is destroyed, exit code 1) */
+    if (vm->failed == 1) unwindTo(UW_LEAVE, NULL, Undef(), 0);
     vmFreeDead(vm);
     while (vm->nframes > 0) {
         VmFrame* f = &vm->frames[vm->nframes - 1];
@@ -337,7 +339,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
     vmNativesUnbind();
     vmJsonEnd();
     while (vm->freeScopes) { VmScope* s = vm->freeScopes; vm->freeScopes = s->nextFree; free(s->slots); free(s->names); free(s); }
-    result = vm->terminated ? vm->exitCode : vm->failed ? 1 : 0;
+    result = vm->failed == 1 ? 1 : vm->terminated ? vm->exitCode : vm->failed ? 1 : 0;   /* (an exception that nothing caught - also one of a destructor at the end - is the exit code 1) */
     g_vmOutcome.loaded = true; g_vmOutcome.terminated = vm->terminated != 0; g_vmOutcome.failed = vm->failed;
     vmDbgEnd(vm, result);   /* (the debugger: profile, exited) */
     free(vm->stack);

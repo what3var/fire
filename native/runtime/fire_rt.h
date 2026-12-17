@@ -489,7 +489,6 @@ typedef struct SlotCache { uint32_t n; uint32_t slot[FIRE_SLOT_CACHE]; } SlotCac
     X(uint32_t, g_attnMask, 7u)         /* the signals this thread looks at (ATTN_ALL|ATTN_MAIN|ATTN_SECT); fire threads clear all but ATTN_ALL */ \
     X(int32_t, g_tick, 4096) \
     X(uint8_t, g_leaving, 0)            /* unwinding because of leave/terminate (or an unhandled exception): no more signals */ \
-    X(uint8_t, g_threadFailed, 0)       /* the thread ends with an unhandled exception: its global scope stays */ \
     X(uint8_t, g_failExit, 0)           /* the program ends with exit code 1: an exception that nothing caught is unwinding the stack and the globals are destroyed after it (fire_failEnd) */ \
     X(uint8_t, g_halting, 0)            /* the main program has ended and destroys its globals (the generated end of the program) */ \
     X(OwnList*, g_travel, NULL) \
@@ -500,6 +499,8 @@ typedef struct SlotCache { uint32_t n; uint32_t slot[FIRE_SLOT_CACHE]; } SlotCac
     X(struct CancelNode*, g_token, NULL)     /* the token of this task (`fire until x`); NULL: none */ \
     X(struct TokFrame*, g_tokTop, NULL)      /* the frames of `await ... until x` (innermost first) */ \
     X(struct CancelNode*, g_fireToken, NULL) /* `fire ... until x`: the node the next thread follows */ \
+    X(struct ValueQueue*, g_exitExc, NULL)    /* the exceptions that end this fire thread: they wait (owned by nobody) until the thread has ended, then go to the main program (threadEntry) */ \
+    X(struct ValueQueue*, g_jobExc, NULL)     /* the exceptions that end the job that runs here: they go to the main program when the job's scopes are gone (runJob) */ \
     X(Value, g_awaitReplyTo, FIRE_ZERO_INIT)  /* `await a.M()`: the actor whose next message (the call right after) gets a way back (with its generation: never a later object) */ \
     X(SectionReq*, g_curSection, NULL) \
     X(int32_t, g_secDepth, 0) \
@@ -609,11 +610,12 @@ FIRE_FN ThreadLocals* fire_tl(void) {
 #define g_attnMask FIRE_TLV(g_attnMask)
 #define g_tick FIRE_TLV(g_tick)
 #define g_leaving FIRE_TLV(g_leaving)
-#define g_threadFailed FIRE_TLV(g_threadFailed)
 #define g_failExit FIRE_TLV(g_failExit)
 #define g_halting FIRE_TLV(g_halting)
 #define g_isFire FIRE_TLV(g_isFire)
 #define g_travel FIRE_TLV(g_travel)
+#define g_exitExc FIRE_TLV(g_exitExc)
+#define g_jobExc FIRE_TLV(g_jobExc)
 #define g_awaitReplyTo FIRE_TLV(g_awaitReplyTo)
 #define g_token FIRE_TLV(g_token)
 #define g_tokTop FIRE_TLV(g_tokTop)
@@ -1660,11 +1662,12 @@ struct Owned {
     uint8_t flags;     /* bit 0: destroyed (or being destroyed) */
 };
 
+#define FIRE_VM_SCOPE_LIST 0x5C09u   /* (OwnList.depth of a scope of the VM: a scope of a call or block, vm_dangle.c) */
 struct OwnList {
     Owned* head;
     Owned* tail;
     uint32_t mark;     /* scopes: height of the temporary pool when the scope was entered */
-    uint32_t depth;    /* (unused: kept for the layout of OwnList) */
+    uint32_t depth;    /* (unused by the runtime: the VM in C marks the lists of its scopes with it, FIRE_VM_SCOPE_LIST) */
     OwnList* parent;   /* scopes: the enclosing scope (TakeUpwards; set only when the program uses it) */
     Owned* holder;     /* object lists: the object that owns the list (null for a scope) */
     OwnList* home;     /* the statement temporaries of a scope (SPEC 2.1): that scope's list (null for any other list) */
@@ -1742,6 +1745,7 @@ FIRE_FN void ownListInit(OwnList* l, uint32_t mark, Owned* holder) {
     l->depth = 0;
     l->parent = NULL;
     l->holder = holder;
+    l->home = NULL;
 }
 
 /* The element types of typed arrays (`int a[]`, `int[8] a[]`, `float[32] a[]`, `bool a[]`, `char a[]`, `byte a[]`; SPEC 8.4.2) - the same numbers as
@@ -6705,9 +6709,11 @@ FIRE_FN Value throwValueR(Value exception, bool resumable) {
         reportUnhandled(exception);
 #if defined(FIRE_EXCEPTIONS) && !defined(FIRE_VM) && !defined(FIRE_LIBRARY)
         /* (the generated code can unwind - it checks after its calls: the program ends like with `leave`, with exit code 1; the open scopes and then the globals are
-         * destroyed as at the normal end, destructors included, SPEC 7.6. At the normal end of the program - a destructor of a global that throws - the program
-         * stops at once, unless it ends because of an exception already: the second one is reported and dropped, the other destructors still run) */
-        if (!g_halting || g_failExit) { fire_failEnd(exception); return Undef(); }
+         * destroyed as at the normal end, destructors included, SPEC 7.6. The same when a destructor throws at the normal end of the program, while the globals are
+         * destroyed (g_halting): nothing catches it there - it is reported, the rest is destroyed, the exit code is 1; what a destructor throws after that is
+         * reported and dropped, the other destructors still run) */
+        fire_failEnd(exception);
+        return Undef();
 #endif
         exitNow(1);
     }
@@ -11787,7 +11793,7 @@ FIRE_FN bool fire_mainAway(void) { return fire_atomic_load(&g_dom.away) != 0; }
 typedef struct TerminateState { fire_atomic32 requested; Value value; } TerminateState;
 extern FIRE_RT_DATA TerminateState g_terminate;
 #define terminateRequested() (fire_atomic_load(&g_terminate.requested) != 0)
-/* The small tables of the threads (docs/ROADMAP_TASKS.md step 1d): g_thrM for the thread list, the live count, their exceptions, the graveyard and the
+/* The small tables of the threads (docs/ROADMAP_TASKS.md step 1d): g_thrM for the thread list, the live count, their exceptions and the
  * terminate value; g_reqM for the queue of sections and jobs; g_mailboxM for the mailboxes of the actors. Each is held only for the change itself (never
  * while fire code runs or a thread waits). */
 extern FIRE_RT_DATA fire_mutex g_thrM, g_reqM, g_mailboxM, g_cancelM;
@@ -12038,15 +12044,23 @@ FIRE_FN bool fire_isMainProgram(void) {
 #endif
 extern FIRE_RT_DATA fire_atomic32 g_threadsLive;   /* fire threads that have not ended */
 extern FIRE_RT_DATA fire_atomic32 g_traceThreads;  /* stack traces of the native build: the fire threads started so far with a trace (`Fire #1`, ...) */
-extern FIRE_RT_DATA PtrVec g_threadList;     /* fire_thread* */
-/* unhandled exceptions of fire threads that wait for the main program */
-typedef struct ValueQueue { Value* items; uint32_t count, cap; } ValueQueue;
+extern FIRE_RT_DATA PtrVec g_threadList;     /* ThreadSlot* */
+/* unhandled exceptions of fire threads and jobs that wait for the main program: on the heap, owned by nobody (the journey of the exception, like a returned value),
+ * until the main program delivers one to its `catch threads` handler, which owns it in the scope of the handler (deliverThreadExceptions). A queue with a head
+ * index: taking the oldest is O(1). */
+typedef struct ValueQueue { Value* items; uint32_t head, count, cap; } ValueQueue;
 extern FIRE_RT_DATA ValueQueue g_pendingExc;
-extern FIRE_RT_DATA PtrVec g_graveyard;      /* the global scopes of threads that ended with an unhandled exception (never freed: the exception is handed on) */
 FIRE_FN void pendingExcPush(Value e) {
     fire_mutex_lock(&g_thrM);
-    g_pendingExc.items = (Value*)fire_growPush(g_pendingExc.items, &g_pendingExc.count, &g_pendingExc.cap, sizeof(Value));
-    g_pendingExc.items[g_pendingExc.count++] = e;
+    if (g_pendingExc.head + g_pendingExc.count == g_pendingExc.cap && g_pendingExc.head > 0) {   /* (the free places are in front: move down, no growing) */
+        memmove(g_pendingExc.items, g_pendingExc.items + g_pendingExc.head, g_pendingExc.count * sizeof(Value));
+        g_pendingExc.head = 0;
+    }
+    if (g_pendingExc.head + g_pendingExc.count == g_pendingExc.cap) {
+        uint32_t used = g_pendingExc.count;   /* (fire_growPush grows by its own count: head is 0 here) */
+        g_pendingExc.items = (Value*)fire_growPush(g_pendingExc.items, &used, &g_pendingExc.cap, sizeof(Value));
+    }
+    g_pendingExc.items[g_pendingExc.head + g_pendingExc.count++] = e;
     fire_mutex_unlock(&g_thrM);
 }
 /* Takes the oldest exception of a thread (false: none). */
@@ -12055,12 +12069,28 @@ FIRE_FN bool pendingExcPop(Value* e) {
     fire_mutex_lock(&g_thrM);
     any = g_pendingExc.count > 0;
     if (any) {
-        *e = g_pendingExc.items[0];
-        memmove(g_pendingExc.items, g_pendingExc.items + 1, (g_pendingExc.count - 1) * sizeof(Value));
-        g_pendingExc.count--;
+        *e = g_pendingExc.items[g_pendingExc.head++];
+        if (--g_pendingExc.count == 0) g_pendingExc.head = 0;
     }
     fire_mutex_unlock(&g_thrM);
     return any;
+}
+/* (the exceptions that end a thread or a job wait in a list of their own until its scopes are gone - the handler of the main program must not meet an object that
+ * the thread still destroys - and then go on, in their order) */
+FIRE_FN void exitExcAdd(struct ValueQueue** q, Value e) {
+    if (!*q) { *q = (struct ValueQueue*)fire_calloc(1, sizeof(ValueQueue)); if (!*q) allocFailed(); }
+    (*q)->items = (Value*)fire_growPush((*q)->items, &(*q)->count, &(*q)->cap, sizeof(Value));
+    (*q)->items[(*q)->count++] = e;
+}
+FIRE_FN void exitExcFlush(struct ValueQueue** q) {
+    uint32_t i;
+    if (!*q) return;
+    for (i = 0; i < (*q)->count; i++) pendingExcPush((*q)->items[i]);
+    free((*q)->items);
+    free(*q);
+    *q = NULL;
+    fire_atomic_or(&g_attn, ATTN_MAIN);
+    notifyEvent();
 }
 FIRE_FN uint32_t pendingExcCount(void) {
     uint32_t n;
@@ -12077,7 +12107,11 @@ typedef struct ThreadStart {
     OwnList* travel;   /* the copies that `taking` made for the thread (it adopts them into its global scope) */
     struct CancelNode* token;   /* `fire ... until x` */
     char* trailer;              /* stack traces: the line that ends the traces of the thread (malloc'ed; NULL: none) */
+    fire_atomic32* done;        /* a system thread of its own: set at the very end, then the next start joins it (ThreadSlot); NULL: a task */
 } ThreadStart;
+/* A system thread of its own (without tasks: the VM, `fire dedicated`) in g_threadList: joined at the end of the program or - as soon as it has ended - by the
+ * next `fire`, so that the stacks and records of thousands of short threads do not pile up until the end. */
+typedef struct ThreadSlot { fire_thread* t; fire_atomic32 done; } ThreadSlot;
 /* The line that ends the traces of the thread that the `fire` at `at` (g_traceStartAt: `main.fire:40`, set by the generated code right before it starts the
  * thread; NULL: no trace) starts now: `in thread 'Fire #1', started at main.fire:40` - numbered in the order of the starts (docs/spec/STACKTRACE.md). */
 FIRE_FN char* fire_traceThreadLine(void) {
@@ -12151,6 +12185,7 @@ FIRE_FN void threadEntry(ThreadStart st) {
 #ifdef FIRE_SLOT_SEGMENTS
     slotSpill(0);   /* (the free slots this thread kept go back to the others) */
 #endif
+    exitExcFlush(&g_exitExc);   /* (the thread ended with an exception that nothing caught: its scopes, objects and what it got are gone - now the main program gets it, before the thread no longer counts as running) */
     fire_atomic_add(&g_threadsLive, (uint32_t)-1);
     notifyEvent();
 #ifdef FIRE_NO_GIL
@@ -12164,6 +12199,7 @@ FIRE_FN void threadEntry(ThreadStart st) {
 #elif defined(FIRE_TASK_STATE)
     fire_strandDetach();   /* (the state of this strand: nothing of it is used any more) */
 #endif
+    if (st.done) fire_atomic_storeRelease(st.done, 1);   /* (nothing of the runtime is touched after this: whoever sees it may join the thread) */
 }
 /* What the platform starts for a fire thread. */
 FIRE_FN void threadMain(void* boxed) {
@@ -12332,6 +12368,7 @@ FIRE_FN void fireThreadStart(void (*fn)(const Value*), const Value* args, uint32
     boxed->token = g_fireToken;   /* (`fire ... until x`: the thread follows it; a thread never follows its caller) */
     g_fireToken = NULL;
     boxed->trailer = fire_traceThreadLine();
+    boxed->done = NULL;
     if (!boxed->args) allocFailed();
     for (i = 0; i < n; i++) boxed->args[i] = args[i];
     fire_atomic_add(&g_threadsLive, 1);
@@ -12341,9 +12378,21 @@ FIRE_FN void fireThreadStart(void (*fn)(const Value*), const Value* args, uint32
     (void)dedicated;
 #endif
     {
-        fire_thread* t = fire_thread_start(threadMain, boxed, FIRE_THREAD_STACK_BYTES);
+        ThreadSlot* slot = (ThreadSlot*)fire_calloc(1, sizeof(ThreadSlot));
+        uint32_t i = 0;
+        if (!slot) allocFailed();
+        boxed->done = &slot->done;
+        slot->t = fire_thread_start(threadMain, boxed, FIRE_THREAD_STACK_BYTES);
         fire_mutex_lock(&g_thrM);
-        ptrVecPush(&g_threadList, t);
+        while (i < g_threadList.count) {   /* (the threads that have ended are joined now: they are gone, nothing waits for them) */
+            ThreadSlot* old = (ThreadSlot*)g_threadList.items[i];
+            if (fire_atomic_loadAcquire(&old->done)) {
+                fire_thread_join(old->t);
+                free(old);
+                g_threadList.items[i] = g_threadList.items[--g_threadList.count];
+            } else i++;
+        }
+        ptrVecPush(&g_threadList, slot);
         fire_mutex_unlock(&g_thrM);
     }
 }
@@ -13716,9 +13765,11 @@ FIRE_FN Value awaitReplyOf(ActorReply* reply) {
 
 /* A job runs on the main program with the real globals; an exception that it does not catch ends the job and goes to `catch threads`. */
 FIRE_FN Value jobUnhandled(Value exception) {
-    takeGlobal(asObj(exception));
-    pendingExcPush(exception);
-    fire_atomic_or(&g_attn, ATTN_MAIN);
+    /* (it belongs to nobody on its way - excTravel took it from its scope - and waits in the queue of `catch threads`; what it holds goes with it: strings as
+     * copies for the main program when the job runs on another thread - `fire on` an object of a thread -, the objects it owns travel, a reference to an object
+     * of the job that the exception does not own is dead after the job's scopes went) */
+    { Owned* eo = ownedOf(exception); if (eo) replyCrossTree(eo); }
+    exitExcAdd(&g_jobExc, exception);   /* (it waits here until the scopes of the job are gone - runJob hands it on) */
     unwindTo(UW_LEAVE, NULL, Undef(), 0);
     return Undef();
 }
@@ -13780,6 +13831,7 @@ FIRE_FN void runJob(JobReq* j) {
     leave(&scratch);
     (void)i;
     jobFree(j);
+    exitExcFlush(&g_jobExc);   /* (the exception that ended the job: now it goes to the main program) */
 }
 /* A call that cannot run any more (the thread of its target has ended): the caller fails it (failed 2). */
 FIRE_FN void jobFail(JobReq* j) {
@@ -14779,19 +14831,6 @@ FIRE_FN void adoptTravel(OwnList* into) {
     free(t);
 }
 
-/* The end of a thread whose global scope has to live on (the exception that is on its way to the main program belongs to it). */
-FIRE_FN void graveyardAdd(OwnList* list) {
-    OwnList* heap = (OwnList*)fire_malloc(sizeof(OwnList));
-    Owned* o;
-    if (!heap) allocFailed();
-    *heap = *list;
-    for (o = heap->head; o; o = o->next) o->owner = heap;
-    list->head = list->tail = NULL;
-    fire_mutex_lock(&g_thrM);
-    ptrVecPush(&g_graveyard, heap);
-    fire_mutex_unlock(&g_thrM);
-}
-
 /* `leave`: the thread that calls it goes straight into the unwinding. */
 FIRE_FN void leaveNow(void) { startLeave(); }
 
@@ -14828,11 +14867,12 @@ FIRE_FN Value terminateValue(void) {
 
 /* A fire thread ends with an exception that nothing caught: it unwinds (finally blocks run) and the exception goes to the main program. */
 FIRE_FN Value threadUnhandled(Value exception) {
-    takeGlobal(asObj(exception));   /* (it goes to another thread: it stays with the global scope of this one, which waits in the graveyard) */
-    pendingExcPush(exception);
-    g_threadFailed = 1;
-    fire_atomic_or(&g_attn, ATTN_MAIN);
-    notifyEvent();
+    /* (it belongs to nobody on its journey - excTravel took it from its scope: the scopes and the global scope of this thread, which go in the usual way,
+     * destructors included, do not destroy it. It waits in the queue, with what it holds - strings as copies for the main program, the objects it owns -, until
+     * the main program delivers it to its `catch threads` handler, which owns it; references to objects of this thread that the exception does not own are
+     * dead then) */
+    { Owned* eo = ownedOf(exception); if (eo) replyCrossTree(eo); }
+    exitExcAdd(&g_exitExc, exception);   /* (it waits here until the thread has ended - its scopes and its global scope are gone: threadEntry hands it on) */
     startLeave();
     return Undef();
 }
@@ -14894,7 +14934,24 @@ FIRE_FN void hostServe(void) {
  * `sync globals` and the end of the program always. A call (function entry) and a native call (`print`) are no safe points for it - as in the VM. */
 enum { GJ_SYNC = 0, GJ_SAFEPOINTS = 1, GJ_SLEEP = 2 };
 extern FIRE_RT_DATA uint8_t g_globalJobs;
-/* The exceptions of the fire threads (and of the jobs) that reached the main program: `catch threads`, or the program ends. */
+/* A `catch threads` handler that nothing matches: the exception is reported and the program ends like with an exception that nothing caught in the main program
+ * (SPEC 7.6) - the open scopes and the globals are destroyed, destructors included, the exception dies last, exit code 1. */
+#ifdef FIRE_VM
+void fire_vmMainFail(Value e);   /* (vm_core.c: the VM ends the script as at its bottom handler) */
+#endif
+FIRE_FN void threadExceptionFail(Value e) {
+    reportUnhandled(e);
+#if defined(FIRE_VM)
+    fire_vmMainFail(e);
+#elif defined(FIRE_EXCEPTIONS) && !defined(FIRE_LIBRARY)
+    fire_failEnd(e);
+#else
+    exitNow(1);
+#endif
+}
+/* The exceptions of the fire threads (and of the jobs) that reached the main program: `catch threads`, or the program ends. The handler is a catch block: the exception
+ * belongs to the scope of the handler (excCatch) and dies when the handler is left, with its destructor and what it owns - unless the handler took it out (`keep = take e`);
+ * a `keep = e` without take points to a dead object after that (the DestroyedException), as in a `catch` of the thread's own. */
 FIRE_FN void deliverThreadExceptions(void) {
     Value e;
     while (!g_unwind.active && pendingExcPop(&e)) {
@@ -14902,12 +14959,31 @@ FIRE_FN void deliverThreadExceptions(void) {
         uint32_t i;
         for (i = 0; i < g_threadsCatchCount; i++)
             if (g_threadsCatches[i].typeId < 0 || excMatches(e, g_threadsCatches[i].typeId)) { handler = g_threadsCatches[i].fn; break; }
-        if (!handler) { reportUnhandled(e); exitNow(1); }
-        g_noSyncDepth++;   /* (a handler runs for itself, as in the VM) */
-        handler(e);
-        g_noSyncDepth--;
+        if (!handler) { threadExceptionFail(e); break; }
+        {
+            OwnList scope = scopeList(poolMark());
+#ifdef FIRE_VM
+            scope.depth = FIRE_VM_SCOPE_LIST;   /* (a scope like those of the VM: Debug mode watches what points to the exception when it dies, vm_dangle.c) */
+#endif
+            excCatch(e, &scope);
+            g_noSyncDepth++;   /* (a handler runs for itself, as in the VM) */
+            handler(e);
+            g_noSyncDepth--;
+            leave(&scope);
+        }
     }
     if (!pendingExcCount()) fire_atomic_and(&g_attn, ~(uint32_t)ATTN_MAIN);
+}
+/* The exceptions that nobody took when the program ends (`terminate`, a leave, a handler that threw): they are destroyed in the order they came, with their
+ * destructors and what they own, without a message. `pendingExcClear` is the same without destructors, for the end of a script whose runtime is gone already. */
+FIRE_FN void pendingExcDiscardAll(void) {
+    Value e;
+    while (pendingExcPop(&e)) excDiscard(e);
+}
+FIRE_FN void pendingExcClear(void) {
+    g_zombies.quiet++;
+    pendingExcDiscardAll();
+    g_zombies.quiet--;
 }
 /* The main program at a safe point: what the fire threads left for it - their exceptions, and (as the mode says: `waiting` = Sleep or a wait function, else a loop's
  * jump back) the sections, jobs and host services. */
@@ -15124,10 +15200,11 @@ FIRE_FN void mainFinish(void) {
         list = g_threadList;
         g_threadList.items = NULL; g_threadList.count = 0; g_threadList.cap = 0;
         fire_mutex_unlock(&g_thrM);
-        for (i = 0; i < list.count; i++) fire_thread_join((fire_thread*)list.items[i]);
+        for (i = 0; i < list.count; i++) { ThreadSlot* sl = (ThreadSlot*)list.items[i]; fire_thread_join(sl->t); free(sl); }
         free(list.items);
     }
     lentLeave();     /* (the threads are gone: what was lent to the main program is dead, the graves go now and later ones at once) */
+    pendingExcDiscardAll();   /* (what no `catch threads` handler took - the program ends by `terminate`, `leave` or a handler that threw: those exceptions die now) */
     g_leaving = 1;   /* the globals are destroyed now: nothing interrupts the destructors */
 }
 
@@ -15337,7 +15414,6 @@ fire_atomic32 g_threadsLive;
 fire_atomic32 g_traceThreads;
 PtrVec g_threadList;
 ValueQueue g_pendingExc;
-PtrVec g_graveyard;
 PtrMap g_mailboxes;
 OwnList* g_domainRoot = NULL;
 ReqQueue g_reqs;

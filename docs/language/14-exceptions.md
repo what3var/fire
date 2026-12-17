@@ -393,9 +393,13 @@ for (var i = 0; i < 2; i++) {
 - **Nobody catches it:** the message and the stack trace go to the error output, then the program ends like at its normal end, with the exit code 1: the open
   scopes of the throw site are left (innermost first, `finally` blocks run on the way), then the globals are destroyed in the usual order, with their
   destructors. The exception itself dies last. An exception that a destructor throws during this is reported as well and then dropped; the rest of the
-  destruction goes on. A crash (a segfault, a stack overflow, running out of memory) runs nothing. (Before this change the program ended at once and no
-  destructor ran.) A callback that a native calls back and that nobody waits for (an event handler) writes the message on the error output, and the
-  exception is destroyed after that. The exception of a `fire` thread goes to `catch threads` of the main program.
+  destruction goes on. **The same holds when a destructor throws while the globals are destroyed at the normal end of the program**, with no earlier failure:
+  no handler is left that could take it (the `try` blocks of the program's functions are gone, `catch threads` is for the threads, and the global scope has none of its
+  own), so it is reported like an exception that nothing caught, the other destructors still run - one that throws after it is reported and dropped - and the exit
+  code is 1. (Before, the first such exception ended the program at once.) A destructor that catches its own exception, or whose caller does, is not affected. A crash
+  (a segfault, a stack overflow, running out of memory) runs nothing. A callback that a native calls back and that nobody waits for (an event handler) writes the
+  message on the error output, and the exception is destroyed after that. The exception of a `fire` thread or of a job goes to `catch threads` of the main program
+  ([Exceptions in threads](#exceptions-in-threads)).
 - `finally`: the code of the `finally` runs as usual while an exception passes through it. A `finally` that is left by its own `throw` or `return` drops the
   exception it was carrying, and the dropped exception is **destroyed** (destructor, stack trace and everything it holds), not leaked. It dies with the scope
   of the `finally` block as that scope's oldest object, so before the objects the `finally` itself made. With a `throw` the new exception wins: the dropped
@@ -413,11 +417,19 @@ for (var i = 0; i < 2; i++) {
 
 ## Exceptions in threads
 
-An exception that is not caught in a `fire` thread ends that thread and is delivered to the main program. There, `catch threads(Type e) { ... }`
+An exception that is not caught in a `fire` thread - or in a job of `fire global` or a `fire on` block, which run in the main program - ends that thread (or job) and is delivered to the main program. There, `catch threads(Type e) { ... }`
 catches it (by its class, or an interface derived from `IException`; the type is written as in `catch (Type e)`, also qualified:
 `catch threads(Net.TimeoutException e)`, `catch threads(Shop.Orders.Refused e)`), `catch threads(e) { ... }` - a name without a type, `e` is an `Exception` as in
-`catch (e)` - and `catch threads() { ... }` catch every one; without such a handler the program stops - its trace ends with the line of the thread (`in thread 'Fire #1', started at main.fire:2`). See
+`catch (e)` - and `catch threads() { ... }` catch every one. Without a handler that matches, the main program is stopped like by an exception that it did not catch itself: the exception is
+reported (its trace ends with the line of the thread, `in thread 'Fire #1', started at main.fire:2`), the open scopes and the globals are destroyed with their destructors, the exit code is 1. See
 [Threads and actors](15-threads-and-actors.md#errors-in-threads).
+
+**Who owns the exception.** On its way to the main program it belongs to nobody, like a returned value. The thread has ended completely before the main program gets it: its scopes and its global scope are
+destroyed and the destructors run - also those of the objects that a `fire handover` gave it. Then the handler is called like a `catch` block: **the exception belongs to the scope of the handler** and dies when the
+handler is left, with its destructor and what it owns. `kept = take e` takes it out as in any handler; `kept = e` without `take` leaves a reference to a dead object (a `DestroyedException` where it is used; the Debug
+mode of the VM warns, as for a `catch` of the program's own). What the exception holds goes with it - the objects it owns, and its strings as copies for the main program, so `e.Message` can be read when
+the thread is long gone. A reference of the exception to an object that belongs to the thread (a local of the thread that was given to it without `take`) is dead in the handler: the object went with the thread
+(`DestroyedException`). When the main program ends while threads are still running, its end waits for them and their exceptions go to the handlers first.
 
 ## Exceptions in callbacks
 

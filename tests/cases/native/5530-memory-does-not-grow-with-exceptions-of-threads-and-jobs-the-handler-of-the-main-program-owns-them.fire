@@ -1,0 +1,64 @@
+#import "process"
+#import "time"
+// The exception of a `fire` thread, a job of `fire global` and a `fire on` block that nobody catches waits for the main program without an owner (like a value
+// that is returned) and belongs to the scope of its `catch threads` handler when it is delivered: it dies when the handler is left, with its destructor, its
+// message, its trace and the objects it owns (SPEC 2.1, 7.6). Before, it stayed with the global scope of its thread or of the program until the program ended
+// (about 700 bytes for each throw). Every pattern is measured by the objects that are alive afterwards (the destructors count them) and - where the memory of
+// the process can be measured - by the resident memory, which may not grow by more than 3 MB over the measured throws (a leak of 60 bytes per throw is 3 MB at
+// 50000). The threads are counted only: a system thread of the VM keeps its stack and the memory of its allocator after it ended, whatever it threw.
+int alive = 0
+int caught = 0
+int sum = 0
+class Detail {
+    public string text
+    construct(string text) { this.text = text; sync global { alive++ } }
+    destruct() { alive-- }
+}
+class Failure : Exception {
+    public int code
+    public Detail detail
+    construct(string message, int code) : base(message) {
+        this.code = code
+        this.detail = new Detail("detail of " + code + " ..............................")
+        sync global { alive++ }
+    }
+    destruct() { alive-- }
+}
+class Panel { public int hits = 0 }
+var panel = new Panel()
+catch threads(Failure e) {
+    sum = sum + e.Message.Length + e.detail.text.Length + (e.code % 7)
+    caught++
+}
+class Run {
+    public static int Rss() { return Process.MemoryOf(Process.CurrentId) }
+    public static undefined Step(string what, int i) {
+        if (what == "fire thread") { fire taking i { throw new Failure("thread " + i + " ........................................", i) } }
+        if (what == "fire global job") { fire global taking i { throw new Failure("job " + i + " ................................................", i) } }
+        if (what == "fire on without await") { fire on panel taking i { throw new Failure("on " + i + " ..................................................", i) } }
+        if (what == "fire on from a thread") { fire taking i { fire on panel taking i { throw new Failure("thread job " + i + " ..............................", i) } } }
+    }
+    public static undefined Many(string what, int count) {
+        int start = caught
+        for (var i = 0; i < count; i++) {
+            Run.Step(what, i)
+            if (i % 100 == 99) { while (caught < start + i + 1) { Sleep(0) } }
+        }
+        while (caught < start + count) { Sleep(0) }
+    }
+    public static undefined Measure(string what, int count, bool memory) {
+        Run.Many(what, count / 10)
+        var before = Run.Rss()
+        Run.Many(what, count)
+        var after = Run.Rss()
+        var grown = memory && before >= 0 && after - before >= 3 * 1024 * 1024
+        if (alive == 0 && !grown) { print(what + ": ok") }
+        else { print(what + ": " + alive + " objects alive, memory grew by " + ((after - before) / 1024) + " KB") }
+    }
+}
+Run.Measure("fire global job", 50000, true)
+Run.Measure("fire on without await", 50000, true)
+Run.Measure("fire thread", 10000, false)
+Run.Measure("fire on from a thread", 5000, false)
+print("caught " + caught)
+//# name: Memory does not grow with exceptions of threads and jobs: the handler of `catch threads` owns the exception (fire, fire global, fire on; destructors count the objects)

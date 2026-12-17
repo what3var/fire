@@ -1,0 +1,75 @@
+#import "time"
+// The exception that ends a `fire` thread, a `fire global` job or a `fire on` block travels to the main program without an owner and belongs to the scope of its
+// `catch threads` handler (SPEC 2.1): it dies when the handler is left - with its destructor and the objects it owns - unless the handler takes it out
+// (`kept = take e`); `pointed = e` without `take` is a reference to an object that is dead after the handler (the DestroyedException). The thread, or the job, has
+// ended completely before the handler runs: its objects and the ones that a `handover` gave it are destroyed, what the exception only points to is dead then.
+// The strings of the exception are the main program's own copies.
+class Res {
+    public string name
+    construct(string name) { this.name = name }
+    destruct() { print("  ~Res " + this.name) }
+}
+[NoCopy]
+class Conn {
+    public int id
+    construct(int id) { this.id = id }
+    destruct() { print("  ~Conn " + this.id) }
+}
+class Boom : Exception {
+    public string tag
+    public string note
+    public Res part
+    public Res items[]
+    public Res seen
+    construct(string tag, string note, Res seen) : base("boom " + tag) {
+        this.tag = tag
+        this.note = note
+        this.part = new Res("part of " + tag)
+        this.items = [ new Res("item 1 of " + tag), new Res("item 2 of " + tag) ]
+        this.seen = seen
+    }
+    destruct() { print("  ~Boom " + this.tag) }
+}
+Boom kept = undefined
+Boom pointed = undefined
+int caught = 0
+catch threads(Boom e) {
+    print("handler: " + e.Message + ", " + e.note + ", " + e.part.name + ", " + e.items[1].name)
+    if (e.seen != undefined) {
+        try { print("  it saw " + e.seen.name) } catch (DestroyedException x) { print("  what it saw is dead") }
+    }
+    if (e.tag == "kept") { kept = take e }
+    if (e.tag == "pointed") { pointed = e }
+    print("handler ends: " + e.tag)
+    caught++
+}
+class T {
+    public static undefined Wait(int n) { while (caught < n) { Sleep(1ms) } }
+}
+print("1 a thread, it saw an object of its own")
+fire { var mine = new Res("thread local"); throw new Boom("thread", "note of " + "the thread " + 42, mine) }
+T.Wait(1)
+print("2 the handler takes the exception out")
+fire { throw new Boom("kept", "kept note", undefined) }
+T.Wait(2)
+print("kept: " + kept.tag + ", " + kept.part.name)
+print("3 the handler points to it without take")
+fire { throw new Boom("pointed", "pointed note", undefined) }
+T.Wait(3)
+try { print(pointed.tag) } catch (DestroyedException x) { print("pointed is dead: " + x.Message) }
+print("4 a job of fire global")
+fire global { var mine = new Res("job local"); throw new Boom("job", "job note", mine) }
+T.Wait(4)
+print("5 a fire on block of the main program")
+var panel = new Res("panel")
+fire on panel { var mine = new Res("block local"); throw new Boom("block", "block note", mine) }
+T.Wait(5)
+print("6 the finally of the thread runs before")
+fire { try { throw new Boom("finally", "finally note", undefined) } finally { print("  finally of the thread") } }
+T.Wait(6)
+print("7 an object that the thread got with handover")
+var conn = new Conn(7)
+fire handover conn { print("  the thread uses " + conn.id); throw new Boom("handover", "handover note", undefined) }
+T.Wait(7)
+print("end")
+//# name: The exception of a thread or a job belongs to the handler of `catch threads`: destructors, take, a reference without take, the objects of the thread, finally, handover

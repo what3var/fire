@@ -1,0 +1,29 @@
+#import "time"
+// An exception of a thread that no `catch threads` handler of the main program matches is reported, and the program ends like at an exception that nothing caught
+// in the main program (SPEC 7.6): the open scopes and the globals are destroyed with their destructors, the exception dies last, the exit code is 1.
+// (Before, the process ended at once after the report: no destructor ran.)
+class Res {
+    public string name
+    construct(string name) { this.name = name }
+    destruct() { print("  ~Res " + this.name) }
+}
+class Boom : Exception {
+    public Res part
+    construct(string message) : base(message) { this.part = new Res("part of " + message) }
+    destruct() { print("  ~Boom " + this.Message) }
+}
+var first = new Res("global 1")
+catch threads(ArgumentException e) { print("not this one: " + e.Message) }
+class T {
+    public static undefined Wait() {
+        var inner = new Res("in Wait")
+        Sleep(2000ms)
+        print("never")
+    }
+}
+print("start")
+fire { var mine = new Res("thread local"); Sleep(100ms); throw new Boom("from the thread") }
+T.Wait()
+print("never either")
+var second = new Res("global 2")
+//# name: Abbruch: no catch threads handler matches the exception of a thread - it is reported, the scopes and globals are destroyed, the exception dies last, exit code 1

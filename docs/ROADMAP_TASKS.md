@@ -42,7 +42,7 @@ The state of a thread is already `thread_local` (`FIRE_THREAD_VARS`: unwinding, 
 | `g_ud`, `g_udCount` (units made at run time) | yes, rarely | 1d: a mutex for adding; readers see a published count (release/acquire) |
 | `g_fieldPtrs`, `g_targsHead`, `g_probeNodes`/`g_probeNextId`, `g_pluginRf`, `g_hostServices`, `g_threadsCatches` | yes, rarely | 1d: one small mutex each |
 | `g_mailboxes`, `g_originOf`/`g_copiesOf` (actors, copies across threads) | yes | 1d: one mutex each (the maps are only touched at copies and messages) |
-| `g_threadList`, `g_threadsLive`, `g_pendingExc`, `g_graveyard`, `g_reqs` (sections), `g_terminate` | yes | 1d: under the existing event mutex (`g_evM`) where they are already signalled; sections keep their protocol |
+| `g_threadList`, `g_threadsLive`, `g_pendingExc`, `g_reqs` (sections), `g_terminate` | yes | 1d: under the existing event mutex (`g_evM`) where they are already signalled; sections keep their protocol |
 | globals of the main program and the objects of the global scope (`g_domainOn`, `g_domainRoot`, flag 64) | yes - threads read them, sections write them | 1e: a reader/writer lock as in the VM (`ThreadShareLock`): reads by threads under the read lock, sections and the main program's writes under the write lock |
 | natives of packages | they assume one caller at a time | 1f: the GIL becomes the lock of the package (`fire_pkgLock` exists for libraries already); a package can declare itself thread safe |
 | the debugger (`g_dbgArmed`, its threads), `terminate` | stop the world | through the safe points (`g_attn`) as now - the GIL hand-over points stay the safe points |
@@ -75,7 +75,7 @@ Order, each step with the GIL still on (no change of behaviour, the suite stays 
    stack under `g_slotM`, given back when a thread ends), generations read and written atomically (relaxed: plain moves on x86 and arm).
 4. **1d** the maps and lists with their mutexes. *Done for the threads' own tables:* `g_reqM` (the queue of sections and jobs; a section request
    counts its two holders atomically and is handed over with release/acquire), `g_mailboxM` (actors), `g_thrM` (the thread list, their exceptions, the
-   graveyard, the value of `terminate`; `terminate` requested and the live count are atomic). The platform layer got `fire_atomic_loadAcquire`,
+   value of `terminate`; `terminate` requested and the live count are atomic). The platform layer got `fire_atomic_loadAcquire`,
    `fire_atomic_storeRelease`, `fire_atomic_addAcqRel`. Still open: probes, `originOf`/`copiesOf`, run-time units, host services.
 5. **1e** the reader/writer lock of the globals. *Done* (`DomLock`, with `FIRE_NO_GIL` it takes the place of the GIL): the main program holds the write
    side while it runs and lets go of it where it let go of the GIL (waits, blocking natives) and, when threads wait to read, at its safe points; a fire

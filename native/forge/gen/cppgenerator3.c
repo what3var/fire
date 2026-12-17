@@ -1462,7 +1462,7 @@ static void HaltCode(FgGen* g, FgFunc* f, FgEmit* emit) {
     if (f->kind == FK_FireBody) {
         EMITS(emit, "g_leaving = 1;");
         if (fgISetHas(g->c, f->needsList, TempOf(GlobalScope))) EMIT(emit, "leave(&%s);", ListName(g, TempOf(GlobalScope)));
-        EMITS(emit, "if (g_threadFailed) graveyardAdd(&OG); else leave(&OG);");
+        EMITS(emit, "leave(&OG);");
         items = fgISetItems(g->c, f->threadVars, true, &n);
         for (i = 0; i < n; i++) if (VarRef(g, VarKey(g, f, fcFmt(g->c, "T%d", items[i])))) EMIT(emit, "release(T%d);", items[i]);
         return;

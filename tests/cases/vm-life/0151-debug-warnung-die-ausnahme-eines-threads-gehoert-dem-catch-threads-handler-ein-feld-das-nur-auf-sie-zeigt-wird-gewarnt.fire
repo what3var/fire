@@ -1,0 +1,21 @@
+#import "time"
+class Failure : Exception {
+    public int code
+    construct(string message, int code) : base(message) { this.code = code }
+    destruct() { print("~Failure " + this.code) }
+}
+class Log { public Failure last }
+var log = new Log()
+var kept = new Log()
+catch threads(Failure e) {
+    if (e.code == 1) { log.last = e }
+    else { kept.last = take e }
+}
+fire { throw new Failure("failed", 1) }
+Sleep(150ms)
+print("after the first")
+fire { throw new Failure("failed", 2) }
+Sleep(150ms)
+print("kept " + kept.last.code)
+//# modes: Debug
+//# name: Debug: the exception of a thread belongs to the catch threads handler - a field that only points to it is warned about (take keeps it alive)

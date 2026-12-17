@@ -42,7 +42,7 @@ print("after the block")
 ```
 
 The objects of a scope are destroyed when the scope is left - at the end of the block, at `return`, at `break`, and when an exception passes through.
-A thrown exception is an object like the others: it belongs to the scope of the `catch` block that catches it and dies with that (see [Exceptions and ownership](14-exceptions.md#exceptions-and-ownership)). An exception that nothing catches ends the program after the report, and the open scopes and the globals are destroyed first (destructors run).
+A thrown exception is an object like the others: it belongs to the scope of the `catch` block that catches it and dies with that (see [Exceptions and ownership](14-exceptions.md#exceptions-and-ownership)). An exception that nothing catches ends the program after the report, and the open scopes and the globals are destroyed first (destructors run) - also a destructor that throws at the normal end of the program: it is reported like that, the other destructors still run, the exit code is 1. The exception of a `fire` thread or job belongs to nobody on its way to the main program and to the scope of the `catch threads` handler there ([Exceptions in threads](14-exceptions.md#exceptions-in-threads)).
 
 ## Temporaries die at the end of the statement
 

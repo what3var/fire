@@ -1353,7 +1353,7 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
             FcList* arms = fcListNew(g->c);
             FcBuf args = {0};
             for (i = 0; i < argc; i++) fcBufFmt(&args, "%sa%d", i ? ", " : "", i);
-            if (argc == 0) fcBufStr(&args, "Undef()");
+            if (argc == 0) fcBufStr(&args, "Undef()");   /* (the size is given: `Value args_[N]`; tcc 0.9.27 does not size an array of structs from its initializer - "index too large") */
             for (i = 0; i < g->classList->count; i++) {
                 FgClassInfo* c = (FgClassInfo*)g->classList->items[i];
                 int slotAt, halfAt;
@@ -1365,7 +1365,7 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
             fcBufStr(&sb, MergedCases(g, arms, "            "));
             fcBufStr(&sb, "            default: break;\n        }\n");
             if (g->usesThreads) fcBufStr(&sb, "        FIRE_DOM_TAKE(&asObj(self)->h, f_);\n");
-            fcBufFmt(&sb, "        if (f_.kind == K_Lambda) { Value args_[] = { %s }; return callLamU(f_, %d, args_, list); }\n    }\n", fcBufDone(g->c, &args), argc);
+            fcBufFmt(&sb, "        if (f_.kind == K_Lambda) { Value args_[%d] = { %s }; return callLamU(f_, %d, args_, list); }\n    }\n", argc > 0 ? argc : 1, fcBufDone(g->c, &args), argc);
         }
         fcBufFmt(&sb, "    return missingMethod(self, %s, %d);\n", CString(g, name), argc);
     }
