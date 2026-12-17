@@ -129,6 +129,7 @@ class Window {
             if (hook != undefined) { hook() }
         } finally {
             Window.running = outer
+            this.NotePresent()
             __GRPHWinPresent(this.Id)
             if (open == false) { this.IsClosed = true }
         }
@@ -141,9 +142,46 @@ class Window {
         if (this.IsClosed) { return false }
         if (!this.placed) { this.Place() }
         any open = __GRPHWinPump(this.Id)
+        this.NotePresent()
         __GRPHWinPresent(this.Id)
         if (open == false) { this.IsClosed = true }
         return !this.IsClosed
+    }
+
+    // ---- what the cycles handed over to the display (for a program that traces its window: why does the picture not change?) ----
+
+    /// <summary>The frames the cycles of the manager (Cycle, Idle) handed over to the display with something in them: the whole framebuffer or an area (PresentArea).</summary>
+    public defined int PresentsShown = 0
+    /// <summary>The cycles that said nothing had changed (PresentArea with an empty area, UI.Root does that when it painted nothing): the display keeps the last frame.</summary>
+    public defined int PresentsUnchanged = 0
+    /// <summary>The area [x, y, width, height] (framebuffer pixels) of the last frame that was handed over with something in it; [0, 0, -1, -1] when the cycle named no
+    /// area (the whole framebuffer). [0, 0, 0, 0] before the first.</summary>
+    public int[] LastPresented() {
+        int a[] = new int[4]
+        for (var i = 0; i < 4; i = i + 1) { a[i] = this.PresentsShown == 0 ? 0 : this.lastArea[i] }
+        return a
+    }
+    int lastArea[] = new int[4]
+    // the union of the areas named since the last frame (areaNamed: PresentArea was called)
+    int pendingArea[] = new int[4]
+    bool areaNamed = false
+
+    // The cycle ends and hands its frame to the display: counted by what PresentArea said.
+    undefined NotePresent() {
+        if (this.areaNamed && (this.pendingArea[2] <= 0 || this.pendingArea[3] <= 0)) {
+            this.PresentsUnchanged = this.PresentsUnchanged + 1
+        } else {
+            this.PresentsShown = this.PresentsShown + 1
+            if (this.areaNamed) {
+                for (var i = 0; i < 4; i = i + 1) { this.lastArea[i] = this.pendingArea[i] }
+            } else {
+                this.lastArea[0] = 0
+                this.lastArea[1] = 0
+                this.lastArea[2] = -1
+                this.lastArea[3] = -1
+            }
+        }
+        this.areaNamed = false
     }
 
     // Fetches the events and shows the current content of the framebuffer. With VSync (the default) every tick waits for the
@@ -594,7 +632,26 @@ class Window {
 
     // Only the area (x, y, width, height; pixels of the framebuffer) changed for the next frame: the display may hand over only that to the window system (X11,
     // Windows) - a program that knows what it drew saves the rest. Several before a frame add up; without it the whole frame goes. UI.Root says it by itself.
-    public undefined PresentArea(defined int x, defined int y, defined int width, defined int height) { __GRPHWinPresentArea(this.Id, x, y, width, height) }
+    public undefined PresentArea(defined int x, defined int y, defined int width, defined int height) {
+        __GRPHWinPresentArea(this.Id, x, y, width, height)
+        var w = width < 0 ? 0 : width
+        var h = height < 0 ? 0 : height
+        if (!this.areaNamed) {
+            this.areaNamed = true
+            this.pendingArea[0] = x
+            this.pendingArea[1] = y
+            this.pendingArea[2] = w
+            this.pendingArea[3] = h
+            return
+        }
+        // (several before a frame add up, as the display adds them)
+        var x1 = x + w > this.pendingArea[0] + this.pendingArea[2] ? x + w : this.pendingArea[0] + this.pendingArea[2]
+        var y1 = y + h > this.pendingArea[1] + this.pendingArea[3] ? y + h : this.pendingArea[1] + this.pendingArea[3]
+        if (x < this.pendingArea[0]) { this.pendingArea[0] = x }
+        if (y < this.pendingArea[1]) { this.pendingArea[1] = y }
+        this.pendingArea[2] = x1 - this.pendingArea[0]
+        this.pendingArea[3] = y1 - this.pendingArea[1]
+    }
 
     // Pixels of the screen per logical pixel where the window is (2 on a "Retina" or 200 % screen); EventType.ScaleChanged reports a change.
     public float Scale { get { return __GRPHWinGetScale(this.Id) } }

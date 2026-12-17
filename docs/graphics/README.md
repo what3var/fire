@@ -188,6 +188,7 @@ while (win.Tick()) {                       // shows the frame, fetches the event
 | `SetPosition(x, y)`, `WorkArea()` | the top left corner on the screen; the desktop without its panels and task bars, `[x, y, width, height]` (`-1` while not known: a window on a manager's thread answers after a cycle). Screen pixels (macOS: points). Wayland places windows itself and says nothing |
 | `BeginMove()` | in a MouseDown: the desktop moves the window with the mouse until the button is let go - the title bar of a frameless window |
 | `PresentArea(x, y, w, h)` | show only this area at the next tick (the UI uses it) |
+| `PresentsShown`, `PresentsUnchanged`, `LastPresented()` | what the cycles of a managed window handed over to the display: the number of cycles that handed over a frame (the area named by `PresentArea`, else the whole frame), the number whose area was empty (nothing new), and the last area as `[x, y, w, h]` (`[0, 0, -1, -1]`: no area named, the whole frame; zeros before the first). A program that traces its window uses them to tell "nothing was painted" from "nothing was shown" |
 | `TouchMouse` | touches also arrive as mouse events (default on) |
 | `SetTextInputArea(x, y, w, h)` | where the input method (IME) shows its candidates |
 | `StartDrag(text, files)`, `CanStartDrag()` | drag text or files into another program |

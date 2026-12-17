@@ -334,3 +334,40 @@ class WindowLimitsTests {
         w.Close()
     }
 }
+
+// What the cycles of a window handed over to the display (Window.PresentsShown, PresentsUnchanged, LastPresented): a program that traces its window sees whether a picture was
+// shown after a change - the cycles run by the manager (Cycle) count, the area named by PresentArea is the area handed over, an empty one says that nothing changed.
+class PresentCountTests {
+    static bool Headless() { return Environment.Get("FIRE_DISPLAY") == "headless" }
+
+    [Test "A cycle without PresentArea hands over the whole frame; an empty area hands over nothing new; an area is the area that is handed over"]
+    undefined CountsByTheArea() {
+        if (!PresentCountTests.Headless()) { return }
+        var fb = new Framebuffer(120, 80)
+        var w = new Window(fb, "counts")
+        Testing.Assert.AreEqual(0, w.PresentsShown)
+        Testing.Assert.AreEqual(0, w.PresentsUnchanged)
+        Testing.Assert.AreEqual("0,0,0,0", ",".Join(w.LastPresented()))
+        w.Cycle()
+        Testing.Assert.AreEqual(1, w.PresentsShown)
+        Testing.Assert.AreEqual("0,0,-1,-1", ",".Join(w.LastPresented()))
+        w.PresentArea(0, 0, 0, 0)
+        w.Cycle()
+        Testing.Assert.AreEqual(1, w.PresentsShown)
+        Testing.Assert.AreEqual(1, w.PresentsUnchanged)
+        w.PresentArea(10, 20, 30, 5)
+        w.Cycle()
+        Testing.Assert.AreEqual(2, w.PresentsShown)
+        Testing.Assert.AreEqual("10,20,30,5", ",".Join(w.LastPresented()))
+        // (several areas before the frame add up, an empty one among them is no reason to say nothing changed)
+        w.PresentArea(10, 20, 30, 5)
+        w.PresentArea(50, 40, 10, 10)
+        w.PresentArea(0, 0, 0, 0)
+        w.Cycle()
+        Testing.Assert.AreEqual(3, w.PresentsShown)
+        Testing.Assert.AreEqual(1, w.PresentsUnchanged)
+        var a = w.LastPresented()
+        Testing.Assert.IsTrue(a[0] <= 10 && a[1] <= 20 && a[0] + a[2] >= 60 && a[1] + a[3] >= 50, "the union of the areas: " + ",".Join(a))
+        w.Close()
+    }
+}
