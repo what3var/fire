@@ -1531,3 +1531,16 @@ Entscheidung des Besitzers (Dezember 2026): vorerst **kein Pool**, die Folgen si
   Danach `libforge.c` neu erzeugen (`--check`), weil die Hostheader in die Bibliothek eingehen.
 * **Wann:** wenn ein Programm Monate ohne Neustart läuft und laufend Oberflächen öffnet (Kiosk, Dauerläufer); bis dahin kostet es Bytes, keine Megabytes.
 
+
+## 28. Kurze Syntax für „Besitz übernehmen und behalten“ (absehbar)
+
+Entscheidung des Besitzers (17.12.2026): Wo ein Setter, eine Methode oder ein Konstruktor ein Objekt-Argument in ein eigenes Feld oder eine eigene Liste legt und es als eigenes behandelt, steht heute oft
+die lange Form `try x.TakeTo(this)` gefolgt von `this.field = x` oder `this.list.Add(x)`. Das wird **in absehbarer Zeit auf die kurze Syntax umgestellt**: `this.field = try take x` bzw. `this.list.Add(try take x)`
+(Semantik: übernimmt, was dem Aufruf gehört - ein frisches Temporäres oder ein mit `take` übergebenes Objekt -, und lässt eine Variable des Aufrufers beim Aufrufer).
+
+* **Stand:** `try take` im Setter funktioniert in VM und nativ gleich (Tests 5544 bis 5546, [Ownership](language/13-ownership.md)). Umgestellt sind der Lexer des Code-Editors, `ItemsSource`/`SetItems`, `SetDataContext` und
+  die scene3d-Setter. Die übrigen Stellen mit der langen Form sind gleichwertig und laufen auf beiden Engines: compression, io (`TextReader`/`TextWriter`), http (`Response.Body`), linq, die circuits-Modelle,
+  ui.docking (Icons), json (`Set`) und die `Add`-Methoden der Listen-Controls.
+* **Zu tun:** diese Stellen mechanisch auf die kurze Form bringen (jeweils mit den vorhandenen Tests absichern), danach den Hinweis auf die lange Form in der Doku streichen.
+* **Nicht gemeint:** Felder, die ein **Lambda** immer übernehmen sollen (`OnClick`, Handler, Factory: `this.OnClick = take onClick`). Dort bleibt `take`, weil `try take` ein Lambda in einer Variablen des Aufrufers
+  nicht übernähme und es am Ende der Methode des Aufrufers sterben könnte.
