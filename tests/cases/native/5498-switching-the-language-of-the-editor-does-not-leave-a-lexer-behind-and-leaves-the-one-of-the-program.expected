@@ -1,0 +1,3 @@
+ok: the lexer of the program is still there
+ok: it stays when the editor makes its own
+ok: no growth with the switches

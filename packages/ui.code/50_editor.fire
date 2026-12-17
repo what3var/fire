@@ -207,19 +207,24 @@ namespace UI.Code {
             this.Invalidate()
         }
 
-        // The lexer of the colours.
+        // The lexer of the colours. The lexer that was there goes when the editor owns it (a language that changes would leave one lexer behind each time); a lexer
+        // that belongs to somebody else stays.
         [NoMarkup]
         public UI.Code.ILexer Lexer {
             get { return this.lexer }
             set {
-                // (`replace`: the lexer that was there goes when the editor owns it - a language that changes would leave one lexer behind each time; one that belongs
-                // to somebody else stays)
-                if (value == undefined) { replace this.lexer = new UI.Code.PlainLexer() }
-                else { replace this.lexer = value }
-                this.Highlighter.SetLexer(this.lexer)
-                this.st.KindLine = -1
-                this.Invalidate()
+                var old = this.lexer
+                this.lexer = value
+                if (value == undefined) { this.lexer = new UI.Code.PlainLexer() }
+                this.LexerChanged(old)
             }
+        }
+
+        undefined LexerChanged(UI.Code.ILexer old) {
+            this.Highlighter.SetLexer(this.lexer)
+            if (old != this.lexer && old is from this) { delete old }
+            this.st.KindLine = -1
+            this.Invalidate()
         }
 
         // The language of the colours by its name (for markup: Language="fire"): "fire" the lexer of fire, anything else ("", "plain") none. A lexer
@@ -231,7 +236,10 @@ namespace UI.Code {
                 var name = value
                 if (name == undefined) { name = "" }
                 this.language = name
-                if (name.ToLower() == "fire") { this.Lexer = new UI.Code.FireLexer() } else { this.Lexer = new UI.Code.PlainLexer() }
+                var old = this.lexer
+                if (name.ToLower() == "fire") { this.lexer = new UI.Code.FireLexer() } else { this.lexer = new UI.Code.PlainLexer() }
+                UI.M.Own(this, this.lexer)
+                this.LexerChanged(old)
             }
         }
 
