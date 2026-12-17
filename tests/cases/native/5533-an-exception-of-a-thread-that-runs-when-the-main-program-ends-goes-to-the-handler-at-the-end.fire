@@ -1,0 +1,19 @@
+#import "time"
+// A thread that is still running when the main program ends: the end of the program waits for it and delivers its exception to the `catch threads` handler
+// (before the globals are destroyed): the handler runs, the exception dies with it, then the globals go.
+class Res {
+    public string name
+    construct(string name) { this.name = name }
+    destruct() { print("  ~Res " + this.name) }
+}
+class Boom : Exception {
+    public Res part
+    construct(string message) : base(message) { this.part = new Res("part of " + message) }
+    destruct() { print("  ~Boom " + this.Message) }
+}
+var global1 = new Res("global 1")
+catch threads(Boom e) { print("handler: " + e.Message + " " + e.part.name) }
+fire { var local = new Res("thread local"); Sleep(100ms); throw new Boom("late") }
+fire { Sleep(300ms); throw new Boom("later") }
+print("the main program ends")
+//# name: Threads: an exception of a thread that is still running when the main program ends goes to the catch threads handler at the end, before the globals are destroyed

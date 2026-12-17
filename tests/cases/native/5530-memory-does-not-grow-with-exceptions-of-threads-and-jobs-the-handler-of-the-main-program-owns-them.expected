@@ -1,0 +1,5 @@
+fire global job: ok
+fire on without await: ok
+fire thread: ok
+fire on from a thread: ok
+caught 126500

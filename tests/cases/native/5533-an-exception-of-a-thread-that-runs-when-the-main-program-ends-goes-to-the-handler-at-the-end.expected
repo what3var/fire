@@ -1,0 +1,9 @@
+the main program ends
+  ~Res thread local
+handler: late part of late
+  ~Boom late
+  ~Res part of late
+handler: later part of later
+  ~Boom later
+  ~Res part of later
+  ~Res global 1

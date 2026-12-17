@@ -1,0 +1,15 @@
+start
+end of Run
+~Good inner
+~Bad inner shaky
+caught from inner shaky in main
+  ~Boom from inner shaky
+end of the program
+~Bad static
+~Good a
+~Bad b
+~Careful caught inside
+  ~Boom inside
+~Careful goes on
+~Bad d
+~Good e

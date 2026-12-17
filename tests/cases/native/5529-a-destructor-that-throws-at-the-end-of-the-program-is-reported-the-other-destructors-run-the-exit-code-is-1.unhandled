@@ -1,0 +1,6 @@
+Unhandled exception of type 'Boom': boom from static
+   at Bad.destruct (5529-a-destructor-that-throws-at-the-end-of-the-program-is-reported-the-other-destructors-run-the-exit-code-is-1.fire:17)
+Unhandled exception of type 'Boom': boom from b
+   at Bad.destruct (5529-a-destructor-that-throws-at-the-end-of-the-program-is-reported-the-other-destructors-run-the-exit-code-is-1.fire:17)
+Unhandled exception of type 'Boom': boom from d
+   at Bad.destruct (5529-a-destructor-that-throws-at-the-end-of-the-program-is-reported-the-other-destructors-run-the-exit-code-is-1.fire:17)
