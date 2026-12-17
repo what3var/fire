@@ -12038,7 +12038,7 @@ FIRE_FN bool fire_isMainProgram(void) {
 #endif
 extern FIRE_RT_DATA fire_atomic32 g_threadsLive;   /* fire threads that have not ended */
 extern FIRE_RT_DATA fire_atomic32 g_traceThreads;  /* stack traces of the native build: the fire threads started so far with a trace (`Fire #1`, ...) */
-extern FIRE_RT_DATA PtrVec g_threadList;     /* fire_thread* */
+extern FIRE_RT_DATA PtrVec g_threadList;     /* ThreadSlot* */
 /* unhandled exceptions of fire threads that wait for the main program */
 typedef struct ValueQueue { Value* items; uint32_t count, cap; } ValueQueue;
 extern FIRE_RT_DATA ValueQueue g_pendingExc;
@@ -12077,7 +12077,11 @@ typedef struct ThreadStart {
     OwnList* travel;   /* the copies that `taking` made for the thread (it adopts them into its global scope) */
     struct CancelNode* token;   /* `fire ... until x` */
     char* trailer;              /* stack traces: the line that ends the traces of the thread (malloc'ed; NULL: none) */
+    fire_atomic32* done;        /* a system thread of its own: set at the very end, then the next start joins it (ThreadSlot); NULL: a task */
 } ThreadStart;
+/* A system thread of its own (without tasks: the VM, `fire dedicated`) in g_threadList: joined at the end of the program or - as soon as it has ended - by the
+ * next `fire`, so that the records of thousands of short threads do not pile up until the end (and the system does not run out of threads). */
+typedef struct ThreadSlot { fire_thread* t; fire_atomic32 done; } ThreadSlot;
 /* The line that ends the traces of the thread that the `fire` at `at` (g_traceStartAt: `main.fire:40`, set by the generated code right before it starts the
  * thread; NULL: no trace) starts now: `in thread 'Fire #1', started at main.fire:40` - numbered in the order of the starts (docs/spec/STACKTRACE.md). */
 FIRE_FN char* fire_traceThreadLine(void) {
@@ -12164,6 +12168,7 @@ FIRE_FN void threadEntry(ThreadStart st) {
 #elif defined(FIRE_TASK_STATE)
     fire_strandDetach();   /* (the state of this strand: nothing of it is used any more) */
 #endif
+    if (st.done) fire_atomic_storeRelease(st.done, 1);   /* (nothing of the runtime is touched after this: whoever sees it may join the thread) */
 }
 /* What the platform starts for a fire thread. */
 FIRE_FN void threadMain(void* boxed) {
@@ -12332,6 +12337,7 @@ FIRE_FN void fireThreadStart(void (*fn)(const Value*), const Value* args, uint32
     boxed->token = g_fireToken;   /* (`fire ... until x`: the thread follows it; a thread never follows its caller) */
     g_fireToken = NULL;
     boxed->trailer = fire_traceThreadLine();
+    boxed->done = NULL;
     if (!boxed->args) allocFailed();
     for (i = 0; i < n; i++) boxed->args[i] = args[i];
     fire_atomic_add(&g_threadsLive, 1);
@@ -12341,9 +12347,21 @@ FIRE_FN void fireThreadStart(void (*fn)(const Value*), const Value* args, uint32
     (void)dedicated;
 #endif
     {
-        fire_thread* t = fire_thread_start(threadMain, boxed, FIRE_THREAD_STACK_BYTES);
+        ThreadSlot* slot = (ThreadSlot*)fire_calloc(1, sizeof(ThreadSlot));
+        uint32_t i = 0;
+        if (!slot) allocFailed();
+        boxed->done = &slot->done;
+        slot->t = fire_thread_start(threadMain, boxed, FIRE_THREAD_STACK_BYTES);
         fire_mutex_lock(&g_thrM);
-        ptrVecPush(&g_threadList, t);
+        while (i < g_threadList.count) {   /* (the threads that have ended are joined now: they are gone, nothing waits for them) */
+            ThreadSlot* old = (ThreadSlot*)g_threadList.items[i];
+            if (fire_atomic_loadAcquire(&old->done)) {
+                fire_thread_join(old->t);
+                free(old);
+                g_threadList.items[i] = g_threadList.items[--g_threadList.count];
+            } else i++;
+        }
+        ptrVecPush(&g_threadList, slot);
         fire_mutex_unlock(&g_thrM);
     }
 }
@@ -15124,7 +15142,7 @@ FIRE_FN void mainFinish(void) {
         list = g_threadList;
         g_threadList.items = NULL; g_threadList.count = 0; g_threadList.cap = 0;
         fire_mutex_unlock(&g_thrM);
-        for (i = 0; i < list.count; i++) fire_thread_join((fire_thread*)list.items[i]);
+        for (i = 0; i < list.count; i++) { ThreadSlot* sl = (ThreadSlot*)list.items[i]; fire_thread_join(sl->t); free(sl); }
         free(list.items);
     }
     lentLeave();     /* (the threads are gone: what was lent to the main program is dead, the graves go now and later ones at once) */

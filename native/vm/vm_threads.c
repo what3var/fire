@@ -469,7 +469,7 @@ static void vmThreadsEnd(void) {
         g_threadList.items = NULL; g_threadList.count = 0; g_threadList.cap = 0;
         fire_mutex_unlock(&g_thrM);
         gilRelease();   /* (a thread that ends gives the GIL back last: the join waits for it without it) */
-        for (i = 0; i < list.count; i++) fire_thread_join((fire_thread*)list.items[i]);
+        for (i = 0; i < list.count; i++) { ThreadSlot* sl = (ThreadSlot*)list.items[i]; fire_thread_join(sl->t); free(sl); }
         gilAcquire();
         free(list.items);
     }
