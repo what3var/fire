@@ -131,6 +131,7 @@ void fire_dbgVmSources(const char* plugin, int32_t first, uint32_t n, const char
 void fire_dbgExited(int code) { (void)code; }
 int fire_dbgUnhandled(Value exception) { (void)exception; return 0; }
 void fire_dbgThrown(Value exception) { (void)exception; }
+void fire_dbgForget(const void* object) { (void)object; }
 void fire_dbgThreadBegin(void) {}
 void fire_dbgThreadEnd(void) {}
 int64_t fire_dbgStdinRead(uint8_t* out, int64_t count) { (void)out; (void)count; return 0; }
@@ -959,6 +960,12 @@ int fire_dbgUnhandled(Value exception) {
 #ifdef FIRE_VM
 static bool vmDbgWouldBeCaught(Value exception);
 #endif
+/* An object dies: the exception the thread stopped for as `thrown` does not count any more (its memory can be the next exception's). */
+void fire_dbgForget(const void* object) {
+    DbgThread* t = g_dbgSelf;
+    if (t && t->thrownSeen == object) t->thrownSeen = NULL;
+}
+
 void fire_dbgThrown(Value exception) {
     DbgThread* t = g_dbgSelf;
     if (!t || !g_dbgArmed || !g_dbgThrown || g_dbgNest || exception.p == t->thrownSeen) return;

@@ -2148,6 +2148,11 @@ static void vmRun(Vm* vm, int32_t base) {
         }
         case OP_ClearPendingResume: { Value e = POP(); clearPending(e); break; }
         case OP_EnterFinallyNormal: PUSH(Undef()); PUSH(Int(FIN_K_NORMAL)); break;
+        case OP_FinallyHold: {   /* the start (0) / the normal end (1) of the block of a finally, on the completion [payload, kind]: the exception that travels belongs to its scope meanwhile */
+            uint32_t mode = *ip++;
+            if (sp[-1].i == FIN_K_THROW || sp[-1].i == FIN_K_RETURN) finallyHold(sp[-2], &fr->scope->own, mode == 0);
+            break;
+        }
         case OP_PushJump: { uint32_t to = U16(ip); ip += 2; PUSH(Int((int64_t)to)); PUSH(Int(FIN_K_JUMP)); break; }
         case OP_EndFinally: {
             Value kind = POP(), payload = POP();

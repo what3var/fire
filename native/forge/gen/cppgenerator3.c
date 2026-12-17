@@ -1469,6 +1469,12 @@ static void HaltCode(FgGen* g, FgFunc* f, FgEmit* emit) {
     }
     if (g->usesThreads) EMITS(emit, "mainFinish();");
     if (g->collectStats && !Modular) EMITS(emit, "fire_heapReport();");
+    if (g->usesExceptions && !Modular) {
+        /* (the globals are destroyed now: a destructor that throws stops the program - unless it ends because of an exception already: then the unwinding is on while they
+         * are destroyed - mainFinish ended it - and what a destructor throws is reported and dropped, SPEC 7.6) */
+        EMITS(emit, "g_halting = 1;");
+        if (g->usesThreads) EMITS(emit, "if (g_failExit) unwindTo(UW_LEAVE, NULL, Undef(), 0);");
+    }
     EmitLeave(g, f, GlobalScope, emit);
     if (g->openWorld) EMITS(emit, "firePluginsEnd();");   /* (then the scopes of the plugins it loaded, in their order - docs/spec/PLUGINS.md) */
     {

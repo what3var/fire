@@ -1,0 +1,117 @@
+#import "process"
+// `e.resume(value)` from another function than the handler (SPEC 7.6). The value goes to the throw like the value of a `return`: what belongs to the scopes of the
+// function that calls `resume` - its locals, the objects they own, the arguments it was given with `take` (they belong to the call) - goes on; what belongs to a
+// function further up the call chain stays with its owner and dies when that function ends (the handler is over at the resume: the stack unwinds to the throw).
+// So: B hands x to C with `take` - it arrives; B hands it without `take` - it is B's and dies with B, the throw gets a dead object.
+class Ask : Exception {
+    public string what
+    construct(string what) : base("ask " + what) { this.what = what }
+    destruct() { print("  ~Ask " + this.what) }
+}
+class Res {
+    public string name
+    construct(string name) { this.name = name }
+    destruct() { print("  ~Res " + this.name) }
+}
+class Mover {
+    public undefined Move(Ask e, Res x) { e.resume(x) }
+}
+class Holder {
+    public Res f
+    construct(string n) { this.f = new Res(n) }
+    destruct() { print("  ~Holder") }
+}
+class QuietAsk : Exception { construct(string m) : base(m) { } }
+class Val { public string name; public int data[]; construct(string n) { this.name = n; this.data = new int[4] } }
+class Mem {
+    public static int Rss() { return Process.MemoryOf(Process.CurrentId) }
+    public static undefined C(QuietAsk e, Val x) { e.resume(x) }
+    public static undefined B(QuietAsk e) { var x = new Val("m"); Mem.C(e, take x) }
+    public static int Step(int i) {
+        try { Val r = throw new QuietAsk("m"); return r.name.Length } catch (QuietAsk e) { Mem.B(e) }
+        return 0
+    }
+}
+class T {
+    public static Res Get(string what) {
+        Res r = throw new Ask(what)
+        print("  Get goes on with " + (r == undefined ? "nothing" : r.name))
+        return r
+    }
+    // C: the function that calls resume
+    public static undefined CParam(Ask e, Res x) { e.resume(x) }               // x belongs to the caller of C (B)
+    public static undefined CTake(Ask e, Res x) { e.resume(x) }                  // same body: the caller gives x with take
+    public static undefined CLocal(Ask e) { var x = new Res("local of C"); e.resume(x) }
+    public static undefined CField(Ask e) { var h = new Holder("field of C's holder"); e.resume(h.f) }
+    public static undefined CFieldParam(Ask e, Holder h) { e.resume(h.f) }
+    public static undefined CTakeHolder(Ask e, Holder h) { e.resume(h.f) }
+    // B: the function the handler calls
+    public static undefined BNoTake(Ask e) { var x = new Res("local of B, passed without take"); T.CParam(e, x) }
+    public static undefined BTake(Ask e) { var x = new Res("local of B, passed with take"); T.CTake(e, take x) }
+    public static undefined BLocal(Ask e) { T.CLocal(e) }
+    public static undefined BField(Ask e) { T.CField(e) }
+    public static undefined BFieldNoTake(Ask e) { var h = new Holder("holder of B"); T.CFieldParam(e, h) }
+    public static undefined BFieldTake(Ask e) { var h = new Holder("holder of B taken"); T.CTakeHolder(e, take h) }
+    public static undefined CDeep(Ask e, Res x) { T.CTake(e, take x) }          // C takes it on once more
+    public static undefined BDeep(Ask e) { var x = new Res("local of B, taken through two calls"); T.CDeep(e, take x) }
+    public static undefined CArray(Ask e) { var a = new int[3]; a[0] = 42; e.resume(a) }
+    public static undefined CList(Ask e) { var l = new List<Res>(); l.Add(new Res("element of a list of C")); e.resume(l[0]) }
+    public static undefined CString(Ask e) { var s = "text of " + "C"; e.resume(s) }
+    public static undefined Run() {
+        print("1 B gives x to C without take")
+        try {
+            try { var r = T.Get("1"); print("1 got " + r.name) } catch (Ask e) { T.BNoTake(e) }
+        } catch (DestroyedException d) { print("  the value was destroyed: " + d.Message) }
+        print("2 B gives x to C with take")
+        try {
+            try { var r = T.Get("2"); print("2 got " + r.name) } catch (Ask e) { T.BTake(e) }
+        } catch (DestroyedException d) { print("  the value was destroyed: " + d.Message) }
+        print("3 x is a local of C")
+        try {
+            try { var r = T.Get("3"); print("3 got " + r.name) } catch (Ask e) { T.BLocal(e) }
+        } catch (DestroyedException d) { print("  the value was destroyed: " + d.Message) }
+        print("4 x is a field of an object of C")
+        try {
+            try { var r = T.Get("4"); print("4 got " + r.name) } catch (Ask e) { T.BField(e) }
+        } catch (DestroyedException d) { print("  the value was destroyed: " + d.Message) }
+        print("5 x is a field of an object of B, not taken")
+        try {
+            try { var r = T.Get("5"); print("5 got " + r.name) } catch (Ask e) { T.BFieldNoTake(e) }
+        } catch (DestroyedException d) { print("  the value was destroyed: " + d.Message) }
+        print("6 x is a field of an object that B takes to C")
+        try {
+            try { var r = T.Get("6"); print("6 got " + r.name) } catch (Ask e) { T.BFieldTake(e) }
+        } catch (DestroyedException d) { print("  the value was destroyed: " + d.Message) }
+        print("7 x is a local of the handler block, passed to the helper without take")
+        try {
+            try { var r = T.Get("7"); print("7 got " + r.name) } catch (Ask e) { var x = new Res("local of the handler"); T.CParam(e, x) }
+        } catch (DestroyedException d) { print("  the value was destroyed: " + d.Message) }
+        print("8 taken on through two calls")
+        try {
+            try { var r = T.Get("8"); print("8 got " + r.name) } catch (Ask e) { T.BDeep(e) }
+        } catch (DestroyedException d) { print("  the value was destroyed: " + d.Message) }
+        print("9 a method of an object and a lambda take it")
+        try {
+            try { var r = T.Get("9"); print("9 got " + r.name) } catch (Ask e) { var m = new Mover(); var x = new Res("local of the handler, taken by a method"); m.Move(e, take x) }
+        } catch (DestroyedException d) { print("  the value was destroyed: " + d.Message) }
+        try {
+            try { var r = T.Get("9b"); print("9b got " + r.name) } catch (Ask e) { var f = func (Ask ex, Res y) => { ex.resume(y) }; var x = new Res("local of the handler, taken by a lambda"); f(e, take x) }
+        } catch (DestroyedException d) { print("  the value was destroyed: " + d.Message) }
+        print("10 an array, an element of a list, a string made in C")
+        try { var a = (throw new Ask("10"))!int[]; print("  10 got " + a[0]) } catch (Ask e) { T.CArray(e) }
+        try { var r = T.Get("11"); print("11 got " + r.name) } catch (Ask e) { T.CList(e) }
+        try { string s = throw new Ask("12"); print("  12 got " + s) } catch (Ask e) { T.CString(e) }
+        print("end of Run")
+    }
+}
+T.Run()
+print("memory")
+var sum = 0
+for (var i = 0; i < 5000; i++) { sum = sum + Mem.Step(i) }
+var before = Mem.Rss()
+for (var i = 0; i < 50000; i++) { sum = sum + Mem.Step(i) }
+var after = Mem.Rss()
+if (before < 0 || after - before < 3 * 1024 * 1024) { print("a value taken to the resuming function: ok") }
+else { print("grew by " + ((after - before) / 1024) + " KB (" + sum + ")") }
+print("end")
+//# name: resume from another function: what the resuming function owns or took goes to the throw, an argument without take stays with its owner (VM and native; memory flat)

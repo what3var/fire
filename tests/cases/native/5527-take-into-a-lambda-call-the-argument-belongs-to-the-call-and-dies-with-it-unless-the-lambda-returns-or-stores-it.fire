@@ -1,0 +1,52 @@
+// `f(take x)` with a lambda `f`: x belongs to the call like it does for a method (SPEC 2.1) - the lambda owns it while it runs, it dies at the end of the call
+// when the lambda does not return or store it; the same for the VM and native (the native lambda call kept it with the caller until the block ended).
+class Res {
+    public string name
+    construct(string name) { this.name = name }
+    destruct() { print("  ~Res " + this.name) }
+}
+class Keeper {
+    public Res kept
+    public undefined Keep(Res r) { this.kept = take r }
+}
+class T {
+    public static undefined Eat(Res r) { print("  Eat " + r.name) }
+    public static undefined Run() {
+        var f = func (Res y) => { print("  lambda " + y.name) }
+        print("1 a lambda eats it")
+        {
+            var x = new Res("one")
+            f(take x)
+            print("  after the call")
+        }
+        print("  after the block")
+        print("2 a method eats it")
+        {
+            var x = new Res("two")
+            T.Eat(take x)
+            print("  after the call")
+        }
+        print("3 a lambda returns it")
+        var g = func (Res y) => { return y }
+        var kept = g(take new Res("three"))
+        print("  got " + kept.name)
+        print("4 a lambda stores it")
+        var k = new Keeper()
+        var h = func (Keeper kk, Res y) => { kk.Keep(take y) }
+        {
+            var x = new Res("four")
+            h(k, take x)
+        }
+        print("  kept " + k.kept.name)
+        print("5 not taken: it stays with the caller")
+        {
+            var x = new Res("five")
+            f(x)
+            print("  after the call")
+        }
+        print("end of Run")
+    }
+}
+T.Run()
+print("end")
+//# name: take into a lambda call: the argument belongs to the call and dies with it unless the lambda returns or stores it (VM and native alike)

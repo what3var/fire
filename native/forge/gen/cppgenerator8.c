@@ -70,6 +70,7 @@ static FgStep xCall(FgSC* x) {
     const char* owner;
     int64_t lamMask;
     FcList* argItems;
+    bool anyTake = false;
     Need(argc + 1);
     slot = d - argc - 1;
     owner = OwnerList();
@@ -81,6 +82,16 @@ static FgStep xCall(FgSC* x) {
             E("%s = copyValue(%s, %s, &%s);", s, s, bits == 2 ? "true" : "false", owner);
             Check();
         }
+        else if (bits == 8) {   /* (`f(take x)`: x belongs to the call - the lambda has it like a function has its argument, and what it leaves dies at the end of the call) */
+            f->needsArgList = true; anyTake = true;
+            ES(xTryTakeStmt(x, S(slot + 1 + i), fcFmt(g->c, "takeArg(%s, &%s, &AL);", S(slot + 1 + i), owner)));
+            Check();
+        }
+        else if (bits == 5) {
+            f->needsArgList = true; anyTake = true;
+            E("if (takeAlive(%s)) takeArg(%s, &%s, &AL);", S(slot + 1 + i), S(slot + 1 + i), owner);
+            Check();
+        }
     }
     argItems = fcListNew(g->c);
     if (argc == 0) fcListAdd(g->c, argItems, (void*)"Undef()");
@@ -90,6 +101,7 @@ static FgStep xCall(FgSC* x) {
         const char* s = S(slot);
         E("{ %s%s = callLamU(%s, %d, args, &%s); }", decl, s, s, argc, owner);
     }
+    if (anyTake) E("finishArgs(%s, &AL);", S(slot));
     Check();
     AdoptResult(slot, TypeUnknown);
     d = slot + 1; return Next();
@@ -1213,6 +1225,13 @@ static FgStep StepCore4(FgSC* x) {
             d += 2; return Next();
         }
         case OP_EndFinally: return xEndFinally(x);
+        case OP_FinallyHold: {   /* (the exception that travels through the finally belongs to the scope of its block meanwhile, SPEC 7.6) */
+            int sid = st->scopes[st->scopeCount - 1].id;
+            Need(2);
+            fgISetAdd(g->c, f->needsList, sid);
+            E("if (%s.i == 1 || %s.i == 2) finallyHold(%s, &%s, %s);", S(d - 1), S(d - 1), S(d - 2), ListName(g, sid), ins->a[0] == 0 ? "true" : "false");
+            return Next();
+        }
         case OP_Fire: return xFire(x);
         case OP_Sync: {
             const char* s;

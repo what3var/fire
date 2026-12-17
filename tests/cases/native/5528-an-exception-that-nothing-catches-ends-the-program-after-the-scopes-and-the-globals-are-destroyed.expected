@@ -1,0 +1,15 @@
+start
+throwing
+  finally of level 0
+  ~Res level 0
+  finally of level 1
+  ~Res level 1
+  finally of level 2
+  ~Res level 2
+  ~Res static
+  ~Res global 1
+  ~Shaky throws
+  ~Box
+  ~Res global 2 (part of a box)
+  ~Res global 3
+  ~Boom final

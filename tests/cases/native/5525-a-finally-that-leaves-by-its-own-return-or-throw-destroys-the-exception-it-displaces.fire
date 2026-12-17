@@ -1,0 +1,214 @@
+#import "process"
+// An exception that passes through a `finally` is on its way (it belongs to nobody, SPEC 7.6). While the block of the finally runs it belongs to the
+// scope of that block: when the block ends normally the exception goes on, when the block is left by its own `return` or `throw` the new exception or
+// the return value wins and the old one dies with the scope of the block - as the oldest object of that scope (like in every scope: in the order of creation),
+// so before what the block declared and before the scopes around it. A `throw` of the block leaves the scope while the stack unwinds, like all scopes of
+// the throw site: after the handler that takes the new exception ran, before the new exception dies with that handler. (`break` and `continue` cannot
+// leave a finally, E4027/E4029.)
+class Ex : Exception {
+    public int code
+    construct(string m, int code) : base(m) { this.code = code }
+    destruct() { print("  ~Ex" + this.code) }
+}
+class Res {
+    public int n
+    construct(int n) { this.n = n }
+    destruct() { print("  ~Res" + this.n) }
+}
+class T {
+    public static int Return1() {
+        try { throw new Ex("a", 1) } finally { print("  finally"); return 5 }
+    }
+    public static int Return2() {   // the finally declares an object: it dies before the exception
+        try { throw new Ex("a", 2) } finally { var r = new Res(20); print("  finally"); return 6 }
+    }
+    public static undefined Throw1() {
+        try { throw new Ex("old", 3) } finally { print("  finally"); throw new Ex("new", 33) }
+    }
+    public static undefined Throw2() {
+        try { throw new Ex("old", 4) } finally { var r = new Res(40); throw new Ex("new", 44) }
+    }
+    public static int Nested() {   // the inner finally returns: nothing travels to the outer one
+        try {
+            try { throw new Ex("a", 5) } finally { print("  inner finally"); return 7 }
+        } finally { print("  outer finally") }
+    }
+    public static undefined NestedThrow() {   // the inner finally throws: the new one goes through the outer finally, the old one is gone
+        try {
+            try { throw new Ex("old", 6) } finally { throw new Ex("new", 66) }
+        } finally { print("  outer finally") }
+    }
+    public static undefined Chain() {   // each finally replaces the exception that comes to it
+        try {
+            try { throw new Ex("one", 7) } finally { throw new Ex("two", 77) }
+        } finally { throw new Ex("three", 777) }
+    }
+    public static undefined Handled() {   // an exception made and caught inside the finally: the old one goes on
+        try { throw new Ex("old", 8) } finally {
+            try { throw new Ex("inner", 88) } catch (Ex e) { print("  handled " + e.code) }
+            print("  finally ends")
+        }
+    }
+    public static undefined Rethrow() {   // a catch rethrows, the finally of the same try replaces it
+        try {
+            try { throw new Ex("a", 9) } catch (Ex e) { print("  rethrow " + e.code); throw e } finally { print("  finally"); throw new Ex("b", 99) }
+        } catch (Ex e) { print("  caught " + e.code) }
+    }
+    public static int CatchReturn() {   // the catch leaves by return: the finally runs with nothing travelling
+        try { throw new Ex("a", 10) } catch (Ex e) { return e.code } finally { print("  finally") }
+    }
+    public static undefined Pass() {   // an ordinary finally: the exception goes on
+        try { throw new Ex("a", 11) } finally { print("  finally") }
+    }
+    public static undefined Inside() {   // a finally in the handler of another exception
+        try { throw new Ex("a", 12) } catch (Ex e) {
+            try { throw new Ex("b", 122) } finally { print("  finally in handler"); return }
+        }
+    }
+    public static int InLoop() {   // the finally of the second round returns: the exception of that round is dropped, the first one was caught
+        int sum = 0
+        for (int i = 0; i < 3; i++) {
+            try {
+                try { throw new Ex("loop", 30 + i) } finally { sum = sum + 1; if (i == 1) { return sum } }
+            } catch (Ex e) { print("  caught " + e.code) }
+        }
+        return -1
+    }
+    public static undefined InLambda() {   // the finally of a lambda displaces the exception of the lambda; the caller sees the new one
+        var f = func (int k) => {
+            try { throw new Ex("lambda old", k) } finally { throw new Ex("lambda new", k + 1) }
+        }
+        try { f(50) } catch (Ex e) { print("  caught " + e.code) }
+        var g = func (int k) => {
+            try { throw new Ex("lambda old", k) } finally { return k + 5 }
+        }
+        print("  " + g(60))
+    }
+}
+class Box {
+    public Res part
+    public int n
+    construct(int n) { this.n = n; this.part = new Res(n * 10) }
+    destruct() { print("  ~Box" + this.n) }
+}
+class V {   // the same for the value of a `return` that a finally displaces (an object travels like the exception does)
+    public static Box Return1() {
+        try { return new Box(1) } finally { print("  finally"); return new Box(2) }
+    }
+    public static Box Throw1() {
+        try { return new Box(3) } finally { print("  finally"); throw new Ex("instead of the value", 4) }
+    }
+    public static Box Keep() {
+        var b = new Box(5)
+        try { return b } finally { print("  finally keeps it") }
+    }
+}
+class Quiet : Exception { construct(string m) : base(m) { } }
+class Plain : Exception { construct(string m) : base(m) { } }
+
+class Loud : Exception {
+    public int data[]
+    construct(string m) : base(m) { this.data = new int[4] }
+}
+class Holder {
+    public int n
+    public int data[]
+    construct(int n) { this.n = n; this.data = new int[4] }
+}
+class Mem {
+    public static int Rss() { return Process.MemoryOf(Process.CurrentId) }
+    public static int Step(string what, int i) {
+        if (what == "finally returns") {
+            try { throw new Loud("a " + i) } finally { return i }
+        }
+        if (what == "finally throws") {
+            try { try { throw new Loud("old " + i) } finally { throw new Loud("new " + i) } } catch (Loud e) { return e.Message.Length }
+        }
+        if (what == "finally returns in two nested") {
+            try { try { throw new Loud("a " + i) } finally { return i } } finally { i = i + 1 }
+        }
+        if (what == "chain of three") {
+            try { try { try { throw new Loud("1") } finally { throw new Loud("2") } } finally { throw new Loud("3 " + i) } } catch (Loud e) { return e.Message.Length }
+        }
+        if (what == "catch rethrows, finally throws") {
+            try { try { throw new Loud("1") } catch (Loud e) { throw e } finally { throw new Loud("2 " + i) } } catch (Loud e) { return e.Message.Length }
+        }
+        if (what == "finally lets it pass") {
+            try { try { throw new Loud("a " + i) } finally { i = i + 1 } } catch (Loud e) { return e.Message.Length }
+        }
+        if (what == "finally with an object, returns") {
+            try { throw new Loud("a") } finally { var r = new int[8]; r[0] = i; return r[0] }
+        }
+        if (what == "in a lambda") {
+            var f = func (int k) => { try { throw new Loud("l") } finally { return k } }
+            return (f(i)!int)
+        }
+        if (what == "the value of a return") {
+            var b = Mem.Make(i)
+            return b.n
+        }
+        return 0
+    }
+    public static Holder Make(int i) {
+        try { return new Holder(i) } finally { return new Holder(i + 1) }
+    }
+    public static undefined Measure(string what) {
+        var sum = 0
+        for (var i = 0; i < 5000; i++) { sum = sum + Mem.Step(what, i) }
+        var before = Mem.Rss()
+        for (var i = 0; i < 50000; i++) { sum = sum + Mem.Step(what, i) }
+        var after = Mem.Rss()
+        if (before < 0 || after - before < 3 * 1024 * 1024) { print(what + ": ok") }
+        else { print(what + ": grew by " + ((after - before) / 1024) + " KB (" + sum + ")") }
+    }
+}
+print("return in the finally")
+print(T.Return1())
+print(T.Return2())
+print("throw in the finally")
+try { T.Throw1() } catch (Ex e) { print("  caught " + e.code) }
+try { T.Throw2() } catch (Ex e) { print("  caught " + e.code) }
+print("nested")
+print(T.Nested())
+try { T.NestedThrow() } catch (Ex e) { print("  caught " + e.code) }
+try { T.Chain() } catch (Ex e) { print("  caught " + e.code) }
+print("handled inside")
+try { T.Handled() } catch (Ex e) { print("  caught " + e.code) }
+print("catch and finally of one try")
+T.Rethrow()
+print(T.CatchReturn())
+print("passing through")
+try { T.Pass() } catch (Ex e) { print("  caught " + e.code) }
+print("in a handler")
+try { T.Inside() } catch (Ex e) { print("  caught " + e.code) }
+print("loop")
+print(T.InLoop())
+print("the value of a return")
+var kept = V.Return1()
+print("  got " + kept.n)
+try { var lost = V.Throw1() } catch (Ex e) { print("  caught " + e.code) }
+var held = V.Keep()
+print("  got " + held.n)
+print("in a lambda")
+T.InLambda()
+print("in a thread")
+var caught = 0
+catch threads (Plain e) {
+    print("  main catches " + e.Message)
+    caught = 1
+}
+fire {
+    try { throw new Quiet("old of the thread") } finally { throw new Plain("new of the thread") }
+}
+while (caught == 0) { sync globals }
+print("memory over 50000 rounds")
+Mem.Measure("finally returns")
+Mem.Measure("finally throws")
+Mem.Measure("finally returns in two nested")
+Mem.Measure("chain of three")
+Mem.Measure("catch rethrows, finally throws")
+Mem.Measure("finally lets it pass")
+Mem.Measure("finally with an object, returns")
+Mem.Measure("in a lambda")
+Mem.Measure("the value of a return")
+//# name: A finally that is left by its own return or throw destroys the exception (or the returned object) it displaces (destructor order, nested, loops, lambda, thread; memory stays flat in the VM and native)

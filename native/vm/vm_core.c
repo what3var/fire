@@ -980,17 +980,17 @@ static void vmCatchFn(void* ctx, uint32_t ci, Value e) {
 }
 
 /* The handler at the bottom of a script: an exception that nothing catches. The text of the VM's command line (UncaughtScriptException) - then the
- * script ends: its frames are unwound and everything it owns is destroyed, without destructors (the program "ends here", like the C# VM and a native build,
- * where nothing runs after it). */
+ * script ends: its frames are unwound and everything it owns is destroyed as at the normal end, destructors included (SPEC 7.6; a native build does the same). */
 static void vmUnhandledFn(void* ctx, uint32_t ci, Value e) {
     Vm* vm = (Vm*)ctx;
+    bool atTheEnd = vm->failed != 0;   /* (a destructor that throws while everything is destroyed after an exception: reported, dropped, the rest goes on) */
     (void)ci;
     if (FIRE_UNLIKELY(g_dbgArmed) && vmDbgUnhandled(e)) return;   /* (the debugger: stopped at the throw site; `resume` - the throw gives undefined) */
-    vmEmbedUnhandled(e);   /* (the exception as data for the host of libfirevm, vm_embed.c) */
+    if (!atTheEnd) vmEmbedUnhandled(e);   /* (the exception as data for the host of libfirevm, vm_embed.c; the first one - later ones are those of destructors at the end) */
     reportUnhandled(e);
     if (e.kind == K_Class && leafAlive(e)) takeGlobal(asObj(e));   /* (reported: it goes with the global scope, which the end of the script destroys) */
     vm->failed = 1;
-    if (!vm->quiet) { vm->quiet = 1; g_zombies.quiet++; }
+    if (atTheEnd) pushHandler(&vm->bottom);   /* (the script ends with exit code 1; the scopes that are open and the globals are destroyed as usual, destructors included - one that throws is reported here too and dropped) */
     exitJump(&vm->bottom, 0);
 }
 

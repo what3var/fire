@@ -2370,7 +2370,14 @@ static void CompileTry(FcComp* cm, FcTryStmt* t) {
     tmpl->finallyAddr = finallyOrEndAddr;
     fcPatchAll(cm, tryContext->finallyJumpPatches, finallyOrEndAddr);
     fcListAdd(c, cm->residents, FC_IVAL(2));
-    CompileBlockNewScope(cm, t->finallyBlock);
+    {   /* (the exception that travels through the finally belongs to the scope of its block: a `return`/`throw` of the block drops it - it dies with that scope; at the normal end it goes on) */
+        FcBlockStmt* fb = t->finallyBlock;
+        EmitEnterScope(cm);
+        E_op(cm, OP_FinallyHold); E_u8(cm, 0);
+        for (i = 0; i < fb->statements->count; i++) CompileStmt(cm, (FcStmt*)fb->statements->items[i]);
+        E_op(cm, OP_FinallyHold); E_u8(cm, 1);
+        EmitExitScope(cm);
+    }
     cm->residents->count--;
     E_op(cm, OP_EndFinally);
     if (tryContext->stubKeys->count > 0) {

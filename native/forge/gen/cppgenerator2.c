@@ -602,7 +602,7 @@ static const char* Run(FgGen* g) {
         fcBufFmt(&sb, "#ifndef FIRE_MAIN_STACK_BYTES\n#define FIRE_MAIN_STACK_BYTES %d\n#endif\n", streq0(g->target->platform, "esp8266") ? 8192 : DebugBuild ? 32768 : 16384);
         if (DebugBuild)
             fcBufFmt(&sb, "static void fire_mainTask(void* arg) {\n    (void)arg;\n    fire_init();\n    fire_dbgStart(&kDbgProgram);   // the debugger on the console UART: hello, then at most 3 s for its first command\n    fire_main();\n    fflush(stdout);\n%s    vTaskDelete(NULL);\n}\n",
-                g->usesThreads ? "    fire_dbgExited(mainExitCode());\n" : "    fire_dbgExited(g_unwind.active ? 1 : 0);\n");
+                g->usesThreads ? "    fire_dbgExited(mainExitCode());\n" : "    fire_dbgExited((g_unwind.active || g_failExit) ? 1 : 0);\n");
         else fcBufStr(&sb, "static void fire_mainTask(void* arg) {\n    (void)arg;\n    fire_init();\n    fire_main();\n    fflush(stdout);\n    vTaskDelete(NULL);\n}\n");
         fcBufFmt(&sb, "void %s(void) {\n", g->target->entryName);
         fcBufStr(&sb, "    if (xTaskCreate(fire_mainTask, \"fire_main\", FIRE_MAIN_STACK_BYTES, NULL, 1, NULL) != pdPASS) { fire_init(); fire_main(); fflush(stdout); }   // (no memory for the task: on the main task)\n");
@@ -614,7 +614,7 @@ static const char* Run(FgGen* g) {
         if (DebugBuild) fcBufStr(&sb, "    fire_dbgStart(&kDbgProgram);   // the debugger (FreeRTOS: framed over stdio)\n");
         fcBufStr(&sb, "    fire_main();\n");
         fcBufStr(&sb, "    fflush(stdout);\n");
-        if (DebugBuild) fcBufStr(&sb, g->usesThreads ? "    fire_dbgExited(mainExitCode());\n" : "    fire_dbgExited(g_unwind.active ? 1 : 0);\n");
+        if (DebugBuild) fcBufStr(&sb, g->usesThreads ? "    fire_dbgExited(mainExitCode());\n" : "    fire_dbgExited((g_unwind.active || g_failExit) ? 1 : 0);\n");
         fcBufStr(&sb, "}\n");
     }
     else if (DebugBuild) {
@@ -625,7 +625,7 @@ static const char* Run(FgGen* g) {
         fcBufStr(&sb, "    fire_dbgStart(&kDbgProgram);   // FIRE_DEBUG: connect to the debugger and wait for it\n");
         fcBufStr(&sb, "    fire_main();\n");
         fcBufStr(&sb, "    fflush(stdout);\n");
-        fcBufStr(&sb, g->usesThreads ? "    code_ = mainExitCode();   // `terminate(n)` gives the exit code\n" : "    code_ = g_unwind.active ? 1 : 0;   // an exception that nothing caught\n");
+        fcBufStr(&sb, g->usesThreads ? "    code_ = mainExitCode();   // `terminate(n)` gives the exit code\n" : "    code_ = (g_unwind.active || g_failExit) ? 1 : 0;   // an exception that nothing caught\n");
         fcBufStr(&sb, "    fire_dbgExited(code_);\n");
         fcBufStr(&sb, "    return code_;\n");
         fcBufStr(&sb, "}\n");
@@ -635,7 +635,7 @@ static const char* Run(FgGen* g) {
         fcBufFmt(&sb, "    %s   // (Environment.Args, ProgramPath)\n", MainSetArgs(g));
         fcBufStr(&sb, "    fire_init();\n    fire_main();\n");
         fcBufStr(&sb, "    fflush(stdout);\n");
-        fcBufStr(&sb, g->usesThreads ? "    return mainExitCode();   // `terminate(n)` gives the exit code\n" : g->usesExceptions ? "    return g_unwind.active ? 1 : 0;   // an exception that nothing caught\n" : "    return 0;\n");
+        fcBufStr(&sb, g->usesThreads ? "    return mainExitCode();   // `terminate(n)` gives the exit code\n" : g->usesExceptions ? "    return (g_unwind.active || g_failExit) ? 1 : 0;   // an exception that nothing caught\n" : "    return 0;\n");
         fcBufStr(&sb, "}\n");
     }
     /* (the text stays in the buffer, no copy of it in the arena: the passes after it make their own text, the buffer goes when the last one has it) */
@@ -895,7 +895,8 @@ static void RegisterTargets(FgGen* g) {
     classes = fgClassListCopy(g);
     for (i = 0; i < classes->count; i++) {
         const FcRtClass* rc;
-        for (rc = ((FgClassInfo*)classes->items[i])->rc; rc; rc = rc->base) if (rc->destructor) GetFunc(g, rc->destructor, FK_Dtor, 0);
+        for (rc = ((FgClassInfo*)classes->items[i])->rc; rc; rc = rc->base)
+            if (rc->destructor) { GetFunc(g, rc->destructor, FK_Dtor, 0); UseExceptions(g); }   /* (an exception that nothing catches unwinds the stack so that the destructors run - SPEC 7.6) */
     }
 }
 

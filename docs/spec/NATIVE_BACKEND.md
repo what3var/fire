@@ -399,11 +399,28 @@ Funktionen mit `try`) wird von oben durchsucht:
   äußere Variable nehmen sie wie jedes Objekt aus der Liste. **`resume(wert)`** beendet den Handler sofort: `resumeThrowIn` nimmt den Wert (`transferTree`) aus den Listen
   der Scopes des `catch`-Blocks (oder der Funktion, die `resume` ruft), und an der Stelle, an der der Abbau den catch-Scope sonst aufschöbe, verlässt ihn
   `if (resumeHere()) { leave(..) }` gleich (`g_unwind` ist `UW_RESUME` mit dem Token dieses Wurfs); das `throw` übernimmt den Wert mit `adopt` in die Temporären der
-  Anweisung. Eine Ausnahme, die niemand fängt, meldet das Hauptprogramm und endet; ein Callback, auf den niemand wartet, meldet sie (`fire_cbReport`) und zerstört sie
+  Anweisung. Eine Ausnahme, die niemand fängt, meldet das Hauptprogramm und baut danach ab (siehe unten); ein Callback, auf den niemand wartet, meldet sie (`fire_cbReport`) und zerstört sie
   (`excDiscard`); die eines Threads oder Jobs hängt `threadUnhandled`/`jobUnhandled` an den globalen Scope des Threads.
 * **`finally`**: ein Block pro `try`, mit dem Abschluss (Nutzlast, Art) in zwei Operanden-Slots wie im Bytecode (`EnterFinallyNormal`, `PushJump`,
   `EndFinally`). `return` durch ein `finally` läuft statisch: der Generator kennt die offenen Handler an der Stelle (`Flow.Handlers`) und springt
   ins `finally`; `EndFinally` setzt die Rückkehr fort.
+  **`finally` that is left by its own `throw` or `return` (Dec 2026).** The block is emitted as `<scope list>` plus, next to `EndFinally`, two calls: with the
+  completion kind exception (1) or return (2) in the slot, `finallyHold(S(d-2), &<list of the block scope>, true)` at the start links an ownerless object payload
+  to the list of the `finally` block (the list goes into `needsList`), and `finallyHold(..., false)` at the normal end unlinks it again. If the block is left by its
+  own `throw`/`return`, the list is destroyed oldest first, so the displaced object dies before the objects the block declared; with a `throw` that is during the
+  unwinding of the new exception (the new `catch` body has run on top before, `deferCatchRelease`), before the handler scope of the new exception.
+* **Uncaught exception in the main program (Dec 2026).** `throwValueR` finds no handler: it reports and, unless the program is already at its end with no earlier
+  failure (`g_halting && !g_failExit`: a destructor that throws at the normal end still stops at once), calls `fire_failEnd`: `g_failExit = 1` (the exit code 1,
+  `mainExitCode()`), the exception goes to the global scope (`takeGlobal`), with threads `terminateRequest(Int(1))`, then `unwindTo(UW_LEAVE, ...)` unwinds the
+  frames up to `main` with their destructors and `finally` blocks, like `leave`. The end of `main` (`HaltCode`) sets `g_halting = 1`, with threads unwinds again
+  when `g_failExit` is set, and destroys the global scope: an exception from a destructor there is reported (`g_halting && g_failExit` goes to `fire_failEnd` again: the new exception is
+  taken by the global scope and the unwinding `UW_LEAVE` is set again, so the destruction continues) and dropped. The stack trace skips `<main>` while `g_halting` (the VM does not show it). This
+  only exists when the program has `FIRE_EXCEPTIONS`: `RegisterTargets` calls `UseExceptions` for every class with a destructor, so an error without `try`/`throw`
+  (a division by zero) runs the destructors natively as well. Crashes do not unwind.
+* **`resume(value)` from a deeper function (Dec 2026).** `finishArgs(result, al)` of the calling function runs right after the call, before the `FIRE_UW` check. While
+  a `UW_RESUME` unwinding is active and the argument list still holds something (a `take` argument of the call), `finishArgs` first passes the resume value on with
+  `transferTree(g_unwind.value, &al, 1)`, so a value that `C` took is not destroyed at the end of `B`'s call of `C` before the throw site gets it. A call of a lambda
+  takes `take` arguments like a method call (`takeArg`, `finishArgs` in `xCall`).
 
 **Kopien von Values.** Ein Value hat 16 Byte; auf dem 8086 ist jede Kopie ein `rep movsw` mit rund 14 Byte Vorbereitung, auch ein Argument per Wert. Der Generator
 vermeidet sie, wo es ohne Änderung der Aufrufkonvention geht (gemessen am Beispiel "Scene3D Physics" auf dos16: ~5300 Kopien im erzeugten Code vorher, ~3000 danach):

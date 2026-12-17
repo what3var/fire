@@ -375,6 +375,12 @@ for (var i = 0; i < 2; i++) {
   return value: if it belongs to the handler (an object made in it, in a block of it, or by a call in it) it becomes the result of the `throw` and is owned there; if
   it belongs to a scope around the `try` it stays with its owner.
 
+  `resume` may be called from deeper code, to which the exception was passed on (`A` has the `try`, calls `B`, `B` calls `C(take x)`, `C` calls
+  `e.resume(x)`). What counts is the function that calls `resume`: a local of it, an object made in it, a field of an object it owns, and what it took with
+  `take` in its argument list - that value travels to the throw (also through several calls that each pass it on with `take`, for methods and lambdas). A
+  value that was passed in **without** `take` stays with its owner, the calling function `B`, and dies when `B` ends: the throw gets a destroyed object
+  (`DestroyedException` where it is used). The same holds for a handler-local passed to a helper without `take`.
+
   ```fire
   try {
       Res r = throw new Ask("res")             // the value of the throw: owned by the scope of `r`
@@ -384,11 +390,26 @@ for (var i = 0; i < 2; i++) {
   ```
 
   An exception that was taken out of its handler (`saved = take e`) can no longer be resumed: `saved.resume(1)` is an `ArgumentException`.
-- **Nobody catches it:** the program ends after the message - nothing runs after it, neither the destructor of the exception nor those of the open scopes. A callback that a
-  native calls back and that nobody waits for (an event handler) writes the message on the error output, and the exception is destroyed after that. The
-  exception of a `fire` thread goes to `catch threads` of the main program.
-- `finally`: while an exception passes through it, it belongs to nobody, and the code of the `finally` runs as usual; one that is left by its own `throw` or
-  `return` drops the exception it was carrying.
+- **Nobody catches it:** the message and the stack trace go to the error output, then the program ends like at its normal end, with the exit code 1: the open
+  scopes of the throw site are left (innermost first, `finally` blocks run on the way), then the globals are destroyed in the usual order, with their
+  destructors. The exception itself dies last. An exception that a destructor throws during this is reported as well and then dropped; the rest of the
+  destruction goes on. A crash (a segfault, a stack overflow, running out of memory) runs nothing. (Before this change the program ended at once and no
+  destructor ran.) A callback that a native calls back and that nobody waits for (an event handler) writes the message on the error output, and the
+  exception is destroyed after that. The exception of a `fire` thread goes to `catch threads` of the main program.
+- `finally`: the code of the `finally` runs as usual while an exception passes through it. A `finally` that is left by its own `throw` or `return` drops the
+  exception it was carrying, and the dropped exception is **destroyed** (destructor, stack trace and everything it holds), not leaked. It dies with the scope
+  of the `finally` block as that scope's oldest object, so before the objects the `finally` itself made. With a `throw` the new exception wins: the dropped
+  one dies while the new one unwinds, after the `catch` body of the new one has run and before its handler scope ends. The same holds for an object that a
+  `return` carries through the `finally` and that the `finally`'s own `return` replaces. (`break` and `continue` cannot leave a `finally`.)
+
+  ```fire
+  try {
+      try { throw new Boom("first") }
+      finally { var d = new Boom("d"); throw new Boom("second") }
+  } catch (Boom e) { print("caught " + e.Tag) }
+  // (with the class Boom above) caught second, destroyed first, destroyed d, destroyed second:
+  // `first` is the oldest object of the finally scope, so it dies before `d`; `second` dies with its handler
+  ```
 
 ## Exceptions in threads
 
