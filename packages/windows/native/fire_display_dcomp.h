@@ -135,6 +135,7 @@ typedef struct FireDcompWindow {
     int contentW, contentH, contentFormat, full;   /* `full`: the picture is not the last frame (made anew, or a presenter drew into it): the next pixels go in whole */
     int viewW, viewH, viewMadeW, viewMadeH;   /* the size of the window, and the one the visual's transform was made for */
     int premultiplied, vsync;
+    int failures;               /* frames in a row that could not be shown (not a lost device: that is `lost` at once) */
     uint32_t* row; int rowCap;  /* a row premultiplied */
 } FireDcompWindow;
 
@@ -221,7 +222,15 @@ static int fire_dcomp_ensure(FireDcompWindow* d, int width, int height) {
         d->viewMadeW = d->viewMadeH = -1;   /* (committed below) */
     } else if (d->chainW != width || d->chainH != height) {
         hr = FIRE_DC_METHOD(d->chain, FIRE_DC_CHAIN_RESIZE_BUFFERS, HRESULT (STDMETHODCALLTYPE*)(void*, UINT, UINT, UINT, int, UINT))(d->chain, 0, (UINT)width, (UINT)height, 0, 0);
-        if (hr != S_OK) return fire_dcomp_failed(d, hr);
+        if (hr != S_OK) {
+            /* (a swap chain that will not take the new size - DXGI_ERROR_INVALID_CALL while a reference to its buffers is held - was kept as it was and every later frame
+             * of that size failed the same way: the window stood at the last picture it had, for good. A new swap chain at the new size is made instead; a lost device
+             * is still the end of DirectComposition for the process) */
+            fire_dcomp_failed(d, hr);
+            if (d->lost || c->broken) return 0;
+            FIRE_DC_RELEASE(d->chain);
+            return fire_dcomp_ensure(d, width, height);
+        }
         d->chainW = width; d->chainH = height;
         d->viewMadeW = d->viewMadeH = -1;
     }
@@ -322,6 +331,10 @@ static int fire_dcomp_presentPixels(FireDcompWindow* d, const uint32_t* rgba, in
         }
         ok = fire_dcomp_show(d, 0);
     }
+    /* (frames that cannot be shown, again and again - a swap chain or a picture that cannot be made, a Present that fails: the window goes back to GDI, which shows them,
+     * as it does for a lost device; before, it kept the last picture and showed nothing more) */
+    if (ok) d->failures = 0;
+    else if (!d->lost && ++d->failures >= 3) d->lost = 1;
     LeaveCriticalSection(&c->lock);
     return ok;
 }
