@@ -73,7 +73,6 @@ static Vm* vmStrandNew(Vm* top, uint32_t sharedCount) {
     vm->pinned = NULL;
     vm->dbg = NULL;   /* (the debugger: its own, vm_debug.c) */
     vm->failed = 0; vm->ending = 0; vm->quiet = 0; vm->terminated = 0; vm->exitCode = 0;
-    g_failExit = 0;
     vm->ret = Undef();
     vm->copyMask = 0;
     vm->pendingTArgs = NULL; vm->pendingTArgsFor = 0; vm->pendingExplicit = 0; vm->pendingTArgsN = 0; vm->pendingArgNames = NULL;
@@ -472,6 +471,7 @@ static void vmThreadsBegin(Vm* vm) {
     if (!once) { once = true; fire_threadsInit(); }
     gilAcquire();
     g_vmMain = vm;
+    g_failExit = 0;   /* (a script that runs after another one in this process: nothing has failed yet) */
     vm->top = vm;
     g_domainRoot = &vm->global->own;
     g_attnMask = 7u;
@@ -483,10 +483,10 @@ static void vmThreadsFinish(Vm* vm) {
     if (vm->failed && !terminateRequested()) terminateRequest(Int(1));   /* (an exception nothing caught ends the program: its threads leave) */
     mainFinish();
 }
-/* An exception of a fire thread or a job that no `catch threads` handler of the main program takes (deliverThreadExceptions): reported by the caller, then the main
- * program ends as at the bottom handler - the open scopes and the globals are destroyed, destructors included, the exception dies with the global scope, exit code 1. */
 /* The script runs in the mode Debug (reportDroppedAtEnd: an exception that is dropped while the script ends is told then). */
 bool fire_vmDebugMode(void) { return g_vmMain && g_vmMain->prog && g_vmMain->prog->mode == 0; }
+/* An exception of a fire thread or a job that no `catch threads` handler of the main program takes (deliverThreadExceptions): reported by the caller, then the main
+ * program ends as at the bottom handler - the open scopes and the globals are destroyed, destructors included, the exception dies with the global scope, exit code 1. */
 void fire_vmMainFail(Value e) {
     Vm* vm = g_vmMain;
     if (!vm) exitNow(1);
