@@ -1,0 +1,27 @@
+#import "time"
+// `terminate` makes the threads that are still running leave: their `finally` blocks run, and one that throws sends an exception to the main program. The end of the
+// main program waits for those exceptions and delivers them to the `catch threads` handlers (before the globals are destroyed) - the handler is a catch block like
+// any other and the termination does not interrupt it. (Before, the handler was left at its first call: the exception that was still waiting - and the program, which
+// waited for it - never ended.) The exit code is the one of `terminate`.
+class Res {
+    public string name
+    construct(string name) { this.name = name }
+    destruct() { print("  ~Res " + this.name) }
+}
+class Boom : Exception {
+    public Res part
+    construct(string message) : base(message) { this.part = new Res("part of " + message) }
+    destruct() { print("  ~Boom " + this.Message) }
+}
+var global1 = new Res("global 1")
+catch threads(Boom e) { print("handler: " + e.Message + " " + e.part.name); Helper.Show(e.Message) }
+class Helper {
+    public static undefined Show(string text) { print("  helper " + text) }
+}
+fire { var local = new Res("sleeper local"); try { Sleep(10000ms) } finally { print("sleeper finally"); throw new Boom("from the sleeper") } }
+fire { try { while (true) { } } finally { Sleep(0) } }
+Sleep(100ms)
+print("terminate")
+terminate(3)
+print("never")
+//# name: Threads: terminate while a thread throws in its finally - the exception goes to the catch threads handler, the end does not wait for ever (exit code 3)

@@ -987,16 +987,20 @@ static void vmCatchFn(void* ctx, uint32_t ci, Value e) {
  * script ends: its frames are unwound and everything it owns is destroyed as at the normal end, destructors included (SPEC 7.6; a native build does the same). */
 static void vmUnhandledFn(void* ctx, uint32_t ci, Value e) {
     Vm* vm = (Vm*)ctx;
-    bool first = vm->failed == 0;   /* (the first one reports to the host; a destructor that throws while everything is destroyed after an exception: reported, dropped, the rest goes on) */
-    bool atTheEnd = !first || vm->ending;   /* (also the first one in the teardown at the normal end: the end goes on, the exit code is 1 - SPEC 7.6) */
+    bool first = vm->failed == 0 && !vm->ending;   /* (the exception that fails the script: reported to the host and on the error output. One that a destructor throws while everything is destroyed - at the normal end, or after an exception - is dropped: SPEC 7.6) */
+    bool atTheEnd = !first || vm->ending;
     (void)ci;
     if (FIRE_UNLIKELY(g_dbgArmed) && vmDbgUnhandled(e)) return;   /* (the debugger: stopped at the throw site; `resume` - the throw gives undefined) */
-    if (first) vmEmbedUnhandled(e);   /* (the exception as data for the host of libfirevm, vm_embed.c; the first one - later ones are those of destructors at the end) */
-    reportUnhandled(e);
-    if (e.kind == K_Class && leafAlive(e)) takeGlobal(asObj(e));   /* (reported: it goes with the global scope, which the end of the script destroys) */
-    vm->failed = 1;
-    if (atTheEnd) pushHandler(&vm->bottom);   /* (the script ends with exit code 1; the scopes that are open and the globals are destroyed as usual, destructors included - one that throws is reported here too and dropped) */
+    if (first) {
+        vmEmbedUnhandled(e);   /* (the exception as data for the host of libfirevm, vm_embed.c) */
+        reportUnhandled(e);
+        vm->failed = 1;
+        g_failExit = 1;        /* (the threads' exceptions that come now are reported, not delivered: deliverThreadExceptions) */
+    } else reportDroppedAtEnd(e);   /* (silent; the mode Debug says that it was dropped) */
+    if (first && e.kind == K_Class && leafAlive(e)) takeGlobal(asObj(e));   /* (the first one goes with the global scope, which the end of the script destroys - last) */
+    if (atTheEnd) pushHandler(&vm->bottom);   /* (the script ends; the scopes that are open and the globals are destroyed as usual, destructors included - one that throws is dropped here too) */
     exitJump(&vm->bottom, 0);
+    if (!first) excDiscard(e);   /* (dropped: its destructor runs and what it owns goes, the unwinding of the destructor that threw goes on afterwards) */
 }
 
 /* ---- records (step 9 of the native backend): `==` by content, the hash of a key by content - the descriptor's callbacks get the value, so the class ---- */

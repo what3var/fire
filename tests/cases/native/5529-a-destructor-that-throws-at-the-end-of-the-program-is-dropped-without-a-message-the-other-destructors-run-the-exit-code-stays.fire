@@ -1,6 +1,7 @@
-// A destructor that throws while the globals are destroyed at the normal end of the program (SPEC 7.6): nothing catches it there - it is reported like an
-// exception that nothing caught, the rest of the program is destroyed (the other destructors still run), the exit code is 1. What the destructors that run after
-// it throw is reported and dropped. A destructor that catches its own exception is not affected. (Before, the first such exception ended the program at once.)
+// A destructor that throws while the globals are destroyed at the normal end of the program (SPEC 7.6): nothing can catch it there - the code that runs at that
+// time is not safe any more, so the exception is **dropped without a message** (a Debug build says so on the error output) and the rest of the program is
+// destroyed: the other destructors still run, what the destructors that run after it throw is dropped as well. The exit code stays what it was: 0. A destructor that
+// catches its own exception is not affected. (Before, such an exception was reported and made the exit code 1.)
 class Boom : Exception {
     public string tag
     construct(string tag) : base("boom " + tag) { this.tag = tag }
@@ -40,4 +41,4 @@ var e = new Good("e")
 print("start")
 try { Scope.Run() } catch (Boom x) { print("caught " + x.tag + " in main") }
 print("end of the program")
-//# name: Abbruch: a destructor that throws at the normal end of the program is reported, the other destructors run, the exit code is 1
+//# name: Ende: a destructor that throws at the normal end of the program is dropped without a message, the other destructors run, the exit code stays 0

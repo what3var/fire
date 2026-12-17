@@ -564,7 +564,8 @@ handles it; `catch threads() { ... }` catches the rest. Without a handler, the p
 are destroyed with their destructors, the exit code is 1). The exception keeps the stack trace of the thread; it
 ends with the line of the thread, `in thread 'Fire #1', started at main.fire:4` ([Exceptions](14-exceptions.md#stack-traces)). The thread has ended - its objects are destroyed - before the handler runs; the
 exception belongs to the scope of the handler and dies with it, unless the handler takes it out with `take`
-([Exceptions in threads](14-exceptions.md#exceptions-in-threads)).
+([Exceptions in threads](14-exceptions.md#exceptions-in-threads)). When the program ends by `terminate`, the threads that are still running leave, and an exception that one throws on the way out is
+delivered to the handler as well; once the program has failed, what the other threads still send is reported, not delivered.
 
 ```fire
 #import "time"

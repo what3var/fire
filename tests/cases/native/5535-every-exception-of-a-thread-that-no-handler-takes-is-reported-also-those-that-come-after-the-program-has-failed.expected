@@ -1,0 +1,8 @@
+start
+sleeper finally
+  ~Res sleeper local
+  ~Boom second
+  ~Res part of second
+  ~Res global 1
+  ~Boom first
+  ~Res part of first

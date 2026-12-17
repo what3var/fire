@@ -14,7 +14,7 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
-### Nachtrag 17.12.2026 (3): `this.field = try take value` im Setter und ein frisches Objekt an eine Property mit Probe
+### Nachtrag 17.12.2026 (4): `this.field = try take value` im Setter und ein frisches Objekt an eine Property mit Probe
 
 (Written in English like the docs; the older entries of this file are German.) Two bugs of the implementation, not changes of the specification: (1) `this.f = try take
 value` in a property setter did not take a new object written in the call (`ed.Lexer = new FLx()`) natively (a `DestroyedException` at the next use), while the VM did;
@@ -29,6 +29,46 @@ hands the value over like the unprobed one (`vmSetterHand`, `vmProbedSet`) and k
 the interface (`Lexer`, `ItemsSource` of the list controls, combo box, stepper and data grid, `DataContext`) and of scene3d (`Texture`, `EmissiveTexture`, `Material`) write
 `this.field = try take value`. Tests `tests/cases/native/5544` (try take in setter, method, constructor, interface, `any`, lambda), `5545` (probes) and `5546` (controls
 in a running window). The sentence "a new object in the assignment is not taken after the first picture" is gone from the docs.
+
+### Nachtrag 17.12.2026 (3): Ausnahmen im Abbau am Programmende werden verschluckt (Debug meldet sie), nie zugestellte Thread-Ausnahmen werden gemeldet, `terminate` hängt nicht mehr, Speicher der VM-Threads
+
+(Written in English like the docs; the older entries of this file are German.) Follow-up of (2) above. Decisions of the owner on 17.12.2026, as given:
+
+- **Exceptions while the program is torn down.** The open question of (2): what "`catch` handlers and the like" should mean for a destructor that throws at the end - a global handler does
+  not exist (checked: the language has `catch threads` and `catch terminate` only, nowhere a `catch global`; the parser knows nothing else). Owner: **"Müsste da nicht der catch globals einspringen?
+  andererseits wäre der zeitpunkt sehr unsicher, um überhaupt noch code auszuführen. meinetwegen können wir die exceptions verschlucken, im debug müssen die allerdings noch gemeldet werden."**
+  Implemented: an exception that is thrown while the program is torn down and that nothing catches - a destructor of the globals at the **normal end**, and every further exception **after
+  the program failed already** (a destructor, a `finally` on the way) - is **swallowed**: no message in a Release build (VM mode Release/Performance, native `-m release`/`performance`), one line on
+  the error output in a Debug build (VM mode Debug, native `-m debug`: `FIRE_DEBUG`): `(dropped while the program ends: Unhandled exception of type 'Boom': text)`, without a stack trace
+  (`reportDroppedAtEnd`; the VM asks `fire_vmDebugMode`, the native build `FIRE_DEBUG`). The rest of the teardown goes on, the other destructors still run. **The exit code is what it
+  would have been without the swallowed exception:** 0 at a normal end (also 0 where (2) said 1), 1 after an exception that nothing caught before, the code of `terminate` after a
+  `terminate`. The **first** exception that nothing catches in the main program is reported in every mode, as before. A swallowed exception is **destroyed at once** (its destructor runs, what it
+  owns goes; before it was linked to the global scope that was being destroyed already and its destructor never ran). Native: `fire_failEnd` no longer sets `g_failExit` or asks the
+  threads to leave for an exception of the teardown (`first = !g_failExit && !g_halting`); the exit code of a program without threads is `g_failExit` alone (it was `g_unwind.active || g_failExit`, and the unwinding of the swallowed
+  exception is still on at the end). VM: `vmUnhandledFn` sets `vm->failed` only for the first one. Changed by it: `.expected` of 5528 (+ `~Boom from a destructor`: the swallowed exception is
+  destroyed) and `.unhandled` of 5528 (the second report is gone), 5529 renamed (it was "reported ... exit code 1"), `.expected` (+ three `~Boom from ...` lines) and its `.unhandled` is deleted, the
+  title is "Ende:" (a case that ends with exit code 0). New: vm-life 0152 (Debug: the line is there), 0153 (Release: it is not).
+- **Exceptions of threads that nobody took.** Owner: **"Das wäre gut."** (reporting them) Implemented: every exception of a thread or job that reaches the end of the program without a handler
+  (`pendingExcReportAll`) is reported on the error output like an exception without a matching handler (Release and Debug; the line of its thread ends the trace), destroyed with its destructor
+  and what it owns, and makes the exit code 1. The same code in the end of `mainFinish` (native, VM) and - consistent now - in the VM when a fatal error left `mainFinish` (`fire.c`
+  settles the threads first, then reports before the globals are destroyed; `vmThreadsEnd` keeps the silent `pendingExcClear` only for what comes after the 10 s it waits for threads). Once the
+  **program has failed** (an exception that nothing caught, or a handler of `catch threads` that threw) no handler is called any more: the exceptions that come then - typically those thrown on
+  the way out by the threads that `terminate(1)` told to leave - are reported and destroyed. (This is the case that let the program wait for ever, see the next item.)
+- **`terminate` that did not end.** Owner: **"Das sollte nicht passieren, darum müssen wir uns noch kümmern."** Cause (VM and native, also in the old build): the `catch threads` handler is called at
+  the end of the main program while `terminate` is on its way - and the signal interrupted it at its first call (`pollSlow`: `terminateRequested()` -> `startLeave`), so the handler never
+  ran, the unwinding stayed on and `deliverThreadExceptions` (it does nothing while something unwinds) left the exception in the queue: `fire_mainDone` waits for an empty queue, for
+  ever. It happens when a thread throws while it leaves (a `finally` that throws, an exception that arrives after `terminate`): `fire { try { Sleep(10 s) } finally { throw ... } }`, then
+  `terminate(3)`. The same wait for ever with two exceptions without a handler: the first started the end, the second stayed in the queue. Fixed: the handler (and the destruction of the
+  exception) runs with the signals off when `terminate` is requested (`g_leaving`, as `catch terminate` does), and `fire_mainDone` reports what is left when the program failed. Tests 5534-5536.
+- **Memory of a VM `fire` thread (RSS).** The investigation measured about 76 KB per thread. Found: (1) a **leak** - the stack of the crash handler (`sigaltstack`, 64 KB, `fire_guardThreadAltStack`)
+  of every system thread of its own (VM `fire`, `fire dedicated` of a program without tasks) was never freed: **64.6 KB for every thread that ended** (20,000 threads one after the other: 1,273 MB; now
+  `fire_stackGuardEnd` at the end of the thread: 0 bytes). (2) The blocks of a strand - the stack of values (1 MB) and the frames (about 2 MB) - came from `malloc`/`calloc`: glibc raises its mmap
+  threshold after the first free and then serves them from the arena of the thread and **writes zeros into all of it**, and the arenas keep it: **330-480 KB resident for every live thread**
+  (2,000 threads: 900 MB). Now `vmBigAlloc` (`mmap`/`VirtualAlloc`, pages that cost nothing until they are touched, `munmap` at the end): **6-9 KB for every live thread** (native tasks 6 KB, native `fire dedicated`
+  11 KB). Not changed: the 8 MB default stack of a system thread (virtual, only the touched pages count), the arenas of glibc (`M_ARENA_MAX`: no effect once the blocks are mapped),
+  Windows has no arenas (the blocks come from `VirtualAlloc` there - same effect as the mapping). Test native 5537 (only the leak of ended threads: starting hundreds of waiting threads takes minutes - every thread that ends wakes every waiter - and the cost per live thread cannot be told from the noise at a number a test can afford; the numbers above are from hand measurements with 800-2,000 threads). 16,000 live threads were not measured again (starting them took minutes).
+Tests: native 5534 (terminate while a thread throws in its `finally`: the handler still gets the exception), 5535 (two exceptions without a handler, the second after the failure), 5536 (a handler that
+throws, one exception waiting, one coming after), 5537 (memory of ended threads), 5528/5529 changed as above, vm-life 0152/0153. Docs: SPEC 7.6, `14-exceptions.md`, BYTECODE.md, NATIVE_BACKEND.md, THREADING_DESIGN.md.
 
 ### Nachtrag 17.12.2026 (2): die Ausnahme eines Threads oder Jobs gehoert dem Handler des Wartenden; ein Destruktor, der am normalen Ende wirft
 
@@ -59,7 +99,7 @@ in the VM). Decisions of the owner on 17.12.2026, as given:
 - **Rest at the end of the program** (the program is aborted while exceptions wait): `mainFinish` waits for threads and their exceptions (as before) and then
   `pendingExcDiscardAll` destroys what is left **with the destructors of the exceptions** (consistent with the uncaught exception, whose destructors run), without a
   message; the VM, if the end is a fatal error, drops them quietly (`pendingExcClear`, no destructors: the runtime is gone). This case is hard to reach: the end of
-  the program delivers every exception to a handler first, so the rest is a safety net (no test can make it happen without a race).
+  the program delivers every exception to a handler first, so the rest is a safety net (no test can make it happen without a race). **Superseded by (3):** what is left is reported, in the VM too.
 - **VM threads:** the system threads of a program without tasks (the VM, `fire dedicated`) are joined as soon as they have ended (the next `fire` does it,
   `ThreadSlot`); before, the VM kept every thread until the end of the program and ran out of threads after about 60,000 (`could not start a thread`).
 - Measured (bytes per throw, resident memory over 50,000 jobs / 20,000 threads, with a message string and a detail object): job native 670 -> 1, job VM 705 -> 0,
@@ -68,7 +108,7 @@ in the VM). Decisions of the owner on 17.12.2026, as given:
   exception zusammenhängt."** Implemented as the most reasonable reading: at the normal end there is no handler left that could take the exception of a
   destructor - the `try` blocks of the program's functions are gone, `catch threads` is for threads, `catch terminate` for `terminate`, the global scope has none -
   so the exception is treated like one that nothing caught: reported (message and trace), the rest is destroyed with the unwinding switched on (the other
-  destructors still run, a second exception from a destructor is reported and dropped, no loop), exit code 1 (also after a `terminate`). VM: `vm->ending`, `vm->bottom`
+  destructors still run, a second exception from a destructor is reported and dropped, no loop), exit code 1 (also after a `terminate`). **Superseded by (3):** it is swallowed (Debug reports it), the exit code stays. VM: `vm->ending`, `vm->bottom`
   is armed for the final teardown; native: `throwValueR` calls `fire_failEnd` also while `g_halting`. A destructor that runs inside a function whose `try`
   takes the exception, or that catches its own, behaves as before (that is "the normal mechanisms"). **Unclear, for the owner to decide:** what "`catch` handlers and
   the like" should mean at the end - a global handler for exceptions of destructors at the end of the program (a `catch threads`-like declaration, `catch end(e) { }`)

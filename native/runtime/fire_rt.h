@@ -740,6 +740,7 @@ FIRE_FN void* fire_realloc(void* q, size_t n) { void* p = realloc(q, n); return 
 #endif
 /* The guards of the calling strand: the bounds of its stack (`low`, `size` bytes above it - NULL: those of the system thread it runs on). */
 FIRE_RT_FN void fire_stackGuardSet(const void* low, size_t size);
+FIRE_RT_FN void fire_stackGuardEnd(void);   /* (the end of a system thread of its own: the stack of its crash handler goes - 64 KB that every thread of `fire dedicated`, in the VM every `fire`, leaked) */
 /* At the start of the program (the generated fire_init, the VM's main): the stack of the main thread, the reserve, the crash handler. */
 FIRE_RT_FN void fire_guardInit(void);
 /* A guard tripped (FIRE_STACK_LOW at a function's entry, a safe point): throws the pending OutOfMemoryException or the StackOverflowException (the result
@@ -6566,6 +6567,21 @@ FIRE_COLD FIRE_FN void reportUnhandledIn(Value exception, const char* before, co
     }
 }
 FIRE_COLD FIRE_FN void reportUnhandled(Value exception) { reportUnhandledIn(exception, "", ""); }
+/* An exception that is thrown while the program is torn down and that nothing can catch any more: a destructor of the globals that throws at the normal end, or one
+ * that throws after the program failed already (SPEC 7.6; docs/language/14-exceptions.md). Code that runs there is not safe any more, so it is **dropped without a
+ * message** - in a Debug build (the VM's mode Debug, a native `-m debug`) one line on the error output says that it was dropped. The exit code is not changed by it. */
+#ifdef FIRE_VM
+bool fire_vmDebugMode(void);   /* (vm_core.c: the program runs in the mode Debug) */
+#endif
+FIRE_COLD FIRE_FN void reportDroppedAtEnd(Value exception) {
+#if defined(FIRE_VM)
+    if (fire_vmDebugMode()) reportUnhandledIn(exception, "(dropped while the program ends: ", ")");
+#elif defined(FIRE_DEBUG)
+    reportUnhandledIn(exception, "(dropped while the program ends: ", ")");
+#else
+    (void)exception;
+#endif
+}
 
 /* A text of the traces (UTF-8) as a string of `list` (the runtime's other helpers for it are not in every build: a package's library has only these). */
 FIRE_FN Value fire_traceStr(const char* utf8, OwnList* list) {
@@ -6669,13 +6685,17 @@ FIRE_FN void fire_untilCaught(Handler* h);
 FIRE_FN void terminateRequest(Value v);
 #endif
 FIRE_FN void fire_failEnd(Value exception) {
-    g_failExit = 1;
-    if (leafAlive(exception)) takeGlobal(asObj(exception));
+    /* (the first exception that nothing catches fails the program: exit code 1, the other threads leave. One that comes while the program is torn down - a destructor
+     * at the end, a second one after the failure - is dropped: it changes neither the exit code nor the threads) */
+    bool first = !g_failExit && !g_halting;
+    if (first) g_failExit = 1;
+    if (first && leafAlive(exception)) takeGlobal(asObj(exception));   /* (the first one dies with the global scope, last; a dropped one dies at once, below) */
 #ifdef FIRE_THREADS
-    terminateRequest(Int(1));
+    if (first) terminateRequest(Int(1));
 #endif
     g_leaving = 1;
     unwindTo(UW_LEAVE, NULL, Undef(), 0);
+    if (!first) excDiscard(exception);   /* (dropped: its destructor runs and what it owns goes, the unwinding of the destructor that threw goes on afterwards) */
 }
 #endif
 FIRE_FN Value throwValueR(Value exception, bool resumable) {
@@ -6706,12 +6726,13 @@ FIRE_FN Value throwValueR(Value exception, bool resumable) {
         if (g_jobDepth > 0) return jobUnhandled(exception);   /* a job of `fire global`: it ends, the exception goes to `catch threads` */
         if (g_isThread) return threadUnhandled(exception);   /* a fire thread ends; the exception goes to the main program */
 #endif
-        reportUnhandled(exception);
+        if (g_halting || g_failExit) reportDroppedAtEnd(exception);   /* (while the program is torn down: dropped, Debug says so) */
+        else reportUnhandled(exception);
 #if defined(FIRE_EXCEPTIONS) && !defined(FIRE_VM) && !defined(FIRE_LIBRARY)
         /* (the generated code can unwind - it checks after its calls: the program ends like with `leave`, with exit code 1; the open scopes and then the globals are
          * destroyed as at the normal end, destructors included, SPEC 7.6. The same when a destructor throws at the normal end of the program, while the globals are
-         * destroyed (g_halting): nothing catches it there - it is reported, the rest is destroyed, the exit code is 1; what a destructor throws after that is
-         * reported and dropped, the other destructors still run) */
+         * destroyed (g_halting): nothing catches it there - it is dropped (reportDroppedAtEnd: Debug says so), the rest is destroyed, the exit code stays; what an
+         * exception throws that nothing caught first is reported - what a destructor throws after that is dropped, the other destructors still run) */
         fire_failEnd(exception);
         return Undef();
 #endif
@@ -12199,6 +12220,9 @@ FIRE_FN void threadEntry(ThreadStart st) {
 #elif defined(FIRE_TASK_STATE)
     fire_strandDetach();   /* (the state of this strand: nothing of it is used any more) */
 #endif
+#ifndef FIRE_TASKS
+    fire_stackGuardEnd();   /* (a system thread of its own: the stack of its crash handler) */
+#endif
     if (st.done) fire_atomic_storeRelease(st.done, 1);   /* (nothing of the runtime is touched after this: whoever sees it may join the thread) */
 }
 /* What the platform starts for a fire thread. */
@@ -14949,6 +14973,21 @@ FIRE_FN void threadExceptionFail(Value e) {
     exitNow(1);
 #endif
 }
+/* What nobody could take at the end of the program - the program failed already, or it ends by `terminate`/`leave` - is reported like an exception that no handler
+ * matches (the line of its thread ends its trace), destroyed with its destructor and what it owns, and the exit code is 1 (SPEC 7.6). A signal that is on its way
+ * (`terminate`) does not interrupt the destructors: they are the end of the program. */
+FIRE_FN void pendingExcReportOne(Value e) {
+    uint8_t leaving = g_leaving;
+    reportUnhandled(e);
+    g_failExit = 1;
+    g_leaving = 1;
+    excDiscard(e);
+    g_leaving = leaving;
+}
+FIRE_FN void pendingExcReportAll(void) {
+    Value e;
+    while (pendingExcPop(&e)) pendingExcReportOne(e);
+}
 /* The exceptions of the fire threads (and of the jobs) that reached the main program: `catch threads`, or the program ends. The handler is a catch block: the exception
  * belongs to the scope of the handler (excCatch) and dies when the handler is left, with its destructor and what it owns - unless the handler took it out (`keep = take e`);
  * a `keep = e` without take points to a dead object after that (the DestroyedException), as in a `catch` of the thread's own. */
@@ -14957,6 +14996,7 @@ FIRE_FN void deliverThreadExceptions(void) {
     while (!g_unwind.active && pendingExcPop(&e)) {
         Value (*handler)(Value) = NULL;
         uint32_t i;
+        if (g_failExit) { pendingExcReportOne(e); continue; }   /* (the program has failed already and ends: no handler any more - reported, destroyed, as at the end of the program) */
         for (i = 0; i < g_threadsCatchCount; i++)
             if (g_threadsCatches[i].typeId < 0 || excMatches(e, g_threadsCatches[i].typeId)) { handler = g_threadsCatches[i].fn; break; }
         if (!handler) { threadExceptionFail(e); break; }
@@ -14965,11 +15005,14 @@ FIRE_FN void deliverThreadExceptions(void) {
 #ifdef FIRE_VM
             scope.depth = FIRE_VM_SCOPE_LIST;   /* (a scope like those of the VM: Debug mode watches what points to the exception when it dies, vm_dangle.c) */
 #endif
+            uint8_t leaving = g_leaving;
             excCatch(e, &scope);
             g_noSyncDepth++;   /* (a handler runs for itself, as in the VM) */
+            if (terminateRequested()) g_leaving = 1;   /* (the program ends by `terminate`, the exception of a thread that left on the way is still delivered: the handler is not interrupted by it) */
             handler(e);
             g_noSyncDepth--;
-            leave(&scope);
+            leave(&scope);   /* (the exception dies here: its destructor is not interrupted either) */
+            g_leaving = leaving;
         }
     }
     if (!pendingExcCount()) fire_atomic_and(&g_attn, ~(uint32_t)ATTN_MAIN);
@@ -15142,6 +15185,7 @@ FIRE_FN void sleepTicks(int64_t ticks) {
 FIRE_FN bool fire_mainDone(void* ctx) {
     (void)ctx;
     deliverThreadExceptions();
+    if (g_failExit) { clearUnwind(); pendingExcReportAll(); }   /* (the program failed - a handler threw, nothing caught one: the unwinding is over, what is left is reported) */
     drainQueue();
     if (!g_unwind.active) hostServe();
     return fire_atomic_load(&g_threadsLive) == 0 && pendingExcCount() == 0 && reqCount() == 0
@@ -15204,7 +15248,7 @@ FIRE_FN void mainFinish(void) {
         free(list.items);
     }
     lentLeave();     /* (the threads are gone: what was lent to the main program is dead, the graves go now and later ones at once) */
-    pendingExcDiscardAll();   /* (what no `catch threads` handler took - the program ends by `terminate`, `leave` or a handler that threw: those exceptions die now) */
+    pendingExcReportAll();   /* (what no `catch threads` handler took - the program ends by `terminate`, `leave` or a handler that threw: those exceptions are reported and die now) */
     g_leaving = 1;   /* the globals are destroyed now: nothing interrupts the destructors */
 }
 
@@ -17124,6 +17168,20 @@ static void fire_guardThreadAltStack(void) {
     }
 #endif
 }
+/* The thread ends: the stack of its crash handler (fire_guardThreadAltStack: 64 KB it malloc'ed itself) goes, or every thread that ended would keep it. */
+void fire_stackGuardEnd(void) {
+#if !defined(_WIN32)
+    if (g_guardsOn) {
+        stack_t old, off;
+        if (sigaltstack(NULL, &old) == 0 && !(old.ss_flags & SS_DISABLE) && old.ss_size == 64 * 1024 && old.ss_sp) {
+            memset(&off, 0, sizeof off);
+            off.ss_flags = SS_DISABLE;
+            off.ss_size = 64 * 1024;   /* (some systems insist on a size) */
+            if (sigaltstack(&off, NULL) == 0) free(old.ss_sp);
+        }
+    }
+#endif
+}
 void fire_stackGuardSet(const void* low, size_t size) {
     uintptr_t l;
     size_t n;
@@ -17213,6 +17271,7 @@ void fire_guardCaught(void) {
 #else
 /* (no guards on this platform: the checks are constants, the program ends as before) */
 void fire_stackGuardSet(const void* low, size_t size) { (void)low; (void)size; }
+void fire_stackGuardEnd(void) {}
 void fire_guardInit(void) { fire_pipeSignalIgnore(); fire_crashAuto(); }
 Value fire_oomThrow(void) { return fireError("OutOfMemoryException", "Out of memory."); }
 Value fire_guardTrip(void) { return Undef(); }

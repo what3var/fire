@@ -1,0 +1,10 @@
+start
+handler: one
+  ~Res handler local
+  ~Boom one
+  ~Res part of one
+  ~Boom two
+  ~Res part of two
+  ~Res global 1
+  ~Boom from the handler
+  ~Res part of from the handler

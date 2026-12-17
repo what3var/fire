@@ -9,6 +9,7 @@ throwing
   ~Res static
   ~Res global 1
   ~Shaky throws
+  ~Boom from a destructor
   ~Box
   ~Res global 2 (part of a box)
   ~Res global 3

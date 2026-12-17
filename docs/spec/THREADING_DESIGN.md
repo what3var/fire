@@ -317,7 +317,21 @@ catch threads()
 - **Kein passender `catch threads(...)` registriert**: das ganze Programm
   bricht ab, wie bei einer unbehandelten Exception im Main-Thread heute
   schon: Meldung, Abbau der offenen Scopes und der Globals mit ihren
-  Destruktoren, die Exception stirbt zuletzt, Exitcode 1.
+  Destruktoren, die Exception stirbt zuletzt, Exitcode 1. Danach (Stand
+  17.12.2026 (3)) ruft das Programm keinen Handler mehr: was die anderen
+  Threads - die jetzt wie bei `terminate(1)` gehen, ihre `finally`-Blöcke
+  laufen - noch schicken, wird gemeldet und mit Destruktor zerstört; dasselbe
+  gilt, wenn ein Handler selbst wirft. Eine Ausnahme, die beim Programmende
+  von keinem Handler genommen wurde (`terminate`, `leave`), wird ebenfalls
+  gemeldet und zerstört, Exitcode 1.
+- **`terminate` und `catch threads`:** läuft das Programm wegen `terminate`
+  aus, geht die Ausnahme eines Threads, der beim Verlassen wirft (ein
+  `finally`, das `throw` ruft), trotzdem an den Handler; der Handler (und der
+  Abbau der Ausnahme) läuft mit abgeschalteten Signalen (`g_leaving`), das
+  `terminate` unterbricht ihn nicht. Früher unterbrach es ihn beim ersten
+  Aufruf, die Ausnahme blieb in der Warteschlange und das Ende des
+  Hauptprogramms wartete ewig (`fire_mainDone` wartet auf eine leere
+  Warteschlange).
 
 ### 6.3 `terminate` - globaler Not-Aus
 

@@ -1,0 +1,26 @@
+#import "time"
+// The `catch threads` handler is a catch block: an exception that it throws and that nothing catches ends the program like one in the main program (reported,
+// open scopes and globals destroyed, exit code 1) - no handler is called after that. What other threads still sent - here the exceptions of two threads that waited
+// for their turn, one of them thrown on the way out of a thread that `terminate(1)` told to leave - is reported too and destroyed with its destructor. Before, the
+// end of the program waited for them for ever.
+class Res {
+    public string name
+    construct(string name) { this.name = name }
+    destruct() { print("  ~Res " + this.name) }
+}
+class Boom : Exception {
+    public Res part
+    construct(string message) : base(message) { this.part = new Res("part of " + message) }
+    destruct() { print("  ~Boom " + this.Message) }
+}
+var global1 = new Res("global 1")
+catch threads(Boom e) {
+    print("handler: " + e.Message)
+    if (e.Message == "one") { var mine = new Res("handler local"); throw new Boom("from the handler") }
+}
+fire { Sleep(200ms); throw new Boom("one") }
+fire { try { Sleep(10000ms) } finally { throw new Boom("two") } }
+print("start")
+Sleep(10000ms)
+print("never")
+//# name: Abbruch: a catch threads handler that throws ends the program (reported, exit code 1); the exceptions that wait or come after it are reported, not delivered

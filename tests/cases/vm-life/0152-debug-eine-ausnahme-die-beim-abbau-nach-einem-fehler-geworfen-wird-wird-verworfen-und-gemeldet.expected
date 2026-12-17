@@ -1,0 +1,9 @@
+start
+~Shaky a
+~Boom from a
+~Shaky b
+~Boom from b
+~Boom first
+UNBEHANDELT: Unhandled exception of type 'Boom': boom first
+(dropped while the program ends: Unhandled exception of type 'Boom': boom from a)
+(dropped while the program ends: Unhandled exception of type 'Boom': boom from b)

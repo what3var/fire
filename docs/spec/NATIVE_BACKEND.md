@@ -410,8 +410,9 @@ Funktionen mit `try`) wird von oben durchsucht:
   own `throw`/`return`, the list is destroyed oldest first, so the displaced object dies before the objects the block declared; with a `throw` that is during the
   unwinding of the new exception (the new `catch` body has run on top before, `deferCatchRelease`), before the handler scope of the new exception.
 * **Uncaught exception in the main program (Dec 2026).** `throwValueR` finds no handler: it reports and calls `fire_failEnd` (also at the end of the program with no earlier
-  failure, `g_halting && !g_failExit`: a destructor that throws at the normal end no longer stops the program at once - since 17.12.2026 (2) it ends like an uncaught exception,
-  the other destructors run, exit code 1): `g_failExit = 1` (the exit code 1,
+  failure, `g_halting && !g_failExit`: a destructor that throws at the normal end no longer stops the program at once - since 17.12.2026 (3) it is **swallowed**: `reportDroppedAtEnd`
+  (silent; a `-m debug` build writes `(dropped while the program ends: ...)`), `excDiscard` at once, the other destructors run, the exit code stays; the same for every exception after the first one: only
+  the first sets `g_failExit` and asks the threads to leave, `first = !g_failExit && !g_halting`; the exit code of a program without threads is `g_failExit ? 1 : 0`, no longer `g_unwind.active ||`): `g_failExit = 1` (the exit code 1,
   `mainExitCode()`), the exception goes to the global scope (`takeGlobal`), with threads `terminateRequest(Int(1))`, then `unwindTo(UW_LEAVE, ...)` unwinds the
   frames up to `main` with their destructors and `finally` blocks, like `leave`. The end of `main` (`HaltCode`) sets `g_halting = 1`, with threads unwinds again
   when `g_failExit` is set, and destroys the global scope: an exception from a destructor there is reported (`g_halting && g_failExit` goes to `fire_failEnd` again: the new exception is

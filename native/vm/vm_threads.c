@@ -23,12 +23,49 @@ static Vm* g_vmMain;              /* the main program of the script that runs (i
 typedef struct VmFireStart { fire_atomic32 started; char* trailer; } VmFireStart;
 
 /* ---- strands ---- */
+/* The big blocks of a strand - the stack of values (1 MB) and the frames (about 2 MB) - come from the system as pages that cost nothing until they are touched,
+ * and go back with it when the strand ends. A thread uses a few KB of them. From malloc they were a problem: the allocator hands blocks of that size - after the
+ * first one was freed - from the arena of the thread (glibc raises its mmap threshold), calloc writes zeros into all of it and the arenas keep what they got:
+ * 450 KB of resident memory for every thread that lives (2,000 threads: 900 MB), 9 KB with pages of their own. */
+#if !defined(_WIN32) && (defined(__unix__) || defined(__APPLE__) || defined(__linux__))
+#define VM_BIG_MMAP 1
+#include <sys/mman.h>
+#ifndef MAP_ANONYMOUS
+#define MAP_ANONYMOUS MAP_ANON
+#endif
+#endif
+static void* vmBigAlloc(size_t n) {
+#if defined(_WIN32)
+    return VirtualAlloc(NULL, n, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+#elif defined(VM_BIG_MMAP)
+    void* p = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS
+#ifdef MAP_NORESERVE
+        | MAP_NORESERVE
+#endif
+        , -1, 0);
+    return p == MAP_FAILED ? NULL : p;
+#else
+    return fire_calloc(1, n);
+#endif
+}
+static void vmBigFree(void* p, size_t n) {
+    if (!p) return;
+#if defined(_WIN32)
+    (void)n;
+    VirtualFree(p, 0, MEM_RELEASE);
+#elif defined(VM_BIG_MMAP)
+    munmap(p, n);
+#else
+    (void)n;
+    free(p);
+#endif
+}
 static Vm* vmStrandNew(Vm* top, uint32_t sharedCount) {
     Vm* vm = (Vm*)fire_malloc(sizeof(Vm));
     if (!vm) outOfMemory();
     *vm = *top;   /* (what belongs to the program: prog, descriptors, class ids, argv) */
-    vm->stack = (Value*)fire_malloc(VM_STACK * sizeof(Value));
-    vm->frames = (VmFrame*)fire_calloc(VM_FRAMES, sizeof(VmFrame));
+    vm->stack = (Value*)vmBigAlloc(VM_STACK * sizeof(Value));
+    vm->frames = (VmFrame*)vmBigAlloc(VM_FRAMES * sizeof(VmFrame));
     if (!vm->stack || !vm->frames) outOfMemory();
     vm->sp = 0; vm->nframes = 0;
     vm->frameLimit = VM_FRAMES_SOFT; vm->spLimit = VM_SP_SOFT;
@@ -79,8 +116,8 @@ static void vmStrandFree(Vm* vm) {
     while (vm->freeScopes) { VmScope* s = vm->freeScopes; vm->freeScopes = s->nextFree; free(s->slots); free(s->names); free(s); }
     vmDbgFree(vm);
     vmDgSeenFree(vm);
-    free(vm->stack);
-    free(vm->frames);
+    vmBigFree(vm->stack, VM_STACK * sizeof(Value));
+    vmBigFree(vm->frames, VM_FRAMES * sizeof(VmFrame));
     free(vm->threadTrailer);
     free(vm);
 }
@@ -435,6 +472,7 @@ static void vmThreadsBegin(Vm* vm) {
     if (!once) { once = true; fire_threadsInit(); }
     gilAcquire();
     g_vmMain = vm;
+    g_failExit = 0;   /* (a script that runs after another one in this process: nothing has failed yet) */
     vm->top = vm;
     g_domainRoot = &vm->global->own;
     g_attnMask = 7u;
@@ -446,6 +484,8 @@ static void vmThreadsFinish(Vm* vm) {
     if (vm->failed && !terminateRequested()) terminateRequest(Int(1));   /* (an exception nothing caught ends the program: its threads leave) */
     mainFinish();
 }
+/* The script runs in the mode Debug (reportDroppedAtEnd: an exception that is dropped while the script ends is told then). */
+bool fire_vmDebugMode(void) { return g_vmMain && g_vmMain->prog && g_vmMain->prog->mode == 0; }
 /* An exception of a fire thread or a job that no `catch threads` handler of the main program takes (deliverThreadExceptions): reported by the caller, then the main
  * program ends as at the bottom handler - the open scopes and the globals are destroyed, destructors included, the exception dies with the global scope, exit code 1. */
 void fire_vmMainFail(Value e) {
@@ -454,19 +494,25 @@ void fire_vmMainFail(Value e) {
     if (!vm->failed) vmEmbedUnhandled(e);
     if (e.kind == K_Class && leafAlive(e)) takeGlobal(asObj(e));
     vm->failed = 1;
+    g_failExit = 1;   /* (what the other threads send from now on is reported, not delivered: deliverThreadExceptions) */
     if (!terminateRequested()) terminateRequest(Int(1));   /* (the other threads leave, as when the script ends with an exception) */
     startLeave();   /* (like `leave`: the frames are left, their scopes destroyed, the end of the script goes on from there - as fire_failEnd does natively) */
 }
 
 static bool vmNoThreads(void* ctx) { (void)ctx; return fire_atomic_load(&g_threadsLive) == 0; }
-static void vmThreadsEnd(void) {
-    uint32_t i;
-    /* (threads still there - the end of the main program jumped out of mainFinish, a fatal error: they leave like at terminate, then they are joined) */
+/* (threads still there - the end of the main program jumped out of mainFinish, a fatal error: they leave like at terminate; waited for up to 10 s) */
+static void vmThreadsStop(void) {
     if (fire_atomic_load(&g_threadsLive) > 0) {
+        UnwindState saved = g_unwind;   /* (the unwinding of the script that ends goes on after the wait) */
         if (!terminateRequested()) terminateRequest(Int(1));
         clearUnwind();
         (void)blockUntil(vmNoThreads, NULL, false, steadyMs() + 10000);
+        g_unwind = saved;
     }
+}
+static void vmThreadsEnd(void) {
+    uint32_t i;
+    vmThreadsStop();
     {
         PtrVec list;
         fire_mutex_lock(&g_thrM);
