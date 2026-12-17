@@ -503,7 +503,7 @@ namespace UI {
             // (the drop-down list shows the elements of the box: it lets go of a list that goes)
             if (old != undefined && this.popupList.Items == old) { this.popupList.ItemsSource = undefined }
             if (prev != list && prev != old && prev != this.homeItems && prev is alive && prev is from this && this.popupList.Items == prev) { this.popupList.ItemsSource = undefined }
-            this.items = list
+            this.items = try take list   // (only a list that the call owns belongs to the box)
             this.Invalidate()
             if (old != undefined) { delete old }
             if (prev != list && prev != old && prev != this.homeItems && prev is alive && prev is from this) { delete prev }   // (a list that `ItemsSource` was given as a new one)
@@ -514,10 +514,7 @@ namespace UI {
             get { return this.items }
             set {
                 if (value == undefined) { this.SetItems(this.homeItems, false) }
-                else {
-                    this.SetItems(value, false)
-                    this.items = value   // (a list made in the assignment - nobody else has it - belongs to the control: the field claims it)
-                }
+                else { this.SetItems(value, false) }   // (a list the call owns goes on to SetItems, which takes it)
             }
         }
 

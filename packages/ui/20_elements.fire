@@ -866,9 +866,8 @@ namespace UI {
         /// <summary>Gives the element its own data context (the elements below it that have none of their own follow it); undefined takes it away again (the element follows its parent's).
         /// An object that is handed over (`SetDataContext(new Model())`, `SetDataContext(take model)`) belongs to the element from now on; a variable of the caller stays the caller's.</summary>
         public undefined SetDataContext(any context) {
-            this.fxContext = context
-            // (a context handed over belongs to this element from now on)
-            try context??.TakeTo(this)
+            // (a context handed over - `new Model()`, `take model` - belongs to this element from now on)
+            this.fxContext = try take context
             this.fxHasContext = context != undefined
             this.fxPropagateContext()
         }

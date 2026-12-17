@@ -1,10 +1,9 @@
 #import "ui"
 #import "ui.code"
-// Assigning to a property (a setter) hands the value to the setter call. A setter that keeps it writes `this.field = try take value` (or `= take value`): the object is
-// the owner's from then on when the caller gave it with `take`; one that the caller keeps (a variable) stays the caller's. A new object written in the assignment
-// (`h.Held = new Mark()`) is not taken by a property that has a probe (the elements of a running window have), it dies at the end of the statement - so `take` is
-// the form that works everywhere. The lexer of a code editor is such a property: a lexer given with `take` belongs to the editor and goes with the next one; one that the
-// program keeps stays the program's.
+// Assigning to a property (a setter) hands the value to the setter call. A setter that keeps it writes `this.field = try take value`: the object is the owner's from then
+// on when the call owns it - a new object in the assignment or one given with `take` - and one that the caller keeps (a variable) stays the caller's, also when the property
+// has a probe (the elements of a running window have). The lexer of a code editor is such a property: a lexer given with `take` belongs to the editor and goes with the next
+// one; one that the program keeps stays the program's.
 interface IMark { }
 class Mark : IMark {
     public string Name

@@ -1,0 +1,90 @@
+#import "ui"
+#import "ui.code"
+// A property of an element in a running window is watched by a probe (the bindings of the interface). A new object written in the assignment is handed to the setter with its
+// ownership all the same, so `ctl.Prop = new X()` and `ctl.Prop = take x` work after the first picture exactly as before it, and a variable of the program (`ctl.Prop = mine`)
+// stays the program's: `ItemsSource` of the list controls, the combo box, the stepper and the grid, `Lexer` of the code editor. VM and native alike.
+class Check {
+    public static undefined Say(string what, bool ok) { print((ok ? "ok: " : "WRONG: ") + what) }
+}
+class Thing {
+    public static int Alive = 0
+    public string Name
+    construct(string name) { this.Name = name; Thing.Alive = Thing.Alive + 1 }
+    destruct() { Thing.Alive = Thing.Alive - 1 }
+}
+var fb = new Framebuffer(600, 400)
+var ui = new UI.Root(fb, systemScale: false)
+var box = new UI.ListBox(0, 0, 200, 100)
+var combo = new UI.ComboBox(210, 0, 150, 24)
+var stepper = new UI.Stepper(210, 40, 150, 24)
+var grid = new UI.DataGrid(0, 120, 300, 100)
+var editor = new UI.Code.CodeEditor("var a = 1\n", 0, 230, 400, 150)
+ui.Add(box)
+ui.Add(combo)
+ui.Add(stepper)
+ui.Add(grid)
+ui.Add(editor)
+
+// before the first picture and after it: a list made in the assignment belongs to the control, one given with take as well, a variable of the program does not
+for (var round = 0; round < 2; round = round + 1) {
+    var tag = round == 0 ? "before the first picture" : "after the first picture"
+    box.ItemsSource = new List(["a", "b"])
+    List first = box.Items
+    Check.Say(tag + ": ListBox, a new list is shown and belongs to the box", box.Count == 2 && first is from box)
+    box.ItemsSource = new List(["c"])
+    Check.Say(tag + ": ListBox, the next list replaces it and the first one is gone", box.Count == 1 && !(first is alive))
+    List kept = new List(["k1", "k2", "k3"])
+    box.ItemsSource = kept
+    Check.Say(tag + ": ListBox, the list of a variable is shown and stays the program's", box.Count == 3 && !(kept is from box) && kept is alive)
+    List given = new List(["g"])
+    box.ItemsSource = take given
+    Check.Say(tag + ": ListBox, a list given with take belongs to the box", box.Count == 1 && box.Items is from box && kept is alive)
+    box.ItemsSource = undefined
+    Check.Say(tag + ": ListBox, undefined shows the own list again", box.Items is from box && box.Count == 0)
+
+    combo.ItemsSource = new List(["x", "y"])
+    List cfirst = combo.ItemsSource
+    Check.Say(tag + ": ComboBox, a new list belongs to the box", combo.ItemsSource.Count == 2 && cfirst is from combo)
+    combo.ItemsSource = kept
+    Check.Say(tag + ": ComboBox, the list of a variable stays the program's, the one before is gone", combo.ItemsSource == kept && !(kept is from combo) && !(cfirst is alive))
+    combo.ItemsSource = undefined
+
+    stepper.ItemsSource = new List(["s1", "s2"])
+    List sfirst = stepper.ItemsSource
+    Check.Say(tag + ": Stepper, a new list belongs to the stepper", stepper.ItemsSource.Count == 2 && sfirst is from stepper)
+    stepper.ItemsSource = kept
+    Check.Say(tag + ": Stepper, the list of a variable stays the program's", stepper.ItemsSource == kept && !(kept is from stepper) && !(sfirst is alive))
+    stepper.ItemsSource = undefined
+
+    grid.ItemsSource = new List()
+    List gfirst = grid.ItemsSource
+    Check.Say(tag + ": DataGrid, a new list belongs to the grid", gfirst is from grid)
+    grid.ItemsSource = kept
+    Check.Say(tag + ": DataGrid, the list of a variable stays the program's", grid.ItemsSource == kept && !(kept is from grid) && !(gfirst is alive))
+    grid.ItemsSource = undefined
+    delete kept
+    ui.Draw()
+}
+
+// the lexer of the code editor
+var lexers = Thing.Alive
+editor.Lexer = new UI.Code.FireLexer()
+UI.Code.ILexer fresh = editor.Lexer
+Check.Say("editor, a new lexer belongs to the editor", fresh is alive && fresh is from editor)
+var mine = new UI.Code.FireLexer()
+editor.Lexer = mine
+Check.Say("editor, a variable stays the program's, the lexer before is gone", editor.Lexer == mine && !(mine is from editor) && !(fresh is alive))
+var taken = new UI.Code.PlainLexer()
+editor.Lexer = take taken
+Check.Say("editor, take: the editor owns it, the program's variable is untouched", editor.Lexer is from editor && mine is alive)
+editor.Lexer = new UI.Code.FireLexer()
+Check.Say("editor, a new lexer replaces the one given with take", !(taken is alive) && editor.Lexer is from editor)
+ui.Draw()
+editor.Lexer = new UI.Code.PlainLexer()
+Check.Say("editor, a new lexer after another picture", editor.Lexer is from editor && mine is alive)
+editor.Lexer = undefined
+Check.Say("editor, undefined gives a lexer that colours nothing", editor.Lexer is alive)
+delete mine
+ui.Draw()
+print("done")
+//# name: A property of a control in a running window takes what the call owns - a new object or take - and leaves a variable of the program (VM and native)

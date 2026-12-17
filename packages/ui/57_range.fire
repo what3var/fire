@@ -264,7 +264,7 @@ namespace UI {
                 list.TakeTo(this)
                 this.homeItems = list
             }
-            this.items = list
+            this.items = try take list   // (only a list that the call owns belongs to the stepper)
             this.SelectedIndex = list.Count > 0 ? 0 : -1
             this.Invalidate()
             if (old != undefined) { delete old }
@@ -276,10 +276,7 @@ namespace UI {
             get { return this.items }
             set {
                 if (value == undefined) { this.SetItems(this.homeItems, false) }
-                else {
-                    this.SetItems(value, false)
-                    this.items = value   // (a list made in the assignment - nobody else has it - belongs to the control: the field claims it)
-                }
+                else { this.SetItems(value, false) }   // (a list the call owns goes on to SetItems, which takes it)
             }
         }
 

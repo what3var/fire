@@ -122,7 +122,7 @@ namespace UI {
                 this.CancelEdit()
                 var prev = this.items
                 if (value == undefined) { this.items = this.homeItems }
-                else { this.items = value }   // (a list made in the assignment - nobody else has it - belongs to the grid: the field claims it)
+                else { this.items = try take value }   // (a list that the call owns - new, `take` - belongs to the grid; the list of somebody else is only shown)
                 if (prev != this.items && prev != this.homeItems && prev is alive && prev is from this) { delete prev }
                 this.seenCount = -1
                 this.SelectedIndex = -1

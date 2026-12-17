@@ -280,10 +280,7 @@ namespace UI {
             get { return this.Items }
             set {
                 if (value == undefined) { this.SetItems(this.homeItems, false) }
-                else {
-                    this.SetItems(value, false)
-                    this.Items = value   // (a list made in the assignment - nobody else has it - belongs to the control: the field claims it)
-                }
+                else { this.SetItems(value, false) }   // (a list the call owns goes on to SetItems, which takes it)
             }
         }
 
@@ -305,7 +302,7 @@ namespace UI {
                 this.homeItems = list
             }
             replace this.View = undefined   // (a view that belongs to this control goes with the list it showed)
-            this.Items = list
+            this.Items = try take list   // (only a list that the call owns - a new one, `take` - belongs to the control; the list of somebody else is only shown)
             this.scroller.Set(0)
             this.Refresh()
             this.SelectedChanged()
