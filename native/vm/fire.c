@@ -301,9 +301,12 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
     if (terminateRequested() && !vm->failed) { vm->terminated = 1; vm->exitCode = mainExitCode(); }
 
     /* ---- the end of the script: everything it had goes ---- */
+    /* (after an exception nothing caught the handler at the bottom stays and the unwinding stays "on" while everything is destroyed - SPEC 7.6: an exception
+     * that a destructor throws in it is reported and dropped, like in an unwinding, and the other destructors still run) */
     while (g_handlers) { Handler* h = g_handlers; popHandler(); if (h->fn == vmCatchFn) free(h); }
     g_pending = NULL;
     clearUnwind();
+    if (vm->failed == 1) { pushHandler(&vm->bottom); unwindTo(UW_LEAVE, NULL, Undef(), 0); }
     vmFreeDead(vm);
     while (vm->nframes > 0) {
         VmFrame* f = &vm->frames[vm->nframes - 1];
@@ -323,6 +326,8 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
         for (k = 0; k < p->classes[i]->nstatic; k++) { release(p->classes[i]->svals[k]); p->classes[i]->svals[k] = Undef(); }
     }
     if (g_pool.top) poolRelease(0);
+    clearUnwind();
+    while (g_handlers) { Handler* h = g_handlers; popHandler(); if (h->fn == vmCatchFn) free(h); }
     vmThreadsEnd();
     if (vm->quiet) g_zombies.quiet--;
     g_globalOwn = NULL;

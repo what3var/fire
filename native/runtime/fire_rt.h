@@ -490,6 +490,8 @@ typedef struct SlotCache { uint32_t n; uint32_t slot[FIRE_SLOT_CACHE]; } SlotCac
     X(int32_t, g_tick, 4096) \
     X(uint8_t, g_leaving, 0)            /* unwinding because of leave/terminate (or an unhandled exception): no more signals */ \
     X(uint8_t, g_threadFailed, 0)       /* the thread ends with an unhandled exception: its global scope stays */ \
+    X(uint8_t, g_failExit, 0)           /* the program ends with exit code 1: an exception that nothing caught is unwinding the stack and the globals are destroyed after it (fire_failEnd) */ \
+    X(uint8_t, g_halting, 0)            /* the main program has ended and destroys its globals (the generated end of the program) */ \
     X(OwnList*, g_travel, NULL) \
     X(int32_t, g_dedicated, 0)          /* `await dedicated`: how deep (fire_dedicateEnter) */ \
     X(uint8_t, g_dedMoved, 0)           /* ... the task went to a system thread of its own for it */ \
@@ -608,6 +610,8 @@ FIRE_FN ThreadLocals* fire_tl(void) {
 #define g_tick FIRE_TLV(g_tick)
 #define g_leaving FIRE_TLV(g_leaving)
 #define g_threadFailed FIRE_TLV(g_threadFailed)
+#define g_failExit FIRE_TLV(g_failExit)
+#define g_halting FIRE_TLV(g_halting)
 #define g_isFire FIRE_TLV(g_isFire)
 #define g_travel FIRE_TLV(g_travel)
 #define g_awaitReplyTo FIRE_TLV(g_awaitReplyTo)
@@ -6481,11 +6485,13 @@ FIRE_COLD FIRE_FN FireTrace* fire_traceCapture(void) {
     uint32_t total = 0, k = 0;
     bool lines = g_stackTrace == FIRE_TRACE_LINES;
     FireTrace* t;
-    for (f = top; f; f = f->prev) if (f->fn) total++;   /* (no descriptor: the cut base of a handler of the group that waited - fire_groupCall) */
+    /* (the base frame of the main program is not part of the stack while its globals are destroyed - the VM has no frame there either) */
+#define FIRE_TRACE_SKIP(f) (!(f)->fn || (g_halting && !(f)->prev && (f)->fn->name && !strcmp((f)->fn->name, "<main>")))
+    for (f = top; f; f = f->prev) if (!FIRE_TRACE_SKIP(f)) total++;   /* (no descriptor: the cut base of a handler of the group that waited - fire_groupCall) */
     t = fire_traceNew(total, g_traceTrailer);
     for (f = top; f; f = f->prev) {
         FireTraceFrame* slot;
-        if (!f->fn) continue;
+        if (FIRE_TRACE_SKIP(f)) continue;
         slot = total <= FIRE_TRACE_MAX ? &t->frames[k] : fire_traceSlot(t, k);
         k++;
         if (!slot) continue;
@@ -6645,6 +6651,23 @@ FIRE_FN void fire_dedicateCaught(Handler* h);
 #ifdef FIRE_THREADS
 FIRE_FN void fire_untilCaught(Handler* h);
 #endif
+#if defined(FIRE_EXCEPTIONS) && !defined(FIRE_VM) && !defined(FIRE_LIBRARY)
+/* An exception that nothing catches in the main program (reported already): the program ends - the stack unwinds like with `leave` (the generated functions
+ * leave their scopes and return, destructors run), the end of the program destroys the globals, the exit code is 1. The exception belongs to the global scope
+ * (it dies with it, after what the program made); the other threads leave like with `terminate(1)`. */
+#ifdef FIRE_THREADS
+FIRE_FN void terminateRequest(Value v);
+#endif
+FIRE_FN void fire_failEnd(Value exception) {
+    g_failExit = 1;
+    if (leafAlive(exception)) takeGlobal(asObj(exception));
+#ifdef FIRE_THREADS
+    terminateRequest(Int(1));
+#endif
+    g_leaving = 1;
+    unwindTo(UW_LEAVE, NULL, Undef(), 0);
+}
+#endif
 FIRE_FN Value throwValueR(Value exception, bool resumable) {
     Handler* h;
     if (FIRE_UNLIKELY(exception.kind != K_Class)) return kindError("throw on a value of type %s which is not an object.", exception.kind);   /* (the VM's ArgumentException) */
@@ -6674,6 +6697,12 @@ FIRE_FN Value throwValueR(Value exception, bool resumable) {
         if (g_isThread) return threadUnhandled(exception);   /* a fire thread ends; the exception goes to the main program */
 #endif
         reportUnhandled(exception);
+#if defined(FIRE_EXCEPTIONS) && !defined(FIRE_VM) && !defined(FIRE_LIBRARY)
+        /* (the generated code can unwind - it checks after its calls: the program ends like with `leave`, with exit code 1; the open scopes and then the globals are
+         * destroyed as at the normal end, destructors included, SPEC 7.6. At the normal end of the program - a destructor of a global that throws - the program
+         * stops at once, unless it ends because of an exception already: the second one is reported and dropped, the other destructors still run) */
+        if (!g_halting || g_failExit) { fire_failEnd(exception); return Undef(); }
+#endif
         exitNow(1);
     }
     g_handlers = h->prev;
@@ -15098,6 +15127,7 @@ FIRE_FN void mainFinish(void) {
 
 /* The exit code of the process: a `terminate` with a whole number gives it. */
 FIRE_FN int mainExitCode(void) {
+    if (g_failExit) return 1;   /* (an exception that nothing caught) */
     if (terminateRequested()) { Value v = terminateValue(); if (v.kind == K_Int) return (int)v.i; }
     return 0;
 }
