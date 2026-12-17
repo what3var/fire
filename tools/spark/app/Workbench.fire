@@ -3037,7 +3037,12 @@ namespace SparkApp {
 
         // What an element threw (Root.OnFault): the extension whose code it was (its folder is in the trace; else the one of the active editor)
         // loses that editor - it opens as text - and counts a failure; spark's own goes to Output.
+        // (UiFaults: how many times an element threw, whatever the trace says - the tests of the window sizes count them; LastUiFault: the message of the last one)
+        public defined int UiFaults = 0
+        public string LastUiFault = ""
         public undefined UiFault(Exception e) {
+            this.UiFaults = this.UiFaults + 1
+            this.LastUiFault = e.Message
             // (the trace: an interface that fails in every cycle never finishes a frame and stays as it was - the first ones with their text)
             if (Spark.Services.SparkTrace.On) {
                 Spark.Services.SparkTrace.Count("an exception in the interface (Root.OnFault)")

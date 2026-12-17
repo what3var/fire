@@ -806,7 +806,7 @@ class WindowSizeTests {
             at = at + 1
             if (win.PresentsShown == shown && !root.Dirty) { quiet = quiet + 1 } else { quiet = 0 }
         }
-        Testing.Assert.IsTrue(quiet >= 3, "the window does not come to rest after " + at + " cycles")
+        Testing.Assert.IsTrue(quiet >= 3, "the window does not come to rest after " + at + " cycles" + (w.UiFaults > 0 ? " (the interface threw " + w.UiFaults + " times: " + w.LastUiFault + ")" : ""))
         return at
     }
 
@@ -874,6 +874,49 @@ class WindowSizeTests {
         }
     }
 
+    // An element that throws in every cycle (Root.OnFault, Workbench.UiFault) stands at the last frame it painted: events come, nothing is drawn. The packages' tests
+    // use windows that are big enough for everything, so an error in the layout of a crowded row (a private method called from another class: the owner's trace
+    // said "the interface threw ... MinLength") showed up only in a window that was not maximized.
+    static undefined NoFaults(SparkApp.MainWindow w, string where) {
+        Testing.Assert.AreEqual(0, w.UiFaults, "the interface threw " + where + ": " + w.LastUiFault)
+        Testing.Assert.AreEqual(0, w.HandlerFaults, "a handler failed " + where)
+    }
+
+    [Test "the window at 800x600 ... 1920x1080, in the small and in the full mode: the interface throws nothing in any cycle (a crowded row of toolstrips, a narrow window), and each size is painted"]
+    undefined EverySizeIsPaintedWithoutAFault() {
+        var w = WindowSizeTests.Open("sizefaults")
+        var win = w.Window
+        var root = w.UIRoot
+        var sizes = [[800, 600], [1000, 700], [1280, 800], [1600, 1000], [1920, 1080], [900, 650], [640, 480], [480, 360], [320, 240], [1280, 800]]
+        // (headless the window gets a size by Fullscreen: the size of the "screen" - FIRE_DISPLAY_SCREEN, read at each change - as a resize event, as a desktop sends it)
+        var screen = Environment.Get("FIRE_DISPLAY_SCREEN")
+        try {
+            foreach (small in [false, true]) {
+                w.SetSmallMode(small)
+                WindowSizeTests.Rest(w)
+                WindowSizeTests.NoFaults(w, "in the " + (small ? "small" : "full") + " mode")
+                foreach (size in sizes) {
+                    var where = "at " + size[0] + "x" + size[1] + " in the " + (small ? "small" : "full") + " mode"
+                    win.Fullscreen = false
+                    win.Cycle()
+                    Environment.Set("FIRE_DISPLAY_SCREEN", size[0] + "x" + size[1])
+                    var shown = win.PresentsShown
+                    win.Fullscreen = true
+                    win.Cycle()
+                    Testing.Assert.AreEqual(size[0], root.Framebuffer.Width(), "the framebuffer follows the window " + where)
+                    Testing.Assert.AreEqual(size[1], root.Framebuffer.Height(), "the framebuffer follows the window " + where)
+                    Testing.Assert.AreEqual(size[0], root.Width, "the interface follows the window " + where)
+                    WindowSizeTests.Rest(w)
+                    WindowSizeTests.NoFaults(w, where)
+                    Testing.Assert.IsTrue(win.PresentsShown > shown, "nothing was painted " + where)
+                    Testing.Assert.IsFalse(w.TraceWindowText().Contains("MISMATCH"), w.TraceWindowText())
+                }
+            }
+        } finally {
+            Environment.Set("FIRE_DISPLAY_SCREEN", screen == undefined ? "" : screen)
+        }
+    }
+
     [Test "a window that is painted but its picture does not reach the display is told by the counters: painted frames and handed-over frames, and nothing handed over while the interface is clean"]
     undefined AtRestNothingIsHandedOver() {
         var w = WindowSizeTests.Open("sizerest")
@@ -930,5 +973,25 @@ class WindowSizeTests {
         Testing.Assert.IsTrue(text.Contains("the mode changes: full; before it: small mode, interface "), text)
         Testing.Assert.IsTrue(text.Contains("; after it: full mode, interface "), text)
         Testing.Assert.IsTrue(text.Contains("] window: "), text)
+    }
+}
+
+// IForge.Cancel looks for the job of an extension by its id in Services.Jobs: a list without a type, so a private field of the job (or one that is not there at all) is an
+// error of the run time only - it came out when an extension cancelled a job, never in the tests.
+class ForgeJobTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "Cancel finds the job by its id (the ids of the others are left alone) and throws nothing"]
+    undefined CancelFindsTheJob() {
+        var w = SparkShots.Make("forgecancel")
+        var jobs = w.Services.Jobs
+        jobs.Add(take new SparkApp.ForgeJob(7, "forge", new List<string>()))
+        jobs.Add(take new SparkApp.ForgeJob(8, "forge", new List<string>()))
+        w.Forge.Cancel(8)
+        w.Forge.Cancel(99)
+        Testing.Assert.AreEqual(2, jobs.Count)
+        SparkApp.ForgeJob first = jobs[0]!SparkApp.ForgeJob
+        Testing.Assert.AreEqual(7, first.Id)
     }
 }

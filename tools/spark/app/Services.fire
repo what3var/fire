@@ -232,7 +232,7 @@ namespace SparkApp {
 
     // A command of forge for an extension (IForge.Run, Plan): its lines and its end, pumped by Services.Drain.
     class ForgeJob {
-        defined int id = 0
+        public defined int Id = 0
         public Spark.Services.Job Job
         public any OnLine
         public any Done
@@ -241,7 +241,7 @@ namespace SparkApp {
         public bool Finished = false
 
         construct(defined int id, string program, List<string> arguments) {
-            this.id = id
+            this.Id = id
             this.Job = new Spark.Services.Job(program, arguments)
         }
 

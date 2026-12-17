@@ -121,7 +121,8 @@ namespace SparkApp {
                 return
             }
             foreach (j in this.bench.Services.Jobs) {
-                if (j.id == id) { j.job.Cancel() }
+                ForgeJob f = j!SparkApp.ForgeJob
+                if (f.Id == id) { f.Job.Cancel() }
             }
         }
     }
