@@ -1,9 +1,10 @@
 #import "ui"
+#import "ui.code"
 #import "process"
-// The drop-down list of a combo box (and the list of suggestions of an auto-suggest box) is made with the box and given to the root while it is open (Root.ShowPopup:
+// The drop-down list of a combo box (and the find bar of a code editor, and the list of suggestions of an auto-suggest box) is made with the box and given to the root while it is open (Root.ShowPopup:
 // "it belongs to the root from now on") - and stayed with the root when the box went: a list, its rows and its scroll bar for each combo box of a dialog that was opened once
 // and closed. Closing a popup of that kind gives it back to the element that opened it now, and one whose element is gone goes with it.
-// Half of the boxes go with the list closed, half with the list open.
+// Half of the boxes and editors go with the list closed, half with the list open.
 // 100 rounds to warm up, then 1000: the resident memory may not grow by more than 512 KB.
 class Frames {
     public static int Rss() { return Process.MemoryOf(Process.CurrentId) }
@@ -21,11 +22,15 @@ for (var f = 1; f <= 1100; f++) {
     var suggest = new UI.AutoSuggestBox("", 0, 40, 150, 24)
     suggest.AddSuggestion("alpha")
     suggest.AddSuggestion("alpine")
+    var editor = new UI.Code.CodeEditor("var a = 1\n", 0, 80, 300, 100)
     host.Add(combo)
     host.Add(suggest)
+    host.Add(editor)
     ui.Update()
     combo.OpenDropDown()
     suggest.SetText("al")
+    ui.Update()
+    editor.OpenFind(false)   // (the find bar of the editor is a popup of the same kind)
     ui.Update()
     if (f % 2 == 0) { combo.CloseDropDown() }   // (the other rounds: the box goes while its list is open)
     ui.Update()
