@@ -298,6 +298,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
         g_zombies.depth = 0;
     }
     t2 = fire_plat_unixMicros();
+    if (g_failExit && !vm->failed) vm->failed = 1;   /* (the end of the main program reported what no `catch threads` handler took: the exit code is 1) */
     if (terminateRequested() && !vm->failed) { vm->terminated = 1; vm->exitCode = mainExitCode(); }
 
     /* ---- the end of the script: everything it had goes ---- */
@@ -317,6 +318,9 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
     }
     vm->sp = 0;
     vm->exitJump = NULL;
+    vmThreadsStop();                     /* (a fatal error left the end of the main program: its threads leave and are waited for, so that what they sent can be settled) */
+    pendingExcReportAll();               /* (the exceptions that nobody took - reported, destroyed with their destructors while the globals are still there; the exit code is 1) */
+    if (g_failExit && !vm->failed) vm->failed = 1;
     vmPkgEnd();                          /* (the libraries of packages forget the program, the lambdas they had are let go) */
     leave(&vm->global->temp);
     leave(&vm->global->own);             /* what the global scope owns (with their destructors - not after a failure) */
