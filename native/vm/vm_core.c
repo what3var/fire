@@ -983,10 +983,11 @@ static void vmCatchFn(void* ctx, uint32_t ci, Value e) {
  * script ends: its frames are unwound and everything it owns is destroyed as at the normal end, destructors included (SPEC 7.6; a native build does the same). */
 static void vmUnhandledFn(void* ctx, uint32_t ci, Value e) {
     Vm* vm = (Vm*)ctx;
-    bool atTheEnd = vm->failed != 0;   /* (a destructor that throws while everything is destroyed after an exception: reported, dropped, the rest goes on) */
+    bool first = vm->failed == 0;   /* (the first one reports to the host; a destructor that throws while everything is destroyed after an exception: reported, dropped, the rest goes on) */
+    bool atTheEnd = !first || vm->ending;   /* (also the first one in the teardown at the normal end: the end goes on, the exit code is 1 - SPEC 7.6) */
     (void)ci;
     if (FIRE_UNLIKELY(g_dbgArmed) && vmDbgUnhandled(e)) return;   /* (the debugger: stopped at the throw site; `resume` - the throw gives undefined) */
-    if (!atTheEnd) vmEmbedUnhandled(e);   /* (the exception as data for the host of libfirevm, vm_embed.c; the first one - later ones are those of destructors at the end) */
+    if (first) vmEmbedUnhandled(e);   /* (the exception as data for the host of libfirevm, vm_embed.c; the first one - later ones are those of destructors at the end) */
     reportUnhandled(e);
     if (e.kind == K_Class && leafAlive(e)) takeGlobal(asObj(e));   /* (reported: it goes with the global scope, which the end of the script destroys) */
     vm->failed = 1;

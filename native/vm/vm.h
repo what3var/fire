@@ -325,6 +325,7 @@ typedef struct Vm {
     HandlerInfo bottomInfo;
     int32_t bottomTypes[1];
     int failed;             /* 1: an unhandled exception, 2: a run-time error of the runtime (fatal) */
+    int ending;             /* the end of the script: its scopes and globals are destroyed now; an exception that a destructor throws there is the unhandled one (SPEC 7.6) */
     int quiet;              /* the script is being torn down after a failure: no destructors */
     int terminated;         /* terminate(code): the script ends with this code */
     int exitCode;
@@ -385,7 +386,7 @@ static void vmDbgFree(Vm* vm);
 static void vmDbgSnapshot(Vm* vm);
 
 /* the debug check for references that outlive their object (vm_dangle.c): OwnList.depth of a scope's own list (the global scope's: 0) */
-#define VM_SCOPE_LIST 0x5C09u
+#define VM_SCOPE_LIST FIRE_VM_SCOPE_LIST
 static void vmDgNote(struct Vm* vm, Value x, Value holder, const char* field);
 static void vmDgReset(void);
 static void vmDgSeenFree(struct Vm* vm);
