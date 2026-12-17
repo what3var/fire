@@ -73,6 +73,13 @@ namespace Spark.Services {
         /// What the workbench says of its own state in the report of the main loop (the number of elements in the tree of the window, the lines of the panels):
         /// the cost of a frame grows with them. undefined: nothing.
         public static string lambda State
+        // what the window did (Delta): the totals as they were at the last report, by name
+        static List<string> deltaNames = new List<string>()
+        static List<int> deltaLast = new List<int>()
+        static List<int> deltaNow = new List<int>()
+        // the geometry of the window as the last line of the trace said it, and when (Clock.Ticks, ms)
+        static string windowText = ""
+        static defined int windowAt = 0
         static bool watching = false
         // the enumerations of folders (Scanned): per caller the number, the entries and the time since the last report, and in all
         static List<string> dirNames = new List<string>()
@@ -261,6 +268,41 @@ namespace Spark.Services {
         }
 
         // the most frequent sources of repaints since the last report ("" none), the list is emptied
+        /// What the window did, as a total that grows (cycles that painted, frames handed over, events): the report says by how much it grew since the last one - "painted +0,
+        /// handed over +300" is a window that does not draw while it is handed frames, "painted +300, handed over +0" one that draws and shows nothing.
+        public static undefined Delta(string name, defined int total) {
+            if (!SparkTrace.On) { return }
+            var at = SparkTrace.deltaNames.IndexOf(name)
+            if (at < 0) {
+                SparkTrace.deltaNames.Add(name)
+                SparkTrace.deltaLast.Add(0)
+                SparkTrace.deltaNow.Add(total)
+                return
+            }
+            SparkTrace.deltaNow[at] = total
+        }
+
+        static string DeltasText() {
+            var text = ""
+            for (var i = 0; i < SparkTrace.deltaNames.Count; i = i + 1) {
+                text = text + " " + SparkTrace.deltaNames[i] + " +" + (SparkTrace.deltaNow[i] - SparkTrace.deltaLast[i]) + ";"
+                SparkTrace.deltaLast[i] = SparkTrace.deltaNow[i]
+            }
+            return text
+        }
+
+        /// The geometry of the window (size, state, limits, scale, the sizes of the root and its framebuffer) as one text: a line "window: ..." when it differs from the
+        /// one before (at most four lines a second - while the edge is dragged the last state is written once it rests). A size that does not fit (the root does not follow
+        /// its framebuffer, the window is smaller than what it shows) is part of the text, so it is said once per change.
+        public static undefined WindowState(string text) {
+            if (!SparkTrace.On || text == SparkTrace.windowText) { return }
+            var now = Clock.Ticks()
+            if (SparkTrace.windowAt != 0 && now - SparkTrace.windowAt < 250) { return }
+            SparkTrace.windowAt = now
+            SparkTrace.windowText = text
+            SparkTrace.Mark("window: " + text)
+        }
+
         static string SourcesText() {
             var text = ""
             for (var n = 0; n < 6; n = n + 1) {
@@ -345,6 +387,8 @@ namespace Spark.Services {
             var sources = SparkTrace.SourcesText()
             if (sources != "") { text = text + "; repaints asked for by source (" + SparkTrace.invalidations + " in all):" + sources }
             SparkTrace.invalidations = 0
+            var deltas = SparkTrace.DeltasText()
+            if (deltas != "") { text = text + "; window since the last report:" + deltas }
             var counted = ""
             for (var k = 0; k < SparkTrace.counterNames.Count; k = k + 1) { counted = counted + " " + SparkTrace.counterNames[k] + " x" + SparkTrace.counterTotal[k] + ";" }
             if (counted != "") { text = text + "; counted:" + counted }
@@ -441,6 +485,11 @@ namespace Spark.Services {
             SparkTrace.sourceNames.Clear()
             SparkTrace.sourceCount.Clear()
             SparkTrace.invalidations = 0
+            SparkTrace.deltaNames.Clear()
+            SparkTrace.deltaLast.Clear()
+            SparkTrace.deltaNow.Clear()
+            SparkTrace.windowText = ""
+            SparkTrace.windowAt = 0
             SparkTrace.State = undefined
             SparkTrace.dirNames.Clear()
             SparkTrace.dirCount.Clear()

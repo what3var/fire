@@ -327,6 +327,50 @@ class TraceTests {
         Spark.Services.SparkTrace.ReportMs = 5000
     }
 
+    [Test "trace: the report says by how much the totals of the window grew since the last one, and the geometry of the window is a line when it changed (at most four a second, the last state in the end)"]
+    undefined WindowDeltasAndGeometry() {
+        TraceTests.Reset()
+        Spark.Services.SparkTrace.SlowMs = 5000
+        Spark.Services.SparkTrace.ReportMs = 60
+        var file = TraceTests.Fresh()
+        Spark.Services.SparkTrace.Start(file, "")
+        Spark.Services.SparkTrace.Cycle()
+        Spark.Services.SparkTrace.CycleEnd()
+        Spark.Services.SparkTrace.Delta("cycles that painted", 0)
+        Spark.Services.SparkTrace.Delta("frames handed over", 0)
+        Spark.Services.SparkTrace.Delta("cycles that painted", 12)
+        Spark.Services.SparkTrace.Delta("frames handed over", 40)
+        // the geometry: the first one is a line, the same again is none, another one within 250 ms waits, and comes when it is asked for again later
+        Spark.Services.SparkTrace.WindowState("full mode, window 1280x800 (normal)")
+        Spark.Services.SparkTrace.WindowState("full mode, window 1280x800 (normal)")
+        Spark.Services.SparkTrace.WindowState("full mode, window 1920x1080 (maximized)")
+        Sleep(90)
+        Spark.Services.SparkTrace.Cycle()
+        var text = TraceTests.Text(file)
+        Testing.Assert.IsTrue(text.Contains("window since the last report: cycles that painted +12; frames handed over +40;"), text)
+        Testing.Assert.IsTrue(text.Contains("] window: full mode, window 1280x800 (normal)\n"), text)
+        Testing.Assert.IsFalse(text.Contains("1920x1080 (maximized)"), "too soon after the line before: " + text)
+        Sleep(300)
+        Spark.Services.SparkTrace.WindowState("full mode, window 1920x1080 (maximized)")
+        text = TraceTests.Text(file)
+        Testing.Assert.IsTrue(text.Contains("] window: full mode, window 1920x1080 (maximized)\n"), text)
+        Testing.Assert.AreEqual(1, text.Split("window: full mode, window 1280x800").length - 1)
+        // (the next period: the totals grew by the difference)
+        Spark.Services.SparkTrace.Delta("cycles that painted", 15)
+        Spark.Services.SparkTrace.Delta("frames handed over", 40)
+        Sleep(90)
+        Spark.Services.SparkTrace.Cycle()
+        text = TraceTests.Text(file)
+        var second = text.Substring(text.LastIndexOf("main loop: "))
+        Testing.Assert.IsTrue(second.Contains("window since the last report: cycles that painted +3; frames handed over +0;"), second)
+        Spark.Services.SparkTrace.Stop()
+        // (off: nothing is kept)
+        Spark.Services.SparkTrace.Delta("nobody", 5)
+        Spark.Services.SparkTrace.WindowState("nobody")
+        TraceTests.Reset()
+        Spark.Services.SparkTrace.ReportMs = 5000
+    }
+
     [Test "trace: ESP-IDF and ESP8266_RTOS_SDK are found by one level of folders, however big the folders of the SDK are"]
     undefined BigFoldersAreNotWalked() {
         TraceTests.Reset()
