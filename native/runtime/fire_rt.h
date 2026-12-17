@@ -3953,8 +3953,14 @@ extern uint32_t g_vmDangling;
 void fire_vmDangling(Obj* o, OwnList* owner);
 #endif
 FIRE_FN void excDiscard(Value e);
+#ifdef FIRE_DEBUG
+FIRE_RT_FN void fire_dbgForget(const void* object);
+#endif
 FIRE_FN void destroy(Obj* o) {
     if (o->h.flags & 1) return;
+#ifdef FIRE_DEBUG
+    if (FIRE_UNLIKELY(g_dbgArmed)) fire_dbgForget(o);   /* (an exception dies with its handler now, and its memory is used again: the debugger must not take a later one for the same throw) */
+#endif
 #ifdef FIRE_VM
     if (FIRE_UNLIKELY(g_vmDangling != 0)) fire_vmDangling(o, o->h.owner);
 #endif
