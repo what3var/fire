@@ -14,6 +14,54 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 17.12.2026 (2): die Ausnahme eines Threads oder Jobs gehoert dem Handler des Wartenden; ein Destruktor, der am normalen Ende wirft
+
+(Written in English like the docs; the older entries of this file are German.) Follow-up of the entries of 16.12. and 17.12.2026 (item 3 there: "the exception of
+a `fire` thread or job stays with the global scope of its thread until the program ends" - a leak of about 700 bytes per throw natively and in the VM, measured
+with 50,000 throws of a job, 20,000 of a thread; and the `handover` objects of a failed thread were never destroyed natively and only at the end of the program
+in the VM). Decisions of the owner on 17.12.2026, as given:
+
+- Owner, on the move to the waiting side: **"Können wir gerne zum wartenden verschieben, wie du planst."** The exception goes to the scope of its `catch threads`
+  handler, like `await on` / `await actor.M()` (`reply->travel`, `replyCrossTree`) already do. On the objects of a failed thread: **"Die Destruktoren von handover
+  objekten in fehlgeschlagenen threads sollten auch laufen. genau."** On what the exception contains: **"Im fall der nicht gefangenen exception wird der thread ja
+  sowieso zerstört. dann können wir enthaltene objekte auch mit zum handler-scope verschieben"** - the objects it owns and its strings (as copies) go with it. On the
+  rest that nobody took when the program ends: **"Ja setze das bitte auch um"** (destroy it, without a message). On the order of the handlers (the first that
+  matches, as before): **"Klingt so erstmal logisch"**. The handler is a catch block: `take e` works, `keep = e` without `take` is a `DestroyedException`, the Debug mode
+  of the VM warns as in vm-life 0150.
+- **Mechanism.** `threadUnhandled`/`jobUnhandled` no longer link the exception into the global scope (`takeGlobal`) and no longer put the global scope of the thread
+  into a graveyard (`graveyardAdd`, `g_graveyard`, `g_threadFailed` are gone: the global scope of a failed thread is destroyed in the usual way, destructors run, in
+  the VM and natively). The exception (already unlinked from its owner by `excTravel`) gets its strings copied for the main program (`replyCrossTree`) and waits in a
+  list of the thread (`g_exitExc`; of the job: `g_jobExc`) **until the thread has ended completely** (`threadEntry` after its body: scopes, global scope, `handover`
+  objects) or the job's scopes are gone (`runJob`), and only then goes into the queue `g_pendingExc` (a ring with a head index now, no `memmove`).
+  **Why only then:** the handler runs on the main program at its next safe point; if the exception were visible earlier, a reference of the exception to an object of the
+  thread (`this.seen = mine`) would be read while the thread destroys it (a data race), and the order of the output (thread objects, then handler) would depend on timing.
+  Now the thread is over first: such a reference is dead in the handler (`DestroyedException`), always. `deliverThreadExceptions` calls the handler like a catch block
+  (`excCatch` into a scope of its own, `leave` after the call, in the VM the scope is marked like the VM's scopes: Debug warnings); the exception dies with the handler:
+  destructor, then what it owns. `kept = take e` takes it out.
+- **No `catch threads` handler matches:** reported, then the program ends like at an exception that nothing caught in the main program (`fire_failEnd`, VM:
+  `fire_vmMainFail` with `startLeave`): open scopes, globals with destructors, the exception last, exit code 1. Before: report and `exitNow(1)`, no destructors.
+- **Rest at the end of the program** (the program is aborted while exceptions wait): `mainFinish` waits for threads and their exceptions (as before) and then
+  `pendingExcDiscardAll` destroys what is left **with the destructors of the exceptions** (consistent with the uncaught exception, whose destructors run), without a
+  message; the VM, if the end is a fatal error, drops them quietly (`pendingExcClear`, no destructors: the runtime is gone). This case is hard to reach: the end of
+  the program delivers every exception to a handler first, so the rest is a safety net (no test can make it happen without a race).
+- **VM threads:** the system threads of a program without tasks (the VM, `fire dedicated`) are joined as soon as they have ended (the next `fire` does it,
+  `ThreadSlot`); before, the VM kept every thread until the end of the program and ran out of threads after about 60,000 (`could not start a thread`).
+- Measured (bytes per throw, resident memory over 50,000 jobs / 20,000 threads, with a message string and a detail object): job native 670 -> 1, job VM 705 -> 0,
+  thread native 853 -> 3. VM threads cannot be measured this way (the allocator of the system threads keeps its memory); the tests count the objects that are alive.
+- **Destructor that throws at the normal end of the program.** Owner: **"Da sollte eigentlich auch noch alles an catch handlern und co laufen, was mit der
+  exception zusammenhängt."** Implemented as the most reasonable reading: at the normal end there is no handler left that could take the exception of a
+  destructor - the `try` blocks of the program's functions are gone, `catch threads` is for threads, `catch terminate` for `terminate`, the global scope has none -
+  so the exception is treated like one that nothing caught: reported (message and trace), the rest is destroyed with the unwinding switched on (the other
+  destructors still run, a second exception from a destructor is reported and dropped, no loop), exit code 1 (also after a `terminate`). VM: `vm->ending`, `vm->bottom`
+  is armed for the final teardown; native: `throwValueR` calls `fire_failEnd` also while `g_halting`. A destructor that runs inside a function whose `try`
+  takes the exception, or that catches its own, behaves as before (that is "the normal mechanisms"). **Unclear, for the owner to decide:** what "`catch` handlers and
+  the like" should mean at the end - a global handler for exceptions of destructors at the end of the program (a `catch threads`-like declaration, `catch end(e) { }`)
+  does not exist; if it is wanted, it is a language addition. Until then the reading above stands.
+Tests: native 5529 (destructor that throws at the end: reported, others run, exit code 1), 5530 (memory: 50,000 jobs and `fire on`, counted threads), 5531 (owner,
+destructor order, `take`, a reference without `take`, thread objects, `finally`, `handover`), 5532 (no handler: report and teardown), 5533 (threads still running at the
+end), vm-life 0151 (Debug warning). Docs: SPEC 2.1/7.6, `14-exceptions.md`, `13-ownership.md`, `15-threads-and-actors.md`, THREADING_DESIGN.md 6.2, BYTECODE.md,
+NATIVE_BACKEND.md, VM_C.md.
+
 ### Nachtrag 17.12.2026: finally mit eigenem throw/return, resume aus einer Funktion tiefer, nicht gefangene Ausnahme im Hauptprogramm
 
 (Written in English like the docs; the older entries of this file are German.) Follow-up of the entry of 16.12.2026; its open points (1) and (2) are decided

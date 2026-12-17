@@ -409,8 +409,9 @@ Funktionen mit `try`) wird von oben durchsucht:
   to the list of the `finally` block (the list goes into `needsList`), and `finallyHold(..., false)` at the normal end unlinks it again. If the block is left by its
   own `throw`/`return`, the list is destroyed oldest first, so the displaced object dies before the objects the block declared; with a `throw` that is during the
   unwinding of the new exception (the new `catch` body has run on top before, `deferCatchRelease`), before the handler scope of the new exception.
-* **Uncaught exception in the main program (Dec 2026).** `throwValueR` finds no handler: it reports and, unless the program is already at its end with no earlier
-  failure (`g_halting && !g_failExit`: a destructor that throws at the normal end still stops at once), calls `fire_failEnd`: `g_failExit = 1` (the exit code 1,
+* **Uncaught exception in the main program (Dec 2026).** `throwValueR` finds no handler: it reports and calls `fire_failEnd` (also at the end of the program with no earlier
+  failure, `g_halting && !g_failExit`: a destructor that throws at the normal end no longer stops the program at once - since 17.12.2026 (2) it ends like an uncaught exception,
+  the other destructors run, exit code 1): `g_failExit = 1` (the exit code 1,
   `mainExitCode()`), the exception goes to the global scope (`takeGlobal`), with threads `terminateRequest(Int(1))`, then `unwindTo(UW_LEAVE, ...)` unwinds the
   frames up to `main` with their destructors and `finally` blocks, like `leave`. The end of `main` (`HaltCode`) sets `g_halting = 1`, with threads unwinds again
   when `g_failExit` is set, and destroys the global scope: an exception from a destructor there is reported (`g_halting && g_failExit` goes to `fire_failEnd` again: the new exception is
@@ -1065,15 +1066,16 @@ Elementtyp spezialisieren; `TF.fn`/`TF.line` je Label nur einmal schreiben (13 -
   `leave`/`terminate` sind **keine Ausnahme, aber laufen wie eine**: `g_unwind` mit `UW_LEAVE`; kein `catch` passt, ein `finally` läuft (Abschluss 4), Landeplätze und
   `EndFinally` kennen es. Ein Thread endet damit ohne Rest; `terminate(v)` setzt (erster Aufruf gewinnt) ein globales Signal, jeder Thread bemerkt es am nächsten sicheren Punkt oder
   Warten. Das Hauptprogramm führt danach `catch terminate(v)` aus, wartet auf alle Threads (und bedient dabei deren Sektionen und Ausnahmen, `mainFinish`) und zerstört erst dann
-  seine Globals; `terminate(n)` mit einer Zahl ist der Exitcode. Eine unbehandelte Ausnahme in einem Thread wickelt ihn ab (der globale Scope bleibt, die Ausnahme gehört ihm:
-  `graveyard`) und geht an das Hauptprogramm: `catch threads(...)`, sonst Meldung und Exitcode 1.
+  seine Globals; `terminate(n)` mit einer Zahl ist der Exitcode. Eine unbehandelte Ausnahme in einem Thread wickelt ihn ab (seine Scopes und sein globaler Scope werden wie immer abgebaut, die Destruktoren laufen - auch die der `handover`-Objekte) und geht danach,
+  ohne Besitzer (`g_exitExc`, `threadEntry`; Strings und was ihr gehört wie bei `await on`: `replyCrossTree`), an das Hauptprogramm: der passende `catch threads(...)`-Handler besitzt sie in seinem Scope (`excCatch`,
+  `deliverThreadExceptions`) und sie stirbt mit ihm; sonst Meldung, Abbau wie bei einer nicht gefangenen Ausnahme (`fire_failEnd`) und Exitcode 1.
   **Actors**: ein Actor-Objekt hat Flag 8 und eine Mailbox (Seitentabelle); jeder Dispatcher heißt dann `direct_...`, `call_...` stellt für einen Actor eine Nachricht
   (Thunk `msg_...`, Argumente referenzgezählt) in die Mailbox, `process`/`try process` führt eine aus (blockierend: Warten ohne GIL).
   **Globals** (THREADING_DESIGN 7): ab dem ersten `fire` gehört alles, was der globale Scope des Hauptprogramms besitzt, zum geteilten Bereich (Flag 64, `link` hält ihn aktuell).
   Ein Thread liest direkt; eine Zuweisung an ein Global, ein Feld/Array-Element/statisches Feld des Bereichs und der Aufruf einer Methode eines Objekts des Bereichs laufen in einer
   **Sektion** (`SectionScope`): Anmeldung in der Warteschlange, Warten (ohne GIL), bis das Hauptprogramm sie an einem sicheren Punkt (wie `#globaljobs` sagt; bei `sync`/`#nosync` erst bei `sync globals`) erteilt;
   es wartet dann, bis sie endet. `sync global { }` ist `sectionEnterOp`/`sectionExitOp`, `fire global { }` ein Auftrag (`postJob`, Objekt-Argumente als Kopie), den das
-  Hauptprogramm auf seinem Strang mit den echten Globals ausführt (eine Ausnahme darin geht an `catch threads`).
+  Hauptprogramm auf seinem Strang mit den echten Globals ausführt (eine Ausnahme darin geht, wenn der Auftrag zu Ende ist, an `catch threads`: `jobUnhandled`, `runJob`).
   Ohne die GIL (seit 22.11.2026, `drainQueue`): das Hauptprogramm lässt für die Sektionen, die es bedient, die Globals einmal los (nicht je Sektion,
   `g_mainOut`); solange nimmt ein Thread, der die nächste Sektion verlangt, sie selbst (`g_sectServing`, `fire_sectionGrantedAway`) und liest die
   Globals, ohne auf den nächsten sicheren Punkt des Hauptprogramms zu warten. Nicht `fire_awayBegin`: "weg" liefe der Aufruf einer Methode eines Objekts der Globals

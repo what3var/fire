@@ -296,6 +296,18 @@ catch threads()
   aktiven `catch threads(...)`-Handler, falls vorhanden. Die Zustellung
   erfolgt kooperativ, am nächsten sicheren Punkt im Main-Thread (analog zu
   `terminate`, Abschnitt 6.3).
+- **Eigentum (Stand 17.12.2026):** die Exception gehört unterwegs niemandem
+  (wie ein Rückgabewert). Der Thread (oder der Auftrag von `fire global`/
+  `fire on`) wird erst vollständig abgebaut - seine Scopes, sein globaler
+  Scope, die Destruktoren auch der `handover`-Objekte -, dann geht sie an den
+  Main-Thread; was ihr gehört reist mit, ihre Strings als Kopien für den
+  Main-Thread (wie bei `await on`). Der Handler besitzt sie wie ein
+  `catch`-Block in seinem eigenen Scope: sie stirbt mit ihm, mit Destruktor;
+  `kept = take e` nimmt sie heraus, `kept = e` zeigt danach auf ein totes
+  Objekt (`DestroyedException`). Referenzen der Exception auf Objekte des
+  Threads, die nicht ihr gehören, sind im Handler tot (die Objekte gingen mit
+  dem Thread). Früher blieb sie im globalen Scope ihres Threads (ein
+  "Friedhof") bis zum Programmende.
 - Der Handler läuft auf dem Main-Thread (nicht auf einem separaten
   Koordinations-Thread) - dadurch entsteht kein Konflikt mit der
   `resume()`-Regel aus Abschnitt 5: das Exception-Objekt ist an dieser
@@ -304,7 +316,8 @@ catch threads()
   sonst nach einem Grenzübertritt - kein Sonderfall nötig.
 - **Kein passender `catch threads(...)` registriert**: das ganze Programm
   bricht ab, wie bei einer unbehandelten Exception im Main-Thread heute
-  schon.
+  schon: Meldung, Abbau der offenen Scopes und der Globals mit ihren
+  Destruktoren, die Exception stirbt zuletzt, Exitcode 1.
 
 ### 6.3 `terminate` - globaler Not-Aus
 
