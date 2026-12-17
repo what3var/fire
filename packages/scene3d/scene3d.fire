@@ -444,8 +444,7 @@ class Object {
     public Texture Texture {
         get { return this.texture }
         set {
-            if (value != undefined) { try value.TakeTo(this) }
-            this.texture = value
+            this.texture = try take value   // (a texture or material made in the assignment, or given with `take`, belongs to the object; one the program keeps stays its)
             var t = 0
             if (value != undefined) { t = value.Handle }
             __S3DObjTexture(this.H, t)
@@ -458,8 +457,7 @@ class Object {
     public Texture EmissiveTexture {
         get { return this.emissiveTexture }
         set {
-            if (value != undefined) { try value.TakeTo(this) }
-            this.emissiveTexture = value
+            this.emissiveTexture = try take value   // (a texture or material made in the assignment, or given with `take`, belongs to the object; one the program keeps stays its)
             var t = 0
             if (value != undefined) { t = value.Handle }
             __S3DObjEmissiveTexture(this.H, t)
@@ -475,8 +473,7 @@ class Object {
     public Material Material {
         get { return this.material }
         set {
-            if (value != undefined) { try value.TakeTo(this) }
-            this.material = value
+            this.material = try take value   // (a texture or material made in the assignment, or given with `take`, belongs to the object; one the program keeps stays its)
             var m = 0
             if (value != undefined) { m = value.H }
             __S3DObjMaterial(this.H, m)

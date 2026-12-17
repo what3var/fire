@@ -202,8 +202,7 @@ namespace SparkData {
             this.Bottom.Add(this.ProblemList)
             this.Preview = new UI.Code.CodeEditor("", 0, 0, -1, -1)
             this.Preview.ReadOnly = true
-            var lexer = new UI.Code.FireLexer()
-            this.Preview.Lexer = take lexer
+            this.Preview.Lexer = new UI.Code.FireLexer()
             this.Bottom.Add(this.Preview)
             this.view.Add(this.Bottom)
             // the text and the diagram
