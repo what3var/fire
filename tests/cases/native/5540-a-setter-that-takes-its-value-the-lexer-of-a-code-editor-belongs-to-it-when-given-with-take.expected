@@ -1,0 +1,9 @@
+not watched, new: True, owned by the slot: True
+watched, take: True, owned by the slot: True
+watched, a variable of the caller: True, owned by the slot: False, mine owned by the slot: False
+editor, take: True, owned by the editor: True
+editor, a variable of the program - the editor owns it: False
+the editor made its own: True, the program's variable stays: True, the one given with take is gone: True
+a language switch destroys the lexer given with take: True
+undefined gives a lexer that colours nothing: True
+drawn

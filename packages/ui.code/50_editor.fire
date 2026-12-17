@@ -207,15 +207,18 @@ namespace UI.Code {
             this.Invalidate()
         }
 
-        // The lexer of the colours. The lexer that was there goes when the editor owns it (a language that changes would leave one lexer behind each time); a lexer
-        // that belongs to somebody else stays.
+        // The lexer of the colours. A lexer given with `take` (`editor.Lexer = take mine`) or made in the statement of a call that is not watched belongs to the editor from then on: it
+        // goes when another lexer comes (`Lexer` or `Language`) and with the editor. A lexer that the program keeps - a variable, a field, an object of somebody else -
+        // stays the program's and is never destroyed here. The setter takes with `try take value`: a lexer made in the assignment (`editor.Lexer = new UI.Code.FireLexer()`)
+        // is taken only while nobody watches `Lexer` - an editor in a running window is watched (the bindings of the UI), and there the temporary dies at the end of the
+        // statement - so give it in a variable with `take`.
         [NoMarkup]
         public UI.Code.ILexer Lexer {
             get { return this.lexer }
             set {
                 var old = this.lexer
-                this.lexer = value
-                if (value == undefined) { this.lexer = new UI.Code.PlainLexer() }
+                this.lexer = try take value
+                if (this.lexer == undefined) { this.lexer = new UI.Code.PlainLexer() }
                 this.LexerChanged(old)
             }
         }
@@ -227,8 +230,8 @@ namespace UI.Code {
             this.Invalidate()
         }
 
-        // The language of the colours by its name (for markup: Language="fire"): "fire" the lexer of fire, anything else ("", "plain") none. A lexer
-        // of another language is set with `Lexer`.
+        // The language of the colours by its name (for markup: Language="fire"): "fire" the lexer of fire, anything else ("", "plain") none. The editor makes the lexer
+        // and owns it (the one before goes, when it was the editor's); a lexer of another language is set from code with `Lexer`.
         string language = ""
         public string Language {
             get { return this.language }
@@ -237,8 +240,13 @@ namespace UI.Code {
                 if (name == undefined) { name = "" }
                 this.language = name
                 var old = this.lexer
-                if (name.ToLower() == "fire") { this.lexer = new UI.Code.FireLexer() } else { this.lexer = new UI.Code.PlainLexer() }
-                UI.M.Own(this, this.lexer)
+                if (name.ToLower() == "fire") {
+                    var made = new UI.Code.FireLexer()
+                    this.lexer = take made
+                } else {
+                    var plain = new UI.Code.PlainLexer()
+                    this.lexer = take plain
+                }
                 this.LexerChanged(old)
             }
         }
@@ -1486,7 +1494,8 @@ namespace UI.Code {
             this.st.CurrentMatch = -1
             this.Invalidate()
         }
-        // The find bar: Ctrl+F opens it (Ctrl+H with the replacement). Setting one (a bar the program placed) makes Ctrl+F open that one.
+        // The find bar: Ctrl+F opens it (Ctrl+H with the replacement). Setting one (a bar the program placed) makes Ctrl+F open that one; the
+        // bar stays with whoever placed it (the editor only refers to it - its own bar, made by Ctrl+F, belongs to the editor).
         public UI.Code.FindBar FindBar {
             get { return this.Finder }
             set {

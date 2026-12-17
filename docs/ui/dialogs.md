@@ -39,6 +39,10 @@ d.Filter = "Pictures|*.png;*.bmp|All files|*.*"
 if (d.ShowDialog() == Dialogs.DialogResult.OK) { foreach (path in d.FileNames) { print(path) } }
 ```
 
+`FileNames` is a property of the dialog: the list belongs to the dialog and goes with it. Read it while the dialog is there, or keep a list of your own with
+`copy` - `var names = copy d.FileNames` - when the names are needed after the dialog is gone. A method that **returns** a list gives its caller the ownership:
+`Dialogs.OpenFileDialog.ShowMultiple(...)` returns a copy that belongs to the caller.
+
 A dialog is **modal**: `ShowDialog()` (and `Show`) open a window of their own on `WindowManager.Default` with `Window.Show(true)` ([windows](windows.md#run-show-and-tick)) and return when
 the user is done; meanwhile the other windows of that manager take no input but go on being shown. It works from a click handler of an interface (`Run()` or `Show()`)
 as well as from a program without any window (the manager then gets its thread). Closing the window with its frame or Escape cancels.
@@ -73,7 +77,7 @@ below the name, the file type as a drop-down button, the accent button (Open, Sa
   shows the selection like Windows 11: `"a.fire" "b.fire"`, or - when that gets long - the number (`12 files`); typed names in quotes work as well, each is
   checked like a single name (`CheckFileExists`). Enter, a double click or Open takes all of them. The result is **`FileNames`** (`List<string>`, full paths in
   the order of the list); `FileName` is the first of them, so a program that only reads `FileName` still works. Without `MultiSelect` nothing changes, and
-  `FileNames` has the one file. Quick way: `Dialogs.OpenFileDialog.ShowMultiple(filter, title, initialDirectory)` gives the list or `undefined`.
+  `FileNames` has the one file. Quick way: `Dialogs.OpenFileDialog.ShowMultiple(filter, title, initialDirectory)` gives the list (a copy that belongs to the caller) or `undefined`.
 - `SaveFileDialog` and `FolderBrowserDialog` have **no** multiple selection - a program writes one file and chooses one folder; there is no option to set (the
   folder dialog stays as it was).
 - `SaveFileDialog`: `OverwritePrompt` (default true) asks before an existing file is taken; `CheckPathExists`; a name without an extension gets `DefaultExt`

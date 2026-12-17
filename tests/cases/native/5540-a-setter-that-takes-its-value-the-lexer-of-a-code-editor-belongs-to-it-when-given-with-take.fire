@@ -1,0 +1,54 @@
+#import "ui"
+#import "ui.code"
+// Assigning to a property (a setter) hands the value to the setter call. A setter that keeps it writes `this.field = try take value` (or `= take value`): the object is
+// the owner's from then on when the caller gave it with `take` - and when the caller wrote a new object in the assignment, as long as nobody watches the property: a
+// property that has a probe (the elements of a running window have) does not take a new object made in the statement, it dies at the end of the statement. The lexer of a code
+// editor is such a property: a lexer given with `take` belongs to the editor and goes with the next one; one that the program keeps stays the program's.
+interface IMark { }
+class Mark : IMark {
+    public string Name
+    construct(string name) { this.Name = name }
+}
+class Slot {
+    IMark kept
+    public IMark Held {
+        get { return this.kept }
+        set { this.kept = try take value }
+    }
+}
+// not watched: a new object in the assignment is taken
+var plain = new Slot()
+plain.Held = new Mark("fresh")
+print("not watched, new: " + (plain.Held is alive) + ", owned by the slot: " + (plain.Held is from plain))
+// watched (a probe, like the elements of a window): `take` works, a new object in the assignment does not
+var watched = new Slot()
+probe watched.Held changed { var seen = 1 }
+var given = new Mark("given")
+watched.Held = take given
+print("watched, take: " + (watched.Held is alive) + ", owned by the slot: " + (watched.Held is from watched))
+var mine = new Mark("mine")
+watched.Held = mine
+print("watched, a variable of the caller: " + (watched.Held is alive) + ", owned by the slot: " + (watched.Held is from watched) + ", mine owned by the slot: " + (mine is from watched))
+// the code editor in a window that is running
+var fb = new Framebuffer(400, 300)
+var ui = new UI.Root(fb, systemScale: false)
+var editor = new UI.Code.CodeEditor("var a = 1\n", 0, 0, 400, 300)
+ui.Add(editor)
+ui.Draw()
+var first = new UI.Code.FireLexer()
+editor.Lexer = take first
+print("editor, take: " + (editor.Lexer is alive) + ", owned by the editor: " + (editor.Lexer is from editor))
+var keeps = new UI.Code.FireLexer()
+editor.Lexer = keeps
+print("editor, a variable of the program - the editor owns it: " + (keeps is from editor))
+editor.Language = "fire"
+print("the editor made its own: " + (editor.Lexer is from editor) + ", the program's variable stays: " + (keeps is alive) + ", the one given with take is gone: " + !(first is alive))
+var second = new UI.Code.PlainLexer()
+editor.Lexer = take second
+editor.Language = "plain"
+print("a language switch destroys the lexer given with take: " + !(second is alive))
+editor.Lexer = undefined
+print("undefined gives a lexer that colours nothing: " + (editor.Lexer is alive))
+ui.Draw()
+print("drawn")
+//# name: A setter that takes its value - the lexer of a code editor belongs to it when given with take (VM and native)

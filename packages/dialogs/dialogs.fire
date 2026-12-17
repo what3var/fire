@@ -628,6 +628,8 @@ namespace Dialogs {
         // The chosen file (full path) - also a name or path to start with. With OpenFileDialog.MultiSelect: the first of FileNames.
         public string FileName = ""
         // All files chosen (full paths): the one of FileName, or - with OpenFileDialog.MultiSelect - the whole selection in the order of the list. Empty until OK.
+        // The list belongs to the dialog and goes with it: whoever needs the names longer keeps a list of his own, `var names = copy dialog.FileNames`
+        // (`OpenFileDialog.ShowMultiple` does that and gives the copy to its caller).
         public List<string> FileNames
         // The folder to start in ("" = the folder of FileName, else the current directory).
         public string InitialDirectory = ""
@@ -683,7 +685,7 @@ namespace Dialogs {
         // Shows the dialog; Dialogs.DialogResult.OK when a file was chosen (then in FileName), else Cancel.
         public Dialogs.DialogResult ShowDialog() {
             this.ParseFilter()
-            this.FileNames = new List<string>()
+            this.FileNames.Clear()
             this.Dialog = new Dialogs.DialogWindow(this.Title == "" ? this.DefaultTitle : this.Title, 920, 580)
             if (this.Backdrop != this.Dialog.Backdrop) { this.Dialog.Backdrop = this.Backdrop }
             this.Build()
@@ -1330,7 +1332,7 @@ namespace Dialogs {
         undefined Choose(string path) {
             if (!this.Confirm(path)) { return }
             this.FileName = path
-            this.FileNames = new List<string>()
+            this.FileNames.Clear()
             this.FileNames.Add(path)
             this.Dialog.Close(Dialogs.DialogResult.OK)
         }
@@ -1345,7 +1347,8 @@ namespace Dialogs {
             this.ChooseMany(take paths)
         }
 
-        // Ends the dialog with these files if Confirm allows each of them (the first that it does not allow stays in the status line).
+        // Ends the dialog with these files if Confirm allows each of them (the first that it does not allow stays in the status line). The dialog keeps the list as
+        // `FileNames` (and destroys the one before): give it with `take` (`dialog.ChooseMany(take paths)`) - a list that is not given goes with the call.
         public undefined ChooseMany(List<string> paths) {
             if (paths.Count == 0) { return }
             foreach (p in paths) {
@@ -1353,7 +1356,7 @@ namespace Dialogs {
                 if (!this.Confirm(path)) { return }
             }
             this.FileName = paths[0]
-            this.FileNames = try take paths
+            replace this.FileNames = take paths
             this.Dialog.Close(Dialogs.DialogResult.OK)
         }
 
@@ -1429,14 +1432,15 @@ namespace Dialogs {
             return undefined
         }
 
-        // The quick way for several files: the files chosen (full paths, in the order of the list), or undefined when cancelled.
+        // The quick way for several files: the files chosen (full paths, in the order of the list), or undefined when cancelled. The list belongs to the caller: the
+        // dialog goes at the end of the call with its own `FileNames`, so what is given back is a copy of it.
         public static List<string> ShowMultiple(string filter = "", string title = "", string initialDirectory = "") {
             var d = new Dialogs.OpenFileDialog()
             d.MultiSelect = true
             d.Filter = filter
             d.Title = title
             d.InitialDirectory = initialDirectory
-            if (d.ShowDialog() == Dialogs.DialogResult.OK) { return d.FileNames }
+            if (d.ShowDialog() == Dialogs.DialogResult.OK) { return copy d.FileNames }
             return undefined
         }
     }

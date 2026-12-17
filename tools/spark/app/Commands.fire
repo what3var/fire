@@ -61,7 +61,7 @@ namespace SparkApp {
                 var d = new Dialogs.OpenFileDialog()
                 d.MultiSelect = true
                 d.Filter = allFileFilters
-                if (d.ShowDialog() == Dialogs.DialogResult.OK) { paths = d.FileNames }
+                if (d.ShowDialog() == Dialogs.DialogResult.OK) { paths = copy d.FileNames }   // (the list of the dialog goes with the dialog: a copy of the caller's own)
             }
             var opened = 0
             foreach (p in paths) {
