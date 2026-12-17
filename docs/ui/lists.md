@@ -66,7 +66,9 @@ window.Run()
 | a sorted / filtered view | `View="ByName"` with a `<CollectionView Key="ByName" .../>` in the resources | `list.SetView(view, false)` |
 
 - An **item** is any value: a text, a number or an object. An object given to `Add` belongs to the list from then on; `SetItems(list, own = true)`
-  hands over a whole list.
+  hands over a whole list. `Remove`, `Clear` and `SetItems` (and a new `ItemsSource`) destroy only what the control **owns**: the objects that `Add` gave to it, never
+  an object that already belonged to somebody else - one put into the list with `list.Items.Add(x)`, or a model list shown with `ItemsSource`, stays alive and
+  is only taken out (see [ownership](README.md#ownership)). The same holds for `ComboBox`, `Stepper` and `MenuItem.Clear()`.
 - **`ItemsSource`** shows a list that belongs to someone else: changes in it (items added or removed) appear by themselves, and assigning another
   list shows that one. After a change *inside* the items (a name changed) call `list.Refresh()`.
 - **`DisplayMember`** names the property shown for an object; without it the item itself is shown as text.
@@ -112,7 +114,7 @@ Nodes with children that open and close:
 | `selected`, `SelectNode(node)` | the selected node (with `Multiple`: the *current* node, see below) |
 | `OnSelect` / `TakeChanged()`, `OnActivate` / `TakeActivated()` | as with the lists; a double click also opens or closes the node |
 | `Indent` | pixels per level (16) |
-| `Clear()` | removes all nodes |
+| `Clear()` | removes all nodes; the nodes of the tree and the children of its nodes are destroyed when the tree (or the node) owns them (`Add`/`AddNode` gave them), a node that belongs to somebody else is taken out and stays; `node.Clear()` does the same for the children of one node |
 | `OnContextMenu(node, holder)` (code) | a right click on a row selects its node (see below for several selected), then the program adds the rows of the menu to `holder` (`holder.Add(new UI.MenuItem(...))`; `node` undefined next to the rows; no rows: no menu) |
 | `NodeAt(root, x, y)` | the node of the row at a point - for the context menu and drag & drop |
 

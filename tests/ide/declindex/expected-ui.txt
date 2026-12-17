@@ -78,6 +78,9 @@ class UI.M  [00_core.fire]
   method public static Abs(defined int a) : defined int
   method public static Clamp(defined int v, defined int low, defined int high) : defined int
   method public static Own(any owner, any value) : undefined
+  method public static Owns(any owner, any list, any item) : bool
+  method public static Leaving(any owner, List old, List keep) : List
+  method public static Destroy(any owner, List doomed) : undefined
   method public static Sin(defined int degrees) : defined int
   method public static Cos(defined int degrees) : defined int
   method public static IsPlain(any value) : bool
@@ -1288,6 +1291,7 @@ class UI.GridColumn  [40_items.fire]
 class UI.ItemsControl : UI.Element  [40_items.fire]
   @NoMarkup
   field public Items : List
+  field private homeItems : List
   @NoMarkup
   field public View : UI.CollectionView
   field public DisplayMember : string
@@ -1325,8 +1329,9 @@ class UI.ItemsControl : UI.Element  [40_items.fire]
   prop public Count : int
   method public override Focusable() : bool
   method public Add(any item) : any
-  method private Remove(any item) : undefined
-  method private Clear() : undefined
+  method public Remove(any item) : undefined
+  method private ResetSelection_() : undefined
+  method public Clear() : undefined
   prop public ItemsSource : List
   method public SetItems(List list, bool own = true) : undefined
   @Markup "View"
@@ -1414,6 +1419,8 @@ class UI.TreeNode  [50_tree.fire]
   ctor public TreeNode(string text = "", any value = undefined)
   @Content
   method public Add(UI.TreeNode node) : UI.TreeNode
+  method public Clear() : undefined
+  method private LetGo_() : undefined
   method public HasChildren() : bool
   method public Depth() : defined int
   method private Expand() : undefined
@@ -1464,6 +1471,7 @@ class UI.TreeView : UI.Element  [50_tree.fire]
   method public AddNode(UI.TreeNode node) : UI.TreeNode
   method public Clear() : undefined
   method private Signature() : defined int
+  method private DropDead_() : undefined
   method public override Poll(UI.Root root) : undefined
   method public RowHeight(UI.Root root) : defined int
   method private Collect_(List<UI.TreeNode> list, UI.TreeNode node) : undefined
@@ -1602,6 +1610,7 @@ class UI.ComboList : UI.ListBox  [55_inputs.fire]
 @Markup
 class UI.ComboBox : UI.Element  [55_inputs.fire]
   field private items : List
+  field private homeItems : List
   field public DisplayMember : string
   field public SelectedIndex : defined int
   field private seenSelected : defined int
@@ -1715,6 +1724,7 @@ class UI.Slider : UI.Element  [57_range.fire]
 @Markup
 class UI.Stepper : UI.Element  [57_range.fire]
   field private items : List
+  field private homeItems : List
   field public DisplayMember : string
   field public SelectedIndex : defined int
   field public Wrap : bool
@@ -1727,8 +1737,8 @@ class UI.Stepper : UI.Element  [57_range.fire]
   method public override Focusable() : bool
   prop private Count : int
   method public Add(any item) : any
-  method private Clear() : undefined
-  method private SetItems(List list, bool own = true) : undefined
+  method public Clear() : undefined
+  method public SetItems(List list, bool own = true) : undefined
   prop public ItemsSource : List
   method private ItemText(any item) : string
   prop private SelectedItem : any
@@ -1786,6 +1796,7 @@ class UI.MenuItem  [60_menus.fire]
   ctor public MenuItem(string header = "", any onClick = undefined)
   method public static Separator() : UI.MenuItem
   method public Add(any item) : any
+  method public Clear() : undefined
   method public HasSubmenu() : bool
   method public Opening() : undefined
   method public static CheckRadio(List<UI.MenuItem> rows, UI.MenuItem chosen) : undefined

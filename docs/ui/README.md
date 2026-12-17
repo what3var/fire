@@ -189,7 +189,59 @@ Every one of these was a field or an outer variable that got a new object with `
 | `TreeView.Flatten` | a new list of rows per frame | the list is filled again |
 | `ItemsControl` row cache (`DropRows`) and `CollectionView.Refresh` | new lists at every change of the row count or of the source - one per appended line in a log | `Clear()` and refill |
 | `Element.ClearStyle`, `Panel.Clear`, `TreeView.Clear`, `ComboBox.Clear`, `Stepper.Clear`, `ToolStripTreeComboBox.ClearTree` | `Clear` replaced the list by an empty one and left the old one with what it owned (`TreeView.Clear` now also destroys the nodes it owns) | the list is cleared in place |
+| `ItemsControl.Clear`/`Remove`/`SetItems`, `ComboBox`, `Stepper`, `TreeView.Clear`, `TreeNode.Clear`, `MenuItem.Clear`, `TabItem.SetContent`, `TabControl.Remove`, `Panel.Clear`, the setters of the docking panes, `PropertyGrid.Clear` | `Items.Clear()`, `Menu.Items.Clear()`, `Children.Clear()` or a new list took the rows, items and nodes out and left them behind - they belonged to the control and nobody else destroyed them (spark: the recent files, the menus of the assistant, the tree of the debugger) | the control destroys what it owns, see below |
+| `PropertyItem.SetChoices` | a new `Choices` list with `=` at every change | the list is built first, then `replace` |
+| `CodeEditor.Language` / `Lexer` | every switch of the language made a lexer (the lexer of fire holds two sets of words) and kept the old one: about 5 KB a switch | the editor destroys the lexer it made; one given with `Lexer` stays the program's |
+| `Dialogs.FileList.Draw`, `AddressBar.Draw`, `FileDialog.ShowFolder`, marking | a brush and two lists for each frame of an open file dialog, new `Marks`/`Paths` lists, and the rows of every folder that was left (3 KB a navigation) | `replace`, lists filled again, the rows of the folder before go when the list shows the new ones |
+| the drop-down list of a `ComboBox`, the suggestions of an `AutoSuggestBox`, the find bar, completion and hover boxes of the code editor, the overflow popup of a tool strip | `Root.ShowPopup` gave them to the root, which kept them after the element went (a list, its rows and its scroll bar for each box that was opened once) | a popup that stays (`transient: false`) and belongs to its owner stays with it, and `Forget` closes it with the element |
 | spark: tool strips of the tool windows and of the editor | `Page.Remove(strip)` only takes the strip out, it stays owned by the page - every rebuild of a toolbar left the old one with its buttons and lambdas | `Remove`, then `delete strip` |
+
+### Clearing destroys only what the control owns
+
+`Clear`, `Remove`, `SetItems` and a new `ItemsSource` of a list control, a combo box, a stepper, a tree, a menu row, a panel and a tab control destroy the items,
+rows, nodes and pages **that the control owns** - never an object that belongs to somebody else. An object that was given with `Add` (or made with `new` inside
+the control, or handed over with `UI.M.Own(this, x)` / `x.TakeTo(this)`) belongs to the control; an object that the program put into the list itself (`list.Items.Add(x)`,
+a model list shown with `ItemsSource`) is still the program's and is only taken out.
+
+| Control | Takes out | Destroys (if it owns it) |
+| --- | --- | --- |
+| `ListBox`, `ListView`, `ItemsControl` | `Remove(item)`, `Clear()`, `SetItems(list)`, `ItemsSource = other` | the item (not while it is still elsewhere in the list - duplicates - or in the list that is shown now), the rows built for it, the old list of the control |
+| `ComboBox`, `Stepper` | the same | the same; `Clear` closes the drop-down first and sets the selection to -1 |
+| `TreeView`, `TreeNode` | `Clear()` (the nodes, recursively) | the nodes and their children; foreign children are taken out (`Parent = undefined`) and stay alive |
+| `MenuItem` (a menu or submenu) | `Clear()` | the rows made with `Add` |
+| `Panel` and the containers | `Clear()` | the children that belong to the panel (`Add` gave them); `Remove(child)` still never destroys |
+| `TabControl`, `TabItem` | `Remove(index, destroy)`, `SetContent` | the page or content the tab owns |
+| `PropertyGrid`, `ToolStripTreeComboBox`, `SplitPanel`, `DockPane` and `DockWindow` setters | `Clear`, `ClearTree`, `SetContent`, `SetStatusBar` | the items, rows and contents they own |
+
+Two details: the control that was made with its own list keeps that first list (`ItemsSource = other` shows another list but does not destroy the home list, which
+the markup falls back to when a binding has no value); and `Clear` on a list that belongs to somebody else (`ItemsSource`) only lets go of it - the program clears its
+own list. The helpers are `UI.M.Owns(owner, list, item)`, `UI.M.Leaving(owner, old, keep)` and `UI.M.Destroy(owner, doomed)`.
+`tests/cases/native/5496` checks that what is not owned survives, `5497` that the memory stays flat with the rounds.
+
+### Families checked for growth
+
+Each was run 1000 times (native, `--toolchain gcc`; the resident memory before and after, after a warm-up of 100 rounds): open and close, then paint. Numbers are KB
+over 1000 rounds; "ids" is the number of ids of framebuffers the graphics bridge handed out (see below).
+
+| Family | Growth | Remark |
+| --- | --- | --- |
+| popup (`ShowPopup` / `ClosePopup`) | 72 KB, 1 id | within the noise of the allocator |
+| context menu with submenu and tool tips | 40 KB, 1001 ids | one framebuffer per open menu |
+| menu bar, opening and closing menus | 48 KB, 2001 ids | the same |
+| tool tips | 0 | one `ToolTipPopup`, deleted by `HideToolTip` |
+| scroll bars | 0 | checked, no growth |
+| tab headers and overflow | 0 (251 ids) | checked, no growth |
+| text field with its built-in context menu | 44 KB, 1001 ids | checked, no growth |
+| combo drop-down | 0 | the list is made once; stays with the box now |
+| status bar, title bar | 0 | checked, no growth |
+| dialog window (create, paint, destroy) | 32 KB, 2001 ids | the ids only |
+| file dialog (marks, filters, folders, repaint) | was 3 KB per round | fixed, `tests/cases/native/5499` |
+| code editor, language switch | was 5 KB per switch | fixed, `tests/cases/native/5498` |
+| combo, suggestions and find bar of elements that go | was 4 KB per element | fixed, `tests/cases/native/5501` |
+
+The tables of framebuffers and renderers of the graphics bridge never reuse an id (8 bytes per id and table, unlike brushes and pens, whose slots are reused). The
+ids go up with a popup, a menu, a dialog or a resize that makes a new surface - never with a frame - so a window that is used all day grows by a few bytes per menu
+opened; that is why they stay as they are.
 
 Rules that came out of this:
 
