@@ -161,6 +161,10 @@ namespace SparkApp {
         // the material behind the main window (the setting spark.backdrop: "mica", the default, "acrylic" or "none" - Tools > Options)
         public string BackdropChoice = "mica"
         defined int cycle = 0
+        // the trace: whether the last cycle began with a repaint waiting, and the frames painted then (a repaint that waits through cycles that paint nothing: Update fails)
+        bool traceWaiting = false
+        defined int traceWaitingPainted = 0
+        defined int traceFaults = 0
 
         construct(Settings settings = undefined) : base() {
             SparkApp.Texts.Register()
@@ -322,9 +326,47 @@ namespace SparkApp {
             Spark.Services.SparkTrace.Stage("poll (bindings, styles)", root.TimePoll)
             Spark.Services.SparkTrace.Stage("layout", root.TimeLayout)
             Spark.Services.SparkTrace.Stage("drawing", root.TimePaint)
+            // (what the window did since the last report: painted frames against the frames handed to the desktop, and the events)
+            Spark.Services.SparkTrace.Delta("cycles that painted", root.FramesPainted)
+            if (this.Window != undefined) {
+                Spark.Services.SparkTrace.Delta("frames handed over", this.Window.PresentsShown)
+                Spark.Services.SparkTrace.Delta("cycles that handed over nothing new", this.Window.PresentsUnchanged)
+            }
+            Spark.Services.SparkTrace.Delta("events", root.Events)
             var memory = Process.MemoryOf(Process.CurrentId)
-            return "elements " + root.ElementCount() + ", popups " + root.Popups.Count + ", frames painted " + root.FramesPainted + ", documents " + this.Open.Count + ", error rows "
+            return "window " + this.TraceWindowText() + ", elements " + root.ElementCount() + ", popups " + root.Popups.Count + ", frames painted " + root.FramesPainted + ", documents " + this.Open.Count + ", error rows "
                 + this.ErrorRows.Count + ", said " + this.Said.Count + ", memory " + (memory < 0 ? "?" : "" + (memory / 1048576) + " MB")
+        }
+
+        // The geometry of the window for the trace, in one text: the mode, the outer size of the window and the sizes of the framebuffer and of the interface (logical),
+        // the state (normal, maximized, minimized, full screen), whether the user may resize it and its limits, the scale, how the frames reach the desktop; and what does
+        // not fit: the interface that did not follow its framebuffer, a window smaller than its framebuffer, a frame around it that is far too thick (the framebuffer is
+        // stretched or cut then). Only for the trace.
+        public string TraceWindowText() {
+            var root = this.UIRoot
+            var win = this.Window
+            var fb = root.Framebuffer
+            var text = (this.Small ? "small" : "full") + " mode, interface " + root.Width + "x" + root.Height + " at " + root.Scaling + ", framebuffer " + fb.Width() + "x" + fb.Height()
+            if (win == undefined) { return text + ", no window" }
+            var size = win.Size()
+            var state = win.IsFullscreen ? "full screen" : win.IsMinimized ? "minimized" : win.IsMaximized ? "maximized" : "normal"
+            text = text + ", window " + size[0] + "x" + size[1] + " (" + state + ")"
+            text = text + ", resizable " + (win.Resizable ? "yes" : "no") + ", limits " + win.MinWidth + "x" + win.MinHeight + " - " + win.MaxWidth + "x" + win.MaxHeight + ", desktop scale " + win.Scale
+            text = text + ", frames by " + win.PresentPath() + ", auto resize " + win.AutoResize
+            var bad = ""
+            if (root.ToLogical(fb.Width()) != root.Width || root.ToLogical(fb.Height()) != root.Height) { bad = bad + " the interface has not followed its framebuffer;" }
+            if (size[0] > 0 && size[1] > 0 && state != "minimized") {
+                if (size[0] < fb.Width() || size[1] < fb.Height()) { bad = bad + " the window is smaller than its framebuffer (the picture is stretched or cut);" }
+                else if (size[0] - fb.Width() > 200 || size[1] - fb.Height() > 200) { bad = bad + " the window is much bigger than its framebuffer (the picture is stretched);" }
+            }
+            if (bad != "") { text = text + " - MISMATCH:" + bad }
+            return text
+        }
+
+        // The trace says it when the geometry of the window changed (Spark.Services.SparkTrace.WindowState: a line, at most four a second).
+        undefined TraceWindow() {
+            if (!Spark.Services.SparkTrace.On) { return }
+            Spark.Services.SparkTrace.WindowState(this.TraceWindowText())
         }
 
         // The picture of spark's windows (64 x 64, the desktop scales it).
@@ -714,7 +756,7 @@ namespace SparkApp {
             var blocked = Spark.Services.SparkTrace.Cycle()
             if (blocked > 0) { this.BlockedWarning(blocked) }
             // (a window that is repainted in every cycle without anybody touching it is a full core: the trace counts the cycles that start with a repaint waiting)
-            if (Spark.Services.SparkTrace.On && this.UIRoot.Dirty) { Spark.Services.SparkTrace.Count("a repaint was waiting at the start of the cycle") }
+            if (Spark.Services.SparkTrace.On) { this.TraceCycle() }
             // (with the trace on, the cycle is cut in sections: the report of the main loop and the watchdog say which one takes the time - docs/tools/spark.md "Trace")
             var t = Spark.Services.SparkTrace.Enter("dialog hosts")
             this.DropDialogHosts()
@@ -779,6 +821,24 @@ namespace SparkApp {
             Spark.Services.SparkTrace.CycleEnd()
         }
 
+        // The trace at the start of a cycle (the workbench's part of the window's cycle runs after the interface was brought up to date): a repaint that waits
+        // (the cycle before did not leave the interface clean), one that waits although frames were painted in between - or none was: the interface fails in its
+        // update - and the geometry of the window when it changed.
+        undefined TraceCycle() {
+            var root = this.UIRoot
+            if (root.Dirty) {
+                Spark.Services.SparkTrace.Count("a repaint was waiting at the start of the cycle")
+                if (this.traceWaiting && root.FramesPainted == this.traceWaitingPainted) {
+                    Spark.Services.SparkTrace.Count("a repaint waited through a cycle that painted nothing")
+                }
+                this.traceWaiting = true
+                this.traceWaitingPainted = root.FramesPainted
+            } else {
+                this.traceWaiting = false
+            }
+            this.TraceWindow()
+        }
+
         // The window did not run its cycle for `ms` (Spark.Services.SparkTrace.Cycle): the Output panel says so, with what took long and where the trace is - or
         // how to switch it on.
         undefined BlockedWarning(defined int ms) {
@@ -839,7 +899,7 @@ namespace SparkApp {
         // The small mode (one document): the title bar of spark instead of the frame of the desktop, no menus and main strips, the panels the concept
         // names (output, runtime, devices, properties); the full mode: menus, strips, the solution explorer.
         public undefined SetSmallMode(bool small) {
-            Spark.Services.SparkTrace.Mark("the mode changes: " + (small ? "small" : "full"))
+            Spark.Services.SparkTrace.Mark("the mode changes: " + (small ? "small" : "full") + (Spark.Services.SparkTrace.On ? "; before it: " + this.TraceWindowText() : ""))
             var modeBegan = Spark.Services.SparkTrace.Begin()
             this.Small = small
             this.titleBar.Visible = small
@@ -879,7 +939,7 @@ namespace SparkApp {
             this.SyncTools()
             this.UpdateTitle()
             this.UIRoot.Invalidate()
-            Spark.Services.SparkTrace.Mark("the mode is " + (small ? "small" : "full") + " (" + (Spark.Services.SparkTrace.Begin() - modeBegan) + " ms)")
+            Spark.Services.SparkTrace.Mark("the mode is " + (small ? "small" : "full") + " (" + (Spark.Services.SparkTrace.Begin() - modeBegan) + " ms)" + (Spark.Services.SparkTrace.On ? "; after it: " + this.TraceWindowText() : ""))
         }
 
         // ---- documents ----
@@ -2978,6 +3038,12 @@ namespace SparkApp {
         // What an element threw (Root.OnFault): the extension whose code it was (its folder is in the trace; else the one of the active editor)
         // loses that editor - it opens as text - and counts a failure; spark's own goes to Output.
         public undefined UiFault(Exception e) {
+            // (the trace: an interface that fails in every cycle never finishes a frame and stays as it was - the first ones with their text)
+            if (Spark.Services.SparkTrace.On) {
+                Spark.Services.SparkTrace.Count("an exception in the interface (Root.OnFault)")
+                this.traceFaults = this.traceFaults + 1
+                if (this.traceFaults <= 10) { Spark.Services.SparkTrace.Mark("the interface threw (#" + this.traceFaults + ", cycle " + this.cycle + "): " + e.Message) }
+            }
             var f = new Spark.Services.HandlerFault("ui", e)
             var trace = (f.StackTrace + " " + f.Message).Replace("\\", "/")
             string name = ""

@@ -278,6 +278,16 @@ names the sections; *no section* means events, layout or drawing). The modal loo
 the line `summary:` at the end gives the totals. A start that is slow because of what is on the disk (a large SDK in `Toolchains`, a project in a big folder) shows there - the lookups of
 ESP-IDF and ESP8266_RTOS_SDK list one level of folders per pattern (`esp/*/esp-idf`), never the folders of the SDK.
 
+**The window and its frames.** For a window that stays stale after a size change (the picture of the last size stays, events still arrive) the trace has these lines. `window: small|full mode,
+interface WxH at <scaling>, framebuffer WxH, window WxH (normal|maximized|minimized|full screen), resizable yes|no, limits MinWxMinH - MaxWxMaxH, desktop scale S, frames by
+pixels|directcomposition|..., auto resize <mode>` is written when any of it changes (at most one line in 250 ms; the last state follows at the next report). When the interface has not followed
+its framebuffer, the window is smaller than its framebuffer or much bigger than it, the line ends in `- MISMATCH: ...` and says which. `the mode changes: ...` carries the same text `before it:`
+and `after it:`. The 5 s report adds `window since the last report: cycles that painted +n; frames handed over +n; cycles that handed over nothing new +n; events +n` (what the window grew by,
+not the totals): a window that is resized and shows nothing new has *frames handed over* at 0 while the cycles run. The counters `a repaint waited through a cycle that painted nothing` (something to
+repaint at the start and still at the end of a cycle that painted nothing: the interface cannot paint) and `an exception in the interface (Root.OnFault)` count what stops the interface from painting;
+the first ten exceptions are lines of their own, `the interface threw (#n, cycle c): <message>`. A `frames by` that changes from `directcomposition` to `pixels` says that the window fell back to the
+plain display path (three frames in a row that could not be shown, or a lost device). `Window.PresentsShown`, `Window.PresentsUnchanged` and `Window.LastPresented()` are the counters behind it.
+
 Without the trace spark keeps one warning: a window that did not run its cycle for 5 s writes a line into the *Output* panel (how long, what took long, how to switch the trace on).
 
 The Full Mode switch and the target box never wait for forge: the box shows the targets of this version at once, and `Spark.Services.TargetsReader` asks forge in the background (a first

@@ -779,3 +779,156 @@ class SparkTitleBarTests {
         Testing.Assert.IsFalse(Dialogs.DialogWindow.OwnTitleBar)
     }
 }
+
+// The window of the full mode when its size changes: the Windows owner saw it stand at the last frame while the window was not maximized (events came, nothing was drawn
+// or shown). Headless the sizes come by `Fullscreen` (a resize event to the size of the screen, FIRE_DISPLAY_SCREEN, and back), the frames handed to the display are counted by
+// Window.PresentsShown, the area of the last one is Window.LastPresented - what the Windows trace now says as well (docs/tools/spark.md "Trace").
+class WindowSizeTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    static SparkApp.MainWindow Open(string name) {
+        var w = SparkShots.Make(name)
+        w.Begin(new string[0])
+        for (var i = 0; i < 5; i = i + 1) { w.Window.Cycle() }
+        return w
+    }
+
+    // Cycles of the window until the interface is clean and nothing was painted for 3 in a row (at most 60); the number of the cycles.
+    static defined int Rest(SparkApp.MainWindow w) {
+        var win = w.Window
+        var root = w.UIRoot
+        var quiet = 0
+        var at = 0
+        while (quiet < 3 && at < 60) {
+            var shown = win.PresentsShown
+            win.Cycle()
+            at = at + 1
+            if (win.PresentsShown == shown && !root.Dirty) { quiet = quiet + 1 } else { quiet = 0 }
+        }
+        Testing.Assert.IsTrue(quiet >= 3, "the window does not come to rest after " + at + " cycles")
+        return at
+    }
+
+    // Does the last frame that was handed over cover the whole framebuffer? (no area named: all of it)
+    static bool WholeFrame(SparkApp.MainWindow w) {
+        var a = w.Window.LastPresented()
+        var fb = w.UIRoot.Framebuffer
+        if (a[2] < 0 || a[3] < 0) { return true }
+        return a[0] <= 0 && a[1] <= 0 && a[0] + a[2] >= fb.Width() && a[1] + a[3] >= fb.Height()
+    }
+
+    [Test "the window changes its size in the full mode, again and again: the interface follows at once and the first cycle after each change hands over the whole frame at the new size"]
+    undefined EveryResizeShowsAFullFrame() {
+        var w = WindowSizeTests.Open("sizeframes")
+        var win = w.Window
+        var root = w.UIRoot
+        w.SetSmallMode(false)
+        WindowSizeTests.Rest(w)
+        var small = [root.Framebuffer.Width(), root.Framebuffer.Height()]
+        for (var round = 0; round < 3; round = round + 1) {
+            win.Fullscreen = true
+            var shown = win.PresentsShown
+            win.Cycle()
+            var big = [root.Framebuffer.Width(), root.Framebuffer.Height()]
+            Testing.Assert.IsTrue(big[0] > small[0] && big[1] > small[1], "the framebuffer follows the window (round " + round + "): " + ",".Join(big))
+            Testing.Assert.AreEqual(big[0], root.Width, "the interface follows the framebuffer, round " + round)
+            Testing.Assert.AreEqual(big[1], root.Height)
+            Testing.Assert.IsTrue(win.PresentsShown > shown, "a frame was handed over in the cycle of the resize, round " + round)
+            Testing.Assert.IsTrue(WindowSizeTests.WholeFrame(w), "the whole frame, round " + round + ": " + ",".Join(win.LastPresented()))
+            Testing.Assert.IsFalse(w.TraceWindowText().Contains("MISMATCH"), w.TraceWindowText())
+            WindowSizeTests.Rest(w)
+            win.Fullscreen = false
+            shown = win.PresentsShown
+            win.Cycle()
+            Testing.Assert.AreEqual(small[0], root.Framebuffer.Width(), "back at the size, round " + round)
+            Testing.Assert.AreEqual(small[0], root.Width)
+            Testing.Assert.IsTrue(win.PresentsShown > shown, "a frame was handed over in the cycle of the restore, round " + round)
+            Testing.Assert.IsTrue(WindowSizeTests.WholeFrame(w), "the whole frame after the restore, round " + round + ": " + ",".Join(win.LastPresented()))
+            WindowSizeTests.Rest(w)
+        }
+    }
+
+    [Test "a mode that changes - small, full, small, full - while the window changes its size: after each change a frame is painted at the size of the window"]
+    undefined EveryModeShowsAFrame() {
+        var w = WindowSizeTests.Open("sizemodes")
+        var win = w.Window
+        var root = w.UIRoot
+        for (var round = 0; round < 3; round = round + 1) {
+            foreach (small in [false, true, false]) {
+                var shown = win.PresentsShown
+                w.SetSmallMode(small)
+                var cycles = 0
+                while (win.PresentsShown == shown && cycles < 5) {
+                    win.Cycle()
+                    cycles = cycles + 1
+                }
+                Testing.Assert.IsTrue(win.PresentsShown > shown, "no frame after the change to the " + (small ? "small" : "full") + " mode, round " + round)
+                Testing.Assert.IsTrue(WindowSizeTests.WholeFrame(w), "the whole frame after the change of the mode: " + ",".Join(win.LastPresented()))
+                WindowSizeTests.Rest(w)
+                win.Fullscreen = !win.IsFullscreen
+                win.Cycle()
+                Testing.Assert.AreEqual(root.Framebuffer.Width(), root.Width)
+                WindowSizeTests.Rest(w)
+            }
+        }
+    }
+
+    [Test "a window that is painted but its picture does not reach the display is told by the counters: painted frames and handed-over frames, and nothing handed over while the interface is clean"]
+    undefined AtRestNothingIsHandedOver() {
+        var w = WindowSizeTests.Open("sizerest")
+        var win = w.Window
+        w.SetSmallMode(false)
+        WindowSizeTests.Rest(w)
+        var shown = win.PresentsShown
+        var unchanged = win.PresentsUnchanged
+        for (var i = 0; i < 10; i = i + 1) { win.Cycle() }
+        Testing.Assert.AreEqual(shown, win.PresentsShown, "a window at rest hands over no frame")
+        Testing.Assert.AreEqual(unchanged + 10, win.PresentsUnchanged)
+    }
+
+    [Test "the geometry of the window for the trace: the mode, the sizes, the state, the limits, the scale - and a MISMATCH when the interface did not follow its framebuffer"]
+    undefined GeometryText() {
+        var w = WindowSizeTests.Open("sizetext")
+        var win = w.Window
+        var root = w.UIRoot
+        w.SetSmallMode(false)
+        WindowSizeTests.Rest(w)
+        var text = w.TraceWindowText()
+        Testing.Assert.IsTrue(text.StartsWith("full mode, interface " + root.Width + "x" + root.Height), text)
+        Testing.Assert.IsTrue(text.Contains("framebuffer " + root.Framebuffer.Width() + "x" + root.Framebuffer.Height()), text)
+        Testing.Assert.IsTrue(text.Contains("(normal)"), text)
+        Testing.Assert.IsTrue(text.Contains("resizable yes, limits 0x0 - 0x0"), text)
+        Testing.Assert.IsFalse(text.Contains("MISMATCH"), text)
+        win.Fullscreen = true
+        win.Tick()
+        Testing.Assert.IsTrue(w.TraceWindowText().Contains("(full screen)"), w.TraceWindowText())
+        win.Fullscreen = false
+        win.Tick()
+        // (the framebuffer changes and the interface has not heard of it yet: said once)
+        root.Framebuffer.Resize(root.Framebuffer.Width() + 40, root.Framebuffer.Height())
+        Testing.Assert.IsTrue(w.TraceWindowText().Contains("MISMATCH: the interface has not followed its framebuffer;"), w.TraceWindowText())
+        w.SetSmallMode(true)
+        Testing.Assert.IsTrue(w.TraceWindowText().StartsWith("small mode"), w.TraceWindowText())
+    }
+
+    [Test "with the trace on the window says its geometry when it changes, and the mode change says it before and after"]
+    undefined TraceLines() {
+        Spark.Services.SparkTrace.Stop()
+        var dir = SparkShots.Home("sizetrace")
+        var file = IO.Path.Combine(dir, "trace.log")
+        Spark.Services.SparkTrace.Start(file, "")
+        Testing.Assert.IsTrue(Spark.Services.SparkTrace.On)
+        var w = WindowSizeTests.Open("sizetrace2")
+        w.TraceHooks()
+        w.SetSmallMode(false)
+        WindowSizeTests.Rest(w)
+        w.Window.Fullscreen = true
+        WindowSizeTests.Rest(w)
+        var text = IO.File.ReadAllText(file)
+        Spark.Services.SparkTrace.Stop()
+        Testing.Assert.IsTrue(text.Contains("the mode changes: full; before it: small mode, interface "), text)
+        Testing.Assert.IsTrue(text.Contains("; after it: full mode, interface "), text)
+        Testing.Assert.IsTrue(text.Contains("] window: "), text)
+    }
+}
