@@ -13768,7 +13768,7 @@ FIRE_FN Value jobUnhandled(Value exception) {
     /* (it belongs to nobody on its way - excTravel took it from its scope - and waits in the queue of `catch threads`; what it holds goes with it: strings as
      * copies for the main program when the job runs on another thread - `fire on` an object of a thread -, the objects it owns travel, a reference to an object
      * of the job that the exception does not own is dead after the job's scopes went) */
-    replyCrossTree(asObj(exception));
+    { Owned* eo = ownedOf(exception); if (eo) replyCrossTree(eo); }
     exitExcAdd(&g_jobExc, exception);   /* (it waits here until the scopes of the job are gone - runJob hands it on) */
     unwindTo(UW_LEAVE, NULL, Undef(), 0);
     return Undef();
@@ -14871,7 +14871,7 @@ FIRE_FN Value threadUnhandled(Value exception) {
      * destructors included, do not destroy it. It waits in the queue, with what it holds - strings as copies for the main program, the objects it owns -, until
      * the main program delivers it to its `catch threads` handler, which owns it; references to objects of this thread that the exception does not own are
      * dead then) */
-    replyCrossTree(asObj(exception));
+    { Owned* eo = ownedOf(exception); if (eo) replyCrossTree(eo); }
     exitExcAdd(&g_exitExc, exception);   /* (it waits here until the thread has ended - its scopes and its global scope are gone: threadEntry hands it on) */
     startLeave();
     return Undef();
