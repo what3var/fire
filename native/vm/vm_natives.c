@@ -270,7 +270,7 @@ static Value vmCallImported(Vm* vm, VmFrame* fr, VmNative* e, uint32_t argc, Val
 
 static Value vmJsonCall(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list);
 /* (vm_reflect.c: probes - the opcodes and a write to an object that has them) */
-static bool vmProbedSet(Vm* vm, VmChunk* caller, Value obj, const char* name, Value value);
+static bool vmProbedSet(Vm* vm, VmChunk* caller, Value obj, const char* name, Value value, uint64_t hand);
 static bool vmOpProbe(Vm* vm, Value target, const char* member, uint32_t flags, Value handler, Value* result);
 static bool vmOpSilenceMember(Value target, const char* member);
 static bool vmOpSilenceValue(Value v);

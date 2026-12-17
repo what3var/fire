@@ -273,6 +273,7 @@ typedef struct VmFrame {
     uint32_t accBase;       /* property accessors (SPEC 2.2): g_acc.top when the call began - what its `this` took over in it lies above */
     uint8_t nheld;          /* the arguments the call took over from its caller (a call's result, `take x`): they die after its locals (vmLeaveTo) */
     Value held[6];
+    OwnList* holdTo;        /* with `held`: what the call did not keep is left in this list (the statement of a probed assignment), not destroyed at its end */
 } VmFrame;
 
 /* A `try` that is registered: the runtime's Handler (first: the runtime hands it back as the target of an unwinding) and where the try lives. */
@@ -331,6 +332,7 @@ typedef struct Vm {
     int exitCode;
     Value ret;              /* the result of a nested run */
     uint64_t copyMask;      /* CopyArgs: how the arguments of the next call go in */
+    OwnList* holdNext;      /* the next call (a setter that a probed assignment calls): what it took over and did not keep goes to this list when it ends, not to its end */
     TArgs pendingTArgs;     /* SetTypeArgs: the type arguments of the next `new` / call / lambda */
     uint8_t pendingTArgsFor;
     uint8_t pendingExplicit;    /* SetTypeArgs 3: the call names its type arguments (`M<string>(x)`) - a generic overload is meant */

@@ -832,7 +832,11 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     for (i = 0; i < fgParamCount(f); i++) fcBufFmt(&pre, "    (void)P%d;\n", i);
     if (dbg && !framed) fcBufStr(&pre, "    DbgFrame* const DF = g_dbgTop;\n");
     if (g->usesTryDepth) {
-        if (f->usesTryTake) { if (framed) fgMemberAdd(g, members, "OwnList*", "MYARGS", "g_argIn"); else fcBufStr(&decl, "    OwnList* const MYARGS = g_argIn;\n"); }
+        /* (a setter: the value of a property assignment travels in the list the assignment handed over - MYAL - not in g_argIn: `this.f = try take value` owns it) */
+        if (f->usesTryTake) {
+            const char* myArgs = IsSetterFunc(g, f) ? "g_argIn ? g_argIn : MYAL" : "g_argIn";
+            if (framed) fgMemberAdd(g, members, "OwnList*", "MYARGS", myArgs); else fcBufFmt(&decl, "    OwnList* const MYARGS = %s;\n", myArgs);
+        }
         fcBufStr(&post, "    g_argIn = NULL;\n");
     }
     if (f->root->maxDepth > 0) {

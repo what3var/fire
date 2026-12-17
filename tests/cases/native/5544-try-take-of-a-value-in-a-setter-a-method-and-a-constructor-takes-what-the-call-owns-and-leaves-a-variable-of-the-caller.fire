@@ -1,0 +1,132 @@
+// `this.field = try take value` takes what the call owns and leaves the rest where it was: a new object written in the call (`s.Held = new Mark()`, `F.Mk()`),
+// an object given with `take`; a variable of the caller, a field or an object of somebody else stays with its owner (the field only refers to it). In a setter (with
+// and without a getter), a method, a constructor, through an interface or `any`, from a lambda - VM and native give the same.
+interface IMark { }
+class Mark : IMark {
+    public string Name
+    construct(string name) { this.Name = name }
+    destruct() { print("  destroy " + this.Name) }
+}
+interface ISlot { IMark Held { get; set; } }
+class Slot : ISlot {
+    IMark kept
+    IMark other
+    public IMark Held {
+        get { return this.kept }
+        set { this.kept = try take value }
+    }
+    // a property without a getter
+    public IMark Write {
+        set { this.other = try take value }
+    }
+    public IMark Other { get { return this.other } }
+    public undefined Keep(IMark m) { this.kept = try take m }
+    public bool KeepLocal(IMark m) { var t = this.kept; var ok = (t = try take m); return ok }
+    construct() { }
+}
+class Made {
+    IMark kept
+    public IMark Kept { get { return this.kept } }
+    construct(IMark m) { this.kept = try take m }
+}
+class F { public static IMark Mk(string n) { return new Mark(n) } }
+class F2 { public static undefined State(string label, any m, any holder) {
+    if (m is alive) { print(label + ": alive, from holder=" + (m is from holder)) } else { print(label + ": dead") }
+} }
+// 1: setter, fresh temporary
+var s1 = new Slot()
+s1.Held = new Mark("fresh")
+F2.State("1 setter fresh", s1.Held, s1)
+// 2: setter, variable of the caller
+var s2 = new Slot()
+var mine = new Mark("mine")
+s2.Held = mine
+F2.State("2 setter variable (field)", s2.Held, s2)
+F2.State("2 setter variable (var)", mine, s2)
+// 3: take x
+var s3 = new Slot()
+var tk = new Mark("taken")
+s3.Held = take tk
+F2.State("3 setter take", s3.Held, s3)
+// 4: undefined
+var s4 = new Slot()
+s4.Held = new Mark("old")
+s4.Held = undefined
+print("4 after undefined: " + (s4.Held == undefined))
+// 5: already belongs to somebody else
+var s5a = new Slot()
+var s5b = new Slot()
+s5a.Held = new Mark("first")
+s5b.Held = s5a.Held
+F2.State("5 other's: in b", s5b.Held, s5b)
+F2.State("5 other's: in a", s5a.Held, s5a)
+// 6: setter without getter
+var s6 = new Slot()
+s6.Write = new Mark("w-fresh")
+F2.State("6 write-only fresh", s6.Other, s6)
+var wm = new Mark("w-mine")
+s6.Write = wm
+F2.State("6 write-only variable", wm, s6)
+var wt = new Mark("w-take")
+s6.Write = take wt
+F2.State("6 write-only take", s6.Other, s6)
+// 7: method
+var s7 = new Slot()
+s7.Keep(new Mark("m-fresh"))
+F2.State("7 method fresh", s7.Held, s7)
+var m7 = new Mark("m-mine")
+s7.Keep(m7)
+F2.State("7 method variable", m7, s7)
+var m7t = new Mark("m-take")
+s7.Keep(take m7t)
+F2.State("7 method take", s7.Held, s7)
+s7.Keep(undefined)
+print("7 method undefined")
+// 8: constructor
+var c1 = new Made(new Mark("c-fresh"))
+F2.State("8 ctor fresh", c1.Kept, c1)
+var cm = new Mark("c-mine")
+var c2 = new Made(cm)
+F2.State("8 ctor variable", cm, c2)
+var ct = new Mark("c-take")
+var c3 = new Made(take ct)
+F2.State("8 ctor take", c3.Kept, c3)
+// 9: local variable
+var s9 = new Slot()
+var m9 = new Mark("l-mine")
+print("9 local: " + s9.KeepLocal(m9))
+// 10: through an interface
+ISlot is1 = new Slot()
+is1.Held = new Mark("i-fresh")
+F2.State("10 interface fresh", is1.Held, is1)
+var im = new Mark("i-mine")
+is1.Held = im
+F2.State("10 interface variable", im, is1)
+var it = new Mark("i-take")
+is1.Held = take it
+F2.State("10 interface take", is1.Held, is1)
+// 11: through any
+any an = new Slot()
+an.Held = new Mark("a-fresh")
+F2.State("11 any fresh", an.Held, an)
+var am = new Mark("a-mine")
+an.Held = am
+F2.State("11 any variable", am, an)
+var at = new Mark("a-take")
+an.Held = take at
+F2.State("11 any take", an.Held, an)
+// 12: from a lambda
+var s12 = new Slot()
+var lam = () => { s12.Held = new Mark("l-fresh") }
+lam()
+F2.State("12 lambda fresh", s12.Held, s12)
+var lm = new Mark("l-mine")
+var lam2 = () => { s12.Held = lm }
+lam2()
+F2.State("12 lambda variable", lm, s12)
+// 13: a function that makes the object
+var s13 = new Slot()
+s13.Held = F.Mk("f-result")
+F2.State("13 call result", s13.Held, s13)
+print("done")
+//# name: try take of a value in a setter, a method and a constructor takes what the call owns (a new object, take) and leaves a variable of the caller (VM and native)

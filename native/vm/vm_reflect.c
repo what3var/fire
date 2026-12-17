@@ -295,7 +295,7 @@ static Value vmReflRead(Vm* vm, VmChunk* caller, Value obj, const char* name, Ow
 }
 
 /* `obj.name = value` without the probes: the field with its checks, else the setter. False when it threw. */
-static bool vmReflWriteRaw(Vm* vm, VmChunk* caller, Value obj, const char* name, Value x) {
+static bool vmReflWriteRaw(Vm* vm, VmChunk* caller, Value obj, const char* name, Value x, uint64_t hand, OwnList* hold) {
     VmClass* c = vmClassOfValue(vm, obj);
     int32_t idx = c ? vmFieldIndex(c, name) : -1;
     VmClass* declaring = NULL;
@@ -313,7 +313,13 @@ static bool vmReflWriteRaw(Vm* vm, VmChunk* caller, Value obj, const char* name,
             accessDenied(text);
             return false;
         }
+        /* (a value of the assignment that is the call's goes to the setter like `take x`, as without probes; what it does not keep stays alive in `hold`
+         * - the statement of the assignment - until the probes that follow have heard of it) */
+        vm->copyMask = hand;
+        vm->holdNext = hand ? hold : NULL;
         r = vmCallNested(vm, s, 1, &x, obj, FR_NESTED);
+        vm->copyMask = 0;
+        vm->holdNext = NULL;
         if (g_unwind.active) return false;
         release(r);
         return true;
@@ -426,14 +432,15 @@ static bool vmProbeAffects(ProbeNode* node, const char* name) {
 }
 
 /* `obj.name = value` on an object with probes (VM.SetFieldProbed). False when it threw. */
-static bool vmProbedSet(Vm* vm, VmChunk* caller, Value obj, const char* name, Value value) {
+/* (`hand`: the CopyArgs mask for the setter call - 5 when the assignment hands the value over, SetField in vm_run.c) */
+static bool vmProbedSet(Vm* vm, VmChunk* caller, Value obj, const char* name, Value value, uint64_t hand) {
     ProbeNode* node = probeNodeOf(asObj(obj), false);
     OwnList local;
     Value oldValue;
     uint32_t i, n;
     bool cancelled = false;
     ProbeEntry* snapshot;
-    if (!node || !vmProbeAffects(node, name) || vmProbeRunning(node, name) || node->nrunning >= 7) return vmReflWriteRaw(vm, caller, obj, name, value);
+    if (!node || !vmProbeAffects(node, name) || vmProbeRunning(node, name) || node->nrunning >= 7) return vmReflWriteRaw(vm, caller, obj, name, value, hand, NULL);
     node->running[node->nrunning++] = name;
     ownListInit(&local, poolMark(), NULL);
     {
@@ -457,7 +464,7 @@ static bool vmProbedSet(Vm* vm, VmChunk* caller, Value obj, const char* name, Va
         if (g_unwind.active) break;
         if (verdict.kind == K_Bool && !verdict.i) { cancelled = true; break; }
     }
-    if (!g_unwind.active && !cancelled && vmReflWriteRaw(vm, caller, obj, name, value)) {
+    if (!g_unwind.active && !cancelled && vmReflWriteRaw(vm, caller, obj, name, value, hand, &local)) {
         if (!eq(oldValue, value))
             for (i = 0; i < n && !g_unwind.active; i++) {
                 if (snapshot[i].changing || snapshot[i].deps || (snapshot[i].member && strcmp(snapshot[i].member, name) != 0)) continue;
@@ -505,8 +512,8 @@ static bool vmProbedSet(Vm* vm, VmChunk* caller, Value obj, const char* name, Va
 
 /* `obj.name = value` by name (Reflect.Set, a SetField on an object with probes). */
 static bool vmReflWrite(Vm* vm, VmChunk* caller, Value obj, const char* name, Value value) {
-    if (FIRE_UNLIKELY(asObj(obj)->h.flags & 2)) return vmProbedSet(vm, caller, obj, name, value);
-    return vmReflWriteRaw(vm, caller, obj, name, value);
+    if (FIRE_UNLIKELY(asObj(obj)->h.flags & 2)) return vmProbedSet(vm, caller, obj, name, value, 0);
+    return vmReflWriteRaw(vm, caller, obj, name, value, 0, NULL);
 }
 
 /* the opcodes (vm_run.c): `probe obj.member changed|changing handler` (flags 1 changing, 2 every member) - the handle; `silence obj.member` / `obj.*`;

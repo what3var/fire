@@ -1,0 +1,89 @@
+#import "reflection"
+// A new object written in the assignment to a property is handed to the setter with its ownership - also when a probe watches the property (every property of an
+// element in a running window has one). `this.field = try take value` takes it, one that does not keep it lets it die once the probes have heard of it, a
+// variable of the caller stays the caller's; a `changing` probe that says no leaves the object to the statement. VM and native alike.
+class Mark {
+    public string Name
+    construct(string name) { this.Name = name }
+    destruct() { print("  destroy " + this.Name) }
+}
+class F { public static Mark Mk(string n) { return new Mark(n) } }
+class Slot {
+    Mark kept
+    public Mark Held {
+        get { return this.kept }
+        set { this.kept = try take value }
+    }
+    public Mark Plain {
+        get { return this.kept }
+        set { this.kept = value }
+    }
+    public Mark Peek {
+        get { return this.kept }
+        set { print("only looked at " + value.Name) }
+    }
+}
+class F2 { public static undefined State(string label, any m, any holder) {
+    if (m is alive) { print(label + ": alive, from holder=" + (m is from holder)) } else { print(label + ": dead") }
+} }
+// a probe that has no handler to speak of
+var a = new Slot()
+probe a.Held changed { int seen = 1 }
+a.Held = new Mark("fresh")
+F2.State("changed probe, a new object", a.Held, a)
+var mine = new Mark("mine")
+a.Held = mine
+F2.State("changed probe, a variable", mine, a)
+var tk = new Mark("taken")
+a.Held = take tk
+F2.State("changed probe, take", a.Held, a)
+a.Held = F.Mk("call")
+F2.State("changed probe, the result of a call", a.Held, a)
+a.Held = undefined
+print("changed probe, undefined: " + (a.Held == undefined))
+// a handler that reads the new object
+var b = new Slot()
+probe b.Held changed (any o, any n) => { print("handler: " + (n == undefined ? "undefined" : n.Name) + ", alive " + (n is alive)) }
+b.Held = new Mark("heard")
+F2.State("handler, a new object", b.Held, b)
+// a setter that does not keep: the object lives until the probes have heard of it
+var c = new Slot()
+probe c.Peek changed (any o, any n) => { print("peek handler: " + n.Name) }
+c.Peek = new Mark("peeked")
+print("after peek")
+// a plain `this.field = value` takes it as well
+var d = new Slot()
+probe d.Plain changed { int seen = 1 }
+d.Plain = new Mark("plain")
+F2.State("changed probe, plain assignment", d.Plain, d)
+// `changing` that cancels
+var e = new Slot()
+probe e.Held changing (any o, any n) => false
+e.Held = new Mark("cancelled")
+print("cancelled: " + (e.Held == undefined))
+// `changing` that lets it through
+var f = new Slot()
+probe f.Held changing (any o, any n) => true
+f.Held = new Mark("allowed")
+F2.State("changing probe, a new object", f.Held, f)
+// a probe on every member (Reflect.ProbeAll, the way the interface watches its elements)
+var g = new Slot()
+Reflect.ProbeAll(g, "changed", (any o, string name, any old, any now) => { string seen = name })
+g.Held = new Mark("all")
+F2.State("ProbeAll, a new object", g.Held, g)
+var gm = new Mark("all-mine")
+g.Held = gm
+F2.State("ProbeAll, a variable", gm, g)
+any h = g
+h.Held = new Mark("any-all")
+F2.State("ProbeAll through any", h.Held, g)
+var i = new Slot()
+Reflect.Probe(i, "Held", "changed", (any n) => { int seen = 1 })
+i.Held = new Mark("probe")
+F2.State("Reflect.Probe, a new object", i.Held, i)
+// the probe is gone: the same as without it
+silence a.Held
+a.Held = new Mark("silenced")
+F2.State("after silence, a new object", a.Held, a)
+print("done")
+//# name: A new object assigned to a property that a probe watches is handed to the setter with its ownership (VM and native)

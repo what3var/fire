@@ -627,6 +627,21 @@ static int vmCallLists(Vm* vm, VmFrame* fr, OwnList** lists, int cap) {
     return n;
 }
 
+/* `obj.Prop = x` that calls a setter: does the call hand `x` over to it like `take x` (CopyArgs 5, else 0)? A value of the running accessor call
+ * (SetFieldAccessor), a fresh value of the assignment (SetFieldClaim; at a claim site of a setter one the setter call still owns) - the same with or without
+ * a probe on the object (VM.OpSetFieldClaim). */
+static uint64_t vmSetterHand(Vm* vm, VmFrame* fr, uint8_t op, uint32_t flags, Value x) {
+    Owned* o = ownedOf(x);
+    if (!o || x.kind == K_String) return 0;
+    if (op == OP_SetFieldAccessor) {
+        OwnList* lists[128];
+        int ln = vmCallLists(vm, fr, lists, 128);
+        return accMine(x, lists, ln, NULL) ? 5 : 0;
+    }
+    if (op == OP_SetFieldClaim) return ((flags & 2) ? vmOwnedByCallScope(fr, o) : o->owner == &fr->scope->temp) ? 5 : 0;
+    return 0;
+}
+
 /* The finally a return or a jump goes through: the innermost registered handler of this frame with a finally (it is unregistered). */
 static VmHandlerRec* vmFinallyOf(Vm* vm) {
     Handler* h = g_handlers;
@@ -1628,7 +1643,7 @@ static void vmRun(Vm* vm, int32_t base) {
             if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); goto setFailed; }
             if (FIRE_UNLIKELY(asObj(v)->h.flags & 2)) {   /* (an object with probes: they hear of it, vm_reflect.c) */
                 VmClass* pc = vmClassOf(vm, asObj(v)->cls);
-                if (!vmProbedSet(vm, fr->chunk, v, name, x)) goto unwind;
+                if (!vmProbedSet(vm, fr->chunk, v, name, x, vmSetterHand(vm, fr, op, flags, x))) goto unwind;
                 if (pc && vmFieldIndex(pc, name) >= 0 && leafAlive(v)) goto setStored;   /* (a field: what the store owns goes as without probes) */
                 if (op != OP_SetFieldOnThis) PUSH(x);
                 break;
@@ -1659,17 +1674,8 @@ static void vmRun(Vm* vm, int32_t base) {
                     }
                     PUSH(x);
                     vm->sp = (uint32_t)(sp - st);
-                    /* (a property assignment in an accessor: a value of the running call goes to the setter like `take x` - VM.OpSetFieldAccessor) */
-                    if (op == OP_SetFieldAccessor && ownedOf(x) && x.kind != K_String) {
-                        OwnList* lists[128];
-                        int ln = vmCallLists(vm, fr, lists, 128);
-                        if (accMine(x, lists, ln, NULL)) vm->copyMask = 5;
-                    } else if (op == OP_SetFieldClaim && ownedOf(x) && x.kind != K_String) {
-                        /* (SetFieldClaim of a property: an unclaimed value - at a claim site of a setter one the setter call still owns - goes to the
-                         * setter it calls, VM.OpSetFieldClaim) */
-                        Owned* o = ownedOf(x);
-                        if ((flags & 2) ? vmOwnedByCallScope(fr, o) : o->owner == &fr->scope->temp) vm->copyMask = 5;
-                    }
+                    /* (a property assignment: a value of the running accessor call or an unclaimed one goes to the setter like `take x`) */
+                    vm->copyMask = vmSetterHand(vm, fr, op, flags, x);
                     vmPushCall(vm, s, 1, 0, v, FR_CALL);
                     if (g_unwind.active) goto unwind;
                     vm->frames[vm->nframes - 1].retMode = op == OP_SetFieldOnThis ? RM_DROP : RM_VALUE;

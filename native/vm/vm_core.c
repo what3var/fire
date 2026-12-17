@@ -658,6 +658,8 @@ static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8
     f->recInit = NULL;
     f->nfin = vm->nfin;
     f->nheld = nheld;
+    f->holdTo = vm->holdNext;
+    vm->holdNext = NULL;
     f->accBase = g_acc.top;
     for (i = 0; i < nheld; i++) f->held[i] = held[i];
     if (FIRE_UNLIKELY(trip)) {
@@ -741,9 +743,10 @@ static void vmLeaveTo(Vm* vm, VmFrame* f, VmScope* stop) {
             uint32_t i;
             for (i = 0; i < f->nheld; i++) {
                 Owned* o = leafAlive(f->held[i]) ? ownedOf(f->held[i]) : NULL;
-                if (o && o->owner == &s->own) { ownUnlink(o); ownLink(&s->own, o); }
+                if (o && o->owner == &s->own) { ownUnlink(o); ownLink(f->holdTo ? f->holdTo : &s->own, o); }
             }
             f->nheld = 0;
+            f->holdTo = NULL;
         }
         scLeave(vm, s);
     }
@@ -974,6 +977,7 @@ static void vmCatchFn(void* ctx, uint32_t ci, Value e) {
     f->recInit = NULL;
     f->nfin = vm->nfin;
     f->nheld = 0;
+    f->holdTo = NULL;
     f->accBase = owner->accBase;   /* (a `return` in the catch is the owner's) */
     base = vm->nframes - 1;
     vmRun(vm, base);
