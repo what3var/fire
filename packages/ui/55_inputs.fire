@@ -489,6 +489,7 @@ namespace UI {
             this.SelectedIndex = -1
             this.seenSelected = -1
             this.SelectedChanged()
+            List prev = this.items
             List old = undefined
             if (own && this.homeItems != list) {
                 old = this.homeItems
@@ -501,15 +502,23 @@ namespace UI {
             }
             // (the drop-down list shows the elements of the box: it lets go of a list that goes)
             if (old != undefined && this.popupList.Items == old) { this.popupList.ItemsSource = undefined }
+            if (prev != list && prev != old && prev != this.homeItems && prev is alive && prev is from this && this.popupList.Items == prev) { this.popupList.ItemsSource = undefined }
             this.items = list
             this.Invalidate()
             if (old != undefined) { delete old }
+            if (prev != list && prev != old && prev != this.homeItems && prev is alive && prev is from this) { delete prev }   // (a list that `ItemsSource` was given as a new one)
         }
 
         // The list of elements: another list is shown without being owned (`Add`, `Remove` and `Clear` work on it); `undefined` shows the own list again.
         public List ItemsSource {
             get { return this.items }
-            set { this.SetItems(value == undefined ? this.homeItems : value, false) }
+            set {
+                if (value == undefined) { this.SetItems(this.homeItems, false) }
+                else {
+                    this.SetItems(value, false)
+                    this.items = value   // (a list made in the assignment - nobody else has it - belongs to the control: the field claims it)
+                }
+            }
         }
 
         public string ItemText(any item) { return UI.M.Text(UI.M.Member(item, this.DisplayMember)) }

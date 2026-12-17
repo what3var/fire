@@ -224,8 +224,9 @@ somebody else (an object the caller added without `take`, or an element a model 
 
 A list from `ItemsSource` is a **view of somebody else's list**: `Add`, `Remove` and `Clear` change that list (the objects it owns go, the others are only taken out - a model
 that is shown in a list and a `Clear()` on the control empties the model). **`ItemsSource = undefined`** lets go of it (and nothing else) and shows the own list again, with its
-items, so `Clear` leaves no ghost lists behind. A source that its owner destroyed is replaced by the own list at the next `Clear` or `SetItems`. `ItemsSource` does not
-take the list; to give the control a list use `SetItems(list)` (it takes whatever it is given). The helpers are `UI.M.IsObject(value)` and `UI.M.Own(owner, value)`.
+items, so `Clear` leaves no ghost lists behind. A source that its owner destroyed is replaced by the own list at the next `Clear` or `SetItems`. `ItemsSource` takes a list only when the call owns it
+(`ctl.ItemsSource = take mine`, or a list made in the assignment before the control is in a running window - the markup's `ItemsSource="[Names 'Ada']"`); the list of a
+variable stays the program's. To give the control a list that it owns for good use `SetItems(list)` (it takes whatever it is given). The helpers are `UI.M.IsObject(value)` and `UI.M.Own(owner, value)`.
 `tests/cases/native/5496` checks that what is not owned survives, `5497` that the memory stays flat with the rounds, `5542` that `Add(new X())`, `Add(take x)` and
 `Add(x)` end up where this table says, with a source, after the first picture, on VM and native.
 
@@ -235,7 +236,7 @@ take the list; to give the control a list use `SetItems(list)` (it takes whateve
 (`x` belongs to the caller's scope and goes to the control), or `ctl.Prop = new X()`. A property of an element in a running window is watched by a probe: **a new object in the
 assignment is then not taken by a setter that writes `this.field = value` or `try take value`** - it is destroyed at the end of the statement (`editor.Lexer = new
 UI.Code.FireLexer()` after the first picture), so the setters of the library that keep an object write `take value` or ask for `take` from the caller. Where the object
-may also be one the program keeps (the lexer of the code editor: `editor.Lexer = mine`), the setter writes `try take value` and the caller gives `take` for what the editor is to own:
+may also be one the program keeps (the lexer of the code editor: `editor.Lexer = mine`), the setter takes only what the call owns (`this.lexer = value` and `try value.TakeTo(this)`) and the caller gives `take` for what the editor is to own:
 `editor.Lexer = take lexer`. A setter that only refers to what it gets (`FindBar`, `Target`, `SelectedObject`, `Owner`) takes nothing.
 
 ### Families checked for growth

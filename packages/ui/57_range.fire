@@ -253,6 +253,7 @@ namespace UI {
         // Shows `list`; the first choice is chosen. `own`: it becomes the own list of the stepper and goes with it, the own list that was there goes with the choices it owns and
         // `list` does not hold. Without `own` (`ItemsSource`) the list belongs to somebody else: the own list stays and comes back with `ItemsSource = undefined`.
         public undefined SetItems(List list, bool own = true) {
+            List prev = this.items
             List old = undefined
             if (own && this.homeItems != list) {
                 old = this.homeItems
@@ -267,12 +268,19 @@ namespace UI {
             this.SelectedIndex = list.Count > 0 ? 0 : -1
             this.Invalidate()
             if (old != undefined) { delete old }
+            if (prev != list && prev != old && prev != this.homeItems && prev is alive && prev is from this) { delete prev }   // (a list that `ItemsSource` was given as a new one)
         }
 
         // The list of choices: another list is shown without being owned; `undefined` shows the own list again.
         public List ItemsSource {
             get { return this.items }
-            set { this.SetItems(value == undefined ? this.homeItems : value, false) }
+            set {
+                if (value == undefined) { this.SetItems(this.homeItems, false) }
+                else {
+                    this.SetItems(value, false)
+                    this.items = value   // (a list made in the assignment - nobody else has it - belongs to the control: the field claims it)
+                }
+            }
         }
 
         string ItemText(any item) { return UI.M.Text(UI.M.Member(item, this.DisplayMember)) }

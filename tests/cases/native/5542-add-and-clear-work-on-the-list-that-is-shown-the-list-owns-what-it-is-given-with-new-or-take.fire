@@ -84,6 +84,29 @@ stepper.Clear()
 Check.Say("Stepper.Clear empties the source", ss.Count == 0 && Thing.Alive == 2 && mine is alive)
 stepper.ItemsSource = undefined
 
+// a list made in the assignment of a control that is not yet in a running window belongs to the control (the markup's `ItemsSource="[Names 'Ada']"`) and goes when
+// another list comes; a list given with `take` too; the list of a variable stays the program's
+{
+    var fresh = new UI.ListBox(0, 0, 100, 60)
+    fresh.ItemsSource = new List<string>(["Ada", "Bob"])
+    Check.Say("a new list in the assignment is the control's", fresh.ItemsSource is alive && fresh.ItemsSource.Count == 2 && fresh.ItemsSource is from fresh)
+    var theirs = new List<string>(["q"])
+    fresh.ItemsSource = theirs
+    Check.Say("another list replaces it, theirs stays the program's", fresh.ItemsSource == theirs && !(theirs is from fresh) && theirs is alive)
+    fresh.ItemsSource = undefined
+    Check.Say("undefined shows the own list again", fresh.ItemsSource is from fresh && fresh.ItemsSource != theirs && theirs is alive)
+    var moved = new List<string>(["z"])
+    box.ItemsSource = take moved
+    Check.Say("a list given with take is the control's", box.ItemsSource is from box)
+    box.ItemsSource = undefined
+    var cfresh = new UI.ComboBox(0, 0, 100, 24)
+    cfresh.ItemsSource = new List<string>(["x", "y"])
+    Check.Say("ComboBox: a new list in the assignment", cfresh.ItemsSource is alive && cfresh.ItemsSource.Count == 2)
+    var sfresh = new UI.Stepper(0, 0, 100, 24)
+    sfresh.ItemsSource = new List<string>(["x", "y"])
+    Check.Say("Stepper: a new list in the assignment", sfresh.ItemsSource is alive && sfresh.ItemsSource.Count == 2)
+}
+
 // the rounds
 box.Clear()
 combo.Clear()

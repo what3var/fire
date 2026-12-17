@@ -209,16 +209,17 @@ namespace UI.Code {
 
         // The lexer of the colours. A lexer given with `take` (`editor.Lexer = take mine`) or made in the statement of a call that is not watched belongs to the editor from then on: it
         // goes when another lexer comes (`Lexer` or `Language`) and with the editor. A lexer that the program keeps - a variable, a field, an object of somebody else -
-        // stays the program's and is never destroyed here. The setter takes with `try take value`: a lexer made in the assignment (`editor.Lexer = new UI.Code.FireLexer()`)
-        // is taken only while nobody watches `Lexer` - an editor in a running window is watched (the bindings of the UI), and there the temporary dies at the end of the
-        // statement - so give it in a variable with `take`.
+        // stays the program's and is never destroyed here. The setter takes with `try value.TakeTo(this)` (it takes only what the call owns): a lexer made in the assignment
+        // (`editor.Lexer = new UI.Code.FireLexer()`) is taken only while nobody watches `Lexer` - an editor in a running window is watched (the bindings of the UI), and
+        // there the temporary may die at the end of the statement - so give it in a variable with `take`.
         [NoMarkup]
         public UI.Code.ILexer Lexer {
             get { return this.lexer }
             set {
                 var old = this.lexer
-                this.lexer = try take value
+                this.lexer = value
                 if (this.lexer == undefined) { this.lexer = new UI.Code.PlainLexer() }
+                else { try value.TakeTo(this) }
                 this.LexerChanged(old)
             }
         }

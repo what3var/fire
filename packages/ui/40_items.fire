@@ -274,10 +274,17 @@ namespace UI {
 
         // The list of elements: another list is shown without being owned (it belongs to whoever has it, e.g. the window; changes in it are shown by the list by itself).
         // `Add`, `Remove` and `Clear` then work on that list. `undefined` lets go of it and shows the own list again (the one the control began with, with its elements).
-        // The list is not taken: use `SetItems` to give the control a list.
+        // The list is not taken, except one that the call owns (`= take mine`, or a list made in the assignment of a control that is not yet in a running window): that one
+        // belongs to the control and goes when another list is shown. `SetItems` gives the control a list for good.
         public List ItemsSource {
             get { return this.Items }
-            set { this.SetItems(value == undefined ? this.homeItems : value, false) }
+            set {
+                if (value == undefined) { this.SetItems(this.homeItems, false) }
+                else {
+                    this.SetItems(value, false)
+                    this.Items = value   // (a list made in the assignment - nobody else has it - belongs to the control: the field claims it)
+                }
+            }
         }
 
         // Shows `list`. `own`: it becomes the own list of the control and belongs to it (it goes with the control); the own list that was there goes with the elements it owns
@@ -286,6 +293,7 @@ namespace UI {
         public undefined SetItems(List list, bool own = true) {
             this.DropRows()
             this.ResetSelection_()
+            List prev = this.Items
             List old = undefined
             if (own && this.homeItems != list) {
                 old = this.homeItems
@@ -302,6 +310,8 @@ namespace UI {
             this.Refresh()
             this.SelectedChanged()
             if (old != undefined) { delete old }
+            // (a list that `ItemsSource` was given as a new one belonged to the control: it goes when it is replaced)
+            if (prev != list && prev != old && prev != this.homeItems && prev is alive && prev is from this) { delete prev }
         }
 
         // Shows the elements of a CollectionView (the selection follows its `current`).

@@ -12,5 +12,11 @@ ok: ComboBox.Clear empties the source
 ok: ComboBox: the own list again
 ok: Stepper.Add on a source
 ok: Stepper.Clear empties the source
+ok: a new list in the assignment is the control's
+ok: another list replaces it, theirs stays the program's
+ok: undefined shows the own list again
+ok: a list given with take is the control's
+ok: ComboBox: a new list in the assignment
+ok: Stepper: a new list in the assignment
 ok: no object of the rounds is left
 ok: no growth with the rounds
