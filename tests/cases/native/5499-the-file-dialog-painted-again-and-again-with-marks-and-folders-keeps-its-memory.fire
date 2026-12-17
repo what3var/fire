@@ -1,0 +1,47 @@
+#import "ui"
+#import "dialogs"
+#import "io"
+#import "process"
+// The list of the file dialog made a brush for the marked row each time it was painted, the address bar two lists for the parts of the path, and marking files, the path of
+// the bar and the filter made new lists in the fields with `=` - each of them stayed until the dialog went (an open file dialog that is left open for a day, repainted
+// with the mouse over it). Now the brush and the lists are replaced (the old one goes) or filled again.
+// 100 rounds to warm up, then 1500 rounds of painting, marking and a new folder: the resident memory may not grow by more than 512 KB.
+class Frames {
+    public static int Rss() { return Process.MemoryOf(Process.CurrentId) }
+}
+var dir = IO.Path.Combine(IO.Path.GetTempPath(), "dialogs-memory-5499")
+if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+IO.Directory.CreateDirectory(IO.Path.Combine(dir, "sub"))
+IO.File.WriteAllText(IO.Path.Combine(dir, "a.txt"), "a")
+IO.File.WriteAllText(IO.Path.Combine(dir, "b.txt"), "b")
+IO.File.WriteAllText(IO.Path.Combine(dir, "c.txt"), "c")
+var d = new Dialogs.OpenFileDialog()
+d.MultiSelect = true
+d.AllowMulti = true
+d.Filter = "Text|*.txt|All|*.*"
+d.ParseFilter()
+d.Dialog = new Dialogs.DialogWindow("Open", 920, 580)
+d.Build()
+d.Navigate(dir)
+d.Dialog.Root.Draw()
+var list = d.LstFiles
+var before = 0
+for (var f = 1; f <= 1600; f++) {
+    if (f == 101) { before = Frames.Rss() }
+    list.MarkAll()
+    list.Toggle(2)
+    list.MarkRange(1, 3)
+    list.ClearMarks()
+    d.ParseFilter()
+    d.Navigate(IO.Path.Combine(dir, "sub"))
+    d.Navigate(dir)
+    d.Dialog.Root.Invalidate()
+    d.Dialog.Root.Draw()
+}
+var after = Frames.Rss()
+if (list.Count == 4) { print("ok: the list still shows the folder") }
+else { print("WRONG: " + list.Count + " rows") }
+if (before < 0 || after - before < 512 * 1024) { print("ok: no growth with the rounds") }
+else { print("grew by " + ((after - before) / 1024) + " KB in 1500 rounds") }
+IO.Directory.Delete(dir, true)
+//# name: The file dialog painted again and again with marks and folders keeps its memory (VM and native)

@@ -1111,6 +1111,8 @@ namespace Dialogs {
                 return false
             }
             this.Current = full
+            // (the rows of the folder before go when the list shows the new ones - not before: the list still holds them and tells the selection that goes)
+            any before = this.Rows
             this.Rows = take found
             this.TxtPlace.SetText(full)
             this.AddressBar.SetPath(full)
@@ -1119,6 +1121,7 @@ namespace Dialogs {
             this.ShowRows()
             this.Status.Text = ""
             this.SyncPlaces()
+            if (before is alive && before is from this) { delete before }
             return true
         }
 
