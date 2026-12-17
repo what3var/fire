@@ -1,0 +1,8 @@
+class Holder { public string Check = "x"
+    construct() { } }
+class Worker { public int Check(int a, int b) { return a + b } }
+class Util { public static int Run(any x) { return x.Check(2, 3) } }
+var h = new Holder()
+print(h.Check)
+print(Util.Run(new Worker()))
+//# name: A call through a name that is a field in one class and a method in another: the dispatcher's array of arguments has its size written (tcc does not size an array of structs from its initializer)
