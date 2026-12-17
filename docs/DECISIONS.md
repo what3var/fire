@@ -50,9 +50,9 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
   threshold after the first free and then serves them from the arena of the thread and **writes zeros into all of it**, and the arenas keep it: **330-480 KB resident for every live thread**
   (2,000 threads: 900 MB). Now `vmBigAlloc` (`mmap`/`VirtualAlloc`, pages that cost nothing until they are touched, `munmap` at the end): **6-9 KB for every live thread** (native tasks 6 KB, native `fire dedicated`
   11 KB). Not changed: the 8 MB default stack of a system thread (virtual, only the touched pages count), the arenas of glibc (`M_ARENA_MAX`: no effect once the blocks are mapped),
-  Windows has no arenas (the blocks come from `VirtualAlloc` there - same effect as the mapping). Test native 5537. 16,000 live threads were not measured again (the machine needed minutes only to start them).
+  Windows has no arenas (the blocks come from `VirtualAlloc` there - same effect as the mapping). Test native 5537 (only the leak of ended threads: starting hundreds of waiting threads takes minutes - every thread that ends wakes every waiter - and the cost per live thread cannot be told from the noise at a number a test can afford; the numbers above are from hand measurements with 800-2,000 threads). 16,000 live threads were not measured again (starting them took minutes).
 Tests: native 5534 (terminate while a thread throws in its `finally`: the handler still gets the exception), 5535 (two exceptions without a handler, the second after the failure), 5536 (a handler that
-throws, one exception waiting, one coming after), 5537 (memory), 5528/5529 changed as above, vm-life 0152/0153. Docs: SPEC 7.6, `14-exceptions.md`, BYTECODE.md, NATIVE_BACKEND.md, THREADING_DESIGN.md.
+throws, one exception waiting, one coming after), 5537 (memory of ended threads), 5528/5529 changed as above, vm-life 0152/0153. Docs: SPEC 7.6, `14-exceptions.md`, BYTECODE.md, NATIVE_BACKEND.md, THREADING_DESIGN.md.
 
 ### Nachtrag 17.12.2026 (2): die Ausnahme eines Threads oder Jobs gehoert dem Handler des Wartenden; ein Destruktor, der am normalen Ende wirft
 
