@@ -1,0 +1,6 @@
+// The toolchain of the column fire-native-O0 (run.sh): forge's gcc toolchain with -O0 instead of -O2 - the same generated C, only the C compiler's level differs.
+{
+  "toolchains": {
+    "gcc-O0": { "extends": "gcc", "optimization": "-O0" }
+  }
+}

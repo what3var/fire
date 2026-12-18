@@ -4,7 +4,7 @@
 #
 #   tests/bench/compare/run.sh [-r reps] [-b "fib loop"] [-l "c rs fire-vm"] [--dist <fire dist>] [--report-only]
 #
-# Languages: c rs java cs node py rb php fire-vm fire-native.  Needs for fire a dist (native/forge/package-dist.sh <dir>): FIRE_DIST or --dist,
+# Languages: c rs java cs node py rb php fire-vm fire-native, and fire native by C compiler (only with -l): fire-native-O0 fire-native-tcc.  Needs for fire a dist (native/forge/package-dist.sh <dir>): FIRE_DIST or --dist,
 # else out/spark (`make`, build.bat), else src/ember/bin/dist, else it is built into build/dist (about 5 minutes).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -12,6 +12,7 @@ repo=$(cd "$here/../../.." && pwd)
 B=$here/build; R=$here/results; S=$here/src
 REPS=${REPS:-5}; REPS_SLOW=${REPS_SLOW:-3}   # the slow ones (py rb php fire-vm) are run REPS_SLOW times
 ALLLANGS="c rs java cs node py rb php fire-vm fire-native"
+CCLANGS="fire-native-O0 fire-native-tcc"   # fire native by C compiler: gcc -O0, TinyCC (not in the default run; the reference stays C with gcc -O2)
 ALLBENCH="hello fib loop float array list alloc method lambda string"
 langs=$ALLLANGS; benches=$ALLBENCH; dist=${FIRE_DIST:-}; report_only=0
 while [ $# -gt 0 ]; do
@@ -32,7 +33,7 @@ srcdir() { case $1 in node) echo js;; fire-*) echo fire;; *) echo "$1";; esac; }
 srcname() { if [ "$1" = java ]; then echo "${2^}_"; else echo "$2"; fi; }   # Java: class names Fib_, Loop_, ...
 have() { case $1 in
     c) command -v gcc;; rs) command -v rustc;; java) command -v javac;; cs) command -v dotnet;; node) command -v node;;
-    py) command -v python3;; rb) command -v ruby;; php) command -v php;; fire-*) [ -x "${dist:-/nonexistent}/forge" ] && echo ok;; esac >/dev/null 2>&1; }
+    py) command -v python3;; rb) command -v ruby;; php) command -v php;; fire-native-tcc) command -v tcc && [ -x "${dist:-/nonexistent}/forge" ];; fire-*) [ -x "${dist:-/nonexistent}/forge" ] && echo ok;; esac >/dev/null 2>&1; }
 
 # sizes
 declare -A SN SM
@@ -72,6 +73,8 @@ P
         php) echo "php $out" > "$d/$b.cmd" ;;
         fire-vm) "$dist/forge" bytecode "$out" -o "$d/$b.fbc" -m RELEASE >"$log" 2>&1 && echo "$dist/fire $d/$b.fbc" > "$d/$b.cmd" ;;
         fire-native) "$dist/forge" build "$out" --engine native -m RELEASE --toolchain "${FIRE_BENCH_TOOLCHAIN:-gcc}" -o "$d/$b" >"$log" 2>&1 && echo "$d/$b" > "$d/$b.cmd" ;;
+        fire-native-O0) "$dist/forge" build "$out" --engine native -m RELEASE --toolchain gcc-O0 --config "$here/gcc-O0.native.json" -o "$d/$b" >"$log" 2>&1 && echo "$d/$b" > "$d/$b.cmd" ;;
+        fire-native-tcc) "$dist/forge" build "$out" --engine native -m RELEASE --toolchain tcc -o "$d/$b" >"$log" 2>&1 && echo "$d/$b" > "$d/$b.cmd" ;;
     esac
     [ -s "$d/$b.cmd" ]
 }
@@ -117,7 +120,7 @@ fi
 
 # --- report
 report() {
-    awk -F'\t' -v langs="$ALLLANGS" '
+    awk -F'\t' -v langs="$ALLLANGS $CCLANGS" '
     BEGIN { n = split(langs, L, " ") }
     { st[$1,$2]=$3; sm[$1,$2]=$4; cpu[$1,$2]=$5; ker[$1,$2]=$6; if (!($1 in seen)) { seen[$1]=1; order[++nb]=$1 } ; have[$2]=1 }
     function cell(b, l, arr, ref, isk,   v) {
