@@ -1962,6 +1962,22 @@
     "fallback": "Nie można zapisywać w {wanted} - instalacja dla tego użytkownika: {folder}",
     "noFolder": "Folder obok forge",
     "installedForUser": "Brak prawa zapisu, zainstalowano dla tego użytkownika: {folder}",
+    "espPath": "{wanted} nie nadaje się dla SDK ESP ({problem}) - działają tylko w folderach bez spacji i nawiasów. Instalacja trafi do {folder}.",
+    "espNotWritable": "brak możliwości zapisu",
+    "espNoFolder": "SDK ESP potrzebują folderu z możliwością zapisu i bez spacji oraz nawiasów w ścieżce - żaden nie pasował (sprawdzono: {tried}). Podaj folder poniżej.",
+    "problem": {
+      "space": "spacja w ścieżce",
+      "parenthesis": "nawias w ścieżce",
+      "length": "ścieżka dłuższa niż {length} znaków"
+    },
+    "espFolder": {
+      "label": "Folder dla SDK ESP (bez spacji i nawiasów w ścieżce; fire instaluje SDK pod nim):",
+      "hint": "C:\\Espressif, /opt/esp",
+      "empty": "Podaj folder.",
+      "relative": "Podaj pełną ścieżkę folderu.",
+      "problem": "Ten folder nie nadaje się dla SDK ESP: {problem}.",
+      "notWritable": "Nie można zapisywać w {folder}."
+    },
     "notFound": "Instalacja się zakończyła, ale spark nie znajduje jej w {folder}.",
     "sizeMb": "około {size} MB",
     "sizeGb": "około {size} GB",

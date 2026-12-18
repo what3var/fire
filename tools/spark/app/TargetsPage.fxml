@@ -7,6 +7,12 @@
   <local:TargetCard Name="esp32Card"/>
   <local:TargetCard Name="esp32moreCard"/>
   <local:TargetCard Name="esp8266Card"/>
+  <!-- shown only when the ESP SDKs have no folder without a space or a parenthesis that can be written (TargetSetup.EspPlaceFor): the user names one -->
+  <StackPanel Name="espFolderBox" Spacing="4" Visible="false">
+    <Label Name="espFolderLabel" WordWrap="true"/>
+    <TextBox Name="espFolder" Width="-1" Height="28" OnChange="EspFolderChanged"/>
+    <Label Name="espFolderProblem" WordWrap="true"/>
+  </StackPanel>
   <Label Name="total" WordWrap="true"/>
   <Label Name="where" WordWrap="true"/>
 </StackPanel>

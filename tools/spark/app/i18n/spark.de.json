@@ -1962,6 +1962,22 @@
     "fallback": "{wanted} ist nicht beschreibbar - installiert wird für diesen Benutzer: {folder}",
     "noFolder": "Der Ordner neben forge",
     "installedForUser": "Nicht beschreibbar, für diesen Benutzer installiert: {folder}",
+    "espPath": "{wanted} ist für die ESP-SDKs ungeeignet ({problem}) - sie laufen nur in Ordnern ohne Leerzeichen und Klammern. Installiert wird stattdessen in {folder}.",
+    "espNotWritable": "nicht beschreibbar",
+    "espNoFolder": "Die ESP-SDKs brauchen einen beschreibbaren Ordner ohne Leerzeichen und Klammern im Pfad - keiner war brauchbar (geprüft: {tried}). Gib unten einen an.",
+    "problem": {
+      "space": "Leerzeichen im Pfad",
+      "parenthesis": "Klammer im Pfad",
+      "length": "Pfad länger als {length} Zeichen"
+    },
+    "espFolder": {
+      "label": "Ordner für die ESP-SDKs (ohne Leerzeichen und Klammern im Pfad; fire installiert die SDKs darunter):",
+      "hint": "C:\\Espressif, /opt/esp",
+      "empty": "Gib einen Ordner an.",
+      "relative": "Gib den vollständigen Pfad des Ordners an.",
+      "problem": "Dieser Ordner eignet sich nicht für die ESP-SDKs: {problem}.",
+      "notWritable": "In {folder} kann nichts geschrieben werden."
+    },
     "notFound": "Die Installation ist beendet, spark findet sie aber nicht in {folder}.",
     "sizeMb": "etwa {size} MB",
     "sizeGb": "etwa {size} GB",

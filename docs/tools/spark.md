@@ -193,10 +193,15 @@ opaque; the dialogs keep acrylic, the panels in windows of their own follow the 
   (ESP8266_RTOS_SDK v3.4 with its tools and Python environment, about 0.7 GB; needs git - the page *Git* - and Python 3, which a step *Python 3.11* installs on Windows when there is none). What is installed already is shown as such with its
   folder (the lookups are the ones that forge and spark use later) and is not downloaded again; the choice is kept in `spark.targetsChosen` (`old`, `esp32`, `esp32more`, `esp8266`), the folder an
   installation used in `spark.targetFolderOld`, `targetFolderEsp32`, `targetFolderEsp32more` (the ESP-IDF whose RISC-V tools the further chips use), `targetFolderEsp8266` and `targetFolderPython`. **Where it goes:** into the folder `Toolchains` next to forge
-  (`Toolchains/watcom`, `Toolchains/python`, `Toolchains/esp/<version>/esp-idf`, `Toolchains/esp/v3.4/ESP8266_RTOS_SDK`; Espressif's tools stay in `~/.espressif`) - the setup of fire makes it writable for everyone - when spark can
+  (`Toolchains/watcom`, `Toolchains/python`; Espressif's tools stay in `~/.espressif`) - the setup of fire makes it writable for everyone - when spark can
   really write a file there; when it cannot, the targets go to the folders of the user - Open Watcom into `%LOCALAPPDATA%\fire\Toolchains` (Linux and macOS:
-  `$XDG_DATA_HOME/fire/Toolchains`, else `~/.local/share/fire/Toolchains`), ESP-IDF and ESP8266_RTOS_SDK into `~/esp` (`%USERPROFILE%\esp`) - and the box and the step say
-  "installed for this user: <folder>"; forge and spark look there too. **Later:** *Tools > Install Additional Targets...* opens only this page (no other
+  `$XDG_DATA_HOME/fire/Toolchains`, else `~/.local/share/fire/Toolchains`) - and the box and the step say "installed for this user: <folder>"; forge and spark look there too.
+  **The ESP SDKs are the exception** (ESP8266_RTOS_SDK v3.4 and ESP-IDF before 5.0 do not run from a path with a space or a parenthesis, Espressif's guide for 5.x asks for no spaces,
+  no parentheses and at most 90 characters on Windows): `Toolchains/esp/<version>/esp-idf` and `Toolchains/esp/v3.4/ESP8266_RTOS_SDK` only when the SDK's path in it is clean and
+  `Toolchains/esp` can be written; else **`C:\Espressif`** (Windows) or **`~/esp`** (Linux, macOS) - the card names the folder and says why. When that cannot be used either (not writable, a
+  home folder with a space) the page shows a field *Folder for the ESP SDKs* (checked as you type: absolute, no space, no parenthesis, at most 90 characters on Windows, writable;
+  a folder that fails is refused with the reason and not kept; a good one is kept in `spark.targetFolderEspRoot`); without one the step stops with that note. An SDK that is installed already
+  in a path with a space (an earlier installation under `C:\Program Files`) is not touched: spark warns before a build or a flash with it ([ESP8266](../targets/esp8266.md#a-path-with-a-space)). **Later:** *Tools > Install Additional Targets...* opens only this page (no other
   page, nothing else is applied); the downloads, the progress and the failures are the same ([first steps](first-steps.md#the-setup-wizard)).
   For tests and mirrors the addresses and folders can be changed by the environment: `FIRE_TARGETS_MIRROR` (the base address of the downloads fire does itself),
   `FIRE_TARGETS_ESP8266_REPO`, `FIRE_TARGETS_ROOT`, `FIRE_TARGETS_USER_ROOT`, `FIRE_TARGETS_USER_ESP`, `FIRE_TARGETS_WORK`, `FIRE_TARGETS_GIT`, `FIRE_TARGETS_PYTHON`,

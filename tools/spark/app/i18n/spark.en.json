@@ -1962,6 +1962,22 @@
     "fallback": "{wanted} cannot be written - it will be installed for this user: {folder}",
     "noFolder": "The folder next to forge",
     "installedForUser": "Not writable, installed for this user: {folder}",
+    "espPath": "{wanted} does not suit the ESP SDKs ({problem}) - they only run from folders without spaces or parentheses. Installed in {folder} instead.",
+    "espNotWritable": "cannot be written",
+    "espNoFolder": "The ESP SDKs need a folder that can be written and has no spaces or parentheses in its path - none was usable (tried: {tried}). Enter one below.",
+    "problem": {
+      "space": "a space in the path",
+      "parenthesis": "a parenthesis in the path",
+      "length": "the path is longer than {length} characters"
+    },
+    "espFolder": {
+      "label": "Folder for the ESP SDKs (no spaces or parentheses in the path; fire installs the SDKs below it):",
+      "hint": "C:\\Espressif, /opt/esp",
+      "empty": "Enter a folder.",
+      "relative": "Enter the full path of the folder.",
+      "problem": "This folder does not suit the ESP SDKs: {problem}.",
+      "notWritable": "Nothing can be written to {folder}."
+    },
     "notFound": "The installation ended, but spark does not find it in {folder}.",
     "sizeMb": "about {size} MB",
     "sizeGb": "about {size} GB",

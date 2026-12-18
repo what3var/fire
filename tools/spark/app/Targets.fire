@@ -153,16 +153,21 @@ namespace SparkApp {
     class TargetPlace {
         public string Folder = ""
         public bool Fallback = false
-        // the line the step says first when it is the per-user folder ("")
+        // the line the step says first when it is the per-user folder, or when the ESP SDKs go elsewhere than the folder Toolchains ("")
         public string Note = ""
+        // the ESP SDKs: no folder without a space or a parenthesis that can be written - the user is asked for one (Note says why; Folder is "")
+        public bool NeedsFolder = false
     }
 
     // The additional targets: the catalog (what exists, how it is found), the places (the folder Toolchains next to forge - shared by the users of the machine,
     // writable for everyone after the installation of fire -; when that cannot be written the folders of the user), the choice that is kept in the settings
     // and the steps of the preparation that install them - each one a lane of its own, so they run side by side with the standard packages.
+    // The ESP SDKs (ESP-IDF, ESP8266_RTOS_SDK) are the exception to that: ESP8266_RTOS_SDK v3.4 and ESP-IDF before 5.0 do not run from a path with a space or a
+    // parenthesis (Espressif's guide for Windows asks for no spaces or parentheses and at most 90 characters for v5.x as well), so they go into Toolchains/esp only when
+    // that path is clean and can be written, else into C:\Espressif (Windows) or ~/esp - and when neither can be used the page asks for a folder (EspPlaceFor).
     // For tests and mirrors: FIRE_TARGETS_MIRROR (the base address of the files fire downloads itself: Open Watcom's zip, EIM's release list and program),
     // FIRE_TARGETS_ESP8266_REPO (the git repository), FIRE_TARGETS_ROOT (the folder Toolchains), FIRE_TARGETS_USER_ROOT (the per-user Toolchains),
-    // FIRE_TARGETS_USER_ESP (the per-user esp folder), FIRE_TARGETS_WORK (downloads), FIRE_TARGETS_GIT / FIRE_TARGETS_PYTHON (the programs),
+    // FIRE_TARGETS_USER_ESP (the folder of the ESP SDKs that has no space: C:\Espressif on Windows, ~/esp elsewhere), FIRE_TARGETS_WORK (downloads), FIRE_TARGETS_GIT / FIRE_TARGETS_PYTHON (the programs),
     // FIRE_TARGETS_PYTHON_INSTALLER (a file of the mirror that is run as the installer of Python on any system - the fake of a test; Python is installed by
     // fire on Windows only).
     class TargetSetup {
@@ -270,11 +275,13 @@ namespace SparkApp {
             return IO.Path.Combine(IO.Path.Combine(xdg, "fire"), "Toolchains")
         }
 
-        // The per-user folder of the ESP SDKs: ~/esp (%USERPROFILE%\esp) - the usual place of the lookup of ESP-IDF and ESP8266_RTOS_SDK.
+        // The folder of the ESP SDKs when Toolchains cannot hold them: C:\Espressif on Windows (where Espressif's installer EIM keeps its tools), ~/esp elsewhere
+        // (Espressif's convention; the usual place of the lookups of ESP-IDF and ESP8266_RTOS_SDK) - Spark.Services.EspIdf.SafeRoot. May be unusable itself (a home
+        // with a space, not writable): EspPlaceFor checks it.
         public static string UserEsp() {
             var own = TargetSetup.Env("FIRE_TARGETS_USER_ESP")
             if (own != "") { return own }
-            return IO.Path.Combine(TargetSetup.Home(), "esp")
+            return Spark.Services.EspIdf.SafeRoot(Environment.Platform, TargetSetup.Home())
         }
 
         static string Home() {
@@ -317,33 +324,108 @@ namespace SparkApp {
             } catch (Exception e) { return false }
         }
 
-        // The place of a target: the shared folder when it can be written, else the folder of the user (with the note the step says first).
+        // The place of a target: the shared folder when it can be written, else the folder of the user (with the note the step says first). The ESP SDKs: EspPlaceFor.
         public static TargetPlace PlaceOf(Workbench bench, string id) {
-            var p = new TargetPlace()
             var shared = TargetSetup.SharedRoot(bench)
-            var esp = id == "esp32" || id == "esp32more" || id == "esp8266"
             var wanted = shared == undefined ? "" : shared
-            var place = wanted == "" ? "" : (esp ? IO.Path.Combine(wanted, "esp") : wanted)
-            if (place != "" && TargetSetup.Writable(place)) {
-                p.Folder = place
+            if (id == "esp32" || id == "esp32more" || id == "esp8266") {
+                var os = Environment.Platform
+                var inShared = wanted == "" ? "" : IO.Path.Combine(wanted, "esp")
+                var safe = TargetSetup.UserEsp()
+                var chosen = TargetSetup.EspChosen(bench)
+                var writable = new List<string>()
+                foreach (c in [inShared, safe, chosen]) {
+                    string folder = c
+                    if (folder != "" && !writable.Contains(folder) && TargetSetup.Writable(folder)) { writable.Add(folder) }
+                }
+                return TargetSetup.EspPlaceFor(os, id, wanted, safe, chosen, writable)
+            }
+            var p = new TargetPlace()
+            if (wanted != "" && TargetSetup.Writable(wanted)) {
+                p.Folder = wanted
                 return p
             }
             p.Fallback = true
-            p.Folder = esp ? TargetSetup.UserEsp() : TargetSetup.UserRoot()
+            p.Folder = TargetSetup.UserRoot()
             p.Note = I18n.Format("spark", "targets.fallback", "wanted", wanted == "" ? I18n.Text("spark", "targets.noFolder") : wanted, "folder", p.Folder)
             return p
         }
 
-        // The folder an SDK or toolchain goes into inside the place: Open Watcom <place>/watcom, Python <place>/python, ESP-IDF <place>/<version>/esp-idf, ESP8266_RTOS_SDK
-        // <place>/<tag>/ESP8266_RTOS_SDK (both found by the lookup of spark by the pattern `esp/*/...`).
-        public static string TargetFolder(string id, string place) {
-            if (id == "old") { return IO.Path.Combine(place, "watcom") }
-            if (id == "python") { return IO.Path.Combine(place, "python") }
+        // The folder of the ESP SDKs (pure: the platform and what can be written are parameters). The rule, in this order:
+        //  1. Toolchains/esp (`shared` is Toolchains) when the SDK path in it has no space, no parenthesis (and on Windows at most 90 characters) and it can be written;
+        //  2. `safe` - C:\Espressif on Windows, ~/esp elsewhere - when the SDK path in it is clean as well and it can be written;
+        //  3. `chosen`, the folder the user typed on the page (spark.targetFolderEspRoot) when it was needed, if it is clean and can be written;
+        //  4. none: NeedsFolder - the page says why and asks for a folder without spaces (the step stops with the same note when it still has none).
+        // `writable` holds the place folders (<Toolchains>/esp, safe, chosen) that can be written. A folder of Toolchains that is only not writable is the old fallback
+        // (the note of targets.fallback); one that is unusable for its path says that (targets.espPath).
+        public static TargetPlace EspPlaceFor(string os, string id, string toolchains, string safe, string chosen, List<string> writable) {
+            var p = new TargetPlace()
+            var inShared = toolchains == "" ? "" : Spark.Services.EspIdf.Join(os, [toolchains, "esp"])
+            var why = ""
+            if (inShared != "") {
+                var problem = Spark.Services.EspIdf.PathKind(os, TargetSetup.TargetFolderFor(os, id, inShared))
+                if (problem == "" && writable.Contains(inShared)) {
+                    p.Folder = inShared
+                    return p
+                }
+                why = problem
+            }
+            var wanted = toolchains == "" ? I18n.Text("spark", "targets.noFolder") : toolchains
+            var tried = new List<string>()
+            foreach (c in [safe, chosen]) {
+                string folder = c
+                if (folder == undefined || folder == "") { continue }
+                var problem = Spark.Services.EspIdf.PathKind(os, TargetSetup.TargetFolderFor(os, id, folder))
+                if (problem == "" && writable.Contains(folder)) {
+                    p.Folder = folder
+                    p.Fallback = true
+                    p.Note = why == "" ? I18n.Format("spark", "targets.fallback", "wanted", wanted, "folder", folder)
+                        : I18n.Format("spark", "targets.espPath", "wanted", wanted, "problem", TargetSetup.ProblemText(why), "folder", folder)
+                    return p
+                }
+                tried.Add(problem == "" ? folder + " (" + I18n.Text("spark", "targets.espNotWritable") + ")" : folder + " (" + TargetSetup.ProblemText(problem) + ")")
+            }
+            p.NeedsFolder = true
+            p.Fallback = true
+            p.Note = I18n.Format("spark", "targets.espNoFolder", "tried", tried.Count == 0 ? wanted : "; ".Join(tried))
+            return p
+        }
+
+        // What is wrong with a folder as the page says it: a space, a parenthesis or a length (Spark.Services.EspIdf.PathKind: "space", "parenthesis", "length").
+        public static string ProblemText(string kind) {
+            return I18n.Format("spark", "targets.problem." + kind, "length", Spark.Services.EspIdf.MaxPathLength)
+        }
+
+        // The check of a folder the user typed for the ESP SDKs: "" it is usable, else what is wrong (no folder, a relative one, a space or a parenthesis in the path, too
+        // long, it cannot be written). `os` and `writable` as in EspPlaceFor; the SDK folders are the longest ones (an ESP-IDF in <folder>/<version>/esp-idf).
+        public static string CheckEspFolder(string os, string folder, bool writable) {
+            var f = folder.Trim()
+            if (f == "") { return I18n.Text("spark", "targets.espFolder.empty") }
+            var absolute = os == "windows" ? (f.Length > 2 && f.Substring(1, 1) == ":") || f.StartsWith("\\\\") : f.StartsWith("/")
+            if (!absolute) { return I18n.Text("spark", "targets.espFolder.relative") }
+            var kind = Spark.Services.EspIdf.PathKind(os, TargetSetup.TargetFolderFor(os, "esp8266", f))
+            if (kind != "") { return I18n.Format("spark", "targets.espFolder.problem", "problem", TargetSetup.ProblemText(kind)) }
+            if (!writable) { return I18n.Format("spark", "targets.espFolder.notWritable", "folder", f) }
+            return ""
+        }
+
+        // The folder the SDKs of ESP go into ("": none was needed so far) - what the user typed on the page when no folder without spaces could be used.
+        public static string EspChosen(Workbench bench) { return bench.Settings.Get("spark", "targetFolderEspRoot", "")!string }
+
+        public static undefined RememberEspRoot(Workbench bench, string folder) { bench.Settings.Set("spark", "targetFolderEspRoot", folder.Trim()) }
+
+        // The folder a target goes into inside the place: Open Watcom <place>/watcom, Python <place>/python, ESP-IDF <place>/<version>/esp-idf, ESP8266_RTOS_SDK
+        // <place>/<tag>/ESP8266_RTOS_SDK (both found by the lookup of spark by the pattern `esp/*/...`, on Windows also C:\Espressif\*\...).
+        public static string TargetFolder(string id, string place) { return TargetSetup.TargetFolderFor(Environment.Platform, id, place) }
+
+        public static string TargetFolderFor(string os, string id, string place) {
+            if (id == "old") { return Spark.Services.EspIdf.Join(os, [place, "watcom"]) }
+            if (id == "python") { return Spark.Services.EspIdf.Join(os, [place, "python"]) }
             if (id == "esp32" || id == "esp32more") {
                 var version = TargetSetup.Choice.Known ? TargetSetup.Choice.Version : TargetSetup.IdfFallbackVersion
-                return IO.Path.Combine(IO.Path.Combine(place, version), "esp-idf")
+                return Spark.Services.EspIdf.Join(os, [place, version, "esp-idf"])
             }
-            return IO.Path.Combine(IO.Path.Combine(place, TargetSetup.Esp8266Tag), "ESP8266_RTOS_SDK")
+            return Spark.Services.EspIdf.Join(os, [place, TargetSetup.Esp8266Tag, "ESP8266_RTOS_SDK"])
         }
 
         // ---- what is there ----
@@ -360,6 +442,13 @@ namespace SparkApp {
                 // (the Toolchains of the user as well: forge's lookup - and a copy of a Toolchains folder - looks there too)
                 var user = TargetSetup.Env("FIRE_TARGETS_USER_ROOT")
                 if (user != "") { l.ProgramFolders.Add(IO.Path.GetDirectoryName(user)) }
+            }
+            // (the folder the user named for the ESP SDKs - TargetSetup.EspPlaceFor: <folder>/<version>/esp-idf, <folder>/<tag>/ESP8266_RTOS_SDK)
+            var chosen = TargetSetup.EspChosen(bench)
+            if (chosen != "") {
+                var patterns = l.PatternsOf()
+                patterns.Add(Spark.Services.EspIdf.Join(l.Os, [chosen, "*", l.Wanted() == Spark.Services.EspIdf.Rtos ? "ESP8266_RTOS_SDK" : "esp-idf"]))
+                l.Patterns = take patterns
             }
             return l
         }
@@ -609,6 +698,8 @@ namespace SparkApp {
         string folder = ""
         // ESP32: the further chips go with it
         bool withMore = false
+        // the SDK goes into the folder the user named (TargetSetup.EspChosen): the lookups of a build do not know it - see After
+        bool custom = false
 
         construct(Workbench bench, string id, bool withMore = false) {
             this.bench = bench
@@ -621,6 +712,10 @@ namespace SparkApp {
             if (this.id != "python" && TargetSetup.FoundOf(this.bench, this.id) != "") { return "done" }
             var script = TargetSetup.WriteScript()
             var place = TargetSetup.PlaceOf(this.bench, this.id)
+            // (the ESP SDKs: no folder without a space that can be written, and none was entered on the page)
+            if (place.NeedsFolder) { return place.Note }
+            var chosen = TargetSetup.EspChosen(this.bench)
+            this.custom = chosen != "" && place.Folder == chosen && (this.id == "esp32" || this.id == "esp32more" || this.id == "esp8266")
             this.folder = TargetSetup.TargetFolder(this.id, place.Folder)
             var work = TargetSetup.WorkFolder()
             var args = new List<string>(["run", script, "--"])
@@ -674,6 +769,9 @@ namespace SparkApp {
                 TargetSetup.RememberFolder(this.bench, this.id, this.folder)
                 return ""
             }
+            // (ESP8266_RTOS_SDK in a folder that the user named: no list of installations like EIM's tells the builds where it is - the folder of the settings does, when
+            // the user has set none; an ESP-IDF is found through the record of EIM)
+            if (this.custom && this.id == "esp8266" && ("" + this.bench.Settings.Get("spark", "idf8266Path", "")).Trim() == "") { this.bench.Settings.Set("spark", "idf8266Path", this.folder) }
             // (what spark finds later must find it: the same lookup as the page's "already installed")
             var found = TargetSetup.FoundOf(this.bench, this.id)
             if (found == "") { return I18n.Format("spark", "targets.notFound", "folder", this.folder) }

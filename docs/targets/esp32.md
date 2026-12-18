@@ -9,7 +9,8 @@ debugs it on the board over its serial port.
    *Tools > Install Additional Targets...*) ticks **ESP32 boards** and installs the **newest stable ESP-IDF** that Espressif's installer EIM offers
    (read from EIM's own list `https://dl.espressif.com/dl/esp-idf/idf_versions.json` - a release `v<numbers>`, no pre-release -, not a version fire pins; v6.1.1 in
    12/2026, shown on the card; when the list cannot be read - offline, a mirror without it - the minimum **v6.1.1** is taken and the card says so) with its tools through EIM
-   into `Toolchains/esp/<version>/esp-idf` next to forge (about 3 GB; where that folder cannot be written: `~/esp/<version>/esp-idf`). The **ESP32 boards** card
+   into `Toolchains/esp/<version>/esp-idf` next to forge (about 3 GB) - when the path of `Toolchains` has no space and no parenthesis and can be written; else into
+   `C:\Espressif\<version>\esp-idf` (Windows) or `~/esp/<version>/esp-idf` ([a path with a space](#a-path-with-a-space)). The **ESP32 boards** card
    installs the common chips of that release: `esp32`, `esp32s2`, `esp32s3`, `esp32c3`, `esp32c6` (the same ones are the minimum when the list cannot be read). The
    rarer chips are a card of their own, **Further ESP32 chips** ([below](#further-chips)); the preview chips of a release - `esp32s31`, `esp32c5`, `esp32c61` -
    are on neither card. spark's target is `esp32`, the other chips are there for `idf.py set-target`.
@@ -92,7 +93,7 @@ counts as its parent) and **is an ESP-IDF** - a folder with `components/esp8266`
    `%USERPROFILE%\.espressif\tools\eim_idf.json`, Linux/macOS `~/.espressif/tools/eim_idf.json`: the one EIM selected (`idfSelectedId`), else the
    highest version;
 5. the usual folders - Windows `C:\esp\*\esp-idf`, `C:\esp\esp-idf`, `%USERPROFILE%\esp\*\esp-idf`, `%USERPROFILE%\esp\esp-idf`,
-   `C:\Espressif\frameworks\esp-idf-*`, `%USERPROFILE%\.espressif\frameworks\esp-idf-*`; Linux/macOS `~/esp/esp-idf`, `~/esp/*/esp-idf`,
+   `C:\Espressif\*\esp-idf`, `C:\Espressif\esp-idf` (where the setup wizard puts it), `C:\Espressif\frameworks\esp-idf-*`, `%USERPROFILE%\.espressif\frameworks\esp-idf-*`; Linux/macOS `~/esp/esp-idf`, `~/esp/*/esp-idf`,
    `~/.espressif/*/esp-idf`, `~/.espressif/frameworks/esp-idf-*`, `/opt/esp-idf`, `/opt/esp/esp-idf`; then `Toolchains/esp-idf` and
    `Toolchains/esp/*/esp-idf` next to spark and forge - of all of them the **highest version** (`tools/cmake/version.cmake`, else the folder name:
    v6.1.1 is above v5.5, v5.10 above v5.9).
@@ -105,6 +106,16 @@ machine), so nothing is set for them. **Only** when a tools folder lies next to 
 `python_env` or `dist` in it, or `Toolchains/esp/.espressif`; it must exist and hold `tools`, `python_env`, `dist` or `idf-env.json`) - the command begins with
 `IDF_TOOLS_PATH=<that folder>` (PowerShell `$env:IDF_TOOLS_PATH = '...'; ` before the export script, bash `export IDF_TOOLS_PATH='...'; `), neither with EIM's activation
 script (it sets the tools itself) nor against an `IDF_TOOLS_PATH` of the machine.
+
+### A path with a space
+
+ESP-IDF before 5.0 does not run from a path with a space or a parenthesis (ESP8266_RTOS_SDK v3.4 does not either - [esp8266.md](esp8266.md#a-path-with-a-space)); for 5.x Espressif's
+guide for Windows still asks for a path of ESP-IDF and Python without spaces and parentheses and of at most 90 characters. The setup wizard puts ESP-IDF only into a
+path of that kind (`Toolchains/esp` when it is clean and writable, else `C:\Espressif` on Windows, `~/esp` elsewhere; the page asks for a folder when none of them can be
+used). With an ESP-IDF 5.0 or later in a path with a space spark only warns, softly, before a build or a flash: *Warning: the ESP-IDF path contains a space: <path>.
+Espressif recommends a path without spaces and parentheses (on Windows at most 90 characters); if the build or the flash fails, install the SDK in a folder without them ...* -
+whether 5.x runs for good from such a path is **not tested** here; before 5.0 (or a version that cannot be read) the warning says it will not. The run goes on either
+way, and a failed flash adds *- the SDK path contains a space: <path>* to its message.
 
 Nothing found: the flash fails with *ESP-IDF not found: set IDF_PATH (or "idfPath" in spark's settings) ... Looked in: ...* and the list of what was
 looked at.

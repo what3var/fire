@@ -573,7 +573,9 @@ Tick what you want and press **Finish**: the downloads run side by side with the
 started again where they stopped. A target that is there already is shown as installed and not downloaded again. The targets go into the folder `Toolchains`
 next to spark; where that cannot be written, into your own folders (the box says which), and spark and forge find them there - also when you copy the
 `Toolchains` folder to another place or machine (nothing is stored as an absolute path). The tools of Espressif (compilers, OpenOCD, Python environments) stay where Espressif
-keeps them (`~/.espressif`, `%USERPROFILE%\.espressif`, EIM's own folder), only the SDKs and Python go into `Toolchains`. Not now? **Tools > Install
+keeps them (`~/.espressif`, `%USERPROFILE%\.espressif`, EIM's own folder). **The ESP SDKs do not go into a path with a space or a parenthesis** (ESP8266_RTOS_SDK and ESP-IDF before 5.0 do not run
+from one - and fire is usually installed under `C:\Program Files`): they go into `Toolchains/esp` only when that path is clean, else into `C:\Espressif` (Windows) or `~/esp`, which the box
+names; when neither can be written the page asks for a folder without spaces. Not now? **Tools > Install
 Additional Targets...** shows only this page whenever you want it ([the details](spark.md)).
 
 ## Other targets: the ESP32

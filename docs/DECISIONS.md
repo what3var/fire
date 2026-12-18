@@ -14,6 +14,32 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 18.12.2026: die ESP-SDKs gehören in einen Pfad ohne Leerzeichen und Klammern (`C:\Espressif`, `~/esp`), spark warnt vor einem Pfad mit Leerzeichen
+
+(Written in English like the docs; the older entries of this file are German.) **Finding.** The ESP8266 debug on Windows failed at the flash with `python.exe: can't open file
+'C:\\Program': [Errno 2] No such file or directory` and *The flash failed (idf.py exit code 2)*. The command spark builds quotes every argument correctly (tests of `espidf_tests.fire`);
+the cause is the place of the SDK: the setup wizard put ESP8266_RTOS_SDK into `C:\Program Files\spark\Toolchains\esp\v3.4\ESP8266_RTOS_SDK`, and **ESP8266_RTOS_SDK v3.4 - the last release, there
+is no newer state that fixes it - and ESP-IDF before 5.0 do not take a space in their path** (the path is split at the space when `idf.py` calls esptool and CMake). Espressif's
+guide for Windows asks for 5.x as well: no spaces and no parentheses in the path of Python and ESP-IDF, at most 90 characters. Open Watcom and the other targets of `Toolchains` do not mind a space.
+
+**Decision of the owner, 18.12.2026:** **"Ja, Espressiv und eine Warnung sind ok"** (to: the ESP SDKs into `C:\Espressif`, the place where Espressif's installer EIM keeps its tools, and a warning
+for what is installed already). Implemented as:
+
+1. **Rule for the place** (`TargetSetup.EspPlaceFor`, `tools/spark/app/Targets.fire`; pure, the system is a parameter): the SDKs of the ESP family (ESP-IDF, ESP8266_RTOS_SDK) go into
+   `Toolchains/esp/<version-or-tag>/...` only when the path of the SDK there has **no space, no parenthesis** (and on Windows is **at most 90 characters**) and `Toolchains/esp` can be written
+   (a real try, as before); else into **`C:\Espressif`** (Windows) or **`~/esp`** (Linux, macOS) under the same conditions; else the page asks for a folder (the field *Folder for the ESP
+   SDKs*, kept in `spark.targetFolderEspRoot`), which is checked - **a folder with a space or a parenthesis is refused, not confirmed** (the simplest consistent rule: the wizard never installs
+   where the SDK cannot run; a user who really wants such a folder sets the SDK by hand in the options, where only the warning applies). The folder `Toolchains` stays what it was for Open Watcom and
+   Python; Python and Espressif's tools stay where they are. The lookups look at the new places as well (`C:\Espressif\*\esp-idf`, `C:\Espressif\*\ESP8266_RTOS_SDK`, `~/esp` was there) and the
+   Python of the wizard in `Toolchains/python` is found for an SDK outside of `Toolchains` (`EspIdfInstall.Python`).
+2. **Warning for what is installed already** (`EspIdf.PathWarning`, `FlashHint`): before a build or a flash with an SDK whose path has a space or a parenthesis (`DebugEsp32` through
+   `OnBuildLine`, `DebugRun` through `OnOutput`) spark says why and what to do - strict for ESP8266_RTOS_SDK and ESP-IDF before 5.0 (or of an unknown version), soft ("Espressif recommends")
+   for ESP-IDF 5.0 and later - and **goes on**; when the flash then fails the message says *- the SDK path contains a space: <path>*.
+
+Docs: `docs/targets/esp8266.md` and `esp32.md` ("A path with a space"), `docs/tools/spark.md`, `docs/tools/first-steps.md`, `docs/spark/SERVICES.md`. Tests: `EspIdfTests.PathRule`, `PathWarnings`, `ResolveNotes`,
+`RunWarnings`, `WizardPython`, `Usual`, `Patterns8266`; `TargetSetupTests.EspPlaceRule`, `EspNotInSpacedToolchains`, `EspFolderAsked`. Open (ROADMAP_IDE.md): whether ESP-IDF 5.x runs for good from a path with a
+space (untested), and the Python of the wizard in a `Toolchains` under `C:\Program Files`.
+
 ### Nachtrag 17.12.2026 (4): `this.field = try take value` im Setter und ein frisches Objekt an eine Property mit Probe
 
 (Written in English like the docs; the older entries of this file are German.) Two bugs of the implementation, not changes of the specification: (1) `this.f = try take

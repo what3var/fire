@@ -1089,6 +1089,236 @@ class TargetSetupTests {
         TargetFixture.Done()
     }
 
+    [Test "where the ESP SDKs go (TargetSetup.EspPlaceFor, built for Windows and for Linux): Toolchains/esp when its path has no space, no parenthesis (and on Windows at most 90 characters) and can be written; else C:\\Espressif (Windows) or ~/esp - the note says why; a folder of the user that is clean and writable next; none: the page asks for one. The other targets keep Toolchains"]
+    undefined EspPlaceRule() {
+        var w = "windows"
+        var l = "linux"
+        var ok = new List<string>(["C:\\Program Files\\spark\\Toolchains\\esp", "C:\\Espressif", "D:\\fire\\Toolchains\\esp", "C:\\Program Files (x86)\\f\\Toolchains\\esp"])
+        // Windows: the folder Toolchains of the installer is under C:\Program Files - a space: C:\Espressif, and the note says why
+        var p = SparkApp.TargetSetup.EspPlaceFor(w, "esp8266", "C:\\Program Files\\spark\\Toolchains", "C:\\Espressif", "", ok)
+        Testing.Assert.AreEqual("C:\\Espressif", p.Folder)
+        Testing.Assert.IsTrue(p.Fallback && !p.NeedsFolder)
+        Testing.Assert.IsTrue(Prep.Has(p.Note, "C:\\Program Files\\spark\\Toolchains") && Prep.Has(p.Note, "a space in the path") && Prep.Has(p.Note, "C:\\Espressif"), p.Note)
+        Testing.Assert.AreEqual("C:\\Espressif\\v3.4\\ESP8266_RTOS_SDK", SparkApp.TargetSetup.TargetFolderFor(w, "esp8266", p.Folder))
+        Testing.Assert.AreEqual("C:\\Espressif\\v6.1.1\\esp-idf", SparkApp.TargetSetup.TargetFolderFor(w, "esp32", p.Folder))
+        Testing.Assert.AreEqual("C:\\Espressif", SparkApp.TargetSetup.EspPlaceFor(w, "esp32", "C:\\Program Files\\spark\\Toolchains", "C:\\Espressif", "", ok).Folder)
+        Testing.Assert.AreEqual("C:\\Espressif", SparkApp.TargetSetup.EspPlaceFor(w, "esp32more", "C:\\Program Files\\spark\\Toolchains", "C:\\Espressif", "", ok).Folder)
+        // a Toolchains folder without a space stays the place (no note)
+        p = SparkApp.TargetSetup.EspPlaceFor(w, "esp8266", "D:\\fire\\Toolchains", "C:\\Espressif", "", ok)
+        Testing.Assert.AreEqual("D:\\fire\\Toolchains\\esp", p.Folder)
+        Testing.Assert.IsTrue(!p.Fallback && !p.NeedsFolder && p.Note == "", p.Note)
+        // a parenthesis
+        p = SparkApp.TargetSetup.EspPlaceFor(w, "esp32", "C:\\Program Files (x86)\\f\\Toolchains", "C:\\Espressif", "", ok)
+        Testing.Assert.AreEqual("C:\\Espressif", p.Folder)
+        Testing.Assert.IsTrue(Prep.Has(p.Note, "a space in the path") || Prep.Has(p.Note, "a parenthesis in the path"), p.Note)
+        p = SparkApp.TargetSetup.EspPlaceFor(w, "esp32", "C:\\f(x)\\Toolchains", "C:\\Espressif", "", new List<string>(["C:\\f(x)\\Toolchains\\esp", "C:\\Espressif"]))
+        Testing.Assert.AreEqual("C:\\Espressif", p.Folder)
+        Testing.Assert.IsTrue(Prep.Has(p.Note, "a parenthesis in the path"), p.Note)
+        // more than 90 characters: the SDK path counts (<Toolchains>\esp\v3.4\ESP8266_RTOS_SDK is 26 more) - on Windows only
+        var long = "D:\\" + "".PadRight(60, "a") + "\\Toolchains"
+        var longOk = new List<string>([long + "\\esp", "C:\\Espressif"])
+        p = SparkApp.TargetSetup.EspPlaceFor(w, "esp8266", long, "C:\\Espressif", "", longOk)
+        Testing.Assert.AreEqual("C:\\Espressif", p.Folder)
+        Testing.Assert.IsTrue(Prep.Has(p.Note, "longer than 90 characters"), p.Note)
+        var shorter = "D:\\" + "".PadRight(40, "a") + "\\Toolchains"
+        Testing.Assert.AreEqual(shorter + "\\esp", SparkApp.TargetSetup.EspPlaceFor(w, "esp8266", shorter, "C:\\Espressif", "", new List<string>([shorter + "\\esp"])).Folder)
+        var longLinux = "/" + "".PadRight(80, "a") + "/Toolchains"
+        Testing.Assert.AreEqual(longLinux + "/esp", SparkApp.TargetSetup.EspPlaceFor(l, "esp8266", longLinux, "/home/u/esp", "", new List<string>([longLinux + "/esp"])).Folder, "the length is Windows's limit")
+        // a Toolchains folder that is clean but cannot be written: the old fallback note, C:\Espressif
+        p = SparkApp.TargetSetup.EspPlaceFor(w, "esp32", "D:\\fire\\Toolchains", "C:\\Espressif", "", new List<string>(["C:\\Espressif"]))
+        Testing.Assert.AreEqual("C:\\Espressif", p.Folder)
+        Testing.Assert.IsTrue(p.Fallback && Prep.Has(p.Note, "cannot be written") && Prep.Has(p.Note, "D:\\fire\\Toolchains"), p.Note)
+        // no Toolchains folder at all (no forge)
+        p = SparkApp.TargetSetup.EspPlaceFor(w, "esp32", "", "C:\\Espressif", "", new List<string>(["C:\\Espressif"]))
+        Testing.Assert.AreEqual("C:\\Espressif", p.Folder)
+        // Linux: /usr/lib/spark/Toolchains is clean and writable (an installation made for everyone): there; with a space in it: ~/esp
+        p = SparkApp.TargetSetup.EspPlaceFor(l, "esp8266", "/usr/lib/spark/Toolchains", "/home/anna/esp", "", new List<string>(["/usr/lib/spark/Toolchains/esp", "/home/anna/esp"]))
+        Testing.Assert.AreEqual("/usr/lib/spark/Toolchains/esp", p.Folder)
+        Testing.Assert.IsTrue(!p.Fallback && p.Note == "")
+        p = SparkApp.TargetSetup.EspPlaceFor(l, "esp8266", "/opt/my fire/Toolchains", "/home/anna/esp", "", new List<string>(["/opt/my fire/Toolchains/esp", "/home/anna/esp"]))
+        Testing.Assert.AreEqual("/home/anna/esp", p.Folder)
+        Testing.Assert.IsTrue(p.Fallback && Prep.Has(p.Note, "/opt/my fire/Toolchains") && Prep.Has(p.Note, "a space in the path") && Prep.Has(p.Note, "/home/anna/esp"), p.Note)
+        Testing.Assert.AreEqual("/home/anna/esp/v3.4/ESP8266_RTOS_SDK", SparkApp.TargetSetup.TargetFolderFor(l, "esp8266", p.Folder))
+        // Linux, Toolchains not writable: ~/esp, the old note
+        p = SparkApp.TargetSetup.EspPlaceFor(l, "esp32", "/usr/lib/spark/Toolchains", "/home/anna/esp", "", new List<string>(["/home/anna/esp"]))
+        Testing.Assert.IsTrue(p.Fallback && p.Folder == "/home/anna/esp" && Prep.Has(p.Note, "cannot be written"), p.Note)
+        // nothing usable: the home has a space (~/esp is no place), Toolchains cannot be written - the page asks; no folder is made up
+        var asked = SparkApp.TargetSetup.EspPlaceFor(l, "esp8266", "/usr/lib/spark/Toolchains", "/home/Anna Lee/esp", "", new List<string>(["/home/Anna Lee/esp"]))
+        Testing.Assert.IsTrue(asked.NeedsFolder && asked.Folder == "", asked.Folder)
+        Testing.Assert.IsTrue(Prep.Has(asked.Note, "/home/Anna Lee/esp") && Prep.Has(asked.Note, "a space in the path") && Prep.Has(asked.Note, "Enter one below"), asked.Note)
+        // C:\Espressif that cannot be written: the same
+        asked = SparkApp.TargetSetup.EspPlaceFor(w, "esp8266", "C:\\Program Files\\spark\\Toolchains", "C:\\Espressif", "", new List<string>())
+        Testing.Assert.IsTrue(asked.NeedsFolder && Prep.Has(asked.Note, "C:\\Espressif (cannot be written)"), asked.Note)
+        // ... and a folder of the user that is clean and writable is taken (also with the Toolchains problem said); one with a space or that cannot be written is not
+        p = SparkApp.TargetSetup.EspPlaceFor(w, "esp8266", "C:\\Program Files\\spark\\Toolchains", "C:\\Espressif", "D:\\sdk", new List<string>(["D:\\sdk"]))
+        Testing.Assert.AreEqual("D:\\sdk", p.Folder)
+        Testing.Assert.IsTrue(!p.NeedsFolder && Prep.Has(p.Note, "a space in the path"), p.Note)
+        p = SparkApp.TargetSetup.EspPlaceFor(w, "esp8266", "C:\\Program Files\\spark\\Toolchains", "C:\\Espressif", "D:\\my sdk", new List<string>(["D:\\my sdk"]))
+        Testing.Assert.IsTrue(p.NeedsFolder, "a folder with a space is not taken, whatever was typed before")
+        p = SparkApp.TargetSetup.EspPlaceFor(w, "esp8266", "C:\\Program Files\\spark\\Toolchains", "C:\\Espressif", "D:\\sdk", new List<string>())
+        Testing.Assert.IsTrue(p.NeedsFolder)
+        // what the user types: empty, relative, a space, a parenthesis, too long (Windows), not writable; fine
+        Testing.Assert.IsTrue(Prep.Has(SparkApp.TargetSetup.CheckEspFolder(l, "  ", true), "Enter a folder"))
+        Testing.Assert.IsTrue(Prep.Has(SparkApp.TargetSetup.CheckEspFolder(l, "esp/sdk", true), "full path"))
+        Testing.Assert.IsTrue(Prep.Has(SparkApp.TargetSetup.CheckEspFolder(w, "esp\\sdk", true), "full path"))
+        Testing.Assert.IsTrue(Prep.Has(SparkApp.TargetSetup.CheckEspFolder(w, "C:\\Program Files\\esp", true), "a space in the path"))
+        Testing.Assert.IsTrue(Prep.Has(SparkApp.TargetSetup.CheckEspFolder(l, "/opt/esp(1)", true), "a parenthesis in the path"))
+        Testing.Assert.IsTrue(Prep.Has(SparkApp.TargetSetup.CheckEspFolder(w, long, true), "longer than 90 characters"))
+        Testing.Assert.IsTrue(Prep.Has(SparkApp.TargetSetup.CheckEspFolder(l, "/opt/esp", false), "Nothing can be written to /opt/esp"))
+        Testing.Assert.AreEqual("", SparkApp.TargetSetup.CheckEspFolder(l, " /opt/esp ", true))
+        Testing.Assert.AreEqual("", SparkApp.TargetSetup.CheckEspFolder(w, "D:\\sdk", true))
+        Testing.Assert.AreEqual("", SparkApp.TargetSetup.CheckEspFolder(w, "\\\\server\\share\\esp", true))
+        // the safe folder of this machine (the variable of the tests wins)
+        Testing.Assert.AreEqual("C:\\Espressif", Spark.Services.EspIdf.SafeRoot(w, "C:\\Users\\Anna Lee"))
+    }
+
+    [Test "a folder Toolchains with a space in its path (an installation under Program Files): the ESP SDKs do not go there - the card says so and names ~/esp - while Open Watcom stays in Toolchains; the real folder is tried for writing; Linux and macOS"]
+    undefined EspNotInSpacedToolchains() {
+        if (TargetFixture.Windows()) { return }
+        var folder = TargetFixture.Prepare("espspace")
+        var spaced = IO.Path.Combine(IO.Path.Combine(folder, "Program Files"), "spark")
+        IO.Directory.CreateDirectory(IO.Path.Combine(spaced, "Toolchains"))
+        Environment.Set("FIRE_TARGETS_ROOT", IO.Path.Combine(spaced, "Toolchains"))
+        var w = Prep.Window("targets-espspace", "dark", true)
+        var old = SparkApp.TargetSetup.PlaceOf(w, "old")
+        Testing.Assert.AreEqual(IO.Path.Combine(spaced, "Toolchains"), old.Folder)
+        Testing.Assert.IsFalse(old.Fallback, "Open Watcom does not mind a space")
+        foreach (id in ["esp32", "esp32more", "esp8266"]) {
+            var place = SparkApp.TargetSetup.PlaceOf(w, id)
+            Testing.Assert.AreEqual(IO.Path.Combine(folder, "home/esp"), place.Folder, id)
+            Testing.Assert.IsTrue(place.Fallback && !place.NeedsFolder, id)
+            Testing.Assert.IsTrue(Prep.Has(place.Note, "a space in the path") && Prep.Has(place.Note, IO.Path.Combine(spaced, "Toolchains")), place.Note)
+        }
+        var d = TargetFixture.Dialog(w)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.CardOf("esp8266").state.Text, "a space in the path") && Prep.Has(d.Targets.CardOf("esp8266").state.Text, "home/esp"), d.Targets.CardOf("esp8266").state.Text)
+        Testing.Assert.IsFalse(Prep.Has(d.Targets.CardOf("old").state.Text, "a space"), d.Targets.CardOf("old").state.Text)
+        Testing.Assert.IsFalse(d.Targets.espFolderBox.Visible, "a folder without a space was found: nothing to ask")
+        d.Press("cancel")
+        TargetFixture.Done()
+    }
+
+    [Test "no folder without a space that can be written (Toolchains and ~/esp cannot be written): the page says so and asks for one, a folder with a space or one that cannot be written is refused with the reason and not kept, a good one is kept in the settings (spark.targetFolderEspRoot), the cards say where the SDKs go and ESP-IDF is installed there; with no folder the step stops with the note; Linux and macOS (the fake EIM is a shell script)"]
+    undefined EspFolderAsked() {
+        if (TargetFixture.Windows()) { return }
+        var folder = TargetFixture.Prepare("espasked")
+        var blocked = IO.Path.Combine(folder, "blocked")
+        IO.File.WriteAllText(blocked, "a file")
+        Environment.Set("FIRE_TARGETS_ROOT", IO.Path.Combine(blocked, "Toolchains"))
+        Environment.Set("FIRE_TARGETS_USER_ESP", IO.Path.Combine(blocked, "esp"))
+        var served = IO.Path.Combine(folder, "served")
+        TargetFixture.EimMirror(folder, served)
+        var server = new FolderServer(served, IO.Path.Combine(folder, "serverwork"), 0)
+        Environment.Set("FIRE_TARGETS_MIRROR", server.Mirror)
+        var w = Prep.Window("targets-espasked", "dark", true)
+        var place = SparkApp.TargetSetup.PlaceOf(w, "esp32")
+        Testing.Assert.IsTrue(place.NeedsFolder && place.Folder == "", place.Folder)
+        var d = TargetFixture.Dialog(w)
+        Testing.Assert.IsTrue(d.Targets.espFolderBox.Visible)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.espFolderLabel.Text, "no spaces or parentheses"), d.Targets.espFolderLabel.Text)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.CardOf("esp32").state.Text, "Enter one below"), d.Targets.CardOf("esp32").state.Text)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.CardOf("esp8266").state.Text, "Enter one below"), d.Targets.CardOf("esp8266").state.Text)
+        // (the card of Open Watcom goes to the folder of the user as before)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.CardOf("old").state.Text, "cannot be written"), d.Targets.CardOf("old").state.Text)
+        // a folder with a space: refused, nothing kept
+        var spaced = IO.Path.Combine(folder, "my sdks")
+        d.Targets.espFolder.Text = spaced
+        d.Targets.EspFolderChanged(undefined)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.espFolderProblem.Text, "a space in the path"), d.Targets.espFolderProblem.Text)
+        Testing.Assert.AreEqual("", w.Settings.Get("spark", "targetFolderEspRoot", "")!string)
+        Testing.Assert.IsTrue(SparkApp.TargetSetup.PlaceOf(w, "esp32").NeedsFolder)
+        // a relative one, one that cannot be written
+        d.Targets.espFolder.Text = "sdks"
+        d.Targets.EspFolderChanged(undefined)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.espFolderProblem.Text, "full path"), d.Targets.espFolderProblem.Text)
+        d.Targets.espFolder.Text = IO.Path.Combine(blocked, "sdks")
+        d.Targets.EspFolderChanged(undefined)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.espFolderProblem.Text, "Nothing can be written"), d.Targets.espFolderProblem.Text)
+        Testing.Assert.AreEqual("", w.Settings.Get("spark", "targetFolderEspRoot", "")!string)
+        // the step with no folder stops with the note (what the user sees when he ignores the box)
+        var hooks = new SparkApp.TargetHooks(w, "esp32")
+        Testing.Assert.IsTrue(Prep.Has(hooks.Before(new SparkApp.SetupStep("target:esp32", "ESP-IDF")), "Enter one below"))
+        TargetFixture.Tick(d, "esp32")
+        // a good one
+        var good = IO.Path.Combine(folder, "esp-sdks")
+        d.Targets.espFolder.Text = good
+        d.Targets.EspFolderChanged(undefined)
+        Testing.Assert.AreEqual("", d.Targets.espFolderProblem.Text)
+        Testing.Assert.AreEqual(good, w.Settings.Get("spark", "targetFolderEspRoot", "")!string)
+        var chosen = SparkApp.TargetSetup.PlaceOf(w, "esp32")
+        Testing.Assert.IsTrue(!chosen.NeedsFolder && chosen.Folder == good, chosen.Folder)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.CardOf("esp32").state.Text, good), d.Targets.CardOf("esp32").state.Text)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.CardOf("esp8266").state.Text, good), d.Targets.CardOf("esp8266").state.Text)
+        Testing.Assert.IsTrue(Prep.Has(d.Targets.CardOf("old").state.Text, "cannot be written"), "the other targets are as before")
+        Testing.Assert.IsTrue(d.Targets.espFolderBox.Visible, "the box stays while the user is at it")
+        Testing.Assert.IsTrue(TargetSetupTests.Chosen(w, d), "the version was not looked up")
+        d.ShowPage(d.Pages.Count - 1)
+        d.Press("ok")
+        Testing.Assert.IsTrue(Prep.Until(w, d, "closed"), "the installation did not end: " + ModelFixture.Log(d))
+        var log = ModelFixture.Log(d)
+        var idf = IO.Path.Combine(good, "v6.3.0/esp-idf")
+        Testing.Assert.AreEqual("done", d.Run.Steps[0].State, log)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(idf, "tools/idf.py")), log)
+        Testing.Assert.AreEqual(idf, SparkApp.TargetSetup.Lookup(w, "esp32").Find().Root)
+        Testing.Assert.AreEqual(idf, w.Settings.Get("spark", "targetFolderEsp32", "")!string)
+        server.Close()
+        TargetFixture.Done()
+    }
+
+    [Test "ESP8266_RTOS_SDK with a Toolchains that has a space (Program Files): the SDK is cloned into ~/esp/v3.4/ESP8266_RTOS_SDK, not into Toolchains - found by the lookup, the settings keep the folder, idf8266Path is left alone; where nothing can be written and the user names a folder it goes there and idf8266Path of the settings is set to it (the builds have no EIM record to find it by); Linux and macOS (git and python 3 needed)"]
+    undefined Esp8266OutsideToolchains() {
+        if (TargetFixture.Windows()) { return }
+        var folder = TargetFixture.Prepare("esp8266space")
+        var repo = TargetFixture.FakeRepository(folder)
+        if (repo == "") { return }
+        Environment.Set("FIRE_TARGETS_ESP8266_REPO", repo)
+        var spaced = IO.Path.Combine(IO.Path.Combine(folder, "Program Files"), "spark")
+        IO.Directory.CreateDirectory(IO.Path.Combine(spaced, "Toolchains"))
+        Environment.Set("FIRE_TARGETS_ROOT", IO.Path.Combine(spaced, "Toolchains"))
+        var w = Prep.Window("targets-esp8266space", "dark", true)
+        var d = TargetFixture.Dialog(w)
+        TargetFixture.Tick(d, "esp8266")
+        d.ShowPage(d.Pages.Count - 1)
+        d.Press("ok")
+        Testing.Assert.IsTrue(Prep.Until(w, d, "closed"), "the installation did not end: " + ModelFixture.Log(d))
+        var log = ModelFixture.Log(d)
+        var sdk = IO.Path.Combine(folder, "home/esp/" + SparkApp.TargetSetup.Esp8266Tag + "/ESP8266_RTOS_SDK")
+        Testing.Assert.AreEqual("done", d.Run.Steps[0].State, log)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(sdk, "tools/idf_tools.py")), log)
+        Testing.Assert.IsFalse(IO.Directory.Exists(IO.Path.Combine(spaced, "Toolchains/esp")), "nothing went into the Toolchains with the space")
+        Testing.Assert.IsFalse(Prep.Has(log, "Warning: the folder"), "the folder has no space: the script does not warn - " + log)
+        Testing.Assert.AreEqual(sdk, SparkApp.TargetSetup.Lookup(w, "esp8266").Find().Root)
+        Testing.Assert.AreEqual(sdk, w.Settings.Get("spark", "targetFolderEsp8266", "")!string)
+        Testing.Assert.AreEqual("", w.Settings.Get("spark", "idf8266Path", "")!string)
+        TargetFixture.Done()
+        // nothing can be written, the user names a folder
+        folder = TargetFixture.Prepare("esp8266named")
+        repo = TargetFixture.FakeRepository(folder)
+        Environment.Set("FIRE_TARGETS_ESP8266_REPO", repo)
+        var blocked = IO.Path.Combine(folder, "blocked")
+        IO.File.WriteAllText(blocked, "a file")
+        Environment.Set("FIRE_TARGETS_ROOT", IO.Path.Combine(blocked, "Toolchains"))
+        Environment.Set("FIRE_TARGETS_USER_ESP", IO.Path.Combine(blocked, "esp"))
+        w = Prep.Window("targets-esp8266named", "dark", true)
+        d = TargetFixture.Dialog(w)
+        Testing.Assert.IsTrue(d.Targets.espFolderBox.Visible)
+        var named = IO.Path.Combine(folder, "sdks")
+        d.Targets.espFolder.Text = named
+        d.Targets.EspFolderChanged(undefined)
+        Testing.Assert.AreEqual("", d.Targets.espFolderProblem.Text)
+        TargetFixture.Tick(d, "esp8266")
+        d.ShowPage(d.Pages.Count - 1)
+        d.Press("ok")
+        Testing.Assert.IsTrue(Prep.Until(w, d, "closed"), "the installation did not end: " + ModelFixture.Log(d))
+        log = ModelFixture.Log(d)
+        sdk = IO.Path.Combine(named, SparkApp.TargetSetup.Esp8266Tag + "/ESP8266_RTOS_SDK")
+        Testing.Assert.AreEqual("done", d.Run.Steps[0].State, log)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(sdk, "tools/idf_tools.py")), log)
+        Testing.Assert.AreEqual(sdk, SparkApp.TargetSetup.Lookup(w, "esp8266").Find().Root)
+        Testing.Assert.AreEqual(sdk, w.Settings.Get("spark", "idf8266Path", "")!string, "the builds find it by the setting")
+        Testing.Assert.AreEqual(sdk, w.Settings.Get("spark", "targetFolderEsp8266", "")!string)
+        TargetFixture.Done()
+    }
+
     [Test "the pages of the wizard in every language and both looks. FIRE_SPARK_SHOTS=<folder> writes spark-wizard-<language>-<theme>-<page>.png"]
     undefined Pictures() {
         var folder = Prep.Shots()

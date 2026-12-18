@@ -11,6 +11,8 @@
 //     forge run target-install.fire -- esp8266 <repository> <tag> <folder of the SDK> <note> <folders of the toolchains, | between>
 //     forge run target-install.fire -- latest <base> <work folder>        (what `eim` would take: idf-version=, idf-chips=, idf-more=, idf-source=eim|fallback)
 //
+// <esp folder> and <folder of the SDK>: spark picks them (TargetSetup.EspPlaceFor): Toolchains/esp when its path has no space and no parenthesis and can be written, else
+// C:\Espressif (Windows) or ~/esp, else a folder the user named - ESP8266_RTOS_SDK v3.4 and ESP-IDF before 5.0 do not run from a path with a space (docs/targets/esp8266.md).
 // <note>: a line spark wants said first (the folder that could not be written and the one that is taken instead). The mirror for tests and the like is
 // the <url>/<base>/<address> that spark hands over (FIRE_TARGETS_MIRROR); the programs that are looked for come from the environment (FIRE_TARGETS_PYTHON,
 // FIRE_TARGETS_GIT). ESP-IDF: "latest" is the newest stable release of EIM's own list <base>/dl/esp-idf/idf_versions.json (a name v<numbers>, no
@@ -653,6 +655,10 @@ class Esp8266 {
     // SDK's check_python_dependencies.py needs pkg_resources). The Python is the one of Toolchains/python (the step before installs it on Windows), else a
     // Python 3.8-3.11 of the machine. docs/targets/esp8266.md.
     public static string Install(string repository, string tag, string folder, List<string> roots) {
+        // (spark picks a folder without a space or a parenthesis; one that has them is said, not refused: the clone is made as it was asked)
+        if (folder.Contains(" ") || folder.Contains("(") || folder.Contains(")")) {
+            print("Warning: the folder " + folder + " has a space or a parenthesis - ESP8266_RTOS_SDK v3.4 does not run from such a path (esptool and CMake split it at the space).")
+        }
         var git = Run.Find(Esp8266.Names("FIRE_TARGETS_GIT", ["git"]), ["--version"])
         if (git == undefined) { return "git was not found - ESP8266_RTOS_SDK is fetched with it (install git: the page Git of this wizard, or your package manager)." }
         var python = Python.Find(roots, Say.Windows())

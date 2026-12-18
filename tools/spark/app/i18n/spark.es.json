@@ -1962,6 +1962,22 @@
     "fallback": "No se puede escribir en {wanted}: se instalará para este usuario en {folder}",
     "noFolder": "La carpeta junto a forge",
     "installedForUser": "Sin permiso de escritura, instalado para este usuario: {folder}",
+    "espPath": "{wanted} no sirve para los SDK de ESP ({problem}): solo funcionan en carpetas sin espacios ni paréntesis. Se instalan en {folder}.",
+    "espNotWritable": "no se puede escribir",
+    "espNoFolder": "Los SDK de ESP necesitan una carpeta en la que se pueda escribir y cuya ruta no tenga espacios ni paréntesis; ninguna servía (probadas: {tried}). Indica una abajo.",
+    "problem": {
+      "space": "un espacio en la ruta",
+      "parenthesis": "un paréntesis en la ruta",
+      "length": "la ruta tiene más de {length} caracteres"
+    },
+    "espFolder": {
+      "label": "Carpeta para los SDK de ESP (sin espacios ni paréntesis en la ruta; fire instala los SDK dentro):",
+      "hint": "C:\\Espressif, /opt/esp",
+      "empty": "Indica una carpeta.",
+      "relative": "Indica la ruta completa de la carpeta.",
+      "problem": "Esta carpeta no sirve para los SDK de ESP: {problem}.",
+      "notWritable": "No se puede escribir en {folder}."
+    },
     "notFound": "La instalación terminó, pero spark no lo encuentra en {folder}.",
     "sizeMb": "unos {size} MB",
     "sizeGb": "unos {size} GB",

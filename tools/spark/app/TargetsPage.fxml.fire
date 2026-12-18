@@ -9,6 +9,10 @@ namespace SparkApp {
         public List<TargetKind> Kinds
         public List<TargetCard> Cards
         Workbench bench
+        // the folder box of the ESP SDKs was shown once: it stays while the user types (a usable folder makes it unneeded)
+        bool espShown = false
+        // the text is being set by the page itself
+        bool settingText = false
 
         // Fills the cards: what is there on this machine, what was chosen before (`chosen`: the ids), where each would go. ESP-IDF's version is read in the
         // background (TargetSetup.Choice) and shows when it is there (Poll).
@@ -24,6 +28,8 @@ namespace SparkApp {
             this.intro.Color = TargetCard.Dim(dark)
             this.total.Color = TargetCard.Dim(dark)
             this.where.Color = TargetCard.Dim(dark)
+            this.espFolderLabel.Color = TargetCard.Dim(dark)
+            this.espFolderProblem.Color = TargetCard.Dim(dark)
             for (var i = 0; i < this.Kinds.Count; i = i + 1) {
                 var k = this.Kinds[i]
                 this.FillCard(i, chosen.Contains(k.Id))
@@ -33,7 +39,55 @@ namespace SparkApp {
             var e = this.KindOf("esp32")
             var m = this.KindOf("esp32more")
             if ((e.CanInstall && !e.Installed) || (m.CanInstall && !m.Installed)) { TargetSetup.Choice.Start(bench) }
+            this.ShowEspFolder()
             this.Sum()
+        }
+
+        // Whether an ESP SDK is to be installed and no folder without a space or a parenthesis can be used for it (TargetSetup.EspPlaceFor).
+        public bool NeedsEspFolder() {
+            foreach (k in this.Kinds) {
+                if ((k.Id == "esp32" || k.Id == "esp8266") && k.CanInstall && !k.Installed && TargetSetup.PlaceOf(this.bench, k.Id).NeedsFolder) { return true }
+            }
+            return false
+        }
+
+        // The box where the user names a folder for the ESP SDKs: shown when one is needed (and from then on), with what is wrong with the text in it.
+        public undefined ShowEspFolder() {
+            if (this.NeedsEspFolder()) { this.espShown = true }
+            this.espFolderBox.Visible = this.espShown
+            if (!this.espShown) { return }
+            this.espFolderLabel.Text = I18n.Text("spark", "targets.espFolder.label")
+            this.espFolder.Hint = I18n.Text("spark", "targets.espFolder.hint")
+            var chosen = TargetSetup.EspChosen(this.bench)
+            if (this.espFolder.Text.Trim() == "" && chosen != "") { this.SetEspText(chosen) }
+            this.CheckEspText()
+        }
+
+        undefined SetEspText(string text) {
+            this.settingText = true
+            this.espFolder.Text = text
+            this.settingText = false
+        }
+
+        // What is wrong with the text of the box ("" nothing, or it is empty: the label above says what is wanted).
+        undefined CheckEspText() {
+            var text = this.espFolder.Text.Trim()
+            this.espFolderProblem.Text = text == "" ? "" : TargetSetup.CheckEspFolder(Environment.Platform, text, TargetSetup.Writable(text))
+        }
+
+        // The user typed: a folder that is usable is kept in the settings (the steps take it from there), a folder that is not is dropped, the cards say where they go.
+        public override undefined EspFolderChanged(any sender) {
+            if (this.settingText || this.Kinds == undefined) { return }
+            this.CheckEspText()
+            var text = this.espFolder.Text.Trim()
+            TargetSetup.RememberEspRoot(this.bench, this.espFolderProblem.Text == "" ? text : "")
+            for (var i = 0; i < this.Kinds.Count; i = i + 1) {
+                var pick = this.Cards[i].OnPick
+                this.Cards[i].OnPick = undefined
+                this.FillCard(i, this.Cards[i].Box.IsChecked)
+                this.Cards[i].OnPick = pick
+            }
+            this.Invalidate()
         }
 
         public TargetKind KindOf(string id) {

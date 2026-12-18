@@ -1962,6 +1962,22 @@
     "fallback": "{wanted} n'est pas accessible en écriture - installation pour cet utilisateur : {folder}",
     "noFolder": "Le dossier à côté de forge",
     "installedForUser": "Non accessible en écriture, installé pour cet utilisateur : {folder}",
+    "espPath": "{wanted} ne convient pas aux SDK ESP ({problem}) : ils ne fonctionnent que dans des dossiers sans espaces ni parenthèses. Installation dans {folder}.",
+    "espNotWritable": "non accessible en écriture",
+    "espNoFolder": "Les SDK ESP ont besoin d'un dossier accessible en écriture, sans espaces ni parenthèses dans son chemin - aucun ne convenait (essayés : {tried}). Indiquez-en un ci-dessous.",
+    "problem": {
+      "space": "un espace dans le chemin",
+      "parenthesis": "une parenthèse dans le chemin",
+      "length": "un chemin de plus de {length} caractères"
+    },
+    "espFolder": {
+      "label": "Dossier des SDK ESP (sans espaces ni parenthèses dans le chemin ; fire y installe les SDK) :",
+      "hint": "C:\\Espressif, /opt/esp",
+      "empty": "Indiquez un dossier.",
+      "relative": "Indiquez le chemin complet du dossier.",
+      "problem": "Ce dossier ne convient pas aux SDK ESP : {problem}.",
+      "notWritable": "Impossible d'écrire dans {folder}."
+    },
     "notFound": "L'installation est terminée, mais spark ne le trouve pas dans {folder}.",
     "sizeMb": "environ {size} Mo",
     "sizeGb": "environ {size} Go",
