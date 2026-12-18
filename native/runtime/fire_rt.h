@@ -3937,7 +3937,7 @@ FIRE_FN void batchEnd(void) {
         /* (a lent record: dead from now on as well - its memory waits for the threads that may be reading it) */
         if (FIRE_UNLIKELY(fire_atomic_load(&g_lentCount) != 0) && g_classDescs[obj->cls].recEq && lentRetire(obj)) { o = next; continue; }
 #endif
-        for (i = 0; i < obj->nfields; i++) release(f[i]);
+        for (i = 0; i < obj->nfields; i++) releaseQ(f[i]);
         slotRelease(&obj->h);   /* from now on a Value of this object is dead: using it is a DestroyedException */
 #ifndef FIRE_KEEP_DESTROYED
         objExtFree(obj);
@@ -4070,7 +4070,7 @@ FIRE_FN void leafFree(Owned* o) {
         Arr* a = (Arr*)o;
         Value* items = arrValues(a);   /* (a packed array holds numbers: nothing to release) */
         uint32_t i;
-        if (items) for (i = 0; i < a->length; i++) release(items[i]);
+        if (items) for (i = 0; i < a->length; i++) releaseQ(items[i]);   /* (the test at the place: nearly every element is a number) */
         if (a->parts) {   /* (a list that came back in the batch: what is on it no longer points into it) */
             while (a->parts->head) ownUnlink(a->parts->head);
             free(a->parts);
@@ -8142,8 +8142,8 @@ FIRE_FN Value fire_arrayCopy(Value src, Value dst, Value count) {
             Value v = from[i], old = to[i];
             to[i] = v;
             FIRE_DOM_STORE(&d->h, v);
-            retain(v);
-            release(old);
+            retainQ(v);
+            releaseQ(old);
         }
         return Undef();
     }
@@ -8184,8 +8184,8 @@ FIRE_FN Value fire_arrayMove(Value src, Value dst, Value count, Value srcAt, Val
             Value v = from[so + k], old = to[dO + k];
             to[dO + k] = v;
             FIRE_DOM_STORE(&d->h, v);
-            retain(v);
-            release(old);
+            retainQ(v);
+            releaseQ(old);
         }
         return Undef();
     }
@@ -9339,6 +9339,7 @@ FIRE_FN void fire_moveSinkItem(Value v, void* ctx) {
  * null: none) instead of its fields. */
 /* One value that hangs on a node of moveReachable: it moves to `carrier` (by the mode) and is walked further. (A lambda is a node: what it captured is in its
  * store.) */
+#define FIRE_OWNABLE_KINDS ((1u << K_Class) | (1u << K_Array) | (1u << K_Buffer) | (1u << K_Lambda))   /* (the kinds ownedOf can give a header for) */
 FIRE_FN void fire_moveChild(Value v, fire_Carrier* carrier, int mode, const LocalScopes* locals, OwnedStack* work, OwnedStack* seen) {
     Owned* child = ownedOf(v);
     bool move, descend;
@@ -9376,7 +9377,8 @@ FIRE_FN void moveReachable(Owned* root, int mode, const LocalScopes* locals, Own
         else if (node->okind == O_Array) { Arr* a = (Arr*)node; items = arrValues(a); n = items ? a->length : 0; }   /* (a packed array holds numbers only) */
         else if (node->okind == O_Lambda) { Lam* l = lamOfOwned(node); items = lamCaps(l); n = l->ncaps; }
         else continue;
-        for (i = 0; i < n; i++) fire_moveChild(items[i], &carrier, mode, locals, &work, &seen);
+        /* (the test for a thing that can be owned - an object, an array, a buffer, a lambda - at the place: an array of numbers is walked without a call per element) */
+        for (i = 0; i < n; i++) if ((FIRE_OWNABLE_KINDS >> items[i].kind) & 1u) fire_moveChild(items[i], &carrier, mode, locals, &work, &seen);
     }
     for (k = 0; k < seen.count; k++) seen.items[k]->flags &= (uint8_t)~F_VISIT;
     ownedStackFree(&work);
