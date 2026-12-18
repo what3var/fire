@@ -44964,7 +44964,8 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
     d = st->depth;
     e = xEmitter(x);
     if (AnyAlias(st) && !AliasAware(ins->op)) {
-        int keepAlias = ins->op == OP_ArrayGet && st->depth >= 2 && st->depth - 2 < 64 && st->alias[st->depth - 2] && fgFlowHasArray(st, st->alias[st->depth - 2]) ? st->depth - 2 : -1;
+        int keepAlias = ins->op == OP_ArrayGet && st->depth >= 2 && st->depth - 2 < 64 && st->alias[st->depth - 2] && fgFlowHasArray(st, st->alias[st->depth - 2]) ? st->depth - 2
+            : (ins->op == OP_ArraySet || ins->op == OP_ClaimToArray) && st->depth >= 3 && st->depth - 3 < 64 && st->alias[st->depth - 3] && fgFlowHasArray(st, st->alias[st->depth - 3]) ? st->depth - 3 : -1;
         int k;
         for (k = 0; k < 64; k++) if (k != keepAlias) MaterializeAlias(g, st, k, &e);
     }
@@ -48128,6 +48129,7 @@ static bool xArrayGetTyped(FgSC* x, FgStep* r) {
 }
 static bool xArraySetScalar(FgSC* x, FgStep* r) {
     int scalarCode, se, vk, storedKind;
+    const char* ka;
     const char* a;
     const char* i;
     const char* isArr;
@@ -48142,7 +48144,11 @@ static bool xArraySetScalar(FgSC* x, FgStep* r) {
     if (!(scalarCode != 0 && SlotScalars() && IsScalar(d - 1) && NarrowInt(d - 2) && U(d - 2) == 0 && xScalarElemFits(x, fgAeTypeOf(scalarCode), d - 1) && g->program->optimize == 0)) return false;
     Need(3);
     se = fgAeTypeOf(scalarCode);
-    a = S(d - 3); i = SN(d - 2);
+    /* (an array whose state the function knows - `_ok`, its length and data in variables, as the reads use them: no test of its handle and its type; the slot
+     * stays the variable's alias, OP_ArraySet keeps it - gen/cppgenerator5.c) */
+    ka = xKnownArray(x, d - 3, se);
+    if (ka) { a = ka; st->alias[d - 3] = NULL; } else a = S(d - 3);
+    i = SN(d - 2);
     isArr = IsNullable(Ty(d - 3)) ? fcFmt(g->c, "%s.kind == K_Array && ", a) : "";
     ct = ArrElemCType(se);
     vk = K(d - 1);
@@ -48159,9 +48165,16 @@ static bool xArraySetScalar(FgSC* x, FgStep* r) {
     hintTest = se == AE_I8 ? "cv_ != INT8_MIN" : se == AE_I16 ? "cv_ != INT16_MIN" : se == AE_I32 ? "cv_ != INT32_MIN" : se == AE_I64 ? "cv_ != FIRE_INT_UNDEF"
         : se == AE_F8 || se == AE_F16 || se == AE_F32 ? "!fire_f32IsHint(cv_)" : se == AE_F64 ? "!fire_realIsHint(cv_)" : "1";
     valueOf = vk == KindFloat ? fcFmt(g->c, "Float(%s)", xv) : vk == KindBool ? fcFmt(g->c, "Bool(%s)", xv) : fcFmt(g->c, "Int(%s)", xv);
-    E("{ Arr* ra_ = NULL; %s cv_ = %s; if (FIRE_LIKELY(%sleafAlive(%s) && (uint64_t)(int64_t)%s < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d && !ra_->typed->real && %s)) ((%s*)ra_->typed->data)[%s] = cv_; else (void)%s(%s, Int(%s), %s, NULL); }",
-        ct, conv, isArr, a, i, a, se, hintTest, ct, i, AsetSlow(g), a, i, valueOf);
-    Check();
+    /* (the store at the place can throw nothing: the test of the unwinding is the other way's; an array whose state the function knows - `_ok`, its length and
+     * data in variables, as the reads use them - needs no test of its handle and its type) */
+    {
+        if (ka)
+            E("{ %s cv_ = %s; if (FIRE_LIKELY(%s_ok && (uint64_t)(int64_t)%s < %s_len && !%s_a->typed->real && %s)) ((%s*)%s_d)[%s] = cv_; else { (void)%s(%s, Int(%s), %s, NULL);%s } }",
+                ct, conv, ka, i, ka, ka, hintTest, ct, ka, i, AsetSlow(g), a, i, valueOf, xCheckIn(x));
+        else
+            E("{ Arr* ra_ = NULL; %s cv_ = %s; if (FIRE_LIKELY(%sleafAlive(%s) && (uint64_t)(int64_t)%s < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d && !ra_->typed->real && %s)) ((%s*)ra_->typed->data)[%s] = cv_; else { (void)%s(%s, Int(%s), %s, NULL);%s } }",
+                ct, conv, isArr, a, i, a, se, hintTest, ct, i, AsetSlow(g), a, i, valueOf, xCheckIn(x));
+    }
     storedKind = ArrElemKind(se);
     stored = storedKind == KindFloat ? fcFmt(g->c, "(Real)(%s)", conv) : storedKind == KindBool ? fcFmt(g->c, "(%s)", xv) : fcFmt(g->c, "(FireInt)(%s)", conv);
     SetScalar(d - 3, storedKind == KindFloat ? TypeOf(KindFloat, 0) : storedKind == KindBool ? TypeOf(KindBool, 0) : TypeOf(KindInt, 0) | NarrowBit, stored);

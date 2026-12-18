@@ -34,7 +34,8 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
     d = st->depth;
     e = xEmitter(x);
     if (AnyAlias(st) && !AliasAware(ins->op)) {
-        int keepAlias = ins->op == OP_ArrayGet && st->depth >= 2 && st->depth - 2 < 64 && st->alias[st->depth - 2] && fgFlowHasArray(st, st->alias[st->depth - 2]) ? st->depth - 2 : -1;
+        int keepAlias = ins->op == OP_ArrayGet && st->depth >= 2 && st->depth - 2 < 64 && st->alias[st->depth - 2] && fgFlowHasArray(st, st->alias[st->depth - 2]) ? st->depth - 2
+            : (ins->op == OP_ArraySet || ins->op == OP_ClaimToArray) && st->depth >= 3 && st->depth - 3 < 64 && st->alias[st->depth - 3] && fgFlowHasArray(st, st->alias[st->depth - 3]) ? st->depth - 3 : -1;
         int k;
         for (k = 0; k < 64; k++) if (k != keepAlias) MaterializeAlias(g, st, k, &e);
     }
