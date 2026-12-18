@@ -24,7 +24,7 @@ tests/bench/compare/run.sh --report-only         # only the tables from results/
 
 For the fire columns `run.sh` needs a dist: `FIRE_DIST=<folder>` or `--dist`, else `out/spark` (the folder of `make` or `build.bat`, [BUILDING](../../../docs/BUILDING.md)), else `src/ember/bin/dist`, else it builds one into `build/dist` with
 `native/forge/package-dist.sh` (4-5 minutes). The VM runs `forge bytecode x.fire -m RELEASE` + `fire x.fbc`, the native program is
-`forge build x.fire --engine native -m RELEASE` (gcc -O2 by the toolchain of forge). Needed on the `PATH`: gcc, rustc, javac/java, dotnet (10), node, python3,
+`forge build x.fire --engine native -m RELEASE --toolchain gcc` (gcc -O2 by the toolchain of forge; `forge build` alone would take TinyCC when it is installed - it is the recommended toolchain for builds -, `FIRE_BENCH_TOOLCHAIN=tcc` measures that one). Needed on the `PATH`: gcc, rustc, javac/java, dotnet (10), node, python3,
 ruby, php. `FIRE_BUILD_JOBS` is set to 1 unless given. A language that is missing is skipped.
 
 ## Method

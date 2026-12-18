@@ -71,7 +71,7 @@ P
         rb) echo "ruby $out" > "$d/$b.cmd" ;;
         php) echo "php $out" > "$d/$b.cmd" ;;
         fire-vm) "$dist/forge" bytecode "$out" -o "$d/$b.fbc" -m RELEASE >"$log" 2>&1 && echo "$dist/fire $d/$b.fbc" > "$d/$b.cmd" ;;
-        fire-native) "$dist/forge" build "$out" --engine native -m RELEASE -o "$d/$b" >"$log" 2>&1 && echo "$d/$b" > "$d/$b.cmd" ;;
+        fire-native) "$dist/forge" build "$out" --engine native -m RELEASE --toolchain "${FIRE_BENCH_TOOLCHAIN:-gcc}" -o "$d/$b" >"$log" 2>&1 && echo "$d/$b" > "$d/$b.cmd" ;;
     esac
     [ -s "$d/$b.cmd" ]
 }
