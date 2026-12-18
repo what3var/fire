@@ -263,7 +263,8 @@ static bool xTypedArith(FgSC* x, const char* op) {
     else { const char* na = Num(d - 2); const char* nb = Num(d - 1); FG_EMIT_FAST(fcFmt(g->c, "Float(%s %s %s%s)", na, op, nb, unitArg)); }
 #undef FG_EMIT_FAST
     d--;
-    SetR(d - 1, false); SetT(d - 1, TypeOf(ints ? KindInt : KindFloat, unit) | (ints && (Ty(d - 1) & Ty(d) & NarrowBit) != 0 ? NarrowBit : 0)); g->kindsKept = true;
+    /* (an int of the program or undefined - CutBit - is one of the program here: the generic function threw for undefined) */
+    SetR(d - 1, false); SetT(d - 1, TypeOf(ints ? KindInt : KindFloat, unit) | (ints && (Ty(d - 1) & (NarrowBit | CutBit)) != 0 && (Ty(d) & (NarrowBit | CutBit)) != 0 ? NarrowBit : 0)); g->kindsKept = true;
     return true;
 }
 static bool xScalarElemFits(FgSC* x, int elem, int k) {
