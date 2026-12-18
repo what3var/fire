@@ -318,6 +318,7 @@ static const char* xLinearFactor(FgSC* x, int from, int to) {
 }
 /* After a call: whatever came back belongs to the innermost scope now - unless it is certainly a number or a bool. */
 static void xAdoptResult(FgSC* x, int slot, int type) {
+    if (g->knownCallResult != -1 && IsPlainType(g->knownCallResult)) type = g->knownCallResult;
     if (IsPlainType(type)) { SetR(slot, false); SetT(slot, type); g->kindsKept = true; return; }
     E("adopt(%s, &%s);", S(slot), OwnerList()); SetR(slot, true);
     SetT(slot, type); g->kindsKept = true;

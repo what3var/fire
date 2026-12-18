@@ -747,7 +747,7 @@ static FgStep StepCore4(FgSC* x) {
             if (ins->a[1] == 1) E("g_callTArgs = %s;", typeArgs);
             else if (ins->a[1] == 3) E("g_callTArgs = %s; g_explicitTArgs = %d;", typeArgs, fgSplit(g->c, Str(ins->a[0]), '|')->count);
             else if (ins->a[1] == 2) g->pendingLambdaTArgs = typeArgs;
-            else g->pendingNewTArgs = typeArgs;
+            else { g->pendingNewTArgs = typeArgs; g->pendingNewTArgsText = Str(ins->a[0]); }
             g->kindsKept = true;
             return Next();
         }

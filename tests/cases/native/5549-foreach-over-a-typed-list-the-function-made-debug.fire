@@ -1,0 +1,156 @@
+// The case 5548 as a debug build (the static types of the generator apply there too, without the C numbers of the release build).
+class P {
+    public int v
+    construct(int v) { this.v = v }
+}
+class Twice : List<int> {
+    override int operator[](int index) { return 2 * index + 1 }
+}
+class H {
+    public static int SumMade(int n) {
+        List<int> l = new List<int>()
+        for (int i = 1; i <= n; i++) { l.Add(i) }
+        int total = 0
+        foreach (v in l) { total = total + v }
+        return total
+    }
+    public static float SumFloats(int n) {
+        List<float> l = new List<float>()
+        for (int i = 1; i <= n; i++) { l.Add(i * 0.5) }
+        l.Add(3)
+        float total = 0.0
+        foreach (v in l) { total = total + v }
+        return total
+    }
+    public static int CountTrue() {
+        List<bool> l = new List<bool>()
+        l.Add(true); l.Add(false); l.Add(true)
+        int k = 0
+        foreach (b in l) { if (b) { k++ } }
+        return k
+    }
+    public static int SumParam(List<int> l) {
+        int total = 0
+        foreach (v in l) { print("p " + v); total = total + v }
+        return total
+    }
+    public static any Raw() { List s = new List(); s.Add(1); s.Add("b"); s.Add(2.5); return s }
+    public static string Strings() {
+        List<string> l = new List<string>()
+        l.Add("a"); l.Add("b"); l.Add(undefined); l.Add("c")
+        string r = ""
+        foreach (s in l) { r = r + s + "," }
+        return r
+    }
+    public static int Objects() {
+        List<P> l = new List<P>()
+        for (int i = 0; i < 4; i++) { l.Add(new P(i * 10)) }
+        int t = 0
+        foreach (p in l) { t = t + p.v }
+        return t
+    }
+    public static int Derived() {
+        Twice l = new Twice()
+        l.Add(1); l.Add(2); l.Add(3)
+        int t = 0
+        foreach (v in l) { t = t + v }
+        return t
+    }
+    public static int Grows() {
+        List<int> l = new List<int>()
+        for (int i = 0; i < 7; i++) { l.Add(i) }
+        int t = 0
+        foreach (v in l) { l.Add(v * 100); l.Add(v * 1000); t = t + v }
+        print("count " + l.Count)
+        return t
+    }
+    public static string Shrinks() {
+        List<int> l = new List<int>()
+        for (int i = 0; i < 6; i++) { l.Add(i + 1) }
+        string r = ""
+        foreach (v in l) { if (l.Count > 2) { l.RemoveAt(0) } r = r + v + " " }
+        return r
+    }
+    public static string Destroyed() {
+        List<int> l = new List<int>()
+        for (int i = 0; i < 20; i++) { l.Add(i) }
+        string r = ""
+        try {
+            foreach (v in l) { r = r + v + " "; if (v == 2) { delete l } if (v == 9) { l.Add(1) } }
+        } catch (e) { r = r + e.Message }
+        return r
+    }
+    public static int Flow() {
+        List<int> l = new List<int>()
+        for (int i = 0; i < 10; i++) { l.Add(i) }
+        int t = 0
+        foreach (v in l) {
+            if (v == 1) { continue }
+            if (v == 7) { break }
+            t = t + v
+        }
+        foreach (v in l) { if (v == 4) { return t * 100 + v } }
+        return -1
+    }
+    public static int Throws() {
+        List<int> l = new List<int>()
+        for (int i = 0; i < 5; i++) { l.Add(i) }
+        int t = 0
+        try {
+            foreach (v in l) { t = t + v; if (v == 3) { throw new ArgumentException("at " + v) } }
+        } catch (ArgumentException e) { print(e.Message) }
+        return t
+    }
+    public static int Nested() {
+        List<int> a = new List<int>()
+        List<float> b = new List<float>()
+        for (int i = 1; i <= 3; i++) { a.Add(i); b.Add(i * 1.5) }
+        int t = 0
+        foreach (x in a) { foreach (y in a) { t = t + x * y } foreach (z in b) { t = t + (z * 2)!int } }
+        return t
+    }
+    public static string Undefs() {
+        List<int> l = new List<int>()
+        l.Add(4); l.Add(undefined); l.Add(6)
+        List<float> f = new List<float>()
+        f.Add(undefined); f.Add(1.5)
+        string r = ""
+        foreach (v in l) { r = r + v + ";" }
+        foreach (v in f) { r = r + v + ";" }
+        int t = 0
+        try { foreach (v in l) { t = t + v } } catch (e) { r = r + " " + e.Message + " after " + t }
+        return r
+    }
+    public static int Reassigned(bool other) {
+        List<int> l = new List<int>()
+        l.Add(5)
+        if (other) { l = H.Raw() }
+        int t = 0
+        foreach (v in l) { print("r " + v) }
+        return l.Count
+    }
+}
+print(H.SumMade(100))
+print(H.SumFloats(4))
+print(H.CountTrue())
+List<int> top = new List<int>()
+for (int i = 0; i < 5; i++) { top.Add(i * i) }
+int tt = 0
+foreach (v in top) { tt = tt + v }
+print(tt)
+print(H.SumParam(top))
+print(H.SumParam(H.Raw()))
+print(H.Strings())
+print(H.Objects())
+print(H.Derived())
+print(H.Grows())
+print(H.Shrinks())
+print(H.Destroyed())
+print(H.Flow())
+print(H.Throws())
+print(H.Nested())
+print(H.Undefs())
+print(H.Reassigned(false))
+print(H.Reassigned(true))
+//# build: -m debug
+//# name: foreach over a typed list the function made, debug build: as 5548

@@ -1,0 +1,13 @@
+// `foreach` over a List<int> the function made itself: the elements are ints (or undefined) - MoveNext and GetCurrent are called directly, the sum is a C number
+// (no generic `+`, no list per round); a List<int> from elsewhere keeps the Value (case 5548)
+class B {
+    public static int Sum(int n) {
+        List<int> l = new List<int>()
+        for (int i = 0; i < n; i++) { l.Add(i) }
+        int total = 0
+        foreach (v in l) { total = total + v }
+        return total
+    }
+}
+print(B.Sum(10))
+//# name: foreach over a List<int> the function made adds C numbers: direct MoveNext/GetCurrent, the sum a FireInt, no generic +

@@ -458,6 +458,8 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             }
             else { g->selfAliveAfter = st->selfAlive ? 1 : 0; g->neutralAfter = true; }
             if (scopeBit < 64) st->tempsDirty &= ~(1ULL << scopeBit);
+            /* (the slots keep their values: an exact object type on top - the enumerator of a `foreach` over a List<int> - stays; ExactObjType) */
+            if (d >= 1 && d <= 64 && ExactTArgsOf(g, Ty(d - 1))) g->kindsKept = true;
             return Next();
         }
         case OP_ClaimToScope: {

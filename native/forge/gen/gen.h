@@ -262,6 +262,8 @@ struct FgGen {
     FcDict* targListIds;        /* text -> id + 1 */
     FcDict* targOfs;            /* SortedSet<(string Cls, int Index)> */
     const char* pendingNewTArgs;
+    const char* pendingNewTArgsText;   /* (the text of the type arguments of the next `new`, when they are constant: ExactObjType) */
+    int knownCallResult;        /* (what the CallMethod being made certainly gives, -1: no more than its callee says - ExactCallResult) */
     const char* pendingLambdaTArgs;
     FcDict* selectorPaths;      /* the path joined by \x01 -> FgSelectorPath* (Dictionary<string[], string>: insertion order) */
     FcDict* fieldNames;         /* SortedSet<string> ordinal */
@@ -289,6 +291,7 @@ struct FgGen {
     FcDict* classTArgTexts;     /* class -> FcDict* */
     FcList* objTypeNames;
     FcDict* objTypeIndex;       /* name -> index + 1 */
+    FcList* exactTArgs;         /* the type arguments of the exact object types (ExactObjType): id - 1 -> text */
     FcDict* narrowEligible;     /* name -> 1 (true) / 2 (false) */
     FcDict* layouts;            /* FcRtClass* -> FgLayout* */
     bool lastSetMayThrow;

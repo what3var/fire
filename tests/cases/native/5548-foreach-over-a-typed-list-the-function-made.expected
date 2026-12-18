@@ -1,0 +1,32 @@
+5050
+8
+2
+30
+p 0
+p 1
+p 4
+p 9
+p 16
+30
+p 1
+p b
+p 2.5
+1b2.5
+a,b,undefined,c,
+60
+9
+count 21
+21
+1 3 5 undefined undefined undefined 
+0 1 2 Access to a destroyed object.
+2004
+at 3
+6
+90
+4;undefined;6;undefined;1.5; Type Undefined is not numeric. after 4
+r 5
+1
+r 1
+r b
+r 2.5
+3
