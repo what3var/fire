@@ -2265,6 +2265,9 @@ FIRE_FN void bufWordSet(Buf* b, uint32_t i, uint64_t w) { FIRE_BUF_ST(&bufWords(
  * its memory lives on until no thread can be in an access any more - see "Global buffers" at bufRetire) */
 FIRE_FN Buf* bufOf(Value v) { return (Buf*)v.p; }
 FIRE_FN Lam* lamOf(Value v) { return (Lam*)v.p; }
+#ifdef FIRE_UNOPT_MACROS
+#define lamOf(v) ((Lam*)(v).p)
+#endif
 FIRE_FN Value LamV(Lam* l) { Value r; r.kind = K_Lambda; FIRE_PAD0(r) r.reserved = 0; r.unit = 0; r.p = l; return r; }
 
 FIRE_FN void freeRef(Ref* r);
@@ -2304,8 +2307,16 @@ FIRE_FN void release(Value v) {
  * itself out of line - nearly every Value that passes is a number, and a call for nothing is most of what these cost. */
 FIRE_NOINLINE FIRE_FN void retainCounted(Value v) { retain(v); }
 FIRE_NOINLINE FIRE_FN void releaseCounted(Value v) { release(v); }
-FIRE_ALWAYS_INLINE FIRE_FN void retainQ(Value v) { if (isRef(v)) retainCounted(v); }
-FIRE_ALWAYS_INLINE FIRE_FN void releaseQ(Value v) { if (isRef(v)) releaseCounted(v); }
+/* (FIRE_UNOPT_MACROS: TinyCC inlines nothing, not even FIRE_ALWAYS_INLINE - there the test is a macro; the expression is the one of the function. The argument is
+ * evaluated twice: every caller gives a name or an element.) */
+#define FIRE_RETAINQ_(v) (isRef(v) ? retainCounted(v) : (void)0)
+#define FIRE_RELEASEQ_(v) (isRef(v) ? releaseCounted(v) : (void)0)
+FIRE_ALWAYS_INLINE FIRE_FN void retainQ(Value v) { FIRE_RETAINQ_(v); }
+FIRE_ALWAYS_INLINE FIRE_FN void releaseQ(Value v) { FIRE_RELEASEQ_(v); }
+#ifdef FIRE_UNOPT_MACROS
+#define retainQ(v) FIRE_RETAINQ_(v)
+#define releaseQ(v) FIRE_RELEASEQ_(v)
+#endif
 #ifdef FIRE_STR_CROSS
 /* A string or lambda that goes into the shared domain (a global, a static field, a field or an element of the global scope's objects and arrays, once there
  * is a fire thread): fire threads may count it from now on - its counts are atomic (R_SHARED). Set by whoever writes the domain: the main program, or a
@@ -2343,6 +2354,9 @@ FIRE_FN void poolPush(Ref* r) {
     g_pool.items[g_pool.top++] = r;
 }
 FIRE_FN uint32_t poolMark(void) { return g_pool.top; }
+#ifdef FIRE_UNOPT_MACROS
+#define poolMark() (g_pool.top)
+#endif
 FIRE_FN void poolRelease(uint32_t mark) {
     while (g_pool.top > mark) {
         Ref* r = g_pool.items[--g_pool.top];
@@ -3006,6 +3020,11 @@ FIRE_FN Value lnot(Value v) {
     }
     return Bool(v.i == 0);
 }
+#ifdef FIRE_UNOPT_MACROS
+/* (TinyCC calls every function: a bool is turned round before the call - the rest is the function; the generated code gives a name. As one function with the
+ * test in front gcc -O2 inlines otherwise, in the benchmark listint 1 % more instructions.) */
+#define lnot(v) (FIRE_LIKELY((v).kind == K_Bool) ? Bool((v).i == 0) : lnot(v))
+#endif
 
 #define FIRE_BITOP(NAME, OP, SYM, WOP)                                                         \
     FIRE_FN Value NAME(Value a, Value b) {                                                     \
@@ -3485,6 +3504,9 @@ FIRE_FN bool objOwns(const Obj* o, const Owned* x) { return o->ext != NULL && x-
 FIRE_FN Owned* objOwnedHead(const Obj* o) { return o->ext ? o->ext->owned.head : NULL; }
 /* The type arguments the object was created with (NULL: none known), and setting them (no block for none). */
 FIRE_FN TArgs objTArgs(const Obj* o) { return o->ext ? o->ext->targs : NULL; }
+#ifdef FIRE_UNOPT_MACROS
+#define objTArgs(o) ((o)->ext ? (o)->ext->targs : NULL)   /* (twice: the callers give a name) */
+#endif
 FIRE_FN void objSetTArgs(Obj* o, TArgs targs) { if (targs || o->ext) objExt(o)->targs = targs; }
 
 /* A class of the program as the runtime sees it (ROADMAP 9, A0): the generated program fills a table of these (one row per class id, `g_classDescs`) instead of a
@@ -4404,6 +4426,9 @@ FIRE_FN Value lamKeep(Value v) {
 
 /* The `this` of a lambda body: its `on` target. */
 FIRE_FN Value lamOn(Value lam) { return lamOf(lam)->on; }
+#ifdef FIRE_UNOPT_MACROS
+#define lamOn(lam) (lamOf(lam)->on)
+#endif
 FIRE_FN Value lamCapture(Value lam, uint32_t index) { return lamCaps(lamOf(lam))[index]; }
 
 /* `callee(args...)` with fewer arguments than parameters: the default values fill in. */
@@ -7622,15 +7647,19 @@ FIRE_FN void arrSetReal(ArrTyped* t, uint32_t i, uint32_t length, bool real) {
     if (real) t->real[i >> 3] |= (uint8_t)(1u << (i & 7)); else t->real[i >> 3] &= (uint8_t)~(1u << (i & 7));
 }
 
+/* The unit of the elements of the packed array `t`, and whether element i of an int64 array is a number (not the mark of `undefined`) - one source for arrPackedAt
+ * and its macro. */
+#define FIRE_PACKED_UNIT_(t) (((t)->flags & TU_UNIT) ? (t)->unit : 0)
+#define FIRE_PACKED_I64_OK_(t, i) (((const FireInt*)(t)->data)[i] != FIRE_INT_UNDEF || arrIsReal((t), (i)))
 /* Element i of a packed array of the element `elem` (the generated code gives a constant: the switch folds - see arrPackedGet). */
 FIRE_ALWAYS_INLINE FIRE_FN Value arrPackedAt(const Arr* a, uint32_t i, uint8_t elem) {
     const ArrTyped* t = a->typed;
-    uint32_t u = (t->flags & TU_UNIT) ? t->unit : 0;
+    uint32_t u = FIRE_PACKED_UNIT_(t);
     switch (elem) {
         case E_I8: { int8_t x = ((const int8_t*)t->data)[i]; if (FIRE_LIKELY(x != INT8_MIN) || arrIsReal(t, i)) return Int(x, u); break; }
         case E_I16: { int16_t x = ((const int16_t*)t->data)[i]; if (FIRE_LIKELY(x != INT16_MIN) || arrIsReal(t, i)) return Int(x, u); break; }
         case E_I32: { int32_t x = ((const int32_t*)t->data)[i]; if (FIRE_LIKELY(x != INT32_MIN) || arrIsReal(t, i)) return Int(x, u); break; }
-        case E_I64: { FireInt x = ((const FireInt*)t->data)[i]; if (FIRE_LIKELY(x != FIRE_INT_UNDEF) || arrIsReal(t, i)) return Int(x, u); break; }
+        case E_I64: if (FIRE_LIKELY(FIRE_PACKED_I64_OK_(t, i))) return Int(((const FireInt*)t->data)[i], u); break;
         case E_U8: { uint8_t x = ((const uint8_t*)t->data)[i]; if (FIRE_LIKELY(x != 0xFF) || arrIsReal(t, i)) return Int(x, u); break; }
         case E_F8: case E_F16: case E_F32: {
             float x = ((const float*)t->data)[i];
@@ -7655,6 +7684,11 @@ FIRE_ALWAYS_INLINE FIRE_FN Value arrPackedAt(const Arr* a, uint32_t i, uint8_t e
     }
     return UndefU(u);   /* (`undefined` of an array with a unit carries it, like in the VM: it prints as `undefined:mm`) */
 }
+#ifdef FIRE_UNOPT_MACROS
+/* (TinyCC calls the function - an int64 element is the test of the function in a macro; `a` and `i` count more than once: the generated code gives names and
+ * `(uint32_t)<slot>.i`.) */
+#define arrPackedAt(a, i, elem) ((elem) == E_I64 && FIRE_PACKED_I64_OK_((a)->typed, (i)) ? Int(((const FireInt*)(a)->typed->data)[i], FIRE_PACKED_UNIT_((a)->typed)) : arrPackedAt((a), (i), (elem)))
+#endif
 /* Element i of a packed array. */
 FIRE_FN Value arrPackedGet(const Arr* a, uint32_t i) { return arrPackedAt(a, i, a->typed->elem); }
 
@@ -16173,6 +16207,9 @@ FIRE_FN Value destroyedErrorP(const Value* v) { return destroyedError(*v); }
 FIRE_ALWAYS_INLINE FIRE_FN void retainP(const Value* v) { retainQ(*v); }
 FIRE_ALWAYS_INLINE FIRE_FN void releaseP(const Value* v) { releaseQ(*v); }
 FIRE_FN bool truthyP(const Value* v) { return truthy(*v); }
+/* (the macro of FIRE_UNOPT_MACROS: the bool before the call - the rest is truthy. The function stays the call: with the test in it gcc -O2 inlines otherwise, in
+ * the list benchmark 5 % more instructions) */
+#define FIRE_TRUTHYP_(pv) (FIRE_LIKELY((pv)->kind == K_Bool) ? (pv)->i != 0 : truthy(*(pv)))
 FIRE_FN Obj* objAtP(const Value* v) { return objAt(*v); }
 #ifdef FIRE_UNOPT_MACROS
 #define objAtP(pv) objAt(*(pv))
@@ -16180,7 +16217,8 @@ FIRE_FN Obj* objAtP(const Value* v) { return objAt(*v); }
 /* (the cheap tests in front of the calls that only matter for a value with a header: an int, a float, a bool, a char or `undefined` is no owner's business - what the
  * generated code does after almost every expression, and on plain numbers nearly always) */
 #define FIRE_OWNKIND(k) ((0xC60u >> (k)) & 1u)   /* K_Class, K_Lambda, K_Array, K_Buffer: what ownedOf can give a header for */
-FIRE_ALWAYS_INLINE FIRE_FN void adoptP(const Value* v, OwnList* list) { if (FIRE_OWNKIND(v->kind) || isRef(*v)) adopt(*v, list); }
+#define FIRE_ADOPTP_(pv, list) ((FIRE_OWNKIND((pv)->kind) || isRef(*(pv))) ? adopt(*(pv), list) : (void)0)
+FIRE_ALWAYS_INLINE FIRE_FN void adoptP(const Value* v, OwnList* list) { FIRE_ADOPTP_(v, list); }
 FIRE_FN void ctorEndP(const Value* o) { ctorEnd(*o); }
 FIRE_FN bool recFieldOk(Value v) {
     switch (v.kind) {
@@ -16192,10 +16230,12 @@ FIRE_FN bool recFieldOk(Value v) {
 }
 /* (the hash of a field of a record: a record by its content) */
 FIRE_FN int64_t recFieldHash(Value v) { return keyHash(v); }
-FIRE_ALWAYS_INLINE FIRE_FN void hoistFromP(const Value* v, OwnList* from, OwnList* to) { if (FIRE_OWNKIND(v->kind)) hoistFrom(*v, from, to); }
+#define FIRE_HOISTFROMP_(pv, from, to) (FIRE_OWNKIND((pv)->kind) ? hoistFrom(*(pv), from, to) : (void)0)
+FIRE_ALWAYS_INLINE FIRE_FN void hoistFromP(const Value* v, OwnList* from, OwnList* to) { FIRE_HOISTFROMP_(v, from, to); }
 FIRE_FN void transferTreeP(const Value* v, OwnList* const* lists, int n) { transferTree(*v, lists, n); }
 FIRE_FN void finishArgsP(const Value* result, OwnList* al) { finishArgs(*result, al); }
-FIRE_ALWAYS_INLINE FIRE_FN void claimToListP(const Value* v, OwnList* from, OwnList* to) { if (FIRE_OWNKIND(v->kind)) claimToList(*v, from, to); }
+#define FIRE_CLAIMTOLISTP_(pv, from, to) (FIRE_OWNKIND((pv)->kind) ? claimToList(*(pv), from, to) : (void)0)
+FIRE_ALWAYS_INLINE FIRE_FN void claimToListP(const Value* v, OwnList* from, OwnList* to) { FIRE_CLAIMTOLISTP_(v, from, to); }
 
 /* ---------------------------------------------------------------------------------------------------------------------
  * The crash report of a program with a window (docs/spec/STACKTRACE.md section 15; fire_crashWindowed, fire_crashOffer above). A program with a window has
@@ -17310,6 +17350,12 @@ FIRE_END
 #endif
 #define leafAliveP(pv) leafAlive(*(pv))
 #endif
+#define retainP(pv) FIRE_RETAINQ_(*(pv))
+#define releaseP(pv) FIRE_RELEASEQ_(*(pv))
+#define truthyP(pv) FIRE_TRUTHYP_(pv)
+#define adoptP(pv, list) FIRE_ADOPTP_(pv, list)
+#define hoistFromP(pv, from, to) FIRE_HOISTFROMP_(pv, from, to)
+#define claimToListP(pv, from, to) FIRE_CLAIMTOLISTP_(pv, from, to)
 #define leave(list) ((void)((FIRE_UNLIKELY((list)->head != NULL) || FIRE_UNLIKELY(g_pool.top > (list)->mark)) ? (leaveSlow(list), 0) : 0))
 #endif
 

@@ -882,6 +882,18 @@ langsamen Pfad `aset_g`); Falten konstanter Divisoren (`% 7`; ~10 % auf Schleife
 Elementtyp spezialisieren; `TF.fn`/`TF.line` je Label nur einmal schreiben (13 -> 5 Stores, in der Messung ohne Wirkung); MSVC (`__forceinline`,
 `/Ob1` im Debug-Build) - dort ist nichts messbar gewesen, die Entscheidung liegt beim Besitzer.
 
+**Nachtrag 18.12.2026 (Teil 4).** Callgrind unter TinyCC zeigte als nächste Aufrufe die Zähltests `retainQ`/`releaseQ` (und ihre
+Zeiger-Formen `retainP`/`releaseP`), `adoptP`, `hoistFromP`, `claimToListP`, `truthyP`, `lnot`, `lamOf`/`lamOn`, `objTArgs`, `poolMark` und
+`arrPackedAt`. Sie haben jetzt unter `FIRE_UNOPT_MACROS` ebenfalls Makros; der Test steht nur einmal im Quelltext (`FIRE_RETAINQ_`,
+`FIRE_ADOPTP_`, `FIRE_PACKED_I64_OK_` ..., die Funktion benutzt dasselbe Makro). `arrPackedAt` hat als Makro nur den Fall `int64` (der Elementtyp
+ist im erzeugten Code eine Konstante; die anderen gehen in die Funktion), `lnot` nur den Fall `bool`. Zwei Funktionen bleiben bewusst, wie sie
+waren: `truthyP` und `lnot` mit dem Test vorn hätten unter gcc `-O2` anders inlinen lassen (list +5 %, listint +1 % Instruktionen); das Makro
+ruft dort die unveränderte Funktion. Callgrind (kleine Größen, Instruktionen vorher/nachher): TinyCC list -13 %, lambda -21 %, lambdafn -19 %,
+array/arrayfn -10 %, listint/listfn -6 %, string -6 %, alloc -3 %; gcc `-O0` list -17 %, lambda -18 %, lambdafn -20 %, array/arrayfn -13 %,
+listint/listfn -8 %, string -4 %; gcc `-O2` auf die Instruktion gleich. Offen bleibt das größte Stück unter TinyCC: 0.9.27 kopiert jedes
+16-Byte-`Value` (Zuweisung, Argument, Rückgabe) mit einem Aufruf von `memmove` - 12-25 % der Instruktionen; dagegen hülfe nur ein anderer Code
+für Wertkopien im Generator.
+
 ## Stand
 
 Übersetzt wird eine Teilmenge der ISA:
