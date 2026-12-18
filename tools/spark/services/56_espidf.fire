@@ -868,7 +868,9 @@ namespace Spark.Services {
                         + "if ($LASTEXITCODE -ne 0) { Write-Host 'ESP8266_RTOS_SDK: idf_tools.py export failed - install the tools of the SDK first (python tools\\idf_tools.py install, then install-python-env)'; exit 1 }; "
                         + "foreach ($l in $e) { $i = $l.IndexOf('='); if ($i -gt 0 -and -not $l.StartsWith('#')) { Set-Item -Path ('env:' + $l.Substring(0, $i)) -Value $l.Substring($i + 1).Replace('%PATH%', $env:PATH) } }; "
                 }
-                text = text + "$global:LASTEXITCODE = 1; "
+                // (IDF_TARGET: the SDK knows only esp8266, but an IDF_TARGET of the machine or of an ESP-IDF environment - esp32 - would make its CMake look for
+                // xtensa-esp32-elf-gcc; set after the environment of the SDK, so nothing overrides it)
+                text = text + "$env:IDF_TARGET = 'esp8266'; $global:LASTEXITCODE = 1; "
                     + "$c = Get-Command idf.py -ErrorAction SilentlyContinue; "
                     + "if ($c -and ($c.CommandType -eq 'Alias' -or $c.CommandType -eq 'Function' -or $c.Source -like '*.exe')) { idf.py " + " ".Join(words) + " } "
                     + "else { $p = " + pyq + "; if ($env:IDF_PYTHON_ENV_PATH) { $p = Join-Path $env:IDF_PYTHON_ENV_PATH 'Scripts\\python.exe' }; & $p " + py + " " + " ".Join(words) + " }; "
@@ -881,7 +883,7 @@ namespace Spark.Services {
             r.Add("s=\"$1\"; d=\"$2\"; shift 2; a=(\"$@\"); set --; export IDF_PATH=\"$d\"; "
                 + (install.ToolsPath != "" && install.Activation == "" ? "export IDF_TOOLS_PATH=" + EspIdf.ShQuote(install.ToolsPath) + "; " : "")
                 + "if [ -d \"$d/../xtensa-lx106-elf/bin\" ]; then export PATH=\"$(cd \"$d/../xtensa-lx106-elf/bin\" && pwd):$PATH\"; fi; "
-                + ". \"$s\" >/dev/null 2>&1 || { echo \"ESP8266_RTOS_SDK: $s failed (run it in a terminal to see why)\" >&2; exit 1; }; "
+                + ". \"$s\" >/dev/null 2>&1 || { echo \"ESP8266_RTOS_SDK: $s failed (run it in a terminal to see why)\" >&2; exit 1; }; export IDF_TARGET=esp8266; "
                 + "p=python; if [ -n \"$IDF_PYTHON_ENV_PATH\" ] && [ -x \"$IDF_PYTHON_ENV_PATH/bin/python\" ]; then p=\"$IDF_PYTHON_ENV_PATH/bin/python\"; "
                 + "elif ! command -v python >/dev/null 2>&1; then p=python3; fi; exec \"$p\" \"$d/tools/idf.py\" \"${a[@]}\"")
             r.Add("fire-idf")

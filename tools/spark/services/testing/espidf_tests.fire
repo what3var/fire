@@ -526,7 +526,7 @@ class EspIdfTests {
             + "$e = & $p 'C:\\esp\\ESP8266_RTOS_SDK\\tools\\idf_tools.py' export --format key-value; "
             + "if ($LASTEXITCODE -ne 0) { Write-Host 'ESP8266_RTOS_SDK: idf_tools.py export failed - install the tools of the SDK first (python tools\\idf_tools.py install, then install-python-env)'; exit 1 }; "
             + "foreach ($l in $e) { $i = $l.IndexOf('='); if ($i -gt 0 -and -not $l.StartsWith('#')) { Set-Item -Path ('env:' + $l.Substring(0, $i)) -Value $l.Substring($i + 1).Replace('%PATH%', $env:PATH) } }; "
-            + "$global:LASTEXITCODE = 1; $c = Get-Command idf.py -ErrorAction SilentlyContinue; "
+            + "$env:IDF_TARGET = 'esp8266'; $global:LASTEXITCODE = 1; $c = Get-Command idf.py -ErrorAction SilentlyContinue; "
             + "if ($c -and ($c.CommandType -eq 'Alias' -or $c.CommandType -eq 'Function' -or $c.Source -like '*.exe')) { idf.py '-p' 'COM5' 'flash' } "
             + "else { $p = 'python'; if ($env:IDF_PYTHON_ENV_PATH) { $p = Join-Path $env:IDF_PYTHON_ENV_PATH 'Scripts\\python.exe' }; & $p 'C:\\esp\\ESP8266_RTOS_SDK\\tools\\idf.py' '-p' 'COM5' 'flash' }; "
             + "exit $LASTEXITCODE", c[6])
@@ -542,7 +542,7 @@ class EspIdfTests {
         Testing.Assert.AreEqual("-c", c[1])
         Testing.Assert.AreEqual("s=\"$1\"; d=\"$2\"; shift 2; a=(\"$@\"); set --; export IDF_PATH=\"$d\"; "
             + "if [ -d \"$d/../xtensa-lx106-elf/bin\" ]; then export PATH=\"$(cd \"$d/../xtensa-lx106-elf/bin\" && pwd):$PATH\"; fi; "
-            + ". \"$s\" >/dev/null 2>&1 || { echo \"ESP8266_RTOS_SDK: $s failed (run it in a terminal to see why)\" >&2; exit 1; }; "
+            + ". \"$s\" >/dev/null 2>&1 || { echo \"ESP8266_RTOS_SDK: $s failed (run it in a terminal to see why)\" >&2; exit 1; }; export IDF_TARGET=esp8266; "
             + "p=python; if [ -n \"$IDF_PYTHON_ENV_PATH\" ] && [ -x \"$IDF_PYTHON_ENV_PATH/bin/python\" ]; then p=\"$IDF_PYTHON_ENV_PATH/bin/python\"; "
             + "elif ! command -v python >/dev/null 2>&1; then p=python3; fi; exec \"$p\" \"$d/tools/idf.py\" \"${a[@]}\"", c[2])
         Testing.Assert.AreEqual("fire-idf|/home/u/esp/ESP8266_RTOS_SDK/export.sh|/home/u/esp/ESP8266_RTOS_SDK|-p|/dev/ttyUSB0|flash", "|".Join(EspIdfTests.From(c, 3)))
