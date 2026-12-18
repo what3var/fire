@@ -32,6 +32,9 @@ namespace Spark.Services {
         public string ToolsPath = ""
         /// the folder EIM keeps the tools of this installation in (`idfToolsPath` of its record in eim_idf.json: <folder>/<tool>/<version>; "" not an EIM installation)
         public string EimTools = ""
+        /// the Python of the setup wizard (<Toolchains>/python/python.exe of spark or forge) for an ESP8266_RTOS_SDK that does not lie in a Toolchains folder
+        /// itself (the wizard puts the SDK into C:\Espressif, the Python stays in Toolchains) - what a Windows command takes when the SDK has no environment of its own yet; ""
+        public string Python = ""
         construct(string root, string source, string kind = "esp-idf") {
             this.Root = root
             this.Source = source
@@ -46,6 +49,7 @@ namespace Spark.Services {
             r.Selected = this.Selected
             r.ToolsPath = this.ToolsPath
             r.EimTools = this.EimTools
+            r.Python = this.Python
             return r
         }
         /// "ESP-IDF v6.1.1 (ESP32 family)", "ESP8266_RTOS_SDK v3.4.0" (no version: without it)
@@ -70,8 +74,17 @@ namespace Spark.Services {
         public EspIdfInstall Install = undefined
         /// the SDK of the target is not there but the other kind is (Failure says which and where): the run stops before its build
         public bool Mismatch = false
+        /// the warning to say before the run ("" none): the path of the SDK has a space or a parenthesis (EspIdf.PathWarning); the run is not stopped by it
+        public string Warning = ""
+        /// what a failed flash adds to its message (EspIdf.FlashHint: ` - the SDK path contains a space: <path>`; "" none)
+        public string Hint = ""
         construct() { this.Command = new List<string>() }
         public bool Ok { get { return this.Failure == "" } }
+        /// The warning and the hint for the SDK `install` (a path with a space or a parenthesis).
+        public undefined Note(string os, EspIdfInstall install) {
+            this.Warning = EspIdf.PathWarning(os, install)
+            this.Hint = EspIdf.FlashHint(install)
+        }
     }
 
     /// Where ESP-IDF is looked for, in this order: Configured (spark's setting `idfPath`; the folder `esp-idf/tools` itself is taken as well), IDF_PATH,
@@ -192,7 +205,8 @@ namespace Spark.Services {
             return this.PatternsOfIdf()
         }
 
-        /// The usual folders of ESP8266_RTOS_SDK: Windows C:\esp\ESP8266_RTOS_SDK, <home>\esp\ESP8266_RTOS_SDK, C:\Espressif\frameworks\ESP8266_RTOS_SDK*,
+        /// The usual folders of ESP8266_RTOS_SDK: Windows C:\esp\ESP8266_RTOS_SDK, C:\Espressif\ESP8266_RTOS_SDK, C:\Espressif\*\ESP8266_RTOS_SDK (the setup wizard),
+        /// <home>\esp\ESP8266_RTOS_SDK, C:\Espressif\frameworks\ESP8266_RTOS_SDK*,
         /// the home of MSYS2 (C:\msys32\home\*\esp\ESP8266_RTOS_SDK - the SDK's own guide); elsewhere ~/esp/ESP8266_RTOS_SDK, /opt/ESP8266_RTOS_SDK; then
         /// Toolchains next to spark and forge.
         public List<string> PatternsOf8266() {
@@ -202,6 +216,9 @@ namespace Spark.Services {
             if (os == "windows") {
                 r.Add("C:\\esp\\ESP8266_RTOS_SDK")
                 r.Add("C:\\esp\\*\\ESP8266_RTOS_SDK")
+                // (where the setup wizard puts it: no space in the path - EspIdf.SafeRoot)
+                r.Add("C:\\Espressif\\ESP8266_RTOS_SDK")
+                r.Add("C:\\Espressif\\*\\ESP8266_RTOS_SDK")
                 if (home != undefined) {
                     r.Add(EspIdf.Join(os, [home, "esp", "ESP8266_RTOS_SDK"]))
                     r.Add(EspIdf.Join(os, [home, "esp", "*", "ESP8266_RTOS_SDK"]))
@@ -233,6 +250,9 @@ namespace Spark.Services {
                 // (EIM puts a version into C:\esp\<version>\esp-idf; the installer of before into C:\Espressif\frameworks\esp-idf-v<version>)
                 r.Add("C:\\esp\\*\\esp-idf")
                 r.Add("C:\\esp\\esp-idf")
+                // (where the setup wizard puts it: no space in the path - EspIdf.SafeRoot)
+                r.Add("C:\\Espressif\\*\\esp-idf")
+                r.Add("C:\\Espressif\\esp-idf")
                 if (home != undefined) {
                     r.Add(EspIdf.Join(os, [home, "esp", "*", "esp-idf"]))
                     r.Add(EspIdf.Join(os, [home, "esp", "esp-idf"]))
@@ -298,6 +318,7 @@ namespace Spark.Services {
             if (found != undefined) {
                 this.Mismatch = undefined
                 this.PlaceTools(found)
+                this.PlacePython(found)
                 return found
             }
             if (this.Mismatch == undefined) {
@@ -363,6 +384,20 @@ namespace Spark.Services {
             if (it.Activation != "" || (this.IdfToolsVariable != undefined && this.IdfToolsVariable != "")) { return }
             var near = EspIdf.ToolsNear(it.Root)
             if (near != undefined) { it.ToolsPath = near }
+        }
+
+        // The Python of the setup wizard for an ESP8266_RTOS_SDK that is not in Toolchains itself (EspIdf.PythonNear finds the one next to a SDK of a Toolchains
+        // folder): <Toolchains>/python/python.exe of spark, forge or the user. Windows only - elsewhere the Python of the PATH is the one.
+        undefined PlacePython(EspIdfInstall it) {
+            it.Python = ""
+            if (it.Kind != EspIdf.Rtos || this.Os != "windows" || EspIdf.PythonNear(this.Os, it.Root) != undefined) { return }
+            foreach (p in this.ProgramFolders) {
+                var py = EspIdf.Join(this.Os, [p, "Toolchains", "python", "python.exe"])
+                if (IO.File.Exists(py)) {
+                    it.Python = py
+                    return
+                }
+            }
         }
 
         // a folder that was given (a setting, IDF_PATH): its SDK when it is of `kind`, else undefined (one of the other kind: Mismatch when `note`)
@@ -630,6 +665,72 @@ namespace Spark.Services {
             return x == y
         }
 
+        /// The longest SDK path Espressif's guide for Windows allows (ESP-IDF 5.x: "no more than 90 characters").
+        public static defined int MaxPathLength = 90
+
+        /// The folder the setup wizard puts the SDKs into when `Toolchains` cannot hold them: Windows C:\Espressif (where Espressif's installer EIM keeps its
+        /// tools), elsewhere ~/esp (Espressif's convention); "" without a home. The SDK is `<root>/<version>/esp-idf` or `<root>/<tag>/ESP8266_RTOS_SDK`.
+        public static string SafeRoot(string os, string home) {
+            if (os == "windows") { return "C:\\Espressif" }
+            if (home == undefined || home == "") { return "" }
+            return EspIdf.Join(os, [home, "esp"])
+        }
+
+        /// What is wrong with a folder for an SDK: "space", "parenthesis" (what ESP8266_RTOS_SDK v3.4 and ESP-IDF before 5.0 cannot take: esptool and CMake split the
+        /// path at them), "length" (Windows only: more than 90 characters, Espressif's own limit); "" nothing.
+        public static string PathKind(string os, string path) {
+            var kind = EspIdf.SpaceKind(path)
+            if (kind != "") { return kind }
+            if (path != undefined && os == "windows" && path.Length > EspIdf.MaxPathLength) { return "length" }
+            return ""
+        }
+
+        /// "space" or "parenthesis" when the folder of an SDK has one ("" when it has neither; the length does not count here - it is not what makes a flash fail).
+        public static string SpaceKind(string path) {
+            if (path == undefined) { return "" }
+            if (path.Contains(" ")) { return "space" }
+            if (path.Contains("(") || path.Contains(")")) { return "parenthesis" }
+            return ""
+        }
+
+        /// SpaceKind as a phrase for a message: "a space", "a parenthesis" ("" none).
+        public static string SpaceProblem(string path) {
+            var kind = EspIdf.SpaceKind(path)
+            return kind == "" ? "" : "a " + kind
+        }
+
+        /// The warning before a build or a flash with an SDK whose path has a space or a parenthesis ("" when it has none): ESP8266_RTOS_SDK and ESP-IDF before
+        /// 5.0 (or of an unknown version) do not run from such a folder; for ESP-IDF 5.0 and later the text only says that Espressif recommends a folder without
+        /// them. `os` says which default folder it names. The run is not stopped by it.
+        public static string PathWarning(string os, EspIdfInstall install) {
+            if (install == undefined) { return "" }
+            return EspIdf.PathWarningFor(os, install.Root, install.Kind == EspIdf.Rtos, install.Version.Count > 0 ? install.Version[0] : 0)
+        }
+
+        /// The warning for the SDK in `path` (`rtos`: ESP8266_RTOS_SDK; `major`: the major version of an ESP-IDF, 0 unknown) - see PathWarning.
+        public static string PathWarningFor(string os, string path, bool rtos, defined int major) {
+            var problem = EspIdf.SpaceProblem(path)
+            if (problem == "") { return "" }
+            var where = os == "windows" ? "C:\\Espressif" : "~/esp"
+            var name = rtos ? "ESP8266_RTOS_SDK" : "ESP-IDF"
+            var way = "(Tools > Install Additional Targets puts it into " + where + "), or copy the SDK folder there and set it in Options > General."
+            if (!rtos && major >= 5) {
+                return "Warning: the " + name + " path contains " + problem + ": " + path + ". Espressif recommends a path without spaces and parentheses (on Windows at most "
+                    + EspIdf.MaxPathLength + " characters); if the build or the flash fails, install the SDK in a folder without them " + way
+            }
+            return "Warning: the " + name + " path contains " + problem + ": " + path + ". " + (rtos ? "ESP8266_RTOS_SDK v3.4" : "ESP-IDF before 5.0")
+                + " does not run from such a path (esptool and CMake split it at the space), so the flash is likely to fail. Install the SDK in a folder without spaces and parentheses " + way
+        }
+
+        /// The addition to the message of a flash that failed when the path of the SDK has a space or a parenthesis ("" when it has not):
+        /// ` - the SDK path contains a space: <path>`.
+        public static string FlashHint(EspIdfInstall install) {
+            if (install == undefined) { return "" }
+            var problem = EspIdf.SpaceProblem(install.Root)
+            if (problem == "") { return "" }
+            return " - the SDK path contains " + problem + ": " + install.Root
+        }
+
         /// A portable folder of Espressif's tools (IDF_TOOLS_PATH) next to the SDK `root` (the SDK is `<place>/<version>/esp-idf`): `<version>/.espressif`,
         /// `<version>/tools`, `<place>/.espressif` - the first one that is there and looks like such a folder (it holds `tools`, `python_env` or `dist`, or
         /// `idf-env.json`; `<version>/tools` only with `python_env`, `dist` or `idf-env.json`, since a folder tools is common). undefined: none - then the
@@ -752,6 +853,7 @@ namespace Spark.Services {
                 var py = EspIdf.PsQuote(EspIdf.Join(os, [install.Root, "tools", "idf.py"]))
                 // (the Python the setup wizard installed next to the SDK serves when the SDK has no environment of its own yet)
                 var near = EspIdf.PythonNear(os, install.Root)
+                if (near == undefined && install.Python != "") { near = install.Python }
                 var pyq = near == undefined ? "'python'" : EspIdf.PsQuote(near)
                 var text = "$env:IDF_PATH = " + root + "; "
                     + (install.ToolsPath != "" && install.Activation == "" ? "$env:IDF_TOOLS_PATH = " + EspIdf.PsQuote(install.ToolsPath) + "; " : "")
@@ -803,6 +905,9 @@ namespace Spark.Services {
             if (!configured && lookup.Exported()) {
                 r.Command.Add(EspIdf.DirectName(lookup.Os))
                 foreach (a in args) { r.Command.Add(a) }
+                // (the SDK that was exported: IDF_PATH)
+                var exported = EspIdf.RootOf(lookup.IdfPathVariable)
+                if (exported != undefined) { r.Note(lookup.Os, EspIdf.InstallOf(exported, "IDF_PATH")) }
                 return r
             }
             var install = lookup.Find()
@@ -815,6 +920,7 @@ namespace Spark.Services {
             }
             r.Install = install
             r.Command = EspIdf.Command(lookup.Os, install, args)
+            r.Note(lookup.Os, install)
             return r
         }
 

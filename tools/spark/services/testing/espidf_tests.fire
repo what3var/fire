@@ -54,6 +54,15 @@ class EspIdfTests {
         return l
     }
 
+    // pumps a run of DebugEsp32 until it failed (or the time is up)
+    static bool Failed(Spark.Services.DebugEsp32 esp) {
+        var end = Spark.Services.Clock.Ticks() + 60000
+        while (esp.State != "failed" && Spark.Services.Clock.Ticks() < end) {
+            if (!esp.Pump()) { Sleep(5) }
+        }
+        return esp.State == "failed"
+    }
+
     // the items from `start` on
     static List<string> From(List<string> list, defined int start) {
         var r = new List<string>()
@@ -237,7 +246,7 @@ class EspIdfTests {
         var win = new Spark.Services.EspIdfLookup("windows")
         win.Home = "C:\\Users\\Anna"
         win.ProgramFolders.Add("C:\\Program Files\\spark")
-        Testing.Assert.AreEqual("C:\\esp\\*\\esp-idf|C:\\esp\\esp-idf|C:\\Users\\Anna\\esp\\*\\esp-idf|C:\\Users\\Anna\\esp\\esp-idf|C:\\Espressif\\frameworks\\esp-idf-*|"
+        Testing.Assert.AreEqual("C:\\esp\\*\\esp-idf|C:\\esp\\esp-idf|C:\\Espressif\\*\\esp-idf|C:\\Espressif\\esp-idf|C:\\Users\\Anna\\esp\\*\\esp-idf|C:\\Users\\Anna\\esp\\esp-idf|C:\\Espressif\\frameworks\\esp-idf-*|"
             + "C:\\Users\\Anna\\.espressif\\frameworks\\esp-idf-*|C:\\Program Files\\spark\\Toolchains\\esp-idf|C:\\Program Files\\spark\\Toolchains\\esp\\*\\esp-idf", "|".Join(win.PatternsOf()))
         Testing.Assert.AreEqual("C:\\Espressif\\tools\\eim_idf.json|C:\\Users\\Anna\\.espressif\\tools\\eim_idf.json", "|".Join(win.EimFilesOf()))
         IO.Directory.Delete(dir, true)
@@ -494,7 +503,7 @@ class EspIdfTests {
         win.Target = "esp8266"
         win.Home = "C:\\Users\\Anna"
         win.ProgramFolders.Add("C:\\Program Files\\spark")
-        Testing.Assert.AreEqual("C:\\esp\\ESP8266_RTOS_SDK|C:\\esp\\*\\ESP8266_RTOS_SDK|C:\\Users\\Anna\\esp\\ESP8266_RTOS_SDK|C:\\Users\\Anna\\esp\\*\\ESP8266_RTOS_SDK|"
+        Testing.Assert.AreEqual("C:\\esp\\ESP8266_RTOS_SDK|C:\\esp\\*\\ESP8266_RTOS_SDK|C:\\Espressif\\ESP8266_RTOS_SDK|C:\\Espressif\\*\\ESP8266_RTOS_SDK|C:\\Users\\Anna\\esp\\ESP8266_RTOS_SDK|C:\\Users\\Anna\\esp\\*\\ESP8266_RTOS_SDK|"
             + "C:\\Espressif\\frameworks\\ESP8266_RTOS_SDK*|C:\\Users\\Anna\\.espressif\\frameworks\\ESP8266_RTOS_SDK*|C:\\msys32\\home\\*\\esp\\ESP8266_RTOS_SDK|"
             + "C:\\Program Files\\spark\\Toolchains\\ESP8266_RTOS_SDK|C:\\Program Files\\spark\\Toolchains\\esp\\*\\ESP8266_RTOS_SDK", "|".Join(win.PatternsOf()))
         // the esp32 keeps its own list
@@ -682,6 +691,196 @@ class EspIdfTests {
         // (the path as a Windows command writes it; here the folder is a Linux one)
         var q = "'" + dir + "/Toolchains\\python\\python.exe'"
         Testing.Assert.IsTrue(withPython.Contains("$p = " + q + "; $v = Get-ChildItem") && withPython.Contains("else { $p = " + q + "; if ($env:IDF_PYTHON_ENV_PATH)"), withPython)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "espidf, SDK paths: a space or a parenthesis in the folder is a problem for ESP8266_RTOS_SDK v3.4 and ESP-IDF before 5.0 (PathKind: space, parenthesis; on Windows also more than 90 characters - Espressif's limit), a clean path is none; the folder the setup wizard puts the SDKs into is C:\\Espressif on Windows and ~/esp elsewhere"]
+    undefined PathRule() {
+        Testing.Assert.AreEqual("", Spark.Services.EspIdf.PathKind("windows", "C:\\Espressif\\v3.4\\ESP8266_RTOS_SDK"))
+        Testing.Assert.AreEqual("space", Spark.Services.EspIdf.PathKind("windows", "C:\\Program Files\\spark\\Toolchains\\esp\\v3.4\\ESP8266_RTOS_SDK"))
+        Testing.Assert.AreEqual("space", Spark.Services.EspIdf.PathKind("linux", "/home/Anna Lee/esp/v3.4/ESP8266_RTOS_SDK"))
+        Testing.Assert.AreEqual("parenthesis", Spark.Services.EspIdf.PathKind("windows", "C:\\Program(x86)\\esp\\esp-idf"))
+        Testing.Assert.AreEqual("parenthesis", Spark.Services.EspIdf.PathKind("linux", "/opt/esp(old)/esp-idf"))
+        // (a space wins over the length; the length counts on Windows only: 90 characters are allowed, 91 are not)
+        var path90 = "C:\\" + "".PadRight(85, "a") + "\\x"
+        Testing.Assert.AreEqual(90, path90.Length)
+        Testing.Assert.AreEqual("", Spark.Services.EspIdf.PathKind("windows", path90))
+        Testing.Assert.AreEqual("length", Spark.Services.EspIdf.PathKind("windows", path90 + "y"))
+        Testing.Assert.AreEqual("", Spark.Services.EspIdf.PathKind("linux", path90 + "y"))
+        Testing.Assert.AreEqual("space", Spark.Services.EspIdf.PathKind("windows", path90 + " y"))
+        Testing.Assert.AreEqual("", Spark.Services.EspIdf.SpaceKind(path90 + "y"), "the length is no space problem")
+        Testing.Assert.AreEqual("a space", Spark.Services.EspIdf.SpaceProblem("C:\\a b"))
+        Testing.Assert.AreEqual("a parenthesis", Spark.Services.EspIdf.SpaceProblem("/a)b"))
+        Testing.Assert.AreEqual("", Spark.Services.EspIdf.SpaceProblem("/a/b"))
+        // the folder of the wizard
+        Testing.Assert.AreEqual("C:\\Espressif", Spark.Services.EspIdf.SafeRoot("windows", "C:\\Users\\Anna"))
+        Testing.Assert.AreEqual("C:\\Espressif", Spark.Services.EspIdf.SafeRoot("windows", ""))
+        Testing.Assert.AreEqual("/home/u/esp", Spark.Services.EspIdf.SafeRoot("linux", "/home/u"))
+        Testing.Assert.AreEqual("/Users/u/esp", Spark.Services.EspIdf.SafeRoot("macos", "/Users/u"))
+        Testing.Assert.AreEqual("", Spark.Services.EspIdf.SafeRoot("linux", ""))
+    }
+
+    [Test "espidf, SDK paths: the warning before a build or a flash - ESP8266_RTOS_SDK and ESP-IDF before 5.0 (or of an unknown version) say they do not run from a path with a space or a parenthesis and how to fix it; ESP-IDF 5.0 and later only that Espressif recommends a clean path; a clean path says nothing"]
+    undefined PathWarnings() {
+        var rtos = new Spark.Services.EspIdfInstall("C:\\Program Files\\spark\\Toolchains\\esp\\v3.4\\ESP8266_RTOS_SDK", "folder", Spark.Services.EspIdf.Rtos)
+        rtos.Version = new List<int>([3, 4, 0])
+        Testing.Assert.AreEqual("Warning: the ESP8266_RTOS_SDK path contains a space: C:\\Program Files\\spark\\Toolchains\\esp\\v3.4\\ESP8266_RTOS_SDK. "
+            + "ESP8266_RTOS_SDK v3.4 does not run from such a path (esptool and CMake split it at the space), so the flash is likely to fail. "
+            + "Install the SDK in a folder without spaces and parentheses (Tools > Install Additional Targets puts it into C:\\Espressif), or copy the SDK folder there and set it in Options > General.",
+            Spark.Services.EspIdf.PathWarning("windows", rtos))
+        // (the folder the text names depends on the system)
+        Testing.Assert.IsTrue(Spark.Services.EspIdf.PathWarning("linux", new Spark.Services.EspIdfInstall("/home/Anna Lee/sdk/ESP8266_RTOS_SDK", "folder", Spark.Services.EspIdf.Rtos)).Contains("puts it into ~/esp)"))
+        var old = new Spark.Services.EspIdfInstall("C:\\Program Files (x86)\\esp\\v4.4\\esp-idf", "folder")
+        old.Version = new List<int>([4, 4, 6])
+        var text = Spark.Services.EspIdf.PathWarning("windows", old)
+        Testing.Assert.IsTrue(text.StartsWith("Warning: the ESP-IDF path contains a space: C:\\Program Files (x86)\\esp\\v4.4\\esp-idf. ESP-IDF before 5.0 does not run from such a path"), text)
+        var unknown = new Spark.Services.EspIdfInstall("C:\\a b\\esp-idf", "folder")
+        Testing.Assert.IsTrue(Spark.Services.EspIdf.PathWarning("windows", unknown).Contains("ESP-IDF before 5.0 does not run"), "no version: the strict text")
+        var parenthesis = new Spark.Services.EspIdfInstall("C:\\esp(1)\\v3.4\\ESP8266_RTOS_SDK", "folder", Spark.Services.EspIdf.Rtos)
+        Testing.Assert.IsTrue(Spark.Services.EspIdf.PathWarning("windows", parenthesis).StartsWith("Warning: the ESP8266_RTOS_SDK path contains a parenthesis: C:\\esp(1)"))
+        var five = new Spark.Services.EspIdfInstall("C:\\Program Files\\esp\\v5.5\\esp-idf", "folder")
+        five.Version = new List<int>([5, 5, 0])
+        var soft = Spark.Services.EspIdf.PathWarning("windows", five)
+        Testing.Assert.AreEqual("Warning: the ESP-IDF path contains a space: C:\\Program Files\\esp\\v5.5\\esp-idf. Espressif recommends a path without spaces and parentheses "
+            + "(on Windows at most 90 characters); if the build or the flash fails, install the SDK in a folder without them (Tools > Install Additional Targets puts it into C:\\Espressif), "
+            + "or copy the SDK folder there and set it in Options > General.", soft)
+        Testing.Assert.IsFalse(soft.Contains("does not run"), "ESP-IDF 5.x: only a recommendation")
+        // nothing to say
+        var clean = new Spark.Services.EspIdfInstall("C:\\Espressif\\v3.4\\ESP8266_RTOS_SDK", "folder", Spark.Services.EspIdf.Rtos)
+        Testing.Assert.AreEqual("", Spark.Services.EspIdf.PathWarning("windows", clean))
+        Testing.Assert.AreEqual("", Spark.Services.EspIdf.PathWarning("windows", undefined))
+        Testing.Assert.AreEqual("", Spark.Services.EspIdf.FlashHint(clean))
+        // the addition to the message of a flash that failed
+        Testing.Assert.AreEqual(" - the SDK path contains a space: " + rtos.Root, Spark.Services.EspIdf.FlashHint(rtos))
+        Testing.Assert.AreEqual(" - the SDK path contains a parenthesis: " + parenthesis.Root, Spark.Services.EspIdf.FlashHint(parenthesis))
+        Testing.Assert.AreEqual("", Spark.Services.EspIdf.FlashHint(undefined))
+    }
+
+    [Test "espidf, SDK paths: Resolve carries the warning and the hint of the SDK it takes (the one found, the one that was exported); nothing for a clean path"]
+    undefined ResolveNotes() {
+        var dir = EspIdfTests.Fresh("notes")
+        var spaced = EspIdfTests.Rtos(IO.Path.Combine(IO.Path.Combine(dir, "my sdk"), "ESP8266_RTOS_SDK"))
+        var l = EspIdfTests.Empty()
+        l.Target = "esp8266"
+        l.Configured8266 = spaced
+        var r = Spark.Services.EspIdf.Flash(l, undefined, "COM4")
+        Testing.Assert.IsTrue(r.Ok)
+        Testing.Assert.IsTrue(r.Warning.StartsWith("Warning: the ESP8266_RTOS_SDK path contains a space: " + spaced + "."), r.Warning)
+        Testing.Assert.AreEqual(" - the SDK path contains a space: " + spaced, r.Hint)
+        // the warning does not change the command
+        var clean = EspIdfTests.Rtos(IO.Path.Combine(IO.Path.Combine(dir, "mysdk"), "ESP8266_RTOS_SDK"))
+        var l2 = EspIdfTests.Empty()
+        l2.Target = "esp8266"
+        l2.Configured8266 = clean
+        var r2 = Spark.Services.EspIdf.Flash(l2, undefined, "COM4")
+        Testing.Assert.AreEqual("", r2.Warning)
+        Testing.Assert.AreEqual("", r2.Hint)
+        Testing.Assert.AreEqual(r.Command.Count, r2.Command.Count)
+        // ESP-IDF 5.x in a folder with a parenthesis: the soft text; the exported one (IDF_PATH and idf.py of the PATH) is looked at as well
+        var idf = EspIdfTests.Idf(IO.Path.Combine(IO.Path.Combine(dir, "esp (5)"), "esp-idf"), "5.5.1")
+        var bin = IO.Path.Combine(dir, "bin")
+        IO.Directory.CreateDirectory(bin)
+        IO.File.WriteAllText(IO.Path.Combine(bin, "idf.py"), "")
+        if (Environment.Platform != "windows") { Process.Run("chmod", ["+x", IO.Path.Combine(bin, "idf.py")]) }
+        var l3 = EspIdfTests.Empty()
+        l3.IdfPathVariable = idf
+        l3.PathVariable = bin
+        var r3 = Spark.Services.EspIdf.Flash(l3, undefined, "/dev/ttyUSB0")
+        Testing.Assert.AreEqual("idf.py", r3.Command[0])
+        Testing.Assert.IsTrue(r3.Warning.Contains("Espressif recommends a path without spaces and parentheses"), r3.Warning)
+        Testing.Assert.IsTrue(r3.Hint.StartsWith(" - the SDK path contains a space: "), r3.Hint)
+        // an idf.py that was given as it is has no SDK to look at; no SDK at all: the failure, no warning
+        Testing.Assert.AreEqual("", Spark.Services.EspIdf.Flash(l3, "/opt/idf/idf.py", "COM1").Warning)
+        Testing.Assert.AreEqual("", Spark.Services.EspIdf.Flash(EspIdfTests.Empty(), undefined, "COM1").Warning)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "espidf, SDK paths: DebugEsp32 says the warning before the build - Start and the flash alone - through OnBuildLine and adds the hint to the message of a flash that failed (exit code 2); a clean path says nothing and the message stays; DebugRun says it through OnOutput before its build"]
+    undefined RunWarnings() {
+        var dir = EspIdfTests.Fresh("runwarn")
+        var spaced = EspIdfTests.Rtos(IO.Path.Combine(IO.Path.Combine(dir, "my sdk"), "ESP8266_RTOS_SDK"))
+        // (an idf.py that fails: the flash ends with exit code 2 - no board, no serial line is opened)
+        IO.File.WriteAllText(IO.Path.Combine(IO.Path.Combine(spaced, "tools"), "idf.py"), "import sys\nsys.exit(2)\n")
+        var esp = new Spark.Services.DebugEsp32()
+        esp.IdfProject = dir
+        esp.Port = "/dev/ttyUSB-none"
+        esp.Target = "esp8266"
+        esp.Idf = EspIdfTests.Empty()
+        esp.Idf.Configured8266 = spaced
+        var lines = new List<string>()
+        esp.OnBuildLine = func (string line) on lines => { Add(line) }
+        esp.Flash()
+        Testing.Assert.IsTrue(lines.Count >= 1 && lines[0].StartsWith("Warning: the ESP8266_RTOS_SDK path contains a space: " + spaced + "."), "|".Join(lines))
+        Testing.Assert.IsTrue(EspIdfTests.Failed(esp), esp.State)
+        Testing.Assert.AreEqual("the flash failed (idf.py exit code 2) - the SDK path contains a space: " + spaced, esp.Failure)
+        // a clean path: no warning, the old message
+        var clean = EspIdfTests.Rtos(IO.Path.Combine(IO.Path.Combine(dir, "mysdk"), "ESP8266_RTOS_SDK"))
+        IO.File.WriteAllText(IO.Path.Combine(IO.Path.Combine(clean, "tools"), "idf.py"), "import sys\nsys.exit(2)\n")
+        var esp2 = new Spark.Services.DebugEsp32()
+        esp2.IdfProject = dir
+        esp2.Port = "/dev/ttyUSB-none"
+        esp2.Target = "esp8266"
+        esp2.Idf = EspIdfTests.Empty()
+        esp2.Idf.Configured8266 = clean
+        var lines2 = new List<string>()
+        esp2.OnBuildLine = func (string line) on lines2 => { Add(line) }
+        esp2.Flash()
+        Testing.Assert.IsTrue(EspIdfTests.Failed(esp2), esp2.State)
+        Testing.Assert.AreEqual("the flash failed (idf.py exit code 2)", esp2.Failure)
+        Testing.Assert.IsFalse("|".Join(lines2).Contains("Warning:"), "|".Join(lines2))
+        // Start: the warning comes before the build (a file that is not there: the build fails at once)
+        var esp3 = new Spark.Services.DebugEsp32()
+        esp3.IdfProject = dir
+        esp3.Port = "/dev/ttyUSB-none"
+        esp3.Target = "esp8266"
+        esp3.Idf = EspIdfTests.Empty()
+        esp3.Idf.Configured8266 = spaced
+        var lines3 = new List<string>()
+        esp3.OnBuildLine = func (string line) on lines3 => { Add(line) }
+        Testing.Assert.IsTrue(esp3.Start(IO.Path.Combine(dir, "nothing.fire")))
+        Testing.Assert.IsTrue(lines3.Count == 1 && lines3[0].StartsWith("Warning: the ESP8266_RTOS_SDK path contains a space"), "|".Join(lines3))
+        esp3.Stop()
+        // the remote run: the warning through OnOutput, before the build
+        var run = new Spark.Services.DebugRun()
+        run.Remote = new Spark.Services.RemoteSession("esp8266", "/dev/ttyUSB-none", 115200)
+        run.Remote.IdfProject = IO.Path.Combine(dir, "idf")
+        run.Remote.Idf = EspIdfTests.Empty()
+        run.Remote.Idf.Configured8266 = spaced
+        var out = new List<string>()
+        run.OnOutput = func (string line) on out => { Add(line) }
+        Testing.Assert.IsTrue(run.Start(IO.Path.Combine(dir, "nothing.fire")))
+        Testing.Assert.IsTrue(out.Count >= 1 && out[0].StartsWith("Warning: the ESP8266_RTOS_SDK path contains a space: " + spaced + "."), "|".Join(out))
+        run.Stop()
+        run.Wait(60000)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "espidf, esp8266: the Python of the setup wizard (<Toolchains>/python of spark or forge) is the one a Windows command takes also for an SDK in C:\\Espressif, outside of Toolchains; a Python next to a Toolchains SDK is the one it was"]
+    undefined WizardPython() {
+        var dir = EspIdfTests.Fresh("wizpython")
+        var sdk = EspIdfTests.Rtos(IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(dir, "Espressif"), "v3.4"), "ESP8266_RTOS_SDK"))
+        var program = IO.Path.Combine(dir, "spark")
+        var l = EspIdfTests.Empty("windows")
+        l.Target = "esp8266"
+        l.Configured8266 = sdk
+        l.ProgramFolders.Add(program)
+        var found = l.Find()
+        Testing.Assert.AreEqual("", found.Python, "no Python of the wizard yet")
+        Testing.Assert.IsTrue(Spark.Services.EspIdf.Command("windows", found, new List<string>(["build"]))[6].Contains("$p = 'python'; $v = Get-ChildItem"))
+        // (the path as a Windows lookup writes it; here the folder is a Linux one, the file is named with the backslashes)
+        var py = Spark.Services.EspIdf.Join("windows", [program, "Toolchains", "python", "python.exe"])
+        IO.Directory.CreateDirectory(program)
+        IO.File.WriteAllText(py, "")
+        found = l.Find()
+        Testing.Assert.AreEqual(py, found.Python)
+        var text = Spark.Services.EspIdf.Command("windows", found, new List<string>(["build"]))[6]
+        Testing.Assert.IsTrue(text.Contains("$p = '" + py + "'; $v = Get-ChildItem") && text.Contains("else { $p = '" + py + "'; if ($env:IDF_PYTHON_ENV_PATH)"), text)
+        // Linux and macOS take the Python of the PATH: nothing is set
+        var lin = EspIdfTests.Empty("linux")
+        lin.Target = "esp8266"
+        lin.Configured8266 = sdk
+        lin.ProgramFolders.Add(program)
+        Testing.Assert.AreEqual("", lin.Find().Python)
         IO.Directory.Delete(dir, true)
     }
 }

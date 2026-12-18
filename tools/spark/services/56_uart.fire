@@ -192,6 +192,8 @@ namespace Spark.Services {
         public lambda<string> OnState
         BuildClient build
         Job flash = undefined
+        // what a failed flash adds to its message (the SDK path has a space: EspIdf.FlashHint)
+        string flashHint = ""
         string state = "idle"
         public string Failure = ""
 
@@ -249,10 +251,17 @@ namespace Spark.Services {
                 this.Fail(plan.Failure)
                 return true
             }
+            // (an SDK in a folder with a space or a parenthesis: said before the build - the run goes on)
+            this.Warn(plan)
             this.build.ForgePath = this.ForgePath
             this.SetState("building")
             this.build.Start("build", this.BuildCommand(target))
             return true
+        }
+
+        undefined Warn(EspIdfCommand plan) {
+            this.flashHint = plan.Hint
+            if (plan.Warning != "" && this.OnBuildLine != undefined) { this.OnBuildLine(plan.Warning) }
         }
 
         undefined Built(BuildResult r) {
@@ -260,16 +269,22 @@ namespace Spark.Services {
                 this.Fail(r.Error == undefined || r.Error == "" ? "the build failed (exit code " + r.ExitCode + ")." : r.Error)
                 return
             }
-            this.Flash()
+            this.FlashNow(this.FlashPlan())
         }
 
         /// The flash step alone (a build action: after a build of its own).
         public undefined Flash() {
             var plan = this.FlashPlan()
+            if (plan.Ok) { this.Warn(plan) }
+            this.FlashNow(plan)
+        }
+
+        undefined FlashNow(EspIdfCommand plan) {
             if (!plan.Ok) {
                 this.Fail(plan.Failure)
                 return
             }
+            this.flashHint = plan.Hint
             var cmd = plan.Command
             var args = new List<string>()
             for (var i = 1; i < cmd.Count; i = i + 1) { args.Add(cmd[i]) }
@@ -288,7 +303,7 @@ namespace Spark.Services {
 
         undefined Flashed(int code) {
             if (code != 0) {
-                this.Fail("the flash failed (idf.py exit code " + code + ")")
+                this.Fail("the flash failed (idf.py exit code " + code + ")" + this.flashHint)
                 return
             }
             // (the flash ends with a hard reset of the board: the program starts and waits 3 s for the debugger - the line opens right away)
