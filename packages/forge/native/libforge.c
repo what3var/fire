@@ -55605,7 +55605,9 @@ static NbCommand* nbCompilerCommand(FcCtx* c, const NbToolchain* t, const FgTarg
 #ifdef __APPLE__
         apple = true;
 #endif
-        fcBufFmt(&args, "-std=%s %s ", std, debugBuild ? "-O0 -g" : small ? "-Os -ffunction-sections -fdata-sections" : t->optimization ? t->optimization : "-O2");
+        /* (the size profile of TinyCC is its usual flag: "size" is a name of the profile, not a flag of the compiler) */
+        fcBufFmt(&args, "-std=%s %s ", std, debugBuild ? "-O0 -g" : small ? "-Os -ffunction-sections -fdata-sections"
+            : t->optimization && !nbIsSizeProfile(t->optimization) ? t->optimization : "-O2");
         /* a library of linkage "static": every function in its own section */
         if (sections && !small && !tcc && !debugBuild && !streq0(kind, "emscripten")) fcBufStr(&args, "-ffunction-sections -fdata-sections ");
         if (!tcc && !debugBuild) for (i = 0; i < extraInputs->count; i++) if (nbEndsWithI((const char*)extraInputs->items[i], ".a")) gcLibraries = true;
