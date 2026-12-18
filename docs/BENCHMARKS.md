@@ -163,6 +163,115 @@ list changes; run with and without `-D listgeneric`), 5340 (calls of global lamb
 **Line numbers** (`TF.line`): analysis in docs/spec/NATIVE_BACKEND.md "Zeilennummern: Kosten und Alternativen" - 0-4.5 % of the instructions, 1 store per executed line; external maps are possible
 only where there is an unwinder and not for tcc, Open Watcom, wasm and the ESP targets.
 
+### Teil 3 (18 Dec 2026): `list`, `array`, `lambda` - operators and element access inline, fewer calls per number, lists of blocks where the block starts
+
+Commits from "bench: run.sh builds fire-native with --toolchain gcc" to "Native generator: the lists of a block outside a loop are made where the block starts".
+**Measured on a quiet machine** (load average 0.8-1.0 for the baseline, 1.0-1.9 for the before/after pass; 4 vCPUs): CPU time (user+sys incl. start-up), minimum of 5 runs,
+`tests/bench/compare/run.sh` with the sizes of `sizes.conf`, *before* = the dist of the branch point `1028b15d`, *after* = the end of this round, built and run one after the other in
+the same session. Instructions: `valgrind --tool=callgrind` at small sizes (fib 27, loop 2e6, float 4e5, array 1e5 x 20, list 1e6/10 x 8, alloc 3e5, method/lambda 1e6,
+string 2e5/2000) - deterministic, use them before the times. `tests/bench/compare/results/` is not touched (it holds the last run of all languages); the numbers of this
+section are also in [tests/baseline/benchmarks.txt](../tests/baseline/benchmarks.txt).
+
+**First finding: the benchmark measured TinyCC.** `forge build` takes TinyCC when it is installed (it is the recommended toolchain for builds), so `run.sh` measured the
+tcc build on machines with tcc - `loop` 587 ms instead of 141, `list` 39 s instead of 7. `run.sh` now passes `--toolchain gcc` (`FIRE_BENCH_TOOLCHAIN` selects another),
+and two columns measure the same C with other compilers (below).
+
+| Benchmark | C (gcc -O2) | fire-native before | fire-native after | instructions before -> after (callgrind) |
+|---|---:|---:|---:|---|
+| fib | 136 | 392 (2.9x) | 395 (2.9x) | 13.5 M, unchanged |
+| loop | 140 | 141 (1.0x) | 139 (1.0x) | 29.5 M, unchanged |
+| float | 181 | 184 (1.0x) | 180 (1.0x) | 5.9 M, unchanged |
+| array | 89 | 575 (6.5x) | **306 (3.4x)** | 119.9 -> 81.9 M (60 -> 41 per element, write + read) |
+| list | 77 | 7100 (92x) | **5604 (76x)** | 704.2 -> 534.5 M (880 -> 668 per element, `Add` + `foreach`) |
+| alloc | 206 | 589 (2.9x) | 607 (2.9x) | 125.1 -> 125.7 M (+0.5 %) |
+| method | 162 | 164 (1.0x) | 166 (1.0x) | 14.5 M, unchanged |
+| lambda | 107 | 1475 (13.8x) | **1111 (10.4x)** | 227.5 -> 211.5 M (227 -> 211 per call) |
+| string | 282 | 811 (2.9x) | **705 (2.5x)** | 160.8 -> 158.6 M |
+| *listint* (`List<int>`, top level) | | 2626 | **2160** | 473.7 -> 371.3 M |
+| *listfn* (`List<int>` in a static method) | | 2578 | **2192** | 472.9 -> 356.9 M |
+| *arrayfn* (`int a[]` and `int` locals in a static method) | | 489 | **376** | 103.9 -> 75.9 M |
+| *lambdafn* (typed lambda in a method) | | 1024 | 1024 | 130.5 M, unchanged |
+
+(C and the *before* column: the baseline of the morning; the second pass gave the same within 5 % - `list` 6403 before, C 61-74. The four rows in italics are fire only - the
+sources are in `tests/bench/compare/src/fire`, `run.sh -b "listint listfn arrayfn lambdafn" -l fire-native` - and are not in the tables above.) Debug builds are not slower:
+`-m DEBUG` at the small sizes, list 3060 -> 2841 M (the inline element access and operators apply there too), array 1072.6 -> 1072.6 M; the lists made at the block start
+and the known-array store are release only.
+
+**fire native by C compiler.** The same generated C of the *after* state, compiled by gcc `-O2` (forge's gcc toolchain), by gcc `-O0` (a toolchain of its own in
+`tests/bench/compare/gcc-O0.native.json`: `{"extends": "gcc", "optimization": "-O0"}`, passed with `--config`; nothing else changes - no `--quick`, which would also split the
+program into units) and by TinyCC 0.9.27 (`--toolchain tcc`). CPU ms, minimum of 5, factor against C with gcc -O2; in brackets the *before* state. Every program printed the checksum of C.
+
+| Benchmark | C gcc -O2 | fire-native gcc -O2 | fire-native gcc -O0 | fire-native tcc |
+|---|---:|---:|---:|---:|
+| fib | 137 | 395 (2.9x) | 1012 (7.4x) [1018] | 974 (7.1x) [1011] |
+| loop | 140 | 139 (1.0x) | 575 (4.1x) [586] | 565 (4.0x) [538] |
+| float | 180 | 180 (1.0x) | 405 (2.3x) [413] | 410 (2.3x) [410] |
+| array | 89 | 306 (3.4x) | 1988 (22x) [2498] | 7467 (84x) [8602] |
+| list | 74 | 5604 (76x) | 16309 (220x) [18016] | 32319 (437x) [37111] |
+| alloc | 212 | 607 (2.9x) | 2239 (11x) [2192] | 4014 (19x) [4040] |
+| method | 162 | 166 (1.0x) | 1292 (8.0x) [1287] | 2709 (17x) [2717] |
+| lambda | 107 | 1111 (10x) | 3442 (32x) [3395] | 7633 (71x) [7599] |
+| string | 284 | 705 (2.5x) | 2852 (10x) [2808] | 5829 (21x) [5856] |
+
+* gcc `-O0` costs 2-8x against `-O2` on the scalar benchmarks, 3x on `list`, 6.5x on `array`: the runtime relies on inlining (`static inline` helpers, the `Value` passed by
+  value), which `-O0` does not do. TinyCC is like `-O0` on scalar code (`loop`, `float`, `fib`) and 2-4x slower than `-O0` on `array`, `list`, `alloc`, `method`, `lambda`,
+  `string`: it inlines nothing and has no `__builtin_expect` (the `FIRE_LIKELY` fallback), so the helpers of the generic element access and the ownership calls are real calls
+  there, each copying the 16-byte `Value` (not profiled further). None of the benchmarks failed with tcc.
+* The changes of this round help `-O0` and tcc a little on `array` and `list` (fewer calls per element), not on the rest.
+
+**What the profile showed (before).**
+
+* **list** (880 instructions per element): `Add` about 240 itself (the generic function: frame, six scope lists, `retain`/`release` of the parameter, the type-argument test),
+  `aset_g` 64, `Grow` 98 per element (`__array_copy` with a `retain` call per number, filling with `Undef`, `delete` of the old array with a `release` call per number);
+  the `foreach` step about 340 with `MoveNext`/`GetCurrent` inlined (six scope lists in `GetCurrent`), `aget_g` 49, the class switch of `+` 37;
+  `GetEnumerator` - `transferTree` -> `moveReachable` walked the whole array of the list per call. The scope lists of the blocks were set up at the start of every
+  function call, also for blocks that do not run (about 6 stores per list).
+* **array**: `aget_g`/`aset_g` were real calls (gcc did not inline the `static inline` ones), plus the class switch of `+` for the untyped `total`.
+* **lambda**: diffuse (scope lists 12, leaves 20, `+` 37 per call ...). **alloc**: 419 per object spread over `newObjectR`, `destroyList`, `batchEnd`, `leaveSlow`, `runDestructors`.
+* **listfn**: `total` stays a `Value` and `+` goes through the operator, because the generator takes the element of `foreach` over `GetCurrent` as `any` (see the proposals).
+
+**Built** (each with before/after in callgrind; output unchanged in all conformance runs):
+
+1. *Runtime: no call per number when arrays are copied, freed or walked* (`fire_rt.h`): `fire_arrayCopy`/`fire_arrayMove`, the freeing of an array and the end of a batch use the
+   inline `retainQ`/`releaseQ` (the test for a reference sits at the call site); `moveReachable` tests the kind of every element with one mask before calling `fire_moveChild`.
+   list 704.2 -> 664.9 M.
+2. *Generator: the common cases of operators and element access inline*: the operator wrappers (`ov_+` ...) are a `static inline` test "is the left operand an object?"
+   with the class switch in a function of its own (`ov_X_c`); `aget_g`/`aset_g` are `FIRE_ALWAYS_INLINE` for the common case (alive array, `int` index in range, plain or typed
+   elements) and call the old bodies (`aget_gs`/`aset_gs`) for the rest; the typed fast paths call the out-of-line bodies directly (their slow way is cold).
+   list 664.9 -> 566.5, array 119.9 -> 105.9, lambda 227.5 -> 211.5, string 160.8 -> 158.6, alloc +0.5 %.
+3. *Generator: a store into a typed array of the function's knowledge without its tests*: `a[i] = x` into an `int[]`/`float[]` whose pointer, length and data the function
+   already caches (`P0_ok`, `P0_len`, `P0_d`) is one store after a range test; the slot alias of the array is kept over `ClaimToArray`. array 105.9 -> 81.9, arrayfn 103.9 -> 75.9.
+   (Case 4740 now expects `((Real*)P0_d)[` - the store through the cached data.)
+4. *Generator: the lists of a block outside a loop are made where the block starts* (`O12 = scopeList(poolMark())` at the block's `EnterScope` instead of a full
+   initialisation at the function start; inside a loop it stays `.mark = poolMark()`, which is cheaper per round): release builds, functions without exception handlers.
+   list 566.5 -> 534.5, listint 390.5 -> 371.3, listfn 374.5 -> 356.9; the others equal. Case 5547: blocks not entered, return, an exception the caller catches, break,
+   a store past the end of a typed array (VM, gcc, tcc, ASan).
+
+**Not built, with the reason.**
+
+* *A peephole for `leave(&X); leave(&X)`* - did not occur in the generated code of the benchmarks; reverted.
+* *The lists of blocks inside loops made at the block start too* - measured: lambda 211.5 -> 222.5 M, alloc 125.7 -> 129.3 (a full list per round costs more than its
+  mark); hence the rule "outside loops only" (a jump back marks a loop).
+* *`alloc`*: the 419 instructions per object are spread over five functions with no part above 12 %; nothing local to change without touching the object model.
+* *A store into a typed array that `forge build` does not cache*: in 4740 `forge native` emits the store through `P0_d`, `forge build` of the same file the generic test
+  (still correct, only slower) - open question below.
+
+**Proposals (larger, or they touch semantics), with the expected gain.**
+
+1. *The element type of `foreach` over a `List<T>`*: take `T` of the list for the loop variable instead of `any` (`GetCurrent` is generic). `listfn` would keep `total` as a C
+   number and add without the operator: about 40 of 446 instructions per element (~10 %). Needs the generator to see the type argument of the enumerator; no change of
+   semantics for `List<int>`, but a decision for derived classes that override `GetCurrent`.
+2. *`List<any>.Add` without the generic head*: the frame and the six scope lists of `Add` are 1/4 of the `list` benchmark; a variant for `any` without the type-argument test
+   needs SPEC 5.8.1 (a specialisation needs one fixed type argument) to allow `Add<any>`. Expected: list -20 %.
+3. *`fib`*: the `FIRE_UW` tests after the two recursive calls (Teil 2: 2x of the gap to C) - unchanged; needs the sticky unwind state described there.
+4. *tcc*: macro variants of the hottest helpers (`retainQ`/`releaseQ`, the element access) for compilers that do not inline would help tcc and `-O0` (estimated 1.5-2x on
+   `array`/`list` with tcc, not measured) but double that code - only if tcc builds are meant to be fast, not only quick to build. No semantic change.
+
+**Tests.** The results of all runs are in [tests/baseline](../tests/baseline/README.md) (new in this round): conformance in the VM (1471 cases), vm-life, the native group with
+gcc and with tcc (700 cases each), before (`1028b15d`) and after. `tools/tests/baseline.py compare` before -> after: no case newly wrong, no case newly right, one new case
+(5547) right everywhere; the three database cases need a server and are skipped in both. Two runs in between showed load effects, not changes: 5494 (VM, "did not end in 20 s")
+failed with the old *and* the new forge under a load of 4-5 and passed alone; 4740 [cgen] had to be updated (above).
+
 ### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)
 
 1. **Untyped top-level `var`s are dynamic values.** The benchmark sources (as in `tests/bench`) declare `var a = new int[n]`, `var total = 0` at the top level, so they are

@@ -1,7 +1,7 @@
-# run: conformance, VM: every group of tests/cases except vm-life - results of 1028b15d (clippy, the branch point of the native performance round of Dec 18)
+# run: conformance, VM: every group of tests/cases except vm-life - results of the end of the native performance round of Dec 18 (Teil 3)
 # command: forge conformance --engine vm --list -j 4
 # env: Linux x86_64 (4 vCPU VM), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
-# counts: 1467 right, 3 skip
+# counts: 1468 right, 3 skip
 diag/0010-warn-7-the-top-level right
 diag/0020-class-cache right
 diag/0030-class-cache right
@@ -737,6 +737,7 @@ native/5543-menus-and-dialogs-that-are-opened-and-closed-leave-only-their-id-slo
 native/5544-try-take-of-a-value-in-a-setter-a-method-and-a-constructor-takes-what-the-call-owns-and-leaves-a-variable-of-the-caller right
 native/5545-a-new-object-assigned-to-a-property-that-a-probe-watches-is-handed-to-the-setter-with-its-ownership right
 native/5546-a-property-of-a-control-in-a-running-window-takes-what-the-call-owns-a-new-object-or-take-and-leaves-a-variable right
+native/5547-lists-of-blocks-made-where-the-block-starts right
 sandbox/0010-the-design-policy-denies-sleep-with-a-sandbox-exception right
 sandbox/0020-the-design-policy-denies-writing-files-and-allows-reading right
 sandbox/0030-the-design-policy-denies-processes-and-the-network right
