@@ -1,0 +1,22 @@
+# run: conformance, VM: the group vm-life - results of 1028b15d (clippy, the branch point of the native performance round of Dec 18)
+# command: forge conformance --engine vm --list -j 4 (the group vm-life of the full run)
+# env: Linux x86_64 (4 vCPU VM), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
+# counts: 18 right
+vm-life/0010-parameter-die-kopie-gehoert-der-aufgerufenen-fun right
+vm-life/0020-parameter-dieselbe-aufrufstelle-in-der-schleife right
+vm-life/0030-parameter-konstruktor-taketo-behaelt-die-kopie-u right
+vm-life/0040-parameter-auch-bei-methoden-von-basistypen-erwei right
+vm-life/0050-zuweisung-an-ein-objekt-feld-feld-initialisierer right
+vm-life/0060-zuweisung-an-ein-objekt-das-schon-zerstoert-wird right
+vm-life/0070-leave-wirkt-sofort-und-zerstoert-auch-die-objekt right
+vm-life/0080-leave-kopien-und-verschachtelte-besitzer-werden right
+vm-life/0090-programmende-globale-objekte-werden-zerstoert-de right
+vm-life/0100-programmende-das-hauptprogramm-wartet-auf-fire-t right
+vm-life/0110-zuweisung-an-ein-objekt-mit-sonden-das-feld-besitzt right
+vm-life/0120-debug-warnung-referenz-auf-ein-objekt-des-aufrufs right
+vm-life/0130-debug-warnung-je-thread-einmal-ein-dictionary-haelt-es right
+vm-life/0140-debug-warnung-nach-einem-catch-die-zeile-wo-er-endet right
+vm-life/0150-debug-warnung-eine-ausnahme-gehoert-ihrem-handler-ein-feld-das-nur-auf-sie-zeigt-wird-gewarnt right
+vm-life/0151-debug-warnung-die-ausnahme-eines-threads-gehoert-dem-catch-threads-handler-ein-feld-das-nur-auf-sie-zeigt-wird-gewarnt right
+vm-life/0152-debug-eine-ausnahme-die-beim-abbau-nach-einem-fehler-geworfen-wird-wird-verworfen-und-gemeldet right
+vm-life/0153-release-eine-ausnahme-die-beim-abbau-nach-einem-fehler-geworfen-wird-wird-still-verworfen right

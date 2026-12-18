@@ -396,6 +396,14 @@ server of the machine) stay in `Program.cs` (`natCases`), next to the place that
 so `grep '^OK:'`, `grep -c FEHLER` and the like keep working. Every line is written at once (a log of a run in the background grows line by line), and while a long
 phase prints no check, a line `[ .. ] native Faelle gebaut und gelaufen 37/212 (120 s)` appears every 10 seconds.
 
+### The baseline (`tests/baseline`)
+
+The results of the last runs of `forge conformance` (VM, `vm-life`, the native group with gcc and with tcc) and of the benchmarks are files in
+[tests/baseline](../../tests/baseline/README.md): one line per case with its verdict, sorted, without times or paths, so `git diff` shows what changed.
+`tools/tests/baseline.py convert` turns the output of `forge conformance ... --list` into such a file, `compare` lists the cases that became wrong or right
+against it (exit code 1 for a newly wrong one). Each branch updates the baseline with its own state when it runs the tests; the last commit that touches
+`tests/baseline/` is the state the files belong to.
+
 ### Resume and shards
 
 A full run of the native group takes hours on a small machine. Two switches let it be stopped and continued, and split:
