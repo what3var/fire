@@ -495,7 +495,10 @@ static const char* Run(FgGen* g) {
         }
         for (i = 0; i < idispatchers->count; i++) { FgIDisp* x = (FgIDisp*)idispatchers->items[i]; fcBufFmt(&sb, "%s;\n", InterfaceDispatcherSignature(g, x->iface, x->name, x->argc)); }
         operators = fgSortedKeys(g->c, g->operators, false);
-        for (i = 0; i < operators->count; i++) fcBufFmt(&sb, "%sValue %s(Value a, Value b, OwnList* list);\n", HelperStorage, OperatorWrapper(g, (const char*)operators->items[i]));
+        /* (an operator that a class overloads: the wrapper is small and inline - the test for an object, else the operation of the numbers -, the switch over
+         * the classes is the `_c` beside it: `total + v` of two ints is no call) */
+        for (i = 0; i < operators->count; i++) fcBufFmt(&sb, "%sValue %s(Value a, Value b, OwnList* list);\nFIRE_MAYBE_UNUSED %sValue %s_c(Value a, Value b, OwnList* list);\n",
+            HelperInline, OperatorWrapper(g, (const char*)operators->items[i]), HelperStorage, OperatorWrapper(g, (const char*)operators->items[i]));
         fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue aget_g(Value a, Value i, OwnList* list);\n", HelperInline);
         fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue aset_g(Value a, Value i, Value v, OwnList* list);\n", HelperInline);
         fcBufStr(&sb, "\n");
@@ -512,8 +515,13 @@ static const char* Run(FgGen* g) {
             const char* method = (const char*)operators->items[i];
             FcList* ids = fcListNew(g->c);
             for (k = 0; k < g->classList->count; k++) { FgClassInfo* c = (FgClassInfo*)g->classList->items[k]; if (FG_FIND(c->rc, method, 1).proto) fcListAdd(g->c, ids, FC_IVAL(c->id)); }
-            fcBufFmt(&sb, "%sValue %s(Value a, Value b, OwnList* list) {\n", HelperStorage, OperatorWrapper(g, method));
-            if (ids->count == 0) fcBufStr(&sb, "    (void)list;   // (a library asked for it: no class of the program overloads it)\n");
+            fcBufFmt(&sb, "%sValue %s(Value a, Value b, OwnList* list) {\n", HelperInline, OperatorWrapper(g, method));
+            if (ids->count > 0) fcBufFmt(&sb, "    if (a.kind == K_Class) return %s_c(a, b, list);\n", OperatorWrapper(g, method));
+            else fcBufStr(&sb, "    (void)list;   // (a library asked for it: no class of the program overloads it)\n");
+            fcBufFmt(&sb, "    return %s;\n", OperatorFallback(method));
+            fcBufStr(&sb, "}\n");
+            fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue %s_c(Value a, Value b, OwnList* list) {\n", HelperStorage, OperatorWrapper(g, method));
+            if (ids->count == 0) fcBufStr(&sb, "    (void)list;\n");
             if (ids->count > 0) {
                 fcBufStr(&sb, "    if (a.kind == K_Class) {\n");
                 fcBufStr(&sb, "        switch (asObj(a)->cls) {\n");
@@ -1816,13 +1824,50 @@ static const char* PropertyHelpers(FgGen* g, const char* name) {
 static const char* IndexHelpers(FgGen* g) {
     FcBuf sb = {0};
     const char* secEnd = g->usesThreads ? " sectionScopeExit(ss_);" : "";
-    fcBufFmt(&sb, "%sValue %saget_g(Value a, Value i, OwnList* list) {\n", HelperInline, Px);
+    /* (optimised for speed: the common cases - an array that is alive, an int index in range, its elements Values or packed 64-bit ints, and a store into an
+     * array of Values - at the place, the rest is `aget_gs`/`aset_gs`: the class switch of GetIndex/SetIndex keeps the helpers from being embedded otherwise) */
+    bool quick = g->program->optimize != 1;
+    if (quick) {
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue %saget_gs(Value a, Value i, OwnList* list);\n", HelperStorage, Px);
+        fcBufFmt(&sb, "FIRE_ALWAYS_INLINE %sValue %saget_g(Value a, Value i, OwnList* list) {\n", HelperInline, Px);
+        fcBufStr(&sb, "    if (FIRE_LIKELY(a.kind == K_Array && i.kind == K_Int && leafAlive(a))) {\n"
+                      "        Arr* arr_ = arrOf(a);\n"
+                      "        if (FIRE_LIKELY((uint64_t)i.i < arr_->length)) {\n"
+                      "            Value e_;\n"
+                      "            if (!arr_->typed) e_ = ((Value*)((char*)arr_ + FIRE_HDR(Arr)))[i.i];\n"
+                      "            else if (!arr_->typed->packed) e_ = ((Value*)arr_->typed->data)[i.i];\n"
+                      "            else if (arr_->typed->elem == E_I64) return arrPackedAt(arr_, (uint32_t)i.i, E_I64);\n"
+                      "            else return arrPackedGet(arr_, (uint32_t)i.i);\n"
+                      "            FIRE_DOM_TAKE(&arr_->h, e_);\n"
+                      "            return e_;\n"
+                      "        }\n"
+                      "    }\n");
+        fcBufFmt(&sb, "    return %saget_gs(a, i, list);\n}\n", Px);
+        if (!g->usesThreads) {
+            fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue %saset_gs(Value a, Value i, Value v, OwnList* list);\n", HelperStorage, Px);
+            fcBufFmt(&sb, "FIRE_ALWAYS_INLINE %sValue %saset_g(Value a, Value i, Value v, OwnList* list) {\n", HelperInline, Px);
+            fcBufStr(&sb, "    if (FIRE_LIKELY(a.kind == K_Array && i.kind == K_Int && leafAlive(a))) {\n"
+                          "        Arr* arr_ = arrOf(a);\n"
+                          "        if (FIRE_LIKELY((uint64_t)i.i < arr_->length && !arr_->typed)) {\n"
+                          "            Value* items_ = (Value*)((char*)arr_ + FIRE_HDR(Arr));\n"
+                          "            Value old_ = items_[i.i];\n"
+                          "            items_[i.i] = v;\n"
+                          "            FIRE_DOM_STORE(&arr_->h, v);\n"
+                          "            retainQ(v);\n"
+                          "            releaseQ(old_);\n"
+                          "            return v;\n"
+                          "        }\n"
+                          "    }\n");
+            fcBufFmt(&sb, "    return %saset_gs(a, i, v, list);\n}\n", Px);
+        }
+    }
+    fcBufFmt(&sb, "%sValue %saget_g%s(Value a, Value i, OwnList* list) {\n", quick ? HelperStorage : HelperInline, Px, quick ? "s" : "");
     if (fgHasNameArgc(g, g->dispatchers, "GetIndex", 1))
         fcBufFmt(&sb, "    if (a.kind == K_Class) { Value r = %s(a, i%s); adopt(r, list); return r; }\n", CallFn(g, "GetIndex", 1, "call_"), DispatchTail(g, "GetIndex", 1, "list", "0xFFFFFFFFu"));
     else fcBufStr(&sb, "    (void)list;\n");
     fcBufStr(&sb, "    return arrayGetQ(a, i);\n");
     fcBufStr(&sb, "}\n");
-    fcBufFmt(&sb, "%sValue %saset_g(Value a, Value i, Value v, OwnList* list) {\n", HelperInline, Px);
+    fcBufFmt(&sb, "%sValue %saset_g%s(Value a, Value i, Value v, OwnList* list) {\n", quick && !g->usesThreads ? HelperStorage : HelperInline, Px, quick && !g->usesThreads ? "s" : "");
     if (g->usesThreads) fcBufStr(&sb, "    bool ss_ = sectionScopeEnterV(a);\n    if (FIRE_UNLIKELY(g_isThread) && sharedValue(a) && !toMainHolder(a, &v, \"An element of an array of the globals\")) { sectionScopeExit(ss_); return v; }\n");
     if (fgHasNameArgc(g, g->dispatchers, "SetIndex", 2))
         fcBufFmt(&sb, "    if (a.kind == K_Class) { claimToHolder(a, i, list); Value r = %s(a, i, v%s); adopt(r, list);%s return v; }\n", CallFn(g, "SetIndex", 2, "call_"), DispatchTail(g, "SetIndex", 2, "list", "0xFFFFFFFFu"), secEnd);

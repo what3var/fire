@@ -35128,7 +35128,10 @@ static const char* Run(FgGen* g) {
         }
         for (i = 0; i < idispatchers->count; i++) { FgIDisp* x = (FgIDisp*)idispatchers->items[i]; fcBufFmt(&sb, "%s;\n", InterfaceDispatcherSignature(g, x->iface, x->name, x->argc)); }
         operators = fgSortedKeys(g->c, g->operators, false);
-        for (i = 0; i < operators->count; i++) fcBufFmt(&sb, "%sValue %s(Value a, Value b, OwnList* list);\n", HelperStorage, OperatorWrapper(g, (const char*)operators->items[i]));
+        /* (an operator that a class overloads: the wrapper is small and inline - the test for an object, else the operation of the numbers -, the switch over
+         * the classes is the `_c` beside it: `total + v` of two ints is no call) */
+        for (i = 0; i < operators->count; i++) fcBufFmt(&sb, "%sValue %s(Value a, Value b, OwnList* list);\nFIRE_MAYBE_UNUSED %sValue %s_c(Value a, Value b, OwnList* list);\n",
+            HelperInline, OperatorWrapper(g, (const char*)operators->items[i]), HelperStorage, OperatorWrapper(g, (const char*)operators->items[i]));
         fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue aget_g(Value a, Value i, OwnList* list);\n", HelperInline);
         fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue aset_g(Value a, Value i, Value v, OwnList* list);\n", HelperInline);
         fcBufStr(&sb, "\n");
@@ -35145,8 +35148,13 @@ static const char* Run(FgGen* g) {
             const char* method = (const char*)operators->items[i];
             FcList* ids = fcListNew(g->c);
             for (k = 0; k < g->classList->count; k++) { FgClassInfo* c = (FgClassInfo*)g->classList->items[k]; if (FG_FIND(c->rc, method, 1).proto) fcListAdd(g->c, ids, FC_IVAL(c->id)); }
-            fcBufFmt(&sb, "%sValue %s(Value a, Value b, OwnList* list) {\n", HelperStorage, OperatorWrapper(g, method));
-            if (ids->count == 0) fcBufStr(&sb, "    (void)list;   // (a library asked for it: no class of the program overloads it)\n");
+            fcBufFmt(&sb, "%sValue %s(Value a, Value b, OwnList* list) {\n", HelperInline, OperatorWrapper(g, method));
+            if (ids->count > 0) fcBufFmt(&sb, "    if (a.kind == K_Class) return %s_c(a, b, list);\n", OperatorWrapper(g, method));
+            else fcBufStr(&sb, "    (void)list;   // (a library asked for it: no class of the program overloads it)\n");
+            fcBufFmt(&sb, "    return %s;\n", OperatorFallback(method));
+            fcBufStr(&sb, "}\n");
+            fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue %s_c(Value a, Value b, OwnList* list) {\n", HelperStorage, OperatorWrapper(g, method));
+            if (ids->count == 0) fcBufStr(&sb, "    (void)list;\n");
             if (ids->count > 0) {
                 fcBufStr(&sb, "    if (a.kind == K_Class) {\n");
                 fcBufStr(&sb, "        switch (asObj(a)->cls) {\n");
@@ -36449,13 +36457,50 @@ static const char* PropertyHelpers(FgGen* g, const char* name) {
 static const char* IndexHelpers(FgGen* g) {
     FcBuf sb = {0};
     const char* secEnd = g->usesThreads ? " sectionScopeExit(ss_);" : "";
-    fcBufFmt(&sb, "%sValue %saget_g(Value a, Value i, OwnList* list) {\n", HelperInline, Px);
+    /* (optimised for speed: the common cases - an array that is alive, an int index in range, its elements Values or packed 64-bit ints, and a store into an
+     * array of Values - at the place, the rest is `aget_gs`/`aset_gs`: the class switch of GetIndex/SetIndex keeps the helpers from being embedded otherwise) */
+    bool quick = g->program->optimize != 1;
+    if (quick) {
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue %saget_gs(Value a, Value i, OwnList* list);\n", HelperStorage, Px);
+        fcBufFmt(&sb, "FIRE_ALWAYS_INLINE %sValue %saget_g(Value a, Value i, OwnList* list) {\n", HelperInline, Px);
+        fcBufStr(&sb, "    if (FIRE_LIKELY(a.kind == K_Array && i.kind == K_Int && leafAlive(a))) {\n"
+                      "        Arr* arr_ = arrOf(a);\n"
+                      "        if (FIRE_LIKELY((uint64_t)i.i < arr_->length)) {\n"
+                      "            Value e_;\n"
+                      "            if (!arr_->typed) e_ = ((Value*)((char*)arr_ + FIRE_HDR(Arr)))[i.i];\n"
+                      "            else if (!arr_->typed->packed) e_ = ((Value*)arr_->typed->data)[i.i];\n"
+                      "            else if (arr_->typed->elem == E_I64) return arrPackedAt(arr_, (uint32_t)i.i, E_I64);\n"
+                      "            else return arrPackedGet(arr_, (uint32_t)i.i);\n"
+                      "            FIRE_DOM_TAKE(&arr_->h, e_);\n"
+                      "            return e_;\n"
+                      "        }\n"
+                      "    }\n");
+        fcBufFmt(&sb, "    return %saget_gs(a, i, list);\n}\n", Px);
+        if (!g->usesThreads) {
+            fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue %saset_gs(Value a, Value i, Value v, OwnList* list);\n", HelperStorage, Px);
+            fcBufFmt(&sb, "FIRE_ALWAYS_INLINE %sValue %saset_g(Value a, Value i, Value v, OwnList* list) {\n", HelperInline, Px);
+            fcBufStr(&sb, "    if (FIRE_LIKELY(a.kind == K_Array && i.kind == K_Int && leafAlive(a))) {\n"
+                          "        Arr* arr_ = arrOf(a);\n"
+                          "        if (FIRE_LIKELY((uint64_t)i.i < arr_->length && !arr_->typed)) {\n"
+                          "            Value* items_ = (Value*)((char*)arr_ + FIRE_HDR(Arr));\n"
+                          "            Value old_ = items_[i.i];\n"
+                          "            items_[i.i] = v;\n"
+                          "            FIRE_DOM_STORE(&arr_->h, v);\n"
+                          "            retainQ(v);\n"
+                          "            releaseQ(old_);\n"
+                          "            return v;\n"
+                          "        }\n"
+                          "    }\n");
+            fcBufFmt(&sb, "    return %saset_gs(a, i, v, list);\n}\n", Px);
+        }
+    }
+    fcBufFmt(&sb, "%sValue %saget_g%s(Value a, Value i, OwnList* list) {\n", quick ? HelperStorage : HelperInline, Px, quick ? "s" : "");
     if (fgHasNameArgc(g, g->dispatchers, "GetIndex", 1))
         fcBufFmt(&sb, "    if (a.kind == K_Class) { Value r = %s(a, i%s); adopt(r, list); return r; }\n", CallFn(g, "GetIndex", 1, "call_"), DispatchTail(g, "GetIndex", 1, "list", "0xFFFFFFFFu"));
     else fcBufStr(&sb, "    (void)list;\n");
     fcBufStr(&sb, "    return arrayGetQ(a, i);\n");
     fcBufStr(&sb, "}\n");
-    fcBufFmt(&sb, "%sValue %saset_g(Value a, Value i, Value v, OwnList* list) {\n", HelperInline, Px);
+    fcBufFmt(&sb, "%sValue %saset_g%s(Value a, Value i, Value v, OwnList* list) {\n", quick && !g->usesThreads ? HelperStorage : HelperInline, Px, quick && !g->usesThreads ? "s" : "");
     if (g->usesThreads) fcBufStr(&sb, "    bool ss_ = sectionScopeEnterV(a);\n    if (FIRE_UNLIKELY(g_isThread) && sharedValue(a) && !toMainHolder(a, &v, \"An element of an array of the globals\")) { sectionScopeExit(ss_); return v; }\n");
     if (fgHasNameArgc(g, g->dispatchers, "SetIndex", 2))
         fcBufFmt(&sb, "    if (a.kind == K_Class) { claimToHolder(a, i, list); Value r = %s(a, i, v%s); adopt(r, list);%s return v; }\n", CallFn(g, "SetIndex", 2, "call_"), DispatchTail(g, "SetIndex", 2, "list", "0xFFFFFFFFu"), secEnd);
@@ -47719,6 +47764,11 @@ static FgStep StepCore3(FgSC* x) {
  * The probes and the selectors of lambdas with their reflection (gen/reflection.c). */
 
 /* ArrayElem.Bits */
+
+/* The helper that an element access calls when its own test at the place failed: the out-of-line part of aget_g/aset_g where IndexHelpers splits them
+ * (gen/cppgenerator2.c) - their inline test would only repeat the one that failed. */
+#define AgetSlow(gen) fcFmt((gen)->c, "%saget_g%s", Px, !Modular && (gen)->program->optimize != 1 ? "s" : "")
+#define AsetSlow(gen) fcFmt((gen)->c, "%saset_g%s", Px, !Modular && (gen)->program->optimize != 1 && !(gen)->usesThreads ? "s" : "")
 static int fgAeBits(int type) { return type == AE_I8 || type == AE_F8 || type == AE_U8 ? 8 : type == AE_I16 || type == AE_F16 ? 16 : type == AE_I32 || type == AE_F32 ? 32 : 64; }
 static FgStep fgStepEdges(bool fallsThrough, const FgEdges* edges) { FgStep r = fgStepEnd(edges); r.fallsThrough = fallsThrough; return r; }
 static FcList* xItemsS(FgSC* x, int first, int count, bool refs) {
@@ -47983,7 +48033,7 @@ static bool xArrayGetBuffer(FgSC* x, FgStep* r) {
         const char* shadow;
         SetT(d - 2, elemType); SetR(d - 2, false); g->kindsKept = true;
         shadow = ScalarName(g, f, st, d - 2);
-        E("if (FIRE_LIKELY(%sleafAlive(%s) && (uint64_t)(int64_t)%s < bufOf(%s)->length)) %s = %s; else { Value e_ = %saget_g(%s, %s, NULL); %s = %s;%s }", isBuf, ab, ib, ab, shadow, elem, Px, ab, idxValue, shadow, wordsGet ? "(FireWord)e_.w" : "(FireInt)e_.i", xCheckIn(x));
+        E("if (FIRE_LIKELY(%sleafAlive(%s) && (uint64_t)(int64_t)%s < bufOf(%s)->length)) %s = %s; else { Value e_ = %s(%s, %s, NULL); %s = %s;%s }", isBuf, ab, ib, ab, shadow, elem, AgetSlow(g), ab, idxValue, shadow, wordsGet ? "(FireWord)e_.w" : "(FireInt)e_.i", xCheckIn(x));
         st->scalar |= 1ULL << (d - 2);
         d--; *r = Next(); return true;
     }
@@ -47991,7 +48041,7 @@ static bool xArrayGetBuffer(FgSC* x, FgStep* r) {
         const char* a = S(d - 2);
         const char* i = S(d - 1);
         const char* load = wordsGet ? fcFmt(g->c, "WordV((uint64_t)FIRE_BUF_LD(&bufWords(bufOf(%s))[%s.i]))", a, i) : fcFmt(g->c, "Int(FIRE_BUF_LD(&bufOf(%s)->data[%s.i]))", a, i);
-        E("if (FIRE_LIKELY(%sleafAlive(%s) && (uint64_t)%s.i < bufOf(%s)->length)) %s = %s; else { %s = %saget_g(%s, %s, NULL);%s }", isBuf, a, i, a, a, load, a, Px, a, i, xCheckIn(x));
+        E("if (FIRE_LIKELY(%sleafAlive(%s) && (uint64_t)%s.i < bufOf(%s)->length)) %s = %s; else { %s = %s(%s, %s, NULL);%s }", isBuf, a, i, a, a, load, a, AgetSlow(g), a, i, xCheckIn(x));
     }
     d--; SetR(d - 1, false); SetT(d - 1, TypeOf(wordsGet ? KindWord : KindInt, 0) | (wordsGet ? 0 : NarrowBit)); g->kindsKept = true; *r = Next(); return true;
 }
@@ -48010,9 +48060,9 @@ static bool xArraySetBuffer(FgSC* x, FgStep* r) {
         const char* v = S(d - 1);
         const char* bits = K(d - 1) == KindWord ? fcFmt(g->c, "%s.w", v) : fcFmt(g->c, "(uint64_t)(int64_t)%s.i", v);
         if (wordsSet)
-            E("if (FIRE_LIKELY(%sleafAlive(%s) && (uint64_t)%s.i < bufOf(%s)->length)) { %s = WordV(%s); FIRE_BUF_ST(&bufWords(bufOf(%s))[%s.i], (FireWord)%s.w); } else %s = %saset_g(%s, %s, %s, NULL);", isSetBuf, a, i, a, v, bits, a, i, v, v, Px, a, i, v);
+            E("if (FIRE_LIKELY(%sleafAlive(%s) && (uint64_t)%s.i < bufOf(%s)->length)) { %s = WordV(%s); FIRE_BUF_ST(&bufWords(bufOf(%s))[%s.i], (FireWord)%s.w); } else %s = %s(%s, %s, %s, NULL);", isSetBuf, a, i, a, v, bits, a, i, v, v, AsetSlow(g), a, i, v);
         else
-            E("if (FIRE_LIKELY(%sleafAlive(%s) && (uint64_t)%s.i < bufOf(%s)->length)) FIRE_BUF_ST(&bufOf(%s)->data[%s.i], (uint8_t)(%s)); else %s = %saset_g(%s, %s, %s, NULL);", isSetBuf, a, i, a, a, i, bits, v, Px, a, i, v);
+            E("if (FIRE_LIKELY(%sleafAlive(%s) && (uint64_t)%s.i < bufOf(%s)->length)) FIRE_BUF_ST(&bufOf(%s)->data[%s.i], (uint8_t)(%s)); else %s = %s(%s, %s, %s, NULL);", isSetBuf, a, i, a, a, i, bits, v, AsetSlow(g), a, i, v);
         Check();
         storedType = wordsSet ? TypeOf(KindWord, 0) : Ty(d - 1);
         E("%s = %s;", a, v);
@@ -48039,7 +48089,7 @@ static bool xArrayGetTyped(FgSC* x, FgStep* r) {
             st->alias[d - 2] = NULL;
             SetT(d - 2, elemType); SetR(d - 2, false); g->kindsKept = true;
             kShadow = ScalarName(g, f, st, d - 2);
-            E("if (FIRE_LIKELY(%s_ok && (uint64_t)(int64_t)%s < %s_len)) %s = %s; else { Value e_ = %saget_g(%s, Int(%s), NULL); %s = %s;%s }", ka, ki, ka, kShadow, fast, Px, ka, ki, kShadow, slow, xCheckIn(x));
+            E("if (FIRE_LIKELY(%s_ok && (uint64_t)(int64_t)%s < %s_len)) %s = %s; else { Value e_ = %s(%s, Int(%s), NULL); %s = %s;%s }", ka, ki, ka, kShadow, fast, AgetSlow(g), ka, ki, kShadow, slow, xCheckIn(x));
             st->scalar |= 1ULL << (d - 2);
             d--; *r = Next(); return true;
         }
@@ -48053,8 +48103,8 @@ static bool xArrayGetTyped(FgSC* x, FgStep* r) {
             if (d - 2 < 64) st->alias[d - 2] = NULL;
             shadow = ScalarName(g, f, st, d - 2);
             fast = getKind == KindFloat ? fcFmt(g->c, "(Real)%s", load) : getKind == KindBool ? fcFmt(g->c, "(%s != 0)", load) : fcFmt(g->c, "(FireInt)%s", load);
-            E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%sleafAlive(%s) && (uint64_t)(int64_t)%s < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed)) %s = %s; else { Value e_ = %saget_g(%s, Int(%s), NULL); %s = %s;%s } }",
-                dIsArr, da, di, da, shadow, fast, Px, da, di, shadow, slow, xCheckIn(x));
+            E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%sleafAlive(%s) && (uint64_t)(int64_t)%s < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed)) %s = %s; else { Value e_ = %s(%s, Int(%s), NULL); %s = %s;%s } }",
+                dIsArr, da, di, da, shadow, fast, AgetSlow(g), da, di, shadow, slow, xCheckIn(x));
             st->scalar |= 1ULL << (d - 2);
             d--; *r = Next(); return true;
         }
@@ -48064,15 +48114,15 @@ static bool xArrayGetTyped(FgSC* x, FgStep* r) {
         const char* ks;
         st->alias[d - 2] = NULL;
         ks = SlotName(g, st->region, d - 2);
-        E("if (FIRE_LIKELY(%s_ok && %s.kind == K_Int && (uint64_t)%s.i < %s_len)) %s = arrPackedAt(%s_a, (uint32_t)%s.i, %d); else { if (typeArray(%s, %d, 1, %s, 1)) %s = %saget_g(%s, %s, NULL);%s }",
-            ka, kv, kv, ka, ks, ka, kv, getElem, ka, getElem, TypeArrayUnitArgsOf(g, NULL, getCode), ks, Px, ka, kv, xCheckIn(x));
+        E("if (FIRE_LIKELY(%s_ok && %s.kind == K_Int && (uint64_t)%s.i < %s_len)) %s = arrPackedAt(%s_a, (uint32_t)%s.i, %d); else { if (typeArray(%s, %d, 1, %s, 1)) %s = %s(%s, %s, NULL);%s }",
+            ka, kv, kv, ka, ks, ka, kv, getElem, ka, getElem, TypeArrayUnitArgsOf(g, NULL, getCode), ks, AgetSlow(g), ka, kv, xCheckIn(x));
         d--; SetR(d - 1, false); SetT(d - 1, TypeOf(getKind, 0) | (fgAeIsDefined(getCode) ? 0 : NullableBit) | (getKind == KindInt ? NarrowBit : 0)); g->kindsKept = true; *r = Next(); return true;
     }
     {
         const char* a = S(d - 2);
         const char* i = S(d - 1);
-        E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%s.kind == K_Array && %s.kind == K_Int && leafAlive(%s) && (uint64_t)%s.i < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d)) %s = arrPackedAt(ra_, (uint32_t)%s.i, %d); else { if (typeArray(%s, %d, 1, %s, 1)) %s = %saget_g(%s, %s, NULL);%s } }",
-            a, i, a, i, a, getElem, a, i, getElem, a, getElem, TypeArrayUnitArgsOf(g, NULL, getCode), a, Px, a, i, xCheckIn(x));
+        E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%s.kind == K_Array && %s.kind == K_Int && leafAlive(%s) && (uint64_t)%s.i < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d)) %s = arrPackedAt(ra_, (uint32_t)%s.i, %d); else { if (typeArray(%s, %d, 1, %s, 1)) %s = %s(%s, %s, NULL);%s } }",
+            a, i, a, i, a, getElem, a, i, getElem, a, getElem, TypeArrayUnitArgsOf(g, NULL, getCode), a, AgetSlow(g), a, i, xCheckIn(x));
     }
     d--; SetR(d - 1, false); SetT(d - 1, TypeOf(getKind, 0) | (fgAeIsDefined(getCode) ? 0 : NullableBit) | (getKind == KindInt ? NarrowBit : 0)); g->kindsKept = true; *r = Next(); return true;
 }
@@ -48109,8 +48159,8 @@ static bool xArraySetScalar(FgSC* x, FgStep* r) {
     hintTest = se == AE_I8 ? "cv_ != INT8_MIN" : se == AE_I16 ? "cv_ != INT16_MIN" : se == AE_I32 ? "cv_ != INT32_MIN" : se == AE_I64 ? "cv_ != FIRE_INT_UNDEF"
         : se == AE_F8 || se == AE_F16 || se == AE_F32 ? "!fire_f32IsHint(cv_)" : se == AE_F64 ? "!fire_realIsHint(cv_)" : "1";
     valueOf = vk == KindFloat ? fcFmt(g->c, "Float(%s)", xv) : vk == KindBool ? fcFmt(g->c, "Bool(%s)", xv) : fcFmt(g->c, "Int(%s)", xv);
-    E("{ Arr* ra_ = NULL; %s cv_ = %s; if (FIRE_LIKELY(%sleafAlive(%s) && (uint64_t)(int64_t)%s < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d && !ra_->typed->real && %s)) ((%s*)ra_->typed->data)[%s] = cv_; else (void)%saset_g(%s, Int(%s), %s, NULL); }",
-        ct, conv, isArr, a, i, a, se, hintTest, ct, i, Px, a, i, valueOf);
+    E("{ Arr* ra_ = NULL; %s cv_ = %s; if (FIRE_LIKELY(%sleafAlive(%s) && (uint64_t)(int64_t)%s < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d && !ra_->typed->real && %s)) ((%s*)ra_->typed->data)[%s] = cv_; else (void)%s(%s, Int(%s), %s, NULL); }",
+        ct, conv, isArr, a, i, a, se, hintTest, ct, i, AsetSlow(g), a, i, valueOf);
     Check();
     storedKind = ArrElemKind(se);
     stored = storedKind == KindFloat ? fcFmt(g->c, "(Real)(%s)", conv) : storedKind == KindBool ? fcFmt(g->c, "(%s)", xv) : fcFmt(g->c, "(FireInt)(%s)", conv);
@@ -48140,8 +48190,8 @@ static bool xArraySetTyped(FgSC* x, FgStep* r) {
     if (setElem == AE_I64) put = fcFmt(g->c, "FireInt cv_ = (FireInt)%s.i; if (FIRE_LIKELY(cv_ != FIRE_INT_UNDEF && !ra_->typed->real)) ((FireInt*)ra_->typed->data)[%s.i] = cv_; else arrPackedSet(ra_, (uint32_t)%s.i, %s);", v, i, i, v);
     else if (setElem == AE_F64) put = fcFmt(g->c, "Real cv_ = %s.f; if (FIRE_LIKELY(!fire_realIsHint(cv_) && !ra_->typed->real)) ((Real*)ra_->typed->data)[%s.i] = cv_; else arrPackedSet(ra_, (uint32_t)%s.i, %s);", v, i, i, v);
     else put = fcFmt(g->c, "%sarrPackedSet(ra_, (uint32_t)%s.i, %s);", convert, i, v);
-    E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%s%s.kind == K_Array && %s.kind == K_Int && leafAlive(%s) && (uint64_t)%s.i < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d)) { %s } else %s = %saset_g(%s, %s, %s, NULL); }",
-        kindTest, a, i, a, i, a, setElem, put, v, Px, a, i, v);
+    E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%s%s.kind == K_Array && %s.kind == K_Int && leafAlive(%s) && (uint64_t)%s.i < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d)) { %s } else %s = %s(%s, %s, %s, NULL); }",
+        kindTest, a, i, a, i, a, setElem, put, v, AsetSlow(g), a, i, v);
     Check();
     storedType = Ty(d - 1);
     E("%s = %s;", a, v);
