@@ -31,7 +31,8 @@ for what is installed already). Implemented as:
    SDKs*, kept in `spark.targetFolderEspRoot`), which is checked - **a folder with a space or a parenthesis is refused, not confirmed** (the simplest consistent rule: the wizard never installs
    where the SDK cannot run; a user who really wants such a folder sets the SDK by hand in the options, where only the warning applies). The folder `Toolchains` stays what it was for Open Watcom and
    Python; Python and Espressif's tools stay where they are. The lookups look at the new places as well (`C:\Espressif\*\esp-idf`, `C:\Espressif\*\ESP8266_RTOS_SDK`, `~/esp` was there) and the
-   Python of the wizard in `Toolchains/python` is found for an SDK outside of `Toolchains` (`EspIdfInstall.Python`).
+   Python of the wizard in `Toolchains/python` is found for an SDK outside of `Toolchains` (`EspIdfInstall.Python`). An ESP8266_RTOS_SDK installed into a folder the user named
+   sets `spark.idf8266Path` when it is empty (an ESP-IDF is found through EIM's record).
 2. **Warning for what is installed already** (`EspIdf.PathWarning`, `FlashHint`): before a build or a flash with an SDK whose path has a space or a parenthesis (`DebugEsp32` through
    `OnBuildLine`, `DebugRun` through `OnOutput`) spark says why and what to do - strict for ESP8266_RTOS_SDK and ESP-IDF before 5.0 (or of an unknown version), soft ("Espressif recommends")
    for ESP-IDF 5.0 and later - and **goes on**; when the flash then fails the message says *- the SDK path contains a space: <path>*.
