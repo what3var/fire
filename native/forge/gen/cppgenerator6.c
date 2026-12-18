@@ -902,7 +902,15 @@ static FgStep StepCore2(FgSC* x) {
         case OP_EnterScope: {
             int parentId = st->scopes[st->scopeCount - 1].id;
             if (g->usesTakeUpwards) { fgISetAdd(g->c, f->needsList, ins->addr); fgISetAdd(g->c, f->needsList, parentId); }
-            if (fgISetHas(g->c, f->needsList, ins->addr)) {
+            if (LazyScopeLists(g, f, ins->addr)) {
+                /* (the block's lists are made here - LazyScopeLists; the declaration leaves them without a value when they were) */
+                bool own = fgISetHas(g->c, f->needsList, ins->addr), temp = fgISetHas(g->c, f->needsList, TempOf(ins->addr));
+                if (own) E("%s = scopeList(poolMark());", ListName(g, ins->addr));
+                if (temp) E(own ? "%s = scopeList(0xFFFFFFFFu); %s.home = &%s;" : "%s = scopeList(0xFFFFFFFFu);", ListName(g, TempOf(ins->addr)), ListName(g, TempOf(ins->addr)), ListName(g, ins->addr));
+                if (own && g->usesTakeUpwards) E("%s.parent = &%s;", ListName(g, ins->addr), ListName(g, parentId));
+                if (sb && own) fgISetAdd(g->c, f->lazyLists, ins->addr);
+                if (sb && temp) fgISetAdd(g->c, f->lazyLists, TempOf(ins->addr));
+            } else if (fgISetHas(g->c, f->needsList, ins->addr)) {
                 E("%s.mark = poolMark();", ListName(g, ins->addr));
                 if (g->usesTakeUpwards) E("%s.parent = &%s;", ListName(g, ins->addr), ListName(g, parentId));
             }

@@ -1,0 +1,55 @@
+// The lists of a block outside a loop are made where the block starts (native, release): blocks that are not entered, entered once, left by return,
+// by an exception that the caller catches and by break; objects of these blocks are destroyed when the block ends, also when a block is entered again
+// through the next call. And a store into a typed array of the function past its end (the fast path of the store and its slow way).
+class D {
+    public string n
+    construct(string n) { this.n = n }
+    destruct() { print("~" + this.n) }
+}
+class T {
+    public static string Pick(int k) {
+        if (k == 0) {
+            var a = new D("zero")
+            return "z:" + a.n
+        }
+        if (k == 1) {
+            var b = new D("one")
+            if (k > 0) {
+                var c = new D("inner")
+                if (k == 1) { return "o:" + b.n + c.n }
+            }
+        }
+        if (k == 2) {
+            var d = new D("two")
+            if (d.n == "two") { throw new ArgumentException("two") }
+        }
+        var e = new D("rest")
+        return "r:" + e.n
+    }
+    public static int Loop(int k) {
+        int sum = 0
+        for (var i = 0; i < k; i = i + 1) {
+            if (i % 2 == 0) {
+                var x = new D("l" + i)
+                if (i == 4) { break }
+                sum = sum + i
+            }
+        }
+        return sum
+    }
+    public static int Store(int n) {
+        int a[] = new int[3]
+        a[0] = 1
+        a[n] = 7
+        return a[0] + a[n]
+    }
+}
+for (var k = 0; k < 4; k = k + 1) {
+    try { print(T.Pick(k)) } catch (ArgumentException e) { print("caught " + e.Message) }
+}
+print(T.Pick(1))
+print(T.Loop(7))
+print(T.Store(2))
+try { print(T.Store(3)) } catch (Exception e) { print("store past the end: caught") }
+print("end")
+//# name: Lists of blocks made where the block starts: blocks not entered, return, exception, break; typed array store past the end

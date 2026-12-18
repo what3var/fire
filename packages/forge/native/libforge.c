@@ -30374,6 +30374,8 @@ typedef struct FgFunc {
     FcDict* threadVars;         /* SortedSet<int>: int keys, sorted when enumerated */
     int captureCount;
     FcDict* needsList;          /* HashSet<int> */
+    FcList* backJumps;          /* pairs (target, from) of the jumps back: the loops (LazyScopeLists) */
+    FcDict* lazyLists;          /* HashSet<int>: the lists of blocks that are made where the block starts (LazyScopeLists), not at the start of the function */
     FcList* hoists;             /* FgHoist* */
     bool needsArgList, accTrack, hasCallTArgs;
     const char* specTArgs;
@@ -37075,6 +37077,18 @@ static void fgMemberAdd(FgGen* g, FcList* members, const char* type, const char*
     m->decl = fcFmt(g->c, "%s %s", type, name); m->name = name; m->init = init;
     fcListAdd(g->c, members, m);
 }
+/* The lists of a block are made where the block starts (`O = scopeList(poolMark())`, its temporaries' list with it), not with the others at the start of the
+ * function: a block that does not run - the rare way of an `if` in a small method - costs no stores. Every way out of a block leaves its lists (ExitScope,
+ * break, continue, return), so they are empty when the block starts again; not in a debug build, not where exception handlers leave scopes of their own
+ * (a function with try/catch), not when optimised for size. */
+static bool LazyScopeLists(FgGen* g, FgFunc* f, int at) {
+    int i;
+    if (DebugBuild || f->chunk->handlers->count > 0 || g->program->optimize == 1 || at < 0 || at >= f->chunk->len) return false;
+    /* (not in a loop: there the block starts every round, and a whole new list costs more than its mark) */
+    for (i = 0; i + 1 < f->backJumps->count; i += 2)
+        if ((int)(intptr_t)f->backJumps->items[i] <= at && at <= (int)(intptr_t)f->backJumps->items[i + 1]) return false;
+    return true;
+}
 static const char* ListInit(FgFunc* f, int i) {
     return IsTempId(i) ? "scopeList(0xFFFFFFFFu)" : i < 0 ? "scopeList(poolMark())" : i >= f->chunk->len ? "scopeList(0xFFFFFFFFu)" : "scopeList(0)";
 }
@@ -37392,6 +37406,8 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     f->regions = fcDictNew(g->c, FC_KEY_STR);
     f->root = fgOutNew(g);
     f->needsList = fcDictNew(g->c, FC_KEY_STR);
+    f->lazyLists = fcDictNew(g->c, FC_KEY_STR);
+    f->backJumps = fcListNew(g->c);
     f->hoists = fcListNew(g->c);
     if (f->kind == FK_Lambda && f->captureCount > 0 && (f->captureCount > 64 || ((f->proto ? f->proto->captureCopyMask : 0) & ~(f->proto ? f->proto->captureMovedMask : 0)) != 0))
         fgISetAdd(g->c, f->needsList, FunctionScope);
@@ -37457,6 +37473,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
             FgOut* o = OutOf(f, entry[idx]->region);
             int e2 = entry[idx]->depth > state->depth ? entry[idx]->depth : state->depth;
             if (e2 > o->maxDepth) o->maxDepth = e2;
+            if (step.hasJump && step.jumpTarget <= ins->addr) { fcListAdd(g->c, f->backJumps, (void*)(intptr_t)step.jumpTarget); fcListAdd(g->c, f->backJumps, (void*)(intptr_t)ins->addr); }
             if (step.hasJump) { fgISetAdd(g->c, targets, step.jumpTarget); Propagate(&prop, step.jumpTarget, state, ins->addr, false); }
             for (k = 0; k < step.extraCount; k++) { fgISetAdd(g->c, targets, step.extra[k].addr); Propagate(&prop, step.extra[k].addr, step.extra[k].state, ins->addr, false); }
             if (step.fallsThrough) {
@@ -37646,8 +37663,11 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
             post = head;
         }
         else {
+            /* (a list that its block makes where it starts - LazyScopeLists - has no value before: a block that is not entered costs nothing) */
             fcBufStr(&decl, "    OwnList ");
-            for (i = 0; i < n; i++) fcBufFmt(&decl, "%s%s = %s", i ? ", " : "", ListName(g, ordered[i]), ListInit(f, ordered[i]));
+            for (i = 0; i < n; i++)
+                if (fgISetHas(g->c, f->lazyLists, ordered[i])) fcBufFmt(&decl, "%s%s", i ? ", " : "", ListName(g, ordered[i]));
+                else fcBufFmt(&decl, "%s%s = %s", i ? ", " : "", ListName(g, ordered[i]), ListInit(f, ordered[i]));
             fcBufStr(&decl, ";\n");
         }
     }
@@ -37672,7 +37692,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     if (listMacros->count == 0) {
         int n, *ordered = fgISetItems(g->c, f->needsList, true, &n);
         for (i = 0; i < n; i++)
-            if (IsTempId(ordered[i]) && fgISetHas(g->c, f->needsList, HomeOf(ordered[i]))) fcBufFmt(&post, "    %s.home = &%s;\n", ListName(g, ordered[i]), ListName(g, HomeOf(ordered[i])));
+            if (IsTempId(ordered[i]) && fgISetHas(g->c, f->needsList, HomeOf(ordered[i])) && !fgISetHas(g->c, f->lazyLists, ordered[i])) fcBufFmt(&post, "    %s.home = &%s;\n", ListName(g, ordered[i]), ListName(g, HomeOf(ordered[i])));
     }
     if (!fgIsTop(f) && g->usesTakeUpwards && fgISetHas(g->c, f->needsList, FunctionScope)) fcBufStr(&post, "    OP.parent = g_globalOwn;   // the parent scope of a function scope is the global scope\n");
     for (i = 0; i < fgParamLike(f); i++)
@@ -46657,7 +46677,15 @@ static FgStep StepCore2(FgSC* x) {
         case OP_EnterScope: {
             int parentId = st->scopes[st->scopeCount - 1].id;
             if (g->usesTakeUpwards) { fgISetAdd(g->c, f->needsList, ins->addr); fgISetAdd(g->c, f->needsList, parentId); }
-            if (fgISetHas(g->c, f->needsList, ins->addr)) {
+            if (LazyScopeLists(g, f, ins->addr)) {
+                /* (the block's lists are made here - LazyScopeLists; the declaration leaves them without a value when they were) */
+                bool own = fgISetHas(g->c, f->needsList, ins->addr), temp = fgISetHas(g->c, f->needsList, TempOf(ins->addr));
+                if (own) E("%s = scopeList(poolMark());", ListName(g, ins->addr));
+                if (temp) E(own ? "%s = scopeList(0xFFFFFFFFu); %s.home = &%s;" : "%s = scopeList(0xFFFFFFFFu);", ListName(g, TempOf(ins->addr)), ListName(g, TempOf(ins->addr)), ListName(g, ins->addr));
+                if (own && g->usesTakeUpwards) E("%s.parent = &%s;", ListName(g, ins->addr), ListName(g, parentId));
+                if (sb && own) fgISetAdd(g->c, f->lazyLists, ins->addr);
+                if (sb && temp) fgISetAdd(g->c, f->lazyLists, TempOf(ins->addr));
+            } else if (fgISetHas(g->c, f->needsList, ins->addr)) {
                 E("%s.mark = poolMark();", ListName(g, ins->addr));
                 if (g->usesTakeUpwards) E("%s.parent = &%s;", ListName(g, ins->addr), ListName(g, parentId));
             }

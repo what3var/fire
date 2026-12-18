@@ -83,6 +83,8 @@ typedef struct FgFunc {
     FcDict* threadVars;         /* SortedSet<int>: int keys, sorted when enumerated */
     int captureCount;
     FcDict* needsList;          /* HashSet<int> */
+    FcList* backJumps;          /* pairs (target, from) of the jumps back: the loops (LazyScopeLists) */
+    FcDict* lazyLists;          /* HashSet<int>: the lists of blocks that are made where the block starts (LazyScopeLists), not at the start of the function */
     FcList* hoists;             /* FgHoist* */
     bool needsArgList, accTrack, hasCallTArgs;
     const char* specTArgs;
