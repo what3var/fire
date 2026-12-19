@@ -11184,6 +11184,8 @@ typedef struct FcMethodRef {
 /* aliveOnly: the static type proves the class - only a destroyed object is checked (SPEC 2.5; GuardTopType with the spec FC_ALIVE_SPEC) */
 typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; } FcLocalGuard;
 #define FC_ALIVE_SPEC "\x07"
+/* the spec of GuardTopType for the loop variable of `foreach` starts with this: a destroyed element passes (enumerating gives it, SPEC 2.5), the rest is checked */
+#define FC_PASS_DEAD_MARK "\x08"
 
 /* ---- the walk of the tree in the order of the records' properties (AstNames.Walk/Collect by reflection) ---- */
 typedef enum FcNodeTag { FN_EXPR, FN_STMT, FN_LAMBDA_PARAM, FN_CATCH, FN_FIRE_CAPTURE, FN_FIRE_WITH, FN_TYPEREF, FN_OTHER } FcNodeTag;
@@ -25774,12 +25776,21 @@ static void EmitCallMethodByName(FcComp* cm, const char* methodName, int argCoun
 
 /* The check of an element of `foreach` over a List<T>/IEnumerable<T> (SPEC 5.8, "Type arguments in declarations"): a number kind as the type argument
  * says it - `int`/`float` without a unit take no unit (UnitMismatchException, as a parameter `int x` and `T w = x` in a `Box<int>`), `int : cm` converts
- * into cm, `int : any` keeps the unit; a string converts, a class, an interface, an enum or a type parameter of the place is GuardTopType - the guards
- * of a local declared with that type. */
+ * into cm, `int : any` keeps the unit; a string converts; a class, an interface, an enum or a type parameter of the place is GuardTopType with the
+ * spec of a local declared with that type - except that a destroyed element passes (FC_PASS_DEAD_MARK): enumerating a container gives its dead
+ * elements without an exception (SPEC 2.5), only a typed declaration of one in the body is the DestroyedException. */
 static void EmitForeachGuard(FcComp* cm, FcLocalGuard* guard) {
     int kind = fcDkOfStore(guard->type, NULL);
     const char* unit;
-    if (kind == 0 || fcDkIsString(kind)) { EmitLocalGuard(cm, guard->type, guard->what, false); return; }
+    const char* spec;
+    if (kind == 0) {   /* (a class, an interface, an enum, a type parameter: a destroyed element passes - enumerating gives it, SPEC 2.5 - the mark in front of the spec) */
+        if ((spec = DeclaredTypeOf(cm, guard->type, cm->enclosingClass)) == NULL) return;
+        E_op(cm, OP_GuardTopType);
+        E_u16(cm, E_str(cm, fcFmt(CC_, "%s%s", FC_PASS_DEAD_MARK, spec)));
+        E_u16(cm, E_str(cm, guard->what));
+        return;
+    }
+    if (fcDkIsString(kind)) { EmitLocalGuard(cm, guard->type, guard->what, false); return; }
     unit = fcUnitDemandOf(CC_, guard->type);
     E_op(cm, OP_GuardTop);
     E_u8(cm, (((kind & 0x7F) - 1) | (unit == NULL ? (kind & DK_UnitlessBit) : 0)) & 0xFF);
@@ -48747,6 +48758,14 @@ static FgStep StepCore4(FgSC* x) {
                 const char* s = S(d - 1);
                 ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind == K_Class && !leafAlive(%s))) destroyedError(%s);", s, s, s));
                 Check();
+                return Next();
+            }
+            if (Str(ins->a[0])[0] == '\x08') {   /* (the loop variable of `foreach`: a destroyed element passes, as enumerating gives it - SPEC 2.5; the VM's GuardTopType) */
+                const char* s = S(d - 1);
+                ES(fcFmt(g->c, "if (!(%s.kind == K_Class && !leafAlive(%s))) { %s }", s, s, ClassGuard(g, s, Str(ins->a[0]) + 1, Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, "")));
+                Check();
+                if (FG_SPEC(Str(ins->a[0]) + 1)->typeParamIndex >= 0) SetR(d - 1, true);
+                g->kindsKept = true;
                 return Next();
             }
             {

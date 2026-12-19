@@ -1,0 +1,35 @@
+// The check of the loop variable of `foreach` over a List<Dog> (like `Dog d = element`) lets a destroyed element through: enumerating a container
+// gives its dead elements without an exception (SPEC 2.5), as before - a typed declaration of one in the body is the DestroyedException, `is alive`
+// tells them apart. An element of another class that is alive is the exception of the check; an object of another class that is destroyed cannot be
+// told from a destroyed Dog and passes.
+class Animal { public string name; construct(string n) { this.name = n } }
+class Dog : Animal { construct(string n) : base(n) { } }
+class Cat : Animal { construct(string n) : base(n) { } }
+class H {
+    public static string Walk(List<Dog> l) {
+        string r = ""
+        foreach (d in l) { if (d is alive) { r = r + d.name + " " } else { r = r + "(dead) " } }
+        return r
+    }
+    public static string Declare(List<Dog> l) {
+        string r = ""
+        try { foreach (d in l) { Dog k = d; r = r + k.name + " " } } catch (e) { r = r + "| " + e.Message }
+        return r
+    }
+}
+List<Dog> dogs = new List<Dog>()
+Dog a = new Dog("a")
+Dog b = new Dog("b")
+Dog c = new Dog("c")
+dogs.Add(a); dogs.Add(b); dogs.Add(c)
+delete b
+print(H.Walk(dogs))
+print(H.Declare(dogs))
+List raw = new List()
+Cat tom = new Cat("tom")
+Cat kit = new Cat("kit")
+raw.Add(a); raw.Add(tom); raw.Add(kit)
+delete tom
+try { print(H.Walk(raw)) } catch (e) { print(e.Message) }
+try { print(H.Declare(raw)) } catch (e) { print(e.Message) }
+//# name: foreach over a List<Dog> gives its destroyed elements without an exception (the check of the loop variable lets them pass), a typed declaration of one is the DestroyedException

@@ -1,0 +1,4 @@
+a (dead) c 
+a | Access to a destroyed object.
+Variable 'd' is of type Dog, not Cat.
+a | Access to a destroyed object.

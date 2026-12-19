@@ -1840,6 +1840,10 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (v && v->kind == K_Class && !leafAlive(*v)) { destroyedError(*v); goto unwind; }
                 break;
             }
+            if (spec && spec[0] == '\x08') {   /* (the loop variable of `foreach`: a destroyed element passes, as enumerating gives it - SPEC 2.5) */
+                if (v && v->kind == K_Class && !leafAlive(*v)) break;
+                spec++;
+            }
             if (v && spec && vmGuardType(vm, v, spec, fr->self, fr->ctargs, what, op == OP_GuardLocalType)) goto unwind;
             break;
         }
