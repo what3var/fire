@@ -541,7 +541,7 @@ Später, nicht Teil des Ports: ABI v2 für Paket-Natives (die Bibliothek benutzt
    (`native/forge/serve*.c`); spark (`ServeClient`, `ServeDocuments`) geht für Vervollständigung, Diagnosen, Markup-Vervollständigung, Hover, Signatur und Definition über
    das Protokoll, `FIRE_SPARK_LANG=inproc` behält den eigenen Prozess bis M2. Die Completion-Tests laufen über das Protokoll (jede Liste gleich der
    des eigenen Prozesses), dazu ServeTests (Planung der Diagnosen, Projekte; die Diagnosen gleich `LiveDiagnostics`, auch an ruhrpott-raser).
-   Ein Tastendruck 3-8 ms, eine Analyse rund 3-mal so schnell wie im eigenen Prozess. **Offen**: Vergleichsprüfungen für Hover/Signatur/Definition, die Prüfung ganzer Projekte (`AnalyzeProjectFiles`), Natives von Bibliotheksprojekten, übersetzte Einheiten über Analysen merken.
+   Ein Tastendruck 3-8 ms, eine Analyse rund 3-mal so schnell wie im eigenen Prozess. **Offen**: Vergleichsprüfungen für Hover/Signatur/Definition, Natives von Bibliotheksprojekten, übersetzte Einheiten über Analysen merken. (Die Prüfung ganzer Projekte macht jetzt `checkProject` als eine Analyse aller Dateien, FORGE_SERVE.md.)
 
 **M2:** `forge run`, `forge test`, `forge ui|biscuit|fdata|falstad` für die VM laufen ganz ohne .NET; spark enthält keinen Compiler mehr.
 

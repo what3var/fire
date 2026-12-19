@@ -1286,7 +1286,11 @@ static void ReportUse(FcResolver* r, FcDeclaredWarning* w, int line) {
     const char* where;
     if (r->currentClass != NULL && streq0(fcPlainName(R_, r->currentClass->name), w->cls)) return;
     where = w->name ? fcFmt(R_, "%s.%s", w->cls, w->name) : w->cls;
-    if (R_->collecting) fcCollect(R_, fcDiagNew(R_, line, fcFmt(R_, "%s (%s)", w->text, where), FC_SEV_WARNING, fcFmt(R_, "W%d", w->id), NULL, 0));
+    if (R_->collecting) {
+        FcDiagnostic* d = fcDiagNew(R_, line, fcFmt(R_, "%s (%s)", w->text, where), FC_SEV_WARNING, fcFmt(R_, "W%d", w->id), NULL, 0);
+        d->origin = r->currentSource >= 0 ? r->currentSource + 1 : 0;
+        fcCollect(R_, d);
+    }
 }
 static void WarnForNew(FcResolver* r, const char* className, int argumentCount, int line) {
     FcList* list;

@@ -115,7 +115,7 @@ void fcDiagLogLine(FcBuf* out, const FcDiagnostic* d) {
 
 static FcDiagnostic* fcDiagNew(FcCtx* c, int line, const char* message, FcSeverity severity, const char* code, const char* file, int column) {
     FcDiagnostic* d = (FcDiagnostic*)fcAlloc(c, sizeof *d);
-    d->line = line; d->message = message; d->severity = severity; d->code = code; d->file = file; d->column = column;
+    d->line = line; d->message = message; d->severity = severity; d->code = code; d->file = file; d->column = column; d->showColumn = false; d->origin = 0;
     return d;
 }
 
@@ -192,7 +192,9 @@ static int fcLineOrigin(const FcCtx* c, int source, int line, int* src, const ch
 static FcDiagnostic* fcDiagAt(FcCtx* c, int source, int line, const char* message, FcSeverity severity, const char* code, const char* file, int column) {
     const char* included;
     int at = fcLineOrigin(c, source, line, NULL, &included);
-    return fcDiagNew(c, at, message, severity, code, included ? included : file, column);
+    FcDiagnostic* d = fcDiagNew(c, at, message, severity, code, included ? included : file, column);
+    d->origin = source >= 0 ? source + 1 : 0;
+    return d;
 }
 static void fcWarnAt(FcCtx* c, int id, const char* message, int source, int line, const char* file) {
     if (!c->collecting) return;

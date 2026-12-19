@@ -261,7 +261,8 @@ typedef struct FcTry { jmp_buf jb; struct FcTry* prev; } FcTry;
 
 /* ---- diagnostics (Diagnostics.cs) ---- */
 typedef enum FcSeverity { FC_SEV_ERROR, FC_SEV_WARNING } FcSeverity;
-typedef struct FcDiagnostic { int line; const char* message; FcSeverity severity; const char* code; const char* file; int column; bool showColumn /* the text of the log line gives `file(line,column)`: the warnings of a markup file */; } FcDiagnostic;
+typedef struct FcDiagnostic { int line; const char* message; FcSeverity severity; const char* code; const char* file; int column; bool showColumn /* the text of the log line gives `file(line,column)`: the warnings of a markup file */;
+    int origin /* the source (index of the program) it was reported in + 1; 0: not known - forge serve's checkProject sorts them by file */; } FcDiagnostic;
 typedef enum FcWarnTarget { FC_WARN_CLASS, FC_WARN_CONSTRUCTOR, FC_WARN_METHOD, FC_WARN_MEMBER } FcWarnTarget;
 typedef struct FcDeclaredWarning { const char* cls; FcWarnTarget target; const char* name; int minArity, maxArity; bool isStatic; int id; const char* text; int line; const char* file; } FcDeclaredWarning;
 typedef enum FcArea { FC_AREA_LEXER, FC_AREA_PREPROCESSOR, FC_AREA_PARSER, FC_AREA_RESOLVER, FC_AREA_COMPILER, FC_AREA_LINKER, FC_AREA_NATIVE } FcArea;
@@ -1821,7 +1822,7 @@ void fcDiagLogLine(FcBuf* out, const FcDiagnostic* d) {
 
 static FcDiagnostic* fcDiagNew(FcCtx* c, int line, const char* message, FcSeverity severity, const char* code, const char* file, int column) {
     FcDiagnostic* d = (FcDiagnostic*)fcAlloc(c, sizeof *d);
-    d->line = line; d->message = message; d->severity = severity; d->code = code; d->file = file; d->column = column;
+    d->line = line; d->message = message; d->severity = severity; d->code = code; d->file = file; d->column = column; d->showColumn = false; d->origin = 0;
     return d;
 }
 
@@ -1898,7 +1899,9 @@ static int fcLineOrigin(const FcCtx* c, int source, int line, int* src, const ch
 static FcDiagnostic* fcDiagAt(FcCtx* c, int source, int line, const char* message, FcSeverity severity, const char* code, const char* file, int column) {
     const char* included;
     int at = fcLineOrigin(c, source, line, NULL, &included);
-    return fcDiagNew(c, at, message, severity, code, included ? included : file, column);
+    FcDiagnostic* d = fcDiagNew(c, at, message, severity, code, included ? included : file, column);
+    d->origin = source >= 0 ? source + 1 : 0;
+    return d;
 }
 static void fcWarnAt(FcCtx* c, int id, const char* message, int source, int line, const char* file) {
     if (!c->collecting) return;
@@ -12399,7 +12402,11 @@ static void ReportUse(FcResolver* r, FcDeclaredWarning* w, int line) {
     const char* where;
     if (r->currentClass != NULL && streq0(fcPlainName(R_, r->currentClass->name), w->cls)) return;
     where = w->name ? fcFmt(R_, "%s.%s", w->cls, w->name) : w->cls;
-    if (R_->collecting) fcCollect(R_, fcDiagNew(R_, line, fcFmt(R_, "%s (%s)", w->text, where), FC_SEV_WARNING, fcFmt(R_, "W%d", w->id), NULL, 0));
+    if (R_->collecting) {
+        FcDiagnostic* d = fcDiagNew(R_, line, fcFmt(R_, "%s (%s)", w->text, where), FC_SEV_WARNING, fcFmt(R_, "W%d", w->id), NULL, 0);
+        d->origin = r->currentSource >= 0 ? r->currentSource + 1 : 0;
+        fcCollect(R_, d);
+    }
 }
 static void WarnForNew(FcResolver* r, const char* className, int argumentCount, int line) {
     FcList* list;
@@ -55642,6 +55649,18 @@ static FcList* nbLinesWith(FcCtx* c, const char* path, const char* prefix, int m
     free(data);
     return l;
 }
+/* TinyCC for Windows (0.9.27) has no winsock2.h, ws2tcpip.h and ws2_32.def: the sockets of the runtime (fire_rt.h, fire_debug.h) and of the net package take
+ * them from native/runtime/tcc - its include folder when the tcc has no winsock2.h of its own, its lib folder (ws2_32.def, for -lws2_32) when the tcc has
+ * no ws2_32.def. */
+static void nbTccWinsock(FcCtx* c, const NbToolchain* t, FcBuf* args) {
+    const char* program = nbFindC(c, t);
+    const char* home = program ? fcDirectoryName(c, program) : NULL;
+    const char* own = nbCombine(c, nbCombine(c, nbNativeRoot, "runtime"), "tcc");
+    if (!nbFileExists(nbCombine(c, own, "include/winsock2.h"))) return;
+    if (!home || (!nbFileExists(nbCombine(c, home, "include/winsock2.h")) && !nbFileExists(nbCombine(c, home, "include/winapi/winsock2.h"))))
+        fcBufFmt(args, "-I\"%s\" ", nbCombine(c, own, "include"));
+    if (!home || !nbFileExists(nbCombine(c, home, "lib/ws2_32.def"))) fcBufFmt(args, "-L\"%s\" ", nbCombine(c, own, "lib"));
+}
 /* the compiler command line for the generated file (CompilerCommand). language: "c++" or "c". */
 static NbCommand* nbCompilerCommand(FcCtx* c, const NbToolchain* t, const FgTarget* target, const char* cppFile, const char* includeDir, const char* exe, bool sharedLibrary,
     FcList* extraIncludeDirs, bool gui, const char* language, bool compileOnly, FcList* extraInputs, const char* programFile, const char* natives, bool sections) {
@@ -55764,6 +55783,7 @@ static NbCommand* nbCompilerCommand(FcCtx* c, const NbToolchain* t, const FgTarg
         for (i = 0; i < extraInputs->count; i++) fcBufFmt(&args, "\"%s\" ", (const char*)extraInputs->items[i]);
         fcBufFmt(&args, "-I\"%s\" ", includeDir);
         for (i = 0; i < includes->count; i++) fcBufFmt(&args, "-I\"%s\" ", (const char*)includes->items[i]);
+        if (tcc && streq0(target->platform, "windows")) nbTccWinsock(c, t, &args);
         fcBufFmt(&args, "-o \"%s\"", exe);
         if (compileOnly && streq0(kind, "emscripten")) for (i = 0; i < libs->count; i++) if (fcStartsWith((const char*)libs->items[i], "-s")) fcBufFmt(&args, " %s", (const char*)libs->items[i]);
         if (compileOnly) {
@@ -92871,6 +92891,11 @@ static void svThreadStart(SvThread* t, unsigned (__stdcall* fn)(void*), void* ar
 #include <pthread.h>
 #include <time.h>
 #include <sys/time.h>
+#if defined(__GLIBC__)
+#include <malloc.h>
+/* (an analysis of a big project takes a gigabyte and frees it again; glibc keeps it in the arena of the thread - given back, an idle server is small) */
+#define svGiveBack() malloc_trim(0)
+#endif
 typedef pthread_mutex_t SvMutex;
 typedef pthread_cond_t SvCond;
 static void svMutexInit(SvMutex* m) { pthread_mutex_init(m, NULL); }
@@ -95596,9 +95621,9 @@ static FcList* svGetSuggestions(SvLang* S, SvIndex* x, int offset, int* replaceS
  * resolver and compiler (all their errors), the type check (warnings lax, errors strict). Only what lies in the document is reported (and the warnings
  * of the libraries, with their path). The natives of the projects as the build has them (project/linkplan.c): the C++ natives of the project and of
  * its libraries from their project files (`projectFile`: ProjectNativeOverlay - the project's own always, a library's when it is imported), a standard
- * library project's own built-in natives (the bridge lists of graphics, windows, reflection: Linker.BuiltInKey). Not ported: the check of all the
- * files of a project at once (AnalyzeProjectFiles). Runs on the analysis thread: everything in the context of the analysis, nothing shared with the
- * requests. */
+ * library project's own built-in natives (the bridge lists of graphics, windows, reflection: Linker.BuiltInKey). The check of all the files of a
+ * project (`checkProject`): svAnalyzeProjectFiles, one analysis of all of them. Runs on the analysis thread (and the check thread): everything in the
+ * context of the analysis, nothing shared with the requests. */
 
 typedef struct SvLib {
     FcList* names;        /* the names `#import` finds it by (plan.Libraries) */
@@ -95811,25 +95836,16 @@ static void svSortDiags(FcList* l) {
 
 #define SV_OTHER_FILE_BROKEN 0x5EB0
 
-/* Analyze(source, extraImports, basePath, plan, otherFiles) - not allFiles */
-static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoot, const SvAnalysisIn* in, FcList* extraImports, bool withOthers) {
-    FcList* volatile diagnostics = fcListNew(c);
-    FcList* volatile processed = fcListNew(c);
-    FcDict* volatile libraryPaths = fcDictNew(c, FC_KEY_STR);
-    volatile int documentSource = -1;
-    volatile bool otherBroken = false;
-    SvAnalyzer A;
+/* the linker of an analysis (no source yet) */
+static FcLinker* svAnalyzerNew(FcCtx* c, SvAnalyzer* A, const SvAnalysisIn* in, const char* preludePath, const char* storeRoot) {
     FcLinker* L;
-    volatile int i;
-    bool hasOthers = withOthers && in->nothers > 0;
-    if (svIsBlank(in->text, in->len)) return diagnostics;
-    memset(&A, 0, sizeof A);
-    A.c = c;
-    A.in = in;
-    A.projectImports = fcListNew(c);
-    A.preludePath = preludePath;
+    memset(A, 0, sizeof *A);
+    A->c = c;
+    A->in = in;
+    A->projectImports = fcListNew(c);
+    A->preludePath = preludePath;
     L = (FcLinker*)fcAlloc(c, sizeof *L);
-    A.L = L;
+    A->L = L;
     L->c = c;
     L->store.root = storeRoot;
     L->directiveIntWidth = L->directiveFloatWidth = FC_NULL_INT;
@@ -95884,36 +95900,123 @@ FIRE_NATIVE(37, "__SbCall", 0)
     fcSetAdd(&L->nativeImports, "print");
     c->collecting = true;
     c->diags->count = 0;
+    return L;
+}
+
+/* (in the try of the analysis) the symbols, the directives, the natives of the project, the imports the other files make */
+static void svAnalyzerStart(SvAnalyzer* A, FcList* extraImports) {
+    FcCtx* c = A->c;
+    FcLinker* L = A->L;
+    int i;
+    fcSymbolsForHost(c, c->symbols);
+    c->sharedIncluded = fcListNew(c);
+    c->resourcePaths = NULL;   /* (no ResourceTable, as in LiveDiagnostics: `new Resource("path")` keeps its text) */
+    c->resourceNames = NULL;
+    c->directiveHook = svAnalysisDirective;
+    c->directiveState = A;
+    svProjectNatives(A);
+    if (extraImports)
+        for (i = 0; i < extraImports->count; i++) {
+            const char* name = (const char*)extraImports->items[i];
+            if (svIsOwn(A, name)) continue;
+            if (svTryImportLibrary(A, name)) continue;
+            FC_TRY(c) {
+                FcList* keys = fcListNew(c);
+                int k;
+                fcWithDependencies(L, fcParseImportName(L, name), fcDictNew(c, FC_KEY_STR), keys);
+                for (k = 0; k < keys->count; k++) fcSetAdd(&L->nativeImports, keys->items[k]);
+            } FC_CATCH(c) {
+            } FC_END_TRY;
+        }
+}
+
+/* (in the try) ProjectLibraries.Process: the files of the libraries the program imports and the preludes of the imports go in after the prelude */
+static void svAnalyzerLibraries(SvAnalyzer* A, FcList* processed, FcDict* libraryPaths) {
+    FcCtx* c = A->c;
+    const SvAnalysisIn* in = A->in;
+    FcList* libraryFiles = fcListNew(c);
+    FcList* libraryPathList = fcListNew(c);
+    int i;
+    if (in->hasPlan && A->projectImports->count > 0) {
+        FcDict done;
+        FcList* order;
+        bool more = true;
+        FcDict filesOf;   /* import -> FcList of FcProcessed* */
+        fcDictInit(c, &done, FC_KEY_STR);
+        fcDictInit(c, &filesOf, FC_KEY_STR);
+        while (more) {
+            more = false;
+            order = svLibraryOrder(A);
+            for (i = 0; i < order->count; i++) {
+                const SvLib* lib = (const SvLib*)order->items[i];
+                FcList* files;
+                int f;
+                if (!fcSetAdd(&done, svLowerAscii(c, lib->import))) continue;
+                more = true;
+                files = fcListNew(c);
+                for (f = 0; f < lib->nfiles; f++) {
+                    FcProcessed* lp = svPreprocessText(c, lib->files[f].text, lib->files[f].len, svFolderOf(c, lib->files[f].path));
+                    lp->name = fcFmt(c, "%s/%s", lib->name, fcBaseName(lib->files[f].path));
+                    lp->module = lib->import;
+                    lp->qualify = lib->ns;
+                    fcListAdd(c, files, lp);
+                    fcListAdd(c, files, (void*)lib->files[f].path);
+                }
+                fcDictPut(&filesOf, svLowerAscii(c, lib->import), files);
+            }
+        }
+        order = svLibraryOrder(A);
+        for (i = 0; i < order->count; i++) {
+            FcList* files = (FcList*)fcDictGet(&filesOf, svLowerAscii(c, ((const SvLib*)order->items[i])->import));
+            int f;
+            if (files) for (f = 0; f < files->count; f += 2) { fcListAdd(c, libraryFiles, files->items[f]); fcListAdd(c, libraryPathList, files->items[f + 1]); }
+        }
+    }
+    fcInsertPreludes(A->L, processed);
+    for (i = 0; i < libraryFiles->count; i++) {
+        FcProcessed* lp = (FcProcessed*)libraryFiles->items[i];
+        fcListInsert(c, processed, 1 + i, lp);
+        fcDictPut(libraryPaths, lp->name, libraryPathList->items[i]);
+    }
+}
+
+/* the diagnostics of a library file under its path (the name of its source is "<project>/<file>") */
+static void svLibraryPaths(FcCtx* c, FcList* diagnostics, FcDict* libraryPaths) {
+    int i;
+    for (i = 0; i < diagnostics->count; i++) {
+        FcDiagnostic* d = (FcDiagnostic*)diagnostics->items[i];
+        void* path;
+        if (d->file && fcDictTry(libraryPaths, d->file, &path)) {
+            FcDiagnostic* copy = (FcDiagnostic*)fcAlloc(c, sizeof *copy);
+            *copy = *d;
+            copy->file = (const char*)path;
+            diagnostics->items[i] = copy;
+        }
+    }
+}
+
+/* Analyze(source, extraImports, basePath, plan, otherFiles) - not allFiles */
+static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoot, const SvAnalysisIn* in, FcList* extraImports, bool withOthers) {
+    FcList* volatile diagnostics = fcListNew(c);
+    FcList* volatile processed = fcListNew(c);
+    FcDict* volatile libraryPaths = fcDictNew(c, FC_KEY_STR);
+    volatile int documentSource = -1;
+    volatile bool otherBroken = false;
+    SvAnalyzer A;
+    FcLinker* L;
+    volatile int i;
+    bool hasOthers = withOthers && in->nothers > 0;
+    if (svIsBlank(in->text, in->len)) return diagnostics;
+    L = svAnalyzerNew(c, &A, in, preludePath, storeRoot);
     FC_TRY(c) {
         const uint16_t* src;
         int len;
         FcProcessed* p;
         FcProcessed** arr;
-        FcList* libraryFiles;
-        FcList* libraryPathList;
         FcResolveResult* resolved;
         FcList* program;
         const char* volatile cwd = in->base ? in->base : fcFullPath(c, ".", ".");
-        fcSymbolsForHost(c, c->symbols);
-        c->sharedIncluded = fcListNew(c);
-        c->resourcePaths = NULL;   /* (no ResourceTable, as in LiveDiagnostics: `new Resource("path")` keeps its text) */
-        c->resourceNames = NULL;
-        c->directiveHook = svAnalysisDirective;
-        c->directiveState = &A;
-        svProjectNatives(&A);
-        if (extraImports)
-            for (i = 0; i < extraImports->count; i++) {
-                const char* name = (const char*)extraImports->items[i];
-                if (svIsOwn(&A, name)) continue;
-                if (svTryImportLibrary(&A, name)) continue;
-                FC_TRY(c) {
-                    FcList* keys = fcListNew(c);
-                    int k;
-                    fcWithDependencies(L, fcParseImportName(L, name), fcDictNew(c, FC_KEY_STR), keys);
-                    for (k = 0; k < keys->count; k++) fcSetAdd(&L->nativeImports, keys->items[k]);
-                } FC_CATCH(c) {
-                } FC_END_TRY;
-            }
+        svAnalyzerStart(&A, extraImports);
         if (!fcReadSource(c, preludePath, &src, &len)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot read the prelude '%s'", preludePath));
         fcListAdd(c, processed, fcPreprocess(c, src, len, cwd));
         if (hasOthers)
@@ -95937,50 +96040,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
         L->ownSource = false;
         fcDriverOwnSource(L, p);
         fcListAdd(c, processed, p);
-        /* ProjectLibraries.Process */
-        libraryFiles = fcListNew(c);
-        libraryPathList = fcListNew(c);
-        if (in->hasPlan && A.projectImports->count > 0) {
-            FcDict done;
-            FcList* order;
-            bool more = true;
-            FcDict filesOf;   /* import -> FcList of FcProcessed* */
-            fcDictInit(c, &done, FC_KEY_STR);
-            fcDictInit(c, &filesOf, FC_KEY_STR);
-            while (more) {
-                more = false;
-                order = svLibraryOrder(&A);
-                for (i = 0; i < order->count; i++) {
-                    const SvLib* lib = (const SvLib*)order->items[i];
-                    FcList* files;
-                    int f;
-                    if (!fcSetAdd(&done, svLowerAscii(c, lib->import))) continue;
-                    more = true;
-                    files = fcListNew(c);
-                    for (f = 0; f < lib->nfiles; f++) {
-                        FcProcessed* lp = svPreprocessText(c, lib->files[f].text, lib->files[f].len, svFolderOf(c, lib->files[f].path));
-                        lp->name = fcFmt(c, "%s/%s", lib->name, fcBaseName(lib->files[f].path));
-                        lp->module = lib->import;
-                        lp->qualify = lib->ns;
-                        fcListAdd(c, files, lp);
-                        fcListAdd(c, files, (void*)lib->files[f].path);
-                    }
-                    fcDictPut(&filesOf, svLowerAscii(c, lib->import), files);
-                }
-            }
-            order = svLibraryOrder(&A);
-            for (i = 0; i < order->count; i++) {
-                FcList* files = (FcList*)fcDictGet(&filesOf, svLowerAscii(c, ((const SvLib*)order->items[i])->import));
-                int f;
-                if (files) for (f = 0; f < files->count; f += 2) { fcListAdd(c, libraryFiles, files->items[f]); fcListAdd(c, libraryPathList, files->items[f + 1]); }
-            }
-        }
-        fcInsertPreludes(L, processed);
-        for (i = 0; i < libraryFiles->count; i++) {
-            FcProcessed* lp = (FcProcessed*)libraryFiles->items[i];
-            fcListInsert(c, processed, 1 + i, lp);
-            fcDictPut(libraryPaths, lp->name, libraryPathList->items[i]);
-        }
+        svAnalyzerLibraries(&A, processed, libraryPaths);
         documentSource = processed->count - 1;
         c->directiveHook = NULL;
         arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
@@ -96025,18 +96085,172 @@ FIRE_NATIVE(37, "__SbCall", 0)
         if (w->file && hasOthers) for (k = 0; k < in->nothers; k++) if (strcmp(in->others[k].path, w->file) == 0) other = true;
         if (!other) fcListAdd(c, diagnostics, w);
     }
-    for (i = 0; i < diagnostics->count; i++) {
-        FcDiagnostic* d = (FcDiagnostic*)diagnostics->items[i];
-        void* path;
-        if (d->file && fcDictTry(libraryPaths, d->file, &path)) {
-            FcDiagnostic* copy = (FcDiagnostic*)fcAlloc(c, sizeof *copy);
-            *copy = *d;
-            copy->file = (const char*)path;
-            diagnostics->items[i] = copy;
-        }
-    }
+    svLibraryPaths(c, diagnostics, libraryPaths);
     svSortDiags(diagnostics);
     return diagnostics;
+}
+
+static const char* svUnknownClassName(FcCtx* c, const char* m);
+
+/* One analysis of all the files of a project (`checkProject`): the prelude, the libraries, every file of the project as a source of its own (`in->others`,
+ * in the order of the project; no document: `in->text` is not read) - parsed, resolved, checked and compiled once, as the build does, instead of once per
+ * file with the others around it (which made the check of a project of n files n analyses of all of them). The diagnostics of each file are those it
+ * reported in; `owners[k]` is the file of the k-th diagnostic (an index into `in->others`, -1: not of a file of the project - a warning of a library, with
+ * its path). NULL when the files do not make one program the way the analysis of a document takes them: a file that does not preprocess, lex or parse,
+ * an error that is neither the resolver's nor the compiler's - the caller then analyses file by file as before -, or `stop` said so at one of the safe
+ * points between the steps (`cancel` of the check). */
+static FcList* svAnalyzeAll(FcCtx* c, const char* preludePath, const char* storeRoot, const SvAnalysisIn* in, FcList* extraImports, int** owners,
+    bool (*stop)(void*), void* stopArg) {
+    FcList* volatile diagnostics = fcListNew(c);
+    FcList* volatile processed = fcListNew(c);
+    FcList* volatile own = fcListNew(c);          /* the FcProcessed of each file (NULL: blank) */
+    FcDict* volatile libraryPaths = fcDictNew(c, FC_KEY_STR);
+    int* volatile fileOfSource = NULL;            /* source -> index into in->others, -1 */
+    volatile int firstOwn = -1;
+    volatile bool whole = true;
+    SvAnalyzer A;
+    FcLinker* L;
+    volatile int i;
+    int* out;
+    FcList* kept;
+    L = svAnalyzerNew(c, &A, in, preludePath, storeRoot);
+    FC_TRY(c) {
+        const uint16_t* src;
+        int len;
+        FcProcessed** arr;
+        FcResolveResult* resolved;
+        FcList* program;
+        const char* cwd = in->base ? in->base : fcFullPath(c, ".", ".");
+        svAnalyzerStart(&A, extraImports);
+        if (!fcReadSource(c, preludePath, &src, &len)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot read the prelude '%s'", preludePath));
+        fcListAdd(c, processed, fcPreprocess(c, src, len, cwd));
+        for (i = 0; i < in->nothers; i++) {
+            const SvFile* f = &in->others[i];
+            FcProcessed* o;
+            if (svIsBlank(f->text, f->len)) { fcListAdd(c, own, NULL); continue; }
+            L->ownSource = true;
+            o = svPreprocessText(c, f->text, f->len, svFolderOf(c, f->path));   /* (an error: not one program - the caller goes file by file) */
+            L->ownSource = false;
+            fcDriverOwnSource(L, o);
+            o->name = f->path;
+            fcListAdd(c, processed, o);
+            fcListAdd(c, own, o);
+        }
+        svAnalyzerLibraries(&A, processed, libraryPaths);
+        c->directiveHook = NULL;
+        fileOfSource = (int*)fcAlloc(c, sizeof(int) * (size_t)(processed->count + 1));
+        for (i = 0; i < processed->count; i++) {
+            int k;
+            fileOfSource[i] = -1;
+            for (k = 0; k < own->count; k++) if (own->items[k] == processed->items[i]) { fileOfSource[i] = k; if (firstOwn < 0) firstOwn = i; break; }
+        }
+        if (firstOwn < 0) firstOwn = processed->count;
+        arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
+        for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
+#define SV_SAFE_POINT() do { if (stop && stop(stopArg)) { fileOfSource = NULL; fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "cancelled"); } } while (0)
+        SV_SAFE_POINT();
+        program = fcParseMultiple(c, arr, processed->count);
+        SV_SAFE_POINT();
+        resolved = fcResolve(c, program, &L->natives, NULL);
+        SV_SAFE_POINT();
+        {
+            FcList* found = fcTypeCheck(c, program, resolved, in->strict, firstOwn, firstOwn, 64, 64, fcNativeReturnTypes(L));
+            for (i = 0; i < found->count; i++) fcListAdd(c, diagnostics, found->items[i]);
+        }
+        SV_SAFE_POINT();
+        /* E6004 (driverwarn.c): a program's, not a library's */
+        if (!in->ownImport) fcDriverCheck(c, L, processed, program, resolved, true);
+        fcCompile(c, program, resolved, &L->registry, false);
+#undef SV_SAFE_POINT
+    } FC_CATCH(c) {
+        FcError* e = &c->err;
+        L->ownSource = false;
+        if (fileOfSource && (e->kind == FC_ERR_RESOLVE || e->kind == FC_ERR_COMPILE)) {
+            FcArea area = e->kind == FC_ERR_RESOLVE ? FC_AREA_RESOLVER : FC_AREA_COMPILER;
+            if (e->list)
+                for (i = 0; i < e->list->count; i++) {
+                    const FcError* x = (const FcError*)e->list->items[i];
+                    fcListAdd(c, diagnostics, fcDiagAt(c, x->source, x->line, x->message, FC_SEV_ERROR, fcCodeOf(c, area, x->message), NULL, 0));
+                }
+            else fcListAdd(c, diagnostics, fcDiagAt(c, e->source, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, area, e->message), NULL, 0));
+        } else whole = false;
+    } FC_END_TRY;
+    c->directiveHook = NULL;
+    if (!whole) return NULL;
+    for (i = 0; i < c->diags->count; i++) fcListAdd(c, diagnostics, c->diags->items[i]);
+    svLibraryPaths(c, diagnostics, libraryPaths);
+    /* the file of each: the source it was reported in, else the file it names; a diagnostic in a file of the project names no file (as `diagnose` has it) */
+    out = (int*)fcAlloc(c, sizeof(int) * (size_t)(diagnostics->count + 1));
+    kept = fcListNew(c);
+    for (i = 0; i < diagnostics->count; i++) {
+        FcDiagnostic* d = (FcDiagnostic*)diagnostics->items[i];
+        int k, file = -1;
+        if (d->origin > 0 && d->origin - 1 < processed->count) file = fileOfSource[d->origin - 1];
+        /* (an error in a source of a library: `diagnose` does not report it either) */
+        if (file < 0 && d->origin > 0 && d->severity != FC_SEV_WARNING) continue;
+        if (file < 0 && d->file) for (k = 0; k < in->nothers && file < 0; k++) if (strcmp(in->others[k].path, d->file) == 0) file = k;
+        if (file >= 0 && d->file && strcmp(in->others[file].path, d->file) == 0) {
+            FcDiagnostic* copy = (FcDiagnostic*)fcAlloc(c, sizeof *copy);
+            *copy = *d;
+            copy->file = NULL;
+            d = copy;
+        }
+        out[kept->count] = file;
+        fcListAdd(c, kept, d);
+    }
+    *owners = out;
+    return kept;
+}
+
+/* AnalyzeInProject for all the files at once (svAnalyzeAll with the imports of every file; an "unknown class" that a file of the project declares is
+ * dropped, as svAnalyzeInProject does); NULL: file by file (or stopped) */
+static FcList* svAnalyzeProjectFiles(FcCtx* c, SvLang* own, const char* preludePath, const char* storeRoot, const SvAnalysisIn* in, int** owners,
+    bool (*stop)(void*), void* stopArg) {
+    FcList* imports = fcListNew(c);
+    FcList* diagnostics;
+    FcList* kept;
+    FcDict known;
+    int* keptOwners;
+    int i, k;
+    bool any = false;
+    for (i = 0; i < in->nothers; i++) {
+        FcList* names;
+        if (svIsBlank(in->others[i].text, in->others[i].len)) continue;
+        names = svFindImportNames(c, in->others[i].text, in->others[i].len);
+        for (k = 0; k < names->count; k++) {
+            bool dup = false;
+            int q;
+            for (q = 0; q < imports->count; q++) if (svEqIC((const char*)imports->items[q], (const char*)names->items[k])) dup = true;
+            if (!dup) fcListAdd(c, imports, names->items[k]);
+        }
+    }
+    diagnostics = svAnalyzeAll(c, preludePath, storeRoot, in, imports, owners, stop, stopArg);
+    if (!diagnostics || diagnostics->count == 0 || in->nothers < 2) return diagnostics;
+    for (i = 0; i < diagnostics->count; i++) if (svUnknownClassName(c, ((FcDiagnostic*)diagnostics->items[i])->message)) any = true;
+    if (!any) return diagnostics;
+    fcDictInit(c, &known, FC_KEY_STR);
+    for (i = 0; i < in->nothers; i++) {
+        SvIndex* x;
+        if (svIsBlank(in->others[i].text, in->others[i].len)) continue;
+        x = svIndexNew(own, in->others[i].text, in->others[i].len);
+        svFindUsings(x);
+        svHarvest(x);
+        FC_DICT_EACH(&x->classes, e) { SvClass* kl = (SvClass*)e->value; fcSetAdd(&known, fcStr(c, kl->name)); fcSetAdd(&known, fcStr(c, kl->simpleName)); }
+        FC_DICT_EACH(&x->enumMembers, e) { fcSetAdd(&known, fcStr(c, (const char*)e->key)); fcSetAdd(&known, fcStr(c, svAfterLastDot((const char*)e->key))); }
+        svIndexFree(own, x);
+    }
+    if (fcDictCount(&known) == 0) return diagnostics;
+    kept = fcListNew(c);
+    keptOwners = (int*)fcAlloc(c, sizeof(int) * (size_t)(diagnostics->count + 1));
+    for (i = 0; i < diagnostics->count; i++) {
+        FcDiagnostic* d = (FcDiagnostic*)diagnostics->items[i];
+        const char* name = svUnknownClassName(c, d->message);
+        if (name && fcDictHas(&known, name)) continue;
+        keptOwners[kept->count] = (*owners)[i];
+        fcListAdd(c, kept, d);
+    }
+    *owners = keptOwners;
+    return kept;
 }
 
 /* "Unknown class 'X'" & co.: the name, NULL for another message */
@@ -96561,6 +96775,10 @@ static char* svRunJob(SvServer* S, SvLang* lang, SvJob* j) {
     return r;
 }
 
+#ifndef svGiveBack
+#define svGiveBack() ((void)0)
+#endif
+
 SV_THREAD_FN(svAnalysisThread) {
     SvServer* S = (SvServer*)arg;
     svLock(&S->mu);
@@ -96616,6 +96834,7 @@ SV_THREAD_FN(svAnalysisThread) {
             }
             free(items);
             svFreeJob(j);
+            if (!fromMemory) { svUnlock(&S->mu); svGiveBack(); svLock(&S->mu); }
         }
     }
     svUnlock(&S->mu);
@@ -97271,6 +97490,83 @@ static bool svCheckCancelled(SvServer* S, SvCheck* k) {
     return r;
 }
 
+/* The files of the check that are no markup in one analysis (svAnalyzeProjectFiles): their diagnostics by the index of `paths` (in `byPath`, allocated in
+ * `c`; a warning of a library goes with the first of them, once). false: they are checked file by file (a file is not part of the project's sources, or
+ * the files do not make one program - a file that does not parse), or the check was cancelled at a safe point between the steps of the analysis (the
+ * loop of the caller then ends it with `cancelled` at once). */
+typedef struct SvCheckStop { SvServer* S; SvCheck* chk; } SvCheckStop;
+static bool svCheckStop(void* arg) { SvCheckStop* x = (SvCheckStop*)arg; return svCheckCancelled(x->S, x->chk); }
+static bool svCheckAll(SvServer* S, SvCheck* chk, SvProject* p, FcList* paths, FcCtx* c, FcList*** byPath) {
+    static const uint16_t none[1] = { 0 };
+    SvCheckStop stop;
+    SvDoc d;
+    SvJob* j;
+    SvAnalysisIn in;
+    SvFile* files;
+    FcList* diags;
+    FcList** lists;
+    FcCtx* saved;
+    int* owners = NULL;
+    int i, k, first = -1;
+    for (i = 0; i < paths->count; i++) {
+        const char* path = (const char*)paths->items[i];
+        bool known = false;
+        if (pjIsMarkupFile(path)) continue;
+        for (k = 0; k < p->nfiles && !known; k++) known = svSamePath(p->files[k].path, path);
+        if (!known) return false;
+        if (first < 0) first = i;
+    }
+    if (first < 0) return false;
+    memset(&d, 0, sizeof d);
+    d.path = (char*)"";   /* (no file of the project: every file is one of the job's `others`) */
+    d.text = svTextNew(none, 0);
+    d.base = svDup(fcDirectoryName(c, p->projectFile ? p->projectFile : (const char*)paths->items[first]));
+    svLock(&S->mu);
+    j = svTakeJobIn(S, &d, p, &chk->snap);
+    svUnlock(&S->mu);
+    files = (SvFile*)fcAlloc(j->c, sizeof(SvFile) * (size_t)(j->nothers + 1));
+    for (i = 0; i < j->nothers; i++) { files[i].path = fcStr(j->c, j->otherPaths[i]); files[i].text = j->others[i]->p; files[i].len = j->others[i]->len; }
+    memset(&in, 0, sizeof in);
+    in.text = j->text->p;
+    in.len = 0;
+    in.base = j->base;
+    in.others = files;
+    in.nothers = j->nothers;
+    in.libs = j->libs;
+    in.nlibs = j->nlibs;
+    in.hasPlan = j->libs != NULL;
+    in.strict = j->strict;
+    in.ownImport = j->ownImport;
+    in.projectFile = j->projectFile;
+    saved = S->clang.tmp;
+    S->clang.tmp = svNewCtx();
+    stop.S = S; stop.chk = chk;
+    diags = svAnalyzeProjectFiles(j->c, &S->clang, S->preludePath, S->storeRoot, &in, &owners, svCheckStop, &stop);
+    svFreeCtx(S->clang.tmp);
+    S->clang.tmp = saved;
+    lists = NULL;
+    if (diags) {
+        lists = (FcList**)fcAlloc(c, sizeof(FcList*) * (size_t)(paths->count + 1));
+        for (i = 0; i < paths->count; i++) lists[i] = fcListNew(c);
+        for (i = 0; i < diags->count; i++) {
+            const FcDiagnostic* x = (const FcDiagnostic*)diags->items[i];
+            int at = first;
+            if (owners[i] >= 0)
+                for (k = 0; k < paths->count; k++) if (svSamePath((const char*)paths->items[k], j->otherPaths[owners[i]])) { at = k; break; }
+            if (owners[i] >= 0 && at == first && !svSamePath((const char*)paths->items[first], j->otherPaths[owners[i]])) continue;   /* (a source the check does not list: a generated one) */
+            fcListAdd(c, lists[at], svCopyDiag(c, x));
+        }
+        for (i = 0; i < paths->count; i++) svSortDiags(lists[i]);
+    }
+    svLock(&S->mu);
+    svFreeJob(j);
+    svTextUnref(d.text);
+    svUnlock(&S->mu);
+    free(d.base);
+    *byPath = lists;
+    return lists != NULL;
+}
+
 /* the check itself (on the check thread); false: cancelled (nothing written) */
 static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
     FcCtx pc;
@@ -97286,6 +97582,7 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
     int i, k;
     FcList* volatile failed = NULL;  /* (the sources their generator failed on) */
     bool done = true;
+    FcList** whole = NULL;   /* the diagnostics of each file of `paths` from one analysis of all of them (svCheckAll); NULL: file by file */
     fcCtxInit(c);
     paths = fcListNew(c);
     errors = fcListNew(c);
@@ -97394,6 +97691,8 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
     svJsonEsc(b, projectName);
     fcBufStr(b, ",\"errors\":[");
     for (i = 0; i < errors->count; i++) { if (i) fcBufChar(b, ','); svJsonEsc(b, (const char*)errors->items[i]); }
+    /* (one analysis of all the files that are no markup; else each file with the others around it, as `diagnose` does) */
+    if (!svCheckCancelled(S, chk) && !svCheckAll(S, chk, p, paths, c, &whole)) whole = NULL;
     fcBufStr(b, "],\"files\":[");
     for (i = 0; i < paths->count; i++) {
         const char* path = (const char*)paths->items[i];
@@ -97415,6 +97714,8 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
             free(bytes);
             svGenItems(b, path, &r);
             fcCtxFree(&t);
+        } else if (whole) {
+            svDiagItems(b, whole[i]);
         } else {
             SvDoc d;
             SvJob* j;
@@ -97489,6 +97790,7 @@ SV_THREAD_FN(svCheckThread) {
         svFreeCtx(S->clang.tmp);
         S->clang.tmp = NULL;
         fcCtxFree(&mc);
+        svGiveBack();
         svLock(&S->mu);
         S->cRunning = NULL;
         svCheckFree(chk);
