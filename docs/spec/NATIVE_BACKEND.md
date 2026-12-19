@@ -894,6 +894,17 @@ listint/listfn -8 %, string -4 %; gcc `-O2` auf die Instruktion gleich. Offen bl
 16-Byte-`Value` (Zuweisung, Argument, Rückgabe) mit einem Aufruf von `memmove` - 12-25 % der Instruktionen; dagegen hülfe nur ein anderer Code
 für Wertkopien im Generator.
 
+**Nachtrag 18.12.2026: `foreach` über eine `List<T>`, die die Funktion selbst anlegt.** Das Element von `foreach` kommt aus `GetCurrent`,
+einer generischen Methode; der Generator kannte es nur als `any`. Legt die Funktion die Liste selbst an (`new List<int>()` mit `int`, `float` oder
+`bool`, die Klasse `List` des Prelude und nicht eine abgeleitete), merkt sich der Typ des Slots die Typargumente (`ExactObjType`, Bits 24-30 des
+Typs; `JoinTypes` vergisst sie, wenn zwei Wege verschiedene haben). `GetEnumerator` auf so einer Liste gibt einen ebenso genauen `ListIter`,
+und `GetCurrent` darauf ist eine Zahl, die `undefined` sein darf (`RemoveAt` lässt `undefined` zurück, `Add(undefined)` auch): `int` mit
+`CutBit`, `float`/`bool` nullable. Die Summe `total + v` zweier solcher Ints ist wieder ein Int des Programms (`cppgenerator6.c`), `total` bleibt
+eine C-Zahl. Kein Prüfen und kein Umwandeln - das Verhalten ist das der VM (Fälle 5548/5549: gemischte, abgeleitete, wachsende, schrumpfende,
+zerstörte Listen, `undefined`-Elemente, Ausnahmen; 5550: das C). Listen aus Parametern, Feldern und Rückgaben bleiben `any`: dort kann eine
+rohe `List` stehen, in der ein String liegt (die VM gibt dann `"1b"`). Ob der Laufvariablen dort der Typ `T` zusteht (prüfen wie `T x = e` in
+VM und nativ, oder nur nativ wie `l[i]` nach SPEC 5.8.1), ist eine offene Frage der Spezifikation.
+
 ## Stand
 
 Übersetzt wird eine Teilmenge der ISA:

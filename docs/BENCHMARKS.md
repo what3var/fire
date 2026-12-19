@@ -272,6 +272,90 @@ gcc and with tcc (700 cases each), before (`1028b15d`) and after. `tools/tests/b
 (5547) right everywhere; the three database cases need a server and are skipped in both. Two runs in between showed load effects, not changes: 5494 (VM, "did not end in 20 s")
 failed with the old *and* the new forge under a load of 4-5 and passed alone; 4740 [cgen] had to be updated (above).
 
+### Teil 4 (18 Dec 2026): `foreach` over a `List<T>` the function made, macros for TinyCC and gcc -O0, case 4740
+
+Commits "Native generator: int + int-or-undefined is an int of the program" to "tools/tests/baseline.py: a wrong case of the VM keeps its name without the colon".
+Proposals 1 and 4 of Teil 3, then the open question about case 4740. **Measured on a quiet machine** (load average 0.0-1.0, the benchmark the only job; 4 vCPUs): CPU time
+(user+sys incl. start-up), minimum of 5 runs, `run.sh -l "c fire-native fire-native-O0 fire-native-tcc"` with the sizes of `sizes.conf`, *before* = the dist of `f1d30bb6`
+(the end of Teil 3), *after* = the end of this round, one after the other in the same session. Instructions: callgrind at the small sizes of Teil 3, each column with its own C
+compiler. The numbers of the *after* state are in [tests/baseline/benchmarks.txt](../tests/baseline/benchmarks.txt).
+
+**What was built.**
+
+1. *`foreach` over a `List<int>`/`<float>`/`<bool>` the function made* (proposal 1, the part without a question of the spec): when the function creates the list itself
+   (`new List<int>()`, the `List` of the prelude, not a derived class), the type of the slot keeps its type arguments; `GetEnumerator` gives an equally exact enumerator
+   and `GetCurrent` a number that may be `undefined` (`RemoveAt` leaves `undefined` behind) - an `int` that stays a C number in `total + v`. Nothing is checked or converted:
+   the behaviour is the VM's (cases 5548, 5549 with the VM output; 5550 checks the C). listint -18.5 %, listfn -10 % instructions with gcc -O2.
+2. *Macro forms of the hottest helpers for TinyCC and gcc `-O0`* (proposal 4): under `FIRE_UNOPT_MACROS` (TinyCC, gcc/clang with `__NO_INLINE__`) the reference-count
+   tests `retainQ`/`releaseQ` and their pointer forms, `adoptP`, `hoistFromP`, `claimToListP`, `truthyP`, `lnot` (the bool case), `lamOf`/`lamOn`, `objTArgs`, `poolMark`
+   and `arrPackedAt` (the `int64` case) are macros; each test has one source that the function uses too. Two functions keep their old bodies (`truthyP`, `lnot`): with the
+   test in front, gcc -O2 inlined differently (list +5 %, listint +1 %). gcc -O2 is the same to the instruction on every benchmark.
+3. *`--optimize size` with TinyCC* (found on the way): the name of the profile, "size", went to tcc as an input file and the build failed; tcc now gets its usual flag
+   (case 5551).
+
+**Instructions (callgrind, millions), before -> after.**
+
+| Benchmark | gcc -O2 | gcc -O0 | TinyCC |
+|---|---|---|---|
+| array | 81.9, unchanged | 432.6 -> 378.6 (-12.5 %) | 587.4 -> 529.4 (-9.9 %) |
+| list | 534.5 -> 517.7 (-3.1 %) | 2305.4 -> 1875.5 (-18.6 %) | 3538.6 -> 2983.7 (-15.7 %) |
+| alloc | 125.7 -> 123.6 (-1.7 %) | 397.2 -> 390.6 (-1.7 %) | 551.5 -> 533.8 (-3.2 %) |
+| lambda | 211.5, unchanged | 718.5 -> 589.5 (-18.0 %) | 1058.6 -> 841.6 (-20.5 %) |
+| string | 158.6, unchanged | 564.8 -> 544.9 (-3.5 %) | 702.2 -> 663.0 (-5.6 %) |
+| *listint* | 371.3 -> 302.5 (-18.5 %) | 1510.7 -> 970.7 (-35.7 %) | 2202.8 -> 1506.8 (-31.6 %) |
+| *listfn* | 356.9 -> 320.9 (-10.1 %) | 1507.5 -> 967.5 (-35.8 %) | 2199.6 -> 1503.6 (-31.6 %) |
+| *arrayfn* | 75.9, unchanged | 424.6 -> 370.6 (-12.7 %) | 579.4 -> 521.4 (-10.0 %) |
+| *lambdafn* | 130.5, unchanged | 487.5 -> 390.5 (-19.9 %) | 744.6 -> 605.6 (-18.7 %) |
+
+fib, loop, float and method are unchanged in all three columns (scalar code: nothing of the runtime on the way).
+
+**Times (CPU ms, minimum of 5), before -> after; C with gcc -O2 85-88 / 72-88 / 101-103 for array / list / lambda (the noise of a 0.1 s program).**
+
+| Benchmark | fire-native gcc -O2 | fire-native gcc -O0 | fire-native tcc |
+|---|---:|---:|---:|
+| fib | 377 -> 378 | 964 -> 950 | 939 -> 923 |
+| loop | 133 -> 133 | 536 -> 541 | 540 -> 513 |
+| float | 173 -> 176 | 388 -> 391 | 399 -> 391 |
+| array | 290 -> 296 | 1812 -> **1600** | 7096 -> **6191** |
+| list | 4771 -> **4470** | 14049 -> **11410** | 29983 -> **26284** |
+| alloc | 560 -> 538 | 2124 -> 1972 | 3750 -> 3798 |
+| method | 158 -> 156 | 1226 -> 1220 | 2591 -> 2585 |
+| lambda | 1071 -> 1038 | 3251 -> **2810** | 7238 -> **5880** |
+| string | 668 -> 663 | 2747 -> 2562 | 5583 -> 5313 |
+| *listint* | 1993 -> **1881** | 7799 -> **5189** | 18422 -> **13795** |
+| *listfn* | 2012 -> **1876** | 7710 -> **5115** | 18338 -> **13635** |
+| *arrayfn* | 361 -> 352 | 1778 -> **1532** | 7029 -> **6069** |
+| *lambdafn* | 963 -> 963 | 2626 -> **2308** | 4704 -> **3952** |
+
+Every program printed the checksum of C. The extra rows (italics) are now measured with all three compilers (`run.sh -b "listint listfn arrayfn lambdafn"
+-l "fire-native fire-native-O0 fire-native-tcc"`).
+
+**Case 4740 (Teil 3: "`forge build` does not cache the store").** Not a difference between the two commands: at every commit since the store was built (`aedfdcd9`),
+`forge native` and `forge build` of the case write the same C, with the store through `P0_d` (checked with forge-c of `26d2b7a9`, `aedfdcd9`, `6cc54287` and the end
+state, with 1 and 4 build jobs, with gcc and tcc, split and not split, `-m PERFORMANCE`, `-f 32`, `-i 32`). The C that Teil 3 compared came from two forges: its
+`forge build` output was that of the forge before the round (it lacks even the inline `aget_g` of step 2). Two settings do leave out the store, by design: `-m DEBUG`
+(no C-number variant of a function) and `--stripping 0` (everything stays reachable by reflection, so `A.Fill` may be called with anything and has no `_c` variant).
+
+**Not built, with the reason.**
+
+* *The element type of `foreach` for lists from parameters, fields and return values* - a question of the spec (below).
+* *TinyCC's struct copies*: tcc 0.9.27 copies every 16-byte `Value` (assignment, argument, return) with a call of `memmove` - 12-25 % of its instructions, and more of its
+  time (array: tcc 1.4x the instructions of `-O0`, but 3.9x its time). Only a different C for copies of values in the generator would help; not tried.
+* *`arrPackedAt` for the other element types, `targOf_*`, `aset_g`/`aget_g` as macros*: the benchmarks use `int64` arrays only; the rest of the tcc profile is `memmove`
+  and the generated functions themselves - not done.
+
+**Open question of the spec: the loop variable of `foreach` over a `List<T>` that the function did not make.** A raw `List` fits a parameter `List<int>`; then the
+loop variable can hold a string, and the VM gives `total + v` = `"1b"`. Options: (a) check like a typed declaration `T v = element` in VM *and* native - the
+error "Variable 'v' is an int, not String." in both, and every `List<T>` from anywhere gives C numbers (expected like listfn here: about -10 % instructions with gcc -O2, a third with tcc and -O0); (b) a hinted check
+natively only, like `l[i]` today (SPEC 5.8.1) - the same gain, but VM and native differ for raw lists; (c) as built: only lists the function made. The same question for
+derived lists (an overridden `GetCurrent`) and other `IEnumerable<T>`.
+
+**Tests.** [tests/baseline](../tests/baseline/README.md) holds the runs of the end state: VM 1472 right, 3 skip, 1 wrong; vm-life 18 right; native gcc and native tcc
+702 right, 3 skip each. `baseline.py compare` against Teil 3: nothing newly wrong in the native runs; new cases 5548-5551 right everywhere. In the VM, 5541
+("no growth with the dialogs", grew by 4076 KB in 300 dialogs) is wrong - the dist of `f1d30bb6` gives the same 4076 KB on this machine, so it is the machine (the run of
+Teil 3 had it right), not this round; natively it is right with gcc and tcc. Package tests: ui 243/243, ui.docking 36/36, spark `FrameTests`, `TargetSetupTests`,
+`AssistantTests` 45/45 (there is no package `collections`). `baseline.py` now keeps the name of a wrong VM case without the colon (it showed such a case as gone and new).
+
 ### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)
 
 1. **Untyped top-level `var`s are dynamic values.** The benchmark sources (as in `tests/bench`) declare `var a = new int[n]`, `var total = 0` at the top level, so they are

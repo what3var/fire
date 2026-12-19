@@ -1,7 +1,7 @@
-# run: conformance, native: the group native as release programs, TinyCC - results of the end of the native performance round of Dec 18 (Teil 3)
+# run: conformance, native, tcc: the group native as native programs (release, TinyCC) - results of the end of the native performance round of Dec 18 (Teil 4)
 # command: forge conformance native --engine native --toolchain tcc --list -j 4
-# env: Linux x86_64 (4 vCPU VM), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
-# counts: 697 right, 3 skip
+# env: Linux x86_64 (4 vCPU VM), tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
+# counts: 702 right, 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -702,3 +702,8 @@ native/5544-try-take-of-a-value-in-a-setter-a-method-and-a-constructor-takes-wha
 native/5545-a-new-object-assigned-to-a-property-that-a-probe-watches-is-handed-to-the-setter-with-its-ownership [native] right
 native/5546-a-property-of-a-control-in-a-running-window-takes-what-the-call-owns-a-new-object-or-take-and-leaves-a-variable [native] right
 native/5547-lists-of-blocks-made-where-the-block-starts [native] right
+native/5548-foreach-over-a-typed-list-the-function-made [native] right
+native/5549-foreach-over-a-typed-list-the-function-made-debug [native] right
+native/5550-foreach-over-a-list-of-ints-the-function-made-adds-c-numbers [cgen] right
+native/5550-foreach-over-a-list-of-ints-the-function-made-adds-c-numbers [native] right
+native/5551-a-build-for-size-with-every-toolchain [native] right
