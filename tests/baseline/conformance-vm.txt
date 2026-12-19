@@ -1,7 +1,7 @@
-# run: conformance, VM: every group of tests/cases except vm-life - foreach over a List<T> checked like T v = element, Dec 19 (Teil 5)
+# run: conformance, VM: every group of tests/cases except vm-life - the raw form is List<any>, Dec 19
 # command: forge conformance --engine vm --list -j 4
 # env: Linux x86_64 (4 vCPU VM), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
-# counts: 1480 right, 1 wrong, 3 skip
+# counts: 1485 right, 1 wrong, 3 skip
 diag/0010-warn-7-the-top-level right
 diag/0020-class-cache right
 diag/0030-class-cache right
@@ -707,7 +707,7 @@ native/5495-memory-does-not-grow-with-the-frames-containers-that-are-cleared-and
 native/5496-items-nodes-rows-and-pages-are-destroyed-only-when-their-control-owns-them right
 native/5497-memory-does-not-grow-with-the-rounds-lists-trees-and-menus-whose-items-are-owned-by-the-control-and-cleared right
 native/5498-switching-the-language-of-the-editor-does-not-leave-a-lexer-behind-and-leaves-the-one-of-the-program right
-native/5499-the-file-dialog-painted-again-and-again-with-marks-and-folders-keeps-its-memory wrong - RELEASE
+native/5499-the-file-dialog-painted-again-and-again-with-marks-and-folders-keeps-its-memory right
 native/5500-without-an-optimiser-gcc-o0-the-same-results right
 native/5501-a-combo-box-that-goes-takes-its-drop-down-list-along-the-root-does-not-keep-it right
 native/5510-a-loop-over-the-globals-of-the-main-program-stays-in-c-numbers right
@@ -731,7 +731,7 @@ native/5535-every-exception-of-a-thread-that-no-handler-takes-is-reported-also-t
 native/5536-a-handler-that-throws-while-more-exceptions-wait-the-others-are-reported-and-the-program-ends right
 native/5537-memory-threads-that-ended-leave-nothing-behind right
 native/5540-a-setter-that-takes-its-value-the-lexer-of-a-code-editor-belongs-to-it-when-given-with-take right
-native/5541-the-list-of-files-of-a-dialog-belongs-to-the-dialog-the-one-a-method-gives-back-and-a-copy-belong-to-the-caller right
+native/5541-the-list-of-files-of-a-dialog-belongs-to-the-dialog-the-one-a-method-gives-back-and-a-copy-belong-to-the-caller wrong - RELEASE
 native/5542-add-and-clear-work-on-the-list-that-is-shown-the-list-owns-what-it-is-given-with-new-or-take right
 native/5543-menus-and-dialogs-that-are-opened-and-closed-leave-only-their-id-slots-not-their-pixels right
 native/5544-try-take-of-a-value-in-a-setter-a-method-and-a-constructor-takes-what-the-call-owns-and-leaves-a-variable-of-the-caller right
@@ -751,6 +751,8 @@ native/5556-foreach-over-a-list-of-ints-from-a-parameter-field-or-return-value-a
 native/5556-foreach-over-a-list-of-ints-from-a-parameter-field-or-return-value-adds-c-numbers [cgen] right
 native/5557-new-of-t-in-inherited-code-takes-the-type-argument-the-derived-class-gives-its-base right
 native/5558-foreach-over-a-list-of-a-class-gives-its-destroyed-elements-without-an-exception right
+native/5559-the-raw-form-is-a-list-of-any-it-does-not-go-where-a-type-argument-is-fixed right
+native/5560-the-raw-form-is-a-list-of-any-debug right
 sandbox/0010-the-design-policy-denies-sleep-with-a-sandbox-exception right
 sandbox/0020-the-design-policy-denies-writing-files-and-allows-reading right
 sandbox/0030-the-design-policy-denies-processes-and-the-network right
@@ -1302,6 +1304,9 @@ types/3091-comparison-without-an-operator-in-the-program-is-a-bool-strict right
 types/3092-comparison-stays-any-where-an-operator-may-run-lax right
 types/3093-comparison-stays-any-where-an-operator-may-run-strict right
 types/3094-comparison-sees-the-operators-of-an-imported-package-lax right
+types/3095-the-raw-form-does-not-go-where-a-type-argument-is-fixed right
+types/3096-the-raw-form-does-not-go-where-a-type-argument-is-fixed-strict right
+types/3097-a-variable-declared-list-into-a-list-of-int-is-checked-at-run-time right
 vm-arr-error/0010-feld-mit-int-typ right
 vm-arr-error/0020-parameter-mit-int-typ right
 vm-arr-error/0030-lokale-variable-mit-int-typ right
