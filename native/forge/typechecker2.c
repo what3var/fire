@@ -227,7 +227,9 @@ static void GuardForeachVariable(FcTC* t, FcForeachStmt* fe, const FcST* iterabl
     if (element->kind == STK_Array || element->kind == STK_Lambda || element->kind == STK_Undefined || element->kind == STK_Object) return;
     if (element->kind == STK_Dynamic && element->typeParam == NULL) return;
     if ((type = ContextParamType(t, element)) == NULL || type->arrayRank != 0 || type->lambdaSignature != NULL) return;
-    type->nonNull = false;   /* (`undefined` passes, as into `int v`: RemoveAt and Add(undefined) leave it in a list) */
+    /* (`undefined` passes exactly when T can hold it, as into `T v`: a type argument is never `defined` - `int` takes undefined, and RemoveAt and
+     * Add(undefined) leave it in a list; a `defined int GetCurrent()` of an enumerator of its own gives a T that does not, which is checked) */
+    type->nonNull = element->nul == NUL_Defined && element->kind != STK_Dynamic && element->kind != STK_String;
     fcPutGuard(t, (FcExpr*)fe, type, TF(t, "Variable '%s'", fe->varName));
     DeclareLocalType(t, fe->varName, type, -1);
 }
