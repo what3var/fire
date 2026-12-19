@@ -1,0 +1,178 @@
+// Find in Files without a window (49_search.fire): the query on lines (case, whole word, regular expressions, the filter of names), Replace on a text,
+// and the search over folders a step at a time - open texts before the disk, skipped folders, binary files, cancel, the limit of hits.
+#import "testing"
+#import "filesystem"
+
+class SearchTests {
+    // "line:column:length" of every hit
+    public static string Places(Spark.Services.SearchQuery q, string text) {
+        var hits = new List<Spark.Services.SearchHit>(Owns.Values)
+        q.FindIn("x", text, hits)
+        var out = new List<string>()
+        foreach (h in hits) { out.Add("" + h.Line + ":" + h.Column + ":" + h.Length) }
+        return " ".Join(out)
+    }
+
+    public static string Folder(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-search-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        return dir
+    }
+
+    public static undefined Write(string dir, string rel, string text) {
+        var path = IO.Path.Combine(dir, rel)
+        var parent = IO.Path.GetDirectoryName(path)
+        if (!IO.Directory.Exists(parent)) { IO.Directory.CreateDirectory(parent) }
+        IO.File.WriteAllText(path, text)
+    }
+
+    // the hits as "file:line:column", file names only
+    public static string Found(Spark.Services.FileSearch s) {
+        var out = new List<string>()
+        foreach (h in s.Hits) { out.Add(IO.Path.GetFileName(h.Path) + ":" + h.Line + ":" + h.Column) }
+        return " ".Join(out)
+    }
+
+    public static undefined RunOut(Spark.Services.FileSearch s) {
+        var guard = 0
+        while (s.IsRunning && guard < 100000) {
+            s.Pump()
+            guard = guard + 1
+        }
+    }
+
+    [Test "A plain query finds every place of a line, case-insensitive unless asked, lines and columns from 1, CR LF lines too"]
+    undefined Plain() {
+        var text = "var greeter = new Greeter()\r\nGREETER.x\nnothing\n"
+        Testing.Assert.AreEqual("1:5:7 1:19:7 2:1:7", SearchTests.Places(new Spark.Services.SearchQuery("greeter"), text))
+        Testing.Assert.AreEqual("1:19:7", SearchTests.Places(new Spark.Services.SearchQuery("Greeter", true), text))
+        Testing.Assert.AreEqual("", SearchTests.Places(new Spark.Services.SearchQuery("missing"), text))
+        // overlapping places are found once, left to right
+        Testing.Assert.AreEqual("1:1:2 1:3:2", SearchTests.Places(new Spark.Services.SearchQuery("aa"), "aaaa"))
+        Testing.Assert.IsFalse(new Spark.Services.SearchQuery("").Valid)
+    }
+
+    [Test "Whole word: no letter, digit or underscore next to the match"]
+    undefined WholeWord() {
+        var q = new Spark.Services.SearchQuery("name", false, true)
+        Testing.Assert.AreEqual("1:6:4 2:8:4", SearchTests.Places(q, "this.name = names\nname_x name\n"))
+    }
+
+    [Test "A regular expression: matches of a line, case option, whole word, an invalid pattern says why"]
+    undefined Regex() {
+        var q = new Spark.Services.SearchQuery("\\d+", false, false, true)
+        Testing.Assert.AreEqual("1:3:2 2:1:3", SearchTests.Places(q, "a 12 b\n345\n"))
+        Testing.Assert.AreEqual("1:1:3", SearchTests.Places(new Spark.Services.SearchQuery("ab.", false, false, true), "ABC"))
+        Testing.Assert.AreEqual("", SearchTests.Places(new Spark.Services.SearchQuery("ab.", true, false, true), "ABC"))
+        Testing.Assert.AreEqual("1:5:2", SearchTests.Places(new Spark.Services.SearchQuery("[a-z]+", false, true, true), "1ab cd"))
+        // (an empty match is no hit)
+        Testing.Assert.AreEqual("", SearchTests.Places(new Spark.Services.SearchQuery("x*", false, false, true), "abc"))
+        var bad = new Spark.Services.SearchQuery("(a", false, false, true)
+        Testing.Assert.IsFalse(bad.Valid)
+        Testing.Assert.IsTrue(bad.Error != "")
+    }
+
+    [Test "The filter of names: patterns with * and ?, separated by ; or ,"]
+    undefined Filter() {
+        var q = new Spark.Services.SearchQuery("x", false, false, false, "*.fire; *.FXML,data?.txt")
+        Testing.Assert.IsTrue(q.Takes("main.fire"))
+        Testing.Assert.IsTrue(q.Takes("Window.fxml"))
+        Testing.Assert.IsTrue(q.Takes("data1.txt"))
+        Testing.Assert.IsFalse(q.Takes("data12.txt"))
+        Testing.Assert.IsFalse(q.Takes("main.fire.bak"))
+        Testing.Assert.IsTrue(new Spark.Services.SearchQuery("x").Takes("anything.bin"))
+        Testing.Assert.IsTrue(new Spark.Services.SearchQuery("x", false, false, false, "*.*").Takes("README"))
+    }
+
+    [Test "Replace: every match of every line, the line breaks as they were, regular expression groups expanded"]
+    undefined Replace() {
+        var q = new Spark.Services.SearchQuery("old", false, true)
+        Testing.Assert.AreEqual("new folder new\r\nnew\nolder\n", q.ReplaceIn("old folder old\r\nOLD\nolder\n", "new"))
+        Testing.Assert.AreEqual(3, q.Replaced)
+        var r = new Spark.Services.SearchQuery("(\\w+)=(\\w+)", false, false, true)
+        Testing.Assert.AreEqual("b=a\nd=c", r.ReplaceIn("a=b\nc=d", "$2=$1"))
+        Testing.Assert.AreEqual(2, r.Replaced)
+        Testing.Assert.AreEqual("y=x", r.ReplacementFor("x=y", "$2=$1"))
+        Testing.Assert.AreEqual("same", new Spark.Services.SearchQuery("zzz").ReplaceIn("same", "q"))
+    }
+
+    [Test "A long line is cut around the match for the list"]
+    undefined LongLine() {
+        var long = ""
+        for (var i = 0; i < 100; i = i + 1) { long = long + "abcdefghij" }
+        long = long + "NEEDLE" + long
+        var hits = new List<Spark.Services.SearchHit>(Owns.Values)
+        new Spark.Services.SearchQuery("needle").FindIn("x", long, hits)
+        Testing.Assert.AreEqual(1, hits.Count)
+        Testing.Assert.AreEqual(1001, hits[0].Column)
+        Testing.Assert.IsTrue(hits[0].Text.Length <= 300, "" + hits[0].Text.Length)
+        Testing.Assert.AreEqual("NEEDLE", hits[0].Matched)
+    }
+
+    [Test "The search walks the folders a step at a time: files by name, skipped folders, binary files, the filter, open texts before the disk"]
+    undefined Folders() {
+        var dir = SearchTests.Folder("walk")
+        SearchTests.Write(dir, "b.fire", "Greeter\n")
+        SearchTests.Write(dir, "a.fire", "x\nnew Greeter()\n")
+        SearchTests.Write(dir, "notes.md", "Greeter\n")
+        SearchTests.Write(dir, IO.Path.Combine("sub", "c.fire"), "class Greeter { }\n")
+        SearchTests.Write(dir, IO.Path.Combine("bin", "d.fire"), "Greeter\n")
+        SearchTests.Write(dir, IO.Path.Combine(".git", "e.fire"), "Greeter\n")
+        SearchTests.Write(dir, IO.Path.Combine(IO.Path.Combine("native", "out"), "f.fire"), "Greeter\n")
+        SearchTests.Write(dir, "g.fire", "Greeter\0binary\n")
+        var s = new Spark.Services.FileSearch()
+        var folders = new List<string>([dir])
+        var texts = new Dictionary<string, string>()
+        // (b.fire is open with a change that is not saved)
+        texts[IO.Path.Combine(dir, "b.fire")] = "nothing here\n\n Greeter"
+        Testing.Assert.AreEqual("", s.Start("greeter", false, false, false, "*.fire", folders, new List<string>(), texts))
+        Testing.Assert.IsTrue(s.IsRunning)
+        s.Budget = 0
+        // (one Pump with no time does one step: the folder is listed, nothing is searched yet)
+        s.Pump()
+        Testing.Assert.AreEqual(0, s.Hits.Count)
+        SearchTests.RunOut(s)
+        Testing.Assert.IsFalse(s.IsRunning)
+        Testing.Assert.IsFalse(s.Cancelled)
+        Testing.Assert.AreEqual("a.fire:2:5 b.fire:3:2 c.fire:1:7", SearchTests.Found(s))
+        Testing.Assert.AreEqual(3, s.FilesMatched)
+        Testing.Assert.AreEqual(3, s.FilesSearched)
+        // files given are searched first, whatever the filter, and once
+        var s2 = new Spark.Services.FileSearch()
+        s2.Start("greeter", false, false, false, "*.fire", folders, new List<string>([IO.Path.Combine(dir, "notes.md"), IO.Path.Combine(dir, "sub", "c.fire")]))
+        SearchTests.RunOut(s2)
+        Testing.Assert.AreEqual("notes.md:1:1 c.fire:1:7 a.fire:2:5 b.fire:1:1", SearchTests.Found(s2))
+    }
+
+    [Test "A search can be cancelled (OnDone hears it) and stops at MaxHits"]
+    undefined CancelAndLimit() {
+        var dir = SearchTests.Folder("cancel")
+        for (var i = 0; i < 20; i = i + 1) { SearchTests.Write(dir, "f" + (i < 10 ? "0" : "") + i + ".txt", "hit hit\nhit\n") }
+        var s = new Spark.Services.FileSearch()
+        var done = new List<string>()
+        s.OnDone = func () on done => { Add("done") }
+        s.Budget = 0
+        s.Start("hit", false, false, false, "", new List<string>([dir]), new List<string>())
+        s.Pump()
+        s.Pump()
+        s.Pump()
+        s.Cancel()
+        Testing.Assert.IsFalse(s.IsRunning)
+        Testing.Assert.IsTrue(s.Cancelled)
+        Testing.Assert.AreEqual(1, done.Count)
+        Testing.Assert.AreEqual(2, s.FilesSearched)
+        Testing.Assert.AreEqual(6, s.Hits.Count)
+        s.Pump()
+        Testing.Assert.AreEqual(6, s.Hits.Count)
+        s.MaxHits = 10
+        s.Start("hit", false, false, false, "", new List<string>([dir]), new List<string>())
+        SearchTests.RunOut(s)
+        Testing.Assert.IsTrue(s.Truncated)
+        Testing.Assert.AreEqual(10, s.Hits.Count)
+        Testing.Assert.AreEqual(2, done.Count)
+        // an invalid query does not start
+        Testing.Assert.IsTrue(s.Start("(", false, false, true, "", new List<string>([dir]), new List<string>()) != "")
+        Testing.Assert.IsFalse(s.IsRunning)
+    }
+}

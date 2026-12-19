@@ -1,0 +1,449 @@
+#import "filesystem"
+#import "regex"
+
+// Find in Files without a user interface (docs/tools/spark.md "Find in Files"): what is looked for (SearchQuery - the text, match case, whole word, a
+// regular expression, the filter of the file names), the places found (SearchHit) and the search itself (FileSearch), which walks folders and files a
+// little at every Pump - a large solution never holds the window - and can be cancelled. Replace in Files uses SearchQuery.ReplaceIn: the same lines,
+// the same matches as the search found. The Find window of spark (tools/spark/app/FindInFiles.fire) is the face of it; the tests are in
+// tools/spark/services/testing/search_tests.fire.
+namespace Spark.Services {
+    /// <summary>What Find in Files looks for: `Text` (a regular expression when `UseRegex`), case or not, whole words only, and the file names it looks in
+    /// (`Filter`: patterns with `*` and `?` separated by `;` or `,` - "*.fire;*.fxml"; empty or "*": every file). A match never spans a line break: the text
+    /// is searched line by line (a line without its `\r`). `Error` says why a query cannot search ("" it can): an empty text, a pattern that cannot be read.
+    ///
+    ///     var q = new Spark.Services.SearchQuery("Greeter", true, true, false, "*.fire")
+    ///     var hits = new List<Spark.Services.SearchHit>(Owns.Values)
+    ///     q.FindIn("main.fire", text, hits)
+    /// </summary>
+    class SearchQuery {
+        public string Text = ""
+        public bool MatchCase = false
+        public bool WholeWord = false
+        public bool UseRegex = false
+        public string Filter = ""
+        public string Error = ""
+        Regex regex = undefined
+        string wanted = ""
+        List<string> patterns
+
+        construct(string text, bool matchCase = false, bool wholeWord = false, bool useRegex = false, string filter = "") {
+            this.Text = text == undefined ? "" : text
+            this.MatchCase = matchCase
+            this.WholeWord = wholeWord
+            this.UseRegex = useRegex
+            this.Filter = filter == undefined ? "" : filter
+            this.patterns = SearchQuery.PatternsOf(this.Filter)
+            this.wanted = matchCase ? this.Text : this.Text.ToLower()
+            if (this.Text == "") { this.Error = "empty" }
+            else if (useRegex) {
+                try { this.regex = new Regex(this.Text, matchCase ? 0 : Regex.IgnoreCase) } catch (Exception e) {
+                    this.regex = undefined
+                    this.Error = e.Message
+                }
+            }
+        }
+
+        public bool Valid { get { return this.Error == "" } }
+
+        /// The patterns of a filter ("*.fire; *.fxml" -> ["*.fire", "*.fxml"]); none: every file.
+        public static List<string> PatternsOf(string filter) {
+            var out = new List<string>()
+            if (filter == undefined) { return out }
+            foreach (part in filter.Replace(",", ";").Split(";")) {
+                string p = part.Trim()
+                if (p != "" && p != "*" && p != "*.*") { out.Add(p) }
+            }
+            return out
+        }
+
+        /// Whether the name of a file (without its folder) passes the filter.
+        public bool Takes(string name) {
+            if (this.patterns.Count == 0) { return true }
+            var lower = name.ToLower()
+            foreach (p in this.patterns) {
+                if (SearchQuery.Like(lower, p.ToLower())) { return true }
+            }
+            return false
+        }
+
+        /// `*` any characters, `?` one character, anything else itself.
+        public static bool Like(string text, string pattern) {
+            defined int t = 0
+            defined int p = 0
+            defined int star = -1
+            defined int mark = 0
+            while (t < text.Length) {
+                if (p < pattern.Length && (pattern[p] == '?' || pattern[p] == text[t])) {
+                    t = t + 1
+                    p = p + 1
+                } else if (p < pattern.Length && pattern[p] == '*') {
+                    star = p
+                    mark = t
+                    p = p + 1
+                } else if (star >= 0) {
+                    p = star + 1
+                    mark = mark + 1
+                    t = mark
+                } else {
+                    return false
+                }
+            }
+            while (p < pattern.Length && pattern[p] == '*') { p = p + 1 }
+            return p == pattern.Length
+        }
+
+        public static bool IsWord(char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' }
+
+        /// Whether the match at `start` (`length` characters) of `line` is a whole word: no letter, digit or `_` right before or after it.
+        public static bool WordAt(string line, defined int start, defined int length) {
+            if (start > 0 && SearchQuery.IsWord(line[start - 1])) { return false }
+            var end = start + length
+            if (end < line.Length && SearchQuery.IsWord(line[end])) { return false }
+            return true
+        }
+
+        /// The matches of one line (without its line break): their starts and lengths, and - `replacement` given - what each becomes (a regular
+        /// expression: `$1`, `${name}`, `$$` expanded).
+        public undefined MatchLine(string line, List<int> starts, List<int> lengths, string replacement = undefined, List<string> replaced = undefined) {
+            if (this.Error != "") { return }
+            if (this.regex != undefined) {
+                defined int at = 0
+                while (at < line.Length) {
+                    var m = this.regex.Match(line, at)
+                    if (!m.Success) { break }
+                    defined int idx = m.Index
+                    defined int len = m.Length
+                    if (len == 0) {
+                        at = idx + 1
+                        continue
+                    }
+                    if (!this.WholeWord || SearchQuery.WordAt(line, idx, len)) {
+                        starts.Add(idx)
+                        lengths.Add(len)
+                        if (replaced != undefined) { replaced.Add(Regex.Expand(m, replacement)) }
+                    }
+                    at = idx + len
+                }
+                return
+            }
+            var hay = this.MatchCase ? line : line.ToLower()
+            defined int from = 0
+            var n = this.wanted.Length
+            while (from <= hay.Length - n) {
+                var idx = hay.IndexOf(this.wanted, from)
+                if (idx < 0) { break }
+                if (!this.WholeWord || SearchQuery.WordAt(line, idx, n)) {
+                    starts.Add(idx)
+                    lengths.Add(n)
+                    if (replaced != undefined) { replaced.Add(replacement) }
+                    from = idx + n
+                } else {
+                    from = idx + 1
+                }
+            }
+        }
+
+        /// The places of the query in `text` (the file `path`) go to `hits`, at most `limit` of them (-1: all); the number found.
+        public defined int FindIn(string path, string text, List<SearchHit> hits, defined int limit = -1) {
+            if (this.Error != "" || text == undefined) { return 0 }
+            defined int found = 0
+            defined int start = 0
+            defined int line = 1
+            var starts = new List<int>()
+            var lengths = new List<int>()
+            while (start <= text.Length) {
+                var nl = text.IndexOf("\n", start)
+                var end = nl < 0 ? text.Length : nl
+                var body = text.Substring(start, end - start)
+                if (body.EndsWith("\r")) { body = body.Substring(0, body.Length - 1) }
+                starts.Clear()
+                lengths.Clear()
+                this.MatchLine(body, starts, lengths)
+                for (var i = 0; i < starts.Count; i = i + 1) {
+                    if (limit >= 0 && found >= limit) { return found }
+                    hits.Add(SearchHit.Of(path, line, body, starts[i], lengths[i]))
+                    found = found + 1
+                }
+                if (nl < 0) { break }
+                start = nl + 1
+                line = line + 1
+            }
+            return found
+        }
+
+        /// The number of matches in `text`.
+        public defined int Count(string text) {
+            var hits = new List<SearchHit>(Owns.Values)
+            return this.FindIn("", text, hits)
+        }
+
+        /// `text` with every match replaced by `replacement` (the line breaks stay as they are); `Replaced` says how many.
+        public defined int Replaced = 0
+        public string ReplaceIn(string text, string replacement) {
+            this.Replaced = 0
+            if (this.Error != "" || text == undefined) { return text }
+            var out = new StringBuilder()
+            defined int start = 0
+            var starts = new List<int>()
+            var lengths = new List<int>()
+            var news = new List<string>()
+            while (start <= text.Length) {
+                var nl = text.IndexOf("\n", start)
+                var end = nl < 0 ? text.Length : nl
+                var body = text.Substring(start, end - start)
+                var cr = ""
+                if (body.EndsWith("\r")) {
+                    body = body.Substring(0, body.Length - 1)
+                    cr = "\r"
+                }
+                starts.Clear()
+                lengths.Clear()
+                news.Clear()
+                this.MatchLine(body, starts, lengths, replacement, news)
+                defined int at = 0
+                for (var i = 0; i < starts.Count; i = i + 1) {
+                    out.Append(body.Substring(at, starts[i] - at))
+                    out.Append(news[i])
+                    at = starts[i] + lengths[i]
+                }
+                out.Append(body.Substring(at))
+                out.Append(cr)
+                this.Replaced = this.Replaced + starts.Count
+                if (nl < 0) { break }
+                out.Append("\n")
+                start = nl + 1
+            }
+            return out.ToString()
+        }
+
+        /// What one match becomes (the preview of Replace in Files): `replacement`, or with a regular expression the groups of the match expanded.
+        public string ReplacementFor(string matched, string replacement) {
+            if (this.regex == undefined) { return replacement }
+            var m = this.regex.Match(matched, 0)
+            if (!m.Success) { return replacement }
+            return Regex.Expand(m, replacement)
+        }
+    }
+
+    /// <summary>One place found: the file, the line and column (from 1; UTF-16 units as in every fire string), the length of the match, and the text of
+    /// its line to show - the whole line, or a part of it around the match when the line is long (`TextStart`: where the match starts in `Text`).</summary>
+    class SearchHit {
+        public string Path = ""
+        public defined int Line = 0
+        public defined int Column = 0
+        public defined int Length = 0
+        public string Text = ""
+        public defined int TextStart = 0
+
+        construct() { }
+
+        /// A hit at `start` of `line` (the text of line number `number`).
+        public static SearchHit Of(string path, defined int number, string line, defined int start, defined int length) {
+            var h = new SearchHit()
+            h.Path = path
+            h.Line = number
+            h.Column = start + 1
+            h.Length = length
+            // (a long line - generated, minified - is cut around the match)
+            defined int from = 0
+            if (line.Length > 300 && start > 80) { from = start - 80 }
+            defined int to = from + 300
+            if (start + length + 40 > to) { to = start + length + 40 }
+            if (to > line.Length) { to = line.Length }
+            h.Text = line.Substring(from, to - from)
+            h.TextStart = start - from
+            return h
+        }
+
+        public string Matched { get { return this.TextStart + this.Length <= this.Text.Length ? this.Text.Substring(this.TextStart, this.Length) : "" } }
+    }
+
+    /// <summary>The search of Find in Files: the given files first, then the folders (each walked to the bottom: its files in the order of their names, then
+    /// its folders), every file once. `Pump` does a part of it - at most `Budget` milliseconds - so the dispatcher of the window can run it without the
+    /// window waiting; `Cancel` ends it. A file open in an editor is searched in its text there (`texts`: path -> text), not on the disk. Left out: the folders
+    /// whose name begins with a dot (.git, .vs), `bin`, `obj`, `node_modules` and the build output of native projects (`native/out`); files larger than
+    /// `MaxFileSize` and files with a zero byte in their first 8000 characters (binary). The hits stop at `MaxHits` (`Truncated`).
+    ///
+    ///     var search = new Spark.Services.FileSearch()
+    ///     search.Start("Greeter", false, true, false, "*.fire", folders, new List<string>(), texts)
+    ///     dispatcher.Add(search)            // Pump: a part at every Drain; OnDone when it ends
+    /// </summary>
+    class FileSearch : IPumped {
+        public SearchQuery Query
+        public List<SearchHit> Hits
+        public bool IsRunning = false
+        public bool Cancelled = false
+        public bool Truncated = false
+        public defined int FilesSearched = 0
+        public defined int FilesMatched = 0
+        public defined int MaxHits = 20000
+        public defined int MaxFileSize = 8000000
+        /// The milliseconds of one Pump.
+        public defined int Budget = 12
+        /// Counts every change of Hits and of the state (the window shows them anew when it changed).
+        public defined int Version = 0
+        /// Called when the search ends (also when it is cancelled).
+        public lambda OnDone
+        // the folders to walk (a stack), the files to search (in order) and the next one, what was seen
+        List<string> dirs
+        List<string> files
+        defined int next = 0
+        Dictionary<string, bool> seen
+        Dictionary<string, string> texts
+
+        construct() {
+            this.Hits = new List<SearchHit>(Owns.Values)
+            this.dirs = new List<string>()
+            this.files = new List<string>()
+            this.seen = new Dictionary<string, bool>()
+            this.texts = new Dictionary<string, string>()
+            this.Query = new SearchQuery("")
+        }
+
+        /// The key of a path (full, with `/`): a file reached twice is searched once.
+        public static string KeyOf(string path) {
+            var full = path
+            try { full = IO.Path.GetFullPath(path) } catch (Exception e) { }
+            return full.Replace("\\", "/")
+        }
+
+        /// Starts a search (one that runs is cancelled first): `folders` are walked, `files` are searched as they are (a file the filter does not take too: the
+        /// open documents, the current one), `texts` are the texts of open documents by path. "" it started, else why not (the query's Error).
+        public string Start(string text, bool matchCase, bool wholeWord, bool useRegex, string filter, List<string> folders, List<string> files, Dictionary<string, string> texts = undefined) {
+            if (this.IsRunning) { this.Cancel() }
+            this.Query = new SearchQuery(text, matchCase, wholeWord, useRegex, filter)
+            this.Hits.Clear()
+            this.dirs.Clear()
+            this.files.Clear()
+            this.seen.Clear()
+            this.texts.Clear()
+            this.next = 0
+            this.FilesSearched = 0
+            this.FilesMatched = 0
+            this.Cancelled = false
+            this.Truncated = false
+            this.Version = this.Version + 1
+            if (!this.Query.Valid) { return this.Query.Error }
+            if (texts != undefined) {
+                foreach (pair in texts) { this.texts[FileSearch.KeyOf(pair.Key)] = pair.Value }
+            }
+            foreach (f in files) { this.AddFile(f) }
+            // (the folders as a stack: the first one is walked first)
+            for (var i = folders.Count - 1; i >= 0; i = i - 1) { this.dirs.Add(folders[i]) }
+            this.IsRunning = true
+            return ""
+        }
+
+        undefined AddFile(string path) {
+            var key = FileSearch.KeyOf(path)
+            if (this.seen.ContainsKey(key)) { return }
+            this.seen[key] = true
+            this.files.Add(path)
+        }
+
+        /// Ends the search; what was found stays.
+        public undefined Cancel() {
+            if (!this.IsRunning) { return }
+            this.Cancelled = true
+            this.Finish()
+        }
+
+        undefined Finish() {
+            this.IsRunning = false
+            this.dirs.Clear()
+            this.files.Clear()
+            this.next = 0
+            this.Version = this.Version + 1
+            var f = Handler.Live(this.OnDone)
+            if (f != undefined) { f() }
+        }
+
+        /// Whether a folder of this name (below `parent`) is left out.
+        public static bool Skipped(string parent, string name) {
+            if (name.StartsWith(".")) { return true }
+            var lower = name.ToLower()
+            if (lower == "bin" || lower == "obj" || lower == "node_modules") { return true }
+            if (lower == "out" && IO.Path.GetFileName(parent).ToLower() == "native") { return true }
+            return false
+        }
+
+        /// A part of the search (Budget milliseconds; at least one step). true when something happened.
+        public bool Pump() {
+            if (!this.IsRunning) { return false }
+            var end = Clock.Ticks() + this.Budget
+            var first = true
+            while (this.IsRunning && (first || Clock.Ticks() < end)) {
+                first = false
+                this.Step()
+            }
+            return true
+        }
+
+        /// One step: the next file, else the next folder; nothing left: the search ends.
+        public undefined Step() {
+            if (!this.IsRunning) { return }
+            if (this.next < this.files.Count) {
+                var path = this.files[this.next]
+                this.next = this.next + 1
+                this.SearchFile(path)
+                return
+            }
+            if (this.dirs.Count > 0) {
+                var dir = this.dirs[this.dirs.Count - 1]
+                this.dirs.RemoveAt(this.dirs.Count - 1)
+                this.Walk(dir)
+                return
+            }
+            this.Finish()
+        }
+
+        // The files of a folder that the filter takes (by name) come next, its folders go onto the stack (the first by name on top).
+        undefined Walk(string dir) {
+            var key = FileSearch.KeyOf(dir)
+            if (this.seen.ContainsKey("dir:" + key)) { return }
+            this.seen["dir:" + key] = true
+            var names = new List<string>()
+            try { foreach (f in IO.Directory.GetFiles(dir)) { names.Add(f) } } catch (Exception e) { }
+            names.Sort((string a, string b) => a.ToLower().CompareTo(b.ToLower()))
+            foreach (f in names) {
+                if (this.Query.Takes(IO.Path.GetFileName(f))) { this.AddFile(f) }
+            }
+            var subs = new List<string>()
+            try { foreach (d in IO.Directory.GetDirectories(dir)) { subs.Add(d) } } catch (Exception e) { }
+            subs.Sort((string a, string b) => b.ToLower().CompareTo(a.ToLower()))
+            foreach (d in subs) {
+                if (!FileSearch.Skipped(dir, IO.Path.GetFileName(d))) { this.dirs.Add(d) }
+            }
+        }
+
+        undefined SearchFile(string path) {
+            var key = FileSearch.KeyOf(path)
+            string text = undefined
+            if (this.texts.ContainsKey(key)) { text = this.texts[key] }
+            else {
+                try {
+                    if (IO.File.Size(path) > this.MaxFileSize) { return }
+                    text = IO.File.ReadAllText(path)
+                } catch (Exception e) { return }
+                if (FileSearch.LooksBinary(text)) { return }
+            }
+            this.FilesSearched = this.FilesSearched + 1
+            var room = this.MaxHits - this.Hits.Count
+            var found = this.Query.FindIn(path, text, this.Hits, room)
+            if (found > 0) {
+                this.FilesMatched = this.FilesMatched + 1
+                this.Version = this.Version + 1
+            }
+            if (this.Hits.Count >= this.MaxHits) {
+                this.Truncated = true
+                this.Finish()
+            }
+        }
+
+        /// A zero character in the first 8000: not a text.
+        public static bool LooksBinary(string text) {
+            var head = text.Length > 8000 ? text.Substring(0, 8000) : text
+            return head.IndexOf("\0") >= 0
+        }
+    }
+}
