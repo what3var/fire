@@ -41,7 +41,7 @@ namespace Assistant {
         string pickedSession = ""
         // a row of the context menu that was chosen ("history", "folder", "git:status", "character:flint", "quit"), taken in the next cycle
         string pickedMenu = ""
-        List menuRows
+        List<UI.MenuItem> menuRows
         // a menu is open: the window has room for it above the character (and is laid out again when it closes)
         bool menuOpen = false
         UI.Button closeButton
@@ -562,7 +562,7 @@ namespace Assistant {
 
         // The sessions as a menu at the sessions button: a new one, then the sessions (the current one checked), the one used last first.
         undefined ShowSessions() {
-            var items = new List()
+            var items = new List<UI.MenuItem>()
             items.Add(new UI.MenuItem("New session", func () on this => ChooseSession("new")))
             items.Add(UI.MenuItem.Separator())
             List ids = Assistant.Session.All()
@@ -591,7 +591,7 @@ namespace Assistant {
 
         // The menu of a right click on the character: folder, history, git, another character, quit.
         undefined ShowContextMenu(defined int x, defined int y) {
-            var items = new List()
+            var items = new List<UI.MenuItem>()
             items.Add(new UI.MenuItem("Change folder...", func () on this => ChooseMenu("folder")))
             // the open sparks: the assistant works with one of them (its tools, its folder)
             List sparks = this.Brain.SparkIds()

@@ -37,9 +37,9 @@ namespace UI {
         defined float dev = 1.0
         bool device = false
         // the context menu (a right click without dragging): its rows and the element it was opened on
-        List contextItems
+        List<UI.MenuItem> contextItems
         // the rows of the canvas menu while it is open (the menu does not own them)
-        List canvasItems
+        List<UI.MenuItem> canvasItems
         Circuits.Element contextElement
         // the pin a context menu was opened on (index into the pins of contextElement)
         defined int contextPin = -1
@@ -3567,7 +3567,7 @@ namespace UI {
             var pinOf = this.PinElementAt(ux, uy)
             if (pinOf != undefined && !this.ReadOnly) {
                 this.contextElement = pinOf
-                if (this.contextItems == undefined) { this.contextItems = new List() } else { this.contextItems.Clear() }
+                if (this.contextItems == undefined) { this.contextItems = new List<UI.MenuItem>() } else { this.contextItems.Clear() }
                 var label = pinOf.Name
                 if (label == "") { label = pinOf.Type }
                 if (this.CanProbe(pinOf)) {
@@ -3587,7 +3587,7 @@ namespace UI {
             var hit = this.ElementAt(ux, uy)
             this.contextElement = hit
             if (hit != undefined && this.selection.IndexOf(hit) < 0) { this.Select(hit, false) }
-            if (this.contextItems == undefined) { this.contextItems = new List() } else { this.contextItems.Clear() }
+            if (this.contextItems == undefined) { this.contextItems = new List<UI.MenuItem>() } else { this.contextItems.Clear() }
             var items = this.contextItems
             if (hit != undefined && !this.ReadOnly) {
                 if (this.CanProbe(hit)) {

@@ -649,7 +649,7 @@ namespace Http {
                 dc.Ensure(dc.ActualWidth, dc.ActualHeight)
                 if (dc.Renderer == undefined) { continue }
                 if (dc.Renderer.Recording == undefined) { dc.Dirty = true }
-                if (dc.Dirty || dc.Continuous) { dc.Renderer.Recording = new List() }
+                if (dc.Dirty || dc.Continuous) { dc.Renderer.Recording = new List<string>() }
             }
             this.Root.Content.Poll(this.Root)
             Http.PageHtml.BuildRows(this.Root.Content, this.Root)

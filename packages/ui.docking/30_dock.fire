@@ -506,7 +506,7 @@ namespace UI.Docking {
         undefined FocusContent(UI.Root root) {
             var win = this.ActiveWindow()
             if (win == undefined) { return }
-            var list = new List()
+            var list = new List<UI.Element>()
             win.Collect(list)
             if (list.Count > 0) { root.SetFocus(list[0]) }
         }

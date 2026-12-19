@@ -112,7 +112,7 @@ class Type {
         this.Attributes = new List()   // (the attributes before the class)
         any rawAttributes = info[4]
         for (var k = 0; k < rawAttributes.length; k = k + 1) { var attribute = new Attribute(rawAttributes[k]); attribute.TakeTo(this); this.Attributes.Add(attribute) }
-        this.All = new List()   // (assigned directly: the list belongs to the type)
+        this.All = new List<Member>()   // (assigned directly: the list belongs to the type)
         any raw = __refl_members(name)
         // (the members belong to the type, not to the loop body - a list does not own its elements)
         for (var i = 0; i < raw.length; i = i + 1) { var member = new Member(raw[i]); member.TakeTo(this); this.All.Add(member) }
@@ -141,15 +141,15 @@ class Type {
     // The names of all classes of the program
     public static any Names() { return __refl_classes() }
 
-    List Filter(string kind) {
-        var result = new List()
+    List<Member> Filter(string kind) {
+        var result = new List<Member>()
         foreach (m in this.All) { if (m.Kind == kind) { result.Add(m) } }
         return result
     }
-    public List Fields() { return this.Filter("field") }
-    public List Properties() { return this.Filter("property") }
-    public List Methods() { return this.Filter("method") }
-    public List Constructors() { return this.Filter("constructor") }
+    public List<Member> Fields() { return this.Filter("field") }
+    public List<Member> Properties() { return this.Filter("property") }
+    public List<Member> Methods() { return this.Filter("method") }
+    public List<Member> Constructors() { return this.Filter("constructor") }
 
     // The first member of this name (field, property or method) or undefined
     public Member Find(string name) {

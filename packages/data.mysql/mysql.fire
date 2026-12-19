@@ -701,7 +701,7 @@ namespace Data {
                 for (var i = 0; i < params; i++) { this.Read() }
                 this.Read()                                   // (EOF)
             }
-            var cols = new List()
+            var cols = new List<Data.MysqlColumn>()
             if (columns > 0) {
                 for (var i = 0; i < columns; i++) { cols.Add(Data.MysqlConnection.ColumnOf(this.Read())) }
                 this.Read()
@@ -835,7 +835,7 @@ namespace Data {
                 return
             }
             int count = p.LenEnc()
-            var cols = new List()
+            var cols = new List<Data.MysqlColumn>()
             for (var i = 0; i < count; i++) { cols.Add(Data.MysqlConnection.ColumnOf(cn.Read())) }
             cn.Read()                                         // (EOF)
             this.columns = take cols

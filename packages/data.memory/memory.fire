@@ -479,8 +479,8 @@ namespace Data {
             return false
         }
 
-        static List Tokens(string sql) {
-            var list = new List()
+        static List<Data.MemToken> Tokens(string sql) {
+            var list = new List<Data.MemToken>()
             int i = 0
             int n = sql.Length
             int begin = 0
@@ -903,7 +903,7 @@ namespace Data {
                 // (ALTER TABLE t DROP [COLUMN] c)
                 this.Accept("COLUMN")
                 n.Value = "drop"
-                n.Names = new List()
+                n.Names = new List<string>()
                 n.Names.Add(this.Name())
                 return n
             }
@@ -911,7 +911,7 @@ namespace Data {
                 // (ALTER TABLE t RENAME [COLUMN] a TO b)
                 this.Accept("COLUMN")
                 n.Value = "rename"
-                n.Names = new List()
+                n.Names = new List<string>()
                 n.Names.Add(this.Name())
                 this.Expect("TO")
                 n.Names.Add(this.Name())
