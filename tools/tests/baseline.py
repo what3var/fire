@@ -13,7 +13,8 @@ import re
 import sys
 
 VERDICT = {"OK": "right", "FAIL": "wrong", "SKIP": "skip", "WIN": "other"}
-LINE = re.compile(r"^(OK|FAIL|SKIP|WIN)\s+(\S+)( \[[a-z]+\])?(.*)$")
+# (a wrong case without an engine is "FAIL <case>: <mode>" - the colon is not part of the name)
+LINE = re.compile(r"^(OK|FAIL|SKIP|WIN)\s+(\S+?):?(?=\s|$)( \[[a-z]+\])?(.*)$")
 TEMP = re.compile(r"(/tmp|/var/folders|[A-Za-z]:\\Users\\[^\\]+\\AppData\\Local\\Temp)[^\s:'\"]*")
 
 
