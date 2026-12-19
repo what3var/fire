@@ -1389,6 +1389,15 @@ namespace UI.Code {
             this.SetCaret(this.OffsetOf(line, column))
         }
 
+        // The line shown at the top (the first one the view shows, also partly).
+        public defined int FirstVisibleLine() { return this.LineOfRow(UI.M.Max(0, this.vbar.Offset / UI.M.Max(1, this.LineH))) }
+
+        // Scrolls so that the line is shown at the top - at the next layout (also before the first one: a workspace restored), after the caret was scrolled into view.
+        public undefined ScrollToLine(defined int line) {
+            this.st.TopLine = UI.M.Clamp(line, 0, this.Buffer.LineCount - 1)
+            this.Invalidate()
+        }
+
         // ---- markers and diagnostics ----
 
         // A breakpoint on the line goes (whatever kind it is: disabled, conditional, a tracepoint), else a plain one comes; OnMarker hears it.
@@ -2068,6 +2077,10 @@ namespace UI.Code {
             if (this.st.Reveal) {
                 this.st.Reveal = false
                 this.ScrollToCaret(root)
+            }
+            if (this.st.TopLine >= 0 && this.viewH > 0) {
+                this.vbar.Set(this.RowOfLine(this.st.TopLine) * this.LineH)
+                this.st.TopLine = -1
             }
             // the editor's own find bar stays at its top right corner
             var fb = this.Finder
@@ -2867,6 +2880,8 @@ namespace UI.Code {
         // the primary caret (or revealLine) is scrolled into view at the next layout
         public bool Reveal = false
         public defined int RevealLine = -1
+        // the line to show at the top at the next layout (ScrollToLine; -1: none)
+        public defined int TopLine = -1
         // Up/Down keep this x position (-1: that of the caret)
         public defined int GoalX = -1
         // the mouse: selecting by dragging (1 characters, 2 words, 3 lines), a rectangle (Alt) from where it started

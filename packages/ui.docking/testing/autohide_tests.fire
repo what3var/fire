@@ -17,6 +17,12 @@ class AutoHideTests {
         return dm
     }
 
+    static string Titles(List<UI.Docking.ToolWindow> list) {
+        var names = new List<string>()
+        foreach (w in list) { names.Add(w.Title) }
+        return ",".Join(names)
+    }
+
     static undefined Cycles(UI.Root root, defined int n) {
         for (var i = 0; i < n; i = i + 1) { root.Update() }
     }
@@ -143,6 +149,10 @@ class AutoHideTests {
         out.Show()
         root.Update()
         Testing.Assert.IsTrue(out.IsAutoHidden)
+        Testing.Assert.IsFalse(out.IsSlidOut)
+        Testing.Assert.AreEqual("Errors,Output", AutoHideTests.Titles(dm.AutoHidden(UI.Dock.Bottom)))
+        out.Activate()
+        root.Update()
         Testing.Assert.IsTrue(out.IsSlidOut)
         // docked somewhere else: no longer hidden to the edge
         out.DockTo(UI.Dock.Right)

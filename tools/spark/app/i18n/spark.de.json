@@ -302,7 +302,11 @@
     "git.marks": "_Dateizustände im Explorer",
     "git.marks.tip": "Zeigt neben jeder geänderten Datei einen farbigen Buchstaben (M geändert, A neu im Index, D gelöscht, R umbenannt, ? neu, ! Konflikt) und ein * an Ordnern, die solche Dateien enthalten. Ein einziges git status bedient alle; aus, wenn der Ordner kein Repository ist.",
     "tools.targets": "Zusätzliche _Targets installieren...",
-    "tools.targets.tip": "Öffnet die Seite Zusätzliche Targets des Einrichtungsassistenten: alte Systeme (DOS, Windows 3.1/9x, BIOS mit Open Watcom), ESP32 und ESP8266 - geladen und neben forge installiert."
+    "tools.targets.tip": "Öffnet die Seite Zusätzliche Targets des Einrichtungsassistenten: alte Systeme (DOS, Windows 3.1/9x, BIOS mit Open Watcom), ESP32 und ESP8266 - geladen und neben forge installiert.",
+    "file.closeAll": "Alle außer angehefteten schließen",
+    "file.closeAll.tip": "Schließt alle Dokumente, die nicht angeheftet sind (ein Dokument mit Änderungen fragt vorher).",
+    "file.pin": "Dokument anheften / lösen",
+    "file.pin.tip": "Heftet das aktive Dokument an: sein Tab bleibt vorne, „Alle außer angehefteten schließen“ lässt es offen, und es ist wieder angeheftet, wenn der Arbeitsbereich geöffnet wird."
   },
   "hamburger": {
     "tip": "Menü (Alt+M)",
@@ -457,7 +461,9 @@
     "progress.tip": "Fortschritt",
     "git": "git: {branch}",
     "git.tip": "Der aktuelle Branch (git: Branch), wie viele Commits zu pushen und zu pullen sind und wie viele Dateien geändert sind. Ein Klick öffnet die Repository-Ansicht.",
-    "gitChanges": "{count} geändert"
+    "gitChanges": "{count} geändert",
+    "pinned": "{file} ist angeheftet.",
+    "unpinned": "{file} ist nicht mehr angeheftet."
   },
   "documents": {
     "empty": "Eine Datei öffnen (Strg+O) oder ein Projekt (Strg+Umschalt+O)",
@@ -1991,5 +1997,9 @@
     "blocked": "Das Fenster hat {seconds} s lang nicht gearbeitet. Was lange gedauert hat: {what}. {hint}",
     "blocked.how": "FIRE_SPARK_TRACE=1 (oder die Option --trace) schreibt einen Ablaufbericht, wohin die Zeit geht (docs/tools/spark.md, Trace).",
     "blocked.file": "Der Ablaufbericht liegt in {file}."
+  },
+  "workspace": {
+    "missing": "spark: {file} aus der letzten Sitzung dieses Arbeitsbereichs gibt es nicht mehr - es wurde nicht geöffnet.",
+    "failed": "spark: die Dokumente des Arbeitsbereichs konnten nicht alle wiederhergestellt werden ({reason})."
   }
 }

@@ -92,7 +92,7 @@ it loses a fixed width and height).
 | `Title`, `Icon` (a `UI.Geometry`, shown in the caption) | |
 | `CanClose`, `CanFloat` | may the user close it, let it float |
 | `OnClose` | a lambda, called when it is closed (the close button, or `Close()`) |
-| `Show()` | shows a hidden window where it was: as a tab of its last pane if that still exists, otherwise in a pane of its own at its place along the edge, or floating; a visible one becomes the visible tab |
+| `Show()` | shows a hidden window where it was: as a tab of its last pane if that still exists, otherwise in a pane of its own at its place along the edge, or floating (one closed from the strip of its edge: back in that strip); a visible one becomes the visible tab (one in the strip of its edge slides out) |
 | `Hide()`, `Close()` | hides it (Close calls `OnClose` first) |
 | `Float(x = -1, y = -1)`, `DockTo(side)` | lets it float (-1: where it floated last), docks it at an edge |
 | `SetAutoHide(hide)` | hides its pane to its edge (a hidden or floating window is docked at its last edge first) or docks it again with its group ([auto hide](#auto-hide)) |
@@ -120,7 +120,7 @@ with a gap to the next), and the centre gets the room. Pointing at a tab for `Ho
 panes - as wide (left, right) or high (top, bottom) as the edge's size - in `SlidePane`, a pane whose pin lies on its side. It slides back by itself: one opened by pointing
 when the pointer has been away from it and its tab for `LeaveCycles` cycles, one opened by a click or `Activate()` (or one the focus went into) when the focus goes elsewhere;
 a click on its tab lets it slide back too. Its pin button (or *Dock* in its context menu, `PinTool`, `SetAutoHide(false)`) docks the group again as one pane where it was,
-with that window as the visible tab. A window closed from the strip comes back there with `Show()`; `DockTo`, `Float` and dragging take it out of the strip.
+with that window as the visible tab. A window closed from the strip comes back there with `Show()` (`Activate()` slides it out); `DockTo`, `Float` and dragging take it out of the strip.
 `PinAll()` docks every hidden one again.
 
 ## Toolstrips

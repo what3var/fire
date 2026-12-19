@@ -204,6 +204,31 @@ class KeyTests {
     }
 }
 
+class ScrollTests {
+    [Test "ScrollToLine puts a line at the top at the next layout, also when it is asked before the first one and after a GoTo; FirstVisibleLine tells it"]
+    undefined ScrollToLineAndFirstVisibleLine() {
+        var text = ""
+        for (var i = 0; i < 200; i = i + 1) { text = text + "line " + i + "\n" }
+        var fb = new Framebuffer(480, 240)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor(text, 0, 0, 480, 240)
+        // (before the first layout: a document that is restored)
+        e.GoTo(150, 2)
+        e.ScrollToLine(140)
+        ui.Add(e)
+        ui.Draw()
+        Testing.Assert.AreEqual(140, e.FirstVisibleLine())
+        Testing.Assert.AreEqual(150, e.CaretLine)
+        e.ScrollToLine(10)
+        ui.Draw()
+        Testing.Assert.AreEqual(10, e.FirstVisibleLine())
+        // beyond the end: clamped (the view stops at its end)
+        e.ScrollToLine(5000)
+        ui.Draw()
+        Testing.Assert.IsTrue(e.FirstVisibleLine() > 150, "at the end: " + e.FirstVisibleLine())
+    }
+}
+
 class MouseTests {
     [Test]
     undefined GutterTextAndRectangle() {

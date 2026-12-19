@@ -79,6 +79,8 @@
         <MenuItem Name="menuSaveAs" Header="{I18n spark:menu.file.saveAs}" Icon="{Expr SparkApp.Icons.SaveAs()}" OnClick="SaveAs"/>
         <MenuItem Name="menuSaveAll" Header="{I18n spark:menu.file.saveAll}" Icon="{Expr SparkApp.Icons.SaveAll()}" Shortcut="Ctrl+Shift+S" OnClick="SaveAll"/>
         <MenuItem Header="{I18n spark:menu.file.close}" Icon="{Expr SparkApp.Icons.Close()}" Shortcut="Ctrl+W" OnClick="CloseDocument"/>
+        <MenuItem Header="{I18n spark:menu.file.closeAll}" ToolTip="{I18n spark:menu.file.closeAll.tip}" OnClick="CloseAllDocuments"/>
+        <MenuItem Header="{I18n spark:menu.file.pin}" ToolTip="{I18n spark:menu.file.pin.tip}" OnClick="PinDocument"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.file.exit}" Icon="{Expr SparkApp.Icons.Exit()}" OnClick="Exit"/>
       </Menu>

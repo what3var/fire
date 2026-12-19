@@ -1,0 +1,166 @@
+// The arrangement of a workspace (Workspace.fire, docs/tools/spark.md "The workspace is restored"): the open documents with their groups, order, pins
+// and carets, and the layout of the panels, saved when the workspace is left and restored when it is opened again; pinned documents and Close All But
+// Pinned (File menu). Headless; the solution of ServicesTests (Fixture.Solution), opened by the explorer as the user would.
+#import "testing"
+#import "filesystem"
+#import "json"
+
+class WsFixture {
+    // The headers of the tabs of a group of documents, in their order ("*" before a pinned one).
+    public static string Tabs(SparkApp.MainWindow w, defined int group) {
+        UI.Docking.DocumentGroup g = w.dock.Documents().GroupAt(group)
+        var out = ""
+        for (var i = 0; i < g.Count; i = i + 1) {
+            var tab = g.TabAt(i)
+            out = out + (i > 0 ? "," : "") + (tab.IsPinned ? "*" : "") + tab.Header
+        }
+        return out
+    }
+
+    public static SparkApp.TextEditor Text(SparkApp.MainWindow w, string path) {
+        var d = w.OpenOfPath(path)
+        Testing.Assert.IsTrue(d != undefined, "open: " + path)
+        return d.Editor!SparkApp.TextEditor
+    }
+}
+
+class WorkspaceTests {
+    [Test "a workspace comes back as it was left: documents in their groups and order, the visible and the active one, pins, carets, a panel hidden to its edge; a file that is gone is left out with a line in the Output panel"]
+    undefined RestoredAtTheNextStart() {
+        var sln = Fixture.Solution("ws-restore")
+        var dir = IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App")
+        var main = IO.Path.Combine(dir, "main.fire")
+        var greeter = IO.Path.Combine(dir, "greeter.fire")
+        var extra = IO.Path.Combine(dir, "extra.fire")
+        var notes = IO.Path.Combine(dir, "notes.fire")
+        IO.File.WriteAllText(extra, "print(1)\n")
+        var lines = ""
+        for (var i = 0; i < 200; i = i + 1) { lines = lines + "print(" + i + ")\n" }
+        IO.File.WriteAllText(notes, lines)
+        var w = SparkShots.Make("ws-restore")
+        w.Begin(new string[0])
+        Testing.Assert.IsTrue(w.Explorer.Open(sln))
+        w.CloseWelcome()
+        Testing.Assert.IsTrue(w.OpenPath(main))
+        Testing.Assert.IsTrue(w.OpenPath(greeter))
+        Testing.Assert.IsTrue(w.OpenPath(extra))
+        Testing.Assert.IsTrue(w.OpenPath(notes, 150, 3))
+        SparkShots.Settle(w)
+        var docs = w.dock.Documents()
+        // greeter pinned (Pin Document on the active one), notes in a second group, main with its caret on line 2
+        w.OpenPath(greeter)
+        w.PinDocument(w)
+        Testing.Assert.IsTrue(w.OpenOfPath(greeter).Tab.IsPinned)
+        docs.MoveToNewGroup(w.OpenOfPath(notes).Tab)
+        WsFixture.Text(w, main).Code.GoTo(1, 4)
+        // the Output panel hidden to its edge
+        w.dock.AutoHideTool(w.panelOutput)
+        Testing.Assert.IsTrue(w.panelOutput.IsAutoHidden)
+        w.OpenPath(main)
+        SparkShots.Settle(w)
+        var top = WsFixture.Text(w, notes).Code.FirstVisibleLine()
+        Testing.Assert.IsTrue(top > 0, "notes scrolled: " + top)
+        Testing.Assert.AreEqual(2, docs.GroupCount)
+        var first = WsFixture.Tabs(w, 0)
+        Testing.Assert.AreEqual("*greeter.fire,main.fire,extra.fire", first)
+        w.Explorer.Close()
+        Testing.Assert.IsTrue(w.Settings.Json("spark.workspaces") != "", "saved")
+        w.Services.Shutdown()
+        // extra.fire is gone before the next start
+        IO.File.Delete(extra)
+        var again = F2Debug.Again("ws-restore")
+        again.Begin(new string[0])
+        Testing.Assert.IsTrue(again.Explorer.Open(sln))
+        SparkShots.Settle(again)
+        var area = again.dock.Documents()
+        Testing.Assert.AreEqual(2, area.GroupCount)
+        Testing.Assert.AreEqual("*greeter.fire,main.fire", WsFixture.Tabs(again, 0))
+        Testing.Assert.AreEqual("notes.fire", WsFixture.Tabs(again, 1))
+        Testing.Assert.AreEqual(3, again.Workspaces.Restored)
+        Testing.Assert.AreEqual(1, again.Workspaces.Missing.Count)
+        Testing.Assert.IsTrue(Fixture.Has(again.output.Text, "extra.fire"), again.output.Text)
+        // the active document and the carets
+        Testing.Assert.AreEqual(IO.Path.GetFullPath(main), again.ActiveDocument.Doc.Path)
+        var m = WsFixture.Text(again, main).Code
+        Testing.Assert.AreEqual(1, m.CaretLine)
+        Testing.Assert.AreEqual(4, m.CaretColumn)
+        var n = WsFixture.Text(again, notes).Code
+        Testing.Assert.AreEqual(149, n.CaretLine)
+        SparkShots.Settle(again)
+        Testing.Assert.AreEqual(top, n.FirstVisibleLine())
+        // the panel hidden to its edge again
+        Testing.Assert.IsTrue(again.panelOutput.IsAutoHidden)
+        again.Explorer.Close()
+        again.Services.Shutdown()
+    }
+
+    [Test "another workspace has its own arrangement; a workspace without one changes nothing; at most 20 are kept"]
+    undefined OnePerWorkspace() {
+        var a = Fixture.Solution("ws-one-a")
+        var b = Fixture.Solution("ws-one-b")
+        var w = SparkShots.Make("ws-one")
+        w.Begin(new string[0])
+        Testing.Assert.IsTrue(w.Explorer.Open(a))
+        var mainA = IO.Path.Combine(IO.Path.GetDirectoryName(a), "App", "main.fire")
+        Testing.Assert.IsTrue(w.OpenPath(mainA))
+        // b has nothing saved: the document of a stays open, nothing else comes
+        Testing.Assert.IsTrue(w.Explorer.Open(b))
+        Testing.Assert.AreEqual(0, w.Workspaces.Restored)
+        Testing.Assert.IsTrue(w.OpenOfPath(mainA) != undefined)
+        var greeterB = IO.Path.Combine(IO.Path.GetDirectoryName(b), "App", "greeter.fire")
+        w.OpenPath(greeterB)
+        w.dock.Documents().Close(w.OpenOfPath(mainA).Tab)
+        Testing.Assert.IsTrue(w.Explorer.Open(a))
+        Testing.Assert.AreEqual(1, w.Workspaces.Restored)
+        Testing.Assert.IsTrue(w.OpenOfPath(mainA) != undefined)
+        any state = Json.Parse(w.Settings.Json("spark.workspaces"))
+        Testing.Assert.AreEqual(2, state.Keys().Length)
+        // at most 20: the oldest goes
+        for (var i = 0; i < 21; i = i + 1) {
+            w.Workspaces.Leave()
+            w.Workspaces.Restore(IO.Path.Combine(IO.Path.GetTempPath(), "spark-ws-many", "w" + i + ".firesln"))
+            // (only a change is saved)
+            var area = w.dock.Documents()
+            area.Horizontal = !area.Horizontal
+            w.Workspaces.Save(false)
+        }
+        w.Workspaces.Leave()
+        state = Json.Parse(w.Settings.Json("spark.workspaces"))
+        Testing.Assert.AreEqual(20, state.Keys().Length)
+        Testing.Assert.IsTrue(Spark.Services.J.Get(state, IO.Path.GetFullPath(b)) == undefined, "the oldest went")
+        w.Explorer.Close()
+        w.Services.Shutdown()
+    }
+
+    [Test "File > Close All But Pinned leaves the pinned documents open; Pin Document toggles; View > Reset Layout docks the panels hidden to an edge"]
+    undefined CloseAllButPinned() {
+        var sln = Fixture.Solution("ws-close")
+        var dir = IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App")
+        var main = IO.Path.Combine(dir, "main.fire")
+        var greeter = IO.Path.Combine(dir, "greeter.fire")
+        var w = SparkShots.Make("ws-close")
+        w.Begin(new string[0])
+        Testing.Assert.IsTrue(w.Explorer.Open(sln))
+        w.CloseWelcome()
+        w.OpenPath(main)
+        w.OpenPath(greeter)
+        w.PinDocument(w)
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "pinned"), w.statusText.Text)
+        Testing.Assert.AreEqual("*greeter.fire,main.fire", WsFixture.Tabs(w, 0))
+        w.CloseAllDocuments(w)
+        Testing.Assert.AreEqual("*greeter.fire", WsFixture.Tabs(w, 0))
+        Testing.Assert.IsTrue(w.OpenOfPath(main) == undefined)
+        w.PinDocument(w)
+        Testing.Assert.IsFalse(w.OpenOfPath(greeter).Tab.IsPinned)
+        w.CloseAllDocuments(w)
+        Testing.Assert.AreEqual(0, w.Open.Count)
+        // Reset Layout: the panels hidden to an edge are docked again
+        w.dock.AutoHideTool(w.panelErrors)
+        Testing.Assert.IsTrue(w.panelErrors.IsAutoHidden)
+        w.ResetLayout(w)
+        Testing.Assert.IsFalse(w.panelErrors.IsAutoHidden)
+        Testing.Assert.IsTrue(w.panelErrors.IsDocked)
+        w.Explorer.Close()
+        w.Services.Shutdown()
+    }
+}

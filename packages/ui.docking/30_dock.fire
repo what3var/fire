@@ -1535,14 +1535,15 @@ namespace UI.Docking {
             this.Changed()
         }
 
-        // Shows a hidden window again where it was (as a tab of its last pane if that is still there); a visible one becomes the visible tab of its pane.
+        // Shows a hidden window again where it was (as a tab of its last pane if that is still there; one hidden from the strip of its edge back in that
+        // strip); a visible one becomes the visible tab of its pane (one in the strip of its edge slides out).
         public undefined ShowTool(UI.Docking.ToolWindow window) {
             if (window.Pane() != undefined || this.AutoHiddenSide(window) >= 0) {
                 window.Activate()
                 return
             }
             if (window.WasAutoHidden) {
-                // back into the strip of its edge (with the others of its group that are still there), slid out
+                // back into the strip of its edge (with the others of its group that are still there; Activate slides it out)
                 this.Adopt(window)
                 window.WasAutoHidden = false
                 var list = this.AutoList(window.LastSide)
@@ -1552,7 +1553,6 @@ namespace UI.Docking {
                 }
                 list.Insert(at, window)
                 this.Changed()
-                this.SlideOut(window, true)
                 return
             }
             this.Adopt(window)

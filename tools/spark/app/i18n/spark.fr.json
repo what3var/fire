@@ -302,7 +302,11 @@
     "git.marks": "_États des fichiers dans l'explorateur",
     "git.marks.tip": "Affiche une lettre colorée à côté de chaque fichier modifié (M modifié, A ajouté, D supprimé, R renommé, ? nouveau, ! conflit) et un * sur les dossiers qui en contiennent. Un seul git status sert pour tous ; inactif si le dossier n'est pas un dépôt.",
     "tools.targets": "Installer des cibles s_upplémentaires...",
-    "tools.targets.tip": "Ouvre la page Cibles supplémentaires de l'assistant de configuration : anciens systèmes (DOS, Windows 3.1/9x, BIOS avec Open Watcom), ESP32 et ESP8266, téléchargés et installés à côté de forge."
+    "tools.targets.tip": "Ouvre la page Cibles supplémentaires de l'assistant de configuration : anciens systèmes (DOS, Windows 3.1/9x, BIOS avec Open Watcom), ESP32 et ESP8266, téléchargés et installés à côté de forge.",
+    "file.closeAll": "Fermer tout sauf les épinglés",
+    "file.closeAll.tip": "Ferme tous les documents qui ne sont pas épinglés (un document modifié demande d'abord).",
+    "file.pin": "Épingler / détacher le document",
+    "file.pin.tip": "Épingle le document actif : son onglet reste devant, « Fermer tout sauf les épinglés » le laisse ouvert, et il est de nouveau épinglé quand l'espace de travail est rouvert."
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -532,7 +536,9 @@
     "references": "{name} : {n} référence(s).",
     "git": "git : {branch}",
     "git.tip": "La branche courante (git : branche), le nombre de commits à envoyer et à récupérer et le nombre de fichiers modifiés. Un clic ouvre la vue du dépôt.",
-    "gitChanges": "{count} modifiés"
+    "gitChanges": "{count} modifiés",
+    "pinned": "{file} est épinglé.",
+    "unpinned": "{file} n'est plus épinglé."
   },
   "errors": {
     "errors": "Erreurs ({n})",
@@ -1991,5 +1997,9 @@
     "blocked": "La fenêtre n'a pas répondu pendant {seconds} s. Ce qui a pris du temps : {what}. {hint}",
     "blocked.how": "FIRE_SPARK_TRACE=1 (ou l'option --trace) écrit une trace de l'emploi du temps (docs/tools/spark.md, Trace).",
     "blocked.file": "La trace se trouve dans {file}."
+  },
+  "workspace": {
+    "missing": "spark : {file} de la dernière session de cet espace de travail n'existe plus - il n'a pas été ouvert.",
+    "failed": "spark : les documents de l'espace de travail n'ont pas tous pu être restaurés ({reason})."
   }
 }
