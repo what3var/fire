@@ -1,0 +1,73 @@
+// The raw form of a generic class - `new List()`, every type argument `any` - is a List<any> (DECISIONS Nachtrag 19.12.2026, option 1). It does not go
+// where a type argument is fixed: through `any` that is the ArgumentException of the check of the type arguments (D10) - a variable, a parameter, a return
+// value, a field; Dictionary, HashSet and a class of the program the same -, with what to write instead, in the VM and natively alike. The other direction
+// stays: a List<int> goes into a `List`, a `List<any>` and an `IEnumerable<int>` and keeps checking what goes in. So `l[i]` of a List<int> is an int.
+class Dog { public string name
+    construct(string n) { this.name = n }
+}
+class Box<T> { public T item }
+class IntBox : Box<int> { }
+class RawBag : List { }
+class H {
+    public List<int> field
+    public static int Count(List<int> l) { return l.Count }
+    public static int CountAny(List<any> l) { return l.Count }
+    public static int CountRaw(List l) { return l.Count }
+    public static int CountSeq(IEnumerable<int> l) { int n = 0; foreach (x in l) { n++ } return n }
+    public static int Len<T>(List<T> l) { return l.Count }
+    public static List<int> Back(any l) { return l }
+    public static string Keys(Dictionary<string, int> d) { return "keys " + d.Count }
+    public static string Set(HashSet<string> s) { return "set " + s.Count }
+    public static string Boxed(Box<int> b) { return "a Box<int>" }
+    public static string Dogs(List<Dog> l) { return "dogs " + l.Count }
+}
+any raw = new List()
+raw.Add(1); raw.Add("two")
+try { List<int> l = raw; print("never " + l.Count) } catch (ArgumentException e) { print("variable: " + e.Message) }
+try { print(H.Count(raw)) } catch (ArgumentException e) { print("parameter: " + e.Message) }
+try { print(H.Back(raw).Count) } catch (ArgumentException e) { print("return: " + e.Message) }
+var h = new H()
+try { h.field = raw; print("never") } catch (ArgumentException e) { print("field: " + e.Message) }
+any explicitAny = new List<any>()
+try { print(H.Count(explicitAny)) } catch (ArgumentException e) { print("List<any>: " + e.Message) }
+any dogs = new List()
+dogs.Add(new Dog("rex"))
+try { print(H.Dogs(dogs)) } catch (ArgumentException e) { print("class: " + e.Message) }
+any d = new Dictionary()
+try { print(H.Keys(d)) } catch (ArgumentException e) { print("dictionary: " + e.Message) }
+any half = new Dictionary<string, any>()
+try { print(H.Keys(half)) } catch (ArgumentException e) { print("half: " + e.Message) }
+any s = new HashSet()
+try { print(H.Set(s)) } catch (ArgumentException e) { print("hashset: " + e.Message) }
+any b = new Box()
+try { print(H.Boxed(b)) } catch (ArgumentException e) { print("box: " + e.Message) }
+any ib = new IntBox()
+print(H.Boxed(ib))
+any rb = new RawBag()
+try { print(H.Count(rb)) } catch (ArgumentException e) { print("derived from the raw form: " + e.Message) }
+// what takes the raw form: List, List<any>, a generic method (T is any)
+print("raw " + H.CountRaw(raw) + " " + H.CountAny(raw) + " " + H.Len(raw))
+// the other direction: a List<int> goes into List, List<any> and IEnumerable<int> - and keeps checking what goes in
+List<int> ints = new List<int>()
+ints.Add(3); ints.Add(4)
+print("typed " + H.CountRaw(ints) + " " + H.CountAny(ints) + " " + H.CountSeq(ints) + " " + H.Len(ints))
+List r2 = ints
+any viaAny = "x"
+try { r2.Add(viaAny) } catch (ArgumentException e) { print("still typed: " + e.Message) }
+any back = ints
+List<int> again = back
+print("again " + again.Count)
+// l[i] of a List<int> is an int: no raw list gets in, so nothing else can come out
+any peek = new List()
+peek.Add("s")
+int total = 0
+try {
+    List<int> p = peek
+    total = total + p[0]
+} catch (ArgumentException e) { print("index: refused at the declaration") }
+for (var i = 0; i < again.Count; i++) { total = total + again[i] }
+print("total " + total)
+// uncaught nowhere: catch-able like every ArgumentException
+try { any q = new List(); List<string> names = q } catch (Exception e) { print("Exception: " + e.Message) }
+//# build: -m debug
+//# name: debug build: the raw form is a List<any>: new List() does not go into a List<int> - variable, parameter, return value, field, Dictionary, HashSet, Box<T>, a class derived from the raw List; a List<int> goes into List and List<any>

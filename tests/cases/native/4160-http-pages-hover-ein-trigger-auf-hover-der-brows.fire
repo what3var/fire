@@ -9,7 +9,7 @@ class MenuPage {
         this.View = new UI.Panel(0, 0, 300, 200)
         var stack = new UI.StackPanel(0, 0, -1, -1)
         var label = new UI.Label("ready", 0, 0)
-        var menu = new List()
+        var menu = new List<UI.MenuItem>()
         menu.Add(new UI.MenuItem("Copy", func () on this => { this.status.Text = "copied" }))
         var more = new UI.MenuItem("More")
         more.Items.Add(new UI.MenuItem("Deep", func () on this => { this.status.Text = "deep" }))

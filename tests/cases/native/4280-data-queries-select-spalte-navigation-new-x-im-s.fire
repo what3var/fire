@@ -62,7 +62,7 @@ foreach (url in ["sqlite::memory:", "memory:"]) {
     print("in the program " + Json.Serialize(local))
     List<Total> totals = db.From<Order>().GroupBy(o => o.customerId).OrderBy(g => g.Key).Select(g => new Total(g.Key, g.Count(), g.Sum(o => o.total)))
     foreach (t in totals) { print("total " + t.customer + " " + t.count + " " + t.sum) }
-    List<int> big = db.From<Order>().GroupBy(o => o.customerId).Having(g => g.Count(o => o.status == Status.Paid) >= 2).Select(g => g.Key)
+    List<int> big = db.From<Order>().GroupBy(o => o.customerId).Having(g => g.Count(o => o.status == Status.Paid) >= 2).Select<int>(g => g.Key)   // (Key is any: the raw form List<any> would not go into a List<int> - DECISIONS 19.12.2026)
     print("big " + Json.Serialize(big))
     var groups = db.From<Order>().Where(o => o.total > 4).GroupBy(o => o.status).ToList()
     foreach (g in groups) { print("group " + g.Key + " " + g.Count() + " " + g.Max(o => o.total)) }

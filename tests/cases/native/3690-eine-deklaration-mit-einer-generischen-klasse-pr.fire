@@ -31,8 +31,9 @@ any pss = new Pair<string, string>()
 any dsi = new Dictionary<string, int>()
 any dis = new Dictionary<int, string>()
 any cat = new Cat()
-print(U.Ints(bi) + U.Ints(plain) + U.Ints(ib) + U.Ints(undefined) + U.Lists(li) + U.Pairs(psi) + U.Half(pss) + U.Dicts(dsi))
+print(U.Ints(bi) + U.Ints(ib) + U.Ints(undefined) + U.Lists(li) + U.Pairs(psi) + U.Half(pss) + U.Dicts(dsi))
 try { U.Ints(bs) } catch (ArgumentException e) { print("E1 " + e.Message) }
+try { U.Ints(plain) } catch (ArgumentException e) { print("E0 " + e.Message) }   // (the raw form is a Bag<any> - DECISIONS 19.12.2026, option 1)
 try { U.Lists(lf) } catch (ArgumentException e) { print("E2 " + e.Message) }
 try { U.Pairs(pss) } catch (ArgumentException e) { print("E3 " + e.Message) }
 try { U.Dicts(dis) } catch (ArgumentException e) { print("E4 " + e.Message) }
@@ -48,4 +49,4 @@ var target = new Bag<int>()
 target.Take(bi)
 try { target.Take(bs) } catch (ArgumentException e) { print("E11 " + e.Message) }
 print("end")
-//# name: Eine Deklaration mit einer generischen Klasse prueft die Typargumente (DECISIONS D10): Bag<int> b nimmt kein Bag<string> - Parameter, Feld, Rueckgabe, Variable, Reflection, Bag<T> in generischem Code; ohne bekannte Typargumente und abgeleitete Klassen gehen durch
+//# name: Eine Deklaration mit einer generischen Klasse prueft die Typargumente (DECISIONS D10): Bag<int> b nimmt kein Bag<string> - Parameter, Feld, Rueckgabe, Variable, Reflection, Bag<T> in generischem Code; die Rohform (new Bag(), ein Bag<any>) nicht (seit 19.12.2026), abgeleitete Klassen gehen durch

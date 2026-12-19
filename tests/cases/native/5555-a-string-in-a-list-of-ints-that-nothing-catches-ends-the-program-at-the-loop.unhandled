@@ -1,3 +1,3 @@
 Unhandled exception of type 'ArgumentException': Variable 'v' is an int, not String.
-   at H.Sum (5555-a-string-in-a-list-of-ints-that-nothing-catches-ends-the-program-at-the-loop.fire:6)
-   at <main> (5555-a-string-in-a-list-of-ints-that-nothing-catches-ends-the-program-at-the-loop.fire:15)
+   at H.Sum (5555-a-string-in-a-list-of-ints-that-nothing-catches-ends-the-program-at-the-loop.fire:19)
+   at <main> (5555-a-string-in-a-list-of-ints-that-nothing-catches-ends-the-program-at-the-loop.fire:28)

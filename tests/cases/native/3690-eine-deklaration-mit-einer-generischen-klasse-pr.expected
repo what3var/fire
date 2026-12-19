@@ -1,5 +1,6 @@
-okokokokok 0okokok 0
+okokokok 0okokok 0
 E1 Parameter 'b' is of type Bag<int>, not Bag<string>.
+E0 Parameter 'b' is of type Bag<int>, not Bag<any> (the raw form 'new Bag()' is a Bag<any>: write 'new Bag<int>()').
 E2 Parameter 'l' is of type List<int>, not List<float>.
 E3 Parameter 'p' is of type Pair<string, int>, not Pair<string, string>.
 E4 Parameter 'd' is of type Dictionary<string, int>, not Dictionary<int, string>.
