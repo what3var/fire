@@ -828,7 +828,7 @@ The menu has the built-in rows (*Undo*, *Redo*, *Cut*, *Copy*, *Paste*, *Select 
 | *Find in Files...* | `Ctrl+Shift+F` |
 
 Other text files get *Find in Files...* only. There is no *Format Document* (forge has no formatter yet) and no *Run to Cursor* (the debugger has no such
-command yet).
+command yet); both are planned (ROADMAP_IDE, *Offen: spätere Punkte*).
 
 **The text of the markup editor** has its own rows after the built-in ones: *Toggle Comment* (`Ctrl+Shift+C`, `<!-- ... -->` around each line, or taken off
 when all of them have it; also *Edit > Toggle Comment*), *Go to Code-Behind* (the `X.fxml.fire`, when it is there), *Show Generated Script*, *View* >
