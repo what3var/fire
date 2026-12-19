@@ -1006,6 +1006,7 @@ namespace SparkMarkup {
             this.Code.OnChange = func () on this => { this.Edited() }
             this.Code.OnCaret = func () on this => { this.Moved() }
             this.Code.OnCompletion = func (int offset) on this => { this.Complete(offset) }
+            this.Code.OnEditMenu = func (UI.MenuItem holder) on this => { this.AddTextMenuRows(holder) }
             this.TextSide.Add(this.Code)
             this.Panel.Add(this.TextSide)
             this.DesignSide = new UI.DockPanel(0, 0, -1, -1)
@@ -3046,6 +3047,85 @@ namespace SparkMarkup {
             if (root != undefined) { root.ShowMenu(this.Menu, this.Design.Ax + x, this.Design.Ay + y, this.Design) }
         }
 
+        // The rows the right click of the text adds (after Undo ... Select All of the code editor): Toggle Comment, the code-behind, the script forge makes
+        // of the markup, the view (text, text and design, design) and the Properties panel of the element at the caret.
+        public undefined AddTextMenuRows(UI.MenuItem holder) {
+            var editable = !this.Code.ReadOnly
+            holder.Add(this.Row("menu.toggleComment", "Ctrl+Shift+C", editable, func () on this => { this.ToggleComment() }))
+            holder.Add(UI.MenuItem.Separator())
+            holder.Add(this.Row("menu.codeBehind", "", this.CodeBehind() != "", func () on this => { this.OpenCodeBehind() }))
+            holder.Add(this.Row("menu.script", "", this.Host != undefined && this.Host.Forge != undefined, func () on this => { this.ShowScript() }))
+            var view = this.Row("tool.mode", "", true, undefined)
+            var names = ["mode.text", "mode.split", "mode.design"]
+            for (var i = 0; i < 3; i = i + 1) {
+                defined int m = i
+                var row = this.Row(names[i], "", true, func () on this => { this.SetMode((taking m)) })
+                row.Radio = true
+                row.IsChecked = this.Mode == i
+                view.Add(take row)
+            }
+            holder.Add(take view)
+            holder.Add(UI.MenuItem.Separator())
+            holder.Add(this.Row("menu.properties", "", this.Shown != undefined, func () on this => { this.FocusProperties() }))
+        }
+
+        // The code-behind of the markup (`X.fxml.fire` next to `X.fxml`); "": none.
+        public string CodeBehind() {
+            var path = this.Document.Path
+            if (path == "" || !IO.File.Exists(path + ".fire")) { return "" }
+            return path + ".fire"
+        }
+
+        public undefined OpenCodeBehind() {
+            var file = this.CodeBehind()
+            if (file != "" && this.Host != undefined) { this.Host.Open(file) }
+        }
+
+        // `<!-- -->` around the text of each line of the selection (after its indentation), or away when every line that is not empty has it - one step of undo.
+        public undefined ToggleComment() {
+            var c = this.Code
+            if (c.ReadOnly) { return }
+            var first = c.LineOf(c.SelectionStart)
+            var last = c.LineOf(c.SelectionStart + c.SelectionLength)
+            // (a selection that ends at the start of a line does not take that line)
+            if (last > first && c.SelectionStart + c.SelectionLength == c.OffsetOf(last, 0)) { last = last - 1 }
+            var all = true
+            var some = false
+            for (var l = first; l <= last; l = l + 1) {
+                var t = c.GetLine(l).Trim()
+                if (t == "") { continue }
+                some = true
+                if (!(t.StartsWith("<!--") && t.EndsWith("-->"))) { all = false }
+            }
+            if (!some) { return }
+            c.BeginGroup()
+            for (var k = last; k >= first; k = k - 1) {
+                var line = c.GetLine(k)
+                if (line.Trim() == "") { continue }
+                var start = c.OffsetOf(k, 0)
+                defined int indent = 0
+                while (indent < line.Length && (line[indent] == ' ' || line[indent] == '\t')) { indent = indent + 1 }
+                defined int end = line.Length
+                while (end > indent && (line[end - 1] == ' ' || line[end - 1] == '\t' || line[end - 1] == '\r')) { end = end - 1 }
+                if (all) {
+                    // (the closing first: the offsets of the opening stay)
+                    var close = end - 3
+                    var closeLength = 3
+                    var openLength = indent + 4 < close && line[indent + 4] == ' ' ? 5 : 4
+                    if (close - 1 >= indent + openLength && line[close - 1] == ' ') {
+                        close = close - 1
+                        closeLength = 4
+                    }
+                    c.Replace(start + close, closeLength, "")
+                    c.Replace(start + indent, openLength, "")
+                } else {
+                    c.Replace(start + end, 0, " -->")
+                    c.Replace(start + indent, 0, "<!-- ")
+                }
+            }
+            c.EndGroup()
+        }
+
         UI.MenuItem Row(string key, string shortcut, bool enabled, any action) {
             var m = new UI.MenuItem(SparkMarkup.MarkupEditor.T(key), take action)
             m.Shortcut = shortcut
@@ -3153,7 +3233,7 @@ namespace SparkMarkup {
                 if (this.Mode == 2) { return false }
             }
             if (command == "copy" || command == "selectAll" || command == "goToLine" || command == "find" || command == "findNext" || command == "findPrevious") { return this.Mode != 2 }
-            if (command == "cut" || command == "paste" || command == "delete" || command == "replace") { return !this.Code.ReadOnly && this.Mode != 2 }
+            if (command == "cut" || command == "paste" || command == "delete" || command == "replace" || command == "toggleComment") { return !this.Code.ReadOnly && this.Mode != 2 }
             return false
         }
 
@@ -3174,6 +3254,7 @@ namespace SparkMarkup {
             else if (command == "replace") { this.Code.OpenFind(true) }
             else if (command == "findNext") { this.Code.FindNext() }
             else if (command == "findPrevious") { this.Code.FindPrevious() }
+            else if (command == "toggleComment") { this.ToggleComment() }
             else { return false }
             return true
         }

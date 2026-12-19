@@ -159,7 +159,7 @@ class FrameTests {
         Testing.Assert.AreEqual("hello.fire - spark", w.Window.Title)   // (the title of the window: task bar, Alt+Tab)
         // the tools of a script: in full mode a strip at the top of its page, with the selectors and Start
         Testing.Assert.IsTrue(d.Strip != undefined)
-        Testing.Assert.AreEqual(2, t.Tools().Selectors().Count)
+        Testing.Assert.AreEqual(3, t.Tools().Selectors().Count)   // (mode, engine and the box of the classes and members)
         // typing makes it dirty, Save writes it and makes it clean
         w.UIRoot.SetFocus(t.Code)
         t.Code.InsertText("// more\n")

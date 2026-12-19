@@ -302,7 +302,11 @@
     "git.marks": "_Dateizustände im Explorer",
     "git.marks.tip": "Zeigt neben jeder geänderten Datei einen farbigen Buchstaben (M geändert, A neu im Index, D gelöscht, R umbenannt, ? neu, ! Konflikt) und ein * an Ordnern, die solche Dateien enthalten. Ein einziges git status bedient alle; aus, wenn der Ordner kein Repository ist.",
     "tools.targets": "Zusätzliche _Targets installieren...",
-    "tools.targets.tip": "Öffnet die Seite Zusätzliche Targets des Einrichtungsassistenten: alte Systeme (DOS, Windows 3.1/9x, BIOS mit Open Watcom), ESP32 und ESP8266 - geladen und neben forge installiert."
+    "tools.targets.tip": "Öffnet die Seite Zusätzliche Targets des Einrichtungsassistenten: alte Systeme (DOS, Windows 3.1/9x, BIOS mit Open Watcom), ESP32 und ESP8266 - geladen und neben forge installiert.",
+    "edit.findInFiles": "In _Dateien suchen...",
+    "edit.findInFiles.tip": "Im aktuellen Dokument, in den offenen Dokumenten, im Projekt, in der Solution oder in einem Ordner suchen - und dort ersetzen",
+    "edit.openMarkup": "_Markup öffnen (Designer)",
+    "view.findResults": "Such_ergebnisse"
   },
   "hamburger": {
     "tip": "Menü (Alt+M)",
@@ -356,7 +360,9 @@
     "target.group.other": "Weitere",
     "target.none": "Keine Ziele (forge nicht gefunden)",
     "target.chosen": "Ziel des Builds: {name}",
-    "quick": "Schnellbuild für Tests (der Hase): ohne Optimierung (-O0), in Einheiten nebeneinander gebaut - kein Release"
+    "quick": "Schnellbuild für Tests (der Hase): ohne Optimierung (-O0), in Einheiten nebeneinander gebaut - kein Release",
+    "members.tip": "Die Klassen und Member der Datei - angezeigt wird der des Cursors; eine Auswahl springt dorthin",
+    "members.none": "(keine Klassen)"
   },
   "selector": {
     "debug": "Debug",
@@ -419,7 +425,8 @@
     "runtime.cpuSplit": "CPU {value} % (Programm {program} %)",
     "runtime.memorySplit": "Speicher {value} (Programm {program})",
     "todo": "Todo",
-    "git": "Git"
+    "git": "Git",
+    "find": "Suchergebnisse"
   },
   "status": {
     "openedMany": "{count} Dateien geöffnet.",
@@ -1991,5 +1998,51 @@
     "blocked": "Das Fenster hat {seconds} s lang nicht gearbeitet. Was lange gedauert hat: {what}. {hint}",
     "blocked.how": "FIRE_SPARK_TRACE=1 (oder die Option --trace) schreibt einen Ablaufbericht, wohin die Zeit geht (docs/tools/spark.md, Trace).",
     "blocked.file": "Der Ablaufbericht liegt in {file}."
+  },
+  "find": {
+    "input": "Suchen",
+    "input.hint": "Text oder Muster (Enter: suchen)",
+    "replace": "Ersetzen",
+    "replace.hint": "Ersetzung - die Liste zeigt das Ergebnis (Enter: alle ersetzen)",
+    "filter": "Dateien",
+    "filter.hint": "*.fire;*.fxml - leer: alle Dateien",
+    "case": "Aa",
+    "case.tip": "Groß-/Kleinschreibung beachten",
+    "word": "[ab]",
+    "word.tip": "Nur ganzes Wort",
+    "regex": ".*",
+    "regex.tip": "Regulärer Ausdruck ($1 in der Ersetzung: die erste Gruppe)",
+    "scope.tip": "Wo gesucht wird",
+    "scope.document": "Aktuelles Dokument",
+    "scope.open": "Offene Dokumente",
+    "scope.project": "Aktuelles Projekt",
+    "scope.solution": "Ganze Solution",
+    "scope.folder": "Ordner...",
+    "scope.folderNamed": "Ordner: {folder}",
+    "scope.folderTitle": "In Ordner suchen",
+    "start": "Alle suchen",
+    "start.tip": "Alle Treffer suchen (Enter im Feld)",
+    "stop": "Anhalten",
+    "replaceAll": "Alle ersetzen",
+    "replaceAll.tip": "Jeden Treffer der Liste ersetzen (nach einer Rückfrage; Bearbeiten > Refactoring > Refactoring rückgängig nimmt es zurück)",
+    "clear": "Leeren",
+    "noDocument": "Kein Dokument mit Datei ist geöffnet.",
+    "noFolder": "Zuerst einen Ordner wählen.",
+    "noSolution": "Weder eine Solution noch ein Dokument ist geöffnet.",
+    "empty": "Suchbegriff eingeben.",
+    "invalid": "Suche nicht möglich: {reason}",
+    "searching": "Suche läuft...",
+    "progress": "Bisher {matches} Treffer in {files} Dateien ({searched} Dateien durchsucht)...",
+    "done": "{matches} Treffer in {files} Dateien ({searched} Dateien durchsucht)",
+    "stopped": "Angehalten: {matches} Treffer in {files} Dateien ({searched} Dateien durchsucht)",
+    "truncated": "Die ersten {matches} Treffer in {files} Dateien - dort hat die Suche aufgehört",
+    "replaceBusy": "Die Suche läuft noch.",
+    "replaceNothing": "Nichts zu ersetzen - zuerst suchen.",
+    "replaceStale": "Diese Dateien haben sich seit der Suche geändert: {files} - erneut suchen.",
+    "replaceAsk": "{matches} Treffer in {files} Dateien durch \"{text}\" ersetzen?",
+    "replaceTitle": "In Dateien ersetzen",
+    "replaceFailed": "Nichts wurde ersetzt: {reason}",
+    "replaceLabel": "In Dateien ersetzen",
+    "replaced": "{matches} Treffer in {files} Dateien ersetzt."
   }
 }

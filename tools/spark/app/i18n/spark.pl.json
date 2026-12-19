@@ -302,7 +302,11 @@
     "git.marks": "_Stany plików w eksploratorze",
     "git.marks.tip": "Pokazuje kolorową literę przy każdym zmienionym pliku (M zmieniony, A dodany, D usunięty, R zmieniona nazwa, ? nowy, ! konflikt) i * przy folderach, które takie pliki zawierają. Jedno git status obsługuje wszystkie; wyłączone, gdy folder nie jest repozytorium.",
     "tools.targets": "Zainstaluj dodatkowe _cele...",
-    "tools.targets.tip": "Otwiera stronę Dodatkowe cele kreatora konfiguracji: stare systemy (DOS, Windows 3.1/9x, BIOS z Open Watcom), ESP32 i ESP8266 - pobierane i instalowane obok forge."
+    "tools.targets.tip": "Otwiera stronę Dodatkowe cele kreatora konfiguracji: stare systemy (DOS, Windows 3.1/9x, BIOS z Open Watcom), ESP32 i ESP8266 - pobierane i instalowane obok forge.",
+    "edit.findInFiles": "Znajdź w _plikach...",
+    "edit.findInFiles.tip": "Szukaj w bieżącym dokumencie, w otwartych dokumentach, w projekcie, w rozwiązaniu lub w folderze - i zamieniaj tam",
+    "edit.openMarkup": "Otwórz _znaczniki (projektant)",
+    "view.findResults": "Wyniki _wyszukiwania"
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -356,7 +360,9 @@
     "target.group.other": "Inne",
     "target.none": "Brak celów (nie znaleziono forge)",
     "target.chosen": "Cel kompilacji: {name}",
-    "quick": "Szybka kompilacja do testów (zając): bez optymalizacji (-O0), w jednostkach obok siebie; to nie wersja Release"
+    "quick": "Szybka kompilacja do testów (zając): bez optymalizacji (-O0), w jednostkach obok siebie; to nie wersja Release",
+    "members.tip": "Klasy i składowe pliku - pokazana jest ta przy kursorze; wybierz jedną, aby tam przejść",
+    "members.none": "(brak klas)"
   },
   "selector": {
     "debug": "Debug",
@@ -419,7 +425,8 @@
     "runtime.cpuSplit": "CPU {value} % (program {program} %)",
     "runtime.memorySplit": "Pamięć {value} (program {program})",
     "todo": "Zadania",
-    "git": "Git"
+    "git": "Git",
+    "find": "Wyniki wyszukiwania"
   },
   "status": {
     "openedMany": "Otwarto pliki: {count}.",
@@ -1991,5 +1998,51 @@
     "blocked": "Okno nie reagowało przez {seconds} s. Co trwało długo: {what}. {hint}",
     "blocked.how": "FIRE_SPARK_TRACE=1 (lub opcja --trace) zapisuje dziennik tego, na co idzie czas (docs/tools/spark.md, Trace).",
     "blocked.file": "Dziennik jest w {file}."
+  },
+  "find": {
+    "input": "Znajdź",
+    "input.hint": "Tekst lub wzorzec (Enter: szukaj)",
+    "replace": "Zamień",
+    "replace.hint": "Zamiennik - lista pokazuje wynik (Enter: zamień wszystko)",
+    "filter": "Pliki",
+    "filter.hint": "*.fire;*.fxml - puste: wszystkie pliki",
+    "case": "Aa",
+    "case.tip": "Uwzględniaj wielkość liter",
+    "word": "[ab]",
+    "word.tip": "Całe słowo",
+    "regex": ".*",
+    "regex.tip": "Wyrażenie regularne ($1 w zamienniku: pierwsza grupa)",
+    "scope.tip": "Gdzie szukać",
+    "scope.document": "Bieżący dokument",
+    "scope.open": "Otwarte dokumenty",
+    "scope.project": "Bieżący projekt",
+    "scope.solution": "Całe rozwiązanie",
+    "scope.folder": "Folder...",
+    "scope.folderNamed": "Folder: {folder}",
+    "scope.folderTitle": "Szukaj w folderze",
+    "start": "Znajdź wszystko",
+    "start.tip": "Znajdź wszystkie wystąpienia (Enter w polu)",
+    "stop": "Zatrzymaj",
+    "replaceAll": "Zamień wszystko",
+    "replaceAll.tip": "Zamień każde wystąpienie z listy (po pytaniu; Edycja > Refaktoryzacja > Cofnij refaktoryzację to odwraca)",
+    "clear": "Wyczyść",
+    "noDocument": "Nie jest otwarty żaden dokument z plikiem.",
+    "noFolder": "Najpierw wybierz folder.",
+    "noSolution": "Nie jest otwarte ani rozwiązanie, ani dokument.",
+    "empty": "Wpisz, czego szukać.",
+    "invalid": "Nie można szukać: {reason}",
+    "searching": "Wyszukiwanie...",
+    "progress": "Na razie {matches} wystąpień w {files} plikach (przeszukano {searched} plików)...",
+    "done": "{matches} wystąpień w {files} plikach (przeszukano {searched} plików)",
+    "stopped": "Zatrzymano: {matches} wystąpień w {files} plikach (przeszukano {searched} plików)",
+    "truncated": "Pierwsze {matches} wystąpień w {files} plikach - tu wyszukiwanie się zatrzymało",
+    "replaceBusy": "Wyszukiwanie wciąż trwa.",
+    "replaceNothing": "Nie ma czego zamienić - najpierw wyszukaj.",
+    "replaceStale": "Te pliki zmieniły się od wyszukiwania: {files} - wyszukaj ponownie.",
+    "replaceAsk": "Zamienić {matches} wystąpień w {files} plikach na \"{text}\"?",
+    "replaceTitle": "Zamień w plikach",
+    "replaceFailed": "Nic nie zostało zamienione: {reason}",
+    "replaceLabel": "Zamień w plikach",
+    "replaced": "Zamieniono {matches} wystąpień w {files} plikach."
   }
 }

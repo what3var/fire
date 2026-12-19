@@ -302,7 +302,11 @@
     "git.marks": "_États des fichiers dans l'explorateur",
     "git.marks.tip": "Affiche une lettre colorée à côté de chaque fichier modifié (M modifié, A ajouté, D supprimé, R renommé, ? nouveau, ! conflit) et un * sur les dossiers qui en contiennent. Un seul git status sert pour tous ; inactif si le dossier n'est pas un dépôt.",
     "tools.targets": "Installer des cibles s_upplémentaires...",
-    "tools.targets.tip": "Ouvre la page Cibles supplémentaires de l'assistant de configuration : anciens systèmes (DOS, Windows 3.1/9x, BIOS avec Open Watcom), ESP32 et ESP8266, téléchargés et installés à côté de forge."
+    "tools.targets.tip": "Ouvre la page Cibles supplémentaires de l'assistant de configuration : anciens systèmes (DOS, Windows 3.1/9x, BIOS avec Open Watcom), ESP32 et ESP8266, téléchargés et installés à côté de forge.",
+    "edit.findInFiles": "Rechercher dans les _fichiers...",
+    "edit.findInFiles.tip": "Rechercher dans le document actuel, les documents ouverts, le projet, la solution ou un dossier - et y remplacer",
+    "edit.openMarkup": "Ouvrir le _balisage (concepteur)",
+    "view.findResults": "Résultats de _recherche"
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -356,7 +360,9 @@
     "target.group.other": "Autres",
     "target.none": "Aucune cible (forge introuvable)",
     "target.chosen": "Cible de la génération : {name}",
-    "quick": "Génération rapide pour les tests (le lièvre) : sans optimisation (-O0), en unités côte à côte ; pas une version Release"
+    "quick": "Génération rapide pour les tests (le lièvre) : sans optimisation (-O0), en unités côte à côte ; pas une version Release",
+    "members.tip": "Les classes et membres du fichier - celui du curseur est affiché ; choisissez-en un pour y aller",
+    "members.none": "(aucune classe)"
   },
   "selector": {
     "vm": "VM",
@@ -494,7 +500,8 @@
     "runtime.cpuSplit": "CPU {value} % (programme {program} %)",
     "runtime.memorySplit": "Mémoire {value} (programme {program})",
     "todo": "À faire",
-    "git": "Git"
+    "git": "Git",
+    "find": "Résultats de recherche"
   },
   "status": {
     "openedMany": "{count} fichiers ouverts.",
@@ -1991,5 +1998,51 @@
     "blocked": "La fenêtre n'a pas répondu pendant {seconds} s. Ce qui a pris du temps : {what}. {hint}",
     "blocked.how": "FIRE_SPARK_TRACE=1 (ou l'option --trace) écrit une trace de l'emploi du temps (docs/tools/spark.md, Trace).",
     "blocked.file": "La trace se trouve dans {file}."
+  },
+  "find": {
+    "input": "Rechercher",
+    "input.hint": "Texte ou motif (Entrée : rechercher)",
+    "replace": "Remplacer",
+    "replace.hint": "Remplacement - la liste montre le résultat (Entrée : tout remplacer)",
+    "filter": "Fichiers",
+    "filter.hint": "*.fire;*.fxml - vide : tous les fichiers",
+    "case": "Aa",
+    "case.tip": "Respecter la casse",
+    "word": "[ab]",
+    "word.tip": "Mot entier",
+    "regex": ".*",
+    "regex.tip": "Expression régulière ($1 dans le remplacement : le premier groupe)",
+    "scope.tip": "Où rechercher",
+    "scope.document": "Document actuel",
+    "scope.open": "Documents ouverts",
+    "scope.project": "Projet actuel",
+    "scope.solution": "Toute la solution",
+    "scope.folder": "Dossier...",
+    "scope.folderNamed": "Dossier : {folder}",
+    "scope.folderTitle": "Rechercher dans le dossier",
+    "start": "Tout rechercher",
+    "start.tip": "Rechercher toutes les occurrences (Entrée dans le champ)",
+    "stop": "Arrêter",
+    "replaceAll": "Tout remplacer",
+    "replaceAll.tip": "Remplacer chaque occurrence de la liste (après une question ; Édition > Refactoriser > Annuler la refactorisation l'annule)",
+    "clear": "Vider",
+    "noDocument": "Aucun document avec fichier n'est ouvert.",
+    "noFolder": "Choisissez d'abord un dossier.",
+    "noSolution": "Aucune solution ni aucun document n'est ouvert.",
+    "empty": "Saisissez ce qu'il faut rechercher.",
+    "invalid": "Recherche impossible : {reason}",
+    "searching": "Recherche...",
+    "progress": "Jusqu'ici {matches} occurrences dans {files} fichiers ({searched} fichiers parcourus)...",
+    "done": "{matches} occurrences dans {files} fichiers ({searched} fichiers parcourus)",
+    "stopped": "Arrêté : {matches} occurrences dans {files} fichiers ({searched} fichiers parcourus)",
+    "truncated": "Les {matches} premières occurrences dans {files} fichiers - la recherche s'est arrêtée là",
+    "replaceBusy": "La recherche est encore en cours.",
+    "replaceNothing": "Rien à remplacer - recherchez d'abord.",
+    "replaceStale": "Ces fichiers ont changé depuis la recherche : {files} - recherchez à nouveau.",
+    "replaceAsk": "Remplacer {matches} occurrences dans {files} fichiers par « {text} » ?",
+    "replaceTitle": "Remplacer dans les fichiers",
+    "replaceFailed": "Rien n'a été remplacé : {reason}",
+    "replaceLabel": "Remplacer dans les fichiers",
+    "replaced": "{matches} occurrences remplacées dans {files} fichiers."
   }
 }

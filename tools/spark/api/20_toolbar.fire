@@ -35,12 +35,17 @@ namespace Spark {
         public List<string> Choices
         public defined int Selected = -1
         public lambda<int> OnSelect
+        // (1.10) a selector as a tree - the box of the build target: the indent of each choice (0 at the left edge, 1 a step to the right ...), so the
+        // choices show who belongs to whom (the classes of a file with their members); empty: a plain selector. And the width of its box (0: spark's).
+        public List<int> Levels
+        public defined int Width = 0
 
         construct(Spark.ToolKind kind = Spark.ToolKind.Command, string id = "", string text = "") {
             this.Kind = kind
             this.Id = id
             this.Text = text
             this.Choices = new List<string>()
+            this.Levels = new List<int>()
         }
 
         // The text of the chosen value of a selector ("" none).

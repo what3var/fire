@@ -302,7 +302,11 @@
     "git.marks": "_Estados de archivos en el explorador",
     "git.marks.tip": "Muestra una letra de color junto a cada archivo cambiado (M cambiado, A añadido, D borrado, R renombrado, ? nuevo, ! conflicto) y un * en las carpetas que los contienen. Un solo git status sirve para todos; desactivado si la carpeta no es un repositorio.",
     "tools.targets": "Instalar destinos _adicionales...",
-    "tools.targets.tip": "Abre la página Destinos adicionales del asistente de configuración: sistemas antiguos (DOS, Windows 3.1/9x, BIOS con Open Watcom), ESP32 y ESP8266, descargados e instalados junto a forge."
+    "tools.targets.tip": "Abre la página Destinos adicionales del asistente de configuración: sistemas antiguos (DOS, Windows 3.1/9x, BIOS con Open Watcom), ESP32 y ESP8266, descargados e instalados junto a forge.",
+    "edit.findInFiles": "Buscar en _archivos...",
+    "edit.findInFiles.tip": "Buscar en el documento actual, en los documentos abiertos, en el proyecto, en la solución o en una carpeta, y reemplazar allí",
+    "edit.openMarkup": "Abrir _marcado (diseñador)",
+    "view.findResults": "Resultados de _búsqueda"
   },
   "hamburger": {
     "tip": "Menú (Alt+M)",
@@ -356,7 +360,9 @@
     "target.group.other": "Otros",
     "target.none": "Sin destinos (no se encontró forge)",
     "target.chosen": "Destino de la compilación: {name}",
-    "quick": "Compilación rápida para pruebas (la liebre): sin optimizar (-O0), en unidades en paralelo; no es una versión Release"
+    "quick": "Compilación rápida para pruebas (la liebre): sin optimizar (-O0), en unidades en paralelo; no es una versión Release",
+    "members.tip": "Las clases y miembros del archivo: se muestra el del cursor; elija uno para ir allí",
+    "members.none": "(sin clases)"
   },
   "selector": {
     "vm": "VM",
@@ -494,7 +500,8 @@
     "runtime.cpuSplit": "CPU {value} % (programa {program} %)",
     "runtime.memorySplit": "Memoria {value} (programa {program})",
     "todo": "Tareas",
-    "git": "Git"
+    "git": "Git",
+    "find": "Resultados de búsqueda"
   },
   "status": {
     "openedMany": "Se abrieron {count} archivos.",
@@ -1991,5 +1998,51 @@
     "blocked": "La ventana no respondió durante {seconds} s. Lo que tardó: {what}. {hint}",
     "blocked.how": "FIRE_SPARK_TRACE=1 (o la opción --trace) escribe un registro de dónde se va el tiempo (docs/tools/spark.md, Trace).",
     "blocked.file": "El registro está en {file}."
+  },
+  "find": {
+    "input": "Buscar",
+    "input.hint": "Texto o patrón (Intro: buscar)",
+    "replace": "Reemplazar",
+    "replace.hint": "Reemplazo: la lista muestra el resultado (Intro: reemplazar todo)",
+    "filter": "Archivos",
+    "filter.hint": "*.fire;*.fxml - vacío: todos los archivos",
+    "case": "Aa",
+    "case.tip": "Coincidir mayúsculas y minúsculas",
+    "word": "[ab]",
+    "word.tip": "Palabra completa",
+    "regex": ".*",
+    "regex.tip": "Expresión regular ($1 en el reemplazo: el primer grupo)",
+    "scope.tip": "Dónde buscar",
+    "scope.document": "Documento actual",
+    "scope.open": "Documentos abiertos",
+    "scope.project": "Proyecto actual",
+    "scope.solution": "Toda la solución",
+    "scope.folder": "Carpeta...",
+    "scope.folderNamed": "Carpeta: {folder}",
+    "scope.folderTitle": "Buscar en carpeta",
+    "start": "Buscar todo",
+    "start.tip": "Buscar todas las coincidencias (Intro en el campo)",
+    "stop": "Detener",
+    "replaceAll": "Reemplazar todo",
+    "replaceAll.tip": "Reemplazar cada coincidencia de la lista (tras una pregunta; Editar > Refactorizar > Deshacer refactorización lo revierte)",
+    "clear": "Vaciar",
+    "noDocument": "No hay ningún documento con archivo abierto.",
+    "noFolder": "Elija primero una carpeta.",
+    "noSolution": "No hay ninguna solución ni documento abierto.",
+    "empty": "Escriba qué buscar.",
+    "invalid": "No se puede buscar: {reason}",
+    "searching": "Buscando...",
+    "progress": "Hasta ahora {matches} coincidencias en {files} archivos ({searched} archivos revisados)...",
+    "done": "{matches} coincidencias en {files} archivos ({searched} archivos revisados)",
+    "stopped": "Detenido: {matches} coincidencias en {files} archivos ({searched} archivos revisados)",
+    "truncated": "Las primeras {matches} coincidencias en {files} archivos: la búsqueda se detuvo ahí",
+    "replaceBusy": "La búsqueda aún está en curso.",
+    "replaceNothing": "Nada que reemplazar: busque primero.",
+    "replaceStale": "Estos archivos cambiaron desde la búsqueda: {files}; busque de nuevo.",
+    "replaceAsk": "¿Reemplazar {matches} coincidencias en {files} archivos por \"{text}\"?",
+    "replaceTitle": "Reemplazar en archivos",
+    "replaceFailed": "No se reemplazó nada: {reason}",
+    "replaceLabel": "Reemplazar en archivos",
+    "replaced": "{matches} coincidencias reemplazadas en {files} archivos."
   }
 }

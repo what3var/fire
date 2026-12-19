@@ -199,7 +199,11 @@ namespace UI {
                     if (c == 90 || c == 122) { g.Close() }
                     continue
                 }
-                // a number
+                // a number - a character that starts none (".*", "#") is skipped: the reader would stand on it for ever
+                if (c != 45 && c != 46 && (c < 48 || c > 57)) {
+                    pos = pos + 1
+                    continue
+                }
                 var sign = 1
                 if (c == 45) {
                     sign = -1

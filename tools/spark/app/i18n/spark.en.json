@@ -302,7 +302,11 @@
     "git.marks": "File _States in the Explorer",
     "git.marks.tip": "Shows a coloured letter next to each file the working tree has changed (M changed, A added, D deleted, R renamed, ? new, ! conflict) and a * on the folders that hold such files. One git status serves all of them; off when the folder is no repository.",
     "tools.targets": "Install Additional _Targets...",
-    "tools.targets.tip": "Opens the page Additional targets of the Setup Wizard: old systems (DOS, Windows 3.1/9x, BIOS with Open Watcom), ESP32 and ESP8266 - downloaded and installed next to forge."
+    "tools.targets.tip": "Opens the page Additional targets of the Setup Wizard: old systems (DOS, Windows 3.1/9x, BIOS with Open Watcom), ESP32 and ESP8266 - downloaded and installed next to forge.",
+    "edit.findInFiles": "Find in _Files...",
+    "edit.findInFiles.tip": "Search the current document, the open documents, the project, the solution or a folder - and replace there",
+    "edit.openMarkup": "Open _Markup (Designer)",
+    "view.findResults": "Find Re_sults"
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -356,7 +360,9 @@
     "target.group.other": "Other",
     "target.none": "No targets (forge not found)",
     "target.chosen": "Build target: {name}",
-    "quick": "Quick build for tests (the hare): no optimisation (-O0), built in units side by side - not a release"
+    "quick": "Quick build for tests (the hare): no optimisation (-O0), built in units side by side - not a release",
+    "members.tip": "The classes and members of the file - the one of the caret is shown; choose one to go there",
+    "members.none": "(no classes)"
   },
   "selector": {
     "debug": "Debug",
@@ -419,7 +425,8 @@
     "runtime.cpuSplit": "CPU {value} % (program {program} %)",
     "runtime.memorySplit": "Memory {value} (program {program})",
     "todo": "Todo",
-    "git": "Git"
+    "git": "Git",
+    "find": "Find Results"
   },
   "status": {
     "openedMany": "Opened {count} files.",
@@ -1991,5 +1998,51 @@
     "blocked": "The window did not run for {seconds} s. What took long: {what}. {hint}",
     "blocked.how": "FIRE_SPARK_TRACE=1 (or the option --trace) writes a trace of where the time goes (docs/tools/spark.md, Trace).",
     "blocked.file": "The trace is in {file}."
+  },
+  "find": {
+    "input": "Find",
+    "input.hint": "Text or pattern (Enter: find)",
+    "replace": "Replace",
+    "replace.hint": "Replacement - the list shows the result (Enter: replace all)",
+    "filter": "Files",
+    "filter.hint": "*.fire;*.fxml - empty: all files",
+    "case": "Aa",
+    "case.tip": "Match case",
+    "word": "[ab]",
+    "word.tip": "Whole word",
+    "regex": ".*",
+    "regex.tip": "Regular expression ($1 in the replacement: the first group)",
+    "scope.tip": "Where to search",
+    "scope.document": "Current document",
+    "scope.open": "Open documents",
+    "scope.project": "Current project",
+    "scope.solution": "Whole solution",
+    "scope.folder": "Folder...",
+    "scope.folderNamed": "Folder: {folder}",
+    "scope.folderTitle": "Search in Folder",
+    "start": "Find All",
+    "start.tip": "Find every match (Enter in the field)",
+    "stop": "Stop",
+    "replaceAll": "Replace All",
+    "replaceAll.tip": "Replace every match of the list (after a question; Edit > Refactor > Undo Refactoring takes it back)",
+    "clear": "Clear",
+    "noDocument": "No document with a file is open.",
+    "noFolder": "Choose a folder first.",
+    "noSolution": "No solution and no document is open.",
+    "empty": "Type what to find.",
+    "invalid": "Cannot search: {reason}",
+    "searching": "Searching...",
+    "progress": "{matches} matches in {files} files so far ({searched} files searched)...",
+    "done": "{matches} matches in {files} files ({searched} files searched)",
+    "stopped": "Stopped: {matches} matches in {files} files ({searched} files searched)",
+    "truncated": "The first {matches} matches in {files} files - the search stopped there",
+    "replaceBusy": "The search is still running.",
+    "replaceNothing": "Nothing to replace - find first.",
+    "replaceStale": "These files changed since the search: {files} - find again.",
+    "replaceAsk": "Replace {matches} matches in {files} files with \"{text}\"?",
+    "replaceTitle": "Replace in Files",
+    "replaceFailed": "Nothing was replaced: {reason}",
+    "replaceLabel": "Replace in Files",
+    "replaced": "{matches} matches replaced in {files} files."
   }
 }
