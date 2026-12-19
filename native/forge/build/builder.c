@@ -670,6 +670,18 @@ static FcList* nbLinesWith(FcCtx* c, const char* path, const char* prefix, int m
     free(data);
     return l;
 }
+/* TinyCC for Windows (0.9.27) has no winsock2.h, ws2tcpip.h and ws2_32.def: the sockets of the runtime (fire_rt.h, fire_debug.h) and of the net package take
+ * them from native/runtime/tcc - its include folder when the tcc has no winsock2.h of its own, its lib folder (ws2_32.def, for -lws2_32) when the tcc has
+ * no ws2_32.def. */
+static void nbTccWinsock(FcCtx* c, const NbToolchain* t, FcBuf* args) {
+    const char* program = nbFindC(c, t);
+    const char* home = program ? fcDirectoryName(c, program) : NULL;
+    const char* own = nbCombine(c, nbCombine(c, nbNativeRoot, "runtime"), "tcc");
+    if (!nbFileExists(nbCombine(c, own, "include/winsock2.h"))) return;
+    if (!home || (!nbFileExists(nbCombine(c, home, "include/winsock2.h")) && !nbFileExists(nbCombine(c, home, "include/winapi/winsock2.h"))))
+        fcBufFmt(args, "-I\"%s\" ", nbCombine(c, own, "include"));
+    if (!home || !nbFileExists(nbCombine(c, home, "lib/ws2_32.def"))) fcBufFmt(args, "-L\"%s\" ", nbCombine(c, own, "lib"));
+}
 /* the compiler command line for the generated file (CompilerCommand). language: "c++" or "c". */
 static NbCommand* nbCompilerCommand(FcCtx* c, const NbToolchain* t, const FgTarget* target, const char* cppFile, const char* includeDir, const char* exe, bool sharedLibrary,
     FcList* extraIncludeDirs, bool gui, const char* language, bool compileOnly, FcList* extraInputs, const char* programFile, const char* natives, bool sections) {
@@ -792,6 +804,7 @@ static NbCommand* nbCompilerCommand(FcCtx* c, const NbToolchain* t, const FgTarg
         for (i = 0; i < extraInputs->count; i++) fcBufFmt(&args, "\"%s\" ", (const char*)extraInputs->items[i]);
         fcBufFmt(&args, "-I\"%s\" ", includeDir);
         for (i = 0; i < includes->count; i++) fcBufFmt(&args, "-I\"%s\" ", (const char*)includes->items[i]);
+        if (tcc && streq0(target->platform, "windows")) nbTccWinsock(c, t, &args);
         fcBufFmt(&args, "-o \"%s\"", exe);
         if (compileOnly && streq0(kind, "emscripten")) for (i = 0; i < libs->count; i++) if (fcStartsWith((const char*)libs->items[i], "-s")) fcBufFmt(&args, " %s", (const char*)libs->items[i]);
         if (compileOnly) {
