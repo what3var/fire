@@ -57,6 +57,7 @@ static const char* xFieldTail(FgSC* x, const char* field) { return FieldTail(g, 
 static const char* xProbedSetter(FgSC* x, const FcRtClass* rc, const char* obj, const char* field, const char* value) {
     return MayBeProbed(g, rc, field) ? fcFmt(g->c, "if (FIRE_UNLIKELY(objAt(%s)->h.flags & 2)) %s(%s, %s%s); else ", obj, FieldFn(g, "sf", field), obj, value, xFieldTail(x, field)) : "";
 }
+static const char* ExactNewTArgs(FgGen* gg, const FcRtClass* rc, const char* text);
 typedef struct FgDenyCtx { FgSC* x; const FcRtClass* rc; const char* method; FgFuncKind kind; const char* what; } FgDenyCtx;
 static const char* fgDenied(void* ctx, const FcRtClass* declaring, int access) {
     FgDenyCtx* dc = (FgDenyCtx*)ctx;
@@ -83,7 +84,8 @@ static FgStep xOverloadedCall(FgSC* x, const FcRtClass* rc, const char* method, 
     if (newClass) {
         const char* ownerExpr = owned ? fcFmt(g->c, "objOwned(asObj(%s))", S(slot)) : fcFmt(g->c, "&%s", OwnerList());
         const char* typeArgsSet = g->pendingNewTArgs ? fcFmt(g->c, "objSetTArgs(asObj(o), %s); ", g->pendingNewTArgs) : "";
-        g->pendingNewTArgs = NULL;
+        const char* exactTArgs = g->pendingNewTArgs ? ExactNewTArgs(g, newClass->rc, g->pendingNewTArgsText) : NULL;
+        g->pendingNewTArgs = NULL; g->pendingNewTArgsText = NULL;
         {
             const char* make = NewObjectCall(g, newClass, ownerExpr);
             const char* enter = RecInitEnter(newClass);
@@ -94,7 +96,7 @@ static FgStep xOverloadedCall(FgSC* x, const FcRtClass* rc, const char* method, 
         ArgsAfter(argc, mask, S(slot));
         Check();
         SetR(slot, false);
-        SetT(slot, ObjType(g, newClass->rc)); g->kindsKept = true;
+        SetT(slot, ExactObjType(g, newClass->rc, exactTArgs)); g->kindsKept = true;
     } else {
         {
             const char* s = S(slot);
@@ -501,6 +503,7 @@ static FgStep xNewObject(FgSC* x) {
     const char* dargs = "";
     const char* ctorArgs;
     const char* typeArgsSet;
+    const char* exactTArgs;
     Need(argc + (owned ? 1 : 0));
     cls = RegisterClass(g, Str(ins->a[0]));
     if (fgTreeNodeClass(cls->rc->name) && !fgTreeNodeClass(f->chunk->ownerClass ? f->chunk->ownerClass->name : "")) NoteReflectionLiterals(g, f);
@@ -527,7 +530,8 @@ static FgStep xNewObject(FgSC* x) {
     else { const char* list = fcFmt(g->c, "&%s", OwnerList()); dpre = DefaultArgsPre(g, ctor, argc, "o", list, &dargs); }
     ctorArgs = newNames ? "" : CallArgs(d - argc, argc, mask, ctor->refMask);
     typeArgsSet = g->pendingNewTArgs ? fcFmt(g->c, "objSetTArgs(asObj(o), %s); ", g->pendingNewTArgs) : "";
-    g->pendingNewTArgs = NULL;
+    exactTArgs = g->pendingNewTArgs ? ExactNewTArgs(g, cls->rc, g->pendingNewTArgsText) : NULL;
+    g->pendingNewTArgs = NULL; g->pendingNewTArgsText = NULL;
     {
         const char* make = NewObjectCall(g, cls, ownerExpr);
         const char* enter = RecInitEnter(cls);
@@ -538,7 +542,7 @@ static FgStep xNewObject(FgSC* x) {
     ArgsAfter(argc, mask, S(slot));
     Check();
     SetR(slot, false);
-    SetT(slot, ObjType(g, cls->rc)); g->kindsKept = true;
+    SetT(slot, ExactObjType(g, cls->rc, exactTArgs)); g->kindsKept = true;
     d = slot + 1; return Next();
 }
 
@@ -784,6 +788,60 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
     for (i = 0; i < n; i++) resultType = JoinTypes(resultType, ReturnType(g, ((FgHandSpec*)specCalls->items[i])->callee));
     AdoptResult(slot, resultType);
     d = slot + 1; return Next();
+}
+
+/* ---- `foreach` over a List<int>, List<float>, List<bool> the function made itself (docs/BENCHMARKS.md "Teil 4") ----
+ * `new List<int>()` gives an object of exactly the prelude's List whose type arguments are `int` (ExactObjType): its array is an `int[]`, so every element is an
+ * int. Its GetEnumerator gives exactly a ListIter<int> that reads that array (or, after a Grow, the new one; `-D listgeneric`: the list's own `operator[]`), and the
+ * GetCurrent of that enumerator certainly an int - a number for the loop variable instead of a Value. Nothing is assumed of a list that comes from elsewhere
+ * (a parameter, a field, `any`, a derived class): those keep the Value, as before. */
+static bool IsPreludeClass(const FcRtClass* rc, const char* method, int argc, FgGen* gg) {
+    FgFound found;
+    FgGen* g_ = gg;
+    if (!rc) return false;
+    found = fgFindMethodWithAccess(g_->c, g_->rtCands, rc, method, argc);
+    return found.proto && found.declaring == rc && found.proto->chunk && found.proto->chunk->lineCount > 0 && found.proto->chunk->lines[0].source == 0;
+}
+static bool IsPreludeList(FgGen* gg, const FcRtClass* rc) {
+    return rc && (streq0(rc->name, "List") || streq0(rc->name, "List`1")) && rc->decl && IsPreludeClass(rc, "GetEnumerator", 0, gg) && IsPreludeClass(rc, "Add", 1, gg);
+}
+static bool IsPreludeListIter(FgGen* gg, const FcRtClass* rc) {
+    return rc && streq0(rc->name, "ListIter") && IsPreludeClass(rc, "GetCurrent", 0, gg) && IsPreludeClass(rc, "MoveNext", 0, gg);
+}
+/* The type arguments a `new` of this class makes exact (ExactObjType): the number kinds of a prelude List; NULL otherwise */
+static const char* ExactNewTArgs(FgGen* gg, const FcRtClass* rc, const char* text) {
+    if (!text || !(streq0(text, "int") || streq0(text, "float") || streq0(text, "bool"))) return NULL;
+    return IsPreludeList(gg, rc) ? text : NULL;
+}
+/* The type of what a call of `method` on a value of `type` certainly gives, beyond what the generator finds itself; -1: nothing more */
+static int ExactCallResult(FgGen* gg, int type, const char* method, int argc) {
+    FgGen* g_ = gg;
+    const char* targs = ExactTArgsOf(g_, type);
+    FcRtClass* rc;
+    if (!targs || argc != 0) return -1;
+    rc = ObjClass(g_, type);
+    if (streq0(method, "GetEnumerator") && IsPreludeList(g_, rc)) {
+        const FcRtClass* iter = FindClass(g_, "ListIter");
+        return IsPreludeListIter(g_, iter) ? ExactObjType(g_, iter, targs) : -1;
+    }
+    if (streq0(method, "GetCurrent") && IsPreludeListIter(g_, rc))
+        /* (an element may be `undefined`: `T items[]` is no `defined` array - `l.Add(undefined)`, the places RemoveAt clears; as a parameter declared `int` - DeclaredValueType) */
+        return streq0(targs, "int") ? TypeOf(KindInt, 0) | NullableBit | CutBit : streq0(targs, "float") ? TypeOf(KindFloat, 0) | NullableBit : streq0(targs, "bool") ? TypeOf(KindBool, 0) | NullableBit : -1;
+    return -1;
+}
+static FgStep xCallMethod(FgSC* x);
+static FgStep xCallMethodExact(FgSC* x) {
+    int argc = ins->a[1], slot = d - argc - 1, known = -1;
+    FgStep r;
+    if (slot >= 0 && slot < 64 && xNamesBefore(x) == NULL) known = ExactCallResult(g, Ty(slot), Str(ins->a[0]), argc);
+    g->knownCallResult = known;
+    r = xCallMethod(x);
+    g->knownCallResult = -1;
+    if (known != -1 && slot < 64) {
+        if (IsPlainType(known)) SetR(slot, false);
+        SetT(slot, known); g->kindsKept = true;
+    }
+    return r;
 }
 
 static FgStep xCallMethod(FgSC* x) {
@@ -1063,7 +1121,7 @@ static FgStep StepCore3(FgSC* x) {
         case OP_NewObject:
         case OP_NewObjectOwned: return xNewObject(x);
         case OP_ConstructBase: return xConstructBase(x);
-        case OP_CallMethod: return xCallMethod(x);
+        case OP_CallMethod: return xCallMethodExact(x);
         case OP_CallBaseMethod: return xCallBaseMethod(x);
         default: return StepCore4(x);
     }

@@ -360,12 +360,32 @@ static int ObjTypeNamed(FgGen* g, const char* name) {
     return TypeOf(KindObj, index);
 }
 static int ObjType(FgGen* g, const FcRtClass* rc) { return ObjTypeNamed(g, rc->name); }
-static FcRtClass* ObjClass(FgGen* g, int type) { return FindClass(g, (const char*)g->objTypeNames->items[UnitOfType(type)]); }
+/* The index of an object type is its class (or interface) in bits 0-15; bits 16-22 may name constant type arguments the object certainly has, and then it is an object
+ * of exactly that class, no derived one (ExactObjType: `new List<int>()`). Every use of the class masks them out; JoinTypes drops them where two paths differ. */
+#define ObjIndexMask 0xFFFF
+#define ExactShift 24
+#define ExactMask (0x7F << ExactShift)
+static FcRtClass* ObjClass(FgGen* g, int type) { return FindClass(g, (const char*)g->objTypeNames->items[UnitOfType(type) & ObjIndexMask]); }
+/* ExactObjType: the type "an object of exactly `rc` whose type arguments are `targs`" (the text of SetTypeArgs, constant); the plain ObjType when there is no room */
+static int ExactObjType(FgGen* g, const FcRtClass* rc, const char* targs) {
+    int base = ObjType(g, rc), i;
+    if (UnitOfType(base) > ObjIndexMask || !targs) return base;
+    for (i = 0; i < g->exactTArgs->count && strcmp((const char*)g->exactTArgs->items[i], targs) != 0; i++) {}
+    if (i == g->exactTArgs->count) { if (i >= 127) return base; fcListAdd(g->c, g->exactTArgs, (void*)targs); }
+    return base | (i + 1) << ExactShift;
+}
+/* The constant type arguments of an exact object type (ExactObjType), NULL for every other type */
+static const char* ExactTArgsOf(FgGen* g, int type) {
+    int e;
+    if (BaseKindOfType(type) != KindObj || (type & TypeNone) != 0) return NULL;
+    e = (type & ExactMask) >> ExactShift;
+    return e > 0 ? (const char*)g->exactTArgs->items[e - 1] : NULL;
+}
 /* The interface of a type "an object of a class that implements this interface", NULL for any other type. */
 static const char* InterfaceOfType(FgGen* g, int type) {
     const char* name;
     if (BaseKindOfType(type) != KindObj || (type & TypeNone) != 0) return NULL;
-    name = (const char*)g->objTypeNames->items[UnitOfType(type)];
+    name = (const char*)g->objTypeNames->items[UnitOfType(type) & ObjIndexMask];
     return !fcDictHas(g->program->program->classes, name) ? name : NULL;
 }
 /* InterfaceType: the type of a value that passed the check of a declaration with only this interface; -1: none */
@@ -408,6 +428,8 @@ static int JoinTypes(int a, int b) {
     if (b == TypeNone) return a;
     narrow = a & b & (NarrowBit | CutBit);
     a &= ~(NarrowBit | CutBit); b &= ~(NarrowBit | CutBit);
+    /* (two objects of the same class whose exact type arguments differ, or one of them is not exact: an object of the class - ExactObjType) */
+    if (BaseKindOfType(a) == KindObj && BaseKindOfType(b) == KindObj && ((a | b) & TypeNone) == 0 && ((a ^ b) & ~(ExactMask | NullableBit)) == 0) { a &= ~ExactMask; b &= ~ExactMask; }
     if (a == b) return a | narrow;
     if (a == TypeUnknown || b == TypeUnknown) return TypeUnknown;
     if (a == TypeUndefined) return b | NullableBit;

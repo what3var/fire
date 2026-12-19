@@ -882,6 +882,29 @@ langsamen Pfad `aset_g`); Falten konstanter Divisoren (`% 7`; ~10 % auf Schleife
 Elementtyp spezialisieren; `TF.fn`/`TF.line` je Label nur einmal schreiben (13 -> 5 Stores, in der Messung ohne Wirkung); MSVC (`__forceinline`,
 `/Ob1` im Debug-Build) - dort ist nichts messbar gewesen, die Entscheidung liegt beim Besitzer.
 
+**Nachtrag 18.12.2026 (Teil 4).** Callgrind unter TinyCC zeigte als nächste Aufrufe die Zähltests `retainQ`/`releaseQ` (und ihre
+Zeiger-Formen `retainP`/`releaseP`), `adoptP`, `hoistFromP`, `claimToListP`, `truthyP`, `lnot`, `lamOf`/`lamOn`, `objTArgs`, `poolMark` und
+`arrPackedAt`. Sie haben jetzt unter `FIRE_UNOPT_MACROS` ebenfalls Makros; der Test steht nur einmal im Quelltext (`FIRE_RETAINQ_`,
+`FIRE_ADOPTP_`, `FIRE_PACKED_I64_OK_` ..., die Funktion benutzt dasselbe Makro). `arrPackedAt` hat als Makro nur den Fall `int64` (der Elementtyp
+ist im erzeugten Code eine Konstante; die anderen gehen in die Funktion), `lnot` nur den Fall `bool`. Zwei Funktionen bleiben bewusst, wie sie
+waren: `truthyP` und `lnot` mit dem Test vorn hätten unter gcc `-O2` anders inlinen lassen (list +5 %, listint +1 % Instruktionen); das Makro
+ruft dort die unveränderte Funktion. Callgrind (kleine Größen, Instruktionen vorher/nachher): TinyCC list -13 %, lambda -21 %, lambdafn -19 %,
+array/arrayfn -10 %, listint/listfn -6 %, string -6 %, alloc -3 %; gcc `-O0` list -17 %, lambda -18 %, lambdafn -20 %, array/arrayfn -13 %,
+listint/listfn -8 %, string -4 %; gcc `-O2` auf die Instruktion gleich. Offen bleibt das größte Stück unter TinyCC: 0.9.27 kopiert jedes
+16-Byte-`Value` (Zuweisung, Argument, Rückgabe) mit einem Aufruf von `memmove` - 12-25 % der Instruktionen; dagegen hülfe nur ein anderer Code
+für Wertkopien im Generator.
+
+**Nachtrag 18.12.2026: `foreach` über eine `List<T>`, die die Funktion selbst anlegt.** Das Element von `foreach` kommt aus `GetCurrent`,
+einer generischen Methode; der Generator kannte es nur als `any`. Legt die Funktion die Liste selbst an (`new List<int>()` mit `int`, `float` oder
+`bool`, die Klasse `List` des Prelude und nicht eine abgeleitete), merkt sich der Typ des Slots die Typargumente (`ExactObjType`, Bits 24-30 des
+Typs; `JoinTypes` vergisst sie, wenn zwei Wege verschiedene haben). `GetEnumerator` auf so einer Liste gibt einen ebenso genauen `ListIter`,
+und `GetCurrent` darauf ist eine Zahl, die `undefined` sein darf (`RemoveAt` lässt `undefined` zurück, `Add(undefined)` auch): `int` mit
+`CutBit`, `float`/`bool` nullable. Die Summe `total + v` zweier solcher Ints ist wieder ein Int des Programms (`cppgenerator6.c`), `total` bleibt
+eine C-Zahl. Kein Prüfen und kein Umwandeln - das Verhalten ist das der VM (Fälle 5548/5549: gemischte, abgeleitete, wachsende, schrumpfende,
+zerstörte Listen, `undefined`-Elemente, Ausnahmen; 5550: das C). Listen aus Parametern, Feldern und Rückgaben bleiben `any`: dort kann eine
+rohe `List` stehen, in der ein String liegt (die VM gibt dann `"1b"`). Ob der Laufvariablen dort der Typ `T` zusteht (prüfen wie `T x = e` in
+VM und nativ, oder nur nativ wie `l[i]` nach SPEC 5.8.1), ist eine offene Frage der Spezifikation.
+
 ## Stand
 
 Übersetzt wird eine Teilmenge der ISA:

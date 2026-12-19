@@ -1,0 +1,7 @@
+# foreach over a List<int> the function made: the enumerator is called directly, the element is an int or undefined - the sum stays a C number (no generic `+`), no list per round
+@static Value f*(Value P0)
+!call_GetCurrent_0
+!call_MoveNext_0
+!addR(
+!claimToListP(&s1
+!.mark = poolMark()

@@ -659,7 +659,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     code = f->decoded;
     f->hasCallTArgs = false;
     for (i = 0; i < code.n; i++) if (code.p[i].op == OP_TakeCallTypeArgs) f->hasCallTArgs = true;
-    g->pendingNewTArgs = NULL;
+    g->pendingNewTArgs = NULL; g->pendingNewTArgsText = NULL;
     g->pendingLambdaTArgs = NULL;
     CollectTArgTexts(g, f);
     f->regions = fcDictNew(g->c, FC_KEY_STR);

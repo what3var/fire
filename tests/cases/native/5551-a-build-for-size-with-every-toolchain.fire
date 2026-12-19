@@ -1,0 +1,11 @@
+class A {
+    public static int Sum(int n) {
+        int s = 0
+        for (int i = 1; i <= n; i++) { s = s + i }
+        return s
+    }
+}
+print(A.Sum(10))
+print("small")
+//# build: --optimize size
+//# name: --optimize size with every C compiler: the size profile is a flag of the compiler for gcc/clang (-Os) and msvc (/O1), TinyCC keeps its usual flag (it was handed the word 'size' as a file)
