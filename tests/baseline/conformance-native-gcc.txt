@@ -1,7 +1,7 @@
-# run: conformance, native, gcc: the group native as native programs (release) - results of the end of the native performance round of Dec 18 (Teil 4)
+# run: conformance, native, gcc: the group native as native programs (release) - Dec 19 (Teil 5)
 # command: forge conformance native --engine native --toolchain gcc --list -j 4
 # env: Linux x86_64 (4 vCPU VM), gcc 13.3; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
-# counts: 702 right, 3 skip
+# counts: 709 right, 1 wrong, 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -671,7 +671,7 @@ native/5495-memory-does-not-grow-with-the-frames-containers-that-are-cleared-and
 native/5496-items-nodes-rows-and-pages-are-destroyed-only-when-their-control-owns-them [native] right
 native/5497-memory-does-not-grow-with-the-rounds-lists-trees-and-menus-whose-items-are-owned-by-the-control-and-cleared [native] right
 native/5498-switching-the-language-of-the-editor-does-not-leave-a-lexer-behind-and-leaves-the-one-of-the-program [native] right
-native/5499-the-file-dialog-painted-again-and-again-with-marks-and-folders-keeps-its-memory [native] right
+native/5499-the-file-dialog-painted-again-and-again-with-marks-and-folders-keeps-its-memory [native] wrong - RELEASE
 native/5500-without-an-optimiser-gcc-o0-the-same-results [native] right
 native/5501-a-combo-box-that-goes-takes-its-drop-down-list-along-the-root-does-not-keep-it [native] right
 native/5510-a-loop-over-the-globals-of-the-main-program-stays-in-c-numbers [cgen] right
@@ -707,3 +707,11 @@ native/5549-foreach-over-a-typed-list-the-function-made-debug [native] right
 native/5550-foreach-over-a-list-of-ints-the-function-made-adds-c-numbers [cgen] right
 native/5550-foreach-over-a-list-of-ints-the-function-made-adds-c-numbers [native] right
 native/5551-a-build-for-size-with-every-toolchain [native] right
+native/5552-foreach-loop-variable-over-a-list-of-t-is-checked-like-a-typed-declaration [native] right
+native/5553-foreach-loop-variable-over-a-list-of-t-is-checked-debug [native] right
+native/5554-foreach-loop-variable-over-a-list-of-t-is-checked-listgeneric [native] right
+native/5555-a-string-in-a-list-of-ints-that-nothing-catches-ends-the-program-at-the-loop [native] right
+native/5556-foreach-over-a-list-of-ints-from-a-parameter-field-or-return-value-adds-c-numbers [cgen] right
+native/5556-foreach-over-a-list-of-ints-from-a-parameter-field-or-return-value-adds-c-numbers [native] right
+native/5557-new-of-t-in-inherited-code-takes-the-type-argument-the-derived-class-gives-its-base [native] right
+native/5558-foreach-over-a-list-of-a-class-gives-its-destroyed-elements-without-an-exception [native] right

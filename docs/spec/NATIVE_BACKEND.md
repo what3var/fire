@@ -451,7 +451,7 @@ vermeidet sie, wo es ohne Änderung der Aufrufkonvention geht (gemessen am Beisp
 Der Generator fügt die Prüfungen nur ein, wenn das Programm überhaupt `throw` oder `try` enthält (`FIRE_EXCEPTIONS`); sonst ändert sich der
 erzeugte Code nicht. Wo nur der langsame Weg werfen kann, steht die Prüfung nur dort: ein Feldzugriff auf ein Objekt bekannter Klasse
 (`if (!leafAlive(o)) { destroyedError(o); goto U..; }` - `destroyedError` wirft immer), die Prüfung eines deklarierten Typs (`GuardStmt`: der schnelle Weg - Art, keine Einheit,
-kein Enum, die Breite - inline, sonst `guardSlot(&v, ...)`, das `true` gibt, wenn es geworfen hat) und die Prüfung einer Einheit (`adaptSlot(&v, ...)` an Ort und Stelle, ohne den
+kein Enum, die Breite - inline, sonst `v = guardSlotV(v, ...); FIRE_UW(U..)`: per Wert, nicht `guardSlot(&v, ...)`, damit die Adresse die Variable nicht in den Speicher zwingt, BENCHMARKS „Teil 5“) und die Prüfung einer Einheit (`adaptSlot(&v, ...)` an Ort und Stelle, ohne den
 Value hin und zurück zu kopieren). Ein `==` (und die anderen Operatoren) geht nur über den Verteiler der Überladungen, wenn links ein Objekt einer Klasse mit Überladung stehen kann
 (`LeftMayOverload`: eine Zahl, ein Bool, ein Array, `undefined`, ein Objekt einer Klasse ohne sie vergleicht direkt - `this.scene == undefined`). Typisiertes `catch` ordnet die Klasse über eine erzeugte Tabelle zu (`excMatches`: Klasse, Basisklassen, Interfaces).
 
@@ -914,7 +914,8 @@ trägt dafür die Marke `\x08` vor ihrer Spec, VM und Generator lassen ein totes
 die Prüfung unter die Anweisung (`GuardForeachVariable`), der Compiler gibt sie nach `GetCurrent` aus (`EmitForeachGuard`: `GuardTop` mit der
 Einheitenforderung des Typarguments - `int`/`float` ohne Einheit wie ein Parameter `int x` -, sonst `GuardTopType`). Für den Generator ist ein
 Wert nach einem `GuardTop` eines nullbaren `int`/`float` ohne Einheit jetzt eine solche Zahl oder `undefined` (`DeclaredResultType`: Int mit
-`CutBit`), nicht mehr unbekannt; `total + v` bleibt so eine C-Zahl (ein Test der Art je Element, `guardSlot` nur im seltenen Fall). Das gilt
+`CutBit`), nicht mehr unbekannt; `total + v` bleibt so eine C-Zahl (ein Test der Art je Element, `guardSlotV` nur im seltenen Fall; mit dem
+früheren `guardSlot(&s1, ...)` hielt gcc -O2 den Slot im Speicher, und listparam brauchte trotz weniger Instruktionen anderthalbmal die Zeit). Das gilt
 für jede lokale Variable `int x = einAny` ebenso. Steht im Slot schon eine solche Zahl (die `List<int>`, die die Funktion selbst anlegt, Nachtrag
 oben), entfällt der Test (`GuardTopProven` auch für nullbare Deklarationen). Nebenbei behoben: die VM gab `new Inner<T>()` im geerbten Code einer
 Klasse `class D : Box<int>` kein `int` (sie nahm die Typargumente des Objekts selbst, nicht die, die seine Klasse der Basis gibt) - nativ war es

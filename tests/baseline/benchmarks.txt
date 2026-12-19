@@ -1,65 +1,72 @@
 # benchmarks of tests/bench/compare (run.sh), the state of the last commit that touches tests/baseline/
-# machine: Intel Xeon @ 2.10 GHz, 4 vCPU (virtual machine), Linux 6.18; load average 0.0-1.0 during the runs (quiet; the one job is the benchmark itself)
+# machine: Intel Xeon @ 2.10 GHz, 4 vCPU (virtual machine), Linux 6.18; load average 1.0 during the runs (quiet; the one job is the benchmark itself)
 # toolchains: C gcc 13.3 -O2 (the reference of every factor); fire-native: forge build --engine native -m RELEASE with --toolchain gcc (-O2), gcc-O0 (tests/bench/compare/gcc-O0.native.json: the same C at -O0), tcc (TinyCC 0.9.27); fire-vm: forge bytecode -m RELEASE + fire
-# runs: CPU time user+sys incl. start-up, minimum of 5 runs; ms. fire-vm: 1 run, carried over from Teil 3 (Dec 18) - the VM did not change in Teil 4
-# sizes (tests/bench/compare/sizes.conf, N M): fib 40; loop 2e8; float 4e7; array 1e5 x 2000; list 1e6 x 80; alloc 3e7; method 1e8; lambda 1e8; string 2e7, 20000; listint, listfn as list; arrayfn as array; lambdafn as lambda
-# extra benchmarks (not in the default run of run.sh, sources in tests/bench/compare/src/fire, fire only): listint = list with List<int>, listfn = the same inside a static method, arrayfn = array with int locals in a static method, lambdafn = a typed lambda in a method; no C, the factor is against C of list/array/lambda
+# runs: CPU time user+sys incl. start-up, minimum of 5 runs; ms. fire-vm: 1 run; list, listint, listfn, listparam measured in Teil 5 (Dec 19), the rest carried over from Teil 3 (Dec 18) - the VM changed in Teil 5 only for foreach over a List<T>
+# sizes (tests/bench/compare/sizes.conf, N M): fib 40; loop 2e8; float 4e7; array 1e5 x 2000; list 1e6 x 80; alloc 3e7; method 1e8; lambda 1e8; string 2e7, 20000; listint, listfn, listparam as list; arrayfn as array; lambdafn as lambda
+# extra benchmarks (not in the default run of run.sh, sources in tests/bench/compare/src/fire, fire only): listint = list with List<int>, listfn = the same inside a static method, listparam = the sum by foreach in a static method that gets the List<int> as a parameter (Teil 5), arrayfn = array with int locals in a static method, lambdafn = a typed lambda in a method; no C, the factor is against C of list/array/lambda
+# noise (Teil 5): the times of this session vary more than those of Teil 4 - fib with gcc -O0, the same C to the instruction, 1013 ms before and 1469 ms after; compare the instructions
 # instructions: callgrind Ir at the small sizes of the column 'small' (N M), in millions (deterministic; compare these, not the times) - for every fire-native column, each with its own C compiler
 # <benchmark> <column> <cpu ms> <factor against C> [<callgrind M Ir> <small N M>]
-fib       c                   133    1.0
-fib       fire-native         378    2.8 13.54 27 0
-fib       fire-native-O0      950    7.1 35.48 27 0
-fib       fire-native-tcc     923    6.9 35.60 27 0
-fib       fire-vm           20980  153.1
-loop      c                   135    1.0
-loop      fire-native         133    1.0 29.46 2000000 0
-loop      fire-native-O0      541    4.0 103.48 2000000 0
-loop      fire-native-tcc     513    3.8 107.59 2000000 0
-loop      fire-vm            9040   64.6
-float     c                   173    1.0
-float     fire-native         176    1.0 5.86 400000 0
-float     fire-native-O0      391    2.3 21.88 400000 0
-float     fire-native-tcc     391    2.3 23.19 400000 0
-float     fire-vm            1962   10.9
-array     c                    85    1.0
-array     fire-native         296    3.5 81.87 100000 20
-array     fire-native-O0     1600   18.8 378.58 100000 20
-array     fire-native-tcc    6191   72.8 529.40 100000 20
-array     fire-vm           17292  194.3
-list      c                    88    1.0
-list      fire-native        4470   50.8 517.66 100000 8
-list      fire-native-O0    11410  129.7 1875.51 100000 8
-list      fire-native-tcc   26284  298.7 2983.74 100000 8
-list      fire-vm           37503  506.8
-alloc     c                   192    1.0
-alloc     fire-native         538    2.8 123.56 300000 0
-alloc     fire-native-O0     1972   10.3 390.58 300000 0
-alloc     fire-native-tcc    3798   19.8 533.79 300000 0
-alloc     fire-vm            7741   36.5
-method    c                   154    1.0
-method    fire-native         156    1.0 14.46 1000000 0
-method    fire-native-O0     1220    7.9 168.48 1000000 0
-method    fire-native-tcc    2585   16.8 268.59 1000000 0
+fib       c                   138    1.0
+fib       fire-native         387    2.8 13.54 27 0
+fib       fire-native-O0     1469   10.6 35.48 27 0
+fib       fire-native-tcc    1026    7.4 35.60 27 0
+fib       fire-vm           20980  152.0
+loop      c                   141    1.0
+loop      fire-native         140    1.0 29.46 2000000 0
+loop      fire-native-O0      697    4.9 103.48 2000000 0
+loop      fire-native-tcc     559    4.0 107.59 2000000 0
+loop      fire-vm            9040   64.1
+float     c                   182    1.0
+float     fire-native         182    1.0 5.86 400000 0
+float     fire-native-O0      416    2.3 21.88 400000 0
+float     fire-native-tcc     413    2.3 23.19 400000 0
+float     fire-vm            1962   10.8
+array     c                    88    1.0
+array     fire-native         310    3.5 81.87 100000 20
+array     fire-native-O0     1742   19.8 378.58 100000 20
+array     fire-native-tcc    6875   78.1 529.40 100000 20
+array     fire-vm           17292  196.5
+list      c                    79    1.0
+list      fire-native        4333   54.8 506.46 100000 8
+list      fire-native-O0    13253  167.8 1875.51 100000 8
+list      fire-native-tcc   29816  377.4 2983.74 100000 8
+list      fire-vm           37405  473.5
+alloc     c                   209    1.0
+alloc     fire-native         615    2.9 123.56 300000 0
+alloc     fire-native-O0     2196   10.5 390.58 300000 0
+alloc     fire-native-tcc    4192   20.1 533.79 300000 0
+alloc     fire-vm            7741   37.0
+method    c                   162    1.0
+method    fire-native         167    1.0 14.47 1000000 0
+method    fire-native-O0     1302    8.0 168.48 1000000 0
+method    fire-native-tcc    2757   17.0 268.59 1000000 0
 method    fire-vm           11782   72.7
-lambda    c                   103    1.0
-lambda    fire-native        1038   10.1 211.47 1000000 0
-lambda    fire-native-O0     2810   27.3 589.48 1000000 0
-lambda    fire-native-tcc    5880   57.1 841.59 1000000 0
-lambda    fire-vm            7374   68.9
-string    c                   268    1.0
-string    fire-native         663    2.5 158.58 200000 2000
-string    fire-native-O0     2562    9.6 544.92 200000 2000
-string    fire-native-tcc    5313   19.8 663.04 200000 2000
+lambda    c                   108    1.0
+lambda    fire-native        1118   10.4 214.47 1000000 0
+lambda    fire-native-O0     3154   29.2 589.48 1000000 0
+lambda    fire-native-tcc    6656   61.6 841.59 1000000 0
+lambda    fire-vm            7374   68.3
+string    c                   284    1.0
+string    fire-native         690    2.4 157.97 200000 2000
+string    fire-native-O0     2975   10.5 544.72 200000 2000
+string    fire-native-tcc    5774   20.3 663.04 200000 2000
 string    fire-vm            3754   13.2
-listint   fire-native        1881   21.4 302.46 100000 8
-listint   fire-native-O0     5189   59.0 970.66 100000 8
-listint   fire-native-tcc   13795  156.8 1506.79 100000 8
-listfn    fire-native        1876   21.3 320.85 100000 8
-listfn    fire-native-O0     5115   58.1 967.46 100000 8
-listfn    fire-native-tcc   13635  154.9 1503.59 100000 8
-arrayfn   fire-native         352    4.1 75.87 100000 20
-arrayfn   fire-native-O0     1532   18.0 370.58 100000 20
-arrayfn   fire-native-tcc    6069   71.4 521.40 100000 20
-lambdafn  fire-native         963    9.3 130.47 1000000 0
-lambdafn  fire-native-O0     2308   22.4 390.48 1000000 0
-lambdafn  fire-native-tcc    3952   38.4 605.59 1000000 0
+listint   fire-native        2260   28.6 304.86 100000 8
+listint   fire-native-O0     6651   84.2 970.66 100000 8
+listint   fire-native-tcc   15793  199.9 1506.79 100000 8
+listint   fire-vm           33140  419.5
+listfn    fire-native        2331   29.5 320.86 100000 8
+listfn    fire-native-O0     6676   84.5 967.46 100000 8
+listfn    fire-native-tcc   15215  192.6 1503.59 100000 8
+listfn    fire-vm           33174  419.9
+listparam fire-native        2252   28.5 329.66 100000 8
+listparam fire-native-O0     7604   96.3 1093.86 100000 8
+listparam fire-native-tcc   15583  197.3 1610.79 100000 8
+listparam fire-vm           33954  429.8
+arrayfn   fire-native         384    4.4 75.87 100000 20
+arrayfn   fire-native-O0     1696   19.3 370.58 100000 20
+arrayfn   fire-native-tcc    6871   78.1 521.40 100000 20
+lambdafn  fire-native         875    8.1 140.47 1000000 0
+lambdafn  fire-native-O0     2751   25.5 390.48 1000000 0
+lambdafn  fire-native-tcc    4474   41.4 605.60 1000000 0

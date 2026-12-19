@@ -356,6 +356,80 @@ derived lists (an overridden `GetCurrent`) and other `IEnumerable<T>`.
 Teil 3 had it right), not this round; natively it is right with gcc and tcc. Package tests: ui 243/243, ui.docking 36/36, spark `FrameTests`, `TargetSetupTests`,
 `AssistantTests` 45/45 (there is no package `collections`). `baseline.py` now keeps the name of a wrong VM case without the colon (it showed such a case as gone and new).
 
+### Teil 5 (19 Dec 2026): the loop variable of `foreach` over a `List<T>` is a `T` (decision of the owner, option (a))
+
+Commits "VM: new X<T> in inherited code takes the type argument the derived class gives its base" to "tests/bench: listparam; docs, tests/baseline: Teil 5".
+The open question of Teil 4 is decided ([DECISIONS.md](DECISIONS.md), 19.12.2026): over an expression whose static type gives its elements a type `T` other
+than `any` - `List<T>`, `IEnumerable<T>`, a derived list, a class of its own - from a parameter, a field, a return value or a local, every element goes into the loop
+variable as in `T v = element`: the same check in the VM and natively, the same exception and message ("Variable 'v' is an int, not String."). A raw `List` or `any` stays
+dynamic, arrays are unchanged. The rules in detail are in [SPEC.md](spec/SPEC.md) 5.8 and [TYPES.md](spec/TYPES.md); the native side in
+[NATIVE_BACKEND.md](spec/NATIVE_BACKEND.md) ("Nachtrag 19.12.2026"). **Measured** like Teil 4 (4 vCPUs, the benchmark the only job, load average 1.0): *before* = the
+dist of the end of Teil 4, *after* = the end of this round, one after the other in the same session; instructions with callgrind at the small sizes, each column with its
+own C compiler. The numbers of the *after* state are in [tests/baseline/benchmarks.txt](../tests/baseline/benchmarks.txt).
+
+**What was built.**
+
+1. *The check of the loop variable* (typechecker `GuardForeachVariable`, compiler `EmitForeachGuard`): after `GetCurrent` a `GuardTop` with the unit demand of the type
+   argument (`int`/`float` without a unit like a parameter `int x`; `undefined` passes exactly when `T` can hold it) or a `GuardTopType` for a class, an interface, an enum,
+   a type parameter. It is in the bytecode, so the VM and the generator do the same. A destroyed object passes (enumerating gives dead elements without an exception,
+   SPEC 2.5): the class check carries a mark in front of its spec. For the generator, a value after the check of a nullable unitless `int`/`float` is such a number or
+   `undefined`, no longer unknown - `total + v` stays a C number.
+2. *A new benchmark `listparam`* (fire only, [src/fire/listparam.fire](../tests/bench/compare/src/fire/listparam.fire)): the sum by `foreach` in a static method that gets
+   the `List<int>` as a parameter - the case the decision is about (before: a `Value` and `ov__x002B` per element, after: one test of the kind and a C addition).
+3. *`guardSlotV`* (found by the measurement): the first build was 8 % fewer instructions on listparam with gcc -O2 but half again the **time** (2.2 s -> 3.3 s, the
+   same in two more runs). The cold path of the check, `guardSlot(&s1, ...)`, takes the address of the stack slot; gcc then keeps `s1` in memory, and every round reads the
+   result of `GetCurrent` back through it (cachegrind showed the same misses and branches - it is the store and load on the dependency chain). The generator now writes
+   `s1 = guardSlotV(s1, ...); FIRE_UW(U..)`: by value, the slot stays in registers; the messages and the cold path are the same. It applies to every check of a declared
+   kind (parameters, locals, `foreach`). listparam 1e6 x 4 with gcc -O2: 115 ms before the round, 168 ms with `guardSlot(&s1)`, 110 ms with `guardSlotV`.
+4. *The VM gave `new Inner<T>()` in inherited code no type argument* (found on the way): in `class D : Box<int>` the code of `Box` made an `Inner<any>`; so the `ListIter`
+   of a list derived from `List<int>` was a `ListIter<any>` in the VM and checked nothing. Natively it was right (case 5557).
+
+**Instructions (callgrind, millions), before -> after.**
+
+| Benchmark | gcc -O2 | gcc -O0 | TinyCC |
+|---|---|---|---|
+| list | 517.7 -> 506.5 (-2.2 %) | 1875.5, unchanged | 2983.7, unchanged |
+| lambda | 211.5 -> 214.5 (+1.4 %) | 589.5, unchanged | 841.6, unchanged |
+| string | 158.6 -> 158.0 (-0.4 %) | 544.9 -> 544.7 | 663.0, unchanged |
+| *listint* | 302.5 -> 304.9 (+0.8 %) | 970.7, unchanged | 1506.8, unchanged |
+| *listfn* | 320.9, unchanged | 967.5, unchanged | 1503.6, unchanged |
+| *listparam* | 358.5 -> **329.7** (-8.0 %) | 1257.1 -> **1093.9** (-13.0 %) | 1830.0 -> **1610.8** (-12.0 %) |
+| *lambdafn* | 130.5 -> 140.5 (+7.7 %) | 390.5, unchanged | 605.6, unchanged |
+
+fib, loop, float, array, alloc, method and arrayfn are unchanged to the instruction in all three columns. The check itself changes only listparam: with the first build
+(item 3 not yet) list, listint, lambda and lambdafn were the same to the instruction as before; the differences of gcc -O2 in those rows come from `guardSlotV` - gcc
+inlines differently once the slot's address no longer leaves the function (list and listparam fewer, lambda, lambdafn, listint more; in time lambdafn is faster, below).
+-O0 and tcc do not inline, so there only listparam moves.
+
+**Times (CPU ms, minimum of 5), before -> after.** The times of this session vary more than those of Teil 4 (fib with gcc -O0, the same C to the instruction, 1013 ms in
+the run before and 1469 ms in the run after); so the rows that move are measured again, before and after alternately, twice (`run.sh -b "listint listfn listparam lambdafn"
+-l fire-native`):
+
+| Benchmark (gcc -O2) | before (2 runs) | after (2 runs) |
+|---|---:|---:|
+| *listint* | 2221, 2079 | 2192, 2227 |
+| *listfn* | 2263, 2118 | 2283, 2132 |
+| *listparam* | 2149, 2249 | 2081, 2178 |
+| *lambdafn* | 1031, 1034 | **869, 878** |
+
+The full runs (`run.sh -l "c fire-native fire-native-O0 fire-native-tcc"` and the extra benchmarks with all three compilers) gave list 5886 -> 4333 ms with gcc -O2,
+listparam 6449 -> 7604 with -O0 and 16717 -> 15583 with tcc; the other rows within the noise named above. The VM (1 run each, `fire-vm`): list 40843 -> 37405, listint
+36286 -> 33140, listfn 35341 -> 33174, listparam 37858 -> 33954 ms - one run each, no slower with the check.
+Every program printed the checksum of C.
+
+**Tests.** [tests/baseline](../tests/baseline/README.md) holds the runs of the end state: VM 1480 right, 3 skip, 1 wrong; vm-life 18 right; native gcc and native tcc
+709 right, 3 skip, 1 wrong each. `baseline.py compare` against Teil 4: 5499 ("the file dialog painted again and again keeps its memory") is newly wrong in all three
+runs - the dist of Teil 4 gives the same growth on this machine, so it is the machine, not this round (like 5541 in Teil 4, which is now right again). New cases 5552-5558
+right everywhere; 5548 and 5549 now throw at the raw list with a string in a `List<int>` parameter (their `.expected` changed, the rest of their output is the same).
+Package tests of the end state's dist with all standard packages: ui 243/243, ui.docking 36/36, ui.code 42, markdown 32, filesystem 18, dialogs 24, windows 20, graphics 20,
+i18n 18, random 9, testing 7, time 4, ui.host 4, generator 4, io 3, linq 2, reflection 2 - all right; spark `FrameTests`, `TargetSetupTests`, `AssistantTests` 45/45. No
+program, package or tool of the repository throws with the new rule.
+
+**Open.** (1) A destroyed element passes the loop variable of a `List<Dog>` (as enumerating does today); whether it should throw like `Dog d = element` is left to the
+owner. (2) A raw `List` fits a `List<int>` parameter, and `l[i]` gives the string through - the only way a wrong element reaches a typed list
+today (`Add`, `Insert` and `l[i] = ...` of a real `List<int>` check their argument already, in the VM and natively); the options are in DECISIONS 19.12.2026. Not built:
+it is a question of the design, not of a check.
+
 ### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)
 
 1. **Untyped top-level `var`s are dynamic values.** The benchmark sources (as in `tests/bench`) declare `var a = new int[n]`, `var total = 0` at the top level, so they are

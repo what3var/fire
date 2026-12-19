@@ -1,4 +1,4 @@
-# run: vm-life, VM: the group vm-life of the same run (Teil 4)
+# run: vm-life, VM: the group vm-life of the same run (Teil 5)
 # command: forge conformance --engine vm --list -j 4
 # env: as conformance-vm.txt
 # counts: 18 right

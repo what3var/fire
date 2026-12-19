@@ -37,8 +37,9 @@ print(H.Sum(raw))   // ArgumentException "Variable 'v' is an int, not String." a
 
 Why: one rule for every way a list comes (local, parameter, field, return value, a derived list with its own `operator[]`, any class that implements
 `IEnumerable<T>`) and the rule of a typed variable that the language has already, so the static type of `v` is what the program sees at run time; VM and
-native are the same program (the check is an instruction of the bytecode); and natively `v` is a C number for every `List<int>`/`List<float>` (Teil 5: about
--10 % with gcc -O2 where the list comes from a parameter, more with TinyCC and gcc -O0).
+native are the same program (the check is an instruction of the bytecode); and natively `v` is a C number for every `List<int>`/`List<float>` (BENCHMARKS "Teil 5":
+listparam -8 % instructions with gcc -O2, -13 % with gcc -O0, -12 % with TinyCC; the time with gcc -O2 as before - it took the generator's check by value,
+`guardSlotV`, for that: with `guardSlot(&v)` the slot stayed in memory and the loop took half again the time).
 
 Precisely, as built (SPEC 5.8 "Type arguments in declarations", TYPES.md "The loop variable of `foreach`"):
 
