@@ -9,7 +9,7 @@ any xa = xs
 try { names = xa } catch (ArgumentException e) { }
 List raw = new List()
 raw.Add("a")
-xs = raw
+try { xs = raw } catch (ArgumentException e) { print(e.Message) }   // (a raw list is a List<any> - DECISIONS 19.12.2026, option 1)
 class Box<T> { public T item
     construct(T item) { this.item = item }
     public T Get() { return this.item }

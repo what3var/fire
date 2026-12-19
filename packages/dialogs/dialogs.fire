@@ -654,7 +654,7 @@ namespace Dialogs {
         public Dialogs.FlatButton BtnForward
         public Dialogs.FlatButton BtnUp
         // the rows of the file type menu while it is open (the menu does not own them)
-        List typeRows
+        List<UI.MenuItem> typeRows
         public List<string> FilterNames
         public List FilterPatterns
         public defined int FilterAt = 0
@@ -1365,7 +1365,7 @@ namespace Dialogs {
 
         // The file types as a menu below the type button (the chosen one checked).
         undefined OpenFiletypeChoice() {
-            var items = new List()
+            var items = new List<UI.MenuItem>()
             for (var i = 0; i < this.FilterNames.Count; i = i + 1) {
                 var item = new Dialogs.TypeItem(this, i)
                 item.IsChecked = i == this.FilterAt

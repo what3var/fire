@@ -2,24 +2,19 @@
 5050
 55
 15
-param: Variable 'v' is an int, not String.
-1 | Variable 'v' is an int, not String.
-field: Variable 'v' is an int, not String.
-ret 1
-return: Variable 'v' is an int, not String.
-local: Variable 'v' is an int, not String.
-1 | Variable 'v' is an int, not Float.
-1 | Expected unit 'unitless', got: cm.
-1;undefined;3;
+param: Parameter 'l' is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<int>()').
+partial: Parameter 'l' is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<int>()').
+field: Parameter 'n' is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<int>()').
+return: Return value of 'Back' is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<int>()').
+local: Variable 'local' is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<int>()').
+float: Parameter 'l' is of type List<float>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<float>()').
+string: Parameter 'l' is of type List<string>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<string>()').
+class: Parameter 'l' is of type List<Dog>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<Dog>()').
 1;3;4;undefined;
 undefined: Type Undefined is not numeric.
 4
-6.5
 True True False 
-float: Variable 'v' is a float, not String.
-ab/True 5/True undefined/False 
 rex bello 
-class: Variable 'd' is of type Dog, not Cat.
 0
 derived: Return value of 'GetCurrent' is of type T (int), not String.
 24

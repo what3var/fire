@@ -235,7 +235,8 @@ print(names[2])
 
 A list owns the objects that are handed over to `Add`: one made in the argument (`list.Add(new Item())`) or given with `take` (`list.Add(take item)`).
 An object that `Add` only gets a reference to (`list.Add(item)`) keeps its owner and dies with it (see [Ownership](13-ownership.md)). `List<int>` and `List<string>` are
-checked by the type checker: `list.Add("x")` on a `List<int>` is reported. `new List()` without a type argument takes everything. A `List<int>`,
+checked by the type checker: `list.Add("x")` on a `List<int>` is reported. `new List()` without a type argument takes everything - it is a `List<any>`,
+which does not go where a `List<int>` is declared ([the raw form](09-interfaces-and-generics.md#the-raw-form-is-listany)). A `List<int>`,
 `List<float>`, `List<bool>` or `List<char>` keeps its elements in a typed array (like `int a[]`: raw numbers, natively 8 bytes or less each) - inside a
 generic class `new T[n]` makes such an array for the type argument it runs with. `foreach` over a list reads the elements as `list[i]` does: a class derived from `List` that overrides
 `operator[]` (`override any operator[](int i) { ... }`) is read through its override by `foreach` as well - only a `List` itself is enumerated by reading its array directly (the same elements, faster).

@@ -811,7 +811,7 @@ namespace Data {
             o.Begin(83)
             o.End()
             this.Write(o.ToBuffer())
-            var cols = new List()
+            var cols = new List<Data.PostgresColumn>()
             var types = new List()
             while (true) {
                 var m = this.Read()

@@ -1,7 +1,20 @@
-// A string smuggled into a List<int> through a raw list, and nothing catches the check of the loop variable: the program ends with the
-// ArgumentException, its stack trace names the line of the `foreach` and the caller.
+// A string in an IEnumerable<int> - a class of its own whose enumerator hands one out - and nothing catches the check of the loop variable: the
+// program ends with the ArgumentException, its stack trace names the line of the `foreach` and the caller. (Until 19 Dec 2026 a raw List passed as
+// a List<int> brought the string in; the raw form is a List<any> now and goes into no List<int> - DECISIONS 19.12.2026.)
+class LooseIter<T> : IEnumerator<T> {
+    any items
+    int index = -1
+    construct(any items) { this.items = items }
+    public bool MoveNext() { this.index = this.index + 1; return this.index < this.items.Count }
+    public T GetCurrent() { return this.items[this.index] }
+}
+class Bag : IEnumerable<int> {
+    public any items
+    construct(any items) { this.items = try take items }
+    public IEnumerator<int> GetEnumerator() { any it = new LooseIter(this.items); return it }   // (a raw enumerator: its GetCurrent checks nothing)
+}
 class H {
-    public static int Sum(List<int> l) {
+    public static int Sum(IEnumerable<int> l) {
         int total = 0
         foreach (v in l) {
             total = total + v
@@ -12,6 +25,6 @@ class H {
 List raw = new List()
 raw.Add(1); raw.Add(2); raw.Add("three")
 print("before")
-print(H.Sum(raw))
+print(H.Sum(new Bag(raw)))
 print("never")
-//# name: Abbruch: a string in a List<int> that nothing catches ends the program with the check of the loop variable, at the line of the foreach
+//# name: Abbruch: a string in an IEnumerable<int> that nothing catches ends the program with the check of the loop variable, at the line of the foreach

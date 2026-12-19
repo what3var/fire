@@ -93,19 +93,19 @@ print(ho.Sum())
 int viaReturn = 0
 foreach (v in H.Ints(5)) { viaReturn = viaReturn + v }
 print(viaReturn)
-// a raw list with a string in a List<int>: the loop variable is checked like `int v = element` - in every way the list comes
+// a raw list (a List<any>) in a List<int>, a List<float>, a List<string>, a List<Dog>: D10 refuses it in every way the list comes
 any bad = H.Raw(1, "b", 3)
 try { print(H.Sum(bad)) } catch (e) { print("param: " + e.Message) }
-print(H.Partial(bad))
+try { print(H.Partial(bad)) } catch (e) { print("partial: " + e.Message) }
 try { Holder hb = new Holder(H.Raw(1, "b", 3)); print(hb.Sum()) } catch (e) { print("field: " + e.Message) }
 try { foreach (v in H.Back(bad)) { print("ret " + v) } } catch (ArgumentException e) { print("return: " + e.Message) }
-List<int> local = bad
-try { int t = 0; foreach (v in local) { t = t + v } print(t) } catch (e) { print("local: " + e.Message) }
-// a float in a List<int> is no int either (as `int v = 2.5`), an int with a unit has one (as a parameter `int x`)
-print(H.Partial(H.Raw(1, 2.5, 3)))
-print(H.Partial(H.Raw(1, 5cm, 3)))
+try { List<int> local = bad; int t = 0; foreach (v in local) { t = t + v } print(t) } catch (e) { print("local: " + e.Message) }
+try { print(H.SumF(H.Raw(1, 2, 3))) } catch (e) { print("float: " + e.Message) }
+try { print(H.Join(H.Raw("ab", 5, undefined))) } catch (e) { print("string: " + e.Message) }
+List rawAnimals = new List()
+rawAnimals.Add(new Dog("fido")); rawAnimals.Add(new Cat("tom"))
+try { print(H.Names(rawAnimals)) } catch (e) { print("class: " + e.Message) }
 // undefined passes, as into `int v`
-print(H.Trace(H.Raw(1, undefined, 3)))
 List<int> gaps = H.Ints(4)
 gaps.RemoveAt(1); gaps.Add(undefined)
 print(H.Trace(gaps))
@@ -114,18 +114,13 @@ try { print(H.Sum(gaps)) } catch (e) { print("undefined: " + e.Message) }
 List<float> fl = new List<float>()
 fl.Add(1.5); fl.Add(2)
 print(H.SumF(fl))
-print(H.SumF(H.Raw(1, 2, 3)))
-print(H.Kinds(H.Raw(1, 2.5, undefined)))
-try { print(H.SumF(H.Raw(1, "x", 3))) } catch (e) { print("float: " + e.Message) }
-// List<string>: an element that is no string is converted, as `string s = 5`
-print(H.Join(H.Raw("ab", 5, undefined)))
-// List<Dog>: an object of another class is the exception of `Dog d = element`
+List<float> fk = new List<float>()
+fk.Add(1); fk.Add(2.5); fk.Add(undefined)
+print(H.Kinds(fk))
+// List<Dog>
 List<Dog> dogs = new List<Dog>()
 dogs.Add(new Dog("rex")); dogs.Add(new Dog("bello"))
 print(H.Names(dogs))
-List rawAnimals = new List()
-rawAnimals.Add(new Dog("fido")); rawAnimals.Add(new Cat("tom"))
-try { print(H.Names(rawAnimals)) } catch (e) { print("class: " + e.Message) }
 // a derived list, a class of its own that implements IEnumerable<int>
 Mixed mx = new Mixed()
 mx.Add(4)

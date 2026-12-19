@@ -1,0 +1,9 @@
+#strict
+// As 3095, in strict mode: the same errors - the raw form into a fixed type argument is an error in both modes, not a warning that strict makes an error.
+class H {
+    public static int Count(List<int> l) { return l.Count }
+}
+List<int> a = new List()
+print(H.Count(new List()))
+//# types: strict
+//# name: types: the raw form does not go where a type argument is fixed (strict) - the same errors as in lax mode

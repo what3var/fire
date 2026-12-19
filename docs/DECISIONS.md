@@ -14,6 +14,56 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 19.12.2026 (2): the raw form is `List<any>` - it does not go where a type argument is fixed (option 1)
+
+(In English like the entry below.) **Question**: the open "design question, not built" of the entry below - a raw `List` fitted every `List<T>`
+declaration, so a `new List()` with a string in it could be passed as a `List<int>`; three ways to close it were named there.
+
+**Decision of the owner, 19.12.2026: option 1** - **"Setze Option 1 gerne um, das ist die einzige ordentliche Weise. Die untypisierte Liste ist im Grunde
+genommen ja wie eine List<any> zu sehen."**
+
+**The rule, as built.** The raw form of a generic class or interface is the class with every type argument `any`: `new List()` and `List xs` are a
+`List<any>`. It does not go where a type argument is fixed - a `List<int>` takes no `new List()`, as it takes no `List<string>` - for variables, fields,
+parameters, return values, and for values that come through `any` at run time; for each type argument (`new Dictionary<string, any>()` is no
+`Dictionary<string, int>`). The other direction stays as it was: a `List<int>` goes where `List` or `List<any>` is declared, and a generic method takes the
+raw form for its `List<T>` (T is `any` there). Generic methods with inferred type arguments and literals are unchanged.
+
+- **Known to the type checker** (a `new` - `List<int> l = new List()`, an argument, a return value, a field initialiser -, `new List<any>()`, or an object of
+  a class that is not generic itself and gives its base no type arguments, `class RawBag : List`): an error in both modes, with the code of the place
+  (`TC001` variable/field, `TC002` argument, `TC003` return value), the same as `List<string>` into `List<int>` - "Cannot assign a value of type 'List' to
+  'a' of type 'List<int>': 'new List()' makes the raw form, a List<any>, and an object keeps the type arguments it was made with - write 'new List<int>()'"
+  (for a `RawBag`: "every 'RawBag' is a List<any> (the type arguments its class gives 'List') - give the base its type arguments (': List<int>')").
+  `typechecker1.c` CheckRawFormAssignable.
+- **Known only at run time** (a variable, field or parameter declared `List` or `List<any>`, a value of type `any`): the check of the type arguments of D10
+  in the VM and natively alike, catchable, with the message of D10 and a hint - `ArgumentException` "Parameter 'l' is of type List<int>, not List<any> (the
+  raw form 'new List()' is a List<any>: write 'new List<int>()')." (`vmTypeArgsFit`/`vmTypeArgsFailed` in vm_run.c, the `ClassGuard` of the generator and
+  `guardTypeArgsFailed` in fire_rt.h; "no type arguments" and `any` count as `any`, a wanted `any` takes everything). A local or a return value whose static
+  type is the raw form and whose declaration fixes a type argument (`List raw = ...; List<int> l = raw`) now gets that check at run time
+  (fcGuardNeeded: a static `List` no longer counts as proven for `List<int>`).
+
+**Reach: which classes.** Every generic class and interface: `List`, `Dictionary`, `HashSet`, `KeyValuePair`, `Channel`, `Query` (linq), the
+generic classes of the packages and of the program (`Box<T>`), and a class derived from a raw form (`class Bag : List` is a `List<any>`). The type
+checker applies it to interfaces too (`new List()` into `IEnumerable<int>`); at run time the type arguments of an interface are not checked (as
+before: an object has no type arguments for the interfaces it implements, `IEnumerable<int> e = anyList` checks only that it is one), and a type argument
+of a type argument neither (`List<List<int>>` checks that an element is a `List`).
+
+**Adapted** (the places that broke - statically or at run time in the tests): 51 places in 14 packages - linq 16 (`new Query<T>`/`<R>`/`<int>` in
+From, FromOwned, Range and the operators, `new List<T>` in Distinct and ToList, a helper `Owning` for the eager operators), reflection 6 (`List<Member>`
+for `All`, `Filter`, `Fields`, `Properties`, `Methods`, `Constructors`), filesystem 5 (`List<string>` for `GetFiles`, `GetDirectories`,
+`GetFileSystemEntries`, `Entries`), circuits.ui 4, data.memory 3, setup 3, assistant 3, data 3 (the navigation lists of Join/Many are now made with the
+type of their field: `Data.Loader.ListOf`), data.mysql 2, dialogs 2, data.postgres 1, http.pages 1, ui 1, ui.docking 1; spark none of its own (its
+`56_espidf.fire` broke through filesystem's raw `GetDirectories`); one test case (4160) and one docs example (docs/ui/menus.md). Test cases that rested
+on the old behaviour and were adapted: 3690 (D10: `new Bag()` into a `Bag<int>` now refused), 5548/5549, 5552-5554, 5555, 5558 (a raw list was the way
+to bring a string into a `List<int>`; 5555 and 5558 now bring it through an `IEnumerable<T>` of their own), types/0920, 4280 (`Select<int>(g => g.Key)`:
+the key of a group is `any`; the lists of `Select` are typed now). New: native 5559/5560,
+types 3095-3097.
+
+Found on the way and fixed: the VM did not know the length of type arguments that the run time interned (a `List<int>` field filled by JSON looked raw,
+`vmTArgsLen`); the type argument `R` of a generic method with a parameter `R lambda expression<T>` was not inferred from the tree's body (data's `Select`
+gave a raw list).
+Open (not decided here): the type arguments of interfaces at run time; type arguments of type arguments (`Json.Deserialize<List<int>>` gives a
+raw list, `List<List<int>>` takes one); many public functions of the packages still return a raw `List` (they fit `List` and `List<any>`, not `List<T>`).
+
 ### Nachtrag 19.12.2026: die Laufvariable von `foreach` über eine `List<T>` ist ein `T` - geprüft wie `T v = element`, in VM und nativ (Option (a))
 
 (Written in English like the docs; the older entries of this file are German.) **Question** (docs/BENCHMARKS.md "Teil 4", open question of the spec): the type
@@ -67,7 +117,7 @@ leave `undefined`, which an `int` holds; a type argument cannot be `defined` (`L
 hold `undefined`. The one way in is the **raw form**: `new List()` checks nothing, and a raw `List` fits every `List<T>` declaration (5.8: "a raw form
 fits every instance of the class"; `List<int> l = rawList`, a parameter `List<int>` given a raw list) - its elements then are whatever was added.
 `foreach` now refuses them at the loop variable; `l[i]` gives them as they are, in the VM and natively (`List<int> r = raw; r[0]` is the string). Closing it is a
-design question, not built: (1) a raw list does not fit `List<int>` at run time (the declaration's check of the type arguments, D10, treats "none" as a
+design question, not built **(decided 19.12.2026: option 1, see the Nachtrag (2) above - the raw form is a `List<any>`)**: (1) a raw list does not fit `List<int>` at run time (the declaration's check of the type arguments, D10, treats "none" as a
 mismatch) - simple and O(1), but every place that passes a `new List()` to a typed parameter breaks until it writes `new List<int>()` (the packages and
 spark have such places; not counted); (2) the check at the boundary walks the elements of a raw list once (O(n) per assignment or call - measurable on
 big lists, and the list can change afterwards through another reference); (3) leave it, and check where elements are read (as `foreach` does now; `l[i]`

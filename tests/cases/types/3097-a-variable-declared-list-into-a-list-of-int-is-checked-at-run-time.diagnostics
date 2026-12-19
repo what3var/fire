@@ -1,0 +1,2 @@
+Unhandled exception of type 'ArgumentException': Variable 'later' is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<int>()').
+   at <main> (3097-a-variable-declared-list-into-a-list-of-int-is-checked-at-run-time.fire:7)

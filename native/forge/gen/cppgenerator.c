@@ -1352,6 +1352,7 @@ static const char* TArgOfExpr(FgGen* g, const char* cls, int k, const char* owne
 static const char* ClassGuard(FgGen* g, const char* value, const char* spec, const char* what, const char* ownerObj, const char* callTArgs, const char* afterText) {
     FgSpec* parsed = FG_SPEC(spec);
     const char* altCheck = "";
+    const char* fitsText = NULL;   /* (the test that the value is of the declared class: the check of the type arguments runs only then) */
     const char* undefCheck;
     const FcRtClass* genericRc;
     const char* typeArg;
@@ -1377,16 +1378,20 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
             }
             fcBufChar(&fits, ')');
         }
+        fitsText = fcBufDone(g->c, &fits);
         /* (SPEC 2.5: a destroyed object given to a declaration with a type is the DestroyedException, like `x is of Dog` - its class is not known any more;
          * the test of a class is false for it, so the check costs nothing on the way that fits) */
         if (anyAlt)
             altCheck = fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Undefined && (%s.kind != K_Class || leafAlive(%s)) && !(%s))) guardClassFailed(%s, %s, %s);",
-                value, value, value, fcBufDone(g->c, &fits), value, CString(g, parsed->display), CString(g, what));
+                value, value, value, fitsText, value, CString(g, parsed->display), CString(g, what));
         else
             altCheck = fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Undefined && !(%s%s))) { if (%s.kind == K_Class && !leafAlive(%s)) destroyedError(%s); else guardClassFailed(%s, %s, %s); }",
-                value, fcBufDone(g->c, &fits), kindOnly ? fcFmt(g->c, " && (%s.kind != K_Class || leafAlive(%s))", value, value) : "", value, value, value, value, CString(g, parsed->display), CString(g, what));
+                value, fitsText, kindOnly ? fcFmt(g->c, " && (%s.kind != K_Class || leafAlive(%s))", value, value) : "", value, value, value, value, CString(g, parsed->display), CString(g, what));
     }
     altCheck = fcFmt(g->c, "%s%s", undefCheck, altCheck);
+    /* (DECISIONS D10; the raw form - no type argument, `th_` NULL - is no `List<int>`: Nachtrag 19.12.2026, option 1. The check runs only for an object of the
+     * declared class (`fitsText`) - its chain reaches it, so a NULL is its raw form, not a type argument that is not known; another object is the error of the
+     * class above) */
     if (parsed->typeParamIndex < 0 && parsed->typeArgs && (genericRc = DeclaredClass(g, spec)) != NULL) {
         FcList* wanted = fcListNew(g->c);
         bool anyKnown = false;
@@ -1407,8 +1412,8 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
             FcBuf fill = {0};
             fcBufStr(&fill, "");
             for (k = 0; k < wanted->count; k++) fcBufFmt(&fill, " tw_[%d] = %s; th_[%d] = %s;", k, (const char*)wanted->items[k], k, TArgOfExpr(g, genericRc->name, k, fcFmt(g->c, "objAt(%s)", value)));
-            altCheck = fcFmt(g->c, "%s if (%s.kind == K_Class && leafAlive(%s)) { const TArg* tw_[%d]; const TArg* th_[%d]; int ti_;%s for (ti_ = 0; ti_ < %d; ti_++) if (FIRE_UNLIKELY(tw_[ti_] && th_[ti_] && tw_[ti_] != th_[ti_]%s && !(th_[ti_]->isA && typeNameIn(tw_[ti_]->display, th_[ti_]->isA)))) { guardTypeArgsFailed(%s, tw_, th_, %d, %s); break; } }",
-                altCheck, value, value, wanted->count, wanted->count, fcBufDone(g->c, &fill), wanted->count,
+            altCheck = fcFmt(g->c, "%s if (%s.kind == K_Class && leafAlive(%s)%s) { const TArg* tw_[%d]; const TArg* th_[%d]; int ti_;%s for (ti_ = 0; ti_ < %d; ti_++) if (FIRE_UNLIKELY(tw_[ti_] && (!th_[ti_] || (tw_[ti_] != th_[ti_]%s && !(th_[ti_]->isA && typeNameIn(tw_[ti_]->display, th_[ti_]->isA)))) && !targIsAny(tw_[ti_]))) { guardTypeArgsFailed(%s, tw_, th_, %d, %s); break; } }",
+                altCheck, value, value, fitsText ? fcFmt(g->c, " && (%s)", fitsText) : "", wanted->count, wanted->count, fcBufDone(g->c, &fill), wanted->count,
                 /* (per module: with modules the texts count - a `Dictionary<string, string>` of the program in a field of a library) */
                 Modular ? " && strcmp(tw_[ti_]->display, th_[ti_]->display) != 0" : "", CString(g, parsed->display), wanted->count, CString(g, what));
         }

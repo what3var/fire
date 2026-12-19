@@ -1488,6 +1488,10 @@ namespace Data {
         // (keys in groups: an IN with fewer parameters than every database allows)
         static int Chunk() { return 400 }
 
+        // (the empty list of a navigation field: a List<Target> as the field declares it - the raw form `new List()` would not go into a `List<Order>`;
+        // the class is known by its name only, so JSON makes the list)
+        static any ListOf(string target) { return Json.Deserialize("[]", "List<" + target + ">") }
+
         public static undefined Include(Data.Connection db, any objects, string typeName, string field, Data.Session session) {
             var map = db.Map(typeName)
             var r = map.Relation(field)
@@ -1506,7 +1510,7 @@ namespace Data {
             var keys = new List()
             for (var i = 0; i < objects.Count; i++) {
                 any o = objects[i]
-                if (Reflect.Get(o, r.Field) == undefined) { Reflect.Set(o, r.Field, new List()) }
+                if (Reflect.Get(o, r.Field) == undefined) { Reflect.Set(o, r.Field, Data.Loader.ListOf(r.Target)) }
                 any k = Reflect.Get(o, map.Key.Field)
                 if (k != undefined && keys.IndexOf(k) < 0) { keys.Add(k) }
             }
@@ -1571,7 +1575,7 @@ namespace Data {
             var keyTexts = new List()
             for (var i = 0; i < objects.Count; i++) {
                 any o = objects[i]
-                if (!r.Single && Reflect.Get(o, r.Field) == undefined) { Reflect.Set(o, r.Field, new List()) }   // (the object owns its list)
+                if (!r.Single && Reflect.Get(o, r.Field) == undefined) { Reflect.Set(o, r.Field, Data.Loader.ListOf(r.Target)) }   // (the object owns its list)
                 any k = Reflect.Get(o, map.Key.Field)
                 if (k == undefined) { continue }
                 string text = Json.Serialize(k)
@@ -3536,8 +3540,8 @@ namespace Data {
 
     class Differ {
         // (the classes of the program with [Table])
-        static List Entities() {
-            var list = new List()
+        static List<string> Entities() {
+            var list = new List<string>()
             any all = Type.Names()
             for (var i = 0; i < all.length; i++) {
                 string full = all[i]

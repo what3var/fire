@@ -1446,6 +1446,16 @@ static TArgs vmTArgsOf(Vm* vm, VmFrame* fr, const char* text) {
 static uint32_t vmTArgsLen(Vm* vm, TArgs ta) {
     struct VmTArgsLen* l;
     for (l = vm->top->targsLen; l; l = l->next) if (l->ta == ta) return l->n;
+    /* (type arguments the runtime interned for the VM - those JSON gives a list it reads, `List<int>`: their number is in the runtime's entry; noted for the next time) */
+    {
+        fire_TArgsEntry* e;
+        for (e = FIRE_TARGS_HEAD(); e; e = e->next)
+            if (e->a == ta) {
+                l = (struct VmTArgsLen*)vmAlloc(&vm->prog->arena, sizeof *l);
+                l->ta = ta; l->n = e->n; l->next = vm->top->targsLen; vm->top->targsLen = l;
+                return e->n;
+            }
+    }
     return 0;
 }
 /* Is the type `name` (a type argument's text) `target` or one that derives from it or implements it (VM.TypeNameIsOf)? */

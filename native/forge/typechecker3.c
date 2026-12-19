@@ -1103,6 +1103,13 @@ static const FcST* InferTreeArg(FcTC* t, FcExpr* arg, FcLambdaParam* param, FcDi
     shape = *param->type->lambdaSignature;
     shape.isExpression = false;
     shapeType = DeclaredLambda(t, &shape, map);
+    /* an open return type (R lambda expression<T>, R not bound yet): the tree's body gives it, as for a plain lambda (InferCall) */
+    {
+        void* found;
+        if (shapeType && shapeType->kind == STK_Lambda && shape.returnTypeName && map && fcDictTry(map, shape.returnTypeName, &found) && (const FcST*)found == ST_DYNAMIC) {
+            FcST* r = stCopy(TC_, shapeType); r->ret = NULL; shapeType = r;
+        }
+    }
     if (!(arg->kind == EK_LambdaExpr && ((FcLambdaExpr*)arg)->expressionBody && ((FcLambdaExpr*)arg)->onTarget == NULL)) {
         if (arg->kind != EK_LambdaExpr) {
             const FcST* passedOn = Infer(t, arg);

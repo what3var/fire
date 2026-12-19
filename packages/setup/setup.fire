@@ -450,12 +450,12 @@ namespace Setup {
     /// are data: git and the common package managers are there, Define/DefineManager add more.</summary>
     class Tools {
         static List<Setup.ToolDefinition> all = undefined
-        static List managers = undefined
+        static List<Setup.PackageManager> managers = undefined
 
         /// The tools fire knows (git; and what Define added).
         public static List Catalog() {
             if (Setup.Tools.all != undefined) { return Setup.Tools.all }
-            Setup.Tools.all = new List()
+            Setup.Tools.all = new List<Setup.ToolDefinition>()
             List<Setup.ToolDefinition> all = Setup.Tools.all
             all.Add(new Setup.ToolDefinition("git", "git")
                 .At("windows", "%ProgramFiles%\\Git\\cmd\\git.exe").At("windows", "%ProgramW6432%\\Git\\cmd\\git.exe")
@@ -471,7 +471,7 @@ namespace Setup {
         /// The package managers fire knows, in the order they are tried (and what DefineManager added, before them).
         public static List Managers() {
             if (Setup.Tools.managers != undefined) { return Setup.Tools.managers }
-            Setup.Tools.managers = new List()
+            Setup.Tools.managers = new List<Setup.PackageManager>()
             List<Setup.PackageManager> m = Setup.Tools.managers
             m.Add(new Setup.PackageManager("winget", "windows", "winget", false)
                 .Installs(["install", "--id", "{package}", "--exact", "--source", "winget", "--accept-package-agreements", "--accept-source-agreements", "--silent"]))

@@ -187,7 +187,7 @@ class Linq {
 
     public static Query<T> From<T>(IEnumerable<T> source) {
         var s = source
-        var query = new Query(func () on s => Linq.Iter(this))
+        var query = new Query<T>(func () on s => Linq.Iter(this))
         try source.TakeTo(query)   // `Linq.From(new Bag())`: a fresh argument belongs to this call - the query keeps it
         return query
     }
@@ -196,13 +196,13 @@ class Linq {
     // it reads it lazily, long after the function that built it has returned.
     public static Query<T> FromOwned<T>(IEnumerable<T> source) {
         var s = source
-        var query = new Query(func () on s => Linq.Iter(this))
+        var query = new Query<T>(func () on s => Linq.Iter(this))
         source.TakeTo(query)
         return query
     }
 
     public static Query<int> Range(defined int start, defined int count) {
-        return new Query(() => new LinqRangeEnumerator((taking start), (taking count)))
+        return new Query<int>(() => new LinqRangeEnumerator((taking start), (taking count)))
     }
 
     static Query<T> Repeat<T>(T value, int count) {
@@ -261,11 +261,11 @@ class Query<T> : IEnumerable<T> {
     // ---- lazy operators
     public Query<T> Where(bool lambda<T> pred) {
         var f = this.factory
-        return new Query(() => new LinqWhereEnumerator((taking f)(), (taking pred)))
+        return new Query<T>(() => new LinqWhereEnumerator((taking f)(), (taking pred)))
     }
     public Query<R> Select<R>(R lambda<T> fn) {
         var f = this.factory
-        return new Query(() => new LinqSelectEnumerator((taking f)(), (taking fn)))
+        return new Query<R>(() => new LinqSelectEnumerator((taking f)(), (taking fn)))
     }
     // Projection onto a member, chosen via selector: `list.SelectMember(p => p.name)` (field or property), `SelectField` (a field only),
     // `SelectProperty` (a property only) - the lambda must be a pure member chain (see `lambda member<T>`). Unlike
@@ -297,62 +297,69 @@ class Query<T> : IEnumerable<T> {
     }
     public Query<T> Take(defined int n) {
         var f = this.factory
-        return new Query(() => new LinqTakeEnumerator((taking f)(), (taking n)))
+        return new Query<T>(() => new LinqTakeEnumerator((taking f)(), (taking n)))
     }
     public Query<T> Skip(defined int n) {
         var f = this.factory
-        return new Query(() => new LinqSkipEnumerator((taking f)(), (taking n)))
+        return new Query<T>(() => new LinqSkipEnumerator((taking f)(), (taking n)))
     }
     public Query<T> TakeWhile(bool lambda<T> pred) {
         var f = this.factory
-        return new Query(() => new LinqTakeWhileEnumerator((taking f)(), (taking pred)))
+        return new Query<T>(() => new LinqTakeWhileEnumerator((taking f)(), (taking pred)))
     }
     public Query<T> SkipWhile(bool lambda<T> pred) {
         var f = this.factory
-        return new Query(() => new LinqSkipWhileEnumerator((taking f)(), (taking pred)))
+        return new Query<T>(() => new LinqSkipWhileEnumerator((taking f)(), (taking pred)))
     }
     public Query<T> Concat(IEnumerable<T> other) {
         var f = this.factory
-        var query = new Query(func () on other => new LinqConcatEnumerator((taking f)(), Linq.Iter(this)))
+        var query = new Query<T>(func () on other => new LinqConcatEnumerator((taking f)(), Linq.Iter(this)))
         try other??.TakeTo(query)   // (a fresh one - `.Concat([7, 8])` - belongs to this call: the query keeps it)
         return query
     }
     public Query<R> Zip<U, R>(IEnumerable<U> other, R lambda<T, U> fn) {
         var f = this.factory
-        var query = new Query(func () on other => new LinqZipEnumerator((taking f)(), Linq.Iter(this), (taking fn)))
+        var query = new Query<R>(func () on other => new LinqZipEnumerator((taking f)(), Linq.Iter(this), (taking fn)))
         try other??.TakeTo(query)   // (a fresh one belongs to this call: the query keeps it)
         return query
     }
 
     // ---- eager operators (work on a copy, return a Query again)
+    // (a query of this element type over a collection built for it: the query owns it - a `Query<T>`, not the raw form, whatever array holds the elements)
+    Query<T> Owning(any items) {
+        any s = items
+        var query = new Query<T>(func () on s => Linq.Iter(this))
+        items.TakeTo(query)
+        return query
+    }
     public Query<T> OrderBy(lambda<T> key) { return this.Ordered(key, false) }
     public Query<T> OrderByDescending(lambda<T> key) { return this.Ordered(key, true) }
     Query<T> Ordered(any key, bool desc) {
         var items = this.ToArray()
         var keys = new class[items.length]
         for (var i = 0; i < items.length; i = i + 1) { keys[i] = key(items[i]) }
-        return Linq.FromOwned(Linq.Sort(items, keys, desc))
+        return this.Owning(Linq.Sort(items, keys, desc))
     }
     public Query<T> Reverse() {
         var items = this.ToArray()
         var n = items.length
         var result = new class[n]
         for (var i = 0; i < n; i = i + 1) { result[i] = items[n - 1 - i] }
-        return Linq.FromOwned(result)
+        return this.Owning(result)
     }
     public Query<T> Distinct() {
-        var seen = new List()
+        var seen = new List<T>()
         foreach (x in this) {
             var known = false
             foreach (y in seen) { if (x == y) { known = true } }
             if (!known) { seen.Add(x) }
         }
-        return Linq.FromOwned(seen)
+        return this.Owning(seen)
     }
 
     // ---- Abschluss-Operatoren
     public List<T> ToList() {
-        var result = new List()
+        var result = new List<T>()
         foreach (x in this) { result.Add(x) }
         return result
     }
@@ -512,7 +519,7 @@ class extends List {
     // (Contains: List has it itself)
     undefined ForEach(lambda<T> fn) { return Linq.From(this).ForEach(fn) }
     string Join(string separator) { return Linq.From(this).Join(separator) }
-    List<T> ToList() { return new List(this.ToArray()) }
+    List<T> ToList() { return new List<T>(this.ToArray()) }
 }
 
 class extends array {

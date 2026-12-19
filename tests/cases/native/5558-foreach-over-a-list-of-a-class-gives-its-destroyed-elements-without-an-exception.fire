@@ -1,10 +1,23 @@
 // The check of the loop variable of `foreach` over a List<Dog> (like `Dog d = element`) lets a destroyed element through: enumerating a container
 // gives its dead elements without an exception (SPEC 2.5), as before - a typed declaration of one in the body is the DestroyedException, `is alive`
 // tells them apart. An element of another class that is alive is the exception of the check; an object of another class that is destroyed cannot be
-// told from a destroyed Dog and passes.
+// told from a destroyed Dog and passes. (The elements of another class come from an IEnumerable<Dog> of its own whose enumerator checks nothing:
+// since 19 Dec 2026 a raw List is a List<any> and goes into no List<Dog> - DECISIONS 19.12.2026.)
 class Animal { public string name; construct(string n) { this.name = n } }
 class Dog : Animal { construct(string n) : base(n) { } }
 class Cat : Animal { construct(string n) : base(n) { } }
+class LooseIter<T> : IEnumerator<T> {
+    any items
+    int index = -1
+    construct(any items) { this.items = items }
+    public bool MoveNext() { this.index = this.index + 1; return this.index < this.items.Count }
+    public T GetCurrent() { return this.items[this.index] }
+}
+class Kennel : IEnumerable<Dog> {
+    public any items
+    construct(any items) { this.items = items }
+    public IEnumerator<Dog> GetEnumerator() { any it = new LooseIter(this.items); return it }   // (a raw enumerator: its GetCurrent checks nothing)
+}
 class H {
     public static string Walk(List<Dog> l) {
         string r = ""
@@ -12,6 +25,18 @@ class H {
         return r
     }
     public static string Declare(List<Dog> l) {
+        string r = ""
+        try { foreach (d in l) { Dog k = d; r = r + k.name + " " } } catch (e) { r = r + "| " + e.Message }
+        return r
+    }
+}
+class E {
+    public static string WalkE(IEnumerable<Dog> l) {
+        string r = ""
+        foreach (d in l) { if (d is alive) { r = r + d.name + " " } else { r = r + "(dead) " } }
+        return r
+    }
+    public static string DeclareE(IEnumerable<Dog> l) {
         string r = ""
         try { foreach (d in l) { Dog k = d; r = r + k.name + " " } } catch (e) { r = r + "| " + e.Message }
         return r
@@ -30,6 +55,6 @@ Cat tom = new Cat("tom")
 Cat kit = new Cat("kit")
 raw.Add(a); raw.Add(tom); raw.Add(kit)
 delete tom
-try { print(H.Walk(raw)) } catch (e) { print(e.Message) }
-try { print(H.Declare(raw)) } catch (e) { print(e.Message) }
+try { print(E.WalkE(new Kennel(raw))) } catch (e) { print(e.Message) }
+try { print(E.DeclareE(new Kennel(raw))) } catch (e) { print(e.Message) }
 //# name: foreach over a List<Dog> gives its destroyed elements without an exception (the check of the loop variable lets them pass), a typed declaration of one is the DestroyedException

@@ -1,7 +1,7 @@
-# run: conformance, native, tcc: the group native as native programs (release, TinyCC) - Dec 19 (Teil 5)
+# run: conformance, native, tcc: the group native as native programs (release, TinyCC) - the raw form is List<any>, Dec 19
 # command: forge conformance native --engine native --toolchain tcc --list -j 4
 # env: Linux x86_64 (4 vCPU VM), tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
-# counts: 709 right, 1 wrong, 3 skip
+# counts: 711 right, 1 wrong, 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -715,3 +715,5 @@ native/5556-foreach-over-a-list-of-ints-from-a-parameter-field-or-return-value-a
 native/5556-foreach-over-a-list-of-ints-from-a-parameter-field-or-return-value-adds-c-numbers [native] right
 native/5557-new-of-t-in-inherited-code-takes-the-type-argument-the-derived-class-gives-its-base [native] right
 native/5558-foreach-over-a-list-of-a-class-gives-its-destroyed-elements-without-an-exception [native] right
+native/5559-the-raw-form-is-a-list-of-any-it-does-not-go-where-a-type-argument-is-fixed [native] right
+native/5560-the-raw-form-is-a-list-of-any-debug [native] right

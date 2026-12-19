@@ -6158,11 +6158,14 @@ FIRE_COLD FIRE_FN void guardClassFailed(Value v, const char* cls, const char* wh
     fireError("ArgumentException", text);
 }
 
+/* A type argument that takes every one (`any`): a declaration `List<any>` checks nothing (the raw form `List` is the same). */
+FIRE_FN int targIsAny(const TArg* t) { return !t || !t->display[0] || strcmp(t->display, "any") == 0; }
 /* `Bag<int> b` given a Bag<string> (DECISIONS D10): "... is a Bag<int>, not Bag<string>." - `want` the type arguments of the declaration, `has` those of
- * the object (null: not known, written `any`). */
+ * the object (null: the raw form, written `any`; the text of the VM, vmTypeArgsFailed). An object of the raw form (`new List()` for a `List<int>`, DECISIONS
+ * Nachtrag 19.12.2026) gets what to write instead. */
 FIRE_COLD FIRE_FN void guardTypeArgsFailed(const char* cls, const TArg* const* want, const TArg* const* has, int n, const char* what) {
-    char text[400], w[120], h[120];
-    int i;
+    char text[700], w[120], h[120];
+    int i, rawForm = 1;
     size_t wn = 0, hn = 0;
     w[0] = h[0] = 0;
     for (i = 0; i < n; i++) {
@@ -6170,8 +6173,11 @@ FIRE_COLD FIRE_FN void guardTypeArgsFailed(const char* cls, const TArg* const* w
         hn += (size_t)snprintf(h + hn, hn < sizeof h ? sizeof h - hn : 0, "%s%s", i ? ", " : "", has[i] ? has[i]->display : "any");
         if (wn >= sizeof w) wn = sizeof w - 1;
         if (hn >= sizeof h) hn = sizeof h - 1;
+        if (!targIsAny(has[i])) rawForm = 0;
     }
-    snprintf(text, sizeof text, "%s is %s %s<%s>, not %s<%s>.", what, fire_typeArticle(cls), cls, w, cls, h);
+    if (rawForm)
+        snprintf(text, sizeof text, "%s is %s %s<%s>, not %s<%s> (the raw form 'new %s()' is %s %s<%s>: write 'new %s<%s>()').", what, fire_typeArticle(cls), cls, w, cls, h, cls, cls[0] && strchr("AEIOU", cls[0]) ? "an" : "a", cls, h, cls, w);
+    else snprintf(text, sizeof text, "%s is %s %s<%s>, not %s<%s>.", what, fire_typeArticle(cls), cls, w, cls, h);
     fireError("ArgumentException", text);
 }
 

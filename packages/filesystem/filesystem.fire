@@ -322,27 +322,27 @@ namespace IO {
         }
 
         // The files; `pattern` e.g. "*.txt" (`*` any text, `?` one character), `searchOption` IO.SearchOption.AllDirectories (or true) for the subdirectories too.
-        public static List GetFiles(string path, string pattern = "*", any searchOption = IO.SearchOption.TopDirectoryOnly) {
+        public static List<string> GetFiles(string path, string pattern = "*", any searchOption = IO.SearchOption.TopDirectoryOnly) {
             return IO.Directory.Entries(path, pattern, searchOption, 0)
         }
 
         // The subdirectories.
-        public static List GetDirectories(string path, string pattern = "*", any searchOption = IO.SearchOption.TopDirectoryOnly) {
+        public static List<string> GetDirectories(string path, string pattern = "*", any searchOption = IO.SearchOption.TopDirectoryOnly) {
             return IO.Directory.Entries(path, pattern, searchOption, 1)
         }
 
         // The subdirectories first, then the files.
-        public static List GetFileSystemEntries(string path, string pattern = "*", any searchOption = IO.SearchOption.TopDirectoryOnly) {
+        public static List<string> GetFileSystemEntries(string path, string pattern = "*", any searchOption = IO.SearchOption.TopDirectoryOnly) {
             var all = IO.Directory.GetDirectories(path, pattern, searchOption)
             foreach (file in IO.Directory.GetFiles(path, pattern, searchOption)) { all.Add(file) }
             return all
         }
 
-        static List Entries(string path, string pattern, any searchOption, defined int kind) {
+        static List<string> Entries(string path, string pattern, any searchOption, defined int kind) {
             var recursive = searchOption is of bool ? searchOption : searchOption == IO.SearchOption.AllDirectories
             var list = __IODirList(path, pattern, recursive, kind)
             if (list == undefined) { IO.IOErrors.Throw() }
-            return new List(list)
+            return new List<string>(list)
         }
 
         // The directory that contains `path` (its full path), or undefined for a root.

@@ -535,7 +535,7 @@ namespace UI {
                 return
             }
             // a click on the name puts the focus into the editor
-            var list = new List()
+            var list = new List<UI.Element>()
             this.Editor.Collect(list)
             if (list.Count > 0) { root.SetFocus(list[0]) }
         }

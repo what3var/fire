@@ -248,12 +248,16 @@ static bool vmHoldsAlts(Vm* vm, Value v, const char* alts) {
 }
 /* DeclaredType.TypeArgOf: the type argument (its text) that the k-th type parameter of `declaring` stands for in this object (the type arguments of its
  * class, through the type arguments its class gives its base classes); NULL when it is not known. */
-static const char* vmTypeArgOf(Vm* vm, Value obj, const char* declaring, int k) {
+static const char* vmTypeArgOfAt(Vm* vm, Value obj, const char* declaring, int k, bool* reached);
+static const char* vmTypeArgOf(Vm* vm, Value obj, const char* declaring, int k) { return vmTypeArgOfAt(vm, obj, declaring, k, NULL); }
+/* (reached: the object is of `declaring` or derives from it - a NULL then is the raw form, `any`; not reached: an interface, not known) */
+static const char* vmTypeArgOfAt(Vm* vm, Value obj, const char* declaring, int k, bool* reached) {
     VmClass* c = vmClassOfValue(vm, obj);
     const char* args[16];
     uint32_t n = 0, i;
     TArgs ta;
     char plainBuf[160];
+    if (reached) *reached = false;
     if (!c || !leafAlive(obj)) return NULL;
     ta = objTArgs(asObj(obj));
     {
@@ -275,6 +279,7 @@ static const char* vmTypeArgOf(Vm* vm, Value obj, const char* declaring, int k) 
         }
         c = c->base;
     }
+    if (reached) *reached = c != NULL;
     if (!c || (uint32_t)k >= n || !args[k] || !args[k][0]) return NULL;
     return args[k];
 }
@@ -302,16 +307,23 @@ static const char* vmSpecTArg(Vm* vm, const VmSpec* sp, int k, Value self, TArgs
     { const char* e = strchr(w, '\x06'); return vmWantedTypeArg(vm, w, e ? (size_t)(e - w) : strlen(w), self, ctargs, buf, cap); }
 }
 static int vmSpecTArgCount(const VmSpec* sp) { int n = 1; const char* w; if (!sp->targs) return 0; for (w = sp->targs; *w; w++) if (*w == '\x06') n++; return n; }
-/* DeclaredType.TypeArgsFit: an object of the declared class whose type arguments are known has those the declaration names - or ones that are of them (a
- * `List<Dog>` is a `List<Animal>`: the list keeps checking what goes in). */
+/* DeclaredType.TypeArgsFit: an object of the declared class has the type arguments the declaration names - or ones that are of them (a `List<Dog>` is a
+ * `List<Animal>`: the list keeps checking what goes in). The raw form (`new List()`, `new List<any>()`: the type argument `any`) is no `List<int>`
+ * (DECISIONS Nachtrag 19.12.2026, option 1); a declaration whose type argument is `any` or not known here takes every object, and so does a class reached only
+ * through an interface (its type arguments are not known at run time). */
+static bool vmTArgIsAny(const char* a) { return !a || !a[0] || !strcmp(a, "any"); }
 static bool vmTypeArgsFit(Vm* vm, Value v, const VmSpec* sp, Value self, TArgs ctargs) {
     int k, n = vmSpecTArgCount(sp);
     if (v.kind != K_Class || strpbrk(sp->alts, "|&") || !strncmp(sp->alts, "in:", 3)) return true;
     for (k = 0; k < n; k++) {
         char buf[160];
+        bool reached = false;
         const char* wanted = vmSpecTArg(vm, sp, k, self, ctargs, buf, sizeof buf);
-        const char* has = wanted ? vmTypeArgOf(vm, v, sp->alts, k) : NULL;
-        if (wanted && has && strcmp(has, wanted) != 0 && !vmTypeTextIsOf(vm, has, wanted)) return false;
+        const char* has;
+        if (vmTArgIsAny(wanted)) continue;
+        has = vmTypeArgOfAt(vm, v, sp->alts, k, &reached);
+        if (vmTArgIsAny(has)) { if (reached) return false; continue; }
+        if (strcmp(has, wanted) != 0 && !vmTypeTextIsOf(vm, has, wanted)) return false;
     }
     return true;
 }
@@ -352,9 +364,10 @@ static void vmTArgDisplay(const char* a, char* out, size_t cap) {
 /* DeclaredType.Mismatch of `Bag<int> b` given an object of the class with other type arguments: "... is a Bag<int>, not Bag<string>." True: it said so. */
 static bool vmTypeArgsFailed(Vm* vm, Value v, const char* text, Value self, TArgs ctargs, const char* what) {
     VmSpec* sp = vmSpec(vm, text);
-    char w[200], h[200], text2[500];
+    char w[200], h[200], text2[700];
     size_t wn = 0, hn = 0;
     int k, n;
+    bool rawForm = true;
     if (!sp->targs || v.kind != K_Class || sp->typeParam >= 0 || !vmHoldsAlts(vm, v, sp->alts)) return false;
     n = vmSpecTArgCount(sp);
     w[0] = h[0] = 0;
@@ -364,12 +377,16 @@ static bool vmTypeArgsFailed(Vm* vm, Value v, const char* text, Value self, TArg
         const char* has = vmTypeArgOf(vm, v, sp->alts, k);
         if (wanted) vmTArgDisplay(wanted, d1, sizeof d1); else snprintf(d1, sizeof d1, "any");
         if (has) vmTArgDisplay(has, d2, sizeof d2); else snprintf(d2, sizeof d2, "any");
+        if (!vmTArgIsAny(has)) rawForm = false;
         wn += (size_t)snprintf(w + wn, wn < sizeof w ? sizeof w - wn : 0, "%s%s", k ? ", " : "", d1);
         hn += (size_t)snprintf(h + hn, hn < sizeof h ? sizeof h - hn : 0, "%s%s", k ? ", " : "", d2);
         if (wn >= sizeof w) wn = sizeof w - 1;
         if (hn >= sizeof h) hn = sizeof h - 1;
     }
-    snprintf(text2, sizeof text2, "%s is %s %s<%s>, not %s<%s>.", what, fire_typeArticle(sp->display), sp->display, w, sp->display, h);
+    if (rawForm)   /* (the raw form: what to write instead - the same text natively, guardTypeArgsFailed) */
+        snprintf(text2, sizeof text2, "%s is %s %s<%s>, not %s<%s> (the raw form 'new %s()' is %s %s<%s>: write 'new %s<%s>()').", what, fire_typeArticle(sp->display), sp->display, w, sp->display, h,
+            sp->display, sp->display[0] && strchr("AEIOU", sp->display[0]) ? "an" : "a", sp->display, h, sp->display, w);
+    else snprintf(text2, sizeof text2, "%s is %s %s<%s>, not %s<%s>.", what, fire_typeArticle(sp->display), sp->display, w, sp->display, h);
     fireError("ArgumentException", text2);
     return true;
 }
