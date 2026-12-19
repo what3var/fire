@@ -1,0 +1,5 @@
+id: Return value of 'Id' is of type T (int), not String.
+inner: Return value of 'Get' is of type T (int), not String.
+8
+5!
+list: 0; Return value of 'GetCurrent' is of type T (int), not String.

@@ -1417,7 +1417,17 @@ static TArgs vmTArgsOf(Vm* vm, VmFrame* fr, const char* text) {
             int k = atoi(s + 1);
             const char* at = (const char*)memchr(s, '@', len);
             if (at && (size_t)(at - s) + 1 == len) { if (fr->ctargs && (uint32_t)k < vmTArgsLen(vm, fr->ctargs)) ta = fr->ctargs[k]; }   /* `$k@`: of the call */
-            else if (fr->self.kind == K_Class && leafAlive(fr->self)) { TArgs o = objTArgs(asObj(fr->self)); if (o && (uint32_t)k < vmTArgsLen(vm, o)) ta = o[k]; }   /* `$k@Class`: of `this` */
+            else if (fr->self.kind == K_Class && leafAlive(fr->self)) {   /* `$k@Class`: of `this` - through the type arguments its class gives its base
+                                                                          classes when the code is inherited (`class Ints : List<int>`: `new ListIter<T>` in List's code is a ListIter<int>, as natively) */
+                VmClass* own = vmClassOfValue(vm, fr->self);
+                char cls[160], plain[160];
+                size_t cn = at ? len - (size_t)(at - s) - 1 : 0;
+                if (cn >= sizeof cls) cn = sizeof cls - 1;
+                memcpy(cls, at ? at + 1 : "", cn); cls[cn] = 0;
+                if (!own || !cn || !strcmp(own->name, cls) || !strcmp(vmPlainName(own->name, plain, sizeof plain), cls)) {
+                    TArgs o = objTArgs(asObj(fr->self)); if (o && (uint32_t)k < vmTArgsLen(vm, o)) ta = o[k];
+                } else { const char* t = vmTypeArgOf(vm, fr->self, cls, k); if (t) ta = vmTArgNamed(vm, vmIntern(vm->prog, t, strlen(t))); }
+            }
         } else if (len) ta = vmTArgNamed(vm, vmIntern(vm->prog, s, len));
         items[n++] = ta;
         if (!e) break;

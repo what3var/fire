@@ -1,0 +1,27 @@
+// `new Inner<T>()` in the code of a generic class that a class derived from `Box<int>` inherits: T is the `int` the derived class gives its base
+// (TYPES.md: the type arguments of the running code, through the base classes) - in the VM as natively; so is the ListIter of a class derived
+// from List<int> (its GetCurrent checks its return value against int).
+class Inner<T> { public any x; public T Get() { return this.x } }
+class Box<T> {
+    public Inner<T> Make(any v) { Inner<T> i = new Inner<T>(); i.x = v; return i }
+    public T Id(any v) { return v }
+}
+class D : Box<int> { }
+class G<U> : Box<U> { }
+class Ints : List<int> {
+    override any operator[](int index) { if (index == 1) { return "one" } return 10 * index }
+}
+D d = new D()
+try { print(d.Id("s")) } catch (e) { print("id: " + e.Message) }
+Inner<int> i = d.Make("s")
+try { print(i.Get()) } catch (e) { print("inner: " + e.Message) }
+Inner<int> ok = d.Make(7)
+print(ok.Get() + 1)
+G<string> g = new G<string>()
+Inner<string> gs = g.Make(5)
+print(gs.Get() + "!")
+Ints l = new Ints()
+l.Add(4); l.Add(5)
+string r = ""
+try { foreach (v in l) { r = r + v + ";" } print(r) } catch (e) { print("list: " + r + " " + e.Message) }
+//# name: new Inner<T> in code a class derived from Box<int> inherits makes an Inner<int> - in the VM as natively; the ListIter of a class derived from List<int>
