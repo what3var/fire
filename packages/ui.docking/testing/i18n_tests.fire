@@ -2,7 +2,7 @@
 #import "testing"
 
 class DockTextTests {
-    static string Headers(List rows) {
+    public static string Headers(List rows) {
         var sb = new StringBuilder()
         foreach (row in rows) {
             if (row.IsSeparator) { continue }
@@ -14,14 +14,17 @@ class DockTextTests {
 
     [Test]
     undefined TabMenuFollowsTheCulture() {
+        // (the menu is made for each right click: in the culture of that moment)
         I18n.Culture = "en"
         var area = new UI.Docking.DocumentArea()
-        var g = area.AddGroup()
-        Testing.Assert.AreEqual("New group|Move to the next group|Close", DockTextTests.Headers(g.ContextMenu))
+        var doc = area.OpenNew("a.fire", new UI.Panel(), "/a.fire")
+        Testing.Assert.AreEqual("Pin tab|New group|Move to the next group|Close|Close others|Close all but pinned", DockTextTests.Headers(area.TabMenu(doc).Items))
         I18n.Culture = "de"
-        Testing.Assert.AreEqual("Neue Gruppe|In die nächste Gruppe verschieben|Schließen", DockTextTests.Headers(g.ContextMenu))
+        Testing.Assert.AreEqual("Tab anheften|Neue Gruppe|In die nächste Gruppe verschieben|Schließen|Andere schließen|Alle außer angehefteten schließen", DockTextTests.Headers(area.TabMenu(doc).Items))
+        area.Pin(doc)
+        Testing.Assert.AreEqual("Tab lösen", area.TabMenu(doc).Items[0].Header)
         I18n.Culture = "es"
-        Testing.Assert.AreEqual("Nuevo grupo|Mover al grupo siguiente|Cerrar", DockTextTests.Headers(g.ContextMenu))
+        Testing.Assert.AreEqual("Desanclar pestaña|Nuevo grupo|Mover al grupo siguiente|Cerrar|Cerrar las demás|Cerrar todas menos las ancladas", DockTextTests.Headers(area.TabMenu(doc).Items))
         I18n.Culture = "en"
     }
 
@@ -38,7 +41,7 @@ class DockTextTests {
         root.Dispatch([11, 3, pane.Ax + 10, pane.Ay + 4])
         Testing.Assert.IsTrue(root.Popups.Count > 0, "a menu")
         any popup = root.Popups[root.Popups.Count - 1]
-        Testing.Assert.AreEqual("Détacher|Fermer", DockTextTests.Headers(popup.Entries))
+        Testing.Assert.AreEqual("Détacher|Masquer automatiquement|Fermer", DockTextTests.Headers(popup.Entries))
         popup.Entries[0].Activate()
         Testing.Assert.IsTrue(a.IsFloating)
         root.CloseAllPopups()

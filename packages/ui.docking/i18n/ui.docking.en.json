@@ -5,5 +5,13 @@
   "pane.float": "Float",
   "pane.dock": "Dock",
   "pane.close": "Close",
-  "window.tool": "Tool"
+  "window.tool": "Tool",
+  "tabs.pin": "Pin tab",
+  "tabs.unpin": "Unpin tab",
+  "tabs.closeOthers": "Close others",
+  "tabs.closeAllButPinned": "Close all but pinned",
+  "pane.autoHide": "Auto hide",
+  "pane.pin": "Pin (dock)",
+  "pane.autoHideTip": "Auto hide: the panel goes to a strip at its edge",
+  "pane.pinTip": "Dock the panel again"
 }

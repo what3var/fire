@@ -5,5 +5,13 @@
   "pane.float": "Abdocken",
   "pane.dock": "Andocken",
   "pane.close": "Schließen",
-  "window.tool": "Werkzeug"
+  "window.tool": "Werkzeug",
+  "tabs.pin": "Tab anheften",
+  "tabs.unpin": "Tab lösen",
+  "tabs.closeOthers": "Andere schließen",
+  "tabs.closeAllButPinned": "Alle außer angehefteten schließen",
+  "pane.autoHide": "Automatisch ausblenden",
+  "pane.pin": "Anheften (andocken)",
+  "pane.autoHideTip": "Automatisch ausblenden: das Fenster geht in eine Leiste am Rand",
+  "pane.pinTip": "Das Fenster wieder andocken"
 }

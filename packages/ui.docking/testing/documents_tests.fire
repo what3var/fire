@@ -171,6 +171,112 @@ class DocumentTests {
     }
 
     [Test]
+    undefined PinnedDocuments() {
+        var root = DockShots.Root(640, 200)
+        var dm = DockShots.Manager(root)
+        var docs = dm.Documents()
+        UI.Docking.DocumentGroup g = docs.GroupAt(0)
+        var pinned = new List()
+        docs.OnPin = func (UI.TabItem t) on pinned => { this.Add(t.Header + (t.IsPinned ? "+" : "-")) }
+        // pinning the last one: it goes to the front, with the room for its pin
+        var readme = docs.Find("/README.md")
+        var before = g.TabWidth(root, 2)
+        docs.Pin(readme)
+        Testing.Assert.IsTrue(readme.IsPinned)
+        Testing.Assert.AreEqual(0, g.IndexOf(readme))
+        Testing.Assert.AreEqual(before + 16, g.TabWidth(root, 0))
+        Testing.Assert.AreEqual("README.md+", pinned[0])
+        // a second pinned one goes after it; a new document after the pinned ones
+        docs.Pin(docs.Find("/src/util.fire"))
+        Testing.Assert.AreEqual("README.md,util.fire,main.fire", DocumentTests.Order(g))
+        docs.OpenNew("new.fire", new UI.Label("new"), "/new.fire")
+        Testing.Assert.AreEqual("README.md,util.fire,main.fire,new.fire", DocumentTests.Order(g))
+        Testing.Assert.AreEqual(2, docs.PinnedDocuments().Count)
+        // close others / close all but pinned leave the pinned ones
+        docs.CloseOthers(docs.Find("/src/main.fire"))
+        Testing.Assert.AreEqual("README.md,util.fire,main.fire", DocumentTests.Order(g))
+        Testing.Assert.IsTrue(docs.CloseAllButPinned())
+        Testing.Assert.AreEqual("README.md,util.fire", DocumentTests.Order(g))
+        // unpinning: after the pinned ones
+        docs.Pin(docs.Find("/README.md"), false)
+        Testing.Assert.AreEqual("util.fire,README.md", DocumentTests.Order(g))
+        Testing.Assert.AreEqual("README.md-", pinned[pinned.Count - 1])
+        // the pin button of the tab: a click on the pin of a pinned tab unpins it
+        root.Draw()
+        var util = docs.Find("/src/util.fire")
+        var left = g.TabLeft(root, 0)
+        var px = left + g.TabWidth(root, 0) - 11 - 16
+        var py = g.Ay + (g.TextHeight(root) + 10) / 2
+        root.Dispatch([9, px, py])
+        root.Dispatch([8, 1, px, py])
+        root.Dispatch([11, 1, px, py])
+        Testing.Assert.IsFalse(util.IsPinned)
+        // the pin button appears on the tab under the pointer: a click pins it
+        root.Draw()
+        left = g.TabLeft(root, 1)
+        px = left + g.TabWidth(root, 1) - 11 - 16
+        root.Dispatch([9, px - 30, py])
+        root.Dispatch([9, px, py])
+        root.Dispatch([8, 1, px, py])
+        root.Dispatch([11, 1, px, py])
+        Testing.Assert.IsTrue(docs.Find("/README.md").IsPinned)
+        Testing.Assert.AreEqual("README.md,util.fire", DocumentTests.Order(g))
+        // CloseAll closes the pinned ones too
+        Testing.Assert.IsTrue(docs.CloseAll())
+    }
+
+    [Test]
+    undefined PinnedStayInFrontWhenDragged() {
+        var root = DockShots.Root(640, 200)
+        var dm = DockShots.Manager(root)
+        var docs = dm.Documents()
+        UI.Docking.DocumentGroup g = docs.GroupAt(0)
+        docs.Pin(docs.Find("/README.md"))
+        root.Draw()
+        // main.fire (index 1) dragged onto the pinned tab: it stays after it
+        var x = g.TabLeft(root, 1) + 10
+        root.Dispatch([9, x, g.Ay + 8])
+        root.Dispatch([8, 1, x, g.Ay + 8])
+        root.Dispatch([9, g.TabLeft(root, 0) + 5, g.Ay + 8])
+        root.Dispatch([11, 1, g.TabLeft(root, 0) + 5, g.Ay + 8])
+        Testing.Assert.AreEqual("README.md,main.fire,util.fire", DocumentTests.Order(g))
+        // the context menu of a tab (a right click on it): Unpin tab for the pinned one
+        root.Draw()
+        var tx = g.TabLeft(root, 0) + 10
+        root.Dispatch([9, tx, g.Ay + 8])
+        root.Dispatch([8, 3, tx, g.Ay + 8])
+        root.Dispatch([11, 3, tx, g.Ay + 8])
+        Testing.Assert.IsTrue(root.Popups.Count > 0, "a menu")
+        any popup = root.Popups[root.Popups.Count - 1]
+        Testing.Assert.AreEqual("Unpin tab", popup.Entries[0].Header)
+        popup.Entries[0].Activate()
+        root.CloseAllPopups()
+        Testing.Assert.IsFalse(docs.Find("/README.md").IsPinned)
+        // a right click inside a document shows no menu of the tabs (a label: none at all)
+        docs.Activate(docs.Find("/src/util.fire"))
+        root.Draw()
+        var c = docs.ActiveDocument.Content
+        root.Dispatch([9, c.Ax + 20, c.Ay + 40])
+        root.Dispatch([8, 3, c.Ax + 20, c.Ay + 40])
+        root.Dispatch([11, 3, c.Ax + 20, c.Ay + 40])
+        Testing.Assert.AreEqual(0, root.Popups.Count)
+    }
+
+    [Test]
+    undefined PinnedPicture() {
+        var root = DockShots.Root(520, 160)
+        var dm = DockShots.Manager(root)
+        dm.Documents().Pin(dm.Documents().Find("/src/util.fire"))
+        DockShots.Check(root, "documents-pinned")
+    }
+
+    static string Order(UI.Docking.DocumentGroup g) {
+        var names = new List<string>()
+        for (var i = 0; i < g.Count; i = i + 1) { names.Add(g.TabAt(i).Header) }
+        return ",".Join(names)
+    }
+
+    [Test]
     undefined GroupsPicture() {
         var root = DockShots.Root(500, 160)
         var dm = DockShots.Manager(root)

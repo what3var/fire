@@ -5,5 +5,13 @@
   "pane.float": "Flotante",
   "pane.dock": "Acoplar",
   "pane.close": "Cerrar",
-  "window.tool": "Herramienta"
+  "window.tool": "Herramienta",
+  "tabs.pin": "Anclar pestaña",
+  "tabs.unpin": "Desanclar pestaña",
+  "tabs.closeOthers": "Cerrar las demás",
+  "tabs.closeAllButPinned": "Cerrar todas menos las ancladas",
+  "pane.autoHide": "Ocultar automáticamente",
+  "pane.pin": "Fijar (acoplar)",
+  "pane.autoHideTip": "Ocultar automáticamente: el panel va a una barra en su borde",
+  "pane.pinTip": "Volver a acoplar el panel"
 }

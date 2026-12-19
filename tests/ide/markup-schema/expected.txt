@@ -459,6 +459,8 @@ element DockManager  class UI.Docking.DockManager  package ui.docking
   prop HasFocus bool
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
+  prop HoverCycles int
+  prop LeaveCycles int
   prop Left int default=0
   prop LeftSize int
   prop Ligatures bool
@@ -470,6 +472,7 @@ element DockManager  class UI.Docking.DockManager  package ui.docking
   prop Pen pen
   prop RightSize int
   prop SeparateWindows bool
+  prop SlideSteps int
   prop Style style
   prop Template template
   prop ToolTip text
@@ -537,6 +540,7 @@ element Document  class UI.Docking.Document  package ui.docking
   prop Group int
   prop Header text
   prop IsDirty bool
+  prop IsPinned bool
   prop Path text
   prop Title text
   prop ToolTip text
@@ -549,6 +553,7 @@ element Documents  class UI.Docking.DocumentArea  package ui.docking
   partof DockManager
   addcalls DockManager={p}.SetContent({e})
   prop AllowDrop bool
+  prop AllowPin bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop AutoSize bool
   prop Background color
@@ -591,6 +596,7 @@ element Documents  class UI.Docking.DocumentArea  package ui.docking
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
+  event OnPin(UI.TabItem tab)
   event OnSelect()
 element DrawingCanvas  class UI.DrawingCanvas  package -
   children none
@@ -2005,6 +2011,7 @@ element TabControl  class UI.TabControl  package -
   add {p}.Add({e})
   parts Document TabItem
   prop AllowDrop bool
+  prop AllowPin bool
   prop AllowReorder bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
   prop AutoSize bool
@@ -2050,6 +2057,7 @@ element TabControl  class UI.TabControl  package -
   event OnDragOver(UI.DragData a1, int a2, int a3)
   event OnDragStart(int a1, int a2)
   event OnDrop(UI.DragData a1, int a2, int a3)
+  event OnPin(UI.TabItem tab)
   event OnReorder(int from, int to)
   event OnSelect()
 element TabItem  class UI.TabItem  package -
@@ -2061,6 +2069,7 @@ element TabItem  class UI.TabItem  package -
   prop CanClose bool
   prop Header text
   prop IsDirty bool
+  prop IsPinned bool
   prop ToolTip text
 element TextArea  class UI.TextArea  package -
   children none
@@ -2519,6 +2528,7 @@ element ToolWindow  class UI.Docking.ToolWindow  package ui.docking
   addcalls DockManager={p}.Place({e})
   prop AllowDrop bool
   prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoHide bool
   prop AutoSize bool
   prop Background color
   prop CanClose bool
