@@ -1649,8 +1649,9 @@ static const char* GuardStmt(FgGen* g, const char* v, int declared, const char* 
     fast = fcFmt(g->c, "%s.kind == %s%s%s%s", v, kind, unitless ? fcFmt(g->c, " && %s.unit == 0", v) : "", streq0(kind, "K_Int") ? fcFmt(g->c, " && %s.reserved == 0", v) : "", cut ? fcFmt(g->c, " && %s.wide == 0", v) : "");
     flags = (unitless ? 1 : 0) | (nn ? 2 : 0) | (cut ? 4 : 0);
     text = Constant(g, fcMakeString(g->c, UnitDemandDisplay(g, "unitless")));
-    slow = fcFmt(g->c, "guardSlot(&%s, %s, %d, %s, %s)", v, kind, flags, CString(g, what), fcStrN(g->c, text + 5, strlen(text) - 6));
-    return exit ? fcFmt(g->c, "if (FIRE_UNLIKELY(!(%s)) && %s) goto %s;", fast, slow, exit) : fcFmt(g->c, "if (FIRE_UNLIKELY(!(%s))) (void)%s;", fast, slow);
+    /* (by value, not guardSlot(&v): the variable's address would keep it in memory - see guardSlotV) */
+    slow = fcFmt(g->c, "%s = guardSlotV(%s, %s, %d, %s, %s);", v, v, kind, flags, CString(g, what), fcStrN(g->c, text + 5, strlen(text) - 6));
+    return exit ? fcFmt(g->c, "if (FIRE_UNLIKELY(!(%s))) { %s FIRE_UW(%s); }", fast, slow, exit) : fcFmt(g->c, "if (FIRE_UNLIKELY(!(%s))) %s", fast, slow);
 }
 static const char* GuardKindCall(FgGen* g, const char* value, int declared, const char* what) {
     const char* call;

@@ -4684,6 +4684,13 @@ FIRE_COLD FIRE_FN bool guardSlot(Value* v, uint8_t kind, uint8_t flags, const ch
     return false;
 #endif
 }
+/* The same for the generated code, by value: `v = guardSlotV(v, ...)` and then FIRE_UW. The slot's address does not leave the function, so the compiler keeps
+ * the variable in registers - with guardSlot(&v) it stays in memory, and in a loop that reads it right after a call (foreach over a List<int>: GetCurrent,
+ * the check, the sum) that costs half again the time of the loop (docs/BENCHMARKS.md "Teil 5"). */
+FIRE_COLD FIRE_FN Value guardSlotV(Value v, uint8_t kind, uint8_t flags, const char* what, const Str* unitlessText) {
+    (void)guardSlot(&v, kind, flags, what, unitlessText);
+    return v;
+}
 /* A float declaration that takes every unit (`#any`): a whole number becomes a float, the unit stays. */
 FIRE_FN Value intToFloat(Value v) { return v.kind == K_Int ? Float((Real)v.i, v.unit) : v.kind == K_Word ? Float(wordReal(v)) : v; }
 
