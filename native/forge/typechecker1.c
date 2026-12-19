@@ -372,9 +372,53 @@ static bool CheckElementAssignable(FcTC* t, const FcST* value, const FcST* targe
     }
     return false;
 }
+/* SPEC 5.8 "the raw form is the class with every type argument `any`" (DECISIONS Nachtrag 19.12.2026, option 1): an object of the raw form (`new List()`,
+ * `new List<any>()`, a `new Dictionary<string, any>()` for its second type argument) does not go where a type argument is fixed (`List<int>`,
+ * `Dictionary<string, int>`, `IEnumerable<int>`) - an error in both modes, like `List<string>` into `List<int>`. Known here when the value is a `new` (its type
+ * arguments are the object's) or of a class that is not generic itself and derives from the target (`class Bag : List`: the type arguments its declaration
+ * gives the base are those of every Bag); a variable, a parameter or a field declared `List` or `List<any>` may hold a `List<int>` - that is the check at
+ * run time (D10). A type parameter on either side is the run time's too. true: reported. */
+static bool CheckRawFormAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
+    FcClassDecl* own;
+    const FcST* view;
+    FcList* shown;
+    bool fresh, fixedClass, same, conflict = false;
+    int i;
+    if (value->kind != STK_Class || target->kind != STK_Class || value->cls == NULL || target->cls == NULL || target->args == NULL || target->args->count == 0) return false;
+    same = streq0(value->cls, target->cls);
+    fresh = valueExpr != NULL && valueExpr->kind == EK_NewExpr;
+    own = (FcClassDecl*)fcDictGet(t->classes, value->cls);
+    fixedClass = !same && own != NULL && (own->typeParams == NULL || own->typeParams->count == 0);
+    if (!fresh && !fixedClass) return false;
+    if (!same && !DerivesFrom(t, value->cls, target->cls)) return false;
+    if ((view = same ? value : AsBase(t, value, target->cls)) == NULL) return false;
+    shown = fcListNew(TC_);
+    for (i = 0; i < target->args->count; i++) {
+        const FcST* want = (const FcST*)target->args->items[i];
+        const FcST* have = view->args && i < view->args->count ? (const FcST*)view->args->items[i] : ST_DYNAMIC;
+        fcListAdd(TC_, shown, (void*)have);
+        if (stIsDynamic(want) || want->typeParam != NULL || !stIsDynamic(have) || have->typeParam != NULL) continue;
+        conflict = true;
+    }
+    if (!conflict) return false;
+    {
+        const char* is = S_(t, stClassOf(TC_, target->cls, shown));
+        const char* article = strchr("AEIOU", PlainName(t, target->cls)[0]) ? "an" : "a";
+        if (fresh && !fixedClass)
+            ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s': %s makes %s %s%s, and an object keeps the type arguments it was made with - %s",
+                S_(t, value), what, S_(t, target), value->args == NULL ? TF(t, "'new %s()'", PlainName(t, value->cls)) : TF(t, "'new %s()'", S_(t, value)),
+                value->args == NULL ? "the raw form," : article, value->args == NULL ? TF(t, "%s %s", article, is) : is, same ? "" : " here",
+                same ? TF(t, "write 'new %s()'", S_(t, target)) : TF(t, "give '%s' its type arguments", PlainName(t, value->cls))), line);
+        else
+            ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s': every '%s' is %s %s (the type arguments its class gives '%s') - give the base its type arguments (': %s')",
+                S_(t, value), what, S_(t, target), PlainName(t, value->cls), article, is, PlainName(t, target->cls), S_(t, target)), line);
+    }
+    return true;
+}
 static bool CheckClassAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
     const char* name;
     if (CheckElementAssignable(t, value, target, line, what, code)) return true;
+    if (CheckRawFormAssignable(t, value, target, line, what, code, valueExpr)) return true;
     if (value->kind != STK_Class || target->kind != STK_Class || streq0(value->cls, target->cls)) return false;
     if (!IsProgramClassOrInterface(t, value->cls) || !IsProgramClassOrInterface(t, target->cls) || DerivesFrom(t, value->cls, target->cls)) return false;
     if (DerivesFrom(t, target->cls, value->cls)) {
@@ -1169,12 +1213,27 @@ static FcTypeRef* LocalType(FcTC* t, const char* name) {
     return NULL;
 }
 static bool DerivesFrom(FcTC* t, const char* derived, const char* baseName);
+/* The type arguments of a class the static type does not prove (D10): the target fixes one (`List<int>`) where the value's is `any` or not known - a
+ * variable declared `List` or `List<any>` may hold the raw form, which is no `List<int>` (DECISIONS Nachtrag 19.12.2026): the check at run time decides. */
+static bool fcTypeArgsUnproven(FcTC* t, const FcST* value, const FcST* target) {
+    const FcST* view;
+    int i;
+    if (target->args == NULL || value->kind != STK_Class || value->cls == NULL || target->cls == NULL) return false;
+    view = streq0(value->cls, target->cls) ? value : AsBase(t, value, target->cls);
+    for (i = 0; i < target->args->count; i++) {
+        const FcST* want = (const FcST*)target->args->items[i];
+        const FcST* have = view && view->args && i < view->args->count ? (const FcST*)view->args->items[i] : ST_DYNAMIC;
+        if (stIsDynamic(want) && want->typeParam == NULL) continue;
+        if (stIsDynamic(have) && have->typeParam == NULL) return true;
+    }
+    return false;
+}
 static bool fcGuardNeeded(FcTC* t, const FcST* value, const FcST* target) {
     switch (target->kind) {
         case STK_Int: return (value->kind != STK_Int && !(target->raw && value->kind == STK_Word)) || CutsWide(t, value, target);
         case STK_Float: return value->kind != STK_Float && value->kind != STK_Int;
         case STK_Bool: return value->kind != STK_Bool;
-        case STK_Class: return value->kind != STK_Class || !DerivesFrom(t, value->cls, target->cls);
+        case STK_Class: return value->kind != STK_Class || !DerivesFrom(t, value->cls, target->cls) || fcTypeArgsUnproven(t, value, target);
         case STK_Enum: return value->kind != STK_Enum || !streq0(value->cls, target->cls);
         case STK_Dynamic: return target->typeParam != NULL && !streq0(value->typeParam, target->typeParam);
         case STK_String: return value->kind != STK_String;

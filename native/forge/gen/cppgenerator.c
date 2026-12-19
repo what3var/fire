@@ -1387,6 +1387,8 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
                 value, fcBufDone(g->c, &fits), kindOnly ? fcFmt(g->c, " && (%s.kind != K_Class || leafAlive(%s))", value, value) : "", value, value, value, value, CString(g, parsed->display), CString(g, what));
     }
     altCheck = fcFmt(g->c, "%s%s", undefCheck, altCheck);
+    /* (DECISIONS D10; the raw form - no type argument, `th_` NULL - is no `List<int>`: Nachtrag 19.12.2026, option 1. The object is of the declared class here, its
+     * chain reaches it: a NULL is its raw form, not a type argument that is not known) */
     if (parsed->typeParamIndex < 0 && parsed->typeArgs && (genericRc = DeclaredClass(g, spec)) != NULL) {
         FcList* wanted = fcListNew(g->c);
         bool anyKnown = false;
@@ -1407,7 +1409,7 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
             FcBuf fill = {0};
             fcBufStr(&fill, "");
             for (k = 0; k < wanted->count; k++) fcBufFmt(&fill, " tw_[%d] = %s; th_[%d] = %s;", k, (const char*)wanted->items[k], k, TArgOfExpr(g, genericRc->name, k, fcFmt(g->c, "objAt(%s)", value)));
-            altCheck = fcFmt(g->c, "%s if (%s.kind == K_Class && leafAlive(%s)) { const TArg* tw_[%d]; const TArg* th_[%d]; int ti_;%s for (ti_ = 0; ti_ < %d; ti_++) if (FIRE_UNLIKELY(tw_[ti_] && th_[ti_] && tw_[ti_] != th_[ti_]%s && !(th_[ti_]->isA && typeNameIn(tw_[ti_]->display, th_[ti_]->isA)))) { guardTypeArgsFailed(%s, tw_, th_, %d, %s); break; } }",
+            altCheck = fcFmt(g->c, "%s if (%s.kind == K_Class && leafAlive(%s)) { const TArg* tw_[%d]; const TArg* th_[%d]; int ti_;%s for (ti_ = 0; ti_ < %d; ti_++) if (FIRE_UNLIKELY(tw_[ti_] && (!th_[ti_] || (tw_[ti_] != th_[ti_]%s && !(th_[ti_]->isA && typeNameIn(tw_[ti_]->display, th_[ti_]->isA)))) && !targIsAny(tw_[ti_]))) { guardTypeArgsFailed(%s, tw_, th_, %d, %s); break; } }",
                 altCheck, value, value, wanted->count, wanted->count, fcBufDone(g->c, &fill), wanted->count,
                 /* (per module: with modules the texts count - a `Dictionary<string, string>` of the program in a field of a library) */
                 Modular ? " && strcmp(tw_[ti_]->display, th_[ti_]->display) != 0" : "", CString(g, parsed->display), wanted->count, CString(g, what));
