@@ -806,7 +806,17 @@ class DebugTests {
         var none = new Spark.Services.DebugUart()
         Testing.Assert.IsFalse(none.Begin(serial))
         Testing.Assert.AreEqual("failed", none.State)
+        // a SerialLink made for Begin belongs to the DebugUart: it lives on after the method that made it (before: destroyed there, every Pump threw)
+        var made = DebugTests.UartWithOwnLine()
+        Testing.Assert.AreEqual("", made.Link.Read(), "the line is alive")
+        Testing.Assert.IsTrue(serial.Read() == "", "a link with an owner stays with it")
         IO.Directory.Delete(dir, true)
+    }
+
+    static Spark.Services.DebugUart UartWithOwnLine() {
+        var uart = new Spark.Services.DebugUart()
+        uart.Begin(new Spark.Services.SerialLink("/dev/ttyUSB-none"))
+        return uart
     }
 
     [Test "the remote run of a board: a project keeps its ESP-IDF project in native/out/<target>/idf (the same folder every run, the .gitignore gets the line), a single file a folder of the temporary folder, an IdfProject of the session wins"]

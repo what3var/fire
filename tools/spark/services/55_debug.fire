@@ -1356,15 +1356,16 @@ namespace Spark.Services {
 
         private undefined ConnectRemote() {
             var r = this.Remote
-            var link = r.Link
-            if (link == undefined) { link = new SerialLink(r.Port, r.Baud) }
             // (a board that was flashed says hello within its 3 s; a PC program is started by hand: it gets time)
             this.Client.ConnectTimeout = r.ConnectTimeout > 0 ? r.ConnectTimeout : (RemoteConnections.NeedsFlash(r.Target) ? 20000 : 120000)
             // (a PC program that waits longer than that for the debugger is waited for as long: its wait and a margin)
             if (r.ConnectTimeout <= 0 && !RemoteConnections.NeedsFlash(r.Target) && r.WaitMs + 10000 > this.Client.ConnectTimeout) { this.Client.ConnectTimeout = r.WaitMs + 10000 }
             this.uart = new DebugUart(this.Client)
             this.uart.OnOutput = func (string line) on this => { if (this.OnOutput != undefined) { this.OnOutput(line) } }
-            if (!this.uart.Begin(link)) {
+            // (a SerialLink made here goes to the DebugUart: a local would die with this method and leave the DebugUart a destroyed line - an
+            // endless DestroyedException in every Pump)
+            var began = r.Link == undefined ? this.uart.Begin(new SerialLink(r.Port, r.Baud)) : this.uart.Begin(r.Link)
+            if (!began) {
                 this.Fail("The serial line " + r.Port + " did not open.")
                 return
             }

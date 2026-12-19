@@ -73,9 +73,10 @@ namespace Spark.Services {
 
         public string State { get { return this.state } }
 
-        /// Opens the line, restarts the board and waits for its hello (Pump). false: the line did not open.
+        /// Opens the line, restarts the board and waits for its hello (Pump). false: the line did not open. A link handed over with `take` (or made in
+        /// the call: `Begin(new SerialLink(port))`) belongs to the DebugUart from now on; one that has an owner (the tests' fake line) stays with it.
         public bool Begin(ISerialLink link) {
-            this.Link = link
+            this.Link = try take link
             this.partial = ""
             this.Failure = ""
             if (!link.Open()) {
@@ -307,8 +308,9 @@ namespace Spark.Services {
                 return
             }
             // (the flash ends with a hard reset of the board: the program starts and waits 3 s for the debugger - the line opens right away)
-            var link = this.Link == undefined ? new SerialLink(this.Port) : this.Link
-            if (!this.Uart.Begin(link)) {
+            // (a SerialLink made here goes to the DebugUart: a local would die with this method and leave the DebugUart a destroyed line)
+            var began = this.Link == undefined ? this.Uart.Begin(new SerialLink(this.Port)) : this.Uart.Begin(this.Link)
+            if (!began) {
                 this.Fail(this.Uart.Failure)
                 return
             }
