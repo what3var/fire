@@ -293,6 +293,10 @@ repaint at the start and still at the end of a cycle that painted nothing: the i
 the first ten exceptions are lines of their own, `the interface threw (#n, cycle c): <message>` - the first one is the cause: an interface that throws in every cycle (a private method called from another class, in a layout that only a window that is not maximized reaches) paints nothing any more and stays at its last frame while the events still arrive. `WindowSizeTests` runs the window at several sizes and fails on such an exception (`MainWindow.UiFaults`, `LastUiFault`). A `frames by` that changes from `directcomposition` to `pixels` says that the window fell back to the
 plain display path (three frames in a row that could not be shown, or a lost device). `Window.PresentsShown`, `Window.PresentsUnchanged` and `Window.LastPresented()` are the counters behind it.
 
+**What the panels show.** Every line of the *Output* panel, the *Build Log* and the status bar is also a line of the trace (`output: ...`, `build log: ...`, `status: ...`;
+a cleared panel is `output: (cleared)`), so what scrolls away in the window - a run that fails again and again, a flash that loops - can be read afterwards. A line that comes again
+right away is written once; `(the line above came n more times)` follows when another line comes (and every 1000 times while it goes on).
+
 Without the trace spark keeps one warning: a window that did not run its cycle for 5 s writes a line into the *Output* panel (how long, what took long, how to switch the trace on).
 
 The Full Mode switch and the target box never wait for forge: the box shows the targets of this version at once, and `Spark.Services.TargetsReader` asks forge in the background (a first

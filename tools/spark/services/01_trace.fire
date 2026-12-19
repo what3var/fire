@@ -518,6 +518,34 @@ namespace Spark.Services {
             try { IO.File.AppendAllText(SparkTrace.Target, SparkTrace.Stamp(SparkTrace.Elapsed()) + text + "\n") } catch (Exception e) { }
         }
 
+        // the last line a panel wrote into the trace (Panel) and how often it came again since
+        static string panelLast = ""
+        static defined int panelRepeats = 0
+
+        /// What a panel of the workbench shows (`panel`: "output", "build log", "status"), line by line into the trace (when it is on) - so what scrolls
+        /// away in the window (a loop that writes the same error again and again) can be read afterwards. A line that comes again right away is not written
+        /// again: the trace says how often it came once another line follows (or every 1000 times).
+        public static undefined Panel(string panel, string text) {
+            if (!SparkTrace.On || text == undefined) { return }
+            foreach (l in text.Split("\n")) {
+                var line = panel + ": " + l.TrimEnd()
+                if (line == SparkTrace.panelLast) {
+                    SparkTrace.panelRepeats = SparkTrace.panelRepeats + 1
+                    if (SparkTrace.panelRepeats % 1000 == 0) { SparkTrace.Mark("(the line above came " + SparkTrace.panelRepeats + " more times so far)") }
+                    continue
+                }
+                SparkTrace.Repeated()
+                SparkTrace.Mark(line)
+                SparkTrace.panelLast = line
+            }
+        }
+
+        // says how often the last line of a panel came again (Panel), when it did
+        static undefined Repeated() {
+            if (SparkTrace.panelRepeats > 0 && SparkTrace.panelRepeats % 1000 != 0) { SparkTrace.Mark("(the line above came " + SparkTrace.panelRepeats + " more times)") }
+            SparkTrace.panelRepeats = 0
+        }
+
         /// The tick for End (cheap; also with the trace off, for the warning).
         public static defined int Begin() { return Clock.Ticks() }
 

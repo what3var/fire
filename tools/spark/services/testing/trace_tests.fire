@@ -35,6 +35,25 @@ class TraceTests {
         Spark.Services.SparkTrace.Stop()
     }
 
+    [Test "trace: what the panels show (output, build log, status) is a line of the trace each; a line that comes again right away is counted, not written again"]
+    undefined Panels() {
+        TraceTests.Reset()
+        var file = TraceTests.Fresh()
+        Spark.Services.SparkTrace.Panel("output", "nobody writes this")
+        Spark.Services.SparkTrace.Start(file, "")
+        Spark.Services.SparkTrace.Panel("output", "Remote debug of x.firesln\nCMake Error at y")
+        for (var i = 0; i < 5; i = i + 1) { Spark.Services.SparkTrace.Panel("build log", "the same error") }
+        Spark.Services.SparkTrace.Panel("status", "failed")
+        var text = TraceTests.Text(file)
+        Testing.Assert.IsFalse(text.Contains("nobody writes this"), text)
+        Testing.Assert.IsTrue(text.Contains(" ms] output: Remote debug of x.firesln\n"), text)
+        Testing.Assert.IsTrue(text.Contains(" ms] output: CMake Error at y\n"), text)
+        Testing.Assert.AreEqual(1, text.Split("build log: the same error").Length - 1, text)
+        Testing.Assert.IsTrue(text.Contains(" ms] (the line above came 4 more times)\n"), text)
+        Testing.Assert.IsTrue(text.Contains(" ms] status: failed\n"), text)
+        Spark.Services.SparkTrace.Stop()
+    }
+
     [Test "trace: a file is the trace, every line starts with the milliseconds since the start; the option of the command line wins over the variable"]
     undefined Lines() {
         TraceTests.Reset()

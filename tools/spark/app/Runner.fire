@@ -799,6 +799,7 @@ namespace SparkApp {
         }
 
         undefined ClearLog() {
+            Spark.Services.SparkTrace.Panel("build log", "(cleared)")
             var log = this.bench.buildLog
             log.ReadOnly = false
             log.SetText("")
@@ -808,6 +809,7 @@ namespace SparkApp {
 
         public undefined Log(string line) {
             if (line == undefined) { return }
+            Spark.Services.SparkTrace.Panel("build log", line)
             var log = this.bench.buildLog
             log.ReadOnly = false
             log.SetText(log.Text == "" ? line : log.Text + "\n" + line)

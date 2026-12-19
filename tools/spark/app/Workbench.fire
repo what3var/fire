@@ -1898,10 +1898,12 @@ namespace SparkApp {
 
         public undefined Status(string text) {
             if (text == "") { return }
+            Spark.Services.SparkTrace.Panel("status", text)
             this.statusText.Text = text
         }
 
         public undefined Output(string text) {
+            Spark.Services.SparkTrace.Panel("output", text)
             var o = this.output
             o.ReadOnly = false
             o.AppendText(o.Text == "" ? text : "\n" + text)
@@ -1909,6 +1911,7 @@ namespace SparkApp {
         }
 
         public undefined ClearOutput() {
+            Spark.Services.SparkTrace.Panel("output", "(cleared)")
             var o = this.output
             o.ReadOnly = false
             o.SetText("")
