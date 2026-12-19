@@ -69,7 +69,7 @@ forge-c serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log
 | `exit` | Mitteilung | - | der Server endet (Code 0 nach `shutdown`, sonst 1); EOF auf stdin ebenso |
 | `invalidate` | Mitteilung | - | die installierten Pakete haben sich geändert: die Indizes der Preludes, die Importe und die gemerkten Analysen werden verworfen (`ForgetImports`, `LiveDiagnostics.Invalidate`), alle offenen Dokumente neu geprüft |
 | `namespaceName` | `{"name"}` (kein `path`) | `{"namespace"}` - `name` als Namespace-Name nach der Regel des Standard-Namespace (docs/tools/projects.md: Punkte bleiben, andere Zeichen außer Buchstaben, Ziffern, `_` werden `_`, leere Teile entfallen, Ziffer am Anfang und Schlüsselwörter bekommen ein `_` davor); spark macht daraus den Namespace für die Ordner einer aufgeteilten Datei |
-| `cancel` | Mitteilung | `id` | eine noch wartende Anfrage wird mit `cancelled` beantwortet; eine laufende Analyse läuft zu Ende (siehe Diagnosen); ein `checkProject`, das in der Schlange des Prüffadens wartet oder läuft, endet am nächsten **sicheren Punkt** (vor seinem Plan, zwischen zwei Dateien) mit `cancelled` - eine Datei, deren Analyse schon läuft, wird noch fertig, ihr Ergebnis verworfen |
+| `cancel` | Mitteilung | `id` | eine noch wartende Anfrage wird mit `cancelled` beantwortet; eine laufende Analyse läuft zu Ende (siehe Diagnosen); ein `checkProject`, das in der Schlange des Prüffadens wartet oder läuft, endet am nächsten **sicheren Punkt** (vor seinem Plan, zwischen zwei Schritten der Analyse aller Dateien - Parser, Resolver, Typprüfung -, zwischen zwei Dateien) mit `cancelled` - eine Datei, deren Analyse schon läuft, wird noch fertig, ihr Ergebnis verworfen |
 
 `capabilities`: `diagnostics`, `completion`, `hover`, `signature`, `definition`, `references`, `symbols`, `folding`, `declarations`, `namespaceName`, `inactive`, `preludeSource`, `tests`,
 `checkProject`, `generate` (F0, 29.11.2026), `referencesProject` und `rename` (F1, 30.11.2026), `locals` und `hierarchy` (F1, Spur 9, 30.11.2026), `globals` und `renameRefusal` (F1, Spur 10), `refactor` (Umbenennen/Verschieben mit Bereich, siehe unten), und `markupCompletion`, `markupModel` (F4, 6.12.2026: `markupModel`, `markupAttributes`, `markupCompletion` mit `text`) sowie `markupElements` (14.12.2026) nur, wenn forge-c das Markup-Schema enthält. Was fehlt, kann der Client nicht (seit M3 hat spark keinen eigenen Weg mehr).
@@ -193,12 +193,17 @@ Ohne offenes Dokument (M3, der Test-Explorer von spark):
 Datei (`LiveDiagnostics.AnalyzeProjectFiles`). Mit `project` rechnet der Server den Plan selbst (wie `build` und `forge plan --json`, PLAN_JSON.md:
 die Dateien mit den Testdateien, die Bibliotheken, `typeChecking`, der eigene Import einer Bibliothek, die Natives aus der Projektdatei); mit `key` nimmt
 er ein Projekt, das der Client geschickt hat. Für jede Datei des Projekts: eine Datei, aus der ein Generator Quelltext macht (`.fxml`, `.biscuit`,
-`.fdata`, die eines Generators eines Packages), wird von ihrem Generator geprüft - seine Diagnosen mit `file` (die Datei); jede andere wird wie mit
-`diagnose` analysiert, im Kontext des Projekts, die offenen Dokumente als Overlay - wie sie bei der Anfrage waren (`version` steht dabei, wenn die
-Datei da offen war). `errors`: die Fehler des Plans (eine Referenz auf ein Programm, ein fehlendes Projekt, ...). Die Prüfung läuft auf dem **Prüffaden**
+`.fdata`, die eines Generators eines Packages), wird von ihrem Generator geprüft - seine Diagnosen mit `file` (die Datei); alle anderen werden
+**zusammen in einer Analyse** geprüft, wie der Build das Projekt übersetzt (Prelude, Bibliotheken, die Dateien des Projekts in seiner Reihenfolge; die offenen
+Dokumente als Overlay - wie sie bei der Anfrage waren, `version` steht dabei, wenn die Datei da offen war), und jede Diagnose steht bei der Datei, in der
+sie entstand - dieselben Einträge, die `diagnose` für die Datei im Kontext des Projekts liefert, die Warnungen einer Bibliothek einmal (bei der ersten
+Datei) statt bei jeder. Bis 19.12.2026 wurde jede Datei für sich mit allen anderen analysiert: ein Projekt aus n Dateien kostete n Übersetzungen des
+ganzen Projekts (die Solution von spark: 106 Dateien, 336 s statt 4,6 s - länger als das Zeitlimit des Clients von 300 s, die Prüfung kam nie an und
+lief nach jeder Änderung von vorn). Lässt sich das Projekt nicht als ein Programm lesen (eine Datei, die der Präprozessor oder der Parser ablehnt), wird
+wie früher jede Datei für sich analysiert. `errors`: die Fehler des Plans (eine Referenz auf ein Programm, ein fehlendes Projekt, ...). Die Prüfung läuft auf dem **Prüffaden**
 (siehe Transport), die Antwort kommt nach allen Dateien; geplante Analysen bleiben geplant. Geprüft von tests/ide/serve-check-busy (ein Projekt aus 250
 Dateien: `completion`, `hover`, `signature` kommen vor der Antwort der Prüfung, eine Änderung danach zählt nicht, `cancel` einer wartenden und einer
-laufenden Prüfung, `shutdown` zuletzt). Eine Quelle, an der ihr Generator scheitert, steht mit ihrem vollen Pfad und den Diagnosen des Generators (Zeile, Spalte) in `files`,
+laufenden Prüfung, `shutdown` zuletzt) und tests/ide/serve-check-once (250 Dateien mit je 40 Methoden in Sekunden, die Diagnosen bei ihren Dateien). Eine Quelle, an der ihr Generator scheitert, steht mit ihrem vollen Pfad und den Diagnosen des Generators (Zeile, Spalte) in `files`,
 nicht unter `errors`. Unbekannter `key`: der Fehler `internal` mit der Meldung `project`; weder `project` noch `key`: `params`.
 
 **Generatoren von Packages** ([GENERATORS.md](GENERATORS.md)) kennt die Analyse wie der Build: die der installierten Packages (nach `invalidate` neu

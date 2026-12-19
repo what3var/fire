@@ -42,7 +42,8 @@ typedef struct FcTry { jmp_buf jb; struct FcTry* prev; } FcTry;
 
 /* ---- diagnostics (Diagnostics.cs) ---- */
 typedef enum FcSeverity { FC_SEV_ERROR, FC_SEV_WARNING } FcSeverity;
-typedef struct FcDiagnostic { int line; const char* message; FcSeverity severity; const char* code; const char* file; int column; bool showColumn /* the text of the log line gives `file(line,column)`: the warnings of a markup file */; } FcDiagnostic;
+typedef struct FcDiagnostic { int line; const char* message; FcSeverity severity; const char* code; const char* file; int column; bool showColumn /* the text of the log line gives `file(line,column)`: the warnings of a markup file */;
+    int origin /* the source (index of the program) it was reported in + 1; 0: not known - forge serve's checkProject sorts them by file */; } FcDiagnostic;
 typedef enum FcWarnTarget { FC_WARN_CLASS, FC_WARN_CONSTRUCTOR, FC_WARN_METHOD, FC_WARN_MEMBER } FcWarnTarget;
 typedef struct FcDeclaredWarning { const char* cls; FcWarnTarget target; const char* name; int minArity, maxArity; bool isStatic; int id; const char* text; int line; const char* file; } FcDeclaredWarning;
 typedef enum FcArea { FC_AREA_LEXER, FC_AREA_PREPROCESSOR, FC_AREA_PARSER, FC_AREA_RESOLVER, FC_AREA_COMPILER, FC_AREA_LINKER, FC_AREA_NATIVE } FcArea;

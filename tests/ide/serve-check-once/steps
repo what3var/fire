@@ -1,0 +1,15 @@
+title: forge serve - checkProject analysiert die Dateien eines Projekts einmal gemeinsam (wie der Build), nicht jede Datei mit allen anderen: 250 Dateien sind in Sekunden geprueft, die Diagnosen stehen bei ihrer Datei wie mit diagnose, offene Dokumente zaehlen
+# 250 Dateien mit je 40 Methoden (vorher: 251 Analysen des ganzen Projekts, Minuten - in spark lief die Pruefung der Solution von spark selbst ueber das Zeitlimit von 300 s und damit dauernd); g7 und g9 mit Warnungen und Fehlern der Typpruefung (strict), main.fire mit einem Fehler
+sh mkdir -p $OUT/big && printf '{\n  "format": 1,\n  "name": "big",\n  "type": "exe",\n  "entry": "main.fire",\n  "settings": { "typeChecking": "strict" }\n}\n' > $OUT/big/big.fireproj && printf 'print(new C1().Get())\n' > $OUT/big/main.fire && for k in $(seq 1 40); do printf '    int M%d(int x) { var y = x * %d + v\n        if (y > 10) { return y - 1 }\n        return y + Get() }\n' $k $k; done > $OUT/m.txt && for i in $(seq 1 250); do { printf 'class C%d {\n    int v = %d\n    public int Get() { return v + %d }\n' $i $i $i; cat $OUT/m.txt; printf '}\n'; } > $OUT/big/f$i.fire; done && printf 'class Bad7 {\n    int Wrong() {\n        string s = 5\n        return 1\n    }\n}\n' > $OUT/big/g7.fire && printf 'class Bad9 {\n    string Name() { return 9 }\n    int Other() { return new C2().M3(1) }\n}\n' > $OUT/big/g9.fire && printf 'print(new C1().Get())\nprint(new C3().M1(2))\n' > $OUT/big/main.fire
+# 1: die Pruefung aus der Projektdatei; 2: g7.fire offen und repariert (Overlay, Version 2)
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":60000}}' '{"id":2,"method":"checkProject","params":{"project":"$OUT/big/big.fireproj"}}' '{"method":"open","params":{"path":"$OUT/big/g7.fire","version":2,"text":"class Bad7 {\n    int Wrong() { return 1 }\n}\n"}}' '{"id":3,"method":"checkProject","params":{"project":"$OUT/big/big.fireproj"}}' '{"id":4,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
+under 30
+contains "{\"id\":2,\"result\":{\"project\":\"big\",\"errors\":[],\"files\":[{\"path\":\"$OUT/big/f1.fire\",\"items\":[]}"
+contains "{\"path\":\"$OUT/big/g7.fire\",\"items\":[{\"line\":3,\"column\":0,\"severity\":\"warning\",\"code\":\"TC034\",\"message\":\"A value of type 'int' goes into 's', which is a 'string'"
+contains "{\"path\":\"$OUT/big/g9.fire\",\"items\":[{\"line\":2,\"column\":0,\"severity\":\"warning\",\"code\":\"TC034\",\"message\":\"A value of type 'int' goes into the return value, which is a 'string'"
+contains "{\"line\":3,\"column\":0,\"severity\":\"error\",\"code\":\"TC012\",\"message\":\"Method 'M3' of 'C2' is private and cannot be called from here.\",\"file\":null}]}"
+contains "{\"path\":\"$OUT/big/main.fire\",\"items\":[{\"line\":2,\"column\":0,\"severity\":\"error\",\"code\":\"TC012\",\"message\":\"Method 'M1' of 'C3' is private and cannot be called from here.\",\"file\":null}]}"
+contains "{\"path\":\"$OUT/big/g7.fire\",\"version\":2,\"items\":[]}"
+contains "{\"id\":4,\"result\":null}"
+sh test ! -s $OUT/serve.err

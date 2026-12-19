@@ -33,6 +33,11 @@ static void svThreadStart(SvThread* t, unsigned (__stdcall* fn)(void*), void* ar
 #include <pthread.h>
 #include <time.h>
 #include <sys/time.h>
+#if defined(__GLIBC__)
+#include <malloc.h>
+/* (an analysis of a big project takes a gigabyte and frees it again; glibc keeps it in the arena of the thread - given back, an idle server is small) */
+#define svGiveBack() malloc_trim(0)
+#endif
 typedef pthread_mutex_t SvMutex;
 typedef pthread_cond_t SvCond;
 static void svMutexInit(SvMutex* m) { pthread_mutex_init(m, NULL); }
@@ -500,6 +505,10 @@ static char* svRunJob(SvServer* S, SvLang* lang, SvJob* j) {
     return r;
 }
 
+#ifndef svGiveBack
+#define svGiveBack() ((void)0)
+#endif
+
 SV_THREAD_FN(svAnalysisThread) {
     SvServer* S = (SvServer*)arg;
     svLock(&S->mu);
@@ -555,6 +564,7 @@ SV_THREAD_FN(svAnalysisThread) {
             }
             free(items);
             svFreeJob(j);
+            if (!fromMemory) { svUnlock(&S->mu); svGiveBack(); svLock(&S->mu); }
         }
     }
     svUnlock(&S->mu);
@@ -1210,6 +1220,83 @@ static bool svCheckCancelled(SvServer* S, SvCheck* k) {
     return r;
 }
 
+/* The files of the check that are no markup in one analysis (svAnalyzeProjectFiles): their diagnostics by the index of `paths` (in `byPath`, allocated in
+ * `c`; a warning of a library goes with the first of them, once). false: they are checked file by file (a file is not part of the project's sources, or
+ * the files do not make one program - a file that does not parse), or the check was cancelled at a safe point between the steps of the analysis (the
+ * loop of the caller then ends it with `cancelled` at once). */
+typedef struct SvCheckStop { SvServer* S; SvCheck* chk; } SvCheckStop;
+static bool svCheckStop(void* arg) { SvCheckStop* x = (SvCheckStop*)arg; return svCheckCancelled(x->S, x->chk); }
+static bool svCheckAll(SvServer* S, SvCheck* chk, SvProject* p, FcList* paths, FcCtx* c, FcList*** byPath) {
+    static const uint16_t none[1] = { 0 };
+    SvCheckStop stop;
+    SvDoc d;
+    SvJob* j;
+    SvAnalysisIn in;
+    SvFile* files;
+    FcList* diags;
+    FcList** lists;
+    FcCtx* saved;
+    int* owners = NULL;
+    int i, k, first = -1;
+    for (i = 0; i < paths->count; i++) {
+        const char* path = (const char*)paths->items[i];
+        bool known = false;
+        if (pjIsMarkupFile(path)) continue;
+        for (k = 0; k < p->nfiles && !known; k++) known = svSamePath(p->files[k].path, path);
+        if (!known) return false;
+        if (first < 0) first = i;
+    }
+    if (first < 0) return false;
+    memset(&d, 0, sizeof d);
+    d.path = (char*)"";   /* (no file of the project: every file is one of the job's `others`) */
+    d.text = svTextNew(none, 0);
+    d.base = svDup(fcDirectoryName(c, p->projectFile ? p->projectFile : (const char*)paths->items[first]));
+    svLock(&S->mu);
+    j = svTakeJobIn(S, &d, p, &chk->snap);
+    svUnlock(&S->mu);
+    files = (SvFile*)fcAlloc(j->c, sizeof(SvFile) * (size_t)(j->nothers + 1));
+    for (i = 0; i < j->nothers; i++) { files[i].path = fcStr(j->c, j->otherPaths[i]); files[i].text = j->others[i]->p; files[i].len = j->others[i]->len; }
+    memset(&in, 0, sizeof in);
+    in.text = j->text->p;
+    in.len = 0;
+    in.base = j->base;
+    in.others = files;
+    in.nothers = j->nothers;
+    in.libs = j->libs;
+    in.nlibs = j->nlibs;
+    in.hasPlan = j->libs != NULL;
+    in.strict = j->strict;
+    in.ownImport = j->ownImport;
+    in.projectFile = j->projectFile;
+    saved = S->clang.tmp;
+    S->clang.tmp = svNewCtx();
+    stop.S = S; stop.chk = chk;
+    diags = svAnalyzeProjectFiles(j->c, &S->clang, S->preludePath, S->storeRoot, &in, &owners, svCheckStop, &stop);
+    svFreeCtx(S->clang.tmp);
+    S->clang.tmp = saved;
+    lists = NULL;
+    if (diags) {
+        lists = (FcList**)fcAlloc(c, sizeof(FcList*) * (size_t)(paths->count + 1));
+        for (i = 0; i < paths->count; i++) lists[i] = fcListNew(c);
+        for (i = 0; i < diags->count; i++) {
+            const FcDiagnostic* x = (const FcDiagnostic*)diags->items[i];
+            int at = first;
+            if (owners[i] >= 0)
+                for (k = 0; k < paths->count; k++) if (svSamePath((const char*)paths->items[k], j->otherPaths[owners[i]])) { at = k; break; }
+            if (owners[i] >= 0 && at == first && !svSamePath((const char*)paths->items[first], j->otherPaths[owners[i]])) continue;   /* (a source the check does not list: a generated one) */
+            fcListAdd(c, lists[at], svCopyDiag(c, x));
+        }
+        for (i = 0; i < paths->count; i++) svSortDiags(lists[i]);
+    }
+    svLock(&S->mu);
+    svFreeJob(j);
+    svTextUnref(d.text);
+    svUnlock(&S->mu);
+    free(d.base);
+    *byPath = lists;
+    return lists != NULL;
+}
+
 /* the check itself (on the check thread); false: cancelled (nothing written) */
 static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
     FcCtx pc;
@@ -1225,6 +1312,7 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
     int i, k;
     FcList* volatile failed = NULL;  /* (the sources their generator failed on) */
     bool done = true;
+    FcList** whole = NULL;   /* the diagnostics of each file of `paths` from one analysis of all of them (svCheckAll); NULL: file by file */
     fcCtxInit(c);
     paths = fcListNew(c);
     errors = fcListNew(c);
@@ -1333,6 +1421,8 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
     svJsonEsc(b, projectName);
     fcBufStr(b, ",\"errors\":[");
     for (i = 0; i < errors->count; i++) { if (i) fcBufChar(b, ','); svJsonEsc(b, (const char*)errors->items[i]); }
+    /* (one analysis of all the files that are no markup; else each file with the others around it, as `diagnose` does) */
+    if (!svCheckCancelled(S, chk) && !svCheckAll(S, chk, p, paths, c, &whole)) whole = NULL;
     fcBufStr(b, "],\"files\":[");
     for (i = 0; i < paths->count; i++) {
         const char* path = (const char*)paths->items[i];
@@ -1354,6 +1444,8 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
             free(bytes);
             svGenItems(b, path, &r);
             fcCtxFree(&t);
+        } else if (whole) {
+            svDiagItems(b, whole[i]);
         } else {
             SvDoc d;
             SvJob* j;
@@ -1428,6 +1520,7 @@ SV_THREAD_FN(svCheckThread) {
         svFreeCtx(S->clang.tmp);
         S->clang.tmp = NULL;
         fcCtxFree(&mc);
+        svGiveBack();
         svLock(&S->mu);
         S->cRunning = NULL;
         svCheckFree(chk);
