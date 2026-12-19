@@ -98,6 +98,7 @@
         <MenuItem Header="{I18n spark:menu.edit.find}" Icon="{Expr SparkApp.Icons.Find()}" Shortcut="Ctrl+F" OnClick="Find"/>
         <MenuItem Header="{I18n spark:menu.edit.findNext}" Shortcut="F3" OnClick="FindNext"/>
         <MenuItem Header="{I18n spark:menu.edit.findPrevious}" Shortcut="Shift+F3" OnClick="FindPrevious"/>
+        <MenuItem Header="{I18n spark:menu.edit.findInFiles}" ToolTip="{I18n spark:menu.edit.findInFiles.tip}" Icon="{Expr SparkApp.Icons.Find()}" Shortcut="Ctrl+Shift+F" OnClick="FindInFiles"/>
         <MenuItem Header="{I18n spark:menu.edit.goToLine}" Icon="{Expr SparkApp.Icons.GoTo()}" Shortcut="Ctrl+G" OnClick="GoToLine"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.edit.goToDefinition}" Icon="{Expr SparkApp.Icons.Code()}" Shortcut="F12" OnClick="GoToDefinition"/>
@@ -277,6 +278,7 @@
         <MenuItem Name="menuViewGit" Header="{I18n spark:menu.view.git}" ToolTip="{I18n spark:menu.view.git.tip}" Checkable="true" OnClick="ViewGit"/>
         <MenuItem Header="{I18n spark:menu.view.tests}" Icon="{Expr SparkApp.Icons.Test()}" OnClick="ViewTests"/>
         <MenuItem Header="{I18n spark:menu.view.references}" OnClick="ViewReferences"/>
+        <MenuItem Header="{I18n spark:menu.view.findResults}" Icon="{Expr SparkApp.Icons.Find()}" OnClick="ViewFindResults"/>
         <MenuItem Header="{I18n spark:menu.view.outline}" Icon="{Expr SparkApp.Icons.Summary()}" OnClick="ViewOutline"/>
         <MenuItem Header="{I18n spark:menu.view.generated}" ToolTip="{I18n spark:menu.view.generated.tip}" OnClick="ViewGenerated"/>
         <MenuItem Name="menuViewTodo" Header="{I18n spark:menu.view.todo}" Checkable="true" OnClick="ViewTodo"/>
@@ -421,6 +423,10 @@
           <DataGridColumn Header="{I18n spark:panel.errors.line}" Member="Line" Width="60" Type="Integer" ReadOnly="true"/>
           <DataGridColumn Header="{I18n spark:panel.references.text}" Member="Message" Width="560" ReadOnly="true"/>
         </DataGrid>
+      </dock:ToolWindow>
+      <!-- Find in Files (FindInFiles.fire): the fields, the strip and the matches by file - made from the code -->
+      <dock:ToolWindow Name="panelFind" Title="{I18n spark:panel.find}" Side="Bottom" Group="bottom" Hidden="true">
+        <DockPanel Name="findPage"/>
       </dock:ToolWindow>
       <dock:ToolWindow Name="panelTests" Title="{I18n spark:panel.tests}" Side="Bottom" Group="bottom">
         <!-- the Test Explorer: a tree of the classes and their tests, below it (in a wide panel beside it: TestExplorer.Arrange) the details of the selected row (its

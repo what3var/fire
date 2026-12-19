@@ -94,6 +94,9 @@
     "size.size": "Oba",
     "spread": "Rozmieść",
     "spread.hspace": "W poziomie",
-    "spread.vspace": "W pionie"
+    "spread.vspace": "W pionie",
+    "toggleComment": "Przełącz komentarz",
+    "codeBehind": "Przejdź do kodu zaplecza",
+    "script": "Pokaż wygenerowany skrypt"
   }
 }

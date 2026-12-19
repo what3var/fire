@@ -726,6 +726,16 @@ bis unter 100 MB: [NATIVE_BACKEND.md](spec/NATIVE_BACKEND.md), "Speicher von for
   Dokumente bekommen die Edits im Editor (ein Schritt Rückgängig), die anderen Dateien werden auf der Platte geschrieben; eine Datei, die sich seit
   dem Lesen durch serve geändert hat (an einer Stelle steht nicht mehr der alte Name), wird genannt und nicht angefasst. Verweise suchen (Umschalt+F12)
   sucht jetzt im ganzen Projekt (`ServeClient.ProjectReferences`, `Rename` -> `RenamePlan`).
+* **In Dateien suchen** (Bearbeiten > In Dateien suchen, Strg+Umschalt+F; [spark.md](tools/spark.md#find-in-files)): das Panel *Suchergebnisse* mit Groß-/Kleinschreibung,
+  ganzem Wort, regulärem Ausdruck, Bereich (Dokument, offene Dokumente, Projekt, Solution, Ordner) und Dateifilter; die Suche läuft in Schritten je Zyklus
+  (`Spark.Services.FileSearch`, `tools/spark/services/49_search.fire`, abbrechbar), offene Dokumente mit ihrem ungespeicherten Text; Treffer nach Datei
+  gruppiert, Doppelklick öffnet die Stelle. *Alle ersetzen* mit Vorschau, Rückfrage, alles-oder-nichts auf der Platte, offene Dokumente im Editor, eine
+  *Refactoring rückgängig* (Tests `find_tests.fire`, `search_tests.fire`).
+* **Kontextmenü des Code-Editors** (Gehe zu Definition, Verweise suchen, Umbenennen, Refactoring, Kommentar umschalten, Haltepunkt, Markup öffnen, In
+  Dateien suchen, mit Tasten; der Rechtsklick setzt vorher den Cursor) und des Markup-Texts (Kommentar umschalten, Code-Behind, generiertes Skript,
+  Ansicht, Eigenschaften). Formatieren und *Bis Cursor ausführen* fehlen noch (kein Formatierer, kein Befehl im Debugger).
+* **Klassen und Member in der Leiste des Code-Editors**: eine Baum-Box wie die des Build-Ziels (spark.api 1.10: `ToolItem.Levels`, `Width`), aus der
+  Gliederung von serve, folgt dem Cursor, die Wahl setzt den Cursor auf den Namen.
 * **Einstellungsseiten der Erweiterungen**: der Dialog hat eine Liste von Seiten - Allgemein, je Seite der deklarierten Einstellungen der
   Beschreibungen (bool, choice, int, float, string; gruppiert nach `page`) und die `ISettingsPage` der Erweiterungen
   (`Workbench.RegisterSettingsPage`); OK prüft erst (keine Zahl, eine Seite sagt nein: die Seite kommt nach vorn, der Dialog bleibt).

@@ -42,6 +42,22 @@ namespace SparkApp {
         }
     }
 
+    // The box of a tree selector of a toolbar (Spark.ToolItem.Levels, Workbench.AddSelector): a choice goes to the item by its owner and id.
+    class ToolTreeBox : UI.Docking.ToolStripTreeComboBox {
+        // (the workbench of the strip: referred to, not owned)
+        public Workbench Bench
+        public string Owner = ""
+        public string Id = ""
+        // the box is set from the item: no choice of the user
+        public bool Syncing = false
+        construct(defined int width) : base(width) { }
+
+        public undefined Chosen() {
+            if (this.Syncing || this.Bench == undefined) { return }
+            this.Bench.TreeChosen(this.Owner, this.Id, this.SelectedIndex)
+        }
+    }
+
     class OpenDocument {
         public Document Doc
         public Spark.IEditor Editor

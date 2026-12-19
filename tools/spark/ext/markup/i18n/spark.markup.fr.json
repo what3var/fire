@@ -94,6 +94,9 @@
     "size.size": "Les deux",
     "spread": "Répartir",
     "spread.hspace": "Horizontalement",
-    "spread.vspace": "Verticalement"
+    "spread.vspace": "Verticalement",
+    "toggleComment": "Basculer le commentaire",
+    "codeBehind": "Aller au code-behind",
+    "script": "Afficher le script généré"
   }
 }

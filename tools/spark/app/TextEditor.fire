@@ -1,6 +1,7 @@
 #import "spark.api"
 #import "ui.code"
 #import "i18n"
+#import "filesystem"
 
 namespace SparkApp {
     // The built-in editor of text and code - the first editor written against spark.api: a UI.Code.CodeEditor with the language of the file
@@ -35,23 +36,207 @@ namespace SparkApp {
             this.Code.OnSignatureHelp = func (int offset) on this => { this.SignatureAt(offset) }
             // Ctrl+click (Cmd+click): the definition of the name there, like F12
             if (this.isScript) { this.Code.OnCtrlClick = func (int offset) on this => { this.GoToDefinition() } }
+            this.MemberTexts = new List<string>()
+            this.MemberLines = new List<int>()
+            this.MemberLevels = new List<int>()
+            this.MemberColumns = new List<int>()
             this.tools = this.MakeTools()
-            if (this.isScript) { this.Code.OnEditMenu = func (UI.MenuItem holder) on this => { this.AddMenuRows(holder) } }
+            this.Code.OnEditMenu = func (UI.MenuItem holder) on this => { this.AddMenuRows(holder) }
         }
 
-        // The rows spark adds to the right click of a code file: Rename and Refactor > Split into class files.
-        undefined AddMenuRows(UI.MenuItem holder) {
-            var rename = new UI.MenuItem(I18n.Text("spark", "menu.edit.rename"), func () on this => { this.RenameSymbol() })
-            rename.Icon = SparkApp.Icons.Rename()
-            rename.Enabled = !this.Code.ReadOnly
-            holder.Add(rename)
-            var move = new UI.MenuItem(I18n.Text("spark", "menu.edit.refactor.move"), func () on this => { this.MoveToNamespace() })
-            move.Icon = SparkApp.Icons.Refactor()
-            move.Enabled = !this.Code.ReadOnly
-            holder.Add(move)
-            var split = new UI.MenuItem(I18n.Text("spark", "menu.edit.refactor.split"), func () on this => { this.SplitIntoClasses() })
-            split.Icon = SparkApp.Icons.Refactor()
-            holder.Add(split)
+        // The rows spark adds to the right click of a text (after Undo ... Select All of the code editor; a right click outside the selection puts the
+        // caret there first): in a code file Go to Definition, Find All References, Rename, Refactor (Move to Namespace, Split into Class Files),
+        // Toggle Comment, Toggle Breakpoint, the markup of a code-behind; in every text Find in Files - each with the key of its command in the menus.
+        public undefined AddMenuRows(UI.MenuItem holder) {
+            var editable = !this.Code.ReadOnly
+            if (this.isScript) {
+                holder.Add(SparkApp.TextEditor.Row("menu.edit.goToDefinition", "F12", SparkApp.Icons.Code(), true, func () on this => { this.GoToDefinition() }))
+                holder.Add(SparkApp.TextEditor.Row("menu.edit.findReferences", "Shift+F12", undefined, true, func () on this => { this.FindReferences() }))
+                holder.Add(UI.MenuItem.Separator())
+                holder.Add(SparkApp.TextEditor.Row("menu.edit.rename", "F2", SparkApp.Icons.Rename(), editable, func () on this => { this.RenameSymbol() }))
+                var refactor = SparkApp.TextEditor.Row("menu.edit.refactor", "", SparkApp.Icons.Refactor(), true, undefined)
+                refactor.Add(SparkApp.TextEditor.Row("menu.edit.refactor.move", "", SparkApp.Icons.Refactor(), editable, func () on this => { this.MoveToNamespace() }))
+                refactor.Add(SparkApp.TextEditor.Row("menu.edit.refactor.split", "", SparkApp.Icons.Refactor(), this.Document.Path != "", func () on this => { this.SplitIntoClasses() }))
+                holder.Add(take refactor)
+                holder.Add(UI.MenuItem.Separator())
+                holder.Add(SparkApp.TextEditor.Row("menu.edit.toggleComment", "Ctrl+Shift+C", SparkApp.Icons.Comment(), editable, func () on this => { this.ToggleComment() }))
+                // (the breakpoints belong to files: a document without one has none)
+                if (this.Document.Path != "") { holder.Add(SparkApp.TextEditor.Row("menu.run.breakpoint", "F9", SparkApp.Icons.Breakpoint(), true, func () on this => { this.ToggleBreakpoint() })) }
+                var markup = SparkApp.TextEditor.MarkupOf(this.Document.Path)
+                if (markup != "") {
+                    holder.Add(UI.MenuItem.Separator())
+                    holder.Add(SparkApp.TextEditor.Row("menu.edit.openMarkup", "", SparkApp.Icons.Open(), true, func () on this => { this.OpenMarkup() }))
+                }
+                holder.Add(UI.MenuItem.Separator())
+            }
+            holder.Add(SparkApp.TextEditor.Row("menu.edit.findInFiles", "Ctrl+Shift+F", SparkApp.Icons.Find(), true, func () on this => { this.FindInFiles() }))
+        }
+
+        static UI.MenuItem Row(string key, string shortcut, UI.Geometry icon, bool enabled, any action) {
+            var m = new UI.MenuItem(I18n.Text("spark", key), take action)
+            m.Shortcut = shortcut
+            if (icon != undefined) { m.Icon = take icon }
+            m.Enabled = enabled
+            return m
+        }
+
+        // The markup whose code-behind the file is (`X.fxml` of `X.fxml.fire`); "": none.
+        public static string MarkupOf(string path) {
+            if (path == undefined || !path.ToLower().EndsWith(".fxml.fire")) { return "" }
+            var markup = path.Substring(0, path.Length - 5)
+            return IO.File.Exists(markup) ? markup : ""
+        }
+
+        // Opens the markup of a code-behind (in the markup designer).
+        public undefined OpenMarkup() {
+            var markup = SparkApp.TextEditor.MarkupOf(this.Document.Path)
+            if (markup != "") { this.Host.Open(markup) }
+        }
+
+        // F9 from the right click: the breakpoint of the caret's line (the right click put the caret there).
+        public undefined ToggleBreakpoint() {
+            if (this.Host is of EditorHost) {
+                EditorHost h = this.Host!EditorHost
+                h.Bench.ToggleBreakpoint(h.Bench)
+            }
+        }
+
+        // Edit > Find in Files with the selection, else the word at the caret.
+        public undefined FindInFiles() {
+            if (this.Host is of EditorHost) {
+                EditorHost h = this.Host!EditorHost
+                var text = this.Code.SelectedText
+                h.Bench.Finder.Show(text != "" ? text : this.WordAtCaret())
+            }
+        }
+
+        // ---- the classes and members of the file: one box in the toolbar (a tree like the box of the build target), it follows the caret ----
+
+        // the entries (serve's outline: a class, its members indented below it - alphabetical -, an enum) with their lines (from 1) and the column of the name
+        public List<string> MemberTexts
+        public List<int> MemberLines
+        public List<int> MemberLevels
+        public List<int> MemberColumns
+        // how often the box got new entries (the tests)
+        public defined int MemberFills = 0
+
+        // The outline of serve (List<Spark.Symbol>) into the box: the classes (interfaces, enums) in the order of the file, their members by name below.
+        // The box is built anew only when the entries changed; the entry of the caret is chosen.
+        public undefined SetMembers(List symbols) {
+            var texts = new List<string>()
+            var lines = new List<int>()
+            var levels = new List<int>()
+            var tops = new List<Spark.Symbol>()
+            foreach (x in symbols) {
+                Spark.Symbol sym = x!Spark.Symbol
+                // (a namespace has no line of its own in the outline: its classes stand at the top)
+                if (sym.Kind == "namespace" || sym.Line <= 0) { continue }
+                tops.Add(sym)
+            }
+            tops.Sort((Spark.Symbol a, Spark.Symbol b) => a.Line - b.Line)
+            foreach (top in tops) {
+                texts.Add(top.Name)
+                lines.Add(top.Line)
+                levels.Add(0)
+                var kids = new List<Spark.Symbol>()
+                foreach (c in top.Children) { if (c.Line > 0) { kids.Add(c) } }
+                kids.Sort((Spark.Symbol a, Spark.Symbol b) => SparkApp.TextEditor.CompareMembers(a, b))
+                foreach (c in kids) {
+                    texts.Add(SparkApp.TextEditor.MemberText(c))
+                    lines.Add(c.Line)
+                    levels.Add(1)
+                }
+            }
+            var key = "|".Join(texts) + "#" + lines.Count
+            foreach (l in lines) { key = key + "," + l }
+            var item = this.tools.Find("code.members")
+            if (item == undefined || key == this.membersKey) { return }
+            this.membersKey = key
+            this.MemberColumns.Clear()
+            for (var i = 0; i < lines.Count; i = i + 1) { this.MemberColumns.Add(this.ColumnOfName(lines[i], texts[i])) }
+            item.Choices.Clear()
+            item.Levels.Clear()
+            if (texts.Count == 0) {
+                item.Choices.Add(I18n.Text("spark", "tool.members.none"))
+                item.Levels.Add(0)
+            } else {
+                for (var i = 0; i < texts.Count; i = i + 1) {
+                    item.Choices.Add(texts[i])
+                    item.Levels.Add(levels[i])
+                }
+            }
+            this.MemberTexts = take texts
+            this.MemberLines = take lines
+            this.MemberLevels = take levels
+            item.Selected = this.MemberAt(this.Code.CaretLine + 1)
+            this.MemberFills = this.MemberFills + 1
+            this.tools.Changed()
+        }
+        string membersKey = ""
+
+        // A method or a constructor with "()" behind its name, anything else as it is.
+        public static string MemberText(Spark.Symbol s) { return s.Kind == "method" || s.Kind == "constructor" ? s.Name + "()" : s.Name }
+
+        // The constructors first, then by name (case does not count).
+        static defined int CompareMembers(Spark.Symbol a, Spark.Symbol b) {
+            var ca = a.Kind == "constructor" ? 0 : 1
+            var cb = b.Kind == "constructor" ? 0 : 1
+            if (ca != cb) { return ca - cb }
+            var by = a.Name.ToLower().CompareTo(b.Name.ToLower())
+            if (by != 0) { return by }
+            return a.Line - b.Line
+        }
+
+        // Where the name stands in its line (from 1; 1 when it is not there).
+        defined int ColumnOfName(defined int line, string text) {
+            if (line < 1 || line > this.Code.LineCount) { return 1 }
+            var name = text.EndsWith("()") ? text.Substring(0, text.Length - 2) : text
+            var at = SparkApp.TextEditor.WordIndex(this.Code.GetLine(line - 1), name)
+            return at < 0 ? 1 : at + 1
+        }
+
+        // The first place of `name` as a whole word in `line` (-1: none).
+        public static defined int WordIndex(string line, string name) {
+            if (name == "") { return -1 }
+            defined int from = 0
+            while (from <= line.Length - name.Length) {
+                var at = line.IndexOf(name, from)
+                if (at < 0) { return -1 }
+                var end = at + name.Length
+                if ((at == 0 || !SparkApp.TextEditor.IsWord(line[at - 1])) && (end >= line.Length || !SparkApp.TextEditor.IsWord(line[end]))) { return at }
+                from = at + 1
+            }
+            return -1
+        }
+
+        // The entry of a line (from 1): the last class or member that begins on it or before it (-1: none - the caret is above the first class).
+        public defined int MemberAt(defined int line) {
+            defined int best = -1
+            defined int bestLine = 0
+            for (var i = 0; i < this.MemberLines.Count; i = i + 1) {
+                var l = this.MemberLines[i]
+                if (l <= line && l >= bestLine) {
+                    best = i
+                    bestLine = l
+                }
+            }
+            return best
+        }
+
+        // The box follows the caret: the entry of its line is chosen (the strip shows it without being built anew).
+        undefined FollowCaret() {
+            var item = this.tools.Find("code.members")
+            if (item == undefined || this.MemberLines.Count == 0) { return }
+            var at = this.MemberAt(this.Code.CaretLine + 1)
+            if (at != item.Selected) { item.Selected = at }
+        }
+
+        // An entry of the box was chosen: the caret goes to its name, the editor gets the focus.
+        public undefined MemberChosen(defined int i) {
+            if (i < 0 || i >= this.MemberLines.Count) { return }
+            this.Code.GoTo(this.MemberLines[i] - 1, i < this.MemberColumns.Count ? this.MemberColumns[i] - 1 : 0)
+            var root = this.Code.Host
+            if (root != undefined) { root.SetFocus(this.Code) }
         }
 
         // Refactor > Split into class files for the file of this editor.
@@ -96,6 +281,11 @@ namespace SparkApp {
                 var bp = bar.AddSparkCommand(Spark.CommandIds.Breakpoint(), I18n.Text("spark", "tool.breakpoint"), "Breakpoint", I18n.Text("spark", "tool.breakpoint"))
                 bp.Priority = -2
                 bp.IconColor = 0xE51400
+                // the classes and members of the file (filled by SetMembers from serve's outline)
+                bar.AddSeparator()
+                var members = bar.AddSelector("code.members", I18n.Text("spark", "tool.members.tip"), [I18n.Text("spark", "tool.members.none")], 0, func (int i) on this => { this.MemberChosen(i) })
+                members.Levels.Add(0)
+                members.Width = 260
             } else {
                 var wrap = bar.AddCommand("text.wrap", I18n.Text("spark", "tool.wrap"), "Wrap", I18n.Text("spark", "tool.wrap"), func () on this => { this.ToggleWrap() })
                 wrap.Checkable = true
@@ -131,6 +321,7 @@ namespace SparkApp {
         undefined Moved() {
             this.Host.Status("")
             this.HighlightSymbol()
+            this.FollowCaret()
         }
 
         // The places of the name at the caret get a background (serve's references in this document): asked again only when the caret is on another
@@ -228,7 +419,7 @@ namespace SparkApp {
             }
         }
 
-        string WordAtCaret() {
+        public string WordAtCaret() {
             var c = this.Code
             var text = c.Text
             var a = c.Caret

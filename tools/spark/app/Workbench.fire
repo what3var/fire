@@ -122,6 +122,9 @@ namespace SparkApp {
         // File > Templates
         public TemplateActions Templates
         defined int todoToolsShown = -1
+        // Find in Files (FindInFiles.fire): the panel Find Results; its strip is data (Finder.Tools)
+        public FindWindow Finder
+        defined int findToolsShown = -1
         // the Git panel (Git.fire): the state of the working tree, commit, branches; its strip is data (GitWindow.Tools)
         public GitWindow GitWindow
         // the Devices panel and menu (Devices.fire): the devices of Services.Devices, their terminals and packet traces; its strip is data (Devices.Tools)
@@ -264,6 +267,8 @@ namespace SparkApp {
             this.Templates = new TemplateActions(this)
             this.Todo = new TodoWindow(this)
             this.Todo.Make(this.todoPage)
+            this.Finder = new FindWindow(this)
+            this.Finder.Make(this.findPage)
             this.GitWindow = new GitWindow(this)
             this.GitWindow.Make(this.gitPage)
             this.Devices = new DevicesWindow(this)
@@ -773,6 +778,11 @@ namespace SparkApp {
             this.Debugger.Poll()
             this.Todo.Poll()
             Spark.Services.SparkTrace.Leave(t)
+            if (this.Finder != undefined) {
+                t = Spark.Services.SparkTrace.Enter("find in files")
+                this.Finder.Poll()
+                Spark.Services.SparkTrace.Leave(t)
+            }
             if (this.GitWindow != undefined) {
                 t = Spark.Services.SparkTrace.Enter("git window")
                 this.GitWindow.Poll()
@@ -875,7 +885,8 @@ namespace SparkApp {
             // the same keys in the Todo window (its list has the focus): edit the chosen task, delete it
             if ((key == UI.Keys.F2 || key == UI.Keys.Delete) && !shift && !ctrl && !UI.Keyboard.Alt(mod) && this.Todo != undefined && this.Todo.Key(key)) { return true }
             if (!this.Small) { return false }
-            if (key == UI.Keys.F5 && ctrl && shift) { this.Restart(this) }
+            if (ctrl && shift && key == UI.Keys.F) { this.FindInFiles(this) }
+            else if (key == UI.Keys.F5 && ctrl && shift) { this.Restart(this) }
             else if (key == UI.Keys.F5 && shift) { this.Stop(this) }
             else if (key == UI.Keys.F5 && ctrl) { this.StartWithoutDebugging(this) }
             else if (key == UI.Keys.F5) { this.Start(this) }
@@ -1643,7 +1654,10 @@ namespace SparkApp {
                 }
             }
             // the title bar of the small mode shows the tools of the active editor
-            if (!this.Small) { return }
+            if (!this.Small) {
+                this.SyncTreeBoxes()
+                return
+            }
             Spark.Toolbar tools = undefined
             if (this.Active != undefined) {
                 try { tools = this.Active.Editor.Tools() } catch (Exception e) {
@@ -1685,12 +1699,18 @@ namespace SparkApp {
             selectors.ShowGrip = false
             selectors.CanOverflow = false
             selectors.Filled = false
-            this.FillStrip(selectors, tools.Selectors(), false)
+            // (the pill keeps the short selectors: a tree - the members of a code file - is a box of the full mode)
+            var plain = new List<Spark.ToolItem>()
+            foreach (x in tools.Selectors()) { if (x.Levels.Count == 0) { plain.Add(x) } }
+            this.FillStrip(selectors, plain, false)
             if (selectors.Children.Count > 0) { this.pillSelectors.Add(selectors) }
             var commands = new UI.Docking.ToolStrip("")
             commands.ShowGrip = false
             commands.Filled = false
-            this.FillStrip(commands, tools.Commands(), false)
+            // (a separator that stood before a selector - the box of the members - would stand last)
+            var cmds = tools.Commands()
+            while (cmds.Count > 0 && cmds[cmds.Count - 1].Kind == Spark.ToolKind.Separator) { cmds.RemoveAt(cmds.Count - 1) }
+            this.FillStrip(commands, cmds, false)
             this.titleTools.Add(commands)
             this.TitleToolsSurface()
         }
@@ -1736,6 +1756,20 @@ namespace SparkApp {
 
         undefined AddSelector(UI.Docking.ToolStrip strip, Spark.ToolItem t, string owner) {
             string id = t.Id
+            // (1.10) a tree: the box of the build target - each choice at its indent (the classes of a code file with their members)
+            if (t.Levels.Count > 0) {
+                var box = new ToolTreeBox(t.Width > 0 ? t.Width : 240)
+                box.Bench = this
+                box.Owner = owner
+                box.Id = id
+                box.ToolTip = t.ToolTip
+                box.Enabled = t.Enabled
+                for (var i = 0; i < t.Choices.Count; i = i + 1) { box.AddEntry(t.Choices[i], i < t.Levels.Count ? t.Levels[i] : 0) }
+                if (t.Selected >= 0 && t.Selected < t.Choices.Count) { box.Select(t.Selected) }
+                box.OnSelect = func () on box => { this.Chosen() }
+                strip.Add(box)
+                return
+            }
             // (a selector may have a symbol before its value: the speed of a circuit)
             var s = strip.AddSplitButton(t.SelectedText(), func () on this => { this.OpenSelector((taking id)) }, SparkApp.Icons.Named(t.Icon))
             s.ToolTip = t.ToolTip
@@ -1748,6 +1782,35 @@ namespace SparkApp {
 
         undefined OpenSelector(string id) { this.Said.Add("selector " + id) }
 
+        // A choice of a tree selector (ToolTreeBox): the item chooses - the box shows it already, the strip stays as it is.
+        public undefined TreeChosen(string owner, string id, defined int index) {
+            var bar = this.ToolsOf(owner)
+            if (bar == undefined) { return }
+            var t = bar.Find(id)
+            if (t == undefined) { return }
+            try { t.Choose(index) } catch (Exception e) { this.GuardFailed(this.Active, e.Message) }
+        }
+
+        // The tree selectors of the active editor's strip show the choice of their item (it follows the caret: the member it is in) - without
+        // building the strip anew.
+        undefined SyncTreeBoxes() {
+            var d = this.Active
+            if (d == undefined || d.Strip == undefined) { return }
+            Spark.Toolbar bar = undefined
+            try { bar = d.Editor.Tools() } catch (Exception e) { return }
+            if (bar == undefined) { return }
+            foreach (child in d.Strip.Children) {
+                if (!(child is of ToolTreeBox)) { continue }
+                ToolTreeBox box = child!ToolTreeBox
+                var t = bar.Find(box.Id)
+                if (t == undefined || t.Selected == box.SelectedIndex || t.Selected >= box.Count) { continue }
+                box.Syncing = true
+                box.Select(t.Selected)
+                box.Syncing = false
+                box.Invalidate()
+            }
+        }
+
         // The toolbar a strip shows: of the active editor, or of one of spark's panels ("errors").
         public Spark.Toolbar ToolsOf(string owner) {
             if (owner == "errors") { return this.ErrorTools }
@@ -1757,6 +1820,10 @@ namespace SparkApp {
             if (owner == "breakpoints") { return this.Debugger.BreakpointTools }
             if (owner == "build") { return this.Runner.BuildTools }
             if (owner == "extensions") { return this.ExtensionTools }
+            if (owner == "todo") { return this.Todo.Tools }
+            if (owner == "devices") { return this.Devices.Tools }
+            if (owner == "git") { return this.GitWindow.Tools }
+            if (owner == "find") { return this.Finder.Tools }
             if (this.Active == undefined) { return undefined }
             Spark.Toolbar bar = undefined
             try { bar = this.Active.Editor.Tools() } catch (Exception e) { this.GuardFailed(this.Active, e.Message) }
@@ -2099,6 +2166,13 @@ namespace SparkApp {
                 this.Todo.Strip = this.PanelStrip(this.todoPage, this.Todo.Strip, tt, "todo")
                 this.todoToolsShown = tt.Version
             }
+            if (this.Finder != undefined) {
+                var ft = this.Finder.Tools
+                if (ft.Version != this.findToolsShown) {
+                    this.Finder.Strip = this.PanelStrip(this.findPage, this.Finder.Strip, ft, "find")
+                    this.findToolsShown = ft.Version
+                }
+            }
             var dt = this.Devices.Tools
             if (dt.Version != this.devicesToolsShown) {
                 this.Devices.Strip = this.PanelStrip(this.devicesPage, this.Devices.Strip, dt, "devices")
@@ -2294,14 +2368,22 @@ namespace SparkApp {
             if (d == undefined || !(d.Editor is of TextEditor)) { return }
             TextEditor t = d.Editor!TextEditor
             if (t.Language == undefined || t.Language.Id != "fire") { return }
-            t.Language.Symbols(d.Doc, func (List symbols) on this => { this.FillOutline(symbols) })
+            string path = SparkApp.Workbench.PathAtServe(d)
+            t.Language.Symbols(d.Doc, func (List symbols) on this => { this.FillOutline(symbols, (taking path)) })
         }
 
-        undefined FillOutline(List symbols) {
+        undefined FillOutline(List symbols, string path = "") {
+            // (an answer for a document that is no longer the active one is not its outline)
+            if (path != "" && (this.Active == undefined || SparkApp.Workbench.PathAtServe(this.Active) != path)) { return }
             var tree = this.outline
             tree.Clear()
             foreach (s in symbols) { tree.AddNode(SparkApp.Workbench.NodeOf(s!Spark.Symbol)) }
             tree.Invalidate()
+            // (the box of the classes and members in the strip of the code editor: the same outline)
+            if (this.Active != undefined && this.Active.Editor is of TextEditor) {
+                TextEditor t = this.Active.Editor!TextEditor
+                t.SetMembers(symbols)
+            }
         }
 
         static UI.TreeNode NodeOf(Spark.Symbol s) {
@@ -2401,12 +2483,12 @@ namespace SparkApp {
 
         List<UI.Docking.ToolWindow> ToolWindows() {
             var list = new List<UI.Docking.ToolWindow>()
-            foreach (w in [this.panelSolution, this.panelOutline, this.panelRuntime, this.panelDevices, this.panelProperties, this.panelOutput, this.panelBuildLog, this.panelErrors, this.panelReferences, this.panelTests, this.panelThreads, this.panelScope, this.panelStack, this.panelWatch, this.panelExceptions, this.panelProfile, this.panelBreakpoints, this.panelExtensions, this.panelTodo, this.panelGit]) { list.Add(w) }
+            foreach (w in [this.panelSolution, this.panelOutline, this.panelRuntime, this.panelDevices, this.panelProperties, this.panelOutput, this.panelBuildLog, this.panelErrors, this.panelReferences, this.panelTests, this.panelThreads, this.panelScope, this.panelStack, this.panelWatch, this.panelExceptions, this.panelProfile, this.panelBreakpoints, this.panelExtensions, this.panelTodo, this.panelGit, this.panelFind]) { list.Add(w) }
             return list
         }
 
         static List<string> PanelNames() {
-            return new List<string>(["solution", "outline", "runtime", "devices", "properties", "output", "buildLog", "errors", "references", "tests", "threads", "scope", "stack", "watch", "exceptions", "profile", "breakpoints", "extensions", "todo", "git"])
+            return new List<string>(["solution", "outline", "runtime", "devices", "properties", "output", "buildLog", "errors", "references", "tests", "threads", "scope", "stack", "watch", "exceptions", "profile", "breakpoints", "extensions", "todo", "git", "find"])
         }
 
         static string SideName(UI.Dock side) {
@@ -3222,6 +3304,9 @@ namespace SparkApp {
             this.ShowPanel(this.panelDevices)
             this.menuViewDevices.IsChecked = true
         }
+
+        // The Find Results in front (Edit > Find in Files, View > Find Results).
+        public undefined ShowFindPanel() { this.ShowPanel(this.panelFind) }
 
         // The Todo window in front, with the list of the project that is current now.
         public undefined ShowTodo() {

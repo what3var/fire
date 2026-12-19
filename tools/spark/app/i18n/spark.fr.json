@@ -306,7 +306,11 @@
     "file.closeAll": "Fermer tout sauf les épinglés",
     "file.closeAll.tip": "Ferme tous les documents qui ne sont pas épinglés (un document modifié demande d'abord).",
     "file.pin": "Épingler / détacher le document",
-    "file.pin.tip": "Épingle le document actif : son onglet reste devant, « Fermer tout sauf les épinglés » le laisse ouvert, et il est de nouveau épinglé quand l'espace de travail est rouvert."
+    "file.pin.tip": "Épingle le document actif : son onglet reste devant, « Fermer tout sauf les épinglés » le laisse ouvert, et il est de nouveau épinglé quand l'espace de travail est rouvert.",
+    "edit.findInFiles": "Rechercher dans les _fichiers...",
+    "edit.findInFiles.tip": "Rechercher dans le document actuel, les documents ouverts, le projet, la solution ou un dossier - et y remplacer",
+    "edit.openMarkup": "Ouvrir le _balisage (concepteur)",
+    "view.findResults": "Résultats de _recherche"
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -360,7 +364,9 @@
     "target.group.other": "Autres",
     "target.none": "Aucune cible (forge introuvable)",
     "target.chosen": "Cible de la génération : {name}",
-    "quick": "Génération rapide pour les tests (le lièvre) : sans optimisation (-O0), en unités côte à côte ; pas une version Release"
+    "quick": "Génération rapide pour les tests (le lièvre) : sans optimisation (-O0), en unités côte à côte ; pas une version Release",
+    "members.tip": "Les classes et membres du fichier - celui du curseur est affiché ; choisissez-en un pour y aller",
+    "members.none": "(aucune classe)"
   },
   "selector": {
     "vm": "VM",
@@ -498,7 +504,8 @@
     "runtime.cpuSplit": "CPU {value} % (programme {program} %)",
     "runtime.memorySplit": "Mémoire {value} (programme {program})",
     "todo": "À faire",
-    "git": "Git"
+    "git": "Git",
+    "find": "Résultats de recherche"
   },
   "status": {
     "openedMany": "{count} fichiers ouverts.",
@@ -2001,5 +2008,51 @@
   "workspace": {
     "missing": "spark : {file} de la dernière session de cet espace de travail n'existe plus - il n'a pas été ouvert.",
     "failed": "spark : les documents de l'espace de travail n'ont pas tous pu être restaurés ({reason})."
+  },
+  "find": {
+    "input": "Rechercher",
+    "input.hint": "Texte ou motif (Entrée : rechercher)",
+    "replace": "Remplacer",
+    "replace.hint": "Remplacement - la liste montre le résultat (Entrée : tout remplacer)",
+    "filter": "Fichiers",
+    "filter.hint": "*.fire;*.fxml - vide : tous les fichiers",
+    "case": "Aa",
+    "case.tip": "Respecter la casse",
+    "word": "[ab]",
+    "word.tip": "Mot entier",
+    "regex": ".*",
+    "regex.tip": "Expression régulière ($1 dans le remplacement : le premier groupe)",
+    "scope.tip": "Où rechercher",
+    "scope.document": "Document actuel",
+    "scope.open": "Documents ouverts",
+    "scope.project": "Projet actuel",
+    "scope.solution": "Toute la solution",
+    "scope.folder": "Dossier...",
+    "scope.folderNamed": "Dossier : {folder}",
+    "scope.folderTitle": "Rechercher dans le dossier",
+    "start": "Tout rechercher",
+    "start.tip": "Rechercher toutes les occurrences (Entrée dans le champ)",
+    "stop": "Arrêter",
+    "replaceAll": "Tout remplacer",
+    "replaceAll.tip": "Remplacer chaque occurrence de la liste (après une question ; Édition > Refactoriser > Annuler la refactorisation l'annule)",
+    "clear": "Vider",
+    "noDocument": "Aucun document avec fichier n'est ouvert.",
+    "noFolder": "Choisissez d'abord un dossier.",
+    "noSolution": "Aucune solution ni aucun document n'est ouvert.",
+    "empty": "Saisissez ce qu'il faut rechercher.",
+    "invalid": "Recherche impossible : {reason}",
+    "searching": "Recherche...",
+    "progress": "Jusqu'ici {matches} occurrences dans {files} fichiers ({searched} fichiers parcourus)...",
+    "done": "{matches} occurrences dans {files} fichiers ({searched} fichiers parcourus)",
+    "stopped": "Arrêté : {matches} occurrences dans {files} fichiers ({searched} fichiers parcourus)",
+    "truncated": "Les {matches} premières occurrences dans {files} fichiers - la recherche s'est arrêtée là",
+    "replaceBusy": "La recherche est encore en cours.",
+    "replaceNothing": "Rien à remplacer - recherchez d'abord.",
+    "replaceStale": "Ces fichiers ont changé depuis la recherche : {files} - recherchez à nouveau.",
+    "replaceAsk": "Remplacer {matches} occurrences dans {files} fichiers par « {text} » ?",
+    "replaceTitle": "Remplacer dans les fichiers",
+    "replaceFailed": "Rien n'a été remplacé : {reason}",
+    "replaceLabel": "Remplacer dans les fichiers",
+    "replaced": "{matches} occurrences remplacées dans {files} fichiers."
   }
 }

@@ -249,6 +249,21 @@ namespace SparkApp {
         public override undefined FindReplace(any sender) { this.EditCommand("replace") }
         public override undefined FindNext(any sender) { this.EditCommand("findNext") }
         public override undefined FindPrevious(any sender) { this.EditCommand("findPrevious") }
+        // Edit > Find in Files (Ctrl+Shift+F): the Find Results with the selection (else the word at the caret) of the active editor to look for
+        public override undefined FindInFiles(any sender) { this.Finder.Show(this.FindInFilesText()) }
+
+        // What Find in Files looks for first: the selection of the active editor, else the word at the caret of a code editor.
+        public string FindInFilesText() {
+            var d = this.Active
+            if (d == undefined) { return "" }
+            string text = ""
+            try { text = d.Editor.SelectedText() } catch (Exception e) { text = "" }
+            if ((text == undefined || text == "") && d.Editor is of TextEditor) {
+                TextEditor t = d.Editor!TextEditor
+                text = t.WordAtCaret()
+            }
+            return text == undefined ? "" : text
+        }
         public override undefined GoToLine(any sender) { this.EditCommand("goToLine") }
         public override undefined GoToDefinition(any sender) { this.EditCommand("goToDefinition") }
         public override undefined FindReferences(any sender) { this.EditCommand("findReferences") }
@@ -546,6 +561,7 @@ namespace SparkApp {
             if (this.TestExplorer.Catalog.Tests.Count == 0 && !this.TestExplorer.Discovery.IsBusy) { this.TestExplorer.Discover() }
         }
         public override undefined ViewReferences(any sender) { this.ShowPanel(this.panelReferences) }
+        public override undefined ViewFindResults(any sender) { this.ShowFindPanel() }
         public override undefined ViewOutline(any sender) { this.ShowPanel(this.panelOutline) }
         public override undefined ViewGenerated(any sender) { this.ShowGenerated() }
 

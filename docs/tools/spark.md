@@ -14,7 +14,8 @@ syntax colours.
 
 ![The code editor](../images/spark-code.png)
 
-- **Code editor:** completion (`Ctrl+Space`), go to definition (`F12`, also into the libraries), live errors while typing, the error list with codes
+- **Code editor:** completion (`Ctrl+Space`), go to definition (`F12`, also into the libraries), [Find in Files](#find-in-files) (`Ctrl+Shift+F`), a
+  [right-click menu](#the-right-click-menu-of-the-code-editor) and a [box of the classes and members](#classes-and-members-in-the-strip-of-the-code-editor), live errors while typing, the error list with codes
   ([error codes](errors.md)). In a lambda with an expression body (`q.Where(p => p.`) the parameter has the type the called method gives it
   (`bool lambda<T>`, `lambda expression<T>`, with `T` of the receiver); the mouse over the parameter shows its type, and for a parameter
   `lambda expression<T>` that the lambda becomes an [expression tree](../language/12-lambdas.md#expression-trees-lambda-expressiont).
@@ -786,6 +787,59 @@ layer view on the right draws one layer of the grid from above. A program uses t
 `.fmesh` files (*File > New > Mesh Model (CAD)*) open in the CAD editor: a model of corners and faces ([models](../graphics/models.md#the-cad-editor)). Four views - from
 above, from the front, from the side and in 3D - or one of them large; corners, edges or faces are chosen (1, 2, 3) and dragged on the grid. *Draw* makes a face of
 points clicked in a 2D view, *Extrude* pulls faces out to a body, *Mirror* copies them to the other side, and parts and animations work as in the block editor.
+
+## Find in Files
+
+**Edit > Find in Files...** (`Ctrl+Shift+F`, also in the right-click menu of the code editor) opens the panel **Find Results** (*View > Find Results*,
+at the bottom) with the selection - or the word at the caret - in the field *Find* and the field focused. `Enter` in *Find* or *Find* on the strip searches.
+
+- **The options** on the strip of the panel: **Aa** (match case), **[ab]** (whole word: the match may not touch a letter, a digit or `_`), **.\*** (a
+  regular expression of the [regex](../packages/README.md) package, line by line; one that cannot be read is said on the line of the result). A change of
+  an option searches again. They are kept in spark's settings (`find.matchCase`, `find.wholeWord`, `find.regex`, `find.scope`, `find.filter`).
+- **The scope** (the box on the strip): *Current Document*, *Open Documents*, *Current Project* (the project of the active document, else the one chosen in
+  the explorer), *Entire Solution* (the default: the folder of the solution and the folders of its projects outside it) or *Folder...* (asked for).
+- **File names**: `*.fire;*.fxml` - patterns separated by `;` or `,`; empty searches every file. Folders that start with a dot, `bin`, `obj`,
+  `node_modules` and `native/out` are left out, as are binary files (a zero byte in the first 8000) and files over 8 MB.
+- **Open documents** are searched as they are in their editors, unsaved changes included.
+- **The search does not block spark**: it runs a few milliseconds per cycle of the window, the hits appear while it goes on, **Stop** ends it (what was
+  found stays). It stops by itself after 20000 hits and says so.
+- **The results** are grouped by file (the path relative to the solution, the number of matches), below each file a row per match: line and column, the
+  text of the line with the match highlighted. A double click (or `Enter`) opens the file at the match and selects it. **Clear** empties the list.
+- **Replace All** replaces every match listed with the text of *Replace* (a regular expression may use `$1`, `${name}`; while *Replace* has a text, the
+  list previews it: the match struck through, the replacement after it). spark asks first (how many matches in how many files). Files that are not open are
+  written all or none ([Refactor.WriteAll](#rename-and-move)); open code documents are changed in their editors - unsaved, one undo step each - so
+  nothing is written behind an editor's back. A file that changed since the search, or an open document of another editor with unsaved changes, stops it
+  before anything is written: search again. **Edit > Refactor > Undo Refactoring** takes the whole replacement back (the files and the editors).
+
+## The right-click menu of the code editor
+
+A right click in the text first puts the caret where the click was (unless it falls into the selection), so the commands act on the word under the mouse.
+The menu has the built-in rows (*Undo*, *Redo*, *Cut*, *Copy*, *Paste*, *Select All*), then for a fire file:
+
+| Row | Key |
+|---|---|
+| *Go to Definition* | `F12` |
+| *Find References* | `Shift+F12` |
+| *Rename Symbol...* | `F2` |
+| *Refactor* > *Move to Namespace...*, *Split into Class Files* | |
+| *Toggle Comment* | `Ctrl+Shift+C` |
+| *Toggle Breakpoint* (a saved file) | `F9` |
+| *Open Markup (Designer)* (a code-behind `X.fxml.fire` with its `X.fxml`) | |
+| *Find in Files...* | `Ctrl+Shift+F` |
+
+Other text files get *Find in Files...* only. There is no *Format Document* (forge has no formatter yet) and no *Run to Cursor* (the debugger has no such
+command yet).
+
+**The text of the markup editor** has its own rows after the built-in ones: *Toggle Comment* (`Ctrl+Shift+C`, `<!-- ... -->` around each line, or taken off
+when all of them have it; also *Edit > Toggle Comment*), *Go to Code-Behind* (the `X.fxml.fire`, when it is there), *Show Generated Script*, *View* >
+*Text*, *Split*, *Design*, and *Properties*.
+
+## Classes and members in the strip of the code editor
+
+The strip of a fire file has a box with the **classes of the file and their members**, a tree like the box of the build target: the classes (and the
+interfaces, enums, structs) in the order of the file, below each its members - constructors first, then by name. It comes from the outline of
+`forge serve` (the same as the *Outline* panel) and follows the caret: the member the caret is in is chosen, else its class. Choosing an entry puts the caret
+on the name of the class or member. Without a class the box says *(no classes)*.
 
 ## Refactor: split into class files
 

@@ -1,0 +1,363 @@
+// Find in Files (FindInFiles.fire: the panel Find Results - the scopes, the options, the list by file, a double click, Replace All with its preview, its
+// question and its undo), the right click of the code editor and of the markup editor (TextEditor.AddMenuRows, MarkupEditor.AddTextMenuRows) and the box
+// of the classes and members in the strip of a code file (TextEditor.SetMembers, ToolTreeBox). Headless, against the real forge (the outline of serve).
+#import "testing"
+#import "filesystem"
+#import "dialogs"
+
+class FindUi {
+    // Cycles until the search ended (and once more: the list shows the last hits).
+    public static undefined Finish(SparkApp.MainWindow w) {
+        var guard = 0
+        w.Cycle()
+        while (w.Finder.Search.IsRunning && guard < 20000) {
+            w.Cycle()
+            guard = guard + 1
+        }
+        w.Cycle()
+    }
+
+    // The rows of the list: "file name (n)" and "  line:column match".
+    public static string Rows(SparkApp.MainWindow w) {
+        var out = new List<string>()
+        foreach (r in w.Finder.View.Entries) {
+            if (r.Kind == "file") { out.Add(IO.Path.GetFileName(r.Path) + " (" + r.Count + ")") }
+            else {
+                var h = w.Finder.Search.Hits[r.Hit]
+                out.Add("  " + h.Line + ":" + h.Column + " " + h.Matched)
+            }
+        }
+        return "|".Join(out)
+    }
+
+    public static string Greeter(string sln) { return IO.Path.Combine(IO.Path.GetDirectoryName(Fixture.Main(sln)), "greeter.fire") }
+
+    // The row of a menu with this shortcut (undefined: none).
+    public static UI.MenuItem RowWith(UI.MenuItem holder, string shortcut) {
+        foreach (r in holder.Items) {
+            if (r.Shortcut == shortcut) { return r }
+        }
+        return undefined
+    }
+
+    public static string Headers(UI.MenuItem holder) {
+        var out = new List<string>()
+        foreach (r in holder.Items) {
+            if (r.IsSeparator) { out.Add("-") } else { out.Add(r.Header.Replace("_", "") + (r.Shortcut != "" ? " [" + r.Shortcut + "]" : "")) }
+        }
+        return "|".Join(out)
+    }
+
+    public static undefined Click(UI.MenuItem row) {
+        lambda f = row.OnClick
+        f()
+    }
+}
+
+class FindTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "Edit > Find in Files: the word at the caret, the whole solution - the unsaved text of an open document -, the matches by file, a double click opens the place with the match selected; the options; Clear on the strip"]
+    undefined WholeSolution() {
+        var sln = Fixture.Solution("find-all")
+        var w = Fixture.Opened("find-all", sln)
+        var main = Fixture.Main(sln)
+        w.OpenPath(main)
+        var t = Fixture.Editor(w)
+        t.Code.SetCaret(t.Code.Text.IndexOf("Greeter") + 2)
+        Testing.Assert.IsTrue(w.panelFind.IsHidden)
+        w.FindInFiles(w)
+        Testing.Assert.IsFalse(w.panelFind.IsHidden)
+        Testing.Assert.AreEqual("Greeter", w.Finder.Input.Text)
+        // (a change that is not saved: the search sees the editor's text)
+        t.Code.SetCaret(t.Code.Text.Length)
+        t.Code.InsertText("// a Greeter\n")
+        w.Finder.SetScope(3)
+        w.Finder.Start()
+        Testing.Assert.IsTrue(w.Finder.Search.IsRunning)
+        FindUi.Finish(w)
+        Testing.Assert.AreEqual("greeter.fire (1)|  1:7 Greeter|main.fire (2)|  1:13 Greeter|  3:6 Greeter", FindUi.Rows(w))
+        Testing.Assert.IsTrue(Fixture.Has(w.Finder.Summary.Text, "3"), w.Finder.Summary.Text)
+        Testing.Assert.AreEqual("App/greeter.fire", w.Finder.View.Shown(w.Finder.View.Entries[0].Path))
+        // a double click on a match: its file opens, the match is selected
+        w.Finder.OpenRow(1)
+        Testing.Assert.AreEqual("greeter.fire", w.ActiveDocument.Doc.Title)
+        Testing.Assert.AreEqual("Greeter", Fixture.Editor(w).Code.SelectedText)
+        // the options: match case finds nothing for "greeter", whole word nothing for "Greet"
+        w.Finder.Input.Text = "greeter"
+        w.Finder.SetOption("find.case", true)
+        FindUi.Finish(w)
+        Testing.Assert.AreEqual(0, w.Finder.Search.Hits.Count)
+        w.Finder.SetOption("find.case", false)
+        w.Finder.Input.Text = "Greet"
+        w.Finder.SetOption("find.word", true)
+        FindUi.Finish(w)
+        Testing.Assert.AreEqual(0, w.Finder.Search.Hits.Count)
+        w.Finder.SetOption("find.word", false)
+        FindUi.Finish(w)
+        Testing.Assert.AreEqual(3, w.Finder.Search.Hits.Count)
+        // a regular expression; one that cannot be read says why
+        w.Finder.Input.Text = "G\\w+r\\("
+        w.Finder.SetOption("find.regex", true)
+        FindUi.Finish(w)
+        Testing.Assert.AreEqual("main.fire (1)|  1:13 Greeter(", FindUi.Rows(w))
+        w.Finder.Input.Text = "(G"
+        w.Finder.Start()
+        Testing.Assert.IsFalse(w.Finder.Search.IsRunning)
+        Testing.Assert.IsTrue(w.Finder.Summary.Text != "")
+        w.Finder.SetOption("find.regex", false)
+        // the button of the strip (a panel's strip finds its toolbar by its owner)
+        w.Finder.Input.Text = "Greeter"
+        w.Finder.Start()
+        FindUi.Finish(w)
+        Testing.Assert.IsTrue(w.Finder.Tools.Find("find.clear").Enabled)
+        w.ToolClickedId("find", "find.clear")
+        Testing.Assert.AreEqual(0, w.Finder.View.Entries.Count)
+        Testing.Assert.AreEqual(0, w.Finder.Search.Hits.Count)
+    }
+
+    [Test "the scopes of Find in Files: the current document, the open documents, the current project, a folder (asked for); the filter of names; Stop"]
+    undefined Scopes() {
+        var sln = Fixture.Solution("find-scopes")
+        var w = Fixture.Opened("find-scopes", sln)
+        var main = Fixture.Main(sln)
+        IO.File.WriteAllText(IO.Path.Combine(IO.Path.GetDirectoryName(sln), "notes.md"), "Greeter in the notes\n")
+        w.OpenPath(main)
+        w.Finder.Input.Text = "Greeter"
+        w.Finder.SetScope(0)
+        w.Finder.Start()
+        FindUi.Finish(w)
+        Testing.Assert.AreEqual("main.fire (1)|  1:13 Greeter", FindUi.Rows(w))
+        w.OpenPath(FindUi.Greeter(sln))
+        w.Finder.SetScope(1)
+        w.Finder.Start()
+        FindUi.Finish(w)
+        Testing.Assert.AreEqual(2, w.Finder.Search.FilesMatched)
+        // the project (of the active document): its folder only - not the notes of the solution
+        w.Finder.SetScope(2)
+        w.Finder.Start()
+        FindUi.Finish(w)
+        Testing.Assert.AreEqual(2, w.Finder.Search.FilesMatched)
+        w.Finder.SetScope(3)
+        w.Finder.Start()
+        FindUi.Finish(w)
+        Testing.Assert.AreEqual(3, w.Finder.Search.FilesMatched)
+        // the filter of names
+        w.Finder.FilterInput.Text = "*.md"
+        w.Finder.Start()
+        FindUi.Finish(w)
+        Testing.Assert.AreEqual("notes.md (1)|  1:1 Greeter", FindUi.Rows(w))
+        w.Finder.FilterInput.Text = ""
+        // a folder: asked for (the answer of the test); without an answer the scope stays
+        var folder = IO.Path.GetDirectoryName(main)
+        w.Answer = folder
+        w.Finder.SetScope(4)
+        w.Answer = undefined
+        Testing.Assert.AreEqual(4, w.Finder.Scope)
+        Testing.Assert.AreEqual(folder, w.Finder.Folder)
+        Testing.Assert.IsTrue(Fixture.Has(w.Finder.Tools.Find("find.scope").SelectedText(), "App"), w.Finder.Tools.Find("find.scope").SelectedText())
+        w.Finder.Start()
+        FindUi.Finish(w)
+        Testing.Assert.AreEqual(2, w.Finder.Search.FilesMatched)
+        // Stop: what was found stays, the strip says it
+        w.Finder.Start()
+        Testing.Assert.IsTrue(w.Finder.Tools.Find("find.stop").Enabled)
+        w.Finder.Stop()
+        Testing.Assert.IsFalse(w.Finder.Search.IsRunning)
+        Testing.Assert.IsFalse(w.Finder.Tools.Find("find.stop").Enabled)
+        // an empty text searches nothing
+        w.Finder.Input.Text = ""
+        w.Finder.Start()
+        Testing.Assert.IsFalse(w.Finder.Search.IsRunning)
+        Testing.Assert.IsTrue(w.Finder.Summary.Text != "")
+    }
+
+    [Test "Replace in Files: the list previews the replacement; No changes nothing; Yes writes the files on the disk and changes the open document in its editor (unsaved, one undo step); Undo Refactoring takes it back; a file changed since the search is refused"]
+    undefined Replace() {
+        var sln = Fixture.Solution("find-replace")
+        var w = Fixture.Opened("find-replace", sln)
+        var main = Fixture.Main(sln)
+        var greeter = FindUi.Greeter(sln)
+        var mainBefore = IO.File.ReadAllText(main)
+        var greeterBefore = IO.File.ReadAllText(greeter)
+        w.OpenPath(main)
+        var t = Fixture.Editor(w)
+        w.Finder.Input.Text = "Greeter"
+        w.Finder.SetScope(3)
+        w.Finder.Start()
+        FindUi.Finish(w)
+        Testing.Assert.AreEqual(2, w.Finder.Search.Hits.Count)
+        w.Finder.ReplaceInput.Text = "Welcomer"
+        w.Cycle()
+        Testing.Assert.AreEqual("Welcomer", w.Finder.View.Preview)
+        // No: nothing changes
+        w.Answer = Dialogs.DialogResult.No
+        Testing.Assert.AreEqual("", w.Finder.ReplaceAll())
+        Testing.Assert.AreEqual(greeterBefore, IO.File.ReadAllText(greeter))
+        Testing.Assert.AreEqual(mainBefore, t.Code.Text)
+        // Yes: greeter.fire on the disk, main.fire in its editor
+        w.Answer = Dialogs.DialogResult.Yes
+        Testing.Assert.AreEqual("", w.Finder.ReplaceAll())
+        w.Answer = undefined
+        Testing.Assert.AreEqual(greeterBefore.Replace("Greeter", "Welcomer"), IO.File.ReadAllText(greeter))
+        Testing.Assert.AreEqual(mainBefore.Replace("Greeter", "Welcomer"), t.Code.Text)
+        Testing.Assert.AreEqual(mainBefore, IO.File.ReadAllText(main))
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
+        Testing.Assert.AreEqual(2, w.Finder.Replacements)
+        // (the search ran again: nothing is left)
+        FindUi.Finish(w)
+        Testing.Assert.AreEqual(0, w.Finder.Search.Hits.Count)
+        // one undo step of the editor takes the document back
+        t.Code.Undo()
+        Testing.Assert.AreEqual(mainBefore, t.Code.Text)
+        t.Code.Redo()
+        // Edit > Refactor > Undo Refactoring: all of it
+        Testing.Assert.IsTrue(w.Renamer.CanUndo)
+        Testing.Assert.AreEqual("", w.Renamer.UndoLast())
+        Testing.Assert.AreEqual(greeterBefore, IO.File.ReadAllText(greeter))
+        Testing.Assert.AreEqual(mainBefore, t.Code.Text)
+        // a file changed since the search: refused, nothing written
+        w.Finder.Start()
+        FindUi.Finish(w)
+        Testing.Assert.AreEqual(2, w.Finder.Search.Hits.Count)
+        IO.File.WriteAllText(greeter, greeterBefore + "// Greeter\n")
+        w.Answer = Dialogs.DialogResult.Yes
+        var why = w.Finder.ReplaceAll()
+        w.Answer = undefined
+        Testing.Assert.IsTrue(Fixture.Has(why, "greeter.fire"), why)
+        Testing.Assert.AreEqual(greeterBefore + "// Greeter\n", IO.File.ReadAllText(greeter))
+        Testing.Assert.AreEqual(mainBefore, t.Code.Text)
+    }
+
+    [Test "the right click of a code file: the built-in rows, then Go to Definition, Find References, Rename, Refactor, Toggle Comment, Toggle Breakpoint and Find in Files with their keys; a right click outside the selection puts the caret there; a code-behind opens its markup; a plain text has Find in Files"]
+    undefined CodeMenu() {
+        var sln = Fixture.Solution("find-menu")
+        var w = Fixture.Opened("find-menu", sln)
+        w.OpenPath(Fixture.Main(sln))
+        var t = Fixture.Editor(w)
+        var holder = new UI.MenuItem("")
+        t.AddMenuRows(holder)
+        Testing.Assert.AreEqual("Go to Definition (Ctrl+Click) [F12]|Find References [Shift+F12]|-|Rename Symbol... [F2]|Refactor|-|Toggle Comment [Ctrl+Shift+C]|Toggle Breakpoint (current line) [F9]|-|Find in Files... [Ctrl+Shift+F]", FindUi.Headers(holder))
+        Testing.Assert.AreEqual(2, holder.Items[4].Items.Count)
+        // Toggle Comment and Toggle Breakpoint act on the caret's line
+        t.Code.SetCaret(0)
+        FindUi.Click(FindUi.RowWith(holder, "Ctrl+Shift+C"))
+        Testing.Assert.IsTrue(t.Code.Text.StartsWith("//"), t.Code.Text)
+        FindUi.Click(FindUi.RowWith(holder, "F9"))
+        Testing.Assert.AreEqual(1, t.Code.Markers.LinesWith(UI.Code.MarkerKind.AnyBreakpoint).Count)
+        // the right click itself (the root's menu): the caret goes to the place of the click, the rows of spark follow the built-in ones
+        SparkShots.Settle(w)
+        t.Code.SetCaret(t.Code.Text.Length)
+        var root = w.UIRoot
+        root.Dispatch([9, t.Code.Ax + t.Code.ActualWidth - 30, t.Code.Ay + 6])
+        List rows = t.Code.BuiltInMenu(root)
+        Testing.Assert.AreEqual(0, t.Code.CaretLine)
+        var labels = new List<string>()
+        foreach (r in rows) { labels.Add(r.Header) }
+        Testing.Assert.IsTrue(labels.Contains(UI.Texts.Get("menu.paste")), ", ".Join(labels))
+        Testing.Assert.IsTrue(labels.Contains(I18n.Text("spark", "menu.edit.goToDefinition")), ", ".Join(labels))
+        // Find in Files from the right click: the word at the caret
+        t.Code.SetCaret(t.Code.Text.IndexOf("Greeter") + 1)
+        var again = new UI.MenuItem("")
+        t.AddMenuRows(again)
+        FindUi.Click(FindUi.RowWith(again, "Ctrl+Shift+F"))
+        Testing.Assert.AreEqual("Greeter", w.Finder.Input.Text)
+        Testing.Assert.IsFalse(w.panelFind.IsHidden)
+        // a code-behind: Open Markup
+        var dir = IO.Path.GetDirectoryName(Fixture.Main(sln))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Win.fxml"), "<Window Class=\"Win\" Title=\"W\"/>\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Win.fxml.fire"), "class Win : WinBase { }\n")
+        w.OpenPath(IO.Path.Combine(dir, "Win.fxml.fire"))
+        var behind = new UI.MenuItem("")
+        Fixture.Editor(w).AddMenuRows(behind)
+        Testing.Assert.IsTrue(Fixture.Has(FindUi.Headers(behind), "Open Markup (Designer)"), FindUi.Headers(behind))
+        Testing.Assert.AreEqual(IO.Path.Combine(dir, "Win.fxml"), SparkApp.TextEditor.MarkupOf(IO.Path.Combine(dir, "Win.fxml.fire")))
+        Testing.Assert.AreEqual("", SparkApp.TextEditor.MarkupOf(Fixture.Main(sln)))
+        // a plain text: Find in Files alone
+        var txt = SparkShots.Sample("find-menu.txt", "just text\n")
+        w.OpenPath(txt)
+        var plain = new UI.MenuItem("")
+        Fixture.Editor(w).AddMenuRows(plain)
+        Testing.Assert.AreEqual("Find in Files... [Ctrl+Shift+F]", FindUi.Headers(plain))
+    }
+
+    [Test "the right click of the markup editor's text: Toggle Comment (<!-- -->, also Edit > Toggle Comment), the code-behind, the generated script, the view, Properties"]
+    undefined MarkupMenu() {
+        var w = SparkShots.Make("find-markup")
+        SparkShots.BeginFull(w)
+        var path = SparkShots.Sample("FindMenu.fxml", "<Window Class=\"FindMenu\" Title=\"Demo\">\n  <StackPanel>\n    <Label Text=\"Hi\"/>\n  </StackPanel>\n</Window>\n")
+        IO.File.WriteAllText(path + ".fire", "class FindMenu : FindMenuBase { }\n")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        SparkMarkup.MarkupEditor m = w.ActiveDocument.Editor!SparkMarkup.MarkupEditor
+        var holder = new UI.MenuItem("")
+        m.AddTextMenuRows(holder)
+        Testing.Assert.AreEqual("Toggle Comment [Ctrl+Shift+C]|-|Go to Code-Behind|Show Generated Script|View|-|Properties", FindUi.Headers(holder))
+        Testing.Assert.AreEqual(3, holder.Items[4].Items.Count)
+        Testing.Assert.IsTrue(holder.Items[2].Enabled)
+        // Toggle Comment: the line of the caret, and back (one undo step each)
+        var c = m.Code
+        c.SetCaret(c.OffsetOf(2, 3))
+        FindUi.Click(holder.Items[0])
+        Testing.Assert.AreEqual("    <!-- <Label Text=\"Hi\"/> -->", c.GetLine(2))
+        Testing.Assert.IsTrue(m.CanEdit("toggleComment"))
+        w.ToggleComment(w)
+        Testing.Assert.AreEqual("    <Label Text=\"Hi\"/>", c.GetLine(2))
+        // two lines
+        c.Select(c.OffsetOf(1, 0), c.OffsetOf(3, 0) - c.OffsetOf(1, 0))
+        m.ToggleComment()
+        Testing.Assert.AreEqual("  <!-- <StackPanel> -->", c.GetLine(1))
+        Testing.Assert.AreEqual("    <!-- <Label Text=\"Hi\"/> -->", c.GetLine(2))
+        Testing.Assert.AreEqual("  </StackPanel>", c.GetLine(3))
+        c.Undo()
+        Testing.Assert.AreEqual("  <StackPanel>", c.GetLine(1))
+        // the view: Text alone
+        FindUi.Click(holder.Items[4].Items[0])
+        Testing.Assert.AreEqual(0, m.Mode)
+        // the code-behind opens
+        FindUi.Click(holder.Items[2])
+        Testing.Assert.AreEqual("FindMenu.fxml.fire", w.ActiveDocument.Doc.Title)
+    }
+
+    [Test "the box of the classes and members in the strip of a code file: the classes in the order of the file, their members by name below them (a tree, as the box of the build target); it follows the caret, a choice moves the caret to the name"]
+    undefined Members() {
+        var sln = Fixture.Solution("find-members")
+        var w = Fixture.Opened("find-members", sln)
+        var greeter = FindUi.Greeter(sln)
+        IO.File.WriteAllText(greeter, "class Greeter {\n    string name\n    construct(string name) { this.name = name }\n    public string Text() { return \"Hello, \" + this.name }\n    public int Count() { return 1 }\n}\n\nclass Other {\n    public int a = 0\n}\n")
+        w.OpenPath(greeter)
+        var t = Fixture.Editor(w)
+        var item = t.Tools().Find("code.members")
+        Testing.Assert.IsTrue(item != undefined)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on t => { return MemberTexts.Count > 0 }, 60000), "no outline came")
+        Testing.Assert.AreEqual("Greeter|Greeter()|Count()|name|Text()|Other|a", "|".Join(t.MemberTexts))
+        Testing.Assert.AreEqual(item.Choices.Count, item.Levels.Count)
+        Testing.Assert.AreEqual("0,1,1,1,1,0,1", ",".Join(item.Levels))
+        // the strip of the editor: one tree box with the entries
+        SparkShots.Settle(w)
+        SparkApp.ToolTreeBox box = undefined
+        foreach (child in w.ActiveDocument.Strip.Children) {
+            if (child is of SparkApp.ToolTreeBox) { box = child!SparkApp.ToolTreeBox }
+        }
+        Testing.Assert.IsTrue(box != undefined, "no box in the strip")
+        Testing.Assert.AreEqual(7, box.Count)
+        Testing.Assert.AreEqual(1, box.Rows[1].Indent)
+        // the caret in Text(): its entry is chosen (in the item and the box)
+        t.Code.SetCaret(t.Code.OffsetOf(3, 10))
+        w.Cycle()
+        Testing.Assert.AreEqual(4, item.Selected)
+        Testing.Assert.AreEqual(4, box.SelectedIndex)
+        t.Code.SetCaret(t.Code.OffsetOf(8, 2))
+        w.Cycle()
+        Testing.Assert.AreEqual(6, box.SelectedIndex)
+        // a choice: the caret goes to the name
+        var fills = t.MemberFills
+        w.TreeChosen("editor", "code.members", 3)
+        Testing.Assert.AreEqual(1, t.Code.CaretLine)
+        Testing.Assert.AreEqual(11, t.Code.CaretColumn)
+        // the same outline again does not build the box anew
+        t.SetMembers(new List<Spark.Symbol>(Owns.Values))
+        Testing.Assert.AreEqual(fills + 1, t.MemberFills)
+        Testing.Assert.AreEqual(I18n.Text("spark", "tool.members.none"), item.Choices[0])
+    }
+}

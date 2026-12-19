@@ -1,0 +1,586 @@
+#import "ui"
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "dialogs"
+#import "i18n"
+
+namespace SparkApp {
+    // One row of the Find Results: a file with the number of its matches, or a match (the index of its hit in the search).
+    class FindRow {
+        // "file" or "hit"
+        public string Kind = "hit"
+        public string Path = ""
+        public defined int Hit = -1
+        public defined int Count = 0
+        construct(string kind, string path, defined int hit) {
+            this.Kind = kind
+            this.Path = path
+            this.Hit = hit
+        }
+    }
+
+    // The list of the Find Results (a UI.ListBox that draws its rows itself): a file row (its path from the root of the search, bold, the number of matches
+    // dim behind it), below it a row per match - line and column dim, then the text of the line with the match on a coloured ground; while a replacement is
+    // typed, the match is struck through and what it becomes follows it (the preview of Replace in Files).
+    class FindView : UI.ListBox {
+        public List<FindRow> Entries
+        // the search whose hits the rows show (it belongs to the window)
+        public Spark.Services.FileSearch Search
+        // the folder the file rows are shown relative to ("" the full paths)
+        public string Root = ""
+        // the preview of Replace (undefined: none)
+        public string Preview = undefined
+
+        construct() : base(0, 0, -1, -1) {
+            this.Entries = new List<FindRow>(Owns.Values)
+        }
+
+        public override defined int RowHeight(UI.Root root) { return UI.M.Max(base.RowHeight(root), 22) }
+
+        // Empties the rows.
+        public undefined Reset() {
+            this.Entries.Clear()
+            this.SetItems(new List())
+        }
+
+        // The rows of the hits from `from` on (the hits come in order, the hits of a file one after the other): a file row before the first hit of a file.
+        public undefined Append(defined int from) {
+            var hits = this.Search.Hits
+            for (var i = from; i < hits.Count; i = i + 1) {
+                var h = hits[i]
+                FindRow last = this.Entries.Count > 0 ? this.Entries[this.Entries.Count - 1] : undefined
+                if (last == undefined || last.Path != h.Path) {
+                    this.Entries.Add(new FindRow("file", h.Path, i))
+                    this.Add(h.Path)
+                }
+                // (the file row counts its matches)
+                for (var k = this.Entries.Count - 1; k >= 0; k = k - 1) {
+                    if (this.Entries[k].Kind == "file") {
+                        this.Entries[k].Count = this.Entries[k].Count + 1
+                        break
+                    }
+                }
+                this.Entries.Add(new FindRow("hit", h.Path, i))
+                this.Add(h.Text)
+            }
+        }
+
+        // The path of a file as the list shows it.
+        public string Shown(string path) {
+            if (this.Root != "") {
+                var root = this.Root.Replace("\\", "/")
+                var p = path.Replace("\\", "/")
+                if (!root.EndsWith("/")) { root = root + "/" }
+                if (p.StartsWith(root)) { return p.Substring(root.Length) }
+            }
+            return path
+        }
+
+        public override undefined DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
+            if (index < 0 || index >= this.Entries.Count || this.Search == undefined) { return }
+            var row = this.Entries[index]
+            var theme = root.Theme
+            var ty = y + (h - this.TextHeight(root)) / 2
+            if (row.Kind == "file") {
+                var name = this.Shown(row.Path)
+                this.DrawBoldString(root, x + 6, ty, name, textColor)
+                var count = "  (" + row.Count + ")"
+                this.DrawString(root, x + 6 + this.BoldTextWidth(root, name), ty, count, theme.TextDisabled)
+                return
+            }
+            if (row.Hit < 0 || row.Hit >= this.Search.Hits.Count) { return }
+            var hit = this.Search.Hits[row.Hit]
+            var place = "" + hit.Line + ":" + hit.Column
+            var px = x + 24
+            this.DrawString(root, px, ty, place, theme.TextDisabled)
+            px = px + UI.M.Max(56, this.TextWidth(root, place) + 10)
+            // (the line without its indentation)
+            var text = hit.Text
+            defined int cut = 0
+            while (cut < hit.TextStart && (text[cut] == ' ' || text[cut] == '\t')) { cut = cut + 1 }
+            var before = text.Substring(cut, hit.TextStart - cut)
+            var match = hit.Matched
+            var after = hit.TextStart + hit.Length <= text.Length ? text.Substring(hit.TextStart + hit.Length) : ""
+            this.DrawString(root, px, ty, before, textColor)
+            px = px + this.TextWidth(root, before)
+            var mw = this.TextWidth(root, match)
+            var accent = UI.Theme.RgbOf(UI.Theme.ColorOf(theme.Accent, 0x0078D7))
+            var back = UI.Theme.RgbOf(UI.Theme.ColorOf(theme.InputBack, 0xFFFFFF))
+            if (this.Preview != undefined) {
+                // the match struck through, then what it becomes
+                var red = 0xD9534F
+                root.Renderer.FillRect(px, y + 3, mw, h - 6, new SolidBrush(UI.Theme.Mix(red, back, 0.7)))
+                this.DrawString(root, px, ty, match, textColor)
+                var sy = ty + this.TextHeight(root) / 2
+                root.Renderer.DrawLine(px, sy, px + mw, sy, new Pen(UI.Theme.Mix(red, back, 0.0)))
+                px = px + mw
+                var replacement = this.Search.Query.ReplacementFor(match, this.Preview)
+                var rw = this.TextWidth(root, replacement)
+                var green = 0x3FB950
+                if (rw > 0) { root.Renderer.FillRect(px, y + 3, rw, h - 6, new SolidBrush(UI.Theme.Mix(green, back, 0.65))) }
+                this.DrawString(root, px, ty, replacement, textColor)
+                px = px + rw
+            } else {
+                root.Renderer.FillRect(px, y + 3, mw, h - 6, new SolidBrush(UI.Theme.Mix(accent, back, 0.65)))
+                this.DrawString(root, px, ty, match, textColor)
+                px = px + mw
+            }
+            this.DrawString(root, px, ty, after, textColor)
+        }
+    }
+
+    // Find in Files (Edit > Find in Files, Ctrl+Shift+F; docs/tools/spark.md "Find in Files"): the panel Find Results - the text to find, the replacement
+    // and the filter of the file names at the top, the strip with the options (match case, whole word, regular expression), the scope (the current document,
+    // the open documents, the current project, the whole solution, a folder) and Find, Stop, Replace All; below them the matches grouped by file. The search
+    // runs a part at every cycle of the window (Spark.Services.FileSearch) - the window never waits for it - and can be stopped; the open documents are searched
+    // in their editors. A double click (Enter) on a match opens its place with the match selected. Replace All replaces what the list shows after a question:
+    // the files on the disk all or none, the open documents in their editors (one step of undo each, unsaved) - Edit > Refactor > Undo Refactoring takes it all back.
+    class FindWindow {
+        Workbench bench
+        public UI.DockPanel Page
+        public UI.TextBox Input
+        public UI.TextBox ReplaceInput
+        public UI.TextBox FilterInput
+        public UI.Label Summary
+        public FindView View
+        public Spark.Services.FileSearch Search
+        public Spark.Toolbar Tools
+        public UI.Docking.ToolStrip Strip
+        // the scope: 0 the current document, 1 the open documents, 2 the current project, 3 the whole solution, 4 a folder (Folder)
+        public defined int Scope = 3
+        public string Folder = ""
+        // the hits the list shows and the version of the search it showed
+        defined int shownHits = 0
+        defined int shownVersion = -1
+        // the replacement the list previews
+        string previewed = undefined
+        // how many replacements were done (the tests)
+        public defined int Replacements = 0
+        // a search was started (and not cleared): a change of an option searches again
+        bool searched = false
+
+        construct(Workbench bench) {
+            this.bench = bench
+            this.Search = new Spark.Services.FileSearch()
+        }
+
+        public static string T(string key) { return I18n.Text("spark", key) }
+
+        // The page: the three fields at the top (the strip goes before them), the line of the result below them, the list.
+        public undefined Make(UI.DockPanel page) {
+            this.Page = page
+            var s = this.bench.Settings
+            this.Input = this.Field(page, "find.input", "find.input.hint")
+            this.Input.OnEnter = func () on this => { this.Start() }
+            this.ReplaceInput = this.Field(page, "find.replace", "find.replace.hint")
+            this.ReplaceInput.OnEnter = func () on this => { this.ReplaceAll() }
+            this.FilterInput = this.Field(page, "find.filter", "find.filter.hint")
+            this.FilterInput.Text = "" + s.Get("spark", "find.filter", "")
+            this.FilterInput.OnEnter = func () on this => { this.Start() }
+            this.Summary = new UI.Label("")
+            this.Summary.Dock = UI.Dock.Top
+            this.Summary.Margin = new UI.Thickness(8, 2, 8, 2)
+            this.Summary.Foreground = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            page.Add(this.Summary)
+            this.View = new FindView()
+            this.View.Search = this.Search
+            this.View.OnActivate = func () on this => { this.OpenChosen() }
+            page.Add(this.View)
+            any scope = s.Get("spark", "find.scope", 3)
+            if (scope is of int && scope!int >= 0 && scope!int <= 3) { this.Scope = trust scope }
+            this.Tools = this.MakeTools()
+            this.Tools.Find("find.case").IsChecked = s.Get("spark", "find.matchCase", false) == true
+            this.Tools.Find("find.word").IsChecked = s.Get("spark", "find.wholeWord", false) == true
+            this.Tools.Find("find.regex").IsChecked = s.Get("spark", "find.regex", false) == true
+            this.Sync()
+        }
+
+        // A line of the form: its label on the left, the field filling the rest.
+        UI.TextBox Field(UI.DockPanel page, string label, string hint) {
+            var line = new UI.DockPanel(0, 0, -1, 28)
+            line.Dock = UI.Dock.Top
+            line.Margin = new UI.Thickness(4, 2, 4, 0)
+            var l = new UI.Label(FindWindow.T(label))
+            l.Width = 80
+            l.Dock = UI.Dock.Left
+            l.VerticalAlign = UI.VAlign.Center
+            l.Margin = new UI.Thickness(4, 0, 4, 0)
+            line.Add(l)
+            var box = new UI.TextBox("", 0, 0, -1, 26)
+            box.Hint = FindWindow.T(hint)
+            line.Add(box)
+            page.Add(line)
+            return box
+        }
+
+        public static List<string> ScopeNames() {
+            var out = new List<string>()
+            foreach (k in ["document", "open", "project", "solution", "folder"]) { out.Add(FindWindow.T("find.scope." + k)) }
+            return out
+        }
+
+        Spark.Toolbar MakeTools() {
+            var bar = new Spark.Toolbar()
+            var c = bar.AddCommand("find.case", FindWindow.T("find.case"), "", FindWindow.T("find.case.tip"), func () on this => { this.OptionChanged() })
+            c.Checkable = true
+            c.ShowText = true
+            var wd = bar.AddCommand("find.word", FindWindow.T("find.word"), "", FindWindow.T("find.word.tip"), func () on this => { this.OptionChanged() })
+            wd.Checkable = true
+            wd.ShowText = true
+            var rx = bar.AddCommand("find.regex", FindWindow.T("find.regex"), "", FindWindow.T("find.regex.tip"), func () on this => { this.OptionChanged() })
+            rx.Checkable = true
+            rx.ShowText = true
+            bar.AddSeparator()
+            bar.AddSelector("find.scope", FindWindow.T("find.scope.tip"), FindWindow.ScopeNames(), this.Scope, func (int i) on this => { this.ScopeChosen(i) })
+            bar.AddSeparator()
+            var go = bar.AddCommand("find.start", FindWindow.T("find.start"), "Find", FindWindow.T("find.start.tip"), func () on this => { this.Start() })
+            go.ShowText = true
+            bar.AddCommand("find.stop", FindWindow.T("find.stop"), "Stop", FindWindow.T("find.stop"), func () on this => { this.Stop() })
+            var rep = bar.AddCommand("find.replaceAll", FindWindow.T("find.replaceAll"), "Replace", FindWindow.T("find.replaceAll.tip"), func () on this => { this.ReplaceAll() })
+            rep.ShowText = true
+            bar.AddCommand("find.clear", FindWindow.T("find.clear"), "Delete", FindWindow.T("find.clear"), func () on this => { this.Clear() })
+            return bar
+        }
+
+        public bool MatchCase { get { return this.Tools.Find("find.case").IsChecked } }
+        public bool WholeWord { get { return this.Tools.Find("find.word").IsChecked } }
+        public bool UseRegex { get { return this.Tools.Find("find.regex").IsChecked } }
+
+        // An option was toggled: it is kept; a search that ran is done again with it.
+        undefined OptionChanged() {
+            var s = this.bench.Settings
+            s.Set("spark", "find.matchCase", this.MatchCase)
+            s.Set("spark", "find.wholeWord", this.WholeWord)
+            s.Set("spark", "find.regex", this.UseRegex)
+            this.Tools.Changed()
+            if (this.searched) { this.Start() }
+        }
+
+        // Sets an option (the tests, a caller).
+        public undefined SetOption(string id, bool value) {
+            this.Tools.Find(id).IsChecked = value
+            this.OptionChanged()
+        }
+
+        undefined ScopeChosen(defined int i) { this.SetScope(i) }
+
+        // The scope: a folder (4) is asked for (the tests answer with Workbench.Answer) - without one the scope stays.
+        public undefined SetScope(defined int i) {
+            if (i == 4) {
+                string folder = this.bench.Answer is of string ? this.bench.Answer : Dialogs.FolderBrowserDialog.Show(FindWindow.T("find.scope.folderTitle"), this.Folder)
+                if (folder == undefined || folder == "") {
+                    this.Sync()
+                    return
+                }
+                this.Folder = folder
+            }
+            this.Scope = i
+            if (i <= 3) { this.bench.Settings.Set("spark", "find.scope", i) }
+            this.Sync()
+        }
+
+        // The strip and the line of the result as the state is.
+        undefined Sync() {
+            var sel = this.Tools.Find("find.scope")
+            sel.Selected = this.Scope
+            if (this.Scope == 4 && this.Folder != "") { sel.Choices[4] = I18n.Format("spark", "find.scope.folderNamed", "folder", IO.Path.GetFileName(this.Folder)) }
+            this.Tools.Find("find.stop").Enabled = this.Search.IsRunning
+            this.Tools.Find("find.replaceAll").Enabled = !this.Search.IsRunning && this.Search.Hits.Count > 0
+            this.Tools.Find("find.clear").Enabled = this.Search.Hits.Count > 0
+            this.Tools.Changed()
+        }
+
+        // ---- showing it ----
+
+        // Edit > Find in Files: the panel in front, the text of `text` (the selection or the word at the caret of the active editor) in the field, the field focused.
+        public undefined Show(string text) {
+            if (text != undefined && text != "" && text.IndexOf("\n") < 0) { this.Input.Text = text }
+            this.bench.ShowFindPanel()
+            var root = this.Input.Host
+            if (root != undefined) {
+                root.SetFocus(this.Input)
+                this.Input.SelectAll()
+            }
+        }
+
+        // ---- the search ----
+
+        // What the scope searches: the folders to walk and the files as they are; "" fine, else why there is nothing to search.
+        public string Targets(List<string> folders, List<string> files) {
+            var b = this.bench
+            if (this.Scope == 0) {
+                if (b.Active == undefined || b.Active.Doc.Path == "") { return FindWindow.T("find.noDocument") }
+                files.Add(b.Active.Doc.Path)
+                return ""
+            }
+            if (this.Scope == 1) {
+                foreach (d in b.Open) { if (d.Doc.Path != "") { files.Add(d.Doc.Path) } }
+                if (files.Count == 0) { return FindWindow.T("find.noDocument") }
+                return ""
+            }
+            if (this.Scope == 4) {
+                if (this.Folder == "" || !IO.Directory.Exists(this.Folder)) { return FindWindow.T("find.noFolder") }
+                folders.Add(this.Folder)
+                return ""
+            }
+            var plan = b.Explorer.IsOpen ? b.Explorer.Plan : undefined
+            if (this.Scope == 2) {
+                Spark.Services.PlanProject p = undefined
+                if (plan != undefined && b.Active != undefined && b.Active.Doc.Path != "") { p = b.Explorer.Menu.ProjectHolding(b.Active.Doc.Path) }
+                if (p == undefined && plan != undefined) { p = b.Explorer.CommandProject() }
+                if (p != undefined) {
+                    folders.Add(p.Directory)
+                    return ""
+                }
+            } else if (plan != undefined) {
+                // the folder of the solution, and the folders of the projects that are not below it
+                var top = plan.SolutionPath != undefined && plan.SolutionPath != "" ? IO.Path.GetDirectoryName(IO.Path.GetFullPath(plan.SolutionPath)) : ""
+                if (top == "" && b.Explorer.Workspace != undefined) { top = IO.Directory.Exists(b.Explorer.Workspace) ? b.Explorer.Workspace : IO.Path.GetDirectoryName(b.Explorer.Workspace) }
+                if (top != "") { folders.Add(top) }
+                foreach (p in plan.Projects) {
+                    var dir = p.Directory
+                    if (top == "" || !Spark.Services.FileSearch.KeyOf(dir).StartsWith(Spark.Services.FileSearch.KeyOf(top) + "/")) { folders.Add(dir) }
+                }
+                if (folders.Count > 0) { return "" }
+            }
+            // no solution: the folder of the active document
+            if (b.Active != undefined && b.Active.Doc.Path != "") {
+                folders.Add(IO.Path.GetDirectoryName(b.Active.Doc.Path))
+                return ""
+            }
+            return FindWindow.T("find.noSolution")
+        }
+
+        // The folder the list shows the paths from.
+        string RootOf(List<string> folders, List<string> files) {
+            if (folders.Count == 1 && files.Count == 0) { return folders[0] }
+            if (folders.Count > 0) { return IO.Path.GetDirectoryName(folders[0]) }
+            return ""
+        }
+
+        // Starts the search with the fields and options as they are (a search that runs is cancelled).
+        public undefined Start() {
+            var text = this.Input.Text
+            this.searched = true
+            this.bench.Settings.Set("spark", "find.filter", this.FilterInput.Text)
+            var folders = new List<string>()
+            var files = new List<string>()
+            var why = text == "" ? FindWindow.T("find.empty") : this.Targets(folders, files)
+            if (why != "") {
+                this.Search.Cancel()
+                this.Clear()
+                this.searched = true
+                this.Summary.Text = why
+                return
+            }
+            // the open documents are searched as their editors have them
+            var texts = new Dictionary<string, string>()
+            foreach (d in this.bench.Open) {
+                if (d.Doc.Path == "") { continue }
+                var code = this.bench.Renamer.CodeOf(d.Doc.Path)
+                if (code != undefined) { texts[d.Doc.Path] = code.Text }
+            }
+            this.View.Reset()
+            this.View.Root = this.RootOf(folders, files)
+            this.shownHits = 0
+            var problem = this.Search.Start(text, this.MatchCase, this.WholeWord, this.UseRegex, this.FilterInput.Text, folders, files, texts)
+            if (problem != "") {
+                this.Summary.Text = I18n.Format("spark", "find.invalid", "reason", problem)
+                this.Sync()
+                return
+            }
+            this.Summary.Text = FindWindow.T("find.searching")
+            this.Sync()
+        }
+
+        public undefined Stop() {
+            this.Search.Cancel()
+            this.Refresh()
+        }
+
+        public undefined Clear() {
+            if (this.Search.IsRunning) { this.Search.Cancel() }
+            this.Search.Hits.Clear()
+            this.View.Reset()
+            this.shownHits = 0
+            this.searched = false
+            this.Summary.Text = ""
+            this.Sync()
+        }
+
+        // One cycle: a part of the search, the new hits into the list, the line of the result.
+        public undefined Poll() {
+            if (this.Search.IsRunning) {
+                try { this.Search.Pump() } catch (Exception e) {
+                    this.Search.Cancel()
+                    this.Summary.Text = e.Message
+                }
+            }
+            var preview = this.ReplaceInput != undefined && this.ReplaceInput.Text != "" ? this.ReplaceInput.Text : undefined
+            if (preview != this.previewed) {
+                this.previewed = preview
+                this.View.Preview = preview
+                this.View.Invalidate()
+            }
+            if (this.Search.Version == this.shownVersion) { return }
+            this.Refresh()
+        }
+
+        // The new hits into the list and the line of the result.
+        undefined Refresh() {
+            this.shownVersion = this.Search.Version
+            if (this.Search.Hits.Count < this.shownHits) {
+                this.View.Reset()
+                this.shownHits = 0
+            }
+            if (this.Search.Hits.Count > this.shownHits) {
+                this.View.Append(this.shownHits)
+                this.shownHits = this.Search.Hits.Count
+            }
+            this.View.Invalidate()
+            var s = this.Search
+            var args = new Dictionary<string, any>()
+            args["matches"] = s.Hits.Count
+            args["files"] = s.FilesMatched
+            args["searched"] = s.FilesSearched
+            if (s.IsRunning) { this.Summary.Text = I18n.Format("spark", "find.progress", args) }
+            else if (s.Cancelled) { this.Summary.Text = I18n.Format("spark", "find.stopped", args) }
+            else if (s.Truncated) { this.Summary.Text = I18n.Format("spark", "find.truncated", args) }
+            else if (s.Hits.Count > 0 || s.FilesSearched > 0) { this.Summary.Text = I18n.Format("spark", "find.done", args) }
+            this.Sync()
+        }
+
+        // ---- going to a match ----
+
+        // Opens the place of the chosen row (a file row: its first match), the match selected.
+        public undefined OpenChosen() { this.OpenRow(this.View.SelectedIndex) }
+
+        public undefined OpenRow(defined int index) {
+            if (index < 0 || index >= this.View.Entries.Count) { return }
+            var row = this.View.Entries[index]
+            if (row.Hit < 0 || row.Hit >= this.Search.Hits.Count) { return }
+            var hit = this.Search.Hits[row.Hit]
+            if (!this.bench.OpenPath(hit.Path, hit.Line, hit.Column)) { return }
+            var code = this.bench.Renamer.CodeOf(hit.Path)
+            if (code != undefined && hit.Line - 1 < code.LineCount) {
+                code.Select(code.OffsetOf(hit.Line - 1, hit.Column - 1), hit.Length)
+                var root = code.Host
+                if (root != undefined) { root.SetFocus(code) }
+            }
+        }
+
+        // ---- Replace in Files ----
+
+        // Replaces every match of the list with the text of the replacement field, after a question (the tests answer with Workbench.Answer: a
+        // Dialogs.DialogResult). The files must still have the matches the search found (else: search again); the files on the disk are written all or
+        // none, the open documents change in their editors. "" done (or nothing to do), else why not - also in the line of the result.
+        public string ReplaceAll() {
+            var s = this.Search
+            if (s.IsRunning) { return this.Refuse(FindWindow.T("find.replaceBusy")) }
+            if (s.Hits.Count == 0) { return this.Refuse(FindWindow.T("find.replaceNothing")) }
+            var replacement = this.ReplaceInput.Text
+            var q = s.Query
+            // the files with their matches (in the order of the list)
+            var paths = new List<string>()
+            var counts = new List<int>()
+            foreach (h in s.Hits) {
+                if (paths.Count == 0 || paths[paths.Count - 1] != h.Path) {
+                    paths.Add(h.Path)
+                    counts.Add(0)
+                }
+                counts[counts.Count - 1] = counts[counts.Count - 1] + 1
+            }
+            // every file: its text now must have the matches it had
+            var diskPaths = new List<string>()
+            var diskBefore = new List<string>()
+            var diskAfter = new List<string>()
+            var stale = new List<string>()
+            var total = 0
+            for (var i = 0; i < paths.Count; i = i + 1) {
+                var path = paths[i]
+                var code = this.bench.Renamer.CodeOf(path)
+                var d = this.bench.OpenOfPath(path)
+                if (code == undefined && d != undefined && d.Doc.IsDirty) {
+                    stale.Add(IO.Path.GetFileName(path))
+                    continue
+                }
+                var text = code != undefined ? code.Text : this.bench.Renamer.TextOf(path)
+                if (text == undefined || q.Count(text) != counts[i]) {
+                    stale.Add(IO.Path.GetFileName(path))
+                    continue
+                }
+                total = total + counts[i]
+                if (code == undefined) {
+                    diskPaths.Add(path)
+                    diskBefore.Add(text)
+                    diskAfter.Add(q.ReplaceIn(text, replacement))
+                }
+            }
+            if (stale.Count > 0) { return this.Refuse(I18n.Format("spark", "find.replaceStale", "files", ", ".Join(stale))) }
+            var args = new Dictionary<string, any>()
+            args["matches"] = total
+            args["files"] = paths.Count
+            args["text"] = replacement
+            if (!this.Confirm(I18n.Format("spark", "find.replaceAsk", args))) { return "" }
+            var why = Spark.Services.Refactor.WriteAll(diskPaths, diskAfter)
+            if (why != "") { return this.Refuse(I18n.Format("spark", "find.replaceFailed", "reason", why)) }
+            // (the record of Undo Refactoring: the files on the disk as they were, the open documents by one step of their undo)
+            var rec = new RefactorUndo()
+            rec.Label = FindWindow.T("find.replaceLabel")
+            for (var i = 0; i < diskPaths.Count; i = i + 1) {
+                rec.Paths.Add(diskPaths[i])
+                rec.Before.Add(diskBefore[i])
+                rec.After.Add(diskAfter[i])
+                if (this.bench.OpenOfPath(diskPaths[i]) != undefined) { this.bench.ReloadOpen(diskPaths[i]) }
+            }
+            foreach (path in paths) {
+                var code = this.bench.Renamer.CodeOf(path)
+                if (code == undefined) { continue }
+                FindWindow.ReplaceInEditor(code, q, replacement)
+                rec.Open.Add(path)
+                rec.OpenAfter.Add(code.Text)
+            }
+            this.bench.Renamer.Undo = take rec
+            this.Replacements = this.Replacements + total
+            this.bench.Status(I18n.Format("spark", "find.replaced", args))
+            if (diskPaths.Count > 0 && this.bench.Explorer.IsOpen) { this.bench.Services.Plans.Refresh() }
+            // (the list was the places of before: the search runs again)
+            this.Start()
+            return ""
+        }
+
+        // The matches of the query in a code editor are replaced line by line from the end (the offsets before stay right) - one step of undo.
+        public static undefined ReplaceInEditor(UI.Code.CodeEditor code, Spark.Services.SearchQuery q, string replacement) {
+            var starts = new List<int>()
+            var lengths = new List<int>()
+            var news = new List<string>()
+            code.BeginGroup()
+            for (var line = code.LineCount - 1; line >= 0; line = line - 1) {
+                var body = code.GetLine(line)
+                if (body.EndsWith("\r")) { body = body.Substring(0, body.Length - 1) }
+                starts.Clear()
+                lengths.Clear()
+                news.Clear()
+                q.MatchLine(body, starts, lengths, replacement, news)
+                for (var k = starts.Count - 1; k >= 0; k = k - 1) { code.Replace(code.OffsetOf(line, starts[k]), lengths[k], news[k]) }
+            }
+            code.EndGroup()
+        }
+
+        bool Confirm(string text) {
+            any r = this.bench.Answer
+            if (r == undefined || r is of string) {
+                var shown = this.bench.UIRoot.ShowMessage(text, FindWindow.T("find.replaceTitle"), UI.MessageButtons.YesNo, UI.MessageIcon.Question)
+                r = shown == UI.MessageResult.Yes ? Dialogs.DialogResult.Yes : Dialogs.DialogResult.No
+            }
+            return r == Dialogs.DialogResult.Yes
+        }
+
+        string Refuse(string why) {
+            this.Summary.Text = why
+            this.bench.Status(why)
+            return why
+        }
+    }
+}
