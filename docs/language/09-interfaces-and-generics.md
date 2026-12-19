@@ -213,7 +213,8 @@ print(s.Get())
 - Several parameters: `class Pair<K, V>`. Type arguments can be nested: `new Box<List<int>>(...)`.
 - A type with arguments can be used everywhere a type stands: `Box<int> b`, `List<List<string>> rows`, `IEnumerable<float> Values()`.
 - The type checker replaces `T` by the argument: `new Box<int>(5).Get()` is an `int`, and `b.item = "x"` is reported.
-- Without arguments a generic class is its **raw form**: `new List()` takes values of every type.
+- Without arguments a generic class is its **raw form**: `new List()` is a `List<any>` - it takes values of every type, and it is no `List<int>`
+  (see "The raw form is `List<any>`" below).
 - A generic class can have the same name as a non-generic one (`Box` and `Box<T>`); the number of type arguments at `new` selects the class.
 
 ### Declarations with type arguments are checked
@@ -227,8 +228,36 @@ any floats = new List<float>()
 U.Count(floats)         // ArgumentException: Parameter 'l' is of type List<int>, not List<float>.
 ```
 
-An object whose type arguments are not known (`new Bag()`) passes, and so does an object of a class derived from the generic one with these type
-arguments (`class IntBag : Bag<int>`).
+An object of a class derived from the generic one with these type arguments (`class IntBag : Bag<int>`) passes. A declaration `Bag` or `Bag<any>` takes
+every `Bag`.
+
+### The raw form is `List<any>`
+
+`new List()` - a generic class without type arguments - is the class with every type argument `any`: a `List<any>`. It does not go where a type argument
+is fixed, just as a `List<string>` does not go where a `List<int>` is declared:
+
+```fire
+class U { public static int Count(List<int> l) { return l.Count } }
+List<int> a = new List()          // error TC001: 'new List()' makes the raw form, a List<any>, ... - write 'new List<int>()'
+List<int> b = new List<int>()     // fine
+List raw = new List()
+any x = raw
+U.Count(x)                        // ArgumentException: Parameter 'l' is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<int>()').
+List anything = b                 // fine: a List<int> goes where List or List<any> is declared - and still takes only ints
+```
+
+The type checker reports it where it knows it (a `new`, a class that gives its base no type arguments: `class Bag : List`); where the value is only known
+as `List`, `List<any>` or `any` the check at run time says so, in the VM and natively alike. It holds for every generic class and interface (`Dictionary`,
+`HashSet`, `IEnumerable`, classes of the program) and for each type argument: a `new Dictionary<string, any>()` is no `Dictionary<string, int>`. A generic
+method takes the raw form for a `List<T>` parameter (`T` is `any` there). So the elements of a `List<int>` are ints - `l[i]` and `foreach` give nothing else.
+Two limits at run time: an object carries no type arguments for the interfaces it implements (an `IEnumerable<int>` declaration checks only that the
+object is one - the type checker still refuses a `new List()` there), and the type argument of a type argument is not checked (a `List<List<int>>`
+checks that its elements are lists).
+
+**Migrating** code written before 19 December 2026: where a list made without type arguments goes into a typed declaration, give it the type
+arguments of that declaration - `new List()` becomes `new List<int>()` (`new Dictionary<string, int>()`, `new HashSet<string>()`, `new Box<Dog>()`);
+`class Bag : List` that is used as a `List<int>` becomes `class Bag : List<int>`. A method that returns a raw `List` to callers that declare a
+`List<string>` returns a `List<string>`. A list that really holds values of every type stays `List` (or `List<any>`) everywhere it goes.
 
 A type argument may be a derived class: a `List<Dog>` goes where a `List<Animal>` (or a `List<INamed>`) is declared, like a Dog array goes where
 `Animal a[]` is. The list stays a `List<Dog>` - it still checks what is put in:

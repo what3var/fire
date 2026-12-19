@@ -40,7 +40,7 @@ lambdas (parameter and result types from the target or from the lambda's own dec
 variables), `class extends`, interface signatures (`TC004`/`TC005`) and calls of lambdas in fields and variables are checked.
 
 Step 3b: generics - type arguments in declarations (`List<int>`, nested, on base classes and interfaces), substitution of the type parameters in fields, properties,
-methods, constructors and indexers, `foreach` over an `IEnumerable<T>` (or via `GetEnumerator()`/`GetCurrent()`), the raw form (`new List()`: every type argument `any`);
+methods, constructors and indexers, `foreach` over an `IEnumerable<T>` (or via `GetEnumerator()`/`GetCurrent()`), the raw form (`new List()`: every type argument `any` - a `List<any>`, which does not go where a type argument is fixed);
 interfaces are types; `List<T>`, `IEnumerable<T>`, `IEnumerator<T>` in the prelude (at runtime nothing changes: no specialisation - except the loop variable of
 `foreach`, checked like a local `T v = element`, see "Local variables" below).
 
@@ -150,6 +150,17 @@ object head to an interned list of `TArg`s; `new Box<int>()` costs one pointer, 
 type checker found (`SetTypeArgs` before the call, `TakeCallTypeArgs` in the method: `Scope.TypeArgs`, natively `ctargs`). A `T` whose type argument
 is known is checked exactly (`Box<int>`: only an int - a whole number for a `float` is converted; `Cage<Dog>` with `where T is of Animal`: only a
 `Dog`); without one (`new Box()`, the raw form) by its `where` alone, and `T` without `where` not at all. `any` and `class` stay unchecked.
+**A declaration with type arguments (D10) takes only an object with them - and the raw form is `any` for each** (since 19 December 2026, DECISIONS "the raw
+form is `List<any>`", option 1): a `new List()` (no type arguments: `targs` is null) or a `new List<any>()` is no `List<int>`, for every generic class (`Dictionary`,
+`HashSet`, a class of the program; a class derived from the raw form, `class Bag : List`, too). The check of the type arguments treats "none" and `any` against a fixed
+argument as a conflict (VM `vmTypeArgsFit`: `vmTypeArgOfAt` tells "no type argument" from "not reached" - an interface is not followed at run time, so its type
+arguments are not known and pass, as before; native `ClassGuard`: a null `th_` fails unless the declaration's own is `any`, `targIsAny`), with the message of the
+check and what to write instead (`guardTypeArgsFailed`, `vmTypeArgsFailed`: "... is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>:
+write 'new List<int>()')."). A declaration `List`/`List<any>` takes every list. The type checker reports what it knows - a `new` or a class that fixes its base's
+type arguments (`CheckRawFormAssignable`, an error in both modes, the code of the place: TC001/TC002/TC003) - and puts a guard on a local or a return value
+whose static type leaves a fixed type argument open (`fcTypeArgsUnproven`: a `List` or `List<any>` into a `List<int>`), which it did not before: a static
+`List` counted as proven. A type argument that is itself generic keeps only its class at run time (`new List<List<int>>()` has the type argument `List`, so does
+`Json.Deserialize<List<int>>`), so the elements of such a list are checked by their class alone.
 **Hybrid generics (native):** a call of a generic method whose type arguments are constant and include `int`, `float` or `bool` (`Max(i % 7, 3)`)
 calls a copy of the method made for them, in which those parameters are numbers of that kind without a unit - typed operations instead of generic
 ones; the call site tests the arguments when their types do not already say so and calls the generic method otherwise (`5cm` through `any`). One
