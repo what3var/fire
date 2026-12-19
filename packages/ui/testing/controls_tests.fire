@@ -236,6 +236,35 @@ class TabTests {
     }
 
     [Test]
+    undefined PinnedPagesComeFirst() {
+        var root = Shots.Root(300, 140)
+        var tabs = TabTests.Make(root, 300)
+        var seen = new List()
+        tabs.OnPin = func (UI.TabItem t) on seen => { this.Add(t.Header) }
+        // without AllowPin nothing is pinned (no room, no button)
+        Testing.Assert.AreEqual(0, tabs.PinnedCount())
+        tabs.AllowPin = true
+        tabs.SetPinned(tabs.TabAt(2), true)
+        Testing.Assert.AreEqual("Three", tabs.TabAt(0).Header)
+        Testing.Assert.AreEqual(1, tabs.PinnedCount())
+        Testing.Assert.AreEqual(16, tabs.MarkWidth(tabs.TabAt(0)))
+        Testing.Assert.AreEqual(32, tabs.MarkWidth(tabs.TabAt(1)) + 16)
+        Testing.Assert.AreEqual("Three", seen[0])
+        // a page added at the front goes after the pinned one; a pinned one added at the end goes before the others
+        var front = new UI.TabItem("Front", new UI.Label("f"))
+        tabs.Add(front, 0)
+        Testing.Assert.AreEqual(1, tabs.IndexOf(front))
+        var pinned = new UI.TabItem("Pinned", new UI.Label("p"))
+        pinned.IsPinned = true
+        tabs.Add(pinned)
+        Testing.Assert.AreEqual(1, tabs.IndexOf(pinned))
+        // unpinned: right after the pinned ones
+        tabs.SetPinned(tabs.TabAt(0), false)
+        Testing.Assert.AreEqual("Pinned", tabs.TabAt(0).Header)
+        Testing.Assert.AreEqual("Three", tabs.TabAt(1).Header)
+    }
+
+    [Test]
     undefined Reorder() {
         var root = Shots.Root(300, 140)
         var tabs = TabTests.Make(root, 300)

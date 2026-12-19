@@ -5,5 +5,13 @@
   "pane.float": "Détacher",
   "pane.dock": "Ancrer",
   "pane.close": "Fermer",
-  "window.tool": "Outil"
+  "window.tool": "Outil",
+  "tabs.pin": "Épingler l'onglet",
+  "tabs.unpin": "Détacher l'onglet",
+  "tabs.closeOthers": "Fermer les autres",
+  "tabs.closeAllButPinned": "Tout fermer sauf les épinglés",
+  "pane.autoHide": "Masquer automatiquement",
+  "pane.pin": "Épingler (ancrer)",
+  "pane.autoHideTip": "Masquer automatiquement : le panneau va dans une barre sur son bord",
+  "pane.pinTip": "Ancrer de nouveau le panneau"
 }

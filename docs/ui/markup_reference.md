@@ -18,10 +18,10 @@ Every element and attribute the markup knows, read from the classes of the packa
 | `ContextMenu` | `UI.MenuItem` | ui | parts |  |  |
 | `DataGrid` | `UI.DataGrid` | ui | parts | `CurrentColumn`, `ItemsSource`, `RowHeight`, `SelectedIndex`, `SortDescending` | `OnCellEdited`, `OnCommit`, `OnSelect`, `OnSort` |
 | `DataGridColumn` | `UI.DataGridColumn` | ui | none | `Format`, `Header`, `Member`, `ReadOnly`, `Sortable`, `Type (Auto/Text/Number/Integer/Bool)` |  |
-| `DockManager` | `UI.Docking.DockManager` | ui.docking | parts | `BottomSize`, `LeftSize`, `RightSize`, `SeparateWindows`, `TopSize` |  |
+| `DockManager` | `UI.Docking.DockManager` | ui.docking | parts | `BottomSize`, `HoverCycles`, `LeaveCycles`, `LeftSize`, `RightSize`, `SeparateWindows`, `SlideSteps`, `TopSize` |  |
 | `DockPanel` | `UI.DockPanel` | ui | elements | `Filled`, `LastChildFill`, `ShowBorder` |  |
-| `Document` | `UI.Docking.Document` | ui.docking | single | `CanClose`, `Group`, `Header`, `IsDirty`, `Path`, `Title` |  |
-| `Documents` | `UI.Docking.DocumentArea` | ui.docking | parts | `EmptyText`, `Horizontal`, `Shortcuts` | `OnClosed`, `OnClosing`, `OnSelect` |
+| `Document` | `UI.Docking.Document` | ui.docking | single | `CanClose`, `Group`, `Header`, `IsDirty`, `IsPinned`, `Path`, `Title` |  |
+| `Documents` | `UI.Docking.DocumentArea` | ui.docking | parts | `AllowPin`, `EmptyText`, `Horizontal`, `Shortcuts` | `OnClosed`, `OnClosing`, `OnPin`, `OnSelect` |
 | `DrawingCanvas` | `UI.DrawingCanvas` | ui | none | `Continuous` | `OnMouseDown`, `OnMouseMove`, `OnMouseUp`, `OnPaint` |
 | `Ellipse` | `UI.Ellipse` | ui | none | `Fill`, `Stroke` |  |
 | `FindBar` | `UI.Code.FindBar` | ui.code | elements | `Filled`, `Horizontal`, `MatchCase`, `Padding`, `ShowBorder`, `Spacing`, `Target`, `UseRegex`, `WholeWord` | `OnClose` |
@@ -56,8 +56,8 @@ Every element and attribute the markup knows, read from the classes of the packa
 | `StatusBar` | `UI.Docking.StatusBar` | ui.docking | elements | `CanOverflow`, `Filled`, `Horizontal`, `Row`, `ShowBorder`, `ShowGrip`, `Side (Left/Top/Right/Bottom)`, `StretchItems`, `Text` |  |
 | `Stepper` | `UI.Stepper` | ui | parts | `DisplayMember`, `ItemsSource`, `SelectedIndex`, `Wrap` | `OnChange` |
 | `Suggestion` | `-` | ui | none | `Text` |  |
-| `TabControl` | `UI.TabControl` | ui | parts | `AllowReorder`, `MaxTabWidth`, `MostRecentOrder`, `SelectedIndex`, `Shortcuts`, `ShowBorder` | `OnClosed`, `OnClosing`, `OnReorder`, `OnSelect` |
-| `TabItem` | `UI.TabItem` | ui | single | `CanClose`, `Header`, `IsDirty` |  |
+| `TabControl` | `UI.TabControl` | ui | parts | `AllowPin`, `AllowReorder`, `MaxTabWidth`, `MostRecentOrder`, `SelectedIndex`, `Shortcuts`, `ShowBorder` | `OnClosed`, `OnClosing`, `OnPin`, `OnReorder`, `OnSelect` |
+| `TabItem` | `UI.TabItem` | ui | single | `CanClose`, `Header`, `IsDirty`, `IsPinned` |  |
 | `TextArea` | `UI.TextArea` | ui | none | `AcceptsReturn`, `AcceptsTab`, `FadeBottom`, `MaxLength`, `ReadOnly`, `TabSize`, `Text`, `UndoLimit`, `WordWrap` | `OnChange`, `OnKey` |
 | `TextBox` | `UI.TextBox` | ui | none | `FocusPen`, `Hint`, `MaxLength`, `PasswordChar`, `ReadOnly`, `Text`, `UndoLimit` | `OnChange`, `OnEnter` |
 | `TitleBar` | `UI.TitleBar` | ui | elements | `BarHeight`, `ButtonRule`, `ButtonWidth`, `CanClose`, `CanMaximize`, `CanMinimize`, `Filled`, `KeepDesktopFrame`, `LastChildFill`, `MakeFrameless`, `ResizeBorder`, `ShowBorder`, `ShowButtons`, `ShowMaximize`, `ShowMinimize` | `OnClose` |
@@ -67,7 +67,7 @@ Every element and attribute the markup knows, read from the classes of the packa
 | `ToolStripLabel` | `UI.Docking.ToolStripLabel` | ui.docking | none | `Color`, `Overflow (AsNeeded/Never/Always)`, `Spring`, `Text`, `WordWrap` |  |
 | `ToolStripProgressBar` | `UI.Docking.ToolStripProgressBar` | ui.docking | none | `Maximum`, `Overflow (AsNeeded/Never/Always)`, `Spring`, `Value` |  |
 | `ToolStripSeparator` | `UI.Docking.ToolStripSeparator` | ui.docking | none | `Overflow (AsNeeded/Never/Always)`, `Spring` |  |
-| `ToolWindow` | `UI.Docking.ToolWindow` | ui.docking | single | `CanClose`, `CanFloat`, `FloatHeight`, `FloatWidth`, `FloatX`, `FloatY`, `Floating`, `Group`, `Hidden`, `Icon`, `Side (Left/Top/Right/Bottom)`, `Title` | `OnClose` |
+| `ToolWindow` | `UI.Docking.ToolWindow` | ui.docking | single | `AutoHide`, `CanClose`, `CanFloat`, `FloatHeight`, `FloatWidth`, `FloatX`, `FloatY`, `Floating`, `Group`, `Hidden`, `Icon`, `Side (Left/Top/Right/Bottom)`, `Title` | `OnClose` |
 | `TreeNode` | `UI.TreeNode` | ui | parts | `Bold`, `Color`, `Expanded`, `Faded`, `Icon`, `IconOpen`, `Text` |  |
 | `TreeView` | `UI.TreeView` | ui | parts | `DragAutoScroll`, `DragExpandDelay`, `Indent`, `SelectionMode (Single/Multiple)` | `OnActivate`, `OnContextMenu`, `OnNodeDragOver`, `OnNodeDragStart`, `OnNodeDrop`, `OnSelect`, `OnSelectionChanged` |
 | `WrapPanel` | `UI.WrapPanel` | ui | elements | `Filled`, `ItemHeight`, `ItemWidth`, `ShowBorder`, `Vertical` |  |

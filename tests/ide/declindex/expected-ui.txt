@@ -1927,6 +1927,7 @@ class UI.TabItem  [63_tabs.fire]
   field public Content : UI.Element
   field public CanClose : bool
   field public IsDirty : bool
+  field public IsPinned : bool
   field public ToolTip : string
   field private Tag : any
   ctor public TabItem(string header = "", UI.Element content = undefined)
@@ -1949,16 +1950,21 @@ class UI.TabControl : UI.Element  [63_tabs.fire]
   lambda public OnClosed(UI.TabItem)
   @Names "from", "to"
   lambda public OnReorder(int, int)
+  field public AllowPin : bool
+  @Names "tab"
+  lambda public OnPin(UI.TabItem)
   @NoMarkup
   field public FirstTab : defined int
   @NoMarkup
   field public Overflow : bool
   field private hotTab : defined int
   field private hotClose : bool
+  field private hotPin : bool
   field private hotOverflow : bool
   field private pressTab : defined int
   field private pressX : defined int
   field private pressClose : defined int
+  field private pressPin : defined int
   field private reordering : bool
   @NoMarkup
   field public SeenSelected : defined int
@@ -1990,6 +1996,9 @@ class UI.TabControl : UI.Element  [63_tabs.fire]
   method public Reordered(defined int from, defined int to) : undefined
   method public Closing(UI.TabItem tab) : bool
   method public Closed(UI.TabItem tab) : undefined
+  method public Pinned(UI.TabItem tab) : undefined
+  method public PinnedCount() : defined int
+  method public SetPinned(UI.TabItem tab, bool pinned) : undefined
   method public Used(UI.TabItem tab) : undefined
   method public RecentTabs() : List<UI.TabItem>
   method private SelectRecent(bool backwards = false) : undefined
@@ -2000,6 +2009,9 @@ class UI.TabControl : UI.Element  [63_tabs.fire]
   method public Remove(defined int index, bool destroy = true) : UI.TabItem
   method private HeaderHeight(UI.Root root) : defined int
   method public MarkWidth(UI.TabItem tab) : defined int
+  method private ShowsPin(defined int index) : bool
+  method private PinCenter(UI.Root root, defined int index, defined int left) : defined int
+  method private OverPin(UI.Root root, defined int index, defined int px, defined int py) : bool
   method public TabWidth(UI.Root root, defined int index) : defined int
   method private OverflowWidth() : defined int
   method private FitTabs(UI.Root root, defined int w) : undefined
@@ -2015,6 +2027,7 @@ class UI.TabControl : UI.Element  [63_tabs.fire]
   method private DrawCross(UI.Root root, defined int cx, defined int cy, Brush color) : undefined
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
   method private DrawTab(UI.Root root, defined int index, defined int x, defined int y, defined int w, defined int h) : undefined
+  method public static DrawPin(UI.Root root, defined int cx, defined int cy, Brush color, bool pinned) : undefined
   method private DrawOverflow(UI.Root root, defined int x, defined int y, defined int h) : undefined
   method public override HitTest(defined int px, defined int py) : UI.Element
   method public override Collect(List<UI.Element> list) : undefined

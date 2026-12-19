@@ -153,6 +153,19 @@ namespace SparkApp {
             if (tab != undefined) { docs.Close(tab) }
         }
 
+        // Close All But Pinned: every document that is not pinned closes (one with changes asks first, like Close Document).
+        public override undefined CloseAllDocuments(any sender) { this.dock.Documents().CloseAllButPinned() }
+
+        // Pin / Unpin Document: the active document's tab goes to the front of its group (or after the pinned ones); the workspace remembers it.
+        public override undefined PinDocument(any sender) {
+            var docs = this.dock.Documents()
+            var tab = docs.ActiveDocument
+            if (tab == undefined) { return }
+            var pinned = !tab.IsPinned
+            docs.Pin(tab, pinned)
+            this.Status(I18n.Format("spark", pinned ? "status.pinned" : "status.unpinned", "file", tab.Header))
+        }
+
         public override undefined Exit(any sender) { this.CloseRequested(sender) }
 
         // The window closes when every document with changes was saved or let go, and - when something the user started still runs (the program
@@ -165,6 +178,7 @@ namespace SparkApp {
             }
             if (!this.MayStopRunning()) { return }
             this.SaveLayoutIfChanged()
+            this.Workspaces.Save(false)
             this.Runner.Stop()
             // (the assistant hears that this spark goes; it ends when no other spark is open)
             this.Assistant.Stop()

@@ -302,7 +302,11 @@
     "git.marks": "File _States in the Explorer",
     "git.marks.tip": "Shows a coloured letter next to each file the working tree has changed (M changed, A added, D deleted, R renamed, ? new, ! conflict) and a * on the folders that hold such files. One git status serves all of them; off when the folder is no repository.",
     "tools.targets": "Install Additional _Targets...",
-    "tools.targets.tip": "Opens the page Additional targets of the Setup Wizard: old systems (DOS, Windows 3.1/9x, BIOS with Open Watcom), ESP32 and ESP8266 - downloaded and installed next to forge."
+    "tools.targets.tip": "Opens the page Additional targets of the Setup Wizard: old systems (DOS, Windows 3.1/9x, BIOS with Open Watcom), ESP32 and ESP8266 - downloaded and installed next to forge.",
+    "file.closeAll": "Close All But Pinned",
+    "file.closeAll.tip": "Closes every document that is not pinned (a document with changes asks first).",
+    "file.pin": "Pin / Unpin Document",
+    "file.pin.tip": "Pins the active document: its tab stays at the front, Close All But Pinned leaves it open, and it is pinned again when the workspace is opened."
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -457,7 +461,9 @@
     "progress.tip": "Progress",
     "git": "git: {branch}",
     "git.tip": "The branch you are on (git: branch), how many commits you have to push and pull, and how many files changed. A click opens the Repository view.",
-    "gitChanges": "{count} changed"
+    "gitChanges": "{count} changed",
+    "pinned": "{file} is pinned.",
+    "unpinned": "{file} is no longer pinned."
   },
   "documents": {
     "empty": "Open a file (Ctrl+O) or a project (Ctrl+Shift+O)",
@@ -1991,5 +1997,9 @@
     "blocked": "The window did not run for {seconds} s. What took long: {what}. {hint}",
     "blocked.how": "FIRE_SPARK_TRACE=1 (or the option --trace) writes a trace of where the time goes (docs/tools/spark.md, Trace).",
     "blocked.file": "The trace is in {file}."
+  },
+  "workspace": {
+    "missing": "spark: {file} of the last session of this workspace is gone - it was not opened.",
+    "failed": "spark: the documents of the workspace could not all be restored ({reason})."
   }
 }

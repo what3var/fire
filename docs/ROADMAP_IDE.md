@@ -2007,3 +2007,11 @@ Vom Benutzer bestätigte Punkte, die nach dem heutigen Stand von spark in fire f
 
 **Erledigt** (aus dieser Liste): Entwurfsvorschau - `Strg+Umschalt+V` (*Toggle Markdown / Design Preview*) im Markup-Editor blendet die Entwurfsansicht aus und wieder ein wie der Knopf *Design view* des C#-spark (Text und Entwurf bzw. Entwurf allein -> Text -> zurück in dieselbe Ansicht; 14.12.2026, Test `HelpMenuTests.ToggleDesign`); Assistent (14.12.2026, siehe *Stand F5: Assistent*); Geräte - der Dienst, das Fenster *Devices*, die Zeilen des Menüs, das Terminal, die Paketaufzeichnung, der Geräte-Host, die Treiber der installierten Pakete (*Reload Package Drivers*), das Standardgerät je Projekt (14.12.2026, siehe
 *Stand F5: Geräte*); MCP-Server (14.12.2026, siehe *Stand F5: MCP-Server*); Test Explorer - eine Zeile je Parametersatz, Text ungespeicherter Dokumente, Detailbereich, gleicher Klassenname in zwei Projekten (14.12.2026, siehe *Stand F5: Test Explorer, die offenen Punkte*).
+
+**Erledigt (19.12.2026): Dokumente anheften, Panels automatisch ausblenden, Arbeitsbereich wiederherstellen.** Angeheftete Dokumente (`UI.TabControl.AllowPin`,
+`TabItem.IsPinned`; Nadel auf dem Reiter, Kontextmenü des Reiters, *File > Pin / Unpin Document*) stehen vorn in ihrer Gruppe und bleiben bei *Close others* und
+*Close all but pinned* offen. Angedockte Panels lassen sich an ihren Rand ausblenden (`ToolWindow.AutoHide`, `DockManager.AutoHideTool`/`PinTool`; Nadel in der
+Titelleiste, Streifen am Rand, Ausfahren beim Zeigen oder Klicken, Einfahren beim Verlassen bzw. Fokuswechsel; Teil von `spark.layout`; *Reset Layout* dockt sie wieder an).
+Je Arbeitsbereich (Lösung oder Projekt) speichert spark offene Dokumente (Gruppen, Reihenfolge, sichtbares und aktives, angeheftet, Caret, erste Zeile), die Aufteilung der Gruppen
+und das Layout der Panels in den Einstellungen unter `spark.workspaces` (höchstens 20, wie `spark.debugState`) und stellt sie beim Öffnen wieder her; fehlende Dateien
+werden mit einer Zeile im Output-Panel übergangen (`tools/spark/app/Workspace.fire`, [spark.md](tools/spark.md#the-workspace-is-restored), [docking](ui/docking.md#auto-hide)).

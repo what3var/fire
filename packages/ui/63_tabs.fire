@@ -1,6 +1,7 @@
 namespace UI {
     // A page of a TabControl: the text on its tab (`Header`), the element it shows (`Content`, it belongs to the page), a close button (`CanClose`), the
-    // mark of unsaved changes (`IsDirty`: a dot on the tab), a tooltip of the tab and a value of the program (`Tag`).
+    // mark of unsaved changes (`IsDirty`: a dot on the tab), a tooltip of the tab and a value of the program (`Tag`). `IsPinned`: the page is pinned
+    // (TabControl.AllowPin - it stays before the pages that are not, with a pin on its tab; TabControl.SetPinned changes it).
     [Markup]
     class TabItem {
         public string Header = ""
@@ -8,6 +9,7 @@ namespace UI {
         public UI.Element Content
         public bool CanClose = false
         public bool IsDirty = false
+        public bool IsPinned = false
         public string ToolTip = ""
         any Tag
 
@@ -38,8 +40,10 @@ namespace UI {
     // the ones that do not fit go into the menu of the button at the right end (the selected tab is always visible). The keyboard: Left/Right/Home/End on
     // the focused tab row; Ctrl+Tab / Ctrl+Shift+Tab and Ctrl+PageDown/PageUp anywhere inside the control go to the next / previous page, Ctrl+W and Ctrl+F4
     // close the selected one if it can be closed (`Shortcuts`; HandleKey does the same for a program's own keys, e.g. from Root.onKeyPreview).
+    // `AllowPin`: pages can be pinned (TabItem.IsPinned, SetPinned) - a pinned tab shows a pin (a click on it unpins the page), the others show the pin
+    // button while the pointer is on them; the pinned pages stay before the others (also when they are dragged).
     // The hooks: OnSelect (the page changed), OnClosing (lambda<UI.TabItem> -> bool: false keeps the page), OnClosed (lambda<UI.TabItem>, before the page is
-    // destroyed), OnReorder (lambda<int, int>: from, to).
+    // destroyed), OnReorder (lambda<int, int>: from, to), OnPin (lambda<UI.TabItem>: the page was pinned or unpinned).
     [Markup]
     class TabControl : Element {
         [NoMarkup]
@@ -59,6 +63,9 @@ namespace UI {
         public lambda<UI.TabItem> OnClosed
         [Names "from", "to"]
         public lambda<int, int> OnReorder
+        public bool AllowPin = false
+        [Names "tab"]
+        public lambda<UI.TabItem> OnPin
         // the first tab shown (the ones before it are in the overflow menu) and whether the overflow button is there
         [NoMarkup]
         public defined int FirstTab = 0
@@ -67,10 +74,12 @@ namespace UI {
         // the mouse: the tab under the pointer, over its close button, pressed (and where), a close button pressed, a drag that reorders
         defined int hotTab = -1
         bool hotClose = false
+        bool hotPin = false
         bool hotOverflow = false
         defined int pressTab = -1
         defined int pressX = 0
         defined int pressClose = -1
+        defined int pressPin = -1
         bool reordering = false
         [NoMarkup]
         public defined int SeenSelected = -1
@@ -142,6 +151,9 @@ namespace UI {
                 tab.Content.ParentChanged()
             }
             if (at < 0 || at > this.Tabs.Count) { at = this.Tabs.Count }
+            // (the pinned pages come first: a pinned one goes at the latest after them, another one at the earliest)
+            var pinned = this.PinnedCount()
+            if (tab.IsPinned && this.AllowPin) { at = UI.M.Min(at, pinned) } else { at = UI.M.Max(at, pinned) }
             this.Tabs.Insert(at, tab)
             this.mru.Add(tab)
             if (this.SelectedIndex >= at && this.SelectedIndex >= 0) {
@@ -197,6 +209,35 @@ namespace UI {
         public undefined Closed(UI.TabItem tab) {
             var closed = Handler.Live(this.OnClosed)
             if (closed != undefined) { closed(tab) }
+        }
+        public undefined Pinned(UI.TabItem tab) {
+            var callback = Handler.Live(this.OnPin)
+            if (callback != undefined) { callback(tab) }
+        }
+
+        // How many pages are pinned (they are the first ones; none without AllowPin).
+        public defined int PinnedCount() {
+            if (!this.AllowPin) { return 0 }
+            var n = 0
+            for (var i = 0; i < this.Tabs.Count; i = i + 1) {
+                if (this.Tabs[i].IsPinned) { n = n + 1 }
+            }
+            return n
+        }
+
+        // Pins or unpins the page: a pinned one goes after the other pinned pages, an unpinned one before the pages that are not pinned; OnPin.
+        public undefined SetPinned(UI.TabItem tab, bool pinned) {
+            var index = this.Tabs.IndexOf(tab)
+            if (index < 0 || tab.IsPinned == pinned) { return }
+            tab.IsPinned = pinned
+            // (the pinned pages among the others: the place it goes to either way)
+            var others = 0
+            for (var i = 0; i < this.Tabs.Count; i = i + 1) {
+                if (i != index && this.Tabs[i].IsPinned) { others = others + 1 }
+            }
+            this.Move(index, others)
+            this.Invalidate()
+            this.Pinned(tab)
         }
 
         // The page was used: first in `mru`.
@@ -292,6 +333,7 @@ namespace UI {
             this.hotTab = -1
             this.pressTab = -1
             this.pressClose = -1
+            this.pressPin = -1
             if (index < this.SelectedIndex) {
                 this.SelectedIndex = this.SelectedIndex - 1
                 this.SeenSelected = this.SelectedIndex
@@ -314,10 +356,37 @@ namespace UI {
 
         defined int HeaderHeight(Root root) { return this.TextHeight(root) + 10 }
 
-        // The room of the close button (or the dot) on a tab.
+        // The room of the close button (or the dot) on a tab, and of the pin of a pinned one.
         public defined int MarkWidth(UI.TabItem tab) {
-            if (tab.CanClose || tab.IsDirty) { return 16 }
-            return 0
+            var w = 0
+            if (tab.CanClose || tab.IsDirty) { w = 16 }
+            if (this.AllowPin && tab.IsPinned) { w = w + 16 }
+            return w
+        }
+
+        // Is the pin button on the tab (a pinned one: always; another that can be closed: while the pointer is on it)?
+        bool ShowsPin(defined int index) {
+            var tab = this.TabAt(index)
+            if (tab == undefined || !this.AllowPin) { return false }
+            return tab.IsPinned || (tab.CanClose && index == this.hotTab)
+        }
+
+        // The centre of the pin button of a tab whose left edge is `left` (x).
+        defined int PinCenter(Root root, defined int index, defined int left) {
+            var tab = this.Tabs[index]
+            var right = left + this.TabWidth(root, index) - 11
+            if (tab.CanClose || tab.IsDirty) { right = right - 16 }
+            return right
+        }
+
+        // The pin button of the tab under the position?
+        bool OverPin(Root root, defined int index, defined int px, defined int py) {
+            if (!this.ShowsPin(index)) { return false }
+            var left = this.TabLeft(root, index)
+            if (left < 0) { return false }
+            var cx = this.PinCenter(root, index, left)
+            var h = this.HeaderHeight(root)
+            return px >= cx - 7 && px < cx + 7 && py >= this.Ay + (h - 14) / 2 && py < this.Ay + (h - 14) / 2 + 14
         }
 
         public defined int TabWidth(Root root, defined int index) {
@@ -504,13 +573,26 @@ namespace UI {
             if (!selected) { text = theme.TextDisabled }
             if (selected || index == this.hotTab) { text = theme.Text }
             var mark = this.MarkWidth(tab)
-            root.PushClip(x + 4, y, UI.M.Max(0, w - 8 - mark), h)
+            // (the pin button of a tab that is not pinned comes over the end of its text while the pointer is on it)
+            var pin = this.ShowsPin(index)
+            var clip = mark
+            if (pin && !tab.IsPinned) { clip = clip + 16 }
+            root.PushClip(x + 4, y, UI.M.Max(0, w - 8 - clip), h)
             this.DrawString(root, x + 10, y + (h - this.TextHeight(root)) / 2 + 1, tab.Header, text)
             root.PopClip()
-            if (mark == 0) { return }
-            var cx = x + w - 11
             var cy = y + h / 2 + 1
             var hot = index == this.hotTab
+            if (pin) {
+                var px = this.PinCenter(root, index, x)
+                if (hot && this.hotPin) {
+                    var pface = theme.FaceHover
+                    if (this.pressPin == index) { pface = theme.FacePressed }
+                    root.Box(px - 7, cy - 7, 14, 14, pface, undefined, UI.M.Min(theme.Radius, 3))
+                }
+                UI.TabControl.DrawPin(root, px, cy, text, tab.IsPinned)
+            }
+            if (mark == 0 || (!tab.CanClose && !tab.IsDirty)) { return }
+            var cx = x + w - 11
             // the dot of unsaved changes - the x instead while the pointer is on the tab (as in the editors)
             if (tab.CanClose && (hot || !tab.IsDirty)) {
                 if (hot && this.hotClose) {
@@ -522,6 +604,22 @@ namespace UI {
                 return
             }
             if (tab.IsDirty) { r.FillCircle(cx, cy, 3, text) }
+        }
+
+        // A pin centred at (cx, cy): upright (pinned) or lying (not pinned: a click pins it).
+        public static undefined DrawPin(Root root, defined int cx, defined int cy, Brush color, bool pinned) {
+            var r = root.Renderer
+            var pen = new Pen(UI.Theme.ColorOf(color, 0), 1)
+            if (pinned) {
+                // the head, the plate across, the needle below
+                r.DrawRect(cx - 2, cy - 5, 5, 5, pen)
+                r.DrawLine(cx - 4, cy, cx + 4, cy, pen)
+                r.DrawLine(cx, cy, cx, cy + 5, pen)
+                return
+            }
+            r.DrawRect(cx, cy - 2, 5, 5, pen)
+            r.DrawLine(cx, cy - 4, cx, cy + 4, pen)
+            r.DrawLine(cx - 5, cy, cx, cy, pen)
         }
 
         undefined DrawOverflow(Root root, defined int x, defined int y, defined int h) {
@@ -568,6 +666,11 @@ namespace UI {
             var hot = this.TabUnder(root, px, py)
             var close = hot >= 0 && this.OverClose(root, hot, px, py)
             var over = this.OverOverflow(root, px, py)
+            // (the pin button of a tab that is not pinned shows on the tab under the pointer: hotTab first)
+            var oldHot = this.hotTab
+            this.hotTab = hot
+            var pin = hot >= 0 && this.OverPin(root, hot, px, py)
+            this.hotTab = oldHot
             if (hot != this.hotTab) {
                 // the tooltip of the tab under the pointer (it comes anew for another tab)
                 var tip = ""
@@ -579,9 +682,10 @@ namespace UI {
                     root.ToolTipMove(this)
                 }
             }
-            if (hot != this.hotTab || close != this.hotClose || over != this.hotOverflow) {
+            if (hot != this.hotTab || close != this.hotClose || over != this.hotOverflow || pin != this.hotPin) {
                 this.hotTab = hot
                 this.hotClose = close
+                this.hotPin = pin
                 this.hotOverflow = over
                 this.Invalidate()
             }
@@ -602,6 +706,11 @@ namespace UI {
             if (button != 1) { return }
             if (this.OverClose(root, index, px, py)) {
                 this.pressClose = index
+                this.Invalidate()
+                return
+            }
+            if (this.OverPin(root, index, px, py)) {
+                this.pressPin = index
                 this.Invalidate()
                 return
             }
@@ -637,6 +746,8 @@ namespace UI {
             if (under < 0) {
                 if (px < this.Ax) { under = this.FirstTab } else if (px >= this.Ax + this.ActualWidth - this.OverflowWidth()) { under = this.LastTab(root) }
             }
+            // (a pinned tab stays among the pinned ones, another one after them)
+            if (under >= 0 && this.AllowPin && this.Tabs[under].IsPinned != this.Tabs[this.pressTab].IsPinned) { under = -1 }
             if (under >= 0 && under != this.pressTab) {
                 this.Move(this.pressTab, under)
                 this.pressTab = under
@@ -647,6 +758,8 @@ namespace UI {
             var close = this.pressClose
             var pressed = this.pressTab
             var out = this.draggedOut
+            var pin = this.pressPin
+            this.pressPin = -1
             this.pressClose = -1
             this.pressTab = -1
             this.reordering = false
@@ -660,9 +773,14 @@ namespace UI {
                 if (index == close && (button == 2 || this.OverClose(root, index, px, py))) { this.Close(index) }
                 this.Invalidate()
             }
+            if (pin >= 0) {
+                var at = this.TabUnder(root, px, py)
+                if (at == pin && this.OverPin(root, at, px, py)) { this.SetPinned(this.Tabs[at], !this.Tabs[at].IsPinned) }
+                this.Invalidate()
+            }
         }
 
-        public override bool KeepsMouseDrag() { return this.pressTab >= 0 || this.pressClose >= 0 }
+        public override bool KeepsMouseDrag() { return this.pressTab >= 0 || this.pressClose >= 0 || this.pressPin >= 0 }
         public override bool Dragging() { return this.reordering }
 
         // the tabs that do not fit (and all others) in a menu: a row selects its page

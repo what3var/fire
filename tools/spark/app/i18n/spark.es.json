@@ -302,7 +302,11 @@
     "git.marks": "_Estados de archivos en el explorador",
     "git.marks.tip": "Muestra una letra de color junto a cada archivo cambiado (M cambiado, A añadido, D borrado, R renombrado, ? nuevo, ! conflicto) y un * en las carpetas que los contienen. Un solo git status sirve para todos; desactivado si la carpeta no es un repositorio.",
     "tools.targets": "Instalar destinos _adicionales...",
-    "tools.targets.tip": "Abre la página Destinos adicionales del asistente de configuración: sistemas antiguos (DOS, Windows 3.1/9x, BIOS con Open Watcom), ESP32 y ESP8266, descargados e instalados junto a forge."
+    "tools.targets.tip": "Abre la página Destinos adicionales del asistente de configuración: sistemas antiguos (DOS, Windows 3.1/9x, BIOS con Open Watcom), ESP32 y ESP8266, descargados e instalados junto a forge.",
+    "file.closeAll": "Cerrar todo menos lo anclado",
+    "file.closeAll.tip": "Cierra todos los documentos que no están anclados (un documento con cambios pregunta antes).",
+    "file.pin": "Anclar / desanclar documento",
+    "file.pin.tip": "Ancla el documento activo: su pestaña queda delante, «Cerrar todo menos lo anclado» lo deja abierto y vuelve a estar anclado al abrir el espacio de trabajo."
   },
   "hamburger": {
     "tip": "Menú (Alt+M)",
@@ -532,7 +536,9 @@
     "references": "{name}: {n} referencia(s).",
     "git": "git: {branch}",
     "git.tip": "La rama actual (git: rama), cuántos commits hay que enviar y traer y cuántos archivos cambiaron. Un clic abre la vista del repositorio.",
-    "gitChanges": "{count} cambiados"
+    "gitChanges": "{count} cambiados",
+    "pinned": "{file} está anclado.",
+    "unpinned": "{file} ya no está anclado."
   },
   "errors": {
     "errors": "Errores ({n})",
@@ -1991,5 +1997,9 @@
     "blocked": "La ventana no respondió durante {seconds} s. Lo que tardó: {what}. {hint}",
     "blocked.how": "FIRE_SPARK_TRACE=1 (o la opción --trace) escribe un registro de dónde se va el tiempo (docs/tools/spark.md, Trace).",
     "blocked.file": "El registro está en {file}."
+  },
+  "workspace": {
+    "missing": "spark: {file} de la última sesión de este espacio de trabajo ya no existe; no se abrió.",
+    "failed": "spark: no se pudieron restaurar todos los documentos del espacio de trabajo ({reason})."
   }
 }

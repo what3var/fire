@@ -3,8 +3,10 @@ namespace UI.Docking {
     // or after a pane of an edge.
     enum Drop { None = 0, Side = 1, Tab = 2, Before = 3, After = 4 }
 
-    // A tool window: a title and one element (`content`) that a DockManager shows docked at an edge, as a tab next to others, or floating above the window.
-    // Show/Hide/Close/Float/DockTo move it; the user drags it by its title or tab.
+    // A tool window: a title and one element (`content`) that a DockManager shows docked at an edge, as a tab next to others, floating above the window,
+    // or hidden to its edge (auto hide: a tab with its title in a strip at the edge; pointing at it or clicking it slides the window out over the centre,
+    // it slides back when the pointer or the focus leaves it). Show/Hide/Close/Float/DockTo/SetAutoHide move it; the user drags it by its title or tab, and
+    // the pin button of its caption hides it to its edge or docks it again.
     [Markup]
     class ToolWindow : UI.Element {
         public string Title
@@ -33,12 +35,18 @@ namespace UI.Docking {
         public defined int FloatWidth = 260
         public defined int FloatHeight = 200
         // where DockManager.Place puts it (the markup): the edge, the tool windows of the same Group there are tabs of one pane, Floating at FloatX/FloatY,
-        // Hidden: not shown until Show()
+        // Hidden: not shown until Show(), AutoHide: hidden to its edge (with the others of its Group)
         [Markup "Side"]
         public UI.Dock DockSide = UI.Dock.Left
         public string Group = ""
         public bool Floating = false
         public bool Hidden = false
+        public bool AutoHide = false
+        // hidden to its edge when it was hidden (Show() puts it back there), and the windows hidden to the edge together (one pane: one group)
+        [NoMarkup]
+        public bool WasAutoHidden = false
+        [NoMarkup]
+        public defined int AutoGroup = 0
 
         construct(string title = "", UI.Element content = undefined) : base(0, 0, -1, -1) {
             this.Title = title
@@ -83,8 +91,20 @@ namespace UI.Docking {
             return undefined
         }
 
+        // hidden: neither docked nor floating nor in the strip of an edge
         [NoMarkup]
-        public bool IsHidden { get { return this.Pane() == undefined } }
+        public bool IsHidden { get { return this.Pane() == undefined && !this.IsAutoHidden } }
+        // hidden to its edge (auto hide) - also while it is slid out
+        [NoMarkup]
+        public bool IsAutoHidden { get { return this.Manager != undefined && this.Manager.AutoHiddenSide(this) >= 0 } }
+        // slid out of the strip of its edge (it is shown over the centre)
+        [NoMarkup]
+        public bool IsSlidOut {
+            get {
+                var pane = this.Pane()
+                return pane != undefined && pane.Sliding
+            }
+        }
         [NoMarkup]
         public bool IsFloating {
             get {
@@ -96,13 +116,17 @@ namespace UI.Docking {
         public bool IsDocked {
             get {
                 var pane = this.Pane()
-                return pane != undefined && !pane.Floating
+                return pane != undefined && !pane.Floating && !pane.Sliding
             }
         }
-        // the edge it is docked at (a UI.Dock), -1 when it floats or is hidden
+        // the edge it is docked at or hidden to (a UI.Dock), -1 when it floats or is hidden
         [NoMarkup]
         public UI.Dock Side {
             get {
+                if (this.Manager != undefined) {
+                    var auto = this.Manager.AutoHiddenSide(this)
+                    if (auto >= 0) { return auto!UI.Dock }
+                }
                 var pane = this.Pane()
                 if (pane == undefined || pane.Floating) { return (-1)!UI.Dock }
                 return pane.Side
@@ -134,8 +158,18 @@ namespace UI.Docking {
             if (this.Manager != undefined) { this.Manager.DockTool(this, side) }
         }
 
-        // Makes it the visible tab of its pane.
+        // Hides the window to its edge (true: its pane goes to the strip of the edge, a hidden or floating one is docked first) or docks it again (false).
+        public undefined SetAutoHide(bool hide) {
+            if (this.Manager == undefined) { return }
+            if (hide) { this.Manager.AutoHideTool(this) } else { this.Manager.PinTool(this) }
+        }
+
+        // Makes it the visible tab of its pane (one hidden to its edge slides out, with the focus).
         public undefined Activate() {
+            if (this.Manager != undefined && this.Manager.AutoHiddenSide(this) >= 0) {
+                this.Manager.SlideOut(this, true)
+                return
+            }
             var pane = this.Pane()
             if (pane != undefined) { pane.Select(pane.Windows.IndexOf(this)) }
         }
@@ -204,7 +238,9 @@ namespace UI.Docking {
         // where the pane was docked before it floated (double click on the caption docks it there again)
         public UI.Dock LastSide = UI.Dock.Left
         public UI.Docking.DockManager Manager
-        // the part pressed with the mouse: 0 nothing, 1 caption, 2 tab, 3 close button, 4 float button
+        // the pane that shows a window hidden to its edge while it is slid out (DockManager.SlidePane): its pin button docks the window again
+        public bool Sliding = false
+        // the part pressed with the mouse: 0 nothing, 1 caption, 2 tab, 3 close button, 4 float button, 5 pin button (auto hide / dock again)
         defined int pressedPart = 0
         defined int hotPart = 0
         bool focusInside = false
@@ -259,12 +295,25 @@ namespace UI.Docking {
         // A right click on the caption: Float (Dock when the pane floats) and Close, in the culture (docs/i18n/README.md).
         public override List<UI.MenuItem> BuiltInMenu(UI.Root root) {
             var part = this.PartAt(root, root.MouseX, root.MouseY)
-            if (part != 1 && part != 3 && part != 4) { return undefined }
+            if (part != 1 && part != 3 && part != 4 && part != 5) { return undefined }
             var holder = new UI.MenuItem("")
-            if (this.Floating) { holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("pane.dock"), func () on this => { this.ToggleFloat() })) }
-            else if (this.CanFloat()) { holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("pane.float"), func () on this => { this.ToggleFloat() })) }
+            if (this.Sliding) { holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("pane.dock"), func () on this => { this.ToggleAutoHide() })) }
+            else if (this.Floating) { holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("pane.dock"), func () on this => { this.ToggleFloat() })) }
+            else {
+                if (this.CanFloat()) { holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("pane.float"), func () on this => { this.ToggleFloat() })) }
+                holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("pane.autoHide"), func () on this => { this.ToggleAutoHide() }))
+            }
             holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("pane.close"), func () on this => { this.CloseActive() }))
             return this.KeepMenu(holder)
+        }
+
+        // The pin button: a docked pane goes to the strip of its edge, the slid-out window is docked again.
+        undefined ToggleAutoHide() {
+            if (this.Manager == undefined) { return }
+            if (this.Sliding) {
+                var win = this.ActiveWindow()
+                if (win != undefined) { this.Manager.PinTool(win) }
+            } else if (!this.Floating) { this.Manager.AutoHidePane(this) }
         }
 
         undefined ToggleFloat() {
@@ -301,10 +350,20 @@ namespace UI.Docking {
         }
 
         public defined int FloatLeft(UI.Root root) {
-            if (!this.CanFloat() || this.Windows.Count == 0) { return -1 }
+            if (!this.CanFloat() || this.Windows.Count == 0 || this.Sliding) { return -1 }
             var right = this.Ax + this.ActualWidth - 3
             var close = this.CloseLeft(root)
             if (close >= 0) { right = close - 2 }
+            return right - this.ButtonSize(root)
+        }
+
+        // The left edge of the pin button (a docked or slid-out pane; -1: none - a floating one).
+        public defined int PinLeft(UI.Root root) {
+            if (this.Floating || this.Windows.Count == 0 || this.Manager == undefined) { return -1 }
+            var right = this.Ax + this.ActualWidth - 3
+            var fl = this.FloatLeft(root)
+            var close = this.CloseLeft(root)
+            if (fl >= 0) { right = fl - 2 } else if (close >= 0) { right = close - 2 }
             return right - this.ButtonSize(root)
         }
 
@@ -329,8 +388,8 @@ namespace UI.Docking {
             return -1
         }
 
-        // The part at the screen position: 0 the body, 1 caption, 2 tab bar, 3 close button, 4 float button.
-        defined int PartAt(UI.Root root, defined int px, defined int py) {
+        // The part at the screen position: 0 the body, 1 caption, 2 tab bar, 3 close button, 4 float button, 5 pin button.
+        public defined int PartAt(UI.Root root, defined int px, defined int py) {
             var caption = this.CaptionHeight(root)
             if (py < this.Ay + caption) {
                 var size = this.ButtonSize(root)
@@ -340,6 +399,8 @@ namespace UI.Docking {
                     if (close >= 0 && px >= close && px < close + size) { return 3 }
                     var fl = this.FloatLeft(root)
                     if (fl >= 0 && px >= fl && px < fl + size) { return 4 }
+                    var pin = this.PinLeft(root)
+                    if (pin >= 0 && px >= pin && px < pin + size) { return 5 }
                 }
                 return 1
             }
@@ -403,6 +464,11 @@ namespace UI.Docking {
                 UI.Docking.Paint.Cross(root, cx, cy, color)
                 return
             }
+            if (part == 5) {
+                // docked: the pin stands (a click hides the pane to its edge); slid out: it lies (a click docks it again)
+                UI.TabControl.DrawPin(root, cx, cy, color, !this.Sliding)
+                return
+            }
             var pen = new Pen(__GRPHBshGetColor(color.Id), 1)
             if (this.Floating) {
                 // dock: a window with a thick bar on the left
@@ -437,7 +503,9 @@ namespace UI.Docking {
                 var room = w - 8
                 var fl = this.FloatLeft(root)
                 var close = this.CloseLeft(root)
-                if (fl >= 0) { room = fl - ax - 6 }
+                var pin = this.PinLeft(root)
+                if (pin >= 0) { room = pin - ax - 6 }
+                else if (fl >= 0) { room = fl - ax - 6 }
                 else if (close >= 0) { room = close - ax - 6 }
                 if (win != undefined) {
                     var tx = ax + 6
@@ -449,6 +517,7 @@ namespace UI.Docking {
                     this.DrawString(root, tx, ay + (caption - this.TextHeight(root)) / 2, win.Title, capText)
                     root.PopClip()
                 }
+                if (pin >= 0) { this.DrawButton(root, pin, 5, capText) }
                 if (fl >= 0) { this.DrawButton(root, fl, 4, capText) }
                 if (close >= 0) { this.DrawButton(root, close, 3, capText) }
                 // the tabs
@@ -502,18 +571,22 @@ namespace UI.Docking {
             return undefined
         }
 
-        // Gives the focus to the first element of the visible window that takes it.
-        undefined FocusContent(UI.Root root) {
+        // Gives the focus to the first element of the visible window that takes it; false: none takes it.
+        public bool FocusContent(UI.Root root) {
             var win = this.ActiveWindow()
-            if (win == undefined) { return }
+            if (win == undefined) { return false }
             var list = new List<UI.Element>()
             win.Collect(list)
-            if (list.Count > 0) { root.SetFocus(list[0]) }
+            if (list.Count > 0) {
+                root.SetFocus(list[0])
+                return true
+            }
+            return false
         }
 
         public override undefined Hover(UI.Root root, defined int px, defined int py) {
             var part = this.PartAt(root, px, py)
-            if (part != 3 && part != 4) { part = 0 }
+            if (part != 3 && part != 4 && part != 5) { part = 0 }
             if (part != this.hotPart) {
                 this.hotPart = part
                 this.Invalidate()
@@ -523,10 +596,19 @@ namespace UI.Docking {
         public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
             if (button != 1 || this.Manager == undefined) { return }
             var part = this.PartAt(root, px, py)
-            if (part == 3 || part == 4) {
+            if (part == 3 || part == 4 || part == 5) {
                 this.pressedPart = part
                 this.hotPart = part
                 this.Invalidate()
+                return
+            }
+            // (the slid-out window is not dragged: its caption and tabs only take the focus)
+            if (this.Sliding) {
+                if (part == 2) {
+                    var t = this.TabAt(root, px)
+                    if (t >= 0) { this.Select(t) }
+                }
+                if (part == 1 || part == 2) { this.FocusContent(root) }
                 return
             }
             var own = this.Manager.HostOf(this)
@@ -573,7 +655,7 @@ namespace UI.Docking {
 
         public override undefined MouseMove(UI.Root root, defined int px, defined int py) {
             if (this.dragging && this.Manager != undefined) { this.Manager.DragMove(root, px, py) }
-            else if (this.pressedPart == 3 || this.pressedPart == 4) {
+            else if (this.pressedPart == 3 || this.pressedPart == 4 || this.pressedPart == 5) {
                 var part = this.PartAt(root, px, py)
                 if (part != this.pressedPart) { part = 0 }
                 if (part != this.hotPart) {
@@ -603,6 +685,7 @@ namespace UI.Docking {
                 var win = this.ActiveWindow()
                 if (win != undefined) { win.Close() }
             } else if (pressed == 4 && this.Manager != undefined) { this.Manager.ToggleFloat(this) }
+            else if (pressed == 5) { this.ToggleAutoHide() }
             this.Invalidate()
         }
     }
@@ -852,7 +935,9 @@ namespace UI.Docking {
     // The dock manager: fills its space (by default the whole window) with toolstrip panels at the four edges (`TopStrips`, ...), tool windows docked at the
     // edges in panes (with splitters between them and the centre), the main element in the centre (`SetContent`), floating tool windows and toolstrips above
     // it, and an optional status bar at the bottom (`SetStatusBar`). Tool windows and strips are dragged by their caption, tab, grip or title; while a tool window
-    // is dragged, guides show where it can be docked and a shaded area where it would go.
+    // is dragged, guides show where it can be docked and a shaded area where it would go. A docked pane can be hidden to its edge (auto hide: the pin button of
+    // its caption, AutoHidePane, ToolWindow.SetAutoHide): its windows become tabs in a strip at that edge, pointing at one (`HoverCycles`) or clicking it slides
+    // it out over the centre (`SlidePane`), it slides back when the pointer leaves it (`LeaveCycles`) or the focus goes elsewhere; its pin button docks it again.
     [Markup]
     class DockManager : UI.Element {
         [NoMarkup]
@@ -875,6 +960,33 @@ namespace UI.Docking {
         public List<UI.Docking.FloatWindow> Floats
         [NoMarkup]
         public List<UI.Docking.ToolWindow> Hidden
+        // the windows hidden to each edge (auto hide), in the order of their tabs in the strip; the pane that shows the one slid out
+        List<UI.Docking.ToolWindow> autoLeft
+        List<UI.Docking.ToolWindow> autoTop
+        List<UI.Docking.ToolWindow> autoRight
+        List<UI.Docking.ToolWindow> autoBottom
+        [NoMarkup]
+        public UI.Docking.DockPane SlidePane
+        UI.Docking.ToolWindow slideWindow
+        // how far it is out (0..100), how many cycles the slide takes (0: at once), whether it stays until the focus goes elsewhere (opened by a click or
+        // Activate, or the focus went into it) and the focus it was left with; else it was opened by pointing and goes when the pointer has left it
+        defined int slideAmount = 0
+        public defined int SlideSteps = 4
+        bool slideSticky = false
+        UI.Element slideFocus
+        defined int leftFor = 0
+        // the tab of a strip under the pointer and for how many cycles; the cycles of pointing that slide a window out, of being away that slide it back
+        UI.Docking.ToolWindow hoverAuto
+        defined int hoverFor = 0
+        public defined int HoverCycles = 20
+        public defined int LeaveCycles = 40
+        defined int nextAutoGroup = 1
+        // the tabs of the strips: their windows and rectangles (x, y, w, h relative to the manager), and the strips' thickness per edge (0: no strip)
+        List<UI.Docking.ToolWindow> autoTabs
+        List<int> autoRects
+        int autoSizes[]
+        // the rotated titles of the strips at the left and right edge (by title and colours)
+        Dictionary<string, Framebuffer> rotated
         List<UI.Docking.DockPane> sparePanes
         List<UI.Docking.FloatWindow> spareFloats
         public defined int LeftSize = 200
@@ -903,6 +1015,11 @@ namespace UI.Docking {
         defined int areaW = 0
         defined int areaH = 0
         int sideRects[]
+        // the dock area before the strips of the windows hidden to an edge took their part of it
+        defined int stripBandX = 0
+        defined int stripBandY = 0
+        defined int stripBandW = 0
+        defined int stripBandH = 0
         defined int centerX = 0
         defined int centerY = 0
         defined int centerW = 0
@@ -950,6 +1067,18 @@ namespace UI.Docking {
             this.bottomPanes = new List<UI.Docking.DockPane>()
             this.Floats = new List<UI.Docking.FloatWindow>()
             this.Hidden = new List<UI.Docking.ToolWindow>()
+            this.autoLeft = new List<UI.Docking.ToolWindow>()
+            this.autoTop = new List<UI.Docking.ToolWindow>()
+            this.autoRight = new List<UI.Docking.ToolWindow>()
+            this.autoBottom = new List<UI.Docking.ToolWindow>()
+            this.autoTabs = new List<UI.Docking.ToolWindow>()
+            this.autoRects = new List<int>()
+            this.autoSizes = new int[4]
+            this.rotated = new Dictionary<string, Framebuffer>()
+            this.SlidePane = new UI.Docking.DockPane()
+            this.SlidePane.TakeTo(this)
+            this.SlidePane.Manager = this
+            this.SlidePane.Sliding = true
             this.sparePanes = new List<UI.Docking.DockPane>()
             this.spareFloats = new List<UI.Docking.FloatWindow>()
             this.Hosts = new List<UI.Docking.FloatHost>()
@@ -989,6 +1118,11 @@ namespace UI.Docking {
             this.AddPanes(list, this.RightPanes)
             this.AddPanes(list, this.bottomPanes)
             for (var i = 0; i < this.Floats.Count; i = i + 1) { list.Add(this.Floats[i]) }
+            // (the windows hidden to an edge: also while they are not slid out)
+            foreach (side in UI.Dock.Values()) {
+                var auto = this.AutoList(side!UI.Dock)
+                for (var i = 0; i < auto.Count; i = i + 1) { list.Add(auto[i]) }
+            }
             return list
         }
 
@@ -1257,6 +1391,10 @@ namespace UI.Docking {
         undefined Detach(UI.Docking.ToolWindow window) {
             var pane = window.Pane()
             if (pane == undefined) { return }
+            if (pane.Sliding) {
+                this.SlideIn()
+                return
+            }
             window.LastPane = pane
             window.WasFloating = pane.Floating
             if (pane.Floating) {
@@ -1285,7 +1423,7 @@ namespace UI.Docking {
             this.Changed()
         }
 
-        // Takes the window over (it belongs to the manager from now on).
+        // Takes the window over (it belongs to the manager from now on); out of the hidden ones and out of the strip of an edge.
         undefined Adopt(UI.Docking.ToolWindow window) {
             if (window.Manager != this) {
                 window.TakeTo(this)
@@ -1293,6 +1431,7 @@ namespace UI.Docking {
             }
             var index = this.Hidden.IndexOf(window)
             if (index >= 0) { this.Hidden.RemoveAt(index) }
+            this.RemoveAuto(window)
         }
 
         // Docks the window at an edge in a pane of its own (at the end of the edge).
@@ -1313,7 +1452,10 @@ namespace UI.Docking {
                         if (all[i] != window && all[i].Group == window.Group && all[i].IsHidden == false) { other = all[i]!UI.Docking.ToolWindow }
                     }
                 }
-                if (other != undefined) { this.AddTabbed(window, other) } else { this.Add(window, window.DockSide) }
+                // (one of its group hidden to the edge: it joins it there)
+                if (other != undefined && window.AutoHide && other.IsAutoHidden) { this.AutoHideWith(window, other) }
+                else if (other != undefined) { this.AddTabbed(window, other) } else { this.Add(window, window.DockSide) }
+                if (window.AutoHide && !window.IsAutoHidden) { this.AutoHideTool(window) }
             }
             if (window.Hidden) { this.HideTool(window) }
             return window
@@ -1326,7 +1468,8 @@ namespace UI.Docking {
         // Adds the window as a tab to the pane of `other`.
         public UI.Docking.ToolWindow AddTabbed(UI.Docking.ToolWindow window, UI.Docking.ToolWindow other) {
             var pane = other.Pane()
-            if (pane == undefined) { return this.Add(window, other.LastSide) }
+            if (pane == undefined || pane.Sliding) { return this.Add(window, other.LastSide) }
+            window.WasAutoHidden = false
             this.Adopt(window)
             this.Detach(window)
             pane.AddWindow(window)
@@ -1345,6 +1488,7 @@ namespace UI.Docking {
         }
 
         public undefined DockTool(UI.Docking.ToolWindow window, UI.Dock side) {
+            window.WasAutoHidden = false
             this.Adopt(window)
             this.Detach(window)
             var pane = this.NewPane()
@@ -1354,6 +1498,7 @@ namespace UI.Docking {
 
         public undefined FloatTool(UI.Docking.ToolWindow window, defined int x = -1, defined int y = -1) {
             if (!window.CanFloat) { return }
+            window.WasAutoHidden = false
             this.Adopt(window)
             this.Detach(window)
             if (x >= 0) { window.FloatX = x }
@@ -1366,7 +1511,14 @@ namespace UI.Docking {
 
         public undefined HideTool(UI.Docking.ToolWindow window) {
             if (this.Hidden.IndexOf(window) >= 0) { return }
+            // (hidden from the strip of its edge: Show puts it back there)
+            var auto = this.AutoHiddenSide(window)
+            if (auto >= 0) {
+                window.LastSide = auto!UI.Dock
+                window.WasFloating = false
+            }
             this.Adopt(window)
+            window.WasAutoHidden = auto >= 0
             var root = this.Host
             if (root != undefined) {
                 UI.Element e = root.FocusedElement
@@ -1383,10 +1535,24 @@ namespace UI.Docking {
             this.Changed()
         }
 
-        // Shows a hidden window again where it was (as a tab of its last pane if that is still there); a visible one becomes the visible tab of its pane.
+        // Shows a hidden window again where it was (as a tab of its last pane if that is still there; one hidden from the strip of its edge back in that
+        // strip); a visible one becomes the visible tab of its pane (one in the strip of its edge slides out).
         public undefined ShowTool(UI.Docking.ToolWindow window) {
-            if (window.Pane() != undefined) {
+            if (window.Pane() != undefined || this.AutoHiddenSide(window) >= 0) {
                 window.Activate()
+                return
+            }
+            if (window.WasAutoHidden) {
+                // back into the strip of its edge (with the others of its group that are still there; Activate slides it out)
+                this.Adopt(window)
+                window.WasAutoHidden = false
+                var list = this.AutoList(window.LastSide)
+                var at = list.Count
+                for (var i = 0; i < list.Count; i = i + 1) {
+                    if (list[i].AutoGroup == window.AutoGroup) { at = i + 1 }
+                }
+                list.Insert(at, window)
+                this.Changed()
                 return
             }
             this.Adopt(window)
@@ -1445,7 +1611,420 @@ namespace UI.Docking {
                 for (var k = 0; k < p.Windows.Count; k = k + 1) { list.Add(p.Windows[k]) }
             }
             for (var i = 0; i < this.Hidden.Count; i = i + 1) { list.Add(this.Hidden[i]) }
+            foreach (side in UI.Dock.Values()) {
+                var auto = this.AutoList(side!UI.Dock)
+                for (var i = 0; i < auto.Count; i = i + 1) { list.Add(auto[i]) }
+            }
             return list
+        }
+
+        // ---- auto hide: windows hidden to an edge ----
+
+        List<UI.Docking.ToolWindow> AutoList(UI.Dock side) {
+            if (side == UI.Dock.Top) { return this.autoTop }
+            if (side == UI.Dock.Bottom) { return this.autoBottom }
+            if (side == UI.Dock.Left) { return this.autoLeft }
+            return this.autoRight
+        }
+
+        // The edge the window is hidden to (a UI.Dock as a number; -1: it is not hidden to an edge).
+        public defined int AutoHiddenSide(UI.Docking.ToolWindow window) {
+            foreach (side in UI.Dock.Values()) {
+                if (this.AutoList(side!UI.Dock).IndexOf(window) >= 0) { return side!int }
+            }
+            return -1
+        }
+
+        // The windows hidden to an edge, in the order of their tabs.
+        public List<UI.Docking.ToolWindow> AutoHidden(UI.Dock side) {
+            var list = new List<UI.Docking.ToolWindow>()
+            var auto = this.AutoList(side)
+            for (var i = 0; i < auto.Count; i = i + 1) { list.Add(auto[i]) }
+            return list
+        }
+
+        // The window slid out (undefined: none).
+        [NoMarkup]
+        public UI.Docking.ToolWindow SlidOut { get { return this.slideWindow } }
+
+        // Takes the window out of the strip of its edge (slid in first).
+        undefined RemoveAuto(UI.Docking.ToolWindow window) {
+            if (this.slideWindow == window) { this.SlideIn() }
+            if (this.hoverAuto == window) { this.hoverAuto = undefined }
+            foreach (side in UI.Dock.Values()) {
+                var list = this.AutoList(side!UI.Dock)
+                var at = list.IndexOf(window)
+                if (at >= 0) {
+                    list.RemoveAt(at)
+                    this.Changed()
+                }
+            }
+        }
+
+        // Hides a docked pane to its edge: its windows become tabs in the strip there, as one group (PinTool docks them again as one pane).
+        public undefined AutoHidePane(UI.Docking.DockPane pane) {
+            if (pane.Floating || pane.Sliding || pane.Windows.Count == 0) { return }
+            var side = pane.Side
+            var index = this.PanesOf(side).IndexOf(pane)
+            if (index < 0) { return }
+            var group = this.nextAutoGroup
+            this.nextAutoGroup = this.nextAutoGroup + 1
+            this.DropFocusIn(pane)
+            var list = this.AutoList(side)
+            while (pane.Windows.Count > 0) {
+                var w = pane.Windows[0]
+                pane.RemoveWindow(w)
+                w.LastSide = side
+                w.LastIndex = index
+                w.LastPane = undefined
+                w.WasFloating = false
+                w.WasAutoHidden = false
+                w.AutoGroup = group
+                list.Add(w)
+            }
+            this.RecyclePane(pane)
+            this.Changed()
+        }
+
+        // Hides the window to its edge: its pane (a docked one), or the window by itself (a hidden or floating one is docked at its last edge first).
+        public undefined AutoHideTool(UI.Docking.ToolWindow window) {
+            if (this.AutoHiddenSide(window) >= 0) { return }
+            var pane = window.Pane()
+            if (pane == undefined || pane.Floating) {
+                this.DockTool(window, window.LastSide)
+                pane = window.Pane()
+            }
+            if (pane != undefined) { this.AutoHidePane(pane) }
+        }
+
+        // Hides the window to the edge of `other` (hidden there), into its group - the markup's tool windows of one Group.
+        undefined AutoHideWith(UI.Docking.ToolWindow window, UI.Docking.ToolWindow other) {
+            var side = this.AutoHiddenSide(other)
+            if (side < 0) { return }
+            this.Adopt(window)
+            this.Detach(window)
+            var list = this.AutoList(side!UI.Dock)
+            var at = list.Count
+            for (var i = 0; i < list.Count; i = i + 1) {
+                if (list[i].AutoGroup == other.AutoGroup) { at = i + 1 }
+            }
+            window.AutoGroup = other.AutoGroup
+            window.LastSide = side!UI.Dock
+            window.LastIndex = other.LastIndex
+            window.WasFloating = false
+            list.Insert(at, window)
+            this.Changed()
+        }
+
+        // Docks a window hidden to its edge again, with the others of its group, as one pane where it was (the window is the visible tab).
+        public undefined PinTool(UI.Docking.ToolWindow window) {
+            var at = this.AutoHiddenSide(window)
+            if (at < 0) { return }
+            UI.Dock side = at!UI.Dock
+            var root = this.Host
+            var hadFocus = root != undefined && this.slideWindow == window && this.FocusInside(root, this.SlidePane)
+            this.SlideIn()
+            var list = this.AutoList(side)
+            var members = new List<UI.Docking.ToolWindow>()
+            for (var i = 0; i < list.Count; i = i + 1) {
+                if (list[i] == window || (window.AutoGroup != 0 && list[i].AutoGroup == window.AutoGroup)) { members.Add(list[i]) }
+            }
+            foreach (m in members) { list.RemoveAt(list.IndexOf(m)) }
+            if (this.hoverAuto != undefined && members.IndexOf(this.hoverAuto) >= 0) { this.hoverAuto = undefined }
+            var pane = this.NewPane()
+            foreach (m in members) {
+                pane.AddWindow(m)
+                m.WasAutoHidden = false
+            }
+            pane.Active = UI.M.Max(0, pane.Windows.IndexOf(window))
+            this.DockPaneAt(pane, side, window.LastIndex)
+            if (hadFocus) { pane.FocusContent(root) }
+        }
+
+        // Docks every window hidden to an edge again (Reset Layout).
+        public undefined PinAll() {
+            foreach (side in UI.Dock.Values()) {
+                var list = this.AutoList(side!UI.Dock)
+                while (list.Count > 0) { this.PinTool(list[0]) }
+            }
+        }
+
+        // Is the focus of the root inside the element?
+        bool FocusInside(UI.Root root, UI.Element e) {
+            UI.Element f = root.FocusedElement
+            while (f != undefined) {
+                if (f == e) { return true }
+                f = f.Parent
+            }
+            return false
+        }
+
+        // The focus inside the element goes (it is about to be hidden).
+        undefined DropFocusIn(UI.Element e) {
+            var root = this.Host
+            if (root != undefined && this.FocusInside(root, e)) { root.SetFocus(undefined) }
+        }
+
+        // Slides the window (hidden to its edge) out over the centre; `focus`: with the focus, it stays until the focus goes elsewhere (else it goes when the
+        // pointer has left it). Another window slid out goes back first.
+        public undefined SlideOut(UI.Docking.ToolWindow window, bool focus) {
+            var at = this.AutoHiddenSide(window)
+            if (at < 0) { return }
+            var root = this.Host
+            if (this.slideWindow != window) {
+                this.SlideIn()
+                var pane = this.SlidePane
+                pane.Side = at!UI.Dock
+                pane.Active = 0
+                pane.AddWindow(window)
+                pane.Parent = this
+                pane.ParentChanged()
+                this.slideWindow = window
+                this.slideAmount = this.SlideSteps > 0 ? 0 : 100
+                this.slideSticky = false
+                this.leftFor = 0
+            }
+            if (focus) {
+                this.slideSticky = true
+                if (root != undefined) {
+                    // (arranged first: the content has its place before it gets the focus)
+                    this.SlidePane.FocusContent(root)
+                    this.slideFocus = root.FocusedElement
+                }
+            }
+            this.Changed()
+        }
+
+        // The window slid out goes back into the strip of its edge.
+        public undefined SlideIn() {
+            var w = this.slideWindow
+            if (w == undefined) { return }
+            this.slideWindow = undefined
+            this.DropFocusIn(this.SlidePane)
+            var root = this.Host
+            if (root != undefined) { root.Forget(this.SlidePane) }
+            this.SlidePane.RemoveWindow(w)
+            this.SlidePane.Parent = undefined
+            this.SlidePane.ParentChanged()
+            this.slideFocus = undefined
+            this.Changed()
+        }
+
+        // Is the screen position on the slid-out pane or on the tab of its window?
+        bool OverSlide(defined int px, defined int py) {
+            var pane = this.SlidePane
+            if (this.slideWindow == undefined) { return false }
+            if (px >= pane.Ax && px < pane.Ax + pane.ActualWidth && py >= pane.Ay && py < pane.Ay + pane.ActualHeight) { return true }
+            return this.AutoTabAt(px - this.Ax, py - this.Ay) == this.slideWindow
+        }
+
+        // The window of the tab of a strip at (x, y) relative to the manager (undefined: none).
+        UI.Docking.ToolWindow AutoTabAt(defined int x, defined int y) {
+            for (var i = 0; i < this.autoTabs.Count; i = i + 1) {
+                var k = i * 4
+                if (x >= this.autoRects[k] && x < this.autoRects[k] + this.autoRects[k + 2] && y >= this.autoRects[k + 1] && y < this.autoRects[k + 1] + this.autoRects[k + 3]) { return this.autoTabs[i] }
+            }
+            return undefined
+        }
+
+        // The tab of the strip of the window: [x, y, w, h] relative to the manager (undefined: it has none) - the tests point at it.
+        public int[] AutoTabRect(UI.Docking.ToolWindow window) {
+            var i = this.autoTabs.IndexOf(window)
+            if (i < 0) { return undefined }
+            var r = new int[4]
+            for (var k = 0; k < 4; k = k + 1) { r[k] = this.autoRects[i * 4 + k] }
+            return r
+        }
+
+        // The strips: how thick, and the tabs of their windows (a gap between the groups).
+        undefined LayoutStrips(UI.Root root, defined int x0, defined int y0, defined int w0, defined int h0) {
+            this.autoTabs.Clear()
+            this.autoRects.Clear()
+            var t = this.TextHeight(root) + 10
+            foreach (side in UI.Dock.Values()) { this.autoSizes[side!int] = this.AutoList(side!UI.Dock).Count > 0 ? t : 0 }
+            var l = this.autoSizes[UI.Dock.Left!int]
+            var r = this.autoSizes[UI.Dock.Right!int]
+            foreach (side in UI.Dock.Values()) {
+                var list = this.AutoList(side!UI.Dock)
+                if (list.Count == 0) { continue }
+                var vertical = side == UI.Dock.Left || side == UI.Dock.Right
+                var x = x0 + l + 2
+                var y = y0 + 2
+                if (side == UI.Dock.Left) { x = x0 }
+                else if (side == UI.Dock.Right) { x = x0 + w0 - t }
+                else if (side == UI.Dock.Bottom) { y = y0 + h0 - t }
+                if (vertical) { y = y0 + 2 }
+                var pos = vertical ? y : x
+                for (var i = 0; i < list.Count; i = i + 1) {
+                    var win = list[i]
+                    if (i > 0 && list[i - 1].AutoGroup != win.AutoGroup) { pos = pos + 8 }
+                    var len = this.TextWidth(root, win.Title) + 16
+                    if (win.Icon != undefined) { len = len + 16 }
+                    this.autoTabs.Add(win)
+                    if (vertical) {
+                        this.autoRects.Add(x)
+                        this.autoRects.Add(pos)
+                        this.autoRects.Add(t)
+                        this.autoRects.Add(len)
+                    } else {
+                        this.autoRects.Add(pos)
+                        this.autoRects.Add(y)
+                        this.autoRects.Add(len)
+                        this.autoRects.Add(t)
+                    }
+                    pos = pos + len + 2
+                }
+            }
+        }
+
+        // The slid-out pane over the centre, at the inner edge of its strip, as wide (high) as the edge's size and as far out as it slid.
+        undefined LayoutSlide(UI.Root root) {
+            var pane = this.SlidePane
+            if (this.slideWindow == undefined) { return }
+            var side = pane.Side
+            var vertical = side == UI.Dock.Left || side == UI.Dock.Right
+            var room = vertical ? this.areaW : this.areaH
+            var size = UI.M.Min(this.SizeOf(side), UI.M.Max(40, room - this.minCenter))
+            var out = UI.M.Max(1, size * UI.M.Clamp(this.slideAmount, 0, 100) / 100)
+            var x = this.areaX
+            var y = this.areaY
+            var w = out
+            var h = this.areaH
+            if (side == UI.Dock.Right) { x = this.areaX + this.areaW - out }
+            else if (side == UI.Dock.Top) {
+                w = this.areaW
+                h = out
+            } else if (side == UI.Dock.Bottom) {
+                w = this.areaW
+                h = out
+                y = this.areaY + this.areaH - out
+            }
+            pane.Measure(root, w, h)
+            pane.Arrange(root, x, y, w, h)
+        }
+
+        // The title of a tab of the left or right strip, turned to read from the top down (made once per title and colours).
+        Framebuffer Rotated(UI.Root root, string text, Brush fore, Brush back) {
+            var fc = UI.Theme.ColorOf(fore, 0)
+            var bc = UI.Theme.ColorOf(back, 0)
+            var key = text + "|" + fc + "|" + bc + "|" + this.FontPixels(root) + "|" + this.FontName(root)
+            if (this.rotated.ContainsKey(key)) { return this.rotated[key] }
+            var tw = UI.M.Max(1, this.TextWidth(root, text))
+            var th = UI.M.Max(1, this.TextHeight(root))
+            var plain = new Framebuffer(tw, th)
+            var r = new Renderer(plain)
+            r.ClearTo(bc)
+            r.DrawText(0, 0, text, fore, undefined, root.FontFor(this.FontName(root)), this.FontPixels(root))
+            var src = plain.ReadBytes()
+            var dst = new byte[tw * th * 4]
+            // (turned clockwise: the column x of the line becomes the row x, its row y the column th - 1 - y)
+            for (var y = 0; y < th; y = y + 1) {
+                for (var x = 0; x < tw; x = x + 1) {
+                    var from = (y * tw + x) * 4
+                    var to = (x * th + (th - 1 - y)) * 4
+                    dst[to] = src[from]
+                    dst[to + 1] = src[from + 1]
+                    dst[to + 2] = src[from + 2]
+                    dst[to + 3] = src[from + 3]
+                }
+            }
+            var turned = Framebuffer.FromPixels(th, tw, dst)
+            this.rotated[key] = take turned
+            return this.rotated[key]
+        }
+
+        undefined DrawStrips(UI.Root root) {
+            var theme = root.Theme
+            var r = root.Renderer
+            foreach (side in UI.Dock.Values()) {
+                var size = this.autoSizes[side!int]
+                if (size == 0) { continue }
+                // the band of the strip
+                if (side == UI.Dock.Left || side == UI.Dock.Right) {
+                    var sx = side == UI.Dock.Left ? this.stripBandX : this.stripBandX + this.stripBandW - size
+                    r.FillRect(this.Ax + sx, this.Ay + this.stripBandY, size, this.stripBandH, theme.Back)
+                } else {
+                    var sy = side == UI.Dock.Top ? this.stripBandY : this.stripBandY + this.stripBandH - size
+                    r.FillRect(this.Ax + this.stripBandX + this.autoSizes[UI.Dock.Left!int], this.Ay + sy, this.stripBandW - this.autoSizes[UI.Dock.Left!int] - this.autoSizes[UI.Dock.Right!int], size, theme.Back)
+                }
+            }
+            for (var i = 0; i < this.autoTabs.Count; i = i + 1) {
+                var win = this.autoTabs[i]
+                var k = i * 4
+                var x = this.Ax + this.autoRects[k]
+                var y = this.Ay + this.autoRects[k + 1]
+                var w = this.autoRects[k + 2]
+                var h = this.autoRects[k + 3]
+                var side = this.AutoHiddenSide(win)
+                var hot = win == this.slideWindow || win == this.hoverAuto
+                var back = hot ? theme.FaceHover : theme.Face
+                var text = hot ? theme.Text : theme.TextDisabled
+                r.FillRect(x, y, w, h, back)
+                // the line on the side of the centre: the accent for the one slid out
+                Brush line = win == this.slideWindow ? theme.Accent : new SolidBrush(theme.Border.Color)
+                if (side == UI.Dock.Left!int) { r.FillRect(x + w - 2, y, 2, h, line) }
+                else if (side == UI.Dock.Right!int) { r.FillRect(x, y, 2, h, line) }
+                else if (side == UI.Dock.Top!int) { r.FillRect(x, y + h - 2, w, 2, line) }
+                else { r.FillRect(x, y, w, 2, line) }
+                if (side == UI.Dock.Left!int || side == UI.Dock.Right!int) {
+                    var ty = y + 8
+                    if (win.Icon != undefined) {
+                        UI.Docking.Paint.Symbol(root, win.Icon, undefined, 12, x + (w - 12) / 2, ty, text)
+                        ty = ty + 16
+                    }
+                    var turned = this.Rotated(root, win.Title, text, back)
+                    root.PushClip(x, y, w, h)
+                    r.Blit(turned, x + (w - turned.Width()) / 2, ty)
+                    root.PopClip()
+                } else {
+                    var tx = x + 8
+                    if (win.Icon != undefined) {
+                        UI.Docking.Paint.Symbol(root, win.Icon, undefined, 12, tx, y + (h - 12) / 2, text)
+                        tx = tx + 16
+                    }
+                    root.PushClip(x, y, w, h)
+                    this.DrawString(root, tx, y + (h - this.TextHeight(root)) / 2, win.Title, text)
+                    root.PopClip()
+                }
+            }
+        }
+
+        // Pointing at a tab of a strip (it slides out after HoverCycles), the slid-out window opened by pointing (it goes after LeaveCycles away from it),
+        // the focus that left a window opened with it (it goes), the slide itself.
+        undefined PollSlide(UI.Root root) {
+            var mx = root.MouseX
+            var my = root.MouseY
+            var under = this.AutoTabAt(mx - this.Ax, my - this.Ay)
+            if (under != this.hoverAuto) {
+                this.hoverAuto = under
+                this.hoverFor = 0
+                this.Changed()
+            } else if (under != undefined) {
+                this.hoverFor = this.hoverFor + 1
+                if (this.hoverFor >= this.HoverCycles && this.slideWindow != under) { this.SlideOut(under, false) }
+            }
+            if (this.slideWindow == undefined) { return }
+            if (this.slideAmount < 100) {
+                this.slideAmount = this.SlideSteps <= 0 ? 100 : UI.M.Min(100, this.slideAmount + 100 / this.SlideSteps + 1)
+                this.Changed()
+            }
+            var focus = root.FocusedElement
+            if (focus != undefined && this.FocusInside(root, this.SlidePane)) {
+                this.slideSticky = true
+                this.slideFocus = focus
+                this.leftFor = 0
+                return
+            }
+            if (this.slideSticky) {
+                if (focus != this.slideFocus) { this.SlideIn() }
+                return
+            }
+            if (this.OverSlide(mx, my) || this.DragKind != 0) {
+                this.leftFor = 0
+                return
+            }
+            this.leftFor = this.leftFor + 1
+            if (this.leftFor >= this.LeaveCycles) { this.SlideIn() }
         }
 
         // ---- floating panes in windows of their own (SeparateWindows) ----
@@ -1644,6 +2223,20 @@ namespace UI.Docking {
             this.areaY = top
             this.areaW = UI.M.Max(0, w - lp.Dw - rp.Dw)
             this.areaH = mid
+            // the strips of the windows hidden to an edge, inside the toolstrips
+            this.stripBandX = this.areaX
+            this.stripBandY = this.areaY
+            this.stripBandW = this.areaW
+            this.stripBandH = this.areaH
+            this.LayoutStrips(root, this.areaX, this.areaY, this.areaW, this.areaH)
+            var sl = this.autoSizes[UI.Dock.Left!int]
+            var sr = this.autoSizes[UI.Dock.Right!int]
+            var st = this.autoSizes[UI.Dock.Top!int]
+            var sb2 = this.autoSizes[UI.Dock.Bottom!int]
+            this.areaX = this.areaX + sl
+            this.areaY = this.areaY + st
+            this.areaW = UI.M.Max(0, this.areaW - sl - sr)
+            this.areaH = UI.M.Max(0, this.areaH - st - sb2)
 
             // the edges: left and right over the whole height, top and bottom between them
             var hasL = this.LeftPanes.Count > 0
@@ -1706,6 +2299,7 @@ namespace UI.Docking {
                 c.Measure(root, this.centerW, this.centerH)
                 c.Arrange(root, this.centerX, this.centerY, this.centerW, this.centerH)
             }
+            this.LayoutSlide(root)
             // the floating frames: inside the manager as far as possible
             for (var i = 0; i < this.Floats.Count; i = i + 1) {
                 var f = this.Floats[i]
@@ -1766,6 +2360,8 @@ namespace UI.Docking {
                 for (var i = 0; i < panes.Count; i = i + 1) { panes[i].Poll(root) }
             }
             for (var i = 0; i < this.Floats.Count; i = i + 1) { this.Floats[i].Poll(root) }
+            if (this.slideWindow != undefined) { this.SlidePane.Poll(root) }
+            if (this.autoTabs.Count > 0 || this.slideWindow != undefined) { this.PollSlide(root) }
             // the windows of their own: one closed by its button hides its tool windows; the frame follows the size of its window
             var k = this.Hosts.Count - 1
             while (k >= 0) {
@@ -1805,6 +2401,11 @@ namespace UI.Docking {
                     root.PopClip()
                 }
             }
+            if (this.autoTabs.Count > 0 && root.Needs(ax + this.stripBandX, ay + this.stripBandY, this.stripBandW, this.stripBandH)) { this.DrawStrips(root) }
+            if (this.slideWindow != undefined) {
+                // (over the centre and the docked panes: all of it is painted)
+                this.DrawChild(root, this.SlidePane)
+            }
             for (var i = 0; i < this.Floats.Count; i = i + 1) { this.DrawChild(root, this.Floats[i]) }
             if ((this.DragKind == 1 || this.DragKind == 5) && this.DragStarted) { this.DrawDropOverlay(root) }
         }
@@ -1821,6 +2422,12 @@ namespace UI.Docking {
                 if (hit != undefined) { return hit!UI.Element }
                 i = i - 1
             }
+            if (this.slideWindow != undefined) {
+                var hs2 = this.SlidePane.HitTest(px, py)
+                if (hs2 != undefined) { return hs2 }
+            }
+            // (the tabs of the strips are the manager's own)
+            if (this.AutoTabAt(px - this.Ax, py - this.Ay) != undefined) { return this }
             if (this.StatusBar != undefined) {
                 var hs = this.StatusBar.HitTest(px, py)
                 if (hs != undefined) { return hs }
@@ -1853,6 +2460,7 @@ namespace UI.Docking {
             this.rightStrips.Collect(list)
             this.bottomStrips.Collect(list)
             if (this.StatusBar != undefined) { this.StatusBar.Collect(list) }
+            if (this.slideWindow != undefined) { this.SlidePane.Collect(list) }
             for (var i = 0; i < this.Floats.Count; i = i + 1) { this.Floats[i].Collect(list) }
         }
 
@@ -1941,6 +2549,13 @@ namespace UI.Docking {
 
         public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
             if (button != 1) { return }
+            // a tab of a strip: its window slides out with the focus (a click on the one that is out lets it slide back)
+            var tab = this.AutoTabAt(px - this.Ax, py - this.Ay)
+            if (tab != undefined) {
+                if (this.slideWindow == tab && this.slideSticky) { this.SlideIn() } else { this.SlideOut(tab, true) }
+                this.hoverFor = -100000
+                return
+            }
             if (!this.SplitterAt(px - this.Ax, py - this.Ay)) { return }
             this.pressX = px
             this.pressY = py

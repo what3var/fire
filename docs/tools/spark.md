@@ -216,7 +216,35 @@ opaque; the dialogs keep acrylic, the panels in windows of their own follow the 
   The dialogs of spark that have a window of their own open in the middle of the main window (`StartupPosition.ParentCenter`,
   [windows](../ui/windows.md#where-a-window-opens); on Wayland the compositor places them).
 - **Panels:** Output, Build log, Error list, Solution Explorer, Test Explorer ([testing](testing.md)), Todo ([notes](notes.md)), Devices
-  ([devices](../devices/README.md)), Properties, Runtime. All of them dock, float or auto-hide; *View > Reset Layout* brings the start layout back.
+  ([devices](../devices/README.md)), Properties, Runtime. All of them dock, float or auto-hide; *View > Reset Layout* brings the start layout back
+  (and docks the auto-hidden ones again). **Auto-hide:** the pin button in the caption of a docked panel (or *Auto hide* in the menu of its caption)
+  hides the panel - with the others of its pane - to a strip at its edge, which shows their titles; pointing at a title slides the panel out over the
+  editor, clicking it slides it out with the focus; it slides back when the pointer leaves it (pointed at) or the focus goes elsewhere (clicked). The pin
+  button of the slid-out panel docks it again ([docking](../ui/docking.md#auto-hide)). Auto-hidden panels are part of the saved layout (`spark.layout`) and of
+  the workspace.
+- **Pinned documents:** the pin on a tab (shown while the pointer is over an unpinned tab, always on a pinned one), *Pin tab* in the context menu of the
+  tab or *File > Pin / Unpin Document* pins a document: its tab goes to the front of its group, behind the other pinned ones, and stays there when tabs
+  are dragged. *Close others* (context menu of a tab) and *Close all but pinned* (context menu; *File > Close All But Pinned*) leave pinned documents open. Whether a
+  document is pinned is saved with the workspace.
+
+## The workspace is restored
+
+When a solution or a project is closed (*File > Close Workspace*, another one opened, spark ends), spark keeps its **arrangement**; when it is opened
+again, the arrangement comes back as far as it can:
+
+- the open documents, group by group in the order of their tabs, which one each group shows and which group is active;
+- whether a document is pinned; for a text editor its caret and the first line it shows;
+- how the groups share the area (side by side or one above the other, and their sizes);
+- the layout of the panels: docked at which edge, floating, auto-hidden or hidden (the same as `spark.layout`, but per workspace).
+
+A file that is gone in the meantime is left out, with a line in the Output panel (`spark: <file> of the last session of this workspace is gone - it was
+not opened.`); documents that are open already when a workspace is opened stay open. The welcome page gives way when documents came back. A workspace
+that was never saved changes nothing.
+
+**Where it is kept:** in spark's settings file (`settings.json` in spark's settings folder - `%APPDATA%\fire\spark` on Windows, else `$XDG_CONFIG_HOME/fire/spark`
+or `~/.config/fire/spark`; `FIRE_SPARK_HOME` where set), the key `spark.workspaces`: an object by the full path of the `.firesln`/`.fireproj`, at most 20 workspaces (the one used last at the
+end; the oldest go), like `spark.debugState` keeps the breakpoints and watches of a workspace. It is written when the workspace is left and when spark
+ends; in between spark keeps it up to date in memory every few seconds. The small mode (one file) keeps no arrangement.
 
 ## Process ownership
 

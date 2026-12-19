@@ -1,0 +1,206 @@
+#import "spark.services"
+#import "ui.docking"
+#import "filesystem"
+#import "i18n"
+#import "json"
+
+namespace SparkApp {
+    // The arrangement of a workspace (a solution or a project of the full mode), saved when it is left and restored when it is opened again
+    // (docs/tools/spark.md "The workspace is restored"): the open documents - group by group in the order of their tabs, the visible one of each group,
+    // the active group, pinned or not, and for a text editor its caret and the first line it shows -, how the groups share the area, and the layout of
+    // the panels (docked, floating, hidden to an edge, hidden: Workbench.LayoutJson). Kept in the settings, "spark.workspaces": an object by the full
+    // path of the workspace (as "spark.debugState" keeps the breakpoints), at most MaxWorkspaces, the one saved last at the end. Written into the
+    // settings file when the workspace is closed or another one is opened, and when spark ends; in between, every few seconds while it changed
+    // (in memory, the file at the end). A file of the workspace that is gone is left out, with a line in the Output panel.
+    class WorkspaceState {
+        Workbench bench
+        // the workspace whose arrangement this is (its full path; "": none - nothing is saved)
+        public string Workspace = ""
+        // what was saved (or restored) last: only a change is saved
+        string saved = ""
+        // while the documents of a workspace are opened (nothing is saved meanwhile)
+        public bool Restoring = false
+        // how many documents the last restore opened, and the files it left out (gone)
+        public defined int Restored = 0
+        public List<string> Missing
+
+        // how many workspaces "spark.workspaces" keeps: the one saved last goes to the end, the oldest beyond this are dropped
+        public static int MaxWorkspaces = 20
+        public static string Key = "spark.workspaces"
+
+        construct(Workbench bench) {
+            this.bench = bench
+            this.Missing = new List<string>()
+        }
+
+        // ---- what the window shows now ----
+
+        // The arrangement of the window as JSON (see the class).
+        public string Json() {
+            var w = new Spark.Services.JsonWriter()
+            var area = this.bench.dock.Documents()
+            w.BeginObject()
+            w.Name("horizontal").Bool(area.Horizontal)
+            var active = area.ActiveGroup()
+            var activeIndex = 0
+            w.Name("groups").BeginArray()
+            for (var g = 0; g < area.GroupCount; g = g + 1) {
+                UI.Docking.DocumentGroup group = area.GroupAt(g)
+                if (group == active) { activeIndex = g }
+                w.BeginObject().Name("weight").Int(group.Weight)
+                var selected = this.PathOf(group.SelectedTab)
+                if (selected != "") { w.Name("selected").String(selected) }
+                w.Name("documents").BeginArray()
+                for (var i = 0; i < group.Count; i = i + 1) {
+                    var d = this.bench.OpenOfTab(group.TabAt(i))
+                    if (d == undefined || d.Doc.Path == "") { continue }
+                    w.BeginObject().Name("path").String(d.Doc.Path)
+                    if (d.Tab.IsPinned) { w.Name("pinned").Bool(true) }
+                    if (d.Editor is of TextEditor) {
+                        TextEditor t = d.Editor!TextEditor
+                        w.Name("line").Int(t.Code.CaretLine).Name("column").Int(t.Code.CaretColumn).Name("top").Int(t.Code.FirstVisibleLine())
+                    }
+                    w.EndObject()
+                }
+                w.EndArray()
+                w.EndObject()
+            }
+            w.EndArray()
+            w.Name("activeGroup").Int(activeIndex)
+            w.Name("layout").Raw(this.bench.LayoutJson())
+            w.EndObject()
+            return w.ToString()
+        }
+
+        string PathOf(UI.TabItem tab) {
+            if (tab == undefined) { return "" }
+            var d = this.bench.OpenOfTab(tab)
+            if (d == undefined) { return "" }
+            return d.Doc.Path
+        }
+
+        // ---- saving ----
+
+        any LoadAll() {
+            var text = this.bench.Settings.Json(SparkApp.WorkspaceState.Key)
+            if (text == undefined || text == "") { return undefined }
+            any all = undefined
+            try { all = Json.Parse(text) } catch (Exception e) { all = undefined }
+            return all
+        }
+
+        // The saved arrangement of a workspace (undefined: none).
+        public any StateOf(string workspace) {
+            if (workspace == undefined || workspace == "") { return undefined }
+            return Spark.Services.J.Get(this.LoadAll(), IO.Path.GetFullPath(workspace))
+        }
+
+        // Saves the arrangement of the workspace when it changed (the others stay, at most MaxWorkspaces in all); `toFile`: the settings file is written too.
+        public undefined Save(bool toFile = false) {
+            if (this.Workspace == "" || this.Restoring || this.bench.IsSmall) { return }
+            var now = this.Json()
+            if (now == this.saved) {
+                if (toFile) { this.bench.Settings.Save() }
+                return
+            }
+            this.saved = now
+            any all = this.LoadAll()
+            var w = new Spark.Services.JsonWriter()
+            w.BeginObject()
+            if (Spark.Services.J.IsObject(all)) {
+                var others = new List<string>()
+                foreach (key in all.Keys()) { if (key!string != this.Workspace) { others.Add(key) } }
+                var drop = others.Count + 1 - SparkApp.WorkspaceState.MaxWorkspaces
+                for (var i = 0; i < others.Count; i = i + 1) {
+                    if (i < drop) { continue }
+                    w.Name(others[i]).Raw(Spark.Services.JsonWriter.ToJson(Spark.Services.J.Get(all, others[i])))
+                }
+            }
+            w.Name(this.Workspace).Raw(now)
+            w.EndObject()
+            this.bench.Settings.SetJson(SparkApp.WorkspaceState.Key, w.ToString())
+            if (toFile) { this.bench.Settings.Save() }
+        }
+
+        // The workspace is left (closed, another one opened, spark ends): its arrangement is saved, into the file.
+        public undefined Leave() {
+            this.Save(true)
+            this.Workspace = ""
+            this.saved = ""
+        }
+
+        // ---- restoring ----
+
+        // The workspace was opened: its arrangement comes back as far as it can - the layout of the panels, then the documents in their groups (the documents
+        // open already stay; a file that is gone is left out with a line in the Output panel). Without a saved arrangement nothing changes.
+        public undefined Restore(string workspace) {
+            this.Workspace = workspace == undefined ? "" : IO.Path.GetFullPath(workspace)
+            this.saved = ""
+            this.Restored = 0
+            this.Missing.Clear()
+            any state = this.StateOf(this.Workspace)
+            if (!Spark.Services.J.IsObject(state)) {
+                this.saved = this.Json()
+                return
+            }
+            this.Restoring = true
+            try { this.Apply(state) } catch (Exception e) {
+                this.bench.Output(I18n.Format("spark", "workspace.failed", "reason", e.Message))
+            }
+            this.Restoring = false
+            this.saved = this.Json()
+        }
+
+        undefined Apply(any state) {
+            var bench = this.bench
+            any layout = Spark.Services.J.Get(state, "layout")
+            if (Spark.Services.J.IsObject(layout)) { bench.RestoreLayoutFrom(Spark.Services.JsonWriter.ToJson(layout)) }
+            var area = bench.dock.Documents()
+            area.Horizontal = Spark.Services.J.Bool(state, "horizontal", area.Horizontal)
+            // the groups in their order (a document open already in another group stays there)
+            var groups = Spark.Services.J.Arr(state, "groups")
+            var g = 0
+            foreach (group in groups) {
+                foreach (entry in Spark.Services.J.Arr(group, "documents")) {
+                    var path = Spark.Services.J.Str(entry, "path", "")
+                    if (path == "") { continue }
+                    if (!IO.File.Exists(path)) {
+                        this.Missing.Add(path)
+                        bench.Output(I18n.Format("spark", "workspace.missing", "file", path))
+                        continue
+                    }
+                    var d = bench.OpenInGroup(path, g)
+                    if (d == undefined) { continue }
+                    this.Restored = this.Restored + 1
+                    if (Spark.Services.J.Bool(entry, "pinned")) { area.Pin(d.Tab, true) }
+                    if (d.Editor is of TextEditor && Spark.Services.J.Has(entry, "line")) {
+                        TextEditor t = d.Editor!TextEditor
+                        t.Code.GoTo(Spark.Services.J.Int(entry, "line"), Spark.Services.J.Int(entry, "column"))
+                        t.Code.ScrollToLine(Spark.Services.J.Int(entry, "top"))
+                    }
+                }
+                g = g + 1
+            }
+            // the shares of the groups, the visible document of each, the active group
+            g = 0
+            foreach (group in groups) {
+                UI.Docking.DocumentGroup shown = area.GroupAt(g)
+                if (shown == undefined) { break }
+                var weight = Spark.Services.J.Int(group, "weight", 100)
+                if (weight > 0) { shown.Weight = weight }
+                var path = Spark.Services.J.Str(group, "selected", "")
+                var selected = path == "" ? undefined : bench.OpenOfPath(path)
+                if (selected != undefined && area.GroupOf(selected.Tab) == shown) { shown.Select(shown.IndexOf(selected.Tab)) }
+                g = g + 1
+            }
+            UI.Docking.DocumentGroup activeGroup = area.GroupAt(Spark.Services.J.Int(state, "activeGroup"))
+            if (activeGroup != undefined && activeGroup.SelectedTab != undefined) {
+                area.Activate(activeGroup.SelectedTab)
+                // (its tab was the visible one of its group already: no selection event - the window follows the active document itself)
+                bench.DocumentSelected(area)
+            }
+            // (the welcome page gives way to the documents of the workspace)
+            if (this.Restored > 0) { bench.CloseWelcome() }
+        }
+    }
+}

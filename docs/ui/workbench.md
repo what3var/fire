@@ -49,7 +49,7 @@ Pages with tabs on top; one page is shown at a time.
 
 | Member | Meaning |
 | --- | --- |
-| `AddTab(header, content, canClose = false)`, `Add(tabItem, at = -1)` | a page (`UI.TabItem`: `Header`, `Content`, `CanClose`, `IsDirty`, `ToolTip`, `Tag`); it belongs to the control |
+| `AddTab(header, content, canClose = false)`, `Add(tabItem, at = -1)` | a page (`UI.TabItem`: `Header`, `Content`, `CanClose`, `IsDirty`, `IsPinned`, `ToolTip`, `Tag`); it belongs to the control |
 | `SelectedIndex`, `SelectedTab`, `Select(i)`, `SelectNext(backwards)` | the page shown (setting `SelectedIndex` from outside works like `Select`) |
 | `Close(i)` | as the close button: `OnClosing` may keep the page, then `OnClosed`, then it is destroyed |
 | `Remove(i, destroy = true)` | takes the page out without asking |
@@ -57,7 +57,8 @@ Pages with tabs on top; one page is shown at a time.
 | `AllowReorder` (true) | tabs are dragged to another place |
 | `Shortcuts` (true) | Ctrl+Tab / Ctrl+Shift+Tab and Ctrl+PageDown/PageUp go through the pages, Ctrl+W and Ctrl+F4 close the selected one - wherever the focus is inside the control |
 | `HandleKey(key, mod)` | the same keys for a program that wants them from elsewhere (`root.OnKeyPreview`) |
-| `OnSelect`, `OnClosing` (`lambda<UI.TabItem>` -> `bool`), `OnClosed`, `OnReorder` (`lambda<int, int>`) | the hooks |
+| `AllowPin` (false), `SetPinned(tab, pinned)`, `PinnedCount()` | pinned pages: they stay before the others (`Add` and dragging keep them there), a pinned tab shows a pin (a click on it unpins the page), the others that can be closed show the pin button while the pointer is on them |
+| `OnSelect`, `OnClosing` (`lambda<UI.TabItem>` -> `bool`), `OnClosed`, `OnReorder` (`lambda<int, int>`), `OnPin` (`lambda<UI.TabItem>`) | the hooks |
 | `MaxTabWidth` (220), `ShowBorder`, `FillContent` (true: the pages lose their fixed size and fill the control) | the look |
 | `MostRecentOrder` (true), `RecentTabs()` | Ctrl+Tab goes through the pages in the order they were last used: while Ctrl is held, every Tab goes one further (Shift+Tab back); letting Ctrl go makes the page reached the last used one. A closed page gives way to the one used before it. false: in the order of the tabs |
 

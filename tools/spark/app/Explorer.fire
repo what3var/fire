@@ -65,6 +65,8 @@ namespace SparkApp {
             // (its default device, when it has one of its own - not ignored any more)
             if (this.bench.Devices != undefined) { this.bench.Devices.WorkspaceOpened(file) }
             this.bench.SetSmallMode(false)
+            // (its documents and panels as they were left - Workspace.fire)
+            this.bench.Workspaces.Restore(file)
             this.bench.Bar.TargetsNeeded()
             var services = this.bench.Services
             services.EnsureServe()
@@ -103,6 +105,8 @@ namespace SparkApp {
         public undefined Close() {
             this.OpeningEnded(true, "")
             if (this.Workspace == undefined) { return }
+            // (the arrangement of its documents and panels is kept for the next time)
+            this.bench.Workspaces.Leave()
             var services = this.bench.Services
             services.Plans.Close()
             services.Check.ProjectFile = undefined

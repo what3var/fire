@@ -48,6 +48,17 @@ namespace UI.Docking {
         public override undefined Closed(UI.TabItem tab) {
             if (this.Area != undefined) { this.Area.DocumentClosed(this, tab) }
         }
+        public override undefined Pinned(UI.TabItem tab) {
+            if (this.Area != undefined) { this.Area.DocumentPinned(tab) }
+        }
+        // a right click on the band of the tabs: the menu of the tab under the pointer (else of the selected one); elsewhere (the document) none
+        public override List<UI.MenuItem> BuiltInMenu(UI.Root root) {
+            if (this.Area == undefined || root.MouseY < this.Ay || root.MouseY >= this.Ay + this.TextHeight(root) + 10) { return undefined }
+            var hot = this.TabUnder(root, root.MouseX, root.MouseY)
+            var tab = hot >= 0 ? this.TabAt(hot) : this.SelectedTab
+            if (tab == undefined) { return undefined }
+            return this.KeepMenu(this.Area.TabMenu(tab))
+        }
         public override bool DragOutside(UI.Root root, defined int index, defined int px, defined int py) {
             if (this.Area == undefined) { return false }
             return this.Area.DragTab(root, this, index, px, py)
@@ -77,8 +88,11 @@ namespace UI.Docking {
     // other, with splitters between them. Every tab can be closed (x, middle button, Ctrl+W / Ctrl+F4), shows the dot of unsaved changes, is dragged to another
     // place - in its group, into another group, or to the edge of a group for a new group (also `MoveToNewGroup`) - and the tabs that do not fit are in the
     // menu at the right end of a group; Ctrl+Tab / Ctrl+Shift+Tab go through all documents in the order they were last used (while Ctrl is held). A group that
-    // becomes empty goes (the last stays). The hooks: OnSelect (another document is active), OnClosing (lambda<UI.TabItem> -> bool: a document with changes
-    // asks whether to save; false keeps it), OnClosed, OnReorder. An empty area shows `EmptyText`.
+    // becomes empty goes (the last stays). A document can be pinned (`AllowPin`, the default: the pin on its tab, its context menu, `Pin`): it stays at the
+    // front of its group and Close Others / Close All But Pinned (`CloseOthers`, `CloseAllButPinned`) leave it open. The context menu of a tab: pin/unpin,
+    // into a new group or the next one, close, close others, close all but pinned. The hooks: OnSelect (another document is active), OnClosing
+    // (lambda<UI.TabItem> -> bool: a document with changes asks whether to save; false keeps it), OnClosed, OnReorder, OnPin (lambda<UI.TabItem>: pinned
+    // or unpinned). An empty area shows `EmptyText`.
     [Markup "Documents"]
     class DocumentArea : UI.Element {
         List<UI.Docking.DocumentGroup> groups
@@ -88,12 +102,15 @@ namespace UI.Docking {
         defined int SplitterSize = 5
         public string EmptyText = ""
         public bool Shortcuts = true
+        public bool AllowPin = true
         public lambda OnSelect
         [Names "tab"]
         public bool lambda<UI.TabItem> OnClosing
         [Names "tab"]
         public lambda<UI.TabItem> OnClosed
         lambda<int, int> OnReorder
+        [Names "tab"]
+        public lambda<UI.TabItem> OnPin
         // the documents of all groups, the last used first; Ctrl+Tab walks it while Ctrl is held
         List<UI.TabItem> mru
         bool walking = false
@@ -114,15 +131,14 @@ namespace UI.Docking {
         defined int splitStart = 0
         defined int splitA = 0
         defined int splitB = 0
-        // the context menu of the tabs (made for the tab under the pointer)
-        List menuRows
         // a group emptied by closing its last document goes at the next layout
         bool dropEmpty = false
+        // the document of the last context menu of a tab (TabMenu)
+        UI.TabItem menuDocument
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.groups = new List<UI.Docking.DocumentGroup>()
             this.mru = new List<UI.TabItem>()
-            this.menuRows = new List()
             this.AddGroup(-1)
         }
 
@@ -143,10 +159,10 @@ namespace UI.Docking {
             g.Parent = this
             g.ParentChanged()
             g.Area = this
+            g.AllowPin = this.AllowPin
             if (at < 0 || at > this.groups.Count) { at = this.groups.Count }
             this.groups.Insert(at, g)
             if (this.CurrentGroup == undefined) { this.CurrentGroup = g }
-            this.MakeMenu(g)
             this.Invalidate()
             return g
         }
@@ -336,7 +352,7 @@ namespace UI.Docking {
             return g.Close(g.IndexOf(document))
         }
 
-        // Closes all documents (OnClosing may keep some); true if none is left.
+        // Closes all documents (OnClosing may keep some), the pinned ones too; true if none is left.
         public bool CloseAll() {
             var all = this.Documents()
             var i = all.Count - 1
@@ -345,6 +361,43 @@ namespace UI.Docking {
                 i = i - 1
             }
             return this.Count == 0
+        }
+
+        // Closes the documents that are not pinned (OnClosing may keep some); true if only pinned ones are left.
+        public bool CloseAllButPinned() { return this.CloseOthers(undefined) }
+
+        // Closes the documents except `keep` and the pinned ones (OnClosing may keep some); true if no other is left.
+        public bool CloseOthers(UI.TabItem keep) {
+            var all = this.Documents()
+            var i = all.Count - 1
+            var left = true
+            while (i >= 0) {
+                if (!(all[i] is alive)) {
+                    i = i - 1
+                    continue
+                }
+                UI.TabItem d = all[i]!UI.TabItem
+                if (d != keep && !d.IsPinned && !this.Close(d)) { left = false }
+                i = i - 1
+            }
+            return left
+        }
+
+        // Pins or unpins the document (it goes to the front of its group, or after the pinned ones); OnPin.
+        public undefined Pin(UI.TabItem document, bool pinned = true) {
+            var g = this.GroupOf(document)
+            if (g == undefined) { return }
+            g.SetPinned(document, pinned)
+        }
+
+        // The pinned documents, group by group.
+        public List PinnedDocuments() {
+            var list = new List()
+            var all = this.Documents()
+            for (var i = 0; i < all.Count; i = i + 1) {
+                if (all[i].IsPinned == true) { list.Add(all[i]) }
+            }
+            return list
         }
 
         // ---- the order of use (Ctrl+Tab) ----
@@ -421,6 +474,12 @@ namespace UI.Docking {
         public undefined GroupReordered(UI.Docking.DocumentGroup g, defined int from, defined int to) {
             var callback = Handler.Live(this.OnReorder)
             if (callback != undefined) { callback(from, to) }
+        }
+
+        public undefined DocumentPinned(UI.TabItem document) {
+            var callback = Handler.Live(this.OnPin)
+            if (callback != undefined) { callback(document) }
+            this.Invalidate()
         }
 
         public bool DocumentClosing(UI.TabItem document) {
@@ -526,31 +585,33 @@ namespace UI.Docking {
             this.Invalidate()
         }
 
-        // The context menu of the tabs: the tab under the pointer into a new group or into the next one, close it.
-        undefined MakeMenu(UI.Docking.DocumentGroup g) {
+        // The context menu of a tab (made anew for each right click on it, in the culture): pin or unpin it, into a new group or into the next one, close it,
+        // the others, all but the pinned ones.
+        public UI.MenuItem TabMenu(UI.TabItem d) {
+            this.menuDocument = d
             var holder = new UI.MenuItem("")
-            holder.Add(UI.Docking.Texts.Row("tabs.newGroup", func () on this => { this.MenuNewGroup() }))
-            holder.Add(UI.Docking.Texts.Row("tabs.nextGroup", func () on this => { this.MenuNextGroup() }))
+            if (this.AllowPin) {
+                holder.Add(new UI.MenuItem(UI.Docking.Texts.Get(d.IsPinned ? "tabs.unpin" : "tabs.pin"), func () on this => { this.MenuPin() }))
+                holder.Add(UI.MenuItem.Separator())
+            }
+            holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("tabs.newGroup"), func () on this => { this.MenuNewGroup() }))
+            holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("tabs.nextGroup"), func () on this => { this.MenuNextGroup() }))
             holder.Add(UI.MenuItem.Separator())
-            holder.Add(UI.Docking.Texts.Row("tabs.close", func () on this => { this.MenuClose() }))
-            g.SetContextMenu(holder)
+            holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("tabs.close"), func () on this => { this.MenuClose() }))
+            holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("tabs.closeOthers"), func () on this => { this.MenuCloseOthers() }))
+            holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("tabs.closeAllButPinned"), func () on this => { this.CloseAllButPinned() }))
+            return holder
         }
 
-        // The document the context menu is for: the tab under the pointer in the active group, else the selected one.
+        // the document of the last context menu (still open here: undefined otherwise - a document closed meanwhile is gone)
         UI.TabItem MenuDocument() {
-            var g = this.ActiveGroup()
-            var root = this.Host
-            if (root != undefined) {
-                for (var i = 0; i < this.groups.Count; i = i + 1) {
-                    UI.Docking.DocumentGroup each = this.groups[i]
-                    if (each.Contains(root.MouseX, root.MouseY)) {
-                        g = each
-                        var hot = each.TabUnder(root, root.MouseX, root.MouseY)
-                        if (hot >= 0) { return each.TabAt(hot) }
-                    }
-                }
-            }
-            return g.SelectedTab
+            var d = this.menuDocument
+            if (!(d is alive) || this.GroupOf(d) == undefined) { return undefined }
+            return d
+        }
+        undefined MenuPin() {
+            var d = this.MenuDocument()
+            if (d != undefined) { this.Pin(d, !d.IsPinned) }
         }
         undefined MenuNewGroup() {
             var d = this.MenuDocument()
@@ -570,6 +631,10 @@ namespace UI.Docking {
         undefined MenuClose() {
             var d = this.MenuDocument()
             if (d != undefined) { this.Close(d) }
+        }
+        undefined MenuCloseOthers() {
+            var d = this.MenuDocument()
+            if (d != undefined) { this.CloseOthers(d) }
         }
 
         // ---- layout ----

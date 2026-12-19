@@ -302,7 +302,11 @@
     "git.marks": "_Stany plików w eksploratorze",
     "git.marks.tip": "Pokazuje kolorową literę przy każdym zmienionym pliku (M zmieniony, A dodany, D usunięty, R zmieniona nazwa, ? nowy, ! konflikt) i * przy folderach, które takie pliki zawierają. Jedno git status obsługuje wszystkie; wyłączone, gdy folder nie jest repozytorium.",
     "tools.targets": "Zainstaluj dodatkowe _cele...",
-    "tools.targets.tip": "Otwiera stronę Dodatkowe cele kreatora konfiguracji: stare systemy (DOS, Windows 3.1/9x, BIOS z Open Watcom), ESP32 i ESP8266 - pobierane i instalowane obok forge."
+    "tools.targets.tip": "Otwiera stronę Dodatkowe cele kreatora konfiguracji: stare systemy (DOS, Windows 3.1/9x, BIOS z Open Watcom), ESP32 i ESP8266 - pobierane i instalowane obok forge.",
+    "file.closeAll": "Zamknij wszystkie oprócz przypiętych",
+    "file.closeAll.tip": "Zamyka wszystkie dokumenty, które nie są przypięte (dokument ze zmianami najpierw pyta).",
+    "file.pin": "Przypnij / odepnij dokument",
+    "file.pin.tip": "Przypina aktywny dokument: jego karta zostaje z przodu, „Zamknij wszystkie oprócz przypiętych” go nie zamyka, a po ponownym otwarciu obszaru roboczego jest znów przypięty."
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
@@ -457,7 +461,9 @@
     "progress.tip": "Postęp",
     "git": "git: {branch}",
     "git.tip": "Bieżąca gałąź (git: gałąź), ile commitów czeka na push i pull i ile plików zmieniono. Kliknięcie otwiera widok repozytorium.",
-    "gitChanges": "{count} zmienionych"
+    "gitChanges": "{count} zmienionych",
+    "pinned": "{file} jest przypięty.",
+    "unpinned": "{file} nie jest już przypięty."
   },
   "documents": {
     "empty": "Otwórz plik (Ctrl+O) lub projekt (Ctrl+Shift+O)",
@@ -1991,5 +1997,9 @@
     "blocked": "Okno nie reagowało przez {seconds} s. Co trwało długo: {what}. {hint}",
     "blocked.how": "FIRE_SPARK_TRACE=1 (lub opcja --trace) zapisuje dziennik tego, na co idzie czas (docs/tools/spark.md, Trace).",
     "blocked.file": "Dziennik jest w {file}."
+  },
+  "workspace": {
+    "missing": "spark: {file} z ostatniej sesji tego obszaru roboczego już nie istnieje - nie został otwarty.",
+    "failed": "spark: nie udało się przywrócić wszystkich dokumentów obszaru roboczego ({reason})."
   }
 }

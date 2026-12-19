@@ -72,10 +72,13 @@ From the outside in it holds: the status bar (bottom), the four **toolstrip pane
 | `AddTabbed(window, other)` | adds a tool window as a tab to the pane of `other` |
 | `AddFloating(window, x, y, width, height)` | lets a tool window float |
 | `SetSideSize(side, size)`, `LeftSize` ... | the width (left, right) or height (top, bottom) of an edge |
-| `ToolWindows()`, `FindToolWindow(title)`, `ToolStrips()` | all tool windows (docked, floating, hidden), all strips |
+| `ToolWindows()`, `FindToolWindow(title)`, `ToolStrips()` | all tool windows (docked, floating, hidden to an edge, hidden), all strips |
 | `LeftPanes` ..., `Floats`, `Hidden` | the panes of the edges, the floating frames, the hidden tool windows |
 | `Documents()` | the [document area](#documents) in the centre (made and set as the content the first time) |
 | `SeparateWindows` | floating panes in [windows of their own](#windows-of-their-own) (default false: inside the manager) |
+| `AutoHidePane(pane)`, `AutoHideTool(window)`, `PinTool(window)`, `PinAll()` | [auto hide](#auto-hide): a docked pane to the strip of its edge, a window docked again (with its group) |
+| `AutoHidden(side)`, `SlideOut(window, focus)`, `SlideIn()`, `SlidOut`, `SlidePane` | the windows hidden to an edge, the one slid out and the pane that shows it |
+| `HoverCycles` (20), `LeaveCycles` (40), `SlideSteps` (4) | cycles of pointing before a tab slides its window out, cycles away from it before it slides back, cycles of the slide (0: at once) |
 
 The **splitters** - between an edge and the centre, and between two panes of an edge - are dragged with the mouse; an edge keeps at least `minCenter` pixels for the centre.
 
@@ -89,14 +92,17 @@ it loses a fixed width and height).
 | `Title`, `Icon` (a `UI.Geometry`, shown in the caption) | |
 | `CanClose`, `CanFloat` | may the user close it, let it float |
 | `OnClose` | a lambda, called when it is closed (the close button, or `Close()`) |
-| `Show()` | shows a hidden window where it was: as a tab of its last pane if that still exists, otherwise in a pane of its own at its place along the edge, or floating; a visible one becomes the visible tab |
+| `Show()` | shows a hidden window where it was: as a tab of its last pane if that still exists, otherwise in a pane of its own at its place along the edge, or floating (one closed from the strip of its edge: back in that strip); a visible one becomes the visible tab (one in the strip of its edge slides out) |
 | `Hide()`, `Close()` | hides it (Close calls `OnClose` first) |
 | `Float(x = -1, y = -1)`, `DockTo(side)` | lets it float (-1: where it floated last), docks it at an edge |
-| `Activate()` | makes it the visible tab of its pane |
-| `IsDocked`, `IsFloating`, `IsHidden`, `Side`, `Pane()` | where it is |
+| `SetAutoHide(hide)` | hides its pane to its edge (a hidden or floating window is docked at its last edge first) or docks it again with its group ([auto hide](#auto-hide)) |
+| `Activate()` | makes it the visible tab of its pane; one hidden to its edge slides out with the focus |
+| `IsDocked`, `IsFloating`, `IsHidden`, `IsAutoHidden`, `IsSlidOut`, `Side`, `Pane()` | where it is (`Side` of a window hidden to an edge: that edge) |
+| `AutoHide` (markup) | starts hidden to its edge (`DockSide`), with the others of its `Group` |
 
-A **pane** (`UI.Docking.DockPane`) shows one or more tool windows: the caption with the title of the visible one (in the accent colour while the focus is inside), a button to
-float/dock and the close button; with several windows tabs at the bottom. A click on the caption gives the focus to the first element of the window that takes it.
+A **pane** (`UI.Docking.DockPane`) shows one or more tool windows: the caption with the title of the visible one (in the accent colour while the focus is inside), the pin
+button (docked: [auto hide](#auto-hide)), a button to float/dock and the close button; with several windows tabs at the bottom. A click on the caption gives the focus to the
+first element of the window that takes it. Its context menu (a right click on the caption): Float or Dock, Auto hide (docked), Close.
 
 **With the mouse:**
 
@@ -105,6 +111,17 @@ float/dock and the close button; with several windows tabs at the bottom. A clic
   Releasing over a guide docks it there, elsewhere it stays floating.
 * **Double click** on the caption, or the float button: a docked pane floats, a floating one goes back to the edge it came from.
 * A floating pane is **resized** at its edges and corners.
+
+### Auto hide
+
+The **pin button** of a docked pane (or *Auto hide* in its context menu, `AutoHidePane`, `ToolWindow.SetAutoHide(true)`) hides the pane to its edge: its windows become
+tabs in a narrow **strip** at that edge (inside the toolstrip panels; at the left and right edge the titles read from the top down; the windows of one pane are one group,
+with a gap to the next), and the centre gets the room. Pointing at a tab for `HoverCycles` cycles, or clicking it, **slides** its window out over the centre and the docked
+panes - as wide (left, right) or high (top, bottom) as the edge's size - in `SlidePane`, a pane whose pin lies on its side. It slides back by itself: one opened by pointing
+when the pointer has been away from it and its tab for `LeaveCycles` cycles, one opened by a click or `Activate()` (or one the focus went into) when the focus goes elsewhere;
+a click on its tab lets it slide back too. Its pin button (or *Dock* in its context menu, `PinTool`, `SetAutoHide(false)`) docks the group again as one pane where it was,
+with that window as the visible tab. A window closed from the strip comes back there with `Show()` (`Activate()` slides it out); `DockTo`, `Float` and dragging take it out of the strip.
+`PinAll()` docks every hidden one again.
 
 ## Toolstrips
 
@@ -149,8 +166,10 @@ docs.OnClosing = func (UI.TabItem d) => { return !d.IsDirty }   // false keeps i
 |---|---|
 | `Open(document)`, `OpenNew(title, content, path = "")` | a `UI.Docking.Document` (a `TabItem` with `Path`, shown as the tooltip of its tab, and `CanClose`) as the last tab, made the active one |
 | `Find(path)`, `Activate(document)`, `ActiveDocument` | the open document of a file (to activate it instead of opening it twice) |
-| `DirtyDocuments()`, `CloseAll()` | the documents with unsaved changes; closing all (OnClosing may keep some; true when none is left) |
-| `OnSelect`, `OnClosing`, `OnClosed`, `OnReorder` | the hooks of the TabControl |
+| `DirtyDocuments()`, `CloseAll()` | the documents with unsaved changes; closing all, the pinned ones too (OnClosing may keep some; true when none is left) |
+| `Pin(document, pinned = true)`, `PinnedDocuments()`, `AllowPin` (default true) | pinning: a pinned document stays at the front of its group (after the other pinned ones), its tab shows a pin - a click on it unpins it; the other tabs show the pin button while the pointer is on them |
+| `CloseOthers(document)`, `CloseAllButPinned()` | close the documents but that one and the pinned ones / but the pinned ones |
+| `OnSelect`, `OnClosing`, `OnClosed`, `OnReorder`, `OnPin` | the hooks of the TabControl (`OnPin`: a document was pinned or unpinned) |
 | `EmptyText` | shown while no document is open |
 
 Every tab can be closed (its x, the middle button, Ctrl+W, Ctrl+F4), is dragged to another place, and those that do not fit are in the menu at the right end;
@@ -167,8 +186,9 @@ the other, with splitters between them that the user drags:
 | `Documents()`, `Count`, `TabAt(i)`, `SelectedIndex`, `Select(i)`, `Close(document)` | all documents, group by group |
 
 With the mouse a tab dragged out of its band goes into another group (its middle) or into a new group (the outer quarter of a group, left or right); a
-shaded area shows where. The context menu of the tabs has "New group", "Move to the next group" and "Close". A group that becomes empty goes (the last one
-stays).
+shaded area shows where. The context menu of a tab (a right click on its tab, made in the culture of that moment - `TabMenu(document)`) has "Pin tab" (or
+"Unpin tab"), "New group", "Move to the next group", "Close", "Close others" and "Close all but pinned"; a right click inside a document leaves it to the document.
+A pinned tab stays among the pinned ones when it is dragged, another one after them. A group that becomes empty goes (the last one stays).
 
 ## Windows of their own
 
