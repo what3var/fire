@@ -38,7 +38,7 @@ namespace Assistant {
         public Assistant.Phase Phase = Assistant.Phase.Idle
         // What the bubble shows, and its choices (texts); Changed says that one of them changed since the last Tick.
         public string Text = ""
-        public List Choices = new List()
+        public List<string> Choices = new List<string>()
         // While the model thinks: what it did so far (the tools it called, a line each) - the thought bubble shows it.
         List Activity = new List()
         defined int thinkingTicks = 0
@@ -921,8 +921,8 @@ namespace Assistant {
         }
 
         // The open sparks for the menu: id, project (and the current one).
-        public List SparkIds() {
-            var ids = new List()
+        public List<string> SparkIds() {
+            var ids = new List<string>()
             foreach (x in this.links) {
                 Assistant.SparkLink l = x
                 ids.Add(l.Id)

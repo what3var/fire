@@ -97,7 +97,7 @@ terminal).
 
 ## The tables are data
 
-The tools and the package managers are two lists, `Setup.Tools.Catalog()` and `Setup.Tools.Managers()`. The assistant adds more without new code:
+The tools and the package managers are two lists, `Setup.Tools.Catalog()` (a `List<Setup.ToolDefinition>`) and `Setup.Tools.Managers()` (a `List<Setup.PackageManager>`). The assistant adds more without new code:
 
 ```fire
 Setup.Tools.Define(new Setup.ToolDefinition("cc", "gcc")

@@ -104,9 +104,9 @@ class Model {
             return 1
         }
     }
-    public List Animations {
+    public List<string> Animations {
         get {
-            var list = new List()
+            var list = new List<string>()
             if (this.ModelHandle > 0) {
                 var n = __S3DModelInfo(this.ModelHandle, 1)
                 for (var i = 0; i < n; i++) { list.Add(__S3DModelName(this.ModelHandle, 0, i)) }
@@ -677,19 +677,19 @@ class Camera {
 // The space: objects, cameras, lights and textures, each also reachable by a key.
 class Scene {
     public defined int H
-    public List Objects
-    public List Cameras
-    public List Lights
-    public List Textures
+    public List<Object> Objects
+    public List<Camera> Cameras
+    public List<Light> Lights
+    public List<Texture> Textures
     List keys          // a key, its item, a key, its item, ...
 
     construct() {
         this.H = __S3DNew(4)
         if (this.H == 0) { throw new Scene3DException("No memory for a scene.") }
-        this.Objects = new List()
-        this.Cameras = new List()
-        this.Lights = new List()
-        this.Textures = new List()
+        this.Objects = new List<Object>()
+        this.Cameras = new List<Camera>()
+        this.Lights = new List<Light>()
+        this.Textures = new List<Texture>()
         this.keys = new List()
     }
 

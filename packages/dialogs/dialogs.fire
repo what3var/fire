@@ -656,7 +656,7 @@ namespace Dialogs {
         // the rows of the file type menu while it is open (the menu does not own them)
         List<UI.MenuItem> typeRows
         public List<string> FilterNames
-        public List FilterPatterns
+        public List<string> FilterPatterns
         public defined int FilterAt = 0
         public bool FoldersOnly = false
         // Several files can be chosen (set by OpenFileDialog from MultiSelect; never by the others)
@@ -900,7 +900,7 @@ namespace Dialogs {
 
         public undefined ParseFilter() {
             replace this.FilterNames = new List<string>()
-            replace this.FilterPatterns = new List()
+            replace this.FilterPatterns = new List<string>()
             
             if (this.Filter != "") {
                 var parts = this.Filter.Split("|")

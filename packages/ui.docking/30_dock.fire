@@ -1239,8 +1239,8 @@ namespace UI.Docking {
         }
 
         // All strips: docked and floating.
-        public List ToolStrips() {
-            var list = new List()
+        public List<UI.Docking.ToolStrip> ToolStrips() {
+            var list = new List<UI.Docking.ToolStrip>()
             foreach (side in UI.Dock.Values()) {
                 var panel = this.PanelOf(side!UI.Dock)
                 for (var i = 0; i < panel.Strips.Count; i = i + 1) { list.Add(panel.Strips[i]) }
@@ -1590,8 +1590,8 @@ namespace UI.Docking {
         }
 
         // All tool windows: docked, floating and hidden.
-        public List ToolWindows() {
-            var list = new List()
+        public List<UI.Docking.ToolWindow> ToolWindows() {
+            var list = new List<UI.Docking.ToolWindow>()
             foreach (side in UI.Dock.Values()) {
                 var panes = this.PanesOf(side!UI.Dock)
                 for (var i = 0; i < panes.Count; i = i + 1) {

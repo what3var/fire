@@ -122,8 +122,8 @@ namespace Circuits {
         }
 
         /// <summary>The pins elements can be bound to: "name.N" for every pin of every element with a name (Wires, Texts, Scopes and the like have none).</summary>
-        public List PinNames() {
-            var names = new List()
+        public List<string> PinNames() {
+            var names = new List<string>()
             foreach (e in this.elements) {
                 if (e.Name == "" || e.Type == "Wire" || e.Type == "Scope" || e.Type == "Text") { continue }
                 for (int i = 0; i < e.Pins.Count / 2; i++) { names.Add(e.Name + "." + (i + 1)) }

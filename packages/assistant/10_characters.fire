@@ -21,7 +21,7 @@ namespace Assistant {
             this.Hello = hello
         }
 
-        static List all = undefined
+        static List<Assistant.Character> all = undefined
 
         // (the renderer draws on whole pixels)
         static defined int I(defined float v) { return trust Math.Round(v)!int }
@@ -38,10 +38,10 @@ namespace Assistant {
             r.FillRoundRect(Assistant.Character.I(x), Assistant.Character.I(y), Assistant.Character.I(w), Assistant.Character.I(h), Assistant.Character.I(rad), b)
         }
 
-        public static List All() {
+        public static List<Assistant.Character> All() {
             if (Assistant.Character.all != undefined) { return Assistant.Character.all }
-            Assistant.Character.all = new List()
-            List a = Assistant.Character.all
+            Assistant.Character.all = new List<Assistant.Character>()
+            List<Assistant.Character> a = Assistant.Character.all
             a.Add(new Assistant.Character("sparky", "Sparky", "You are Sparky, a small, lively flame. You are cheerful and quick, and you keep it short.",
                 "Hi, I'm Sparky! Ask me about fire, or let me watch for errors."))
             a.Add(new Assistant.Character("flint", "Flint", "You are Flint, a calm stone with a spark. You answer briefly and to the point.",
@@ -53,10 +53,10 @@ namespace Assistant {
 
         public static Assistant.Character Find(string id) {
             foreach (x in Assistant.Character.All()) {
-                Assistant.Character c = x!Assistant.Character
+                Assistant.Character c = x
                 if (c.Id == id) { return c }
             }
-            return Assistant.Character.All()[0]!Assistant.Character
+            return Assistant.Character.All()[0]
         }
 
         // Paints the character into the area (x, y, w, h); `frame` counts up by one per frame (about 60 a second).

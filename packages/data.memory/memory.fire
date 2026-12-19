@@ -104,16 +104,16 @@ namespace Data {
     class MemTable {
         public string Name
         public List<Data.MemColumn> Columns         // Data.MemColumn
-        public List Rows            // any[] per row
+        public List<any> Rows       // any[] per row
         public List<Data.MemNode> Checks          // Data.MemNode: the CHECK conditions of the columns and the table
-        public List CheckTexts      // their text (for the message)
+        public List<string> CheckTexts      // their text (for the message)
         public int NextId
         construct(string name) {
             this.Name = name
             this.Columns = new List<Data.MemColumn>()
-            this.Rows = new List()
+            this.Rows = new List<any>()
             this.Checks = new List<Data.MemNode>()
-            this.CheckTexts = new List()
+            this.CheckTexts = new List<string>()
             this.NextId = 1
         }
         public int IndexOf(string column) {
@@ -1122,7 +1122,7 @@ namespace Data {
         }
 
         // The rows of a SELECT (an empty list for the others).
-        public List Execute(Data.MemNode n) {
+        public List<any> Execute(Data.MemNode n) {
             var store = this.connection.Store
             string kind = n.Kind
             if (kind == "select") { return this.Select(n) }
@@ -1214,7 +1214,7 @@ namespace Data {
                 for (var i = 0; i < store.Indexes.Count; i++) {
                     Data.MemIndex x = store.Indexes[i]
                     if (x.Name.ToLower() == name.ToLower()) {
-                        if (n.Value == true) { return new List() }
+                        if (n.Value == true) { return new List<any>() }
                         Data.MemoryDriver.Fail("index " + name + " already exists")
                     }
                 }
@@ -1239,7 +1239,7 @@ namespace Data {
             else if (kind == "savepoint") { this.connection.Savepoint(n.Name) }
             else if (kind == "release") { this.connection.Release(n.Name) }
             else if (kind == "rollbackto") { this.connection.RollbackTo(n.Name) }
-            return new List()
+            return new List<any>()
         }
 
         static Data.MemColumn ColumnOf(Data.MemNode def) {

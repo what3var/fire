@@ -293,7 +293,7 @@ class Slicer {
 
     // Returns a List of ToolPath (empty if no place is wide enough for the line width). The mask: a framebuffer whose set pixels
     // (palette: index not 0, RGBA: visible and not black) are milled out - usually from Framebuffer.ToMask.
-    public List Slice(Framebuffer mask) {
+    public List<ToolPath> Slice(Framebuffer mask) {
         if (this.overlap < 0 || this.overlap > 0.95) {
             throw new GraphicsException("The overlap must be between 0 and 0.95.")
         }
@@ -301,7 +301,7 @@ class Slicer {
         if (raw is of int) {
             throw new GraphicsException(__GRPHFbLastError())
         }
-        var paths = new List()
+        var paths = new List<ToolPath>()
         for (var i = 0; i < raw.length; i = i + 1) {
             any entry = raw[i]
             var path = new ToolPath(entry[0], entry[1], entry[2])
@@ -509,7 +509,7 @@ class Renderer {
     public defined float Scale = 1.0
     // The drawing calls as data (http.pages replays them on a canvas of the browser): a list of JSON arrays in pixels of the framebuffer, ["u"] for a
     // call that cannot be replayed (an image, a blur). Undefined (the default): nothing is recorded.
-    public List Recording = undefined
+    public List<string> Recording = undefined
     // (the options of TrueType text, see TextHinting ... TextContrast: the flags of the C renderer - 1 hinting, 2 gamma, 4 ligatures, 8 kerning, 16 LCD, 32 BGR, 64 bold)
     defined int textFlags = 15
     defined int textContrast = 50

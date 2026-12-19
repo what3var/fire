@@ -388,8 +388,8 @@ namespace Data {
     /// <summary>The rest of the rows of a result that a command interrupted.</summary>
     class TdsParked {
         public defined int Token
-        public List Rows
-        construct(defined int token, List rows) {
+        public List<any> Rows        // any[] per row
+        construct(defined int token, List<any> rows) {
             this.Token = token
             this.Rows = take rows
         }
@@ -1493,7 +1493,7 @@ namespace Data {
         undefined Park() {
             int token = this.StreamToken
             this.StreamToken = 0
-            var rows = new List()
+            var rows = new List<any>()
             while (!this.AtEnd) {
                 int t = this.Byte()
                 if (t == 0xD1 || t == 0xD2) { rows.Add(this.ReadRow(t == 0xD2)) }

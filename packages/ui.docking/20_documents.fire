@@ -266,8 +266,8 @@ namespace UI.Docking {
         }
 
         // All documents, group by group.
-        List Documents() {
-            var list = new List()
+        List<UI.TabItem> Documents() {
+            var list = new List<UI.TabItem>()
             for (var i = 0; i < this.groups.Count; i = i + 1) {
                 UI.Docking.DocumentGroup g = this.groups[i]
                 for (var k = 0; k < g.Tabs.Count; k = k + 1) { list.Add(g.Tabs[k]) }
@@ -336,8 +336,8 @@ namespace UI.Docking {
         }
 
         // The documents with unsaved changes.
-        public List DirtyDocuments() {
-            var list = new List()
+        public List<UI.TabItem> DirtyDocuments() {
+            var list = new List<UI.TabItem>()
             var all = this.Documents()
             for (var i = 0; i < all.Count; i = i + 1) {
                 if (all[i].IsDirty == true) { list.Add(all[i]) }
@@ -391,8 +391,8 @@ namespace UI.Docking {
         }
 
         // The pinned documents, group by group.
-        public List PinnedDocuments() {
-            var list = new List()
+        public List<UI.TabItem> PinnedDocuments() {
+            var list = new List<UI.TabItem>()
             var all = this.Documents()
             for (var i = 0; i < all.Count; i = i + 1) {
                 if (all[i].IsPinned == true) { list.Add(all[i]) }
@@ -411,8 +411,8 @@ namespace UI.Docking {
         }
 
         // The documents, the last used first.
-        public List RecentDocuments() {
-            var list = new List()
+        public List<UI.TabItem> RecentDocuments() {
+            var list = new List<UI.TabItem>()
             for (var i = 0; i < this.mru.Count; i = i + 1) { list.Add(this.mru[i]) }
             return list
         }

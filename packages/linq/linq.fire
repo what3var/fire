@@ -169,7 +169,7 @@ class LinqRangeEnumerator : IEnumerator {
 
 class Linq {
     // An enumerator for everything iterable: objects with GetEnumerator() and arrays (which are also IEnumerable)
-    public static IEnumerator Iter(IEnumerable source) { return source.GetEnumerator() }
+    public static IEnumerator<any> Iter(IEnumerable source) { return source.GetEnumerator() }
 
     // Reads the member chain `path` (names from outside to inside) from `obj` - via reflection, i.e. with its access rules;
     // the last member must match `kind` ("field", "property" or "member")
@@ -270,30 +270,30 @@ class Query<T> : IEnumerable<T> {
     // Projection onto a member, chosen via selector: `list.SelectMember(p => p.name)` (field or property), `SelectField` (a field only),
     // `SelectProperty` (a property only) - the lambda must be a pure member chain (see `lambda member<T>`). Unlike
     // `Select(fn)` the access goes via reflection (with its access rules) and a member of the wrong kind is a ReflectionException.
-    public Query SelectField(lambda field<class> sel) {
+    public Query<any> SelectField(lambda field<class> sel) {
         var f = this.factory
         any path = flat sel.Path   // (the selector dies with this call; the query keeps its own copy)
-        var query = new Query(() => new LinqSelectEnumerator((taking f)(), x => Linq.GetPath(x, (taking path), "field")))
+        var query = new Query<any>(() => new LinqSelectEnumerator((taking f)(), x => Linq.GetPath(x, (taking path), "field")))
         path.TakeTo(query)
         return query
     }
-    public Query SelectProperty(lambda property<class> sel) {
+    public Query<any> SelectProperty(lambda property<class> sel) {
         var f = this.factory
         any path = flat sel.Path   // (the selector dies with this call; the query keeps its own copy)
-        var query = new Query(() => new LinqSelectEnumerator((taking f)(), x => Linq.GetPath(x, (taking path), "property")))
+        var query = new Query<any>(() => new LinqSelectEnumerator((taking f)(), x => Linq.GetPath(x, (taking path), "property")))
         path.TakeTo(query)
         return query
     }
-    public Query SelectMember(lambda member<class> sel) {
+    public Query<any> SelectMember(lambda member<class> sel) {
         var f = this.factory
         any path = flat sel.Path   // (the selector dies with this call; the query keeps its own copy)
-        var query = new Query(() => new LinqSelectEnumerator((taking f)(), x => Linq.GetPath(x, (taking path), "member")))
+        var query = new Query<any>(() => new LinqSelectEnumerator((taking f)(), x => Linq.GetPath(x, (taking path), "member")))
         path.TakeTo(query)
         return query
     }
-    public Query SelectMany(lambda<T> fn) {
+    public Query<any> SelectMany(lambda<T> fn) {
         var f = this.factory
-        return new Query(() => new LinqSelectManyEnumerator((taking f)(), (taking fn)))
+        return new Query<any>(() => new LinqSelectManyEnumerator((taking f)(), (taking fn)))
     }
     public Query<T> Take(defined int n) {
         var f = this.factory
@@ -481,10 +481,10 @@ class Query<T> : IEnumerable<T> {
 class extends List {
     public Query<T> Where(bool lambda<T> pred) { return Linq.From(this).Where(pred) }
     Query<R> Select<R>(R lambda<T> fn) { return Linq.From(this).Select(fn) }
-    public Query SelectField(lambda field<class> sel) { return Linq.From(this).SelectField(sel) }
-    Query SelectProperty(lambda property<class> sel) { return Linq.From(this).SelectProperty(sel) }
-    Query SelectMember(lambda member<class> sel) { return Linq.From(this).SelectMember(sel) }
-    Query SelectMany(lambda<T> fn) { return Linq.From(this).SelectMany(fn) }
+    public Query<any> SelectField(lambda field<class> sel) { return Linq.From(this).SelectField(sel) }
+    Query<any> SelectProperty(lambda property<class> sel) { return Linq.From(this).SelectProperty(sel) }
+    Query<any> SelectMember(lambda member<class> sel) { return Linq.From(this).SelectMember(sel) }
+    Query<any> SelectMany(lambda<T> fn) { return Linq.From(this).SelectMany(fn) }
     public Query<T> Take(defined int n) { return Linq.From(this).Take(n) }
     public Query<T> Skip(defined int n) { return Linq.From(this).Skip(n) }
     public Query<T> TakeWhile(bool lambda<T> pred) { return Linq.From(this).TakeWhile(pred) }
@@ -525,10 +525,10 @@ class extends List {
 class extends array {
     public Query<any> Where(bool lambda<any> pred) { return Linq.From(this).Where(pred) }
     Query<R> Select<R>(R lambda<any> fn) { return Linq.From(this).Select(fn) }
-    public Query SelectField(lambda field<class> sel) { return Linq.From(this).SelectField(sel) }
-    public Query SelectProperty(lambda property<class> sel) { return Linq.From(this).SelectProperty(sel) }
-    public Query SelectMember(lambda member<class> sel) { return Linq.From(this).SelectMember(sel) }
-    Query SelectMany(lambda<any> fn) { return Linq.From(this).SelectMany(fn) }
+    public Query<any> SelectField(lambda field<class> sel) { return Linq.From(this).SelectField(sel) }
+    public Query<any> SelectProperty(lambda property<class> sel) { return Linq.From(this).SelectProperty(sel) }
+    public Query<any> SelectMember(lambda member<class> sel) { return Linq.From(this).SelectMember(sel) }
+    Query<any> SelectMany(lambda<any> fn) { return Linq.From(this).SelectMany(fn) }
     Query<any> Take(defined int n) { return Linq.From(this).Take(n) }
     Query<any> Skip(defined int n) { return Linq.From(this).Skip(n) }
     Query<any> TakeWhile(bool lambda<any> pred) { return Linq.From(this).TakeWhile(pred) }

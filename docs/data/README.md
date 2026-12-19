@@ -49,7 +49,7 @@ once. Several threads that work on the same file at the same time each open a co
 | `Query(sql, [args])` | the rows one by one: `foreach (row in db.Query(...))` - the statement is read while the loop goes and ends with it (or with `Close()` on the reader) |
 | `Rows(sql, [args])` | all rows at once (`List<Data.Row>`) |
 | `Scalar(sql, [args])` | the first value of the first row (undefined: no row or NULL) |
-| `QueryList(typeName, sql, [args])` | the rows as objects of a class or record (a `List`) |
+| `QueryList(typeName, sql, [args])` | the rows as objects of a class or record (a `List<any>`: the class is named at run time - `db.All<T>()` and `From<T>()` give a `List<T>`) |
 | `QueryOne(typeName, sql, [args])` | the first row as such an object (undefined: no row) |
 | `LastInsertId` | the key the last INSERT of the connection generated |
 
@@ -488,7 +488,7 @@ database without running it, `db.CreateScriptOf(types)` that of several (each ta
 
 A migration is a class of the program with `[Migration n, "title"]` and `Up(Data.Migrator m)` (and `Down` to undo it). `db.Migrate()` runs the ones that
 have not run on the database, in the order of their numbers, each in a transaction; the table `_fire_migrations` keeps which ran.
-`db.MigrateTo(n)` goes up to `n` or down (with the `Down` methods, the newest first); `db.Applied()` gives the numbers that ran.
+`db.MigrateTo(n)` goes up to `n` or down (with the `Down` methods, the newest first); `db.Applied()` gives the numbers that ran (a `List<int>`).
 
 ```fire
 [Migration 2, "email"]
@@ -514,7 +514,7 @@ SQL Server and the in-memory database alike: `CreateTable(table, [m.Key("id"), m
 columns, so that they still do the same when the class has changed). A migration that throws is rolled back and nothing of it is recorded; on MySQL and
 MariaDB a change of a table (CREATE, ALTER, DROP) cannot be rolled back - it commits on its own -, so there the steps before the failure stay.
 
-`db.Schema()` reads the tables as the database has them: `Data.SchemaTable` (`Name`, `Columns` of `Data.SchemaColumn` - `Name`, `Type` as the
+`db.Schema()` reads the tables as the database has them (a `List<Data.SchemaTable>`): `Data.SchemaTable` (`Name`, `Columns` of `Data.SchemaColumn` - `Name`, `Type` as the
 database names it, `Nullable`, `Key` -, `Indexes` of `Data.SchemaIndex` - `Name`, `Column`, `Unique`).
 
 ### forge data

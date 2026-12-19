@@ -55,10 +55,10 @@ namespace Audio {
         public static bool Available() { return __AudioSupported() == 1 }
 
         // The names of the devices: "sim" first, then the real ones ("default", "pulse", "alsa" on Linux, "default" and the names of the devices on Windows, "pwm" on an ESP32 - there with a pin: "pwm:25").
-        public static List Devices() {
+        public static List<string> Devices() {
             var all = __AudioDevices()
             if (all == undefined) { Audio.Errors.Throw() }
-            var list = new List()
+            var list = new List<string>()
             for (var i = 0; i < all.length; i++) { list.Add(all[i]) }
             return list
         }
@@ -67,10 +67,10 @@ namespace Audio {
         static bool InputAvailable() { return __AudioInSupported() == 1 }
 
         // The names of the inputs: "sim" first, then the real ones ("default", "pulse", "alsa" on Linux, "default" and the names of the devices on Windows and macOS).
-        public static List Inputs() {
+        public static List<string> Inputs() {
             var all = __AudioInDevices()
             if (all == undefined) { Audio.Errors.Throw() }
-            var list = new List()
+            var list = new List<string>()
             for (var i = 0; i < all.length; i++) { list.Add(all[i]) }
             return list
         }

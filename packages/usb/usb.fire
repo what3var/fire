@@ -171,17 +171,17 @@ namespace Usb {
         static bool Available() { return __UsbSupported() == 1 }
 
         // The devices: "sim" first, then those of the machine.
-        public static List Devices() {
+        public static List<Usb.DeviceInfo> Devices() {
             var all = __UsbDevices()
             if (all == undefined) { Usb.Errors.Throw() }
-            var list = new List()
+            var list = new List<Usb.DeviceInfo>()
             for (var i = 0; i < all.length; i++) { list.Add(new Usb.DeviceInfo(all[i])) }
             return list
         }
 
         // The devices with this vendor and product id (and serial number, unless it is empty).
-        public static List Find(defined int vendorId, defined int productId, string serialNumber = "") {
-            var found = new List()
+        public static List<Usb.DeviceInfo> Find(defined int vendorId, defined int productId, string serialNumber = "") {
+            var found = new List<Usb.DeviceInfo>()
             var all = Usb.Bus.Devices()   // (a variable: the devices must outlive the loop - return hands the ones in `found` on, SPEC 2.1)
             foreach (d in all) {
                 if (d.VendorId == vendorId && d.ProductId == productId && (serialNumber == "" || d.SerialNumber == serialNumber)) { found.Add(d) }
@@ -231,11 +231,11 @@ namespace Usb {
         }
 
         // The endpoints of all interfaces and alternate settings.
-        public List Endpoints() {
+        public List<Usb.Endpoint> Endpoints() {
             this.CheckOpen()
             var all = __UsbEndpoints(this.handle)
             if (all == undefined) { Usb.Errors.Throw() }
-            var list = new List()
+            var list = new List<Usb.Endpoint>()
             for (var i = 0; i < all.length; i++) { list.Add(new Usb.Endpoint(all[i])) }
             return list
         }
@@ -349,7 +349,7 @@ namespace Usb {
             var inEp = -1
             var packet = 64
             foreach (item in this.Endpoints()) {
-                Usb.Endpoint e = item!Usb.Endpoint
+                Usb.Endpoint e = item
                 if (e.Interface == interfaceNumber && e.AlternateSetting == 0 && e.Type == 2) {
                     if (e.IsIn && inEp < 0) {
                         inEp = e.Address

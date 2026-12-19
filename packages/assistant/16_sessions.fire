@@ -55,8 +55,8 @@ namespace Assistant {
         }
 
         // The ids of the sessions, the one used last first.
-        public static List All() {
-            var ids = new List()
+        public static List<string> All() {
+            var ids = new List<string>()
             var times = new List()
             string dir = Assistant.Session.Store()
             if (!IO.Directory.Exists(dir)) { return ids }

@@ -13,7 +13,7 @@ namespace UI {
         public string Category = ""
         public string Description = ""
         public UI.PropertyKind Kind = UI.PropertyKind.Text
-        public List Targets
+        public List<any> Targets
         public string Member = ""
         public any lambda Getter
         public lambda<any> Setter
@@ -31,7 +31,7 @@ namespace UI {
         construct(string name = "", UI.PropertyKind kind = UI.PropertyKind.Text, any target = undefined, string member = "") {
             this.Name = name
             this.Kind = kind
-            this.Targets = new List()
+            this.Targets = new List<any>()
             if (target != undefined) { this.Targets.Add(target) }
             if (member == "") { member = name }
             this.Member = member
@@ -199,8 +199,8 @@ namespace UI {
         }
 
         // The choices as a List.
-        public List ChoiceList() {
-            var list = new List()
+        public List<any> ChoiceList() {
+            var list = new List<any>()
             any c = this.Choices
             if (c == undefined) { return list }
             if (c is of List) {
@@ -215,13 +215,13 @@ namespace UI {
     // An enum a PropertyGrid shows by itself (PropertyGrid.AddEnumType): its name, its values, a flag enum or not.
     class EnumType {
         public string Name = ""
-        public List Values
+        public List<any> Values
         public bool Flags = false
 
         construct(string name, any values, bool flags) {
             this.Name = name
             this.Flags = flags
-            this.Values = new List()
+            this.Values = new List<any>()
             for (var i = 0; i < values.length; i = i + 1) { this.Values.Add(values[i]) }
         }
     }
@@ -753,8 +753,8 @@ namespace UI {
         }
 
         // The categories in the order of their first item.
-        public List Categories() {
-            var list = new List()
+        public List<string> Categories() {
+            var list = new List<string>()
             for (var i = 0; i < this.Items.Count; i = i + 1) {
                 string c = this.Items[i].Category
                 if (list.IndexOf(c) < 0) { list.Add(c) }

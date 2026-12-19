@@ -616,7 +616,7 @@ namespace Assistant {
             items.Add(take git)
             var who = new UI.MenuItem("Assistant")
             foreach (c in Assistant.Character.All()) {
-                Assistant.Character ch = c!Assistant.Character
+                Assistant.Character ch = c
                 string id = ch.Id
                 var row = new UI.MenuItem(ch.Name, func () on this => ChooseMenu("character:" + (taking id)))
                 row.IsChecked = id == this.Brain.Character.Id

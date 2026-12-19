@@ -595,8 +595,8 @@ namespace Http {
         List<UI.Element> elements
         List<string> props
         // what goes to the browser with the next answer (JS calls) and the callbacks of the calls by their number
-        public List Outbox
-        public List Callbacks
+        public List<string> Outbox
+        public List<any> Callbacks        // the lambdas (undefined: a call that is waited for, or answered)
         Http.Browser browser
         public Http.PageDirectory Directory
         // the channel to the page's WebSocket (from the socket when the browser connects): the events come in, the answers and pushes go out
@@ -621,8 +621,8 @@ namespace Http {
             this.Root.Content.Add(view)
             this.elements = new List<UI.Element>()
             this.props = new List<string>()
-            this.Outbox = new List()
-            this.Callbacks = new List()
+            this.Outbox = new List<string>()
+            this.Callbacks = new List<any>()
             // (a page with a field `Http.Browser browser` gets the browser: browser.Call(...), browser.Run(...))
             if (Type.Of(this.page).Has("browser")) {
                 this.browser = new Http.Browser(this)
@@ -848,7 +848,7 @@ namespace Http {
                 if (i > 0) { t = t + ", " }
                 t = t + this.Outbox[i]
             }
-            this.Outbox = new List()
+            this.Outbox = new List<string>()
             return t + "]"
         }
 

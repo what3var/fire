@@ -1085,8 +1085,8 @@ namespace UI.Docking {
         }
 
         // The strips of a row, by their position.
-        public List RowStrips(defined int row) {
-            var list = new List()
+        public List<UI.Docking.ToolStrip> RowStrips(defined int row) {
+            var list = new List<UI.Docking.ToolStrip>()
             for (var i = 0; i < this.Strips.Count; i = i + 1) {
                 var s = this.Strips[i]
                 if (s.Row != row || !s.Visible) { continue }

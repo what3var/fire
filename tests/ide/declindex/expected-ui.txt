@@ -1251,9 +1251,9 @@ class UI.TextAreaState  [38_textarea.fire]
   field public DrawnAnchor : defined int
 @Markup "-"
 class UI.CollectionView  [40_items.fire]
-  field public Source : List
+  field public Source : List<any>
   @NoMarkup
-  field public Items : List
+  field public Items : List<any>
   lambda public Filter(any) -> bool
   field private sortMember : string
   field public Descending : bool
@@ -1288,7 +1288,7 @@ class UI.GridColumn  [40_items.fire]
 @Markup "-"
 class UI.ItemsControl : UI.Element  [40_items.fire]
   @NoMarkup
-  field public Items : List
+  field public Items : List<any>
   field private homeItems : List
   @NoMarkup
   field public View : UI.CollectionView
@@ -1322,7 +1322,7 @@ class UI.ItemsControl : UI.Element  [40_items.fire]
   field private holding : bool
   field private selecting : defined int
   ctor public ItemsControl(defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 120)
-  method public Rows() : List
+  method public Rows() : List<any>
   @NoMarkup
   prop public Count : int
   method public override Focusable() : bool
@@ -1330,7 +1330,7 @@ class UI.ItemsControl : UI.Element  [40_items.fire]
   method public Remove(any item) : undefined
   method private ResetSelection_() : undefined
   method public Clear() : undefined
-  prop public ItemsSource : List
+  prop public ItemsSource : List<any>
   method public SetItems(List list, bool own = true) : undefined
   @Markup "View"
   method public SetView(UI.CollectionView source, bool own = true) : undefined
@@ -1628,7 +1628,7 @@ class UI.ComboBox : UI.Element  [55_inputs.fire]
   method public Remove(any item) : undefined
   method public Clear() : undefined
   method public SetItems(List list, bool own = true) : undefined
-  prop public ItemsSource : List
+  prop public ItemsSource : List<any>
   method public ItemText(any item) : string
   @NoMarkup
   prop public SelectedItem : any
@@ -1737,7 +1737,7 @@ class UI.Stepper : UI.Element  [57_range.fire]
   method public Add(any item) : any
   method public Clear() : undefined
   method public SetItems(List list, bool own = true) : undefined
-  prop public ItemsSource : List
+  prop public ItemsSource : List<any>
   method private ItemText(any item) : string
   prop private SelectedItem : any
   @NoMarkup
@@ -2076,7 +2076,7 @@ class UI.TitleBar : UI.DockPanel  [64_titlebar.fire]
   method public Floating(UI.Root root) : UI.Element
   method private CanMin(UI.Root root) : bool
   method private CanMax(UI.Root root) : bool
-  method public Shown(UI.Root root) : List
+  method public Shown(UI.Root root) : List<int>
   method public ButtonOn(UI.Root root, defined int kind) : bool
   method private ButtonCount(UI.Root root) : defined int
   method private ButtonsWidth(UI.Root root) : defined int
@@ -2101,13 +2101,13 @@ class UI.TitleBar : UI.DockPanel  [64_titlebar.fire]
   method private Close(UI.Root root) : undefined
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
 class UI.Figure  [65_shapes.fire]
-  field public Points : List
+  field public Points : List<int>
   field public Closed : bool
   ctor public Figure()
   method public Count() : defined int
   method private ToArray() : int[]
 class UI.Geometry  [65_shapes.fire]
-  field public Figures : List
+  field public Figures : List<UI.Figure>
   field private cx : defined int
   field private cy : defined int
   field private startX : defined int
@@ -2233,7 +2233,7 @@ class UI.PropertyItem  [66_propertygrid.fire]
   field public Category : string
   field public Description : string
   field public Kind : UI.PropertyKind
-  field public Targets : List
+  field public Targets : List<any>
   field public Member : string
   lambda public Getter() -> any [no <>]
   lambda public Setter(any)
@@ -2257,10 +2257,10 @@ class UI.PropertyItem  [66_propertygrid.fire]
   method public static HasFlag(any value, any flag) : bool
   method public static IsNoFlag(any choice) : bool
   method public static CombineFlags(List set, List choices) : any
-  method public ChoiceList() : List
+  method public ChoiceList() : List<any>
 class UI.EnumType  [66_propertygrid.fire]
   field public Name : string
-  field public Values : List
+  field public Values : List<any>
   field public Flags : bool
   ctor public EnumType(string name, any values, bool flags)
 class UI.FlagsEditor : UI.StackPanel  [66_propertygrid.fire]
@@ -2345,7 +2345,7 @@ class UI.PropertyGrid : UI.Element  [66_propertygrid.fire]
   method public static EnumType(string typeName) : UI.EnumType
   method public IsCollapsed(string category) : bool
   method public Toggle(string category) : undefined
-  method public Categories() : List
+  method public Categories() : List<string>
   method public SetNameWidth(defined int width) : undefined
   method public Changed(UI.PropertyItem item) : undefined
   method private Rebuild() : undefined
@@ -2425,7 +2425,7 @@ class UI.DataGrid : UI.Element  [68_datagrid.fire]
   @NoMarkup
   prop public Count : defined int
   method public Add(any item) : any
-  prop public ItemsSource : List
+  prop public ItemsSource : List<any>
   method public AddColumn(string header, string member = "", defined int width = 100) : UI.DataGridColumn
   @Content
   method public InsertColumn(UI.DataGridColumn column) : UI.DataGridColumn

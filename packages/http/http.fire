@@ -1784,8 +1784,8 @@ namespace Http {
         }
         public undefined SetItem(string name, any value) { this.items[name] = value }
         // The values of the items (for the services of Http.Rpc: what the routers before it put there).
-        public List ItemValues() {
-            var all = new List()
+        public List<any> ItemValues() {
+            var all = new List<any>()
             foreach (var pair in this.items) { all.Add(pair.Value) }
             return all
         }

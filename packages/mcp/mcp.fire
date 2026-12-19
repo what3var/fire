@@ -368,7 +368,7 @@ namespace Mcp {
     class ToolResult {
         public string Text = ""
         public bool IsError = false
-        public List Content = new List()
+        public List<JsonObject> Content = new List<JsonObject>()
         // structuredContent, when the tool gave one (JSON text, else "")
         public string Structured = ""
     }

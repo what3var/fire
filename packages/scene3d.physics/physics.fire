@@ -114,11 +114,11 @@ class Body {
     public bool Touches(Object other) { return __S3DBodyTouches(this.H, other.H) }
     // How many objects it touched; the objects themselves are in the scene: TouchingIn(scene).
     defined int TouchCount { get { return __S3DBodyGet(this.H, 23)!int } }
-    List TouchingIn(Scene scene) {
-        var list = new List()
+    List<Object> TouchingIn(Scene scene) {
+        var list = new List<Object>()
         for (var i = 0; i < this.TouchCount; i++) {
             var h = __S3DBodyTouch(this.H, i)
-            foreach (o in scene.Objects) { if (o.h == h) { list.Add(o) } }
+            foreach (o in scene.Objects) { if (o.H == h) { list.Add(o) } }
         }
         return list
     }

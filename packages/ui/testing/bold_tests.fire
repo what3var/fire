@@ -82,7 +82,7 @@ class BoldTextTests {
     [Test "the heading of a menu and a bold node of a tree are drawn once, with the bold of the renderer - never the text twice one pixel apart"]
     undefined DrawnOnce() {
         var root = BoldTextTests.Picture(true, false)
-        root.Renderer.Recording = new List()
+        root.Renderer.Recording = new List<string>()
         var rows = new BoldRows("Hxo fi Ax", true)
         root.ShowMenu(rows.Rows, 10, 10)
         root.Draw()
@@ -92,7 +92,7 @@ class BoldTextTests {
         Testing.Assert.AreEqual(1, BoldTextTests.TextCalls(root, "To fi").Count)
         Testing.Assert.IsFalse(BoldTextTests.TextCalls(root, "To fi")[0].EndsWith(",true]"))
         var root2 = BoldTextTests.Picture(true, false)
-        root2.Renderer.Recording = new List()
+        root2.Renderer.Recording = new List<string>()
         BoldTextTests.Tree(root2)
         root2.Draw()
         var tcalls = BoldTextTests.TextCalls(root2, "Hxo fi Ax")
@@ -101,7 +101,7 @@ class BoldTextTests {
         Testing.Assert.IsFalse(BoldTextTests.TextCalls(root2, "Hxo To")[0].EndsWith(",true]"))
         // (the bitmap font: the console font has no bold; its two copies are the renderer's affair - one call here as well)
         var root3 = BoldTextTests.Picture(false, false)
-        root3.Renderer.Recording = new List()
+        root3.Renderer.Recording = new List<string>()
         var rows3 = new BoldRows("Hxo fi Ax", true)
         root3.ShowMenu(rows3.Rows, 10, 10)
         root3.Draw()
