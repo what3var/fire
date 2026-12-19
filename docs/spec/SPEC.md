@@ -180,7 +180,7 @@ members, literals and operators (`arr[i + 1] *= 5`) is fine, a call, `++`/`--` o
 `<<=`, `>>=` and `>>>=` are the only shift tokens the lexer knows (`<<` and `>>` stay two single characters, see above, since `>>=` can never close a type argument list).
 
 **Loops**: the initialiser of a `for` is a declaration with `var` or with a type (`for (int i = 0; i < n; i++)`, `for (float x = 0.5; ...)`) or an expression; `foreach (x in list)` can also be written
-`foreach (var x in list)`.
+`foreach (var x in list)`. The loop variable has the type of the elements; over a `List<T>` or an `IEnumerable<T>` it is checked at run time like `T x = element` (5.8).
 
 **Number literals in binary/hexadecimal notation**: `0b`/`0x` prefix
 (upper or lower case of both letters allowed), e.g. `0b01101100`,
@@ -1440,7 +1440,17 @@ with a different number of type parameters).
 **Type arguments in declarations and the raw form.** A generic class (or interface) can be named with its type arguments wherever a type stands: `List<int> xs`,
 `Box<Dog> b`, `List<List<int>> rows`, `IEnumerable<float> GetValues()`, `class Bag : IEnumerable<float>`. The type checker ([Gradual typing](TYPES.md)) then replaces the type parameters
 by them: `xs.Add("x")` is a conflict, `xs[0]` is an `int`, `foreach (x in xs)` gives `int`s - also over every class that implements `IEnumerable<T>` (otherwise over what
-the `GetCurrent()` of its enumerator returns). `List<int>` and `List<string>` do not go into each other. Without type arguments a generic class is its **raw form**:
+the `GetCurrent()` of its enumerator returns). **At run time the loop variable is what its type says** (since 19 December 2026, [DECISIONS](../DECISIONS.md)
+"Option (a)"): over an expression whose static type gives the elements a type `T` that is not `any` - a `List<T>`, an `IEnumerable<T>`, a class derived from
+one or one that implements it, whether the expression is a local, a parameter, a field or a return value - every element goes into `x` as into a local
+`T x = element`: the same check, in the VM and natively, with the same exception (`List<int> xs` that holds a raw list with a string: the `ArgumentException`
+"Variable 'x' is an int, not String.", where the loop is; a `List<Dog>` with a `Cat`: "Variable 'x' is of type Dog, not Cat."). A number takes the unit of
+the type argument (`int` and `float` none - an int in cm is the `UnitMismatchException`, as for a parameter `int x`; `int : cm` converts into cm), an `int`
+goes into a `List<float>`'s variable as a float (`float x = 1`), any value into a `List<string>`'s as its text (`string x = 5`), and `undefined` passes as
+it does into `int x` (`RemoveAt`, `Add(undefined)`; a type argument is never `defined`, so `T` always holds it). A destroyed object passes too: enumerating a container gives its dead elements without an exception
+(2.5), only a typed declaration of one in the body (`Dog d = x`) is the `DestroyedException`. An assignment to the loop variable in the body is checked the same way. Over a raw `List`, `any` or an
+enumerator whose elements have no known type nothing is checked; arrays and strings keep their own rule (their elements are typed by the array), and so do
+elements typed as an array or a lambda. `List<int>` and `List<string>` do not go into each other. Without type arguments a generic class is its **raw form**:
 `new List()` and `List xs` take values of every type (every type argument is `any`), and a raw form fits every instance of the class. The number of type arguments must be
 the number of type parameters (`E4061`), a class that is not generic takes none (`E4045`). `List<T>`, `IEnumerable<T>` and `IEnumerator<T>` of the standard library are
 generic in this way.
@@ -1494,7 +1504,8 @@ class Box<T> {
   the table behind `Dictionary` and `HashSet` has its hash, its search and its insertion specialized for int keys.
 - Where the type checker knows the type arguments of the receiver (`List<int> l; l[i]`), the compiler notes them beside the code (no
   instruction); natively the result of `l[i]` is then a number - a generic `operator[]` that runs instead (an object whose type arguments
-  differ after all) is checked to give one.
+  differ after all) is checked to give one. The loop variable of `foreach` over such a list needs no hint: it is checked in the VM and natively
+  like `T x = element` (5.8).
 
 ### 5.9 `switch` statement (with comparison operators)
 
@@ -2675,7 +2686,9 @@ class List : IEnumerable {
 - **`foreach` over a `List` and over a class derived from it** gives the elements as `list[i]` does: the enumerator of a `List` (and of a `List<int>`, ...) reads the array behind the list itself (fast), but only for an object whose class is
   `List` exactly - a derived class (it may override `operator[]`: `class Doubled : List { override any operator[](int i) { ... } }`) is enumerated through `operator[]`, so `foreach` calls the override as `d[i]` does, in the VM and natively
   (`List.GetEnumerator` asks the runtime, `__EnvCall(14, this, "List")`; `-D listgeneric` makes every list go through `operator[]`, the variant before the fast path of docs/BENCHMARKS.md). The loop runs over the elements the list had when it started
-  (`Count` at that moment); a derived class that does not override `operator[]` gives the same elements either way.
+  (`Count` at that moment); a derived class that does not override `operator[]` gives the same elements either way. Over a `List<T>` with a `T` that is not
+  `any` each element is checked like `T x = element` (5.8, "Type arguments in declarations"): what an override of `operator[]` or a raw list put there
+  that is no `T` is the exception of that declaration.
 - A class still has at most **one** base class (`class Foo : Bar`),
   but can additionally implement **several** interfaces
   (`class Foo : Bar, IEnumerable, IComparable`) – the inheritance model remains

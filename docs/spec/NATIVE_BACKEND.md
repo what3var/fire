@@ -905,6 +905,22 @@ zerstörte Listen, `undefined`-Elemente, Ausnahmen; 5550: das C). Listen aus Par
 rohe `List` stehen, in der ein String liegt (die VM gibt dann `"1b"`). Ob der Laufvariablen dort der Typ `T` zusteht (prüfen wie `T x = e` in
 VM und nativ, oder nur nativ wie `l[i]` nach SPEC 5.8.1), ist eine offene Frage der Spezifikation.
 
+**Nachtrag 19.12.2026: die Laufvariable über jede `List<T>` ist ein `T` (Entscheidung des Besitzers, Option (a)).** Die offene Frage oben ist
+entschieden: über einen Ausdruck, dessen statischer Typ den Elementen einen Typ `T` gibt, der nicht `any` ist (`List<T>`, `IEnumerable<T>`, eine
+abgeleitete Liste, eine eigene Klasse mit `IEnumerable<T>` - aus Parameter, Feld, Rückgabe oder lokaler Variable), geht jedes Element in die
+Laufvariable wie in `T v = element` - dieselbe Prüfung in VM und nativ, dieselbe Ausnahme und Meldung („Variable 'v' is an int, not String."),
+`undefined` geht durch wie in `int v`, ein zerstörtes Objekt ebenso (Aufzählen gibt tote Elemente ohne Ausnahme, SPEC 2.5; die Klassenprüfung
+trägt dafür die Marke `\x08` vor ihrer Spec, VM und Generator lassen ein totes Objekt durch) (SPEC 5.8, TYPES.md, DECISIONS 19.12.2026). Umgesetzt im Bytecode, also für beide gleich: der Typprüfer legt
+die Prüfung unter die Anweisung (`GuardForeachVariable`), der Compiler gibt sie nach `GetCurrent` aus (`EmitForeachGuard`: `GuardTop` mit der
+Einheitenforderung des Typarguments - `int`/`float` ohne Einheit wie ein Parameter `int x` -, sonst `GuardTopType`). Für den Generator ist ein
+Wert nach einem `GuardTop` eines nullbaren `int`/`float` ohne Einheit jetzt eine solche Zahl oder `undefined` (`DeclaredResultType`: Int mit
+`CutBit`), nicht mehr unbekannt; `total + v` bleibt so eine C-Zahl (ein Test der Art je Element, `guardSlot` nur im seltenen Fall). Das gilt
+für jede lokale Variable `int x = einAny` ebenso. Steht im Slot schon eine solche Zahl (die `List<int>`, die die Funktion selbst anlegt, Nachtrag
+oben), entfällt der Test (`GuardTopProven` auch für nullbare Deklarationen). Nebenbei behoben: die VM gab `new Inner<T>()` im geerbten Code einer
+Klasse `class D : Box<int>` kein `int` (sie nahm die Typargumente des Objekts selbst, nicht die, die seine Klasse der Basis gibt) - nativ war es
+richtig; damit war `ListIter` einer von `List<int>` abgeleiteten Liste in der VM ein `ListIter<any>` (Fall 5557). Fälle 5552-5556, 5558; 5548/5549
+werfen jetzt bei der rohen Liste mit String. Messung: docs/BENCHMARKS.md „Teil 5".
+
 ## Stand
 
 Übersetzt wird eine Teilmenge der ISA:

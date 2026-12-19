@@ -14,6 +14,72 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 19.12.2026: die Laufvariable von `foreach` über eine `List<T>` ist ein `T` - geprüft wie `T v = element`, in VM und nativ (Option (a))
+
+(Written in English like the docs; the older entries of this file are German.) **Question** (docs/BENCHMARKS.md "Teil 4", open question of the spec): the type
+checker has always given the loop variable of `foreach (v in xs)` the element type `T` of a `List<T>` or an `IEnumerable<T>`, but at run time nothing held it
+to that: a raw `List` fits a parameter `List<int>`, so `v` could be a string, and the VM printed `total + v` as `"1b"`. Natively the variable stayed a dynamic
+`Value` (only a `List<int>` the function made itself gave numbers, Teil 4). The options were (a) check it like a typed declaration `T v = element` in the VM
+*and* natively, (b) a hinted check natively only, like `l[i]` of SPEC 5.8.1 (VM and native would differ for raw lists), (c) as built (only lists the function made).
+
+**Decision of the owner, 19.12.2026: option (a).** The loop variable of `foreach` over an expression whose static type is a `List<T>`/`IEnumerable<T>` (T not
+`any`) behaves like `T v = element`: the same run-time check a typed variable gets when it takes a value of type `any`, the same exception and message in the
+VM and natively. Examples:
+
+```fire
+class H { public static int Sum(List<int> l) { int total = 0; foreach (v in l) { total = total + v } return total } }
+List raw = new List()
+raw.Add(1); raw.Add("b")
+print(H.Sum(raw))   // ArgumentException "Variable 'v' is an int, not String." at the line of the foreach (before: 1b)
+// a List<Dog> holding a Cat: "Variable 'd' is of type Dog, not Cat."; a List<float> with an int element: v is the float (`float v = 1`);
+// a List<string> with a 5: v is "5" (`string v = 5`); a List<int> with undefined gaps (RemoveAt, Add(undefined)): undefined passes, as into `int v`
+```
+
+Why: one rule for every way a list comes (local, parameter, field, return value, a derived list with its own `operator[]`, any class that implements
+`IEnumerable<T>`) and the rule of a typed variable that the language has already, so the static type of `v` is what the program sees at run time; VM and
+native are the same program (the check is an instruction of the bytecode); and natively `v` is a C number for every `List<int>`/`List<float>` (Teil 5: about
+-10 % with gcc -O2 where the list comes from a parameter, more with TinyCC and gcc -O0).
+
+Precisely, as built (SPEC 5.8 "Type arguments in declarations", TYPES.md "The loop variable of `foreach`"):
+
+- It applies by the static type of the expression; a raw `List`, `any`, or an enumerator whose elements have no known type stay dynamic, unchecked. Arrays and
+  strings keep their rule (their elements are typed by the array). Elements typed as an array or a lambda are not checked (no local declaration checks those).
+- A number takes the unit demand of the type argument: `int`/`float` (no unit) refuse an int in cm with the `UnitMismatchException` ("Expected unit 'unitless',
+  got: cm.") - as a parameter `int x`, `T w = x` in a `Box<int>` and `List<int>.Add` do; a local written `int v = e` keeps the unit of its value instead, but the
+  `T` of the loop variable is the type argument, and a `List<int>` holds unitless ints. `int : cm` converts into cm, `int : any` keeps the unit.
+- `undefined` passes exactly when `T` can hold it, as into `T v` (clarification of the owner, 19.12.2026: **"Undefined ist als Element ja nur erlaubt, wenn
+  der Datentyp es halten kann."**). A type argument cannot be `defined` (`List<defined int>` does not parse), so the `T` of a `List<T>`/`IEnumerable<T>`
+  always takes it: no list with `undefined` gaps (`RemoveAt`, `Add(undefined)`) throws where it did not; `total + v` with such a `v` is the exception of `+`
+  as before. A `defined` element type could only come from the `defined int GetCurrent()` of an enumerator of its own, whose return is checked already
+  ("Return value of 'GetCurrent' is an int and never undefined.") - no element that T cannot hold reaches the loop variable today.
+- An assignment to the loop variable in the body is checked the same way (`v = other` with a string: the same exception).
+- **A destroyed element passes**, unlike `Dog d = deadDog` (the `DestroyedException`): SPEC 2.5 has always said that enumerating a container (`foreach`,
+  `Keys`, `Values`) gives its dead elements without an exception and only a typed declaration of one throws - the cases 0992, 2390, 4870, 4876 and 4877
+  (sweeps of `is alive`, channels of records, lists and dictionaries with destroyed objects) would have thrown where they ran. Kept as it was, not decided
+  by the owner (open question in the report of 19.12.2026): should the loop variable over a `List<Dog>` be the `DestroyedException` for a dead element,
+  like the declaration? A dead object's class cannot be told any more, so a destroyed `Cat` in a raw list passes as well (case 5558).
+
+**Where an element of the wrong type gets into a typed list today (examined 19.12.2026, after the owner's addition "die Sprache soll halbwegs
+typsicherer werden").** A real `List<int>` (`new List<int>()`) is closed: `Add`, `Insert` and `l[i] = x` check the value against `T` - also through
+`any` (`any a = l; a.Add("s")`) and in VM and native alike ("Parameter 'value' is of type T (int), not String."); `RemoveAt` and `Add(undefined)`
+leave `undefined`, which an `int` holds; a type argument cannot be `defined` (`List<defined int>` does not parse), so there is no list whose `T` cannot
+hold `undefined`. The one way in is the **raw form**: `new List()` checks nothing, and a raw `List` fits every `List<T>` declaration (5.8: "a raw form
+fits every instance of the class"; `List<int> l = rawList`, a parameter `List<int>` given a raw list) - its elements then are whatever was added.
+`foreach` now refuses them at the loop variable; `l[i]` gives them as they are, in the VM and natively (`List<int> r = raw; r[0]` is the string). Closing it is a
+design question, not built: (1) a raw list does not fit `List<int>` at run time (the declaration's check of the type arguments, D10, treats "none" as a
+mismatch) - simple and O(1), but every place that passes a `new List()` to a typed parameter breaks until it writes `new List<int>()` (the packages and
+spark have such places; not counted); (2) the check at the boundary walks the elements of a raw list once (O(n) per assignment or call - measurable on
+big lists, and the list can change afterwards through another reference); (3) leave it, and check where elements are read (as `foreach` does now; `l[i]`
+would need the same check in the VM, `T x = l[i]` has it already). A raw list that becomes typed for good on its first typed use (it takes the type
+arguments) would be a fourth, with the question what happens to elements already in it.
+
+Found on the way and fixed (a bug, not a change of the spec): the VM gave `new Inner<T>()` in code that a class `D : Box<int>` inherits the type arguments of the
+object itself (none) instead of the `int` its class gives the base (TYPES.md); natively it was right. So the `ListIter` of a class derived from `List<int>` was a
+`ListIter<any>` in the VM, and its `GetCurrent` let a string through that the native program refused (case 5557).
+
+Tests: `tests/cases/native/5552` (release), `5553` (debug), `5554` (`-D listgeneric`), `5555` (uncaught, stack trace), `5556` (the C: one test per element, the sum
+a C number), `5557`, `5558` (destroyed elements); 5548/5549 changed (a raw list with a string in a `List<int>` parameter and a reassigned `List<int>` local now throw at the string).
+
 ### Nachtrag 18.12.2026: die ESP-SDKs gehören in einen Pfad ohne Leerzeichen und Klammern (`C:\Espressif`, `~/esp`), spark warnt vor einem Pfad mit Leerzeichen
 
 (Written in English like the docs; the older entries of this file are German.) **Finding.** The ESP8266 debug on Windows failed at the flash with `python.exe: can't open file

@@ -41,7 +41,8 @@ variables), `class extends`, interface signatures (`TC004`/`TC005`) and calls of
 
 Step 3b: generics - type arguments in declarations (`List<int>`, nested, on base classes and interfaces), substitution of the type parameters in fields, properties,
 methods, constructors and indexers, `foreach` over an `IEnumerable<T>` (or via `GetEnumerator()`/`GetCurrent()`), the raw form (`new List()`: every type argument `any`);
-interfaces are types; `List<T>`, `IEnumerable<T>`, `IEnumerator<T>` in the prelude (at runtime nothing changes: no specialisation).
+interfaces are types; `List<T>`, `IEnumerable<T>`, `IEnumerator<T>` in the prelude (at runtime nothing changes: no specialisation - except the loop variable of
+`foreach`, checked like a local `T v = element`, see "Local variables" below).
 
 Step 3c: units (SPEC 3.5) - a value carries its unit in the static type (literals, declarations, `:`/`::`, the algebra of `+ - * /` and the comparisons). A declaration
 with a unit converts a value of the same dimension into it (at run time `CheckUnit`, an `int` that does not fit is an `OverflowException`), another dimension is `TC006`;
@@ -175,6 +176,23 @@ Their type "object of the class or undefined" reaches the
 fields and methods directly, too - the object is tested to be one (`kind == K_Class`), and `undefined` takes the helper, which reports it. A
 comparison with `undefined` of a number, a bool or an object of a known class is a test of the kind (unless a class overloads `==`). A linked
 list walked through typed parameters and fields (`Step(Body first, float dt)`, `b.pos.x`, `b = b.next`) runs a third fewer instructions.
+
+**The loop variable of `foreach`** over an expression whose static type gives its elements a type `T` that is not `any` (a `List<T>`, an
+`IEnumerable<T>`, a class derived from one or implementing it - a local, a parameter, a field or a return value alike) is such a local: every element
+goes in as into `T v = element` (since 19 December 2026, DECISIONS "Option (a)"; SPEC 5.8). The type checker puts the guard of `T` under the statement
+(`LocalGuards`, GuardForeachVariable in typechecker2.c: the declaration ContextParamType makes of `T`, so a class keeps its type arguments and a type
+parameter of the place is `$k@Class`), the compiler emits it after `GetCurrent` (EmitForeachGuard) - `GuardTop` for a number with the unit demand of
+the type argument (`int`/`float`: none, like a parameter `int x` and like `T w = x` in a `Box<int>`; `int : cm` converts), `GuardTopType` for a class, an
+interface, an enum or a type parameter, the conversion of a `string`. `undefined` passes when `T` holds it, as into `T v` (a type argument is never
+`defined`, so over a `List<T>` it always does - `RemoveAt`/`Add(undefined)` leave it in a list; only a `defined` element type of an enumerator of its own would
+refuse it, whose `GetCurrent` already checks its return), and so does a destroyed object (the class guard carries the mark `\x08` in front of its spec,
+FC_PASS_DEAD_MARK: enumerating gives the dead elements of a container without an exception, SPEC 2.5 - where `Dog d = x` would be the
+`DestroyedException`; the class of a dead object cannot be told any more); an assignment to the loop variable in the body is checked as for `int v` (DeclareLocalType). A raw
+`List`, `any`, an array or a string are not checked (an array's elements are typed by the array), nor are elements typed as an array or a lambda. The
+VM and the native code run the same instructions, so they throw the same exception with the same message ("Variable 'v' is an int, not String.") at the
+line of the `foreach`. Natively the check is what makes the loop variable a number: after a `GuardTop` of a nullable `int`/`float` without a unit the
+value is such a number or `undefined` (DeclaredResultType), so `total + v` stays a C number; over a `List<int>` the function made itself the element
+already is one and the test is left out (GuardTopProven).
 
 **Return values** are checked the same way: a `return` of a method (or getter) with a declared type whose value the type checker cannot prove
 (`int F() { any v = ...; return v }`) is checked at run time ("Return value of 'F' ..."), so the declared type of a call holds for its result.
