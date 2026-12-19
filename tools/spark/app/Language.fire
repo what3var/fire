@@ -32,12 +32,16 @@ namespace SparkApp {
                     items.Add(new UI.Code.CompletionItem(label, detail, x.Text))
                 }
             }
+            // (the editor that asked may be gone - closed, or reopened - before serve answers: its reply is not called then)
+            if (!Handler.Alive(this.Reply)) { return }
             any f = this.Reply
             f(items, c.Ok ? c.ReplaceStart : -1)
         }
 
         public undefined Hover(Spark.Services.SymbolInfo h) {
             this.Done = true
+            // (the editor that asked may be gone - closed, or reopened - before serve answers: its reply is not called then)
+            if (!Handler.Alive(this.Reply)) { return }
             any f = this.Reply
             if (!h.Ok || !h.Found) {
                 f("")
@@ -51,6 +55,8 @@ namespace SparkApp {
 
         public undefined Signature(Spark.Services.SignatureInfo s) {
             this.Done = true
+            // (the editor that asked may be gone - closed, or reopened - before serve answers: its reply is not called then)
+            if (!Handler.Alive(this.Reply)) { return }
             any f = this.Reply
             if (!s.Ok || !s.Found) {
                 f("", new List<string>(), 0, "")
@@ -63,6 +69,8 @@ namespace SparkApp {
 
         public undefined Definition(Spark.Services.DefinitionInfo d) {
             this.Done = true
+            // (the editor that asked may be gone - closed, or reopened - before serve answers: its reply is not called then)
+            if (!Handler.Alive(this.Reply)) { return }
             any f = this.Reply
             if (!d.Ok || !d.Found) {
                 f(undefined)
@@ -82,6 +90,8 @@ namespace SparkApp {
             if (r.Ok) {
                 foreach (x in r.Items) { places.Add(new Spark.Location(this.Language.FilePath(x.Path == "" ? this.Path : x.Path), x.Line, x.Column)) }
             }
+            // (the editor that asked may be gone - closed, or reopened - before serve answers: its reply is not called then)
+            if (!Handler.Alive(this.Reply)) { return }
             any f = this.Reply
             f(places)
         }
@@ -104,6 +114,8 @@ namespace SparkApp {
                 o[i] = offsets[i]
                 l[i] = lengths[i]
             }
+            // (the editor that asked may be gone - closed, or reopened - before serve answers: its reply is not called then)
+            if (!Handler.Alive(this.Reply)) { return }
             any f = this.Reply
             f(o, l)
         }
@@ -113,6 +125,8 @@ namespace SparkApp {
         public undefined Refactored(Spark.Services.RenamePlan r) {
             this.Done = true
             SparkApp.FireLanguage.LastPlan = r.Copy()
+            // (the editor that asked may be gone - closed, or reopened - before serve answers: its reply is not called then)
+            if (!Handler.Alive(this.Reply)) { return }
             any f = this.Reply
             f()
         }
@@ -127,6 +141,8 @@ namespace SparkApp {
                 starts[i] = r.Items[i].Start - 1
                 ends[i] = r.Items[i].End - 1
             }
+            // (the editor that asked may be gone - closed, or reopened - before serve answers: its reply is not called then)
+            if (!Handler.Alive(this.Reply)) { return }
             any f = this.Reply
             f(starts, ends)
         }
@@ -137,6 +153,8 @@ namespace SparkApp {
             if (o.Ok) {
                 foreach (s in o.Items) { list.Add(SparkApp.LanguageCall.SymbolOf(s)) }
             }
+            // (the editor that asked may be gone - closed, or reopened - before serve answers: its reply is not called then)
+            if (!Handler.Alive(this.Reply)) { return }
             any f = this.Reply
             f(list)
         }

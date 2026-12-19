@@ -854,4 +854,28 @@ class ServicesTests {
         IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-fire-run-small-dark-de.png"), s.UIRoot.Framebuffer.ToPng())
         I18n.Culture = "en"
     }
+
+    [Test "an answer of serve that comes after its editor is gone (closed, reopened) is dropped: no call of the dead reply, no exception"]
+    undefined LateAnswer() {
+        var gone = new LateAsker()
+        var call = new SparkApp.LanguageCall()
+        call.Reply = take gone.Reply()
+        var r = new Spark.Services.LineRanges()
+        r.Ok = true
+        r.Items.Add(new Spark.Services.LineRange(1, 3, ""))
+        call.Ranges(r)
+        Testing.Assert.AreEqual(1, gone.Calls, "a live editor gets its answer")
+        var late = new SparkApp.LanguageCall()
+        var asker = new LateAsker()
+        late.Reply = take asker.Reply()
+        delete asker
+        late.Ranges(r)
+        Testing.Assert.IsTrue(late.Done, "the answer was taken")
+    }
+}
+
+// (ServicesTests.LateAnswer) an editor that asked serve: its reply is bound to it
+class LateAsker {
+    public int Calls = 0
+    public any Reply() { return func (any starts, any ends) on this => { this.Calls = this.Calls + 1 } }
 }
