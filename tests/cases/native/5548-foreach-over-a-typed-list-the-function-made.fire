@@ -1,5 +1,5 @@
 // `foreach` over a List<int>, List<float>, List<bool> the function made itself: the loop variable is a number of the generated C (native); the same results
-// as every other way in - a list from a parameter, a raw list passed as a List<int>, a list of strings or of objects, a derived list with its own `operator[]`,
+// as every other way in - a list from a parameter, a raw list passed as a List<int> (its string element is the ArgumentException of `int v = element` since 19 Dec 2026), a list of strings or of objects, a derived list with its own `operator[]`,
 // a list that grows or shrinks during the loop, a list destroyed during the loop, break/continue/return/an exception in the loop, nested loops.
 class P {
     public int v
@@ -141,7 +141,7 @@ int tt = 0
 foreach (v in top) { tt = tt + v }
 print(tt)
 print(H.SumParam(top))
-print(H.SumParam(H.Raw()))
+try { print(H.SumParam(H.Raw())) } catch (e) { print(e.Message) }   // (a raw list in a List<int>: the loop variable is checked like `int v = element`)
 print(H.Strings())
 print(H.Objects())
 print(H.Derived())
@@ -153,5 +153,5 @@ print(H.Throws())
 print(H.Nested())
 print(H.Undefs())
 print(H.Reassigned(false))
-print(H.Reassigned(true))
+try { print(H.Reassigned(true)) } catch (e) { print(e.Message) }
 //# name: foreach over a List<int>/List<float>/List<bool> the function made: the loop variable is a number in C (or undefined); the same results over parameters, raw lists, lists of strings and objects, derived lists, growing, shrinking, destroying, break/continue/return/exception, nested

@@ -571,6 +571,7 @@ static const char* ResolveNewClassName(FcComp* cm, FcNewExpr* ne) {
 /* ---- Compile ---- */
 static void CompileStmt(FcComp* cm, FcStmt* stmt);
 static void CompileExpr(FcComp* cm, FcExpr* expr);
+static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly);
 static void EmitLoadConst(FcComp* cm, FcConst* v);
 static FcDict* CompileClasses(FcComp* cm, FcList* program);
 static FcList* StaticInitOrder(FcComp* cm, FcDict* classes, FcDict* deps);
@@ -2273,6 +2274,21 @@ static void EmitCallMethodByName(FcComp* cm, const char* methodName, int argCoun
     E_u8(cm, argCount);
 }
 
+/* The check of an element of `foreach` over a List<T>/IEnumerable<T> (SPEC 5.8, "Type arguments in declarations"): a number kind as the type argument
+ * says it - `int`/`float` without a unit take no unit (UnitMismatchException, as a parameter `int x` and `T w = x` in a `Box<int>`), `int : cm` converts
+ * into cm, `int : any` keeps the unit; a string converts, a class, an interface, an enum or a type parameter of the place is GuardTopType - the guards
+ * of a local declared with that type. */
+static void EmitForeachGuard(FcComp* cm, FcLocalGuard* guard) {
+    int kind = fcDkOfStore(guard->type, NULL);
+    const char* unit;
+    if (kind == 0 || fcDkIsString(kind)) { EmitLocalGuard(cm, guard->type, guard->what, false); return; }
+    unit = fcUnitDemandOf(CC_, guard->type);
+    E_op(cm, OP_GuardTop);
+    E_u8(cm, (((kind & 0x7F) - 1) | (unit == NULL ? (kind & DK_UnitlessBit) : 0)) & 0xFF);
+    E_u16(cm, E_str(cm, guard->what));
+    EmitCheckUnitIfNeeded(cm, unit);
+}
+
 static void CompileForeach(FcComp* cm, FcForeachStmt* fs) {
     FcLoopCtx* ctx;
     int loopStart, endJumpAt, continueTarget, loopEnd;
@@ -2290,6 +2306,10 @@ static void CompileForeach(FcComp* cm, FcForeachStmt* fs) {
     EmitEnterScope(cm);
     E_op(cm, OP_Dup);
     EmitCallMethodByName(cm, "GetCurrent", 0);
+    {   /* (the loop variable over a List<T>/IEnumerable<T>: checked like `T v = element` - the type checker's guard, keyed by the statement) */
+        void* guard;
+        if (cm->sh->rr->localGuards && fcDictTry(cm->sh->rr->localGuards, fs, &guard)) EmitForeachGuard(cm, (FcLocalGuard*)guard);
+    }
     EmitClaimToScope(cm, 0, true, false);
     fcChunkMarkDeclaredName(CC_, CH_, E_here(cm), fs->varName);
     E_op(cm, OP_DeclareLocal);

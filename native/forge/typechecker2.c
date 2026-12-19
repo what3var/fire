@@ -215,6 +215,23 @@ static void AssignedPatternVar(FcTC* t, const char* name) {
     if (n && n->unbound) n->off = true;
 }
 
+/* The loop variable of `foreach` over a `List<T>`, an `IEnumerable<T>` or another class whose elements have a type T that is not `any` behaves like
+ * `T v = element` (SPEC 5.8, DECISIONS 19.12.2026 "Option (a)"): every element is checked as a value of unknown type going into a local declared T -
+ * the same guard (LocalGuards, keyed by the statement), the same exception and message ("Variable 'v' is an int, not String."), `undefined` passes
+ * as it does into `int v`; an assignment to the variable in the body is checked the same way (DeclareLocalType). Arrays and strings keep their own
+ * rule (their elements are typed by the array), and so do elements whose type is an array or a lambda (no declaration of a local checks those). */
+static FcTypeRef* ContextParamType(FcTC* t, const FcST* type);
+static void GuardForeachVariable(FcTC* t, FcForeachStmt* fe, const FcST* iterable, const FcST* element) {
+    FcTypeRef* type;
+    if (iterable->kind != STK_Class || element == NULL) return;
+    if (element->kind == STK_Array || element->kind == STK_Lambda || element->kind == STK_Undefined || element->kind == STK_Object) return;
+    if (element->kind == STK_Dynamic && element->typeParam == NULL) return;
+    if ((type = ContextParamType(t, element)) == NULL || type->arrayRank != 0 || type->lambdaSignature != NULL) return;
+    type->nonNull = false;   /* (`undefined` passes, as into `int v`: RemoveAt and Add(undefined) leave it in a list) */
+    fcPutGuard(t, (FcExpr*)fe, type, TF(t, "Variable '%s'", fe->varName));
+    DeclareLocalType(t, fe->varName, type, -1);
+}
+
 static void Check(FcTC* t, FcStmt* stmt) {
     int i, k;
     switch (stmt->kind) {
@@ -283,8 +300,10 @@ static void Check(FcTC* t, FcStmt* stmt) {
         case SK_ForeachStmt: {
             FcForeachStmt* fe = (FcForeachStmt*)stmt;
             const FcST* iterable = Infer(t, fe->iterable);
+            const FcST* element = ElementOf(t, iterable);
             Push(t);
-            Declare(t, fe->varName, ElementOf(t, iterable));
+            Declare(t, fe->varName, element);
+            GuardForeachVariable(t, fe, iterable, element);
             CheckScoped(t, fe->body);
             Pop(t);
             break;

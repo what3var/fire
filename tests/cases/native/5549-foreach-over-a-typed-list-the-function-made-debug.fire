@@ -139,7 +139,7 @@ int tt = 0
 foreach (v in top) { tt = tt + v }
 print(tt)
 print(H.SumParam(top))
-print(H.SumParam(H.Raw()))
+try { print(H.SumParam(H.Raw())) } catch (e) { print(e.Message) }   // (a raw list in a List<int>: the loop variable is checked like `int v = element`)
 print(H.Strings())
 print(H.Objects())
 print(H.Derived())
@@ -151,6 +151,6 @@ print(H.Throws())
 print(H.Nested())
 print(H.Undefs())
 print(H.Reassigned(false))
-print(H.Reassigned(true))
+try { print(H.Reassigned(true)) } catch (e) { print(e.Message) }
 //# build: -m debug
 //# name: foreach over a typed list the function made, debug build: as 5548

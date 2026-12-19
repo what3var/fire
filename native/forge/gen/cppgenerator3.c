@@ -1801,8 +1801,16 @@ static bool GuardTopProven(const FgFlow* st, const FgInstr* ins) {
     int declared, type;
     if (ins->op != OP_GuardTop || st->depth < 1 || st->depth > 64) return false;
     declared = (ins->a[0] + 1) & 0xFF;
-    if (!fgDkIsNonNull(declared)) return false;
     type = st->types[st->depth - 1];
+    /* (a nullable `int`/`float` without a unit: a number of the program of that kind or undefined passes - the loop variable over a List<int> the function made) */
+    if (!fgDkIsNonNull(declared)) {
+        if (!fgDkIsUnitless(declared) || (type & TypeNone) != 0 || UnitOfType(type) != 0) return false;
+        switch (KindOfDeclared(declared)) {
+            case KindInt: return BaseKindOfType(type) == KindInt && (type & (NarrowBit | CutBit)) != 0 && !fgDkKeepsWidth(declared);
+            case KindFloat: return BaseKindOfType(type) == KindFloat;
+            default: return false;
+        }
+    }
     switch (KindOfDeclared(declared)) {
         case KindInt: return IsNarrowIntType(type) && !fgDkKeepsWidth(declared);
         case KindFloat: return KindOfType(type) == KindFloat;

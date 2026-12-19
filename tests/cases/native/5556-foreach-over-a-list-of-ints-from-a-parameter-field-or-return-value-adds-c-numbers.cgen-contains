@@ -1,0 +1,3 @@
+# foreach over a List<int> from a parameter, a field, a return value: one test of the element per round (the check of `int v = element`), the sum a C number
+=3 guardSlot(&s*, K_Int, 1, "Variable 'v'"
+=3 = (FireInt)s*.i; leave(&TO*); leave(&O*); goto L

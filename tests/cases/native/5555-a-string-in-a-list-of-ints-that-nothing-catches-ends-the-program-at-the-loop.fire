@@ -1,0 +1,17 @@
+// A string smuggled into a List<int> through a raw list, and nothing catches the check of the loop variable: the program ends with the
+// ArgumentException, its stack trace names the line of the `foreach` and the caller.
+class H {
+    public static int Sum(List<int> l) {
+        int total = 0
+        foreach (v in l) {
+            total = total + v
+        }
+        return total
+    }
+}
+List raw = new List()
+raw.Add(1); raw.Add(2); raw.Add("three")
+print("before")
+print(H.Sum(raw))
+print("never")
+//# name: Abbruch: a string in a List<int> that nothing catches ends the program with the check of the loop variable, at the line of the foreach

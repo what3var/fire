@@ -16620,6 +16620,23 @@ static void AssignedPatternVar(FcTC* t, const char* name) {
     if (n && n->unbound) n->off = true;
 }
 
+/* The loop variable of `foreach` over a `List<T>`, an `IEnumerable<T>` or another class whose elements have a type T that is not `any` behaves like
+ * `T v = element` (SPEC 5.8, DECISIONS 19.12.2026 "Option (a)"): every element is checked as a value of unknown type going into a local declared T -
+ * the same guard (LocalGuards, keyed by the statement), the same exception and message ("Variable 'v' is an int, not String."), `undefined` passes
+ * as it does into `int v`; an assignment to the variable in the body is checked the same way (DeclareLocalType). Arrays and strings keep their own
+ * rule (their elements are typed by the array), and so do elements whose type is an array or a lambda (no declaration of a local checks those). */
+static FcTypeRef* ContextParamType(FcTC* t, const FcST* type);
+static void GuardForeachVariable(FcTC* t, FcForeachStmt* fe, const FcST* iterable, const FcST* element) {
+    FcTypeRef* type;
+    if (iterable->kind != STK_Class || element == NULL) return;
+    if (element->kind == STK_Array || element->kind == STK_Lambda || element->kind == STK_Undefined || element->kind == STK_Object) return;
+    if (element->kind == STK_Dynamic && element->typeParam == NULL) return;
+    if ((type = ContextParamType(t, element)) == NULL || type->arrayRank != 0 || type->lambdaSignature != NULL) return;
+    type->nonNull = false;   /* (`undefined` passes, as into `int v`: RemoveAt and Add(undefined) leave it in a list) */
+    fcPutGuard(t, (FcExpr*)fe, type, TF(t, "Variable '%s'", fe->varName));
+    DeclareLocalType(t, fe->varName, type, -1);
+}
+
 static void Check(FcTC* t, FcStmt* stmt) {
     int i, k;
     switch (stmt->kind) {
@@ -16688,8 +16705,10 @@ static void Check(FcTC* t, FcStmt* stmt) {
         case SK_ForeachStmt: {
             FcForeachStmt* fe = (FcForeachStmt*)stmt;
             const FcST* iterable = Infer(t, fe->iterable);
+            const FcST* element = ElementOf(t, iterable);
             Push(t);
-            Declare(t, fe->varName, ElementOf(t, iterable));
+            Declare(t, fe->varName, element);
+            GuardForeachVariable(t, fe, iterable, element);
             CheckScoped(t, fe->body);
             Pop(t);
             break;
@@ -24050,6 +24069,7 @@ static const char* ResolveNewClassName(FcComp* cm, FcNewExpr* ne) {
 /* ---- Compile ---- */
 static void CompileStmt(FcComp* cm, FcStmt* stmt);
 static void CompileExpr(FcComp* cm, FcExpr* expr);
+static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly);
 static void EmitLoadConst(FcComp* cm, FcConst* v);
 static FcDict* CompileClasses(FcComp* cm, FcList* program);
 static FcList* StaticInitOrder(FcComp* cm, FcDict* classes, FcDict* deps);
@@ -25752,6 +25772,21 @@ static void EmitCallMethodByName(FcComp* cm, const char* methodName, int argCoun
     E_u8(cm, argCount);
 }
 
+/* The check of an element of `foreach` over a List<T>/IEnumerable<T> (SPEC 5.8, "Type arguments in declarations"): a number kind as the type argument
+ * says it - `int`/`float` without a unit take no unit (UnitMismatchException, as a parameter `int x` and `T w = x` in a `Box<int>`), `int : cm` converts
+ * into cm, `int : any` keeps the unit; a string converts, a class, an interface, an enum or a type parameter of the place is GuardTopType - the guards
+ * of a local declared with that type. */
+static void EmitForeachGuard(FcComp* cm, FcLocalGuard* guard) {
+    int kind = fcDkOfStore(guard->type, NULL);
+    const char* unit;
+    if (kind == 0 || fcDkIsString(kind)) { EmitLocalGuard(cm, guard->type, guard->what, false); return; }
+    unit = fcUnitDemandOf(CC_, guard->type);
+    E_op(cm, OP_GuardTop);
+    E_u8(cm, (((kind & 0x7F) - 1) | (unit == NULL ? (kind & DK_UnitlessBit) : 0)) & 0xFF);
+    E_u16(cm, E_str(cm, guard->what));
+    EmitCheckUnitIfNeeded(cm, unit);
+}
+
 static void CompileForeach(FcComp* cm, FcForeachStmt* fs) {
     FcLoopCtx* ctx;
     int loopStart, endJumpAt, continueTarget, loopEnd;
@@ -25769,6 +25804,10 @@ static void CompileForeach(FcComp* cm, FcForeachStmt* fs) {
     EmitEnterScope(cm);
     E_op(cm, OP_Dup);
     EmitCallMethodByName(cm, "GetCurrent", 0);
+    {   /* (the loop variable over a List<T>/IEnumerable<T>: checked like `T v = element` - the type checker's guard, keyed by the statement) */
+        void* guard;
+        if (cm->sh->rr->localGuards && fcDictTry(cm->sh->rr->localGuards, fs, &guard)) EmitForeachGuard(cm, (FcLocalGuard*)guard);
+    }
     EmitClaimToScope(cm, 0, true, false);
     fcChunkMarkDeclaredName(CC_, CH_, E_here(cm), fs->varName);
     E_op(cm, OP_DeclareLocal);
@@ -38567,8 +38606,16 @@ static bool GuardTopProven(const FgFlow* st, const FgInstr* ins) {
     int declared, type;
     if (ins->op != OP_GuardTop || st->depth < 1 || st->depth > 64) return false;
     declared = (ins->a[0] + 1) & 0xFF;
-    if (!fgDkIsNonNull(declared)) return false;
     type = st->types[st->depth - 1];
+    /* (a nullable `int`/`float` without a unit: a number of the program of that kind or undefined passes - the loop variable over a List<int> the function made) */
+    if (!fgDkIsNonNull(declared)) {
+        if (!fgDkIsUnitless(declared) || (type & TypeNone) != 0 || UnitOfType(type) != 0) return false;
+        switch (KindOfDeclared(declared)) {
+            case KindInt: return BaseKindOfType(type) == KindInt && (type & (NarrowBit | CutBit)) != 0 && !fgDkKeepsWidth(declared);
+            case KindFloat: return BaseKindOfType(type) == KindFloat;
+            default: return false;
+        }
+    }
     switch (KindOfDeclared(declared)) {
         case KindInt: return IsNarrowIntType(type) && !fgDkKeepsWidth(declared);
         case KindFloat: return KindOfType(type) == KindFloat;
@@ -48689,7 +48736,8 @@ static FgStep StepCore4(FgSC* x) {
             if (fgDkIsNonNull(declared) && (kind == KindInt || kind == KindFloat) && KindOfType(Ty(d - 1)) == kind)
                 SetT(d - 1, (Ty(d - 1) & ~(NullableBit | TypeNone | CutBit)) | (kind == KindInt && !fgDkKeepsWidth(declared) ? NarrowBit : 0));
             else if (fgDkIsNonNull(declared) && (kind == KindBool || kind == KindWord)) SetT(d - 1, TypeOf(kind, 0));
-            else if (KindOfType(Ty(d - 1)) != kind) SetT(d - 1, kind == KindBool ? TypeOf(KindBool, 0) | NullableBit : TypeUnknown);
+            /* (what the check let through: a number of that kind without a unit, or undefined - DeclaredResultType; a unit the declaration takes: unknown) */
+            else if (KindOfType(Ty(d - 1)) != kind) SetT(d - 1, kind == KindBool ? TypeOf(KindBool, 0) | NullableBit : DeclaredResultType(declared));
             g->kindsKept = true;
             return Next();
         }

@@ -812,7 +812,8 @@ static FgStep StepCore4(FgSC* x) {
             if (fgDkIsNonNull(declared) && (kind == KindInt || kind == KindFloat) && KindOfType(Ty(d - 1)) == kind)
                 SetT(d - 1, (Ty(d - 1) & ~(NullableBit | TypeNone | CutBit)) | (kind == KindInt && !fgDkKeepsWidth(declared) ? NarrowBit : 0));
             else if (fgDkIsNonNull(declared) && (kind == KindBool || kind == KindWord)) SetT(d - 1, TypeOf(kind, 0));
-            else if (KindOfType(Ty(d - 1)) != kind) SetT(d - 1, kind == KindBool ? TypeOf(KindBool, 0) | NullableBit : TypeUnknown);
+            /* (what the check let through: a number of that kind without a unit, or undefined - DeclaredResultType; a unit the declaration takes: unknown) */
+            else if (KindOfType(Ty(d - 1)) != kind) SetT(d - 1, kind == KindBool ? TypeOf(KindBool, 0) | NullableBit : DeclaredResultType(declared));
             g->kindsKept = true;
             return Next();
         }
