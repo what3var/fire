@@ -606,8 +606,9 @@ static const char* Run(FgGen* g) {
     fcBufPut(&sb, g->initCode.p ? g->initCode.p : "", g->initCode.len);
     fcBufStr(&sb, "}\n");
     if (g->target->entryKind == 1 && (streq0(g->target->platform, "esp32") || streq0(g->target->platform, "esp8266"))) {
-        /* (the main task of ESP-IDF has 3.5 KB; the program runs on a task of its own: 16 KB, a debug build 32 KB; on the ESP8266 - 80 KB of RAM - 8 KB) */
-        fcBufFmt(&sb, "#ifndef FIRE_MAIN_STACK_BYTES\n#define FIRE_MAIN_STACK_BYTES %d\n#endif\n", streq0(g->target->platform, "esp8266") ? 8192 : DebugBuild ? 32768 : 16384);
+        /* (the main task of ESP-IDF has 3.5 KB; the program runs on a task of its own: 16 KB, a debug build 32 KB; on the ESP8266 - 80 KB of RAM - 8 KB, a debug
+         * build 12 KB: the stopped thread answers the debugger's evaluations on its own stack, and the full printf of newlib takes 1.3 KB of it) */
+        fcBufFmt(&sb, "#ifndef FIRE_MAIN_STACK_BYTES\n#define FIRE_MAIN_STACK_BYTES %d\n#endif\n", streq0(g->target->platform, "esp8266") ? (DebugBuild ? 12288 : 8192) : DebugBuild ? 32768 : 16384);
         if (DebugBuild)
             fcBufFmt(&sb, "static void fire_mainTask(void* arg) {\n    (void)arg;\n    fire_init();\n    fire_dbgStart(&kDbgProgram);   // the debugger on the console UART: hello, then at most 3 s for its first command\n    fire_main();\n    fflush(stdout);\n%s    vTaskDelete(NULL);\n}\n",
                 g->usesThreads ? "    fire_dbgExited(mainExitCode());\n" : "    fire_dbgExited(g_failExit ? 1 : 0);\n");

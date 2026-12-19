@@ -7,6 +7,8 @@ sh test -f $OUT/a/CMakeLists.txt && test -f $OUT/a/sdkconfig.defaults && test -f
 sh grep -q 'tools/cmake/project.cmake' $OUT/a/CMakeLists.txt
 sh grep -q 'CONFIG_PARTITION_TABLE_CUSTOM=y' $OUT/a/sdkconfig.defaults
 sh grep -q 'ota_0\|factory' $OUT/a/partitions.4MB.csv
+# das volle printf von newlib: das nano-printf (Vorgabe des SDK) schreibt fuer "%lld" nur "ld" - das hello des Debuggers war dann kein JSON, spark verband sich nie
+sh grep -q '^# CONFIG_NEWLIB_NANO_FORMAT is not set$' $OUT/a/sdkconfig.defaults
 # FIRE_TARGET_ESP8266 und die Atom-Ersatzfunktionen des lx106 gehen mit in die Komponente
 sh grep -rq 'FIRE_TARGET_ESP8266' $OUT/a/main
 sh test -f $OUT/a/main/platform/esp8266/fire_atomic_esp8266.h || find $OUT/a/main -name 'fire_atomic_esp8266.h' | grep -q .
@@ -14,6 +16,20 @@ sh test -f $OUT/a/main/platform/esp8266/fire_atomic_esp8266.h || find $OUT/a/mai
 sh echo "CONFIG_USER_KEPT=y" >> $OUT/a/sdkconfig.defaults
 forge build hello.fire -t esp8266 -o $OUT/a
 sh grep -q 'CONFIG_USER_KEPT=y' $OUT/a/sdkconfig.defaults
+# eine sdkconfig (von idf.py aus einem frueheren sdkconfig.defaults geschrieben) mit dem nano-printf: forge schaltet es ab, der Rest bleibt
+sh printf 'CONFIG_A=y\nCONFIG_NEWLIB_NANO_FORMAT=y\nCONFIG_B=1\n' > $OUT/a/sdkconfig
+forge build hello.fire -t esp8266 -o $OUT/a
+contains "sdkconfig: CONFIG_NEWLIB_NANO_FORMAT turned off"
+sh grep -q '^# CONFIG_NEWLIB_NANO_FORMAT is not set$' $OUT/a/sdkconfig && grep -q '^CONFIG_A=y$' $OUT/a/sdkconfig && grep -q '^CONFIG_B=1$' $OUT/a/sdkconfig && ! grep -q 'NANO_FORMAT=y' $OUT/a/sdkconfig
+forge build hello.fire -t esp8266 -o $OUT/a
+lacks "CONFIG_NEWLIB_NANO_FORMAT turned off"
+# ein sdkconfig.defaults, das ein frueheres forge schrieb (old-sdkconfig.defaults, ohne die Zeile) und das unveraendert ist, bekommt sie
+sh mkdir -p $OUT/e && cp old-sdkconfig.defaults $OUT/e/sdkconfig.defaults
+forge build hello.fire -t esp8266 -o $OUT/e
+contains "sdkconfig.defaults: updated (the SDK's settings)"
+sh grep -q '^# CONFIG_NEWLIB_NANO_FORMAT is not set$' $OUT/e/sdkconfig.defaults
+# die Laufzeit haelt einen Bau mit dem nano-printf an (#error)
+sh grep -q 'error "fire needs the full printf of newlib' $OUT/a/main/platform/esp8266/fire_platform.h
 # -o <Projekt>/main (wie spark es fuer esp32 ruft): das Projekt ist der Ordner darueber
 forge build hello.fire -t esp8266 -o $OUT/b/main
 sh test -f $OUT/b/CMakeLists.txt && test -f $OUT/b/main/fire_program.c
@@ -21,6 +37,9 @@ sh test -f $OUT/b/CMakeLists.txt && test -f $OUT/b/main/fire_program.c
 forge build hello.fire -t esp8266 -m DEBUG --debug-info -o $OUT/c
 sh grep -q '^#define FIRE_DEBUG_AGENT 1' $OUT/c/main/fire_program.c
 sh grep -q '^#define FIRE_DEBUG_TRANSPORT_UART 1' $OUT/c/main/fire_program.c
+# die Stapel eines Debug-Baus: das Programm 12 KB (der angehaltene Thread wertet fuer den Debugger aus), der Agent 6 KB; ohne Debug 8 KB
+sh grep -q '^#define FIRE_MAIN_STACK_BYTES 12288' $OUT/c/main/fire_program.c && grep -q '^#define FIRE_DEBUG_STACK_BYTES 6144' $OUT/c/main/fire_program.c
+sh grep -q '^#define FIRE_MAIN_STACK_BYTES 8192' $OUT/a/main/fire_program.c
 sh test -f $OUT/c/main/fire_debug.h
 # ein Bau ohne Debug hat keinen Agenten
 sh ! grep -q 'FIRE_DEBUG_TRANSPORT_UART' $OUT/a/main/fire_program.c

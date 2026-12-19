@@ -35396,8 +35396,9 @@ static const char* Run(FgGen* g) {
     fcBufPut(&sb, g->initCode.p ? g->initCode.p : "", g->initCode.len);
     fcBufStr(&sb, "}\n");
     if (g->target->entryKind == 1 && (streq0(g->target->platform, "esp32") || streq0(g->target->platform, "esp8266"))) {
-        /* (the main task of ESP-IDF has 3.5 KB; the program runs on a task of its own: 16 KB, a debug build 32 KB; on the ESP8266 - 80 KB of RAM - 8 KB) */
-        fcBufFmt(&sb, "#ifndef FIRE_MAIN_STACK_BYTES\n#define FIRE_MAIN_STACK_BYTES %d\n#endif\n", streq0(g->target->platform, "esp8266") ? 8192 : DebugBuild ? 32768 : 16384);
+        /* (the main task of ESP-IDF has 3.5 KB; the program runs on a task of its own: 16 KB, a debug build 32 KB; on the ESP8266 - 80 KB of RAM - 8 KB, a debug
+         * build 12 KB: the stopped thread answers the debugger's evaluations on its own stack, and the full printf of newlib takes 1.3 KB of it) */
+        fcBufFmt(&sb, "#ifndef FIRE_MAIN_STACK_BYTES\n#define FIRE_MAIN_STACK_BYTES %d\n#endif\n", streq0(g->target->platform, "esp8266") ? (DebugBuild ? 12288 : 8192) : DebugBuild ? 32768 : 16384);
         if (DebugBuild)
             fcBufFmt(&sb, "static void fire_mainTask(void* arg) {\n    (void)arg;\n    fire_init();\n    fire_dbgStart(&kDbgProgram);   // the debugger on the console UART: hello, then at most 3 s for its first command\n    fire_main();\n    fflush(stdout);\n%s    vTaskDelete(NULL);\n}\n",
                 g->usesThreads ? "    fire_dbgExited(mainExitCode());\n" : "    fire_dbgExited(g_failExit ? 1 : 0);\n");
@@ -53482,7 +53483,7 @@ static const char* const fgImportsBios16Dos[] = { "print", "time", "console", "m
 static const char* const fgIncludesEsp32[] = { "freertos/FreeRTOS.h", "freertos/task.h", "freertos/semphr.h" };
 /* the ESP8266_RTOS_SDK has the headers of ESP-IDF's FreeRTOS under the same names; its RAM is 80 KB: the stacks of the fire threads are 4 KB and the program's own
  * task 8 KB (FIRE_MAIN_STACK_BYTES, platform/esp8266), the runtime leaves out what the program does not reach (`FIRE_OPTIMIZE_SIZE`: the direction "size") */
-static const char* const fgDefinesEsp8266[] = { "FIRE_THREAD_STACK_BYTES=4096", "FIRE_DEBUG_STACK_BYTES=4096" };
+static const char* const fgDefinesEsp8266[] = { "FIRE_THREAD_STACK_BYTES=4096", "FIRE_DEBUG_STACK_BYTES=6144" };
 static const char* const fgIncludesFreeRtos[] = { "FreeRTOS.h", "task.h", "semphr.h" };
 static const char* const fgDefinesBios16Dos[] = { "FIRE_BIOS_MINIDOS=1" };
 #define FG_N(a) (int)(sizeof(a) / sizeof((a)[0]))
@@ -56836,6 +56837,31 @@ static void nbWriteOrUpdate(FcCtx* c, const char* path, const char* text, const 
     nbWriteText(c, path, text);
     fcBufFmt(log, "%s: updated (%s)\n", nbFileName(path), project);
 }
+/* The sdkconfig of the project (written by idf.py from sdkconfig.defaults the first time; later builds keep what it says): fire needs the full printf of newlib
+ * - the nano printf, the SDK's default, has no 64-bit integers ("%lld" gives "ld" and shifts the arguments after it) and no floats. A sdkconfig that has the
+ * nano printf on gets it off (the runtime stops the build with #error otherwise, platform/esp8266/fire_platform.h); idf.py configures anew when it changed. */
+static void nbEsp8266FullPrintf(FcCtx* c, const char* project, FcBuf* log) {
+    static const char on[] = "CONFIG_NEWLIB_NANO_FORMAT=y";
+    static const char off[] = "# CONFIG_NEWLIB_NANO_FORMAT is not set";
+    const char* path = nbCombine(c, project, "sdkconfig");
+    size_t len = 0, k;
+    uint8_t* data;
+    if (!nbFileExists(path) || !(data = fbReadFile(path, &len))) return;
+    for (k = 0; k + sizeof on - 1 <= len; k++) {
+        size_t e = k + sizeof on - 1;
+        if ((k == 0 || data[k - 1] == '\n') && memcmp(data + k, on, sizeof on - 1) == 0 && (e == len || data[e] == '\n' || data[e] == '\r')) {
+            FcBuf b = {0};
+            fcBufPut(&b, (const char*)data, k);
+            fcBufStr(&b, off);
+            fcBufPut(&b, (const char*)data + e, len - e);
+            nbWriteBytes(c, path, b.p, b.len);   /* (the bytes as they are: the line endings of the machine that wrote it stay) */
+            fcBufFree(&b);
+            fcBufStr(log, "sdkconfig: CONFIG_NEWLIB_NANO_FORMAT turned off (fire needs the full printf of newlib: 64-bit integers, floats)\n");
+            break;
+        }
+    }
+    free(data);
+}
 static void nbWriteEsp8266Project(FcCtx* c, const char* project, const FgTarget* target, FcBuf* log) {
     char name[64];
     const char* base = nbFileName(project);
@@ -56867,7 +56893,30 @@ static void nbWriteEsp8266Project(FcCtx* c, const char* project, const FgTarget*
         "cmake_minimum_required(VERSION 3.5)\n"
         "include($ENV{IDF_PATH}/tools/cmake/project.cmake)\n"
         "project(%s)\n", target->name, name), log, "the project");
-    nbWriteIfMissing(c, nbCombine(c, project, "sdkconfig.defaults"), fcFmt(c,
+    /* (a sdkconfig.defaults forge wrote before the printf line, unchanged, gets it; one the user changed stays - nbEsp8266FullPrintf fixes the sdkconfig) */
+    nbWriteOrUpdate(c, nbCombine(c, project, "sdkconfig.defaults"), fcFmt(c,
+        "# Generated by fire.Native for target '%s': what a fire program on an ESP8266 wants differently from the defaults of the SDK.\n"
+        "# Flash: 4 MB with partitions.4MB.csv. A module with 1 or 2 MB: CONFIG_ESPTOOLPY_FLASHSIZE_1MB=y (2MB) and the partition table of that size.\n"
+        "CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y\n"
+        "CONFIG_ESPTOOLPY_FLASHMODE_DIO=y\n"
+        "CONFIG_ESPTOOLPY_FLASHFREQ_40M=y\n"
+        "CONFIG_PARTITION_TABLE_CUSTOM=y\n"
+        "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=\"partitions.4MB.csv\"\n"
+        "CONFIG_PARTITION_TABLE_FILENAME=\"partitions.4MB.csv\"\n"
+        "# 80 MHz is the default of the chip; 160 MHz makes a program about twice as fast at a higher current (and a hotter chip)\n"
+        "CONFIG_ESP8266_DEFAULT_CPU_FREQ_80=y\n"
+        "# the console: 115200 baud like the ESP32 (the ROM of the chip says its first lines at 74880 baud, they look garbled at this speed)\n"
+        "CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200\n"
+        "# the full printf of newlib: fire formats 64-bit integers (%%lld) and floats with it; the nano printf of the SDK's defaults writes \"ld\" for them\n"
+        "# (and the debugger's hello is no JSON then: spark never connects)\n"
+        "# CONFIG_NEWLIB_NANO_FORMAT is not set\n"
+        "# -Os: the flash and the RAM are small\n"
+        "CONFIG_COMPILER_OPTIMIZATION_LEVEL_RELEASE=y\n"
+        "# The 80 KB of RAM: fewer sockets (a fire program with `net` needs a few), smaller TLS records (a server that sends 16 KB records does not work with them)\n"
+        "CONFIG_LWIP_MAX_SOCKETS=6\n"
+        "CONFIG_MBEDTLS_ASYMMETRIC_CONTENT_LEN=y\n"
+        "CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=4096\n"
+        "CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=2048\n", target->name), fcFmt(c,
         "# Generated by fire.Native for target '%s': what a fire program on an ESP8266 wants differently from the defaults of the SDK.\n"
         "# Flash: 4 MB with partitions.4MB.csv. A module with 1 or 2 MB: CONFIG_ESPTOOLPY_FLASHSIZE_1MB=y (2MB) and the partition table of that size.\n"
         "CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y\n"
@@ -56887,6 +56936,7 @@ static void nbWriteEsp8266Project(FcCtx* c, const char* project, const FgTarget*
         "CONFIG_MBEDTLS_ASYMMETRIC_CONTENT_LEN=y\n"
         "CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=4096\n"
         "CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=2048\n", target->name), log, "the SDK's settings");
+    nbEsp8266FullPrintf(c, project, log);
     nbWriteIfMissing(c, nbCombine(c, project, "partitions.4MB.csv"),
         "# Name,   Type, SubType, Offset,   Size,     Flags\n"
         "# The application must lie in the first MB of the flash (the chip maps 1 MB of it): 0x10000 .. 0x100000. `storage` is for a file system (SPIFFS: mount it\n"

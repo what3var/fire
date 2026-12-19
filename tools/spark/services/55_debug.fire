@@ -353,6 +353,11 @@ namespace Spark.Services {
         /// answers with ok false). Sent when the program connects and when it changes (SetBreakOnThrown).
         public bool BreakOnThrown = false
 
+        /// Messages that came whole (a frame with its checksum right, a line of the socket) but are no JSON, and the first of them (at most 160
+        /// characters): the program speaks, but what it says cannot be read - an ESP8266 whose printf has no 64-bit integers said `"pid":ld`.
+        public defined int Unreadable = 0
+        public string FirstUnreadable = ""
+
         private string state = "idle"
         private Net.TcpListener listener = undefined
         private Net.TcpClient conn = undefined
@@ -585,7 +590,11 @@ namespace Spark.Services {
 
         private undefined Message(string line) {
             any m = undefined
-            try { m = Json.Parse(line) } catch (Exception e) { return }
+            try { m = Json.Parse(line) } catch (Exception e) {
+                if (this.Unreadable == 0) { this.FirstUnreadable = line.Length > 160 ? line.Substring(0, 160) + "..." : line }
+                this.Unreadable = this.Unreadable + 1
+                return
+            }
             if (!J.IsObject(m)) { return }
             if (!this.helloSeen) {
                 if (J.Str(m, "event") != "hello" || J.Str(m, "token", "") != this.token) {

@@ -41,8 +41,8 @@ for (var i = 0; i < 5; i++) {
 In spark: choose the target **esp32** in the *Build* tool strip, then the **Interface** (serial port) and its baud rate that appear next to it, then **Remote**. spark builds a debug
 build into an ESP-IDF project (`main` component plus a `CMakeLists.txt`; for a project in `native/out/esp32/idf` beside the project file, kept between runs so `idf.py` builds incrementally and `sdkconfig` stays - forge does not take it as source - for a single file in the temporary folder), runs `idf.py -p <port> flash` (with ESP-IDF's environment, [below](#how-spark-finds-esp-idf)), connects over the serial line and debugs as on this
 machine: breakpoints, stepping, variables, the board's console in the **Output** panel and the input field as the board's standard input ([spark, "Debugging on a remote target"](../tools/spark.md),
-[protocol](../spec/NATIVE_DEBUG_PROTOCOL.md)). *Not tried on a board*: the debug build, the UART frames and the late `hello` are tested with the VM as a fake board and the C of the agent compiles
-for the ESP8266 SDK; the ESP32 build of the agent and the flash were not run here.
+[protocol](../spec/NATIVE_DEBUG_PROTOCOL.md)). *Not tried on a board*: the debug build runs under spark's debugger in Espressif's QEMU ([below](#the-debugger-in-qemu)); the
+UART frames and the late `hello` are tested with the VM as a fake board as well; the flash (`idf.py flash`) and a real board were not tried here.
 
 ### Further chips
 
@@ -192,3 +192,19 @@ What ends up in the image (measured 12/2026 with ESP-IDF v6.1.1, the same GPIO p
   [SPI](../devices/spi.md), [audio](../audio/README.md)). Add the components the packages name (`esp_wifi`, `esp_driver_i2c`, ...).
 - **Tested** in Espressif's QEMU emulator (output like the VM); the drivers of WiFi, GPIO, I2C, SPI and PWM are written against the IDF API and
   compiled, not yet tried on a real board.
+
+## The debugger in QEMU
+
+`tools/tests/esp32-qemu-debug.sh <forge> [<work folder>]` runs spark's debugger against a debug build in Espressif's QEMU: it builds
+`tools/spark/services/testing/fake/esp32_debug.fire.txt` the way spark does (`forge build -t esp32 -m DEBUG --debug-info -o <project>/main`, `idf.py build`),
+merges the flash image (`esptool merge_bin --fill-flash-size 4MB`) and runs the test `DebugTests.UartEsp32Qemu` of spark's services with it. The test starts
+`qemu-system-xtensa -nographic -machine esp32 -drive file=flash.bin,if=mtd,format=raw -serial tcp:127.0.0.1:PORT,server=on,wait=on` (QEMU waits for the
+line before the chip starts: nothing of the boot is lost) and puts spark's `DebugUart` on the other end of the TCP connection (an `ISerialLink` of the test
+instead of the serial port): the board's log (`main_task: Calling app_main()`), the agent's `hello` (engine native, target esp32, transport uart), a
+breakpoint in a function, its scopes, the call stack, the globals, step over, step out, continue to the next hit, an evaluation there, the program's output
+lines between the frames (`Hello, World!`, `total 3 big 1234567890123 f 1.5`) and the end with exit code 0. The script needs ESP-IDF 5.x with its
+environment and the QEMU of `idf_tools.py install qemu-xtensa` (`FIRE_TEST_QEMU_XTENSA` names it when it is not on the PATH); without them it says
+*skipped*, and so does the test without the image (`FIRE_TEST_ESP32_FLASH`). Run 12/2026 with ESP-IDF v5.5.1 and QEMU `esp_develop_9.0.0_20240606`:
+passed (33 s). With `CONFIG_NEWLIB_NANO_FORMAT=y` and the runtime of before, the same image made the fault of the ESP8266 board
+([ESP8266, Debugging](esp8266.md#debugging-what-was-tested-and-how)): a hello that is no JSON, a program that waits for the debugger - spark says so now.
+What QEMU does not show: the USB-serial bridge of a board, its reset by RTS/DTR and the timing of a real flash.
