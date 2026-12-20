@@ -12513,7 +12513,13 @@ static bool PropertyTypeConflict(FcResolver* r, FcClassDecl* cd, FcInterfaceDecl
         fcBufStr(&b1, ""); fcBufStr(&b2, "");
         wat = fcBufDone(R_, &b1); hat = fcBufDone(R_, &b2);
         if (streq0(wat, hat)) continue;
-        argFits = !p->hasSet && wa->arrayRank == 0 && ha->arrayRank == 0 && !fcIsValueTypeName(wa->baseName) && FITS(PtcResolvedName(r, ha), PtcResolvedName(r, wa));
+        {   /* (type arguments are invariant - TYPING 3.1; an interface's `out T` lets a getter give a narrower one, its `in T` a setter take a wider one) */
+            FcInterfaceDecl* wi = (FcInterfaceDecl*)fcDictGet(&r->interfaces, w);
+            int variance = wi && wi->typeParams && i < wi->typeParams->count ? ((FcTypeParam*)wi->typeParams->items[i])->variance : 0;
+            bool classes = wa->arrayRank == 0 && ha->arrayRank == 0 && !fcIsValueTypeName(wa->baseName) && !fcIsValueTypeName(ha->baseName);
+            argFits = classes && (p->hasGet != p->hasSet) && ((variance == 1 && p->hasGet && FITS(PtcResolvedName(r, ha), PtcResolvedName(r, wa)))
+                || (variance == 2 && p->hasSet && FITS(PtcResolvedName(r, wa), PtcResolvedName(r, ha))));
+        }
         if (!argFits) return true;
     }
 #undef FITS
@@ -15316,9 +15322,23 @@ static int RelVariance(FcTC* t, const char* cls, int k) {
 }
 /* single values and value types inside containers: the conversions of before (phase 3 of TYPING 8 changes them) - a type argument the same type, a
  * value or an element of an array, a lambda's parameter or result as a value */
+static bool IsValueOrText(const FcST* x) { return stIsValueKind(x) || x->kind == STK_String || x->kind == STK_Enum; }
+/* the same value type inside a container: the kind (an enum by its name), a buffer's byte as a byte, the unit - none and `unitless` the same, `: any`
+ * declared takes every unit; the width of an int is not compared (an `int[8] a[]` is an `IEnumerable<int>`: no type argument can name a width) */
+static bool SameValueType(const FcST* v, const FcST* w) {
+    bool vn, wn;
+    if (v->kind != w->kind || v->raw != w->raw) return false;
+    if (v->kind == STK_Enum) return streq0(v->cls, w->cls);
+    if (v->kind != STK_Int && v->kind != STK_Float) return stEq(v, w);
+    if (w->anyUnit) return true;
+    vn = v->unit == NULL || fcUIsUnitless(v->unit);
+    wn = w->unit == NULL || fcUIsUnitless(w->unit);
+    if (vn || wn) return vn == wn;
+    return fcUEquals(v->unit, w->unit) && v->unitIsDimension == w->unitIsDimension;
+}
 static bool ValueFits(FcTC* t, const FcST* v, const FcST* w, int pos) {
     (void)t;
-    if (pos == REL_ARG) return stEq(v, w);
+    if (pos == REL_ARG) return IsValueOrText(v) && IsValueOrText(w) ? SameValueType(v, w) : stEq(v, w);
     if (w->kind == STK_String) return true;
     if (v->kind == STK_Int && w->kind == STK_Float) return true;
     if (w->kind == STK_Word) return v->kind == STK_Int || v->kind == STK_Word;
@@ -15326,7 +15346,6 @@ static bool ValueFits(FcTC* t, const FcST* v, const FcST* w, int pos) {
     if (v->kind == STK_Enum || w->kind == STK_Enum) return v->kind == w->kind && streq0(v->cls, w->cls);
     return v->kind == w->kind;
 }
-static bool IsValueOrText(const FcST* x) { return stIsValueKind(x) || x->kind == STK_String || x->kind == STK_Enum; }
 /* "'Dog' derives from 'Animal'" and the like, for a reason */
 static const char* RelClassText(FcTC* t, const char* have, const char* want) {
     if (DerivesFrom(t, want, have))
@@ -15437,7 +15456,7 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
         const FcST* want = w->args && w->args->count == 1 ? (const FcST*)w->args->items[0] : NULL;
         const char* inner = NULL;
         if (want == NULL || e == NULL || RelOpen(want) || RelOpen(e)) return true;
-        if (IsValueOrText(e) || IsValueOrText(want)) { if (stEq(e, want) && e->raw == want->raw) return true; }   /* (no conversion inside: a byte[] is no IEnumerable<int>, 4.1) */
+        if (IsValueOrText(e) || IsValueOrText(want)) { if (IsValueOrText(e) && IsValueOrText(want) && SameValueType(e, want)) return true; }   /* (no conversion inside: a byte[] is no IEnumerable<int>, 4.1) */
         else if (TypeFitsAt(t, e, want, REL_ELEMENT, depth + 1, &inner)) return true;
         return RelNo(why, TF(t, "%s is an 'IEnumerable<%s>', no '%s'%s", v->kind == STK_String ? "a string" : v->element && v->element->raw ? "a buffer" : TF(t, "an array of '%s'", S_(t, e)),
             S_(t, e), S_(t, w), inner ? TF(t, " (%s)", inner) : IsValueOrText(e) || IsValueOrText(want) ? " - no conversion inside a container" : ""));

@@ -1,3 +1,5 @@
+// TYPING 3.1 (phase 2): the type arguments of a property's type are invariant - a getter that gives a List<Dog> implements no 'List<Animal> A { get; }'
+// (an interface's 'out T' would let it: 'IEnumerable<Animal> A { get; }' takes the getter of an IEnumerable<Dog>)
 class Animal { }
 class Dog : Animal { }
 interface INamed { string Name { get; } }
