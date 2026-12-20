@@ -1,0 +1,11 @@
+dog wolf
+Element 1 of a typed copy is of type 'Wolf', not 'Dog'.
+2
+True
+False
+4
+Element 1 of a typed copy is 260 - it does not fit 'byte' (the typed copy with '$' cuts it: 'copy$T x').
+Element 0 of a typed copy is of type 'int', not 'string'.
+1
+2
+The value of a typed copy is of type 'int' - a typed copy to 'List<int>' copies a List.

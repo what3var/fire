@@ -1,0 +1,20 @@
+// `x$T` cuts (TYPING 4.2.1): an int to its low bits, a float drops its fraction; `x$` takes the type of its declaration. `x!T` rounds a float.
+print(300$byte)
+print(2.6$int)
+print(-2.6$int)
+print(2.6!int)
+print(300.7$byte)
+print(70000$int[16])
+print(-1$word)
+byte b = 300.9$
+print(b)
+int[8] i8 = 200$
+print(i8)
+print(65.9$char)
+print(2.75$float)
+int n = 1000
+print(n$byte)
+float f = 1e30
+print(f$int)
+print((n + 24)$byte)
+//# name: the cutting cast x$T drops what does not fit - an int its high bits, a float its fraction

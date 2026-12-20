@@ -1,0 +1,24 @@
+// `IReadOnlyList<out T>` (TYPING 3.2): Count, the indexer and foreach - a List implements it.
+interface Animal { string Name() }
+class Wolf : Animal { public string Name() { return "wolf" } }
+class Dog : Wolf { public override string Name() { return "dog" } }
+class Zoo {
+    public static string Names(IReadOnlyList<Wolf> l) {
+        string r = ""
+        for (int i = 0; i < l.Count; i++) { r = r + l[i].Name() + " " }
+        foreach (w in l) { r = r + w.Name() + ";" }
+        return r
+    }
+}
+List<Wolf> ws = new List<Wolf>()
+ws.Add(new Dog())
+ws.Add(new Wolf())
+print(Zoo.Names(ws))
+IReadOnlyList<Wolf> ro = ws
+print(ro.Count)
+IEnumerable<Wolf> en = ro
+foreach (w in en) { print(w.Name()) }
+any a = ws
+print(a is of IReadOnlyList<Wolf>)
+print(a is of IReadOnlyList<string>)
+//# name: an IReadOnlyList reads a List - Count, the indexer, foreach

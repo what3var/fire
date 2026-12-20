@@ -1,0 +1,1 @@
+3130-an-array-test-of-a-width-needs-brackets.fire(2): error E3184: 'is of int[8]' tests an array of that width: write 'is of int[8][]' (a single number is tested with 'is of int')

@@ -1,0 +1,5 @@
+class Dog { }
+any d = new Dog()
+var x = d$Dog
+//# modes: Release
+//# name: types: x$Dog - a class has nothing to cut (E3179)

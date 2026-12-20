@@ -1,0 +1,4 @@
+any x = 1
+print(x is of int[8])
+//# modes: Release
+//# name: types: is of int[8] without [] (E3184)
