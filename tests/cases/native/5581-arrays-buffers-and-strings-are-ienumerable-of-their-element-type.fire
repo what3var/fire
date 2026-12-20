@@ -1,5 +1,6 @@
 // TYPING 4.8 at run time (R2, R3, X3, X4 of the inventory): an array is an IEnumerable<T> of its element type, a buffer of byte, a string of char - checked
-// where a value whose type is not known goes into an IEnumerable<T> (a parameter, a cast, 'is of', a type parameter T), the same in VM and native
+// where a value whose type is not known goes into an IEnumerable<T> (a parameter, a cast, 'is of', a type parameter T), the same in VM and native;
+// a `byte` type argument is an `int` at run time (the type texts have no width), so a buffer also passes for an IEnumerable<int> there
 class Animal { }
 class Dog : Animal { }
 class Box<T> { public T Item; public undefined Set(T x) { this.Item = x } }

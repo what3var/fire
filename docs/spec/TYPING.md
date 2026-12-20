@@ -223,7 +223,8 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    did (`byte b[] = intArray`, `TN04` - phase 3); `any` into a byte buffer with an untyped array: the cast `x!byte[]` the warning proposes refuses
    an array without an element type that the implicit check converts (phase 3, with the widths); `is of class` is still true only for an
    object (the typed copy of the prelude, `http.rpc` and dictionary keys tell an array from an object by it), while a declaration `class` takes
-   arrays and buffers - to decide.
+   arrays and buffers - to decide; a `byte` type argument is an `int` at run time (the type texts carry no width), so through `any` a buffer
+   passes for an `IEnumerable<int>` that the type checker refuses; units of array elements are not compared at run time (R5, phase 4).
 3. **Widths and conversions** (breaks): narrowing needs `!` or `$`; `!` throws where it cut; no conversion inside containers; `byte b[] =
    intArray` → `copy!`. Migration: mostly `platform/`, `packages/devices`, samples for microcontrollers.
 4. **Run-time gaps** R1 (`char`), R4 (lambda signature), R5 (units), R6 (JSON), the VM/native differences of the inventory - each with a case that

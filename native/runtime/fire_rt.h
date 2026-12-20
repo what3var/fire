@@ -8201,7 +8201,7 @@ FIRE_COLD FIRE_FN void arrCastFailed(Value v, const char* elem, const char* type
 }
 
 /* ---- an array, a buffer, a string as an `IEnumerable<T>` (TYPING 4.8): a string is an enumeration of `char`, a buffer of `byte` (`word`), an array of its
- * element type - T is `out`: a `Dog[]` is an `IEnumerable<Animal>`; a `byte[]` no `IEnumerable<int>` (4.1). The VM does the same by its texts (vmEnumFits). ---- */
+ * element type - T is `out`: a `Dog[]` is an `IEnumerable<Animal>`; a `byte[]` no `IEnumerable<int>` statically (4.1) - at run time a `byte` type argument is an `int` (no width in the type texts), so there it fits. The VM does the same by its texts (vmEnumFits). ---- */
 /* the element type of `v` as a type text ("char", "byte", "int", the class of a typed array); "any" for an array without an element type */
 FIRE_FN const char* fireEnumElemText(Value v) {
     if (v.kind == K_String) return "char";
@@ -8224,7 +8224,7 @@ FIRE_FN bool fireEnumFitsTA(Value v, const TArg* want) {
     if (v.kind != K_String && !leafAlive(v)) return true;
     e = fireEnumElemText(v);
     if (v.kind == K_String || v.kind == K_Buffer || (v.kind == K_Array && arrOf(v)->typed && !(arrOf(v)->typed->flags & TU_CLASS)))
-        return !want->nargs && fireDisplayHeadIs(want->display, e);
+        return !want->nargs && (fireDisplayHeadIs(want->display, e) || (!strcmp(e, "byte") && fireDisplayHeadIs(want->display, "int")));   /* (a `byte` type argument is an `int` at run time) */
     if (v.kind != K_Array) return false;
     {
         Arr* a = arrOf(v);

@@ -2,8 +2,8 @@ ok
 ArgumentException: Parameter 'xs' is of type IEnumerable<int>, not IEnumerable<any> (an array).
 ArgumentException: Parameter 'xs' is of type IEnumerable<int>, not IEnumerable<char> (a string).
 ok
-ArgumentException: Parameter 'xs' is of type IEnumerable<int>, not IEnumerable<byte> (a buffer).
-ArgumentException: Parameter 'xs' is of type IEnumerable<int>, not IEnumerable<byte> (a buffer).
+ok
+ok
 ok
 ArgumentException: Parameter 'xs' is of type IEnumerable<Animal>, not IEnumerable<int> (an array).
 ArgumentException: Cannot convert a value of type 'IEnumerable<any>' to 'IEnumerable<int>'.

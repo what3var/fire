@@ -527,7 +527,8 @@ static bool vmEnumFits(Vm* vm, Value v, const char* want) {
     if (vmTTextIsAny(want, wn)) return true;
     if (v.kind == K_String) return vmTextFits(vm, want, wn, "char", 4, 1);
     if (!leafAlive(v)) return true;
-    if (v.kind == K_Buffer) { const char* e = bufOf(v)->elem == 1 ? "byte" : "word"; return vmTextFits(vm, want, wn, e, strlen(e), 1); }
+    /* (a `byte` type argument is an `int` at run time - the type texts have no width -, so a byte buffer or array also fits "int") */
+    if (v.kind == K_Buffer) { const char* e = bufOf(v)->elem == 1 ? "byte" : "word"; return vmTextFits(vm, want, wn, e, strlen(e), 1) || (bufOf(v)->elem == 1 && vmTextFits(vm, want, wn, "int", 3, 1)); }
     if (v.kind == K_Array) {
         Arr* arr = arrOf(v);
         uint32_t i;
@@ -535,7 +536,7 @@ static bool vmEnumFits(Vm* vm, Value v, const char* want) {
             uint8_t e = arr->typed->elem;
             const char* name = e == E_Bool ? "bool" : e == E_Char ? "char" : e == E_U8 ? "byte" : arrElemIsFloat(e) ? "float" : "int";
             const char* colon = (const char*)memchr(want, ':', wn);
-            return vmTextFits(vm, want, colon ? (size_t)(colon - want) : wn, name, strlen(name), 1);
+            return vmTextFits(vm, want, colon ? (size_t)(colon - want) : wn, name, strlen(name), 1) || (e == E_U8 && vmTextFits(vm, want, colon ? (size_t)(colon - want) : wn, "int", 3, 1));
         }
         if (arr->typed && g_arrClasses && arr->typed->unit) {
             const char* display = g_arrClasses[arr->typed->unit - 1].display;
