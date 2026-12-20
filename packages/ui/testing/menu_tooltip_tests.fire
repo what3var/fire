@@ -261,4 +261,32 @@ class MenuTooltipTests {
         Testing.Assert.AreEqual(1, root.Popups.Count)
         Testing.Assert.AreEqual(1, m2.Hot)
     }
+    [Test "the menu bar: the title under the pointer is lit, and goes dark when the pointer leaves the bar downwards or upwards (no Hover comes then)"]
+    undefined BarHoverLeaves() {
+        var root = MenuTooltipTests.Make(300, 240)
+        var panel = new UI.StackPanel(0, 0, 300, 240)
+        panel.Add(new UI.Label("above"))
+        var bar = new UI.MenuBar(0, 0, 300, -1)
+        bar.Add(new UI.MenuItem("File"))
+        bar.Add(new UI.MenuItem("Edit"))
+        panel.Add(bar)
+        panel.Add(new UI.Label("below"))
+        root.Add(panel)
+        root.Update()
+        var y = bar.Ay + bar.ActualHeight / 2
+        MenuTooltipTests.Move(root, bar.Ax + 10, y)
+        root.Update()
+        Testing.Assert.AreEqual(0, bar.HotIndex)
+        // down out of the bar
+        MenuTooltipTests.Move(root, bar.Ax + 10, bar.Ay + bar.ActualHeight + 6)
+        root.Update()
+        Testing.Assert.AreEqual(-1, bar.HotIndex)
+        // in again, then up out of it
+        MenuTooltipTests.Move(root, bar.Ax + 10, y)
+        root.Update()
+        Testing.Assert.AreEqual(0, bar.HotIndex)
+        MenuTooltipTests.Move(root, bar.Ax + 10, bar.Ay - 3)
+        root.Update()
+        Testing.Assert.AreEqual(-1, bar.HotIndex)
+    }
 }

@@ -536,6 +536,8 @@ namespace UI {
         public defined int OpenIndex = -1
         // the title under the pointer (-1: none)
         defined int hotIndex = -1
+        // The title under the pointer (-1: none - also once the pointer has left the bar, upwards, downwards or out of the window).
+        public defined int HotIndex { get { return this.hotIndex } }
         [NoMarkup]
         public MenuPopup OpenMenu
         // the open menu came from the keyboard (its access keys are underlined, the first row is chosen)
@@ -642,10 +644,15 @@ namespace UI {
             return x
         }
 
-        // A menu that has closed is no longer open.
+        // A menu that has closed is no longer open. The pointer left the bar (Hover only comes while it is over it - leaving upwards or downwards, or out of
+        // the window, says nothing to the bar): no title is lit any more.
         public override undefined Poll(Root root) {
             base.Poll(root)
             root.RegisterShortcuts(this)
+            if (this.hotIndex >= 0 && root.HoverElement != this) {
+                this.hotIndex = -1
+                this.Invalidate()
+            }
             if (this.OpenMenu != undefined && !root.IsPopup(this.OpenMenu)) {
                 this.OpenMenu = undefined
                 this.OpenIndex = -1
@@ -707,7 +714,11 @@ namespace UI {
 
         // With a menu open, the pointer over another title opens its menu.
         public override undefined Hover(Root root, defined int px, defined int py) {
-            this.hotIndex = this.IndexAt(root, px)
+            var hot = this.IndexAt(root, px)
+            if (hot != this.hotIndex) {
+                this.hotIndex = hot
+                this.Invalidate()
+            }
             if (this.OpenMenu == undefined) { return }
             var index = this.hotIndex
             if (index >= 0 && index != this.OpenIndex) { this.Open(root, index) }
