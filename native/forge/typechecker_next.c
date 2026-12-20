@@ -3,7 +3,9 @@
  *
  * Off by default. FIRE_TYPES_NEXT=1 reports the places in the sources the checker reports for (the program's own); FIRE_TYPES_NEXT=all also those of the
  * prelude, the packages and the libraries of the project (to measure them). The codes are not listed in docs/tools/errors.md: they are a measurement
- * that goes when phases 2 and 3 of the plan make these places errors.
+ * that goes when phases 2 and 3 of the plan make these places errors. Since phase 2 (one relation, TypeFits in typechecker1.c) TN01, TN02, TN06 and
+ * TN07 are errors or warnings of the checker itself (TC001-TC003, TC038; 'any' into a byte buffer the warning that wants a cast as for every typed
+ * array): TnReport drops them, only TN03 and TN04 (phase 3) are reported; TN05 the parser refuses first (E3178).
  *
  *   TN01  covariance of a type argument of a class or of an interface without declared variance (List<Dog> -> List<Animal>; TYPING 3.1)
  *   TN02  covariance of an array (Dog[] -> Animal[]; TYPING 3.4)

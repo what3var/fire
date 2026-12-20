@@ -501,8 +501,9 @@ typedef struct FcCompiled {
     FcList* enums;            /* FcEnumType* (Enums.Values: the order of the program's EnumDecls) */
     FcList* resources;        /* FcResourceEntry* */
     FcList* customUnits;      /* FcCustomUnit* */
-    FcList* variances;        /* the interfaces with a declared variance (TYPING 3.2), in pairs: the name, one character per type parameter ('=' none,
-                               * '+' `out T`, '-' `in T`); NULL: none (flag 32 of the program file) */
+    FcList* variances;        /* the interfaces with a declared variance or base interfaces (TYPING 3.2), in pairs: the name, one character per type
+                               * parameter ('=' none, '+' `out T`, '-' `in T`), then for base interfaces '\x05' and their texts with '$k' for the k-th type
+                               * parameter, separated by '\x06' ("+\x05IEnumerable<$0>"); NULL: none (flag 32 of the program file) */
 } FcCompiled;
 
 /* Linker's AssemblyInfo as far as a native build needs it (the subsystem, the version info and the icon: #noconsole, #name, #codename, #description, #author,

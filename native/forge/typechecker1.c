@@ -521,6 +521,9 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
         return RelNo(why, TF(t, "%s is an 'IEnumerable<%s>', no '%s'%s", v->kind == STK_String ? "a string" : v->element && v->element->raw ? "a buffer" : TF(t, "an array of '%s'", S_(t, e)),
             S_(t, e), S_(t, w), inner ? TF(t, " (%s)", inner) : IsValueOrText(e) || IsValueOrText(want) ? " - no conversion inside a container" : ""));
     }
+    if (v->kind == STK_Array && w->kind == STK_Class && v->element)   /* (an array implements no other interface - no IReadOnlyList<T>: no Count) */
+        return RelNo(why, TF(t, "%s is an 'IEnumerable<%s>' and a 'class', no '%s'", v->element->raw ? "a buffer" : TF(t, "an array of '%s'", S_(t, v->element)),
+            S_(t, v->element), S_(t, w)));
     if (v->kind == STK_Array || w->kind == STK_Array || v->kind == STK_Lambda) {
         if (v->kind == STK_Lambda && w->kind == STK_Lambda) {
             if (v->paramCount >= 0 && w->paramCount >= 0 && v->paramCount != w->paramCount)
