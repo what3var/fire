@@ -1,7 +1,6 @@
 error TC008: 'Geo.Point' has no field, property or method 'y' (line 13)
 error TC008: 'Geo.Point' has no field, property or method 'y' (line 14)
-error TC002: Parameter 'r' of the lambda is of type 'Geo.Rock', but the lambda is called with 'Geo.Point' (line 15)
-error TC001: Cannot assign a value of type 'string lambda<Geo.Rock>' to field 'wrong' of type 'string lambda<Geo.Point>' (line 15)
+error TC002: Parameter 'r' of the lambda is of type 'Geo.Rock', but the lambda is called with 'Geo.Point': 'Geo.Point' does not derive from 'Geo.Rock' - a lambda takes at least what it is called with (lambda types are '<in P..., out R>') (line 15)
 error TC008: 'Shapes.Circle' has no field, property or method 'radius' (line 16)
 error TC008: 'Geo.Point' has no field, property or method 'y' (line 20)
 error TC008: 'Geo.Point' has no field, property or method 'z' (line 21)

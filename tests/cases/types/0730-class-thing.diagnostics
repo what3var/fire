@@ -1,2 +1,2 @@
-error TC001: Cannot assign a value of type 'int' to 'o' of type 'class' (line 8)
-error TC001: Cannot assign a value of type 'string' to 'o' of type 'class' (line 9)
+error TC001: Cannot assign a value of type 'int' to 'o' of type 'class': 'class' takes an object, an array or a buffer - a value of type 'int' is none (line 8)
+error TC001: Cannot assign a value of type 'string' to 'o' of type 'class': 'class' takes an object, an array or a buffer - a string is none (line 9)

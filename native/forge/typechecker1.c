@@ -512,7 +512,7 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
     if (w->kind == STK_Object) {
         if (v->kind == STK_Class || v->kind == STK_Object || v->kind == STK_Array) return true;
         return RelNo(why, TF(t, "'class' takes an object, an array or a buffer - %s is none", v->kind == STK_String ? "a string" : v->kind == STK_Lambda ? "a lambda"
-            : TF(t, "a '%s'", S_(t, v))));
+            : TF(t, "a value of type '%s'", S_(t, v))));
     }
     if (v->kind == STK_Object) return RelNo(why, TF(t, "'class' is no '%s'", S_(t, w)));
     if (v->kind == STK_Array && w->kind == STK_Array) {
@@ -734,6 +734,20 @@ static void TnAssign(FcTC* t, const FcST* value, const FcST* target, int line, c
 static void CheckAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
     CheckAssignableAt(t, value, target, line, what, code, valueExpr, streq0(code, TC_ArgumentCode) ? what : NULL);
 }
+/* An array literal is made for its target (TYPING 3.4: the run time types it by the declaration): `IShape shapes[] = [new Sq()]` fits when each
+ * element fits the target's element type - nested literals level by level; any other array keeps its element type (invariant). */
+static bool LiteralFits(FcTC* t, FcExpr* e, const FcST* v, const FcST* w) {
+    FcList* els;
+    int i;
+    if (e == NULL || e->kind != EK_ArrayLiteralExpr || v->kind != STK_Array || w->kind != STK_Array || v->element == NULL || w->element == NULL) return false;
+    els = ((FcArrayLiteralExpr*)e)->elements;
+    for (i = 0; i < els->count; i++) {
+        FcExpr* x = (FcExpr*)els->items[i];
+        if (x->kind == EK_ArrayLiteralExpr && w->element->kind == STK_Array) { if (!LiteralFits(t, x, v->element, w->element) && !TypeFits(t, v->element, w->element)) return false; }
+        else if (!TypeFits(t, v->element, w->element)) return false;
+    }
+    return true;
+}
 /* parameter: the value is an argument, and this names the parameter (TC037 in place of TC034); NULL: it is not */
 static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr, const char* parameter) {
     if (target->nul == NUL_Defined && value->nul == NUL_MayBeUndefined) {
@@ -752,6 +766,11 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
         FcST* plain = stCopy(TC_, value);
         plain->params = NULL;
         value = plain;
+    }
+    {   /* (a literal of objects takes the type of its target; one of values keeps the checks of the value kinds below) */
+        const FcST* inner = target;
+        while (inner->kind == STK_Array && inner->element) inner = inner->element;
+        if ((inner->kind == STK_Class || inner->kind == STK_Object) && LiteralFits(t, valueExpr, value, target)) value = target;
     }
     if (CheckClassAssignable(t, value, target, line, what, code, valueExpr)) return;
     if (CheckArrayKeepsType(t, value, target, line, what)) return;

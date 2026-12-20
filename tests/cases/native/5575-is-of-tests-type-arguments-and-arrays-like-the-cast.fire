@@ -1,5 +1,5 @@
 // `x is of List<int>`, `x is of int[8][]`, `x is of Dog[]` (TYPING 5.1): the test of the cast, without its exception; with a variable it binds
-// the value with that type.
+// the value with that type. Arrays are invariant (TYPING 3.4): an array of Dog is no Wolf[].
 interface Animal { }
 class Wolf : Animal { }
 class Dog : Wolf { }
@@ -31,6 +31,6 @@ any u = undefined
 print(u is of int[])
 print(u is of List<int>)
 if (l is of List<int> li) { print(li.Count) }
-if (d is of Wolf[] ws) { print(ws.length) }
+if (d is of Dog[] ws) { print(ws.length) }
 if (b is of int[8][] bs) { print(bs[1]) }
 //# name: is of tests type arguments and arrays like the cast - is of List<int>, is of int[8][], is of Dog[]

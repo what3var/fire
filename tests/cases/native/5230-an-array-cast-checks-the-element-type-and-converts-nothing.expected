@@ -3,7 +3,7 @@
 ArgumentException: Cannot convert an array of int to 'float[]'.
 ArgumentException: Cannot convert an array to 'float[]': its element 0 is of type 'Int', not 'float'.
 3
-1
+ArgumentException: Cannot convert an array of Circle to 'Shape[]'.
 1
 ArgumentException: Cannot convert an array of Circle to 'Rock[]'.
 2

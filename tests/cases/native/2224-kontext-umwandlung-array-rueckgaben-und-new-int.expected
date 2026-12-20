@@ -1,5 +1,5 @@
 An array of Dog cannot be stored where an array of Cat is declared.
-2
+An array of Dog cannot be stored where an array of Animal is declared.
 2
 An array of int is declared here, not String.
 An element of an array of int must be an int (or undefined), not Float.
