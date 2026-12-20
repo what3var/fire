@@ -121,6 +121,7 @@ static bool vmGuard(Value* v, uint32_t required, const char* what, bool slot) {
     }
 }
 
+static bool vmIsEnumerableHead(const char* t);
 /* `x is of T` for a name of a class, an interface, an enum (VM.IsOfType) */
 static bool vmIsOfName(Vm* vm, Value v, const char* t) {
     if (!strcmp(t, "bool")) return v.kind == K_Bool;
@@ -133,7 +134,8 @@ static bool vmIsOfName(Vm* vm, Value v, const char* t) {
     if (!strcmp(t, "class")) return v.kind == K_Class;
     if (!strcmp(t, "lambda")) return v.kind == K_Lambda;
     if (v.kind == K_Int && v.reserved) { const FireEnum* e = enumOf(v); return e && !strcmp(e->name, t); }
-    if ((v.kind == K_Array || v.kind == K_Buffer) && (!strcmp(t, "IEnumerable") || !strncmp(t, "IEnumerable`", 12))) return true;
+    /* (an array, a buffer, a string is an IEnumerable - TYPING 4.8: of its element type, `char` for a string; the type argument: vmObjFitsTText) */
+    if ((v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) && vmIsEnumerableHead(t)) return true;
     if (v.kind != K_Class) return false;
     if (!strcmp(t, "Exception")) return true;
     {
@@ -248,6 +250,8 @@ static bool vmHolds(Vm* vm, Value v, const char* c, size_t len) {
     if (!strncmp(name, "lambda/", 7)) return v.kind == K_Lambda && (int)lamOf(v)->nparams == atoi(name + 7);
     if ((!strncmp(name, "int:", 4) || !strncmp(name, "float:", 6))) { char* colon = strchr(name, ':'); *colon = 0; }
     if (!strcmp(name, "any") || !name[0]) return true;
+    /* (a declaration `class` takes an object, an array and a buffer - TYPING 2; `is of class` stays the test of an object) */
+    if (!strcmp(name, "class")) return v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer;
     return vmIsOfName(vm, v, name);
 }
 static bool vmHoldsAlts(Vm* vm, Value v, const char* alts) {
@@ -396,55 +400,177 @@ static VmClass* vmTTextClass(Vm* vm, const VmTText* x) {
     }
     return c;
 }
-/* Is the type argument `has` (a text, NULL/"" `any`) one where `want` is declared - the same, or of it (a `List<Dog>` is a `List<Animal>`, a List<int> an
- * IEnumerable<int>), and its type arguments the same way, nested (DeclaredType.TypeArgsFit; DECISIONS Nachtrag 19.12.2026 (3))? `any` wanted takes everything;
- * `any` had (the raw form) fits only `any`. */
-static bool vmTextFits(Vm* vm, const char* want, size_t wn, const char* has, size_t hn, int depth) {
+static bool vmObjFitsTText(Vm* vm, Value v, const char* targ);
+/* ---- TYPING 2/3 at run time (P3, P4): invariant type arguments, the variance an interface declares, the interfaces an interface extends; the table of the
+ * program file (flag 32): per interface one character per type parameter ('=', '+' `out T`, '-' `in T`), then \x05 and the interfaces it extends with the
+ * type arguments it gives them ("IEnumerable<$0>"), separated by \x06 (compiler.c InterfaceRelationText) ---- */
+static bool vmHeadIs(const char* a, size_t an, const char* b, size_t bn) {
+    const char* ta = (const char*)memchr(a, '`', an);
+    const char* tb = (const char*)memchr(b, '`', bn);
+    if (ta) an = (size_t)(ta - a);
+    if (tb) bn = (size_t)(tb - b);
+    return an == bn && !memcmp(a, b, an);
+}
+/* the text of the interface `name` (len bytes) in the table; NULL: none (no variance, extends nothing, or a class) */
+static const char* vmIfaceText(Vm* vm, const char* name, size_t len) {
+    VmProgram* p = vm->top ? vm->top->prog : vm->prog;
+    uint32_t i;
+    char plain[160];
+    for (i = 0; i < p->nvariances; i++) {
+        const char* n = p->varianceNames[i];
+        if (vmHeadIs(n, strlen(n), name, len)) return p->varianceTexts[i];
+        vmPlainName(n, plain, sizeof plain);
+        { const char* dot = strrchr(plain, '.'); if (dot && vmHeadIs(dot + 1, strlen(dot + 1), name, len)) return p->varianceTexts[i]; }
+    }
+    return NULL;
+}
+/* the variance of the k-th type parameter of `head`: '+', '-' or '=' (a class, an interface without one) */
+static char vmVarianceOf(Vm* vm, const char* head, size_t len, int k) {
+    const char* t = vmIfaceText(vm, head, len);
+    int i;
+    if (!t) return '=';
+    for (i = 0; i < k && t[i] && t[i] != '\x05'; i++) {}
+    return t[i] == '+' || t[i] == '-' ? t[i] : '=';
+}
+/* the k-th type argument (a text, NULL: `any`) that the interface `iface` with the type arguments `args` gives the interface `target` it extends, over other
+ * interfaces (the first way counts); reached: `target` is `iface` or one it extends */
+static const char* vmIfaceArgFrom(Vm* vm, const char* iface, size_t len, const char* const* args, uint32_t n, const char* target, int k, bool* reached, int depth) {
+    const char* t;
+    const char* bases;
+    if (vmHeadIs(iface, len, target, strlen(target))) { *reached = true; return (uint32_t)k < n && args[k] && args[k][0] ? args[k] : NULL; }
+    if (depth > 16 || (t = vmIfaceText(vm, iface, len)) == NULL || (bases = strchr(t, '\x05')) == NULL) return NULL;
+    for (bases++; *bases; ) {
+        const char* e = strchr(bases, '\x06');
+        size_t bl = e ? (size_t)(e - bases) : strlen(bases);
+        const char* full = vmTTextSubst(vm, bases, bl, args, n);
+        VmTText x;
+        const char* bargs[16];
+        const char* got;
+        int j;
+        if (full) {
+            vmTTextSplit(full, strlen(full), &x);
+            for (j = 0; j < x.n; j++) bargs[j] = x.argLen[j] && !vmTTextIsAny(x.arg[j], x.argLen[j]) ? vmIntern(vm->prog, x.arg[j], x.argLen[j]) : NULL;
+            got = vmIfaceArgFrom(vm, x.head, x.headLen, bargs, (uint32_t)x.n, target, k, reached, depth + 1);
+            if (*reached) return got;
+        }
+        if (!e) break;
+        bases = e + 1;
+    }
+    return NULL;
+}
+/* Is the interface `name` `target` or one that extends it? */
+static bool vmIfaceExtends(Vm* vm, const char* name, size_t len, const char* target) {
+    bool reached = false;
+    (void)vmIfaceArgFrom(vm, name, len, NULL, 0, target, 0, &reached, 0);
+    return reached;
+}
+/* An invariant place (a type argument without a declared variance): the same type - `any` wanted takes every type, `any` had (the raw form) only `any`;
+ * nested the same (TYPING 3.1) */
+static bool vmTextSame(Vm* vm, const char* want, size_t wn, const char* has, size_t hn, int depth) {
     VmTText w, h;
     int k;
-    VmClass* c;
-    const char* hargs[16];
     if (vmTTextIsAny(want, wn)) return true;
     if (vmTTextIsAny(has, hn)) return false;
     if (wn == hn && !memcmp(want, has, wn)) return true;
     vmTTextSplit(want, wn, &w);
     vmTTextSplit(has, hn, &h);
-    {
-        char a[200], b[200];
-        snprintf(a, sizeof a, "%.*s", (int)(h.headLen < 199 ? h.headLen : 199), has);
-        snprintf(b, sizeof b, "%.*s", (int)(w.headLen < 199 ? w.headLen : 199), want);
-        if (strcmp(a, b) != 0 && !vmTypeTextIsOf(vm, a, b)) return false;
-        if (w.n == 0 || depth > 16) return true;
-        c = vmTTextClass(vm, &h);
-        if (!c) {   /* (an interface at the head: the same one by its type arguments in pairs; another is not followed - targFitsAt of native) */
-            if (strcmp(a, b) != 0) return true;
-            for (k = 0; k < w.n; k++)
-                if (!vmTextFits(vm, w.arg[k], w.argLen[k], k < h.n ? h.arg[k] : "", k < h.n ? h.argLen[k] : 0, depth + 1)) return false;
-            return true;
-        }
-        for (k = 0; k < h.n; k++) hargs[k] = h.argLen[k] && !vmTTextIsAny(h.arg[k], h.argLen[k]) ? vmIntern(vm->prog, h.arg[k], h.argLen[k]) : NULL;
-        for (k = 0; k < w.n; k++) {
-            bool reached = false;
-            char wb[200];
-            const char* hk;
-            snprintf(wb, sizeof wb, "%.*s", (int)(w.headLen < 199 ? w.headLen : 199), want);
-            hk = vmTypeArgFrom(vm, c, hargs, (uint32_t)h.n, wb, k, &reached);
-            if (!vmTextFits(vm, w.arg[k], w.argLen[k], hk ? hk : "", hk ? strlen(hk) : 0, depth + 1)) return false;
-        }
+    if (!w.n || w.n != h.n || depth > 16 || !vmHeadIs(w.head, w.headLen, h.head, h.headLen)) return false;
+    for (k = 0; k < w.n; k++) if (!vmTextSame(vm, w.arg[k], w.argLen[k], h.arg[k], h.argLen[k], depth + 1)) return false;
+    return true;
+}
+/* the type argument `has` (NULL: `any`) at the k-th place of `head` where `want` is declared, by the variance `head` declares */
+static bool vmTextFits(Vm* vm, const char* want, size_t wn, const char* has, size_t hn, int depth);
+static bool vmTArgFitsAt(Vm* vm, const char* head, size_t headLen, int k, const char* want, size_t wn, const char* has, int depth) {
+    size_t hn = has ? strlen(has) : 0;
+    char v = vmVarianceOf(vm, head, headLen, k);
+    if (!has) has = "";
+    if (v == '+') return vmTextFits(vm, want, wn, has, hn, depth);
+    if (v == '-') return vmTTextIsAny(want, wn) || vmTextFits(vm, has, hn, want, wn, depth);
+    return vmTextSame(vm, want, wn, has, hn, depth);
+}
+/* Is the type argument `has` (a text, NULL/"" `any`) one where `want` is declared (DeclaredType.TypeArgsFit; TYPING 2): `any` wanted takes everything, `any`
+ * had (the raw form) fits only `any`; the same, or a class or an interface that is of it (a `Dog` is an `Animal`, an `IB` an `IA` when `interface IB : IA`,
+ * a `List<int>` an `IEnumerable<int>`) - its type arguments as that one compared by the variance it declares: invariant (`List<Dog>` is no `List<Animal>`),
+ * `out T` up, `in T` down, nested (TYPING 3). An interface at the head is followed through the interfaces it extends; nothing passes unchecked. */
+static bool vmTextFits(Vm* vm, const char* want, size_t wn, const char* has, size_t hn, int depth) {
+    VmTText w, h;
+    int k;
+    VmClass* c;
+    const char* hargs[16];
+    char a[200], b[200];
+    bool same;
+    if (vmTTextIsAny(want, wn)) return true;
+    if (vmTTextIsAny(has, hn)) return false;
+    if (wn == hn && !memcmp(want, has, wn)) return true;
+    vmTTextSplit(want, wn, &w);
+    vmTTextSplit(has, hn, &h);
+    snprintf(a, sizeof a, "%.*s", (int)(h.headLen < 199 ? h.headLen : 199), has);
+    snprintf(b, sizeof b, "%.*s", (int)(w.headLen < 199 ? w.headLen : 199), want);
+    same = vmHeadIs(a, strlen(a), b, strlen(b));
+    c = same ? NULL : vmTTextClass(vm, &h);
+    if (!same && !(c ? vmTypeTextIsOf(vm, a, b) : vmIfaceExtends(vm, a, strlen(a), b))) return false;
+    if (w.n == 0 || depth > 16) return true;
+    for (k = 0; k < h.n; k++) hargs[k] = h.argLen[k] && !vmTTextIsAny(h.arg[k], h.argLen[k]) ? vmIntern(vm->prog, h.arg[k], h.argLen[k]) : NULL;
+    for (k = 0; k < w.n; k++) {
+        bool reached = false;
+        const char* hk = same ? (k < h.n ? hargs[k] : NULL) : c ? vmTypeArgFrom(vm, c, hargs, (uint32_t)h.n, b, k, &reached)
+            : vmIfaceArgFrom(vm, a, strlen(a), hargs, (uint32_t)h.n, b, k, &reached, 0);
+        if (!vmTArgFitsAt(vm, b, strlen(b), k, w.arg[k], w.argLen[k], hk, depth + 1)) return false;
     }
     return true;
 }
+/* An array, a buffer or a string where an `IEnumerable<T>` is declared (TYPING 4.8; `want` the text of T): a string an enumeration of `char`, a buffer of
+ * `byte` (`word`), an array of its element type - a typed one by that type (an array of a class: the class and, for a T with type arguments, each element),
+ * one without an element type by each element (`undefined` passes). T is `out`: a `Dog[]` is an `IEnumerable<Animal>`. */
+static bool vmEnumFits(Vm* vm, Value v, const char* want) {
+    size_t wn = strlen(want);
+    if (vmTTextIsAny(want, wn)) return true;
+    if (v.kind == K_String) return vmTextFits(vm, want, wn, "char", 4, 1);
+    if (!leafAlive(v)) return true;
+    if (v.kind == K_Buffer) { const char* e = bufOf(v)->elem == 1 ? "byte" : "word"; return vmTextFits(vm, want, wn, e, strlen(e), 1); }
+    if (v.kind == K_Array) {
+        Arr* arr = arrOf(v);
+        uint32_t i;
+        if (arr->typed && !(arr->typed->flags & TU_CLASS)) {
+            uint8_t e = arr->typed->elem;
+            const char* name = e == E_Bool ? "bool" : e == E_Char ? "char" : e == E_U8 ? "byte" : arrElemIsFloat(e) ? "float" : "int";
+            const char* colon = (const char*)memchr(want, ':', wn);
+            return vmTextFits(vm, want, colon ? (size_t)(colon - want) : wn, name, strlen(name), 1);
+        }
+        if (arr->typed && g_arrClasses && arr->typed->unit) {
+            const char* display = g_arrClasses[arr->typed->unit - 1].display;
+            VmTText x;
+            vmTTextSplit(want, wn, &x);
+            if (!vmTextFits(vm, x.head, x.headLen, display, strlen(display), 1)) return false;
+            if (!x.n) return true;
+        }
+        for (i = 0; i < arr->length; i++) {
+            Value e = arrElemGet(arr, i);
+            if (e.kind == K_Undefined) continue;
+            if (!vmHolds(vm, e, want, wn) || !vmObjFitsTText(vm, e, want)) return false;
+        }
+        return true;
+    }
+    return false;
+}
+static bool vmIsEnumerableHead(const char* t) { return !strncmp(t, "IEnumerable", 11) && (!t[11] || t[11] == '<' || t[11] == '`'); }
 /* An object for a type argument that has type arguments of its own (`T` = "List<int>"): its type arguments fit them (its class is checked already). */
 static bool vmObjFitsTText(Vm* vm, Value v, const char* targ) {
     VmTText w;
     int k;
     char head[200];
-    if (v.kind != K_Class || !leafAlive(v) || !strchr(targ, '<')) return true;
+    if (!strchr(targ, '<')) return true;
     vmTTextSplit(targ, strlen(targ), &w);
+    if ((v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) && vmIsEnumerableHead(targ) && w.n == 1) {   /* (TYPING 4.8) */
+        char one[300];
+        snprintf(one, sizeof one, "%.*s", (int)(w.argLen[0] < 299 ? w.argLen[0] : 299), w.arg[0]);
+        return vmEnumFits(vm, v, one);
+    }
+    if (v.kind != K_Class || !leafAlive(v)) return true;
     snprintf(head, sizeof head, "%.*s", (int)(w.headLen < 199 ? w.headLen : 199), targ);
     for (k = 0; k < w.n; k++) {
         const char* has = vmTypeArgOfAt(vm, v, head, k, NULL);
-        if (!vmTextFits(vm, w.arg[k], w.argLen[k], has ? has : "", has ? strlen(has) : 0, 0)) return false;
+        if (!vmTArgFitsAt(vm, head, strlen(head), k, w.arg[k], w.argLen[k], has, 0)) return false;
     }
     return true;
 }
@@ -560,7 +686,13 @@ static int vmSpecTArgCount(const VmSpec* sp) { int n = 1; const char* w; if (!sp
 static bool vmTArgIsAny(const char* a) { return !a || !a[0] || !strcmp(a, "any"); }
 static bool vmTypeArgsFit(Vm* vm, Value v, const VmSpec* sp, Value self, TArgs ctargs) {
     int k, n = vmSpecTArgCount(sp);
-    if (v.kind != K_Class || strpbrk(sp->alts, "|&") || !strncmp(sp->alts, "in:", 3)) return true;
+    if (strpbrk(sp->alts, "|&") || !strncmp(sp->alts, "in:", 3)) return true;
+    if ((v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) && vmIsEnumerableHead(sp->alts) && n == 1) {   /* (an array, a buffer, a string as an IEnumerable<T>: TYPING 4.8) */
+        char buf[160];
+        const char* wanted = vmSpecTArg(vm, sp, 0, self, ctargs, buf, sizeof buf);
+        return vmTArgIsAny(wanted) || vmEnumFits(vm, v, wanted);
+    }
+    if (v.kind != K_Class) return true;
     for (k = 0; k < n; k++) {
         char buf[160];
         bool reached = false;
@@ -569,7 +701,7 @@ static bool vmTypeArgsFit(Vm* vm, Value v, const VmSpec* sp, Value self, TArgs c
         if (vmTArgIsAny(wanted)) continue;
         has = vmTypeArgOfAt(vm, v, sp->alts, k, &reached);
         if (!reached) continue;   /* (not of the declared type: the check of the class says so) */
-        if (!vmTextFits(vm, wanted, strlen(wanted), has ? has : "", has ? strlen(has) : 0, 0)) return false;
+        if (!vmTArgFitsAt(vm, sp->alts, strlen(sp->alts), k, wanted, strlen(wanted), has, 0)) return false;
     }
     return true;
 }
@@ -693,7 +825,8 @@ static bool vmCastTypeArgs(Vm* vm, Value v, const char* t, Value self, TArgs cta
     vmTTextDisplayAt(r, strlen(r), want, 0, sizeof want);
     if (!vmIsOfName(vm, v, r)) { castFailed(v, want); return false; }
     if (vmObjFitsTText(vm, v, r)) return true;
-    vmObjViewDisplay(vm, v, r, has, sizeof has);
+    if (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) fireEnumViewText(v, has, sizeof has);   /* ("IEnumerable<string>": TYPING 4.8 - castTArgsFailed) */
+    else vmObjViewDisplay(vm, v, r, has, sizeof has);
     castViewFailed(has, want);
     return false;
 }
@@ -725,6 +858,20 @@ static bool vmGuardType(Vm* vm, Value* v, const char* text, Value self, TArgs ct
         *v = guardStr(*v);
         if (slot && !g_unwind.active) { retain(*v); release(old); }
         return g_unwind.active;
+    }
+    if ((v->kind == K_Array || v->kind == K_Buffer || v->kind == K_String) && (targ ? vmIsEnumerableHead(targ) && strchr(targ, '<') : sp->typeParam < 0 && sp->targs && vmIsEnumerableHead(sp->alts))) {
+        /* (an array, a buffer, a string where an IEnumerable<T> is declared: "... is of type IEnumerable<int>, not IEnumerable<string> (an array)." - guardEnumFailed
+         * of native, the same text) */
+        char decl[300], buf[160];
+        if (targ) snprintf(decl, sizeof decl, "%s", vmDeclaredDisplayFor(vm, text, self, ctargs, db, sizeof db));
+        else {
+            const char* w = vmSpecTArg(vm, sp, 0, self, ctargs, buf, sizeof buf);
+            char wd[200];
+            if (w) vmTArgDisplay(w, wd, sizeof wd); else snprintf(wd, sizeof wd, "any");
+            snprintf(decl, sizeof decl, "%s<%s>", sp->display, wd);
+        }
+        guardEnumFailed(*v, decl, what ? what : "A value");
+        return true;
     }
     if (vmTypeArgsFailed(vm, *v, text, self, ctargs, what ? what : "A value")) return true;
     if (targ && strchr(targ, '<') && v->kind == K_Class && vmHolds(vm, *v, targ, strlen(targ))) {
@@ -2186,7 +2333,7 @@ static void vmRun(Vm* vm, int32_t base) {
                     char tb[400];
                     const char* r = vmWantedTypeArg(vm, t, tn, fr->self, fr->ctargs, tb, sizeof tb);
                     if (!r) r = t;
-                    sp[-1] = Bool(v.kind == K_Class && vmIsOfName(vm, v, r) && vmObjFitsTText(vm, v, r));
+                    sp[-1] = Bool((v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) && vmIsOfName(vm, v, r) && vmObjFitsTText(vm, v, r));
                     break;
                 }
             }
@@ -2198,7 +2345,7 @@ static void vmRun(Vm* vm, int32_t base) {
             const char* target = KNAME(U16(ip + 2));
             TArgs ta = vmTArgsOf(vm, fr, param);
             ip += 4;
-            PUSH(Bool(ta && ta[0] && ta[0]->display && vmTypeTextIsOf(vm, ta[0]->display, target)));
+            PUSH(Bool(ta && ta[0] && ta[0]->display && (vmTypeTextIsOf(vm, ta[0]->display, target) || vmIfaceExtends(vm, ta[0]->display, strcspn(ta[0]->display, "<"), target))));
             break;
         }
         case OP_Trust: break;

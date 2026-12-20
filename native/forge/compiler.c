@@ -621,6 +621,7 @@ static FcList* StaticInitOrder(FcComp* cm, FcDict* classes, FcDict* deps);
 typedef struct FcStaticInit { FcRtClass* cls; const char* field; FcProto* init; } FcStaticInit;
 
 /* Compiler.Compile; globalJobsDefault: `"globalJobs"` of fire.native.json (the default when the program says nothing - Linker.GlobalJobsDefault), -1: none */
+static const char* InterfaceRelationText(FcComp* cm, FcInterfaceDecl* id, const char* variance);
 static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr, FcNatives* natives, bool classMeta, int globalJobsForced, int globalJobsDefault);
 static FcCompiled* fcCompileWith(FcCtx* c, FcList* program, FcResolveResult* rr, FcNatives* natives, bool classMeta, int globalJobsDefault) {
     return fcCompileJobs(c, program, rr, natives, classMeta, -1, globalJobsDefault);
@@ -743,10 +744,10 @@ static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr,
                 if (v) declared = true;
             }
             text[k] = 0;
-            if (!declared) continue;
+            if (!declared && (!id->baseRefs || id->baseRefs->count == 0)) continue;
             if (compiled->variances == NULL) compiled->variances = fcListNew(c);
             fcListAdd(c, compiled->variances, (void*)id->name);
-            fcListAdd(c, compiled->variances, (void*)fcStrN(c, text, strlen(text)));
+            fcListAdd(c, compiled->variances, (void*)InterfaceRelationText(compiler, id, text));
         }
     return compiled;
 }
@@ -1201,6 +1202,34 @@ static void VisitInterfaceTypeArgs(FcComp* cm, FcRtClass* rc, const char* name, 
             VisitInterfaceTypeArgs(cm, rc, bn, given, interfaceDecls, done);
         }
     }
+}
+/* The text of an interface in the table of the program file (flag 32, TYPING 3.2 and 2): one character per type parameter ('=' none, '+' `out T`, '-' `in T`),
+ * then - when it extends interfaces - \x05 and the interfaces it extends with the type arguments it gives them ("IEnumerable<$0>"), separated by \x06: what
+ * the run time follows when an interface goes where an interface it extends is declared (`interface IB : IA`: an IB is an IA). */
+static const char* InterfaceRelationText(FcComp* cm, FcInterfaceDecl* id, const char* variance) {
+    FcBuf b = {0};
+    int i, k;
+    fcBufStr(&b, variance);
+    if (id->baseRefs && id->baseRefs->count > 0) {
+        FcClassDecl* fakeDecl = (FcClassDecl*)fcAlloc(CC_, sizeof *fakeDecl);
+        FcRtClass* fake = fcRtClassNew(CC_, id->name, fakeDecl);
+        FcKnown known = fcKnownOf(cm, fcKnownClassOrInterface);
+        fakeDecl->typeParams = id->typeParams;
+        fcBufChar(&b, '\x05');
+        for (i = 0; i < id->baseRefs->count; i++) {
+            FcTypeRef* br = (FcTypeRef*)id->baseRefs->items[i];
+            const char* bn = br->typeArgCount == 0 ? fcTrResolveBaseName(CC_, br, known) : fcResolveNewTarget(CC_, br, br->typeArgCount, known);
+            FcList* own = InterfaceArgTexts(cm, br, fake);
+            if (i) fcBufChar(&b, '\x06');
+            fcBufStr(&b, bn);
+            if (own) {
+                fcBufChar(&b, '<');
+                for (k = 0; k < own->count; k++) { if (k) fcBufChar(&b, ','); fcBufStr(&b, (const char*)own->items[k]); }
+                fcBufChar(&b, '>');
+            }
+        }
+    }
+    return fcBufDone(CC_, &b);
 }
 static void ComputeInterfaceTypeArgs(FcComp* cm, FcRtClass* rc, FcDict* interfaceDecls) {
     FcList* baseRefs = rc->decl ? rc->decl->baseRefs : NULL;
