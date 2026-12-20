@@ -89,6 +89,15 @@ sollen. Q7: Das wäre sinnig. Sollten wir bitte so machen. Q8: Wie gesagt als ei
 Genau. Wo die Breite nicht unbedingt passt, muss gecastet werden. Q10: Gerne. Der Vorschlag der exakten Typargumente müsste durch meine Vorschläge
 erfüllt sein. Das soll definitiv so geprüft werden."**
 
+**Besitzer, 20.12.2026, Fortsetzung** (wörtlich): **"Q1: Ich habe das nicht weit genug durchdacht. Wir sollten sowas lieber generell invariant
+machen und mit declaration site variance arbeiten. Was meinst du? Das dürfte deutlich sauberer, sicherer und schneller werden. Q2: Ändert sich mit
+der Änderung von Q1 natürlich. Q3: 1: Ja, aber das sollte sich erschließen lassen. Das negierende ! sollte auch nicht irgendwo mitten in der wildnis
+stehen. 2: Jap. 3: (y) Q4: Ändert sich auch mit Q1 Q6: Rein theroretisch müssten wir immutables einführen, um das sauber zu haben. Das sollte man
+nochmal durchdenken. Puffer sind definitiv class, bei strings bin ich zwiegespalten. Q9: Ja. Zum casting: Ich weiß nicht, ob wir da schon int-breiten
+angeben können. das wäre wünschenswert, und syntaktisch durchaus möglich: wert!int[8] => cast in 8-bit int wert!int[] => cast in int-array
+wert!int[8][] => int 8-bit int array Word zu int sollte nur noch explizit gehen. Wenn die gleiche breite klar ist, kann der compiler die prüfungen ja
+auslassen."**
+
 ### Nachtrag 19.12.2026 (2): the raw form is `List<any>` - it does not go where a type argument is fixed (option 1)
 
 (In English like the entry below.) **Question**: the open "design question, not built" of the entry below - a raw `List` fitted every `List<T>`
