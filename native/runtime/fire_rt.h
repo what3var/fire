@@ -6178,7 +6178,7 @@ FIRE_FN int targIsAny(const TArg* t) { return !t || !t->display[0] || strcmp(t->
  * the object (null: the raw form, written `any`; the text of the VM, vmTypeArgsFailed). An object of the raw form (`new List()` for a `List<int>`, DECISIONS
  * Nachtrag 19.12.2026) gets what to write instead. */
 FIRE_COLD FIRE_FN void guardTypeArgsFailed(const char* cls, const TArg* const* want, const TArg* const* has, int n, const char* what) {
-    char text[900], w[300], h[300];
+    char text[1600], w[300], h[300];   /* (w and h twice each - gcc -Wformat-truncation) */
     int i, rawForm = 1;
     size_t wn = 0, hn = 0;
     w[0] = h[0] = 0;
@@ -6242,7 +6242,7 @@ FIRE_FN Value fireTypeArgName(const TArg* t, OwnList* list) {
     return newStrFromUtf8((const uint8_t*)t->display, lt ? (size_t)(lt - t->display) : strlen(t->display), list);
 }
 /* An object for a type argument with type arguments of its own ("List<int>"; its class is checked already): its type arguments as that class fit them. */
-FIRE_FN bool objFitsTArgs(Value v, const TArg* ta) {
+FIRE_NOINLINE FIRE_FN bool objFitsTArgs(Value v, const TArg* ta) {
     uint32_t k;
     if (!ta->nargs || v.kind != K_Class || !leafAlive(v) || !ta->objArg) return true;
     for (k = 0; k < ta->nargs; k++) if (!targFits(ta->args[k], ta->objArg(asObj(v), (int)k), 0)) return false;

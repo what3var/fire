@@ -1291,7 +1291,7 @@ typedef struct DbgEval {
     int skip;          /* the right side of && / || that is not needed: parsed, not evaluated */
     int nest;
     const char* error;
-    char msg[160];
+    char msg[256];     /* (room for "Class.field is not in the program ..." with the longest names - gcc -Wformat-truncation) */
     fire_char16 pool[512];   /* the strings the expression writes */
     uint32_t npool;
 } DbgEval;
