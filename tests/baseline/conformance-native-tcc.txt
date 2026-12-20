@@ -1,7 +1,7 @@
-# run: conformance, native, tcc: the group native as native programs (release, TinyCC) - the raw form is List<any>, Dec 19
-# command: forge conformance native --engine native --toolchain tcc --list -j 4
+# run: conformance, native, tcc: the group native as native programs (release, TinyCC) - interface and nested type arguments checked, cast x!List<int>, Dec 20
+# command: forge conformance native --engine native --toolchain tcc --list (in two parts: native/0 native/1 native/2 native/5 -j 2, native/3 native/4 -j 3)
 # env: Linux x86_64 (4 vCPU VM), tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
-# counts: 711 right, 1 wrong, 3 skip
+# counts: 715 right, 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -671,7 +671,7 @@ native/5495-memory-does-not-grow-with-the-frames-containers-that-are-cleared-and
 native/5496-items-nodes-rows-and-pages-are-destroyed-only-when-their-control-owns-them [native] right
 native/5497-memory-does-not-grow-with-the-rounds-lists-trees-and-menus-whose-items-are-owned-by-the-control-and-cleared [native] right
 native/5498-switching-the-language-of-the-editor-does-not-leave-a-lexer-behind-and-leaves-the-one-of-the-program [native] right
-native/5499-the-file-dialog-painted-again-and-again-with-marks-and-folders-keeps-its-memory [native] wrong - RELEASE
+native/5499-the-file-dialog-painted-again-and-again-with-marks-and-folders-keeps-its-memory [native] right
 native/5500-without-an-optimiser-gcc-o0-the-same-results [native] right
 native/5501-a-combo-box-that-goes-takes-its-drop-down-list-along-the-root-does-not-keep-it [native] right
 native/5510-a-loop-over-the-globals-of-the-main-program-stays-in-c-numbers [cgen] right
@@ -717,3 +717,6 @@ native/5557-new-of-t-in-inherited-code-takes-the-type-argument-the-derived-class
 native/5558-foreach-over-a-list-of-a-class-gives-its-destroyed-elements-without-an-exception [native] right
 native/5559-the-raw-form-is-a-list-of-any-it-does-not-go-where-a-type-argument-is-fixed [native] right
 native/5560-the-raw-form-is-a-list-of-any-debug [native] right
+native/5561-the-type-arguments-of-an-interface-are-checked-at-run-time [native] right
+native/5562-type-arguments-of-type-arguments-are-checked-nested [native] right
+native/5563-a-cast-to-a-generic-type-checks-its-type-arguments [native] right
