@@ -84,6 +84,7 @@ namespace Spark {
         public static string StepOut() { return "run.stepOut" }
         public static string Breakpoint() { return "run.breakpoint" }
         public static string Continue() { return "run.continue" }
+        public static string Pause() { return "run.pause" }
         public static string Build() { return "build.build" }
         public static string Find() { return "edit.find" }
         public static string Save() { return "file.save" }

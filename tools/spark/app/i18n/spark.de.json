@@ -254,7 +254,7 @@
     "run.publishSolution.tip": "Veröffentlicht jedes Projekt der Solution, für das das Veröffentlichen eingeschaltet ist (forge publish).",
     "run.cancelBuild.tip": "Bricht den laufenden Build ab (forge beendet seine Werkzeuge und räumt auf).",
     "run.quickBuild.tip": "Für Tests, nicht für Releases: der C-Compiler ohne Optimierung und das Programm in mehreren Teilen - viel schneller gebaut.",
-    "run.pause.tip": "Hält das laufende Programm an, wo es gerade ist (es muss im Debugger laufen).",
+    "run.pause.tip": "Hält das Programm, das im Debugger läuft, in der Zeile an, in der es gerade ist, oder in der nächsten (F6) - danach ist alles wie an einem Haltepunkt: Aufrufliste, Variablen, Schritte, Fortsetzen.",
     "run.runToEnd.tip": "Läuft bis zum Ende des Programms weiter, ohne an Haltepunkten anzuhalten.",
     "run.ignoreError.tip": "Übergeht die Ausnahme, an der der Faden steht: der throw ergibt undefined (Umschalt+F8).",
     "run.debug.tip": "Der Modus von Start und Bauen: das Programm kann an Haltepunkten angehalten und schrittweise ausgeführt werden; alle Prüfungen sind an.",
@@ -264,6 +264,8 @@
     "run.engine.native.tip": "Baut das Programm mit dem C-Compiler als nativen Code und führt es aus: langsamer im Start, schneller im Lauf.",
     "run.profile.tip": "Führt das Programm im Debugger aus und zählt die Zeilen, die es ausführt; das Profil-Fenster zeigt sie am Ende.",
     "run.saveProfile.tip": "Speichert das Profil des letzten Laufs als .fireprofile-Datei neben der ersten Datei des Programms und öffnet sie.",
+    "run.buildStats": "Build-_Statistik",
+    "run.buildStats.tip": "Bauen schreibt auch die Statistik des nativen Builds (forge build --stats) und öffnet sie in einem Tab.",
     "test.debug.tip": "Führt die gewählte Klasse oder den gewählten Test im Debugger aus (in der VM): die Haltepunkte halten in den Tests.",
     "test.runFile.tip": "Führt die Tests der aktiven Datei aus: in einem Projekt die Tests der Klassen der Datei, sonst die Datei als Programm; der Bereich wird die Datei.",
     "test.runFailed.tip": "Führt die Tests der letzten Ergebnisse, die fehlgeschlagen sind oder mit einem Fehler endeten, noch einmal aus.",
@@ -344,7 +346,7 @@
     "stepInto": "Schritt hinein (F11)",
     "stepOut": "Aus der Funktion heraus (Umschalt+F11)",
     "breakpoint": "Haltepunkt ein/aus (F9)",
-    "buildNative": "Bauen: nativer Build des Projekts der aktiven Datei (Solution bauen: Strg+Umschalt+B)",
+    "buildNative": "Bauen: nativer Build des Projekts der aktiven Datei für das gewählte Ziel (Solution bauen: Strg+Umschalt+B)",
     "publish": "Die Projekte veröffentlichen, die das eingeschaltet haben",
     "mode": "Ausführungsmodus: Debug, Release oder Performance",
     "engine": "Engine: die virtuelle Maschine oder ein nativer Build",
@@ -354,8 +356,7 @@
     "continue.tip": "Weiter bis zum nächsten Haltepunkt (F5)",
     "console": "Ausgabe in spark",
     "console.tip": "Konsolenprogramme schreiben in das Ausgabefenster (an) oder in ein eigenes Konsolenfenster (aus)",
-    "target": "Ziel des Builds: dieser Rechner oder ein anderes Ziel von forge (Desktop, Browser, Embedded, alte PCs). Gilt für Bauen und Solution bauen; Start läuft auf diesem Rechner",
-    "target.host": "Dieser Rechner",
+    "target": "Ziel: wo Start läuft und wofür Bauen baut - dieser Rechner in der VM oder nativ, ein Remote-Ziel (ein Board, ein alter PC: Start baut, flasht und debuggt es über die Schnittstelle der Remote-Leiste) oder ein Ziel, das nur gebaut wird (Start ist dann aus)",
     "target.group.desktop": "Desktop",
     "target.group.browser": "Browser",
     "target.group.embedded": "Eingebettet (Boards)",
@@ -363,10 +364,17 @@
     "target.group.project": "Dieses Projekt (fire.native.json)",
     "target.group.other": "Weitere",
     "target.none": "Keine Ziele (forge nicht gefunden)",
-    "target.chosen": "Ziel des Builds: {name}",
+    "target.chosen": "Ziel: {name}",
+    "target.localVm": "Dieser Rechner - VM",
+    "target.localNative": "Dieser Rechner - Nativ",
+    "target.flag.remote": "(Remote)",
+    "target.flag.build": "(Nur Build)",
     "quick": "Schnellbuild für Tests (der Hase): ohne Optimierung (-O0), in Einheiten nebeneinander gebaut - kein Release",
     "members.tip": "Die Klassen und Member der Datei - angezeigt wird der des Cursors; eine Auswahl springt dorthin",
-    "members.none": "(keine Klassen)"
+    "members.none": "(keine Klassen)",
+    "pause": "Anhalten: das Programm in der Zeile anhalten, in der es läuft (F6)",
+    "stats": "Statistik: Bauen schreibt auch die Statistik des nativen Builds (forge build --stats) und öffnet sie - die Größe des Programms, Code und Daten nach Herkunft, die größten Funktionen",
+    "remote": "Remote"
   },
   "selector": {
     "debug": "Debug",
@@ -762,7 +770,8 @@
     "crashed": "Das Programm ist abgestürzt (Exit-Code {code}): {reason}",
     "console.panel": "Konsolenprogramme von {target} schreiben jetzt in das Ausgabefenster.",
     "console.window": "Konsolenprogramme von {target} laufen jetzt in einem eigenen Konsolenfenster.",
-    "console.noTerminal": "Kein Terminal gefunden ($TERMINAL, x-terminal-emulator, gnome-terminal, konsole, xfce4-terminal, xterm): die Ausgabe geht in das Ausgabefenster."
+    "console.noTerminal": "Kein Terminal gefunden ($TERMINAL, x-terminal-emulator, gnome-terminal, konsole, xfce4-terminal, xterm): die Ausgabe geht in das Ausgabefenster.",
+    "buildOnly": "{target} wird nur gebaut: Start läuft auf diesem Rechner oder auf einem Remote-Ziel - wähle eins in der Ziel-Box. Bauen baut für {target}."
   },
   "build": {
     "starting": "{file} wird gebaut ...",
@@ -788,7 +797,9 @@
     "cancel.tip": "Den Build abbrechen (forge beendet seine Werkzeuge und räumt auf)",
     "clear": "Log leeren",
     "window": "Build-Fenster",
-    "window.tip": "Das Build-Log in einem eigenen Fenster (noch einmal: zurück an seinen Rand)"
+    "window.tip": "Das Build-Log in einem eigenen Fenster (noch einmal: zurück an seinen Rand)",
+    "noStats": "Der Build hat keine Statistik geschrieben (forge build --stats).",
+    "statsRefused": "Dieses forge kann die Statistik eines Builds für spark noch nicht schreiben (forge build --report json --stats: nicht portiert) - ohne sie gebaut."
   },
   "test": {
     "running": "{file} wird getestet ...",
@@ -962,7 +973,9 @@
     "setValuePrompt": "Der neue Wert von {name} (eine Zahl, true/false, undefined, ein Text):",
     "setFailed": "Der Wert wurde nicht geändert: {reason}",
     "valueSet": "Der Wert ist jetzt {value}.",
-    "conditionFailed": "Die Bedingung des Haltepunkts in {file}:{line} ließ sich nicht auswerten: {reason}"
+    "conditionFailed": "Die Bedingung des Haltepunkts in {file}:{line} ließ sich nicht auswerten: {reason}",
+    "cannotPause": "Nichts anzuhalten: kein Programm läuft im Debugger, oder es ist schon angehalten.",
+    "pausing": "Anhalten: das Programm hält in seiner nächsten Zeile."
   },
   "watch": {
     "nothingSelected": "Erst einen Überwachungsausdruck wählen.",
@@ -1378,11 +1391,9 @@
   "remote": {
     "line": "Schnittstelle für das Debuggen auf dem Zielgerät (serielle Schnittstelle)",
     "baud": "Baudrate dieser Schnittstelle",
-    "wait": "Sekunden, die das Programm nach dem Start auf den Debugger wartet (0: ohne Grenze; Standard Board 3, PC 30); wird ins Programm gebaut und gilt für das nächste Remote",
+    "wait": "Sekunden, die das Programm nach dem Start auf den Debugger wartet (0: ohne Grenze; Standard Board 3, PC 30); wird ins Programm gebaut und gilt für den nächsten Start",
     "refresh": "Aktualisieren",
     "refresh.tip": "Geräteliste neu einlesen (angesteckte oder entfernte Schnittstellen werden nicht von selbst erkannt)",
-    "start": "Remote",
-    "start.tip": "Debug starten auf dem Zielgerät: bauen, bei einem Board flashen, über die Schnittstelle verbinden und wie auf diesem Rechner debuggen",
     "add": "Verbindung hinzufügen...",
     "none": "(keine Schnittstelle gefunden)",
     "unavailable": "{port} (nicht verfügbar)",
@@ -1391,7 +1402,7 @@
     "wait.chosen": "Warten auf den Debugger für {target}: {seconds} s (gilt für den nächsten Build)",
     "wait.bad": "Keine gültige Wartezeit (ganze Sekunden, 0 bis 3600).",
     "refreshed": "Geräteliste aktualisiert: {count} Schnittstelle(n) verfügbar",
-    "notRemote": "Das gewählte Ziel wird nicht über eine Schnittstelle debuggt (Remote gilt für esp32, esp8266, dos16, dos32, bios16, bios16-dos).",
+    "notRemote": "Das gewählte Ziel wird nicht über eine Schnittstelle debuggt (das sind esp32, esp8266, dos16, dos32, bios16, bios16-dos).",
     "noLine": "Keine Schnittstelle gewählt.",
     "lineGone": "Die Schnittstelle {port} ist nicht verfügbar (Gerät entfernt?). Wähle eine andere oder aktualisiere die Liste.",
     "unsupported": "Das Ziel {target} kann noch nicht über eine Schnittstelle debuggt werden (siehe docs/targets/dos.md).",

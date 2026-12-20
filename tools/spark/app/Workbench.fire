@@ -921,6 +921,9 @@ namespace SparkApp {
             this.captionBar.Visible = !small
             this.menu.Visible = !small
             foreach (strip in this.dock.ToolStrips()) { strip.Visible = !small && this.menuViewToolbars.IsChecked }
+            // (the Remote strip only for a remote target; the small mode always starts on this computer: CanStart)
+            this.Bar.ShowRemote()
+            this.RunStateChanged()
             if (small) {
                 this.panelSolution.Hide()
                 this.panelOutline.Hide()
@@ -1638,6 +1641,11 @@ namespace SparkApp {
         undefined SyncTools() {
             var docs = this.dock.Documents()
             foreach (d in this.Open) {
+                // (a file of a project: the tools of the run are the Run strip's in the full mode)
+                if (d.Editor is of TextEditor) {
+                    TextEditor text = d.Editor!TextEditor
+                    text.RunToolsFor(this.Small)
+                }
                 Spark.Toolbar bar = undefined
                 try { bar = d.Editor.Tools() } catch (Exception e) {
                     this.Failed(d.Extension, d.Doc.Title, e.Message)
@@ -1884,11 +1892,7 @@ namespace SparkApp {
         public undefined Choose(Spark.ToolItem t, defined int index) {
             t.Choose(index)
             if (t.Id == "run.mode") { this.Bar.SetMode(index) }
-            if (t.Id == "run.engine") {
-                this.Runner.Engine = index
-                this.menuEngineVm.IsChecked = index == 0
-                this.menuEngineNative.IsChecked = index == 1
-            }
+            if (t.Id == "run.engine") { this.Bar.ChooseLocal(index) }
             this.titleVersion = -1
             if (this.Active != undefined) { this.Active.ShownVersion = -1 }
         }
@@ -1922,6 +1926,7 @@ namespace SparkApp {
             else if (id == "run.stepOver") { this.StepOver(this) }
             else if (id == "run.stepInto") { this.StepInto(this) }
             else if (id == "run.stepOut") { this.StepOut(this) }
+            else if (id == "run.pause") { this.PauseDebugging(this) }
             else if (id == "run.breakpoint") { this.ToggleBreakpoint(this) }
             else if (id == "run.continue") { this.Continue(this) }
             else if (id == "build.build") { this.Build(this) }
@@ -2455,18 +2460,35 @@ namespace SparkApp {
 
         // ---- run ----
 
-        // The tools that depend on a running program: Stop and restart are on while it runs.
+        // The tools that depend on a running program and on the target: Stop while it runs, Pause while it runs under the debugger and no thread is
+        // paused; Start, Restart and the steps before a run only for a target Start can run on (BuildBar.CanStart - not for one that is only built).
         public undefined RunStateChanged() {
             var running = this.Runner.IsRunning
             var paused = this.Debugger != undefined && this.Debugger.IsPaused
+            var canPause = this.Debugger != undefined && this.Debugger.CanPause
+            var canStart = this.Bar == undefined || this.Bar.CanStart
             this.toolStop.Enabled = running
+            this.toolPause.Enabled = canPause
+            this.menuPause.Enabled = canPause
+            this.toolStart.Enabled = canStart || paused
+            this.menuStart.Enabled = canStart || paused
+            this.menuStartWithout.Enabled = canStart
+            this.toolRestart.Enabled = canStart
+            this.menuRestart.Enabled = canStart
+            // (the steps of the debugger: while a thread is paused, or before a run - F10/F11 then start it; Step Out only in a paused thread)
+            this.toolStepOver.Enabled = paused || (!running && canStart)
+            this.toolStepInto.Enabled = paused || (!running && canStart)
+            this.toolStepOut.Enabled = paused || (!running && canStart)
+            foreach (b in [this.toolStart, this.toolPause, this.toolRestart, this.toolStop, this.toolStepOver, this.toolStepInto, this.toolStepOut]) { b.Invalidate() }
             foreach (d in this.Open) {
                 var tools = d.Editor.Tools()
                 if (tools != undefined && tools.Find("run.stop") != undefined) {
                     tools.SetEnabled("run.stop", running)
-                    // (the steps of the debugger: while a thread is paused, or before a run - F10/F11 then start it)
+                    if (tools.Find("run.pause") != undefined) { tools.SetEnabled("run.pause", canPause) }
+                    tools.SetEnabled("run.start", canStart || paused)
+                    if (tools.Find("run.restart") != undefined) { tools.SetEnabled("run.restart", canStart) }
                     foreach (id in ["run.stepOver", "run.stepInto", "run.stepOut"]) {
-                        if (tools.Find(id) != undefined) { tools.SetEnabled(id, paused || !running) }
+                        if (tools.Find(id) != undefined) { tools.SetEnabled(id, paused || (!running && canStart)) }
                     }
                     var start = tools.Find("run.start")
                     if (start != undefined) {

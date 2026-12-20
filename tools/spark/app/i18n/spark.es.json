@@ -264,6 +264,8 @@
     "run.engine.native.tip": "Compila el programa como código nativo con el compilador de C y lo ejecuta: tarda más en arrancar, pero va más rápido.",
     "run.profile.tip": "Ejecuta el programa con el depurador y cuenta las líneas que ejecuta; el panel Perfil las muestra al final.",
     "run.saveProfile.tip": "Guarda el perfil de la última ejecución como archivo .fireprofile junto al primer archivo del programa y lo abre.",
+    "run.buildStats": "E_stadísticas de compilación",
+    "run.buildStats.tip": "Compilar también escribe las estadísticas de la compilación nativa (forge build --stats) y las abre en una pestaña.",
     "test.debug.tip": "Ejecuta la clase o la prueba elegida con el depurador (en la VM): los puntos de interrupción se detienen en las pruebas.",
     "test.runFile.tip": "Ejecuta las pruebas del archivo activo: en un proyecto las de las clases del archivo, si no el archivo como programa; el ámbito pasa a ser el archivo.",
     "test.runFailed.tip": "Vuelve a ejecutar las pruebas de los últimos resultados que fallaron o terminaron con un error.",
@@ -355,7 +357,6 @@
     "console": "Salida en spark",
     "console.tip": "Los programas de consola escriben en el panel Salida (activado) o en su propia ventana de consola (desactivado)",
     "target": "Destino de la compilación: este equipo u otro destino de forge (escritorio, navegador, embebido, PC antiguos). Vale para Compilar y Compilar solución; Iniciar se ejecuta en este equipo",
-    "target.host": "Este equipo",
     "target.group.desktop": "Escritorio",
     "target.group.browser": "Navegador",
     "target.group.embedded": "Embebido (placas)",
@@ -364,9 +365,16 @@
     "target.group.other": "Otros",
     "target.none": "Sin destinos (no se encontró forge)",
     "target.chosen": "Destino de la compilación: {name}",
+    "target.localVm": "Este equipo - VM",
+    "target.localNative": "Este equipo - nativo",
+    "target.flag.remote": "(remoto)",
+    "target.flag.build": "(solo compilar)",
     "quick": "Compilación rápida para pruebas (la liebre): sin optimizar (-O0), en unidades en paralelo; no es una versión Release",
     "members.tip": "Las clases y miembros del archivo: se muestra el del cursor; elija uno para ir allí",
-    "members.none": "(sin clases)"
+    "members.none": "(sin clases)",
+    "pause": "Interrumpir: detener el programa en la línea donde se ejecuta (F6)",
+    "stats": "Estadísticas: Compilar también escribe las estadísticas de la compilación nativa (forge build --stats) y las abre",
+    "remote": "Remoto"
   },
   "selector": {
     "vm": "VM",
@@ -909,7 +917,8 @@
     "crashed": "El programa se bloqueó (código de salida {code}): {reason}",
     "console.panel": "Los programas de consola de {target} escriben ahora en el panel Salida.",
     "console.window": "Los programas de consola de {target} se ejecutan ahora en su propia ventana de consola.",
-    "console.noTerminal": "No se encontró ningún emulador de terminal ($TERMINAL, x-terminal-emulator, gnome-terminal, konsole, xfce4-terminal, xterm): la salida va al panel Salida."
+    "console.noTerminal": "No se encontró ningún emulador de terminal ($TERMINAL, x-terminal-emulator, gnome-terminal, konsole, xfce4-terminal, xterm): la salida va al panel Salida.",
+    "buildOnly": "{target} solo se compila: Iniciar se ejecuta en este equipo o en un destino remoto - elija uno en la lista de destinos."
   },
   "build": {
     "starting": "Compilando {file} ...",
@@ -935,7 +944,9 @@
     "cancel.tip": "Cancelar la compilación (forge termina sus herramientas y limpia)",
     "clear": "Vaciar el registro",
     "window": "Ventana de compilación",
-    "window.tip": "El registro de compilación en una ventana propia (otra vez: de vuelta a su borde)"
+    "window.tip": "El registro de compilación en una ventana propia (otra vez: de vuelta a su borde)",
+    "noStats": "La compilación no escribió estadísticas (forge build --stats).",
+    "statsRefused": "Este forge aún no puede escribir las estadísticas de una compilación para spark (--report json --stats) - compilado sin ellas."
   },
   "test": {
     "running": "Probando {file} ...",
@@ -962,7 +973,9 @@
     "setValuePrompt": "El nuevo valor de {name} (un número, true/false, undefined, un texto):",
     "setFailed": "El valor no se cambió: {reason}",
     "valueSet": "El valor es ahora {value}.",
-    "conditionFailed": "La condición del punto de interrupción en {file}:{line} no se pudo evaluar: {reason}"
+    "conditionFailed": "La condición del punto de interrupción en {file}:{line} no se pudo evaluar: {reason}",
+    "cannotPause": "Nada que interrumpir: ningún programa se ejecuta en el depurador, o ya está detenido.",
+    "pausing": "Interrumpiendo: el programa se detiene en su próxima línea."
   },
   "watch": {
     "nothingSelected": "Elija primero una expresión de inspección.",
@@ -1381,8 +1394,6 @@
     "wait": "Segundos que el programa espera al depurador tras arrancar (0: sin límite; por defecto 3 en una placa, 30 en un PC); se compila en el programa y vale para el próximo Remote",
     "refresh": "Actualizar",
     "refresh.tip": "Volver a leer la lista de dispositivos (los puertos conectados o retirados no se detectan solos)",
-    "start": "Remoto",
-    "start.tip": "Iniciar la depuración en el destino: compilar, grabar la placa, conectar por la interfaz y depurar como en este equipo",
     "add": "Añadir conexión...",
     "none": "(no hay interfaz)",
     "unavailable": "{port} (no disponible)",

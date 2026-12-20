@@ -17,6 +17,10 @@ namespace SparkApp {
         // the content is being put in by Reload (no change of the document)
         bool loading = false
         bool isScript = false
+        // the file belongs to a project (a .fireproj in its folder or above): its strip has no tools of the run - Start, the steps and the configuration
+        // are the Run tool strip's, which runs the project - only the breakpoint and the members; the small mode (no Run strip) shows them all
+        bool inProject = false
+        bool runToolsShown = true
 
         construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
             this.Code = new UI.Code.CodeEditor(doc.Text(), 0, 0, -1, -1)
@@ -40,6 +44,7 @@ namespace SparkApp {
             this.MemberLines = new List<int>()
             this.MemberLevels = new List<int>()
             this.MemberColumns = new List<int>()
+            this.inProject = this.isScript && doc.Path != "" && SparkApp.Generators.ProjectOf(doc.Path) != ""
             this.tools = this.MakeTools()
             this.Code.OnEditMenu = func (UI.MenuItem holder) on this => { this.AddMenuRows(holder) }
         }
@@ -255,24 +260,45 @@ namespace SparkApp {
             return ""
         }
 
-        // The tools of a script: its configuration and engine in the pill, Start, restart, stop and the steps of the debugger; of any other text the
-        // word wrap and find.
+        // The tools of the run in a script's strip (RunToolsFor: hidden for a file of a project in the full mode).
+        static List<string> RunToolIds() {
+            return new List<string>(["run.mode", "run.engine", "run.start", "run.pause", "run.restart", "run.stop", "run.stepOver", "run.stepInto", "run.stepOut"])
+        }
+
+        // The tools of the run show for a script that belongs to no project, and in the small mode (it has no Run strip); for a file of a project the
+        // strip keeps the breakpoint and the members. true when it changed.
+        public bool RunToolsFor(bool small) {
+            var show = small || !this.inProject
+            if (!this.isScript || show == this.runToolsShown) { return false }
+            this.runToolsShown = show
+            foreach (id in SparkApp.TextEditor.RunToolIds()) { this.tools.SetVisible(id, show) }
+            this.tools.Changed()
+            return true
+        }
+
+        // The tools of a script: its configuration and engine in the pill, Start, Pause, restart, stop and the steps of the debugger (only for a script
+        // that belongs to no project, RunToolsFor), the breakpoint and the members; of any other text the word wrap and find.
         Spark.Toolbar MakeTools() {
             var bar = new Spark.Toolbar()
             if (this.isScript) {
-                // (the mode that is set now: a script opened later shows it too)
+                // (the mode and the engine that are set now: a script opened later shows them too)
                 defined int now = 0
+                defined int engine = 0
                 if (this.Host is of EditorHost) {
                     EditorHost h = this.Host!EditorHost
                     now = h.Bench.Runner.Mode
+                    engine = h.Bench.Runner.Engine
                 }
                 var mode = bar.AddSelector("run.mode", I18n.Text("spark", "tool.mode"), "Debug|Release|Performance", now, func (int i) on this => { this.ModeChosen(i) })
                 mode.Icon = "Settings"
-                bar.AddSelector("run.engine", I18n.Text("spark", "tool.engine"), I18n.Text("spark", "selector.vm") + "|" + I18n.Text("spark", "selector.native"), 0, func (int i) on this => { this.EngineChosen(i) })
+                bar.AddSelector("run.engine", I18n.Text("spark", "tool.engine"), I18n.Text("spark", "selector.vm") + "|" + I18n.Text("spark", "selector.native"), engine, func (int i) on this => { this.EngineChosen(i) })
                 var start = bar.AddSparkCommand(Spark.CommandIds.Start(), I18n.Text("spark", "tool.start"), "Play", I18n.Text("spark", "tool.start.tip"))
                 start.ShowText = true
                 start.IconColor = 0x3FB950
                 start.Priority = 9
+                var pause = bar.AddSparkCommand(Spark.CommandIds.Pause(), I18n.Text("spark", "tool.pause"), "Pause", I18n.Text("spark", "tool.pause"))
+                pause.Enabled = false
+                pause.Priority = 1
                 bar.AddSparkCommand(Spark.CommandIds.Restart(), I18n.Text("spark", "tool.restart"), "Restart", I18n.Text("spark", "tool.restart")).Priority = 5
                 bar.AddSparkCommand(Spark.CommandIds.Stop(), I18n.Text("spark", "tool.stop"), "Stop", I18n.Text("spark", "tool.stop")).IconColor = 0xC84B31
                 bar.AddSparkCommand(Spark.CommandIds.StepOver(), I18n.Text("spark", "tool.stepOver"), "StepOver", I18n.Text("spark", "tool.stepOver"))

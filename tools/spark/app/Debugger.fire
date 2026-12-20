@@ -267,9 +267,19 @@ namespace SparkApp {
             return true
         }
 
-        // Break all: every running thread stops at its next line.
+        // Whether Pause can stop the program: it runs under the debugger (on this computer or on a remote target) and no thread is paused yet.
+        public bool CanPause { get { return this.Run.State == "debugging" && !this.IsPaused } }
+
+        // Break all (Pause, F6): every running thread stops at its next line - in the line it is in, when it comes to its next statement - and the stop
+        // is like any other (reason "pause"): the call stack, the variables, the steps, Continue. A thread that waits in a call of the system (Sleep, a
+        // read) stops when the call returns.
         public undefined Pause() {
-            if (this.Run.State == "debugging") { this.Run.Client.Pause() }
+            if (!this.CanPause) {
+                this.bench.Status(I18n.Text("spark", "debug.cannotPause"))
+                return
+            }
+            this.Run.Client.Pause()
+            this.bench.Status(I18n.Text("spark", "debug.pausing"))
         }
 
         // The unhandled exception the current thread stands at is ignored (the throw gives undefined); the thread stays right after it.

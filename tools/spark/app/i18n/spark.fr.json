@@ -254,7 +254,7 @@
     "run.publishSolution.tip": "Publie chaque projet de la solution pour lequel la publication est activée (forge publish).",
     "run.cancelBuild.tip": "Annule la génération en cours (forge arrête ses outils et nettoie).",
     "run.quickBuild.tip": "Pour les tests, pas pour les versions finales : le compilateur C sans optimisation et le programme en plusieurs parties - bien plus rapide à générer.",
-    "run.pause.tip": "Arrête le programme en cours là où il se trouve (il doit s’exécuter sous le débogueur).",
+    "run.pause.tip": "Arrête le programme qui s’exécute sous le débogueur à la ligne où il se trouve ou à la suivante (F6) - ensuite tout est comme à un point d’arrêt : pile des appels, variables, pas à pas, Continuer.",
     "run.runToEnd.tip": "Continue jusqu’à la fin du programme sans s’arrêter aux points d’arrêt.",
     "run.ignoreError.tip": "Ignore l’exception où le fil est arrêté : le throw donne undefined (Maj+F8).",
     "run.debug.tip": "Le mode de Démarrer et Générer : le programme peut être arrêté aux points d’arrêt et exécuté pas à pas ; toutes les vérifications sont actives.",
@@ -264,6 +264,8 @@
     "run.engine.native.tip": "Génère le programme en code natif avec le compilateur C et l’exécute : plus lent au démarrage, plus rapide à l’exécution.",
     "run.profile.tip": "Exécute le programme sous le débogueur et compte les lignes exécutées ; le panneau Profil les affiche à la fin.",
     "run.saveProfile.tip": "Enregistre le profil de la dernière exécution dans un fichier .fireprofile à côté du premier fichier du programme et l’ouvre.",
+    "run.buildStats": "_Statistiques de génération",
+    "run.buildStats.tip": "Générer écrit aussi les statistiques de la génération native (forge build --stats) et les ouvre dans un onglet.",
     "test.debug.tip": "Exécute la classe ou le test choisi sous le débogueur (dans la VM) : les points d’arrêt s’arrêtent dans les tests.",
     "test.runFile.tip": "Exécute les tests du fichier actif : dans un projet les tests des classes du fichier, sinon le fichier comme programme ; la portée devient le fichier.",
     "test.runFailed.tip": "Réexécute les tests des derniers résultats qui ont échoué ou se sont terminés par une erreur.",
@@ -344,7 +346,7 @@
     "stepInto": "Pas à pas détaillé (F11)",
     "stepOut": "Pas à pas sortant (Maj+F11)",
     "breakpoint": "Basculer le point d’arrêt (F9)",
-    "buildNative": "Générer : une génération native du projet du fichier actif",
+    "buildNative": "Générer : une génération native du projet du fichier actif pour la cible choisie",
     "publish": "Publier les projets dont la publication est activée",
     "mode": "Mode d’exécution : Debug, Release ou Performance",
     "engine": "Moteur : la machine virtuelle ou une génération native",
@@ -354,8 +356,7 @@
     "continue.tip": "Continuer jusqu'au prochain point d'arrêt (F5)",
     "console": "Sortie dans spark",
     "console.tip": "Les programmes console écrivent dans le panneau Sortie (activé) ou dans leur propre fenêtre de console (désactivé)",
-    "target": "Cible de la génération : cet ordinateur ou une autre cible de forge (bureau, navigateur, embarqué, anciens PC). Vaut pour Générer et Générer la solution ; Démarrer s’exécute sur cet ordinateur",
-    "target.host": "Cet ordinateur",
+    "target": "Cible : où Démarrer s’exécute et pour quoi Générer génère - cet ordinateur dans la VM ou en natif, une cible distante (une carte, un ancien PC : Démarrer la génère, la flashe et la débogue par l’interface de la barre Distant) ou une cible seulement générée (Démarrer est alors désactivé)",
     "target.group.desktop": "Bureau",
     "target.group.browser": "Navigateur",
     "target.group.embedded": "Embarqué (cartes)",
@@ -363,10 +364,17 @@
     "target.group.project": "De ce projet (fire.native.json)",
     "target.group.other": "Autres",
     "target.none": "Aucune cible (forge introuvable)",
-    "target.chosen": "Cible de la génération : {name}",
+    "target.chosen": "Cible : {name}",
+    "target.localVm": "Cet ordinateur - VM",
+    "target.localNative": "Cet ordinateur - natif",
+    "target.flag.remote": "(à distance)",
+    "target.flag.build": "(génération seule)",
     "quick": "Génération rapide pour les tests (le lièvre) : sans optimisation (-O0), en unités côte à côte ; pas une version Release",
     "members.tip": "Les classes et membres du fichier - celui du curseur est affiché ; choisissez-en un pour y aller",
-    "members.none": "(aucune classe)"
+    "members.none": "(aucune classe)",
+    "pause": "Interrompre : arrêter le programme à la ligne où il s’exécute (F6)",
+    "stats": "Statistiques : Générer écrit aussi les statistiques de la génération native (forge build --stats) et les ouvre - la taille du programme, son code et ses données par origine, les plus grandes fonctions",
+    "remote": "Distant"
   },
   "selector": {
     "vm": "VM",
@@ -909,7 +917,8 @@
     "crashed": "Le programme a planté (code de sortie {code}) : {reason}",
     "console.panel": "Les programmes console de {target} écrivent désormais dans le panneau Sortie.",
     "console.window": "Les programmes console de {target} s’exécutent désormais dans leur propre fenêtre de console.",
-    "console.noTerminal": "Aucun émulateur de terminal trouvé ($TERMINAL, x-terminal-emulator, gnome-terminal, konsole, xfce4-terminal, xterm) : la sortie va dans le panneau Sortie."
+    "console.noTerminal": "Aucun émulateur de terminal trouvé ($TERMINAL, x-terminal-emulator, gnome-terminal, konsole, xfce4-terminal, xterm) : la sortie va dans le panneau Sortie.",
+    "buildOnly": "{target} est seulement générée : Démarrer s’exécute sur cet ordinateur ou sur une cible distante - choisissez-en une dans la liste des cibles. Générer génère pour {target}."
   },
   "build": {
     "starting": "Génération de {file} ...",
@@ -935,7 +944,9 @@
     "cancel.tip": "Annuler la génération (forge arrête ses outils et nettoie)",
     "clear": "Vider le journal",
     "window": "Fenêtre de génération",
-    "window.tip": "Le journal de génération dans sa propre fenêtre (à nouveau : retour à son bord)"
+    "window.tip": "Le journal de génération dans sa propre fenêtre (à nouveau : retour à son bord)",
+    "noStats": "La génération n’a pas écrit de statistiques (forge build --stats).",
+    "statsRefused": "Ce forge ne sait pas encore écrire les statistiques d’une génération pour spark (forge build --report json --stats : non porté) - généré sans elles."
   },
   "test": {
     "running": "Test de {file} ...",
@@ -962,7 +973,9 @@
     "setValuePrompt": "La nouvelle valeur de {name} (un nombre, true/false, undefined, un texte) :",
     "setFailed": "La valeur n'a pas été modifiée : {reason}",
     "valueSet": "La valeur est maintenant {value}.",
-    "conditionFailed": "La condition du point d'arrêt en {file}:{line} n'a pas pu être évaluée : {reason}"
+    "conditionFailed": "La condition du point d'arrêt en {file}:{line} n'a pas pu être évaluée : {reason}",
+    "cannotPause": "Rien à interrompre : aucun programme ne s’exécute sous le débogueur, ou il est déjà arrêté.",
+    "pausing": "Interruption : le programme s’arrête à sa prochaine ligne."
   },
   "watch": {
     "nothingSelected": "Choisissez d'abord une expression espionnée.",
@@ -1378,11 +1391,9 @@
   "remote": {
     "line": "Interface pour déboguer sur la cible (port série)",
     "baud": "Débit en bauds de cette interface",
-    "wait": "Secondes pendant lesquelles le programme attend le débogueur après son démarrage (0 : sans limite ; par défaut 3 pour une carte, 30 pour un PC) ; intégré au programme, valable pour le prochain Remote",
+    "wait": "Secondes pendant lesquelles le programme attend le débogueur après son démarrage (0 : sans limite ; par défaut 3 pour une carte, 30 pour un PC) ; intégré au programme, valable pour le prochain Démarrer",
     "refresh": "Actualiser",
     "refresh.tip": "Relire la liste des périphériques (les ports branchés ou retirés ne sont pas détectés tout seuls)",
-    "start": "Distant",
-    "start.tip": "Démarrer le débogage sur la cible : compiler, flasher la carte, se connecter par l'interface et déboguer comme sur cette machine",
     "add": "Ajouter une connexion...",
     "none": "(aucune interface)",
     "unavailable": "{port} (indisponible)",
@@ -1391,7 +1402,7 @@
     "wait.chosen": "Attente du débogueur pour {target} : {seconds} s (valable pour la prochaine compilation)",
     "wait.bad": "Attente non valable (secondes entières, de 0 à 3600).",
     "refreshed": "Liste des périphériques actualisée : {count} interface(s) disponible(s)",
-    "notRemote": "La cible choisie n'est pas déboguée par une interface (Distant vaut pour esp32, esp8266, dos16, dos32, bios16, bios16-dos).",
+    "notRemote": "La cible choisie n'est pas déboguée par une interface (ce sont esp32, esp8266, dos16, dos32, bios16, bios16-dos).",
     "noLine": "Aucune interface choisie.",
     "lineGone": "L'interface {port} n'est pas disponible (périphérique retiré ?). Choisissez-en une autre ou actualisez la liste.",
     "unsupported": "La cible {target} ne peut pas encore être déboguée par une interface (voir docs/targets/dos.md).",

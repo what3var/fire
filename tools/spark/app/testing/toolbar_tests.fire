@@ -1,5 +1,5 @@
-// The tool strips of the full mode: the box Debug / Release / Performance in the Run strip, the target box (a tree of the targets of forge) and the hare
-// (quick build) in the Build strip (BuildBar.fire). Each is one state with several faces - menu, selectors of the scripts, the boxes, the settings - and a
+// The tool strips of the full mode: the box Debug / Release / Performance, the target box (this computer, then a tree of the targets of forge), the
+// hare (quick build) and the statistics in the Run strip, the line of a remote target in the Remote strip (BuildBar.fire). Each is one state with several faces - menu, selectors of the scripts, the boxes, the settings - and a
 // change on any of them reaches the others. FIRE_SPARK_SHOTS=<folder> writes toolbars-<look>.png (and the open boxes) there.
 #import "testing"
 #import "filesystem"
@@ -16,17 +16,17 @@ class ToolbarTests {
         return -1
     }
 
-    // The row of the tree of the target box: under the heading `group` the entry `name` ("": the heading itself; group "": the entries before the first
-    // heading, this machine).
+    // The row of the tree of the target box: under the heading `group` (its flag "(Remote)" / "(Build only)" after it does not count) the entry `name`
+    // (its own flag does not count either; "": the heading itself; group "": the entries before the first heading, this computer).
     static UI.MenuItem Row(SparkApp.MainWindow w, string group, string name) {
         var inGroup = group == ""
         foreach (r in w.Bar.TargetBox.Rows) {
             if (r.Heading) {
-                inGroup = r.Header == group
+                inGroup = r.Header == group || r.Header.StartsWith(group + " (")
                 if (inGroup && name == "") { return r }
                 continue
             }
-            if (inGroup && r.Header == name) { return r }
+            if (inGroup && (r.Header == name || r.Header.StartsWith(name + " ("))) { return r }
         }
         return undefined
     }
@@ -65,7 +65,7 @@ class ToolbarTests {
         return again
     }
 
-    [Test "the full mode has the box Debug / Release / Performance before Start, the target box and the hare before Build - with tooltips and the hare symbol"]
+    [Test "the full mode has the box Debug / Release / Performance and the target box before Start, the hare and the statistics at the end of the Run strip - with tooltips and symbols; the Remote strip is hidden"]
     undefined StripsHaveTheBoxes() {
         var w = SparkShots.Make("toolbars-elements")
         SparkShots.BeginFull(w)
@@ -84,11 +84,23 @@ class ToolbarTests {
         Testing.Assert.IsTrue(ToolbarTests.At(w.stripRun, w.toolStart) > 1)
         Testing.Assert.IsTrue(bar.ModeBox.ToolTip != "")
         Testing.Assert.IsTrue(bar.ModeBox.Visible && w.stripRun.Visible)
-        // Build: [This machine v] [hare] Build Publish
-        Testing.Assert.AreEqual(0, ToolbarTests.At(w.stripBuild, bar.TargetBox))
-        Testing.Assert.AreEqual(1, ToolbarTests.At(w.stripBuild, w.toolQuick))
+        // [Debug v] [This computer - VM v] | Start Pause Restart Stop | steps | Build Publish | console hare statistics
+        Testing.Assert.AreEqual(1, ToolbarTests.At(w.stripRun, bar.TargetBox))
+        Testing.Assert.IsTrue(ToolbarTests.At(w.stripRun, w.toolPause) == ToolbarTests.At(w.stripRun, w.toolStart) + 1)
+        Testing.Assert.IsTrue(ToolbarTests.At(w.stripRun, w.toolBuild) > ToolbarTests.At(w.stripRun, w.toolStepOut))
+        Testing.Assert.IsTrue(ToolbarTests.At(w.stripRun, w.toolPublish) == ToolbarTests.At(w.stripRun, w.toolBuild) + 1)
+        Testing.Assert.IsTrue(ToolbarTests.At(w.stripRun, w.toolQuick) == ToolbarTests.At(w.stripRun, w.toolConsole) + 1)
+        Testing.Assert.IsTrue(ToolbarTests.At(w.stripRun, w.toolStats) == ToolbarTests.At(w.stripRun, w.toolQuick) + 1)
+        Testing.Assert.AreEqual(w.stripRun.Children.Count - 1, ToolbarTests.At(w.stripRun, w.toolStats))
+        Testing.Assert.IsTrue(w.toolBuild.Icon != undefined && w.toolPublish.Icon != undefined && w.toolStats.Icon != undefined)
+        Testing.Assert.IsTrue(SparkApp.Icons.Char("Statistics") != "")
+        Testing.Assert.IsFalse(w.toolPause.Enabled, "nothing runs: no pause")
+        Testing.Assert.IsTrue(w.toolStart.Enabled)
+        // the Remote strip has only the line, and it is hidden for this computer
+        Testing.Assert.AreEqual(0, ToolbarTests.At(w.stripBuild, bar.PortBox))
+        Testing.Assert.IsFalse(w.stripBuild.Visible)
         Testing.Assert.IsTrue(bar.TargetBox.ToolTip != "")
-        Testing.Assert.AreEqual("This machine", bar.TargetBox.Text)
+        Testing.Assert.AreEqual("This computer - VM", bar.TargetBox.Text)
         Testing.Assert.IsTrue(w.toolQuick.ToolTip != "")
         Testing.Assert.IsTrue(w.toolQuick.Checkable)
         Testing.Assert.IsTrue(w.toolQuick.Icon != undefined, "the hare is a glyph of the icon font")
@@ -101,7 +113,7 @@ class ToolbarTests {
         // a German window: the tooltips are German
         var de = SparkShots.Make("toolbars-de", "de")
         SparkShots.BeginFull(de)
-        Testing.Assert.AreEqual("Dieser Rechner", de.Bar.TargetBox.Text)
+        Testing.Assert.AreEqual("Dieser Rechner - VM", de.Bar.TargetBox.Text)
         Testing.Assert.IsTrue(Fixture.Has(de.toolQuick.ToolTip, "Schnellbuild"), de.toolQuick.ToolTip)
     }
 
@@ -233,9 +245,27 @@ class ToolbarTests {
         // forge's own list: the built-in targets, in groups
         Testing.Assert.IsTrue(bar.Has("linux") && bar.Has("windows") && bar.Has("macos") && bar.Has("esp32") && bar.Has("wasm"), ToolbarTests.Names(bar))
         Testing.Assert.IsFalse(bar.Has("my-board"))
-        Testing.Assert.AreEqual("This machine", bar.TargetBox.Rows[0].Header)
+        Testing.Assert.AreEqual("This computer - VM", bar.TargetBox.Rows[0].Header)
+        Testing.Assert.AreEqual("This computer - Native", bar.TargetBox.Rows[1].Header)
         Testing.Assert.AreEqual(0, bar.TargetBox.Rows[0].Indent)
-        Testing.Assert.AreEqual("This machine", ToolbarTests.Marked(w))
+        Testing.Assert.AreEqual("This computer - VM", ToolbarTests.Marked(w))
+        // the headings say what their targets offer, a target that differs says its own
+        Testing.Assert.AreEqual("Desktop (Build only)", ToolbarTests.Row(w, "Desktop", "").Header)
+        Testing.Assert.AreEqual("Embedded boards (Remote)", ToolbarTests.Row(w, "Embedded boards", "").Header)
+        Testing.Assert.AreEqual("esp32", ToolbarTests.Row(w, "Embedded boards", "esp32").Header)
+        Testing.Assert.AreEqual("freertos (Build only)", ToolbarTests.Row(w, "Embedded boards", "freertos").Header)
+        Testing.Assert.AreEqual("Old PCs (DOS, Windows 3.x, BIOS) (Remote)", ToolbarTests.Row(w, "Old PCs (DOS, Windows 3.x, BIOS)", "").Header)
+        Testing.Assert.AreEqual("win16 (Build only)", ToolbarTests.Row(w, "Old PCs (DOS, Windows 3.x, BIOS)", "win16").Header)
+        // this computer natively: the engine of the runner, the menu, the settings
+        bar.TargetBox.Rows[1].Activate()
+        Testing.Assert.AreEqual(1, w.Runner.Engine)
+        Testing.Assert.AreEqual("", w.Runner.TargetName)
+        Testing.Assert.IsTrue(w.menuEngineNative.IsChecked && !w.menuEngineVm.IsChecked)
+        Testing.Assert.AreEqual(1, w.Settings.Get("spark", "runEngine", 0))
+        Testing.Assert.AreEqual("This computer - Native", ToolbarTests.Marked(w))
+        w.EngineVm(w)
+        Testing.Assert.AreEqual(0, w.Runner.Engine)
+        Testing.Assert.AreEqual("This computer - VM", bar.TargetBox.Text)
         // the tree: bold headings that can not be chosen, the targets below them moved to the right - in one menu, no submenus
         var groupRow = ToolbarTests.Row(w, "Desktop", "")
         Testing.Assert.IsTrue(groupRow != undefined && groupRow.Heading && !groupRow.HasSubmenu())
@@ -273,7 +303,7 @@ class ToolbarTests {
         Testing.Assert.AreEqual("wasm", bar.TargetBox.Text)
         bar.TargetBox.Rows[0].Activate()
         Testing.Assert.AreEqual("", w.Runner.TargetName)
-        Testing.Assert.AreEqual("This machine", bar.TargetBox.Text)
+        Testing.Assert.AreEqual("This computer - VM", bar.TargetBox.Text)
         // the project's own target, then the project closes: its target is not there any more, so this machine
         ToolbarTests.Row(w, "Of this project (fire.native.json)", "my-board").Activate()
         Testing.Assert.AreEqual("my-board", w.Runner.TargetName)
@@ -281,7 +311,7 @@ class ToolbarTests {
         Testing.Assert.IsFalse(bar.Has("my-board"))
         ToolbarTests.Loaded(w)
         Testing.Assert.AreEqual("", w.Runner.TargetName)
-        Testing.Assert.AreEqual("This machine", bar.TargetBox.Text)
+        Testing.Assert.AreEqual("This computer - VM", bar.TargetBox.Text)
     }
 
     [Test "the full mode does not wait for forge: the target box shows the targets this version knows at once, forge's answer (slow here) takes their place; forge that does not answer - the targets stay and the Output says why"]
@@ -320,28 +350,37 @@ class ToolbarTests {
         Testing.Assert.IsTrue(w2.output.Text.Contains("forge does not list its targets"), w2.output.Text)
     }
 
-    [Test "remote line: the box Interface, its baud box, the refresh and Remote show only for a remote target; refresh reads the ports again, the choice stays - marked unavailable - when its port goes; the baud is per line; the settings keep both"]
+    [Test "remote line: the Remote strip (Interface, baud, wait, refresh) shows only for a remote target; Start debugs over it; refresh reads the ports again, the choice stays - marked unavailable - when its port goes; the baud is per line; the settings keep both"]
     undefined RemoteLine() {
         var w = SparkShots.Make("toolbars-remote")
         SparkShots.BeginFull(w)
         var bar = w.Bar
         bar.Lines.FakePorts = new List<string>(["/dev/ttyUSB0", "/dev/ttyUSB1"])
-        // next to the target box, not visible for this machine or a desktop target; the devices are not read yet
-        Testing.Assert.IsTrue(ToolbarTests.At(w.stripBuild, bar.PortBox) > ToolbarTests.At(w.stripBuild, w.toolQuick))
-        Testing.Assert.IsTrue(ToolbarTests.At(w.stripBuild, bar.RemoteButton) > ToolbarTests.At(w.stripBuild, bar.RefreshButton))
-        Testing.Assert.IsFalse(bar.PortBox.Visible || bar.BaudBox.Visible || bar.WaitBox.Visible || bar.RefreshButton.Visible || bar.RemoteButton.Visible)
+        // the Remote strip, not visible for this computer or a desktop target; the devices are not read yet
+        Testing.Assert.AreEqual(0, ToolbarTests.At(w.stripBuild, bar.PortBox))
+        Testing.Assert.IsTrue(ToolbarTests.At(w.stripBuild, bar.RefreshButton) > ToolbarTests.At(w.stripBuild, bar.WaitBox))
+        Testing.Assert.IsFalse(w.stripBuild.Visible)
+        Testing.Assert.IsFalse(bar.PortBox.Visible || bar.BaudBox.Visible || bar.WaitBox.Visible || bar.RefreshButton.Visible)
         Testing.Assert.IsFalse(bar.LinesRead)
         bar.SetTarget("linux")
-        Testing.Assert.IsFalse(bar.PortBox.Visible)
+        Testing.Assert.IsFalse(bar.PortBox.Visible || w.stripBuild.Visible)
         Testing.Assert.IsFalse(bar.IsRemote)
+        // a target that is only built: no Start, no steps, no restart - Build stays
+        Testing.Assert.IsFalse(bar.CanStart)
+        Testing.Assert.IsFalse(w.toolStart.Enabled || w.toolRestart.Enabled || w.toolStepOver.Enabled || w.menuStart.Enabled)
+        Testing.Assert.IsTrue(w.toolBuild.Enabled)
+        w.Start(w)
+        Testing.Assert.IsFalse(w.Runner.IsRunning)
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "linux"), w.statusText.Text)
         // a remote target: the controls, the ports (read now), the placeholder entry at the end
         bar.SetTarget("dos16")
         Testing.Assert.IsTrue(bar.IsRemote)
-        Testing.Assert.IsTrue(bar.PortBox.Visible && bar.BaudBox.Visible && bar.WaitBox.Visible && bar.RefreshButton.Visible && bar.RemoteButton.Visible)
+        Testing.Assert.IsTrue(w.stripBuild.Visible)
+        Testing.Assert.IsTrue(bar.PortBox.Visible && bar.BaudBox.Visible && bar.WaitBox.Visible && bar.RefreshButton.Visible)
+        Testing.Assert.IsTrue(bar.CanStart && w.toolStart.Enabled && w.menuStart.Enabled)
         Testing.Assert.IsTrue(bar.LinesRead)
         Testing.Assert.AreEqual(3, bar.PortBox.Count)
-        Testing.Assert.AreEqual("Remote", bar.RemoteButton.Text)
-        Testing.Assert.IsTrue(bar.PortBox.ToolTip != "" && bar.BaudBox.ToolTip != "" && bar.WaitBox.ToolTip != "" && bar.RefreshButton.ToolTip != "" && bar.RemoteButton.ToolTip != "")
+        Testing.Assert.IsTrue(bar.PortBox.ToolTip != "" && bar.BaudBox.ToolTip != "" && bar.WaitBox.ToolTip != "" && bar.RefreshButton.ToolTip != "")
         Testing.Assert.AreEqual(-1, bar.PortBox.SelectedIndex, "nothing is chosen for the user")
         // a choice, with its baud
         bar.PortBox.Select(1)
@@ -360,8 +399,8 @@ class ToolbarTests {
         Testing.Assert.AreEqual("/dev/ttyUSB1 (not available)", bar.PortBox.Text)
         Testing.Assert.IsFalse(bar.Lines.Current.Available)
         Testing.Assert.AreEqual("9600", bar.BaudBox.Text)
-        // Remote on a line that is gone does not start
-        bar.RemoteButton.OnClick()
+        // Start (remote) on a line that is gone does not start
+        w.Start(w)
         Testing.Assert.IsFalse(w.Debugger.IsDebugging)
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "not available"), w.statusText.Text)
         // the port is back
@@ -376,8 +415,9 @@ class ToolbarTests {
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "not there yet"), w.statusText.Text)
         // a target that no line carries (win16): said so
         bar.SetTarget("win16")
-        Testing.Assert.IsFalse(bar.PortBox.Visible)
-        bar.RemoteButton.OnClick()
+        Testing.Assert.IsFalse(bar.PortBox.Visible || w.stripBuild.Visible)
+        Testing.Assert.IsFalse(w.toolStart.Enabled)
+        w.Start(w)
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "win16"), w.statusText.Text)
         // a later session: line and baud as they were
         bar.SetTarget("esp32")
@@ -432,7 +472,7 @@ class ToolbarTests {
         // not a remote target, no line: said so
         w.Runner.StartRemote()
         Testing.Assert.IsFalse(w.Debugger.IsDebugging)
-        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "Remote is for"), w.statusText.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "esp8266"), w.statusText.Text)
         bar.Lines.FakePorts = new List<string>(["/dev/ttyUSB-none"])
         bar.SetTarget("dos16")
         w.Runner.StartRemote()
@@ -450,7 +490,7 @@ class ToolbarTests {
         Testing.Assert.IsFalse(w.Debugger.IsDebugging)
         // an ordinary run afterwards is a run on this machine again
         bar.SetTarget("")
-        Testing.Assert.IsFalse(bar.PortBox.Visible)
+        Testing.Assert.IsFalse(bar.PortBox.Visible || w.stripBuild.Visible)
     }
 
     [Test "remote wait: the box shows the wait of the target for the debugger (a PC 30 s, a board 3 s), a choice is kept per target in spark.remoteWaits and reaches the run and its build as -D FIRE_DEBUG_WAIT_MS; the default passes nothing"]
@@ -501,6 +541,65 @@ class ToolbarTests {
         Testing.Assert.AreEqual("45", bar.WaitBox.Text)
         bar.SetTarget("")
         Testing.Assert.IsFalse(bar.WaitBox.Visible)
+    }
+
+    [Test "the statistics: the button, the menu, the runner and the settings say the same; Build gets --stats"]
+    undefined Statistics() {
+        var w = SparkShots.Make("toolbars-stats")
+        var path = SparkShots.Sample("stats.fire", "print(\"stats\")\n")
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        w.SetSmallMode(false)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(w.Runner.BuildStatistics)
+        w.toolStats.IsChecked = true
+        w.StatisticsTool(w)
+        Testing.Assert.IsTrue(w.Runner.BuildStatistics && w.menuBuildStats.IsChecked)
+        Testing.Assert.IsTrue(w.Settings.Get("spark", "buildStats", false) == true)
+        w.menuBuildStats.IsChecked = false
+        w.BuildStatistics(w)
+        Testing.Assert.IsFalse(w.Runner.BuildStatistics || w.toolStats.IsChecked)
+        w.Settings.Set("spark", "buildStats", true)
+        Testing.Assert.IsTrue(w.Runner.BuildStatistics && w.toolStats.IsChecked)
+        Testing.Assert.IsTrue(ToolbarTests.Again(w).toolStats.IsChecked)
+        w.Build(w)
+        Testing.Assert.IsTrue(w.Runner.LastArguments.Contains("--stats"), ",".Join(w.Runner.LastArguments))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Services.Build.IsRunning && this.Runner.State != "building" }, 240000), "build")
+        // (the build works with or without statistics: a forge that refuses --stats with --report is asked again without it; a toolchain without a
+        // map - TinyCC - writes none: then nothing opens)
+        Testing.Assert.AreEqual("idle", w.Runner.State, "the build worked")
+        if (w.Runner.StatsFile != "") { Testing.Assert.IsTrue(w.ActiveDocument.Doc.Path == w.Runner.StatsFile, "the statistics open in a tab") }
+    }
+
+    [Test "the editor strip of a file of a project has no tools of the run (the Run strip's), a script of no project has them; the small mode shows them all"]
+    undefined EditorRunTools() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-editor-tools")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "P.fireproj"), "{ \"format\": 1, \"name\": \"P\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        var main = IO.Path.Combine(dir, "main.fire")
+        IO.File.WriteAllText(main, "print(\"p\")\n")
+        var loose = SparkShots.Sample("loose.fire", "print(\"loose\")\n")
+        var w = SparkShots.Make("toolbars-editor-tools")
+        SparkShots.BeginFull(w)
+        Testing.Assert.IsTrue(w.OpenPath(main))
+        SparkShots.Settle(w)
+        var tools = w.ActiveDocument.Editor.Tools()
+        foreach (id in ["run.mode", "run.engine", "run.start", "run.pause", "run.stop", "run.stepOver"]) { Testing.Assert.IsFalse(tools.Find(id).Visible, id) }
+        Testing.Assert.IsTrue(tools.Find("run.breakpoint").Visible)
+        Testing.Assert.IsTrue(tools.Find("code.members").Visible)
+        w.SetSmallMode(true)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(tools.Find("run.start").Visible, "the small mode has no Run strip")
+        w.SetSmallMode(false)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(tools.Find("run.start").Visible)
+        Testing.Assert.IsTrue(w.OpenPath(loose))
+        SparkShots.Settle(w)
+        var own = w.ActiveDocument.Editor.Tools()
+        Testing.Assert.IsTrue(own.Find("run.start").Visible && own.Find("run.pause").Visible && own.Find("run.engine").Visible)
+        Testing.Assert.IsFalse(own.Find("run.pause").Enabled, "nothing runs")
     }
 
     static string Names(SparkApp.BuildBar bar) {

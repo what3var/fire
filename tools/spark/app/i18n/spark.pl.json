@@ -264,6 +264,8 @@
     "run.engine.native.tip": "Buduje program jako kod natywny kompilatorem C i uruchamia go: wolniejszy start, szybsze działanie.",
     "run.profile.tip": "Uruchamia program pod debugerem i zlicza wykonywane wiersze; panel Profil pokazuje je na końcu.",
     "run.saveProfile.tip": "Zapisuje profil ostatniego uruchomienia jako plik .fireprofile obok pierwszego pliku programu i otwiera go.",
+    "run.buildStats": "_Statystyki kompilacji",
+    "run.buildStats.tip": "Kompiluj zapisuje też statystyki kompilacji natywnej (forge build --stats) i otwiera je w karcie.",
     "test.debug.tip": "Uruchamia wybraną klasę lub test pod debugerem (w VM): punkty przerwania zatrzymują się w testach.",
     "test.runFile.tip": "Uruchamia testy aktywnego pliku: w projekcie testy klas z tego pliku, inaczej plik jako program; zakres staje się plikiem.",
     "test.runFailed.tip": "Ponownie uruchamia testy z ostatnich wyników, które się nie powiodły lub zakończyły błędem.",
@@ -355,7 +357,6 @@
     "console": "Wyjście w spark",
     "console.tip": "Programy konsolowe piszą do panelu Wyjście (włączone) lub do własnego okna konsoli (wyłączone)",
     "target": "Cel kompilacji: ten komputer lub inny cel forge (pulpit, przeglądarka, wbudowane, stare komputery). Dotyczy Kompiluj i Kompiluj rozwiązanie; Start działa na tym komputerze",
-    "target.host": "Ten komputer",
     "target.group.desktop": "Pulpit",
     "target.group.browser": "Przeglądarka",
     "target.group.embedded": "Wbudowane (płytki)",
@@ -364,9 +365,16 @@
     "target.group.other": "Inne",
     "target.none": "Brak celów (nie znaleziono forge)",
     "target.chosen": "Cel kompilacji: {name}",
+    "target.localVm": "Ten komputer - VM",
+    "target.localNative": "Ten komputer - natywnie",
+    "target.flag.remote": "(zdalnie)",
+    "target.flag.build": "(tylko kompilacja)",
     "quick": "Szybka kompilacja do testów (zając): bez optymalizacji (-O0), w jednostkach obok siebie; to nie wersja Release",
     "members.tip": "Klasy i składowe pliku - pokazana jest ta przy kursorze; wybierz jedną, aby tam przejść",
-    "members.none": "(brak klas)"
+    "members.none": "(brak klas)",
+    "pause": "Wstrzymaj: zatrzymaj program w wierszu, w którym działa (F6)",
+    "stats": "Statystyki: Kompiluj zapisuje też statystyki kompilacji natywnej (forge build --stats) i je otwiera",
+    "remote": "Zdalnie"
   },
   "selector": {
     "debug": "Debug",
@@ -762,7 +770,8 @@
     "crashed": "Program uległ awarii (kod wyjścia {code}): {reason}",
     "console.panel": "Programy konsolowe {target} piszą teraz do panelu Wyjście.",
     "console.window": "Programy konsolowe {target} działają teraz we własnym oknie konsoli.",
-    "console.noTerminal": "Nie znaleziono emulatora terminala ($TERMINAL, x-terminal-emulator, gnome-terminal, konsole, xfce4-terminal, xterm): wyjście trafia do panelu Wyjście."
+    "console.noTerminal": "Nie znaleziono emulatora terminala ($TERMINAL, x-terminal-emulator, gnome-terminal, konsole, xfce4-terminal, xterm): wyjście trafia do panelu Wyjście.",
+    "buildOnly": "{target} jest tylko kompilowany: Start działa na tym komputerze lub na celu zdalnym - wybierz go na liście celów."
   },
   "build": {
     "starting": "Kompilowanie {file} ...",
@@ -788,7 +797,9 @@
     "cancel.tip": "Przerwij kompilację (forge kończy swoje narzędzia i sprząta)",
     "clear": "Wyczyść dziennik",
     "window": "Okno kompilacji",
-    "window.tip": "Dziennik kompilacji we własnym oknie (ponownie: z powrotem przy krawędzi)"
+    "window.tip": "Dziennik kompilacji we własnym oknie (ponownie: z powrotem przy krawędzi)",
+    "noStats": "Kompilacja nie zapisała statystyk (forge build --stats).",
+    "statsRefused": "Ten forge nie potrafi jeszcze zapisać statystyk kompilacji dla spark (--report json --stats) - skompilowano bez nich."
   },
   "test": {
     "running": "Testowanie {file} ...",
@@ -962,7 +973,9 @@
     "setValuePrompt": "Nowa wartość {name} (liczba, true/false, undefined, tekst):",
     "setFailed": "Wartości nie zmieniono: {reason}",
     "valueSet": "Wartość wynosi teraz {value}.",
-    "conditionFailed": "Nie udało się obliczyć warunku punktu przerwania w {file}:{line}: {reason}"
+    "conditionFailed": "Nie udało się obliczyć warunku punktu przerwania w {file}:{line}: {reason}",
+    "cannotPause": "Nie ma czego wstrzymać: żaden program nie działa w debugerze albo jest już wstrzymany.",
+    "pausing": "Wstrzymywanie: program zatrzyma się w następnym wierszu."
   },
   "watch": {
     "nothingSelected": "Najpierw wybierz wyrażenie czujki.",
@@ -1381,8 +1394,6 @@
     "wait": "Liczba sekund, przez które program czeka na debugger po starcie (0: bez limitu; domyślnie 3 dla płytki, 30 dla PC); wbudowana w program, obowiązuje przy następnym Remote",
     "refresh": "Odśwież",
     "refresh.tip": "Wczytaj ponownie listę urządzeń (podłączone lub odłączone porty nie są wykrywane automatycznie)",
-    "start": "Zdalnie",
-    "start.tip": "Rozpocznij debugowanie na urządzeniu docelowym: zbuduj, wgraj na płytkę, połącz przez interfejs i debuguj jak na tym komputerze",
     "add": "Dodaj połączenie...",
     "none": "(brak interfejsu)",
     "unavailable": "{port} (niedostępny)",

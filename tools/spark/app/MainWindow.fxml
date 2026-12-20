@@ -163,9 +163,9 @@
         <MenuItem Header="{I18n spark:menu.git.refresh}" ToolTip="{I18n spark:menu.git.refresh.tip}" Icon="{Expr SparkApp.Icons.Refresh()}" OnClick="GitRefresh"/>
       </Menu>
       <Menu Name="menuRun" Header="{I18n spark:menu.run}">
-        <MenuItem Header="{I18n spark:menu.run.start}" Icon="{Expr SparkApp.Icons.Play()}" Shortcut="F5" OnClick="Start"/>
-        <MenuItem Header="{I18n spark:menu.run.startWithout}" ToolTip="{I18n spark:menu.run.startWithout.tip}" Icon="{Expr SparkApp.Icons.Play()}" Shortcut="Ctrl+F5" OnClick="StartWithoutDebugging"/>
-        <MenuItem Header="{I18n spark:menu.run.restart}" ToolTip="{I18n spark:menu.run.restart.tip}" Icon="{Expr SparkApp.Icons.Restart()}" Shortcut="Ctrl+Shift+F5" OnClick="Restart"/>
+        <MenuItem Name="menuStart" Header="{I18n spark:menu.run.start}" Icon="{Expr SparkApp.Icons.Play()}" Shortcut="F5" OnClick="Start"/>
+        <MenuItem Name="menuStartWithout" Header="{I18n spark:menu.run.startWithout}" ToolTip="{I18n spark:menu.run.startWithout.tip}" Icon="{Expr SparkApp.Icons.Play()}" Shortcut="Ctrl+F5" OnClick="StartWithoutDebugging"/>
+        <MenuItem Name="menuRestart" Header="{I18n spark:menu.run.restart}" ToolTip="{I18n spark:menu.run.restart.tip}" Icon="{Expr SparkApp.Icons.Restart()}" Shortcut="Ctrl+Shift+F5" OnClick="Restart"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.run.build}" ToolTip="{I18n spark:menu.run.build.tip}" Icon="{Expr SparkApp.Icons.Build()}" OnClick="Build"/>
         <MenuItem Header="{I18n spark:menu.run.buildSolution}" ToolTip="{I18n spark:menu.run.buildSolution.tip}" Icon="{Expr SparkApp.Icons.Build()}" Shortcut="Ctrl+Shift+B" OnClick="BuildSolution"/>
@@ -175,13 +175,14 @@
         <MenuItem Header="{I18n spark:menu.run.publish}" ToolTip="{I18n spark:menu.run.publish.tip}" Icon="{Expr SparkApp.Icons.Publish()}" OnClick="Publish"/>
         <MenuItem Header="{I18n spark:menu.run.publishSolution}" ToolTip="{I18n spark:menu.run.publishSolution.tip}" Icon="{Expr SparkApp.Icons.Publish()}" OnClick="PublishSolution"/>
         <MenuItem Header="{I18n spark:menu.run.cancelBuild}" ToolTip="{I18n spark:menu.run.cancelBuild.tip}" Icon="{Expr SparkApp.Icons.Cancel()}" Shortcut="Ctrl+Pause" OnClick="CancelBuild"/>
-        <MenuItem Name="menuQuickBuild" Header="{I18n spark:menu.run.quickBuild}" ToolTip="{I18n spark:menu.run.quickBuild.tip}" Checkable="true" OnClick="QuickBuild"/>
+        <MenuItem Name="menuQuickBuild" Header="{I18n spark:menu.run.quickBuild}" ToolTip="{I18n spark:menu.run.quickBuild.tip}" Icon="{Expr SparkApp.Icons.Rabbit()}" Checkable="true" OnClick="QuickBuild"/>
+        <MenuItem Name="menuBuildStats" Header="{I18n spark:menu.run.buildStats}" ToolTip="{I18n spark:menu.run.buildStats.tip}" Icon="{Expr SparkApp.Icons.Statistics()}" Checkable="true" OnClick="BuildStatistics"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.run.stepOver}" Icon="{Expr SparkApp.Icons.StepOver()}" Shortcut="F10" OnClick="StepOver"/>
         <MenuItem Header="{I18n spark:menu.run.stepInto}" Icon="{Expr SparkApp.Icons.StepInto()}" Shortcut="F11" OnClick="StepInto"/>
         <MenuItem Header="{I18n spark:menu.run.stepOut}" Icon="{Expr SparkApp.Icons.StepOut()}" Shortcut="Shift+F11" OnClick="StepOut"/>
         <MenuItem Header="{I18n spark:menu.run.continue}" Icon="{Expr SparkApp.Icons.Play()}" Shortcut="F8" OnClick="Continue"/>
-        <MenuItem Header="{I18n spark:menu.run.pause}" ToolTip="{I18n spark:menu.run.pause.tip}" Icon="{Expr SparkApp.Icons.Pause()}" OnClick="PauseDebugging"/>
+        <MenuItem Name="menuPause" Header="{I18n spark:menu.run.pause}" ToolTip="{I18n spark:menu.run.pause.tip}" Icon="{Expr SparkApp.Icons.Pause()}" Shortcut="F6" OnClick="PauseDebugging"/>
         <MenuItem Header="{I18n spark:menu.run.runToEnd}" ToolTip="{I18n spark:menu.run.runToEnd.tip}" OnClick="RunToEnd"/>
         <MenuItem Header="{I18n spark:menu.run.ignoreError}" ToolTip="{I18n spark:menu.run.ignoreError.tip}" Shortcut="Shift+F8" OnClick="IgnoreException"/>
         <MenuItem Header="{I18n spark:menu.run.stop}" Icon="{Expr SparkApp.Icons.Stop()}" Shortcut="Shift+F5" OnClick="Stop"/>
@@ -310,7 +311,7 @@
       </Menu>
     </MenuBar>
     <dock:DockManager Name="dock" LeftSize="240" RightSize="320" BottomSize="200">
-      <!-- the main tool strips: only what holds for every document (the rule of the toolbars) - File, Edit, Run/Debug, Build -->
+      <!-- the main tool strips: only what holds for every document (the rule of the toolbars) - File, Edit, Run (debugging and building) -->
       <dock:ToolStrip Name="stripFile" Text="{I18n spark:tool.file}" Side="Top" Row="0">
         <dock:ToolStripButton Text="{I18n spark:tool.new}" Icon="{Expr SparkApp.Icons.NewFile()}" ShowText="false" ToolTip="{I18n spark:tool.new}" OnClick="NewScript"/>
         <dock:ToolStripButton Text="{I18n spark:tool.open}" Icon="{Expr SparkApp.Icons.Folder()}" ShowText="false" ToolTip="{I18n spark:tool.open}" OnClick="OpenFile"/>
@@ -326,24 +327,30 @@
         <dock:ToolStripButton Text="{I18n spark:tool.paste}" Icon="{Expr SparkApp.Icons.Paste()}" ShowText="false" ToolTip="{I18n spark:tool.paste}" OnClick="Paste"/>
         <dock:ToolStripButton Text="{I18n spark:tool.find}" Icon="{Expr SparkApp.Icons.Find()}" ShowText="false" ToolTip="{I18n spark:tool.find}" OnClick="FindReplace"/>
       </dock:ToolStrip>
+      <!-- Run: [Debug v] [target v] | Start Pause Restart Stop | the steps, the breakpoint | Build Publish | the console, the hare, the statistics - the
+           boxes come from the code (BuildBar: the markup has no box). Start, Restart and the steps are off for a target that is only built
+           (BuildBar.CanStart). -->
       <dock:ToolStrip Name="stripRun" Text="{I18n spark:tool.run}" Side="Top" Row="0">
         <dock:ToolStripButton Name="toolStart" Text="{I18n spark:tool.start}" Icon="{Expr SparkApp.Icons.Play()}" ToolTip="{I18n spark:tool.start.tip}" OnClick="Start"/>
-        <dock:ToolStripButton Text="{I18n spark:tool.restart}" Icon="{Expr SparkApp.Icons.Restart()}" ShowText="false" ToolTip="{I18n spark:tool.restart}" OnClick="Restart"/>
+        <dock:ToolStripButton Name="toolPause" Text="{I18n spark:tool.pause}" Icon="{Expr SparkApp.Icons.Pause()}" ShowText="false" ToolTip="{I18n spark:tool.pause}" Enabled="false" OnClick="PauseDebugging"/>
+        <dock:ToolStripButton Name="toolRestart" Text="{I18n spark:tool.restart}" Icon="{Expr SparkApp.Icons.Restart()}" ShowText="false" ToolTip="{I18n spark:tool.restart}" OnClick="Restart"/>
         <dock:ToolStripButton Name="toolStop" Text="{I18n spark:tool.stop}" Icon="{Expr SparkApp.Icons.Stop()}" ShowText="false" ToolTip="{I18n spark:tool.stop}" OnClick="Stop"/>
         <dock:ToolStripSeparator/>
-        <dock:ToolStripButton Text="{I18n spark:tool.stepOver}" Icon="{Expr SparkApp.Icons.StepOver()}" ShowText="false" ToolTip="{I18n spark:tool.stepOver}" OnClick="StepOver"/>
-        <dock:ToolStripButton Text="{I18n spark:tool.stepInto}" Icon="{Expr SparkApp.Icons.StepInto()}" ShowText="false" ToolTip="{I18n spark:tool.stepInto}" OnClick="StepInto"/>
-        <dock:ToolStripButton Text="{I18n spark:tool.stepOut}" Icon="{Expr SparkApp.Icons.StepOut()}" ShowText="false" ToolTip="{I18n spark:tool.stepOut}" OnClick="StepOut"/>
+        <dock:ToolStripButton Name="toolStepOver" Text="{I18n spark:tool.stepOver}" Icon="{Expr SparkApp.Icons.StepOver()}" ShowText="false" ToolTip="{I18n spark:tool.stepOver}" OnClick="StepOver"/>
+        <dock:ToolStripButton Name="toolStepInto" Text="{I18n spark:tool.stepInto}" Icon="{Expr SparkApp.Icons.StepInto()}" ShowText="false" ToolTip="{I18n spark:tool.stepInto}" OnClick="StepInto"/>
+        <dock:ToolStripButton Name="toolStepOut" Text="{I18n spark:tool.stepOut}" Icon="{Expr SparkApp.Icons.StepOut()}" ShowText="false" ToolTip="{I18n spark:tool.stepOut}" OnClick="StepOut"/>
         <dock:ToolStripButton Text="{I18n spark:tool.breakpoint}" Icon="{Expr SparkApp.Icons.Breakpoint()}" ShowText="false" ToolTip="{I18n spark:tool.breakpoint}" OnClick="ToggleBreakpoint"/>
         <dock:ToolStripSeparator/>
+        <dock:ToolStripButton Name="toolBuild" Text="{I18n spark:tool.build}" Icon="{Expr SparkApp.Icons.Build()}" ShowText="false" ToolTip="{I18n spark:tool.buildNative}" OnClick="Build"/>
+        <dock:ToolStripButton Name="toolPublish" Text="{I18n spark:menu.run.publish}" Icon="{Expr SparkApp.Icons.Publish()}" ShowText="false" ToolTip="{I18n spark:tool.publish}" OnClick="Publish"/>
+        <dock:ToolStripSeparator/>
         <dock:ToolStripButton Name="toolConsole" Text="{I18n spark:tool.console}" Icon="{Expr SparkApp.Icons.Console()}" ShowText="false" Checkable="true" ToolTip="{I18n spark:tool.console.tip}" OnClick="ToggleConsole"/>
-      </dock:ToolStrip>
-      <dock:ToolStrip Name="stripBuild" Text="{I18n spark:tool.build}" Side="Top" Row="0">
-        <!-- the target box (a tree of the targets of forge) comes before the hare, from the code (BuildBar) - the markup has no box; the debug configuration box likewise at the start of the Run strip -->
         <dock:ToolStripButton Name="toolQuick" Text="{I18n spark:menu.run.quickBuild}" Icon="{Expr SparkApp.Icons.Rabbit()}" ShowText="false" Checkable="true" ToolTip="{I18n spark:tool.quick}" OnClick="QuickBuildTool"/>
-        <dock:ToolStripButton Text="{I18n spark:tool.build}" Icon="{Expr SparkApp.Icons.Build()}" ToolTip="{I18n spark:tool.buildNative}" OnClick="Build"/>
-        <dock:ToolStripButton Text="{I18n spark:menu.run.publish}" Icon="{Expr SparkApp.Icons.Publish()}" ShowText="false" ToolTip="{I18n spark:tool.publish}" OnClick="Publish"/>
+        <dock:ToolStripButton Name="toolStats" Text="{I18n spark:menu.run.buildStats}" Icon="{Expr SparkApp.Icons.Statistics()}" ShowText="false" Checkable="true" ToolTip="{I18n spark:tool.stats}" OnClick="StatisticsTool"/>
       </dock:ToolStrip>
+      <!-- Remote: the line to a remote target - [Interface v] [baud v] [wait v] [refresh], from the code (BuildBar) - shown only while the target of the
+           Run strip is a remote one (a board, an old PC) -->
+      <dock:ToolStrip Name="stripBuild" Text="{I18n spark:tool.remote}" Side="Top" Row="0" Visible="false"/>
       <!-- the panels -->
       <dock:ToolWindow Name="panelSolution" Title="{I18n spark:panel.solution}" Side="Left" Group="left">
         <DockPanel>

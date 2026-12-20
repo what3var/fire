@@ -310,8 +310,11 @@ namespace SparkApp {
         public override undefined PublishSolution(any sender) { this.Runner.Publish(true) }
         public override undefined Pack(any sender) { this.Runner.Pack() }
         public override undefined QuickBuild(any sender) { this.Bar.SetQuick(this.menuQuickBuild.IsChecked) }
-        // the hare of the Build tool strip (a checkable button: it has toggled already)
+        // the hare of the Run tool strip (a checkable button: it has toggled already)
         public override undefined QuickBuildTool(any sender) { this.Bar.SetQuick(this.toolQuick.IsChecked) }
+        // the statistics of a native build: Run > Build Statistics and its button in the Run tool strip (both have toggled already)
+        public override undefined BuildStatistics(any sender) { this.Bar.SetStatistics(this.menuBuildStats.IsChecked) }
+        public override undefined StatisticsTool(any sender) { this.Bar.SetStatistics(this.toolStats.IsChecked) }
         // the console of the program: the Output panel or a console window of its own (per target, Runner.ToggleConsole)
         public override undefined ToggleConsole(any sender) { this.Runner.ToggleConsole() }
         public override undefined CancelBuild(any sender) { this.Runner.CancelBuild() }
@@ -506,28 +509,10 @@ namespace SparkApp {
         public override undefined ModeRelease(any sender) { this.Mode(1) }
         public override undefined ModePerformance(any sender) { this.Mode(2) }
 
-        public override undefined EngineVm(any sender) {
-            this.menuEngineVm.IsChecked = true
-            this.menuEngineNative.IsChecked = false
-            this.Runner.Engine = 0
-            this.SelectTool("run.engine", 0)
-        }
-
-        public override undefined EngineNative(any sender) {
-            this.menuEngineVm.IsChecked = false
-            this.menuEngineNative.IsChecked = true
-            this.Runner.Engine = 1
-            this.SelectTool("run.engine", 1)
-        }
-
-        // the menu and the selector of the active script say the same
-        undefined SelectTool(string id, defined int index) {
-            if (this.Active == undefined) { return }
-            var tools = this.Active.Editor.Tools()
-            if (tools == undefined) { return }
-            var item = tools.Find(id)
-            if (item != undefined) { this.Choose(item, index) }
-        }
+        // Run > Run Engine: this computer with the VM or natively - the first two entries of the target box (BuildBar.ChooseLocal: the menu, the box, the
+        // selectors of the scripts and the settings say the same)
+        public override undefined EngineVm(any sender) { this.Bar.ChooseLocal(0) }
+        public override undefined EngineNative(any sender) { this.Bar.ChooseLocal(1) }
 
         // ---- View ----
         undefined Toggle(UI.Docking.ToolWindow w, UI.MenuItem row) {
@@ -567,6 +552,8 @@ namespace SparkApp {
 
         public override undefined ViewToolbars(any sender) {
             foreach (strip in this.dock.ToolStrips()) { strip.Visible = this.menuViewToolbars.IsChecked && !this.Small }
+            // (the Remote strip only for a remote target)
+            this.Bar.ShowRemote()
         }
 
         public override undefined SmallMode(any sender) { this.SetSmallMode(true) }

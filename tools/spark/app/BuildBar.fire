@@ -6,11 +6,17 @@
 #import "json"
 
 namespace SparkApp {
-    // The run configuration and the build target in the tool strips of the full mode (MainWindow.fxml: stripRun, stripBuild): the box with Debug / Release /
-    // Performance before Start, the target box (a tree: the groups of the targets of forge, each with its targets) and the hare (quick build) before
-    // Build. Each is one state with several faces - the menu (Run > Debug, Release, Performance; Quick Build), the selectors of the open scripts (the pill
-    // of the small mode, the strip of the editor), these boxes and spark's settings (spark.runMode, spark.quickBuild, spark.buildTarget; the file may be
-    // changed by hand while spark runs) - and a change on any of them reaches all the others (SetMode, SetQuick, SetTarget).
+    // The run configuration and the target in the Run tool strip of the full mode (MainWindow.fxml: stripRun): the box with Debug / Release / Performance
+    // and the target box before Start (a tree: this computer in the VM and natively, then the groups of the targets of forge, each with its targets - the
+    // heading says "(Remote)" or "(Build only)" when its targets agree, a target that differs says its own), the hare (quick build) and the statistics
+    // switch at the end of the strip. Each is one state with several faces - the menu (Run > Debug, Release, Performance; Run Engine; Quick Build; Build
+    // Statistics), the selectors of the open scripts (the pill of the small mode, the strip of the editor), these boxes and spark's settings
+    // (spark.runMode, spark.runEngine, spark.quickBuild, spark.buildStats, spark.buildTarget; the file may be changed by hand while spark runs) - and a
+    // change on any of them reaches all the others (SetMode, SetEngine, SetQuick, SetStatistics, SetTarget).
+    // The target decides what Start (F5) does: this computer runs the program in the VM or natively, a remote target (a board, an old PC) is built,
+    // flashed and debugged over the line of the box Interface, a target that is only built (another desktop, the browser, ...) has no Start - its
+    // buttons are off (CanStart). The line of a remote target (the serial port, its baud rate, the wait for the debugger) is in a strip of its own,
+    // "Remote" (stripBuild), shown only while a remote target is chosen.
     class BuildBar {
         Workbench bench
         public UI.Docking.ToolStripComboBox ModeBox
@@ -25,16 +31,15 @@ namespace SparkApp {
         public bool TargetsLoading = false
         // a face is being set from the state: its own handler does not answer
         bool syncing = false
-        // the target of each entry of the box ("": this machine), in the order of the entries
+        // the key of each entry of the box (LocalVm, LocalNative: this computer; else the name of the target), in the order of the entries
         List<string> entryNames
-        // ---- the line to a remote target (a board, an old PC): the box "Interface" with the serial ports of the machine, its baud rate, the refresh and the
-        // button "Remote" (Debug over the line) - visible only while the chosen target is a remote one ----
+        // ---- the line to a remote target (a board, an old PC): the box "Interface" with the serial ports of the machine, its baud rate, the wait and the
+        // refresh - visible only while the chosen target is a remote one (Start then debugs over the line) ----
         public UI.Docking.ToolStripComboBox PortBox
         public UI.Docking.ToolStripComboBox BaudBox
         // how long the program waits for the debugger after it started (seconds; 0: without a limit) - per target, built into the program
         public UI.Docking.ToolStripComboBox WaitBox
         public UI.Docking.ToolStripButton RefreshButton
-        public UI.Docking.ToolStripButton RemoteButton
         public Spark.Services.RemoteConnections Lines
         // the identifier of each entry of the port box ("": the placeholder of an empty list, "add:" the entry that adds a connection)
         public List<string> LineIds
@@ -49,10 +54,14 @@ namespace SparkApp {
             this.Lines = new Spark.Services.RemoteConnections()
         }
 
-        // The boxes into their strips (before Start; before the hare) and the state from the settings.
+        // the keys of the two entries of this computer in the target box (no target of forge starts with "@")
+        public static string LocalVm() { return "@vm" }
+        public static string LocalNative() { return "@native" }
+
+        // The boxes into the Run strip (before Start) and the state from the settings.
         public undefined Make() {
             var b = this.bench
-            // Run: [Debug v] | Start ...
+            // Run: [Debug v] [This computer - VM v] | Start ...
             this.ModeBox = new UI.Docking.ToolStripComboBox(112)
             this.ModeBox.Add(I18n.Text("spark", "selector.debug"))
             this.ModeBox.Add(I18n.Text("spark", "selector.release"))
@@ -60,16 +69,16 @@ namespace SparkApp {
             this.ModeBox.ToolTip = I18n.Text("spark", "tool.mode")
             this.ModeBox.OnSelect = func () on this => { this.ModeBoxChosen() }
             BuildBar.Insert(b.stripRun, 0, this.ModeBox)
-            BuildBar.Insert(b.stripRun, 1, new UI.Docking.ToolStripSeparator())
-            // Build: [target v] [hare] Build Publish
-            // (a combo box whose list is one tree: the groups as bold headings, the targets below them)
-            this.TargetBox = new UI.Docking.ToolStripTreeComboBox(150)
+            // (a combo box whose list is one tree: this computer, then the groups as bold headings, the targets below them)
+            this.TargetBox = new UI.Docking.ToolStripTreeComboBox(180)
             this.TargetBox.ToolTip = I18n.Text("spark", "tool.target")
             this.TargetBox.OnSelect = func () on this => { this.TargetBoxChosen() }
             this.TargetBox.OnOpen = func () on this => { this.TargetsNeeded() }
-            BuildBar.Insert(b.stripBuild, 0, this.TargetBox)
+            BuildBar.Insert(b.stripRun, 1, this.TargetBox)
             b.toolQuick.ToolTip = I18n.Text("spark", "tool.quick")
-            // [target v] [hare] [Interface v] [baud v] [wait v] [refresh] [Remote] Build Publish (the five after the hare only for a remote target)
+            b.toolStats.ToolTip = I18n.Text("spark", "tool.stats")
+            BuildBar.Insert(b.stripRun, 2, new UI.Docking.ToolStripSeparator())
+            // Remote: [Interface v] [baud v] [wait v] [refresh] - the strip shows only for a remote target
             this.PortBox = new UI.Docking.ToolStripComboBox(170)
             this.PortBox.ToolTip = I18n.Text("spark", "remote.line")
             this.PortBox.OnSelect = func () on this => { this.PortBoxChosen() }
@@ -84,15 +93,10 @@ namespace SparkApp {
             this.RefreshButton.ShowText = false
             this.RefreshButton.ToolTip = I18n.Text("spark", "remote.refresh.tip")
             this.RefreshButton.OnClick = func () on this => { this.RefreshLines(true) }
-            this.RemoteButton = new UI.Docking.ToolStripButton(I18n.Text("spark", "remote.start"))
-            this.RemoteButton.Icon = SparkApp.Icons.Debug()
-            this.RemoteButton.ToolTip = I18n.Text("spark", "remote.start.tip")
-            this.RemoteButton.OnClick = func () on this => { this.bench.Runner.StartRemote() }
-            BuildBar.Insert(b.stripBuild, 2, this.PortBox)
-            BuildBar.Insert(b.stripBuild, 3, this.BaudBox)
-            BuildBar.Insert(b.stripBuild, 4, this.WaitBox)
-            BuildBar.Insert(b.stripBuild, 5, this.RefreshButton)
-            BuildBar.Insert(b.stripBuild, 6, this.RemoteButton)
+            BuildBar.Insert(b.stripBuild, 0, this.PortBox)
+            BuildBar.Insert(b.stripBuild, 1, this.BaudBox)
+            BuildBar.Insert(b.stripBuild, 2, this.WaitBox)
+            BuildBar.Insert(b.stripBuild, 3, this.RefreshButton)
             this.FillBauds()
             this.Lines.LoadBauds(this.SavedText("remoteBauds"))
             this.Lines.LoadWaits(this.SavedText("remoteWaits"))
@@ -100,6 +104,8 @@ namespace SparkApp {
             // the state of the last session
             this.SetMode(this.SavedMode(), false)
             this.SetQuick(b.Settings.Get("spark", "quickBuild", false) == true, false)
+            this.SetStatistics(b.Settings.Get("spark", "buildStats", false) == true, false)
+            this.SetEngine(this.SavedEngine(), false)
             this.SetTarget(this.SavedTarget(), false)
             this.ShowRemote()
         }
@@ -115,15 +121,27 @@ namespace SparkApp {
         // Whether the chosen target is debugged over a line: the controls show then (not in the small mode, which has no strip).
         public bool IsRemote { get { return Spark.Services.RemoteConnections.IsRemoteTarget(this.bench.Runner.TargetName) } }
 
-        // The controls for the line show for a remote target only; the devices are read when the first one is chosen (not at the start of spark).
+        // Whether Start (and Restart, the steps before a run, Start without Debugging) can run the program for the chosen target: on this computer and
+        // on a remote target, not on a target that is only built. The small mode has no target box: it always runs on this computer.
+        public bool CanStart { get { return this.bench.Small || BuildBar.Startable(this.bench.Runner.TargetName) } }
+
+        // A target Start can run on: this computer ("") or a remote one (over a line).
+        public static bool Startable(string target) { return target == "" || Spark.Services.RemoteConnections.IsRemoteTarget(target) }
+
+        // The controls for the line - the Remote tool strip - show for a remote target only (and with View > Toolbars, not in the small mode); the devices
+        // are read when the first one is chosen (not at the start of spark).
         public undefined ShowRemote() {
             if (this.PortBox == undefined) { return }
             var show = this.IsRemote && !this.bench.Small
+            var strip = show && this.bench.menuViewToolbars.IsChecked
+            if (this.bench.stripBuild.Visible != strip) {
+                this.bench.stripBuild.Visible = strip
+                this.bench.dock.Invalidate()
+            }
             this.PortBox.Visible = show
             this.BaudBox.Visible = show
             this.WaitBox.Visible = show
             this.RefreshButton.Visible = show
-            this.RemoteButton.Visible = show
             if (show) { this.ShowWait() }
             if (show && !this.LinesRead) { this.RefreshLines(false) }
             this.bench.stripBuild.Invalidate()
@@ -366,6 +384,57 @@ namespace SparkApp {
             if (save && (b.Settings.Get("spark", "quickBuild", false) == true) != quick) { b.Settings.Set("spark", "quickBuild", quick) }
         }
 
+        // ---- the statistics of a native build ----
+
+        // The statistics everywhere: the runner (Build gets --stats and opens <program>.stats.json), the menu, the button and the settings.
+        public undefined SetStatistics(bool wanted, bool save = true) {
+            var b = this.bench
+            b.Runner.BuildStatistics = wanted
+            b.menuBuildStats.IsChecked = wanted
+            b.toolStats.IsChecked = wanted
+            b.toolStats.Invalidate()
+            if (save && (b.Settings.Get("spark", "buildStats", false) == true) != wanted) { b.Settings.Set("spark", "buildStats", wanted) }
+        }
+
+        // ---- the engine of this computer: the VM or native ----
+
+        defined int SavedEngine() {
+            any v = this.bench.Settings.Get("spark", "runEngine", 0)
+            if (v is of int) {
+                defined int n = trust v
+                if (n == 0 || n == 1) { return n }
+            }
+            return 0
+        }
+
+        // The engine (0 the VM, 1 native) everywhere: the runner, Run > Run Engine, the selectors of the open scripts, the target box (its first two entries)
+        // and the settings. The target stays: ChooseLocal also makes this computer the target.
+        public undefined SetEngine(defined int engine, bool save = true) {
+            if (engine < 0 || engine > 1) { return }
+            var b = this.bench
+            b.Runner.Engine = engine
+            b.menuEngineVm.IsChecked = engine == 0
+            b.menuEngineNative.IsChecked = engine == 1
+            foreach (d in b.Open) {
+                var tools = d.Editor.Tools()
+                if (tools == undefined) { continue }
+                var item = tools.Find("run.engine")
+                if (item != undefined && item.Selected != engine) {
+                    item.Selected = engine
+                    tools.Changed()
+                }
+            }
+            b.ToolsChanged()
+            if (this.TargetBox != undefined && b.Runner.TargetName == "") { this.ShowTarget() }
+            if (save && this.SavedEngine() != engine) { b.Settings.Set("spark", "runEngine", engine) }
+        }
+
+        // This computer with an engine (the first two entries of the target box, Run > Run Engine, the engine of a script's selector).
+        public undefined ChooseLocal(defined int engine, bool save = true) {
+            this.SetEngine(engine, save)
+            this.SetTarget("", save)
+        }
+
         // ---- the target ----
 
         string SavedTarget() {
@@ -412,33 +481,64 @@ namespace SparkApp {
             return false
         }
 
-        // The tree of the box: this machine, then the groups of the targets as bold headings with their targets below (the one chosen is marked when it
-        // opens). A target that is chosen but not in the list (the list is not read yet) is an entry of its own, so the box always shows the choice.
+        // What a target offers: "remote" (Start debugs on it over a line) or "build" (it is only built).
+        public static string Kind(string target) { return Spark.Services.RemoteConnections.IsRemoteTarget(target) ? "remote" : "build" }
+
+        // What the targets of a group offer, for its heading: what most of them offer (a tie: remote); a target that differs says its own.
+        public static string GroupKind(List<string> names) {
+            var remote = 0
+            foreach (n in names) { if (BuildBar.Kind(n) == "remote") { remote = remote + 1 } }
+            return remote * 2 >= names.Count ? "remote" : "build"
+        }
+
+        // The flag behind a heading or a target: "(Remote)", "(Build only)".
+        public static string Flag(string kind) { return I18n.Text("spark", "tool.target.flag." + kind) }
+
+        // The text of an entry of the box: this computer with its engine, or the name of a target.
+        public string EntryText(string key) {
+            if (key == BuildBar.LocalVm()) { return I18n.Text("spark", "tool.target.localVm") }
+            if (key == BuildBar.LocalNative()) { return I18n.Text("spark", "tool.target.localNative") }
+            return key
+        }
+
+        // The key of the entry of the choice: this computer with the engine of the runner, else the target.
+        public string CurrentKey() {
+            var r = this.bench.Runner
+            if (r.TargetName != "") { return r.TargetName }
+            return r.Engine == 1 ? BuildBar.LocalNative() : BuildBar.LocalVm()
+        }
+
+        // The tree of the box: this computer (VM, native), then the groups of the targets as bold headings with their targets below (the one chosen is
+        // marked when it opens). A heading says what its targets offer - "(Remote)", "(Build only)" - and a target that differs from them says its own.
+        // A target that is chosen but not in the list (the list is not read yet) is an entry of its own, so the box always shows the choice.
         public undefined FillTargets() {
             var box = this.TargetBox
             var current = this.bench.Runner.TargetName
             this.syncing = true
             box.ClearTree()
             this.entryNames.Clear()
-            box.AddEntry(I18n.Text("spark", "tool.target.host"), 0)
-            this.entryNames.Add("")
+            foreach (key in [BuildBar.LocalVm(), BuildBar.LocalNative()]) {
+                box.AddEntry(this.EntryText(key), 0)
+                this.entryNames.Add(key)
+            }
             if (this.Targets.Count == 0) {
                 box.AddHeading(I18n.Text("spark", "tool.target.none"))
             }
             foreach (group in Spark.Services.Targets.Groups()) {
-                var headed = false
-                foreach (t in this.Targets) {
-                    if (t.Group != group) { continue }
-                    if (!headed) {
-                        box.AddHeading(I18n.Text("spark", "tool.target.group." + group))
-                        headed = true
-                    }
-                    box.AddEntry(t.Name, 1)
-                    this.entryNames.Add(t.Name)
+                var names = new List<string>()
+                foreach (t in this.Targets) { if (t.Group == group) { names.Add(t.Name) } }
+                if (names.Count == 0) { continue }
+                var kind = BuildBar.GroupKind(names)
+                box.AddHeading(I18n.Text("spark", "tool.target.group." + group) + " " + BuildBar.Flag(kind))
+                foreach (n in names) {
+                    var own = BuildBar.Kind(n)
+                    box.AddEntry(own == kind ? n : n + " " + BuildBar.Flag(own), 1)
+                    this.entryNames.Add(n)
                 }
             }
             if (current != "" && this.EntryOf(current) < 0) {
-                box.AddEntry(current, 0)
+                var own = BuildBar.Kind(current)
+                box.AddEntry(current + " " + BuildBar.Flag(own), 0)
                 this.entryNames.Add(current)
             }
             this.syncing = false
@@ -453,10 +553,10 @@ namespace SparkApp {
             return -1
         }
 
-        // The box shows the target of the runner.
+        // The box shows the target of the runner (this computer: with its engine).
         undefined ShowTarget() {
             var box = this.TargetBox
-            var at = this.EntryOf(this.bench.Runner.TargetName)
+            var at = this.EntryOf(this.CurrentKey())
             if (box.SelectedIndex != at) {
                 this.syncing = true
                 box.Select(at)
@@ -468,20 +568,26 @@ namespace SparkApp {
         undefined TargetBoxChosen() {
             if (this.syncing) { return }
             var at = this.TargetBox.SelectedIndex
-            if (at >= 0 && at < this.entryNames.Count) { this.SetTarget(this.entryNames[at]) }
+            if (at < 0 || at >= this.entryNames.Count) { return }
+            var key = this.entryNames[at]
+            if (key == BuildBar.LocalVm()) { this.ChooseLocal(0) }
+            else if (key == BuildBar.LocalNative()) { this.ChooseLocal(1) }
+            else { this.SetTarget(key) }
         }
 
-        // The target of the native Build and Build Solution ("": this machine) everywhere: the runner (-t), the box and the settings.
+        // The target ("": this computer, with the engine of the runner) everywhere: the runner (Start; -t of the native Build and Build Solution), the box,
+        // the Remote strip with the controls of the line, the buttons Start can use and the settings.
         public undefined SetTarget(string name, bool save = true) {
             var b = this.bench
             b.Runner.TargetName = name
-            var text = name == "" ? I18n.Text("spark", "tool.target.host") : name
+            var text = this.EntryText(this.CurrentKey())
             if (this.TargetBox != undefined) {
                 // (a target that is not in the tree yet - the settings changed by hand - is added)
-                if (this.EntryOf(name) < 0) { this.FillTargets() } else { this.ShowTarget() }
-                b.stripBuild.Invalidate()
+                if (this.EntryOf(this.CurrentKey()) < 0) { this.FillTargets() } else { this.ShowTarget() }
+                b.stripRun.Invalidate()
             }
             this.ShowRemote()
+            b.RunStateChanged()
             if (save && this.SavedTarget() != name) { b.Settings.Set("spark", "buildTarget", name) }
             if (save) { b.Status(I18n.Format("spark", "tool.target.chosen", "name", text)) }
         }
@@ -495,6 +601,14 @@ namespace SparkApp {
             if (key == "" || key == "quickBuild") {
                 var quick = this.bench.Settings.Get("spark", "quickBuild", false) == true
                 if (quick != this.bench.Runner.Quick) { this.SetQuick(quick, false) }
+            }
+            if (key == "" || key == "buildStats") {
+                var stats = this.bench.Settings.Get("spark", "buildStats", false) == true
+                if (stats != this.bench.Runner.BuildStatistics) { this.SetStatistics(stats, false) }
+            }
+            if (key == "" || key == "runEngine") {
+                var engine = this.SavedEngine()
+                if (engine != this.bench.Runner.Engine) { this.SetEngine(engine, false) }
             }
             if ((key == "" || key == "remoteConnection" || key == "remoteBauds") && this.LinesRead) {
                 this.Lines.LoadBauds(this.SavedText("remoteBauds"))

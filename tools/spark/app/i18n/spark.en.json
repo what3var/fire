@@ -254,7 +254,7 @@
     "run.publishSolution.tip": "Publishes every project of the solution that has publishing switched on (forge publish).",
     "run.cancelBuild.tip": "Cancels the running build (forge ends its tools and cleans up).",
     "run.quickBuild.tip": "For tests, not for releases: the C compiler without optimisation and the program in several parts - much faster to build.",
-    "run.pause.tip": "Stops the running program where it is (it must run under the debugger).",
+    "run.pause.tip": "Stops the program that runs under the debugger in the line it is in or at the next one (F6) - then everything is as at a breakpoint: call stack, variables, steps, Continue.",
     "run.runToEnd.tip": "Continues to the end of the program without stopping at breakpoints.",
     "run.ignoreError.tip": "Ignores the exception the thread stands at: the throw gives undefined (Shift+F8).",
     "run.debug.tip": "The mode of Start and Build: the program can be stopped at breakpoints and stepped through; all checks are on.",
@@ -264,6 +264,8 @@
     "run.engine.native.tip": "Builds the program as native code with the C compiler and runs that: slower to start, faster to run.",
     "run.profile.tip": "Runs the program under the debugger and counts the lines it executes; the Profile panel shows them at the end.",
     "run.saveProfile.tip": "Saves the profile of the last run as a .fireprofile file next to the program's first file and opens it.",
+    "run.buildStats": "Build _Statistics",
+    "run.buildStats.tip": "Build also writes the statistics of the native build (forge build --stats) and opens them in a tab.",
     "test.debug.tip": "Runs the selected class or test under the debugger (in the VM): the breakpoints stop in the tests.",
     "test.runFile.tip": "Runs the tests of the active file: in a project the tests of the classes in the file, else the file as a program; the scope becomes the file.",
     "test.runFailed.tip": "Runs again the tests of the last results that failed or ended in an error.",
@@ -344,7 +346,7 @@
     "stepInto": "Step into (F11)",
     "stepOut": "Step out of the current function (Shift+F11)",
     "breakpoint": "Toggle breakpoint (F9)",
-    "buildNative": "Build: a native build of the project of the active file (Build Solution: Ctrl+Shift+B)",
+    "buildNative": "Build: a native build of the project of the active file for the chosen target (Build Solution: Ctrl+Shift+B)",
     "publish": "Publish the projects that have publishing on",
     "mode": "Execution mode: Debug, Release or Performance",
     "engine": "Run engine: the virtual machine or a native build",
@@ -354,8 +356,7 @@
     "continue.tip": "Continue to the next breakpoint (F5)",
     "console": "Output in spark",
     "console.tip": "Console programs write into the Output panel (on) or into a console window of their own (off)",
-    "target": "Build target: this machine or another target of forge (desktop, browser, embedded, old PCs). Used by Build and Build Solution; Start runs on this machine",
-    "target.host": "This machine",
+    "target": "Target: where Start runs and what Build builds for - this computer in the VM or natively, a remote target (a board, an old PC: Start builds, flashes and debugs it over the interface of the Remote tool strip) or a target that is only built (Start is off then)",
     "target.group.desktop": "Desktop",
     "target.group.browser": "Browser",
     "target.group.embedded": "Embedded boards",
@@ -363,10 +364,17 @@
     "target.group.project": "Of this project (fire.native.json)",
     "target.group.other": "Other",
     "target.none": "No targets (forge not found)",
-    "target.chosen": "Build target: {name}",
+    "target.chosen": "Target: {name}",
+    "target.localVm": "This computer - VM",
+    "target.localNative": "This computer - Native",
+    "target.flag.remote": "(Remote)",
+    "target.flag.build": "(Build only)",
     "quick": "Quick build for tests (the hare): no optimisation (-O0), built in units side by side - not a release",
     "members.tip": "The classes and members of the file - the one of the caret is shown; choose one to go there",
-    "members.none": "(no classes)"
+    "members.none": "(no classes)",
+    "pause": "Pause: stop the program in the line it runs (F6)",
+    "stats": "Statistics: Build also writes the statistics of the native build (forge build --stats) and opens them - the size of the program, its code and data by origin, the biggest functions",
+    "remote": "Remote"
   },
   "selector": {
     "debug": "Debug",
@@ -762,7 +770,8 @@
     "crashed": "The program crashed (exit code {code}): {reason}",
     "console.panel": "Console programs of {target} now write into the Output panel.",
     "console.window": "Console programs of {target} now run in a console window of their own.",
-    "console.noTerminal": "No terminal emulator found ($TERMINAL, x-terminal-emulator, gnome-terminal, konsole, xfce4-terminal, xterm): the output goes to the Output panel."
+    "console.noTerminal": "No terminal emulator found ($TERMINAL, x-terminal-emulator, gnome-terminal, konsole, xfce4-terminal, xterm): the output goes to the Output panel.",
+    "buildOnly": "{target} is only built: Start runs on this computer or on a remote target - choose one in the target box. Build builds for {target}."
   },
   "build": {
     "starting": "Building {file} ...",
@@ -788,7 +797,9 @@
     "cancel.tip": "Cancel the build (forge ends its tools and cleans up)",
     "clear": "Clear the log",
     "window": "Build Window",
-    "window.tip": "The Build Log in a window of its own (again: back to its edge)"
+    "window.tip": "The Build Log in a window of its own (again: back to its edge)",
+    "noStats": "The build wrote no statistics (forge build --stats).",
+    "statsRefused": "This forge cannot write the statistics of a build for spark yet (forge build --report json --stats: unported) - built without them."
   },
   "test": {
     "running": "Testing {file} ...",
@@ -962,7 +973,9 @@
     "setValuePrompt": "The new value of {name} (a number, true/false, undefined, a text):",
     "setFailed": "The value was not changed: {reason}",
     "valueSet": "The value is now {value}.",
-    "conditionFailed": "The condition of the breakpoint at {file}:{line} could not be evaluated: {reason}"
+    "conditionFailed": "The condition of the breakpoint at {file}:{line} could not be evaluated: {reason}",
+    "cannotPause": "Nothing to pause: no program runs under the debugger, or it is paused already.",
+    "pausing": "Pausing: the program stops at its next line."
   },
   "watch": {
     "nothingSelected": "Choose a watch expression first.",
@@ -1378,11 +1391,9 @@
   "remote": {
     "line": "Interface for debugging on the target (serial port)",
     "baud": "Baud rate of this interface",
-    "wait": "Seconds the program waits for the debugger after it started (0: without a limit; a board 3, a PC 30 by default); built into the program, so it applies to the next Remote",
+    "wait": "Seconds the program waits for the debugger after it started (0: without a limit; a board 3, a PC 30 by default); built into the program, so it applies to the next Start",
     "refresh": "Refresh",
     "refresh.tip": "Read the device list again (ports that are plugged in or removed are not detected by themselves)",
-    "start": "Remote",
-    "start.tip": "Start debugging on the target: build, flash a board, connect over the interface and debug as on this machine",
     "add": "Add connection...",
     "none": "(no interface found)",
     "unavailable": "{port} (not available)",
@@ -1391,7 +1402,7 @@
     "wait.chosen": "Wait for the debugger of {target}: {seconds} s (applies to the next build)",
     "wait.bad": "Not a wait (whole seconds, 0 to 3600).",
     "refreshed": "Device list refreshed: {count} interface(s) available",
-    "notRemote": "The chosen target is not debugged over an interface (Remote is for esp32, esp8266, dos16, dos32, bios16, bios16-dos).",
+    "notRemote": "The chosen target is not debugged over an interface (that is esp32, esp8266, dos16, dos32, bios16, bios16-dos).",
     "noLine": "No interface chosen.",
     "lineGone": "The interface {port} is not available (device removed?). Choose another one or refresh the list.",
     "unsupported": "The target {target} cannot be debugged over an interface yet (see docs/targets/dos.md).",

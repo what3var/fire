@@ -175,7 +175,8 @@ namespace SparkApp {
         }
 
         // F5: under the mode Debug the program runs under the debugger (Debugger; F5 while it is paused continues), else - and with `debug` false,
-        // Ctrl+F5 - it runs plainly.
+        // Ctrl+F5 - it runs plainly. The target of the Run strip decides where: this computer (the VM or native, Engine), a remote target - built,
+        // flashed and debugged over its line (StartRemote; always under the debugger) -, a target that is only built: no Start (its buttons are off).
         // F10/F11 before a run: under the debugger, paused at the first line of the program (whatever the mode is).
         public undefined StartAtFirstLine() {
             this.atFirstLine = true
@@ -203,6 +204,14 @@ namespace SparkApp {
         public undefined Start(bool debug = true) {
             if (debug && this.bench.Debugger.IsPaused) {
                 this.bench.Debugger.Continue()
+                return
+            }
+            if (!this.bench.Small && this.TargetName != "") {
+                if (Spark.Services.RemoteConnections.IsRemoteTarget(this.TargetName)) {
+                    this.StartRemote()
+                    return
+                }
+                this.bench.Status(I18n.Format("spark", "run.buildOnly", "target", this.TargetName))
                 return
             }
             if (this.IsBusy) {
@@ -253,7 +262,7 @@ namespace SparkApp {
             run.Start(target, this.ArgumentsFor(target))
         }
 
-        // The button "Remote" of the Build strip: the program is built for the target of the box (esp32, esp8266, dos16, dos32, bios16), a board is flashed,
+        // Start (F5) with a remote target in the target box: the program is built for it (esp32, esp8266, dos16, dos32, bios16), a board is flashed,
         // then the debugger connects over the line of the box (serial port and baud rate) - and debugs as on this machine: breakpoints, steps, variables,
         // the Output panel for what the program writes, the input line for what it reads. A PC has no flash: the program is copied to it and started
         // there (it waits for the debugger).
@@ -535,6 +544,9 @@ namespace SparkApp {
 
         // whether the quick native build is on (the hare: --quick, for tests)
         public bool Quick = false
+        // whether Build writes the statistics of the native build (--stats) and opens them (<program>.stats.json, spark.stats); the build that wants them
+        public bool BuildStatistics = false
+        bool statsWanted = false
         // the target of the native Build and Build Solution (`-t`; "": this machine - the target box of the Build tool strip)
         public string TargetName = ""
         // what the last build command was ("build", "publish", "pack", ...) and its arguments - the tests and the build window
@@ -569,6 +581,10 @@ namespace SparkApp {
                 args.Add("-t")
                 args.Add(this.TargetName)
             }
+            // (the statistics: of a native Build; Build Solution writes them next to each program, the tab opens for a single one)
+            this.statsWanted = command == "build" && engine == "native" && this.BuildStatistics
+            if (this.statsWanted) { args.Add("--stats") }
+            if (all) { this.statsWanted = false }
             if (all && command == "build") { args.Add("--all") }
             // a single script: its program next to it, in bin/ (bin/vm-<mode>/ for the virtual one) - forge would write out.exe into the folder it runs in;
             // a project or a solution builds into its own bin/<target>-<mode>/
@@ -584,7 +600,45 @@ namespace SparkApp {
             this.StartForge(command, target, args, overlays, I18n.Text("spark", "build.kind." + kind))
         }
 
+        // The statistics of the build that ended (forge build --stats writes <program>.stats.json next to the program): opened in their viewer.
+        undefined OpenStatistics(Spark.Services.BuildResult r) {
+            var program = r.Output("program")
+            if (program == undefined) { program = r.Output("library") }
+            if (program == undefined) {
+                this.Log(I18n.Text("spark", "build.noStats"))
+                return
+            }
+            foreach (file in [program + ".stats.json", IO.Path.Combine(IO.Path.GetDirectoryName(program), IO.Path.GetFileNameWithoutExtension(program)) + ".stats.json"]) {
+                if (IO.File.Exists(file)) {
+                    this.StatsFile = file
+                    this.bench.OpenPath(file)
+                    return
+                }
+            }
+            this.Log(I18n.Text("spark", "build.noStats"))
+        }
+
+        // Whether forge refused --stats (and nothing else went wrong).
+        bool StatsRefused(Spark.Services.BuildResult r) {
+            var why = (r.Error == undefined ? "" : r.Error) + " " + (r.Summary == undefined ? "" : r.Summary)
+            return why.Contains("unported: --stats")
+        }
+
+        // The last build again, without --stats (the hare and the overlays as before); the Build Log says why.
+        undefined RebuildWithoutStatistics() {
+            var args = new List<string>()
+            foreach (a in this.LastArguments) { if (a != "--stats" && a != "--quick") { args.Add(a) } }
+            if (args.Count == 0) { return }
+            this.StartForge(this.LastCommand, args[0], args, new List<string>(), I18n.Text("spark", "build.kind.native"))
+            this.Log(I18n.Text("spark", "build.statsRefused"))
+            this.bench.Status(I18n.Text("spark", "build.statsRefused"))
+        }
+
+        // the statistics the last build opened ("": none)
+        public string StatsFile = ""
+
         undefined BuildNative(string target, string output, List<string> overlays) {
+            this.statsWanted = false
             var args = new List<string>([target, "--engine", "native", "-m", this.ModeName])
             if (output != undefined) {
                 var dir = IO.Path.GetDirectoryName(output)
@@ -863,6 +917,12 @@ namespace SparkApp {
 
         public undefined BuildEnded(Spark.Services.BuildResult r) {
             this.Progress(0, 0)
+            // (a forge that cannot write the statistics of a build with --report - forge-c says "unported: --stats" -: the same build again without them)
+            if (this.statsWanted && !r.Succeeded && !r.WasCancelled && this.StatsRefused(r)) {
+                this.statsWanted = false
+                this.RebuildWithoutStatistics()
+                return
+            }
             if (this.bench.Mcp != undefined) { this.bench.Mcp.BuildEnded(r) }
             this.BuildTools.SetEnabled("build.cancel", false)
             this.BuildTools.Changed()
@@ -881,6 +941,9 @@ namespace SparkApp {
                 this.Log(why)
                 if (r.Diagnostics.Count > 0) { this.bench.panelErrors.Activate() }
             }
+            var stats = this.statsWanted
+            this.statsWanted = false
+            if (stats && r.Succeeded) { this.OpenStatistics(r) }
             var go = this.startAfterBuild
             this.startAfterBuild = false
             if (!go) {

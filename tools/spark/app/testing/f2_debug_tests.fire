@@ -400,4 +400,40 @@ class F2DebugTests {
         again.Debugger.Restore(SparkShots.Sample("ws19.fire", "var x = 1\n"))
         Testing.Assert.AreEqual("w19", again.Debugger.Watches[0].Expression)
     }
+    [Test "Pause (F6, the Pause button): a program that runs under the debugger stops at its next line - in the VM and natively - and the stop is like a breakpoint: the call stack, a step, Continue; Pause is on only while it runs"]
+    undefined PauseStops() {
+        var w = SparkShots.Make("debug-pause")
+        var path = SparkShots.Sample("spin.fire", "#import \"time\"\nvar n = 0\nprint(\"started\")\nwhile (true) {\n    n = n + 1\n    Sleep(5)\n}\n")
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        w.SetSmallMode(false)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(w.toolPause.Enabled || w.menuPause.Enabled, "nothing runs")
+        foreach (engine in [0, 1]) {
+            w.Bar.ChooseLocal(engine)
+            w.ClearOutput()
+            w.Start(w)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(this.output.Text, "started") && this.Debugger.CanPause }, 180000), "running: " + w.Runner.State + " " + w.output.Text)
+            Testing.Assert.IsTrue(w.toolPause.Enabled && w.menuPause.Enabled, "Pause while it runs")
+            if (engine == 1) { Testing.Assert.AreEqual("native", w.Debugger.Run.Engine) } else { Testing.Assert.IsTrue(w.Debugger.Run.Engine != "native", w.Debugger.Run.Engine) }
+            w.PauseDebugging(w)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.IsPaused && this.Debugger.StackRows.Count > 0 }, 20000), "paused (engine " + engine + ")")
+            Testing.Assert.AreEqual("pause", w.Debugger.Run.Client.Paused.Reason)
+            var line = w.Debugger.MarkLine
+            Testing.Assert.IsTrue(line >= 4 && line <= 7, "the line of the loop: " + line)
+            Testing.Assert.IsFalse(w.toolPause.Enabled, "paused already")
+            Testing.Assert.IsTrue(w.toolStepOver.Enabled)
+            // a step, then Continue: it runs again and can be paused again
+            var stops = w.Debugger.Stops
+            w.StepOver(w)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.Stops > (taking stops) && this.Debugger.IsPaused }, 20000), "the step")
+            w.Continue(w)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.CanPause }, 20000), "runs again")
+            w.Stop(w)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Debugger.IsDebugging && !this.Runner.IsRunning }, 30000), "stopped")
+            Testing.Assert.IsFalse(w.toolPause.Enabled)
+        }
+        w.Bar.ChooseLocal(0)
+    }
 }
