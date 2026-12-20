@@ -412,6 +412,11 @@ static FrOutcome frNativeBuild(FcCtx* c, const TcOptions* o, PjPlan* plan, bool 
         }
         frLog(fcFmt(c, "%s (native, target %s, toolchain %s)", out, target->name, nbKind(toolchain)));
         frOutput(files ? "folder" : "program", out);
+        /* (--stats: the report of the build next to the program - an output of its own, so the caller need not guess the name) */
+        if (config->stats && !files) {
+            const char* stats = fcFmt(c, "%s.stats.json", pjFull(c, out, "."));
+            if (nbFileExists(stats)) frOutput("stats", stats);
+        }
         return frOutcome(0, out, NULL);
     }
 }
@@ -454,7 +459,6 @@ static FrOutcome frBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude,
         NbToolchain* toolchain = frToolchainFor(c, o, config, target, NULL);
         /* (BuildSafe with the texts and the folder of the first file: no SourcePaths) */
         PjPlan* plan = tcFilesPlan(c, o, o->files, texts, 2, tcBaseDirectory(c, o));
-        if (config->stats) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: --stats");
         return frNativeBuild(c, o, plan, false, config, target, toolchain, o->output ? o->output : nbDefaultOutput(c, target), prelude, storeRoot, NULL);
     }
     {
@@ -500,7 +504,6 @@ static FrOutcome frBuildProgram(FcCtx* c, const TcOptions* o, PjPlan* plan, cons
         }
         nbMkdirs(c, files ? pjFull(c, to, ".") : fcDirectoryName(c, pjFull(c, to, ".")));
         config->stats = config->stats || o->stats;
-        if (config->stats) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: --stats");
         outcome = frNativeBuild(c, o, plan, true, config, target, toolchain, to, prelude, storeRoot, forSolution ? name : NULL);
         if (forSolution && outcome.exit == 0) frLog(fcFmt(c, "%s: built %s (%s).", name, outcome.summary, target->name));
         return outcome;

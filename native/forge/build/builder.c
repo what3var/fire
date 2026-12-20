@@ -11,6 +11,7 @@
 static const char* nsMapOptions(FcCtx* c, const char* kind, const char* map);
 static const char* nsMapFileOf(FcCtx* c, const char* exe);
 static void nbWriteStats(FcCtx* c, const FgTarget* target, const char* exe, const char* workDir, const char* cFile, const char* mapFile, FcList* funcs, FcBuf* log);
+static void nbWriteStatsFrom(FcCtx* c, const FgTarget* target, const char* exe, const char* workDir, const char* cFile, const char* mapFile, const char* objFile, const char* toolchain, FcList* funcs, FcBuf* log);
 
 /* ---- QuickBuild (NativeBuilder.Quick.cs) ---- */
 /* The level of `--quick` / `--quick=<level>`: 0 or 1 (`0`, `1`, `O0`, `O1`, `-O0`, `-O1`); -1: not a level. */
@@ -2211,7 +2212,19 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
         if (built && compiled && cacheKey) nbProgramCacheStore(c, target, cacheKey, exe);
         if (built && !resources.project) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > 0, &log);
         if (built) nbDesktopEntry(c, b, exe, linked->asmInfo, target, &log);
-        if (built && config->stats) nbWriteStats(c, target, exe, workDir, cppFile, mapFile, program.funcs, &log);
+        if (built && config->stats) {
+            /* (TinyCC writes no map: the program's C once more to an object - ELF on every host -, whose symbols have the size of each function) */
+            const char* statsObj = NULL;
+            if (!mapFile && streq0(kind, "tcc") && !program.units) {
+                NbCommand* k = nbCompilerCommand(c, toolchain, target, cppFile, workDir, nbCombine(c, workDir, "fire_stats.o"), false, NULL, gui, "c", true, NULL, NULL, NULL, false);
+                NbRunResult run;
+                fcBufFmt(&log, "%s %s\n", k->exe, k->args);
+                run = nbRun(k->exe, k->args, workDir);
+                nbAppendRun(&log, &run);
+                if (run.ok) statsObj = k->output;
+            }
+            nbWriteStatsFrom(c, target, exe, workDir, cppFile, mapFile, statsObj, kind, program.funcs, &log);
+        }
         if (built) { const char* after = nbAfterLink(c, toolchain, target, exe); if (after) fcBufFmt(&log, "%s\n", after); }   /* (a target without an operating system: its disk image) */
         if (!b->keepSources) nbDeleteTree(c, workDir);
         r.ok = built;

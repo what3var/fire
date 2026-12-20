@@ -170,7 +170,9 @@ syntax colours.
 - **Statistics** (the bar chart at the end of the *Run* tool strip, also *Run > Build Statistics*; one state, kept in `spark.buildStats`): when it is
   on, *Build* writes the statistics of the native build (`forge build --stats`, [forge](forge.md)) and opens them in a tab - the size of the program and what it takes
   to load, the code by origin (the C of the packages, the runtime, the C library, the generated fire code by module), the data, how much of the generated
-  functions are C numbers, the biggest functions. A `.stats.json` next to a program opens in the same viewer.
+  functions are C numbers, the biggest functions. The report of the build names the file (output `stats`). With TinyCC (no map) the sizes are those of
+  the program's own object, without the C library; a toolchain that gives no sizes (MSVC) still writes the typing of the generated functions, and the viewer
+  shows the note of the file that says what is missing. A `.stats.json` next to a program opens in the same viewer.
 - **Runtime panel:** docked on the right, it shows itself while a program runs and hides again a few seconds after it ended (unless it was open
   before): CPU and memory of the last minute as curves with the values of now, and the state of the run (building, running, paused in the debugger, ended with its exit code)
   with the engine (VM or native) and the process. Memory is what the operating system counts for the process - the VM's runtime has no garbage collector to report on (it frees by ownership). spark samples

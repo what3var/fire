@@ -19,6 +19,8 @@ typedef struct NsReport {
     FcList* biggest;   /* NsBiggest* */
     FcList* generated; /* NsCount* */
     FcList* functions; /* FgFuncStat* */
+    const char* sizes; /* where the sizes of the code come from: "map" (the linker's), "object" (the symbols of the program's object - TinyCC), "none" */
+    const char* note;  /* what the sizes leave out, or why there are none (NULL: nothing) */
 } NsReport;
 typedef struct NsSection { const char* name; long long size; const char* file; } NsSection;
 
@@ -286,6 +288,73 @@ static void nsReadMap(FcCtx* c, const char* mapFile, FcList* code, FcList* data)
     }
 }
 
+/* ElfObject: the code (each function with its size, from the symbol table) and the data (the sizes of .data, .rodata, .bss) of a relocatable ELF object
+ * - TinyCC writes no map, but its objects (`tcc -c`, ELF on every host, also for Windows) carry the size of each function. Little endian only (what
+ * TinyCC targets). false: no such object. */
+static unsigned long long nsLe(const uint8_t* p, int n) { unsigned long long v = 0; int i; for (i = n - 1; i >= 0; i--) v = v << 8 | p[i]; return v; }
+static bool nsReadElfObject(FcCtx* c, const char* obj, FcList* code, FcList* data) {
+    size_t n = 0;
+    uint8_t* d = fbReadFile(obj, &n);
+    bool wide;
+    unsigned long long shoff, symoff = 0, symsize = 0, symentsize = 0, stroff = 0, strsize = 0, shstroff = 0, shstrsize = 0;
+    unsigned shentsize, shnum, shstrndx, i, strndx = 0;
+    if (!d) return false;
+    if (n < 0x40 || d[0] != 0x7F || d[1] != 'E' || d[2] != 'L' || d[3] != 'F' || (d[4] != 1 && d[4] != 2) || d[5] != 1) { free(d); return false; }
+    wide = d[4] == 2;
+    shoff = wide ? nsLe(d + 0x28, 8) : nsLe(d + 0x20, 4);
+    shentsize = (unsigned)nsLe(d + (wide ? 0x3A : 0x2E), 2);
+    shnum = (unsigned)nsLe(d + (wide ? 0x3C : 0x30), 2);
+    shstrndx = (unsigned)nsLe(d + (wide ? 0x3E : 0x32), 2);
+    if (shentsize < (wide ? 0x40u : 0x28u) || shoff > n || (unsigned long long)shnum * shentsize > n - shoff || shstrndx >= shnum) { free(d); return false; }
+#define NS_SH(k) (d + shoff + (unsigned long long)(k) * shentsize)
+#define NS_SH_TYPE(k) ((unsigned)nsLe(NS_SH(k) + 4, 4))
+#define NS_SH_FLAGS(k) (wide ? nsLe(NS_SH(k) + 8, 8) : nsLe(NS_SH(k) + 8, 4))
+#define NS_SH_OFFSET(k) (wide ? nsLe(NS_SH(k) + 0x18, 8) : nsLe(NS_SH(k) + 0x10, 4))
+#define NS_SH_SIZE(k) (wide ? nsLe(NS_SH(k) + 0x20, 8) : nsLe(NS_SH(k) + 0x14, 4))
+#define NS_SH_LINK(k) ((unsigned)nsLe(NS_SH(k) + (wide ? 0x28 : 0x18), 4))
+#define NS_SH_ENTSIZE(k) (wide ? nsLe(NS_SH(k) + 0x38, 8) : nsLe(NS_SH(k) + 0x24, 4))
+    shstroff = NS_SH_OFFSET(shstrndx); shstrsize = NS_SH_SIZE(shstrndx);
+    if (shstroff > n || shstrsize > n - shstroff) { free(d); return false; }
+    for (i = 1; i < shnum; i++) {
+        unsigned type = NS_SH_TYPE(i);
+        unsigned long long nameAt = nsLe(NS_SH(i), 4);
+        const char* name = nameAt < shstrsize ? (const char*)d + shstroff + nameAt : "";
+        if (nameAt < shstrsize && !memchr(name, 0, (size_t)(shstrsize - nameAt))) name = "";
+        if (type == 2 /* SHT_SYMTAB */) { symoff = NS_SH_OFFSET(i); symsize = NS_SH_SIZE(i); symentsize = NS_SH_ENTSIZE(i); strndx = NS_SH_LINK(i); }
+        else if ((type == 1 /* PROGBITS */ || type == 8 /* NOBITS */) && (NS_SH_FLAGS(i) & 2 /* SHF_ALLOC */) && NS_SH_SIZE(i) > 0) {
+            if (fcStartsWith(name, ".rodata")) nsAddData(c, data, "read-only data", (long long)NS_SH_SIZE(i));
+            else if (fcStartsWith(name, ".data")) nsAddData(c, data, "data", (long long)NS_SH_SIZE(i));
+            else if (fcStartsWith(name, ".bss")) nsAddData(c, data, "bss", (long long)NS_SH_SIZE(i));
+        }
+    }
+    if (strndx == 0 || strndx >= shnum || symentsize < (wide ? 24u : 16u) || symoff > n || symsize > n - symoff) { free(d); return false; }
+    stroff = NS_SH_OFFSET(strndx); strsize = NS_SH_SIZE(strndx);
+    if (stroff > n || strsize > n - stroff) { free(d); return false; }
+    for (i = 1; (unsigned long long)(i + 1) * symentsize <= symsize; i++) {
+        const uint8_t* y = d + symoff + (unsigned long long)i * symentsize;
+        unsigned long long nameAt = nsLe(y, 4), size;
+        unsigned info = wide ? y[4] : y[12], shndx = (unsigned)nsLe(y + (wide ? 6 : 14), 2);
+        size = wide ? nsLe(y + 16, 8) : nsLe(y + 8, 4);
+        /* a function defined in this object (STT_FUNC, not undefined, not absolute or common) */
+        if ((info & 0xF) != 2 || size == 0 || shndx == 0 || shndx >= 0xFF00 || nameAt >= strsize) continue;
+        if (!memchr(d + stroff + nameAt, 0, (size_t)(strsize - nameAt))) continue;
+        {
+            NsSection* s = (NsSection*)fcAlloc(c, sizeof *s);
+            s->name = fcStr(c, (const char*)d + stroff + nameAt); s->size = (long long)size; s->file = "";
+            fcListAdd(c, code, s);
+        }
+    }
+#undef NS_SH
+#undef NS_SH_TYPE
+#undef NS_SH_FLAGS
+#undef NS_SH_OFFSET
+#undef NS_SH_SIZE
+#undef NS_SH_LINK
+#undef NS_SH_ENTSIZE
+    free(d);
+    return true;
+}
+
 /* BaseName: a C body by address (`fN_c_p`, `fN_b`, `fN_c`, `fN_p`): fN.  ^(.*f\d+)(?:_[bcp]|_c_p)$ */
 static const char* nsBaseName(FcCtx* c, const char* fn) {
     size_t n = strlen(fn), cut = 0;
@@ -380,7 +449,7 @@ static bool nsDosLoadBytes(const char* exe, long long* out) {
 }
 
 /* Analyze: the report of the program exe built from the C files in workDir (cFile the program) */
-static NsReport* nsAnalyze(FcCtx* c, const char* target, const char* exe, const char* workDir, const char* cFile, const char* mapFile, FcList* funcs) {
+static NsReport* nsAnalyze(FcCtx* c, const char* target, const char* exe, const char* workDir, const char* cFile, const char* mapFile, const char* objFile, FcList* funcs) {
     NsReport* r = (NsReport*)fcAlloc(c, sizeof *r);
     FcDict* origins = nsOriginsOf(c, workDir, cFile);
     FcList* code = fcListNew(c);
@@ -392,7 +461,9 @@ static NsReport* nsAnalyze(FcCtx* c, const char* target, const char* exe, const 
     FcList* biggest = fcListNew(c);
     int i, k;
     struct stat st;
-    nsReadMap(c, mapFile, code, data);
+    if (mapFile && nbFileExists(mapFile)) { nsReadMap(c, mapFile, code, data); r->sizes = "map"; }
+    else if (objFile && nsReadElfObject(c, objFile, code, data)) r->sizes = "object";
+    else r->sizes = "none";
     for (i = 0; i < funcs->count; i++) fcDictPut(byFunc, ((FgFuncStat*)funcs->items[i])->cname, funcs->items[i]);
     for (i = 0; i < code->count; i++) {
         NsSection* sec = (NsSection*)code->items[i];
@@ -510,8 +581,9 @@ static const char* nsText(FcCtx* c, const NsReport* r) {
     fcBufFmt(&sb, "Statistics (%s): program %s", r->target, nsK(c, r->fileBytes));
     if (r->hasLoad) fcBufFmt(&sb, ", loaded %s%s", nsK(c, r->loadBytes), r->loadBytes > 640 * 1024 ? " - more than the 640 KB of conventional memory" : "");
     fcBufChar(&sb, '\n');
+    if (r->note) fcBufFmt(&sb, "  (%s)\n", r->note);
     for (i = 0; i < r->code->count; i++) total += ((NsOrigin*)r->code->items[i])->bytes;
-    fcBufFmt(&sb, "  code %s:\n", nsK(c, total));
+    if (!streq0(r->sizes, "none")) fcBufFmt(&sb, "  code %s:\n", nsK(c, total));
     for (i = 0; i < r->code->count; i++) {
         NsOrigin* o = (NsOrigin*)r->code->items[i];
         fcBufFmt(&sb, "    %s  %s%%  %s (%d functions)\n", nsPad(c, fcFmt(c, "%lld", o->bytes), 9), nsPad(c, nsFixed(c, 100.0 * (double)o->bytes / (double)(total > 1 ? total : 1), 1), 5), o->name, o->functions);
@@ -537,7 +609,7 @@ static const char* nsText(FcCtx* c, const NsReport* r) {
         for (i = 0; i < r->noCAbi->count; i++) { NsCount* n = (NsCount*)r->noCAbi->items[i]; fcBufFmt(&sb, "%s%s (%lld)", i ? ", " : "", n->key, n->n); }
         fcBufChar(&sb, '\n');
     }
-    fcBufStr(&sb, "  biggest functions:\n");
+    if (r->biggest->count > 0) fcBufStr(&sb, "  biggest functions:\n");
     for (i = 0; i < r->biggest->count && i < 15; i++) {
         NsBiggest* b = (NsBiggest*)r->biggest->items[i];
         fcBufFmt(&sb, "    %s  %s%s%s  [%s]\n", nsPad(c, fcFmt(c, "%lld", b->bytes), 9), b->cname, *b->what ? " " : "", b->what, b->origin);
@@ -575,6 +647,8 @@ static const char* nsJson(FcCtx* c, const NsReport* r) {
     nsJsonKey(&b, 1, true, "Target"); nsJsonString(&b, r->target);
     nsJsonKey(&b, 1, false, "FileBytes"); fcBufFmt(&b, "%lld", r->fileBytes);
     nsJsonKey(&b, 1, false, "LoadBytes"); if (r->hasLoad) fcBufFmt(&b, "%lld", r->loadBytes); else fcBufStr(&b, "null");
+    nsJsonKey(&b, 1, false, "Sizes"); nsJsonString(&b, r->sizes);
+    nsJsonKey(&b, 1, false, "Note"); if (r->note) nsJsonString(&b, r->note); else fcBufStr(&b, "null");
 #define NS_ORIGINS(KEY, LIST) \
     nsJsonKey(&b, 1, false, KEY); \
     if ((LIST)->count == 0) fcBufStr(&b, "[]"); \
@@ -670,15 +744,24 @@ static const char* nsJson(FcCtx* c, const NsReport* r) {
     return fcBufDone(c, &b);
 }
 
-/* NativeBuilder.WriteStats: the report of the build into the log and next to the program (.stats.txt, .stats.json) */
-static void nbWriteStats(FcCtx* c, const FgTarget* target, const char* exe, const char* workDir, const char* cFile, const char* mapFile, FcList* funcs, FcBuf* log) {
+/* NativeBuilder.WriteStats: the report of the build into the log and next to the program (.stats.txt, .stats.json). The sizes of the code come from the
+ * linker's map (gcc, clang, MinGW, Open Watcom), else from the symbols of the program's object (objFile: TinyCC, `tcc -c`); a toolchain with neither
+ * still gets the report of the generated functions, and its "Note" says that the sizes are missing. */
+static void nbWriteStatsFrom(FcCtx* c, const FgTarget* target, const char* exe, const char* workDir, const char* cFile, const char* mapFile, const char* objFile, const char* toolchain, FcList* funcs, FcBuf* log) {
     NsReport* report;
     const char* text;
-    if (!mapFile || !nbFileExists(mapFile)) { fcBufStr(log, "--stats: this toolchain writes no map of the program (Open Watcom, gcc and clang do).\n"); return; }
-    report = nsAnalyze(c, target->name, exe, workDir, cFile, mapFile, funcs ? funcs : fcListNew(c));
+    report = nsAnalyze(c, target->name, exe, workDir, cFile, mapFile, objFile, funcs ? funcs : fcListNew(c));
+    if (streq0(report->sizes, "object"))
+        report->note = fcFmt(c, "%s writes no map: the sizes are those of the program's own object (its C and what the headers put into it); the code of the C library it links is not counted", toolchain ? toolchain : "the toolchain");
+    else if (streq0(report->sizes, "none"))
+        report->note = fcFmt(c, "no sizes of the code: %s writes no map of the program - only the generated functions are reported", toolchain ? toolchain : "this build");
     text = nsText(c, report);
     nbWriteText(c, fcFmt(c, "%s.stats.txt", exe), text);
     nbWriteText(c, fcFmt(c, "%s.stats.json", exe), nsJson(c, report));
     fcBufStr(log, text);
-    fcBufFmt(log, "(the report: %s.stats.txt and .stats.json, the map: %s)\n", exe, mapFile);
+    if (streq0(report->sizes, "map")) fcBufFmt(log, "(the report: %s.stats.txt and .stats.json, the map: %s)\n", exe, mapFile);
+    else fcBufFmt(log, "(the report: %s.stats.txt and .stats.json)\n", exe);
+}
+static void nbWriteStats(FcCtx* c, const FgTarget* target, const char* exe, const char* workDir, const char* cFile, const char* mapFile, FcList* funcs, FcBuf* log) {
+    nbWriteStatsFrom(c, target, exe, workDir, cFile, mapFile, NULL, NULL, funcs, log);
 }

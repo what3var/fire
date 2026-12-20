@@ -148,7 +148,7 @@ class ExtTests {
     [Test "the build statistics (.stats.json) and the profile (.fireprofile): reports in the preview; a line of the profile opens its file there; only what never ran"]
     undefined StatsAndProfile() {
         var w = Ext.Window("extstats")
-        var stats = SparkShots.Sample("app.stats.json", "{ \"Target\": \"linux\", \"FileBytes\": 123456, \"LoadBytes\": null,\n"
+        var stats = SparkShots.Sample("app.stats.json", "{ \"Target\": \"linux\", \"FileBytes\": 123456, \"LoadBytes\": null, \"Sizes\": \"object\", \"Note\": \"tcc writes no map\",\n"
             + " \"Code\": [ { \"Name\": \"fire:program\", \"Bytes\": 1000, \"Functions\": 12 }, { \"Name\": \"libc\", \"Bytes\": 3000, \"Functions\": 40 } ],\n"
             + " \"Data\": [ { \"Name\": \"strings\", \"Bytes\": 200, \"Functions\": 0 } ],\n"
             + " \"Typing\": [ { \"Module\": \"program\", \"Functions\": 12, \"Bytes\": 1000, \"WithCAbi\": 6, \"Params\": 10, \"CParams\": 4, \"ValueLocals\": 3, \"CLocals\": 5, \"StackSlots\": 8, \"Shadows\": 2 } ],\n"
@@ -161,6 +161,7 @@ class ExtTests {
         Testing.Assert.IsTrue(s.ReportText.IndexOf("123 456") >= 0)
         Testing.Assert.IsTrue(s.ReportText.IndexOf("| libc | 3 000 | 75.0 %") >= 0, s.ReportText)
         Testing.Assert.IsTrue(s.ReportText.IndexOf("`f_main`") >= 0)
+        Testing.Assert.IsTrue(s.ReportText.IndexOf("> tcc writes no map") >= 0, s.ReportText)
         Testing.Assert.IsTrue(s.Tools().Find("stats.reload") != undefined && s.Tools().Find("stats.copy") != undefined)
         var bad = SparkShots.Sample("bad.stats.json", "{ \"x\": 1 }")
         Testing.Assert.IsTrue(w.OpenPath(bad))

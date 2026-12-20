@@ -600,8 +600,15 @@ namespace SparkApp {
             this.StartForge(command, target, args, overlays, I18n.Text("spark", "build.kind." + kind))
         }
 
-        // The statistics of the build that ended (forge build --stats writes <program>.stats.json next to the program): opened in their viewer.
+        // The statistics of the build that ended (forge build --stats writes <program>.stats.json next to the program; the report names it, output "stats"):
+        // opened in their viewer.
         undefined OpenStatistics(Spark.Services.BuildResult r) {
+            var named = r.Output("stats")
+            if (named != undefined && IO.File.Exists(named)) {
+                this.StatsFile = named
+                this.bench.OpenPath(named)
+                return
+            }
             var program = r.Output("program")
             if (program == undefined) { program = r.Output("library") }
             if (program == undefined) {

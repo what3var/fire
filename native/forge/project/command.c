@@ -420,7 +420,6 @@ static int pjBuildProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* pla
                    : pjProgramPath(c, plan->project->project->directory, plan->project->project->name, target->name, mode, target->programExtension);
     }
     nbMkdirs(c, files ? pjFull(c, to, ".") : fcDirectoryName(c, pjFull(c, to, ".")));
-    if (config->stats) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: --stats");
     memset(&b, 0, sizeof b);
     b.prelude = prelude; b.storeRoot = storeRoot; b.mode = a->mode; b.floatWidth = a->floatWidth; b.intWidth = a->intWidth; b.keepSources = a->keep;
     b.link = pjNbLink;

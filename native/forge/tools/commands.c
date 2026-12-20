@@ -807,7 +807,6 @@ static int tcBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude, const
             NbBuild b;
             NbResult r;
             if (o->debugInfo) toolchain = pjDebugToolchain(c, toolchain);
-            if (config->stats) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: --stats");
             memset(&b, 0, sizeof b);
             b.prelude = prelude; b.storeRoot = storeRoot; b.mode = o->mode; b.floatWidth = o->floatWidth; b.intWidth = o->intWidth; b.keepSources = o->keep;
             b.link = pjNbLink; b.vmLink = pjNbVmLink; b.project = plan;   /* (a plugin: named after its output - no project) */

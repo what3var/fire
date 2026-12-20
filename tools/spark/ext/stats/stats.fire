@@ -121,6 +121,12 @@ namespace SparkStats {
             var load = r.GetIgnoreCase("LoadBytes")
             if (load != undefined && load.IsNumber) { line = line + " " + I18n.Format("spark.stats", "load", "bytes", SparkStats.Md.Num(load.AsInt())) }
             md.Add(line)
+            // (what the sizes leave out - TinyCC: only the program's own object -, or why there are none: a toolchain without a map)
+            var note = r.GetIgnoreCase("Note")
+            if (note != undefined && note.IsString && note.AsString() != "") {
+                md.Add("")
+                md.Add("> " + SparkStats.Md.Cell(note.AsString()))
+            }
             foreach (section in [["Code", "code"], ["Data", "data"]]) {
                 var list = r.GetIgnoreCase(section[0])
                 if (list == undefined || !list.IsArray || list.Count == 0) { continue }

@@ -566,10 +566,12 @@ class ToolbarTests {
         w.Build(w)
         Testing.Assert.IsTrue(w.Runner.LastArguments.Contains("--stats"), ",".Join(w.Runner.LastArguments))
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Services.Build.IsRunning && this.Runner.State != "building" }, 240000), "build")
-        // (the build works with or without statistics: a forge that refuses --stats with --report is asked again without it; a toolchain without a
-        // map - TinyCC - writes none: then nothing opens)
+        // (forge writes the statistics with --report json and names them - output "stats" -, also with TinyCC, which has no map: the sizes of its object;
+        // an older forge that refuses --stats with --report is asked again without it)
         Testing.Assert.AreEqual("idle", w.Runner.State, "the build worked")
-        if (w.Runner.StatsFile != "") { Testing.Assert.IsTrue(w.ActiveDocument.Doc.Path == w.Runner.StatsFile, "the statistics open in a tab") }
+        Testing.Assert.IsTrue(w.Runner.StatsFile != "" && IO.File.Exists(w.Runner.StatsFile), "the statistics were written")
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Path == w.Runner.StatsFile, "the statistics open in a tab")
+        Testing.Assert.AreEqual("spark.stats", w.ActiveDocument.Extension)
     }
 
     [Test "the editor strip of a file of a project has no tools of the run (the Run strip's), a script of no project has them; the small mode shows them all"]

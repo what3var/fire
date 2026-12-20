@@ -1055,7 +1055,7 @@ Die Befehle des C#-forge (`Program.cs`, `CommandLine*.cs`) und was davon in forg
 | `ui`, `biscuit`, `fdata`, `falstad` | ja, mit `-o` (Schritt 4) |
 | `model` | ja (Schritt 4) |
 | `test` | ja (Schritt 4), mit mehreren Dateien, `-D`, `-f`, `-i`, `--types` |
-| `build` | Dateien und Projekt/Solution, die Engines `vm` und `native`, `--report json`, `--overlay`, `--debug-info`, `-D`, `-i`, `--global-jobs` (Schritt 4), linkage static/shared/plugin mit `--host` (Schritt 2); ohne `--stats` |
+| `build` | Dateien und Projekt/Solution, die Engines `vm` und `native`, `--report json`, `--overlay`, `--debug-info`, `-D`, `-i`, `--global-jobs` (Schritt 4), linkage static/shared/plugin mit `--host` (Schritt 2); `--stats` auch mit `--report json` (die Ausgabe `stats`), mit tcc aus den Symbolen eines Objekts des Programms |
 | `publish` | ja (Schritt 3), mit `--report json`, `--overlay`, `-D`, `-i` (Schritt 4) |
 | `bytecode` | Dateien und Projekte, `--report json`, `-D`, `-i`, `-f`, `--overlay` (Schritt 4) |
 | `serve` | ja (Phase C 6) |
