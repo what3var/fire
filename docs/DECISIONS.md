@@ -72,6 +72,23 @@ feststellen, und (auch wichtig) welche sonderfälle es gibt. Damit meine ich Wer
 angehen, wenn \"interface IB : IA\""** - also: erst Grundsätze der Typisierung und eine Inventur aller Prüfstellen, dann die Umsetzung; ein Interface
 passt dorthin, wo ein Interface verlangt ist, das es erweitert, wie bei Klassen.
 
+**Besitzer, 20.12.2026, zu den Fragen Q1-Q10 von [TYPING](spec/TYPING.md)** (wörtlich, Gespräch noch nicht abgeschlossen): **"Q1: Dein Beispiel ist
+missverständlich. Im Grunde soll es für das ziel invariant wirken: [...] undefined MethodA(List<Animal> list) //\"sieht\" nur das interface Animal,
+egal was list ist [...] //Die Typen können natürlich nach unten hin gecastet werden: dog!Wolf, dog!Animal, wolf!Animal sind logisch auch ungeprüft ok.
+animal!Wolf geht nur, wenn animal tatsächlich einen Wolf enthält -> braucht eine Prüfung. MethodA(new List<Dog>()) //OK [...] MethodA(new List<Box>())
+//BAD MethodB(new List<Dog>()) //OK MethodB(new List<Wolf>()) //OK MethodB(new List<Animal>()) //BAD [...] MethodC(new List<Dog>()) //OK
+MethodC(new List<Wolf>()) //BAD [...] Q2: Das Verhalten ist auch dasselbe, wenn es nicht das Typargument, sondern der Typ direkt ist Q3: Puffer sind
+IEnumerable<byte>. Bei Wertetypen gibt es keine Kovarianz. Wo es keine Referenz ist, können einzelne byte natürlich implizit an int übergeben werden.
+Listen und arrays mit wertetypen sind in keinem fall mehr kovariant. auch nicht byte zu word oder umgekehrt. Copy und flat funktionieren bei jeder
+zuweisung, oder? Wir könnten erlauben, copy/flat einen zieltyp mitzugeben, wie bei einem cast. dieser würde dann explizit und geprüft die liste oder
+das array zum zieltyp konvertieren: [...] byteList = copy!List<byte> intList //Wirft, sobald ein Wert den rahmen sprengt [...] intList =
+copy!List<int> byteList //Sollte auch ohne Prüfung des Rahmens zu kopieren sein intList = copy! byteList //Zieltyp wird zur compilezeit implizit
+aufgelöst Q4: Kontravariant bedeutet, ich könnte einer lambda, die einen Dog erwartet, ein Animal geben, aber einer Lambda, die ein Animal erwartet,
+keinen Dog? Sollten wir da nicht auch kovariant sein? Q5: Ja Q6: Lambdas nicht, arrays wären aber sinnig, da sie ja von IEnumerable<> abstammen
+sollen. Q7: Das wäre sinnig. Sollten wir bitte so machen. Q8: Wie gesagt als einfache Zuweisung ja, als Referenz (auch in Listen/Arrays) nein. Q9:
+Genau. Wo die Breite nicht unbedingt passt, muss gecastet werden. Q10: Gerne. Der Vorschlag der exakten Typargumente müsste durch meine Vorschläge
+erfüllt sein. Das soll definitiv so geprüft werden."**
+
 ### Nachtrag 19.12.2026 (2): the raw form is `List<any>` - it does not go where a type argument is fixed (option 1)
 
 (In English like the entry below.) **Question**: the open "design question, not built" of the entry below - a raw `List` fitted every `List<T>`
