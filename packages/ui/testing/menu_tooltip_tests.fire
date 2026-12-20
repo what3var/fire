@@ -276,17 +276,17 @@ class MenuTooltipTests {
         var y = bar.Ay + bar.ActualHeight / 2
         MenuTooltipTests.Move(root, bar.Ax + 10, y)
         root.Update()
-        Testing.Assert.AreEqual(0, bar.HotIndex)
+        Testing.Assert.AreEqual(0, bar.HotTitle())
         // down out of the bar
         MenuTooltipTests.Move(root, bar.Ax + 10, bar.Ay + bar.ActualHeight + 6)
         root.Update()
-        Testing.Assert.AreEqual(-1, bar.HotIndex)
+        Testing.Assert.AreEqual(-1, bar.HotTitle())
         // in again, then up out of it
         MenuTooltipTests.Move(root, bar.Ax + 10, y)
         root.Update()
-        Testing.Assert.AreEqual(0, bar.HotIndex)
+        Testing.Assert.AreEqual(0, bar.HotTitle())
         MenuTooltipTests.Move(root, bar.Ax + 10, bar.Ay - 3)
         root.Update()
-        Testing.Assert.AreEqual(-1, bar.HotIndex)
+        Testing.Assert.AreEqual(-1, bar.HotTitle())
     }
 }

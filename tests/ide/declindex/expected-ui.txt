@@ -1848,6 +1848,7 @@ class UI.MenuBar : UI.Element  [60_menus.fire]
   @NoMarkup
   field public OpenIndex : defined int
   field private hotIndex : defined int
+  method public HotTitle() : defined int
   @NoMarkup
   field public OpenMenu : UI.MenuPopup
   field private keyboard : bool

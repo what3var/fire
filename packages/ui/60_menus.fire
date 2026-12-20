@@ -537,7 +537,7 @@ namespace UI {
         // the title under the pointer (-1: none)
         defined int hotIndex = -1
         // The title under the pointer (-1: none - also once the pointer has left the bar, upwards, downwards or out of the window).
-        public defined int HotIndex { get { return this.hotIndex } }
+        public defined int HotTitle() { return this.hotIndex }
         [NoMarkup]
         public MenuPopup OpenMenu
         // the open menu came from the keyboard (its access keys are underlined, the first row is chosen)
