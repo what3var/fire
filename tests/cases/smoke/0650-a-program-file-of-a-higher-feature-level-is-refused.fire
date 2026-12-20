@@ -1,0 +1,5 @@
+// A program file that needs a higher feature level than the VM runs is refused when it loads, with what to do - not with "bytes behind its end" or at the
+// first unknown opcode (FIRE_TEST_PROGRAM_LEVEL=max+1: the hook of the tests writes one level more than this forge knows).
+print("nicht erreicht")
+//# env: FIRE_TEST_PROGRAM_LEVEL=max+1
+//# name: Programmdatei: eine höhere Feature-Stufe lehnt die VM beim Laden ab

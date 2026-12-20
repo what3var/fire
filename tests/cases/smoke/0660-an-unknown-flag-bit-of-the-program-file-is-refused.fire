@@ -1,0 +1,5 @@
+// A flag bit of the program file the VM does not know (here bit 6, FIRE_TEST_PROGRAM_FLAGS=64 - a hook of the tests) is refused when the file loads, with
+// what to do - not ignored until the file seems to have bytes behind its end.
+print("nicht erreicht")
+//# env: FIRE_TEST_PROGRAM_FLAGS=64
+//# name: Programmdatei: ein unbekanntes Flag-Bit lehnt die VM beim Laden ab
