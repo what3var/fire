@@ -40,8 +40,9 @@ ICONS = [
     ("StepInto", "mdiDebugStepInto"),
     ("StepOut", "mdiDebugStepOut"),
     ("Breakpoint", "mdiCircleMedium"),
-    ("Build", "mdiCubeOutline"),
-    ("Publish", "mdiPublish"),
+    # Build: the hammer (compile); Publish: the package (the cube Build had until the toolbar was simplified, 12/2026)
+    ("Build", "mdiHammer"),
+    ("Publish", "mdiCubeOutline"),
     ("Settings", "mdiCog"),
     ("Wrap", "mdiWrap"),
     ("Comment", "mdiCommentOutline"),
@@ -154,7 +155,7 @@ ICONS = [
     ("View", "mdiViewDashboardOutline"),
     ("FolderHidden", "mdiFolderEyeOutline"),
     ("FolderOff", "mdiFolderOffOutline"),
-    # the hare of the Build tool strip (quick build)
+    # the hare of the Run tool strip (quick build)
     ("Rabbit", "mdiRabbit"),
     # the format tools of the Markdown editor (ext/markdown/format.fire; "Code" above is the inline code)
     ("Bold", "mdiFormatBold"),
@@ -174,6 +175,8 @@ ICONS = [
     ("Notes", "mdiNotebookOutline"),
     ("Todo", "mdiCheckboxMarkedOutline"),
     ("Overview", "mdiShapeOutline"),
+    # the statistics of a native build (forge build --stats, the Run tool strip)
+    ("Statistics", "mdiChartBar"),
 ]
 
 # the font of `ui` ("ui icons"): the navigation of the file dialogs, the places, the kinds of files, the symbols of the message boxes
