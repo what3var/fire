@@ -26,6 +26,12 @@ wichtig."** Auf den Vorschlag (zwei Nummern: Formatversion für den Aufbau der D
 höchste Stufe, die das Programm wirklich benutzt; die VM lehnt eine höhere Stufe und unbekannte Flag-Bits mit klarer Meldung ab; dieselbe Stufe für
 native Module, beim Laden verglichen): **"Ja lass uns das so bauen."**
 
+**Umgesetzt** (20.12.2026): Programmdatei Format 2 mit `level:u16` hinter den Flags, die Stufen in einer Tabelle `native/tables/features.def` (Stufe 1:
+alles bisher), forge schreibt die höchste benutzte Stufe, VM und `forge dump` lehnen eine höhere Stufe und unbekannte Flag-Bits beim Laden ab
+([BYTECODE.md](spec/BYTECODE.md#formatversion-und-feature-stufe), dort auch, wie man eine Neuerung einträgt). Native Module (`"shared"`: `fire_level_<modul>`,
+beim Start geprüft) und Plugins (`FirePlugin.level`, `FIRE_PLUGIN_FORMAT` 8) tragen die Stufe ihrer Runtime; die Schlüssel der Libraries im Cache enthalten
+Stufe und Inhalt der Köpfe der Runtime ([NATIVE_BACKEND.md](spec/NATIVE_BACKEND.md#cache-und-schnittstelle)). Tests: smoke 0640-0660.
+
 ### Nachtrag 19.12.2026 (3): Typargumente von Interfaces und von Typargumenten zur Laufzeit geprüft, `x!List<int>`
 
 **Frage**: die offenen Punkte des Eintrags darunter (Nachtrag 19.12.2026 (2), "Open (not decided here)") - (1) die Typargumente von Interfaces zur

@@ -276,6 +276,11 @@ does not run it (a property of the generated code, such as the native stack guar
 `//# env: NAME=VALUE` - the variable is set for the compiler of the case (`forge bytecode`, the native build), e.g. `FIRE_TYPES_NEXT=1` for the
 report of [TYPING](../spec/TYPING.md) phase 0.
 
+**Hooks of the program file (internal, for these cases only).** forge writes a program file with another
+[feature level](../spec/BYTECODE.md#formatversion-und-feature-stufe) or flag bits when `FIRE_TEST_PROGRAM_LEVEL=<n>` (also `max`: the highest this forge
+knows, `max+1`: one more) or `FIRE_TEST_PROGRAM_FLAGS=<n>` (bits added to the flags) is set - a file a VM must refuse, to test that it does (smoke 0640-0660).
+They are not for programs: a file written with them is not what the program needs.
+
 **The generated C of a case:** `<case>.cgen-contains` next to a case of the group native holds patterns the C that `forge native` writes for it must hold
 (the checks of the generator that were code in `Program.cs`): a line is a text the C contains (`*` is any text within a line, `\b` at the start: the match
 starts a word), `!<text>` one it does not, `=<n> <text>` one it contains exactly n times; `@<text>` makes the lines that follow look only at the function

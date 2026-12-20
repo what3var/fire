@@ -17,6 +17,8 @@ Umwege in eine kurze Sequenz nativer Instruktionen übersetzen lassen
 
 ## 2. Opcodes
 
+Ein neuer Opcode bekommt eine neue [Feature-Stufe](#formatversion-und-feature-stufe) (`native/tables/features.def`, die vierte Spalte von `opcodes.def`).
+
 | Opcode | Operanden | Wirkung |
 |---|---|---|
 | `LoadConst` | u16 constIdx | push Constants[constIdx] |
@@ -1935,6 +1937,8 @@ dieses Format. Es löst MemoryPack ab, dessen Bytes nur .NET lesen konnte und da
 * Nicht in der Datei: was nur beim Linken bekannt ist (die in `LinkedProgram` als "not serialized" beschriebenen Felder: Quelldateien, Module, Namen der Natives, Icon, ...),
   `Chunk.OwnerClass` (ein Kreis; nach dem Lesen wiederhergestellt) und alles, was die VM beim Laufen anlegt (Caches).
 * Eine Datei einer anderen Version wird abgelehnt (`ProgramFileException`), ebenso jede beschädigte - nie mit einer anderen Ausnahme.
+* Eine Datei, die eine höhere [Feature-Stufe](#formatversion-und-feature-stufe) braucht, als der Leser kennt, oder ein Flag-Bit setzt, das er nicht
+  kennt, wird sofort beim Laden abgelehnt, mit dem, was zu tun ist - nie erst mitten im Lesen oder beim Ausführen.
 
 **Bausteine.**
 
@@ -1955,8 +1959,9 @@ dieses Format. Es löst MemoryPack ab, dessen Bytes nur .NET lesen konnte und da
 **Aufbau.**
 
 ```
-Datei     := 'F' 'B' 'C' 0x1A   version:u8 (= 1)   flags:u8 (Bit 0: mit Zeilentabellen, Bit 1: mit Quellen, Bit 2: Stack-Traces, Bit 3: Module,
+Datei     := 'F' 'B' 'C' 0x1A   version:u8 (= 2)   flags:u8 (Bit 0: mit Zeilentabellen, Bit 1: mit Quellen, Bit 2: Stack-Traces, Bit 3: Module,
                                                     Bit 4: Sandbox-Kategorien der Package-Natives, Bit 5: Varianzen)
+             level:u16 (Little Endian: die Feature-Stufe, die das Programm braucht)
              Namen Einheiten Enums Programm
 Namen     := list< bytes (UTF-8) >
 Einheiten := list< Einheit >
@@ -2051,3 +2056,43 @@ Format 2) die Einheiten, die es braucht.
 Text des gelesenen Programms ist der des geschriebenen, noch einmal geschrieben sind es dieselben Bytes, zweimal übersetzt sind es dieselben Bytes,
 das Programm aus der Datei läuft wie das übersetzte; eine abgeschnittene, verlängerte oder an hunderten Stellen veränderte Datei gibt nur die
 Ausnahme der Programmdatei.
+
+### Formatversion und Feature-Stufe
+
+Die Datei trägt zwei Nummern (DECISIONS.md, Nachtrag 20.12.2026):
+
+* Die **Formatversion** (`version`, das Byte hinter dem Magic) ändert sich nur, wenn sich der Aufbau so ändert, dass ein älterer Leser die Datei falsch
+  lesen würde. Version 2 ist die mit der Feature-Stufe hinter den Flags (Version 1 hatte sie nicht; ein Leser von Version 1 lehnt Version 2 mit "another
+  version of the format" ab). Ein Leser liest genau seine Version.
+* Die **Feature-Stufe** (`level`) ist eine laufende Nummer; jede Neuerung, die eine ältere VM nicht ausführen könnte, bekommt eine: ein neuer Opcode, ein
+  neues Flag-Bit oder ein neuer Abschnitt der Datei, eine neue Methodennummer eines Laufzeitaufrufs (`__MathCall`, `__EnvCall`, ...), ein neues Native.
+  Stufe 1 ist alles, was es am 20.12.2026 gab. forge schreibt die **höchste Stufe, die das Programm wirklich benutzt** (seine Chunks, die Flags, die es
+  schreibt; ein aus einer Datei gelesenes Programm mindestens die Stufe, die es hatte) - nicht seine eigene; ein Programm ohne Neuerungen läuft also auch
+  auf einer älteren VM. Jede VM kennt ihre höchste Stufe (die letzte Zeile der Tabelle, mit der sie gebaut ist).
+
+Die VM (`vm_load.c`) und der Leser von forge (`programread.c`, `forge dump`; ein fire-Plugin für die VM über denselben Lader, `vm_plugin.c`) lehnen eine
+Datei ab, bevor sie mehr als den Kopf lesen:
+
+```
+fire: x.fbc: This program needs fire feature level 14; this VM supports up to 12 - please update fire.
+fire: x.fbc: The program file uses something this VM does not know (flag bits 0x40) - please update fire.
+fire: x.fbc: The program file has another version of the format; this VM reads version 2.
+```
+
+`forge dump` zeigt die Stufe in der ersten Zeile (`program mode=... level=1`).
+
+#### Eine Neuerung hinzufügen
+
+Die Stufen stehen in **einer** Tabelle, `native/tables/features.def` (Name, Stufe, eine Zeile, was sie abdeckt), die forge,
+die VM und der native Generator einbinden. Wer etwas hinzufügt, das eine ältere VM nicht ausführen könnte, schreibt eine Zeile
+`FIRE_FEATURE(Name, <letzte Stufe + 1>, "...")` ans Ende und markiert die Verwendung:
+
+* ein Opcode: seine Zeile in `opcodes.def` nennt das Feature in der vierten Spalte (`FIRE_OP(Neu, 176, "2", Name)`) - ohne Spalte oder mit einem Namen,
+  der nicht in der Tabelle steht, übersetzt forge nicht; der Compiler hebt die Stufe des Chunks beim Ausgeben (`fcChunkOp`);
+* ein Flag-Bit der Datei: `FIRE_FEATURE_FLAG(bit, name, Name)` - ein Bit ohne Zeile lehnt jeder Leser als unbekannt ab;
+* eine Methodennummer eines Laufzeitaufrufs: `FIRE_FEATURE_CALL(__MathCall, 40, Name)` (der Compiler erkennt die Nummer, wenn sie als Literal das erste Argument ist);
+* ein neues Native: `FIRE_FEATURE_NATIVE(__name, Name)`;
+* sonst, wo der Compiler die Neuerung ausgibt: `fcChunkUseFeature(chunk, FC_LEVEL_Name)`.
+
+Ein neuer Abschnitt der Datei kommt hinter einem neuen Flag-Bit (dann bleibt die Formatversion); nur was ein älterer Leser falsch lesen würde, statt es
+abzulehnen, erhöht die Formatversion. Native Module und Plugins tragen dieselbe Stufe: [NATIVE_BACKEND.md](NATIVE_BACKEND.md#cache-und-schnittstelle).
