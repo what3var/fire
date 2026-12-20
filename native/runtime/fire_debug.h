@@ -633,7 +633,16 @@ static void dbgPutN(DbgBuf* b, const char* s, size_t n) {
     b->p[b->n] = 0;
 }
 static void dbgPut(DbgBuf* b, const char* s) { dbgPutN(b, s, strlen(s)); }
-static void dbgPutI(DbgBuf* b, long long v) { char t[32]; snprintf(t, sizeof t, "%lld", v); dbgPut(b, t); }
+/* (the digits by hand, not "%lld": the nano printf of a small libc - ESP8266_RTOS_SDK's default - has no 64-bit integers, and this is on every message) */
+static void dbgPutI(DbgBuf* b, long long v) {
+    char t[24];
+    unsigned long long u = v < 0 ? 0ull - (unsigned long long)v : (unsigned long long)v;
+    int n = (int)sizeof t;
+    t[--n] = 0;
+    do { t[--n] = (char)('0' + (int)(u % 10u)); u /= 10u; } while (u != 0 && n > 1);
+    if (v < 0) t[--n] = '-';
+    dbgPut(b, t + n);
+}
 /* A JSON string from UTF-8 (C text: names, files): what is not printable ASCII becomes \u of its UTF-16 units. */
 static void dbgPutS(DbgBuf* b, const char* s) {
     fire_char16 units[2];

@@ -11,7 +11,7 @@ static const char* const fgImportsBios16Dos[] = { "print", "time", "console", "m
 static const char* const fgIncludesEsp32[] = { "freertos/FreeRTOS.h", "freertos/task.h", "freertos/semphr.h" };
 /* the ESP8266_RTOS_SDK has the headers of ESP-IDF's FreeRTOS under the same names; its RAM is 80 KB: the stacks of the fire threads are 4 KB and the program's own
  * task 8 KB (FIRE_MAIN_STACK_BYTES, platform/esp8266), the runtime leaves out what the program does not reach (`FIRE_OPTIMIZE_SIZE`: the direction "size") */
-static const char* const fgDefinesEsp8266[] = { "FIRE_THREAD_STACK_BYTES=4096", "FIRE_DEBUG_STACK_BYTES=4096" };
+static const char* const fgDefinesEsp8266[] = { "FIRE_THREAD_STACK_BYTES=4096", "FIRE_DEBUG_STACK_BYTES=6144" };
 static const char* const fgIncludesFreeRtos[] = { "FreeRTOS.h", "task.h", "semphr.h" };
 static const char* const fgDefinesBios16Dos[] = { "FIRE_BIOS_MINIDOS=1" };
 #define FG_N(a) (int)(sizeof(a) / sizeof((a)[0]))

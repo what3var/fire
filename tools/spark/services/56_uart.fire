@@ -141,7 +141,11 @@ namespace Spark.Services {
                 if (this.Client.IsConnected) { this.state = "connected" }
                 else if (this.Client.ConnectTimedOut) {
                     this.state = "failed"
-                    this.Failure = "the board did not say hello in time (is it a debug build? was it restarted?)"
+                    // (frames came, but what they say is no JSON: the board answers - its hello cannot be read)
+                    if (this.Client.Unreadable > 0) {
+                        this.Failure = "the board answered, but its hello is no JSON (" + this.Client.Unreadable + " frame(s); the first: " + this.Client.FirstUnreadable
+                            + ") - an ESP8266 project whose sdkconfig has CONFIG_NEWLIB_NANO_FORMAT on? Build it with this forge again"
+                    } else { this.Failure = "the board did not say hello in time (is it a debug build? was it restarted?)" }
                 }
             } else if (this.state == "connected" && this.Client.State == "ended") {
                 this.state = "ended"

@@ -813,6 +813,107 @@ class DebugTests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "the uart transport: a board whose hello is framed right but no JSON (the nano printf of an ESP8266 wrote \"pid\":ld) - the failure says so instead of 'did not say hello'"]
+    undefined UartUnreadableHello() {
+        var link = new NanoBoard()
+        var uart = new Spark.Services.DebugUart()
+        uart.Client.ConnectTimeout = 1500
+        var got = new Got()
+        uart.OnOutput = func (string line) on got => { Log.Add("out " + line) }
+        Testing.Assert.IsTrue(uart.Begin(link))
+        Testing.Assert.IsTrue(uart.Until(func () on uart => { return State == "failed" }, 10000), uart.State)
+        Testing.Assert.IsTrue(link.Asked > 0, "the hello was asked for")
+        Testing.Assert.IsTrue(uart.Client.Unreadable > 0, "unreadable " + uart.Client.Unreadable)
+        Testing.Assert.IsTrue(uart.Failure.Contains("no JSON") && uart.Failure.Contains("\"pid\":ld") && uart.Failure.Contains("CONFIG_NEWLIB_NANO_FORMAT"), uart.Failure)
+        // (the frames are no console lines: the output shows only what the board printed)
+        Testing.Assert.IsTrue(got.Log.Contains("out I (140) boot: Loaded app from partition at offset 0x10000") && got.Log.Count == 1, "|".Join(got.Log))
+        uart.Close()
+        // a board that says nothing: the message of before
+        var quiet = new NanoBoard()
+        quiet.Silent = true
+        var none = new Spark.Services.DebugUart()
+        none.Client.ConnectTimeout = 1000
+        Testing.Assert.IsTrue(none.Begin(quiet))
+        Testing.Assert.IsTrue(none.Until(func () on none => { return State == "failed" }, 10000), none.State)
+        Testing.Assert.IsTrue(none.Failure.Contains("did not say hello in time"), none.Failure)
+        none.Close()
+    }
+
+    [Test "the uart transport against an ESP32 in QEMU (Espressif's qemu-system-xtensa, its UART on TCP): hello, a breakpoint, the scopes, the call stack, step, evaluate, continue, the output, the end - only with tools/tests/esp32-qemu-debug.sh (FIRE_TEST_ESP32_FLASH), skipped otherwise"]
+    undefined UartEsp32Qemu() {
+        var flash = Environment.Get("FIRE_TEST_ESP32_FLASH")
+        var source = Environment.Get("FIRE_TEST_ESP32_SOURCE")
+        var qemu = Environment.Get("FIRE_TEST_QEMU_XTENSA")
+        if (flash == undefined || flash == "" || source == undefined || source == "" || !IO.File.Exists(flash)) {
+            print("skipped: no ESP32 image (tools/tests/esp32-qemu-debug.sh builds one and runs this test with it)")
+            return
+        }
+        if (qemu == undefined || qemu == "") { qemu = "qemu-system-xtensa" }
+        var link = new QemuBoard(qemu, flash)
+        var uart = new Spark.Services.DebugUart()
+        var got = new Got()
+        uart.OnOutput = func (string line) on got => { Log.Add("out " + line) }
+        uart.Client.OnStopped = func (Spark.Services.DebugThread t) on got => { Count = Count + 1 }
+        var client = uart.Client
+        client.SetBreakpoints(source, [3])
+        Testing.Assert.IsTrue(uart.Begin(link), "the line")
+        Testing.Assert.AreEqual(1, link.Resets, "QEMU started")
+        // (the board boots - the log of ESP-IDF on the line - then the agent says hello and waits 3 s; the client claims it with its first command)
+        Testing.Assert.IsTrue(uart.Until(func () on got => { return Count >= 1 }, 60000), "no stop: " + uart.State + " " + uart.Failure + " " + link.Error + " " + "|".Join(got.Log))
+        Testing.Assert.AreEqual("connected", uart.State, uart.Failure)
+        Testing.Assert.AreEqual("native", client.Engine)
+        Testing.Assert.AreEqual("esp32", client.Target)
+        Testing.Assert.AreEqual("uart", client.Transport)
+        Testing.Assert.IsTrue("|".Join(got.Log).Contains("main_task: Calling app_main()"), "the log of ESP-IDF: " + "|".Join(got.Log))
+        var t = client.Main
+        client.Continue()
+        Testing.Assert.IsTrue(uart.Until(func () on t => { return IsPaused && Reason == "breakpoint" }, 20000), "breakpoint: " + "|".Join(got.Log))
+        Testing.Assert.AreEqual(3, t.Line)
+        Testing.Assert.AreEqual(IO.Path.GetFullPath(source), t.File)
+        var vars = new List<string>()
+        client.Scopes(t.Id, func (Spark.Services.DebugReply r) on vars => {
+            foreach (s in r.Scopes()) { foreach (v in s.Variables) { Add(v.Name + "=" + v.Display) } }
+            Add("done")
+        })
+        Testing.Assert.IsTrue(uart.Until(func () on vars => { return Contains("done") }, 10000), "scopes")
+        Testing.Assert.IsTrue(vars.Contains("a=0") && vars.Contains("b=0"), "|".Join(vars))
+        var frames = new List<string>()
+        client.Trace(t.Id, func (Spark.Services.DebugReply r) on frames => { foreach (f in r.Frames()) { Add(f.Function + ":" + f.Line) } })
+        Testing.Assert.IsTrue(uart.Until(func () on frames => { return Count > 0 }, 10000), "trace")
+        Testing.Assert.AreEqual("Calc.Add:3|<main>:10", "|".Join(frames))
+        var globals = new List<string>()
+        client.Globals(t.Id, func (Spark.Services.DebugReply r) on globals => { foreach (v in r.Values("variables")) { Add(v.Name + "=" + v.Display) }; Add("done") })
+        Testing.Assert.IsTrue(uart.Until(func () on globals => { return Contains("done") }, 10000), "globals")
+        Testing.Assert.IsTrue(globals.Contains("total=0"), "|".Join(globals))
+        // step over (line 4), step out (back in the loop, depth 0), continue to the second call (b=1), evaluate there
+        // (the stops so far: the entry, the breakpoint)
+        Testing.Assert.AreEqual(2, got.Count)
+        client.Step(t.Id, "line")
+        Testing.Assert.IsTrue(uart.Until(func () on got => { return Count >= 3 }, 10000), "step")
+        Testing.Assert.AreEqual(4, t.Line)
+        client.Step(t.Id, "out")
+        Testing.Assert.IsTrue(uart.Until(func () on got => { return Count >= 4 }, 10000), "step out")
+        Testing.Assert.AreEqual(0, t.Depth)
+        Testing.Assert.AreEqual(10, t.Line)
+        client.Continue()
+        Testing.Assert.IsTrue(uart.Until(func () on got => { return Count >= 5 }, 10000), "second hit")
+        Testing.Assert.AreEqual(3, t.Line)
+        var r = new List<string>()
+        client.Evaluate(t.Id, "a + b * 10", func (Spark.Services.DebugReply x) on r => { Add(x.Ok ? x.Value().Display : x.ErrorMessage) })
+        Testing.Assert.IsTrue(uart.Until(func () on r => { return Count > 0 }, 10000), "evaluate")
+        Testing.Assert.AreEqual("10", r[0])
+        // the output of the program between the frames, then the end
+        client.ClearBreakpoints()
+        client.Continue()
+        Testing.Assert.IsTrue(uart.Until(func () on uart => { return State == "ended" }, 30000), uart.State + " " + "|".Join(got.Log))
+        Testing.Assert.AreEqual(0, client.ExitCode)
+        foreach (line in ["out Hello, World!", "out step 0", "out step 1", "out step 2", "out total 3 big 1234567890123 f 1.5"]) {
+            Testing.Assert.IsTrue(got.Log.Contains(line), line + ": " + "|".Join(got.Log))
+        }
+        Testing.Assert.AreEqual(0, client.Unreadable, client.FirstUnreadable)
+        uart.Close()
+    }
+
     static Spark.Services.DebugUart UartWithOwnLine() {
         var uart = new Spark.Services.DebugUart()
         uart.Begin(new Spark.Services.SerialLink("/dev/ttyUSB-none"))
@@ -976,5 +1077,92 @@ class FakeBoard : Spark.Services.ISerialLink {
         this.pending = this.pending.Substring(n)
         this.Pieces = this.Pieces + 1
         return piece
+    }
+}
+
+// A board whose agent answers every frame with a hello that is framed right (checksum and all) but no JSON - what an ESP8266 debug build said with the nano
+// printf of newlib ("%lld" -> "ld"). Silent: it says nothing at all.
+class NanoBoard : Spark.Services.ISerialLink {
+    string pending = "I (140) boot: Loaded app from partition at offset 0x10000\r\n"
+    public defined int Asked = 0
+    public bool Silent = false
+    public bool Open() { return true }
+    public undefined Close() { }
+    public bool Reset() { return false }
+    public bool Write(string text) {
+        this.Asked = this.Asked + 1
+        if (!this.Silent) { this.pending = this.pending + Spark.Services.DebugFraming.Frame("{\"event\":\"hello\",\"protocol\":ld,\"token\":\"\",\"engine\":\"native\",\"pid\":ld,\"target\":\"esp8266\"}") + "\r\n" }
+        return true
+    }
+    public string Read() {
+        if (this.Silent) { return "" }
+        var r = this.pending
+        this.pending = ""
+        return r
+    }
+}
+
+// An ESP32 in QEMU (Espressif's qemu-system-xtensa -machine esp32, the merged flash image): its UART 0 is a TCP server of QEMU that waits for the line before the
+// chip starts (nothing of the boot is lost). Reset starts QEMU anew, Close stops it.
+class QemuBoard : Spark.Services.ISerialLink {
+    string qemu
+    string flash
+    Spark.Services.Job job = undefined
+    Net.TcpClient conn = undefined
+    byte chunk[]
+    public defined int Resets = 0
+    public string Error = ""
+    construct(string qemu, string flash) {
+        this.qemu = qemu
+        this.flash = flash
+        this.chunk = new byte[4096]
+    }
+    public bool Open() { return true }
+    public undefined Close() {
+        if (this.conn != undefined) {
+            try { this.conn.Close() } catch (Exception e) { }
+            this.conn = undefined
+        }
+        if (this.job != undefined && !this.job.Finished) { this.job.Kill() }
+    }
+    public bool Reset() {
+        this.Close()
+        this.Resets = this.Resets + 1
+        // (a free port: the system picks one for a listener, QEMU takes it after)
+        var probe = new Net.TcpListener("127.0.0.1", 0)
+        var port = probe.Port
+        probe.Close()
+        var args = new List<string>()
+        foreach (a in ["-nographic", "-machine", "esp32", "-drive", "file=" + this.flash + ",if=mtd,format=raw", "-monitor", "none",
+            "-serial", "tcp:127.0.0.1:" + port + ",server=on,wait=on"]) { args.Add(a) }
+        this.job = new Spark.Services.Job(this.qemu, args)
+        this.job.KeepOutput = true
+        if (!this.job.Start()) {
+            this.Error = "QEMU did not start: " + this.qemu
+            return false
+        }
+        var until = Spark.Services.Clock.Ticks() + 20000
+        while (this.conn == undefined && Spark.Services.Clock.Ticks() < until) {
+            this.job.Pump()
+            try { this.conn = new Net.TcpClient("127.0.0.1", port, 1000) } catch (Exception e) { Sleep(100) }
+        }
+        if (this.conn == undefined) { this.Error = "no line to QEMU: " + this.job.Output + this.job.Error }
+        return this.conn != undefined
+    }
+    public bool Write(string text) {
+        if (this.conn == undefined) { return false }
+        try { this.conn.WriteString(text) } catch (Exception e) { return false }
+        return true
+    }
+    public string Read() {
+        if (this.conn == undefined) { return "" }
+        if (this.job != undefined) { this.job.Pump() }
+        var got = ""
+        while (this.conn.WaitReadable(0)) {
+            var n = this.conn.Read(this.chunk, 0, this.chunk.length)
+            if (n <= 0) { break }
+            for (int i = 0; i < n; i++) { got = got + this.chunk[i].ToChar() }
+        }
+        return got
     }
 }

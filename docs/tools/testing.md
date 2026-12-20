@@ -376,6 +376,8 @@ into (from `Source/` next to forge-c, `forge-c install-standard`), not the folde
 
 **Debugging over the serial line** (`retro/dos16-debug`, `retro/dos32-debug`, `retro/bios16-debug`; `needs: watcom dosbox-x python3`, QEMU for `bios16`): the debug build runs in the emulator with COM1 connected to a TCP port (`tests/retro/tools/dosbox-serial.sh`, `qemu-bios-serial.sh`) and `tests/retro/tools/dbgclient.py` is the debugger - hello, breakpoint, variables, `evaluate`, step, input line, console output, exit ([old PCs](../targets/dos.md)).
 
+**Debugging an ESP32 in QEMU** (`tools/tests/esp32-qemu-debug.sh <forge> [<work folder>]`; needs ESP-IDF 5.x with its environment and Espressif's `qemu-system-xtensa`, says *skipped* without them): builds a debug build into an ESP-IDF project as spark does, merges the flash image and runs spark's test `DebugTests.UartEsp32Qemu` - QEMU's UART on TCP, spark's `DebugUart` on the other end: hello, breakpoint, scopes, call stack, step, evaluate, output, the end ([ESP32](../targets/esp32.md#the-debugger-in-qemu)).
+
 The cases: the program of objects, strings, units, exceptions, `word` and a fire thread on each target (the widths of the target: `word` has 16 bits on dos16,
 win16 and bios16); DOS paths, arrays and buffers over 64 KB, scene3d, `machine`, `dos` and `xms`, `x86` (the protected mode; the long mode under FreeDOS and
 the stubs booted without DOS), the serial and the parallel port (into files of DOSBox-X), graphics (checksums of the framebuffers, PNG), `windows` in Mode 13h
