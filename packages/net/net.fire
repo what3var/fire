@@ -162,10 +162,10 @@ namespace Net {
     // Name resolution.
     class Dns {
         // The addresses of a name as text (IPv4 and IPv6); a literal address gives itself.
-        public static List Resolve(string host) {
+        public static List<string> Resolve(string host) {
             var all = __NetResolve(host)
             if (all == undefined) { Net.NetErrors.Throw() }
-            var list = new List()
+            var list = new List<string>()
             for (var i = 0; i < all.length; i++) { list.Add(all[i]) }
             return list
         }

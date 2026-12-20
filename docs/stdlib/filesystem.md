@@ -40,7 +40,7 @@ Text only - nothing is read from the disk (except `GetFullPath`, which uses the 
 ## `IO.File`
 
 `Exists`, `Size` (bytes), `GetLastWriteTime` / `GetLastWriteTimeUtc` (a `DateTime` of `time`), `Delete` (a missing file is not an error), `Copy(source, target,
-overwrite = false)`, `Move(source, target, overwrite = false)`; whole files: `ReadAllText`, `WriteAllText`, `AppendAllText`, `ReadAllLines` (a `List`), `WriteAllLines`,
+overwrite = false)`, `Move(source, target, overwrite = false)`; whole files: `ReadAllText`, `WriteAllText`, `AppendAllText`, `ReadAllLines` (a `List<string>`), `WriteAllLines`,
 `AppendAllLines` (a `List` or an array), `ReadAllBytes`, `WriteAllBytes`, `AppendAllBytes`; streams: `Open(path, mode, access)`, `OpenRead`, `OpenWrite`, `Create`
 (an `IO.FileStream`), `OpenText` (an `IO.TextReader`), `CreateText`, `AppendText` (an `IO.TextWriter`). Text is UTF-8.
 

@@ -59,10 +59,10 @@ namespace Spi {
         public static bool Available() { return __SpiSupported() == 1 }
 
         // The names of the devices: "sim" first, then the real ones ("spidev0.0", ... on Linux, "spi-2" and "spi-3" on an ESP32).
-        public static List Devices() {
+        public static List<string> Devices() {
             var all = __SpiDevices()
             if (all == undefined) { Spi.Errors.Throw() }
-            var list = new List()
+            var list = new List<string>()
             for (var i = 0; i < all.length; i++) { list.Add(all[i]) }
             return list
         }

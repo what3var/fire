@@ -40,8 +40,8 @@ dev.Close()                                        // also done by the destructo
 | Member | |
 |---|---|
 | `static bool Available()` | libusb / WinUSB is there |
-| `static List Devices()` | `Usb.DeviceInfo` of every device, `"sim"` first |
-| `static List Find(int vendorId, int productId, string serialNumber = "")` | the matching devices |
+| `static List<Usb.DeviceInfo> Devices()` | `Usb.DeviceInfo` of every device, `"sim"` first |
+| `static List<Usb.DeviceInfo> Find(int vendorId, int productId, string serialNumber = "")` | the matching devices |
 
 `Usb.DeviceInfo`: `Id`, `VendorId`, `ProductId`, `DeviceClass`, `Manufacturer`, `Product`, `SerialNumber`, `Bus`, `Address`
 (the strings are empty when the device cannot be opened to read them, e.g. without permission).
@@ -51,7 +51,7 @@ dev.Close()                                        // also done by the destructo
 | Member | |
 |---|---|
 | `new Usb.Device(id)` / `new Usb.Device(vendorId, productId, serial = "")` | opens the device (`NotFoundException`, `PermissionException`, `BusyException`) |
-| `List Endpoints()` | `Usb.Endpoint`: `Interface`, `AlternateSetting`, `Address`, `Type` (`Usb.TransferType`), `MaxPacketSize`, `InterfaceClass`, `IsIn` |
+| `List<Usb.Endpoint> Endpoints()` | `Usb.Endpoint`: `Interface`, `AlternateSetting`, `Address`, `Type` (`Usb.TransferType`), `MaxPacketSize`, `InterfaceClass`, `IsIn` |
 | `ClaimInterface(n = 0)`, `ReleaseInterface(n = 0)`, `SetAlternateSetting(itf, alt)` | an interface must be claimed before its endpoints are used; on Linux a kernel driver that holds it is detached meanwhile |
 | `int Control(requestType, request, value, index, byte data[], offset = 0, length = -1, timeout = 1000)` | a control transfer; bit 7 of `requestType` gives the direction |
 | `byte[] ControlIn(requestType, request, value, index, length, timeout = 1000)` | reads up to `length` bytes |

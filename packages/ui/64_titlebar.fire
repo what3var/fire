@@ -87,7 +87,7 @@ namespace UI {
         bool CanMax(Root root) { return this.CanMaximize && this.Floating(root) == undefined && (root == undefined || root.Window == undefined || root.Window.Resizable) }
 
         // The buttons shown, from the left: their kinds (0 minimize, 1 maximize, 2 close), by the rule.
-        public List Shown(Root root) {
+        public List<int> Shown(Root root) {
             var kinds = new List<int>()
             if (!this.ShowButtons) { return kinds }
             var rule = this.Rule()

@@ -1,10 +1,10 @@
 namespace UI {
     // A polyline of points (part of a Geometry): `points` is [x0, y0, x1, y1, ...] as a list, `closed` connects end and start.
     class Figure {
-        public List Points
+        public List<int> Points
         public bool Closed = false
 
-        construct() { this.Points = new List() }
+        construct() { this.Points = new List<int>() }
 
         public defined int Count() { return this.Points.Count / 2 }
 
@@ -19,7 +19,7 @@ namespace UI {
     // A shape made of polylines: MoveTo/LineTo/QuadTo/CubicTo/Close as with a path (curves are broken into segments), AddEllipse/AddArc/AddRect, or
     // `Geometry.Parse("M 10 10 L 50 10 L 50 40 Z")` with the notation of SVG paths (M L H V C Q A Z, lower case = relative; numbers are integers, decimal places are dropped).
     class Geometry {
-        public List Figures
+        public List<UI.Figure> Figures
         // the current point (start of the next segment) and the start of the current figure
         defined int cx = 0
         defined int cy = 0
@@ -33,7 +33,7 @@ namespace UI {
         public string GlyphText
         public string GlyphFont = ""
 
-        construct() { this.Figures = new List() }
+        construct() { this.Figures = new List<UI.Figure>() }
 
         // A symbol from a font of icons: `text` (one character, e.g. "\uE001") in the font `font`. It fills the square it is drawn in (the font's em) and
         // takes the colour of the text - sharp and smooth at every size, with holes, as the outlines of the font have them.

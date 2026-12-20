@@ -453,7 +453,7 @@ namespace Setup {
         static List<Setup.PackageManager> managers = undefined
 
         /// The tools fire knows (git; and what Define added).
-        public static List Catalog() {
+        public static List<Setup.ToolDefinition> Catalog() {
             if (Setup.Tools.all != undefined) { return Setup.Tools.all }
             Setup.Tools.all = new List<Setup.ToolDefinition>()
             List<Setup.ToolDefinition> all = Setup.Tools.all
@@ -469,7 +469,7 @@ namespace Setup {
         }
 
         /// The package managers fire knows, in the order they are tried (and what DefineManager added, before them).
-        public static List Managers() {
+        public static List<Setup.PackageManager> Managers() {
             if (Setup.Tools.managers != undefined) { return Setup.Tools.managers }
             Setup.Tools.managers = new List<Setup.PackageManager>()
             List<Setup.PackageManager> m = Setup.Tools.managers
@@ -494,7 +494,7 @@ namespace Setup {
         public static undefined Define(ToolDefinition tool) {
             var all = Setup.Tools.Catalog()
             for (int i = 0; i < all.Count; i++) {
-                Setup.ToolDefinition known = all[i]!Setup.ToolDefinition
+                Setup.ToolDefinition known = all[i]
                 if (known.Name == tool.Name) {
                     all.RemoveAt(i)
                     break
@@ -507,7 +507,7 @@ namespace Setup {
         public static undefined DefineManager(PackageManager manager) {
             var m = Setup.Tools.Managers()
             for (int i = 0; i < m.Count; i++) {
-                Setup.PackageManager known = m[i]!Setup.PackageManager
+                Setup.PackageManager known = m[i]
                 if (known.Name == manager.Name) {
                     m.RemoveAt(i)
                     break
@@ -519,7 +519,7 @@ namespace Setup {
         /// The tool of the table by its name; undefined when there is none.
         public static ToolDefinition Definition(string name) {
             foreach (x in Setup.Tools.Catalog()) {
-                Setup.ToolDefinition t = x!Setup.ToolDefinition
+                Setup.ToolDefinition t = x
                 if (t.Name == name) { return t }
             }
             return undefined
@@ -612,13 +612,13 @@ namespace Setup {
             var order = new List<Setup.PackageManager>()
             foreach (id in host.SystemIds()) {
                 foreach (x in Setup.Tools.Managers()) {
-                    Setup.PackageManager m = x!Setup.PackageManager
+                    Setup.PackageManager m = x
                     if (m.Platform == host.Platform && m.Systems.Contains(id) && !order.Contains(m)) { order.Add(m) }
                 }
             }
             var named = order.Count
             foreach (x in Setup.Tools.Managers()) {
-                Setup.PackageManager m = x!Setup.PackageManager
+                Setup.PackageManager m = x
                 if (m.Platform == host.Platform && !order.Contains(m)) { order.Add(m) }
             }
             Setup.PackageManager chosen = undefined

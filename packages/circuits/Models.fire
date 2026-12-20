@@ -105,9 +105,9 @@ namespace Circuits {
         }
 
         /// <summary>The names of the models of a kind ("D", "NPN", ...; "" for all).</summary>
-        public static List Names(string kind = "") {
+        public static List<string> Names(string kind = "") {
             Circuits.Models.Fill()
-            var names = new List()
+            var names = new List<string>()
             foreach (m in Circuits.Models.all) {
                 if (kind == "" || m.Kind == kind.ToUpper()) { names.Add(m.Name) }
             }

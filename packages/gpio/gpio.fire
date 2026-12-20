@@ -70,10 +70,10 @@ namespace Gpio {
         static bool Available() { return __GpioSupported() == 1 }
 
         // The names of the chips: "sim" first, then the real ones ("gpiochip0", ... on Linux, "gpio" on an ESP32).
-        public static List Chips() {
+        public static List<string> Chips() {
             var all = __GpioChips()
             if (all == undefined) { Gpio.Errors.Throw() }
-            var list = new List()
+            var list = new List<string>()
             for (var i = 0; i < all.length; i++) { list.Add(all[i]) }
             return list
         }

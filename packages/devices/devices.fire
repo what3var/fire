@@ -225,18 +225,18 @@ class Device : IDevice {
 /// <summary>A driver: it knows a kind of device and makes the devices of this machine (Refresh). Derive from it for devices of your own.</summary>
 class Driver {
     string name
-    protected List devices
+    protected List<Device> devices
 
     construct(string name) {
         this.name = name
-        this.devices = new List()
+        this.devices = new List<Device>()
     }
 
     /// <summary>The name of the driver - the first part of the identifiers of its devices.</summary>
     public string Name() { return this.name }
 
     /// <summary>The devices it found (Refresh looks again).</summary>
-    public List Devices() { return this.devices }
+    public List<Device> Devices() { return this.devices }
 
     /// <summary>Looks for devices: new ones are added, known ones stay. `fastScan`: without testing whether each is available.</summary>
     public undefined Refresh(bool fastScan = true) { }
@@ -244,7 +244,7 @@ class Driver {
     /// <summary>The device of this name (undefined if there is none). A driver may make one on demand (I2C: `i2c-1/0x48`).</summary>
     public Device Find(string name) {
         foreach (d in this.devices) {
-            if (d.Name == name) { return d!Device }
+            if (d.Name == name) { return d }
         }
         return undefined
     }
@@ -301,7 +301,7 @@ class Simulation {
 
 /// <summary>The drivers of the program and their devices. Without a driver of its own the program gets the serial driver (`SerialDriver`) the first time it asks.</summary>
 class DeviceManager {
-    static List drivers
+    static List<Driver> drivers
     static DeviceHost host
 
     /// <summary>What the host offers (see DeviceHost); a program may set its own.</summary>
@@ -320,9 +320,9 @@ class DeviceManager {
         }
     }
 
-    public static List Drivers() {
+    public static List<Driver> Drivers() {
         if (DeviceManager.drivers == undefined) {
-            var list = new List()
+            var list = new List<Driver>()
             list.TakeGlobal()
             DeviceManager.drivers = list
         }
@@ -358,9 +358,9 @@ class DeviceManager {
     }
 
     /// <summary>All devices of all drivers.</summary>
-    public static List Devices() {
+    public static List<Device> Devices() {
         DeviceManager.EnsureDrivers()
-        var result = new List()
+        var result = new List<Device>()
         foreach (d in DeviceManager.drivers) {
             foreach (device in d.Devices()) { result.Add(device) }
         }
@@ -388,7 +388,7 @@ class DeviceManager {
         DeviceManager.EnsureDrivers()
         foreach (d in DeviceManager.drivers) {
             foreach (device in d.Devices()) {
-                if (device.Identifier() == identifier) { return device!Device }
+                if (device.Identifier() == identifier) { return device }
             }
         }
         // `driver:name`: the driver may make it (an I2C device at an address)
@@ -410,7 +410,7 @@ class DeviceManager {
             foreach (device in d.Devices()) {
                 if (device.Name == identifier) {
                     if (single != undefined) { return undefined }
-                    single = device!Device
+                    single = device
                 }
             }
         }
@@ -509,7 +509,8 @@ class SerialDriver : Driver {
             if (h < 0) { continue }
             var known = false
             foreach (d in this.devices) {
-                if (d.Handle == h) { known = true }
+                SerialPort port = d!SerialPort
+                if (port.Handle == h) { known = true }
             }
             if (!known) { this.Add(new SerialPort(this, h)) }
         }
@@ -517,7 +518,7 @@ class SerialDriver : Driver {
 
     public override Device Find(string name) {
         foreach (d in this.devices) {
-            if (d.Name == name || d.Identifier() == "serial:" + name) { return d!Device }
+            if (d.Name == name || d.Identifier() == "serial:" + name) { return d }
         }
         return undefined
     }

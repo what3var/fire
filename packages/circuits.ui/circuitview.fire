@@ -161,7 +161,7 @@ namespace UI {
         public string PlaceType { get { return this.placeType } }
 
         /// <summary>The selected elements.</summary>
-        public List Selection() { return this.selection }
+        public List<Circuits.Element> Selection() { return this.selection }
 
         /// <summary>The selected element (the first one; undefined if none).</summary>
         public Circuits.Element SelectedElement {
@@ -589,8 +589,8 @@ namespace UI {
 
         /// <summary>What can be operated while the circuit runs: potentiometers (a group once), switches, push buttons, selector switches and logic inputs.
         /// Each line: "index|kind|name|value|range", kind slider / switch / button / choice / logic; the value of a slider is the position 0..1.</summary>
-        public List Positions() {
-            var lines = new List()
+        public List<string> Positions() {
+            var lines = new List<string>()
             var groups = new List()
             var els = this.Schematic.Elements()
             for (int i = 0; i < els.Count; i++) {
@@ -635,8 +635,8 @@ namespace UI {
 
         /// <summary>The ports of the circuit (its Pin elements) and the parts that connect it to the devices of a program (GPIO line, I2C, SPI): each line
         /// "index|type|name|key|value" - the key is the property that names the port or binds the device (port, line, address; "" for none).</summary>
-        public List Ports() {
-            var lines = new List()
+        public List<string> Ports() {
+            var lines = new List<string>()
             var els = this.Schematic.Elements()
             for (int i = 0; i < els.Count; i++) {
                 Circuits.Element e = els[i]
@@ -656,8 +656,8 @@ namespace UI {
 
         /// <summary>The inputs and outputs of the circuit: each line "index|name|direction|pin|color|error" (direction input/output, pin "R1.2", color "#RRGGBB",
         /// error what is wrong with it - "" if nothing).</summary>
-        public List PortLines() {
-            var lines = new List()
+        public List<string> PortLines() {
+            var lines = new List<string>()
             var defs = this.Schematic.PortDefinitions()
             for (int i = 0; i < defs.Count; i++) {
                 Circuits.PortDefinition d = defs[i]
@@ -667,7 +667,7 @@ namespace UI {
         }
 
         /// <summary>The pins an input or output can be bound to ("R1.1", "R1.2", ...).</summary>
-        public List PinNames() { return this.Schematic.PinNames() }
+        public List<string> PinNames() { return this.Schematic.PinNames() }
 
         /// <summary>Adds an input ("input") or output ("output") with the next free name and color (with undo); bound to `pin` if it is given.</summary>
         public undefined AddPort(string direction, string pin = "") {
@@ -1090,8 +1090,8 @@ namespace UI {
 
         /// <summary>The lines of the info box for an element: its kind and name, its values with a unit, the voltage, current and power - for a scope or a
         /// probe what it measured (max, min, peak to peak, average, rms, frequency, period; the strongest line of a spectrum).</summary>
-        public List InfoLines(Circuits.Element e) {
-            var lines = new List()
+        public List<string> InfoLines(Circuits.Element e) {
+            var lines = new List<string>()
             var t = e.Type
             if (t == "Wire" || t == "Text" || t == "Label" || t == "Ground") { return lines }
             var head = t

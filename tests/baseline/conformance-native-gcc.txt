@@ -1,6 +1,7 @@
-# run: conformance, native, gcc: the group native as native programs (release) - the raw form is List<any>, Dec 19
-# command: forge conformance native --engine native --toolchain gcc --list -j 4
+# run: conformance, native, gcc: the group native as native programs (release) - the public lists of the packages typed, Dec 20
+# command: forge conformance native --engine native --toolchain gcc --list
 # env: Linux x86_64 (4 vCPU VM), gcc 13.3; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
+# env: a busy machine: 1460 and 1470 (when the thread starts against the busy main program) were red in the full run, rerun alone (--filter, merged): 1460 right; 1470 red also on the state before (1 of 3 runs right on both)
 # counts: 711 right, 1 wrong, 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
@@ -170,7 +171,7 @@ native/1430-threads-programmende-wartet-auf-fire-threads-dan [native] right
 native/1440-threads-catch-terminate-v-laeuft-im-hauptprogram [native] right
 native/1450-threads-catch-threads-faengt-die-ausnahme-eines [native] right
 native/1460-threads-taking-der-thread-bekommt-eine-isolierte [native] right
-native/1470-threads-leave-laeuft-durch-finally-kein-catch-fa [native] right
+native/1470-threads-leave-laeuft-durch-finally-kein-catch-fa [native] wrong - RELEASE
 native/1480-threads-leave-aus-einer-funktion-im-thread-final [native] right
 native/1490-await-ein-aufruf-geliehen-ohne-kopie-die-blockfo [native] right
 native/1500-await-await-ergebnisse-in-der-reihenfolge-der-kl [native] right
@@ -671,7 +672,7 @@ native/5495-memory-does-not-grow-with-the-frames-containers-that-are-cleared-and
 native/5496-items-nodes-rows-and-pages-are-destroyed-only-when-their-control-owns-them [native] right
 native/5497-memory-does-not-grow-with-the-rounds-lists-trees-and-menus-whose-items-are-owned-by-the-control-and-cleared [native] right
 native/5498-switching-the-language-of-the-editor-does-not-leave-a-lexer-behind-and-leaves-the-one-of-the-program [native] right
-native/5499-the-file-dialog-painted-again-and-again-with-marks-and-folders-keeps-its-memory [native] wrong - RELEASE
+native/5499-the-file-dialog-painted-again-and-again-with-marks-and-folders-keeps-its-memory [native] right
 native/5500-without-an-optimiser-gcc-o0-the-same-results [native] right
 native/5501-a-combo-box-that-goes-takes-its-drop-down-list-along-the-root-does-not-keep-it [native] right
 native/5510-a-loop-over-the-globals-of-the-main-program-stays-in-c-numbers [cgen] right

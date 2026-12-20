@@ -64,6 +64,16 @@ gave a raw list).
 Open (not decided here): the type arguments of interfaces at run time; type arguments of type arguments (`Json.Deserialize<List<int>>` gives a
 raw list, `List<List<int>>` takes one); many public functions of the packages still return a raw `List` (they fit `List` and `List<any>`, not `List<T>`).
 
+**Nachtrag, the same day: the lists of the packages are typed.** The owner on the open point above: **"Es wäre schön, wenn die typisiert werden"**. Every
+public or protected member of the packages whose type was a raw generic (return values, fields, properties) now names its type arguments - 97 members
+in 27 packages: data 16, ui 15, linq 9, circuits.ui 6, ui.docking 6, scene3d 5, devices 4, assistant 4, circuits 3, data.memory 3, usb 3, audio 2,
+filesystem 2, graphics 2, http.pages 2, i2c 2, setup 2, wifi 2, ai 1, ai.agent 1, data.sqlserver 1, dialogs 1, gpio 1, http 1, mcp 1, net 1, spi 1
+(`List<string>` for names, `List<Usb.DeviceInfo>`, `List<Device>`, `List<Data.SchemaTable>`, `List<int>` for numbers, ...; the `new` inside with them).
+Where the elements are of any type by nature it is written `List<any>` (`Query<any>`, `IEnumerator<any>`): `db.QueryList`/`db.All(typeName)` (the class
+is named at run time), the rows and parameter values of data and data.memory, the lists a control shows (`ItemsSource`, `Items`, `Rows()`,
+`CollectionView.Source`), `PropertyItem.Targets`, linq's `SelectField`/`SelectProperty`/`SelectMember`/`SelectMany`. Parameters stay raw (a raw parameter
+takes every `List<T>`). Found on the way: `TouchingIn` of scene3d.physics read `o.h` (the field is `H`) - hidden by the raw list, an error now, fixed.
+
 ### Nachtrag 19.12.2026: die Laufvariable von `foreach` über eine `List<T>` ist ein `T` - geprüft wie `T v = element`, in VM und nativ (Option (a))
 
 (Written in English like the docs; the older entries of this file are German.) **Question** (docs/BENCHMARKS.md "Teil 4", open question of the spec): the type

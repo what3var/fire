@@ -1,6 +1,7 @@
-# run: conformance, VM: every group of tests/cases except vm-life - the raw form is List<any>, Dec 19
-# command: forge conformance --engine vm --list -j 4
+# run: conformance, VM: every group of tests/cases except vm-life - the public lists of the packages typed, Dec 20
+# command: forge conformance --engine vm --list
 # env: Linux x86_64 (4 vCPU VM), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
+# env: a busy machine: 5494 (resident memory) was red in the full run and is right alone (--filter, merged)
 # counts: 1486 right, 3 skip
 diag/0010-warn-7-the-top-level right
 diag/0020-class-cache right

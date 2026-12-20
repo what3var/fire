@@ -42,7 +42,7 @@ namespace AI {
         // 0: a random seed; another number: the same answer for the same prompt.
         public int Seed = 0
         // Texts that end the answer (they are not part of it).
-        public List Stops = new List()
+        public List<string> Stops = new List<string>()
 
         // The most likely answer, always the same.
         public static AI.Settings Exact(int maxTokens = 512) {

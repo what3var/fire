@@ -65,10 +65,10 @@ namespace I2c {
         public static bool Available() { return __I2cSupported() == 1 }
 
         // The names of the buses: "sim" first, then the real ones ("i2c-1", ... on Linux, "i2c-0" on an ESP32).
-        public static List Buses() {
+        public static List<string> Buses() {
             var all = __I2cBuses()
             if (all == undefined) { I2c.Errors.Throw() }
-            var list = new List()
+            var list = new List<string>()
             for (var i = 0; i < all.length; i++) { list.Add(all[i]) }
             return list
         }
@@ -185,8 +185,8 @@ namespace I2c {
         }
 
         // The addresses (a list of numbers) that answer: 0x08 .. 0x77 are the addresses of devices, the rest is reserved.
-        public List Scan() {
-            var found = new List()
+        public List<int> Scan() {
+            var found = new List<int>()
             for (var a = 8; a < 120; a++) {
                 if (this.Probe(a)) { found.Add(a) }
             }
@@ -354,7 +354,7 @@ class I2cDriver : Driver {
         var slash = name.IndexOf("/")
         if (slash < 0) {
             foreach (d in this.devices) {
-                if (d.Name == name) { return d!Device }
+                if (d.Name == name) { return d }
             }
             return undefined
         }

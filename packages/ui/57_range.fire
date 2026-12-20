@@ -272,7 +272,7 @@ namespace UI {
         }
 
         // The list of choices: another list is shown without being owned; `undefined` shows the own list again.
-        public List ItemsSource {
+        public List<any> ItemsSource {
             get { return this.items }
             set {
                 if (value == undefined) { this.SetItems(this.homeItems, false) }

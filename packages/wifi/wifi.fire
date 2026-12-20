@@ -104,10 +104,10 @@ namespace WiFi {
         public static bool Available() { return __WiFiSupported() == 1 }
 
         // The names of the interfaces: "sim" first, then the real ones ("wifi" on an ESP32).
-        public static List Interfaces() {
+        public static List<string> Interfaces() {
             var all = __WiFiInterfaces()
             if (all == undefined) { WiFi.Errors.Throw() }
-            var list = new List()
+            var list = new List<string>()
             for (var i = 0; i < all.length; i++) { list.Add(all[i]) }
             return list
         }
@@ -169,7 +169,7 @@ namespace WiFi {
         }
 
         // The networks in range, strongest first (a list of WiFi.Network). Waits up to `timeout` (default 15 s) for the scan to finish: WiFi.TimeoutException.
-        public List Scan(any timeout = 15s) {
+        public List<WiFi.Network> Scan(any timeout = 15s) {
             this.Check()
             if (!__WiFiScanBegin(this.handle)) { WiFi.Errors.Throw() }
             var deadline = WiFi.Clock.Deadline(WiFi.Clock.Millis(timeout))
@@ -182,7 +182,7 @@ namespace WiFi {
                 WiFi.Clock.Pause(deadline, tries)
                 tries = tries + 1
             }
-            var list = new List()
+            var list = new List<WiFi.Network>()
             var count = __WiFiScanCount(this.handle)
             for (var i = 0; i < count; i++) {
                 var n = new WiFi.Network(__WiFiScanSsid(this.handle, i), __WiFiScanBssid(this.handle, i), __WiFiScanInfo(this.handle, i, 0), __WiFiScanInfo(this.handle, i, 1), __WiFiScanInfo(this.handle, i, 2))

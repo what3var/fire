@@ -3226,7 +3226,7 @@ not through `#using`). The names are those of .NET ([Files, directories and path
 var f = IO.Path.Combine("data", "notes.txt")
 IO.Directory.CreateDirectory("data")
 IO.File.WriteAllText(f, "Greetings\nsecond line")
-foreach (line in IO.File.ReadAllLines(f)) { print(line) }   // a List of strings (.Count, [i])
+foreach (line in IO.File.ReadAllLines(f)) { print(line) }   // a List<string> (.Count, [i])
 print(IO.File.Size(f) + " bytes, modified " + IO.File.GetLastWriteTime(f))   // a DateTime (local time)
 IO.File.Copy(f, "backup.txt", true)
 foreach (name in IO.Directory.GetFiles("data", "*.txt")) { print(IO.Path.GetFileName(name)) }
@@ -3234,7 +3234,7 @@ foreach (name in IO.Directory.GetFiles("data", "*.txt")) { print(IO.Path.GetFile
 
 | Class | Methods |
 |---|---|
-| `IO.File` | `Exists`, `Size`, `GetLastWriteTime`/`GetLastWriteTimeUtc` (DateTime), `Delete` (a missing file is not an error), `Copy(source, target, overwrite = false)`, `Move(source, target, overwrite = false)`, `Open(path, mode, access)`, `OpenRead`, `OpenWrite`, `Create`, `OpenText`, `CreateText`, `AppendText`, `ReadAllBytes`, `WriteAllBytes`, `AppendAllBytes`, `ReadAllText`, `WriteAllText`, `AppendAllText`, `ReadAllLines` (returns a `List`), `WriteAllLines`, `AppendAllLines` (List or array) |
+| `IO.File` | `Exists`, `Size`, `GetLastWriteTime`/`GetLastWriteTimeUtc` (DateTime), `Delete` (a missing file is not an error), `Copy(source, target, overwrite = false)`, `Move(source, target, overwrite = false)`, `Open(path, mode, access)`, `OpenRead`, `OpenWrite`, `Create`, `OpenText`, `CreateText`, `AppendText`, `ReadAllBytes`, `WriteAllBytes`, `AppendAllBytes`, `ReadAllText`, `WriteAllText`, `AppendAllText`, `ReadAllLines` (returns a `List<string>`), `WriteAllLines`, `AppendAllLines` (List or array) |
 | `IO.Directory` | `Exists`, `CreateDirectory` (also intermediate directories, an existing one is not an error), `Delete(path, recursive = false)`, `Move`, `GetFiles(path, pattern = "*", searchOption)`, `GetDirectories(...)`, `GetFileSystemEntries(...)` (full paths as a sorted `List`; `IO.SearchOption.AllDirectories` or `true` for the subdirectories), `GetParent`, `GetDirectoryRoot`, `GetLogicalDrives`, `GetLastWriteTime`, `GetCurrentDirectory`, `SetCurrentDirectory`, `GetHomeDirectory` |
 | `IO.Path` | `Combine(a, b[, c[, d]])` (an absolute part discards everything before it), `GetFileName`, `GetFileNameWithoutExtension`, `GetExtension` (with the dot), `HasExtension`, `ChangeExtension`, `GetDirectoryName`, `GetFullPath`, `GetRelativePath`, `GetPathRoot`, `IsPathRooted`, `IsPathFullyQualified`, `GetTempPath`, `GetTempFileName`, `DirectorySeparatorChar` |
 | `IO.Utf8` (`io`) | `GetBytes(text)`, `GetString(buffer[, offset, count])` |

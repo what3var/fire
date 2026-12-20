@@ -256,8 +256,8 @@ namespace IO {
         }
 
         // All lines as a List of strings (`foreach (line in ...)`, `.Count`, `[i]`).
-        public static List ReadAllLines(string path) {
-            return new List(__IOSplitLines(IO.File.ReadAllText(path)))
+        public static List<string> ReadAllLines(string path) {
+            return new List<string>(__IOSplitLines(IO.File.ReadAllText(path)))
         }
 
         // Each line of a List (or an array), each ended with "\n".
@@ -357,7 +357,7 @@ namespace IO {
         static string GetDirectoryRoot(string path) { return IO.Path.GetPathRoot(IO.Path.GetFullPath(path)) }
 
         // The drives ("C:\", "D:\") on Windows, "/" elsewhere.
-        public static List GetLogicalDrives() { return new List(__IORoots()) }
+        public static List<string> GetLogicalDrives() { return new List<string>(__IORoots()) }
 
         // The time of the last change (local time).
         public static DateTime GetLastWriteTime(string path) { return IO.Directory.GetLastWriteTimeUtc(path).ToLocal() }
