@@ -176,6 +176,18 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
 0. **Measure first.** The type checker gets the new rules as a diagnostic (a hidden option that reports every place the new rules would reject),
    run over packages, spark, samples and test cases: how many places use covariance of classes, a silent narrowing store, `byte b[] = intArray`,
    `x ! T`, `word` ↔ `int`. The numbers decide whether a phase is one step or split per package.
+   *Built (20.12.2026):* the environment variable `FIRE_TYPES_NEXT=1` makes the type checker report, as warnings, every place of the program's own
+   sources that these rules reject and today's checker accepts; `FIRE_TYPES_NEXT=all` also those of the prelude and of every source behind the
+   program, each with its file (`[module] file(line)`, `[-]` for the program's own) - the form of a measurement. The codes are a measurement only,
+   not in [errors](../tools/errors.md), and go when phases 2 and 3 make the places errors: `TN01` covariance of a type argument of a class (or of an
+   interface without declared variance; 3.1), `TN02` covariance of an array (3.4), `TN03` a narrowing store of a single number without a cast - a
+   value not proven to fit (a literal, a mask `x & 0xFF`, a cast to the width prove it), a wider width into a narrower, `word` ↔ `int`, `word` →
+   `byte`/`float` (4.2, 4.3), `TN04` a conversion inside a container (`byte b[] = intArray`, `int[]` → `IEnumerable<float>`, an array into
+   `IEnumerable<string>`; 4.1, 4.10), `TN05` a `!` with whitespace (`x ! T`, `x !T`, `x! T`, `copy ! x`, and `copy! x`, whose meaning changes;
+   4.2.1, 4.9), `TN06` a lambda or a method used as one that takes less than its target is called with or gives more (3.3), `TN07` the rest the
+   relation rejects (`class` silently into `string`, `any` into a byte buffer without a cast, a downcast inside `IEnumerable<…>`). It is a report
+   only: off, the output and the program file are byte for byte those of before. The cases `tests/cases/types/3100`-`3104` check it
+   (`//# env: FIRE_TYPES_NEXT=1`); the measurement is [TYPING_INVENTORY section 11](TYPING_INVENTORY.md).
 1. **Syntax, additive** (little breaks): `$` and `x$` / `copy$T` / `flat$T`; `copy!T`, `copy! x`, `flat!T`; the array cast with a width
    (`x!int[8][]`, `x!byte[]`); `is of List<int> l`, `is of int[] a`; `!`/`$` never alone; `out T`/`in T` on interface type parameters (parsed, the
    position check), `IReadOnlyList<out T>` in the prelude, `List<T>` and arrays implement it. VM and native.

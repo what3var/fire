@@ -1,0 +1,26 @@
+// TYPING phase 0 (FIRE_TYPES_NEXT): a single number stored without a cast where the new rules (TYPING 4.2, 4.3) want '!' or '$' - TN03. A literal
+// that fits the width and a mask that proves it are not reported. A report only: the stores cut as before.
+int n = 300
+byte b1 = 200
+byte b2 = n
+byte b3 = n & 0xFF
+int[8] s1 = 100
+int[8] s2 = n
+int[16] s3 = 1000
+int[8] s4 = s3
+word w1 = 5
+word w2 = n
+float fw = w1
+byte bw = w1
+float f = 1.5
+float[32] g = f
+int[8] small[2]
+small[0] = n
+small[1] = 7
+byte buf[] = new byte[2]
+buf[0] = n
+buf[1] = 255
+print(b1 + " " + b2 + " " + b3 + " " + s1 + " " + s2 + " " + s4 + " " + buf[0] + " " + small[0])
+//# env: FIRE_TYPES_NEXT=1
+//# modes: Release
+//# name: types: FIRE_TYPES_NEXT reports a narrowing store of a number without a cast (TN03), not a literal that fits

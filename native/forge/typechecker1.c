@@ -563,6 +563,7 @@ static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* targe
 }
 
 static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr, const char* parameter);
+static void TnAssign(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, FcExpr* valueExpr);   /* (typechecker_next.c: TYPING phase 0) */
 static void CheckAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
     CheckAssignableAt(t, value, target, line, what, code, valueExpr, streq0(code, TC_ArgumentCode) ? what : NULL);
 }
@@ -585,6 +586,7 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
     /* a value whose type is KNOWN to be no fit for the target: an error in both modes (decision of 13.12.2026; the cases above are the same). What is only not known - the
      * value is `any` - is CheckDynamicAssignable's: a warning in lax mode, an error in strict mode */
     if (!Assignable(t, value, target)) { ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, value), what, S_(t, target)), line); return; }
+    TnAssign(t, value, target, line, what, valueExpr);
     if (parameter && CheckNumberAsText(t, value, target, parameter, line)) { /* TC037 says it */ }
     else if (Strict(t) && target->kind == STK_String && !stIsDynamic(value) && value->kind != STK_String && value->kind != STK_Undefined)
         Report(t, TC_TextConversionCode, TF(t, "A value of type '%s' goes into %s, which is a 'string': it becomes its text (ToString()) - write '.ToString()' or '\"\" + ...' where that is meant", S_(t, value), what), line);
@@ -1778,4 +1780,5 @@ static FcList* ArgParams(FcTC* t, FcList* parameters, FcList* names, int argCoun
     return result;
 }
 
+#include "typechecker_next.c"   /* TYPING phase 0: FIRE_TYPES_NEXT, the report of what the new rules reject */
 #include "typechecker2.c"

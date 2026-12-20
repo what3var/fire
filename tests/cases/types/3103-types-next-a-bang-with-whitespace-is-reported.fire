@@ -1,0 +1,12 @@
+// TYPING phase 0 (FIRE_TYPES_NEXT): '!' is a prefix or a suffix, never alone (TYPING 4.2.1, 4.9) - 'x ! int', 'x !int', 'x! int' are reported (TN05);
+// 'x!int', 'x!' and an operator after 'x!' are not. A report only: the casts work as before.
+float f = 2.6
+int a = f!int
+int b = f !int
+int c = f! int
+int d = f ! int
+int e = f!
+print(a + " " + b + " " + c + " " + d + " " + e + " " + (f! + 1))
+//# env: FIRE_TYPES_NEXT=1
+//# modes: Release
+//# name: types: FIRE_TYPES_NEXT reports a '!' written with whitespace (TN05)

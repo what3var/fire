@@ -1794,6 +1794,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     const char* parameter = NULL;   /* TC037: the value goes into a parameter (a property's setter, an indexer's) */
     const FcST* overloadedIndex = NULL;   /* the index of a write through `operator[]` of several overloads: they are chosen with the value */
     const FcST* indexed = NULL;
+    const FcST* indexedArray = NULL;   /* (TYPING phase 0: an element of an array of a width) */
     int i;
     if (a->target->kind == EK_IdentifierExpr && fcIsTakeExpr(a->value)) CheckTakeIntoCopy(t, ((FcIdentifierExpr*)a->target)->name, a->h.line);
     switch (a->target->kind) {
@@ -1819,7 +1820,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
             FcDict* map;
             CheckIndexKind(t, tt, index, ix->h.line);
             NoteReceiverTypeArgs(t, (FcExpr*)ix, tt);
-            if (tt->kind == STK_Array) target = tt->element;
+            if (tt->kind == STK_Array) { target = tt->element; indexedArray = tt; }
             else if (tt->kind == STK_Class && (setter = FindMethod(t, tt, "SetIndex", 2, &map)) != NULL) {
                 FcLambdaParam* p1 = (FcLambdaParam*)setter->params->items[1];
                 target = DeclaredOrDynamic(t, p1->type, p1->arrayRanks->count, map);
@@ -1843,6 +1844,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     what = a->target->kind == EK_IdentifierExpr ? TF(t, "'%s'", ((FcIdentifierExpr*)a->target)->name) : a->target->kind == EK_MemberExpr ? TF(t, "'%s'", ((FcMemberExpr*)a->target)->name)
         : a->target->kind == EK_IndexExpr ? "an element" : "the target";
     CheckAssignableAt(t, value, target, a->h.line, what, TC_AssignCode, a->value, parameter);
+    if (indexedArray != NULL) TnElementStore(t, indexedArray, value, a->value, a->h.line);
     if (a->target->kind == EK_IdentifierExpr) {
         FcTypeRef* localType = LocalType(t, ((FcIdentifierExpr*)a->target)->name);
         if (localType) GuardLocalValue(t, a->value, value, target, localType, ((FcIdentifierExpr*)a->target)->name);

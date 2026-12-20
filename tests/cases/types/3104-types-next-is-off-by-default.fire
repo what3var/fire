@@ -1,0 +1,14 @@
+// TYPING phase 0: without FIRE_TYPES_NEXT the checker reports nothing of the new rules - the same program as 3100 and 3101 in part, no TN warning
+class Animal {}
+class Dog : Animal {}
+List<Dog> dogs = new List<Dog>()
+List<Animal> animals = dogs
+Dog pack[] = new Dog[2]
+Animal herd[] = pack
+int n = 300
+byte b = n
+float f = 2.6
+int c = f! int
+print(animals.Count + " " + herd.Length + " " + b + " " + c)
+//# modes: Release
+//# name: types: without FIRE_TYPES_NEXT no TN warning (the phase 0 report is off by default)

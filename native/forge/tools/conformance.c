@@ -38,6 +38,7 @@ typedef struct CfCase {
     char* build[8];          /* `//# build: <options>`: what the native build gets after its own options (`--stack-guard off`), split at the spaces */
     int buildCount;
     const char* sandbox;     /* `//# sandbox: <spec>`: the VM runs it under that policy (fire --sandbox=<spec>, docs/spec/SANDBOX.md); the native build has no sandbox, so no native run (NULL: none) */
+    char* env[2];            /* `//# env: NAME=VALUE`: set for the compiler of the case (FIRE_TYPES_NEXT=1, TYPING phase 0); env[0] NULL: none */
     bool nativeOnly;         /* `//# engine: native`: a case of the native build only (the VM does not run it - a property of the native code) */
     char* cgen;              /* `.cgen-contains`: patterns the generated C must (and with ! must not) contain (NULL: none) */
     char* steps;             /* a case of a suite (tests/<suite>/<case>/steps, conformance-steps.c): its steps (NULL: a case of tests/cases) */
@@ -365,6 +366,7 @@ static CfCase* cfLoadCase(const char* group, const char* dir, const char* name) 
         else if (strncmp(line, "//# windows: ", 13) == 0) k->windows = cfDup(line + 13);
         else if (strncmp(line, "//# sandbox: ", 13) == 0) k->sandbox = cfDup(line + 13);
         else if (strcmp(line, "//# engine: native") == 0) k->nativeOnly = true;
+        else if (strncmp(line, "//# env: ", 9) == 0 && strchr(line + 9, '=') != NULL) { k->env[0] = cfDup(line + 9); k->env[1] = NULL; }
         else if (strncmp(line, "//# build: ", 11) == 0) {
             char* p = line + 11;
             while (*p && k->buildCount < 8) {
@@ -532,7 +534,7 @@ static void cfVmCase(CfRunner* R, CfJob* j) {
             if (k->types) { argv[a++] = "--types"; argv[a++] = (char*)k->types; }
             for (d = 0; d < R->defineCount; d++) { argv[a++] = "-D"; argv[a++] = (char*)R->defines[d]; }
             argv[a] = NULL;
-            cfSpawn(R->self, argv, k->dir, R->compileTimeout, &compile);
+            cfSpawnEx(R->self, argv, k->dir, R->compileTimeout, k->env[0] ? k->env : NULL, NULL, &compile);
             if ((f = fopen(cerrPath, "wb")) != NULL) { fwrite(compile.err.p, 1, compile.err.len, f); fclose(f); }
             if ((f = fopen(codePath, "wb")) != NULL) { fprintf(f, "%d\n", compile.code); fclose(f); }
             cfRunFree(&compile);
@@ -901,7 +903,7 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
     { int b; for (b = 0; b < k->buildCount; b++) argv[a++] = k->build[b]; }   /* (`//# build: ...`) */
     argv[a] = NULL;
     remove(exe);
-    cfSpawn(R->self, argv, k->dir, R->buildTimeout, &build);
+    cfSpawnEx(R->self, argv, k->dir, R->buildTimeout, k->env[0] ? k->env : NULL, NULL, &build);
     /* a case with `.error`: the native build must refuse it with that message, as `bytecode` does for the VM */
     if (k->error) {
         if (build.code != 0 && ((build.out.p && strstr(build.out.p, k->error)) || (build.err.p && strstr(build.err.p, k->error)))) {
@@ -1168,7 +1170,7 @@ static const char* const cfUsage =
     "<case>.expected (.diagnostics, .error, .unhandled); --engine native builds the cases of the group native as native programs with the C compiler\n"
     "of this machine and runs them (all: both). The groups are the folders of tests/cases (default: all); <group>/<case>: the cases whose name starts so.\n"
     "A case with <case>.cgen-contains also has the C forge generates for it checked against the patterns there; `//# needs: ...` names what the machine\n"
-    "must have (else the case is not run, with the reason); `//# build: <options>` goes to its native build, `//# engine: native` runs it only there, `//# sandbox: <spec>` runs it in the VM\n"
+    "must have (else the case is not run, with the reason); `//# build: <options>` goes to its native build, `//# engine: native` runs it only there, `//# env: NAME=VALUE` sets a variable for its compiler, `//# sandbox: <spec>` runs it in the VM\n"
     "under that policy (fire --sandbox=<spec>).\n"
     "The suites are the folders next to tests/cases whose cases are folders with a file `steps` (tests/linkage, tests/wine, ...): projects, linkages, plugins,\n"
     "Windows under Wine - run only when named.\n"

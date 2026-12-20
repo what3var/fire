@@ -1,0 +1,27 @@
+// TYPING phase 0 (FIRE_TYPES_NEXT): a conversion inside a container (TN04, TYPING 4.1, 4.10), a lambda or a method used as one that takes less than
+// its target is called with or gives more than it gives (TN06, TYPING 3.3), 'any' into a byte buffer without a cast (TN07). A report only.
+class Animal { public string Name = "animal" }
+class Dog : Animal {}
+class H {
+    public static string Of(Dog d) { return d.Name }
+    public static Animal Give() { return new Animal() }
+    public static int Each(List<Animal> l, undefined lambda<Animal> f) { foreach (a in l) f(a); return l.Count }
+    public static int Sum(IEnumerable<float> xs) { return 0 }
+}
+int ints[] = new int[3]
+byte copied[] = ints
+IEnumerable<float> floats = ints
+print(H.Sum(ints))
+List<Animal> animals = new List<Animal>()
+animals.Add(new Dog())
+print(H.Each(animals, (Dog d) => print(d.Name)))
+string lambda<Animal> name = H.Of
+Dog lambda give = H.Give
+Animal lambda<Dog> fd = (Dog d) => d
+Animal lambda<Animal> fa = fd
+any raw = new byte[4]
+byte bytes[] = raw
+print(copied.Length + " " + bytes.Length)
+//# env: FIRE_TYPES_NEXT=1
+//# modes: Release
+//# name: types: FIRE_TYPES_NEXT reports conversions inside containers (TN04), lambda types (TN06) and any into a buffer (TN07)

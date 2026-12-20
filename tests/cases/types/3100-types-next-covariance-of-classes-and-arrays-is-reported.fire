@@ -1,0 +1,28 @@
+// TYPING phase 0 (FIRE_TYPES_NEXT): what the new rules (TYPING 3.1, 3.4) reject and today's checker takes - covariance of a class's type argument (TN01)
+// and of an array (TN02). Going to IEnumerable<Animal> stays legal (out T) and is not reported. A report only: the program runs as before.
+interface IAnimal {}
+class Animal : IAnimal { public string Name = "animal" }
+class Dog : Animal {}
+class Bag<T> { public T Item }
+class H {
+    public static int Count(List<Animal> l) { return l.Count }
+    public static int Read(IEnumerable<Animal> xs) { int n = 0; foreach (x in xs) n++; return n }
+}
+List<Dog> dogs = new List<Dog>()
+dogs.Add(new Dog())
+List<Animal> animals = dogs
+print(H.Count(dogs))
+print(H.Read(dogs))
+Dictionary<string, Dog> byName = new Dictionary<string, Dog>()
+Dictionary<string, Animal> byName2 = byName
+Bag<Dog> bag = new Bag<Dog>()
+Bag<Animal> bag2 = bag
+List<IAnimal> asInterface = dogs
+Dog pack[] = new Dog[2]
+Animal herd[] = pack
+IEnumerable<Animal> seen = pack
+print(H.Read(pack))
+print(animals.Count + " " + byName2.Count + " " + herd.Length)
+//# env: FIRE_TYPES_NEXT=1
+//# modes: Release
+//# name: types: FIRE_TYPES_NEXT reports the covariance of class type arguments (TN01) and of arrays (TN02), not IEnumerable<out T>

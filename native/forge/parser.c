@@ -144,6 +144,9 @@ static FcList* L1(FcParser* p, const void* item) { FcList* l = L(p); LA(p, l, it
 /* ---- low-level token handling (the end of Parser.cs) ---- */
 static FcToken* Peek(FcParser* p) { return &p->tokens[p->pos]; }
 static FcToken* Previous(FcParser* p) { return &p->tokens[p->pos - 1]; }
+/* (typechecker_next.c, TYPING phase 0: where `!` is written with whitespace - a report only, FIRE_TYPES_NEXT) */
+static void TnParserBang(FcCtx* c, int source, const FcToken* before, const FcToken* bang, const FcToken* after);
+static void TnParserCopyBang(FcCtx* c, int source, const FcToken* copyTok, const FcToken* bang, const FcToken* after);
 static bool Check(FcParser* p, FcTokenType type) { return Peek(p)->type == type; }
 static FcToken* PeekAt(FcParser* p, int offset) {
     int idx = p->pos + offset;
@@ -4122,7 +4125,9 @@ static FcExpr* ParseUnary(FcParser* p) {
     if (Check(p, TT_Flat) || Check(p, TT_Copy)) {
         FcToken* copyTok = Advance(p);
         FcUnaryOp copyOp = copyTok->type == TT_Flat ? UOP_FlatCopy : UOP_DeepCopy;
-        FcExpr* copied = ParseUnary(p);
+        FcExpr* copied;
+        if (Check(p, TT_Bang)) TnParserCopyBang(p->ctx, p->sourceIndex, copyTok, Peek(p), PeekAt(p, 1));   /* (TYPING phase 0) */
+        copied = ParseUnary(p);
         if (copied->kind == EK_WithExpr && ((FcWithExpr*)copied)->copy == UOP__NONE) {
             FcWithExpr* w = (FcWithExpr*)fcNodeDup(p->ctx, copied, sizeof(FcWithExpr));
             w->h.line = copyTok->line;
@@ -4233,8 +4238,10 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
             FcExpr* target = ParsePostfix(p);
             expr = (FcExpr*)FC_NEW(C_, FcRebindExpr, .h = {EK_RebindExpr, line}, .lambda = expr, .target = target);
         } else if (Check(p, TT_Bang)) {
-            int line = Advance(p)->line;
+            int line;
             int typeKw = -1;
+            TnParserBang(p->ctx, p->sourceIndex, Previous(p), Peek(p), PeekAt(p, 1));   /* (TYPING phase 0) */
+            line = Advance(p)->line;
             if (LineContinues(p) && IsWordTypeAt(p, 0)) {
                 Advance(p);
                 if (Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket)
