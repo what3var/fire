@@ -38,7 +38,7 @@ for (var i = 0; i < 5; i++) {
 }
 ```
 
-In spark: choose the target **esp32** in the *Build* tool strip, then the **Interface** (serial port) and its baud rate that appear next to it, then **Remote**. spark builds a debug
+In spark: choose the target **esp32** in the target box of the *Run* tool strip, then the **Interface** (serial port) and its baud rate in the *Remote* tool strip that appears, then **Start** (F5). spark builds a debug
 build into an ESP-IDF project (`main` component plus a `CMakeLists.txt`; for a project in `native/out/esp32/idf` beside the project file, kept between runs so `idf.py` builds incrementally and `sdkconfig` stays - forge does not take it as source - for a single file in the temporary folder), runs `idf.py -p <port> flash` (with ESP-IDF's environment, [below](#how-spark-finds-esp-idf)), connects over the serial line and debugs as on this
 machine: breakpoints, stepping, variables, the board's console in the **Output** panel and the input field as the board's standard input ([spark, "Debugging on a remote target"](../tools/spark.md),
 [protocol](../spec/NATIVE_DEBUG_PROTOCOL.md)). *Not tried on a board*: the debug build runs under spark's debugger in Espressif's QEMU ([below](#the-debugger-in-qemu)); the

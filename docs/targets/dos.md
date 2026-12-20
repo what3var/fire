@@ -37,8 +37,8 @@ depend on the BIOS).
   The wait (below) can be built in as well: `-D FIRE_DEBUG_WAIT_MS=60000` (`forge build -D NAME=VALUE` passes it on as a macro of the generated C; the environment wins).
 * **Start the program on the PC, then connect the debugger**: the program prints `fire debug: waiting for the debugger on COM1 (115200 baud), 30 s` and waits up to 30 s (`wait=MS`;
   0 waits forever) for the first command. spark asks `hello` once a second until the program answers, so it does not matter which side starts first within that time.
-  The wait is set in spark with the box **Wait** of the strip (seconds; 0 = no limit; a PC 30 s by default, kept per target in `spark.remoteWaits`): *Remote* builds it into the
-  program (`-D FIRE_DEBUG_WAIT_MS=<ms>`), so it applies to the next *Remote*, not to a program that is already on the PC. Nothing is passed while the default is chosen.
+  The wait is set in spark with the box **Wait** of the *Remote* strip (seconds; 0 = no limit; a PC 30 s by default, kept per target in `spark.remoteWaits`): *Start* builds it into the
+  program (`-D FIRE_DEBUG_WAIT_MS=<ms>`), so it applies to the next *Start*, not to a program that is already on the PC. Nothing is passed while the default is chosen.
 * **Output and input**: with the debugger connected the program's console output goes over the line **and** to the screen (`dos16`, `dos32`; the screen is the C library's
   `stdout`/`stderr`, so nothing of it reaches the line twice and the frames of the agent stay whole); what spark's input field sends is the program's standard input (it is
   not echoed on the screen). `bios16` writes to COM1 and the screen.
@@ -48,8 +48,8 @@ depend on the BIOS).
 
 ## In spark
 
-Choose the target (*Build* tool strip) - `esp32`, `esp8266`, `dos16`, `dos32`, `bios16`, `bios16-dos`: the strip then shows the box **Interface** (the serial ports of this
-machine), its baud rate, a refresh button and **Remote**. See [spark, "Debugging on a remote target"](../tools/spark.md). For a PC target *Remote* builds the program
+Choose the target (the target box of the *Run* tool strip) - `esp32`, `esp8266`, `dos16`, `dos32`, `bios16`, `bios16-dos`: the *Remote* strip then shows the box **Interface** (the serial ports of this
+machine), its baud rate, the wait and a refresh button, and **Start** (F5) debugs on the target. See [spark, "Debugging on a remote target"](../tools/spark.md). For a PC target *Start* builds the program
 (`bin`-less: a temporary `.exe`, named in the Output panel); copy it to the PC, start it there, spark connects. spark has no upload for a PC (a serial transfer would need a
 loader on the machine; a shared folder, a floppy image or the emulator's mounted folder do it).
 

@@ -28,9 +28,13 @@ syntax colours.
   classes are offered (those of the libraries only after a first letter). All of it comes from `forge serve` (without a forge there is no completion and no
   live analysis - a build still reports the errors).
 - **Run and debug:** `F5` starts (and continues to the next breakpoint), `Ctrl+F5` starts without debugging (breakpoints are ignored), `Ctrl+Shift+F5`
-  compiles again and starts, `Shift+F5` stops; `F9` sets a breakpoint, `F10`/`F11` step; the panels *Threads*, *Scope* and *Stack* show the paused program.
-  *Run > Run Engine* chooses *Virtual Machine* (the default) or *Native* (a native build that runs) - saved in the `engine` setting of the project that
-  Start runs, for a single script in spark's settings; native programs are debugged the same way, an ESP32 over its serial port ([targets](../targets/README.md)).
+  compiles again and starts, `Shift+F5` stops; `F9` sets a breakpoint, `F10`/`F11` step; **`F6` (*Run > Break All*, the *Pause* button of the *Run*
+  tool strip) pauses** a program that runs under the debugger - each running thread stops in the line it is in, or when it comes to its next statement
+  (one that waits in a call of the system, `Sleep` or a read, when the call returns), and the stop is like any other: the call stack, the variables,
+  the steps, *Continue* (in the VM, natively, and on a remote target over its line - the same `pause` of the [protocol](../spec/NATIVE_DEBUG_PROTOCOL.md));
+  *Pause* is on only while the program runs under the debugger and no thread is paused. The panels *Threads*, *Scope* and *Stack* show the paused program.
+  *Run > Run Engine* chooses *Virtual Machine* (the default) or *Native* (a native build that runs) - the same as the first two entries of the target box,
+  *This computer - VM* and *This computer - Native* (below), kept in spark's settings as `spark.runEngine`; native programs are debugged the same way, an ESP32 over its serial port ([targets](../targets/README.md)).
   The virtual machine is the VM in C: forge compiles the program file (`forge bytecode --report json`), spark runs `fire run x.fbc` as a child process - its
   output in the *Output* panel, the line below it is its input, *Stop* ends it - and debugs it like a native program; a crash of the program does not take
   spark with it. **Console windows (Windows):** every helper spark starts - forge (build, plan, test, serve, templates), the VM as a tool, git,
@@ -71,15 +75,15 @@ syntax colours.
   Project* in the context menu of a project (and in the *Project* menu). The start project is shown in bold in the Solution Explorer and is saved in the
   solution file as `"startup": "Name"` ([projects](projects.md#the-files); a solution without it starts its first program). *Start Debugging* in the
   context menu of a project starts that project once, without changing the start project.
-- **Build, Build Solution and Clean** (*Run* menu; the context menus of the solution and of a project have them too): *Build* (also the button of the
-  *Build* tool strip) is always **native**: the project of the active file for the target of the tool strip, into `bin/<target>-<mode>/` (a library is
+- **Build, Build Solution and Clean** (*Run* menu; the context menus of the solution and of a project have them too): *Build* (also the hammer of the
+  *Run* tool strip) is always **native**: the project of the active file for the target of the tool strip, into `bin/<target>-<mode>/` (a library is
   packed). *Build virtual* makes a program that carries the virtual machine (`bin/vm-<mode>/`). *Build Solution* (`Ctrl+Shift+B`) builds every project
   of the solution natively, each library before the projects that reference it (a project whose library failed is skipped); its log is in the
   *Build log*, its errors and warnings in the *Error list*, and *Cancel Build* (`Ctrl+Break`, `Shift+F5`) stops it. *Clean* removes the build folders
   `bin/` and `obj/` of the project of the active file, *Clean Solution* those of every project ([projects](projects.md#where-a-build-goes-and-clean)) -
   never a source: a build folder that holds a fire source or a project file is left alone and the log says why. Every build of a project copies the files with
   the build action *Copy* next to the program ([projects](projects.md#build-actions)).
-- **Publish** (*Run > Publish*, *Run > Publish Solution*, the *Publish* button of the *Build* tool strip, *Publish* in the context menu of a project and
+- **Publish** (*Run > Publish*, *Run > Publish Solution*, the *Publish* button of the *Run* tool strip - the package, *Publish* in the context menu of a project and
   *Publish Solution* in that of the solution): every project that has publishing on (*Project Properties > Publish*: on/off, the folders - one per line,
   absolute or relative to the solution -, VM or native, the configuration, the target, "empty the folders first") is built again where something changed
   (otherwise its program is taken as it is) and copied with the files it needs and its *Copy* files into its folders; libraries first, a library is
@@ -107,7 +111,7 @@ syntax colours.
   choice is saved like the other settings - in place, *default* takes the member out of the file - and is **off** (with the reason in the note, the value stays) while the
   *Target* field on the *Native & Toolchain* page names a target without such windows: a browser (`wasm`), a board (ESP32 and the like), an old PC (DOS, Windows 3.x) or
   macOS, whose Dock groups the windows by the program itself; an empty target or one of `fire.native.json` leaves it on.
-- **Quick build (the hare):** the hare left of *Build* and *Publish* in the *Build* tool strip (also *Run > Quick Build*; one state with the menu, kept in the settings of spark as `spark.quickBuild`)
+- **Quick build (the hare):** the hare at the end of the *Run* tool strip, after the console toggle (also *Run > Quick Build*; one state with the menu, kept in the settings of spark as `spark.quickBuild`)
   makes every native build and publish spark starts - *Build*, *Build Solution*, the build of a native *Run* or *Debug*, *Publish* - a **quick build for
   tests**: forge gets `--quick` ([forge](forge.md#options)), the C compiler works without optimisation (-O0; msvc /Od) and the program is compiled in
   units side by side wherever the toolchain can split (gcc, clang, MinGW, Emscripten - also for *Publish*, which otherwise stays one file;
@@ -122,34 +126,49 @@ syntax colours.
   Start, Debug, Build, Build Solution and Publish. It is one state with several faces: the box, *Run > Debug / Release / Performance*, the selector of
   the open scripts (the pill of the small window, the strip of an editor) and spark's settings (`spark.runMode`, 0 Debug, 1 Release, 2 Performance - also
   readable and changeable by hand while spark runs). A choice anywhere shows everywhere, and the next session starts with it.
-- **Target box (the combo box before the hare):** the *Build* tool strip of the full window starts with a box that looks and works like a combo box: closed it shows the name of the chosen target; opened it shows **one tree** in a single popup - *This machine*, then the groups as bold headings (they cannot be chosen) with their targets indented below them, the chosen one marked with a check mark; Up/Down (headings are skipped), Enter and Escape as in a combo box or menu. It is the target of the native *Build* and *Build Solution*
-  (`-t`; not of *Publish*, which has its own target in the project, and not of *Start*, which runs on this machine). *This machine* is the default; the
+- **The Run tool strip** (the full window): `[Debug v] [target v] | Start, Pause, Restart, Stop | Step Over, Step Into, Step Out, Breakpoint | Build
+  (the hammer), Publish (the package) | Output in spark, the hare, Statistics` - one strip for running, debugging and building. A second strip, **Remote**,
+  holds only the line to a remote target (below) and is shown only while a remote target is chosen. The strip of an editor shows the tools of the run
+  (the mode, the engine, Start, Pause, the steps) only for a script that belongs to no project (no `.fireproj` in its folder or above) - a file of a project
+  is run by the *Run* strip; its own strip keeps the breakpoint and the classes and members of the file. The small mode, which has no tool strips, shows
+  them all.
+- **Target box (the combo box after the mode):** the *Run* tool strip continues with a box that looks and works like a combo box: closed it shows the
+  name of the chosen target; opened it shows **one tree** in a single popup - **This computer - VM** and **This computer - Native**, then the groups as
+  bold headings (they cannot be chosen) with their targets indented below them, the chosen one marked with a check mark; Up/Down (headings are
+  skipped), Enter and Escape as in a combo box or menu. **The target decides what Start does:** *This computer* runs the program in the VM or natively
+  (the same as *Run > Run Engine*); a **remote** target (`esp32`, `esp8266`, `dos16`, `dos32`, `bios16`, `bios16-dos`) is built, flashed and debugged over
+  its line by *Start* (F5 - below); a target that is **only built** (another desktop, the browser, `freertos`, `win16`, the targets of a
+  `fire.native.json`) has no *Start*: *Start*, *Start Without Debugging*, *Restart* and the steps before a run are off, *Build* builds for it. A heading
+  says what its targets offer - *Embedded boards (Remote)*, *Desktop (Build only)* -, and a target that differs from the others of its group says its
+  own: *freertos (Build only)* under the boards, *win16 (Build only)* under the old PCs. The target is also the one of the native *Build* and *Build
+  Solution* (`-t`; not of *Publish*, which has its own target in the project). *This computer - VM* is the default. The
   tree lists the targets **forge** knows by group - *Desktop*, *Browser*, *Embedded boards*, *Old PCs (DOS, Windows 3.x, BIOS)*, and *Of this project*
   for the targets of its `fire.native.json` ([targets](../targets/README.md)). The list is asked of forge (spark runs `forge native <file> -t ...` for
   the answer "unknown target ... (known: ...)" - forge has no list command), so a new target of forge appears without a change of spark (a name spark does
   not know has no group yet and goes under *Other*); it is read again when the full window comes and when a project is opened or closed. The choice is kept
-  in `spark.buildTarget`; a target the project does not have any more is changed back to *This machine*.
-- **Debugging on a remote target** (a board or an old PC over a serial line): when the chosen target is `esp32`, `esp8266`, `dos16`, `dos32`, `bios16` or `bios16-dos`, five controls
-  appear after the hare - the box **Interface** (the serial ports of this machine, listed by the device manager of the `devices` package; the last entry *Add connection...* is the
-  place for other kinds of connection, a socket for example: it does nothing yet), the **baud rate** of the chosen interface (kept per interface), the **wait** (below), a **refresh** button and the button
-  **Remote**. For another target they are hidden. Nothing detects a plugged or removed port by itself, so the list is read when the first remote target is chosen and again by the
-  refresh button; the chosen interface stays chosen - marked *(not available)* when its port is gone - and is never changed to another one behind your back (*Remote* then says so
-  instead of starting). **Remote** builds the program for the target as a debug build (`forge build -t <target> -m DEBUG --debug-info`), flashes a board (`idf.py -p <port> flash` in an
+  in `spark.buildTarget` (and the engine of this computer in `spark.runEngine`); a target the project does not have any more is changed back to *This
+  computer*. The small mode has no target box: there *Start* always runs on this computer.
+- **Debugging on a remote target** (a board or an old PC over a serial line): when the chosen target is `esp32`, `esp8266`, `dos16`, `dos32`, `bios16` or `bios16-dos`, the
+  **Remote** tool strip appears with four controls - the box **Interface** (the serial ports of this machine, listed by the device manager of the `devices` package; the last entry *Add connection...* is the
+  place for other kinds of connection, a socket for example: it does nothing yet), the **baud rate** of the chosen interface (kept per interface), the **wait** (below) and a **refresh** button -,
+  and **Start** (F5) debugs on the target. For another target the strip is hidden. Nothing detects a plugged or removed port by itself, so the list is read when the first remote target is chosen and again by the
+  refresh button; the chosen interface stays chosen - marked *(not available)* when its port is gone - and is never changed to another one behind your back (*Start* then says so
+  instead of starting). **Start** with a remote target builds the program for the target as a debug build (`forge build -t <target> -m DEBUG --debug-info`), flashes a board (`idf.py -p <port> flash` in an
   ESP-IDF project - of a project in its folder `native/out/<target>/idf` (the same every time, so `idf.py` builds on from the last time and `sdkconfig` stays; spark writes `/native/out/` into the `.gitignore`
   once, with *Sync .gitignore* on), of a single file in a new folder of the temporary folder; idf.py runs with ESP-IDF's environment - the ESP-IDF folder of *Options*, else the one spark finds: `IDF_PATH`, EIM's `eim_idf.json`, `C:\esp\*\esp-idf`, `~/esp/esp-idf`, ..., the highest version - so it need not be exported, [ESP32](../targets/esp32.md#how-spark-finds-esp-idf); the target `esp8266` takes only ESP8266_RTOS_SDK - the ESP8266_RTOS_SDK folder of *Options*, else `C:\esp\ESP8266_RTOS_SDK`, `~/esp/ESP8266_RTOS_SDK`, ...; with only the other kind of SDK on the machine the run stops before the build with what is missing, [ESP8266](../targets/esp8266.md#how-spark-finds-esp8266_rtos_sdk)), opens the line, connects and debugs **as on this machine**: breakpoints, step over/into/out, the Scope, Call Stack and
   Watch panels, `evaluate`, Stop; what the program writes goes to the Output panel, the input field sends its standard input over the same line ([protocol](../spec/NATIVE_DEBUG_PROTOCOL.md)).
   For a PC target there is no upload: the program is built to a temporary `.exe` (the Output panel names it), you copy it to the PC and start it; spark waits for it and connects ([old PCs](../targets/dos.md)).
   **Wait for the debugger:** the box after the baud rate is how many seconds the program waits for the debugger's first command after it started (a board 3, a PC 30 - the
-  defaults of the agent; 0 waits without a limit). It is kept **per target** in `spark.remoteWaits` (`dos16=60000;esp32=5000`, milliseconds) and is built into the program: *Remote* adds
-  `-D FIRE_DEBUG_WAIT_MS=<ms>` to the build, so it applies from the next *Remote* (a program that is on the target already keeps the wait it was built with). While the default is
+  defaults of the agent; 0 waits without a limit). It is kept **per target** in `spark.remoteWaits` (`dos16=60000;esp32=5000`, milliseconds) and is built into the program: *Start* adds
+  `-D FIRE_DEBUG_WAIT_MS=<ms>` to the build, so it applies from the next *Start* (a program that is on the target already keeps the wait it was built with). While the default is
   chosen nothing is passed and the build is as before. For a PC spark's own connect timeout follows a longer wait. The environment of a DOS program (`FIRE_DEBUG=COM2;wait=MS`)
   is not something spark can set; started by hand it wins over the build ([old PCs](../targets/dos.md)).
   The choice is kept in `spark.remoteConnection` (`serial:<port>`) and `spark.remoteBauds`. The project properties `port` and `baud` (*Native & Toolchain > Board (ESP32)*) are only the
   **default**: while nothing has been chosen in the toolbar, the interface and baud rate of the project are shown; a choice in the toolbar wins and is not written back into the project.
-  `win16` shows no controls and *Remote* explains that it cannot be debugged over an interface yet.
+  `win16` is only built (no debug line yet): no Remote strip, *Start* is off.
   The baud rate is applied by `Devices.SerialPort.SetBaudRate` on Linux, macOS and Windows; the serial ports of a board and of DOS keep 115200.
-- **Build tool strip:** target, the hare (quick build), *Build* (native), *Publish*, and the *Statistics* switch: when it is on, *Build*
-  writes the statistics of the native build (`forge build --stats`, [forge](forge.md)) and opens them in a tab - the size of the program and what it takes
+- **Statistics** (the bar chart at the end of the *Run* tool strip, also *Run > Build Statistics*; one state, kept in `spark.buildStats`): when it is
+  on, *Build* writes the statistics of the native build (`forge build --stats`, [forge](forge.md)) and opens them in a tab - the size of the program and what it takes
   to load, the code by origin (the C of the packages, the runtime, the C library, the generated fire code by module), the data, how much of the generated
   functions are C numbers, the biggest functions. A `.stats.json` next to a program opens in the same viewer.
 - **Runtime panel:** docked on the right, it shows itself while a program runs and hides again a few seconds after it ended (unless it was open

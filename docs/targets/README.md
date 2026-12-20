@@ -39,7 +39,7 @@ forge build hello.fire --engine native -o hello
 machine; hello world is under 1 MB, a native program is smaller). With `--engine native` it is a native program for this machine; `-t <target>` builds for another target (always native - the
 VM exists only for the desktop).
 
-In spark: the **engine** box (VM / Native) and the **target** box of the *Build* tool strip; `F5` builds and runs, also natively, and the debugger
+In spark: the **target** box of the *Run* tool strip (*This computer - VM*, *This computer - Native*, the targets of forge); `F5` builds and runs, also natively, and the debugger
 works with native programs too (on the ESP32 over the serial port). *Run > Build* writes the program.
 
 ## What a target has
