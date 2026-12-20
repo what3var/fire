@@ -169,7 +169,7 @@ static FcCoercionInfo fcAnalyzeCoercion(FcExpr* expr) {
             if (uc->relabel) info.relabelAuto = true;
             current = uc->operand;
         } else if (current->kind == EK_TypeCoerceExpr && ((FcTypeCoerceExpr*)current)->targetClass == NULL && ((FcTypeCoerceExpr*)current)->width == 0
-                   && ((FcTypeCoerceExpr*)current)->targetTypeKeyword != TT_KwWord) {
+                   && ((FcTypeCoerceExpr*)current)->targetTypeKeyword != TT_KwWord && !((FcTypeCoerceExpr*)current)->cut) {
             FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)current;
             info.wantsType = true;
             info.explicitType = tc->targetTypeKeyword;

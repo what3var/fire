@@ -463,6 +463,8 @@ static FcToken lxReadOperatorOrPunctuation(FcLexer* l, int line, int col, bool n
         case '%': if (lxMatch(l, '=')) TOK(PercentAssign, "%="); TOK(Percent, "%");
         case '.': if (lxMatch(l, '.')) TOK(DotDot, ".."); TOK(Dot, ".");
         case '~': TOK(Tilde, "~");
+        /* `x$byte`, `x$` (the cutting cast, docs/spec/TYPING.md 4.2.1) - a `$` before '"' is a format string (lxTokenizeInto) */
+        case '$': TOK(Dollar, "$");
         case ',': TOK(Comma, ",");
         case ';': TOK(Semicolon, ";");
         case '(': TOK(LParen, "(");

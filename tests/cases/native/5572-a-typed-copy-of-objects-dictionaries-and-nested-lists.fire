@@ -1,0 +1,38 @@
+// A typed copy of objects checks each one's class (TYPING 4.9); a deep copy (`copy`) copies every level, a flat one (`flat`) the top level - its
+// elements stay the ones of the source. A Dictionary converts its keys and values; a value that is no container of the kind is the ArgumentException.
+interface Animal { string Name() }
+class Wolf : Animal { public string Name() { return "wolf" } }
+class Dog : Wolf { public override string Name() { return "dog" } }
+List<Animal> animals = new List<Animal>()
+animals.Add(new Dog())
+animals.Add(new Wolf())
+List<Wolf> wolves = copy!List<Wolf> animals
+print(wolves[0].Name() + " " + wolves[1].Name())
+try {
+    List<Dog> dogs = copy!List<Dog> animals
+} catch (ArgumentException e) { print(e.Message) }
+List<Wolf> fw = flat!List<Wolf> animals
+print(fw.Count)
+print(fw[0] == animals[0])
+print(wolves[0] == animals[0])
+Dictionary<int, int> d = new Dictionary<int, int>()
+d[1] = 1
+d[2] = 260
+Dictionary<int, byte> db = copy$Dictionary<int, byte> d
+print(db[2])
+try { Dictionary<int, byte> dc = copy!Dictionary<int, byte> d } catch (ArgumentException e) { print(e.Message) }
+List<any> la = new List<any>()
+la.Add(1)
+try { List<string> s2 = copy!List<string> la } catch (ArgumentException e) { print(e.Message) }
+List<List<int>> nn = new List<List<int>>()
+nn.Add(new List<int>())
+nn[0].Add(5)
+List<List<int>> deep = copy!List<List<int>> nn
+deep[0].Add(6)
+print(nn[0].Count)
+List<List<int>> fl = flat!List<List<int>> nn
+fl[0].Add(7)
+print(nn[0].Count)
+any notlist = 5
+try { List<int> q = copy!List<int> notlist } catch (ArgumentException e) { print(e.Message) }
+//# name: a typed copy checks objects, converts a Dictionary, copies every level deep and the top level flat

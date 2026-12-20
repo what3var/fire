@@ -1,0 +1,5 @@
+int a[] = [1]
+any x = a
+var b = x$int[]
+//# modes: Release
+//# name: types: x$int[] - an array is cut by a typed copy (E3180)

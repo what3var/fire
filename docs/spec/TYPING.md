@@ -1,6 +1,6 @@
 # Typing: principles, the type relation, special cases
 
-**Status: decided in its main lines by the owner on 20 December 2026, not built yet** ([DECISIONS](../DECISIONS.md), the owner's answers of
+**Status: decided in its main lines by the owner on 20 December 2026; phase 1 of section 8 (the syntax) built, the rest not built yet** ([DECISIONS](../DECISIONS.md), the owner's answers of
 20.12.2026 below "Nachtrag 19.12.2026 (3)"; the points still open are in section 7). This file is the rule every check follows - type checker, VM
 and native alike; [SPEC](SPEC.md), [TYPES](TYPES.md) and [errors](../tools/errors.md) are brought in line with it when it is built. What is built
 today, with every hole and every check that is too strict, is in the [inventory](TYPING_INVENTORY.md) (its numbers S1, T1, R1, X1 ... are used
@@ -184,13 +184,18 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    value not proven to fit (a literal, a mask `x & 0xFF`, a cast to the width prove it), a wider width into a narrower, `word` ↔ `int`, `word` →
    `byte`/`float` (4.2, 4.3), `TN04` a conversion inside a container (`byte b[] = intArray`, `int[]` → `IEnumerable<float>`, an array into
    `IEnumerable<string>`; 4.1, 4.10), `TN05` a `!` with whitespace (`x ! T`, `x !T`, `x! T`, `copy ! x`, and `copy! x`, whose meaning changes;
-   4.2.1, 4.9), `TN06` a lambda or a method used as one that takes less than its target is called with or gives more (3.3), `TN07` the rest the
+   4.2.1, 4.9; since phase 1 the parser refuses these forms with E3178 first, so TN05 no longer arises), `TN06` a lambda or a method used as one that takes less than its target is called with or gives more (3.3), `TN07` the rest the
    relation rejects (`class` silently into `string`, `any` into a byte buffer without a cast, a downcast inside `IEnumerable<…>`). It is a report
    only: off, the output and the program file are byte for byte those of before. The cases `tests/cases/types/3100`-`3104` check it
    (`//# env: FIRE_TYPES_NEXT=1`); the measurement is [TYPING_INVENTORY section 11](TYPING_INVENTORY.md).
 1. **Syntax, additive** (little breaks): `$` and `x$` / `copy$T` / `flat$T`; `copy!T`, `copy! x`, `flat!T`; the array cast with a width
    (`x!int[8][]`, `x!byte[]`); `is of List<int> l`, `is of int[] a`; `!`/`$` never alone; `out T`/`in T` on interface type parameters (parsed, the
    position check), `IReadOnlyList<out T>` in the prelude, `List<T>` and arrays implement it. VM and native.
+   **Done** (20.12.2026): SPEC 2.4 (typed copy), 3.1/3.1.1 (`$`, never alone, the array cast with a width or to a buffer), 6 (`is of` with type
+   arguments and arrays), 8.5 (variance, `IReadOnlyList`, the indexer of an interface); errors `E3178`-`E3186`, `TC050` (typed copy), `TC051` (`x$`
+   without a numeric target), `TC052` (variance position); the variances in the program file (flag 32, BYTECODE.md). Open from this phase: arrays,
+   buffers and strings do not implement `IReadOnlyList` yet (they have no `Count`; `is of IEnumerable<int>` is false for an array - with phase 2);
+   `copy$T` takes only number elements (`copy$Dictionary<string, byte>` is `TC050`); an interface's write indexer is not refused at compile time.
 2. **One relation, invariance and variance** (breaks): `Assignable` and `CheckClassAssignable` become one function (P1); invariant type
    arguments, declared variance, lambda types `<in P…, out R>`, arrays invariant, strings `IEnumerable<char>`, `class` = objects, arrays,
    buffers; the run time (`vmTextFits`, `targFitsAt`, array typing) the same - interfaces that extend interfaces followed, no pass-through; messages

@@ -1,0 +1,31 @@
+// `copy!T x` (TYPING 4.9): a new container of type T, each element converted like a single value by `!` (it throws where one does not fit);
+// `copy$T x` cuts; `copy! x` takes T from the declaration. The source stays as it is.
+List<int> ints = new List<int>()
+ints.Add(1)
+ints.Add(200)
+List<byte> bytes = copy!List<byte> ints
+print(bytes.Count + " " + bytes[1])
+ints.Add(300)
+try {
+    List<byte> b2 = copy!List<byte> ints
+    print("no")
+} catch (ArgumentException e) {
+    print(e.Message)
+}
+List<byte> b3 = copy$List<byte> ints
+print(b3[2])
+List<int> back = copy! b3
+print(back[2])
+int arr[] = [1, 2, 300]
+byte buf[] = copy$byte[] arr
+print(buf[2])
+int[8] small[] = copy$int[8][] arr
+print(small[2])
+float fl[] = copy!float[] arr
+print(fl[2] / 8)
+List<List<int>> nested = new List<List<int>>()
+nested.Add(ints)
+List<List<byte>> nb = copy$List<List<byte>> nested
+print(nb[0][2])
+print(ints.Count + " " + ints[2])
+//# name: a typed copy converts each element like a cast and checks it - copy!T, copy$T, copy! x

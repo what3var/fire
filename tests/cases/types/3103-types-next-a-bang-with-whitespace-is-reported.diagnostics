@@ -1,3 +1,1 @@
-warning TN05: a cast written 'x !T': '!' with whitespace before it is read as a prefix - write 'x!T' (TYPING 4.2.1) (line 5)
-warning TN05: a cast written 'x! T': whitespace between '!' and its type - write 'x!T' (TYPING 4.2.1) (line 6)
-warning TN05: '!' stands alone between whitespace ('x ! T'): '!' must be a prefix or a suffix - write 'x!T' (TYPING 4.2.1) (line 7)
+3103-types-next-a-bang-with-whitespace-is-reported.fire(5): error E3178: '!' never stands alone - write 'x!int' (a cast follows the value directly: 'x!int', a not precedes its operand: '!x')

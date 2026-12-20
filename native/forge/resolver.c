@@ -2398,6 +2398,7 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
                 RERR(u->h.line, "'%s' is only valid as an argument of a call or on the right of '=' / 'var x =' (SPEC 2.2)", u->op == UOP_TryTake ? "try take" : "take");
             if ((u->op == UOP_Dereference || u->op == UOP_AddressOf) && r->unsafeDepth == 0)
                 RERR(u->h.line, "'%s' is only valid inside an 'unsafe' block", u->op == UOP_Dereference ? "*" : "&");
+            if (u->typedCopy && u->copyType) gValidateTypeRef(r, u->copyType, u->h.line);   /* (`copy!List<Dog> x`: the type names known types) */
             ResolveExpr(r, u->operand);
             break;
         }

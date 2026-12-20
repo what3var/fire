@@ -1,7 +1,7 @@
-# run: conformance, VM: every group of tests/cases except vm-life - runtime type arguments of interfaces and nested types, cast, unused TArg no warning, Dec 20
-# command: forge conformance --engine vm --list -j 4
-# env: Linux x86_64 (4 vCPU VM, under load of other runs), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
-# counts: 1492 right, 2 wrong, 3 skip
+# run: conformance, VM: every group of tests/cases except vm-life - typing phase 1 ($ cast, typed copy, array casts with a width, is of with type arguments and arrays, variance, IReadOnlyList), Dec 20
+# command: forge conformance --engine vm --list -j 3
+# env: Linux x86_64 (4 vCPU VM, under load of other runs), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
+# counts: 1515 right (incl. native/5565 from the previous run), 2 wrong, 3 skip
 diag/0010-warn-7-the-top-level right
 diag/0020-class-cache right
 diag/0030-class-cache right
@@ -759,6 +759,15 @@ native/5563-a-cast-to-a-generic-type-checks-its-type-arguments right
 native/5564-an-unused-type-argument-is-no-warning right
 native/5564-an-unused-type-argument-is-no-warning [cgen] right
 native/5565-equal-type-arguments-of-two-modules-fit right
+native/5570-the-cutting-cast-dollar-drops-what-does-not-fit right
+native/5571-a-typed-copy-converts-each-element-and-checks-it right
+native/5572-a-typed-copy-of-objects-dictionaries-and-nested-lists right
+native/5573-a-typed-copy-takes-its-type-from-a-parameter-or-a-return-value right
+native/5574-an-array-cast-names-a-width-or-a-buffer right
+native/5575-is-of-tests-type-arguments-and-arrays-like-the-cast right
+native/5576-an-ireadonlylist-reads-a-list right
+native/5577-a-declared-variance-of-an-interface right
+native/5578-a-not-before-its-operand-and-a-cast-after-its-value right
 sandbox/0010-the-design-policy-denies-sleep-with-a-sandbox-exception right
 sandbox/0020-the-design-policy-denies-writing-files-and-allows-reading right
 sandbox/0030-the-design-policy-denies-processes-and-the-network right
@@ -902,7 +911,7 @@ syntax/0692-a-pattern-does-not-stand-under-or right
 syntax/0693-a-pattern-in-a-while-is-not-negated right
 syntax/0694-a-pattern-binds-no-any right
 syntax/0700-catch-threads-takes-a-qualified-type-name right
-syntax/0710-an-array-cast-names-no-bit-width right
+syntax/0710-an-array-cast-names-no-undefined right
 syntax/0720-runtime-only-before-a-field-is-an-error right
 syntax/0730-design-only-before-a-class-is-an-error right
 syntax/0740-runtime-only-and-design-only-exclude-each-other right
@@ -1315,6 +1324,20 @@ types/3096-the-raw-form-does-not-go-where-a-type-argument-is-fixed-strict right
 types/3097-a-variable-declared-list-into-a-list-of-int-is-checked-at-run-time right
 types/3098-the-hint-of-a-cast-names-the-type-with-its-type-arguments right
 types/3099-a-cast-to-a-generic-type-has-that-type right
+types/3120-a-cast-with-a-space-before-the-sign-is-an-error right
+types/3121-a-cast-with-the-sign-before-the-type-is-an-error right
+types/3122-a-cut-with-a-space-after-the-sign-is-an-error right
+types/3123-a-copy-with-a-lone-sign-is-an-error right
+types/3124-a-cut-of-a-class-is-an-error right
+types/3125-a-cut-of-an-array-is-an-error right
+types/3126-a-cut-without-a-numeric-target-is-an-error right
+types/3127-a-typed-copy-names-a-container-of-elements-that-fit right
+types/3128-a-declared-variance-is-checked-where-the-type-parameter-stands right
+types/3129-a-class-declares-no-variance right
+types/3130-an-array-test-of-a-width-needs-brackets right
+types/3131-an-array-test-names-the-class-without-type-arguments right
+types/3132-an-interface-declares-only-the-indexer right
+types/3133-is-of-with-type-arguments-narrows right
 vm-arr-error/0010-feld-mit-int-typ right
 vm-arr-error/0020-parameter-mit-int-typ right
 vm-arr-error/0030-lokale-variable-mit-int-typ right

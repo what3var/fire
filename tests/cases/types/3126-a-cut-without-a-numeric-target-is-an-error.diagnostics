@@ -1,0 +1,3 @@
+warning TC019: 'v' has no type: the type of its initializer is not known here. It becomes 'any' - nothing about it is checked, every use is looked up at run time and it takes the wide values of the native backend. Give it a type ('int v = ...'), or write 'any v = ...' if that is really meant (line 3)
+error TC051: 'x$' takes its type from the declaration it goes to - a number, a bit width, a word or a char, not 'string': write the type ('x$int', 'x$byte') (line 2)
+error TC051: 'x$' takes its type from the declaration it goes to - a number, a bit width, a word or a char: write the type ('x$int', 'x$byte') (line 3)

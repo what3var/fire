@@ -116,13 +116,16 @@ static const FcST* NarrowedType(FcTC* t, const FcST* current, FcTypeRef* typeRef
     const FcST* target = Declared(t, typeRef, 0, NULL);
     if (target == NULL) return NULL;
     switch (target->kind) {
-        case STK_Class: if (target->cls == NULL || target->args != NULL) return NULL; break;
+        /* (`is of List<int>`, `is of int[8][]`, `is of Dog[]`: the run time tests the type arguments and the element type as the cast does - TYPING 5.1) */
+        case STK_Class: if (target->cls == NULL) return NULL; break;
+        case STK_Array: if (!(stIsDynamic(current) || current->kind == STK_Object)) return NULL; break;
         case STK_Enum: case STK_Bool: case STK_Char: case STK_String: case STK_Word: break;
         case STK_Int: case STK_Float: if (!target->raw) target = stWithUnit(TC_, target, NULL, false); break;
         default: return NULL;
     }
     if (stIsDynamic(current)) { /* any, a type parameter, unknown: narrowed */ }
-    else if (current->kind == STK_Object && target->kind == STK_Class) { }
+    else if (current->kind == STK_Object && (target->kind == STK_Class || target->kind == STK_Array)) { }
+    else if (current->kind == STK_Class && target->kind == STK_Class && target->args != NULL && current->args == NULL && streq0(current->cls, target->cls)) { /* List -> List<int> */ }
     else if (current->kind == STK_Class && target->kind == STK_Class && current->args == NULL && !streq0(current->cls, target->cls)
              && IsProgramClassOrInterface(t, current->cls) && IsProgramClassOrInterface(t, target->cls) && DerivesFrom(t, target->cls, current->cls)) { }
     else return NULL;
@@ -232,6 +235,79 @@ static void GuardForeachVariable(FcTC* t, FcForeachStmt* fe, const FcST* iterabl
     type->nonNull = element->nul == NUL_Defined && element->kind != STK_Dynamic && element->kind != STK_String;
     fcPutGuard(t, (FcExpr*)fe, type, TF(t, "Variable '%s'", fe->varName));
     DeclareLocalType(t, fe->varName, type, -1);
+}
+
+/* ---- declaration-site variance (TYPING 3.2): `interface I<out T>` - T only where a value comes out, `interface I<in T>` - only where one goes in ---- */
+#define TC_VarianceCode "TC052"
+/* the variance of the k-th type parameter of the interface `name` (0 none, 1 out, 2 in); 0 for a class */
+static int InterfaceVariance(FcTC* t, const char* name, int k) {
+    FcInterfaceDecl* id = (FcInterfaceDecl*)fcDictGet(&t->interfaces, name);
+    if (id == NULL || id->typeParams == NULL || k >= id->typeParams->count) return 0;
+    return ((FcTypeParam*)id->typeParams->items[k])->variance;
+}
+/* polarity: 1 a value comes out, -1 one goes in, 0 both (invariant) */
+static void CheckVariancePos(FcTC* t, FcInterfaceDecl* id, const char* name, int polarity, const char* where, int line) {
+    int k, v;
+    for (k = 0; k < id->typeParams->count; k++) {
+        FcTypeParam* tp = (FcTypeParam*)id->typeParams->items[k];
+        if (!streq0(tp->name, name) || (v = tp->variance) == 0) continue;
+        if ((v == 1 && polarity == 1) || (v == 2 && polarity == -1)) return;
+        ReportError(t, TC_VarianceCode, TF(t, "'%s %s' of interface '%s' stands %s: %s", v == 1 ? "out" : "in", name, id->name, where,
+            v == 1 ? (polarity == 0 ? "an 'out' type parameter only gives values out - not where one is also written (declare it without 'out')"
+                                    : "an 'out' type parameter only gives values out (a return value, a read-only property) - not where one goes in (declare it 'in' or without a variance)")
+                   : (polarity == 0 ? "an 'in' type parameter only takes values in - not where one is also read (declare it without 'in')"
+                                    : "an 'in' type parameter only takes values in (a parameter) - not where one comes out (declare it 'out' or without a variance)")), line);
+        return;
+    }
+}
+static void CheckVarianceRef(FcTC* t, FcInterfaceDecl* id, const FcTypeRef* tr, int polarity, const char* where, int line) {
+    int k;
+    if (tr == NULL) return;
+    /* (an array is invariant, a class too: its type argument is read and written - TYPING 3.1, 3.4) */
+    if (tr->arrayRank > 0 || tr->pointerDepth > 0) polarity = 0;
+    if (tr->lambdaSignature) {
+        /* (a lambda type is `<in P..., out R>`: its parameters turn the position around - TYPING 3.3) */
+        const FcLambdaSignature* sig = tr->lambdaSignature;
+        if (sig->paramTypes) for (k = 0; k < sig->paramTypes->count; k++) CheckVarianceRef(t, id, (const FcTypeRef*)sig->paramTypes->items[k], -polarity, where, line);
+        if (sig->returnTypeName) CheckVariancePos(t, id, sig->returnTypeName, polarity, where, line);
+        return;
+    }
+    if (tr->typeArgs && tr->typeArgs->count > 0) {
+        for (k = 0; k < tr->typeArgs->count; k++) {
+            int v = InterfaceVariance(t, tr->baseName, k);
+            CheckVarianceRef(t, id, (const FcTypeRef*)tr->typeArgs->items[k], v == 1 ? polarity : v == 2 ? -polarity : 0, where, line);
+        }
+        return;
+    }
+    if (tr->baseName) CheckVariancePos(t, id, tr->baseName, polarity, where, line);
+}
+static void CheckInterfaceVariance(FcTC* t, FcInterfaceDecl* id) {
+    int k, j;
+    bool any = false;
+    if (id->typeParams == NULL) return;
+    for (k = 0; k < id->typeParams->count; k++) if (((FcTypeParam*)id->typeParams->items[k])->variance) any = true;
+    if (!any) return;
+    for (k = 0; k < id->methods->count; k++) {
+        FcInterfaceMethodSig* sig = (FcInterfaceMethodSig*)id->methods->items[k];
+        CheckVarianceRef(t, id, sig->returnType, 1, TF(t, "in the return type of '%s'", sig->name), sig->line);
+        for (j = 0; sig->params && j < sig->params->count; j++) {
+            FcLambdaParam* prm = (FcLambdaParam*)sig->params->items[j];
+            CheckVarianceRef(t, id, prm->type, prm->byRef || (prm->arrayRanks && prm->arrayRanks->count > 0) ? 0 : -1,
+                TF(t, "in parameter '%s' of '%s'", prm->name, sig->name), sig->line);
+        }
+    }
+    for (k = 0; id->properties && k < id->properties->count; k++) {
+        FcInterfacePropertySig* ps = (FcInterfacePropertySig*)id->properties->items[k];
+        CheckVarianceRef(t, id, ps->type, ps->hasGet && ps->hasSet ? 0 : ps->hasGet ? 1 : -1, TF(t, "in the type of property '%s'", ps->name), ps->line);
+    }
+    /* (a base interface gives out what it gives: `interface IList<out T> : IEnumerable<T>`) */
+    for (k = 0; id->baseRefs && k < id->baseRefs->count; k++) {
+        FcTypeRef* br = (FcTypeRef*)id->baseRefs->items[k];
+        for (j = 0; br->typeArgs && j < br->typeArgs->count; j++) {
+            int v = InterfaceVariance(t, br->baseName, j);
+            CheckVarianceRef(t, id, (const FcTypeRef*)br->typeArgs->items[j], v == 1 ? 1 : v == 2 ? -1 : 0, TF(t, "in base interface '%s'", br->baseName), id->h.line);
+        }
+    }
 }
 
 static void Check(FcTC* t, FcStmt* stmt) {
@@ -403,6 +479,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
                 CheckParametersTyped(t, sig->params, sig->name, sig->line);
                 if (sig->returnType == NULL || fcTrIsInferred(sig->returnType)) ReportNoReturnType(t, sig->name, sig->line);
             }
+            CheckInterfaceVariance(t, id);
             break;
         }
         case SK_ClassExtensionDecl: {
@@ -977,7 +1054,7 @@ static const FcST* InferExpected(FcTC* t, FcExpr* expr, const FcST* expected) {
     if (expr->kind == EK_LambdaExpr) { t->lambdaToTarget = true; return InferLambda(t, (FcLambdaExpr*)expr, expected); }
     if (expr->kind == EK_MemberExpr || expr->kind == EK_IdentifierExpr) { t->methodRefFor = expr; t->methodRefTarget = expected; }
     while (asking->kind == EK_UnaryExpr && ((FcUnaryExpr*)asking)->op == UOP_Negate) asking = ((FcUnaryExpr*)asking)->operand;
-    if (expected && (asking->kind == EK_UnitCoerceExpr || asking->kind == EK_TypeCoerceExpr)) {
+    if (expected && (asking->kind == EK_UnitCoerceExpr || asking->kind == EK_TypeCoerceExpr || (asking->kind == EK_UnaryExpr && ((FcUnaryExpr*)asking)->typedCopy))) {
         FcExpr* previousExpr = t->declaredFor;
         const FcST* previousTarget = t->declaredTarget;
         const FcST* r;
@@ -1186,6 +1263,7 @@ static const FcST* InferWithNull(FcTC* t, FcExpr* expr) {
 }
 
 static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u);
+static const FcST* InferCutFromTarget(FcTC* t, FcTypeCoerceExpr* tc);
 static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b);
 static const FcST* InferAssign(FcTC* t, FcAssignExpr* a);
 static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use);
@@ -1302,7 +1380,9 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
         }
         case EK_IsFromExpr: Infer(t, ((FcIsFromExpr*)expr)->operand); Infer(t, ((FcIsFromExpr*)expr)->ownerExpr); return ST_BOOL;
         case EK_UnitCoerceExpr: case EK_TypeCoerceExpr: {
-            FcCoercionInfo info = fcAnalyzeCoercion(expr);
+            FcCoercionInfo info;
+            if (expr->kind == EK_TypeCoerceExpr && ((FcTypeCoerceExpr*)expr)->cut && ((FcTypeCoerceExpr*)expr)->targetTypeKeyword < 0) return InferCutFromTarget(t, (FcTypeCoerceExpr*)expr);
+            info = fcAnalyzeCoercion(expr);
             if (ciRequestsAnyAuto(&info)) return InferAutoCoercion(t, expr, &info);
             if (expr->kind == EK_UnitCoerceExpr) {
                 FcUnitCoerceExpr* uc = (FcUnitCoerceExpr*)expr;
@@ -1374,6 +1454,118 @@ static bool NeverKind(const FcST* ty, bool pointer) {
     }
 }
 
+/* ---- the cutting cast `x$` and the typed copy `copy!T x` (docs/spec/TYPING.md 4.2.1, 4.9) ---- */
+#define TC_TypedCopyCode "TC050"
+#define TC_CutCode "TC051"
+/* `x$` takes its type from the declaration it goes to - a number, a width, a word or a char: the node becomes `x$T` (the compiler sees the type) */
+static const FcST* InferCutFromTarget(FcTC* t, FcTypeCoerceExpr* tc) {
+    const FcST* operand = Infer(t, tc->operand);
+    const FcST* target = (FcExpr*)tc == t->declaredFor ? t->declaredTarget : NULL;
+    if (target == NULL || !(target->kind == STK_Int || target->kind == STK_Float || target->kind == STK_Char || target->kind == STK_Word)) {
+        ReportError(t, TC_CutCode, TF(t, "'x$' takes its type from the declaration it goes to - a number, a bit width, a word or a char%s: write the type ('x$int', 'x$byte')",
+            target ? TF(t, ", not '%s'", S_(t, target)) : ""), tc->h.line);
+        return ST_DYNAMIC;
+    }
+    if (target->kind == STK_Word) tc->targetTypeKeyword = TT_KwWord;
+    else if (target->kind == STK_Char) tc->targetTypeKeyword = TT_KwChar;
+    else if (target->kind == STK_Int && target->raw) { tc->targetTypeKeyword = TT_KwInt; tc->width = 8; tc->isUnsigned = true; }
+    else { tc->targetTypeKeyword = target->kind == STK_Int ? TT_KwInt : TT_KwFloat; tc->width = target->bits > 0 ? target->bits : 0; }
+    return CoercedNull(t, tc->operand, operand->nul, ExplicitTypeResult(t, operand, tc->targetTypeKeyword, tc->isUnsigned));
+}
+/* the type a typed copy makes, as a TypeRef (`copy! x` takes it from the target: FcUnaryExpr.copyType for the compiler); NULL - none can be written */
+static FcTypeRef* TypeRefOfST(FcTC* t, const FcST* s) {
+    FcTypeRef* r = (FcTypeRef*)fcAlloc(TC_, sizeof *r);
+    int rank = 0, i;
+    r->bitWidth = FC_NULL_INT;
+    while (s->kind == STK_Array && s->element) {
+        if (s->closedArray && s->elemBits) r->bitWidth = s->elemBits;
+        rank++;
+        s = s->element;
+    }
+    r->arrayRank = rank;
+    switch (s->kind) {
+        case STK_Int:
+            r->baseName = "int";
+            if (s->raw) { r->bitWidth = 8; r->isUnsigned = true; }
+            else if (s->bits > 0) r->bitWidth = s->bits;
+            return r;
+        case STK_Float: r->baseName = "float"; if (s->bits > 0) r->bitWidth = s->bits; return r;
+        case STK_Bool: r->baseName = "bool"; return r;
+        case STK_Char: r->baseName = "char"; return r;
+        case STK_String: r->baseName = "string"; return r;
+        case STK_Word: r->baseName = "word"; return r;
+        case STK_Enum: r->baseName = s->cls; return r;
+        case STK_Class:
+            if (s->cls == NULL) return NULL;
+            r->baseName = s->cls;
+            if (s->args && s->args->count > 0) {
+                r->typeArgs = fcListNew(TC_);
+                for (i = 0; i < s->args->count; i++) {
+                    FcTypeRef* a = TypeRefOfST(t, (const FcST*)s->args->items[i]);
+                    if (a == NULL) return NULL;
+                    fcListAdd(TC_, r->typeArgs, a);
+                }
+                r->typeArgCount = r->typeArgs->count;
+            }
+            return r;
+        case STK_Dynamic: if (s->declaredAny) { r->baseName = "any"; return r; } return NULL;
+        default: return NULL;
+    }
+}
+static bool IsCopyContainer(const FcST* s) {
+    return s->kind == STK_Array || (s->kind == STK_Class && s->args && s->args->count > 0 && (streq0(s->cls, "List") || streq0(s->cls, "Dictionary")));
+}
+/* what a typed copy can make: a List, a Dictionary or an array, of elements that are numbers, words, chars, bools, strings, enums, objects or such containers
+ * again; `copy$T` cuts numbers only (a class has nothing to cut). NULL: fine, otherwise the reason */
+static const char* CopyTargetProblem(FcTC* t, const FcST* s, bool cut, bool top) {
+    int i;
+    if (top && !IsCopyContainer(s)) return TF(t, "a typed copy makes a List, a Dictionary or an array (with its type arguments), not '%s'", S_(t, s));
+    if (s->kind == STK_Array) return CopyTargetProblem(t, s->element, cut, false);
+    if (IsCopyContainer(s)) {
+        for (i = 0; i < s->args->count; i++) { const char* p = CopyTargetProblem(t, (const FcST*)s->args->items[i], cut, false); if (p) return p; }
+        return NULL;
+    }
+    if (s->kind == STK_Lambda) return "a lambda is no element of a typed copy";
+    if (cut && !(s->kind == STK_Int || s->kind == STK_Float || s->kind == STK_Char || s->kind == STK_Word))
+        return TF(t, "'$' cuts numbers - '%s' has nothing to cut (the typed copy that checks is 'copy!')", S_(t, s));
+    return NULL;
+}
+/* the value a typed copy copies: the same kind of container (or a value whose type is not known - the run time checks it) */
+static bool CopySourceFits(FcTC* t, const FcST* source, const FcST* target) {
+    if (stIsDynamic(source) || source->kind == STK_Object || source->kind == STK_Undefined) return true;
+    if (target->kind == STK_Array) return source->kind == STK_Array;
+    if (source->kind != STK_Class || source->cls == NULL) return false;
+    return streq0(source->cls, target->cls) || DerivesFrom(t, source->cls, target->cls);
+}
+static const FcST* InferTypedCopy(FcTC* t, FcUnaryExpr* u, const FcST* operand) {
+    const FcST* target;
+    const char* problem;
+    const char* name = u->op == UOP_FlatCopy ? "flat" : "copy";
+    const char* sign = u->copyCut ? "$" : "!";
+    if (u->copyType) target = DeclaredOrDynamic(t, u->copyType, 0, NULL);
+    else if ((FcExpr*)u == t->declaredFor && t->declaredTarget) {
+        target = t->declaredTarget;
+        u->copyType = TypeRefOfST(t, target);
+        if (u->copyType == NULL) {
+            ReportError(t, TC_TypedCopyCode, TF(t, "'%s%s x' cannot make a '%s' - %s", name, sign, S_(t, target), "a typed copy makes a List, a Dictionary or an array"), u->h.line);
+            return ST_DYNAMIC;
+        }
+    } else {
+        ReportError(t, TC_TypedCopyCode, TF(t, "'%s%s x' takes its type from the variable, field, parameter or return value it goes to - here there is none: write the type ('%s%sList<int> x')",
+            name, sign, name, sign), u->h.line);
+        return ST_DYNAMIC;
+    }
+    if (stIsDynamic(target)) {
+        ReportError(t, TC_TypedCopyCode, TF(t, "'%s%s' needs a known type - a typed copy makes a List, a Dictionary or an array", name, sign), u->h.line);
+        return ST_DYNAMIC;
+    }
+    if ((problem = CopyTargetProblem(t, target, u->copyCut, true)) != NULL) { ReportError(t, TC_TypedCopyCode, TF(t, "'%s%s%s': %s", name, sign, S_(t, target), problem), u->h.line); return target; }
+    if (!CopySourceFits(t, operand, target))
+        ReportError(t, TC_TypedCopyCode, TF(t, "A typed copy to '%s' copies %s, not a value of type '%s'", S_(t, target),
+            target->kind == STK_Array ? "an array or a buffer" : streq0(target->cls, "List") ? "a List" : "a Dictionary", S_(t, operand)), u->h.line);
+    return target;
+}
+
 static const FcST* LogicNull(FcTC* t, const FcST* a, const FcST* b);
 static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     const FcST* operand;
@@ -1393,7 +1585,8 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
             /* ~ of a flag enum is a value of that enum (as at run time); of a plain enum an int */
             if (operand->kind == STK_Enum && FC_VALI(fcDictGet(&t->enumNames, operand->cls))) return stWithNull(TC_, operand, NUL_Defined);
             return operand->kind == STK_Word ? ST_WORD : ST_INT;
-        case UOP_FlatCopy: case UOP_DeepCopy: case UOP_Take: case UOP_TryTake: case UOP_Trust: return operand;
+        case UOP_FlatCopy: case UOP_DeepCopy: if (u->typedCopy) return InferTypedCopy(t, u, operand); return operand;
+        case UOP_Take: case UOP_TryTake: case UOP_Trust: return operand;
         default: return ST_DYNAMIC;
     }
 }

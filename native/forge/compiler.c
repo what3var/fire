@@ -732,6 +732,22 @@ static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr,
     FC_DICT_EACH(sh->enumTypes, e) fcListAdd(c, compiled->enums, e->value);
     compiled->resources = fcListNew(c);
     compiled->customUnits = fcListNew(c);
+    for (i = 0; i < program->count; i++)
+        if (((FcStmt*)program->items[i])->kind == SK_InterfaceDecl) {
+            FcInterfaceDecl* id = (FcInterfaceDecl*)program->items[i];
+            char text[64];
+            bool declared = false;
+            for (k = 0; id->typeParams && k < id->typeParams->count && k < (int)sizeof text - 1; k++) {
+                int v = ((FcTypeParam*)id->typeParams->items[k])->variance;
+                text[k] = v == 1 ? '+' : v == 2 ? '-' : '=';
+                if (v) declared = true;
+            }
+            text[k] = 0;
+            if (!declared) continue;
+            if (compiled->variances == NULL) compiled->variances = fcListNew(c);
+            fcListAdd(c, compiled->variances, (void*)id->name);
+            fcListAdd(c, compiled->variances, (void*)fcStrN(c, text, strlen(text)));
+        }
     return compiled;
 }
 

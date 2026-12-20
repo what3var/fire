@@ -1,0 +1,4 @@
+any x = 1
+print(x is of List<int>[])
+//# modes: Release
+//# name: types: is of List<int>[] (E3185)

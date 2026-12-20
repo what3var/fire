@@ -355,7 +355,7 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
     FcPfWriter* w = &W;
     FcBuf body = {0}, tables = {0};
     const FcCompiled* p = linked->program;
-    bool sources, trace, caps;
+    bool sources, trace, caps, variances;
     FcList* modules;
     int i, k;
     memset(w, 0, sizeof W);
@@ -435,6 +435,12 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
         pfCount(w, modules->count / 2);
         for (i = 0; i + 1 < modules->count; i += 2) { pfStr(w, (const char*)modules->items[i]); pfStr(w, (const char*)modules->items[i + 1]); }
     }
+    /* the declared variance of its interfaces (FlagVariances, TYPING 3.2): `interface IEnumerable<out T>` "IEnumerable" "+" */
+    variances = p->variances && p->variances->count > 0;
+    if (variances) {
+        pfCount(w, p->variances->count / 2);
+        for (i = 0; i + 1 < p->variances->count; i += 2) { pfStr(w, (const char*)p->variances->items[i]); pfStr(w, (const char*)p->variances->items[i + 1]); }
+    }
 
     /* the tables: the units and the enums first (they add names), then the names */
     w->out = &tables;
@@ -455,7 +461,7 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
     w->out = result;
     fcBufPut(result, "FBC\x1A", 4);
     pfU8(w, 1);
-    pfU8(w, (lineTables ? 1 : 0) | (sources ? 2 : 0) | (trace ? 4 : 0) | (modules ? 8 : 0) | (caps ? 16 : 0));
+    pfU8(w, (lineTables ? 1 : 0) | (sources ? 2 : 0) | (trace ? 4 : 0) | (modules ? 8 : 0) | (caps ? 16 : 0) | (variances ? 32 : 0));
     pfCount(w, w->stringList->count);
     for (i = 0; i < w->stringList->count; i++) {
         FcBuf utf8 = {0};

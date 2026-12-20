@@ -1,0 +1,1 @@
+3123-a-copy-with-a-lone-sign-is-an-error.fire(2): error E3178: '!' never stands alone - write 'copy!T x' (a typed copy) or 'copy !x' (a cast follows the value directly: 'x!int', a not precedes its operand: '!x')

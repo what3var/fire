@@ -1,0 +1,36 @@
+// `x is of List<int>`, `x is of int[8][]`, `x is of Dog[]` (TYPING 5.1): the test of the cast, without its exception; with a variable it binds
+// the value with that type.
+interface Animal { }
+class Wolf : Animal { }
+class Dog : Wolf { }
+any l = new List<int>()
+print(l is of List<int>)
+print(l is of List<string>)
+print(l is of List)
+print(l is of IEnumerable<int>)
+print(l is of IEnumerable<string>)
+print(l is of IReadOnlyList<int>)
+any a = [1, 2]
+print(a is of int[])
+print(a is of int[8][])
+int[8] a8[] = [1, 2]
+any b = a8
+print(b is of int[8][])
+print(b is of int[])
+print(b is of int[16][])
+any buf = new byte[3]
+print(buf is of byte[])
+print(buf is of int[])
+print(buf is of word[])
+Dog dogs[] = [new Dog()]
+any d = dogs
+print(d is of Dog[])
+print(d is of Wolf[])
+print(d is of List[])
+any u = undefined
+print(u is of int[])
+print(u is of List<int>)
+if (l is of List<int> li) { print(li.Count) }
+if (d is of Wolf[] ws) { print(ws.length) }
+if (b is of int[8][] bs) { print(bs[1]) }
+//# name: is of tests type arguments and arrays like the cast - is of List<int>, is of int[8][], is of Dog[]

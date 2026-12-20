@@ -1,0 +1,30 @@
+// `interface I<out T>` / `interface I<in T>` (TYPING 3.2): the type parameter where it stands right - a source and a sink; the declaration changes
+// nothing at run time yet (the relation follows in phase 2).
+interface ISource<out T> {
+    T Next()
+    int Left { get; }
+    undefined Each(lambda<T> each)
+}
+interface ISink<in T> {
+    undefined Put(T value)
+}
+interface IPipe<out T> : ISource<T> { ISource<T> Rest() }
+class Counter : IPipe<int>, ISink<int> {
+    int n = 3
+    int sum = 0
+    public int Next() { this.n--; return this.n }
+    public int Left { get { return this.n } }
+    public ISource<int> Rest() { return this }
+    public undefined Put(int value) { this.sum += value }
+    public undefined Each(lambda<int> each) { each(this.n) }
+    public int Sum() { return this.sum }
+}
+Counter c = new Counter()
+ISource<int> s = c
+print(s.Next() + " " + s.Left)
+s.Each((int v) => print("each " + v))
+ISink<int> k = c
+k.Put(5)
+k.Put(6)
+print(c.Sum())
+//# name: a declared variance of an interface - out T in return values, read-only properties and lambda parameters, in T in parameters

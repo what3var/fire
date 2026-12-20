@@ -1,0 +1,6 @@
+// An array cast names int, float, bool, char, string, a class, an interface or an enum ('x!int[]', 'x!Circle[]'), a width ('x!int[8][]') or a
+// buffer ('x!byte[]', 'x!word[]' - since December 2026, TYPING 4.2) - not 'undefined' or 'class': the cast checks the element type of an array.
+any a = [1, 2]
+var b = a!undefined[]
+//# modes: Release
+//# name: syntax: an array cast names no 'undefined' ('x!undefined[]')

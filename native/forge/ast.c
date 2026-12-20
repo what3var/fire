@@ -195,7 +195,7 @@ static void dExpr(FcDumper* d, int ind, const char* label, const FcExpr* e) {
             break;
         }
         case EK_ThrowExpr: dExpr(d, k, "Value", ((const FcThrowExpr*)e)->value); break;
-        case EK_UnaryExpr: { const FcUnaryExpr* x = (const FcUnaryExpr*)e; dEnum(d, k, "Op", fcUnaryOpNames[x->op]); dExpr(d, k, "Operand", x->operand); break; }
+        case EK_UnaryExpr: { const FcUnaryExpr* x = (const FcUnaryExpr*)e; dEnum(d, k, "Op", fcUnaryOpNames[x->op]); dExpr(d, k, "Operand", x->operand); if (x->typedCopy) { dBool(d, k, "TypedCopy", true); dBool(d, k, "CopyCut", x->copyCut); dTypeRef(d, k, "CopyType", x->copyType); } break; }
         case EK_BinaryExpr: {
             const FcBinaryExpr* x = (const FcBinaryExpr*)e;
             dEnum(d, k, "Op", fcBinaryOpNames[x->op]); dExpr(d, k, "Left", x->left); dExpr(d, k, "Right", x->right); dBool(d, k, "FloatPower", x->floatPower);
@@ -216,7 +216,7 @@ static void dExpr(FcDumper* d, int ind, const char* label, const FcExpr* e) {
             const FcTypeCoerceExpr* x = (const FcTypeCoerceExpr*)e;
             dExpr(d, k, "Operand", x->operand);
             if (x->targetTypeKeyword < 0) dNull(d, k, "TargetTypeKeyword"); else dEnum(d, k, "TargetTypeKeyword", fcTokenTypeName((FcTokenType)x->targetTypeKeyword));
-            dInt(d, k, "Width", x->width); dBool(d, k, "Unsigned", x->isUnsigned); dTypeRef(d, k, "TargetClass", x->targetClass);
+            dInt(d, k, "Width", x->width); dBool(d, k, "Unsigned", x->isUnsigned); dTypeRef(d, k, "TargetClass", x->targetClass); if (x->cut) dBool(d, k, "Cut", true);
             break;
         }
         case EK_IsInExpr: { const FcIsInExpr* x = (const FcIsInExpr*)e; dExpr(d, k, "Operand", x->operand); dStr(d, k, "UnitName", x->unitName); break; }

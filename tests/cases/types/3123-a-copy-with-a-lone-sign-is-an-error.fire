@@ -1,0 +1,4 @@
+List<int> l = new List<int>()
+var c = copy ! l
+//# modes: Release
+//# name: types: copy ! l - neither the negation nor the typed copy (E3178)

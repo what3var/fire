@@ -8,7 +8,7 @@ Animal herd[] = pack
 int n = 300
 byte b = n
 float f = 2.6
-int c = f! int
+int c = f!int
 print(animals.Count + " " + herd.Length + " " + b + " " + c)
 //# modes: Release
 //# name: types: without FIRE_TYPES_NEXT no TN warning (the phase 0 report is off by default)

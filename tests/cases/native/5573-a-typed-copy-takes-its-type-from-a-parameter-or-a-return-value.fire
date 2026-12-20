@@ -1,0 +1,12 @@
+// `copy! x` / `flat! x` without a type (TYPING 4.9): the type of the parameter or the return value it goes to.
+class T {
+    public static int First(List<byte> b) { return b[0] }
+    public static List<byte> Make(List<int> x) { return flat! x }
+}
+List<int> l = new List<int>()
+l.Add(3)
+print(T.First(copy! l))
+print(T.Make(l)[0])
+l[0] = 999
+try { print(T.First(copy! l)) } catch (ArgumentException e) { print("999 is no byte") }
+//# name: a typed copy without a type takes the type of the parameter or the return value

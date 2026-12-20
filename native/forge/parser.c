@@ -211,6 +211,15 @@ static bool IsTypeKeyword(FcTokenType t) {
 /* `word` is contextual (lexer.c): the type where a type stands, a name elsewhere */
 static bool IsWordTypeAt(FcParser* p, int offset) { return CheckWord(p, "word", offset); }
 static bool IsTypeKeywordAt(FcParser* p, int offset) { return IsTypeKeyword(PeekAt(p, offset)->type) || IsWordTypeAt(p, offset); }
+/* `!` and `$` are a prefix or a suffix, never alone (docs/spec/TYPING.md 4.2.1): whether two tokens touch - the same line, no space between them */
+static bool TokensTouch(const FcToken* a, const FcToken* b) { return a->line == b->line && a->column + a->length == b->column; }
+/* a type may start at `offset` (after a cast operator: `x!int`, `x$byte`, `x!Dog`, `copy!List<int> l`) */
+static bool CastTargetAt(FcParser* p, int offset) { return IsTypeKeywordAt(p, offset) || PeekAt(p, offset)->type == TT_Identifier; }
+/* the syntax error of a `!` or a `$` that stands alone (`x ! int`, `x !int`, `x $ byte`, `copy ! x`) */
+_Noreturn static void AloneError(FcParser* p, const FcToken* op, const char* write) {
+    Error(p, S(p, "'%s' never stands alone - write '%s' (a cast follows the value directly: 'x%sint'%s)", op->lexeme, write, op->lexeme,
+        op->type == TT_Bang ? ", a not precedes its operand: '!x'" : ""), op);
+}
 
 /* ---- forward declarations ---- */
 static FcStmt* ParseStatement(FcParser* p);
@@ -244,6 +253,7 @@ static FcStmt* ParseActorDecl(FcParser* p);
 static FcStmt* ParseRecordDecl(FcParser* p);
 static bool IsRecordStart(FcParser* p);
 static FcList* ParseOptionalTypeParamNames(FcParser* p);
+static FcList* ParseTypeParamNamesVariance(FcParser* p, FcList* variances);
 static FcList* ParseWhereClauses(FcParser* p, FcList* typeParamNames, int declLine);
 static FcList* ParseAttributes(FcParser* p);
 static bool IsProbeOperandNext(FcParser* p);
@@ -1791,8 +1801,15 @@ static bool DesugarPatterns(FcParser* p, FcExpr** cond, bool loop, FcList* decls
         int kw = PatternCastKeyword(iof->typeRef->baseName);
         FcAssignExpr* bind;
         FcVarDeclStmt* d;
+        FcList* declRanks = L(p);
         *declType = *iof->typeRef;
-        if (streq(declType->baseName, "int") || streq(declType->baseName, "float")) declType->unit = "any";   /* (the test says nothing about the unit) */
+        if ((streq(declType->baseName, "int") || streq(declType->baseName, "float")) && declType->arrayRank == 0) declType->unit = "any";   /* (the test says nothing about the unit) */
+        if (declType->arrayRank > 0) {
+            /* (`x is of int[] a`: the variable is `int a[]` - the brackets after the name) */
+            for (k = 0; k < declType->arrayRank; k++) LA(p, declRanks, NULL);
+            declType->arrayRank = 0;
+            kw = -1;
+        }
         if (iof->operand->kind == EK_IdentifierExpr) source = (FcExpr*)FC_NEW(C_, FcIdentifierExpr, .h = {EK_IdentifierExpr, line}, .name = ((FcIdentifierExpr*)iof->operand)->name);
         else {
             const char* tmp = S(p, "__is_%s_%d", iof->bindName, ++p->patternTemps);
@@ -1809,7 +1826,7 @@ static bool DesugarPatterns(FcParser* p, FcExpr** cond, bool loop, FcList* decls
         bind = (FcAssignExpr*)mkAssign(p, line, (FcExpr*)FC_NEW(C_, FcIdentifierExpr, .h = {EK_IdentifierExpr, line}, .name = iof->bindName), cast);
         bind->parenthesized = true;
         bind->pattern = true;
-        d = (FcVarDeclStmt*)mkVarDecl(p, line, iof->bindName, declType, L(p), NULL, false);
+        d = (FcVarDeclStmt*)mkVarDecl(p, line, iof->bindName, declType, declRanks, NULL, false);
         d->isPattern = true;
         LA(p, decls, d);
         *slot = mkBinary(p, line, BOP_And, (FcExpr*)iof,
@@ -2895,10 +2912,21 @@ static void SkipOptionalNestedTypeArgs(FcParser* p) {
     Expect(p, TT_Gt, "Expected '>' after the nested type argument list");
 }
 
-static FcList* ParseOptionalTypeParamNames(FcParser* p) {
+static FcList* ParseOptionalTypeParamNames(FcParser* p) { return ParseTypeParamNamesVariance(p, NULL); }
+/* variances (an interface, TYPING 3.2): per name 0, 1 (`out T`) or 2 (`in T`) as a pointer-sized number; NULL - a class or a method, which declares none */
+static FcList* ParseTypeParamNamesVariance(FcParser* p, FcList* variances) {
     FcList* names = L(p);
     if (!Match(p, TT_Lt)) return names;
     do {
+        int variance = 0;
+        if ((CheckWord(p, "out", 0) || Check(p, TT_In)) && PeekAt(p, 1)->type == TT_Identifier) {
+            FcToken* v = Advance(p);
+            if (!variances)
+                Error(p, S(p, "Only the type parameter of an interface declares a variance ('interface I<%s T>') - a class or a method reads and writes its '%s'",
+                    v->lexeme, Peek(p)->lexeme), v);
+            variance = v->type == TT_In ? 2 : 1;
+        }
+        if (variances) LA(p, variances, (void*)(intptr_t)variance);
         LA(p, names, ParseTypeAnnotationName(p));
         SkipOptionalNestedTypeArgs(p);
     } while (Match(p, TT_Comma));
@@ -3077,9 +3105,10 @@ static FcStmt* ParseInterfaceDecl(FcParser* p) {
     FcList* typeParams;
     FcList* methods = L(p);
     FcList* properties = L(p);
+    FcList* variances = L(p);
     Expect(p, TT_Interface, "Expected 'interface'");
     name = Expect(p, TT_Identifier, "Expected an interface name")->lexeme;
-    typeParamNames = ParseOptionalTypeParamNames(p);
+    typeParamNames = ParseTypeParamNamesVariance(p, variances);
     if (Match(p, TT_Colon)) {
         FcList* namespaces = CurrentNamespaces(p);
         baseRefs = L(p);
@@ -3090,6 +3119,7 @@ static FcStmt* ParseInterfaceDecl(FcParser* p) {
         } while (Match(p, TT_Comma));
     }
     typeParams = typeParamNames->count > 0 ? ParseWhereClauses(p, typeParamNames, line) : NULL;
+    if (typeParams) { int v; for (v = 0; v < typeParams->count && v < variances->count; v++) ((FcTypeParam*)typeParams->items[v])->variance = (int)(intptr_t)variances->items[v]; }
     Expect(p, TT_LBrace, "Expected '{' after the interface head");
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         int mLine = Peek(p)->line;
@@ -3097,6 +3127,22 @@ static FcStmt* ParseInterfaceDecl(FcParser* p) {
         const char* methodName;
         FcList* parms;
         FcInterfaceMethodSig* sig;
+        if (TypeThenOperatorAhead(p) || Check(p, TT_Operator)) {
+            /* `T operator[](int index)` (TYPING 3.2, IReadOnlyList): the indexer of an interface - its read (1 parameter: GetIndex) or its write (2: SetIndex),
+             * no body; the other operators are no member of an interface */
+            FcToken* op;
+            if (!Check(p, TT_Operator)) returnType = ParseTypeRef(p, true);
+            op = Advance(p);
+            if (!(Check(p, TT_LBracket) && PeekAt(p, 1)->type == TT_RBracket)) Error(p, "An interface declares only the indexer 'operator[]' - the other operators belong to a class", op);
+            Advance(p); Advance(p);
+            parms = ParseParamList(p, true);
+            if (parms->count != 1 && parms->count != 2) Error(p, "'operator[]' needs either 1 parameter (read access: index) or 2 parameters (write access: index, value)", Peek(p));
+            ExpectStatementTerminator(p);
+            sig = (FcInterfaceMethodSig*)fcAlloc(p->ctx, sizeof *sig);
+            sig->line = mLine; sig->returnType = returnType; sig->name = parms->count == 1 ? "GetIndex" : "SetIndex"; sig->params = parms;
+            LA(p, methods, sig);
+            continue;
+        }
         if (NextLooksLikeTypeThenName(p)) returnType = ParseTypeRef(p, true);
         methodName = Expect(p, TT_Identifier, "Expected a method name")->lexeme;
         if (returnType && Check(p, TT_Colon) && PeekAt(p, 1)->type == TT_Identifier
@@ -4017,6 +4063,32 @@ static FcExpr* ParseRelationalOrIs(FcParser* p) {
                 const char* typeName = ParseTypeAnnotationName(p);
                 FcTypeRef* t = newTypeRef(p, typeName, FC_NULL_INT, 0);
                 t->namespaces = CurrentNamespaces(p);
+                /* `is of List<int> l`, `is of IEnumerable<string>`, `is of int[] a`, `is of int[8][] a`, `is of Dog[] d` (TYPING 5, the owner's Q7): the test of
+                 * the cast - the type arguments right behind the name (no space, closed on the line), the array brackets right behind the type */
+                if (Check(p, TT_Lt) && TokensTouch(Previous(p), Peek(p)) && TypeArgListEnd(p, 0) > 0) {
+                    t->typeArgs = ParseTypeArgRefs(p);
+                    t->typeArgCount = t->typeArgs->count;
+                    typeName = S(p, "%s<...>", typeName);
+                }
+                if ((streq(t->baseName, "int") || streq(t->baseName, "float")) && t->typeArgs == NULL && Check(p, TT_LBracket) && TokensTouch(Previous(p), Peek(p))
+                    && PeekAt(p, 1)->type == TT_IntLiteral && PeekAt(p, 2)->type == TT_RBracket) {
+                    FcToken* widthTok;
+                    Advance(p);
+                    widthTok = Advance(p);
+                    Advance(p);
+                    if (!(widthTok->intValue == 8 || widthTok->intValue == 16 || widthTok->intValue == 32 || widthTok->intValue == 64))
+                        Error(p, S(p, "A bit width after 'is of %s' is 8, 16, 32 or 64", t->baseName), widthTok);
+                    t->bitWidth = (int)widthTok->intValue;
+                    if (!(Check(p, TT_LBracket) && TokensTouch(Previous(p), Peek(p)) && PeekAt(p, 1)->type == TT_RBracket))
+                        Error(p, S(p, "'is of %s[%d]' tests an array of that width: write 'is of %s[%d][]' (a single number is tested with 'is of %s')", t->baseName, t->bitWidth,
+                            t->baseName, t->bitWidth, t->baseName), Peek(p));
+                }
+                if (Check(p, TT_LBracket) && TokensTouch(Previous(p), Peek(p)) && PeekAt(p, 1)->type == TT_RBracket) {
+                    if (t->typeArgs) Error(p, "An array test names the element's class without type arguments ('is of List[]')", Peek(p));
+                    if (streq(t->baseName, "byte")) { t->baseName = "int"; t->bitWidth = 8; t->isUnsigned = true; }
+                    t->arrayRank = CastArrayRank(p);
+                    typeName = S(p, "%s[]", typeName);
+                }
                 left = (FcExpr*)FC_NEW(C_, FcIsOfExpr, .h = {EK_IsOfExpr, line}, .operand = left, .typeRef = t);
                 /* the pattern `x is of T y`: a name on the line of the type binds the value where the test succeeds */
                 if (Check(p, TT_Identifier) && !Peek(p)->newlineBefore && !CheckWord(p, "is", 0) && !IsUntilClause(p)) {
@@ -4127,6 +4199,34 @@ static FcExpr* ParseUnary(FcParser* p) {
         FcUnaryOp copyOp = copyTok->type == TT_Flat ? UOP_FlatCopy : UOP_DeepCopy;
         FcExpr* copied;
         if (Check(p, TT_Bang)) TnParserCopyBang(p->ctx, p->sourceIndex, copyTok, Peek(p), PeekAt(p, 1));   /* (TYPING phase 0) */
+        if ((Check(p, TT_Bang) || Check(p, TT_Dollar)) && !Peek(p)->newlineBefore) {
+            /* the typed copy (docs/spec/TYPING.md 4.9): `copy!List<byte> x`, `copy! x` (the type from the target), `copy$byte[] x` (cutting); `copy !x` is the
+             * copy of the negation, `copy ! x` an error - `!` and `$` are a prefix or a suffix, never alone */
+            FcToken* op = Peek(p);
+            bool before = TokensTouch(copyTok, op), after = TokensTouch(op, PeekAt(p, 1));
+            if (!(op->type == TT_Bang && !before && after)) {
+                FcTypeRef* type = NULL;
+                FcUnaryExpr* u;
+                if (!before) AloneError(p, op, S(p, "%s%s%s x' (a typed copy) or '%s !x", copyTok->lexeme, op->lexeme, IsTypeKeywordAt(p, 1) ? PeekAt(p, 1)->lexeme : "T", copyTok->lexeme));
+                Advance(p);
+                if (after) {
+                    if (!CastTargetAt(p, 0)) Error(p, S(p, "Expected the type of the copy after '%s%s' ('%s%sList<int> x') or a space before the value ('%s%s x')", copyTok->lexeme, op->lexeme,
+                        copyTok->lexeme, op->lexeme, copyTok->lexeme, op->lexeme), Peek(p));
+                    type = ParseTypeRef(p, true);
+                } else if (IsTypeKeywordAt(p, 0) && !IsTypeKeywordAt(p, 1) && CastTargetAt(p, 1) && !Peek(p)->newlineBefore)
+                    AloneError(p, op, S(p, "%s%s%s x", copyTok->lexeme, op->lexeme, Peek(p)->lexeme));
+                if ((Peek(p)->newlineBefore && p->bracketDepth == 0) || Check(p, TT_RParen) || Check(p, TT_Comma) || Check(p, TT_RBracket) || Check(p, TT_Semicolon)
+                    || Check(p, TT_RBrace) || Check(p, TT_Eof))
+                    Error(p, S(p, "Expected the value to copy after '%s%s%s' (a typed copy: '%s%sList<int> x'; the copy of a negation is '%s !x')", copyTok->lexeme, op->lexeme,
+                        type ? type->baseName : "", copyTok->lexeme, op->lexeme, copyTok->lexeme), Peek(p));
+                copied = ParseUnary(p);
+                u = (FcUnaryExpr*)mkUnary(p, copyTok->line, copyOp, copied);
+                u->typedCopy = true;
+                u->copyCut = op->type == TT_Dollar;
+                u->copyType = type;
+                return (FcExpr*)u;
+            }
+        }
         copied = ParseUnary(p);
         if (copied->kind == EK_WithExpr && ((FcWithExpr*)copied)->copy == UOP__NONE) {
             FcWithExpr* w = (FcWithExpr*)fcNodeDup(p->ctx, copied, sizeof(FcWithExpr));
@@ -4237,15 +4337,71 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
             int line = Advance(p)->line;
             FcExpr* target = ParsePostfix(p);
             expr = (FcExpr*)FC_NEW(C_, FcRebindExpr, .h = {EK_RebindExpr, line}, .lambda = expr, .target = target);
+        } else if (Check(p, TT_Dollar)) {
+            /* `x$byte`, `x$int[8]`, `x$word`, `x$char`, `x$int`, `x$float`, `x$` (the type from the target): the cast that cuts (docs/spec/TYPING.md 4.2.1) -
+             * an int to its low bits, a float drops its fraction; only to a number, a width, a word or a char */
+            FcToken* op = Peek(p);
+            int line;
+            if (!TokensTouch(Previous(p), op)) AloneError(p, op, CastTargetAt(p, 1) ? S(p, "x$%s", PeekAt(p, 1)->lexeme) : "x$");
+            line = Advance(p)->line;
+            if (LineContinues(p) && !TokensTouch(op, Peek(p)) && IsTypeKeywordAt(p, 0) && !Peek(p)->newlineBefore) AloneError(p, op, S(p, "x$%s", Peek(p)->lexeme));
+            if (LineContinues(p) && TokensTouch(op, Peek(p)) && CastTargetAt(p, 0)) {
+                FcToken* target = Peek(p);
+                if (IsWordTypeAt(p, 0)) {
+                    Advance(p);
+                    if (Check(p, TT_LBracket) && TokensTouch(Previous(p), Peek(p)))
+                        Error(p, "'$' cuts a single number - a whole array is cut by a typed copy ('copy$word[] x')", Peek(p));
+                    expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = TT_KwWord, .cut = true);
+                    continue;
+                }
+                if (!(target->type == TT_KwInt || target->type == TT_KwFloat || target->type == TT_KwChar || target->type == TT_KwByte))
+                    Error(p, S(p, "'$' cuts a number: its target is int, a bit width (int[8], byte), word, char or float - not '%s' (a class or a text has nothing to cut; 'x!%s' is the cast that checks)",
+                        target->lexeme, target->lexeme), target);
+                Advance(p);
+                if (Check(p, TT_LBracket) && TokensTouch(Previous(p), Peek(p)) && PeekAt(p, 1)->type == TT_RBracket)
+                    Error(p, "'$' cuts a single number - a whole array is cut by a typed copy ('copy$int[8][] x')", Peek(p));
+                if (target->type == TT_KwByte) {
+                    if (Check(p, TT_LBracket) && TokensTouch(Previous(p), Peek(p))) Error(p, "'$' cuts a single number - a whole array is cut by a typed copy ('copy$byte[] x')", Peek(p));
+                    expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = TT_KwInt, .width = 8, .isUnsigned = true, .cut = true);
+                    continue;
+                }
+                if ((target->type == TT_KwInt || target->type == TT_KwFloat) && Check(p, TT_LBracket) && PeekAt(p, 1)->type == TT_IntLiteral && PeekAt(p, 2)->type == TT_RBracket) {
+                    FcToken* widthTok;
+                    int64_t w;
+                    Advance(p);
+                    widthTok = Advance(p);
+                    Advance(p);
+                    w = widthTok->intValue;
+                    if (!(w == 8 || w == 16 || w == 32 || w == 64))
+                        Error(p, target->type == TT_KwInt ? "A bit width after '$int' is 8, 16, 32 or 64" : "A bit width after '$float' is 8, 16, 32 or 64", widthTok);
+                    if (Check(p, TT_LBracket) && TokensTouch(Previous(p), Peek(p)) && PeekAt(p, 1)->type == TT_RBracket)
+                        Error(p, "'$' cuts a single number - a whole array is cut by a typed copy ('copy$int[8][] x')", Peek(p));
+                    expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = (int)target->type, .width = (int)w, .cut = true);
+                    continue;
+                }
+                expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = (int)target->type, .cut = true);
+                continue;
+            }
+            expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .cut = true);
         } else if (Check(p, TT_Bang)) {
+            FcToken* op = Peek(p);
             int line;
             int typeKw = -1;
+            /* (`!` is a suffix - the cast `x!int`, `x!` - or a prefix `!x`, never alone: `x ! int`, `x !int`, `x! int` are errors; TYPING 4.2.1) */
+            if (!TokensTouch(Previous(p), op)) AloneError(p, op, CastTargetAt(p, 1) && PeekAt(p, 1)->line == op->line ? S(p, "x!%s", PeekAt(p, 1)->lexeme) : "x!");
             TnParserBang(p->ctx, p->sourceIndex, Previous(p), Peek(p), PeekAt(p, 1));   /* (TYPING phase 0) */
             line = Advance(p)->line;
+            if (LineContinues(p) && !Peek(p)->newlineBefore && !TokensTouch(op, Peek(p)) && IsTypeKeywordAt(p, 0)) AloneError(p, op, S(p, "x!%s", Peek(p)->lexeme));
             if (LineContinues(p) && IsWordTypeAt(p, 0)) {
                 Advance(p);
-                if (Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket)
-                    Error(p, "There is no cast to an array of 'word': an array cast names int, float, bool, char, string, a class, an interface or an enum ('x!int[]', 'x!Circle[]')", Peek(p));
+                if (Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket) {
+                    /* `x!word[]` (TYPING 4.2): a buffer of machine words - checked, nothing converted */
+                    FcTypeRef* t = newTypeRef(p, "word", FC_NULL_INT, 0);
+                    t->namespaces = CurrentNamespaces(p);
+                    t->arrayRank = CastArrayRank(p);
+                    expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = t);
+                    continue;
+                }
                 expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = TT_KwWord);
                 continue;
             }
@@ -4277,12 +4433,21 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
                 continue;
             }
             if (LineContinues(p) && IsTypeKeyword(Peek(p)->type)) typeKw = (int)Advance(p)->type;
-            if (typeKw >= 0 && Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket) {
+            if (typeKw >= 0 && typeKw != TT_KwByte && Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket) {
                 /* `x!int[]`, `x!string[][]` (SPEC 6): an array cast - it checks the element type at run time and converts nothing */
                 FcTypeRef* t;
                 if (!(typeKw == TT_KwInt || typeKw == TT_KwFloat || typeKw == TT_KwBool || typeKw == TT_KwChar || typeKw == TT_KwString))
-                    Error(p, S(p, "There is no cast to an array of '%s': an array cast names int, float, bool, char, string, a class, an interface or an enum ('x!int[]', 'x!Circle[]')", Previous(p)->lexeme), Peek(p));
+                    Error(p, S(p, "There is no cast to an array of '%s': an array cast names int, float, bool, char, string, a class, an interface or an enum ('x!int[]', 'x!Circle[]'), a width ('x!int[8][]') or a buffer ('x!byte[]', 'x!word[]')", Previous(p)->lexeme), Peek(p));
                 t = newTypeRef(p, Previous(p)->lexeme, FC_NULL_INT, 0);
+                t->namespaces = CurrentNamespaces(p);
+                t->arrayRank = CastArrayRank(p);
+                expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = t);
+                continue;
+            }
+            if (typeKw == TT_KwByte && Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket) {
+                /* `x!byte[]` (TYPING 4.2): a byte buffer - checked, nothing converted (`copy!byte[] x` converts) */
+                FcTypeRef* t = newTypeRef(p, "int", 8, 0);
+                t->isUnsigned = true;
                 t->namespaces = CurrentNamespaces(p);
                 t->arrayRank = CastArrayRank(p);
                 expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = t);
@@ -4306,6 +4471,14 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
                 if (w < INT32_MIN || w > INT32_MAX) fcThrow(p->ctx, FC_ERR_INTERNAL, widthTok->line, widthTok->column, NULL, "OverflowException: Value was either too large or too small for an Int32.");
                 if (!(w == 8 || w == 16 || w == 32 || w == 64))
                     Error(p, typeKw == TT_KwInt ? "A bit width after '!int' is 8, 16, 32 or 64" : "A bit width after '!float' is 8, 16, 32 or 64", widthTok);
+                if (Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket) {
+                    /* `x!int[8][]`, `x!float[32][]` (TYPING 4.2): an array of that width - checked, nothing converted */
+                    FcTypeRef* t = newTypeRef(p, typeKw == TT_KwInt ? "int" : "float", (int)w, 0);
+                    t->namespaces = CurrentNamespaces(p);
+                    t->arrayRank = CastArrayRank(p);
+                    expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = t);
+                    continue;
+                }
                 expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = typeKw, .width = (int)w);
                 continue;
             }

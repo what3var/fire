@@ -5584,6 +5584,7 @@ FIRE_FN bool fire_envName(Value v, char* out, uint32_t cap) {
 FIRE_FN Value fire_exc_trace(Value e, OwnList* list);
 FIRE_FN Value fire_exc_frames(Value e, Value index, Value part, OwnList* list);
 FIRE_FN void fire_exc_awaited(Value e);
+FIRE_FN const char* kindName(Value v);
 FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
     char name[1024];
     char text[1200];
@@ -5592,6 +5593,13 @@ FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
         case 11:   /* `await [ ... ]` (__Await.All): the exception of a task thrown again here gets the section of the waiting one (`--- awaited at ---`) */
             fire_exc_awaited(a);
             return Undef();
+        case 15:   /* the typed copy of the prelude (__CopyTo, docs/spec/TYPING.md 4.9): the type of `a` for a message - its class, or its kind as the run time names it */
+            if (a.kind == K_Class && leafAlive(a)) { const char* cn = className(asObj(a)->cls); return newStrFromUtf8((const uint8_t*)cn, strlen(cn), list); }
+            {
+                const char* kn = a.kind == K_Int ? "int" : a.kind == K_Float ? "float" : a.kind == K_Bool ? "bool" : a.kind == K_Char ? "char" : a.kind == K_String ? "string"
+                    : a.kind == K_Word ? "word" : a.kind == K_Array ? "array" : a.kind == K_Buffer ? "buffer" : a.kind == K_Lambda ? "lambda" : kindName(a);
+                return newStrFromUtf8((const uint8_t*)kn, strlen(kn), list);
+            }
         case 12:   /* the prelude's containers: is `a` usable - not a destroyed object (SPEC 2.3: `is of` a class would throw) */
             return Bool(a.kind != K_Class || leafAlive(a));
         case 13:   /* Handler.Alive(f) (the prelude): can a handler a class keeps be called - false for undefined and a lambda whose `on` target is
@@ -5982,6 +5990,17 @@ FIRE_FN Value mathCall(int64_t method, Value x, Value y) {
     char text[200];
     double v;
     if (method == 15) return Int(keyHash(x));
+    if (method == 16) {
+        /* `x$int`, `x$byte`, ... (docs/spec/TYPING.md 4.2.1): a float becomes a whole number before it is cut to the target - the fraction dropped, then its
+         * low 64 bits (two's complement; NaN and infinity: 0); every other value as it is (the conversion after it treats it like `!` does) */
+        double t;
+        uint64_t u;
+        if (x.kind != K_Float) return x;
+        t = trunc((double)x.f);
+        if (t != t || isinf(t)) return Int(0, x.unit);
+        u = t < 0 ? (uint64_t)0 - (uint64_t)fmod(-t, 18446744073709551616.0) : (uint64_t)fmod(t, 18446744073709551616.0);
+        return Int((int64_t)u, x.unit);
+    }
     if (x.kind != K_Int && x.kind != K_Float) {
         snprintf(text, sizeof text, "Math.%s expects a number, not a value of type '%s'.", name, kindName(x));
         return fireError("ArgumentException", text);
@@ -8081,10 +8100,27 @@ FIRE_FN bool arrCastElemIs(Value e, const char* elem, bool (*isOf)(Value)) {
     if (e.kind == K_Class && !leafAlive(e)) return false;
     return isOf != NULL && isOf(e);
 }
+/* the element of a width (`x!int[8][]`, `x!float[32][]`: its E_ code), of a buffer (`x!byte[]`: -1, `x!word[]`: -2), else 0 (TYPING 4.2: an array of a
+ * width fits only an array of exactly that width - an untyped array does not, its elements have no width) */
+FIRE_FN int arrCastWidthElem(const char* elem) {
+    if (!strcmp(elem, "byte")) return -1;
+    if (!strcmp(elem, "word")) return -2;
+    if (!strcmp(elem, "int[8]")) return E_I8;
+    if (!strcmp(elem, "int[16]")) return E_I16;
+    if (!strcmp(elem, "int[32]")) return E_I32;
+    if (!strcmp(elem, "int[64]")) return E_I64;
+    if (!strcmp(elem, "float[8]")) return E_F8;
+    if (!strcmp(elem, "float[16]")) return E_F16;
+    if (!strcmp(elem, "float[32]")) return E_F32;
+    if (!strcmp(elem, "float[64]")) return E_F64;
+    return 0;
+}
 FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank, bool (*isOf)(Value), int depth) {
     Arr* a;
     uint32_t i;
+    int width = arrCastWidthElem(elem);
     if (v.kind == K_Undefined) return true;
+    if (width < 0 && depth == rank && v.kind == K_Buffer) return leafAlive(v) && (width == -1 ? bufOf(v)->elem == 1 : bufOf(v)->elem > 1);
     if (v.kind != K_Array || depth > 64) return false;
     if (!leafAlive(v)) return false;
     a = arrOf(v);
@@ -8093,6 +8129,7 @@ FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank,
         for (i = 0; i < a->length; i++) if (!arrCastFits(arrElemGet(a, i), elem, plain, rank, isOf, depth + 1)) return false;
         return true;
     }
+    if (width != 0) return a->typed && !(a->typed->flags & TU_CLASS) && (width == -1 ? a->typed->elem == E_U8 : (int)a->typed->elem == width);
     if (a->typed) {
         const ArrTyped* t = a->typed;
         if (t->flags & TU_CLASS) {
@@ -8118,7 +8155,9 @@ FIRE_COLD FIRE_FN void arrCastFailed(Value v, const char* elem, const char* type
     {
         Arr* a = arrOf(v);
         uint32_t i;
-        if (a->typed) snprintf(text, sizeof text, "Cannot convert an array of %s to '%s'.", arrTypeName(a->typed->elem, a->typed->unit, a->typed->flags), typeName);
+        if (rank == 1 && arrCastWidthElem(elem) != 0 && !a->typed)
+            snprintf(text, sizeof text, "Cannot convert an array without an element type to '%s' (its elements have no width - 'copy!%s x' converts them).", typeName, typeName);
+        else if (a->typed) snprintf(text, sizeof text, "Cannot convert an array of %s to '%s'.", arrTypeName(a->typed->elem, a->typed->unit, a->typed->flags), typeName);
         else if (rank > 1) snprintf(text, sizeof text, "Cannot convert an array to '%s': an element is no array of the type.", typeName);
         else {
             for (i = 0; i < a->length; i++) if (!arrCastElemIs(arrElemGet(a, i), elem, isOf)) break;
