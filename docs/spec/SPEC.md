@@ -37,7 +37,9 @@ var e = 1 var f = 2    // ERROR: neither ';' nor a line break
 
 - `bool`, `char`, `string` are value types (copied on assignment) and carry no unit.
 - `int`, `float`, `undefined` additionally carry a **unit** (see section 3). If it is missing, the default is `unitless`.
-- `class` references an object instance (reference type, subject to the ownership model, see section 2).
+- `class` references an object instance (reference type, subject to the ownership model, see section 2). As a declared type it also takes an array
+  and a buffer - not a string, a number, a `char`, a `bool` or a lambda (a string into `class` is an error: [TYPING](TYPING.md) 2); `is of class` is
+  true only for an object.
 - A **parameter or field declared `int`, `float` or `bool`** holds a value of that kind or `undefined`, checked at run time on every assignment and call
   (also from dynamic code): a whole number for a `float` is converted to a float, another kind is an `ArgumentException`, and a number declared without a
   unit and without an initializer (or with a plain number as initializer) is converted into `unitless` (another dimension: `UnitMismatchException`); a
@@ -522,7 +524,7 @@ not changed; the new container belongs where the copy goes, as for every copy. `
 return value, `undefined!Type`); `var x` without an initializer is an error (declare it with a type: `int x`). A value whose type is not known - declared `any`, of type `class`, or without a type the checker knows (an element of a raw `List`, a native without a declared type) - into a specific type wants a cast or an `is of` test (5.1).
 
 **`any`** is the type that accepts every value (also in strict mode); use it where every type is really allowed - everywhere else a declaration says what it holds. **`class`** holds object
-instances only (not an `int`, a `string`, an array or a lambda); `undefined` goes to every type (it is the typed null). **A field and a property always have a type** (`int count`, `lambda<int> onTick`,
+instances, arrays and buffers (not an `int`, a `string` or a lambda; [TYPING](TYPING.md) 2, since phase 2 - `is of class` is true only for an object); `undefined` goes to every type (it is the typed null). **A field and a property always have a type** (`int count`, `lambda<int> onTick`,
 `any value`): `var` is for local variables, because their type comes from the initializer (error `E4059`/`E4060`). That type is fixed for good, at run time
 too (`var n = 0; n += 0.5` is `TC001` and an `ArgumentException`; `var n = 0.` is a float) - **also for an array**: `var a = new int[n]` is an `int[]` at run time, typed
 exactly as `int a[] = new int[n]` is, so `a[0] = "x"` is the `ArgumentException` of an element of the wrong type (`An element of an array of int must be an int (or undefined), not String.`),
@@ -942,17 +944,20 @@ supported.
   (`TC001`, `TC002` for an argument, `TC003` for a return value). Where a test proved it, no cast is needed: `if (x is of Circle)` narrows `x`
   (**is of narrows**, below). Only the classes and interfaces the type checker knows count (a class with a base it does not know may derive from
   anything).
-- **Arrays and type arguments of classes follow the same rule** (since December 2026, an error in lax mode too, the code of the place): an array
-  of a class goes into an array of the same class or of a base class or interface of it (`Shape shapes[] = circles`), a generic type's object into
-  the same generic type with the same type arguments or with type arguments its own go up into (`List<Shape> ls = circleList`, `Box<Shape> b =
-  circleBox`) - element by element, arrays of arrays too. A downcast (`Circle cs[] = shapes`, `List<Circle> lc = shapeList`) and types without a
-  relation (`Rock rs[] = circles`) are refused: the element type of an array and the type arguments of an object stay at run time, so no cast
-  could help (there is no cast to `List<Circle>`, and the array cast `x!Circle[]` only checks the element type the array has - it converts
-  nothing, so an array of `Shape` stays no array of `Circle`) - make a new array or list and copy the elements (with `x!Circle`). Up is
-  allowed because the run time checks what is stored through the wider view: `shapes[0] = new Shape()` into the array of `Circle` above throws
-  the `ArgumentException` "An element of an array of Circle must be of type Circle (or undefined), not Shape.", `ls.Add(new Shape())` into the
-  `List<Circle>` "Parameter 'value' is of type T (Circle), not Shape.", a field of type `T` "Field 'v' is of type T (Circle), not Shape." - in the VM and
-  natively. Numbers, strings and the other element types are compared as before.
+- **Arrays and type arguments are invariant** ([TYPING](TYPING.md) 3.1, 3.4; since phase 2, an error in lax mode too, the code of the place): an
+  array goes only into an array of the same element type, a generic class's object only into the same generic type with the same type arguments -
+  `Shape shapes[] = circles`, `List<Shape> ls = circleList`, `Box<Shape> b = circleBox`, `Dictionary<string, Shape> d = byName` are errors like
+  the downcast (`Circle cs[] = shapes`, `List<Circle> lc = shapeList`) and types without a relation (`Rock rs[] = circles`): the element type of
+  an array and the type arguments of an object stay at run time, a wider view would let a `Shape` into the list of `Circle`. A method that only
+  reads takes an `IEnumerable<Shape>` or an `IReadOnlyList<Shape>` - an interface that declares `out T` (8.5) takes `List<Circle>` and, for
+  `IEnumerable`, `Circle[]`; one that writes takes the exact type. The message says why: "Cannot assign a value of type 'List<Circle>' to 'ls' of
+  type 'List<Shape>': its type argument 'Circle' is no 'Shape' - the type arguments of 'List' are invariant; a reader takes an
+  'IReadOnlyList<Shape>' or an 'IEnumerable<Shape>'". No cast helps (`x!List<Shape>` of a `List<Circle>` always fails, `TC013`): make a new array
+  or list and copy the elements (with `x!Circle`). Through `any` the run time checks the same - `List<Shape> ls = anyValue` of a `List<Circle>` is
+  the `ArgumentException` "... is of type List<Shape>, not List<Circle>." -, and what is stored through `any` is checked by the object itself
+  (`shapes[0] = new Shape()` into an array of `Circle`: "An element of an array of Circle must be of type Circle (or undefined), not Shape."), in
+  the VM and natively. Numbers, strings and the other value kinds as element types are compared as before (a conversion inside a container
+  goes with phase 3 of TYPING), except into an `IEnumerable<T>`, which takes an array, a buffer or a string only by its exact element type.
 - **`any` and `class` need a cast into a specific type:** a value whose static type is not known goes into a class, an interface, an enum,
   `int`, `float`, `bool`, `char`, `word`, `string` or an array of these only with a cast (`a!Circle`, `a!int`, `a!string`, `a!int[]`) or where a
   test narrowed it (`if (a is of Circle c)`): otherwise a warning in lax mode and an error in strict mode (a value of a type the checker knows that does not fit is an error in both modes, 3.1) (`TC001`/`TC002`/`TC003`, the code of
@@ -1466,7 +1471,7 @@ goes into a `List<float>`'s variable as a float (`float x = 1`), any value into 
 it does into `int x` (`RemoveAt`, `Add(undefined)`; a type argument is never `defined`, so `T` always holds it). A destroyed object passes too: enumerating a container gives its dead elements without an exception
 (2.5), only a typed declaration of one in the body (`Dog d = x`) is the `DestroyedException`. An assignment to the loop variable in the body is checked the same way. Over a raw `List`, `any` or an
 enumerator whose elements have no known type nothing is checked; arrays and strings keep their own rule (their elements are typed by the array), and so do
-elements typed as an array or a lambda. `List<int>` and `List<string>` do not go into each other. Without type arguments a generic class is its **raw form**:
+elements typed as an array or a lambda. `List<int>` and `List<string>` do not go into each other, nor `List<Dog>` into `List<Animal>` (type arguments are invariant, 5.1; a reader takes an `IReadOnlyList<Animal>`). Without type arguments a generic class is its **raw form**:
 `new List()` and `List xs` are `List<any>` - every type argument is `any`, and they take values of every type. **The raw form does not go where a type argument is
 fixed** (since 19 December 2026, [DECISIONS](../DECISIONS.md) "the raw form is `List<any>`"): a `new List()` is no `List<int>`, as a `List<string>` is none -
 for every generic class and interface (`Dictionary`, `HashSet`, `IEnumerable`, a class of the program), for each type argument (a `new Dictionary<string, any>()`
@@ -1480,8 +1485,9 @@ says so, in the VM and natively alike: `ArgumentException` "Parameter 'l' is of 
 interfaces an interface extends -, a raw object `any`; `IEnumerable<int> e = x` of a `List<string>` is "Variable 'e' is of type IEnumerable<int>, not
 IEnumerable<string> (an object of class 'List')." And type arguments are compared whole, nested: a `List<List<int>>` takes no `List<List<any>>` ("... is of
 type List<List<int>>, not List<List<any>>."), a `T` that is a `List<int>` no raw list ("Parameter 'value' is of type T (List<int>), not List<any>."). Where the
-type checker has proven the fit nothing is checked at run time. (Not at run time: arrays, buffers and strings as an `IEnumerable<T>`; an object reached through
-an interface whose type arguments its class does not give.) The other direction stays: a `List<int>` goes where `List` or `List<any>` is declared (and keeps checking what goes in), and a generic
+type checker has proven the fit nothing is checked at run time. Since phase 2 of [TYPING](TYPING.md) the comparison follows the declared variance (8.5) and
+arrays, buffers and strings are checked as an `IEnumerable<T>` of their element type too ("Parameter 'xs' is of type IEnumerable<int>, not IEnumerable<char>
+(a string)."). (Not at run time: an object reached through an interface whose type arguments its class does not give.) The other direction stays: a `List<int>` goes where `List` or `List<any>` is declared (and keeps checking what goes in), and a generic
 method takes the raw form for its `List<T>` (`T` is `any` there). So the elements of a `List<int>` are ints: `l[i]` gives no other type. The number of type arguments must be
 the number of type parameters (`E4061`), a class that is not generic takes none (`E4045`). `List<T>`, `IEnumerable<T>` and `IEnumerator<T>` of the standard library are
 generic in this way.
@@ -1798,11 +1804,11 @@ The range `a..b` (section 1.1) is an array of the `int`s from `a` to `b` inclusi
   `then` leaves when the negated test fails (`if (!(a is of Circle c)) return` - then `c` is a local of the rest of the block). Its scope is the
   `if` or the `while` otherwise; reading it where it is not bound is `TC042` (an error in lax mode too). An `int`/`float` pattern takes the number
   without its unit; `x is of int n` is true only for an int (a float is no int).
-- **`value is of Type`** → `bool`. Checks type membership **recursively**: for base types a simple kind comparison; for `class` instances the inheritance chain is searched upwards (the instance itself or one of its parent classes matches `Type`). Example: `a is of float`. An **interface** is also allowed as a type (`value is of IEnumerable`): true if the class (or a base class) names it in `class X : IFoo`; **arrays and buffers** satisfy `IEnumerable`.
+- **`value is of Type`** → `bool`. Checks type membership **recursively**: for base types a simple kind comparison; for `class` instances the inheritance chain is searched upwards (the instance itself or one of its parent classes matches `Type`). Example: `a is of float`. An **interface** is also allowed as a type (`value is of IEnumerable`): true if the class (or a base class) names it in `class X : IFoo`; **arrays, buffers and strings** satisfy `IEnumerable` (a string since phase 2 of [TYPING](TYPING.md): it is an `IEnumerable<char>`); `is of class` is true only for an object.
   A **destroyed object** (2.3, 2.5) has no class any more: `x is of Dog` (a class, an interface or an enum), `x!Dog` and `throw x` throw the `DestroyedException`,
   in the VM and natively; the kind tests (`x is of class`, `is of int`, ...) only look at the value and stay answerable (`is of class` is `true`).
   `undefined is of Dog` stays `false`. `x is from`/`is under` of a destroyed object is `false` (it belongs to nothing).
-- **`is of` with type arguments and of arrays** (since December 2026, [TYPING](TYPING.md) 5.1): `x is of List<int>`, `x is of IEnumerable<string>`, `x is of int[]`, `x is of int[8][]`, `x is of byte[]`, `x is of Dog[]` test what the cast `x!T` (3.1) checks - the class and the object's type arguments as it, an array made for the element type (or a class below it) or an untyped array whose every element is one, a width exactly, a byte or a word buffer - and give `false` instead of the exception (`undefined` is `false`). The test narrows like every `is of`, and the pattern binds a variable of that type (`if (x is of List<int> l)`, `if (a is of int[8][] small)`). `is of int[8]` without `[]` is `E3184` (a single number is tested with `is of int`), an array of a class names it without type arguments (`is of List<int>[]` is `E3185`).
+- **`is of` with type arguments and of arrays** (since December 2026, [TYPING](TYPING.md) 5.1): `x is of List<int>`, `x is of IEnumerable<string>`, `x is of int[]`, `x is of int[8][]`, `x is of byte[]`, `x is of Dog[]` test what the cast `x!T` (3.1) checks - the class and the object's type arguments as it, an array made for exactly the element type (arrays are invariant, 8.4) or an untyped array whose every element is one, a width exactly, a byte or a word buffer - and give `false` instead of the exception (`undefined` is `false`). The test narrows like every `is of`, and the pattern binds a variable of that type (`if (x is of List<int> l)`, `if (a is of int[8][] small)`). `is of int[8]` without `[]` is `E3184` (a single number is tested with `is of int`), an array of a class names it without type arguments (`is of List<int>[]` is `E3185`).
 - **`object is from ownerExpression`** → `bool`. Checks whether the current owner of `object` is exactly `ownerExpression` (direct owner comparison). Example: `obj is from objList`.
 - **`object is under ownerExpression`** → `bool`. Like `is from`, but **transitive**: checks whether `ownerExpression` is anywhere in the ownership chain above `object` (direct owner, its owner, and so on, arbitrarily deep).
 - **`value is alive`** → `bool`, never throws: `false` for `undefined` and for a **dead** object, array or buffer (destroyed - 2.3, 2.5 - or handed over to a thread), `true` for every other value
@@ -2619,9 +2625,14 @@ give an `int[8]` array of a size known only later to a field, make it in a local
 (variable, field, parameter, global) type the array the same way: an element takes an object of that class (or of a class derived from it), of a
 class that implements the interface, the record, a string, a value of the enum - or `undefined`; any other value is an `ArgumentException`
 (`An element of an array of Dog must be of type Dog (or undefined), not Cat.`), through any reference. The elements stay values (no packing). An array
-typed with another class does not go into such a declaration (`An array of Dog cannot be stored where an array of Cat is declared.`). An array of a
-derived class does go where one of its base class or of an interface it implements is declared (`Animal all[] = pets`): it keeps the element type
-it was given, so `all[0] = cat` is still the `ArgumentException` of the Dog array. The other direction (an Animal array into `Dog d[]`) is refused (TC001 where the checker knows both types). `new Dog[n]` starts with
+typed with another class does not go into such a declaration (`An array of Dog cannot be stored where an array of Cat is declared.`). Arrays are invariant
+([TYPING](TYPING.md) 3.4, since phase 2): an array of a derived class goes neither where one of its base class or of an interface it implements is
+declared (`Animal all[] = pets` is `TC001`; through `any` the `ArgumentException` "An array of Dog cannot be stored where an array of Animal is
+declared.") nor the other way (an Animal array into `Dog d[]`) - an array keeps the element type it was given, so a wider view would let a `Cat` into
+the array of `Dog`. A reader takes an `IEnumerable<Animal>`: an array is an `IEnumerable<T>` of its element type (`out T`), a buffer an
+`IEnumerable<byte>`, a string an `IEnumerable<char>` - exactly that element type for numbers (`int[]` is no `IEnumerable<float>`, a buffer no
+`IEnumerable<int>`), checked at run time too (an array without an element type element by element). An array is no `IReadOnlyList<T>` (it has no
+`Count`). The type `class` takes an array and a buffer (not a string). `new Dog[n]` starts with
 n `undefined` elements and is an array of Dog from the start, also where no declaration types it (`any d = new Dog[2]`: `Cat c[] = d` is that
 `ArgumentException`); an array of numbers (`new int[n]`, `new float[n]`, `new bool[n]`, `new char[n]`) is an array of its kind from the start, for life: it goes where an array of exactly that element type is declared (`int a[]`; `defined int a[]`) and nowhere else - not where ints of another width or unit are declared (`int[8] a[]`, `int:cm a[]`), not where floats are, not where a class, a string, bools or chars are (`any d = new int[2]; Cat c[] = d` is `An array of int cannot be stored where an array of Cat is declared.`), and `new float[n]` not where ints are - `E4088` where the type checker knows both (8.4.2 above). `defined` works for them too: `defined string s[] = new string[n]` starts with `""`, `defined Color c[] = new Color[n]`
 with the first value of the enum; `defined Dog d[]` has no zero, so it only takes an array whose elements are all given (`[new Dog("a")]`) -
@@ -2733,7 +2744,8 @@ class List : IEnumerable {
   read-write property. A field of the same name does not count (`E4065`), nor do methods `get_Limit()`/`set_Limit(v)`; a missing property or accessor is
   `E4064`, a non-public one `E4063`, a type that does not fit `E4066`: value types and units must be the same (`string` for `int`, `int : s` for
   `int : ms`); for classes, interfaces, enums, arrays, type arguments, lambdas (the number of parameters) and `defined` the accessors decide - what
-  the getter gives must fit the interface's type (`Dog A { get; }` for `Animal A { get; }`, `defined int` for `int`, `List<Dog>` for `List<Animal>`),
+  the getter gives must fit the interface's type (`Dog A { get; }` for `Animal A { get; }`, `defined int` for `int`, `IEnumerable<Dog>` for `IEnumerable<Animal>` - the type arguments by their
+  declared variance, invariant without one: `List<Dog>` is no `List<Animal>`),
   what the interface lets a caller set must fit the property's type (`Animal A { set; }` for `Dog A { set; }`), so `get; set;` means the same type.
   `any` in the interface, a type parameter and an untyped property are not compared. Through a value of the interface type the property has the declared type and unit (`l.Limit = "x"` is `TC001`), and writing a property the
   interface declares without `set` is `TC016` (also in lax mode - even if the class of the object has a setter). At run time nothing is special: `x.Limit`
@@ -2746,6 +2758,12 @@ class List : IEnumerable {
   [BYTECODE](BYTECODE.md)); what values they let go where follows with the relation of the type checker ([TYPING](TYPING.md) section 8, phase 2) - until then
   they change nothing at run time. The standard library declares `IEnumerable<out T>`, `IEnumerator<out T>` and `IReadOnlyList<out T> : IEnumerable<T>`
   (`int Count { get; }`, `T operator[](int index)` and `foreach`), which `List<T>` implements: a method that only reads a list takes an `IReadOnlyList<T>`.
+  **The relation** (since phase 2 of TYPING): a type argument of an `out T` goes up (`IEnumerable<Circle>` into `IEnumerable<Shape>`), of an `in T`
+  down (`ISink<Shape>` into `ISink<Circle>`), of a parameter without variance - and of every class - nowhere (`IStore<Circle>` is no `IStore<Shape>`);
+  for value kinds an `out`/`in` argument still needs the same type (`IEnumerable<int>` is no `IEnumerable<float>`). An interface that extends one maps
+  its type arguments to it (`interface ISource<out T> : IEnumerable<T>`: an `ISource<Circle>` is an `IEnumerable<Shape>`), a class through the
+  interfaces it implements and its base classes. The run time follows the same rule where a value's type is not known (a parameter, a field, a cast,
+  `is of`), in the VM and natively.
 - **The indexer in an interface:** `T operator[](int index)` (read) and `undefined operator[](int index, T value)` (write) without a body - the class has an
   `operator[]` with that many parameters; through a value of the interface type `x[i]` has the declared type. Other operators are no member of an interface (`E3186`).
 - **Interface inheritance:** `interface IConnection : IO.IStream, IOther { ... }` - an interface extends one or more interfaces (only interfaces: a class there
@@ -2785,7 +2803,7 @@ class List : IEnumerable {
   (`new Command<IDevice>(d => ...)`) or derive and override `Execute` (`class Home : Command<IDevice> { Execute(IDevice context) { ... } }`). Without a lambda `Execute` does nothing
   (returns `undefined`), otherwise it returns its result. `Device.DoCommand`/`DoCommands` (8.16) execute such commands with the device as the context.
   (A class of your own named `Command` collides with the prelude class.)
-- **Arrays and byte buffers are `IEnumerable`:** `arr.GetEnumerator()` returns an enumerator (`ListEnumerator`), `arr is of IEnumerable` is true, and everything that processes an `IEnumerable` (`foreach`, `Linq.From`, your own methods) accepts them.
+- **Arrays, byte buffers and strings are `IEnumerable`:** (an `IEnumerable<T>` of the element type, `byte`, `char`) `arr.GetEnumerator()` returns an enumerator (`ListEnumerator`), `arr is of IEnumerable` is true, and everything that processes an `IEnumerable` (`foreach`, `Linq.From`, your own methods) accepts them.
 - `foreach (x in collection)` (SPEC 5) runs via `GetEnumerator()`/
   `MoveNext()`/`GetCurrent()` – purely by NAME dispatch, so it also works
   on any other class with the same three methods, not only on
