@@ -9347,7 +9347,7 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
                 /* `x!int[]`, `x!string[][]` (SPEC 6): an array cast - it checks the element type at run time and converts nothing */
                 FcTypeRef* t;
                 if (!(typeKw == TT_KwInt || typeKw == TT_KwFloat || typeKw == TT_KwBool || typeKw == TT_KwChar || typeKw == TT_KwString))
-                    Error(p, S(p, "There is no cast to an array of '%s': an array cast names int, float, bool, char, string, a class, an interface or an enum ('x!int[]', 'x!Circle[]')", Previous(p)->lexeme), Peek(p));
+                    Error(p, S(p, "There is no cast to an array of '%s': an array cast names int, float, bool, char, string, a class, an interface or an enum ('x!int[]', 'x!Circle[]'), a width ('x!int[8][]') or a buffer ('x!byte[]', 'x!word[]')", Previous(p)->lexeme), Peek(p));
                 t = newTypeRef(p, Previous(p)->lexeme, FC_NULL_INT, 0);
                 t->namespaces = CurrentNamespaces(p);
                 t->arrayRank = CastArrayRank(p);
