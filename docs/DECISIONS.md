@@ -103,6 +103,11 @@ Lambda-Typen (Parameter `in`, Ergebnis `out`); Arrays invariant, aber `IEnumerab
 (wörtlich): **"Q1, Folge 1: Ja, gerne. Eine IReadOnlyList wäre in dem Kontext sinnvoll. Q3: Gemeint war das so: * copy !x //kopiert das negierte x
 * copy! x //kopiert castend * copy ! x //macht keinen sinn und ist ein Fehler. \"!\" muss präfix oder suffix sein"**
 
+**Besitzer, 20.12.2026** (wörtlich, zu den offenen Punkten von TYPING.md 7): **"Q6: machen wir dann erstmal so. Q9: Wir könnten \"$\" als zweiten
+cast-operator einführen, um zu truncaten: byte x = intValue$byte byte x = intValue$ Schneidet entsprechend byte x = intValue!byte byte x = intValue!
+Wirft dann Man könnte auch die Pipe (|) nehmen, aber da scheint mir optisch nicht klar genug"** - ein String ist vorerst kein `class`; `!` prüft und
+wirft, `$` schneidet ab.
+
 ### Nachtrag 19.12.2026 (2): the raw form is `List<any>` - it does not go where a type argument is fixed (option 1)
 
 (In English like the entry below.) **Question**: the open "design question, not built" of the entry below - a raw `List` fitted every `List<T>`

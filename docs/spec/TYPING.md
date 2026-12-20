@@ -45,7 +45,7 @@ run time (P3).
 | B (declared) | A that fits |
 |---|---|
 | `any` | every type |
-| `class` | an object of a class, an array, a buffer - not a number, a `char`, a `bool`, a `string` (Q6, section 7), a lambda (owner, Q6) |
+| `class` | an object of a class, an array, a buffer - not a number, a `char`, a `bool`, a `string`, a lambda (owner, Q6) |
 | a class `C` | `C` and every class derived from it |
 | an interface `I` | a class that implements `I`, directly or through its base classes; an interface that extends `I`, directly or over other interfaces (owner, 20.12.2026: `IB` fits `IA` when `interface IB : IA`) |
 | `G<X…>`, a generic class or interface | a value whose type, *as* `G` (through its base classes and interfaces: `class List<T> : IEnumerable<T>` makes a `List<int>` an `IEnumerable<int>`), has type arguments `Y…` that fit `X…` by section 3 |
@@ -88,8 +88,14 @@ container converts only explicitly, with a typed copy (4.9).
 container) widens implicitly: `byte`/`int[N]` → `int` and → a wider `int[M]`, `char` → `int`, `int` → `float`, a narrower `float[N]` → `float`.
 Everything else is a cast: `int` → `byte`/`int[8]`/`char`, `float` → `int` (rounds), `word` ↔ `int` (owner, Q8: "nur noch explicit"), a wider into a
 narrower width. Where the compiler knows that the widths are the same, the cast costs no check. The cast to a width is written `x!int[8]`, an array
-cast `x!int[]`, an array of a width `x!int[8][]` (owner, Q9; today `x!int[8]` exists for a value, the array form does not). Whether a narrowing cast
-checks or cuts: section 7.
+cast `x!int[]`, an array of a width `x!int[8][]` (owner, Q9; today `x!int[8]` exists for a value, the array form does not).
+
+4.2.1 **Two casts: `!` checks, `$` cuts** (owner, 20.12.2026). `x!T` / `x!` (the type from the target, as today) converts and **throws** the
+`ArgumentException` when the value does not fit `T` (`300!byte`, `-1!word`, `70000!int[16]`, `1e40!float[32]`). `x$T` / `x$` converts and **cuts**:
+an `int` to its low bits (two's complement, `300$byte` is 44 - what a store into a width does today, SPEC 8.2), a `word` the same. Proposal for
+the rest: a `float` → `int` by `!` rounds (as today, `2.6!int` is 3) and throws out of range, by `$` drops the fraction (`2.6$int` is 2); `$` exists
+for numbers, widths, `word` and `char` only (a class has nothing to cut: `x$Dog` is an error); `copy$T x` / `flat$T x` are the cutting typed copy next
+to `copy!T`. `$` is a suffix like `!` (a prefix `$"…"` stays the format string).
 
 4.3 **`word`** holds bits: `word` ↔ `int` only by cast; `word` → `float` and `word` → `byte` as today by cast (SPEC 8.11).
 
@@ -149,8 +155,8 @@ Each is checked at run time by sections 2-4 (P3):
 3. **One relation in the type checker** (P1): `Assignable` and `CheckClassAssignable` become one; the holes S1-S9 and the strict cases T1-T4 of the
    inventory go with it.
 4. **Lambda types** contravariant in the parameters (S5, S6).
-5. **Narrowing needs a cast** (4.2): `byte b = 300`, `int[8] x = n`, `word` ↔ `int`, `int` → `char` become errors without `!`; the array cast with a
-   width (`x!int[8][]`, `x!byte[]`) is new.
+5. **Narrowing needs a cast** (4.2): `byte b = 300`, `int[8] x = n`, `word` ↔ `int`, `int` → `char` become errors without `!` or `$`; `!` throws
+   where today it cuts, `$` is new and cuts (4.2.1); the array cast with a width (`x!int[8][]`, `x!byte[]`) is new.
 6. **No conversion inside containers** (4.1), `byte b[] = intArray` included (4.10); the typed copy `copy!T`/`flat!T` is new (4.9).
 7. **Strings are `IEnumerable<char>`** in both engines (4.8; X4); arrays and buffers by their element type (R2, R3, X3).
 8. **`is of` with type arguments and arrays** (Q7).
@@ -159,8 +165,7 @@ Each is checked at run time by sections 2-4 (P3):
 
 ## 7. Still open
 
-- **Narrowing casts: check or cut?** Does `300!byte` throw the `ArgumentException` (as `copy!List<byte>` does) or cut to 44 as today? Proposal: the
-  cast checks; deliberate cutting gets its own spelling (e.g. `x.Bits!byte` or a method) - cutting is often wanted on microcontrollers.
-- **Strings and `class`** (Q6): the owner is undecided; proposal: a string is no `class` (a value type, copied). Immutable types in general are a
-  topic of their own.
-- **`!` as a prefix or a suffix in general** (owner on `copy ! x`): does it hold for the cast too (`x ! int` an error, only `x!int`)?
+- **`!` as a prefix or a suffix in general** (owner on `copy ! x`): does it hold for the cast too (`x ! int` an error, only `x!int`), and the same
+  for `$`?
+- **`$` beyond integers** (4.2.1): the proposal for `float` → `int`, `char`, and `copy$`/`flat$`.
+- Immutable types in general (owner, Q6) - a topic of their own.
