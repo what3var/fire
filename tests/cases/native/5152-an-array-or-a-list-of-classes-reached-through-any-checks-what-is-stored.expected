@@ -1,6 +1,8 @@
 An element of an array of Circle must be of type Circle (or undefined), not Shape.
 1
+Cannot convert an array of Circle to 'Shape[]'.
 Parameter 'value' is of type T (Circle), not Shape.
 1
+Cannot convert a value of type 'List<Circle>' to 'List<Shape>'.
 Field 'v' is of type T (Circle), not Shape.
 True

@@ -1,7 +1,7 @@
-// An array of classes and a generic type's type arguments follow the rule of the classes (SPEC 5.1): an array of 'Shape' into an array of
+// An array of classes and a generic class's type arguments are invariant (SPEC 5.1, TYPING 3.1, 4.8): an array of 'Shape' into an array of
 // 'Circle' (a downcast) or of 'Rock' (no relation) is an error in lax mode too - the element type of an array stays at run time, so a cast
 // cannot help: make a new array and copy the elements. The same for 'List<Shape>' into 'List<Circle>' and 'Box<Shape>' into 'Box<Circle>'.
-// Up is allowed ('Circle[]' into 'Shape[]', 'List<Circle>' into 'List<Shape>'): the run time keeps the element type and checks what is stored.
+// Since phase 2 of TYPING up is an error too ('Circle[]' into 'Shape[]', 'List<Circle>' into 'List<Shape>'): a reader takes an IEnumerable<Shape>.
 class Shape { }
 class Circle : Shape { }
 class Rock { }
@@ -23,4 +23,4 @@ Shape up[] = new Circle[1]
 List<Shape> upList = new List<Circle>()
 Box<Shape> upBox = new Box<Circle>()
 //# modes: Release
-//# name: types: arrays and type arguments of classes go only up, also in lax mode
+//# name: types: arrays and type arguments of classes are invariant, also in lax mode - neither down nor up

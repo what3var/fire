@@ -1,4 +1,4 @@
-error TC001: Cannot assign a value of type 'Dog[]' to 'herd' of type 'Animal[]': an array of 'Dog' is no array of 'Animal' - arrays are invariant (an array keeps the element type it was made with); a reader takes an 'IEnumerable<Animal>' (line 12)
+error TC001: Cannot assign a value of type 'Dog[]' to 'herd' of type 'Animal[]': an array of 'Dog' is no array of 'Animal' - arrays are invariant: an array keeps the element type it was made with; a reader takes an 'IEnumerable<Animal>' (line 12)
 error TC001: Cannot assign a value of type 'int[]' to 'floats' of type 'IEnumerable<float>': an array of 'int' is an 'IEnumerable<int>', no 'IEnumerable<float>' - no conversion inside a container (line 13)
 error TC001: Cannot assign a value of type 'byte[]' to 'fromBytes' of type 'IEnumerable<int>': a buffer is an 'IEnumerable<byte>', no 'IEnumerable<int>' - no conversion inside a container (line 14)
 error TC001: Cannot assign a value of type 'string' to 'fromText' of type 'IEnumerable<string>': a string is an 'IEnumerable<char>', no 'IEnumerable<string>' - no conversion inside a container (line 15)

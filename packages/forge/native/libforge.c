@@ -15426,7 +15426,7 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
     if (v->kind == STK_Array && w->kind == STK_Array) {
         const char* inner = NULL;
         if (v->element == NULL || w->element == NULL || ArrayElementFits(t, v->element, w->element, depth, &inner)) return true;
-        return RelNo(why, TF(t, "an array of '%s' is no array of '%s' - arrays are invariant (an array keeps the element type it was made with)%s", S_(t, v->element),
+        return RelNo(why, TF(t, "an array of '%s' is no array of '%s'%s - arrays are invariant: an array keeps the element type it was made with", S_(t, v->element),
             S_(t, w->element), inner && !(v->element->kind == STK_Class && w->element->kind == STK_Class) ? TF(t, " (%s)", inner)
             : v->element->kind == STK_Class && w->element->kind == STK_Class && !RelSameName(t, v->element->cls, w->element->cls) && !DerivesFrom(t, v->element->cls, w->element->cls)
                 ? TF(t, " (%s)", RelClassText(t, v->element->cls, w->element->cls)) : ""));

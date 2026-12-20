@@ -1,0 +1,25 @@
+// An array or a generic object of a class keeps its element type at run time (SPEC 5.1): since phase 2 of TYPING it does not go up without a cast
+// ('Circle[]' into 'Shape[]' is an error, types/2902), but through 'any' it can still be reached where its element type is not known - what is
+// stored through such a view is checked: a Shape into the array of Circle, the List of Circle or the Box of Circle is an ArgumentException, in
+// the VM and natively. A Circle goes in. A declaration of 'Shape[]' does not take the array of Circle at run time either (invariant).
+class Shape { }
+class Circle : Shape { }
+class Box<T> { public T v }
+Circle circles[] = [new Circle()]
+any shapes = circles
+try { shapes[0] = new Shape() } catch (ArgumentException e) { print(e.Message) }
+shapes[0] = new Circle()
+print(circles.Length)
+try { Shape up[] = shapes!Shape[] } catch (ArgumentException e) { print(e.Message) }
+List<Circle> lc = new List<Circle>()
+any ls = lc
+try { ls.Add(new Shape()) } catch (ArgumentException e) { print(e.Message) }
+ls.Add(new Circle())
+print(lc.Count)
+try { List<Shape> up = ls!List<Shape> } catch (ArgumentException e) { print(e.Message) }
+Box<Circle> bc = new Box<Circle>()
+any bs = bc
+try { bs.v = new Shape() } catch (ArgumentException e) { print(e.Message) }
+bs.v = new Circle()
+print(bc.v is of Circle)
+//# name: an array or a List of classes reached through any checks what is stored through it, and does not go up (VM and native)
