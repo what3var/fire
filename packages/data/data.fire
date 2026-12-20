@@ -234,7 +234,7 @@ namespace Data {
             if (v is of float f) { return f != 0.0 }
             return undefined   // (a value of another kind, a blob: never equal to 0 - undefined, as `v != 0` was)
         }
-        byte[] Bytes(any column) { return this.Get(column) }
+        byte[] Bytes(any column) { return this.Get(column)!byte[] }
 
         int At(any column) {
             if (column is of int) {

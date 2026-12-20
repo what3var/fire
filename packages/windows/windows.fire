@@ -1217,7 +1217,7 @@ class Clipboard {
     public static Framebuffer GetImage() {
         any data = __GRPHWinClipboardGetImage()
         if (data == undefined) { return undefined }
-        try { return Framebuffer.FromImage(data) }
+        try { return Framebuffer.FromImage(data!byte[]) }
         catch (ImageException e) { return undefined }
     }
 

@@ -1779,7 +1779,7 @@ class __CopyArray<E> : __CopyContainer<E> {
     public any Make(int n) { return new E[n] }
     public any Element(any src, int at) {
         if (src == undefined) { return undefined }
-        if (!(src is of IEnumerable) || src is of class) { this.NotA(src, at, "an array or a buffer") }
+        if (!(src is of IEnumerable) || src is of class || src is of string) { this.NotA(src, at, "an array or a buffer") }
         int n = src.length
         any r = this.Make(n)
         for (int i = 0; i < n; i++) {

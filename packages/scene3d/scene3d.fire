@@ -95,7 +95,7 @@ class Model {
     }
 
     // A model from a resource of the program (`Model.FromResource(new Resource("robot.gltf"))`: glTF is made an .f3d when the program is built).
-    public static Model FromResource(any resource) { return Model.FromBytes(resource.Bytes()) }
+    public static Model FromResource(any resource) { return Model.FromBytes(resource.Bytes()!byte[]) }
 
     // The parts of a model file (1 for a mesh), its animations and their lengths.
     public int Parts {
