@@ -2,6 +2,7 @@
 // 'Circle' (a downcast) or of 'Rock' (no relation) is an error in lax mode too - the element type of an array stays at run time, so a cast
 // cannot help: make a new array and copy the elements. The same for 'List<Shape>' into 'List<Circle>' and 'Box<Shape>' into 'Box<Circle>'.
 // Since phase 2 of TYPING up is an error too ('Circle[]' into 'Shape[]', 'List<Circle>' into 'List<Shape>'): a reader takes an IEnumerable<Shape>.
+// An array literal is made for its target: `Shape shapes[] = [new Circle()]` is an array of Shape.
 class Shape { }
 class Circle : Shape { }
 class Rock { }

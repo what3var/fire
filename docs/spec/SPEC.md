@@ -2633,7 +2633,7 @@ typed with another class does not go into such a declaration (`An array of Dog c
 ([TYPING](TYPING.md) 3.4, since phase 2): an array of a derived class goes neither where one of its base class or of an interface it implements is
 declared (`Animal all[] = pets` is `TC001`; through `any` the `ArgumentException` "An array of Dog cannot be stored where an array of Animal is
 declared.") nor the other way (an Animal array into `Dog d[]`) - an array keeps the element type it was given, so a wider view would let a `Cat` into
-the array of `Dog`. A reader takes an `IEnumerable<Animal>`: an array is an `IEnumerable<T>` of its element type (`out T`), a buffer an
+the array of `Dog`. An array literal is made for its target (`IShape shapes[] = [new Sq(2.0)]` is an array of `IShape`). A reader takes an `IEnumerable<Animal>`: an array is an `IEnumerable<T>` of its element type (`out T`), a buffer an
 `IEnumerable<byte>`, a string an `IEnumerable<char>` - exactly that element type for numbers (`int[]` is no `IEnumerable<float>`, a buffer no
 `IEnumerable<int>`), checked at run time too (an array without an element type element by element). An array is no `IReadOnlyList<T>` (it has no
 `Count`). The type `class` takes an array and a buffer (not a string). `new Dog[n]` starts with
