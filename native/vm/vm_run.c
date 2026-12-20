@@ -180,6 +180,24 @@ static bool vmArrayCast(Value v, const char* t) {
     return ok;
 }
 
+/* `x is of int[8][]`, `x is of Dog[]` (OpCode.IsOfType of a name with "[]"): the test of vmArrayCast, without the exception */
+static bool vmArrayIsOf(Value v, const char* t) {
+    char elem[200], plain[200];
+    size_t n = strlen(t);
+    int rank = 0;
+    bool ok;
+    const char* saved = g_vmCastElem;
+    while (n >= 2 && t[n - 1] == ']' && t[n - 2] == '[') { n -= 2; rank++; }
+    if (n >= sizeof elem) n = sizeof elem - 1;
+    memcpy(elem, t, n);
+    elem[n] = 0;
+    vmPlainName(elem, plain, sizeof plain);
+    g_vmCastElem = elem;
+    ok = arrCastFits(v, elem, plain, rank, vmCastElemIsOf, 1);
+    g_vmCastElem = saved;
+    return ok;
+}
+
 /* DeclaredType (a declaration with a class, an interface or a type parameter: GuardTopType/GuardLocalType, FieldInfo.RequiredType, an overload `g:...`):
  * the text for messages up to \x01, then `@k@Class` \x03 for the k-th type parameter of a class (`@k@` of the call), then the alternatives (`|`) of
  * conditions (`&`, `in:` before a unit); \x04 in front: `defined`; \x05 behind: the type arguments of a generic class (`Bag<int> b`, DECISIONS D10:
@@ -2160,6 +2178,18 @@ static void vmRun(Vm* vm, int32_t base) {
             ip += 2;
             if (v.kind == K_Class && !leafAlive(v) && strcmp(t, "class") && strcmp(t, "bool") && strcmp(t, "int") && strcmp(t, "float") && strcmp(t, "char")
                 && strcmp(t, "word") && strcmp(t, "string") && strcmp(t, "undefined")) { SYNC(); destroyedError(v); goto unwind; }
+            {   size_t tn = strlen(t);
+                /* (`x is of int[8][]`, `x is of Dog[]`: the array cast's test, without its exception; `x is of List<int>`: the class and the type arguments
+                 * the object has as it, as the cast checks them - TYPING 5.1) */
+                if (tn > 2 && t[tn - 1] == ']' && t[tn - 2] == '[') { sp[-1] = Bool(v.kind != K_Undefined && vmArrayIsOf(v, t)); break; }
+                if (strchr(t, '<')) {
+                    char tb[400];
+                    const char* r = vmWantedTypeArg(vm, t, tn, fr->self, fr->ctargs, tb, sizeof tb);
+                    if (!r) r = t;
+                    sp[-1] = Bool(v.kind == K_Class && vmIsOfName(vm, v, r) && vmObjFitsTText(vm, v, r));
+                    break;
+                }
+            }
             sp[-1] = Bool(vmIsOfName(vm, v, t));
             break;
         }

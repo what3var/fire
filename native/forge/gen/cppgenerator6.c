@@ -626,8 +626,7 @@ static FgStep StepCore2(FgSC* x) {
                 const char* fn;
                 while (n >= 2 && castName[n - 1] == ']' && castName[n - 2] == '[') { n -= 2; rank++; }
                 elem = fcStrN(g->c, castName, n);
-                if (streq0(elem, "int") || streq0(elem, "float") || streq0(elem, "bool") || streq0(elem, "char") || streq0(elem, "string")) fn = "NULL";
-                else { fn = IsOfFn(g, elem); fcSetAdd(g->isOfTypes, elem); }
+                fn = ArrayElemIsOfFn(g, elem);
                 s = S(d - 1);
                 E("if (FIRE_UNLIKELY(!arrCastFits(%s, %s, %s, %d, %s, 1))) arrCastFailed(%s, %s, %s, %d, %s);", s, CString(g, elem), CString(g, fcPlainName(g->c, elem)), rank, fn,
                     s, CString(g, elem), CString(g, castName), rank, fn);
@@ -762,6 +761,36 @@ static FgStep StepCore2(FgSC* x) {
                 : streq0(typeName, "word") ? "K_Word" : streq0(typeName, "string") ? "K_String" : streq0(typeName, "undefined") ? "K_Undefined" : streq0(typeName, "class") ? "K_Class"
                 : streq0(typeName, "lambda") ? "K_Lambda" : "";
             s = S(d - 1);
+            if (fcEndsWith(typeName, "[]")) {
+                /* `x is of int[8][]`, `x is of Dog[]` (TYPING 5.1): the array cast's test (arrCastFits), without its exception; a destroyed object as `is of` a class */
+                size_t n = strlen(typeName);
+                int rank = 0;
+                const char* elem;
+                const char* fn;
+                while (n >= 2 && typeName[n - 1] == ']' && typeName[n - 2] == '[') { n -= 2; rank++; }
+                elem = fcStrN(g->c, typeName, n);
+                fn = ArrayElemIsOfFn(g, elem);
+                E("%s = FIRE_UNLIKELY(%s.kind == K_Class && !leafAlive(%s)) ? destroyedError(%s) : Bool(%s.kind != K_Undefined && arrCastFits(%s, %s, %s, %d, %s, 1));",
+                  s, s, s, s, s, s, CString(g, elem), CString(g, fcPlainName(g->c, elem)), rank, fn);
+                SetR(d - 1, false);
+                Check();
+                return Next();
+            }
+            if (strchr(typeName, '<')) {
+                /* `x is of List<int>` (TYPING 5.1): the class, then the type arguments the object has as it - the test of the cast `x!List<int>` */
+                const char* head = TArgPlainText(g, typeName);
+                const char* wanted;
+                FgDollarAround around;
+                around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
+                around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
+                wanted = TokenCExpr(g, typeName, DollarAround, &around);
+                fcSetAdd(g->isOfTypes, head);
+                E("%s = FIRE_UNLIKELY(%s.kind == K_Class && !leafAlive(%s)) ? destroyedError(%s) : Bool(%s.kind == K_Class && %s(%s) && objFitsTArgs(%s, %s));",
+                  s, s, s, s, s, IsOfFn(g, head), s, s, wanted);
+                SetR(d - 1, false);
+                Check();
+                return Next();
+            }
             if (streq0(test, "K_Int")) E("%s = Bool(%s.kind == K_Int && %s.reserved == 0);", s, s, s);
             else if (*test) E("%s = Bool(%s.kind == %s);", s, s, test);
             else {

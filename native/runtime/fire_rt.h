@@ -8093,10 +8093,27 @@ FIRE_FN bool arrCastElemIs(Value e, const char* elem, bool (*isOf)(Value)) {
     if (e.kind == K_Class && !leafAlive(e)) return false;
     return isOf != NULL && isOf(e);
 }
+/* the element of a width (`x!int[8][]`, `x!float[32][]`: its E_ code), of a buffer (`x!byte[]`: -1, `x!word[]`: -2), else 0 (TYPING 4.2: an array of a
+ * width fits only an array of exactly that width - an untyped array does not, its elements have no width) */
+FIRE_FN int arrCastWidthElem(const char* elem) {
+    if (!strcmp(elem, "byte")) return -1;
+    if (!strcmp(elem, "word")) return -2;
+    if (!strcmp(elem, "int[8]")) return E_I8;
+    if (!strcmp(elem, "int[16]")) return E_I16;
+    if (!strcmp(elem, "int[32]")) return E_I32;
+    if (!strcmp(elem, "int[64]")) return E_I64;
+    if (!strcmp(elem, "float[8]")) return E_F8;
+    if (!strcmp(elem, "float[16]")) return E_F16;
+    if (!strcmp(elem, "float[32]")) return E_F32;
+    if (!strcmp(elem, "float[64]")) return E_F64;
+    return 0;
+}
 FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank, bool (*isOf)(Value), int depth) {
     Arr* a;
     uint32_t i;
+    int width = arrCastWidthElem(elem);
     if (v.kind == K_Undefined) return true;
+    if (width < 0 && depth == rank && v.kind == K_Buffer) return leafAlive(v) && (width == -1 ? bufOf(v)->elem == 1 : bufOf(v)->elem > 1);
     if (v.kind != K_Array || depth > 64) return false;
     if (!leafAlive(v)) return false;
     a = arrOf(v);
@@ -8105,6 +8122,7 @@ FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank,
         for (i = 0; i < a->length; i++) if (!arrCastFits(arrElemGet(a, i), elem, plain, rank, isOf, depth + 1)) return false;
         return true;
     }
+    if (width != 0) return a->typed && !(a->typed->flags & TU_CLASS) && (width == -1 ? a->typed->elem == E_U8 : (int)a->typed->elem == width);
     if (a->typed) {
         const ArrTyped* t = a->typed;
         if (t->flags & TU_CLASS) {
@@ -8130,7 +8148,9 @@ FIRE_COLD FIRE_FN void arrCastFailed(Value v, const char* elem, const char* type
     {
         Arr* a = arrOf(v);
         uint32_t i;
-        if (a->typed) snprintf(text, sizeof text, "Cannot convert an array of %s to '%s'.", arrTypeName(a->typed->elem, a->typed->unit, a->typed->flags), typeName);
+        if (rank == 1 && arrCastWidthElem(elem) != 0 && !a->typed)
+            snprintf(text, sizeof text, "Cannot convert an array without an element type to '%s' (its elements have no width - 'copy!%s x' converts them).", typeName, typeName);
+        else if (a->typed) snprintf(text, sizeof text, "Cannot convert an array of %s to '%s'.", arrTypeName(a->typed->elem, a->typed->unit, a->typed->flags), typeName);
         else if (rank > 1) snprintf(text, sizeof text, "Cannot convert an array to '%s': an element is no array of the type.", typeName);
         else {
             for (i = 0; i < a->length; i++) if (!arrCastElemIs(arrElemGet(a, i), elem, isOf)) break;

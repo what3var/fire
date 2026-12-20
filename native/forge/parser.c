@@ -4412,7 +4412,7 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
                 continue;
             }
             if (LineContinues(p) && IsTypeKeyword(Peek(p)->type)) typeKw = (int)Advance(p)->type;
-            if (typeKw >= 0 && Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket) {
+            if (typeKw >= 0 && typeKw != TT_KwByte && Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket) {
                 /* `x!int[]`, `x!string[][]` (SPEC 6): an array cast - it checks the element type at run time and converts nothing */
                 FcTypeRef* t;
                 if (!(typeKw == TT_KwInt || typeKw == TT_KwFloat || typeKw == TT_KwBool || typeKw == TT_KwChar || typeKw == TT_KwString))

@@ -141,6 +141,14 @@ static const char* Mangle(FgGen* g, const char* name) {
 static const char* CallFn(FgGen* g, const char* name, int argc, const char* prefix) { return fcFmt(g->c, "%s%s%s_%d", Px, prefix, Mangle(g, name), argc); }
 static const char* FieldFn(FgGen* g, const char* prefix, const char* field) { return fcFmt(g->c, "%s%s_%s", Px, prefix, Mangle(g, field)); }
 static const char* IsOfFn(FgGen* g, const char* typeName) { return fcFmt(g->c, "%sisof_%s", Px, Mangle(g, typeName)); }
+/* the `is of` function of an array cast's element (`x!Circle[]`, `x is of Circle[]`): NULL for int, float, bool, char, string, a width (int[8]) and the
+ * buffers (byte, word) - arrCastFits knows those itself */
+static const char* ArrayElemIsOfFn(FgGen* g, const char* elem) {
+    if (streq0(elem, "int") || streq0(elem, "float") || streq0(elem, "bool") || streq0(elem, "char") || streq0(elem, "string") || streq0(elem, "byte") || streq0(elem, "word")
+        || fcStartsWith(elem, "int[") || fcStartsWith(elem, "float[")) return "NULL";
+    fcSetAdd(g->isOfTypes, elem);
+    return IsOfFn(g, elem);
+}
 static const char* TArgOfFn(FgGen* g, const char* cls, int k) { return fcFmt(g->c, "%stargOf_%s_%d", Px, Mangle(g, cls), k); }
 static const char* OperatorWrapper(FgGen* g, const char* method) { return fcFmt(g->c, "%sov_%s", Px, Mangle(g, method + strlen("operator"))); }
 

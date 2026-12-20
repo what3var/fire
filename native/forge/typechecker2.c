@@ -116,13 +116,16 @@ static const FcST* NarrowedType(FcTC* t, const FcST* current, FcTypeRef* typeRef
     const FcST* target = Declared(t, typeRef, 0, NULL);
     if (target == NULL) return NULL;
     switch (target->kind) {
-        case STK_Class: if (target->cls == NULL || target->args != NULL) return NULL; break;
+        /* (`is of List<int>`, `is of int[8][]`, `is of Dog[]`: the run time tests the type arguments and the element type as the cast does - TYPING 5.1) */
+        case STK_Class: if (target->cls == NULL) return NULL; break;
+        case STK_Array: if (!(stIsDynamic(current) || current->kind == STK_Object)) return NULL; break;
         case STK_Enum: case STK_Bool: case STK_Char: case STK_String: case STK_Word: break;
         case STK_Int: case STK_Float: if (!target->raw) target = stWithUnit(TC_, target, NULL, false); break;
         default: return NULL;
     }
     if (stIsDynamic(current)) { /* any, a type parameter, unknown: narrowed */ }
-    else if (current->kind == STK_Object && target->kind == STK_Class) { }
+    else if (current->kind == STK_Object && (target->kind == STK_Class || target->kind == STK_Array)) { }
+    else if (current->kind == STK_Class && target->kind == STK_Class && target->args != NULL && current->args == NULL && streq0(current->cls, target->cls)) { /* List -> List<int> */ }
     else if (current->kind == STK_Class && target->kind == STK_Class && current->args == NULL && !streq0(current->cls, target->cls)
              && IsProgramClassOrInterface(t, current->cls) && IsProgramClassOrInterface(t, target->cls) && DerivesFrom(t, target->cls, current->cls)) { }
     else return NULL;

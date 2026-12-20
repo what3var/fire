@@ -109,6 +109,20 @@ static int StaticWide(FcComp* cm, FcExpr* e) {
     }
 }
 
+/* the text of an array cast and an array `is of` (OpCode.CastTo/IsOfType with "[]"): the element's name as `is of` names it, a "[]" per rank - `x!int[8][]`
+ * "int[8][]", `x!byte[]` "byte[]" (a byte buffer), `x!word[]` "word[]" (TYPING 4.2) */
+static const char* ArrayTypeText(FcComp* cm, const FcTypeRef* t) {
+    FcTypeRef* element = fcTrCopy(CC_, t);
+    FcBuf name = {0};
+    int k;
+    element->arrayRank = 0;
+    if (streq0(element->baseName, "int") && element->bitWidth == 8 && element->isUnsigned) fcBufStr(&name, "byte");
+    else if ((streq0(element->baseName, "int") || streq0(element->baseName, "float")) && element->bitWidth != FC_NULL_INT && element->bitWidth > 0)
+        fcBufFmt(&name, "%s[%d]", element->baseName, element->bitWidth);
+    else fcBufStr(&name, ResolveTypeRef(cm, element));
+    for (k = 0; k < t->arrayRank; k++) fcBufStr(&name, "[]");
+    return fcBufDone(CC_, &name);
+}
 static void CompileExprCore(FcComp* cm, FcExpr* expr);
 static int TokenTypeToTag(FcComp* cm, int t);
 static void EmitCoerceTypeStatic(FcComp* cm, int tag);
@@ -314,15 +328,9 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             if (tc->targetClass != NULL && tc->targetClass->arrayRank > 0) {
                 /* `x!int[]`, `x!Circle[][]` (SPEC 6): CastTo of the element's name (as `is of` names it) with a "[]" per rank - the run time checks that the
                  * value is such an array (its element type the same or one below; an untyped one: each element is one) and converts nothing */
-                FcTypeRef* element = fcTrCopy(c, tc->targetClass);
-                FcBuf name = {0};
-                int k;
-                element->arrayRank = 0;
-                fcBufStr(&name, ResolveTypeRef(cm, element));
-                for (k = 0; k < tc->targetClass->arrayRank; k++) fcBufStr(&name, "[]");
                 CompileExpr(cm, tc->operand);
                 E_op(cm, OP_CastTo);
-                E_u16(cm, E_str(cm, fcBufDone(c, &name)));
+                E_u16(cm, E_str(cm, ArrayTypeText(cm, tc->targetClass)));
             } else if (tc->targetClass != NULL && ((enumType = EnumOfTypeRef(cm, tc->targetClass)) != NULL
                     || (!fcKnownAnyType(cm, ResolveTypeRef(cm, tc->targetClass)) && (enumType = EnumTypeNamed(cm, tc->targetClass->baseName)) != NULL))) {
                 CompileExpr(cm, tc->operand);
@@ -383,7 +391,9 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             }
             CompileExpr(cm, iof->operand);
             E_op(cm, OP_IsOfType);
-            E_u16(cm, E_str(cm, ResolveTypeRef(cm, iof->typeRef)));
+            /* (`x is of int[8][]`, `x is of Dog[]`: the text of the array cast; `x is of List<int>`: with the type arguments, as the cast checks them - TYPING 5.1) */
+            E_u16(cm, E_str(cm, iof->typeRef->arrayRank > 0 ? ArrayTypeText(cm, iof->typeRef)
+                : iof->typeRef->typeArgs && iof->typeRef->typeArgs->count > 0 ? fcCastTypeText(cm, iof->typeRef) : ResolveTypeRef(cm, iof->typeRef)));
             break;
         }
         case EK_IsFromExpr: {
