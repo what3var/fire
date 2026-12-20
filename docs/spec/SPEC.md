@@ -2462,6 +2462,9 @@ is cut when it is made (`FIRE_INT16`; it is stored in 32 bits, the field that al
 int too: an array of more than 32767 elements is made with a computed size, and its `length` reads cut (a constant `40000` is
 already `-25536`). `#if int16` sees the width as for `int32`.
 
+**Widths inside a container** (since phase 2 of [TYPING](TYPING.md)): a type argument names no width, so an array of a width (`int[8] a[]`) is an
+`IEnumerable<int>` like an `int[]`; the width of its elements stays with the array (8.4.2). A buffer is an `IEnumerable<byte>`, no `IEnumerable<int>`.
+
 ### 8.3 Pointers & `unsafe`
 
 ```
