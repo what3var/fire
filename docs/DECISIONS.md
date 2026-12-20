@@ -108,6 +108,10 @@ cast-operator einführen, um zu truncaten: byte x = intValue$byte byte x = intVa
 Wirft dann Man könnte auch die Pipe (|) nehmen, aber da scheint mir optisch nicht klar genug"** - ein String ist vorerst kein `class`; `!` prüft und
 wirft, `$` schneidet ab.
 
+**Besitzer, 20.12.2026** (wörtlich): **"Den Vorschlag finde ich gut. Die Regel \"! muss suffix oder präfix sein\" soll allgemein, also auch beim cast
+gelten. Auf $ sollten wir das auch ausweiten, genau. Dann plane gerne schonmal die Umsetzung"** - damit gilt TYPING.md 4.2.1 (auch `float` → `int`,
+`char`, `copy$`/`flat$`), und `!`/`$` stehen nie allein (`x ! int` ist ein Fehler).
+
 ### Nachtrag 19.12.2026 (2): the raw form is `List<any>` - it does not go where a type argument is fixed (option 1)
 
 (In English like the entry below.) **Question**: the open "design question, not built" of the entry below - a raw `List` fitted every `List<T>`

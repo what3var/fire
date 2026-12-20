@@ -93,9 +93,10 @@ cast `x!int[]`, an array of a width `x!int[8][]` (owner, Q9; today `x!int[8]` ex
 4.2.1 **Two casts: `!` checks, `$` cuts** (owner, 20.12.2026). `x!T` / `x!` (the type from the target, as today) converts and **throws** the
 `ArgumentException` when the value does not fit `T` (`300!byte`, `-1!word`, `70000!int[16]`, `1e40!float[32]`). `x$T` / `x$` converts and **cuts**:
 an `int` to its low bits (two's complement, `300$byte` is 44 - what a store into a width does today, SPEC 8.2), a `word` the same. Proposal for
-the rest: a `float` → `int` by `!` rounds (as today, `2.6!int` is 3) and throws out of range, by `$` drops the fraction (`2.6$int` is 2); `$` exists
+the rest (agreed by the owner): a `float` → `int` by `!` rounds (as today, `2.6!int` is 3) and throws out of range, by `$` drops the fraction (`2.6$int` is 2); `$` exists
 for numbers, widths, `word` and `char` only (a class has nothing to cut: `x$Dog` is an error); `copy$T x` / `flat$T x` are the cutting typed copy next
-to `copy!T`. `$` is a suffix like `!` (a prefix `$"…"` stays the format string).
+to `copy!T`. `!` and `$` are always a prefix or a suffix, never alone (owner, 20.12.2026): `x!int`, `x$byte`, `!x`; `x ! int`, `x $ byte`
+and `copy ! x` are errors. A prefix `$"…"` stays the format string.
 
 4.3 **`word`** holds bits: `word` ↔ `int` only by cast; `word` → `float` and `word` → `byte` as today by cast (SPEC 8.11).
 
@@ -165,7 +166,29 @@ Each is checked at run time by sections 2-4 (P3):
 
 ## 7. Still open
 
-- **`!` as a prefix or a suffix in general** (owner on `copy ! x`): does it hold for the cast too (`x ! int` an error, only `x!int`), and the same
-  for `$`?
-- **`$` beyond integers** (4.2.1): the proposal for `float` → `int`, `char`, and `copy$`/`flat$`.
 - Immutable types in general (owner, Q6) - a topic of their own.
+
+## 8. Implementation plan (proposal)
+
+The changes of section 6 break existing code; each phase changes the code of the repository it breaks (packages, `tools/spark`, samples, test
+cases) in the same step, runs all tests (conformance VM and native, the package tests, the spark tests) and updates `tests/baseline`.
+
+0. **Measure first.** The type checker gets the new rules as a diagnostic (a hidden option that reports every place the new rules would reject),
+   run over packages, spark, samples and test cases: how many places use covariance of classes, a silent narrowing store, `byte b[] = intArray`,
+   `x ! T`, `word` ↔ `int`. The numbers decide whether a phase is one step or split per package.
+1. **Syntax, additive** (little breaks): `$` and `x$` / `copy$T` / `flat$T`; `copy!T`, `copy! x`, `flat!T`; the array cast with a width
+   (`x!int[8][]`, `x!byte[]`); `is of List<int> l`, `is of int[] a`; `!`/`$` never alone; `out T`/`in T` on interface type parameters (parsed, the
+   position check), `IReadOnlyList<out T>` in the prelude, `List<T>` and arrays implement it. VM and native.
+2. **One relation, invariance and variance** (breaks): `Assignable` and `CheckClassAssignable` become one function (P1); invariant type
+   arguments, declared variance, lambda types `<in P…, out R>`, arrays invariant, strings `IEnumerable<char>`, `class` = objects, arrays,
+   buffers; the run time (`vmTextFits`, `targFitsAt`, array typing) the same - interfaces that extend interfaces followed, no pass-through; messages
+   with the reason (P7). Migration: readers to `IEnumerable<…>` / `IReadOnlyList<…>`.
+3. **Widths and conversions** (breaks): narrowing needs `!` or `$`; `!` throws where it cut; no conversion inside containers; `byte b[] =
+   intArray` → `copy!`. Migration: mostly `platform/`, `packages/devices`, samples for microcontrollers.
+4. **Run-time gaps** R1 (`char`), R4 (lambda signature), R5 (units), R6 (JSON), the VM/native differences of the inventory - each with a case that
+   runs in both engines.
+5. **Docs**: SPEC (1, 3.1, 5.1, 5.8, 8.2, 8.4, 8.5), TYPES, errors.md (new codes), the editor (highlighting of `$`, completion after `!`/`$`),
+   then TYPING.md loses its "not built yet".
+
+Phases 1 and 4 do not depend on the others; 2 before 3 (both touch the relation). One agent per phase, one after the other where they touch the
+same files (the type checker), so no merge has to join two versions of it.
