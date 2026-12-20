@@ -1,7 +1,7 @@
 # run: conformance, native, gcc: the group native as native programs (release) - runtime type arguments of interfaces and nested types, cast, unused TArg no warning, Dec 20
 # command: forge conformance native --engine native --toolchain gcc --list -j 4
 # env: Linux x86_64 (4 vCPU VM), gcc 13.3; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
-# counts: 717 right, 3 skip
+# counts: 718 right, 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -722,3 +722,4 @@ native/5562-type-arguments-of-type-arguments-are-checked-nested [native] right
 native/5563-a-cast-to-a-generic-type-checks-its-type-arguments [native] right
 native/5564-an-unused-type-argument-is-no-warning [cgen] right
 native/5564-an-unused-type-argument-is-no-warning [native] right
+native/5565-equal-type-arguments-of-two-modules-fit [native] right

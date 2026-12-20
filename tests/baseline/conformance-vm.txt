@@ -1,7 +1,7 @@
 # run: conformance, VM: every group of tests/cases except vm-life - runtime type arguments of interfaces and nested types, cast, unused TArg no warning, Dec 20
 # command: forge conformance --engine vm --list -j 4
 # env: Linux x86_64 (4 vCPU VM, under load of other runs), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
-# counts: 1491 right, 2 wrong, 3 skip
+# counts: 1492 right, 2 wrong, 3 skip
 diag/0010-warn-7-the-top-level right
 diag/0020-class-cache right
 diag/0030-class-cache right
@@ -758,6 +758,7 @@ native/5562-type-arguments-of-type-arguments-are-checked-nested right
 native/5563-a-cast-to-a-generic-type-checks-its-type-arguments right
 native/5564-an-unused-type-argument-is-no-warning right
 native/5564-an-unused-type-argument-is-no-warning [cgen] right
+native/5565-equal-type-arguments-of-two-modules-fit right
 sandbox/0010-the-design-policy-denies-sleep-with-a-sandbox-exception right
 sandbox/0020-the-design-policy-denies-writing-files-and-allows-reading right
 sandbox/0030-the-design-policy-denies-processes-and-the-network right
