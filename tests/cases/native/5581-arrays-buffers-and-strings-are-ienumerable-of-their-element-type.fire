@@ -1,0 +1,42 @@
+// TYPING 4.8 at run time (R2, R3, X3, X4 of the inventory): an array is an IEnumerable<T> of its element type, a buffer of byte, a string of char - checked
+// where a value whose type is not known goes into an IEnumerable<T> (a parameter, a cast, 'is of', a type parameter T), the same in VM and native
+class Animal { }
+class Dog : Animal { }
+class Box<T> { public T Item; public undefined Set(T x) { this.Item = x } }
+class K {
+    public static string Try(lambda f) {
+        try {
+            f()
+            return "ok"
+        } catch (ArgumentException e) { return "ArgumentException: " + e.Message }
+    }
+    public static int Ints(IEnumerable<int> xs) { int n = 0; foreach (x in xs) n++; return n }
+    public static int Chars(IEnumerable<char> xs) { int n = 0; foreach (x in xs) n++; return n }
+    public static int Bytes(IEnumerable<byte> xs) { int n = 0; foreach (x in xs) n++; return n }
+    public static int Animals(IEnumerable<Animal> xs) { int n = 0; foreach (x in xs) n++; return n }
+}
+any ints = new int[3]
+any strings = ["a", "b"]
+any text = "abc"
+any buffer = new byte[2]
+any dogs = new Dog[2]
+print(K.Try(() => K.Ints(ints)))
+print(K.Try(() => K.Ints(strings)))
+print(K.Try(() => K.Ints(text)))
+print(K.Try(() => K.Chars(text)))
+print(K.Try(() => K.Ints(buffer)))
+print(K.Try(() => K.Bytes(buffer)))
+print(K.Try(() => K.Animals(dogs)))
+print(K.Try(() => K.Animals(ints)))
+print(K.Try(() => { var e = strings!IEnumerable<int> }))
+print(K.Try(() => { var e = ints!IEnumerable<int> }))
+print(K.Try(() => { var e = text!IEnumerable<char> }))
+var box = new Box<IEnumerable<int>>()
+print(K.Try(() => box.Set(ints)))
+print(K.Try(() => box.Set(strings)))
+print(text is of IEnumerable)
+print(text is of IEnumerable<char>)
+print(ints is of IEnumerable<int>)
+print(strings is of IEnumerable<int>)
+print(dogs is of IEnumerable<Animal>)
+//# name: arrays, buffers and strings are IEnumerable of their element type at run time - a string of char, a buffer of byte (TYPING 4.8)

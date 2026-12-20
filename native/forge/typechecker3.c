@@ -1044,7 +1044,33 @@ static void CheckCast(FcTC* t, const FcST* operand, const FcST* target, int line
             Report(t, TC_ImpossibleCastCode, TF(t, "A value of type '%s' can never be a '%s': the cast '!%s' always fails at run time (only undefined passes)", S_(t, operand), S_(t, target), S_(t, target)), line);
         return;
     }
-    if (operand->kind != STK_Class || target->kind != STK_Class || CastPossible(t, operand->cls, target->cls)) return;
+    if (operand->kind != STK_Class || target->kind != STK_Class) return;
+    if (CastPossible(t, operand->cls, target->cls)) {
+        /* (the classes may meet, the type arguments not: `IGA<int>` to `IGA<string>` - an invariant type argument is the same type in every object, an `out` or
+         * `in` one of a value type too; classes without a relation never meet - TYPING 3, S9 of the inventory) */
+        const FcST* low = NULL;
+        const FcST* high = NULL;
+        const FcST* view;
+        int i;
+        if (operand->args == NULL || target->args == NULL) return;
+        if (RelSameName(t, operand->cls, target->cls) || DerivesFrom(t, operand->cls, target->cls)) { low = operand; high = target; }
+        else if (DerivesFrom(t, target->cls, operand->cls)) { low = target; high = operand; }
+        if (low == NULL || (view = RelSameName(t, low->cls, high->cls) ? low : AsBase(t, low, high->cls)) == NULL || view->args == NULL) return;
+        for (i = 0; i < view->args->count && i < high->args->count; i++) {
+            const FcST* x = (const FcST*)view->args->items[i];
+            const FcST* y = (const FcST*)high->args->items[i];
+            bool never;
+            if (RelOpen(x) || RelOpen(y)) continue;
+            if (RelVariance(t, high->cls, i) == 0) never = !SameTypeArg(t, x, y, 0, NULL);
+            else if (IsValueOrText(x) || IsValueOrText(y)) never = !stEq(x, y);
+            else never = x->kind == STK_Class && y->kind == STK_Class && IsProgramClassOrInterface(t, x->cls) && IsProgramClassOrInterface(t, y->cls) && !CastPossible(t, x->cls, y->cls);
+            if (!never) continue;
+            Report(t, TC_ImpossibleCastCode, TF(t, "A value of type '%s' can never be a '%s': the cast '!%s' always fails at run time (only undefined passes) - its type argument '%s' is no '%s'%s",
+                S_(t, operand), S_(t, target), S_(t, target), S_(t, x), S_(t, y), RelVariance(t, high->cls, i) == 0 ? TF(t, " (the type arguments of '%s' are invariant)", PlainName(t, high->cls)) : ""), line);
+            return;
+        }
+        return;
+    }
     Report(t, TC_ImpossibleCastCode, TF(t, "A value of type '%s' can never be a '%s': the cast '!%s' always fails at run time (only undefined passes)", S_(t, operand), S_(t, target), S_(t, target)), line);
 }
 

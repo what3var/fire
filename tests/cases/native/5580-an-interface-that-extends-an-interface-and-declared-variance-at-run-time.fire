@@ -1,0 +1,45 @@
+// TYPING 2/3.2 at run time: an interface that extends an interface is one (IB is an IA when 'interface IB : IA'), also as a type argument of an 'out'
+// interface, with the type arguments mapped through the interfaces it extends; 'in T' takes downwards. VM and native the same (P4).
+interface IA { }
+interface IB : IA { }
+class B : IB { }
+class Animal { }
+class Dog : Animal { }
+interface ISource<out T> { T Get() }
+interface IFeed<out T> : ISource<T> { }
+class Feed<T> : IFeed<T> { public T v; public T Get() { return this.v } }
+interface ISink<in T> { undefined Put(T x) }
+class Sink<T> : ISink<T> { public int n; public undefined Put(T x) { this.n++ } }
+class K {
+    public static string Try(lambda f) {
+        try {
+            f()
+            return "ok"
+        } catch (ArgumentException e) { return "ArgumentException: " + e.Message }
+    }
+    public static int AllA(IEnumerable<IA> xs) { return 1 }
+    public static int ListA(List<IA> xs) { return 1 }
+    public static int Source(ISource<Animal> s) { return 1 }
+    public static int SourceA(ISource<IA> s) { return 1 }
+    public static int SinkDog(ISink<Dog> s) { return 1 }
+    public static int SinkAnimal(ISink<Animal> s) { return 1 }
+}
+any bs = new List<IB>()
+any feed = new Feed<Dog>()
+any feedB = new Feed<IB>()
+any wrong = new Feed<int>()
+any sinkA = new Sink<Animal>()
+any sinkD = new Sink<Dog>()
+print(K.Try(() => K.AllA(bs)))
+print(K.Try(() => K.ListA(bs)))
+print(K.Try(() => K.Source(feed)))
+print(K.Try(() => K.SourceA(feedB)))
+print(K.Try(() => K.Source(wrong)))
+print(K.Try(() => K.SinkDog(sinkA)))
+print(K.Try(() => K.SinkAnimal(sinkD)))
+print(K.Try(() => { var e = bs!IEnumerable<IA> }))
+print(K.Try(() => { var s = feed!ISource<Animal> }))
+print(bs is of IEnumerable<IA>)
+print(feed is of ISource<Animal>)
+print(sinkD is of ISink<Animal>)
+//# name: an interface that extends an interface, and declared variance at run time - IB is an IA, out T upwards, in T downwards (TYPING 3.2)
