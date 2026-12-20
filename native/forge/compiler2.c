@@ -110,6 +110,8 @@ static int StaticWide(FcComp* cm, FcExpr* e) {
 }
 
 static void CompileExprCore(FcComp* cm, FcExpr* expr);
+static int TokenTypeToTag(FcComp* cm, int t);
+static void EmitCoerceTypeStatic(FcComp* cm, int tag);
 static FcMemberExpr* fcNewMember(FcCtx* c, int line, FcExpr* target, const char* name) { return FC_NEW(c, FcMemberExpr, .h = { EK_MemberExpr, line }, .target = target, .name = name); }
 static FcLiteralExpr* fcNewLiteral(FcCtx* c, int line, FcValue v) { return FC_NEW(c, FcLiteralExpr, .h = { EK_LiteralExpr, line }, .value = v); }
 static FcExpr* fcUndefinedLiteral(FcCtx* c, int line) { FcValue v; memset(&v, 0, sizeof v); v.kind = VK_Undefined; return (FcExpr*)fcNewLiteral(c, line, v); }
@@ -289,6 +291,26 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_TypeCoerceExpr: {
             FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)expr;
             FcEnumType* enumType;
+            if (tc->cut && tc->targetClass == NULL && tc->targetTypeKeyword >= 0) {
+                /* `x$int`, `x$int[8]`, `x$byte`, `x$word`, `x$char`, `x$float` (docs/spec/TYPING.md 4.2.1; `x$` the type checker made explicit): a float that goes to
+                 * a whole number drops its fraction first (__MathCall 16), then the conversion of `!` - which cuts an int to the width */
+                void* mathIdx;
+                if (tc->targetTypeKeyword != TT_KwFloat) {
+                    if (!fcDictTry(cm->sh->natives->index, "__MathCall", &mathIdx)) fcCompNotSupported(cm, "No native function named '%s' is registered.", "__MathCall");
+                    EmitLoadConst(cm, fcMakeInt(c, 16));
+                    CompileExpr(cm, tc->operand);
+                    E_op(cm, OP_CallNative);
+                    E_u16(cm, FC_VALI(mathIdx) - 1);
+                    E_u8(cm, 2);
+                } else CompileExpr(cm, tc->operand);
+                if (tc->targetTypeKeyword == TT_KwWord) { E_op(cm, OP_ConvertWidth); E_u8(cm, 0); E_u8(cm, 8); }
+                else if (tc->width > 0) {
+                    E_op(cm, OP_ConvertWidth);
+                    E_u8(cm, tc->width & 0xFF);
+                    E_u8(cm, (tc->targetTypeKeyword == TT_KwFloat ? 1 : 0) | (tc->isUnsigned ? 2 : 0));
+                } else EmitCoerceTypeStatic(cm, TokenTypeToTag(cm, tc->targetTypeKeyword));
+                break;
+            }
             if (tc->targetClass != NULL && tc->targetClass->arrayRank > 0) {
                 /* `x!int[]`, `x!Circle[][]` (SPEC 6): CastTo of the element's name (as `is of` names it) with a "[]" per rank - the run time checks that the
                  * value is such an array (its element type the same or one below; an untyped one: each element is one) and converts nothing */
@@ -655,7 +677,7 @@ static void CompileLambda(FcComp* cm, FcLambdaExpr* lambda) {
         for (i = 0; i < captureRef->loads->count && i < 64; i++) {
             FcExpr* load = (FcExpr*)captureRef->loads->items[i];
             if (fcIsHandoverCall(load)) proto->captureMovedMask |= (uint64_t)1 << i;
-            else if (load && load->kind == EK_UnaryExpr && ((FcUnaryExpr*)load)->op == UOP_DeepCopy && !fcDictHas(readOnly, ((FcIdentifierExpr*)captureRef->variables->items[i])->name))
+            else if (load && load->kind == EK_UnaryExpr && ((FcUnaryExpr*)load)->op == UOP_DeepCopy && !((FcUnaryExpr*)load)->typedCopy && !fcDictHas(readOnly, ((FcIdentifierExpr*)captureRef->variables->items[i])->name))
                 proto->captureCopyMask |= (uint64_t)1 << i;
         }
     }
@@ -831,7 +853,7 @@ static uint64_t CompileArgs(FcComp* cm, FcList* args, bool scopeCreating, FcBool
             CompileExpr(cm, ((FcUnaryExpr*)arg)->operand);
             if (scopeCreating && i < 16) { E_op(cm, OP_TakeCheck); mask |= (uint64_t)5 << (4 * i); }
             else EmitTakeToScope(cm, 0, false);
-        } else if (scopeCreating && arg->kind == EK_UnaryExpr && (((FcUnaryExpr*)arg)->op == UOP_FlatCopy || ((FcUnaryExpr*)arg)->op == UOP_DeepCopy)) {
+        } else if (scopeCreating && arg->kind == EK_UnaryExpr && (((FcUnaryExpr*)arg)->op == UOP_FlatCopy || ((FcUnaryExpr*)arg)->op == UOP_DeepCopy) && !((FcUnaryExpr*)arg)->typedCopy) {
             if (i >= 16) fcCompNotSupported(cm, "`flat`/`copy` as an argument is only possible for the first 16 arguments of a call.");
             mask |= (uint64_t)(((FcUnaryExpr*)arg)->op == UOP_DeepCopy ? 2 : 1) << (4 * i);
             CompileExpr(cm, ((FcUnaryExpr*)arg)->operand);
@@ -1124,7 +1146,7 @@ static FcCpCoercion CompilerAnalyzeCoercion(FcExpr* expr) {
             if (uc->relabel) r.relabelAuto = true;
             current = uc->operand;
         } else if (current->kind == EK_TypeCoerceExpr && ((FcTypeCoerceExpr*)current)->targetClass == NULL && ((FcTypeCoerceExpr*)current)->width == 0
-            && ((FcTypeCoerceExpr*)current)->targetTypeKeyword != TT_KwWord) {
+            && ((FcTypeCoerceExpr*)current)->targetTypeKeyword != TT_KwWord && !((FcTypeCoerceExpr*)current)->cut) {
             FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)current;
             r.wantsType = true;
             r.explicitType = tc->targetTypeKeyword;
@@ -1562,11 +1584,107 @@ static void CompileIncDec(FcComp* cm, FcIncDecExpr* e) {
     if (!e->isPrefix) E_op(cm, OP_Pop);
 }
 
+/* ---- the typed copy: `copy!T x`, `flat!T x`, `copy$T x` (TYPING 4.9) - a converter per level of T (prelude `__CopyTo`), then `__CopyTo.Run` ---- */
+static const char* CopyShown(FcCtx* c, const FcTypeRef* t) {
+    FcBuf b = {0};
+    int i;
+    if (streq0(t->baseName, "int") && t->bitWidth == 8 && t->isUnsigned) fcBufStr(&b, "byte");
+    else {
+        fcBufStr(&b, t->baseName ? t->baseName : "any");
+        if (t->typeArgs && t->typeArgs->count > 0) {
+            fcBufChar(&b, '<');
+            for (i = 0; i < t->typeArgs->count; i++) { if (i) fcBufStr(&b, ", "); fcBufStr(&b, CopyShown(c, (const FcTypeRef*)t->typeArgs->items[i])); }
+            fcBufChar(&b, '>');
+        }
+        if (t->bitWidth != FC_NULL_INT && t->bitWidth > 0 && (streq0(t->baseName, "int") || streq0(t->baseName, "float"))) fcBufFmt(&b, "[%d]", t->bitWidth);
+    }
+    for (i = 0; i < t->arrayRank; i++) fcBufStr(&b, "[]");
+    return fcBufDone(c, &b);
+}
+static FcExpr* CopyLit(FcCtx* c, int line, FcValueKind kind, int64_t n, const char* s) {
+    FcValue v;
+    memset(&v, 0, sizeof v);
+    v.kind = kind;
+    if (kind == VK_Int) v.i = n; else if (kind == VK_Bool) v.b = n != 0; else if (kind == VK_String) v.s = s;
+    return (FcExpr*)fcNewLiteral(c, line, v);
+}
+static FcExpr* CopyNew(FcCtx* c, int line, const char* cls, FcList* typeArgs, FcList* args) {
+    FcTypeRef* ref = fcTrNew(c, cls);
+    if (typeArgs) { ref->typeArgs = typeArgs; ref->typeArgCount = typeArgs->count; }
+    return (FcExpr*)FC_NEW(c, FcNewExpr, .h = { EK_NewExpr, line }, .classRef = ref, .args = args);
+}
+static FcExpr* CopyConverter(FcComp* cm, const FcTypeRef* t, int mode, bool top, int line) {
+    FcCtx* c = CC_;
+    FcList* args = fcListNew(c);
+    FcList* targs = fcListNew(c);
+    const char* b = t->baseName;
+    bool container = t->arrayRank > 0 || ((streq0(b, "List") || streq0(b, "Dictionary")) && t->typeArgs && t->typeArgs->count > 0);
+    fcListAdd(c, args, CopyLit(c, line, VK_String, 0, CopyShown(c, t)));
+    fcListAdd(c, args, CopyLit(c, line, VK_Int, mode, NULL));
+    if (container && !top && (mode & 1) == 0) {
+        /* (a flat copy converts its own level: a container in it stays the one it is - checked, not copied) */
+        fcListAdd(c, args, CopyLit(c, line, VK_Bool, 0, NULL));
+        fcListAdd(c, targs, (void*)t);
+        return CopyNew(c, line, "__CopyCheck", targs, args);
+    }
+    if (t->arrayRank > 0) {
+        FcTypeRef* elem = (FcTypeRef*)fcAlloc(c, sizeof *elem);
+        int code = 0;
+        *elem = *t;
+        elem->arrayRank = t->arrayRank - 1;
+        fcListAdd(c, args, CopyConverter(cm, elem, mode, false, line));
+        if (elem->arrayRank == 0 && elem->pointerDepth == 0) {
+            if (streq0(b, "word")) code = 9;
+            else if (streq0(b, "int") && elem->isUnsigned && elem->bitWidth == 8) code = 8;
+            else if (streq0(b, "int") && elem->bitWidth != FC_NULL_INT) code = elem->bitWidth == 8 ? 1 : elem->bitWidth == 16 ? 2 : elem->bitWidth == 32 ? 3 : elem->bitWidth == 64 ? 4 : 0;
+            else if (streq0(b, "float") && elem->bitWidth != FC_NULL_INT) code = elem->bitWidth == 32 ? 5 : elem->bitWidth == 16 ? 6 : elem->bitWidth == 8 ? 7 : 0;
+        }
+        if (code) { fcListAdd(c, args, CopyLit(c, line, VK_Int, code, NULL)); return CopyNew(c, line, "__CopyArrayOf", NULL, args); }
+        fcListAdd(c, targs, elem);
+        return CopyNew(c, line, "__CopyArray", targs, args);
+    }
+    if (container && streq0(b, "List")) {
+        fcListAdd(c, args, CopyConverter(cm, (const FcTypeRef*)t->typeArgs->items[0], mode, false, line));
+        return CopyNew(c, line, "__CopyList", t->typeArgs, args);
+    }
+    if (container) {
+        fcListAdd(c, args, CopyConverter(cm, (const FcTypeRef*)t->typeArgs->items[0], mode, false, line));
+        fcListAdd(c, args, t->typeArgs->count > 1 ? CopyConverter(cm, (const FcTypeRef*)t->typeArgs->items[1], mode, false, line) : fcUndefinedLiteral(c, line));
+        return CopyNew(c, line, "__CopyDict", t->typeArgs, args);
+    }
+    if (t->pointerDepth == 0 && t->lambdaSignature == NULL && (streq0(b, "int") || streq0(b, "float") || streq0(b, "char") || streq0(b, "word"))) {
+        int kind = streq0(b, "int") ? 1 : streq0(b, "float") ? 2 : streq0(b, "char") ? 3 : 4;
+        fcListAdd(c, args, CopyLit(c, line, VK_Int, kind, NULL));
+        fcListAdd(c, args, CopyLit(c, line, VK_Int, t->bitWidth == FC_NULL_INT || t->bitWidth < 0 ? 0 : t->bitWidth, NULL));
+        fcListAdd(c, args, CopyLit(c, line, VK_Bool, t->isUnsigned, NULL));
+        return CopyNew(c, line, "__CopyNum", NULL, args);
+    }
+    if (b == NULL || streq0(b, "any")) return fcUndefinedLiteral(c, line);
+    fcListAdd(c, args, CopyLit(c, line, VK_Bool, streq0(b, "string"), NULL));
+    fcListAdd(c, targs, (void*)t);
+    return CopyNew(c, line, "__CopyCheck", targs, args);
+}
+static void CompileTypedCopy(FcComp* cm, FcUnaryExpr* u) {
+    bool deep = u->op == UOP_DeepCopy;
+    FcList* conv = fcListNew(CC_);
+    if (u->copyType == NULL) fcCompNotSupported(cm, "'%s%s x' takes its type from where it goes to - the type checker found none.", deep ? "copy" : "flat", u->copyCut ? "$" : "!");
+    fcListAdd(CC_, conv, CopyConverter(cm, u->copyType, (deep ? 1 : 0) | (u->copyCut ? 2 : 0), true, u->h.line));
+    /* (deep: the copy of the value belongs to the call - the new container takes its elements over, the rest dies with it; flat: the value itself) */
+    CompileExpr(cm, u->operand);
+    CompileExpr(cm, (FcExpr*)conv->items[0]);
+    EmitCopyArgsPrefix(cm, ((uint64_t)(deep ? 2 : MayBeUnclaimed(cm, u->operand) ? 4 : 0)) | ((uint64_t)7 << 4));
+    E_op(cm, OP_CallStaticMethod);
+    E_u16(cm, E_str(cm, "__CopyTo"));
+    E_u16(cm, E_str(cm, "Run"));
+    E_u8(cm, 2);
+}
+
 static void CompileAddressOf(FcComp* cm, FcExpr* operand);
 static void CompileUnary(FcComp* cm, FcUnaryExpr* u) {
     if (u->op == UOP_AddressOf) { CompileAddressOf(cm, u->operand); return; }
     if (u->op == UOP_Trust) { CompileExpr(cm, u->operand); E_op(cm, OP_Trust); return; }
     if (u->op == UOP_Take || u->op == UOP_TryTake) { CompileExpr(cm, u->operand); EmitTakeToScope(cm, 0, u->op == UOP_TryTake); return; }
+    if ((u->op == UOP_FlatCopy || u->op == UOP_DeepCopy) && u->typedCopy) { CompileTypedCopy(cm, u); return; }
     if (u->op == UOP_FlatCopy || u->op == UOP_DeepCopy) {
         CompileExpr(cm, u->operand);
         E_op(cm, OP_CopyValue);

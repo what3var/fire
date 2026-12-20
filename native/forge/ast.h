@@ -74,13 +74,15 @@ typedef struct { FcExpr h; FcList* elements; } FcArrayLiteralExpr;
 typedef struct FcInterpolationPart { bool isExpression; const char* text; FcExpr* expression; const char* format; } FcInterpolationPart;
 typedef struct { FcExpr h; FcList* parts; } FcInterpolatedStringExpr;
 typedef struct { FcExpr h; FcExpr* value; } FcThrowExpr;
-typedef struct { FcExpr h; FcUnaryOp op; FcExpr* operand; } FcUnaryExpr;
+/* typedCopy: `copy!T x`, `flat!T x`, `copy! x` (docs/spec/TYPING.md 4.9) - copyType the T written (NULL: `copy! x`, the type checker takes it from the target and
+ * puts it here); copyCut: `copy$T x` (the elements are cut like `x$T`, not checked like `x!T`) */
+typedef struct { FcExpr h; FcUnaryOp op; FcExpr* operand; bool typedCopy; bool copyCut; FcTypeRef* copyType; } FcUnaryExpr;
 /* caseTest: the `==` (or `!=`) of a case of a switch with its value - a case of another kind never matches (it is no undefined, OP_EqCase) */
 typedef struct { FcExpr h; FcBinaryOp op; FcExpr* left; FcExpr* right; bool floatPower; bool caseTest; } FcBinaryExpr;
 typedef struct { FcExpr h; FcExpr* lambda; FcExpr* target; } FcRebindExpr;
 typedef struct { FcExpr h; FcExpr* condition; FcExpr* then; FcExpr* otherwise; } FcConditionalExpr;
 typedef struct { FcExpr h; FcExpr* operand; const char* targetUnitName; bool relabel; } FcUnitCoerceExpr;
-typedef struct { FcExpr h; FcExpr* operand; int targetTypeKeyword; int width; bool isUnsigned; FcTypeRef* targetClass; } FcTypeCoerceExpr;   /* keyword: a FcTokenType, -1 null */
+typedef struct { FcExpr h; FcExpr* operand; int targetTypeKeyword; int width; bool isUnsigned; FcTypeRef* targetClass; bool cut; } FcTypeCoerceExpr;   /* keyword: a FcTokenType, -1 null; cut: `x$T` (TYPING 4.2.1) */
 typedef struct { FcExpr h; FcExpr* operand; const char* unitName; } FcIsInExpr;
 typedef struct { FcExpr h; FcExpr* from; FcExpr* to; } FcRangeExpr;
 /* bindName: the pattern `x is of T y` (SPEC 6) - the variable it binds where the test succeeded; the parser declares it before the statement and
@@ -146,7 +148,8 @@ typedef struct FcAttributeDecl { int line; int column; const char* name; FcList*
 typedef struct { FcStmt h; FcTypeRef* type; FcList* arrayRanks; const char* name; FcExpr* initializer; bool isReadonly; FcAccess access; bool isStatic; FcList* attributes; bool accessExplicit; } FcFieldDecl;
 typedef struct FcTypeConstraint { FcConstraintKind kind; const char* name; FcList* namespaces; } FcTypeConstraint;   /* namespaces: where it stands (`is of IB`) */
 typedef struct FcTypeConstraintGroup { FcList* constraints; } FcTypeConstraintGroup;
-typedef struct FcTypeParam { const char* name; FcList* constraintGroups; } FcTypeParam;
+/* variance: the declared variance of a type parameter of an interface (TYPING 3.2): 0 none, 1 `out T`, 2 `in T` */
+typedef struct FcTypeParam { const char* name; FcList* constraintGroups; int variance; } FcTypeParam;
 typedef struct { FcStmt h; FcTypeRef* returnType; const char* name; FcList* params; FcBlockStmt* body; FcList* typeParams; FcAccess access; bool isStatic;
     FcList* attributes; bool isOverride; FcList* specialization; bool accessExplicit; } FcMethodDecl;
 typedef struct { FcStmt h; FcList* params; FcList* baseArgs; FcBlockStmt* body; FcAccess access; bool accessExplicit; FcList* attributes; } FcConstructorDecl;

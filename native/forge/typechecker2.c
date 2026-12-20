@@ -977,7 +977,7 @@ static const FcST* InferExpected(FcTC* t, FcExpr* expr, const FcST* expected) {
     if (expr->kind == EK_LambdaExpr) { t->lambdaToTarget = true; return InferLambda(t, (FcLambdaExpr*)expr, expected); }
     if (expr->kind == EK_MemberExpr || expr->kind == EK_IdentifierExpr) { t->methodRefFor = expr; t->methodRefTarget = expected; }
     while (asking->kind == EK_UnaryExpr && ((FcUnaryExpr*)asking)->op == UOP_Negate) asking = ((FcUnaryExpr*)asking)->operand;
-    if (expected && (asking->kind == EK_UnitCoerceExpr || asking->kind == EK_TypeCoerceExpr)) {
+    if (expected && (asking->kind == EK_UnitCoerceExpr || asking->kind == EK_TypeCoerceExpr || (asking->kind == EK_UnaryExpr && ((FcUnaryExpr*)asking)->typedCopy))) {
         FcExpr* previousExpr = t->declaredFor;
         const FcST* previousTarget = t->declaredTarget;
         const FcST* r;
@@ -1186,6 +1186,7 @@ static const FcST* InferWithNull(FcTC* t, FcExpr* expr) {
 }
 
 static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u);
+static const FcST* InferCutFromTarget(FcTC* t, FcTypeCoerceExpr* tc);
 static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b);
 static const FcST* InferAssign(FcTC* t, FcAssignExpr* a);
 static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use);
@@ -1302,7 +1303,9 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
         }
         case EK_IsFromExpr: Infer(t, ((FcIsFromExpr*)expr)->operand); Infer(t, ((FcIsFromExpr*)expr)->ownerExpr); return ST_BOOL;
         case EK_UnitCoerceExpr: case EK_TypeCoerceExpr: {
-            FcCoercionInfo info = fcAnalyzeCoercion(expr);
+            FcCoercionInfo info;
+            if (expr->kind == EK_TypeCoerceExpr && ((FcTypeCoerceExpr*)expr)->cut && ((FcTypeCoerceExpr*)expr)->targetTypeKeyword < 0) return InferCutFromTarget(t, (FcTypeCoerceExpr*)expr);
+            info = fcAnalyzeCoercion(expr);
             if (ciRequestsAnyAuto(&info)) return InferAutoCoercion(t, expr, &info);
             if (expr->kind == EK_UnitCoerceExpr) {
                 FcUnitCoerceExpr* uc = (FcUnitCoerceExpr*)expr;
@@ -1374,6 +1377,118 @@ static bool NeverKind(const FcST* ty, bool pointer) {
     }
 }
 
+/* ---- the cutting cast `x$` and the typed copy `copy!T x` (docs/spec/TYPING.md 4.2.1, 4.9) ---- */
+#define TC_TypedCopyCode "TC050"
+#define TC_CutCode "TC051"
+/* `x$` takes its type from the declaration it goes to - a number, a width, a word or a char: the node becomes `x$T` (the compiler sees the type) */
+static const FcST* InferCutFromTarget(FcTC* t, FcTypeCoerceExpr* tc) {
+    const FcST* operand = Infer(t, tc->operand);
+    const FcST* target = (FcExpr*)tc == t->declaredFor ? t->declaredTarget : NULL;
+    if (target == NULL || !(target->kind == STK_Int || target->kind == STK_Float || target->kind == STK_Char || target->kind == STK_Word)) {
+        ReportError(t, TC_CutCode, TF(t, "'x$' takes its type from the declaration it goes to - a number, a bit width, a word or a char%s: write the type ('x$int', 'x$byte')",
+            target ? TF(t, ", not '%s'", S_(t, target)) : ""), tc->h.line);
+        return ST_DYNAMIC;
+    }
+    if (target->kind == STK_Word) tc->targetTypeKeyword = TT_KwWord;
+    else if (target->kind == STK_Char) tc->targetTypeKeyword = TT_KwChar;
+    else if (target->kind == STK_Int && target->raw) { tc->targetTypeKeyword = TT_KwInt; tc->width = 8; tc->isUnsigned = true; }
+    else { tc->targetTypeKeyword = target->kind == STK_Int ? TT_KwInt : TT_KwFloat; tc->width = target->bits > 0 ? target->bits : 0; }
+    return CoercedNull(t, tc->operand, operand->nul, ExplicitTypeResult(t, operand, tc->targetTypeKeyword, tc->isUnsigned));
+}
+/* the type a typed copy makes, as a TypeRef (`copy! x` takes it from the target: FcUnaryExpr.copyType for the compiler); NULL - none can be written */
+static FcTypeRef* TypeRefOfST(FcTC* t, const FcST* s) {
+    FcTypeRef* r = (FcTypeRef*)fcAlloc(TC_, sizeof *r);
+    int rank = 0, i;
+    r->bitWidth = FC_NULL_INT;
+    while (s->kind == STK_Array && s->element) {
+        if (s->closedArray && s->elemBits) r->bitWidth = s->elemBits;
+        rank++;
+        s = s->element;
+    }
+    r->arrayRank = rank;
+    switch (s->kind) {
+        case STK_Int:
+            r->baseName = "int";
+            if (s->raw) { r->bitWidth = 8; r->isUnsigned = true; }
+            else if (s->bits > 0) r->bitWidth = s->bits;
+            return r;
+        case STK_Float: r->baseName = "float"; if (s->bits > 0) r->bitWidth = s->bits; return r;
+        case STK_Bool: r->baseName = "bool"; return r;
+        case STK_Char: r->baseName = "char"; return r;
+        case STK_String: r->baseName = "string"; return r;
+        case STK_Word: r->baseName = "word"; return r;
+        case STK_Enum: r->baseName = s->cls; return r;
+        case STK_Class:
+            if (s->cls == NULL) return NULL;
+            r->baseName = s->cls;
+            if (s->args && s->args->count > 0) {
+                r->typeArgs = fcListNew(TC_);
+                for (i = 0; i < s->args->count; i++) {
+                    FcTypeRef* a = TypeRefOfST(t, (const FcST*)s->args->items[i]);
+                    if (a == NULL) return NULL;
+                    fcListAdd(TC_, r->typeArgs, a);
+                }
+                r->typeArgCount = r->typeArgs->count;
+            }
+            return r;
+        case STK_Dynamic: if (s->declaredAny) { r->baseName = "any"; return r; } return NULL;
+        default: return NULL;
+    }
+}
+static bool IsCopyContainer(const FcST* s) {
+    return s->kind == STK_Array || (s->kind == STK_Class && s->args && s->args->count > 0 && (streq0(s->cls, "List") || streq0(s->cls, "Dictionary")));
+}
+/* what a typed copy can make: a List, a Dictionary or an array, of elements that are numbers, words, chars, bools, strings, enums, objects or such containers
+ * again; `copy$T` cuts numbers only (a class has nothing to cut). NULL: fine, otherwise the reason */
+static const char* CopyTargetProblem(FcTC* t, const FcST* s, bool cut, bool top) {
+    int i;
+    if (top && !IsCopyContainer(s)) return TF(t, "a typed copy makes a List, a Dictionary or an array (with its type arguments), not '%s'", S_(t, s));
+    if (s->kind == STK_Array) return CopyTargetProblem(t, s->element, cut, false);
+    if (IsCopyContainer(s)) {
+        for (i = 0; i < s->args->count; i++) { const char* p = CopyTargetProblem(t, (const FcST*)s->args->items[i], cut, false); if (p) return p; }
+        return NULL;
+    }
+    if (s->kind == STK_Lambda) return "a lambda is no element of a typed copy";
+    if (cut && !(s->kind == STK_Int || s->kind == STK_Float || s->kind == STK_Char || s->kind == STK_Word))
+        return TF(t, "'$' cuts numbers - '%s' has nothing to cut (the typed copy that checks is 'copy!')", S_(t, s));
+    return NULL;
+}
+/* the value a typed copy copies: the same kind of container (or a value whose type is not known - the run time checks it) */
+static bool CopySourceFits(FcTC* t, const FcST* source, const FcST* target) {
+    if (stIsDynamic(source) || source->kind == STK_Object || source->kind == STK_Undefined) return true;
+    if (target->kind == STK_Array) return source->kind == STK_Array;
+    if (source->kind != STK_Class || source->cls == NULL) return false;
+    return streq0(source->cls, target->cls) || DerivesFrom(t, source->cls, target->cls);
+}
+static const FcST* InferTypedCopy(FcTC* t, FcUnaryExpr* u, const FcST* operand) {
+    const FcST* target;
+    const char* problem;
+    const char* name = u->op == UOP_FlatCopy ? "flat" : "copy";
+    const char* sign = u->copyCut ? "$" : "!";
+    if (u->copyType) target = DeclaredOrDynamic(t, u->copyType, 0, NULL);
+    else if ((FcExpr*)u == t->declaredFor && t->declaredTarget) {
+        target = t->declaredTarget;
+        u->copyType = TypeRefOfST(t, target);
+        if (u->copyType == NULL) {
+            ReportError(t, TC_TypedCopyCode, TF(t, "'%s%s x' cannot make a '%s' - %s", name, sign, S_(t, target), "a typed copy makes a List, a Dictionary or an array"), u->h.line);
+            return ST_DYNAMIC;
+        }
+    } else {
+        ReportError(t, TC_TypedCopyCode, TF(t, "'%s%s x' takes its type from the variable, field, parameter or return value it goes to - here there is none: write the type ('%s%sList<int> x')",
+            name, sign, name, sign), u->h.line);
+        return ST_DYNAMIC;
+    }
+    if (stIsDynamic(target)) {
+        ReportError(t, TC_TypedCopyCode, TF(t, "'%s%s' needs a known type - a typed copy makes a List, a Dictionary or an array", name, sign), u->h.line);
+        return ST_DYNAMIC;
+    }
+    if ((problem = CopyTargetProblem(t, target, u->copyCut, true)) != NULL) { ReportError(t, TC_TypedCopyCode, TF(t, "'%s%s%s': %s", name, sign, S_(t, target), problem), u->h.line); return target; }
+    if (!CopySourceFits(t, operand, target))
+        ReportError(t, TC_TypedCopyCode, TF(t, "A typed copy to '%s' copies %s, not a value of type '%s'", S_(t, target),
+            target->kind == STK_Array ? "an array or a buffer" : streq0(target->cls, "List") ? "a List" : "a Dictionary", S_(t, operand)), u->h.line);
+    return target;
+}
+
 static const FcST* LogicNull(FcTC* t, const FcST* a, const FcST* b);
 static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     const FcST* operand;
@@ -1393,7 +1508,8 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
             /* ~ of a flag enum is a value of that enum (as at run time); of a plain enum an int */
             if (operand->kind == STK_Enum && FC_VALI(fcDictGet(&t->enumNames, operand->cls))) return stWithNull(TC_, operand, NUL_Defined);
             return operand->kind == STK_Word ? ST_WORD : ST_INT;
-        case UOP_FlatCopy: case UOP_DeepCopy: case UOP_Take: case UOP_TryTake: case UOP_Trust: return operand;
+        case UOP_FlatCopy: case UOP_DeepCopy: if (u->typedCopy) return InferTypedCopy(t, u, operand); return operand;
+        case UOP_Take: case UOP_TryTake: case UOP_Trust: return operand;
         default: return ST_DYNAMIC;
     }
 }

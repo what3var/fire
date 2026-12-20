@@ -5584,6 +5584,7 @@ FIRE_FN bool fire_envName(Value v, char* out, uint32_t cap) {
 FIRE_FN Value fire_exc_trace(Value e, OwnList* list);
 FIRE_FN Value fire_exc_frames(Value e, Value index, Value part, OwnList* list);
 FIRE_FN void fire_exc_awaited(Value e);
+FIRE_FN const char* kindName(Value v);
 FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
     char name[1024];
     char text[1200];
@@ -5592,6 +5593,13 @@ FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
         case 11:   /* `await [ ... ]` (__Await.All): the exception of a task thrown again here gets the section of the waiting one (`--- awaited at ---`) */
             fire_exc_awaited(a);
             return Undef();
+        case 15:   /* the typed copy of the prelude (__CopyTo, docs/spec/TYPING.md 4.9): the type of `a` for a message - its class, or its kind as the run time names it */
+            if (a.kind == K_Class && leafAlive(a)) { const char* cn = className(asObj(a)->cls); return newStrFromUtf8((const uint8_t*)cn, strlen(cn), list); }
+            {
+                const char* kn = a.kind == K_Int ? "int" : a.kind == K_Float ? "float" : a.kind == K_Bool ? "bool" : a.kind == K_Char ? "char" : a.kind == K_String ? "string"
+                    : a.kind == K_Word ? "word" : a.kind == K_Array ? "array" : a.kind == K_Buffer ? "buffer" : a.kind == K_Lambda ? "lambda" : kindName(a);
+                return newStrFromUtf8((const uint8_t*)kn, strlen(kn), list);
+            }
         case 12:   /* the prelude's containers: is `a` usable - not a destroyed object (SPEC 2.3: `is of` a class would throw) */
             return Bool(a.kind != K_Class || leafAlive(a));
         case 13:   /* Handler.Alive(f) (the prelude): can a handler a class keeps be called - false for undefined and a lambda whose `on` target is
@@ -5982,6 +5990,17 @@ FIRE_FN Value mathCall(int64_t method, Value x, Value y) {
     char text[200];
     double v;
     if (method == 15) return Int(keyHash(x));
+    if (method == 16) {
+        /* `x$int`, `x$byte`, ... (docs/spec/TYPING.md 4.2.1): a float becomes a whole number before it is cut to the target - the fraction dropped, then its
+         * low 64 bits (two's complement; NaN and infinity: 0); every other value as it is (the conversion after it treats it like `!` does) */
+        double t;
+        uint64_t u;
+        if (x.kind != K_Float) return x;
+        t = trunc((double)x.f);
+        if (t != t || isinf(t)) return Int(0, x.unit);
+        u = t < 0 ? (uint64_t)0 - (uint64_t)fmod(-t, 18446744073709551616.0) : (uint64_t)fmod(t, 18446744073709551616.0);
+        return Int((int64_t)u, x.unit);
+    }
     if (x.kind != K_Int && x.kind != K_Float) {
         snprintf(text, sizeof text, "Math.%s expects a number, not a value of type '%s'.", name, kindName(x));
         return fireError("ArgumentException", text);

@@ -55,7 +55,8 @@
     X(QuestionDot) \
     X(QuestionQuestionDot) \
     X(QuestionQuestion) \
-    X(QuestionQuestionAssign)
+    X(QuestionQuestionAssign) \
+    X(Dollar)
 
 typedef enum FcTokenType {
 #define FC_TT_ENUM(name) TT_##name,

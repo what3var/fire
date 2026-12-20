@@ -1609,6 +1609,223 @@ class Dictionary<K, V> : __HashTable<K, V>, IEnumerable<KeyValuePair<K, V>> {
     }
 }
 
+// ---- the typed copy: `copy!T x`, `flat!T x`, `copy$T x`, `copy! x` (docs/spec/TYPING.md 4.9) ----
+// The compiler builds a converter for each level of T (a List, an array, a Dictionary, and their elements) and calls `__CopyTo.Run`: deep (`copy`) with
+// the copy of the value - its elements are taken over by the new container, the rest of the copy dies with the call -, flat with the value itself (the
+// elements stay where they are). An element is converted like a single value by a cast: `!` checks (a number that does not fit is the ArgumentException,
+// an object of another class too), `$` cuts a number.
+class __CopyTo {
+    protected string shown
+    protected int mode
+    construct(string shown, int mode) {
+        this.shown = shown
+        this.mode = mode
+    }
+    public static any Run(any source, any converter) {
+        return converter.Element(source, -1)
+    }
+    public bool Deep() { return (this.mode & 1) != 0 }
+    public bool Cuts() { return (this.mode & 2) != 0 }
+    public any Element(any v, int at) { return v }
+    public string Where(int at) {
+        if (at < 0) { return "The value of a typed copy" }
+        return "Element " + at + " of a typed copy"
+    }
+    public undefined NotA(any v, int at, string what) {
+        throw new ArgumentException(this.Where(at) + " is of type '" + __EnvCall(15, v) + "' - a typed copy to '" + this.shown + "' copies " + what + ".")
+    }
+}
+
+// a number: int (bits 0: the program's int), a width, byte (unsigned 8), float, a float width, char, word
+class __CopyNum : __CopyTo {
+    int kind      // 1 int, 2 float, 3 char, 4 word
+    int bits
+    bool unsigned
+    construct(string shown, int mode, int kind, int bits, bool unsigned) : base(shown, mode) {
+        this.kind = kind
+        this.bits = bits
+        this.unsigned = unsigned
+    }
+    public undefined Fail(any v, int at) {
+        throw new ArgumentException(this.Where(at) + " is " + v + " - it does not fit '" + this.shown + "' (the typed copy with '$' cuts it: 'copy$T x').")
+    }
+    public any Element(any v, int at) {
+        if (v == undefined) { return undefined }
+        if (this.Cuts()) { return this.Cut(v) }
+        if (this.kind == 1) {
+            if (v is of float && !(v >= -9223372036854775808.0 && v < 9223372036854775808.0)) { this.Fail(v, at) }
+            if (v is of word && v > 9223372036854775807!word) { this.Fail(v, at) }
+            any n = v!int
+            if (this.unsigned) {
+                if (n < 0 || n > 255) { this.Fail(v, at) }
+                return n
+            }
+            var b = this.bits == 0 ? int.Bits : this.bits
+            if (b < 64) {
+                var half = 1 << (b - 1)
+                if (n < -half || n >= half) { this.Fail(v, at) }
+            }
+            return n
+        }
+        if (this.kind == 2) {
+            any f = v!float
+            if (f == f && f - f == 0) {
+                var b = this.bits == 0 ? float.Bits : this.bits
+                if (b == 32 && (f > 3.4028234663852886e38 || f < -3.4028234663852886e38)) { this.Fail(v, at) }
+                if (b == 16 && (f > 65504.0 || f < -65504.0)) { this.Fail(v, at) }
+                if (b == 8 && (f > 448.0 || f < -448.0)) { this.Fail(v, at) }
+            }
+            if (this.bits == 32) { return f!float[32] }
+            if (this.bits == 16) { return f!float[16] }
+            if (this.bits == 8) { return f!float[8] }
+            return f
+        }
+        if (this.kind == 3) {
+            if (v is of char) { return v }
+            if (v is of word && v > 65535!word) { this.Fail(v, at) }
+            if (v is of float && !(v > -0.5 && v < 65535.5)) { this.Fail(v, at) }
+            if (v is of int && (v < 0 || v > 65535)) { this.Fail(v, at) }
+            return v!char
+        }
+        if (v is of word) { return v }
+        any w = v
+        if (v is of float) {
+            if (!(v > -0.5 && v < 18446744073709551615.5)) { this.Fail(v, at) }
+            w = v!int
+            if (v >= 9223372036854775807.5) { return v!word }
+        }
+        if (w is of char) { return w!int!word }
+        if (w is of int) {
+            if (w < 0) { this.Fail(v, at) }
+            if (word.Bits < 64 && w >= 1 << word.Bits) { this.Fail(v, at) }
+        }
+        return w!word
+    }
+    public any Cut(any v) {
+        if (this.kind == 1) {
+            if (this.unsigned) { return v$byte }
+            if (this.bits == 8) { return v$int[8] }
+            if (this.bits == 16) { return v$int[16] }
+            if (this.bits == 32) { return v$int[32] }
+            if (this.bits == 64) { return v$int[64] }
+            return v$int
+        }
+        if (this.kind == 2) {
+            if (this.bits == 32) { return v$float[32] }
+            if (this.bits == 16) { return v$float[16] }
+            if (this.bits == 8) { return v$float[8] }
+            return v$float
+        }
+        if (this.kind == 3) { return v$char }
+        return v$word
+    }
+}
+
+// an object, a string, a bool, an enum value, a container of the type (flat): checked as a parameter of the type is, nothing converted
+class __CopyCheck<E> : __CopyTo {
+    bool text
+    construct(string shown, int mode, bool text) : base(shown, mode) { this.text = text }
+    E Pass(E v) { return v }
+    public any Element(any v, int at) {
+        if (v == undefined) { return undefined }
+        // (a string parameter takes the text of every value - an element is no string unless it is one)
+        if (this.text && !(v is of string)) { throw new ArgumentException(this.Where(at) + " is of type '" + __EnvCall(15, v) + "', not '" + this.shown + "'.") }
+        try {
+            return this.Pass(v)
+        } catch (ArgumentException e) {
+            throw new ArgumentException(this.Where(at) + " is of type '" + __EnvCall(15, v) + "', not '" + this.shown + "'.")
+        }
+    }
+}
+
+// a container: takes over (deep) or refers to (flat) the elements of the source, each converted by `elem`
+class __CopyContainer<E> : __CopyTo {
+    any elem
+    construct(string shown, int mode, any elem) : base(shown, mode) { this.elem = take elem }
+    public any Convert(any e, int at) {
+        if (this.elem == undefined) { return e }
+        return this.elem.Element(e, at)
+    }
+}
+
+// `List<E>`: a new list of the converted elements
+class __CopyList<E> : __CopyContainer<E> {
+    construct(string shown, int mode, any elem) : base(shown, mode, elem) { }
+    public any Element(any src, int at) {
+        if (src == undefined) { return undefined }
+        if (!(src is of List)) { this.NotA(src, at, "a List") }
+        var r = new List<E>()
+        int n = src.Count
+        for (int i = 0; i < n; i++) {
+            any e = src[i]
+            any v = this.Convert(e, i)
+            if (v != e) { r.Add(take v) } else { if (this.Deep() && (e is from src)) { r.Add(take e) } else { r.Add(e) } }
+        }
+        return r
+    }
+}
+
+// `E[]`: a new array of the converted elements (an array of a width, a byte or a word buffer: __CopyArrayOf)
+class __CopyArray<E> : __CopyContainer<E> {
+    construct(string shown, int mode, any elem) : base(shown, mode, elem) { }
+    public any Make(int n) { return new E[n] }
+    public any Element(any src, int at) {
+        if (src == undefined) { return undefined }
+        if (!(src is of IEnumerable) || src is of class) { this.NotA(src, at, "an array or a buffer") }
+        int n = src.length
+        any r = this.Make(n)
+        for (int i = 0; i < n; i++) {
+            any e = src[i]
+            any v = this.Convert(e, i)
+            if (v == undefined && this.Buffer()) { v = 0 }
+            // (an array is no object: what the deep copy of it holds belongs to it - the new array takes it over)
+            if (v != e) { r[i] = take v } else { if (this.Deep() && (e is of class)) { r[i] = take e } else { r[i] = e } }
+        }
+        return r
+    }
+    public bool Buffer() { return false }
+}
+class __CopyArrayOf : __CopyArray<any> {
+    int code      // 1-4: int[8], int[16], int[32], int[64]; 5-7: float[32], float[16], float[8]; 8: a byte buffer, 9: a word buffer
+    construct(string shown, int mode, any elem, int code) : base(shown, mode, elem) { this.code = code }
+    public bool Buffer() { return this.code >= 8 }
+    public any Make(int n) {
+        if (this.code == 1) { int[8] a[n]; return a }
+        if (this.code == 2) { int[16] a[n]; return a }
+        if (this.code == 3) { int[32] a[n]; return a }
+        if (this.code == 4) { int[64] a[n]; return a }
+        if (this.code == 5) { float[32] a[n]; return a }
+        if (this.code == 6) { float[16] a[n]; return a }
+        if (this.code == 7) { float[8] a[n]; return a }
+        if (this.code == 8) { return new byte[n] }
+        return new word[n]
+    }
+}
+
+// `Dictionary<K, V>`: a new dictionary of the converted keys and values
+class __CopyDict<K, V> : __CopyContainer<K> {
+    any value
+    construct(string shown, int mode, any key, any value) : base(shown, mode, key) { this.value = take value }
+    public any Element(any src, int at) {
+        if (src == undefined) { return undefined }
+        if (!(src is of Dictionary)) { this.NotA(src, at, "a Dictionary") }
+        var r = new Dictionary<K, V>()
+        int i = 0
+        foreach (kv in src) {
+            any k = kv.Key
+            any x = kv.Value
+            any ck = this.Convert(k, i)
+            any cx = this.value == undefined ? x : this.value.Element(x, i)
+            if (ck == k && this.Deep() && (k is from src)) { ck = take k }
+            if (cx == x && this.Deep() && (x is from src)) { cx = take x }
+            r.Add(take ck, take cx)
+            i++
+        }
+        return r
+    }
+}
+
+
 /// A set of values, each once (`HashSet<string>`): Add, Contains, Remove, Take, Clear, `Count`; `foreach` in the order they came in.
 /// `new HashSet<Node>(Owns.Values)` owns its elements (see Owns).
 class HashSet<T> : __HashTable<T, any>, IEnumerable<T> {
