@@ -12,9 +12,10 @@ static const char* InsertAfterRuntime(FgGen* g, const char* text, const char* in
     return fcFmt(g->c, "%s%s%s", fcStrN(g->c, text, (size_t)(at - text) + strlen(include)), insert, at + strlen(include));
 }
 
-/* The key of the configuration of the runtime a plugin must be built for: the generator, the switches of the program, the head of its files. */
-static const char* PluginHeadKey(FcCtx* c, const char* head, const char* flags) {
-    return fcStrN(c, fcSha256OfText(c, fcFmt(c, "fire-plugin %d %s\nflags %s\n%s", FG_PLUGIN_FORMAT, fgGeneratorIdentity, flags, head)), 40);
+/* The key of the configuration of the runtime a plugin must be built for: the generator, the contents of the runtime's headers, the switches of the program,
+ * the head of its files (with the feature level, FIRE_FEATURE_LEVEL). */
+static const char* PluginHeadKey(FcCtx* c, const char* head, const char* flags, const FgTarget* target) {
+    return fcStrN(c, fcSha256OfText(c, fcFmt(c, "fire-plugin %d %s\nruntime %s\nflags %s\n%s", FG_PLUGIN_FORMAT, fgGeneratorIdentity, fgRuntimeHeadersHash(c, target->platform), flags, head)), 40);
 }
 
 /* The program (linkage "shared"): what the runtime checks a plugin against (g_pluginHost). */
@@ -36,7 +37,7 @@ static const char* PluginHostCode(FgGen* g) {
     for (i = 0; i < g->excTypes->count; i++) fcListAdd(g->c, names, (void*)CString(g, (const char*)g->excTypes->items[i]));
     fcBufFmt(&sb, "static const char* const kPluginExcNames[] = {%s};\n", fgJoin(g->c, names, ", "));
     flags = fgFlagsText(g->c, g->hasForced ? g->forced : CurrentFlags(g));
-    fcBufFmt(&sb, "static const FirePluginHost kPluginHost = {%s, fire_moduleAbi, kPluginExcNames, %du, %s};\n", CString(g, PluginHeadKey(g->c, g->libraryHead, flags)), g->excTypes->count,
+    fcBufFmt(&sb, "static const FirePluginHost kPluginHost = {%s, fire_moduleAbi, kPluginExcNames, %du, %s};\n", CString(g, PluginHeadKey(g->c, g->libraryHead, flags, g->target)), g->excTypes->count,
         g->dllModules ? "fire_hostFind" : "NULL");
     fcBufStr(&g->initCode, "    g_pluginHost = &kPluginHost;   // (it can load fire plugins)\n");
     fcBufFmt(&g->initCode, "    g_arrClassCount = %d;   // (a plugin adds the entries of its arrays of a class)\n", fcDictCount(g->arrClasses));
@@ -51,7 +52,7 @@ static FgPluginHostInfo* HostInfo(FgGen* g, FcDict* libraryFiles, const char* ru
     if (!g->openWorld || !g->sharedAbis || !g->libraryHead) return NULL;
     flags = fgFlagsText(g->c, g->hasForced ? g->forced : CurrentFlags(g));
     h = (FgPluginHostInfo*)fcAlloc(g->c, sizeof *h);
-    h->format = FG_PLUGIN_FORMAT; h->target = g->target->name; h->flags = flags; h->head = PluginHeadKey(g->c, g->libraryHead, flags); h->runtime = runtimeFile;
+    h->format = FG_PLUGIN_FORMAT; h->target = g->target->name; h->flags = flags; h->head = PluginHeadKey(g->c, g->libraryHead, flags, g->target); h->runtime = runtimeFile;
     h->modules = fcListNew(g->c);
     for (i = 0; i < g->sharedAbis->count; i++) {
         FgModuleDep* d = (FgModuleDep*)g->sharedAbis->items[i];
@@ -503,7 +504,7 @@ static const char* PluginTrailer(FgGen* g) {
     }
     dllx = g->dll ? "__declspec(dllexport) " : "";
     fcBufFmt(&sb, "%sextern const FirePlugin fire_module_info;\n", dllx);
-    fcBufFmt(&sb, "%sconst FirePlugin fire_module_info = {FIRE_PLUGIN_FORMAT, %s, \"%s\", %du, %s, %s, %du, kPlClasses, &fire_mb_%s, fire_pl_fill, %du, %s, fire_enums_%s, %du, kPlExc, fire_exct_%s, %s, fire_pl_init, %s, %s, %s, %s, %s, %s, %s, fire_pl_unload};\n",
+    fcBufFmt(&sb, "%sconst FirePlugin fire_module_info = {FIRE_PLUGIN_FORMAT, FIRE_FEATURE_LEVEL, %s, \"%s\", %du, %s, %s, %du, kPlClasses, &fire_mb_%s, fire_pl_fill, %du, %s, fire_enums_%s, %du, kPlExc, fire_exct_%s, %s, fire_pl_init, %s, %s, %s, %s, %s, %s, %s, fire_pl_unload};\n",
         dllx, CString(g, g->self->name), FG_PLUGIN_HEAD_MARK, g->pluginDeps->count, depNames, depAbis, g->self->classes->count, id, g->enumList->count, enums, id, g->excTypes->count, id, rf, link, units, json, exts, debug, arr, share);
     return fcBufDone(g->c, &sb);
 }
@@ -719,7 +720,7 @@ static FgPluginPlan* GeneratePlugin(FcCtx* c, FcLinked* program, FcList* natives
     CollectPackages(headGen, store);
     ApplyForcedFlags(headGen);
     head = LibraryHeadOf(headGen, fcFmt(c, "%s%s", HeadDefines(headGen), HeadTail(headGen, 0)));
-    key = PluginHeadKey(c, head, fgFlagsText(c, flags));
+    key = PluginHeadKey(c, head, fgFlagsText(c, flags), target);
     if (output->jsonEngine) head = fgReplace(c, head, "#include \"fire_json.h\"", "#define FIRE_JSON_IMPLEMENTATION 1   // (the JSON engine: in the file of the module that calls it)\n#include \"fire_json.h\"");
     if (host && !streq0(key, host->head)) fcBufFmt(&log, "note: the configuration of the runtime differs from the program's (%.12s, the program %.12s)\n", key, host->head);
     text = ResolveLineResets(headGen, fcFmt(c, "%s%s%s%s", head, output->nativesC, fgReplace(c, output->body, FG_PLUGIN_HEAD_MARK, key), output->linkC), "fire_program.c");

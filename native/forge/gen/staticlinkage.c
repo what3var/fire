@@ -17,6 +17,27 @@ static const char* fgGeneratorIdentity = "forge-c " __DATE__ " " __TIME__;
 #define FG_INTERFACE_FORMAT 3   /* InterfaceFormat (2: the units as ProgramFile writes them; 3: ArrClasses, JsonReads) */
 #define FG_INTERFACE_EXTENSION ".fireiface"
 
+/* The fingerprint of the runtime's headers for a platform (fire_rt.h, fire_rt_cpp.hpp, fire_json.h, fire_debug.h, cc/, abi/ and the headers of the
+ * platform - build/pkglib.c nlFingerprint, what the libraries of the packages are keyed with): part of the keys of the libraries of modules, of the
+ * runtime's DLL and of the configuration of plugins - a library built against other headers is never taken from the cache. Kept per platform. */
+static const char* nlFingerprint(FcCtx* c, const char* platform);
+static const char* fgRuntimeHeadersHash(FcCtx* c, const char* platform) {
+    static char* platforms[8];
+    static char* hashes[8];
+    static int n = 0;
+    const char* h;
+    int i;
+    if (!platform) platform = "";
+    for (i = 0; i < n; i++) if (strcmp(platforms[i], platform) == 0) return hashes[i];
+    h = nlFingerprint(c, platform);
+    if (n < 8) {
+        size_t lp = strlen(platform) + 1, lh = strlen(h) + 1;
+        platforms[n] = (char*)malloc(lp); hashes[n] = (char*)malloc(lh);
+        if (platforms[n] && hashes[n]) { memcpy(platforms[n], platform, lp); memcpy(hashes[n], h, lh); n++; }
+    }
+    return h;
+}
+
 /* ---- the natives in C of a library module ---- */
 /* NativesOwner: the library module whose import the natives in C belong to (linkage "static": they live in its file) - NULL: the program has them. */
 static FgModuleSpec* NativesOwnerSpec(FgGen* g, const char* import) {
@@ -408,6 +429,8 @@ static const char* LibraryKey(FgGen* g, const FcLinked* program, const FgModuleS
     FcBuf sb = {0};
     int n, i, *srcs;
     fcBufFmt(&sb, "fire-static %d %s\n", FG_INTERFACE_FORMAT, fgGeneratorIdentity);
+    /* (the feature level of the runtime it is built for and the contents of the runtime's headers: another fire_rt.h is another library) */
+    fcBufFmt(&sb, "level %d runtime %s\n", fcFeatureMax(), fgRuntimeHeadersHash(g->c, target->platform));
     fcBufFmt(&sb, "toolchain %s\n", toolchainStamp);
     fcBufFmt(&sb, "target %s %s %d\n", target->name, fgNativeTargetJson(g->c, target), target->floatWidth);
     fcBufFmt(&sb, "mode %s float %d int %d word %d\n", fgModeNames[program->mode], program->floatWidth, program->intWidth, program->wordWidth);
@@ -1034,6 +1057,8 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
                         fcBufStr(&file, part->body);
                         /* (shared: the interface it is built with - the program checks it when it starts) */
                         if (shared) fcBufFmt(&file, "%sconst char* const fire_abi_%s = %s;\n", dll ? "__declspec(dllexport) " : "", spec->id, CString(main, fcFmt(c, "%d:%s", FG_INTERFACE_FORMAT, (const char*)fcDictGet(abi, spec))));
+                        /* (and the feature level of the runtime it was built for: a program of a lower one refuses it with what to do) */
+                        if (shared) fcBufFmt(&file, "%sconst unsigned fire_level_%s = FIRE_FEATURE_LEVEL;\n", dll ? "__declspec(dllexport) " : "", spec->id);
                         fcBufStr(&file, part->linkC);
                         free(part->body); part->body = NULL;
                         /* (a large library without natives in C of its own - their declarations go into the header: in units; else one file - the marks go) */
@@ -1088,7 +1113,8 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
 
 /* The key of the runtime's DLL (linkage "shared" on Windows): the generator, the toolchain and the head of the files (the switches, the target). */
 static const char* RuntimeDllKey(FgGen* g, const char* head, const char* toolchainStamp) {
-    return fcStrN(g->c, fcSha256OfText(g->c, fcFmt(g->c, "fire-rt %d %s\n%s\n%s", FG_INTERFACE_FORMAT, fgGeneratorIdentity, toolchainStamp ? toolchainStamp : "", head)), 40);
+    return fcStrN(g->c, fcSha256OfText(g->c, fcFmt(g->c, "fire-rt %d %s\nruntime %s\n%s\n%s", FG_INTERFACE_FORMAT, fgGeneratorIdentity, fgRuntimeHeadersHash(g->c, g->target->platform),
+        toolchainStamp ? toolchainStamp : "", head)), 40);
 }
 
 /* Linkage "shared": the check of the libraries at the start of the program (before anything of theirs runs). */
@@ -1097,7 +1123,14 @@ static const char* SharedLibraryChecks(FgGen* g) {
     int i;
     if (!g->sharedAbis) return "";
     for (i = 0; i < g->sharedAbis->count; i++) fcBufFmt(&sb, "extern FIRE_RT_DATA const char* const fire_abi_%s;\n", ((FgModuleDep*)g->sharedAbis->items[i])->spec->id);
+    for (i = 0; i < g->sharedAbis->count; i++) fcBufFmt(&sb, "extern FIRE_RT_DATA const unsigned fire_level_%s;\n", ((FgModuleDep*)g->sharedAbis->items[i])->spec->id);
     if (g->dll) fcBufStr(&sb, "extern FIRE_RT_DATA const char* const fire_abi_rt;\n");
+    /* (the feature level first: a library of a newer fire says what to do, before its interface is compared) */
+    fcBufStr(&sb, "static void fire_checkLevel(const char* module, unsigned level) {\n");
+    fcBufStr(&sb, "    if (level <= FIRE_FEATURE_LEVEL) return;\n");
+    fcBufStr(&sb, "    fprintf(stderr, \"The library of the module '%s' needs fire feature level %u; this program supports up to %u - build the program again with the fire that built the library.\\n\", module, level, (unsigned)FIRE_FEATURE_LEVEL);\n");
+    fcBufStr(&sb, "    exit(70);\n");
+    fcBufStr(&sb, "}\n");
     fcBufStr(&sb, "static void fire_checkModule(const char* module, const char* found, const char* expected) {\n");
     fcBufStr(&sb, "    if (strcmp(found, expected) == 0) return;\n");
     fcBufStr(&sb, "    fprintf(stderr, \"The library of the module '%s' does not fit this program: it has the interface %.12s, the program was built for %.12s. Build the program again or put the library it was built with next to it.\\n\", module, found, expected);\n");
@@ -1114,6 +1147,7 @@ static const char* SharedLibraryCheckCalls(FgGen* g) {
     if (g->dll && g->runtimeKey) fcBufFmt(&sb, "    fire_checkModule(\"runtime\", fire_abi_rt, %s);\n", CString(g, fcFmt(g->c, "%d:%s", FG_INTERFACE_FORMAT, g->runtimeKey)));
     for (i = 0; i < g->sharedAbis->count; i++) {
         FgModuleDep* d = (FgModuleDep*)g->sharedAbis->items[i];
+        fcBufFmt(&sb, "    fire_checkLevel(%s, fire_level_%s);\n", CString(g, d->spec->name), d->spec->id);
         fcBufFmt(&sb, "    fire_checkModule(%s, fire_abi_%s, %s);\n", CString(g, d->spec->name), d->spec->id, CString(g, d->abi));
     }
     fcBufStr(&sb, HostLinkCalls(g));

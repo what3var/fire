@@ -700,6 +700,8 @@ static const char* HeadDefines(FgGen* g) {
     }
     if (g->usesExceptions) fcBufStr(&sb, "#define FIRE_EXCEPTIONS 1\n");
     if (Modular) fcBufStr(&sb, "#define FIRE_MODULES 1   // modules (ROADMAP 9): the members of the classes of other modules by name, through the class descriptors\n");
+    /* (the feature level of the runtime the modules are built for - native/tables/features.def: a shared library or plugin of a higher one is refused) */
+    if (Modular) fcBufFmt(&sb, "#define FIRE_FEATURE_LEVEL %d   // the feature level of this runtime (native/tables/features.def)\n", fcFeatureMax());
     /* (the modules in files of their own, linkage static/shared: what the platform keeps once - the key of the thread state of TinyCC, ... - is one, in the
      * program's file; fire_rt.h FIRE_ONCE) */
     if (Modular && g->separate && !g->dll) fcBufStr(&sb, "#define FIRE_SPLIT 1   // the modules are units of their own: what the platform keeps once lives in the program's file (fire_rt.h FIRE_ONCE)\n");
