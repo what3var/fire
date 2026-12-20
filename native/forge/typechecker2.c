@@ -800,7 +800,7 @@ static bool ImplResultFits(FcTC* t, const FcST* want, const FcST* have) {
     if (have->kind == STK_Undefined) return false;
     if (want->kind == STK_Class && have->kind == STK_Class && IsProgramClassOrInterface(t, want->cls) && IsProgramClassOrInterface(t, have->cls))
         return DerivesFrom(t, have->cls, want->cls);
-    return Assignable(t, have, want);
+    return TypeFits(t, have, want);
 }
 static const char* ImplSignatureText(FcTC* t, const char* name, FcList* params, FcTypeRef* returnType) {
     return TF(t, "%s%s(%s)", returnType && !fcTrIsInferred(returnType) ? TF(t, "%s ", TypeText(t, returnType)) : "", name, ParamsText(t, params));

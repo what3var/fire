@@ -253,14 +253,14 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
             FcLambdaParam* p = (FcLambdaParam*)md->params->items[k];
             const FcST* want = expected->params && k < expected->params->count ? (const FcST*)expected->params->items[k] : ST_DYNAMIC;
             const FcST* have = DeclaredOrDynamic(t, p->type, p->arrayRanks->count, map);
-            if (!Assignable(t, want, have)) fits = false;
+            if (!TypeFits(t, want, have)) fits = false;
             if (!SameParamType(want, have)) same = false;
         }
         if (!fits) continue;
         ret = ResultOf(t, md, map);
         if (expected->ret && expected->ret->kind != STK_Undefined && !stIsDynamic(expected->ret)) {
             if (ret->kind == STK_Undefined) continue;   /* (a method that gives nothing does not fit a target with a result) */
-            if (!Assignable(t, ret, expected->ret)) continue;
+            if (!TypeFits(t, ret, expected->ret)) continue;
             if (!SameParamType(stWithNull(TC_, ret, NUL_Unknown), stWithNull(TC_, expected->ret, NUL_Unknown))) same = false;
         }
         /* (the closest: the parameter types exactly the target's, then as many parameters as the target (no default filled in), then not generic) */
@@ -1033,7 +1033,9 @@ static void CheckCast(FcTC* t, const FcST* operand, const FcST* target, int line
                 while (have->kind == STK_Array && want->kind == STK_Array && have->element && want->element) { have = have->element; want = want->element; }
                 if (stIsDynamic(have) || stIsDynamic(want) || have->typeParam || want->typeParam) break;
                 if (have->kind == STK_Array || want->kind == STK_Array) never = have->kind != want->kind;
-                else if (have->kind == STK_Class && want->kind == STK_Class) never = ElementRelation(t, have, want) == 2;
+                else if (have->kind == STK_Class && want->kind == STK_Class)
+                    never = IsProgramClassOrInterface(t, have->cls) && IsProgramClassOrInterface(t, want->cls) && !RelSameName(t, have->cls, want->cls)
+                        && !DerivesFrom(t, have->cls, want->cls) && !DerivesFrom(t, want->cls, have->cls);
                 else if (have->kind != STK_Class && want->kind != STK_Class) never = have->kind != want->kind || ((have->kind == STK_Enum) && !streq0(have->cls, want->cls));
                 break;
             default: break;
@@ -1266,8 +1268,10 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
         FcLambdaParam* p = (FcLambdaParam*)lam->params->items[i];
         const FcST* declared = Declared(t, p->type, p->arrayRanks->count, NULL);
         if (declared) {
-            if (context && !Assignable(t, (const FcST*)context->items[i], declared))
-                ReportError(t, TC_ArgumentCode, TF(t, "Parameter '%s' of the lambda is of type '%s', but the lambda is called with '%s'", p->name, S_(t, declared), S_(t, (const FcST*)context->items[i])), lam->h.line);
+            const char* why = NULL;
+            if (context && !TypeFitsAt(t, (const FcST*)context->items[i], declared, REL_VALUE, 0, &why))
+                ReportError(t, TC_ArgumentCode, TF(t, "Parameter '%s' of the lambda is of type '%s', but the lambda is called with '%s'%s", p->name, S_(t, declared), S_(t, (const FcST*)context->items[i]),
+                    why ? TF(t, ": %s - a lambda takes at least what it is called with (lambda types are '<in P..., out R>')", why) : ""), lam->h.line);
             else if (context && TnOn()) TnLambdaParameter(t, (const FcST*)context->items[i], declared, TF(t, "parameter '%s' of the lambda", p->name), lam->h.line);
             fcListAdd(TC_, parameterTypes, (void*)declared);
         } else if (context) {
@@ -1851,7 +1855,7 @@ static void CheckExtensionArgument(FcTC* t, FcMethodDecl* m, FcLambdaParam* p, c
     const char* what = TF(t, "parameter '%s' of '%s'", p->name, m->name);
     if (declared == NULL || stIsDynamic(declared) || arg->kind == STK_Undefined) return;
     if (CheckClassAssignable(t, arg, declared, ae->line, what, TC_ArgumentCode, ae) || CheckArrayKeepsType(t, arg, declared, ae->line, what)) return;
-    if (!Assignable(t, arg, declared)) { ReportError(t, TC_ArgumentCode, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, arg), what, S_(t, declared)), ae->line); return; }
+    if (!TypeFits(t, arg, declared)) { ReportError(t, TC_ArgumentCode, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, arg), what, S_(t, declared)), ae->line); return; }
     TnAssign(t, arg, declared, ae->line, what, ae);
     CheckNumberAsText(t, arg, declared, what, ae->line);
 }
@@ -1923,7 +1927,7 @@ static const FcST* ClassOperator(FcTC* t, const FcST* receiver, const char* name
                 continue;
             }
             declared = Declared(t, p->type, p->arrayRanks->count, c->map);
-            if (declared == NULL || stIsDynamic(declared) || StaticScore(t, arg, p, c->method, c->map) != TC_NoMatch || Assignable(t, arg, declared)) continue;
+            if (declared == NULL || stIsDynamic(declared) || StaticScore(t, arg, p, c->method, c->map) != TC_NoMatch || TypeFits(t, arg, declared)) continue;
             if (SubtypeMayTake(t, receiver->cls, name, args)) break;
             ReportOperator(t, TF(t, "Cannot assign a value of type '%s' to parameter '%s' of 'operator%s' of '%s' of type '%s'", S_(t, arg), p->name, symbol, S_(t, receiver),
                 S_(t, declared)), line);

@@ -241,7 +241,7 @@ static void LinkMiss(FcTC* t, const char* cls, FcLinkWhat what, const char* memb
 
 static const FcST* Infer(FcTC* t, FcExpr* expr);
 static const FcST* InferExpected(FcTC* t, FcExpr* expr, const FcST* expected);
-static bool Assignable(FcTC* t, const FcST* value, const FcST* target);
+static bool TypeFits(FcTC* t, const FcST* value, const FcST* target);
 static const FcST* Declared(FcTC* t, const FcTypeRef* type, int arrayRanks, FcDict* map);
 static const char* NameOf(FcTC* t, const FcTypeRef* baseRef);
 static bool DerivesFrom(FcTC* t, const char* derived, const char* baseName);
@@ -321,57 +321,9 @@ static bool CheckNumberAsText(FcTC* t, const FcST* value, const FcST* target, co
 }
 
 static bool CastPossible(FcTC* t, const char* from, const char* to);
+static bool CheckRawFormAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr);
 /* A class or an interface of the program (not a type the checker does not know) */
 static bool IsProgramClassOrInterface(FcTC* t, const char* name) { return name != NULL && (fcDictHas(t->classes, name) || IsInterface(t, name)); }
-/* SPEC 5.1 "Classes and interfaces go up, not down": a value whose static type is a class or an interface goes only into a class or an interface
- * it is, derives from, implements or extends - in lax mode too (the code of the place: TC001, TC002, TC003). A downcast (an interface or a base class
- * into a class that implements or derives from it) needs a cast (`x!Circle`); a class or an interface without a relation is no assignment at all.
- * 'any' and 'class' stay dynamic. true: reported. */
-/* the relation of two classes or interfaces of the program as the elements of arrays or type arguments: 0 the same or upwards (or not known), 1 a
- * downcast, 2 none */
-static int ElementRelation(FcTC* t, const FcST* have, const FcST* want) {
-    if (have == NULL || want == NULL || have->kind != STK_Class || want->kind != STK_Class || streq0(have->cls, want->cls)) return 0;
-    if (!IsProgramClassOrInterface(t, have->cls) || !IsProgramClassOrInterface(t, want->cls) || DerivesFrom(t, have->cls, want->cls)) return 0;
-    return DerivesFrom(t, want->cls, have->cls) ? 1 : 2;
-}
-static const char* ElementRelationText(FcTC* t, const FcST* have, const FcST* want, int relation) {
-    if (relation == 1)
-        return TF(t, "a downcast: '%s' %s '%s'", PlainName(t, want->cls), !IsInterface(t, have->cls) ? "derives from" : IsInterface(t, want->cls) ? "extends" : "implements", PlainName(t, have->cls));
-    return TF(t, "'%s' %s '%s'", PlainName(t, have->cls), !IsInterface(t, want->cls) ? "does not derive from" : IsInterface(t, have->cls) ? "does not extend" : "does not implement",
-        PlainName(t, want->cls));
-}
-/* Arrays of classes and type arguments go up as classes do (SPEC 5.1): `Shape[] s = circles` and `List<Shape> l = circleList` are fine, the other
- * directions - a downcast of the elements (`Circle[] c = shapes`, `List<Circle> = List<Shape>`) or element types without a relation - are errors in
- * both modes. There is no cast of an array or of a type argument: the element type of an array and the type arguments of an object stay what they
- * were made with at run time. true: reported. */
-static bool CheckElementAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code) {
-    const FcST* have = value;
-    const FcST* want = target;
-    int relation, depth = 0, i;
-    while (have->kind == STK_Array && want->kind == STK_Array && have->element && want->element) { have = have->element; want = want->element; depth++; }
-    if (depth > 0) {
-        if ((relation = ElementRelation(t, have, want)) == 0) return false;
-        ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s' (%s): an array of '%s' is no array of '%s' - the element type of an array stays at run time; make a '%s' and copy the elements%s",
-            S_(t, value), what, S_(t, target), ElementRelationText(t, have, want, relation), S_(t, value->element), S_(t, target->element), S_(t, target),
-            relation == 1 && depth == 1 ? TF(t, " with 'x!%s'", PlainName(t, want->cls)) : ""), line);
-        return true;
-    }
-    if (value->kind == STK_Class && target->kind == STK_Class && value->args && target->args && IsProgramClassOrInterface(t, value->cls) && IsProgramClassOrInterface(t, target->cls)
-        && (streq0(value->cls, target->cls) || DerivesFrom(t, value->cls, target->cls))) {
-        const FcST* view = streq0(value->cls, target->cls) ? value : AsBase(t, value, target->cls);
-        if (view == NULL || view->args == NULL) return false;
-        for (i = 0; i < view->args->count && i < target->args->count; i++) {
-            const FcST* a = (const FcST*)view->args->items[i];
-            const FcST* b = (const FcST*)target->args->items[i];
-            if ((relation = ElementRelation(t, a, b)) == 0) continue;
-            ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s': its type argument '%s' is no '%s' (%s) - the type arguments of an object stay at run time; make a '%s' and copy the elements%s",
-                S_(t, value), what, S_(t, target), S_(t, a), S_(t, b), ElementRelationText(t, a, b, relation), S_(t, target),
-                relation == 1 ? TF(t, " with 'x!%s'", PlainName(t, b->cls)) : ""), line);
-            return true;
-        }
-    }
-    return false;
-}
 /* SPEC 5.8 "the raw form is the class with every type argument `any`" (DECISIONS Nachtrag 19.12.2026, option 1): an object of the raw form (`new List()`,
  * `new List<any>()`, a `new Dictionary<string, any>()` for its second type argument) does not go where a type argument is fixed (`List<int>`,
  * `Dictionary<string, int>`, `IEnumerable<int>`) - an error in both modes, like `List<string>` into `List<int>`. Known here when the value is a `new` (its type
@@ -415,23 +367,221 @@ static bool CheckRawFormAssignable(FcTC* t, const FcST* value, const FcST* targe
     }
     return true;
 }
-static bool CheckClassAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
-    const char* name;
-    if (CheckElementAssignable(t, value, target, line, what, code)) return true;
-    if (CheckRawFormAssignable(t, value, target, line, what, code, valueExpr)) return true;
-    if (value->kind != STK_Class || target->kind != STK_Class || streq0(value->cls, target->cls)) return false;
-    if (!IsProgramClassOrInterface(t, value->cls) || !IsProgramClassOrInterface(t, target->cls) || DerivesFrom(t, value->cls, target->cls)) return false;
-    if (DerivesFrom(t, target->cls, value->cls)) {
-        name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : "x";
-        ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s' without a cast (a downcast: '%s' %s '%s') - write '%s!%s' where the value certainly is one",
-            S_(t, value), what, S_(t, target), PlainName(t, target->cls), !IsInterface(t, value->cls) ? "derives from" : IsInterface(t, target->cls) ? "extends" : "implements",
-            PlainName(t, value->cls), name, PlainName(t, target->cls)), line);
-    } else {
-        name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : "x";
-        ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s': '%s' %s '%s'%s", S_(t, value), what, S_(t, target), PlainName(t, value->cls),
-            !IsInterface(t, target->cls) ? "does not derive from" : IsInterface(t, value->cls) ? "does not extend" : "does not implement", PlainName(t, target->cls),
-            CastPossible(t, value->cls, target->cls) ? TF(t, " - write '%s!%s' where the object certainly is one", name, PlainName(t, target->cls)) : ""), line);
+/* ---- TYPING 2: the one relation `A ≤ B` (P1) ----
+ * TypeFits decides for every place a value goes to a declaration - a variable, a field, a property, an element, an argument, a return value, the
+ * parameters and the result of a lambda (a literal, a method used as one), the result of an interface's method, an operator's argument - whether a
+ * value of static type `v` may go where `w` is declared, without a cast; `why` (may be NULL) gets the reason when it may not (P7). What is not known
+ * (`any`, a type parameter, `class` as a value) fits here: CheckDynamicAssignable says it, the run time checks it (P3). The rules:
+ *  - type arguments are invariant (TYPING 3.1): `List<Dog>` is no `List<Animal>`, nested the same; `any` declared takes every type argument;
+ *  - an interface's type parameter declared `out T` is covariant, `in T` contravariant (3.2) - also through the interfaces an interface extends and the
+ *    interfaces a class implements, with the type arguments mapped (AsBase);
+ *  - a lambda type is `<in P..., out R>` (3.3);
+ *  - arrays are invariant (3.4), but an array is an `IEnumerable<out T>` of its element type, a string an `IEnumerable<char>` (4.8);
+ *  - `class` takes an object, an array and a buffer - not a number, a char, a bool, a string, a lambda (2);
+ *  - classes and interfaces go up, not down (SPEC 5.1): a downcast needs a cast.
+ * Single values and the elements of containers of value types keep the conversions of before for now (TYPING 8 phase 3: `TN03`, `TN04`). */
+enum { REL_VALUE, REL_ELEMENT, REL_ARG };
+static int InterfaceVariance(FcTC* t, const char* name, int k);   /* (typechecker2.c) */
+static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth, const char** why);
+static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const char** why);
+static bool RelNo(const char** why, const char* text) { if (why) *why = text; return false; }
+static bool RelOpen(const FcST* x) { return x == NULL || stIsDynamic(x) || x->typeParam != NULL || x->kind == STK_Undefined; }
+static bool RelSameName(FcTC* t, const char* a, const char* b) { return streq0(a, b) || (a && b && streq0(PlainName(t, a), PlainName(t, b))); }
+static bool IsEnumerableName(FcTC* t, const char* cls) { return cls != NULL && streq0(PlainName(t, cls), "IEnumerable"); }
+/* the variance of the k-th type parameter of a class or an interface by its name (0 invariant, 1 `out`, 2 `in`) */
+static int RelVariance(FcTC* t, const char* cls, int k) {
+    int v = InterfaceVariance(t, cls, k);
+    return v != 0 || cls == NULL ? v : InterfaceVariance(t, PlainName(t, cls), k);
+}
+/* single values and value types inside containers: the conversions of before (phase 3 of TYPING 8 changes them) - a type argument the same type, a
+ * value or an element of an array, a lambda's parameter or result as a value */
+static bool ValueFits(FcTC* t, const FcST* v, const FcST* w, int pos) {
+    (void)t;
+    if (pos == REL_ARG) return stEq(v, w);
+    if (w->kind == STK_String) return true;
+    if (v->kind == STK_Int && w->kind == STK_Float) return true;
+    if (w->kind == STK_Word) return v->kind == STK_Int || v->kind == STK_Word;
+    if (v->kind == STK_Word) return w->kind == STK_Float || (w->kind == STK_Int && w->raw);
+    if (v->kind == STK_Enum || w->kind == STK_Enum) return v->kind == w->kind && streq0(v->cls, w->cls);
+    return v->kind == w->kind;
+}
+static bool IsValueOrText(const FcST* x) { return stIsValueKind(x) || x->kind == STK_String || x->kind == STK_Enum; }
+/* "'Dog' derives from 'Animal'" and the like, for a reason */
+static const char* RelClassText(FcTC* t, const char* have, const char* want) {
+    if (DerivesFrom(t, want, have))
+        return TF(t, "a downcast: '%s' %s '%s'", PlainName(t, want), !IsInterface(t, have) ? "derives from" : IsInterface(t, want) ? "extends" : "implements", PlainName(t, have));
+    return TF(t, "'%s' %s '%s'", PlainName(t, have), !IsInterface(t, want) ? "does not derive from" : IsInterface(t, have) ? "does not extend" : "does not implement", PlainName(t, want));
+}
+/* a reader's type that the value would fit: `IReadOnlyList<Animal>` / `IEnumerable<Animal>` for a `List<Animal>` target (the target as that interface) */
+static const char* ReaderHint(FcTC* t, const FcST* v, const FcST* w) {
+    const char* names[2] = { "IReadOnlyList", "IEnumerable" };
+    const char* found[2] = { NULL, NULL };
+    int i, n = 0;
+    if (w->kind == STK_Array) {
+        FcList* args = fcListNew(TC_);
+        const FcST* e;
+        fcListAdd(TC_, args, (void*)w->element);
+        e = stClassOf(TC_, "IEnumerable", args);
+        return TypeFitsAt(t, v, e, REL_VALUE, 0, NULL) ? TF(t, "; a reader takes an '%s'", S_(t, e)) : "";
     }
+    if (v->kind != STK_Class || w->kind != STK_Class || IsInterface(t, w->cls)) return "";
+    for (i = 0; i < 2; i++) {
+        const FcST* as;
+        if (!fcDictHas(&t->interfaces, names[i]) || (as = AsBase(t, w, names[i])) == NULL || as->args == NULL) continue;
+        if (TypeFitsAt(t, v, as, REL_VALUE, 0, NULL)) found[n++] = S_(t, as);
+    }
+    if (n == 2) return TF(t, "; a reader takes an '%s' or an '%s'", found[0], found[1]);
+    if (n == 1) return TF(t, "; a reader takes an '%s'", found[0]);
+    return "";
+}
+/* the type arguments of `v` as the class or interface `w` (view: v as w) by the variance `w` declares */
+static bool TypeArgsFit(FcTC* t, const FcST* view, const FcST* w, int depth, const char** why) {
+    int i;
+    for (i = 0; i < view->args->count && i < w->args->count; i++) {
+        const FcST* a = (const FcST*)view->args->items[i];
+        const FcST* b = (const FcST*)w->args->items[i];
+        const char* inner = NULL;
+        int variance = RelVariance(t, w->cls, i);
+        bool ok = variance == 1 ? TypeFitsAt(t, a, b, REL_ARG, depth + 1, &inner)
+                : variance == 2 ? TypeFitsAt(t, b, a, REL_ARG, depth + 1, &inner)
+                : SameTypeArg(t, a, b, depth + 1, &inner);
+        if (ok) continue;
+        if (variance == 0)
+            return RelNo(why, TF(t, "its type argument '%s' is no '%s' - the type arguments of '%s' are invariant%s", S_(t, a), S_(t, b), PlainName(t, w->cls),
+                inner ? TF(t, " (%s)", inner) : ""));
+        return RelNo(why, TF(t, "its type argument '%s' is no '%s' ('%s %s' of '%s'%s)", S_(t, a), S_(t, b), variance == 1 ? "out" : "in",
+            S_(t, variance == 1 ? b : a), PlainName(t, w->cls), inner ? TF(t, ": %s", inner) : ""));
+    }
+    return true;
+}
+/* an invariant place (a type argument without a declared variance, the element of an array as an array's): the same type */
+static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const char** why) {
+    if (RelOpen(a) || RelOpen(b) || depth > 32) return true;
+    if (a->kind == STK_Class && b->kind == STK_Class) {
+        int i;
+        if (!RelSameName(t, a->cls, b->cls)) return RelNo(why, NULL);   /* (the caller names the two) */
+        if (a->args && b->args)
+            for (i = 0; i < a->args->count && i < b->args->count; i++) {
+                const char* inner = NULL;
+                if (!SameTypeArg(t, (const FcST*)a->args->items[i], (const FcST*)b->args->items[i], depth + 1, &inner))
+                    return RelNo(why, TF(t, "'%s' is no '%s' - the type arguments of '%s' are invariant%s", S_(t, a), S_(t, b), PlainName(t, b->cls), inner ? TF(t, " (%s)", inner) : ""));
+            }
+        return true;
+    }
+    if (a->kind == STK_Array && b->kind == STK_Array) {
+        const char* inner = NULL;
+        if (SameTypeArg(t, a->element, b->element, depth + 1, &inner)) return true;
+        return RelNo(why, TF(t, "'%s' is no '%s' - arrays are invariant%s", S_(t, a), S_(t, b), inner ? TF(t, " (%s)", inner) : ""));
+    }
+    if (a->kind == STK_Lambda && b->kind == STK_Lambda) {
+        if (stEq(a, b) || (TypeFitsAt(t, a, b, REL_ELEMENT, depth + 1, NULL) && TypeFitsAt(t, b, a, REL_ELEMENT, depth + 1, NULL))) return true;
+        return RelNo(why, TF(t, "'%s' is no '%s'", S_(t, a), S_(t, b)));
+    }
+    return stEq(a, b) ? true : RelNo(why, NULL);
+}
+/* the element of an array where an array is declared: invariant - value types inside keep the conversions of before (phase 3) */
+static bool ArrayElementFits(FcTC* t, const FcST* ve, const FcST* we, int depth, const char** why) {
+    if (RelOpen(ve) || RelOpen(we)) return true;
+    if (ve->kind == STK_Array && we->kind == STK_Array) return ArrayElementFits(t, ve->element, we->element, depth + 1, why);
+    if (IsValueOrText(ve) && IsValueOrText(we)) return ValueFits(t, ve, we, REL_ELEMENT) ? true : RelNo(why, NULL);
+    return SameTypeArg(t, ve, we, depth + 1, why);
+}
+static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth, const char** why) {
+    int i;
+    if (v == NULL || w == NULL || depth > 32) return true;
+    if (stIsDynamic(v) || stIsDynamic(w) || v->kind == STK_Undefined || v->typeParam != NULL || w->typeParam != NULL) return true;
+    if (v->kind == STK_Object && pos == REL_VALUE) return true;   /* (`class` as a value: like `any` - CheckDynamicAssignable, the run time) */
+    if (pos == REL_ARG && (IsValueOrText(v) || IsValueOrText(w))) return ValueFits(t, v, w, REL_ARG) ? true : RelNo(why, NULL);
+    if (w->kind == STK_String) {
+        if (pos == REL_VALUE || v->kind == STK_String) return true;   /* (a value becomes its text, D14; inside a container the conversions of before: phase 3) */
+        if (IsValueOrText(v) || v->kind == STK_Class || v->kind == STK_Object || v->kind == STK_Array || v->kind == STK_Lambda) return ValueFits(t, v, w, pos);
+    }
+    if (w->kind == STK_Object) {
+        if (v->kind == STK_Class || v->kind == STK_Object || v->kind == STK_Array) return true;
+        return RelNo(why, TF(t, "'class' takes an object, an array or a buffer - %s is none", v->kind == STK_String ? "a string" : v->kind == STK_Lambda ? "a lambda"
+            : TF(t, "a '%s'", S_(t, v))));
+    }
+    if (v->kind == STK_Object) return RelNo(why, TF(t, "'class' is no '%s'", S_(t, w)));
+    if (v->kind == STK_Array && w->kind == STK_Array) {
+        const char* inner = NULL;
+        if (v->element == NULL || w->element == NULL || ArrayElementFits(t, v->element, w->element, depth, &inner)) return true;
+        return RelNo(why, TF(t, "an array of '%s' is no array of '%s' - arrays are invariant (an array keeps the element type it was made with)%s", S_(t, v->element),
+            S_(t, w->element), inner && !(v->element->kind == STK_Class && w->element->kind == STK_Class) ? TF(t, " (%s)", inner)
+            : v->element->kind == STK_Class && w->element->kind == STK_Class && !RelSameName(t, v->element->cls, w->element->cls) && !DerivesFrom(t, v->element->cls, w->element->cls)
+                ? TF(t, " (%s)", RelClassText(t, v->element->cls, w->element->cls)) : ""));
+    }
+    if ((v->kind == STK_Array || v->kind == STK_String) && w->kind == STK_Class && IsEnumerableName(t, w->cls)) {
+        /* (an array is an `IEnumerable<out T>` of its element type, a buffer of `byte`, a string of `char` - TYPING 4.8) */
+        const FcST* e = v->kind == STK_String ? ST_CHAR : v->element;
+        const FcST* want = w->args && w->args->count == 1 ? (const FcST*)w->args->items[0] : NULL;
+        const char* inner = NULL;
+        if (want == NULL || e == NULL || RelOpen(want) || RelOpen(e)) return true;
+        if (IsValueOrText(e) || IsValueOrText(want)) { if (stEq(e, want) && e->raw == want->raw) return true; }   /* (no conversion inside: a byte[] is no IEnumerable<int>, 4.1) */
+        else if (TypeFitsAt(t, e, want, REL_ELEMENT, depth + 1, &inner)) return true;
+        return RelNo(why, TF(t, "%s of '%s' is no '%s'%s", v->kind == STK_String ? "a string, an enumeration" : "an array, an enumeration", S_(t, e), S_(t, w),
+            inner ? TF(t, " (%s)", inner) : ""));
+    }
+    if (v->kind == STK_Array || w->kind == STK_Array || v->kind == STK_Lambda) {
+        if (v->kind == STK_Lambda && w->kind == STK_Lambda) {
+            if (v->paramCount >= 0 && w->paramCount >= 0 && v->paramCount != w->paramCount)
+                return RelNo(why, TF(t, "the lambda takes %d parameter%s, the target %d", v->paramCount, v->paramCount == 1 ? "" : "s", w->paramCount));
+            if (v->params && w->params && v->params->count == w->params->count)
+                for (i = 0; i < v->params->count; i++) {
+                    const FcST* vp = (const FcST*)v->params->items[i];
+                    const FcST* wp = (const FcST*)w->params->items[i];
+                    const char* inner = NULL;
+                    if (!TypeFitsAt(t, wp, vp, REL_ELEMENT, depth + 1, &inner))
+                        return RelNo(why, TF(t, "parameter %d is '%s', the target's '%s' - a lambda takes at least what its target is called with (lambda types are '<in P..., out R>')%s",
+                            i + 1, S_(t, vp), S_(t, wp), inner && !(vp->kind == STK_Class && wp->kind == STK_Class) ? TF(t, " (%s)", inner) : ""));
+                }
+            if (v->ret == NULL || w->ret == NULL || w->ret->kind == STK_Undefined) return true;
+            {
+                const char* inner = NULL;
+                if (TypeFitsAt(t, v->ret, w->ret, REL_ELEMENT, depth + 1, &inner)) return true;
+                return RelNo(why, TF(t, "the lambda gives '%s', the target '%s' - a lambda gives at most what its target gives (lambda types are '<in P..., out R>')%s",
+                    S_(t, v->ret), S_(t, w->ret), inner && !(v->ret->kind == STK_Class && w->ret->kind == STK_Class) ? TF(t, " (%s)", inner) : ""));
+            }
+        }
+        return false;
+    }
+    if (w->kind == STK_Lambda) return false;
+    if (v->kind == STK_Class && w->kind == STK_Class) {
+        const FcST* view;
+        if (!RelSameName(t, v->cls, w->cls) && !DerivesFrom(t, v->cls, w->cls)) {
+            if (IsProgramClassOrInterface(t, v->cls) && IsProgramClassOrInterface(t, w->cls)) return RelNo(why, RelClassText(t, v->cls, w->cls));
+            return RelNo(why, NULL);
+        }
+        if (w->args == NULL) return true;
+        view = RelSameName(t, v->cls, w->cls) ? v : AsBase(t, v, w->cls);
+        if (view == NULL || view->args == NULL) return true;   /* (the raw form: CheckRawFormAssignable, the run time) */
+        return TypeArgsFit(t, view, w, depth, why);
+    }
+    return ValueFits(t, v, w, pos) ? true : RelNo(why, NULL);
+}
+/* A ≤ B (TYPING 2): the one relation */
+static bool TypeFits(FcTC* t, const FcST* value, const FcST* target) { return TypeFitsAt(t, value, target, REL_VALUE, 0, NULL); }
+
+/* SPEC 5.1, TYPING 2/3: a value whose static type is known that does not fit - an error in both modes (the code of the place: TC001, TC002, TC003), with the
+ * reason (P7). 'any' and 'class' stay dynamic (CheckDynamicAssignable). true: reported. */
+static bool CheckClassAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
+    const char* why = NULL;
+    const char* name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : "x";
+    if (CheckRawFormAssignable(t, value, target, line, what, code, valueExpr)) return true;
+    if (TypeFitsAt(t, value, target, REL_VALUE, 0, &why)) return false;
+    if (value->kind == STK_Class && target->kind == STK_Class && !RelSameName(t, value->cls, target->cls) && !DerivesFrom(t, value->cls, target->cls)) {
+        if (!IsProgramClassOrInterface(t, value->cls) || !IsProgramClassOrInterface(t, target->cls)) return false;   /* (the plain message of CheckAssignableAt) */
+        if (DerivesFrom(t, target->cls, value->cls))
+            ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s' without a cast (a downcast: '%s' %s '%s') - write '%s!%s' where the value certainly is one",
+                S_(t, value), what, S_(t, target), PlainName(t, target->cls), !IsInterface(t, value->cls) ? "derives from" : IsInterface(t, target->cls) ? "extends" : "implements",
+                PlainName(t, value->cls), name, PlainName(t, target->cls)), line);
+        else
+            ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s': '%s' %s '%s'%s", S_(t, value), what, S_(t, target), PlainName(t, value->cls),
+                !IsInterface(t, target->cls) ? "does not derive from" : IsInterface(t, value->cls) ? "does not extend" : "does not implement", PlainName(t, target->cls),
+                CastPossible(t, value->cls, target->cls) ? TF(t, " - write '%s!%s' where the object certainly is one", name, PlainName(t, target->cls)) : ""), line);
+        return true;
+    }
+    if (why == NULL) return false;   /* (no reason to give: the plain message of CheckAssignableAt) */
+    ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s': %s%s", S_(t, value), what, S_(t, target), why, ReaderHint(t, value, target)), line);
     return true;
 }
 
@@ -487,7 +637,7 @@ static bool CheckArrayKeepsType(FcTC* t, const FcST* value, const FcST* target, 
 static bool CastWantedElement(const FcST* target) {
     switch (target->kind) {
         case STK_Class: case STK_Enum: return target->cls != NULL;
-        case STK_Int: return !target->raw;
+        case STK_Int: return true;   /* (a byte buffer too: `any` into `byte[]` is a cast, TYPING 2) */
         case STK_Float: case STK_Bool: case STK_Char: case STK_String: return true;
         case STK_Array: return target->element != NULL && CastWantedElement(target->element);
         default: return false;
@@ -533,7 +683,8 @@ static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* targe
     const char* name;
     const char* cast;
     const char* of;
-    if (!(IsDynamicValue(value) || (value->kind == STK_Object && target->kind == STK_Class))) return false;
+    /* (`class` as a value is checked like `any` wherever it goes but into `class` - TYPING 2; into a string it is no silent text any more) */
+    if (!(IsDynamicValue(value) || (value->kind == STK_Object && target->kind != STK_Object))) return false;
     if (!CastWanted(t, target)) return false;
     name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : "x";
     cast = CastText(t, target);
@@ -580,12 +731,18 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
     }
     if (value->kind == STK_Undefined && target->nul == NUL_Defined) return;
     if (value->kind == STK_Class && streq0(value->cls, "LambdaExpression") && target->kind == STK_Lambda && valueExpr != NULL) { fcSetAdd(t->rr->treeToCompiled, valueExpr); return; }
+    if (valueExpr != NULL && valueExpr->kind == EK_LambdaExpr && value->kind == STK_Lambda && target->kind == STK_Lambda && value->params != NULL) {
+        /* (a lambda literal's declared parameters are checked against its target where it is typed - InferLambda: once) */
+        FcST* plain = stCopy(TC_, value);
+        plain->params = NULL;
+        value = plain;
+    }
     if (CheckClassAssignable(t, value, target, line, what, code, valueExpr)) return;
     if (CheckArrayKeepsType(t, value, target, line, what)) return;
     CheckDynamicAssignable(t, value, target, line, what, code, valueExpr);
     /* a value whose type is KNOWN to be no fit for the target: an error in both modes (decision of 13.12.2026; the cases above are the same). What is only not known - the
      * value is `any` - is CheckDynamicAssignable's: a warning in lax mode, an error in strict mode */
-    if (!Assignable(t, value, target)) { ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, value), what, S_(t, target)), line); return; }
+    if (!TypeFits(t, value, target)) { ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, value), what, S_(t, target)), line); return; }
     TnAssign(t, value, target, line, what, valueExpr);
     if (parameter && CheckNumberAsText(t, value, target, parameter, line)) { /* TC037 says it */ }
     else if (Strict(t) && target->kind == STK_String && !stIsDynamic(value) && value->kind != STK_String && value->kind != STK_Undefined)
@@ -638,52 +795,6 @@ static const char* DemandTextOf(FcTC* t, const FcU* unit) {
         same = false;
     } FC_END_TRY;
     return same ? text : NULL;
-}
-
-static bool Assignable(FcTC* t, const FcST* value, const FcST* target) {
-    if (stIsDynamic(value) || stIsDynamic(target) || value->kind == STK_Undefined) return true;
-    if (target->kind == STK_String) return true;
-    if (value->kind == STK_Array && target->kind == STK_Class && streq0(target->cls, "IEnumerable"))
-        return !(target->args && target->args->count == 1) || Assignable(t, value->element, (const FcST*)target->args->items[0]);
-    if (value->kind == STK_Array || target->kind == STK_Array) {
-        if (value->kind != target->kind) return false;
-        if (value->element->kind == STK_Class && value->element->cls && target->element->kind == STK_Class && target->element->cls) {
-            const char* have = value->element->cls;
-            const char* want = target->element->cls;
-            if (!streq0(have, want) && (fcDictHas(t->classes, have) || IsInterface(t, have)) && (fcDictHas(t->classes, want) || IsInterface(t, want)) && !DerivesFrom(t, have, want)) return false;
-        }
-        return Assignable(t, value->element, target->element);
-    }
-    if (value->kind == STK_Lambda && target->kind == STK_Lambda) {
-        int i;
-        if (value->paramCount >= 0 && target->paramCount >= 0 && value->paramCount != target->paramCount) return false;
-        if (value->params && target->params && value->params->count == target->params->count)
-            for (i = 0; i < value->params->count; i++) if (!Assignable(t, (const FcST*)target->params->items[i], (const FcST*)value->params->items[i])) return false;
-        return value->ret == NULL || target->ret == NULL || target->ret->kind == STK_Undefined || Assignable(t, value->ret, target->ret);
-    }
-    if (value->kind == STK_Int && target->kind == STK_Float) return true;
-    if (target->kind == STK_Word) return value->kind == STK_Int || value->kind == STK_Word;
-    if (value->kind == STK_Word) return target->kind == STK_Float || (target->kind == STK_Int && target->raw);
-    if (target->kind == STK_Object) return value->kind == STK_Class || value->kind == STK_Object;
-    if (value->kind == STK_Object) return target->kind == STK_Class;
-    if (value->kind == STK_Class && target->kind == STK_Class) {
-        const FcST* view;
-        int i;
-        if (!DerivesFrom(t, value->cls, target->cls) && !DerivesFrom(t, target->cls, value->cls)) return false;
-        if (target->args == NULL) return true;
-        view = streq0(value->cls, target->cls) ? value : AsBase(t, value, target->cls);
-        if (view == NULL || view->args == NULL) return true;
-        for (i = 0; i < view->args->count && i < target->args->count; i++) {
-            const FcST* a = (const FcST*)view->args->items[i];
-            const FcST* b = (const FcST*)target->args->items[i];
-            if (stIsDynamic(a) || stIsDynamic(b) || stEq(a, b)) continue;
-            if (a->kind == STK_Class && b->kind == STK_Class && a->args == NULL && b->args == NULL && DerivesFrom(t, a->cls, b->cls)) continue;
-            return false;
-        }
-        return true;
-    }
-    if (value->kind == STK_Enum || target->kind == STK_Enum) return value->kind == target->kind && streq0(value->cls, target->cls);
-    return value->kind == target->kind;
 }
 
 static bool DerivesFrom(FcTC* t, const char* derived, const char* baseName) {
