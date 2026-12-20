@@ -1,0 +1,15 @@
+#import "i18n"
+// A type argument with type arguments of its own ("List<string>") made by one module and an object of another module (linkage static/shared: every
+// module has a TArg of its own per text) - the texts count, as in the VM. I18nCatalog.pending (a Dictionary<string, List<string>> of the package i18n) is
+// made by the static initializers of the program, the List<string> it is given by the package: before the fix "Parameter 'value' is of type V
+// (List<string>), not List<string>." (spark at its start, UI.Docking.Texts.Register)
+I18n.Culture = "en"
+I18n.Add("case", "en", "{ \"hello\": \"Hello\" }")
+I18n.Add("case", "en", "{ \"bye\": \"Bye\" }")
+I18n.Add("case", "de", "{ \"hello\": \"Hallo\" }")
+print(I18n.Text("case", "hello"))
+print(I18n.Text("case", "bye"))
+I18n.Culture = "de"
+print(I18n.Text("case", "hello"))
+//# build: --linkage static
+//# name: equal type arguments of two modules fit (a List<string> of a package given to a Dictionary<string, List<string>> made by the program, linkage static)

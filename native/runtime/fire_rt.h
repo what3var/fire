@@ -6241,11 +6241,18 @@ FIRE_FN Value fireTypeArgName(const TArg* t, OwnList* list) {
     const char* lt = strchr(t->display, '<');
     return newStrFromUtf8((const uint8_t*)t->display, lt ? (size_t)(lt - t->display) : strlen(t->display), list);
 }
+/* targFits from the runtime (objFitsTArgs): with modules (linkage static/shared) every module has a TArg of its own per text, so the texts count - the
+ * `List<string>` a library gives a `V` is not the TArg of the `string` the object of another module holds (as the generated checks: `Modular`). */
+#ifdef FIRE_MODULES
+#define FIRE_TARG_MODULAR 1
+#else
+#define FIRE_TARG_MODULAR 0
+#endif
 /* An object for a type argument with type arguments of its own ("List<int>"; its class is checked already): its type arguments as that class fit them. */
 FIRE_NOINLINE FIRE_FN bool objFitsTArgs(Value v, const TArg* ta) {
     uint32_t k;
     if (!ta->nargs || v.kind != K_Class || !leafAlive(v) || !ta->objArg) return true;
-    for (k = 0; k < ta->nargs; k++) if (!targFits(ta->args[k], ta->objArg(asObj(v), (int)k), 0)) return false;
+    for (k = 0; k < ta->nargs; k++) if (!targFits(ta->args[k], ta->objArg(asObj(v), (int)k), FIRE_TARG_MODULAR)) return false;
     return true;
 }
 /* "List<any>" for an object given to a `T` that is "List<int>": the type arguments it has as that class (vmGuardType - the same text in the VM) */
