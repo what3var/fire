@@ -14,6 +14,18 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 20.12.2026: Formatversion und Feature-Stufe in Programmdatei und nativen Modulen
+
+**Frage**: Die Programmdatei hat ein Versionsbyte (1), das nie erhöht wurde; neue Opcodes, Flags (16, 32) und Abschnitte kamen alle unter Version 1
+dazu. Eine ältere VM erkennt eine Datei, die sie nicht versteht, nicht sauber (bestenfalls "bytes behind its end", ein neuer Opcode erst beim
+Ausführen); native Module (linkage static/shared) und das Programm prüfen sich beim Laden nicht gegenseitig.
+
+**Antwort des Besitzers, 20.12.2026** (wörtlich): **"von mir aus bräuchte man das garnicht, weil neue programme aktuell automatisch auf der neuen vm
+laufen. Das könnte in zukunft, wenn die sprache sich verbreiten sollte, natürlich anders aussehen. MMn wäre auf jeden fall eine art abi-version
+wichtig."** Auf den Vorschlag (zwei Nummern: Formatversion für den Aufbau der Datei, Feature-Stufe fortlaufend pro Neuerung; forge schreibt die
+höchste Stufe, die das Programm wirklich benutzt; die VM lehnt eine höhere Stufe und unbekannte Flag-Bits mit klarer Meldung ab; dieselbe Stufe für
+native Module, beim Laden verglichen): **"Ja lass uns das so bauen."**
+
 ### Nachtrag 19.12.2026 (3): Typargumente von Interfaces und von Typargumenten zur Laufzeit geprüft, `x!List<int>`
 
 **Frage**: die offenen Punkte des Eintrags darunter (Nachtrag 19.12.2026 (2), "Open (not decided here)") - (1) die Typargumente von Interfaces zur
