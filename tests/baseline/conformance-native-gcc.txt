@@ -1,7 +1,7 @@
-# run: conformance, native, gcc: the group native as native programs (release) - runtime type arguments of interfaces and nested types, cast, unused TArg no warning, Dec 20
-# command: forge conformance native --engine native --toolchain gcc --list -j 4
-# env: Linux x86_64 (4 vCPU VM), gcc 13.3; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
-# counts: 717 right, 3 skip
+# run: conformance, native, gcc: the group native as native programs (release) - typing phase 1, Dec 20
+# command: forge conformance native --engine native --toolchain gcc --list -j 3
+# env: Linux x86_64 (4 vCPU VM, under heavy load of other runs), gcc 13.3; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
+# counts: 726 right, 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -722,3 +722,12 @@ native/5562-type-arguments-of-type-arguments-are-checked-nested [native] right
 native/5563-a-cast-to-a-generic-type-checks-its-type-arguments [native] right
 native/5564-an-unused-type-argument-is-no-warning [cgen] right
 native/5564-an-unused-type-argument-is-no-warning [native] right
+native/5570-the-cutting-cast-dollar-drops-what-does-not-fit [native] right
+native/5571-a-typed-copy-converts-each-element-and-checks-it [native] right
+native/5572-a-typed-copy-of-objects-dictionaries-and-nested-lists [native] right
+native/5573-a-typed-copy-takes-its-type-from-a-parameter-or-a-return-value [native] right
+native/5574-an-array-cast-names-a-width-or-a-buffer [native] right
+native/5575-is-of-tests-type-arguments-and-arrays-like-the-cast [native] right
+native/5576-an-ireadonlylist-reads-a-list [native] right
+native/5577-a-declared-variance-of-an-interface [native] right
+native/5578-a-not-before-its-operand-and-a-cast-after-its-value [native] right
