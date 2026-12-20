@@ -250,9 +250,46 @@ The type checker reports it where it knows it (a `new`, a class that gives its b
 as `List`, `List<any>` or `any` the check at run time says so, in the VM and natively alike. It holds for every generic class and interface (`Dictionary`,
 `HashSet`, `IEnumerable`, classes of the program) and for each type argument: a `new Dictionary<string, any>()` is no `Dictionary<string, int>`. A generic
 method takes the raw form for a `List<T>` parameter (`T` is `any` there). So the elements of a `List<int>` are ints - `l[i]` and `foreach` give nothing else.
-Two limits at run time: an object carries no type arguments for the interfaces it implements (an `IEnumerable<int>` declaration checks only that the
-object is one - the type checker still refuses a `new List()` there), and the type argument of a type argument is not checked (a `List<List<int>>`
-checks that its elements are lists).
+
+### Interfaces and nested type arguments are checked too
+
+An object has the type arguments for an interface that its class declares: a `List<int>` is an `IEnumerable<int>` (`class List<T> : IEnumerable<T>`), an
+object of `class IntIter : IEnumerator<int>` is an `IEnumerator<int>`, a `Dictionary<string, int>` an `IEnumerable<KeyValuePair<string, int>>`; a raw object
+has `any`. And type arguments are compared whole - the type argument of a type argument too:
+
+```fire
+class U {
+    public static int Sum(IEnumerable<int> e) { int n = 0; foreach (x in e) { n = n + x } return n }
+    public static int Rows(List<List<int>> rows) { return rows.Count }
+}
+any words = new List<string>()
+U.Sum(words)                      // ArgumentException: Parameter 'e' is of type IEnumerable<int>, not IEnumerable<string> (an object of class 'List').
+any loose = new List<List<any>>()
+U.Rows(loose)                     // ArgumentException: Parameter 'rows' is of type List<List<int>>, not List<List<any>>.
+```
+
+`Json.Deserialize<List<int>>("[1, 2]")` (`#import "json"`) makes a real `List<int>`, nested ones too; `"[1, \"x\"]"` is a `JsonException`
+("$[1]: expected 'int', found a string."), as for a field of that type.
+
+A class that implements an interface for a type and hands out values it does not check returns them as `any` (`public any GetCurrent()`); an enumerator
+made raw (`new LooseIter()`) is an `IEnumerator<any>` and does not go where an `IEnumerator<int>` is declared - make it with the type argument
+(`new LooseIter<int>()`). Arrays, buffers and strings as an `IEnumerable<T>` are not checked this way.
+
+### The cast `x!List<int>`
+
+A value whose type is not known goes into a generic type with a cast that names the type arguments; the cast checks at run time that the object has them
+(nested, through interfaces) - the hint of the type checker names it so:
+
+```fire
+any x = new List<int>()
+List<int> l = x                   // warning TC001: ... without a cast - write 'x!List<int>' where the value certainly is one (or test it: 'if (x is of List l)')
+var ints = x!List<int>            // a List<int> for the type checker, checked at run time
+any raw = new List()
+var no = raw!List<int>            // ArgumentException: Cannot convert a value of type 'List<any>' to 'List<int>'.
+```
+
+In generic code `x!List<T>` checks against the type argument of the running code. The type arguments belong to the cast when they follow the class name
+on the same line and no name, literal or `(` comes after them on that line (`a!b < c > (d)` stays a comparison). `is of` names the class alone.
 
 **Migrating** code written before 19 December 2026: where a list made without type arguments goes into a typed declaration, give it the type
 arguments of that declaration - `new List()` becomes `new List<int>()` (`new Dictionary<string, int>()`, `new HashSet<string>()`, `new Box<Dog>()`);

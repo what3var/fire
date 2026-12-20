@@ -167,6 +167,15 @@ class LinqRangeEnumerator : IEnumerator {
     public defined int GetCurrent() { return this.current }
 }
 
+// The enumerator of a `Query<T>`: an `IEnumerator<T>` around the raw one of its operators (a raw enumerator is an `IEnumerator<any>`, which does
+// not go where an `IEnumerator<T>` is declared - DECISIONS Nachtrag 19.12.2026 (3)); its elements as they come, checked where they are used (`foreach`).
+class LinqTypedEnumerator<T> : IEnumerator<T> {
+    IEnumerator inner
+    construct(IEnumerator inner) { this.inner = inner; inner.TakeTo(this) }
+    public bool MoveNext() { return this.inner.MoveNext() }
+    public any GetCurrent() { return this.inner.GetCurrent() }
+}
+
 class Linq {
     // An enumerator for everything iterable: objects with GetEnumerator() and arrays (which are also IEnumerable)
     public static IEnumerator Iter(IEnumerable source) { return source.GetEnumerator() }
@@ -255,7 +264,7 @@ class Query<T> : IEnumerable<T> {
 
     public IEnumerator<T> GetEnumerator() {
         var f = this.factory
-        return f()
+        return new LinqTypedEnumerator<T>(f())
     }
 
     // ---- lazy operators

@@ -1,0 +1,3 @@
+warning TC001: Cannot assign a value of type 'any' to 'a' of type 'List<int>' without a cast - write 'raw!List<int>' where the value certainly is one (or test it: 'if (raw is of List l)') (line 6)
+warning TC001: Cannot assign a value of type 'any' to 'm' of type 'Dictionary<string, List<int>>' without a cast - write 'rawMap!Dictionary<string, List<int>>' where the value certainly is one (or test it: 'if (rawMap is of Dictionary d)') (line 7)
+warning TC002: Cannot assign a value of type 'any' to parameter 'l' of 'Count' of type 'List<int>' without a cast - write 'raw!List<int>' where the value certainly is one (or test it: 'if (raw is of List l)') (line 8)

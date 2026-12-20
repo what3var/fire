@@ -17,13 +17,13 @@ class LooseIter<T> : IEnumerator<T> {
     int index = -1
     construct(any items) { this.items = items }
     public bool MoveNext() { this.index = this.index + 1; return this.index < this.items.Count }
-    public T GetCurrent() { return this.items[this.index] }
+    public any GetCurrent() { return this.items[this.index] }   // (any: hands out what the items hold, unchecked)
 }
 // a class of its own that implements IEnumerable<int>; its enumerator hands out any values
 class Bag : IEnumerable<int> {
     public any items
     construct(any items) { this.items = try take items }
-    public IEnumerator<int> GetEnumerator() { any it = new LooseIter(this.items); return it }   // (a raw enumerator: its GetCurrent checks nothing)
+    public IEnumerator<int> GetEnumerator() { return new LooseIter<int>(this.items) }   // (an IEnumerator<int> whose GetCurrent checks nothing; a raw one is an IEnumerator<any>: DECISIONS Nachtrag 19.12.2026 (3))
 }
 class Holder {
     public List<int> nums

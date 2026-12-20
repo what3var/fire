@@ -257,7 +257,17 @@ static void pfClass(FcPfWriter* w, FcRtClass* rc) {
         pfAttributes(w, rc->meta->attributes);
         pfStrList(w, rc->meta->declaredInterfaces);
     }
-    pfStrList(w, rc->interfaces);
+    if (!rc->interfaceTypeArgs) pfStrList(w, rc->interfaces);
+    else {
+        /* (an interface with the type arguments the class gives it: "IEnumerable\x05$0" - the marks of DeclaredType; a reader that knows no type arguments of
+         * interfaces sees one more name, DECISIONS Nachtrag 19.12.2026 (3)) */
+        FcList* named = fcListNew(w->c);
+        for (i = 0; i < rc->interfaces->count; i++) {
+            FcList* args = i < rc->interfaceTypeArgs->count ? (FcList*)rc->interfaceTypeArgs->items[i] : NULL;
+            fcListAdd(w->c, named, args ? (void*)fcDtWithTypeArgs(w->c, (const char*)rc->interfaces->items[i], args) : rc->interfaces->items[i]);
+        }
+        pfStrList(w, named);
+    }
     pfOptStrList(w, rc->baseTypeArgs);
     pfOptStrList(w, rc->keptMembers);
     pfCount(w, rc->fieldNames->count);

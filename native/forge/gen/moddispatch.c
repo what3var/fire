@@ -681,29 +681,12 @@ static const char* ModClassScore(FgGen* g, const char* name) {
     return fcBufDone(g->c, &sb);
 }
 
-/* The type argument `k` of the generic class `cls` for an object of the class `ci` (its own, or given by a class of its chain), NULL: `ci` is not derived from it. */
+/* The type argument `k` of the generic class or interface `cls` for an object of the class `ci` (its own, or given by a class of its chain or an interface it
+ * implements: ViewToken), NULL: `ci` is not derived from it. */
 static const char* TArgCaseExpr(FgGen* g, const FcRtClass* ci, const char* cls, int k, const char* obj) {
-    FcList* args = NULL;   /* (NULL: the class's own type arguments; "$j" is its j-th) */
-    const FcRtClass* rc = ci;
-    const char* token;
-    int i;
-    if (!obj) obj = "o";
-    while (rc && !streq0(rc->name, cls)) {
-        FcList* given = rc->baseTypeArgs ? rc->baseTypeArgs : fcListNew(g->c);
-        FcList* outer = args;
-        args = fcListNew(g->c);
-        for (i = 0; i < given->count; i++) {
-            const char* t = (const char*)given->items[i];
-            if (t[0] != '$' || !outer) fcListAdd(g->c, args, (void*)t);
-            else { int j = atoi(t + 1); fcListAdd(g->c, args, j < outer->count ? outer->items[j] : (void*)""); }
-        }
-        rc = rc->base;
-    }
-    if (!rc) return NULL;
-    token = !args ? fcFmt(g->c, "$%d", k) : k < args->count ? (const char*)args->items[k] : "";
-    return !*token ? "NULL"
-        : token[0] == '$' ? fcFmt(g->c, "(objTArgs(%s) ? objTArgs(%s)[%s] : NULL)", obj, obj, token + 1)
-        : TArgRef(g, token);
+    const char* token = ViewToken(g, ci, cls, k);
+    if (!token) return NULL;
+    return TokenCExpr(g, token, DollarOfObj, (void*)(obj ? obj : "o"));
 }
 
 static const char* ModTArgOf(FgGen* g, const char* cls, int k) {
@@ -740,7 +723,7 @@ static int TypeParamCountOf(const FcRtClass* rc) { return rc->decl && rc->decl->
 /* Does the class have a generic class in its chain (its descriptor has a function for the type arguments)? */
 static bool HasGenericChain(const FcRtClass* rc) {
     const FcRtClass* c;
-    for (c = rc; c; c = c->base) if (TypeParamCountOf(c) > 0) return true;
+    for (c = rc; c; c = c->base) if (TypeParamCountOf(c) > 0 || c->interfaceTypeArgs) return true;
     return false;
 }
 
@@ -755,11 +738,20 @@ static const char* TArgOfClassFunction(FgGen* g, const FcRtClass* rc, bool regis
     fcBufFmt(&sb, "%sconst TArg* %s(Obj* o, const char* cls, int k) {\n", LibraryRole ? "" : "static ", TArgFunctionName(g, ModId(g), rc));
     fcBufStr(&sb, "    (void)o; (void)k;\n");
     for (c = rc; c; c = c->base) {
-        int count = TypeParamCountOf(c);
-        if (count == 0) continue;
-        fcBufFmt(&sb, "    if (strcmp(cls, %s) == 0) switch (k) { ", CString(g, c->name));
-        for (j = 0; j < count; j++) { const char* e = TArgCaseExpr(g, rc, c->name, j, NULL); fcBufFmt(&sb, "case %d: return %s; ", j, e ? e : "NULL"); }
-        fcBufStr(&sb, "default: return NULL; }\n");
+        int count = TypeParamCountOf(c), i;
+        if (count > 0) {
+            fcBufFmt(&sb, "    if (strcmp(cls, %s) == 0) switch (k) { ", CString(g, c->name));
+            for (j = 0; j < count; j++) { const char* e = TArgCaseExpr(g, rc, c->name, j, NULL); fcBufFmt(&sb, "case %d: return %s; ", j, e ? e : "NULL"); }
+            fcBufStr(&sb, "default: return NULL; }\n");
+        }
+        if (c->interfaceTypeArgs)   /* (its interfaces with type arguments: DECISIONS Nachtrag 19.12.2026 (3)) */
+            for (i = 0; i < c->interfaces->count && i < c->interfaceTypeArgs->count; i++) {
+                FcList* texts = (FcList*)c->interfaceTypeArgs->items[i];
+                if (!texts || !texts->count) continue;
+                fcBufFmt(&sb, "    if (strcmp(cls, %s) == 0) switch (k) { ", CString(g, (const char*)c->interfaces->items[i]));
+                for (j = 0; j < texts->count; j++) { const char* e = TArgCaseExpr(g, rc, (const char*)c->interfaces->items[i], j, NULL); fcBufFmt(&sb, "case %d: return %s; ", j, e ? e : "NULL"); }
+                fcBufStr(&sb, "default: return NULL; }\n");
+            }
     }
     fcBufStr(&sb, "    return NULL;\n");
     fcBufStr(&sb, "}\n");

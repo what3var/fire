@@ -230,6 +230,8 @@ namespace Net {
         // (the queue Receive takes from: a wait for a socket or this channel, Net.IConnection.WaitReadableOr)
         int __Node() { return this.Inbox.__Node() }
 
-        public IEnumerator<T> GetEnumerator() { return this.Inbox.GetEnumerator() }
+        // (the inbox is a Channel<any> - what the wire brings is checked where it is taken: an enumerator of T over it, as Receive returns a T;
+        // the inbox's own is an IEnumerator<any>, DECISIONS Nachtrag 19.12.2026 (3))
+        public IEnumerator<T> GetEnumerator() { return new ChannelIter<T>(this.Inbox) }
     }
 }

@@ -1982,6 +1982,9 @@ Klasse    := name:str  base:uint (0 = keine, sonst Index + 1 in classes)
              flags (actor, record, reflectionHelper, keep, notSerializable, noCopy)
              meta:u8 (0 = keine) [ members:list< Member >  baseNames:list<str>  Attribute  declaredInterfaces:list<str> ]
              interfaces:list<str>  baseTypeArgs:opt list<str>  keptMembers:opt list<str>
+                                                            -- ein Interface mit Typargumenten: "IEnumerable\x05$0", die Texte durch \x06 getrennt
+                                                            -- (`$k` der k-te Typparameter der Klasse, verschachtelt "KeyValuePair<$0,$1>";
+                                                            -- DECISIONS Nachtrag 19.12.2026 (3))
              fields:list< name:str init:Funktion >
              fieldInfo:list< name:str  requiredUnit:str requiredKind:u8 requiredType:str requiredArray:uint requiredArrayType:str arrayOfParam:str
                              flags (derivedDefined, static)  access:u8 (0 public, 1 private, 2 protected)  typeText:str

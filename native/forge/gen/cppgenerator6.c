@@ -634,6 +634,23 @@ static FgStep StepCore2(FgSC* x) {
                 Check();
                 return Next();
             }
+            if (strchr(castName, '<')) {
+                /* `x!List<int>`, `x!List<T>` (DECISIONS Nachtrag 19.12.2026 (3)): the class, then the type arguments the object has as it (objFitsTArgs; those
+                 * of the code around composed at run time) - vmCastTypeArgs of the VM, the same texts */
+                const char* head = TArgPlainText(g, castName);
+                const char* wanted;
+                FgDollarAround around;
+                around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
+                around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
+                wanted = TokenCExpr(g, castName, DollarAround, &around);
+                fcSetAdd(g->isOfTypes, head);
+                s = S(d - 1);
+                E("if (FIRE_UNLIKELY(%s.kind != K_Undefined)) { const TArg* tw_ = %s; if (FIRE_UNLIKELY(%s.kind == K_Class && !leafAlive(%s))) destroyedError(%s); "
+                  "else if (FIRE_UNLIKELY(!%s(%s))) castFailed(%s, tw_->display); else if (FIRE_UNLIKELY(!objFitsTArgs(%s, tw_))) castTArgsFailed(%s, tw_); }",
+                  s, wanted, s, s, s, IsOfFn(g, head), s, s, s, s);
+                Check();
+                return Next();
+            }
             castTest = streq0(castName, "bool") ? "K_Bool" : streq0(castName, "int") ? "K_Int" : streq0(castName, "float") ? "K_Float" : streq0(castName, "char") ? "K_Char"
                 : streq0(castName, "word") ? "K_Word" : streq0(castName, "string") ? "K_String" : streq0(castName, "undefined") ? "K_Undefined" : streq0(castName, "class") ? "K_Class"
                 : streq0(castName, "lambda") ? "K_Lambda" : "";

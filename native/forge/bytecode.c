@@ -267,6 +267,8 @@ struct FcRtClass {
     FcClassMeta* meta;
     FcList* interfaces;
     FcList* baseTypeArgs;    /* NULL: none */
+    FcList* interfaceTypeArgs;   /* NULL: none; else one entry per `interfaces`: the texts of its type arguments (FcList*, `$k` a type parameter of the
+                                  * class) or NULL (raw: every one `any`) - DECISIONS Nachtrag 19.12.2026 (3) */
     FcList* keptMembers;     /* NULL: none */
     FcList* fieldNames; FcList* fieldInits;
     FcDict* ownFieldInfo;    /* name -> FcFieldInfo* */
@@ -334,6 +336,42 @@ static const char* fcDtWithTypeArgs(FcCtx* c, const char* text, FcList* typeArgs
     fcBufChar(&b, DT_TypeArgsMark);
     for (i = 0; i < typeArgs->count; i++) { if (i) fcBufStr(&b, DT_TypeArgSep); fcBufStr(&b, (const char*)typeArgs->items[i]); }
     return fcBufDone(c, &b);
+}
+/* The text of a type argument with the type parameters in it (`$k`, `$k@Class`, `$k@`) replaced by `args[k]` (a text; NULL or "" or out of range: not known,
+ * `any`) - `List<$0>` with "int" is "List<int>", with nothing "List<any>" (the raw form, as "List" is): every place that makes such a text (the compiler,
+ * the VM, the runtime's fireTArgCompose) writes it the same. DECISIONS Nachtrag 19.12.2026 (3). */
+static const char* fcTypeTextSubst(FcCtx* c, const char* text, FcList* args);
+static const char* fcTypeTextSubstAt(FcCtx* c, const char** s, FcList* args, bool nested) {
+    FcBuf b = {0};
+    const char* p = *s;
+    fcBufStr(&b, "");
+    if (*p == '$') {
+        int k = atoi(p + 1);
+        const char* a;
+        for (p++; *p && *p != ',' && *p != '>' && *p != '<' && *p != '|'; p++) {}
+        *s = p;
+        a = args && k >= 0 && k < args->count ? (const char*)args->items[k] : NULL;
+        fcBufFree(&b);
+        return a && a[0] ? a : nested ? "any" : "";
+    }
+    while (*p && *p != ',' && *p != '>' && *p != '<' && *p != '|') fcBufChar(&b, *p++);
+    if (*p == '<') {
+        fcBufChar(&b, *p++);
+        for (;;) {
+            fcBufStr(&b, fcTypeTextSubstAt(c, &p, args, true));
+            if (*p == ',') { fcBufChar(&b, ','); p++; continue; }
+            if (*p == '>') p++;
+            break;
+        }
+        fcBufChar(&b, '>');
+    }
+    *s = p;
+    return fcBufDone(c, &b);
+}
+static const char* fcTypeTextSubst(FcCtx* c, const char* text, FcList* args) {
+    const char* s = text;
+    if (!text || !strchr(text, '$')) return text;
+    return fcTypeTextSubstAt(c, &s, args, false);
 }
 static const char* fcDtWithoutTypeArgs(FcCtx* c, const char* text) { const char* at = strchr(text, DT_TypeArgsMark); return at ? fcStrN(c, text, (size_t)(at - text)) : text; }
 static const char* fcDtOfName(FcCtx* c, const char* name) { return fcFmt(c, "%s" DT_DisplayEnd "%s", fcPlainName(c, name), name); }

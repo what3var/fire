@@ -153,14 +153,26 @@ is known is checked exactly (`Box<int>`: only an int - a whole number for a `flo
 **A declaration with type arguments (D10) takes only an object with them - and the raw form is `any` for each** (since 19 December 2026, DECISIONS "the raw
 form is `List<any>`", option 1): a `new List()` (no type arguments: `targs` is null) or a `new List<any>()` is no `List<int>`, for every generic class (`Dictionary`,
 `HashSet`, a class of the program; a class derived from the raw form, `class Bag : List`, too). The check of the type arguments treats "none" and `any` against a fixed
-argument as a conflict (VM `vmTypeArgsFit`: `vmTypeArgOfAt` tells "no type argument" from "not reached" - an interface is not followed at run time, so its type
-arguments are not known and pass, as before; native `ClassGuard`: a null `th_` fails unless the declaration's own is `any`, `targIsAny`), with the message of the
+argument as a conflict (VM `vmTypeArgsFit`: `vmTypeArgOfAt` tells "no type argument" from "not reached"; native `ClassGuard`: a null `th_` fails unless the
+declaration's own is `any`, `targIsAny`), with the message of the
 check and what to write instead (`guardTypeArgsFailed`, `vmTypeArgsFailed`: "... is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>:
 write 'new List<int>()')."). A declaration `List`/`List<any>` takes every list. The type checker reports what it knows - a `new` or a class that fixes its base's
 type arguments (`CheckRawFormAssignable`, an error in both modes, the code of the place: TC001/TC002/TC003) - and puts a guard on a local or a return value
 whose static type leaves a fixed type argument open (`fcTypeArgsUnproven`: a `List` or `List<any>` into a `List<int>`), which it did not before: a static
-`List` counted as proven. A type argument that is itself generic keeps only its class at run time (`new List<List<int>>()` has the type argument `List`, so does
-`Json.Deserialize<List<int>>`), so the elements of such a list are checked by their class alone.
+`List` counted as proven. **Interfaces and nested type arguments** (since 19 December 2026, DECISIONS Nachtrag 19.12.2026 (3)): the compiler gives every
+class the type arguments of the interfaces it implements, in terms of its own type parameters (`RuntimeClass.interfaceTypeArgs`: `List` `IEnumerable` `$0`,
+`Dictionary` `IEnumerable` `KeyValuePair<$0,$1>`, closed over the interfaces an interface extends; in the program file the interface name carries them,
+`IEnumerable\x05$0`). What an object has as a class or an interface (`vmTypeArgFrom` in the VM, `ViewToken` of the generator and the `targOf_<Class>_<k>`
+functions natively) walks its chain: the class itself, its interfaces, then its base with the type arguments it gives it. A raw object has `any`. A type
+argument that is itself generic keeps its type arguments (`new List<List<int>>()` has the type argument "List<int>", nested texts `Name<a,b>` with `any` for one
+not known; natively a `TArg` with `head`, `args`, `nargs`, `objArg` - an object's type arguments as that head - and `asArg` - a type argument's own as a class
+or interface of its chain; one made at run time from type parameters, `List<T>`, by `fireTArgCompose`). The comparison is the same in the VM (`vmTextFits`)
+and natively (`targFits`): `any` wanted takes everything, `any` had fits only `any`; the same, or one that is of the wanted one, with its type arguments as
+that one compared the same way, nested; a head that is an interface the run time cannot follow compares its arguments in pairs when it is the wanted one and
+passes otherwise. A `T` whose type argument has type arguments checks them too (`fitsTArg`/`objFitsTArgs`, `vmObjFitsTText`). `Json.Deserialize<List<int>>`
+makes a `List<int>`, its elements read as that type (`"[1, \"x\"]"` is the `JsonException` "$[1]: expected 'int', found a string.", as for a field), nested
+alike; `Type.Of<T>()` of a `List<int>` is the class `List` (`__type_arg` gives the head). A cast `x!List<int>` checks the same at run time
+(`vmCastTypeArgs`, `castTArgsFailed`: "Cannot convert a value of type 'List<any>' to 'List<int>'.").
 **Hybrid generics (native):** a call of a generic method whose type arguments are constant and include `int`, `float` or `bool` (`Max(i % 7, 3)`)
 calls a copy of the method made for them, in which those parameters are numbers of that kind without a unit - typed operations instead of generic
 ones; the call site tests the arguments when their types do not already say so and calls the generic method otherwise (`5cm` through `any`). One

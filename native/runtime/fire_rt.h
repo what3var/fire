@@ -1645,7 +1645,13 @@ typedef struct Str {
  * declared (typeNameIn); NULL for anything else. */
 /* `arrMap`: a TArg of a library module (linkage static/shared, FIRE_MODULES): `arrClass` is the module's number, the entry is `arrMap[arrClass]` (the
  * program's table fire_arrc_M - g_arrClasses has the entries of every module); NULL: `arrClass` is the entry. */
-typedef struct TArg { const char* display; bool (*holds)(Value); bool isFloat; uint8_t kind; Value (*adapt)(Value); uint8_t arrElem; uint32_t arrClass; const char* const* isA; const uint32_t* arrMap; } TArg;
+/* A type argument that is a generic type with type arguments of its own, "List<int>" (DECISIONS Nachtrag 19.12.2026 (3)): `args`/`nargs` those (NULL: `any`);
+ * `head` the name of its class or interface as the program knows it ("List", "Box`1") - for every class type argument; `objArg` the k-th type argument of
+ * an object as that class (its targOf_ functions; for the check of an element); `asArg` the k-th type argument of `cls` - the class itself, a base class or
+ * an interface - for this type argument (NULL: no generic type in its chain). A nested one the code makes at run time (`new List<List<T>>()`): fireTArgCompose. */
+typedef struct TArg TArg;
+struct TArg { const char* display; bool (*holds)(Value); bool isFloat; uint8_t kind; Value (*adapt)(Value); uint8_t arrElem; uint32_t arrClass; const char* const* isA; const uint32_t* arrMap;
+    const char* head; const TArg* const* args; uint32_t nargs; const TArg* (*objArg)(struct Obj* o, int k); const TArg* (*asArg)(const TArg* self, const char* cls, int k); };
 /* The type arguments of an object or a call, one per type parameter (null: not known); interned, never freed. */
 typedef const TArg* const* TArgs;
 
@@ -6125,6 +6131,14 @@ FIRE_FN void castFailed(Value v, const char* typeName) {
     fireError("ArgumentException", text);
 }
 
+/* `x!List<int>` of an object of the class with other type arguments (DECISIONS Nachtrag 19.12.2026 (3)): "Cannot convert a value of type 'List<any>' to
+ * 'List<int>'." - `has` the object as that class with its type arguments (targObjDisplay; vmObjViewDisplay of the VM). */
+FIRE_FN void castViewFailed(const char* has, const char* want) {
+    char text[700];
+    snprintf(text, sizeof text, "Cannot convert a value of type '%s' to '%s'.", has, want);
+    fireError("ArgumentException", text);
+}
+
 /* `x!Color` (OpCode.ToEnum): a whole number or a value of the same enum becomes a value of the enum `index`; `undefined` stays; anything else is an
  * ArgumentException (the text of the VM). */
 FIRE_FN Value toEnum(Value v, uint16_t index) {
@@ -6164,7 +6178,7 @@ FIRE_FN int targIsAny(const TArg* t) { return !t || !t->display[0] || strcmp(t->
  * the object (null: the raw form, written `any`; the text of the VM, vmTypeArgsFailed). An object of the raw form (`new List()` for a `List<int>`, DECISIONS
  * Nachtrag 19.12.2026) gets what to write instead. */
 FIRE_COLD FIRE_FN void guardTypeArgsFailed(const char* cls, const TArg* const* want, const TArg* const* has, int n, const char* what) {
-    char text[700], w[120], h[120];
+    char text[900], w[300], h[300];
     int i, rawForm = 1;
     size_t wn = 0, hn = 0;
     w[0] = h[0] = 0;
@@ -6180,18 +6194,100 @@ FIRE_COLD FIRE_FN void guardTypeArgsFailed(const char* cls, const TArg* const* w
     else snprintf(text, sizeof text, "%s is %s %s<%s>, not %s<%s>.", what, fire_typeArticle(cls), cls, w, cls, h);
     fireError("ArgumentException", text);
 }
+/* The same for a generic interface (`IEnumerable<int> e` given a List<string>, DECISIONS Nachtrag 19.12.2026 (3)): the type arguments the class of the object
+ * gives the interface - "... is of type IEnumerable<int>, not IEnumerable<string> (an object of class 'List')." (vmTypeArgsFailed: the same text) */
+FIRE_COLD FIRE_FN void guardIfaceTypeArgsFailed(Value v, const char* iface, const TArg* const* want, const TArg* const* has, int n, const char* what) {
+    char text[900], w[300], h[300], cls[160];
+    const char* name = v.kind == K_Class && leafAlive(v) ? className(asObj(v)->cls) : "?";
+    const char* tick = strchr(name, '`');
+    int i;
+    size_t wn = 0, hn = 0;
+    w[0] = h[0] = 0;
+    for (i = 0; i < n; i++) {
+        wn += (size_t)snprintf(w + wn, wn < sizeof w ? sizeof w - wn : 0, "%s%s", i ? ", " : "", want[i] ? want[i]->display : "any");
+        hn += (size_t)snprintf(h + hn, hn < sizeof h ? sizeof h - hn : 0, "%s%s", i ? ", " : "", has[i] ? has[i]->display : "any");
+        if (wn >= sizeof w) wn = sizeof w - 1;
+        if (hn >= sizeof h) hn = sizeof h - 1;
+    }
+    snprintf(cls, sizeof cls, "%.*s", (int)(tick ? (size_t)(tick - name) : strlen(name)), name);
+    snprintf(text, sizeof text, "%s is %s %s<%s>, not %s<%s> (an object of class '%s').", what, fire_typeArticle(iface), iface, w, iface, h, cls);
+    fireError("ArgumentException", text);
+}
 
-/* A declaration with a type parameter (`T value`) whose type argument is known was given something else: "is of type T (int), not String." */
+/* Is the type argument `h` one where `w` is declared (DeclaredType.TypeArgsFit of the VM, vmTextFits - the same rule): `any` wanted takes everything, `any` had
+ * (the raw form) fits only `any`; the same, or one that is of it (a `List<Dog>` is a `List<Animal>`, a `List<int>` an `IEnumerable<int>`), and its type
+ * arguments the same way, nested (DECISIONS Nachtrag 19.12.2026 (3)). `modular`: the texts count (a TArg per module). */
+FIRE_FN int targFitsAt(const TArg* w, const TArg* h, int modular, int depth) {
+    uint32_t k;
+    if (targIsAny(w)) return 1;
+    if (targIsAny(h)) return 0;
+    if (w == h || (modular && strcmp(w->display, h->display) == 0)) return 1;
+    if (!(h->isA && typeNameIn(w->display, h->isA))) return 0;
+    if (!w->nargs || depth > 16) return 1;
+    if (!h->asArg) {   /* (an interface at the head: the same one by its type arguments in pairs; another is not followed - vmTextFits) */
+        if (!h->head || !w->head || strcmp(h->head, w->head) != 0) return 1;
+        for (k = 0; k < w->nargs; k++) if (!targFitsAt(w->args[k], k < h->nargs ? h->args[k] : NULL, modular, depth + 1)) return 0;
+        return 1;
+    }
+    for (k = 0; k < w->nargs; k++) {
+        const TArg* hk = h->asArg(h, w->head, (int)k);
+        if (!targFitsAt(w->args[k], hk, modular, depth + 1)) return 0;
+    }
+    return 1;
+}
+FIRE_FN int targFits(const TArg* w, const TArg* h, int modular) { return targFitsAt(w, h, modular, 0); }
+/* `__type_arg`: the display of a type argument, of one with type arguments its class ("List<int>": List - what Type.Of<T>() names; vmTypeArgText). */
+FIRE_FN Value fireTypeArgName(const TArg* t, OwnList* list) {
+    const char* lt = strchr(t->display, '<');
+    return newStrFromUtf8((const uint8_t*)t->display, lt ? (size_t)(lt - t->display) : strlen(t->display), list);
+}
+/* An object for a type argument with type arguments of its own ("List<int>"; its class is checked already): its type arguments as that class fit them. */
+FIRE_FN bool objFitsTArgs(Value v, const TArg* ta) {
+    uint32_t k;
+    if (!ta->nargs || v.kind != K_Class || !leafAlive(v) || !ta->objArg) return true;
+    for (k = 0; k < ta->nargs; k++) if (!targFits(ta->args[k], ta->objArg(asObj(v), (int)k), 0)) return false;
+    return true;
+}
+/* "List<any>" for an object given to a `T` that is "List<int>": the type arguments it has as that class (vmGuardType - the same text in the VM) */
+FIRE_FN void targObjDisplay(Value v, const TArg* ta, char* out, size_t cap) {
+    size_t n;
+    uint32_t k;
+    const char* lt = strchr(ta->display, '<');
+    n = (size_t)snprintf(out, cap, "%.*s<", (int)(lt ? (size_t)(lt - ta->display) : strlen(ta->display)), ta->display);
+    for (k = 0; k < ta->nargs && n < cap; k++) {
+        const TArg* a = ta->objArg ? ta->objArg(asObj(v), (int)k) : NULL;
+        n += (size_t)snprintf(out + n, cap - n, "%s%s", k ? ", " : "", a ? a->display : "any");
+    }
+    if (n < cap) snprintf(out + n, cap - n, ">");
+    else out[cap - 1] = 0;
+}
+
+/* `x!List<int>` given an object of the class with other type arguments: castViewFailed with what it has as that class ("List<any>"). */
+FIRE_COLD FIRE_FN void castTArgsFailed(Value v, const TArg* ta) {
+    char has[300];
+    targObjDisplay(v, ta, has, sizeof has);
+    castViewFailed(has, ta->display);
+}
+
+/* A declaration with a type parameter (`T value`) whose type argument is known was given something else: "is of type T (int), not String." - for a `T` with
+ * type arguments of its own given an object of its class with other ones: "is of type T (List<int>), not List<any>." */
 FIRE_COLD FIRE_FN void guardTArgFailed(Value v, const char* param, const TArg* ta, const char* what) {
-    char display[160];
+    char display[300];
     snprintf(display, sizeof display, "%s (%s)", param, ta->display);
+    if (ta->nargs && v.kind == K_Class && leafAlive(v) && ta->holds(v)) {
+        char has[300], text[800];
+        targObjDisplay(v, ta, has, sizeof has);
+        snprintf(text, sizeof text, "%s is %s %s, not %s.", what, fire_typeArticle(display), display, has);
+        fireError("ArgumentException", text);
+        return;
+    }
     guardClassFailed(v, display, what);
 }
 
 /* A declaration with a type parameter: the value fits its type argument; a number of its kind (a whole number for a `float`) is converted into its unit
  * (another dimension: a UnitMismatchException, which leaves the unwinding set); false: it does not fit. */
 FIRE_FN bool fitsTArg(Value* v, const TArg* ta) {
-    if (v->kind == K_Undefined || ta->holds(*v) || (v->kind == K_Class && !leafAlive(*v))) return true;
+    if (v->kind == K_Undefined || (ta->holds(*v) && (FIRE_LIKELY(!ta->nargs) || objFitsTArgs(*v, ta))) || (v->kind == K_Class && !leafAlive(*v))) return true;
     if (ta->kind != 0 && (v->kind == ta->kind || (ta->isFloat && v->kind == K_Int))) {
         if (ta->adapt) *v = ta->adapt(*v);
         else if (v->kind == K_Int && ta->isFloat) *v = Float((Real)v->i, v->unit);
@@ -6260,6 +6356,56 @@ FIRE_FN TArgs internTArgsV(uint32_t n, ...) {
     for (i = 0; i < n; i++) items[i] = va_arg(ap, const TArg*);
     va_end(ap);
     return internTArgsN(items, n);
+}
+/* A type argument with type arguments of its own that the code makes at run time (`new List<List<T>>()`, the type arguments a class gives an interface
+ * `IEnumerable<KeyValuePair<K, V>>`): `tmpl` the TArg of its class ("List"), the type arguments (NULL: `any`). The same TArg for the same ones (interned,
+ * never freed); its display "List<int>" as the VM writes it (vmTTextDisplayAt). DECISIONS Nachtrag 19.12.2026 (3). */
+typedef struct fire_TArgComposed { struct fire_TArgComposed* next; TArg ta; } fire_TArgComposed;
+extern FIRE_RT_DATA fire_TArgComposed* g_targsComposed;
+FIRE_FN const TArg* fireTArgComposeN(const TArg* tmpl, const TArg* const* items, uint32_t n) {
+    TArgs args;
+    fire_TArgComposed* e;
+    size_t len, at;
+    uint32_t i;
+    char* display;
+    const char* lt;
+    if (!tmpl) return NULL;
+    args = internTArgsN(items, n);
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.args == args && e->ta.head == tmpl->head && e->ta.holds == tmpl->holds) return &e->ta;
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_targsM);
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.args == args && e->ta.head == tmpl->head && e->ta.holds == tmpl->holds) { fire_mutex_unlock(&g_targsM); return &e->ta; }
+#endif
+    lt = strchr(tmpl->display, '<');
+    len = (lt ? (size_t)(lt - tmpl->display) : strlen(tmpl->display)) + 3;
+    for (i = 0; i < n; i++) len += (items[i] ? strlen(items[i]->display) : 3) + 2;
+    e = (fire_TArgComposed*)fire_malloc(sizeof *e);
+    display = (char*)fire_malloc(len);
+    if (FIRE_UNLIKELY(!e || !display)) allocFailed();
+    at = (size_t)snprintf(display, len, "%.*s<", (int)(lt ? (size_t)(lt - tmpl->display) : strlen(tmpl->display)), tmpl->display);
+    for (i = 0; i < n; i++) at += (size_t)snprintf(display + at, len - at, "%s%s", i ? ", " : "", items[i] ? items[i]->display : "any");
+    snprintf(display + at, len - at, ">");
+    e->ta = *tmpl;
+    e->ta.display = display;
+    e->ta.kind = 0; e->ta.adapt = NULL; e->ta.isFloat = false;
+    e->ta.args = args;
+    e->ta.nargs = n;
+    e->next = g_targsComposed;
+    g_targsComposed = e;
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_targsM);
+#endif
+    return &e->ta;
+}
+FIRE_FN const TArg* fireTArgCompose(const TArg* tmpl, uint32_t n, ...) {
+    const TArg* items[FIRE_TARGS_MAX];
+    va_list ap;
+    uint32_t i;
+    if (FIRE_UNLIKELY(n > FIRE_TARGS_MAX)) fatal("More than 16 type arguments.");
+    va_start(ap, n);
+    for (i = 0; i < n; i++) items[i] = va_arg(ap, const TArg*);
+    va_end(ap);
+    return fireTArgComposeN(tmpl, items, n);
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -15420,6 +15566,7 @@ int g_resourceCount = 0;
 int g_argc = 0;
 char** g_argv = NULL;
 fire_TArgsEntry* g_targsHead = NULL;
+fire_TArgComposed* g_targsComposed = NULL;
 #ifdef FIRE_REFLECTION
 ProbeNode* g_probeNodes = NULL;
 int64_t g_probeNextId = 1;

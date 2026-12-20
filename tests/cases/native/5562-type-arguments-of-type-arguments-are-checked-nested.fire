@@ -1,0 +1,37 @@
+#import "json"
+// Type arguments of type arguments are checked whole, nested (DECISIONS Nachtrag 19.12.2026 (3), "Das muss auch noch."): a List<List<int>> takes no
+// List<List<any>>, a `T` that is a List<int> no raw list; Json.Deserialize<List<int>> makes a real List<int> (its elements read as ints - "[1, \"x\"]" is
+// the JsonException of a wrong element, as for a field), nested too. In the VM and natively alike.
+class Box<T> {
+    public List<T> items = new List<T>()
+    public undefined Put(T value) { this.items.Add(value) }
+}
+class H {
+    public static int Nested(List<List<int>> l) { return l.Count }
+    public static string Map(Dictionary<string, List<int>> m) { return "map " + m.Count }
+}
+any ok = new List<List<int>>()
+print(H.Nested(ok))
+any inner = new List<List<any>>()
+try { print(H.Nested(inner)) } catch (ArgumentException e) { print("nested: " + e.Message) }
+any strs = new List<List<string>>()
+try { print(H.Nested(strs)) } catch (ArgumentException e) { print("nested strings: " + e.Message) }
+any m = new Dictionary<string, List<int>>()
+print(H.Map(m))
+any mf = new Dictionary<string, List<float>>()
+try { print(H.Map(mf)) } catch (ArgumentException e) { print("dictionary: " + e.Message) }
+var box = new Box<List<int>>()
+box.Put(new List<int>())
+any rawList = new List()
+try { box.Put(rawList) } catch (ArgumentException e) { print("T: " + e.Message) }
+print("box " + box.items.Count)
+List<int> a = Json.Deserialize<List<int>>("[1, 2]")
+any s = "s"
+try { a.Add(s) } catch (ArgumentException e) { print("json list: " + e.Message) }
+print("json " + a.Count + " " + Json.Serialize(a))
+try { any b = Json.Deserialize<List<int>>("[1, \"x\"]"); print("never " + b.Count) } catch (JsonException e) { print("json element: " + e.Message) }
+List<List<int>> n = Json.Deserialize<List<List<int>>>("[[1], [2, 3]]")
+try { n[1].Add(s) } catch (ArgumentException e) { print("json nested: " + e.Message) }
+print("json nested " + n.Count + " " + n[1].Count + " " + Json.Serialize(n))
+try { any b = Json.Deserialize<List<List<int>>>("[[1], [\"x\"]]"); print("never") } catch (JsonException e) { print("json nested element: " + e.Message) }
+//# name: type arguments of type arguments are checked nested - List<List<int>>, Dictionary<string, List<int>>, T = List<int>, Json.Deserialize<List<int>>

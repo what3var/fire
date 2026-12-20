@@ -11,11 +11,16 @@
  * (`packageNatives`, each with its library). Each is bound by name when the program is loaded (vmNativesBind): to a function of the VM - the table
  * g_vmHostNatives: what a package leaves to its host (`"host": true`: Sleep, __time_unit_ticks, the waits of the devices) and reflection - or to its library (vm_pkg.c). */
 
-/* The text of a type argument (__type_arg): the display text, undefined without one. */
+/* The text of a type argument (__type_arg): the display text, undefined without one; of one with type arguments its class ("List<int>": List - what
+ * Type.Of<T>() names; fireTypeArgName of native: the same). */
 static Value vmTypeArgText(VmFrame* fr, Value ix, OwnList* list) {
     TArgs ta = fr->ctargs;
+    const char* d;
+    const char* lt;
     if (!ta || ix.kind != K_Int || ix.i < 0 || !ta[ix.i] || !ta[ix.i]->display) return Undef();
-    return newStrFromUtf8((const uint8_t*)ta[ix.i]->display, strlen(ta[ix.i]->display), list);
+    d = ta[ix.i]->display;
+    lt = strchr(d, '<');
+    return newStrFromUtf8((const uint8_t*)d, lt ? (size_t)(lt - d) : strlen(d), list);
 }
 
 /* ---- the natives of the imports ---- */

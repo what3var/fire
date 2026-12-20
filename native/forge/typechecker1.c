@@ -508,6 +508,25 @@ static const char* CastText(FcTC* t, const FcST* target) {
     if (target->kind == STK_Int && target->raw) return "byte";
     return fcSKindLower[target->kind];
 }
+/* The type of a cast in a hint: a class with type arguments whole - 'x!List<int>' checks them at run time (DECISIONS Nachtrag 19.12.2026 (3)); a test
+ * ('is of') names the class alone (CastText). */
+static const char* CastTypeText(FcTC* t, const FcST* target) {
+    FcBuf b = {0};
+    int i;
+    bool fixed = false;
+    if (target->kind != STK_Class || !target->args || target->args->count == 0) return CastText(t, target);
+    for (i = 0; i < target->args->count; i++) { const FcST* a = (const FcST*)target->args->items[i]; if (a && a->kind != STK_Dynamic) fixed = true; }
+    if (!fixed) return CastText(t, target);   /* (`IEnumerable<any>`: the class alone says the same) */
+    fcBufStr(&b, PlainName(t, target->cls));
+    fcBufChar(&b, '<');
+    for (i = 0; i < target->args->count; i++) {
+        const FcST* a = (const FcST*)target->args->items[i];
+        if (i) fcBufStr(&b, ", ");
+        fcBufStr(&b, a ? S_(t, a) : "any");
+    }
+    fcBufChar(&b, '>');
+    return fcBufDone(TC_, &b);
+}
 /* a value of type any for the rule: declared 'any' or not known (not a type parameter's, not a number of an open kind) */
 static bool IsDynamicValue(const FcST* value) { return value->kind == STK_Dynamic && value->typeParam == NULL && !value->eitherNumber && !value->silent; }
 static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
@@ -538,7 +557,7 @@ static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* targe
                 name, cast, bound), line);
         else
             Report(t, code, TF(t, "Cannot assign %s to %s of type '%s' without a cast - write '%s!%s' where the value certainly is one (or test it: 'if (%s is of %s %s)')",
-                of, what, S_(t, target), name, cast, name, cast, bound), line);
+                of, what, S_(t, target), name, CastTypeText(t, target), name, cast, bound), line);
     }
     return true;
 }

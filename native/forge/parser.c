@@ -4251,6 +4251,20 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
                 }
                 t = newTypeRef(p, className, FC_NULL_INT, 0);
                 t->namespaces = CurrentNamespaces(p);
+                if (Check(p, TT_Lt) && !Peek(p)->newlineBefore) {
+                    /* `x!List<int>` (DECISIONS Nachtrag 19.12.2026 (3)): type arguments on the same line, a closed list, and after it on that line no name,
+                     * literal or '(' - `a!b < c > (d)` stays a comparison */
+                    int end = TypeArgListEnd(p, 0);
+                    FcTokenType after = end > 0 && !PeekAt(p, end)->newlineBefore ? PeekAt(p, end)->type : TT_Eof;
+                    if (end > 0 && after != TT_Identifier && after != TT_LParen && after != TT_IntLiteral && after != TT_FloatLiteral && after != TT_StringLiteral
+                        && after != TT_CharLiteral && after != TT_InterpolatedStringLiteral && after != TT_True && after != TT_False && after != TT_Undefined
+                        && after != TT_This && after != TT_New) {
+                        t->typeArgs = ParseTypeArgRefs(p);
+                        t->typeArgCount = t->typeArgs->count;
+                        if (Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket)
+                            Error(p, "A cast to an array names the element's class without type arguments ('x!List[]')", Peek(p));
+                    }
+                }
                 t->arrayRank = CastArrayRank(p);
                 expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = t);
                 continue;

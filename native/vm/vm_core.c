@@ -1404,6 +1404,29 @@ static const TArg* vmTArgNamed(Vm* vm, const char* text) {
     return &t->ta;
 }
 static uint32_t vmTArgsLen(Vm* vm, TArgs ta);
+static const TArg* vmTArgOfToken(Vm* vm, VmFrame* fr, const char* s, size_t len);
+static const char* vmTTextSubst(Vm* vm, const char* t, size_t len, const char* const* args, uint32_t nargs);
+/* A text of SetTypeArgs with type parameters in it, nested (`List<$0@Box>`, DECISIONS Nachtrag 19.12.2026 (3)): each resolved, the text with them. */
+static const TArg* vmTArgOfNested(Vm* vm, VmFrame* fr, const char* s, size_t len) {
+    const char* args[16];
+    char re[1024];
+    size_t pos = 0, i;
+    uint32_t m = 0;
+    const char* r;
+    for (i = 0; i < len && pos + 8 < sizeof re; ) {
+        size_t tl = 0;
+        const TArg* ta;
+        if (s[i] != '$') { re[pos++] = s[i++]; continue; }
+        while (i + tl < len && s[i + tl] != ',' && s[i + tl] != '>' && s[i + tl] != '<') tl++;
+        ta = m < 16 ? vmTArgOfToken(vm, fr, s + i, tl) : NULL;
+        if (m < 16) args[m] = ta && ta->display && ta->display[0] ? ta->display : NULL;
+        pos += (size_t)snprintf(re + pos, sizeof re - pos, "$%u", m);
+        m++;
+        i += tl;
+    }
+    r = vmTTextSubst(vm, re, pos, args, m < 16 ? m : 16);
+    return r ? vmTArgNamed(vm, r) : NULL;
+}
 static TArgs vmTArgsOf(Vm* vm, VmFrame* fr, const char* text) {
     const TArg* items[16];
     uint32_t n = 0;
@@ -1413,7 +1436,28 @@ static TArgs vmTArgsOf(Vm* vm, VmFrame* fr, const char* text) {
         const char* e = strchr(s, '|');
         size_t len = e ? (size_t)(e - s) : strlen(s);
         const TArg* ta = NULL;
-        if (len && s[0] == '$') {
+        if (len && s[0] != '$' && memchr(s, '$', len)) ta = vmTArgOfNested(vm, fr, s, len);
+        else if (len && s[0] == '$') ta = vmTArgOfToken(vm, fr, s, len);
+        else if (len) ta = vmTArgNamed(vm, vmIntern(vm->prog, s, len));
+        items[n++] = ta;
+        if (!e) break;
+        s = e + 1;
+    }
+    if (!n) return NULL;
+    {
+        TArgs r = internTArgsN(items, n);
+        struct VmTArgsLen* l;
+        for (l = vm->top->targsLen; l; l = l->next) if (l->ta == r) return r;
+        l = (struct VmTArgsLen*)vmAlloc(&vm->prog->arena, sizeof *l);
+        l->ta = r; l->n = n; l->next = vm->top->targsLen; vm->top->targsLen = l;
+        return r;
+    }
+}
+/* one `$k@Class` / `$k@` of a text of SetTypeArgs */
+static const TArg* vmTArgOfToken(Vm* vm, VmFrame* fr, const char* s, size_t len) {
+    const TArg* ta = NULL;
+    {
+        {
             int k = atoi(s + 1);
             const char* at = (const char*)memchr(s, '@', len);
             if (at && (size_t)(at - s) + 1 == len) { if (fr->ctargs && (uint32_t)k < vmTArgsLen(vm, fr->ctargs)) ta = fr->ctargs[k]; }   /* `$k@`: of the call */
@@ -1428,20 +1472,9 @@ static TArgs vmTArgsOf(Vm* vm, VmFrame* fr, const char* text) {
                     TArgs o = objTArgs(asObj(fr->self)); if (o && (uint32_t)k < vmTArgsLen(vm, o)) ta = o[k];
                 } else { const char* t = vmTypeArgOf(vm, fr->self, cls, k); if (t) ta = vmTArgNamed(vm, vmIntern(vm->prog, t, strlen(t))); }
             }
-        } else if (len) ta = vmTArgNamed(vm, vmIntern(vm->prog, s, len));
-        items[n++] = ta;
-        if (!e) break;
-        s = e + 1;
+        }
     }
-    if (!n) return NULL;
-    {
-        TArgs r = internTArgsN(items, n);
-        struct VmTArgsLen* l;
-        for (l = vm->top->targsLen; l; l = l->next) if (l->ta == r) return r;
-        l = (struct VmTArgsLen*)vmAlloc(&vm->prog->arena, sizeof *l);
-        l->ta = r; l->n = n; l->next = vm->top->targsLen; vm->top->targsLen = l;
-        return r;
-    }
+    return ta;
 }
 static uint32_t vmTArgsLen(Vm* vm, TArgs ta) {
     struct VmTArgsLen* l;

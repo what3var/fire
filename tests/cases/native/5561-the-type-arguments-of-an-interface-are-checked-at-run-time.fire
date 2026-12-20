@@ -1,0 +1,56 @@
+// The type arguments of an interface are checked at run time (DECISIONS Nachtrag 19.12.2026 (3), "Das sollten wir angehen."): an object has the type
+// arguments for an interface that its class declares - `class List<T> : IEnumerable<T>` its own, `class IntIter : IEnumerator<int>` fixed ones, through a
+// base class too -, a raw object `any`. A mismatch is the ArgumentException of D10, with the class of the object, in the VM and natively alike.
+class IntIter : IEnumerator<int> {
+    int i = 0
+    public bool MoveNext() { this.i = this.i + 1; return this.i <= 2 }
+    public int GetCurrent() { return this.i }
+}
+class StrIter : IEnumerator<string> {
+    public bool MoveNext() { return false }
+    public string GetCurrent() { return "" }
+}
+class Counted<T> : IEnumerable<T> {
+    public IEnumerator<T> GetEnumerator() { return new ListIter2<T>() }
+}
+class ListIter2<T> : IEnumerator<T> {
+    public bool MoveNext() { return false }
+    public any GetCurrent() { return undefined }
+}
+class Ints : List<int> { }
+class RawSeq : IEnumerable {
+    public IEnumerator GetEnumerator() { return new IntIter() }
+}
+class H {
+    public static int Seq(IEnumerable<int> e) { int n = 0; foreach (x in e) { n = n + x } return n }
+    public static string It(IEnumerator<int> e) { return "an IEnumerator<int>" }
+    public static string Pairs(IEnumerable<KeyValuePair<string, int>> e) { return "pairs" }
+    public static string Any(IEnumerable e) { return "any sequence" }
+}
+any ints = new List<int>()
+ints.Add(3)
+print(H.Seq(ints))
+any strs = new List<string>()
+try { print(H.Seq(strs)) } catch (ArgumentException e) { print("strings: " + e.Message) }
+any raw = new List()
+try { print(H.Seq(raw)) } catch (ArgumentException e) { print("raw: " + e.Message) }
+print(H.Any(raw) + " " + H.Any(strs))
+any derived = new Ints()
+derived.Add(4)
+print("derived " + H.Seq(derived))
+any it = new IntIter()
+print(H.It(it))
+any si = new StrIter()
+try { print(H.It(si)) } catch (ArgumentException e) { print("fixed: " + e.Message) }
+any c = new Counted<int>()
+print("generic " + H.Seq(c))
+any cs = new Counted<string>()
+try { print(H.Seq(cs)) } catch (ArgumentException e) { print("generic: " + e.Message) }
+any rs = new RawSeq()
+try { print(H.Seq(rs)) } catch (ArgumentException e) { print("raw class: " + e.Message) }
+any d = new Dictionary<string, int>()
+print(H.Pairs(d))
+any df = new Dictionary<string, float>()
+try { print(H.Pairs(df)) } catch (ArgumentException e) { print("dictionary: " + e.Message) }
+try { IEnumerable<int> v = strs; print("never") } catch (ArgumentException e) { print("variable: " + e.Message) }
+//# name: the type arguments of an interface are checked at run time - from the class (List<T> : IEnumerable<T>, a fixed IEnumerator<int>, a base class), raw any

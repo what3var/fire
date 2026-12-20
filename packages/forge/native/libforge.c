@@ -9151,6 +9151,20 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
                 }
                 t = newTypeRef(p, className, FC_NULL_INT, 0);
                 t->namespaces = CurrentNamespaces(p);
+                if (Check(p, TT_Lt) && !Peek(p)->newlineBefore) {
+                    /* `x!List<int>` (DECISIONS Nachtrag 19.12.2026 (3)): type arguments on the same line, a closed list, and after it on that line no name,
+                     * literal or '(' - `a!b < c > (d)` stays a comparison */
+                    int end = TypeArgListEnd(p, 0);
+                    FcTokenType after = end > 0 && !PeekAt(p, end)->newlineBefore ? PeekAt(p, end)->type : TT_Eof;
+                    if (end > 0 && after != TT_Identifier && after != TT_LParen && after != TT_IntLiteral && after != TT_FloatLiteral && after != TT_StringLiteral
+                        && after != TT_CharLiteral && after != TT_InterpolatedStringLiteral && after != TT_True && after != TT_False && after != TT_Undefined
+                        && after != TT_This && after != TT_New) {
+                        t->typeArgs = ParseTypeArgRefs(p);
+                        t->typeArgCount = t->typeArgs->count;
+                        if (Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket)
+                            Error(p, "A cast to an array names the element's class without type arguments ('x!List[]')", Peek(p));
+                    }
+                }
                 t->arrayRank = CastArrayRank(p);
                 expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = t);
                 continue;
@@ -15219,6 +15233,25 @@ static const char* CastText(FcTC* t, const FcST* target) {
     if (target->kind == STK_Int && target->raw) return "byte";
     return fcSKindLower[target->kind];
 }
+/* The type of a cast in a hint: a class with type arguments whole - 'x!List<int>' checks them at run time (DECISIONS Nachtrag 19.12.2026 (3)); a test
+ * ('is of') names the class alone (CastText). */
+static const char* CastTypeText(FcTC* t, const FcST* target) {
+    FcBuf b = {0};
+    int i;
+    bool fixed = false;
+    if (target->kind != STK_Class || !target->args || target->args->count == 0) return CastText(t, target);
+    for (i = 0; i < target->args->count; i++) { const FcST* a = (const FcST*)target->args->items[i]; if (a && a->kind != STK_Dynamic) fixed = true; }
+    if (!fixed) return CastText(t, target);   /* (`IEnumerable<any>`: the class alone says the same) */
+    fcBufStr(&b, PlainName(t, target->cls));
+    fcBufChar(&b, '<');
+    for (i = 0; i < target->args->count; i++) {
+        const FcST* a = (const FcST*)target->args->items[i];
+        if (i) fcBufStr(&b, ", ");
+        fcBufStr(&b, a ? S_(t, a) : "any");
+    }
+    fcBufChar(&b, '>');
+    return fcBufDone(TC_, &b);
+}
 /* a value of type any for the rule: declared 'any' or not known (not a type parameter's, not a number of an open kind) */
 static bool IsDynamicValue(const FcST* value) { return value->kind == STK_Dynamic && value->typeParam == NULL && !value->eitherNumber && !value->silent; }
 static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
@@ -15249,7 +15282,7 @@ static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* targe
                 name, cast, bound), line);
         else
             Report(t, code, TF(t, "Cannot assign %s to %s of type '%s' without a cast - write '%s!%s' where the value certainly is one (or test it: 'if (%s is of %s %s)')",
-                of, what, S_(t, target), name, cast, name, cast, bound), line);
+                of, what, S_(t, target), name, CastTypeText(t, target), name, cast, bound), line);
     }
     return true;
 }
@@ -23348,6 +23381,8 @@ struct FcRtClass {
     FcClassMeta* meta;
     FcList* interfaces;
     FcList* baseTypeArgs;    /* NULL: none */
+    FcList* interfaceTypeArgs;   /* NULL: none; else one entry per `interfaces`: the texts of its type arguments (FcList*, `$k` a type parameter of the
+                                  * class) or NULL (raw: every one `any`) - DECISIONS Nachtrag 19.12.2026 (3) */
     FcList* keptMembers;     /* NULL: none */
     FcList* fieldNames; FcList* fieldInits;
     FcDict* ownFieldInfo;    /* name -> FcFieldInfo* */
@@ -23415,6 +23450,42 @@ static const char* fcDtWithTypeArgs(FcCtx* c, const char* text, FcList* typeArgs
     fcBufChar(&b, DT_TypeArgsMark);
     for (i = 0; i < typeArgs->count; i++) { if (i) fcBufStr(&b, DT_TypeArgSep); fcBufStr(&b, (const char*)typeArgs->items[i]); }
     return fcBufDone(c, &b);
+}
+/* The text of a type argument with the type parameters in it (`$k`, `$k@Class`, `$k@`) replaced by `args[k]` (a text; NULL or "" or out of range: not known,
+ * `any`) - `List<$0>` with "int" is "List<int>", with nothing "List<any>" (the raw form, as "List" is): every place that makes such a text (the compiler,
+ * the VM, the runtime's fireTArgCompose) writes it the same. DECISIONS Nachtrag 19.12.2026 (3). */
+static const char* fcTypeTextSubst(FcCtx* c, const char* text, FcList* args);
+static const char* fcTypeTextSubstAt(FcCtx* c, const char** s, FcList* args, bool nested) {
+    FcBuf b = {0};
+    const char* p = *s;
+    fcBufStr(&b, "");
+    if (*p == '$') {
+        int k = atoi(p + 1);
+        const char* a;
+        for (p++; *p && *p != ',' && *p != '>' && *p != '<' && *p != '|'; p++) {}
+        *s = p;
+        a = args && k >= 0 && k < args->count ? (const char*)args->items[k] : NULL;
+        fcBufFree(&b);
+        return a && a[0] ? a : nested ? "any" : "";
+    }
+    while (*p && *p != ',' && *p != '>' && *p != '<' && *p != '|') fcBufChar(&b, *p++);
+    if (*p == '<') {
+        fcBufChar(&b, *p++);
+        for (;;) {
+            fcBufStr(&b, fcTypeTextSubstAt(c, &p, args, true));
+            if (*p == ',') { fcBufChar(&b, ','); p++; continue; }
+            if (*p == '>') p++;
+            break;
+        }
+        fcBufChar(&b, '>');
+    }
+    *s = p;
+    return fcBufDone(c, &b);
+}
+static const char* fcTypeTextSubst(FcCtx* c, const char* text, FcList* args) {
+    const char* s = text;
+    if (!text || !strchr(text, '$')) return text;
+    return fcTypeTextSubstAt(c, &s, args, false);
 }
 static const char* fcDtWithoutTypeArgs(FcCtx* c, const char* text) { const char* at = strchr(text, DT_TypeArgsMark); return at ? fcStrN(c, text, (size_t)(at - text)) : text; }
 static const char* fcDtOfName(FcCtx* c, const char* name) { return fcFmt(c, "%s" DT_DisplayEnd "%s", fcPlainName(c, name), name); }
@@ -24026,7 +24097,7 @@ static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtCla
     if (EnumOfTypeRef(cm, type) != NULL) return NULL;   /* (an enum where the name stands, before a class of that name elsewhere) */
     name = type->typeArgs && type->typeArgs->count > 0 ? fcResolveNewTarget(CC_, type, type->typeArgs->count, known) : fcTrResolveBaseName(CC_, type, known);
     if (!fcKnows(known, name)) return NULL;
-    if (type->typeArgs && type->typeArgs->count > 0 && fcDictHas(cm->sh->knownClassNames, name)) {
+    if (type->typeArgs && type->typeArgs->count > 0 && (fcDictHas(cm->sh->knownClassNames, name) || fcDictHas(cm->sh->refParams->interfaceNames, name))) {
         FcList* texts = fcListNew(CC_);
         bool any = false;
         int i;
@@ -24062,7 +24133,28 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
     { FcEnumType* et = EnumOfTypeRef(cm, tr); if (et) return et->name; }
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     name = tr->typeArgs && tr->typeArgs->count > 0 ? fcResolveNewTarget(CC_, tr, tr->typeArgs->count, known) : fcTrResolveBaseName(CC_, tr, known);
-    if (fcKnows(known, name)) return name;
+    if (fcKnows(known, name)) {
+        /* (a generic type as a type argument keeps its own type arguments - `List<List<int>>` is "List<int>", not "List" (DECISIONS Nachtrag 19.12.2026 (3)):
+         * `Name<a,b>`, a type argument that is not known `any` - "List<any>" is the raw form as "List" is) */
+        if (tr->typeArgs && tr->typeArgs->count > 0) {
+            FcClassDecl* inner = (FcClassDecl*)fcDictGet(cm->sh->refParams->classDecls, name);
+            FcBuf b = {0};
+            bool any = false;
+            int i;
+            fcBufStr(&b, name);
+            fcBufChar(&b, '<');
+            for (i = 0; i < tr->typeArgs->count; i++) {
+                const char* t = TypeArgText(cm, (const FcTypeRef*)tr->typeArgs->items[i], owner, inner, i);
+                if (i) fcBufChar(&b, ',');
+                if (t[0]) any = true;
+                fcBufStr(&b, t[0] ? t : "any");
+            }
+            fcBufChar(&b, '>');
+            (void)any;
+            return fcBufDone(CC_, &b);
+        }
+        return name;
+    }
     /* (a name some other class or method uses as a type parameter is not a unit; a class or an enum of that name is that type, above) */
     if (fcRpIsTypeParam(cm, tr->baseName)) return "";
     if (target && target->typeParams && index < target->typeParams->count && fcTpHasIsIn((FcTypeParam*)target->typeParams->items[index]))
@@ -24070,8 +24162,29 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
     return "";
 }
 
+static const char* MapTypeRef(FcComp* cm, const char* text);
+/* The text of a cast's type with type arguments (`x!List<int>`: "List<int>"; a type parameter of the code around as it is reached there) - NULL when it is
+ * no class or interface with type arguments (the cast then names the class alone). */
+static const char* fcCastTypeText(FcComp* cm, const FcTypeRef* tr) {
+    const char* t = MapTypeRef(cm, TypeArgText(cm, tr, cm->enclosingClass, NULL, 0));
+    return t[0] && t[0] != '$' && strchr(t, '<') ? t : NULL;
+}
 static const char* MapTypeRef(FcComp* cm, const char* text) {
     int i;
+    if (cm->lambdaTypeRefs != NULL && text[0] != '$' && strchr(text, '$') && strchr(text, '<')) {
+        /* (a nested text, `List<$0@Box>`: each type parameter in it as the lambda knows it) */
+        FcBuf b = {0};
+        const char* s = text;
+        fcBufStr(&b, "");
+        while (*s) {
+            const char* e;
+            if (*s != '$') { fcBufChar(&b, *s++); continue; }
+            for (e = s + 1; *e && *e != ',' && *e != '>' && *e != '<' && *e != '|'; e++) {}
+            fcBufStr(&b, MapTypeRef(cm, fcStrN(CC_, s, (size_t)(e - s))));
+            s = e;
+        }
+        return fcBufDone(CC_, &b);
+    }
     if (cm->lambdaTypeRefs == NULL || text[0] != '$') return text;
     for (i = 0; i < cm->lambdaTypeRefs->count; i++) if (streq0((const char*)cm->lambdaTypeRefs->items[i], text)) break;
     if (i == cm->lambdaTypeRefs->count) fcListAdd(CC_, cm->lambdaTypeRefs, (void*)text);
@@ -24674,6 +24787,72 @@ static FcEnumType* fcEnumTypeOf(FcCtx* c, FcDict* interned, FcEnumDecl* ed) {
 }
 
 static void CompileClassBody(FcComp* cm, FcRtClass* rc);
+
+/* The type arguments a class gives its interfaces (`class List<T> : IEnumerable<T>`: "$0"; `class IntIter : IEnumerator<int>`: "int"; through the bases of an
+ * interface, `IChannel<T> : IChannelEnd<T, T>`, substituted) - what the check of a declaration of a generic interface compares at run time (DECISIONS Nachtrag
+ * 19.12.2026 (3)). The first way to an interface counts. */
+static FcList* InterfaceArgTexts(FcComp* cm, const FcTypeRef* ref, FcRtClass* owner) {
+    FcList* texts;
+    int k;
+    if (!ref->typeArgs || ref->typeArgs->count == 0) return NULL;
+    texts = fcListNew(CC_);
+    for (k = 0; k < ref->typeArgs->count; k++) {
+        const char* text = TypeArgText(cm, (const FcTypeRef*)ref->typeArgs->items[k], owner, NULL, k);
+        if (text[0] == '$' && strchr(text, '@')) text = fcStrN(CC_, text, (size_t)(strchr(text, '@') - text));
+        fcListAdd(CC_, texts, (void*)text);
+    }
+    return texts;
+}
+static void VisitInterfaceTypeArgs(FcComp* cm, FcRtClass* rc, const char* name, FcList* texts, FcDict* interfaceDecls, FcList* done) {
+    FcInterfaceDecl* id;
+    int at, i;
+    for (at = 0; at < rc->interfaces->count; at++) if (streq0((const char*)rc->interfaces->items[at], name)) break;
+    if (at == rc->interfaces->count || fcListHasStr(done, name)) return;
+    fcListAdd(CC_, done, (void*)name);
+    rc->interfaceTypeArgs->items[at] = texts;
+    if (!(id = (FcInterfaceDecl*)fcDictGet(interfaceDecls, name)) || !id->baseRefs) return;
+    {
+        /* (the type parameters of the interface as those of a class, for TypeArgText) */
+        FcClassDecl* fakeDecl = (FcClassDecl*)fcAlloc(CC_, sizeof *fakeDecl);
+        FcRtClass* fake = fcRtClassNew(CC_, name, fakeDecl);
+        FcKnown known;
+        fakeDecl->typeParams = id->typeParams;
+        known = fcKnownOf(cm, fcKnownClassOrInterface);
+        for (i = 0; i < id->baseRefs->count; i++) {
+            FcTypeRef* b = (FcTypeRef*)id->baseRefs->items[i];
+            const char* bn = b->typeArgCount == 0 ? fcTrResolveBaseName(CC_, b, known) : fcResolveNewTarget(CC_, b, b->typeArgCount, known);
+            FcList* own = InterfaceArgTexts(cm, b, fake);
+            FcList* given = NULL;
+            int k;
+            if (own) {
+                given = fcListNew(CC_);
+                for (k = 0; k < own->count; k++) fcListAdd(CC_, given, (void*)fcTypeTextSubst(CC_, (const char*)own->items[k], texts));
+            }
+            VisitInterfaceTypeArgs(cm, rc, bn, given, interfaceDecls, done);
+        }
+    }
+}
+static void ComputeInterfaceTypeArgs(FcComp* cm, FcRtClass* rc, FcDict* interfaceDecls) {
+    FcList* baseRefs = rc->decl ? rc->decl->baseRefs : NULL;
+    FcList* done;
+    FcKnown known;
+    bool anyArgs = false;
+    int i;
+    if (!baseRefs || rc->interfaces->count == 0) return;
+    rc->interfaceTypeArgs = fcListNew(CC_);
+    for (i = 0; i < rc->interfaces->count; i++) fcListAdd(CC_, rc->interfaceTypeArgs, NULL);
+    done = fcListNew(CC_);
+    known = fcKnownOf(cm, fcKnownClassOrInterface);
+    for (i = 0; i < baseRefs->count; i++) {
+        FcTypeRef* b = (FcTypeRef*)baseRefs->items[i];
+        const char* bn = b->typeArgCount == 0 ? fcTrResolveBaseName(CC_, b, known) : fcResolveNewTarget(CC_, b, b->typeArgCount, known);
+        if (!fcDictHas(interfaceDecls, bn)) continue;
+        VisitInterfaceTypeArgs(cm, rc, bn, InterfaceArgTexts(cm, b, rc), interfaceDecls, done);
+    }
+    for (i = 0; i < rc->interfaceTypeArgs->count; i++) if (rc->interfaceTypeArgs->items[i]) anyArgs = true;
+    if (!anyArgs) rc->interfaceTypeArgs = NULL;
+}
+
 static bool fcIsReflectionHelper(const char* n) {
     return streq0(n, "Reflect") || streq0(n, "Type") || streq0(n, "Member") || streq0(n, "Selector") || streq0(n, "Attribute");
 }
@@ -24787,6 +24966,7 @@ static FcDict* CompileClasses(FcComp* cm, FcList* program) {
             }
         }
     }
+    FC_DICT_EACH(classes, e) ComputeInterfaceTypeArgs(cm, (FcRtClass*)e->value, interfaceDecls);
     FC_DICT_EACH(classes, e) CompileClassBody(cm, (FcRtClass*)e->value);
     return classes;
 }
@@ -26338,9 +26518,12 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 E_op(cm, OP_ToEnum);
                 E_u16(cm, E_const(cm, fcMakeEnum(c, 0, enumType)));
             } else if (tc->targetClass != NULL) {
+                /* (`x!List<int>`: the text with its type arguments, "List<int>", `x!List<T>` "List<$0@Box>" - the run time checks them too; DECISIONS Nachtrag
+                 * 19.12.2026 (3)) */
+                const char* text = tc->targetClass->typeArgs && tc->targetClass->typeArgs->count > 0 ? fcCastTypeText(cm, tc->targetClass) : NULL;
                 CompileExpr(cm, tc->operand);
                 E_op(cm, OP_CastTo);
-                E_u16(cm, E_str(cm, ResolveTypeRef(cm, tc->targetClass)));
+                E_u16(cm, E_str(cm, text ? text : ResolveTypeRef(cm, tc->targetClass)));
             } else if (tc->targetTypeKeyword == TT_KwWord) {
                 CompileExpr(cm, tc->operand);
                 E_op(cm, OP_ConvertWidth);
@@ -28369,7 +28552,17 @@ static void pfClass(FcPfWriter* w, FcRtClass* rc) {
         pfAttributes(w, rc->meta->attributes);
         pfStrList(w, rc->meta->declaredInterfaces);
     }
-    pfStrList(w, rc->interfaces);
+    if (!rc->interfaceTypeArgs) pfStrList(w, rc->interfaces);
+    else {
+        /* (an interface with the type arguments the class gives it: "IEnumerable\x05$0" - the marks of DeclaredType; a reader that knows no type arguments of
+         * interfaces sees one more name, DECISIONS Nachtrag 19.12.2026 (3)) */
+        FcList* named = fcListNew(w->c);
+        for (i = 0; i < rc->interfaces->count; i++) {
+            FcList* args = i < rc->interfaceTypeArgs->count ? (FcList*)rc->interfaceTypeArgs->items[i] : NULL;
+            fcListAdd(w->c, named, args ? (void*)fcDtWithTypeArgs(w->c, (const char*)rc->interfaces->items[i], args) : rc->interfaces->items[i]);
+        }
+        pfStrList(w, named);
+    }
     pfOptStrList(w, rc->baseTypeArgs);
     pfOptStrList(w, rc->keptMembers);
     pfCount(w, rc->fieldNames->count);
@@ -28618,6 +28811,16 @@ static uint64_t prU64(FcPfReader* r) { uint64_t bits = 0; size_t at = prNeed(r, 
 static double prF64(FcPfReader* r) { uint64_t bits = prU64(r); double d; memcpy(&d, &bits, 8); return d; }
 static const char* prStr(FcPfReader* r) { int i = prCount(r); if (i == 0) return NULL; if (i - 1 >= r->stringCount) PR_FAIL(r, PR_INDEX); return r->strings[i - 1]; }
 static const char* prName(FcPfReader* r) { const char* s = prStr(r); if (!s) PR_FAIL(r, "The program file is damaged (a name is missing)."); return s; }
+/* "a\x06b" -> [a, b] (the type arguments of an interface, programfile.c) */
+static FcList* fgSplitStrPr(FcCtx* c, const char* s) {
+    FcList* l = fcListNew(c);
+    for (;;) {
+        const char* e = strchr(s, '\x06');
+        fcListAdd(c, l, (void*)fcStrN(c, s, e ? (size_t)(e - s) : strlen(s)));
+        if (!e) return l;
+        s = e + 1;
+    }
+}
 static FcList* prStrList(FcPfReader* r) { int n = prCount(r), i; FcList* l = fcListNew(r->c); for (i = 0; i < n; i++) fcListAdd(r->c, l, (void*)prStr(r)); return l; }
 static FcList* prOptStrList(FcPfReader* r) { int n = prCount(r), i; FcList* l; if (n == 0) return NULL; l = fcListNew(r->c); for (i = 0; i < n - 1; i++) fcListAdd(r->c, l, (void*)prStr(r)); return l; }
 /* Dimensions: a symbol that comes twice keeps its place with the last exponent */
@@ -28857,6 +29060,17 @@ static FcRtClass* prClass(FcPfReader* r, int* baseRef) {
         rc->meta = meta;
     }
     rc->interfaces = prStrList(r);
+    {   /* (the type arguments of an interface behind its name, "IEnumerable\x05$0": programfile.c) */
+        int i;
+        for (i = 0; i < rc->interfaces->count; i++) {
+            const char* name = (const char*)rc->interfaces->items[i];
+            const char* mark = strchr(name, '\x05');
+            if (!mark) continue;
+            if (!rc->interfaceTypeArgs) { int k; rc->interfaceTypeArgs = fcListNew(c); for (k = 0; k < rc->interfaces->count; k++) fcListAdd(c, rc->interfaceTypeArgs, NULL); }
+            rc->interfaceTypeArgs->items[i] = fgSplitStrPr(c, mark + 1);
+            rc->interfaces->items[i] = (void*)fcStrN(c, name, (size_t)(mark - name));
+        }
+    }
     rc->baseTypeArgs = prOptStrList(r);
     rc->keptMembers = prOptStrList(r);
     for (n = prCount(r); n > 0; n--) { fcListAdd(c, rc->fieldNames, (void*)prName(r)); fcListAdd(c, rc->fieldInits, prProtoNeeded(r, "a field without its initializer")); }
@@ -33739,6 +33953,88 @@ static const char* TArgOfExpr(FgGen* g, const char* cls, int k, const char* owne
     return fcFmt(g->c, "%s(%s)", TArgOfFn(g, cls, k), ownerObj);
 }
 
+/* ---- type arguments through the chain, nested (DECISIONS Nachtrag 19.12.2026 (3)) ---- */
+/* The k-th type argument of `cls` - the class, a base class or an interface of the chain of `rc` - as a text in terms of rc's own type arguments ("$j": its
+ * j-th; "" `any`; "KeyValuePair<$0,$1>" ...); NULL: `cls` is not in the chain (vmTypeArgFrom of the VM: the same walk). */
+static const char* ViewToken(FgGen* g, const FcRtClass* rc, const char* cls, int k) {
+    FcList* args = NULL;   /* (NULL: rc's own, "$j" is its j-th) */
+    int i;
+    for (; rc; rc = rc->base) {
+        if (streq0(rc->name, cls)) return !args ? fcFmt(g->c, "$%d", k) : k < args->count ? (const char*)args->items[k] : "";
+        for (i = 0; i < rc->interfaces->count; i++)
+            if (streq0((const char*)rc->interfaces->items[i], cls)) {
+                FcList* texts = rc->interfaceTypeArgs && i < rc->interfaceTypeArgs->count ? (FcList*)rc->interfaceTypeArgs->items[i] : NULL;
+                const char* t;
+                if (!texts || k >= texts->count) return "";
+                t = (const char*)texts->items[k];
+                return args ? fcTypeTextSubst(g->c, t, args) : t;
+            }
+        {
+            FcList* next = fcListNew(g->c);
+            if (rc->baseTypeArgs)
+                for (i = 0; i < rc->baseTypeArgs->count; i++) {
+                    const char* t = (const char*)rc->baseTypeArgs->items[i];
+                    fcListAdd(g->c, next, (void*)(args ? fcTypeTextSubst(g->c, t, args) : t));
+                }
+            args = next;
+        }
+    }
+    return NULL;
+}
+/* The C of a type argument's text (`const TArg*`): "" and "any" NULL, a constant one its TArg, `$...` through `dollar` (the type parameters of the code around,
+ * of an object, of a TArg), a nested one with them `fireTArgCompose(&ta_List, 1, ...)`. */
+typedef const char* (*FgDollarFn)(FgGen* g, const char* token, void* ctx);
+static const char* TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, void* ctx) {
+    FcList* parts;
+    FcBuf b = {0};
+    const char* lt;
+    int i, depth = 0;
+    size_t start;
+    if (!token || !*token || streq0(token, "any")) return "NULL";
+    if (token[0] == '$') return dollar(g, token, ctx);
+    if (!strchr(token, '$')) return TArgRef(g, token);
+    lt = strchr(token, '<');
+    parts = fcListNew(g->c);
+    for (start = (size_t)(lt - token) + 1, i = (int)start; token[i]; i++) {
+        if (token[i] == '<') depth++;
+        else if (token[i] == '>') { if (depth == 0) { fcListAdd(g->c, parts, (void*)fcStrN(g->c, token + start, (size_t)i - start)); break; } depth--; }
+        else if (token[i] == ',' && depth == 0) { fcListAdd(g->c, parts, (void*)fcStrN(g->c, token + start, (size_t)i - start)); start = (size_t)i + 1; }
+    }
+    {   /* (the template: a TArg "List<any>" of the same number - its objArg reaches them, its asArg, its head and its test are those of the composed one) */
+        FcBuf anyText = {0};
+        fcBufPut(&anyText, token, (size_t)(lt - token) + 1);
+        for (i = 0; i < parts->count; i++) fcBufStr(&anyText, i ? ",any" : "any");
+        fcBufChar(&anyText, '>');
+        fcBufFmt(&b, "fireTArgCompose(%s, %d", TArgRef(g, fcBufDone(g->c, &anyText)), parts->count);
+    }
+    for (i = 0; i < parts->count; i++) fcBufFmt(&b, ", %s", TokenCExpr(g, (const char*)parts->items[i], dollar, ctx));
+    fcBufChar(&b, ')');
+    return fcBufDone(g->c, &b);
+}
+/* `$j` of an object's type arguments (ctx: the C of the Obj*) / of a TArg's (ctx: the C of the const TArg*) */
+static const char* DollarOfObj(FgGen* g, const char* token, void* ctx) { const char* o = (const char*)ctx; return fcFmt(g->c, "(objTArgs(%s) ? objTArgs(%s)[%d] : NULL)", o, o, atoi(token + 1)); }
+static const char* DollarOfTArg(FgGen* g, const char* token, void* ctx) { const char* t = (const char*)ctx; int j = atoi(token + 1); return fcFmt(g->c, "(%d < %s->nargs ? %s->args[%d] : NULL)", j, t, t, j); }
+/* `$k@` (of the call: callTArgs) and `$k@Class` (of the object ownerObj) of the code around (ClassGuard, TArgsExpr) */
+typedef struct FgDollarAround { const char* callTArgs; const char* ownerObj; } FgDollarAround;
+static const char* DollarAround(FgGen* g, const char* a, void* ctx) {
+    FgDollarAround* d = (FgDollarAround*)ctx;
+    size_t al = strlen(a);
+    if (a[al - 1] == '@') return d->callTArgs ? fcFmt(g->c, "(%s ? %s[%d] : NULL)", d->callTArgs, d->callTArgs, atoi(a + 1)) : "NULL";
+    if (d->ownerObj && !streq0(d->ownerObj, "NULL") && strchr(a, '@')) { int at = fgIndexOf(a, '@'); return TArgOfExpr(g, a + at + 1, atoi(a + 1), d->ownerObj); }
+    return "NULL";
+}
+/* The class (or interface) name at the head of a type argument's text ("List<int>": "List"); NULL: no class or interface of the program */
+static bool fgIsInterfaceName(FgGen* g, const char* name) {
+    FC_DICT_EACH(g->program->program->classes, e) if (fcListHasStr(((FcRtClass*)e->value)->interfaces, name)) return true;
+    return false;
+}
+static const char* TArgHeadOf(FgGen* g, const char* text) {
+    const char* lt = strchr(text, '<');
+    const char* head = lt ? fcStrN(g->c, text, (size_t)(lt - text)) : text;
+    if (fgClassOf(g, head) || (lt && fgIsInterfaceName(g, head))) return head;
+    return NULL;
+}
+
 /* The check of a declaration with a class, an interface or a constrained type parameter (a parameter, a field) */
 static const char* ClassGuard(FgGen* g, const char* value, const char* spec, const char* what, const char* ownerObj, const char* callTArgs, const char* afterText) {
     FgSpec* parsed = FG_SPEC(spec);
@@ -33783,30 +34079,31 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
     /* (DECISIONS D10; the raw form - no type argument, `th_` NULL - is no `List<int>`: Nachtrag 19.12.2026, option 1. The check runs only for an object of the
      * declared class (`fitsText`) - its chain reaches it, so a NULL is its raw form, not a type argument that is not known; another object is the error of the
      * class above) */
-    if (parsed->typeParamIndex < 0 && parsed->typeArgs && (genericRc = DeclaredClass(g, spec)) != NULL) {
+    /* (an interface the same way - the type arguments its class gives it, DECISIONS Nachtrag 19.12.2026 (3) -, and nested: targFits compares a `List<List<int>>`
+     * with a `List<List<any>>` to the end) */
+    genericRc = NULL;
+    if (parsed->typeParamIndex < 0 && parsed->typeArgs && ((genericRc = DeclaredClass(g, spec)) != NULL || (fgSpecSingleName(parsed) && fgIsInterfaceName(g, fgSpecSingleName(parsed))))) {
         FcList* wanted = fcListNew(g->c);
         bool anyKnown = false;
+        const char* declaredName = genericRc ? genericRc->name : fgSpecSingleName(parsed);
+        FgDollarAround around;
         int i;
+        around.callTArgs = callTArgs; around.ownerObj = ownerObj;
         for (i = 0; i < parsed->typeArgs->count; i++) {
-            const char* a = (const char*)parsed->typeArgs->items[i];
-            const char* w;
-            size_t al = strlen(a);
-            if (al == 0) w = "NULL";
-            else if (a[0] != '$') w = TArgRef(g, a);
-            else if (a[al - 1] == '@') w = callTArgs ? fcFmt(g->c, "(%s ? %s[%d] : NULL)", callTArgs, callTArgs, atoi(a + 1)) : "NULL";
-            else if (!streq0(ownerObj, "NULL")) { int at = fgIndexOf(a, '@'); w = TArgOfExpr(g, a + at + 1, atoi(a + 1), ownerObj); }
-            else w = "NULL";
+            const char* w = TokenCExpr(g, (const char*)parsed->typeArgs->items[i], DollarAround, &around);
             fcListAdd(g->c, wanted, (void*)w);
             if (!streq0(w, "NULL")) anyKnown = true;
         }
         if (anyKnown) {
             FcBuf fill = {0};
             fcBufStr(&fill, "");
-            for (k = 0; k < wanted->count; k++) fcBufFmt(&fill, " tw_[%d] = %s; th_[%d] = %s;", k, (const char*)wanted->items[k], k, TArgOfExpr(g, genericRc->name, k, fcFmt(g->c, "objAt(%s)", value)));
-            altCheck = fcFmt(g->c, "%s if (%s.kind == K_Class && leafAlive(%s)%s) { const TArg* tw_[%d]; const TArg* th_[%d]; int ti_;%s for (ti_ = 0; ti_ < %d; ti_++) if (FIRE_UNLIKELY(tw_[ti_] && (!th_[ti_] || (tw_[ti_] != th_[ti_]%s && !(th_[ti_]->isA && typeNameIn(tw_[ti_]->display, th_[ti_]->isA)))) && !targIsAny(tw_[ti_]))) { guardTypeArgsFailed(%s, tw_, th_, %d, %s); break; } }",
+            for (k = 0; k < wanted->count; k++) fcBufFmt(&fill, " tw_[%d] = %s; th_[%d] = %s;", k, (const char*)wanted->items[k], k, TArgOfExpr(g, declaredName, k, fcFmt(g->c, "objAt(%s)", value)));
+            altCheck = fcFmt(g->c, "%s if (%s.kind == K_Class && leafAlive(%s)%s) { const TArg* tw_[%d]; const TArg* th_[%d]; int ti_;%s for (ti_ = 0; ti_ < %d; ti_++) if (FIRE_UNLIKELY(tw_[ti_] != th_[ti_] && !targFits(tw_[ti_], th_[ti_], %d))) { %s; break; } }",
                 altCheck, value, value, fitsText ? fcFmt(g->c, " && (%s)", fitsText) : "", wanted->count, wanted->count, fcBufDone(g->c, &fill), wanted->count,
                 /* (per module: with modules the texts count - a `Dictionary<string, string>` of the program in a field of a library) */
-                Modular ? " && strcmp(tw_[ti_]->display, th_[ti_]->display) != 0" : "", CString(g, parsed->display), wanted->count, CString(g, what));
+                Modular ? 1 : 0,
+                genericRc ? fcFmt(g->c, "guardTypeArgsFailed(%s, tw_, th_, %d, %s)", CString(g, parsed->display), wanted->count, CString(g, what))
+                          : fcFmt(g->c, "guardIfaceTypeArgsFailed(%s, %s, tw_, th_, %d, %s)", value, CString(g, parsed->display), wanted->count, CString(g, what)));
         }
     }
     if (parsed->typeParamIndex < 0) return altCheck;
@@ -33856,7 +34153,27 @@ static bool ArrayOfTypeArg(FgGen* g, const char* typeArg, int* elem, const char*
     return true;
 }
 
-/* The TArg of a type argument text (`&ta_N`; NULL for "": not known). */
+/* A nested type argument's text ("Dictionary<string,List<int>>") -> its head and its type arguments at the top level (NULL: not nested). */
+static FcList* TArgNestedParts(FgGen* g, const char* text, const char** head) {
+    const char* lt = strchr(text, '<');
+    FcList* parts;
+    int i, depth = 0;
+    size_t start;
+    if (!lt || text[0] == '$') return NULL;
+    *head = fcStrN(g->c, text, (size_t)(lt - text));
+    parts = fcListNew(g->c);
+    for (start = (size_t)(lt - text) + 1, i = (int)start; text[i]; i++) {
+        if (text[i] == '<') depth++;
+        else if (text[i] == '>') { if (depth == 0) { fcListAdd(g->c, parts, (void*)fcStrN(g->c, text + start, (size_t)i - start)); break; } depth--; }
+        else if (text[i] == ',' && depth == 0) { fcListAdd(g->c, parts, (void*)fcStrN(g->c, text + start, (size_t)i - start)); start = (size_t)i + 1; }
+    }
+    return parts;
+}
+/* The text a TArg is tested and typed by: the head of a nested one ("List<int>": List - its type arguments are checked by objFitsTArgs) */
+static const char* TArgPlainText(FgGen* g, const char* text) { const char* head; return TArgNestedParts(g, text, &head) ? head : text; }
+
+/* The TArg of a type argument text (`&ta_N`; NULL for "": not known). A nested one registers its type arguments and its head first (DECISIONS Nachtrag
+ * 19.12.2026 (3)), and the targOf_ functions of its class for its objArg. */
 static const char* TArgRef(FgGen* g, const char* text) {
     void* v;
     int id;
@@ -33865,10 +34182,18 @@ static const char* TArgRef(FgGen* g, const char* text) {
     else {
         int elem;
         const char* elemText;
+        const char* head = NULL;
+        FcList* parts = TArgNestedParts(g, text, &head);
+        const char* plain = parts ? head : text;
+        if (parts) {
+            int k;
+            TArgRef(g, head);
+            for (k = 0; k < parts->count; k++) { const char* p = (const char*)parts->items[k]; if (!streq0(p, "any")) TArgRef(g, p); TArgOfExpr(g, head, k, "o"); }
+        }
         id = fcDictCount(g->targIds);
         fcDictPut(g->targIds, fcStr(g->c, text), FC_IVAL(id + 1));
-        HoldsExpr(g, "v", fgConditionOf(g->c, g->condCache, text));
-        if (ArrayOfTypeArg(g, text, &elem, &elemText) && elemText) ArrClassId(g, elemText);
+        HoldsExpr(g, "v", fgConditionOf(g->c, g->condCache, plain));
+        if (ArrayOfTypeArg(g, plain, &elem, &elemText) && elemText) ArrClassId(g, elemText);
     }
     return fcFmt(g->c, "&%sta_%d", Px, id);
 }
@@ -33922,7 +34247,13 @@ static const char* TArgsExpr(FgGen* g, FgFunc* f, const char* text) {
         const char* t = (const char*)parts->items[i];
         const char* part;
         fcBufStr(&b, ", ");
-        if (t[0] != '$') part = TArgRef(g, t);
+        if (t[0] != '$' && strchr(t, '$')) {   /* (nested, `List<$0@Box>`: made at run time - DECISIONS Nachtrag 19.12.2026 (3)) */
+            FgDollarAround around;
+            around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
+            around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
+            part = TokenCExpr(g, t, DollarAround, &around);
+        }
+        else if (t[0] != '$') part = TArgRef(g, t);
         else {
             int at = fgIndexOf(t, '@');
             int k = atoi(t + 1);
@@ -33959,69 +34290,158 @@ static FcList* fgByValue(FgGen* g, const FcDict* d) {
     if (l->count > 1) qsort(l->items, (size_t)l->count, sizeof(void*), fgCmpIdValue);
     return l;
 }
+/* The display of a type argument's text, nested: "Dictionary<string, List<int>>" (vmTTextDisplayAt of the VM, fireTArgCompose: the same) */
+static const char* fgDisplayNested(FgGen* g, const char* text) {
+    const char* head;
+    FcList* parts = TArgNestedParts(g, text, &head);
+    FcBuf b = {0};
+    int k;
+    if (!parts) return streq0(text, "any") ? "any" : fgDisplayOf(g->c, text);
+    fcBufFmt(&b, "%s<", fgDisplayOf(g->c, head));
+    for (k = 0; k < parts->count; k++) fcBufFmt(&b, "%s%s", k ? ", " : "", fgDisplayNested(g, (const char*)parts->items[k]));
+    fcBufChar(&b, '>');
+    return fcBufDone(g->c, &b);
+}
+/* tav_<Class>: the type arguments of a TArg of the class `head` as the class itself, a base class or an interface of its chain (TArg.asArg) */
+static const char* TArgAsArgFn(FgGen* g, const char* head) {
+    FcBuf sb = {0};
+    const FcRtClass* rc = fgClassOf(g, head);
+    const FcRtClass* c;
+    FcDict* seen = fcDictNew(g->c, FC_KEY_STR);
+    int i, j;
+    fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg* %stav_%s(const TArg* t, const char* cls, int k) {\n    (void)t; (void)k;\n", Px, Mangle(g, head));
+    for (c = rc; c; c = c->base) {
+        FcList* names = fcListNew(g->c);
+        FcList* counts = fcListNew(g->c);
+        fcListAdd(g->c, names, (void*)c->name);
+        fcListAdd(g->c, counts, FC_IVAL(c->decl && c->decl->typeParams ? c->decl->typeParams->count : 0));
+        for (i = 0; i < c->interfaces->count; i++) {
+            FcList* texts = c->interfaceTypeArgs && i < c->interfaceTypeArgs->count ? (FcList*)c->interfaceTypeArgs->items[i] : NULL;
+            fcListAdd(g->c, names, c->interfaces->items[i]);
+            fcListAdd(g->c, counts, FC_IVAL(texts ? texts->count : 0));
+        }
+        for (i = 0; i < names->count; i++) {
+            const char* n = (const char*)names->items[i];
+            int count = FC_VALI(counts->items[i]);
+            if (!fcSetAdd(seen, n)) continue;
+            fcBufFmt(&sb, "    if (strcmp(cls, %s) == 0) ", CString(g, n));
+            if (count == 0) { fcBufStr(&sb, "return NULL;\n"); continue; }
+            fcBufStr(&sb, "switch (k) { ");
+            for (j = 0; j < count; j++) {
+                const char* tok = ViewToken(g, rc, n, j);
+                fcBufFmt(&sb, "case %d: return %s; ", j, tok ? TokenCExpr(g, tok, DollarOfTArg, (void*)"t") : "NULL");
+            }
+            fcBufStr(&sb, "default: return NULL; }\n");
+        }
+    }
+    fcBufStr(&sb, "    return NULL;\n}\n");
+    return fcBufDone(g->c, &sb);
+}
 static const char* TArgTables(FgGen* g, bool withTargOf) {
     FcBuf targOfCode = {0};
+    FcBuf viewCode = {0};
     FcBuf sb = {0};
-    FcList* targOfs;
+    FcDict* targOfDone = fcDictNew(g->c, FC_KEY_STR);
+    FcDict* asArgDone = fcDictNew(g->c, FC_KEY_STR);
+    FcDict* objArgArity = fcDictNew(g->c, FC_KEY_STR);
     FcList* byId;
+    bool changed = true;
     int i;
     fcBufStr(&targOfCode, "");
+    fcBufStr(&viewCode, "");
     fcBufStr(&sb, "");
-    targOfs = fcListNew(g->c);
-    if (withTargOf) { FC_DICT_EACH(g->targOfs, e) fcListAdd(g->c, targOfs, e->value); }
-    if (targOfs->count > 1) qsort(targOfs->items, (size_t)targOfs->count, sizeof(void*), fgCmpTargOf);
-    for (i = 0; i < targOfs->count; i++) {
-        FgNameArgc* t = (FgNameArgc*)targOfs->items[i];
-        const char* cls = t->name;
-        int k = t->argc, ci;
-        FcList* caseIds = fcListNew(g->c);
-        FcList* caseExprs = fcListNew(g->c);
-        FcList* groups = fcListNew(g->c);
-        if (Modular) { fcBufStr(&targOfCode, ModTArgOf(g, cls, k)); continue; }
-        for (ci = 0; ci < g->classList->count; ci++) {
-            FgClassInfo* info = (FgClassInfo*)g->classList->items[ci];
-            FcList* args = NULL;
-            const FcRtClass* rc = info->rc;
-            const char* token;
-            const char* expr;
-            while (rc && !streq0(rc->name, cls)) {
-                FcList* given = rc->baseTypeArgs ? rc->baseTypeArgs : fcListNew(g->c);
-                FcList* outer = args;
-                int j;
-                args = fcListNew(g->c);
-                for (j = 0; j < given->count; j++) {
-                    const char* tt = (const char*)given->items[j];
-                    if (tt[0] != '$' || !outer) fcListAdd(g->c, args, (void*)tt);
-                    else { int jj = atoi(tt + 1); fcListAdd(g->c, args, (void*)(jj < outer->count ? (const char*)outer->items[jj] : "")); }
-                }
-                rc = rc->base;
+    /* (until nothing new: the functions of a round can name type arguments and targOf_ functions that were not there - DECISIONS Nachtrag 19.12.2026 (3)) */
+    while (changed) {
+        FcList* targOfs = fcListNew(g->c);
+        changed = false;
+        if (withTargOf) { FC_DICT_EACH(g->targOfs, e) if (!fcDictHas(targOfDone, e->key)) { fcListAdd(g->c, targOfs, e->value); fcSetAdd(targOfDone, e->key); } }
+        if (targOfs->count > 1) qsort(targOfs->items, (size_t)targOfs->count, sizeof(void*), fgCmpTargOf);
+        if (targOfs->count) changed = true;
+        for (i = 0; i < targOfs->count; i++) {
+            FgNameArgc* t = (FgNameArgc*)targOfs->items[i];
+            const char* cls = t->name;
+            int k = t->argc, ci;
+            FcList* caseIds = fcListNew(g->c);
+            FcList* caseExprs = fcListNew(g->c);
+            FcList* groups = fcListNew(g->c);
+            if (Modular) { fcBufStr(&targOfCode, ModTArgOf(g, cls, k)); continue; }
+            for (ci = 0; ci < g->classList->count; ci++) {
+                FgClassInfo* info = (FgClassInfo*)g->classList->items[ci];
+                const char* token = ViewToken(g, info->rc, cls, k);
+                const char* expr;
+                if (!token) continue;
+                expr = TokenCExpr(g, token, DollarOfObj, (void*)"o");
+                fcListAdd(g->c, caseIds, FC_IVAL(info->id));
+                fcListAdd(g->c, caseExprs, (void*)expr);
+                if (!fcListHasStr(groups, expr)) fcListAdd(g->c, groups, (void*)expr);
             }
-            if (!rc) continue;
-            token = !args ? fcFmt(g->c, "$%d", k) : k < args->count ? (const char*)args->items[k] : "";
-            expr = !*token ? "NULL" : token[0] == '$' ? fcFmt(g->c, "(objTArgs(o) ? objTArgs(o)[%s] : NULL)", token + 1) : TArgRef(g, token);
-            fcListAdd(g->c, caseIds, FC_IVAL(info->id));
-            fcListAdd(g->c, caseExprs, (void*)expr);
-            if (!fcListHasStr(groups, expr)) fcListAdd(g->c, groups, (void*)expr);
+            fcBufFmt(&targOfCode, "FIRE_MAYBE_UNUSED %sinline const TArg* targOf_%s_%d(Obj* o) {\n", HelperStorage, Mangle(g, cls), k);
+            fcBufStr(&targOfCode, "    if (!o) return NULL;\n");
+            fcBufStr(&targOfCode, "    switch (o->cls) {\n");
+            for (ci = 0; ci < groups->count; ci++) {
+                int m;
+                fcBufStr(&targOfCode, "        ");
+                for (m = 0; m < caseIds->count; m++) if (streq0((const char*)caseExprs->items[m], (const char*)groups->items[ci])) fcBufFmt(&targOfCode, "case %d: ", FC_VALI(caseIds->items[m]));
+                fcBufFmt(&targOfCode, "return %s;\n", (const char*)groups->items[ci]);
+            }
+            fcBufStr(&targOfCode, "        default: return NULL;\n");
+            fcBufStr(&targOfCode, "    }\n");
+            fcBufStr(&targOfCode, "}\n");
         }
-        fcBufFmt(&targOfCode, "FIRE_MAYBE_UNUSED %sinline const TArg* targOf_%s_%d(Obj* o) {\n", HelperStorage, Mangle(g, cls), k);
-        fcBufStr(&targOfCode, "    if (!o) return NULL;\n");
-        fcBufStr(&targOfCode, "    switch (o->cls) {\n");
-        for (ci = 0; ci < groups->count; ci++) {
-            int m;
-            fcBufStr(&targOfCode, "        ");
-            for (m = 0; m < caseIds->count; m++) if (streq0((const char*)caseExprs->items[m], (const char*)groups->items[ci])) fcBufFmt(&targOfCode, "case %d: ", FC_VALI(caseIds->items[m]));
-            fcBufFmt(&targOfCode, "return %s;\n", (const char*)groups->items[ci]);
+        {   /* (the asArg of every class a TArg names; the arity of the objArg of every head of a nested one) */
+            FcDict* headSet = fcDictNew(g->c, FC_KEY_STR);
+            FcList* heads;
+            FC_DICT_EACH(g->targIds, e) {
+                const char* text = (const char*)e->key;
+                const char* nh = NULL;
+                FcList* parts = TArgNestedParts(g, text, &nh);
+                const char* head = TArgHeadOf(g, text);
+                if (parts && nh) {
+                    void* was;
+                    if (!fcDictTry(objArgArity, nh, &was) || FC_VALI(was) < parts->count) fcDictPut(objArgArity, nh, FC_IVAL(parts->count));
+                }
+                if (head && fgClassOf(g, head) && !fcDictHas(asArgDone, head)) fcSetAdd(headSet, head);
+            }
+            heads = fgSortedKeys(g->c, headSet, true);
+            for (i = 0; i < heads->count; i++) {
+                fcSetAdd(asArgDone, (const char*)heads->items[i]);
+                fcBufStr(&viewCode, TArgAsArgFn(g, (const char*)heads->items[i]));
+                changed = true;
+            }
         }
-        fcBufStr(&targOfCode, "        default: return NULL;\n");
-        fcBufStr(&targOfCode, "    }\n");
-        fcBufStr(&targOfCode, "}\n");
+    }
+    {   /* tao_<Head>: an object's type arguments as that class or interface (TArg.objArg), through its targOf_ functions */
+        FcList* heads = fgSortedKeys(g->c, objArgArity, true);
+        for (i = 0; i < heads->count; i++) {
+            const char* head = (const char*)heads->items[i];
+            int n = FC_VALI(fcDictGet(objArgArity, head)), k;
+            fcBufFmt(&viewCode, "FIRE_MAYBE_UNUSED static const TArg* %stao_%s(Obj* o, int k) { switch (k) { ", Px, Mangle(g, head));
+            for (k = 0; k < n; k++) fcBufFmt(&viewCode, "case %d: return %s(o); ", k, TArgOfFn(g, head, k));
+            fcBufStr(&viewCode, "default: return NULL; } }\n");
+        }
+    }
+    {   /* (the declarations of the view functions before the TArgs that point at them) */
+        FC_DICT_EACH(asArgDone, e) fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg* %stav_%s(const TArg* t, const char* cls, int k);\n", Px, Mangle(g, (const char*)e->key));
+        FC_DICT_EACH(objArgArity, e) fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg* %stao_%s(Obj* o, int k);\n", Px, Mangle(g, (const char*)e->key));
     }
     byId = fgByValue(g, g->targIds);
+    {   /* (a nested TArg after those it names: by depth) */
+        FcList* ordered = fcListNew(g->c);
+        int depth, maxDepth = 0;
+        for (i = 0; i < byId->count; i++) { const char* t = (const char*)((FcDictEntry*)byId->items[i])->key; int d = 0; const char* q; for (q = t; *q; q++) if (*q == '<') d++; if (d > maxDepth) maxDepth = d; }
+        for (depth = 0; depth <= maxDepth; depth++)
+            for (i = 0; i < byId->count; i++) { const char* t = (const char*)((FcDictEntry*)byId->items[i])->key; int d = 0; const char* q; for (q = t; *q; q++) if (*q == '<') d++; if (d == depth) fcListAdd(g->c, ordered, byId->items[i]); }
+        byId = ordered;
+    }
     for (i = 0; i < byId->count; i++) {
         FcDictEntry* e = (FcDictEntry*)byId->items[i];
         const char* text = (const char*)e->key;
+        const char* nestedHead = NULL;
+        FcList* parts = TArgNestedParts(g, text, &nestedHead);
+        const char* plain = parts ? nestedHead : text;
+        const char* head = TArgHeadOf(g, text);
         int id = FC_VALI(e->value) - 1, arrElem = 0, arrClass = 0, elemOfArg;
-        const FgCond* condition = fgConditionOf(g->c, g->condCache, text);
+        const FgCond* condition = fgConditionOf(g->c, g->condCache, plain);
         const char* holds = HoldsExpr(g, "v", condition);
         const char* kind = "0";
         const char* adapt = "NULL";
@@ -34029,6 +34449,7 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
         const char* nd;
         const char* elemText;
         const char* isA;
+        const char* nestedFields;
         if (fgNumberDemand(g->c, text, &nk, &nd)) {
             const char* demand = fgTrimStart(nd, '#');
             kind = streq0(nk, "int") ? "K_Int" : "K_Float";
@@ -34040,10 +34461,19 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
             }
         }
         fcBufFmt(&sb, "static bool %stah_%d(Value v) { return %s; }\n", Px, id, holds);
-        if (ArrayOfTypeArg(g, text, &elemOfArg, &elemText)) { arrElem = elemOfArg + 1; arrClass = elemText ? ArrClassId(g, elemText) : 0; }
-        isA = IsANames(g, text, fcFmt(g->c, "%stai_%d", Px, id), &sb);
-        fcBufFmt(&sb, "static const TArg %sta_%d = {%s, %stah_%d, %s, %s, %s, %d, %d, %s%s};\n", Px, id, CString(g, fgDisplayOf(g->c, text)), Px, id,
-            fcStartsWith(text, "float") && fgNumberDemand(g->c, text, NULL, NULL) ? "true" : "false", kind, adapt, arrElem, arrClass, isA, ArrClassMap(g, arrClass));
+        if (ArrayOfTypeArg(g, plain, &elemOfArg, &elemText)) { arrElem = elemOfArg + 1; arrClass = elemText ? ArrClassId(g, elemText) : 0; }
+        isA = IsANames(g, plain, fcFmt(g->c, "%stai_%d", Px, id), &sb);
+        if (parts) {
+            FcList* refs = fcListNew(g->c);
+            int k;
+            for (k = 0; k < parts->count; k++) fcListAdd(g->c, refs, (void*)TArgRef(g, streq0((const char*)parts->items[k], "any") ? "" : (const char*)parts->items[k]));
+            fcBufFmt(&sb, "static const TArg* const %sta_%d_a[] = {%s};\n", Px, id, fgJoin(g->c, refs, ", "));
+        }
+        nestedFields = fcFmt(g->c, ", %s, %s, %d, %s, %s", head ? CString(g, head) : "NULL", parts ? fcFmt(g->c, "%sta_%d_a", Px, id) : "NULL", parts ? parts->count : 0,
+            parts && head && fcDictHas(objArgArity, head) ? fcFmt(g->c, "%stao_%s", Px, Mangle(g, head)) : "NULL",
+            head && fcDictHas(asArgDone, head) ? fcFmt(g->c, "%stav_%s", Px, Mangle(g, head)) : "NULL");
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg %sta_%d = {%s, %stah_%d, %s, %s, %s, %d, %d, %s%s%s};\n", Px, id, CString(g, fgDisplayNested(g, text)), Px, id,
+            fcStartsWith(text, "float") && fgNumberDemand(g->c, text, NULL, NULL) ? "true" : "false", kind, adapt, arrElem, arrClass, isA, ArrClassMap(g, arrClass), nestedFields);
     }
     byId = fgByValue(g, g->targListIds);
     for (i = 0; i < byId->count; i++) {
@@ -34064,6 +34494,7 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
         fcBufFmt(&sb, "static const char* const %stio_%d[] = {%s, NULL};\n", Px, FC_VALI(e->value) - 1, fgJoin(g->c, cs, ", "));
     }
     fcBufStr(&sb, fcBufDone(g->c, &targOfCode));
+    fcBufStr(&sb, fcBufDone(g->c, &viewCode));
     return fcBufDone(g->c, &sb);
 }
 
@@ -39734,10 +40165,20 @@ static FcList* JsonTypeArgTexts(FgGen* g, const char* type) {
     FcList* parts;
     int i;
     if (!lt || n == 0 || type[n - 1] != '>') return r;
-    parts = fgSplit(g->c, fcStrN(g->c, lt + 1, (size_t)(type + n - 1 - (lt + 1))), ',');
+    {   /* (at the top level only: "Dictionary<string,List<int>>" has two; a nested one is a TArg too, with its own - DECISIONS Nachtrag 19.12.2026 (3)) */
+        int depth = 0;
+        size_t start = (size_t)(lt - type) + 1, k;
+        parts = fcListNew(g->c);
+        for (k = start; k < n - 1; k++) {
+            if (type[k] == '<') depth++;
+            else if (type[k] == '>') depth--;
+            else if (type[k] == ',' && depth == 0) { fcListAdd(g->c, parts, (void*)fcStrN(g->c, type + start, k - start)); start = k + 1; }
+        }
+        fcListAdd(g->c, parts, (void*)fcStrN(g->c, type + start, n - 1 - start));
+    }
     for (i = 0; i < parts->count; i++) {
         const char* arg = fgTrim(g->c, (const char*)parts->items[i]);
-        if (!*arg || strchr(arg, '<') || strchr(arg, '$') || strchr(arg, '[')) continue;
+        if (!*arg || strchr(arg, '$') || strchr(arg, '[') || strchr(arg, ' ')) continue;
         fcListAdd(g->c, r, (void*)arg);
     }
     return r;
@@ -43390,6 +43831,7 @@ static bool psDefLine(const char* s, const char* e, const char* prefix, const Ps
     size_t pl = strlen(prefix), fl = strlen(fam);
     const char* p = s;
     while (p < e && (*p == ' ' || *p == '\t')) p++;
+    if ((size_t)(e - p) > 18 && strncmp(p, "FIRE_MAYBE_UNUSED ", 18) == 0) p += 18;
     if ((size_t)(e - p) < pl + nm->pxLen + fl + 1 || strncmp(p, prefix, pl) != 0) return false;
     p += pl;
     if (strncmp(p, nm->px, nm->pxLen) != 0) return false;
@@ -45731,7 +46173,7 @@ static FgStep StepCoreNative(FgSC* x) {
             }
         if (streq0(native, "__type_arg") && argc == 1) {
             const char* index = SR(first);
-            if (f->hasCallTArgs) { const char* t0 = T(first); E("{ Value ix_ = %s; %s = ctargs && ix_.kind == K_Int && ix_.i >= 0 && ctargs[ix_.i] && ctargs[ix_.i]->display ? strFromUtf8(ctargs[ix_.i]->display, &%s) : Undef(); }", index, t0, OwnerList()); }
+            if (f->hasCallTArgs) { const char* t0 = T(first); E("{ Value ix_ = %s; %s = ctargs && ix_.kind == K_Int && ix_.i >= 0 && ctargs[ix_.i] && ctargs[ix_.i]->display ? fireTypeArgName(ctargs[ix_.i], &%s) : Undef(); }", index, t0, OwnerList()); }
             else E("%s = Undef();", T(first));
             d = first + 1; SetR(first, false); return Next();
         }
@@ -46573,6 +47015,23 @@ static FgStep StepCore2(FgSC* x) {
                 s = S(d - 1);
                 E("if (FIRE_UNLIKELY(!arrCastFits(%s, %s, %s, %d, %s, 1))) arrCastFailed(%s, %s, %s, %d, %s);", s, CString(g, elem), CString(g, fcPlainName(g->c, elem)), rank, fn,
                     s, CString(g, elem), CString(g, castName), rank, fn);
+                Check();
+                return Next();
+            }
+            if (strchr(castName, '<')) {
+                /* `x!List<int>`, `x!List<T>` (DECISIONS Nachtrag 19.12.2026 (3)): the class, then the type arguments the object has as it (objFitsTArgs; those
+                 * of the code around composed at run time) - vmCastTypeArgs of the VM, the same texts */
+                const char* head = TArgPlainText(g, castName);
+                const char* wanted;
+                FgDollarAround around;
+                around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
+                around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
+                wanted = TokenCExpr(g, castName, DollarAround, &around);
+                fcSetAdd(g->isOfTypes, head);
+                s = S(d - 1);
+                E("if (FIRE_UNLIKELY(%s.kind != K_Undefined)) { const TArg* tw_ = %s; if (FIRE_UNLIKELY(%s.kind == K_Class && !leafAlive(%s))) destroyedError(%s); "
+                  "else if (FIRE_UNLIKELY(!%s(%s))) castFailed(%s, tw_->display); else if (FIRE_UNLIKELY(!objFitsTArgs(%s, tw_))) castTArgsFailed(%s, tw_); }",
+                  s, wanted, s, s, s, IsOfFn(g, head), s, s, s, s);
                 Check();
                 return Next();
             }
@@ -50994,29 +51453,12 @@ static const char* ModClassScore(FgGen* g, const char* name) {
     return fcBufDone(g->c, &sb);
 }
 
-/* The type argument `k` of the generic class `cls` for an object of the class `ci` (its own, or given by a class of its chain), NULL: `ci` is not derived from it. */
+/* The type argument `k` of the generic class or interface `cls` for an object of the class `ci` (its own, or given by a class of its chain or an interface it
+ * implements: ViewToken), NULL: `ci` is not derived from it. */
 static const char* TArgCaseExpr(FgGen* g, const FcRtClass* ci, const char* cls, int k, const char* obj) {
-    FcList* args = NULL;   /* (NULL: the class's own type arguments; "$j" is its j-th) */
-    const FcRtClass* rc = ci;
-    const char* token;
-    int i;
-    if (!obj) obj = "o";
-    while (rc && !streq0(rc->name, cls)) {
-        FcList* given = rc->baseTypeArgs ? rc->baseTypeArgs : fcListNew(g->c);
-        FcList* outer = args;
-        args = fcListNew(g->c);
-        for (i = 0; i < given->count; i++) {
-            const char* t = (const char*)given->items[i];
-            if (t[0] != '$' || !outer) fcListAdd(g->c, args, (void*)t);
-            else { int j = atoi(t + 1); fcListAdd(g->c, args, j < outer->count ? outer->items[j] : (void*)""); }
-        }
-        rc = rc->base;
-    }
-    if (!rc) return NULL;
-    token = !args ? fcFmt(g->c, "$%d", k) : k < args->count ? (const char*)args->items[k] : "";
-    return !*token ? "NULL"
-        : token[0] == '$' ? fcFmt(g->c, "(objTArgs(%s) ? objTArgs(%s)[%s] : NULL)", obj, obj, token + 1)
-        : TArgRef(g, token);
+    const char* token = ViewToken(g, ci, cls, k);
+    if (!token) return NULL;
+    return TokenCExpr(g, token, DollarOfObj, (void*)(obj ? obj : "o"));
 }
 
 static const char* ModTArgOf(FgGen* g, const char* cls, int k) {
@@ -51053,7 +51495,7 @@ static int TypeParamCountOf(const FcRtClass* rc) { return rc->decl && rc->decl->
 /* Does the class have a generic class in its chain (its descriptor has a function for the type arguments)? */
 static bool HasGenericChain(const FcRtClass* rc) {
     const FcRtClass* c;
-    for (c = rc; c; c = c->base) if (TypeParamCountOf(c) > 0) return true;
+    for (c = rc; c; c = c->base) if (TypeParamCountOf(c) > 0 || c->interfaceTypeArgs) return true;
     return false;
 }
 
@@ -51068,11 +51510,20 @@ static const char* TArgOfClassFunction(FgGen* g, const FcRtClass* rc, bool regis
     fcBufFmt(&sb, "%sconst TArg* %s(Obj* o, const char* cls, int k) {\n", LibraryRole ? "" : "static ", TArgFunctionName(g, ModId(g), rc));
     fcBufStr(&sb, "    (void)o; (void)k;\n");
     for (c = rc; c; c = c->base) {
-        int count = TypeParamCountOf(c);
-        if (count == 0) continue;
-        fcBufFmt(&sb, "    if (strcmp(cls, %s) == 0) switch (k) { ", CString(g, c->name));
-        for (j = 0; j < count; j++) { const char* e = TArgCaseExpr(g, rc, c->name, j, NULL); fcBufFmt(&sb, "case %d: return %s; ", j, e ? e : "NULL"); }
-        fcBufStr(&sb, "default: return NULL; }\n");
+        int count = TypeParamCountOf(c), i;
+        if (count > 0) {
+            fcBufFmt(&sb, "    if (strcmp(cls, %s) == 0) switch (k) { ", CString(g, c->name));
+            for (j = 0; j < count; j++) { const char* e = TArgCaseExpr(g, rc, c->name, j, NULL); fcBufFmt(&sb, "case %d: return %s; ", j, e ? e : "NULL"); }
+            fcBufStr(&sb, "default: return NULL; }\n");
+        }
+        if (c->interfaceTypeArgs)   /* (its interfaces with type arguments: DECISIONS Nachtrag 19.12.2026 (3)) */
+            for (i = 0; i < c->interfaces->count && i < c->interfaceTypeArgs->count; i++) {
+                FcList* texts = (FcList*)c->interfaceTypeArgs->items[i];
+                if (!texts || !texts->count) continue;
+                fcBufFmt(&sb, "    if (strcmp(cls, %s) == 0) switch (k) { ", CString(g, (const char*)c->interfaces->items[i]));
+                for (j = 0; j < texts->count; j++) { const char* e = TArgCaseExpr(g, rc, (const char*)c->interfaces->items[i], j, NULL); fcBufFmt(&sb, "case %d: return %s; ", j, e ? e : "NULL"); }
+                fcBufStr(&sb, "default: return NULL; }\n");
+            }
     }
     fcBufStr(&sb, "    return NULL;\n");
     fcBufStr(&sb, "}\n");
@@ -83980,6 +84431,9 @@ static void tdClass(TdDumper* d, const char* key, FcRtClass* rc) {
     tdLine(d, 0, fcFmt(c, "class %s%s base=%s flags=[%s]", tdQ(c, key), strcmp(key, rc->name) != 0 ? fcFmt(c, " name=%s", tdQ(c, rc->name)) : "", tdQ(c, rc->base ? rc->base->name : NULL), fcBufDone(c, &flags)));
     tdLine(d, 1, fcFmt(c, "interfaces %s", tdL(c, rc->interfaces)));
     tdLine(d, 1, fcFmt(c, "baseTypeArgs %s", tdL(c, rc->baseTypeArgs)));
+    if (rc->interfaceTypeArgs)   /* (only where a class gives an interface type arguments: DECISIONS Nachtrag 19.12.2026 (3)) */
+        for (i = 0; i < rc->interfaceTypeArgs->count; i++)
+            if (rc->interfaceTypeArgs->items[i]) tdLine(d, 1, fcFmt(c, "interfaceTypeArgs %s %s", tdQ(c, (const char*)rc->interfaces->items[i]), tdL(c, (FcList*)rc->interfaceTypeArgs->items[i])));
     tdLine(d, 1, fcFmt(c, "keptMembers %s", tdL(c, rc->keptMembers)));
     tdLine(d, 1, fcFmt(c, "readonlyStatics %s", tdLKeys(c, rc->readonlyStatics)));
     if (rc->meta) {

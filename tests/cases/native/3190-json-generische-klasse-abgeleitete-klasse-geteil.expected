@@ -11,7 +11,7 @@ hook q
 hook p
 p q 6 3
 {"$type":"Box<int>","value":7}
-{"$type":"List<List>","$values":[{"$type":"List<int>","$values":[1,2]}]}
+{"$type":"List<List<int>>","$values":[[1,2]]}
 [0.1,1.0,-2.5E-07,123456789012,3]
 [1,2.5,-300.0,"aA\n",true,false,null,{}]
 $: unknown class 'Nope'.

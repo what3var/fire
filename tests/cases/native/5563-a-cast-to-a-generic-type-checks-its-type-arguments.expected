@@ -1,0 +1,15 @@
+1
+raw: Cannot convert a value of type 'List<any>' to 'List<int>'.
+string: Cannot convert a value of type 'String' to 'List<int>'.
+other: Cannot convert a value of type 'List<int>' to 'List<string>'.
+interface
+interface: Cannot convert a value of type 'IEnumerable<int>' to 'IEnumerable<string>'.
+nested 0
+nested: Cannot convert a value of type 'List<List<int>>' to 'List<List<string>>'.
+generic 1
+generic: Cannot convert a value of type 'List<int>' to 'List<string>'.
+dictionary 0
+dictionary: Cannot convert a value of type 'Dictionary<string, List<int>>' to 'Dictionary<string, List<float>>'.
+True
+0 1
+True
