@@ -1,0 +1,2 @@
+# the description of a type argument no code names (the static list field Zoo.animals) is maybe-unused: no error under -Wall -Werror=all
+FIRE_MAYBE_UNUSED static const TArg ta_0 = {"Animal"

@@ -1651,7 +1651,8 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
         fcBufFmt(&sb, "static bool %stah_%d(Value v) { return %s; }\n", Px, id, holds);
         if (ArrayOfTypeArg(g, text, &elemOfArg, &elemText)) { arrElem = elemOfArg + 1; arrClass = elemText ? ArrClassId(g, elemText) : 0; }
         isA = IsANames(g, text, fcFmt(g->c, "%stai_%d", Px, id), &sb);
-        fcBufFmt(&sb, "static const TArg %sta_%d = {%s, %stah_%d, %s, %s, %s, %d, %d, %s%s};\n", Px, id, CString(g, fgDisplayOf(g->c, text)), Px, id,
+        /* (a type argument the stripped program no longer names is still written: unused, not an error under -Werror=all - the ESP SDKs) */
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg %sta_%d = {%s, %stah_%d, %s, %s, %s, %d, %d, %s%s};\n", Px, id, CString(g, fgDisplayOf(g->c, text)), Px, id,
             fcStartsWith(text, "float") && fgNumberDemand(g->c, text, NULL, NULL) ? "true" : "false", kind, adapt, arrElem, arrClass, isA, ArrClassMap(g, arrClass));
     }
     byId = fgByValue(g, g->targListIds);
@@ -1661,7 +1662,7 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
         FcList* refs = fcListNew(g->c);
         int k;
         for (k = 0; k < parts->count; k++) fcListAdd(g->c, refs, (void*)TArgRef(g, (const char*)parts->items[k]));
-        fcBufFmt(&sb, "static const TArg* const %stl_%d[] = {%s};\n", Px, FC_VALI(e->value) - 1, fgJoin(g->c, refs, ", "));
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg* const %stl_%d[] = {%s};\n", Px, FC_VALI(e->value) - 1, fgJoin(g->c, refs, ", "));
     }
     byId = fgByValue(g, g->typeIsOfIds);
     for (i = 0; i < byId->count; i++) {

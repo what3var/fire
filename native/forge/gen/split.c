@@ -649,6 +649,8 @@ static bool psDefLine(const char* s, const char* e, const char* prefix, const Ps
     size_t pl = strlen(prefix), fl = strlen(fam);
     const char* p = s;
     while (p < e && (*p == ' ' || *p == '\t')) p++;
+    /* (a table the program may not name: `FIRE_MAYBE_UNUSED static const TArg ta_N = ...`) */
+    if ((size_t)(e - p) > 18 && strncmp(p, "FIRE_MAYBE_UNUSED ", 18) == 0) p += 18;
     if ((size_t)(e - p) < pl + nm->pxLen + fl + 1 || strncmp(p, prefix, pl) != 0) return false;
     p += pl;
     if (strncmp(p, nm->px, nm->pxLen) != 0) return false;
