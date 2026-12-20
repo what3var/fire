@@ -1,6 +1,6 @@
-# run: vm-life, VM: the group vm-life of the same run
-# command: forge conformance --engine vm --list -j 4
-# env: as conformance-vm.txt
+# run: vm-life, VM: the group vm-life of the conformance run - typing phase 1, Dec 20
+# command: forge conformance --engine vm --list -j 3
+# env: Linux x86_64 (4 vCPU VM, under load of other runs), gcc 13.3; the standard packages of the dist installed; FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
 # counts: 18 right
 vm-life/0010-parameter-die-kopie-gehoert-der-aufgerufenen-fun right
 vm-life/0020-parameter-dieselbe-aufrufstelle-in-der-schleife right
