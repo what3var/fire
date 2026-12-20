@@ -825,13 +825,21 @@ class Command<T> : ICommand<T> {
 
 // `IEnumerable<T>` / `IEnumerator<T>`: `foreach` over a class that implements `IEnumerable<int>` takes `int`s; written without
 // a type argument (`class Bag : IEnumerable`) the elements are `any`
-interface IEnumerator<T> {
+// (`out T`: both only give values of T out - an IEnumerable<Dog> is an IEnumerable<Animal>, docs/spec/TYPING.md 3.2)
+interface IEnumerator<out T> {
     bool MoveNext()
     T GetCurrent()
 }
 
-interface IEnumerable<T> {
+interface IEnumerable<out T> {
     IEnumerator<T> GetEnumerator()
+}
+
+/// A list that is only read: `Count`, `list[i]` and `foreach` - what a method takes that reads a `List<Dog>` as a list of animals
+/// (`IReadOnlyList<Animal>`; a `List<Animal>` parameter takes only a `List<Animal>`, its `Add` would put a Wolf into the list of dogs).
+interface IReadOnlyList<out T> : IEnumerable<T> {
+    int Count { get; }
+    T operator[](int index)
 }
 
 class ListEnumerator : IEnumerator {
@@ -915,7 +923,7 @@ class ListIter<T> : IEnumerator<T> {
 #endif
 
 // `List<int>`: a list whose elements are `int`s (for the type checker - at runtime every list holds any value); `List` alone is a list of `any`
-class List<T> : IEnumerable<T> {
+class List<T> : IEnumerable<T>, IReadOnlyList<T> {
     // (`T items[]`: for List<int>/List<float> an array of raw numbers - every assignment types it by the type argument, and the specializations
     // below - `Add<int>`, `operator[]<int>`, ... - know that: SPEC 5.8.1)
     private T items[]

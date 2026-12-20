@@ -1966,7 +1966,7 @@ Enums     := list< name:str flags:u8 (1 = Flag-Enum)  list< name:str value:int >
 Programm  := mode:u8 (0 Debug, 1 Release, 2 Performance)  floatWidth:u8  intWidth:u8  wordWidth:u8  firstUserSource:int
              nativeImports:list<str>
              packageNatives:opt list<str>   packageNativeLibraries:opt list<str>   graphicsNatives:opt list<str>
-             [ packageNativeCapabilities:opt list<str> ]   -- nur mit Bit 4: die Kategorie der Sandbox je Package-Native ([SANDBOX.md](SANDBOX.md))
+             [ packageNativeCapabilities:opt list<str> ]   -- nur mit Bit 4: die Kategorie der Sandbox je Package-Native (SANDBOX.md)
              customUnits:list< name:str symbol:str prefixed:u8 dims scale:f64 offset:f64 converter:str unitlessConverter:str >
              enumDecls:list< name:str flags:u8 list< name:str value:int > >
              resources:list< name:str data:bytes >

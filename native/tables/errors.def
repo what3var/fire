@@ -231,6 +231,7 @@ FIRE_ERROR(E3182, PARSER, "Expected the value to copy after '{*}' (a typed copy:
 FIRE_ERROR(E3183, PARSER, "Only the type parameter of an interface declares a variance ('interface I<{*} T>') - a class or a method reads and writes its '{*}'")
 FIRE_ERROR(E3184, PARSER, "'is of {*}' tests an array of that width: write 'is of {*}[]' (a single number is tested with 'is of {*}')")
 FIRE_ERROR(E3185, PARSER, "An array test names the element's class without type arguments ('is of List[]')")
+FIRE_ERROR(E3186, PARSER, "An interface declares only the indexer 'operator[]' - the other operators belong to a class")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")
 FIRE_ERROR(E4003, RESOLVER, "'{*}' is already declared as a class")

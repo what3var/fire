@@ -3124,6 +3124,22 @@ static FcStmt* ParseInterfaceDecl(FcParser* p) {
         const char* methodName;
         FcList* parms;
         FcInterfaceMethodSig* sig;
+        if (TypeThenOperatorAhead(p) || Check(p, TT_Operator)) {
+            /* `T operator[](int index)` (TYPING 3.2, IReadOnlyList): the indexer of an interface - its read (1 parameter: GetIndex) or its write (2: SetIndex),
+             * no body; the other operators are no member of an interface */
+            FcToken* op;
+            if (!Check(p, TT_Operator)) returnType = ParseTypeRef(p, true);
+            op = Advance(p);
+            if (!(Check(p, TT_LBracket) && PeekAt(p, 1)->type == TT_RBracket)) Error(p, "An interface declares only the indexer 'operator[]' - the other operators belong to a class", op);
+            Advance(p); Advance(p);
+            parms = ParseParamList(p, true);
+            if (parms->count != 1 && parms->count != 2) Error(p, "'operator[]' needs either 1 parameter (read access: index) or 2 parameters (write access: index, value)", Peek(p));
+            ExpectStatementTerminator(p);
+            sig = (FcInterfaceMethodSig*)fcAlloc(p->ctx, sizeof *sig);
+            sig->line = mLine; sig->returnType = returnType; sig->name = parms->count == 1 ? "GetIndex" : "SetIndex"; sig->params = parms;
+            LA(p, methods, sig);
+            continue;
+        }
         if (NextLooksLikeTypeThenName(p)) returnType = ParseTypeRef(p, true);
         methodName = Expect(p, TT_Identifier, "Expected a method name")->lexeme;
         if (returnType && Check(p, TT_Colon) && PeekAt(p, 1)->type == TT_Identifier
