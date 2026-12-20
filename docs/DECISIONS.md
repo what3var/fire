@@ -58,6 +58,15 @@ Klasse, `is of List<int>` gibt es nicht.
 **Offen** (hier nicht entschieden, gebaut ist die vorsichtige Variante): Arrays/Strings als `IEnumerable<T>` bleiben ungeprüft; zwei verschiedene
 Interfaces als Köpfe (`IEnumerable<int>` gegen ein Typargument `ICollection<…>`, das die Laufzeit nicht zurückverfolgen kann) lassen durch.
 
+**Antwort des Besitzers, 20.12.2026** (wörtlich, zu den vier offenen Fragen: 1 Arrays/Strings als `IEnumerable<T>`, 2 andere Interfaces als Köpfe,
+3 die Leseregel des Casts, 4 `$type` mit dem ganzen Typ): **"1: Das sollte definitiv gemacht werden. 2: Wie? Wenn die Interfaces nicht verwandt sind
+und der übergebene Typ das geforderte Interface nicht implementiert, dann ist es doch inkompatibel und müsste schon zur compilezeit abgewiesen werden.
+[...] Ich hätte erwartet, dass solche Prüfungen allgemein immer an jeder relevanten Stelle vorkommen, und nicht nur vereinzelt - fast schon zufällig -
+geprüft werden. [...] 3: Ich würde voraussetzen, dass zwischen typname und typargumenten keine white spaces sind 4: Das ist gut."** Noch nicht umgesetzt.
+Nachgestellt am selben Tag: zur Compilezeit wird `int[]` als `IEnumerable<string>` angenommen (ein Loch); zur Laufzeit wird ein `int[]` als
+`IEnumerable<int>` abgewiesen ("Cannot convert a value of type 'Array' to 'IEnumerable<int>'."), ebenso ein `List<IB<int>>` als `List<IA<int>>` mit
+`interface IB<T> : IA<T>` - statisch und zur Laufzeit, während `List<Dog>` als `List<Animal>` gilt (Klassen kovariant, Interfaces nicht).
+
 ### Nachtrag 19.12.2026 (2): the raw form is `List<any>` - it does not go where a type argument is fixed (option 1)
 
 (In English like the entry below.) **Question**: the open "design question, not built" of the entry below - a raw `List` fitted every `List<T>`
