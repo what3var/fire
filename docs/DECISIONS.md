@@ -98,6 +98,11 @@ angeben können. das wäre wünschenswert, und syntaktisch durchaus möglich: we
 wert!int[8][] => int 8-bit int array Word zu int sollte nur noch explizit gehen. Wenn die gleiche breite klar ist, kann der compiler die prüfungen ja
 auslassen."**
 
+Darauf vorgeschlagen: grundsätzlich invariant; Varianz deklarieren nur Interfaces (`out T`/`in T`, an der Deklaration geprüft) und die eingebauten
+Lambda-Typen (Parameter `in`, Ergebnis `out`); Arrays invariant, aber `IEnumerable<out T>`; ein neues `IReadOnlyList<out T>`. **Besitzer, 20.12.2026**
+(wörtlich): **"Q1, Folge 1: Ja, gerne. Eine IReadOnlyList wäre in dem Kontext sinnvoll. Q3: Gemeint war das so: * copy !x //kopiert das negierte x
+* copy! x //kopiert castend * copy ! x //macht keinen sinn und ist ein Fehler. \"!\" muss präfix oder suffix sein"**
+
 ### Nachtrag 19.12.2026 (2): the raw form is `List<any>` - it does not go where a type argument is fixed (option 1)
 
 (In English like the entry below.) **Question**: the open "design question, not built" of the entry below - a raw `List` fitted every `List<T>`
