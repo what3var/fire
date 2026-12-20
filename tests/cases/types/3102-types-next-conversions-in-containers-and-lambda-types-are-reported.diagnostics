@@ -1,8 +1,0 @@
-warning TN04: a value of type 'int[]' into 'copied' of type 'byte[]': an array of 'int' goes where an array of 'byte' is declared: a conversion inside a container (write 'copy!byte[]') (line 12)
-warning TN04: a value of type 'int[]' into 'floats' of type 'IEnumerable<float>': 'int' is no 'float' inside a container or a lambda type - no conversion there (line 13)
-warning TN04: a value of type 'int[]' into parameter 'xs' of 'Sum' of type 'IEnumerable<float>': 'int' is no 'float' inside a container or a lambda type - no conversion there (line 14)
-warning TN06: parameter 'd' of the lambda is 'Dog', but it is called with 'Animal' - a lambda (a method used as one) takes at least what it is called with (line 17)
-warning TN06: parameter 'd' of 'H.Of' is 'Dog', but it is called with 'Animal' - a lambda (a method used as one) takes at least what it is called with (line 18)
-warning TN06: 'H.Give' gives 'Animal', its lambda type 'Dog' - a method used as a lambda gives at most what the lambda type gives (line 19)
-warning TN06: a value of type 'Animal lambda<Dog>' into 'fa' of type 'Animal lambda<Animal>': parameter 1 is 'Dog', the target's 'Animal' - a lambda takes at least what its target is called with (line 21)
-warning TN07: a value of type 'any' into 'bytes' of type 'byte[]': a value whose type is not known ('any') goes into a byte buffer without a cast (write 'x!byte[]') (line 23)

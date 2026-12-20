@@ -518,8 +518,8 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
         if (want == NULL || e == NULL || RelOpen(want) || RelOpen(e)) return true;
         if (IsValueOrText(e) || IsValueOrText(want)) { if (stEq(e, want) && e->raw == want->raw) return true; }   /* (no conversion inside: a byte[] is no IEnumerable<int>, 4.1) */
         else if (TypeFitsAt(t, e, want, REL_ELEMENT, depth + 1, &inner)) return true;
-        return RelNo(why, TF(t, "%s of '%s' is no '%s'%s", v->kind == STK_String ? "a string, an enumeration" : "an array, an enumeration", S_(t, e), S_(t, w),
-            inner ? TF(t, " (%s)", inner) : ""));
+        return RelNo(why, TF(t, "%s is an 'IEnumerable<%s>', no '%s'%s", v->kind == STK_String ? "a string" : v->element && v->element->raw ? "a buffer" : TF(t, "an array of '%s'", S_(t, e)),
+            S_(t, e), S_(t, w), inner ? TF(t, " (%s)", inner) : IsValueOrText(e) || IsValueOrText(want) ? " - no conversion inside a container" : ""));
     }
     if (v->kind == STK_Array || w->kind == STK_Array || v->kind == STK_Lambda) {
         if (v->kind == STK_Lambda && w->kind == STK_Lambda) {

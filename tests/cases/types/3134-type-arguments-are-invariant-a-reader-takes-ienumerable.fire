@@ -1,0 +1,22 @@
+// TYPING 3.1, 3.2 (phase 2): the type arguments of a class are invariant - a List<Dog> is no List<Animal>, a Dictionary<string, Dog> no
+// Dictionary<string, Animal>; an interface that declares 'out T' (IEnumerable, IReadOnlyList) takes them upwards, so a reader declares one of those
+interface IAnimal {}
+class Animal : IAnimal { public string Name = "animal" }
+class Dog : Animal {}
+class Bag<T> { public T Item }
+class H {
+    public static int Count(List<Animal> l) { return l.Count }
+    public static int Read(IEnumerable<Animal> xs) { int n = 0; foreach (x in xs) n++; return n }
+    public static int ReadList(IReadOnlyList<IAnimal> xs) { return xs.Count }
+}
+List<Dog> dogs = new List<Dog>()
+dogs.Add(new Dog())
+print(H.Read(dogs) + " " + H.ReadList(dogs))
+List<Animal> animals = dogs
+print(H.Count(dogs))
+Dictionary<string, Dog> byName = new Dictionary<string, Dog>()
+Dictionary<string, Animal> byName2 = byName
+Bag<Animal> bag = new Bag<Dog>()
+List<IAnimal> asInterface = dogs
+//# modes: Release
+//# name: types: the type arguments of a class are invariant - a reader takes an IEnumerable<Animal> or an IReadOnlyList<Animal> (TYPING 3.1, 3.2)

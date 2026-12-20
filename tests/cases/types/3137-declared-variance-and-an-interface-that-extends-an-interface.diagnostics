@@ -1,0 +1,3 @@
+error TC001: Cannot assign a value of type 'Feed<Animal>' to 'back' of type 'ISource<Dog>': its type argument 'Animal' is no 'Dog' ('out Dog' of 'ISource': a downcast: 'Dog' derives from 'Animal') (line 29)
+error TC001: Cannot assign a value of type 'Sink<Dog>' to 'wrong' of type 'ISink<Animal>': its type argument 'Dog' is no 'Animal' ('in Dog' of 'ISink': a downcast: 'Dog' derives from 'Animal') (line 30)
+error TC001: Cannot assign a value of type 'Store<Dog>' to 'store' of type 'IStore<Animal>': its type argument 'Dog' is no 'Animal' - the type arguments of 'IStore' are invariant (line 31)

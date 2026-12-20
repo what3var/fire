@@ -188,6 +188,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
     FcDict* rootMap;
     const char* declKey = NULL;
     bool anyStatic = false, anyInstance = false, refParam = false, genericFailed = false, isStatic;
+    const char* lastWhy = NULL;   /* (why the last overload considered does not fit - the message of a single one) */
     int i, k, n, bestRank = 1 << 20, bestCount = 0, considered = 0, declIndex;
     for (i = 0; i < chain->count; i++) {
         FcClassDecl* d = (FcClassDecl*)((FcChainEntry*)chain->items[i])->decl;
@@ -253,14 +254,24 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
             FcLambdaParam* p = (FcLambdaParam*)md->params->items[k];
             const FcST* want = expected->params && k < expected->params->count ? (const FcST*)expected->params->items[k] : ST_DYNAMIC;
             const FcST* have = DeclaredOrDynamic(t, p->type, p->arrayRanks->count, map);
-            if (!TypeFits(t, want, have)) fits = false;
+            const char* why = NULL;
+            if (fits && !TypeFitsAt(t, want, have, REL_VALUE, 0, &why)) {
+                fits = false;
+                lastWhy = TF(t, "its parameter '%s' is '%s', the target's '%s'%s - a method used as a lambda takes at least what the lambda is called with (lambda types are '<in P..., out R>')",
+                    p->name, S_(t, have), S_(t, want), why ? TF(t, " (%s)", why) : "");
+            }
             if (!SameParamType(want, have)) same = false;
         }
         if (!fits) continue;
         ret = ResultOf(t, md, map);
         if (expected->ret && expected->ret->kind != STK_Undefined && !stIsDynamic(expected->ret)) {
-            if (ret->kind == STK_Undefined) continue;   /* (a method that gives nothing does not fit a target with a result) */
-            if (!TypeFits(t, ret, expected->ret)) continue;
+            const char* why = NULL;
+            if (ret->kind == STK_Undefined) { lastWhy = "it gives nothing, the target a result"; continue; }   /* (a method that gives nothing does not fit a target with a result) */
+            if (!TypeFitsAt(t, ret, expected->ret, REL_VALUE, 0, &why)) {
+                lastWhy = TF(t, "it gives '%s', the target '%s'%s - a method used as a lambda gives at most what the lambda type gives (lambda types are '<in P..., out R>')",
+                    S_(t, ret), S_(t, expected->ret), why ? TF(t, " (%s)", why) : "");
+                continue;
+            }
             if (!SameParamType(stWithNull(TC_, ret, NUL_Unknown), stWithNull(TC_, expected->ret, NUL_Unknown))) same = false;
         }
         /* (the closest: the parameter types exactly the target's, then as many parameters as the target (no default filled in), then not generic) */
@@ -275,6 +286,8 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
             ReportError(t, TC_MethodRefCode, TF(t, "'%s' has a 'ref' parameter: a lambda type cannot express 'ref' yet, so the method cannot be used as a value - call it with '%s(...)' in a lambda", text, name), line);
         else if (genericFailed)
             ReportError(t, TC_MethodRefCode, TF(t, "The type parameters of '%s' cannot be inferred from '%s': the target type must give each of them (through the parameter types or the result)", text, S_(t, expected)), line);
+        else if (considered == 1 && lastWhy)
+            ReportError(t, TC_MethodRefCode, TF(t, "'%s' does not fit '%s': %s", text, S_(t, expected), lastWhy), line);
         else
             ReportError(t, TC_MethodRefCode, TF(t, "No overload of '%s' fits '%s': the target type chooses the method a reference refers to (its parameters, their types and the result)", text, S_(t, expected)), line);
         return ST_DYNAMIC;

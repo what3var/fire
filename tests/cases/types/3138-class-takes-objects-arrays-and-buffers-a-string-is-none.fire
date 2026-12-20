@@ -1,0 +1,16 @@
+// TYPING 1 (phase 2): 'class' takes an object, an array or a buffer - a string is no 'class' and a lambda none; a 'class' into a string and 'any'
+// into a byte buffer want a cast ('c!string', 'x!byte[]', checked at run time)
+class H {
+    public static string Kind(class c) { return c is of string ? "string" : "other" }
+    public static string Text(class c) {
+        string s = c
+        return s
+    }
+}
+print(H.Kind(new int[3]) + " " + H.Kind(new byte[2]) + " " + H.Kind(new List<int>()))
+any raw = new byte[4]
+byte bytes[] = raw
+print(bytes.Length)
+print(H.Kind("text"))
+//# modes: Release
+//# name: types: class takes objects, arrays and buffers - a string is no class (TYPING 1)
