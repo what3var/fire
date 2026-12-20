@@ -1,8 +1,7 @@
-# run: conformance, VM: every group of tests/cases except vm-life - the public lists of the packages typed, Dec 20
-# command: forge conformance --engine vm --list
-# env: Linux x86_64 (4 vCPU VM), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
-# env: a busy machine: 5494 (resident memory) was red in the full run and is right alone (--filter, merged)
-# counts: 1486 right, 3 skip
+# run: conformance, VM: every group of tests/cases except vm-life - interface and nested type arguments checked, cast x!List<int>, Dec 20
+# command: forge conformance --engine vm --list -j 3
+# env: Linux x86_64 (4 vCPU VM, under load of other runs), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
+# counts: 1489 right, 2 wrong, 3 skip
 diag/0010-warn-7-the-top-level right
 diag/0020-class-cache right
 diag/0030-class-cache right
@@ -723,14 +722,14 @@ native/5526-resume-from-another-function-the-value-of-the-resuming-function-and-
 native/5527-take-into-a-lambda-call-the-argument-belongs-to-the-call-and-dies-with-it-unless-the-lambda-returns-or-stores-it right
 native/5528-an-exception-that-nothing-catches-ends-the-program-after-the-scopes-and-the-globals-are-destroyed right
 native/5529-a-destructor-that-throws-at-the-end-of-the-program-is-dropped-without-a-message-the-other-destructors-run-the-exit-code-stays right
-native/5530-memory-does-not-grow-with-exceptions-of-threads-and-jobs-the-handler-of-the-main-program-owns-them right
+native/5530-memory-does-not-grow-with-exceptions-of-threads-and-jobs-the-handler-of-the-main-program-owns-them wrong - RELEASE
 native/5531-the-exception-of-a-thread-or-a-job-is-owned-by-the-catch-threads-handler-destructors-take-and-the-objects-of-the-thread right
 native/5532-no-catch-threads-handler-takes-the-exception-of-a-thread-the-program-ends-like-with-an-uncaught-exception right
 native/5533-an-exception-of-a-thread-that-runs-when-the-main-program-ends-goes-to-the-handler-at-the-end right
 native/5534-terminate-while-threads-throw-in-their-finally-the-exceptions-still-go-to-the-catch-threads-handlers right
 native/5535-every-exception-of-a-thread-that-no-handler-takes-is-reported-also-those-that-come-after-the-program-has-failed right
 native/5536-a-handler-that-throws-while-more-exceptions-wait-the-others-are-reported-and-the-program-ends right
-native/5537-memory-threads-that-ended-leave-nothing-behind right
+native/5537-memory-threads-that-ended-leave-nothing-behind wrong - RELEASE
 native/5540-a-setter-that-takes-its-value-the-lexer-of-a-code-editor-belongs-to-it-when-given-with-take right
 native/5541-the-list-of-files-of-a-dialog-belongs-to-the-dialog-the-one-a-method-gives-back-and-a-copy-belong-to-the-caller right
 native/5542-add-and-clear-work-on-the-list-that-is-shown-the-list-owns-what-it-is-given-with-new-or-take right
@@ -754,6 +753,9 @@ native/5557-new-of-t-in-inherited-code-takes-the-type-argument-the-derived-class
 native/5558-foreach-over-a-list-of-a-class-gives-its-destroyed-elements-without-an-exception right
 native/5559-the-raw-form-is-a-list-of-any-it-does-not-go-where-a-type-argument-is-fixed right
 native/5560-the-raw-form-is-a-list-of-any-debug right
+native/5561-the-type-arguments-of-an-interface-are-checked-at-run-time right
+native/5562-type-arguments-of-type-arguments-are-checked-nested right
+native/5563-a-cast-to-a-generic-type-checks-its-type-arguments right
 sandbox/0010-the-design-policy-denies-sleep-with-a-sandbox-exception right
 sandbox/0020-the-design-policy-denies-writing-files-and-allows-reading right
 sandbox/0030-the-design-policy-denies-processes-and-the-network right
@@ -1308,6 +1310,8 @@ types/3094-comparison-sees-the-operators-of-an-imported-package-lax right
 types/3095-the-raw-form-does-not-go-where-a-type-argument-is-fixed right
 types/3096-the-raw-form-does-not-go-where-a-type-argument-is-fixed-strict right
 types/3097-a-variable-declared-list-into-a-list-of-int-is-checked-at-run-time right
+types/3098-the-hint-of-a-cast-names-the-type-with-its-type-arguments right
+types/3099-a-cast-to-a-generic-type-has-that-type right
 vm-arr-error/0010-feld-mit-int-typ right
 vm-arr-error/0020-parameter-mit-int-typ right
 vm-arr-error/0030-lokale-variable-mit-int-typ right

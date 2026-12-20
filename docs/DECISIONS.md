@@ -14,6 +14,50 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 19.12.2026 (3): Typargumente von Interfaces und von Typargumenten zur Laufzeit geprüft, `x!List<int>`
+
+**Frage**: die offenen Punkte des Eintrags darunter (Nachtrag 19.12.2026 (2), "Open (not decided here)") - (1) die Typargumente von Interfaces zur
+Laufzeit, (2) Typargumente von Typargumenten (`Json.Deserialize<List<int>>` gab eine rohe Liste, `List<List<int>>` nahm eine), (3) die Rückgabetypen
+`List` der Pakete, (4) `Data.Group.Key` ist `any`, (5) der Hinweis von TC001 nennt beim Cast nur die Klasse (`x!List`).
+
+**Entscheidung des Besitzers, 19.12.2026** (wörtlich): **"1: Das sollten wir angehen. 2: Das muss auch noch. 3: Es wäre schön, wenn die typisiert
+werden 4: Ich bin mir noch unsicher 5: Ja, setz das bitte um."** Hier umgesetzt: 1, 2 und 5. Punkt 3 (die Pakete typisieren) ist eigene Arbeit, Punkt 4
+bleibt offen.
+
+**Was gilt (1: Interfaces).** Ein Objekt hat für ein Interface die Typargumente, die seine Klasse dafür deklariert: `class List<T> : IEnumerable<T>`
+gibt einem `List<int>` das `IEnumerable<int>`, eine nicht generische Klasse (`class IntIter : IEnumerator<int>`) feste, `Dictionary<K, V>` ein
+`IEnumerable<KeyValuePair<K, V>>`; über Basisklassen und über die Interfaces, die ein Interface erweitert (der erste Weg gilt). Ein rohes Objekt hat `any`.
+Passt es nicht, ist es die `ArgumentException` von D10, fangbar, in VM und nativ gleich: "Parameter 'e' is of type IEnumerable<int>, not
+IEnumerable<string> (an object of class 'List')." Wo der Typprüfer die Passung bewiesen hat, prüft die Laufzeit nichts (der schnelle Weg bleibt).
+Gebaut: der Compiler gibt jeder Klasse die Typargumente ihrer Interfaces in ihren eigenen Typparametern (`interfaceTypeArgs`; in der Programmdatei
+`IEnumerable\x05$0`, BYTECODE.md), die VM folgt ihnen in `vmTypeArgFrom`, nativ `ViewToken` und die `targOf_<Klasse>_<k>`-Funktionen (auch für Interfaces).
+Nicht geprüft: Arrays, Puffer und Strings als `IEnumerable<T>`.
+
+**Was gilt (2: verschachtelt).** Typargumente werden ganz verglichen, auch das Typargument eines Typarguments: ein `List<List<int>>` nimmt kein
+`List<List<any>>` ("... is of type List<List<int>>, not List<List<any>>."), ein `T`, das `List<int>` ist, keine rohe Liste ("Parameter 'value' is of type
+T (List<int>), not List<any>."). Regel (VM `vmTextFits`, nativ `targFits`, dieselbe): `any` gewollt nimmt alles, `any` gehabt passt nur zu `any`; gleich
+oder davon (kovariant wie bisher), mit den Typargumenten als dieses verglichen, rekursiv. Ein Kopf, der ein Interface ist, dem die Laufzeit nicht folgen
+kann: dasselbe Interface vergleicht paarweise, ein anderes lässt durch. Die Texte sind verschachtelt (`List<int>`, `Dictionary<string,List<int>>`,
+`any` für ein unbekanntes), nativ ein `TArg` mit `head`, `args`, `objArg`, `asArg`; mit Typparametern zur Laufzeit gebaut (`fireTArgCompose`).
+`Json.Deserialize<List<int>>("[1,2]")` ist ein echtes `List<int>`, verschachtelt ebenso; `"[1,\"x\"]"` scheitert mit der `JsonException`, die ein
+falsches Element auch in einem Feld gibt ("$[1]: expected 'int', found a string.") - dieselbe Art wie bisher, keine neue. `Json.Serialize` schreibt
+den ganzen Typ (`{"$type":"List<int>",...}`, ein inneres `List<int>` ohne eigenes `$type`). `Type.Of<T>()` eines `List<int>` ist weiter die Klasse
+`List`. data und reflection legen ihre Objekte über `new List<T>()`/Klassennamen an - dort war nichts zu ändern.
+
+**Was gilt (5: der Cast).** `x!List<int>` (auch `x!IEnumerable<string>`, `x!Dictionary<string, List<int>>`, in generischem Code `x!List<T>`) ist ein Cast
+mit Typargumenten: statisch dieser Typ, zur Laufzeit die Klasse und dann die Typargumente wie bei einer Deklaration, sonst "Cannot convert a value of type
+'List<any>' to 'List<int>'."; `undefined` bleibt. Der Parser liest die Typargumente nur, wenn sie auf derselben Zeile hinter dem Namen stehen und danach
+auf der Zeile kein Name, Literal oder `(` folgt (`a!b < c > (d)` bleibt ein Vergleich); ein Array-Cast nennt die Klasse ohne sie. Der Hinweis von
+TC001/TC002 nennt den ganzen Typ: "write 'x!List<int>' where the value certainly is one (or test it: 'if (x is of List l)')" - der Test nennt die
+Klasse, `is of List<int>` gibt es nicht.
+
+**Angepasst**: linq (`Query<T>.GetEnumerator` gibt ein `LinqTypedEnumerator<T>` um den rohen Enumerator seiner Operatoren - ein roher ist ein
+`IEnumerator<any>`), net.channel (`Net.Channel<T>.GetEnumerator` gibt ein `ChannelIter<T>` über seine Inbox, ein `Channel<any>`), die Fälle 5552-5555 und 5558 (ihr `LooseIter` wird mit dem Typargument gemacht und gibt `any` aus, statt roh durchzugehen),
+1640 und 3190 (`$type` von JSON nennt den ganzen Typ). Neu: native 5561-5563, types 3098/3099.
+
+**Offen** (hier nicht entschieden, gebaut ist die vorsichtige Variante): Arrays/Strings als `IEnumerable<T>` bleiben ungeprüft; zwei verschiedene
+Interfaces als Köpfe (`IEnumerable<int>` gegen ein Typargument `ICollection<…>`, das die Laufzeit nicht zurückverfolgen kann) lassen durch.
+
 ### Nachtrag 19.12.2026 (2): the raw form is `List<any>` - it does not go where a type argument is fixed (option 1)
 
 (In English like the entry below.) **Question**: the open "design question, not built" of the entry below - a raw `List` fitted every `List<T>`

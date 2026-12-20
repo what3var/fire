@@ -616,7 +616,7 @@ static FgStep StepCoreNative(FgSC* x) {
             }
         if (streq0(native, "__type_arg") && argc == 1) {
             const char* index = SR(first);
-            if (f->hasCallTArgs) { const char* t0 = T(first); E("{ Value ix_ = %s; %s = ctargs && ix_.kind == K_Int && ix_.i >= 0 && ctargs[ix_.i] && ctargs[ix_.i]->display ? strFromUtf8(ctargs[ix_.i]->display, &%s) : Undef(); }", index, t0, OwnerList()); }
+            if (f->hasCallTArgs) { const char* t0 = T(first); E("{ Value ix_ = %s; %s = ctargs && ix_.kind == K_Int && ix_.i >= 0 && ctargs[ix_.i] && ctargs[ix_.i]->display ? fireTypeArgName(ctargs[ix_.i], &%s) : Undef(); }", index, t0, OwnerList()); }
             else E("%s = Undef();", T(first));
             d = first + 1; SetR(first, false); return Next();
         }

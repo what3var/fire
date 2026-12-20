@@ -1,8 +1,7 @@
-# run: conformance, native, gcc: the group native as native programs (release) - the public lists of the packages typed, Dec 20
-# command: forge conformance native --engine native --toolchain gcc --list
+# run: conformance, native, gcc: the group native as native programs (release) - interface and nested type arguments checked, cast x!List<int>, Dec 20
+# command: forge conformance native --engine native --toolchain gcc --list (in two parts: native/0 native/1 native/2 native/5 -j 2, native/3 native/4 -j 3)
 # env: Linux x86_64 (4 vCPU VM), gcc 13.3; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
-# env: a busy machine: 1460 and 1470 (when the thread starts against the busy main program) were red in the full run, rerun alone (--filter, merged): 1460 right; 1470 red also on the state before (1 of 3 runs right on both)
-# counts: 711 right, 1 wrong, 3 skip
+# counts: 715 right, 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -718,3 +717,6 @@ native/5557-new-of-t-in-inherited-code-takes-the-type-argument-the-derived-class
 native/5558-foreach-over-a-list-of-a-class-gives-its-destroyed-elements-without-an-exception [native] right
 native/5559-the-raw-form-is-a-list-of-any-it-does-not-go-where-a-type-argument-is-fixed [native] right
 native/5560-the-raw-form-is-a-list-of-any-debug [native] right
+native/5561-the-type-arguments-of-an-interface-are-checked-at-run-time [native] right
+native/5562-type-arguments-of-type-arguments-are-checked-nested [native] right
+native/5563-a-cast-to-a-generic-type-checks-its-type-arguments [native] right

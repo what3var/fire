@@ -1,0 +1,13 @@
+0
+nested: Parameter 'l' is of type List<List<int>>, not List<List<any>>.
+nested strings: Parameter 'l' is of type List<List<int>>, not List<List<string>>.
+map 0
+dictionary: Parameter 'm' is of type Dictionary<string, List<int>>, not Dictionary<string, List<float>>.
+T: Parameter 'value' is of type T (List<int>), not List<any>.
+box 1
+json list: Parameter 'value' is of type T (int), not String.
+json 2 {"$type":"List<int>","$values":[1,2]}
+json element: $[1]: expected 'int', found a string.
+json nested: Parameter 'value' is of type T (int), not String.
+json nested 2 2 {"$type":"List<List<int>>","$values":[[1],[2,3]]}
+json nested element: $[1][0]: expected 'int', found a string.

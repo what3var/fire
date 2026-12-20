@@ -138,6 +138,8 @@ struct VmClass {
     uint8_t flags;          /* VC_* */
     const char** interfaces;
     uint32_t ninterfaces;
+    const char** ifaceTArgs;  /* NULL: none; else per interface the texts of the type arguments the class gives it ("$0", "int", "KeyValuePair<$0,$1>",
+                               * separated by \x06) or NULL (raw) - DECISIONS Nachtrag 19.12.2026 (3) */
     const char** baseTypeArgs;
     uint32_t nbaseTypeArgs;
     VmField* fields;        /* its own instance fields */

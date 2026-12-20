@@ -43,6 +43,16 @@ static uint64_t prU64(FcPfReader* r) { uint64_t bits = 0; size_t at = prNeed(r, 
 static double prF64(FcPfReader* r) { uint64_t bits = prU64(r); double d; memcpy(&d, &bits, 8); return d; }
 static const char* prStr(FcPfReader* r) { int i = prCount(r); if (i == 0) return NULL; if (i - 1 >= r->stringCount) PR_FAIL(r, PR_INDEX); return r->strings[i - 1]; }
 static const char* prName(FcPfReader* r) { const char* s = prStr(r); if (!s) PR_FAIL(r, "The program file is damaged (a name is missing)."); return s; }
+/* "a\x06b" -> [a, b] (the type arguments of an interface, programfile.c) */
+static FcList* fgSplitStrPr(FcCtx* c, const char* s) {
+    FcList* l = fcListNew(c);
+    for (;;) {
+        const char* e = strchr(s, '\x06');
+        fcListAdd(c, l, (void*)fcStrN(c, s, e ? (size_t)(e - s) : strlen(s)));
+        if (!e) return l;
+        s = e + 1;
+    }
+}
 static FcList* prStrList(FcPfReader* r) { int n = prCount(r), i; FcList* l = fcListNew(r->c); for (i = 0; i < n; i++) fcListAdd(r->c, l, (void*)prStr(r)); return l; }
 static FcList* prOptStrList(FcPfReader* r) { int n = prCount(r), i; FcList* l; if (n == 0) return NULL; l = fcListNew(r->c); for (i = 0; i < n - 1; i++) fcListAdd(r->c, l, (void*)prStr(r)); return l; }
 /* Dimensions: a symbol that comes twice keeps its place with the last exponent */
@@ -282,6 +292,17 @@ static FcRtClass* prClass(FcPfReader* r, int* baseRef) {
         rc->meta = meta;
     }
     rc->interfaces = prStrList(r);
+    {   /* (the type arguments of an interface behind its name, "IEnumerable\x05$0": programfile.c) */
+        int i;
+        for (i = 0; i < rc->interfaces->count; i++) {
+            const char* name = (const char*)rc->interfaces->items[i];
+            const char* mark = strchr(name, '\x05');
+            if (!mark) continue;
+            if (!rc->interfaceTypeArgs) { int k; rc->interfaceTypeArgs = fcListNew(c); for (k = 0; k < rc->interfaces->count; k++) fcListAdd(c, rc->interfaceTypeArgs, NULL); }
+            rc->interfaceTypeArgs->items[i] = fgSplitStrPr(c, mark + 1);
+            rc->interfaces->items[i] = (void*)fcStrN(c, name, (size_t)(mark - name));
+        }
+    }
     rc->baseTypeArgs = prOptStrList(r);
     rc->keptMembers = prOptStrList(r);
     for (n = prCount(r); n > 0; n--) { fcListAdd(c, rc->fieldNames, (void*)prName(r)); fcListAdd(c, rc->fieldInits, prProtoNeeded(r, "a field without its initializer")); }

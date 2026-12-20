@@ -366,6 +366,13 @@ static VmClass* rdClass(VmReader* r) {
         c->meta = m;
     }
     c->interfaces = rdStrList(r, &c->ninterfaces);
+    for (i = 0; i < c->ninterfaces; i++) {   /* (an interface with its type arguments: "IEnumerable\x05$0", programfile.c) */
+        const char* mark = c->interfaces[i] ? strchr(c->interfaces[i], '\x05') : NULL;
+        if (!mark) continue;
+        if (!c->ifaceTArgs) c->ifaceTArgs = (const char**)vmAlloc(a, (c->ninterfaces + 1) * sizeof(char*));
+        c->ifaceTArgs[i] = mark + 1;
+        c->interfaces[i] = vmIntern(r->p, c->interfaces[i], (size_t)(mark - c->interfaces[i]));
+    }
     c->baseTypeArgs = rdOptStrList(r, &c->nbaseTypeArgs);
     rdOptStrList(r, NULL);   /* keptMembers (stripping of the native backend) */
     n = rdCount(r);

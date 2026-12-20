@@ -1,0 +1,37 @@
+// `x!List<int>` (DECISIONS Nachtrag 19.12.2026 (3), "Ja, setz das bitte um." - the cast the hint of TC001 names): the class, then the type arguments the
+// object has as it, nested and through interfaces, as a declaration `List<int> v` checks them; `x!List<T>` with those of the code around. A mismatch is the
+// ArgumentException of a cast - "Cannot convert a value of type 'List<any>' to 'List<int>'." -, undefined stays undefined. In the VM and natively alike.
+// `a!b < c > (d)` stays a comparison: the type arguments are read only when no name, literal or '(' follows on the line.
+class Box<T> {
+    public any Cast(any x) { return x!List<T> }
+}
+any ints = new List<int>()
+ints.Add(1)
+List<int> a = ints!List<int>
+print(a.Count)
+any raw = new List()
+try { List<int> b = raw!List<int>; print("never") } catch (ArgumentException e) { print("raw: " + e.Message) }
+any s = "s"
+try { List<int> b = s!List<int>; print("never") } catch (ArgumentException e) { print("string: " + e.Message) }
+try { var b = ints!List<string>; print("never") } catch (ArgumentException e) { print("other: " + e.Message) }
+var seq = ints!IEnumerable<int>
+print("interface")
+try { var b = ints!IEnumerable<string>; print("never") } catch (ArgumentException e) { print("interface: " + e.Message) }
+any nested = new List<List<int>>()
+var nn = nested!List<List<int>>
+print("nested " + nn.Count)
+try { var b = nested!List<List<string>>; print("never") } catch (ArgumentException e) { print("nested: " + e.Message) }
+print("generic " + new Box<int>().Cast(ints).Count)
+try { var b = new Box<string>().Cast(ints); print("never") } catch (ArgumentException e) { print("generic: " + e.Message) }
+any d = new Dictionary<string, List<int>>()
+var dd = d!Dictionary<string, List<int>>
+print("dictionary " + dd.Count)
+try { var b = d!Dictionary<string, List<float>>; print("never") } catch (ArgumentException e) { print("dictionary: " + e.Message) }
+any u = undefined
+var uu = u!List<int>
+print(uu == undefined)
+print((raw!List<any>).Count + " " + (ints!List).Count)
+any q = 3
+int lim = 5
+print(q!int < lim)
+//# name: x!List<int> checks the type arguments at run time - raw, another class, other ones, an interface, nested, x!List<T>, undefined; a comparison stays one

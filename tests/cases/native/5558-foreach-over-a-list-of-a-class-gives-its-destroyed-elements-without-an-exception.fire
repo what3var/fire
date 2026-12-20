@@ -11,12 +11,12 @@ class LooseIter<T> : IEnumerator<T> {
     int index = -1
     construct(any items) { this.items = items }
     public bool MoveNext() { this.index = this.index + 1; return this.index < this.items.Count }
-    public T GetCurrent() { return this.items[this.index] }
+    public any GetCurrent() { return this.items[this.index] }   // (any: hands out what the items hold, unchecked)
 }
 class Kennel : IEnumerable<Dog> {
     public any items
     construct(any items) { this.items = items }
-    public IEnumerator<Dog> GetEnumerator() { any it = new LooseIter(this.items); return it }   // (a raw enumerator: its GetCurrent checks nothing)
+    public IEnumerator<Dog> GetEnumerator() { return new LooseIter<Dog>(this.items) }   // (an IEnumerator<Dog> whose GetCurrent checks nothing; a raw one is an IEnumerator<any>: DECISIONS Nachtrag 19.12.2026 (3))
 }
 class H {
     public static string Walk(List<Dog> l) {

@@ -307,9 +307,12 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 E_op(cm, OP_ToEnum);
                 E_u16(cm, E_const(cm, fcMakeEnum(c, 0, enumType)));
             } else if (tc->targetClass != NULL) {
+                /* (`x!List<int>`: the text with its type arguments, "List<int>", `x!List<T>` "List<$0@Box>" - the run time checks them too; DECISIONS Nachtrag
+                 * 19.12.2026 (3)) */
+                const char* text = tc->targetClass->typeArgs && tc->targetClass->typeArgs->count > 0 ? fcCastTypeText(cm, tc->targetClass) : NULL;
                 CompileExpr(cm, tc->operand);
                 E_op(cm, OP_CastTo);
-                E_u16(cm, E_str(cm, ResolveTypeRef(cm, tc->targetClass)));
+                E_u16(cm, E_str(cm, text ? text : ResolveTypeRef(cm, tc->targetClass)));
             } else if (tc->targetTypeKeyword == TT_KwWord) {
                 CompileExpr(cm, tc->operand);
                 E_op(cm, OP_ConvertWidth);

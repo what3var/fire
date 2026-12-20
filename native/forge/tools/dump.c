@@ -229,6 +229,9 @@ static void tdClass(TdDumper* d, const char* key, FcRtClass* rc) {
     tdLine(d, 0, fcFmt(c, "class %s%s base=%s flags=[%s]", tdQ(c, key), strcmp(key, rc->name) != 0 ? fcFmt(c, " name=%s", tdQ(c, rc->name)) : "", tdQ(c, rc->base ? rc->base->name : NULL), fcBufDone(c, &flags)));
     tdLine(d, 1, fcFmt(c, "interfaces %s", tdL(c, rc->interfaces)));
     tdLine(d, 1, fcFmt(c, "baseTypeArgs %s", tdL(c, rc->baseTypeArgs)));
+    if (rc->interfaceTypeArgs)   /* (only where a class gives an interface type arguments: DECISIONS Nachtrag 19.12.2026 (3)) */
+        for (i = 0; i < rc->interfaceTypeArgs->count; i++)
+            if (rc->interfaceTypeArgs->items[i]) tdLine(d, 1, fcFmt(c, "interfaceTypeArgs %s %s", tdQ(c, (const char*)rc->interfaces->items[i]), tdL(c, (FcList*)rc->interfaceTypeArgs->items[i])));
     tdLine(d, 1, fcFmt(c, "keptMembers %s", tdL(c, rc->keptMembers)));
     tdLine(d, 1, fcFmt(c, "readonlyStatics %s", tdLKeys(c, rc->readonlyStatics)));
     if (rc->meta) {

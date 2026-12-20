@@ -142,12 +142,17 @@ static bool vmIsOfName(Vm* vm, Value v, const char* t) {
         const char* lt = strchr(t, '<');
         if (!c) return false;
         if (vmClassIs(c, t)) return true;
-        if (lt) {   /* `List<int>`: the class by its plain name (the type arguments: VM.TypeNameIsOf) */
+        if (lt) {   /* `List<int>`: the class by its name, or its plain name (the type arguments: VM.TypeNameIsOf, vmObjFitsTText) */
             size_t n = (size_t)(lt - t);
-            int commas = 1;
+            int commas = 1, depth = 0;
             const char* q;
-            for (q = lt; *q; q++) if (*q == ',') commas++;
-            if (n + 8 < sizeof plain) { memcpy(plain, t, n); snprintf(plain + n, sizeof plain - n, "`%d", commas); if (vmClassIs(c, plain)) return true; }
+            for (q = lt + 1; *q; q++) { if (*q == '<') depth++; else if (*q == '>') depth--; else if (*q == ',' && depth == 0) commas++; }
+            if (n + 8 < sizeof plain) {
+                memcpy(plain, t, n); plain[n] = 0;
+                if (vmClassIs(c, vmName(vm->prog, plain))) return true;
+                snprintf(plain + n, sizeof plain - n, "`%d", commas);
+                if (vmClassIs(c, plain)) return true;
+            }
         }
     }
     return false;
@@ -246,17 +251,114 @@ static bool vmHoldsAlts(Vm* vm, Value v, const char* alts) {
         a = bar + 1;
     }
 }
+/* ---- nested type texts (DECISIONS Nachtrag 19.12.2026 (3)): a type argument that is a generic type keeps its own type arguments, "List<int>",
+ * "Dictionary<string,List<int>>" (`any` written where one is not known: "List<any>" is the raw form as "List" is); `$k`, `$k@Class`, `$k@` in them stand for
+ * a type parameter of the code around (fcTypeTextSubst of the compiler, fireTArgCompose of the runtime: the same texts) ---- */
+typedef struct VmTText { const char* head; size_t headLen; const char* arg[16]; size_t argLen[16]; int n; } VmTText;
+/* "Name<a,b>" (len bytes) -> the head and the type arguments at the top level */
+static void vmTTextSplit(const char* t, size_t len, VmTText* out) {
+    const char* lt = (const char*)memchr(t, '<', len);
+    const char* p;
+    const char* start;
+    int depth = 0;
+    out->head = t; out->n = 0;
+    out->headLen = lt ? (size_t)(lt - t) : len;
+    if (!lt) return;
+    for (p = start = lt + 1; p < t + len; p++) {
+        if (*p == '<') depth++;
+        else if (*p == '>') { if (depth == 0) break; depth--; }
+        else if (*p == ',' && depth == 0) { if (out->n < 16) { out->arg[out->n] = start; out->argLen[out->n] = (size_t)(p - start); out->n++; } start = p + 1; }
+    }
+    if (out->n < 16) { out->arg[out->n] = start; out->argLen[out->n] = (size_t)(p - start); out->n++; }
+}
+static bool vmTTextIsAny(const char* a, size_t n) { return n == 0 || (n == 3 && !memcmp(a, "any", 3)); }
+/* the text with `$k...` replaced by args[k] (NULL: `any`) into out (cap bytes); nested: `any` for one that is not known, "" at the top */
+static size_t vmTTextSubstAt(const char* t, size_t len, const char* const* args, uint32_t nargs, bool nested, char* out, size_t pos, size_t cap) {
+    VmTText x;
+    int i;
+    if (len && t[0] == '$') {
+        int k = atoi(t + 1);
+        const char* a = k >= 0 && (uint32_t)k < nargs ? args[k] : NULL;
+        if (!a || !a[0]) a = nested ? "any" : "";
+        while (*a && pos + 1 < cap) out[pos++] = *a++;
+        return pos;
+    }
+    vmTTextSplit(t, len, &x);
+    for (i = 0; i < (int)x.headLen && pos + 1 < cap; i++) out[pos++] = t[i];
+    if (!x.n) return pos;
+    if (pos + 1 < cap) out[pos++] = '<';
+    for (i = 0; i < x.n; i++) {
+        if (i && pos + 1 < cap) out[pos++] = ',';
+        pos = vmTTextSubstAt(x.arg[i], x.argLen[i], args, nargs, true, out, pos, cap);
+    }
+    if (pos + 1 < cap) out[pos++] = '>';
+    return pos;
+}
+/* the interned text of `t` (len bytes) with the type parameters replaced (NULL: `any`, the text "" at the top) */
+static const char* vmTTextSubst(Vm* vm, const char* t, size_t len, const char* const* args, uint32_t nargs) {
+    char buf[1024];
+    size_t n;
+    if (!memchr(t, '$', len)) return len ? vmIntern(vm->prog, t, len) : NULL;
+    n = vmTTextSubstAt(t, len, args, nargs, false, buf, 0, sizeof buf);
+    return n ? vmIntern(vm->prog, buf, n) : NULL;
+}
+/* the k-th text of a list separated by \x06 (baseTypeArgs are separate strings; the type arguments of an interface one string) */
+static bool vmNthTArg(const char* list, int k, const char** at, size_t* len) {
+    const char* s = list;
+    int i;
+    for (i = 0; i < k && s; i++) { s = strchr(s, '\x06'); if (s) s++; }
+    if (!s) return false;
+    { const char* e = strchr(s, '\x06'); *at = s; *len = e ? (size_t)(e - s) : strlen(s); }
+    return true;
+}
+static bool vmNameIs(const char* name, const char* declaring) {
+    char p[160];
+    return name == declaring || !strcmp(name, declaring) || !strcmp(vmPlainName(name, p, sizeof p), declaring);
+}
+/* DeclaredType.TypeArgOf from a class and its type arguments (texts; an object's, or those of a type argument "List<int>"): the type argument (its text) that
+ * the k-th type parameter of `declaring` - the class, a base class or an interface of its chain - stands for; NULL: `any` (the raw form, or not known).
+ * reached: `declaring` is in the chain (a NULL then is the raw form). */
+static const char* vmTypeArgFrom(Vm* vm, VmClass* c, const char* const* given, uint32_t ngiven, const char* declaring, int k, bool* reached) {
+    const char* args[16];
+    uint32_t n = 0, i;
+    if (reached) *reached = false;
+    for (n = 0; n < ngiven && n < 16; n++) args[n] = given[n];
+    while (c) {
+        const char* next[16];
+        uint32_t m = 0;
+        if (vmNameIs(c->name, declaring)) {
+            if (reached) *reached = true;
+            return (uint32_t)k < n && args[k] && args[k][0] ? args[k] : NULL;
+        }
+        for (i = 0; i < c->ninterfaces; i++)
+            if (c->interfaces[i] && vmNameIs(c->interfaces[i], declaring)) {
+                const char* at;
+                size_t len;
+                if (reached) *reached = true;
+                if (!c->ifaceTArgs || !c->ifaceTArgs[i] || !vmNthTArg(c->ifaceTArgs[i], k, &at, &len)) return NULL;
+                return vmTTextSubst(vm, at, len, args, n);
+            }
+        if (c->baseTypeArgs)
+            for (i = 0; i < c->nbaseTypeArgs && i < 16; i++) {
+                const char* t = c->baseTypeArgs[i];
+                next[m++] = t && t[0] ? vmTTextSubst(vm, t, strlen(t), args, n) : NULL;
+            }
+        memcpy(args, next, m * sizeof(char*));
+        n = m;
+        c = c->base;
+    }
+    return NULL;
+}
 /* DeclaredType.TypeArgOf: the type argument (its text) that the k-th type parameter of `declaring` stands for in this object (the type arguments of its
- * class, through the type arguments its class gives its base classes); NULL when it is not known. */
+ * class, through the type arguments its class gives its base classes and its interfaces); NULL when it is not known (`any`). */
 static const char* vmTypeArgOfAt(Vm* vm, Value obj, const char* declaring, int k, bool* reached);
 static const char* vmTypeArgOf(Vm* vm, Value obj, const char* declaring, int k) { return vmTypeArgOfAt(vm, obj, declaring, k, NULL); }
-/* (reached: the object is of `declaring` or derives from it - a NULL then is the raw form, `any`; not reached: an interface, not known) */
+/* (reached: the object is of `declaring`, derives from it or implements it - a NULL then is the raw form, `any`) */
 static const char* vmTypeArgOfAt(Vm* vm, Value obj, const char* declaring, int k, bool* reached) {
     VmClass* c = vmClassOfValue(vm, obj);
     const char* args[16];
-    uint32_t n = 0, i;
+    uint32_t n = 0;
     TArgs ta;
-    char plainBuf[160];
     if (reached) *reached = false;
     if (!c || !leafAlive(obj)) return NULL;
     ta = objTArgs(asObj(obj));
@@ -264,24 +366,116 @@ static const char* vmTypeArgOfAt(Vm* vm, Value obj, const char* declaring, int k
         uint32_t len = ta ? vmTArgsLen(vm, ta) : 0;
         for (n = 0; n < len && n < 16; n++) args[n] = ta[n] ? ta[n]->display : NULL;
     }
-    while (c && strcmp(c->name, declaring) != 0 && strcmp(vmPlainName(c->name, plainBuf, sizeof plainBuf), declaring) != 0) {
-        const char* next[16];
-        uint32_t m = 0;
-        if (!c->baseTypeArgs) { n = 0; }
-        else {
-            for (i = 0; i < c->nbaseTypeArgs && i < 16; i++) {
-                const char* t = c->baseTypeArgs[i];
-                if (t && t[0] == '$') { uint32_t j = (uint32_t)atoi(t + 1); next[m++] = j < n ? args[j] : NULL; }
-                else next[m++] = t;
-            }
-            memcpy(args, next, m * sizeof(char*));
-            n = m;
-        }
-        c = c->base;
+    return vmTypeArgFrom(vm, c, args, n, declaring, k, reached);
+}
+/* The class of a type text's head ("List<int>": List), NULL for a number, a string, an enum, ... */
+static VmClass* vmTTextClass(Vm* vm, const VmTText* x) {
+    VmClass* c = vmClassNamed(vm->prog, vmIntern(vm->prog, x->head, x->headLen));
+    if (!c && x->n > 0) {   /* (a generic class whose plain name is taken: `Box`1`) */
+        char m[200];
+        snprintf(m, sizeof m, "%.*s`%d", (int)(x->headLen < 180 ? x->headLen : 180), x->head, x->n);
+        c = vmClassNamed(vm->prog, vmName(vm->prog, m));
     }
-    if (reached) *reached = c != NULL;
-    if (!c || (uint32_t)k >= n || !args[k] || !args[k][0]) return NULL;
-    return args[k];
+    return c;
+}
+/* Is the type argument `has` (a text, NULL/"" `any`) one where `want` is declared - the same, or of it (a `List<Dog>` is a `List<Animal>`, a List<int> an
+ * IEnumerable<int>), and its type arguments the same way, nested (DeclaredType.TypeArgsFit; DECISIONS Nachtrag 19.12.2026 (3))? `any` wanted takes everything;
+ * `any` had (the raw form) fits only `any`. */
+static bool vmTextFits(Vm* vm, const char* want, size_t wn, const char* has, size_t hn, int depth) {
+    VmTText w, h;
+    int k;
+    VmClass* c;
+    const char* hargs[16];
+    if (vmTTextIsAny(want, wn)) return true;
+    if (vmTTextIsAny(has, hn)) return false;
+    if (wn == hn && !memcmp(want, has, wn)) return true;
+    vmTTextSplit(want, wn, &w);
+    vmTTextSplit(has, hn, &h);
+    {
+        char a[200], b[200];
+        snprintf(a, sizeof a, "%.*s", (int)(h.headLen < 199 ? h.headLen : 199), has);
+        snprintf(b, sizeof b, "%.*s", (int)(w.headLen < 199 ? w.headLen : 199), want);
+        if (strcmp(a, b) != 0 && !vmTypeTextIsOf(vm, a, b)) return false;
+        if (w.n == 0 || depth > 16) return true;
+        c = vmTTextClass(vm, &h);
+        if (!c) {   /* (an interface at the head: the same one by its type arguments in pairs; another is not followed - targFitsAt of native) */
+            if (strcmp(a, b) != 0) return true;
+            for (k = 0; k < w.n; k++)
+                if (!vmTextFits(vm, w.arg[k], w.argLen[k], k < h.n ? h.arg[k] : "", k < h.n ? h.argLen[k] : 0, depth + 1)) return false;
+            return true;
+        }
+        for (k = 0; k < h.n; k++) hargs[k] = h.argLen[k] && !vmTTextIsAny(h.arg[k], h.argLen[k]) ? vmIntern(vm->prog, h.arg[k], h.argLen[k]) : NULL;
+        for (k = 0; k < w.n; k++) {
+            bool reached = false;
+            char wb[200];
+            const char* hk;
+            snprintf(wb, sizeof wb, "%.*s", (int)(w.headLen < 199 ? w.headLen : 199), want);
+            hk = vmTypeArgFrom(vm, c, hargs, (uint32_t)h.n, wb, k, &reached);
+            if (!vmTextFits(vm, w.arg[k], w.argLen[k], hk ? hk : "", hk ? strlen(hk) : 0, depth + 1)) return false;
+        }
+    }
+    return true;
+}
+/* An object for a type argument that has type arguments of its own (`T` = "List<int>"): its type arguments fit them (its class is checked already). */
+static bool vmObjFitsTText(Vm* vm, Value v, const char* targ) {
+    VmTText w;
+    int k;
+    char head[200];
+    if (v.kind != K_Class || !leafAlive(v) || !strchr(targ, '<')) return true;
+    vmTTextSplit(targ, strlen(targ), &w);
+    snprintf(head, sizeof head, "%.*s", (int)(w.headLen < 199 ? w.headLen : 199), targ);
+    for (k = 0; k < w.n; k++) {
+        const char* has = vmTypeArgOfAt(vm, v, head, k, NULL);
+        if (!vmTextFits(vm, w.arg[k], w.argLen[k], has ? has : "", has ? strlen(has) : 0, 0)) return false;
+    }
+    return true;
+}
+/* The display of a type text: "int : cm", "in cm", the plain name of a class, nested "Dictionary<string, List<int>>" (DeclaredType.DisplayOf) */
+static size_t vmTTextDisplayAt(const char* a, size_t len, char* out, size_t pos, size_t cap) {
+    VmTText x;
+    char one[200], shown[220];
+    const char* colon;
+    int i;
+    vmTTextSplit(a, len, &x);
+    if (x.n) {
+        snprintf(one, sizeof one, "%.*s", (int)(x.headLen < 199 ? x.headLen : 199), a);
+        vmPlainName(one, shown, sizeof shown);
+        pos += (size_t)snprintf(out + pos, pos < cap ? cap - pos : 0, "%s<", shown);
+        for (i = 0; i < x.n; i++) {
+            if (i) pos += (size_t)snprintf(out + pos, pos < cap ? cap - pos : 0, ", ");
+            if (pos >= cap) return cap - 1;
+            pos = vmTTextDisplayAt(x.arg[i], x.argLen[i], out, pos, cap);
+        }
+        pos += (size_t)snprintf(out + pos, pos < cap ? cap - pos : 0, ">");
+        return pos >= cap ? cap - 1 : pos;
+    }
+    snprintf(one, sizeof one, "%.*s", (int)(len < 199 ? len : 199), a);
+    colon = strchr(one, ':');
+    if (!strncmp(one, "in:", 3)) snprintf(shown, sizeof shown, "in %s", one + 3);
+    else if (colon && (!strncmp(one, "int:", 4) || !strncmp(one, "float:", 6))) snprintf(shown, sizeof shown, "%.*s : %s", (int)(colon - one), one, colon + 1);
+    else vmPlainName(one, shown, sizeof shown);
+    pos += (size_t)snprintf(out + pos, pos < cap ? cap - pos : 0, "%s", shown);
+    return pos >= cap ? cap - 1 : pos;
+}
+/* An object as the class or interface at the head of the type text `targ` ("List<int>"): that head with the type arguments the object has as it -
+ * "List<any>" for a raw list (targObjDisplay of native: the same text). */
+static void vmObjViewDisplay(Vm* vm, Value v, const char* targ, char* has, size_t cap) {
+    VmTText x;
+    char head[200];
+    size_t hn;
+    int k;
+    vmTTextSplit(targ, strlen(targ), &x);
+    snprintf(head, sizeof head, "%.*s", (int)(x.headLen < 199 ? x.headLen : 199), targ);
+    hn = vmTTextDisplayAt(head, strlen(head), has, 0, cap);
+    hn += (size_t)snprintf(has + hn, hn < cap ? cap - hn : 0, "<");
+    for (k = 0; k < x.n && hn < cap; k++) {
+        const char* a = vmTypeArgOfAt(vm, v, head, k, NULL);
+        if (k) hn += (size_t)snprintf(has + hn, hn < cap ? cap - hn : 0, ", ");
+        if (hn >= cap) break;
+        hn = a ? vmTTextDisplayAt(a, strlen(a), has, hn, cap) : hn + (size_t)snprintf(has + hn, cap - hn, "any");
+    }
+    if (hn < cap) snprintf(has + hn, cap - hn, ">");
+    else has[cap - 1] = 0;
 }
 /* DeclaredType.WantedTypeArg: the type argument a declaration `Bag<int> b` asks for at place k (`$k@Class` of the code around resolved); NULL: not known. */
 static const char* vmWantedTypeArg(Vm* vm, const char* w, size_t n, Value self, TArgs ctargs, char* buf, size_t cap) {
@@ -291,7 +485,41 @@ static const char* vmWantedTypeArg(Vm* vm, const char* w, size_t n, Value self, 
     if (n >= cap) n = cap - 1;
     memcpy(buf, w, n);
     buf[n] = 0;
-    if (buf[0] != '$') return buf;
+    if (buf[0] != '$') {
+        if (strchr(buf, '$')) {   /* (nested, `List<$0@Box>`: the type parameters in it resolved - DECISIONS Nachtrag 19.12.2026 (3)) */
+            const char* args[16];
+            const char* s;
+            const char* r;
+            uint32_t m = 0;
+            /* (the tokens in order; each resolved like a whole one, then substituted by its place) */
+            for (s = buf; *s && m < 16; s++) {
+                if (*s != '$') continue;
+                {
+                    char one[160];
+                    size_t tl = 0;
+                    const char* got;
+                    while (s[tl] && s[tl] != ',' && s[tl] != '>' && s[tl] != '<') tl++;
+                    got = vmWantedTypeArg(vm, s, tl, self, ctargs, one, sizeof one);
+                    args[m++] = got ? vmName(vm->prog, got) : NULL;
+                }
+            }
+            {   /* (renumber: the m-th token is `$m`) */
+                char re[1024];
+                size_t pos = 0;
+                uint32_t i = 0;
+                for (s = buf; *s && pos + 8 < sizeof re; ) {
+                    if (*s != '$') { re[pos++] = *s++; continue; }
+                    pos += (size_t)snprintf(re + pos, sizeof re - pos, "$%u", i++);
+                    while (*s && *s != ',' && *s != '>' && *s != '<') s++;
+                }
+                re[pos] = 0;
+                r = vmTTextSubst(vm, re, pos, args, m);
+            }
+            if (!r) return NULL;
+            snprintf(buf, cap, "%s", r);
+        }
+        return buf;
+    }
     at = strchr(buf, '@');
     if (!at) return NULL;
     k = atoi(buf + 1);
@@ -322,8 +550,8 @@ static bool vmTypeArgsFit(Vm* vm, Value v, const VmSpec* sp, Value self, TArgs c
         const char* has;
         if (vmTArgIsAny(wanted)) continue;
         has = vmTypeArgOfAt(vm, v, sp->alts, k, &reached);
-        if (vmTArgIsAny(has)) { if (reached) return false; continue; }
-        if (strcmp(has, wanted) != 0 && !vmTypeTextIsOf(vm, has, wanted)) return false;
+        if (!reached) continue;   /* (not of the declared type: the check of the class says so) */
+        if (!vmTextFits(vm, wanted, strlen(wanted), has ? has : "", has ? strlen(has) : 0, 0)) return false;
     }
     return true;
 }
@@ -348,7 +576,7 @@ static bool vmFitsDeclared(Vm* vm, Value v, const char* text, Value self, TArgs 
         const char* targ = NULL;
         if (sp->owner[0]) targ = vmTypeArgOf(vm, self, sp->owner, sp->typeParam);
         else if (ctargs && ctargs[sp->typeParam] && ctargs[sp->typeParam]->display && ctargs[sp->typeParam]->display[0]) targ = ctargs[sp->typeParam]->display;
-        if (targ) return vmHolds(vm, v, targ, strlen(targ)) && vmUnitFitsTArg(vm, v, targ);
+        if (targ) return vmHolds(vm, v, targ, strlen(targ)) && vmUnitFitsTArg(vm, v, targ) && vmObjFitsTText(vm, v, targ);
         if (!sp->alts[0]) return true;
     }
     if (!vmHoldsAlts(vm, v, sp->alts)) return false;
@@ -356,10 +584,8 @@ static bool vmFitsDeclared(Vm* vm, Value v, const char* text, Value self, TArgs 
 }
 /* DeclaredType.DisplayOf a type argument (`int : cm`, `in cm`, the plain name of a class) */
 static void vmTArgDisplay(const char* a, char* out, size_t cap) {
-    const char* colon = strchr(a, ':');
-    if (!strncmp(a, "in:", 3)) snprintf(out, cap, "in %s", a + 3);
-    else if (colon && (!strncmp(a, "int:", 4) || !strncmp(a, "float:", 6))) snprintf(out, cap, "%.*s : %s", (int)(colon - a), a, colon + 1);
-    else vmPlainName(a, out, cap);
+    size_t n = vmTTextDisplayAt(a, strlen(a), out, 0, cap);
+    out[n < cap ? n : cap - 1] = 0;
 }
 /* DeclaredType.Mismatch of `Bag<int> b` given an object of the class with other type arguments: "... is a Bag<int>, not Bag<string>." True: it said so. */
 static bool vmTypeArgsFailed(Vm* vm, Value v, const char* text, Value self, TArgs ctargs, const char* what) {
@@ -383,6 +609,17 @@ static bool vmTypeArgsFailed(Vm* vm, Value v, const char* text, Value self, TArg
         if (wn >= sizeof w) wn = sizeof w - 1;
         if (hn >= sizeof h) hn = sizeof h - 1;
     }
+    {   /* (an interface: the class of the object gives it its type arguments - it is named; the same text natively, guardTypeArgsFailed) */
+        VmClass* c = vmClassOfValue(vm, v);
+        VmClass* q;
+        for (q = c; q && !vmNameIs(q->name, sp->alts); q = q->base) {}
+        if (c && !q) {
+            char pn[160];
+            snprintf(text2, sizeof text2, "%s is %s %s<%s>, not %s<%s> (an object of class '%s').", what, fire_typeArticle(sp->display), sp->display, w, sp->display, h, vmPlainName(c->name, pn, sizeof pn));
+            fireError("ArgumentException", text2);
+            return true;
+        }
+    }
     if (rawForm)   /* (the raw form: what to write instead - the same text natively, guardTypeArgsFailed) */
         snprintf(text2, sizeof text2, "%s is %s %s<%s>, not %s<%s> (the raw form 'new %s()' is %s %s<%s>: write 'new %s<%s>()').", what, fire_typeArticle(sp->display), sp->display, w, sp->display, h,
             sp->display, sp->display[0] && strchr("AEIOU", sp->display[0]) ? "an" : "a", sp->display, h, sp->display, w);
@@ -401,11 +638,8 @@ static const char* vmDeclaredDisplayFor(Vm* vm, const char* text, Value self, TA
     else if (ctargs && ctargs[sp->typeParam] && ctargs[sp->typeParam]->display) targ = ctargs[sp->typeParam]->display;
     if (!targ || !targ[0]) return sp->display;
     {
-        char plain[160];
-        const char* colon = strchr(targ, ':');
-        if (colon && (!strncmp(targ, "int:", 4) || !strncmp(targ, "float:", 6))) snprintf(plain, sizeof plain, "%.*s : %s", (int)(colon - targ), targ, colon + 1);
-        else if (!strncmp(targ, "in:", 3)) snprintf(plain, sizeof plain, "in %s", targ + 3);
-        else vmPlainName(targ, plain, sizeof plain);
+        char plain[200];
+        vmTArgDisplay(targ, plain, sizeof plain);
         { const char* paren = strstr(sp->display, " ("); int dn = paren ? (int)(paren - sp->display) : (int)strlen(sp->display); snprintf(buf, cap, "%.*s (%s)", dn, sp->display, plain); }
     }
     return buf;
@@ -431,6 +665,20 @@ static bool vmGuardDead(Vm* vm, Value v, const char* text, Value self, TArgs cta
     return true;
 }
 
+/* `x!List<int>` (OpCode.CastTo with a type that has type arguments, `x!List<T>` with those of the code around - DECISIONS Nachtrag 19.12.2026 (3)): the
+ * class, then the type arguments the object has as it, as a declaration `List<int> v` checks them (TypeArgsFit); false: the ArgumentException is set -
+ * "Cannot convert a value of type 'List<any>' to 'List<int>'." (castFailed of native, castViewFailed: the same texts). */
+static bool vmCastTypeArgs(Vm* vm, Value v, const char* t, Value self, TArgs ctargs) {
+    char buf[400], want[400], has[400];
+    const char* r = vmWantedTypeArg(vm, t, strlen(t), self, ctargs, buf, sizeof buf);
+    if (!r) r = t;
+    vmTTextDisplayAt(r, strlen(r), want, 0, sizeof want);
+    if (!vmIsOfName(vm, v, r)) { castFailed(v, want); return false; }
+    if (vmObjFitsTText(vm, v, r)) return true;
+    vmObjViewDisplay(vm, v, r, has, sizeof has);
+    castViewFailed(has, want);
+    return false;
+}
 static bool vmGuardType(Vm* vm, Value* v, const char* text, Value self, TArgs ctargs, const char* what, bool slot) {
     VmSpec* sp;
     const char* targ = NULL;
@@ -461,6 +709,15 @@ static bool vmGuardType(Vm* vm, Value* v, const char* text, Value self, TArgs ct
         return g_unwind.active;
     }
     if (vmTypeArgsFailed(vm, *v, text, self, ctargs, what ? what : "A value")) return true;
+    if (targ && strchr(targ, '<') && v->kind == K_Class && vmHolds(vm, *v, targ, strlen(targ))) {
+        /* (`T` a type with type arguments, "List<int>", given an object of its class with other ones: those it has as that type - "not List<any>";
+         * the same text natively, guardTArgFailed) */
+        char has[400], text2[800];
+        vmObjViewDisplay(vm, *v, targ, has, sizeof has);
+        snprintf(text2, sizeof text2, "%s is %s %s, not %s.", what ? what : "A value", "of type", vmDeclaredDisplayFor(vm, text, self, ctargs, db, sizeof db), has);
+        fireError("ArgumentException", text2);
+        return true;
+    }
     guardClassFailed(*v, vmDeclaredDisplayFor(vm, text, self, ctargs, db, sizeof db), what ? what : "A value");
     return true;
 }
@@ -556,6 +813,11 @@ static void vmTypeArrayOfParam(Vm* vm, Value arr, const char* text, Value self, 
     if (at && at[1]) targ = vmTypeArgOf(vm, self, at + 1, k);
     else if (ctargs && ctargs[k]) targ = ctargs[k]->display;
     if (!targ) return;
+    if (strchr(targ, '<')) {   /* (`T` a generic type, "List<int>": an array of its class - the type arguments of the elements are not checked there) */
+        char head[200];
+        snprintf(head, sizeof head, "%.*s", (int)(strchr(targ, '<') - targ < 199 ? strchr(targ, '<') - targ : 199), targ);
+        targ = vmName(vm->prog, head);
+    }
     elem = !strcmp(targ, "int") ? 4 : !strcmp(targ, "float") ? 8 : !strcmp(targ, "bool") ? 9 : !strcmp(targ, "char") ? 10 : 0;
     if (!elem) {
         /* a class, an interface, an enum or string (DeclaredType.ArrayOfTypeArg): an array of it - not a number with a unit, `in cm`, word */
@@ -1888,6 +2150,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (tn > 2 && t[tn - 1] == ']' && t[tn - 2] == '[') { if (!vmArrayCast(v, t)) goto unwind; break; }
             }
             if (v.kind == K_Class && !leafAlive(v) && strcmp(t, "class")) { destroyedError(v); goto unwind; }
+            if (strchr(t, '<')) { if (v.kind != K_Undefined && !vmCastTypeArgs(vm, v, t, fr->self, fr->ctargs)) goto unwind; break; }
             if (v.kind != K_Undefined && !vmIsOfName(vm, v, t)) { castFailed(v, t); goto unwind; }
             break;
         }

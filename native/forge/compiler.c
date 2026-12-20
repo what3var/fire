@@ -451,7 +451,7 @@ static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtCla
     if (EnumOfTypeRef(cm, type) != NULL) return NULL;   /* (an enum where the name stands, before a class of that name elsewhere) */
     name = type->typeArgs && type->typeArgs->count > 0 ? fcResolveNewTarget(CC_, type, type->typeArgs->count, known) : fcTrResolveBaseName(CC_, type, known);
     if (!fcKnows(known, name)) return NULL;
-    if (type->typeArgs && type->typeArgs->count > 0 && fcDictHas(cm->sh->knownClassNames, name)) {
+    if (type->typeArgs && type->typeArgs->count > 0 && (fcDictHas(cm->sh->knownClassNames, name) || fcDictHas(cm->sh->refParams->interfaceNames, name))) {
         FcList* texts = fcListNew(CC_);
         bool any = false;
         int i;
@@ -487,7 +487,28 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
     { FcEnumType* et = EnumOfTypeRef(cm, tr); if (et) return et->name; }
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     name = tr->typeArgs && tr->typeArgs->count > 0 ? fcResolveNewTarget(CC_, tr, tr->typeArgs->count, known) : fcTrResolveBaseName(CC_, tr, known);
-    if (fcKnows(known, name)) return name;
+    if (fcKnows(known, name)) {
+        /* (a generic type as a type argument keeps its own type arguments - `List<List<int>>` is "List<int>", not "List" (DECISIONS Nachtrag 19.12.2026 (3)):
+         * `Name<a,b>`, a type argument that is not known `any` - "List<any>" is the raw form as "List" is) */
+        if (tr->typeArgs && tr->typeArgs->count > 0) {
+            FcClassDecl* inner = (FcClassDecl*)fcDictGet(cm->sh->refParams->classDecls, name);
+            FcBuf b = {0};
+            bool any = false;
+            int i;
+            fcBufStr(&b, name);
+            fcBufChar(&b, '<');
+            for (i = 0; i < tr->typeArgs->count; i++) {
+                const char* t = TypeArgText(cm, (const FcTypeRef*)tr->typeArgs->items[i], owner, inner, i);
+                if (i) fcBufChar(&b, ',');
+                if (t[0]) any = true;
+                fcBufStr(&b, t[0] ? t : "any");
+            }
+            fcBufChar(&b, '>');
+            (void)any;
+            return fcBufDone(CC_, &b);
+        }
+        return name;
+    }
     /* (a name some other class or method uses as a type parameter is not a unit; a class or an enum of that name is that type, above) */
     if (fcRpIsTypeParam(cm, tr->baseName)) return "";
     if (target && target->typeParams && index < target->typeParams->count && fcTpHasIsIn((FcTypeParam*)target->typeParams->items[index]))
@@ -495,8 +516,29 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
     return "";
 }
 
+static const char* MapTypeRef(FcComp* cm, const char* text);
+/* The text of a cast's type with type arguments (`x!List<int>`: "List<int>"; a type parameter of the code around as it is reached there) - NULL when it is
+ * no class or interface with type arguments (the cast then names the class alone). */
+static const char* fcCastTypeText(FcComp* cm, const FcTypeRef* tr) {
+    const char* t = MapTypeRef(cm, TypeArgText(cm, tr, cm->enclosingClass, NULL, 0));
+    return t[0] && t[0] != '$' && strchr(t, '<') ? t : NULL;
+}
 static const char* MapTypeRef(FcComp* cm, const char* text) {
     int i;
+    if (cm->lambdaTypeRefs != NULL && text[0] != '$' && strchr(text, '$') && strchr(text, '<')) {
+        /* (a nested text, `List<$0@Box>`: each type parameter in it as the lambda knows it) */
+        FcBuf b = {0};
+        const char* s = text;
+        fcBufStr(&b, "");
+        while (*s) {
+            const char* e;
+            if (*s != '$') { fcBufChar(&b, *s++); continue; }
+            for (e = s + 1; *e && *e != ',' && *e != '>' && *e != '<' && *e != '|'; e++) {}
+            fcBufStr(&b, MapTypeRef(cm, fcStrN(CC_, s, (size_t)(e - s))));
+            s = e;
+        }
+        return fcBufDone(CC_, &b);
+    }
     if (cm->lambdaTypeRefs == NULL || text[0] != '$') return text;
     for (i = 0; i < cm->lambdaTypeRefs->count; i++) if (streq0((const char*)cm->lambdaTypeRefs->items[i], text)) break;
     if (i == cm->lambdaTypeRefs->count) fcListAdd(CC_, cm->lambdaTypeRefs, (void*)text);
@@ -1099,6 +1141,72 @@ static FcEnumType* fcEnumTypeOf(FcCtx* c, FcDict* interned, FcEnumDecl* ed) {
 }
 
 static void CompileClassBody(FcComp* cm, FcRtClass* rc);
+
+/* The type arguments a class gives its interfaces (`class List<T> : IEnumerable<T>`: "$0"; `class IntIter : IEnumerator<int>`: "int"; through the bases of an
+ * interface, `IChannel<T> : IChannelEnd<T, T>`, substituted) - what the check of a declaration of a generic interface compares at run time (DECISIONS Nachtrag
+ * 19.12.2026 (3)). The first way to an interface counts. */
+static FcList* InterfaceArgTexts(FcComp* cm, const FcTypeRef* ref, FcRtClass* owner) {
+    FcList* texts;
+    int k;
+    if (!ref->typeArgs || ref->typeArgs->count == 0) return NULL;
+    texts = fcListNew(CC_);
+    for (k = 0; k < ref->typeArgs->count; k++) {
+        const char* text = TypeArgText(cm, (const FcTypeRef*)ref->typeArgs->items[k], owner, NULL, k);
+        if (text[0] == '$' && strchr(text, '@')) text = fcStrN(CC_, text, (size_t)(strchr(text, '@') - text));
+        fcListAdd(CC_, texts, (void*)text);
+    }
+    return texts;
+}
+static void VisitInterfaceTypeArgs(FcComp* cm, FcRtClass* rc, const char* name, FcList* texts, FcDict* interfaceDecls, FcList* done) {
+    FcInterfaceDecl* id;
+    int at, i;
+    for (at = 0; at < rc->interfaces->count; at++) if (streq0((const char*)rc->interfaces->items[at], name)) break;
+    if (at == rc->interfaces->count || fcListHasStr(done, name)) return;
+    fcListAdd(CC_, done, (void*)name);
+    rc->interfaceTypeArgs->items[at] = texts;
+    if (!(id = (FcInterfaceDecl*)fcDictGet(interfaceDecls, name)) || !id->baseRefs) return;
+    {
+        /* (the type parameters of the interface as those of a class, for TypeArgText) */
+        FcClassDecl* fakeDecl = (FcClassDecl*)fcAlloc(CC_, sizeof *fakeDecl);
+        FcRtClass* fake = fcRtClassNew(CC_, name, fakeDecl);
+        FcKnown known;
+        fakeDecl->typeParams = id->typeParams;
+        known = fcKnownOf(cm, fcKnownClassOrInterface);
+        for (i = 0; i < id->baseRefs->count; i++) {
+            FcTypeRef* b = (FcTypeRef*)id->baseRefs->items[i];
+            const char* bn = b->typeArgCount == 0 ? fcTrResolveBaseName(CC_, b, known) : fcResolveNewTarget(CC_, b, b->typeArgCount, known);
+            FcList* own = InterfaceArgTexts(cm, b, fake);
+            FcList* given = NULL;
+            int k;
+            if (own) {
+                given = fcListNew(CC_);
+                for (k = 0; k < own->count; k++) fcListAdd(CC_, given, (void*)fcTypeTextSubst(CC_, (const char*)own->items[k], texts));
+            }
+            VisitInterfaceTypeArgs(cm, rc, bn, given, interfaceDecls, done);
+        }
+    }
+}
+static void ComputeInterfaceTypeArgs(FcComp* cm, FcRtClass* rc, FcDict* interfaceDecls) {
+    FcList* baseRefs = rc->decl ? rc->decl->baseRefs : NULL;
+    FcList* done;
+    FcKnown known;
+    bool anyArgs = false;
+    int i;
+    if (!baseRefs || rc->interfaces->count == 0) return;
+    rc->interfaceTypeArgs = fcListNew(CC_);
+    for (i = 0; i < rc->interfaces->count; i++) fcListAdd(CC_, rc->interfaceTypeArgs, NULL);
+    done = fcListNew(CC_);
+    known = fcKnownOf(cm, fcKnownClassOrInterface);
+    for (i = 0; i < baseRefs->count; i++) {
+        FcTypeRef* b = (FcTypeRef*)baseRefs->items[i];
+        const char* bn = b->typeArgCount == 0 ? fcTrResolveBaseName(CC_, b, known) : fcResolveNewTarget(CC_, b, b->typeArgCount, known);
+        if (!fcDictHas(interfaceDecls, bn)) continue;
+        VisitInterfaceTypeArgs(cm, rc, bn, InterfaceArgTexts(cm, b, rc), interfaceDecls, done);
+    }
+    for (i = 0; i < rc->interfaceTypeArgs->count; i++) if (rc->interfaceTypeArgs->items[i]) anyArgs = true;
+    if (!anyArgs) rc->interfaceTypeArgs = NULL;
+}
+
 static bool fcIsReflectionHelper(const char* n) {
     return streq0(n, "Reflect") || streq0(n, "Type") || streq0(n, "Member") || streq0(n, "Selector") || streq0(n, "Attribute");
 }
@@ -1212,6 +1320,7 @@ static FcDict* CompileClasses(FcComp* cm, FcList* program) {
             }
         }
     }
+    FC_DICT_EACH(classes, e) ComputeInterfaceTypeArgs(cm, (FcRtClass*)e->value, interfaceDecls);
     FC_DICT_EACH(classes, e) CompileClassBody(cm, (FcRtClass*)e->value);
     return classes;
 }

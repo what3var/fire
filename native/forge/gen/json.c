@@ -138,10 +138,20 @@ static FcList* JsonTypeArgTexts(FgGen* g, const char* type) {
     FcList* parts;
     int i;
     if (!lt || n == 0 || type[n - 1] != '>') return r;
-    parts = fgSplit(g->c, fcStrN(g->c, lt + 1, (size_t)(type + n - 1 - (lt + 1))), ',');
+    {   /* (at the top level only: "Dictionary<string,List<int>>" has two; a nested one is a TArg too, with its own - DECISIONS Nachtrag 19.12.2026 (3)) */
+        int depth = 0;
+        size_t start = (size_t)(lt - type) + 1, k;
+        parts = fcListNew(g->c);
+        for (k = start; k < n - 1; k++) {
+            if (type[k] == '<') depth++;
+            else if (type[k] == '>') depth--;
+            else if (type[k] == ',' && depth == 0) { fcListAdd(g->c, parts, (void*)fcStrN(g->c, type + start, k - start)); start = k + 1; }
+        }
+        fcListAdd(g->c, parts, (void*)fcStrN(g->c, type + start, n - 1 - start));
+    }
     for (i = 0; i < parts->count; i++) {
         const char* arg = fgTrim(g->c, (const char*)parts->items[i]);
-        if (!*arg || strchr(arg, '<') || strchr(arg, '$') || strchr(arg, '[')) continue;
+        if (!*arg || strchr(arg, '$') || strchr(arg, '[') || strchr(arg, ' ')) continue;
         fcListAdd(g->c, r, (void*)arg);
     }
     return r;
