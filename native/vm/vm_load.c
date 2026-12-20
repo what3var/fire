@@ -5,9 +5,29 @@
  * constructors (by arity and the extra ones of overloading by type) and destructor, the chunks (code, constants, units, functions, handlers, line tables)
  * and the functions (parameters, defaults, access, masks, overload descriptors, specializations). Parsed and skipped: custom units (their units are in the
  * unit table), externs, the meta data of the classes (reflection, phase B step 5), receiverTypeArgs. The names of locals and the sources are kept for the debugger (vm_debug.c),
- * the interfaces of the library modules (flag 8) for the fire plugins (vm_plugin.c). */
+ * the interfaces of the library modules (flag 8) for the fire plugins (vm_plugin.c). The header says the feature level the program needs: a higher one than this
+ * VM runs, or a flag bit it does not know, is refused before anything else (features.def). */
 
 static void vmOom(void) { fputs("fire vm: out of memory\n", stderr); exit(3); }
+
+/* The format version of the program file this VM reads, and the feature levels (native/tables/features.def): the highest this VM runs (the last level of the
+ * table) and the flag bits it knows - a file that needs more is refused at once, with what to do (docs/spec/BYTECODE.md "Formatversion und Feature-Stufe"). */
+#define VM_PROGRAM_FORMAT 2
+static const uint16_t g_vmFeatureLevels[] = {
+#define FIRE_FEATURE(name, level, text) level,
+#include "../tables/features.def"
+#undef FIRE_FEATURE
+};
+static const uint32_t g_vmFileFlags = 0
+#define FIRE_FEATURE_FLAG(bit, name, feature) | (1u << (bit))
+#include "../tables/features.def"
+#undef FIRE_FEATURE_FLAG
+    ;
+static uint32_t vmFeatureMax(void) {
+    uint32_t m = 1, i;
+    for (i = 0; i < sizeof g_vmFeatureLevels / sizeof g_vmFeatureLevels[0]; i++) if (g_vmFeatureLevels[i] > m) m = g_vmFeatureLevels[i];
+    return m;
+}
 #define vmAlloc(a, n) fbAlloc((a), (n))
 
 typedef struct VmReader {
@@ -518,7 +538,7 @@ static void rdEnums(VmReader* r, FireEnum** out, uint32_t* count) {
 static VmProgram* vmLoadWith(const uint8_t* in, size_t len, VmProgram* host, char* error, size_t errorCap) {
     VmReader r;
     VmProgram* volatile p = (VmProgram*)fire_calloc(1, sizeof(VmProgram));
-    uint32_t n, i, flags;
+    uint32_t n, i, flags, level;
     if (!p) vmOom();
     memset(&r, 0, sizeof r);
     if (host) p->interns = host->interns;   /* (given back below: the table grows) */
@@ -539,8 +559,18 @@ static VmProgram* vmLoadWith(const uint8_t* in, size_t len, VmProgram* host, cha
     }
     if (len < 6 || in[0] != 'F' || in[1] != 'B' || in[2] != 'C' || in[3] != 0x1A) { snprintf(r.error, sizeof r.error, "Not a fire program file (.fbc)."); longjmp(r.fail, 1); }
     r.at = 4;
-    if (rdU8(&r) != 1) { snprintf(r.error, sizeof r.error, "The program file has another version of the format; this VM reads version 1."); longjmp(r.fail, 1); }
+    if (rdU8(&r) != VM_PROGRAM_FORMAT) { snprintf(r.error, sizeof r.error, "The program file has another version of the format; this VM reads version %d.", VM_PROGRAM_FORMAT); longjmp(r.fail, 1); }
     flags = rdU8(&r);
+    level = rdU8(&r);
+    level |= rdU8(&r) << 8;
+    if (level > vmFeatureMax()) {
+        snprintf(r.error, sizeof r.error, "This program needs fire feature level %u; this VM supports up to %u - please update fire.", (unsigned)level, (unsigned)vmFeatureMax());
+        longjmp(r.fail, 1);
+    }
+    if (flags & ~g_vmFileFlags) {
+        snprintf(r.error, sizeof r.error, "The program file uses something this VM does not know (flag bits 0x%02X) - please update fire.", (unsigned)(flags & ~g_vmFileFlags));
+        longjmp(r.fail, 1);
+    }
     r.lines = (flags & 1) != 0;
     n = rdCount(&r);
     p->nnames = n;

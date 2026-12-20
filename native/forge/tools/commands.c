@@ -1426,9 +1426,9 @@ static const TcNativeRow tcNativeRows[] = {
 #include "../../tables/natives.def"
 #undef FIRE_NATIVE
 };
-typedef struct TcOpRow { const char* name; int number; const char* sizes; } TcOpRow;
+typedef struct TcOpRow { const char* name; int number; const char* sizes; const char* feature; } TcOpRow;
 static const TcOpRow tcOpRows[] = {
-#define FIRE_OP(name, number, operands) { #name, number, operands },
+#define FIRE_OP(name, number, operands, feature) { #name, number, operands, #feature },
 #include "../../tables/opcodes.def"
 #undef FIRE_OP
 };
@@ -1444,9 +1444,10 @@ static int tcTables(const char* folder, const char* prelude) {
     fcCtxInit(c);
     memset(texts, 0, sizeof texts);
     for (i = 0; i < 4; i++) fcBufStr(&texts[i], "");
-    fcBufStr(&texts[0], "/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands) - a character per operand, its size in bytes (2: u16 little endian, 1: u8).\n");
-    fcBufStr(&texts[0], " * Written by `forge tables` from OpCode.cs and OperandSizes.cs; do not edit. */\n");
-    for (i = 0; i < sizeof tcOpRows / sizeof tcOpRows[0]; i++) fcBufFmt(&texts[0], "FIRE_OP(%s, %d, \"%s\")\n", tcOpRows[i].name, tcOpRows[i].number, tcOpRows[i].sizes);
+    fcBufStr(&texts[0], "/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,\n");
+    fcBufStr(&texts[0], " * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.\n");
+    fcBufStr(&texts[0], " * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */\n");
+    for (i = 0; i < sizeof tcOpRows / sizeof tcOpRows[0]; i++) fcBufFmt(&texts[0], "FIRE_OP(%s, %d, \"%s\", %s)\n", tcOpRows[i].name, tcOpRows[i].number, tcOpRows[i].sizes, tcOpRows[i].feature);
     fcBufStr(&texts[1], "/* The messages of the compiler with a code (docs/tools/errors.md): FIRE_ERROR(code, area, template) - {*} in a template is a part that varies.\n");
     fcBufStr(&texts[1], " * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from ErrorCatalog; do not edit. */\n");
     for (i = 0; i < sizeof tcErrorRows / sizeof tcErrorRows[0]; i++) {

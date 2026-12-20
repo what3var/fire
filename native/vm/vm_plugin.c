@@ -282,7 +282,7 @@ static VmPluginFile* vmPluginOf(int64_t handle) {
 
 /* ---- the native calls of its code: the program's numbers (Renumber) ---- */
 static const char* const g_vmOpOperands[] = {
-#define FIRE_OP(name, number, operands) operands,
+#define FIRE_OP(name, number, operands, feature) operands,
 #include "../tables/opcodes.def"
 #undef FIRE_OP
 };

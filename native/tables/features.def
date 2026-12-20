@@ -1,0 +1,68 @@
+/* The feature levels of fire (docs/spec/BYTECODE.md "Formatversion und Feature-Stufe"; DECISIONS.md, Nachtrag 20.12.2026). A program file says the highest level
+ * its program uses (forge writes it); a VM refuses a file whose level is higher than its own (the level of the last line below), and the native runtime a module
+ * or plugin of a newer level. Read by forge (bytecode.c, programfile.c, programread.c, the generator), the VM (vm_load.c) and through the generated head the
+ * native runtime (FIRE_FEATURE_LEVEL, fire_rt.h). This file is the source: edit it by hand.
+ *
+ * Adding something an older VM or runtime could not run - a new opcode, flag bit or section of the program file, runtime call id, native: one line
+ * FIRE_FEATURE(Name, <the last level + 1>, "what it is") at the end, then tag its use:
+ *   - an opcode: its line in opcodes.def names the feature (the fourth column; a name that is not here does not compile);
+ *   - a flag bit of the program file: a line FIRE_FEATURE_FLAG(bit, name, feature) below (a bit without a line is refused by every reader as unknown);
+ *   - a method id of a runtime call (`__MathCall(id, ...)`, `__EnvCall`, ...): FIRE_FEATURE_CALL(native, id, feature) below;
+ *   - a new native of natives.def or bridges.def: FIRE_FEATURE_NATIVE(name, feature) below;
+ *   - anything else the compiler emits: fcChunkUseFeature(chunk, FC_LEVEL_<Name>) where it emits it.
+ * Levels only go up; several lines may share a level when they come together. The format version of the file (the byte after the magic) changes only when
+ * its layout changes so that an old reader would misread it.
+ *
+ * FIRE_FEATURE(name, level, text)                one feature: its name (FC_LEVEL_<name>), its level and a line about what it covers
+ * FIRE_FEATURE_FLAG(bit, name, feature)          a flag bit of the program file (1 << bit) and the feature it needs
+ * FIRE_FEATURE_CALL(native, id, feature)         a method id of a runtime call that came after level 1
+ * FIRE_FEATURE_NATIVE(name, feature)             a native function that came after level 1
+ * An includer defines the macros it wants; the others are empty here. */
+#ifndef FIRE_FEATURE
+#define FIRE_FEATURE(name, level, text)
+#define FIRE_FEATURE_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_FLAG
+#define FIRE_FEATURE_FLAG(bit, name, feature)
+#define FIRE_FEATURE_FLAG_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_CALL
+#define FIRE_FEATURE_CALL(native, id, feature)
+#define FIRE_FEATURE_CALL_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_NATIVE
+#define FIRE_FEATURE_NATIVE(name, feature)
+#define FIRE_FEATURE_NATIVE_UNDEF_
+#endif
+
+/* ---- the levels ---- */
+FIRE_FEATURE(Base, 1, "everything up to format version 2 of the program file: the opcodes 0-175, the flag bits 0-5, the natives and runtime calls of 20.12.2026")
+
+/* ---- the flag bits of the program file ---- */
+FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
+FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */
+FIRE_FEATURE_FLAG(2, StackTrace, Base)      /* the stack traces: the setting and the names of the sources */
+FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library modules */
+FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
+FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
+
+/* ---- runtime call ids and natives after level 1 (none yet), e.g.
+ * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
+ * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
+
+#ifdef FIRE_FEATURE_UNDEF_
+#undef FIRE_FEATURE
+#undef FIRE_FEATURE_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_FLAG_UNDEF_
+#undef FIRE_FEATURE_FLAG
+#undef FIRE_FEATURE_FLAG_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_CALL_UNDEF_
+#undef FIRE_FEATURE_CALL
+#undef FIRE_FEATURE_CALL_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_NATIVE_UNDEF_
+#undef FIRE_FEATURE_NATIVE
+#undef FIRE_FEATURE_NATIVE_UNDEF_
+#endif
