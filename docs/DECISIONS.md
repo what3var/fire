@@ -67,6 +67,11 @@ Nachgestellt am selben Tag: zur Compilezeit wird `int[]` als `IEnumerable<string
 `IEnumerable<int>` abgewiesen ("Cannot convert a value of type 'Array' to 'IEnumerable<int>'."), ebenso ein `List<IB<int>>` als `List<IA<int>>` mit
 `interface IB<T> : IA<T>` - statisch und zur Laufzeit, während `List<Dog>` als `List<Animal>` gilt (Klassen kovariant, Interfaces nicht).
 
+**Besitzer, 20.12.2026** (wörtlich): **"Ja lass uns das bitte so angehen. Erst definieren wir klar, wie wir uns typisierung, typprüfungen usw
+feststellen, und (auch wichtig) welche sonderfälle es gibt. Damit meine ich Wertetypen, Arrays, Puffer, usw. [...] Natürlich sollte IB auch an IA
+angehen, wenn \"interface IB : IA\""** - also: erst Grundsätze der Typisierung und eine Inventur aller Prüfstellen, dann die Umsetzung; ein Interface
+passt dorthin, wo ein Interface verlangt ist, das es erweitert, wie bei Klassen.
+
 ### Nachtrag 19.12.2026 (2): the raw form is `List<any>` - it does not go where a type argument is fixed (option 1)
 
 (In English like the entry below.) **Question**: the open "design question, not built" of the entry below - a raw `List` fitted every `List<T>`
