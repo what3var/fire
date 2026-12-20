@@ -1,7 +1,7 @@
-# run: conformance, native, gcc: the group native as native programs (release) - interface and nested type arguments checked, cast x!List<int>, Dec 20
-# command: forge conformance native --engine native --toolchain gcc --list (in two parts: native/0 native/1 native/2 native/5 -j 2, native/3 native/4 -j 3)
+# run: conformance, native, gcc: the group native as native programs (release) - runtime type arguments of interfaces and nested types, cast, unused TArg no warning, Dec 20
+# command: forge conformance native --engine native --toolchain gcc --list -j 4
 # env: Linux x86_64 (4 vCPU VM), gcc 13.3; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
-# counts: 715 right, 3 skip
+# counts: 717 right, 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -170,7 +170,7 @@ native/1430-threads-programmende-wartet-auf-fire-threads-dan [native] right
 native/1440-threads-catch-terminate-v-laeuft-im-hauptprogram [native] right
 native/1450-threads-catch-threads-faengt-die-ausnahme-eines [native] right
 native/1460-threads-taking-der-thread-bekommt-eine-isolierte [native] right
-native/1470-threads-leave-laeuft-durch-finally-kein-catch-fa [native] wrong - RELEASE
+native/1470-threads-leave-laeuft-durch-finally-kein-catch-fa [native] right
 native/1480-threads-leave-aus-einer-funktion-im-thread-final [native] right
 native/1490-await-ein-aufruf-geliehen-ohne-kopie-die-blockfo [native] right
 native/1500-await-await-ergebnisse-in-der-reihenfolge-der-kl [native] right
@@ -720,3 +720,5 @@ native/5560-the-raw-form-is-a-list-of-any-debug [native] right
 native/5561-the-type-arguments-of-an-interface-are-checked-at-run-time [native] right
 native/5562-type-arguments-of-type-arguments-are-checked-nested [native] right
 native/5563-a-cast-to-a-generic-type-checks-its-type-arguments [native] right
+native/5564-an-unused-type-argument-is-no-warning [cgen] right
+native/5564-an-unused-type-argument-is-no-warning [native] right
