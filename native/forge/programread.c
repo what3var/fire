@@ -526,6 +526,10 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
         for (n = prCount(r); n > 0; n--) fcListAdd(c, linked->traceFiles, (void*)prStr(r));
     }
     if (headerFlags & 8) for (n = prCount(r); n > 0; n--) { prName(r); prName(r); }   /* (the interfaces of its modules: the dump shows none) */
+    if (headerFlags & 32) {   /* the declared variance of its interfaces (TYPING 3.2) */
+        p->variances = fcListNew(c);
+        for (n = prCount(r); n > 0; n--) { fcListAdd(c, p->variances, (void*)prName(r)); fcListAdd(c, p->variances, (void*)prName(r)); }
+    }
     if (r->at != r->n) PR_FAIL(r, "The program file is damaged (bytes behind its end).");
     /* RelinkAfterDeserialize: the enums by their names (ToDictionary: a name twice is an ArgumentException), the base of a class is the class of its name */
     for (i = 0; i < p->enums->count; i++)

@@ -638,6 +638,13 @@ static VmProgram* vmLoadWith(const uint8_t* in, size_t len, VmProgram* host, cha
         p->moduleAbis = (const char**)vmAlloc(&p->arena, (n + 1) * sizeof(char*));
         for (i = 0; i < n; i++) { p->moduleNames[i] = rdName(&r); p->moduleAbis[i] = rdName(&r); }
     }
+    if (flags & 32) {                        /* the declared variance of its interfaces (TYPING 3.2): '=' none, '+' `out T`, '-' `in T` per type parameter */
+        n = rdCount(&r);
+        p->nvariances = n;
+        p->varianceNames = (const char**)vmAlloc(&p->arena, (n + 1) * sizeof(char*));
+        p->varianceTexts = (const char**)vmAlloc(&p->arena, (n + 1) * sizeof(char*));
+        for (i = 0; i < n; i++) { p->varianceNames[i] = rdName(&r); p->varianceTexts[i] = rdName(&r); }
+    }
     if (r.at != r.len) rdFail(&r, "bytes behind its end");
     free(r.protos);
     p->chunks = r.chunks; p->nchunks = r.nchunks;

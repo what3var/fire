@@ -233,6 +233,11 @@ struct VmProgram {
     const char** moduleNames;
     const char** moduleAbis;
     uint32_t nmodules;
+    /* the declared variance of its interfaces (flag 32 of the file, TYPING 3.2): the name and one character per type parameter ('=' none, '+' `out T`,
+     * '-' `in T`) - read, not yet used by the relation (phase 2) */
+    const char** varianceNames;
+    const char** varianceTexts;
+    uint32_t nvariances;
 };
 
 /* ---- the interpreter ---- */

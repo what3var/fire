@@ -237,6 +237,79 @@ static void GuardForeachVariable(FcTC* t, FcForeachStmt* fe, const FcST* iterabl
     DeclareLocalType(t, fe->varName, type, -1);
 }
 
+/* ---- declaration-site variance (TYPING 3.2): `interface I<out T>` - T only where a value comes out, `interface I<in T>` - only where one goes in ---- */
+#define TC_VarianceCode "TC052"
+/* the variance of the k-th type parameter of the interface `name` (0 none, 1 out, 2 in); 0 for a class */
+static int InterfaceVariance(FcTC* t, const char* name, int k) {
+    FcInterfaceDecl* id = (FcInterfaceDecl*)fcDictGet(&t->interfaces, name);
+    if (id == NULL || id->typeParams == NULL || k >= id->typeParams->count) return 0;
+    return ((FcTypeParam*)id->typeParams->items[k])->variance;
+}
+/* polarity: 1 a value comes out, -1 one goes in, 0 both (invariant) */
+static void CheckVariancePos(FcTC* t, FcInterfaceDecl* id, const char* name, int polarity, const char* where, int line) {
+    int k, v;
+    for (k = 0; k < id->typeParams->count; k++) {
+        FcTypeParam* tp = (FcTypeParam*)id->typeParams->items[k];
+        if (!streq0(tp->name, name) || (v = tp->variance) == 0) continue;
+        if ((v == 1 && polarity == 1) || (v == 2 && polarity == -1)) return;
+        ReportError(t, TC_VarianceCode, TF(t, "'%s %s' of interface '%s' stands %s: %s", v == 1 ? "out" : "in", name, id->name, where,
+            v == 1 ? (polarity == 0 ? "an 'out' type parameter only gives values out - not where one is also written (declare it without 'out')"
+                                    : "an 'out' type parameter only gives values out (a return value, a read-only property) - not where one goes in (declare it 'in' or without a variance)")
+                   : (polarity == 0 ? "an 'in' type parameter only takes values in - not where one is also read (declare it without 'in')"
+                                    : "an 'in' type parameter only takes values in (a parameter) - not where one comes out (declare it 'out' or without a variance)")), line);
+        return;
+    }
+}
+static void CheckVarianceRef(FcTC* t, FcInterfaceDecl* id, const FcTypeRef* tr, int polarity, const char* where, int line) {
+    int k;
+    if (tr == NULL) return;
+    /* (an array is invariant, a class too: its type argument is read and written - TYPING 3.1, 3.4) */
+    if (tr->arrayRank > 0 || tr->pointerDepth > 0) polarity = 0;
+    if (tr->lambdaSignature) {
+        /* (a lambda type is `<in P..., out R>`: its parameters turn the position around - TYPING 3.3) */
+        const FcLambdaSignature* sig = tr->lambdaSignature;
+        if (sig->paramTypes) for (k = 0; k < sig->paramTypes->count; k++) CheckVarianceRef(t, id, (const FcTypeRef*)sig->paramTypes->items[k], -polarity, where, line);
+        if (sig->returnTypeName) CheckVariancePos(t, id, sig->returnTypeName, polarity, where, line);
+        return;
+    }
+    if (tr->typeArgs && tr->typeArgs->count > 0) {
+        for (k = 0; k < tr->typeArgs->count; k++) {
+            int v = InterfaceVariance(t, tr->baseName, k);
+            CheckVarianceRef(t, id, (const FcTypeRef*)tr->typeArgs->items[k], v == 1 ? polarity : v == 2 ? -polarity : 0, where, line);
+        }
+        return;
+    }
+    if (tr->baseName) CheckVariancePos(t, id, tr->baseName, polarity, where, line);
+}
+static void CheckInterfaceVariance(FcTC* t, FcInterfaceDecl* id) {
+    int k, j;
+    bool any = false;
+    if (id->typeParams == NULL) return;
+    for (k = 0; k < id->typeParams->count; k++) if (((FcTypeParam*)id->typeParams->items[k])->variance) any = true;
+    if (!any) return;
+    for (k = 0; k < id->methods->count; k++) {
+        FcInterfaceMethodSig* sig = (FcInterfaceMethodSig*)id->methods->items[k];
+        CheckVarianceRef(t, id, sig->returnType, 1, TF(t, "in the return type of '%s'", sig->name), sig->line);
+        for (j = 0; sig->params && j < sig->params->count; j++) {
+            FcLambdaParam* prm = (FcLambdaParam*)sig->params->items[j];
+            CheckVarianceRef(t, id, prm->type, prm->byRef || (prm->arrayRanks && prm->arrayRanks->count > 0) ? 0 : -1,
+                TF(t, "in parameter '%s' of '%s'", prm->name, sig->name), sig->line);
+        }
+    }
+    for (k = 0; id->properties && k < id->properties->count; k++) {
+        FcInterfacePropertySig* ps = (FcInterfacePropertySig*)id->properties->items[k];
+        CheckVarianceRef(t, id, ps->type, ps->hasGet && ps->hasSet ? 0 : ps->hasGet ? 1 : -1, TF(t, "in the type of property '%s'", ps->name), ps->line);
+    }
+    /* (a base interface gives out what it gives: `interface IList<out T> : IEnumerable<T>`) */
+    for (k = 0; id->baseRefs && k < id->baseRefs->count; k++) {
+        FcTypeRef* br = (FcTypeRef*)id->baseRefs->items[k];
+        for (j = 0; br->typeArgs && j < br->typeArgs->count; j++) {
+            int v = InterfaceVariance(t, br->baseName, j);
+            CheckVarianceRef(t, id, (const FcTypeRef*)br->typeArgs->items[j], v == 1 ? 1 : v == 2 ? -1 : 0, TF(t, "in base interface '%s'", br->baseName), id->h.line);
+        }
+    }
+}
+
 static void Check(FcTC* t, FcStmt* stmt) {
     int i, k;
     switch (stmt->kind) {
@@ -406,6 +479,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
                 CheckParametersTyped(t, sig->params, sig->name, sig->line);
                 if (sig->returnType == NULL || fcTrIsInferred(sig->returnType)) ReportNoReturnType(t, sig->name, sig->line);
             }
+            CheckInterfaceVariance(t, id);
             break;
         }
         case SK_ClassExtensionDecl: {

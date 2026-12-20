@@ -1955,7 +1955,8 @@ dieses Format. Es löst MemoryPack ab, dessen Bytes nur .NET lesen konnte und da
 **Aufbau.**
 
 ```
-Datei     := 'F' 'B' 'C' 0x1A   version:u8 (= 1)   flags:u8 (Bit 0: mit Zeilentabellen, Bit 1: mit Quellen, Bit 2: Stack-Traces, Bit 3: Module)
+Datei     := 'F' 'B' 'C' 0x1A   version:u8 (= 1)   flags:u8 (Bit 0: mit Zeilentabellen, Bit 1: mit Quellen, Bit 2: Stack-Traces, Bit 3: Module,
+                                                    Bit 4: Sandbox-Kategorien der Package-Natives, Bit 5: Varianzen)
              Namen Einheiten Enums Programm
 Namen     := list< bytes (UTF-8) >
 Einheiten := list< Einheit >
@@ -1965,6 +1966,7 @@ Enums     := list< name:str flags:u8 (1 = Flag-Enum)  list< name:str value:int >
 Programm  := mode:u8 (0 Debug, 1 Release, 2 Performance)  floatWidth:u8  intWidth:u8  wordWidth:u8  firstUserSource:int
              nativeImports:list<str>
              packageNatives:opt list<str>   packageNativeLibraries:opt list<str>   graphicsNatives:opt list<str>
+             [ packageNativeCapabilities:opt list<str> ]   -- nur mit Bit 4: die Kategorie der Sandbox je Package-Native ([SANDBOX.md](SANDBOX.md))
              customUnits:list< name:str symbol:str prefixed:u8 dims scale:f64 offset:f64 converter:str unitlessConverter:str >
              enumDecls:list< name:str flags:u8 list< name:str value:int > >
              resources:list< name:str data:bytes >
@@ -1977,6 +1979,10 @@ Programm  := mode:u8 (0 Debug, 1 Release, 2 Performance)  floatWidth:u8  intWidt
              [ modules:list< module:str interface:str > ]   -- nur mit Bit 3: die Schnittstellen der Library-Module (ModuleInterface.Text, nach Namen
                                                             -- geordnet), wogegen die C-VM ein fire-Plugin prüft (VM_C.md "Plugins"); geschrieben, wenn das
                                                             -- Programm die Module seiner Quellen kennt (übersetzt, nicht aus einer Datei gelesen)
+             [ variances:list< interface:str variance:str > ]  -- nur mit Bit 5: die Interfaces mit deklarierter Varianz (TYPING 3.2), je Typparameter
+                                                            -- ein Zeichen: '=' keine, '+' `out T`, '-' `in T` (`interface IEnumerable<out T>`:
+                                                            -- "IEnumerable" "+"); gelesen von der C-VM (Program.varianceNames/-Texts), die
+                                                            -- Typrelation nutzt sie erst ab Phase 2 von TYPING 8
 
 Klasse    := name:str  base:uint (0 = keine, sonst Index + 1 in classes)
              flags (actor, record, reflectionHelper, keep, notSerializable, noCopy)
