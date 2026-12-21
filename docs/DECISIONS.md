@@ -14,6 +14,15 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 21.12.2026: `Count` für Arrays, Puffer und Strings (`IReadOnlyList<T>`), `is of class` trifft Arrays und Puffer
+
+**Frage** (offene Punkte von Phase 2, TYPING 8): (1) Arrays, Puffer und Strings sind `IEnumerable<T>`, aber nicht `IReadOnlyList<T>`, weil sie kein
+`Count` haben (`Length` ist ein eingebautes Mitglied, nicht im Interface). (2) Eine Deklaration `class` nimmt Arrays und Puffer, `is of class` trifft
+aber nur Objekte. (3) Ein Cast zwischen Typargumenten, die nie zusammenpassen (`List<int>` nach `List<string>`), ist eine Warnung (TC013) - oder ein Fehler?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"1: Length ist ein Feld und nicht im Interface, richtig? Dann gebe ihnen Count 2: ja, bitte.
+3: Da bin ich mir noch nicht sicher."** Punkt 3 bleibt offen (TC013 bleibt eine Warnung).
+
 ### Nachtrag 20.12.2026: Formatversion und Feature-Stufe in Programmdatei und nativen Modulen
 
 **Frage**: Die Programmdatei hat ein Versionsbyte (1), das nie erhöht wurde; neue Opcodes, Flags (16, 32) und Abschnitte kamen alle unter Version 1
