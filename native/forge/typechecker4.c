@@ -986,6 +986,8 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->fieldNeeds, FC_KEY_PTR);
     if (!resolved->unitChecks) resolved->unitChecks = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->widenChars) resolved->widenChars = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->checkWidths) resolved->checkWidths = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->wordLiterals) resolved->wordLiterals = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->methodTypeArgs) resolved->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->localGuards) resolved->localGuards = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadHints) resolved->overloadHints = fcDictNew(c, FC_KEY_PTR);

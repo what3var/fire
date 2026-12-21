@@ -3071,8 +3071,9 @@ FIRE_FN Value convertWidthChecked(Value v, int bits, bool toFloat, bool isUnsign
         if (n.kind != K_Float) return n;
         if (bits >= 64) return n;
         f = (double)n.f;
-        max = bits == 32 ? 3.4028234663852886e38 : bits == 16 ? 65504.0 : 448.0;
-        if (f == f && f - f == 0 && (f > max || f < -max)) return widthFailedBits(v, bits, true, false);
+        /* (what rounds to the largest value fits - 65519 is 65504 in a float[16]; from half a step above it on it would be infinity, natively saturated) */
+        max = bits == 32 ? 3.4028235677973366e38 : bits == 16 ? 65520.0 : 464.0;
+        if (f == f && f - f == 0 && (f >= max || f <= -max)) return widthFailedBits(v, bits, true, false);
         return Float((Real)roundFloatToWidth(f, bits), n.unit);
     }
     {
@@ -3092,7 +3093,7 @@ FIRE_FN Value convertWidthChecked(Value v, int bits, bool toFloat, bool isUnsign
             i = n.i; unit = n.unit;
         }
         if (!fire_intFitsWidth(i, bits, isUnsigned)) return widthFailedBits(v, bits, false, isUnsigned);
-        return intToWidth(Int(i, unit), bits, isUnsigned);
+        return intToWidth(IntW(i, unit, 64), bits, isUnsigned);   /* (all 64 bits: `Int` would cut to the program's int first - `int[64]` with `#intwidth 32`) */
     }
 }
 /* `x!word`, a store into a word (checked): an int that is negative or wider than the word, a float that is no whole number of the word after rounding, is the
@@ -8343,6 +8344,13 @@ FIRE_FN void bufElemText(Value e, uint32_t i, bool words, const char* typeName, 
 /* The ArgumentException of an array cast that does not hold: what the value is, and the first element that does not fit (an untyped array). */
 FIRE_COLD FIRE_FN void arrCastFailed(Value v, const char* elem, const char* typeName, int rank, bool (*isOf)(Value)) {
     char text[300];
+    if (v.kind == K_Buffer && leafAlive(v) && (strcmp(typeName, "byte[]") == 0 || strcmp(typeName, "word[]") == 0)) {   /* (the other kind of buffer: what it holds) */
+        bool words = bufOf(v)->elem > 1;
+        snprintf(text, sizeof text, "Cannot convert a buffer of %s to '%s' - %s", words ? "machine words" : "bytes", typeName,
+            words ? "its elements are words: 'w.ToLittleEndian()' gives its bytes." : "'copy!word[] x' makes words of its bytes.");
+        fireError("ArgumentException", text);
+        return;
+    }
     if (v.kind != K_Array) { castFailed(v, typeName); return; }
     if (!leafAlive(v)) { snprintf(text, sizeof text, "Cannot convert a destroyed array to '%s'.", typeName); fireError("ArgumentException", text); return; }
     {

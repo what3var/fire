@@ -50,6 +50,60 @@ static void kAssignScan(void* self, FcNodeTag tag, void* node) {
 }
 static bool StmtAssigns(FcTC* t, FcStmt* s, const char* name) { FcAssignScan a; a.t = t; a.name = name; a.into = NULL; a.found = false; fcWalkStmt(s, kAssignScan, &a); return a.found; }
 static bool ExprAssigns(FcTC* t, FcExpr* e, const char* name) { FcAssignScan a; a.t = t; a.name = name; a.into = NULL; a.found = false; fcWalkExpr(e, kAssignScan, &a); return a.found; }
+/* (a declaration of `name` below a node: a variable, a foreach variable, a parameter of a lambda - it would hide a loop counter) */
+static void kDeclScan(void* self, FcNodeTag tag, void* node) {
+    FcAssignScan* a = (FcAssignScan*)self;
+    int i;
+    if (a->found) return;
+    if (tag == FN_STMT && ((FcStmt*)node)->kind == SK_VarDeclStmt && streq0(((FcVarDeclStmt*)node)->name, a->name)) a->found = true;
+    else if (tag == FN_STMT && ((FcStmt*)node)->kind == SK_ForeachStmt && streq0(((FcForeachStmt*)node)->varName, a->name)) a->found = true;
+    else if (tag == FN_EXPR && ((FcExpr*)node)->kind == EK_LambdaExpr && ((FcLambdaExpr*)node)->params)
+        for (i = 0; i < ((FcLambdaExpr*)node)->params->count; i++) if (streq0(((FcLambdaParam*)((FcLambdaExpr*)node)->params->items[i])->name, a->name)) a->found = true;
+}
+/* TYPING 4.2 (phase 3): the counter of `for (var i = 0; i < n; i++)` is 0 or more in the body (and below a bound that is a literal) - its start is
+ * proven not negative, it only counts up by `++` or by a positive literal, the condition is `i < x` or `i <= x`, and the body neither assigns it nor
+ * declares the name again. NULL: no such counter. */
+static FcLoopRange* LoopCounterRange(FcTC* t, FcForStmt* f) {
+    FcVarDeclStmt* d;
+    FcBinaryExpr* cond;
+    FcAssignScan a;
+    double lo, hi, c, e;
+    const char* name;
+    if (!f->init || f->init->kind != SK_VarDeclStmt || !f->condition || f->condition->kind != EK_BinaryExpr || !f->increment || !f->body) return NULL;
+    d = (FcVarDeclStmt*)f->init;
+    name = d->name;
+    if (!d->initializer || (d->arrayRanks && d->arrayRanks->count > 0) || !NumberRange(t, d->initializer, &lo, &hi, 0) || lo < 0) return NULL;
+    if (d->type && !streq0(d->type->baseName, "int") && !streq0(d->type->baseName, "var")) return NULL;
+    if (d->type && (d->type->arrayRank != 0 || (d->type->bitWidth != FC_NULL_INT && d->type->bitWidth != 0) || d->type->isUnsigned)) return NULL;   /* (a width would wrap) */
+    {   /* (`var i = b` of a byte is a byte: it wraps at 255) */
+        const FcST* it = (const FcST*)fcDictGet(&t->numberTypes, d->initializer);
+        if (d->initializer->kind != EK_LiteralExpr && (it == NULL || it->kind != STK_Int || it->raw || it->bits)) return NULL;
+    }
+    cond = (FcBinaryExpr*)f->condition;
+    if ((cond->op != BOP_Lt && cond->op != BOP_LtEq) || cond->left->kind != EK_IdentifierExpr || !streq0(((FcIdentifierExpr*)cond->left)->name, name)) return NULL;
+    if (f->increment->kind == EK_IncDecExpr) {
+        FcIncDecExpr* inc = (FcIncDecExpr*)f->increment;
+        if (!inc->isIncrement || inc->target->kind != EK_IdentifierExpr || !streq0(((FcIdentifierExpr*)inc->target)->name, name)) return NULL;
+    } else if (f->increment->kind == EK_AssignExpr) {   /* (`i = i + 2`, `i += 2`) */
+        FcAssignExpr* as = (FcAssignExpr*)f->increment;
+        FcBinaryExpr* add = (FcBinaryExpr*)as->value;
+        if (as->target->kind != EK_IdentifierExpr || !streq0(((FcIdentifierExpr*)as->target)->name, name) || as->value->kind != EK_BinaryExpr || add->op != BOP_Add
+            || add->left->kind != EK_IdentifierExpr || !streq0(((FcIdentifierExpr*)add->left)->name, name) || !NumberRange(t, add->right, &c, &e, 0) || c < 1) return NULL;
+    } else return NULL;
+    if (StmtAssigns(t, f->body, name)) return NULL;
+    a.t = t; a.name = name; a.into = NULL; a.found = false;
+    fcWalkStmt(f->body, kDeclScan, &a);
+    if (a.found) return NULL;
+    {
+        FcLoopRange* r = FC_NEW(TC_, FcLoopRange, .name = name, .lo = lo, .hi = 9223372036854775807.0);
+        double max = t->programIntWidth > 0 && t->programIntWidth < 64 ? ldexp(1.0, t->programIntWidth - 1) - 1 : 9223372036854775807.0;
+        bool bounded = NumberRange(t, cond->right, &c, &e, 0);
+        if (cond->op == BOP_LtEq && (!bounded || e >= max)) return NULL;   /* (`i <= max` would wrap) */
+        r->hi = bounded ? (cond->op == BOP_Lt ? e - 1 : e) : max;
+        if (r->hi < r->lo) r->hi = r->lo;
+        return r;
+    }
+}
 /* (the names assigned in the bodies of methods and lambdas - a global variable one of them assigns is never narrowed; a lambda assigns its own copy of
  * a local -, the methods with a 'ref' parameter) */
 static void kRefScan(void* self, FcNodeTag tag, void* node) {
@@ -367,11 +421,15 @@ static void Check(FcTC* t, FcStmt* stmt) {
         case SK_DoWhileStmt: CheckScoped(t, ((FcDoWhileStmt*)stmt)->body); CheckCondition(t, ((FcDoWhileStmt*)stmt)->condition); break;
         case SK_ForStmt: {
             FcForStmt* f = (FcForStmt*)stmt;
+            FcLoopRange* counter;
             Push(t);
             if (f->init) Check(t, f->init);
             if (f->condition) CheckCondition(t, f->condition);
             if (f->increment) Infer(t, f->increment);
+            counter = LoopCounterRange(t, f);
+            if (counter) { if (!t->loopRanges) t->loopRanges = fcListNew(TC_); fcListAdd(TC_, t->loopRanges, counter); }
             CheckScoped(t, f->body);
+            if (counter) t->loopRanges->count--;
             Pop(t);
             break;
         }
@@ -394,6 +452,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
                 if (t->collectedReturns) fcListAdd(TC_, t->collectedReturns, (void*)type);
                 if (t->returnType) {
                     CheckAssignable(t, type, t->returnType, r->h.line, "the return value", TC_ReturnCode, r->value);
+                    NoteDynamicWidthStore(t, t->returnType, 0, type, r->value);   /* (lax: a value of type any returned as a width is checked - the return converts nothing) */
                     if (t->returnTypeRef) GuardValue(t, r->value, type, t->returnType, t->returnTypeRef, t->returnWhat);
                 }
             } else { NoteReturn(t, NULL, NULL); if (t->collectedReturns) fcListAdd(TC_, t->collectedReturns, (void*)ST_UNDEFINED); }
@@ -2041,7 +2100,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
         bool outerCut = t->cutStore;
         t->cutStore = a->value->kind == EK_BinaryExpr && ((FcBinaryExpr*)a->value)->left == a->target;
         CheckAssignableAt(t, value, target, a->h.line, what, TC_AssignCode, a->value, parameter);
-        if (indexedArray != NULL) CheckWidthElementStore(t, indexedArray, value, a->value, a->h.line);
+        if (indexedArray != NULL) { CheckWidthElementStore(t, indexedArray, value, a->value, a->h.line); NoteDynamicElementStore(t, indexedArray, value, a->value); }
         t->cutStore = outerCut;
     }
     if (a->target->kind == EK_IdentifierExpr) {

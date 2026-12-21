@@ -182,6 +182,13 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
         void* guard;
         CompileExprCore(cm, expr);
         if (rr->widenChars && fcDictHas(rr->widenChars, expr)) EmitCoerceTypeStatic(cm, TAG_Int);   /* (a char into an int: its code) */
+        if (rr->wordLiterals && fcDictHas(rr->wordLiterals, expr)) { E_op(cm, OP_ConvertWidth); E_u8(cm, 0); E_u8(cm, 8); }   /* (`word h = 2^63`: the word of the bits) */
+        if (rr->checkWidths && fcDictTry(rr->checkWidths, expr, &demand)) {   /* (a value of type any into an element of a width: it must fit) */
+            int code = (int)(intptr_t)demand - 1;
+            E_op(cm, OP_ConvertWidth);
+            E_u8(cm, code & 0xFF);
+            E_widthFlags(cm, (code >> 8) & 0xFF);
+        }
         if (rr->unitChecks && fcDictTry(rr->unitChecks, expr, &demand)) EmitCheckUnitIfNeeded(cm, (const char*)demand);
         if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) EmitLocalGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->what, ((FcLocalGuard*)guard)->aliveOnly);
     } FC_CATCH(c) {
@@ -361,15 +368,16 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 E_u16(cm, E_str(cm, text ? text : ResolveTypeRef(cm, tc->targetClass)));
             } else if (tc->targetTypeKeyword == TT_KwWord) {
                 /* (`x!word`, `x!int[8]`, `x!byte`, `x!float[32]`: flag 16 - the value must fit, else the ArgumentException; TYPING 4.2.1) */
+                bool bits64 = tc->operand->kind == EK_LiteralExpr && ((FcLiteralExpr*)tc->operand)->value.kind == VK_Int && ((FcLiteralExpr*)tc->operand)->value.i < 0;
                 CompileExpr(cm, tc->operand);
                 E_op(cm, OP_ConvertWidth);
                 E_u8(cm, 0);
-                E_u8(cm, 8 | 16);
+                E_widthFlags(cm, bits64 ? 8 : 8 | 16);   /* (`18446744073709551615!word`: a literal from 2^63 on is its 64 bits - the word they are) */
             } else if (tc->width > 0) {
                 CompileExpr(cm, tc->operand);
                 E_op(cm, OP_ConvertWidth);
                 E_u8(cm, tc->width & 0xFF);
-                E_u8(cm, (tc->targetTypeKeyword == TT_KwFloat ? 1 : 0) | (tc->isUnsigned ? 2 : 0) | 16);
+                E_widthFlags(cm, (tc->targetTypeKeyword == TT_KwFloat ? 1 : 0) | (tc->isUnsigned ? 2 : 0) | 16);
             } else CompileStandaloneCoercion(cm, expr);
             break;
         }
@@ -1200,7 +1208,11 @@ static int TokenTypeToTag(FcComp* cm, int t) {
 }
 
 static void EmitCoerceUnitStatic(FcComp* cm, const FcU* unit) { E_op(cm, OP_CoerceUnit); E_u16(cm, fcChunkAddUnit(CC_, CH_, unit)); }
-static void EmitCoerceTypeStatic(FcComp* cm, int tag) { E_op(cm, OP_CoerceType); E_u8(cm, tag); }
+static void EmitCoerceTypeStatic(FcComp* cm, int tag) {
+    if (tag & 0x40) fcChunkUseFeature(CH_, FC_LEVEL_CheckedWidths);   /* (checked: an older VM does not know the bit) */
+    E_op(cm, OP_CoerceType);
+    E_u8(cm, tag);
+}
 /* the tag of `x!int`, `x!char`: 0x40 - checked, a value that does not fit is the ArgumentException (TYPING 4.2.1; `$` emits the plain tag, which cuts) */
 static int CheckedTag(int tag) { return tag == TAG_Int || tag == TAG_Char ? tag | 0x40 : tag; }
 static void EmitUnitStatic(FcComp* cm, const FcU* unit, bool relabel) {
@@ -1214,7 +1226,7 @@ static bool EmitFixedCoercion(FcComp* cm, FcExpr* outer, const FcCpCoercion* inf
     if (cm->sh->rr->fixedCoercions == NULL || !(plan = (FcFixedCoercion*)fcDictGet(cm->sh->rr->fixedCoercions, outer))) return false;
     if (CI_UnitIsAuto(info) && plan->unitv == NULL) return false;
     if (CI_TypeIsAuto(info)) {
-        if (plan->toWord) { E_op(cm, OP_ConvertWidth); E_u8(cm, 0); E_u8(cm, 8 | 16); }
+        if (plan->toWord) { E_op(cm, OP_ConvertWidth); E_u8(cm, 0); E_widthFlags(cm, 8 | 16); }
         else if (plan->type >= 0) EmitCoerceTypeStatic(cm, CheckedTag(plan->type));
     }
     if (CI_UnitIsAuto(info)) EmitUnitStatic(cm, plan->unitv, info->relabelAuto);

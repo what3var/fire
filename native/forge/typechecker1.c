@@ -136,6 +136,7 @@ typedef struct FcTC {
     FcDict numberTypes;           /* Expr* -> FcST* of a number, a char or a word (TYPING phase 3: the range a value certainly has, NumberRange) */
     const char* relValueName;     /* the name of the value CheckClassAssignable asks TypeFitsAt about, for a hint (`copy!byte[] ints`) */
     bool cutStore;                /* the store of a compound assignment (`b += x`): a width cuts there like its arithmetic - no cast is wanted (TYPING 4.2.1) */
+    FcList* loopRanges;           /* FcLoopRange*: the counters of the `for` loops around (`for (var i = 0; i < n; i++)` - i is 0 or more in the body; NumberRange) */
     FcDict* fieldCands;           /* name -> FcList* of FieldDecl*, NULL until made */
     FcDict fieldOwner;            /* FieldDecl* -> class name */
     FcDict otherFieldNames, fieldBad, fieldNeeds;
@@ -526,7 +527,8 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
     if (v->kind == STK_Array && w->kind == STK_Array) {
         const char* inner = NULL;
         if (v->element == NULL || w->element == NULL || ArrayElementFits(t, v->element, w->element, depth, &inner)) return true;
-        if ((IsValueOrText(v->element) || v->element->kind == STK_Word) && (IsValueOrText(w->element) || w->element->kind == STK_Word) && v->element->kind != STK_String && w->element->kind != STK_String) {
+        if ((IsValueOrText(v->element) || v->element->kind == STK_Word) && (IsValueOrText(w->element) || w->element->kind == STK_Word) && v->element->kind != STK_String && w->element->kind != STK_String
+                && !streq0(NumberText(t, v->element), NumberText(t, w->element))) {   /* (the same number in another unit: the invariance below) */
             /* (TYPING 4.1, 4.10: no conversion inside a container - the typed copy converts) */
             const char* n = t->relValueName ? t->relValueName : "x";
             return RelNo(why, TF(t, "an array of '%s' is no array of '%s' - nothing is converted inside a container: write 'copy!%s %s' (a new %s, it throws for an element that does not fit) or 'copy$%s %s' (cuts the elements)",
@@ -722,8 +724,9 @@ static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* targe
     cast = CastText(t, target);
     of = value->kind == STK_Dynamic && !value->declaredAny ? "a value whose type is not known here ('any')" : TF(t, "a value of type '%s'", S_(t, value));
     if (target->kind == STK_Array) {
-        Report(t, code, TF(t, "Cannot assign %s to %s of type '%s' without a cast - write '%s!%s' where the value certainly is one (the cast checks at run time that it is an array of '%s')",
-            of, what, S_(t, target), name, cast, CastText(t, target->element)), line);
+        Report(t, code, TF(t, "Cannot assign %s to %s of type '%s' without a cast - write '%s!%s' where the value certainly is one (the cast checks at run time that it is an array of '%s'%s)",
+            of, what, S_(t, target), name, cast, CastText(t, target->element),
+            target->element && (target->element->raw || target->element->kind == STK_Word) ? ", or an untyped array whose elements all fit" : ""), line);
         return true;
     }
     {
@@ -735,7 +738,7 @@ static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* targe
         if (target->kind == STK_Int || target->kind == STK_Float || target->kind == STK_Char || target->kind == STK_Word)
             /* (a cast to a number or a char converts - 2.6!int is 3 -, it does not check: the test is the check) */
             Report(t, code, TF(t, "Cannot assign %s to %s of type '%s' without a cast - '%s!%s' converts it (%s), or test that it is one: 'if (%s is of %s %s)'",
-                of, what, NumberText(t, target), name, NumberText(t, target),
+                of, what, target->bits || target->raw ? NumberText(t, target) : S_(t, target), name, NumberText(t, target),   /* (a width: 'int[16]'; a unit: 'float : km/h') */
                 target->kind == STK_Int ? (target->raw || target->bits ? "it throws if the value does not fit" : "2.6!int is 3, it throws if the value does not fit") : target->kind == STK_Float ? "an int becomes a float"
                     : target->kind == STK_Char ? "65!char is 'A'" : "it throws for a negative or too large value",
                 name, cast, bound), line);
@@ -768,13 +771,25 @@ static bool NumberTypeRange(FcTC* t, const FcST* x, double* lo, double* hi) {
     return false;
 }
 /* the values an expression certainly has (whole numbers): by its literal, its operators and the types of its operands */
+typedef struct FcLoopRange { const char* name; double lo, hi; } FcLoopRange;
 static bool NumberRange(FcTC* t, FcExpr* e, double* lo, double* hi, int depth) {
     double a, b, c, d;
     const FcST* ty;
     if (e == NULL || depth > 24) return false;
     switch (e->kind) {
+        case EK_IdentifierExpr:
+            if (t->loopRanges) {
+                int k;
+                for (k = t->loopRanges->count - 1; k >= 0; k--) {
+                    const FcLoopRange* lr = (const FcLoopRange*)t->loopRanges->items[k];
+                    if (streq0(lr->name, ((FcIdentifierExpr*)e)->name)) { *lo = lr->lo; *hi = lr->hi; return true; }
+                }
+            }
+            break;
         case EK_LiteralExpr: {
             const FcValue* v = &((FcLiteralExpr*)e)->value;
+            /* (a literal from 2^63 on is written with its 64 bits - `18446744073709551615`, `0xFFFFFFFFFFFFFFFF`: its value is the unsigned one; `-1` is a negation) */
+            if (v->kind == VK_Int && v->i < 0) { *lo = *hi = (double)(uint64_t)v->i; return true; }
             if (v->kind == VK_Int || v->kind == VK_Char) { *lo = *hi = (double)v->i; return true; }
             return false;
         }
@@ -866,17 +881,27 @@ static const char* NumberRangeText(FcTC* t, const FcST* w) {
 }
 /* a float literal that a float of `bits` holds (TYPING 4.2: a literal in range) */
 static bool FloatLiteralFits(FcExpr* e, int bits) {
-    double v, max = bits == 32 ? 3.4028234663852886e38 : bits == 16 ? 65504.0 : bits == 8 ? 448.0 : 1.7976931348623157e308;
+    double v, max = bits == 32 ? 3.4028235677973366e38 : bits == 16 ? 65520.0 : bits == 8 ? 464.0 : 1.8e308;   /* (what rounds to the largest value fits: the run time, convertWidthChecked) */
     if (e == NULL) return false;
     if (e->kind == EK_UnaryExpr && ((FcUnaryExpr*)e)->op == UOP_Negate) return FloatLiteralFits(((FcUnaryExpr*)e)->operand, bits);
     if (e->kind != EK_LiteralExpr) return false;
     if (((FcLiteralExpr*)e)->value.kind == VK_Float) v = ((FcLiteralExpr*)e)->value.f;
     else if (((FcLiteralExpr*)e)->value.kind == VK_Int) v = (double)((FcLiteralExpr*)e)->value.i;
     else return false;
-    return fabs(v) <= max;
+    return fabs(v) < max;
 }
 /* why a single number of type `v` (the expression `e`) does not go into `w` without a cast; NULL: it goes (or the rule is not about it) */
+/* a literal number (`256`, `-1`): its text for a message ("256", "(-1)"); NULL: no literal */
+static const char* LiteralNumberText(FcTC* t, FcExpr* e) {
+    double lo, hi;
+    bool neg = false;
+    FcExpr* x = e;
+    if (x != NULL && x->kind == EK_UnaryExpr && ((FcUnaryExpr*)x)->op == UOP_Negate) { neg = true; x = ((FcUnaryExpr*)x)->operand; }
+    if (x == NULL || x->kind != EK_LiteralExpr || ((FcLiteralExpr*)x)->value.kind != VK_Int || !NumberRange(t, e, &lo, &hi, 0)) return NULL;
+    return neg ? TF(t, "(%.0f)", lo) : TF(t, "%.0f", lo);
+}
 static const char* NumberWhy(FcTC* t, const FcST* v, const FcST* w, FcExpr* e) {
+    const char* literal = LiteralNumberText(t, e);
     const char* name = e && e->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)e)->name : "x";
     double vlo, vhi, wlo, whi, lo, hi;
     if (v == NULL || w == NULL || RelOpen(v) || RelOpen(w) || !stIsValueKind(v) || !stIsValueKind(w)) return NULL;
@@ -884,8 +909,13 @@ static const char* NumberWhy(FcTC* t, const FcST* v, const FcST* w, FcExpr* e) {
         return NULL;   /* (`x!`, `x$`: the type of the target - converted, checked or cut, there) */
     if (w->kind == STK_Word) {
         if (v->kind != STK_Int) return NULL;
+        if (e != NULL && e->kind == EK_LiteralExpr && ((FcLiteralExpr*)e)->value.kind == VK_Int && ((FcLiteralExpr*)e)->value.i < 0) {
+            fcDictPut(t->rr->wordLiterals, e, (void*)1);   /* (its 64 bits are the word - the store must not check it as the int -1) */
+            return NULL;
+        }
         if (NumberRange(t, e, &lo, &hi, 0) && NumberTypeRange(t, w, &wlo, &whi) && lo >= 0 && hi <= whi) return NULL;
         if (t->cutStore) return NULL;
+        if (literal) return TF(t, "%s never fits a 'word'%s - write a value in range, or '%s$word' (its bits)", literal, NumberRangeText(t, w), literal);
         return TF(t, "an '%s' goes into a 'word' only by a cast (word <-> int is explicit; a literal that fits needs none) - write '%s!word' (throws for a negative or too large value) or '%s$word' (its bits)",
             NumberText(t, v), name, name);
     }
@@ -904,6 +934,8 @@ static const char* NumberWhy(FcTC* t, const FcST* v, const FcST* w, FcExpr* e) {
         if (vlo >= wlo && vhi <= whi) return NULL;
         if (NumberRange(t, e, &lo, &hi, 0) && lo >= wlo && hi <= whi) return NULL;
         if (t->cutStore) return NULL;
+        if (literal) return TF(t, "%s never fits %s '%s'%s - write a value in range, or '%s$%s' (cuts it)", literal, w->raw ? "a" : "an", NumberText(t, w), NumberRangeText(t, w),
+            literal, NumberText(t, w));
         if (v->kind == STK_Int && w->kind == STK_Int && !w->raw && !w->bits && v->wide && t->programIntWidth < 64)
             return TF(t, "an '%s' is not proven to fit a plain 'int' of %d bits in this program - declare 'int[%d]', or write '%s!int' (throws if it does not fit) or '%s$int' (cuts it)",
                 NumberText(t, v), t->programIntWidth, v->wide, name, name);
@@ -913,8 +945,16 @@ static const char* NumberWhy(FcTC* t, const FcST* v, const FcST* w, FcExpr* e) {
     if (v->kind == STK_Float && w->kind == STK_Float && w->bits) {
         int vb = v->bits ? v->bits : t->programFloatWidth;
         if (vb <= w->bits || FloatLiteralFits(e, w->bits) || t->cutStore) return NULL;
-        return TF(t, "a '%s' is not proven to fit a '%s' - write '%s!%s' (throws out of its range) or '%s$%s' (rounds, saturates)", NumberText(t, v), NumberText(t, w),
-            name, NumberText(t, w), name, NumberText(t, w));
+        if (e != NULL && e->kind == EK_TypeCoerceExpr && ((FcTypeCoerceExpr*)e)->targetTypeKeyword == TT_KwFloat && ((FcTypeCoerceExpr*)e)->width > 0
+                && ((FcTypeCoerceExpr*)e)->width <= w->bits) return NULL;   /* (`x!float[16]`, `x$float[16]`: already of that width - the type keeps no float width) */
+        {
+            FcExpr* x = e != NULL && e->kind == EK_UnaryExpr && ((FcUnaryExpr*)e)->op == UOP_Negate ? ((FcUnaryExpr*)e)->operand : e;
+            if (x != NULL && x->kind == EK_LiteralExpr && ((FcLiteralExpr*)x)->value.kind == VK_Float)
+                return TF(t, "%g never fits a '%s' (its largest value is %g) - write a value in range, or 'x$%s' (%s)", ((FcLiteralExpr*)x)->value.f, NumberText(t, w),
+                    w->bits == 32 ? 3.4028234663852886e38 : w->bits == 16 ? 65504.0 : 448.0, NumberText(t, w), w->bits == 8 ? "saturates" : "infinity");
+        }
+        return TF(t, "a '%s' is not proven to fit a '%s' - write '%s!%s' (throws out of its range) or '%s$%s' (rounds; out of range %s)", NumberText(t, v), NumberText(t, w),
+            name, NumberText(t, w), name, NumberText(t, w), w->bits == 8 ? "it saturates" : "it is infinity");
     }
     return NULL;
 }
@@ -922,7 +962,7 @@ static const char* NumberWhy(FcTC* t, const FcST* v, const FcST* w, FcExpr* e) {
 static bool CheckNumberAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
     const char* why = NumberWhy(t, value, target, valueExpr);
     if (why == NULL) return false;
-    ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s': %s", S_(t, value), what, NumberText(t, target), why), line);
+    ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s': %s", NumberText(t, value), what, NumberText(t, target), why), line);
     return true;
 }
 /* an element of an array of a width (`int[8] a[]`, `float[32] f[]`): the element type alone does not carry the width */
@@ -930,12 +970,29 @@ static void CheckWidthElementStore(FcTC* t, const FcST* array, const FcST* value
     FcST* w;
     if (array == NULL || array->kind != STK_Array || !array->closedArray || array->elemBits == 0 || array->element == NULL) return;
     if (!(array->element->kind == STK_Int || array->element->kind == STK_Float) || array->element->bits) return;
-    if (RelOpen(value) || !stIsValueKind(value)) return;
+    if (RelOpen(value) || !stIsValueKind(value) || IsDynamicValue(value)) return;   /* (any: CheckDynamicAssignable's warning, NoteDynamicElementStore's check) */
     w = stCopy(TC_, array->element);
     w->bits = array->elemBits;
     CheckNumberAssignable(t, value, w, line, "an element", TC_AssignCode, valueExpr);
 }
 
+/* Lax mode (TYPING 4.2.1): a value of type any stored into an element of a width (a byte buffer, a word[], an int[8][]) is checked at run time like a store
+ * into a variable of the width - the element store itself (ArraySet) cuts, so the compiler converts the value first (ConvertWidth with flag 16) */
+static void NoteDynamicWidthStore(FcTC* t, const FcST* e, int elemBits, const FcST* value, FcExpr* valueExpr) {
+    int bits = 0, flags = 16 | 4;   /* (4: as a store - a value that is no number is left to the store) */
+    if (t->cutStore || valueExpr == NULL || e == NULL || !IsDynamicValue(value)) return;
+    if (e->kind == STK_Word) flags |= 8;
+    else if (e->kind == STK_Int && e->raw) { bits = 8; flags |= 2; }
+    else if ((e->kind == STK_Int || e->kind == STK_Float) && (e->bits || elemBits)) {
+        bits = e->bits ? e->bits : elemBits;
+        if (e->kind == STK_Float) flags |= 1;
+    } else return;
+    fcDictPut(t->rr->checkWidths, valueExpr, (void*)(intptr_t)(1 + (bits | flags << 8)));
+}
+static void NoteDynamicElementStore(FcTC* t, const FcST* array, const FcST* value, FcExpr* valueExpr) {
+    if (array == NULL || array->kind != STK_Array) return;
+    NoteDynamicWidthStore(t, array->element, array->closedArray ? array->elemBits : 0, value, valueExpr);
+}
 static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr, const char* parameter);
 static void TnAssign(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, FcExpr* valueExpr);   /* (typechecker_next.c: TYPING phase 0) */
 static void CheckAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
@@ -982,10 +1039,10 @@ static int LiteralValuesFit(FcTC* t, FcExpr* e, const FcST* v, const FcST* w, in
         }
         xt = (const FcST*)fcDictGet(&t->numberTypes, x);
         if (xt == NULL) xt = v && v->kind == STK_Array && v->element ? v->element : ST_DYNAMIC;
+        if (xt->kind == STK_Undefined) continue;   /* (`[undefined, 7]`: undefined is 0 in a buffer) */
         if (RelOpen(xt)) { all = -1; continue; }
-        if (xt->kind == STK_Undefined) continue;
         why = NumberWhy(t, xt, we, x);
-        if (why == NULL && !TypeFitsAt(t, xt, we, REL_VALUE, 0, NULL)) why = TF(t, "a '%s' is no '%s'", S_(t, xt), NumberText(t, we));
+        if (why == NULL && !TypeFitsAt(t, xt, we, REL_VALUE, 0, NULL)) { all = -1; continue; }   /* (another kind - `[1, "x"]`: the literal is no literal of values; the rule of every array, and the run time) */
         if (why != NULL) {
             ReportError(t, code, TF(t, "Cannot assign the array literal to %s of type '%s': its element %d (%s) - %s", what, S_(t, w), i,
                 ElementText(t, x, xt), why), line);
@@ -1022,7 +1079,7 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
         else if (valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && value->kind == STK_Array && target->kind == STK_Array && (IsValueOrText(inner) || inner->kind == STK_Word)) {
             int fits = LiteralValuesFit(t, valueExpr, value, target, line, what, code, valueExpr);
             if (fits == 0) return;
-            if (fits > 0) value = target;
+            if (fits > 0) { CheckUnitAssignable(t, value, target, line, what, NULL); value = target; }   /* (the units of its elements: TC006, TC017) */
         }
     }
     if (CheckClassAssignable(t, value, target, line, what, code, valueExpr)) return;
@@ -1031,14 +1088,23 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
     if (CheckNumberAssignable(t, value, target, line, what, code, valueExpr)) return;
     /* a value whose type is KNOWN to be no fit for the target: an error in both modes (decision of 13.12.2026; the cases above are the same). What is only not known - the
      * value is `any` - is CheckDynamicAssignable's: a warning in lax mode, an error in strict mode */
-    if (!TypeFits(t, value, target)) { ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, value), what, S_(t, target)), line); return; }
+    if (!TypeFits(t, value, target)) {
+        if ((value->kind == STK_Int || value->kind == STK_Word) && target->kind == STK_Char && valueExpr != NULL) {   /* (TYPING 4.5: a code becomes a char only by a cast) */
+            const char* name = valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : "x";
+            ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type 'char': a number becomes a char only by a cast - write '%s!char' (the char of that code, it throws for a value that is no code point)",
+                NumberText(t, value), what, name), line);
+            return;
+        }
+        ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, value), what, S_(t, target)), line);
+        return;
+    }
     if (value->kind == STK_Char && target->kind == STK_Int && valueExpr != NULL) fcDictPut(t->rr->widenChars, valueExpr, (void*)1);   /* (the code of the char: CompileExpr) */
     TnAssign(t, value, target, line, what, valueExpr);
     if (parameter && CheckNumberAsText(t, value, target, parameter, line)) { /* TC037 says it */ }
     else if (Strict(t) && target->kind == STK_String && !stIsDynamic(value) && value->kind != STK_String && value->kind != STK_Undefined)
         Report(t, TC_TextConversionCode, TF(t, "A value of type '%s' goes into %s, which is a 'string': it becomes its text (ToString()) - write '.ToString()' or '\"\" + ...' where that is meant", S_(t, value), what), line);
     if (CutsWide(t, value, target) && t->cutStore)   /* (a wider int into a plain int otherwise wants a cast: NumberWhy) */
-        Report(t, TC_WideIntCode, TF(t, "An int[%d] goes into %s, a plain int of %d bits in this program: it is cut - declare int[%d], or cut it on purpose (!int)", value->wide, what, t->programIntWidth, value->wide), line);
+        Report(t, TC_WideIntCode, TF(t, "An int[%d] goes into %s, a plain int of %d bits in this program: it is cut - declare int[%d], or cut it on purpose ($int)", value->wide, what, t->programIntWidth, value->wide), line);
     CheckUnitAssignable(t, value, target, line, what, valueExpr);
 }
 
