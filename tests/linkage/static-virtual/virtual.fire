@@ -10,7 +10,7 @@ class Upper : IO.Stream {
     public override defined int Read(byte buffer[], defined int offset, defined int count) {
         var n = 0
         while (n < count && this.at < this.text.Length) {
-            buffer[offset + n] = 65 + this.at
+            buffer[offset + n] = (65 + this.at)!byte
             this.at = this.at + 1
             n = n + 1
         }
