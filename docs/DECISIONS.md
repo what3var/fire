@@ -14,6 +14,16 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 21.12.2026 (3): Feature-Stufe 3 (`CheckedElements`), jedes Programm ist Stufe 3
+
+**Frage** (aus TYPING Phase 4): Die neuen prüfenden Befehle `CheckElementWidth` (Schreiben über ein Array unbekannten Typs, Werte eines
+Typparameters in eine Breite) und `CheckLambdaTypes` (Parametertypen eines Lambdas aus `any`) stehen auf der neuen Stufe 3. Der Prelude nutzt sie,
+also ist jedes übersetzte Programm Stufe 3; eine VM der Stufe 2 lehnt es mit Meldung ab. In Ordnung?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Ist ok"**
+
+**Umgesetzt**: so gebaut in Phase 4 (`native/tables/features.def`, [BYTECODE](spec/BYTECODE.md)).
+
 ### Nachtrag 21.12.2026 (2): Geprüfte Casts brauchen Feature-Stufe 2, jedes Programm ist Stufe 2
 
 **Frage** (aus TYPING Phase 3): `x!T` prüft jetzt und wirft, wo es vorher still abschnitt. Die prüfenden Befehle (`ConvertWidth` mit Flag 16,
