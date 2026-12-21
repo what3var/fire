@@ -45,6 +45,13 @@ and generic interfaces get the bare `TC001`.
 | R5 | a unit cast or `:unit` of a value from `any` crosses dimensions (`5kg` → `5000cm`) | passes | passes |
 | R6 | `Json.Deserialize<List<int>>("{\"a\":1}")` gives an empty list | passes | passes |
 
+Phase 4 (21.12.2026, TYPING section 8): R1 is closed (a `char` takes a char or `undefined`, VM and native; case `native/5620`); R4 is closed as far
+as the run time knows the lambda - the types its parameters were written with are compared with the declaration's (`CheckLambdaTypes`), and the
+result, which is not known before the call, is checked at every call of a lambda whose type names one (`native/5622`, `5623`); R6 is closed (an
+object is no list, a `$type` must fit the declared type of its place, `JsonException` with the path; `native/5624`). R5 is not changed: SPEC 3.1
+says `:` never fails and `5kg:cm` is `5000cm` at compile time too - an open question for the owner (TYPING section 8, phase 4). R2 and R3 went
+with phase 2.
+
 ## 4. Run time: too strict (a right value is rejected)
 
 | # | Case | VM | native |
@@ -63,6 +70,9 @@ and generic interfaces get the bare `TC001`.
 | a string into an `IEnumerable<…>` declaration | rejected | passes |
 | `Sum(anyString)` with `IEnumerable<int> xs` | "Parameter 'xs' is of type IEnumerable, not String." | "Variable 'x' is an int, not Char." |
 | `$type` `"List<string>"` into `List<int>` | "... not List<string>." | "... not List<any>." |
+
+Phase 4 (21.12.2026): none of these rows differs any more. The first four went with phase 2 (both engines reject); the `$type` row gives
+`$.xs: expected 'List<int>', found 'List<string>'.` in both (`native/5624`).
 
 ## 6. Checked correctly (VM = native)
 
@@ -108,6 +118,12 @@ true), `vmTypeArgsFit` (:543: not an object → true - R2), `vmFitsDeclared` (:5
 latent pass), `objFitsTArgs` (:6247: not an object → true - R2/R3), `fitsTArg` (:6289), array typing (~8030, `isA` lists :1644/:1765 - X2);
 `HoldsExpr` (cppgenerator.c:1534: `IEnumerable` holds array, buffer and string), `isof_IEnumerable` (:2457: no strings), the type-argument check only
 for objects (:1494), the cast (cppgenerator6.c:649). `char` without `defined` gets no guard (bytecode.c:455, typeref.c:153 - R1).
+
+*Phase 4 (21.12.2026; the line numbers above are those of the inventory):* `char` gets its guard in `fcDkOf` (bytecode.c) and `fcGuardNeeded`
+(typechecker1.c); a lambda's parameter types are in its proto (`paramTypes`, compiler2.c `CompileLambda`/`CompileMethodRef`) and its `Lam.ptypes`,
+compared by `checkLambdaTypes` (fire_rt.h; emitted after `CheckLambdaSignature` by `EmitCheckLambdaSignatureIfNeeded`, compiler.c), the call's
+result guard is put by `CallLambda` (typechecker3.c); a store through an array of unknown type is `CheckElementWidth` (`checkElementWidth`,
+fire_rt.h; marked by `InferAssign`, typechecker2.c); JSON checks the declared type in `jsBuildObject` (`jsCheckDeclared`, fire_json.h).
 
 ## 11. Phase 0: what the new rules would reject (measured 20 December 2026)
 

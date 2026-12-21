@@ -4,7 +4,19 @@
  * them, the flags (actor, OnDeserialized, List, JsonObject, not serializable), the slots of List and JsonObject, and the texts of the type arguments (those of
  * the VM are texts: VmTArg). Every class of the program is in the table (`"$type"` can name any). */
 #define FIRE_JSON_IMPLEMENTATION 1
+static int vmJsonFits(Value v, const char* type);
+#define FIRE_JSON_FITS vmJsonFits
 #include "../runtime/fire_json.h"
+
+/* Does a value read from JSON fit the type text it is read for (FIRE_JSON_FITS, TYPING 8 phase 4 - R6): the class by `is of`, its type arguments as a
+ * declaration checks them (vmObjFitsTText) - what `x!List<int>` asks (vmCastTypeArgs). */
+static int vmJsonFits(Value v, const char* type) {
+    Vm* vm = g_vmCur;
+    const char* t;
+    if (!vm || v.kind == K_Undefined) return vm ? 1 : -1;
+    t = vmName(vm->prog, type);
+    return vmIsOfName(vm, v, t) && vmObjFitsTText(vm, v, t) ? 1 : 0;
+}
 
 static JsonClassInfo* g_vmJson = NULL;   /* by the VM's index of the class (id - firstId) */
 static uint32_t g_vmJsonCount = 0, g_vmJsonFirst = 0;

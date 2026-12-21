@@ -1776,8 +1776,7 @@ static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms) {
         }
         E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
         if (p->byRef) E_op(inner, OP_PtrRead);
-        E_op(inner, OP_CheckLambdaSignature);
-        E_u8(inner, sig->paramTypeNames ? sig->paramTypeNames->count : 0);
+        EmitCheckLambdaSignatureIfNeeded(inner, p->type);   /* (the count and the types of its parameters) */
         E_op(inner, OP_Pop);
     }
     for (i = 0; i < parms->count; i++) {
@@ -2208,6 +2207,35 @@ static void EmitCheckLambdaSignatureIfNeeded(FcComp* cm, const FcTypeRef* type) 
     if (!type || type->lambdaSignature == NULL) return;
     E_op(cm, OP_CheckLambdaSignature);
     E_u8(cm, type->lambdaSignature->paramTypeNames ? type->lambdaSignature->paramTypeNames->count : 0);
+    /* (and the types of the parameters by the relation - TYPING phase 4, R4: per parameter the descriptors of the lambda parameter types that take it) */
+    if (type->lambdaSignature->paramTypes && type->lambdaSignature->paramTypes->count > 0 && !type->lambdaSignature->isExpression) {
+        FcBuf b = {0};
+        bool any = false;
+        int i;
+        for (i = 0; i < type->lambdaSignature->paramTypes->count; i++) {
+            FcLambdaParam p;
+            const char* d;
+            memset(&p, 0, sizeof p);
+            p.type = (FcTypeRef*)type->lambdaSignature->paramTypes->items[i];
+            p.arrayRanks = fcListNew(CC_);
+            d = p.type ? OverloadTypeOf(cm, &p, cm->enclosingClass) : "";
+            if (i) fcBufChar(&b, ';');
+            if (d[0] == 'k' || d[0] == 'c' || d[0] == 'i' || d[0] == 'e') {
+                any = true;
+                fcBufStr(&b, d);
+                /* (`class` takes an object of every class, an array and a buffer - TYPING 2) */
+                if (d[0] == 'c' || d[0] == 'i' || streq0(d, "k:array")) fcBufStr(&b, ",k:class");
+                /* (and what it widens into, as the type checker lets it: an int into a float or a word, a char into an int, a word into a float - TYPING 4.2) */
+                else if (streq0(d, "k:int")) fcBufStr(&b, ",k:float,k:word");
+                else if (streq0(d, "k:char")) fcBufStr(&b, ",k:int");
+                else if (streq0(d, "k:word")) fcBufStr(&b, ",k:float");
+            }
+        }
+        if (any) {
+            E_op(cm, OP_CheckLambdaTypes);
+            E_u16(cm, E_str(cm, fcBufDone(CC_, &b)));
+        } else fcBufDone(CC_, &b);
+    }
 }
 
 static void CompileBlockNewScope(FcComp* cm, FcBlockStmt* block) {

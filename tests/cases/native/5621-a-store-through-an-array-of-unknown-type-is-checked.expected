@@ -1,0 +1,11 @@
+throws: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+7
+throws: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+-100
+throws: -1 does not fit 'word' (0 to 18446744073709551615) - '!' checks the value; 'x$word' cuts it.
+5
+throws: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+throws: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+200
+throws: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+3

@@ -1,6 +1,6 @@
 # Typing: principles, the type relation, special cases
 
-**Status: decided in its main lines by the owner on 20 December 2026; phases 1 (the syntax), 2 (one relation, invariance and variance), 3 (widths and conversions) and 5 (docs and editor) of section 8 built, with `Count` and `is of class` of 21.12.2026, the rest not built yet** ([DECISIONS](../DECISIONS.md), the owner's answers of
+**Status: decided in its main lines by the owner on 20 December 2026; phases 1 (the syntax), 2 (one relation, invariance and variance), 3 (widths and conversions), 4 (run-time gaps) and 5 (docs and editor) of section 8 built, with `Count` and `is of class` of 21.12.2026; still open: R5 (units, a question for the owner), the width of a `byte` type argument at run time, arrays in overload ranking and constraints by name (see the phase 4 note)** ([DECISIONS](../DECISIONS.md), the owner's answers of
 20.12.2026 below "Nachtrag 19.12.2026 (3)"; the points still open are in section 7). This file is the rule every check follows - type checker, VM
 and native alike; [SPEC](SPEC.md), [TYPES](TYPES.md) and [errors](../tools/errors.md) are brought in line with it when it is built. What is built
 today, with every hole and every check that is too strict, is in the [inventory](TYPING_INVENTORY.md) (its numbers S1, T1, R1, X1 ... are used
@@ -276,6 +276,29 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    half and of the 8-bit format of the run time (65504, 448).
 4. **Run-time gaps** R1 (`char`), R4 (lambda signature), R5 (units), R6 (JSON), the VM/native differences of the inventory - each with a case that
    runs in both engines.
+   **Done** (21.12.2026), VM and native alike: *R1* - a `char` without `defined` (local, parameter, return value) takes a char or `undefined`; a
+   string, an int, a float from `any` is the `ArgumentException` (`Variable 'c' is a char, not String.`); a char from `any` into an `int` is its
+   code (4.2). *R4* - a lambda that goes into a lambda declaration (a variable, a field, a parameter; from `any` or anywhere the compiler cannot
+   prove it) must take the declaration's parameter types (`in`): the run time compares the types the lambda's parameters were written with (or got
+   from the context) by the relation - the same type, a widening the type checker allows (`int` → `float`/`word`, `char` → `int`, `word` →
+   `float`), a base class of a declared class, `class` for a class or an array; a parameter without a type, `any`, a type parameter or one of an
+   interface passes (the lambda checks its argument when it is called) - `The lambda takes 'Dog' as parameter 1, its declaration passes 'Animal' -
+   a lambda must take every value its declaration passes.` What a lambda gives is not known before it is called (a lambda from `any`, one typed by
+   its context that returns `any`): **the result is checked at the call** - every call of a lambda value whose type names a result (`int`,
+   `float`, `bool`, `char`, `string`, a class, an enum) checks it (`The result of the lambda 'g' is an int, not String.`; `string` takes every value
+   as its text, D14). Widths of parameters and results are not compared (a `byte` parameter is an `int` there; the lambda's own parameter check
+   holds the width). *R6* - JSON read into a typed target is checked by the relation: an object is no list (`$: expected 'List<int>', found an
+   object.`), a `$type` must fit the declared type of its place, a field, an element or the whole value (`$.d: expected 'Dog', found 'Cat'.`). *The
+   leftovers of phase 3*: a number stored through an array whose type is not known (`any a = buf; a[0] = 300`) is checked like `!` (the opcode
+   `CheckElementWidth`), and so is a value of a type parameter going into a width (`byte Get() { return this.v }` with `T` = `int`); a `class`
+   parameter takes an array and a buffer in the overload ranking too (static and both run times). *VM/native*: the differences of the inventory
+   (section 5) are gone. Cases `native/5620`-`5625`. Feature level 3 (`CheckedElements`, `native/tables/features.def`) for the opcodes
+   `CheckElementWidth` and `CheckLambdaTypes`: a VM of level 2 refuses such a program instead of storing or passing silently; the `char` guard and
+   the result check use the existing `GuardTop`/`GuardTopType` of level 2 (an older VM throws there as well). Open: *R5* is not changed -
+   `x:unit` and a unit cast of a value from `any` convert across dimensions (`5kg` → `5000cm`) exactly as the compiler does for `5kg:cm`, which
+   SPEC 3.1 and the units chapter document (`:` never fails); whether `:` should throw for another dimension is a question for the owner. A
+   `byte` type argument is still an `int` at run time (the type texts carry no width); the overload ranking still ranks arrays by `k:array`, not by
+   their element type, and constraints of type parameters still compare by names.
 5. **Docs**: SPEC (1, 3.1, 5.1, 5.8, 8.2, 8.4, 8.5), TYPES, errors.md (new codes), the editor (highlighting of `$`, completion after `!`/`$`),
    then TYPING.md loses its "not built yet".
    **Done** (21.12.2026): the docs - SPEC 3.1 (feature level 2 of the checking casts), 5.1 (an `out T` reader takes arrays too, the typed copy),

@@ -657,6 +657,7 @@ static void CompileLambda(FcComp* cm, FcLambdaExpr* lambda) {
     FcResolvedRef* captureRef = (FcResolvedRef*)fcDictGet(cm->sh->refs, lambda);
     FcProto* proto;
     FcList* captures = NULL;
+    FcList* sigParams = lambda->params;
     bool hasOnTarget;
     int i, protoIdx;
     inner->chunk->ownerClass = cm->enclosingClass;
@@ -697,11 +698,13 @@ static void CompileLambda(FcComp* cm, FcLambdaExpr* lambda) {
             }
         }
         EmitLambdaParamChecks(cm, inner, typedParams);
+        sigParams = typedParams;
     }
     for (i = 0; i < lambda->body->statements->count; i++) CompileStmt(inner, (FcStmt*)lambda->body->statements->items[i]);
     EmitLoadConst(inner, fcMakeUndefined(c));
     E_op(inner, OP_Return);
     proto = fcProtoNew(c, inner->chunk, lambda->params->count, ACC_Public, CompileParamDefaults(cm, cm->enclosingClass, lambda->params), false);
+    proto->paramTypes = OverloadTypesOf(inner, sigParams, cm->enclosingClass);   /* (what a lambda declaration it goes into checks: CheckLambdaTypes - TYPING phase 4) */
     proto->paramNames = fcListNew(c);
     for (i = 0; i < lambda->params->count; i++) fcListAdd(c, proto->paramNames, (void*)((FcLambdaParam*)lambda->params->items[i])->name);
     if (Reflection(cm)) proto->selectorPath = TrySelectorPath(c, lambda);
@@ -844,6 +847,7 @@ static void CompileMethodRef(FcComp* cm, FcExpr* site, const FcMethodRef* ref) {
     E_u8(inner, n);
     E_op(inner, OP_Return);
     proto = fcProtoNew(c, inner->chunk, n, ACC_Public, NULL, false);
+    proto->paramTypes = OverloadTypesOf(inner, params, cm->enclosingClass);   /* (CheckLambdaTypes - TYPING phase 4) */
     proto->paramNames = fcListNew(c);
     for (i = 0; i < n; i++) fcListAdd(c, proto->paramNames, (void*)((FcLambdaParam*)params->items[i])->name);
     protoIdx = fcChunkAddProto(c, CH_, proto);
@@ -1376,6 +1380,8 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
             if (MayBeUnclaimed(cm, a->value)) E_op(cm, OP_ClaimToArray);
         }
         NoteReceiverTypeArgs(cm, (FcExpr*)ix);
+        /* (through an array whose type is not known here: a number must fit the element's width - TYPING 8 phase 4; a compound assignment cuts) */
+        if (!cm->cutStores && cm->sh->rr->dynamicElementStores && fcDictHas(cm->sh->rr->dynamicElementStores, a)) E_op(cm, OP_CheckElementWidth);
         E_op(cm, OP_ArraySet);
         return;
     }

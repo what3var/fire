@@ -1,0 +1,9 @@
+throws: $: expected 'List<int>', found an object.
+2
+throws: $.d: expected 'Dog', found 'Cat'.
+r
+throws: $.xs: expected 'List<int>', found 'List<string>'.
+throws: $.n: expected 'int', found an object.
+throws: $[0]: expected 'Dog', found 'Cat'.
+c
+throws: $: expected 'List<int>', found 'List<string>'.

@@ -230,6 +230,10 @@ static void RegisterJsonTargets(FgGen* g) {
             if (fcDictHas(libraryReads, "$any")) anySlot = true;
             FC_DICT_EACH(libraryReads, e) if (((const char*)e->key)[0] != '$') fcSetAdd(declared, e->key);
             if (fcDictHas(g->program->program->classes, "JsonObject")) RegisterClass(g, "JsonObject");
+            {   /* (the TArgs a `$type` names in its type arguments - "List<string>" - and that a typed slot is checked by: jsFits, TYPING 8 phase 4) */
+                static const char* const plain[] = {"int", "float", "bool", "char", "string"};
+                for (i = 0; i < (int)(sizeof plain / sizeof plain[0]); i++) TArgRef(g, plain[i]);
+            }
             {
                 FcDict* seen = fcDictNew(g->c, FC_KEY_PTR);
                 FcList* texts = fgSortedKeys(g->c, declared, true);
@@ -254,6 +258,12 @@ static void RegisterJsonTargets(FgGen* g) {
                 UnitId(g, field->unit);
                 args = JsonTypeArgTexts(g, field->type);
                 for (a = 0; a < args->count; a++) TArgRef(g, (const char*)args->items[a]);
+                {   /* (the declared type itself: an object with `$type` read for it is checked by its TArg - jsFits, TYPING 8 phase 4) */
+                    const char* ft = fgTrimStart(field->type, '#');
+                    const FcEnumType* fe;
+                    if (g->usesJson && *ft && !strchr(ft, '$') && !strchr(ft, '[') && !strchr(ft, ' ') && !streq0(ft, "any") && !streq0(ft, "class") && !fgJsonPlainType(ft)
+                        && !ProgramEnumKnown(g, ft, &fe)) TArgRef(g, ft);
+                }
                 if (ProgramEnumKnown(g, fgReplace(g->c, fgTrimStart(field->type, '#'), "[]", ""), &enumType)) EnumIndex(g, enumType);
             }
         }

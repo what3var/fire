@@ -1639,6 +1639,19 @@ static const FcST* CallLambda(FcTC* t, const FcST* lambda, FcList* args, FcCallE
             CheckNumberAsText(t, (const FcST*)args->items[i], (const FcST*)lambda->params->items[i],
                 name && !streq0(name, "the lambda") ? TF(t, "parameter %d of the lambda '%s'", i + 1, name) : TF(t, "parameter %d of the lambda", i + 1), ((FcExpr*)c->args->items[i])->line);
     }
+    /* (the result: what the lambda gives is not known before the call - a lambda from `any`, one typed by its context - so the call checks it against
+     * the lambda type's result, `out` - TYPING phase 4, R4) */
+    if (t->treeTypes == NULL && lambda->ret) {
+        const FcST* r = lambda->ret;
+        const char* base = r->kind == STK_Int ? "int" : r->kind == STK_Float ? "float" : r->kind == STK_Bool ? "bool" : r->kind == STK_Char ? "char"
+            : r->kind == STK_String ? "string" : (r->kind == STK_Class && r->args == NULL) || r->kind == STK_Enum ? r->cls : NULL;
+        if (base != NULL && !r->raw && !r->declaredAny) {
+            FcTypeRef* tr = (FcTypeRef*)fcAlloc(TC_, sizeof *tr);
+            memset(tr, 0, sizeof *tr);
+            tr->baseName = base; tr->bitWidth = FC_NULL_INT;
+            fcPutGuard(t, (FcExpr*)c, tr, name && !streq0(name, "the lambda") ? TF(t, "The result of the lambda '%s'", name) : "The result of the lambda");
+        }
+    }
     return lambda->ret && lambda->ret->kind != STK_Undefined ? lambda->ret : ST_DYNAMIC;
 }
 static bool IsLocal(FcTC* t, const char* name) {

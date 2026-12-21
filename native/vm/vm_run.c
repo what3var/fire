@@ -166,6 +166,8 @@ static bool vmIsOfName(Vm* vm, Value v, const char* t) {
 /* `x!int[]`, `x!Circle[][]` (OpCode.CastTo of a name with "[]", SPEC 6): arrCastFits of the runtime with the VM's `is of` for an element of a class,
  * an interface or an enum. False: the ArgumentException is set. */
 static FIRE_TLS const char* g_vmCastElem;
+/* (CheckLambdaTypes: the class `a` is `b` or derives from it / implements it) */
+static bool vmLamTypeIsOf(void* ctx, const char* a, const char* b) { return vmTypeTextIsOf((Vm*)ctx, a, b); }
 static bool vmCastElemIsOf(Value v) { return vmIsOfName(g_vmCur, v, g_vmCastElem); }
 static bool vmArrayCast(Value v, const char* t) {
     char elem[200], plain[200];
@@ -1608,6 +1610,7 @@ static void vmRun(Vm* vm, int32_t base) {
             sp -= ncaps;
             for (i = 0; i < ncaps; i++) { lamCaps(l)[i] = sp[i]; retain(sp[i]); }
             lamCaps(l)[ncaps] = VM_PTRV(p);
+            if (p->paramTypes && p->nparamTypes == (uint32_t)p->nparams) l->ptypes = p->paramTypes;   /* (CheckLambdaTypes - TYPING phase 4) */
             l->on = on;
             if (vm->pendingTArgsFor == 2) { l->targs = vm->pendingTArgs; vm->pendingTArgs = NULL; vm->pendingTArgsFor = 0; }
             if (ncaps) lamOwnStore(l, &fr->scope->temp);
@@ -1629,6 +1632,7 @@ static void vmRun(Vm* vm, int32_t base) {
         }
         case OP_RebindLambda: { Value on = POP(); SYNC(); sp[-1] = rebindLam(sp[-1], on, &fr->scope->temp); CHECK(); break; }
         case OP_CheckLambdaSignature: { uint32_t n = *ip++; SYNC(); checkLambda(sp[-1], (int)n); CHECK(); break; }
+        case OP_CheckLambdaTypes: { const char* declared = KNAME(U16(ip)); ip += 2; SYNC(); checkLambdaTypes(sp[-1], declared, vmLamTypeIsOf, vm); CHECK(); break; }
         case OP_Call: {
             uint32_t argc;
             Value callee;
@@ -2498,6 +2502,11 @@ static void vmRun(Vm* vm, int32_t base) {
             sp -= 2;
             CHECK();
             if (FIRE_UNLIKELY(prog->mode == 0) && v.kind == K_Class && a.kind == K_Array) vmDgNote(vm, v, a, NULL);   /* (Debug, see SetField) */
+            break;
+        }
+        case OP_CheckElementWidth: {   /* [array, index, value]: the value fits the element's width (TYPING 8 phase 4; checkElementWidth) */
+            Value a = sp[-3];
+            if (a.kind == K_Buffer || a.kind == K_Array) { SYNC(); sp[-1] = checkElementWidth(a, sp[-1]); CHECK(); }
             break;
         }
         case OP_IncDecIndex: {

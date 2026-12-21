@@ -981,11 +981,12 @@ static void CheckWidthElementStore(FcTC* t, const FcST* array, const FcST* value
     CheckNumberAssignable(t, value, w, line, "an element", TC_AssignCode, valueExpr);
 }
 
-/* Lax mode (TYPING 4.2.1): a value of type any stored into an element of a width (a byte buffer, a word[], an int[8][]) is checked at run time like a store
+/* Lax mode (TYPING 4.2.1): a value of type any (or of a type parameter) stored into an element of a width (a byte buffer, a word[], an int[8][]) is checked at run time like a store
  * into a variable of the width - the element store itself (ArraySet) cuts, so the compiler converts the value first (ConvertWidth with flag 16) */
 static void NoteDynamicWidthStore(FcTC* t, const FcST* e, int elemBits, const FcST* value, FcExpr* valueExpr) {
     int bits = 0, flags = 16 | 4;   /* (4: as a store - a value that is no number is left to the store) */
-    if (t->cutStore || valueExpr == NULL || e == NULL || !IsDynamicValue(value)) return;
+    /* (a value of a type parameter too: its type argument may be a wider number - `byte Get() { return this.v }` in a `Box<int>`; TYPING 8 phase 4) */
+    if (t->cutStore || valueExpr == NULL || e == NULL || !(IsDynamicValue(value) || (value->kind == STK_Dynamic && value->typeParam != NULL))) return;
     if (e->kind == STK_Word) flags |= 8;
     else if (e->kind == STK_Int && e->raw) { bits = 8; flags |= 2; }
     else if ((e->kind == STK_Int || e->kind == STK_Float) && (e->bits || elemBits)) {
@@ -1726,6 +1727,7 @@ static bool fcGuardNeeded(FcTC* t, const FcST* value, const FcST* target) {
         case STK_Int: return (value->kind != STK_Int && !(target->raw && value->kind == STK_Word)) || CutsWide(t, value, target);
         case STK_Float: return value->kind != STK_Float && value->kind != STK_Int;
         case STK_Bool: return value->kind != STK_Bool;
+        case STK_Char: return value->kind != STK_Char;   /* (TYPING 4.5: a char takes only a char - R1) */
         case STK_Class: return value->kind != STK_Class || !DerivesFrom(t, value->cls, target->cls) || fcTypeArgsUnproven(t, value, target);
         case STK_Enum: return value->kind != STK_Enum || !streq0(value->cls, target->cls);
         case STK_Dynamic: return target->typeParam != NULL && !streq0(value->typeParam, target->typeParam);
@@ -2026,7 +2028,8 @@ static int StaticScore(FcTC* t, const FcST* arg, FcLambdaParam* p, FcMethodDecl*
             return arg->kind == declared->kind ? OV_ExactKind : TC_NoMatch;
         case STK_Float: return arg->kind == STK_Float ? OV_ExactKind : arg->kind == STK_Int ? OV_IntToFloat : TC_NoMatch;
         case STK_Word: return arg->kind == STK_Word ? OV_ExactKind : arg->kind == STK_Int ? OV_IntToWord : TC_NoMatch;
-        case STK_Object: return arg->kind == STK_Class || arg->kind == STK_Object ? OV_ObjectScore : TC_NoMatch;
+        /* (`class` takes an object, an array and a buffer - TYPING 2; the run time scores them the same: vmScore, OverloadScoreExpr) */
+        case STK_Object: return arg->kind == STK_Class || arg->kind == STK_Object || arg->kind == STK_Array ? OV_ObjectScore : TC_NoMatch;
         /* (an enum is a type of its own: its values go into a parameter of that very enum, an int into none - SPEC 5.4.3) */
         case STK_Enum: return arg->kind == STK_Enum && streq0(arg->cls, declared->cls) ? OV_ExactKind : TC_NoMatch;
         case STK_Class: {

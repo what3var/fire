@@ -262,7 +262,8 @@ static int vmScore(Vm* vm, Value v, const char* d, Value owner, TArgs ctargs) {
             if (!strcmp(d, "k:string")) return v.kind == K_String ? SC_EXACT : SC_NOMATCH;
             if (!strcmp(d, "k:lambda")) return v.kind == K_Lambda ? SC_EXACT : SC_NOMATCH;
             if (!strcmp(d, "k:array")) return v.kind == K_Array || v.kind == K_Buffer ? SC_EXACT : SC_NOMATCH;
-            if (!strcmp(d, "k:class")) return v.kind == K_Class ? SC_OBJECT : SC_NOMATCH;
+            /* (`class` takes an object, an array and a buffer - TYPING 2, as a declaration and `is of class`) */
+            if (!strcmp(d, "k:class")) return v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer ? SC_OBJECT : SC_NOMATCH;
             if (!strcmp(d, "k:word")) return v.kind == K_Word ? SC_EXACT : v.kind == K_Int ? SC_INT2WORD : SC_NOMATCH;
             return SC_ANY;
         case 'c': {

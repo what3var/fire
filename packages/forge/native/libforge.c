@@ -11361,6 +11361,8 @@ typedef struct FcResolveResult {
     FcDict* widenChars;            /* Expr* -> 1: a char that goes into an int (TYPING 4.5) - the compiler makes it its code */
     FcDict* wordLiterals;          /* Expr* -> 1: a literal from 2^63 on (`18446744073709551615`) that goes into a word - the compiler makes it the word of its 64 bits */
     FcDict* checkWidths;           /* Expr* -> 1 + (bits | flags << 8): a value of type any stored into an element of a width - the compiler checks that it fits (ConvertWidth) */
+    FcDict* dynamicElementStores;  /* AssignExpr* (a set): a number stored through an array whose type is not known here (`any a = buf; a[0] = x`) - the compiler checks
+                                    * that it fits the element's width at run time (CheckElementWidth, TYPING 8 phase 4) */
     FcDict* methodTypeArgs;        /* Expr* -> FcList* of fc8 */
     FcDict* treeLambdas;           /* ExpressionTrees.Lambdas */
     FcDict* treeTypes;             /* ExpressionTrees.Types */
@@ -11912,6 +11914,7 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->unitChecks = fcDictNew(c, FC_KEY_PTR);
     res->widenChars = fcDictNew(c, FC_KEY_PTR);
     res->checkWidths = fcDictNew(c, FC_KEY_PTR);
+    res->dynamicElementStores = fcDictNew(c, FC_KEY_PTR);
     res->wordLiterals = fcDictNew(c, FC_KEY_PTR);
     res->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     res->treeLambdas = fcDictNew(c, FC_KEY_PTR);
@@ -15914,11 +15917,12 @@ static void CheckWidthElementStore(FcTC* t, const FcST* array, const FcST* value
     CheckNumberAssignable(t, value, w, line, "an element", TC_AssignCode, valueExpr);
 }
 
-/* Lax mode (TYPING 4.2.1): a value of type any stored into an element of a width (a byte buffer, a word[], an int[8][]) is checked at run time like a store
+/* Lax mode (TYPING 4.2.1): a value of type any (or of a type parameter) stored into an element of a width (a byte buffer, a word[], an int[8][]) is checked at run time like a store
  * into a variable of the width - the element store itself (ArraySet) cuts, so the compiler converts the value first (ConvertWidth with flag 16) */
 static void NoteDynamicWidthStore(FcTC* t, const FcST* e, int elemBits, const FcST* value, FcExpr* valueExpr) {
     int bits = 0, flags = 16 | 4;   /* (4: as a store - a value that is no number is left to the store) */
-    if (t->cutStore || valueExpr == NULL || e == NULL || !IsDynamicValue(value)) return;
+    /* (a value of a type parameter too: its type argument may be a wider number - `byte Get() { return this.v }` in a `Box<int>`; TYPING 8 phase 4) */
+    if (t->cutStore || valueExpr == NULL || e == NULL || !(IsDynamicValue(value) || (value->kind == STK_Dynamic && value->typeParam != NULL))) return;
     if (e->kind == STK_Word) flags |= 8;
     else if (e->kind == STK_Int && e->raw) { bits = 8; flags |= 2; }
     else if ((e->kind == STK_Int || e->kind == STK_Float) && (e->bits || elemBits)) {
@@ -16659,6 +16663,7 @@ static bool fcGuardNeeded(FcTC* t, const FcST* value, const FcST* target) {
         case STK_Int: return (value->kind != STK_Int && !(target->raw && value->kind == STK_Word)) || CutsWide(t, value, target);
         case STK_Float: return value->kind != STK_Float && value->kind != STK_Int;
         case STK_Bool: return value->kind != STK_Bool;
+        case STK_Char: return value->kind != STK_Char;   /* (TYPING 4.5: a char takes only a char - R1) */
         case STK_Class: return value->kind != STK_Class || !DerivesFrom(t, value->cls, target->cls) || fcTypeArgsUnproven(t, value, target);
         case STK_Enum: return value->kind != STK_Enum || !streq0(value->cls, target->cls);
         case STK_Dynamic: return target->typeParam != NULL && !streq0(value->typeParam, target->typeParam);
@@ -16959,7 +16964,8 @@ static int StaticScore(FcTC* t, const FcST* arg, FcLambdaParam* p, FcMethodDecl*
             return arg->kind == declared->kind ? OV_ExactKind : TC_NoMatch;
         case STK_Float: return arg->kind == STK_Float ? OV_ExactKind : arg->kind == STK_Int ? OV_IntToFloat : TC_NoMatch;
         case STK_Word: return arg->kind == STK_Word ? OV_ExactKind : arg->kind == STK_Int ? OV_IntToWord : TC_NoMatch;
-        case STK_Object: return arg->kind == STK_Class || arg->kind == STK_Object ? OV_ObjectScore : TC_NoMatch;
+        /* (`class` takes an object, an array and a buffer - TYPING 2; the run time scores them the same: vmScore, OverloadScoreExpr) */
+        case STK_Object: return arg->kind == STK_Class || arg->kind == STK_Object || arg->kind == STK_Array ? OV_ObjectScore : TC_NoMatch;
         /* (an enum is a type of its own: its values go into a parameter of that very enum, an int into none - SPEC 5.4.3) */
         case STK_Enum: return arg->kind == STK_Enum && streq0(arg->cls, declared->cls) ? OV_ExactKind : TC_NoMatch;
         case STK_Class: {
@@ -19613,6 +19619,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     const FcST* overloadedIndex = NULL;   /* the index of a write through `operator[]` of several overloads: they are chosen with the value */
     const FcST* indexed = NULL;
     const FcST* indexedArray = NULL;   /* (TYPING phase 0: an element of an array of a width) */
+    const FcST* indexedTarget = NULL;   /* (the static type of `a` in `a[i] = x`) */
     int i;
     if (a->target->kind == EK_IdentifierExpr && fcIsTakeExpr(a->value)) CheckTakeIntoCopy(t, ((FcIdentifierExpr*)a->target)->name, a->h.line);
     switch (a->target->kind) {
@@ -19638,6 +19645,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
             FcDict* map;
             CheckIndexKind(t, tt, index, ix->h.line);
             NoteReceiverTypeArgs(t, (FcExpr*)ix, tt);
+            indexedTarget = tt;
             if (tt->kind == STK_Array) { target = tt->element; indexedArray = tt; }
             else if (tt->kind == STK_Class && (setter = FindMethod(t, tt, "SetIndex", 2, &map)) != NULL) {
                 FcLambdaParam* p1 = (FcLambdaParam*)setter->params->items[1];
@@ -19666,6 +19674,12 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
         t->cutStore = a->value->kind == EK_BinaryExpr && ((FcBinaryExpr*)a->value)->left == a->target;
         CheckAssignableAt(t, value, target, a->h.line, what, TC_AssignCode, a->value, parameter);
         if (indexedArray != NULL) { CheckWidthElementStore(t, indexedArray, value, a->value, a->h.line); NoteDynamicElementStore(t, indexedArray, value, a->value); }
+        /* (an element store through an array whose type is not known here - `any a = buf; a[0] = 300`: the run time checks that a number fits the element's
+         * width, like `!` - TYPING 8 phase 4; a compound assignment cuts, as in the width's arithmetic) */
+        else if (a->target->kind == EK_IndexExpr && !t->cutStore && (target == ST_DYNAMIC || stIsDynamic(target)) && overloadedIndex == NULL
+            && (value->kind == STK_Int || value->kind == STK_Float || value->kind == STK_Word || value->kind == STK_Dynamic)) {
+            if (indexedTarget != NULL && (indexedTarget->kind == STK_Dynamic || indexedTarget->kind == STK_Object)) fcSetAdd(t->rr->dynamicElementStores, a);
+        }
         t->cutStore = outerCut;
     }
     if (a->target->kind == EK_IdentifierExpr) {
@@ -21399,6 +21413,19 @@ static const FcST* CallLambda(FcTC* t, const FcST* lambda, FcList* args, FcCallE
         for (i = 0; i < args->count && i < lambda->params->count; i++)
             CheckNumberAsText(t, (const FcST*)args->items[i], (const FcST*)lambda->params->items[i],
                 name && !streq0(name, "the lambda") ? TF(t, "parameter %d of the lambda '%s'", i + 1, name) : TF(t, "parameter %d of the lambda", i + 1), ((FcExpr*)c->args->items[i])->line);
+    }
+    /* (the result: what the lambda gives is not known before the call - a lambda from `any`, one typed by its context - so the call checks it against
+     * the lambda type's result, `out` - TYPING phase 4, R4) */
+    if (t->treeTypes == NULL && lambda->ret) {
+        const FcST* r = lambda->ret;
+        const char* base = r->kind == STK_Int ? "int" : r->kind == STK_Float ? "float" : r->kind == STK_Bool ? "bool" : r->kind == STK_Char ? "char"
+            : r->kind == STK_String ? "string" : (r->kind == STK_Class && r->args == NULL) || r->kind == STK_Enum ? r->cls : NULL;
+        if (base != NULL && !r->raw && !r->declaredAny) {
+            FcTypeRef* tr = (FcTypeRef*)fcAlloc(TC_, sizeof *tr);
+            memset(tr, 0, sizeof *tr);
+            tr->baseName = base; tr->bitWidth = FC_NULL_INT;
+            fcPutGuard(t, (FcExpr*)c, tr, name && !streq0(name, "the lambda") ? TF(t, "The result of the lambda '%s'", name) : "The result of the lambda");
+        }
     }
     return lambda->ret && lambda->ret->kind != STK_Undefined ? lambda->ret : ST_DYNAMIC;
 }
@@ -23471,6 +23498,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->unitChecks) resolved->unitChecks = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->widenChars) resolved->widenChars = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->checkWidths) resolved->checkWidths = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->dynamicElementStores) resolved->dynamicElementStores = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->wordLiterals) resolved->wordLiterals = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->methodTypeArgs) resolved->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->localGuards) resolved->localGuards = fcDictNew(c, FC_KEY_PTR);
@@ -24492,6 +24520,8 @@ FIRE_OP(EqCase, 172, "", Base)
 FIRE_OP(AndRight, 173, "", Base)
 FIRE_OP(OrRight, 174, "", Base)
 FIRE_OP(FinallyHold, 175, "1", Base)
+FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
+FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 /* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
 #undef FIRE_OP
     OP__COUNT
@@ -24542,6 +24572,7 @@ enum {
 /* ---- the levels ---- */
 FIRE_FEATURE(Base, 1, "everything up to format version 2 of the program file: the opcodes 0-175, the flag bits 0-5, the natives and runtime calls of 20.12.2026")
 FIRE_FEATURE(CheckedWidths, 2, "the checking casts and stores of TYPING phase 3 (21.12.2026): ConvertWidth with flag 16, CoerceType with the tag bit 0x40 - a value that does not fit throws")
+FIRE_FEATURE(CheckedElements, 3, "the run-time checks of TYPING phase 4 (21.12.2026): CheckElementWidth - a number stored through an array whose type is not known must fit the element's width; CheckLambdaTypes - a lambda going into a lambda declaration must take the types of its parameters")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -24758,6 +24789,8 @@ FIRE_OP(EqCase, 172, "", Base)
 FIRE_OP(AndRight, 173, "", Base)
 FIRE_OP(OrRight, 174, "", Base)
 FIRE_OP(FinallyHold, 175, "1", Base)
+FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
+FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 /* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
 #undef FIRE_OP
 };
@@ -24804,6 +24837,7 @@ static const uint16_t fcFeatureLevels[] = {
 /* ---- the levels ---- */
 FIRE_FEATURE(Base, 1, "everything up to format version 2 of the program file: the opcodes 0-175, the flag bits 0-5, the natives and runtime calls of 20.12.2026")
 FIRE_FEATURE(CheckedWidths, 2, "the checking casts and stores of TYPING phase 3 (21.12.2026): ConvertWidth with flag 16, CoerceType with the tag bit 0x40 - a value that does not fit throws")
+FIRE_FEATURE(CheckedElements, 3, "the run-time checks of TYPING phase 4 (21.12.2026): CheckElementWidth - a number stored through an array whose type is not known must fit the element's width; CheckLambdaTypes - a lambda going into a lambda declaration must take the types of its parameters")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -24887,6 +24921,7 @@ static const uint32_t fcFileFlagsKnown = 0
 /* ---- the levels ---- */
 FIRE_FEATURE(Base, 1, "everything up to format version 2 of the program file: the opcodes 0-175, the flag bits 0-5, the natives and runtime calls of 20.12.2026")
 FIRE_FEATURE(CheckedWidths, 2, "the checking casts and stores of TYPING phase 3 (21.12.2026): ConvertWidth with flag 16, CoerceType with the tag bit 0x40 - a value that does not fit throws")
+FIRE_FEATURE(CheckedElements, 3, "the run-time checks of TYPING phase 4 (21.12.2026): CheckElementWidth - a number stored through an array whose type is not known must fit the element's width; CheckLambdaTypes - a lambda going into a lambda declaration must take the types of its parameters")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -24964,6 +24999,7 @@ static int fcFileFlagLevel(int bit) {
 /* ---- the levels ---- */
 FIRE_FEATURE(Base, 1, "everything up to format version 2 of the program file: the opcodes 0-175, the flag bits 0-5, the natives and runtime calls of 20.12.2026")
 FIRE_FEATURE(CheckedWidths, 2, "the checking casts and stores of TYPING phase 3 (21.12.2026): ConvertWidth with flag 16, CoerceType with the tag bit 0x40 - a value that does not fit throws")
+FIRE_FEATURE(CheckedElements, 3, "the run-time checks of TYPING phase 4 (21.12.2026): CheckElementWidth - a number stored through an array whose type is not known must fit the element's width; CheckLambdaTypes - a lambda going into a lambda declaration must take the types of its parameters")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -25046,6 +25082,7 @@ static int fcNativeLevel(const char* name, int64_t id) {
 /* ---- the levels ---- */
 FIRE_FEATURE(Base, 1, "everything up to format version 2 of the program file: the opcodes 0-175, the flag bits 0-5, the natives and runtime calls of 20.12.2026")
 FIRE_FEATURE(CheckedWidths, 2, "the checking casts and stores of TYPING phase 3 (21.12.2026): ConvertWidth with flag 16, CoerceType with the tag bit 0x40 - a value that does not fit throws")
+FIRE_FEATURE(CheckedElements, 3, "the run-time checks of TYPING phase 4 (21.12.2026): CheckElementWidth - a number stored through an array whose type is not known must fit the element's width; CheckLambdaTypes - a lambda going into a lambda declaration must take the types of its parameters")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -25525,7 +25562,8 @@ static int fcDkOf(const FcTypeRef* type, const FcExpr* initializer) {
     if (streq0(type->baseName, "float")) return (TAG_Float + 1) | unitless | nonNull;
     if (streq0(type->baseName, "bool")) return (TAG_Bool + 1) | nonNull;
     if (streq0(type->baseName, "word") && type->nonNull) return (TAG_Word + 1) | nonNull;
-    if (streq0(type->baseName, "char") && type->nonNull) return (TAG_Char + 1) | nonNull;
+    /* (a `char` without `defined` too: it takes a char or undefined - a string, an int, a float from `any` is the ArgumentException, TYPING 4.5, R1) */
+    if (streq0(type->baseName, "char")) return (TAG_Char + 1) | nonNull;
     return 0;
 }
 static int fcDkOfStore(const FcTypeRef* type, const FcExpr* initializer) {
@@ -27385,8 +27423,7 @@ static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms) {
         }
         E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
         if (p->byRef) E_op(inner, OP_PtrRead);
-        E_op(inner, OP_CheckLambdaSignature);
-        E_u8(inner, sig->paramTypeNames ? sig->paramTypeNames->count : 0);
+        EmitCheckLambdaSignatureIfNeeded(inner, p->type);   /* (the count and the types of its parameters) */
         E_op(inner, OP_Pop);
     }
     for (i = 0; i < parms->count; i++) {
@@ -27817,6 +27854,35 @@ static void EmitCheckLambdaSignatureIfNeeded(FcComp* cm, const FcTypeRef* type) 
     if (!type || type->lambdaSignature == NULL) return;
     E_op(cm, OP_CheckLambdaSignature);
     E_u8(cm, type->lambdaSignature->paramTypeNames ? type->lambdaSignature->paramTypeNames->count : 0);
+    /* (and the types of the parameters by the relation - TYPING phase 4, R4: per parameter the descriptors of the lambda parameter types that take it) */
+    if (type->lambdaSignature->paramTypes && type->lambdaSignature->paramTypes->count > 0 && !type->lambdaSignature->isExpression) {
+        FcBuf b = {0};
+        bool any = false;
+        int i;
+        for (i = 0; i < type->lambdaSignature->paramTypes->count; i++) {
+            FcLambdaParam p;
+            const char* d;
+            memset(&p, 0, sizeof p);
+            p.type = (FcTypeRef*)type->lambdaSignature->paramTypes->items[i];
+            p.arrayRanks = fcListNew(CC_);
+            d = p.type ? OverloadTypeOf(cm, &p, cm->enclosingClass) : "";
+            if (i) fcBufChar(&b, ';');
+            if (d[0] == 'k' || d[0] == 'c' || d[0] == 'i' || d[0] == 'e') {
+                any = true;
+                fcBufStr(&b, d);
+                /* (`class` takes an object of every class, an array and a buffer - TYPING 2) */
+                if (d[0] == 'c' || d[0] == 'i' || streq0(d, "k:array")) fcBufStr(&b, ",k:class");
+                /* (and what it widens into, as the type checker lets it: an int into a float or a word, a char into an int, a word into a float - TYPING 4.2) */
+                else if (streq0(d, "k:int")) fcBufStr(&b, ",k:float,k:word");
+                else if (streq0(d, "k:char")) fcBufStr(&b, ",k:int");
+                else if (streq0(d, "k:word")) fcBufStr(&b, ",k:float");
+            }
+        }
+        if (any) {
+            E_op(cm, OP_CheckLambdaTypes);
+            E_u16(cm, E_str(cm, fcBufDone(CC_, &b)));
+        } else fcBufDone(CC_, &b);
+    }
 }
 
 static void CompileBlockNewScope(FcComp* cm, FcBlockStmt* block) {
@@ -28880,6 +28946,7 @@ static void CompileLambda(FcComp* cm, FcLambdaExpr* lambda) {
     FcResolvedRef* captureRef = (FcResolvedRef*)fcDictGet(cm->sh->refs, lambda);
     FcProto* proto;
     FcList* captures = NULL;
+    FcList* sigParams = lambda->params;
     bool hasOnTarget;
     int i, protoIdx;
     inner->chunk->ownerClass = cm->enclosingClass;
@@ -28920,11 +28987,13 @@ static void CompileLambda(FcComp* cm, FcLambdaExpr* lambda) {
             }
         }
         EmitLambdaParamChecks(cm, inner, typedParams);
+        sigParams = typedParams;
     }
     for (i = 0; i < lambda->body->statements->count; i++) CompileStmt(inner, (FcStmt*)lambda->body->statements->items[i]);
     EmitLoadConst(inner, fcMakeUndefined(c));
     E_op(inner, OP_Return);
     proto = fcProtoNew(c, inner->chunk, lambda->params->count, ACC_Public, CompileParamDefaults(cm, cm->enclosingClass, lambda->params), false);
+    proto->paramTypes = OverloadTypesOf(inner, sigParams, cm->enclosingClass);   /* (what a lambda declaration it goes into checks: CheckLambdaTypes - TYPING phase 4) */
     proto->paramNames = fcListNew(c);
     for (i = 0; i < lambda->params->count; i++) fcListAdd(c, proto->paramNames, (void*)((FcLambdaParam*)lambda->params->items[i])->name);
     if (Reflection(cm)) proto->selectorPath = TrySelectorPath(c, lambda);
@@ -29067,6 +29136,7 @@ static void CompileMethodRef(FcComp* cm, FcExpr* site, const FcMethodRef* ref) {
     E_u8(inner, n);
     E_op(inner, OP_Return);
     proto = fcProtoNew(c, inner->chunk, n, ACC_Public, NULL, false);
+    proto->paramTypes = OverloadTypesOf(inner, params, cm->enclosingClass);   /* (CheckLambdaTypes - TYPING phase 4) */
     proto->paramNames = fcListNew(c);
     for (i = 0; i < n; i++) fcListAdd(c, proto->paramNames, (void*)((FcLambdaParam*)params->items[i])->name);
     protoIdx = fcChunkAddProto(c, CH_, proto);
@@ -29599,6 +29669,8 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
             if (MayBeUnclaimed(cm, a->value)) E_op(cm, OP_ClaimToArray);
         }
         NoteReceiverTypeArgs(cm, (FcExpr*)ix);
+        /* (through an array whose type is not known here: a number must fit the element's width - TYPING 8 phase 4; a compound assignment cuts) */
+        if (!cm->cutStores && cm->sh->rr->dynamicElementStores && fcDictHas(cm->sh->rr->dynamicElementStores, a)) E_op(cm, OP_CheckElementWidth);
         E_op(cm, OP_ArraySet);
         return;
     }
@@ -33627,6 +33699,8 @@ FIRE_OP(EqCase, 172, "", Base)
 FIRE_OP(AndRight, 173, "", Base)
 FIRE_OP(OrRight, 174, "", Base)
 FIRE_OP(FinallyHold, 175, "1", Base)
+FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
+FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return NULL;
@@ -33815,6 +33889,8 @@ FIRE_OP(EqCase, 172, "", Base)
 FIRE_OP(AndRight, 173, "", Base)
 FIRE_OP(OrRight, 174, "", Base)
 FIRE_OP(FinallyHold, 175, "1", Base)
+FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
+FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return "?";
@@ -42008,7 +42084,8 @@ static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descri
     if (streq0(descriptor, "k:string")) return FG_EXACT(fcFmt(g->c, "%s.kind == K_String", v));
     if (streq0(descriptor, "k:lambda")) return FG_EXACT(fcFmt(g->c, "%s.kind == K_Lambda", v));
     if (streq0(descriptor, "k:array")) return FG_EXACT(fcFmt(g->c, "(%s.kind == K_Array || %s.kind == K_Buffer)", v, v));
-    if (streq0(descriptor, "k:class")) return fcFmt(g->c, "(%s.kind == K_Class ? %d : %s)", v, FGOV_ObjectScore, orUndefined);
+    /* (`class` takes an object, an array and a buffer - TYPING 2) */
+    if (streq0(descriptor, "k:class")) return fcFmt(g->c, "(%s.kind == K_Class || %s.kind == K_Array || %s.kind == K_Buffer ? %d : %s)", v, v, v, FGOV_ObjectScore, orUndefined);
     if (streq0(descriptor, "k:word")) return fcFmt(g->c, "(%s.kind == K_Word ? %d : %s.kind == K_Int ? %d : %s)", v, FGOV_ExactKind, v, FGOV_IntToWord, orUndefined);
 #undef FG_EXACT
     name = descriptor + 2;
@@ -42611,6 +42688,10 @@ static void RegisterJsonTargets(FgGen* g) {
             if (fcDictHas(libraryReads, "$any")) anySlot = true;
             FC_DICT_EACH(libraryReads, e) if (((const char*)e->key)[0] != '$') fcSetAdd(declared, e->key);
             if (fcDictHas(g->program->program->classes, "JsonObject")) RegisterClass(g, "JsonObject");
+            {   /* (the TArgs a `$type` names in its type arguments - "List<string>" - and that a typed slot is checked by: jsFits, TYPING 8 phase 4) */
+                static const char* const plain[] = {"int", "float", "bool", "char", "string"};
+                for (i = 0; i < (int)(sizeof plain / sizeof plain[0]); i++) TArgRef(g, plain[i]);
+            }
             {
                 FcDict* seen = fcDictNew(g->c, FC_KEY_PTR);
                 FcList* texts = fgSortedKeys(g->c, declared, true);
@@ -42635,6 +42716,12 @@ static void RegisterJsonTargets(FgGen* g) {
                 UnitId(g, field->unit);
                 args = JsonTypeArgTexts(g, field->type);
                 for (a = 0; a < args->count; a++) TArgRef(g, (const char*)args->items[a]);
+                {   /* (the declared type itself: an object with `$type` read for it is checked by its TArg - jsFits, TYPING 8 phase 4) */
+                    const char* ft = fgTrimStart(field->type, '#');
+                    const FcEnumType* fe;
+                    if (g->usesJson && *ft && !strchr(ft, '$') && !strchr(ft, '[') && !strchr(ft, ' ') && !streq0(ft, "any") && !streq0(ft, "class") && !fgJsonPlainType(ft)
+                        && !ProgramEnumKnown(g, ft, &fe)) TArgRef(g, ft);
+                }
                 if (ProgramEnumKnown(g, fgReplace(g->c, fgTrimStart(field->type, '#'), "[]", ""), &enumType)) EnumIndex(g, enumType);
             }
         }
@@ -50936,7 +51023,18 @@ static FgStep xMakeLambda(FgSC* x) {
         const char* on = hasOn ? S(d - 1) : "Undef()";
         const char* dI = fcBufDone(g->c, &defaultsInit);
         const char* cI = fcBufDone(g->c, &caps);
-        E("{ Lam* l = allocLam(%d, %d, %s_t, &%s); l->on = %s;%s%s%s %s = LamV(l); }", proto->paramCount, captures, target->name, owner, on, dI, lambdaTArgs, cI, S(first));
+        const char* pt = "";
+        if (proto->paramTypes && proto->paramTypes->count == proto->paramCount) {   /* (the types of its parameters: CheckLambdaTypes - TYPING phase 4) */
+            FcList* items = fcListNew(g->c);
+            bool typed = false;
+            for (i = 0; i < proto->paramTypes->count; i++) {
+                const char* t = (const char*)proto->paramTypes->items[i];
+                if (t && *t) typed = true;
+                fcListAdd(g->c, items, (void*)CString(g, t ? t : ""));
+            }
+            if (typed) pt = fcFmt(g->c, " static const char* const pt[] = {%s}; l->ptypes = pt;", fgJoin(g->c, items, ", "));
+        }
+        E("{ Lam* l = allocLam(%d, %d, %s_t, &%s); l->on = %s;%s%s%s%s %s = LamV(l); }", proto->paramCount, captures, target->name, owner, on, dI, lambdaTArgs, cI, pt, S(first));
     }
     d = first + 1; SetR(first, true); return Next();
 }
@@ -51744,6 +51842,26 @@ static FgStep StepCore4(FgSC* x) {
         }
         case OP_MethodRef: Need(1); E("lamOf(%s)->origin = %s;", S(d - 1), CString(g, fgConstStr(x->chunk, ins->a[0]))); return Next();   /* (a method reference: SPEC 4.2.2) */
         case OP_CheckLambdaSignature: Need(1); E("checkLambda(%s, %d);", S(d - 1), ins->a[0]); Check(); return Next();
+        case OP_CheckLambdaTypes: {   /* (TYPING phase 4, R4: a declared class `c:X` also takes the classes X derives from - the VM asks its classes) */
+            FcList* params = fgSplit(g->c, fgConstStr(x->chunk, ins->a[0]), ';');
+            FcBuf b = {0};
+            int p, k;
+            Need(1);
+            fcBufStr(&b, "");
+            for (p = 0; p < params->count; p++) {
+                FcList* alts = fgSplit(g->c, (const char*)params->items[p], ',');
+                if (p) fcBufChar(&b, ';');
+                for (k = 0; k < alts->count; k++) {
+                    const char* alt = (const char*)alts->items[k];
+                    const FcRtClass* r;
+                    if (k) fcBufChar(&b, ',');
+                    fcBufStr(&b, alt);
+                    if (alt[0] == 'c' && alt[1] == ':') for (r = fgClassOf(g, alt + 2); r && (r = r->base) != NULL; ) fcBufFmt(&b, ",c:%s", r->name);
+                }
+            }
+            E("checkLambdaTypes(%s, %s, NULL, NULL);", S(d - 1), CString(g, fcBufDone(g->c, &b)));
+            Check(); return Next();
+        }
         case OP_CheckUnit: return xCheckUnit(x);
         case OP_FormatValue: {
             const char* spec;
@@ -51944,6 +52062,16 @@ static FgStep StepCore4(FgSC* x) {
             if (elemType != -1) { SetT(d - 1, elemType); g->kindsKept = true; }
             return Next();
         }
+        case OP_CheckElementWidth:   /* [array, index, value] through an array whose type is not known: the value fits the element's width (TYPING 8 phase 4) */
+            Need(3);
+            {
+                const char* v = S(d - 1);
+                const char* a = S(d - 3);
+                E("if (%s.kind == K_Buffer || %s.kind == K_Array) %s = checkElementWidth(%s, %s);", a, a, v, a, v);
+            }
+            Check();
+            SetT(d - 1, TypeUnknown);
+            return Next();
         case OP_ArraySet:
             if (xArraySetBuffer(x, &r) || xArraySetScalar(x, &r) || xArraySetTyped(x, &r) || xArraySetSpec(x, &r)) return r;
             Need(3);
@@ -86754,6 +86882,8 @@ FIRE_OP(EqCase, 172, "", Base)
 FIRE_OP(AndRight, 173, "", Base)
 FIRE_OP(OrRight, 174, "", Base)
 FIRE_OP(FinallyHold, 175, "1", Base)
+FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
+FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -86939,6 +87069,8 @@ FIRE_OP(EqCase, 172, "", Base)
 FIRE_OP(AndRight, 173, "", Base)
 FIRE_OP(OrRight, 174, "", Base)
 FIRE_OP(FinallyHold, 175, "1", Base)
+FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
+FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -89194,6 +89326,8 @@ FIRE_OP(EqCase, 172, "", Base)
 FIRE_OP(AndRight, 173, "", Base)
 FIRE_OP(OrRight, 174, "", Base)
 FIRE_OP(FinallyHold, 175, "1", Base)
+FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
+FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/commands.c) ---- */
 #undef FIRE_OP
 };

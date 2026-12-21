@@ -1,0 +1,12 @@
+throws: Variable 'c' is a char, not String.
+throws: Variable 'c' is a char, not Int.
+throws: Variable 'c' is a char, not Float.
+z
+throws: Parameter 'c' is a char, not String.
+throws: Parameter 'c' is a char, not Int.
+throws: Return value of 'R' is a char, not String.
+throws: Return value of 'R' is a char, not Int.
+z
+u
+122
+throws: Variable 'f' is a float, not Char.
