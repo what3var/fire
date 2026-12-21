@@ -34,6 +34,10 @@ form "lambda" in casts für implizite herleitung nutzen
 
 **Antwort des Besitzers, 21.12.2026** (wörtlich): **"Pflicht machen"**
 
+**Nachfrage**: Soll `x!lambda<int>` im Cast (Parameter ohne Rückgabetyp) den Rückgabetyp ebenso aus dem Ziel herleiten wie der nackte Cast `x!lambda`?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Den offenen Punkt würde ich aus dem Bauchgefühl heraus genauso umsetzen"**
+
 ### Nachtrag 21.12.2026 (5): Lambda-Zuweisung ohne Prüfung, `OnError` typisiert, Arrays und `lambda<any>`
 
 **Frage 2** (aus der Umsetzung von Nachtrag (4)): Zur Laufzeit prüfen nur Deklarationen, Parameter und Feld-Initialwerte die Signatur eines Lambdas
