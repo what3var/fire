@@ -283,7 +283,7 @@ namespace Spark.Services {
                 return 0
             }
             if (op == 14) { return d.Write(s, payload) ? 1 : 0 }
-            if (op == 15) { return d.SendCommand(s, IO.Utf8.GetString(payload, 0, payload.length)) ? 1 : 0 }
+            if (op == 15) { return d.SendCommand(s, IO.Utf8.GetString(payload!byte[], 0, payload.length)) ? 1 : 0 }
             if (op == 16) {
                 var room = 0
                 if (payload.length >= 4) { room = (payload[0] & 255) | ((payload[1] & 255) << 8) | ((payload[2] & 255) << 16) | ((payload[3] & 255) << 24) }

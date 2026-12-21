@@ -292,7 +292,7 @@ class SpiDevice : Device {
     }
 
     public override bool Write(any data) {
-        this.Port.Write(data)
+        this.Port.Write(data!byte[])
         DeviceManager.Host.Trace(this, true, data)
         return true
     }

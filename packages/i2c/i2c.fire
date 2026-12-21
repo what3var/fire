@@ -310,7 +310,7 @@ namespace I2c {
         }
 
         public override bool Write(any data) {
-            this.busDevice.Bus.Write(this.address, data)
+            this.busDevice.Bus.Write(this.address, data!byte[])
             DeviceManager.Host.Trace(this, true, data)
             return true
         }

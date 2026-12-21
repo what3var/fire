@@ -782,7 +782,7 @@ namespace Circuits {
         /// samples that come out (mono, 16 bit) - `new Audio.Sound(sound.Rate, 1, result)` plays them or saves them (ToWav).</summary>
         public byte[] ProcessAudio(any sound, Circuits.AudioInput input, Circuits.Port output, Circuits.Port reference = undefined, defined float outputScale : any = 0,
                             defined int oversample = 4) {
-            return this.ProcessSamples(input, output, sound.Data, sound.Offset!int, sound.Frames!int, sound.Channels!int, sound.Rate!int, reference, outputScale, oversample)
+            return this.ProcessSamples(input, output, sound.Data!byte[], sound.Offset!int, sound.Frames!int, sound.Channels!int, sound.Rate!int, reference, outputScale, oversample)
         }
 
         /// <summary>How many samples of the last ProcessSamples/ProcessAudio were clipped (louder than full scale).</summary>

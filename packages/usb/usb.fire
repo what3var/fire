@@ -540,7 +540,7 @@ namespace Usb {
         public override bool Write(any data) {
             if (this.stream == undefined || !this.stream.CanWrite) { return false }
             byte bytes[] = undefined
-            if (data is of string) { bytes = data.ToBytes() } else { bytes = data }
+            if (data is of string) { bytes = data.ToBytes() } else { bytes = data!byte[] }
             this.stream.Write(bytes, 0, bytes.length)
             DeviceManager.Host.Trace(this, true, bytes)
             return true

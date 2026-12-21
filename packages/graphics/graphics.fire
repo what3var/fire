@@ -194,7 +194,7 @@ class Framebuffer {
         defined int h = this.Height()
         if (this.Mode() == 1) {
             any palette = this.ReadPalette(true)
-            Framebuffer.TintBytes(palette, tr, tg, tb, ta)
+            Framebuffer.TintBytes(palette!byte[], tr, tg, tb, ta)
             var tinted = Framebuffer.FromPixels(w, h, this.ReadBytes(), 1, palette)
             tinted.TransparentIndex = this.TransparentIndex
             return tinted

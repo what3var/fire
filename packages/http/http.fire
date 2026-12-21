@@ -447,7 +447,7 @@ namespace Http {
         public static byte[] Bytes(any body) {
             if (body == undefined) { return new byte[0] }
             if (body is of string) { return IO.Utf8.GetBytes(body) }
-            return body
+            return body!byte[]
         }
 
         // A text response (default `text/plain; charset=utf-8`).
@@ -810,7 +810,7 @@ namespace Http {
         public static undefined Write(IO.IStream stream, string startLine, Headers headers, any body) {
             var head = IO.Utf8.GetBytes(startLine + "\r\n" + headers.ToString() + "\r\n")
             stream.Write(head, 0, head.length)
-            if (body != undefined && body.length > 0) { stream.Write(body, 0, body.length) }
+            if (body != undefined && body.length > 0) { stream.Write(body!byte[], 0, body.length) }
         }
     }
 
@@ -2939,7 +2939,7 @@ namespace Http {
             any m = source.TryReceive()
             while (m != undefined) {
                 if (this.open) {
-                    if (m is of string) { this.Send(m) } else { this.SendBytes(m) }
+                    if (m is of string) { this.Send(m) } else { this.SendBytes(m!byte[]) }
                 }
                 m = source.TryReceive()
             }
