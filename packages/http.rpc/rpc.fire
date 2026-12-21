@@ -61,8 +61,8 @@ namespace Http {
             return args
         }
 
-        // (an array of JSON - not a text, not an object)
-        static bool IsArray(any v) { return v is of IEnumerable && !(v is of string) && !(v is of class) }
+        // (an array of JSON - not a text, not an object; `__EnvCall(16, v)`: an object - `is of class` is true for an array too)
+        static bool IsArray(any v) { return v is of IEnumerable && !(v is of string) && !__EnvCall(16, v) }
 
         static any Parse(string body) {
             if (body == undefined || body.Trim().Length == 0) { return new any[0] }
@@ -134,13 +134,13 @@ namespace Http {
             var wanted = Type.Named(typeName)
             for (var i = 0; i < values.Count; i++) {
                 any v = values[i]
-                if (v == undefined || !(v is of class)) { continue }
+                if (v == undefined || !__EnvCall(16, v)) { continue }   // (objects only: `is of class` takes arrays too)
                 Type vt = Type.Of(v)
                 if (vt.Name == typeName || wanted != undefined && vt.IsSubclassOf(wanted)) { return v }
             }
             for (var i = 0; i < values.Count; i++) {
                 any v = values[i]
-                if (v == undefined || !(v is of class)) { continue }
+                if (v == undefined || !__EnvCall(16, v)) { continue }   // (objects only: `is of class` takes arrays too)
                 if (Reflect.Has(v, "Provide")) {
                     any given = Reflect.Call(v, "Provide", [typeName])
                     if (given != undefined) { return given }

@@ -971,8 +971,9 @@ class List<T> : IEnumerable<T>, IReadOnlyList<T> {
         if (this.count >= this.items.length) {
             this.Grow()
         }
-        // (it takes what belongs to the call - `??.`: a number has no TakeTo, it is passed by at once; with Owns.Values also an object or a lambda of someone else)
-        if (!(value is of float || value is of int || value is of bool)) { if (this.owns.HasFlag(Owns.Values) && (value is of class || value is of lambda)) { value.TakeTo(this) } else { try value??.TakeTo(this) } }
+        // (it takes what belongs to the call - `??.`: a number has no TakeTo, it is passed by at once; with Owns.Values also an object or a lambda of someone else;
+        // `__EnvCall(16, v)`: v is an object - `is of class` is true for an array and a buffer too, which go the way of `try`, DECISIONS Nachtrag 21.12.2026)
+        if (!(value is of float || value is of int || value is of bool)) { if (this.owns.HasFlag(Owns.Values) && (__EnvCall(16, value) || value is of lambda)) { value.TakeTo(this) } else { try value??.TakeTo(this) } }
         this.items[this.count] = value
         this.count = this.count + 1
     }
@@ -1014,7 +1015,7 @@ class List<T> : IEnumerable<T>, IReadOnlyList<T> {
     undefined operator[](int index, T value) {
         any old = this.items[index]
         // (it takes what belongs to the call - `??.`: a number has no TakeTo, it is passed by at once; with Owns.Values also an object or a lambda of someone else)
-        if (!(value is of float || value is of int || value is of bool)) { if (this.owns.HasFlag(Owns.Values) && (value is of class || value is of lambda)) { value.TakeTo(this) } else { try value??.TakeTo(this) } }
+        if (!(value is of float || value is of int || value is of bool)) { if (this.owns.HasFlag(Owns.Values) && (__EnvCall(16, value) || value is of lambda)) { value.TakeTo(this) } else { try value??.TakeTo(this) } }
         this.items[index] = value
         if (old != value) { this.DropElement(old) }
     }
@@ -1054,7 +1055,7 @@ class List<T> : IEnumerable<T>, IReadOnlyList<T> {
         // (the elements from `index` on move as they are, a destroyed one too)
         if (index >= 0 && index < this.count) { __array_copy(this.items, this.items, this.count - index, index, index + 1) }
         // (it takes what belongs to the call - `??.`: a number has no TakeTo, it is passed by at once; with Owns.Values also an object or a lambda of someone else)
-        if (!(value is of float || value is of int || value is of bool)) { if (this.owns.HasFlag(Owns.Values) && (value is of class || value is of lambda)) { value.TakeTo(this) } else { try value??.TakeTo(this) } }
+        if (!(value is of float || value is of int || value is of bool)) { if (this.owns.HasFlag(Owns.Values) && (__EnvCall(16, value) || value is of lambda)) { value.TakeTo(this) } else { try value??.TakeTo(this) } }
         this.items[index] = value
         this.count = this.count + 1
     }
@@ -1215,7 +1216,8 @@ class __HashTable<K, V> {
     // (30 bits: the hash fits the int array `hashes` also where an int has 32 bits; the buckets take its low bits)
     // (a destroyed object - not `is alive` - has no class any more: `is of IEquatable` would be the DestroyedException, SPEC 2.3; it is
     // compared by its reference, so a lookup, a Remove or ContainsValue past it does not throw. Its hash is -1: Find looks for the reference in every
-    // entry - the hash it went in with (GetHashCode while it lived) is not known any more)
+    // entry - the hash it went in with (GetHashCode while it lived) is not known any more; `is of class` takes an array and a buffer too: a living one is no
+    // IEquatable and goes to the hash of its reference as before, a destroyed one is looked for by its reference like a destroyed object)
     public defined int HashOf(any key) {
         if (key is of class) {
             if (!(key is alive)) { return -1 }
@@ -1485,9 +1487,9 @@ class Dictionary<K, V> : __HashTable<K, V>, IEnumerable<KeyValuePair<K, V>> {
         var h = this.HashOf(key)
         if (this.Find(key, h) >= 0) { throw new ArgumentException("The key '" + key + "' is already in the dictionary.") }
         // (it takes what belongs to the call - `??.`: a number has no TakeTo; with Owns.Keys also an object or a lambda of someone else)
-        if (this.owns.HasFlag(Owns.Keys) && (key is of class || key is of lambda)) { key.TakeTo(this) } else { try key??.TakeTo(this) }
+        if (this.owns.HasFlag(Owns.Keys) && (__EnvCall(16, key) || key is of lambda)) { key.TakeTo(this) } else { try key??.TakeTo(this) }
         // (it takes what belongs to the call - `??.`: a number has no TakeTo, it is passed by at once; with Owns.Values also an object or a lambda of someone else)
-        if (!(value is of float || value is of int || value is of bool)) { if (this.owns.HasFlag(Owns.Values) && (value is of class || value is of lambda)) { value.TakeTo(this) } else { try value??.TakeTo(this) } }
+        if (!(value is of float || value is of int || value is of bool)) { if (this.owns.HasFlag(Owns.Values) && (__EnvCall(16, value) || value is of lambda)) { value.TakeTo(this) } else { try value??.TakeTo(this) } }
         this.Insert(key, value, h)
     }
 
@@ -1503,7 +1505,7 @@ class Dictionary<K, V> : __HashTable<K, V>, IEnumerable<KeyValuePair<K, V>> {
         var h = this.HashOf(key)
         var at = this.Find(key, h)
         // (it takes what belongs to the call - `??.`: a number has no TakeTo, it is passed by at once; with Owns.Values also an object or a lambda of someone else)
-        if (!(value is of float || value is of int || value is of bool)) { if (this.owns.HasFlag(Owns.Values) && (value is of class || value is of lambda)) { value.TakeTo(this) } else { try value??.TakeTo(this) } }
+        if (!(value is of float || value is of int || value is of bool)) { if (this.owns.HasFlag(Owns.Values) && (__EnvCall(16, value) || value is of lambda)) { value.TakeTo(this) } else { try value??.TakeTo(this) } }
         if (at >= 0) {
             any old = this.vals[at]
             this.vals[at] = value
@@ -1511,7 +1513,7 @@ class Dictionary<K, V> : __HashTable<K, V>, IEnumerable<KeyValuePair<K, V>> {
             return
         }
         // (it takes what belongs to the call - `??.`: a number has no TakeTo; with Owns.Keys also an object or a lambda of someone else)
-        if (this.owns.HasFlag(Owns.Keys) && (key is of class || key is of lambda)) { key.TakeTo(this) } else { try key??.TakeTo(this) }
+        if (this.owns.HasFlag(Owns.Keys) && (__EnvCall(16, key) || key is of lambda)) { key.TakeTo(this) } else { try key??.TakeTo(this) }
         this.Insert(key, value, h)
     }
 
@@ -1779,7 +1781,7 @@ class __CopyArray<E> : __CopyContainer<E> {
     public any Make(int n) { return new E[n] }
     public any Element(any src, int at) {
         if (src == undefined) { return undefined }
-        if (!(src is of IEnumerable) || src is of class || src is of string) { this.NotA(src, at, "an array or a buffer") }
+        if (!(src is of IEnumerable) || __EnvCall(16, src) || src is of string) { this.NotA(src, at, "an array or a buffer") }
         int n = src.length
         any r = this.Make(n)
         for (int i = 0; i < n; i++) {
@@ -1787,7 +1789,7 @@ class __CopyArray<E> : __CopyContainer<E> {
             any v = this.Convert(e, i)
             if (v == undefined && this.Buffer()) { v = 0 }
             // (an array is no object: what the deep copy of it holds belongs to it - the new array takes it over)
-            if (v != e) { r[i] = take v } else { if (this.Deep() && (e is of class)) { r[i] = take e } else { r[i] = e } }
+            if (v != e) { r[i] = take v } else { if (this.Deep() && __EnvCall(16, e)) { r[i] = take e } else { r[i] = e } }
         }
         return r
     }
@@ -1844,7 +1846,7 @@ class HashSet<T> : __HashTable<T, any>, IEnumerable<T> {
         var h = this.HashOf(item)
         if (this.Find(item, h) >= 0) { return false }
         // (it takes what belongs to the call - `??.`: a number has no TakeTo, it is passed by at once; with Owns.Values also an object or a lambda of someone else)
-        if (this.owns.HasFlag(Owns.Values) && (item is of class || item is of lambda)) { item.TakeTo(this) } else { try item??.TakeTo(this) }
+        if (this.owns.HasFlag(Owns.Values) && (__EnvCall(16, item) || item is of lambda)) { item.TakeTo(this) } else { try item??.TakeTo(this) }
         this.Insert(item, undefined, h)
         return true
     }
@@ -2042,7 +2044,7 @@ class Math {
             var items = new any[values.Count]
             for (int i = 0; i < values.Count; i++) { items[i] = values[i] }
             values = items
-        } else if (!(values is of IEnumerable) || values is of class || values is of string) {
+        } else if (!(values is of IEnumerable) || __EnvCall(16, values) || values is of string) {
             throw new ArgumentException("Math." + name + " expects an array or a List, or two numbers.")
         }
         foreach (v in values) {
@@ -2177,10 +2179,10 @@ class NativeHandle {
 
     destruct() { __LibCall(7, this.release, this.address) }
 
-    /// (an argument of a library function: a handle passes its address - a released one throws the DestroyedException here; `is of class`
-    /// only looks at the kind of the value, `is of NativeHandle` would throw it as well)
+    /// (an argument of a library function: a handle passes its address - a released one throws the DestroyedException here; `__EnvCall(16, a)`
+    /// only looks at the kind of the value - an object, not an array or a buffer, which `is of class` takes too -, `is of NativeHandle` would throw it as well)
     public static any Arg(any a) {
-        if (a is of class) { return a.Address }
+        if (__EnvCall(16, a)) { return a.Address }
         return a
     }
 
