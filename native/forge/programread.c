@@ -427,7 +427,7 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
     FcPfReader* r = &R;
     FcLinked* linked;
     FcCompiled* p;
-    int version, headerFlags, i, n, count;
+    int version, headerFlags, level, i, n, count;
     FcRtClass** classList;
     int* bases;
     FcList* nativeImports;
@@ -437,8 +437,14 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
     if (!fcIsProgramFile(bytes, length)) PR_FAIL(r, "Not a fire program file (.fbc).");
     r->at = 4;
     version = prU8(r);
-    if (version != 1) PR_FAIL(r, fcFmt(c, "The program file has version %d of the format; this program reads version 1.", version));
+    if (version != FC_PROGRAM_FORMAT) PR_FAIL(r, fcFmt(c, "The program file has version %d of the format; this program reads version %d.", version, FC_PROGRAM_FORMAT));
     headerFlags = prU8(r);
+    /* the feature level (native/tables/features.def) and the flags: what this forge does not know is refused here, before anything is read */
+    level = prU8(r);
+    level |= prU8(r) << 8;
+    if (level > fcFeatureMax()) PR_FAIL(r, fcFmt(c, "This program needs fire feature level %d; this forge supports up to %d - please update fire.", level, fcFeatureMax()));
+    if ((uint32_t)headerFlags & ~fcFileFlagsKnown)
+        PR_FAIL(r, fcFmt(c, "The program file uses something this forge does not know (flag bits 0x%02X) - please update fire.", (unsigned)((uint32_t)headerFlags & ~fcFileFlagsKnown)));
     r->lines = (headerFlags & 1) != 0;
     r->stringCount = prCount(r);
     if ((size_t)r->stringCount > r->n) PR_FAIL(r, "The program file is damaged (it ends too early).");   /* (a string takes a byte at least) */
@@ -461,6 +467,7 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
     linked = (FcLinked*)fcAlloc(c, sizeof *linked);
     p = (FcCompiled*)fcAlloc(c, sizeof *p);
     linked->program = p;
+    p->featureLevel = level;
     linked->mode = prU8(r);
     if (linked->mode > 2) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: a program file of an unknown mode");
     linked->floatWidth = prU8(r); linked->intWidth = prU8(r); linked->wordWidth = prU8(r);

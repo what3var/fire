@@ -5,11 +5,61 @@
  * the order of .NET (dict.c); everything lives in the arena of the context. */
 
 typedef enum FcOp {
-#define FIRE_OP(name, number, operands) OP_##name = number,
+#define FIRE_OP(name, number, operands, feature) OP_##name = number,
 #include "../tables/opcodes.def"
 #undef FIRE_OP
     OP__COUNT
 } FcOp;
+
+/* ---- the feature levels (native/tables/features.def): FC_LEVEL_<name> is the level of a feature; the level of each opcode (an opcode whose line in
+ * opcodes.def names no feature of the table does not compile); fcFeatureMax: the highest level this forge knows - and writes at most ---- */
+enum {
+#define FIRE_FEATURE(name, level, text) FC_LEVEL_##name = level,
+#include "../tables/features.def"
+#undef FIRE_FEATURE
+    FC_LEVEL__END
+};
+static const uint16_t fcOpLevel[OP__COUNT] = {
+#define FIRE_OP(name, number, operands, feature) [number] = FC_LEVEL_##feature,
+#include "../tables/opcodes.def"
+#undef FIRE_OP
+};
+static const uint16_t fcFeatureLevels[] = {
+#define FIRE_FEATURE(name, level, text) level,
+#include "../tables/features.def"
+#undef FIRE_FEATURE
+};
+static int fcFeatureMax(void) {
+    int m = 1;
+    size_t i;
+    for (i = 0; i < sizeof fcFeatureLevels / sizeof fcFeatureLevels[0]; i++) if (fcFeatureLevels[i] > m) m = fcFeatureLevels[i];
+    return m;
+}
+/* the flag bits of the program file the table knows, and the level of each (its feature) */
+static const uint32_t fcFileFlagsKnown = 0
+#define FIRE_FEATURE_FLAG(bit, name, feature) | (1u << (bit))
+#include "../tables/features.def"
+#undef FIRE_FEATURE_FLAG
+    ;
+static int fcFileFlagLevel(int bit) {
+    switch (bit) {
+#define FIRE_FEATURE_FLAG(bit, name, feature) case bit: return FC_LEVEL_##feature;
+#include "../tables/features.def"
+#undef FIRE_FEATURE_FLAG
+        default: return 0;
+    }
+}
+/* the level of a native (by name) and of a method id of a runtime call (`__MathCall(id, ...)`; id -1: not a constant): 0 - of level 1, nothing to tag */
+static int fcNativeLevel(const char* name, int64_t id) {
+    (void)id;
+    if (!name) return 0;
+#define FIRE_FEATURE_NATIVE(native, feature) if (strcmp(name, #native) == 0) return FC_LEVEL_##feature;
+#define FIRE_FEATURE_CALL(native, num, feature) if (id == (num) && strcmp(name, #native) == 0) return FC_LEVEL_##feature;
+#include "../tables/features.def"
+#undef FIRE_FEATURE_CALL
+#undef FIRE_FEATURE_NATIVE
+    return 0;
+}
 
 
 
@@ -108,6 +158,7 @@ typedef struct FcChunk {
     FcDict* nameIndex;      /* "depth,slot" -> index + 1 */
     int lastOpStart, lastHere;
     FcRtClass* ownerClass;
+    int featureLevel;       /* the highest feature level of what was emitted into it (features.def; fcChunkOp, fcChunkUseFeature); 0: nothing */
 } FcChunk;
 
 static FcChunk* fcChunkNew(FcCtx* c) {
@@ -175,11 +226,12 @@ static int fcChunkAddConstant(FcCtx* c, FcChunk* k, FcConst* v) { fcListAdd(c, k
 static int fcChunkAddUnit(FcCtx* c, FcChunk* k, const FcU* u) { fcListAdd(c, k->units, (void*)u); return k->units->count - 1; }
 static int fcChunkAddProto(FcCtx* c, FcChunk* k, FcProto* p) { fcListAdd(c, k->functions, p); return k->functions->count - 1; }
 static int fcChunkAddHandler(FcCtx* c, FcChunk* k, FcHandler* h) { fcListAdd(c, k->handlers, h); return k->handlers->count - 1; }
-static void fcChunkOp(FcCtx* c, FcChunk* k, FcOp op) { k->lastOpStart = k->len; fcChunkByte(c, k, (int)op); }
+static void fcChunkUseFeature(FcChunk* k, int level) { if (level > k->featureLevel) k->featureLevel = level; }
+static void fcChunkOp(FcCtx* c, FcChunk* k, FcOp op) { k->lastOpStart = k->len; fcChunkByte(c, k, (int)op); fcChunkUseFeature(k, fcOpLevel[op]); }
 static bool fcChunkEndsWithOp(const FcChunk* k, FcOp op, int operandBytes) {
     return k->lastOpStart >= 0 && k->lastOpStart == k->len - 1 - operandBytes && k->code[k->lastOpStart] == (uint8_t)op && k->lastHere != k->len;
 }
-static void fcChunkReplaceLastOp(FcChunk* k, FcOp op) { k->code[k->lastOpStart] = (uint8_t)op; }
+static void fcChunkReplaceLastOp(FcChunk* k, FcOp op) { k->code[k->lastOpStart] = (uint8_t)op; fcChunkUseFeature(k, fcOpLevel[op]); }
 static void fcChunkU16(FcCtx* c, FcChunk* k, int v) { fcChunkByte(c, k, v & 0xFF); fcChunkByte(c, k, (v >> 8) & 0xFF); }
 static void fcChunkPatchU16(FcChunk* k, int at, int v) { k->code[at] = (uint8_t)(v & 0xFF); k->code[at + 1] = (uint8_t)((v >> 8) & 0xFF); }
 static int fcChunkHere(FcChunk* k) { k->lastHere = k->len; return k->len; }
@@ -503,6 +555,7 @@ typedef struct FcCompiled {
     FcList* customUnits;      /* FcCustomUnit* */
     FcList* variances;        /* the interfaces with a declared variance (TYPING 3.2), in pairs: the name, one character per type parameter ('=' none,
                                * '+' `out T`, '-' `in T`); NULL: none (flag 32 of the program file) */
+    int featureLevel;         /* the feature level of a program read from a file (its header); 0: compiled here - its chunks say it (programfile.c) */
 } FcCompiled;
 
 /* Linker's AssemblyInfo as far as a native build needs it (the subsystem, the version info and the icon: #noconsole, #name, #codename, #description, #author,

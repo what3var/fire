@@ -3,13 +3,13 @@
  * the callbacks of the runtime (destructors, ToString, lambdas a native calls, the exceptions the runtime makes). */
 
 enum {
-#define FIRE_OP(name, number, operands) OP_##name = number,
+#define FIRE_OP(name, number, operands, feature) OP_##name = number,
 #include "../tables/opcodes.def"
 #undef FIRE_OP
     OP_COUNT_
 };
 static const char* const g_vmOpNames[] = {
-#define FIRE_OP(name, number, operands) #name,
+#define FIRE_OP(name, number, operands, feature) #name,
 #include "../tables/opcodes.def"
 #undef FIRE_OP
 };

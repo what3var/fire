@@ -532,7 +532,7 @@ in denen beide eigene Register der Reihe nach haben (System V x86-64, AArch64) -
 
 ## Plugins
 
-`vm_plugin.c`, wie `VM.Plugins.cs` der C#-VM ([NATIVE_BACKEND.md](NATIVE_BACKEND.md#plugins-phase-d-b), `FIRE_PLUGIN_FORMAT` 7 nativ). `Library.Load` einer
+`vm_plugin.c`, wie `VM.Plugins.cs` der C#-VM ([NATIVE_BACKEND.md](NATIVE_BACKEND.md#plugins-phase-d-b), `FIRE_PLUGIN_FORMAT` 8 nativ). `Library.Load` einer
 `.fireplugin`-Datei - oder einer Bibliothek (`kit.so`, `.dll`, `.dylib`), neben der eine liegt - liest die Datei (`FIREPLG2`, Länge, der JSON-Kopf von
 `PluginBytecode`, dahinter eine Programmdatei) und gibt einen Handle unter -1000 (`__LibCall(2)` gibt darauf 0: keine C-Funktionen); eine Bibliothek ohne
 `.fireplugin` daneben ist eine C-Bibliothek wie bisher (die C-VM registriert keine nativen Plugins: ihr Code ist der eines nativen Programms mit `"shared"`;

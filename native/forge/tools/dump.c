@@ -154,12 +154,12 @@ static void tdProtoRef(TdDumper* d, int indent, FcProto* proto) {
 }
 /* the operand sizes of the opcodes (OperandSizes.Table) */
 static const char* const tdOpNames[] = {
-#define FIRE_OP(name, number, operands) [number] = #name,
+#define FIRE_OP(name, number, operands, feature) [number] = #name,
 #include "../../tables/opcodes.def"
 #undef FIRE_OP
 };
 static const char* const tdOpSizes[] = {
-#define FIRE_OP(name, number, operands) [number] = operands,
+#define FIRE_OP(name, number, operands, feature) [number] = operands,
 #include "../../tables/opcodes.def"
 #undef FIRE_OP
 };
@@ -272,7 +272,15 @@ static void tdProgram(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* 
     FcDict* printed = fcDictNew(c, FC_KEY_PTR);
     int i, k;
     d->c = c; d->w = w; d->lines = lineTables; d->protos = fcDictNew(c, FC_KEY_PTR); d->chunks = fcDictNew(c, FC_KEY_PTR);
-    tdLine(d, 0, fcFmt(c, "program mode=%s float=%d int=%d word=%d firstUserSource=%d", tdModes[linked->mode], linked->floatWidth, linked->intWidth, linked->wordWidth, linked->firstUserSource));
+    {   /* (the feature level the program file has: as the writer computes it - written here once more, the header says it) */
+        FcBuf file = {0};
+        int level;
+        fcProgramFileWrite(c, linked, lineTables, &file);
+        level = file.len >= 8 ? (uint8_t)file.p[6] | ((uint8_t)file.p[7] << 8) : 0;
+        fcBufFree(&file);
+        tdLine(d, 0, fcFmt(c, "program mode=%s float=%d int=%d word=%d firstUserSource=%d level=%d", tdModes[linked->mode], linked->floatWidth, linked->intWidth, linked->wordWidth,
+            linked->firstUserSource, level));
+    }
     tdLine(d, 0, fcFmt(c, "nativeImports %s", tdLKeys(c, linked->nativeImports)));
     tdLine(d, 0, fcFmt(c, "packageNatives %s", tdL(c, linked->packageNatives)));
     tdLine(d, 0, fcFmt(c, "packageNativeLibraries %s", tdL(c, linked->packageNativeLibraries)));

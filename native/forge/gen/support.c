@@ -132,7 +132,7 @@ static int* fgISetItems(FcCtx* c, const FcDict* d, bool sorted, int* count) {
 /* ---- OpInfo.Decode ---- */
 static const char* fgOperandSizes(int op) {
     switch (op) {
-#define FIRE_OP(name, number, operands) case number: return operands;
+#define FIRE_OP(name, number, operands, feature) case number: return operands;
 #include "../../tables/opcodes.def"
 #undef FIRE_OP
         default: return NULL;
@@ -140,7 +140,7 @@ static const char* fgOperandSizes(int op) {
 }
 static const char* fgOpName(int op) {
     switch (op) {
-#define FIRE_OP(name, number, operands) case number: return #name;
+#define FIRE_OP(name, number, operands, feature) case number: return #name;
 #include "../../tables/opcodes.def"
 #undef FIRE_OP
         default: return "?";

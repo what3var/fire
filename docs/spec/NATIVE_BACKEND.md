@@ -2102,6 +2102,16 @@ Programm dort gebaut hat: bei `shared` (die Bibliotheken behalten ihre ganze Sch
 Bibliotheken für das Programm gebaut (ihr Schlüssel enthält, was es erreicht, "Größe des Programms"): es bekommt sein eigenes core, mit seiner `Exception`.
 `ember cache` zeigt Ort und Größe, `ember cache clean` leert den Cache.
 
+**Feature-Stufe und Runtime im Schlüssel** (20.12.2026, DECISIONS.md Nachtrag 20.12.2026). Der Schlüssel einer Library enthält auch die
+[Feature-Stufe](BYTECODE.md#formatversion-und-feature-stufe) der Runtime, für die sie gebaut ist (die höchste von `native/tables/features.def`), und den
+Fingerabdruck der **Inhalte** der Köpfe der Runtime (`fire_rt.h`, `fire_rt_cpp.hpp`, `fire_json.h`, `fire_debug.h`, `cc/`, `abi/` und die Köpfe der Plattform -
+derselbe, mit dem die Libraries der Packages gebaut werden, `nlFingerprint`); vorher nannte er nur die Version des Generators, eine geänderte fire_rt.h bei
+demselben forge fand die alte Library im Cache. Ebenso der Schlüssel der Runtime-DLL (Windows) und der Konfiguration eines Plugins (`PluginHeadKey`).
+Nativ übersetzter Code ruft die Runtime direkt (es gibt kein "benutzt dieses Feature nicht"): ein Modul und ein Plugin tragen deshalb die Stufe der Runtime,
+für die der Generator sie geschrieben hat - `#define FIRE_FEATURE_LEVEL <n>` im Kopf jeder Datei eines Programms aus Modulen -, und das Programm lehnt eines
+mit einer höheren Stufe ab, mit dem, was zu tun ist (unten bei `"shared"` und den Plugins). Mit `static` ist alles in einem Bau gebunden: dort sorgt der
+Schlüssel dafür, dass nichts aus einem anderen Stand kommt.
+
 **Prüfung über Modulgrenzen (E6003).** Die Module entstehen erst nach dem Frontend: forge liest das Programm mit allen Libraries und Paketen in einem Lauf (Parser, Resolver, Typprüfer)
 und teilt dann die C-Dateien. Ein Zugriff einer Library auf ein Mitglied einer Klasse eines anderen Moduls, das es in dieser Fassung des Moduls nicht gibt (ein Paket im Store, das älter als die
 Library ist, die es benutzt: `this.V.ReadOnly = x` gegen ein `readOnly`), fiel dabei nicht auf, weil der Typprüfer die Fehler der Quellen vor dem Programm nicht meldet - erst `MissingMemberException`
@@ -2121,8 +2131,10 @@ stünde dort nur als zweite Abschrift derselben Tabelle, und was an einem fertig
 * `"shared"` (Phase C): Linux und macOS mit gcc oder clang. Jede Library wird eine **Shared Library** (`libfire_<modul>_<schlüssel>.so`/`.dylib`, positionsunabhängig,
   eine eigene Variante im Cache), das Programm wird gegen sie gebunden und exportiert, was sie von ihm brauchen (`-rdynamic`: der Zustand der Runtime - auch die
   thread-lokalen Variablen -, die Tabellen und Thunks des Programms); die Bibliotheken liegen nach dem Bau **neben dem Programm** (`rpath $ORIGIN`). Jede Bibliothek
-  nennt die Schnittstelle, mit der sie gebaut ist (`fire_abi_<modul>`: Formatversion und ABI-Hash); das Programm prüft sie beim Start, vor allem anderen - liegt eine
-  andere daneben, endet es mit „The library of the module 'X' does not fit this program …“ (Exitcode 70) statt abzustürzen. Andere Ziele und Toolchains (msvc,
+  nennt die Schnittstelle, mit der sie gebaut ist (`fire_abi_<modul>`: Formatversion und ABI-Hash), und die Feature-Stufe ihrer Runtime (`fire_level_<modul>`); das
+  Programm prüft beide beim Start, vor allem anderen - die Stufe zuerst: „The library of the module 'X' needs fire feature level 14; this program supports up to 12 -
+  build the program again with the fire that built the library.“, dann die Schnittstelle: liegt eine andere daneben, endet es mit „The library of the module 'X'
+  does not fit this program …“ (beides Exitcode 70) statt abzustürzen. Andere Ziele und Toolchains (msvc,
   TinyCC, die Boards, wasm) bauen `static` und sagen es im Protokoll. Ein Debug-Build übersetzt die Shared Libraries mit `-O2`.
 * `"shared"` unter **Windows** (MinGW: gcc oder clang, auch von Linux aus): jede Library wird eine **DLL**, die **Runtime eine DLL für sich**
   (`libfire_rt_<schlüssel>.dll`: der Zustand und die Funktionen von fire_rt.h - `FIRE_DLL_RUNTIME`; ihr Schlüssel ist der Hash des Kopfs der Dateien, also der
@@ -2192,7 +2204,10 @@ einmal laufen; ein zweites `Load`, während ein anderer Thread `init` laufen lä
   anlegen, gehört dem globalen Scope) und `fire_module_info` (`FirePlugin` in fire_rt.h).
 * **Registrieren** (`fireRegisterPlugin`, `Library.Load` ruft es über `__LibCall(5, handle)`, wenn die Bibliothek `fire_module_info` exportiert): geprüft wird nur über
   Hashes (Entscheidung 9.6) - die Schnittstelle jedes Moduls, das es braucht (`format:hash`, wie bei `"shared"`), muss die des Programms sein, und der Schlüssel der
-  Konfiguration der Runtime (Generator, Schalter der Module, Kopf der Dateien) der des Programms. Dann bekommen seine Klassen die nächsten Ids (`g_classDescs` wächst:
+  Konfiguration der Runtime (Generator, Köpfe der Runtime, Schalter der Module, Kopf der Dateien) der des Programms. Davor Format und Feature-Stufe (`FirePlugin.format`
+  `FIRE_PLUGIN_FORMAT` 8 und `FirePlugin.level`, seit 20.12.2026): ein Plugin einer höheren Stufe, als das Programm kennt, sagt „... it needs fire feature level 14;
+  this program supports up to 12 - build the program again with the fire that built the plugin.“; das Plugin für die VM (`.fireplugin`) trägt seine Stufe im Kopf
+  seiner Programmdatei, die VM prüft sie wie bei einem Programm ([BYTECODE.md](BYTECODE.md#formatversion-und-feature-stufe)). Dann bekommen seine Klassen die nächsten Ids (`g_classDescs` wächst:
   kopiert und angehängt, die alte Tabelle bleibt für andere Threads), seine Typen von `catch` die Ids des Programms (ein Typ, den das Programm nicht kennt, eine neue,
   `excMatches` vergleicht ihn über den Namen der Klasse), seine Enums die Nummern des Programms (sonst neue), seine Reflection-Zeilen kommen in `g_pluginRf`, dann
   laufen die statischen Initialisierer. **Einheiten** (`firePluginUnits`): ihre Dimensionen bekommen nach Namen die Plätze des Programms in `g_dimNames`, eine

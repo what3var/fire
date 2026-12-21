@@ -311,6 +311,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 void* mathIdx;
                 if (tc->targetTypeKeyword != TT_KwFloat) {
                     if (!fcDictTry(cm->sh->natives->index, "__MathCall", &mathIdx)) fcCompNotSupported(cm, "No native function named '%s' is registered.", "__MathCall");
+                    fcChunkUseFeature(CH_, fcNativeLevel("__MathCall", 16));
                     EmitLoadConst(cm, fcMakeInt(c, 16));
                     CompileExpr(cm, tc->operand);
                     E_op(cm, OP_CallNative);
@@ -563,6 +564,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             if (takeRef && takeRef->kind == RR_TryableNative) {
                 void* idx;
                 if (!fcDictTry(cm->sh->natives->tryable, takeRef->name, &idx)) fcCompNotSupported(cm, "No 'tryable' native function named '%s' is registered.", takeRef->name);
+                fcChunkUseFeature(CH_, fcNativeLevel(takeRef->name, -1));
                 E_op(cm, OP_CallTryableNative);
                 E_u16(cm, FC_VALI(idx) - 1);
                 E_u8(cm, innerCall->args->count);
@@ -1007,6 +1009,11 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
                 RejectArgNames(cm, call, "a native function");
                 for (i = 0; i < call->args->count; i++) CompileExpr(cm, (FcExpr*)call->args->items[i]);
                 if (!fcDictTry(cm->sh->natives->index, resolved->name, &idx)) fcCompNotSupported(cm, "No native function named '%s' is registered.", resolved->name);
+                {   /* (a native or a method id of a runtime call newer than level 1: its feature level, native/tables/features.def) */
+                    FcExpr* first = call->args->count > 0 ? (FcExpr*)call->args->items[0] : NULL;
+                    int64_t id = first && first->kind == EK_LiteralExpr && ((FcLiteralExpr*)first)->value.kind == VK_Int ? ((FcLiteralExpr*)first)->value.i : -1;
+                    fcChunkUseFeature(CH_, fcNativeLevel(resolved->name, id));
+                }
                 E_op(cm, OP_CallNative);
                 E_u16(cm, FC_VALI(idx) - 1);
                 E_u8(cm, call->args->count);

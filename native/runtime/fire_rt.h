@@ -3579,11 +3579,17 @@ FIRE_RT_FN Value fireProbeRawGet(Value obj, const char* name, OwnList* list, uin
  * runs (`Library.Load`). Its file exports `fire_module_info`; the runtime checks it against the program (the configuration of the runtime, the interfaces of the
  * modules it needs - ROADMAP 9.6: the hashes only), gives its classes the next ids (g_classDescs grows), maps its catch types and enums to the program's by name and
  * runs its static initialisers. Only a program with linkage "shared" can load one: it fills g_pluginHost. ---- */
-#define FIRE_PLUGIN_FORMAT 7
+#define FIRE_PLUGIN_FORMAT 8   /* (8: with the feature level) */
+/* The feature level of this runtime (native/tables/features.def): the generated head of a program of modules says it; a plugin or shared library of a higher one
+ * is refused with what to do (docs/spec/NATIVE_BACKEND.md "Plugins"). */
+#ifndef FIRE_FEATURE_LEVEL
+#define FIRE_FEATURE_LEVEL 1
+#endif
 /* A plugin that calls a native in C of the program (`fire_cn_<function>`) the program does not export: what Load says (the function: %.*s). */
 #define FIRE_PLUGIN_CNATIVE "it calls the native function '%.*s' in C, which this program does not export to plugins (natives in C are the program's: build the program again with the package of the native; of graphics and windows it exports only those its libraries call)."
 typedef struct FirePlugin {
     uint32_t format;                     /* FIRE_PLUGIN_FORMAT */
+    uint32_t level;                      /* the feature level of the runtime it is built for (FIRE_FEATURE_LEVEL) */
     const char* name;                    /* its module */
     const char* head;                    /* the configuration of the runtime it is built for (the hash of the head of its file) */
     uint32_t ndeps;
@@ -16207,6 +16213,10 @@ static Value fireRegisterPluginHeld(const FirePlugin* p, OwnList* list, bool* fr
     char t[600];
     for (i = 0; i < g_pluginCount; i++) if (g_plugins[i] == p) return firePluginClassNames(p, list);   /* (loaded before) */
     if (p->format != FIRE_PLUGIN_FORMAT) return firePlText("The library is a fire plugin of another version of fire: build it again.", list);
+    if (p->level > FIRE_FEATURE_LEVEL) {
+        snprintf(t, sizeof t, "it needs fire feature level %u; this program supports up to %u - build the program again with the fire that built the plugin.", (unsigned)p->level, (unsigned)FIRE_FEATURE_LEVEL);
+        return firePluginRefused(p, t, list);
+    }
     if (!g_pluginHost) return firePluginRefused(p, "this program cannot load fire plugins - build it with linkage \"shared\".", list);
     for (i = 0; i < p->ndeps; i++) {
         const char* has = g_pluginHost->moduleAbi(p->depNames[i]);

@@ -23710,190 +23710,766 @@ static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type) { if (t->der
  * the order of .NET (dict.c); everything lives in the arena of the context. */
 
 typedef enum FcOp {
-#define FIRE_OP(name, number, operands) OP_##name = number,
+#define FIRE_OP(name, number, operands, feature) OP_##name = number,
 /* ---- native/tables/opcodes.def ---- */
-/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands) - a character per operand, its size in bytes (2: u16 little endian, 1: u8).
- * Written by `forge tables` from OpCode.cs and OperandSizes.cs; do not edit. */
-FIRE_OP(LoadConst, 0, "2")
-FIRE_OP(Pop, 1, "")
-FIRE_OP(Dup, 2, "")
-FIRE_OP(Swap, 3, "")
-FIRE_OP(RotateUnderTop, 4, "")
-FIRE_OP(IncDecIndex, 5, "11")
-FIRE_OP(LoadLocal, 6, "22")
-FIRE_OP(StoreLocal, 7, "22")
-FIRE_OP(LoadGlobal, 8, "2")
-FIRE_OP(StoreGlobal, 9, "2")
-FIRE_OP(DeclareLocal, 10, "")
-FIRE_OP(Add, 11, "")
-FIRE_OP(Sub, 12, "")
-FIRE_OP(Mul, 13, "")
-FIRE_OP(Div, 14, "")
-FIRE_OP(Mod, 15, "")
-FIRE_OP(BitAnd, 16, "")
-FIRE_OP(BitOr, 17, "")
-FIRE_OP(BitXor, 18, "")
-FIRE_OP(ShiftLeft, 19, "")
-FIRE_OP(ShiftRight, 20, "")
-FIRE_OP(Power, 21, "")
-FIRE_OP(FormatValue, 22, "2")
-FIRE_OP(Neg, 23, "")
-FIRE_OP(LogicalNot, 24, "")
-FIRE_OP(BitNot, 25, "")
-FIRE_OP(Eq, 26, "")
-FIRE_OP(NotEq, 27, "")
-FIRE_OP(Lt, 28, "")
-FIRE_OP(LtEq, 29, "")
-FIRE_OP(Gt, 30, "")
-FIRE_OP(GtEq, 31, "")
-FIRE_OP(CoerceUnit, 32, "2")
-FIRE_OP(CoerceUnitDynamic, 33, "")
-FIRE_OP(CoerceType, 34, "1")
-FIRE_OP(CoerceTypeDynamic, 35, "")
-FIRE_OP(Jump, 36, "2")
-FIRE_OP(JumpIfFalse, 37, "2")
-FIRE_OP(JumpIfFalsePeek, 38, "2")
-FIRE_OP(JumpIfTruePeek, 39, "2")
-FIRE_OP(EnterScope, 40, "")
-FIRE_OP(ExitScope, 41, "")
-FIRE_OP(CallNative, 42, "21")
-FIRE_OP(CallTryableNative, 43, "21")
-FIRE_OP(CallExtern, 44, "21")
-FIRE_OP(MakeLambda, 45, "21")
-FIRE_OP(Call, 46, "1")
-FIRE_OP(Return, 47, "")
-FIRE_OP(NewObject, 48, "21")
-FIRE_OP(NewObjectOwned, 49, "21")
-FIRE_OP(GetField, 50, "2")
-FIRE_OP(SetField, 51, "2")
-FIRE_OP(LoadThis, 52, "")
-FIRE_OP(SetFieldOnThis, 53, "2")
-FIRE_OP(CallMethod, 54, "21")
-FIRE_OP(CallBaseMethod, 55, "221")
-FIRE_OP(ConstructBase, 56, "21")
-FIRE_OP(CallProtoWithThis, 57, "21")
-FIRE_OP(GetStaticField, 58, "22")
-FIRE_OP(SetStaticField, 59, "22")
-FIRE_OP(SetStaticFieldOnInit, 60, "22")
-FIRE_OP(CallStaticMethod, 61, "221")
-FIRE_OP(AddressOfLocal, 62, "22")
-FIRE_OP(AddressOfGlobal, 63, "2")
-FIRE_OP(AddressOfField, 64, "2")
-FIRE_OP(PtrRead, 65, "")
-FIRE_OP(PtrWrite, 66, "")
-FIRE_OP(NewArray, 67, "")
-FIRE_OP(MakeArrayLiteral, 68, "2")
-FIRE_OP(MakeBuffer, 69, "")
-FIRE_OP(ArrayGet, 70, "")
-FIRE_OP(ArraySet, 71, "")
-FIRE_OP(RegisterHandler, 72, "2")
-FIRE_OP(UnregisterHandler, 73, "")
-FIRE_OP(Throw, 74, "")
-FIRE_OP(IsInUnit, 75, "2")
-FIRE_OP(IsOfType, 76, "2")
-FIRE_OP(IsFrom, 77, "1")
-FIRE_OP(ResumeException, 78, "")
-FIRE_OP(ClearPendingResume, 79, "")
-FIRE_OP(CheckLambdaSignature, 80, "1")
-FIRE_OP(CheckUnit, 81, "2")
-FIRE_OP(Fire, 82, "22111")
-FIRE_OP(Sync, 83, "1")
-FIRE_OP(Leave, 84, "")
-FIRE_OP(Terminate, 85, "")
-FIRE_OP(RegisterThreadsCatch, 86, "212")
-FIRE_OP(RegisterTerminateCatch, 87, "2")
-FIRE_OP(Process, 88, "")
-FIRE_OP(TryProcess, 89, "")
-FIRE_OP(Halt, 90, "")
-FIRE_OP(CopyValue, 91, "1")
-FIRE_OP(CopyValueOwned, 92, "1")
-FIRE_OP(CopyArgs, 93, "2222")
-FIRE_OP(SyncGlobals, 94, "")
-FIRE_OP(SectionEnter, 95, "")
-FIRE_OP(SectionExit, 96, "")
-FIRE_OP(SetAutoSync, 97, "1")
-FIRE_OP(PostGlobal, 98, "11")
-FIRE_OP(EnterFinallyNormal, 99, "")
-FIRE_OP(PushJump, 100, "2")
-FIRE_OP(EndFinally, 101, "")
-FIRE_OP(Probe, 102, "21")
-FIRE_OP(SilenceMember, 103, "21")
-FIRE_OP(SilenceValue, 104, "")
-FIRE_OP(MakeLambdaCapturing, 105, "211")
-FIRE_OP(StoreLocalPop, 106, "22")
-FIRE_OP(StoreGlobalPop, 107, "2")
-FIRE_OP(JumpIfNotLt, 108, "2")
-FIRE_OP(JumpIfNotLtEq, 109, "2")
-FIRE_OP(JumpIfNotGt, 110, "2")
-FIRE_OP(JumpIfNotGtEq, 111, "2")
-FIRE_OP(JumpIfNotEq, 112, "2")
-FIRE_OP(JumpIfNotNotEq, 113, "2")
-FIRE_OP(ArithLocalConstPop, 114, "2221")
-FIRE_OP(ArithGlobalConstPop, 115, "221")
-FIRE_OP(SetTimeout, 116, "")
-FIRE_OP(NewJagged, 117, "1")
-FIRE_OP(MakeArrayLiteralParts, 118, "222")
-FIRE_OP(OwnValue, 119, "")
-FIRE_OP(HoistValue, 120, "")
-FIRE_OP(Delete, 121, "")
-FIRE_OP(RequireRefParam, 122, "22")
-FIRE_OP(AddressOfIndex, 123, "")
-FIRE_OP(TakeToScope, 124, "2")
-FIRE_OP(TakeToObject, 125, "")
-FIRE_OP(TakeToArray, 126, "")
-FIRE_OP(TakeCheck, 127, "")
-FIRE_OP(StepAdd, 128, "")
-FIRE_OP(StepSub, 129, "")
-FIRE_OP(RelabelUnitDynamic, 130, "")
-FIRE_OP(RelabelUnit, 131, "2")
-FIRE_OP(CastTo, 132, "2")
-FIRE_OP(ConvertWidth, 133, "11")
-FIRE_OP(RebindLambda, 134, "")
-FIRE_OP(GuardLocal, 135, "2122")
-FIRE_OP(GuardLocalType, 136, "222")
-FIRE_OP(SetTypeArgs, 137, "21")
-FIRE_OP(TakeCallTypeArgs, 138, "")
-FIRE_OP(GuardTop, 139, "12")
-FIRE_OP(GuardTopType, 140, "22")
-FIRE_OP(OverloadHint, 141, "2")
-FIRE_OP(ToEnum, 142, "2")
-FIRE_OP(ArgNames, 143, "2")
-FIRE_OP(SetFieldAccessor, 144, "21")
-FIRE_OP(TypeArray, 145, "112")
-FIRE_OP(ReleaseTemps, 146, "")
-FIRE_OP(ClaimToScope, 147, "21")
-FIRE_OP(ClaimToObject, 148, "")
-FIRE_OP(ClaimToArray, 149, "")
-FIRE_OP(SetFieldClaim, 150, "21")
-FIRE_OP(TypeArrayOfParam, 151, "2")
-FIRE_OP(Trust, 152, "")
-FIRE_OP(TryTakeToScope, 153, "2")
-FIRE_OP(TryTakeToObject, 154, "")
-FIRE_OP(TryTakeToArray, 155, "")
-FIRE_OP(PowerFloat, 156, "")
-FIRE_OP(AwaitReply, 157, "")
-FIRE_OP(Dedicate, 158, "")
-FIRE_OP(Undedicate, 159, "")
-FIRE_OP(CancelPush, 160, "1")
-FIRE_OP(CancelPop, 161, "")
-FIRE_OP(HasMember, 162, "2")
-FIRE_OP(InitNext, 163, "")
-FIRE_OP(RecordCheck, 164, "1")
-FIRE_OP(SetEndWait, 165, "")
-FIRE_OP(TypeParamIsOf, 166, "22")
-FIRE_OP(ShiftRightLogical, 167, "")
-FIRE_OP(TookResult, 168, "")
-FIRE_OP(ReplaceOld, 169, "1")
-FIRE_OP(MethodRef, 170, "2")
-FIRE_OP(MethodTarget, 171, "21")
-FIRE_OP(EqCase, 172, "")
-FIRE_OP(AndRight, 173, "")
-FIRE_OP(OrRight, 174, "")
-FIRE_OP(FinallyHold, 175, "1")
+/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
+ * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
+ * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+FIRE_OP(LoadConst, 0, "2", Base)
+FIRE_OP(Pop, 1, "", Base)
+FIRE_OP(Dup, 2, "", Base)
+FIRE_OP(Swap, 3, "", Base)
+FIRE_OP(RotateUnderTop, 4, "", Base)
+FIRE_OP(IncDecIndex, 5, "11", Base)
+FIRE_OP(LoadLocal, 6, "22", Base)
+FIRE_OP(StoreLocal, 7, "22", Base)
+FIRE_OP(LoadGlobal, 8, "2", Base)
+FIRE_OP(StoreGlobal, 9, "2", Base)
+FIRE_OP(DeclareLocal, 10, "", Base)
+FIRE_OP(Add, 11, "", Base)
+FIRE_OP(Sub, 12, "", Base)
+FIRE_OP(Mul, 13, "", Base)
+FIRE_OP(Div, 14, "", Base)
+FIRE_OP(Mod, 15, "", Base)
+FIRE_OP(BitAnd, 16, "", Base)
+FIRE_OP(BitOr, 17, "", Base)
+FIRE_OP(BitXor, 18, "", Base)
+FIRE_OP(ShiftLeft, 19, "", Base)
+FIRE_OP(ShiftRight, 20, "", Base)
+FIRE_OP(Power, 21, "", Base)
+FIRE_OP(FormatValue, 22, "2", Base)
+FIRE_OP(Neg, 23, "", Base)
+FIRE_OP(LogicalNot, 24, "", Base)
+FIRE_OP(BitNot, 25, "", Base)
+FIRE_OP(Eq, 26, "", Base)
+FIRE_OP(NotEq, 27, "", Base)
+FIRE_OP(Lt, 28, "", Base)
+FIRE_OP(LtEq, 29, "", Base)
+FIRE_OP(Gt, 30, "", Base)
+FIRE_OP(GtEq, 31, "", Base)
+FIRE_OP(CoerceUnit, 32, "2", Base)
+FIRE_OP(CoerceUnitDynamic, 33, "", Base)
+FIRE_OP(CoerceType, 34, "1", Base)
+FIRE_OP(CoerceTypeDynamic, 35, "", Base)
+FIRE_OP(Jump, 36, "2", Base)
+FIRE_OP(JumpIfFalse, 37, "2", Base)
+FIRE_OP(JumpIfFalsePeek, 38, "2", Base)
+FIRE_OP(JumpIfTruePeek, 39, "2", Base)
+FIRE_OP(EnterScope, 40, "", Base)
+FIRE_OP(ExitScope, 41, "", Base)
+FIRE_OP(CallNative, 42, "21", Base)
+FIRE_OP(CallTryableNative, 43, "21", Base)
+FIRE_OP(CallExtern, 44, "21", Base)
+FIRE_OP(MakeLambda, 45, "21", Base)
+FIRE_OP(Call, 46, "1", Base)
+FIRE_OP(Return, 47, "", Base)
+FIRE_OP(NewObject, 48, "21", Base)
+FIRE_OP(NewObjectOwned, 49, "21", Base)
+FIRE_OP(GetField, 50, "2", Base)
+FIRE_OP(SetField, 51, "2", Base)
+FIRE_OP(LoadThis, 52, "", Base)
+FIRE_OP(SetFieldOnThis, 53, "2", Base)
+FIRE_OP(CallMethod, 54, "21", Base)
+FIRE_OP(CallBaseMethod, 55, "221", Base)
+FIRE_OP(ConstructBase, 56, "21", Base)
+FIRE_OP(CallProtoWithThis, 57, "21", Base)
+FIRE_OP(GetStaticField, 58, "22", Base)
+FIRE_OP(SetStaticField, 59, "22", Base)
+FIRE_OP(SetStaticFieldOnInit, 60, "22", Base)
+FIRE_OP(CallStaticMethod, 61, "221", Base)
+FIRE_OP(AddressOfLocal, 62, "22", Base)
+FIRE_OP(AddressOfGlobal, 63, "2", Base)
+FIRE_OP(AddressOfField, 64, "2", Base)
+FIRE_OP(PtrRead, 65, "", Base)
+FIRE_OP(PtrWrite, 66, "", Base)
+FIRE_OP(NewArray, 67, "", Base)
+FIRE_OP(MakeArrayLiteral, 68, "2", Base)
+FIRE_OP(MakeBuffer, 69, "", Base)
+FIRE_OP(ArrayGet, 70, "", Base)
+FIRE_OP(ArraySet, 71, "", Base)
+FIRE_OP(RegisterHandler, 72, "2", Base)
+FIRE_OP(UnregisterHandler, 73, "", Base)
+FIRE_OP(Throw, 74, "", Base)
+FIRE_OP(IsInUnit, 75, "2", Base)
+FIRE_OP(IsOfType, 76, "2", Base)
+FIRE_OP(IsFrom, 77, "1", Base)
+FIRE_OP(ResumeException, 78, "", Base)
+FIRE_OP(ClearPendingResume, 79, "", Base)
+FIRE_OP(CheckLambdaSignature, 80, "1", Base)
+FIRE_OP(CheckUnit, 81, "2", Base)
+FIRE_OP(Fire, 82, "22111", Base)
+FIRE_OP(Sync, 83, "1", Base)
+FIRE_OP(Leave, 84, "", Base)
+FIRE_OP(Terminate, 85, "", Base)
+FIRE_OP(RegisterThreadsCatch, 86, "212", Base)
+FIRE_OP(RegisterTerminateCatch, 87, "2", Base)
+FIRE_OP(Process, 88, "", Base)
+FIRE_OP(TryProcess, 89, "", Base)
+FIRE_OP(Halt, 90, "", Base)
+FIRE_OP(CopyValue, 91, "1", Base)
+FIRE_OP(CopyValueOwned, 92, "1", Base)
+FIRE_OP(CopyArgs, 93, "2222", Base)
+FIRE_OP(SyncGlobals, 94, "", Base)
+FIRE_OP(SectionEnter, 95, "", Base)
+FIRE_OP(SectionExit, 96, "", Base)
+FIRE_OP(SetAutoSync, 97, "1", Base)
+FIRE_OP(PostGlobal, 98, "11", Base)
+FIRE_OP(EnterFinallyNormal, 99, "", Base)
+FIRE_OP(PushJump, 100, "2", Base)
+FIRE_OP(EndFinally, 101, "", Base)
+FIRE_OP(Probe, 102, "21", Base)
+FIRE_OP(SilenceMember, 103, "21", Base)
+FIRE_OP(SilenceValue, 104, "", Base)
+FIRE_OP(MakeLambdaCapturing, 105, "211", Base)
+FIRE_OP(StoreLocalPop, 106, "22", Base)
+FIRE_OP(StoreGlobalPop, 107, "2", Base)
+FIRE_OP(JumpIfNotLt, 108, "2", Base)
+FIRE_OP(JumpIfNotLtEq, 109, "2", Base)
+FIRE_OP(JumpIfNotGt, 110, "2", Base)
+FIRE_OP(JumpIfNotGtEq, 111, "2", Base)
+FIRE_OP(JumpIfNotEq, 112, "2", Base)
+FIRE_OP(JumpIfNotNotEq, 113, "2", Base)
+FIRE_OP(ArithLocalConstPop, 114, "2221", Base)
+FIRE_OP(ArithGlobalConstPop, 115, "221", Base)
+FIRE_OP(SetTimeout, 116, "", Base)
+FIRE_OP(NewJagged, 117, "1", Base)
+FIRE_OP(MakeArrayLiteralParts, 118, "222", Base)
+FIRE_OP(OwnValue, 119, "", Base)
+FIRE_OP(HoistValue, 120, "", Base)
+FIRE_OP(Delete, 121, "", Base)
+FIRE_OP(RequireRefParam, 122, "22", Base)
+FIRE_OP(AddressOfIndex, 123, "", Base)
+FIRE_OP(TakeToScope, 124, "2", Base)
+FIRE_OP(TakeToObject, 125, "", Base)
+FIRE_OP(TakeToArray, 126, "", Base)
+FIRE_OP(TakeCheck, 127, "", Base)
+FIRE_OP(StepAdd, 128, "", Base)
+FIRE_OP(StepSub, 129, "", Base)
+FIRE_OP(RelabelUnitDynamic, 130, "", Base)
+FIRE_OP(RelabelUnit, 131, "2", Base)
+FIRE_OP(CastTo, 132, "2", Base)
+FIRE_OP(ConvertWidth, 133, "11", Base)
+FIRE_OP(RebindLambda, 134, "", Base)
+FIRE_OP(GuardLocal, 135, "2122", Base)
+FIRE_OP(GuardLocalType, 136, "222", Base)
+FIRE_OP(SetTypeArgs, 137, "21", Base)
+FIRE_OP(TakeCallTypeArgs, 138, "", Base)
+FIRE_OP(GuardTop, 139, "12", Base)
+FIRE_OP(GuardTopType, 140, "22", Base)
+FIRE_OP(OverloadHint, 141, "2", Base)
+FIRE_OP(ToEnum, 142, "2", Base)
+FIRE_OP(ArgNames, 143, "2", Base)
+FIRE_OP(SetFieldAccessor, 144, "21", Base)
+FIRE_OP(TypeArray, 145, "112", Base)
+FIRE_OP(ReleaseTemps, 146, "", Base)
+FIRE_OP(ClaimToScope, 147, "21", Base)
+FIRE_OP(ClaimToObject, 148, "", Base)
+FIRE_OP(ClaimToArray, 149, "", Base)
+FIRE_OP(SetFieldClaim, 150, "21", Base)
+FIRE_OP(TypeArrayOfParam, 151, "2", Base)
+FIRE_OP(Trust, 152, "", Base)
+FIRE_OP(TryTakeToScope, 153, "2", Base)
+FIRE_OP(TryTakeToObject, 154, "", Base)
+FIRE_OP(TryTakeToArray, 155, "", Base)
+FIRE_OP(PowerFloat, 156, "", Base)
+FIRE_OP(AwaitReply, 157, "", Base)
+FIRE_OP(Dedicate, 158, "", Base)
+FIRE_OP(Undedicate, 159, "", Base)
+FIRE_OP(CancelPush, 160, "1", Base)
+FIRE_OP(CancelPop, 161, "", Base)
+FIRE_OP(HasMember, 162, "2", Base)
+FIRE_OP(InitNext, 163, "", Base)
+FIRE_OP(RecordCheck, 164, "1", Base)
+FIRE_OP(SetEndWait, 165, "", Base)
+FIRE_OP(TypeParamIsOf, 166, "22", Base)
+FIRE_OP(ShiftRightLogical, 167, "", Base)
+FIRE_OP(TookResult, 168, "", Base)
+FIRE_OP(ReplaceOld, 169, "1", Base)
+FIRE_OP(MethodRef, 170, "2", Base)
+FIRE_OP(MethodTarget, 171, "21", Base)
+FIRE_OP(EqCase, 172, "", Base)
+FIRE_OP(AndRight, 173, "", Base)
+FIRE_OP(OrRight, 174, "", Base)
+FIRE_OP(FinallyHold, 175, "1", Base)
 /* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
 #undef FIRE_OP
     OP__COUNT
 } FcOp;
+
+/* ---- the feature levels (native/tables/features.def): FC_LEVEL_<name> is the level of a feature; the level of each opcode (an opcode whose line in
+ * opcodes.def names no feature of the table does not compile); fcFeatureMax: the highest level this forge knows - and writes at most ---- */
+enum {
+#define FIRE_FEATURE(name, level, text) FC_LEVEL_##name = level,
+/* ---- native/tables/features.def ---- */
+/* The feature levels of fire (docs/spec/BYTECODE.md "Formatversion und Feature-Stufe"; DECISIONS.md, Nachtrag 20.12.2026). A program file says the highest level
+ * its program uses (forge writes it); a VM refuses a file whose level is higher than its own (the level of the last line below), and the native runtime a module
+ * or plugin of a newer level. Read by forge (bytecode.c, programfile.c, programread.c, the generator), the VM (vm_load.c) and through the generated head the
+ * native runtime (FIRE_FEATURE_LEVEL, fire_rt.h). This file is the source: edit it by hand.
+ *
+ * Adding something an older VM or runtime could not run - a new opcode, flag bit or section of the program file, runtime call id, native: one line
+ * FIRE_FEATURE(Name, <the last level + 1>, "what it is") at the end, then tag its use:
+ *   - an opcode: its line in opcodes.def names the feature (the fourth column; a name that is not here does not compile);
+ *   - a flag bit of the program file: a line FIRE_FEATURE_FLAG(bit, name, feature) below (a bit without a line is refused by every reader as unknown);
+ *   - a method id of a runtime call (`__MathCall(id, ...)`, `__EnvCall`, ...): FIRE_FEATURE_CALL(native, id, feature) below;
+ *   - a new native of natives.def or bridges.def: FIRE_FEATURE_NATIVE(name, feature) below;
+ *   - anything else the compiler emits: fcChunkUseFeature(chunk, FC_LEVEL_<Name>) where it emits it.
+ * Levels only go up; several lines may share a level when they come together. The format version of the file (the byte after the magic) changes only when
+ * its layout changes so that an old reader would misread it.
+ *
+ * FIRE_FEATURE(name, level, text)                one feature: its name (FC_LEVEL_<name>), its level and a line about what it covers
+ * FIRE_FEATURE_FLAG(bit, name, feature)          a flag bit of the program file (1 << bit) and the feature it needs
+ * FIRE_FEATURE_CALL(native, id, feature)         a method id of a runtime call that came after level 1
+ * FIRE_FEATURE_NATIVE(name, feature)             a native function that came after level 1
+ * An includer defines the macros it wants; the others are empty here. */
+#ifndef FIRE_FEATURE
+#define FIRE_FEATURE(name, level, text)
+#define FIRE_FEATURE_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_FLAG
+#define FIRE_FEATURE_FLAG(bit, name, feature)
+#define FIRE_FEATURE_FLAG_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_CALL
+#define FIRE_FEATURE_CALL(native, id, feature)
+#define FIRE_FEATURE_CALL_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_NATIVE
+#define FIRE_FEATURE_NATIVE(name, feature)
+#define FIRE_FEATURE_NATIVE_UNDEF_
+#endif
+
+/* ---- the levels ---- */
+FIRE_FEATURE(Base, 1, "everything up to format version 2 of the program file: the opcodes 0-175, the flag bits 0-5, the natives and runtime calls of 20.12.2026")
+
+/* ---- the flag bits of the program file ---- */
+FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
+FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */
+FIRE_FEATURE_FLAG(2, StackTrace, Base)      /* the stack traces: the setting and the names of the sources */
+FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library modules */
+FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
+FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
+
+/* ---- runtime call ids and natives after level 1 (none yet), e.g.
+ * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
+ * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
+
+#ifdef FIRE_FEATURE_UNDEF_
+#undef FIRE_FEATURE
+#undef FIRE_FEATURE_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_FLAG_UNDEF_
+#undef FIRE_FEATURE_FLAG
+#undef FIRE_FEATURE_FLAG_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_CALL_UNDEF_
+#undef FIRE_FEATURE_CALL
+#undef FIRE_FEATURE_CALL_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_NATIVE_UNDEF_
+#undef FIRE_FEATURE_NATIVE
+#undef FIRE_FEATURE_NATIVE_UNDEF_
+#endif
+/* ---- (native/tables/features.def ends: native/forge/bytecode.c) ---- */
+#undef FIRE_FEATURE
+    FC_LEVEL__END
+};
+static const uint16_t fcOpLevel[OP__COUNT] = {
+#define FIRE_OP(name, number, operands, feature) [number] = FC_LEVEL_##feature,
+/* ---- native/tables/opcodes.def ---- */
+/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
+ * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
+ * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+FIRE_OP(LoadConst, 0, "2", Base)
+FIRE_OP(Pop, 1, "", Base)
+FIRE_OP(Dup, 2, "", Base)
+FIRE_OP(Swap, 3, "", Base)
+FIRE_OP(RotateUnderTop, 4, "", Base)
+FIRE_OP(IncDecIndex, 5, "11", Base)
+FIRE_OP(LoadLocal, 6, "22", Base)
+FIRE_OP(StoreLocal, 7, "22", Base)
+FIRE_OP(LoadGlobal, 8, "2", Base)
+FIRE_OP(StoreGlobal, 9, "2", Base)
+FIRE_OP(DeclareLocal, 10, "", Base)
+FIRE_OP(Add, 11, "", Base)
+FIRE_OP(Sub, 12, "", Base)
+FIRE_OP(Mul, 13, "", Base)
+FIRE_OP(Div, 14, "", Base)
+FIRE_OP(Mod, 15, "", Base)
+FIRE_OP(BitAnd, 16, "", Base)
+FIRE_OP(BitOr, 17, "", Base)
+FIRE_OP(BitXor, 18, "", Base)
+FIRE_OP(ShiftLeft, 19, "", Base)
+FIRE_OP(ShiftRight, 20, "", Base)
+FIRE_OP(Power, 21, "", Base)
+FIRE_OP(FormatValue, 22, "2", Base)
+FIRE_OP(Neg, 23, "", Base)
+FIRE_OP(LogicalNot, 24, "", Base)
+FIRE_OP(BitNot, 25, "", Base)
+FIRE_OP(Eq, 26, "", Base)
+FIRE_OP(NotEq, 27, "", Base)
+FIRE_OP(Lt, 28, "", Base)
+FIRE_OP(LtEq, 29, "", Base)
+FIRE_OP(Gt, 30, "", Base)
+FIRE_OP(GtEq, 31, "", Base)
+FIRE_OP(CoerceUnit, 32, "2", Base)
+FIRE_OP(CoerceUnitDynamic, 33, "", Base)
+FIRE_OP(CoerceType, 34, "1", Base)
+FIRE_OP(CoerceTypeDynamic, 35, "", Base)
+FIRE_OP(Jump, 36, "2", Base)
+FIRE_OP(JumpIfFalse, 37, "2", Base)
+FIRE_OP(JumpIfFalsePeek, 38, "2", Base)
+FIRE_OP(JumpIfTruePeek, 39, "2", Base)
+FIRE_OP(EnterScope, 40, "", Base)
+FIRE_OP(ExitScope, 41, "", Base)
+FIRE_OP(CallNative, 42, "21", Base)
+FIRE_OP(CallTryableNative, 43, "21", Base)
+FIRE_OP(CallExtern, 44, "21", Base)
+FIRE_OP(MakeLambda, 45, "21", Base)
+FIRE_OP(Call, 46, "1", Base)
+FIRE_OP(Return, 47, "", Base)
+FIRE_OP(NewObject, 48, "21", Base)
+FIRE_OP(NewObjectOwned, 49, "21", Base)
+FIRE_OP(GetField, 50, "2", Base)
+FIRE_OP(SetField, 51, "2", Base)
+FIRE_OP(LoadThis, 52, "", Base)
+FIRE_OP(SetFieldOnThis, 53, "2", Base)
+FIRE_OP(CallMethod, 54, "21", Base)
+FIRE_OP(CallBaseMethod, 55, "221", Base)
+FIRE_OP(ConstructBase, 56, "21", Base)
+FIRE_OP(CallProtoWithThis, 57, "21", Base)
+FIRE_OP(GetStaticField, 58, "22", Base)
+FIRE_OP(SetStaticField, 59, "22", Base)
+FIRE_OP(SetStaticFieldOnInit, 60, "22", Base)
+FIRE_OP(CallStaticMethod, 61, "221", Base)
+FIRE_OP(AddressOfLocal, 62, "22", Base)
+FIRE_OP(AddressOfGlobal, 63, "2", Base)
+FIRE_OP(AddressOfField, 64, "2", Base)
+FIRE_OP(PtrRead, 65, "", Base)
+FIRE_OP(PtrWrite, 66, "", Base)
+FIRE_OP(NewArray, 67, "", Base)
+FIRE_OP(MakeArrayLiteral, 68, "2", Base)
+FIRE_OP(MakeBuffer, 69, "", Base)
+FIRE_OP(ArrayGet, 70, "", Base)
+FIRE_OP(ArraySet, 71, "", Base)
+FIRE_OP(RegisterHandler, 72, "2", Base)
+FIRE_OP(UnregisterHandler, 73, "", Base)
+FIRE_OP(Throw, 74, "", Base)
+FIRE_OP(IsInUnit, 75, "2", Base)
+FIRE_OP(IsOfType, 76, "2", Base)
+FIRE_OP(IsFrom, 77, "1", Base)
+FIRE_OP(ResumeException, 78, "", Base)
+FIRE_OP(ClearPendingResume, 79, "", Base)
+FIRE_OP(CheckLambdaSignature, 80, "1", Base)
+FIRE_OP(CheckUnit, 81, "2", Base)
+FIRE_OP(Fire, 82, "22111", Base)
+FIRE_OP(Sync, 83, "1", Base)
+FIRE_OP(Leave, 84, "", Base)
+FIRE_OP(Terminate, 85, "", Base)
+FIRE_OP(RegisterThreadsCatch, 86, "212", Base)
+FIRE_OP(RegisterTerminateCatch, 87, "2", Base)
+FIRE_OP(Process, 88, "", Base)
+FIRE_OP(TryProcess, 89, "", Base)
+FIRE_OP(Halt, 90, "", Base)
+FIRE_OP(CopyValue, 91, "1", Base)
+FIRE_OP(CopyValueOwned, 92, "1", Base)
+FIRE_OP(CopyArgs, 93, "2222", Base)
+FIRE_OP(SyncGlobals, 94, "", Base)
+FIRE_OP(SectionEnter, 95, "", Base)
+FIRE_OP(SectionExit, 96, "", Base)
+FIRE_OP(SetAutoSync, 97, "1", Base)
+FIRE_OP(PostGlobal, 98, "11", Base)
+FIRE_OP(EnterFinallyNormal, 99, "", Base)
+FIRE_OP(PushJump, 100, "2", Base)
+FIRE_OP(EndFinally, 101, "", Base)
+FIRE_OP(Probe, 102, "21", Base)
+FIRE_OP(SilenceMember, 103, "21", Base)
+FIRE_OP(SilenceValue, 104, "", Base)
+FIRE_OP(MakeLambdaCapturing, 105, "211", Base)
+FIRE_OP(StoreLocalPop, 106, "22", Base)
+FIRE_OP(StoreGlobalPop, 107, "2", Base)
+FIRE_OP(JumpIfNotLt, 108, "2", Base)
+FIRE_OP(JumpIfNotLtEq, 109, "2", Base)
+FIRE_OP(JumpIfNotGt, 110, "2", Base)
+FIRE_OP(JumpIfNotGtEq, 111, "2", Base)
+FIRE_OP(JumpIfNotEq, 112, "2", Base)
+FIRE_OP(JumpIfNotNotEq, 113, "2", Base)
+FIRE_OP(ArithLocalConstPop, 114, "2221", Base)
+FIRE_OP(ArithGlobalConstPop, 115, "221", Base)
+FIRE_OP(SetTimeout, 116, "", Base)
+FIRE_OP(NewJagged, 117, "1", Base)
+FIRE_OP(MakeArrayLiteralParts, 118, "222", Base)
+FIRE_OP(OwnValue, 119, "", Base)
+FIRE_OP(HoistValue, 120, "", Base)
+FIRE_OP(Delete, 121, "", Base)
+FIRE_OP(RequireRefParam, 122, "22", Base)
+FIRE_OP(AddressOfIndex, 123, "", Base)
+FIRE_OP(TakeToScope, 124, "2", Base)
+FIRE_OP(TakeToObject, 125, "", Base)
+FIRE_OP(TakeToArray, 126, "", Base)
+FIRE_OP(TakeCheck, 127, "", Base)
+FIRE_OP(StepAdd, 128, "", Base)
+FIRE_OP(StepSub, 129, "", Base)
+FIRE_OP(RelabelUnitDynamic, 130, "", Base)
+FIRE_OP(RelabelUnit, 131, "2", Base)
+FIRE_OP(CastTo, 132, "2", Base)
+FIRE_OP(ConvertWidth, 133, "11", Base)
+FIRE_OP(RebindLambda, 134, "", Base)
+FIRE_OP(GuardLocal, 135, "2122", Base)
+FIRE_OP(GuardLocalType, 136, "222", Base)
+FIRE_OP(SetTypeArgs, 137, "21", Base)
+FIRE_OP(TakeCallTypeArgs, 138, "", Base)
+FIRE_OP(GuardTop, 139, "12", Base)
+FIRE_OP(GuardTopType, 140, "22", Base)
+FIRE_OP(OverloadHint, 141, "2", Base)
+FIRE_OP(ToEnum, 142, "2", Base)
+FIRE_OP(ArgNames, 143, "2", Base)
+FIRE_OP(SetFieldAccessor, 144, "21", Base)
+FIRE_OP(TypeArray, 145, "112", Base)
+FIRE_OP(ReleaseTemps, 146, "", Base)
+FIRE_OP(ClaimToScope, 147, "21", Base)
+FIRE_OP(ClaimToObject, 148, "", Base)
+FIRE_OP(ClaimToArray, 149, "", Base)
+FIRE_OP(SetFieldClaim, 150, "21", Base)
+FIRE_OP(TypeArrayOfParam, 151, "2", Base)
+FIRE_OP(Trust, 152, "", Base)
+FIRE_OP(TryTakeToScope, 153, "2", Base)
+FIRE_OP(TryTakeToObject, 154, "", Base)
+FIRE_OP(TryTakeToArray, 155, "", Base)
+FIRE_OP(PowerFloat, 156, "", Base)
+FIRE_OP(AwaitReply, 157, "", Base)
+FIRE_OP(Dedicate, 158, "", Base)
+FIRE_OP(Undedicate, 159, "", Base)
+FIRE_OP(CancelPush, 160, "1", Base)
+FIRE_OP(CancelPop, 161, "", Base)
+FIRE_OP(HasMember, 162, "2", Base)
+FIRE_OP(InitNext, 163, "", Base)
+FIRE_OP(RecordCheck, 164, "1", Base)
+FIRE_OP(SetEndWait, 165, "", Base)
+FIRE_OP(TypeParamIsOf, 166, "22", Base)
+FIRE_OP(ShiftRightLogical, 167, "", Base)
+FIRE_OP(TookResult, 168, "", Base)
+FIRE_OP(ReplaceOld, 169, "1", Base)
+FIRE_OP(MethodRef, 170, "2", Base)
+FIRE_OP(MethodTarget, 171, "21", Base)
+FIRE_OP(EqCase, 172, "", Base)
+FIRE_OP(AndRight, 173, "", Base)
+FIRE_OP(OrRight, 174, "", Base)
+FIRE_OP(FinallyHold, 175, "1", Base)
+/* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
+#undef FIRE_OP
+};
+static const uint16_t fcFeatureLevels[] = {
+#define FIRE_FEATURE(name, level, text) level,
+/* ---- native/tables/features.def ---- */
+/* The feature levels of fire (docs/spec/BYTECODE.md "Formatversion und Feature-Stufe"; DECISIONS.md, Nachtrag 20.12.2026). A program file says the highest level
+ * its program uses (forge writes it); a VM refuses a file whose level is higher than its own (the level of the last line below), and the native runtime a module
+ * or plugin of a newer level. Read by forge (bytecode.c, programfile.c, programread.c, the generator), the VM (vm_load.c) and through the generated head the
+ * native runtime (FIRE_FEATURE_LEVEL, fire_rt.h). This file is the source: edit it by hand.
+ *
+ * Adding something an older VM or runtime could not run - a new opcode, flag bit or section of the program file, runtime call id, native: one line
+ * FIRE_FEATURE(Name, <the last level + 1>, "what it is") at the end, then tag its use:
+ *   - an opcode: its line in opcodes.def names the feature (the fourth column; a name that is not here does not compile);
+ *   - a flag bit of the program file: a line FIRE_FEATURE_FLAG(bit, name, feature) below (a bit without a line is refused by every reader as unknown);
+ *   - a method id of a runtime call (`__MathCall(id, ...)`, `__EnvCall`, ...): FIRE_FEATURE_CALL(native, id, feature) below;
+ *   - a new native of natives.def or bridges.def: FIRE_FEATURE_NATIVE(name, feature) below;
+ *   - anything else the compiler emits: fcChunkUseFeature(chunk, FC_LEVEL_<Name>) where it emits it.
+ * Levels only go up; several lines may share a level when they come together. The format version of the file (the byte after the magic) changes only when
+ * its layout changes so that an old reader would misread it.
+ *
+ * FIRE_FEATURE(name, level, text)                one feature: its name (FC_LEVEL_<name>), its level and a line about what it covers
+ * FIRE_FEATURE_FLAG(bit, name, feature)          a flag bit of the program file (1 << bit) and the feature it needs
+ * FIRE_FEATURE_CALL(native, id, feature)         a method id of a runtime call that came after level 1
+ * FIRE_FEATURE_NATIVE(name, feature)             a native function that came after level 1
+ * An includer defines the macros it wants; the others are empty here. */
+#ifndef FIRE_FEATURE
+#define FIRE_FEATURE(name, level, text)
+#define FIRE_FEATURE_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_FLAG
+#define FIRE_FEATURE_FLAG(bit, name, feature)
+#define FIRE_FEATURE_FLAG_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_CALL
+#define FIRE_FEATURE_CALL(native, id, feature)
+#define FIRE_FEATURE_CALL_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_NATIVE
+#define FIRE_FEATURE_NATIVE(name, feature)
+#define FIRE_FEATURE_NATIVE_UNDEF_
+#endif
+
+/* ---- the levels ---- */
+FIRE_FEATURE(Base, 1, "everything up to format version 2 of the program file: the opcodes 0-175, the flag bits 0-5, the natives and runtime calls of 20.12.2026")
+
+/* ---- the flag bits of the program file ---- */
+FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
+FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */
+FIRE_FEATURE_FLAG(2, StackTrace, Base)      /* the stack traces: the setting and the names of the sources */
+FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library modules */
+FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
+FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
+
+/* ---- runtime call ids and natives after level 1 (none yet), e.g.
+ * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
+ * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
+
+#ifdef FIRE_FEATURE_UNDEF_
+#undef FIRE_FEATURE
+#undef FIRE_FEATURE_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_FLAG_UNDEF_
+#undef FIRE_FEATURE_FLAG
+#undef FIRE_FEATURE_FLAG_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_CALL_UNDEF_
+#undef FIRE_FEATURE_CALL
+#undef FIRE_FEATURE_CALL_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_NATIVE_UNDEF_
+#undef FIRE_FEATURE_NATIVE
+#undef FIRE_FEATURE_NATIVE_UNDEF_
+#endif
+/* ---- (native/tables/features.def ends: native/forge/bytecode.c) ---- */
+#undef FIRE_FEATURE
+};
+static int fcFeatureMax(void) {
+    int m = 1;
+    size_t i;
+    for (i = 0; i < sizeof fcFeatureLevels / sizeof fcFeatureLevels[0]; i++) if (fcFeatureLevels[i] > m) m = fcFeatureLevels[i];
+    return m;
+}
+/* the flag bits of the program file the table knows, and the level of each (its feature) */
+static const uint32_t fcFileFlagsKnown = 0
+#define FIRE_FEATURE_FLAG(bit, name, feature) | (1u << (bit))
+/* ---- native/tables/features.def ---- */
+/* The feature levels of fire (docs/spec/BYTECODE.md "Formatversion und Feature-Stufe"; DECISIONS.md, Nachtrag 20.12.2026). A program file says the highest level
+ * its program uses (forge writes it); a VM refuses a file whose level is higher than its own (the level of the last line below), and the native runtime a module
+ * or plugin of a newer level. Read by forge (bytecode.c, programfile.c, programread.c, the generator), the VM (vm_load.c) and through the generated head the
+ * native runtime (FIRE_FEATURE_LEVEL, fire_rt.h). This file is the source: edit it by hand.
+ *
+ * Adding something an older VM or runtime could not run - a new opcode, flag bit or section of the program file, runtime call id, native: one line
+ * FIRE_FEATURE(Name, <the last level + 1>, "what it is") at the end, then tag its use:
+ *   - an opcode: its line in opcodes.def names the feature (the fourth column; a name that is not here does not compile);
+ *   - a flag bit of the program file: a line FIRE_FEATURE_FLAG(bit, name, feature) below (a bit without a line is refused by every reader as unknown);
+ *   - a method id of a runtime call (`__MathCall(id, ...)`, `__EnvCall`, ...): FIRE_FEATURE_CALL(native, id, feature) below;
+ *   - a new native of natives.def or bridges.def: FIRE_FEATURE_NATIVE(name, feature) below;
+ *   - anything else the compiler emits: fcChunkUseFeature(chunk, FC_LEVEL_<Name>) where it emits it.
+ * Levels only go up; several lines may share a level when they come together. The format version of the file (the byte after the magic) changes only when
+ * its layout changes so that an old reader would misread it.
+ *
+ * FIRE_FEATURE(name, level, text)                one feature: its name (FC_LEVEL_<name>), its level and a line about what it covers
+ * FIRE_FEATURE_FLAG(bit, name, feature)          a flag bit of the program file (1 << bit) and the feature it needs
+ * FIRE_FEATURE_CALL(native, id, feature)         a method id of a runtime call that came after level 1
+ * FIRE_FEATURE_NATIVE(name, feature)             a native function that came after level 1
+ * An includer defines the macros it wants; the others are empty here. */
+#ifndef FIRE_FEATURE
+#define FIRE_FEATURE(name, level, text)
+#define FIRE_FEATURE_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_FLAG
+#define FIRE_FEATURE_FLAG(bit, name, feature)
+#define FIRE_FEATURE_FLAG_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_CALL
+#define FIRE_FEATURE_CALL(native, id, feature)
+#define FIRE_FEATURE_CALL_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_NATIVE
+#define FIRE_FEATURE_NATIVE(name, feature)
+#define FIRE_FEATURE_NATIVE_UNDEF_
+#endif
+
+/* ---- the levels ---- */
+FIRE_FEATURE(Base, 1, "everything up to format version 2 of the program file: the opcodes 0-175, the flag bits 0-5, the natives and runtime calls of 20.12.2026")
+
+/* ---- the flag bits of the program file ---- */
+FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
+FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */
+FIRE_FEATURE_FLAG(2, StackTrace, Base)      /* the stack traces: the setting and the names of the sources */
+FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library modules */
+FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
+FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
+
+/* ---- runtime call ids and natives after level 1 (none yet), e.g.
+ * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
+ * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
+
+#ifdef FIRE_FEATURE_UNDEF_
+#undef FIRE_FEATURE
+#undef FIRE_FEATURE_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_FLAG_UNDEF_
+#undef FIRE_FEATURE_FLAG
+#undef FIRE_FEATURE_FLAG_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_CALL_UNDEF_
+#undef FIRE_FEATURE_CALL
+#undef FIRE_FEATURE_CALL_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_NATIVE_UNDEF_
+#undef FIRE_FEATURE_NATIVE
+#undef FIRE_FEATURE_NATIVE_UNDEF_
+#endif
+/* ---- (native/tables/features.def ends: native/forge/bytecode.c) ---- */
+#undef FIRE_FEATURE_FLAG
+    ;
+static int fcFileFlagLevel(int bit) {
+    switch (bit) {
+#define FIRE_FEATURE_FLAG(bit, name, feature) case bit: return FC_LEVEL_##feature;
+/* ---- native/tables/features.def ---- */
+/* The feature levels of fire (docs/spec/BYTECODE.md "Formatversion und Feature-Stufe"; DECISIONS.md, Nachtrag 20.12.2026). A program file says the highest level
+ * its program uses (forge writes it); a VM refuses a file whose level is higher than its own (the level of the last line below), and the native runtime a module
+ * or plugin of a newer level. Read by forge (bytecode.c, programfile.c, programread.c, the generator), the VM (vm_load.c) and through the generated head the
+ * native runtime (FIRE_FEATURE_LEVEL, fire_rt.h). This file is the source: edit it by hand.
+ *
+ * Adding something an older VM or runtime could not run - a new opcode, flag bit or section of the program file, runtime call id, native: one line
+ * FIRE_FEATURE(Name, <the last level + 1>, "what it is") at the end, then tag its use:
+ *   - an opcode: its line in opcodes.def names the feature (the fourth column; a name that is not here does not compile);
+ *   - a flag bit of the program file: a line FIRE_FEATURE_FLAG(bit, name, feature) below (a bit without a line is refused by every reader as unknown);
+ *   - a method id of a runtime call (`__MathCall(id, ...)`, `__EnvCall`, ...): FIRE_FEATURE_CALL(native, id, feature) below;
+ *   - a new native of natives.def or bridges.def: FIRE_FEATURE_NATIVE(name, feature) below;
+ *   - anything else the compiler emits: fcChunkUseFeature(chunk, FC_LEVEL_<Name>) where it emits it.
+ * Levels only go up; several lines may share a level when they come together. The format version of the file (the byte after the magic) changes only when
+ * its layout changes so that an old reader would misread it.
+ *
+ * FIRE_FEATURE(name, level, text)                one feature: its name (FC_LEVEL_<name>), its level and a line about what it covers
+ * FIRE_FEATURE_FLAG(bit, name, feature)          a flag bit of the program file (1 << bit) and the feature it needs
+ * FIRE_FEATURE_CALL(native, id, feature)         a method id of a runtime call that came after level 1
+ * FIRE_FEATURE_NATIVE(name, feature)             a native function that came after level 1
+ * An includer defines the macros it wants; the others are empty here. */
+#ifndef FIRE_FEATURE
+#define FIRE_FEATURE(name, level, text)
+#define FIRE_FEATURE_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_FLAG
+#define FIRE_FEATURE_FLAG(bit, name, feature)
+#define FIRE_FEATURE_FLAG_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_CALL
+#define FIRE_FEATURE_CALL(native, id, feature)
+#define FIRE_FEATURE_CALL_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_NATIVE
+#define FIRE_FEATURE_NATIVE(name, feature)
+#define FIRE_FEATURE_NATIVE_UNDEF_
+#endif
+
+/* ---- the levels ---- */
+FIRE_FEATURE(Base, 1, "everything up to format version 2 of the program file: the opcodes 0-175, the flag bits 0-5, the natives and runtime calls of 20.12.2026")
+
+/* ---- the flag bits of the program file ---- */
+FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
+FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */
+FIRE_FEATURE_FLAG(2, StackTrace, Base)      /* the stack traces: the setting and the names of the sources */
+FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library modules */
+FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
+FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
+
+/* ---- runtime call ids and natives after level 1 (none yet), e.g.
+ * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
+ * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
+
+#ifdef FIRE_FEATURE_UNDEF_
+#undef FIRE_FEATURE
+#undef FIRE_FEATURE_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_FLAG_UNDEF_
+#undef FIRE_FEATURE_FLAG
+#undef FIRE_FEATURE_FLAG_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_CALL_UNDEF_
+#undef FIRE_FEATURE_CALL
+#undef FIRE_FEATURE_CALL_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_NATIVE_UNDEF_
+#undef FIRE_FEATURE_NATIVE
+#undef FIRE_FEATURE_NATIVE_UNDEF_
+#endif
+/* ---- (native/tables/features.def ends: native/forge/bytecode.c) ---- */
+#undef FIRE_FEATURE_FLAG
+        default: return 0;
+    }
+}
+/* the level of a native (by name) and of a method id of a runtime call (`__MathCall(id, ...)`; id -1: not a constant): 0 - of level 1, nothing to tag */
+static int fcNativeLevel(const char* name, int64_t id) {
+    (void)id;
+    if (!name) return 0;
+#define FIRE_FEATURE_NATIVE(native, feature) if (strcmp(name, #native) == 0) return FC_LEVEL_##feature;
+#define FIRE_FEATURE_CALL(native, num, feature) if (id == (num) && strcmp(name, #native) == 0) return FC_LEVEL_##feature;
+/* ---- native/tables/features.def ---- */
+/* The feature levels of fire (docs/spec/BYTECODE.md "Formatversion und Feature-Stufe"; DECISIONS.md, Nachtrag 20.12.2026). A program file says the highest level
+ * its program uses (forge writes it); a VM refuses a file whose level is higher than its own (the level of the last line below), and the native runtime a module
+ * or plugin of a newer level. Read by forge (bytecode.c, programfile.c, programread.c, the generator), the VM (vm_load.c) and through the generated head the
+ * native runtime (FIRE_FEATURE_LEVEL, fire_rt.h). This file is the source: edit it by hand.
+ *
+ * Adding something an older VM or runtime could not run - a new opcode, flag bit or section of the program file, runtime call id, native: one line
+ * FIRE_FEATURE(Name, <the last level + 1>, "what it is") at the end, then tag its use:
+ *   - an opcode: its line in opcodes.def names the feature (the fourth column; a name that is not here does not compile);
+ *   - a flag bit of the program file: a line FIRE_FEATURE_FLAG(bit, name, feature) below (a bit without a line is refused by every reader as unknown);
+ *   - a method id of a runtime call (`__MathCall(id, ...)`, `__EnvCall`, ...): FIRE_FEATURE_CALL(native, id, feature) below;
+ *   - a new native of natives.def or bridges.def: FIRE_FEATURE_NATIVE(name, feature) below;
+ *   - anything else the compiler emits: fcChunkUseFeature(chunk, FC_LEVEL_<Name>) where it emits it.
+ * Levels only go up; several lines may share a level when they come together. The format version of the file (the byte after the magic) changes only when
+ * its layout changes so that an old reader would misread it.
+ *
+ * FIRE_FEATURE(name, level, text)                one feature: its name (FC_LEVEL_<name>), its level and a line about what it covers
+ * FIRE_FEATURE_FLAG(bit, name, feature)          a flag bit of the program file (1 << bit) and the feature it needs
+ * FIRE_FEATURE_CALL(native, id, feature)         a method id of a runtime call that came after level 1
+ * FIRE_FEATURE_NATIVE(name, feature)             a native function that came after level 1
+ * An includer defines the macros it wants; the others are empty here. */
+#ifndef FIRE_FEATURE
+#define FIRE_FEATURE(name, level, text)
+#define FIRE_FEATURE_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_FLAG
+#define FIRE_FEATURE_FLAG(bit, name, feature)
+#define FIRE_FEATURE_FLAG_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_CALL
+#define FIRE_FEATURE_CALL(native, id, feature)
+#define FIRE_FEATURE_CALL_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_NATIVE
+#define FIRE_FEATURE_NATIVE(name, feature)
+#define FIRE_FEATURE_NATIVE_UNDEF_
+#endif
+
+/* ---- the levels ---- */
+FIRE_FEATURE(Base, 1, "everything up to format version 2 of the program file: the opcodes 0-175, the flag bits 0-5, the natives and runtime calls of 20.12.2026")
+
+/* ---- the flag bits of the program file ---- */
+FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
+FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */
+FIRE_FEATURE_FLAG(2, StackTrace, Base)      /* the stack traces: the setting and the names of the sources */
+FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library modules */
+FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
+FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
+
+/* ---- runtime call ids and natives after level 1 (none yet), e.g.
+ * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
+ * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
+
+#ifdef FIRE_FEATURE_UNDEF_
+#undef FIRE_FEATURE
+#undef FIRE_FEATURE_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_FLAG_UNDEF_
+#undef FIRE_FEATURE_FLAG
+#undef FIRE_FEATURE_FLAG_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_CALL_UNDEF_
+#undef FIRE_FEATURE_CALL
+#undef FIRE_FEATURE_CALL_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_NATIVE_UNDEF_
+#undef FIRE_FEATURE_NATIVE
+#undef FIRE_FEATURE_NATIVE_UNDEF_
+#endif
+/* ---- (native/tables/features.def ends: native/forge/bytecode.c) ---- */
+#undef FIRE_FEATURE_CALL
+#undef FIRE_FEATURE_NATIVE
+    return 0;
+}
 
 
 
@@ -23992,6 +24568,7 @@ typedef struct FcChunk {
     FcDict* nameIndex;      /* "depth,slot" -> index + 1 */
     int lastOpStart, lastHere;
     FcRtClass* ownerClass;
+    int featureLevel;       /* the highest feature level of what was emitted into it (features.def; fcChunkOp, fcChunkUseFeature); 0: nothing */
 } FcChunk;
 
 static FcChunk* fcChunkNew(FcCtx* c) {
@@ -24059,11 +24636,12 @@ static int fcChunkAddConstant(FcCtx* c, FcChunk* k, FcConst* v) { fcListAdd(c, k
 static int fcChunkAddUnit(FcCtx* c, FcChunk* k, const FcU* u) { fcListAdd(c, k->units, (void*)u); return k->units->count - 1; }
 static int fcChunkAddProto(FcCtx* c, FcChunk* k, FcProto* p) { fcListAdd(c, k->functions, p); return k->functions->count - 1; }
 static int fcChunkAddHandler(FcCtx* c, FcChunk* k, FcHandler* h) { fcListAdd(c, k->handlers, h); return k->handlers->count - 1; }
-static void fcChunkOp(FcCtx* c, FcChunk* k, FcOp op) { k->lastOpStart = k->len; fcChunkByte(c, k, (int)op); }
+static void fcChunkUseFeature(FcChunk* k, int level) { if (level > k->featureLevel) k->featureLevel = level; }
+static void fcChunkOp(FcCtx* c, FcChunk* k, FcOp op) { k->lastOpStart = k->len; fcChunkByte(c, k, (int)op); fcChunkUseFeature(k, fcOpLevel[op]); }
 static bool fcChunkEndsWithOp(const FcChunk* k, FcOp op, int operandBytes) {
     return k->lastOpStart >= 0 && k->lastOpStart == k->len - 1 - operandBytes && k->code[k->lastOpStart] == (uint8_t)op && k->lastHere != k->len;
 }
-static void fcChunkReplaceLastOp(FcChunk* k, FcOp op) { k->code[k->lastOpStart] = (uint8_t)op; }
+static void fcChunkReplaceLastOp(FcChunk* k, FcOp op) { k->code[k->lastOpStart] = (uint8_t)op; fcChunkUseFeature(k, fcOpLevel[op]); }
 static void fcChunkU16(FcCtx* c, FcChunk* k, int v) { fcChunkByte(c, k, v & 0xFF); fcChunkByte(c, k, (v >> 8) & 0xFF); }
 static void fcChunkPatchU16(FcChunk* k, int at, int v) { k->code[at] = (uint8_t)(v & 0xFF); k->code[at + 1] = (uint8_t)((v >> 8) & 0xFF); }
 static int fcChunkHere(FcChunk* k) { k->lastHere = k->len; return k->len; }
@@ -24387,6 +24965,7 @@ typedef struct FcCompiled {
     FcList* customUnits;      /* FcCustomUnit* */
     FcList* variances;        /* the interfaces with a declared variance (TYPING 3.2), in pairs: the name, one character per type parameter ('=' none,
                                * '+' `out T`, '-' `in T`); NULL: none (flag 32 of the program file) */
+    int featureLevel;         /* the feature level of a program read from a file (its header); 0: compiled here - its chunks say it (programfile.c) */
 } FcCompiled;
 
 /* Linker's AssemblyInfo as far as a native build needs it (the subsystem, the version info and the icon: #noconsole, #name, #codename, #description, #author,
@@ -27310,6 +27889,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 void* mathIdx;
                 if (tc->targetTypeKeyword != TT_KwFloat) {
                     if (!fcDictTry(cm->sh->natives->index, "__MathCall", &mathIdx)) fcCompNotSupported(cm, "No native function named '%s' is registered.", "__MathCall");
+                    fcChunkUseFeature(CH_, fcNativeLevel("__MathCall", 16));
                     EmitLoadConst(cm, fcMakeInt(c, 16));
                     CompileExpr(cm, tc->operand);
                     E_op(cm, OP_CallNative);
@@ -27562,6 +28142,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             if (takeRef && takeRef->kind == RR_TryableNative) {
                 void* idx;
                 if (!fcDictTry(cm->sh->natives->tryable, takeRef->name, &idx)) fcCompNotSupported(cm, "No 'tryable' native function named '%s' is registered.", takeRef->name);
+                fcChunkUseFeature(CH_, fcNativeLevel(takeRef->name, -1));
                 E_op(cm, OP_CallTryableNative);
                 E_u16(cm, FC_VALI(idx) - 1);
                 E_u8(cm, innerCall->args->count);
@@ -28006,6 +28587,11 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
                 RejectArgNames(cm, call, "a native function");
                 for (i = 0; i < call->args->count; i++) CompileExpr(cm, (FcExpr*)call->args->items[i]);
                 if (!fcDictTry(cm->sh->natives->index, resolved->name, &idx)) fcCompNotSupported(cm, "No native function named '%s' is registered.", resolved->name);
+                {   /* (a native or a method id of a runtime call newer than level 1: its feature level, native/tables/features.def) */
+                    FcExpr* first = call->args->count > 0 ? (FcExpr*)call->args->items[0] : NULL;
+                    int64_t id = first && first->kind == EK_LiteralExpr && ((FcLiteralExpr*)first)->value.kind == VK_Int ? ((FcLiteralExpr*)first)->value.i : -1;
+                    fcChunkUseFeature(CH_, fcNativeLevel(resolved->name, id));
+                }
                 E_op(cm, OP_CallNative);
                 E_u16(cm, FC_VALI(idx) - 1);
                 E_u8(cm, call->args->count);
@@ -29291,6 +29877,7 @@ typedef struct FcPfWriter {
     FcDict* enums; FcList* enumList;
     FcDict* protos; FcDict* chunks; FcDict* open;
     FcDict* classes; FcList* classList;
+    int level;              /* the highest feature level of what was written (native/tables/features.def) */
 } FcPfWriter;
 
 static void pfU8(FcPfWriter* w, int b) { fcBufChar(w->out, (char)(uint8_t)b); }
@@ -29414,6 +30001,7 @@ static void pfChunkRef(FcPfWriter* w, FcChunk* chunk) {
     }
     pfUInt(w, 1);
     fcDictPut(w->chunks, chunk, FC_IVAL(fcDictCount(w->chunks)));
+    if (chunk->featureLevel > w->level) w->level = chunk->featureLevel;   /* (what the compiler emitted into it: its opcodes, runtime calls, natives) */
     fcSetAdd(w->open, chunk);
     pfCount(w, chunk->len);
     fcBufPut(w->out, (const char*)chunk->code, (size_t)chunk->len);
@@ -29556,6 +30144,21 @@ static void pfAddClass(FcPfWriter* w, FcRtClass* rc) {
     if (rc->base) pfAddClass(w, rc->base);
 }
 
+/* The format version of the program file (the byte after the magic): 2 since the feature level follows the flags (docs/spec/BYTECODE.md). It changes only
+ * when the layout changes so that an older reader would misread the file; what is new and readable goes by the feature level (native/tables/features.def). */
+#define FC_PROGRAM_FORMAT 2
+
+/* The test hooks of the conformance cases (docs/tools/testing.md; internal, not for programs): FIRE_TEST_PROGRAM_LEVEL=<n> writes that feature level
+ * (`max+1`: one more than this forge knows), FIRE_TEST_PROGRAM_FLAGS=<n> adds these flag bits - a file a VM must refuse. */
+static void pfTestHooks(int* flags, int* level) {
+    const char* v = getenv("FIRE_TEST_PROGRAM_LEVEL");
+    if (v && *v) *level = strcmp(v, "max+1") == 0 ? fcFeatureMax() + 1 : strcmp(v, "max") == 0 ? fcFeatureMax() : atoi(v);
+    v = getenv("FIRE_TEST_PROGRAM_FLAGS");
+    if (v && *v) *flags |= atoi(v) & 0xFF;
+    if (*level < 0) *level = 0;
+    if (*level > 0xFFFF) *level = 0xFFFF;
+}
+
 /* ProgramFile.Write: the bytes of the program into `result` */
 /* The interfaces of the library modules of a linked program (ModuleInterface.Modules + Text, ordered by name): name, interface, name, ...; NULL: it does not
  * carry the modules of its sources (gen/plugins.c). */
@@ -29568,7 +30171,7 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
     const FcCompiled* p = linked->program;
     bool sources, trace, caps, variances;
     FcList* modules;
-    int i, k;
+    int i, k, flags;
     memset(w, 0, sizeof W);
     w->c = c;
     w->lines = lineTables;
@@ -29669,10 +30272,19 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
         for (k = 0; k < e->names->count; k++) { pfStr(w, (const char*)e->names->items[k]); pfInt(w, *(int64_t*)e->values->items[k]); }
     }
 
+    /* the header: the format version (2: with the feature level), the flags, the feature level - the highest the program uses (its chunks, the flags it
+     * writes; a program read from a file at least the level it had), not this forge's own */
+    flags = (lineTables ? 1 : 0) | (sources ? 2 : 0) | (trace ? 4 : 0) | (modules ? 8 : 0) | (caps ? 16 : 0) | (variances ? 32 : 0);
+    if (p->featureLevel > w->level) w->level = p->featureLevel;
+    for (i = 0; i < 8; i++) if ((flags & (1 << i)) && fcFileFlagLevel(i) > w->level) w->level = fcFileFlagLevel(i);
+    if (w->level < 1) w->level = 1;
+    pfTestHooks(&flags, &w->level);
     w->out = result;
     fcBufPut(result, "FBC\x1A", 4);
-    pfU8(w, 1);
-    pfU8(w, (lineTables ? 1 : 0) | (sources ? 2 : 0) | (trace ? 4 : 0) | (modules ? 8 : 0) | (caps ? 16 : 0) | (variances ? 32 : 0));
+    pfU8(w, FC_PROGRAM_FORMAT);
+    pfU8(w, flags);
+    pfU8(w, w->level & 0xFF);
+    pfU8(w, (w->level >> 8) & 0xFF);
     pfCount(w, w->stringList->count);
     for (i = 0; i < w->stringList->count; i++) {
         FcBuf utf8 = {0};
@@ -30117,7 +30729,7 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
     FcPfReader* r = &R;
     FcLinked* linked;
     FcCompiled* p;
-    int version, headerFlags, i, n, count;
+    int version, headerFlags, level, i, n, count;
     FcRtClass** classList;
     int* bases;
     FcList* nativeImports;
@@ -30127,8 +30739,14 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
     if (!fcIsProgramFile(bytes, length)) PR_FAIL(r, "Not a fire program file (.fbc).");
     r->at = 4;
     version = prU8(r);
-    if (version != 1) PR_FAIL(r, fcFmt(c, "The program file has version %d of the format; this program reads version 1.", version));
+    if (version != FC_PROGRAM_FORMAT) PR_FAIL(r, fcFmt(c, "The program file has version %d of the format; this program reads version %d.", version, FC_PROGRAM_FORMAT));
     headerFlags = prU8(r);
+    /* the feature level (native/tables/features.def) and the flags: what this forge does not know is refused here, before anything is read */
+    level = prU8(r);
+    level |= prU8(r) << 8;
+    if (level > fcFeatureMax()) PR_FAIL(r, fcFmt(c, "This program needs fire feature level %d; this forge supports up to %d - please update fire.", level, fcFeatureMax()));
+    if ((uint32_t)headerFlags & ~fcFileFlagsKnown)
+        PR_FAIL(r, fcFmt(c, "The program file uses something this forge does not know (flag bits 0x%02X) - please update fire.", (unsigned)((uint32_t)headerFlags & ~fcFileFlagsKnown)));
     r->lines = (headerFlags & 1) != 0;
     r->stringCount = prCount(r);
     if ((size_t)r->stringCount > r->n) PR_FAIL(r, "The program file is damaged (it ends too early).");   /* (a string takes a byte at least) */
@@ -30151,6 +30769,7 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
     linked = (FcLinked*)fcAlloc(c, sizeof *linked);
     p = (FcCompiled*)fcAlloc(c, sizeof *p);
     linked->program = p;
+    p->featureLevel = level;
     linked->mode = prU8(r);
     if (linked->mode > 2) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: a program file of an unknown mode");
     linked->floatWidth = prU8(r); linked->intWidth = prU8(r); linked->wordWidth = prU8(r);
@@ -32136,186 +32755,187 @@ static int* fgISetItems(FcCtx* c, const FcDict* d, bool sorted, int* count) {
 /* ---- OpInfo.Decode ---- */
 static const char* fgOperandSizes(int op) {
     switch (op) {
-#define FIRE_OP(name, number, operands) case number: return operands;
+#define FIRE_OP(name, number, operands, feature) case number: return operands;
 /* ---- native/tables/opcodes.def ---- */
-/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands) - a character per operand, its size in bytes (2: u16 little endian, 1: u8).
- * Written by `forge tables` from OpCode.cs and OperandSizes.cs; do not edit. */
-FIRE_OP(LoadConst, 0, "2")
-FIRE_OP(Pop, 1, "")
-FIRE_OP(Dup, 2, "")
-FIRE_OP(Swap, 3, "")
-FIRE_OP(RotateUnderTop, 4, "")
-FIRE_OP(IncDecIndex, 5, "11")
-FIRE_OP(LoadLocal, 6, "22")
-FIRE_OP(StoreLocal, 7, "22")
-FIRE_OP(LoadGlobal, 8, "2")
-FIRE_OP(StoreGlobal, 9, "2")
-FIRE_OP(DeclareLocal, 10, "")
-FIRE_OP(Add, 11, "")
-FIRE_OP(Sub, 12, "")
-FIRE_OP(Mul, 13, "")
-FIRE_OP(Div, 14, "")
-FIRE_OP(Mod, 15, "")
-FIRE_OP(BitAnd, 16, "")
-FIRE_OP(BitOr, 17, "")
-FIRE_OP(BitXor, 18, "")
-FIRE_OP(ShiftLeft, 19, "")
-FIRE_OP(ShiftRight, 20, "")
-FIRE_OP(Power, 21, "")
-FIRE_OP(FormatValue, 22, "2")
-FIRE_OP(Neg, 23, "")
-FIRE_OP(LogicalNot, 24, "")
-FIRE_OP(BitNot, 25, "")
-FIRE_OP(Eq, 26, "")
-FIRE_OP(NotEq, 27, "")
-FIRE_OP(Lt, 28, "")
-FIRE_OP(LtEq, 29, "")
-FIRE_OP(Gt, 30, "")
-FIRE_OP(GtEq, 31, "")
-FIRE_OP(CoerceUnit, 32, "2")
-FIRE_OP(CoerceUnitDynamic, 33, "")
-FIRE_OP(CoerceType, 34, "1")
-FIRE_OP(CoerceTypeDynamic, 35, "")
-FIRE_OP(Jump, 36, "2")
-FIRE_OP(JumpIfFalse, 37, "2")
-FIRE_OP(JumpIfFalsePeek, 38, "2")
-FIRE_OP(JumpIfTruePeek, 39, "2")
-FIRE_OP(EnterScope, 40, "")
-FIRE_OP(ExitScope, 41, "")
-FIRE_OP(CallNative, 42, "21")
-FIRE_OP(CallTryableNative, 43, "21")
-FIRE_OP(CallExtern, 44, "21")
-FIRE_OP(MakeLambda, 45, "21")
-FIRE_OP(Call, 46, "1")
-FIRE_OP(Return, 47, "")
-FIRE_OP(NewObject, 48, "21")
-FIRE_OP(NewObjectOwned, 49, "21")
-FIRE_OP(GetField, 50, "2")
-FIRE_OP(SetField, 51, "2")
-FIRE_OP(LoadThis, 52, "")
-FIRE_OP(SetFieldOnThis, 53, "2")
-FIRE_OP(CallMethod, 54, "21")
-FIRE_OP(CallBaseMethod, 55, "221")
-FIRE_OP(ConstructBase, 56, "21")
-FIRE_OP(CallProtoWithThis, 57, "21")
-FIRE_OP(GetStaticField, 58, "22")
-FIRE_OP(SetStaticField, 59, "22")
-FIRE_OP(SetStaticFieldOnInit, 60, "22")
-FIRE_OP(CallStaticMethod, 61, "221")
-FIRE_OP(AddressOfLocal, 62, "22")
-FIRE_OP(AddressOfGlobal, 63, "2")
-FIRE_OP(AddressOfField, 64, "2")
-FIRE_OP(PtrRead, 65, "")
-FIRE_OP(PtrWrite, 66, "")
-FIRE_OP(NewArray, 67, "")
-FIRE_OP(MakeArrayLiteral, 68, "2")
-FIRE_OP(MakeBuffer, 69, "")
-FIRE_OP(ArrayGet, 70, "")
-FIRE_OP(ArraySet, 71, "")
-FIRE_OP(RegisterHandler, 72, "2")
-FIRE_OP(UnregisterHandler, 73, "")
-FIRE_OP(Throw, 74, "")
-FIRE_OP(IsInUnit, 75, "2")
-FIRE_OP(IsOfType, 76, "2")
-FIRE_OP(IsFrom, 77, "1")
-FIRE_OP(ResumeException, 78, "")
-FIRE_OP(ClearPendingResume, 79, "")
-FIRE_OP(CheckLambdaSignature, 80, "1")
-FIRE_OP(CheckUnit, 81, "2")
-FIRE_OP(Fire, 82, "22111")
-FIRE_OP(Sync, 83, "1")
-FIRE_OP(Leave, 84, "")
-FIRE_OP(Terminate, 85, "")
-FIRE_OP(RegisterThreadsCatch, 86, "212")
-FIRE_OP(RegisterTerminateCatch, 87, "2")
-FIRE_OP(Process, 88, "")
-FIRE_OP(TryProcess, 89, "")
-FIRE_OP(Halt, 90, "")
-FIRE_OP(CopyValue, 91, "1")
-FIRE_OP(CopyValueOwned, 92, "1")
-FIRE_OP(CopyArgs, 93, "2222")
-FIRE_OP(SyncGlobals, 94, "")
-FIRE_OP(SectionEnter, 95, "")
-FIRE_OP(SectionExit, 96, "")
-FIRE_OP(SetAutoSync, 97, "1")
-FIRE_OP(PostGlobal, 98, "11")
-FIRE_OP(EnterFinallyNormal, 99, "")
-FIRE_OP(PushJump, 100, "2")
-FIRE_OP(EndFinally, 101, "")
-FIRE_OP(Probe, 102, "21")
-FIRE_OP(SilenceMember, 103, "21")
-FIRE_OP(SilenceValue, 104, "")
-FIRE_OP(MakeLambdaCapturing, 105, "211")
-FIRE_OP(StoreLocalPop, 106, "22")
-FIRE_OP(StoreGlobalPop, 107, "2")
-FIRE_OP(JumpIfNotLt, 108, "2")
-FIRE_OP(JumpIfNotLtEq, 109, "2")
-FIRE_OP(JumpIfNotGt, 110, "2")
-FIRE_OP(JumpIfNotGtEq, 111, "2")
-FIRE_OP(JumpIfNotEq, 112, "2")
-FIRE_OP(JumpIfNotNotEq, 113, "2")
-FIRE_OP(ArithLocalConstPop, 114, "2221")
-FIRE_OP(ArithGlobalConstPop, 115, "221")
-FIRE_OP(SetTimeout, 116, "")
-FIRE_OP(NewJagged, 117, "1")
-FIRE_OP(MakeArrayLiteralParts, 118, "222")
-FIRE_OP(OwnValue, 119, "")
-FIRE_OP(HoistValue, 120, "")
-FIRE_OP(Delete, 121, "")
-FIRE_OP(RequireRefParam, 122, "22")
-FIRE_OP(AddressOfIndex, 123, "")
-FIRE_OP(TakeToScope, 124, "2")
-FIRE_OP(TakeToObject, 125, "")
-FIRE_OP(TakeToArray, 126, "")
-FIRE_OP(TakeCheck, 127, "")
-FIRE_OP(StepAdd, 128, "")
-FIRE_OP(StepSub, 129, "")
-FIRE_OP(RelabelUnitDynamic, 130, "")
-FIRE_OP(RelabelUnit, 131, "2")
-FIRE_OP(CastTo, 132, "2")
-FIRE_OP(ConvertWidth, 133, "11")
-FIRE_OP(RebindLambda, 134, "")
-FIRE_OP(GuardLocal, 135, "2122")
-FIRE_OP(GuardLocalType, 136, "222")
-FIRE_OP(SetTypeArgs, 137, "21")
-FIRE_OP(TakeCallTypeArgs, 138, "")
-FIRE_OP(GuardTop, 139, "12")
-FIRE_OP(GuardTopType, 140, "22")
-FIRE_OP(OverloadHint, 141, "2")
-FIRE_OP(ToEnum, 142, "2")
-FIRE_OP(ArgNames, 143, "2")
-FIRE_OP(SetFieldAccessor, 144, "21")
-FIRE_OP(TypeArray, 145, "112")
-FIRE_OP(ReleaseTemps, 146, "")
-FIRE_OP(ClaimToScope, 147, "21")
-FIRE_OP(ClaimToObject, 148, "")
-FIRE_OP(ClaimToArray, 149, "")
-FIRE_OP(SetFieldClaim, 150, "21")
-FIRE_OP(TypeArrayOfParam, 151, "2")
-FIRE_OP(Trust, 152, "")
-FIRE_OP(TryTakeToScope, 153, "2")
-FIRE_OP(TryTakeToObject, 154, "")
-FIRE_OP(TryTakeToArray, 155, "")
-FIRE_OP(PowerFloat, 156, "")
-FIRE_OP(AwaitReply, 157, "")
-FIRE_OP(Dedicate, 158, "")
-FIRE_OP(Undedicate, 159, "")
-FIRE_OP(CancelPush, 160, "1")
-FIRE_OP(CancelPop, 161, "")
-FIRE_OP(HasMember, 162, "2")
-FIRE_OP(InitNext, 163, "")
-FIRE_OP(RecordCheck, 164, "1")
-FIRE_OP(SetEndWait, 165, "")
-FIRE_OP(TypeParamIsOf, 166, "22")
-FIRE_OP(ShiftRightLogical, 167, "")
-FIRE_OP(TookResult, 168, "")
-FIRE_OP(ReplaceOld, 169, "1")
-FIRE_OP(MethodRef, 170, "2")
-FIRE_OP(MethodTarget, 171, "21")
-FIRE_OP(EqCase, 172, "")
-FIRE_OP(AndRight, 173, "")
-FIRE_OP(OrRight, 174, "")
-FIRE_OP(FinallyHold, 175, "1")
+/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
+ * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
+ * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+FIRE_OP(LoadConst, 0, "2", Base)
+FIRE_OP(Pop, 1, "", Base)
+FIRE_OP(Dup, 2, "", Base)
+FIRE_OP(Swap, 3, "", Base)
+FIRE_OP(RotateUnderTop, 4, "", Base)
+FIRE_OP(IncDecIndex, 5, "11", Base)
+FIRE_OP(LoadLocal, 6, "22", Base)
+FIRE_OP(StoreLocal, 7, "22", Base)
+FIRE_OP(LoadGlobal, 8, "2", Base)
+FIRE_OP(StoreGlobal, 9, "2", Base)
+FIRE_OP(DeclareLocal, 10, "", Base)
+FIRE_OP(Add, 11, "", Base)
+FIRE_OP(Sub, 12, "", Base)
+FIRE_OP(Mul, 13, "", Base)
+FIRE_OP(Div, 14, "", Base)
+FIRE_OP(Mod, 15, "", Base)
+FIRE_OP(BitAnd, 16, "", Base)
+FIRE_OP(BitOr, 17, "", Base)
+FIRE_OP(BitXor, 18, "", Base)
+FIRE_OP(ShiftLeft, 19, "", Base)
+FIRE_OP(ShiftRight, 20, "", Base)
+FIRE_OP(Power, 21, "", Base)
+FIRE_OP(FormatValue, 22, "2", Base)
+FIRE_OP(Neg, 23, "", Base)
+FIRE_OP(LogicalNot, 24, "", Base)
+FIRE_OP(BitNot, 25, "", Base)
+FIRE_OP(Eq, 26, "", Base)
+FIRE_OP(NotEq, 27, "", Base)
+FIRE_OP(Lt, 28, "", Base)
+FIRE_OP(LtEq, 29, "", Base)
+FIRE_OP(Gt, 30, "", Base)
+FIRE_OP(GtEq, 31, "", Base)
+FIRE_OP(CoerceUnit, 32, "2", Base)
+FIRE_OP(CoerceUnitDynamic, 33, "", Base)
+FIRE_OP(CoerceType, 34, "1", Base)
+FIRE_OP(CoerceTypeDynamic, 35, "", Base)
+FIRE_OP(Jump, 36, "2", Base)
+FIRE_OP(JumpIfFalse, 37, "2", Base)
+FIRE_OP(JumpIfFalsePeek, 38, "2", Base)
+FIRE_OP(JumpIfTruePeek, 39, "2", Base)
+FIRE_OP(EnterScope, 40, "", Base)
+FIRE_OP(ExitScope, 41, "", Base)
+FIRE_OP(CallNative, 42, "21", Base)
+FIRE_OP(CallTryableNative, 43, "21", Base)
+FIRE_OP(CallExtern, 44, "21", Base)
+FIRE_OP(MakeLambda, 45, "21", Base)
+FIRE_OP(Call, 46, "1", Base)
+FIRE_OP(Return, 47, "", Base)
+FIRE_OP(NewObject, 48, "21", Base)
+FIRE_OP(NewObjectOwned, 49, "21", Base)
+FIRE_OP(GetField, 50, "2", Base)
+FIRE_OP(SetField, 51, "2", Base)
+FIRE_OP(LoadThis, 52, "", Base)
+FIRE_OP(SetFieldOnThis, 53, "2", Base)
+FIRE_OP(CallMethod, 54, "21", Base)
+FIRE_OP(CallBaseMethod, 55, "221", Base)
+FIRE_OP(ConstructBase, 56, "21", Base)
+FIRE_OP(CallProtoWithThis, 57, "21", Base)
+FIRE_OP(GetStaticField, 58, "22", Base)
+FIRE_OP(SetStaticField, 59, "22", Base)
+FIRE_OP(SetStaticFieldOnInit, 60, "22", Base)
+FIRE_OP(CallStaticMethod, 61, "221", Base)
+FIRE_OP(AddressOfLocal, 62, "22", Base)
+FIRE_OP(AddressOfGlobal, 63, "2", Base)
+FIRE_OP(AddressOfField, 64, "2", Base)
+FIRE_OP(PtrRead, 65, "", Base)
+FIRE_OP(PtrWrite, 66, "", Base)
+FIRE_OP(NewArray, 67, "", Base)
+FIRE_OP(MakeArrayLiteral, 68, "2", Base)
+FIRE_OP(MakeBuffer, 69, "", Base)
+FIRE_OP(ArrayGet, 70, "", Base)
+FIRE_OP(ArraySet, 71, "", Base)
+FIRE_OP(RegisterHandler, 72, "2", Base)
+FIRE_OP(UnregisterHandler, 73, "", Base)
+FIRE_OP(Throw, 74, "", Base)
+FIRE_OP(IsInUnit, 75, "2", Base)
+FIRE_OP(IsOfType, 76, "2", Base)
+FIRE_OP(IsFrom, 77, "1", Base)
+FIRE_OP(ResumeException, 78, "", Base)
+FIRE_OP(ClearPendingResume, 79, "", Base)
+FIRE_OP(CheckLambdaSignature, 80, "1", Base)
+FIRE_OP(CheckUnit, 81, "2", Base)
+FIRE_OP(Fire, 82, "22111", Base)
+FIRE_OP(Sync, 83, "1", Base)
+FIRE_OP(Leave, 84, "", Base)
+FIRE_OP(Terminate, 85, "", Base)
+FIRE_OP(RegisterThreadsCatch, 86, "212", Base)
+FIRE_OP(RegisterTerminateCatch, 87, "2", Base)
+FIRE_OP(Process, 88, "", Base)
+FIRE_OP(TryProcess, 89, "", Base)
+FIRE_OP(Halt, 90, "", Base)
+FIRE_OP(CopyValue, 91, "1", Base)
+FIRE_OP(CopyValueOwned, 92, "1", Base)
+FIRE_OP(CopyArgs, 93, "2222", Base)
+FIRE_OP(SyncGlobals, 94, "", Base)
+FIRE_OP(SectionEnter, 95, "", Base)
+FIRE_OP(SectionExit, 96, "", Base)
+FIRE_OP(SetAutoSync, 97, "1", Base)
+FIRE_OP(PostGlobal, 98, "11", Base)
+FIRE_OP(EnterFinallyNormal, 99, "", Base)
+FIRE_OP(PushJump, 100, "2", Base)
+FIRE_OP(EndFinally, 101, "", Base)
+FIRE_OP(Probe, 102, "21", Base)
+FIRE_OP(SilenceMember, 103, "21", Base)
+FIRE_OP(SilenceValue, 104, "", Base)
+FIRE_OP(MakeLambdaCapturing, 105, "211", Base)
+FIRE_OP(StoreLocalPop, 106, "22", Base)
+FIRE_OP(StoreGlobalPop, 107, "2", Base)
+FIRE_OP(JumpIfNotLt, 108, "2", Base)
+FIRE_OP(JumpIfNotLtEq, 109, "2", Base)
+FIRE_OP(JumpIfNotGt, 110, "2", Base)
+FIRE_OP(JumpIfNotGtEq, 111, "2", Base)
+FIRE_OP(JumpIfNotEq, 112, "2", Base)
+FIRE_OP(JumpIfNotNotEq, 113, "2", Base)
+FIRE_OP(ArithLocalConstPop, 114, "2221", Base)
+FIRE_OP(ArithGlobalConstPop, 115, "221", Base)
+FIRE_OP(SetTimeout, 116, "", Base)
+FIRE_OP(NewJagged, 117, "1", Base)
+FIRE_OP(MakeArrayLiteralParts, 118, "222", Base)
+FIRE_OP(OwnValue, 119, "", Base)
+FIRE_OP(HoistValue, 120, "", Base)
+FIRE_OP(Delete, 121, "", Base)
+FIRE_OP(RequireRefParam, 122, "22", Base)
+FIRE_OP(AddressOfIndex, 123, "", Base)
+FIRE_OP(TakeToScope, 124, "2", Base)
+FIRE_OP(TakeToObject, 125, "", Base)
+FIRE_OP(TakeToArray, 126, "", Base)
+FIRE_OP(TakeCheck, 127, "", Base)
+FIRE_OP(StepAdd, 128, "", Base)
+FIRE_OP(StepSub, 129, "", Base)
+FIRE_OP(RelabelUnitDynamic, 130, "", Base)
+FIRE_OP(RelabelUnit, 131, "2", Base)
+FIRE_OP(CastTo, 132, "2", Base)
+FIRE_OP(ConvertWidth, 133, "11", Base)
+FIRE_OP(RebindLambda, 134, "", Base)
+FIRE_OP(GuardLocal, 135, "2122", Base)
+FIRE_OP(GuardLocalType, 136, "222", Base)
+FIRE_OP(SetTypeArgs, 137, "21", Base)
+FIRE_OP(TakeCallTypeArgs, 138, "", Base)
+FIRE_OP(GuardTop, 139, "12", Base)
+FIRE_OP(GuardTopType, 140, "22", Base)
+FIRE_OP(OverloadHint, 141, "2", Base)
+FIRE_OP(ToEnum, 142, "2", Base)
+FIRE_OP(ArgNames, 143, "2", Base)
+FIRE_OP(SetFieldAccessor, 144, "21", Base)
+FIRE_OP(TypeArray, 145, "112", Base)
+FIRE_OP(ReleaseTemps, 146, "", Base)
+FIRE_OP(ClaimToScope, 147, "21", Base)
+FIRE_OP(ClaimToObject, 148, "", Base)
+FIRE_OP(ClaimToArray, 149, "", Base)
+FIRE_OP(SetFieldClaim, 150, "21", Base)
+FIRE_OP(TypeArrayOfParam, 151, "2", Base)
+FIRE_OP(Trust, 152, "", Base)
+FIRE_OP(TryTakeToScope, 153, "2", Base)
+FIRE_OP(TryTakeToObject, 154, "", Base)
+FIRE_OP(TryTakeToArray, 155, "", Base)
+FIRE_OP(PowerFloat, 156, "", Base)
+FIRE_OP(AwaitReply, 157, "", Base)
+FIRE_OP(Dedicate, 158, "", Base)
+FIRE_OP(Undedicate, 159, "", Base)
+FIRE_OP(CancelPush, 160, "1", Base)
+FIRE_OP(CancelPop, 161, "", Base)
+FIRE_OP(HasMember, 162, "2", Base)
+FIRE_OP(InitNext, 163, "", Base)
+FIRE_OP(RecordCheck, 164, "1", Base)
+FIRE_OP(SetEndWait, 165, "", Base)
+FIRE_OP(TypeParamIsOf, 166, "22", Base)
+FIRE_OP(ShiftRightLogical, 167, "", Base)
+FIRE_OP(TookResult, 168, "", Base)
+FIRE_OP(ReplaceOld, 169, "1", Base)
+FIRE_OP(MethodRef, 170, "2", Base)
+FIRE_OP(MethodTarget, 171, "21", Base)
+FIRE_OP(EqCase, 172, "", Base)
+FIRE_OP(AndRight, 173, "", Base)
+FIRE_OP(OrRight, 174, "", Base)
+FIRE_OP(FinallyHold, 175, "1", Base)
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return NULL;
@@ -32323,186 +32943,187 @@ FIRE_OP(FinallyHold, 175, "1")
 }
 static const char* fgOpName(int op) {
     switch (op) {
-#define FIRE_OP(name, number, operands) case number: return #name;
+#define FIRE_OP(name, number, operands, feature) case number: return #name;
 /* ---- native/tables/opcodes.def ---- */
-/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands) - a character per operand, its size in bytes (2: u16 little endian, 1: u8).
- * Written by `forge tables` from OpCode.cs and OperandSizes.cs; do not edit. */
-FIRE_OP(LoadConst, 0, "2")
-FIRE_OP(Pop, 1, "")
-FIRE_OP(Dup, 2, "")
-FIRE_OP(Swap, 3, "")
-FIRE_OP(RotateUnderTop, 4, "")
-FIRE_OP(IncDecIndex, 5, "11")
-FIRE_OP(LoadLocal, 6, "22")
-FIRE_OP(StoreLocal, 7, "22")
-FIRE_OP(LoadGlobal, 8, "2")
-FIRE_OP(StoreGlobal, 9, "2")
-FIRE_OP(DeclareLocal, 10, "")
-FIRE_OP(Add, 11, "")
-FIRE_OP(Sub, 12, "")
-FIRE_OP(Mul, 13, "")
-FIRE_OP(Div, 14, "")
-FIRE_OP(Mod, 15, "")
-FIRE_OP(BitAnd, 16, "")
-FIRE_OP(BitOr, 17, "")
-FIRE_OP(BitXor, 18, "")
-FIRE_OP(ShiftLeft, 19, "")
-FIRE_OP(ShiftRight, 20, "")
-FIRE_OP(Power, 21, "")
-FIRE_OP(FormatValue, 22, "2")
-FIRE_OP(Neg, 23, "")
-FIRE_OP(LogicalNot, 24, "")
-FIRE_OP(BitNot, 25, "")
-FIRE_OP(Eq, 26, "")
-FIRE_OP(NotEq, 27, "")
-FIRE_OP(Lt, 28, "")
-FIRE_OP(LtEq, 29, "")
-FIRE_OP(Gt, 30, "")
-FIRE_OP(GtEq, 31, "")
-FIRE_OP(CoerceUnit, 32, "2")
-FIRE_OP(CoerceUnitDynamic, 33, "")
-FIRE_OP(CoerceType, 34, "1")
-FIRE_OP(CoerceTypeDynamic, 35, "")
-FIRE_OP(Jump, 36, "2")
-FIRE_OP(JumpIfFalse, 37, "2")
-FIRE_OP(JumpIfFalsePeek, 38, "2")
-FIRE_OP(JumpIfTruePeek, 39, "2")
-FIRE_OP(EnterScope, 40, "")
-FIRE_OP(ExitScope, 41, "")
-FIRE_OP(CallNative, 42, "21")
-FIRE_OP(CallTryableNative, 43, "21")
-FIRE_OP(CallExtern, 44, "21")
-FIRE_OP(MakeLambda, 45, "21")
-FIRE_OP(Call, 46, "1")
-FIRE_OP(Return, 47, "")
-FIRE_OP(NewObject, 48, "21")
-FIRE_OP(NewObjectOwned, 49, "21")
-FIRE_OP(GetField, 50, "2")
-FIRE_OP(SetField, 51, "2")
-FIRE_OP(LoadThis, 52, "")
-FIRE_OP(SetFieldOnThis, 53, "2")
-FIRE_OP(CallMethod, 54, "21")
-FIRE_OP(CallBaseMethod, 55, "221")
-FIRE_OP(ConstructBase, 56, "21")
-FIRE_OP(CallProtoWithThis, 57, "21")
-FIRE_OP(GetStaticField, 58, "22")
-FIRE_OP(SetStaticField, 59, "22")
-FIRE_OP(SetStaticFieldOnInit, 60, "22")
-FIRE_OP(CallStaticMethod, 61, "221")
-FIRE_OP(AddressOfLocal, 62, "22")
-FIRE_OP(AddressOfGlobal, 63, "2")
-FIRE_OP(AddressOfField, 64, "2")
-FIRE_OP(PtrRead, 65, "")
-FIRE_OP(PtrWrite, 66, "")
-FIRE_OP(NewArray, 67, "")
-FIRE_OP(MakeArrayLiteral, 68, "2")
-FIRE_OP(MakeBuffer, 69, "")
-FIRE_OP(ArrayGet, 70, "")
-FIRE_OP(ArraySet, 71, "")
-FIRE_OP(RegisterHandler, 72, "2")
-FIRE_OP(UnregisterHandler, 73, "")
-FIRE_OP(Throw, 74, "")
-FIRE_OP(IsInUnit, 75, "2")
-FIRE_OP(IsOfType, 76, "2")
-FIRE_OP(IsFrom, 77, "1")
-FIRE_OP(ResumeException, 78, "")
-FIRE_OP(ClearPendingResume, 79, "")
-FIRE_OP(CheckLambdaSignature, 80, "1")
-FIRE_OP(CheckUnit, 81, "2")
-FIRE_OP(Fire, 82, "22111")
-FIRE_OP(Sync, 83, "1")
-FIRE_OP(Leave, 84, "")
-FIRE_OP(Terminate, 85, "")
-FIRE_OP(RegisterThreadsCatch, 86, "212")
-FIRE_OP(RegisterTerminateCatch, 87, "2")
-FIRE_OP(Process, 88, "")
-FIRE_OP(TryProcess, 89, "")
-FIRE_OP(Halt, 90, "")
-FIRE_OP(CopyValue, 91, "1")
-FIRE_OP(CopyValueOwned, 92, "1")
-FIRE_OP(CopyArgs, 93, "2222")
-FIRE_OP(SyncGlobals, 94, "")
-FIRE_OP(SectionEnter, 95, "")
-FIRE_OP(SectionExit, 96, "")
-FIRE_OP(SetAutoSync, 97, "1")
-FIRE_OP(PostGlobal, 98, "11")
-FIRE_OP(EnterFinallyNormal, 99, "")
-FIRE_OP(PushJump, 100, "2")
-FIRE_OP(EndFinally, 101, "")
-FIRE_OP(Probe, 102, "21")
-FIRE_OP(SilenceMember, 103, "21")
-FIRE_OP(SilenceValue, 104, "")
-FIRE_OP(MakeLambdaCapturing, 105, "211")
-FIRE_OP(StoreLocalPop, 106, "22")
-FIRE_OP(StoreGlobalPop, 107, "2")
-FIRE_OP(JumpIfNotLt, 108, "2")
-FIRE_OP(JumpIfNotLtEq, 109, "2")
-FIRE_OP(JumpIfNotGt, 110, "2")
-FIRE_OP(JumpIfNotGtEq, 111, "2")
-FIRE_OP(JumpIfNotEq, 112, "2")
-FIRE_OP(JumpIfNotNotEq, 113, "2")
-FIRE_OP(ArithLocalConstPop, 114, "2221")
-FIRE_OP(ArithGlobalConstPop, 115, "221")
-FIRE_OP(SetTimeout, 116, "")
-FIRE_OP(NewJagged, 117, "1")
-FIRE_OP(MakeArrayLiteralParts, 118, "222")
-FIRE_OP(OwnValue, 119, "")
-FIRE_OP(HoistValue, 120, "")
-FIRE_OP(Delete, 121, "")
-FIRE_OP(RequireRefParam, 122, "22")
-FIRE_OP(AddressOfIndex, 123, "")
-FIRE_OP(TakeToScope, 124, "2")
-FIRE_OP(TakeToObject, 125, "")
-FIRE_OP(TakeToArray, 126, "")
-FIRE_OP(TakeCheck, 127, "")
-FIRE_OP(StepAdd, 128, "")
-FIRE_OP(StepSub, 129, "")
-FIRE_OP(RelabelUnitDynamic, 130, "")
-FIRE_OP(RelabelUnit, 131, "2")
-FIRE_OP(CastTo, 132, "2")
-FIRE_OP(ConvertWidth, 133, "11")
-FIRE_OP(RebindLambda, 134, "")
-FIRE_OP(GuardLocal, 135, "2122")
-FIRE_OP(GuardLocalType, 136, "222")
-FIRE_OP(SetTypeArgs, 137, "21")
-FIRE_OP(TakeCallTypeArgs, 138, "")
-FIRE_OP(GuardTop, 139, "12")
-FIRE_OP(GuardTopType, 140, "22")
-FIRE_OP(OverloadHint, 141, "2")
-FIRE_OP(ToEnum, 142, "2")
-FIRE_OP(ArgNames, 143, "2")
-FIRE_OP(SetFieldAccessor, 144, "21")
-FIRE_OP(TypeArray, 145, "112")
-FIRE_OP(ReleaseTemps, 146, "")
-FIRE_OP(ClaimToScope, 147, "21")
-FIRE_OP(ClaimToObject, 148, "")
-FIRE_OP(ClaimToArray, 149, "")
-FIRE_OP(SetFieldClaim, 150, "21")
-FIRE_OP(TypeArrayOfParam, 151, "2")
-FIRE_OP(Trust, 152, "")
-FIRE_OP(TryTakeToScope, 153, "2")
-FIRE_OP(TryTakeToObject, 154, "")
-FIRE_OP(TryTakeToArray, 155, "")
-FIRE_OP(PowerFloat, 156, "")
-FIRE_OP(AwaitReply, 157, "")
-FIRE_OP(Dedicate, 158, "")
-FIRE_OP(Undedicate, 159, "")
-FIRE_OP(CancelPush, 160, "1")
-FIRE_OP(CancelPop, 161, "")
-FIRE_OP(HasMember, 162, "2")
-FIRE_OP(InitNext, 163, "")
-FIRE_OP(RecordCheck, 164, "1")
-FIRE_OP(SetEndWait, 165, "")
-FIRE_OP(TypeParamIsOf, 166, "22")
-FIRE_OP(ShiftRightLogical, 167, "")
-FIRE_OP(TookResult, 168, "")
-FIRE_OP(ReplaceOld, 169, "1")
-FIRE_OP(MethodRef, 170, "2")
-FIRE_OP(MethodTarget, 171, "21")
-FIRE_OP(EqCase, 172, "")
-FIRE_OP(AndRight, 173, "")
-FIRE_OP(OrRight, 174, "")
-FIRE_OP(FinallyHold, 175, "1")
+/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
+ * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
+ * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+FIRE_OP(LoadConst, 0, "2", Base)
+FIRE_OP(Pop, 1, "", Base)
+FIRE_OP(Dup, 2, "", Base)
+FIRE_OP(Swap, 3, "", Base)
+FIRE_OP(RotateUnderTop, 4, "", Base)
+FIRE_OP(IncDecIndex, 5, "11", Base)
+FIRE_OP(LoadLocal, 6, "22", Base)
+FIRE_OP(StoreLocal, 7, "22", Base)
+FIRE_OP(LoadGlobal, 8, "2", Base)
+FIRE_OP(StoreGlobal, 9, "2", Base)
+FIRE_OP(DeclareLocal, 10, "", Base)
+FIRE_OP(Add, 11, "", Base)
+FIRE_OP(Sub, 12, "", Base)
+FIRE_OP(Mul, 13, "", Base)
+FIRE_OP(Div, 14, "", Base)
+FIRE_OP(Mod, 15, "", Base)
+FIRE_OP(BitAnd, 16, "", Base)
+FIRE_OP(BitOr, 17, "", Base)
+FIRE_OP(BitXor, 18, "", Base)
+FIRE_OP(ShiftLeft, 19, "", Base)
+FIRE_OP(ShiftRight, 20, "", Base)
+FIRE_OP(Power, 21, "", Base)
+FIRE_OP(FormatValue, 22, "2", Base)
+FIRE_OP(Neg, 23, "", Base)
+FIRE_OP(LogicalNot, 24, "", Base)
+FIRE_OP(BitNot, 25, "", Base)
+FIRE_OP(Eq, 26, "", Base)
+FIRE_OP(NotEq, 27, "", Base)
+FIRE_OP(Lt, 28, "", Base)
+FIRE_OP(LtEq, 29, "", Base)
+FIRE_OP(Gt, 30, "", Base)
+FIRE_OP(GtEq, 31, "", Base)
+FIRE_OP(CoerceUnit, 32, "2", Base)
+FIRE_OP(CoerceUnitDynamic, 33, "", Base)
+FIRE_OP(CoerceType, 34, "1", Base)
+FIRE_OP(CoerceTypeDynamic, 35, "", Base)
+FIRE_OP(Jump, 36, "2", Base)
+FIRE_OP(JumpIfFalse, 37, "2", Base)
+FIRE_OP(JumpIfFalsePeek, 38, "2", Base)
+FIRE_OP(JumpIfTruePeek, 39, "2", Base)
+FIRE_OP(EnterScope, 40, "", Base)
+FIRE_OP(ExitScope, 41, "", Base)
+FIRE_OP(CallNative, 42, "21", Base)
+FIRE_OP(CallTryableNative, 43, "21", Base)
+FIRE_OP(CallExtern, 44, "21", Base)
+FIRE_OP(MakeLambda, 45, "21", Base)
+FIRE_OP(Call, 46, "1", Base)
+FIRE_OP(Return, 47, "", Base)
+FIRE_OP(NewObject, 48, "21", Base)
+FIRE_OP(NewObjectOwned, 49, "21", Base)
+FIRE_OP(GetField, 50, "2", Base)
+FIRE_OP(SetField, 51, "2", Base)
+FIRE_OP(LoadThis, 52, "", Base)
+FIRE_OP(SetFieldOnThis, 53, "2", Base)
+FIRE_OP(CallMethod, 54, "21", Base)
+FIRE_OP(CallBaseMethod, 55, "221", Base)
+FIRE_OP(ConstructBase, 56, "21", Base)
+FIRE_OP(CallProtoWithThis, 57, "21", Base)
+FIRE_OP(GetStaticField, 58, "22", Base)
+FIRE_OP(SetStaticField, 59, "22", Base)
+FIRE_OP(SetStaticFieldOnInit, 60, "22", Base)
+FIRE_OP(CallStaticMethod, 61, "221", Base)
+FIRE_OP(AddressOfLocal, 62, "22", Base)
+FIRE_OP(AddressOfGlobal, 63, "2", Base)
+FIRE_OP(AddressOfField, 64, "2", Base)
+FIRE_OP(PtrRead, 65, "", Base)
+FIRE_OP(PtrWrite, 66, "", Base)
+FIRE_OP(NewArray, 67, "", Base)
+FIRE_OP(MakeArrayLiteral, 68, "2", Base)
+FIRE_OP(MakeBuffer, 69, "", Base)
+FIRE_OP(ArrayGet, 70, "", Base)
+FIRE_OP(ArraySet, 71, "", Base)
+FIRE_OP(RegisterHandler, 72, "2", Base)
+FIRE_OP(UnregisterHandler, 73, "", Base)
+FIRE_OP(Throw, 74, "", Base)
+FIRE_OP(IsInUnit, 75, "2", Base)
+FIRE_OP(IsOfType, 76, "2", Base)
+FIRE_OP(IsFrom, 77, "1", Base)
+FIRE_OP(ResumeException, 78, "", Base)
+FIRE_OP(ClearPendingResume, 79, "", Base)
+FIRE_OP(CheckLambdaSignature, 80, "1", Base)
+FIRE_OP(CheckUnit, 81, "2", Base)
+FIRE_OP(Fire, 82, "22111", Base)
+FIRE_OP(Sync, 83, "1", Base)
+FIRE_OP(Leave, 84, "", Base)
+FIRE_OP(Terminate, 85, "", Base)
+FIRE_OP(RegisterThreadsCatch, 86, "212", Base)
+FIRE_OP(RegisterTerminateCatch, 87, "2", Base)
+FIRE_OP(Process, 88, "", Base)
+FIRE_OP(TryProcess, 89, "", Base)
+FIRE_OP(Halt, 90, "", Base)
+FIRE_OP(CopyValue, 91, "1", Base)
+FIRE_OP(CopyValueOwned, 92, "1", Base)
+FIRE_OP(CopyArgs, 93, "2222", Base)
+FIRE_OP(SyncGlobals, 94, "", Base)
+FIRE_OP(SectionEnter, 95, "", Base)
+FIRE_OP(SectionExit, 96, "", Base)
+FIRE_OP(SetAutoSync, 97, "1", Base)
+FIRE_OP(PostGlobal, 98, "11", Base)
+FIRE_OP(EnterFinallyNormal, 99, "", Base)
+FIRE_OP(PushJump, 100, "2", Base)
+FIRE_OP(EndFinally, 101, "", Base)
+FIRE_OP(Probe, 102, "21", Base)
+FIRE_OP(SilenceMember, 103, "21", Base)
+FIRE_OP(SilenceValue, 104, "", Base)
+FIRE_OP(MakeLambdaCapturing, 105, "211", Base)
+FIRE_OP(StoreLocalPop, 106, "22", Base)
+FIRE_OP(StoreGlobalPop, 107, "2", Base)
+FIRE_OP(JumpIfNotLt, 108, "2", Base)
+FIRE_OP(JumpIfNotLtEq, 109, "2", Base)
+FIRE_OP(JumpIfNotGt, 110, "2", Base)
+FIRE_OP(JumpIfNotGtEq, 111, "2", Base)
+FIRE_OP(JumpIfNotEq, 112, "2", Base)
+FIRE_OP(JumpIfNotNotEq, 113, "2", Base)
+FIRE_OP(ArithLocalConstPop, 114, "2221", Base)
+FIRE_OP(ArithGlobalConstPop, 115, "221", Base)
+FIRE_OP(SetTimeout, 116, "", Base)
+FIRE_OP(NewJagged, 117, "1", Base)
+FIRE_OP(MakeArrayLiteralParts, 118, "222", Base)
+FIRE_OP(OwnValue, 119, "", Base)
+FIRE_OP(HoistValue, 120, "", Base)
+FIRE_OP(Delete, 121, "", Base)
+FIRE_OP(RequireRefParam, 122, "22", Base)
+FIRE_OP(AddressOfIndex, 123, "", Base)
+FIRE_OP(TakeToScope, 124, "2", Base)
+FIRE_OP(TakeToObject, 125, "", Base)
+FIRE_OP(TakeToArray, 126, "", Base)
+FIRE_OP(TakeCheck, 127, "", Base)
+FIRE_OP(StepAdd, 128, "", Base)
+FIRE_OP(StepSub, 129, "", Base)
+FIRE_OP(RelabelUnitDynamic, 130, "", Base)
+FIRE_OP(RelabelUnit, 131, "2", Base)
+FIRE_OP(CastTo, 132, "2", Base)
+FIRE_OP(ConvertWidth, 133, "11", Base)
+FIRE_OP(RebindLambda, 134, "", Base)
+FIRE_OP(GuardLocal, 135, "2122", Base)
+FIRE_OP(GuardLocalType, 136, "222", Base)
+FIRE_OP(SetTypeArgs, 137, "21", Base)
+FIRE_OP(TakeCallTypeArgs, 138, "", Base)
+FIRE_OP(GuardTop, 139, "12", Base)
+FIRE_OP(GuardTopType, 140, "22", Base)
+FIRE_OP(OverloadHint, 141, "2", Base)
+FIRE_OP(ToEnum, 142, "2", Base)
+FIRE_OP(ArgNames, 143, "2", Base)
+FIRE_OP(SetFieldAccessor, 144, "21", Base)
+FIRE_OP(TypeArray, 145, "112", Base)
+FIRE_OP(ReleaseTemps, 146, "", Base)
+FIRE_OP(ClaimToScope, 147, "21", Base)
+FIRE_OP(ClaimToObject, 148, "", Base)
+FIRE_OP(ClaimToArray, 149, "", Base)
+FIRE_OP(SetFieldClaim, 150, "21", Base)
+FIRE_OP(TypeArrayOfParam, 151, "2", Base)
+FIRE_OP(Trust, 152, "", Base)
+FIRE_OP(TryTakeToScope, 153, "2", Base)
+FIRE_OP(TryTakeToObject, 154, "", Base)
+FIRE_OP(TryTakeToArray, 155, "", Base)
+FIRE_OP(PowerFloat, 156, "", Base)
+FIRE_OP(AwaitReply, 157, "", Base)
+FIRE_OP(Dedicate, 158, "", Base)
+FIRE_OP(Undedicate, 159, "", Base)
+FIRE_OP(CancelPush, 160, "1", Base)
+FIRE_OP(CancelPop, 161, "", Base)
+FIRE_OP(HasMember, 162, "2", Base)
+FIRE_OP(InitNext, 163, "", Base)
+FIRE_OP(RecordCheck, 164, "1", Base)
+FIRE_OP(SetEndWait, 165, "", Base)
+FIRE_OP(TypeParamIsOf, 166, "22", Base)
+FIRE_OP(ShiftRightLogical, 167, "", Base)
+FIRE_OP(TookResult, 168, "", Base)
+FIRE_OP(ReplaceOld, 169, "1", Base)
+FIRE_OP(MethodRef, 170, "2", Base)
+FIRE_OP(MethodTarget, 171, "21", Base)
+FIRE_OP(EqCase, 172, "", Base)
+FIRE_OP(AndRight, 173, "", Base)
+FIRE_OP(OrRight, 174, "", Base)
+FIRE_OP(FinallyHold, 175, "1", Base)
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return "?";
@@ -36856,6 +37477,8 @@ static const char* HeadDefines(FgGen* g) {
     }
     if (g->usesExceptions) fcBufStr(&sb, "#define FIRE_EXCEPTIONS 1\n");
     if (Modular) fcBufStr(&sb, "#define FIRE_MODULES 1   // modules (ROADMAP 9): the members of the classes of other modules by name, through the class descriptors\n");
+    /* (the feature level of the runtime the modules are built for - native/tables/features.def: a shared library or plugin of a higher one is refused) */
+    if (Modular) fcBufFmt(&sb, "#define FIRE_FEATURE_LEVEL %d   // the feature level of this runtime (native/tables/features.def)\n", fcFeatureMax());
     /* (the modules in files of their own, linkage static/shared: what the platform keeps once - the key of the thread state of TinyCC, ... - is one, in the
      * program's file; fire_rt.h FIRE_ONCE) */
     if (Modular && g->separate && !g->dll) fcBufStr(&sb, "#define FIRE_SPLIT 1   // the modules are units of their own: what the platform keeps once lives in the program's file (fire_rt.h FIRE_ONCE)\n");
@@ -52854,6 +53477,27 @@ static const char* fgGeneratorIdentity = "forge-c " __DATE__ " " __TIME__;
 #define FG_INTERFACE_FORMAT 3   /* InterfaceFormat (2: the units as ProgramFile writes them; 3: ArrClasses, JsonReads) */
 #define FG_INTERFACE_EXTENSION ".fireiface"
 
+/* The fingerprint of the runtime's headers for a platform (fire_rt.h, fire_rt_cpp.hpp, fire_json.h, fire_debug.h, cc/, abi/ and the headers of the
+ * platform - build/pkglib.c nlFingerprint, what the libraries of the packages are keyed with): part of the keys of the libraries of modules, of the
+ * runtime's DLL and of the configuration of plugins - a library built against other headers is never taken from the cache. Kept per platform. */
+static const char* nlFingerprint(FcCtx* c, const char* platform);
+static const char* fgRuntimeHeadersHash(FcCtx* c, const char* platform) {
+    static char* platforms[8];
+    static char* hashes[8];
+    static int n = 0;
+    const char* h;
+    int i;
+    if (!platform) platform = "";
+    for (i = 0; i < n; i++) if (strcmp(platforms[i], platform) == 0) return hashes[i];
+    h = nlFingerprint(c, platform);
+    if (n < 8) {
+        size_t lp = strlen(platform) + 1, lh = strlen(h) + 1;
+        platforms[n] = (char*)malloc(lp); hashes[n] = (char*)malloc(lh);
+        if (platforms[n] && hashes[n]) { memcpy(platforms[n], platform, lp); memcpy(hashes[n], h, lh); n++; }
+    }
+    return h;
+}
+
 /* ---- the natives in C of a library module ---- */
 /* NativesOwner: the library module whose import the natives in C belong to (linkage "static": they live in its file) - NULL: the program has them. */
 static FgModuleSpec* NativesOwnerSpec(FgGen* g, const char* import) {
@@ -53245,6 +53889,8 @@ static const char* LibraryKey(FgGen* g, const FcLinked* program, const FgModuleS
     FcBuf sb = {0};
     int n, i, *srcs;
     fcBufFmt(&sb, "fire-static %d %s\n", FG_INTERFACE_FORMAT, fgGeneratorIdentity);
+    /* (the feature level of the runtime it is built for and the contents of the runtime's headers: another fire_rt.h is another library) */
+    fcBufFmt(&sb, "level %d runtime %s\n", fcFeatureMax(), fgRuntimeHeadersHash(g->c, target->platform));
     fcBufFmt(&sb, "toolchain %s\n", toolchainStamp);
     fcBufFmt(&sb, "target %s %s %d\n", target->name, fgNativeTargetJson(g->c, target), target->floatWidth);
     fcBufFmt(&sb, "mode %s float %d int %d word %d\n", fgModeNames[program->mode], program->floatWidth, program->intWidth, program->wordWidth);
@@ -53871,6 +54517,8 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
                         fcBufStr(&file, part->body);
                         /* (shared: the interface it is built with - the program checks it when it starts) */
                         if (shared) fcBufFmt(&file, "%sconst char* const fire_abi_%s = %s;\n", dll ? "__declspec(dllexport) " : "", spec->id, CString(main, fcFmt(c, "%d:%s", FG_INTERFACE_FORMAT, (const char*)fcDictGet(abi, spec))));
+                        /* (and the feature level of the runtime it was built for: a program of a lower one refuses it with what to do) */
+                        if (shared) fcBufFmt(&file, "%sconst unsigned fire_level_%s = FIRE_FEATURE_LEVEL;\n", dll ? "__declspec(dllexport) " : "", spec->id);
                         fcBufStr(&file, part->linkC);
                         free(part->body); part->body = NULL;
                         /* (a large library without natives in C of its own - their declarations go into the header: in units; else one file - the marks go) */
@@ -53925,7 +54573,8 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
 
 /* The key of the runtime's DLL (linkage "shared" on Windows): the generator, the toolchain and the head of the files (the switches, the target). */
 static const char* RuntimeDllKey(FgGen* g, const char* head, const char* toolchainStamp) {
-    return fcStrN(g->c, fcSha256OfText(g->c, fcFmt(g->c, "fire-rt %d %s\n%s\n%s", FG_INTERFACE_FORMAT, fgGeneratorIdentity, toolchainStamp ? toolchainStamp : "", head)), 40);
+    return fcStrN(g->c, fcSha256OfText(g->c, fcFmt(g->c, "fire-rt %d %s\nruntime %s\n%s\n%s", FG_INTERFACE_FORMAT, fgGeneratorIdentity, fgRuntimeHeadersHash(g->c, g->target->platform),
+        toolchainStamp ? toolchainStamp : "", head)), 40);
 }
 
 /* Linkage "shared": the check of the libraries at the start of the program (before anything of theirs runs). */
@@ -53934,7 +54583,14 @@ static const char* SharedLibraryChecks(FgGen* g) {
     int i;
     if (!g->sharedAbis) return "";
     for (i = 0; i < g->sharedAbis->count; i++) fcBufFmt(&sb, "extern FIRE_RT_DATA const char* const fire_abi_%s;\n", ((FgModuleDep*)g->sharedAbis->items[i])->spec->id);
+    for (i = 0; i < g->sharedAbis->count; i++) fcBufFmt(&sb, "extern FIRE_RT_DATA const unsigned fire_level_%s;\n", ((FgModuleDep*)g->sharedAbis->items[i])->spec->id);
     if (g->dll) fcBufStr(&sb, "extern FIRE_RT_DATA const char* const fire_abi_rt;\n");
+    /* (the feature level first: a library of a newer fire says what to do, before its interface is compared) */
+    fcBufStr(&sb, "static void fire_checkLevel(const char* module, unsigned level) {\n");
+    fcBufStr(&sb, "    if (level <= FIRE_FEATURE_LEVEL) return;\n");
+    fcBufStr(&sb, "    fprintf(stderr, \"The library of the module '%s' needs fire feature level %u; this program supports up to %u - build the program again with the fire that built the library.\\n\", module, level, (unsigned)FIRE_FEATURE_LEVEL);\n");
+    fcBufStr(&sb, "    exit(70);\n");
+    fcBufStr(&sb, "}\n");
     fcBufStr(&sb, "static void fire_checkModule(const char* module, const char* found, const char* expected) {\n");
     fcBufStr(&sb, "    if (strcmp(found, expected) == 0) return;\n");
     fcBufStr(&sb, "    fprintf(stderr, \"The library of the module '%s' does not fit this program: it has the interface %.12s, the program was built for %.12s. Build the program again or put the library it was built with next to it.\\n\", module, found, expected);\n");
@@ -53951,6 +54607,7 @@ static const char* SharedLibraryCheckCalls(FgGen* g) {
     if (g->dll && g->runtimeKey) fcBufFmt(&sb, "    fire_checkModule(\"runtime\", fire_abi_rt, %s);\n", CString(g, fcFmt(g->c, "%d:%s", FG_INTERFACE_FORMAT, g->runtimeKey)));
     for (i = 0; i < g->sharedAbis->count; i++) {
         FgModuleDep* d = (FgModuleDep*)g->sharedAbis->items[i];
+        fcBufFmt(&sb, "    fire_checkLevel(%s, fire_level_%s);\n", CString(g, d->spec->name), d->spec->id);
         fcBufFmt(&sb, "    fire_checkModule(%s, fire_abi_%s, %s);\n", CString(g, d->spec->name), d->spec->id, CString(g, d->abi));
     }
     fcBufStr(&sb, HostLinkCalls(g));
@@ -54142,9 +54799,10 @@ static const char* InsertAfterRuntime(FgGen* g, const char* text, const char* in
     return fcFmt(g->c, "%s%s%s", fcStrN(g->c, text, (size_t)(at - text) + strlen(include)), insert, at + strlen(include));
 }
 
-/* The key of the configuration of the runtime a plugin must be built for: the generator, the switches of the program, the head of its files. */
-static const char* PluginHeadKey(FcCtx* c, const char* head, const char* flags) {
-    return fcStrN(c, fcSha256OfText(c, fcFmt(c, "fire-plugin %d %s\nflags %s\n%s", FG_PLUGIN_FORMAT, fgGeneratorIdentity, flags, head)), 40);
+/* The key of the configuration of the runtime a plugin must be built for: the generator, the contents of the runtime's headers, the switches of the program,
+ * the head of its files (with the feature level, FIRE_FEATURE_LEVEL). */
+static const char* PluginHeadKey(FcCtx* c, const char* head, const char* flags, const FgTarget* target) {
+    return fcStrN(c, fcSha256OfText(c, fcFmt(c, "fire-plugin %d %s\nruntime %s\nflags %s\n%s", FG_PLUGIN_FORMAT, fgGeneratorIdentity, fgRuntimeHeadersHash(c, target->platform), flags, head)), 40);
 }
 
 /* The program (linkage "shared"): what the runtime checks a plugin against (g_pluginHost). */
@@ -54166,7 +54824,7 @@ static const char* PluginHostCode(FgGen* g) {
     for (i = 0; i < g->excTypes->count; i++) fcListAdd(g->c, names, (void*)CString(g, (const char*)g->excTypes->items[i]));
     fcBufFmt(&sb, "static const char* const kPluginExcNames[] = {%s};\n", fgJoin(g->c, names, ", "));
     flags = fgFlagsText(g->c, g->hasForced ? g->forced : CurrentFlags(g));
-    fcBufFmt(&sb, "static const FirePluginHost kPluginHost = {%s, fire_moduleAbi, kPluginExcNames, %du, %s};\n", CString(g, PluginHeadKey(g->c, g->libraryHead, flags)), g->excTypes->count,
+    fcBufFmt(&sb, "static const FirePluginHost kPluginHost = {%s, fire_moduleAbi, kPluginExcNames, %du, %s};\n", CString(g, PluginHeadKey(g->c, g->libraryHead, flags, g->target)), g->excTypes->count,
         g->dllModules ? "fire_hostFind" : "NULL");
     fcBufStr(&g->initCode, "    g_pluginHost = &kPluginHost;   // (it can load fire plugins)\n");
     fcBufFmt(&g->initCode, "    g_arrClassCount = %d;   // (a plugin adds the entries of its arrays of a class)\n", fcDictCount(g->arrClasses));
@@ -54181,7 +54839,7 @@ static FgPluginHostInfo* HostInfo(FgGen* g, FcDict* libraryFiles, const char* ru
     if (!g->openWorld || !g->sharedAbis || !g->libraryHead) return NULL;
     flags = fgFlagsText(g->c, g->hasForced ? g->forced : CurrentFlags(g));
     h = (FgPluginHostInfo*)fcAlloc(g->c, sizeof *h);
-    h->format = FG_PLUGIN_FORMAT; h->target = g->target->name; h->flags = flags; h->head = PluginHeadKey(g->c, g->libraryHead, flags); h->runtime = runtimeFile;
+    h->format = FG_PLUGIN_FORMAT; h->target = g->target->name; h->flags = flags; h->head = PluginHeadKey(g->c, g->libraryHead, flags, g->target); h->runtime = runtimeFile;
     h->modules = fcListNew(g->c);
     for (i = 0; i < g->sharedAbis->count; i++) {
         FgModuleDep* d = (FgModuleDep*)g->sharedAbis->items[i];
@@ -54633,7 +55291,7 @@ static const char* PluginTrailer(FgGen* g) {
     }
     dllx = g->dll ? "__declspec(dllexport) " : "";
     fcBufFmt(&sb, "%sextern const FirePlugin fire_module_info;\n", dllx);
-    fcBufFmt(&sb, "%sconst FirePlugin fire_module_info = {FIRE_PLUGIN_FORMAT, %s, \"%s\", %du, %s, %s, %du, kPlClasses, &fire_mb_%s, fire_pl_fill, %du, %s, fire_enums_%s, %du, kPlExc, fire_exct_%s, %s, fire_pl_init, %s, %s, %s, %s, %s, %s, %s, fire_pl_unload};\n",
+    fcBufFmt(&sb, "%sconst FirePlugin fire_module_info = {FIRE_PLUGIN_FORMAT, FIRE_FEATURE_LEVEL, %s, \"%s\", %du, %s, %s, %du, kPlClasses, &fire_mb_%s, fire_pl_fill, %du, %s, fire_enums_%s, %du, kPlExc, fire_exct_%s, %s, fire_pl_init, %s, %s, %s, %s, %s, %s, %s, fire_pl_unload};\n",
         dllx, CString(g, g->self->name), FG_PLUGIN_HEAD_MARK, g->pluginDeps->count, depNames, depAbis, g->self->classes->count, id, g->enumList->count, enums, id, g->excTypes->count, id, rf, link, units, json, exts, debug, arr, share);
     return fcBufDone(g->c, &sb);
 }
@@ -54849,7 +55507,7 @@ static FgPluginPlan* GeneratePlugin(FcCtx* c, FcLinked* program, FcList* natives
     CollectPackages(headGen, store);
     ApplyForcedFlags(headGen);
     head = LibraryHeadOf(headGen, fcFmt(c, "%s%s", HeadDefines(headGen), HeadTail(headGen, 0)));
-    key = PluginHeadKey(c, head, fgFlagsText(c, flags));
+    key = PluginHeadKey(c, head, fgFlagsText(c, flags), target);
     if (output->jsonEngine) head = fgReplace(c, head, "#include \"fire_json.h\"", "#define FIRE_JSON_IMPLEMENTATION 1   // (the JSON engine: in the file of the module that calls it)\n#include \"fire_json.h\"");
     if (host && !streq0(key, host->head)) fcBufFmt(&log, "note: the configuration of the runtime differs from the program's (%.12s, the program %.12s)\n", key, host->head);
     text = ResolveLineResets(headGen, fcFmt(c, "%s%s%s%s", head, output->nativesC, fgReplace(c, output->body, FG_PLUGIN_HEAD_MARK, key), output->linkC), "fire_program.c");
@@ -85108,370 +85766,372 @@ static void tdProtoRef(TdDumper* d, int indent, FcProto* proto) {
 }
 /* the operand sizes of the opcodes (OperandSizes.Table) */
 static const char* const tdOpNames[] = {
-#define FIRE_OP(name, number, operands) [number] = #name,
+#define FIRE_OP(name, number, operands, feature) [number] = #name,
 /* ---- native/tables/opcodes.def ---- */
-/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands) - a character per operand, its size in bytes (2: u16 little endian, 1: u8).
- * Written by `forge tables` from OpCode.cs and OperandSizes.cs; do not edit. */
-FIRE_OP(LoadConst, 0, "2")
-FIRE_OP(Pop, 1, "")
-FIRE_OP(Dup, 2, "")
-FIRE_OP(Swap, 3, "")
-FIRE_OP(RotateUnderTop, 4, "")
-FIRE_OP(IncDecIndex, 5, "11")
-FIRE_OP(LoadLocal, 6, "22")
-FIRE_OP(StoreLocal, 7, "22")
-FIRE_OP(LoadGlobal, 8, "2")
-FIRE_OP(StoreGlobal, 9, "2")
-FIRE_OP(DeclareLocal, 10, "")
-FIRE_OP(Add, 11, "")
-FIRE_OP(Sub, 12, "")
-FIRE_OP(Mul, 13, "")
-FIRE_OP(Div, 14, "")
-FIRE_OP(Mod, 15, "")
-FIRE_OP(BitAnd, 16, "")
-FIRE_OP(BitOr, 17, "")
-FIRE_OP(BitXor, 18, "")
-FIRE_OP(ShiftLeft, 19, "")
-FIRE_OP(ShiftRight, 20, "")
-FIRE_OP(Power, 21, "")
-FIRE_OP(FormatValue, 22, "2")
-FIRE_OP(Neg, 23, "")
-FIRE_OP(LogicalNot, 24, "")
-FIRE_OP(BitNot, 25, "")
-FIRE_OP(Eq, 26, "")
-FIRE_OP(NotEq, 27, "")
-FIRE_OP(Lt, 28, "")
-FIRE_OP(LtEq, 29, "")
-FIRE_OP(Gt, 30, "")
-FIRE_OP(GtEq, 31, "")
-FIRE_OP(CoerceUnit, 32, "2")
-FIRE_OP(CoerceUnitDynamic, 33, "")
-FIRE_OP(CoerceType, 34, "1")
-FIRE_OP(CoerceTypeDynamic, 35, "")
-FIRE_OP(Jump, 36, "2")
-FIRE_OP(JumpIfFalse, 37, "2")
-FIRE_OP(JumpIfFalsePeek, 38, "2")
-FIRE_OP(JumpIfTruePeek, 39, "2")
-FIRE_OP(EnterScope, 40, "")
-FIRE_OP(ExitScope, 41, "")
-FIRE_OP(CallNative, 42, "21")
-FIRE_OP(CallTryableNative, 43, "21")
-FIRE_OP(CallExtern, 44, "21")
-FIRE_OP(MakeLambda, 45, "21")
-FIRE_OP(Call, 46, "1")
-FIRE_OP(Return, 47, "")
-FIRE_OP(NewObject, 48, "21")
-FIRE_OP(NewObjectOwned, 49, "21")
-FIRE_OP(GetField, 50, "2")
-FIRE_OP(SetField, 51, "2")
-FIRE_OP(LoadThis, 52, "")
-FIRE_OP(SetFieldOnThis, 53, "2")
-FIRE_OP(CallMethod, 54, "21")
-FIRE_OP(CallBaseMethod, 55, "221")
-FIRE_OP(ConstructBase, 56, "21")
-FIRE_OP(CallProtoWithThis, 57, "21")
-FIRE_OP(GetStaticField, 58, "22")
-FIRE_OP(SetStaticField, 59, "22")
-FIRE_OP(SetStaticFieldOnInit, 60, "22")
-FIRE_OP(CallStaticMethod, 61, "221")
-FIRE_OP(AddressOfLocal, 62, "22")
-FIRE_OP(AddressOfGlobal, 63, "2")
-FIRE_OP(AddressOfField, 64, "2")
-FIRE_OP(PtrRead, 65, "")
-FIRE_OP(PtrWrite, 66, "")
-FIRE_OP(NewArray, 67, "")
-FIRE_OP(MakeArrayLiteral, 68, "2")
-FIRE_OP(MakeBuffer, 69, "")
-FIRE_OP(ArrayGet, 70, "")
-FIRE_OP(ArraySet, 71, "")
-FIRE_OP(RegisterHandler, 72, "2")
-FIRE_OP(UnregisterHandler, 73, "")
-FIRE_OP(Throw, 74, "")
-FIRE_OP(IsInUnit, 75, "2")
-FIRE_OP(IsOfType, 76, "2")
-FIRE_OP(IsFrom, 77, "1")
-FIRE_OP(ResumeException, 78, "")
-FIRE_OP(ClearPendingResume, 79, "")
-FIRE_OP(CheckLambdaSignature, 80, "1")
-FIRE_OP(CheckUnit, 81, "2")
-FIRE_OP(Fire, 82, "22111")
-FIRE_OP(Sync, 83, "1")
-FIRE_OP(Leave, 84, "")
-FIRE_OP(Terminate, 85, "")
-FIRE_OP(RegisterThreadsCatch, 86, "212")
-FIRE_OP(RegisterTerminateCatch, 87, "2")
-FIRE_OP(Process, 88, "")
-FIRE_OP(TryProcess, 89, "")
-FIRE_OP(Halt, 90, "")
-FIRE_OP(CopyValue, 91, "1")
-FIRE_OP(CopyValueOwned, 92, "1")
-FIRE_OP(CopyArgs, 93, "2222")
-FIRE_OP(SyncGlobals, 94, "")
-FIRE_OP(SectionEnter, 95, "")
-FIRE_OP(SectionExit, 96, "")
-FIRE_OP(SetAutoSync, 97, "1")
-FIRE_OP(PostGlobal, 98, "11")
-FIRE_OP(EnterFinallyNormal, 99, "")
-FIRE_OP(PushJump, 100, "2")
-FIRE_OP(EndFinally, 101, "")
-FIRE_OP(Probe, 102, "21")
-FIRE_OP(SilenceMember, 103, "21")
-FIRE_OP(SilenceValue, 104, "")
-FIRE_OP(MakeLambdaCapturing, 105, "211")
-FIRE_OP(StoreLocalPop, 106, "22")
-FIRE_OP(StoreGlobalPop, 107, "2")
-FIRE_OP(JumpIfNotLt, 108, "2")
-FIRE_OP(JumpIfNotLtEq, 109, "2")
-FIRE_OP(JumpIfNotGt, 110, "2")
-FIRE_OP(JumpIfNotGtEq, 111, "2")
-FIRE_OP(JumpIfNotEq, 112, "2")
-FIRE_OP(JumpIfNotNotEq, 113, "2")
-FIRE_OP(ArithLocalConstPop, 114, "2221")
-FIRE_OP(ArithGlobalConstPop, 115, "221")
-FIRE_OP(SetTimeout, 116, "")
-FIRE_OP(NewJagged, 117, "1")
-FIRE_OP(MakeArrayLiteralParts, 118, "222")
-FIRE_OP(OwnValue, 119, "")
-FIRE_OP(HoistValue, 120, "")
-FIRE_OP(Delete, 121, "")
-FIRE_OP(RequireRefParam, 122, "22")
-FIRE_OP(AddressOfIndex, 123, "")
-FIRE_OP(TakeToScope, 124, "2")
-FIRE_OP(TakeToObject, 125, "")
-FIRE_OP(TakeToArray, 126, "")
-FIRE_OP(TakeCheck, 127, "")
-FIRE_OP(StepAdd, 128, "")
-FIRE_OP(StepSub, 129, "")
-FIRE_OP(RelabelUnitDynamic, 130, "")
-FIRE_OP(RelabelUnit, 131, "2")
-FIRE_OP(CastTo, 132, "2")
-FIRE_OP(ConvertWidth, 133, "11")
-FIRE_OP(RebindLambda, 134, "")
-FIRE_OP(GuardLocal, 135, "2122")
-FIRE_OP(GuardLocalType, 136, "222")
-FIRE_OP(SetTypeArgs, 137, "21")
-FIRE_OP(TakeCallTypeArgs, 138, "")
-FIRE_OP(GuardTop, 139, "12")
-FIRE_OP(GuardTopType, 140, "22")
-FIRE_OP(OverloadHint, 141, "2")
-FIRE_OP(ToEnum, 142, "2")
-FIRE_OP(ArgNames, 143, "2")
-FIRE_OP(SetFieldAccessor, 144, "21")
-FIRE_OP(TypeArray, 145, "112")
-FIRE_OP(ReleaseTemps, 146, "")
-FIRE_OP(ClaimToScope, 147, "21")
-FIRE_OP(ClaimToObject, 148, "")
-FIRE_OP(ClaimToArray, 149, "")
-FIRE_OP(SetFieldClaim, 150, "21")
-FIRE_OP(TypeArrayOfParam, 151, "2")
-FIRE_OP(Trust, 152, "")
-FIRE_OP(TryTakeToScope, 153, "2")
-FIRE_OP(TryTakeToObject, 154, "")
-FIRE_OP(TryTakeToArray, 155, "")
-FIRE_OP(PowerFloat, 156, "")
-FIRE_OP(AwaitReply, 157, "")
-FIRE_OP(Dedicate, 158, "")
-FIRE_OP(Undedicate, 159, "")
-FIRE_OP(CancelPush, 160, "1")
-FIRE_OP(CancelPop, 161, "")
-FIRE_OP(HasMember, 162, "2")
-FIRE_OP(InitNext, 163, "")
-FIRE_OP(RecordCheck, 164, "1")
-FIRE_OP(SetEndWait, 165, "")
-FIRE_OP(TypeParamIsOf, 166, "22")
-FIRE_OP(ShiftRightLogical, 167, "")
-FIRE_OP(TookResult, 168, "")
-FIRE_OP(ReplaceOld, 169, "1")
-FIRE_OP(MethodRef, 170, "2")
-FIRE_OP(MethodTarget, 171, "21")
-FIRE_OP(EqCase, 172, "")
-FIRE_OP(AndRight, 173, "")
-FIRE_OP(OrRight, 174, "")
-FIRE_OP(FinallyHold, 175, "1")
+/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
+ * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
+ * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+FIRE_OP(LoadConst, 0, "2", Base)
+FIRE_OP(Pop, 1, "", Base)
+FIRE_OP(Dup, 2, "", Base)
+FIRE_OP(Swap, 3, "", Base)
+FIRE_OP(RotateUnderTop, 4, "", Base)
+FIRE_OP(IncDecIndex, 5, "11", Base)
+FIRE_OP(LoadLocal, 6, "22", Base)
+FIRE_OP(StoreLocal, 7, "22", Base)
+FIRE_OP(LoadGlobal, 8, "2", Base)
+FIRE_OP(StoreGlobal, 9, "2", Base)
+FIRE_OP(DeclareLocal, 10, "", Base)
+FIRE_OP(Add, 11, "", Base)
+FIRE_OP(Sub, 12, "", Base)
+FIRE_OP(Mul, 13, "", Base)
+FIRE_OP(Div, 14, "", Base)
+FIRE_OP(Mod, 15, "", Base)
+FIRE_OP(BitAnd, 16, "", Base)
+FIRE_OP(BitOr, 17, "", Base)
+FIRE_OP(BitXor, 18, "", Base)
+FIRE_OP(ShiftLeft, 19, "", Base)
+FIRE_OP(ShiftRight, 20, "", Base)
+FIRE_OP(Power, 21, "", Base)
+FIRE_OP(FormatValue, 22, "2", Base)
+FIRE_OP(Neg, 23, "", Base)
+FIRE_OP(LogicalNot, 24, "", Base)
+FIRE_OP(BitNot, 25, "", Base)
+FIRE_OP(Eq, 26, "", Base)
+FIRE_OP(NotEq, 27, "", Base)
+FIRE_OP(Lt, 28, "", Base)
+FIRE_OP(LtEq, 29, "", Base)
+FIRE_OP(Gt, 30, "", Base)
+FIRE_OP(GtEq, 31, "", Base)
+FIRE_OP(CoerceUnit, 32, "2", Base)
+FIRE_OP(CoerceUnitDynamic, 33, "", Base)
+FIRE_OP(CoerceType, 34, "1", Base)
+FIRE_OP(CoerceTypeDynamic, 35, "", Base)
+FIRE_OP(Jump, 36, "2", Base)
+FIRE_OP(JumpIfFalse, 37, "2", Base)
+FIRE_OP(JumpIfFalsePeek, 38, "2", Base)
+FIRE_OP(JumpIfTruePeek, 39, "2", Base)
+FIRE_OP(EnterScope, 40, "", Base)
+FIRE_OP(ExitScope, 41, "", Base)
+FIRE_OP(CallNative, 42, "21", Base)
+FIRE_OP(CallTryableNative, 43, "21", Base)
+FIRE_OP(CallExtern, 44, "21", Base)
+FIRE_OP(MakeLambda, 45, "21", Base)
+FIRE_OP(Call, 46, "1", Base)
+FIRE_OP(Return, 47, "", Base)
+FIRE_OP(NewObject, 48, "21", Base)
+FIRE_OP(NewObjectOwned, 49, "21", Base)
+FIRE_OP(GetField, 50, "2", Base)
+FIRE_OP(SetField, 51, "2", Base)
+FIRE_OP(LoadThis, 52, "", Base)
+FIRE_OP(SetFieldOnThis, 53, "2", Base)
+FIRE_OP(CallMethod, 54, "21", Base)
+FIRE_OP(CallBaseMethod, 55, "221", Base)
+FIRE_OP(ConstructBase, 56, "21", Base)
+FIRE_OP(CallProtoWithThis, 57, "21", Base)
+FIRE_OP(GetStaticField, 58, "22", Base)
+FIRE_OP(SetStaticField, 59, "22", Base)
+FIRE_OP(SetStaticFieldOnInit, 60, "22", Base)
+FIRE_OP(CallStaticMethod, 61, "221", Base)
+FIRE_OP(AddressOfLocal, 62, "22", Base)
+FIRE_OP(AddressOfGlobal, 63, "2", Base)
+FIRE_OP(AddressOfField, 64, "2", Base)
+FIRE_OP(PtrRead, 65, "", Base)
+FIRE_OP(PtrWrite, 66, "", Base)
+FIRE_OP(NewArray, 67, "", Base)
+FIRE_OP(MakeArrayLiteral, 68, "2", Base)
+FIRE_OP(MakeBuffer, 69, "", Base)
+FIRE_OP(ArrayGet, 70, "", Base)
+FIRE_OP(ArraySet, 71, "", Base)
+FIRE_OP(RegisterHandler, 72, "2", Base)
+FIRE_OP(UnregisterHandler, 73, "", Base)
+FIRE_OP(Throw, 74, "", Base)
+FIRE_OP(IsInUnit, 75, "2", Base)
+FIRE_OP(IsOfType, 76, "2", Base)
+FIRE_OP(IsFrom, 77, "1", Base)
+FIRE_OP(ResumeException, 78, "", Base)
+FIRE_OP(ClearPendingResume, 79, "", Base)
+FIRE_OP(CheckLambdaSignature, 80, "1", Base)
+FIRE_OP(CheckUnit, 81, "2", Base)
+FIRE_OP(Fire, 82, "22111", Base)
+FIRE_OP(Sync, 83, "1", Base)
+FIRE_OP(Leave, 84, "", Base)
+FIRE_OP(Terminate, 85, "", Base)
+FIRE_OP(RegisterThreadsCatch, 86, "212", Base)
+FIRE_OP(RegisterTerminateCatch, 87, "2", Base)
+FIRE_OP(Process, 88, "", Base)
+FIRE_OP(TryProcess, 89, "", Base)
+FIRE_OP(Halt, 90, "", Base)
+FIRE_OP(CopyValue, 91, "1", Base)
+FIRE_OP(CopyValueOwned, 92, "1", Base)
+FIRE_OP(CopyArgs, 93, "2222", Base)
+FIRE_OP(SyncGlobals, 94, "", Base)
+FIRE_OP(SectionEnter, 95, "", Base)
+FIRE_OP(SectionExit, 96, "", Base)
+FIRE_OP(SetAutoSync, 97, "1", Base)
+FIRE_OP(PostGlobal, 98, "11", Base)
+FIRE_OP(EnterFinallyNormal, 99, "", Base)
+FIRE_OP(PushJump, 100, "2", Base)
+FIRE_OP(EndFinally, 101, "", Base)
+FIRE_OP(Probe, 102, "21", Base)
+FIRE_OP(SilenceMember, 103, "21", Base)
+FIRE_OP(SilenceValue, 104, "", Base)
+FIRE_OP(MakeLambdaCapturing, 105, "211", Base)
+FIRE_OP(StoreLocalPop, 106, "22", Base)
+FIRE_OP(StoreGlobalPop, 107, "2", Base)
+FIRE_OP(JumpIfNotLt, 108, "2", Base)
+FIRE_OP(JumpIfNotLtEq, 109, "2", Base)
+FIRE_OP(JumpIfNotGt, 110, "2", Base)
+FIRE_OP(JumpIfNotGtEq, 111, "2", Base)
+FIRE_OP(JumpIfNotEq, 112, "2", Base)
+FIRE_OP(JumpIfNotNotEq, 113, "2", Base)
+FIRE_OP(ArithLocalConstPop, 114, "2221", Base)
+FIRE_OP(ArithGlobalConstPop, 115, "221", Base)
+FIRE_OP(SetTimeout, 116, "", Base)
+FIRE_OP(NewJagged, 117, "1", Base)
+FIRE_OP(MakeArrayLiteralParts, 118, "222", Base)
+FIRE_OP(OwnValue, 119, "", Base)
+FIRE_OP(HoistValue, 120, "", Base)
+FIRE_OP(Delete, 121, "", Base)
+FIRE_OP(RequireRefParam, 122, "22", Base)
+FIRE_OP(AddressOfIndex, 123, "", Base)
+FIRE_OP(TakeToScope, 124, "2", Base)
+FIRE_OP(TakeToObject, 125, "", Base)
+FIRE_OP(TakeToArray, 126, "", Base)
+FIRE_OP(TakeCheck, 127, "", Base)
+FIRE_OP(StepAdd, 128, "", Base)
+FIRE_OP(StepSub, 129, "", Base)
+FIRE_OP(RelabelUnitDynamic, 130, "", Base)
+FIRE_OP(RelabelUnit, 131, "2", Base)
+FIRE_OP(CastTo, 132, "2", Base)
+FIRE_OP(ConvertWidth, 133, "11", Base)
+FIRE_OP(RebindLambda, 134, "", Base)
+FIRE_OP(GuardLocal, 135, "2122", Base)
+FIRE_OP(GuardLocalType, 136, "222", Base)
+FIRE_OP(SetTypeArgs, 137, "21", Base)
+FIRE_OP(TakeCallTypeArgs, 138, "", Base)
+FIRE_OP(GuardTop, 139, "12", Base)
+FIRE_OP(GuardTopType, 140, "22", Base)
+FIRE_OP(OverloadHint, 141, "2", Base)
+FIRE_OP(ToEnum, 142, "2", Base)
+FIRE_OP(ArgNames, 143, "2", Base)
+FIRE_OP(SetFieldAccessor, 144, "21", Base)
+FIRE_OP(TypeArray, 145, "112", Base)
+FIRE_OP(ReleaseTemps, 146, "", Base)
+FIRE_OP(ClaimToScope, 147, "21", Base)
+FIRE_OP(ClaimToObject, 148, "", Base)
+FIRE_OP(ClaimToArray, 149, "", Base)
+FIRE_OP(SetFieldClaim, 150, "21", Base)
+FIRE_OP(TypeArrayOfParam, 151, "2", Base)
+FIRE_OP(Trust, 152, "", Base)
+FIRE_OP(TryTakeToScope, 153, "2", Base)
+FIRE_OP(TryTakeToObject, 154, "", Base)
+FIRE_OP(TryTakeToArray, 155, "", Base)
+FIRE_OP(PowerFloat, 156, "", Base)
+FIRE_OP(AwaitReply, 157, "", Base)
+FIRE_OP(Dedicate, 158, "", Base)
+FIRE_OP(Undedicate, 159, "", Base)
+FIRE_OP(CancelPush, 160, "1", Base)
+FIRE_OP(CancelPop, 161, "", Base)
+FIRE_OP(HasMember, 162, "2", Base)
+FIRE_OP(InitNext, 163, "", Base)
+FIRE_OP(RecordCheck, 164, "1", Base)
+FIRE_OP(SetEndWait, 165, "", Base)
+FIRE_OP(TypeParamIsOf, 166, "22", Base)
+FIRE_OP(ShiftRightLogical, 167, "", Base)
+FIRE_OP(TookResult, 168, "", Base)
+FIRE_OP(ReplaceOld, 169, "1", Base)
+FIRE_OP(MethodRef, 170, "2", Base)
+FIRE_OP(MethodTarget, 171, "21", Base)
+FIRE_OP(EqCase, 172, "", Base)
+FIRE_OP(AndRight, 173, "", Base)
+FIRE_OP(OrRight, 174, "", Base)
+FIRE_OP(FinallyHold, 175, "1", Base)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
 static const char* const tdOpSizes[] = {
-#define FIRE_OP(name, number, operands) [number] = operands,
+#define FIRE_OP(name, number, operands, feature) [number] = operands,
 /* ---- native/tables/opcodes.def ---- */
-/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands) - a character per operand, its size in bytes (2: u16 little endian, 1: u8).
- * Written by `forge tables` from OpCode.cs and OperandSizes.cs; do not edit. */
-FIRE_OP(LoadConst, 0, "2")
-FIRE_OP(Pop, 1, "")
-FIRE_OP(Dup, 2, "")
-FIRE_OP(Swap, 3, "")
-FIRE_OP(RotateUnderTop, 4, "")
-FIRE_OP(IncDecIndex, 5, "11")
-FIRE_OP(LoadLocal, 6, "22")
-FIRE_OP(StoreLocal, 7, "22")
-FIRE_OP(LoadGlobal, 8, "2")
-FIRE_OP(StoreGlobal, 9, "2")
-FIRE_OP(DeclareLocal, 10, "")
-FIRE_OP(Add, 11, "")
-FIRE_OP(Sub, 12, "")
-FIRE_OP(Mul, 13, "")
-FIRE_OP(Div, 14, "")
-FIRE_OP(Mod, 15, "")
-FIRE_OP(BitAnd, 16, "")
-FIRE_OP(BitOr, 17, "")
-FIRE_OP(BitXor, 18, "")
-FIRE_OP(ShiftLeft, 19, "")
-FIRE_OP(ShiftRight, 20, "")
-FIRE_OP(Power, 21, "")
-FIRE_OP(FormatValue, 22, "2")
-FIRE_OP(Neg, 23, "")
-FIRE_OP(LogicalNot, 24, "")
-FIRE_OP(BitNot, 25, "")
-FIRE_OP(Eq, 26, "")
-FIRE_OP(NotEq, 27, "")
-FIRE_OP(Lt, 28, "")
-FIRE_OP(LtEq, 29, "")
-FIRE_OP(Gt, 30, "")
-FIRE_OP(GtEq, 31, "")
-FIRE_OP(CoerceUnit, 32, "2")
-FIRE_OP(CoerceUnitDynamic, 33, "")
-FIRE_OP(CoerceType, 34, "1")
-FIRE_OP(CoerceTypeDynamic, 35, "")
-FIRE_OP(Jump, 36, "2")
-FIRE_OP(JumpIfFalse, 37, "2")
-FIRE_OP(JumpIfFalsePeek, 38, "2")
-FIRE_OP(JumpIfTruePeek, 39, "2")
-FIRE_OP(EnterScope, 40, "")
-FIRE_OP(ExitScope, 41, "")
-FIRE_OP(CallNative, 42, "21")
-FIRE_OP(CallTryableNative, 43, "21")
-FIRE_OP(CallExtern, 44, "21")
-FIRE_OP(MakeLambda, 45, "21")
-FIRE_OP(Call, 46, "1")
-FIRE_OP(Return, 47, "")
-FIRE_OP(NewObject, 48, "21")
-FIRE_OP(NewObjectOwned, 49, "21")
-FIRE_OP(GetField, 50, "2")
-FIRE_OP(SetField, 51, "2")
-FIRE_OP(LoadThis, 52, "")
-FIRE_OP(SetFieldOnThis, 53, "2")
-FIRE_OP(CallMethod, 54, "21")
-FIRE_OP(CallBaseMethod, 55, "221")
-FIRE_OP(ConstructBase, 56, "21")
-FIRE_OP(CallProtoWithThis, 57, "21")
-FIRE_OP(GetStaticField, 58, "22")
-FIRE_OP(SetStaticField, 59, "22")
-FIRE_OP(SetStaticFieldOnInit, 60, "22")
-FIRE_OP(CallStaticMethod, 61, "221")
-FIRE_OP(AddressOfLocal, 62, "22")
-FIRE_OP(AddressOfGlobal, 63, "2")
-FIRE_OP(AddressOfField, 64, "2")
-FIRE_OP(PtrRead, 65, "")
-FIRE_OP(PtrWrite, 66, "")
-FIRE_OP(NewArray, 67, "")
-FIRE_OP(MakeArrayLiteral, 68, "2")
-FIRE_OP(MakeBuffer, 69, "")
-FIRE_OP(ArrayGet, 70, "")
-FIRE_OP(ArraySet, 71, "")
-FIRE_OP(RegisterHandler, 72, "2")
-FIRE_OP(UnregisterHandler, 73, "")
-FIRE_OP(Throw, 74, "")
-FIRE_OP(IsInUnit, 75, "2")
-FIRE_OP(IsOfType, 76, "2")
-FIRE_OP(IsFrom, 77, "1")
-FIRE_OP(ResumeException, 78, "")
-FIRE_OP(ClearPendingResume, 79, "")
-FIRE_OP(CheckLambdaSignature, 80, "1")
-FIRE_OP(CheckUnit, 81, "2")
-FIRE_OP(Fire, 82, "22111")
-FIRE_OP(Sync, 83, "1")
-FIRE_OP(Leave, 84, "")
-FIRE_OP(Terminate, 85, "")
-FIRE_OP(RegisterThreadsCatch, 86, "212")
-FIRE_OP(RegisterTerminateCatch, 87, "2")
-FIRE_OP(Process, 88, "")
-FIRE_OP(TryProcess, 89, "")
-FIRE_OP(Halt, 90, "")
-FIRE_OP(CopyValue, 91, "1")
-FIRE_OP(CopyValueOwned, 92, "1")
-FIRE_OP(CopyArgs, 93, "2222")
-FIRE_OP(SyncGlobals, 94, "")
-FIRE_OP(SectionEnter, 95, "")
-FIRE_OP(SectionExit, 96, "")
-FIRE_OP(SetAutoSync, 97, "1")
-FIRE_OP(PostGlobal, 98, "11")
-FIRE_OP(EnterFinallyNormal, 99, "")
-FIRE_OP(PushJump, 100, "2")
-FIRE_OP(EndFinally, 101, "")
-FIRE_OP(Probe, 102, "21")
-FIRE_OP(SilenceMember, 103, "21")
-FIRE_OP(SilenceValue, 104, "")
-FIRE_OP(MakeLambdaCapturing, 105, "211")
-FIRE_OP(StoreLocalPop, 106, "22")
-FIRE_OP(StoreGlobalPop, 107, "2")
-FIRE_OP(JumpIfNotLt, 108, "2")
-FIRE_OP(JumpIfNotLtEq, 109, "2")
-FIRE_OP(JumpIfNotGt, 110, "2")
-FIRE_OP(JumpIfNotGtEq, 111, "2")
-FIRE_OP(JumpIfNotEq, 112, "2")
-FIRE_OP(JumpIfNotNotEq, 113, "2")
-FIRE_OP(ArithLocalConstPop, 114, "2221")
-FIRE_OP(ArithGlobalConstPop, 115, "221")
-FIRE_OP(SetTimeout, 116, "")
-FIRE_OP(NewJagged, 117, "1")
-FIRE_OP(MakeArrayLiteralParts, 118, "222")
-FIRE_OP(OwnValue, 119, "")
-FIRE_OP(HoistValue, 120, "")
-FIRE_OP(Delete, 121, "")
-FIRE_OP(RequireRefParam, 122, "22")
-FIRE_OP(AddressOfIndex, 123, "")
-FIRE_OP(TakeToScope, 124, "2")
-FIRE_OP(TakeToObject, 125, "")
-FIRE_OP(TakeToArray, 126, "")
-FIRE_OP(TakeCheck, 127, "")
-FIRE_OP(StepAdd, 128, "")
-FIRE_OP(StepSub, 129, "")
-FIRE_OP(RelabelUnitDynamic, 130, "")
-FIRE_OP(RelabelUnit, 131, "2")
-FIRE_OP(CastTo, 132, "2")
-FIRE_OP(ConvertWidth, 133, "11")
-FIRE_OP(RebindLambda, 134, "")
-FIRE_OP(GuardLocal, 135, "2122")
-FIRE_OP(GuardLocalType, 136, "222")
-FIRE_OP(SetTypeArgs, 137, "21")
-FIRE_OP(TakeCallTypeArgs, 138, "")
-FIRE_OP(GuardTop, 139, "12")
-FIRE_OP(GuardTopType, 140, "22")
-FIRE_OP(OverloadHint, 141, "2")
-FIRE_OP(ToEnum, 142, "2")
-FIRE_OP(ArgNames, 143, "2")
-FIRE_OP(SetFieldAccessor, 144, "21")
-FIRE_OP(TypeArray, 145, "112")
-FIRE_OP(ReleaseTemps, 146, "")
-FIRE_OP(ClaimToScope, 147, "21")
-FIRE_OP(ClaimToObject, 148, "")
-FIRE_OP(ClaimToArray, 149, "")
-FIRE_OP(SetFieldClaim, 150, "21")
-FIRE_OP(TypeArrayOfParam, 151, "2")
-FIRE_OP(Trust, 152, "")
-FIRE_OP(TryTakeToScope, 153, "2")
-FIRE_OP(TryTakeToObject, 154, "")
-FIRE_OP(TryTakeToArray, 155, "")
-FIRE_OP(PowerFloat, 156, "")
-FIRE_OP(AwaitReply, 157, "")
-FIRE_OP(Dedicate, 158, "")
-FIRE_OP(Undedicate, 159, "")
-FIRE_OP(CancelPush, 160, "1")
-FIRE_OP(CancelPop, 161, "")
-FIRE_OP(HasMember, 162, "2")
-FIRE_OP(InitNext, 163, "")
-FIRE_OP(RecordCheck, 164, "1")
-FIRE_OP(SetEndWait, 165, "")
-FIRE_OP(TypeParamIsOf, 166, "22")
-FIRE_OP(ShiftRightLogical, 167, "")
-FIRE_OP(TookResult, 168, "")
-FIRE_OP(ReplaceOld, 169, "1")
-FIRE_OP(MethodRef, 170, "2")
-FIRE_OP(MethodTarget, 171, "21")
-FIRE_OP(EqCase, 172, "")
-FIRE_OP(AndRight, 173, "")
-FIRE_OP(OrRight, 174, "")
-FIRE_OP(FinallyHold, 175, "1")
+/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
+ * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
+ * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+FIRE_OP(LoadConst, 0, "2", Base)
+FIRE_OP(Pop, 1, "", Base)
+FIRE_OP(Dup, 2, "", Base)
+FIRE_OP(Swap, 3, "", Base)
+FIRE_OP(RotateUnderTop, 4, "", Base)
+FIRE_OP(IncDecIndex, 5, "11", Base)
+FIRE_OP(LoadLocal, 6, "22", Base)
+FIRE_OP(StoreLocal, 7, "22", Base)
+FIRE_OP(LoadGlobal, 8, "2", Base)
+FIRE_OP(StoreGlobal, 9, "2", Base)
+FIRE_OP(DeclareLocal, 10, "", Base)
+FIRE_OP(Add, 11, "", Base)
+FIRE_OP(Sub, 12, "", Base)
+FIRE_OP(Mul, 13, "", Base)
+FIRE_OP(Div, 14, "", Base)
+FIRE_OP(Mod, 15, "", Base)
+FIRE_OP(BitAnd, 16, "", Base)
+FIRE_OP(BitOr, 17, "", Base)
+FIRE_OP(BitXor, 18, "", Base)
+FIRE_OP(ShiftLeft, 19, "", Base)
+FIRE_OP(ShiftRight, 20, "", Base)
+FIRE_OP(Power, 21, "", Base)
+FIRE_OP(FormatValue, 22, "2", Base)
+FIRE_OP(Neg, 23, "", Base)
+FIRE_OP(LogicalNot, 24, "", Base)
+FIRE_OP(BitNot, 25, "", Base)
+FIRE_OP(Eq, 26, "", Base)
+FIRE_OP(NotEq, 27, "", Base)
+FIRE_OP(Lt, 28, "", Base)
+FIRE_OP(LtEq, 29, "", Base)
+FIRE_OP(Gt, 30, "", Base)
+FIRE_OP(GtEq, 31, "", Base)
+FIRE_OP(CoerceUnit, 32, "2", Base)
+FIRE_OP(CoerceUnitDynamic, 33, "", Base)
+FIRE_OP(CoerceType, 34, "1", Base)
+FIRE_OP(CoerceTypeDynamic, 35, "", Base)
+FIRE_OP(Jump, 36, "2", Base)
+FIRE_OP(JumpIfFalse, 37, "2", Base)
+FIRE_OP(JumpIfFalsePeek, 38, "2", Base)
+FIRE_OP(JumpIfTruePeek, 39, "2", Base)
+FIRE_OP(EnterScope, 40, "", Base)
+FIRE_OP(ExitScope, 41, "", Base)
+FIRE_OP(CallNative, 42, "21", Base)
+FIRE_OP(CallTryableNative, 43, "21", Base)
+FIRE_OP(CallExtern, 44, "21", Base)
+FIRE_OP(MakeLambda, 45, "21", Base)
+FIRE_OP(Call, 46, "1", Base)
+FIRE_OP(Return, 47, "", Base)
+FIRE_OP(NewObject, 48, "21", Base)
+FIRE_OP(NewObjectOwned, 49, "21", Base)
+FIRE_OP(GetField, 50, "2", Base)
+FIRE_OP(SetField, 51, "2", Base)
+FIRE_OP(LoadThis, 52, "", Base)
+FIRE_OP(SetFieldOnThis, 53, "2", Base)
+FIRE_OP(CallMethod, 54, "21", Base)
+FIRE_OP(CallBaseMethod, 55, "221", Base)
+FIRE_OP(ConstructBase, 56, "21", Base)
+FIRE_OP(CallProtoWithThis, 57, "21", Base)
+FIRE_OP(GetStaticField, 58, "22", Base)
+FIRE_OP(SetStaticField, 59, "22", Base)
+FIRE_OP(SetStaticFieldOnInit, 60, "22", Base)
+FIRE_OP(CallStaticMethod, 61, "221", Base)
+FIRE_OP(AddressOfLocal, 62, "22", Base)
+FIRE_OP(AddressOfGlobal, 63, "2", Base)
+FIRE_OP(AddressOfField, 64, "2", Base)
+FIRE_OP(PtrRead, 65, "", Base)
+FIRE_OP(PtrWrite, 66, "", Base)
+FIRE_OP(NewArray, 67, "", Base)
+FIRE_OP(MakeArrayLiteral, 68, "2", Base)
+FIRE_OP(MakeBuffer, 69, "", Base)
+FIRE_OP(ArrayGet, 70, "", Base)
+FIRE_OP(ArraySet, 71, "", Base)
+FIRE_OP(RegisterHandler, 72, "2", Base)
+FIRE_OP(UnregisterHandler, 73, "", Base)
+FIRE_OP(Throw, 74, "", Base)
+FIRE_OP(IsInUnit, 75, "2", Base)
+FIRE_OP(IsOfType, 76, "2", Base)
+FIRE_OP(IsFrom, 77, "1", Base)
+FIRE_OP(ResumeException, 78, "", Base)
+FIRE_OP(ClearPendingResume, 79, "", Base)
+FIRE_OP(CheckLambdaSignature, 80, "1", Base)
+FIRE_OP(CheckUnit, 81, "2", Base)
+FIRE_OP(Fire, 82, "22111", Base)
+FIRE_OP(Sync, 83, "1", Base)
+FIRE_OP(Leave, 84, "", Base)
+FIRE_OP(Terminate, 85, "", Base)
+FIRE_OP(RegisterThreadsCatch, 86, "212", Base)
+FIRE_OP(RegisterTerminateCatch, 87, "2", Base)
+FIRE_OP(Process, 88, "", Base)
+FIRE_OP(TryProcess, 89, "", Base)
+FIRE_OP(Halt, 90, "", Base)
+FIRE_OP(CopyValue, 91, "1", Base)
+FIRE_OP(CopyValueOwned, 92, "1", Base)
+FIRE_OP(CopyArgs, 93, "2222", Base)
+FIRE_OP(SyncGlobals, 94, "", Base)
+FIRE_OP(SectionEnter, 95, "", Base)
+FIRE_OP(SectionExit, 96, "", Base)
+FIRE_OP(SetAutoSync, 97, "1", Base)
+FIRE_OP(PostGlobal, 98, "11", Base)
+FIRE_OP(EnterFinallyNormal, 99, "", Base)
+FIRE_OP(PushJump, 100, "2", Base)
+FIRE_OP(EndFinally, 101, "", Base)
+FIRE_OP(Probe, 102, "21", Base)
+FIRE_OP(SilenceMember, 103, "21", Base)
+FIRE_OP(SilenceValue, 104, "", Base)
+FIRE_OP(MakeLambdaCapturing, 105, "211", Base)
+FIRE_OP(StoreLocalPop, 106, "22", Base)
+FIRE_OP(StoreGlobalPop, 107, "2", Base)
+FIRE_OP(JumpIfNotLt, 108, "2", Base)
+FIRE_OP(JumpIfNotLtEq, 109, "2", Base)
+FIRE_OP(JumpIfNotGt, 110, "2", Base)
+FIRE_OP(JumpIfNotGtEq, 111, "2", Base)
+FIRE_OP(JumpIfNotEq, 112, "2", Base)
+FIRE_OP(JumpIfNotNotEq, 113, "2", Base)
+FIRE_OP(ArithLocalConstPop, 114, "2221", Base)
+FIRE_OP(ArithGlobalConstPop, 115, "221", Base)
+FIRE_OP(SetTimeout, 116, "", Base)
+FIRE_OP(NewJagged, 117, "1", Base)
+FIRE_OP(MakeArrayLiteralParts, 118, "222", Base)
+FIRE_OP(OwnValue, 119, "", Base)
+FIRE_OP(HoistValue, 120, "", Base)
+FIRE_OP(Delete, 121, "", Base)
+FIRE_OP(RequireRefParam, 122, "22", Base)
+FIRE_OP(AddressOfIndex, 123, "", Base)
+FIRE_OP(TakeToScope, 124, "2", Base)
+FIRE_OP(TakeToObject, 125, "", Base)
+FIRE_OP(TakeToArray, 126, "", Base)
+FIRE_OP(TakeCheck, 127, "", Base)
+FIRE_OP(StepAdd, 128, "", Base)
+FIRE_OP(StepSub, 129, "", Base)
+FIRE_OP(RelabelUnitDynamic, 130, "", Base)
+FIRE_OP(RelabelUnit, 131, "2", Base)
+FIRE_OP(CastTo, 132, "2", Base)
+FIRE_OP(ConvertWidth, 133, "11", Base)
+FIRE_OP(RebindLambda, 134, "", Base)
+FIRE_OP(GuardLocal, 135, "2122", Base)
+FIRE_OP(GuardLocalType, 136, "222", Base)
+FIRE_OP(SetTypeArgs, 137, "21", Base)
+FIRE_OP(TakeCallTypeArgs, 138, "", Base)
+FIRE_OP(GuardTop, 139, "12", Base)
+FIRE_OP(GuardTopType, 140, "22", Base)
+FIRE_OP(OverloadHint, 141, "2", Base)
+FIRE_OP(ToEnum, 142, "2", Base)
+FIRE_OP(ArgNames, 143, "2", Base)
+FIRE_OP(SetFieldAccessor, 144, "21", Base)
+FIRE_OP(TypeArray, 145, "112", Base)
+FIRE_OP(ReleaseTemps, 146, "", Base)
+FIRE_OP(ClaimToScope, 147, "21", Base)
+FIRE_OP(ClaimToObject, 148, "", Base)
+FIRE_OP(ClaimToArray, 149, "", Base)
+FIRE_OP(SetFieldClaim, 150, "21", Base)
+FIRE_OP(TypeArrayOfParam, 151, "2", Base)
+FIRE_OP(Trust, 152, "", Base)
+FIRE_OP(TryTakeToScope, 153, "2", Base)
+FIRE_OP(TryTakeToObject, 154, "", Base)
+FIRE_OP(TryTakeToArray, 155, "", Base)
+FIRE_OP(PowerFloat, 156, "", Base)
+FIRE_OP(AwaitReply, 157, "", Base)
+FIRE_OP(Dedicate, 158, "", Base)
+FIRE_OP(Undedicate, 159, "", Base)
+FIRE_OP(CancelPush, 160, "1", Base)
+FIRE_OP(CancelPop, 161, "", Base)
+FIRE_OP(HasMember, 162, "2", Base)
+FIRE_OP(InitNext, 163, "", Base)
+FIRE_OP(RecordCheck, 164, "1", Base)
+FIRE_OP(SetEndWait, 165, "", Base)
+FIRE_OP(TypeParamIsOf, 166, "22", Base)
+FIRE_OP(ShiftRightLogical, 167, "", Base)
+FIRE_OP(TookResult, 168, "", Base)
+FIRE_OP(ReplaceOld, 169, "1", Base)
+FIRE_OP(MethodRef, 170, "2", Base)
+FIRE_OP(MethodTarget, 171, "21", Base)
+FIRE_OP(EqCase, 172, "", Base)
+FIRE_OP(AndRight, 173, "", Base)
+FIRE_OP(OrRight, 174, "", Base)
+FIRE_OP(FinallyHold, 175, "1", Base)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -85584,7 +86244,15 @@ static void tdProgram(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* 
     FcDict* printed = fcDictNew(c, FC_KEY_PTR);
     int i, k;
     d->c = c; d->w = w; d->lines = lineTables; d->protos = fcDictNew(c, FC_KEY_PTR); d->chunks = fcDictNew(c, FC_KEY_PTR);
-    tdLine(d, 0, fcFmt(c, "program mode=%s float=%d int=%d word=%d firstUserSource=%d", tdModes[linked->mode], linked->floatWidth, linked->intWidth, linked->wordWidth, linked->firstUserSource));
+    {   /* (the feature level the program file has: as the writer computes it - written here once more, the header says it) */
+        FcBuf file = {0};
+        int level;
+        fcProgramFileWrite(c, linked, lineTables, &file);
+        level = file.len >= 8 ? (uint8_t)file.p[6] | ((uint8_t)file.p[7] << 8) : 0;
+        fcBufFree(&file);
+        tdLine(d, 0, fcFmt(c, "program mode=%s float=%d int=%d word=%d firstUserSource=%d level=%d", tdModes[linked->mode], linked->floatWidth, linked->intWidth, linked->wordWidth,
+            linked->firstUserSource, level));
+    }
     tdLine(d, 0, fcFmt(c, "nativeImports %s", tdLKeys(c, linked->nativeImports)));
     tdLine(d, 0, fcFmt(c, "packageNatives %s", tdL(c, linked->packageNatives)));
     tdLine(d, 0, fcFmt(c, "packageNativeLibraries %s", tdL(c, linked->packageNativeLibraries)));
@@ -87536,188 +88204,189 @@ FIRE_NATIVE(37, "__SbCall", 0)
 /* ---- (native/tables/natives.def ends: native/forge/tools/commands.c) ---- */
 #undef FIRE_NATIVE
 };
-typedef struct TcOpRow { const char* name; int number; const char* sizes; } TcOpRow;
+typedef struct TcOpRow { const char* name; int number; const char* sizes; const char* feature; } TcOpRow;
 static const TcOpRow tcOpRows[] = {
-#define FIRE_OP(name, number, operands) { #name, number, operands },
+#define FIRE_OP(name, number, operands, feature) { #name, number, operands, #feature },
 /* ---- native/tables/opcodes.def ---- */
-/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands) - a character per operand, its size in bytes (2: u16 little endian, 1: u8).
- * Written by `forge tables` from OpCode.cs and OperandSizes.cs; do not edit. */
-FIRE_OP(LoadConst, 0, "2")
-FIRE_OP(Pop, 1, "")
-FIRE_OP(Dup, 2, "")
-FIRE_OP(Swap, 3, "")
-FIRE_OP(RotateUnderTop, 4, "")
-FIRE_OP(IncDecIndex, 5, "11")
-FIRE_OP(LoadLocal, 6, "22")
-FIRE_OP(StoreLocal, 7, "22")
-FIRE_OP(LoadGlobal, 8, "2")
-FIRE_OP(StoreGlobal, 9, "2")
-FIRE_OP(DeclareLocal, 10, "")
-FIRE_OP(Add, 11, "")
-FIRE_OP(Sub, 12, "")
-FIRE_OP(Mul, 13, "")
-FIRE_OP(Div, 14, "")
-FIRE_OP(Mod, 15, "")
-FIRE_OP(BitAnd, 16, "")
-FIRE_OP(BitOr, 17, "")
-FIRE_OP(BitXor, 18, "")
-FIRE_OP(ShiftLeft, 19, "")
-FIRE_OP(ShiftRight, 20, "")
-FIRE_OP(Power, 21, "")
-FIRE_OP(FormatValue, 22, "2")
-FIRE_OP(Neg, 23, "")
-FIRE_OP(LogicalNot, 24, "")
-FIRE_OP(BitNot, 25, "")
-FIRE_OP(Eq, 26, "")
-FIRE_OP(NotEq, 27, "")
-FIRE_OP(Lt, 28, "")
-FIRE_OP(LtEq, 29, "")
-FIRE_OP(Gt, 30, "")
-FIRE_OP(GtEq, 31, "")
-FIRE_OP(CoerceUnit, 32, "2")
-FIRE_OP(CoerceUnitDynamic, 33, "")
-FIRE_OP(CoerceType, 34, "1")
-FIRE_OP(CoerceTypeDynamic, 35, "")
-FIRE_OP(Jump, 36, "2")
-FIRE_OP(JumpIfFalse, 37, "2")
-FIRE_OP(JumpIfFalsePeek, 38, "2")
-FIRE_OP(JumpIfTruePeek, 39, "2")
-FIRE_OP(EnterScope, 40, "")
-FIRE_OP(ExitScope, 41, "")
-FIRE_OP(CallNative, 42, "21")
-FIRE_OP(CallTryableNative, 43, "21")
-FIRE_OP(CallExtern, 44, "21")
-FIRE_OP(MakeLambda, 45, "21")
-FIRE_OP(Call, 46, "1")
-FIRE_OP(Return, 47, "")
-FIRE_OP(NewObject, 48, "21")
-FIRE_OP(NewObjectOwned, 49, "21")
-FIRE_OP(GetField, 50, "2")
-FIRE_OP(SetField, 51, "2")
-FIRE_OP(LoadThis, 52, "")
-FIRE_OP(SetFieldOnThis, 53, "2")
-FIRE_OP(CallMethod, 54, "21")
-FIRE_OP(CallBaseMethod, 55, "221")
-FIRE_OP(ConstructBase, 56, "21")
-FIRE_OP(CallProtoWithThis, 57, "21")
-FIRE_OP(GetStaticField, 58, "22")
-FIRE_OP(SetStaticField, 59, "22")
-FIRE_OP(SetStaticFieldOnInit, 60, "22")
-FIRE_OP(CallStaticMethod, 61, "221")
-FIRE_OP(AddressOfLocal, 62, "22")
-FIRE_OP(AddressOfGlobal, 63, "2")
-FIRE_OP(AddressOfField, 64, "2")
-FIRE_OP(PtrRead, 65, "")
-FIRE_OP(PtrWrite, 66, "")
-FIRE_OP(NewArray, 67, "")
-FIRE_OP(MakeArrayLiteral, 68, "2")
-FIRE_OP(MakeBuffer, 69, "")
-FIRE_OP(ArrayGet, 70, "")
-FIRE_OP(ArraySet, 71, "")
-FIRE_OP(RegisterHandler, 72, "2")
-FIRE_OP(UnregisterHandler, 73, "")
-FIRE_OP(Throw, 74, "")
-FIRE_OP(IsInUnit, 75, "2")
-FIRE_OP(IsOfType, 76, "2")
-FIRE_OP(IsFrom, 77, "1")
-FIRE_OP(ResumeException, 78, "")
-FIRE_OP(ClearPendingResume, 79, "")
-FIRE_OP(CheckLambdaSignature, 80, "1")
-FIRE_OP(CheckUnit, 81, "2")
-FIRE_OP(Fire, 82, "22111")
-FIRE_OP(Sync, 83, "1")
-FIRE_OP(Leave, 84, "")
-FIRE_OP(Terminate, 85, "")
-FIRE_OP(RegisterThreadsCatch, 86, "212")
-FIRE_OP(RegisterTerminateCatch, 87, "2")
-FIRE_OP(Process, 88, "")
-FIRE_OP(TryProcess, 89, "")
-FIRE_OP(Halt, 90, "")
-FIRE_OP(CopyValue, 91, "1")
-FIRE_OP(CopyValueOwned, 92, "1")
-FIRE_OP(CopyArgs, 93, "2222")
-FIRE_OP(SyncGlobals, 94, "")
-FIRE_OP(SectionEnter, 95, "")
-FIRE_OP(SectionExit, 96, "")
-FIRE_OP(SetAutoSync, 97, "1")
-FIRE_OP(PostGlobal, 98, "11")
-FIRE_OP(EnterFinallyNormal, 99, "")
-FIRE_OP(PushJump, 100, "2")
-FIRE_OP(EndFinally, 101, "")
-FIRE_OP(Probe, 102, "21")
-FIRE_OP(SilenceMember, 103, "21")
-FIRE_OP(SilenceValue, 104, "")
-FIRE_OP(MakeLambdaCapturing, 105, "211")
-FIRE_OP(StoreLocalPop, 106, "22")
-FIRE_OP(StoreGlobalPop, 107, "2")
-FIRE_OP(JumpIfNotLt, 108, "2")
-FIRE_OP(JumpIfNotLtEq, 109, "2")
-FIRE_OP(JumpIfNotGt, 110, "2")
-FIRE_OP(JumpIfNotGtEq, 111, "2")
-FIRE_OP(JumpIfNotEq, 112, "2")
-FIRE_OP(JumpIfNotNotEq, 113, "2")
-FIRE_OP(ArithLocalConstPop, 114, "2221")
-FIRE_OP(ArithGlobalConstPop, 115, "221")
-FIRE_OP(SetTimeout, 116, "")
-FIRE_OP(NewJagged, 117, "1")
-FIRE_OP(MakeArrayLiteralParts, 118, "222")
-FIRE_OP(OwnValue, 119, "")
-FIRE_OP(HoistValue, 120, "")
-FIRE_OP(Delete, 121, "")
-FIRE_OP(RequireRefParam, 122, "22")
-FIRE_OP(AddressOfIndex, 123, "")
-FIRE_OP(TakeToScope, 124, "2")
-FIRE_OP(TakeToObject, 125, "")
-FIRE_OP(TakeToArray, 126, "")
-FIRE_OP(TakeCheck, 127, "")
-FIRE_OP(StepAdd, 128, "")
-FIRE_OP(StepSub, 129, "")
-FIRE_OP(RelabelUnitDynamic, 130, "")
-FIRE_OP(RelabelUnit, 131, "2")
-FIRE_OP(CastTo, 132, "2")
-FIRE_OP(ConvertWidth, 133, "11")
-FIRE_OP(RebindLambda, 134, "")
-FIRE_OP(GuardLocal, 135, "2122")
-FIRE_OP(GuardLocalType, 136, "222")
-FIRE_OP(SetTypeArgs, 137, "21")
-FIRE_OP(TakeCallTypeArgs, 138, "")
-FIRE_OP(GuardTop, 139, "12")
-FIRE_OP(GuardTopType, 140, "22")
-FIRE_OP(OverloadHint, 141, "2")
-FIRE_OP(ToEnum, 142, "2")
-FIRE_OP(ArgNames, 143, "2")
-FIRE_OP(SetFieldAccessor, 144, "21")
-FIRE_OP(TypeArray, 145, "112")
-FIRE_OP(ReleaseTemps, 146, "")
-FIRE_OP(ClaimToScope, 147, "21")
-FIRE_OP(ClaimToObject, 148, "")
-FIRE_OP(ClaimToArray, 149, "")
-FIRE_OP(SetFieldClaim, 150, "21")
-FIRE_OP(TypeArrayOfParam, 151, "2")
-FIRE_OP(Trust, 152, "")
-FIRE_OP(TryTakeToScope, 153, "2")
-FIRE_OP(TryTakeToObject, 154, "")
-FIRE_OP(TryTakeToArray, 155, "")
-FIRE_OP(PowerFloat, 156, "")
-FIRE_OP(AwaitReply, 157, "")
-FIRE_OP(Dedicate, 158, "")
-FIRE_OP(Undedicate, 159, "")
-FIRE_OP(CancelPush, 160, "1")
-FIRE_OP(CancelPop, 161, "")
-FIRE_OP(HasMember, 162, "2")
-FIRE_OP(InitNext, 163, "")
-FIRE_OP(RecordCheck, 164, "1")
-FIRE_OP(SetEndWait, 165, "")
-FIRE_OP(TypeParamIsOf, 166, "22")
-FIRE_OP(ShiftRightLogical, 167, "")
-FIRE_OP(TookResult, 168, "")
-FIRE_OP(ReplaceOld, 169, "1")
-FIRE_OP(MethodRef, 170, "2")
-FIRE_OP(MethodTarget, 171, "21")
-FIRE_OP(EqCase, 172, "")
-FIRE_OP(AndRight, 173, "")
-FIRE_OP(OrRight, 174, "")
-FIRE_OP(FinallyHold, 175, "1")
+/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
+ * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
+ * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+FIRE_OP(LoadConst, 0, "2", Base)
+FIRE_OP(Pop, 1, "", Base)
+FIRE_OP(Dup, 2, "", Base)
+FIRE_OP(Swap, 3, "", Base)
+FIRE_OP(RotateUnderTop, 4, "", Base)
+FIRE_OP(IncDecIndex, 5, "11", Base)
+FIRE_OP(LoadLocal, 6, "22", Base)
+FIRE_OP(StoreLocal, 7, "22", Base)
+FIRE_OP(LoadGlobal, 8, "2", Base)
+FIRE_OP(StoreGlobal, 9, "2", Base)
+FIRE_OP(DeclareLocal, 10, "", Base)
+FIRE_OP(Add, 11, "", Base)
+FIRE_OP(Sub, 12, "", Base)
+FIRE_OP(Mul, 13, "", Base)
+FIRE_OP(Div, 14, "", Base)
+FIRE_OP(Mod, 15, "", Base)
+FIRE_OP(BitAnd, 16, "", Base)
+FIRE_OP(BitOr, 17, "", Base)
+FIRE_OP(BitXor, 18, "", Base)
+FIRE_OP(ShiftLeft, 19, "", Base)
+FIRE_OP(ShiftRight, 20, "", Base)
+FIRE_OP(Power, 21, "", Base)
+FIRE_OP(FormatValue, 22, "2", Base)
+FIRE_OP(Neg, 23, "", Base)
+FIRE_OP(LogicalNot, 24, "", Base)
+FIRE_OP(BitNot, 25, "", Base)
+FIRE_OP(Eq, 26, "", Base)
+FIRE_OP(NotEq, 27, "", Base)
+FIRE_OP(Lt, 28, "", Base)
+FIRE_OP(LtEq, 29, "", Base)
+FIRE_OP(Gt, 30, "", Base)
+FIRE_OP(GtEq, 31, "", Base)
+FIRE_OP(CoerceUnit, 32, "2", Base)
+FIRE_OP(CoerceUnitDynamic, 33, "", Base)
+FIRE_OP(CoerceType, 34, "1", Base)
+FIRE_OP(CoerceTypeDynamic, 35, "", Base)
+FIRE_OP(Jump, 36, "2", Base)
+FIRE_OP(JumpIfFalse, 37, "2", Base)
+FIRE_OP(JumpIfFalsePeek, 38, "2", Base)
+FIRE_OP(JumpIfTruePeek, 39, "2", Base)
+FIRE_OP(EnterScope, 40, "", Base)
+FIRE_OP(ExitScope, 41, "", Base)
+FIRE_OP(CallNative, 42, "21", Base)
+FIRE_OP(CallTryableNative, 43, "21", Base)
+FIRE_OP(CallExtern, 44, "21", Base)
+FIRE_OP(MakeLambda, 45, "21", Base)
+FIRE_OP(Call, 46, "1", Base)
+FIRE_OP(Return, 47, "", Base)
+FIRE_OP(NewObject, 48, "21", Base)
+FIRE_OP(NewObjectOwned, 49, "21", Base)
+FIRE_OP(GetField, 50, "2", Base)
+FIRE_OP(SetField, 51, "2", Base)
+FIRE_OP(LoadThis, 52, "", Base)
+FIRE_OP(SetFieldOnThis, 53, "2", Base)
+FIRE_OP(CallMethod, 54, "21", Base)
+FIRE_OP(CallBaseMethod, 55, "221", Base)
+FIRE_OP(ConstructBase, 56, "21", Base)
+FIRE_OP(CallProtoWithThis, 57, "21", Base)
+FIRE_OP(GetStaticField, 58, "22", Base)
+FIRE_OP(SetStaticField, 59, "22", Base)
+FIRE_OP(SetStaticFieldOnInit, 60, "22", Base)
+FIRE_OP(CallStaticMethod, 61, "221", Base)
+FIRE_OP(AddressOfLocal, 62, "22", Base)
+FIRE_OP(AddressOfGlobal, 63, "2", Base)
+FIRE_OP(AddressOfField, 64, "2", Base)
+FIRE_OP(PtrRead, 65, "", Base)
+FIRE_OP(PtrWrite, 66, "", Base)
+FIRE_OP(NewArray, 67, "", Base)
+FIRE_OP(MakeArrayLiteral, 68, "2", Base)
+FIRE_OP(MakeBuffer, 69, "", Base)
+FIRE_OP(ArrayGet, 70, "", Base)
+FIRE_OP(ArraySet, 71, "", Base)
+FIRE_OP(RegisterHandler, 72, "2", Base)
+FIRE_OP(UnregisterHandler, 73, "", Base)
+FIRE_OP(Throw, 74, "", Base)
+FIRE_OP(IsInUnit, 75, "2", Base)
+FIRE_OP(IsOfType, 76, "2", Base)
+FIRE_OP(IsFrom, 77, "1", Base)
+FIRE_OP(ResumeException, 78, "", Base)
+FIRE_OP(ClearPendingResume, 79, "", Base)
+FIRE_OP(CheckLambdaSignature, 80, "1", Base)
+FIRE_OP(CheckUnit, 81, "2", Base)
+FIRE_OP(Fire, 82, "22111", Base)
+FIRE_OP(Sync, 83, "1", Base)
+FIRE_OP(Leave, 84, "", Base)
+FIRE_OP(Terminate, 85, "", Base)
+FIRE_OP(RegisterThreadsCatch, 86, "212", Base)
+FIRE_OP(RegisterTerminateCatch, 87, "2", Base)
+FIRE_OP(Process, 88, "", Base)
+FIRE_OP(TryProcess, 89, "", Base)
+FIRE_OP(Halt, 90, "", Base)
+FIRE_OP(CopyValue, 91, "1", Base)
+FIRE_OP(CopyValueOwned, 92, "1", Base)
+FIRE_OP(CopyArgs, 93, "2222", Base)
+FIRE_OP(SyncGlobals, 94, "", Base)
+FIRE_OP(SectionEnter, 95, "", Base)
+FIRE_OP(SectionExit, 96, "", Base)
+FIRE_OP(SetAutoSync, 97, "1", Base)
+FIRE_OP(PostGlobal, 98, "11", Base)
+FIRE_OP(EnterFinallyNormal, 99, "", Base)
+FIRE_OP(PushJump, 100, "2", Base)
+FIRE_OP(EndFinally, 101, "", Base)
+FIRE_OP(Probe, 102, "21", Base)
+FIRE_OP(SilenceMember, 103, "21", Base)
+FIRE_OP(SilenceValue, 104, "", Base)
+FIRE_OP(MakeLambdaCapturing, 105, "211", Base)
+FIRE_OP(StoreLocalPop, 106, "22", Base)
+FIRE_OP(StoreGlobalPop, 107, "2", Base)
+FIRE_OP(JumpIfNotLt, 108, "2", Base)
+FIRE_OP(JumpIfNotLtEq, 109, "2", Base)
+FIRE_OP(JumpIfNotGt, 110, "2", Base)
+FIRE_OP(JumpIfNotGtEq, 111, "2", Base)
+FIRE_OP(JumpIfNotEq, 112, "2", Base)
+FIRE_OP(JumpIfNotNotEq, 113, "2", Base)
+FIRE_OP(ArithLocalConstPop, 114, "2221", Base)
+FIRE_OP(ArithGlobalConstPop, 115, "221", Base)
+FIRE_OP(SetTimeout, 116, "", Base)
+FIRE_OP(NewJagged, 117, "1", Base)
+FIRE_OP(MakeArrayLiteralParts, 118, "222", Base)
+FIRE_OP(OwnValue, 119, "", Base)
+FIRE_OP(HoistValue, 120, "", Base)
+FIRE_OP(Delete, 121, "", Base)
+FIRE_OP(RequireRefParam, 122, "22", Base)
+FIRE_OP(AddressOfIndex, 123, "", Base)
+FIRE_OP(TakeToScope, 124, "2", Base)
+FIRE_OP(TakeToObject, 125, "", Base)
+FIRE_OP(TakeToArray, 126, "", Base)
+FIRE_OP(TakeCheck, 127, "", Base)
+FIRE_OP(StepAdd, 128, "", Base)
+FIRE_OP(StepSub, 129, "", Base)
+FIRE_OP(RelabelUnitDynamic, 130, "", Base)
+FIRE_OP(RelabelUnit, 131, "2", Base)
+FIRE_OP(CastTo, 132, "2", Base)
+FIRE_OP(ConvertWidth, 133, "11", Base)
+FIRE_OP(RebindLambda, 134, "", Base)
+FIRE_OP(GuardLocal, 135, "2122", Base)
+FIRE_OP(GuardLocalType, 136, "222", Base)
+FIRE_OP(SetTypeArgs, 137, "21", Base)
+FIRE_OP(TakeCallTypeArgs, 138, "", Base)
+FIRE_OP(GuardTop, 139, "12", Base)
+FIRE_OP(GuardTopType, 140, "22", Base)
+FIRE_OP(OverloadHint, 141, "2", Base)
+FIRE_OP(ToEnum, 142, "2", Base)
+FIRE_OP(ArgNames, 143, "2", Base)
+FIRE_OP(SetFieldAccessor, 144, "21", Base)
+FIRE_OP(TypeArray, 145, "112", Base)
+FIRE_OP(ReleaseTemps, 146, "", Base)
+FIRE_OP(ClaimToScope, 147, "21", Base)
+FIRE_OP(ClaimToObject, 148, "", Base)
+FIRE_OP(ClaimToArray, 149, "", Base)
+FIRE_OP(SetFieldClaim, 150, "21", Base)
+FIRE_OP(TypeArrayOfParam, 151, "2", Base)
+FIRE_OP(Trust, 152, "", Base)
+FIRE_OP(TryTakeToScope, 153, "2", Base)
+FIRE_OP(TryTakeToObject, 154, "", Base)
+FIRE_OP(TryTakeToArray, 155, "", Base)
+FIRE_OP(PowerFloat, 156, "", Base)
+FIRE_OP(AwaitReply, 157, "", Base)
+FIRE_OP(Dedicate, 158, "", Base)
+FIRE_OP(Undedicate, 159, "", Base)
+FIRE_OP(CancelPush, 160, "1", Base)
+FIRE_OP(CancelPop, 161, "", Base)
+FIRE_OP(HasMember, 162, "2", Base)
+FIRE_OP(InitNext, 163, "", Base)
+FIRE_OP(RecordCheck, 164, "1", Base)
+FIRE_OP(SetEndWait, 165, "", Base)
+FIRE_OP(TypeParamIsOf, 166, "22", Base)
+FIRE_OP(ShiftRightLogical, 167, "", Base)
+FIRE_OP(TookResult, 168, "", Base)
+FIRE_OP(ReplaceOld, 169, "1", Base)
+FIRE_OP(MethodRef, 170, "2", Base)
+FIRE_OP(MethodTarget, 171, "21", Base)
+FIRE_OP(EqCase, 172, "", Base)
+FIRE_OP(AndRight, 173, "", Base)
+FIRE_OP(OrRight, 174, "", Base)
+FIRE_OP(FinallyHold, 175, "1", Base)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/commands.c) ---- */
 #undef FIRE_OP
 };
@@ -87733,9 +88402,10 @@ static int tcTables(const char* folder, const char* prelude) {
     fcCtxInit(c);
     memset(texts, 0, sizeof texts);
     for (i = 0; i < 4; i++) fcBufStr(&texts[i], "");
-    fcBufStr(&texts[0], "/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands) - a character per operand, its size in bytes (2: u16 little endian, 1: u8).\n");
-    fcBufStr(&texts[0], " * Written by `forge tables` from OpCode.cs and OperandSizes.cs; do not edit. */\n");
-    for (i = 0; i < sizeof tcOpRows / sizeof tcOpRows[0]; i++) fcBufFmt(&texts[0], "FIRE_OP(%s, %d, \"%s\")\n", tcOpRows[i].name, tcOpRows[i].number, tcOpRows[i].sizes);
+    fcBufStr(&texts[0], "/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,\n");
+    fcBufStr(&texts[0], " * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.\n");
+    fcBufStr(&texts[0], " * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */\n");
+    for (i = 0; i < sizeof tcOpRows / sizeof tcOpRows[0]; i++) fcBufFmt(&texts[0], "FIRE_OP(%s, %d, \"%s\", %s)\n", tcOpRows[i].name, tcOpRows[i].number, tcOpRows[i].sizes, tcOpRows[i].feature);
     fcBufStr(&texts[1], "/* The messages of the compiler with a code (docs/tools/errors.md): FIRE_ERROR(code, area, template) - {*} in a template is a part that varies.\n");
     fcBufStr(&texts[1], " * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from ErrorCatalog; do not edit. */\n");
     for (i = 0; i < sizeof tcErrorRows / sizeof tcErrorRows[0]; i++) {

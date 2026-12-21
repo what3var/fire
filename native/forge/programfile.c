@@ -80,6 +80,7 @@ typedef struct FcPfWriter {
     FcDict* enums; FcList* enumList;
     FcDict* protos; FcDict* chunks; FcDict* open;
     FcDict* classes; FcList* classList;
+    int level;              /* the highest feature level of what was written (native/tables/features.def) */
 } FcPfWriter;
 
 static void pfU8(FcPfWriter* w, int b) { fcBufChar(w->out, (char)(uint8_t)b); }
@@ -203,6 +204,7 @@ static void pfChunkRef(FcPfWriter* w, FcChunk* chunk) {
     }
     pfUInt(w, 1);
     fcDictPut(w->chunks, chunk, FC_IVAL(fcDictCount(w->chunks)));
+    if (chunk->featureLevel > w->level) w->level = chunk->featureLevel;   /* (what the compiler emitted into it: its opcodes, runtime calls, natives) */
     fcSetAdd(w->open, chunk);
     pfCount(w, chunk->len);
     fcBufPut(w->out, (const char*)chunk->code, (size_t)chunk->len);
@@ -345,6 +347,21 @@ static void pfAddClass(FcPfWriter* w, FcRtClass* rc) {
     if (rc->base) pfAddClass(w, rc->base);
 }
 
+/* The format version of the program file (the byte after the magic): 2 since the feature level follows the flags (docs/spec/BYTECODE.md). It changes only
+ * when the layout changes so that an older reader would misread the file; what is new and readable goes by the feature level (native/tables/features.def). */
+#define FC_PROGRAM_FORMAT 2
+
+/* The test hooks of the conformance cases (docs/tools/testing.md; internal, not for programs): FIRE_TEST_PROGRAM_LEVEL=<n> writes that feature level
+ * (`max+1`: one more than this forge knows), FIRE_TEST_PROGRAM_FLAGS=<n> adds these flag bits - a file a VM must refuse. */
+static void pfTestHooks(int* flags, int* level) {
+    const char* v = getenv("FIRE_TEST_PROGRAM_LEVEL");
+    if (v && *v) *level = strcmp(v, "max+1") == 0 ? fcFeatureMax() + 1 : strcmp(v, "max") == 0 ? fcFeatureMax() : atoi(v);
+    v = getenv("FIRE_TEST_PROGRAM_FLAGS");
+    if (v && *v) *flags |= atoi(v) & 0xFF;
+    if (*level < 0) *level = 0;
+    if (*level > 0xFFFF) *level = 0xFFFF;
+}
+
 /* ProgramFile.Write: the bytes of the program into `result` */
 /* The interfaces of the library modules of a linked program (ModuleInterface.Modules + Text, ordered by name): name, interface, name, ...; NULL: it does not
  * carry the modules of its sources (gen/plugins.c). */
@@ -357,7 +374,7 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
     const FcCompiled* p = linked->program;
     bool sources, trace, caps, variances;
     FcList* modules;
-    int i, k;
+    int i, k, flags;
     memset(w, 0, sizeof W);
     w->c = c;
     w->lines = lineTables;
@@ -458,10 +475,19 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
         for (k = 0; k < e->names->count; k++) { pfStr(w, (const char*)e->names->items[k]); pfInt(w, *(int64_t*)e->values->items[k]); }
     }
 
+    /* the header: the format version (2: with the feature level), the flags, the feature level - the highest the program uses (its chunks, the flags it
+     * writes; a program read from a file at least the level it had), not this forge's own */
+    flags = (lineTables ? 1 : 0) | (sources ? 2 : 0) | (trace ? 4 : 0) | (modules ? 8 : 0) | (caps ? 16 : 0) | (variances ? 32 : 0);
+    if (p->featureLevel > w->level) w->level = p->featureLevel;
+    for (i = 0; i < 8; i++) if ((flags & (1 << i)) && fcFileFlagLevel(i) > w->level) w->level = fcFileFlagLevel(i);
+    if (w->level < 1) w->level = 1;
+    pfTestHooks(&flags, &w->level);
     w->out = result;
     fcBufPut(result, "FBC\x1A", 4);
-    pfU8(w, 1);
-    pfU8(w, (lineTables ? 1 : 0) | (sources ? 2 : 0) | (trace ? 4 : 0) | (modules ? 8 : 0) | (caps ? 16 : 0) | (variances ? 32 : 0));
+    pfU8(w, FC_PROGRAM_FORMAT);
+    pfU8(w, flags);
+    pfU8(w, w->level & 0xFF);
+    pfU8(w, (w->level >> 8) & 0xFF);
     pfCount(w, w->stringList->count);
     for (i = 0; i < w->stringList->count; i++) {
         FcBuf utf8 = {0};

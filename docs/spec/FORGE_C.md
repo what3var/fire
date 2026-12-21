@@ -1028,7 +1028,8 @@ nach ihrem Bruchteil falsch endet ("Expected 'E' or 'e'.", wie .NET - vorher "Ex
 * **`tables`** (seit 23.11.2026): forge-c schreibt die Tabellen aus dem, was es selbst trägt - opcodes.def, errors.def und natives.def sind beim Übersetzen von
   forge-c eingebunden und werden Zeile für Zeile wieder ausgegeben (`Tables.CString` nachgeschrieben), prelude.fire ist das Prelude, das forge-c liest (`FIRE_TABLES`).
   Die Quelle der Tabellen bleibt das C# (`ErrorCatalog`, `OpCode`, `NativeRegistry`, `Prelude.Source`), solange es lebt; `tables` von forge-c über `native/tables`
-  sagt "The tables are up to date." genau dann, wenn forge-c mit diesen Dateien gebaut ist. bridges.def schreibt keins von beiden (seit M1 ist die Datei die Quelle).
+  sagt "The tables are up to date." genau dann, wenn forge-c mit diesen Dateien gebaut ist. bridges.def schreibt keins von beiden (seit M1 ist die Datei die Quelle),
+  ebenso features.def (seit 20.12.2026: die Feature-Stufen, [BYTECODE.md](BYTECODE.md#formatversion-und-feature-stufe)); opcodes.def hat dafür eine vierte Spalte, das Feature jedes Opcodes.
 * **`prebuild-standard`** (seit 23.11.2026): `StandardSources.Prebuild` 1:1 - die Projekte von Source in einen Store unter dem Temp-Ordner (`nsEnsureInstalledIn` ohne
   `UsePrebuilt`), jede Bibliothek mit `nlEnsure` (das schon Gebaute unter `Prebuilt/` neben forge-c nimmt es, wie `Locate`), `StorePrebuilt` mit `.hash` und `.runtime`,
   danach graphics und windows; der Store wird gelöscht.
