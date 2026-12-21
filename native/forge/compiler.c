@@ -1666,6 +1666,8 @@ static bool MayBeUnclaimed(FcComp* cm, FcExpr* e);
 static void CompileExprFor(FcComp* cm, FcExpr* value, int widthCode);
 static void EmitClaimToScope(FcComp* cm, int depth, bool unclaimed, bool hoist);
 static void EmitCheckLambdaSignatureIfNeeded(FcComp* cm, const FcTypeRef* type);
+/* the type checker proved the initializer of a lambda declaration fits it: no run-time check (DECISIONS Nachtrag 21.12.2026 (5)) */
+static bool LambdaProvenInit(FcComp* cm, FcExpr* initializer) { return cm->sh->rr->provenLambdas && fcDictHas(cm->sh->rr->provenLambdas, initializer); }
 static void CompileArrayAlloc(FcComp* cm, FcList* ranks, int rankIndex, bool byteBuffer);
 static bool IsByteBuffer(const FcTypeRef* type, int rank) { return ((type ? fcTrArrayWidthCode(type, rank) : 0) & 0x100FF) == (0x10000 | AE_U8); }
 static bool IsWordBuffer(const FcTypeRef* type, int rank) { return ((type ? fcTrArrayWidthCode(type, rank) : 0) & 0x100FF) == (0x10000 | AE_Word); }
@@ -1684,7 +1686,7 @@ static FcProto* CompileFieldInitProto(FcComp* cm, FcRtClass* rc, FcTypeRef* type
             CompileExprFor(inner, initializer, arrayRanks && arrayRanks->count > 0 ? 0 : (type ? fcTrWidthCode(type) : 0));
             if (isStatic) EmitClaimToScope(inner, 0xFFFF, MayBeUnclaimed(cm, initializer), false);
         }
-        if (!(arrayRanks && arrayRanks->count > 0)) EmitCheckLambdaSignatureIfNeeded(inner, type);
+        if (!(arrayRanks && arrayRanks->count > 0) && !LambdaProvenInit(cm, initializer)) EmitCheckLambdaSignatureIfNeeded(inner, type);
     } else if (arrayRanks && arrayRanks->count > 0 && arrayRanks->items[0] != NULL) {
         if (line > 0) fcChunkMarkLine(CC_, inner->chunk, CurrentSourceIndex(inner), line);
         if (!isStatic) E_op(inner, OP_LoadThis);
@@ -2088,7 +2090,7 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
             int classArrayCode;
             if (vd->initializer != NULL) {
                 CompileExprFor(cm, vd->initializer, vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : 0);
-                if (vd->arrayRanks->count == 0) EmitCheckLambdaSignatureIfNeeded(cm, vd->type);
+                if (vd->arrayRanks->count == 0 && !LambdaProvenInit(cm, vd->initializer)) EmitCheckLambdaSignatureIfNeeded(cm, vd->type);
             } else if (autoArrayAlloc) CompileArrayAlloc(cm, vd->arrayRanks, 0, IsByteBuffer(vd->type, vd->arrayRanks->count));
             else if (vd->arrayRanks->count == 0 && (zero = DefinedZeroOf(cm, vd->type)) != NULL) EmitLoadConst(cm, zero);
             else EmitLoadConst(cm, fcMakeUndefined(c));

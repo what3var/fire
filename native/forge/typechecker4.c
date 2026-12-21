@@ -997,6 +997,8 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->treeTypes) resolved->treeTypes = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->treeToCompiled) resolved->treeToCompiled = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->provenMembers) resolved->provenMembers = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->lambdaStores) resolved->lambdaStores = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->provenLambdas) resolved->provenLambdas = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->bitsOf) resolved->bitsOf = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->contextParamTypes) resolved->contextParamTypes = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->methodRefs) resolved->methodRefs = fcDictNew(c, FC_KEY_PTR);

@@ -57,6 +57,9 @@ typedef struct FcResolveResult {
     bool noShadowGlobals;
     FcDict* staticInitDeps;        /* "Class\x01Field" -> FcList* of "Class\x01Field" */
     FcDict* provenMembers;         /* AstNames.ProveMember: ConditionalAccessExpr* */
+    FcDict* lambdaStores;          /* Expr* (the value of an assignment, a `with` set) -> FcTypeRef*: a store into a lambda declaration of a value not proven to fit it -
+                                    * the compiler checks it as a declaration does (CheckLambdaSignature, CheckLambdaTypes; DECISIONS Nachtrag 21.12.2026 (5)) */
+    FcDict* provenLambdas;         /* Expr* (set): the initializer of a lambda declaration (a variable, a field) proven to fit it - no run-time check */
     FcDict* bitsOf;                /* TypeChecker.BitsOf: Expr* -> bits + 1 */
     FcDict* colorColor;            /* IdentifierExpr* (set): the root of `E.I` read as the type E although a variable or member E of that type is in scope (SPEC 4.1.1) */
     FcDict* methodRefs;            /* MemberExpr* -> FcMethodRef*: a method used as a value (`obj.Method`, `Class.StaticMethod`; the type checker, SPEC 4.2.2) */

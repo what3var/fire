@@ -578,6 +578,7 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
         if (v->initializer) {
             target = WithInitializerUnit(t, target, v->type, v->arrayRanks->count, init);
             CheckAssignable(t, init, target, v->h.line, TF(t, "'%s'", v->name), TC_AssignCode, v->initializer);
+            if (v->arrayRanks->count == 0) NoteLambdaInit(t, v->initializer, init, target);
             if (v->arrayRanks->count == 0 && v->type != NULL) GuardLocalValue(t, v->initializer, init, target, v->type, v->name);
         }
         if (stIsValueKind(target) && target->nul != NUL_Defined && v->arrayRanks->count == 0)
@@ -978,6 +979,7 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
                 init = InferExpected(t, f->initializer, declaredField);
                 if (declaredField) declaredField = WithInitializerUnit(t, declaredField, f->type, f->arrayRanks->count, LiteralType(t, f->initializer));
                 if (declaredField) CheckAssignable(t, init, declaredField, f->h.line, TF(t, "field '%s'", f->name), TC_AssignCode, f->initializer);
+                if (declaredField && f->arrayRanks->count == 0) NoteLambdaInit(t, f->initializer, init, declaredField);
                 break;
             }
             case SK_MethodDecl: {
@@ -2118,6 +2120,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
         bool outerCut = t->cutStore;
         t->cutStore = a->value->kind == EK_BinaryExpr && ((FcBinaryExpr*)a->value)->left == a->target;
         CheckAssignableAt(t, value, target, a->h.line, what, TC_AssignCode, a->value, parameter);
+        NoteLambdaStore(t, a->value, value, target);
         if (indexedArray != NULL) { CheckWidthElementStore(t, indexedArray, value, a->value, a->h.line); NoteDynamicElementStore(t, indexedArray, value, a->value); }
         /* (an element store through an array whose type is not known here - `any a = buf; a[0] = 300`: the run time checks that a number fits the element's
          * width, like `!` - TYPING 8 phase 4; a compound assignment cuts, as in the width's arithmetic) */

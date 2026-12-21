@@ -1295,6 +1295,11 @@ static void CompileIdentifierLoad(FcComp* cm, FcIdentifierExpr* id) {
     }
 }
 
+/* a store into a lambda declaration of a value the type checker did not prove to fit it: checked as a declaration is (lambdaStores - DECISIONS Nachtrag 21.12.2026 (5)) */
+static void EmitLambdaStoreCheck(FcComp* cm, FcExpr* value) {
+    void* type;
+    if (cm->sh->rr->lambdaStores && fcDictTry(cm->sh->rr->lambdaStores, value, &type)) EmitCheckLambdaSignatureIfNeeded(cm, (const FcTypeRef*)type);
+}
 static void CompileWith(FcComp* cm, FcWithExpr* with) {
     FcCtx* c = CC_;
     int i;
@@ -1311,6 +1316,7 @@ static void CompileWith(FcComp* cm, FcWithExpr* with) {
             E_op(cm, takeValue->op == UOP_TryTake ? OP_TryTakeToObject : OP_TakeToObject);
         } else {
             CompileExpr(cm, set->value);
+            EmitLambdaStoreCheck(cm, set->value);
             claim = MayBeUnclaimed(cm, set->value);
         }
         EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, set->name), fcRpFieldUnit(cm, set->name));
@@ -1349,6 +1355,7 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
                 EmitTakeToScope(cm, 0xFFFF, ((FcUnaryExpr*)a->value)->op == UOP_TryTake);
             } else {
                 CompileExpr(cm, a->value);
+                EmitLambdaStoreCheck(cm, a->value);
                 EmitClaimToScope(cm, 0xFFFF, MayBeUnclaimed(cm, a->value), false);
             }
             EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, me->name), fcRpFieldUnit(cm, me->name));
@@ -1364,6 +1371,7 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
     if (a->target->kind == EK_UnaryExpr && ((FcUnaryExpr*)a->target)->op == UOP_Dereference) {
         CompileExpr(cm, ((FcUnaryExpr*)a->target)->operand);
         CompileExpr(cm, a->value);
+        EmitLambdaStoreCheck(cm, a->value);
         E_op(cm, OP_PtrWrite);
         return;
     }
@@ -1377,6 +1385,7 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
             E_op(cm, takeElement->op == UOP_TryTake ? OP_TryTakeToArray : OP_TakeToArray);
         } else {
             CompileExpr(cm, a->value);
+            EmitLambdaStoreCheck(cm, a->value);
             if (MayBeUnclaimed(cm, a->value)) E_op(cm, OP_ClaimToArray);
         }
         NoteReceiverTypeArgs(cm, (FcExpr*)ix);
@@ -1396,11 +1405,13 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
     if (r->kind == RR_ImplicitThisMember && (MayBeUnclaimed(cm, a->value) || IsSetterClaim(cm, a))) {
         E_op(cm, OP_LoadThis);
         CompileExpr(cm, a->value);
+        EmitLambdaStoreCheck(cm, a->value);
         EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
         EmitSetFieldClaim(cm, id->name, IsSetterClaim(cm, a));
         return;
     }
     CompileExpr(cm, a->value);
+    EmitLambdaStoreCheck(cm, a->value);
     switch (r->kind) {
         case RR_Local:
             EmitCheckUnitIfNeeded(cm, r->requiredUnit);
@@ -1444,6 +1455,7 @@ static void CompileMemberStore(FcComp* cm, FcAssignExpr* a, const char* name) {
     } else {
         bool setterValue;
         CompileExpr(cm, a->value);
+        EmitLambdaStoreCheck(cm, a->value);
         setterValue = IsSetterClaim(cm, a);
         if (setterValue || MayBeUnclaimed(cm, a->value)) {
             EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, name), fcRpFieldUnit(cm, name));

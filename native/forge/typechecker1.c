@@ -606,6 +606,36 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
     }
     return ValueFits(t, v, w, pos) ? true : RelNo(why, NULL);
 }
+/* A value proven to be what a lambda declaration `target` takes - a lambda with its number of parameters whose parameters take the declared types (what
+ * CheckLambdaSignature and CheckLambdaTypes check at run time), or undefined: the run-time check is left out ("Da wo es bewiesen ist, sparen wir uns
+ * natürlich die prüfungen", DECISIONS Nachtrag 21.12.2026 (5)). A value from `any`, a lambda whose parameters are not known (`lambda`, default values)
+ * is not proven. */
+static bool LambdaProven(FcTC* t, const FcST* value, const FcST* target) {
+    bool loose, fits;
+    if (value == NULL || target == NULL || target->kind != STK_Lambda || !target->lambdaShape || target->selector) return false;
+    if (value->kind == STK_Undefined) return true;
+    if (value->kind != STK_Lambda || value->selector || value->paramCount < 0 || value->paramCount != target->paramCount) return false;
+    if (target->params && target->params->count > 0 && (value->params == NULL || value->params->count != target->params->count)) return false;
+    loose = t->anyArgsLoose;
+    t->anyArgsLoose = false;
+    fits = TypeFitsAt(t, value, target, REL_VALUE, 0, NULL);
+    t->anyArgsLoose = loose;
+    return fits;
+}
+/* A store of `value` into the lambda declaration `target` (an assignment to a variable, a field, a property, a static field, an element; a `with` set): when
+ * the value is not proven to fit, the compiler checks it as a declaration does (lambdaStores) - DECISIONS Nachtrag 21.12.2026 (5) */
+static void NoteLambdaStore(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target) {
+    if (valueExpr == NULL || target == NULL || target->kind != STK_Lambda || !target->lambdaShape || target->lambdaRef == NULL || target->selector) return;
+    if (valueExpr->kind == EK_UnaryExpr && (((FcUnaryExpr*)valueExpr)->op == UOP_Take || ((FcUnaryExpr*)valueExpr)->op == UOP_TryTake)) return;
+    if (LambdaProven(t, value, target)) fcDictRemove(t->rr->lambdaStores, valueExpr);
+    else fcDictPut(t->rr->lambdaStores, valueExpr, (void*)target->lambdaRef);
+}
+/* The initializer of a lambda declaration (a variable, a field): proven to fit, it is not checked at run time (provenLambdas) */
+static void NoteLambdaInit(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target) {
+    if (valueExpr == NULL) return;
+    if (LambdaProven(t, value, target)) fcSetAdd(t->rr->provenLambdas, valueExpr);
+    else fcDictRemove(t->rr->provenLambdas, valueExpr);
+}
 /* A ≤ B (TYPING 2): the one relation */
 static bool TypeFits(FcTC* t, const FcST* value, const FcST* target) { return TypeFitsAt(t, value, target, REL_VALUE, 0, NULL); }
 
@@ -1521,6 +1551,7 @@ static const FcST* Declared(FcTC* t, const FcTypeRef* type, int arrayRanks, FcDi
     if (type == NULL || fcTrIsInferred(type)) return NULL;
     if (type->pointerDepth > 0) return ST_DYNAMIC;
     result = streq0(type->baseName, "lambda") ? DeclaredLambda(t, type->lambdaSignature, map) : FromName(t, WrittenTypeName(t, type, map), map);
+    if (result->kind == STK_Lambda && result->lambdaShape && type->lambdaSignature != NULL) { FcST* r = stCopy(TC_, result); r->lambdaRef = type; result = r; }   /* (the store check: lambdaStores) */
     if (result->kind == STK_Dynamic && !result->declaredAny && result->typeParam == NULL && type->namespaces && type->namespaces->count > 0) {
         const char* resolved = NameOf(t, type);
         if (!streq0(resolved, type->baseName) && tcKnown(t, resolved)) result = stClassOf(TC_, resolved, NULL);
