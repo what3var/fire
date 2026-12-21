@@ -25,6 +25,13 @@ List". (3) `undefined lambda f = () => 5`: ein Lambda, das einen Wert liefert, b
 2: Wie wäre zusätzlich "x is generic List"? Das würde uns die unterscheidung zwischen nicht generischem typ und irgendeinem generischen ermöglichen
 3: Ja, wie bei aufrufen in methoden."**
 
+**Nachfrage** zu `is generic List`: (a) Soll `generic List` auch als deklarierter Typ (Parameter, Feld, Variable) und im Cast (`x!generic List`)
+erlaubt sein, oder nur bei `is`? (b) Vorschlag für einen Wert vom Typ `generic List` (auch die Variable aus `if (x is generic List l)`): Lesen
+liefert `any` (`l[0]`, `foreach`), Schreiben (`l.Add(v)`) wird zur Laufzeit gegen das echte Typargument geprüft - wie die rohe Form heute. Überall
+erlauben mit dem Verhalten aus (b), oder nur bei `is`?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Überall erlauben"**
+
 ### Nachtrag 21.12.2026 (6): Rückgabetyp im Lambda-Cast, Lücken der Lambda-Prüfung, Typargumente sind Pflicht
 
 **Fragen** (aus der Umsetzung von Nachtrag (5)): (1) Wie schreibt man einen Rückgabetyp im Lambda-Cast (`x!lambda<int>` nennt nur Parameter)?
