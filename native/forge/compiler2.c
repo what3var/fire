@@ -1306,7 +1306,14 @@ static void CompileIdentifierLoad(FcComp* cm, FcIdentifierExpr* id) {
 /* a store into a lambda declaration of a value the type checker did not prove to fit it: checked as a declaration is (lambdaStores - DECISIONS Nachtrag 21.12.2026 (5)) */
 static void EmitLambdaStoreCheck(FcComp* cm, FcExpr* value) {
     void* type;
-    if (cm->sh->rr->lambdaStores && fcDictTry(cm->sh->rr->lambdaStores, value, &type)) EmitCheckLambdaSignatureIfNeeded(cm, (const FcTypeRef*)type);
+    const char* text;
+    if (!cm->sh->rr->lambdaStores || !fcDictTry(cm->sh->rr->lambdaStores, value, &type)) return;
+    /* (an element of an array: the array checks the number of parameters with its own message - only the types here) */
+    if (cm->sh->rr->lambdaElementStores && fcDictHas(cm->sh->rr->lambdaElementStores, value)) {
+        if ((text = LambdaTypesText(cm, (const FcTypeRef*)type)) != NULL) { E_op(cm, OP_CheckLambdaTypes); E_u16(cm, E_str(cm, text)); }
+        return;
+    }
+    EmitCheckLambdaSignatureIfNeeded(cm, (const FcTypeRef*)type);
 }
 static void CompileWith(FcComp* cm, FcWithExpr* with) {
     FcCtx* c = CC_;

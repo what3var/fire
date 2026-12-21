@@ -77,7 +77,7 @@ namespace SparkApp {
             holder.Add(SparkApp.TextEditor.Row("menu.edit.findInFiles", "Ctrl+Shift+F", SparkApp.Icons.Find(), true, func () on this => { this.FindInFiles() }))
         }
 
-        static UI.MenuItem Row(string key, string shortcut, UI.Geometry icon, bool enabled, any action) {
+        static UI.MenuItem Row(string key, string shortcut, UI.Geometry icon, bool enabled, lambda action) {
             var m = new UI.MenuItem(I18n.Text("spark", key), take action)
             m.Shortcut = shortcut
             if (icon != undefined) { m.Icon = take icon }

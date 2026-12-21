@@ -46,6 +46,20 @@ müsste auch schon bei der übergabe an den konstruktor werfen. Das sollte auf j
 
 **Antwort des Besitzers, 21.12.2026** (wörtlich): **"Die Erweiterung, wie du sie beschreibst, wäre schön."**
 
+**Umgesetzt** (21.12.2026; Fragen 1, 2 und 3b - 3a ist offen): (2) Jede Stelle, an der ein Lambda in eine Lambda-Deklaration geht, prüft Anzahl und
+Typen seiner Parameter wie eine Deklaration (`CheckLambdaSignature`, `CheckLambdaTypes`): auch die Zuweisung an eine vorhandene Variable, ein Feld (auch
+über `this` und ein anderes Objekt), eine Property, ein statisches Feld, ein Element eines Arrays oder einer `List`, ein `with` und ein `return` - VM und
+nativ, auch der alte Fall `lambda<Animal>`/`Dog`. Wo der Typprüfer bewiesen hat, dass der Wert passt (ein Lambda-Literal, ein Wert eines passenden
+Lambda-Typs, `undefined`), wird nichts geprüft, jetzt auch bei Deklarationen und Feld-Initialwerten (`lambdaStores`/`provenLambdas`). (1) Ein Lambda aus
+`any` verhält sich wie ein Objekt aus `any`: in eine Lambda-Deklaration (Variable, Parameter auch `lambda<T>`, Feld, Zuweisung, Rückgabe) nur mit Cast -
+`TC001`/`TC002`/`TC003`, in Lax eine Warnung, in Strict ein Fehler, mit dem Hinweis `raw!lambda<int>`. `x!lambda<int, Dog>` und `x is of lambda<int> l`
+behalten die Parametertypen und prüfen sie zur Laufzeit (der Test ohne Ausnahme); einen Rückgabetyp nennt der Cast nicht (die Syntax hat keine Form
+dafür - offen). `lambda<T>` prüft gegen das Typargument von `T` dort, wo der Code läuft (Objekt, Basisklasse, Aufruf): `new Box<string>(raw)` mit einem
+`(int x)`-Lambda wirft schon im Konstruktor, `Box<any>` (und die Rohform) wie `lambda<any>`; ein Lambda mit einem Typparameter der eigenen Klasse
+(`(T x) => x`) geht weiter. (3b) `Http.Server.OnError` nimmt `lambda<Exception>`, `Http.Pages.OnError` `lambda<Http.PageError>`; die Aufrufer und
+`networking/http.md` schreiben den Typ. Angepasst: `ui`/`ui.docking` (`lambda onClick` an `MenuItem`, `AddButton`, `AddItem`, `AddSplitButton`, `Texts.Row` und den Konstruktoren), spark `Workbench` (`!lambda`) und die `Row` von `TextEditor` und `markup` (`lambda action`); `build --check` aller Projekte
+zeigt sonst keinen neuen Fall. ([SPEC](spec/SPEC.md) 5.1, [TYPING](spec/TYPING.md) Phase 4; Fälle types 3194-3195, native 5642-5644.)
+
 ### Nachtrag 21.12.2026 (4): Einheiten-Casts über Dimensionen (R5), typisierte Lambdas in `lambda<any>`
 
 **Frage 1** (R5, TYPING Phase 4): `x:cm` und der Cast `x!int:cm` rechnen einen Wert einer anderen Dimension um (`5kg:cm` ist `5000cm`), auch

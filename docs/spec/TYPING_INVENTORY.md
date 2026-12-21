@@ -51,7 +51,10 @@ result, which is not known before the call, is checked at every call of a lambda
 object is no list, a `$type` must fit the declared type of its place, `JsonException` with the path; `native/5624`). R5 is closed as allowed
 (owner, 21.12.2026): SPEC 3.1 says `:` never fails and `5kg:cm` is `5000cm`, also through `any`; the type checker warns for plain `:` across known
 dimensions (`TC053`; `native/5641`). R4 is strict for a declared `any` parameter too (owner, 21.12.2026): a typed lambda parameter does not take
-every value (`TC002`/`TC038`, the `ArgumentException` at run time; `native/5640`). R2 and R3 went with phase 2.
+every value (`TC002`/`TC038`, the `ArgumentException` at run time; `native/5640`). R2 and R3 went with phase 2. Since Nachtrag (5) (21.12.2026) R4
+holds for every store: an assignment, a `with` and a `return` check a lambda as a declaration does (only a value the type checker proved to fit is
+not checked, there and in declarations); a lambda from `any` wants a cast as an object does (`x!lambda<int>`, `x is of lambda<int> l` keep the
+parameter types), and `lambda<T>` checks against the type argument of `T` (`native/5642`-`5644`, `types/3194`-`3195`).
 
 ## 4. Run time: too strict (a right value is rejected)
 
@@ -123,7 +126,10 @@ for objects (:1494), the cast (cppgenerator6.c:649). `char` without `defined` ge
 *Phase 4 (21.12.2026; the line numbers above are those of the inventory):* `char` gets its guard in `fcDkOf` (bytecode.c) and `fcGuardNeeded`
 (typechecker1.c); a lambda's parameter types are in its proto (`paramTypes`, compiler2.c `CompileLambda`/`CompileMethodRef`) and its `Lam.ptypes`,
 compared by `checkLambdaTypes` (fire_rt.h; emitted after `CheckLambdaSignature` by `EmitCheckLambdaSignatureIfNeeded`, compiler.c), the call's
-result guard is put by `CallLambda` (typechecker3.c); a store through an array of unknown type is `CheckElementWidth` (`checkElementWidth`,
+result guard is put by `CallLambda` (typechecker3.c); since Nachtrag (5) the type checker marks the stores it cannot prove (`lambdaStores`, the
+proven initializers `provenLambdas`: `NoteLambdaStore`/`NoteLambdaInit`, typechecker1.c) and the compiler checks them (`EmitLambdaStoreCheck`,
+compiler2.c); a parameter of a type parameter is `t:$k@Class` in the text, resolved by the running code (`checkLambdaTypesT`, `lamTArgDesc`,
+fire_rt.h; `vmLamTRes`, vm_run.c; `xLamTypesText`, cppgenerator8.c); a store through an array of unknown type is `CheckElementWidth` (`checkElementWidth`,
 fire_rt.h; marked by `InferAssign`, typechecker2.c); JSON checks the declared type in `jsBuildObject` (`jsCheckDeclared`, fire_json.h).
 
 ## 11. Phase 0: what the new rules would reject (measured 20 December 2026)

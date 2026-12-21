@@ -119,6 +119,33 @@ The lambdas of `await on`, `fire on` and `fire global` get the values of their a
 arguments, with no conversion at run time (there is no type to write for them).
 An optional callback is declared `any` (or `lambda` and checked for `undefined`).
 
+### A lambda from `any`
+
+A lambda whose type is not known (`any`) goes into a lambda type as an object goes into a class: with a cast. Without one the type checker warns in
+lax mode and stops in strict mode (`TC001`/`TC002`/`TC003`). The cast `x!lambda<int>` and the test `x is of lambda<int> l` keep the parameter types and
+check them at run time - the number of parameters and that each takes what the declaration passes - and so does every store into a lambda type the
+compiler cannot prove: an assignment to a variable, a field, a property, an element of an array or a `List`, a `with`, a `return`. A lambda the compiler
+proved to fit (a lambda literal, a value of a fitting lambda type) is not checked again.
+
+```fire
+class Box<T> {
+    public any lambda<T> f
+    construct(any lambda<T> g) { this.f = g }
+}
+any raw = (int x) => x * 2
+any lambda<int> twice = raw!lambda<int>          // checked: one parameter that takes an int
+print(twice(4))                                  // 8
+if (raw is of lambda<string> s) { print("no") }  // false: it takes no string
+var ints = new Box<int>(raw!lambda<int>)
+print(ints.f(5))                                 // 10
+// new Box<string>(raw!lambda<string>)           // ArgumentException: the lambda takes 'int' as parameter 1, its declaration passes 'string'
+// twice = raw                                   // warning TC001 (error in strict mode): write 'raw!lambda<int>'
+```
+
+`lambda<T>` is checked against the type argument of `T` where the code runs - of the object, of its base class, of the call: a `Box<string>` takes no
+`(int x)` lambda, a `Box<any>` (and the raw form `new Box()`) only one whose parameter takes every value, as `lambda<any>`. A cast names no result type
+(`x!lambda<int>` has none): the result is checked at the call, as for every lambda from `any`.
+
 ## Captured values
 
 A lambda can use local variables of the method it is created in. A word where the variable is used says how the lambda gets it:

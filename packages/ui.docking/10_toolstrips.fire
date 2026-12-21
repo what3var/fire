@@ -175,7 +175,7 @@ namespace UI.Docking {
         bool arrowHot = false
         UI.MenuPopup menu
 
-        construct(string text = "", any onClick = undefined) : base(text, onClick) {
+        construct(string text = "", lambda onClick = undefined) : base(text, onClick) {
             this.Items = new List<UI.MenuItem>()
         }
 
@@ -188,7 +188,7 @@ namespace UI.Docking {
             return item
         }
 
-        public UI.MenuItem AddItem(string header, any onClick = undefined) {
+        public UI.MenuItem AddItem(string header, lambda onClick = undefined) {
             var item = new UI.MenuItem(header, onClick)
             item.TakeTo(this)
             this.Items.Add(item)
@@ -593,7 +593,7 @@ namespace UI.Docking {
 
         // ---- adding items ----
 
-        public UI.Docking.ToolStripButton AddButton(string text, any onClick = undefined, UI.Geometry icon = undefined) {
+        public UI.Docking.ToolStripButton AddButton(string text, lambda onClick = undefined, UI.Geometry icon = undefined) {
             var b = new UI.Docking.ToolStripButton(text, onClick)
             // a symbol made in the call (UI.Icons.Folder()) is kept by the button, one of the caller stays theirs
             if (icon != undefined) { try icon.TakeTo(b) }
@@ -627,7 +627,7 @@ namespace UI.Docking {
             return c
         }
 
-        public UI.Docking.ToolStripSplitButton AddSplitButton(string text, any onClick = undefined, UI.Geometry icon = undefined) {
+        public UI.Docking.ToolStripSplitButton AddSplitButton(string text, lambda onClick = undefined, UI.Geometry icon = undefined) {
             var b = new UI.Docking.ToolStripSplitButton(text, onClick)
             if (icon != undefined) { try icon.TakeTo(b) }
             b.Icon = icon

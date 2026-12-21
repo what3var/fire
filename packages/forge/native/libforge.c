@@ -11407,6 +11407,7 @@ typedef struct FcResolveResult {
     FcDict* provenMembers;         /* AstNames.ProveMember: ConditionalAccessExpr* */
     FcDict* lambdaStores;          /* Expr* (the value of an assignment, a `with` set) -> FcTypeRef*: a store into a lambda declaration of a value not proven to fit it -
                                     * the compiler checks it as a declaration does (CheckLambdaSignature, CheckLambdaTypes; DECISIONS Nachtrag 21.12.2026 (5)) */
+    FcDict* lambdaElementStores;   /* Expr* (set): a lambdaStores value stored into an element of an array - the array checks the number of parameters itself (its message) */
     FcDict* provenLambdas;         /* Expr* (set): the initializer of a lambda declaration (a variable, a field) proven to fit it - no run-time check */
     FcDict* bitsOf;                /* TypeChecker.BitsOf: Expr* -> bits + 1 */
     FcDict* colorColor;            /* IdentifierExpr* (set): the root of `E.I` read as the type E although a variable or member E of that type is in scope (SPEC 4.1.1) */
@@ -19775,6 +19776,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
         t->cutStore = a->value->kind == EK_BinaryExpr && ((FcBinaryExpr*)a->value)->left == a->target;
         CheckAssignableAt(t, value, target, a->h.line, what, TC_AssignCode, a->value, parameter);
         NoteLambdaStore(t, a->value, value, target);
+        if (indexedArray != NULL && fcDictHas(t->rr->lambdaStores, a->value)) fcSetAdd(t->rr->lambdaElementStores, a->value);
         if (indexedArray != NULL) { CheckWidthElementStore(t, indexedArray, value, a->value, a->h.line); NoteDynamicElementStore(t, indexedArray, value, a->value); }
         /* (an element store through an array whose type is not known here - `any a = buf; a[0] = 300`: the run time checks that a number fits the element's
          * width, like `!` - TYPING 8 phase 4; a compound assignment cuts, as in the width's arithmetic) */
@@ -23616,6 +23618,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->provenMembers) resolved->provenMembers = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->lambdaStores) resolved->lambdaStores = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->provenLambdas) resolved->provenLambdas = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->lambdaElementStores) resolved->lambdaElementStores = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->bitsOf) resolved->bitsOf = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->contextParamTypes) resolved->contextParamTypes = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->methodRefs) resolved->methodRefs = fcDictNew(c, FC_KEY_PTR);
@@ -29727,7 +29730,14 @@ static void CompileIdentifierLoad(FcComp* cm, FcIdentifierExpr* id) {
 /* a store into a lambda declaration of a value the type checker did not prove to fit it: checked as a declaration is (lambdaStores - DECISIONS Nachtrag 21.12.2026 (5)) */
 static void EmitLambdaStoreCheck(FcComp* cm, FcExpr* value) {
     void* type;
-    if (cm->sh->rr->lambdaStores && fcDictTry(cm->sh->rr->lambdaStores, value, &type)) EmitCheckLambdaSignatureIfNeeded(cm, (const FcTypeRef*)type);
+    const char* text;
+    if (!cm->sh->rr->lambdaStores || !fcDictTry(cm->sh->rr->lambdaStores, value, &type)) return;
+    /* (an element of an array: the array checks the number of parameters with its own message - only the types here) */
+    if (cm->sh->rr->lambdaElementStores && fcDictHas(cm->sh->rr->lambdaElementStores, value)) {
+        if ((text = LambdaTypesText(cm, (const FcTypeRef*)type)) != NULL) { E_op(cm, OP_CheckLambdaTypes); E_u16(cm, E_str(cm, text)); }
+        return;
+    }
+    EmitCheckLambdaSignatureIfNeeded(cm, (const FcTypeRef*)type);
 }
 static void CompileWith(FcComp* cm, FcWithExpr* with) {
     FcCtx* c = CC_;

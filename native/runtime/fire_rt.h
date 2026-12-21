@@ -4868,7 +4868,7 @@ FIRE_FN const char* lamSubstT(const char* declared, LamTRes res, void* rctx, cha
     return out;
 }
 FIRE_FN void checkLambdaTypesT(Value v, const char* declared, LamTRes res, void* rctx, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
-    char buf[2048];
+    char buf[512];   /* (small: the stack of a 16-bit target) */
     if (v.kind != K_Lambda || lamOf(v)->ptypes == NULL) return;
     checkLambdaTypes(v, lamSubstT(declared, res, rctx, buf, sizeof buf), isOf, ctx);
 }
@@ -4884,7 +4884,7 @@ FIRE_FN const char* fireLamTRes(void* rctx, const char* token, size_t n, const c
 /* `x is of lambda<int, T>` (TYPING phase 4): a lambda with that many parameters whose parameters take the declared types - as CheckLambdaSignature and
  * CheckLambdaTypes check them, without the exception */
 FIRE_FN bool lambdaIsOf(Value v, int nparams, const char* declared, LamTRes res, void* rctx, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
-    char buf[2048];
+    char buf[512];   /* (small: the stack of a 16-bit target) */
     if (v.kind != K_Lambda || lamOf(v)->nparams != (uint32_t)nparams) return false;
     if (!declared || !declared[0]) return true;
     return lambdaTypesFit(v, res ? lamSubstT(declared, res, rctx, buf, sizeof buf) : declared, isOf, ctx, NULL, NULL);

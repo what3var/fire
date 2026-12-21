@@ -968,13 +968,13 @@ supported.
   4.1, phase 3): an `int[]` is no `byte[]`, `float[]` or `IEnumerable<float>` - `byte b[] = ints` is `TC001` with the fix in the message,
   `copy!byte[] ints` (a new buffer, every element checked) or `copy$byte[] ints` (cut); an `IEnumerable<T>` takes an array, a buffer or a string only by its exact element type.
 - **`any` and `class` need a cast into a specific type:** a value whose static type is not known goes into a class, an interface, an enum,
-  `int`, `float`, `bool`, `char`, `word`, `string` or an array of these only with a cast (`a!Circle`, `a!int`, `a!string`, `a!int[]`) or where a
+  `int`, `float`, `bool`, `char`, `word`, `string`, an array of these or a lambda type (`lambda<int>`, `lambda<T>`; since 21.12.2026) only with a cast (`a!Circle`, `a!int`, `a!string`, `a!int[]`, `a!lambda<int>`) or where a
   test narrowed it (`if (a is of Circle c)`): otherwise a warning in lax mode and an error in strict mode (a value of a type the checker knows that does not fit is an error in both modes, 3.1) (`TC001`/`TC002`/`TC003`, the code of
   the place), at every place a value is assigned. One rule for every value whose type is not known: a declared `any` (a variable, a parameter, a
   field, a result declared `any`, a `var` initialized from one), the type `class`, and a value the checker has no type for - an element of a raw
   `List`, a member read or a call on `any`, the result of a native without a declared type, a member of a value of a type parameter. The value is
   still checked where it is assigned, at run time, as before. Method calls and member reads on such a value stay dynamic (`a.radius`). Not
-  reported: a lambda, `any` itself, a value of a type parameter, a value that is known to be a number of either kind (`int` or `float`), and a
+  reported: a lambda going into `lambda` without parameter types, `any` itself, a value of a type parameter, a value that is known to be a number of either kind (`int` or `float`), and a
   value whose expression already has an error (an unknown member, a wrong call) or that is a `throw` (it has no value). The checker knows some
   results the prelude declares `any`: `Math.Abs`, `Math.Min`, `Math.Max`, `Math.Clamp` of values of one number type (with the same unit) and
   `Math.Round`, `Math.Floor`, `Math.Ceiling` of one have that type; `"5".TryToInt()` is an `int : any`, `TryToFloat()` a `float : any`;
@@ -2670,10 +2670,20 @@ strings for a `Bag<string>`, of the enum for a `Bag<Color>` (so `List<Dog>`, `Di
 enum as the type argument a `T item` takes only a value of that enum or `undefined`). A class whose name is a type parameter of some other generic class or method
 (`class A` next to `class Pair<A, B>`) is typed like any class outside of that class or method: only where the type parameter is in scope does the name mean it.
 
+**A lambda into a lambda declaration** (since 21.12.2026, DECISIONS Nachtrag (5), [TYPING](TYPING.md) phase 4): wherever a lambda goes into a
+`lambda<...>` declaration - a variable, a parameter, a field, a property, a static field, an element of an array or a `List`, an assignment, a `with`, a
+`return` - the run time checks the number of its parameters (`CheckLambdaSignature`) and that they take the declared types (`CheckLambdaTypes`: `The
+lambda takes 'string' as parameter 1, its declaration passes 'int' - ...`, an `ArgumentException`), except where the type checker proved it fits (a
+lambda literal, a value of a fitting lambda type, `undefined`): there nothing is checked. A value from `any` wants a cast, as above: `x!lambda<int, Dog>`
+checks the same and has that type (the parameter types; the cast names no result type), `x is of lambda<int> l` tests it without the exception and binds
+it. A parameter declared with a type parameter (`lambda<T>` in `Box<T>`, in `Apply<T>`) is checked against the type argument where the code runs:
+`new Box<string>(f)` takes no `(int x) => ...`; the raw form and `Box<any>` pass every value, so only a parameter without a type, `any` or a type
+parameter goes (as into `lambda<any>`); a call whose type arguments are not known is not checked.
+
 **Arrays of lambdas.** `lambda<int, int> fs[]` (and `int lambda<int> fs[]`) types the array, too: an element is a lambda with that many parameters or
 `undefined` - what a single `lambda<...>` declaration checks (the types of a signature are hints for the type checker). Anything else is an
 `ArgumentException` (`An element of an array of lambda with 2 parameter(s) must be a lambda with 2 parameter(s) (or undefined), not a lambda with 1
-parameter(s).`). `defined lambda<int> fs[]` only takes an array whose elements are all given. An array of trees
+parameter(s).`; since 21.12.2026 an element assigned from `any` also has the types of its parameters checked, as a lambda declaration does). `defined lambda<int> fs[]` only takes an array whose elements are all given. An array of trees
 (`lambda expression<T> es[]`) is an array of `LambdaExpression`; an array of selectors (`lambda member<T> xs[]`) stays untyped.
 
 **Defined arrays.** `defined` in front of the element type (`defined int a[]`, `defined float[32] v[]`, `defined bool f[8]`) makes the elements

@@ -3126,7 +3126,7 @@ namespace SparkMarkup {
             c.EndGroup()
         }
 
-        UI.MenuItem Row(string key, string shortcut, bool enabled, any action) {
+        UI.MenuItem Row(string key, string shortcut, bool enabled, lambda action) {
             var m = new UI.MenuItem(SparkMarkup.MarkupEditor.T(key), take action)
             m.Shortcut = shortcut
             m.Enabled = enabled
