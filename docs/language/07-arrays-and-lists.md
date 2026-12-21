@@ -59,13 +59,14 @@ An array stored in a variable or a field declared with the element type `int`, `
 
 ```fire
 int[8] small[4]                 // four 8-bit ints, made right here
-small[0] = 300
+small[0] = 300$int[8]           // `small[0] = 300` is TC001: 300 never fits an int[8]
 print(small[0])                 // 44 - cut to 8 bits like an int[8] variable
 var alias = small               // the same array
-alias[1] = 129
+alias[1] = 100
+alias[1] += 29                  // a compound assignment cuts too
 print(small[1])                 // -127
 byte raw[2]
-raw[0] = 263
+raw[0] = 263$byte
 print(raw[0])                   // 7 (0 .. 255)
 float[32] f[] = [1, 2.5]
 print(f[0])                     // 1 - the int became a float
@@ -485,21 +486,27 @@ print(magic.length)         // 4
 print(magic[1])             // 80
 foreach (b in header) { print(b) }
 var numbers = [1, 2, 300]
-magic = numbers             // a new buffer with the elements: 1, 2, 44 (numbers stays an array)
+magic = copy$byte[] numbers // a new buffer with the elements cut: 1, 2, 44 (numbers stays an array)
+magic = copy!byte[] numbers // ArgumentException: element 2 is 300 - '!' checks each element
 class Packet {
     byte data[16]           // made with the object
     byte extra[]            // undefined until something is assigned
 }
 ```
 
-- An array stored in a `byte` declaration (the initializer, a later assignment) becomes a **new buffer** with its elements: an `int` is cut to
-  8 bits (`300` becomes 44), `undefined` becomes 0, anything else is an `ArgumentException`. `byte grid[3][4]` is an array of three buffers.
-- An element of a buffer is always an `int` from 0 to 255: it is never `undefined`, and assigning something else (`magic[0] = "a"`,
-  `magic[0] = undefined`) is an `ArgumentException`.
+- Nothing is converted inside a container: an `int[]` (`var numbers = [1, 2, 300]`) is no `byte[]`, and storing it in a `byte` declaration
+  is the type checker's error `TC001`. `copy!byte[] x` makes a new buffer of its elements and throws for one that does not fit, `copy$byte[] x`
+  cuts them (`300` becomes 44). An array literal goes in directly when every element fits (`[0x89, 80, 78, 71]`); one that never fits is named
+  (`its element 2 (300) - 300 never fits a 'byte'`). An untyped array that reaches the declaration through `any` (with `x!byte[]`, or the warning
+  and the check) becomes a new buffer when every element is an `int` from 0 to 255 (`undefined` becomes 0), otherwise it is an
+  `ArgumentException`. `byte grid[3][4]` is an array of three buffers.
+- An element of a buffer is always an `int` from 0 to 255: it is never `undefined`. Writing one follows the rules of a `byte` variable - an `int`
+  that is not proven to fit needs `!byte` or `$byte`, `magic[i]++` and `magic[i] += 10` cut - and assigning something else through `any`
+  (`magic[0] = "a"`, `magic[0] = undefined`, `300`) is an `ArgumentException`.
 - `length`, `[i]`, `foreach`, `copy`/`flat` and `is of IEnumerable` work as for arrays; `print` shows `<buffer n bytes>`, JSON writes a buffer as
   base64 text.
 - A parameter `byte data[]` is a `byte` declaration too: an array given to it becomes a new buffer with its elements (what the method writes then
-  does not reach the array - the warning `TC032` says so for an array of a variable or a field), a buffer and `undefined` pass, anything else is an
+  does not reach the array; an `int[]` there is the error `TC002` - pass a buffer or `copy!byte[] x`), a buffer and `undefined` pass, anything else is an
   `ArgumentException` (`A byte buffer is declared here, not String.`). So the native backend knows what it holds: `b[i]` in a loop reads the byte
   in place.
 
@@ -510,15 +517,16 @@ words, just like `byte` holds a buffer of bytes:
 
 ```fire
 word regs[4]                // the same as new word[4]: four zero words
-word table[] = [1, 2, -1]   // -1 becomes the largest word
+word table[] = [1, 2, (-1)$word]   // (-1)$word is the largest word
 print(table)                // <buffer 3 words>
 print(table.length)         // 3 (words, not bytes)
 print(table[2])             // 18446744073709551615 on the desktop, 4294967295 on the ESP32
 regs[0] = regs[0] + 5       // an element is a word
 ```
 
-- An array stored in a `word` declaration becomes a new buffer: an `int` is cut to the width of a word, a `word` stays, `undefined` becomes
-  0, anything else is an `ArgumentException`. Writing an element takes an `int` or a `word`.
+- An array literal goes into a `word` declaration when every element fits a word (no negative one); an `int[]` needs `copy!word[] x` (checked) or
+  `copy$word[] x` (each element's bits). Through `any` an `int` that is negative or wider than the word is an `ArgumentException`, a `word`
+  stays, `undefined` becomes 0. Writing an element takes a `word`, or an `int` by a cast (`n!word`, `n$word`) unless it is a literal that fits.
 - `length` counts words; `[i]`, `foreach`, `copy`/`flat` and `++` work as for bytes. `ref table[i]` is not possible.
 - The words lie in memory in the byte order of the machine, each `Word.Bits / 8` bytes wide: **the size in bytes depends on the target**.
   That is why the functions that read or write bytes do not take a word buffer (an `ArgumentException`: "... not a word buffer"); JSON writes
@@ -527,7 +535,7 @@ regs[0] = regs[0] + 5       // an element is a word
 ### Bytes for functions of the packages
 
 The functions of the packages that **read** bytes - writing a file (`IO.File.WriteAllBytes`), a stream or a socket, hashing, compressing,
-sending to a device - take a buffer and also a plain array of ints from 0 to 255:
+sending to a device - take a buffer and also a plain array of ints from 0 to 255 (an element outside it is an `ArgumentException`):
 
 ```fire
 #import "filesystem"

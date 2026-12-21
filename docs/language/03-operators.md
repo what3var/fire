@@ -296,7 +296,8 @@ print(x??.Length)               // undefined: a number has no Length
 
 ## Conversions: `!`, `:` and `::`
 
-- `value!type` converts between numbers and `char`, cuts to a bit width (`300!int[8]`, `x!byte`) and casts objects to a derived class or an
+- `value!type` converts between numbers and `char`, to a bit width - checked: `x!byte` throws where the value does not fit, `x$byte` cuts
+  (`300$int[8]` is 44) - and casts objects to a derived class or an
   interface (`animal!Dog`) - see [Types](02-types.md#converting-). `x!int[]`, `x!Circle[]`, `x!int[][]` check that a value is an array of
   that element type and convert nothing. `!int`, `!float`, `!char` convert (`2.6!int` is 3, a tie rounds to even like C#'s `Convert.ToInt32`,
   not like C#'s cast `(int)`, which truncates - or throws for a boxed value); to check that a value of no known type is an int, test it:
