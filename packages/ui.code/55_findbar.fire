@@ -21,7 +21,7 @@ namespace UI.Code {
         [NoMarkup]
         public bool Floating = false
         // after Escape or the close button
-        public lambda OnClose
+        public undefined lambda OnClose
         // I18n.Subscribe: the count is written again in a new culture
         defined int cultureHandler = 0
 

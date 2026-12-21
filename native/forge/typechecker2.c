@@ -13,6 +13,7 @@ static void CheckSwitchOverEnum(FcTC* t, const char* enumName, FcList* caseValue
 static const FcST* Join(FcTC* t, FcList* types, FcExpr* site);
 static bool IsLocal(FcTC* t, const char* name);
 static void CheckConstructorAccess(FcTC* t, const char* className, int argc, int line);
+static void CheckBaseArgs(FcTC* t, FcList* baseArgs, int line);
 static const char* BaseClassName(FcTC* t);
 static void CheckRecordDecl(FcTC* t, FcClassDecl* decl);
 static void CheckOverrides(FcTC* t, FcClassDecl* decl);
@@ -1020,6 +1021,7 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
                 {
                     FcDict* ctorOuterParams = t->plainParams;
                     t->plainParams = PlainParams(t, c->params, c->body);
+                    t->baseArgs = c->baseArgs; t->baseArgsLine = c->h.line;
                     CheckBody(t, c->params, c->body, NULL, NULL, "");
                     t->plainParams = ctorOuterParams;
                 }
@@ -1088,6 +1090,7 @@ static void CheckBody(FcTC* t, FcList* parameters, FcBlockStmt* body, const FcST
             && p->arrayRanks->count == 0 && !p->byRef)
             DeclareLocalType(t, p->name, p->type, -1);
     }
+    if (t->baseArgs) { FcList* baseArgs = t->baseArgs; t->baseArgs = NULL; CheckBaseArgs(t, baseArgs, t->baseArgsLine); }
     for (i = 0; i < body->statements->count; i++) { KillStmt(t, (FcStmt*)body->statements->items[i]); Check(t, (FcStmt*)body->statements->items[i]); }
     Pop(t);
     t->returnType = previousReturn;
@@ -1338,6 +1341,8 @@ static const FcST* InferWithNull(FcTC* t, FcExpr* expr) {
 
 static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u);
 static const FcST* InferCutFromTarget(FcTC* t, FcTypeCoerceExpr* tc);
+static bool LambdaCastFromTarget(const FcTypeRef* tr);
+static const FcST* InferLambdaCast(FcTC* t, FcTypeCoerceExpr* tc, const FcST* operand);
 static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b);
 static const FcST* InferAssign(FcTC* t, FcAssignExpr* a);
 static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use);
@@ -1465,6 +1470,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             } else {
                 FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)expr;
                 const FcST* operand = Infer(t, tc->operand);
+                if (tc->targetClass && LambdaCastFromTarget(tc->targetClass)) return InferLambdaCast(t, tc, operand);
                 if (tc->targetClass) {
                     const FcST* castTarget = stOpenArray(TC_, DeclaredOrDynamic(t, tc->targetClass, 0, NULL));
                     CheckCast(t, operand, castTarget, tc->h.line);
@@ -1537,6 +1543,37 @@ static bool NeverKind(const FcST* ty, bool pointer) {
 #define TC_TypedCopyCode "TC050"
 #define TC_CutCode "TC051"
 /* `x$` takes its type from the declaration it goes to - a number, a width, a word or a char: the node becomes `x$T` (the compiler sees the type) */
+/* `x!lambda` and `x!lambda<int>` (DECISIONS Nachtrag 21.12.2026 (6), the owner: "Pflicht machen", and on `x!lambda<int>`: "genauso"): a lambda cast without a
+ * return type takes it from the declaration it goes to - `x!lambda` the whole type, `x!lambda<int>` the return type; with no lambda declaration there
+ * (`var v = raw!lambda`, an `any` parameter) it is TC055: the whole type is written `x!(int lambda<string>)` */
+static bool LambdaCastFromTarget(const FcTypeRef* tr) {
+    if (!streq0(tr->baseName, "lambda") || tr->arrayRank > 0) return false;
+    if (tr->lambdaSignature == NULL) return true;
+    return !tr->lambdaSignature->isSelector && !tr->lambdaSignature->isExpression && tr->lambdaSignature->returnTypeName == NULL;
+}
+static const FcST* InferLambdaCast(FcTC* t, FcTypeCoerceExpr* tc, const FcST* operand) {
+    const FcST* target = (FcExpr*)tc == t->declaredFor ? t->declaredTarget : NULL;
+    const FcST* castTarget;
+    const FcTypeRef* ref;
+    if (target == NULL || target->kind != STK_Lambda || !target->lambdaShape || target->selector) {
+        const char* written = tc->targetClass->lambdaSignature ? fcTrString(TC_, tc->targetClass) : "lambda";
+        const char* x = tc->operand->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)tc->operand)->name : "x";
+        const char* whole = tc->targetClass->lambdaSignature ? written : "lambda<…>";
+        ReportError(t, TC_LambdaCastTargetCode, TF(t, "'%s!%s' takes the return type%s from the lambda declaration it goes to - here there is none: write the whole type ('%s!(any %s)', '%s!(undefined %s)')",
+            x, written, tc->targetClass->lambdaSignature ? "" : " and the parameters", x, whole, x, whole), tc->h.line);
+        return tc->targetClass->lambdaSignature ? DeclaredOrDynamic(t, tc->targetClass, 0, NULL) : &fcSTLambda;
+    }
+    if (tc->targetClass->lambdaSignature == NULL) { castTarget = target; ref = LambdaRefOf(t, target); }
+    else {
+        FcST* r = stCopy(TC_, DeclaredOrDynamic(t, tc->targetClass, 0, NULL));
+        r->ret = target->ret;
+        castTarget = r;
+        ref = tc->targetClass;
+    }
+    CheckCast(t, operand, castTarget, tc->h.line);
+    if (ref) fcDictPut(t->rr->lambdaCasts, tc, (void*)ref);
+    return castTarget;
+}
 static const FcST* InferCutFromTarget(FcTC* t, FcTypeCoerceExpr* tc) {
     const FcST* operand = Infer(t, tc->operand);
     const FcST* target = (FcExpr*)tc == t->declaredFor ? t->declaredTarget : NULL;

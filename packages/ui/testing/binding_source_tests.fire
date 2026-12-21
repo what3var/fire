@@ -18,7 +18,7 @@ class BindingSourceTests {
     UI.Root MakeRoot(int height = 160) { return new UI.Root(new Framebuffer(240, height), systemScale: false) }
 
     // a list of SourceItem items whose rows are labels: the label reads the item (`Title`), `how` adds a second binding to the same label through `Binder`
-    UI.ListBox MakeList(UI.Root root, int count, lambda<UI.Label, UI.Element> binder) {
+    UI.ListBox MakeList(UI.Root root, int count, any lambda<UI.Label, UI.Element> binder) {
         var list = new UI.ListBox(0, 0, 200, 120)
         list.ItemTemplate = new UI.DataTemplate(func (any item) on this => {
             var panel = new UI.StackPanel()

@@ -532,7 +532,7 @@ not changed; the new container belongs where the copy goes, as for every copy. `
 return value, `undefined!Type`); `var x` without an initializer is an error (declare it with a type: `int x`). A value whose type is not known - declared `any`, of type `class`, or without a type the checker knows (an element of a raw `List`, a native without a declared type) - into a specific type wants a cast or an `is of` test (5.1).
 
 **`any`** is the type that accepts every value (also in strict mode); use it where every type is really allowed - everywhere else a declaration says what it holds. **`class`** holds object
-instances, arrays and buffers (not an `int`, a `string` or a lambda; [TYPING](TYPING.md) 2, since phase 2 - `is of class` the same since 21.12.2026); `undefined` goes to every type (it is the typed null). **A field and a property always have a type** (`int count`, `lambda<int> onTick`,
+instances, arrays and buffers (not an `int`, a `string` or a lambda; [TYPING](TYPING.md) 2, since phase 2 - `is of class` the same since 21.12.2026); `undefined` goes to every type (it is the typed null). **A field and a property always have a type** (`int count`, `undefined lambda<int> onTick`,
 `any value`): `var` is for local variables, because their type comes from the initializer (error `E4059`/`E4060`). That type is fixed for good, at run time
 too (`var n = 0; n += 0.5` is `TC001` and an `ArgumentException`; `var n = 0.` is a float) - **also for an array**: `var a = new int[n]` is an `int[]` at run time, typed
 exactly as `int a[] = new int[n]` is, so `a[0] = "x"` is the `ArgumentException` of an element of the wrong type (`An element of an array of int must be an int (or undefined), not String.`),
@@ -546,7 +546,7 @@ mode, an error in strict mode). **A method says what it returns** (`int Area()`,
 (`TC005`, a warning in lax mode, an error in strict mode; constructors, destructors and operators need none). A method that returns nothing is declared `undefined`; one that sometimes returns a
 value and sometimes nothing declares the type of the value, because `undefined` fits every type (a bare `return` is `return undefined`) - `any` is for methods that return values of different
 types. Operators can say it too (`bool operator==(any o)`). A declaration can say that it accepts values of every unit with `: any` (`float width : any`), or of every unit of one dimension with `: any m` (see 3.5); a declaration without a unit takes the unit of its initializer (`int a = 5mm` is in mm), without one it is unitless; only `var` takes any unit.
-A `lambda` type counts the parameters of the lambda it takes (`lambda` = none, `lambda<int, int>` = two); an optional callback is therefore declared `any`, because `undefined` is not a lambda.
+A `lambda` type counts the parameters of the lambda it takes (`lambda` = none, `lambda<int, int>` = two) and names its return type before `lambda` (`undefined lambda`, `int lambda<int, int>`; required in every declaration since 21.12.2026, `TC054`, 4.3); an optional callback is therefore declared `any`, because `undefined` is not a lambda.
 **Lambdas are typed**: a lambda takes the types of its parameters and of its result from the target it goes to - the typed parameter, field or variable
 (`int lambda<int, int> add = (x, y) => x + y`: `x` and `y` are `int`, the result must be an `int`); without such a target (`var f = ...`, an `any` parameter) the types
 written at its own parameters count (`var f = (int k, string s) => k`), and a parameter without one is `any` and said so (`TC004`). A lambda with another number of
@@ -824,10 +824,10 @@ class Window {
     public string title = "main"
     public undefined OnClick(string who) { print(this.title + " got " + who) }
     public static int Twice(int x) { return x * 2 }
-    public lambda<string> Handler() { return OnClick }   // a bare name: this.OnClick
+    public any lambda<string> Handler() { return OnClick }   // a bare name: this.OnClick
 }
 var w = new Window()
-lambda<string> h = w.OnClick          // bound to w
+any lambda<string> h = w.OnClick          // bound to w
 h("ok")                               // main got ok
 int lambda<int> t = Window.Twice
 print(t(21))                          // 42
@@ -843,7 +843,7 @@ handlers.Remove(w.OnClick)            // ... and unsubscribe - an equal referenc
   virtually, as `base.M()` does. Its parameters are typed by the target type (below) like those of a lambda written at that place (4.3,
   `int lambda<string> g = s => ...`): a value is converted and checked as for `(string s)`.
 - **Target type, overloads:** the reference needs a lambda type to go to - the declared type of the variable, field, property, parameter, return value,
-  element (`List<lambda<string>>.Add`, the index of `Dictionary<lambda<string>, int>`) it is assigned or passed to; at an overloaded call the one
+  element (`List<any lambda<string>>.Add`, the index of `Dictionary<any lambda<string>, int>`) it is assigned or passed to; at an overloaded call the one
   overload with a lambda parameter at that position. That type chooses the overload: of the methods `M` (static for `Class.M`, instance for
   `base.M`, either for the other forms) a call with as many arguments as the target has parameters reaches, without a `ref` parameter, those whose
   parameter types take the target's parameter types and whose result fits the target's result (a method that gives nothing fits no target with a
@@ -892,7 +892,7 @@ handlers.Remove(w.OnClick)            // ... and unsubscribe - an equal referenc
 
 ```
 class Runner {
-    public Execute(lambda<int> callback, int x) {
+    public int Execute(int lambda<int> callback, int x) {
         return callback(x)
     }
 }
@@ -904,27 +904,31 @@ print(r.Execute(doubleIt, 21))         // 42
 int lambda<int, int> adder = func (a, b) => { return a + b }
 print(adder(3, 4))                     // 7
 
-lambda greet = func () => { print("hi") }   // 'lambda' without '<...>' = 0 parameters
+undefined lambda greet = func () => { print("hi") }   // 'lambda' without '<...>' = 0 parameters; 'undefined': it gives nothing
 greet()
 ```
 
-`lambda` alone stands for a lambda without parameters; `lambda<P1,...,Pn>` for
-one with `n` parameters; an optional return type goes **before** `lambda`
-(`int lambda<int>`, not inside the angle brackets) – this makes the
-grammar unambiguous without needing a separator between return and
-parameter types. Unlike other type annotations (SPEC
-8.1: purely syntactic, not enforced at run time), for `lambda` the
-**number of parameters is actually checked** – and everywhere a
-value is assigned to a `lambda` annotation: in a `var`
-declaration with an initializer, and in every function call for a parameter
-typed this way (right at the start of the function body, before any
-user code runs). If the number of parameters does not match, that is a
-run-time error. The individual parameter/return **type names** themselves,
-on the other hand, are not checked (only their number) – a lambda does not reliably expose its
-parameter types at run time (dynamically typed
-language), and a parameter or return type that is itself a
-`lambda<...>` with a signature of its own (nested) is not
-supported.
+`lambda` alone stands for a lambda without parameters; `lambda<P1,...,Pn>` for one with `n` parameters; the **return type** goes **before** `lambda`
+(`int lambda<int>`, not inside the angle brackets) – this makes the grammar unambiguous without needing a separator between return and parameter
+types. **The return type is required** in every declaration that has a lambda type (since 21.12.2026, DECISIONS Nachtrag (6): "Pflicht machen") - a
+variable, a field, a property, a parameter, the return type of a method, a type argument (`List<undefined lambda<string>>`) and a parameter type of
+another lambda type (`int lambda<int lambda<int>> n`): a lambda that gives nothing is declared `undefined lambda<...>`, one that gives values of
+different kinds `any lambda<...>`. A lambda type without one there is the error `TC054` (in lax mode too). A selector (`lambda member<T>`, 8.13) and
+an expression tree (`lambda expression<T>`) name none. The return type is a promise of the declaration: every call of a lambda value whose type names
+a result (`int`, `float`, `bool`, `char`, `string`, a class, an enum) checks what it gives (`The result of the lambda 'g' is an int, not String.`);
+`undefined` and `any` check nothing.
+
+Unlike other type annotations (SPEC 8.1: purely syntactic, not enforced at run time), for `lambda` the **number and the types of the parameters are
+checked** wherever a lambda goes into a `lambda` declaration whose type checker could not prove it fits (5.1, *A lambda into a lambda declaration*):
+in a declaration with an initializer, an assignment, a return, and in every function call for a parameter typed this way (right at the start of the
+function body, before any user code runs; for a parameter typed by a type parameter at the call). If the number of parameters does not match, that is
+a run-time error (`ArgumentException`), and so is a lambda parameter that does not take the type the declaration passes.
+
+**Casts.** A value from `any` goes into a lambda declaration with a cast (5.1). `x!lambda` takes the whole type from the declaration it goes to
+(`int lambda<int> d = raw!lambda` checks the lambda as `int lambda<int>`), `x!lambda<int>` names the parameters and takes the return type from there;
+where no lambda declaration takes the value (`var v = raw!lambda`, an `any` parameter, an operand) that is the error `TC055`. The whole type is
+written in parentheses: `x!(int lambda<string>)`, and `x is of (int lambda<string>) l` is its test (true when the lambda takes those parameters; the
+result is checked at each call). `x!lambda<int>` and `x is of lambda<int> l` in a test keep the parameter types and give `any` as the result.
 
 ## 5. Classes
 
@@ -2675,12 +2679,19 @@ enum as the type argument a `T item` takes only a value of that enum or `undefin
 `return` - the run time checks the number of its parameters (`CheckLambdaSignature`) and that they take the declared types (`CheckLambdaTypes`: `The
 lambda takes 'string' as parameter 1, its declaration passes 'int' - ...`, an `ArgumentException`), except where the type checker proved it fits (a
 lambda literal, a value of a fitting lambda type, `undefined`): there nothing is checked. A value from `any` wants a cast, as above: `x!lambda<int, Dog>`
-checks the same and has that type (the parameter types; the cast names no result type), `x is of lambda<int> l` tests it without the exception and binds
-it. A parameter declared with a type parameter (`lambda<T>` in `Box<T>`, in `Apply<T>`) is checked against the type argument where the code runs:
-`new Box<string>(f)` takes no `(int x) => ...`; the raw form and `Box<any>` pass every value, so only a parameter without a type, `any` or a type
-parameter goes (as into `lambda<any>`); a call whose type arguments are not known is not checked.
+checks the same and has that type (the parameter types; the return type it takes from the declaration it goes to), `x!lambda` takes the whole type
+from there, `x!(int lambda<int, Dog>)` names it whole (4.3; without a lambda declaration to go to `x!lambda` and `x!lambda<int>` are `TC055`);
+`x is of lambda<int> l` and `x is of (int lambda<int>) l` test it without the exception and bind it. A parameter declared with a type parameter
+(`lambda<T>` in `Box<T>`, in `Apply<T>`) is checked against the type argument where the code runs: `new Box<string>(f)` takes no `(int x) => ...`; the
+raw form and `Box<any>` pass every value, so only a parameter without a type, `any` or a type parameter goes (as into `lambda<any>`). Since 21.12.2026
+(DECISIONS Nachtrag (6)) a lambda is also checked where it is passed to a parameter typed by a type parameter bound to a lambda type
+(`List<undefined lambda<string>>.Add(raw)`, `T item` of a `Holder<int lambda<int>>`) and to a `lambda<T>` parameter of a generic method whose type
+argument the type checker found from the other arguments (`Apply(f, s)` with `any s`: `T` is `any`, the lambda must take every value) - at the call,
+against the type the parameter has there; the arguments of `: base(...)` and of `base.M(...)` are checked as those of every other call (in the type
+checker too: `TC002` for `any`, a known type that does not fit is the error; the result of `base.M(...)` has the method's return type). A call through a receiver of type `any` (`anyObj.Apply(f, 1)`) knows no type argument: there the method's `lambda<T>` is not checked.
+Where the type checker proved the value fits, none of these checks is made.
 
-**Arrays of lambdas.** `lambda<int, int> fs[]` (and `int lambda<int> fs[]`) types the array, too: an element is a lambda with that many parameters or
+**Arrays of lambdas.** `any lambda<int, int> fs[]` (and `int lambda<int> fs[]`) types the array, too: an element is a lambda with that many parameters or
 `undefined` - what a single `lambda<...>` declaration checks (the types of a signature are hints for the type checker). Anything else is an
 `ArgumentException` (`An element of an array of lambda with 2 parameter(s) must be a lambda with 2 parameter(s) (or undefined), not a lambda with 1
 parameter(s).`; since 21.12.2026 an element assigned from `any` also has the types of its parameters checked, as a lambda declaration does). `defined lambda<int> fs[]` only takes an array whose elements are all given. An array of trees
@@ -2844,7 +2855,7 @@ class List : IEnumerable {
   Likewise a **base class** may carry type arguments: `class Home : Command<IDevice>` inherits from the generic class `Command<T>`. An interface is also allowed as the **type of a
   parameter** (`Use(IShape s)`).
 - **`Command`, `Command<T>`, `ICommand`, `ICommand<T>`** (part of the prelude): a command as an object. `Command` has the lambda field `Command` and `Execute()`, which
-  calls it; `Command<T>` has a `lambda<T> Command` and `Execute(T context)`. You assign the lambda (`c.Command = d => { ... }`), pass it to the constructor
+  calls it; `Command<T>` has a `any lambda<T> Command` and `Execute(T context)`. You assign the lambda (`c.Command = d => { ... }`), pass it to the constructor
   (`new Command<IDevice>(d => ...)`) or derive and override `Execute` (`class Home : Command<IDevice> { Execute(IDevice context) { ... } }`). Without a lambda `Execute` does nothing
   (returns `undefined`), otherwise it returns its result. `Device.DoCommand`/`DoCommands` (8.16) execute such commands with the device as the context.
   (A class of your own named `Command` collides with the prelude class.)

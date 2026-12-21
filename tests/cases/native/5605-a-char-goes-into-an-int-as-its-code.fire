@@ -1,7 +1,7 @@
 // TYPING 4.5 (phase 3): a char goes into an int as its code without a cast (widening); an int becomes a char only by '!', which throws for a value
 // that is no code point
 class H {
-    public static string Try(lambda f) {
+    public static string Try(any lambda f) {
         try { return "" + f() } catch (ArgumentException e) { return "throws" }
     }
     public static int Code(int c) { return c }

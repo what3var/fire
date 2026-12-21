@@ -233,7 +233,7 @@ namespace Spark.Services {
         public defined int Id = 0
         public string Command = ""
         public defined int Deadline = 0
-        public lambda<DebugReply> Done
+        public undefined lambda<DebugReply> Done
         construct() { }
     }
 
@@ -316,22 +316,22 @@ namespace Spark.Services {
         public defined int ConnectTimeout = 20000
 
         /// hello came (the sources are known); the main thread stops at its entry next.
-        public lambda OnConnected
+        public undefined lambda OnConnected
         /// A thread stopped (entry, breakpoint, step, pause, unhandled).
-        public lambda<DebugThread> OnStopped
+        public undefined lambda<DebugThread> OnStopped
         /// A thread was let run (continue, step) or a new one started (`thread`).
-        public lambda<DebugThread> OnRunning
+        public undefined lambda<DebugThread> OnRunning
         /// A thread of the program started / ended.
-        public lambda<DebugThread> OnThread
-        public lambda<DebugThread> OnThreadExited
+        public undefined lambda<DebugThread> OnThread
+        public undefined lambda<DebugThread> OnThreadExited
         /// A plugin brought sources (SourceFiles grew; the breakpoints in them are sent already).
-        public lambda OnSourcesAdded
+        public undefined lambda OnSourcesAdded
         /// A tracepoint (a breakpoint with a message) was passed: its text (the program does not stop).
-        public lambda<DebugLogLine> OnLog
+        public undefined lambda<DebugLogLine> OnLog
         /// The program ended (its code; undefined when the connection broke without `exited`).
-        public lambda<int> OnExited
+        public undefined lambda<int> OnExited
         /// What a handler threw (undefined: the text goes to the output).
-        public lambda<HandlerFault> OnFault
+        public undefined lambda<HandlerFault> OnFault
 
         /// What hello said: the engine ("vm", "native"), the transport, the process id, the target, the mode, the files and hashes of the sources (by
         /// index; undefined: the prelude, a library), the first source of the program itself, the main thread.
@@ -370,7 +370,7 @@ namespace Spark.Services {
         private byte chunk[]
         private List<DebugPending> pending
         private defined int nextId = 0
-        private lambda<string> framedWrite
+        private any lambda<string> framedWrite
         private bool framed = false
         // the breakpoints by file (full paths) and what was sent last ("" none yet)
         private Dictionary<string, List<DebugBreakpoint>> breakpoints
@@ -407,7 +407,7 @@ namespace Spark.Services {
         /// The framed transport over the program's stdio: `write` sends a line to its stdin; the caller hands every line of its stdout to Feed. The value
         /// of FIRE_DEBUG it gets (`stdio;token=T`).
         /// `board`: the program is on a board (uart) - it gets no FIRE_DEBUG, its hello has no token (it is the one on the line).
-        public string UseFramed(lambda<string> write, bool board = false) {
+        public string UseFramed(any lambda<string> write, bool board = false) {
             this.Reset()
             this.token = board ? "" : Net.SecureRandom.Hex(12)
             this.framedWrite = take write
@@ -756,7 +756,7 @@ namespace Spark.Services {
             }
         }
 
-        private undefined Raise(lambda<DebugThread> handler, DebugThread t, string source) {
+        private undefined Raise(any lambda<DebugThread> handler, DebugThread t, string source) {
             if (handler == undefined) { return }
             try { handler(t) } catch (Exception e) { HandlerFault.Report(this.OnFault, source, e) }
         }
@@ -909,7 +909,7 @@ namespace Spark.Services {
         }
 
         /// Sends a command (`fields`: more members as JSON text, "" none); `done` gets the answer (undefined: nobody waits). false: not connected.
-        public bool Request(string cmd, string fields, lambda<DebugReply> done) {
+        public bool Request(string cmd, string fields, undefined lambda<DebugReply> done) {
             var json = this.Command(cmd, fields)
             var p = new DebugPending()
             p.Id = this.nextId
@@ -958,7 +958,7 @@ namespace Spark.Services {
         }
 
         /// One step of a paused thread: `kind` "line" (over), "into", "out". `done` gets the answer (out at the top level: Ok false, it stays).
-        public bool Step(defined int thread, string kind, lambda<DebugReply> done = undefined) {
+        public bool Step(defined int thread, string kind, undefined lambda<DebugReply> done = undefined) {
             var t = this.ThreadOf(thread, false)
             if (kind == "out" && t != undefined && t.Depth == 0) {
                 var r = new DebugReply()
@@ -976,22 +976,22 @@ namespace Spark.Services {
         public bool Pause(int thread = undefined) { return this.Request("pause", DebugClient.ThreadField(thread), undefined) }
 
         /// The threads as the program has them (answer `threads`).
-        public bool ThreadsNow(lambda<DebugReply> done) { return this.Request("threads", "", take done) }
+        public bool ThreadsNow(undefined lambda<DebugReply> done) { return this.Request("threads", "", take done) }
 
         /// The call stack of a paused thread (DebugReply.Frames()).
-        public bool Trace(int thread, lambda<DebugReply> done) { return this.Request("trace", "\"thread\":" + thread, take done) }
+        public bool Trace(int thread, undefined lambda<DebugReply> done) { return this.Request("trace", "\"thread\":" + thread, take done) }
 
         /// The scope chain of a paused thread (DebugReply.Scopes()) in frame `frame` (0: the innermost, 1 its caller, ... as in Trace; an outer
         /// frame's values have refs of their own, they expand and set like the innermost one's).
-        public bool Scopes(int thread, lambda<DebugReply> done, int frame = 0) {
+        public bool Scopes(int thread, undefined lambda<DebugReply> done, int frame = 0) {
             return this.Request("scopes", "\"thread\":" + thread + DebugClient.FrameField(frame), take done)
         }
 
         /// The globals (DebugReply.Values("variables")); a thread first gives its own variables of the top level.
-        public bool Globals(int thread, lambda<DebugReply> done) { return this.Request("globals", DebugClient.ThreadField(thread), take done) }
+        public bool Globals(int thread, undefined lambda<DebugReply> done) { return this.Request("globals", DebugClient.ThreadField(thread), take done) }
 
         /// `this` of a paused thread in frame `frame` (DebugReply.Value(); undefined: none bound).
-        public bool This(int thread, lambda<DebugReply> done, int frame = 0) {
+        public bool This(int thread, undefined lambda<DebugReply> done, int frame = 0) {
             return this.Request("this", "\"thread\":" + thread + DebugClient.FrameField(frame), take done)
         }
 
@@ -999,22 +999,22 @@ namespace Spark.Services {
 
         /// The value of an expression in frame `frame` (0: the innermost) of a paused thread (DebugReply.Value(), named by the expression; it
         /// expands like a variable). The program evaluates it without changing anything: calls, assignments, `new` are refused (Ok false, the reason).
-        public bool Evaluate(int thread, string expression, lambda<DebugReply> done, int frame = 0) {
+        public bool Evaluate(int thread, string expression, undefined lambda<DebugReply> done, int frame = 0) {
             var fields = "\"thread\":" + thread + ",\"expression\":" + JsonWriter.Quote(expression)
             fields = fields + DebugClient.FrameField(frame)
             return this.Request("evaluate", fields, take done)
         }
 
         /// The fields or elements of a value (DebugReply.Values("children")).
-        public bool Expand(string reference, lambda<DebugReply> done) { return this.Request("expand", "\"ref\":" + JsonWriter.Quote(reference), take done) }
+        public bool Expand(string reference, undefined lambda<DebugReply> done) { return this.Request("expand", "\"ref\":" + JsonWriter.Quote(reference), take done) }
 
         /// Gives a value a new one (`literal`: a number, true/false, undefined, a string in quotes - DebugValue.Literal); DebugReply.Value() is the new one.
-        public bool Set(int thread, string reference, string literal, lambda<DebugReply> done) {
+        public bool Set(int thread, string reference, string literal, undefined lambda<DebugReply> done) {
             return this.Request("set", "\"thread\":" + thread + ",\"ref\":" + JsonWriter.Quote(reference) + ",\"value\":" + JsonWriter.Quote(literal), take done)
         }
 
         /// Ignores the unhandled exception a thread stands at (the throw gives undefined; the thread stays paused right after it).
-        public bool Resume(int thread, lambda<DebugReply> done = undefined) { return this.Request("resume", "\"thread\":" + thread, take done) }
+        public bool Resume(int thread, undefined lambda<DebugReply> done = undefined) { return this.Request("resume", "\"thread\":" + thread, take done) }
 
         /// Ends the program (exited follows).
         public bool Terminate(int code = 1) { return this.Request("terminate", "\"code\":" + code, undefined) }
@@ -1083,14 +1083,14 @@ namespace Spark.Services {
 
         public DebugClient Client
         /// A thread stopped (the stop at the entry only when RunAtEntry is false) - Client.OnStopped is the run's own.
-        public lambda<DebugThread> OnStopped
-        public lambda<ForgeEvent> OnBuild
-        public lambda<Diagnostic> OnDiagnostic
-        public lambda<string> OnOutput
-        public lambda<string> OnError
-        public lambda<string> OnState
+        public undefined lambda<DebugThread> OnStopped
+        public undefined lambda<ForgeEvent> OnBuild
+        public undefined lambda<Diagnostic> OnDiagnostic
+        public undefined lambda<string> OnOutput
+        public undefined lambda<string> OnError
+        public undefined lambda<string> OnState
         /// The program ended (its exit code) or did not build, start or connect (-1: Failure).
-        public lambda<int> OnExit
+        public undefined lambda<int> OnExit
 
         private BuildClient build
         private Job program = undefined

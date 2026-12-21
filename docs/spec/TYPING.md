@@ -286,7 +286,7 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    `float`), a base class of a declared class, `class` for a class or an array; a parameter without a type, `any`, a type parameter or one of an
    interface passes (the lambda checks its argument when it is called) - `The lambda takes 'Dog' as parameter 1, its declaration passes 'Animal' -
    a lambda must take every value its declaration passes.` A declaration parameter `any` passes every value: only a lambda parameter without a type,
-   `any` or a type parameter takes it - `lambda<any> f = (int x) => …` is an error in the type checker (`TC002`, `TC038` for a method, `TC001` for a
+   `any` or a type parameter takes it - `any lambda<any> f = (int x) => …` is an error in the type checker (`TC002`, `TC038` for a method, `TC001` for a
    lambda value of known type; lax and strict, a known false relation) and the `ArgumentException` at run time (owner, 21.12.2026: "Das sollten wir
    streng handhaben"; cases `types/3192`-`3193`, `native/5640`). The values of a probe are no declared `any`: a typed handler takes them. *Since
    21.12.2026* (DECISIONS Nachtrag (5)) the check runs at every place a lambda goes into a lambda declaration: also an assignment to an existing
@@ -294,11 +294,15 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    and a `return` - and nowhere the type checker proved the value fits (a lambda literal, a lambda of a fitting declared type, `undefined`): there no
    check is emitted, in declarations too ("Da wo es bewiesen ist, sparen wir uns natürlich die prüfungen"). A lambda from `any` behaves as an
    object from `any`: into a lambda declaration it wants a cast (`TC001`/`TC002`/`TC003`, a warning in lax mode, an error in strict mode: "write
-   'raw!lambda<int>'"); the cast `x!lambda<int, Dog>` and the test `x is of lambda<int> l` keep the parameter types (no return type: the cast has
-   no form for one) and check them as a declaration does. A parameter of a type parameter (`lambda<T>`) is checked against the type argument of `T`
+   'raw!lambda<int>'"); the cast `x!lambda<int, Dog>` and the test `x is of lambda<int> l` keep the parameter types and check them as a declaration
+   does. *Since 21.12.2026* (DECISIONS Nachtrag (6)) the cast names the return type in parentheses, `x!(int lambda<string>)` (the test `x is of (int
+   lambda<string>) l`); `x!lambda` takes the whole type of the lambda declaration it goes to, `x!lambda<int>` its return type, and without one there
+   both are the error `TC055`; a lambda type in a declaration must name its return type (`undefined lambda<int>`; `TC054`, lax and strict). A parameter of a type parameter (`lambda<T>`) is checked against the type argument of `T`
    where the code runs - of the object (`Box<string>` takes no `(int x)` lambda; the raw form and `Box<any>` pass every value, so only an untyped,
-   `any` or type-parameter parameter goes), of a base class (`IntBox : Box<int>`), of the call (`Apply<string>`; a call whose type arguments are not
-   known is not checked); a lambda typed with a type parameter of its own (`(T x) => x`) passes (cases `types/3194`-`3195`, `native/5642`-`5644`). What a lambda gives is not known before it is called (a lambda from `any`, one typed by
+   `any` or type-parameter parameter goes), of a base class (`IntBox : Box<int>`), of the call (`Apply<string>`; since Nachtrag (6) also a
+   type argument the type checker found from the other arguments, checked at the call - `any` from a value of type `any`; only a call through a
+   receiver of type `any` stays unchecked); a lambda passed to a parameter typed by a type parameter bound to a lambda type (`List<undefined
+   lambda<string>>.Add(raw)`) and to `: base(...)` or `base.M(...)` is checked at the call as well (their arguments get `TC002` like every call); a lambda typed with a type parameter of its own (`(T x) => x`) passes (cases `types/3194`-`3195`, `native/5642`-`5644`). What a lambda gives is not known before it is called (a lambda from `any`, one typed by
    its context that returns `any`): **the result is checked at the call** - every call of a lambda value whose type names a result (`int`,
    `float`, `bool`, `char`, `string`, a class, an enum) checks it (`The result of the lambda 'g' is an int, not String.`; `string` takes every value
    as its text, D14). Widths of parameters and results are not compared (a `byte` parameter is an `int` there; the lambda's own parameter check

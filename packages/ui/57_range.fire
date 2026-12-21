@@ -15,7 +15,7 @@ namespace UI {
         // the number on the right of the track, with this many digits after the point (-1: as many as Step has, at most 3)
         public bool ShowValue = false
         public defined int Decimals = -1
-        public lambda OnChange
+        public undefined lambda OnChange
         bool changed = false
         // the radius of the thumb
         defined int thumb = 7
@@ -213,7 +213,7 @@ namespace UI {
         public string DisplayMember = ""
         public defined int SelectedIndex = -1
         public bool Wrap = true
-        public lambda OnChange
+        public undefined lambda OnChange
         bool changed = false
         // the arrow under the pointer: -1 the left one, 1 the right one, 0 none
         defined int hotArrow = 0

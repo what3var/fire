@@ -3,7 +3,7 @@
 
 class AssertTests {
     // the message of the Assertion that `action` throws ("" when it throws none)
-    static string FailureOf(lambda action) {
+    static string FailureOf(undefined lambda action) {
         try { action() } catch (Assertion e) { return e.Message }
         return ""
     }

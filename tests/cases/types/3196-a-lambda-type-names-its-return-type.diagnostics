@@ -1,0 +1,6 @@
+error TC054: A lambda type names its return type: write 'undefined lambda<int>' if it gives nothing, else what it gives ('bool lambda<int>', 'any lambda<int>') (line 6)
+error TC054: A lambda type names its return type: write 'undefined lambda' if it gives nothing, else what it gives ('bool lambda', 'any lambda') (line 8)
+error TC054: A lambda type names its return type: write 'undefined lambda<string>' if it gives nothing, else what it gives ('bool lambda<string>', 'any lambda<string>') (line 9)
+error TC054: A lambda type names its return type: write 'undefined lambda<int>' if it gives nothing, else what it gives ('bool lambda<int>', 'any lambda<int>') (line 12)
+error TC054: A lambda type names its return type: write 'undefined lambda<string>' if it gives nothing, else what it gives ('bool lambda<string>', 'any lambda<string>') (line 13)
+error TC054: A lambda type names its return type: write 'undefined lambda<int>' if it gives nothing, else what it gives ('bool lambda<int>', 'any lambda<int>') (line 14)

@@ -190,11 +190,11 @@ namespace Spark.Services {
         /// Variables for forge on top of this program's environment.
         Dictionary<string, string> Variables
         /// Every event of the report (also the lines that are none: Type "text").
-        public lambda<ForgeEvent> OnEvent
+        public undefined lambda<ForgeEvent> OnEvent
         /// A diagnostic (also in OnEvent).
-        public lambda<Diagnostic> OnDiagnostic
+        public undefined lambda<Diagnostic> OnDiagnostic
         /// The end (after the last event).
-        public lambda<BuildResult> OnEnd
+        public undefined lambda<BuildResult> OnEnd
 
         private Job job = undefined
         private BuildResult result = undefined
@@ -393,16 +393,16 @@ namespace Spark.Services {
         string ProgramFile = undefined
 
         /// An event of the report of the build (progress, log).
-        public lambda<ForgeEvent> OnBuild
+        public undefined lambda<ForgeEvent> OnBuild
         /// A diagnostic of the build.
-        public lambda<Diagnostic> OnDiagnostic
+        public undefined lambda<Diagnostic> OnDiagnostic
         /// A line of the program's stdout / stderr.
-        public lambda<string> OnOutput
-        public lambda<string> OnError
+        public undefined lambda<string> OnOutput
+        public undefined lambda<string> OnError
         /// The program ended (its exit code), or did not build or start (-1; Failure says why).
-        public lambda<int> OnExit
+        public undefined lambda<int> OnExit
         /// The state changed.
-        public lambda<string> OnState
+        public undefined lambda<string> OnState
 
         private BuildClient build
         private Job program = undefined
@@ -737,11 +737,11 @@ namespace Spark.Services {
         /// Variables for forge and the tests it runs (FIRE_DEBUG: the VM of the tests connects to the debugger).
         public Dictionary<string, string> Variables
 
-        public lambda<TestCase> OnStart
-        public lambda<TestCase> OnResult
+        public undefined lambda<TestCase> OnStart
+        public undefined lambda<TestCase> OnResult
         /// A line that is no event (what forge printed besides).
-        public lambda<string> OnLog
-        public lambda<TestRun> OnEnd
+        public undefined lambda<string> OnLog
+        public undefined lambda<TestRun> OnEnd
 
         private Job job = undefined
         private TestRun run = undefined

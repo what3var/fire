@@ -19,7 +19,7 @@ cannot know stay dynamic.
 | `class` | every object, an array, a byte buffer | not a number, text or lambda; `is of class` tests the same |
 | a class name | objects of that class or a class derived from it | `Circle c` |
 | an interface name | objects of a class that implements it | `IEnumerable e` |
-| `lambda`, `lambda<int, int>` | a lambda with that many parameters | see [Lambdas](12-lambdas.md) |
+| `undefined lambda`, `int lambda<int, int>` | a lambda with that many parameters, its return type in front (required) | see [Lambdas](12-lambdas.md) |
 | arrays | `int values[]`, return type `int[]` | see [Arrays](07-arrays-and-lists.md) |
 | pointers | `int* p` | only in `unsafe` code, see [Native code](18-native-code.md) |
 
@@ -240,6 +240,8 @@ The checker runs after every compile and in the editor while you type. Its findi
 | `TC044` | an `undefined { }` branch of an `if` whose condition is a `defined bool`: it never runs (always a warning; see [Control flow](04-control-flow.md#undefined-as-a-condition)) |
 | `TC049` | a class implements `IException` (directly or through an interface derived from it) but does not derive from `Exception` (always an error - every thrown object is an `Exception`) |
 | `TC053` | `:` converts into a unit of another dimension (`5kg:cm` is `5000cm`: the number in the base unit) - allowed, it is a cast, but always a warning; `::cm` relabels ([Units](05-units.md#converting--and-)) |
+| `TC054` | a lambda type in a declaration without its return type - `undefined lambda<int>` if it gives nothing (an error in lax mode too; see [Lambdas](12-lambdas.md#lambda-types)) |
+| `TC055` | `x!lambda` or `x!lambda<int>` where no lambda declaration takes the value - write the whole type, `x!(int lambda<int>)` (an error in lax mode too; see [Lambdas](12-lambdas.md#a-lambda-from-any)) |
 
 **A value of a known type that does not fit is always an error** (since December 2026): `TC001`, `TC002` and `TC003` for `int n = "x"`, `f("two")` with `f(int n)`, `return "x"` in an `int` method, `a[0] = "x"` for an `int[]`, an enum value into an `int` (`Color.Red!int`) - in lax and in strict mode. What lax mode converts silently (an `int` into a `float`) it still converts. Where the type of the value is **not known** (`any`, `class`, a raw `List` element) the same codes are a warning in lax mode and an error in strict mode (the run time checks the value in both), and so are the other codes below, except where the table says "always". The full texts are in
 Errors and warnings (`docs/tools/errors.md`). Choose the mode with `#strict` or `#lax` at the top of a file, the project

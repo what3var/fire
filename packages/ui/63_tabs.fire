@@ -56,16 +56,16 @@ namespace UI {
         bool FillContent = true
         // the widest a tab gets (its text is cut)
         public defined int MaxTabWidth = 220
-        public lambda OnSelect
+        public undefined lambda OnSelect
         [Names "tab"]
         public bool lambda<UI.TabItem> OnClosing
         [Names "tab"]
-        public lambda<UI.TabItem> OnClosed
+        public undefined lambda<UI.TabItem> OnClosed
         [Names "from", "to"]
-        public lambda<int, int> OnReorder
+        public undefined lambda<int, int> OnReorder
         public bool AllowPin = false
         [Names "tab"]
-        public lambda<UI.TabItem> OnPin
+        public undefined lambda<UI.TabItem> OnPin
         // the first tab shown (the ones before it are in the overflow menu) and whether the overflow button is there
         [NoMarkup]
         public defined int FirstTab = 0

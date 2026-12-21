@@ -39,11 +39,11 @@ namespace Spark.Services {
         int CancelGrace = 10000
 
         /// A line of its stdout (without the line break).
-        public lambda<string> OnOutput
+        public undefined lambda<string> OnOutput
         /// A line of its stderr (in a console window: the copy `fire exec` writes to <base>.err).
-        public lambda<string> OnError
+        public undefined lambda<string> OnError
         /// It ended: the exit code (after its last line).
-        public lambda<int> OnExit
+        public undefined lambda<int> OnExit
 
         private Process child = undefined
         private bool running = false

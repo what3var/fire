@@ -141,7 +141,7 @@ namespace SparkApp {
         // the windows of the dialogs with a window of their own (one is open at a time; a closed one goes as soon as its modal loop returned)
         List<DialogHost> dialogHosts
         // shows a dialog window instead of its modal loop (the tests: they answer the dialog in it); undefined: DialogHost.Run
-        public lambda<DialogHost> DialogWindowHook
+        public any lambda<DialogHost> DialogWindowHook
         // the progress of downloads and installations (a popup of the root while it is shown; Hide destroys it, the next work makes a new one)
         ProgressPopup progress
         // the first-start assistant: whether Begin asks (the tests switch it off) and its check
@@ -553,7 +553,7 @@ namespace SparkApp {
 
         // A work begins (key: what it is, e.g. "setup", "ext:<name>"): its row in the progress popup, which comes up again if it was hidden.
         // `cancel` (undefined: none) makes the row stoppable: its Cancel button runs it.
-        public undefined ProgressBegin(string key, string title, lambda cancel = undefined) {
+        public undefined ProgressBegin(string key, string title, any lambda cancel = undefined) {
             var p = this.Progress
             if (p == undefined) {
                 p = new ProgressPopup(this)
@@ -586,7 +586,7 @@ namespace SparkApp {
         // A work that takes a while and must not block the window (opening a project, the preview of a split): its row in the progress popup (with a Cancel button
         // when `cancel` is given) and the busy pointer over the whole window (UI.Root.BeginBusy; `wait`: the pointer of a window that does not answer, else the
         // arrow with the spinner) until BusyEnd. A key that is busy already only changes its title. Put BusyEnd in a `finally` - also after an error.
-        public undefined BusyBegin(string key, string title, lambda cancel = undefined, bool wait = false) {
+        public undefined BusyBegin(string key, string title, any lambda cancel = undefined, bool wait = false) {
             if (!this.busyKeys.Contains(key)) {
                 this.busyKeys.Add(key)
                 this.UIRoot.BeginBusy(wait ? UI.Cursor.Wait : UI.Cursor.Progress)
@@ -801,7 +801,7 @@ namespace SparkApp {
             }
             while (this.posted.Count > 0) {
                 t = Spark.Services.SparkTrace.Enter("posted work")
-                lambda work = this.posted.TakeAt(0)!lambda
+                any lambda work = this.posted.TakeAt(0)!lambda
                 try { work() } catch (Exception e) { this.HandlerFailed(new Spark.Services.HandlerFault("spark: post", e)) }
                 Spark.Services.SparkTrace.Leave(t)
             }
@@ -861,7 +861,7 @@ namespace SparkApp {
             this.Output(I18n.Format("spark", "trace.blocked", "seconds", "" + (ms / 1000), "what", by == "" ? "-" : by, "hint", hint))
         }
 
-        public undefined Post(lambda work) { this.posted.Add(take work) }
+        public undefined Post(any lambda work) { this.posted.Add(take work) }
 
         // The keys of the menus in the small mode (there is no menu bar to take them): run, build, save, open, new, definition, references, F1 (First Steps)
         // and Ctrl+F1 (Help > Documentation, the command markdown.help of spark.markdown).
@@ -1389,7 +1389,7 @@ namespace SparkApp {
         }
 
         // IEditorHost.ChooseFile: spark's file dialog (the tests answer with a path); the answer goes to the extension in the next cycle.
-        public undefined ChooseFileFor(string title, string filter, string folder, lambda<string> reply) {
+        public undefined ChooseFileFor(string title, string filter, string folder, undefined lambda<string> reply) {
             string path = this.Answer is of string ? this.Answer : Dialogs.OpenFileDialog.Show(filter == "" ? "*|*.*" : filter, title, folder)
             this.fileAnswers.Add(new FileAnswer(take reply, path == undefined ? "" : path))
             this.Post(func () on this => { this.RunFileAnswers() })
@@ -1567,7 +1567,7 @@ namespace SparkApp {
 
         // ---- the guard of the extensions: a call into an editor that throws closes it, three failures switch the extension off ----
 
-        public undefined Guard(OpenDocument d, lambda call) {
+        public undefined Guard(OpenDocument d, any lambda call) {
             try { call() } catch (Exception e) { this.GuardFailed(d, e.Message) }
         }
 

@@ -484,13 +484,13 @@ namespace UI {
         [NoMarkup]
         public Renderer Renderer
         [Names "canvas"]
-        public lambda<DrawingCanvas> OnPaint
+        public undefined lambda<DrawingCanvas> OnPaint
         [Names "x", "y", "button"]
-        public lambda<int, int, int> OnMouseDown
+        public undefined lambda<int, int, int> OnMouseDown
         [Names "x", "y"]
-        public lambda<int, int> OnMouseMove
+        public undefined lambda<int, int> OnMouseMove
         [Names "x", "y", "button"]
-        public lambda<int, int, int> OnMouseUp
+        public undefined lambda<int, int, int> OnMouseUp
         public bool Continuous = false
         [NoMarkup]
         public bool Dirty = true

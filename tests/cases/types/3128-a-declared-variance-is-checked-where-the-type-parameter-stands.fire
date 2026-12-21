@@ -6,11 +6,11 @@ interface IProp<out T> { T Value { get; set; } }
 interface IRo<out T> { T Value { get; } }
 interface ISub<out T> : IGet<T> { }
 interface ISubBad<out T> : ISet<T> { }
-interface ILam<out T> { undefined Each(lambda<T> f) }
+interface ILam<out T> { undefined Each(any lambda<T> f) }
 interface IArr<out T> { T[] All() }
 interface INest<out T> { IGet<T> Inner() }
 interface INestBad<out T> { ISet<T> Inner() }
-interface ISinkBad<in T> { undefined Each(lambda<T> f) }
+interface ISinkBad<in T> { undefined Each(any lambda<T> f) }
 print(1)
 //# modes: Release
 //# name: types: out T only where a value comes out, in T only where one goes in - TC052

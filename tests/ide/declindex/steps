@@ -24,7 +24,7 @@ contains "  @Names \"url\", \"index\""
 contains "  @Default true"
 contains "@Shape [1, 2], 2.5"
 contains "  lambda public OnNavigate(string, int) -> bool"
-contains "  ctor public Widget(string text = \"\", int x = 0, defined int y = -1, lambda<int> cb = undefined)"
+contains "  ctor public Widget(string text = \"\", int x = 0, defined int y = -1, undefined lambda<int> cb = undefined)"
 contains "class Demo.Sub.Widget : UI.Element, Demo.Sub.IThing"
 # the other branch of the #if with -D native
 sh $FORGE declindex -D native $CASE/src/attrs.fire

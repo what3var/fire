@@ -71,11 +71,11 @@ namespace Spark.Services {
         public int Timeout = 180000
 
         /// The rows of a Search.
-        public lambda<EmberList> OnRows
+        public undefined lambda<EmberList> OnRows
         /// An Install or Remove ended: "" when it worked, else what ember said.
-        public lambda<string> OnDone
+        public undefined lambda<string> OnDone
         /// A handler threw.
-        public lambda<HandlerFault> OnFault
+        public undefined lambda<HandlerFault> OnFault
 
         private Job job = undefined
         // what the job is for: "find", "list" (a step of a search), "install", "remove"

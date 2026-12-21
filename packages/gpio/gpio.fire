@@ -94,7 +94,7 @@ namespace Gpio {
         string chip
         defined int line
         defined int direction
-        public lambda<any, any> OnEdge
+        public undefined lambda<any, any> OnEdge
 
         // The line `line` of the default chip (Board.DefaultChip()).
         construct(defined int line) {

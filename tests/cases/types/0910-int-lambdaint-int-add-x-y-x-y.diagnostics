@@ -1,5 +1,5 @@
 warning TC001: Cannot assign a value of type 'any' to 'r' of type 'bool' without a cast - write 'rA!bool' where the value certainly is one (or test it: 'if (rA is of bool b)') (line 2)
-warning TC001: Cannot assign a value of type 'any' to 'wrong' of type 'lambda<string>' without a cast - write 'wl!lambda<string>' where the value certainly is one (or test it: 'if (wl is of lambda<string> l)') (line 4)
+warning TC001: Cannot assign a value of type 'any' to 'wrong' of type 'any lambda<string>' without a cast - write 'wl!lambda<string>' where the value certainly is one (or test it: 'if (wl is of lambda<string> l)') (line 4)
 warning TC004: Parameter 'x' of the lambda has no type and is assumed to be 'any'. Please add a type (use 'any' if every type is allowed). (line 5)
 warning TC001: Cannot assign a value of type 'any' to 'sq' of type 'int lambda<int>' without a cast - write 'sl!lambda<int>' where the value certainly is one (or test it: 'if (sl is of lambda<int> l)') (line 6)
 warning TC004: Parameter 'p' of the lambda has no type and is assumed to be 'any'. Please add a type (use 'any' if every type is allowed). (line 7)

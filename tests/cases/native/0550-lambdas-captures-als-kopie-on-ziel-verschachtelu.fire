@@ -36,7 +36,7 @@ print(both(5))
 var acc = 0
 for (var j = 0; j < 100; j = j + 1) { acc = add(acc, j) }
 print(acc)
-lambda w = func () => { print("zero") }
+any lambda w = func () => { print("zero") }
 w()
 int lambda<int> sq = x => x * x
 print(sq(9))

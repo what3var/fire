@@ -361,35 +361,35 @@ namespace SparkApp {
             return this.calls[this.calls.Count - 1]
         }
 
-        public undefined Complete(Spark.IDocument doc, defined int offset, lambda<List, int> reply) {
+        public undefined Complete(Spark.IDocument doc, defined int offset, undefined lambda<List, int> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.Path, offset)
             this.Serve.Completion(s.Path, offset, func (Spark.Services.CompletionList r) on c => { this.Completion(r) })
         }
 
-        public undefined Hover(Spark.IDocument doc, defined int offset, lambda<string> reply) {
+        public undefined Hover(Spark.IDocument doc, defined int offset, undefined lambda<string> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.Path, offset)
             this.Serve.Hover(s.Path, offset, func (Spark.Services.SymbolInfo r) on c => { this.Hover(r) })
         }
 
-        public undefined Signature(Spark.IDocument doc, defined int offset, lambda<string, List, int, string> reply) {
+        public undefined Signature(Spark.IDocument doc, defined int offset, undefined lambda<string, List, int, string> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.Path, offset)
             this.Serve.Signature(s.Path, offset, func (Spark.Services.SignatureInfo r) on c => { this.Signature(r) })
         }
 
-        public undefined Definition(Spark.IDocument doc, defined int offset, lambda<Spark.Location> reply) {
+        public undefined Definition(Spark.IDocument doc, defined int offset, undefined lambda<Spark.Location> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.Path, offset)
             this.Serve.Definition(s.Path, offset, func (Spark.Services.DefinitionInfo r) on c => { this.Definition(r) })
         }
 
-        public undefined References(Spark.IDocument doc, defined int offset, lambda<List> reply) {
+        public undefined References(Spark.IDocument doc, defined int offset, undefined lambda<List> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.Path, offset)
@@ -398,7 +398,7 @@ namespace SparkApp {
 
         // The places of the name at `offset` in this document only (locals, members, classes - what refers to the same declaration): reply(int[]
         // offsets, int[] lengths) - the code editor highlights them.
-        public undefined Occurrences(Spark.IDocument doc, defined int offset, lambda<any, any> reply) {
+        public undefined Occurrences(Spark.IDocument doc, defined int offset, undefined lambda<any, any> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.Path, offset)
@@ -407,7 +407,7 @@ namespace SparkApp {
 
         // The plan of renaming (kind "rename": `target` the new name) or moving (kind "move": `target` the namespace) the declaration at `offset`
         // in `scope` (project, solution, path with `root`): reply() - the plan is in lastPlan. Nothing is changed.
-        public undefined Refactor(Spark.IDocument doc, defined int offset, string kind, string target, string scope, string root, lambda reply) {
+        public undefined Refactor(Spark.IDocument doc, defined int offset, string kind, string target, string scope, string root, undefined lambda reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.Path, offset)
@@ -427,21 +427,21 @@ namespace SparkApp {
         // The path of a document at serve and the file of a path serve gave back (for the refactoring).
         public string ServedPath(Spark.IDocument doc) { return SparkApp.FireLanguage.PathOf(doc) }
 
-        public undefined Folding(Spark.IDocument doc, lambda<any, any> reply) {
+        public undefined Folding(Spark.IDocument doc, undefined lambda<any, any> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.Path)
             this.Serve.Folding(s.Path, func (Spark.Services.LineRanges r) on c => { this.Ranges(r) })
         }
 
-        public undefined Inactive(Spark.IDocument doc, lambda<any, any> reply) {
+        public undefined Inactive(Spark.IDocument doc, undefined lambda<any, any> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.Path)
             this.Serve.Inactive(s.Path, func (Spark.Services.LineRanges r) on c => { this.Ranges(r) })
         }
 
-        public undefined Symbols(Spark.IDocument doc, lambda<List> reply) {
+        public undefined Symbols(Spark.IDocument doc, undefined lambda<List> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.Path)

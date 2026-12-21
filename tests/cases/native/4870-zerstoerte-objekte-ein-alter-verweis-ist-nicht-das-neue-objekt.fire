@@ -15,7 +15,7 @@ class Holder {
     public static HashSet<Item> set = new HashSet<Item>()
     public static Dictionary<Item, string> keys = new Dictionary<Item, string>()
     public static Dictionary<string, Item> byName = new Dictionary<string, Item>()
-    public static List<lambda> subs = new List<lambda>()
+    public static List<any lambda> subs = new List<any lambda>()
 }
 class Fill {
     // the objects die with the call: only references stay in the static lists, the dictionaries and a field

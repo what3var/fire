@@ -445,7 +445,7 @@ namespace SparkMarkup {
         // The size of the view at its last layout, and what follows a new one (the editor draws the picture again in that size).
         public defined int LaidWidth = 0
         public defined int LaidHeight = 0
-        public lambda OnResized
+        public undefined lambda OnResized
 
         // (the program has ended - its window is not resized; the editor draws a new picture in the new size, OnResized)
         public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
@@ -459,7 +459,7 @@ namespace SparkMarkup {
         // The scale the picture was drawn at (the root's when its program started, Scale; 0: none yet) and what follows when the root has another one now - spark's
         // window went to a screen with another scaling, or Scaling was set: the editor draws the picture again at the new one (the places stay logical pixels).
         public defined float DrawnScale = 0.0
-        public lambda OnRescaled
+        public undefined lambda OnRescaled
 
         public override undefined Poll(UI.Root root) {
             base.Poll(root)
@@ -804,14 +804,14 @@ namespace SparkMarkup {
         // The designer behind the picture (the program has ended - it only draws): a press (OnPress: button, x, y in the picture), the pointer moving with a
         // button held and let go (OnDragMove, OnRelease), the keys (OnKey: true when it took the key), and the drops of the root's drag and drop
         // (OnDragFrom: what a drag from the picture carries; OnOver, OnDropped: the effect; OnLeft).
-        public lambda<int, int, int> OnPress
-        public lambda<int, int> OnDragMove
-        public lambda<int, int> OnRelease
+        public undefined lambda<int, int, int> OnPress
+        public undefined lambda<int, int> OnDragMove
+        public undefined lambda<int, int> OnRelease
         public bool lambda<UI.Keys, UI.KeyMods> OnKey
         public UI.DragData lambda<int, int> OnDragFrom
         public UI.DropEffect lambda<UI.DragData, int, int> OnOver
         public UI.DropEffect lambda<UI.DragData, int, int> OnDropped
-        public lambda OnLeft
+        public undefined lambda OnLeft
         // an element of the Toolbox is being placed: the view follows the held button itself (no drag and drop of the root)
         public bool Placing = false
         bool down = false
@@ -890,7 +890,7 @@ namespace SparkMarkup {
 
     // The view of the editor: the text (and the list of the problems under it) and the design view; its Poll is the tick of the editor.
     class MarkupPanel : UI.DockPanel {
-        public lambda OnTick
+        public undefined lambda OnTick
         construct() : base(0, 0, -1, -1) { }
         public override undefined Poll(UI.Root root) {
             var f = this.OnTick
@@ -3126,7 +3126,7 @@ namespace SparkMarkup {
             c.EndGroup()
         }
 
-        UI.MenuItem Row(string key, string shortcut, bool enabled, lambda action) {
+        UI.MenuItem Row(string key, string shortcut, bool enabled, undefined lambda action) {
             var m = new UI.MenuItem(SparkMarkup.MarkupEditor.T(key), take action)
             m.Shortcut = shortcut
             m.Enabled = enabled

@@ -168,8 +168,8 @@ namespace UI {
         Scroller scroller
         public defined int SelectedIndex = -1
         defined int hotIndex = -1
-        public lambda OnSelect
-        public lambda OnActivate
+        public undefined lambda OnSelect
+        public undefined lambda OnActivate
         // The frame while the list has the keyboard (undefined: the theme's borderFocus; a transparent pen: none - a list that marks its rows itself)
         public Pen FocusPen
         bool changed = false

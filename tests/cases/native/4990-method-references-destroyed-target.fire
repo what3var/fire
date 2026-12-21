@@ -5,9 +5,9 @@ class Window {
     construct(string title) { this.title = title }
     public undefined OnClick(string who) { print(this.title + " got " + who) }
 }
-lambda<string> later = undefined
-lambda<string> again = undefined
-var handlers = new List<lambda<string>>()
+any lambda<string> later = undefined
+any lambda<string> again = undefined
+var handlers = new List<any lambda<string>>()
 {
     var temp = new Window("temp")
     later = temp.OnClick
@@ -25,7 +25,7 @@ print(later == again)
 print(Handler.Alive(later))
 print(Handler.Prune(handlers) + " " + handlers.Count)
 var gone = new Window("gone")
-lambda<string> bound = gone.OnClick
+any lambda<string> bound = gone.OnClick
 delete gone
 try { bound("c") } catch (DestroyedException e) { print("deleted: " + e.Message) }
 //# name: method references: a destroyed target is a DestroyedException

@@ -219,7 +219,7 @@ Skript -> Lexer -> Parser -> Resolver -> Compiler -> Bytecode (LinkedProgram)
   `""`, der erste Wert des Enums, sonst undefined - dann nimmt es nur Arrays ohne undefined) hält. Zwei Arrays gelten als gleich typisiert, wenn der
   Index gleich ist. `new Dog[n]` mit TypeArray dahinter wird nicht zu `newTypedArray` zusammengefasst. Ein Typargument, das eine Klasse, ein
   Interface oder `string` ist, trägt seinen Index in `TArg.arrClass` (`T items[]`, `new T[n]`: `typeArrayOfArg`), ein JSON-Feld in
-  `JsonFieldInfo.arrClass`; die Elemente von `lambda<int> fs[]` prüft `acf_N` mit `v.kind == K_Lambda && lamOf(v)->nparams == n`. Der Generator
+  `JsonFieldInfo.arrClass`; die Elemente von `any lambda<int> fs[]` prüft `acf_N` mit `v.kind == K_Lambda && lamOf(v)->nparams == n`. Der Generator
   kennt für ein Array einer Klasse oder eines Interface den Typ seiner Elemente (`ClassArrType`: KindArr, in der „Einheit“ ArrayElem.Class und ab
   Bit 8 der Objekttyp + 1): die Zugriffe bleiben die allgemeinen (`aget_g`), aber ein gelesenes Element ist „ein Objekt der Klasse oder undefined“ -
   Felder liest er am Platz, Methoden ruft er wie bei einem so deklarierten Feld.

@@ -21,7 +21,7 @@ namespace Spark.Services {
         /// Save after every change (default); off: Save() by the caller.
         bool AutoSave = true
         /// A setting changed: its key ("" after Reload: everything may have changed).
-        public lambda<string> OnChanged
+        public undefined lambda<string> OnChanged
 
         private JsonNode root
         private string loadError = ""

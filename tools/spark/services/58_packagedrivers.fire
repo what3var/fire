@@ -95,7 +95,7 @@ namespace Spark.Services {
         /// how long a request waits for its answer (ms)
         public defined int Timeout = 10000
         /// a line of the agent that is not part of the protocol (a print of a driver)
-        public lambda<string> OnMessage
+        public undefined lambda<string> OnMessage
         RunClient run
         BuildClient check
         defined int checking = -1

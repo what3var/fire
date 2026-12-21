@@ -23,7 +23,7 @@ class Counter {
     public int Add(int by) { this.n = this.n + by; return this.n }
     public static int Twice(int x) { return x * 2 }
     public static string Join(string a, string b) { return a + "+" + b }
-    public lambda<int> onTick = this.Tick
+    public undefined lambda<int> onTick = this.Tick
     public undefined Tick(int k) { print(this.name + " tick " + k) }
     public int lambda<int> Adder() { return this.Add }
 }
@@ -50,7 +50,7 @@ print(Apply.Each([1, 2, 3], Counter.Twice))
 var fromMethod = c.Adder()
 print(fromMethod(100))
 c.onTick(1)
-var ticks = new List<lambda<int>>()
+var ticks = new List<any lambda<int>>()
 ticks.Add(c.Tick)
 ticks.Add(new Counter("d").Tick)
 ticks[0](2)
@@ -61,7 +61,7 @@ Animal pet = new Dog()
 string lambda sound = pet.Sound
 print(sound())
 var box = new Box<string>()
-lambda<string> put = box.Put
+any lambda<string> put = box.Put
 string lambda get = box.Get
 put("kept")
 print(get())

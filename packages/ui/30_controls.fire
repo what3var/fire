@@ -87,7 +87,7 @@ namespace UI {
     [Markup]
     class Button : Element {
         public string Text
-        public lambda OnClick
+        public undefined lambda OnClick
         bool clicked = false
         public UI.Geometry Icon
         public Framebuffer Image
@@ -282,7 +282,7 @@ namespace UI {
     class CheckBox : Element {
         public string Text
         public bool IsChecked = false
-        public lambda OnChange
+        public undefined lambda OnChange
         bool changed = false
 
         construct(string text, defined int x = 0, defined int y = 0, bool isChecked = false) : base(x, y, -1, -1) {
@@ -524,8 +524,8 @@ namespace UI {
         public bool ReadOnly = false
         // The outline while the box has the focus (undefined: theme.borderFocus) - a style of its own, e.g. a transparent pen with a line of its own.
         public Pen FocusPen
-        public lambda OnChange
-        public lambda OnEnter
+        public undefined lambda OnChange
+        public undefined lambda OnEnter
         bool changed = false
         bool entered = false
         // what dragging with the held button selects (1 characters, 2 words after a double click, 3 everything after a triple click) and the word of the double click

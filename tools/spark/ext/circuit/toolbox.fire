@@ -141,7 +141,7 @@ namespace SparkCircuit {
     class Swatch : UI.Element {
         public string Color = ""
         public bool Marked = false
-        public lambda OnClick
+        public undefined lambda OnClick
 
         construct(string color, defined int size = 20) : base(0, 0, size, size) { this.Color = color }
 

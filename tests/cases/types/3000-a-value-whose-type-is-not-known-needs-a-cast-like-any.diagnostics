@@ -5,4 +5,4 @@ warning TC001: Cannot assign a value whose type is not known here ('any') to 'r'
 warning TC001: Cannot assign a value of type 'any' to 'words' of type 'string[]' without a cast - write 'texts!string[]' where the value certainly is one (the cast checks at run time that it is an array of 'string') (line 21)
 warning TC001: Cannot assign a value of type 'any' to 'grid' of type 'int[][]' without a cast - write 'numbers!int[][]' where the value certainly is one (the cast checks at run time that it is an array of 'int[]') (line 23)
 warning TC001: Cannot assign a value whose type is not known here ('any') to 'ch' of type 'char' without a cast - 'x!char' converts it (65!char is 'A'), or test that it is one: 'if (x is of char c)' (line 24)
-warning TC001: Cannot assign a value whose type is not known here ('any') to 'f' of type 'lambda' without a cast - write 'x!lambda' where the value certainly is one (or test it: 'if (x is of lambda l)') (line 32)
+warning TC001: Cannot assign a value whose type is not known here ('any') to 'f' of type 'any lambda' without a cast - write 'x!lambda' where the value certainly is one (or test it: 'if (x is of lambda l)') (line 32)

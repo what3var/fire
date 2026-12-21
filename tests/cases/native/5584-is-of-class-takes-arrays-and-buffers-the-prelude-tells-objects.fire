@@ -3,7 +3,7 @@
 // object of someone else but only tries an array, the typed copy and Math refuse an object where an array is wanted, a dictionary finds an array key
 class Node { public int V = 1 }
 class R {
-    public static string Try(lambda f) {
+    public static string Try(any lambda f) {
         try {
             return "" + f()
         } catch (ArgumentException e) { return "ArgumentException: " + e.Message }

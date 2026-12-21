@@ -13,10 +13,10 @@ var p3 = new P(3)
 r.d["c"] = take p3
 print(r.d["c"].n)
 class Cb {
-    public static undefined Run(int x, lambda<any> callback = undefined) {
+    public static undefined Run(int x, undefined lambda<any> callback = undefined) {
         if (callback == undefined) { print("no callback " + x) } else { callback(x) }
     }
-    public undefined Go(lambda<any> cb = undefined) { print("go " + (cb == undefined)) }
+    public undefined Go(undefined lambda<any> cb = undefined) { print("go " + (cb == undefined)) }
 }
 Cb.Run(1)
 Cb.Run(2, (v) => print("cb " + v))

@@ -1,0 +1,4 @@
+error TC055: 'raw!lambda' takes the return type and the parameters from the lambda declaration it goes to - here there is none: write the whole type ('raw!(any lambda<…>)', 'raw!(undefined lambda<…>)') (line 7)
+error TC055: 'raw!lambda<int>' takes the return type from the lambda declaration it goes to - here there is none: write the whole type ('raw!(any lambda<int>)', 'raw!(undefined lambda<int>)') (line 8)
+error TC055: 'raw!lambda' takes the return type and the parameters from the lambda declaration it goes to - here there is none: write the whole type ('raw!(any lambda<…>)', 'raw!(undefined lambda<…>)') (line 9)
+error TC055: 'raw!lambda<int>' takes the return type from the lambda declaration it goes to - here there is none: write the whole type ('raw!(any lambda<int>)', 'raw!(undefined lambda<int>)') (line 10)

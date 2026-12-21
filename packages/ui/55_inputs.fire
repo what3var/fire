@@ -12,7 +12,7 @@ namespace UI {
         public bool Horizontal = false
         public defined int Spacing = 6
         public string Header = ""
-        public lambda OnChange
+        public undefined lambda OnChange
         bool changed = false
         defined int hotIndex = -1
         // the selected element the watchers of `selectedItem` were told last; `holding`/`selecting` while SelectedChanged tells them
@@ -227,10 +227,10 @@ namespace UI {
         List suggestions
         public string DisplayMember = ""
         [NoMarkup]
-        public lambda<string> Provider
+        public any lambda<string> Provider
         public defined int MaxSuggestions = 6
         SuggestList popupList
-        public lambda OnChosen
+        public undefined lambda OnChosen
         bool chosen = false
         [NoMarkup]
         public any ChosenItem
@@ -417,7 +417,7 @@ namespace UI {
         public string DisplayMember = ""
         public defined int SelectedIndex = -1
         defined int seenSelected = -1
-        public lambda OnSelect
+        public undefined lambda OnSelect
         bool changed = false
         // at most that many rows are visible at once, more scroll
         public defined int MaxDropDownItems = 8
@@ -763,7 +763,7 @@ namespace UI {
 
         public override string StyleKey() { return "ToolBar" }
 
-        UI.Button AddButton(string text, lambda onClick = undefined) {
+        UI.Button AddButton(string text, undefined lambda onClick = undefined) {
             var button = new Button(text, 0, 0, -1, -1)
             button.OnClick = take onClick
             this.Add(button)

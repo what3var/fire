@@ -4,7 +4,7 @@
 class Animal { public string Name = "animal" }
 class Dog : Animal { }
 class R {
-    public static string Try(lambda f) {
+    public static string Try(any lambda f) {
         try {
             return "" + f()
         } catch (ArgumentException e) { return "ArgumentException: " + e.Message } catch (MissingMemberException e) { return "MissingMemberException: " + e.Message }

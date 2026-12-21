@@ -147,11 +147,11 @@ namespace SparkMarkdown {
         // select, container, rect, ellipse, arrow, pen, text, connect
         public string Tool = "select"
         // what changed the text: (the text before, the text after) - one step to undo
-        public lambda<string, string> OnEdit
+        public undefined lambda<string, string> OnEdit
         // a double click on an element: the line (0-based) of its definition, and its src (undefined: none)
-        public lambda<int, string> OnOpen
+        public undefined lambda<int, string> OnOpen
         // the tool or the selection changed
-        public lambda OnState
+        public undefined lambda OnState
         CanvasBrushes brushes
         // the pictures of the containers that show one (by file)
         Dictionary<string, any> Pictures
@@ -182,7 +182,7 @@ namespace SparkMarkdown {
         public defined int FieldLine = -1
         string fieldOld = ""
         // the field opened or closed (the editor gives its format tools to the field): the field, or undefined
-        public lambda<SparkMarkdown.FormatCode> OnField
+        public undefined lambda<SparkMarkdown.FormatCode> OnField
         // the colour of what is drawn next (#rrggbb; "": none written, the default) and the filling of the next rect or ellipse
         public string Ink = ""
         public string FillColor = ""

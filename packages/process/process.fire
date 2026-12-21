@@ -152,11 +152,11 @@ class Process {
 
     /// Called for every line of the standard output (without the line break), by Pump() and while WaitForExit() waits - the output must be redirected
     /// (ProcessOptions.RedirectOutput or MergeError); then do not read StandardOutput yourself.
-    public lambda<string> OnOutput
+    public undefined lambda<string> OnOutput
     /// Called for every line of the standard error (ProcessOptions.RedirectError).
-    public lambda<string> OnError
+    public undefined lambda<string> OnError
     /// Called once when the process has ended (by Pump/WaitForExit/HasExited), with the exit code.
-    public lambda<int> OnExit
+    public undefined lambda<int> OnExit
 
     private construct() { }
 
@@ -549,7 +549,7 @@ class Process {
     }
 
     // reads what is there of one pipe and hands the complete lines over: 0 nothing, 1 something, 2 the end (the rest goes over as the last line)
-    private defined int Drain(ProcessStream stream, IO.MemoryStream pending, lambda<string> handler) {
+    private defined int Drain(ProcessStream stream, IO.MemoryStream pending, any lambda<string> handler) {
         var chunk = new byte[4096]
         var result = 0
         while (true) {

@@ -1,4 +1,4 @@
 error TC003: Cannot assign a value of type 'any' to the return value of type 'any lambda<any>' without a cast - write 'x!lambda<any>' where the value certainly is one (or test it: 'if (x is of lambda<any> l)') (line 6)
 error TC001: Cannot assign a value of type 'any' to 'a' of type 'any lambda<int>' without a cast - write 'raw!lambda<int>' where the value certainly is one (or test it: 'if (raw is of lambda<int> l)') (line 9)
 error TC002: Cannot assign a value of type 'any' to parameter 'g' of 'new Box' of type 'any lambda<string>' without a cast - write 'raw!lambda<string>' where the value certainly is one (or test it: 'if (raw is of lambda<string> l)') (line 10)
-error TC001: Cannot assign a value of type 'lambda<int>' to 'two' of type 'any lambda<int, int>': the lambda takes 1 parameter, the target 2 (line 11)
+error TC001: Cannot assign a value of type 'any lambda<int>' to 'two' of type 'any lambda<int, int>': the lambda takes 1 parameter, the target 2 (line 11)

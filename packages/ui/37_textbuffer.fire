@@ -51,7 +51,7 @@ namespace UI {
         public defined int Version = 0
         // Called after every edit with (first line, lines it replaced, lines that took their place): the lines before `first` are as before, those after the
         // replaced ones moved by added - removed. SetText reports (0, old line count, new line count).
-        public lambda<int, int, int> OnLines
+        public undefined lambda<int, int, int> OnLines
 
         // the most lines a block gets when it is built (it may grow to twice that by edits before it is split)
         static defined int BlockLines() { return 512 }

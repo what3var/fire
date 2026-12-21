@@ -1,7 +1,7 @@
 // TYPING phase 4: a number stored through an array whose type the compiler does not know (`any`) must fit the element's width - like `!`, not cut;
 // a value of a type parameter going into a width is checked as well (a `T` that is an int of 300 into a `byte`)
 class H {
-    public static string Try(lambda f) { try { return "" + f() } catch (Exception e) { return "throws: " + e.Message } }
+    public static string Try(any lambda f) { try { return "" + f() } catch (Exception e) { return "throws: " + e.Message } }
 }
 class Box<T> {
     public T v

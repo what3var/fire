@@ -12,7 +12,7 @@ namespace UI {
     // library `dialogs` shows the same as Dialogs.MessageBox). A program can put a handler of its own in front (Handler: the tests answer so, without a window).
     class Messages {
         // func (Window owner, string text, string caption, UI.MessageButtons buttons, UI.MessageIcon icon) => UI.MessageResult; undefined: the message box.
-        public static lambda<Window, string, string, UI.MessageButtons, UI.MessageIcon> Handler
+        public static any lambda<Window, string, string, UI.MessageButtons, UI.MessageIcon> Handler
 
         // The symbol a message gets: Automatic becomes Question for Yes/No and YesNoCancel, Information for the others.
         public static UI.MessageIcon IconFor(UI.MessageButtons buttons, UI.MessageIcon icon) {

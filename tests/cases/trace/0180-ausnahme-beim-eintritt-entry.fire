@@ -1,8 +1,8 @@
 class Runner {
-    public undefined Execute(lambda<int> callback) {
+    public undefined Execute(undefined lambda<int> callback) {
         print(callback(1))
     }
-    public static int Twice(lambda<int, int> f) { return f(2, 3) }
+    public static int Twice(any lambda<int, int> f) { return f(2, 3) }
 }
 try {
     any one = func (int a) => a; Runner.Twice(one)

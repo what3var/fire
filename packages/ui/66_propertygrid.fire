@@ -16,7 +16,7 @@ namespace UI {
         public List<any> Targets
         public string Member = ""
         public any lambda Getter
-        public lambda<any> Setter
+        public any lambda<any> Setter
         // the values of an Enum (a List; SetChoices takes an array such as `UI.HAlign.Values()` as well); shown as their text
         public any Choices
         public bool ReadOnly = false
@@ -24,7 +24,7 @@ namespace UI {
         public defined int Decimals = -1
         // the editor of a Custom property: the element for this item (it belongs to the row); undefined: the grid's EditorFor, else a text field
         public UI.Element lambda<UI.PropertyItem> Editor
-        public lambda<UI.PropertyItem> OnChanged
+        public undefined lambda<UI.PropertyItem> OnChanged
         // a value of the program
         public any Tag
 
@@ -564,7 +564,7 @@ namespace UI {
         public defined int NameWidth = 120
         public bool Categorized = true
         [Names "item"]
-        public lambda<UI.PropertyItem> OnChanged
+        public undefined lambda<UI.PropertyItem> OnChanged
         [NoMarkup]
         public UI.Element lambda<UI.PropertyItem> EditorFor
         bool stale = true

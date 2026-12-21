@@ -1,7 +1,7 @@
-lambda greet = func () => { print("hi") }
+any lambda greet = func () => { print("hi") }
 greet()
 any one = func (x) => x
-lambda bad = one
+any lambda bad = one
 print("nicht erreicht")
 //# note: from the C# VM's checks (Program.cs "Bytecode-Test: ... muss zur Laufzeit fehlschlagen", gone with it at M1) - the VM fails at run time
 //# name: 'lambda' ohne '<>' hat 0 Parameter

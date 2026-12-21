@@ -696,7 +696,7 @@ namespace Spark.Services {
     /// (Listen) as a GitResult, from the pump of the window (`Pump`, never from another thread). One operation runs at a time, the others wait.</summary>
     interface IGit {
         /// The handler of every answer.
-        undefined Listen(lambda<GitResult> handler)
+        undefined Listen(any lambda<GitResult> handler)
         /// The folder of the repository (undefined: none open).
         string Root { get; }
         bool IsBusy { get; }
@@ -798,11 +798,11 @@ namespace Spark.Services {
         public int Timeout = 120000
         public int NetworkTimeout = 300000
         /// A handler threw.
-        public lambda<HandlerFault> OnFault
+        public undefined lambda<HandlerFault> OnFault
         /// The commands that were run (a log for the tests: `git status ...`).
         public List<string> Commands
 
-        private lambda<GitResult> handler
+        private any lambda<GitResult> handler
         private string root = undefined
         private string gitDir = ""
         private List<GitStep> queue
@@ -817,7 +817,7 @@ namespace Spark.Services {
             this.queue = new List<GitStep>(Owns.Values)
         }
 
-        public undefined Listen(lambda<GitResult> handler) { this.handler = take handler }
+        public undefined Listen(any lambda<GitResult> handler) { this.handler = take handler }
 
         public string Root { get { return this.root } }
         public bool IsBusy { get { return this.job != undefined || this.queue.Count > 0 || this.problem != "" } }

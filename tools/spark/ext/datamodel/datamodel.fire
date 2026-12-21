@@ -85,7 +85,7 @@ namespace SparkData {
 
     // The view of the editor; its Poll is the tick of the editor.
     class DataPanel : UI.DockPanel {
-        public lambda OnTick
+        public undefined lambda OnTick
         construct() : base(0, 0, -1, -1) { }
         public override undefined Poll(UI.Root root) {
             var f = this.OnTick
@@ -443,7 +443,7 @@ namespace SparkData {
         }
 
         // Runs a fire script with `forge run` (a file in the temporary folder): reply(output, error - "" when it ended well).
-        undefined RunScript(string script, lambda<string, string> reply, string password = "") {
+        undefined RunScript(string script, undefined lambda<string, string> reply, string password = "") {
             var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-datamodel")
             if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
             var file = IO.Path.Combine(dir, "script-" + this.stamp + "-" + SparkData.DataModelEditor.Now() % 100000 + ".fire")
@@ -456,7 +456,7 @@ namespace SparkData {
 
         // A command of forge: its output; the error is the output when it did not end with 0 (`remove`: a file that goes afterwards).
         // The password of a database goes to forge in its environment (FIRE_DATA_PASSWORD), never on its command line.
-        undefined RunForge(string args[], lambda<string, string> reply, string remove = "", string password = "") {
+        undefined RunForge(string args[], undefined lambda<string, string> reply, string remove = "", string password = "") {
             var line = ""
             foreach (a in args) { line = line == "" ? a : line + " " + a }
             this.LastArguments = line
@@ -1517,7 +1517,7 @@ namespace SparkData {
     // A command of forge the editor waits for: its lines, what gets them at the end, a file that goes afterwards.
     class Job {
         public List<string> Lines
-        public lambda<string, string> Reply
+        public undefined lambda<string, string> Reply
         public string Remove = ""
         public defined int Id = 0
         construct() { this.Lines = new List<string>() }

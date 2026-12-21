@@ -2,7 +2,7 @@
 // not fit, 'copy$byte[] x' cuts them; an untyped array of ints that fit goes into a buffer (each element checked), 'x!byte[]' takes it; a typed
 // int[] that reaches a buffer through 'any' is refused at run time
 class H {
-    public static string Try(lambda f) {
+    public static string Try(any lambda f) {
         try { return "" + f() } catch (ArgumentException e) { return "ArgumentException: " + e.Message }
     }
 }

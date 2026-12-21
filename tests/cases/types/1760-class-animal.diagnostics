@@ -1,1 +1,1 @@
-error E4066: Property 'A' of class 'C' is 'lambda<int, int>', interface 'I' declares it as 'lambda<int>' (line 6)
+error E4066: Property 'A' of class 'C' is 'any lambda<int, int>', interface 'I' declares it as 'any lambda<int>' (line 6)

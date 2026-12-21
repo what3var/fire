@@ -17,6 +17,6 @@ any lambda<int> c = raw!lambda<int>
 print(c(4))
 if (raw is of lambda<int> l) { print(l(5)) }
 print(raw is of lambda<string>)
-try { any d = raw!lambda<string>; print("no") } catch (ArgumentException e) { print(e.Message) }
+try { any d = raw!(any lambda<string>); print("no") } catch (ArgumentException e) { print(e.Message) }
 //# modes: Release
 //# name: types: a lambda from any into a lambda declaration wants a cast, as an object does (DECISIONS 21.12.2026 (5))

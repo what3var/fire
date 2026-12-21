@@ -12,10 +12,10 @@ any dg = (Dog x) => "d"
 any an = (Animal x) => "a"
 any lambda<int> five = raw!lambda<int>
 print(five(5))
-try { any c = raw!lambda<string>; print("no") } catch (ArgumentException e) { print("cast: " + e.Message) }
-try { any c = raw!lambda<int, int>; print("no") } catch (ArgumentException e) { print("cast2: " + e.Message) }
+try { any c = raw!(any lambda<string>); print("no") } catch (ArgumentException e) { print("cast: " + e.Message) }
+try { any c = raw!(any lambda<int, int>); print("no") } catch (ArgumentException e) { print("cast2: " + e.Message) }
 any u = undefined
-print(u!lambda<int> == undefined)
+print(u!(any lambda<int>) == undefined)
 if (raw is of lambda<int> l) { print(l(10)) }
 print(raw is of lambda<string>)
 print(raw is of lambda<int, int>)
