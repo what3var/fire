@@ -1984,10 +1984,13 @@ Programm  := mode:u8 (0 Debug, 1 Release, 2 Performance)  floatWidth:u8  intWidt
              [ modules:list< module:str interface:str > ]   -- nur mit Bit 3: die Schnittstellen der Library-Module (ModuleInterface.Text, nach Namen
                                                             -- geordnet), wogegen die C-VM ein fire-Plugin prüft (VM_C.md "Plugins"); geschrieben, wenn das
                                                             -- Programm die Module seiner Quellen kennt (übersetzt, nicht aus einer Datei gelesen)
-             [ variances:list< interface:str variance:str > ]  -- nur mit Bit 5: die Interfaces mit deklarierter Varianz (TYPING 3.2), je Typparameter
-                                                            -- ein Zeichen: '=' keine, '+' `out T`, '-' `in T` (`interface IEnumerable<out T>`:
-                                                            -- "IEnumerable" "+"); gelesen von der C-VM (Program.varianceNames/-Texts), die
-                                                            -- Typrelation nutzt sie erst ab Phase 2 von TYPING 8
+             [ variances:list< interface:str variance:str > ]  -- nur mit Bit 5: die Interfaces mit deklarierter Varianz oder Basis-Interfaces
+                                                            -- (TYPING 3.2), je Typparameter ein Zeichen: '=' keine, '+' `out T`, '-' `in T`
+                                                            -- (`interface IEnumerable<out T>`: "IEnumerable" "+"); bei Basis-Interfaces folgen
+                                                            -- '\x05' und deren Texte mit `$k` für den k-ten Typparameter, getrennt durch '\x06'
+                                                            -- (`interface IReadOnlyList<out T> : IEnumerable<T>`: "+\x05IEnumerable<$0>");
+                                                            -- gelesen von der C-VM (Program.varianceNames/-Texts): die Typrelation (seit Phase 2
+                                                            -- von TYPING 8) folgt der Varianz und den Basis-Interfaces
 
 Klasse    := name:str  base:uint (0 = keine, sonst Index + 1 in classes)
              flags (actor, record, reflectionHelper, keep, notSerializable, noCopy)

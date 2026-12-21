@@ -1,0 +1,17 @@
+Rex1 Rex Rex Rex
+1 1 Rex Rex
+E1 Parameter 'l' is of type List<Animal>, not List<Dog>.
+E2 An array of Dog cannot be stored where an array of Animal is declared.
+E3 Parameter 'value' is of type T (Dog), not Cat.
+E4 An element of an array of Dog must be of type Dog (or undefined), not Cat.
+E8 Field 'all' is of type List<Animal>, not List<Dog>.
+E9 An array of Dog cannot be stored where an array of Animal is declared.
+E10 Parameter 'b' is of type Bag<Animal>, not Bag<Dog>.
+E11 An array of Dog cannot be stored where an array of Animal is declared.
+E5 Parameter 'l' is of type List<Dog>, not List<Animal>.
+E6 Parameter 'l' is of type IReadOnlyList<Animal>, not IReadOnlyList<Rock> (an object of class 'List').
+E7 Parameter 'a' is of type IEnumerable<Animal>, not IEnumerable<Rock> (an array).
+E12 Parameter 'other' is of type Bag<Animal>, not Bag<Dog>.
+Rex
+Rex
+end

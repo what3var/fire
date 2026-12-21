@@ -1645,13 +1645,16 @@ typedef struct Str {
  * declared (typeNameIn); NULL for anything else. */
 /* `arrMap`: a TArg of a library module (linkage static/shared, FIRE_MODULES): `arrClass` is the module's number, the entry is `arrMap[arrClass]` (the
  * program's table fire_arrc_M - g_arrClasses has the entries of every module); NULL: `arrClass` is the entry. */
+/* `variance`: for a generic interface that declares one (TYPING 3.2) a character per type parameter - '+' `out T`, '-' `in T`, '=' none; NULL: invariant
+ * (a class, an interface without one). */
 /* A type argument that is a generic type with type arguments of its own, "List<int>" (DECISIONS Nachtrag 19.12.2026 (3)): `args`/`nargs` those (NULL: `any`);
  * `head` the name of its class or interface as the program knows it ("List", "Box`1") - for every class type argument; `objArg` the k-th type argument of
  * an object as that class (its targOf_ functions; for the check of an element); `asArg` the k-th type argument of `cls` - the class itself, a base class or
  * an interface - for this type argument (NULL: no generic type in its chain). A nested one the code makes at run time (`new List<List<T>>()`): fireTArgCompose. */
 typedef struct TArg TArg;
 struct TArg { const char* display; bool (*holds)(Value); bool isFloat; uint8_t kind; Value (*adapt)(Value); uint8_t arrElem; uint32_t arrClass; const char* const* isA; const uint32_t* arrMap;
-    const char* head; const TArg* const* args; uint32_t nargs; const TArg* (*objArg)(struct Obj* o, int k); const TArg* (*asArg)(const TArg* self, const char* cls, int k); };
+    const char* head; const TArg* const* args; uint32_t nargs; const TArg* (*objArg)(struct Obj* o, int k); const TArg* (*asArg)(const TArg* self, const char* cls, int k);
+    const char* variance; };
 /* The type arguments of an object or a call, one per type parameter (null: not known); interned, never freed. */
 typedef const TArg* const* TArgs;
 
@@ -6197,6 +6200,8 @@ FIRE_COLD FIRE_FN void guardClassFailed(Value v, const char* cls, const char* wh
     fireError("ArgumentException", text);
 }
 
+/* "IEnumerable", "IEnumerable`1" (a head, a name of a declaration) */
+FIRE_FN bool fireIsEnumerableName(const char* n) { return !strncmp(n, "IEnumerable", 11) && (!n[11] || n[11] == '`' || n[11] == '<'); }
 /* A type argument that takes every one (`any`): a declaration `List<any>` checks nothing (the raw form `List` is the same). */
 FIRE_FN int targIsAny(const TArg* t) { return !t || !t->display[0] || strcmp(t->display, "any") == 0; }
 /* `Bag<int> b` given a Bag<string> (DECISIONS D10): "... is a Bag<int>, not Bag<string>." - `want` the type arguments of the declaration, `has` those of
@@ -6239,24 +6244,46 @@ FIRE_COLD FIRE_FN void guardIfaceTypeArgsFailed(Value v, const char* iface, cons
     fireError("ArgumentException", text);
 }
 
-/* Is the type argument `h` one where `w` is declared (DeclaredType.TypeArgsFit of the VM, vmTextFits - the same rule): `any` wanted takes everything, `any` had
- * (the raw form) fits only `any`; the same, or one that is of it (a `List<Dog>` is a `List<Animal>`, a `List<int>` an `IEnumerable<int>`), and its type
- * arguments the same way, nested (DECISIONS Nachtrag 19.12.2026 (3)). `modular`: the texts count (a TArg per module). */
-FIRE_FN int targFitsAt(const TArg* w, const TArg* h, int modular, int depth) {
+/* An invariant place (a type argument without a declared variance, TYPING 3.1): the same type - `any` wanted takes every type, `any` had (the raw form)
+ * only `any`; nested the same (vmTextSame of the VM). */
+FIRE_FN int targSameAt(const TArg* w, const TArg* h, int depth) {
     uint32_t k;
     if (targIsAny(w)) return 1;
     if (targIsAny(h)) return 0;
+    if (w == h || strcmp(w->display, h->display) == 0) return 1;
+    if (!w->nargs || w->nargs != h->nargs || depth > 16 || !w->head || !h->head || strcmp(w->head, h->head) != 0) return 0;
+    for (k = 0; k < w->nargs; k++) if (!targSameAt(w->args[k], h->args[k], depth + 1)) return 0;
+    return 1;
+}
+FIRE_FN int targFitsAt(const TArg* w, const TArg* h, int modular, int depth);
+/* the type argument `h` at a place of variance `v` ('+' `out`, '-' `in`, else invariant) where `w` is declared */
+FIRE_FN int targFitsVar(const TArg* w, const TArg* h, int modular, char v, int depth) {
+    if (v == '+') return targFitsAt(w, h, modular, depth);
+    if (v == '-') return targIsAny(w) || targFitsAt(h, w, modular, depth);
+    return targSameAt(w, h, depth);
+}
+FIRE_FN char targVarianceOf(const TArg* t, uint32_t k) {
+    uint32_t i;
+    if (!t || !t->variance) return '=';
+    for (i = 0; i < k && t->variance[i]; i++) {}
+    return t->variance[i] == '+' || t->variance[i] == '-' ? t->variance[i] : '=';
+}
+/* Is the type argument `h` one where `w` is declared (DeclaredType.TypeArgsFit of the VM, vmTextFits - the same rule, TYPING 2/3): `any` wanted takes
+ * everything, `any` had (the raw form) fits only `any`; the same, or a class or an interface that is of it (`isA`: its bases, the interfaces it implements or
+ * extends) - its type arguments as that one (`asArg`) compared by the variance `w` declares: invariant (a `List<Dog>` is no `List<Animal>`), `out T` up,
+ * `in T` down, nested. What cannot be followed does not fit (P3). `modular`: the texts count (a TArg per module). */
+FIRE_FN int targFitsAt(const TArg* w, const TArg* h, int modular, int depth) {
+    uint32_t k;
+    int same;
+    if (targIsAny(w)) return 1;
+    if (targIsAny(h)) return 0;
     if (w == h || (modular && strcmp(w->display, h->display) == 0)) return 1;
-    if (!(h->isA && typeNameIn(w->display, h->isA))) return 0;
+    same = w->head && h->head && strcmp(w->head, h->head) == 0;
+    if (!same && !(h->isA && typeNameIn(w->display, h->isA))) return w->nargs == 0 && strcmp(w->display, h->display) == 0;
     if (!w->nargs || depth > 16) return 1;
-    if (!h->asArg) {   /* (an interface at the head: the same one by its type arguments in pairs; another is not followed - vmTextFits) */
-        if (!h->head || !w->head || strcmp(h->head, w->head) != 0) return 1;
-        for (k = 0; k < w->nargs; k++) if (!targFitsAt(w->args[k], k < h->nargs ? h->args[k] : NULL, modular, depth + 1)) return 0;
-        return 1;
-    }
     for (k = 0; k < w->nargs; k++) {
-        const TArg* hk = h->asArg(h, w->head, (int)k);
-        if (!targFitsAt(w->args[k], hk, modular, depth + 1)) return 0;
+        const TArg* hk = same ? (k < h->nargs ? h->args[k] : NULL) : h->asArg ? h->asArg(h, w->head, (int)k) : NULL;
+        if (!targFitsVar(w->args[k], hk, modular, targVarianceOf(w, k), depth + 1)) return 0;
     }
     return 1;
 }
@@ -6274,10 +6301,15 @@ FIRE_FN Value fireTypeArgName(const TArg* t, OwnList* list) {
 #define FIRE_TARG_MODULAR 0
 #endif
 /* An object for a type argument with type arguments of its own ("List<int>"; its class is checked already): its type arguments as that class fit them. */
+FIRE_FN bool fireEnumFitsTA(Value v, const TArg* want);
+FIRE_COLD FIRE_FN void guardEnumFailed(Value v, const char* declared, const char* what);
 FIRE_NOINLINE FIRE_FN bool objFitsTArgs(Value v, const TArg* ta) {
     uint32_t k;
-    if (!ta->nargs || v.kind != K_Class || !leafAlive(v) || !ta->objArg) return true;
-    for (k = 0; k < ta->nargs; k++) if (!targFits(ta->args[k], ta->objArg(asObj(v), (int)k), FIRE_TARG_MODULAR)) return false;
+    if (!ta->nargs) return true;
+    /* (an array, a buffer, a string as an IEnumerable<T> - TYPING 4.8) */
+    if ((v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) && ta->head && fireIsEnumerableName(ta->head)) return fireEnumFitsTA(v, ta->args[0]);
+    if (v.kind != K_Class || !leafAlive(v) || !ta->objArg) return true;
+    for (k = 0; k < ta->nargs; k++) if (!targFitsVar(ta->args[k], ta->objArg(asObj(v), (int)k), FIRE_TARG_MODULAR, targVarianceOf(ta, k), 0)) return false;
     return true;
 }
 /* "List<any>" for an object given to a `T` that is "List<int>": the type arguments it has as that class (vmGuardType - the same text in the VM) */
@@ -6295,9 +6327,11 @@ FIRE_FN void targObjDisplay(Value v, const TArg* ta, char* out, size_t cap) {
 }
 
 /* `x!List<int>` given an object of the class with other type arguments: castViewFailed with what it has as that class ("List<any>"). */
+FIRE_FN void fireEnumViewText(Value v, char* out, size_t cap);
 FIRE_COLD FIRE_FN void castTArgsFailed(Value v, const TArg* ta) {
     char has[300];
-    targObjDisplay(v, ta, has, sizeof has);
+    if (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) fireEnumViewText(v, has, sizeof has);   /* ("IEnumerable<string>": TYPING 4.8) */
+    else targObjDisplay(v, ta, has, sizeof has);
     castViewFailed(has, ta->display);
 }
 
@@ -6306,6 +6340,7 @@ FIRE_COLD FIRE_FN void castTArgsFailed(Value v, const TArg* ta) {
 FIRE_COLD FIRE_FN void guardTArgFailed(Value v, const char* param, const TArg* ta, const char* what) {
     char display[300];
     snprintf(display, sizeof display, "%s (%s)", param, ta->display);
+    if (ta->nargs && (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) && ta->holds(v)) { guardEnumFailed(v, display, what); return; }
     if (ta->nargs && v.kind == K_Class && leafAlive(v) && ta->holds(v)) {
         char has[300], text[800];
         targObjDisplay(v, ta, has, sizeof has);
@@ -8074,12 +8109,7 @@ FIRE_FN bool typeArraySlow(Value v, uint8_t elem, int rank, uint32_t unit, uint8
             if (flags & TU_DEFINED) return arrMakeDefined(a);
             return true;
         }
-        /* (an array of a derived class where one of its base class or interface is declared: it stays what it is and checks what is stored) */
-        if ((flags & TU_CLASS) && (a->typed->flags & TU_CLASS) && unit && a->typed->unit && g_arrClasses[a->typed->unit - 1].isA
-            && typeNameIn(g_arrClasses[unit - 1].display, g_arrClasses[a->typed->unit - 1].isA)) {
-            if (flags & TU_DEFINED) return arrMakeDefined(a);
-            return true;
-        }
+        /* (an array of a derived class is no array of its base class or interface: arrays are invariant - TYPING 3.4; a reader takes an IEnumerable) */
         {
         char other[120], wanted[120];
         arrTypeText(other, sizeof other, a->typed->elem, a->typed->unit, a->typed->flags);
@@ -8093,8 +8123,8 @@ FIRE_FN bool typeArraySlow(Value v, uint8_t elem, int rank, uint32_t unit, uint8
 }
 /* `x!int[]`, `x!Circle[][]` (OpCode.CastTo of a name with "[]", SPEC 6): is `v` an array of `elem` at depth `rank` - nothing is converted. `elem` is
  * int, float, bool, char, string or the name of a class, an interface or an enum (`plain`: its plain name, as g_arrClasses has it; `isOf`: its `is of` test).
- * A typed array fits when its element type is `elem` (any width of int or float) or, for classes, a class below it (as an assignment takes it: the array
- * keeps its element type); an untyped one when each element is `undefined` or `is of` the element type (an array of arrays: each one, a level down).
+ * A typed array fits when its element type is `elem` (any width of int or float; a class exactly that class - arrays are invariant, TYPING 3.4, as an
+ * assignment takes them); an untyped one when each element is `undefined` or `is of` the element type (an array of arrays: each one, a level down).
  * `undefined` passes (as every cast). */
 FIRE_FN bool arrCastElemIs(Value e, const char* elem, bool (*isOf)(Value)) {
     if (e.kind == K_Undefined) return true;
@@ -8141,8 +8171,7 @@ FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank,
         if (t->flags & TU_CLASS) {
             const char* display = g_arrClasses && t->unit ? g_arrClasses[t->unit - 1].display : NULL;
             if (!display) return false;
-            if (!strcmp(display, plain) || !strcmp(display, elem)) return true;
-            return g_arrClasses[t->unit - 1].isA != NULL && typeNameIn(plain, g_arrClasses[t->unit - 1].isA);
+            return !strcmp(display, plain) || !strcmp(display, elem);   /* (arrays are invariant: a Dog[] is no Animal[] - TYPING 3.4) */
         }
         if (!strcmp(elem, "int")) return t->elem >= E_I8 && t->elem <= E_I64;
         if (!strcmp(elem, "float")) return arrElemIsFloat(t->elem);
@@ -8177,6 +8206,66 @@ FIRE_COLD FIRE_FN void arrCastFailed(Value v, const char* elem, const char* type
     }
 }
 
+/* ---- an array, a buffer, a string as an `IEnumerable<T>` (TYPING 4.8): a string is an enumeration of `char`, a buffer of `byte` (`word`), an array of its
+ * element type - T is `out`: a `Dog[]` is an `IEnumerable<Animal>`; a `byte[]` no `IEnumerable<int>` statically (4.1) - at run time a `byte` type argument is an `int` (no width in the type texts), so there it fits. The VM does the same by its texts (vmEnumFits). ---- */
+/* the element type of `v` as a type text ("char", "byte", "int", the class of a typed array); "any" for an array without an element type */
+FIRE_FN const char* fireEnumElemText(Value v) {
+    if (v.kind == K_String) return "char";
+    if (v.kind == K_Buffer) return leafAlive(v) && bufOf(v)->elem > 1 ? "word" : "byte";
+    if (v.kind == K_Array && leafAlive(v) && arrOf(v)->typed) {
+        const ArrTyped* t = arrOf(v)->typed;
+        if (t->flags & TU_CLASS) return g_arrClasses && t->unit ? g_arrClasses[t->unit - 1].display : "any";
+        return t->elem == E_Bool ? "bool" : t->elem == E_Char ? "char" : t->elem == E_U8 ? "byte" : arrElemIsFloat(t->elem) ? "float" : "int";
+    }
+    return "any";
+}
+/* (the head of a display: "int : cm" -> "int", "List<int>" -> "List") */
+FIRE_FN bool fireDisplayHeadIs(const char* display, const char* name) {
+    size_t n = strlen(name);
+    return strncmp(display, name, n) == 0 && (!display[n] || display[n] == ' ' || display[n] == '<');
+}
+FIRE_FN bool fireEnumFitsTA(Value v, const TArg* want) {
+    const char* e;
+    if (targIsAny(want)) return true;
+    if (v.kind != K_String && !leafAlive(v)) return true;
+    e = fireEnumElemText(v);
+    if (v.kind == K_String || v.kind == K_Buffer || (v.kind == K_Array && arrOf(v)->typed && !(arrOf(v)->typed->flags & TU_CLASS)))
+        return !want->nargs && (fireDisplayHeadIs(want->display, e) || (!strcmp(e, "byte") && fireDisplayHeadIs(want->display, "int")));   /* (a `byte` type argument is an `int` at run time) */
+    if (v.kind != K_Array) return false;
+    {
+        Arr* a = arrOf(v);
+        uint32_t i;
+        if (a->typed) {   /* (an array of a class: the class - its bases and interfaces - then, for a T with type arguments, each element) */
+            const ArrClass* ac = g_arrClasses && a->typed->unit ? &g_arrClasses[a->typed->unit - 1] : NULL;
+            if (!ac) return false;
+            if (!(fireDisplayHeadIs(want->display, ac->display) || (ac->isA && typeNameIn(want->display, ac->isA)))) return false;
+            if (!want->nargs) return true;
+        }
+        for (i = 0; i < a->length; i++) {
+            Value x = arrElemGet(a, i);
+            if (x.kind == K_Undefined) continue;
+            if (!want->holds(x) || !objFitsTArgs(x, want)) return false;
+        }
+        return true;
+    }
+}
+/* "IEnumerable<string>" for what `v` is as an enumeration (the message of a declaration or a cast that it does not fit) */
+FIRE_FN void fireEnumViewText(Value v, char* out, size_t cap) { snprintf(out, cap, "IEnumerable<%s>", fireEnumElemText(v)); }
+/* the same with the declaration's head and its type argument (the generated check of a declaration `IEnumerable<T>`) */
+FIRE_COLD FIRE_FN void guardEnumTAFailed(Value v, const char* head, const TArg* want, const char* what);
+/* `IEnumerable<int> xs` given a `string[]`: "Parameter 'xs' is of type IEnumerable<int>, not IEnumerable<string> (an array)." (the VM: the same text) */
+FIRE_COLD FIRE_FN void guardEnumFailed(Value v, const char* declared, const char* what) {
+    char text[600], has[200];
+    fireEnumViewText(v, has, sizeof has);
+    snprintf(text, sizeof text, "%s is of type %s, not %s (%s).", what, declared, has, v.kind == K_String ? "a string" : v.kind == K_Buffer ? "a buffer" : "an array");
+    fireError("ArgumentException", text);
+}
+
+FIRE_COLD FIRE_FN void guardEnumTAFailed(Value v, const char* head, const TArg* want, const char* what) {
+    char declared[300];
+    snprintf(declared, sizeof declared, "%s<%s>", head, want ? want->display : "any");
+    guardEnumFailed(v, declared, what);
+}
 /* A `byte` declaration holds a byte buffer (SPEC 8.4.2; the VM: BufferFromArrayValue): the array `v` stored there is replaced by a buffer with its elements -
  * THE conversion of an array into a buffer (an int is cut to 8 bits like `buffer[i] = 300`, `undefined` is 0, anything else an ArgumentException: then false
  * and *out stays). The buffer gets the owner of the array (an inner one's: the outer array), `list` when the array has none (it travels). At depth `rank` the

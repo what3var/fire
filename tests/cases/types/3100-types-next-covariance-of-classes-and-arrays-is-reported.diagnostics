@@ -1,6 +1,0 @@
-warning TN01: a value of type 'List<Dog>' into 'animals' of type 'List<Animal>': its type argument 'Dog' is no 'Animal' - the type arguments of 'List' are invariant (a reader takes an IEnumerable or IReadOnlyList) (line 13)
-warning TN01: a value of type 'List<Dog>' into parameter 'l' of 'Count' of type 'List<Animal>': its type argument 'Dog' is no 'Animal' - the type arguments of 'List' are invariant (a reader takes an IEnumerable or IReadOnlyList) (line 14)
-warning TN01: a value of type 'Dictionary<string, Dog>' into 'byName2' of type 'Dictionary<string, Animal>': its type argument 'Dog' is no 'Animal' - the type arguments of 'Dictionary' are invariant (a reader takes an IEnumerable or IReadOnlyList) (line 17)
-warning TN01: a value of type 'Bag<Dog>' into 'bag2' of type 'Bag<Animal>': its type argument 'Dog' is no 'Animal' - the type arguments of 'Bag' are invariant (a reader takes an IEnumerable or IReadOnlyList) (line 19)
-warning TN01: a value of type 'List<Dog>' into 'asInterface' of type 'List<IAnimal>': its type argument 'Dog' is no 'IAnimal' - the type arguments of 'List' are invariant (a reader takes an IEnumerable or IReadOnlyList) (line 20)
-warning TN02: a value of type 'Dog[]' into 'herd' of type 'Animal[]': 'Dog' is no 'Animal' here - type arguments and arrays are invariant (line 22)

@@ -105,6 +105,7 @@ static bool UseOperatorIn(FgGen* g, const char* method);
 static const char* ArrClassIdText(FgGen* g, const char* text);
 static int ArrClassId(FgGen* g, const char* text);
 static const char* IsANames(FgGen* g, const char* cls, const char* name, FcBuf* sb);
+static const char* fgVarianceText(FgGen* g, const char* name);
 static const char* LineFileLiteral(FgGen* g, int sourceIndex);
 /* CppGenerator.Modules.cs: the C of a unit id and of an enum number in code (a library: through the tables of the program) */
 static const char* UnitC(FgGen* g, int unit) { return LibraryRole && unit != 0 ? fcFmt(g->c, "fire_units_%s[%d]", g->self->id, unit) : fcFmt(g->c, "%d", unit); }
@@ -1499,12 +1500,18 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
         }
         if (anyKnown) {
             FcBuf fill = {0};
+            const char* variance = fgVarianceText(g, declaredName);
             fcBufStr(&fill, "");
             for (k = 0; k < wanted->count; k++) fcBufFmt(&fill, " tw_[%d] = %s; th_[%d] = %s;", k, (const char*)wanted->items[k], k, TArgOfExpr(g, declaredName, k, fcFmt(g->c, "objAt(%s)", value)));
-            altCheck = fcFmt(g->c, "%s if (%s.kind == K_Class && leafAlive(%s)%s) { const TArg* tw_[%d]; const TArg* th_[%d]; int ti_;%s for (ti_ = 0; ti_ < %d; ti_++) if (FIRE_UNLIKELY(tw_[ti_] != th_[ti_] && !targFits(tw_[ti_], th_[ti_], %d))) { %s; break; } }",
+            /* (an array, a buffer, a string where an IEnumerable<T> is declared: its element type - TYPING 4.8) */
+            if (!genericRc && streq0(fcPlainName(g->c, declaredName), "IEnumerable") && wanted->count == 1 && !streq0((const char*)wanted->items[0], "NULL"))
+                altCheck = fcFmt(g->c, "%s if ((%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String) && FIRE_UNLIKELY(!fireEnumFitsTA(%s, %s))) guardEnumTAFailed(%s, %s, %s, %s);",
+                    altCheck, value, value, value, value, (const char*)wanted->items[0], value, CString(g, parsed->display), (const char*)wanted->items[0], CString(g, what));
+            /* (by the variance the interface declares: '+' `out T`, '-' `in T`, invariant otherwise - TYPING 3) */
+            altCheck = fcFmt(g->c, "%s if (%s.kind == K_Class && leafAlive(%s)%s) { const TArg* tw_[%d]; const TArg* th_[%d]; int ti_;%s for (ti_ = 0; ti_ < %d; ti_++) if (FIRE_UNLIKELY(tw_[ti_] != th_[ti_] && !targFitsVar(tw_[ti_], th_[ti_], %d, %s[ti_], 0))) { %s; break; } }",
                 altCheck, value, value, fitsText ? fcFmt(g->c, " && (%s)", fitsText) : "", wanted->count, wanted->count, fcBufDone(g->c, &fill), wanted->count,
                 /* (per module: with modules the texts count - a `Dictionary<string, string>` of the program in a field of a library) */
-                Modular ? 1 : 0,
+                Modular ? 1 : 0, CString(g, variance ? variance : fcFmt(g->c, "%.*s", wanted->count, "================")),
                 genericRc ? fcFmt(g->c, "guardTypeArgsFailed(%s, tw_, th_, %d, %s)", CString(g, parsed->display), wanted->count, CString(g, what))
                           : fcFmt(g->c, "guardIfaceTypeArgsFailed(%s, %s, tw_, th_, %d, %s)", value, CString(g, parsed->display), wanted->count, CString(g, what)));
         }
@@ -1536,7 +1543,9 @@ static const char* HoldsExpr(FgGen* g, const char* value, const FgCond* c) {
     if (streq0(c->name, "char")) return fcFmt(g->c, "%s.kind == K_Char", value);
     if (streq0(c->name, "word")) return fcFmt(g->c, "%s.kind == K_Word", value);
     if (streq0(c->name, "string")) return fcFmt(g->c, "%s.kind == K_String", value);
-    if (streq0(c->name, "class") || streq0(c->name, "Exception")) return fcFmt(g->c, "%s.kind == K_Class", value);
+    /* (a declaration `class` takes an object, an array and a buffer - TYPING 2; `is of class` stays the test of an object) */
+    if (streq0(c->name, "class")) return fcFmt(g->c, "(%s.kind == K_Class || %s.kind == K_Array || %s.kind == K_Buffer)", value, value, value);
+    if (streq0(c->name, "Exception")) return fcFmt(g->c, "%s.kind == K_Class", value);
     if ((lambdaParams = fgLambdaParamsOf(c->name)) >= 0) return fcFmt(g->c, "(%s.kind == K_Lambda && lamOf(%s)->nparams == %du)", value, value, lambdaParams);
     fcSetAdd(g->isOfTypes, c->name);
     enumerable = streq0(fcPlainName(g->c, c->name), "IEnumerable") ? fcFmt(g->c, "%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String || ", value, value, value) : "";
@@ -1705,6 +1714,66 @@ static const char* fgDisplayNested(FgGen* g, const char* text) {
     fcBufChar(&b, '>');
     return fcBufDone(g->c, &b);
 }
+/* ---- the interfaces of the program as the run time follows them (TYPING 2/3): the table of compiler.c InterfaceRelationText - the variance of each type
+ * parameter, the interfaces it extends with their type arguments ---- */
+static const char* fgIfaceRel(FgGen* g, const char* name) {
+    FcList* v = g->program && g->program->program ? g->program->program->variances : NULL;
+    const char* plain;
+    int i;
+    if (!v || !name) return NULL;
+    plain = fcPlainName(g->c, name);
+    for (i = 0; i + 1 < v->count; i += 2)
+        if (streq0((const char*)v->items[i], name) || streq0(fcPlainName(g->c, (const char*)v->items[i]), plain)) return (const char*)v->items[i + 1];
+    return NULL;
+}
+/* "+=" for `IDictionary<out K, V>`: one character per type parameter; NULL: none declared */
+static const char* fgVarianceText(FgGen* g, const char* name) {
+    const char* t = fgIfaceRel(g, name);
+    const char* end;
+    const char* q;
+    if (!t) return NULL;
+    end = strchr(t, '\x05');
+    if (!end) end = t + strlen(t);
+    for (q = t; q < end; q++) if (*q != '=') return fcStrN(g->c, t, (size_t)(end - t));
+    return NULL;
+}
+/* the interfaces `name` extends, with the type arguments it gives them ("IEnumerable<$0>") */
+static FcList* fgIfaceBases(FgGen* g, const char* name) {
+    const char* t = fgIfaceRel(g, name);
+    const char* b = t ? strchr(t, '\x05') : NULL;
+    return b ? fgSplit(g->c, b + 1, '\x06') : fcListNew(g->c);
+}
+/* The token of the k-th type argument that the interface `iface` (its type arguments `args`; NULL: its own, "$j") gives the interface `target` it is or
+ * extends - over other interfaces, the first way counts; NULL: `target` is not reached. */
+static const char* IfaceViewToken(FgGen* g, const char* iface, FcList* args, const char* target, int k, int depth) {
+    FcList* bases;
+    int i;
+    if (streq0(iface, target) || streq0(fcPlainName(g->c, iface), fcPlainName(g->c, target)))
+        return !args ? fcFmt(g->c, "$%d", k) : k < args->count ? (const char*)args->items[k] : "";
+    if (depth > 16) return NULL;
+    bases = fgIfaceBases(g, iface);
+    for (i = 0; i < bases->count; i++) {
+        const char* b = (const char*)bases->items[i];
+        const char* text = args ? fcTypeTextSubst(g->c, b, args) : b;
+        const char* head = NULL;
+        FcList* parts = TArgNestedParts(g, text, &head);
+        const char* got = IfaceViewToken(g, parts ? head : text, parts ? parts : fcListNew(g->c), target, k, depth + 1);
+        if (got) return got;
+    }
+    return NULL;
+}
+/* the interfaces `iface` is: itself and those it extends (plain names) */
+static void fgIfaceClosure(FgGen* g, const char* iface, FcDict* names, int depth) {
+    FcList* bases;
+    int i;
+    if (!fcSetAdd(names, fcPlainName(g->c, iface)) || depth > 16) return;
+    bases = fgIfaceBases(g, iface);
+    for (i = 0; i < bases->count; i++) {
+        const char* head = NULL;
+        const char* b = (const char*)bases->items[i];
+        fgIfaceClosure(g, TArgNestedParts(g, b, &head) ? head : b, names, depth + 1);
+    }
+}
 /* tav_<Class>: the type arguments of a TArg of the class `head` as the class itself, a base class or an interface of its chain (TArg.asArg) */
 static const char* TArgAsArgFn(FgGen* g, const char* head) {
     FcBuf sb = {0};
@@ -1713,6 +1782,24 @@ static const char* TArgAsArgFn(FgGen* g, const char* head) {
     FcDict* seen = fcDictNew(g->c, FC_KEY_STR);
     int i, j;
     fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg* %stav_%s(const TArg* t, const char* cls, int k) {\n    (void)t; (void)k;\n", Px, Mangle(g, head));
+    if (!rc) {   /* (an interface: itself and the interfaces it extends, with the type arguments it gives them - TYPING 2) */
+        FcDict* names = fcDictNew(g->c, FC_KEY_STR);
+        FcList* sorted;
+        fgIfaceClosure(g, head, names, 0);
+        sorted = fgSortedKeys(g->c, names, true);
+        for (i = 0; i < sorted->count; i++) {
+            const char* n = (const char*)sorted->items[i];
+            fcBufFmt(&sb, "    if (strcmp(cls, %s) == 0) switch (k) { ", CString(g, n));
+            for (j = 0; j < 16; j++) {
+                const char* tok = IfaceViewToken(g, head, NULL, n, j, 0);
+                if (!tok || !*tok) break;
+                fcBufFmt(&sb, "case %d: return %s; ", j, TokenCExpr(g, tok, DollarOfTArg, (void*)"t"));
+            }
+            fcBufStr(&sb, "default: return NULL; }\n");
+        }
+        fcBufStr(&sb, "    return NULL;\n}\n");
+        return fcBufDone(g->c, &sb);
+    }
     for (c = rc; c; c = c->base) {
         FcList* names = fcListNew(g->c);
         FcList* counts = fcListNew(g->c);
@@ -1803,7 +1890,7 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
                     void* was;
                     if (!fcDictTry(objArgArity, nh, &was) || FC_VALI(was) < parts->count) fcDictPut(objArgArity, nh, FC_IVAL(parts->count));
                 }
-                if (head && fgClassOf(g, head) && !fcDictHas(asArgDone, head)) fcSetAdd(headSet, head);
+                if (head && (fgClassOf(g, head) || fgIfaceBases(g, head)->count > 0) && !fcDictHas(asArgDone, head)) fcSetAdd(headSet, head);
             }
             heads = fgSortedKeys(g->c, headSet, true);
             for (i = 0; i < heads->count; i++) {
@@ -1872,9 +1959,10 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
             for (k = 0; k < parts->count; k++) fcListAdd(g->c, refs, (void*)TArgRef(g, streq0((const char*)parts->items[k], "any") ? "" : (const char*)parts->items[k]));
             fcBufFmt(&sb, "static const TArg* const %sta_%d_a[] = {%s};\n", Px, id, fgJoin(g->c, refs, ", "));
         }
-        nestedFields = fcFmt(g->c, ", %s, %s, %d, %s, %s", head ? CString(g, head) : "NULL", parts ? fcFmt(g->c, "%sta_%d_a", Px, id) : "NULL", parts ? parts->count : 0,
+        nestedFields = fcFmt(g->c, ", %s, %s, %d, %s, %s, %s", head ? CString(g, head) : "NULL", parts ? fcFmt(g->c, "%sta_%d_a", Px, id) : "NULL", parts ? parts->count : 0,
             parts && head && fcDictHas(objArgArity, head) ? fcFmt(g->c, "%stao_%s", Px, Mangle(g, head)) : "NULL",
-            head && fcDictHas(asArgDone, head) ? fcFmt(g->c, "%stav_%s", Px, Mangle(g, head)) : "NULL");
+            head && fcDictHas(asArgDone, head) ? fcFmt(g->c, "%stav_%s", Px, Mangle(g, head)) : "NULL",
+            head && fgVarianceText(g, head) ? CString(g, fgVarianceText(g, head)) : "NULL");
         /* (a type argument the stripped program no longer names is still written: unused, not an error under -Werror=all - the ESP SDKs) */
         fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg %sta_%d = {%s, %stah_%d, %s, %s, %s, %d, %d, %s%s%s};\n", Px, id, CString(g, fgDisplayNested(g, text)), Px, id,
             fcStartsWith(text, "float") && fgNumberDemand(g->c, text, NULL, NULL) ? "true" : "false", kind, adapt, arrElem, arrClass, isA, ArrClassMap(g, arrClass), nestedFields);
@@ -2441,7 +2529,16 @@ static const char* IsANames(FgGen* g, const char* cls, const char* name, FcBuf* 
     FcList* cs;
     const FcRtClass* r;
     int i;
-    if (!rc) return "NULL";
+    if (!rc) {   /* (an interface that extends others: itself and those - an IB is an IA when `interface IB : IA`, TYPING 2) */
+        if (!cls || fgIfaceBases(g, cls)->count == 0) return "NULL";
+        names = fcDictNew(g->c, FC_KEY_STR);
+        fgIfaceClosure(g, cls, names, 0);
+        sorted = fgSortedKeys(g->c, names, true);
+        cs = fcListNew(g->c);
+        for (i = 0; i < sorted->count; i++) fcListAdd(g->c, cs, (void*)CString(g, (const char*)sorted->items[i]));
+        fcBufFmt(sb, "static const char* const %s[] = {%s, NULL};\n", name, fgJoin(g->c, cs, ", "));
+        return name;
+    }
     names = fcDictNew(g->c, FC_KEY_STR);
     for (r = rc; r; r = r->base) {
         fcSetAdd(names, fcPlainName(g->c, r->name));
@@ -2462,7 +2559,7 @@ static const char* IsOfFunction(FgGen* g, const char* typeName) {
     for (i = 0; i < g->classList->count; i++) { FgClassInfo* c = (FgClassInfo*)g->classList->items[i]; if (ClassIs(c->rc, typeName)) fcListAdd(g->c, ids, FC_IVAL(c->id)); }
     fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sbool isof_%s(Value v) {\n", HelperStorage, Mangle(g, typeName));
     if ((enumIndex = EnumIndexNamed(g, typeName)) > 0) fcBufFmt(&sb, "    if (v.kind == K_Int) return v.reserved == %d;   // (the enum %s)\n", enumIndex, typeName);
-    if (streq0(typeName, "IEnumerable")) fcBufStr(&sb, "    if (v.kind == K_Array || v.kind == K_Buffer) return true;\n");
+    if (streq0(typeName, "IEnumerable")) fcBufStr(&sb, "    if (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) return true;   /* (TYPING 4.8) */\n");
     fcBufStr(&sb, "    if (v.kind != K_Class) return false;\n");
     fcBufStr(&sb, "    if (FIRE_UNLIKELY(!leafAlive(v))) return false;   /* (destroyed: its class is not known any more - `is of` and `!` throw before) */\n");
     if (ids->count == 0) fcBufStr(&sb, "    return false;\n");

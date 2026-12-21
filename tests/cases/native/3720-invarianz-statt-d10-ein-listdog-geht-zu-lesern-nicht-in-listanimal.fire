@@ -16,32 +16,42 @@ class Zoo {
     construct() { }
 }
 class U {
-    public static string First(List<Animal> l) { return l[0].Name() + l.Count }
-    public static string Names(List<INamed> l) { return l[0].Name() }
-    public static string Arr(Animal a[]) { return a[0].Name() + a.length }
-    public static string INs(INamed a[]) { return a[0].Name() }
+    public static string First(IReadOnlyList<Animal> l) { return l[0].Name() + l.Count }
+    public static string Names(IReadOnlyList<INamed> l) { return l[0].Name() }
+    public static string Arr(IEnumerable<Animal> a) {
+        string r = ""
+        foreach (x in a) r = r + x.Name()
+        return r
+    }
+    public static string INs(IEnumerable<INamed> a) { foreach (x in a) return x.Name()
+        return "" }
     public static string InBag(Bag<Animal> b) { return b.Get().Name() }
     public static undefined AddCat(List<Animal> l, Animal c) { l.Add(c) }
     public static undefined SetCat(Animal a[], Animal c) { a[0] = c }
     public static string Dogs(List<Dog> l) { return "dogs " + l.Count }
+    public static string Pen(Animal a[]) { return a[0].Name() + a.length }
 }
 var rex = new Dog("Rex")
 var tom = new Cat("Tom")
 var dogs = new List<Dog>(); dogs.Add(rex)
 Dog pack[] = [rex]
 var bag = new Bag<Dog>(); bag.Put(rex)
-print(U.First(dogs) + " " + U.Names(dogs) + " " + U.Arr(pack) + " " + U.INs(pack) + " " + U.InBag(bag))
-List<Animal> la = dogs
-Animal aa[] = pack
+print(U.First(dogs) + " " + U.Names(dogs) + " " + U.Arr(pack) + " " + U.INs(pack))
+any la = dogs
+any aa = pack
+any anyDogs = dogs
+any anyPack = pack
+any anyBag = bag
 print(la.Count + " " + aa.length + " " + la[0].Name() + " " + aa[0].Name())
-try { U.AddCat(dogs, tom) } catch (ArgumentException e) { print("E1 " + e.Message) }
-try { U.SetCat(pack, tom) } catch (ArgumentException e) { print("E2 " + e.Message) }
+try { U.AddCat(anyDogs, tom) } catch (ArgumentException e) { print("E1 " + e.Message) }
+try { U.SetCat(anyPack, tom) } catch (ArgumentException e) { print("E2 " + e.Message) }
 try { la.Add(tom) } catch (ArgumentException e) { print("E3 " + e.Message) }
 try { aa[0] = tom } catch (ArgumentException e) { print("E4 " + e.Message) }
 var z = new Zoo()
-z.all = dogs
-z.pen = pack
-print(z.all[0].Name() + z.pen[0].Name())
+try { z.all = anyDogs } catch (ArgumentException e) { print("E8 " + e.Message) }
+try { z.pen = anyPack } catch (ArgumentException e) { print("E9 " + e.Message) }
+try { print(U.InBag(anyBag)) } catch (ArgumentException e) { print("E10 " + e.Message) }
+try { print(U.Pen(anyPack)) } catch (ArgumentException e) { print("E11 " + e.Message) }
 any animals = new List<Animal>()
 any rocks = new List<Rock>()
 Rock stones[] = [new Rock()]
@@ -50,9 +60,10 @@ try { U.Dogs(animals) } catch (ArgumentException e) { print("E5 " + e.Message) }
 try { U.First(rocks) } catch (ArgumentException e) { print("E6 " + e.Message) }
 try { U.Arr(anyStones) } catch (ArgumentException e) { print("E7 " + e.Message) }
 var ab = new Bag<Animal>()
-ab.CopyFrom(bag)
+try { ab.CopyFrom(anyBag) } catch (ArgumentException e) { print("E12 " + e.Message) }
+ab.Put(rex)
 print(ab.Get().Name())
-defined Animal must[] = pack
-print(must.length)
+IEnumerable<Animal> must = pack
+foreach (m in must) print(m.Name())
 print("end")
-//# name: Kovarianz (DECISIONS D10): ein List<Dog>, ein Bag<Dog> und ein Dog-Array gehen dorthin, wo Animal oder ein Interface deklariert ist - das Objekt behaelt seinen Typ und prueft, was hineinkommt; die Gegenrichtung und fremde Klassen sind die ArgumentException
+//# name: Invarianz (TYPING 3.1, 4.8 statt DECISIONS D10): ein List<Dog> und ein Dog-Array gehen zu Lesern (IReadOnlyList<Animal>, IEnumerable<Animal>, IEnumerable<INamed>), nicht in List<Animal>, Animal[] oder Bag<Animal> - auch nicht ueber any zur Laufzeit; was ueber any hineinkommt, prueft das Objekt

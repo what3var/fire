@@ -1,0 +1,12 @@
+// TYPING 3.2 (phase 2): the property of an interface and the one that implements it - an 'out T' lets the getter give an IEnumerable<Dog> for
+// an IEnumerable<Animal>, an 'in T' the setter take an IS<Animal> for an IS<Dog> (a List<Dog> for a List<Animal> is E4066: types/1650)
+class Animal {}
+class Dog : Animal {}
+interface IZ { IEnumerable<Animal> A { get; } }
+class Z : IZ { public IEnumerable<Dog> A { get { return new List<Dog>() } } }
+interface IS<in T> { undefined Put(T v) }
+interface IW { IS<Dog> W { set; } }
+class Y : IW { public IS<Animal> W { set { } } }
+print("ok")
+//# modes: Release
+//# name: types: a property of an interface follows the declared variance of its type's type arguments (TYPING 3.2)

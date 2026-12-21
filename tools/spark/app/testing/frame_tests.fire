@@ -97,7 +97,7 @@ class SparkShots {
     }
 
     // The picture of a dialog (PNG): of its own window (SparkDialog.OwnWindow: the welcome dialog, the assistant), else of the main window it floats in.
-    public static any DialogPicture(SparkApp.MainWindow w, SparkApp.SparkDialog d) {
+    public static byte[] DialogPicture(SparkApp.MainWindow w, SparkApp.SparkDialog d) {
         var host = d.WindowHost
         if (host == undefined) { return w.UIRoot.Framebuffer.ToPng() }
         host.Root.Draw()

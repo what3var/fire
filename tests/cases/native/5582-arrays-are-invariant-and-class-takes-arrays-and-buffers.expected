@@ -1,0 +1,11 @@
+ok
+ArgumentException: An array of Dog cannot be stored where an array of Animal is declared.
+ArgumentException: Cannot convert an array of Dog to 'Animal[]'.
+ok
+False
+True
+ok
+ok
+ok
+ok
+False

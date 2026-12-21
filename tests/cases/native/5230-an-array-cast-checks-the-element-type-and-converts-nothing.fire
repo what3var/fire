@@ -1,5 +1,5 @@
 // The array cast (SPEC 3.1): 'x!int[]', 'x!Circle[]', 'x!int[][]' check at run time that a value is an array of that element type - an array made
-// for it (or for a class derived from it), an untyped array whose elements all are of it, arrays of arrays level by level - and convert nothing.
+// for exactly it (arrays are invariant, TYPING 3.4: an array of Circle is no Shape[]), an untyped array whose elements all are of it, arrays of arrays level by level - and convert nothing.
 class Shape { }
 class Circle : Shape { public int r = 1 }
 class Rock { }
@@ -19,8 +19,7 @@ int mm[][] = m!int[][]
 print(mm[1][0])
 Circle circles[] = [new Circle()]
 any ac = circles
-Shape s[] = ac!Shape[]
-print(s.Length)
+try { Shape s[] = ac!Shape[] } catch (ArgumentException e) { print(e) }
 Circle back[] = ac!Circle[]
 print(back[0].r)
 try { Rock rs[] = ac!Rock[] } catch (ArgumentException e) { print(e) }

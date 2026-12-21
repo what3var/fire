@@ -81,10 +81,11 @@ interface's (covariance): otherwise `TC041`, an error in lax mode too (since Dec
 only upwards (since December 2026, errors in lax mode too, with the code of the place - `TC001`/`TC002`/`TC003`): a value whose static type is a class or an
 interface goes only into its class or interface, a base class or an interface it implements or extends; a downcast (`Circle c = shape`) needs the cast
 `shape!Circle`, and types without a relation are refused (typechecker1.c CheckClassAssignable, SPEC 5.1). Only classes and interfaces the checker knows count.
-Arrays of classes and the type arguments of generic types follow the rule element by element (typechecker1.c CheckElementAssignable): `Circle[]` into `Shape[]`
-and `List<Circle>` into `List<Shape>` go (the run time checks what is stored through them), a downcast (`Circle[]` from `Shape[]`, `List<Circle>` from
-`List<Shape>`) and unrelated element types are errors in lax mode too - there is no conversion for them, the element type stays at run time (the array
-cast `x!Circle[]` only checks it). A value whose type is not known - a declared `any`, the type `class`, or a value the checker has no type for (an element
+Since phase 2 of [TYPING](TYPING.md) every place compares by one relation (typechecker1.c `TypeFitsAt`/`TypeFits`): arrays and the type arguments of classes
+are invariant - `Circle[]` into `Shape[]` and `List<Circle>` into `List<Shape>` are errors in lax mode too, like a downcast and unrelated element types (the
+element type stays at run time; the array cast `x!Circle[]` only checks it); an interface's `out T`/`in T` lets its type argument go up/down
+(`IEnumerable<Circle>` into `IEnumerable<Shape>`), an interface that extends one maps its type arguments to it; an array, a buffer and a string are an
+`IEnumerable<T>` of their element type; lambda types are `<in P…, out R>`; `class` takes objects, arrays and buffers, not a string. A value whose type is not known - a declared `any`, the type `class`, or a value the checker has no type for (an element
 of a raw List, a member or a call on `any`, a native without a declared type) - into a class, an interface, an enum, `int`, `float`, `bool`, `char`, `word`,
 `string` or an array of these needs a cast (`a!Circle`, `a!string`, `a!int[]`) or a test that narrows it: a warning in lax mode, an error in strict mode
 (typechecker1.c CheckDynamicAssignable, one rule since December 2026; not reported: a lambda, a value of a type parameter, a number of either kind, a value

@@ -1,0 +1,22 @@
+// TYPING 3.3 (phase 2): lambda types are '<in P..., out R>' - a lambda takes at least what it is called with and gives at most what its type gives;
+// a method used as a lambda the same
+class Animal { public string Name = "animal" }
+class Dog : Animal {}
+class H {
+    public static string Of(Dog d) { return d.Name }
+    public static Animal Give() { return new Animal() }
+    public static string Any(Animal a) { return a.Name }
+    public static int Each(List<Animal> l, undefined lambda<Animal> f) { foreach (a in l) f(a); return l.Count }
+}
+List<Animal> animals = new List<Animal>()
+string lambda<Dog> ok1 = H.Any
+Animal lambda<Dog> ok2 = (Animal a) => new Dog()
+print(ok1(new Dog()) + " " + ok2(new Dog()).Name)
+print(H.Each(animals, (Dog d) => print(d.Name)))
+string lambda<Animal> name = H.Of
+Dog lambda give = H.Give
+Animal lambda<Dog> fd = (Dog d) => d
+Animal lambda<Animal> fa = fd
+Dog lambda<Dog> fr = fd
+//# modes: Release
+//# name: types: lambda types are <in P..., out R> - for lambdas and for methods used as lambdas (TYPING 3.3)

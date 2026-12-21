@@ -1,0 +1,11 @@
+ArgumentException: Parameter 'xs' is of type List<Animal>, not List<Dog>.
+ok
+ok
+ArgumentException: Parameter 'b' is of type Box<Animal>, not Box<Dog>.
+ArgumentException: Parameter 'l' is of type List<List<Animal>>, not List<List<Dog>>.
+ok
+ArgumentException: Cannot convert a value of type 'List<Dog>' to 'List<Animal>'.
+ok
+False
+True
+1 1

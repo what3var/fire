@@ -1,4 +1,4 @@
 error TC038: No overload of 'Calc.Add' fits 'int lambda<int, int>': the target type chooses the method a reference refers to (its parameters, their types and the result) (line 9)
-error TC038: No overload of 'Calc.Run' fits 'int lambda': the target type chooses the method a reference refers to (its parameters, their types and the result) (line 10)
-error TC038: No overload of 'Calc.Name' fits 'int lambda<string>': the target type chooses the method a reference refers to (its parameters, their types and the result) (line 11)
-error TC038: No overload of 'Calc.Add' fits 'lambda<Calc>': the target type chooses the method a reference refers to (its parameters, their types and the result) (line 12)
+error TC038: 'Calc.Run' does not fit 'int lambda': it gives nothing, the target a result (line 10)
+error TC038: 'Calc.Name' does not fit 'int lambda<string>': it gives 'string', the target 'int' - a method used as a lambda gives at most what the lambda type gives (lambda types are '<in P..., out R>') (line 11)
+error TC038: 'Calc.Add' does not fit 'lambda<Calc>': its parameter 'a' is 'int', the target's 'Calc' - a method used as a lambda takes at least what the lambda is called with (lambda types are '<in P..., out R>') (line 12)

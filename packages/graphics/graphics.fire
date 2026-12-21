@@ -135,10 +135,10 @@ class Framebuffer {
     public static defined int GpuReadbacks() { return __GRPHFbGpuReadbacks() }
     public defined int ReadByte(defined int offset) { return __GRPHFbReadByte(this.Id, offset) }
     public undefined WriteByte(defined int offset, defined int value) { __GRPHFbWriteByte(this.Id, offset, value) }
-    public byte[] ReadBytes() { return __GRPHFbReadBytes(this.Id) }
+    public byte[] ReadBytes() { return __GRPHFbReadBytes(this.Id)!byte[] }
     // The framebuffer as the bytes of a PNG file (RGBA, 8 bits per channel): to save it (IO.File.WriteAllBytes) or to put it on the clipboard. A palette framebuffer
     // is resolved through its palette (its transparent index becomes transparent); Framebuffer.FromImage reads it back.
-    public byte[] ToPng() { return __GRPHFbToPng(this.Id) }
+    public byte[] ToPng() { return __GRPHFbToPng(this.Id)!byte[] }
     public undefined WriteBytes(byte data[]) {
         if (__GRPHFbWriteBytes(this.Id, data) == false) {
             throw new GraphicsException(__GRPHFbLastError())

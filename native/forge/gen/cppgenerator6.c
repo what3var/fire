@@ -785,8 +785,8 @@ static FgStep StepCore2(FgSC* x) {
                 around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
                 wanted = TokenCExpr(g, typeName, DollarAround, &around);
                 fcSetAdd(g->isOfTypes, head);
-                E("%s = FIRE_UNLIKELY(%s.kind == K_Class && !leafAlive(%s)) ? destroyedError(%s) : Bool(%s.kind == K_Class && %s(%s) && objFitsTArgs(%s, %s));",
-                  s, s, s, s, s, IsOfFn(g, head), s, s, wanted);
+                E("%s = FIRE_UNLIKELY(%s.kind == K_Class && !leafAlive(%s)) ? destroyedError(%s) : Bool((%s.kind == K_Class || %s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String) && %s(%s) && objFitsTArgs(%s, %s));",
+                  s, s, s, s, s, s, s, s, IsOfFn(g, head), s, s, wanted);
                 SetR(d - 1, false);
                 Check();
                 return Next();

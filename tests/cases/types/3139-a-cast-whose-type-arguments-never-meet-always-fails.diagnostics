@@ -1,0 +1,2 @@
+warning TC013: A value of type 'List<Dog>' can never be a 'List<Animal>': the cast '!List<Animal>' always fails at run time (only undefined passes) - its type argument 'Dog' is no 'Animal' (the type arguments of 'List' are invariant) (line 8)
+warning TC013: A value of type 'IStore<string>' can never be a 'IStore<int>': the cast '!IStore<int>' always fails at run time (only undefined passes) - its type argument 'string' is no 'int' (the type arguments of 'IStore' are invariant) (line 9)

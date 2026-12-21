@@ -417,7 +417,7 @@ native/3680-spezialisierungen-roadmap-21-indexzugriffe-auf-p [native] right
 native/3690-eine-deklaration-mit-einer-generischen-klasse-pr [native] right
 native/3700-spezialisierungen-roadmap-21-dictionaryint-int-i [native] right
 native/3710-byte-und-word-als-locals-und-parameter-ein-bytep [native] right
-native/3720-kovarianz-decisions-d10-ein-listdog-ein-bagdog-u [native] right
+native/3720-invarianz-statt-d10-ein-listdog-geht-zu-lesern-nicht-in-listanimal [native] right
 native/3730-print-und-mit-einem-zerstoerten-objekt-decisions [native] right
 native/3740-print-eines-zerstoerten-objekts-ohne-tostring-de [native] right
 native/3745-arrays-in-variablen-roadmap-21-einmal-geprueft-d [native] right
@@ -631,7 +631,7 @@ native/5110-exceptions-through-iexception-interfaces [native] right
 native/5130-interface-implementation-with-matching-signature-and-overloads [native] right
 native/5150-is-of-narrows-and-patterns-bind-at-run-time [native] right
 native/5151-an-implementation-with-a-more-general-parameter-runs-through-the-interface [native] right
-native/5152-an-array-or-a-list-of-classes-passed-up-checks-what-is-stored [native] right
+native/5152-an-array-or-a-list-of-classes-reached-through-any-checks-what-is-stored [native] right
 native/5200-catch-threads-with-a-qualified-type-name [native] right
 native/5201-the-message-of-an-exception-is-the-property-message [native] right
 native/5230-an-array-cast-checks-the-element-type-and-converts-nothing [native] right

@@ -1,0 +1,31 @@
+// TYPING 3.4 and 2 at run time: an array keeps its element type and is invariant - a Dog[] is no Animal[] (a declaration, a cast, 'is of'); 'class'
+// takes an object, an array and a buffer ('is of class' stays the test of an object)
+class Animal { }
+class Dog : Animal { }
+class K {
+    public static string Try(lambda f) {
+        try {
+            f()
+            return "ok"
+        } catch (ArgumentException e) { return "ArgumentException: " + e.Message }
+    }
+    public static int Herd(Animal a[]) { return a.Length }
+    public static int Pack(Dog d[]) { return d.Length }
+    public static int Thing(class c) { return 1 }
+}
+any dogs = new Dog[2]
+any ints = new int[2]
+any buffer = new byte[2]
+any text = "x"
+print(K.Try(() => K.Pack(dogs)))
+print(K.Try(() => K.Herd(dogs)))
+print(K.Try(() => { var a = dogs!Animal[] }))
+print(K.Try(() => { var d = dogs!Dog[] }))
+print(dogs is of Animal[])
+print(dogs is of Dog[])
+print(K.Try(() => K.Thing(ints)))
+print(K.Try(() => K.Thing(buffer)))
+print(K.Try(() => K.Thing(new Dog())))
+print(K.Try(() => K.Thing(text)))
+print(ints is of class)
+//# name: arrays are invariant at run time, and class takes an object, an array and a buffer (TYPING 3.4, 2)

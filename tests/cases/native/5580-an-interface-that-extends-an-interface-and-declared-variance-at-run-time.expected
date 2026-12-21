@@ -1,0 +1,12 @@
+ok
+ArgumentException: Parameter 'xs' is of type List<IA>, not List<IB>.
+ok
+ok
+ArgumentException: Parameter 's' is of type ISource<Animal>, not ISource<int> (an object of class 'Feed').
+ok
+ArgumentException: Parameter 's' is of type ISink<Animal>, not ISink<Dog> (an object of class 'Sink').
+ok
+ok
+True
+True
+False

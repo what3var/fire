@@ -1,6 +1,6 @@
 # Typing: principles, the type relation, special cases
 
-**Status: decided in its main lines by the owner on 20 December 2026; phase 1 of section 8 (the syntax) built, the rest not built yet** ([DECISIONS](../DECISIONS.md), the owner's answers of
+**Status: decided in its main lines by the owner on 20 December 2026; phases 1 (the syntax) and 2 (one relation, invariance and variance) of section 8 built, the rest not built yet** ([DECISIONS](../DECISIONS.md), the owner's answers of
 20.12.2026 below "Nachtrag 19.12.2026 (3)"; the points still open are in section 7). This file is the rule every check follows - type checker, VM
 and native alike; [SPEC](SPEC.md), [TYPES](TYPES.md) and [errors](../tools/errors.md) are brought in line with it when it is built. What is built
 today, with every hole and every check that is too strict, is in the [inventory](TYPING_INVENTORY.md) (its numbers S1, T1, R1, X1 ... are used
@@ -187,7 +187,10 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    4.2.1, 4.9; since phase 1 the parser refuses these forms with E3178 first, so TN05 no longer arises), `TN06` a lambda or a method used as one that takes less than its target is called with or gives more (3.3), `TN07` the rest the
    relation rejects (`class` silently into `string`, `any` into a byte buffer without a cast, a downcast inside `IEnumerable<…>`). It is a report
    only: off, the output and the program file are byte for byte those of before. The cases `tests/cases/types/3100`-`3104` check it
-   (`//# env: FIRE_TYPES_NEXT=1`); the measurement is [TYPING_INVENTORY section 11](TYPING_INVENTORY.md).
+   (`//# env: FIRE_TYPES_NEXT=1`); the measurement is [TYPING_INVENTORY section 11](TYPING_INVENTORY.md). Since phase 2 `TN01`, `TN02`, `TN06`
+   and `TN07` are gone: those places are errors of the type checker itself (`TC001`-`TC003`, `TC038`), `class` into `string` and `any` into a
+   byte buffer its warning that wants a cast (an error in strict mode); `TN03` and `TN04` stay for phase 3 (case 3100 shows the errors now, 3102
+   the `TN04` left).
 1. **Syntax, additive** (little breaks): `$` and `x$` / `copy$T` / `flat$T`; `copy!T`, `copy! x`, `flat!T`; the array cast with a width
    (`x!int[8][]`, `x!byte[]`); `is of List<int> l`, `is of int[] a`; `!`/`$` never alone; `out T`/`in T` on interface type parameters (parsed, the
    position check), `IReadOnlyList<out T>` in the prelude, `List<T>` and arrays implement it. VM and native.
@@ -200,6 +203,28 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    arguments, declared variance, lambda types `<in P…, out R>`, arrays invariant, strings `IEnumerable<char>`, `class` = objects, arrays,
    buffers; the run time (`vmTextFits`, `targFitsAt`, array typing) the same - interfaces that extend interfaces followed, no pass-through; messages
    with the reason (P7). Migration: readers to `IEnumerable<…>` / `IReadOnlyList<…>`.
+   **Done** (20.12.2026): the relation is `TypeFitsAt`/`TypeFits` in `native/forge/typechecker1.c` (positions: a value, an element, a type
+   argument); `CheckClassAssignable`, method references, lambda literals, extension arguments, operators, results of implementations and the cast
+   check (`TC013`: type arguments that can never meet) use it. Type arguments are invariant unless the interface declares `out T`/`in T`; an
+   interface that extends an interface maps its type arguments to the base (`ISource<out T> : IEnumerable<T>`); lambda types are `<in P…, out
+   R>` (method references too, `TC038` names the parameter or the result that does not fit); arrays are invariant; an array, a buffer and a
+   string are an `IEnumerable<T>` of their element type (`byte`, `char`) without a conversion inside (`int[]` is no `IEnumerable<float>`, a
+   buffer no `IEnumerable<int>`); a string is no `class`, an array and a buffer are; `class` into `string` and `any` into a byte buffer warn
+   like every other typed place (lax) and are checked at run time. The run time: the VM (`vmTextFits`, `vmObjFitsTText`, `vmEnumFits`) and the
+   native runtime (`targFitsAt`/`targFitsVar` with the declared variance in `TArg.variance`, `fireEnumFitsTA`) compare by the same rule, follow
+   the base interfaces (the variance table of the program file carries them, BYTECODE.md flag 32) and check an array or a string that goes to an
+   `IEnumerable<T>` element by element where the array has no element type; `is of` agrees (`"ab" is of IEnumerable` is true, `is of class`
+   stays objects only). Messages give the reason at every depth (`its type argument 'Dog' is no 'Animal' - the type arguments of 'List' are
+   invariant; a reader takes an 'IReadOnlyList<Animal>' or an 'IEnumerable<Animal>'`). Cases `types/3134`-`3139`, `native/5579`-`5582`;
+   `types/2902`, `native/1657`, `3720` (D10, now invariance) and `5152` rewritten. No package, spark source or sample relied on covariance; the
+   natives that return a buffer are cast with `!byte[]` where the new warning arose. Open from this phase: arrays, buffers and strings are still
+   no `IReadOnlyList<T>` (3.4: they have no `Count`; conservative - only `IEnumerable<T>`); the overload ranking (`StaticScore`) and the
+   constraints of generic type parameters still compare by names, not by the relation; value kinds inside a container still convert where they
+   did (`byte b[] = intArray`, `TN04` - phase 3); `any` into a byte buffer with an untyped array: the cast `x!byte[]` the warning proposes refuses
+   an array without an element type that the implicit check converts (phase 3, with the widths); `is of class` is still true only for an
+   object (the typed copy of the prelude, `http.rpc` and dictionary keys tell an array from an object by it), while a declaration `class` takes
+   arrays and buffers - to decide; a `byte` type argument is an `int` at run time (the type texts carry no width), so through `any` a buffer
+   passes for an `IEnumerable<int>` that the type checker refuses; units of array elements are not compared at run time (R5, phase 4).
 3. **Widths and conversions** (breaks): narrowing needs `!` or `$`; `!` throws where it cut; no conversion inside containers; `byte b[] =
    intArray` → `copy!`. Migration: mostly `platform/`, `packages/devices`, samples for microcontrollers.
 4. **Run-time gaps** R1 (`char`), R4 (lambda signature), R5 (units), R6 (JSON), the VM/native differences of the inventory - each with a case that

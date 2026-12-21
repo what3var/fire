@@ -1,0 +1,3 @@
+warning TC001: Cannot assign a value of type 'class' to 's' of type 'string' without a cast - write 'c!string' where the value certainly is one (or test it: 'if (c is of string s)') (line 6)
+warning TC001: Cannot assign a value of type 'any' to 'bytes' of type 'byte[]' without a cast - write 'raw!byte[]' where the value certainly is one (the cast checks at run time that it is an array of 'byte') (line 12)
+error TC002: Cannot assign a value of type 'string' to parameter 'c' of 'Kind' of type 'class': 'class' takes an object, an array or a buffer - a string is none (line 14)

@@ -1,7 +1,7 @@
-# run: conformance, native, gcc: the group native as native programs (release) - typing phase 1, Dec 20
-# command: forge conformance native --engine native --toolchain gcc --list -j 3
+# run: conformance, native, gcc: the group native as native programs (release) - typing phase 2, Dec 21 (run in four parts native/0-1, 2-3, 4, 5 under heavy load)
+# command: forge conformance native/<0..5> --engine native --toolchain gcc --list -j 3
 # env: Linux x86_64 (4 vCPU VM, under heavy load of other runs), gcc 13.3; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
-# counts: 727 right (incl. native/5565 from the previous run), 3 skip
+# counts: 731 right (native/1460, 1470, 1480 timing under load in the full run, right when run again alone), 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -417,7 +417,7 @@ native/3680-spezialisierungen-roadmap-21-indexzugriffe-auf-p [native] right
 native/3690-eine-deklaration-mit-einer-generischen-klasse-pr [native] right
 native/3700-spezialisierungen-roadmap-21-dictionaryint-int-i [native] right
 native/3710-byte-und-word-als-locals-und-parameter-ein-bytep [native] right
-native/3720-kovarianz-decisions-d10-ein-listdog-ein-bagdog-u [native] right
+native/3720-invarianz-statt-d10-ein-listdog-geht-zu-lesern-nicht-in-listanimal [native] right
 native/3730-print-und-mit-einem-zerstoerten-objekt-decisions [native] right
 native/3740-print-eines-zerstoerten-objekts-ohne-tostring-de [native] right
 native/3745-arrays-in-variablen-roadmap-21-einmal-geprueft-d [native] right
@@ -631,7 +631,7 @@ native/5110-exceptions-through-iexception-interfaces [native] right
 native/5130-interface-implementation-with-matching-signature-and-overloads [native] right
 native/5150-is-of-narrows-and-patterns-bind-at-run-time [native] right
 native/5151-an-implementation-with-a-more-general-parameter-runs-through-the-interface [native] right
-native/5152-an-array-or-a-list-of-classes-passed-up-checks-what-is-stored [native] right
+native/5152-an-array-or-a-list-of-classes-reached-through-any-checks-what-is-stored [native] right
 native/5200-catch-threads-with-a-qualified-type-name [native] right
 native/5201-the-message-of-an-exception-is-the-property-message [native] right
 native/5230-an-array-cast-checks-the-element-type-and-converts-nothing [native] right
@@ -732,3 +732,7 @@ native/5575-is-of-tests-type-arguments-and-arrays-like-the-cast [native] right
 native/5576-an-ireadonlylist-reads-a-list [native] right
 native/5577-a-declared-variance-of-an-interface [native] right
 native/5578-a-not-before-its-operand-and-a-cast-after-its-value [native] right
+native/5579-type-arguments-are-invariant-at-run-time-readers-take-ienumerable [native] right
+native/5580-an-interface-that-extends-an-interface-and-declared-variance-at-run-time [native] right
+native/5581-arrays-buffers-and-strings-are-ienumerable-of-their-element-type [native] right
+native/5582-arrays-are-invariant-and-class-takes-arrays-and-buffers [native] right
