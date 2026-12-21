@@ -285,7 +285,7 @@ A value whose type is not known goes into a generic type with a cast that names 
 
 ```fire
 any x = new List<int>()
-List<int> l = x                   // warning TC001: ... without a cast - write 'x!List<int>' where the value certainly is one (or test it: 'if (x is of List l)')
+List<int> l = x                   // warning TC001: ... without a cast - write 'x!List<int>' where the value certainly is one (or test it: 'if (x is of List<int> l)')
 var ints = x!List<int>            // a List<int> for the type checker, checked at run time
 any raw = new List()
 var no = raw!List<int>            // ArgumentException: Cannot convert a value of type 'List<any>' to 'List<int>'.

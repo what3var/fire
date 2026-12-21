@@ -15633,8 +15633,8 @@ static const char* CastText(FcTC* t, const FcST* target) {
     if (target->kind == STK_Int && target->raw) return "byte";
     return fcSKindLower[target->kind];
 }
-/* The type of a cast in a hint: a class with type arguments whole - 'x!List<int>' checks them at run time (DECISIONS Nachtrag 19.12.2026 (3)); a test
- * ('is of') names the class alone (CastText). */
+/* The type of a cast or a test in a hint: a class with type arguments whole - 'x!List<int>' and 'is of List<int> l' check them at run time
+ * (DECISIONS Nachtrag 19.12.2026 (3), TYPING phase 1). */
 static const char* CastTypeText(FcTC* t, const FcST* target) {
     FcBuf b = {0};
     int i;
@@ -15685,7 +15685,7 @@ static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* targe
                 name, cast, bound), line);
         else
             Report(t, code, TF(t, "Cannot assign %s to %s of type '%s' without a cast - write '%s!%s' where the value certainly is one (or test it: 'if (%s is of %s %s)')",
-                of, what, S_(t, target), name, CastTypeText(t, target), name, cast, bound), line);
+                of, what, S_(t, target), name, CastTypeText(t, target), name, CastTypeText(t, target), bound), line);
     }
     return true;
 }
