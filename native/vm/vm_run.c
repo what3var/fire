@@ -131,8 +131,8 @@ static bool vmIsOfName(Vm* vm, Value v, const char* t) {
     if (!strcmp(t, "word")) return v.kind == K_Word;
     if (!strcmp(t, "string")) return v.kind == K_String;
     if (!strcmp(t, "undefined")) return v.kind == K_Undefined;
-    /* (`is of class` - and the cast `!class` - is true for an object, an array and a buffer, as a declaration `class` takes them: DECISIONS Nachtrag
-     * 21.12.2026; not a string, not a lambda) */
+    /* (`is of class` is true for an object, an array and a buffer, as a declaration `class` takes them: DECISIONS Nachtrag 21.12.2026; not a string,
+     * not a lambda) */
     if (!strcmp(t, "class")) return v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer;
     if (!strcmp(t, "lambda")) return v.kind == K_Lambda;
     if (v.kind == K_Int && v.reserved) { const FireEnum* e = enumOf(v); return e && !strcmp(e->name, t); }
