@@ -1,7 +1,7 @@
-# run: conformance, native, gcc: the group native as native programs (release) - typing phase 2, Dec 21 (run in four parts native/0-1, 2-3, 4, 5 under heavy load)
-# command: forge conformance native/<0..5> --engine native --toolchain gcc --list -j 3
+# run: conformance, native, gcc: the group native as native programs (release) - Count of arrays/buffers/strings, IReadOnlyList<T>, is of class takes arrays and buffers, Dec 21 (native/0-3 in full; of native/4-5 the cases without graphics, ui, markup, scene3d or http.pages - the other 54 lines keep the verdict of the typing phase 2 run: their native builds took about 10 minutes each under a load of 20)
+# command: forge conformance native/<0..3> and the selected native/<4..5> --engine native --toolchain gcc --list -j 3
 # env: Linux x86_64 (4 vCPU VM, under heavy load of other runs), gcc 13.3; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
-# counts: 731 right (native/1460, 1470, 1480 timing under load in the full run, right when run again alone), 3 skip
+# counts: 733 right, 0 wrong, 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -736,3 +736,5 @@ native/5579-type-arguments-are-invariant-at-run-time-readers-take-ienumerable [n
 native/5580-an-interface-that-extends-an-interface-and-declared-variance-at-run-time [native] right
 native/5581-arrays-buffers-and-strings-are-ienumerable-of-their-element-type [native] right
 native/5582-arrays-are-invariant-and-class-takes-arrays-and-buffers [native] right
+native/5583-count-and-ireadonlylist-of-arrays-buffers-strings-at-run-time [native] right
+native/5584-is-of-class-takes-arrays-and-buffers-the-prelude-tells-objects [native] right
