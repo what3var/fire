@@ -14,6 +14,17 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 21.12.2026 (7): Typargumente bei `new`, `is generic`, Ergebnis eines `undefined lambda`
+
+**Fragen** (aus der Messung zu Punkt 5 von Nachtrag (6): 326 deklarierte Typen ohne Typargument, 348 `new X()` ohne, 6 mit voll typisiertem
+Ziel, 53 `is of List`/`!List`/statischer Zugriff, 19 rohe Basisklassen): (1) Darf `List<int> x = new List()` das Typargument vom Ziel nehmen, oder
+muss es `new List<int>()` heißen? (2) `is of List` und `x!List` ohne Typargument: Vorschlag, die rohe Form nur dort zu erlauben, als "irgendeine
+List". (3) `undefined lambda f = () => 5`: ein Lambda, das einen Wert liefert, bei `undefined lambda` erlauben und den Wert verwerfen?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"1: Das sollte allgemein zur Pflicht werden.
+2: Wie wäre zusätzlich "x is generic List"? Das würde uns die unterscheidung zwischen nicht generischem typ und irgendeinem generischen ermöglichen
+3: Ja, wie bei aufrufen in methoden."**
+
 ### Nachtrag 21.12.2026 (6): Rückgabetyp im Lambda-Cast, Lücken der Lambda-Prüfung, Typargumente sind Pflicht
 
 **Fragen** (aus der Umsetzung von Nachtrag (5)): (1) Wie schreibt man einen Rückgabetyp im Lambda-Cast (`x!lambda<int>` nennt nur Parameter)?
