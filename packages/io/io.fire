@@ -103,7 +103,7 @@ namespace IO {
 
         public undefined WriteByte(defined int value) {
             var one = new byte[1]
-            one[0] = value
+            one[0] = value!byte
             this.Write(one, 0, 1)
         }
 

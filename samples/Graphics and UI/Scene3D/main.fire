@@ -60,7 +60,7 @@ for (var y = 0; y < 32; y++) {
         var dx = x - 15.5
         var dy = y - 15.5
         var i = (y * 32 + x) * 4
-        bytes[i] = 40 + (x * 3) % 60
+        bytes[i] = (40 + (x * 3) % 60)!byte
         bytes[i + 1] = 140 + (y * 3) % 80
         bytes[i + 2] = 50
         if (dx * dx + dy * dy < 15.0 * 15.0) { bytes[i + 3] = 255 } else { bytes[i + 3] = 0 }

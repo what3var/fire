@@ -3024,8 +3024,8 @@ namespace Http {
             if (!this.open) { return }
             var r = IO.Utf8.GetBytes(reason)
             var payload = new byte[2 + r.length]
-            payload[0] = code / 256
-            payload[1] = code % 256
+            payload[0] = (code / 256)!byte
+            payload[1] = (code % 256)!byte
             for (var i = 0; i < r.length; i++) { payload[2 + i] = r[i] }
             try {
                 this.Frame(8, payload)
@@ -3075,20 +3075,20 @@ namespace Http {
             if (n >= 126 && n < 65536) { headLen = 4 } else if (n >= 65536) { headLen = 10 }
             if (this.client) { headLen = headLen + 4 }
             var frame = new byte[headLen + n]
-            frame[0] = 128 + rsv + opcode
+            frame[0] = (128 + rsv + opcode)!byte
             var maskBit = 0
             if (this.client) { maskBit = 128 }
             var at = 2
-            if (n < 126) { frame[1] = maskBit + n }
+            if (n < 126) { frame[1] = (maskBit + n)!byte }
             else if (n < 65536) {
-                frame[1] = maskBit + 126
-                frame[2] = n / 256
-                frame[3] = n % 256
+                frame[1] = (maskBit + 126)!byte
+                frame[2] = (n / 256)!byte
+                frame[3] = (n % 256)!byte
                 at = 4
             } else {
-                frame[1] = maskBit + 127
+                frame[1] = (maskBit + 127)!byte
                 var v = n
-                for (var k = 9; k >= 2; k--) { frame[k] = v % 256; v = v / 256 }
+                for (var k = 9; k >= 2; k--) { frame[k] = (v % 256)!byte; v = v / 256 }
                 at = 10
             }
             if (this.client) {

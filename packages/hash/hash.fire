@@ -167,7 +167,7 @@ namespace Hash {
             var ipad = new byte[block]
             this.outerPad = new byte[block]
             for (var i = 0; i < block; i++) {
-                var b = 0
+                byte b = 0
                 if (i < k.length) { b = k[i] }
                 ipad[i] = b # 0x36
                 this.outerPad[i] = b # 0x5C

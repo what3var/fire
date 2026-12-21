@@ -150,14 +150,14 @@ namespace Data {
                     int hi = 0xD800 + (v >> 10)
                     int lo = 0xDC00 + (v & 1023)
                     two[0] = hi & 255
-                    two[1] = hi >> 8
+                    two[1] = (hi >> 8)!byte
                     out.Write(two, 0, 2)
                     two[0] = lo & 255
-                    two[1] = lo >> 8
+                    two[1] = (lo >> 8)!byte
                     out.Write(two, 0, 2)
                 } else {
                     two[0] = cp & 255
-                    two[1] = cp >> 8
+                    two[1] = (cp >> 8)!byte
                     out.Write(two, 0, 2)
                 }
             }
@@ -203,18 +203,18 @@ namespace Data {
         static undefined PutUtf8(IO.MemoryStream out, defined int cp) {
             byte b[] = new byte[4]
             int n = 1
-            if (cp < 0x80) { b[0] = cp }
+            if (cp < 0x80) { b[0] = cp!byte }
             else if (cp < 0x800) {
-                b[0] = 0xC0 | (cp >> 6)
+                b[0] = (0xC0 | (cp >> 6))!byte
                 b[1] = 0x80 | (cp & 63)
                 n = 2
             } else if (cp < 0x10000) {
-                b[0] = 0xE0 | (cp >> 12)
+                b[0] = (0xE0 | (cp >> 12))!byte
                 b[1] = 0x80 | ((cp >> 6) & 63)
                 b[2] = 0x80 | (cp & 63)
                 n = 3
             } else {
-                b[0] = 0xF0 | (cp >> 18)
+                b[0] = (0xF0 | (cp >> 18))!byte
                 b[1] = 0x80 | ((cp >> 12) & 63)
                 b[2] = 0x80 | ((cp >> 6) & 63)
                 b[3] = 0x80 | (cp & 63)
@@ -672,7 +672,7 @@ namespace Data {
                     end = false
                 }
                 byte head[] = new byte[8]
-                head[0] = type
+                head[0] = type!byte
                 head[1] = 0
                 if (end) { head[1] = 1 }
                 int length = n + 8
@@ -902,7 +902,7 @@ namespace Data {
             var all = new IO.MemoryStream()
             while (!this.AtEnd) {
                 byte one[] = new byte[1]
-                one[0] = this.Byte()
+                one[0] = this.Byte()!byte
                 all.Write(one, 0, 1)
             }
             this.Reading = false
@@ -968,7 +968,7 @@ namespace Data {
                     // (the password: every byte with its halves swapped, XOR 0xA5)
                     u = Data.Tds.Utf16(password)
                     for (var j = 0; j < u.length; j++) {
-                        int b = u[j]
+                        byte b = u[j]
                         u[j] = (((b << 4) & 0xF0) | (b >> 4)) # 0xA5
                     }
                 }

@@ -19,7 +19,7 @@ var heights = new byte[size * size]
 for (var z = 0; z < size; z++) {
     for (var x = 0; x < size; x++) {
         var h = 75.0 + 40.0 * Math.Sin(x * 0.25) * Math.Cos(z * 0.2) + 30.0 * Math.Sin((x + z) * 0.1)   // 5 .. 145: a byte holds 0 .. 255
-        heights[z * size + x] = Math.Floor(h)!int
+        heights[z * size + x] = Math.Floor(h)!byte
     }
 }
 
