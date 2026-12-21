@@ -575,7 +575,7 @@ namespace Http {
 
         // The keys of the whole page, before the element with the focus gets them: `handler(key, mod)` (UI.Keys, UI.Keyboard.Shift(mod)/Shortcut(mod))
         // returns true when it took the key.
-        public undefined OnKey(lambda<UI.Keys, UI.KeyMods> handler) { this.state.Root.OnKeyPreview = take handler }
+        public undefined OnKey(any lambda<UI.Keys, UI.KeyMods> handler) { this.state.Root.OnKeyPreview = take handler }
 
         // Runs JS code in the page (no result).
         public undefined Run(string code) {
@@ -958,10 +958,10 @@ namespace Http {
     // The home of the handler of Http.Pages.OnError: an actor on a thread of its own (the handler was handed over to it). The directory sends it the
     // errors of the pages - the handler never runs on the thread of a page, a connection or the directory.
     actor PageErrors {
-        lambda<Http.PageError> handler
+        any lambda<Http.PageError> handler
         public bool Stopped
 
-        construct(lambda<Http.PageError> handler) {
+        construct(any lambda<Http.PageError> handler) {
             this.handler = take handler
             this.Stopped = false
         }
@@ -1342,7 +1342,7 @@ namespace Http {
         // and the session, the phase, the class and the message of the exception). The handler is handed over to a thread of its own and runs there,
         // one error after the other (bound with `on` to an object it runs where the object lives). Without a handler every error is a line on standard
         // error. Either way only the circuit of that page ends (its WebSocket closes with 4500). Set it before the server runs.
-        public undefined OnError(lambda<Http.PageError> handler) {
+        public undefined OnError(any lambda<Http.PageError> handler) {
             var ready = new Completion()
             var back = ready.Share()
             Http.Pages.StartErrors(take handler, take back)
@@ -1351,7 +1351,7 @@ namespace Http {
             d.Reporter(errors)
         }
 
-        static undefined StartErrors(lambda<Http.PageError> handler, Completion back) {
+        static undefined StartErrors(any lambda<Http.PageError> handler, Completion back) {
             fire handover back handover handler {
                 var errors = new Http.PageErrors(take handler)
                 back.Set(errors)

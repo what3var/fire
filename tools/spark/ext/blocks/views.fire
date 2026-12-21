@@ -399,8 +399,8 @@ namespace SparkBlocks {
         public defined int Chosen = 0
         // the colours shown (set when the palette changes: a field that changes measures the view again)
         public defined int Colors = 0
-        public lambda<int> OnChoose
-        public lambda<int> OnEdit
+        public undefined lambda<int> OnChoose
+        public undefined lambda<int> OnEdit
         SparkBlocks.Brushes brushes
         Pen framePen
         defined int size = 22

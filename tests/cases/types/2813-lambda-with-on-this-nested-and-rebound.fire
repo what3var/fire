@@ -3,13 +3,13 @@
 class Counter {
     public int n = 0
     static int made = 0
-    public lambda inc = func () on this => { n++ }
+    public any lambda inc = func () on this => { n++ }
     construct() { Counter.made++ }
     public static int Twice(int x) { return x * 2 }
     public int lambda<int> Plain() { return (int x) => Counter.Twice(x) + Counter.made }
-    public lambda Bound() { return func () on this => n + (func () on this => n * 10)() }
-    public lambda Rebound() { return (() => n + 100) on this }
-    public lambda Local() {
+    public any lambda Bound() { return func () on this => n + (func () on this => n * 10)() }
+    public any lambda Rebound() { return (() => n + 100) on this }
+    public any lambda Local() {
         int n = 7   // (a local hides the field: no member)
         return () => (taking n)
     }

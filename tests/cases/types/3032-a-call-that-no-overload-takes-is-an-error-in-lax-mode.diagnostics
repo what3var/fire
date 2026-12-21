@@ -6,4 +6,4 @@ error TC002: No overload of 'M' of 'G' takes (bool) - the candidates are M(int),
 error TC002: No constructor of 'P' takes (string) - the candidates are new P(int), new P(ColorMode) (line 38)
 error TC002: No overload of 'Name' of 'IShape' takes (float) - the candidates are Name(int), Name(string) (line 40)
 error TC002: No overload of 'Pad' of 'string' takes (string) - the candidates are Pad(int), Pad(bool) (line 41)
-error TC038: No overload of 'G.I' fits 'lambda<string, bool>': the target type chooses the method a reference refers to (its parameters, their types and the result) (line 42)
+error TC038: No overload of 'G.I' fits 'any lambda<string, bool>': the target type chooses the method a reference refers to (its parameters, their types and the result) (line 42)

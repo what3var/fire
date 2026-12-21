@@ -5,7 +5,7 @@ class X {
 }
 class W {
     public X x
-    public lambda f
+    public any lambda f
     construct(X x) { this.x = x }
     destruct() { print("~W") }
 }
@@ -16,7 +16,7 @@ class Box {
     destruct() { print("~Box") }
 }
 class T {
-    public static lambda Counter(int start[]) { return () => start.length }
+    public static any lambda Counter(int start[]) { return () => start.length }
     public static W Wrap(X o) { return new W(o) }
     public static W WithLambda(int o[]) { var w = new W(undefined); w.f = () => o.length * 10; return w }
     public static List Fresh() { var l = new List(); l.Add(new X(7)); return l }

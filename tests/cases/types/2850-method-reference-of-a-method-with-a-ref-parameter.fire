@@ -5,7 +5,7 @@ class Calc {
     public static undefined Swap(ref int a, ref int b) { int t = a; a = b; b = t }
 }
 var c = new Calc()
-lambda<int> bump = c.Bump
-lambda<int, int> swap = Calc.Swap
+any lambda<int> bump = c.Bump
+any lambda<int, int> swap = Calc.Swap
 //# modes: Release
 //# name: types: a method with a ref parameter is no method reference (TC038)

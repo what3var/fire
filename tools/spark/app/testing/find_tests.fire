@@ -49,7 +49,7 @@ class FindUi {
     }
 
     public static undefined Click(UI.MenuItem row) {
-        lambda f = row.OnClick
+        any lambda f = row.OnClick
         f()
     }
 }

@@ -45,7 +45,7 @@ namespace SparkApp {
         // the last row reads the next page when it is chosen
         public bool More = false
         // OnMenu(index, holder): the commands of the right click on the commit `index`
-        public lambda<int, UI.MenuItem> OnMenu
+        public undefined lambda<int, UI.MenuItem> OnMenu
 
         construct() : base(0, 0, -1, -1) {
             this.Commits = new List<Spark.Services.GitCommit>(Owns.Values)
@@ -359,7 +359,7 @@ namespace SparkApp {
 
         static string T(string key) { return I18n.Text("spark", key) }
 
-        UI.Button ToolButton(string id, lambda action) {
+        UI.Button ToolButton(string id, undefined lambda action) {
             var b = new UI.Button(SparkApp.GitRepositoryDialog.T("git.repo.tool." + id), 0, 0, 96, 28)
             b.ToolTip = SparkApp.GitRepositoryDialog.T("git.repo.tool." + id + ".tip")
             b.OnClick = take action
@@ -923,7 +923,7 @@ namespace SparkApp {
         // ---- the menus ----
 
         // A row of a menu: its text and hint from the texts of the view (`git.repo.cmd.<key>`, `.tip`), with the name and the branch in them.
-        UI.MenuItem Row(string key, string name, lambda action) {
+        UI.MenuItem Row(string key, string name, undefined lambda action) {
             var cur = this.CurrentName()
             var item = new UI.MenuItem(I18n.Format("spark", "git.repo.cmd." + key, "name", name, "branch", cur), action)
             item.ToolTip = I18n.Format("spark", "git.repo.cmd." + key + ".tip", "name", name, "branch", cur)

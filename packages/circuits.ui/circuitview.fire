@@ -48,9 +48,9 @@ namespace UI {
 
         /// <summary>Called with the view when the schematic was changed by the user (to save it), when the selection changes, and when an element should be
         /// edited (a double click; without OnEdit the view shows its own editor).</summary>
-        public lambda<UI.CircuitView> OnChange
-        public lambda<UI.CircuitView> OnSelect
-        public lambda<Circuits.Element> OnEdit
+        public undefined lambda<UI.CircuitView> OnChange
+        public undefined lambda<UI.CircuitView> OnSelect
+        public undefined lambda<Circuits.Element> OnEdit
         /// <summary>A text for the status (what is under the pointer, the hint of the tool).</summary>
         public string Status = ""
 

@@ -29,7 +29,7 @@ namespace SparkApp {
         string workTitle = ""
         bool workCancellable = false
         Spark.Services.SplitPlan writePlan
-        lambda<string> afterWrite
+        any lambda<string> afterWrite
         // the key of the work in the progress popup (Workbench.BusyBegin)
         public static string BusyKey = "split"
         // why the first plan of Ask found nothing to do (for the second one)
@@ -225,7 +225,7 @@ namespace SparkApp {
 
         // The plan for the options on a thread of its own: `done` gets it on the thread of the window (a plan that a newer one replaced, or Cancel dropped, is
         // never delivered).
-        public undefined PlanLater(bool enums, bool units, string ns, lambda<Spark.Services.SplitPlan> done) {
+        public undefined PlanLater(bool enums, bool units, string ns, undefined lambda<Spark.Services.SplitPlan> done) {
             var o = this.OptionsFor(enums, units, ns)
             var w = Spark.Services.SplitWork.PlanOf(this.Text, this.Scan, o, this.Existing, IO.Path.GetFileName(this.Path), this.Delay)
             w.OnPlan = take done
@@ -243,7 +243,7 @@ namespace SparkApp {
 
         // The same on a thread of its own: `done` gets "" or why not, on the thread of the window. The window is busy meanwhile (the popup and the pointer
         // after a moment); what is begun is finished - it is not cancelled.
-        public undefined ApplyLater(Spark.Services.SplitPlan plan, bool deleteOriginal, lambda<string> done) {
+        public undefined ApplyLater(Spark.Services.SplitPlan plan, bool deleteOriginal, undefined lambda<string> done) {
             this.writePlan = plan
             this.afterWrite = take done
             var w = Spark.Services.SplitWork.WriteOf(this.Path, plan, deleteOriginal, this.Delay)

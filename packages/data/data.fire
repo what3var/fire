@@ -701,7 +701,7 @@ namespace Data {
 
         // Runs `work` in a transaction: Commit at its end, Rollback when it throws (the exception goes on). `work` gets the connection:
         // `db.Transaction(t => { t.Execute(...) })`.
-        public undefined Transaction(lambda<Data.Connection> work) {
+        public undefined Transaction(any lambda<Data.Connection> work) {
             this.Begin()
             try {
                 work(this)
@@ -893,7 +893,7 @@ namespace Data {
         }
 
         // Takes a connection, runs `work` with it and gives it back - also when work throws (the exception goes on). What work returns.
-        public any Use(lambda<Data.Connection> work, float:any limit = 10s) {
+        public any Use(any lambda<Data.Connection> work, float:any limit = 10s) {
             var c = this.Take(limit)
             any result = undefined
             try { result = work(c) }
@@ -1942,7 +1942,7 @@ namespace Data {
             for (var i = 0; i < this.Items.Count; i++) { if (condition(this.Items[i])) { n++ } }
             return n
         }
-        public any Sum(lambda<T> value) {
+        public any Sum(any lambda<T> value) {
             any total = 0
             for (var i = 0; i < this.Items.Count; i++) {
                 any v = value(this.Items[i])
@@ -1950,7 +1950,7 @@ namespace Data {
             }
             return total
         }
-        any Average(lambda<T> value) {
+        any Average(any lambda<T> value) {
             float total = 0.0
             int n = 0
             for (var i = 0; i < this.Items.Count; i++) {
@@ -1960,9 +1960,9 @@ namespace Data {
             if (n == 0) { return undefined }
             return total / n
         }
-        any Min(lambda<T> value) { return this.Extreme(value, false) }
-        public any Max(lambda<T> value) { return this.Extreme(value, true) }
-        any Extreme(lambda<T> value, bool greatest) {
+        any Min(any lambda<T> value) { return this.Extreme(value, false) }
+        public any Max(any lambda<T> value) { return this.Extreme(value, true) }
+        any Extreme(any lambda<T> value, bool greatest) {
             any best = undefined
             for (var i = 0; i < this.Items.Count; i++) {
                 any v = value(this.Items[i])

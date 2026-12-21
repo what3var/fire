@@ -4,7 +4,7 @@ class Animal { public string Name = "animal" }
 class Dog : Animal { }
 class Box<T> { public T Item }
 class K {
-    public static string Try(lambda f) {
+    public static string Try(any lambda f) {
         try {
             f()
             return "ok"

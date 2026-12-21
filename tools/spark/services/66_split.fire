@@ -91,12 +91,12 @@ namespace Spark.Services {
     ///
     /// The thread gets copies of everything it needs (`taking`) and delivers a copy of the result through a Completion - no object is shared.</summary>
     class SplitWork : IPumped {
-        public lambda<SplitPlan> OnPlan
-        public lambda<SplitWritten> OnWritten
-        public lambda<string> OnFailed
-        public lambda OnSlow
+        public undefined lambda<SplitPlan> OnPlan
+        public undefined lambda<SplitWritten> OnWritten
+        public undefined lambda<string> OnFailed
+        public undefined lambda OnSlow
         /// It ended (before the result or the failure is delivered; also a cancelled one): the owner takes it out of its dispatcher.
-        public lambda<SplitWork> OnEnded
+        public undefined lambda<SplitWork> OnEnded
         /// How long (ms) it may run before OnSlow comes.
         public int SlowAfter = 250
         /// The clock of OnSlow (tests: a FakeClock).

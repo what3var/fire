@@ -960,6 +960,15 @@ static const char* BaseClassName(FcTC* t) {
     for (k = 0; k < t->cls->baseRefs->count; k++) { const char* n = NameOf(t, (FcTypeRef*)t->cls->baseRefs->items[k]); if (fcDictHas(t->classes, n)) return n; }
     return NULL;
 }
+/* the base class as a type, with the type arguments the class gives it (': Box<int>'): the receiver of 'base.M(...)' */
+static const FcST* BaseClassType(FcTC* t, const char* plain) {
+    int k;
+    for (k = 0; k < t->cls->baseRefs->count; k++) {
+        FcTypeRef* ref = (FcTypeRef*)t->cls->baseRefs->items[k];
+        if (streq0(NameOf(t, ref), plain)) { const FcST* st = Declared(t, ref, 0, NULL); if (st && st->kind == STK_Class) return st; }
+    }
+    return stClassOf(TC_, plain, NULL);
+}
 static bool HasMethodNamed(FcTC* t, const FcST* receiver, const char* name) {
     FcList* chain = Chain(t, receiver);
     FcList* ic;
@@ -2107,6 +2116,8 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         const FcST* extended;
         if (stIsDynamic(target) && (staticClass = StaticClassRef(t, m->target)) != NULL) { target = stClassOf(TC_, staticClass, NULL); staticCall = true; virtualCall = false; }
         if (m->target->kind == EK_BaseExpr) virtualCall = false;
+        /* (base.M(...): the arguments are checked against the method of the base class as at every call - DECISIONS 21.12.2026 (6), point 7) */
+        if (m->target->kind == EK_BaseExpr && stIsDynamic(target) && (baseClass = BaseClassName(t)) != NULL) target = BaseClassType(t, baseClass);
         if (staticCall) CheckAccess(t, target, m->name, MU_Call, c->args->count, m->h.line, true, false);
         else if (m->target->kind == EK_BaseExpr && (baseClass = BaseClassName(t)) != NULL) CheckAccess(t, stClassOf(TC_, baseClass, NULL), m->name, MU_Call, c->args->count, m->h.line, false, true);
         else CheckAccess(t, target, m->name, MU_Call, c->args->count, m->h.line, false, false);
@@ -2409,6 +2420,54 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
         CheckStoredTemporaries(t, ctor, fcTakeParams(t, ctor->params, args->count), n->args, plain);
     }
     return stClassOf(TC_, plain, typeArgs);
+}
+
+/* `: base(a, b)` (DECISIONS Nachtrag 21.12.2026 (6), point 7): the arguments go to the base class's constructor as those of a `new` do - checked against its
+ * parameters with the type arguments of the base class (`IntBox : Box<int>`), `any` into a typed parameter wants a cast (TC002) */
+static void CheckBaseArgs(FcTC* t, FcList* baseArgs, int line) {
+    const char* plain = BaseClassName(t);
+    FcClassDecl* decl;
+    const FcST* baseType = NULL;
+    FcDict* map;
+    FcList* ctors;
+    FcList* args = fcListNew(TC_);
+    const char* callee;
+    int i, k;
+    if (!plain || !(decl = (FcClassDecl*)fcDictGet(t->classes, plain))) { for (i = 0; i < baseArgs->count; i++) Infer(t, (FcExpr*)baseArgs->items[i]); return; }
+    for (k = 0; k < t->cls->baseRefs->count && baseType == NULL; k++) {
+        FcTypeRef* ref = (FcTypeRef*)t->cls->baseRefs->items[k];
+        if (streq0(NameOf(t, ref), plain)) baseType = Declared(t, ref, 0, NULL);
+    }
+    map = MapFor(t, decl->typeParams, baseType && baseType->kind == STK_Class ? baseType->args : NULL);
+    callee = TF(t, "base %s", PlainName(t, plain));
+    ctors = fcListNew(TC_);
+    for (i = 0; i < decl->members->count; i++) {
+        FcStmt* m = (FcStmt*)decl->members->items[i];
+        if (m->kind == SK_ConstructorDecl && Fits(((FcConstructorDecl*)m)->params, baseArgs->count)) fcListAdd(TC_, ctors, m);
+    }
+    if (ctors->count == 1) {
+        FcConstructorDecl* ctor = (FcConstructorDecl*)ctors->items[0];
+        for (i = 0; i < baseArgs->count; i++) {
+            FcLambdaParam* p = i < ctor->params->count ? (FcLambdaParam*)ctor->params->items[i] : NULL;
+            fcListAdd(TC_, args, (void*)InferExpected(t, (FcExpr*)baseArgs->items[i], p && !p->byRef ? Declared(t, p->type, p->arrayRanks->count, map) : NULL));
+        }
+        CheckArguments(t, ctor->params, args, baseArgs, callee, map);
+        return;
+    }
+    if (ctors->count > 1) {
+        FcList* asMethods = fcListNew(TC_);
+        FcCand* picked;
+        for (i = 0; i < ctors->count; i++) {
+            FcConstructorDecl* kc = (FcConstructorDecl*)ctors->items[i];
+            FcMethodDecl* md = FC_NEW(TC_, FcMethodDecl, .h = {SK_MethodDecl, kc->h.source, kc->h.line}, .returnType = NULL, .name = "#new", .params = kc->params, .body = kc->body);
+            fcListAdd(TC_, asMethods, fcCand(t, md, map));
+        }
+        for (i = 0; i < baseArgs->count; i++) fcListAdd(TC_, args, (void*)InferOverloadArg(t, asMethods, NULL, (FcExpr*)baseArgs->items[i], i));
+        if ((picked = PickOverload(t, asMethods, args)) != NULL) CheckArguments(t, picked->method->params, args, baseArgs, callee, map);
+        (void)line;
+        return;
+    }
+    for (i = 0; i < baseArgs->count; i++) Infer(t, (FcExpr*)baseArgs->items[i]);
 }
 
 #include "typechecker4.c"

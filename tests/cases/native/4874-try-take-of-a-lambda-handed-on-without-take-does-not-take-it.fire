@@ -4,13 +4,13 @@
 class Holder {
     public any h = undefined
     construct() { }
-    public undefined B(lambda<int> f) {
+    public undefined B(any lambda<int> f) {
         bool took = this.h = try take f
         print("B took: " + took)
     }
-    public undefined A(lambda<int> f) { this.B(f) }
-    public undefined ATake(lambda<int> f) { this.B(take f) }
-    public undefined ATry(lambda<int> f) { this.B(try take f) }
+    public undefined A(any lambda<int> f) { this.B(f) }
+    public undefined ATake(any lambda<int> f) { this.B(take f) }
+    public undefined ATry(any lambda<int> f) { this.B(try take f) }
 }
 class Setup {
     public static Holder holder = new Holder()

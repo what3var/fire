@@ -4,7 +4,7 @@ class Make {
     public static T Default<T>() { return undefined }
     public static string Name<T>(int x) { return "n" }
 }
-lambda f = Make.Default
+any lambda f = Make.Default
 string lambda<int> g = Make.Name
 //# modes: Release
 //# name: types: a generic method whose type parameters the target type does not give is no method reference (TC038)

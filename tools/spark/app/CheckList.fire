@@ -12,7 +12,7 @@ namespace SparkApp {
         public List<int> Shown
         string filter = ""
         // called when a tick changed
-        public lambda OnTick
+        public undefined lambda OnTick
 
         construct(defined int height) : base(0, 0, -1, height) {
             this.Labels = new List<string>()

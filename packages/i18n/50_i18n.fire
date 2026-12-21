@@ -62,7 +62,7 @@ class I18n {
     static string chain[]
     static defined int version = 0
     static defined int nextHandler = 1
-    static Dictionary<int, lambda> handlers = new Dictionary<int, lambda>(Owns.Values)
+    static Dictionary<int, any lambda> handlers = new Dictionary<int, any lambda>(Owns.Values)
     // (the bindings belong to their objects: the list only refers to them)
     static List<I18nBinding> bindings = new List<I18nBinding>()
     static HashSet<string> missing = new HashSet<string>()
@@ -301,7 +301,7 @@ class I18n {
     }
 
     /// <summary>Calls `handler` after every change of the culture. The number it gives is for I18n.Unsubscribe; a handler whose object is gone is dropped.</summary>
-    public static defined int Subscribe(lambda handler) {
+    public static defined int Subscribe(any lambda handler) {
         defined int id = I18n.nextHandler
         I18n.nextHandler = I18n.nextHandler + 1
         I18n.handlers[id] = handler

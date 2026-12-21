@@ -60,6 +60,8 @@ typedef struct FcResolveResult {
     FcDict* lambdaStores;          /* Expr* (the value of an assignment, a `with` set) -> FcTypeRef*: a store into a lambda declaration of a value not proven to fit it -
                                     * the compiler checks it as a declaration does (CheckLambdaSignature, CheckLambdaTypes; DECISIONS Nachtrag 21.12.2026 (5)) */
     FcDict* lambdaElementStores;   /* Expr* (set): a lambdaStores value stored into an element of an array - the array checks the number of parameters itself (its message) */
+    FcDict* lambdaCasts;           /* TypeCoerceExpr* -> FcTypeRef*: `x!lambda`, `x!lambda<int>` - the lambda type it takes from its target, which the run time checks
+                                    * (DECISIONS Nachtrag 21.12.2026 (6)) */
     FcDict* provenLambdas;         /* Expr* (set): the initializer of a lambda declaration (a variable, a field) proven to fit it - no run-time check */
     FcDict* bitsOf;                /* TypeChecker.BitsOf: Expr* -> bits + 1 */
     FcDict* colorColor;            /* IdentifierExpr* (set): the root of `E.I` read as the type E although a variable or member E of that type is in scope (SPEC 4.1.1) */

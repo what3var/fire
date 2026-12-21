@@ -158,7 +158,7 @@ print(ops[1](6, 7))                 // 42
   class or a value that is no array is the same `ArgumentException`.
 - `defined` works for them too: `defined string s[] = new string[n]` starts with `""`, a `defined` enum array with the first value; `defined Dog d[]` has
   no zero, so it only takes an array whose elements are all given (`new Dog[2]` there is an `ArgumentException`).
-- `lambda<int, int> fs[]` holds lambdas with two parameters (or `undefined`); the types of the signature are hints for the type checker.
+- `any lambda<int, int> fs[]` holds lambdas with two parameters (or `undefined`); the types of the signature are hints for the type checker.
 - Generic code does the same by its type argument: `T items[]` and `new T[n]` in a `Bag<Dog>` are an array of Dog - so `List<Dog>`,
   `Dictionary<string, Dog>` and `List<Color>` check their elements.
 

@@ -29,12 +29,12 @@ namespace Spark {
         public defined int Priority = 0
         // a command: what runs (bound: func () on this => ...) - or, instead, the id of a command of spark or of an extension ("run.start",
         // "edit.find"; Spark.CommandIds names spark's own) that spark runs
-        public lambda OnRun
+        public undefined lambda OnRun
         public string Command = ""
         // a selector: the choices (texts shown) and the one chosen; OnSelect(index) when the user chooses
         public List<string> Choices
         public defined int Selected = -1
-        public lambda<int> OnSelect
+        public undefined lambda<int> OnSelect
         // (1.10) a selector as a tree - the box of the build target: the indent of each choice (0 at the left edge, 1 a step to the right ...), so the
         // choices show who belongs to whom (the classes of a file with their members); empty: a plain selector. And the width of its box (0: spark's).
         public List<int> Levels
@@ -101,7 +101,7 @@ namespace Spark {
         }
 
         // A command; the item belongs to the toolbar and is returned to set more of it.
-        public Spark.ToolItem AddCommand(string id, string text, string icon, string toolTip, lambda onRun) {
+        public Spark.ToolItem AddCommand(string id, string text, string icon, string toolTip, undefined lambda onRun) {
             var item = new Spark.ToolItem(Spark.ToolKind.Command, id, text)
             item.Icon = icon
             item.ToolTip = toolTip
@@ -123,7 +123,7 @@ namespace Spark {
         }
 
         // A selector with its choices ("Debug|Release|Performance" or a List) and the one chosen.
-        public Spark.ToolItem AddSelector(string id, string toolTip, any choices, defined int selected, lambda<int> onSelect) {
+        public Spark.ToolItem AddSelector(string id, string toolTip, any choices, defined int selected, undefined lambda<int> onSelect) {
             var item = new Spark.ToolItem(Spark.ToolKind.Selector, id, "")
             item.ToolTip = toolTip
             if (choices is of string) {

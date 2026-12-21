@@ -38,6 +38,27 @@ form "lambda" in casts für implizite herleitung nutzen
 
 **Antwort des Besitzers, 21.12.2026** (wörtlich): **"Den offenen Punkt würde ich aus dem Bauchgefühl heraus genauso umsetzen"**
 
+**Umgesetzt (21.12.2026):** (1) Der Cast nennt den Rückgabetyp in Klammern: `x!(int lambda<string>)` hat diesen ganzen Typ und prüft zur
+Laufzeit Anzahl und Typen der Parameter, das Ergebnis bei jedem Aufruf; der Test ist `x is of (int lambda<string>) l`. `x!lambda` nimmt den ganzen
+Typ aus der Lambda-Deklaration, in die der Wert geht (`int lambda<int> d = raw!lambda` prüft wie `int lambda<int>`, auch an einem Argument), `x!lambda<int>`
+dort den Rückgabetyp; ohne eine solche Deklaration (`var`, `any`, ein `any`-Parameter, ein Operand) ist beides `TC055`, ein Fehler auch in Lax.
+**Rückgabetyp ist Pflicht:** ein Lambda-Typ in einer Deklaration (Variable, Feld, Property, Parameter, Rückgabetyp, Typargument, Parametertyp eines
+anderen Lambda-Typs) ohne Rückgabetyp ist `TC054`, ein Fehler in Lax und Strict; ausgenommen der Cast und der Test selbst (`x!lambda<int>`,
+`x is of lambda<int> l`), Selektoren (`lambda member<T>`) und Ausdrucksbäume (`lambda expression<T>`). Das Repo ist umgestellt (570 Stellen in
+`.fire`-Quellen: tools/spark 232, tests/cases 142, packages 188 - ui 65, windows 31, linq 17, http 14, ui.docking 13, ui.code 11, filesystem 7, data 7,
+http.pages 5, process 4, testing 3, i18n 3, circuits.ui 3, ui.host 2, wifi 1, markdown 1, gpio 1 -, Prelude 4, tests/ide 3, tests/linkage 1 und 4 in
+ihren `.script`-Dateien; Doku 28 Stellen und das Beispiel in SPEC 4.3): `undefined` für Handler, die nichts geben (`On...`, `...callback`, `action`,
+`done`, `reply`, ...), `bool` für Prädikate, sonst `any`. Der Markup-Generator nimmt `undefined lambda OnClick` als Ereignis ohne Rückgabe
+(`markupderive.c`). (3) Ein Argument an einen Parameter, dessen Typ einen Typparameter nennt, der an einen Lambda-Typ gebunden ist
+(`List<undefined lambda<string>>.Add(raw)`, `T item` eines `Holder<int lambda<int>>`), braucht aus `any` einen Cast (`TC002`) und wird beim Aufruf
+geprüft wie eine Deklaration. (6) Das Typargument einer generischen Methode, das der Typprüfer aus den anderen Argumenten herleitet, geht in die Prüfung
+an der Aufrufstelle ein (gegen den eingesetzten Parametertyp; aus einem `any`-Wert ist `T` `any`, das Lambda muss dann jeden Wert nehmen); ein Aufruf
+über einen Empfänger vom Typ `any` kennt kein Typargument und bleibt ungeprüft (wie Punkt 4: vorerst so). (7) Die Argumente von `: base(...)` werden
+geprüft wie die jedes Aufrufs (`TC002` aus `any`, die Wahl des Konstruktors nach Überladung, die Lambda-Prüfung zur Laufzeit); dieselbe Lücke hatte
+`base.M(...)` (der Empfänger `base` galt als `any`: weder Argumente noch Ergebnis waren typisiert) - jetzt ist er die Basisklasse mit ihren
+Typargumenten, ein bekannter Typfehler dort ist ein Fehler auch in Lax; `this(...)` gibt es in Fire nicht. Wo der Typprüfer bewiesen hat, dass der Wert passt, wird nichts geprüft. ([SPEC](spec/SPEC.md)
+4.3 und 5.1, [TYPING](spec/TYPING.md) Phase 4, [errors](tools/errors.md) `TC054`/`TC055`; Fälle types 3196-3199, native 5645-5646.)
+
 ### Nachtrag 21.12.2026 (5): Lambda-Zuweisung ohne Prüfung, `OnError` typisiert, Arrays und `lambda<any>`
 
 **Frage 2** (aus der Umsetzung von Nachtrag (4)): Zur Laufzeit prüfen nur Deklarationen, Parameter und Feld-Initialwerte die Signatur eines Lambdas

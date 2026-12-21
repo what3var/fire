@@ -38,7 +38,7 @@ namespace SparkBlocks {
     // (`under`, the width of the editor; the C# editors had it beside the view). The editor takes the height the palette leaves. Its Poll is the tick
     // of the editor.
     class TickPanel : UI.StackPanel {
-        public lambda OnTick
+        public undefined lambda OnTick
         public UI.DockPanel Content
         public UI.StackPanel Under
         construct() : base(0, 0, -1, -1, false, 0, 0) {

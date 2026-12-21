@@ -58,7 +58,7 @@ namespace Spark.Services {
         public DebugClient Client
         public ISerialLink Link = undefined
         /// the lines of the line that are no frame: the program's output, the log of ESP-IDF
-        public lambda<string> OnOutput
+        public undefined lambda<string> OnOutput
         string partial = ""
         string state = "idle"
         public string Failure = ""
@@ -193,8 +193,8 @@ namespace Spark.Services {
         public DebugUart Uart
         /// the line to the board (undefined: SerialLink on Port)
         public ISerialLink Link = undefined
-        public lambda<string> OnBuildLine
-        public lambda<string> OnState
+        public undefined lambda<string> OnBuildLine
+        public undefined lambda<string> OnState
         BuildClient build
         Job flash = undefined
         // what a failed flash adds to its message (the SDK path has a space: EspIdf.FlashHint)

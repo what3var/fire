@@ -410,7 +410,8 @@ static FmEventDef* fmdMakeEvent(FmdState* st, const FdxClass* owner, const FdxMe
         e->args = fmdStrArray(st, an);
         e->argTypes = fmdStrArray(st, at);
     }
-    if (m->lambda->ret) {
+    /* (`undefined lambda OnClick`: an event that gives nothing - since the return type of a lambda type is required, DECISIONS 21.12.2026 (6)) */
+    if (m->lambda->ret && strcmp(m->lambda->ret, "undefined") != 0) {
         const char* ret = fdxQualified(st->index, owner, m->lambda->ret);
         e->ret = ret;
         e->retDefault = def ? fmdArg(c, def, 0) : !strcmp(ret, "bool") ? "true" : fmdDefaultOf(ret);

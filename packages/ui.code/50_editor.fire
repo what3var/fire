@@ -67,26 +67,26 @@ namespace UI.Code {
 
         // callbacks: OnChange() after every edit; OnCaret() when a caret moved; OnCompletion(offset) - the program answers with ShowCompletion;
         // OnHover(offset, line, column) - ShowHover; OnMarker(line, kind, on) after a click in the gutter toggled a marker; OnFold(line, collapsed)
-        public lambda OnChange
-        public lambda OnCaret
+        public undefined lambda OnChange
+        public undefined lambda OnCaret
         [Names "offset"]
-        public lambda<int> OnCompletion
+        public undefined lambda<int> OnCompletion
         [Names "offset", "line", "column"]
-        public lambda<int, int, int> OnHover
-        public lambda<int, UI.Code.MarkerKind, bool> OnMarker
+        public undefined lambda<int, int, int> OnHover
+        public undefined lambda<int, UI.Code.MarkerKind, bool> OnMarker
         // OnGutterMenu(line, holder): a right click in the gutter - the program adds the rows of the menu for the line to `holder` (none: no menu)
-        public lambda<int, UI.MenuItem> OnGutterMenu
+        public undefined lambda<int, UI.MenuItem> OnGutterMenu
         // OnEditMenu(holder): the right click in the text - the program adds its rows to `holder` (after the built-in ones: Undo ... Select all, a separator before them)
-        public lambda<UI.MenuItem> OnEditMenu
-        lambda<int, bool> OnFold
+        public undefined lambda<UI.MenuItem> OnEditMenu
+        undefined lambda<int, bool> OnFold
         // OnSignatureHelp(offset): the caret is in the brackets of a call (after a typed '(' or ',', at Ctrl+Shift+Space, and while the box is open after
         // every edit and move of the caret in the call) - the program answers with ShowSignature(label, parameters, active)
         [Names "offset"]
-        public lambda<int> OnSignatureHelp
+        public undefined lambda<int> OnSignatureHelp
         // OnCtrlClick(offset): a click with Ctrl (Cmd on macOS) - the caret goes there first; a program goes to the definition of the name there.
         // Without a handler Ctrl+click is an ordinary click.
         [Names "offset"]
-        public lambda<int> OnCtrlClick
+        public undefined lambda<int> OnCtrlClick
 
         // what changes with every key and every move of the pointer (in an object of its own: a field of the element that changes repaints all of it)
         UI.Code.EditorState st

@@ -1,7 +1,7 @@
 // TYPING phase 4 (R4): a lambda going into a lambda declaration from `any` must take the types of the declaration's parameters (parameters are `in`):
 // the run time compares the types the lambda was written with; a parameter without a type takes everything, a base class takes its derived ones
 class H {
-    public static string Try(lambda f) { try { return "" + f() } catch (ArgumentException e) { return "throws: " + e.Message } }
+    public static string Try(any lambda f) { try { return "" + f() } catch (ArgumentException e) { return "throws: " + e.Message } }
     public static int Apply(int lambda<Dog> f) { return f(new Dog()) }
     public static int Twice(int x) { return x * 2 }
 }

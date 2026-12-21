@@ -6,7 +6,7 @@ class Dog : Animal { }
 class Cat : Animal { }
 class Home { public Dog d; public List<int> xs; public int n }
 class H {
-    public static string Try(lambda f) { try { return "" + f() } catch (JsonException e) { return "throws: " + e.Message } }
+    public static string Try(any lambda f) { try { return "" + f() } catch (JsonException e) { return "throws: " + e.Message } }
 }
 print(H.Try(() => Json.Deserialize<List<int>>("{\"a\":1}").Count))
 print(H.Try(() => Json.Deserialize<List<int>>("[1,2]").Count))

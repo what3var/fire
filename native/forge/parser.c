@@ -1679,6 +1679,31 @@ static FcLambdaSignature* ParseLambdaSignature(FcParser* p, const char* returnTy
     return sig;
 }
 
+/* `(int lambda<string>)` after `!` or `is of` (DECISIONS Nachtrag 21.12.2026 (6)): a '(' on the line, a return type and then `lambda` before the ')' that
+ * closes it - `x!(a)` and `x is of (...)` of every other kind stay what they were */
+static bool ParenLambdaTypeAhead(FcParser* p) {
+    int i, depth = 0;
+    FcToken* first;
+    if (!Check(p, TT_LParen) || Peek(p)->newlineBefore) return false;
+    first = PeekAt(p, 1);
+    if (!(first->type == TT_Identifier || first->type == TT_Undefined || IsTypeKeyword(first->type)) || (first->type == TT_Identifier && streq(first->lexeme, "lambda"))) return false;
+    for (i = 2; i < 48; i++) {
+        FcToken* k = PeekAt(p, i);
+        if (k->type == TT_Eof || k->newlineBefore || k->type == TT_RParen || k->type == TT_LParen || k->type == TT_Arrow) return false;
+        if (k->type == TT_Lt) depth++;
+        else if (k->type == TT_Gt) depth--;
+        else if (depth == 0 && k->type == TT_Identifier && streq(k->lexeme, "lambda")) return true;
+    }
+    return false;
+}
+static FcTypeRef* ParseParenLambdaType(FcParser* p) {
+    FcTypeRef* t;
+    Advance(p);
+    t = ParseTypeRefCore(p, false);
+    Expect(p, TT_RParen, "Expected ')' after the lambda type of the cast ('x!(int lambda<string>)')");
+    return t;
+}
+
 /* `x!lambda<int, Dog>`, `x is of lambda<int> f` (TYPING phase 4, DECISIONS Nachtrag 21.12.2026 (5)): the type arguments read after `lambda` are the parameter
  * types of a lambda type - the cast and the test keep the whole signature (no return type: there is no form for one here) */
 static void CastLambdaSignature(FcParser* p, FcTypeRef* t) {
@@ -4081,8 +4106,25 @@ static FcExpr* ParseRelationalOrIs(FcParser* p) {
                 const char* unitName = IsCustomUnitWordAt(p, 0) ? Advance(p)->lexeme : Expect(p, TT_Identifier, "Expected a unit name after 'is in'")->lexeme;
                 left = (FcExpr*)FC_NEW(C_, FcIsInExpr, .h = {EK_IsInExpr, line}, .operand = left, .unitName = unitName);
             } else if (MatchWord(p, "of")) {
-                const char* typeName = ParseTypeAnnotationName(p);
-                FcTypeRef* t = newTypeRef(p, typeName, FC_NULL_INT, 0);
+                const char* typeName;
+                FcTypeRef* t;
+                if (ParenLambdaTypeAhead(p)) {
+                    /* `x is of (int lambda<string>) l` (DECISIONS Nachtrag 21.12.2026 (6)): the test of the cast `x!(int lambda<string>)` - its whole type */
+                    t = ParseParenLambdaType(p);
+                    left = (FcExpr*)FC_NEW(C_, FcIsOfExpr, .h = {EK_IsOfExpr, line}, .operand = left, .typeRef = t);
+                    if (Check(p, TT_Identifier) && !Peek(p)->newlineBefore && !CheckWord(p, "is", 0) && !IsUntilClause(p)) {
+                        const FcToken* nameTok = Advance(p);
+                        FcPattern* pat = (FcPattern*)fcAlloc(p->ctx, sizeof *pat);
+                        if (p->patternCond == 0)
+                            Error(p, S(p, "The pattern '... is of (...) %s' declares '%s': it stands only in the condition of an 'if' or a 'while'", nameTok->lexeme, nameTok->lexeme), nameTok);
+                        ((FcIsOfExpr*)left)->bindName = nameTok->lexeme;
+                        pat->e = (FcIsOfExpr*)left; pat->tok = nameTok;
+                        LA(p, p->patterns, pat);
+                    }
+                    continue;
+                }
+                typeName = ParseTypeAnnotationName(p);
+                t = newTypeRef(p, typeName, FC_NULL_INT, 0);
                 t->namespaces = CurrentNamespaces(p);
                 /* `is of List<int> l`, `is of IEnumerable<string>`, `is of int[] a`, `is of int[8][] a`, `is of Dog[] d` (TYPING 5, the owner's Q7): the test of
                  * the cast - the type arguments right behind the name (no space, closed on the line), the array brackets right behind the type */
@@ -4425,6 +4467,11 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
                     continue;
                 }
                 expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = TT_KwWord);
+                continue;
+            }
+            if (LineContinues(p) && TokensTouch(op, Peek(p)) && ParenLambdaTypeAhead(p)) {
+                /* `x!(int lambda<string>)` (DECISIONS Nachtrag 21.12.2026 (6)): a lambda cast with its return type - the whole lambda type in parentheses */
+                expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = ParseParenLambdaType(p));
                 continue;
             }
             if (LineContinues(p) && Check(p, TT_Identifier)) {

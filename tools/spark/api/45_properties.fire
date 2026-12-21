@@ -15,7 +15,7 @@ namespace Spark {
         // (1.2) the range of a "slider" (the position of a potentiometer: 0 .. 1)
         public defined float Minimum = 0.0
         public defined float Maximum = 1.0
-        public lambda<string> OnSet
+        public undefined lambda<string> OnSet
 
         construct(string name = "", string kind = "text", string value = "", string category = "") {
             this.Name = name

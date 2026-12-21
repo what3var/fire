@@ -752,7 +752,7 @@ Wahrheit der RÜCKGABETYP, wenn direkt danach das (nicht reservierte) Wort
 das deckt auch das bare `lambda` ohne jede Klammer ab - siehe SPEC 4.3).
 `Parser.NextLooksLikeTypeThenName()` erkennt zusätzlich ein alleinstehendes
 `lambda`-Token als Typ-Start (nicht nur "Identifier gefolgt von
-Identifier", da `lambda<int> x` mit einem `<` statt eines zweiten
+Identifier", da `any lambda<int> x` mit einem `<` statt eines zweiten
 Bezeichners weitergeht).
 
 Durchsetzung: neuer Opcode `CheckLambdaSignature` (u8 erwartete

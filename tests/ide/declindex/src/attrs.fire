@@ -13,14 +13,14 @@ namespace Demo.Sub {
         [Names "url", "index"]
         [Default true]
         public bool lambda<string, int> OnNavigate
-        public lambda OnClick
+        public undefined lambda OnClick
         public int lambda<any, any> Comparer
         [NoMarkup]
         public Brush Glow = undefined
         public string Title { get { return "t" } set { } }
         int hidden, other = 3
         public static int Count
-        construct(string text = "", int x = 0, defined int y = -1, lambda<int> cb = undefined) : base(x, y) { }
+        construct(string text = "", int x = 0, defined int y = -1, undefined lambda<int> cb = undefined) : base(x, y) { }
         [Content]
         public undefined Add(UI.Element item, bool front = false) { this.x = 1 }
         public override string StyleKey() { return "Widget" }

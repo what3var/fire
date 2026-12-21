@@ -13,8 +13,8 @@ class Machine : Part, ITicker {
     construct(string name) : base(name) { }
     public static int Twice(int x) { return x * 2 }
     private int Square(int x) { return x * x }
-    public List<lambda<int>> All() {
-        var all = new List<lambda<int>>()
+    public List<any lambda<int>> All() {
+        var all = new List<any lambda<int>>()
         all.Add(Tick)
         all.Add(this.Tick)
         all.Add(this.child.Tick)
@@ -24,8 +24,8 @@ class Machine : Part, ITicker {
     public int lambda<int> StaticBare() { return Twice }
     public int lambda<int> PrivateBare() { return Square }
     public undefined Compare() {
-        lambda<int> bare = Tick
-        lambda<int> withThis = this.Tick
+        any lambda<int> bare = Tick
+        any lambda<int> withThis = this.Tick
         print(bare == withThis)
     }
 }
@@ -39,12 +39,12 @@ var square = m.PrivateBare()
 print(twice(4) + " " + square(5))
 m.Compare()
 var owner = new Owner()
-lambda<int> deep = owner.machine.child.Tick
+any lambda<int> deep = owner.machine.child.Tick
 deep(2)
-lambda<int> inherited = m.Tick
+any lambda<int> inherited = m.Tick
 inherited(3)
 ITicker asTicker = m
-lambda<int> viaInterface = asTicker.Tick
+any lambda<int> viaInterface = asTicker.Tick
 viaInterface(4)
 print(viaInterface == inherited)
 //# name: method references: every form a method can be called in gives a reference (bare names, this, chains, inherited)

@@ -2,8 +2,8 @@
 // Properties panel of spark's circuit editor): the DestroyedException goes on from the access - natively too, not on into the callee, whose `ref`
 // parameter got undefined and ended the program. A value for a `ref` parameter is the catchable ArgumentException in both engines.
 class Item {
-    public lambda<Item> OnChanged
-    public lambda Setter
+    public undefined lambda<Item> OnChanged
+    public any lambda Setter
     public int Count
     public undefined SetValue() {
         var s = this.Setter

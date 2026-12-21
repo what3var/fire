@@ -349,15 +349,15 @@ class UI.TemplateBinding  [12_style.fire]
   field public OwnerProperty : string
   ctor public TemplateBinding(string part, string partProperty, string ownerProperty)
 class UI.ControlTemplate  [12_style.fire]
-  lambda public Factory(UI.Element)
+  lambda public Factory(UI.Element) -> any
   field public Bindings : List<UI.TemplateBinding>
   field public Triggers : List<UI.Trigger>
-  ctor public ControlTemplate(lambda<UI.Element> factory)
+  ctor public ControlTemplate(any lambda<UI.Element> factory)
   method public Bind(string part, string partProperty, string ownerProperty) : undefined
   method public AddTrigger(UI.Trigger trigger) : undefined
 class UI.DataTemplate  [12_style.fire]
-  lambda private factory(any)
-  ctor public DataTemplate(lambda<any> factory)
+  lambda private factory(any) -> any
+  ctor public DataTemplate(any lambda<any> factory)
   method public Build(any item) : UI.Element
 class UI.BindingSource  [12_style.fire]
   field public static Object : int
@@ -582,8 +582,8 @@ class UI.Element  [20_elements.fire]
   @NoMarkup
   field public static TreeVersion : int
   field private static TreeWatchers : int
-  lambda private fxWatch() [no <>]
-  method public WatchTree(lambda watch) : undefined
+  lambda private fxWatch() -> any [no <>]
+  method public WatchTree(any lambda watch) : undefined
   method private fxTreeChanged() : undefined
   method public IsKind(string key) : bool
   method public FindAncestor(string key, int level = 1) : UI.Element
@@ -606,12 +606,12 @@ class UI.Element  [20_elements.fire]
   method public CanPan() : bool
   method public Dragging() : bool
   method public PanBy(UI.Root root, defined int dx, defined int dy) : bool
-  lambda public OnDragStart(int, int)
+  lambda public OnDragStart(int, int) -> undefined
   field public AllowDrop : bool
-  lambda public OnDragOver(UI.DragData, int, int)
-  lambda public OnDrop(UI.DragData, int, int)
-  lambda private OnDragLeave() [no <>]
-  lambda private OnDragDone(UI.DragData, UI.DropEffect)
+  lambda public OnDragOver(UI.DragData, int, int) -> undefined
+  lambda public OnDrop(UI.DragData, int, int) -> undefined
+  lambda private OnDragLeave() -> undefined [no <>]
+  lambda private OnDragDone(UI.DragData, UI.DropEffect) -> undefined
   method public DragStart(UI.Root root, defined int px, defined int py) : UI.DragData
   method public AcceptsDrops() : bool
   method public DragOver(UI.Root root, UI.DragData data, defined int px, defined int py) : UI.DropEffect
@@ -751,7 +751,7 @@ class UI.Label : UI.Element  [30_controls.fire]
 @Markup
 class UI.Button : UI.Element  [30_controls.fire]
   field public Text : string
-  lambda public OnClick() [no <>]
+  lambda public OnClick() -> undefined [no <>]
   field private clicked : bool
   field public Icon : UI.Geometry
   field public Image : Framebuffer
@@ -779,7 +779,7 @@ class UI.Button : UI.Element  [30_controls.fire]
 class UI.CheckBox : UI.Element  [30_controls.fire]
   field public Text : string
   field public IsChecked : bool
-  lambda public OnChange() [no <>]
+  lambda public OnChange() -> undefined [no <>]
   field private changed : bool
   ctor public CheckBox(string text, defined int x = 0, defined int y = 0, bool isChecked = false)
   method public override Focusable() : bool
@@ -830,8 +830,8 @@ class UI.TextBox : UI.Element  [30_controls.fire]
   field public MaxLength : defined int
   field public ReadOnly : bool
   field public FocusPen : Pen
-  lambda public OnChange() [no <>]
-  lambda public OnEnter() [no <>]
+  lambda public OnChange() -> undefined [no <>]
+  lambda public OnEnter() -> undefined [no <>]
   field private changed : bool
   field private entered : bool
   field private selectMode : defined int
@@ -1020,7 +1020,7 @@ class UI.TextBuffer  [37_textbuffer.fire]
   field private cBlock : defined int
   field public Tabs : defined int
   field public Version : defined int
-  lambda public OnLines(int, int, int)
+  lambda public OnLines(int, int, int) -> undefined
   method private static BlockLines() : defined int
   method private static AddChunk() : defined int
   ctor public TextBuffer(string text = "")
@@ -1077,8 +1077,8 @@ class UI.TextArea : UI.Element  [38_textarea.fire]
   field public MaxLength : defined int
   field public TabSize : defined int
   field public FadeBottom : defined int
-  lambda public OnChange() [no <>]
-  lambda public OnKey(UI.Keys, UI.KeyMods)
+  lambda public OnChange() -> undefined [no <>]
+  lambda public OnKey(UI.Keys, UI.KeyMods) -> undefined
   prop private changed : bool
   @NoMarkup
   field public Vbar : UI.Scroller
@@ -1298,8 +1298,8 @@ class UI.ItemsControl : UI.Element  [40_items.fire]
   field private scroller : UI.Scroller
   field public SelectedIndex : defined int
   field private hotIndex : defined int
-  lambda public OnSelect() [no <>]
-  lambda public OnActivate() [no <>]
+  lambda public OnSelect() -> undefined [no <>]
+  lambda public OnActivate() -> undefined [no <>]
   field public FocusPen : Pen
   field private changed : bool
   @NoMarkup
@@ -1430,10 +1430,10 @@ class UI.TreeView : UI.Element  [50_tree.fire]
   @NoMarkup
   field public Selected : UI.TreeNode
   field public SelectionMode : UI.SelectionMode
-  lambda public OnSelectionChanged() [no <>]
-  lambda public OnNodeDragStart(List<UI.TreeNode>)
-  lambda public OnNodeDragOver(UI.TreeNode, UI.DragData)
-  lambda public OnNodeDrop(UI.TreeNode, UI.DragData)
+  lambda public OnSelectionChanged() -> undefined [no <>]
+  lambda public OnNodeDragStart(List<UI.TreeNode>) -> undefined
+  lambda public OnNodeDragOver(UI.TreeNode, UI.DragData) -> undefined
+  lambda public OnNodeDrop(UI.TreeNode, UI.DragData) -> undefined
   @NoMarkup
   field public DropNode : UI.TreeNode
   field public DragAutoScroll : bool
@@ -1450,9 +1450,9 @@ class UI.TreeView : UI.Element  [50_tree.fire]
   field private rowHeight : defined int
   @NoMarkup
   field public Scroller : UI.Scroller
-  lambda public OnSelect() [no <>]
-  lambda public OnActivate() [no <>]
-  lambda public OnContextMenu(UI.TreeNode, UI.MenuItem)
+  lambda public OnSelect() -> undefined [no <>]
+  lambda public OnActivate() -> undefined [no <>]
+  lambda public OnContextMenu(UI.TreeNode, UI.MenuItem) -> undefined
   field private changed : bool
   field private activated : bool
   field private lastClickNode : UI.TreeNode
@@ -1536,7 +1536,7 @@ class UI.RadioButtons : UI.Element  [55_inputs.fire]
   field public Horizontal : bool
   field public Spacing : defined int
   field public Header : string
-  lambda public OnChange() [no <>]
+  lambda public OnChange() -> undefined [no <>]
   field private changed : bool
   field private hotIndex : defined int
   field private seenItem : any
@@ -1574,10 +1574,10 @@ class UI.AutoSuggestBox : UI.TextBox  [55_inputs.fire]
   field private suggestions : List
   field public DisplayMember : string
   @NoMarkup
-  lambda public Provider(string)
+  lambda public Provider(string) -> any
   field public MaxSuggestions : defined int
   field private popupList : UI.SuggestList
-  lambda public OnChosen() [no <>]
+  lambda public OnChosen() -> undefined [no <>]
   field private chosen : bool
   @NoMarkup
   field public ChosenItem : any
@@ -1612,7 +1612,7 @@ class UI.ComboBox : UI.Element  [55_inputs.fire]
   field public DisplayMember : string
   field public SelectedIndex : defined int
   field private seenSelected : defined int
-  lambda public OnSelect() [no <>]
+  lambda public OnSelect() -> undefined [no <>]
   field private changed : bool
   field public MaxDropDownItems : defined int
   field private popupList : UI.ComboList
@@ -1659,7 +1659,7 @@ class UI.Separator : UI.Element  [55_inputs.fire]
 class UI.ToolBar : UI.StackPanel  [55_inputs.fire]
   ctor public ToolBar(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
   method public override StyleKey() : string
-  method private AddButton(string text, any onClick = undefined) : UI.Button
+  method private AddButton(string text, undefined lambda onClick = undefined) : UI.Button
   method private AddSeparator() : UI.Separator
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
 @Markup
@@ -1694,7 +1694,7 @@ class UI.Slider : UI.Element  [57_range.fire]
   field public LargeStep : defined float
   field public ShowValue : bool
   field public Decimals : defined int
-  lambda public OnChange() [no <>]
+  lambda public OnChange() -> undefined [no <>]
   field private changed : bool
   field private thumb : defined int
   ctor public Slider(defined float minimum = 0.0, defined float maximum = 100.0, defined float value = 0.0, defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
@@ -1726,7 +1726,7 @@ class UI.Stepper : UI.Element  [57_range.fire]
   field public DisplayMember : string
   field public SelectedIndex : defined int
   field public Wrap : bool
-  lambda public OnChange() [no <>]
+  lambda public OnChange() -> undefined [no <>]
   field private changed : bool
   field private hotArrow : defined int
   field private arrowRoom : defined int
@@ -1776,7 +1776,7 @@ class UI.ProgressBar : UI.Element  [58_progress.fire]
 @Markup
 class UI.MenuItem  [60_menus.fire]
   field public Header : string
-  lambda public OnClick() [no <>]
+  lambda public OnClick() -> undefined [no <>]
   @NoMarkup
   field public Items : List<UI.MenuItem>
   @NoMarkup
@@ -1790,8 +1790,8 @@ class UI.MenuItem  [60_menus.fire]
   field public Heading : bool
   field public Indent : defined int
   field public Radio : bool
-  lambda public OnOpen() [no <>]
-  ctor public MenuItem(string header = "", any onClick = undefined)
+  lambda public OnOpen() -> undefined [no <>]
+  ctor public MenuItem(string header = "", undefined lambda onClick = undefined)
   method public static Separator() : UI.MenuItem
   method public Add(any item) : any
   method public Clear() : undefined
@@ -1889,7 +1889,7 @@ class UI.SplitPanel : UI.Element  [62_split.fire]
   field public MinFirst : defined int
   field public MinSecond : defined int
   field public KeepRatio : bool
-  lambda public OnSplitterMoved() [no <>]
+  lambda public OnSplitterMoved() -> undefined [no <>]
   field private dragging : bool
   field private grab : defined int
   @NoMarkup
@@ -1944,16 +1944,16 @@ class UI.TabControl : UI.Element  [63_tabs.fire]
   field public ShowBorder : bool
   field private FillContent : bool
   field public MaxTabWidth : defined int
-  lambda public OnSelect() [no <>]
+  lambda public OnSelect() -> undefined [no <>]
   @Names "tab"
   lambda public OnClosing(UI.TabItem) -> bool
   @Names "tab"
-  lambda public OnClosed(UI.TabItem)
+  lambda public OnClosed(UI.TabItem) -> undefined
   @Names "from", "to"
-  lambda public OnReorder(int, int)
+  lambda public OnReorder(int, int) -> undefined
   field public AllowPin : bool
   @Names "tab"
-  lambda public OnPin(UI.TabItem)
+  lambda public OnPin(UI.TabItem) -> undefined
   @NoMarkup
   field public FirstTab : defined int
   @NoMarkup
@@ -2061,7 +2061,7 @@ class UI.TitleBar : UI.DockPanel  [64_titlebar.fire]
   field public MakeFrameless : bool
   field public KeepDesktopFrame : bool
   field public ResizeBorder : defined int
-  lambda public OnClose() [no <>]
+  lambda public OnClose() -> undefined [no <>]
   field private hotButton : defined int
   field private pressedButton : defined int
   field private applied : bool
@@ -2194,13 +2194,13 @@ class UI.DrawingCanvas : UI.Element  [65_shapes.fire]
   @NoMarkup
   field public Renderer : Renderer
   @Names "canvas"
-  lambda public OnPaint(UI.DrawingCanvas)
+  lambda public OnPaint(UI.DrawingCanvas) -> undefined
   @Names "x", "y", "button"
-  lambda public OnMouseDown(int, int, int)
+  lambda public OnMouseDown(int, int, int) -> undefined
   @Names "x", "y"
-  lambda public OnMouseMove(int, int)
+  lambda public OnMouseMove(int, int) -> undefined
   @Names "x", "y", "button"
-  lambda public OnMouseUp(int, int, int)
+  lambda public OnMouseUp(int, int, int) -> undefined
   field public Continuous : bool
   @NoMarkup
   field public Dirty : bool
@@ -2237,12 +2237,12 @@ class UI.PropertyItem  [66_propertygrid.fire]
   field public Targets : List<any>
   field public Member : string
   lambda public Getter() -> any [no <>]
-  lambda public Setter(any)
+  lambda public Setter(any) -> any
   field public Choices : any
   field public ReadOnly : bool
   field public Decimals : defined int
   lambda public Editor(UI.PropertyItem) -> UI.Element
-  lambda public OnChanged(UI.PropertyItem)
+  lambda public OnChanged(UI.PropertyItem) -> undefined
   field public Tag : any
   ctor public PropertyItem(string name = "", UI.PropertyKind kind = UI.PropertyKind.Text, any target = undefined, string member = "")
   method public GetValue() : any
@@ -2317,7 +2317,7 @@ class UI.PropertyGrid : UI.Element  [66_propertygrid.fire]
   field public NameWidth : defined int
   field public Categorized : bool
   @Names "item"
-  lambda public OnChanged(UI.PropertyItem)
+  lambda public OnChanged(UI.PropertyItem) -> undefined
   @NoMarkup
   lambda public EditorFor(UI.PropertyItem) -> UI.Element
   field private stale : bool
@@ -2398,12 +2398,12 @@ class UI.DataGrid : UI.Element  [68_datagrid.fire]
   field private hbar : UI.Scroller
   field public RowHeight : defined int
   @Names "column", "descending"
-  lambda public OnSort(UI.DataGridColumn, bool)
+  lambda public OnSort(UI.DataGridColumn, bool) -> undefined
   @Names "row", "column", "value"
   lambda public OnCommit(any, UI.DataGridColumn, any) -> bool
   @Names "row", "column"
-  lambda public OnCellEdited(any, UI.DataGridColumn)
-  lambda public OnSelect() [no <>]
+  lambda public OnCellEdited(any, UI.DataGridColumn) -> undefined
+  lambda public OnSelect() -> undefined [no <>]
   field private viewW : defined int
   field private viewH : defined int
   @NoMarkup
@@ -2516,14 +2516,14 @@ class UI.Root  [90_root.fire]
   field private dropped : List<UI.Element>
   field public Attached : List<UI.Root>
   field private shortcutBars : List<UI.MenuBar>
-  lambda public OnTick() [no <>]
-  lambda public OnResize(int, int)
-  lambda public OnKeyPreview(UI.Keys, UI.KeyMods)
-  lambda public OnFault(Exception)
+  lambda public OnTick() -> undefined [no <>]
+  lambda public OnResize(int, int) -> undefined
+  lambda public OnKeyPreview(UI.Keys, UI.KeyMods) -> undefined
+  lambda public OnFault(Exception) -> undefined
   field public KeyScancode : defined int
   field public KeyRepeated : bool
   field public FocusFollowsPointer : bool
-  lambda public OnCursor(int)
+  lambda public OnCursor(int) -> undefined
   field private dragFrom : UI.Element
   field private dragX0 : defined int
   field private dragY0 : defined int
@@ -2532,7 +2532,7 @@ class UI.Root  [90_root.fire]
   field private dragSource : UI.Element
   field private dragTarget : UI.Element
   field public DragEffect : UI.DropEffect
-  lambda private onDrop(UI.DragData, int, int)
+  lambda private onDrop(UI.DragData, int, int) -> undefined
   field private hoverTarget : UI.Element
   field private hoverData : UI.DragData
   field public DragImageX : defined int
@@ -2564,7 +2564,7 @@ class UI.Root  [90_root.fire]
   field private tipPopup : UI.ToolTipPopup
   field public Dirty : bool
   lambda public Stamp() -> int [no <>]
-  lambda public OnInvalidate(any, string)
+  lambda public OnInvalidate(any, string) -> undefined
   field public TimeEvents : defined int
   field public TimePoll : defined int
   field public TimeLayout : defined int
@@ -2579,8 +2579,8 @@ class UI.Root  [90_root.fire]
   field private dirtyY1 : defined int
   field public LayoutMoved : bool
   field public Painting : bool
-  lambda private watcher(any, any, any, any)
-  lambda private elementWatcher(any, any, any, any)
+  lambda private watcher(any, any, any, any) -> any
+  lambda private elementWatcher(any, any, any, any) -> any
   field private touchFinger : defined int
   field private touchX0 : defined int
   field private touchY0 : defined int
@@ -2826,7 +2826,7 @@ enum UI.MessageResult  [92_messages.fire]
   Yes = 3
   No = 4
 class UI.Messages  [92_messages.fire]
-  lambda public static Handler(Window, string, string, UI.MessageButtons, UI.MessageIcon)
+  lambda public static Handler(Window, string, string, UI.MessageButtons, UI.MessageIcon) -> any
   method public static IconFor(UI.MessageButtons buttons, UI.MessageIcon icon) : UI.MessageIcon
   method public static CancelOf(UI.MessageButtons buttons) : UI.MessageResult
   method public static Show(Window owner, string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) : UI.MessageResult
@@ -2887,7 +2887,7 @@ class UI.LayerPanel : UI.DockPanel  [93_dialogwindow.fire]
   ctor public LayerPanel()
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
 class UI.MessageBox  [93_dialogwindow.fire]
-  lambda public static OnShow(UI.DialogWindow)
+  lambda public static OnShow(UI.DialogWindow) -> undefined
   method public static Show(string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic, Window owner = undefined) : UI.MessageResult
   method public static GlyphOf(UI.MessageIcon kind) : string
   method public static ColorOf(UI.Root root, UI.MessageIcon kind) : defined int

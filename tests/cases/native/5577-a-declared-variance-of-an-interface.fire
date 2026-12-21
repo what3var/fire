@@ -3,7 +3,7 @@
 interface ISource<out T> {
     T Next()
     int Left { get; }
-    undefined Each(lambda<T> each)
+    undefined Each(any lambda<T> each)
 }
 interface ISink<in T> {
     undefined Put(T value)
@@ -16,7 +16,7 @@ class Counter : IPipe<int>, ISink<int> {
     public int Left { get { return this.n } }
     public ISource<int> Rest() { return this }
     public undefined Put(int value) { this.sum += value }
-    public undefined Each(lambda<int> each) { each(this.n) }
+    public undefined Each(any lambda<int> each) { each(this.n) }
     public int Sum() { return this.sum }
 }
 Counter c = new Counter()

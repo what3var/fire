@@ -9,7 +9,7 @@ class Holder {
 }
 Window none = undefined
 try {
-    lambda<string> h = none.OnClick
+    any lambda<string> h = none.OnClick
     print("not reached")
 } catch (MissingMemberException e) {
     print("reference: " + e.Message)
@@ -23,12 +23,12 @@ try {
 }
 var holder = new Holder()
 try {
-    lambda<string> h = holder.window.OnClick
+    any lambda<string> h = holder.window.OnClick
     print("not reached")
 } catch (MissingMemberException e) {
     print("field:     " + e.Message)
 }
 holder.window = new Window()
-lambda<string> ok = holder.window.OnClick
+any lambda<string> ok = holder.window.OnClick
 ok("now")
 //# name: method references: a reference on undefined throws where it is made

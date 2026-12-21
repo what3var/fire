@@ -33,17 +33,17 @@ namespace SparkApp {
     class TodoView : UI.ListBox {
         public List<TodoRow> Entries
         // a click on the box of a task: its line
-        public lambda<int> OnMark
+        public undefined lambda<int> OnMark
         // the keys of the chosen task: F2 edits it, Space moves it on, Delete deletes it
-        public lambda OnEditKey
-        public lambda OnNextKey
-        public lambda OnDeleteKey
+        public undefined lambda OnEditKey
+        public undefined lambda OnNextKey
+        public undefined lambda OnDeleteKey
         // the text field of the task that is edited in place (undefined: none), the line of the task and its text when the edit began (the file may change meanwhile)
         public UI.TextBox Editor
         public defined int EditLine = -1
         public string EditOld = ""
         // the edit ends with Enter or with the focus leaving the field (`line`, the text it had, the new text, `entered`: it was Enter); Escape ends it without a call
-        public lambda<int, string, string, bool> OnEdited
+        public undefined lambda<int, string, string, bool> OnEdited
 
         construct() : base(0, 0, -1, -1) {
             this.Entries = new List<TodoRow>(Owns.Values)

@@ -16,7 +16,7 @@ class Demo {
         var h = func (int k) on c => { n = n * k; return n }
         var m = await handover h { return h(3) }
         print("moved " + m + " main n " + c.n + " h " + (h == undefined))
-        var lst = new List<lambda>()
+        var lst = new List<any lambda>()
         lst.Add(take func () on c => { n = n + 1; return n })
         var r = await taking lst { return lst[0]() + lst[0]() }
         print("list " + r + " main n " + c.n)

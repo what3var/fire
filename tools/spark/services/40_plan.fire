@@ -334,9 +334,9 @@ namespace Spark.Services {
         /// Whether Open watches the folder (FileWatcher).
         bool Watch = true
         /// A new plan (the first and every refreshed one); it belongs to the client (Current) - keep what is needed.
-        public lambda<SolutionPlan> OnPlan
+        public undefined lambda<SolutionPlan> OnPlan
         /// The plan could not be made (forge failed, its output is no plan).
-        public lambda<string> OnError
+        public undefined lambda<string> OnError
         /// The clock of the refresh (tests: a FakeClock).
         Clock Time
 

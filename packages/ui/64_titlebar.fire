@@ -43,7 +43,7 @@ namespace UI {
         // pixels at the edges of the window that resize it (given to the root, Root.ResizeBorder; 0: none)
         public defined int ResizeBorder = 5
         // the close button: undefined closes the window (Window.Close) or the floating element the bar is in; a handler decides itself (asks whether to save)
-        public lambda OnClose
+        public undefined lambda OnClose
         // the button under the pointer (0 minimize, 1 maximize, 2 close; -1: none) and the one pressed
         defined int hotButton = -1
         defined int pressedButton = -1

@@ -8,9 +8,9 @@ class Over {
     public static int Loose(any n) { return 0 }
 }
 // a lambda type in a signature keeps its parameters: 'g' takes one int
-int lambda<lambda<int>> n1 = g => g(3)
-int lambda<lambda<int>> n2 = g => g()
-int lambda<lambda<int>> n3 = (lambda<int, int> g) => g(1, 2)
+int lambda<any lambda<int>> n1 = g => g(3)
+int lambda<any lambda<int>> n2 = g => g()
+int lambda<any lambda<int>> n3 = (any lambda<int, int> g) => g(1, 2)
 print(n1(x => x * 5))
 // the element of an array, the type argument of a class
 undefined lambda<Point[]> p1 = a => print(a[0].y)

@@ -11,7 +11,7 @@ class Feed<T> : IFeed<T> { public T v; public T Get() { return this.v } }
 interface ISink<in T> { undefined Put(T x) }
 class Sink<T> : ISink<T> { public int n; public undefined Put(T x) { this.n++ } }
 class K {
-    public static string Try(lambda f) {
+    public static string Try(any lambda f) {
         try {
             f()
             return "ok"

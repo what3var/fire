@@ -61,17 +61,17 @@ namespace IO {
         // Compare listings even where the system could tell (also FIRE_FSWATCH_POLL=1 in the environment).
         public bool UsePolling = false
         // The handlers (one change each), and one for all of them.
-        lambda<IO.FileSystemEvent> OnCreated
-        lambda<IO.FileSystemEvent> OnChanged
-        lambda<IO.FileSystemEvent> OnDeleted
-        lambda<IO.FileSystemEvent> OnRenamed
-        public lambda<IO.FileSystemEvent> OnEvent
+        undefined lambda<IO.FileSystemEvent> OnCreated
+        undefined lambda<IO.FileSystemEvent> OnChanged
+        undefined lambda<IO.FileSystemEvent> OnDeleted
+        undefined lambda<IO.FileSystemEvent> OnRenamed
+        public undefined lambda<IO.FileSystemEvent> OnEvent
 
         defined int handle = -1
         bool running = false
         bool polling = false
         bool listening = false
-        lambda listener
+        undefined lambda listener
         Dictionary<string, IO.WatchEntry> pending
         defined int[64] counter = 0
         Dictionary<string, string> snapshot
@@ -348,7 +348,7 @@ namespace IO {
         }
 
         undefined Raise(IO.FileSystemEvent e) {
-            lambda<IO.FileSystemEvent> h = undefined
+            any lambda<IO.FileSystemEvent> h = undefined
             if (e.Change == IO.WatcherChange.Created) { h = Handler.Live(this.OnCreated) }
             else if (e.Change == IO.WatcherChange.Changed) { h = Handler.Live(this.OnChanged) }
             else if (e.Change == IO.WatcherChange.Deleted) { h = Handler.Live(this.OnDeleted) }

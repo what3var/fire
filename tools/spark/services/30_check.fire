@@ -38,9 +38,9 @@ namespace Spark.Services {
         /// The document the user types in: its analysis goes first.
         public string Active = undefined
         /// The result of an analysis: Stale when the document changed while it ran (the errors of the text of a moment ago - better than none).
-        public lambda<DocumentDiagnostics> OnResult
+        public undefined lambda<DocumentDiagnostics> OnResult
         /// The result of a project check (only one that was not cancelled).
-        public lambda<ProjectCheck> OnProject
+        public undefined lambda<ProjectCheck> OnProject
         /// The clock of the debounce (tests: a FakeClock).
         public Clock Time
 

@@ -47,6 +47,8 @@
 #define TC_UndefinedBranchCode "TC044"
 #define TC_ExceptionInterfaceCode "TC049"
 #define TC_CrossDimensionCode "TC053"
+#define TC_LambdaReturnCode "TC054"
+#define TC_LambdaCastTargetCode "TC055"
 #define TC_ReadonlyWriteCode "E4052"
 #define TC_ArrayKeepsCode "E4088"
 
@@ -89,6 +91,8 @@ typedef struct FcTC {
     FcList* scopes;               /* FcDict* name -> FcST* */
     FcClassDecl* cls;
     FcList* bodyTypeParams;
+    FcList* baseArgs;             /* the arguments of `: base(...)` of the constructor whose body is checked next (CheckBody checks them where its parameters are known) */
+    int baseArgsLine;
     bool inLambda, inBoundLambda;
     bool lambdaToTarget;          /* the lambda InferLambda gets next goes to a typed target (InferExpected): its untyped parameters take their types from it */
     bool anyArgsLoose;            /* the `any` parameters of the lambda type InferExpected gets next stand for values not known here (a probe's handler), not a declared `any`: a typed parameter takes them (checked when it is called) */
@@ -622,13 +626,67 @@ static bool LambdaProven(FcTC* t, const FcST* value, const FcST* target) {
     t->anyArgsLoose = loose;
     return fits;
 }
+/* The lambda type the run time checks a store against, made from the static type when the declaration's own text is not at hand - a type argument
+ * (`List<any lambda<int>>.Add(raw)`, `T` bound to a lambda type) or a parameter of a generic method whose type argument was found here (DECISIONS
+ * Nachtrag 21.12.2026 (6), points 3 and 6). A parameter type that is not known in the code around (`any` not declared, a type parameter of another
+ * class or method) is left unchecked (NULL), as for a lambda parameter without a type. */
+static const char* TypeParamRef(FcTC* t, const char* name);
+static FcTypeRef* StTypeRef(FcTC* t, const FcST* s, int depth) {
+    FcTypeRef* r;
+    int rank = 0;
+    if (s == NULL || depth > 8) return NULL;
+    while (s->kind == STK_Array && s->element) { rank++; s = s->element; }
+    r = (FcTypeRef*)fcAlloc(TC_, sizeof *r);
+    r->bitWidth = FC_NULL_INT;
+    r->namespaces = fcListNew(TC_);
+    r->arrayRank = rank;
+    switch (s->kind) {
+        case STK_Int: r->baseName = "int"; break;
+        case STK_Float: r->baseName = "float"; break;
+        case STK_Bool: r->baseName = "bool"; break;
+        case STK_Char: r->baseName = "char"; break;
+        case STK_String: r->baseName = "string"; break;
+        case STK_Word: r->baseName = "word"; break;
+        case STK_Class: case STK_Enum: if (!s->cls) return NULL; r->baseName = s->cls; break;
+        case STK_Lambda: {
+            FcLambdaSignature* sig = (FcLambdaSignature*)fcAlloc(TC_, sizeof *sig);
+            int i, n = s->params ? s->params->count : (s->paramCount > 0 ? s->paramCount : 0);
+            sig->paramTypeNames = fcListNew(TC_); sig->paramTypes = fcListNew(TC_); sig->selectorKind = "member"; sig->namespaces = r->namespaces;
+            for (i = 0; i < n; i++) {
+                FcTypeRef* p = s->params ? StTypeRef(t, (const FcST*)s->params->items[i], depth + 1) : NULL;
+                fcListAdd(TC_, sig->paramTypeNames, (void*)(p && p->baseName ? p->baseName : "any"));
+                fcListAdd(TC_, sig->paramTypes, p);
+            }
+            r->baseName = "lambda";
+            r->lambdaSignature = sig;
+            break;
+        }
+        case STK_Dynamic:
+            if (s->typeParam) { if (TypeParamRef(t, s->typeParam) == NULL) return NULL; r->baseName = s->typeParam; break; }
+            /* (`any`, also a type argument found from a value of type `any`: the type checker passes every value there - `lambda<any>`) */
+            if (s->silent) return NULL;
+            r->baseName = "any";
+            break;
+        default: return NULL;
+    }
+    return r;
+}
+static const FcTypeRef* LambdaRefOf(FcTC* t, const FcST* target) {
+    if (target->lambdaRef) return target->lambdaRef;
+    if (target->kind != STK_Lambda || !target->lambdaShape || target->selector || target->paramCount < 0) return NULL;
+    return StTypeRef(t, target, 0);
+}
 /* A store of `value` into the lambda declaration `target` (an assignment to a variable, a field, a property, a static field, an element; a `with` set): when
  * the value is not proven to fit, the compiler checks it as a declaration does (lambdaStores) - DECISIONS Nachtrag 21.12.2026 (5) */
-static void NoteLambdaStore(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target) {
-    if (valueExpr == NULL || target == NULL || target->kind != STK_Lambda || !target->lambdaShape || target->lambdaRef == NULL || target->selector) return;
+static void NoteLambdaStoreAs(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target, bool ofCallee);
+static void NoteLambdaStore(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target) { NoteLambdaStoreAs(t, valueExpr, value, target, false); }
+/* (ofCallee: the parameter of a call - its type as written names the callee's type parameters, so the static type here is what is checked) */
+static void NoteLambdaStoreAs(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target, bool ofCallee) {
+    const FcTypeRef* ref;
+    if (valueExpr == NULL || target == NULL || target->kind != STK_Lambda || !target->lambdaShape || target->selector) return;
     if (valueExpr->kind == EK_UnaryExpr && (((FcUnaryExpr*)valueExpr)->op == UOP_Take || ((FcUnaryExpr*)valueExpr)->op == UOP_TryTake)) return;
-    if (LambdaProven(t, value, target)) fcDictRemove(t->rr->lambdaStores, valueExpr);
-    else fcDictPut(t->rr->lambdaStores, valueExpr, (void*)target->lambdaRef);
+    if (LambdaProven(t, value, target) || (ref = ofCallee ? StTypeRef(t, target, 0) : LambdaRefOf(t, target)) == NULL) fcDictRemove(t->rr->lambdaStores, valueExpr);
+    else fcDictPut(t->rr->lambdaStores, valueExpr, (void*)ref);
 }
 /* The initializer of a lambda declaration (a variable, a field): proven to fit, it is not checked at run time (provenLambdas) */
 static void NoteLambdaInit(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target) {
@@ -2268,6 +2326,16 @@ static bool IsFreshOrWorded(FcExpr* e) {
         || e->kind == EK_ArrayLiteralExpr || e->kind == EK_BinaryExpr || e->kind == EK_LambdaExpr;
 }
 
+/* a type that names one of the type parameters of `map` (in its type arguments, in the parameters of a lambda type) */
+static bool TypeMentions(const FcTypeRef* type, FcDict* map, int depth) {
+    int i;
+    if (type == NULL || depth > 8) return false;
+    if (type->baseName && fcDictHas(map, type->baseName)) return true;
+    if (type->typeArgs) for (i = 0; i < type->typeArgs->count; i++) if (TypeMentions((const FcTypeRef*)type->typeArgs->items[i], map, depth + 1)) return true;
+    if (type->lambdaSignature && type->lambdaSignature->paramTypes)
+        for (i = 0; i < type->lambdaSignature->paramTypes->count; i++) if (TypeMentions((const FcTypeRef*)type->lambdaSignature->paramTypes->items[i], map, depth + 1)) return true;
+    return false;
+}
 /* CheckArguments: parameters may hold NULL (an argument without a parameter) */
 static void CheckArguments(FcTC* t, FcList* parameters, FcList* args, FcList* argExprs, const char* callee, FcDict* map) {
     int i;
@@ -2280,6 +2348,9 @@ static void CheckArguments(FcTC* t, FcList* parameters, FcList* args, FcList* ar
         if (parameter->type && parameter->type->lambdaSignature && parameter->type->lambdaSignature->isExpression) continue;
         declared = Declared(t, parameter->type, parameter->arrayRanks->count, map);
         if (declared) CheckAssignable(t, (const FcST*)args->items[i], declared, ae->line, TF(t, "parameter '%s' of '%s'", parameter->name, callee), TC_ArgumentCode, ae);
+        /* (a parameter typed by a type parameter - `T item` with T a lambda type, `lambda<T> f` of a generic method: the call checks the lambda against the
+         * type it has here, the method could not know it - DECISIONS Nachtrag 21.12.2026 (6), points 3 and 6) */
+        if (declared && map && parameter->arrayRanks->count == 0 && TypeMentions(parameter->type, map, 0)) NoteLambdaStoreAs(t, ae, (const FcST*)args->items[i], declared, true);
         got = (const FcST*)args->items[i];
         if (declared && declared->kind == STK_Array && declared->element->raw && (declared->element->kind == STK_Int || declared->element->kind == STK_Word)
             && got->kind == STK_Array && got->element && !(got->element->raw && got->element->kind == declared->element->kind) && !IsFreshOrWorded(ae)) {

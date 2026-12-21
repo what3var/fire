@@ -782,11 +782,11 @@ interface ICommand<T> {
 
 /// <summary>A command object without a context. The lambda in `Command` is its body; derive from the class and override `Execute` if you need more.</summary>
 class Command : ICommand {
-    public lambda Command
+    public any lambda Command
 
     construct() { }
 
-    construct(lambda command) {
+    construct(any lambda command) {
         this.Command = try take command   // (a fresh lambda belongs to the call: the command keeps it)
     }
 
@@ -803,11 +803,11 @@ class Command : ICommand {
 
 /// <summary>A command object with a context of type T (e.g. `Command<IDevice>`). The lambda in `Command` receives the context as its argument.</summary>
 class Command<T> : ICommand<T> {
-    public lambda<T> Command
+    public any lambda<T> Command
 
     construct() { }
 
-    construct(lambda<T> command) {
+    construct(any lambda<T> command) {
         this.Command = try take command   // (a fresh lambda belongs to the call: the command keeps it)
     }
 

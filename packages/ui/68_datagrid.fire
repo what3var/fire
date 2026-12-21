@@ -59,12 +59,12 @@ namespace UI {
         Scroller hbar
         public defined int RowHeight = -1
         [Names "column", "descending"]
-        public lambda<UI.DataGridColumn, bool> OnSort
+        public undefined lambda<UI.DataGridColumn, bool> OnSort
         [Names "row", "column", "value"]
         public bool lambda<any, UI.DataGridColumn, any> OnCommit
         [Names "row", "column"]
-        public lambda<any, UI.DataGridColumn> OnCellEdited
-        public lambda OnSelect
+        public undefined lambda<any, UI.DataGridColumn> OnCellEdited
+        public undefined lambda OnSelect
         // the layout: the visible part of the rows
         defined int viewW = 0
         defined int viewH = 0

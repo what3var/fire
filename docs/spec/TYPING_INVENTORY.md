@@ -54,7 +54,12 @@ dimensions (`TC053`; `native/5641`). R4 is strict for a declared `any` parameter
 every value (`TC002`/`TC038`, the `ArgumentException` at run time; `native/5640`). R2 and R3 went with phase 2. Since Nachtrag (5) (21.12.2026) R4
 holds for every store: an assignment, a `with` and a `return` check a lambda as a declaration does (only a value the type checker proved to fit is
 not checked, there and in declarations); a lambda from `any` wants a cast as an object does (`x!lambda<int>`, `x is of lambda<int> l` keep the
-parameter types), and `lambda<T>` checks against the type argument of `T` (`native/5642`-`5644`, `types/3194`-`3195`).
+parameter types), and `lambda<T>` checks against the type argument of `T` (`native/5642`-`5644`, `types/3194`-`3195`). Since Nachtrag (6) the cast has a
+form with the return type (`x!(int lambda<string>)`, `x is of (int lambda<string>) l`), `x!lambda`/`x!lambda<int>` take what they do not name from the
+lambda declaration they go to (`TC055` without one), a lambda type in a declaration names its return type (`TC054`), and a lambda is checked where it
+is passed to a parameter typed by a type parameter bound to a lambda type, to a `lambda<T>` of a generic method whose type argument was found from the
+other arguments, and to `: base(...)` and `base.M(...)` (which get `TC002` now) - `native/5645`-`5646`, `types/3196`-`3198`; a call through a receiver of type `any`
+still does not check a method's `lambda<T>`.
 
 ## 4. Run time: too strict (a right value is rejected)
 
@@ -128,7 +133,9 @@ for objects (:1494), the cast (cppgenerator6.c:649). `char` without `defined` ge
 compared by `checkLambdaTypes` (fire_rt.h; emitted after `CheckLambdaSignature` by `EmitCheckLambdaSignatureIfNeeded`, compiler.c), the call's
 result guard is put by `CallLambda` (typechecker3.c); since Nachtrag (5) the type checker marks the stores it cannot prove (`lambdaStores`, the
 proven initializers `provenLambdas`: `NoteLambdaStore`/`NoteLambdaInit`, typechecker1.c) and the compiler checks them (`EmitLambdaStoreCheck`,
-compiler2.c); a parameter of a type parameter is `t:$k@Class` in the text, resolved by the running code (`checkLambdaTypesT`, `lamTArgDesc`,
+compiler2.c; since Nachtrag (6) also a call's argument: `CheckArguments` with `TypeMentions`, the type built from the static type by `StTypeRef`,
+`CompileArgs`; the lambda cast's type from its target: `InferLambdaCast`, `lambdaCasts`; the base arguments: `CheckBaseArgs`, typechecker3.c; `TC054`:
+`CheckLambdaReturnTypes`, typechecker4.c); a parameter of a type parameter is `t:$k@Class` in the text, resolved by the running code (`checkLambdaTypesT`, `lamTArgDesc`,
 fire_rt.h; `vmLamTRes`, vm_run.c; `xLamTypesText`, cppgenerator8.c); a store through an array of unknown type is `CheckElementWidth` (`checkElementWidth`,
 fire_rt.h; marked by `InferAssign`, typechecker2.c); JSON checks the declared type in `jsBuildObject` (`jsCheckDeclared`, fire_json.h).
 

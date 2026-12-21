@@ -24,7 +24,7 @@ class Binding {
 }
 class Texts {
     public static List<Binding> bindings = new List<Binding>(Owns.Values)
-    public static List<lambda> handlers = new List<lambda>(Owns.Values)
+    public static List<any lambda> handlers = new List<any lambda>(Owns.Values)
     public static int swept = 0
 
     public static undefined Bind(any target, string property, string key) {

@@ -498,12 +498,12 @@ namespace Spark.Services {
         PackageDriverAgent agent = undefined
         List<string> agentDrivers
         List<int> subscriberIds
-        List<lambda<PacketRecord>> subscribers
+        List<any lambda<PacketRecord>> subscribers
         defined int nextSubscriber = 1
         /// grows with every change the device list shows (devices, states, the default, a message): the panel redraws when it changed
         public defined int Version = 0
         /// the settings changed (the default device, the loopback device): the owner saves them (`default`, `loopback`)
-        public lambda OnSettings
+        public undefined lambda OnSettings
         /// how often the GPIO ports are read at most (ms)
         public defined int GpioEvery = 100
         /// the packets captured so far (the tests)
@@ -513,15 +513,15 @@ namespace Spark.Services {
         /// why the package drivers did not load ("" none)
         public string PackageDriverProblem = ""
         /// the package drivers are loaded (or failed, or there are none): PackageDriverState says which
-        public lambda OnPackageDrivers
+        public undefined lambda OnPackageDrivers
         /// a line of the driver agent that is not part of its protocol (a print of a driver)
-        public lambda<string> OnDriverMessage
+        public undefined lambda<string> OnDriverMessage
 
         construct() {
             this.drivers = new List<Driver>(Owns.Values)
             this.slots = new List<DeviceSlot>(Owns.Values)
             this.subscriberIds = new List<int>()
-            this.subscribers = new List<lambda<PacketRecord>>(Owns.Values)
+            this.subscribers = new List<any lambda<PacketRecord>>(Owns.Values)
             this.agentDrivers = new List<string>()
         }
 
@@ -803,7 +803,7 @@ namespace Spark.Services {
         // ---- the packet trace ----
 
         /// `handler` gets every packet from now on (sent and received, of every device); the id ends it (Unsubscribe).
-        public defined int Subscribe(lambda<PacketRecord> handler) {
+        public defined int Subscribe(any lambda<PacketRecord> handler) {
             var id = this.nextSubscriber
             this.nextSubscriber = this.nextSubscriber + 1
             this.subscriberIds.Add(id)

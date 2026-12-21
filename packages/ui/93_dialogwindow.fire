@@ -295,7 +295,7 @@ namespace UI {
     // material; the first button is the primary one (the accent). UI.Messages (UI.Root.ShowMessage) and Dialogs.MessageBox show it.
     class MessageBox {
         // Called with each message box right before it is shown (undefined: nothing) - the tests close it from its cycle.
-        public static lambda<UI.DialogWindow> OnShow
+        public static undefined lambda<UI.DialogWindow> OnShow
 
         // Shows the message modal, centred over `owner` (undefined: the window whose event opens it; none - on the screen); the button pressed (Escape and
         // the frame: Cancel - OK alone: OK, YesNo: No).

@@ -480,10 +480,10 @@ namespace SparkApp {
         public UI.TextBox Field
         public UI.Label Problem
         public string Source = ""
-        lambda<bool> onYes
-        lambda<int> onButton
-        lambda<string, bool> onText
-        lambda<string> check
+        undefined lambda<bool> onYes
+        undefined lambda<int> onButton
+        undefined lambda<string, bool> onText
+        any lambda<string> check
 
         construct(Workbench bench, string kind, string title, string text, string source) : base(bench, title, 480, ExtensionDialog.HeightFor(text, kind == "input")) {
             this.Kind = kind
@@ -502,7 +502,7 @@ namespace SparkApp {
             return 120 + UI.M.Min(lines, 16) * 20 + (field ? 64 : 0)
         }
 
-        public static ExtensionDialog Confirm(Workbench bench, string title, string text, lambda<bool> reply, string source) {
+        public static ExtensionDialog Confirm(Workbench bench, string title, string text, undefined lambda<bool> reply, string source) {
             var d = new ExtensionDialog(bench, "confirm", title, text, source)
             d.onYes = take reply
             d.AddButton(I18n.Text("spark", "dialog.yes"), "b0")
@@ -511,7 +511,7 @@ namespace SparkApp {
             return d
         }
 
-        public static ExtensionDialog Ask(Workbench bench, string title, string text, string buttons[], lambda<int> reply, string source) {
+        public static ExtensionDialog Ask(Workbench bench, string title, string text, string buttons[], undefined lambda<int> reply, string source) {
             var d = new ExtensionDialog(bench, "ask", title, text, source)
             d.onButton = take reply
             for (var i = 0; i < buttons.length; i = i + 1) { d.AddButton(buttons[i], "b" + i) }
@@ -520,7 +520,7 @@ namespace SparkApp {
             return d
         }
 
-        public static ExtensionDialog Input(Workbench bench, string title, string prompt, string value, lambda<string, bool> reply, lambda<string> check, string source) {
+        public static ExtensionDialog Input(Workbench bench, string title, string prompt, string value, undefined lambda<string, bool> reply, any lambda<string> check, string source) {
             var d = new ExtensionDialog(bench, "input", title, prompt, source)
             d.onText = take reply
             d.check = take check

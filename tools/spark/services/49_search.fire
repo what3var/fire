@@ -283,7 +283,7 @@ namespace Spark.Services {
         /// Counts every change of Hits and of the state (the window shows them anew when it changed).
         public defined int Version = 0
         /// Called when the search ends (also when it is cancelled).
-        public lambda OnDone
+        public undefined lambda OnDone
         // the folders to walk (a stack), the files to search (in order) and the next one, what was seen
         List<string> dirs
         List<string> files

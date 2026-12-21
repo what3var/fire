@@ -1,7 +1,7 @@
 namespace App {
     [Markup]
     class Toolbar : ToolbarBase {
-        public lambda<string> OnNavigate
+        public undefined lambda<string> OnNavigate
         public bool CanGoBack {
             get { return this.backButton.Enabled }
             set { this.backButton.Enabled = value }

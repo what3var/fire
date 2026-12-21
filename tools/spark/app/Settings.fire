@@ -16,7 +16,7 @@ namespace SparkApp {
         // the watchers: extension, key, id, handler
         List<string> watchKeys
         List<int> watchIds
-        List<lambda<string>> watchers
+        List<any lambda<string>> watchers
         defined int nextWatch = 1
         IO.FileWatcher watcher
         // how often the file was read again because it changed on the disk
@@ -31,7 +31,7 @@ namespace SparkApp {
             this.solutions = new Spark.Services.RecentList(this.store, "recent.solutions", 8)
             this.watchKeys = new List<string>()
             this.watchIds = new List<int>()
-            this.watchers = new List<lambda<string>>(Owns.Values)
+            this.watchers = new List<any lambda<string>>(Owns.Values)
         }
 
         destruct() { this.StopWatching() }
@@ -114,7 +114,7 @@ namespace SparkApp {
             }
         }
 
-        public defined int Watch(string extension, string key, lambda<string> handler) {
+        public defined int Watch(string extension, string key, any lambda<string> handler) {
             var id = this.nextWatch
             this.nextWatch = this.nextWatch + 1
             this.watchKeys.Add(extension + ":" + key)
@@ -216,7 +216,7 @@ namespace SparkApp {
             return fallback
         }
 
-        public defined int Watch(string key, lambda<string> handler) { return this.store.Watch(this.extension, key, handler) }
+        public defined int Watch(string key, any lambda<string> handler) { return this.store.Watch(this.extension, key, handler) }
         public undefined Unwatch(defined int id) { this.store.Unwatch(id) }
     }
 }

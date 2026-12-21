@@ -17,7 +17,7 @@ namespace UI.Docking {
         // the content fills the window: SetContent gives it no fixed size (width/height = -1) and stretches it
         bool fillContent = true
         // called when the user closes the window (or Close() is called); it is hidden afterwards and can be shown again with Show()
-        public lambda OnClose
+        public undefined lambda OnClose
         [NoMarkup]
         public UI.Docking.DockManager Manager
         // where it was last, for Show() after Hide()/Close()

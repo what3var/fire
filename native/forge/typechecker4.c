@@ -935,6 +935,7 @@ static void CollectInterfaces(FcTC* t, FcList* statements) {
 }
 
 /* TypeChecker.Check: the conflicts found */
+static void CheckLambdaReturnTypes(FcTC* t, FcStmt* stmt);
 static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved, bool strict, int firstUserSource, int reportFrom, int intWidth, int floatWidth, FcDict* nativeReturns) {
     FcTC* t = (FcTC*)fcAlloc(c, sizeof *t);
     int i;
@@ -999,6 +1000,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->provenMembers) resolved->provenMembers = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->lambdaStores) resolved->lambdaStores = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->provenLambdas) resolved->provenLambdas = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->lambdaCasts) resolved->lambdaCasts = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->lambdaElementStores) resolved->lambdaElementStores = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->bitsOf) resolved->bitsOf = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->contextParamTypes) resolved->contextParamTypes = fcDictNew(c, FC_KEY_PTR);
@@ -1018,6 +1020,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
         t->source = stmt->source;
         KillStmt(t, stmt);
         Check(t, stmt);
+        if (t->source >= t->reportFrom) CheckLambdaReturnTypes(t, stmt);
     }
     ReportPendingVars(t, (FcDict*)t->scopes->items[0]);
     ReportStoredTemporaries(t);
@@ -1025,6 +1028,65 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     TnFlushParserNotes(t);
     if (t->deriveDefined) Derive(t, resolved);
     return t->diagnostics;
+}
+
+/* TC054 (DECISIONS Nachtrag 21.12.2026 (6), the owner: "Pflicht machen"): a lambda type in a declaration - a variable, a field, a property, a parameter,
+ * a return type, a type argument (`List<undefined lambda<int>>`), a parameter type of another lambda type - names its return type, `undefined` when it
+ * gives nothing; an error in lax mode too. Not the cast `x!lambda<int>` and the test `x is of lambda<int>` themselves (the cast takes the return type
+ * from its target), a selector (`lambda member<T>`) and an expression tree (`lambda expression<T>`). */
+typedef struct FcLamRet { FcTC* t; int line; FcDict exempt; } FcLamRet;
+static const char* LamRetText(FcCtx* c, const FcTypeRef* tr) {
+    const FcLambdaSignature* sig = tr->lambdaSignature;
+    FcBuf b = {0};
+    int i;
+    if (!sig || !sig->paramTypes || sig->paramTypes->count == 0) return fcTrString(c, tr);
+    if (sig->returnTypeName) { fcBufStr(&b, sig->returnTypeName); fcBufChar(&b, ' '); }
+    fcBufStr(&b, "lambda<");
+    for (i = 0; i < sig->paramTypes->count; i++) {
+        const FcTypeRef* p = (const FcTypeRef*)sig->paramTypes->items[i];
+        if (i) fcBufStr(&b, ", ");
+        fcBufStr(&b, p && p->lambdaSignature ? LamRetText(c, p) : (const char*)sig->paramTypeNames->items[i]);
+    }
+    fcBufChar(&b, '>');
+    return fcBufDone(c, &b);
+}
+static void LamRetType(FcLamRet* k, const FcTypeRef* tr, bool itself) {
+    const FcLambdaSignature* sig;
+    int i;
+    if (!tr || !(sig = tr->lambdaSignature) || sig->isSelector || sig->isExpression) return;
+    if (itself && sig->returnTypeName == NULL) {
+        const char* l = LamRetText(k->t->c, tr);
+        ReportError(k->t, TC_LambdaReturnCode, TF(k->t, "A lambda type names its return type: write 'undefined %s' if it gives nothing, else what it gives ('bool %s', 'any %s')", l, l, l), k->line);
+    }
+    if (sig->paramTypes)
+        for (i = 0; i < sig->paramTypes->count; i++) {
+            const FcTypeRef* p = (const FcTypeRef*)sig->paramTypes->items[i];
+            int a;
+            LamRetType(k, p, true);
+            if (p && p->typeArgs) for (a = 0; a < p->typeArgs->count; a++) LamRetType(k, (const FcTypeRef*)p->typeArgs->items[a], true);
+        }
+}
+static void LamRetVisit(void* self, FcNodeTag tag, void* node) {
+    FcLamRet* k = (FcLamRet*)self;
+    if (tag == FN_STMT) {
+        k->line = ((FcStmt*)node)->line;
+        /* (the variable of a pattern `x is of lambda<int> l` has the type of the test) */
+        if (((FcStmt*)node)->kind == SK_VarDeclStmt && ((FcVarDeclStmt*)node)->isPattern && ((FcVarDeclStmt*)node)->type) fcSetAdd(&k->exempt, ((FcVarDeclStmt*)node)->type);
+    }
+    else if (tag == FN_EXPR) {
+        FcExpr* e = (FcExpr*)node;
+        k->line = e->line;
+        if (e->kind == EK_TypeCoerceExpr && ((FcTypeCoerceExpr*)e)->targetClass) fcSetAdd(&k->exempt, ((FcTypeCoerceExpr*)e)->targetClass);
+        if (e->kind == EK_IsOfExpr && ((FcIsOfExpr*)e)->typeRef) fcSetAdd(&k->exempt, ((FcIsOfExpr*)e)->typeRef);
+    } else if (tag == FN_TYPEREF) LamRetType(k, (const FcTypeRef*)node, !fcDictHas(&k->exempt, node));
+}
+static void CheckLambdaReturnTypes(FcTC* t, FcStmt* stmt) {
+    FcLamRet k;
+    memset(&k, 0, sizeof k);
+    k.t = t;
+    k.line = stmt->line;
+    fcDictInit(t->c, &k.exempt, FC_KEY_PTR);
+    fcWalkStmt(stmt, LamRetVisit, &k);
 }
 
 /* TypeChecker.Run: the warnings to the collector, the errors as a TypeCheckException */

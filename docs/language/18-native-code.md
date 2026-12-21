@@ -30,9 +30,9 @@ name the system finds - and `Get(name, signature)` gives one of its functions as
 ```fire
 #if linux
 var libm = Library.Load("libm.so.6")
-lambda<float> cos = libm.Get("cos", "float(float)")
+float lambda<float> cos = libm.Get("cos", "float(float)")
 print(cos(0.0))                                     // 1
-lambda<int, int> add = Library.Load("./libmine.so").Get("add", "int[32](int[32], int[32])")
+int lambda<int, int> add = Library.Load("./libmine.so").Get("add", "int[32](int[32], int[32])")
 print(add(40, 2))                                   // 42
 #endif
 ```
@@ -41,7 +41,7 @@ print(add(40, 2))                                   // 42
   The types are those of `extern`: `bool` (a C `bool`), `int` (64 bits) and `int[8]`/`int[16]`/`int[32]`/`int[64]`, `float` (a C `double`) and `float[32]`
   (a C `float`), `char` (a UTF-16 unit), `string` (UTF-8 both ways: passed as `const char*`, a returned `const char*` is copied and not freed - see `release:`
   below), pointers with `*` (a pointer of `unsafe`, an address as `int` or a `NativeHandle`; `void*` too) and `void` as the result. At most 8 parameters.
-- `Get` gives the function as `any`: declare it (`lambda<float> cos`, or `any`) - a `var` would be `any` with the warning `TC020`.
+- `Get` gives the function as `any`: declare it (`float lambda<float> cos`, or `any`) - a `var` would be `any` with the warning `TC020`.
 - `lib.Path` is what it was loaded from. A library is not unloaded.
 - Errors are a `LibraryException`: the library cannot be loaded, it has no function of that name, the signature is not one.
 

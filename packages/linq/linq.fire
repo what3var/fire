@@ -257,10 +257,10 @@ class LinqTypedEnumerator<T> : IEnumerator<T> {
 }
 
 class Query<T> : IEnumerable<T> {
-    lambda factory
+    any lambda factory
 
     // `factory` is a lambda without parameters that supplies a fresh enumerator on every pass
-    construct(lambda factory) { this.factory = take factory }
+    construct(any lambda factory) { this.factory = take factory }
 
     public IEnumerator<T> GetEnumerator() {
         var f = this.factory
@@ -300,7 +300,7 @@ class Query<T> : IEnumerable<T> {
         path.TakeTo(query)
         return query
     }
-    public Query<any> SelectMany(lambda<T> fn) {
+    public Query<any> SelectMany(any lambda<T> fn) {
         var f = this.factory
         return new Query<any>(() => new LinqSelectManyEnumerator((taking f)(), (taking fn)))
     }
@@ -341,8 +341,8 @@ class Query<T> : IEnumerable<T> {
         items.TakeTo(query)
         return query
     }
-    public Query<T> OrderBy(lambda<T> key) { return this.Ordered(key, false) }
-    public Query<T> OrderByDescending(lambda<T> key) { return this.Ordered(key, true) }
+    public Query<T> OrderBy(any lambda<T> key) { return this.Ordered(key, false) }
+    public Query<T> OrderByDescending(any lambda<T> key) { return this.Ordered(key, true) }
     Query<T> Ordered(any key, bool desc) {
         var items = this.ToArray()
         var keys = new class[items.length]
@@ -457,7 +457,7 @@ class Query<T> : IEnumerable<T> {
         return best
     }
     public defined float Average() { return this.Average(x => x) }
-    public defined float Average(lambda<T> fn) {
+    public defined float Average(any lambda<T> fn) {
         var s = 0.0
         var n = 0
         foreach (x in this) { s = s + fn(x); n = n + 1 }
@@ -473,7 +473,7 @@ class Query<T> : IEnumerable<T> {
         foreach (x in this) { if (x == value) { return true } }
         return false
     }
-    public undefined ForEach(lambda<T> fn) {
+    public undefined ForEach(any lambda<T> fn) {
         foreach (x in this) { fn(x) }
     }
     public string Join(string separator) {
@@ -493,15 +493,15 @@ class extends List {
     public Query<any> SelectField(lambda field<class> sel) { return Linq.From(this).SelectField(sel) }
     Query<any> SelectProperty(lambda property<class> sel) { return Linq.From(this).SelectProperty(sel) }
     Query<any> SelectMember(lambda member<class> sel) { return Linq.From(this).SelectMember(sel) }
-    Query<any> SelectMany(lambda<T> fn) { return Linq.From(this).SelectMany(fn) }
+    Query<any> SelectMany(any lambda<T> fn) { return Linq.From(this).SelectMany(fn) }
     public Query<T> Take(defined int n) { return Linq.From(this).Take(n) }
     public Query<T> Skip(defined int n) { return Linq.From(this).Skip(n) }
     public Query<T> TakeWhile(bool lambda<T> pred) { return Linq.From(this).TakeWhile(pred) }
     public Query<T> SkipWhile(bool lambda<T> pred) { return Linq.From(this).SkipWhile(pred) }
     Query<T> Concat(IEnumerable<T> other) { return Linq.From(this).Concat(other) }
     Query<R> Zip<U, R>(IEnumerable<U> other, R lambda<T, U> fn) { return Linq.From(this).Zip(other, fn) }
-    public Query<T> OrderBy(lambda<T> key) { return Linq.From(this).OrderBy(key) }
-    public Query<T> OrderByDescending(lambda<T> key) { return Linq.From(this).OrderByDescending(key) }
+    public Query<T> OrderBy(any lambda<T> key) { return Linq.From(this).OrderBy(key) }
+    public Query<T> OrderByDescending(any lambda<T> key) { return Linq.From(this).OrderByDescending(key) }
     public Query<T> Reverse() { return Linq.From(this).Reverse() }
     public Query<T> Distinct() { return Linq.From(this).Distinct() }
     T[] ToArray() { return Linq.From(this).ToArray() }
@@ -523,10 +523,10 @@ class extends List {
     public T Max() { return Linq.From(this).Max() }
     public R Max<R>(R lambda<T> fn) { return Linq.From(this).Max(fn) }
     public defined float Average() { return Linq.From(this).Average() }
-    public defined float Average(lambda<T> fn) { return Linq.From(this).Average(fn) }
+    public defined float Average(any lambda<T> fn) { return Linq.From(this).Average(fn) }
     public A Aggregate<A>(A seed, A lambda<A, T> fn) { return Linq.From(this).Aggregate(seed, fn) }
     // (Contains: List has it itself)
-    undefined ForEach(lambda<T> fn) { return Linq.From(this).ForEach(fn) }
+    undefined ForEach(any lambda<T> fn) { return Linq.From(this).ForEach(fn) }
     string Join(string separator) { return Linq.From(this).Join(separator) }
     List<T> ToList() { return new List<T>(this.ToArray()) }
 }
@@ -537,15 +537,15 @@ class extends array {
     public Query<any> SelectField(lambda field<class> sel) { return Linq.From(this).SelectField(sel) }
     public Query<any> SelectProperty(lambda property<class> sel) { return Linq.From(this).SelectProperty(sel) }
     public Query<any> SelectMember(lambda member<class> sel) { return Linq.From(this).SelectMember(sel) }
-    Query<any> SelectMany(lambda<any> fn) { return Linq.From(this).SelectMany(fn) }
+    Query<any> SelectMany(any lambda<any> fn) { return Linq.From(this).SelectMany(fn) }
     Query<any> Take(defined int n) { return Linq.From(this).Take(n) }
     Query<any> Skip(defined int n) { return Linq.From(this).Skip(n) }
     Query<any> TakeWhile(bool lambda<any> pred) { return Linq.From(this).TakeWhile(pred) }
     Query<any> SkipWhile(bool lambda<any> pred) { return Linq.From(this).SkipWhile(pred) }
     Query<any> Concat(IEnumerable<any> other) { return Linq.From(this).Concat(other) }
     Query<R> Zip<U, R>(IEnumerable<U> other, R lambda<any, U> fn) { return Linq.From(this).Zip(other, fn) }
-    public Query<any> OrderBy(lambda<any> key) { return Linq.From(this).OrderBy(key) }
-    Query<any> OrderByDescending(lambda<any> key) { return Linq.From(this).OrderByDescending(key) }
+    public Query<any> OrderBy(any lambda<any> key) { return Linq.From(this).OrderBy(key) }
+    Query<any> OrderByDescending(any lambda<any> key) { return Linq.From(this).OrderByDescending(key) }
     Query<any> Reverse() { return Linq.From(this).Reverse() }
     Query<any> Distinct() { return Linq.From(this).Distinct() }
     any[] ToArray() { return Linq.From(this).ToArray() }
@@ -567,10 +567,10 @@ class extends array {
     any Max() { return Linq.From(this).Max() }
     R Max<R>(R lambda<any> fn) { return Linq.From(this).Max(fn) }
     defined float Average() { return Linq.From(this).Average() }
-    defined float Average(lambda<any> fn) { return Linq.From(this).Average(fn) }
+    defined float Average(any lambda<any> fn) { return Linq.From(this).Average(fn) }
     A Aggregate<A>(A seed, A lambda<A, any> fn) { return Linq.From(this).Aggregate(seed, fn) }
     bool Contains(any value) { return Linq.From(this).Contains(value) }
-    undefined ForEach(lambda<any> fn) { return Linq.From(this).ForEach(fn) }
+    undefined ForEach(any lambda<any> fn) { return Linq.From(this).ForEach(fn) }
     string Join(string separator) { return Linq.From(this).Join(separator) }
     List ToList() { return new List(this) }
 }

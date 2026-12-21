@@ -2,8 +2,8 @@ class Animal { }
 class Dog : Animal { }
 interface INamed { string Name { get; } }
 class Bird : Animal, INamed { public string Name { get { return "b" } } }
-interface I { lambda<int> A { get; } }
-class C : I { public lambda<int, int> A { get; set; } }
+interface I { any lambda<int> A { get; } }
+class C : I { public any lambda<int, int> A { get; set; } }
 print("ok")
 //# modes: Release
 //# name: types 176: class Animal { }

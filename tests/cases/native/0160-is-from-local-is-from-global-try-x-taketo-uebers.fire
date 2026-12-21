@@ -17,7 +17,7 @@ class Demo {
         var as = new List<int[]>()
         as.Add([1, 2])
         print(as[0][1] + " " + (as[0] is from as))
-        var fs = new List<lambda>()
+        var fs = new List<any lambda>()
         fs.Add(() => 42)
         print(fs[0]() + " " + (fs[0] is from fs))
         var ns = new List<int>()

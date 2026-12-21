@@ -87,16 +87,16 @@ namespace Spark.Services {
 
         // ---- events (called by Pump) ----
         /// The server pushed the diagnostics of a document (after its own debounce) - only those of the version the client has or a newer one.
-        public lambda<DocumentDiagnostics> OnDiagnostics
+        public undefined lambda<DocumentDiagnostics> OnDiagnostics
         /// The server started (again) and was initialized: Capabilities are known, the documents and projects were sent anew. The number of the start (1: the first).
-        public lambda<int> OnReady
+        public undefined lambda<int> OnReady
         /// The server ended: its exit code and why (a line of its stderr, "fatal: ...", or "EOF").
-        public lambda<int, string> OnEnded
+        public undefined lambda<int, string> OnEnded
         /// A line of the server's stderr.
-        lambda<string> OnLog
+        undefined lambda<string> OnLog
         /// An exception of one of these handlers or of the handler of an answer (with its trace): the client goes on (undefined: the text goes to the
         /// output of the program).
-        public lambda<HandlerFault> OnFault
+        public undefined lambda<HandlerFault> OnFault
 
         // ---- state ----
         private Process child = undefined

@@ -4,8 +4,8 @@ class Row {
     public Tab tab
     public int Count() { return 3 }
     public int Size { get { return this.n } set { this.n = value } }
-    public lambda Handler() { return func () on this => this.name }
-    public lambda Closer() { return func () on this => { delete this.tab; print("  closed"); print(name) } }
+    public any lambda Handler() { return func () on this => this.name }
+    public any lambda Closer() { return func () on this => { delete this.tab; print("  closed"); print(name) } }
 }
 class Tab {
     public Row row

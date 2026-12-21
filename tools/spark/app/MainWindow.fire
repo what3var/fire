@@ -30,9 +30,9 @@ namespace SparkApp {
     // One open document: the document (spark's), its editor (the extension's), the tab, the strip of the editor's tools in full mode.
     // The answer of a file dialog that waits to reach the extension that asked (IEditorHost.ChooseFile).
     class FileAnswer {
-        lambda<string> reply
+        undefined lambda<string> reply
         string path = ""
-        construct(lambda<string> reply, string path) {
+        construct(undefined lambda<string> reply, string path) {
             this.reply = take reply
             this.path = path
         }
