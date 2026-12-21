@@ -23,6 +23,13 @@ aber nur Objekte. (3) Ein Cast zwischen Typargumenten, die nie zusammenpassen (`
 **Antwort des Besitzers, 21.12.2026** (wörtlich): **"1: Length ist ein Feld und nicht im Interface, richtig? Dann gebe ihnen Count 2: ja, bitte.
 3: Da bin ich mir noch nicht sicher."** Punkt 3 bleibt offen (TC013 bleibt eine Warnung).
 
+**Umgesetzt** (21.12.2026): (1) Arrays, Puffer und Strings haben `Count` (derselbe Wert wie `Length`, das bleibt) und sind ein `IReadOnlyList<T>` ihres
+Elementtyps - im Typprüfer, in der VM und nativ, auch über `any` (zur Laufzeit geprüft) und mit `is of IReadOnlyList<int>`; der Elementtyp wie bei
+`IEnumerable<T>` (genau der Typ, die Breite eines `int` zählt nicht: ein `int[8]`-Array ist ein `IReadOnlyList<int>`). (2) `is of class` ist wahr für
+ein Objekt, ein Array und einen Puffer (nicht für einen String, ein Lambda), in VM, nativ und im Debugger gleich; wo der Prelude und `http.rpc` damit
+"ein Objekt" meinten, fragen sie die Laufzeit (`__EnvCall(16, x)`, Feature-Stufe Base). ([TYPING](spec/TYPING.md) 3.4 und 8; Fälle types 3141-3142,
+native 5583-5584.)
+
 ### Nachtrag 20.12.2026: Formatversion und Feature-Stufe in Programmdatei und nativen Modulen
 
 **Frage**: Die Programmdatei hat ein Versionsbyte (1), das nie erhöht wurde; neue Opcodes, Flags (16, 32) und Abschnitte kamen alle unter Version 1

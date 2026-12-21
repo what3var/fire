@@ -87,12 +87,13 @@ Inside the braces any expression is allowed. A `:` at the top level starts the f
 
 ```fire
 string s = "Hello, World"
-print(s.Length)         // 12 (s.length is the same)
+print(s.Length)         // 12 (s.length and s.Count are the same)
 print(s[0])             // H - a char
 foreach (c in "abc") { print(c) }
 ```
 
-`s[i]` reads a character; strings cannot be changed, so `s[i] = 'x'` is an error. An index outside the text throws an
+`s[i]` reads a character; strings cannot be changed, so `s[i] = 'x'` is an error. A string is an `IReadOnlyList<char>` (`Count`, `[i]`,
+`foreach`), so a method that takes an `IReadOnlyList<char>` or an `IEnumerable<char>` takes a string. An index outside the text throws an
 `IndexOutOfBoundsException`.
 
 ## Methods of `string`

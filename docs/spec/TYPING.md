@@ -1,6 +1,6 @@
 # Typing: principles, the type relation, special cases
 
-**Status: decided in its main lines by the owner on 20 December 2026; phases 1 (the syntax) and 2 (one relation, invariance and variance) of section 8 built, the rest not built yet** ([DECISIONS](../DECISIONS.md), the owner's answers of
+**Status: decided in its main lines by the owner on 20 December 2026; phases 1 (the syntax) and 2 (one relation, invariance and variance) of section 8 built, with `Count` and `is of class` of 21.12.2026, the rest not built yet** ([DECISIONS](../DECISIONS.md), the owner's answers of
 20.12.2026 below "Nachtrag 19.12.2026 (3)"; the points still open are in section 7). This file is the rule every check follows - type checker, VM
 and native alike; [SPEC](SPEC.md), [TYPES](TYPES.md) and [errors](../tools/errors.md) are brought in line with it when it is built. What is built
 today, with every hole and every check that is too strict, is in the [inventory](TYPING_INVENTORY.md) (its numbers S1, T1, R1, X1 ... are used
@@ -45,7 +45,7 @@ run time (P3).
 | B (declared) | A that fits |
 |---|---|
 | `any` | every type |
-| `class` | an object of a class, an array, a buffer - not a number, a `char`, a `bool`, a `string`, a lambda (owner, Q6) |
+| `class` | an object of a class, an array, a buffer - not a number, a `char`, a `bool`, a `string`, a lambda (owner, Q6); `is of class` the same (owner, 21.12.2026) |
 | a class `C` | `C` and every class derived from it |
 | an interface `I` | a class that implements `I`, directly or through its base classes; an interface that extends `I`, directly or over other interfaces (owner, 20.12.2026: `IB` fits `IA` when `interface IB : IA`) |
 | `G<X…>`, a generic class or interface | a value whose type, *as* `G` (through its base classes and interfaces: `class List<T> : IEnumerable<T>` makes a `List<int>` an `IEnumerable<int>`), has type arguments `Y…` that fit `X…` by section 3 |
@@ -73,7 +73,12 @@ a `List<Dog>` that way; one that writes takes the exact `List<Animal>`.
 method reference follows the same rule (SPEC 4.2.2). A lambda without declared types has `any` parameters and result.
 
 3.4 **Arrays** are invariant like a writable container (owner, Q2): `Dog[]` is no `Animal[]`; an array is an `IEnumerable<out T>` and an
-`IReadOnlyList<out T>` of its element type, so a `Dog[]` goes where an `IEnumerable<Animal>` is wanted.
+`IReadOnlyList<out T>` of its element type, so a `Dog[]` goes where an `IEnumerable<Animal>` or an `IReadOnlyList<Animal>` is wanted. For that
+arrays, buffers and strings have a `Count` (the same value as `Length`, which stays; owner, 21.12.2026: "Length ist ein Feld und nicht im
+Interface, richtig? Dann gebe ihnen Count"): an `int[]` is an `IReadOnlyList<int>`, a buffer an `IReadOnlyList<byte>`, a string an
+`IReadOnlyList<char>`, and `r.Count`, `r[i]` and `foreach` read them through the interface - also when the static type is lost (`any`: checked at
+run time) and with `is of IReadOnlyList<int>`. The element type is compared as for `IEnumerable<T>` (4.8): exactly that type for numbers, the width
+ignored (an `int[8] a[]` is an `IReadOnlyList<int>` - no type argument can name a width).
 
 3.5 **Direct types** are not affected: `Animal a = dog` fits, `dog!Wolf` and `dog!Animal` are casts the compiler proves (no instruction),
 `animal!Wolf` is checked at run time (owner, Q1).
@@ -113,7 +118,8 @@ container or a lambda type (4.1).
 
 4.8 **Strings, arrays, buffers as `IEnumerable<T>`**. A string is an `IEnumerable<char>` (owner, Q5), an array an `IEnumerable<E>` of its element
 type, a buffer (`byte[]`) an `IEnumerable<byte>` (owner, Q3; a `word[]` an `IEnumerable<word>`) - checked like a class with that interface at compile
-time and at run time; with `out T` a `Dog[]` is an `IEnumerable<Animal>`, but a `byte[]` no `IEnumerable<int>` (4.1).
+time and at run time; with `out T` a `Dog[]` is an `IEnumerable<Animal>`, but a `byte[]` no `IEnumerable<int>` (4.1). The same holds for
+`IReadOnlyList<T>` (3.4: `Count` and `[i]`, since 21.12.2026).
 
 4.9 **Typed copy: `copy!T x`, `flat!T x`** (owner, Q3). A copy that converts into the type `T`, explicitly and checked: every element is converted
 like a single value of the element type by a cast (`copy!List<byte> intList` throws the `ArgumentException` as soon as a value does not fit a byte;
@@ -197,7 +203,8 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    **Done** (20.12.2026): SPEC 2.4 (typed copy), 3.1/3.1.1 (`$`, never alone, the array cast with a width or to a buffer), 6 (`is of` with type
    arguments and arrays), 8.5 (variance, `IReadOnlyList`, the indexer of an interface); errors `E3178`-`E3186`, `TC050` (typed copy), `TC051` (`x$`
    without a numeric target), `TC052` (variance position); the variances in the program file (flag 32, BYTECODE.md). Open from this phase: arrays,
-   buffers and strings do not implement `IReadOnlyList` yet (they have no `Count`; `is of IEnumerable<int>` is false for an array - with phase 2);
+   buffers and strings do not implement `IReadOnlyList` yet (they have no `Count`; `is of IEnumerable<int>` is false for an array - with phase 2;
+   both done since: phase 2, and `Count` with `IReadOnlyList<T>` on 21.12.2026, 3.4);
    `copy$T` takes only number elements (`copy$Dictionary<string, byte>` is `TC050`); an interface's write indexer is not refused at compile time.
 2. **One relation, invariance and variance** (breaks): `Assignable` and `CheckClassAssignable` become one function (P1); invariant type
    arguments, declared variance, lambda types `<in P…, out R>`, arrays invariant, strings `IEnumerable<char>`, `class` = objects, arrays,
@@ -213,17 +220,23 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    like every other typed place (lax) and are checked at run time. The run time: the VM (`vmTextFits`, `vmObjFitsTText`, `vmEnumFits`) and the
    native runtime (`targFitsAt`/`targFitsVar` with the declared variance in `TArg.variance`, `fireEnumFitsTA`) compare by the same rule, follow
    the base interfaces (the variance table of the program file carries them, BYTECODE.md flag 32) and check an array or a string that goes to an
-   `IEnumerable<T>` element by element where the array has no element type; `is of` agrees (`"ab" is of IEnumerable` is true, `is of class`
-   stays objects only). Messages give the reason at every depth (`its type argument 'Dog' is no 'Animal' - the type arguments of 'List' are
+   `IEnumerable<T>` element by element where the array has no element type; `is of` agrees (`"ab" is of IEnumerable` is true; `is of class`
+   stayed objects only in this phase - since 21.12.2026 it takes arrays and buffers, see below). Messages give the reason at every depth (`its type argument 'Dog' is no 'Animal' - the type arguments of 'List' are
    invariant; a reader takes an 'IReadOnlyList<Animal>' or an 'IEnumerable<Animal>'`). Cases `types/3134`-`3139`, `native/5579`-`5582`;
    `types/2902`, `native/1657`, `3720` (D10, now invariance) and `5152` rewritten. No package, spark source or sample relied on covariance; the
-   natives that return a buffer are cast with `!byte[]` where the new warning arose. Open from this phase: arrays, buffers and strings are still
-   no `IReadOnlyList<T>` (3.4: they have no `Count`; conservative - only `IEnumerable<T>`); the overload ranking (`StaticScore`) and the
+   natives that return a buffer are cast with `!byte[]` where the new warning arose. Open from this phase: arrays, buffers and strings were still
+   no `IReadOnlyList<T>` (they had no `Count`) - **decided and built 21.12.2026** (DECISIONS, Nachtrag 21.12.2026, point 1): they have `Count`
+   and are an `IReadOnlyList<T>` of their element type in the type checker, the VM and native (3.4; cases `types/3141`-`3142`,
+   `native/5583`-`5584`); the overload ranking (`StaticScore`) and the
    constraints of generic type parameters still compare by names, not by the relation; value kinds inside a container still convert where they
    did (`byte b[] = intArray`, `TN04` - phase 3); `any` into a byte buffer with an untyped array: the cast `x!byte[]` the warning proposes refuses
-   an array without an element type that the implicit check converts (phase 3, with the widths); `is of class` is still true only for an
-   object (the typed copy of the prelude, `http.rpc` and dictionary keys tell an array from an object by it), while a declaration `class` takes
-   arrays and buffers - to decide; a `byte` type argument is an `int` at run time (the type texts carry no width), so through `any` a buffer
+   an array without an element type that the implicit check converts (phase 3, with the widths); `is of class` was true only for an
+   object while a declaration `class` takes arrays and buffers - **decided and built 21.12.2026** (point 2): `is of class` is true for an object,
+   an array and a buffer (not a string, not a lambda), in the VM, native and the debugger's watch expressions; the places
+   that meant "an object" by it (the ownership of `List`/`Dictionary`/`HashSet` with `Owns.Values`/`Owns.Keys`, the typed copy `__CopyArray`,
+   `Math`'s `Numbers`, `NativeHandle.Arg`, `http.rpc`'s `IsArray` and `FromItems`) ask the run time `__EnvCall(16, x)` (an object) instead;
+   dictionary keys keep `is of class` (a living array or buffer is no `IEquatable` and is hashed by its reference as before); a cast between
+   type arguments that never meet (`TC013`) stays a warning (point 3: open); a `byte` type argument is an `int` at run time (the type texts carry no width), so through `any` a buffer
    passes for an `IEnumerable<int>` that the type checker refuses; units of array elements are not compared at run time (R5, phase 4).
 3. **Widths and conversions** (breaks): narrowing needs `!` or `$`; `!` throws where it cut; no conversion inside containers; `byte b[] =
    intArray` → `copy!`. Migration: mostly `platform/`, `packages/devices`, samples for microcontrollers.

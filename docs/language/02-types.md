@@ -16,7 +16,7 @@ cannot know stay dynamic.
 | `byte` | a whole number of 8 bits, 0 ... 255 | an unsigned `int[8]` without a unit (raw data) |
 | `word` | the machine word of the target, unsigned | 64 bits on the desktop, 32 on the ESP32; no unit (see [below](#the-machine-word-word)) |
 | `any` | every value | the type that accepts everything |
-| `class` | every object | not a number, text, array or lambda |
+| `class` | every object, an array, a byte buffer | not a number, text or lambda; `is of class` tests the same |
 | a class name | objects of that class or a class derived from it | `Circle c` |
 | an interface name | objects of a class that implements it | `IEnumerable e` |
 | `lambda`, `lambda<int, int>` | a lambda with that many parameters | see [Lambdas](12-lambdas.md) |
@@ -73,7 +73,7 @@ b.Size = undefined        // allowed
 
 The same holds for a **class**: a parameter or field declared `Point p` holds `undefined` or an object of `Point` or of a class derived from it;
 anything else is an `ArgumentException` (`Parameter 'p' is of type Point, not String.`). An **interface** is checked the same way (the class of the object
-declares it; `IEnumerable` also takes arrays, buffers and strings), and a **type parameter** by its type argument: an object keeps the type
+declares it; `IEnumerable` and `IReadOnlyList` also take arrays, buffers and strings), and a **type parameter** by its type argument: an object keeps the type
 arguments of its `new` (`T value` of a `Box<int>` holds only ints without a unit - `Box<int : cm>` ints in cm, `Box<int : any>` ints in any
 unit -, of a `Box<float>` a float - a whole number becomes one), a call of a generic
 method those that were found for it. Without type arguments (the raw form `new Box()`) `T` is checked by its `where` conditions (`T inside` with
@@ -483,6 +483,7 @@ print(x is of float)            // True
 print(x is of int)              // False
 print(new Dog() is of Animal)   // True - the inheritance chain counts
 print([1, 2] is of IEnumerable) // True - arrays are enumerable
+print([1, 2] is of class)       // True - `class` is an object, an array or a buffer
 
 class Animal { }
 class Dog : Animal { }

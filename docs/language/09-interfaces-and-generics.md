@@ -192,7 +192,8 @@ foreach (n in new Countdown(3)) { print(n) }    // 3 2 1
 ```
 
 `MoveNext()` is called before every round; it returns `False` when there are no more elements. With `IEnumerable<int>` the type checker knows that
-`n` is an `int`. Arrays, byte buffers and `List<T>` are `IEnumerable` too.
+`n` is an `int`. Arrays, byte buffers, strings and `List<T>` are `IEnumerable` too, and `IReadOnlyList<T>` (`Count`, `[i]`) of their
+element type.
 
 ## Generic classes
 

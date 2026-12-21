@@ -8,7 +8,7 @@ An array holds a fixed number of values. It is created with a literal, with `new
 var a = [1, 2, 3]           // a literal
 var b = new int[3]          // three elements, all undefined
 int fixed[4]                // a declared array of four elements
-print(a.length)             // 3 (a.Length is the same)
+print(a.length)             // 3 (a.Length and a.Count are the same)
 print(a[0])                 // 1
 a[1] = 20
 print(a[1])                 // 20
@@ -22,6 +22,8 @@ print(b[2])                 // undefined
   and natively. A negative size is the `ArgumentException` `Invalid array size -1.`.
 - New elements are `undefined` until something is assigned - also in an `int` array.
 - The size never changes; for a collection that grows, use `List<T>` (below).
+- An array is an `IReadOnlyList<T>` of its element type (`Count`, `[i]`, `foreach`), as a `List<T>` is: a method that only reads takes
+  `IReadOnlyList<int> values` and gets an `int[]` or a `List<int>` (a buffer is an `IReadOnlyList<byte>`, a string an `IReadOnlyList<char>`).
 - **The brackets stand after the name**: `int values[]`, `string names[10]`. Brackets after the type are a bit width (`int[8] small`, see
   [Types](02-types.md#bit-widths)).
 - An array literal may hold different types (`[1, "two", 3.0]`); a typed declaration (`int values[]`, `Dog pets[]`, `string names[]`) makes a
@@ -496,7 +498,7 @@ class Packet {
   8 bits (`300` becomes 44), `undefined` becomes 0, anything else is an `ArgumentException`. `byte grid[3][4]` is an array of three buffers.
 - An element of a buffer is always an `int` from 0 to 255: it is never `undefined`, and assigning something else (`magic[0] = "a"`,
   `magic[0] = undefined`) is an `ArgumentException`.
-- `length`, `[i]`, `foreach`, `copy`/`flat` and `is of IEnumerable` work as for arrays; `print` shows `<buffer n bytes>`, JSON writes a buffer as
+- `length`, `Count`, `[i]`, `foreach`, `copy`/`flat` and `is of IEnumerable`/`IReadOnlyList` work as for arrays; `print` shows `<buffer n bytes>`, JSON writes a buffer as
   base64 text.
 - A parameter `byte data[]` is a `byte` declaration too: an array given to it becomes a new buffer with its elements (what the method writes then
   does not reach the array - the warning `TC032` says so for an array of a variable or a field), a buffer and `undefined` pass, anything else is an

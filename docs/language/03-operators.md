@@ -208,7 +208,7 @@ of a value of type `any` and a bool, a number, a string, an array or a lambda (`
 
 | Test | True when |
 |---|---|
-| `value is of Type` | the value has the type `Type`: a base type, the class or one of its base classes, an interface the class implements (a destroyed object: a `DestroyedException`, except for `is of class` and the base types) |
+| `value is of Type` | the value has the type `Type`: a base type, the class or one of its base classes, an interface the class implements (an array, a buffer and a string are `IEnumerable` and `IReadOnlyList` of their element type; `is of class` is an object, an array or a buffer; a destroyed object: a `DestroyedException`, except for `is of class` and the base types) |
 | `value is of Type name` | the same test; where it succeeded (in the condition of an `if` or a `while`) `name` holds the value as a `Type` - a pattern, see [`is of` narrows](02-types.md#is-of-narrows) |
 | `value is in unit` | the value carries a unit of the same dimension as `unit` (`5mm is in m`) |
 | `object is from owner` | the object's owner is exactly `owner` (see [Ownership](13-ownership.md)) |
