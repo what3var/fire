@@ -16,7 +16,7 @@ class Demo {
         any y = new Box()
         any z = [1, 2]
         any f = () => 1
-        print(x??.v + " " + y??.v + " " + z??.Length + " " + z??.Count + " " + (x??.ToChar() == 5!char))
+        print(x??.v + " " + y??.v + " " + z??.Length + " " + z??.Size + " " + (x??.ToChar() == 5!char))
         int calls = 0
         none?.Twice(calls++)
         a??.Bark()

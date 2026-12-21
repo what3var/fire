@@ -1,0 +1,34 @@
+// DECISIONS Nachtrag 21.12.2026: 'is of class' is true for an object, an array and a buffer - as a declaration 'class' takes
+// them -, not for a string, a number or a lambda; the prelude's places that mean "an object" keep their behavior: a List that owns its values takes an
+// object of someone else but only tries an array, the typed copy and Math refuse an object where an array is wanted, a dictionary finds an array key
+class Node { public int V = 1 }
+class R {
+    public static string Try(lambda f) {
+        try {
+            return "" + f()
+        } catch (ArgumentException e) { return "ArgumentException: " + e.Message }
+    }
+}
+any obj = new Node()
+any ints = [1, 2]
+any buffer = new byte[2]
+any text = "x"
+any f = () => 1
+any n = 3
+print((obj is of class) + " " + (ints is of class) + " " + (buffer is of class) + " " + (text is of class) + " " + (f is of class) + " " + (n is of class))
+if (ints is of class) { print("an array is of class") }
+class Holder {
+    public int ints[] = [3, 4]
+}
+var h = new Holder()
+var owning = new List<any>(Owns.Values)
+owning.Add(h.ints)
+print(owning.Count + " " + h.ints.Length)
+print(R.Try(() => { any x = copy!int[] obj; return x }))
+print(R.Try(() => Math.Max(obj)) + " | " + Math.Max(ints))
+var keys = new Dictionary<any, string>()
+keys[ints] = "ints"
+keys[buffer] = "buffer"
+keys[obj] = "obj"
+print(keys[ints] + " " + keys[buffer] + " " + keys[obj] + " " + keys.Count)
+//# name: is of class takes arrays and buffers, the prelude still tells an object from an array (DECISIONS Nachtrag 21.12.2026)

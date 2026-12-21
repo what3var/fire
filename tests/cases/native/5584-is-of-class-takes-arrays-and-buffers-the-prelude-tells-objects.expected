@@ -1,0 +1,6 @@
+True True True False False False
+an array is of class
+1 2
+ArgumentException: The value of a typed copy is of type 'Node' - a typed copy to 'int[]' copies an array or a buffer.
+ArgumentException: Math.Max expects an array or a List, or two numbers. | 2
+ints buffer obj 3

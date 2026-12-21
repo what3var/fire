@@ -3,6 +3,6 @@ arg3: Method 'M' on 'P' has no overload with 3 argument(s) (available: 2 argumen
 missing: Method 'Nope' not found on 'P'.
 field: Field 'y' does not exist on an instance of 'P' (and there is no 'get_y' property either).
 lambda: Wrong number of arguments: expected 2 (the missing parameters have no default value), got 1.
-str: Strings have no field 'Foo' (only 'Length').
+str: Strings have no field 'Foo' (only 'Length' and 'Count').
 nested: Method 'Nope' not found on 'P'.
 7

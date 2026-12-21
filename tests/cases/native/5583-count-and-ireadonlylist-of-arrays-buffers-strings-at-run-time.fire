@@ -1,0 +1,49 @@
+// DECISIONS Nachtrag 21.12.2026 at run time: Count of an array, a buffer and a string (the same as Length), also through any and ??.; an array, a
+// buffer and a string go where an IReadOnlyList<T> of their element type is declared, checked at run time when the static type is lost; 'is of'
+// and the cast agree; the element type exactly (a string[] is no IReadOnlyList<int>), the width of an int not compared
+class Animal { public string Name = "animal" }
+class Dog : Animal { }
+class R {
+    public static string Try(lambda f) {
+        try {
+            return "" + f()
+        } catch (ArgumentException e) { return "ArgumentException: " + e.Message } catch (MissingMemberException e) { return "MissingMemberException: " + e.Message }
+    }
+    public static int Sum(IReadOnlyList<int> r) { int s = 0; for (int i = 0; i < r.Count; i++) { s = s + r[i] } return s }
+    public static string Chars(IReadOnlyList<char> r) { string s = ""; foreach (c in r) { s = s + c } return s + "/" + r.Count }
+    public static int Bytes(IReadOnlyList<byte> r) { return r.Count * 100 + r[0] }
+    public static string Names(IReadOnlyList<Animal> r) { return r.Count + " " + r[1].Name }
+    public static int Any(IReadOnlyList r) { return r.Count }
+}
+any ints = [1, 2, 3]
+int t4[] = new int[4]
+t4[0] = 10
+t4[1] = 0
+t4[2] = 0
+t4[3] = 20
+any typed = t4
+int[8] w[] = [1, 2]
+any small = w
+any buffer = new byte[5]
+any text = "hello"
+any words = ["a", "b"]
+any dogs = new Dog[2]
+dogs[0] = new Dog()
+dogs[1] = new Dog()
+print(ints.Count + " " + typed.Count + " " + buffer.Count + " " + text.Count + " " + (text??.Count))
+print(R.Try(() => R.Sum(ints)) + " | " + R.Try(() => R.Sum(typed) + R.Sum(typed!IReadOnlyList<int>)) + " | " + R.Try(() => R.Sum(small)))
+print(R.Try(() => R.Chars(text)) + " | " + R.Try(() => R.Bytes(buffer)) + " | " + R.Try(() => R.Names(dogs)))
+print(R.Try(() => R.Any(words)) + " | " + R.Try(() => R.Any(text)))
+print(R.Try(() => R.Sum(words)))
+print(R.Try(() => R.Sum(text)))
+print(R.Try(() => R.Chars(buffer)))
+print((ints is of IReadOnlyList<int>) + " " + (words is of IReadOnlyList<int>) + " " + (words is of IReadOnlyList<string>) + " " + (text is of IReadOnlyList<char>)
+    + " " + (buffer is of IReadOnlyList<byte>) + " " + (dogs is of IReadOnlyList<Animal>) + " " + (text is of IReadOnlyList))
+print(R.Try(() => { var r = words!IReadOnlyList<int>; return r.Count }))
+print(R.Try(() => { var r = text!IReadOnlyList<char>; return r[1] }))
+print(R.Try(() => ints.Size))
+print(R.Try(() => buffer.Size))
+List<int> list = new List<int>()
+list.Add(5)
+print(R.Sum(list) + " " + list.Count)
+//# name: Count of arrays, buffers and strings, and IReadOnlyList<T> at run time (DECISIONS Nachtrag 21.12.2026)

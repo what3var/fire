@@ -1,0 +1,13 @@
+3 4 5 5 5
+6 | 60 | 3
+hello/5 | 500 | 2 animal
+2 | 5
+ArgumentException: Parameter 'r' is of type IReadOnlyList<int>, not IReadOnlyList<any> (an array).
+ArgumentException: Parameter 'r' is of type IReadOnlyList<int>, not IReadOnlyList<char> (a string).
+ArgumentException: Parameter 'r' is of type IReadOnlyList<char>, not IReadOnlyList<byte> (a buffer).
+True False True True True True True
+ArgumentException: Cannot convert a value of type 'IReadOnlyList<any>' to 'IReadOnlyList<int>'.
+e
+MissingMemberException: Arrays have no field 'Size' (only 'Length' and 'Count').
+ArgumentException: Byte buffers have no field 'Size' (only 'Length', 'Count', 'littleEndian').
+5 1

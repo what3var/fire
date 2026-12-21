@@ -1,5 +1,5 @@
 // TYPING 3.4 and 2 at run time: an array keeps its element type and is invariant - a Dog[] is no Animal[] (a declaration, a cast, 'is of'); 'class'
-// takes an object, an array and a buffer ('is of class' stays the test of an object)
+// takes an object, an array and a buffer ('is of class' too since DECISIONS Nachtrag 21.12.2026)
 class Animal { }
 class Dog : Animal { }
 class K {
