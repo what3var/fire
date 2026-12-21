@@ -1,7 +1,7 @@
-# run: conformance, native, gcc: the group native as native programs (release) - typing phase 4 (run-time gaps R1, R4, R6, element stores, lambda signatures), Dec 21: native/0, 1, 2, 3, 50-56 re-run with a fresh dist (582 cases); native/4 not re-run under the load of the machine - its lines are those of the run before (typing phase 3)
+# run: conformance, native, gcc: the group native as native programs (release) - typing phase 4 (run-time gaps R1, R4, R6, element stores, lambda signatures), Dec 21: native/0, 1, 2, 3, 50-56 re-run with a fresh dist (582 cases); native/4 not re-run under the load of the machine - its lines are those of the run before (typing phase 3); unit casts across dimensions (TC053) and lambda<any> strict, Dec 21, fresh dist: native/0230, 0360, 1080-1100, 1670, 1680, 2221, 35xx, 37xx-38xx, 3970, 4100, 4251-4264, 4500, 4760, 5070, 5071, 5092, 562x, 5640-5641 re-run (36 cases)
 # command: forge conformance native/<prefix> --engine native --toolchain gcc --list -j 3
 # env: Linux x86_64 (4 vCPU VM, under heavy load of other runs), gcc 13.3; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
-# counts: 745 right, 3 skip
+# counts: 747 right, 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -750,3 +750,5 @@ native/5622-a-lambda-from-any-must-take-the-parameter-types [native] right
 native/5623-the-call-checks-the-result-of-a-lambda [native] right
 native/5624-json-into-a-typed-target-is-checked [native] right
 native/5625-class-takes-an-array-in-overloading [native] right
+native/5640-a-typed-lambda-from-any-into-lambda-any-throws [native] right
+native/5641-a-unit-cast-across-dimensions-from-any-converts [native] right

@@ -28,6 +28,14 @@ Lassen oder streng?
 
 **Antwort des Besitzers, 21.12.2026** (wörtlich): **"Das sollten wir streng handhaben."**
 
+**Umgesetzt** (21.12.2026): (1) `:` in eine Einheit einer anderen Dimension bleibt erlaubt und rechnet wie bisher (die Zahl in der Basiseinheit), auch
+für einen Wert aus `any`; wo der Typprüfer beide Einheiten kennt, warnt das einfache `:` mit `TC053` (in Lax und Strict) - für `x:cm`, `x!int:cm`,
+`x!float:cm`, die Anker-Form `x:` und `x:` zu einer Deklaration; nicht für `::`, einen Wert ohne Einheit und das Ziel `unitless`. R5 ist damit als
+"erlaubt" geschlossen. (2) Ein Parameter `any` einer Lambda-Deklaration nimmt nur ein Lambda, dessen Parameter keinen Typ hat, `any` ist oder ein
+Typparameter: `lambda<any> f = (int x) => ...` ist ein Fehler (`TC002`, für eine Methode `TC038`, in Lax und Strict) und über `any` zur Laufzeit die
+`ArgumentException` (`CheckLambdaTypes`, VM und nativ). Angepasst: `Http.RouteEntry` und die Enumeratoren von `linq` halten ihr Lambda als `any`,
+spark `Knowledge.Load` eine `List<string>`. ([TYPING](spec/TYPING.md) 4.4 und Phase 4; Fälle types 3190-3193, native 5640-5641.)
+
 ### Nachtrag 21.12.2026 (3): Feature-Stufe 3 (`CheckedElements`), jedes Programm ist Stufe 3
 
 **Frage** (aus TYPING Phase 4): Die neuen prüfenden Befehle `CheckElementWidth` (Schreiben über ein Array unbekannten Typs, Werte eines

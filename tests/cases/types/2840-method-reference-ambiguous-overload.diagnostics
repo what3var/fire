@@ -1,2 +1,3 @@
-error TC038: 'Printer.Show' is ambiguous for 'string lambda<any>': 2 overloads fit - declare the target with the parameter types of the one that is meant (line 10)
-error TC038: 'Printer.Put' is ambiguous for 'string lambda<int>': 2 overloads fit - declare the target with the parameter types of the one that is meant (line 11)
+error TC038: 'Printer.Show' is ambiguous for 'string lambda<Dog>': 2 overloads fit - declare the target with the parameter types of the one that is meant (line 15)
+error TC038: 'Printer.Put' is ambiguous for 'string lambda<int>': 2 overloads fit - declare the target with the parameter types of the one that is meant (line 16)
+error TC038: No overload of 'Printer.Of' fits 'string lambda<any>': the target type chooses the method a reference refers to (its parameters, their types and the result) (line 18)

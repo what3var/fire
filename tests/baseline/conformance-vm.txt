@@ -1,7 +1,7 @@
-# run: conformance, VM: every group of tests/cases except vm-life - typing phases 1-5 merged, Dec 21, fresh dist (types/0920 and 3098: right with the hint change ebeae91d, which the dist predates; types/ re-run in full with it: 422 right)
+# run: conformance, VM: every group of tests/cases except vm-life - unit casts across dimensions (TC053) and lambda<any> strict, Dec 21, fresh dist
 # command: forge conformance --engine vm --list -j 3
 # env: Linux x86_64 (4 vCPU VM, under load), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
-# counts: 1561 right, 1 wrong (5494: timing under load), 3 skip
+# counts: 1567 right, 1 wrong, 3 skip
 diag/0010-warn-7-the-top-level right
 diag/0020-class-cache right
 diag/0030-class-cache right
@@ -786,6 +786,8 @@ native/5622-a-lambda-from-any-must-take-the-parameter-types right
 native/5623-the-call-checks-the-result-of-a-lambda right
 native/5624-json-into-a-typed-target-is-checked right
 native/5625-class-takes-an-array-in-overloading right
+native/5640-a-typed-lambda-from-any-into-lambda-any-throws right
+native/5641-a-unit-cast-across-dimensions-from-any-converts right
 sandbox/0010-the-design-policy-denies-sleep-with-a-sandbox-exception right
 sandbox/0020-the-design-policy-denies-writing-files-and-allows-reading right
 sandbox/0030-the-design-policy-denies-processes-and-the-network right
@@ -1383,6 +1385,10 @@ types/3166-a-compound-assignment-and-increment-cut right
 types/3167-a-value-of-type-any-into-a-width-warns-and-is-checked right
 types/3168-strict-a-value-of-type-any-into-a-width-is-an-error right
 types/3169-a-loop-counter-from-zero-needs-no-cast-into-a-byte right
+types/3190-a-unit-cast-across-dimensions-warns-tc053 right
+types/3191-strict-a-unit-cast-across-dimensions-is-only-a-warning right
+types/3192-a-typed-lambda-into-lambda-any-is-an-error right
+types/3193-lambda-any-takes-untyped-and-any-parameters right
 vm-arr-error/0010-feld-mit-int-typ right
 vm-arr-error/0020-parameter-mit-int-typ right
 vm-arr-error/0030-lokale-variable-mit-int-typ right
