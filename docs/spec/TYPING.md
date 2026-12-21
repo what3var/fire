@@ -237,7 +237,7 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    that meant "an object" by it (the ownership of `List`/`Dictionary`/`HashSet` with `Owns.Values`/`Owns.Keys`, the typed copy `__CopyArray`,
    `Math`'s `Numbers`, `NativeHandle.Arg`, `http.rpc`'s `IsArray` and `FromItems`) ask the run time `__EnvCall(16, x)` (an object) instead;
    dictionary keys keep `is of class` (a living array or buffer is no `IEquatable` and is hashed by its reference as before); a cast between
-   type arguments that never meet (`TC013`) stays a warning (point 3: open); a `byte` type argument is an `int` at run time (the type texts carry no width), so through `any` a buffer
+   type arguments that never meet (`TC013`) stays a warning in lax and an error in strict, like every cast that can never succeed (point 3, decided 21.12.2026); a `byte` type argument is an `int` at run time (the type texts carry no width), so through `any` a buffer
    passes for an `IEnumerable<int>` that the type checker refuses; units of array elements are not compared at run time (R5, phase 4).
 3. **Widths and conversions** (breaks): narrowing needs `!` or `$`; `!` throws where it cut; no conversion inside containers; `byte b[] =
    intArray` → `copy!`. Migration: mostly `platform/`, `packages/devices`, samples for microcontrollers.

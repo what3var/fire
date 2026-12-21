@@ -396,7 +396,12 @@ namespace Spark.Services {
             var data = new byte[hex.Length / 2]
             var digits = "0123456789abcdef"
             var low = hex.ToLower()
-            for (var i = 0; i < data.length; i = i + 1) { data[i] = (digits.IndexOf(low.Substring(2 * i, 1)) * 16 + digits.IndexOf(low.Substring(2 * i + 1, 1)))$byte }
+            // A digit that is no hex digit gives a negative value: '!byte' throws, and the broken packet is dropped (none received).
+            try {
+                for (var i = 0; i < data.length; i = i + 1) { data[i] = (digits.IndexOf(low.Substring(2 * i, 1)) * 16 + digits.IndexOf(low.Substring(2 * i + 1, 1)))!byte }
+            } catch (ArgumentException e) {
+                return new byte[0]
+            }
             return data
         }
 
@@ -456,7 +461,7 @@ namespace Spark.Services {
             s.Add("        var n = hex.Length / 2")
             s.Add("        var data = new byte[n]")
             s.Add("        var low = hex.ToLower()")
-            s.Add("        for (var i = 0; i < n; i = i + 1) { data[i] = (digits.IndexOf(low.Substring(2 * i, 1)) * 16 + digits.IndexOf(low.Substring(2 * i + 1, 1)))$byte }")
+            s.Add("        for (var i = 0; i < n; i = i + 1) { data[i] = (digits.IndexOf(low.Substring(2 * i, 1)) * 16 + digits.IndexOf(low.Substring(2 * i + 1, 1)))!byte }")
             s.Add("        return data")
             s.Add("    }")
             s.Add("")
@@ -527,8 +532,8 @@ namespace Spark.Services {
             s.Add("        if (verb == \"test\") { return \"\" + d.TestAvailability() }")
             s.Add("        if (verb == \"write\") {")
             s.Add("            if (DriverAgent.listening.IndexOf(id) < 0) { return \"0\" }")
-            s.Add("            any data = DriverAgent.Bytes(args[1])")
-            s.Add("            if (args[1].StartsWith(\"#\")) { data = args[1].Substring(1).ToInt() }")
+            s.Add("            any data = undefined")
+            s.Add("            if (args[1].StartsWith(\"#\")) { data = args[1].Substring(1).ToInt() } else { data = DriverAgent.Bytes(args[1]) }")
             s.Add("            any ok = d.Write(data)")
             s.Add("            if (ok == false) { return \"0\" }")
             s.Add("            return \"1\"")

@@ -34,6 +34,11 @@ aber nur Objekte. (3) Ein Cast zwischen Typargumenten, die nie zusammenpassen (`
 **Antwort des Besitzers, 21.12.2026** (wörtlich): **"1: Length ist ein Feld und nicht im Interface, richtig? Dann gebe ihnen Count 2: ja, bitte.
 3: Da bin ich mir noch nicht sicher."** Punkt 3 bleibt offen (TC013 bleibt eine Warnung).
 
+**Nachtrag zu Punkt 3** (Frage: TC013 gilt heute für jeden Cast, der nie gelingen kann - fremde Klassen `dog!Car`, eine Klasse und ein Interface,
+das keine Klasse verbindet, `"x"!int[]`, Typargumente, die nie zusammenpassen: in Lax eine Warnung, in Strict ein Fehler. So lassen oder immer
+ein Fehler?) **Antwort des Besitzers, 21.12.2026** (wörtlich): **"Da es ja schon identisch funktioniert, darf es gerne so bleiben."** TC013 bleibt
+für alle diese Casts gleich: Warnung in Lax, Fehler in Strict. Punkt 3 ist damit entschieden.
+
 **Umgesetzt** (21.12.2026): (1) Arrays, Puffer und Strings haben `Count` (derselbe Wert wie `Length`, das bleibt) und sind ein `IReadOnlyList<T>` ihres
 Elementtyps - im Typprüfer, in der VM und nativ, auch über `any` (zur Laufzeit geprüft) und mit `is of IReadOnlyList<int>`; der Elementtyp wie bei
 `IEnumerable<T>` (genau der Typ, die Breite eines `int` zählt nicht: ein `int[8]`-Array ist ein `IReadOnlyList<int>`). (2) `is of class` ist wahr für
