@@ -1234,6 +1234,7 @@ static const FcST* Infer(FcTC* t, FcExpr* expr) {
     const FcST* result = InferWithNull(t, expr);
     if (result->kind == STK_Dynamic && !result->silent && ErrorSince(t, before)) result = stSilent(t, result);
     fcNoteExprType(t, expr, result);
+    if (stIsValueKind(result) || result->kind == STK_String || result->kind == STK_Undefined) fcDictPut(&t->numberTypes, expr, (void*)result);   /* (NumberRange, LiteralValuesFit) */
     return result;
 }
 static const FcST* InferWithNull(FcTC* t, FcExpr* expr) {
@@ -2036,8 +2037,13 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
         NoteFieldWrite(t, a->target, a->target->kind == EK_MemberExpr ? ((FcMemberExpr*)a->target)->name : ((FcIdentifierExpr*)a->target)->name, a->value, value);
     what = a->target->kind == EK_IdentifierExpr ? TF(t, "'%s'", ((FcIdentifierExpr*)a->target)->name) : a->target->kind == EK_MemberExpr ? TF(t, "'%s'", ((FcMemberExpr*)a->target)->name)
         : a->target->kind == EK_IndexExpr ? "an element" : "the target";
-    CheckAssignableAt(t, value, target, a->h.line, what, TC_AssignCode, a->value, parameter);
-    if (indexedArray != NULL) TnElementStore(t, indexedArray, value, a->value, a->h.line);
+    {   /* (`b += x`: the store cuts to a width like the arithmetic of the width - TYPING 4.2.1, phase 3) */
+        bool outerCut = t->cutStore;
+        t->cutStore = a->value->kind == EK_BinaryExpr && ((FcBinaryExpr*)a->value)->left == a->target;
+        CheckAssignableAt(t, value, target, a->h.line, what, TC_AssignCode, a->value, parameter);
+        if (indexedArray != NULL) CheckWidthElementStore(t, indexedArray, value, a->value, a->h.line);
+        t->cutStore = outerCut;
+    }
     if (a->target->kind == EK_IdentifierExpr) {
         FcTypeRef* localType = LocalType(t, ((FcIdentifierExpr*)a->target)->name);
         if (localType) GuardLocalValue(t, a->value, value, target, localType, ((FcIdentifierExpr*)a->target)->name);

@@ -33,6 +33,7 @@ typedef struct FcFixedCoercion { int type; bool toWord; const char* unit; const 
 typedef struct FcResolveResult {
     FcDict* references;            /* Expr* -> FcResolvedRef* */
     FcDict* unitChecks;            /* Expr* -> fc8 */
+    FcDict* widenChars;            /* Expr* -> 1: a char that goes into an int (TYPING 4.5) - the compiler makes it its code */
     FcDict* methodTypeArgs;        /* Expr* -> FcList* of fc8 */
     FcDict* treeLambdas;           /* ExpressionTrees.Lambdas */
     FcDict* treeTypes;             /* ExpressionTrees.Types */
@@ -582,6 +583,7 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->staticInitDeps = fcDictCopy(c, &r->staticInitDeps);
     res->colorColor = fcDictCopy(c, &r->colorColor);
     res->unitChecks = fcDictNew(c, FC_KEY_PTR);
+    res->widenChars = fcDictNew(c, FC_KEY_PTR);
     res->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     res->treeLambdas = fcDictNew(c, FC_KEY_PTR);
     res->treeTypes = fcDictNew(c, FC_KEY_PTR);

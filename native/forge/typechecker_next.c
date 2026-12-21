@@ -87,7 +87,8 @@ static const char* tnLastCode;
 static void TnReport(FcTC* t, const char* code, const char* message, int line) {
     if (TnMode() < 2 && t->source < t->reportFrom) return;
     /* (phase 2 made TN01, TN02, TN06 and TN07 errors of the relation - TypeFits, CheckDynamicAssignable: what is left are the places of phase 3) */
-    if (!streq0(code, "TN03") && !streq0(code, "TN04") && !streq0(code, "TN05")) return;
+    /* (phase 3 made TN03 and TN04 errors too - NumberWhy, ValueFits inside a container - or deliberate: a compound assignment cuts) */
+    if (!streq0(code, "TN05")) return;
     /* (one finding per place: a lambda literal is seen as the lambda and again as the value of its target) */
     if (tnLastChecker == t && tnLastSource == t->source && tnLastLine == line && streq0(tnLastCode, code)) return;
     tnLastChecker = t; tnLastSource = t->source; tnLastLine = line; tnLastCode = code;
