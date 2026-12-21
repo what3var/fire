@@ -141,7 +141,21 @@ static void fcCompileTreeValue(FcComp* cm, FcExpr* expr) {
     fcDictRemove(cm->sh->rawTreeValues, expr);
 }
 
+static void CompileExprIn(FcComp* cm, FcExpr* expr);
+/* (a store inside the value of a compound assignment is a store of its own: it checks - cutStores holds for the store of the compound assignment only) */
 static void CompileExpr(FcComp* cm, FcExpr* expr) {
+    FcCtx* c = CC_;
+    volatile bool outerCut = cm->cutStores;
+    cm->cutStores = false;
+    FC_TRY(c) {
+        CompileExprIn(cm, expr);
+    } FC_CATCH(c) {
+        cm->cutStores = outerCut;
+        fcRethrow(c);
+    } FC_END_TRY;
+    cm->cutStores = outerCut;
+}
+static void CompileExprIn(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
     FcResolveResult* rr = cm->sh->rr;
     volatile int outerWide = cm->wideLiteral;
@@ -167,6 +181,7 @@ static void CompileExpr(FcComp* cm, FcExpr* expr) {
         void* demand;
         void* guard;
         CompileExprCore(cm, expr);
+        if (rr->widenChars && fcDictHas(rr->widenChars, expr)) EmitCoerceTypeStatic(cm, TAG_Int);   /* (a char into an int: its code) */
         if (rr->unitChecks && fcDictTry(rr->unitChecks, expr, &demand)) EmitCheckUnitIfNeeded(cm, (const char*)demand);
         if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) EmitLocalGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->what, ((FcLocalGuard*)guard)->aliveOnly);
     } FC_CATCH(c) {
@@ -345,15 +360,16 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 E_op(cm, OP_CastTo);
                 E_u16(cm, E_str(cm, text ? text : ResolveTypeRef(cm, tc->targetClass)));
             } else if (tc->targetTypeKeyword == TT_KwWord) {
+                /* (`x!word`, `x!int[8]`, `x!byte`, `x!float[32]`: flag 16 - the value must fit, else the ArgumentException; TYPING 4.2.1) */
                 CompileExpr(cm, tc->operand);
                 E_op(cm, OP_ConvertWidth);
                 E_u8(cm, 0);
-                E_u8(cm, 8);
+                E_u8(cm, 8 | 16);
             } else if (tc->width > 0) {
                 CompileExpr(cm, tc->operand);
                 E_op(cm, OP_ConvertWidth);
                 E_u8(cm, tc->width & 0xFF);
-                E_u8(cm, (tc->targetTypeKeyword == TT_KwFloat ? 1 : 0) | (tc->isUnsigned ? 2 : 0));
+                E_u8(cm, (tc->targetTypeKeyword == TT_KwFloat ? 1 : 0) | (tc->isUnsigned ? 2 : 0) | 16);
             } else CompileStandaloneCoercion(cm, expr);
             break;
         }
@@ -1185,6 +1201,8 @@ static int TokenTypeToTag(FcComp* cm, int t) {
 
 static void EmitCoerceUnitStatic(FcComp* cm, const FcU* unit) { E_op(cm, OP_CoerceUnit); E_u16(cm, fcChunkAddUnit(CC_, CH_, unit)); }
 static void EmitCoerceTypeStatic(FcComp* cm, int tag) { E_op(cm, OP_CoerceType); E_u8(cm, tag); }
+/* the tag of `x!int`, `x!char`: 0x40 - checked, a value that does not fit is the ArgumentException (TYPING 4.2.1; `$` emits the plain tag, which cuts) */
+static int CheckedTag(int tag) { return tag == TAG_Int || tag == TAG_Char ? tag | 0x40 : tag; }
 static void EmitUnitStatic(FcComp* cm, const FcU* unit, bool relabel) {
     if (!relabel) { EmitCoerceUnitStatic(cm, unit); return; }
     E_op(cm, OP_RelabelUnit);
@@ -1196,8 +1214,8 @@ static bool EmitFixedCoercion(FcComp* cm, FcExpr* outer, const FcCpCoercion* inf
     if (cm->sh->rr->fixedCoercions == NULL || !(plan = (FcFixedCoercion*)fcDictGet(cm->sh->rr->fixedCoercions, outer))) return false;
     if (CI_UnitIsAuto(info) && plan->unitv == NULL) return false;
     if (CI_TypeIsAuto(info)) {
-        if (plan->toWord) { E_op(cm, OP_ConvertWidth); E_u8(cm, 0); E_u8(cm, 8); }
-        else if (plan->type >= 0) EmitCoerceTypeStatic(cm, plan->type);
+        if (plan->toWord) { E_op(cm, OP_ConvertWidth); E_u8(cm, 0); E_u8(cm, 8 | 16); }
+        else if (plan->type >= 0) EmitCoerceTypeStatic(cm, CheckedTag(plan->type));
     }
     if (CI_UnitIsAuto(info)) EmitUnitStatic(cm, plan->unitv, info->relabelAuto);
     return true;
@@ -1206,7 +1224,7 @@ static bool EmitFixedCoercion(FcComp* cm, FcExpr* outer, const FcCpCoercion* inf
 static void CompileStandaloneCoercion(FcComp* cm, FcExpr* expr) {
     FcCpCoercion info = CompilerAnalyzeCoercion(expr);
     CompileExpr(cm, info.inner);
-    if (info.explicitType >= 0) EmitCoerceTypeStatic(cm, TokenTypeToTag(cm, info.explicitType));
+    if (info.explicitType >= 0) EmitCoerceTypeStatic(cm, CheckedTag(TokenTypeToTag(cm, info.explicitType)));
     if (info.explicitUnit != NULL) EmitCoerceUnitStatic(cm, fcUParse(CC_, info.explicitUnit));
     if (CI_RequestsAnyAuto(&info) && EmitFixedCoercion(cm, expr, &info)) return;
     if (info.explicitUnit == NULL && CI_UnitIsAuto(&info)) EmitUnitStatic(cm, FC_UNITLESS, info.relabelAuto);
@@ -1293,7 +1311,16 @@ static void CompileMemberStore(FcComp* cm, FcAssignExpr* a, const char* name);
 static void CompileTakeAssign(FcComp* cm, FcIdentifierExpr* id, FcUnaryExpr* take);
 static void EmitSetFieldAccessor(FcComp* cm, const char* name);
 
+static void CompileAssignCore(FcComp* cm, FcAssignExpr* a);
+/* `b += x` is `b = b + x` with the same node as the target (the parser): its store cuts to a width like the arithmetic of the width (TYPING 4.2.1) */
+static bool fcIsCompoundAssign(const FcAssignExpr* a) { return a->value->kind == EK_BinaryExpr && ((FcBinaryExpr*)a->value)->left == a->target; }
 static void CompileAssign(FcComp* cm, FcAssignExpr* a) {
+    bool outer = cm->cutStores;
+    cm->cutStores = fcIsCompoundAssign(a);
+    CompileAssignCore(cm, a);
+    cm->cutStores = outer;
+}
+static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
     FcResolvedRef* r;
     FcIdentifierExpr* id;
     if (a->target->kind == EK_MemberExpr) {
@@ -1499,7 +1526,14 @@ static void CompileTakeAssign(FcComp* cm, FcIdentifierExpr* id, FcUnaryExpr* tak
     }
 }
 
+static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e);
 static void CompileIncDec(FcComp* cm, FcIncDecExpr* e) {
+    bool outer = cm->cutStores;
+    cm->cutStores = true;   /* (`b++` on a width wraps, as the arithmetic of the width) */
+    CompileIncDecCore(cm, e);
+    cm->cutStores = outer;
+}
+static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
     FcCtx* c = CC_;
     FcOp addSubOp = e->isIncrement ? OP_StepAdd : OP_StepSub;
     FcIdentifierExpr* id;

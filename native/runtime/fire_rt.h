@@ -3012,6 +3012,144 @@ FIRE_FN Value wordOf(Value v, bool implicit) {
 /* `x! + anchor` (OpCode.CoerceTypeDynamic): the value as the kind of the anchor - Value.CoerceType, which makes a word too. */
 FIRE_FN Value coerceTypeTo(Value v, uint8_t target) { return target == K_Word ? wordOf(v, false) : coerceType(v, target); }
 
+/* ---- `!` checks, `$` cuts (docs/spec/TYPING.md 4.2.1, phase 3): the checked conversions of `x!T` and of a store into a width ----
+ * `x!byte`, `x!int[8]`, `x!word`, `x!char`, `x!int`, `x!float[32]` and a store of a value into a declaration of a width convert and THROW the ArgumentException
+ * when the value does not fit the target (`300!byte`, `-1!word`, `70000!int[16]`, `1e40!float[32]`, `1e30!int`); `x$T` cuts (convertWidth, coerceType).
+ * A float that goes to a whole number is rounded first (half to even, `2.6!int` is 3), NaN and infinity fit no whole number. The same functions run in the
+ * VM and in a native build (P4). */
+FIRE_COLD FIRE_FN Value widthFailed(Value v, const char* target, const char* range, const char* cut) {
+    char text[240], num[48];
+    int n = 0;
+    if (v.kind == K_Float) n = formatReal(v.f, num);
+    else if (v.kind == K_Word) n = snprintf(num, sizeof num, "%llu", (unsigned long long)(uint64_t)v.w);
+    else if (v.kind == K_Char) n = snprintf(num, sizeof num, "the char %lld", (long long)v.i);
+    else n = snprintf(num, sizeof num, "%lld", (long long)v.i);
+    if (n < 0) n = 0;
+    if (n >= (int)sizeof num) n = (int)sizeof num - 1;
+    num[n] = 0;
+    snprintf(text, sizeof text, "%s does not fit '%s' (%s) - '!' checks the value; '%s' cuts it.", num, target, range, cut);
+    return fireError("ArgumentException", text);
+}
+/* the text of a width for widthFailed: "byte", "int[16]", "float[32]" - and its range */
+FIRE_FN void fire_widthTexts(int bits, bool toFloat, bool isUnsigned, char* name, size_t nameCap, char* range, size_t rangeCap, char* cut, size_t cutCap) {
+    if (toFloat) {
+        snprintf(name, nameCap, "float[%d]", bits);
+        snprintf(range, rangeCap, "%s", bits == 32 ? "up to 3.4028235E+38" : bits == 16 ? "up to 65504" : "up to 448");
+        snprintf(cut, cutCap, "x$float[%d]", bits);
+        return;
+    }
+    if (isUnsigned) { snprintf(name, nameCap, "byte"); snprintf(range, rangeCap, "0 to 255"); snprintf(cut, cutCap, "x$byte"); return; }
+    snprintf(name, nameCap, "int[%d]", bits);
+    if (bits >= 64) snprintf(range, rangeCap, "-9223372036854775808 to 9223372036854775807");
+    else snprintf(range, rangeCap, "%lld to %lld", -(long long)(1ull << (bits - 1)), (long long)((1ull << (bits - 1)) - 1));
+    snprintf(cut, cutCap, "x$int[%d]", bits);
+}
+FIRE_COLD FIRE_FN Value widthFailedBits(Value v, int bits, bool toFloat, bool isUnsigned) {
+    char name[24], range[64], cut[24];
+    fire_widthTexts(bits, toFloat, isUnsigned, name, sizeof name, range, sizeof range, cut, sizeof cut);
+    return widthFailed(v, name, range, cut);
+}
+/* an int fits `bits` (two's complement; `isUnsigned`: 0..2^bits-1) */
+FIRE_FN bool fire_intFitsWidth(int64_t i, int bits, bool isUnsigned) {
+    if (isUnsigned) return i >= 0 && (bits >= 64 || (uint64_t)i < (1ull << bits));
+    if (bits >= 64) return true;
+    return i >= -(int64_t)(1ull << (bits - 1)) && i < (int64_t)(1ull << (bits - 1));
+}
+/* the whole number of a float for a checked conversion: rounded half to even; false when it is no whole number of 64 bits (NaN, infinity, out of range) */
+FIRE_FN bool fire_realToIntChecked(double r, int64_t* out) {
+    r = nearbyint(r);
+    if (!(r >= -9223372036854775808.0 && r < 9223372036854775808.0)) return false;
+    *out = (int64_t)r;
+    return true;
+}
+/* `x!int[8]`, `x!byte`, `x!float[32]`, a store into a declaration of a width: convertWidth, but a value that does not fit is the ArgumentException */
+FIRE_FN Value convertWidthChecked(Value v, int bits, bool toFloat, bool isUnsigned) {
+    if (v.kind == K_Undefined) return v;
+    if (toFloat) {
+        Value n = coerceType(v, K_Float);
+        double f, max;
+        if (n.kind != K_Float) return n;
+        if (bits >= 64) return n;
+        f = (double)n.f;
+        max = bits == 32 ? 3.4028234663852886e38 : bits == 16 ? 65504.0 : 448.0;
+        if (f == f && f - f == 0 && (f > max || f < -max)) return widthFailedBits(v, bits, true, false);
+        return Float((Real)roundFloatToWidth(f, bits), n.unit);
+    }
+    {
+        int64_t i;
+        uint32_t unit = 0;
+        if (v.kind == K_Int) { i = v.i; unit = v.unit; }
+        else if (v.kind == K_Word) {
+            if (FIRE_WORD_BITS >= 64 && (uint64_t)v.w > 0x7FFFFFFFFFFFFFFFull) return widthFailedBits(v, bits, false, isUnsigned);
+            i = (int64_t)(uint64_t)v.w;
+        } else if (v.kind == K_Float) {
+            if (!fire_realToIntChecked((double)v.f, &i)) return widthFailedBits(v, bits, false, isUnsigned);
+            unit = v.unit;
+        } else if (v.kind == K_Char) i = v.i;
+        else {
+            Value n = coerceType(v, K_Int);   /* (a bool: 1 or 0; anything else the error of coerceType) */
+            if (n.kind != K_Int) return n;
+            i = n.i; unit = n.unit;
+        }
+        if (!fire_intFitsWidth(i, bits, isUnsigned)) return widthFailedBits(v, bits, false, isUnsigned);
+        return intToWidth(Int(i, unit), bits, isUnsigned);
+    }
+}
+/* `x!word`, a store into a word (checked): an int that is negative or wider than the word, a float that is no whole number of the word after rounding, is the
+ * ArgumentException; `implicit` (a store): only an int or a word - a float goes into a word only with `!word` (wordOf) */
+FIRE_FN Value wordOfChecked(Value v, bool implicit) {
+    char range[64];
+    uint64_t max = FIRE_WORD_MASK;
+    snprintf(range, sizeof range, "0 to %llu", (unsigned long long)max);
+    if (v.kind == K_Word || v.kind == K_Undefined) return v;
+    if (v.kind == K_Int) {
+        if (v.i < 0 || (uint64_t)v.i > max) return widthFailed(v, "word", range, "x$word");
+        return WordV((uint64_t)v.i);
+    }
+    if (v.kind == K_Float && !implicit) {
+        double r = nearbyint((double)v.f);
+        if (!(r >= 0 && r <= (double)max && r < 18446744073709551616.0)) return widthFailed(v, "word", range, "x$word");
+        return WordV((uint64_t)r);
+    }
+    return wordOf(v, implicit);
+}
+/* the range of the program's int (`#intwidth`) */
+FIRE_FN const char* fire_intRangeText(void) {
+    if (FIRE_INT_CUT(0x7FFFFFFFFFFFFFFFLL) == 0x7FFFFFFFFFFFFFFFLL) return "-9223372036854775808 to 9223372036854775807";
+    return FIRE_INT_CUT(0x8000LL) == 0x8000 ? "-2147483648 to 2147483647" : "-32768 to 32767";
+}
+/* `x!int`, `x!char` (checked; `x!float`, `x!bool` as coerceType): a float rounded, a word as its unsigned value, a char its code - a value that does not fit
+ * the target (the program's int, a char 0..65535) is the ArgumentException; `$` keeps coerceType, which cuts */
+FIRE_FN Value coerceTypeChecked(Value v, uint8_t target) {
+    int64_t i;
+    if (target != K_Int && target != K_Char) return coerceType(v, target);
+    if (v.kind == K_Undefined) return v;
+    if (v.kind == target) {
+        if (target == K_Int) {
+            v.reserved = 0;
+            if (FIRE_INT_CUT(v.i) != v.i) return widthFailed(v, "int", fire_intRangeText(), "x$int");
+        }
+        return v;
+    }
+    if (v.kind == K_Float) {
+        if (!fire_realToIntChecked((double)v.f, &i)) goto fail;
+    } else if (v.kind == K_Word) {
+        if ((uint64_t)v.w > 0x7FFFFFFFFFFFFFFFull) goto fail;
+        i = (int64_t)(uint64_t)v.w;
+    } else if (v.kind == K_Int || v.kind == K_Char) i = v.i;
+    else return coerceType(v, target);
+    if (target == K_Char) {
+        if (i < 0 || i > 0xFFFF) goto fail;
+        return Char((uint16_t)i);
+    }
+    if (FIRE_INT_CUT(i) != i) goto fail;
+    return v.kind == K_Float ? Int(i, v.unit) : Int(i);
+fail:
+    if (target == K_Char) return widthFailed(v, "char", "0 to 65535", "x$char");
+    return widthFailed(v, "int", fire_intRangeText(), "x$int");
+}
+FIRE_FN Value coerceTypeToChecked(Value v, uint8_t target) { return target == K_Word ? wordOfChecked(v, false) : coerceTypeChecked(v, target); }
+
 FIRE_FN Value negate(Value v) {
     if (v.kind == K_Int) return IntOp1((int64_t)(0 - (uint64_t)v.i), v.unit, v);
     if (v.kind == K_Word) return WordV(0 - (uint64_t)v.w);   /* (wraps: -1 as a word is the largest one) */
@@ -8151,6 +8289,12 @@ FIRE_FN int arrCastWidthElem(const char* elem) {
     if (!strcmp(elem, "float[64]")) return E_F64;
     return 0;
 }
+/* an element of an untyped array that goes into a buffer: an int from 0 to 255 (`words`: an int from 0 to the largest word, or a word), or undefined (0) */
+FIRE_FN bool bufElemFits(Value e, bool words) {
+    if (e.kind == K_Undefined) return true;
+    if (words) return e.kind == K_Word || (e.kind == K_Int && e.i >= 0 && (uint64_t)e.i <= FIRE_WORD_MASK);
+    return e.kind == K_Int && e.i >= 0 && e.i <= 255;
+}
 FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank, bool (*isOf)(Value), int depth) {
     Arr* a;
     uint32_t i;
@@ -8163,6 +8307,12 @@ FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank,
     if (depth < rank) {
         if (a->typed) return false;
         for (i = 0; i < a->length; i++) if (!arrCastFits(arrElemGet(a, i), elem, plain, rank, isOf, depth + 1)) return false;
+        return true;
+    }
+    if (width < 0 && !a->typed) {
+        /* (an untyped array to a buffer, `x!byte[]`, `x!word[]` - TYPING phase 3: it passes when every element is a byte (an int 0..255) or a word (an int
+         * 0..the largest word, a word), as an untyped literal is typed by its target; the declaration it goes to makes the buffer of it, checked the same) */
+        for (i = 0; i < a->length; i++) if (!bufElemFits(arrElemGet(a, i), width != -1)) return false;
         return true;
     }
     if (width != 0) return a->typed && !(a->typed->flags & TU_CLASS) && (width == -1 ? a->typed->elem == E_U8 : (int)a->typed->elem == width);
@@ -8182,6 +8332,14 @@ FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank,
     for (i = 0; i < a->length; i++) if (!arrCastElemIs(arrElemGet(a, i), elem, isOf)) return false;
     return true;
 }
+/* the text of an element `e` (at `i`) of an untyped array that is no byte (no word) of the buffer `typeName` */
+FIRE_FN void bufElemText(Value e, uint32_t i, bool words, const char* typeName, char* text, size_t cap) {
+    if (e.kind == K_Int)
+        snprintf(text, cap, "Cannot convert an array to '%s': its element %u is %lld, no %s (%s) - 'copy$%s x' cuts the elements.", typeName, (unsigned)i, (long long)e.i,
+            words ? "word" : "byte", words ? "an int from 0 to the largest word" : "an int from 0 to 255", typeName);
+    else snprintf(text, cap, "Cannot convert an array to '%s': its element %u is of type '%s', not '%s'.", typeName, (unsigned)i,
+            e.kind == K_Class && leafAlive(e) ? className(asObj(e)->cls) : kindName(e), words ? "word" : "byte");
+}
 /* The ArgumentException of an array cast that does not hold: what the value is, and the first element that does not fit (an untyped array). */
 FIRE_COLD FIRE_FN void arrCastFailed(Value v, const char* elem, const char* typeName, int rank, bool (*isOf)(Value)) {
     char text[300];
@@ -8190,7 +8348,10 @@ FIRE_COLD FIRE_FN void arrCastFailed(Value v, const char* elem, const char* type
     {
         Arr* a = arrOf(v);
         uint32_t i;
-        if (rank == 1 && arrCastWidthElem(elem) != 0 && !a->typed)
+        if (rank == 1 && arrCastWidthElem(elem) < 0 && !a->typed) {
+            for (i = 0; i < a->length; i++) if (!bufElemFits(arrElemGet(a, i), arrCastWidthElem(elem) != -1)) break;
+            bufElemText(i < a->length ? arrElemGet(a, i) : Undef(), i, arrCastWidthElem(elem) != -1, typeName, text, sizeof text);
+        } else if (rank == 1 && arrCastWidthElem(elem) != 0 && !a->typed)
             snprintf(text, sizeof text, "Cannot convert an array without an element type to '%s' (its elements have no width - 'copy!%s x' converts them).", typeName, typeName);
         else if (a->typed) snprintf(text, sizeof text, "Cannot convert an array of %s to '%s'.", arrTypeName(a->typed->elem, a->typed->unit, a->typed->flags), typeName);
         else if (rank > 1) snprintf(text, sizeof text, "Cannot convert an array to '%s': an element is no array of the type.", typeName);
@@ -8274,7 +8435,7 @@ FIRE_FN bool bufFromArray(Value v, int rank, int depth, OwnList* list, Value* ou
     Arr* a;
     Buf* b;
     uint32_t i;
-    char text[120];
+    char text[240];
     *out = v;
     /* (a `byte`/`word` declaration holds a buffer, an array that becomes one, or nothing - like `int a[]` holds an array; the VM: BufferFromArrayValue) */
     if (v.kind != K_Array && v.kind != K_Buffer && v.kind != K_Undefined) {
@@ -8290,11 +8451,27 @@ FIRE_FN bool bufFromArray(Value v, int rank, int depth, OwnList* list, Value* ou
         for (i = 0; i < a->length; i++) { Value r; if (!bufFromArray(items[i], rank, depth + 1, a->parts ? a->parts : list, &r, words)) return false; items[i] = r; }
         return true;
     }
+    if (a->typed && !(!words && !(a->typed->flags & TU_CLASS) && a->typed->elem == E_U8)) {
+        /* (an array with an element type of its own is no buffer: no conversion inside a container - TYPING 4.1, 4.10, phase 3) */
+        char tn[64];
+        snprintf(tn, sizeof tn, "%s", arrTypeName(a->typed->elem, a->typed->unit, a->typed->flags));
+        snprintf(text, sizeof text, "An array of %s cannot be stored where a %s buffer is declared - no conversion inside a container: 'copy!%s[] x' converts it (checked).",
+            tn, words ? "word" : "byte", words ? "word" : "byte");
+        fireError("ArgumentException", text);
+        return false;
+    }
     for (i = 0; i < a->length; i++) {
         Value e = arrElemGet(a, i);
         if (e.kind != K_Int && e.kind != K_Undefined && !(words && e.kind == K_Word)) {
             if (words) snprintf(text, sizeof text, "An element of a word buffer must be an int or a word, not %s.", coerceKindName(e.kind));
             else snprintf(text, sizeof text, "An element of a byte buffer must be an int, not %s.", coerceKindName(e.kind));
+            fireError("ArgumentException", text);
+            return false;
+        }
+        if (!bufElemFits(e, words)) {
+            /* (`!` checks: an element that does not fit is the ArgumentException, it is not cut - TYPING 4.2.1, phase 3) */
+            snprintf(text, sizeof text, "An element of a %s buffer must be %s, not %lld (element %u) - 'copy$%s[] x' cuts the elements.", words ? "word" : "byte",
+                words ? "an int from 0 to the largest word" : "an int from 0 to 255", (long long)e.i, (unsigned)i, words ? "word" : "byte");
             fireError("ArgumentException", text);
             return false;
         }
