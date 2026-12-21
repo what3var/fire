@@ -14,6 +14,25 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 21.12.2026 (5): Lambda-Zuweisung ohne Prüfung, `OnError` typisiert, Arrays und `lambda<any>`
+
+**Frage 2** (aus der Umsetzung von Nachtrag (4)): Zur Laufzeit prüfen nur Deklarationen, Parameter und Feld-Initialwerte die Signatur eines Lambdas
+aus `any`. Eine einfache Zuweisung (`f = raw`) an eine vorhandene Variable oder ein Feld prüft weder Anzahl noch Typen der Parameter (auch für den
+alten Fall `lambda<Animal>`/`Dog`). Schließen?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Ja definitiv sollten wir das schließen. Da wo es bewiesen ist, sparen wir uns natürlich die
+prüfungen."**
+
+**Frage 3a**: Die Linq-Erweiterung für Arrays (`class extends array`) deklariert `lambda<any>`, also ist `int[] a; a.Where((int x) => ...)` jetzt ein
+Fehler (ebenso `Sort((string a, string b) => ...)` auf einem rohen `List`). Sollen Arrays typisierte Überladungen bekommen?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Die einzige saubere Variante die mir einfällt wäre, alle Arrays generisch zu machen"**
+
+**Frage 3b**: `Http.Server.OnError` und `Http.Pages.OnError` sind `lambda<any>`; Aufrufer schreiben `(any e)`. Zu `lambda<Exception>` /
+`lambda<Http.PageError>` ändern?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Ja, bitte."**
+
 ### Nachtrag 21.12.2026 (4): Einheiten-Casts über Dimensionen (R5), typisierte Lambdas in `lambda<any>`
 
 **Frage 1** (R5, TYPING Phase 4): `x:cm` und der Cast `x!int:cm` rechnen einen Wert einer anderen Dimension um (`5kg:cm` ist `5000cm`), auch
