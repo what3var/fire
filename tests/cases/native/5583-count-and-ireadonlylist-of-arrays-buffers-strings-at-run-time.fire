@@ -43,6 +43,9 @@ print(R.Try(() => { var r = words!IReadOnlyList<int>; return r.Count }))
 print(R.Try(() => { var r = text!IReadOnlyList<char>; return r[1] }))
 print(R.Try(() => ints.Size))
 print(R.Try(() => buffer.Size))
+if (ints is of IReadOnlyList<int> r) { print("narrowed " + (r.Count + r[0])) }
+if (text is of IReadOnlyList<char> c) { print("narrowed " + c.Count + " " + c[1]) }
+foreach (x in ints!IReadOnlyList<int>) { print(x) }
 List<int> list = new List<int>()
 list.Add(5)
 print(R.Sum(list) + " " + list.Count)

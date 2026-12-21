@@ -10,4 +10,9 @@ ArgumentException: Cannot convert a value of type 'IReadOnlyList<any>' to 'IRead
 e
 MissingMemberException: Arrays have no field 'Size' (only 'Length' and 'Count').
 ArgumentException: Byte buffers have no field 'Size' (only 'Length', 'Count', 'littleEndian').
+narrowed 4
+narrowed 5 e
+1
+2
+3
 5 1
