@@ -223,7 +223,7 @@ print(buf.ToString())       // Hi
 
 ```fire
 class extends string {
-    string Shout() { return this.ToUpper() + "!" }
+    public string Shout() { return this.ToUpper() + "!" }
 }
 print("hello".Shout())      // HELLO!
 ```

@@ -494,7 +494,7 @@ print(magic[1])             // 80
 foreach (b in header) { print(b) }
 var numbers = [1, 2, 300]
 magic = copy$byte[] numbers // a new buffer with the elements cut: 1, 2, 44 (numbers stays an array)
-magic = copy!byte[] numbers // ArgumentException: element 2 is 300 - '!' checks each element
+// copy!byte[] numbers would throw an ArgumentException: "Element 2 of a typed copy is 300 - it does not fit 'byte' ..."
 class Packet {
     byte data[16]           // made with the object
     byte extra[]            // undefined until something is assigned
