@@ -1,7 +1,7 @@
-# run: conformance, native, gcc: the group native as native programs (release) - typing phase 3 (widths and conversions) merged with Count/IReadOnlyList and is of class, Dec 21 (the lines of both runs; the cases of each side re-checked after the merge) (run in parts native/0, 1, 2, 3, 40-49, 50-56 under heavy load)
+# run: conformance, native, gcc: the group native as native programs (release) - typing phase 4 (run-time gaps R1, R4, R6, element stores, lambda signatures), Dec 21: native/0, 1, 2, 3, 50-56 re-run with a fresh dist (582 cases); native/4 not re-run under the load of the machine - its lines are those of the run before (typing phase 3)
 # command: forge conformance native/<prefix> --engine native --toolchain gcc --list -j 3
 # env: Linux x86_64 (4 vCPU VM, under heavy load of other runs), gcc 13.3; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
-# counts: 737 right (native/1480 timing under load in the parts run, right when run again alone), 3 skip
+# counts: 745 right, 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -744,3 +744,9 @@ native/5602-a-store-of-a-value-of-type-any-into-a-width-is-checked [native] righ
 native/5603-a-typed-copy-converts-the-elements-of-an-array [native] right
 native/5604-a-compound-assignment-cuts-to-the-width [native] right
 native/5605-a-char-goes-into-an-int-as-its-code [native] right
+native/5620-an-implicit-char-takes-only-a-char [native] right
+native/5621-a-store-through-an-array-of-unknown-type-is-checked [native] right
+native/5622-a-lambda-from-any-must-take-the-parameter-types [native] right
+native/5623-the-call-checks-the-result-of-a-lambda [native] right
+native/5624-json-into-a-typed-target-is-checked [native] right
+native/5625-class-takes-an-array-in-overloading [native] right
