@@ -254,7 +254,8 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    `native/5600`-`5605`; `types/3101`, `3102`, `3104` rewritten. Feature level 2 (`CheckedWidths`, `native/tables/features.def`): a VM of level 1
    refuses a program with the checking casts instead of cutting silently. Migration: 42 casts in 14 files of packages (`hash`, `compression`,
    `data.sqlserver`, `data.mysql`, `data.postgres`, `http`, `spi`, `i2c`, `usb`, `io`, `random`, `graphics`, `circuits`; 10 of them `!byte[]`), 12
-   in 7 files of spark (one `$byte`: the hex digits of `58_packagedrivers`), 2 in samples, and about 45 test cases - `!` where the value must
+   in 7 files of spark (one `$byte`: the hex digits of `58_packagedrivers`, also in the driver agent it generates), 2 in samples, the test
+   fixtures of `compression`, `graphics`, `ui` and spark, the suites `linkage`, `retro`, `ide`, and about 45 test cases - `!` where the value must
    fit, `$` where cutting is meant. A behaviour change: `Hash.Md5.Of([1, 300])` and `Spi.Sim.Reply([999])` throw where they cut.
    Open from this phase: a store through an array whose type is not known here (`any a = buf; a[0] =
    300`) and a value of a type parameter into a width still cut at run time (the element store `ArraySet` converts nothing); `-1!word` is
