@@ -2048,6 +2048,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     const FcST* overloadedIndex = NULL;   /* the index of a write through `operator[]` of several overloads: they are chosen with the value */
     const FcST* indexed = NULL;
     const FcST* indexedArray = NULL;   /* (TYPING phase 0: an element of an array of a width) */
+    const FcST* indexedTarget = NULL;   /* (the static type of `a` in `a[i] = x`) */
     int i;
     if (a->target->kind == EK_IdentifierExpr && fcIsTakeExpr(a->value)) CheckTakeIntoCopy(t, ((FcIdentifierExpr*)a->target)->name, a->h.line);
     switch (a->target->kind) {
@@ -2073,6 +2074,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
             FcDict* map;
             CheckIndexKind(t, tt, index, ix->h.line);
             NoteReceiverTypeArgs(t, (FcExpr*)ix, tt);
+            indexedTarget = tt;
             if (tt->kind == STK_Array) { target = tt->element; indexedArray = tt; }
             else if (tt->kind == STK_Class && (setter = FindMethod(t, tt, "SetIndex", 2, &map)) != NULL) {
                 FcLambdaParam* p1 = (FcLambdaParam*)setter->params->items[1];
@@ -2101,6 +2103,12 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
         t->cutStore = a->value->kind == EK_BinaryExpr && ((FcBinaryExpr*)a->value)->left == a->target;
         CheckAssignableAt(t, value, target, a->h.line, what, TC_AssignCode, a->value, parameter);
         if (indexedArray != NULL) { CheckWidthElementStore(t, indexedArray, value, a->value, a->h.line); NoteDynamicElementStore(t, indexedArray, value, a->value); }
+        /* (an element store through an array whose type is not known here - `any a = buf; a[0] = 300`: the run time checks that a number fits the element's
+         * width, like `!` - TYPING 8 phase 4; a compound assignment cuts, as in the width's arithmetic) */
+        else if (a->target->kind == EK_IndexExpr && !t->cutStore && (target == ST_DYNAMIC || stIsDynamic(target)) && overloadedIndex == NULL
+            && (value->kind == STK_Int || value->kind == STK_Float || value->kind == STK_Word || value->kind == STK_Dynamic)) {
+            if (indexedTarget != NULL && (indexedTarget->kind == STK_Dynamic || indexedTarget->kind == STK_Object)) fcSetAdd(t->rr->dynamicElementStores, a);
+        }
         t->cutStore = outerCut;
     }
     if (a->target->kind == EK_IdentifierExpr) {

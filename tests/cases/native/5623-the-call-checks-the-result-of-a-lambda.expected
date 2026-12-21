@@ -1,0 +1,6 @@
+throws: The result of the lambda 'g' is an int, not String.
+2
+2
+throws: The result of the lambda 'g' is of type Dog, not Cat.
+True
+throws: The result of the lambda 'ctx' is an int, not String.

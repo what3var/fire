@@ -1,0 +1,11 @@
+throws: The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes.
+2
+3
+throws: The lambda takes 'Dog' as parameter 1, its declaration passes 'Animal' - a lambda must take every value its declaration passes.
+5
+6
+6
+throws: The lambda takes 'int' as parameter 1, its declaration passes 'string' - a lambda must take every value its declaration passes.
+8
+3
+throws: The lambda takes 'string' as parameter 1, its declaration passes 'Dog' - a lambda must take every value its declaration passes.

@@ -11,7 +11,7 @@ List raw = new List()
 raw.Add("text")
 raw.Add(new Circle())
 raw.Add(7)
-raw.Add(() => 1)
+raw.Add(() => 1); raw.Add('z')
 string s = raw[0]
 Circle c = raw[1]
 int i = raw[2]
@@ -21,7 +21,7 @@ any texts = ["a", "b"]
 string words[] = texts
 any numbers = [[1], [2, 3]]
 int grid[][] = numbers
-char ch = raw[2]
+char ch = raw[4]
 // with a cast or a test: nothing to report
 string s2 = raw[0]!string
 Circle c2 = raw[1]!Circle

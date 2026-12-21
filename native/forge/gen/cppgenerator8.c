@@ -65,7 +65,18 @@ static FgStep xMakeLambda(FgSC* x) {
         const char* on = hasOn ? S(d - 1) : "Undef()";
         const char* dI = fcBufDone(g->c, &defaultsInit);
         const char* cI = fcBufDone(g->c, &caps);
-        E("{ Lam* l = allocLam(%d, %d, %s_t, &%s); l->on = %s;%s%s%s %s = LamV(l); }", proto->paramCount, captures, target->name, owner, on, dI, lambdaTArgs, cI, S(first));
+        const char* pt = "";
+        if (proto->paramTypes && proto->paramTypes->count == proto->paramCount) {   /* (the types of its parameters: CheckLambdaTypes - TYPING phase 4) */
+            FcList* items = fcListNew(g->c);
+            bool typed = false;
+            for (i = 0; i < proto->paramTypes->count; i++) {
+                const char* t = (const char*)proto->paramTypes->items[i];
+                if (t && *t) typed = true;
+                fcListAdd(g->c, items, (void*)CString(g, t ? t : ""));
+            }
+            if (typed) pt = fcFmt(g->c, " static const char* const pt[] = {%s}; l->ptypes = pt;", fgJoin(g->c, items, ", "));
+        }
+        E("{ Lam* l = allocLam(%d, %d, %s_t, &%s); l->on = %s;%s%s%s%s %s = LamV(l); }", proto->paramCount, captures, target->name, owner, on, dI, lambdaTArgs, cI, pt, S(first));
     }
     d = first + 1; SetR(first, true); return Next();
 }
@@ -873,6 +884,26 @@ static FgStep StepCore4(FgSC* x) {
         }
         case OP_MethodRef: Need(1); E("lamOf(%s)->origin = %s;", S(d - 1), CString(g, fgConstStr(x->chunk, ins->a[0]))); return Next();   /* (a method reference: SPEC 4.2.2) */
         case OP_CheckLambdaSignature: Need(1); E("checkLambda(%s, %d);", S(d - 1), ins->a[0]); Check(); return Next();
+        case OP_CheckLambdaTypes: {   /* (TYPING phase 4, R4: a declared class `c:X` also takes the classes X derives from - the VM asks its classes) */
+            FcList* params = fgSplit(g->c, fgConstStr(x->chunk, ins->a[0]), ';');
+            FcBuf b = {0};
+            int p, k;
+            Need(1);
+            fcBufStr(&b, "");
+            for (p = 0; p < params->count; p++) {
+                FcList* alts = fgSplit(g->c, (const char*)params->items[p], ',');
+                if (p) fcBufChar(&b, ';');
+                for (k = 0; k < alts->count; k++) {
+                    const char* alt = (const char*)alts->items[k];
+                    const FcRtClass* r;
+                    if (k) fcBufChar(&b, ',');
+                    fcBufStr(&b, alt);
+                    if (alt[0] == 'c' && alt[1] == ':') for (r = fgClassOf(g, alt + 2); r && (r = r->base) != NULL; ) fcBufFmt(&b, ",c:%s", r->name);
+                }
+            }
+            E("checkLambdaTypes(%s, %s, NULL, NULL);", S(d - 1), CString(g, fcBufDone(g->c, &b)));
+            Check(); return Next();
+        }
         case OP_CheckUnit: return xCheckUnit(x);
         case OP_FormatValue: {
             const char* spec;
@@ -1073,6 +1104,16 @@ static FgStep StepCore4(FgSC* x) {
             if (elemType != -1) { SetT(d - 1, elemType); g->kindsKept = true; }
             return Next();
         }
+        case OP_CheckElementWidth:   /* [array, index, value] through an array whose type is not known: the value fits the element's width (TYPING 8 phase 4) */
+            Need(3);
+            {
+                const char* v = S(d - 1);
+                const char* a = S(d - 3);
+                E("if (%s.kind == K_Buffer || %s.kind == K_Array) %s = checkElementWidth(%s, %s);", a, a, v, a, v);
+            }
+            Check();
+            SetT(d - 1, TypeUnknown);
+            return Next();
         case OP_ArraySet:
             if (xArraySetBuffer(x, &r) || xArraySetScalar(x, &r) || xArraySetTyped(x, &r) || xArraySetSpec(x, &r)) return r;
             Need(3);

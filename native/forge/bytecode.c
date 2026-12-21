@@ -504,7 +504,8 @@ static int fcDkOf(const FcTypeRef* type, const FcExpr* initializer) {
     if (streq0(type->baseName, "float")) return (TAG_Float + 1) | unitless | nonNull;
     if (streq0(type->baseName, "bool")) return (TAG_Bool + 1) | nonNull;
     if (streq0(type->baseName, "word") && type->nonNull) return (TAG_Word + 1) | nonNull;
-    if (streq0(type->baseName, "char") && type->nonNull) return (TAG_Char + 1) | nonNull;
+    /* (a `char` without `defined` too: it takes a char or undefined - a string, an int, a float from `any` is the ArgumentException, TYPING 4.5, R1) */
+    if (streq0(type->baseName, "char")) return (TAG_Char + 1) | nonNull;
     return 0;
 }
 static int fcDkOfStore(const FcTypeRef* type, const FcExpr* initializer) {

@@ -1304,6 +1304,27 @@ static Value jsBuildJsonObject(JsReader* r, JsNode* o, OwnList* owner, const cha
     return obj;
 }
 
+/* Does a value read from JSON fit the type it is read for (TYPING 2, P3 - R6)? 1 yes, 0 no, -1 the program cannot tell (native: no TArg of that text). The VM
+ * defines FIRE_JSON_FITS (its type texts); a native program asks the TArg of the text (the generator registers the declared types JSON reads into). */
+#ifndef FIRE_JSON_FITS
+static int jsFits(Value v, const char* type) { const TArg* t = jsonTArgFor(type); if (!t) return -1; return fitsTArg(&v, t) ? 1 : 0; }
+#define FIRE_JSON_FITS jsFits
+#endif
+/* A type that no JSON object is read into without a `$type` (a number, a string, a bool, a char, a word, a buffer, an array, a List, an enum). */
+static bool jsNoObjectType(JsCtx* J, const char* type) {
+    static const char* const values[] = {"int", "byte", "long", "short", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float", "double",
+        "float32", "float64", "bool", "char", "string", "word", "buffer", "lambda"};
+    size_t k;
+    for (k = 0; k < sizeof values / sizeof values[0]; k++) if (jsEq(type, values[k])) return true;
+    return jsEndsWith(type, "[]") || jsEq(jsPlain(J, type), "List") || jsEnumIndex(type) != 0;
+}
+/* A typed slot read from an object with `$type` (or a List from `$values`): the class it names must fit the declared type - `$type` "Cat" is no `Dog`, "List<string>"
+ * no `List<int>` (TYPING 8 phase 4, R6): "$.d: expected 'Dog', found 'Cat'." */
+static Value jsCheckDeclared(JsReader* r, Value v, const char* type, const char* named, const char* path) {
+    if (r->J->failed || v.kind == K_Undefined || type[0] == 0 || jsEq(type, "any") || jsEq(type, "class") || jsEq(type, named)) return v;
+    if (FIRE_JSON_FITS(v, type) == 0) return jsMismatch(r, path, type, jsCat3(r->J, "'", named, "'"));
+    return v;
+}
 static Value jsBuildObject(JsReader* r, JsNode* o, const char* type, OwnList* owner, const char* path, uint32_t unit, JsSlot slot) {
     JsCtx* J = r->J;
     JsNode *refNode, *idNode, *numberNode, *ch, *b64, *t, *values;
@@ -1354,10 +1375,22 @@ static Value jsBuildObject(JsReader* r, JsNode* o, const char* type, OwnList* ow
     t = jsNodeGet(o, "$type");
     declared = t && t->kind == JN_STRING ? jsUtf8(J, t->str, t->slen) : type;
     values = jsNodeGet(o, "$values");
-    if (values && values->kind == JN_ARRAY)
-        return jsBuildArray(r, values, declared[0] && jsEq(jsPlain(J, declared), "List") ? declared : type, owner, path, hasId, id);
-    if (declared[0] == 0 || jsEq(declared, "any") || jsEq(declared, "class") || jsEq(declared, "JsonObject")) return jsBuildJsonObject(r, o, owner, path, hasId, id);
-    return jsBuildInstance(r, o, declared, owner, path, hasId, id);
+    if (values && values->kind == JN_ARRAY) {
+        const char* as = declared[0] && jsEq(jsPlain(J, declared), "List") ? declared : type;
+        Value v = jsBuildArray(r, values, as, owner, path, hasId, id);
+        return as == declared && declared != type ? jsCheckDeclared(r, v, type, declared, path) : v;
+    }
+    if (declared[0] == 0 || jsEq(declared, "any") || jsEq(declared, "class") || jsEq(declared, "JsonObject")) {
+        /* (an object without `$type` where a number, a string, an array or a List is declared is none of them - not an empty List: R6) */
+        if (declared == type || !type[0] || jsEq(type, "any") || jsEq(type, "class") || jsEq(type, "JsonObject")) {
+            if (type[0] && jsNoObjectType(J, type)) return jsMismatch(r, path, type, "an object");
+            return jsBuildJsonObject(r, o, owner, path, hasId, id);
+        }
+        return jsMismatch(r, path, type, jsCat3(J, "'", declared, "'"));
+    }
+    if (declared == type && jsNoObjectType(J, type)) return jsMismatch(r, path, type, "an object");
+    if (declared != type && type[0] && jsNoObjectType(J, type) && !jsEq(jsPlain(J, type), "List")) return jsMismatch(r, path, type, jsCat3(J, "'", declared, "'"));
+    return declared == type ? jsBuildInstance(r, o, declared, owner, path, hasId, id) : jsCheckDeclared(r, jsBuildInstance(r, o, declared, owner, path, hasId, id), type, declared, path);
 }
 
 static Value jsBuild(JsReader* r, JsNode* node, const char* type, OwnList* owner, const char* path, uint32_t unit, JsSlot slot) {

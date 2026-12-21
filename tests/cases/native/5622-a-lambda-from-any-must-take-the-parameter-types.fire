@@ -1,0 +1,29 @@
+// TYPING phase 4 (R4): a lambda going into a lambda declaration from `any` must take the types of the declaration's parameters (parameters are `in`):
+// the run time compares the types the lambda was written with; a parameter without a type takes everything, a base class takes its derived ones
+class H {
+    public static string Try(lambda f) { try { return "" + f() } catch (ArgumentException e) { return "throws: " + e.Message } }
+    public static int Apply(int lambda<Dog> f) { return f(new Dog()) }
+    public static int Twice(int x) { return x * 2 }
+}
+class Animal { }
+class Dog : Animal { }
+any f1 = (string s) => 1
+any f2 = (x) => 2
+any f3 = (Animal a) => 3
+any f4 = (Dog d) => 4
+any f5 = (float x) => 5
+any f6 = (class c) => 6
+int lambda<int> twice = H.Twice
+any m = twice
+print(H.Try(() => { int lambda<int> g = f1; return "in" }))
+print(H.Try(() => { int lambda<int> g = f2; return g(1) }))
+print(H.Try(() => { int lambda<Dog> g = f3; return g(new Dog()) }))
+print(H.Try(() => { int lambda<Animal> g = f4; return "in" }))
+print(H.Try(() => { int lambda<int> g = f5; return g(1) }))
+print(H.Try(() => { int lambda<Dog> g = f6; return g(new Dog()) }))
+print(H.Try(() => { int lambda<int[]> g = f6; return g([1]) }))
+print(H.Try(() => { int lambda<string> g = m; return "in" }))
+print(H.Try(() => { int lambda<int> g = m; return g(4) }))
+print(H.Try(() => H.Apply(f3)))
+print(H.Try(() => H.Apply(f1)))
+//# name: a lambda from any must take the types of the declared parameters (TYPING phase 4)

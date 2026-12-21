@@ -1,0 +1,32 @@
+// TYPING phase 4: a number stored through an array whose type the compiler does not know (`any`) must fit the element's width - like `!`, not cut;
+// a value of a type parameter going into a width is checked as well (a `T` that is an int of 300 into a `byte`)
+class H {
+    public static string Try(lambda f) { try { return "" + f() } catch (Exception e) { return "throws: " + e.Message } }
+}
+class Box<T> {
+    public T v
+    public byte Get() { return this.v }
+    public undefined Put(byte b[]) { b[0] = this.v }
+}
+class G { public static byte Gen<U>(U u) { return u } }
+byte buf[] = new byte[2]
+any a = buf
+print(H.Try(() => { a[0] = 300; return a[0] }))
+print(H.Try(() => { a[1] = 7; return a[1] }))
+int[8] w8[] = [1, 2]
+any b = w8
+print(H.Try(() => { b[0] = 300; return b[0] }))
+print(H.Try(() => { b[1] = -100; return b[1] }))
+word wb[] = new word[2]
+any c = wb
+print(H.Try(() => { c[0] = -1; return c[0] }))
+print(H.Try(() => { c[1] = 5; return c[1] }))
+var bx = new Box<int>()
+bx.v = 300
+print(H.Try(() => bx.Get()))
+print(H.Try(() => { bx.Put(buf); return buf[0] }))
+bx.v = 200
+print(H.Try(() => bx.Get()))
+print(H.Try(() => G.Gen(300)))
+print(H.Try(() => G.Gen(3)))
+//# name: a store through an array of unknown type is checked like '!' (TYPING phase 4)

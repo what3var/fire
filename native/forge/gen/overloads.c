@@ -35,7 +35,8 @@ static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descri
     if (streq0(descriptor, "k:string")) return FG_EXACT(fcFmt(g->c, "%s.kind == K_String", v));
     if (streq0(descriptor, "k:lambda")) return FG_EXACT(fcFmt(g->c, "%s.kind == K_Lambda", v));
     if (streq0(descriptor, "k:array")) return FG_EXACT(fcFmt(g->c, "(%s.kind == K_Array || %s.kind == K_Buffer)", v, v));
-    if (streq0(descriptor, "k:class")) return fcFmt(g->c, "(%s.kind == K_Class ? %d : %s)", v, FGOV_ObjectScore, orUndefined);
+    /* (`class` takes an object, an array and a buffer - TYPING 2) */
+    if (streq0(descriptor, "k:class")) return fcFmt(g->c, "(%s.kind == K_Class || %s.kind == K_Array || %s.kind == K_Buffer ? %d : %s)", v, v, v, FGOV_ObjectScore, orUndefined);
     if (streq0(descriptor, "k:word")) return fcFmt(g->c, "(%s.kind == K_Word ? %d : %s.kind == K_Int ? %d : %s)", v, FGOV_ExactKind, v, FGOV_IntToWord, orUndefined);
 #undef FG_EXACT
     name = descriptor + 2;

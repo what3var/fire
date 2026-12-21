@@ -1702,6 +1702,7 @@ typedef struct Lam {
     Value (*dflt)(Value lam, uint32_t index);   /* the default value of parameter `index` (null: the lambda has none) */
     TArgs targs;      /* the type arguments of the generic code it was made in that its body uses (null: none) */
     const char* origin;   /* a method reference (`obj.Method`, `Class.Method` as a value - SPEC 4.2.2): the method it calls (null: a lambda written as one) */
+    const char* const* ptypes;   /* the types of its parameters as overload descriptors ("k:int", "c:Dog", "": any; nparams of them - TYPING phase 4, R4), null: not known */
 #ifdef FIRE_REFLECTION
     const char* const* sel;   /* a selector lambda (`c => c.radius`): the member chain (SPEC 8.13), else null */
     uint32_t nsel;
@@ -4501,6 +4502,7 @@ FIRE_FN Lam* allocLamBare(uint32_t nparams, uint32_t ncaps, Value (*fn)(Value, c
     l->dflt = NULL;
     l->targs = NULL;
     l->origin = NULL;
+    l->ptypes = NULL;
 #ifdef FIRE_REFLECTION
     l->sel = NULL;
     l->nsel = 0;
@@ -4535,6 +4537,7 @@ FIRE_FN Value lamCopy(Value lam, bool deep, OwnList* owner) {
     l->dflt = a->dflt;
     l->targs = a->targs;
     l->origin = a->origin;
+    l->ptypes = a->ptypes;
 #ifdef FIRE_REFLECTION
     l->sel = a->sel;
     l->nsel = a->nsel;
@@ -4744,6 +4747,58 @@ FIRE_FN void checkLambda(Value v, int nparams) {
     }
 }
 
+/* CheckLambdaTypes (TYPING phase 4, R4): a lambda going into a declaration `lambda<P1, ...>` must take every value of each Pi (parameters are `in`):
+ * `declared` holds per parameter (separated by `;`) the descriptors of the lambda parameter types that take Pi (separated by `,`; a parameter that is
+ * not checked is empty). A parameter of the lambda that is not typed (or `any`, a type parameter) takes everything; a lambda whose types are not known
+ * (made by code compiled before) passes. `isOf(ctx, a, b)`: the class `a` is `b` or derives from it (the VM; the native code passes null and lists the
+ * base classes in `declared`). */
+FIRE_FN void checkLambdaTypes(Value v, const char* declared, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
+    const Lam* l;
+    const char* d = declared;
+    uint32_t i;
+    if (v.kind != K_Lambda || (l = lamOf(v))->ptypes == NULL) return;
+    for (i = 0; i < l->nparams && *d; i++) {
+        const char* end = strchr(d, ';');
+        size_t n = end ? (size_t)(end - d) : strlen(d);
+        const char* actual = l->ptypes[i] ? l->ptypes[i] : "";
+        if (n > 0 && *actual && actual[0] != 'g') {
+            bool ok = false;
+            const char* alt = d;
+            size_t an = strlen(actual);
+            while (alt < d + n && !ok) {
+                const char* sep = (const char*)memchr(alt, ',', (size_t)(d + n - alt));
+                size_t k = sep ? (size_t)(sep - alt) : (size_t)(d + n - alt);
+                if (k == an && memcmp(alt, actual, an) == 0) ok = true;
+                /* (a lambda parameter of an interface: which classes and interfaces are of it is not known here - the lambda checks its argument when it is called) */
+                else if ((alt[0] == 'i' || alt[0] == 'c') && actual[0] == 'i') ok = true;
+                /* (the declared class `c:X`: a lambda parameter of a class X derives from; the native code lists those classes in `declared` and has no isOf) */
+                else if (alt[0] == 'c' && actual[0] == 'c' && isOf) {
+                    char name[160];
+                    if (k - 2 < sizeof name) { memcpy(name, alt + 2, k - 2); name[k - 2] = 0; ok = isOf(ctx, name, actual + 2); }
+                }
+                alt = sep ? sep + 1 : d + n;
+            }
+            if (!ok) {
+                char text[300], want[120];
+                const char* first = d;
+                size_t k = (size_t)((const char*)(memchr(d, ',', n) ? memchr(d, ',', n) : d + n) - d);
+                if (k > 2 && first[1] == ':') { first += 2; k -= 2; }
+                if (k >= sizeof want) k = sizeof want - 1;
+                memcpy(want, first, k); want[k] = 0;
+                snprintf(text, sizeof text, "The lambda takes '%s' as parameter %u, its declaration passes '%s' - a lambda must take every value its declaration passes.",
+                    actual[1] == ':' ? actual + 2 : actual, (unsigned)i + 1, want);
+#ifndef FIRE_LIBRARY
+                fireError("ArgumentException", text);
+#else
+                fatal(text);
+#endif
+                return;
+            }
+        }
+        d = end ? end + 1 : d + n;
+    }
+}
+
 /* A value does not have the unit that its declaration demands (an UnitMismatchException; defined with the exceptions). */
 FIRE_FN void unitMismatch(Value v, Value expectedText);
 
@@ -4772,9 +4827,11 @@ FIRE_COLD FIRE_FN Value guardKindSlow(Value v, uint8_t kind, bool unitless, cons
     }
     if (v.kind == K_Int) v.reserved = 0;   /* (an `int` takes the number of a value of an enum: DeclaredKind.Accept of the VM) */
     if (v.kind == kind) return v;
+    if (kind == K_Int && v.kind == K_Char) return Int((int64_t)v.i, 0);   /* (a char widens into an int as its code - TYPING 4.2, as the compiler does it) */
     if (kind == K_Float && v.kind == K_Int) return Float((Real)v.i, v.unit);
     if (kind == K_Float && v.kind == K_Word) return Float(wordReal(v));   /* (a word as its unsigned value) */
-    snprintf(text, sizeof text, "%s is %s, not %s.", what, kind == K_Int ? "an int" : kind == K_Float ? "a float" : "a bool", coerceKindName(v.kind));
+    snprintf(text, sizeof text, "%s is %s, not %s.", what, kind == K_Int ? "an int" : kind == K_Float ? "a float" : kind == K_Char ? "a char" : kind == K_Word ? "a word" : "a bool",
+        coerceKindName(v.kind));
     fireError("ArgumentException", text);
     return Undef();
 }
@@ -8765,6 +8822,25 @@ FIRE_FN Value arrayGet(Value a, Value i) {
 
 /* `a[i] = v`; the array holds a count of the new element and lets go of the old one. The result is the value stored: of a typed array the converted one
  * (`a[0] = 300` in an int[8] array is 44), which is also what the assignment yields. */
+/* CheckElementWidth (TYPING 8 phase 4): a number stored through an array whose static type is not known (`any a = buf; a[0] = 300`) must fit the width of its
+ * element - a byte buffer, a word buffer, an array of a width (`int[8]`, `float[32]`) - like `!`: else the ArgumentException; the element store itself
+ * (arraySet) cuts, as a compound assignment does. A value that is no number, an array without a width or with a unit, anything else: left to the store. */
+FIRE_FN Value checkElementWidth(Value a, Value v) {
+    if (!(v.kind == K_Int || v.kind == K_Word || v.kind == K_Float) || !(a.kind == K_Buffer || a.kind == K_Array) || !leafAlive(a)) return v;
+    if (a.kind == K_Buffer) {
+        if (bufOf(a)->elem == 1) return v.kind == K_Float ? v : convertWidthChecked(v, 8, false, true);
+        return v.kind == K_Float ? v : wordOfChecked(v, true);
+    }
+    {
+        const ArrTyped* t = arrOf(a)->typed;
+        uint8_t e;
+        if (!t || (t->flags & (TU_CLASS | TU_UNIT | TU_DIMONLY | TU_ANY))) return v;
+        e = t->elem;
+        if (e == E_I8 || e == E_I16 || e == E_I32 || e == E_U8) return v.kind == K_Float ? v : convertWidthChecked(v, arrElemBits(e), false, e == E_U8);
+        if (e == E_F8 || e == E_F16 || e == E_F32) return v.kind == K_Word ? v : convertWidthChecked(v, arrElemBits(e), true, false);
+        return v;
+    }
+}
 FIRE_FN Value arraySet(Value a, Value i, Value v) {
     char text[160];
     if (FIRE_LIKELY(a.kind == K_Array && i.kind == K_Int)) {
@@ -14559,6 +14635,7 @@ FIRE_FN Value lamTakeCopy(Value v, OwnList* travel, uint32_t rc) {
     l->dflt = a->dflt;
     l->targs = a->targs;
     l->origin = a->origin;
+    l->ptypes = a->ptypes;
 #ifdef FIRE_REFLECTION
     l->sel = a->sel;
     l->nsel = a->nsel;

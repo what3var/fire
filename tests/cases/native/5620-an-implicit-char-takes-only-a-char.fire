@@ -1,0 +1,24 @@
+// TYPING 4.5, phase 4 (R1): a `char` without `defined` - a local, a parameter, a return value - takes a char or undefined; a string, an int or a float
+// from `any` is the ArgumentException, as for `defined char`. A char from `any` still goes into an int as its code (TYPING 4.2).
+class H {
+    public static string Try(lambda f) { try { return "" + f() } catch (ArgumentException e) { return "throws: " + e.Message } }
+    public static char P(char c) { return c }
+    public static char R(any x) { return x }
+}
+any s = "ab"
+any i = 65
+any fl = 1.5
+any ch = 'z'
+print(H.Try(() => { char c = s; return c }))
+print(H.Try(() => { char c = i; return c }))
+print(H.Try(() => { char c = fl; return c }))
+print(H.Try(() => { char c = ch; return c }))
+print(H.Try(() => H.P(s)))
+print(H.Try(() => H.P(i)))
+print(H.Try(() => H.R(s)))
+print(H.Try(() => H.R(i)))
+print(H.Try(() => H.R(ch)))
+print(H.Try(() => { char c = undefined; return "u" }))
+print(H.Try(() => { int n = ch; return n }))
+print(H.Try(() => { float f = ch; return f }))
+//# name: an implicit char takes only a char or undefined (TYPING 4.5, phase 4)
