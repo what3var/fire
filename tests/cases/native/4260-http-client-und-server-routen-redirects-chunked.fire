@@ -34,7 +34,7 @@ fire {
     server.Route("GET", "/big", func (r) => Http.Response.FromText("0123456789".Replace("0", "ab").Replace("1", "cd") + "x"))
     server.Route("POST", "/size", func (r) => "" + r.Body.length)
     server.Route("GET", "/none", func (r) => undefined)
-    server.OnError(func (e) => print("server error: " + e.Message))
+    server.OnError(func (Exception e) => print("server error: " + e.Message))
     var served = 0
     while (served < 18) {
         if (server.ServeOne(10000)) { served = served + 1 }

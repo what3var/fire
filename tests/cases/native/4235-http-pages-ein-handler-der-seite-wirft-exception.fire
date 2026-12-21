@@ -28,7 +28,7 @@ class Seen { public List lines = new List() }
 var seen = new Seen()
 var server = new Http.AppServer("127.0.0.1", 0)
 var pages = new Http.Pages("Bad")
-pages.OnError(func (any e) on seen => { lines.Add(e.Phase + " " + e.Page + " " + e.Path + " " + e.Type + ": " + e.Message + " ids " + e.Circuit.Length + " " + e.Session.Length) })
+pages.OnError(func (Http.PageError e) on seen => { lines.Add(e.Phase + " " + e.Page + " " + e.Path + " " + e.Type + ": " + e.Message + " ids " + e.Circuit.Length + " " + e.Session.Length) })
 server.PushTo(new Http.Sessions()).PushTo(pages)
 int port = server.Port
 int done = 0
