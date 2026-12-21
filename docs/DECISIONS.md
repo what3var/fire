@@ -14,6 +14,20 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 21.12.2026 (4): Einheiten-Casts über Dimensionen (R5), typisierte Lambdas in `lambda<any>`
+
+**Frage 1** (R5, TYPING Phase 4): `x:cm` und der Cast `x!int:cm` rechnen einen Wert einer anderen Dimension um (`5kg:cm` ist `5000cm`), auch
+für einen Wert aus `any`; eine Deklaration `int x : cm` wirft dagegen die `UnitMismatchException`. Soll der Cast bei einer anderen Dimension werfen?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Da habe ich mir nochmal Gedanken zu gemacht. Wir sollten das erlauben, da es ja auch ein cast
+ist. Allerdings sollte es eine Warnung geben, wenn die Dimension eine andere ist (und das einfache : genutzt wird)"**
+
+**Frage 2** (R4, TYPING Phase 4): `lambda<any> f = (int x) => ...` geht heute durch (Typprüfer und Laufzeit); erst der Aufruf `f("a")` wirft im
+Lambda. Streng nach der Regel (Parameter sind `in`) passt ein Lambda, das nur `int` nimmt, nicht in eine Deklaration, die jeden Wert übergibt.
+Lassen oder streng?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Das sollten wir streng handhaben."**
+
 ### Nachtrag 21.12.2026 (3): Feature-Stufe 3 (`CheckedElements`), jedes Programm ist Stufe 3
 
 **Frage** (aus TYPING Phase 4): Die neuen prüfenden Befehle `CheckElementWidth` (Schreiben über ein Array unbekannten Typs, Werte eines
