@@ -70,6 +70,8 @@ müsste auch schon bei der übergabe an den konstruktor werfen. Das sollte auf j
 
 **Antwort des Besitzers, 21.12.2026** (wörtlich): **"Die Erweiterung, wie du sie beschreibst, wäre schön."**
 
+Vorschlag dazu: [ARRAY_EXTENSIONS](spec/ARRAY_EXTENSIONS.md) (21.12.2026, noch nicht gebaut; die offenen Punkte in Abschnitt 7 entscheidet der Besitzer).
+
 **Umgesetzt** (21.12.2026; Fragen 1, 2 und 3b - 3a ist offen): (2) Jede Stelle, an der ein Lambda in eine Lambda-Deklaration geht, prüft Anzahl und
 Typen seiner Parameter wie eine Deklaration (`CheckLambdaSignature`, `CheckLambdaTypes`): auch die Zuweisung an eine vorhandene Variable, ein Feld (auch
 über `this` und ein anderes Objekt), eine Property, ein statisches Feld, ein Element eines Arrays oder einer `List`, ein `with` und ein `return` - VM und
