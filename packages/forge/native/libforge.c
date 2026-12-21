@@ -14913,11 +14913,11 @@ static bool fcBufferMethodsHas(const char* name);
 static bool fcBuiltinHas(FcVK kind, bool isEnum, const char* name) {
     if (streq0(name, "ToString")) return true;
     switch (kind) {
-        case FVK_String: return streq0(name, "Length") || streq0(name, "length") || streq0(name, "ToBytes") || streq0(name, "ToUnicode");
+        case FVK_String: return streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count") || streq0(name, "ToBytes") || streq0(name, "ToUnicode");
         case FVK_Char: return streq0(name, "ToByte") || streq0(name, "ToUnicode");
         case FVK_Int: return streq0(name, "ToChar") || (isEnum && (streq0(name, "ToString") || streq0(name, "HasFlag")));
-        case FVK_Array: return fcIsOwnership(name) || streq0(name, "Length") || streq0(name, "length") || streq0(name, "GetEnumerator");
-        case FVK_Buffer: return fcIsOwnership(name) || streq0(name, "Length") || streq0(name, "length") || streq0(name, "littleEndian") || streq0(name, "GetEnumerator")
+        case FVK_Array: return fcIsOwnership(name) || streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count") || streq0(name, "GetEnumerator");
+        case FVK_Buffer: return fcIsOwnership(name) || streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count") || streq0(name, "littleEndian") || streq0(name, "GetEnumerator")
             || streq0(name, "ToString") || streq0(name, "ToUnicode") || streq0(name, "ToUnicodeChar") || streq0(name, "ToLittleEndian") || streq0(name, "ToBigEndian") || fcBufferMethodsHas(name);
         case FVK_Lambda: return fcIsOwnership(name);
     }
@@ -15303,7 +15303,7 @@ static bool CheckRawFormAssignable(FcTC* t, const FcST* value, const FcST* targe
  *  - an interface's type parameter declared `out T` is covariant, `in T` contravariant (3.2) - also through the interfaces an interface extends and the
  *    interfaces a class implements, with the type arguments mapped (AsBase);
  *  - a lambda type is `<in P..., out R>` (3.3);
- *  - arrays are invariant (3.4), but an array is an `IEnumerable<out T>` of its element type, a string an `IEnumerable<char>` (4.8);
+ *  - arrays are invariant (3.4), but an array is an `IEnumerable<out T>` and an `IReadOnlyList<out T>` of its element type, a string of `char` (4.8);
  *  - `class` takes an object, an array and a buffer - not a number, a char, a bool, a string, a lambda (2);
  *  - classes and interfaces go up, not down (SPEC 5.1): a downcast needs a cast.
  * Single values and the elements of containers of value types keep the conversions of before for now (TYPING 8 phase 3: `TN03`, `TN04`). */
@@ -15314,7 +15314,9 @@ static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const 
 static bool RelNo(const char** why, const char* text) { if (why) *why = text; return false; }
 static bool RelOpen(const FcST* x) { return x == NULL || stIsDynamic(x) || x->typeParam != NULL || x->kind == STK_Undefined; }
 static bool RelSameName(FcTC* t, const char* a, const char* b) { return streq0(a, b) || (a && b && streq0(PlainName(t, a), PlainName(t, b))); }
-static bool IsEnumerableName(FcTC* t, const char* cls) { return cls != NULL && streq0(PlainName(t, cls), "IEnumerable"); }
+/* IEnumerable or IReadOnlyList: what an array, a buffer and a string are of - their element type (TYPING 4.8; IReadOnlyList with `Count` since DECISIONS
+ * Nachtrag 21.12.2026) */
+static bool IsEnumerableName(FcTC* t, const char* cls) { return cls != NULL && (streq0(PlainName(t, cls), "IEnumerable") || streq0(PlainName(t, cls), "IReadOnlyList")); }
 /* the variance of the k-th type parameter of a class or an interface by its name (0 invariant, 1 `out`, 2 `in`) */
 static int RelVariance(FcTC* t, const char* cls, int k) {
     int v = InterfaceVariance(t, cls, k);
@@ -15357,18 +15359,21 @@ static const char* ReaderHint(FcTC* t, const FcST* v, const FcST* w) {
     const char* names[2] = { "IReadOnlyList", "IEnumerable" };
     const char* found[2] = { NULL, NULL };
     int i, n = 0;
-    if (w->kind == STK_Array) {
-        FcList* args = fcListNew(TC_);
-        const FcST* e;
-        fcListAdd(TC_, args, (void*)w->element);
-        e = stClassOf(TC_, "IEnumerable", args);
-        return TypeFitsAt(t, v, e, REL_VALUE, 0, NULL) ? TF(t, "; a reader takes an '%s'", S_(t, e)) : "";
-    }
-    if (v->kind != STK_Class || w->kind != STK_Class || IsInterface(t, w->cls)) return "";
-    for (i = 0; i < 2; i++) {
-        const FcST* as;
-        if (!fcDictHas(&t->interfaces, names[i]) || (as = AsBase(t, w, names[i])) == NULL || as->args == NULL) continue;
-        if (TypeFitsAt(t, v, as, REL_VALUE, 0, NULL)) found[n++] = S_(t, as);
+    if (w->kind == STK_Array) {   /* (an array is an IReadOnlyList<T> and an IEnumerable<T> of its element type: 3.4) */
+        for (i = 0; i < 2; i++) {
+            FcList* args = fcListNew(TC_);
+            const FcST* e;
+            fcListAdd(TC_, args, (void*)w->element);
+            e = stClassOf(TC_, names[i], args);
+            if (fcDictHas(&t->interfaces, names[i]) && TypeFitsAt(t, v, e, REL_VALUE, 0, NULL)) found[n++] = S_(t, e);
+        }
+    } else {
+        if (v->kind != STK_Class || w->kind != STK_Class || IsInterface(t, w->cls)) return "";
+        for (i = 0; i < 2; i++) {
+            const FcST* as;
+            if (!fcDictHas(&t->interfaces, names[i]) || (as = AsBase(t, w, names[i])) == NULL || as->args == NULL) continue;
+            if (TypeFitsAt(t, v, as, REL_VALUE, 0, NULL)) found[n++] = S_(t, as);
+        }
     }
     if (n == 2) return TF(t, "; a reader takes an '%s' or an '%s'", found[0], found[1]);
     if (n == 1) return TF(t, "; a reader takes an '%s'", found[0]);
@@ -15451,18 +15456,18 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
                 ? TF(t, " (%s)", RelClassText(t, v->element->cls, w->element->cls)) : ""));
     }
     if ((v->kind == STK_Array || v->kind == STK_String) && w->kind == STK_Class && IsEnumerableName(t, w->cls)) {
-        /* (an array is an `IEnumerable<out T>` of its element type, a buffer of `byte`, a string of `char` - TYPING 4.8) */
+        /* (an array is an `IEnumerable<out T>` and an `IReadOnlyList<out T>` of its element type, a buffer of `byte`, a string of `char` - TYPING 4.8) */
         const FcST* e = v->kind == STK_String ? ST_CHAR : v->element;
         const FcST* want = w->args && w->args->count == 1 ? (const FcST*)w->args->items[0] : NULL;
         const char* inner = NULL;
         if (want == NULL || e == NULL || RelOpen(want) || RelOpen(e)) return true;
         if (IsValueOrText(e) || IsValueOrText(want)) { if (IsValueOrText(e) && IsValueOrText(want) && SameValueType(e, want)) return true; }   /* (no conversion inside: a byte[] is no IEnumerable<int>, 4.1) */
         else if (TypeFitsAt(t, e, want, REL_ELEMENT, depth + 1, &inner)) return true;
-        return RelNo(why, TF(t, "%s is an 'IEnumerable<%s>', no '%s'%s", v->kind == STK_String ? "a string" : v->element && v->element->raw ? "a buffer" : TF(t, "an array of '%s'", S_(t, e)),
-            S_(t, e), S_(t, w), inner ? TF(t, " (%s)", inner) : IsValueOrText(e) || IsValueOrText(want) ? " - no conversion inside a container" : ""));
+        return RelNo(why, TF(t, "%s is an '%s<%s>', no '%s'%s", v->kind == STK_String ? "a string" : v->element && v->element->raw ? "a buffer" : TF(t, "an array of '%s'", S_(t, e)),
+            PlainName(t, w->cls), S_(t, e), S_(t, w), inner ? TF(t, " (%s)", inner) : IsValueOrText(e) || IsValueOrText(want) ? " - no conversion inside a container" : ""));
     }
-    if (v->kind == STK_Array && w->kind == STK_Class && v->element)   /* (an array implements no other interface - no IReadOnlyList<T>: no Count) */
-        return RelNo(why, TF(t, "%s is an 'IEnumerable<%s>' and a 'class', no '%s'", v->element->raw ? "a buffer" : TF(t, "an array of '%s'", S_(t, v->element)),
+    if (v->kind == STK_Array && w->kind == STK_Class && v->element)   /* (an array implements no other interface) */
+        return RelNo(why, TF(t, "%s is an 'IReadOnlyList<%s>' and a 'class', no '%s'", v->element->raw ? "a buffer" : TF(t, "an array of '%s'", S_(t, v->element)),
             S_(t, v->element), S_(t, w)));
     if (v->kind == STK_Array || w->kind == STK_Array || v->kind == STK_Lambda) {
         if (v->kind == STK_Lambda && w->kind == STK_Lambda) {
@@ -16633,7 +16638,7 @@ static int StaticScore(FcTC* t, const FcST* arg, FcLambdaParam* p, FcMethodDecl*
         case STK_Class: {
             int distance;
             if (arg->kind == STK_Object) return TC_Unknown;
-            if (arg->kind == STK_Array && streq0(declared->cls, "IEnumerable")) return OV_InterfaceScore;
+            if (arg->kind == STK_Array && IsEnumerableName(t, declared->cls)) return OV_InterfaceScore;
             if (arg->kind != STK_Class || arg->cls == NULL || declared->cls == NULL) return TC_NoMatch;
             if (fcDictHas(&t->interfaces, declared->cls))
                 return Implements(t, arg->cls, declared->cls) || (IsInterface(t, arg->cls) && fcListHasStr(InterfaceClosure(t, arg->cls), declared->cls)) ? OV_InterfaceScore
@@ -19817,7 +19822,7 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
         else ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line);
     }
     if (target->kind == STK_Class && (member = FindMember(t, target, m->name)) != NULL) return member;
-    if ((target->kind == STK_Array || target->kind == STK_String) && (streq0(m->name, "length") || streq0(m->name, "Length"))) return ST_INT;
+    if ((target->kind == STK_Array || target->kind == STK_String) && (streq0(m->name, "length") || streq0(m->name, "Length") || streq0(m->name, "Count"))) return ST_INT;
     return ST_DYNAMIC;
 }
 
@@ -19999,7 +20004,7 @@ static bool ValueHasMember(FcTC* t, const FcST* target, const char* name) {
     FcClassDecl* ext;
     int min, max, gap, i;
     if (IsOwnershipName(name) || BuiltinValueMethod(target, name, &min, &max, &gap)) return true;
-    if ((target->kind == STK_String || target->kind == STK_Array) && (streq0(name, "Length") || streq0(name, "length"))) return true;
+    if ((target->kind == STK_String || target->kind == STK_Array) && (streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count"))) return true;
     if (MayBeBuffer(target) && streq0(name, "littleEndian")) return true;
     if (streq0(name, "Bits") && target->kind != STK_Array && target->kind != STK_Lambda && target->kind != STK_String) return true;
     if ((ext = ValueExtension(t, target)) != NULL)
@@ -20033,7 +20038,7 @@ static void ReportMissingValueMethod(FcTC* t, const char* name, int line, const 
             fcListAdd(TC_, texts, (void*)ArityText(t, ((FcMethodDecl*)s)->params));
         }
     if (!found) {
-        bool property = (target->kind == STK_String || target->kind == STK_Array) && (streq0(name, "Length") || streq0(name, "length"));
+        bool property = (target->kind == STK_String || target->kind == STK_Array) && (streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count"));
         report(t, TC_UnknownMemberCode, TF(t, property ? "'%s' has no method '%s' - it is a property: '.%s' without '()'" : "'%s' has no method '%s'", S_(t, target), name, name), line);
     } else if (!anyFits)
         report(t, TC_ArgumentCode, TF(t, "'%s' of '%s' takes %s argument(s), not %d", name, S_(t, target), fcJoinDistinct(t, texts, " or "), argc), line);
@@ -21045,7 +21050,7 @@ static void Bind(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* arg
         const char* generic = GenericName(t, PlainName(t, type->baseName), type->typeArgs->count);
         FcList* actual = NULL;
         int i;
-        if (arg->kind == STK_Array && streq0(PlainName(t, type->baseName), "IEnumerable")) { actual = fcListNew(TC_); fcListAdd(TC_, actual, (void*)arg->element); }
+        if (arg->kind == STK_Array && (streq0(PlainName(t, type->baseName), "IEnumerable") || streq0(PlainName(t, type->baseName), "IReadOnlyList"))) { actual = fcListNew(TC_); fcListAdd(TC_, actual, (void*)arg->element); }
         else if (arg->kind == STK_Class) { const FcST* v = streq0(arg->cls, generic) ? arg : AsBase(t, arg, generic); actual = v ? v->args : NULL; }
         if (actual == NULL) return;
         for (i = 0; i < type->typeArgs->count && i < actual->count; i++) Bind(t, (FcTypeRef*)type->typeArgs->items[i], 0, (const FcST*)actual->items[i], map, open);
@@ -24148,7 +24153,8 @@ FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library mod
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 
-/* ---- runtime call ids and natives after level 1 (none yet), e.g.
+/* ---- runtime call ids and natives after level 1 (none yet; `__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
+ * DECISIONS Nachtrag 21.12.2026), e.g.
  * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
  * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
 
@@ -24408,7 +24414,8 @@ FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library mod
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 
-/* ---- runtime call ids and natives after level 1 (none yet), e.g.
+/* ---- runtime call ids and natives after level 1 (none yet; `__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
+ * DECISIONS Nachtrag 21.12.2026), e.g.
  * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
  * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
 
@@ -24489,7 +24496,8 @@ FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library mod
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 
-/* ---- runtime call ids and natives after level 1 (none yet), e.g.
+/* ---- runtime call ids and natives after level 1 (none yet; `__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
+ * DECISIONS Nachtrag 21.12.2026), e.g.
  * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
  * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
 
@@ -24564,7 +24572,8 @@ FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library mod
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 
-/* ---- runtime call ids and natives after level 1 (none yet), e.g.
+/* ---- runtime call ids and natives after level 1 (none yet; `__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
+ * DECISIONS Nachtrag 21.12.2026), e.g.
  * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
  * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
 
@@ -24644,7 +24653,8 @@ FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library mod
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 
-/* ---- runtime call ids and natives after level 1 (none yet), e.g.
+/* ---- runtime call ids and natives after level 1 (none yet; `__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
+ * DECISIONS Nachtrag 21.12.2026), e.g.
  * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
  * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
 
@@ -34523,6 +34533,13 @@ static const char* Mangle(FgGen* g, const char* name) {
 static const char* CallFn(FgGen* g, const char* name, int argc, const char* prefix) { return fcFmt(g->c, "%s%s%s_%d", Px, prefix, Mangle(g, name), argc); }
 static const char* FieldFn(FgGen* g, const char* prefix, const char* field) { return fcFmt(g->c, "%s%s_%s", Px, prefix, Mangle(g, field)); }
 static const char* IsOfFn(FgGen* g, const char* typeName) { return fcFmt(g->c, "%sisof_%s", Px, Mangle(g, typeName)); }
+/* IEnumerable or IReadOnlyList: an interface an array, a buffer and a string are of (TYPING 4.8; IReadOnlyList since DECISIONS Nachtrag 21.12.2026) */
+static bool fgIsEnumView(FgGen* g, const char* name) {
+    const char* p = name ? fcPlainName(g->c, name) : NULL;
+    return streq0(p, "IEnumerable") || streq0(p, "IReadOnlyList");
+}
+/* `Length` and `Count` (the same value) of a text, an array, a buffer - `length` too */
+static bool fgIsLengthName(const char* name) { return streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count"); }
 /* the `is of` function of an array cast's element (`x!Circle[]`, `x is of Circle[]`): NULL for int, float, bool, char, string, a width (int[8]) and the
  * buffers (byte, word) - arrCastFits knows those itself */
 static const char* ArrayElemIsOfFn(FgGen* g, const char* elem) {
@@ -34783,7 +34800,7 @@ static int InterfaceType(FgGen* g, const char* spec) {
     FgSpec* s = FG_SPEC(spec);
     const char* name = fgSpecSingleName(s);
     bool implemented = false;
-    if (s->typeParamIndex >= 0 || !name || fcDictHas(g->program->program->classes, name) || streq0(fcPlainName(g->c, name), "IEnumerable")) return -1;
+    if (s->typeParamIndex >= 0 || !name || fcDictHas(g->program->program->classes, name) || fgIsEnumView(g, name)) return -1;
     FC_DICT_EACH(g->program->program->classes, e) if (fcListHasStr(((FcRtClass*)e->value)->interfaces, name)) { implemented = true; break; }
     return implemented ? ObjTypeNamed(g, name) | NullableBit : -1;
 }
@@ -35687,7 +35704,7 @@ static int BufferFieldOf(const FcRtClass* rc, const char* name) {
 static int FieldTypeIn(FgGen* g, const FcRtClass* of, const char* name) {
     FcList* list;
     int result = INT32_MIN, i;
-    if (LibraryRole || HasProperty(g, name) || (fgFieldAddressTaken(g, name) && !DefinedEverywhere(g, name)) || streq0(name, "Length") || streq0(name, "length") || streq0(name, "littleEndian")) return TypeUnknown;
+    if (LibraryRole || HasProperty(g, name) || (fgFieldAddressTaken(g, name) && !DefinedEverywhere(g, name)) || fgIsLengthName(name) || streq0(name, "littleEndian")) return TypeUnknown;
     list = of ? InstancesOf(g, of) : g->classList;
     for (i = 0; i < list->count; i++) {
         FgClassInfo* cls = (FgClassInfo*)list->items[i];
@@ -35884,8 +35901,8 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
             const char* variance = fgVarianceText(g, declaredName);
             fcBufStr(&fill, "");
             for (k = 0; k < wanted->count; k++) fcBufFmt(&fill, " tw_[%d] = %s; th_[%d] = %s;", k, (const char*)wanted->items[k], k, TArgOfExpr(g, declaredName, k, fcFmt(g->c, "objAt(%s)", value)));
-            /* (an array, a buffer, a string where an IEnumerable<T> is declared: its element type - TYPING 4.8) */
-            if (!genericRc && streq0(fcPlainName(g->c, declaredName), "IEnumerable") && wanted->count == 1 && !streq0((const char*)wanted->items[0], "NULL"))
+            /* (an array, a buffer, a string where an IEnumerable<T> or an IReadOnlyList<T> is declared: its element type - TYPING 4.8) */
+            if (!genericRc && fgIsEnumView(g, declaredName) && wanted->count == 1 && !streq0((const char*)wanted->items[0], "NULL"))
                 altCheck = fcFmt(g->c, "%s if ((%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String) && FIRE_UNLIKELY(!fireEnumFitsTA(%s, %s))) guardEnumTAFailed(%s, %s, %s, %s);",
                     altCheck, value, value, value, value, (const char*)wanted->items[0], value, CString(g, parsed->display), (const char*)wanted->items[0], CString(g, what));
             /* (by the variance the interface declares: '+' `out T`, '-' `in T`, invariant otherwise - TYPING 3) */
@@ -35924,12 +35941,12 @@ static const char* HoldsExpr(FgGen* g, const char* value, const FgCond* c) {
     if (streq0(c->name, "char")) return fcFmt(g->c, "%s.kind == K_Char", value);
     if (streq0(c->name, "word")) return fcFmt(g->c, "%s.kind == K_Word", value);
     if (streq0(c->name, "string")) return fcFmt(g->c, "%s.kind == K_String", value);
-    /* (a declaration `class` takes an object, an array and a buffer - TYPING 2; `is of class` stays the test of an object) */
+    /* (a declaration `class` takes an object, an array and a buffer - TYPING 2; `is of class` the same, DECISIONS Nachtrag 21.12.2026) */
     if (streq0(c->name, "class")) return fcFmt(g->c, "(%s.kind == K_Class || %s.kind == K_Array || %s.kind == K_Buffer)", value, value, value);
     if (streq0(c->name, "Exception")) return fcFmt(g->c, "%s.kind == K_Class", value);
     if ((lambdaParams = fgLambdaParamsOf(c->name)) >= 0) return fcFmt(g->c, "(%s.kind == K_Lambda && lamOf(%s)->nparams == %du)", value, value, lambdaParams);
     fcSetAdd(g->isOfTypes, c->name);
-    enumerable = streq0(fcPlainName(g->c, c->name), "IEnumerable") ? fcFmt(g->c, "%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String || ", value, value, value) : "";
+    enumerable = fgIsEnumView(g, c->name) ? fcFmt(g->c, "%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String || ", value, value, value) : "";
     return fcFmt(g->c, "(%s%s(%s))", enumerable, IsOfFn(g, c->name), value);
 }
 
@@ -36940,7 +36957,7 @@ static const char* IsOfFunction(FgGen* g, const char* typeName) {
     for (i = 0; i < g->classList->count; i++) { FgClassInfo* c = (FgClassInfo*)g->classList->items[i]; if (ClassIs(c->rc, typeName)) fcListAdd(g->c, ids, FC_IVAL(c->id)); }
     fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sbool isof_%s(Value v) {\n", HelperStorage, Mangle(g, typeName));
     if ((enumIndex = EnumIndexNamed(g, typeName)) > 0) fcBufFmt(&sb, "    if (v.kind == K_Int) return v.reserved == %d;   // (the enum %s)\n", enumIndex, typeName);
-    if (streq0(typeName, "IEnumerable")) fcBufStr(&sb, "    if (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) return true;   /* (TYPING 4.8) */\n");
+    if (fgIsEnumView(g, typeName)) fcBufStr(&sb, "    if (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) return true;   /* (TYPING 4.8) */\n");
     fcBufStr(&sb, "    if (v.kind != K_Class) return false;\n");
     fcBufStr(&sb, "    if (FIRE_UNLIKELY(!leafAlive(v))) return false;   /* (destroyed: its class is not known any more - `is of` and `!` throw before) */\n");
     if (ids->count == 0) fcBufStr(&sb, "    return false;\n");
@@ -38632,7 +38649,7 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
                 idx->items[k] = FC_IVAL(narrow ? slotAt * 2 + halfAt : slotAt);
             }
     }
-    isLength = streq0(name, "Length") || streq0(name, "length");
+    isLength = fgIsLengthName(name);
     m = Mangle(g, name);
     lengthCode = isLength ? "    { bool ok; Value n = lengthOf(v, &ok); if (ok) return n; }\n"
         : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufOf(v)->little != 0);\n" : "";
@@ -38897,7 +38914,7 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
 
 static const char* PropertyHelpers(FgGen* g, const char* name) {
     const char* m = Mangle(g, name);
-    bool isLength = streq0(name, "Length") || streq0(name, "length");
+    bool isLength = fgIsLengthName(name);
     const char* lengthCode = isLength ? "    { bool ok; Value n = lengthOf(v, &ok); if (ok) return n; }\n"
         : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufOf(v)->little != 0);\n" : "";
     FcList* getArms = fcListNew(g->c);
@@ -41553,7 +41570,7 @@ static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descri
         case 'i': {
             const char* enumerable;
             fcSetAdd(g->isOfTypes, name);
-            enumerable = streq0(fcPlainName(g->c, name), "IEnumerable") ? fcFmt(g->c, "%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String || ", v, v, v) : "";
+            enumerable = fgIsEnumView(g, name) ? fcFmt(g->c, "%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String || ", v, v, v) : "";
             return fcFmt(g->c, "(%s%s(%s) ? %d : %s)", enumerable, IsOfFn(g, name), v, FGOV_InterfaceScore, orUndefined);
         }
         case 'g': {
@@ -41740,7 +41757,7 @@ static FcProto* HintTarget(FgGen* g, const FgHint* hint, const FcRtClass* rc) { 
 static const char* ClassHolds(FgGen* g, const char* v, const char* name, bool isInterface) {
     const char* enumerable;
     fcSetAdd(g->isOfTypes, name);
-    enumerable = isInterface && streq0(fcPlainName(g->c, name), "IEnumerable") ? fcFmt(g->c, "%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String || ", v, v, v) : "";
+    enumerable = isInterface && fgIsEnumView(g, name) ? fcFmt(g->c, "%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String || ", v, v, v) : "";
     return fcFmt(g->c, "(%s(%s.kind == K_Class && %s(%s)))", enumerable, v, IsOfFn(g, name), v);
 }
 /* (a value of the enum `name`: an Int that carries it) */
@@ -48924,7 +48941,8 @@ static FgStep StepCore2(FgSC* x) {
                 : streq0(castName, "word") ? "K_Word" : streq0(castName, "string") ? "K_String" : streq0(castName, "undefined") ? "K_Undefined" : streq0(castName, "class") ? "K_Class"
                 : streq0(castName, "lambda") ? "K_Lambda" : "";
             s = S(d - 1);
-            test = streq0(castTest, "K_Int") ? fcFmt(g->c, "%s.kind == K_Int && %s.reserved == 0", s, s) : *castTest ? fcFmt(g->c, "%s.kind == %s", s, castTest) : fcFmt(g->c, "%s(%s)", IsOfFn(g, castName), s);
+            test = streq0(castTest, "K_Int") ? fcFmt(g->c, "%s.kind == K_Int && %s.reserved == 0", s, s)
+                : streq0(castTest, "K_Class") ? fcFmt(g->c, "%s.kind == K_Class || %s.kind == K_Array || %s.kind == K_Buffer", s, s, s) : *castTest ? fcFmt(g->c, "%s.kind == %s", s, castTest) : fcFmt(g->c, "%s(%s)", IsOfFn(g, castName), s);
             if (!*castTest) fcSetAdd(g->isOfTypes, castName);
             dead = !*castTest ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind == K_Class && !leafAlive(%s))) destroyedError(%s); else ", s, s, s) : "";
             E("%sif (FIRE_UNLIKELY(%s.kind != K_Undefined && !(%s))) castFailed(%s, %s);", dead, s, test, s, CString(g, castName));
@@ -49062,6 +49080,8 @@ static FgStep StepCore2(FgSC* x) {
                 return Next();
             }
             if (streq0(test, "K_Int")) E("%s = Bool(%s.kind == K_Int && %s.reserved == 0);", s, s, s);
+            /* (`is of class`: an object, an array, a buffer - as a declaration `class`, DECISIONS Nachtrag 21.12.2026; vmIsOfName the same) */
+            else if (streq0(test, "K_Class")) E("%s = Bool(%s.kind == K_Class || %s.kind == K_Array || %s.kind == K_Buffer);", s, s, s, s);
             else if (*test) E("%s = Bool(%s.kind == %s);", s, s, test);
             else {
                 fcSetAdd(g->isOfTypes, typeName);
@@ -50363,7 +50383,7 @@ static FgStep StepCore3(FgSC* x) {
                 SetR(d - 1, false); SetT(d - 1, TypeOf(KindInt, 0) | NarrowBit); g->kindsKept = true;
                 return Next();
             }
-            if (K(d - 1) == KindBuf && (streq0(Str(ins->a[0]), "length") || streq0(Str(ins->a[0]), "Length"))) {
+            if (K(d - 1) == KindBuf && fgIsLengthName(Str(ins->a[0]))) {
                 const char* s;
                 Need(1);
                 fcSetAdd(g->fieldNames, Str(ins->a[0]));
@@ -53238,7 +53258,7 @@ static const char* ModFieldHelpers(FgGen* g, const char* name) {
     fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue %s(uint32_t k, Value v) {\n    Obj* o = asObj(v); (void)o;\n    switch (k) {\n%s        default: break;\n    }\n    return fireFieldPtr(v, %s);\n}\n",
         rowStorage, FieldFn(g, "fptr", name), MergedCases(g, ptrArms, NULL), cname);
     if (!fcDictHas(g->fieldNames, name)) return fcBufDone(g->c, &sb);
-    isLength = streq0(name, "Length") || streq0(name, "length");
+    isLength = fgIsLengthName(name);
     lengthCode = isLength ? "    { bool ok; Value n = lengthOf(v, &ok); if (ok) return n; }\n"
         : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufOf(v)->little != 0);\n" : "";
     ownTest = fcFmt(g->c, "    { uint32_t k_ = %s; if (FIRE_LIKELY(%s)) ", OwnLocal(g, "asObj(v)->cls"), OwnRangeTest(g, "k_"));
@@ -53301,7 +53321,7 @@ static const char* ModIsOf(FgGen* g, const char* typeName) {
      * else a parameter `UI.KeyMods mod` of a library refused every value of it) */
     if ((enumIndex = EnumIndexNamed(g, typeName)) == 0) { const FcEnumType* et; if (ProgramEnumKnown(g, typeName, &et)) enumIndex = EnumIndex(g, et); }
     if (enumIndex > 0) fcBufFmt(&sb, "    if (v.kind == K_Int) return v.reserved == %s;   // (the enum %s)\n", EnumC(g, enumIndex), typeName);
-    if (streq0(typeName, "IEnumerable")) fcBufStr(&sb, "    if (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) return true;   /* (TYPING 4.8) */\n");
+    if (fgIsEnumView(g, typeName)) fcBufStr(&sb, "    if (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) return true;   /* (TYPING 4.8) */\n");
     fcBufStr(&sb, "    if (v.kind != K_Class) return false;\n");
     fcBufStr(&sb, "    if (FIRE_UNLIKELY(!leafAlive(v))) return false;   /* (destroyed: its class is not known any more - `is of` and `!` throw before) */\n");
     fcBufFmt(&sb, "    { uint32_t k_ = %s; if (FIRE_LIKELY(%s)) ", OwnLocal(g, "asObj(v)->cls"), OwnRangeTest(g, "k_"));
@@ -96803,10 +96823,10 @@ static bool svIsPrimitiveName(const char* n) {
 
 /* ---- BuiltinMembers ---- */
 typedef struct SvBuiltin { const char* name; bool isProperty; const char* signature; const char* returnType; } SvBuiltin;
-static const SvBuiltin svStringMembers[] = { { "Length", true, "", "int" }, { "ToBytes", false, "", "buffer" }, { "ToUnicode", false, "width", "buffer" } };
-static const SvBuiltin svArrayMembers[] = { { "Length", true, "", "int" } };
+static const SvBuiltin svStringMembers[] = { { "Length", true, "", "int" }, { "Count", true, "", "int" }, { "ToBytes", false, "", "buffer" }, { "ToUnicode", false, "width", "buffer" } };
+static const SvBuiltin svArrayMembers[] = { { "Length", true, "", "int" }, { "Count", true, "", "int" } };
 static const SvBuiltin svBufferMembers[] = {
-    { "Length", true, "", "int" }, { "littleEndian", true, "", "bool" },
+    { "Length", true, "", "int" }, { "Count", true, "", "int" }, { "littleEndian", true, "", "bool" },
     { "ToString", false, "", "string" }, { "ToUnicode", false, "[width]", "string" }, { "ToUnicodeChar", false, "[width]", "char" },
     { "ToLittleEndian", false, "", "buffer" }, { "ToBigEndian", false, "", "buffer" },
     { "ReadInt8", false, "at", "int" }, { "ReadUInt8", false, "at", "int" },

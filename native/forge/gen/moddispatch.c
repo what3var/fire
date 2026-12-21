@@ -551,7 +551,7 @@ static const char* ModFieldHelpers(FgGen* g, const char* name) {
     fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue %s(uint32_t k, Value v) {\n    Obj* o = asObj(v); (void)o;\n    switch (k) {\n%s        default: break;\n    }\n    return fireFieldPtr(v, %s);\n}\n",
         rowStorage, FieldFn(g, "fptr", name), MergedCases(g, ptrArms, NULL), cname);
     if (!fcDictHas(g->fieldNames, name)) return fcBufDone(g->c, &sb);
-    isLength = streq0(name, "Length") || streq0(name, "length");
+    isLength = fgIsLengthName(name);
     lengthCode = isLength ? "    { bool ok; Value n = lengthOf(v, &ok); if (ok) return n; }\n"
         : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufOf(v)->little != 0);\n" : "";
     ownTest = fcFmt(g->c, "    { uint32_t k_ = %s; if (FIRE_LIKELY(%s)) ", OwnLocal(g, "asObj(v)->cls"), OwnRangeTest(g, "k_"));
@@ -614,7 +614,7 @@ static const char* ModIsOf(FgGen* g, const char* typeName) {
      * else a parameter `UI.KeyMods mod` of a library refused every value of it) */
     if ((enumIndex = EnumIndexNamed(g, typeName)) == 0) { const FcEnumType* et; if (ProgramEnumKnown(g, typeName, &et)) enumIndex = EnumIndex(g, et); }
     if (enumIndex > 0) fcBufFmt(&sb, "    if (v.kind == K_Int) return v.reserved == %s;   // (the enum %s)\n", EnumC(g, enumIndex), typeName);
-    if (streq0(typeName, "IEnumerable")) fcBufStr(&sb, "    if (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) return true;   /* (TYPING 4.8) */\n");
+    if (fgIsEnumView(g, typeName)) fcBufStr(&sb, "    if (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) return true;   /* (TYPING 4.8) */\n");
     fcBufStr(&sb, "    if (v.kind != K_Class) return false;\n");
     fcBufStr(&sb, "    if (FIRE_UNLIKELY(!leafAlive(v))) return false;   /* (destroyed: its class is not known any more - `is of` and `!` throw before) */\n");
     fcBufFmt(&sb, "    { uint32_t k_ = %s; if (FIRE_LIKELY(%s)) ", OwnLocal(g, "asObj(v)->cls"), OwnRangeTest(g, "k_"));

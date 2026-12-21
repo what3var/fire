@@ -12,10 +12,10 @@ static bool svIsPrimitiveName(const char* n) {
 
 /* ---- BuiltinMembers ---- */
 typedef struct SvBuiltin { const char* name; bool isProperty; const char* signature; const char* returnType; } SvBuiltin;
-static const SvBuiltin svStringMembers[] = { { "Length", true, "", "int" }, { "ToBytes", false, "", "buffer" }, { "ToUnicode", false, "width", "buffer" } };
-static const SvBuiltin svArrayMembers[] = { { "Length", true, "", "int" } };
+static const SvBuiltin svStringMembers[] = { { "Length", true, "", "int" }, { "Count", true, "", "int" }, { "ToBytes", false, "", "buffer" }, { "ToUnicode", false, "width", "buffer" } };
+static const SvBuiltin svArrayMembers[] = { { "Length", true, "", "int" }, { "Count", true, "", "int" } };
 static const SvBuiltin svBufferMembers[] = {
-    { "Length", true, "", "int" }, { "littleEndian", true, "", "bool" },
+    { "Length", true, "", "int" }, { "Count", true, "", "int" }, { "littleEndian", true, "", "bool" },
     { "ToString", false, "", "string" }, { "ToUnicode", false, "[width]", "string" }, { "ToUnicodeChar", false, "[width]", "char" },
     { "ToLittleEndian", false, "", "buffer" }, { "ToBigEndian", false, "", "buffer" },
     { "ReadInt8", false, "at", "int" }, { "ReadUInt8", false, "at", "int" },

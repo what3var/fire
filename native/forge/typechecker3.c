@@ -454,7 +454,7 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
         else ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line);
     }
     if (target->kind == STK_Class && (member = FindMember(t, target, m->name)) != NULL) return member;
-    if ((target->kind == STK_Array || target->kind == STK_String) && (streq0(m->name, "length") || streq0(m->name, "Length"))) return ST_INT;
+    if ((target->kind == STK_Array || target->kind == STK_String) && (streq0(m->name, "length") || streq0(m->name, "Length") || streq0(m->name, "Count"))) return ST_INT;
     return ST_DYNAMIC;
 }
 
@@ -636,7 +636,7 @@ static bool ValueHasMember(FcTC* t, const FcST* target, const char* name) {
     FcClassDecl* ext;
     int min, max, gap, i;
     if (IsOwnershipName(name) || BuiltinValueMethod(target, name, &min, &max, &gap)) return true;
-    if ((target->kind == STK_String || target->kind == STK_Array) && (streq0(name, "Length") || streq0(name, "length"))) return true;
+    if ((target->kind == STK_String || target->kind == STK_Array) && (streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count"))) return true;
     if (MayBeBuffer(target) && streq0(name, "littleEndian")) return true;
     if (streq0(name, "Bits") && target->kind != STK_Array && target->kind != STK_Lambda && target->kind != STK_String) return true;
     if ((ext = ValueExtension(t, target)) != NULL)
@@ -670,7 +670,7 @@ static void ReportMissingValueMethod(FcTC* t, const char* name, int line, const 
             fcListAdd(TC_, texts, (void*)ArityText(t, ((FcMethodDecl*)s)->params));
         }
     if (!found) {
-        bool property = (target->kind == STK_String || target->kind == STK_Array) && (streq0(name, "Length") || streq0(name, "length"));
+        bool property = (target->kind == STK_String || target->kind == STK_Array) && (streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count"));
         report(t, TC_UnknownMemberCode, TF(t, property ? "'%s' has no method '%s' - it is a property: '.%s' without '()'" : "'%s' has no method '%s'", S_(t, target), name, name), line);
     } else if (!anyFits)
         report(t, TC_ArgumentCode, TF(t, "'%s' of '%s' takes %s argument(s), not %d", name, S_(t, target), fcJoinDistinct(t, texts, " or "), argc), line);
@@ -1682,7 +1682,7 @@ static void Bind(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* arg
         const char* generic = GenericName(t, PlainName(t, type->baseName), type->typeArgs->count);
         FcList* actual = NULL;
         int i;
-        if (arg->kind == STK_Array && streq0(PlainName(t, type->baseName), "IEnumerable")) { actual = fcListNew(TC_); fcListAdd(TC_, actual, (void*)arg->element); }
+        if (arg->kind == STK_Array && (streq0(PlainName(t, type->baseName), "IEnumerable") || streq0(PlainName(t, type->baseName), "IReadOnlyList"))) { actual = fcListNew(TC_); fcListAdd(TC_, actual, (void*)arg->element); }
         else if (arg->kind == STK_Class) { const FcST* v = streq0(arg->cls, generic) ? arg : AsBase(t, arg, generic); actual = v ? v->args : NULL; }
         if (actual == NULL) return;
         for (i = 0; i < type->typeArgs->count && i < actual->count; i++) Bind(t, (FcTypeRef*)type->typeArgs->items[i], 0, (const FcST*)actual->items[i], map, open);

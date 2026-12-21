@@ -654,7 +654,8 @@ static FgStep StepCore2(FgSC* x) {
                 : streq0(castName, "word") ? "K_Word" : streq0(castName, "string") ? "K_String" : streq0(castName, "undefined") ? "K_Undefined" : streq0(castName, "class") ? "K_Class"
                 : streq0(castName, "lambda") ? "K_Lambda" : "";
             s = S(d - 1);
-            test = streq0(castTest, "K_Int") ? fcFmt(g->c, "%s.kind == K_Int && %s.reserved == 0", s, s) : *castTest ? fcFmt(g->c, "%s.kind == %s", s, castTest) : fcFmt(g->c, "%s(%s)", IsOfFn(g, castName), s);
+            test = streq0(castTest, "K_Int") ? fcFmt(g->c, "%s.kind == K_Int && %s.reserved == 0", s, s)
+                : streq0(castTest, "K_Class") ? fcFmt(g->c, "%s.kind == K_Class || %s.kind == K_Array || %s.kind == K_Buffer", s, s, s) : *castTest ? fcFmt(g->c, "%s.kind == %s", s, castTest) : fcFmt(g->c, "%s(%s)", IsOfFn(g, castName), s);
             if (!*castTest) fcSetAdd(g->isOfTypes, castName);
             dead = !*castTest ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind == K_Class && !leafAlive(%s))) destroyedError(%s); else ", s, s, s) : "";
             E("%sif (FIRE_UNLIKELY(%s.kind != K_Undefined && !(%s))) castFailed(%s, %s);", dead, s, test, s, CString(g, castName));
@@ -792,6 +793,8 @@ static FgStep StepCore2(FgSC* x) {
                 return Next();
             }
             if (streq0(test, "K_Int")) E("%s = Bool(%s.kind == K_Int && %s.reserved == 0);", s, s, s);
+            /* (`is of class`: an object, an array, a buffer - as a declaration `class`, DECISIONS Nachtrag 21.12.2026; vmIsOfName the same) */
+            else if (streq0(test, "K_Class")) E("%s = Bool(%s.kind == K_Class || %s.kind == K_Array || %s.kind == K_Buffer);", s, s, s, s);
             else if (*test) E("%s = Bool(%s.kind == %s);", s, s, test);
             else {
                 fcSetAdd(g->isOfTypes, typeName);

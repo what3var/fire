@@ -93,7 +93,7 @@ static FcProto* HintTarget(FgGen* g, const FgHint* hint, const FcRtClass* rc) { 
 static const char* ClassHolds(FgGen* g, const char* v, const char* name, bool isInterface) {
     const char* enumerable;
     fcSetAdd(g->isOfTypes, name);
-    enumerable = isInterface && streq0(fcPlainName(g->c, name), "IEnumerable") ? fcFmt(g->c, "%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String || ", v, v, v) : "";
+    enumerable = isInterface && fgIsEnumView(g, name) ? fcFmt(g->c, "%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String || ", v, v, v) : "";
     return fcFmt(g->c, "(%s(%s.kind == K_Class && %s(%s)))", enumerable, v, IsOfFn(g, name), v);
 }
 /* (a value of the enum `name`: an Int that carries it) */

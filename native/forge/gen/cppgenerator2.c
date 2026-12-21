@@ -1529,7 +1529,7 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
                 idx->items[k] = FC_IVAL(narrow ? slotAt * 2 + halfAt : slotAt);
             }
     }
-    isLength = streq0(name, "Length") || streq0(name, "length");
+    isLength = fgIsLengthName(name);
     m = Mangle(g, name);
     lengthCode = isLength ? "    { bool ok; Value n = lengthOf(v, &ok); if (ok) return n; }\n"
         : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufOf(v)->little != 0);\n" : "";
@@ -1794,7 +1794,7 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
 
 static const char* PropertyHelpers(FgGen* g, const char* name) {
     const char* m = Mangle(g, name);
-    bool isLength = streq0(name, "Length") || streq0(name, "length");
+    bool isLength = fgIsLengthName(name);
     const char* lengthCode = isLength ? "    { bool ok; Value n = lengthOf(v, &ok); if (ok) return n; }\n"
         : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufOf(v)->little != 0);\n" : "";
     FcList* getArms = fcListNew(g->c);

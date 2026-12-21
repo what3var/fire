@@ -49,7 +49,7 @@ static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descri
         case 'i': {
             const char* enumerable;
             fcSetAdd(g->isOfTypes, name);
-            enumerable = streq0(fcPlainName(g->c, name), "IEnumerable") ? fcFmt(g->c, "%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String || ", v, v, v) : "";
+            enumerable = fgIsEnumView(g, name) ? fcFmt(g->c, "%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String || ", v, v, v) : "";
             return fcFmt(g->c, "(%s%s(%s) ? %d : %s)", enumerable, IsOfFn(g, name), v, FGOV_InterfaceScore, orUndefined);
         }
         case 'g': {

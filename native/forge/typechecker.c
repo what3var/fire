@@ -187,11 +187,11 @@ static bool fcBufferMethodsHas(const char* name);
 static bool fcBuiltinHas(FcVK kind, bool isEnum, const char* name) {
     if (streq0(name, "ToString")) return true;
     switch (kind) {
-        case FVK_String: return streq0(name, "Length") || streq0(name, "length") || streq0(name, "ToBytes") || streq0(name, "ToUnicode");
+        case FVK_String: return streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count") || streq0(name, "ToBytes") || streq0(name, "ToUnicode");
         case FVK_Char: return streq0(name, "ToByte") || streq0(name, "ToUnicode");
         case FVK_Int: return streq0(name, "ToChar") || (isEnum && (streq0(name, "ToString") || streq0(name, "HasFlag")));
-        case FVK_Array: return fcIsOwnership(name) || streq0(name, "Length") || streq0(name, "length") || streq0(name, "GetEnumerator");
-        case FVK_Buffer: return fcIsOwnership(name) || streq0(name, "Length") || streq0(name, "length") || streq0(name, "littleEndian") || streq0(name, "GetEnumerator")
+        case FVK_Array: return fcIsOwnership(name) || streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count") || streq0(name, "GetEnumerator");
+        case FVK_Buffer: return fcIsOwnership(name) || streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count") || streq0(name, "littleEndian") || streq0(name, "GetEnumerator")
             || streq0(name, "ToString") || streq0(name, "ToUnicode") || streq0(name, "ToUnicodeChar") || streq0(name, "ToLittleEndian") || streq0(name, "ToBigEndian") || fcBufferMethodsHas(name);
         case FVK_Lambda: return fcIsOwnership(name);
     }

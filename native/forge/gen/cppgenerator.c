@@ -142,6 +142,13 @@ static const char* Mangle(FgGen* g, const char* name) {
 static const char* CallFn(FgGen* g, const char* name, int argc, const char* prefix) { return fcFmt(g->c, "%s%s%s_%d", Px, prefix, Mangle(g, name), argc); }
 static const char* FieldFn(FgGen* g, const char* prefix, const char* field) { return fcFmt(g->c, "%s%s_%s", Px, prefix, Mangle(g, field)); }
 static const char* IsOfFn(FgGen* g, const char* typeName) { return fcFmt(g->c, "%sisof_%s", Px, Mangle(g, typeName)); }
+/* IEnumerable or IReadOnlyList: an interface an array, a buffer and a string are of (TYPING 4.8; IReadOnlyList since DECISIONS Nachtrag 21.12.2026) */
+static bool fgIsEnumView(FgGen* g, const char* name) {
+    const char* p = name ? fcPlainName(g->c, name) : NULL;
+    return streq0(p, "IEnumerable") || streq0(p, "IReadOnlyList");
+}
+/* `Length` and `Count` (the same value) of a text, an array, a buffer - `length` too */
+static bool fgIsLengthName(const char* name) { return streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count"); }
 /* the `is of` function of an array cast's element (`x!Circle[]`, `x is of Circle[]`): NULL for int, float, bool, char, string, a width (int[8]) and the
  * buffers (byte, word) - arrCastFits knows those itself */
 static const char* ArrayElemIsOfFn(FgGen* g, const char* elem) {
@@ -402,7 +409,7 @@ static int InterfaceType(FgGen* g, const char* spec) {
     FgSpec* s = FG_SPEC(spec);
     const char* name = fgSpecSingleName(s);
     bool implemented = false;
-    if (s->typeParamIndex >= 0 || !name || fcDictHas(g->program->program->classes, name) || streq0(fcPlainName(g->c, name), "IEnumerable")) return -1;
+    if (s->typeParamIndex >= 0 || !name || fcDictHas(g->program->program->classes, name) || fgIsEnumView(g, name)) return -1;
     FC_DICT_EACH(g->program->program->classes, e) if (fcListHasStr(((FcRtClass*)e->value)->interfaces, name)) { implemented = true; break; }
     return implemented ? ObjTypeNamed(g, name) | NullableBit : -1;
 }
@@ -1306,7 +1313,7 @@ static int BufferFieldOf(const FcRtClass* rc, const char* name) {
 static int FieldTypeIn(FgGen* g, const FcRtClass* of, const char* name) {
     FcList* list;
     int result = INT32_MIN, i;
-    if (LibraryRole || HasProperty(g, name) || (fgFieldAddressTaken(g, name) && !DefinedEverywhere(g, name)) || streq0(name, "Length") || streq0(name, "length") || streq0(name, "littleEndian")) return TypeUnknown;
+    if (LibraryRole || HasProperty(g, name) || (fgFieldAddressTaken(g, name) && !DefinedEverywhere(g, name)) || fgIsLengthName(name) || streq0(name, "littleEndian")) return TypeUnknown;
     list = of ? InstancesOf(g, of) : g->classList;
     for (i = 0; i < list->count; i++) {
         FgClassInfo* cls = (FgClassInfo*)list->items[i];
@@ -1503,8 +1510,8 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
             const char* variance = fgVarianceText(g, declaredName);
             fcBufStr(&fill, "");
             for (k = 0; k < wanted->count; k++) fcBufFmt(&fill, " tw_[%d] = %s; th_[%d] = %s;", k, (const char*)wanted->items[k], k, TArgOfExpr(g, declaredName, k, fcFmt(g->c, "objAt(%s)", value)));
-            /* (an array, a buffer, a string where an IEnumerable<T> is declared: its element type - TYPING 4.8) */
-            if (!genericRc && streq0(fcPlainName(g->c, declaredName), "IEnumerable") && wanted->count == 1 && !streq0((const char*)wanted->items[0], "NULL"))
+            /* (an array, a buffer, a string where an IEnumerable<T> or an IReadOnlyList<T> is declared: its element type - TYPING 4.8) */
+            if (!genericRc && fgIsEnumView(g, declaredName) && wanted->count == 1 && !streq0((const char*)wanted->items[0], "NULL"))
                 altCheck = fcFmt(g->c, "%s if ((%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String) && FIRE_UNLIKELY(!fireEnumFitsTA(%s, %s))) guardEnumTAFailed(%s, %s, %s, %s);",
                     altCheck, value, value, value, value, (const char*)wanted->items[0], value, CString(g, parsed->display), (const char*)wanted->items[0], CString(g, what));
             /* (by the variance the interface declares: '+' `out T`, '-' `in T`, invariant otherwise - TYPING 3) */
@@ -1543,12 +1550,12 @@ static const char* HoldsExpr(FgGen* g, const char* value, const FgCond* c) {
     if (streq0(c->name, "char")) return fcFmt(g->c, "%s.kind == K_Char", value);
     if (streq0(c->name, "word")) return fcFmt(g->c, "%s.kind == K_Word", value);
     if (streq0(c->name, "string")) return fcFmt(g->c, "%s.kind == K_String", value);
-    /* (a declaration `class` takes an object, an array and a buffer - TYPING 2; `is of class` stays the test of an object) */
+    /* (a declaration `class` takes an object, an array and a buffer - TYPING 2; `is of class` the same, DECISIONS Nachtrag 21.12.2026) */
     if (streq0(c->name, "class")) return fcFmt(g->c, "(%s.kind == K_Class || %s.kind == K_Array || %s.kind == K_Buffer)", value, value, value);
     if (streq0(c->name, "Exception")) return fcFmt(g->c, "%s.kind == K_Class", value);
     if ((lambdaParams = fgLambdaParamsOf(c->name)) >= 0) return fcFmt(g->c, "(%s.kind == K_Lambda && lamOf(%s)->nparams == %du)", value, value, lambdaParams);
     fcSetAdd(g->isOfTypes, c->name);
-    enumerable = streq0(fcPlainName(g->c, c->name), "IEnumerable") ? fcFmt(g->c, "%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String || ", value, value, value) : "";
+    enumerable = fgIsEnumView(g, c->name) ? fcFmt(g->c, "%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String || ", value, value, value) : "";
     return fcFmt(g->c, "(%s%s(%s))", enumerable, IsOfFn(g, c->name), value);
 }
 
@@ -2559,7 +2566,7 @@ static const char* IsOfFunction(FgGen* g, const char* typeName) {
     for (i = 0; i < g->classList->count; i++) { FgClassInfo* c = (FgClassInfo*)g->classList->items[i]; if (ClassIs(c->rc, typeName)) fcListAdd(g->c, ids, FC_IVAL(c->id)); }
     fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sbool isof_%s(Value v) {\n", HelperStorage, Mangle(g, typeName));
     if ((enumIndex = EnumIndexNamed(g, typeName)) > 0) fcBufFmt(&sb, "    if (v.kind == K_Int) return v.reserved == %d;   // (the enum %s)\n", enumIndex, typeName);
-    if (streq0(typeName, "IEnumerable")) fcBufStr(&sb, "    if (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) return true;   /* (TYPING 4.8) */\n");
+    if (fgIsEnumView(g, typeName)) fcBufStr(&sb, "    if (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) return true;   /* (TYPING 4.8) */\n");
     fcBufStr(&sb, "    if (v.kind != K_Class) return false;\n");
     fcBufStr(&sb, "    if (FIRE_UNLIKELY(!leafAlive(v))) return false;   /* (destroyed: its class is not known any more - `is of` and `!` throw before) */\n");
     if (ids->count == 0) fcBufStr(&sb, "    return false;\n");

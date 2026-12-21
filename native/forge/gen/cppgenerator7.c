@@ -1103,7 +1103,7 @@ static FgStep StepCore3(FgSC* x) {
                 SetR(d - 1, false); SetT(d - 1, TypeOf(KindInt, 0) | NarrowBit); g->kindsKept = true;
                 return Next();
             }
-            if (K(d - 1) == KindBuf && (streq0(Str(ins->a[0]), "length") || streq0(Str(ins->a[0]), "Length"))) {
+            if (K(d - 1) == KindBuf && fgIsLengthName(Str(ins->a[0]))) {
                 const char* s;
                 Need(1);
                 fcSetAdd(g->fieldNames, Str(ins->a[0]));

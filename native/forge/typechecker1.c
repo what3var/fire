@@ -376,7 +376,7 @@ static bool CheckRawFormAssignable(FcTC* t, const FcST* value, const FcST* targe
  *  - an interface's type parameter declared `out T` is covariant, `in T` contravariant (3.2) - also through the interfaces an interface extends and the
  *    interfaces a class implements, with the type arguments mapped (AsBase);
  *  - a lambda type is `<in P..., out R>` (3.3);
- *  - arrays are invariant (3.4), but an array is an `IEnumerable<out T>` of its element type, a string an `IEnumerable<char>` (4.8);
+ *  - arrays are invariant (3.4), but an array is an `IEnumerable<out T>` and an `IReadOnlyList<out T>` of its element type, a string of `char` (4.8);
  *  - `class` takes an object, an array and a buffer - not a number, a char, a bool, a string, a lambda (2);
  *  - classes and interfaces go up, not down (SPEC 5.1): a downcast needs a cast.
  * Single values and the elements of containers of value types keep the conversions of before for now (TYPING 8 phase 3: `TN03`, `TN04`). */
@@ -387,7 +387,9 @@ static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const 
 static bool RelNo(const char** why, const char* text) { if (why) *why = text; return false; }
 static bool RelOpen(const FcST* x) { return x == NULL || stIsDynamic(x) || x->typeParam != NULL || x->kind == STK_Undefined; }
 static bool RelSameName(FcTC* t, const char* a, const char* b) { return streq0(a, b) || (a && b && streq0(PlainName(t, a), PlainName(t, b))); }
-static bool IsEnumerableName(FcTC* t, const char* cls) { return cls != NULL && streq0(PlainName(t, cls), "IEnumerable"); }
+/* IEnumerable or IReadOnlyList: what an array, a buffer and a string are of - their element type (TYPING 4.8; IReadOnlyList with `Count` since DECISIONS
+ * Nachtrag 21.12.2026) */
+static bool IsEnumerableName(FcTC* t, const char* cls) { return cls != NULL && (streq0(PlainName(t, cls), "IEnumerable") || streq0(PlainName(t, cls), "IReadOnlyList")); }
 /* the variance of the k-th type parameter of a class or an interface by its name (0 invariant, 1 `out`, 2 `in`) */
 static int RelVariance(FcTC* t, const char* cls, int k) {
     int v = InterfaceVariance(t, cls, k);
@@ -430,18 +432,21 @@ static const char* ReaderHint(FcTC* t, const FcST* v, const FcST* w) {
     const char* names[2] = { "IReadOnlyList", "IEnumerable" };
     const char* found[2] = { NULL, NULL };
     int i, n = 0;
-    if (w->kind == STK_Array) {
-        FcList* args = fcListNew(TC_);
-        const FcST* e;
-        fcListAdd(TC_, args, (void*)w->element);
-        e = stClassOf(TC_, "IEnumerable", args);
-        return TypeFitsAt(t, v, e, REL_VALUE, 0, NULL) ? TF(t, "; a reader takes an '%s'", S_(t, e)) : "";
-    }
-    if (v->kind != STK_Class || w->kind != STK_Class || IsInterface(t, w->cls)) return "";
-    for (i = 0; i < 2; i++) {
-        const FcST* as;
-        if (!fcDictHas(&t->interfaces, names[i]) || (as = AsBase(t, w, names[i])) == NULL || as->args == NULL) continue;
-        if (TypeFitsAt(t, v, as, REL_VALUE, 0, NULL)) found[n++] = S_(t, as);
+    if (w->kind == STK_Array) {   /* (an array is an IReadOnlyList<T> and an IEnumerable<T> of its element type: 3.4) */
+        for (i = 0; i < 2; i++) {
+            FcList* args = fcListNew(TC_);
+            const FcST* e;
+            fcListAdd(TC_, args, (void*)w->element);
+            e = stClassOf(TC_, names[i], args);
+            if (fcDictHas(&t->interfaces, names[i]) && TypeFitsAt(t, v, e, REL_VALUE, 0, NULL)) found[n++] = S_(t, e);
+        }
+    } else {
+        if (v->kind != STK_Class || w->kind != STK_Class || IsInterface(t, w->cls)) return "";
+        for (i = 0; i < 2; i++) {
+            const FcST* as;
+            if (!fcDictHas(&t->interfaces, names[i]) || (as = AsBase(t, w, names[i])) == NULL || as->args == NULL) continue;
+            if (TypeFitsAt(t, v, as, REL_VALUE, 0, NULL)) found[n++] = S_(t, as);
+        }
     }
     if (n == 2) return TF(t, "; a reader takes an '%s' or an '%s'", found[0], found[1]);
     if (n == 1) return TF(t, "; a reader takes an '%s'", found[0]);
@@ -524,18 +529,18 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
                 ? TF(t, " (%s)", RelClassText(t, v->element->cls, w->element->cls)) : ""));
     }
     if ((v->kind == STK_Array || v->kind == STK_String) && w->kind == STK_Class && IsEnumerableName(t, w->cls)) {
-        /* (an array is an `IEnumerable<out T>` of its element type, a buffer of `byte`, a string of `char` - TYPING 4.8) */
+        /* (an array is an `IEnumerable<out T>` and an `IReadOnlyList<out T>` of its element type, a buffer of `byte`, a string of `char` - TYPING 4.8) */
         const FcST* e = v->kind == STK_String ? ST_CHAR : v->element;
         const FcST* want = w->args && w->args->count == 1 ? (const FcST*)w->args->items[0] : NULL;
         const char* inner = NULL;
         if (want == NULL || e == NULL || RelOpen(want) || RelOpen(e)) return true;
         if (IsValueOrText(e) || IsValueOrText(want)) { if (IsValueOrText(e) && IsValueOrText(want) && SameValueType(e, want)) return true; }   /* (no conversion inside: a byte[] is no IEnumerable<int>, 4.1) */
         else if (TypeFitsAt(t, e, want, REL_ELEMENT, depth + 1, &inner)) return true;
-        return RelNo(why, TF(t, "%s is an 'IEnumerable<%s>', no '%s'%s", v->kind == STK_String ? "a string" : v->element && v->element->raw ? "a buffer" : TF(t, "an array of '%s'", S_(t, e)),
-            S_(t, e), S_(t, w), inner ? TF(t, " (%s)", inner) : IsValueOrText(e) || IsValueOrText(want) ? " - no conversion inside a container" : ""));
+        return RelNo(why, TF(t, "%s is an '%s<%s>', no '%s'%s", v->kind == STK_String ? "a string" : v->element && v->element->raw ? "a buffer" : TF(t, "an array of '%s'", S_(t, e)),
+            PlainName(t, w->cls), S_(t, e), S_(t, w), inner ? TF(t, " (%s)", inner) : IsValueOrText(e) || IsValueOrText(want) ? " - no conversion inside a container" : ""));
     }
-    if (v->kind == STK_Array && w->kind == STK_Class && v->element)   /* (an array implements no other interface - no IReadOnlyList<T>: no Count) */
-        return RelNo(why, TF(t, "%s is an 'IEnumerable<%s>' and a 'class', no '%s'", v->element->raw ? "a buffer" : TF(t, "an array of '%s'", S_(t, v->element)),
+    if (v->kind == STK_Array && w->kind == STK_Class && v->element)   /* (an array implements no other interface) */
+        return RelNo(why, TF(t, "%s is an 'IReadOnlyList<%s>' and a 'class', no '%s'", v->element->raw ? "a buffer" : TF(t, "an array of '%s'", S_(t, v->element)),
             S_(t, v->element), S_(t, w)));
     if (v->kind == STK_Array || w->kind == STK_Array || v->kind == STK_Lambda) {
         if (v->kind == STK_Lambda && w->kind == STK_Lambda) {
@@ -1706,7 +1711,7 @@ static int StaticScore(FcTC* t, const FcST* arg, FcLambdaParam* p, FcMethodDecl*
         case STK_Class: {
             int distance;
             if (arg->kind == STK_Object) return TC_Unknown;
-            if (arg->kind == STK_Array && streq0(declared->cls, "IEnumerable")) return OV_InterfaceScore;
+            if (arg->kind == STK_Array && IsEnumerableName(t, declared->cls)) return OV_InterfaceScore;
             if (arg->kind != STK_Class || arg->cls == NULL || declared->cls == NULL) return TC_NoMatch;
             if (fcDictHas(&t->interfaces, declared->cls))
                 return Implements(t, arg->cls, declared->cls) || (IsInterface(t, arg->cls) && fcListHasStr(InterfaceClosure(t, arg->cls), declared->cls)) ? OV_InterfaceScore
