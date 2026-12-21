@@ -33,6 +33,19 @@ Fehler (ebenso `Sort((string a, string b) => ...)` auf einem rohen `List`). Soll
 
 **Antwort des Besitzers, 21.12.2026** (wörtlich): **"Ja, bitte."**
 
+**Frage 1** (Beispiel): `class Box<T> { public any lambda<T> f; construct(any lambda<T> g) { this.f = g } }`, `any raw = (int x) => x * 2`,
+`new Box<any>(raw)` geht durch, erst `b.f("a")` wirft im Lambda; `any lambda<any> g = raw` wirft sofort. Auch `new Box<string>(raw)` geht durch, in Lax
+und Strict ohne Meldung. Soll ein Lambda-Typ mit Typparameter (`lambda<T>` mit `T` = `any`) ebenso streng sein?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Wenn wir das gleiche verhalten wie bei objekten annehmen, müsste die zeile mit dem konstruktor
+vor allem schon werfen, weil "any" nicht zu any lambda<T> gecastet wurde. Der nächste Punkt ist wie du erkennst, dass int nicht zu any passt. Das
+müsste auch schon bei der übergabe an den konstruktor werfen. Das sollte auf jeden Fall strenger werden."**
+
+**Nachfrage 3a**: Arrays haben ihren Elementtyp schon (`int[]`); es fehlt eine Erweiterung, die ihn sieht: `class extends T[]`, deren Methoden
+`lambda<T>` nehmen, statt `class extends array` mit `lambda<any>`. So gemeint?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Die Erweiterung, wie du sie beschreibst, wäre schön."**
+
 ### Nachtrag 21.12.2026 (4): Einheiten-Casts über Dimensionen (R5), typisierte Lambdas in `lambda<any>`
 
 **Frage 1** (R5, TYPING Phase 4): `x:cm` und der Cast `x!int:cm` rechnen einen Wert einer anderen Dimension um (`5kg:cm` ist `5000cm`), auch
