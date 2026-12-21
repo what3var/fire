@@ -18,6 +18,41 @@ static FcList* xItemsS(FgSC* x, int first, int count, bool refs) {
     return items;
 }
 #define ITEMS(first, count, refs) xItemsS(x, (first), (count), (refs))
+/* The text of CheckLambdaTypes for the C (TYPING phase 4, R4): a declared class `c:X` also takes the classes X derives from (the VM asks its classes); a
+ * parameter of a type parameter `t:$k@Class` / `t:$k@` becomes `t:c<i>` / `t:m<i>`, the i-th of the type arguments `*fill` puts into `lt_` (DECISIONS
+ * Nachtrag 21.12.2026 (5); `*count` of them) */
+static const char* xLamTypesText(FgSC* x, const char* text, const char** fill, int* count) {
+    FcList* params = fgSplit(g->c, text, ';');
+    FcBuf b = {0};
+    FcBuf fb = {0};
+    FgDollarAround around;
+    int p, k, n = 0;
+    around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
+    around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
+    fcBufStr(&b, "");
+    fcBufStr(&fb, "");
+    for (p = 0; p < params->count; p++) {
+        FcList* alts = fgSplit(g->c, (const char*)params->items[p], ',');
+        if (p) fcBufChar(&b, ';');
+        for (k = 0; k < alts->count; k++) {
+            const char* alt = (const char*)alts->items[k];
+            const FcRtClass* r;
+            if (k) fcBufChar(&b, ',');
+            if (alt[0] == 't' && alt[1] == ':') {
+                size_t al = strlen(alt);
+                fcBufFmt(&b, "t:%c%d", alt[al - 1] == '@' ? 'm' : 'c', n);
+                fcBufFmt(&fb, " lt_[%d] = %s;", n, TokenCExpr(g, alt + 2, DollarAround, &around));
+                n++;
+                continue;
+            }
+            fcBufStr(&b, alt);
+            if (alt[0] == 'c' && alt[1] == ':') for (r = fgClassOf(g, alt + 2); r && (r = r->base) != NULL; ) fcBufFmt(&b, ",c:%s", r->name);
+        }
+    }
+    *fill = fcBufDone(g->c, &fb);
+    *count = n;
+    return fcBufDone(g->c, &b);
+}
 
 static FgStep xMakeLambda(FgSC* x) {
     bool capturing = ins->op == OP_MakeLambdaCapturing, hasOn = ins->a[1] != 0, anyDefault = false;
@@ -885,23 +920,13 @@ static FgStep StepCore4(FgSC* x) {
         case OP_MethodRef: Need(1); E("lamOf(%s)->origin = %s;", S(d - 1), CString(g, fgConstStr(x->chunk, ins->a[0]))); return Next();   /* (a method reference: SPEC 4.2.2) */
         case OP_CheckLambdaSignature: Need(1); E("checkLambda(%s, %d);", S(d - 1), ins->a[0]); Check(); return Next();
         case OP_CheckLambdaTypes: {   /* (TYPING phase 4, R4: a declared class `c:X` also takes the classes X derives from - the VM asks its classes) */
-            FcList* params = fgSplit(g->c, fgConstStr(x->chunk, ins->a[0]), ';');
-            FcBuf b = {0};
-            int p, k;
+            const char* fill;
+            const char* text;
+            int n;
             Need(1);
-            fcBufStr(&b, "");
-            for (p = 0; p < params->count; p++) {
-                FcList* alts = fgSplit(g->c, (const char*)params->items[p], ',');
-                if (p) fcBufChar(&b, ';');
-                for (k = 0; k < alts->count; k++) {
-                    const char* alt = (const char*)alts->items[k];
-                    const FcRtClass* r;
-                    if (k) fcBufChar(&b, ',');
-                    fcBufStr(&b, alt);
-                    if (alt[0] == 'c' && alt[1] == ':') for (r = fgClassOf(g, alt + 2); r && (r = r->base) != NULL; ) fcBufFmt(&b, ",c:%s", r->name);
-                }
-            }
-            E("checkLambdaTypes(%s, %s, NULL, NULL);", S(d - 1), CString(g, fcBufDone(g->c, &b)));
+            text = xLamTypesText(x, fgConstStr(x->chunk, ins->a[0]), &fill, &n);
+            if (n == 0) E("checkLambdaTypes(%s, %s, NULL, NULL);", S(d - 1), CString(g, text));
+            else E("{ const TArg* lt_[%d];%s checkLambdaTypesT(%s, %s, fireLamTRes, (void*)lt_, NULL, NULL); }", n, fill, S(d - 1), CString(g, text));
             Check(); return Next();
         }
         case OP_CheckUnit: return xCheckUnit(x);

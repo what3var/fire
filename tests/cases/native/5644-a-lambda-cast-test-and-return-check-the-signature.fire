@@ -1,0 +1,30 @@
+// DECISIONS Nachtrag 21.12.2026 (5): 'x!lambda<int>' checks the number and the types of the parameters (the ArgumentException), 'x is of lambda<int> l'
+// tests them and binds the lambda with its type, a lambda from 'any' returned as a lambda type is checked as an object is. VM and native alike.
+class Animal { }
+class Dog : Animal { }
+class Tools {
+    public static any lambda<int> Pick(any x) { return x!lambda<int> }
+    public static any lambda<int> Loose(any x) { return x }
+}
+any raw = (int x) => x * 2
+any loose = (any x) => x
+any dg = (Dog x) => "d"
+any an = (Animal x) => "a"
+any lambda<int> five = raw!lambda<int>
+print(five(5))
+try { any c = raw!lambda<string>; print("no") } catch (ArgumentException e) { print("cast: " + e.Message) }
+try { any c = raw!lambda<int, int>; print("no") } catch (ArgumentException e) { print("cast2: " + e.Message) }
+any u = undefined
+print(u!lambda<int> == undefined)
+if (raw is of lambda<int> l) { print(l(10)) }
+print(raw is of lambda<string>)
+print(raw is of lambda<int, int>)
+print(raw is of lambda<float>)
+print(loose is of lambda<Dog>)
+print(dg is of lambda<Animal>)
+print(an is of lambda<Dog>)
+print(u is of lambda<int>)
+print(Tools.Pick(raw)(3))
+try { var p = Tools.Pick((string s) => s); print("no") } catch (ArgumentException e) { print("pick: " + e.Message) }
+try { var p = Tools.Loose((string s) => s); print("no") } catch (ArgumentException e) { print("return: " + e.Message) }
+//# name: native: a lambda cast, test and return check its signature (DECISIONS 21.12.2026 (5))

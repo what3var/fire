@@ -366,6 +366,9 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 CompileExpr(cm, tc->operand);
                 E_op(cm, OP_CastTo);
                 E_u16(cm, E_str(cm, text ? text : ResolveTypeRef(cm, tc->targetClass)));
+                /* (`x!lambda<int, T>`: the number and the types of its parameters, as a declaration checks them - DECISIONS Nachtrag 21.12.2026 (5)) */
+                if (tc->targetClass->lambdaSignature && !tc->targetClass->lambdaSignature->isSelector && !tc->targetClass->lambdaSignature->isExpression)
+                    EmitCheckLambdaSignatureIfNeeded(cm, tc->targetClass);
             } else if (tc->targetTypeKeyword == TT_KwWord) {
                 /* (`x!word`, `x!int[8]`, `x!byte`, `x!float[32]`: flag 16 - the value must fit, else the ArgumentException; TYPING 4.2.1) */
                 bool bits64 = tc->operand->kind == EK_LiteralExpr && ((FcLiteralExpr*)tc->operand)->value.kind == VK_Int && ((FcLiteralExpr*)tc->operand)->value.i < 0;
@@ -415,6 +418,11 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 }
             }
             CompileExpr(cm, iof->operand);
+            if (iof->typeRef->lambdaSignature && !iof->typeRef->lambdaSignature->isSelector && !iof->typeRef->lambdaSignature->isExpression) {
+                E_op(cm, OP_IsOfType);
+                E_u16(cm, E_str(cm, LambdaIsOfText(cm, iof->typeRef)));
+                break;
+            }
             E_op(cm, OP_IsOfType);
             /* (`x is of int[8][]`, `x is of Dog[]`: the text of the array cast; `x is of List<int>`: with the type arguments, as the cast checks them - TYPING 5.1) */
             E_u16(cm, E_str(cm, iof->typeRef->arrayRank > 0 ? ArrayTypeText(cm, iof->typeRef)

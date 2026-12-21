@@ -2,6 +2,7 @@
  * comparisons and the conditional jumps (Binary, Compare, TypedWord, TypedArith, TypedCondition, ...: the end of the C# method), and the instructions
  * of the arithmetic, the units, the conversions, the comparisons, the jumps and the scopes. Every value a C# interpolation reads is read in its order
  * (a slot that is read first is made a Value first; a string or unit is registered first). */
+static const char* xLamTypesText(FgSC* x, const char* text, const char** fill, int* count);   /* (cppgenerator8.c) */
 
 /* ---- the local functions at the end of StepCore ---- */
 /* An operator overload runs only for an object on the left */
@@ -771,6 +772,17 @@ static FgStep StepCore2(FgSC* x) {
                 : streq0(typeName, "word") ? "K_Word" : streq0(typeName, "string") ? "K_String" : streq0(typeName, "undefined") ? "K_Undefined" : streq0(typeName, "class") ? "K_Class"
                 : streq0(typeName, "lambda") ? "K_Lambda" : "";
             s = S(d - 1);
+            if (!strncmp(typeName, "lambda\x01", 7)) {   /* (`x is of lambda<int, T>`: the test of the cast - TYPING phase 4, DECISIONS Nachtrag 21.12.2026 (5)) */
+                const char* desc = strchr(typeName + 7, '\x01');
+                const char* fill;
+                const char* text;
+                int n;
+                text = xLamTypesText(x, desc ? desc + 1 : "", &fill, &n);
+                if (n == 0) E("%s = Bool(lambdaIsOf(%s, %d, %s, NULL, NULL, NULL, NULL));", s, s, atoi(typeName + 7), CString(g, text));
+                else E("{ const TArg* lt_[%d];%s %s = Bool(lambdaIsOf(%s, %d, %s, fireLamTRes, (void*)lt_, NULL, NULL)); }", n, fill, s, s, atoi(typeName + 7), CString(g, text));
+                SetR(d - 1, false);
+                return Next();
+            }
             if (fcEndsWith(typeName, "[]")) {
                 /* `x is of int[8][]`, `x is of Dog[]` (TYPING 5.1): the array cast's test (arrCastFits), without its exception; a destroyed object as `is of` a class */
                 size_t n = strlen(typeName);

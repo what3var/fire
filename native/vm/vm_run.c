@@ -168,6 +168,18 @@ static bool vmIsOfName(Vm* vm, Value v, const char* t) {
 static FIRE_TLS const char* g_vmCastElem;
 /* (CheckLambdaTypes: the class `a` is `b` or derives from it / implements it) */
 static bool vmLamTypeIsOf(void* ctx, const char* a, const char* b) { return vmTypeTextIsOf((Vm*)ctx, a, b); }
+/* (a `lambda<T>` parameter, `t:$k@Class` / `t:$k@`: the type argument of the running code - DECISIONS Nachtrag 21.12.2026 (5)) */
+typedef struct VmLamT { Vm* vm; Value self; TArgs ctargs; char buf[200]; } VmLamT;
+static const char* vmWantedTypeArg(Vm* vm, const char* w, size_t n, Value self, TArgs ctargs, char* buf, size_t cap);
+static const char* vmLamTRes(void* rctx, const char* token, size_t n, const char* const** isA) {
+    VmLamT* r = (VmLamT*)rctx;
+    const char* got;
+    const char* at = (const char*)memchr(token, '@', n);
+    (void)isA;
+    got = vmWantedTypeArg(r->vm, token, n, r->self, r->ctargs, r->buf, sizeof r->buf);
+    /* (an object of the raw form - `new Box()`, `new Box<any>()` - has no type argument: `any`; a call whose type arguments are not known is not checked) */
+    return got ? got : at && at + 1 < token + n ? "any" : NULL;
+}
 static bool vmCastElemIsOf(Value v) { return vmIsOfName(g_vmCur, v, g_vmCastElem); }
 static bool vmArrayCast(Value v, const char* t) {
     char elem[200], plain[200];
@@ -1632,7 +1644,15 @@ static void vmRun(Vm* vm, int32_t base) {
         }
         case OP_RebindLambda: { Value on = POP(); SYNC(); sp[-1] = rebindLam(sp[-1], on, &fr->scope->temp); CHECK(); break; }
         case OP_CheckLambdaSignature: { uint32_t n = *ip++; SYNC(); checkLambda(sp[-1], (int)n); CHECK(); break; }
-        case OP_CheckLambdaTypes: { const char* declared = KNAME(U16(ip)); ip += 2; SYNC(); checkLambdaTypes(sp[-1], declared, vmLamTypeIsOf, vm); CHECK(); break; }
+        case OP_CheckLambdaTypes: {
+            const char* declared = KNAME(U16(ip));
+            ip += 2;
+            SYNC();
+            if (strstr(declared, "t:")) { VmLamT r; r.vm = vm; r.self = fr->self; r.ctargs = fr->ctargs; checkLambdaTypesT(sp[-1], declared, vmLamTRes, &r, vmLamTypeIsOf, vm); }
+            else checkLambdaTypes(sp[-1], declared, vmLamTypeIsOf, vm);
+            CHECK();
+            break;
+        }
         case OP_Call: {
             uint32_t argc;
             Value callee;
@@ -2339,6 +2359,13 @@ static void vmRun(Vm* vm, int32_t base) {
             const char* t = KNAME(U16(ip));
             Value v = sp[-1];
             ip += 2;
+            if (!strncmp(t, "lambda\x01", 7)) {   /* (`x is of lambda<int, T>`: "lambda\x01<n>\x01<the text of CheckLambdaTypes>" - TYPING phase 4) */
+                const char* desc = strchr(t + 7, '\x01');
+                VmLamT r;
+                r.vm = vm; r.self = fr->self; r.ctargs = fr->ctargs;
+                sp[-1] = Bool(lambdaIsOf(v, atoi(t + 7), desc ? desc + 1 : "", vmLamTRes, &r, vmLamTypeIsOf, vm));
+                break;
+            }
             if (v.kind == K_Class && !leafAlive(v) && strcmp(t, "class") && strcmp(t, "bool") && strcmp(t, "int") && strcmp(t, "float") && strcmp(t, "char")
                 && strcmp(t, "word") && strcmp(t, "string") && strcmp(t, "undefined")) { SYNC(); destroyedError(v); goto unwind; }
             {   size_t tn = strlen(t);

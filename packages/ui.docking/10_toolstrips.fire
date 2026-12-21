@@ -69,7 +69,7 @@ namespace UI.Docking {
         [NoMarkup]
         public bool InOverflow = false
 
-        construct(string text = "", any onClick = undefined) : base(0, 0, -1, -1) {
+        construct(string text = "", lambda onClick = undefined) : base(0, 0, -1, -1) {
             this.Text = text
             this.OnClick = take onClick
         }

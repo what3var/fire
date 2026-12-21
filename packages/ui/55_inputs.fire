@@ -763,7 +763,7 @@ namespace UI {
 
         public override string StyleKey() { return "ToolBar" }
 
-        UI.Button AddButton(string text, any onClick = undefined) {
+        UI.Button AddButton(string text, lambda onClick = undefined) {
             var button = new Button(text, 0, 0, -1, -1)
             button.OnClick = take onClick
             this.Add(button)

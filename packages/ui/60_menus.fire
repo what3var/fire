@@ -32,7 +32,7 @@ namespace UI {
         // what is installed). A row with it counts as a submenu even while Items is empty; it opens only when Items has rows after the call.
         public lambda OnOpen
 
-        construct(string header = "", any onClick = undefined) {
+        construct(string header = "", lambda onClick = undefined) {
             this.Header = header
             this.OnClick = take onClick   // (the row owns its action - a lambda belongs to its owner like an object)
             this.Items = new List<MenuItem>()

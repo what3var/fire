@@ -729,6 +729,8 @@ static bool CastWanted(FcTC* t, const FcST* target) {
         case STK_Class: return target->cls != NULL;
         case STK_Int: case STK_Float: case STK_Bool: case STK_Char: case STK_Word: case STK_Enum: case STK_String: return true;
         case STK_Array: return target->element != NULL && CastWantedElement(target->element);
+        /* (a lambda declaration: `x!lambda<int>` checks the number and the types of its parameters, as objects - DECISIONS Nachtrag 21.12.2026 (5)) */
+        case STK_Lambda: return target->lambdaShape && !target->selector;
         default: return false;
     }
 }
@@ -736,6 +738,17 @@ static const char* CastText(FcTC* t, const FcST* target) {
     if (target->kind == STK_Array) return TF(t, "%s[]", CastText(t, target->element));
     if (target->kind == STK_Class || target->kind == STK_Enum) return PlainName(t, target->cls);
     if (target->kind == STK_Int && target->raw) return "byte";
+    if (target->kind == STK_Lambda && target->lambdaShape) {   /* (`x!lambda<int, Dog>`: the parameter types - the cast has no return type) */
+        FcBuf b = {0};
+        int i;
+        fcBufStr(&b, "lambda");
+        if (target->params && target->params->count > 0) {
+            fcBufChar(&b, '<');
+            for (i = 0; i < target->params->count; i++) { if (i) fcBufStr(&b, ", "); fcBufStr(&b, S_(t, (const FcST*)target->params->items[i])); }
+            fcBufChar(&b, '>');
+        }
+        return fcBufDone(TC_, &b);
+    }
     return fcSKindLower[target->kind];
 }
 /* The type of a cast or a test in a hint: a class with type arguments whole - 'x!List<int>' and 'is of List<int> l' check them at run time

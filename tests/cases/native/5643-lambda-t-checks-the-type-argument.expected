@@ -1,0 +1,17 @@
+string: The lambda takes 'int' as parameter 1, its declaration passes 'string' - a lambda must take every value its declaration passes.
+any: The lambda takes 'int' as parameter 1, its declaration passes 'any' - a lambda must take every value its declaration passes: give the parameter the type 'any' and narrow it inside, or declare the type it takes.
+animal: The lambda takes 'Dog' as parameter 1, its declaration passes 'Animal' - a lambda must take every value its declaration passes.
+intbox: The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes.
+8
+s
+animal
+7
+True
+False
+False
+False
+True
+set: The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes.
+2
+6
+apply: The lambda takes 'int' as parameter 1, its declaration passes 'string' - a lambda must take every value its declaration passes.

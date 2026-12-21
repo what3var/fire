@@ -801,7 +801,7 @@ namespace SparkApp {
             }
             while (this.posted.Count > 0) {
                 t = Spark.Services.SparkTrace.Enter("posted work")
-                lambda work = this.posted.TakeAt(0)
+                lambda work = this.posted.TakeAt(0)!lambda
                 try { work() } catch (Exception e) { this.HandlerFailed(new Spark.Services.HandlerFault("spark: post", e)) }
                 Spark.Services.SparkTrace.Leave(t)
             }

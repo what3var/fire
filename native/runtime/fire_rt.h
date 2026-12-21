@@ -4753,11 +4753,12 @@ FIRE_FN void checkLambda(Value v, int nparams) {
  * Nachtrag 21.12.2026 (4)). A parameter of the lambda that is not typed (or `any`, a type parameter) takes everything; a lambda whose types are not known
  * (made by code compiled before) passes. `isOf(ctx, a, b)`: the class `a` is `b` or derives from it (the VM; the native code passes null and lists the
  * base classes in `declared`). */
-FIRE_FN void checkLambdaTypes(Value v, const char* declared, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
+/* lambdaTypesFit: the test of checkLambdaTypes without the exception (`x is of lambda<int>`); a mismatch gives the parameter (1-based) in *bad. */
+FIRE_FN bool lambdaTypesFit(Value v, const char* declared, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx, uint32_t* bad, const char** badParam) {
     const Lam* l;
     const char* d = declared;
     uint32_t i;
-    if (v.kind != K_Lambda || (l = lamOf(v))->ptypes == NULL) return;
+    if (v.kind != K_Lambda || (l = lamOf(v))->ptypes == NULL) return true;
     for (i = 0; i < l->nparams && *d; i++) {
         const char* end = strchr(d, ';');
         size_t n = end ? (size_t)(end - d) : strlen(d);
@@ -4780,27 +4781,113 @@ FIRE_FN void checkLambdaTypes(Value v, const char* declared, bool (*isOf)(void* 
                 }
                 alt = sep ? sep + 1 : d + n;
             }
-            if (!ok) {
-                char text[400], want[120];
-                const char* first = d;
-                size_t k = (size_t)((const char*)(memchr(d, ',', n) ? memchr(d, ',', n) : d + n) - d);
-                if (k > 2 && first[1] == ':') { first += 2; k -= 2; }
-                if (k >= sizeof want) k = sizeof want - 1;
-                memcpy(want, first, k); want[k] = 0;
-                if (k == 1 && want[0] == 'a') snprintf(text, sizeof text, "The lambda takes '%s' as parameter %u, its declaration passes 'any' - a lambda must take every value its declaration passes: give the parameter the type 'any' and narrow it inside, or declare the type it takes.",
-                    actual[1] == ':' ? actual + 2 : actual, (unsigned)i + 1);
-                else snprintf(text, sizeof text, "The lambda takes '%s' as parameter %u, its declaration passes '%s' - a lambda must take every value its declaration passes.",
-                    actual[1] == ':' ? actual + 2 : actual, (unsigned)i + 1, want);
-#ifndef FIRE_LIBRARY
-                fireError("ArgumentException", text);
-#else
-                fatal(text);
-#endif
-                return;
-            }
+            if (!ok) { if (bad) *bad = i + 1; if (badParam) *badParam = d; return false; }
         }
         d = end ? end + 1 : d + n;
     }
+    return true;
+}
+FIRE_FN void checkLambdaTypes(Value v, const char* declared, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
+    uint32_t i = 0;
+    const char* d = declared;
+    if (!lambdaTypesFit(v, declared, isOf, ctx, &i, &d)) {
+        const char* actual = lamOf(v)->ptypes[i - 1];
+        const char* end = strchr(d, ';');
+        size_t n = end ? (size_t)(end - d) : strlen(d);
+        char text[400], want[120];
+        const char* first = d;
+        size_t k = (size_t)((const char*)(memchr(d, ',', n) ? memchr(d, ',', n) : d + n) - d);
+        if (k > 2 && first[1] == ':') { first += 2; k -= 2; }
+        if (k >= sizeof want) k = sizeof want - 1;
+        memcpy(want, first, k); want[k] = 0;
+        if (k == 1 && want[0] == 'a') snprintf(text, sizeof text, "The lambda takes '%s' as parameter %u, its declaration passes 'any' - a lambda must take every value its declaration passes: give the parameter the type 'any' and narrow it inside, or declare the type it takes.",
+            actual[1] == ':' ? actual + 2 : actual, (unsigned)i);
+        else snprintf(text, sizeof text, "The lambda takes '%s' as parameter %u, its declaration passes '%s' - a lambda must take every value its declaration passes.",
+            actual[1] == ':' ? actual + 2 : actual, (unsigned)i, want);
+#ifndef FIRE_LIBRARY
+        fireError("ArgumentException", text);
+#else
+        fatal(text);
+#endif
+    }
+}
+
+/* A parameter of a lambda declaration whose type is a type parameter (`lambda<T>`, TYPING phase 4, DECISIONS Nachtrag 21.12.2026 (5)): `declared` names it
+ * `t:<token>`, the running code resolves the token to the type argument (`display`, NULL: not known - not checked; for a class `isA`, the names it is:
+ * NULL when the caller's isOf asks its classes) and these are its descriptors as the compiler writes them for that type. */
+FIRE_FN size_t lamTArgDesc(const char* display, const char* const* isA, char* out, size_t cap) {
+    char head[160];
+    size_t n = 0, k = 0;
+    if (cap == 0) return 0;
+    out[0] = 0;
+    if (display == NULL || !display[0]) return 0;
+    while (display[k] && display[k] != ' ' && display[k] != ':' && display[k] != '<' && k + 1 < sizeof head) { head[k] = display[k]; k++; }
+    head[k] = 0;
+#define FIRE_LTD_(...) do { int w_ = snprintf(out + n, cap - n, __VA_ARGS__); if (w_ > 0) n += (size_t)w_; if (n >= cap) { n = cap - 1; } } while (0)
+    if (strstr(display, "[]")) FIRE_LTD_("k:array,k:class");
+    else if (!strcmp(head, "any")) FIRE_LTD_("a");
+    else if (strstr(display, "lambda")) FIRE_LTD_("k:lambda");
+    else if (!strcmp(head, "int") || !strcmp(head, "byte")) FIRE_LTD_("k:int,k:float,k:word");
+    else if (!strcmp(head, "float")) FIRE_LTD_("k:float");
+    else if (!strcmp(head, "bool")) FIRE_LTD_("k:bool");
+    else if (!strcmp(head, "char")) FIRE_LTD_("k:char,k:int");
+    else if (!strcmp(head, "word")) FIRE_LTD_("k:word,k:float");
+    else if (!strcmp(head, "string")) FIRE_LTD_("k:string");
+    else if (!strcmp(head, "class")) FIRE_LTD_("k:class");
+    else {
+        FIRE_LTD_("c:%s,i:%s,e:%s,k:class", head, head, head);
+        if (isA) for (; *isA; isA++) FIRE_LTD_(",c:%s", *isA);
+    }
+#undef FIRE_LTD_
+    return n;
+}
+/* checkLambdaTypes (and its test) of a declaration with `t:<token>` parameters: each resolved by `res` (the VM: the token's text; the native code: the index
+ * of a type argument it passes) */
+typedef const char* (*LamTRes)(void* rctx, const char* token, size_t n, const char* const** isA);
+FIRE_FN const char* lamSubstT(const char* declared, LamTRes res, void* rctx, char* out, size_t cap) {
+    const char* s = declared;
+    size_t n = 0;
+    bool start = true;
+    if (cap == 0) return declared;
+    while (*s && n + 1 < cap) {
+        if (start && s[0] == 't' && s[1] == ':') {
+            const char* e = s + 2;
+            const char* const* isA = NULL;
+            const char* display;
+            while (*e && *e != ',' && *e != ';') e++;
+            display = res(rctx, s + 2, (size_t)(e - s - 2), &isA);
+            n += lamTArgDesc(display, isA, out + n, cap - n);
+            s = e;
+            start = false;
+            continue;
+        }
+        start = *s == ',' || *s == ';';
+        out[n++] = *s++;
+    }
+    out[n] = 0;
+    return out;
+}
+FIRE_FN void checkLambdaTypesT(Value v, const char* declared, LamTRes res, void* rctx, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
+    char buf[2048];
+    if (v.kind != K_Lambda || lamOf(v)->ptypes == NULL) return;
+    checkLambdaTypes(v, lamSubstT(declared, res, rctx, buf, sizeof buf), isOf, ctx);
+}
+/* The resolver of the native code: `rctx` the type arguments it passes (const TArg*[]), the token `c<i>` (of the object: none is `any`, its raw form) or `m<i>`
+ * (of the call: none is not known) */
+FIRE_FN const char* fireLamTRes(void* rctx, const char* token, size_t n, const char* const** isA) {
+    const TArg* ta = ((const TArg* const*)rctx)[atoi(token + 1)];
+    (void)n;
+    if (!ta) return token[0] == 'c' ? "any" : NULL;
+    *isA = ta->isA;
+    return ta->display;
+}
+/* `x is of lambda<int, T>` (TYPING phase 4): a lambda with that many parameters whose parameters take the declared types - as CheckLambdaSignature and
+ * CheckLambdaTypes check them, without the exception */
+FIRE_FN bool lambdaIsOf(Value v, int nparams, const char* declared, LamTRes res, void* rctx, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
+    char buf[2048];
+    if (v.kind != K_Lambda || lamOf(v)->nparams != (uint32_t)nparams) return false;
+    if (!declared || !declared[0]) return true;
+    return lambdaTypesFit(v, res ? lamSubstT(declared, res, rctx, buf, sizeof buf) : declared, isOf, ctx, NULL, NULL);
 }
 
 /* A value does not have the unit that its declaration demands (an UnitMismatchException; defined with the exceptions). */

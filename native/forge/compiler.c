@@ -1666,6 +1666,7 @@ static bool MayBeUnclaimed(FcComp* cm, FcExpr* e);
 static void CompileExprFor(FcComp* cm, FcExpr* value, int widthCode);
 static void EmitClaimToScope(FcComp* cm, int depth, bool unclaimed, bool hoist);
 static void EmitCheckLambdaSignatureIfNeeded(FcComp* cm, const FcTypeRef* type);
+static void EmitLambdaStoreCheck(FcComp* cm, FcExpr* value);
 /* the type checker proved the initializer of a lambda declaration fits it: no run-time check (DECISIONS Nachtrag 21.12.2026 (5)) */
 static bool LambdaProvenInit(FcComp* cm, FcExpr* initializer) { return cm->sh->rr->provenLambdas && fcDictHas(cm->sh->rr->provenLambdas, initializer); }
 static void CompileArrayAlloc(FcComp* cm, FcList* ranks, int rankIndex, bool byteBuffer);
@@ -2122,6 +2123,7 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
             int keepResidents = 0, r, n;
             if (rs->value != NULL) {
                 CompileExpr(cm, rs->value);
+                EmitLambdaStoreCheck(cm, rs->value);   /* (a lambda from `any` returned as a lambda type: checked as objects are - DECISIONS Nachtrag 21.12.2026 (5)) */
                 if (cm->returnUnit != NULL) EmitCheckUnitIfNeeded(cm, cm->returnUnit);
                 if (cm->returnArray) {
                     const char* returnArrayText = NULL;
@@ -2205,41 +2207,59 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
     }
 }
 
+static const char* MapTypeRef(FcComp* cm, const char* text);
+/* The text of CheckLambdaTypes for a lambda type (NULL: none of its parameters is checked): per parameter (`;`) the descriptors of the lambda parameter types
+ * that take it (`,`) - TYPING phase 4, R4; a parameter of a type parameter `t:<its text>` (`$k@Class`, `$k@`), resolved by the running code to its type
+ * argument (DECISIONS Nachtrag 21.12.2026 (5)) */
+static const char* LambdaTypesText(FcComp* cm, const FcTypeRef* type) {
+    FcBuf b = {0};
+    bool any = false;
+    int i;
+    if (!type || !type->lambdaSignature || !type->lambdaSignature->paramTypes || type->lambdaSignature->paramTypes->count == 0 || type->lambdaSignature->isExpression
+        || type->lambdaSignature->isSelector) return NULL;
+    for (i = 0; i < type->lambdaSignature->paramTypes->count; i++) {
+        FcLambdaParam p;
+        const char* d;
+        memset(&p, 0, sizeof p);
+        p.type = (FcTypeRef*)type->lambdaSignature->paramTypes->items[i];
+        p.arrayRanks = fcListNew(CC_);
+        d = p.type ? OverloadTypeOf(cm, &p, cm->enclosingClass) : "";
+        if (i) fcBufChar(&b, ';');
+        /* (a declared `any` passes every value: only a lambda parameter without a type, `any` or a type parameter takes it - DECISIONS Nachtrag 21.12.2026 (4)) */
+        if (p.type && streq0(p.type->baseName, "any") && p.type->arrayRank == 0 && p.type->pointerDepth == 0 && p.type->lambdaSignature == NULL) { any = true; fcBufChar(&b, 'a'); }
+        else if (d[0] == 'g') {
+            /* (a type parameter: its type argument where the code runs - `Box<string>` passes strings, `Box<any>` every value) */
+            const char* t = MapTypeRef(cm, TypeArgText(cm, p.type, cm->enclosingClass, NULL, 0));
+            if (t[0] == '$') { any = true; fcBufFmt(&b, "t:%s", t); }
+        } else if (d[0] == 'k' || d[0] == 'c' || d[0] == 'i' || d[0] == 'e') {
+            any = true;
+            fcBufStr(&b, d);
+            /* (`class` takes an object of every class, an array and a buffer - TYPING 2) */
+            if (d[0] == 'c' || d[0] == 'i' || streq0(d, "k:array")) fcBufStr(&b, ",k:class");
+            /* (and what it widens into, as the type checker lets it: an int into a float or a word, a char into an int, a word into a float - TYPING 4.2) */
+            else if (streq0(d, "k:int")) fcBufStr(&b, ",k:float,k:word");
+            else if (streq0(d, "k:char")) fcBufStr(&b, ",k:int");
+            else if (streq0(d, "k:word")) fcBufStr(&b, ",k:float");
+        }
+    }
+    if (!any) { fcBufDone(CC_, &b); return NULL; }
+    return fcBufDone(CC_, &b);
+}
 static void EmitCheckLambdaSignatureIfNeeded(FcComp* cm, const FcTypeRef* type) {
+    const char* text;
     if (!type || type->lambdaSignature == NULL) return;
     E_op(cm, OP_CheckLambdaSignature);
     E_u8(cm, type->lambdaSignature->paramTypeNames ? type->lambdaSignature->paramTypeNames->count : 0);
-    /* (and the types of the parameters by the relation - TYPING phase 4, R4: per parameter the descriptors of the lambda parameter types that take it) */
-    if (type->lambdaSignature->paramTypes && type->lambdaSignature->paramTypes->count > 0 && !type->lambdaSignature->isExpression) {
-        FcBuf b = {0};
-        bool any = false;
-        int i;
-        for (i = 0; i < type->lambdaSignature->paramTypes->count; i++) {
-            FcLambdaParam p;
-            const char* d;
-            memset(&p, 0, sizeof p);
-            p.type = (FcTypeRef*)type->lambdaSignature->paramTypes->items[i];
-            p.arrayRanks = fcListNew(CC_);
-            d = p.type ? OverloadTypeOf(cm, &p, cm->enclosingClass) : "";
-            if (i) fcBufChar(&b, ';');
-            /* (a declared `any` passes every value: only a lambda parameter without a type, `any` or a type parameter takes it - DECISIONS Nachtrag 21.12.2026 (4)) */
-            if (p.type && streq0(p.type->baseName, "any") && p.type->arrayRank == 0 && p.type->pointerDepth == 0 && p.type->lambdaSignature == NULL) { any = true; fcBufChar(&b, 'a'); }
-            else if (d[0] == 'k' || d[0] == 'c' || d[0] == 'i' || d[0] == 'e') {
-                any = true;
-                fcBufStr(&b, d);
-                /* (`class` takes an object of every class, an array and a buffer - TYPING 2) */
-                if (d[0] == 'c' || d[0] == 'i' || streq0(d, "k:array")) fcBufStr(&b, ",k:class");
-                /* (and what it widens into, as the type checker lets it: an int into a float or a word, a char into an int, a word into a float - TYPING 4.2) */
-                else if (streq0(d, "k:int")) fcBufStr(&b, ",k:float,k:word");
-                else if (streq0(d, "k:char")) fcBufStr(&b, ",k:int");
-                else if (streq0(d, "k:word")) fcBufStr(&b, ",k:float");
-            }
-        }
-        if (any) {
-            E_op(cm, OP_CheckLambdaTypes);
-            E_u16(cm, E_str(cm, fcBufDone(CC_, &b)));
-        } else fcBufDone(CC_, &b);
+    if ((text = LambdaTypesText(cm, type)) != NULL) {
+        E_op(cm, OP_CheckLambdaTypes);
+        E_u16(cm, E_str(cm, text));
     }
+}
+/* `x is of lambda<int, T>` (TYPING phase 4): "lambda\x01<n>\x01<the text of CheckLambdaTypes>" - the test of the cast `x!lambda<int, T>` */
+static const char* LambdaIsOfText(FcComp* cm, const FcTypeRef* type) {
+    const char* text = LambdaTypesText(cm, type);
+    fcChunkUseFeature(CH_, FC_LEVEL_CheckedElements);   /* (an older VM does not know the text: it would say false) */
+    return fcFmt(CC_, "lambda\x01%d\x01%s", type->lambdaSignature->paramTypeNames ? type->lambdaSignature->paramTypeNames->count : 0, text ? text : "");
 }
 
 static void CompileBlockNewScope(FcComp* cm, FcBlockStmt* block) {

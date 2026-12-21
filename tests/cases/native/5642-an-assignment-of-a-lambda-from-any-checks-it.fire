@@ -1,0 +1,43 @@
+// DECISIONS Nachtrag 21.12.2026 (5): an assignment of a lambda from 'any' into a lambda declaration - a variable, a field (also through 'this' and
+// another object), a property, a static field, an element of an array and of a List, a 'with' - checks the number and the types of its parameters
+// as a declaration does; the old case 'lambda<Animal>' with a lambda of 'Dog' too. A lambda the compiler proved to fit is not checked again. VM and native alike.
+class Animal { }
+class Dog : Animal { }
+class Holder {
+    public any lambda<int> h
+    public static any lambda<int> s
+    any lambda<string> q
+    public any lambda<int> P { get; set; }
+    public undefined SetQ(any rd) { this.q = rd!lambda<string> }
+    public undefined SetQ2(any rd) { q = rd!lambda<string> }
+}
+any raw = (string s) => s
+any two = (int a, int b) => a
+any dog = (Dog d) => "dog"
+any ok = (int x) => x + 1
+any lambda<int> f = ok!lambda<int>
+try { f = raw; print("no f") } catch (ArgumentException e) { print("f: " + e.Message) }
+try { f = two; print("no f2") } catch (ArgumentException e) { print("f2: " + e.Message) }
+var obj = new Holder()
+try { obj.h = raw; print("no h") } catch (ArgumentException e) { print("h: " + e.Message) }
+try { Holder.s = raw; print("no s") } catch (ArgumentException e) { print("s: " + e.Message) }
+try { obj.SetQ(two); print("no q") } catch (ArgumentException e) { print("q: " + e.Message) }
+try { obj.SetQ2(ok); print("no q2") } catch (ArgumentException e) { print("q2: " + e.Message) }
+try { obj.P = raw; print("no P") } catch (ArgumentException e) { print("P: " + e.Message) }
+any lambda<Animal> fa = (Animal a) => "animal"
+try { fa = dog; print("no fa") } catch (ArgumentException e) { print("fa: " + e.Message) }
+any lambda<int> arr[] = [ok, ok]
+try { arr[0] = raw; print("no arr") } catch (ArgumentException e) { print("arr: " + e.Message) }
+List<any lambda<int>> list = new List<any lambda<int>>()
+list.Add((int x) => x)
+try { list[0] = raw; print("no list") } catch (ArgumentException e) { print("list: " + e.Message) }
+try { var o2 = copy obj with { .h = raw }; print("no with") } catch (ArgumentException e) { print("with: " + e.Message) }
+f = ok
+print(f(1))
+f = (int x) => x * 10
+print(f(2))
+obj.h = ok
+print(obj.h(3))
+arr[1] = (x) => x - 1
+print(arr[1](10))
+//# name: native: an assignment of a lambda from any into a lambda declaration checks it (DECISIONS 21.12.2026 (5))

@@ -1679,6 +1679,27 @@ static FcLambdaSignature* ParseLambdaSignature(FcParser* p, const char* returnTy
     return sig;
 }
 
+/* `x!lambda<int, Dog>`, `x is of lambda<int> f` (TYPING phase 4, DECISIONS Nachtrag 21.12.2026 (5)): the type arguments read after `lambda` are the parameter
+ * types of a lambda type - the cast and the test keep the whole signature (no return type: there is no form for one here) */
+static void CastLambdaSignature(FcParser* p, FcTypeRef* t) {
+    FcLambdaSignature* sig;
+    FcList* names = L(p);
+    int i, k;
+    if (!streq(t->baseName, "lambda") || t->typeArgs == NULL || t->arrayRank > 0) return;
+    for (i = 0; i < t->typeArgs->count; i++) {
+        FcTypeRef* type = (FcTypeRef*)t->typeArgs->items[i];
+        const char* name = type->lambdaSignature ? "lambda" : streq(type->baseName, "int") && type->bitWidth == 8 && type->isUnsigned ? "byte" : type->baseName;
+        if (!type->lambdaSignature && !(type->bitWidth == 8 && type->isUnsigned) && type->bitWidth != FC_NULL_INT) name = S(p, "%s[%d]", name, type->bitWidth);
+        for (k = 0; k < type->arrayRank; k++) name = S(p, "%s[]", name);
+        LA(p, names, name);
+    }
+    sig = (FcLambdaSignature*)fcAlloc(p->ctx, sizeof *sig);
+    sig->paramTypeNames = names; sig->paramTypes = t->typeArgs; sig->selectorKind = "member"; sig->namespaces = CurrentNamespaces(p);
+    t->lambdaSignature = sig;
+    t->typeArgs = NULL;
+    t->typeArgCount = 0;
+}
+
 static FcList* ParseArrayRanks(FcParser* p) {
     FcList* ranks = L(p);
     while (Check(p, TT_LBracket) && LineContinues(p)) {
@@ -4089,6 +4110,7 @@ static FcExpr* ParseRelationalOrIs(FcParser* p) {
                     t->arrayRank = CastArrayRank(p);
                     typeName = S(p, "%s[]", typeName);
                 }
+                CastLambdaSignature(p, t);
                 left = (FcExpr*)FC_NEW(C_, FcIsOfExpr, .h = {EK_IsOfExpr, line}, .operand = left, .typeRef = t);
                 /* the pattern `x is of T y`: a name on the line of the type binds the value where the test succeeds */
                 if (Check(p, TT_Identifier) && !Peek(p)->newlineBefore && !CheckWord(p, "is", 0) && !IsUntilClause(p)) {
@@ -4429,6 +4451,7 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
                     }
                 }
                 t->arrayRank = CastArrayRank(p);
+                CastLambdaSignature(p, t);
                 expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = t);
                 continue;
             }
