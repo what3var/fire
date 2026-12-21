@@ -14,6 +14,21 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 21.12.2026 (6): Rückgabetyp im Lambda-Cast, Lücken der Lambda-Prüfung, Typargumente sind Pflicht
+
+**Fragen** (aus der Umsetzung von Nachtrag (5)): (1) Wie schreibt man einen Rückgabetyp im Lambda-Cast (`x!lambda<int>` nennt nur Parameter)?
+(2) `x!lambda` prüft die Anzahl der Parameter nicht, wenn das Ziel keine hat. (3) Ein Argument eines generischen Parameters `T`, das an einen
+Lambda-Typ gebunden ist (`list.Add(raw)`), wird zur Laufzeit nicht geprüft. (4) Speichern über einen Empfänger vom Typ `any` (`anyObj.h = raw`)
+lässt sich nicht vorab prüfen. (5) `Box` ohne Typargumente gilt als `Box<any>`. (6) Ist das Typargument einer generischen Methode zur Laufzeit
+unbekannt, werden ihre `lambda<T>`-Parameter nicht geprüft. (7) `any` über `: base(text, onClick)` bekam kein `TC002`.
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"1: x!(int lambda<string>) passt.
+2: wie wird ein lambda ohne rückgabetyp deklariert? nur "lambda" oder "undefined lambda"? Würden wir auf letzteres setzen, könnten wir die kurze
+form "lambda" in casts für implizite herleitung nutzen
+3 und 6 sollten geschlossen werden. 7 genauso.
+4: Fraglich ist, ob wir einen cast vorab erzwingen sollten, aber vorerst ist das so ok.
+5: Wenn Box ein Typargument braucht, sollte das auch zwingend spezifiziert werden müssen. Bei allen Objekten."**
+
 ### Nachtrag 21.12.2026 (5): Lambda-Zuweisung ohne Prüfung, `OnError` typisiert, Arrays und `lambda<any>`
 
 **Frage 2** (aus der Umsetzung von Nachtrag (4)): Zur Laufzeit prüfen nur Deklarationen, Parameter und Feld-Initialwerte die Signatur eines Lambdas
