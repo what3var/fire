@@ -14982,6 +14982,7 @@ static bool fcBuiltinHas(FcVK kind, bool isEnum, const char* name) {
 #define TC_NeverEqualCode "TC043"
 #define TC_UndefinedBranchCode "TC044"
 #define TC_ExceptionInterfaceCode "TC049"
+#define TC_CrossDimensionCode "TC053"
 #define TC_ReadonlyWriteCode "E4052"
 #define TC_ArrayKeepsCode "E4088"
 
@@ -15026,6 +15027,7 @@ typedef struct FcTC {
     FcList* bodyTypeParams;
     bool inLambda, inBoundLambda;
     bool lambdaToTarget;          /* the lambda InferLambda gets next goes to a typed target (InferExpected): its untyped parameters take their types from it */
+    bool anyArgsLoose;            /* the `any` parameters of the lambda type InferExpected gets next stand for values not known here (a probe's handler), not a declared `any`: a typed parameter takes them (checked when it is called) */
     FcExpr* methodRefFor;         /* the member expression (or bare name) InferExpected gives InferMember next, with the target type it goes to (a method reference, SPEC 4.2.2) */
     const FcST* methodRefTarget;
     bool inSelector;              /* the body of a selector lambda (`c => c.Twice`, SPEC 8.13): a method named there is no method reference */
@@ -15124,7 +15126,7 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
     warningAlways = streq0(code, TC_UnitLossCode) || streq0(code, TC_AssignInConditionCode) || streq0(code, TC_SwitchMissingCode) || streq0(code, TC_SetterClaimCode)
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
-        || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode);
+        || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode);
     d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, TnFileOf(TC_, t->source), 0);
     fcListAdd(TC_, t->diagnostics, d);
 }
@@ -15449,6 +15451,15 @@ static bool ArrayElementFits(FcTC* t, const FcST* ve, const FcST* we, int depth,
     if (IsValueOrText(ve) && IsValueOrText(we)) return ValueFits(t, ve, we, REL_ELEMENT) ? true : RelNo(why, NULL);
     return SameTypeArg(t, ve, we, depth + 1, why);
 }
+/* A lambda's parameter of type `have` where its target passes `want` (lambda types are `<in P..., out R>`, TYPING 3.3): `want` fits `have`. A target that
+ * passes `any` passes every value: only a parameter without a type, `any` or a type parameter takes it - a typed one (`int`, a class, `string`, `class`)
+ * does not (DECISIONS Nachtrag 21.12.2026 (4): "Das sollten wir streng handhaben"; the run time: CheckLambdaTypes with `a`) */
+static bool LambdaParamTakes(FcTC* t, const FcST* want, const FcST* have, int pos, int depth, const char** why) {
+    if (!t->anyArgsLoose && want != NULL && have != NULL && stIsDynamic(want) && want->typeParam == NULL && !want->silent && !RelOpen(have))
+        return RelNo(why, TF(t, "'any' passes every value, a parameter of type '%s' does not take them all: give it the type 'any' and narrow it inside, or declare the type it takes",
+            S_(t, have)));
+    return TypeFitsAt(t, want, have, pos, depth, why);
+}
 static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth, const char** why) {
     int i;
     if (v == NULL || w == NULL || depth > 32) return true;
@@ -15503,7 +15514,7 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
                     const FcST* vp = (const FcST*)v->params->items[i];
                     const FcST* wp = (const FcST*)w->params->items[i];
                     const char* inner = NULL;
-                    if (!TypeFitsAt(t, wp, vp, REL_ELEMENT, depth + 1, &inner))
+                    if (!LambdaParamTakes(t, wp, vp, REL_ELEMENT, depth + 1, &inner))
                         return RelNo(why, TF(t, "parameter %d is '%s', the target's '%s' - a lambda takes at least what its target is called with (lambda types are '<in P..., out R>')%s",
                             i + 1, S_(t, vp), S_(t, wp), inner && !(vp->kind == STK_Class && wp->kind == STK_Class) ? TF(t, " (%s)", inner) : ""));
                 }
@@ -18705,12 +18716,22 @@ static const FcST* UnitResult(FcTC* t, const FcST* operand, const FcU* target, b
     if (from && !operand->unitIsDimension && (fcUEquals(from, target) || (fcUCompatible(from, target) && !(fcUIsUnitless(target) && !fcUIsUnitless(from))))) return stWithUnit(TC_, operand, target, false);
     return ST_NUMBER;
 }
+/* TC053: `:` into a unit of another dimension - allowed (a cast: the number in the base unit gets the target unit, SPEC 3.1), but a warning (DECISIONS
+ * Nachtrag 21.12.2026 (4)). Not for `::` (relabels), a value without a unit (`7:s` attaches one), the target `unitless` (calculates the dimension out) or a
+ * value whose unit is not known here (`any`: the run time converts) */
+static void CheckCrossDimension(FcTC* t, const FcST* operand, const FcU* target, const char* form, const char* relabelForm, int line) {
+    const FcU* from = stIsNumber(operand) ? operand->unit : NULL;
+    if (from == NULL || target == NULL || fcUIsUnitless(from) || fcUIsUnitless(target) || fcUCompatible(from, target)) return;
+    Report(t, TC_CrossDimensionCode, TF(t, "%s converts a value in '%s' into '%s', another dimension: ':' takes the number in the base unit and gives it the unit '%s' ('5kg:cm' is '5000cm') - to give the number the unit as it is, relabel it: %s",
+        form, UnitText(t, from), UnitText(t, target), UnitText(t, target), relabelForm), line);
+}
 static const FcST* ExplicitUnitResult(FcTC* t, const FcST* operand, const char* targetName, bool relabel, int line) {
     const FcU* target;
     const FcU* from;
     if (!stIsNumber(operand)) return ST_DYNAMIC;
     target = fcUParse(TC_, targetName);
     from = operand->unit;
+    if (!relabel) CheckCrossDimension(t, operand, target, TF(t, "':%s'", targetName), TF(t, "'::%s'", targetName), line);
     if (!relabel && operand->kind == STK_Int && from && !fcUEquals(from, target) && fcUCompatible(from, target) && fcUIsLinear(from) && fcUIsLinear(target) && fcUConversionFactorTo(from, target) < 1)
         Report(t, TC_UnitLossCode, TF(t, "A whole number in '%s' converted into '%s' may lose its fraction (convert a float: 'x!float:%s')", UnitText(t, from), UnitText(t, target), targetName), line);
     if (!relabel && operand->kind == STK_Int && (operand->unit == NULL || operand->unitIsDimension) && !fcUIsUnitless(target)) return stWithUnit(TC_, operand, target, false);
@@ -18817,6 +18838,7 @@ static const FcST* AutoCoercionResult(FcTC* t, FcExpr* expr, const FcCoercionInf
             type = type->kind == STK_Float || (info->relabelAuto && stIsNumber(type)) ? stWithUnit(TC_, type, NULL, false) : ST_DYNAMIC;
         } else {
             const FcU* from = type->unit;
+            if (!info->relabelAuto) CheckCrossDimension(t, type, unit, declared ? "':' to the unit of the declaration" : "':' to the unit of the other operand", TF(t, "'x::%s'", UnitText(t, unit)), expr->line);
             if (!info->relabelAuto && type->kind == STK_Int && from && !type->unitIsDimension && !fcUEquals(from, unit) && fcUCompatible(from, unit)
                 && fcUIsLinear(from) && fcUIsLinear(unit) && !fcUIsUnitless(unit) && fcUConversionFactorTo(from, unit) < 1)
                 Report(t, TC_UnitLossCode, TF(t, "A whole number in '%s' converted into '%s' may lose its fraction (convert it as a float: 'x:!' next to a float, or 'x!float:')", UnitText(t, from), UnitText(t, unit)), expr->line);
@@ -19065,7 +19087,12 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcList* ps = fcListNew(TC_);
             fcListAdd(TC_, ps, (void*)ST_DYNAMIC); fcListAdd(TC_, ps, (void*)ST_DYNAMIC);
             Infer(t, ((FcProbeExpr*)expr)->target);
-            InferExpected(t, ((FcProbeExpr*)expr)->handler, stLambdaOf(TC_, 2, NULL, ps));
+            {   /* (the values of the member: not known here, the handler's typed parameters check them when it is called - no declared `any`) */
+                bool previous = t->anyArgsLoose;
+                t->anyArgsLoose = true;
+                InferExpected(t, ((FcProbeExpr*)expr)->handler, stLambdaOf(TC_, 2, NULL, ps));
+                t->anyArgsLoose = previous;
+            }
             return ST_DYNAMIC;
         }
         case EK_TryProcessExpr: Infer(t, ((FcTryProcessExpr*)expr)->target); return ST_DYNAMIC;
@@ -20030,7 +20057,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
             const FcST* want = expected->params && k < expected->params->count ? (const FcST*)expected->params->items[k] : ST_DYNAMIC;
             const FcST* have = DeclaredOrDynamic(t, p->type, p->arrayRanks->count, map);
             const char* why = NULL;
-            if (fits && !TypeFitsAt(t, want, have, REL_VALUE, 0, &why)) {
+            if (fits && expected->params && k < expected->params->count && !LambdaParamTakes(t, want, have, REL_VALUE, 0, &why)) {
                 fits = false;
                 lastWhy = TF(t, "its parameter '%s' is '%s', the target's '%s'%s - a method used as a lambda takes at least what the lambda is called with (lambda types are '<in P..., out R>')",
                     p->name, S_(t, have), S_(t, want), why ? TF(t, " (%s)", why) : "");
@@ -21062,6 +21089,7 @@ static FcTypeRef* ContextTypeArg(FcTC* t, const FcST* type) {
 }
 static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expected) {
     bool toTarget = t->lambdaToTarget;
+    bool anyLoose = t->anyArgsLoose;
     FcList* context = expected && expected->kind == STK_Lambda && expected->params && expected->params->count == lam->params->count ? expected->params : NULL;
     const FcST* expectedReturn = expected && expected->kind == STK_Lambda && expected->ret && expected->ret->kind != STK_Undefined ? expected->ret : NULL;
     FcList* parameterTypes = fcListNew(TC_);
@@ -21078,12 +21106,14 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     bool anyDefault = false;
     int i;
     t->lambdaToTarget = false;
+    t->anyArgsLoose = false;   /* (a lambda inside the body: its own target) */
     for (i = 0; i < lam->params->count; i++) {
         FcLambdaParam* p = (FcLambdaParam*)lam->params->items[i];
         const FcST* declared = Declared(t, p->type, p->arrayRanks->count, NULL);
         if (declared) {
             const char* why = NULL;
-            if (context && !TypeFitsAt(t, (const FcST*)context->items[i], declared, REL_VALUE, 0, &why))
+            if (context && !(toTarget && !anyLoose ? LambdaParamTakes(t, (const FcST*)context->items[i], declared, REL_VALUE, 0, &why)   /* (a lambda type: TYPING 3.3) */
+                    : TypeFitsAt(t, (const FcST*)context->items[i], declared, REL_VALUE, 0, &why)))   /* (the values of 'await on', 'fire on': an argument, checked when it is called) */
                 ReportError(t, TC_ArgumentCode, TF(t, "Parameter '%s' of the lambda is of type '%s', but the lambda is called with '%s'%s", p->name, S_(t, declared), S_(t, (const FcST*)context->items[i]),
                     why ? TF(t, ": %s - a lambda takes at least what it is called with (lambda types are '<in P..., out R>')", why) : ""), lam->h.line);
             else if (context && TnOn()) TnLambdaParameter(t, (const FcST*)context->items[i], declared, TF(t, "parameter '%s' of the lambda", p->name), lam->h.line);
@@ -27867,7 +27897,9 @@ static void EmitCheckLambdaSignatureIfNeeded(FcComp* cm, const FcTypeRef* type) 
             p.arrayRanks = fcListNew(CC_);
             d = p.type ? OverloadTypeOf(cm, &p, cm->enclosingClass) : "";
             if (i) fcBufChar(&b, ';');
-            if (d[0] == 'k' || d[0] == 'c' || d[0] == 'i' || d[0] == 'e') {
+            /* (a declared `any` passes every value: only a lambda parameter without a type, `any` or a type parameter takes it - DECISIONS Nachtrag 21.12.2026 (4)) */
+            if (p.type && streq0(p.type->baseName, "any") && p.type->arrayRank == 0 && p.type->pointerDepth == 0 && p.type->lambdaSignature == NULL) { any = true; fcBufChar(&b, 'a'); }
+            else if (d[0] == 'k' || d[0] == 'c' || d[0] == 'i' || d[0] == 'e') {
                 any = true;
                 fcBufStr(&b, d);
                 /* (`class` takes an object of every class, an array and a buffer - TYPING 2) */

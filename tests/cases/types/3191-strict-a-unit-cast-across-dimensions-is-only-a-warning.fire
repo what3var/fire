@@ -1,0 +1,21 @@
+// DECISIONS Nachtrag 21.12.2026 (4), SPEC 3.1/3.2: ':' into a unit of another dimension is allowed (a cast: the number in the base unit gets the
+// target unit), but a warning TC053 - for 'x:unit', 'x!int:unit', 'x!float:unit', the anchor 'x:' and the context of a declaration.
+// No warning for '::' (relabel), a value without a unit, the target 'unitless', the same dimension, or a value from 'any' (no static unit).
+int a = 5kg
+float f = 2.5kg
+print(a:cm)
+print(a!int:cm)
+print(f!float:cm)
+print(500m: + 2kg)
+float:km d = 3kg:
+print(d)
+print(a::cm)
+print(7:s)
+print(12mm:unitless)
+print(2km:m)
+any z = 5kg
+print(z:cm)
+print(z!int:cm)
+//# types: strict
+//# modes: Release
+//# name: types: strict - TC053 (a unit cast across dimensions) stays a warning (DECISIONS 21.12.2026 (4))

@@ -1574,9 +1574,9 @@ namespace Http {
     class RouteEntry {
         string method
         string path
-        public lambda<any> Handler   // (lambda<Http.Request> for the routes of the server, lambda<Http.Context> for Http.Routes)
+        public any Handler   // (a lambda<Http.Request> for the routes of the server, a lambda<Http.Context> for Http.Routes - no 'lambda<any>': that passes every value, and these take only their own)
 
-        construct(string method, string path, lambda<any> handler) {
+        construct(string method, string path, any handler) {
             this.method = method
             this.path = path
             this.Handler = take handler   // (the route owns its handler - a lambda belongs to its owner like an object)
@@ -1699,7 +1699,7 @@ namespace Http {
         Http.Response Dispatch(Http.Request request) {
             any result = undefined
             try {
-                var handler = Handler.Live(this.fallback)
+                any handler = Handler.Live(this.fallback)
                 for (var i = 0; i < this.routes.Count; i++) {
                     var route = this.routes[i]
                     if (route.Matches(request.Method, request.Path)) {

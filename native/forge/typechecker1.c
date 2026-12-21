@@ -46,6 +46,7 @@
 #define TC_NeverEqualCode "TC043"
 #define TC_UndefinedBranchCode "TC044"
 #define TC_ExceptionInterfaceCode "TC049"
+#define TC_CrossDimensionCode "TC053"
 #define TC_ReadonlyWriteCode "E4052"
 #define TC_ArrayKeepsCode "E4088"
 
@@ -90,6 +91,7 @@ typedef struct FcTC {
     FcList* bodyTypeParams;
     bool inLambda, inBoundLambda;
     bool lambdaToTarget;          /* the lambda InferLambda gets next goes to a typed target (InferExpected): its untyped parameters take their types from it */
+    bool anyArgsLoose;            /* the `any` parameters of the lambda type InferExpected gets next stand for values not known here (a probe's handler), not a declared `any`: a typed parameter takes them (checked when it is called) */
     FcExpr* methodRefFor;         /* the member expression (or bare name) InferExpected gives InferMember next, with the target type it goes to (a method reference, SPEC 4.2.2) */
     const FcST* methodRefTarget;
     bool inSelector;              /* the body of a selector lambda (`c => c.Twice`, SPEC 8.13): a method named there is no method reference */
@@ -188,7 +190,7 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
     warningAlways = streq0(code, TC_UnitLossCode) || streq0(code, TC_AssignInConditionCode) || streq0(code, TC_SwitchMissingCode) || streq0(code, TC_SetterClaimCode)
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
-        || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode);
+        || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode);
     d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, TnFileOf(TC_, t->source), 0);
     fcListAdd(TC_, t->diagnostics, d);
 }
@@ -513,6 +515,15 @@ static bool ArrayElementFits(FcTC* t, const FcST* ve, const FcST* we, int depth,
     if (IsValueOrText(ve) && IsValueOrText(we)) return ValueFits(t, ve, we, REL_ELEMENT) ? true : RelNo(why, NULL);
     return SameTypeArg(t, ve, we, depth + 1, why);
 }
+/* A lambda's parameter of type `have` where its target passes `want` (lambda types are `<in P..., out R>`, TYPING 3.3): `want` fits `have`. A target that
+ * passes `any` passes every value: only a parameter without a type, `any` or a type parameter takes it - a typed one (`int`, a class, `string`, `class`)
+ * does not (DECISIONS Nachtrag 21.12.2026 (4): "Das sollten wir streng handhaben"; the run time: CheckLambdaTypes with `a`) */
+static bool LambdaParamTakes(FcTC* t, const FcST* want, const FcST* have, int pos, int depth, const char** why) {
+    if (!t->anyArgsLoose && want != NULL && have != NULL && stIsDynamic(want) && want->typeParam == NULL && !want->silent && !RelOpen(have))
+        return RelNo(why, TF(t, "'any' passes every value, a parameter of type '%s' does not take them all: give it the type 'any' and narrow it inside, or declare the type it takes",
+            S_(t, have)));
+    return TypeFitsAt(t, want, have, pos, depth, why);
+}
 static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth, const char** why) {
     int i;
     if (v == NULL || w == NULL || depth > 32) return true;
@@ -567,7 +578,7 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
                     const FcST* vp = (const FcST*)v->params->items[i];
                     const FcST* wp = (const FcST*)w->params->items[i];
                     const char* inner = NULL;
-                    if (!TypeFitsAt(t, wp, vp, REL_ELEMENT, depth + 1, &inner))
+                    if (!LambdaParamTakes(t, wp, vp, REL_ELEMENT, depth + 1, &inner))
                         return RelNo(why, TF(t, "parameter %d is '%s', the target's '%s' - a lambda takes at least what its target is called with (lambda types are '<in P..., out R>')%s",
                             i + 1, S_(t, vp), S_(t, wp), inner && !(vp->kind == STK_Class && wp->kind == STK_Class) ? TF(t, " (%s)", inner) : ""));
                 }

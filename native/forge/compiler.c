@@ -2220,7 +2220,9 @@ static void EmitCheckLambdaSignatureIfNeeded(FcComp* cm, const FcTypeRef* type) 
             p.arrayRanks = fcListNew(CC_);
             d = p.type ? OverloadTypeOf(cm, &p, cm->enclosingClass) : "";
             if (i) fcBufChar(&b, ';');
-            if (d[0] == 'k' || d[0] == 'c' || d[0] == 'i' || d[0] == 'e') {
+            /* (a declared `any` passes every value: only a lambda parameter without a type, `any` or a type parameter takes it - DECISIONS Nachtrag 21.12.2026 (4)) */
+            if (p.type && streq0(p.type->baseName, "any") && p.type->arrayRank == 0 && p.type->pointerDepth == 0 && p.type->lambdaSignature == NULL) { any = true; fcBufChar(&b, 'a'); }
+            else if (d[0] == 'k' || d[0] == 'c' || d[0] == 'i' || d[0] == 'e') {
                 any = true;
                 fcBufStr(&b, d);
                 /* (`class` takes an object of every class, an array and a buffer - TYPING 2) */

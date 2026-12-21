@@ -255,7 +255,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
             const FcST* want = expected->params && k < expected->params->count ? (const FcST*)expected->params->items[k] : ST_DYNAMIC;
             const FcST* have = DeclaredOrDynamic(t, p->type, p->arrayRanks->count, map);
             const char* why = NULL;
-            if (fits && !TypeFitsAt(t, want, have, REL_VALUE, 0, &why)) {
+            if (fits && expected->params && k < expected->params->count && !LambdaParamTakes(t, want, have, REL_VALUE, 0, &why)) {
                 fits = false;
                 lastWhy = TF(t, "its parameter '%s' is '%s', the target's '%s'%s - a method used as a lambda takes at least what the lambda is called with (lambda types are '<in P..., out R>')",
                     p->name, S_(t, have), S_(t, want), why ? TF(t, " (%s)", why) : "");
@@ -1287,6 +1287,7 @@ static FcTypeRef* ContextTypeArg(FcTC* t, const FcST* type) {
 }
 static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expected) {
     bool toTarget = t->lambdaToTarget;
+    bool anyLoose = t->anyArgsLoose;
     FcList* context = expected && expected->kind == STK_Lambda && expected->params && expected->params->count == lam->params->count ? expected->params : NULL;
     const FcST* expectedReturn = expected && expected->kind == STK_Lambda && expected->ret && expected->ret->kind != STK_Undefined ? expected->ret : NULL;
     FcList* parameterTypes = fcListNew(TC_);
@@ -1303,12 +1304,14 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     bool anyDefault = false;
     int i;
     t->lambdaToTarget = false;
+    t->anyArgsLoose = false;   /* (a lambda inside the body: its own target) */
     for (i = 0; i < lam->params->count; i++) {
         FcLambdaParam* p = (FcLambdaParam*)lam->params->items[i];
         const FcST* declared = Declared(t, p->type, p->arrayRanks->count, NULL);
         if (declared) {
             const char* why = NULL;
-            if (context && !TypeFitsAt(t, (const FcST*)context->items[i], declared, REL_VALUE, 0, &why))
+            if (context && !(toTarget && !anyLoose ? LambdaParamTakes(t, (const FcST*)context->items[i], declared, REL_VALUE, 0, &why)   /* (a lambda type: TYPING 3.3) */
+                    : TypeFitsAt(t, (const FcST*)context->items[i], declared, REL_VALUE, 0, &why)))   /* (the values of 'await on', 'fire on': an argument, checked when it is called) */
                 ReportError(t, TC_ArgumentCode, TF(t, "Parameter '%s' of the lambda is of type '%s', but the lambda is called with '%s'%s", p->name, S_(t, declared), S_(t, (const FcST*)context->items[i]),
                     why ? TF(t, ": %s - a lambda takes at least what it is called with (lambda types are '<in P..., out R>')", why) : ""), lam->h.line);
             else if (context && TnOn()) TnLambdaParameter(t, (const FcST*)context->items[i], declared, TF(t, "parameter '%s' of the lambda", p->name), lam->h.line);

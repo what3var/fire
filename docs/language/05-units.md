@@ -179,11 +179,14 @@ try {
 | `90min:h` | `2h` | an `int` stays an `int` (rounded; `TC007` warns) - convert a float for `1.5h`: `90min!float:h` |
 | `12mm:unitless` | `0.012` | the value in the base unit, without a unit |
 | `7:s` | `7s` | give a number without unit a unit |
-| `5mm:kg` | `0.005kg` | another dimension: the number in the base unit, with the new unit |
+| `5mm:kg` | `0.005kg` | another dimension: the number in the base unit, with the new unit (warning `TC053`) |
 | `12mm::m` | `12m` | **relabel**: same number, other unit, nothing is calculated |
 | `12mm::unitless` | `12` | remove the unit, keep the number |
 
 `:` never fails; use it only when you really mean a conversion. `value:` without a unit takes the unit from the other operand (see below).
+A conversion into another dimension is allowed - it is a cast - but the compiler warns where it knows both units (`TC053`, also in strict mode):
+`5kg:cm` is `5000cm`, which is rarely meant; `::cm` relabels instead. There is no warning for `::`, for a number without a unit (`7:s`), for the
+target `unitless`, and for a value from `any` (its unit is not known before it runs; the run time converts it the same way).
 
 ```fire
 var distance = 2.5km
@@ -293,7 +296,7 @@ print(i)
   `word`) and the declared unit: `float:km d = a:!`, `area.Resize(w:!)`, `return x:!`. A declaration without a unit, a `string`, a class or `any` is
   no context.
 - Without a context (`var x = a:!`) the type stays and the unit is removed (`a:unitless`).
-- `:` never fails: a value of another dimension gets its number in the base unit (`500m: + 2kg` is `502kg`). `!` next to a string or a bool converts
+- `:` never fails: a value of another dimension gets its number in the base unit (`500m: + 2kg` is `502kg`, with the warning `TC053`). `!` next to a string or a bool converts
   nothing and throws (`TC013` where the compiler sees it).
 - A whole number that leaves its dimension is the number in the base unit - whole or not (`5mm:unitless` is `0.005`, `2km:unitless` is `2000`): the
   compiler does not know which, so `int n = a:unitless` is checked at run time (`Variable 'n' is an int, not Float.` for 5mm). Declare a float for it

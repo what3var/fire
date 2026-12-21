@@ -86,7 +86,27 @@ print(makeAnimal().Name)                         // animal
 ```
 
 A method used as a value follows the same rule (`TC038`, [Methods as values](#methods-as-values)). Through `any` the type checker cannot see the
-lambda's type, and the run time checks the number of its parameters.
+lambda's type: the run time checks the number of its parameters and the types they were written with, by the same rule.
+
+`lambda<any>` passes every value, so only a lambda whose parameter takes every value fits: one without a type or with `any` (narrow it inside).
+A typed parameter - `int`, `string`, a class - does not, also through `any` at run time (`ArgumentException`):
+
+```fire
+class Tools {
+    public static int Twice(int x) { return x * 2 }
+    public static any Run(any lambda<any> f, any v) { return f(v) }
+}
+any lambda<any> f = (any x) => {
+    if (x is of int n) { return n * 2 }
+    return x
+}
+print(f(21))                                     // 42
+print(Tools.Run(v => v, "a"))                    // a
+int lambda<int> twice = Tools.Twice              // a typed lambda goes where its type is declared
+print(twice(4))                                  // 8
+// any lambda<any> g = (int x) => x * 2          // error TC002: 'any' passes every value, a parameter of type 'int' does not take them all
+// any lambda<any> h = Tools.Twice               // error TC038: the same for a method
+```
 
 The names in a lambda type are resolved like every other type at that place: inside `namespace Geo`, `lambda<Point>` and `Point lambda<int>` mean
 `Geo.Point`, and `#using` works for them too.

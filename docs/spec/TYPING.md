@@ -1,6 +1,6 @@
 # Typing: principles, the type relation, special cases
 
-**Status: decided in its main lines by the owner on 20 December 2026; phases 1 (the syntax), 2 (one relation, invariance and variance), 3 (widths and conversions), 4 (run-time gaps) and 5 (docs and editor) of section 8 built, with `Count` and `is of class` of 21.12.2026; still open: R5 (units, a question for the owner), the width of a `byte` type argument at run time, arrays in overload ranking and constraints by name (see the phase 4 note)** ([DECISIONS](../DECISIONS.md), the owner's answers of
+**Status: decided in its main lines by the owner on 20 December 2026; phases 1 (the syntax), 2 (one relation, invariance and variance), 3 (widths and conversions), 4 (run-time gaps) and 5 (docs and editor) of section 8 built, with `Count` and `is of class` of 21.12.2026, R5 (a unit cast across dimensions: allowed, the warning `TC053`) and R4 strict for `lambda<any>` (21.12.2026); still open: the width of a `byte` type argument at run time, arrays in overload ranking and constraints by name (see the phase 4 note)** ([DECISIONS](../DECISIONS.md), the owner's answers of
 20.12.2026 below "Nachtrag 19.12.2026 (3)"; the points still open are in section 7). This file is the rule every check follows - type checker, VM
 and native alike; [SPEC](SPEC.md), [TYPES](TYPES.md) and [errors](../tools/errors.md) are brought in line with it when it is built. What is built
 today, with every hole and every check that is too strict, is in the [inventory](TYPING_INVENTORY.md) (its numbers S1, T1, R1, X1 ... are used
@@ -106,8 +106,10 @@ and `copy ! x` are errors. A prefix `$"…"` stays the format string.
 4.3 **`word`** holds bits: `word` ↔ `int` only by cast; `word` → `float` and `word` → `byte` as today by cast (SPEC 8.11).
 
 4.4 **Units** ride on `int`, `float`, `undefined` (SPEC 3): a declaration with a unit converts into it, another dimension is the
-`UnitMismatchException` (`TC006`, a warning in lax mode); a local takes the unit of its value. A conversion of a value from `any` checks the dimension
-too (today R5).
+`UnitMismatchException` (`TC006`, a warning in lax mode); a local takes the unit of its value - also a value from `any` is checked there. A cast
+`:` (`x:cm`, `x!int:cm`, `x:`) is a conversion: into another dimension it takes the number in the base unit (`5kg:cm` is `5000cm`), also for a
+value from `any` - allowed, with the warning `TC053` where the compiler knows both units (owner, 21.12.2026: "Wir sollten das erlauben, da es ja
+auch ein cast ist. Allerdings sollte es eine Warnung geben, wenn die Dimension eine andere ist (und das einfache : genutzt wird)"; R5 closed).
 
 4.5 **`bool`, `char`** take only their kind. `char` ↔ `int`: `char` → `int` widens, `int` → `char` is a cast (owner, Q9).
 
@@ -139,7 +141,7 @@ Each is checked at run time by sections 2-4 (P3):
 | Boundary | Today (inventory) |
 |---|---|
 | a value of type `any` or `class` into a typed variable, field, parameter, return value, element (also through `any`: `l.Add(x)`, `a[i] = x`) | checked, except `char` (R1), `IEnumerable<T>` of arrays/strings/buffers (R2), lambdas by signature (R4) |
-| a cast `x!T` (with type arguments, an array cast, a width) | checked; R3/X3, R5, X1 to fix |
+| a cast `x!T` (with type arguments, an array cast, a width) | checked; R3/X3, X1 to fix; a unit cast across dimensions converts (R5, allowed: 4.4) |
 | `is of T`, now also `is of List<int> l` and `is of int[] a` (owner, Q7): the rule of the cast as a test | by the class only today |
 | a typed copy `copy!T` / `flat!T` | new |
 | a type parameter `T` (fields and parameters of a generic class, a generic method) | checked; X3 |
@@ -283,7 +285,10 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    from the context) by the relation - the same type, a widening the type checker allows (`int` → `float`/`word`, `char` → `int`, `word` →
    `float`), a base class of a declared class, `class` for a class or an array; a parameter without a type, `any`, a type parameter or one of an
    interface passes (the lambda checks its argument when it is called) - `The lambda takes 'Dog' as parameter 1, its declaration passes 'Animal' -
-   a lambda must take every value its declaration passes.` What a lambda gives is not known before it is called (a lambda from `any`, one typed by
+   a lambda must take every value its declaration passes.` A declaration parameter `any` passes every value: only a lambda parameter without a type,
+   `any` or a type parameter takes it - `lambda<any> f = (int x) => …` is an error in the type checker (`TC002`, `TC038` for a method, `TC001` for a
+   lambda value of known type; lax and strict, a known false relation) and the `ArgumentException` at run time (owner, 21.12.2026: "Das sollten wir
+   streng handhaben"; cases `types/3192`-`3193`, `native/5640`). The values of a probe are no declared `any`: a typed handler takes them. What a lambda gives is not known before it is called (a lambda from `any`, one typed by
    its context that returns `any`): **the result is checked at the call** - every call of a lambda value whose type names a result (`int`,
    `float`, `bool`, `char`, `string`, a class, an enum) checks it (`The result of the lambda 'g' is an int, not String.`; `string` takes every value
    as its text, D14). Widths of parameters and results are not compared (a `byte` parameter is an `int` there; the lambda's own parameter check
@@ -294,10 +299,11 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    parameter takes an array and a buffer in the overload ranking too (static and both run times). *VM/native*: the differences of the inventory
    (section 5) are gone. Cases `native/5620`-`5625`. Feature level 3 (`CheckedElements`, `native/tables/features.def`) for the opcodes
    `CheckElementWidth` and `CheckLambdaTypes`: a VM of level 2 refuses such a program instead of storing or passing silently; the `char` guard and
-   the result check use the existing `GuardTop`/`GuardTopType` of level 2 (an older VM throws there as well). Open: *R5* is not changed -
-   `x:unit` and a unit cast of a value from `any` convert across dimensions (`5kg` → `5000cm`) exactly as the compiler does for `5kg:cm`, which
-   SPEC 3.1 and the units chapter document (`:` never fails); whether `:` should throw for another dimension is a question for the owner. A
-   `byte` type argument is still an `int` at run time (the type texts carry no width); the overload ranking still ranks arrays by `k:array`, not by
+   the result check use the existing `GuardTop`/`GuardTopType` of level 2 (an older VM throws there as well). *R5* is closed as allowed (owner,
+   21.12.2026): `x:unit` and a unit cast of a value from `any` convert across dimensions (`5kg` → `5000cm`) exactly as the compiler does for
+   `5kg:cm` (SPEC 3.1: `:` never fails); where the compiler knows both units and they are of different dimensions, plain `:` is the warning `TC053`
+   in lax and strict mode (`::` relabels, a value without a unit, the target `unitless` and a value from `any` are not warned; cases
+   `types/3190`-`3191`, `native/5641`). A `byte` type argument is still an `int` at run time (the type texts carry no width); the overload ranking still ranks arrays by `k:array`, not by
    their element type, and constraints of type parameters still compare by names.
 5. **Docs**: SPEC (1, 3.1, 5.1, 5.8, 8.2, 8.4, 8.5), TYPES, errors.md (new codes), the editor (highlighting of `$`, completion after `!`/`$`),
    then TYPING.md loses its "not built yet".
@@ -311,8 +317,9 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    the colour of a type (a prefix `!x`, `!=`, `copy !x` and `$"..."` stay what they were), and `out` of a variance as a word (test
    `LexerTests.CastsAreTypes`); `forge serve` completes after a cast and a typed copy with types only - after `!` the type words, the widths,
    the array forms, the classes, interfaces and enums, after `$` what can be cut (`svIsCastAt`/`svAddCastTypes` in `serve_complete.c`;
-   `tests/ide/serve-cast-completion`, `ServeTests.CastCompletion` of spark's services). Phase 4 (R1, R4, R5, R6) is still open; the guide says
-   so where it matters (a lambda through `any`: only the number of parameters is checked).
+   `tests/ide/serve-cast-completion`, `ServeTests.CastCompletion` of spark's services). Phase 4 (R1, R4, R5, R6) was still open then; since
+   it is built (21.12.2026) the guide says that a lambda through `any` is checked by the types of its parameters (12) and that `:` across dimensions
+   warns (`TC053`, 05).
 
 Phases 1 and 4 do not depend on the others; 2 before 3 (both touch the relation). One agent per phase, one after the other where they touch the
 same files (the type checker), so no merge has to join two versions of it.

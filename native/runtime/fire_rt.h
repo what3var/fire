@@ -4749,7 +4749,8 @@ FIRE_FN void checkLambda(Value v, int nparams) {
 
 /* CheckLambdaTypes (TYPING phase 4, R4): a lambda going into a declaration `lambda<P1, ...>` must take every value of each Pi (parameters are `in`):
  * `declared` holds per parameter (separated by `;`) the descriptors of the lambda parameter types that take Pi (separated by `,`; a parameter that is
- * not checked is empty). A parameter of the lambda that is not typed (or `any`, a type parameter) takes everything; a lambda whose types are not known
+ * not checked is empty; `a` for a declared `any`: only a lambda parameter without a type, `any` or a type parameter takes every value - DECISIONS
+ * Nachtrag 21.12.2026 (4)). A parameter of the lambda that is not typed (or `any`, a type parameter) takes everything; a lambda whose types are not known
  * (made by code compiled before) passes. `isOf(ctx, a, b)`: the class `a` is `b` or derives from it (the VM; the native code passes null and lists the
  * base classes in `declared`). */
 FIRE_FN void checkLambdaTypes(Value v, const char* declared, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
@@ -4768,7 +4769,8 @@ FIRE_FN void checkLambdaTypes(Value v, const char* declared, bool (*isOf)(void* 
             while (alt < d + n && !ok) {
                 const char* sep = (const char*)memchr(alt, ',', (size_t)(d + n - alt));
                 size_t k = sep ? (size_t)(sep - alt) : (size_t)(d + n - alt);
-                if (k == an && memcmp(alt, actual, an) == 0) ok = true;
+                if (k == 1 && alt[0] == 'a') ok = false;   /* (`any` declared: a typed parameter does not take every value) */
+                else if (k == an && memcmp(alt, actual, an) == 0) ok = true;
                 /* (a lambda parameter of an interface: which classes and interfaces are of it is not known here - the lambda checks its argument when it is called) */
                 else if ((alt[0] == 'i' || alt[0] == 'c') && actual[0] == 'i') ok = true;
                 /* (the declared class `c:X`: a lambda parameter of a class X derives from; the native code lists those classes in `declared` and has no isOf) */
@@ -4779,13 +4781,15 @@ FIRE_FN void checkLambdaTypes(Value v, const char* declared, bool (*isOf)(void* 
                 alt = sep ? sep + 1 : d + n;
             }
             if (!ok) {
-                char text[300], want[120];
+                char text[400], want[120];
                 const char* first = d;
                 size_t k = (size_t)((const char*)(memchr(d, ',', n) ? memchr(d, ',', n) : d + n) - d);
                 if (k > 2 && first[1] == ':') { first += 2; k -= 2; }
                 if (k >= sizeof want) k = sizeof want - 1;
                 memcpy(want, first, k); want[k] = 0;
-                snprintf(text, sizeof text, "The lambda takes '%s' as parameter %u, its declaration passes '%s' - a lambda must take every value its declaration passes.",
+                if (k == 1 && want[0] == 'a') snprintf(text, sizeof text, "The lambda takes '%s' as parameter %u, its declaration passes 'any' - a lambda must take every value its declaration passes: give the parameter the type 'any' and narrow it inside, or declare the type it takes.",
+                    actual[1] == ':' ? actual + 2 : actual, (unsigned)i + 1);
+                else snprintf(text, sizeof text, "The lambda takes '%s' as parameter %u, its declaration passes '%s' - a lambda must take every value its declaration passes.",
                     actual[1] == ':' ? actual + 2 : actual, (unsigned)i + 1, want);
 #ifndef FIRE_LIBRARY
                 fireError("ArgumentException", text);

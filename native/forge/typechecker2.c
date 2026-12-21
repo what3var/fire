@@ -1134,12 +1134,22 @@ static const FcST* UnitResult(FcTC* t, const FcST* operand, const FcU* target, b
     if (from && !operand->unitIsDimension && (fcUEquals(from, target) || (fcUCompatible(from, target) && !(fcUIsUnitless(target) && !fcUIsUnitless(from))))) return stWithUnit(TC_, operand, target, false);
     return ST_NUMBER;
 }
+/* TC053: `:` into a unit of another dimension - allowed (a cast: the number in the base unit gets the target unit, SPEC 3.1), but a warning (DECISIONS
+ * Nachtrag 21.12.2026 (4)). Not for `::` (relabels), a value without a unit (`7:s` attaches one), the target `unitless` (calculates the dimension out) or a
+ * value whose unit is not known here (`any`: the run time converts) */
+static void CheckCrossDimension(FcTC* t, const FcST* operand, const FcU* target, const char* form, const char* relabelForm, int line) {
+    const FcU* from = stIsNumber(operand) ? operand->unit : NULL;
+    if (from == NULL || target == NULL || fcUIsUnitless(from) || fcUIsUnitless(target) || fcUCompatible(from, target)) return;
+    Report(t, TC_CrossDimensionCode, TF(t, "%s converts a value in '%s' into '%s', another dimension: ':' takes the number in the base unit and gives it the unit '%s' ('5kg:cm' is '5000cm') - to give the number the unit as it is, relabel it: %s",
+        form, UnitText(t, from), UnitText(t, target), UnitText(t, target), relabelForm), line);
+}
 static const FcST* ExplicitUnitResult(FcTC* t, const FcST* operand, const char* targetName, bool relabel, int line) {
     const FcU* target;
     const FcU* from;
     if (!stIsNumber(operand)) return ST_DYNAMIC;
     target = fcUParse(TC_, targetName);
     from = operand->unit;
+    if (!relabel) CheckCrossDimension(t, operand, target, TF(t, "':%s'", targetName), TF(t, "'::%s'", targetName), line);
     if (!relabel && operand->kind == STK_Int && from && !fcUEquals(from, target) && fcUCompatible(from, target) && fcUIsLinear(from) && fcUIsLinear(target) && fcUConversionFactorTo(from, target) < 1)
         Report(t, TC_UnitLossCode, TF(t, "A whole number in '%s' converted into '%s' may lose its fraction (convert a float: 'x!float:%s')", UnitText(t, from), UnitText(t, target), targetName), line);
     if (!relabel && operand->kind == STK_Int && (operand->unit == NULL || operand->unitIsDimension) && !fcUIsUnitless(target)) return stWithUnit(TC_, operand, target, false);
@@ -1246,6 +1256,7 @@ static const FcST* AutoCoercionResult(FcTC* t, FcExpr* expr, const FcCoercionInf
             type = type->kind == STK_Float || (info->relabelAuto && stIsNumber(type)) ? stWithUnit(TC_, type, NULL, false) : ST_DYNAMIC;
         } else {
             const FcU* from = type->unit;
+            if (!info->relabelAuto) CheckCrossDimension(t, type, unit, declared ? "':' to the unit of the declaration" : "':' to the unit of the other operand", TF(t, "'x::%s'", UnitText(t, unit)), expr->line);
             if (!info->relabelAuto && type->kind == STK_Int && from && !type->unitIsDimension && !fcUEquals(from, unit) && fcUCompatible(from, unit)
                 && fcUIsLinear(from) && fcUIsLinear(unit) && !fcUIsUnitless(unit) && fcUConversionFactorTo(from, unit) < 1)
                 Report(t, TC_UnitLossCode, TF(t, "A whole number in '%s' converted into '%s' may lose its fraction (convert it as a float: 'x:!' next to a float, or 'x!float:')", UnitText(t, from), UnitText(t, unit)), expr->line);
@@ -1494,7 +1505,12 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcList* ps = fcListNew(TC_);
             fcListAdd(TC_, ps, (void*)ST_DYNAMIC); fcListAdd(TC_, ps, (void*)ST_DYNAMIC);
             Infer(t, ((FcProbeExpr*)expr)->target);
-            InferExpected(t, ((FcProbeExpr*)expr)->handler, stLambdaOf(TC_, 2, NULL, ps));
+            {   /* (the values of the member: not known here, the handler's typed parameters check them when it is called - no declared `any`) */
+                bool previous = t->anyArgsLoose;
+                t->anyArgsLoose = true;
+                InferExpected(t, ((FcProbeExpr*)expr)->handler, stLambdaOf(TC_, 2, NULL, ps));
+                t->anyArgsLoose = previous;
+            }
             return ST_DYNAMIC;
         }
         case EK_TryProcessExpr: Infer(t, ((FcTryProcessExpr*)expr)->target); return ST_DYNAMIC;

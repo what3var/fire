@@ -92,7 +92,7 @@ namespace Spark.Services {
             if (this.loaded) { return }
             this.loaded = true
             if (this.Root == "" || !IO.Directory.Exists(this.Root)) { return }
-            List files = IO.Directory.GetFiles(this.Root, "*.md", IO.SearchOption.AllDirectories)
+            List<string> files = IO.Directory.GetFiles(this.Root, "*.md", IO.SearchOption.AllDirectories)
             files.Sort((string a, string b) => a.ToLower().CompareTo(b.ToLower()))
             defined float total = 0.0
             foreach (f in files) {

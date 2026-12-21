@@ -42,15 +42,16 @@ and generic interfaces get the bare `TC001`.
 | R2 | an array, a buffer, a string into an `IEnumerable<T>` declaration (parameter, return value, field, variable): the element type is not checked (`string[]` as `IEnumerable<int>`, a buffer as `IEnumerable<string>`) | passes | passes |
 | R3 | `x!IEnumerable<int>`, a type parameter `T` = `IEnumerable<int>`, of a `string[]` | rejected | passes |
 | R4 | `int lambda<int> g = anyValue`: only the number of parameters is checked; a `(int) => "str"` goes in and `g(1)` returns `"str"` | passes | passes |
-| R5 | a unit cast or `:unit` of a value from `any` crosses dimensions (`5kg` → `5000cm`) | passes | passes |
+| R5 | a unit cast or `:unit` of a value from `any` crosses dimensions (`5kg` → `5000cm`) - closed as allowed (owner, 21.12.2026): a cast converts, plain `:` across known dimensions is the warning `TC053` | passes (allowed) | passes (allowed) |
 | R6 | `Json.Deserialize<List<int>>("{\"a\":1}")` gives an empty list | passes | passes |
 
 Phase 4 (21.12.2026, TYPING section 8): R1 is closed (a `char` takes a char or `undefined`, VM and native; case `native/5620`); R4 is closed as far
 as the run time knows the lambda - the types its parameters were written with are compared with the declaration's (`CheckLambdaTypes`), and the
 result, which is not known before the call, is checked at every call of a lambda whose type names one (`native/5622`, `5623`); R6 is closed (an
-object is no list, a `$type` must fit the declared type of its place, `JsonException` with the path; `native/5624`). R5 is not changed: SPEC 3.1
-says `:` never fails and `5kg:cm` is `5000cm` at compile time too - an open question for the owner (TYPING section 8, phase 4). R2 and R3 went
-with phase 2.
+object is no list, a `$type` must fit the declared type of its place, `JsonException` with the path; `native/5624`). R5 is closed as allowed
+(owner, 21.12.2026): SPEC 3.1 says `:` never fails and `5kg:cm` is `5000cm`, also through `any`; the type checker warns for plain `:` across known
+dimensions (`TC053`; `native/5641`). R4 is strict for a declared `any` parameter too (owner, 21.12.2026): a typed lambda parameter does not take
+every value (`TC002`/`TC038`, the `ArgumentException` at run time; `native/5640`). R2 and R3 went with phase 2.
 
 ## 4. Run time: too strict (a right value is rejected)
 
