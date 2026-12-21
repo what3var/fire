@@ -1,7 +1,7 @@
-# run: conformance, native, gcc: the group native as native programs (release) - typing phase 2, Dec 21 (run in four parts native/0-1, 2-3, 4, 5 under heavy load)
-# command: forge conformance native/<0..5> --engine native --toolchain gcc --list -j 3
+# run: conformance, native, gcc: the group native as native programs (release) - typing phase 3 (widths and conversions), Dec 21 (run in parts native/0, 1, 2, 3, 40-49, 50-56 under heavy load)
+# command: forge conformance native/<prefix> --engine native --toolchain gcc --list -j 3
 # env: Linux x86_64 (4 vCPU VM, under heavy load of other runs), gcc 13.3; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
-# counts: 731 right (native/1460, 1470, 1480 timing under load in the full run, right when run again alone), 3 skip
+# counts: 737 right (native/1480 timing under load in the parts run, right when run again alone), 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -736,3 +736,9 @@ native/5579-type-arguments-are-invariant-at-run-time-readers-take-ienumerable [n
 native/5580-an-interface-that-extends-an-interface-and-declared-variance-at-run-time [native] right
 native/5581-arrays-buffers-and-strings-are-ienumerable-of-their-element-type [native] right
 native/5582-arrays-are-invariant-and-class-takes-arrays-and-buffers [native] right
+native/5600-a-bang-cast-to-a-width-throws-when-the-value-does-not-fit [native] right
+native/5601-dollar-cuts-and-bang-rounds-a-float [native] right
+native/5602-a-store-of-a-value-of-type-any-into-a-width-is-checked [native] right
+native/5603-a-typed-copy-converts-the-elements-of-an-array [native] right
+native/5604-a-compound-assignment-cuts-to-the-width [native] right
+native/5605-a-char-goes-into-an-int-as-its-code [native] right
