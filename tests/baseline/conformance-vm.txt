@@ -1,7 +1,7 @@
-# run: conformance, VM: every group of tests/cases except vm-life - typing phase 3 (widths and conversions) merged with Count/IReadOnlyList and is of class, Dec 21 (the lines of both runs; the cases of each side re-checked after the merge)
+# run: conformance, VM: every group of tests/cases except vm-life - typing phase 3 (widths and conversions) merged with Count/IReadOnlyList and is of class, Dec 21, fresh dist
 # command: forge conformance --engine vm --list -j 3
-# env: Linux x86_64 (4 vCPU VM, under heavy load of other runs), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
-# counts: 1548 right (incl. syntax/0170 rerun after its .diagnostics was regenerated), 4 wrong (5494, 5530, 5537: timing under load; 5541: the machine), 3 skip
+# env: Linux x86_64 (4 vCPU VM, under load), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
+# counts: 1555 right, 1 wrong (5494: timing under load), 3 skip
 diag/0010-warn-7-the-top-level right
 diag/0020-class-cache right
 diag/0030-class-cache right
@@ -731,7 +731,7 @@ native/5535-every-exception-of-a-thread-that-no-handler-takes-is-reported-also-t
 native/5536-a-handler-that-throws-while-more-exceptions-wait-the-others-are-reported-and-the-program-ends right
 native/5537-memory-threads-that-ended-leave-nothing-behind right
 native/5540-a-setter-that-takes-its-value-the-lexer-of-a-code-editor-belongs-to-it-when-given-with-take right
-native/5541-the-list-of-files-of-a-dialog-belongs-to-the-dialog-the-one-a-method-gives-back-and-a-copy-belong-to-the-caller wrong - RELEASE
+native/5541-the-list-of-files-of-a-dialog-belongs-to-the-dialog-the-one-a-method-gives-back-and-a-copy-belong-to-the-caller right
 native/5542-add-and-clear-work-on-the-list-that-is-shown-the-list-owns-what-it-is-given-with-new-or-take right
 native/5543-menus-and-dialogs-that-are-opened-and-closed-leave-only-their-id-slots-not-their-pixels right
 native/5544-try-take-of-a-value-in-a-setter-a-method-and-a-constructor-takes-what-the-call-owns-and-leaves-a-variable-of-the-caller right
