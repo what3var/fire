@@ -29,6 +29,11 @@ form "lambda" in casts für implizite herleitung nutzen
 4: Fraglich ist, ob wir einen cast vorab erzwingen sollten, aber vorerst ist das so ok.
 5: Wenn Box ein Typargument braucht, sollte das auch zwingend spezifiziert werden müssen. Bei allen Objekten."**
 
+**Nachfrage 2**: Heute gibt es beide Formen: `lambda<int> f` (Rückgabetyp weggelassen, gilt als `any`; 669 Stellen im Repo) und `undefined lambda<int> f`
+(gibt ausdrücklich nichts zurück). Soll der Rückgabetyp in Deklarationen Pflicht werden, damit `x!lambda` im Cast die Signatur aus dem Ziel herleitet?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Pflicht machen"**
+
 ### Nachtrag 21.12.2026 (5): Lambda-Zuweisung ohne Prüfung, `OnError` typisiert, Arrays und `lambda<any>`
 
 **Frage 2** (aus der Umsetzung von Nachtrag (4)): Zur Laufzeit prüfen nur Deklarationen, Parameter und Feld-Initialwerte die Signatur eines Lambdas
