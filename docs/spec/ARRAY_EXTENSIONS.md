@@ -1,6 +1,6 @@
 # Generic array extensions (`class extends T[]`) - proposal
 
-**Status: proposal of 21 December 2026, not built.** The owner asked for it on 21.12.2026
+**Status: proposal of 21 December 2026, not built; the open points of section 7 decided by the owner on 21.12.2026 (see there).** The owner asked for it on 21.12.2026
 ([DECISIONS](../DECISIONS.md), Nachtrag (5), "Nachfrage 3a": "Die Erweiterung, wie du sie beschreibst, wäre schön."). The points marked
 **Open** in section 7 are for the owner to decide before it is built.
 
@@ -86,6 +86,11 @@ argument keeps today's run-time choice.
 - The guide (07, 12) and SPEC 5.5.1 get the new form. errors.md gets the codes for the new errors (section 7).
 
 ## 7. Open points (owner)
+
+**Decided 21.12.2026** ([DECISIONS](../DECISIONS.md), Nachtrag (5)): (1) `class extends array` becomes an error that names `class extends T[]`;
+(2) no concrete element types for now; (3) `class extends T[]` applies to buffers too (`T` = `byte`/`word`); (4) constraints on the methods
+are queued together with the TYPING item "constraints compare by names"; (5) built together with point 5 of Nachtrag (6) (type arguments are
+required, `class extends List<T>`). The text below is the proposal as it was asked.
 
 1. **What becomes of `class extends array`?**
    - (a) It stays and means `class extends any[]`: the element type is not visible, and the methods see `any` as today.

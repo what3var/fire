@@ -72,6 +72,16 @@ müsste auch schon bei der übergabe an den konstruktor werfen. Das sollte auf j
 
 Vorschlag dazu: [ARRAY_EXTENSIONS](spec/ARRAY_EXTENSIONS.md) (21.12.2026, noch nicht gebaut; die offenen Punkte in Abschnitt 7 entscheidet der Besitzer).
 
+**Fragen** (ARRAY_EXTENSIONS Abschnitt 7): (1) `class extends array` behalten (als `any[]`) oder Fehler? (2) Konkrete Elementtypen (`class extends
+int[]`)? (3) Gilt `class extends T[]` auch für Puffer (`T` = `byte`/`word`)? (4) Constraints an Methoden der Erweiterung (`T Sum() where T is of
+float`) später, zusammen mit "Constraints nach Namen"? (5) Reihenfolge mit Punkt 5 von Nachtrag (6) (Typargumente sind Pflicht)?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"1: Sollte ein Fehler werden
+2: Vorerst können wir uns das sparen
+3: Ja, bitte
+4: Das ist ein plan. die reihen wir zusammen ein.
+punkt 5 würde ich dann auch zusammen damit bauen"**
+
 **Umgesetzt** (21.12.2026; Fragen 1, 2 und 3b - 3a ist offen): (2) Jede Stelle, an der ein Lambda in eine Lambda-Deklaration geht, prüft Anzahl und
 Typen seiner Parameter wie eine Deklaration (`CheckLambdaSignature`, `CheckLambdaTypes`): auch die Zuweisung an eine vorhandene Variable, ein Feld (auch
 über `this` und ein anderes Objekt), eine Property, ein statisches Feld, ein Element eines Arrays oder einer `List`, ein `with` und ein `return` - VM und
