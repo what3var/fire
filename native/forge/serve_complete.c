@@ -7,6 +7,8 @@
  *   - a name being typed: keywords (the contextual ones - is, of, from, under, where - only where they mean something: svFitsContext), type keywords,
  *     the types reachable here without qualification, the top-level namespaces, the parameters and variables visible here, the members of the class around (in a static method only the static ones), named arguments `name: ` at the start of an
  *     argument;
+ *   - after a cast `x!` / `x$` and a typed copy `copy!` / `copy$` (svIsCastAt; TYPING 4.2.1, 4.9 - not in the C#): only types - the type keywords, the
+ *     widths (`int[8]`, `float[32]`), the array forms (`int[]`, `byte[]`, `int[8][]`) and the types reachable here; after `$` only what can be cut;
  *   - the score (CompareKeywords): what starts with the typed text first, exactly the typed case before, the shorter the name the better; the base
  *     scores: parameters and variables 0.25, members of the class 0.2 (less with every base), the own types 0.1, keywords 0.05, the library types 0;
  *     a member of a library whose name starts small (`cw`, `templateRoot`) 0.1 lower - the API before the internals;
@@ -456,6 +458,52 @@ static void svGetUsingSuggestions(SvCompletion* q, const char* typed) {
     }
 }
 
+/* A cast or a typed copy at `op` (a '!' or a '$' directly before the word at the cursor): a suffix that touches its value - a name, a number, `)`, `]`,
+ * a quote (`x!int`, `n$byte`, `(a + b)!float`, `copy!List<int> x`, `copy$byte[] x`) - not a prefix (`!x`, `a && !b`, `copy !x`) and not `!=`.
+ * *typedCopy: the word before it is `copy` or `flat`. (docs/spec/TYPING.md 4.2.1, 4.9) */
+static bool svIsCastAt(const uint16_t* s, int len, int op, bool* typedCopy) {
+    int b, e;
+    *typedCopy = false;
+    if (op < 1 || (s[op] != '!' && s[op] != '$')) return false;
+    if (s[op] == '!' && op + 1 < len && s[op + 1] == '=') return false;
+    if (!svIsWord(s[op - 1]) && s[op - 1] != ')' && s[op - 1] != ']' && s[op - 1] != '"' && s[op - 1] != '\'') return false;
+    if (!svIsWord(s[op - 1])) return true;
+    e = op;
+    for (b = op - 1; b > 0 && svIsWord(s[b - 1]); b--) {}
+    *typedCopy = e - b == 4 && ((s[b] == 'c' && s[b + 1] == 'o' && s[b + 2] == 'p' && s[b + 3] == 'y') || (s[b] == 'f' && s[b + 1] == 'l' && s[b + 2] == 'a' && s[b + 3] == 't'));
+    return true;
+}
+
+/* The types after a cast: `!` checks and converts into every type (the type keywords, a width `int[8]`/`float[32]`, an array cast `int[]`/`byte[]`/`int[8][]`,
+ * a class, an interface, an enum, a namespace on the way to one); `$` cuts a number only (`int`, `float`, `byte`, `word`, `char`, a width - no array: a whole
+ * array is cut by `copy$byte[] x`). A typed copy (`copy!`, `flat!`, `copy$`, `flat$`) makes a List, a Dictionary or an array: the array forms and the classes. */
+static void svAddCastTypes(SvCompletion* q, int offset, const char* prefix, bool cutting, bool typedCopy) {
+    static const char* const checkWords[] = { "int", "float", "bool", "char", "string", "byte", "word", "any" };
+    static const char* const cutWords[] = { "int", "float", "byte", "word", "char" };
+    static const char* const widths[] = { "int[8]", "int[16]", "int[32]", "int[64]", "float[8]", "float[16]", "float[32]", "float[64]" };
+    static const char* const arrays[] = { "int[]", "float[]", "bool[]", "char[]", "string[]", "byte[]", "word[]", "int[8][]", "int[16][]", "int[32][]", "float[32][]" };
+    const char* const* words = cutting ? cutWords : checkWords;
+    size_t nWords = cutting ? sizeof cutWords / sizeof cutWords[0] : sizeof checkWords / sizeof checkWords[0];
+    const char* how = cutting ? "cuts" : "checks";
+    size_t i;
+    if (!typedCopy) {
+        for (i = 0; i < nWords; i++)
+            if (svMatchesPrefix(words[i], prefix)) svAdd(q, words[i], CK_TYPEKEYWORD, svCompareKeywords(prefix, words[i], 0.3f), fcFmt(q->t, "cast (%s)", how), NULL);
+        for (i = 0; i < sizeof widths / sizeof widths[0]; i++)
+            if (svMatchesPrefix(widths[i], prefix)) svAdd(q, widths[i], CK_TYPEKEYWORD, svCompareKeywords(prefix, widths[i], 0.25f), fcFmt(q->t, "a bit width (%s)", how), NULL);
+    }
+    if (!cutting || typedCopy)
+        for (i = 0; i < sizeof arrays / sizeof arrays[0]; i++) {
+            if (cutting && (fcStartsWith(arrays[i], "bool") || fcStartsWith(arrays[i], "string"))) continue;
+            if (svMatchesPrefix(arrays[i], prefix))
+                svAdd(q, arrays[i], CK_TYPEKEYWORD, svCompareKeywords(prefix, arrays[i], 0.2f), typedCopy ? fcFmt(q->t, "a new array (%s)", how) : "array cast (checks, converts nothing)", NULL);
+        }
+    if (!cutting || typedCopy) {
+        svAddVisibleTypes(q, offset, prefix, !typedCopy, !typedCopy);
+        svAddTopLevelNamespaces(q, prefix);
+    }
+}
+
 /* GetSuggestions; the items best first; *replaceStart: the start of the word at the cursor */
 static FcList* svGetSuggestions(SvLang* S, SvIndex* x, int offset, int* replaceStart) {
     SvCompletion q;
@@ -474,7 +522,9 @@ static FcList* svGetSuggestions(SvLang* S, SvIndex* x, int offset, int* replaceS
     else if (start >= 0 && s[start] == '.') svGetMemberSuggestions(&q, offset, start, fc8FromU16(q.t, s + start + 1, offset - start - 1));
     else {
         const char* idPrefix = start + 1 <= offset ? fc8FromU16(q.t, s + start + 1, offset - start - 1) : "";
-        if (svIsAfterNew(s, start)) {
+        bool typedCopy;
+        if (start >= 0 && svIsCastAt(s, x->srcLen, start, &typedCopy)) svAddCastTypes(&q, offset, idPrefix, s[start] == '$', typedCopy);
+        else if (svIsAfterNew(s, start)) {
             svAddVisibleTypes(&q, offset, idPrefix, false, false);
             svAddTopLevelNamespaces(&q, idPrefix);
         } else {

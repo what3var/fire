@@ -346,6 +346,31 @@ class LexerTests {
     }
 
     [Test]
+    undefined CastsAreTypes() {
+        var lexer = new UI.Code.FireLexer()
+        var spans = new UI.Code.Spans()
+        // a cast that checks, one that cuts, a number cast: the operator and its type in the colour of a type
+        var line = "b = n!byte + 300$int[8]"
+        lexer.Lex(line, 0, spans)
+        Testing.Assert.AreEqual("m.o.mttttt.o.nnnttttttt", LexerTests.Kinds(spans, line.Length))
+        // type arguments (a name after them would make it a comparison, as the parser reads it), an array of a width, a typed copy, the cast from the context
+        line = "x!List<int>; y!int[8][]; copy!byte[] z; w!"
+        lexer.Lex(line, 0, spans)
+        Testing.Assert.AreEqual("mtttttttttto.mttttttttto.kkkkttttttt.mo.mt", LexerTests.Kinds(spans, line.Length))
+        // not a cast: a not, `!=`, the not after `copy `, a format string; a comparison stays one
+        line = "!a != b && copy !c + $\"d\""
+        lexer.Lex(line, 0, spans)
+        Testing.Assert.AreEqual("om.oo.m.oo.kkkk.om.o.ssss", LexerTests.Kinds(spans, line.Length))
+        line = "a!b < c > (d)"
+        lexer.Lex(line, 0, spans)
+        Testing.Assert.AreEqual("mtt.o.m.o.omo", LexerTests.Kinds(spans, line.Length))
+        // `out` of a variance is a word, elsewhere a name
+        line = "interface I<out T, in U> { out }"
+        lexer.Lex(line, 0, spans)
+        Testing.Assert.AreEqual("kkkkkkkkk.mokkk.mo.kk.mo.o.mmm.o", LexerTests.Kinds(spans, line.Length))
+    }
+
+    [Test]
     undefined OnlyChangedLinesAreLexedAgain() {
         var sb = new StringBuilder()
         for (var i = 0; i < 1000; i++) { sb.Append("var a" + i + " = " + i + "\n") }

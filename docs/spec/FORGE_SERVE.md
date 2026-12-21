@@ -218,7 +218,11 @@ Referenzen arbeiten ohnehin auf den Texten selbst.
 Was angeboten wird und in welcher Reihenfolge, ist das von spark (die Regeln im Kopf von `serve_complete.c`): nur was der Code am Cursor
 benutzen darf (`private` in der Klasse selbst, `protected` auch in Ableitungen), statische Mitglieder nur an der Klasse, Instanzmitglieder nur an
 Objekten (an `this.` beide), der Typ des Empfängers auch aus `var`, einer globalen Variablen, einem Lambda; die eigenen Namen und genaue Präfixe
-zuerst, die Interna der Bibliotheken (kleiner Anfangsbuchstabe) zuletzt, die Helfer des Markup-Generators (`fx...`) nie. Die Prüfung vergleicht
+zuerst, die Interna der Bibliotheken (kleiner Anfangsbuchstabe) zuletzt, die Helfer des Markup-Generators (`fx...`) nie. Nach einem Cast (`x!`, `x$`, ein Suffix, das seinen Wert berührt - nicht das Nicht `!x`, nicht `!=`) und einer typisierten Kopie (`copy!`,
+`copy$`, `flat!`) kommen nur Typen ([TYPING](TYPING.md) 4.2.1, 4.9; nicht im C#): nach `!` die Typwörter, die Breiten (`int[8]`, `float[32]`), die
+Arrays (`int[]`, `byte[]`, `int[8][]`), die Klassen, Interfaces und Enums und die Namensräume; nach `$` nur, was sich schneiden lässt (`int`,
+`float`, `byte`, `word`, `char`, die Breiten); nach `copy!`/`copy$` die Arrays und die Klassen (`List`, `Dictionary`). Geprüft:
+`tests/ide/serve-cast-completion`. Die Prüfung vergleicht
 jede Liste (Text, Art, Punkte, Detail, Reihenfolge) mit der von spark im eigenen Prozess.
 
 ## Refactoring: Umbenennen und Verschieben mit Bereich

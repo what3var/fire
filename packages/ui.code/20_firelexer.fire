@@ -1,6 +1,7 @@
 namespace UI.Code {
     // The colours of fire (an ILexer): keywords, the type words, numbers (with units and the forms 0x.., 0b.., 1_000), strings ("...", $"...{x}...",
-    // '.'), comments (// and /* */ over several lines), directives (#import, #if ...) and operators. States: 0 code, 1 inside a block comment.
+    // '.'), comments (// and /* */ over several lines), directives (#import, #if ...) and operators; a cast (`x!int`, `n$byte`, `copy!List<int> x`)
+    // in the colour of a type, operator and type together, and `out` of a variance (`<out T>`) as a word. States: 0 code, 1 inside a block comment.
     class FireLexer : UI.Code.ILexer {
         HashSet<string> keywords
         HashSet<string> types
@@ -22,6 +23,61 @@ namespace UI.Code {
 
         static bool IsLetter(defined int c) { return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c >= 0xC0 }
         static bool IsDigit(defined int c) { return c >= 48 && c <= 57 }
+
+        // A '!' or '$' at `at` that is a cast (docs/spec/TYPING.md 4.2.1): a suffix that touches its value - a name, a number, ')', ']', a quote -
+        // not a prefix (`!x`, `a && !b`, `copy !x`) and not `!=`.
+        static bool IsCastAt(string line, defined int at) {
+            if (at < 1) { return false }
+            var op = line.CharAt(at).ToInt()
+            if (op == 33 && at + 1 < line.Length && line.CharAt(at + 1).ToInt() == 61) { return false }
+            var b = line.CharAt(at - 1).ToInt()
+            return UI.Code.FireLexer.IsLetter(b) || UI.Code.FireLexer.IsDigit(b) || b == 41 || b == 93 || b == 34 || b == 39
+        }
+
+        // The end of the type after a cast operator from `from`: a name, its type arguments `<...>` (when no name, number or '(' follows them, as the
+        // parser reads `a!b < c > (d)`), widths and array brackets (`int[8]`, `byte[]`, `int[8][]`). Nothing there (`x!` from the context): `from`.
+        static defined int CastTypeEnd(string line, defined int from) {
+            var n = line.Length
+            defined int p = from
+            if (p >= n || !UI.Code.FireLexer.IsLetter(line.CharAt(p).ToInt())) { return p }
+            while (p < n && (UI.Code.FireLexer.IsLetter(line.CharAt(p).ToInt()) || UI.Code.FireLexer.IsDigit(line.CharAt(p).ToInt()))) { p = p + 1 }
+            if (p < n && line.CharAt(p).ToInt() == 60) {
+                defined int depth = 0
+                defined int q = p
+                while (q < n) {
+                    var ch = line.CharAt(q).ToInt()
+                    if (ch == 60) { depth = depth + 1 }
+                    else if (ch == 62) {
+                        depth = depth - 1
+                        if (depth == 0) { break }
+                    } else if (!(UI.Code.FireLexer.IsLetter(ch) || UI.Code.FireLexer.IsDigit(ch) || ch == 32 || ch == 44 || ch == 46 || ch == 91 || ch == 93 || ch == 58)) { break }
+                    q = q + 1
+                }
+                if (q < n && depth == 0) {
+                    defined int after = q + 1
+                    while (after < n && line.CharAt(after).ToInt() == 32) { after = after + 1 }
+                    var next = after < n ? line.CharAt(after).ToInt() : 0
+                    if (!(UI.Code.FireLexer.IsLetter(next) || UI.Code.FireLexer.IsDigit(next) || next == 40 || next == 34)) { p = q + 1 }
+                }
+            }
+            while (p < n && line.CharAt(p).ToInt() == 91) {
+                defined int r = p + 1
+                while (r < n && UI.Code.FireLexer.IsDigit(line.CharAt(r).ToInt())) { r = r + 1 }
+                if (r >= n || line.CharAt(r).ToInt() != 93) { break }
+                p = r + 1
+            }
+            return p
+        }
+
+        // `out` in the type parameters of an interface (`interface ISource<out T>`, `<in K, out V>`): a word there - otherwise a name.
+        static bool IsVariance(string line, defined int start, defined int end) {
+            defined int b = start - 1
+            while (b >= 0 && line.CharAt(b).ToInt() == 32) { b = b - 1 }
+            if (b < 0 || (line.CharAt(b).ToInt() != 60 && line.CharAt(b).ToInt() != 44)) { return false }
+            defined int a = end
+            while (a < line.Length && line.CharAt(a).ToInt() == 32) { a = a + 1 }
+            return a < line.Length && a > end && UI.Code.FireLexer.IsLetter(line.CharAt(a).ToInt())
+        }
 
         public defined int Lex(string line, defined int state, UI.Code.Spans spans) {
             spans.Clear()
@@ -111,7 +167,7 @@ namespace UI.Code {
                     defined int w = i + 1
                     while (w < n && (UI.Code.FireLexer.IsLetter(line.CharAt(w).ToInt()) || UI.Code.FireLexer.IsDigit(line.CharAt(w).ToInt()))) { w = w + 1 }
                     var name = line.Substring(i, w - i)
-                    if (this.keywords.Contains(name)) { spans.Add(i, w - i, 1) }
+                    if (this.keywords.Contains(name) || (name == "out" && UI.Code.FireLexer.IsVariance(line, i, w))) { spans.Add(i, w - i, 1) }
                     else if (this.types.Contains(name)) { spans.Add(i, w - i, 2) }
                     else if (name == "true" || name == "false" || name == "undefined") { spans.Add(i, w - i, 9) }
                     else {
@@ -123,6 +179,13 @@ namespace UI.Code {
                 }
                 if (c == 32 || c == 9) {
                     i = i + 1
+                    continue
+                }
+                if ((c == 33 || c == 36) && UI.Code.FireLexer.IsCastAt(line, i)) {
+                    // a cast `x!T` / `x$T` (also `x!`, `copy!List<int> x`, `x!int[8][]`): the operator and its type in the colour of a type
+                    var castEnd = UI.Code.FireLexer.CastTypeEnd(line, i + 1)
+                    spans.Add(i, castEnd - i, 2)
+                    i = castEnd
                     continue
                 }
                 // an operator or punctuation

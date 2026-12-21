@@ -82,6 +82,39 @@ class ServeTests {
         s.Shutdown()
     }
 
+    [Test "completion after a cast: '!' offers every type with the widths and array forms, '$' only what can be cut"]
+    undefined CastCompletion() {
+        var s = ServeTests.Started()
+        var path = "/p/cast.fire"
+        var text = "class Dog { }\nany a = 1\nvar d = a!"
+        s.Open(path, text)
+        Spark.Services.CompletionList c = s.Answer(s.Completion(path, text.Length))
+        Testing.Assert.IsTrue(c.Ok, c.ErrorMessage)
+        Testing.Assert.AreEqual(text.Length, c.ReplaceStart)
+        var names = new List<string>()
+        foreach (item in c.Items) { names.Add(item.Text) }
+        foreach (want in ["Dog", "int", "byte", "int[8]", "float[32]", "int[]", "byte[]", "string"]) { Testing.Assert.IsTrue(names.Contains(want), want + ": " + ",".Join(names)) }
+        Testing.Assert.IsFalse(names.Contains("var"), "no keyword after a cast")
+        Testing.Assert.IsFalse(names.Contains("a"), "no variable after a cast")
+        // `$` cuts numbers: no class, no array, no string
+        text = "class Dog { }\nany a = 1\nvar d = a$"
+        s.Change(path, text)
+        Spark.Services.CompletionList cut = s.Answer(s.Completion(path, text.Length))
+        var cuts = new List<string>()
+        foreach (item in cut.Items) { cuts.Add(item.Text) }
+        Testing.Assert.AreEqual(13, cuts.Count, ",".Join(cuts))
+        foreach (want in ["byte", "char", "float", "int", "word", "int[8]", "float[16]"]) { Testing.Assert.IsTrue(cuts.Contains(want), want + ": " + ",".Join(cuts)) }
+        foreach (never in ["Dog", "string", "bool", "int[]"]) { Testing.Assert.IsFalse(cuts.Contains(never), never + ": " + ",".Join(cuts)) }
+        // a not is no cast: the names come back
+        text = "class Dog { }\nany a = 1\nvar d = !a"
+        s.Change(path, text)
+        Spark.Services.CompletionList negated = s.Answer(s.Completion(path, text.Length))
+        var notNames = new List<string>()
+        foreach (item in negated.Items) { notNames.Add(item.Text) }
+        Testing.Assert.IsTrue(notNames.Contains("a"), ",".Join(notNames))
+        s.Shutdown()
+    }
+
     [Test "diagnose and the pushed diagnostics, an error of the server"]
     undefined Diagnostics() {
         var s = ServeTests.Started()
