@@ -4,5 +4,5 @@ Cannot convert an array of int to 'int[8][]'.
 Cannot convert a value of type 'Buffer' to 'int[16][]'.
 2
 Cannot convert an array of int to 'byte[]'.
-Cannot convert a value of type 'Buffer' to 'byte[]'.
+Cannot convert a buffer of machine words to 'byte[]' - its elements are words: 'w.ToLittleEndian()' gives its bytes.
 Cannot convert an array without an element type to 'int[8][]' (its elements have no width - 'copy!int[8][] x' converts them).

@@ -1,0 +1,11 @@
+// TYPING 4.1, 4.10 (phase 3): nothing is converted inside a container - an int[] is no byte[], no float[] and no IEnumerable<float>; the fix is a
+// typed copy, 'copy!byte[] x' (checks each element) or 'copy$byte[] x' (cuts each one)
+int ints[] = new int[3]
+byte copied[] = ints
+float floats[] = ints
+IEnumerable<float> seq = ints
+List<int> list = new List<int>()
+List<float> fl = list
+print(copied.Length + " " + floats.Length + " " + fl.Count)
+//# modes: Release
+//# name: types: nothing is converted inside a container - an int[] is no byte[] and no IEnumerable<float> (TYPING 4.1, 4.10)

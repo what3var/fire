@@ -1,0 +1,11 @@
+// TYPING 4.2 (phase 3): a literal outside the width is an error - it can never fit; an array literal into a buffer is typed by the buffer when every
+// element fits, one element that does not makes it an error
+byte b = 256
+byte neg = -1
+int[8] s = 200
+float[16] big = 70000.0
+byte ok[] = [1, 2, 255]
+byte bad[] = [1, 300]
+print(b + " " + neg + " " + s + " " + big + " " + ok.Length + " " + bad.Length)
+//# modes: Release
+//# name: types: a literal outside the width is an error, an array literal into a buffer is checked element by element (TYPING 4.2, 3.4)

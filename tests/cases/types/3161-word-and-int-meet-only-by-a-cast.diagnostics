@@ -1,0 +1,6 @@
+error TC001: Cannot assign a value of type 'int' to 'w2' of type 'word': an 'int' goes into a 'word' only by a cast (word <-> int is explicit; a literal that fits needs none) - write 'n!word' (throws for a negative or too large value) or 'n$word' (its bits) (line 5)
+error TC001: Cannot assign a value of type 'word' to 'i' of type 'int': a 'word' goes into an 'int' only by a cast (word <-> int is explicit) - write 'w1!int' (throws if it does not fit) or 'w1$int' (the same bits) (line 6)
+error TC001: Cannot assign a value of type 'word' to 'f' of type 'float': a 'word' goes into a 'float' only by a cast - write 'w1!float' (line 7)
+error TC001: Cannot assign a value of type 'word' to 'b' of type 'byte': a 'word' goes into a 'byte' only by a cast (word <-> int is explicit) - write 'w1!byte' (throws if it does not fit) or 'w1$byte' (cuts it) (line 8)
+error TC001: Cannot assign a value of type 'int' to 'w3' of type 'word': (-1) never fits a 'word' - write a value in range, or '(-1)$word' (its bits) (line 9)
+error TC001: Cannot assign a value of type 'int' to an element of type 'word': an 'int' goes into a 'word' only by a cast (word <-> int is explicit; a literal that fits needs none) - write 'n!word' (throws for a negative or too large value) or 'n$word' (its bits) (line 11)

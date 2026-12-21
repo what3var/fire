@@ -1,0 +1,10 @@
+// TYPING 4.2.1, 7 (phase 3): in strict mode a value of type any into a width wants its cast - an error, where lax mode warns and checks at run time
+any v = 300
+byte b = v
+byte buf[] = new byte[1]
+buf[0] = v
+byte ok = v!byte
+print(b + " " + buf[0] + " " + ok)
+//# types: strict
+//# modes: Release
+//# name: types: strict - a value of type any into a width is an error (TYPING 4.2.1, 7)

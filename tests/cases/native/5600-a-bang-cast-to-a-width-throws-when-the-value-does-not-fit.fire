@@ -1,0 +1,36 @@
+// TYPING 4.2.1 (phase 3): '!' to a width checks that the value fits and throws an ArgumentException that says why and names '$' - the same in the VM
+// and as a native program; '$' cuts. Each width: byte, int[8], int[16], int[32], word, char, float[32], float[16], and a float into an int
+class H {
+    public static string Try(lambda f) {
+        try { return "" + f() } catch (ArgumentException e) { return "ArgumentException: " + e.Message }
+    }
+}
+int n = 300
+int neg = -1
+int big = 70000
+float huge = 1e40
+float far = 1e30
+any some = 300
+word top = (-1)$word
+print(H.Try(() => n!byte))
+print(H.Try(() => 255!byte))
+print(H.Try(() => neg!byte))
+print(H.Try(() => n!int[8]))
+print(H.Try(() => (-128)!int[8]))
+print(H.Try(() => big!int[16]))
+print(H.Try(() => 0x7FFFFFFF!int[32]))
+print(H.Try(() => (n * 0x1000000 * 0x100)!int[32]))
+print(H.Try(() => neg!word))
+print(H.Try(() => n!word))
+print(H.Try(() => top!int))
+print(H.Try(() => top!byte))
+print(H.Try(() => (top >> 56)!byte))
+print(H.Try(() => 0x110000!char))
+print(H.Try(() => 65!char))
+print(H.Try(() => huge!float[32]))
+print(H.Try(() => 70000.0!float[16]))
+print(H.Try(() => 1.5!float[16]))
+print(H.Try(() => far!int))
+print(H.Try(() => some!byte))
+print(H.Try(() => some!int[16]))
+//# name: a '!' cast to a width throws when the value does not fit, in the VM and native alike (TYPING 4.2.1)

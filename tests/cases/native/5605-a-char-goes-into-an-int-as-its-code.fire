@@ -1,0 +1,16 @@
+// TYPING 4.5 (phase 3): a char goes into an int as its code without a cast (widening); an int becomes a char only by '!', which throws for a value
+// that is no code point
+class H {
+    public static string Try(lambda f) {
+        try { return "" + f() } catch (ArgumentException e) { return "throws" }
+    }
+    public static int Code(int c) { return c }
+}
+char c = 'A'
+int code = c
+int next = c + 1
+print(code + " " + next + " " + H.Code(c) + " " + 66!char)
+int far = 0x110000
+int neg = -1
+print(H.Try(() => far!char) + " " + H.Try(() => neg!char) + " " + H.Try(() => 0x1F600!char))
+//# name: a char goes into an int as its code, an int into a char only by '!' (TYPING 4.5)

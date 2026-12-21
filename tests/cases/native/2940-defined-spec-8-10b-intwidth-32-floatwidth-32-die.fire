@@ -10,5 +10,5 @@ for (int i = 0; i < 20000; i++) { acc = M.Mix(acc, i, 3) % 1000003 }
 print(acc)
 print(M.Lerp(1.0, 3.0, 0.25) + " " + M.Wrap(2000000000) + " " + M.Wrap(-7))
 int[64] wide = 5000000000
-print(M.Wrap(wide))
+print(M.Wrap(wide$int))
 //# name: defined (SPEC 8.10b), #intwidth 32 / #floatwidth 32: dieselben C-Parameter

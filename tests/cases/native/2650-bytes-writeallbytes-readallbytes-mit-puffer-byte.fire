@@ -14,8 +14,8 @@ var back = IO.File.ReadAllBytes(p)
 print(back.length + " " + back[0] + " " + back[3])
 IO.File.AppendAllBytes(p, [])
 print(IO.File.Size(p))
-try { IO.File.WriteAllBytes(p, [1, 256]) } catch (ArgumentException e) { print("A: " + e.Message) }
-try { IO.File.WriteAllBytes(p, [1, -1]) } catch (ArgumentException e) { print("A: " + e.Message) }
+try { any big = [1, 256]; IO.File.WriteAllBytes(p, big) } catch (ArgumentException e) { print("A: " + e.Message) }
+try { any neg = [1, -1]; IO.File.WriteAllBytes(p, neg) } catch (ArgumentException e) { print("A: " + e.Message) }
 try { IO.File.WriteAllBytes(p, [1, undefined]) } catch (ArgumentException e) { print("A: " + e.Message) }
 try { any badBytes = [1, 2.5]; IO.File.WriteAllBytes(p, badBytes) } catch (ArgumentException e) { print("A: " + e.Message) }
 try { any badText = "abc"; IO.File.WriteAllBytes(p, badText) } catch (ArgumentException e) { print("A: " + e.Message) }

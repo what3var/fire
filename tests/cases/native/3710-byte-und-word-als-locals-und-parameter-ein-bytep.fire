@@ -1,6 +1,6 @@
 class C {
     public byte data[]
-    construct(int n) { this.data = new byte[n]; for (int i = 0; i < n; i++) { this.data[i] = i } }
+    construct(int n) { this.data = new byte[n]; for (int i = 0; i < n; i++) { this.data[i] = i$byte } }
     public static word Sum(byte buf[], int n) {
         word acc = 0
         byte last = 0

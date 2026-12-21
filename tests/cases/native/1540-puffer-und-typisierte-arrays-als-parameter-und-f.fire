@@ -16,7 +16,7 @@ class Counter {
         for (int i = 0; i < a.Length; i++) { n = n + a[i] }
         return n
     }
-    public static undefined Fill(byte b[], int v) { for (int i = 0; i < 4; i++) { b[i] = v + i } }
+    public static undefined Fill(byte b[], int v) { for (int i = 0; i < 4; i++) { b[i] = (v + i)$byte } }
     public static string Kind(byte b[]) { return b == undefined ? "undefined" : "buffer " + b.Length }
 }
 var c = new Counter()

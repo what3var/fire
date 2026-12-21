@@ -22,5 +22,5 @@ x
 An array of int cannot be stored where an array of float is declared.
 An array of int cannot be stored where an array of Cat is declared.
 7
-3
+An array of int cannot be stored where a byte buffer is declared - no conversion inside a container: 'copy!byte[] x' converts it (checked).
 44 0.05m 1 4

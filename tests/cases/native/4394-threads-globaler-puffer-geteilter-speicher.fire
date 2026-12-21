@@ -16,7 +16,7 @@ fire {
 }
 int n = 0
 while (done < 1) {
-    buf[128 + n % 128] = n % 100
+    buf[128 + n % 128] = (n % 100)$byte
     int x = buf[n % 128]
     w[8 + n % 8] = n!word
     n++

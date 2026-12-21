@@ -1,2 +1,2 @@
-warning TN04: a value of type 'int[]' into 'copied' of type 'byte[]': an array of 'int' goes where an array of 'byte' is declared: a conversion inside a container (write 'copy!byte[]') (line 5)
-warning TC001: Cannot assign a value of type 'any' to 'bytes' of type 'byte[]' without a cast - write 'raw!byte[]' where the value certainly is one (the cast checks at run time that it is an array of 'byte') (line 7)
+warning TC001: Cannot assign a value of type 'any' to 'bytes' of type 'byte[]' without a cast - write 'raw!byte[]' where the value certainly is one (the cast checks at run time that it is an array of 'byte', or an untyped array whose elements all fit) (line 7)
+error TC001: Cannot assign a value of type 'int[]' to 'copied' of type 'byte[]': an array of 'int' is no array of 'byte' - nothing is converted inside a container: write 'copy!byte[] ints' (a new buffer, it throws for an element that does not fit) or 'copy$byte[] ints' (cuts the elements) (line 5)

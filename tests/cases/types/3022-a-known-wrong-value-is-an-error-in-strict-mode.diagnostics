@@ -4,6 +4,6 @@ error TC003: Cannot assign a value of type 'string' to the return value of type 
 error TC001: Cannot assign a value of type 'string' to 'count' of type 'int' (line 13)
 error TC001: Cannot assign a value of type 'string' to an element of type 'int' (line 15)
 error TC001: Cannot assign a value of type 'string' to 'n' of type 'int' (line 16)
-error TC001: Cannot assign a value of type 'float' to 'ok' of type 'int' (line 17)
+error TC001: Cannot assign a value of type 'float' to 'ok' of type 'int': a float goes into an 'int' only by a cast - write 'x!int' (rounds, throws out of range) or 'x$int' (drops the fraction) (line 17)
 error TC002: Cannot assign a value of type 'string' to parameter 'n' of 'Twice' of type 'int' (line 19)
-error TC001: Cannot assign a value of type 'any' to 'viaAny' of type 'int' without a cast - 'unknown!int' converts it (2.6!int is 3), or test that it is one: 'if (unknown is of int i)' (line 22)
+error TC001: Cannot assign a value of type 'any' to 'viaAny' of type 'int' without a cast - 'unknown!int' converts it (2.6!int is 3, it throws if the value does not fit), or test that it is one: 'if (unknown is of int i)' (line 22)

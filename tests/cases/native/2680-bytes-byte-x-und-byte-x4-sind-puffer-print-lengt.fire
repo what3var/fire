@@ -1,5 +1,5 @@
 #import "hash"
-byte a[] = [1, 2, 300]
+byte a[] = [1, 2, 300$byte]
 print(a + " " + a.length + " " + a[2] + " " + (a is of IEnumerable))
 byte z[4]
 z[1] = 9
@@ -10,7 +10,7 @@ var c = copy a
 c[0] = 5
 print(a[0] + " " + c[0])
 var plain = [10, 20]
-a = plain
+a = copy!byte[] plain
 a[0] = 11
 print(a + " " + plain[0] + " " + a[0])
 try { any s = "s"; a[0] = s } catch (ArgumentException e) { print("A: " + e.Message) }

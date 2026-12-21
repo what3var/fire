@@ -2,7 +2,7 @@ flag enum Fl { a = 1, b = 2, c = 4 }
 class Narrow {
     public static string Run(int n) {
         byte data[n]
-        for (var i = 0; i < data.length; i++) { data[i] = i * 7 + (i >> 3) }
+        for (var i = 0; i < data.length; i++) { data[i] = (i * 7 + (i >> 3))$byte }
         word sum = 0
         byte x = 0
         word w[8]

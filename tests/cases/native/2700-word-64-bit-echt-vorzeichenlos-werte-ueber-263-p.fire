@@ -1,4 +1,4 @@
-word m = -1
+word m = (-1)$word
 word h = 9223372036854775808
 print(m + " " + h + " " + Word.Bits)
 print((m + 1) + " " + (h + h) + " " + (h * 2 + 3) + " " + (h - 1) + " " + (0!word - 1))
@@ -8,8 +8,8 @@ print((m > h) + " " + (h > 5) + " " + (h < 1) + " " + (m == -1) + " " + (h != 0)
 print((h & 12345) + " " + (h | 1) + " " + (h # m) + " " + ~h + " " + -h + " " + -(1!word))
 word p = 3
 print((p ^ 40) + " " + (p ^ 41) + " " + (p ^ -1))
-print(m!int + " " + h!int + " " + m!float + " " + h!float + " " + m!byte + " " + 300!word + " " + (-2)!word)
-print(2.5!word + " " + 3.5!word + " " + (-1.0)!word + " " + 1e30!word + " " + 'A'!word + " " + undefined!word)
+print(m$int + " " + h$int + " " + m!float + " " + h!float + " " + m$byte + " " + 300!word + " " + (-2)$word)
+print(2.5!word + " " + 3.5!word + " " + (-1.0)$word + " " + 1e30$word + " " + 'A'!word + " " + undefined!word)
 print((h + 0.5) + " " + (p * 1.5) + " " + (p < 3.5) + " " + (p == 3.0))
 var x = h - 1
 x++
@@ -29,9 +29,9 @@ try { any t = 2.5
  print(m & t) } catch (ArgumentException e) { print("A: " + e.Message) }
 try { any o = [1]
  print(o!word) } catch (ArgumentException e) { print("A: " + e.Message) }
-float f = h
-byte b = m
-int[16] s16 = m!int
+float f = h!float
+byte b = m$byte
+int[16] s16 = m$int[16]
 any dyn = m
 print(f + " " + b + " " + s16 + " " + (dyn + 1) + " " + ("w" + m))
 //# name: Word: 64 Bit echt vorzeichenlos (Werte ueber 2^63: print, Vergleich, Division, Modulo, Schieben), Wrap, gemischt mit int und float, Umwandlungen

@@ -18,7 +18,7 @@ class CaseEcho : Device {
     }
     public override any Read() {
         var data = new byte[this.queue.Count]
-        for (var i = 0; i < data.length; i = i + 1) { data[i] = this.queue[i] }
+        for (var i = 0; i < data.length; i = i + 1) { data[i] = this.queue[i]!byte }
         this.queue.Clear()
         return data
     }

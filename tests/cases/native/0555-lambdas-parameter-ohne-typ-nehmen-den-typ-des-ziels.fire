@@ -66,7 +66,8 @@ try { print("f2 " + f2(text)) } catch (ArgumentException e) { print("f2 " + e.Me
 print("f1 " + f1(one) + " f2 " + f2(one))
 int lambda<byte> b1 = b => b
 int lambda<byte> b2 = (byte b) => b
-print(b1(big) + " " + b2(big))
+try { print(b1(big)) } catch (ArgumentException e) { print("b1 " + e.Message) }
+try { print(b2(big)) } catch (ArgumentException e) { print("b2 " + e.Message) }
 // bool and char
 string lambda<bool> o1 = o => "" + o
 string lambda<bool> o2 = (bool o) => "" + o

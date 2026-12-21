@@ -1,1 +1,1 @@
-error TC001: Cannot assign a value of type 'word' to 'i' of type 'int' (line 2)
+error TC001: Cannot assign a value of type 'word' to 'i' of type 'int': a 'word' goes into an 'int' only by a cast (word <-> int is explicit) - write 'w!int' (throws if it does not fit) or 'w$int' (the same bits) (line 2)

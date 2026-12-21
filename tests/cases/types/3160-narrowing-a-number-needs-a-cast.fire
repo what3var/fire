@@ -1,0 +1,18 @@
+// TYPING 4.2 (phase 3): a number goes into a narrower width only by a cast - '!' checks that it fits, '$' cuts it. A value the compiler does not
+// prove to fit is an error (TC001 for a variable, an element, a field), whatever the mode; the message says why and names both casts
+int n = 300
+int[16] mid = 1000
+float f = 1.5
+byte b = n
+int[8] s = n
+int[8] s2 = mid
+float[32] g = f
+int i = f
+char c = n
+byte buf[] = new byte[2]
+buf[0] = n
+int[8] small[2]
+small[1] = mid
+print(b + " " + s + " " + s2 + " " + g + " " + i + " " + c + " " + buf[0] + " " + small[1])
+//# modes: Release
+//# name: types: a number into a narrower width without a cast is an error that names '!' and '$' (TYPING 4.2)

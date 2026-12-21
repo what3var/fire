@@ -36,7 +36,7 @@ word w = 7!
 print(w is of word)
 any x = f!
 print(x)
-int[8] small = 300.4!
+int[8] small = 300.4$
 print(small)
 int u
 int k = u!

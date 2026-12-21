@@ -2,15 +2,15 @@ float[16] h = 0.1
 print(h)
 h = 65519.0
 print(h)
-h = 65520.0
+h = 65520.0$float[16]
 print(h)
 h = 2049.0
 print(h + " " + 2051.0!float[16] + " " + 0.0000001!float[16] + " " + 0.00000001!float[16])
 float[8] q = 0.1
 print(q)
-q = -1000.0
+q = (-1000.0)$float[8]
 print(q + " " + 17.0!float[8] + " " + 19.0!float[8] + " " + 0.001!float[8] + " " + 300.7!float[8])
-class Reg { public float[16] v = 0; public undefined Set(float x) { v = x } }
+class Reg { public float[16] v = 0; public undefined Set(float x) { v = x$float[16] } }
 var r = new Reg()
 r.Set(1.0001)
 print(r.v)

@@ -35,7 +35,7 @@ try { Cat c[] = empty; print("17 accepted") } catch (ArgumentException e) { prin
 any fresh = new Dog[2]
 try { fresh[1] = new Cat(); print("18 accepted") } catch (ArgumentException e) { print("18 " + e.Message) }
 int[8] small[4]
-small[0] = 300
+small[0] = 300$int[8]
 float:m lens[2]
 lens[0] = 50cm
 defined string names[] = new string[2]

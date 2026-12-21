@@ -1,0 +1,7 @@
+warning TC001: Cannot assign a value of type 'any' to 'b' of type 'byte' without a cast - 'big!byte' converts it (it throws if the value does not fit), or test that it is one: 'if (big is of byte b)' (line 14)
+warning TC001: Cannot assign a value of type 'any' to 'b' of type 'byte' without a cast - 'small!byte' converts it (it throws if the value does not fit), or test that it is one: 'if (small is of byte b)' (line 15)
+warning TC001: Cannot assign a value of type 'any' to an element of type 'byte' without a cast - 'big!byte' converts it (it throws if the value does not fit), or test that it is one: 'if (big is of byte b)' (line 16)
+warning TC001: Cannot assign a value of type 'any' to an element of type 'byte' without a cast - 'small!byte' converts it (it throws if the value does not fit), or test that it is one: 'if (small is of byte b)' (line 17)
+warning TC001: Cannot assign a value of type 'any' to an element of type 'word' without a cast - 'neg!word' converts it (it throws for a negative or too large value), or test that it is one: 'if (neg is of word w)' (line 18)
+warning TC002: Cannot assign a value of type 'any' to parameter 'b' of 'Take' of type 'byte' without a cast - 'big!byte' converts it (it throws if the value does not fit), or test that it is one: 'if (big is of byte b)' (line 19)
+warning TC002: Cannot assign a value of type 'any' to parameter 'b' of 'Take' of type 'byte' without a cast - 'small!byte' converts it (it throws if the value does not fit), or test that it is one: 'if (small is of byte b)' (line 20)

@@ -12,6 +12,6 @@ Spi.Sim.Reply([7, 8, 9])
 var dev = new Spi.Device("sim")
 var got = dev.Transfer([1, 2, 3])
 print(got[0] + " " + got[1] + " " + got[2])
-try { Spi.Sim.Reply([1, 999]) } catch (ArgumentException e) { print("A: " + e.Message) }
+try { any big = [1, 999]; Spi.Sim.Reply(big) } catch (ArgumentException e) { print("A: " + e.Message) }
 dev.Close()
 //# name: Bytes: Hash, Compression und Spi.Sim.Reply mit Arrays
