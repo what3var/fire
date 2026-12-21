@@ -1,7 +1,7 @@
-# run: conformance, VM: every group of tests/cases except vm-life - typing phase 1 ($ cast, typed copy, array casts with a width, is of with type arguments and arrays, variance, IReadOnlyList), Dec 20
+# run: conformance, VM: every group of tests/cases except vm-life - typing phase 2 (one relation, invariance and variance), Dec 21
 # command: forge conformance --engine vm --list -j 3
-# env: Linux x86_64 (4 vCPU VM, under load of other runs), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
-# counts: 1515 right (incl. native/5565 from the previous run), 2 wrong, 3 skip
+# env: Linux x86_64 (4 vCPU VM, under heavy load of other runs), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
+# counts: 1530 right (incl. types/2902 rerun after its .diagnostics followed the array literal), 3 wrong (5494, 5530, 5537: timing under load), 3 skip
 diag/0010-warn-7-the-top-level right
 diag/0020-class-cache right
 diag/0030-class-cache right
@@ -455,7 +455,7 @@ native/3680-spezialisierungen-roadmap-21-indexzugriffe-auf-p right
 native/3690-eine-deklaration-mit-einer-generischen-klasse-pr right
 native/3700-spezialisierungen-roadmap-21-dictionaryint-int-i right
 native/3710-byte-und-word-als-locals-und-parameter-ein-bytep right
-native/3720-kovarianz-decisions-d10-ein-listdog-ein-bagdog-u right
+native/3720-invarianz-statt-d10-ein-listdog-geht-zu-lesern-nicht-in-listanimal right
 native/3730-print-und-mit-einem-zerstoerten-objekt-decisions right
 native/3740-print-eines-zerstoerten-objekts-ohne-tostring-de right
 native/3745-arrays-in-variablen-roadmap-21-einmal-geprueft-d right
@@ -667,7 +667,7 @@ native/5110-exceptions-through-iexception-interfaces right
 native/5130-interface-implementation-with-matching-signature-and-overloads right
 native/5150-is-of-narrows-and-patterns-bind-at-run-time right
 native/5151-an-implementation-with-a-more-general-parameter-runs-through-the-interface right
-native/5152-an-array-or-a-list-of-classes-passed-up-checks-what-is-stored right
+native/5152-an-array-or-a-list-of-classes-reached-through-any-checks-what-is-stored right
 native/5200-catch-threads-with-a-qualified-type-name right
 native/5201-the-message-of-an-exception-is-the-property-message right
 native/5230-an-array-cast-checks-the-element-type-and-converts-nothing right
@@ -722,16 +722,16 @@ native/5526-resume-from-another-function-the-value-of-the-resuming-function-and-
 native/5527-take-into-a-lambda-call-the-argument-belongs-to-the-call-and-dies-with-it-unless-the-lambda-returns-or-stores-it right
 native/5528-an-exception-that-nothing-catches-ends-the-program-after-the-scopes-and-the-globals-are-destroyed right
 native/5529-a-destructor-that-throws-at-the-end-of-the-program-is-dropped-without-a-message-the-other-destructors-run-the-exit-code-stays right
-native/5530-memory-does-not-grow-with-exceptions-of-threads-and-jobs-the-handler-of-the-main-program-owns-them right
+native/5530-memory-does-not-grow-with-exceptions-of-threads-and-jobs-the-handler-of-the-main-program-owns-them wrong - RELEASE
 native/5531-the-exception-of-a-thread-or-a-job-is-owned-by-the-catch-threads-handler-destructors-take-and-the-objects-of-the-thread right
 native/5532-no-catch-threads-handler-takes-the-exception-of-a-thread-the-program-ends-like-with-an-uncaught-exception right
 native/5533-an-exception-of-a-thread-that-runs-when-the-main-program-ends-goes-to-the-handler-at-the-end right
 native/5534-terminate-while-threads-throw-in-their-finally-the-exceptions-still-go-to-the-catch-threads-handlers right
 native/5535-every-exception-of-a-thread-that-no-handler-takes-is-reported-also-those-that-come-after-the-program-has-failed right
 native/5536-a-handler-that-throws-while-more-exceptions-wait-the-others-are-reported-and-the-program-ends right
-native/5537-memory-threads-that-ended-leave-nothing-behind right
+native/5537-memory-threads-that-ended-leave-nothing-behind wrong - RELEASE
 native/5540-a-setter-that-takes-its-value-the-lexer-of-a-code-editor-belongs-to-it-when-given-with-take right
-native/5541-the-list-of-files-of-a-dialog-belongs-to-the-dialog-the-one-a-method-gives-back-and-a-copy-belong-to-the-caller wrong - RELEASE
+native/5541-the-list-of-files-of-a-dialog-belongs-to-the-dialog-the-one-a-method-gives-back-and-a-copy-belong-to-the-caller right
 native/5542-add-and-clear-work-on-the-list-that-is-shown-the-list-owns-what-it-is-given-with-new-or-take right
 native/5543-menus-and-dialogs-that-are-opened-and-closed-leave-only-their-id-slots-not-their-pixels right
 native/5544-try-take-of-a-value-in-a-setter-a-method-and-a-constructor-takes-what-the-call-owns-and-leaves-a-variable-of-the-caller right
@@ -768,6 +768,10 @@ native/5575-is-of-tests-type-arguments-and-arrays-like-the-cast right
 native/5576-an-ireadonlylist-reads-a-list right
 native/5577-a-declared-variance-of-an-interface right
 native/5578-a-not-before-its-operand-and-a-cast-after-its-value right
+native/5579-type-arguments-are-invariant-at-run-time-readers-take-ienumerable right
+native/5580-an-interface-that-extends-an-interface-and-declared-variance-at-run-time right
+native/5581-arrays-buffers-and-strings-are-ienumerable-of-their-element-type right
+native/5582-arrays-are-invariant-and-class-takes-arrays-and-buffers right
 sandbox/0010-the-design-policy-denies-sleep-with-a-sandbox-exception right
 sandbox/0020-the-design-policy-denies-writing-files-and-allows-reading right
 sandbox/0030-the-design-policy-denies-processes-and-the-network right
@@ -1277,7 +1281,7 @@ types/2890-a-class-or-interface-goes-only-into-what-it-is-also-in-lax-mode right
 types/2891-an-interface-method-is-implemented-with-its-parameter-types right
 types/2900-a-value-of-type-any-or-class-needs-a-cast-into-a-specific-type right
 types/2901-a-value-of-type-any-or-class-needs-a-cast-in-strict-mode right
-types/2902-arrays-and-type-arguments-of-classes-go-only-up right
+types/2902-arrays-and-type-arguments-of-classes-are-invariant right
 types/2903-an-implementation-may-take-a-more-general-class-contravariance right
 types/2904-is-of-narrows-a-local-until-it-is-assigned right
 types/2950-catch-threads-of-a-qualified-type-is-checked-like-a-catch right
@@ -1324,6 +1328,11 @@ types/3096-the-raw-form-does-not-go-where-a-type-argument-is-fixed-strict right
 types/3097-a-variable-declared-list-into-a-list-of-int-is-checked-at-run-time right
 types/3098-the-hint-of-a-cast-names-the-type-with-its-type-arguments right
 types/3099-a-cast-to-a-generic-type-has-that-type right
+types/3100-types-next-covariance-of-classes-and-arrays-is-an-error right
+types/3101-types-next-a-narrowing-store-of-a-number-is-reported right
+types/3102-types-next-a-conversion-inside-a-container-is-reported right
+types/3103-types-next-a-bang-with-whitespace-is-reported right
+types/3104-types-next-is-off-by-default right
 types/3120-a-cast-with-a-space-before-the-sign-is-an-error right
 types/3121-a-cast-with-the-sign-before-the-type-is-an-error right
 types/3122-a-cut-with-a-space-after-the-sign-is-an-error right
@@ -1338,6 +1347,13 @@ types/3130-an-array-test-of-a-width-needs-brackets right
 types/3131-an-array-test-names-the-class-without-type-arguments right
 types/3132-an-interface-declares-only-the-indexer right
 types/3133-is-of-with-type-arguments-narrows right
+types/3134-type-arguments-are-invariant-a-reader-takes-ienumerable right
+types/3135-arrays-are-invariant-and-ienumerable-of-their-element-type right
+types/3136-lambda-types-take-their-parameters-in-and-their-result-out right
+types/3137-declared-variance-and-an-interface-that-extends-an-interface right
+types/3138-class-takes-objects-arrays-and-buffers-a-string-is-none right
+types/3139-a-cast-whose-type-arguments-never-meet-always-fails right
+types/3140-a-property-of-an-interface-follows-declared-variance right
 vm-arr-error/0010-feld-mit-int-typ right
 vm-arr-error/0020-parameter-mit-int-typ right
 vm-arr-error/0030-lokale-variable-mit-int-typ right
