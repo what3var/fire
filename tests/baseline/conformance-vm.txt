@@ -1,7 +1,7 @@
-# run: conformance, VM: every group of tests/cases except vm-life - Count of arrays/buffers/strings, IReadOnlyList<T>, is of class takes arrays and buffers, Dec 21
+# run: conformance, VM: every group of tests/cases except vm-life - typing phase 3 (widths and conversions) merged with Count/IReadOnlyList and is of class, Dec 21 (the lines of both runs; the cases of each side re-checked after the merge)
 # command: forge conformance --engine vm --list -j 3
 # env: Linux x86_64 (4 vCPU VM, under heavy load of other runs), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
-# counts: 1538 right, 2 wrong (5494: timing under load; 5541: machine-dependent), 3 skip
+# counts: 1548 right (incl. syntax/0170 rerun after its .diagnostics was regenerated), 4 wrong (5494, 5530, 5537: timing under load; 5541: the machine), 3 skip
 diag/0010-warn-7-the-top-level right
 diag/0020-class-cache right
 diag/0030-class-cache right
@@ -774,6 +774,12 @@ native/5581-arrays-buffers-and-strings-are-ienumerable-of-their-element-type rig
 native/5582-arrays-are-invariant-and-class-takes-arrays-and-buffers right
 native/5583-count-and-ireadonlylist-of-arrays-buffers-strings-at-run-time right
 native/5584-is-of-class-takes-arrays-and-buffers-the-prelude-tells-objects right
+native/5600-a-bang-cast-to-a-width-throws-when-the-value-does-not-fit right
+native/5601-dollar-cuts-and-bang-rounds-a-float right
+native/5602-a-store-of-a-value-of-type-any-into-a-width-is-checked right
+native/5603-a-typed-copy-converts-the-elements-of-an-array right
+native/5604-a-compound-assignment-cuts-to-the-width right
+native/5605-a-char-goes-into-an-int-as-its-code right
 sandbox/0010-the-design-policy-denies-sleep-with-a-sandbox-exception right
 sandbox/0020-the-design-policy-denies-writing-files-and-allows-reading right
 sandbox/0030-the-design-policy-denies-processes-and-the-network right
@@ -1334,8 +1340,8 @@ types/3097-a-variable-declared-list-into-a-list-of-int-is-checked-at-run-time ri
 types/3098-the-hint-of-a-cast-names-the-type-with-its-type-arguments right
 types/3099-a-cast-to-a-generic-type-has-that-type right
 types/3100-types-next-covariance-of-classes-and-arrays-is-an-error right
-types/3101-types-next-a-narrowing-store-of-a-number-is-reported right
-types/3102-types-next-a-conversion-inside-a-container-is-reported right
+types/3101-types-next-a-narrowing-store-of-a-number-is-an-error right
+types/3102-types-next-a-conversion-inside-a-container-is-an-error right
 types/3103-types-next-a-bang-with-whitespace-is-reported right
 types/3104-types-next-is-off-by-default right
 types/3120-a-cast-with-a-space-before-the-sign-is-an-error right
@@ -1361,6 +1367,16 @@ types/3139-a-cast-whose-type-arguments-never-meet-always-fails right
 types/3140-a-property-of-an-interface-follows-declared-variance right
 types/3141-arrays-buffers-and-strings-have-count-and-are-ireadonlylist right
 types/3142-ireadonlylist-of-exactly-the-element-type-no-other-interface right
+types/3160-narrowing-a-number-needs-a-cast right
+types/3161-word-and-int-meet-only-by-a-cast right
+types/3162-a-value-proven-to-fit-needs-no-cast right
+types/3163-a-literal-that-does-not-fit-is-an-error right
+types/3164-nothing-is-converted-inside-a-container right
+types/3165-parameters-and-returns-take-a-width-only-by-a-cast right
+types/3166-a-compound-assignment-and-increment-cut right
+types/3167-a-value-of-type-any-into-a-width-warns-and-is-checked right
+types/3168-strict-a-value-of-type-any-into-a-width-is-an-error right
+types/3169-a-loop-counter-from-zero-needs-no-cast-into-a-byte right
 vm-arr-error/0010-feld-mit-int-typ right
 vm-arr-error/0020-parameter-mit-int-typ right
 vm-arr-error/0030-lokale-variable-mit-int-typ right

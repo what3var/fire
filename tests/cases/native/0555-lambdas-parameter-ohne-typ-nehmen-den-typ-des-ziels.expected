@@ -12,7 +12,8 @@ i2 Parameter 'x' is an int, not Float.
 f1 Parameter 'x' is a float, not String.
 f2 Parameter 'x' is a float, not String.
 f1 0.5 f2 0.5
-44 44
+b1 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+b2 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
 o1 Parameter 'o' is a bool, not Int.
 o2 Parameter 'o' is a bool, not Int.
 qq

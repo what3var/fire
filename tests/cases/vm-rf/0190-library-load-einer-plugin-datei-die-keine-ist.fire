@@ -12,7 +12,7 @@ print(Probe.Load(dir, "text.fireplugin"))
 // (the magic, the length of the header, the header, then 4 bytes that are no program file)
 var codes = [70, 73, 82, 69, 80, 76, 71, 50, 14, 0, 0, 0, 123, 34, 78, 97, 109, 101, 34, 58, 34, 66, 97, 100, 34, 125, 1, 2, 3, 4]
 var bytes = new byte[codes.length]
-for (int i = 0; i < codes.length; i++) { bytes[i] = codes[i] }
+for (int i = 0; i < codes.length; i++) { bytes[i] = codes[i]!byte }
 IO.File.WriteAllBytes(IO.Path.Combine(dir, "body.fireplugin"), bytes)
 print(Probe.Load(dir, "body.fireplugin"))
 print(Probe.Load(dir, "missing.fireplugin"))

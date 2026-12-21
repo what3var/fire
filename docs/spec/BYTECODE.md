@@ -35,8 +35,9 @@ Ein neuer Opcode bekommt eine neue [Feature-Stufe](#formatversion-und-feature-st
 | `Eq`/`NotEq`/`Lt`/`LtEq`/`Gt`/`GtEq` | – | pop b, pop a; push (a OP b) als bool; `Eq`/`NotEq` zweier Arten, die nie gleich sind (eine Zahl und ein string, ein bool und eine Zahl ..., SPEC 5.4.3), pushen `undefined` (die fusionierten `JumpIfNotEq`/`JumpIfNotNotEq` werfen dann, was die Bedingung `undefined` wirft) |
 | `CoerceUnit` | u16 unitIdx | pop v; push v.CoerceUnit(Units[unitIdx]) |
 | `CoerceUnitDynamic` | – | candidate=pop, anchor=peek; push candidate.CoerceUnit(anchor.Unit) |
-| `CoerceType` | u8 typeTag | pop v; push v.CoerceType(TagToKind(typeTag)) |
-| `CoerceTypeDynamic` | – | candidate=pop, anchor=peek; push candidate.CoerceType(anchor.Kind) |
+| `CoerceType` | u8 typeTag | pop v; push v.CoerceType(TagToKind(typeTag)); mit Bit `0x40` am Tag (nur `int`/`char`, seit Phase 3 von TYPING, 21.12.2026) **geprüft**: ein Wert, der nicht passt (`1e30!int`, ein `word` über dem größten int, `70000!char`), ist die `ArgumentException` (`coerceTypeChecked`, fire_rt.h) - der Cast `!`; ohne das Bit wird gekürzt (`$`) |
+| `CoerceTypeDynamic` | – | candidate=pop, anchor=peek; push candidate.CoerceType(anchor.Kind) - geprüft wie `CoerceType` mit `0x40` (`coerceTypeToChecked`) |
+| `ConvertWidth` | u8 bits, u8 flags | pop v; push v auf die Breite: flags 1 float, 2 vorzeichenlos (`byte`), 4 Speichern (nur eine Zahl der Art wird umgewandelt, alles andere bleibt), 8 `word`; **16 geprüft** (seit Phase 3 von TYPING): ein Wert, der nicht passt, ist die `ArgumentException` (`convertWidthChecked`/`wordOfChecked`) - der Cast `!` und ein Speichern, das der Compiler nicht beweisen konnte; ohne 16 wird gekürzt (`$`, `+=`, `++`). Das Flag 16 und das Tag-Bit `0x40` sind die Feature-Stufe 2 (`CheckedWidths`, features.def): eine ältere VM würde kürzen, wo geworfen werden muss (und das Tag mit `0x40` nicht kennen) |
 | `Jump` | u16 addr | ip = addr |
 | `JumpIfFalse` | u16 addr | cond=pop; if !cond: ip = addr (`undefined` springt wie `false` - SPEC 5.10.1) |
 | `JumpIfFalsePeek` | u16 addr | cond=peek; if cond == false: ip = addr (kein Pop, für `&&`; `true` und `undefined` springen nicht: dann die rechte Seite und `AndRight`) |
@@ -2069,7 +2070,8 @@ Die Datei trägt zwei Nummern (DECISIONS.md, Nachtrag 20.12.2026):
   version of the format" ab). Ein Leser liest genau seine Version.
 * Die **Feature-Stufe** (`level`) ist eine laufende Nummer; jede Neuerung, die eine ältere VM nicht ausführen könnte, bekommt eine: ein neuer Opcode, ein
   neues Flag-Bit oder ein neuer Abschnitt der Datei, eine neue Methodennummer eines Laufzeitaufrufs (`__MathCall`, `__EnvCall`, ...), ein neues Native.
-  Stufe 1 ist alles, was es am 20.12.2026 gab. forge schreibt die **höchste Stufe, die das Programm wirklich benutzt** (seine Chunks, die Flags, die es
+  Stufe 1 ist alles, was es am 20.12.2026 gab; Stufe 2 (`CheckedWidths`, 21.12.2026) die prüfenden Casts und Speicher von Phase 3 der Typisierung
+  (`ConvertWidth` mit Flag 16, `CoerceType` mit dem Tag-Bit `0x40`, Abschnitt 2). forge schreibt die **höchste Stufe, die das Programm wirklich benutzt** (seine Chunks, die Flags, die es
   schreibt; ein aus einer Datei gelesenes Programm mindestens die Stufe, die es hatte) - nicht seine eigene; ein Programm ohne Neuerungen läuft also auch
   auf einer älteren VM. Jede VM kennt ihre höchste Stufe (die letzte Zeile der Tabelle, mit der sie gebaut ist).
 

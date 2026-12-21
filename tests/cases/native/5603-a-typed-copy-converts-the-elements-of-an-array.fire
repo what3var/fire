@@ -1,0 +1,27 @@
+// TYPING 4.1, 4.10 (phase 3): nothing is converted inside a container - 'copy!byte[] x' makes a buffer of an int[] and throws for an element that does
+// not fit, 'copy$byte[] x' cuts them; an untyped array of ints that fit goes into a buffer (each element checked), 'x!byte[]' takes it; a typed
+// int[] that reaches a buffer through 'any' is refused at run time
+class H {
+    public static string Try(lambda f) {
+        try { return "" + f() } catch (ArgumentException e) { return "ArgumentException: " + e.Message }
+    }
+}
+int ints[] = new int[3]
+ints[0] = 1
+ints[1] = 255
+ints[2] = 300
+byte cut[] = copy$byte[] ints
+print(cut.Length + " " + cut[1] + " " + cut[2])
+print(H.Try(() => { byte b[] = copy!byte[] ints; return b[2] }))
+ints[2] = 7
+byte checked[] = copy!byte[] ints
+print(checked[0] + " " + checked[2])
+any untyped = [1, 2, 250]
+byte b1[] = untyped!byte[]
+print(b1.Length + " " + b1[2])
+any wrong = [1, 2, 300]
+print(H.Try(() => { byte b[] = wrong!byte[]; return b.Length }))
+print(H.Try(() => { byte b[] = wrong; return b.Length }))
+any typed = ints
+print(H.Try(() => { byte b[] = typed; return b.Length }))
+//# name: a typed copy converts the elements of an array, an untyped array goes into a buffer element by element (TYPING 4.1, 4.10)

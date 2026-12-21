@@ -592,9 +592,11 @@ static FgStep StepCore2(FgSC* x) {
             return Next();
         }
         case OP_CoerceType: {
-            int tag = ins->a[0];
+            int tag = ins->a[0] & 0x3F;
+            bool checked = (ins->a[0] & 0x40) != 0;   /* (`x!int`, `x!char`: a value that does not fit is the ArgumentException - coerceTypeChecked; TYPING 4.2.1) */
             Need(1);
-            if (SlotScalars() && (tag == TAG_Int || tag == TAG_Float) && (K(d - 1) == KindFloat || NarrowInt(d - 1))) {
+            if (checked && tag == TAG_Int && SlotScalars() && NarrowInt(d - 1)) return Next();
+            if (!checked && SlotScalars() && (tag == TAG_Int || tag == TAG_Float) && (K(d - 1) == KindFloat || NarrowInt(d - 1))) {
                 bool toInt = tag == TAG_Int;
                 int cu = U(d - 1);
                 if ((toInt && NarrowInt(d - 1)) || (!toInt && K(d - 1) == KindFloat)) return Next();
@@ -604,7 +606,8 @@ static FgStep StepCore2(FgSC* x) {
             }
             {
                 const char* s = S(d - 1);
-                E("%s = %scoerceType(%s, %s));", s, tag == TAG_Int && g->program->intWidth < 64 ? "intProgram(" : "(", s,
+                if (checked) E("%s = coerceTypeChecked(%s, %s);", s, s, tag == TAG_Int ? "K_Int" : "K_Char");
+                else E("%s = %scoerceType(%s, %s));", s, tag == TAG_Int && g->program->intWidth < 64 ? "intProgram(" : "(", s,
                     tag == TAG_Bool ? "K_Bool" : tag == TAG_Int ? "K_Int" : tag == TAG_Float ? "K_Float" : tag == TAG_Char ? "K_Char" : "K_String");
             }
             Check();
@@ -672,8 +675,10 @@ static FgStep StepCore2(FgSC* x) {
             d--; SetR(d - 1, true); return Next();
         }
         case OP_ConvertWidth: {
+            /* (flag 16: `!` and a store - the value must fit, else the ArgumentException: convertWidthChecked, wordOfChecked; without it `$`, `+=`, `++` cut) */
+            bool checkFit = (ins->a[1] & 16) != 0;
             Need(1);
-            if (SlotScalars() && IsScalar(d - 1) && (ins->a[1] & 1) != 0 && (ins->a[1] & 8) == 0 && RealOperand(d - 1)) {
+            if (SlotScalars() && IsScalar(d - 1) && (ins->a[1] & 1) != 0 && (ins->a[1] & 8) == 0 && RealOperand(d - 1) && (!checkFit || ins->a[0] >= 64)) {
                 const char* fx = SF(d - 1);
                 int fbits = ins->a[0];
                 SetScalar(d - 1, TypeOf(KindFloat, U(d - 1)), fbits < 64 ? fcFmt(g->c, "(Real)roundFloatToWidth((double)(%s), %d)", fx, fbits) : fx);
@@ -682,25 +687,28 @@ static FgStep StepCore2(FgSC* x) {
             if (SlotScalars() && IsScalar(d - 1) && (ins->a[1] & 1) == 0) {
                 bool toWord = (ins->a[1] & 8) != 0, unsignedTo = (ins->a[1] & 2) != 0;
                 int bits = ins->a[0];
-                if (toWord && (K(d - 1) == KindWord || NarrowInt(d - 1))) {
+                if (toWord && (K(d - 1) == KindWord || (NarrowInt(d - 1) && !checkFit))) {
                     const char* w = K(d - 1) == KindWord ? SW(d - 1) : fcFmt(g->c, "(FireWord)(uint64_t)(int64_t)%s", SN(d - 1));
                     SetScalar(d - 1, TypeOf(KindWord, 0), w);
                     return Next();
                 }
-                if (!toWord && (NarrowInt(d - 1) || K(d - 1) == KindWord) && (bits == 8 || bits == 16 || bits == 32 || bits == 64) && bits <= g->program->intWidth) {
+                if (!toWord && (NarrowInt(d - 1) || (K(d - 1) == KindWord && !checkFit)) && (bits == 8 || bits == 16 || bits == 32 || bits == 64) && bits <= g->program->intWidth) {
                     const char* xv = K(d - 1) == KindWord ? fcFmt(g->c, "(FireInt)%s", SW(d - 1)) : SN(d - 1);
+                    if (checkFit && (bits < 64 || unsignedTo))
+                        E("if (FIRE_UNLIKELY(!fire_intFitsWidth((int64_t)%s, %d, %s))) %s", xv, bits, unsignedTo ? "true" : "false",
+                            xThrower(x, fcFmt(g->c, "widthFailedBits(Int((int64_t)%s), %d, false, %s);", xv, bits, unsignedTo ? "true" : "false")));
                     const char* ctype = fcFmt(g->c, "%s%d_t", unsignedTo ? "uint" : "int", bits);
                     int keptUnit = unsignedTo || K(d - 1) == KindWord ? 0 : U(d - 1);
                     SetScalar(d - 1, TypeOf(KindInt, keptUnit) | NarrowBit, bits == 64 ? xv : fcFmt(g->c, "(FireInt)(%s)%s", ctype, xv));
                     return Next();
                 }
             }
-            if ((ins->a[1] & 8) != 0 && (K(d - 1) == KindWord || K(d - 1) == KindInt)) {
+            if ((ins->a[1] & 8) != 0 && (K(d - 1) == KindWord || (K(d - 1) == KindInt && !checkFit))) {
                 if (K(d - 1) == KindInt) { const char* s = S(d - 1); E("%s = WordV((uint64_t)(int64_t)%s.i);", s, s); }
                 SetR(d - 1, false); SetT(d - 1, TypeOf(KindWord, 0)); g->kindsKept = true;
                 return Next();
             }
-            if ((ins->a[1] & 0x0F) == (2 | 4) && ins->a[0] == 8 && (K(d - 1) == KindWord || K(d - 1) == KindInt)) {
+            if (!checkFit && (ins->a[1] & 0x0F) == (2 | 4) && ins->a[0] == 8 && (K(d - 1) == KindWord || K(d - 1) == KindInt)) {
                 const char* s = S(d - 1);
                 E("%s = Int((uint8_t)(%s));", s, K(d - 1) == KindWord ? fcFmt(g->c, "%s.w", s) : fcFmt(g->c, "%s.i", s));
                 SetR(d - 1, false); SetT(d - 1, TypeOf(KindInt, 0) | NarrowBit); g->kindsKept = true;
@@ -709,7 +717,7 @@ static FgStep StepCore2(FgSC* x) {
             if ((ins->a[1] & 8) != 0) {
                 bool implicitWord = (ins->a[1] & 4) != 0;
                 const char* s = S(d - 1);
-                E("%s = wordOf(%s, %s);", s, s, implicitWord ? "true" : "false");
+                E("%s = %s(%s, %s);", s, checkFit ? "wordOfChecked" : "wordOf", s, implicitWord ? "true" : "false");
                 Check();
                 SetT(d - 1, TypeUnknown); g->kindsKept = true;
                 return Next();
@@ -718,14 +726,15 @@ static FgStep StepCore2(FgSC* x) {
                 const char* s = S(d - 1);
                 const char* implicitTest = (ins->a[1] & 1) != 0 ? fcFmt(g->c, "%s.kind == K_Float", s) : fcFmt(g->c, "(%s.kind == K_Int || %s.kind == K_Word)", s, s);
                 int cutBits, narrowCut;
-                E("if (%s) %s = convertWidth(%s, %d, %s, %s);", implicitTest, s, s, ins->a[0], (ins->a[1] & 1) != 0 ? "true" : "false", (ins->a[1] & 2) != 0 ? "true" : "false");
+                E("if (%s) %s = %s(%s, %d, %s, %s);", implicitTest, s, checkFit ? "convertWidthChecked" : "convertWidth", s, ins->a[0], (ins->a[1] & 1) != 0 ? "true" : "false", (ins->a[1] & 2) != 0 ? "true" : "false");
+                if (checkFit) Check();
                 cutBits = ins->a[0];
                 narrowCut = (ins->a[1] & 1) == 0 && cutBits <= g->program->intWidth && (cutBits == 8 || cutBits == 16 || cutBits == 32 || cutBits == 64) ? NarrowBit : 0;
                 if ((ins->a[1] & 2) != 0 && K(d - 1) == KindInt) { SetT(d - 1, TypeOf(KindInt, 0) | narrowCut); g->kindsKept = true; }
                 else if (K(d - 1) == KindInt) { SetT(d - 1, (Ty(d - 1) & ~(NarrowBit | CutBit)) | narrowCut); g->kindsKept = true; }
                 return Next();
             }
-            { const char* s = S(d - 1); E("%s = convertWidth(%s, %d, %s, %s);", s, s, ins->a[0], (ins->a[1] & 1) != 0 ? "true" : "false", (ins->a[1] & 2) != 0 ? "true" : "false"); }
+            { const char* s = S(d - 1); E("%s = %s(%s, %d, %s, %s);", s, checkFit ? "convertWidthChecked" : "convertWidth", s, ins->a[0], (ins->a[1] & 1) != 0 ? "true" : "false", (ins->a[1] & 2) != 0 ? "true" : "false"); }
             Check();
             return Next();
         }
@@ -733,7 +742,7 @@ static FgStep StepCore2(FgSC* x) {
             const char* s1;
             Need(2);
             s1 = S(d - 1);
-            E("%s = coerceTypeTo(%s, %s.kind);", s1, s1, S(d - 2));
+            E("%s = coerceTypeToChecked(%s, %s.kind);", s1, s1, S(d - 2));
             Check();
             return Next();
         }

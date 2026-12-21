@@ -1,16 +1,19 @@
 #intwidth 32
 int[64] t = 864000000000
-int x = t + 0
+int x = (t + 0)$int
 var y = t + 1
-int z = (t + 2)!int
+int z = (t + 2)$int
 class B { public int v
   public static int Id(int p) { return p } }
 var b = new B()
-b.v = t
+b.v = t$int
 print(x)
 print(y)
 print(z)
 print(b.v)
-print(B.Id(t))
+print(B.Id(t$int))
+int c = 1
+c += t
+print(c)
 //# modes: Release
 //# name: types 42: #intwidth 32

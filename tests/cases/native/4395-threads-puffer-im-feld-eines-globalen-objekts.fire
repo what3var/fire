@@ -24,7 +24,7 @@ fire {
 int n = 0
 while (done < 1) {
     h.data = new byte[64 + n % 32]
-    h.data[0] = n % 100
+    h.data[0] = (n % 100)$byte
     n++
 }
 delete h

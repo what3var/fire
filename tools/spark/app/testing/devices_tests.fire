@@ -54,7 +54,7 @@ class DevLib {
         s.Add("    }")
         s.Add("    public override any Read() {")
         s.Add("        var data = new byte[this.queue.Count]")
-        s.Add("        for (var i = 0; i < data.length; i = i + 1) { data[i] = this.queue[i] }")
+        s.Add("        for (var i = 0; i < data.length; i = i + 1) { data[i] = this.queue[i]!byte }")
         s.Add("        this.queue.Clear()")
         s.Add("        return data")
         s.Add("    }")

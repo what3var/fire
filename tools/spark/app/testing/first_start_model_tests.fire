@@ -81,7 +81,7 @@ class ModelFixture {
     // The bytes of the fake model (`seed` makes another file of the same size).
     public static byte[] Bytes(defined int seed) {
         byte data[] = new byte[ModelFixture.Size]
-        for (var i = 0; i < data.length; i = i + 1) { data[i] = (i * 7 + seed * 13 + i / 251) % 256 }
+        for (var i = 0; i < data.length; i = i + 1) { data[i] = ((i * 7 + seed * 13 + i / 251) % 256)$byte }
         return data
     }
 

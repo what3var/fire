@@ -1,11 +1,11 @@
 #import "hash"
 #import "json"
 #import "io"
-word a[] = [1, 2, -1, 18446744073709551615]
+word a[] = [1, 2, (-1)$word, 18446744073709551615]
 print(a + " " + a.length + " " + a[2] + " " + a[0] + " " + (a[3] is of word))
 word z[4]
 z[1] = 9
-z[2] = -1
+z[2] = (-1)$word
 z[3]++
 ++z[3]
 var sum = 0!word
@@ -18,7 +18,7 @@ var n = new word[3]
 n[0] = 7
 print(n + " " + n[0] + " " + n.length)
 var plain = [10, 20]
-a = plain
+a = copy!word[] plain
 a[0] = 11
 print(a + " " + plain[0] + " " + a[0])
 try { any s = "s"; a[0] = s } catch (ArgumentException e) { print("A: " + e.Message) }
@@ -46,7 +46,7 @@ print(Json.Serialize(h))
 var back = Json.Deserialize<Holder>("{\"data\":[1,18446744073709551615,3],\"more\":[9]}")
 print(back.data + " " + back.data[1] + " " + back.more[0])
 byte b[] = [1, 2]
-b[0] = 513!word
+b[0] = (513!word)$byte
 print(b[0])
 var tot = 0!word
 for (word k = 0; k < 4; k++) { tot = tot + z[k] }
@@ -54,5 +54,5 @@ var arr = [5, 6]
 arr[1!word] = 7
 print(tot + " " + z[1!word] + " " + arr[1!word] + " " + "abc"[2!word])
 var ms = new IO.MemoryStream([1, 2])
-try { ms.Read(n, 0, 1) } catch (ArgumentException e) { print("A: " + e.Message) }
+try { any nw = n; ms.Read(nw, 0, 1) } catch (ArgumentException e) { print("A: " + e.Message) }
 //# name: Word: Puffer aus Maschinenwoertern (word a[] = [..], word a[n], new word[n], Felder, static, mehrdimensional, Index, length, foreach, copy, ++, Json, an Natives abgelehnt)

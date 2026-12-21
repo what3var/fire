@@ -70,7 +70,7 @@ namespace Fsm {
                 count = 0
             }
             var bytes = new byte[out.Count]
-            for (int i = 0; i < out.Count; i++) { bytes[i] = out[i] }
+            for (int i = 0; i < out.Count; i++) { bytes[i] = out[i]!byte }
             return bytes
         }
     }

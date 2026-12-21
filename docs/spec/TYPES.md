@@ -102,8 +102,17 @@ and a class whose bases are interfaces only derives from no other class. A prope
 one the interface declares without `set` (or reading one without `get`) is `TC016` (an error in lax mode too). An interface that extends others (`interface
 IConnection : IO.IStream`) is assignable to each of them without a cast, and its members include theirs (SPEC 8.5).
 `byte` and `word` are raw data without a unit (SPEC 8.10/8.10a): a value with a unit stored there, or a unit at such a declaration, is `TC017` (an error in
-lax mode too). `word` is a static type of its own: an `int` goes into a `word`, a `word` into a `float` or a `byte`; a `word` into an `int` wants `w!int`
-(`TC001`); `word op int` and `int op word` are `word`, with a float `float`.
+lax mode too). `word` is a static type of its own: `word` and `int` meet only by a cast (`n!word`/`n$word`, `w!int`/`w$int`; a literal that fits
+goes into a `word`), a `word` into a `float` or a `byte` too (`TC001`, [TYPING](TYPING.md) 4.2, phase 3); `word op int` and `int op word` are `word`, with a float `float`.
+
+**Widths** (December 2026, [TYPING](TYPING.md) 4.2, phase 3; `NumberWhy`/`NumberRange` in typechecker1.c): a single number widens implicitly
+(`byte`/`int[N]`/`char` → `int`, a narrower `int[N]` → a wider one, `int` → `float`, `float[N]` → `float`); a narrowing store wants `x!T` (checks:
+`ConvertWidth` with flag 16, `CoerceType` with the bit 0x40) or `x$T` (cuts) - `TC001`/`TC002`/`TC003` in both modes - unless the range analysis
+proves the value fits: literals, `&` with a mask, `|`/`#`/`>>`/`/`/`%`/`+`/`-`/`*` of proven ranges, a choice, a cast to the width, and the type
+of anything else (the types `Infer` records in `numberTypes`). A compound assignment and `++`/`--` are not checked (they cut, as in C#). A value
+of type `any` into a width is the warning of lax mode and checked at run time; into an element of a buffer or an array of a width the compiler
+emits the checking `ConvertWidth` before the element store (`ResolveResult.checkWidths`), a returned one too. Nothing is converted inside a
+container: an `int[]` into a `byte[]`, `float[]` or `IEnumerable<float>` is `TC001` with `copy!byte[] x` / `copy$byte[] x` in the message.
 
 Known gaps: `SelectMany` and the selector projections (`SelectMember`, ...) are `Query` of `any`.
 

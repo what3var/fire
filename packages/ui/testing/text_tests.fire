@@ -49,8 +49,8 @@ class TtfShots {
     // a UTF-16 unit as a string
     public static string Unit(defined int u) {
         var b = new byte[2]
-        b[0] = u % 256
-        b[1] = u / 256
+        b[0] = (u % 256)!byte
+        b[1] = (u / 256)!byte
         return b.ToUnicode()
     }
 }

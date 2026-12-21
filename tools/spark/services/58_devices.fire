@@ -128,7 +128,7 @@ namespace Spark.Services {
                     bytes.Add(hi * 16 + lo)
                 }
                 var data = new byte[bytes.Count]
-                for (var i = 0; i < bytes.Count; i = i + 1) { data[i] = bytes[i] }
+                for (var i = 0; i < bytes.Count; i = i + 1) { data[i] = bytes[i]!byte }
                 var p = new PacketRecord(cols[2], dir == "H2D", data, 1)
                 p.TimeText = time
                 log.Packets.Add(take p)
@@ -272,7 +272,7 @@ namespace Spark.Services {
                 }
             }
             var data = new byte[bytes.Count]
-            for (var i = 0; i < bytes.Count; i = i + 1) { data[i] = bytes[i] }
+            for (var i = 0; i < bytes.Count; i = i + 1) { data[i] = bytes[i]!byte }
             return data
         }
 
@@ -304,7 +304,7 @@ namespace Spark.Services {
             }
             for (var k = 0; k < lineEnding.Length; k = k + 1) { bytes.Add(lineEnding[k]!int) }
             var data = new byte[bytes.Count]
-            for (var k = 0; k < bytes.Count; k = k + 1) { data[k] = bytes[k] }
+            for (var k = 0; k < bytes.Count; k = k + 1) { data[k] = bytes[k]!byte }
             return data
         }
     }
@@ -736,7 +736,7 @@ namespace Spark.Services {
             var data = new byte[line.Length]
             for (var i = 0; i < line.Length; i = i + 1) {
                 defined int c = line[i]!int
-                data[i] = c < 128 ? c : 63
+                data[i] = (c < 128 ? c : 63)!byte
             }
             return this.Write(s, data)
         }

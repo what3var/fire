@@ -1,6 +1,6 @@
 # Typing: principles, the type relation, special cases
 
-**Status: decided in its main lines by the owner on 20 December 2026; phases 1 (the syntax) and 2 (one relation, invariance and variance) of section 8 built, with `Count` and `is of class` of 21.12.2026, the rest not built yet** ([DECISIONS](../DECISIONS.md), the owner's answers of
+**Status: decided in its main lines by the owner on 20 December 2026; phases 1 (the syntax), 2 (one relation, invariance and variance) and 3 (widths and conversions) of section 8 built, with `Count` and `is of class` of 21.12.2026, the rest not built yet** ([DECISIONS](../DECISIONS.md), the owner's answers of
 20.12.2026 below "Nachtrag 19.12.2026 (3)"; the points still open are in section 7). This file is the rule every check follows - type checker, VM
 and native alike; [SPEC](SPEC.md), [TYPES](TYPES.md) and [errors](../tools/errors.md) are brought in line with it when it is built. What is built
 today, with every hole and every check that is too strict, is in the [inventory](TYPING_INVENTORY.md) (its numbers S1, T1, R1, X1 ... are used
@@ -162,7 +162,7 @@ Each is checked at run time by sections 2-4 (P3):
 3. **One relation in the type checker** (P1): `Assignable` and `CheckClassAssignable` become one; the holes S1-S9 and the strict cases T1-T4 of the
    inventory go with it.
 4. **Lambda types** contravariant in the parameters (S5, S6).
-5. **Narrowing needs a cast** (4.2): `byte b = 300`, `int[8] x = n`, `word` ↔ `int`, `int` → `char` become errors without `!` or `$`; `!` throws
+5. **Narrowing needs a cast** (4.2; built in phase 3): `byte b = 300`, `int[8] x = n`, `word` ↔ `int`, `int` → `char` become errors without `!` or `$`; `!` throws
    where today it cuts, `$` is new and cuts (4.2.1); the array cast with a width (`x!int[8][]`, `x!byte[]`) is new.
 6. **No conversion inside containers** (4.1), `byte b[] = intArray` included (4.10); the typed copy `copy!T`/`flat!T` is new (4.9).
 7. **Strings are `IEnumerable<char>`** in both engines (4.8; X4); arrays and buffers by their element type (R2, R3, X3).
@@ -195,8 +195,9 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    only: off, the output and the program file are byte for byte those of before. The cases `tests/cases/types/3100`-`3104` check it
    (`//# env: FIRE_TYPES_NEXT=1`); the measurement is [TYPING_INVENTORY section 11](TYPING_INVENTORY.md). Since phase 2 `TN01`, `TN02`, `TN06`
    and `TN07` are gone: those places are errors of the type checker itself (`TC001`-`TC003`, `TC038`), `class` into `string` and `any` into a
-   byte buffer its warning that wants a cast (an error in strict mode); `TN03` and `TN04` stay for phase 3 (case 3100 shows the errors now, 3102
-   the `TN04` left).
+   byte buffer its warning that wants a cast (an error in strict mode). Since phase 3 `TN03` and `TN04` are gone too: a narrowing store and a
+   conversion inside a container are errors (`TC001`-`TC003`; cases 3101 and 3102 show them). `FIRE_TYPES_NEXT` stays as the switch of the
+   measurement; of its codes only `TN05` is left, which the parser's `E3178` comes before.
 1. **Syntax, additive** (little breaks): `$` and `x$` / `copy$T` / `flat$T`; `copy!T`, `copy! x`, `flat!T`; the array cast with a width
    (`x!int[8][]`, `x!byte[]`); `is of List<int> l`, `is of int[] a`; `!`/`$` never alone; `out T`/`in T` on interface type parameters (parsed, the
    position check), `IReadOnlyList<out T>` in the prelude, `List<T>` and arrays implement it. VM and native.
@@ -240,6 +241,39 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    passes for an `IEnumerable<int>` that the type checker refuses; units of array elements are not compared at run time (R5, phase 4).
 3. **Widths and conversions** (breaks): narrowing needs `!` or `$`; `!` throws where it cut; no conversion inside containers; `byte b[] =
    intArray` → `copy!`. Migration: mostly `platform/`, `packages/devices`, samples for microcontrollers.
+   **Done** (21.12.2026): *The rule* (`NumberWhy` in `native/forge/typechecker1.c`, used by every place that checks a value - a variable, a
+   field, an element, a parameter, a return value): a single number widens implicitly (`byte`/`int[N]` → `int` and a wider `int[M]`, `char` →
+   `int` - the compiler makes the char its code -, `int` → `float`, `float[N]` → `float`); everything else is the error `TC001`/`TC002`/`TC003`
+   with the reason and both casts (`an 'int' is not proven to fit a 'byte' (0 to 255) - write 'n!byte' (throws if it does not fit) or 'n$byte'
+   (cuts it)`): a narrower width, `word` ↔ `int` (a literal that fits goes into a `word`), `word` → `byte`/`float`, `float` → `int`, `int` →
+   `char`. A value the compiler proves to fit needs no cast (the store still carries the check of the run time, which then always holds - only a
+   cast of a literal is folded): the range analysis (`NumberRange`) knows literals,
+   masks (`x & 0xFF`), `|`, `#` and shifts of proven values, `%` by a literal of a value that is not negative, `/`, `+`, `-`, `*` of proven
+   ranges, a choice `c ? a : b`, a cast to the width, the counter of a plain counting loop (`for (var i = 0; i < n; i++)` whose body does not
+   assign `i`: at least its start, below the bound - `LoopCounterRange` in `typechecker2.c`), and the type of every other value. A bare literal
+   from 2^63 on is a `word` (`word big = 9223372036854775808`). A literal that can never fit is said so (`256 never
+   fits a 'byte' (0 to 255) - write a value in range, or '256$byte'`); an array literal into a buffer or an array of a width is typed by its
+   target when each element is proven to fit (`byte b[] = [1, 2, 255]`), otherwise the element that does not is named. A compound assignment
+   and `++`/`--` compute in the width and cut, as in C# (`b += 10`, `buf[i]++`) - no cast and no check. *No conversion inside a container*: an
+   `int[]` is no `byte[]`, `float[]` or `IEnumerable<float>`; the message names `copy!byte[] x` (checked) and `copy$byte[] x` (cut). *The run
+   time*: `x!T` to a width, `word`, `int` (from a `word` or a `float`) and `char` throws the `ArgumentException` when the value does not fit
+   (`300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.`; `2.6!int` is 3, `1e30!int`, `1e40!float[32]`, `70000!char`
+   throw), `x$T` cuts; a store of a value the compiler could not prove - a value of type `any` in lax mode, with the warning - is checked the same
+   way: into a variable, a field, a parameter, a return value and an element of a buffer, a `word[]` or an array of a width (the compiler converts
+   the value with the check before the element store). A typed array that reaches a buffer through `any` is refused (`copy!byte[] x` converts
+   it); an untyped array (`[1, 2, 3]` through `any`) goes into a buffer when every element fits a byte, and `x!byte[]` takes it - this resolves
+   the warnings of phase 2 for `any` into `byte[]`: the twelve places in packages and spark now write `x!byte[]`. VM and native agree (the flag
+   16 of `ConvertWidth`, the bit 0x40 of `CoerceType`, `coerceTypeToChecked` for `CoerceTypeDynamic`; BYTECODE.md). Cases `types/3160`-`3169`,
+   `native/5600`-`5605`; `types/3101`, `3102`, `3104` rewritten. Feature level 2 (`CheckedWidths`, `native/tables/features.def`): a VM of level 1
+   refuses a program with the checking casts instead of cutting silently. Migration: 42 casts in 14 files of packages (`hash`, `compression`,
+   `data.sqlserver`, `data.mysql`, `data.postgres`, `http`, `spi`, `i2c`, `usb`, `io`, `random`, `graphics`, `circuits`; 10 of them `!byte[]`), 12
+   in 7 files of spark (one `$byte`: the hex digits of `58_packagedrivers`, also in the driver agent it generates), 2 in samples, the test
+   fixtures of `compression`, `graphics`, `ui` and spark, the suites `linkage`, `retro`, `ide`, and about 45 test cases - `!` where the value must
+   fit, `$` where cutting is meant. A behaviour change: `Hash.Md5.Of([1, 300])` and `Spi.Sim.Reply([999])` throw where they cut.
+   Open from this phase: a store through an array whose type is not known here (`any a = buf; a[0] =
+   300`) and a value of a type parameter into a width still cut at run time (the element store `ArraySet` converts nothing); `-1!word` is
+   `-(1!word)` (the cast binds tighter than the sign): write `(-1)!word`; the float limits of `!float[16]`/`!float[8]` are those of IEEE
+   half and of the 8-bit format of the run time (65504, 448).
 4. **Run-time gaps** R1 (`char`), R4 (lambda signature), R5 (units), R6 (JSON), the VM/native differences of the inventory - each with a case that
    runs in both engines.
 5. **Docs**: SPEC (1, 3.1, 5.1, 5.8, 8.2, 8.4, 8.5), TYPES, errors.md (new codes), the editor (highlighting of `$`, completion after `!`/`$`),

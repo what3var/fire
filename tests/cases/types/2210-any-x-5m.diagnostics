@@ -1,3 +1,4 @@
-warning TC001: Cannot assign a value of type 'any' to 'c' of type 'byte' without a cast - 'x!byte' converts it (a float is rounded), or test that it is one: 'if (x is of byte b)' (line 2)
-warning TC001: Cannot assign a value of type 'any' to 'd' of type 'byte' without a cast - 'x!byte' converts it (a float is rounded), or test that it is one: 'if (x is of byte b)' (line 4)
-warning TC001: Cannot assign a value of type 'any' to 'i8' of type 'int' without a cast - 'x!int' converts it (2.6!int is 3), or test that it is one: 'if (x is of int i)' (line 5)
+warning TC001: Cannot assign a value of type 'any' to 'c' of type 'byte' without a cast - 'x!byte' converts it (it throws if the value does not fit), or test that it is one: 'if (x is of byte b)' (line 2)
+warning TC001: Cannot assign a value of type 'any' to 'd' of type 'byte' without a cast - 'x!byte' converts it (it throws if the value does not fit), or test that it is one: 'if (x is of byte b)' (line 4)
+warning TC001: Cannot assign a value of type 'any' to 'i8' of type 'int[8]' without a cast - 'x!int[8]' converts it (it throws if the value does not fit), or test that it is one: 'if (x is of int i)' (line 5)
+error TC001: Cannot assign a value of type 'int' to 'ok' of type 'byte': an 'int' is not proven to fit a 'byte' (0 to 255) - write 'x!byte' (throws if it does not fit) or 'x$byte' (cuts it) (line 7)

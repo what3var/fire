@@ -32,14 +32,14 @@ l2 Parameter 'l' is of type List, not String.
 3
 m1 An element of an array of int must be an int (or undefined), not String.
 m2 An element of an array of int must be an int (or undefined), not String.
-4464
-4464
-4464
-4464
-112
-112
-112
-112
+w1 throws
+w2 throws
+16 throws
+16typed throws
+8 throws
+8typed throws
+byte throws
+bytetyped throws
 0.333251953125
 0.333251953125
 f Parameter 'x' is of type T (int), not String.

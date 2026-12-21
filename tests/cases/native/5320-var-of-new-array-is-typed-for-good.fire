@@ -70,5 +70,5 @@ try { var ints = new int[2]; any viaAny = ints; string names[] = viaAny } catch 
 try { var plain = new int[2]; any viaAny = plain; int[8] small[] = viaAny } catch (e) { print("width: " + e.Message) }
 try { var plain = new int[2]; any viaAny = plain; float:m metres[] = viaAny } catch (e) { print("unit: " + e.Message) }
 int[8] small2[2]
-small2[0] = 300
+small2[0] = 300$int[8]
 print(small2[0])

@@ -25,7 +25,7 @@ int n = 0
 while (done < 1) {
     var old = buf
     buf = new byte[256 + n % 64]
-    buf[n % 256] = n % 200
+    buf[n % 256] = (n % 200)$byte
     delete old
     var oldWords = words
     words = new word[64]

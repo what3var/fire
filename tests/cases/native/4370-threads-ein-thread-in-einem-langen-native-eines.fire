@@ -9,7 +9,7 @@ var done = 0
 int[64] took = 0
 byte noise[] = new byte[5000000]
 int seed = 12345
-for (int i = 0; i < noise.length; i++) { seed = (seed * 1103515245 + 12345) % 2147483648; noise[i] = (seed / 65536) % 7 + (i % 5) * 3 }
+for (int i = 0; i < noise.length; i++) { seed = (seed * 1103515245 + 12345) % 2147483648; noise[i] = ((seed / 65536) % 7 + (i % 5) * 3)$byte }
 fire taking noise {
     sync global { done = 1 }
     int[64] t0 = DateTime.UtcNow.Ticks

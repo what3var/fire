@@ -29,19 +29,19 @@ float speed : m/s = 36km / 1h
 print(speed)
 float acc : m/s^2 = 9.81m / 1s / 1s
 print(acc)
-int[8] small = 300
+int[8] small = 300$int[8]
 print(small)
-small = 200
+small = 200$int[8]
 small++
 print(small)
-byte bt = 300
+byte bt = 300$byte
 print(bt)
-class Reg { public int[8] v = 0; public undefined Set(int x) { v = x } }
+class Reg { public int[8] v = 0; public undefined Set(int x) { v = x$int[8] } }
 var r = new Reg()
 r.Set(511)
 print(r.v)
 class Calc { public static int Narrow(int[16] x) { return x } }
-print(Calc.Narrow(70000))
+print(Calc.Narrow(70000$int[16]))
 float[32] f = 0.1
 print(f)
 //# name: Sprache: ?:, do-while, break N, case-Listen, Ziffern-Trenner, Lambda-Felder, on, Enum-Namen, m/s, Bitbreiten

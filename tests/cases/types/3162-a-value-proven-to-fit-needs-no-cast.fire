@@ -1,0 +1,27 @@
+// TYPING 4.2 (phase 3): a value the compiler proves to fit needs no cast - a literal in range, a mask, a shift of a
+// byte, the xor of two bytes, a choice between such values, a cast to the width, a char literal; widening needs none: byte, int[8], char into int, int into float
+int n = 0x1234
+byte lo = n & 0xFF
+byte hi = (n >> 8) & 0xFF
+byte two[] = new byte[2]
+two[0] = lo
+two[1] = 0x80
+byte x = two[0] # two[1]
+byte pick = n > 0 ? 1 : 2
+byte top = two[0] % 7
+int[8] s = -128
+int[8] cut = n$int[8]
+byte letter = 'A'
+int code = 'A'
+char ch = 'C'
+int next = ch + 1
+int wide = lo
+int[16] mid = s
+int from8 = s
+float fl = n
+float[32] narrow = 2.5
+float back = narrow
+word w = 42
+print(lo + " " + hi + " " + x + " " + pick + " " + top + " " + s + " " + cut + " " + letter + " " + code + " " + next + " " + wide + " " + mid + " " + from8 + " " + fl + " " + back + " " + w)
+//# modes: Release
+//# name: types: a value proven to fit needs no cast, widening needs none (TYPING 4.2)

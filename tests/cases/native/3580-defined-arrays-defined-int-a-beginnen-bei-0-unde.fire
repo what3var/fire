@@ -32,11 +32,11 @@ try { plain[2] = u } catch (ArgumentException e) { print("still defined") }
 defined int m[][] = new int[2][3]
 print(m[1][2])
 int[8] small[3]
-for (defined int i = 0; i < 3; i++) { small[i] = 120 + i * 5 }
+for (defined int i = 0; i < 3; i++) { small[i] = (120 + i * 5)$int[8] }
 print(small[0] + " " + small[1] + " " + small[2])
 int[32] w[2]
 defined int big = -2147483647 - 1
-w[0] = big
+w[0] = big!int[32]
 w[1] = u
 print(w[0] + " " + w[1])
 float[32] h[2]

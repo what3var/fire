@@ -2,7 +2,7 @@ class B {
     public static undefined Fill(byte b[]) { b[0] = 7 }
 }
 int ints[2] = [1, 2]
-B.Fill(ints)
+B.Fill(copy!byte[] ints)
 B.Fill([3, 4])
 byte buf[2]
 B.Fill(buf)

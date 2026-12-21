@@ -1,2 +1,0 @@
-warning TN04: a value of type 'int[]' into 'copied' of type 'byte[]': an array of 'int' goes where an array of 'byte' is declared: a conversion inside a container (write 'copy!byte[]') (line 5)
-warning TC001: Cannot assign a value of type 'any' to 'bytes' of type 'byte[]' without a cast - write 'raw!byte[]' where the value certainly is one (the cast checks at run time that it is an array of 'byte') (line 7)

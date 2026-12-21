@@ -194,7 +194,7 @@ class Framebuffer {
         defined int h = this.Height()
         if (this.Mode() == 1) {
             any palette = this.ReadPalette(true)
-            Framebuffer.TintBytes(palette, tr, tg, tb, ta)
+            Framebuffer.TintBytes(palette!byte[], tr, tg, tb, ta)
             var tinted = Framebuffer.FromPixels(w, h, this.ReadBytes(), 1, palette)
             tinted.TransparentIndex = this.TransparentIndex
             return tinted
@@ -208,10 +208,10 @@ class Framebuffer {
     static undefined TintBytes(byte bytes[], defined int r, defined int g, defined int b, defined int a) {
         defined int n = bytes.length
         for (defined int i = 0; i + 3 < n; i = i + 4) {
-            bytes[i] = (bytes[i] * r + 127) / 255
-            bytes[i + 1] = (bytes[i + 1] * g + 127) / 255
-            bytes[i + 2] = (bytes[i + 2] * b + 127) / 255
-            bytes[i + 3] = (bytes[i + 3] * a + 127) / 255
+            bytes[i] = ((bytes[i] * r + 127) / 255)!byte
+            bytes[i + 1] = ((bytes[i + 1] * g + 127) / 255)!byte
+            bytes[i + 2] = ((bytes[i + 2] * b + 127) / 255)!byte
+            bytes[i + 3] = ((bytes[i + 3] * a + 127) / 255)!byte
         }
     }
 

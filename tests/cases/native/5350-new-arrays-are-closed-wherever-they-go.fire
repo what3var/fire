@@ -12,7 +12,7 @@ class K {
         for (var i = 0; i < items.length; i = i + 1) { s = s + items[i] }
         return s
     }
-    public static int Wide(int[8] items[]) { items[0] = 300; return items[0] }
+    public static int Wide(int[8] items[]) { items[0] = 300$int[8]; return items[0] }
     public undefined Fill() {
         this.held = new int[2]
         this.held[0] = 5
@@ -121,7 +121,7 @@ print(grid[1][0])
 // a declaration does not give it another width or unit (an array keeps its element type: SPEC 8.4.2; the checker says it where it knows both - tests/cases/native/5353):
 // an array made for the width asks for the declaration with it
 int[8] narrow[2]
-narrow[0] = 300
+narrow[0] = 300$int[8]
 any viaAny = new int[2]
 try { int[8] narrow2[] = viaAny!int[] } catch (e) { print("width: " + e.Message) }
 any other = new int[2]

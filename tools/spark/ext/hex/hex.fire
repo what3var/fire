@@ -229,7 +229,7 @@ namespace SparkHex {
         }
 
         undefined Set(defined int offset, defined int value) {
-            this.Bytes[offset] = value
+            this.Bytes[offset] = value!byte
             if (this.Changed.IndexOf(offset) < 0) { this.Changed.Add(offset) }
         }
 

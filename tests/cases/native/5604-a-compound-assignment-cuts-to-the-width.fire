@@ -1,0 +1,17 @@
+// TYPING 4.2.1 (phase 3): a compound assignment and '++'/'--' cut to the width as in C# - in a loop, on an element, on a word - and nothing throws;
+// a plain store of the same value checks
+byte b = 0
+for (var i = 0; i < 300; i++) { b++ }
+byte buf[] = new byte[2]
+buf[0] = 250
+buf[0] += 10
+buf[1] -= 1
+int[8] s = 120
+for (var i = 0; i < 10; i++) { s += 1 }
+word w = 1
+w -= 2
+int[16] m = 32767
+m++
+print(b + " " + buf[0] + " " + buf[1] + " " + s + " " + (w == (-1)$word) + " " + m)
+try { byte c = (b + 300)!byte; print(c) } catch (ArgumentException e) { print("throws") }
+//# name: a compound assignment and ++/-- cut to the width, in the VM and native alike (TYPING 4.2.1)

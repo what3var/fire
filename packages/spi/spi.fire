@@ -200,7 +200,7 @@ namespace Spi {
         public static byte[] Sent() {
             var n = __SpiSimSentCount()
             var data = new byte[n]
-            for (var i = 0; i < n; i++) { data[i] = __SpiSimSentByte(i) }
+            for (var i = 0; i < n; i++) { data[i] = __SpiSimSentByte(i)!byte }
             return data
         }
 
@@ -292,7 +292,7 @@ class SpiDevice : Device {
     }
 
     public override bool Write(any data) {
-        this.Port.Write(data)
+        this.Port.Write(data!byte[])
         DeviceManager.Host.Trace(this, true, data)
         return true
     }

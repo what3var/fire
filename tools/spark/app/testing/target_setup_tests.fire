@@ -196,7 +196,7 @@ class TargetFixture {
         defined int x = 12345
         for (var i = 0; i < size; i = i + 1) {
             x = (x * 1103515245 + 12345) % 2147483648
-            data[i] = (x / 65536) % 256
+            data[i] = ((x / 65536) % 256)$byte
         }
         return data
     }

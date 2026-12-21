@@ -13,4 +13,4 @@ error TC002: The built-in operator '*' takes no object ('int' * 'Box') - an oper
 error TC002: The built-in operator '-' takes no object ('string' - 'Box') - an operator of a class is chosen by its left operand only: write the object on the left (line 46)
 error TC002: No operator '*' of 'Box' takes (string) - the candidates are operator*(int), operator*(Color) (line 47)
 error TC002: Cannot assign a value of type 'string' to parameter 'n' of 'Y' of type 'int' (line 48)
-error TC002: Cannot assign a value of type 'any' to parameter 'n' of 'Y' of type 'int' without a cast - 'a!int' converts it (2.6!int is 3), or test that it is one: 'if (a is of int i)' (line 52)
+error TC002: Cannot assign a value of type 'any' to parameter 'n' of 'Y' of type 'int' without a cast - 'a!int' converts it (2.6!int is 3, it throws if the value does not fit), or test that it is one: 'if (a is of int i)' (line 52)

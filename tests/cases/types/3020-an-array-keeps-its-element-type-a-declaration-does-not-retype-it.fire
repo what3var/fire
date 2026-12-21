@@ -1,5 +1,5 @@
 // An array that has an element type (made by `new int[n]`, or the value of a declared variable, field, parameter or call; not a literal) goes only where the same
-// element type is declared: the same kind, the same width, the same unit (E4088, an error in lax and strict mode). Where the checker does not know the type of the array
+// element type is declared: the same kind, the same width, the same unit (E4088 of the compiler; since TYPING phase 3 most of them are the type checker's TC001 first - no conversion inside a container -, an error in lax and strict mode). Where the checker does not know the type of the array
 // (`any`, a cast, a type argument) it is the ArgumentException of the run time (tests/cases/native/5353).
 class Cat { }
 class K {

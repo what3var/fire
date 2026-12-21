@@ -25,8 +25,8 @@ class U {
         return c + " " + e + " " + m2 + " " + q + " " + lt + " " + eq + " " + (a * 2) + " " + (b / 3)
     }
     public static int Narrow() {
-        int[16] w : mm = 70000mm
-        byte raw = 300
+        int[16] w : mm = 70000mm$int[16]
+        byte raw = 300$byte
         return w / 1mm + raw
     }
 }

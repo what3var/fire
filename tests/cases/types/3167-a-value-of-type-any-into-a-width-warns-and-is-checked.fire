@@ -1,0 +1,22 @@
+// TYPING 4.2.1, 7 (phase 3): in lax mode a value of type any goes into a width with a warning (TC001/TC002) and is checked at run time - a variable,
+// an element of a buffer, a word[], a parameter: a value that does not fit throws the ArgumentException that '!' throws
+class H {
+    public static string Try(lambda f) {
+        try { return "" + f() } catch (ArgumentException e) { return "throws" }
+    }
+    public static int Take(byte b) { return b }
+}
+any big = 300
+any small = 200
+any neg = -1
+byte buf[] = new byte[2]
+word ws[] = new word[1]
+print(H.Try(() => { byte b = big; return b }))
+print(H.Try(() => { byte b = small; return b }))
+print(H.Try(() => { buf[0] = big; return buf[0] }))
+print(H.Try(() => { buf[1] = small; return buf[1] }))
+print(H.Try(() => { ws[0] = neg; return ws[0] }))
+print(H.Try(() => H.Take(big)))
+print(H.Try(() => H.Take(small)))
+//# modes: Release
+//# name: types: lax mode - a value of type any into a width warns and is checked at run time, an element of a buffer too (TYPING 4.2.1, 7)

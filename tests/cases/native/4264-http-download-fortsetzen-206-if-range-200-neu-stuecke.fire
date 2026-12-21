@@ -20,7 +20,7 @@ class Probe {
 var www = IO.Path.Combine(IO.Path.GetTempPath(), "fire-dl-resume-" + DateTime.UtcNow.Ticks)
 IO.Directory.CreateDirectory(www)
 var data = new byte[100000]
-for (var i = 0; i < data.length; i++) { data[i] = Probe.Value(i) }
+for (var i = 0; i < data.length; i++) { data[i] = Probe.Value(i)!byte }
 var source = IO.Path.Combine(www, "data.bin")
 IO.File.WriteAllBytes(source, data)
 string tag = "\"" + IO.File.Size(source) + "-" + IO.File.GetLastWriteTimeUtc(source).Ticks + "\""
@@ -90,7 +90,7 @@ print("resume run " + d2.Run() + " " + d2.Received + " / " + d2.Total + " " + Pr
 // ---- the part again, the server ignores the range: 200, from the beginning
 var t2 = IO.Path.Combine(www, "b.bin")
 var head = new byte[20000]
-for (var i = 0; i < head.length; i++) { head[i] = Probe.Value(i) }
+for (var i = 0; i < head.length; i++) { head[i] = Probe.Value(i)!byte }
 IO.File.WriteAllBytes(t2 + ".part", head)
 var d3 = new Http.Download(raw + "/norange", t2)
 d3.Start()

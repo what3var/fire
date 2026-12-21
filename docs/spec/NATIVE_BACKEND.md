@@ -344,7 +344,7 @@ Bekannte Abweichungen zur VM: Unicode-Klassifizierung und Groß-/Kleinschreibung
   Ein Int aus dem C eines Pakets, der nicht in die Programmbreite passt, behält seine 64 Bit (`IntNative`, `Value.MakeNativeInt`): der Generator
   schaltet `FIRE_INT_U`/`FIRE_INT_1` rund um jeden Paket-Quelltext um (`PackageNativeText`), sodass `Int(...)` dort native Ints macht.
   Eine Deklaration `int` (ohne Breite) hält den Int des Programms: ein breiterer Wert wird beim Hineinschreiben geschnitten (`intProgram`,
-  in der VM `DeclaredKind.CutsWide` über das Bit `KeepsWidthBit` von `int[32]`/`int[64]`); der Typprüfer meldet das als `TC021`.
+  in der VM `DeclaredKind.CutsWide` über das Bit `KeepsWidthBit` von `int[32]`/`int[64]`); der Typprüfer verlangt seit TYPING Phase 3 dafür einen Cast (`TC001`; eine Verbundzuweisung schneidet mit der Warnung `TC021`).
 * **Schmale Felder** (`nvGet`/`nvSet`, `NValue`): ein Feld, das `int` (bei `#intwidth 32`/`16`), `float` (bei `#floatwidth 32`) oder `bool`
   deklariert ist, hält nur eine Zahl bzw. einen bool dieser Art oder `undefined` - 8 Byte reichen (Art, Einheit mit 16 Bit, 32 Bit Nutzlast).
   Zwei solche Felder teilen sich den Slot eines Werts (`CppGenerator.LayoutOf`: in der Reihenfolge der Felder, die einer Basisklasse zuerst und

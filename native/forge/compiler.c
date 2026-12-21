@@ -86,6 +86,7 @@ typedef struct FcComp {
     int accessor;
     int wideLiteral;
     FcDict* setterClaims;
+    bool cutStores;   /* the store of a compound assignment (`b += x`) or of `++`/`--`: a width cuts there (the arithmetic of the width), every other store checks (TYPING 4.2.1) */
 } FcComp;
 
 #define CC_ (cm->c)
@@ -116,6 +117,8 @@ static bool fcCompCatchable(FcCtx* c) { return c->err.kind == FC_ERR_COMPILE || 
 /* ---- emitting (the C# code calls _chunk.EmitOp etc.) ---- */
 static void E_op(FcComp* cm, FcOp op) { fcChunkOp(CC_, CH_, op); }
 static void E_u8(FcComp* cm, int b) { fcChunkByte(CC_, CH_, b); }
+/* the flags of ConvertWidth: 16 (checked, TYPING 4.2.1) needs the feature level CheckedWidths - an older VM would cut where it must throw */
+static void E_widthFlags(FcComp* cm, int flags) { if (flags & 16) fcChunkUseFeature(CH_, FC_LEVEL_CheckedWidths); E_u8(cm, flags); }
 static void E_u16(FcComp* cm, int v) { fcChunkU16(CC_, CH_, v); }
 static int E_here(FcComp* cm) { return fcChunkHere(CH_); }
 static void E_patch(FcComp* cm, int at, int v) { fcChunkPatchU16(CH_, at, v); }
@@ -1828,10 +1831,11 @@ static void EmitWidthIfNeeded(FcComp* target, int widthCode, const char* unit) {
         E_u16(target, unit == NULL ? 0xFFFF : E_str(target, unit));
         return;
     }
+    /* (flag 16: the value must fit the width - a value the type checker could not prove, one from `any`, is checked; a compound assignment and `++` cut) */
     E_op(target, OP_ConvertWidth);
-    if (widthCode == FC_WORD_WIDTH_CODE) { E_u8(target, 0); E_u8(target, 8 | 4); return; }
+    if (widthCode == FC_WORD_WIDTH_CODE) { E_u8(target, 0); E_widthFlags(target, 8 | 4 | (target->cutStores ? 0 : 16)); return; }
     E_u8(target, widthCode & 0xFF);
-    E_u8(target, ((widthCode & 0x100) != 0 ? 1 : 0) | ((widthCode & 0x200) != 0 ? 2 : 0) | 4);
+    E_widthFlags(target, ((widthCode & 0x100) != 0 ? 1 : 0) | ((widthCode & 0x200) != 0 ? 2 : 0) | 4 | (target->cutStores ? 0 : 16));
 }
 static void EmitCheckUnitIfNeeded(FcComp* target, const char* unit) {
     if (unit == NULL) return;

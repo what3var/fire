@@ -1,1 +1,1 @@
-warning TC001: Cannot assign a value whose type is not known here ('any') to 'x' of type 'int' without a cast - 'x!int' converts it (2.6!int is 3), or test that it is one: 'if (x is of int i)' (line 3)
+warning TC001: Cannot assign a value whose type is not known here ('any') to 'x' of type 'int' without a cast - 'x!int' converts it (2.6!int is 3, it throws if the value does not fit), or test that it is one: 'if (x is of int i)' (line 3)

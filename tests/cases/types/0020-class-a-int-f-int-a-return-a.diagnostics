@@ -1,2 +1,2 @@
-error TC001: Cannot assign a value of type 'float' to 'y' of type 'int' (line 2)
+error TC001: Cannot assign a value of type 'float' to 'y' of type 'int': a float goes into an 'int' only by a cast - write 'x!int' (rounds, throws out of range) or 'x$int' (drops the fraction) (line 2)
 error TC002: Cannot assign a value of type 'string' to parameter 'a' of 'f' of type 'int' (line 4)

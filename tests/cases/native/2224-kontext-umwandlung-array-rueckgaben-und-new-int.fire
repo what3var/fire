@@ -38,7 +38,7 @@ U.T(() => { any o = new int[2]
     return c[0] is of float })
 U.T(() => { any o = new int[4]
     int[8] c[] = o
-    c[0] = 300
+    c[0] = 300$int[8]
     return c[0] })
 U.T(() => { any o = new float[2]
     float:m c[] = o
@@ -71,7 +71,7 @@ U.T(() => { any o = new int[3]
     byte c[] = o
     return c.length })
 int[8] a8[4]
-a8[0] = 300
+a8[0] = 300$int[8]
 float:m fm[2]
 fm[0] = 5cm
 float fi[2]

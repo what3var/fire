@@ -3,23 +3,23 @@ class U { public static Set(ref int x, int v) { x = v } }
 class Sensor {
     public int[16] samples[4]
     public float:cm sizes[2]
-    construct() { this.samples[0] = 70000 }
+    construct() { this.samples[0] = 70000$int[16] }
 }
 int m[2][3]
 m[1][2] = 7
 try { any s = "s"; m[1][0] = s } catch (ArgumentException e) { print("A: " + e.Message) }
 int[8] m8[2][2]
-m8[0][1] = 200
+m8[0][1] = 200$int[8]
 print(m[1][2] + " " + m8[0][1])
 var s = new Sensor()
-s.samples[1] = 40000
+s.samples[1] = 40000$int[16]
 s.sizes[0] = 2m
 print(s.samples[0] + " " + s.samples[1] + " " + s.sizes[0])
 int[16] fresh[2]
 s.samples = take fresh
-s.samples[0] = 70000
+s.samples[0] = 70000$int[16]
 var t = copy s
-t.samples[1] = 70000
+t.samples[1] = 70000$int[16]
 print(s.samples[0] + " " + t.samples[1])
 int[8] a[4]
 U.Set(a[1], 1000)
@@ -38,7 +38,7 @@ class Holder {
 }
 var h1 = new Holder()
 print(h1.x.length + " " + h1.x[0] + " " + h1.y + " " + h1.m[1].length + " " + Holder.s.length)
-h1.x[0] = 300
+h1.x[0] = 300$int[8]
 var h2 = new Holder()
 h2.x[0] = 1
 print(h1.x[0] + " " + h2.x[0])

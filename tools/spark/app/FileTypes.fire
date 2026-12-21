@@ -300,7 +300,7 @@ namespace SparkApp {
             try {
                 var dir = IO.Path.GetDirectoryName(to)
                 if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
-                if (text != undefined) { IO.File.WriteAllText(to, text) } else { IO.File.WriteAllBytes(to, bytes) }
+                if (text != undefined) { IO.File.WriteAllText(to, text) } else { IO.File.WriteAllBytes(to, bytes!byte[]) }
                 installed.Add("file " + to)
                 return true
             } catch (Exception e) { return false }

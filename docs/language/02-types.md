@@ -220,7 +220,7 @@ The checker runs after every compile and in the editor while you type. Its findi
 | `TC017` | a unit at a `byte` or `word` (always an error) |
 | `TC018` | a setter passes its new `value` on only on some paths (always a warning) |
 | `TC019` / `TC020` | a `var` whose type is not known / was found late or is `any` (see [Basics](01-basics.md#variables)) |
-| `TC021` | an `int[64]` value cut into a narrower program `int` (`#intwidth 32`) |
+| `TC021` | a compound assignment of an `int[64]` value cut into a narrower program `int` (`#intwidth 32`) |
 | `TC022` | a value that may be `undefined` goes where `defined` is declared |
 | `TC023` / `TC024` | a lambda or a `fire` block copies a local without `taking`/`handover` / `take` into such a copy (see [Lambdas](12-lambdas.md#captured-values)) |
 | `TC025` | `x??.name` where the type proves the member is never there (an error) |
@@ -228,7 +228,7 @@ The checker runs after every compile and in the editor while you type. Its findi
 | `TC029` | `ch.Send(x)` of an object without `copy`/`take` (an error) |
 | `TC030` | an expression tree that is not a lambda with an expression body, or that changes something (an error) |
 | `TC031` | a temporary goes into a field without being taken: it dies at the end of the statement; the same for `take x` into a constructor or method that keeps only a reference (a field, a static field, an element, a list): it dies when the call ends (see [Ownership](13-ownership.md#temporaries-die-at-the-end-of-the-statement)) |
-| `TC032` | an array given to a `byte`/`word` parameter becomes a new buffer: what the method writes does not reach it |
+| `TC032` | an array given to a `byte`/`word` parameter becomes a new buffer: what the method writes does not reach it (since the width rules an `int[]` there is `TC002`, so it is rare) |
 | `TC033` | an index or an array size that is certainly no int, `*x` of a value that is certainly no pointer (always an error) |
 | `TC034` | a value that is certainly no string goes into a `string` declaration: it becomes its text (strict mode only, always a warning) |
 | `TC037` | a number, a `char` or a `bool` is passed to a parameter of type `string` - a method, a constructor, an indexer, an operator, a setter, a lambda: it becomes its text (lax and strict mode, always a warning; see [`string` holds a text](#string-holds-a-text)) |
@@ -377,9 +377,9 @@ print(66.4!char)        // B (rounded)
 | Target | Converts from |
 |---|---|
 | `int`, `float` | `int`, `float`, `char` (its code), `bool` |
-| `char` | `int` (the code), `float` (rounded) |
-| `int[8]`, `int[16]`, `int[32]`, `int[64]`, `byte` | like `int`, then cut to the width (see [Bit widths](#bit-widths)) |
-| `float[8]`, `float[16]`, `float[32]`, `float[64]` | like `float`, then rounded to the width (see [Bit widths](#bit-widths)) |
+| `char` | `int` (the code), `float` (rounded) - a value that is no code throws |
+| `int[8]`, `int[16]`, `int[32]`, `int[64]`, `byte`, `word` | like `int` - a value that does not fit the width throws; `$` cuts it (see [Bit widths](#bit-widths)) |
+| `float[8]`, `float[16]`, `float[32]`, `float[64]` | like `float`, then rounded to the width - a value beyond its largest throws; `$` gives infinity (see [Bit widths](#bit-widths)) |
 | a class or interface | an object of that class or of a derived class, `undefined` - see below |
 | an array: `int[]`, `string[]`, `Circle[]`, `int[][]` | only an array of that element type, `undefined` - it converts nothing (see [`any` needs a cast](#any-needs-a-cast)) |
 
@@ -502,21 +502,29 @@ byte b = 200            // byte: 8 bits without sign (0 ... 255)
 print(small + medium)
 ```
 
-The width says how the value is stored natively and how it is marshalled to native functions, and every assignment cuts the value to it: a
-variable, a parameter or a field declared `int[8]` wraps an `int` in two's complement, `byte` keeps `0`...`255`, `float[32]` rounds a `float` to
-single precision, `float[16]` and `float[8]` to the small float formats below. Only a number of the declared kind is cut (an `int[8]` that gets a `float` or a text keeps it as it is; the type checker
-reports that). A byte buffer (`new byte[n]`) cuts its elements to 8 bits as well.
+The width says how the value is stored natively and how it is marshalled to native functions. **Only widening is implicit**: a `byte` or an
+`int[8]` goes into an `int` or a wider `int[N]`, a `char` into an `int` (its code), an `int` into a `float`, a `float[N]` into a `float`.
+Everything that could lose something - a narrower width, a `float` into an `int`, an `int` into a `char` - needs a cast that says what should
+happen: `!` checks (it throws an `ArgumentException` when the value does not fit), `$` cuts (two's complement for `int[N]`, `0`...`255` for
+`byte`, rounding for `float[32]`/`float[16]`/`float[8]`). Without one the type checker says `TC001` (`TC002` for a parameter, `TC003` for a
+return value) with the reason and both casts:
 
 ```fire
-int[8] small = 300
-print(small)            // 44
-small = 200
-print(small)            // -56
-byte b = 300
-print(b)                // 44
-class Calc { public static int Narrow(int[16] x) { return x } }
+int n = 300
+byte b = n              // TC001: an 'int' is not proven to fit a 'byte' (0 to 255) - write 'n!byte' (throws if it does not fit) or 'n$byte' (cuts it)
+byte c = n$byte         // 44
+byte d = n!byte         // ArgumentException: 300 does not fit 'byte' (0 to 255)
+int[8] small = n$int[8] // 44
+class Calc { public static int Narrow(int x) { return x$int[16] } }
 print(Calc.Narrow(70000))   // 4464
 ```
+
+A value the compiler **proves** to fit needs no cast: a literal in range (`byte b = 200`), a mask (`n & 0xFF`), a shift of a byte, `%` by a
+literal of a value that is not negative, a choice between such values, a char literal, the counter of a plain counting loop
+(`for (var i = 0; i < 256; i++) buf[i] = i`). A literal that can never fit is an error of its own (`byte b = 300`: `300 never fits a 'byte'`).
+A compound assignment and `++`/`--` compute in the width and cut, as in C# (`b += 10`, `buf[i]++`). A value of type `any` goes into a width
+with a warning and is checked at run time like `!` (in strict mode it is an error). A byte buffer (`new byte[n]`) holds only bytes: an element
+store follows the same rules.
 
 The small floats round to the nearest value they can hold (a tie goes to the even neighbour), and `print` shows the value that is stored:
 
@@ -529,25 +537,29 @@ The small floats round to the nearest value they can hold (a tie goes to the eve
 `float[8]` has no infinity: a larger value (and `Infinity`) becomes `448` (`-448` for a negative one); `NaN` stays `NaN`.
 
 ```fire
-float[16] h = 0.1
+float[16] h = 0.1       // a literal in range rounds without a cast
 print(h)                // 0.0999755859375
-h = 70000.0
+h = 70000.0$float[16]   // 70000.0 alone never fits: TC001
 print(h)                // Infinity
 float[8] q = 0.1
 print(q)                // 0.1015625
-q = 1000.0
+q = 1000.0$float[8]
 print(q)                // 448
 print(300.7!float[8])   // 288
+print(1000.0!float[8])  // ArgumentException: 1000 does not fit 'float[8]' (up to 448)
 ```
 
-A conversion with `!` cuts a value to a width explicitly - `int[N]` is signed (two's complement), `byte` is unsigned:
+`$` cuts a value to a width - `int[N]` is signed (two's complement), `byte` and `word` are unsigned; `!` gives the same value where it fits
+and throws where `$` would change it:
 
 ```fire
-print(300!int[8])           // 44
-print(200!int[8])           // -56
-print(300!byte)             // 44
-print((-1)!byte)            // 255
-print(5000000000!int[32])   // 705032704
+print(300$int[8])           // 44
+print(200$int[8])           // -56
+print(300$byte)             // 44
+print((-1)$byte)            // 255
+print(5000000000$int[32])   // 705032704
+print(100!int[8])           // 100
+print(300!byte)             // ArgumentException: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
 print(0.1!float[32])        // 0.10000000149011612
 ```
 
@@ -565,7 +577,7 @@ int[8] small = 3
 print(small.Bits)           // 8: the width of the declared type
 ```
 
-`-1!byte` is `-(1!byte)`: the `!` binds tighter than the minus sign, so write `(-1)!byte`.
+`-1$byte` is `-(1$byte)`: the cast binds tighter than the minus sign, so write `(-1)$byte`.
 
 `byte` is raw data and has **no unit**: `byte b = 5m` (or a unit at a `byte` declaration) is the type checker's error TC017 - in every mode.
 A value whose unit the checker cannot see loses it when it is stored. `int[8]` keeps units like every `int`.
@@ -577,13 +589,14 @@ desktop (`windows`, `linux`, `macos`), 32 bits on the ESP32, FreeRTOS boards and
 width, `#if word16`, `#if word32`, `#if word64` test it, a target in `fire.native.json` sets it with `"wordWidth"`.
 
 ```fire
-word w = -1                 // the largest word: 18446744073709551615 (64 bits)
+word w = (-1)$word          // the largest word: 18446744073709551615 (64 bits)
 print(w + 1)                // 0 - a word wraps at its width
 word h = w / 2 + 1
 print(h)                    // 9223372036854775808: all 64 bits, unsigned
 print(h > 5)                // True - comparisons are unsigned
 print(h >> 63)              // 1 - shifting right fills with zeros
-print(h!int)                // -9223372036854775808: the same bits as an int
+print(h$int)                // -9223372036854775808: the same bits as an int
+print(h!int)                // ArgumentException: it does not fit an int
 print(h!float)              // 9.223372036854776E+18
 print(Word.Bits)            // 64
 ```
@@ -591,9 +604,10 @@ print(Word.Bits)            // 64
 - **A word on one side makes it a word operation**: `word + int`, `int * word`, `word & int` ... give a word; the int is taken as a word
   (`-1` is the largest word). The result is cut to the width. `/`, `%`, comparisons and `>>` are unsigned; a shift by the width or more
   gives 0. With a float on the other side it is a float operation.
-- **Conversions**: `x!word` (an int cut, a float rounded), `w!int` (the same bits as a signed int), `w!float` (the unsigned value). An `int`
-  goes into a `word` declaration by itself; a `word` goes into a `float` or a `byte`, but into an `int` only with `w!int` (the type checker
-  says TC001 otherwise).
+- **Conversions**: `word` and `int` meet only by a cast: `n!word` (throws for a negative value), `n$word` (its bits, `-1` is the largest
+  word), `w!int` (throws above the largest int), `w$int` (the same bits as a signed int), `w!float` (the unsigned value), `w!byte`/`w$byte`.
+  A literal that fits goes into a `word` without one (`word w = 42`), and a bare literal from 2^63 on is a word
+  (`word big = 9223372036854775808`); otherwise the type checker says TC001.
 - An int with a unit and a word in one operation is a `UnitMismatchException`; `word w = 3s` is TC017.
 - `word data[16]` is a buffer of machine words (see [Arrays](07-arrays-and-lists.md#word-declarations-are-buffers-of-machine-words)).
 
@@ -618,8 +632,9 @@ print(3000000000)       // -1294967296 - constants are cut, too
   holds 64 bits (`int[64] big = 3000000000` is `3000000000`), and so does what is computed from it (`big * 2`).
 - Overrides: `-i 16|32|64` on the command line (wins), the project setting `intWidth`, a target's `intWidth` in `fire.native.json`.
 - `#if int32` (`#if int16`) sees the width that the command line or the target gives, not the directive (it is read after the symbols).
-- A plain `int` holds the program's int: an `int[64]` value stored into an `int` field, parameter or variable is cut (warning `TC021`; declare
-  `int[64]`, or cut on purpose with `!int`). A `var` takes the width of its initializer.
+- A plain `int` holds the program's int: an `int[64]` value stored into an `int` field, parameter or variable needs a cast (`TC001`; declare
+  `int[64]`, or convert with `!int` (checked) or `$int` (cut)); a compound assignment (`i += big`) cuts with the warning `TC021`. A `var` takes the
+  width of its initializer.
 - Natively a value takes 16 bytes (it holds an `int[64]` too); with `#intwidth 32` and `#floatwidth 32` two fields declared `int`, `float` or
   `bool` share the 16 bytes of one value, and typed arrays (`int a[]`) store their elements raw - the memory of numbers is halved where the
   declarations say what they hold.

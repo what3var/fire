@@ -25,7 +25,7 @@ K.Try(() => { string a[] = made })
 K.Try(() => { int[8] a[] = narrow })
 K.Try(() => { int[16] a[] = narrow })
 K.Try(() => { int a[] = narrow })
-K.Try(() => { int[8] a[] = narrow; a[0] = 300; print(a[0]) })
+K.Try(() => { int[8] a[] = narrow; a[0] = 300$int[8]; print(a[0]) })
 K.Try(() => K.Take(narrow))
 K.Try(() => K.Take(made))
 // a copy has the type of the array
@@ -39,7 +39,7 @@ K.Try(() => { int[8] g[][] = grid })
 K.Try(() => { float g[][] = grid })
 // the way to make an array of a width, a unit, a float: the declaration with its size
 int[8] w8[3]
-w8[0] = 300
+w8[0] = 300$int[8]
 float:m w9[2]
 w9[1] = 4cm
 float w10[2]
@@ -47,4 +47,4 @@ w10[0] = 1
 print(w8[0] + " " + w9[1] + " " + w10[0] + " " + w8.length)
 // the element type stays at every store
 K.Try(() => { int a[] = made; a[0] = 300; print(a[0]) })
-K.Try(() => { int[8] a[] = narrow; a[0] = 70000; print(a[0]) })
+K.Try(() => { int[8] a[] = narrow; a[0] = 70000$int[8]; print(a[0]) })

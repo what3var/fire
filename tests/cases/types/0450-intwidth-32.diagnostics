@@ -1,1 +1,1 @@
-warning TC021: An int[64] goes into 'small', a plain int of 32 bits in this program: it is cut - declare int[64], or cut it on purpose (!int) (line 5)
+error TC001: Cannot assign a value of type 'int[64]' to 'small' of type 'int': an 'int[64]' is not proven to fit a plain 'int' of 32 bits in this program - declare 'int[64]', or write 'now!int' (throws if it does not fit) or 'now$int' (cuts it) (line 5)

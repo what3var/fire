@@ -1,0 +1,7 @@
+3 255 44
+ArgumentException: Element 2 of a typed copy is 300 - it does not fit 'byte' (the typed copy with '$' cuts it: 'copy$T x').
+1 7
+3 250
+ArgumentException: Cannot convert an array to 'byte[]': its element 2 is 300, no byte (an int from 0 to 255) - 'copy$byte[] x' cuts the elements.
+ArgumentException: An element of a byte buffer must be an int from 0 to 255, not 300 (element 2) - 'copy$byte[] x' cuts the elements.
+ArgumentException: An array of int cannot be stored where a byte buffer is declared - no conversion inside a container: 'copy!byte[] x' converts it (checked).

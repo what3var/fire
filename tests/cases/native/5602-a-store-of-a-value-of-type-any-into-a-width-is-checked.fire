@@ -1,0 +1,27 @@
+// TYPING 4.2.1, 7 (phase 3): lax mode - a value of type any stored into a width is checked at run time: a variable, an element of a byte buffer, of a
+// word[], of an int[8][], a parameter, a field, a return value; a value that fits goes in (the compiler warns - the warnings are not part of this case)
+class Box { public byte B = 0 }
+class H {
+    public static string Try(lambda f) {
+        try { return "" + f() } catch (ArgumentException e) { return "throws" }
+    }
+    public static int Take(byte b) { return b }
+    public static byte Give(any v) { return v }
+}
+any big = 300
+any fits = 200
+any neg = -1
+byte buf[] = new byte[2]
+word ws[] = new word[1]
+int[8] small[1]
+var box = new Box()
+print(H.Try(() => { byte b = big; return b }) + " " + H.Try(() => { byte b = fits; return b }))
+print(H.Try(() => { buf[0] = big; return buf[0] }) + " " + H.Try(() => { buf[1] = fits; return buf[1] }))
+print(H.Try(() => { ws[0] = neg; return ws[0] }) + " " + H.Try(() => { ws[0] = fits; return ws[0] }))
+print(H.Try(() => { small[0] = big; return small[0] }) + " " + H.Try(() => { small[0] = neg; return small[0] }))
+print(H.Try(() => H.Take(big)) + " " + H.Try(() => H.Take(fits)))
+print(H.Try(() => { box.B = big; return box.B }) + " " + H.Try(() => { box.B = fits; return box.B }))
+print(H.Try(() => H.Give(big)) + " " + H.Try(() => H.Give(fits)))
+buf[1] += 100
+print(buf[1])
+//# name: a value of type any stored into a width is checked at run time, an element of a buffer too (TYPING 4.2.1, 7)

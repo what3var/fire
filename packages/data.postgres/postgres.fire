@@ -286,8 +286,8 @@ namespace Data {
         static byte[] Xor(byte a[], byte b[]) {
             byte out[] = new byte[a.length]
             for (var i = 0; i < a.length; i++) {
-                int x = a[i]
-                int y = b[i]
+                byte x = a[i]
+                byte y = b[i]
                 out[i] = x # y
             }
             return out

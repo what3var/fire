@@ -1357,20 +1357,27 @@ static void vmRun(Vm* vm, int32_t base) {
             static const uint8_t kinds[] = { K_Bool, K_Int, K_Float, K_Char, K_String, K_Word };
             uint32_t tag = *ip++;
             SYNC();
+            if (tag & 0x40) {   /* (`x!int`, `x!char`: checked - a value that does not fit is the ArgumentException; TYPING 4.2.1) */
+                tag &= 0x3F;
+                sp[-1] = coerceTypeChecked(sp[-1], tag < 6 ? kinds[tag] : K_Undefined);
+                CHECK();
+                break;
+            }
             sp[-1] = coerceType(sp[-1], tag < 6 ? kinds[tag] : K_Undefined);
             CHECK();
-            if (tag == 1) sp[-1] = intProgram(sp[-1]);   /* (`x!int`: the program's int - one that keeps a wider width is cut, TC021) */
+            if (tag == 1) sp[-1] = intProgram(sp[-1]);   /* (`x$int`: the program's int - one that keeps a wider width is cut) */
             break;
         }
-        case OP_CoerceTypeDynamic: { Value c = POP(); SYNC(); { Value r_ = coerceTypeTo(c, sp[-1].kind); PUSH(r_); } CHECK(); break; }
+        case OP_CoerceTypeDynamic: { Value c = POP(); SYNC(); { Value r_ = coerceTypeToChecked(c, sp[-1].kind); PUSH(r_); } CHECK(); break; }
         case OP_ConvertWidth: {
             uint32_t bits = ip[0], flags = ip[1];
             Value v = sp[-1];
             ip += 2;
             SYNC();
-            if (flags & 8) sp[-1] = wordOf(v, (flags & 4) != 0);
-            else if (flags & 4) { if ((flags & 1) ? v.kind == K_Float : (v.kind == K_Int || v.kind == K_Word)) sp[-1] = convertWidth(v, (int)bits, (flags & 1) != 0, (flags & 2) != 0); }
-            else sp[-1] = convertWidth(v, (int)bits, (flags & 1) != 0, (flags & 2) != 0);
+            /* (flag 16: `!` and a store - the value must fit, else the ArgumentException; without it `$`, `+=`, `++`: cut - TYPING 4.2.1) */
+            if (flags & 8) sp[-1] = (flags & 16) ? wordOfChecked(v, (flags & 4) != 0) : wordOf(v, (flags & 4) != 0);
+            else if (flags & 4) { if ((flags & 1) ? v.kind == K_Float : (v.kind == K_Int || v.kind == K_Word)) sp[-1] = (flags & 16) ? convertWidthChecked(v, (int)bits, (flags & 1) != 0, (flags & 2) != 0) : convertWidth(v, (int)bits, (flags & 1) != 0, (flags & 2) != 0); }
+            else sp[-1] = (flags & 16) ? convertWidthChecked(v, (int)bits, (flags & 1) != 0, (flags & 2) != 0) : convertWidth(v, (int)bits, (flags & 1) != 0, (flags & 2) != 0);
             CHECK();
             break;
         }

@@ -29,7 +29,7 @@ namespace Compression {
         }
         public static byte[] Bytes(any data) {
             if (data is of string) { return IO.Utf8.GetBytes(data) }
-            return data
+            return data!byte[]
         }
     }
 

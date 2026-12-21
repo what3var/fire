@@ -3,7 +3,7 @@ print(X86.Mode() + " " + X86.CanSwitch() + " a20 " + X86.EnableA20())
 // mov [eax], ebx / mov edx, [eax] / add edx, ecx / mov eax, edx / mov ecx, 12345678h / ret
 byte code[] = new byte[14]
 var bytes = [137, 24, 139, 16, 1, 202, 137, 208, 185, 120, 86, 52, 18, 195]
-for (var i = 0; i < 14; i++) { code[i] = bytes[i] }
+for (var i = 0; i < 14; i++) { code[i] = bytes[i]!byte }
 var r = new X86Registers(1179648)
 r.Ebx = 1000000
 r.Ecx = 23
@@ -20,7 +20,7 @@ print("above 1 MB " + same + " " + back[69999] + " " + data[69999])
 byte fill[] = new byte[8]
 byte code2[] = new byte[10]
 var bytes2 = [185, 8, 0, 0, 0, 176, 65, 243, 170, 195]
-for (var i = 0; i < 10; i++) { code2[i] = bytes2[i] }
+for (var i = 0; i < 10; i++) { code2[i] = bytes2[i]!byte }
 var r2 = new X86Registers()
 r2.Edi = X86.LinearOf(fill)
 X86.RunProtected(code2, r2)

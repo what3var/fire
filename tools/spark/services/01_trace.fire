@@ -147,7 +147,7 @@ namespace Spark.Services {
         /// does not come back. Sections do not nest: the next Enter replaces the one that was.
         public static defined int Enter(string name) {
             if (!SparkTrace.On) { return 0 }
-            SparkTrace.beat[1] = SparkTrace.SectionId(name)
+            SparkTrace.beat[1] = SparkTrace.SectionId(name)!word
             SparkTrace.modalAtEnter = SparkTrace.modalTicks
             return SparkTrace.Tick()
         }
@@ -229,7 +229,7 @@ namespace Spark.Services {
         /// The modal loop of a dialog returned. The time of it is taken out of the cycle and of its section, and the gap since the last cycle is not counted as one.
         public static undefined ModalEnd(defined int began) {
             var now = Clock.Ticks()
-            SparkTrace.beat[0] = now
+            SparkTrace.beat[0] = now!word
             SparkTrace.beat[4] = 0
             // (the gap of the cycle that holds the modal loop: the cycle began before it)
             SparkTrace.cycleAt = now
@@ -643,8 +643,8 @@ namespace Spark.Services {
             if (SparkTrace.On) {
                 SparkTrace.cycles = SparkTrace.cycles + 1
                 SparkTrace.reportCycles = SparkTrace.reportCycles + 1
-                SparkTrace.beat[0] = now
-                SparkTrace.beat[3] = SparkTrace.cycles
+                SparkTrace.beat[0] = now!word
+                SparkTrace.beat[3] = SparkTrace.cycles!word
                 var tick = SparkTrace.Tick()
                 if (SparkTrace.cycleEnded != 0) { SparkTrace.outsideTicks = SparkTrace.outsideTicks + (tick - SparkTrace.cycleEnded) }
                 SparkTrace.cycleBegan = tick

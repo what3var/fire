@@ -33,10 +33,10 @@ class H {
     public static Texture Solid(defined int r, defined int g, defined int b, defined int a) {
         var bytes = new byte[2 * 2 * 4]
         for (var i = 0; i < 4; i++) {
-            bytes[i * 4] = r
-            bytes[i * 4 + 1] = g
-            bytes[i * 4 + 2] = b
-            bytes[i * 4 + 3] = a
+            bytes[i * 4] = r!byte
+            bytes[i * 4 + 1] = g!byte
+            bytes[i * 4 + 2] = b!byte
+            bytes[i * 4 + 3] = a!byte
         }
         return new Texture(2, 2, bytes)
     }

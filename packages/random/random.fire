@@ -207,7 +207,7 @@ class Guid {
             int hi = Guid.Hex(t[i * 2])
             int lo = Guid.Hex(t[i * 2 + 1])
             if (hi < 0 || lo < 0) { return undefined }
-            g.data[i] = hi * 16 + lo
+            g.data[i] = (hi * 16 + lo)!byte
         }
         return g
     }

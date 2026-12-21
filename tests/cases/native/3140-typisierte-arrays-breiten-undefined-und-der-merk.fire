@@ -1,14 +1,14 @@
 int[8] a[4]
-a[0] = 300
-a[1] = -129
+a[0] = 300$int[8]
+a[1] = (-129)$int[8]
 print(a[0] + " " + a[1] + " " + a[2])
 var d = a
-d[2] = 1000
+d[2] = 1000$int[8]
 print(d[2])
 a[3] = 127
 a[3]++
 print(a[3])
-print(a[0] = 500)
+print(a[0] = 500$int[8])
 try { any x = "x"; a[0] = x } catch (ArgumentException e) { print("A: " + e.Message) }
 try { any f = 2.5; a[0] = f } catch (ArgumentException e) { print("A: " + e.Message) }
 try { a[0] = 5cm } catch (UnitMismatchException e) { print("U: " + e.Message) }
@@ -27,7 +27,7 @@ char c[2]
 c[0] = 'x'
 print(c[0] + " " + c[1])
 byte by[3]
-by[0] = 300
+by[0] = 300$byte
 by[1] = 255
 print(by[0] + " " + by[1] + " " + by[2])
 float[32] f[] = [1, 2.1, undefined]
