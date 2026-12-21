@@ -79,6 +79,8 @@ Ein neuer Opcode bekommt eine neue [Feature-Stufe](#formatversion-und-feature-st
 | `ResumeException` | – | pop resumeValue, pop excValue; setzt die eingefrorene Wurfstelle fort |
 | `ClearPendingResume` | – | pop excValue; verwirft eine nie fortgesetzte eingefrorene Wurfstelle sauber |
 | `FinallyHold` | u8 mode | (Dec 2026; in the `finally` block, after `EnterScope`/before `ExitScope`) mode 0: if the completion kind in the slot is exception (1) or return (2) and the payload is an object without an owner, link it to the scope of the `finally` block; mode 1: unlink it again if that scope still owns it (the block ended normally). Nothing else on the stack changes. |
+| `CheckElementWidth` | – | (Stufe 3, TYPING Phase 4) vor `ArraySet`: stack [array, index, value]; ist `array` ein Puffer oder ein typisiertes Zahlen-Array (`byte`, `int[8]`, `word`, `float[32]` ...), muss `value` in die Breite des Elements passen, sonst die `ArgumentException` (`checkElementWidth`) - ein Speichern durch ein Array, dessen Typ der Compiler nicht kennt (`any`, `class`); sonst bleibt alles |
+| `CheckLambdaTypes` | u16 textIdx | (Stufe 3, TYPING Phase 4) nach `CheckLambdaSignature`: der Lambda oben auf dem Stack muss die Typen der Parameter seiner Deklaration nehmen - der Text nennt je Parameter (`;`) die Deskriptoren, die ihn nehmen (`,`; leer: nicht geprüft); ein Parameter ohne Typ, `any` oder eines Interfaces geht durch, eine Klasse auch als Basisklasse (`checkLambdaTypes`); die Typen eines Lambdas sind die Deskriptoren seines Protos (`paramTypes`, auch bei Lambdas) |
 | `Halt` | – | Ausführung beenden |
 
 `TypeTag`: `Bool=0, Int=1, Float=2, Char=3, String=4` (entspricht genau den
@@ -2071,7 +2073,8 @@ Die Datei trägt zwei Nummern (DECISIONS.md, Nachtrag 20.12.2026):
 * Die **Feature-Stufe** (`level`) ist eine laufende Nummer; jede Neuerung, die eine ältere VM nicht ausführen könnte, bekommt eine: ein neuer Opcode, ein
   neues Flag-Bit oder ein neuer Abschnitt der Datei, eine neue Methodennummer eines Laufzeitaufrufs (`__MathCall`, `__EnvCall`, ...), ein neues Native.
   Stufe 1 ist alles, was es am 20.12.2026 gab; Stufe 2 (`CheckedWidths`, 21.12.2026) die prüfenden Casts und Speicher von Phase 3 der Typisierung
-  (`ConvertWidth` mit Flag 16, `CoerceType` mit dem Tag-Bit `0x40`, Abschnitt 2). forge schreibt die **höchste Stufe, die das Programm wirklich benutzt** (seine Chunks, die Flags, die es
+  (`ConvertWidth` mit Flag 16, `CoerceType` mit dem Tag-Bit `0x40`, Abschnitt 2); Stufe 3 (`CheckedElements`, 21.12.2026) die von Phase 4
+  (`CheckElementWidth`, `CheckLambdaTypes`). forge schreibt die **höchste Stufe, die das Programm wirklich benutzt** (seine Chunks, die Flags, die es
   schreibt; ein aus einer Datei gelesenes Programm mindestens die Stufe, die es hatte) - nicht seine eigene; ein Programm ohne Neuerungen läuft also auch
   auf einer älteren VM. Jede VM kennt ihre höchste Stufe (die letzte Zeile der Tabelle, mit der sie gebaut ist).
 

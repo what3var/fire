@@ -146,7 +146,10 @@ is an ordinary list (its inner state as after `new List()`: `Add` and `Insert` w
 (the root to its scope, the rest to the object or array that contains them), as if the code had made them with `new`.
 
 The class of an object comes from `"$type"`, else from the declared type of the slot. An object without either (an `any` field, `Json.Parse`) becomes a
-`JsonObject`. An interface or an abstract base without `"$type"` cannot be made: `$.shape: unknown class 'IShape'.`
+`JsonObject`. An interface or an abstract base without `"$type"` cannot be made: `$.shape: unknown class 'IShape'.` What is read must fit the declared
+type of its slot (the root, a field, an element; [TYPING](../spec/TYPING.md) phase 4): a `"$type"` of another class or list is a `JsonException`
+(`$.d: expected 'Dog', found 'Cat'.`, `$.xs: expected 'List<int>', found 'List<string>'.`), and so is an object where a list or a number is declared
+(`$: expected 'List<int>', found an object.`) - the VM and native builds alike.
 
 ## Native builds
 
@@ -162,6 +165,7 @@ A native build only keeps the classes the program can reach ([Natives Backend (A
   (`Json.Deserialize(text, "Box<int>")`) - every class of the program is kept.
 - Classes that are not serializable are never added.
 
-So a `"$type"` that names a class outside the declared types (a class that is no subclass of the slot's type) is `unknown class 'X'` in a native build, while the
-VM makes it (`"$type"` is data of the run: a name in it is not kept like a literal given to reflection). The stripping levels 0-2 (`"stripping"` in
+So a `"$type"` that names a class outside the declared types (a class that is no subclass of the slot's type) is `unknown class 'X'` in a native build when
+the class is not kept, while the VM, which knows it, says that it does not fit (`expected 'Dog', found 'Cat'`); both refuse it (`"$type"` is data of the run: a
+name in it is not kept like a literal given to reflection). The stripping levels 0-2 (`"stripping"` in
 `fire.native.json`, `--stripping`, `--keep-all` for 0) keep every class.
