@@ -14,6 +14,17 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 21.12.2026 (2): Geprüfte Casts brauchen Feature-Stufe 2, jedes Programm ist Stufe 2
+
+**Frage** (aus TYPING Phase 3): `x!T` prüft jetzt und wirft, wo es vorher still abschnitt. Die prüfenden Befehle (`ConvertWidth` mit Flag 16,
+`CoerceType` mit Tag-Bit 0x40) stehen auf der neuen Stufe `CheckedWidths` (2) in `native/tables/features.def`. Weil der Prelude geprüfte Casts
+nutzt, ist damit jedes übersetzte Programm Stufe 2; eine ältere VM (etwa auf einem Board) lehnt es mit klarer Meldung ab und muss erneuert werden.
+Die Alternative wäre, die prüfenden Befehle auf Stufe 1 zu lassen - dann schneidet eine alte VM still ab.
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Stufe 2 behalten"**
+
+**Umgesetzt**: so gebaut in Phase 3 (`features.def`, [BYTECODE](spec/BYTECODE.md)); nichts weiter zu ändern.
+
 ### Nachtrag 21.12.2026: `Count` für Arrays, Puffer und Strings (`IReadOnlyList<T>`), `is of class` trifft Arrays und Puffer
 
 **Frage** (offene Punkte von Phase 2, TYPING 8): (1) Arrays, Puffer und Strings sind `IEnumerable<T>`, aber nicht `IReadOnlyList<T>`, weil sie kein
