@@ -68,6 +68,26 @@ type argument - and for every parameter type of the signature:
 - a type parameter of the place: inside `class Box<T>` (or a method `Run<T>`), `undefined lambda<T> f = x => ...` is `(T x) => ...` and is checked
   against the type argument the object (or the call) got. A `T` of another class or method, and a lambda bound with `on`, stay as they are.
 
+**Which lambda fits which type.** A lambda type is `<in P..., out R>`: a lambda of `(P) -> R` goes where `(P') -> R'` is declared when it takes the
+same number of parameters, takes at least what a caller gives (every `P'` fits `P`) and gives no more than is promised (`R` fits `R'`). So a lambda
+that feeds any animal can feed dogs, and one that makes dogs makes animals - not the other way:
+
+```fire
+class Animal { public string Name = "animal" }
+class Dog : Animal { }
+undefined lambda<Animal> feedAny = a => print("feeding " + a.Name)
+undefined lambda<Dog> feedDog = feedAny          // fine: it takes every animal, so every dog
+feedDog(new Dog())                               // feeding animal
+Dog lambda make = () => new Dog()
+Animal lambda makeAnimal = make                  // fine: a dog is an animal
+print(makeAnimal().Name)                         // animal
+// undefined lambda<Animal> wrong = feedDog      // error TC001: parameter 1 is 'Dog', the target's 'Animal' -
+//                                               //   a lambda takes at least what its target is called with
+```
+
+A method used as a value follows the same rule (`TC038`, [Methods as values](#methods-as-values)). Through `any` the type checker cannot see the
+lambda's type, and the run time checks the number of its parameters.
+
 The names in a lambda type are resolved like every other type at that place: inside `namespace Geo`, `lambda<Point>` and `Point lambda<int>` mean
 `Geo.Point`, and `#using` works for them too.
 

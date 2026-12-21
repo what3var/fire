@@ -55,7 +55,8 @@ These problems were found by the examples and fixed right away:
   wrong type crashed the VM with an internal error - they are catchable `ArgumentException`s now.
 - `e.resume(...)` and selector lambdas got false warnings of the type checker.
 - `!` converts from and to `char` (`65!char`, `'a'!int`), cuts to a bit width (`300!int[8]`, `x!byte`, `x!float[32]`) and casts an object to a
-  derived class or an interface (`animal!Dog`, checked at run time).
+  derived class or an interface (`animal!Dog`, checked at run time). (Since December 2026 `!` checks the width and throws where the value does not
+  fit; `$` cuts: `300$int[8]` - [Types](02-types.md#bit-widths).)
 - New: the conditional operator `cond ? a : b`, `do ... while`, `break 2`/`continue 2`, `case 5, 6:`, digit separators (`1_000_000`), a `;` after a
   block, calling a lambda in a field (`this.onClick()`), rebinding a lambda (`f on other`), `Color.Name`/`Parse`/`IsDefined` for enums, combined
   units in declarations (`float v : m/s`), bit widths that take effect on every assignment, `readonly` fields protected from outside.

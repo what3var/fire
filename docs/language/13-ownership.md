@@ -713,6 +713,42 @@ thread, every one copies it; `handover` moves it instead (the way to give a reso
 The text names the form: "'Connection' cannot be copied ([NoCopy]) - 'taking' would copy an instance of it, which exists only once." (`'sync' reaches an
 instance of it ...` for a field or an element). A resource a thread needs is therefore created in the thread, handed over with `fire handover x`, or kept in a global variable.
 
+### Typed copies: `copy!T`, `flat!T`, `copy$T`
+
+A container never converts its elements by itself: a `List<int>` is no `List<byte>`, a `List<Dog>` no `List<Animal>`, an `int[]` no `byte[]`
+([Types](02-types.md#bit-widths), [Interfaces and generics](09-interfaces-and-generics.md#type-arguments-are-invariant)). A **typed copy** makes a
+new one of another type and converts every element like a single value: `copy!T x` checks each element (the `ArgumentException` for the first that
+does not fit), `copy$T x` cuts numbers (`$`, see [Bit widths](02-types.md#bit-widths)). `copy` converts at every level, `flat!T x` / `flat$T x` the
+elements of the top level and shares what they refer to. `copy! x` without a type takes it from the variable, field, parameter or return value the
+copy goes to (`TC050` where there is none).
+
+```fire
+class Animal { public string Name = "animal" }
+class Dog : Animal { }
+List<int> numbers = new List<int>()
+numbers.Add(1)
+numbers.Add(300)
+var bytes = copy$List<byte> numbers      // cut: 1, 44
+print(bytes[1])                          // 44
+try {
+    var exact = copy!List<byte> numbers  // checked: 300 is no byte
+} catch (ArgumentException e) {
+    print(e.Message)                     // Element 1 of a typed copy is 300 - it does not fit 'byte' ...
+}
+List<int> wide = copy! bytes             // the type from the declaration; a byte always fits an int
+print(wide[1])                           // 44
+List<Dog> dogs = new List<Dog>()
+dogs.Add(new Dog())
+var animals = flat!List<Animal> dogs     // a new List<Animal> with the same dogs
+print(animals[0] == dogs[0])             // True
+int ints[] = [1, 2, 300]
+byte raw[] = copy$byte[] ints            // a new buffer
+print(raw[2])                            // 44
+```
+
+The target is a `List`, a `Dictionary` or an array (a buffer: `byte[]`, `word[]`; a width: `int[8][]`), with its type arguments. `!` and `$` touch
+`copy`/`flat` with no space: `copy !x` is the copy of the negated `x`, `copy ! x` is the error `E3178`.
+
 ## Destructors
 
 `destruct()` runs once, when the object is destroyed - before the objects it owns are destroyed. For a derived class, the destructor of the derived

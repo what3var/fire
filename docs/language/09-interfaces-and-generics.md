@@ -42,7 +42,8 @@ print(new Square(1.0) is of IShape)     // True
   private. A call through a value of an interface type (`s.Area()` with `IShape s`) therefore needs no access check.
 - An interface is a type: parameters, fields, variables and return values can be declared with it, and `is of IShape` tests it. `catch (IShape e)`
   catches an exception whose class implements it.
-- Interfaces can be generic: `interface ICommand<T> { undefined Execute(T context) }`.
+- Interfaces can be generic: `interface ICommand<T> { undefined Execute(T context) }`. A type parameter of an interface may declare a variance
+  (`interface ISource<out T>`, see [Variance](#variance-out-t-and-in-t)).
 - A value of an interface type goes into a variable or parameter of a class only with a cast: `Circle c = s!Circle` (`Circle c = s` is the error
   `TC001`, in lax mode too - see [Classes and interfaces go up, not down](02-types.md#classes-and-interfaces-go-up-not-down)).
 - Through a value of an interface type only what the interface declares (with the interfaces it extends) is reachable: `s.radius` or `s.Grow()`
@@ -126,7 +127,7 @@ print(g.Label + " " + g.Limit)      // gauge 5
   `set`) is `E4064`, a `private`/`protected` one `E4063`, a type that does not fit `E4066`.
 - The type: value types and units must be the same (`string` for `int` or `int : s` for `int : ms` is `E4066`). For classes, interfaces, arrays, type
   arguments and `defined` the getter may give something more special (`Dog Pet { get; }` for `Animal Pet { get; }`, `defined int` for `int`,
-  `List<Dog>` for `List<Animal>`) and a setter may take something more general - so a property with `get; set;` has exactly the interface's type.
+  `List<Dog>` for `IReadOnlyList<Animal>` - not for `List<Animal>`: type arguments are invariant, `E4066`) and a setter may take something more general - so a property with `get; set;` has exactly the interface's type.
 - A **field** of the same name does not implement it (`E4065`), and neither do methods `get_Limit()`/`set_Limit(v)` - a property is what the interface promises.
 - Through a value of the interface type the property has its declared type and unit (`g.Limit = "x"` is `TC001`), and writing a property declared without
   `set` (or reading one without `get`) is the error `TC016`, even when the class of the object would have the accessor.
@@ -274,7 +275,8 @@ U.Rows(loose)                     // ArgumentException: Parameter 'rows' is of t
 
 A class that implements an interface for a type and hands out values it does not check returns them as `any` (`public any GetCurrent()`); an enumerator
 made raw (`new LooseIter()`) is an `IEnumerator<any>` and does not go where an `IEnumerator<int>` is declared - make it with the type argument
-(`new LooseIter<int>()`). Arrays, buffers and strings as an `IEnumerable<T>` are not checked this way.
+(`new LooseIter<int>()`). Arrays, buffers and strings are checked the same way, as an `IEnumerable<T>` and an `IReadOnlyList<T>` of their element type
+(a string where an `IEnumerable<int>` is declared: "... is of type IEnumerable<int>, not IEnumerable<char> (a string).").
 
 ### The cast `x!List<int>`
 
@@ -290,23 +292,59 @@ var no = raw!List<int>            // ArgumentException: Cannot convert a value o
 ```
 
 In generic code `x!List<T>` checks against the type argument of the running code. The type arguments belong to the cast when they follow the class name
-on the same line and no name, literal or `(` comes after them on that line (`a!b < c > (d)` stays a comparison). `is of` names the class alone.
+on the same line and no name, literal or `(` comes after them on that line (`a!b < c > (d)` stays a comparison). `is of` tests the same, with the
+type arguments too, and a pattern names the result: `if (x is of List<int> l) { print(l.Count) }`, `if (y is of int[] a) { ... }`.
 
 **Migrating** code written before 19 December 2026: where a list made without type arguments goes into a typed declaration, give it the type
 arguments of that declaration - `new List()` becomes `new List<int>()` (`new Dictionary<string, int>()`, `new HashSet<string>()`, `new Box<Dog>()`);
 `class Bag : List` that is used as a `List<int>` becomes `class Bag : List<int>`. A method that returns a raw `List` to callers that declare a
 `List<string>` returns a `List<string>`. A list that really holds values of every type stays `List` (or `List<any>`) everywhere it goes.
 
-A type argument may be a derived class: a `List<Dog>` goes where a `List<Animal>` (or a `List<INamed>`) is declared, like a Dog array goes where
-`Animal a[]` is. The list stays a `List<Dog>` - it still checks what is put in:
+### Type arguments are invariant
+
+A `List<Dog>` is no `List<Animal>`: a type argument fits only the same type - not a base class, not a derived one, and a `List<byte>` is no
+`List<int>` either. A list keeps the type arguments it was made with, so a `List<Animal>` view of a list of dogs would let a `Cat` in. The type
+checker refuses it in lax mode too, and the message says what to write instead:
 
 ```fire
+class Animal { }
+class Dog : Animal { }
 List<Dog> dogs = new List<Dog>()
-List<Animal> animals = dogs          // fine: every Dog is an Animal
-animals.Add(new Cat("Tom"))          // ArgumentException: Parameter 'value' is of type T (Dog), not Cat.
+List<Animal> animals = dogs          // error TC001: ... its type argument 'Dog' is no 'Animal' - the type arguments of 'List' are invariant;
+                                     // a reader takes an 'IReadOnlyList<Animal>' or an 'IEnumerable<Animal>'
 ```
 
-The other direction (`List<Animal>` where `List<Dog>` is declared) is refused.
+A method that only reads takes an `IReadOnlyList<Animal>` or an `IEnumerable<Animal>` - those interfaces declare `out T` (next section) and take a
+`List<Dog>`, a `Dog[]` and every other reader of dogs; a method that writes takes the exact `List<Animal>`. Arrays are invariant the same way
+(`Animal all[] = dogArray` is `TC001`). To change the element type, make a new container: `copy!List<Animal> dogs` (a typed copy, see
+[Ownership](13-ownership.md#typed-copies-copyt-flatt-copyt)).
+
+### Variance: `out T` and `in T`
+
+A type parameter of an **interface** may declare how values of it travel. `out T` (covariant): `T` only comes out - a return value, a read-only
+property; then an `ISource<Dog>` is an `ISource<Animal>`. `in T` (contravariant): `T` only goes in - a parameter; then an `ISink<Animal>` is an
+`ISink<Dog>`. A class never declares a variance (its fields are read and written).
+
+```fire
+class Animal { public string Name = "animal" }
+class Dog : Animal { }
+interface ISource<out T> { T Get() }
+interface ISink<in T> { undefined Put(T x) }
+class DogSource : ISource<Dog> { public Dog Get() { return new Dog() } }
+class Printer : ISink<Animal> { public undefined Put(Animal a) { print("got " + a.Name) } }
+
+ISource<Animal> source = new DogSource()     // out T: a source of dogs gives animals
+ISink<Dog> sink = new Printer()              // in T: what takes every animal takes dogs
+sink.Put(source.Get()!Dog)                   // got animal
+```
+
+- The type checker checks the positions at the declaration: an `out T` in a parameter or in a property with `set`, an `in T` in a return value is
+  `TC052` (in lax mode too). Only interfaces declare a variance (`class Box<out T>` is `E3183`).
+- The standard library declares `IEnumerable<out T>`, `IEnumerator<out T>` and `IReadOnlyList<out T>` (`Count`, a read-only `[i]`, `foreach`);
+  `List<T>` implements `IReadOnlyList<T>`, and arrays, buffers and strings are one of their element type.
+- A number type argument still needs the same type - nothing is converted inside a container: an `IEnumerable<byte>` is no `IEnumerable<int>`.
+- The run time follows the same rule when the static type is lost (`any`): the `ArgumentException` names the declared variance.
+- Lambda types work the same way, as `<in P..., out R>` (see [Lambdas](12-lambdas.md#lambda-types)).
 
 ### Conditions: `where`
 

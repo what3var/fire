@@ -302,6 +302,9 @@ print(x??.Length)               // undefined: a number has no Length
   that element type and convert nothing. `!int`, `!float`, `!char` convert (`2.6!int` is 3, a tie rounds to even like C#'s `Convert.ToInt32`,
   not like C#'s cast `(int)`, which truncates - or throws for a boxed value); to check that a value of no known type is an int, test it:
   `if (x is of int i)`.
+- `value$type` (and `value$` with the type from the context) is the cast that **cuts** a number instead of checking it: `300$byte` is 44, `2.6$int`
+  is 2; only numbers, widths, `word` and `char` can be cut. `!` and `$` touch their value: `x ! int` is the error `E3178`. A container converts its
+  elements only in a typed copy: `copy!List<byte> l` (checked), `copy$byte[] a` (cut) - see [Ownership](13-ownership.md#typed-copies-copyt-flatt-copyt).
 - `value:unit` converts a number into another unit of the same dimension (`2km:m` is `2000m`); `value::unit` only relabels it (`12mm::m` is `12m`). See [Units](05-units.md).
 - `value!` and `value:` without a type or unit take them **from the context**: in an operation from the other operand (`b + a:!` converts `a` into
   the unit and the type of `b`), in a declaration from its type (`int i = 2.6!`, `float:km d = a:!`, an argument `F(x!)` for a typed parameter, a

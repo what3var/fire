@@ -120,8 +120,10 @@ try { sure[0] = nothing } catch (ArgumentException e) { print(e.Message) }   // 
 
 **Arrays of classes, strings, enums and lambdas.** `Dog pets[]`, `IShape shapes[]`, `string names[]`, `Color cs[]` (a variable, a field, a parameter, a
 global) type the array the same way: an element takes a value of that type - an object of the class or of a class derived from it, of a class that
-implements the interface, a string, a value of the enum - or `undefined`; anything else is an `ArgumentException`, through any reference. An array of
-a derived class goes where one of its base class (or of an interface it implements) is declared, and **keeps its own element type**:
+implements the interface, a string, a value of the enum - or `undefined`; anything else is an `ArgumentException`, through any reference. An array
+**keeps its element type** for life, and arrays are **invariant**: an array of a derived class does not go where one of its base class (or of an
+interface it implements) is declared - that view would let a `Cat` into the array of `Dog`. A method that only reads takes an
+`IReadOnlyList<Animal>` or an `IEnumerable<Animal>`, which take a `Dog[]`:
 
 ```fire
 enum Color { Red, Green }
@@ -132,19 +134,20 @@ Dog dogs[] = new Dog[2]
 dogs[0] = new Dog()
 any other = new Cat()
 try { dogs[1] = other } catch (ArgumentException e) { print(e.Message) }   // An element of an array of Dog must be of type Dog (or undefined), not Cat.
-Animal all[] = dogs                 // fine: every Dog is an Animal
-try { all[1] = other } catch (ArgumentException e) { print(e.Message) }    // the same: it is still the Dog array
+// Animal all[] = dogs             // error TC001: an array of 'Dog' is no array of 'Animal' - arrays are invariant
+IReadOnlyList<Animal> all = dogs    // fine: a reader of animals
+print(all.Count)                    // 2
 defined Color colors[] = new Color[2]
 print(colors[1])                    // Red - a defined enum array starts at the first value
 int lambda<int, int> ops[] = [(int a, int b) => a + b, (int a, int b) => a * b]
 print(ops[1](6, 7))                 // 42
 ```
 
-- The other direction (an `Animal` array where `Dog d[]` is declared) and an array of an unrelated class are refused (`An array of Dog cannot be
-  stored where an array of Cat is declared.`) - by the type checker where it knows both types (`TC001`), at run time in any case.
+- Neither direction (a `Dog` array where `Animal a[]` is declared, an `Animal` array where `Dog d[]` is) nor an array of an unrelated class goes in
+  (`An array of Dog cannot be stored where an array of Cat is declared.`) - by the type checker where it knows both types (`TC001`), at run time in
+  any case. To change the element type, copy: `copy!Animal[] dogs` ([typed copies](13-ownership.md#typed-copies-copyt-flatt-copyt)).
 - `new Dog[n]` (a class, an interface, a record, `string`, an enum) **is** an array of Dog from the start, also where no declaration says so:
-  `any d = new Dog[2]`, `var x = new Dog[2]`, an argument. `Cat c[] = d` is the `ArgumentException` above, `Animal a[] = d` is fine and `a[0] = new
-  Cat()` is refused by the Dog array. A literal (`[a, b]`) has no element type of its own: it takes it from the declaration that
+  `any d = new Dog[2]`, `var x = new Dog[2]`, an argument. `Cat c[] = d` and `Animal a[] = d` are the `ArgumentException` above. A literal (`[a, b]`) has no element type of its own: it takes it from the declaration that
   stores it (`int[8] small[] = [300, 2]`, `float:m lens[] = [1m, 2m]`). An array that has an element type - `new int[n]`, or the array of a declared variable - **keeps it for life**: a declaration never
   retypes it (`int` stays `int` and `int[8]` stays `int[8]`). `new int[n]` is an array of int from the start, wherever it goes (`any a = new int[3]`, an argument, a return value): `a[0] = "x"` is the
   `ArgumentException` of an element of the wrong type, the variable `any` may hold another array later. It goes where `int a[]` is declared and nowhere else - not into `int[8] b[]`, `int:cm c[]`,
@@ -186,7 +189,9 @@ Arrays are **references**: a method that changes an element of its parameter cha
 ## Copying
 
 `flat a` makes a new array with the same elements, `copy a` also copies the elements (objects and inner arrays) - see
-[Ownership](13-ownership.md#copying-flat-and-copy).
+[Ownership](13-ownership.md#copying-flat-and-copy). A copy of another element type is a typed copy: `copy!float[] a` converts every element
+(checked), `copy$byte[] a` cuts them - an array never converts its elements by itself
+([typed copies](13-ownership.md#typed-copies-copyt-flatt-copyt)).
 
 ```fire
 var a = [1, 2, 3]
@@ -389,13 +394,13 @@ print(nums.Where((int n) => n < 3).Count())     // 2
 
 ## Byte buffers
 
-`new byte[n]` is a compact buffer of bytes for binary data (files, network, devices). An element is an `int` from 0 to 255; a larger value is
-cut to its lowest 8 bits.
+`new byte[n]` is a compact buffer of bytes for binary data (files, network, devices). An element is an `int` from 0 to 255: a value the
+compiler cannot prove to fit needs a cast - `n!byte` checks it, `n$byte` cuts it to its lowest 8 bits (`bytes[1] = 256` is the error `TC001`).
 
 ```fire
 var bytes = new byte[3]
 bytes[0] = 255
-bytes[1] = 256
+bytes[1] = 256$byte
 print(bytes[0])             // 255
 print(bytes[1])             // 0
 print(bytes.length)         // 3

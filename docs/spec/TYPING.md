@@ -1,6 +1,6 @@
 # Typing: principles, the type relation, special cases
 
-**Status: decided in its main lines by the owner on 20 December 2026; phases 1 (the syntax), 2 (one relation, invariance and variance) and 3 (widths and conversions) of section 8 built, with `Count` and `is of class` of 21.12.2026, the rest not built yet** ([DECISIONS](../DECISIONS.md), the owner's answers of
+**Status: decided in its main lines by the owner on 20 December 2026; phases 1 (the syntax), 2 (one relation, invariance and variance), 3 (widths and conversions) and 5 (docs and editor) of section 8 built, with `Count` and `is of class` of 21.12.2026, the rest not built yet** ([DECISIONS](../DECISIONS.md), the owner's answers of
 20.12.2026 below "Nachtrag 19.12.2026 (3)"; the points still open are in section 7). This file is the rule every check follows - type checker, VM
 and native alike; [SPEC](SPEC.md), [TYPES](TYPES.md) and [errors](../tools/errors.md) are brought in line with it when it is built. What is built
 today, with every hole and every check that is too strict, is in the [inventory](TYPING_INVENTORY.md) (its numbers S1, T1, R1, X1 ... are used
@@ -278,6 +278,18 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    runs in both engines.
 5. **Docs**: SPEC (1, 3.1, 5.1, 5.8, 8.2, 8.4, 8.5), TYPES, errors.md (new codes), the editor (highlighting of `$`, completion after `!`/`$`),
    then TYPING.md loses its "not built yet".
+   **Done** (21.12.2026): the docs - SPEC 3.1 (feature level 2 of the checking casts), 5.1 (an `out T` reader takes arrays too, the typed copy),
+   5.8 (a nested type argument is kept whole), 8.2 and 8.5 (`IReadOnlyList<T>` of arrays, buffers and strings); TYPES (`IReadOnlyList`, `is of
+   class`, `TC052`, the typed copy, `is of List<int> l`); errors.md was complete from phases 1-3; the language guide: invariance and declared
+   variance with an example (09), lambda types `<in P…, out R>` (12), typed copies `copy!T`/`flat!T`/`copy$T` (13), `$`, the array casts of a
+   width and of a buffer and feature level 2 (02, 03), `is of List<int>`/`is of int[] a`/`is of class` (02), arrays invariant and buffers that
+   want a cast (07) - every example touched runs as the text says (`forge-c run`). The editor: the lexer of `ui.code` (`FireLexer`, spark's
+   editor and the Markdown view) colours a cast - `x!int`, `n$byte`, `x!List<int>`, `x!int[8][]`, `copy!byte[] x`, `x!` - operator and type in
+   the colour of a type (a prefix `!x`, `!=`, `copy !x` and `$"..."` stay what they were), and `out` of a variance as a word (test
+   `LexerTests.CastsAreTypes`); `forge serve` completes after a cast and a typed copy with types only - after `!` the type words, the widths,
+   the array forms, the classes, interfaces and enums, after `$` what can be cut (`svIsCastAt`/`svAddCastTypes` in `serve_complete.c`;
+   `tests/ide/serve-cast-completion`, `ServeTests.CastCompletion` of spark's services). Phase 4 (R1, R4, R5, R6) is still open; the guide says
+   so where it matters (a lambda through `any`: only the number of parameters is checked).
 
 Phases 1 and 4 do not depend on the others; 2 before 3 (both touch the relation). One agent per phase, one after the other where they touch the
 same files (the type checker), so no merge has to join two versions of it.

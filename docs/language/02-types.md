@@ -382,6 +382,16 @@ print(66.4!char)        // B (rounded)
 | `float[8]`, `float[16]`, `float[32]`, `float[64]` | like `float`, then rounded to the width - a value beyond its largest throws; `$` gives infinity (see [Bit widths](#bit-widths)) |
 | a class or interface | an object of that class or of a derived class, `undefined` - see below |
 | an array: `int[]`, `string[]`, `Circle[]`, `int[][]` | only an array of that element type, `undefined` - it converts nothing (see [`any` needs a cast](#any-needs-a-cast)) |
+| an array of a width: `int[8][]`, `float[32][]` | only an array made for exactly that width - it converts nothing |
+| a buffer: `byte[]`, `word[]` | a buffer, or an untyped array (`[1, 2, 3]` through `any`) whose every element fits - it becomes a new buffer |
+
+**`$` cuts instead of checking.** `value$type` (and `value$` with the type from the declaration) converts a number like `!` but never throws:
+an `int` keeps its low bits (`300$byte` is 44), a `float` drops its fraction (`2.6$int` is 2, where `2.6!int` rounds to 3). Its targets are the
+numbers only - `int`, `float`, a width, `byte`, `word`, `char`; `x$Dog` and `x$string` are errors (`E3179`), a whole array is cut by a typed copy
+(`copy$byte[] x`, see [Ownership](13-ownership.md#typed-copies-copyt-flatt-copyt)). `!` and `$` always touch their value: `x!int`, `x$byte` -
+`x ! int` and `x $ byte` are the error `E3178` (a prefix `!x` is the logical not, a prefix `$"..."` a format string). A program with the
+checking casts needs a virtual machine of feature level 2 (December 2026; every program has them through the standard library): an older one
+refuses it with a message instead of cutting silently.
 
 **Coming from C#?** `!int` is not C#'s `(int)`. In C#, `(int)2.6` truncates to 2, and `(int)(object)2.6` throws an `InvalidCastException`
 (an unboxing cast checks, it does not convert). Fire's `!int` always converts and **rounds** the way `Convert.ToInt32` does - to the nearest
@@ -484,6 +494,15 @@ print(x is of int)              // False
 print(new Dog() is of Animal)   // True - the inheritance chain counts
 print([1, 2] is of IEnumerable) // True - arrays are enumerable
 print([1, 2] is of class)       // True - `class` is an object, an array or a buffer
+print("ab" is of class)         // False - a string is no `class`
+var ns = new List<int>()
+any v = ns
+print(v is of List<int>)        // True - with the type arguments
+print(v is of List<string>)     // False
+int arr[] = [1, 2, 3]
+any w = arr
+if (w is of int[] a) { print(a.Count) }    // 3 - an array test with a pattern
+print(w is of IReadOnlyList<int>)          // True - an array is a reader of its element type
 
 class Animal { }
 class Dog : Animal { }

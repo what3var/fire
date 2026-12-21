@@ -85,7 +85,11 @@ Since phase 2 of [TYPING](TYPING.md) every place compares by one relation (typec
 are invariant - `Circle[]` into `Shape[]` and `List<Circle>` into `List<Shape>` are errors in lax mode too, like a downcast and unrelated element types (the
 element type stays at run time; the array cast `x!Circle[]` only checks it); an interface's `out T`/`in T` lets its type argument go up/down
 (`IEnumerable<Circle>` into `IEnumerable<Shape>`), an interface that extends one maps its type arguments to it; an array, a buffer and a string are an
-`IEnumerable<T>` of their element type; lambda types are `<in P…, out R>`; `class` takes objects, arrays and buffers, not a string. A value whose type is not known - a declared `any`, the type `class`, or a value the checker has no type for (an element
+`IEnumerable<T>` and an `IReadOnlyList<T>` of their element type (`Count`, since 21.12.2026); lambda types are `<in P…, out R>`; `class` takes objects,
+arrays and buffers, not a string (`is of class` the same). The position of an `out T`/`in T` in an interface is checked at its declaration (`TC052`).
+A typed copy (`copy!T x`, `flat!T x`, `copy$T x`, `copy! x` with the type of its target; SPEC 2.4) has the static type `T` and converts every
+element at run time (the prelude's `__CopyTo`); a target that is no List, Dictionary or array, or `copy! x` without a typed target, is `TC050`.
+`is of List<int> l` and `is of int[] a` test the type arguments and the element type (SPEC 6) and narrow like `is of Circle c`. A value whose type is not known - a declared `any`, the type `class`, or a value the checker has no type for (an element
 of a raw List, a member or a call on `any`, a native without a declared type) - into a class, an interface, an enum, `int`, `float`, `bool`, `char`, `word`,
 `string` or an array of these needs a cast (`a!Circle`, `a!string`, `a!int[]`) or a test that narrows it: a warning in lax mode, an error in strict mode
 (typechecker1.c CheckDynamicAssignable, one rule since December 2026; not reported: a lambda, a value of a type parameter, a number of either kind, a value
