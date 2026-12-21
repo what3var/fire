@@ -1949,8 +1949,8 @@ static bool dbgEvIs(DbgEval* c, DbgEv* out) {
     else if (strcmp(name, "bool") == 0) r = v.kind == K_Bool;
     else if (strcmp(name, "string") == 0) r = v.kind == K_String;
     else if (strcmp(name, "char") == 0) r = v.kind == K_Char;
-    else if (strcmp(name, "class") == 0) r = v.kind == K_Class;
-    else if (v.kind != K_Class) r = false;
+    else if (strcmp(name, "class") == 0) r = v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer;   /* (as `is of class`: DECISIONS Nachtrag 21.12.2026) */
+    else if (v.kind != K_Class) r = (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) && fireIsEnumViewName(name);   /* (IEnumerable, IReadOnlyList) */
     else if (!dbgAlive(v)) { dbgEvFail(c, "the object is destroyed", NULL, NULL); return false; }
     else r = dbgEvIsA(v, name);
     dbgEvSet(out, Bool(r));

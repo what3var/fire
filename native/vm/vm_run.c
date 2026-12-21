@@ -131,10 +131,13 @@ static bool vmIsOfName(Vm* vm, Value v, const char* t) {
     if (!strcmp(t, "word")) return v.kind == K_Word;
     if (!strcmp(t, "string")) return v.kind == K_String;
     if (!strcmp(t, "undefined")) return v.kind == K_Undefined;
-    if (!strcmp(t, "class")) return v.kind == K_Class;
+    /* (`is of class` - and the cast `!class` - is true for an object, an array and a buffer, as a declaration `class` takes them: DECISIONS Nachtrag
+     * 21.12.2026; not a string, not a lambda) */
+    if (!strcmp(t, "class")) return v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer;
     if (!strcmp(t, "lambda")) return v.kind == K_Lambda;
     if (v.kind == K_Int && v.reserved) { const FireEnum* e = enumOf(v); return e && !strcmp(e->name, t); }
-    /* (an array, a buffer, a string is an IEnumerable - TYPING 4.8: of its element type, `char` for a string; the type argument: vmObjFitsTText) */
+    /* (an array, a buffer, a string is an IEnumerable and an IReadOnlyList - TYPING 4.8: of its element type, `char` for a string; the type argument:
+     * vmObjFitsTText) */
     if ((v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) && vmIsEnumerableHead(t)) return true;
     if (v.kind != K_Class) return false;
     if (!strcmp(t, "Exception")) return true;
@@ -250,8 +253,7 @@ static bool vmHolds(Vm* vm, Value v, const char* c, size_t len) {
     if (!strncmp(name, "lambda/", 7)) return v.kind == K_Lambda && (int)lamOf(v)->nparams == atoi(name + 7);
     if ((!strncmp(name, "int:", 4) || !strncmp(name, "float:", 6))) { char* colon = strchr(name, ':'); *colon = 0; }
     if (!strcmp(name, "any") || !name[0]) return true;
-    /* (a declaration `class` takes an object, an array and a buffer - TYPING 2; `is of class` stays the test of an object) */
-    if (!strcmp(name, "class")) return v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer;
+    /* (a declaration `class` takes an object, an array and a buffer - TYPING 2; `is of class` the same: vmIsOfName) */
     return vmIsOfName(vm, v, name);
 }
 static bool vmHoldsAlts(Vm* vm, Value v, const char* alts) {
@@ -554,7 +556,8 @@ static bool vmEnumFits(Vm* vm, Value v, const char* want) {
     }
     return false;
 }
-static bool vmIsEnumerableHead(const char* t) { return !strncmp(t, "IEnumerable", 11) && (!t[11] || t[11] == '<' || t[11] == '`'); }
+/* IEnumerable or IReadOnlyList (fireIsEnumViewName): what an array, a buffer and a string are of */
+static bool vmIsEnumerableHead(const char* t) { return fireIsEnumViewName(t); }
 /* An object for a type argument that has type arguments of its own (`T` = "List<int>"): its type arguments fit them (its class is checked already). */
 static bool vmObjFitsTText(Vm* vm, Value v, const char* targ) {
     VmTText w;
@@ -826,7 +829,7 @@ static bool vmCastTypeArgs(Vm* vm, Value v, const char* t, Value self, TArgs cta
     vmTTextDisplayAt(r, strlen(r), want, 0, sizeof want);
     if (!vmIsOfName(vm, v, r)) { castFailed(v, want); return false; }
     if (vmObjFitsTText(vm, v, r)) return true;
-    if (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) fireEnumViewText(v, has, sizeof has);   /* ("IEnumerable<string>": TYPING 4.8 - castTArgsFailed) */
+    if (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) fireEnumViewText(v, want, has, sizeof has);   /* ("IEnumerable<string>": TYPING 4.8 - castTArgsFailed) */
     else vmObjViewDisplay(vm, v, r, has, sizeof has);
     castViewFailed(has, want);
     return false;
@@ -2035,6 +2038,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (name[0] == 'L' || name[0] == 'l') {
                     if (!strcmp(name, "Length") || !strcmp(name, "length")) { SYNC(); n = lengthOf(v, &ok); CHECK(); if (ok) { sp[-1] = n; break; } }
                 }
+                if (name[0] == 'C' && !strcmp(name, "Count")) { SYNC(); n = lengthOf(v, &ok); CHECK(); if (ok) { sp[-1] = n; break; } }   /* (IReadOnlyList: DECISIONS Nachtrag 21.12.2026) */
                 if (v.kind == K_Buffer && !strcmp(name, "littleEndian")) { sp[-1] = Bool(bufOf(v)->little != 0); break; }
                 SYNC(); missingField(v, name); goto unwind;
             }

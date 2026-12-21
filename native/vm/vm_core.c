@@ -276,7 +276,7 @@ static int vmScore(Vm* vm, Value v, const char* d, Value owner, TArgs ctargs) {
             VmClass* c;
             char plain[128];
             vmPlainName(d + 2, plain, sizeof plain);
-            if (!strcmp(plain, "IEnumerable") && (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String)) return SC_IFACE;
+            if (fireIsEnumViewName(plain) && (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String)) return SC_IFACE;   /* (IEnumerable, IReadOnlyList) */
             c = vmClassOfValue(vm, v);
             if (!c || !leafAlive(v)) return SC_NOMATCH;
             for (; c; c = c->base) { uint32_t i; for (i = 0; i < c->ninterfaces; i++) if (c->interfaces[i] && !strcmp(c->interfaces[i], d + 2)) return SC_IFACE; }

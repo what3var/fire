@@ -5609,6 +5609,9 @@ FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
                     : a.kind == K_Word ? "word" : a.kind == K_Array ? "array" : a.kind == K_Buffer ? "buffer" : a.kind == K_Lambda ? "lambda" : kindName(a);
                 return newStrFromUtf8((const uint8_t*)kn, strlen(kn), list);
             }
+        case 16:   /* the prelude (and http.rpc): is `a` an object - `is of class` is true for an array and a buffer too (DECISIONS Nachtrag 21.12.2026), where
+                    * only an object is meant (ownership by a container, a handle's address, ...) this asks; a destroyed object is one as well */
+            return Bool(a.kind == K_Class);
         case 12:   /* the prelude's containers: is `a` usable - not a destroyed object (SPEC 2.3: `is of` a class would throw) */
             return Bool(a.kind != K_Class || leafAlive(a));
         case 13:   /* Handler.Alive(f) (the prelude): can a handler a class keeps be called - false for undefined and a lambda whose `on` target is
@@ -6200,8 +6203,12 @@ FIRE_COLD FIRE_FN void guardClassFailed(Value v, const char* cls, const char* wh
     fireError("ArgumentException", text);
 }
 
-/* "IEnumerable", "IEnumerable`1" (a head, a name of a declaration) */
-FIRE_FN bool fireIsEnumerableName(const char* n) { return !strncmp(n, "IEnumerable", 11) && (!n[11] || n[11] == '`' || n[11] == '<'); }
+/* "IEnumerable", "IEnumerable`1", "IReadOnlyList" (a head, a name of a declaration): an interface an array, a buffer and a string are of - of their element
+ * type (TYPING 4.8; `IReadOnlyList<out T>` with `Count` and `[i]` since DECISIONS Nachtrag 21.12.2026) */
+FIRE_FN bool fireIsEnumViewName(const char* n) {
+    if (!strncmp(n, "IEnumerable", 11)) return !n[11] || n[11] == '`' || n[11] == '<';
+    return !strncmp(n, "IReadOnlyList", 13) && (!n[13] || n[13] == '`' || n[13] == '<');
+}
 /* A type argument that takes every one (`any`): a declaration `List<any>` checks nothing (the raw form `List` is the same). */
 FIRE_FN int targIsAny(const TArg* t) { return !t || !t->display[0] || strcmp(t->display, "any") == 0; }
 /* `Bag<int> b` given a Bag<string> (DECISIONS D10): "... is a Bag<int>, not Bag<string>." - `want` the type arguments of the declaration, `has` those of
@@ -6306,8 +6313,8 @@ FIRE_COLD FIRE_FN void guardEnumFailed(Value v, const char* declared, const char
 FIRE_NOINLINE FIRE_FN bool objFitsTArgs(Value v, const TArg* ta) {
     uint32_t k;
     if (!ta->nargs) return true;
-    /* (an array, a buffer, a string as an IEnumerable<T> - TYPING 4.8) */
-    if ((v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) && ta->head && fireIsEnumerableName(ta->head)) return fireEnumFitsTA(v, ta->args[0]);
+    /* (an array, a buffer, a string as an IEnumerable<T> or an IReadOnlyList<T> - TYPING 4.8) */
+    if ((v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) && ta->head && fireIsEnumViewName(ta->head)) return fireEnumFitsTA(v, ta->args[0]);
     if (v.kind != K_Class || !leafAlive(v) || !ta->objArg) return true;
     for (k = 0; k < ta->nargs; k++) if (!targFitsVar(ta->args[k], ta->objArg(asObj(v), (int)k), FIRE_TARG_MODULAR, targVarianceOf(ta, k), 0)) return false;
     return true;
@@ -6327,10 +6334,10 @@ FIRE_FN void targObjDisplay(Value v, const TArg* ta, char* out, size_t cap) {
 }
 
 /* `x!List<int>` given an object of the class with other type arguments: castViewFailed with what it has as that class ("List<any>"). */
-FIRE_FN void fireEnumViewText(Value v, char* out, size_t cap);
+FIRE_FN void fireEnumViewText(Value v, const char* as, char* out, size_t cap);
 FIRE_COLD FIRE_FN void castTArgsFailed(Value v, const TArg* ta) {
     char has[300];
-    if (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) fireEnumViewText(v, has, sizeof has);   /* ("IEnumerable<string>": TYPING 4.8) */
+    if (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) fireEnumViewText(v, ta->display, has, sizeof has);   /* ("IEnumerable<string>": TYPING 4.8) */
     else targObjDisplay(v, ta, has, sizeof has);
     castViewFailed(has, ta->display);
 }
@@ -7268,11 +7275,11 @@ FIRE_COLD FIRE_FN Value missingField(Value v, const char* name) {
     char text[400];
     if (v.kind == K_Class && !leafAlive(v)) return destroyedError(v);   /* (the VM looks at a destroyed object first) */
     if (v.kind == K_Class) snprintf(text, sizeof text, "Field '%s' does not exist on an instance of '%s' (and there is no 'get_%s' property either).", name, className(asObj(v)->cls), name);
-    else if (v.kind == K_String) snprintf(text, sizeof text, "Strings have no field '%s' (only 'Length').", name);
-    else if (v.kind == K_Array) snprintf(text, sizeof text, "Arrays have no field '%s' (only 'Length').", name);
+    else if (v.kind == K_String) snprintf(text, sizeof text, "Strings have no field '%s' (only 'Length' and 'Count').", name);
+    else if (v.kind == K_Array) snprintf(text, sizeof text, "Arrays have no field '%s' (only 'Length' and 'Count').", name);
     else {
         /* (not an object at all: an ArgumentException, like the VM) */
-        if (v.kind == K_Buffer) snprintf(text, sizeof text, "Byte buffers have no field '%s' (only 'Length', 'littleEndian').", name);
+        if (v.kind == K_Buffer) snprintf(text, sizeof text, "Byte buffers have no field '%s' (only 'Length', 'Count', 'littleEndian').", name);
         else snprintf(text, sizeof text, "Field access on a value of type %s which is not an object.", valueKindText(v));
         return fireError("ArgumentException", text);
     }
@@ -8249,14 +8256,17 @@ FIRE_FN bool fireEnumFitsTA(Value v, const TArg* want) {
         return true;
     }
 }
-/* "IEnumerable<string>" for what `v` is as an enumeration (the message of a declaration or a cast that it does not fit) */
-FIRE_FN void fireEnumViewText(Value v, char* out, size_t cap) { snprintf(out, cap, "IEnumerable<%s>", fireEnumElemText(v)); }
+/* "IEnumerable<string>" for what `v` is as an enumeration (the message of a declaration or a cast that it does not fit); "IReadOnlyList<string>" where `as`
+ * (the declared type, may be NULL) is an IReadOnlyList */
+FIRE_FN void fireEnumViewText(Value v, const char* as, char* out, size_t cap) {
+    snprintf(out, cap, "%s<%s>", as && strstr(as, "IReadOnlyList<") ? "IReadOnlyList" : "IEnumerable", fireEnumElemText(v));
+}
 /* the same with the declaration's head and its type argument (the generated check of a declaration `IEnumerable<T>`) */
 FIRE_COLD FIRE_FN void guardEnumTAFailed(Value v, const char* head, const TArg* want, const char* what);
 /* `IEnumerable<int> xs` given a `string[]`: "Parameter 'xs' is of type IEnumerable<int>, not IEnumerable<string> (an array)." (the VM: the same text) */
 FIRE_COLD FIRE_FN void guardEnumFailed(Value v, const char* declared, const char* what) {
     char text[600], has[200];
-    fireEnumViewText(v, has, sizeof has);
+    fireEnumViewText(v, declared, has, sizeof has);
     snprintf(text, sizeof text, "%s is of type %s, not %s (%s).", what, declared, has, v.kind == K_String ? "a string" : v.kind == K_Buffer ? "a buffer" : "an array");
     fireError("ArgumentException", text);
 }
@@ -9924,7 +9934,7 @@ FIRE_FN bool tryTakeOwned(Value v, OwnList* const* lists, int n, Value thisValue
  * value has none. */
 FIRE_FN bool fire_builtinHas(Value v, const char* name) {
     bool own = !strcmp(name, "TakeTo") || !strcmp(name, "TakeLocal") || !strcmp(name, "TakeUpwards") || !strcmp(name, "TakeGlobal");
-    bool length = !strcmp(name, "Length") || !strcmp(name, "length");
+    bool length = !strcmp(name, "Length") || !strcmp(name, "length") || !strcmp(name, "Count");   /* (`Count` the same: IReadOnlyList, DECISIONS Nachtrag 21.12.2026) */
     /* (every value but undefined has ToString(): the text `"" + v` gives - DECISIONS D14; a buffer decodes its bytes) */
     if (!strcmp(name, "ToString") && v.kind != K_Undefined && v.kind != K_Class) return true;
     switch (v.kind) {

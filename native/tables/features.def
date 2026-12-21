@@ -46,7 +46,8 @@ FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library mod
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 
-/* ---- runtime call ids and natives after level 1 (none yet), e.g.
+/* ---- runtime call ids and natives after level 1 (none yet; `__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
+ * DECISIONS Nachtrag 21.12.2026), e.g.
  * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
  * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
 
