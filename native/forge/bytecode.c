@@ -477,6 +477,33 @@ static const char* fcLambdaTArgTypes(FcCtx* c, const char* targ) {
     }
     return fcBufDone(c, &b);
 }
+/* (the type as a program writes it, for a message and as the element type an array displays: "(int lambda<int,string>)" - `types`: the text of
+ * CheckLambdaTypes; lamTypesDisplay of the run time writes the same) */
+static const char* fcLambdaTypesDisplay(FcCtx* c, const char* types, int paramCount) {
+    FcBuf b = {0};
+    const char* res = strchr(types, '\x08');
+    const char* d;
+    int i;
+    res = res ? strchr(res, '\x07') : NULL;
+    fcBufFmt(&b, "(%s lambda<", res ? res + 1 : "any");
+    for (i = 0, d = types; i < paramCount; i++) {
+        const char* end = d;
+        const char* sig;
+        while (*end && *end != ';' && *end != '\x08') end++;
+        sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
+        fcBufFmt(&b, "%s%s", i ? "," : "", sig ? fcStrN(c, sig + 1, (size_t)(end - sig - 1)) : "any");
+        d = *end == ';' ? end + 1 : end;
+    }
+    fcBufStr(&b, ">)");
+    return fcBufDone(c, &b);
+}
+/* the DeclaredType of a lambda type from its type argument text ("lambda/2", "lambda/1/<types>"): what an array of lambdas checks its elements with */
+static const char* fcDtOfLambdaTArg(FcCtx* c, const char* targ) {
+    const char* types = fcLambdaTArgTypes(c, targ);
+    int n = atoi(targ + 7);
+    if (!types) return fcFmt(c, "lambda with %d parameter(s)" DT_DisplayEnd "lambda/%d", n, n);
+    return fcFmt(c, "%s" DT_DisplayEnd "%s", fcLambdaTypesDisplay(c, types, n), targ);
+}
 static const char* fcDtOfLambda(FcCtx* c, int paramCount) { return fcFmt(c, "lambda with %d parameter(s)" DT_DisplayEnd "lambda/%d", paramCount, paramCount); }
 /* DeclaredType.OfTypeParam */
 static const char* fcDtOfTypeParam(FcCtx* c, FcTypeParam* tp, int index, const char* owner, const char* (*resolveName)(void* self, const char* n), void* self) {

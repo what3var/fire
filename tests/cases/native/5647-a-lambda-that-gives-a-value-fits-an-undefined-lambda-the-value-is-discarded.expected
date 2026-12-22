@@ -7,4 +7,5 @@ undefined
 undefined
 undefined
 2
-The result of the lambda 'wrong' is an int, not String.
+The lambda gives 'string', its declaration 'int' - a lambda gives at most what its declaration says.
+The result of the lambda 'late' is an int, not String.

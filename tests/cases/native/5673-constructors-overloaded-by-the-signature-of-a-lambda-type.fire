@@ -1,0 +1,33 @@
+// SPEC 5.4.3 (DECISIONS Nachtrag 22.12.2026 (6): "Die soll man mit verschiedenen Lambdas überladen können"): constructors overloaded by the
+// signature of a lambda type - chosen by the checker, and through 'any' by the signature the lambda carries.
+class Box {
+    public string kind
+    construct(int lambda<int> f) { this.kind = "int:" + f(2) }
+    construct(string lambda<string> f) { this.kind = "string:" + f("a") }
+    construct(int n) { this.kind = "n" }
+}
+class S {
+    public static int Twice(int x) { return x * 2 }
+    public static string Up(string s) { return s + s }
+}
+print(new Box((int x) => x * 2).kind)
+print(new Box((string s) => s + "!").kind)
+print(new Box(S.Twice).kind)
+print(new Box(S.Up).kind)
+print(new Box(7).kind)
+any a = (int x) => x + 1
+any b = (string s) => s + "?"
+any u = (x) => x
+print(new Box(a).kind)
+print(new Box(b).kind)
+try { print(new Box(u).kind) } catch (Exception ex) { print(ex.Message) }
+int lambda<int> typed = u!(int lambda<int>)
+print(new Box(typed).kind)
+print(new Box(u!(string lambda<string>)).kind)
+class Derived : Box {
+    construct(int lambda<int> f) : base(f) { }
+    construct(string lambda<string> f) : base(f) { }
+}
+print(new Derived((int x) => x + 40).kind)
+print(new Derived((string s) => s + "#").kind)
+print(new Derived(b).kind)

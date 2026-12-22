@@ -460,6 +460,12 @@ static void Check(FcTC* t, FcStmt* stmt) {
                 type = InferExpected(t, r->value, t->returnType);
                 NoteReturn(t, r->value, type);
                 if (t->collectedReturns) fcListAdd(TC_, t->collectedReturns, (void*)type);
+                /* (DECISIONS Nachtrag 22.12.2026 (3), typing point 4: "einen wert sollte man nicht returnen können, wenn die methode undefined ist" -
+                 * also where the value is a call that gives nothing; the `return` an expression lambda is written as is no return statement) */
+                if (((t->returnType && t->returnType->kind == STK_Undefined) || (t->returnInLambda && t->lambdaUndefined)) && stmt != t->exprReturn) {
+                    ReportError(t, TC_ReturnCode, TF(t, "'return' with a value in a %s: it gives no value - write the expression as a statement of its own and 'return' without a value",
+                        t->returnInLambda ? "lambda that goes into an 'undefined lambda<...>'" : "method declared 'undefined'"), r->h.line);
+                } else
                 if (t->returnType) {
                     CheckAssignable(t, type, t->returnType, r->h.line, "the return value", TC_ReturnCode, r->value);
                     NoteLambdaStore(t, r->value, type, t->returnType);
@@ -1083,6 +1089,10 @@ static void CheckBody(FcTC* t, FcList* parameters, FcBlockStmt* body, const FcST
     const char* previousWhat = t->returnWhat;
     FcList* narrows = NarrowsAside(t);
     int i;
+    const FcStmt* previousExprReturn = t->exprReturn;
+    bool previousInLambda = t->returnInLambda;
+    bool previousLambdaUndefined = t->lambdaUndefined;
+    t->exprReturn = NULL; t->returnInLambda = false; t->lambdaUndefined = false;
     t->returnType = returnType;
     t->returnTypeRef = returnTypeRef; t->returnWhat = what;
     Push(t);
@@ -1110,6 +1120,7 @@ static void CheckBody(FcTC* t, FcList* parameters, FcBlockStmt* body, const FcST
     for (i = 0; i < body->statements->count; i++) { KillStmt(t, (FcStmt*)body->statements->items[i]); Check(t, (FcStmt*)body->statements->items[i]); }
     Pop(t);
     t->returnType = previousReturn;
+    t->exprReturn = previousExprReturn; t->returnInLambda = previousInLambda; t->lambdaUndefined = previousLambdaUndefined;
     t->returnTypeRef = previousRef; t->returnWhat = previousWhat;
     NarrowsBack(t, narrows);
 }

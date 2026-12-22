@@ -415,8 +415,18 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
     if (type->lambdaSignature) {
         const FcLambdaSignature* sig = type->lambdaSignature;
         if (sig->isSelector) return 0;
-        *text = sig->isExpression ? DeclaredTypeOf(cm, fcTrNew(CC_, "LambdaExpression"), owner) : fcDtOfLambda(CC_, sig->paramTypeNames ? sig->paramTypeNames->count : 0);
+        if (sig->isExpression) *text = DeclaredTypeOf(cm, fcTrNew(CC_, "LambdaExpression"), owner);
+        else {   /* (with its types where they are known here: an array of `int lambda<int>` is no array of `string lambda<string>` - the text of the type argument) */
+            FcRtClass* at = cm->enclosingClass;
+            const char* types;
+            cm->enclosingClass = owner;
+            types = LambdaTypesTextOf(cm, type, true);
+            cm->enclosingClass = at;
+            *text = fcDtOfLambdaTArg(CC_, fcLambdaTArgText(CC_, sig->paramTypeNames ? sig->paramTypeNames->count : 0, types));
+        }
     } else if (streq0(type->baseName, "string")) *text = fcDtOfName(CC_, "string");
+    /* (`class cs[]`: an array of objects, arrays and buffers - it carries that, so the run time tells it from an array of `any`) */
+    else if (streq0(type->baseName, "class") && type->unit == NULL && (type->typeArgs == NULL || type->typeArgs->count == 0)) *text = fcDtOfName(CC_, "class");
     else {
         FcEnumType* enumType;
         if ((enumType = EnumOfTypeRef(cm, type)) != NULL)
@@ -434,6 +444,10 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
             }
         }
     }
+    /* (`any a[]`: the declaration takes an array without an element type and no other - an `int[]` is no `any[]`, as a `List<int>` is no `List<any>`;
+     * of rank 1, the arrays inside an array of arrays are not looked at) */
+    if (*text == NULL && rank == 1 && streq0(type->baseName, "any") && type->unit == NULL && type->lambdaSignature == NULL && (type->typeArgs == NULL || type->typeArgs->count == 0))
+        return 0x10000 | (rank << 8) | AE_Untyped;
     if (*text == NULL) return 0;
     return 0x10000 | (rank << 8) | AE_Class | (type->nonNull ? AE_DefinedFlag : 0);
 }
@@ -1874,7 +1888,7 @@ static void EmitWidthIfNeeded(FcComp* target, int widthCode, const char* unit) {
     if (widthCode == 0) return;
     if ((widthCode & 0x10000) != 0) {
         E_op(target, OP_TypeArray);
-        if (((widthCode >> 8) & 0xFF) > 1) fcChunkUseFeature(target->chunk, FC_LEVEL_FullTypeOverloads);   /* (an array of arrays carries the type of its elements) */
+        if (((widthCode >> 8) & 0xFF) > 1 || (widthCode & 0x3F) == AE_Untyped) fcChunkUseFeature(target->chunk, FC_LEVEL_FullTypeOverloads);   /* (an array of arrays carries the type of its elements) */
         E_u8(target, widthCode & 0xFF);
         E_u8(target, (widthCode >> 8) & 0xFF);
         E_u16(target, unit == NULL ? 0xFFFF : E_str(target, unit));
@@ -2080,8 +2094,11 @@ static const char* OverloadSigOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner)
     rank = p->arrayRanks->count + t->arrayRank;
     if (rank > 0) {
         size_t n = strlen(key) - 2 * (size_t)rank;
+        /* (`any a[]`: X, an array without an element type and no other - DECISIONS Nachtrag 22.12.2026 (2), rule 1; of rank above 1 every array, no test.
+         * An array of numbers with a unit of rank above 1 or of `: any` unit: no test either - every array) */
         if (strchr(key, '$')) op = "G";
-        else if (!(n == 3 && !strncmp(key, "any", 3)) && !(n == 6 && !strncmp(key, "lambda", 6)) && !(t->unit && (streq0(t->baseName, "int") || streq0(t->baseName, "float"))))
+        else if (n == 3 && !strncmp(key, "any", 3)) op = rank == 1 ? "X" : NULL;
+        else if (!(t->unit && (streq0(t->baseName, "int") || streq0(t->baseName, "float")) && (rank > 1 || fcStartsWith(t->unit, "any"))))
             op = fcFmt(CC_, "A%s", key);
     } else if (t->lambdaSignature) {
         /* (behind the number of parameters `|` and the text of CheckLambdaTypes: a lambda that carries its signature is ranked by it) */
@@ -2122,13 +2139,14 @@ static FcList* OverloadSigsOf(FcComp* cm, FcList* parms, FcRtClass* owner) {
 static const char* LambdaSigOfParam(FcComp* cm, const FcLambdaParam* p, FcRtClass* owner) {
     FcSigSelfC self;
     FcSigCtx x;
-    FcLambdaParam q;
+    FcBuf b = {0};
     if (p->byRef || p->type == NULL || fcTrIsInferred(p->type) || p->type->pointerDepth > 0) return "";
     self.cm = cm; self.owner = owner;
     x.c = CC_; x.resolve = fcSigResolveC; x.isTypeParam = fcSigTypeParamC; x.self = &self;
-    q = *p;
-    if (p->type->unit && p->type->arrayRank == 0 && (!p->arrayRanks || p->arrayRanks->count == 0)) { FcTypeRef* plain = fcTrCopy(CC_, p->type); plain->unit = NULL; q.type = plain; }
-    return fcSigOfParam(&x, &q, true);
+    fcBufStr(&b, "");
+    /* (as a type inside a lambda type is written: `(int lambda<int[]>)` - no width, no unit; a type parameter is `$`) */
+    fcSigText(&x, &b, p->type, p->arrayRanks ? p->arrayRanks->count : 0, true, 1);
+    return fcBufDone(CC_, &b);
 }
 static const char* LambdaSigOfType(FcComp* cm, FcTypeRef* type, FcRtClass* owner) {
     FcLambdaParam p;
@@ -2146,7 +2164,8 @@ static void LambdaFullSignature(FcComp* cm, FcProto* proto, FcList* parms, FcTyp
     const char* sig = "";
     proto->paramSigs = fcListNew(CC_);
     for (i = 0; i < parms->count; i++) fcListAdd(CC_, proto->paramSigs, (void*)LambdaSigOfParam(cm, (FcLambdaParam*)parms->items[i], owner));
-    if (result && streq0(result->baseName, "undefined") && result->arrayRank == 0) { d = "k:undefined"; sig = "undefined"; }
+    /* (a lambda that gives nothing - it ends without a value, it throws: not known, as before) */
+    if (result && streq0(result->baseName, "undefined") && result->arrayRank == 0) { d = ""; sig = ""; }
     else if (result && result->arrayRank == 0 && result->lambdaSignature == NULL) {
         FcLambdaParam p;
         memset(&p, 0, sizeof p);
@@ -2424,7 +2443,7 @@ static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool alw
             else if (streq0(d, "k:char")) fcBufStr(&b, ",k:int");
             else if (streq0(d, "k:word")) fcBufStr(&b, ",k:float");
         }
-        sig = p.type ? LambdaSigOfParam(cm, &p, cm->enclosingClass) : "";
+        sig = p.type ? LambdaSigOfParam(cm, &p, cm->enclosingClass) : "any";
         if (*sig) fcBufFmt(&b, "\x07%s", sig);
     }
     {   /* the result */
@@ -2435,9 +2454,9 @@ static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool alw
         memset(&p, 0, sizeof p);
         p.arrayRanks = fcListNew(CC_);
         if (ls->returnType) p.type = ls->returnType;
-        else if (ls->returnTypeName && !ls->returnAnyArgs) {
+        else if (ls->returnTypeName) {
             memset(&named, 0, sizeof named);
-            named.baseName = ls->returnTypeName; named.bitWidth = FC_NULL_INT; named.namespaces = ls->namespaces;
+            named.baseName = ls->returnTypeName; named.bitWidth = FC_NULL_INT; named.namespaces = ls->namespaces; named.anyArgs = ls->returnAnyArgs;
             p.type = &named;
         }
         if (p.type && !streq0(p.type->baseName, "undefined") && p.type->lambdaSignature == NULL) {

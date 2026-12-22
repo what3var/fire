@@ -35,7 +35,7 @@ namespace Circuits {
         public float[] Read(int max = -1) {
             var n = max
             if (n < 0) { n = this.Count }
-            return __CirStreamRead(this.Handle, n)
+            return __CirStreamRead(this.Handle, n)!float[]
         }
         /// <summary>Puts 16 bit samples (little endian, `channels` interleaved and mixed to one) from `offset` of `data` into the stream; a full-scale sample is
         /// `fullScale` volts. How many frames it took.</summary>
@@ -76,7 +76,7 @@ namespace Circuits {
         /// <summary>The samples recorded from the device so far.</summary>
         public int FramesRecorded { get { return __CirStreamDeviceInfo(this.Handle, 1) } }
         /// <summary>What the simulated device "sim" played (volts) since the last call.</summary>
-        public float[] SimPlayed() { return __CirStreamSimPlayed(this.Handle) }
+        public float[] SimPlayed() { return __CirStreamSimPlayed(this.Handle)!float[] }
         /// <summary>Sound for the simulated input "sim" to record: 16 bit mono samples, `count` bytes from `offset` (all without a count).</summary>
         public undefined SimInput(byte data[], defined int offset = 0, defined int count = -1) {
             if (count < 0) { count = data.length - offset }

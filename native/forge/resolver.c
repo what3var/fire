@@ -1324,7 +1324,7 @@ static const char* SignatureGap(FcResolver* r, FcList* fullA, FcList* fullB) {
             return fcFmt(R_, "parameter %d ('%s' next to '%s')", i + 1, (const char*)fullB->items[i], (const char*)fullA->items[i]);
     return NULL;
 }
-#define FC_SIG_GAP_TEXT "the two differ only in %s, and the run time does not tell two values apart by that (the width of a single number or of a number inside a type argument - 'List<byte>' is a 'List<int>' there -, the unit or the type arguments of the elements of an array; for a constructor the types of a lambda type: a lambda is known by the number of its parameters) - through 'any' the call could not choose, so they are no overloads"
+#define FC_SIG_GAP_TEXT "the two differ only in %s, and the run time does not tell two values apart by that (the width of a single number or of a number inside a type argument - 'List<byte>' is a 'List<int>' there -, the unit of the numbers inside an array of arrays) - through 'any' the call could not choose, so they are no overloads"
 
 static bool ClassHasMethod(FcResolver* r, FcClassDecl* cd, const char* name, int arity) {
     const char* baseName;

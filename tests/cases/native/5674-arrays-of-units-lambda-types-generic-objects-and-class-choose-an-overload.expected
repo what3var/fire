@@ -1,0 +1,23 @@
+m[] s[] float[]
+class[] any[] int[] any[]
+int lambda[] string lambda[] int lambda[]
+List<int>[] List<string>[]
+m[]
+s[]
+Expected unit 'm', got: kg.
+float[]
+any[]
+class[]
+int[]
+int lambda[]
+string lambda[]
+An array of (bool lambda<int>) cannot be stored where an array of (int lambda<int>) is declared.
+List<int>[]
+List<string>[]
+An array of List<bool> cannot be stored where an array of List<int> is declared.
+generic List[]
+An array of (string lambda<string>) cannot be stored where an array of (int lambda<int>) is declared.
+An element of an array of class must be a class (or undefined), not Int.
+any[]
+No overload of 'L' takes an array without an element type (a literal, an array that came through 'any'): only an 'any[]' parameter does - say the element type with a cast ('x!int[]') or pass a typed array.
+True

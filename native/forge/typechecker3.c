@@ -1306,6 +1306,8 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     const FcST* previousReturn;
     FcTypeRef* previousReturnRef;
     FcList* previousCollected;
+    const FcStmt* previousExprReturn;
+    bool previousInLambda, previousLambdaUndefined;
     FcList* previousNotes;
     FcDict* previousPlain;
     FcList* returns;
@@ -1353,6 +1355,12 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     t->retNotes = NULL;
     t->plainParams = NULL;
     t->returnType = expectedReturn;
+    previousExprReturn = t->exprReturn;
+    previousInLambda = t->returnInLambda;
+    t->exprReturn = lam->expressionBody && lam->body && lam->body->statements->count > 0 ? (const FcStmt*)lam->body->statements->items[0] : NULL;
+    t->returnInLambda = true;
+    previousLambdaUndefined = t->lambdaUndefined;
+    t->lambdaUndefined = expected && expected->kind == STK_Lambda && expected->ret && expected->ret->kind == STK_Undefined;
     returns = fcListNew(TC_);
     t->collectedReturns = returns;
     Push(t);
@@ -1382,6 +1390,9 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     t->implicitCopies = outerCopies;
     Pop(t);
     t->returnType = previousReturn;
+    t->exprReturn = previousExprReturn;
+    t->returnInLambda = previousInLambda;
+    t->lambdaUndefined = previousLambdaUndefined;
     t->returnTypeRef = previousReturnRef;
     t->collectedReturns = previousCollected;
     t->retNotes = previousNotes;
@@ -1819,12 +1830,14 @@ static bool SigArrayTyped(FcTC* t, FcLambdaParam* p, FcMethodDecl* m) {
     const char* key;
     size_t n;
     int rank = p->arrayRanks->count + (p->type ? p->type->arrayRank : 0);
-    if (p->byRef || p->type == NULL || rank == 0 || (p->type->unit && (streq0(p->type->baseName, "int") || streq0(p->type->baseName, "float")))) return false;
+    /* (an array of numbers with a unit of rank above 1, of numbers of `: any` unit: the run time does not tell them apart - as the compiler's OverloadSigOf) */
+    if (p->byRef || p->type == NULL || rank == 0) return false;
+    if (p->type->unit && (streq0(p->type->baseName, "int") || streq0(p->type->baseName, "float")) && (rank > 1 || fcStartsWith(p->type->unit, "any"))) return false;
     key = ParamSig(t, p, m, true);
     n = strlen(key);
     if (strchr(key, '$') || n < 2 * (size_t)rank) return false;
     n -= 2 * (size_t)rank;
-    return !(n == 3 && !strncmp(key, "any", 3)) && !(n == 6 && !strncmp(key, "lambda", 6));
+    return !(n == 3 && !strncmp(key, "any", 3));
 }
 static bool SigLambdaTyped(FcLambdaParam* p) {
     return !p->byRef && p->type != NULL && p->arrayRanks->count == 0 && p->type->arrayRank == 0 && p->type->lambdaSignature != NULL && !p->type->lambdaSignature->isExpression

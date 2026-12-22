@@ -1,0 +1,19 @@
+// SPEC 2.4, 4.2.2 (DECISIONS Nachtrag 22.12.2026 (5): "Ich bin da auch für die strenge Variante. Das fremde Literal ließe sich ja per copy-cast
+// wandeln"): an array of string holds strings - an array without an element type whose elements are no strings is not typed as one; the copy-cast
+// converts the elements.
+class S {
+    public static string A(int a[]) { return "int[]" }
+    public static string A(string a[]) { return "string[]" }
+    public static string A(bool a[]) { return "bool[]" }
+    public static string A(float a[]) { return "float[]" }
+}
+string s[] = ["a", "b"]
+string conv[] = copy!string[] [1, true, 2.5]
+print(conv[0] + conv[1] + conv[2] + " " + conv.Length)
+any raw = [1, 2]
+try { string bad[] = raw!string[]; print("typed") } catch (Exception e) { print(e.Message) }
+string fine[] = copy!string[] raw
+print(fine[1] + fine[0])
+float g[] = [1, 2]
+print(g[0] / 2)
+print(S.A([1, 2]) + " " + S.A(["a"]) + " " + S.A([true]) + " " + S.A([1.5]) + " " + S.A(s) + " " + S.A(g))

@@ -675,7 +675,7 @@ class extends T[] {
     public defined float Average(any lambda<T> fn) { return Linq.From(this).Average(fn) }
     public A Aggregate<A>(A seed, A lambda<A, T> fn) { return Linq.From(this).Aggregate(seed, fn) }
     public bool Contains(T value) { return Linq.From(this).Contains(value) }
-    public undefined ForEach(any lambda<T> fn) { return Linq.From(this).ForEach(fn) }
+    public undefined ForEach(any lambda<T> fn) { Linq.From(this).ForEach(fn) }
     public string Join(string separator) { return Linq.From(this).Join(separator) }
     public List<T> ToList() { return new List<T>(this) }
 }

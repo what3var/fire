@@ -1,0 +1,54 @@
+// SPEC 5.4.3, TYPES (DECISIONS Nachtrag 22.12.2026 (5), point 4): a lambda carries the types of its parameters and of its result at run time -
+// 'is of', the cast, a store, a type argument and the choice of an overload through 'any' test the signature. A lambda without types fits every
+// lambda type of its parameter count (DECISIONS 21.12.2026 (5)-(7)), so it does not choose between two.
+class Animal { }
+class Dog : Animal { }
+class S {
+    public static string L(int lambda<int> f) { return "int" }
+    public static string L(string lambda<string> f) { return "string" }
+    public static string L(any f) { return "any" }
+}
+any a = (int x) => x * 2
+any b = (string s) => s + s
+any c = (x) => x
+any d = (int x) => "t" + x
+any e = (Animal x) => 1
+int lambda<int> typed = (int x) => x + 1
+any f = typed
+int lambda<int> ctx = x => x + 1
+any g = ctx
+print(a is of (int lambda<int>))
+print(b is of (int lambda<int>))
+print(c is of (int lambda<int>))
+print(d is of (int lambda<int>))
+print(d is of (string lambda<int>))
+print(e is of (int lambda<Dog>))
+print(e is of (int lambda<Animal>))
+print(f is of (int lambda<int>))
+print(g is of (int lambda<int>))
+print(a is of (float lambda<int>))
+print(a is of (any lambda<int>))
+print(a is of (undefined lambda<int>))
+try { print(S.L(a)) } catch (Exception ex) { print(ex.Message) }
+try { print(S.L(b)) } catch (Exception ex) { print(ex.Message) }
+try { print(S.L(c)) } catch (Exception ex) { print(ex.Message) }
+try { var z = d!(int lambda<int>)
+ print(z(1)) } catch (Exception ex) { print(ex.Message) }
+var li = new List<int lambda<int>>()
+try { li.Add(b!(int lambda<int>)) } catch (Exception ex) { print(ex.Message) }
+any anyList = li
+try { anyList.Add(b) } catch (Exception ex) { print(ex.Message) }
+try { anyList.Add(d) 
+print(anyList.Count) } catch (Exception ex) { print(ex.Message) }
+anyList = li
+try { anyList.Add(b) } catch (Exception ex) { print(ex.Message) }
+any f2 = (int a, int b2) => a
+try { anyList.Add(f2) } catch (Exception ex) { print(ex.Message) }
+print(anyList is of List<int lambda<int>>)
+print(anyList is of List<string lambda<string>>)
+
+int lambda<int> fs[] = [(int x) => x + 1]
+any arr = fs
+try { arr[0] = f2; print("stored") } catch (Exception ex) { print(ex.Message) }
+try { arr[0] = b; print("stored") } catch (Exception ex) { print(ex.Message) }
+print(arr.Length)

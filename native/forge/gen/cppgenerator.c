@@ -1329,7 +1329,7 @@ static int FieldTypeIn(FgGen* g, const FcRtClass* of, const char* name) {
         if (declared == 0 && (requiredArray = fgFieldRequiredArray(cls->rc, name)) != 0) {
             int arrType;
             const char* elemText;
-            if ((requiredArray >> 8) != 1 || fgFieldRequiredUnit(cls->rc, name) != NULL) return TypeUnknown;
+            if ((requiredArray >> 8) != 1 || fgFieldRequiredUnit(cls->rc, name) != NULL || fgAeTypeOf(requiredArray) == AE_Untyped) return TypeUnknown;
             if (fgAeTypeOf(requiredArray) != AE_Class) arrType = TypeOf(KindArr, requiredArray & 0xFF) | NullableBit;
             else if ((elemText = fgFieldRequiredArrayType(cls->rc, name)) != NULL && (arrType = ClassArrType(g, elemText)) != -1) {}
             else return TypeUnknown;
@@ -1607,7 +1607,7 @@ static bool ArrayOfTypeArg(FgGen* g, const char* typeArg, int* elem, const char*
         *text = fcFmt(g->c, "[%d]%s", inner, innerText ? innerText : "");
         return true;
     }
-    if (fgLambdaParamsOf(typeArg) >= 0) { *elem = AE_Class; *text = fcDtOfLambda(g->c, fgLambdaParamsOf(typeArg)); return true; }
+    if (fgLambdaParamsOf(typeArg) >= 0) { *elem = AE_Class; *text = fcDtOfLambdaTArg(g->c, typeArg); return true; }
     if (strchr(typeArg, '<')) {   /* (a generic class with its type arguments: the text of `List<int> ls[]`, ClassArrayCode) */
         const char* head = NULL;
         FcList* parts = TArgNestedParts(g, typeArg, &head);
@@ -1769,23 +1769,7 @@ static const char* fgDisplayNested(FgGen* g, const char* text) {
     int k;
     if (fgLambdaParamsOf(text) >= 0) {   /* (a lambda type: as a program writes it, where the text carries its types - lamTypesDisplay of the run time) */
         const char* types = fcLambdaTArgTypes(g->c, text);
-        const char* res;
-        const char* d;
-        int i, np = fgLambdaParamsOf(text);
-        if (!types) return fcFmt(g->c, "lambda with %d parameter(s)", np);
-        res = strchr(types, '\x08');
-        res = res ? strchr(res, '\x07') : NULL;
-        fcBufFmt(&b, "(%s lambda<", res ? res + 1 : "any");
-        for (i = 0, d = types; i < np; i++) {
-            const char* end = d;
-            const char* sig;
-            while (*end && *end != ';' && *end != '\x08') end++;
-            sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
-            fcBufFmt(&b, "%s%s", i ? "," : "", sig ? fcStrN(g->c, sig + 1, (size_t)(end - sig - 1)) : "any");
-            d = *end == ';' ? end + 1 : end;
-        }
-        fcBufStr(&b, ">)");
-        return fcBufDone(g->c, &b);
+        return types ? fcLambdaTypesDisplay(g->c, types, fgLambdaParamsOf(text)) : fcFmt(g->c, "lambda with %d parameter(s)", fgLambdaParamsOf(text));
     }
     if (!parts) return streq0(text, "any") ? "any" : fgDisplayOf(g->c, text);
     fcBufFmt(&b, "%s<", fgDisplayOf(g->c, head));

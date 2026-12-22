@@ -12,7 +12,10 @@ class Holder {
     public static any Call(undefined lambda<string> f, string s) { return f(s) }
 }
 int calls = 0
-undefined lambda f = () => { calls = calls + 1; return 5 }
+// (a `return` with a value written in a lambda that goes into an `undefined lambda` is an error - DECISIONS Nachtrag 22.12.2026 (3), typing point 4,
+// types 3229; a lambda that gives a value as one of another type fits all the same)
+any lambda counted = () => { calls = calls + 1; return 5 }
+undefined lambda f = counted
 any r = f()
 print(r)
 f()
@@ -32,7 +35,12 @@ print(nothing(1))
 int lambda<int> keep = (int x) => x + 1
 print(keep(1))
 any rawText = (int x) => "text"
-int lambda<int> wrong = rawText!lambda
-try { print(wrong(1)) } catch (ArgumentException e) { print(e.Message) }
+// (a lambda carries what it gives where the checker knows it: the store refuses it - DECISIONS Nachtrag 22.12.2026 (3), typing point 1; one whose
+// result is known only when it is called is checked there, as before)
+try { int lambda<int> wrong = rawText!lambda; print(wrong(1)) } catch (ArgumentException e) { print(e.Message) }
+any text = "text"
+any rawLate = (int x) => text
+int lambda<int> late = rawLate!lambda
+try { print(late(1)) } catch (ArgumentException e) { print(e.Message) }
 //# modes: Release
 //# name: lambdas: a lambda that gives a value fits 'undefined lambda<...>', a call through it gives nothing (DECISIONS 21.12.2026 (7))

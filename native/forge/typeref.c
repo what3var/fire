@@ -108,7 +108,8 @@ static const char* fcResolveNewTarget(FcCtx* c, const FcTypeRef* classRef, int t
 }
 
 /* ArrayElem: the codes of the element types */
-enum { AE_None = 0, AE_I8 = 1, AE_I16 = 2, AE_I32 = 3, AE_I64 = 4, AE_F8 = 5, AE_F16 = 6, AE_F32 = 7, AE_F64 = 8, AE_Bool = 9, AE_Char = 10, AE_U8 = 11, AE_Word = 12, AE_Class = 13 };
+enum { AE_None = 0, AE_I8 = 1, AE_I16 = 2, AE_I32 = 3, AE_I64 = 4, AE_F8 = 5, AE_F16 = 6, AE_F32 = 7, AE_F64 = 8, AE_Bool = 9, AE_Char = 10, AE_U8 = 11, AE_Word = 12, AE_Class = 13,
+    AE_Untyped = 14 /* (`any a[]`: an array without an element type and no other - DECISIONS Nachtrag 22.12.2026 (2), rule 1) */ };
 #define AE_DefinedFlag 0x40
 static int fcArrayElemOf(const FcTypeRef* t) {
     if (t == NULL || t->pointerDepth > 0 || t->lambdaSignature != NULL || t->typeArgCount > 0) return AE_None;
@@ -179,13 +180,13 @@ static void fcSigName(const FcSigCtx* x, FcBuf* b, const char* name, FcList* nam
 static void fcSigText(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks, bool rt, int depth) {
     int total, i;
     bool top = depth == 0;
-    bool elem;   /* (the element of the parameter's own array as the run time tells it: what `x is of T[]` tests - no unit, no type arguments, no lambda types) */
+    bool elem;   /* (the element of the parameter's own array - the run time tells it by the element type the array carries: a class with its type arguments,
+                  * a lambda type with its types, `class`, a number with its width and - in an array of rank 1 - its unit; DECISIONS Nachtrag 22.12.2026 (5), point 4) */
     if (t == NULL || fcTrIsInferred(t) || t->pointerDepth > 0 || depth > 16) { fcBufStr(b, "any"); for (i = 0; i < ranks; i++) fcBufStr(b, "[]"); return; }
     total = ranks + t->arrayRank;
     elem = rt && top && total > 0;
-    if (elem && t->lambdaSignature && !t->lambdaSignature->isExpression) fcBufStr(b, "lambda");
-    else if (elem && streq0(t->baseName, "class")) fcBufStr(b, "any");
-    else if (t->lambdaSignature) {
+    (void)elem;
+    if (t->lambdaSignature) {
         const FcLambdaSignature* s = t->lambdaSignature;
         if (s->isExpression) fcBufStr(b, "LambdaExpression");
         else {
@@ -215,12 +216,12 @@ static void fcSigText(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks
             fcBufStr(b, t->baseName);
             if (t->bitWidth != FC_NULL_INT && (!rt || element)) fcBufFmt(b, "[%s%d]", t->isUnsigned ? "u" : "", t->bitWidth);
         }
-        if (t->unit && !(rt && (!top || total > 0))) fcBufFmt(b, ":%s", t->unit);
+        if (t->unit && !(rt && (!top || total > 1))) fcBufFmt(b, ":%s", t->unit);
     } else if (fcSigIsBasic(t->baseName)) fcBufStr(b, t->baseName);
     else {
-        if (t->anyArgs && !elem) fcBufStr(b, "generic ");
+        if (t->anyArgs) fcBufStr(b, "generic ");
         fcBufStr(b, x->resolve ? x->resolve(x->self, t) : t->baseName);
-        if (t->typeArgs && t->typeArgs->count > 0 && !elem) {
+        if (t->typeArgs && t->typeArgs->count > 0) {
             fcBufChar(b, '<');
             for (i = 0; i < t->typeArgs->count; i++) { if (i) fcBufChar(b, ','); fcSigText(x, b, (const FcTypeRef*)t->typeArgs->items[i], 0, rt, depth + 1); }
             fcBufChar(b, '>');

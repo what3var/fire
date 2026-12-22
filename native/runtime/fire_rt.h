@@ -4877,8 +4877,12 @@ FIRE_FN bool lambdaTypesFit(Value v, const char* declared, bool (*isOf)(void* ct
 FIRE_FN void lamPartText(const char* d, char* out, size_t cap) {
     const char* end = lamPartEnd(d);
     const char* sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
-    const char* from = sig ? sig + 1 : d;
-    size_t k = sig ? (size_t)(end - from) : (size_t)((const char*)(memchr(d, ',', (size_t)(end - d)) ? memchr(d, ',', (size_t)(end - d)) : end) - d);
+    const char* from;
+    size_t k;
+    /* (the full type where it says more than the kind: an array, a class with type arguments, a lambda type) */
+    if (sig && (memchr(sig, '$', (size_t)(end - sig)) || !(memchr(sig, '[', (size_t)(end - sig)) || memchr(sig, '<', (size_t)(end - sig)) || memchr(sig, '(', (size_t)(end - sig))))) { end = sig; sig = NULL; }
+    from = sig ? sig + 1 : d;
+    k = sig ? (size_t)(end - from) : (size_t)((const char*)(memchr(d, ',', (size_t)(end - d)) ? memchr(d, ',', (size_t)(end - d)) : end) - d);
     if (!sig && k > 2 && from[1] == ':') { from += 2; k -= 2; }
     if (k >= cap) k = cap - 1;
     memcpy(out, from, k); out[k] = 0;
@@ -4888,7 +4892,8 @@ FIRE_FN void checkLambdaTypes(Value v, const char* declared, bool (*isOf)(void* 
     const char* d = declared;
     if (!lambdaTypesFit(v, declared, isOf, ctx, &i, &d)) {
         const Lam* l = lamOf(v);
-        const char* actual = l->psigs && l->psigs[i - 1] && *l->psigs[i - 1] ? l->psigs[i - 1] : l->ptypes[i - 1];
+        const char* own = l->psigs && l->psigs[i - 1] ? l->psigs[i - 1] : "";
+        const char* actual = (strchr(own, '[') || strchr(own, '<') || strchr(own, '(')) && !strchr(own, '$') ? own : l->ptypes[i - 1];
         char text[400], want[120], have[120];
         size_t hn;
         lamPartText(d, want, sizeof want);
@@ -8570,6 +8575,14 @@ FIRE_FN bool typeArraySlow(Value v, uint8_t elem, int rank, uint32_t unit, uint8
         for (i = 0; i < a->length; i++) if (!typeArray(items[i], elem, rank, unit, flags, unitText, depth + 1)) return false;
         return true;
     }
+    if (elem == 14) {   /* (`any a[]`: an array without an element type, and no other - an `int[]` is no `any[]`) */
+        char other[120];
+        if (!a->typed) return true;
+        arrTypeText(other, sizeof other, a->typed->elem, a->typed->unit, a->typed->flags);
+        snprintf(text, sizeof text, "An array of %s cannot be stored where an array of any is declared: an array of 'any' is one without an element type - 'copy!any[] x' makes one of it.", other);
+        fireError("ArgumentException", text);
+        return false;
+    }
     if (a->typed) {
         /* (a defined array goes where one of its elements is declared; a declaration of a defined one makes an array defined) */
         if (a->typed->elem == elem && (a->typed->flags & ~TU_DEFINED) == (flags & ~TU_DEFINED) && (!(flags & (TU_UNIT | TU_CLASS)) || a->typed->unit == unit)) {
@@ -8672,6 +8685,15 @@ FIRE_FN bool bufElemFits(Value e, bool words) {
     if (words) return e.kind == K_Word || (e.kind == K_Int && e.i >= 0 && (uint64_t)e.i <= FIRE_WORD_MASK);
     return e.kind == K_Int && e.i >= 0 && e.i <= 255;
 }
+FIRE_FN bool arrDisplaySame(const char* a, const char* b) {
+    for (;;) {
+        while (*a == ' ') a++;
+        while (*b == ' ') b++;
+        if (*a != *b) return false;
+        if (!*a) return true;
+        a++; b++;
+    }
+}
 FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank, bool (*isOf)(Value), int depth) {
     Arr* a;
     uint32_t i;
@@ -8687,6 +8709,7 @@ FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank,
         for (i = 0; i < a->length; i++) if (!arrCastFits(arrElemGet(a, i), elem, plain, rank, isOf, depth + 1)) return false;
         return true;
     }
+    if (!strcmp(elem, "any")) return !a->typed;   /* (`x!any[]`, `x is of any[]`: an array without an element type) */
     if (width < 0 && !a->typed) {
         /* (an untyped array to a buffer, `x!byte[]`, `x!word[]` - TYPING phase 3: it passes when every element is a byte (an int 0..255) or a word (an int
          * 0..the largest word, a word), as an untyped literal is typed by its target; the declaration it goes to makes the buffer of it, checked the same) */
@@ -8702,7 +8725,8 @@ FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank,
             /* (an array of a generic class carries its type arguments, "List<int>": the cast names the class alone, `x!List[]`) */
             { size_t pn = strlen(plain); if (pn && !strncmp(display, plain, pn) && display[pn] == '<') return true; }
             { size_t en = strlen(elem); if (en && !strncmp(display, elem, en) && display[en] == '<') return true; }
-            return !strcmp(display, plain) || !strcmp(display, elem);   /* (arrays are invariant: a Dog[] is no Animal[] - TYPING 3.4) */
+            /* (arrays are invariant: a Dog[] is no Animal[] - TYPING 3.4; a class with type arguments, a lambda type: the same text, however it is spaced) */
+            return arrDisplaySame(display, plain) || arrDisplaySame(display, elem);
         }
         if (!strcmp(elem, "int")) return t->elem >= E_I8 && t->elem <= E_I64;
         if (!strcmp(elem, "float")) return arrElemIsFloat(t->elem);
@@ -8723,23 +8747,42 @@ FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank,
 enum { FIRE_OV_NOMATCH = -1, FIRE_OV_UNTYPED = -2, FIRE_OV_UNDEF = 8, FIRE_OV_ANY = 80, FIRE_OV_OBJECT = 120, FIRE_OV_GENERIC = 160, FIRE_OV_IFACE = 240, FIRE_OV_INT2FLOAT = 7200, FIRE_OV_INT2WORD = 7600,
     FIRE_OV_ENUM2INT = 7680, FIRE_OV_EXACT = 8000, FIRE_OV_STEP = 8, FIRE_OV_UNIT_OTHER = 1, FIRE_OV_UNIT_ANY = 2, FIRE_OV_UNIT_PLAIN = 3, FIRE_OV_LOOSE = 4, FIRE_OV_OFPARAM = 5,
     FIRE_OV_LAMBDA_COUNT = 6, FIRE_OV_LAMBDA_FITS = 1 };
-/* an array for a parameter `<elem>[]...` of rank `rank`: a typed array (a buffer) that `x is of <elem>[]` holds for - arrCastFits */
-FIRE_FN int ovArrayScore(Value v, const char* elem, const char* plain, int rank, bool (*isOf)(Value)) {
+/* an array for a parameter `<elem>[]...` of rank `rank`: a typed array (a buffer) that `x is of <elem>[]` holds for - arrCastFits. `generic X`: an array of X
+ * with whatever type arguments, behind the one that names them. `unit` (not 0; `elem` is then `int` or `float`, rank 1): an array of numbers of exactly
+ * that unit - DECISIONS Nachtrag 22.12.2026 (5), point 4: what the checker has not proven the run time tests. */
+FIRE_FN int ovArrayScoreU(Value v, const char* elem, const char* plain, int rank, bool (*isOf)(Value), uint32_t unit) {
     const ArrTyped* t;
-    if (v.kind == K_Buffer) return rank == 1 && arrCastWidthElem(elem) < 0 && arrCastFits(v, elem, plain, rank, isOf, 1) ? FIRE_OV_EXACT : FIRE_OV_NOMATCH;
+    bool loose = false;
+    if (!strncmp(elem, "generic ", 8)) { loose = true; elem += 8; }
+    if (!strncmp(plain, "generic ", 8)) { loose = true; plain += 8; }
+    if (v.kind == K_Buffer) return !unit && rank == 1 && arrCastWidthElem(elem) < 0 && arrCastFits(v, elem, plain, rank, isOf, 1) ? FIRE_OV_EXACT : FIRE_OV_NOMATCH;
     if (v.kind != K_Array) return FIRE_OV_NOMATCH;
     if (!leafAlive(v)) return FIRE_OV_EXACT;   /* (a destroyed array: the parameter's check reports it) */
     t = arrOf(v)->typed;
     if (!t) return FIRE_OV_UNTYPED;
     if (!arrCastFits(v, elem, plain, rank, isOf, 1)) return FIRE_OV_NOMATCH;
-    /* (`int a[]` takes an array of every width of int, behind the parameter of exactly that width) */
-    if (rank == 1 && !(t->flags & TU_CLASS) && ((!strcmp(elem, "int") && t->elem != E_I64) || (!strcmp(elem, "float") && t->elem != E_F64))) return FIRE_OV_EXACT - 1;
+    if (unit) return rank == 1 && (t->flags & TU_UNIT) && !(t->flags & (TU_ANY | TU_DIMONLY)) && unitEq(t->unit, unit) ? FIRE_OV_EXACT : FIRE_OV_NOMATCH;
+    /* (`generic X a[]`: an array made as one - an array of `X<int>` is another array type, arrays are invariant; its parameter's check would refuse it) */
+    if (loose) return (t->flags & TU_CLASS) && g_arrClasses && t->unit && !strchr(g_arrClasses[t->unit - 1].display, '<') ? FIRE_OV_EXACT : FIRE_OV_NOMATCH;
+    if (rank == 1 && !(t->flags & TU_CLASS) && (!strcmp(elem, "int") || !strcmp(elem, "float"))) {
+        /* (an array of numbers with a unit is no array of plain numbers: the declaration refuses it - arrays are invariant) */
+        if (t->flags & (TU_UNIT | TU_ANY | TU_DIMONLY)) return FIRE_OV_NOMATCH;
+        /* (`int a[]` takes an array of every width of int, behind the parameter of exactly that width) */
+        if ((!strcmp(elem, "int") && t->elem != E_I64) || (!strcmp(elem, "float") && t->elem != E_F64)) return FIRE_OV_EXACT - 1;
+    }
     return FIRE_OV_EXACT;
 }
-/* an array for a parameter that takes every array (`any a[]`, an array of `class`, of lambdas, of numbers with a unit): one without an element type exactly */
+FIRE_FN int ovArrayScore(Value v, const char* elem, const char* plain, int rank, bool (*isOf)(Value)) { return ovArrayScoreU(v, elem, plain, rank, isOf, 0); }
+/* an array for a parameter that takes every array (an array of numbers of `: any` unit, of arrays of numbers with a unit): one without an element type exactly */
 FIRE_FN int ovAnyArrayScore(Value v) {
     if (v.kind == K_Array && leafAlive(v) && arrOf(v)->typed == NULL) return FIRE_OV_EXACT;
     return v.kind == K_Array || v.kind == K_Buffer ? FIRE_OV_EXACT - FIRE_OV_LOOSE : FIRE_OV_NOMATCH;
+}
+/* `any a[]`: an array without an element type, and no other - an array of `int` is no array of `any`, as a `List<int>` is no `List<any>` (DECISIONS
+ * Nachtrag 22.12.2026 (2), rule 1). Of rank above 1: every array of that depth, as before. */
+FIRE_FN int ovUntypedArrayScore(Value v) {
+    if (v.kind != K_Array) return FIRE_OV_NOMATCH;
+    return !leafAlive(v) || arrOf(v)->typed == NULL ? FIRE_OV_EXACT : FIRE_OV_NOMATCH;
 }
 /* what the unit of a number takes off its score (-1: it does not fit). mode 0: no unit is declared; 1: `unit`; 2: its dimension (`: any m`); 3: `: any` */
 FIRE_FN int ovUnitPenalty(Value v, int mode, uint32_t unit) {

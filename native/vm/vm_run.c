@@ -208,16 +208,21 @@ static int vmOvArray(Vm* vm, Value v, const char* t) {
     char elem[200], plain[200];
     size_t n = strlen(t);
     int rank = 0, score;
+    uint32_t unit = 0;
     const char* saved = g_vmCastElem;
     Vm* savedVm = g_vmCur;
     while (n >= 2 && t[n - 1] == ']' && t[n - 2] == '[') { n -= 2; rank++; }
     if (n >= sizeof elem) n = sizeof elem - 1;
     memcpy(elem, t, n);
     elem[n] = 0;
+    {   /* (an array of numbers with a unit, "float:m[]": the unit apart) */
+        char* colon = (!strncmp(elem, "int:", 4) || !strncmp(elem, "float:", 6)) ? strchr(elem, ':') : NULL;
+        if (colon) { *colon = 0; unit = vmUnitOfName(vm, colon + 1); }
+    }
     vmPlainName(elem, plain, sizeof plain);
     g_vmCastElem = elem;
     g_vmCur = vm;
-    score = ovArrayScore(v, elem, plain, rank, vmCastElemIsOf);
+    score = ovArrayScoreU(v, elem, plain, rank, vmCastElemIsOf, unit);
     g_vmCastElem = saved;
     g_vmCur = savedVm;
     return score;
@@ -1140,7 +1145,12 @@ static const char* vmDtTextOfTArg(Vm* vm, const char* targ) {
     char text[600], plain[200], head[200];
     const char* lt = strchr(targ, '<');
     size_t hn = lt ? (size_t)(lt - targ) : strlen(targ), n;
-    if (!strncmp(targ, "lambda/", 7)) { snprintf(text, sizeof text, "lambda with %d parameter(s)\x01lambda/%d", atoi(targ + 7), atoi(targ + 7)); return vmName(vm->prog, text); }
+    if (!strncmp(targ, "lambda/", 7)) {   /* (the compiler's fcDtOfLambdaTArg) */
+        char types[400], shown[300];
+        if (lamTArgDecode(targ, types, sizeof types)) { lamTypesDisplay(types, atoi(targ + 7), shown, sizeof shown); snprintf(text, sizeof text, "%s\x01%s", shown, targ); }
+        else snprintf(text, sizeof text, "lambda with %d parameter(s)\x01lambda/%d", atoi(targ + 7), atoi(targ + 7));
+        return vmName(vm->prog, text);
+    }
     if (hn >= sizeof head) return NULL;
     memcpy(head, targ, hn); head[hn] = 0;
     n = (size_t)snprintf(text, sizeof text, "%s\x01%s", vmPlainName(head, plain, sizeof plain), head);

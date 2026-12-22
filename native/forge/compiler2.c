@@ -179,8 +179,9 @@ static void CompileExpr(FcComp* cm, FcExpr* expr) {
             const char* text = NULL;
             int rank = p->arrayRanks->count;
             int classCode = ClassArrayCode(cm, p->type, rank, cm->enclosingClass, &text);
+            if ((classCode & 0x3F) == AE_Untyped) classCode = 0;   /* (an `any[]` parameter types nothing) */
             if (classCode != 0) EmitWidthIfNeeded(cm, classCode, text);
-            else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(p->type, rank), NULL);
+            else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(p->type, rank), fcUnitDemandOf(CC_, p->type));
         }
     }
 }

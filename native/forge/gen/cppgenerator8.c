@@ -267,6 +267,11 @@ static FgStep xTypeArray(FgSC* x) {
         if (ins->a[1] == 1) { SetT(d - 1, TypeOf(KindBuf, BufWords) | NullableBit); g->kindsKept = true; }
         return Next();
     }
+    if (fgAeTypeOf(ins->a[0]) == AE_Untyped) {   /* (`any a[]`: an array without an element type - nothing is typed, nothing is known of its elements) */
+        Need(1);
+        E("typeArray(%s, %d, %d, 0, 0, Undef(), 1);", S(d - 1), AE_Untyped, ins->a[1]); Check();
+        return Next();
+    }
     {
         bool known;
         int classArr = -1;

@@ -130,12 +130,29 @@ static const char* GenericFitsTest(FgGen* g, const char* spec, const char* owner
 }
 /* The score by the full type of the parameter (SPEC 5.4.3): the kind, then the test of its descriptor (`op`, the compiler's OverloadSigOf) - as the
  * VM's vmScoreFull. */
+/* a signature text with the plain names of its classes ("Geo.List<Geo.Dog>" -> "List<Dog>"): what the element type of an array displays */
+static const char* fgPlainSig(FcCtx* c, const char* text) {
+    FcBuf b = {0};
+    const char* s = text;
+    fcBufStr(&b, "");
+    while (*s) {
+        if ((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || *s == '_') {
+            const char* e = s;
+            const char* last = s;
+            while ((*e >= 'a' && *e <= 'z') || (*e >= 'A' && *e <= 'Z') || (*e >= '0' && *e <= '9') || *e == '_' || (*e == '.' && e[1] != '.' && e[1])) { if (*e == '.') last = e + 1; e++; }
+            fcBufStr(&b, fcStrN(c, last, (size_t)(e - last)));
+            s = e;
+        } else fcBufChar(&b, *s++);
+    }
+    return fcBufDone(c, &b);
+}
 static const char* fgLamTypesText(FgGen* g, const char* text, void (*tparam)(void* ctx, const char* alt, FcBuf* out), void* ctx);
 static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descriptor, const char* op, const char* ownerObj, bool generic) {
     const char* base = OverloadKindScoreExpr(g, v, descriptor, ownerObj, generic);
     if (!descriptor || !*descriptor) return base;
     if (streq0(descriptor, "k:array")) {
         if (!*op) return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovAnyArrayScore(%s))", v, FGOV_UndefinedScore, v);
+        if (op[0] == 'X') return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovUntypedArrayScore(%s))", v, FGOV_UndefinedScore, v);
         if (op[0] == 'G') return fcFmt(g->c, "ovMinus(%s, %d)", base, FGOV_OfParam);
         if (op[0] == 'A') {
             const char* type = op + 1;
@@ -144,6 +161,14 @@ static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descri
             const char* elem;
             while (n >= 2 && type[n - 1] == ']' && type[n - 2] == '[') { n -= 2; rank++; }
             elem = fcStrN(g->c, type, n);
+            if (fcStartsWith(elem, "int:") || fcStartsWith(elem, "float:")) {   /* (an array of numbers with a unit: the unit apart, as the VM's vmOvArray) */
+                const char* colon = strchr(elem, ':');
+                const char* kind = fcStrN(g->c, elem, (size_t)(colon - elem));
+                return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovArrayScoreU(%s, %s, %s, %d, NULL, %s))", v, FGOV_UndefinedScore, v, CString(g, kind), CString(g, kind), rank,
+                    UnitC(g, UnitId(g, DemandUnit(g, colon + 1))));
+            }
+            if (elem[0] == '(' || strchr(elem, '<') || fcStartsWith(elem, "generic ") || streq0(elem, "class"))   /* (a lambda type, a class with type arguments, `class`: by the element type the array carries) */
+                return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovArrayScore(%s, %s, %s, %d, NULL))", v, FGOV_UndefinedScore, v, CString(g, elem), CString(g, fgPlainSig(g->c, elem)), rank);
             return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovArrayScore(%s, %s, %s, %d, %s))", v, FGOV_UndefinedScore, v, CString(g, elem), CString(g, fcPlainName(g->c, elem)), rank,
                 ArrayElemIsOfFn(g, elem));
         }

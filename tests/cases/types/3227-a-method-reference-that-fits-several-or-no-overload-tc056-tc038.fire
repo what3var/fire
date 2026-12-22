@@ -1,0 +1,17 @@
+// SPEC 5.4.3 (DECISIONS Nachtrag 22.12.2026 (5), point 5): a method reference chooses the overload whose lambda type it fits; an overloaded
+// method that fits several of them does not say which is meant (TC056), a method that fits none is TC038.
+class S {
+    public static string L(int lambda<int> f) { return "int" }
+    public static string L(string lambda<string> f) { return "string" }
+    public static int Twice(int x) { return x * 2 }
+    public static int Both(int x) { return x + 1 }
+    public static string Both(string x) { return x + "!" }
+    public static float Half(float x) { return x / 2 }
+    public static bool Two(int a, int b) { return a > b }
+}
+print(S.L(S.Twice))
+print(S.L(S.Both))
+print(S.L(S.Half))
+print(S.L(S.Two))
+int lambda<int> typed = S.Both
+print(S.L(typed))

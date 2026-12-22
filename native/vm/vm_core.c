@@ -316,6 +316,7 @@ static int vmScoreFull(Vm* vm, Value v, const char* d, const char* op, Value own
     if (d[0] == 'k') {
         if (!strcmp(d, "k:array")) {
             if (!op) return ovAnyArrayScore(v);
+            if (op[0] == 'X') return ovUntypedArrayScore(v);
             if (op[0] == 'G') return base - FIRE_OV_OFPARAM;
             if (op[0] == 'A') return vmOvArray(vm, v, op + 1);
             return base;
