@@ -112,6 +112,20 @@ class F5Overview {
         return out
     }
 
+    // The same for the tasks of the Markdown file a container shows with src=: "line:x:y" for each box (its line in that file).
+    public static List<string> FileTaskPoints(SparkApp.MainWindow w, defined float cx, defined float y0, defined float y1) {
+        var s = F5Overview.Editor(w).Canvas.Surface
+        var out = new List<string>()
+        var x = F5Overview.Px(s, cx) + 6
+        var last = -1
+        for (var y = F5Overview.Py(s, y0); y <= F5Overview.Py(s, y1); y = y + 1) {
+            var line = s.FileTaskLineAt(w.UIRoot, x, y)
+            if (line >= 0 && line != last) { out.Add("" + line + ":" + x + ":" + (y + 3)) }
+            last = line
+        }
+        return out
+    }
+
     // a click on the box of a task (a point of TaskPoints)
     public static undefined Tick(SparkApp.MainWindow w, string point) {
         var parts = point.Split(":")
@@ -995,6 +1009,102 @@ class F5OverviewTests {
         e.SetMode(3)
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
+    }
+
+    [Test "a click on the box of a task of a todo list that a container shows with src=*.md writes that file - open, in progress, done, open; blocked becomes open - only the mark, the line endings stay; the canvas itself does not change; a file that changed meanwhile is read again instead; an open document of the file follows, one with unsaved changes is in the way; also in Preview"]
+    undefined TickTasksOfAFile() {
+        var folder = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-files", "f5-ov-filetick")
+        if (IO.Directory.Exists(folder)) { IO.Directory.Delete(folder, true) }
+        IO.Directory.CreateDirectory(folder)
+        var list = IO.Path.Combine(folder, "ticks.md")
+        IO.File.WriteAllText(list, "# List\r\n\r\n- [ ] first\r\n- [/] second\r\n- [#] third\r\n- [x] fourth\r\n")
+        var canvas = IO.Path.Combine(folder, "plan.xmd")
+        var text = "# Plan\n\n[container]: <x=40 y=160 w=300 src=\"ticks.md\"> \"list\"\n"
+        IO.File.WriteAllText(canvas, text)
+        var w = Ext.Window("f5-ov-filetick")
+        Testing.Assert.IsTrue(w.OpenPath(canvas))
+        SparkShots.Settle(w)
+        var e = F5Overview.Editor(w)
+        var s = e.Canvas.Surface
+        var points = F5Overview.FileTaskPoints(w, 48.0, 160.0, 340.0)
+        Testing.Assert.AreEqual(4, points.Count, ",".Join(points))
+        for (var i = 0; i < 4; i = i + 1) { Testing.Assert.IsTrue(points[i].StartsWith("" + (2 + i) + ":"), points[i]) }
+        // (the boxes of a file are not the boxes of the document's own text, and the text beside a box is no box)
+        var first = points[0].Split(":")
+        Testing.Assert.AreEqual(-1, s.TaskLineAt(w.UIRoot, first[1].ToInt(), first[2].ToInt()))
+        Testing.Assert.AreEqual(-1, s.FileTaskLineAt(w.UIRoot, first[1].ToInt() + 80, first[2].ToInt()))
+        F5Overview.Tick(w, points[0])
+        Testing.Assert.AreEqual("# List\r\n\r\n- [/] first\r\n- [/] second\r\n- [#] third\r\n- [x] fourth\r\n", IO.File.ReadAllText(list))
+        Testing.Assert.AreEqual(1, s.FileTicks)
+        // the canvas itself is as it was: no change of its text, no undo step; its container is selected, not moved
+        Testing.Assert.AreEqual(text, e.Code.Text)
+        Testing.Assert.AreEqual(0, e.Canvas.UndoStack.Count)
+        Testing.Assert.IsFalse(w.ActiveDocument.Doc.IsDirty)
+        Testing.Assert.AreEqual("container", s.SelKind)
+        Testing.Assert.IsFalse(s.Editing)
+        // the surface shows the file as it is now: the next click moves the same task on
+        F5Overview.Tick(w, points[0])
+        Testing.Assert.IsTrue(IO.File.ReadAllText(list).Contains("- [x] first\r\n"), IO.File.ReadAllText(list))
+        F5Overview.Tick(w, points[0])
+        F5Overview.Tick(w, points[1])
+        F5Overview.Tick(w, points[2])
+        F5Overview.Tick(w, points[3])
+        Testing.Assert.AreEqual("# List\r\n\r\n- [ ] first\r\n- [x] second\r\n- [ ] third\r\n- [ ] fourth\r\n", IO.File.ReadAllText(list))
+        Testing.Assert.AreEqual(6, s.FileTicks)
+        // the file changed meanwhile (another program): the click changes nothing, the status bar says so, the surface reads the file again
+        IO.File.WriteAllText(list, "# List\n\n- [ ] other\n- [ ] fourth\n")
+        F5Overview.Tick(w, points[0])
+        Testing.Assert.AreEqual("# List\n\n- [ ] other\n- [ ] fourth\n", IO.File.ReadAllText(list))
+        Testing.Assert.AreEqual(6, s.FileTicks)
+        Testing.Assert.AreEqual("ticks.md changed meanwhile: it was read again.", w.statusText.Text)
+        points = F5Overview.FileTaskPoints(w, 48.0, 160.0, 340.0)
+        Testing.Assert.AreEqual(2, points.Count, ",".Join(points))
+        F5Overview.Tick(w, points[0])
+        Testing.Assert.AreEqual("# List\n\n- [/] other\n- [ ] fourth\n", IO.File.ReadAllText(list))
+        // the file open as a document: it follows the tick at once and has no unsaved changes
+        Testing.Assert.IsTrue(w.OpenPath(list))
+        SparkShots.Settle(w)
+        var other = w.OpenOfPath(list)
+        Testing.Assert.IsTrue(other != undefined)
+        Testing.Assert.IsTrue(w.OpenPath(canvas))
+        SparkShots.Settle(w)
+        F5Overview.Tick(w, points[1])
+        Testing.Assert.AreEqual("# List\n\n- [/] other\n- [/] fourth\n", IO.File.ReadAllText(list))
+        Testing.Assert.AreEqual("# List\n\n- [/] other\n- [/] fourth\n", other.Doc.Text())
+        Testing.Assert.IsFalse(other.Doc.IsDirty)
+        // ... with unsaved changes it is in the way: nothing is written, the status bar says why
+        var typing = other.Editor!SparkMarkdown.MarkdownEditor
+        typing.Code.SetText("# List\n\n- [/] other\n- [/] fourth\n- [ ] typed\n")
+        other.Doc.MarkChanged()
+        Testing.Assert.IsTrue(other.Doc.IsDirty)
+        var ticks = s.FileTicks
+        F5Overview.Tick(w, points[1])
+        Testing.Assert.AreEqual("# List\n\n- [/] other\n- [/] fourth\n", IO.File.ReadAllText(list))
+        Testing.Assert.AreEqual(ticks, s.FileTicks)
+        Testing.Assert.AreEqual("ticks.md has unsaved changes in its document: save it first, then it can be changed from here.", w.statusText.Text)
+        Testing.Assert.IsTrue(typing.Code.Text.Contains("typed"))
+        // saved: the list can be changed from the canvas again
+        Testing.Assert.IsTrue(w.SaveDocument(other, false), w.statusText.Text)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("# List\n\n- [/] other\n- [/] fourth\n- [ ] typed\n", IO.File.ReadAllText(list))
+        // Preview: the surface is read only, the tasks of the file are ticked off all the same
+        e.SetMode(2)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(s.ReadOnly)
+        // (the surface still shows the list as it was before the other document was saved - a file is read when the surface is laid out; the line
+        // of "fourth" is the same in both, so it is moved on, and the surface then shows the third task, too)
+        var again = F5Overview.FileTaskPoints(w, 48.0, 160.0, 340.0)
+        Testing.Assert.AreEqual(2, again.Count, ",".Join(again))
+        F5Overview.Tick(w, again[1])
+        Testing.Assert.AreEqual("# List\n\n- [/] other\n- [x] fourth\n- [ ] typed\n", IO.File.ReadAllText(list))
+        again = F5Overview.FileTaskPoints(w, 48.0, 160.0, 340.0)
+        Testing.Assert.AreEqual(3, again.Count, ",".Join(again))
+        F5Overview.Tick(w, again[2])
+        Testing.Assert.AreEqual("# List\n\n- [/] other\n- [x] fourth\n- [/] typed\n", IO.File.ReadAllText(list))
+        // (the document of the list is open and has no unsaved changes: it followed)
+        Testing.Assert.AreEqual("# List\n\n- [/] other\n- [x] fourth\n- [/] typed\n", typing.Code.Text)
+        Testing.Assert.IsFalse(other.Doc.IsDirty)
+        Testing.Assert.AreEqual(text, e.Code.Text)
     }
 
     [Test "a container with src= another canvas (.xmd) shows it as a surface of its own, read only, as high as it is; a cycle (the file itself, or one it is shown in) shows the name of the file instead; a double click opens it"]

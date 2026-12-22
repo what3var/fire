@@ -278,6 +278,12 @@ bleibt in spark (die Ansicht reicht die Tasten weiter, das Programm hat kein Fen
   jedem Beispiel-Schaltplan halten es fest. Jetzt endet die Ansicht eines Programms, das in `fire` scheitert, mit dem Grund (`Ended`, stderr von `fire`);
   `ChildFailure` und `NoFallback` sind weg. Ohne `fire` (kein C-Compiler) sagt `Start` das, statt still in die C#-VM zu gehen. In der C#-VM bleibt nur
   `FIRE_SPARK_VM=dotnet`; der Treiber-Agent läuft seit dem 22.11. in `fire` (siehe unten).
+* **Meldungen über das geteilte Gerät** (22.12.2026; `vm_devhost.c`, `59_devicehost.fire` von spark in fire): `dev_write` mit dem reservierten Handle **-2**
+  ist kein Schreiben auf ein Gerät, sondern eine Meldung des Programms über ein Gerät, das in ihm selbst lebt (Nutzlast: Bezeichner in UTF-8, 0, ein Byte Richtung -
+  1 gesendet -, die Daten; `DeviceHost.Report` von devices, benutzt vom simulierten GPIO-Chip und von `DeviceHost.Trace`). Die VM wartet nicht auf die Antwort
+  (sie liest die offenen Antworten vor der nächsten echten Anfrage, spätestens bei 64 offenen, und am Ende des Programms - `atexit`, höchstens eine Sekunde je
+  Antwort); der Server bedient, was ein beendetes Programm noch gesendet hat, bevor er die Verbindung schließt. Die ABI (`fire_host`) ist unverändert
+  (kein neues Feld: die Meldung reist als `dev_write`).
 * **Das geteilte Gerät** (M1 (3), 22.11.2026; `native/vm/vm_devhost.c`, `DeviceHostServer` in fire.Device.Manager): ein Programm, das spark in `fire` startet
   (F5/Ctrl+F5/Debug), nimmt die Geräte des `DeviceManager` von spark - dessen Treiber (auch die, die der Treiber-Agent einhängt), das Teilen eines Geräts
   zwischen IDE und Programm, den Paketmitschnitt, das Standardgerät -, wie die C#-VM im Prozess über `fire_host.dev_*`. **Entschieden: ein Protokoll, nicht

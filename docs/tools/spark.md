@@ -184,8 +184,22 @@ their reports, the debugger's client, the programs of the previews, and the mode
   shows where the time went (in the VM the lines with the most instructions, natively the lines that took the longest in microseconds, and how often each
   was entered) and every own file with the counts beside each line - hot lines in
   orange, lines with code that never ran in red (*Only what never ran* lists just those); a click on a line opens it in the editor.
-- **Options** (*Tools > Options...*; also from the end of the setup wizard): the settings of spark for this machine, on pages chosen at the left like the
-  project properties. *General*: the language, the theme, the **window background** of the main window (Mica - the default -, Acrylic or None:
+- **New Project / New Solution** (*File > New > Project...*, *Solution...*; the ☰ menu's *New*; *Add > New Project...* of a solution) and **New File** (a template):
+  every row has **two lines - the title and what it is**. *New File*: the templates and the name. *New Project* (22.12.2026): the templates at the left (the
+  whole description of the chosen one below the list), at the right the **name**, **what is created** and **where**. What is created: *New solution* - the folder of
+  the solution with the project in a sub-folder (`<folder>/<Name>.firesln`, `<folder>/<Name>/<Name>.fireproj`) -, *Add to the solution X* (only while a solution is
+  open; what *New Project...* proposes then) - the project goes into a sub-folder of that solution and into its `projects`, the solution stays open -, or *Project
+  without a solution* - the folder of the project alone. Where: **`<home>/spark/<Name>`** (Windows: `%USERPROFILE%\spark\<Name>`; the folder spark has its templates
+  and samples in). The folder **follows the name** as long as you have not written one of your own (emptying the field makes it follow again); a project that is added
+  to the open solution goes into the solution's folder, the field is fixed then. The line below the field names the files that are made; missing folders are made. A
+  name you wrote stays when another template is chosen.
+- **Options** (*Tools > Options...*; also from the end of the setup wizard): the settings of spark for this machine. At the left the **areas under the headings of
+  their categories** (22.12.2026): a heading (*APPLICATION*, *TOOLS*, *EDITORS*, *EXTENSIONS*) is a caption - it cannot be chosen -, the areas of the category stand
+  below it, set in, and one area of all is chosen: *Application* > *General* (language, theme, window background, file types), *Editor* (font size, tab width);
+  *Tools* > *Boards* (the ESP-IDF and ESP8266_RTOS_SDK folders), *AI Tools*; a page an extension names `Category/Area` (`"page": "Editors/Pixel"`) is the area under
+  that category, any other page of an extension stands under *Extensions*. (Before, the pages were one flat list with the names `Editors/Pixel`, and *General* held
+  the editor and the boards, too.)
+  The settings themselves: *General*: the language, the theme, the **window background** of the main window (Mica - the default -, Acrylic or None:
 opaque; shown at once, kept in `spark.backdrop`; only Windows has these materials - elsewhere the choice is shown but cannot be made, and the window is
 opaque; the dialogs keep acrylic, the panels in windows of their own follow the main window), the welcome window at the start, the engine of a script that is in no project (from `fire.native.json`, VM or native - also
   *Run > Run Engine*), the assistant and the MCP server on or off, the ESP-IDF folder (`spark.idfPath`; empty: spark looks for it - the line below the field says which one it takes), the ESP8266_RTOS_SDK folder of the target `esp8266` (`spark.idf8266Path`; the line below it says which SDK is taken, or that only ESP-IDF is there), and a button that runs the setup wizard again. *Compilers*: a grid with
@@ -232,6 +246,18 @@ opaque; the dialogs keep acrylic, the panels in windows of their own follow the 
   mode** with its solution explorer and the welcome page. `spark` alone starts **small, without a document**, and shows the **welcome dialog** over it -
   modal, in a window of its own in the middle of the main window: a project or a solution chosen there (*New project*, *Open...*, a recent one) switches
   to the full mode; a file (*New script*, *New biscuit*, a recent file) or closing the dialog stays in the small mode (☰ > *Full Mode* switches by hand).
+  **The ☰ menu** of the small mode: **New** is a sub-menu with everything *File > New* has - *Script...* (Ctrl+N), *Markdown*, *Raster Image*, *Circuit*, *Block Model*,
+  *Mesh Model (CAD)*, *Data Model*, and *Project...* and *Solution...* (which switch to the full mode) -, **Open...** (Ctrl+O), *Build*, *Settings...*, *Full Mode*,
+  **Help** as a sub-menu with the rows of the *Help* menu of the full mode (also those an extension adds: *Documentation*), *Exit*. **Open takes a project or a solution,
+  too** (`.fireproj`, `.firesln`; the dialog lists them): it is opened as the project it is - the full mode with its Solution Explorer -, not as the text of the file. (Before
+  22.12.2026 the small mode opened such a file as a text document and stayed small. In the full mode *File > Open File...* still shows the text; *Open Project or Solution...* is the row for the project.)
+  **The Markdown editor in the small mode** (22.12.2026): the **view** (*Text*, *Text and Preview*, *Preview*, *Surface*) is the selector in the pill of the title bar; the
+  **tools of the canvas** stay in the title bar, at its right, as symbols - *Select*, *Container*, *Rectangle*, *Ellipse*, *Arrow*, *Pen*, *Text*, *Connect* (the chosen one
+  pressed), *Embed...*, *Fit* - beside *Back*, *Forward* and *Help*; the **tools one edits with** are in a **strip of the editor** below the tab: the heading level, bold,
+  italic, strikethrough, code, the lists, the indentation, link, code block, rule, and - where the surface is shown - **Color**, **Fill** and *Delete*. The editor has no
+  strip where there is nothing to edit with (the view *Preview*). In the full mode all of them are in the editor's strip, as before, the tools of the canvas as symbols there, too.
+  **Color and Fill show the colour that is chosen**: *Color* is the outline of a rectangle drawn in the colour, *Fill* a rectangle filled with the filling (the colour
+  of the text while it is *Default*); the arrow beside it opens the colours, the tooltip names the one chosen.
   At the first start (and after an update) the setup wizard comes first, then the welcome dialog (*Options > General* switches the welcome dialog off); *Tools > Install
   Additional Targets...* brings back its page of the old systems, ESP32 and ESP8266.
   The dialogs of spark that have a window of their own open in the middle of the main window (`StartupPosition.ParentCenter`,
@@ -548,7 +574,9 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   Containers show their text as Markdown and `src=` documents as page, picture or link; a `src=` that is another canvas (`.xmd`) shows that canvas as a surface of its own,
   read only (a double click opens it; a file that is already on the way - the canvas itself, or one it is shown in - is shown by its name). A click on the box of a task
   (`[ ]`, `[/]`, `[#]`, `[x]`) in the text of a container or of the overview moves it on like the Todo window (open, in progress, done, open; blocked becomes open) - one
-  undo step that changes only that line, also in the view *Preview*. The first tool in a plain `.md` asks whether the document becomes a canvas and renames it to `.xmd` (an unsaved one
+  undo step that changes only that line, also in the view *Preview*. A click on the box of a task of a **todo list that a container shows with `src=*.md`** writes **that
+  file** the same way (only the mark of its line; the canvas does not change, so there is no undo step in it): a document of the file that is open follows at once, one
+  with unsaved changes is in the way (the status bar says so - save it first), and a file that changed meanwhile is read again instead of written. The first tool in a plain `.md` asks whether the document becomes a canvas and renames it to `.xmd` (an unsaved one
   is made a canvas in memory; *Save As* then suggests `.xmd`).
 - **Help > The fire Language** opens the reference of the language (`docs/language/README.md`, found like the docs of *Documentation*: `FIRE_DOCS`, else `docs/` next to spark or above it) in the Markdown preview; **View > Toggle Markdown / Design Preview** (`Ctrl+Shift+V`) switches the Markdown tab between text and preview (in a canvas it ends the editing of a container first; in the view *Surface* without an open text it does nothing, as in the C# spark). It is the editor command `togglePreview` of `IEditor.Edit` - the hook the design view of the markup editor will use. **Help > First Steps** (`F1`) opens [first-steps.md](first-steps.md) the same way, **Help > Documentation** (`Ctrl+F1`, the command `markdown.help` of `spark.markdown`) `docs/README.md`, the start page of the documentation (no menu bar in the small mode: spark takes both keys itself). The preview of the markup designer is not there yet.
 - **Help > Samples...** (also a link in the welcome dialog): the sample projects as tiles by category, a folder for the copy, *Copy* and *Open*.
@@ -601,9 +629,9 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   Around the panel ([git](git.md#spark-in-fire)): the buttons of a row (the pointer on a file: **+** stage, back arrow unstage, curved arrow discard), **Ctrl+Enter** in the message commits, a commit that fails for want
   of a name opens the **Commit Identity** dialog (also *Git > Commit Identity...*; `git config`, for the repository or `--global`), the **Explorer** shows a coloured letter behind a changed file and a `*` on the
   folders that hold changes (*Git > File States in the Explorer*, one `git status` for all rows), the **status bar** shows `git: main  2 to push, 1 to pull  3 changed` (a click opens the Repository view), and
-  **Git > Repository** opens the **Repository view**: the commits of all branches as a graph with lanes, the branches, servers' branches, tags and stashes, the files and changes of a commit, filters by text, author and
+  **Git > Repository** opens the **Repository view** (a window of its own; its tool strip has symbols for *Fetch*, *Pull*, *Push*, *Stash...* and *Refresh* - a text beside the symbol only at *Fetch* and *Stash...*, a tooltip at each - and the filters): the commits of all branches as a graph with lanes, the branches, servers' branches, tags and stashes, the files and changes of a commit, filters by text, author and
   path, and in the context menus *Check out*, *New branch / tag here*, *Cherry-pick*, *Revert*, *Merge*, *Rebase*, *Reset* (soft, mixed, hard: the question names the commits and the changes that are lost), delete,
-  *Push tag*, the stashes; a merge, rebase, cherry-pick or revert that stops shows a banner with *Continue*, *Skip* and *Abort*. Staging single lines is not ported.
+  *Push tag*, the stashes; a merge, rebase, cherry-pick or revert that stops shows a banner with *Continue*, *Skip* and *Abort*. Staging single lines is not built (the owner, 22.12.2026: not needed for now).
 - **Help > About spark...**: the picture, the version (`Spark.Services.AboutInfo.Version`, the `MyAppVersion` of `setup-fire.iss`; a test keeps them the same), the copyright and the system, the works spark
   is built with (libschrift, pcface, Material Design Icons, Raven, Falstad: authors, license, address) and the license texts (`tools/spark/app/Assets/licenses`); *Copy Info* puts version and system on the clipboard.
 
@@ -622,11 +650,19 @@ spark connected stays connected after a program ran, and the programs spark runs
   *No Messages* until something went to it or came from it; then the **last message**, with the marks of the terminal for its direction (`>>` sent, `<<` received): as **text** when every
   byte is printable (32..126, tab, CR, LF; a line break at the end is left out, other line breaks and the tab are shown as spaces), otherwise **every byte in hex**
   (`00 01 7F FF 41 0A`); cut with `…` at the edge of the panel, the tooltip has the whole message and its length. A **GPIO port** shows the levels of its pins instead:
-  a narrow upright bar per pin, filled for 1 and outlined for 0 (the accent colour and the dim text colour of the theme; the colour of the chosen text when the device is chosen), and the number of the pin before the first bar,
-  before every pin that does not follow the one before (a gap in the pins) and before every 8th bar: `0 ▮▯▮▯ 8 ▮▯ 17 ▮`. The tooltip lists every pin with its
+  a box per pin, side by side without a gap, **every box 8 wide** (12 high) - 8 so that a box is a whole number of pixels at every scale of the user interface that is a multiple of 1/8
+  (100 %, 125 %, 150 %, 175 %, 200 %): every box is as wide as the next one. A box is **grey for 0** and **wine red for 1**, each in two shades that take turns with the number of the pin
+  (an even pin the darker red `#9A1B33` or, for 0, the darker grey of a dark theme and the lighter one of a light theme; an odd pin `#C2334F` and the other grey), so two neighbours are
+  told apart also when both are 1 or both are 0; on a chosen row the boxes stand on a plate in the colour of the list. The number of the pin stands before the first box,
+  before every pin that does not follow the one before (a gap in the pins) and before every 8th box: `0 ▮▯▮▯ 8 ▮▯ 17 ▮`. The tooltip lists every pin with its
   level (`Pins (pin=level): 0=1, 1=0, 2=1, ...`). The second line belongs to its device: a click on it chooses the device, the arrow keys go past it. The panel is drawn
   anew when the devices changed, at most every 200 ms - a device that sends all the time does not redraw it in every cycle; a simulated GPIO port is read at most
-  every 100 ms. A **real device** has the second line only while spark connected it (*Connect*, the terminal): a device that is not connected is never read, so no
+  every 100 ms. **The simulated GPIO chip of a program spark runs** (`new Gpio.Pin(17)`, `Gpio.Board.DefaultChip()` - the chip `sim` where there is no board) shows here, too:
+  the chip lives in the program, so the program tells spark the levels of its lines whenever one changed (see *The device host* below); they are the second line of
+  `gpio:gpiosim` - a device that stands in under *GPIO (gpio)* while the program runs when spark has no such device of its own, and goes when the program ended; when spark has
+  one (the driver of the package `gpio`), it shows the program's levels while the program runs and its own again after. Every change is a packet of the packet trace
+  (`#` and the levels as a number, `>>` when the program set a line, `<<` when something else did - `Gpio.Sim.Drive`, a circuit that runs alongside).
+  A **real device** has the second line only while spark connected it (*Connect*, the terminal): a device that is not connected is never read, so no
   hardware is polled that nobody uses; the same limits of 200 ms and 100 ms hold.
 - **The strip:** *Search for Devices* (every driver looks again; every device is opened for a moment to see whether it can be - this runs on the thread of the window and
   takes a moment with many serial ports), *Connect*, *Disconnect*, *Check Availability*, *Open Packet Trace*, *Open Terminal*, and the **default device** as a selector
@@ -660,6 +696,11 @@ spark connected stays connected after a program ran, and the programs spark runs
   starts - in the VM, native, under the debugger - also gets `FIRE_DEVICES` (the drivers: `serial,loopback` as far as spark has them) and `FIRE_DEFAULT_DEVICE`
   (the default device that counts, the project's or the global one); a program built **native**, or run without host, opens these devices itself and
   `Device.Default` is the same device.
+  The other direction are **reports**: what happens on a device that lives in the program itself - the lines of its simulated GPIO chip, the packets of its own GPIO, I2C, SPI
+  and USB devices (`DeviceHost.Report`, [devices](../devices/README.md#the-host)) - goes to spark as a write to the reserved handle -2 (identifier, direction, data); the
+  program does not wait for the answer. spark puts it into the packet trace under the identifier the program names and into the second line of that device
+  (`DeviceService.Report`); a device spark does not have stands in while the program runs (`ReportedDevice`: it shows, it cannot be connected). Only a program in the VM has
+  the host: the simulated chip of a **native** program is not shown.
 - **The drivers of packages** (the C# *Reload Package Drivers*, `PackageDriverAgent`): a library lists its drivers in its project (`"drivers": [ "UsbDriver" ]`; in the
   package `drivers` of the import in `package.json`). spark loads the drivers of the installed packages when it starts and with *Devices > Reload Package Drivers*: it
   writes a small program, the **driver agent** (`58_packagedrivers.fire`), that imports the packages and adds each driver to its `DeviceManager`, builds it with forge and

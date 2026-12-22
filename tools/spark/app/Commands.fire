@@ -9,7 +9,8 @@ namespace SparkApp {
     // says so in the status bar (NotYet).
     class MainWindow : Workbench {
         
-        private string filtersAll = "All supported files (Code, Ressources & Binary)|*.fire;*.fi;*.fxml;*.md;*.xmd;*.biscuit;*.fblocks;*.fmesh;*.png;*.bmp;*.jpg;*.jpeg;*.bin;*.obj;*.hex"
+        private string filtersAll = "All supported files (Code, Ressources & Binary)|*.fire;*.fi;*.fxml;*.md;*.xmd;*.biscuit;*.fblocks;*.fmesh;*.png;*.bmp;*.jpg;*.jpeg;*.bin;*.obj;*.hex;*.firesln;*.fireproj"
+        private string filtersWorkspace = "Projects and solutions (*.firesln;*.fireproj)|*.firesln;*.fireproj"
         
         private string filtersCode = "fire (*.fire;*.fi;*.fxml)|*.fire;*.fi;*.fxml|fire Code (*.fire;*.fi)|*.fire;*.fi|fire UI Markup (*.fxml)|*.fxml"
         private string filtersMarkdown = "Markdown / Canvas (*.md;*.xmd)|*.md;*.xmd"
@@ -24,6 +25,7 @@ namespace SparkApp {
         private string allFileFilters {
             get {
                 return filtersAll + "|" +
+                        filtersWorkspace + "|" +
                         filtersCode + "|" +
                         filtersBiscuit + "|" +
                         filtersMarkdown + "|" +
@@ -66,6 +68,12 @@ namespace SparkApp {
             var opened = 0
             foreach (p in paths) {
                 string path = p
+                // (the small mode has no "Open Project or Solution": its Open takes a project or a solution, too - the full mode comes with it, as with
+                // File > Open Project or Solution; the full mode opens such a file as the text it is, as before)
+                if (this.Small && Workbench.IsWorkspaceFile(path)) {
+                    this.Explorer.Open(path)
+                    return
+                }
                 if (this.OpenPath(path)) { opened = opened + 1 }
             }
             if (opened > 1) { this.Status(I18n.Format("spark", "status.openedMany", "count", opened)) }

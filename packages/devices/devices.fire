@@ -264,8 +264,67 @@ class DeviceHost {
     /// <summary>The identifier of the device the host chose as default ("" = none).</summary>
     public string DefaultIdentifier() { return __DEVHostDefault() }
 
-    /// <summary>A packet went out (`sent`) or came in. The devices of the host (serial ports in the editor) are traced by the host itself.</summary>
-    public undefined Trace(Device device, bool sent, any data) { }
+    /// <summary>A packet went out (`sent`) or came in. The devices of the host (serial ports in the editor) are traced by the host itself; a device of one of the
+    /// program's own drivers (a GPIO port, an I2C or SPI device) is reported to the host (Report), so the editor's packet trace shows it too.</summary>
+    public undefined Trace(Device device, bool sent, any data) { this.Report(device.Identifier(), sent, data) }
+
+    // whether the program has a host that takes reports: 0 not asked yet, 1 yes, 2 no (asked once - the answer is a call to the host)
+    static defined int reports = 0
+
+    /// <summary>true if the program runs with a host that takes reports (the editor ran it in the VM); false in a native build and in the VM alone.</summary>
+    public static bool TakesReports() {
+        if (DeviceHost.reports == 0) { DeviceHost.reports = __DEVMgrIsShared() ? 1 : 2 }
+        return DeviceHost.reports == 1
+    }
+
+    /// <summary>Tells the host what happened on the device `identifier` of one of the program's own drivers (`gpio:gpiosim`): the editor shows it in its device
+    /// list and its packet trace. `data`: bytes, a text, or an int - the levels of a GPIO port (bit n = line n), sent as the text `#levels`. The program does
+    /// not wait for the host. false: there is no host that takes it (nothing happens).</summary>
+    public bool Report(string identifier, bool sent, any data) {
+        if (!DeviceHost.TakesReports() || data == undefined) { return false }
+        var bytes = new List<int>()
+        DeviceHost.Utf8(identifier, bytes)
+        bytes.Add(0)
+        bytes.Add(sent ? 1 : 0)
+        if (data is of int) { DeviceHost.Utf8("#" + data, bytes) }
+        else if (data is of string) { DeviceHost.Utf8(data!string, bytes) }
+        else {
+            try {
+                for (var i = 0; i < data.length; i = i + 1) { bytes.Add(data[i] & 255) }
+            } catch (Exception e) { return false }
+        }
+        var packet = new byte[bytes.Count]
+        for (var i = 0; i < bytes.Count; i = i + 1) { packet[i] = bytes[i]!byte }
+        return __DEVHostReport(packet) == true
+    }
+
+    // The text as UTF-8 (the package does not import `io`).
+    static undefined Utf8(string text, List<int> out) {
+        for (var i = 0; i < text.Length; i = i + 1) {
+            defined int c = text.CharAt(i).ToInt()
+            if (c >= 0xD800 && c < 0xDC00 && i + 1 < text.Length) {
+                defined int low = text.CharAt(i + 1).ToInt()
+                if (low >= 0xDC00 && low < 0xE000) {
+                    c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00)
+                    i = i + 1
+                }
+            }
+            if (c < 0x80) { out.Add(c) }
+            else if (c < 0x800) {
+                out.Add(0xC0 | (c >> 6))
+                out.Add(0x80 | (c & 63))
+            } else if (c < 0x10000) {
+                out.Add(0xE0 | (c >> 12))
+                out.Add(0x80 | ((c >> 6) & 63))
+                out.Add(0x80 | (c & 63))
+            } else {
+                out.Add(0xF0 | (c >> 18))
+                out.Add(0x80 | ((c >> 12) & 63))
+                out.Add(0x80 | ((c >> 6) & 63))
+                out.Add(0x80 | (c & 63))
+            }
+        }
+    }
 
     /// <summary>The device list of the program has changed (a driver was added, a refresh found new devices).</summary>
     public undefined DevicesChanged(generic List devices) { }

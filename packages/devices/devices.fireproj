@@ -54,6 +54,12 @@
         "c": "fire_devices_MgrDefaultHandle"
       },
       {
+        "name": "__DEVHostReport",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_devices_HostReport"
+      },
+      {
         "name": "__DEVHostDefault",
         "returns": "string",
         "arguments": 0,

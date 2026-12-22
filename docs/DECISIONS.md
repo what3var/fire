@@ -36,6 +36,21 @@ wert 1 ist, weinrot aufleuchten. das rot sollte sich dann auch abwechseln, damit
 
 Das C#-spark können wir in dem zug dann entfernen."**
 
+**Umgesetzt** (22.12.2026; Einzelheiten in [ROADMAP_IDE](ROADMAP_IDE.md) "Stand F5: Restpunkte des Besitzers", Bedienung in [spark.md](tools/spark.md)):
+*Zeilen bereitstellen* ist in der [Liste der Gleichheit](tools/spark-parity.md) als gestrichen vermerkt, die Repository-Ansicht bleibt ein Fenster und hat
+statt der Knöpfe eine **Werkzeugleiste aus Symbolen** (Text nur bei *Fetch* - der Pfeil allein wäre mit Pull zu verwechseln - und beim selten benutzten
+*Stash...*; ein Tooltip an jedem). Die **Todo-Liste aus md**: ein Klick auf ein Kästchen einer Liste, die ein Container des Canvas mit `src=*.md` zeigt, schreibt
+diese Datei (nur die Marke der Zeile); ein offenes Dokument der Datei folgt, eines mit ungespeicherten Änderungen steht im Weg und die Statuszeile sagt es; der
+Canvas selbst bekommt dafür keinen Rückgängig-Schritt, weil sich nur die andere Datei ändert. **GPIO in der Simulation**: die Ursache war weder der Name noch ein
+fehlendes Refresh - der simulierte Chip `sim` lebt im Prozess des Programms, `gpiosim` in der Geräteliste ist der Port eines **anderen** Chips `sim` im
+Treiber-Agenten von spark, und zwischen beiden gab es keine Verbindung (dazu war `DeviceHost.Trace` in der VM leer). Jetzt meldet das Programm die Pegel seines
+Chips über den Geräte-Host an spark: sie stehen bei `gpio:gpiosim` in der Geräteliste (als Stellvertreter, wenn spark kein solches Gerät hat) und jede Änderung in
+der Paketverfolgung; an Sprache und ABI ist nichts geändert. Die **Kästchen** sind je 8 breit, ohne Lücke, abwechselnd heller und dunkler grau und bei 1 weinrot in
+zwei abwechselnden Tönen (geprüft bei 100, 125, 150, 175 und 200 %: alle gleich breit). **Offen, Frage an den Besitzer:** (a) die Namen bleiben `sim` (Chip) und
+`gpiosim` (Gerät) - soll einer umbenannt werden (das änderte `Gpio.Board.DefaultChip()` bzw. die Bezeichner der Geräte)? (b) Nativ gebaute Programme haben keinen
+Geräte-Host, ihr simulierter Chip wird nicht gezeigt; und die Gegenrichtung (einen Eingang aus der Geräteliste treiben) gibt es nicht - bauen? (c) Die Meldung reist
+als `dev_write` mit dem reservierten Handle -2 statt über ein neues Feld von `fire_host` (keine ABI-Änderung) - so lassen oder ein eigenes Feld einführen?
+
 **Umgesetzt (Entfernen des C#-spark, 22.12.2026):** `src/` ist ganz entfernt (`fire.Editor`, `fire.Tooling`, `fire.Project`, `fire.UI.Markup`, `fire.Git`,
 `fire.Imaging`, `fire.Device.Manager`, `fire.Testing`, `fire.Benchmarks`, `forge-c`, `ember` und die drei `.props`/`.targets`), dazu `fire.sln`,
 `Directory.Build.props`, `publish.cmd`, `setup-sharp.iss` und `tests/tools/merge-master.sh`. Im Repository steckt kein .NET mehr; gebaut wird mit
@@ -70,7 +85,7 @@ wir vielleicht noch ändern. Halte die Punkte einfach fest. Angehen können wir 
 Zu den neuen spark-wünschen noch etwas: Es wäre schön wenn farbe und füllung als farbiges icon daherkämen (zb farbige rechteck-outline und
 farbig gefülltes rechteck)"**
 
-Stand: (1) bis (3) festgehalten, nicht gebaut, für später. Die Symbole für Farbe und Füllung gehören zum Nachtrag (spark 2), in Arbeit.
+Stand: (1) bis (3) festgehalten, nicht gebaut, für später. Die Symbole für Farbe und Füllung: gebaut, siehe Nachtrag (spark 2).
 
 ### Nachtrag 22.12.2026 (spark 2): schmaler Modus, Neues Projekt, Einstellungen
 
@@ -94,7 +109,14 @@ Allgemein:
   Übergeordneten Kategorien haben, und darunter wählbar und leicht abgesetzt die Bereiche. Wenn du eine bessere Idee hast, natürlich gerne so.
   Es geht nur drum, dass du meinen gedanken vom design her verstehst"**
 
-Stand: nicht gebaut, in Arbeit.
+**Umgesetzt (22.12.2026):** Menü des schmalen Modus: *Neu* und *Hilfe* sind Untermenüs; *Öffnen* erkennt `.firesln`/`.fireproj` (vorher: als
+Text geöffnet, Modus blieb schmal). Markdown-Editor schmal: Ansicht in der Pille, Canvas-Werkzeuge rechts als Symbole, Bearbeitungswerkzeuge
+samt Farbe/Füllung/Löschen in einer Leiste im Editor (`spark.api` 1.12: `ToolItem.Place`, `ChoiceIcons`, `IconOnly`); Farbe = Rechteck-Umriss,
+Füllung = gefülltes Rechteck, jeweils in der gewählten Farbe (Nachtrag (7)). Neues Projekt: zweizeilige Zeilen, Speicherort
+`<home>/spark/<Name>` folgt dem Namen bis zur eigenen Eingabe, Projekte in Unterordnern, *Zur Solution hinzufügen* bei offener Solution.
+Einstellungen: feste Kategorie-Überschriften, darunter eingerückt die Bereiche; *Allgemein* geteilt in *Allgemein*, *Editor*, *Boards*. Tests
+`SmallMenuTests` (3), `DialogDesignTests` (3). Einzelheiten in [ROADMAP_IDE](ROADMAP_IDE.md), "Stand F5: schmaler Modus, Neues Projekt,
+Einstellungen". Nicht geprüft: Windows, macOS. Offen (Lesart von "Werkzeuge", Aufteilung von *Allgemein*, kein Durchsuchen-Knopf): siehe dort.
 
 ### Nachtrag 22.12.2026 (6): offene Fragen (Konstruktoren, linq, Warnungen, Aufräumen)
 

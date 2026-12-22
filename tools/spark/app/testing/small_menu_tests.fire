@@ -1,0 +1,221 @@
+#import "testing"
+#import "ui"
+#import "io"
+
+// The menu of the small mode (the button with the three lines in spark's title bar): New and Help are sub-menus, Open takes a project or a solution.
+class SmallMenuTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    // the rows of a menu item as text: the headers without their access keys, "-" a separator, "Header>" a row with a sub-menu
+    static string Rows(List<UI.MenuItem> items) {
+        var parts = new List<string>()
+        foreach (i in items) {
+            if (i.IsSeparator) { parts.Add("-") }
+            else { parts.Add(i.Header.Replace("_", "") + (i.Items != undefined && i.Items.Count > 0 ? ">" : "")) }
+        }
+        return "|".Join(parts)
+    }
+
+    [Test "the menu of the small mode: New is a sub-menu with everything File > New has - the documents, a project, a solution -, Help a sub-menu with the rows of the Help menu; every row has a command"]
+    undefined NewAndHelpAreSubMenus() {
+        var w = SparkShots.Make("small-menu")
+        w.SetSmallMode(true)
+        SparkShots.Settle(w)
+        var menu = w.hamburger.ContextMenu
+        Testing.Assert.AreEqual("New>|Open...|Build|-|Settings...|Full Mode|Help>|-|Exit", SmallMenuTests.Rows(menu))
+        Testing.Assert.AreEqual("Script...|Markdown|Raster Image|Circuit|Block Model|Mesh Model (CAD)|Data Model|-|Project...|Solution...", SmallMenuTests.Rows(w.hamburgerNew.Items))
+        // (the same rows as File > New of the full mode, in another order: the documents first)
+        var full = 0
+        List<UI.MenuItem> fileItems = w.menuFile.Items
+        foreach (i in fileItems[0].Items) { if (!i.IsSeparator) { full = full + 1 } }
+        Testing.Assert.AreEqual(9, full)
+        Testing.Assert.AreEqual(SmallMenuTests.Rows(w.menuHelp.Items), SmallMenuTests.Rows(w.hamburgerHelp.Items))
+        Testing.Assert.IsTrue(w.hamburgerHelp.Items.Count >= 6)
+        foreach (i in w.hamburgerNew.Items) { Testing.Assert.IsTrue(i.IsSeparator || i.OnClick != undefined, i.Header) }
+        foreach (i in w.hamburgerHelp.Items) { Testing.Assert.IsTrue(i.IsSeparator || i.OnClick != undefined, i.Header) }
+        Testing.Assert.IsTrue(w.hamburgerNew.OnClick == undefined && w.hamburgerHelp.OnClick == undefined)
+        // the picture: the menu open with the sub-menu New
+        w.OpenHamburger(w)
+        SparkShots.Settle(w)
+        var popup = w.UIRoot.Popups[w.UIRoot.Popups.Count - 1]!UI.MenuPopup
+        w.UIRoot.Dispatch([9, popup.Ax + 30, popup.Ay + 14])
+        w.UIRoot.Dispatch([24, UI.Keys.Right, 0, UI.KeyMods.None, false])
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.UIRoot.Popups.Count >= 2, "the sub-menu is open")
+        SparkShots.Check(w, "small-menu-new")
+        w.UIRoot.CloseAllPopups()
+        // a row of the sub-menu does what the full mode's does: New > Markdown makes a document, the mode stays small
+        var before = w.Open.Count
+        List<UI.MenuItem> newItems = w.hamburgerNew.Items
+        var click = newItems[1].OnClick
+        click()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(before + 1, w.Open.Count)
+        Testing.Assert.IsTrue(w.Small)
+        w.Services.Shutdown()
+    }
+
+    [Test "Open in the small mode takes a project (.fireproj) and a solution (.firesln): it is opened as the project it is - the full mode, the Solution Explorer -, not as a text; in the full mode Open File shows its text as before"]
+    undefined OpenTakesProjects() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-small-open")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "P"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "P", "main.fire"), "print(\"p\")\n")
+        var proj = IO.Path.Combine(dir, "P", "P.fireproj")
+        IO.File.WriteAllText(proj, "{ \"format\": 1, \"name\": \"P\", \"entry\": \"main.fire\" }\n")
+        var sln = IO.Path.Combine(dir, "S.firesln")
+        IO.File.WriteAllText(sln, "{ \"format\": 1, \"projects\": [ \"P/P.fireproj\" ] }\n")
+        Testing.Assert.IsTrue(SparkApp.Workbench.IsWorkspaceFile(proj))
+        Testing.Assert.IsTrue(SparkApp.Workbench.IsWorkspaceFile("C:\\x\\Y.FIRESLN"))
+        Testing.Assert.IsFalse(SparkApp.Workbench.IsWorkspaceFile(IO.Path.Combine(dir, "P", "main.fire")))
+        Testing.Assert.IsFalse(SparkApp.Workbench.IsWorkspaceFile(undefined))
+        foreach (file in [proj, sln]) {
+            var w = SparkShots.Make("small-open")
+            w.SetSmallMode(true)
+            SparkShots.Settle(w)
+            Testing.Assert.IsTrue(w.Small)
+            w.Answer = file
+            w.OpenFile(w)
+            w.Answer = undefined
+            Testing.Assert.IsFalse(w.Small, "the full mode: " + file)
+            Testing.Assert.AreEqual(file, w.Explorer.Workspace)
+            Testing.Assert.IsTrue(w.OpenOfPath(file) == undefined, "not opened as a text")
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Explorer.Opening }, 30000), "the plan is read")
+            Testing.Assert.AreEqual("", w.Explorer.Problem)
+            // the full mode: Open File shows the file as text (Open Project or Solution is the row for the project)
+            w.Answer = file
+            w.OpenFile(w)
+            w.Answer = undefined
+            Testing.Assert.IsTrue(w.OpenOfPath(file) != undefined)
+            Testing.Assert.IsFalse(w.Small)
+            w.Services.Shutdown()
+        }
+        // a file that is no project stays a document of the small mode
+        var w2 = SparkShots.Make("small-open-file")
+        w2.SetSmallMode(true)
+        w2.Answer = IO.Path.Combine(dir, "P", "main.fire")
+        w2.OpenFile(w2)
+        w2.Answer = undefined
+        Testing.Assert.IsTrue(w2.Small)
+        Testing.Assert.IsTrue(w2.OpenOfPath(IO.Path.Combine(dir, "P", "main.fire")) != undefined)
+        w2.Services.Shutdown()
+    }
+
+    // the tools of a strip as text: the text of each button (a pressed one with *), "|" a separator, "[value]" a drop-down
+    static string Strip(any holder) {
+        var parts = new List<string>()
+        foreach (child in holder.Children) {
+            if (child is of UI.Docking.ToolStrip) { return SmallMenuTests.Strip(child) }
+        }
+        foreach (child in holder.Children) {
+            if (child is of UI.Docking.ToolStripSplitButton) {
+                var s = child!UI.Docking.ToolStripSplitButton
+                parts.Add("[" + s.Text + "]")
+            } else if (child is of UI.Docking.ToolStripButton) {
+                var b = child!UI.Docking.ToolStripButton
+                parts.Add(b.Text + (b.IsChecked ? "*" : ""))
+            } else if (child is of UI.Docking.ToolStripSeparator) { parts.Add("|") }
+        }
+        return ",".Join(parts)
+    }
+
+    [Test "the Markdown editor in the small mode: the view is in the pill of the title bar, the tools of the canvas at its right as symbols, and the tools one edits with - the format tools, Color and Fill as coloured symbols, Delete - in a strip of the editor; the full mode has all of them in the strip of the editor"]
+    undefined MarkdownToolsOfTheSmallMode() {
+        var w = SparkShots.Make("small-markdown")
+        w.SetSmallMode(true)
+        var file = SparkShots.Sample("small-tools.xmd", "# Plan\n\nSome **text**.\n\n[container]: <x=20 y=120 w=160> \"box\"\n\nA box\n\n[/]: <>\n\n[container]: <x=200 y=120 w=160> \"box2\"\n\nAnother\n\n[/]: <>\n")
+        Testing.Assert.IsTrue(w.OpenPath(file))
+        SparkShots.Settle(w)
+        var d = w.ActiveDocument
+        var e = d.Editor!SparkMarkdown.MarkdownEditor
+        e.SetMode(1)
+        SparkShots.Settle(w)
+        var bar = e.Tools()
+        // where each tool goes (spark.api 1.12, ToolItem.Place)
+        Testing.Assert.AreEqual("editor", bar.Find("format.bold").Place)
+        Testing.Assert.AreEqual("editor", bar.Find("format.heading").Place)
+        Testing.Assert.AreEqual("editor", bar.Find("canvas.color").Place)
+        Testing.Assert.AreEqual("editor", bar.Find("canvas.fill").Place)
+        Testing.Assert.AreEqual("editor", bar.Find("canvas.delete").Place)
+        Testing.Assert.AreEqual("", bar.Find("canvas.tool").Place)
+        Testing.Assert.AreEqual("", bar.Find("markdown.mode").Place)
+        Testing.Assert.AreEqual(8, bar.Find("canvas.tool").ChoiceIcons.Count)
+        // the pill: the view; the right of the title bar: the tools of the canvas as symbols (Select pressed), Embed, Fit, the pages of the help
+        Testing.Assert.AreEqual("[Text and Preview]", SmallMenuTests.Strip(w.pillSelectors))
+        Testing.Assert.AreEqual("Back,Forward,Help,|,Select*,Container,Rectangle,Ellipse,Arrow,Pen,Text,Connect,Embed...,Fit", SmallMenuTests.Strip(w.titleTools))
+        any titleStrip = w.titleTools.Children[0]
+        foreach (child in titleStrip.Children) {
+            if (child is of UI.Docking.ToolStripButton) {
+                var b = child!UI.Docking.ToolStripButton
+                Testing.Assert.IsTrue(b.Icon != undefined && !b.ShowText, b.Text + " is a symbol")
+                Testing.Assert.IsTrue(b.ToolTip != "", b.Text + " has a tooltip")
+            }
+        }
+        // the strip of the editor: the format tools, then Color, Fill and Delete
+        Testing.Assert.IsTrue(d.Strip != undefined, "the editor has a strip in the small mode")
+        var strip = SmallMenuTests.Strip(d.Page)
+        Testing.Assert.IsTrue(strip.StartsWith("[Heading 1],Bold,Italic,Strikethrough,Code,|,Bulleted list,"), strip)
+        Testing.Assert.IsTrue(strip.EndsWith(",Link,Code block,Horizontal rule,|,[Color (Default)],[Fill (Default)],Delete"), strip)
+        Testing.Assert.IsFalse(strip.Contains("Select") || strip.Contains("Help") || strip.Contains("Text and Preview"), strip)
+        // Color and Fill: the symbol alone - an outline, a filled rectangle - in the colour that is chosen
+        UI.Docking.ToolStripSplitButton color = undefined
+        UI.Docking.ToolStripSplitButton fill = undefined
+        foreach (child in d.Strip.Children) {
+            if (child is of UI.Docking.ToolStripSplitButton) {
+                var s = child!UI.Docking.ToolStripSplitButton
+                if (s.Text.StartsWith("Color")) { color = s }
+                if (s.Text.StartsWith("Fill")) { fill = s }
+            }
+        }
+        Testing.Assert.IsTrue(color != undefined && fill != undefined)
+        Testing.Assert.IsTrue(color.Icon != undefined && !color.ShowText && fill.Icon != undefined && !fill.ShowText)
+        Testing.Assert.IsTrue(color.Foreground == undefined, "the default: the colour of the text")
+        Testing.Assert.AreEqual(-1, bar.Find("canvas.color").IconColor)
+        bar.Find("canvas.color").Choose(1)
+        bar.Find("canvas.fill").Choose(5)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(0xE5484D, bar.Find("canvas.color").IconColor)
+        Testing.Assert.AreEqual(0x147AD0, bar.Find("canvas.fill").IconColor)
+        Testing.Assert.AreEqual(0xE5484D, SparkMarkdown.CanvasPart.Rgb("#e5484d"))
+        Testing.Assert.AreEqual(-1, SparkMarkdown.CanvasPart.Rgb(""))
+        foreach (child in d.Strip.Children) {
+            if (child is of UI.Docking.ToolStripSplitButton) {
+                var s = child!UI.Docking.ToolStripSplitButton
+                if (s.Text == "Red") {
+                    Testing.Assert.AreEqual(UI.Theme.ColorOf(new SolidBrush(UI.Theme.FromRgb(0xE5484D)), 0), UI.Theme.ColorOf(s.Foreground, 0))
+                    Testing.Assert.IsTrue(s.ToolTip.EndsWith(": Red"), s.ToolTip)
+                    color = s
+                }
+                if (s.Text == "Blue") { fill = s }
+            }
+        }
+        Testing.Assert.AreEqual("Red", color.Text)
+        Testing.Assert.AreEqual("Blue", fill.Text)
+        // a tool chosen by its symbol in the title bar
+        titleStrip = w.titleTools.Children[0]
+        UI.Docking.ToolStripButton rect = undefined
+        foreach (child in titleStrip.Children) {
+            if (child is of UI.Docking.ToolStripButton && child!UI.Docking.ToolStripButton.Text == "Rectangle") { rect = child!UI.Docking.ToolStripButton }
+        }
+        rect.Click()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("rect", e.Canvas.Surface.Tool)
+        Testing.Assert.IsTrue(SmallMenuTests.Strip(w.titleTools).Contains(",Select,Container,Rectangle*,"), SmallMenuTests.Strip(w.titleTools))
+        SparkShots.Check(w, "small-markdown-tools")
+        // Preview: nothing to edit with - the editor has no strip
+        e.SetMode(2)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(d.Strip == undefined, "no strip in Preview")
+        e.SetMode(1)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(d.Strip != undefined)
+        // the full mode: one strip in the editor with everything, the tools of the canvas as symbols there, too
+        w.SetSmallMode(false)
+        SparkShots.Settle(w)
+        strip = SmallMenuTests.Strip(d.Page)
+        Testing.Assert.IsTrue(strip.StartsWith("[Text and Preview],|,[Heading 1],Bold,"), strip)
+        Testing.Assert.IsTrue(strip.Contains(",Select,Container,Rectangle*,Ellipse,Arrow,Pen,Text,Connect,Embed...,Fit,|,[Red],[Blue],Delete"), strip)
+        w.Services.Shutdown()
+    }
+}

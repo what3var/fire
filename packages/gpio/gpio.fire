@@ -133,6 +133,7 @@ namespace Gpio {
             this.Check()
             if (!__GpioConfigure(this.handle, 0, pull, edge, 0)) { Gpio.Errors.Throw() }
             this.direction = 0
+            if (this.chip == "sim") { Gpio.SimLink.Changed(false) }
             return this
         }
 
@@ -143,6 +144,7 @@ namespace Gpio {
             if (initial) { v = 1 }
             if (!__GpioConfigure(this.handle, 1, 0, 0, v)) { Gpio.Errors.Throw() }
             this.direction = 1
+            if (this.chip == "sim") { Gpio.SimLink.Changed(true) }
             return this
         }
 
@@ -151,6 +153,8 @@ namespace Gpio {
             this.Check()
             var v = __GpioRead(this.handle)
             if (v < 0) { Gpio.Errors.Throw() }
+            // (a simulation that runs alongside may have moved the lines)
+            if (this.chip == "sim") { Gpio.SimLink.Changed(false) }
             return v == 1
         }
 
@@ -165,6 +169,7 @@ namespace Gpio {
             var v = 0
             if (value) { v = 1 }
             if (!__GpioWrite(this.handle, v)) { Gpio.Errors.Throw() }
+            if (this.chip == "sim") { Gpio.SimLink.Changed(true) }
         }
 
         // Flips an output; returns the new level.
@@ -229,6 +234,46 @@ namespace Gpio {
             if (this.closed) { return }
             this.closed = true
             if (this.handle >= 0) { __GpioClose(this.handle) }
+            if (this.chip == "sim") { Gpio.SimLink.Changed(true) }
+        }
+    }
+
+    // The simulated chip "sim" of a program that the editor runs (spark, in the VM): the chip lives in the program, the editor has its own - so the program
+    // tells the editor the levels of its lines whenever they changed (DeviceHost.Report, as the port `gpio:gpiosim`): the editor shows them in its device list
+    // at `gpiosim` and in its packet trace. Without such a host (a native build, a board, the VM alone) nothing happens.
+    class SimLink {
+        // the levels reported last (-1: none yet)
+        static defined int last = -1
+        // > 0: a port sets several lines - the report waits for the last one
+        static defined int held = 0
+
+        /// The identifier the simulated chip has as a device (GpioDriver).
+        public static string Identifier() { return "gpio:gpiosim" }
+
+        /// The levels of all lines of the simulated chip (bit n = line n).
+        public static defined int Levels() {
+            var levels = 0
+            var n = Gpio.Sim.Lines()
+            for (var line = 0; line < n; line = line + 1) {
+                if (__GpioSimLevel(line) == 1) { levels = levels | (1 << line) }
+            }
+            return levels
+        }
+
+        public static undefined Hold() { Gpio.SimLink.held = Gpio.SimLink.held + 1 }
+
+        public static undefined Release(bool sent) {
+            Gpio.SimLink.held = Gpio.SimLink.held - 1
+            Gpio.SimLink.Changed(sent)
+        }
+
+        /// The lines may have changed (`sent`: the program set one; false: something outside did): the host hears the new levels, once.
+        public static undefined Changed(bool sent) {
+            if (Gpio.SimLink.held > 0 || !DeviceHost.TakesReports()) { return }
+            var levels = Gpio.SimLink.Levels()
+            if (levels == Gpio.SimLink.last) { return }
+            Gpio.SimLink.last = levels
+            DeviceManager.Host.Report(Gpio.SimLink.Identifier(), sent, levels)
         }
     }
 
@@ -240,10 +285,12 @@ namespace Gpio {
         // Connects two lines: what one drives, the other sees.
         public static undefined Wire(defined int a, defined int b) {
             if (!__GpioSimWire(a, b)) { Gpio.Errors.Throw() }
+            Gpio.SimLink.Changed(false)
         }
 
         public static undefined Unwire(defined int a, defined int b) {
             if (!__GpioSimUnwire(a, b)) { Gpio.Errors.Throw() }
+            Gpio.SimLink.Changed(false)
         }
 
         // Drives a line from outside (a button, a sensor): true high, false low. A pin that is an output fights with it (low wins).
@@ -251,11 +298,13 @@ namespace Gpio {
             var v = 0
             if (level) { v = 1 }
             if (!__GpioSimDrive(line, v)) { Gpio.Errors.Throw() }
+            Gpio.SimLink.Changed(false)
         }
 
         // Lets go of a line that was driven from outside.
         public static undefined Release(defined int line) {
             if (!__GpioSimDrive(line, -1)) { Gpio.Errors.Throw() }
+            Gpio.SimLink.Changed(false)
         }
 
         // The level on a line, whoever drives it.
@@ -273,7 +322,10 @@ namespace Gpio {
         }
 
         // Removes all wires and drives (the open pins stay open).
-        public static undefined Reset() { __GpioSimReset() }
+        public static undefined Reset() {
+            __GpioSimReset()
+            Gpio.SimLink.Changed(false)
+        }
     }
 }
 
@@ -285,6 +337,8 @@ namespace Gpio {
         string chip
         defined int width
         List<any> pins
+        // the levels the host heard last from Read (-1: none)
+        defined int traced = -1
 
         construct(Driver driver, string name, string chip, defined int width) : base(driver, name) {
             this.chip = chip
@@ -295,6 +349,9 @@ namespace Gpio {
 
         /// <summary>The chip of the platform ("gpiochip0", "gpio", "sim").</summary>
         public string Chip { get { return this.chip } }
+
+        // true: this is the simulated chip and the editor hears its levels from SimLink (the port then does not trace them a second time)
+        bool Linked() { return this.chip == "sim" && this.name == "gpiosim" && DeviceHost.TakesReports() }
 
         /// <summary>How many lines the port has.</summary>
         public defined int Lines { get { return this.width } }
@@ -315,6 +372,9 @@ namespace Gpio {
         /// <summary>The levels of all lines (bit n = line n). Throws NotSupportedException if the port cannot be read as a whole.</summary>
         public override any Read() {
             var value = 0
+            var linked = this.Linked()
+            // (the simulated chip under the editor reports its levels itself when they changed - SimLink: once for the whole port)
+            if (linked) { Gpio.SimLink.Hold() }
             try {
                 for (int line = 0; line < this.width; line++) {
                     var pin = this.PinAt(line)
@@ -323,14 +383,23 @@ namespace Gpio {
                 }
             } catch (GpioException e) {
                 throw new NotSupportedException("The port '" + this.Identifier() + "' cannot be read as a whole: " + e.Message)
+            } finally {
+                if (linked) { Gpio.SimLink.Release(false) }
             }
-            DeviceManager.Host.Trace(this, false, value)
+            // (the host hears the levels when they changed, not with every read of a loop that polls)
+            if (!linked && value != this.traced) {
+                this.traced = value
+                DeviceManager.Host.Trace(this, false, value)
+            }
             return value
         }
 
         /// <summary>Sets all lines (bit n = line n) as outputs. Throws NotSupportedException if the port cannot be written as a whole.</summary>
         public override bool Write(any data) {
             int value = data
+            var linked = this.Linked()
+            // (one report for the whole port, not one per line)
+            if (linked) { Gpio.SimLink.Hold() }
             try {
                 for (int line = 0; line < this.width; line++) {
                     var pin = this.PinAt(line)
@@ -339,8 +408,13 @@ namespace Gpio {
                 }
             } catch (GpioException e) {
                 throw new NotSupportedException("The port '" + this.Identifier() + "' cannot be written as a whole: " + e.Message)
+            } finally {
+                if (linked) { Gpio.SimLink.Release(true) }
             }
-            DeviceManager.Host.Trace(this, true, value)
+            if (!linked) {
+                this.traced = -1
+                DeviceManager.Host.Trace(this, true, value)
+            }
             return true
         }
 

@@ -61,6 +61,7 @@
     "white": "White",
     "save.hint": "This is a canvas: it is saved as .xmd, a Markdown file that spark opens as a canvas.",
     "embed.done": "Embedded {file}.",
+    "task.changed": "{file} changed meanwhile: it was read again.",
     "delete": "Delete",
     "delete.tip": "Delete the selection (Del)",
     "fit": "Fit",

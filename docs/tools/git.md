@@ -198,8 +198,9 @@ and nothing is stored by spark.
 * **Repository view** (*Git > Repository*, the status bar): a window of its own, modal for spark (Escape or *Close*). Left: the **head**, the **branches** (`*` the current one, how far each is from its
   server), the **servers'** branches, the **tags** and the **stashes**; a click on one chooses its commit, a double click on a branch switches to it. Middle: the **commits of all branches** (also
   those of the servers and the tags), newest first, as a **graph**: a lane for every line that is open, a ring for a merge, the commit you are on circled; names as chips at their commits (blue the
-  branches, `*` the current one, orange the servers', yellow the tags); id, date and author at the right. They are read in pages of 300 (the last row reads the next page). Above: **Fetch**, **Pull**,
-  **Push**, **Stash...**, **Refresh**, and three filters - the text of the message, the author, a path - applied with Enter (or after you stopped typing; the lines of the graph are left out while a
+  branches, `*` the current one, orange the servers', yellow the tags); id, date and author at the right. They are read in pages of 300 (the last row reads the next page). Above, in a **tool strip of symbols**: **Fetch**, **Pull**,
+  **Push**, **Stash...**, **Refresh** (the text stands beside the symbol only at *Fetch* - its arrow would be taken for Pull - and at *Stash...*, which is used rarely; every one
+  has a tooltip with its name and what it does), and three filters - the text of the message, the author, a path - applied with Enter (or after you stopped typing; the lines of the graph are left out while a
   filter is on). Right: the header of the commit (`git show --format=fuller`), the **files** it changed (`A` / `M` / `D` / `R`; against the first parent for a merge, a root commit against nothing)
   and the **changes** of the file you pick.
   * The **context menu of a commit** (right click): *Check out* (a detached head), *New branch here...*, *New tag here...*, *Cherry-pick onto main...*, *Revert...*, *Merge into main...*, *Rebase main

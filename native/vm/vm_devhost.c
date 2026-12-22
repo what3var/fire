@@ -12,13 +12,21 @@
  *   text in the payload, the result its length or -1), 5 default, 6 manager_shared, 7 shared(a), 8 availability(a), 9 test_availability(a), 10 connected(a),
  *   11 port_name(a; text), 12 connect(a), 13 disconnect(a), 14 write(a, payload: the bytes), 15 send_command(a, payload: the text), 16 poll(a, payload:
  *   i32 room; the result the length of the next packet or -1, the packet in the payload when it fits - else kept for the next poll)
- * Received data is not pushed: poll asks (the library polls for it anyway). A broken connection makes every call fail (no device, nothing sent). */
+ * Received data is not pushed: poll asks (the library polls for it anyway). A broken connection makes every call fail (no device, nothing sent).
+ * A write to the handle -2 (VM_DEV_REPORT_HANDLE) is a report, not a write to a device: a device of the program's own drivers - the simulated GPIO chip -
+ * tells the host what happened on it (payload: the identifier, a 0 byte, 1 sent / 0 received, the data; DeviceHost.Report of the package devices). The
+ * program does not wait for the answer of a report (the host answers when its loop comes round - a program that sets a line in a loop would run at the pace
+ * of the host): the answers that are still to come are read before the answer of the next call, and after VM_DEV_REPORTS_OPEN reports the VM waits for
+ * them (so neither side's buffer fills up). */
 
 enum { VM_DEV_HELLO = 0, VM_DEV_REFRESH, VM_DEV_COUNT, VM_DEV_HANDLE_AT, VM_DEV_IDENTIFIER, VM_DEV_DEFAULT, VM_DEV_MANAGER_SHARED, VM_DEV_SHARED,
        VM_DEV_AVAILABILITY, VM_DEV_TEST_AVAILABILITY, VM_DEV_CONNECTED, VM_DEV_PORT_NAME, VM_DEV_CONNECT, VM_DEV_DISCONNECT, VM_DEV_WRITE,
        VM_DEV_SEND_COMMAND, VM_DEV_POLL };
 
+enum { VM_DEV_REPORT_HANDLE = -2, VM_DEV_REPORTS_OPEN = 64 };
+
 static dbg_socket g_vmDevSock = DBG_NO_SOCKET;
+static int g_vmDevOpenReports;         /* reports whose answer was not read yet */
 static dbg_mutex g_vmDevLock;
 static unsigned char* g_vmDevAnswer;   /* the payload of the last answer */
 static uint32_t g_vmDevAnswerLen, g_vmDevAnswerCap;
@@ -42,6 +50,30 @@ static bool vmDevRecvAll(unsigned char* p, size_t n) {
 static void vmDevPut32(unsigned char* p, uint32_t v) { p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); p[2] = (unsigned char)(v >> 16); p[3] = (unsigned char)(v >> 24); }
 static uint32_t vmDevGet32(const unsigned char* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
 
+static void vmDevBroken(void) {
+    dbgCloseSocket(g_vmDevSock);
+    g_vmDevSock = DBG_NO_SOCKET;
+    g_vmDevAnswerLen = 0;
+    g_vmDevOpenReports = 0;
+}
+/* Reads the answers of the reports that were not waited for (with the lock held); false: the connection is gone. */
+static bool vmDevDrainReports(void) {
+    unsigned char ahead[8], skip[64];
+    while (g_vmDevOpenReports > 0) {
+        uint32_t n;
+        if (!vmDevRecvAll(ahead, sizeof ahead)) return false;
+        n = vmDevGet32(ahead);
+        if (n < 4 || n > (64u << 20)) return false;
+        n -= 4;
+        while (n > 0) {
+            uint32_t k = n < sizeof skip ? n : (uint32_t)sizeof skip;
+            if (!vmDevRecvAll(skip, k)) return false;
+            n -= k;
+        }
+        g_vmDevOpenReports--;
+    }
+    return true;
+}
 /* One call (with the lock held): the result, the payload of the answer in g_vmDevAnswer. `failed` when the connection is gone. */
 static int32_t vmDevCallLocked(int op, int32_t a, const void* payload, uint32_t size, int32_t failed) {
     unsigned char head[9], ahead[8];
@@ -50,7 +82,14 @@ static int32_t vmDevCallLocked(int op, int32_t a, const void* payload, uint32_t 
     vmDevPut32(head, 5 + size);
     head[4] = (unsigned char)op;
     vmDevPut32(head + 5, (uint32_t)a);
-    if (!vmDevSendAll(head, sizeof head) || (size > 0 && !vmDevSendAll((const unsigned char*)payload, size)) || !vmDevRecvAll(ahead, sizeof ahead)) goto broken;
+    if (!vmDevSendAll(head, sizeof head) || (size > 0 && !vmDevSendAll((const unsigned char*)payload, size))) goto broken;
+    if (op == VM_DEV_WRITE && a == VM_DEV_REPORT_HANDLE) {
+        /* a report: its answer is read later */
+        g_vmDevOpenReports++;
+        if (g_vmDevOpenReports >= VM_DEV_REPORTS_OPEN && !vmDevDrainReports()) goto broken;
+        return 1;
+    }
+    if (!vmDevDrainReports() || !vmDevRecvAll(ahead, sizeof ahead)) goto broken;
     n = vmDevGet32(ahead);
     if (n < 4 || n > (64u << 20)) goto broken;
     g_vmDevAnswerLen = n - 4;
@@ -63,9 +102,7 @@ static int32_t vmDevCallLocked(int op, int32_t a, const void* payload, uint32_t 
     if (g_vmDevAnswerLen > 0 && !vmDevRecvAll(g_vmDevAnswer, g_vmDevAnswerLen)) goto broken;
     return (int32_t)vmDevGet32(ahead + 4);
 broken:
-    dbgCloseSocket(g_vmDevSock);
-    g_vmDevSock = DBG_NO_SOCKET;
-    g_vmDevAnswerLen = 0;
+    vmDevBroken();
     return failed;
 }
 static int32_t vmDevCall(int op, int32_t a, const void* payload, uint32_t size, int32_t failed) {
@@ -116,6 +153,24 @@ static int32_t vmDevPoll(int32_t handle, uint8_t* buffer, int32_t size) {
     return r;
 }
 
+/* The end of the program: the answers of the reports that were not waited for are read first (at most a second each), so the host has taken every report
+ * before the connection goes - a connection closed with unread answers is reset, and a reset may cost the host the last reports. */
+static void vmDevHostExit(void) {
+    if (g_vmDevSock == DBG_NO_SOCKET || g_vmDevOpenReports <= 0) return;
+    {
+#if defined(_WIN32)
+        DWORD wait = 1000;
+        setsockopt(g_vmDevSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&wait, sizeof wait);
+#else
+        struct timeval wait;
+        wait.tv_sec = 1;
+        wait.tv_usec = 0;
+        setsockopt(g_vmDevSock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&wait, sizeof wait);
+#endif
+    }
+    if (!vmDevDrainReports()) vmDevBroken();
+}
+
 /* FIRE_DEVICE_HOST=tcp:HOST:PORT;token=T: connects and says hello; then the `dev_*` of `host` go there. Nothing happens without the variable or without an
  * answer (the library then takes the devices of the platform). */
 static void vmDevHostInstall(fire_host* host) {
@@ -163,6 +218,7 @@ static void vmDevHostInstall(fire_host* host) {
         g_vmDevSock = DBG_NO_SOCKET;
         return;
     }
+    atexit(vmDevHostExit);
     host->dev_refresh = vmDevRefresh;
     host->dev_count = vmDevCount;
     host->dev_handle_at = vmDevHandleAt;

@@ -318,6 +318,11 @@ class ExtTests {
         foreach (item in bar.Items) {
             Spark.ToolItem t = item
             if (t.Kind == Spark.ToolKind.Separator || t.Icon == "") { continue }
+            // (Color and Fill of the canvas are drawn: the outline of a rectangle and a filled one, in the colour that is chosen - no symbol of the font)
+            if (t.Id == "canvas.color" || t.Id == "canvas.fill") {
+                Testing.Assert.IsTrue(t.IconOnly && SparkApp.Icons.Named(t.Icon) != undefined, what + ": " + t.Id)
+                continue
+            }
             Testing.Assert.IsTrue(SparkApp.Icons.Glyph(t.Icon) != undefined, what + ": " + t.Id + " " + t.Icon)
             n = n + 1
         }

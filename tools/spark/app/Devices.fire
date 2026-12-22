@@ -43,9 +43,10 @@ namespace SparkApp {
     // The list of the Devices panel (the former src/fire.Editor/Panels/DevicesPanelControl): the drivers as headings, their devices with a round mark of their state
     // (green connected, the accent colour available, red unavailable, an empty ring unchecked), the name, the description, the state and a star for the
     // default device. A simulated device (the loopback device, a `...sim` device) has a second line with its state: "No Messages", its last message (the
-    // text when every byte is printable, else the bytes in hex; cut with an ellipsis at the edge) or - a GPIO port - the levels of its pins as narrow
-    // upright bars (filled 1, outlined 0), with the number of a pin before the first, before every pin that does not follow the one before and before
-    // every 8th. The second line belongs to its device: a click on it chooses the device.
+    // text when every byte is printable, else the bytes in hex; cut with an ellipsis at the edge) or - a GPIO port - the levels of its pins as boxes of
+    // one width (8 pixels: whole device pixels at every usual UI scale), grey for 0 and wine red for 1, each in two shades that take turns from pin to
+    // pin, with the number of a pin before the first, before every pin that does not follow the one before and before every 8th. The second line
+    // belongs to its device: a click on it chooses the device.
     class DeviceView : UI.ListBox {
         public List<DeviceRow> Entries
         // the row that was chosen before (the keys move over the second lines)
@@ -146,13 +147,11 @@ namespace SparkApp {
             if (chosen) {
                 root.Box(x + 2, y, w - 4, h, theme.Selection, undefined, UI.M.Min(theme.Radius, 3))
                 text = theme.SelectionText
-                // (the bars of the pins in the colour of the chosen text: the accent would vanish in the selection)
-                accent = UI.Theme.RgbOf(UI.Theme.ColorOf(theme.SelectionText, 0xFFFFFF))
             }
             var left = x + 36
             var right = x + w - 6
             if (row.Gpio) {
-                this.DrawPins(root, row, left, right, y, h, ty, accent, text)
+                this.DrawPins(root, row, left, right, y, h, ty, text, chosen)
                 return
             }
             if (!row.HasMessage) {
@@ -164,19 +163,36 @@ namespace SparkApp {
             this.DrawString(root, left, ty, this.Fit(root, arrow + row.Text, right - left), text)
         }
 
-        // The levels of the pins of a GPIO port: a narrow bar per pin, the number of the pin before the first, before a pin that does not follow the one
-        // before and before every 8th; what does not fit ends with an ellipsis.
-        undefined DrawPins(UI.Root root, DeviceRow row, defined int left, defined int right, defined int y, defined int h, defined int ty, defined int accent, Brush text) {
-            var theme = root.Theme
-            var bw = 5
+        // The width of the box of a pin (logical pixels). 8: every UI scale that is a multiple of 1/8 (100 %, 125 %, 150 %, 175 %, 200 %, ...) gives a
+        // whole number of device pixels, so every box is as wide as the next one. The boxes stand side by side without a gap (their colours tell them apart).
+        public static defined int PinBox() { return 8 }
+
+        // The colour of the box of a pin: grey for 0 (and for a level that was not read yet), wine red for 1 - each in two shades that take turns by the
+        // number of the pin (even: the first), so two neighbours never look the same; the greys follow the theme (darker on a dark one).
+        public static defined int PinColor(defined int pin, bool high, bool dark) {
+            var odd = (pin & 1) == 1
+            if (high) { return odd ? 0xC2334F : 0x9A1B33 }
+            if (dark) { return odd ? 0x626262 : 0x4A4A4A }
+            return odd ? 0xA6A6A6 : 0xC4C4C4
+        }
+
+        // The levels of the pins of a GPIO port: a box per pin (PinBox wide, all the same), the number of the pin before the first, before a pin that does
+        // not follow the one before and before every 8th; what does not fit ends with an ellipsis.
+        // On a chosen row the boxes stand on a plate in the colour of the list (a frame of one pixel around each group): the selection is a red of its
+        // own, the reds of the boxes would not stand out against it.
+        undefined DrawPins(UI.Root root, DeviceRow row, defined int left, defined int right, defined int y, defined int h, defined int ty, Brush text, bool chosen = false) {
+            var bw = DeviceView.PinBox()
             var bh = UI.M.Min(12, h - 8)
             var by = y + (h - bh) / 2
-            var fill = new SolidBrush(UI.Theme.Mix(accent, accent, 0.0))
-            var dim = UI.Theme.RgbOf(UI.Theme.ColorOf(theme.TextDisabled, 0x808080))
-            var line = new Pen(UI.Theme.Mix(dim, dim, 0.0), 1)
+            var dark = root.Dark
+            // (four brushes for the row, not one per box)
+            var colors = [DeviceView.PinColor(0, false, dark), DeviceView.PinColor(1, false, dark), DeviceView.PinColor(0, true, dark), DeviceView.PinColor(1, true, dark)]
+            var brushes = new List<Brush>()
+            foreach (c in colors) { brushes.Add(new SolidBrush(UI.Theme.Mix(c, c, 0.0))) }
             var dotsW = this.TextWidth(root, "…") + 2
             var bx = left
             var run = 0
+            var before = 0
             var pins = row.Pins
             for (var k = 0; k < pins.Count; k = k + 1) {
                 var pin = pins[k]
@@ -184,24 +200,26 @@ namespace SparkApp {
                 var room = right - (k < pins.Count - 1 ? dotsW : 0)
                 if (label) {
                     run = 0
-                    if (k > 0) { bx = bx + 5 }
+                    if (k > 0) { bx = bx + 6 }
                     var number = "" + pin
                     var nw = this.TextWidth(root, number)
-                    if (bx + nw + 3 + bw > room) {
+                    if (bx + nw + 4 + bw > room) {
                         this.DrawString(root, bx, ty, "…", text)
                         return
                     }
                     this.DrawString(root, bx, ty, number, text)
-                    bx = bx + nw + 3
+                    bx = bx + nw + 4
                 }
                 if (bx + bw > room) {
-                    this.DrawString(root, bx, ty, "…", text)
+                    this.DrawString(root, bx + 2, ty, "…", text)
                     return
                 }
                 var high = row.Levels >= 0 && pin >= 0 && pin < 63 && ((row.Levels >> pin) & 1) == 1
-                if (high) { root.Box(bx, by, bw, bh, fill, undefined, 0) }
-                else { root.Box(bx, by, bw, bh, undefined, line, 0) }
-                bx = bx + bw + 2
+                if (chosen) { root.Renderer.FillRect(bx - 1, by - 1, bw + 2, bh + 2, root.Theme.Panel) }
+                if (chosen && run > 0) { root.Renderer.FillRect(bx - bw, by, bw, bh, brushes[before]) }
+                before = (high ? 2 : 0) + (pin & 1)
+                root.Renderer.FillRect(bx, by, bw, bh, brushes[before])
+                bx = bx + bw
                 run = run + 1
             }
         }

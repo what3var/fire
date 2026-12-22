@@ -10,12 +10,37 @@
         <Image Name="appIcon" Width="20" Height="20" Margin="0,0,8,0" VerticalAlign="Center" ToolTip="spark"/>
         <Button Name="hamburger" Icon="{Expr SparkApp.Icons.Menu()}" Width="34" Height="30" ToolTip="{I18n spark:hamburger.tip}" OnClick="OpenHamburger">
           <ContextMenu>
-            <MenuItem Header="{I18n spark:hamburger.new}" Icon="{Expr SparkApp.Icons.NewScript()}" Shortcut="Ctrl+N" OnClick="NewScript"/>
-            <MenuItem Header="{I18n spark:hamburger.open}" Icon="{Expr SparkApp.Icons.Open()}" Shortcut="Ctrl+O" OnClick="OpenFile"/>
+            <!-- New: everything File > New of the full mode has (a project or a solution switches to the full mode) -->
+            <MenuItem Name="hamburgerNew" Header="{I18n spark:hamburger.new}" Icon="{Expr SparkApp.Icons.NewFile()}">
+              <MenuItem Header="{I18n spark:menu.file.new.script}" Icon="{Expr SparkApp.Icons.NewScript()}" Shortcut="Ctrl+N" OnClick="NewScript"/>
+              <MenuItem Header="{I18n spark:menu.file.new.markdown}" Shortcut="Ctrl+Shift+N" OnClick="NewMarkdown"/>
+              <MenuItem Header="{I18n spark:menu.file.new.image}" ToolTip="{I18n spark:menu.file.new.image.tip}" OnClick="NewRasterImage"/>
+              <MenuItem Header="{I18n spark:menu.file.new.circuit}" OnClick="NewCircuit"/>
+              <MenuItem Header="{I18n spark:menu.file.new.blocks}" OnClick="NewBlocks"/>
+              <MenuItem Header="{I18n spark:menu.file.new.mesh}" OnClick="NewMesh"/>
+              <MenuItem Header="{I18n spark:menu.file.new.datamodel}" OnClick="NewDataModel"/>
+              <MenuSeparator/>
+              <MenuItem Header="{I18n spark:menu.file.new.project}" Icon="{Expr SparkApp.Icons.NewProject()}" OnClick="NewProject"/>
+              <MenuItem Header="{I18n spark:menu.file.new.solution}" OnClick="NewSolution"/>
+            </MenuItem>
+            <!-- (Open takes a project or a solution, too: Commands.OpenFile) -->
+            <MenuItem Header="{I18n spark:hamburger.open}" ToolTip="{I18n spark:hamburger.open.tip}" Icon="{Expr SparkApp.Icons.Open()}" Shortcut="Ctrl+O" OnClick="OpenFile"/>
             <MenuItem Header="{I18n spark:hamburger.build}" Icon="{Expr SparkApp.Icons.Build()}" OnClick="Build"/>
             <MenuSeparator/>
             <MenuItem Header="{I18n spark:hamburger.settings}" Icon="{Expr SparkApp.Icons.Settings()}" OnClick="Options"/>
             <MenuItem Header="{I18n spark:hamburger.fullMode}" OnClick="FullMode"/>
+            <!-- Help: the rows of the Help menu of the full mode -->
+            <MenuItem Name="hamburgerHelp" Header="{I18n spark:hamburger.help}" Icon="{Expr SparkApp.Icons.Help()}">
+              <MenuItem Header="{I18n spark:menu.help.welcome}" Icon="{Expr SparkApp.Icons.Home()}" OnClick="ShowWelcome"/>
+              <MenuItem Header="{I18n spark:menu.help.setup}" Icon="{Expr SparkApp.Icons.Robot()}" OnClick="FirstStartAssistant"/>
+              <MenuSeparator/>
+              <MenuItem Header="{I18n spark:menu.help.firstSteps}" ToolTip="{I18n spark:menu.help.firstSteps.tip}" Icon="{Expr SparkApp.Icons.Help()}" Shortcut="F1" OnClick="HelpFirstSteps"/>
+              <MenuItem Header="{I18n spark:menu.help.language}" ToolTip="{I18n spark:menu.help.language.tip}" OnClick="HelpLanguage"/>
+              <MenuSeparator/>
+              <MenuItem Header="{I18n spark:menu.help.samples}" Icon="{Expr SparkApp.Icons.Samples()}" OnClick="HelpSamples"/>
+              <MenuSeparator/>
+              <MenuItem Header="{I18n spark:menu.help.about}" ToolTip="{I18n spark:menu.help.about.tip}" Icon="{Expr SparkApp.Icons.Help()}" OnClick="HelpAbout"/>
+            </MenuItem>
             <MenuSeparator/>
             <MenuItem Header="{I18n spark:hamburger.exit}" Icon="{Expr SparkApp.Icons.Exit()}" Shortcut="Alt+F4" OnClick="Exit"/>
           </ContextMenu>

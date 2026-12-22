@@ -537,10 +537,10 @@ namespace SparkApp {
             this.bench.ShowDialog(new TemplateDialog(this.bench, "code", folder, this.ProjectKeyOf(IO.Path.Combine(folder, "x.fire"))))
         }
 
+        // New Solution... / New Project...: the dialog with the templates. It goes to `<home>/spark/<name>` unless the user says otherwise; New Project
+        // with an open solution proposes to add the project to it (a sub-folder of the solution).
         public undefined NewProject(bool solution) {
-            var home = IO.Directory.GetHomeDirectory()
-            var where = this.Workspace != undefined ? IO.Path.GetDirectoryName(this.Workspace) : home
-            this.bench.ShowDialog(new TemplateDialog(this.bench, "project", where, undefined))
+            this.bench.ShowDialog(new TemplateDialog(this.bench, "project", TemplateDialog.DefaultRoot(), undefined, solution))
         }
 
         public undefined Rename() {
@@ -1110,12 +1110,17 @@ namespace SparkApp {
         public undefined ForgetTemplates() { this.templates = undefined }
 
         // `forge new`: "" when it worked (the file opens; a new project or solution is opened), else why not.
-        public string FromTemplate(string scope, string template, string folder, string name, string project, bool solution) {
+        // (`add`: the new project goes into the open solution instead of being opened.)
+        public string FromTemplate(string scope, string template, string folder, string name, string project, bool solution, bool add = false) {
             var t = new Spark.Services.Templates()
             t.ForgePath = this.bench.Services.ForgePath
             var made = t.New(template, folder, name, project, solution)
             if (!made.Ok) { return made.ErrorMessage }
-            if (scope == "project") {
+            if (scope == "project" && add) {
+                if (made.Project == undefined) { return I18n.Text("spark", "dialog.emptyNeedsSolution") }
+                var why = this.Menu.AddProjectToSolution(made.Project)
+                if (why != "") { return why }
+            } else if (scope == "project") {
                 var open = made.Solution != undefined ? made.Solution : made.Project
                 if (open != undefined) { this.Open(open) }
             } else {

@@ -656,13 +656,21 @@ namespace SparkApp {
         }
     }
 
-    // A new file or project from a template of forge (`forge templates --json`, `forge new`): the templates of the scope, the name, (for a project) the
-    // folder and whether a solution goes around it.
+    // A new file or project from a template of forge (`forge templates --json`, `forge new`). Every row has two lines: the title and what it is.
+    // A file: the templates and the name. A project (the owner, 22.12.2026): the templates at the left, at the right the name, what is made - a new
+    // solution (its folder, the project in a sub-folder of it), a project added to the open solution (a sub-folder of the solution), a project alone -
+    // and where: `<home>/spark/<name>`, following the name until the user writes a folder of their own; a line below says which files are made.
     class TemplateDialog : SparkDialog {
-        public UI.ListBox List
+        public TwoLineList List
         public UI.TextBox NameBox
-        UI.TextBox folder
-        UI.CheckBox solution
+        public UI.TextBox Folder
+        // what is made: the rows of Kinds ("solution", "add" - only with an open solution -, "alone")
+        public TwoLineList KindList
+        public List<string> Kinds
+        // the whole description of the chosen template (below the templates of a project)
+        public UI.Label About
+        // the files that are made (below the folder)
+        public UI.Label Creates
         public UI.Label Problem
         public List<string> Ids
         List<string> names
@@ -670,31 +678,94 @@ namespace SparkApp {
         string scope = "code"
         string target = ""
         string project = undefined
+        // the user wrote a folder: it no longer follows the name
+        public bool FolderTouched = false
+        bool syncing = false
+        // the name the chosen template proposed
+        string proposed = ""
 
-        construct(Workbench bench, string scope, string target, string project) : base(bench, I18n.Text("spark", scope == "code" ? "dialog.newFile" : "dialog.newProject"), 560, scope == "code" ? 400 : 470) {
+        // Where new solutions and projects go unless the user says otherwise: the folder spark in the user's folder.
+        // (RootOverride: the tests' - their pictures do not show the folder of whoever runs them.)
+        public static string RootOverride = undefined
+        public static string DefaultRoot() {
+            if (TemplateDialog.RootOverride != undefined) { return TemplateDialog.RootOverride }
+            return IO.Path.Combine(IO.Directory.GetHomeDirectory(), "spark")
+        }
+
+        construct(Workbench bench, string scope, string target, string project, bool solution = true) : base(bench, I18n.Text("spark", scope == "code" ? "dialog.newFile" : "dialog.newProject"), scope == "code" ? 600 : 860, scope == "code" ? 440 : 500) {
             this.scope = scope
             this.target = target
             this.project = project
             this.Ids = new List<string>()
             this.names = new List<string>()
-            this.List = new UI.ListBox(0, 0, -1, 180)
+            this.Kinds = new List<string>()
+            var code = scope == "code"
+            this.List = new TwoLineList(0, 0, code ? -1 : 380, code ? 236 : -1)
             var all = bench.Explorer.TemplatesOf(scope)
             foreach (t in all) {
                 this.Ids.Add(t.Id)
                 this.names.Add(t.DefaultName)
-                this.List.Add(t.Title + (t.Extension != undefined ? "  (" + t.Extension + ")" : ""))
+                var from = t.Package != undefined && t.Package != "" ? "  -  " + t.Package : ""
+                this.List.AddRow(t.Title + (t.Extension != undefined && t.Extension != "" ? "  (" + t.Extension + ")" : "") + from, t.Description)
             }
-            this.AddElement(this.List)
             this.List.OnSelect = func () on this => { this.Chosen() }
-            this.AddLabel(I18n.Text("spark", "dialog.name"))
             this.NameBox = new UI.TextBox("", 0, 0, -1, 28)
-            this.AddElement(this.NameBox)
-            if (scope != "code") {
-                this.AddLabel(I18n.Text("spark", "dialog.folder"))
-                this.folder = new UI.TextBox(target, 0, 0, -1, 28)
-                this.AddElement(this.folder)
-                this.solution = new UI.CheckBox(I18n.Text("spark", "dialog.withSolution"), 0, 0, true)
-                this.AddElement(this.solution)
+            this.NameBox.OnChange = func () on this => { this.Follow() }
+            if (code) {
+                this.AddElement(this.List)
+                this.AddLabel(I18n.Text("spark", "dialog.name"))
+                this.AddElement(this.NameBox)
+            } else {
+                var row = new UI.DockPanel(0, 0, -1, 356)
+                var left = new UI.DockPanel(0, 0, 380, -1)
+                left.Dock = UI.Dock.Left
+                left.Margin = new UI.Thickness(0, 0, 16, 0)
+                var caption = TemplateDialog.Part(I18n.Text("spark", "dialog.template"))
+                caption.Dock = UI.Dock.Top
+                left.Add(caption)
+                // (the whole description of the chosen template: a row has room for the beginning)
+                this.About = new UI.Label("")
+                this.About.Height = 66
+                this.About.WordWrap = true
+                this.About.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+                this.About.Dock = UI.Dock.Bottom
+                this.About.Margin = new UI.Thickness(2, 8, 0, 0)
+                left.Add(this.About)
+                left.Add(this.List)
+                row.Add(left)
+                var form = new UI.StackPanel(0, 0, -1, -1, false, 6, 0)
+                form.Add(TemplateDialog.Part(I18n.Text("spark", "dialog.name")))
+                form.Add(this.NameBox)
+                var what = TemplateDialog.Part(I18n.Text("spark", "dialog.kind"))
+                what.Margin = new UI.Thickness(0, 8, 0, 0)
+                form.Add(what)
+                var plan = bench.Explorer.Plan
+                var open = plan != undefined && plan.SolutionPath != undefined
+                this.Kinds.Add("solution")
+                if (open) { this.Kinds.Add("add") }
+                this.Kinds.Add("alone")
+                this.KindList = new TwoLineList(0, 0, -1, 4)
+                foreach (k in this.Kinds) {
+                    var title = I18n.Text("spark", "dialog.kind." + k)
+                    if (k == "add") { title = I18n.Format("spark", "dialog.kind.add", "name", IO.Path.GetFileNameWithoutExtension(plan.SolutionPath)) }
+                    this.KindList.AddRow(title, I18n.Text("spark", "dialog.kind." + k + ".tip"))
+                }
+                this.KindList.Height = this.Kinds.Count * 46 + 2
+                this.KindList.OnSelect = func () on this => { this.Follow() }
+                form.Add(this.KindList)
+                var where = TemplateDialog.Part(I18n.Text("spark", "dialog.location"))
+                where.Margin = new UI.Thickness(0, 8, 0, 0)
+                form.Add(where)
+                this.Folder = new UI.TextBox("", 0, 0, -1, 28)
+                this.Folder.OnChange = func () on this => { this.FolderEdited() }
+                form.Add(this.Folder)
+                this.Creates = new UI.Label("")
+                this.Creates.WordWrap = true
+                this.Creates.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+                form.Add(this.Creates)
+                row.Add(form)
+                this.AddElement(row)
+                this.KindList.SelectedIndex = !solution && open ? this.Kinds.IndexOf("add") : 0
             }
             this.Problem = this.AddLabel("", true)
             this.AddButton(I18n.Text("spark", "dialog.create"), "ok")
@@ -703,11 +774,86 @@ namespace SparkApp {
                 this.List.SelectedIndex = 0
                 this.Chosen()
             }
+            this.Follow()
+        }
+
+        // the caption of a part of the form (small, dim, in capitals: what the settings have over their areas)
+        static UI.Label Part(string text) {
+            var l = new UI.Label(text.ToUpper())
+            l.FontSize = 11
+            l.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            return l
         }
 
         public undefined Chosen() {
             var i = this.List.SelectedIndex
-            if (i >= 0 && i < this.names.Count) { this.NameBox.Text = this.names[i] }
+            if (this.About != undefined) { this.About.Text = i >= 0 && i < this.List.Descriptions.Count ? this.List.Descriptions[i] : "" }
+            // (the name the template proposes - a name the user wrote stays when another template is chosen)
+            if (i >= 0 && i < this.names.Count && (this.NameBox.Text.Trim() == "" || this.NameBox.Text == this.proposed)) {
+                this.NameBox.Text = this.names[i]
+                this.proposed = this.names[i]
+            }
+            this.Follow()
+        }
+
+        // What is made: "solution", "add", "alone" ("" for a file).
+        public string Kind {
+            get {
+                if (this.KindList == undefined) { return "" }
+                var i = this.KindList.SelectedIndex
+                return i < 0 || i >= this.Kinds.Count ? "solution" : this.Kinds[i]
+            }
+        }
+
+        // Chooses what is made.
+        public undefined SetKind(string kind) {
+            if (this.KindList == undefined || this.Kinds.IndexOf(kind) < 0) { return }
+            this.KindList.SelectedIndex = this.Kinds.IndexOf(kind)
+            this.Follow()
+        }
+
+        // The user wrote in the folder: from now on it stays (an emptied field follows the name again).
+        public undefined FolderEdited() {
+            if (this.syncing) { return }
+            this.FolderTouched = this.Folder.Text.Trim() != ""
+            this.Follow()
+        }
+
+        // The folder follows the name (while the user has not written one; a project added to the open solution goes into the solution's folder) and the
+        // line below it names the files that are made.
+        public undefined Follow() {
+            if (this.Folder == undefined) { return }
+            var name = this.NameBox.Text.Trim()
+            var kind = this.Kind
+            var plan = this.Bench.Explorer.Plan
+            this.syncing = true
+            if (kind == "add" && plan != undefined && plan.SolutionPath != undefined) {
+                this.Folder.Text = IO.Path.GetDirectoryName(plan.SolutionPath)
+                this.Folder.ReadOnly = true
+            } else {
+                var was = this.Folder.ReadOnly
+                this.Folder.ReadOnly = false
+                if (!this.FolderTouched || was) { this.Folder.Text = IO.Path.Combine(TemplateDialog.DefaultRoot(), name) }
+            }
+            this.syncing = false
+            var made = new List<string>()
+            if (name != "") {
+                var folder = this.Folder.Text.Trim()
+                if (kind == "solution") { made.Add(IO.Path.Combine(folder, name + ".firesln")) }
+                if (this.TemplateId != "Project/Empty" || kind != "solution") { made.Add(IO.Path.Combine(this.ProjectParent(), name, name + ".fireproj")) }
+            }
+            this.Creates.Text = made.Count == 0 ? "" : I18n.Format("spark", "dialog.creates", "files", "\n".Join(made))
+        }
+
+        // The folder `forge new` gets: the project is made in the sub-folder with its name. A project alone whose folder is named like it (the
+        // folder that follows the name) is made in that folder itself.
+        public string ProjectParent() {
+            var folder = this.Folder == undefined ? this.target : this.Folder.Text.Trim()
+            if (this.Kind == "alone" && IO.Path.GetFileName(folder) == this.NameBox.Text.Trim()) {
+                var parent = IO.Path.GetDirectoryName(folder)
+                if (parent != undefined && parent != "") { return parent }
+            }
+            return folder
         }
 
         string TemplateId {
@@ -719,11 +865,18 @@ namespace SparkApp {
         }
 
         public override bool Accept(string result) {
-            var why = this.Bench.Explorer.CheckName(this.NameBox.Text.Trim())
+            this.Follow()
+            var name = this.NameBox.Text.Trim()
+            var why = this.Bench.Explorer.CheckName(name)
             if (why == "" && this.TemplateId == "") { why = I18n.Text("spark", "dialog.noTemplate") }
+            if (why == "" && this.Folder != undefined && this.Folder.Text.Trim() == "") { why = I18n.Text("spark", "dialog.noFolder") }
+            if (why == "" && this.Kind == "add" && this.TemplateId == "Project/Empty") { why = I18n.Text("spark", "dialog.emptyNeedsSolution") }
             if (why == "") {
-                var folder = this.folder == undefined ? this.target : this.folder.Text.Trim()
-                why = this.Bench.Explorer.FromTemplate(this.scope, this.TemplateId, folder, this.NameBox.Text.Trim(), this.project, this.solution != undefined && this.solution.IsChecked)
+                var folder = this.ProjectParent()
+                if (this.Folder != undefined) {
+                    try { IO.Directory.CreateDirectory(folder) } catch (Exception e) { why = I18n.Format("spark", "status.fileFailed", "reason", e.Message) }
+                }
+                if (why == "") { why = this.Bench.Explorer.FromTemplate(this.scope, this.TemplateId, folder, name, this.project, this.Kind == "solution", this.Kind == "add") }
             }
             this.Problem.Text = why
             return why == ""
@@ -764,7 +917,8 @@ namespace SparkApp {
         // Windows and Linux: fire's file types opened with spark, a box per type (FileTypes; undefined elsewhere), and the ones registered when the dialog opened
         public FileTypeChoice FileTypePicker
         string fileTypesBefore = ""
-        UI.ListBox pageList
+        // the areas under the headings of their categories (the owner, 22.12.2026): a heading is fixed, the areas below it are chosen
+        public SectionList Areas
         UI.StackPanel pageHost
         public UI.Label Problem
         public List<SettingsDialogPage> Pages
@@ -790,17 +944,21 @@ namespace SparkApp {
             this.Pages = new List<SettingsDialogPage>(Owns.Values)
             this.Declared = new List<DeclaredSetting>(Owns.Values)
             var row = new UI.DockPanel(0, 0, -1, 330)
-            this.pageList = new UI.ListBox(0, 0, 180, -1)
-            this.pageList.Dock = UI.Dock.Left
-            this.pageList.Margin = new UI.Thickness(0, 0, 12, 0)
-            this.pageList.OnSelect = func () on this => { this.ShowPage(this.pageList.SelectedIndex) }
-            row.Add(this.pageList)
+            this.Areas = new SectionList(190, UI.Theme.ColorOf(this.Background, 0))
+            this.Areas.OnSelect = func () on this => { this.ShowPage(this.Areas.SelectedIndex) }
+            var areas = new UI.ScrollViewer(0, 0, 196, -1)
+            areas.Dock = UI.Dock.Left
+            areas.Margin = new UI.Thickness(0, 0, 14, 0)
+            areas.SetContent(this.Areas)
+            row.Add(areas)
             this.pageHost = new UI.StackPanel(0, 0, -1, -1, false, 8, 0)
             row.Add(this.pageHost)
             this.AddElement(row)
             this.Problem = this.AddLabel("", true)
             // spark's own page
-            var general = this.NewPage(I18n.Text("spark", "settings.general"), "")
+            var app = I18n.Text("spark", "settings.cat.app")
+            var tools = I18n.Text("spark", "settings.cat.tools")
+            var general = this.NewPage(I18n.Text("spark", "settings.general"), "", app)
             general.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.culture")))
             var names = new List<string>([I18n.Text("spark", "settings.system"), "English", "Deutsch", "Français", "Español", "Polski", "Русский"])
             this.Culture = SparkDialog.Choice(names, UI.M.Max(0, SettingsDialog.Cultures().IndexOf(s.Get("spark", "culture", ""))))
@@ -817,14 +975,6 @@ namespace SparkApp {
                 this.Backdrop.Enabled = false
                 general.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.backdropOnlyWindows")))
             }
-            general.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.fontSize")))
-            this.FontSizeSlider = new UI.Slider(8.0, 32.0, 0.0 + bench.EditorFontSize(), 0, 0, -1, 24)
-            this.FontSizeSlider.ShowValue = true
-            general.Add(this.FontSizeSlider)
-            general.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.tabSize")))
-            this.TabSize = new UI.Slider(1.0, 8.0, 0.0 + bench.EditorTabSize(), 0, 0, -1, 24)
-            this.TabSize.ShowValue = true
-            general.Add(this.TabSize)
             if (FileTypes.Available) {
                 var registered = FileTypes.RegisteredKeys()
                 this.fileTypesBefore = FileTypes.ChoiceText(registered)
@@ -832,6 +982,16 @@ namespace SparkApp {
                 this.FileTypePicker = new FileTypeChoice(registered, FileTypes.Program() != undefined || registered.Count > 0)
                 general.Add(this.FileTypePicker.Panel)
             }
+            var editor = this.NewPage(I18n.Text("spark", "settings.editor"), "", app)
+            editor.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.fontSize")))
+            this.FontSizeSlider = new UI.Slider(8.0, 32.0, 0.0 + bench.EditorFontSize(), 0, 0, -1, 24)
+            this.FontSizeSlider.ShowValue = true
+            editor.Add(this.FontSizeSlider)
+            editor.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.tabSize")))
+            this.TabSize = new UI.Slider(1.0, 8.0, 0.0 + bench.EditorTabSize(), 0, 0, -1, 24)
+            this.TabSize.ShowValue = true
+            editor.Add(this.TabSize)
+            general = this.NewPage(I18n.Text("spark", "settings.boards"), "", tools)
             general.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.idfPath")))
             this.IdfPath = new UI.TextBox("" + s.Get("spark", "idfPath", ""), 0, 0, -1, 28)
             this.IdfPath.Hint = I18n.Text("spark", "settings.idfPath.hint")
@@ -856,7 +1016,6 @@ namespace SparkApp {
             this.AddExtensionPages()
             this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
             this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
-            this.pageList.SelectedIndex = 0
             this.ShowPage(0)
         }
 
@@ -904,7 +1063,7 @@ namespace SparkApp {
         // The page of spark's MCP server (Tools > MCP Server, docs/tools/spark-mcp.md): on at the start, the port (0: a free one each time).
         undefined AddMcpPage() {
             var s = this.Bench.Settings
-            var page = this.NewPage(I18n.Text("spark", "settings.mcp"), "")
+            var page = this.NewPage(I18n.Text("spark", "settings.mcp"), "", I18n.Text("spark", "settings.cat.tools"))
             this.McpAtStart = new UI.CheckBox(I18n.Text("spark", "settings.mcpServer"), 0, 0, s.Get("spark", "mcpServer", false) == true)
             this.McpAtStart.ToolTip = I18n.Text("spark", "settings.mcpServer.tip")
             page.Add(this.McpAtStart)
@@ -928,14 +1087,24 @@ namespace SparkApp {
         }
 
         // A new page (its view is added to the host, hidden until it is chosen).
-        UI.StackPanel NewPage(string title, string extension) {
+        // (`category`: the heading it stands under; undefined: the part of the title before a slash - "Editors/Pixel" is the area Pixel under Editors -,
+        // else Extensions.)
+        UI.StackPanel NewPage(string title, string extension, string category = undefined) {
             var p = new SettingsDialogPage()
             p.Title = title
             p.Extension = extension
             p.View = new UI.StackPanel(0, 0, -1, -1, false, 8, 0)
             p.View.Visible = false
             this.pageHost.Add(p.View)
-            this.pageList.Add(title)
+            var area = title
+            if (category == undefined) {
+                var slash = title.IndexOf("/")
+                if (slash > 0 && slash < title.Length - 1) {
+                    category = title.Substring(0, slash)
+                    area = title.Substring(slash + 1)
+                } else { category = I18n.Text("spark", "settings.cat.extensions") }
+            }
+            this.Areas.AddArea(category, area)
             this.Pages.Add(p)
             return this.Pages[this.Pages.Count - 1].View
         }
@@ -952,7 +1121,7 @@ namespace SparkApp {
 
         public undefined ShowPage(defined int index) {
             for (var i = 0; i < this.Pages.Count; i = i + 1) { this.Pages[i].View.Visible = i == index }
-            if (index >= 0 && index < this.Pages.Count && this.pageList.SelectedIndex != index) { this.pageList.SelectedIndex = index }
+            if (index >= 0 && index < this.Pages.Count && this.Areas.SelectedIndex != index) { this.Areas.Select(index) }
             this.pageHost.Invalidate()
         }
 

@@ -11,7 +11,7 @@
     "description": "The Markdown editor of spark: the text, its preview (Markdown.MarkdownView) or both side by side; links followed in the preview with back and forward; the help (Help > Documentation: the docs of fire, read only, in the preview); the canvas of a project overview (`.xmd`, docs/tools/notes.md): the Surface view with containers, drawings and lines and its tools."
   },
   "spark": {
-    "api": "1.7",
+    "api": "1.12",
     "entry": "SparkMarkdown.Extension",
     "title": "@title",
     "editors": [ { "id": "markdown", "class": "SparkMarkdown.Factory", "files": ["*.md", "*.markdown", "*.mdown", "*.xmd"], "title": "@editor" } ],

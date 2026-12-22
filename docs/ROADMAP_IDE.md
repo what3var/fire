@@ -1510,7 +1510,7 @@ Geschlossen sind die Lücken, die der Abschnitt "Stand F5: Notizen, Todo, Beispi
   `MarkdownFormatTests`, `ToolbarTests`, `ExplorerMenuTests` (24 mit F5NotesTests, ExtTests), Dienste 171 von 171, `spark.api` 8 von 8, `packages/markdown` 30 von 30. Referenzbilder `f5-overview`, `f5-overview-edit` (neu), `f5-todo` angesehen und
   bewusst neu erzeugt. Nicht geprüft: Windows und macOS, die Oberfläche von Hand.
 * **Offen**: der Editor eines Containers öffnet nach dem Zeichnen mit dem Werkzeug *Container* nicht sofort (Doppelklick); die Ansicht der inneren Elemente bei halber Deckkraft während des Bearbeitens fehlt (das Feld deckt sie ab);
-  Abhaken einer Todo-Liste in einem Container und eine eigene Fläche für `src="….xmd"` fehlen (gezeigt wird die Seite); Dateien mit `src=` werden beim Layout gelesen (Änderung der Datei zeigt sich erst bei neuem Layout);
+  Abhaken einer Todo-Liste in einem Container (gebaut am 22.12.2026, siehe *Stand F5: Restpunkte des Besitzers*) und eine eigene Fläche für `src="….xmd"` fehlen (gezeigt wird die Seite); Dateien mit `src=` werden beim Layout gelesen (Änderung der Datei zeigt sich erst bei neuem Layout);
   der Umschalter Strg+Umschalt+V des C#-spark; die Höhe eines Containers wird mit Schrift 13 gemessen (Umbrüche weichen beim Zoom leicht ab).
   * Festgelegt ohne Rückfrage: `ChooseFile`/`SuggestSave` stehen in Revision 5 (1.5) von `spark.api` (noch nicht veröffentlicht), nicht in 1.6; *Todo-Liste* aus der Notizen-Zeile wählt das Projekt (bleibt gewählt, bis
     *Aktives Projekt* gewählt wird) - die frühere Regel "hält fest, bis ein anderes Dokument aktiv wird" gilt nicht mehr; Esc schließt Markdown-Felder mit Schreiben, einzeilige Felder verwerfen.
@@ -1838,7 +1838,7 @@ Format und Bedienung stehen in [git.md](tools/git.md#spark-in-fire) und [spark.m
 * **Identitäts-Dialog** (*Git > Identität für Commits*, öffnet sich von selbst, wenn ein Commit an der Identität scheitert; der Commit wird nach dem Speichern wiederholt): `user.name` / `user.email` mit `git config`
   für das Repository oder `--global`. **Strg+Eingabe** im Nachrichtenfeld: `UI.TextArea.OnKey` (neuer allgemeiner Tastenhaken im Package `ui`, [controls.md](ui/controls.md); Entscheidung des Nutzers), Test
   `TextAreaRepaintTests.OnKeyHook`.
-* **Nicht ported / offen:** einzelne Zeilen bereitstellen (später); die Ansicht ist ein eigenes Fenster, kein Reiter des Dokumentbereichs; ein Wechsel mit nicht committeten Änderungen zeigt die Weigerung von git
+* **Nicht ported / offen:** einzelne Zeilen bereitstellen (vom Besitzer am 22.12.2026 gestrichen: "brauchen wir erstmal nicht"); die Ansicht ist ein eigenes Fenster, kein Reiter des Dokumentbereichs (so gewollt, 22.12.2026; mit Werkzeugleiste aus Symbolen, siehe *Stand F5: Restpunkte des Besitzers*); ein Wechsel mit nicht committeten Änderungen zeigt die Weigerung von git
   (kein Stash-und-mitnehmen); Tags werden nur nach `origin` gepusht; ein interaktiver Rebase und ein erzwungener Push fehlen; Windows und macOS ungeprüft.
 * Tests: `GitTests` (11: Parser, Spuren, Tags, Cherry-pick, Revert, Reset, Merge und Rebase mit Konflikt, Identität, Marks), `GitExtrasTests` (5), `GitRepoTests` (6, Bild `git-repository`), `GitPanelTests` (9; das
   Bild `git-panel` zeigt jetzt die Statuszeile), `TextAreaRepaintTests.OnKeyHook`. Ohne `git` werden die Tests mit Repository übersprungen.
@@ -1920,7 +1920,7 @@ startet - der Teil *Geräte* von F5; Bedienung und Regeln in [spark.md](tools/sp
 * **Fenster** (`Devices.fire`): die Liste (Treiber, Geräte mit Zustand, Beschreibung, Stern des Standardgeräts), die Leiste (Suchen, Verbinden, Trennen, Prüfen, Mitschnitt,
   Terminal, das Standardgerät als Auswahl), das Kontextmenü, Doppelklick öffnet den Mitschnitt. **Wunsch des Benutzers:** ein simuliertes Gerät hat eine zweite Zeile mit
   seinem Zustand - *No Messages*, die letzte Nachricht (Text, wenn jedes Byte druckbar ist: 32..126, Tab, CR, LF; sonst jedes Byte in hex; mit `>>`/`<<` für die Richtung,
-  mit `…` abgeschnitten, ganz im Tooltip) oder bei einem GPIO-Port die Pegel seiner Pins als schmale Balken (voll 1, Umriss 0, Farben des Themes; die Nummer vor dem ersten,
+  mit `…` abgeschnitten, ganz im Tooltip) oder bei einem GPIO-Port die Pegel seiner Pins als schmale Balken (voll 1, Umriss 0, Farben des Themes; seit 22.12.2026 gleich breite Kästchen, siehe *Stand F5: Restpunkte des Besitzers*; die Nummer vor dem ersten,
   vor jeder Lücke und vor jedem 8.; Tooltip mit allen Pins). Neu gezeichnet höchstens alle 200 ms, ein simulierter GPIO-Port gelesen höchstens alle 100 ms. Echte Geräte
   behalten eine Zeile (wie im C#-spark).
 * **Terminal:** ein schwebendes Werkzeugfenster je Gerät (der Dock-Manager von spark), wie `DeviceTerminalWindow`. **Mitschnitt:** ein Dokument *Packets <Gerät>.fplog* im
@@ -1950,6 +1950,67 @@ startet - der Teil *Geräte* von F5; Bedienung und Regeln in [spark.md](tools/sp
 * **Offen:** nicht geprüft: echte Hardware (serieller Port, Geräte der Pakete), Windows und macOS. Die Geräte des Treiber-Agenten sind nur für spark da, nicht über den
   Host für die Programme (im C#-spark auch für sie).
 * Tests: `DevicesTests` (7, mit 5 Bildern des Fensters), `DevicesServiceTests` (10, Dienst), `packages/devices` `DevicesTests` (2).
+
+#### Stand F5: Restpunkte des Besitzers (22.12.2026)
+
+Die Punkte aus der Antwort des Besitzers vom 22.12.2026 ([DECISIONS](DECISIONS.md), "Nachtrag 22.12.2026 (spark)"); die [Liste der Gleichheit](tools/spark-parity.md) hat
+danach keine Zeile "teilweise" mehr (einzelne Zeilen bereitstellen ist gestrichen, die Repository-Ansicht bleibt ein Fenster).
+
+* **Repository-Ansicht mit Werkzeugleiste** (`GitRepository.fire`): statt der Knöpfe eine `UI.Docking.ToolStrip` mit den Symbolen der Symbolschrift von spark - *Fetch*
+  (Pfeil in die Ablage, **mit Text**: der Pfeil allein würde für Pull gehalten), *Pull* (Pfeil nach unten), *Push* (Pfeil nach oben), *Stash...* (Paket, **mit Text**: selten
+  benutzt), *Refresh* -, dahinter die drei Filterfelder und die Zahl der Commits. Jedes Werkzeug hat einen Tooltip (Name und was es tut). Die Knöpfe der Frageleiste, des
+  Banners (*Fortsetzen*, *Überspringen*, *Abbrechen*) und *Close* bleiben Knöpfe mit Text (sie sind Antworten, keine Werkzeuge).
+* **Todo-Liste aus einer Markdown-Datei im Canvas** (`canvas.fire`, `OverviewSource.TickTask`, `spark.api` 1.11 `IEditorHost.WriteFile`): ein Klick auf das Kästchen
+  einer Aufgabe in einem Container mit `src=*.md` schreibt **diese Datei** - offen, in Arbeit, erledigt, offen; blockiert wird offen, wie im Todo-Fenster; nur die Marke
+  der Zeile, Zeilenenden bleiben. Der Canvas selbst ändert sich nicht (kein Schritt in seinem Rückgängig-Stapel; im C#-spark war es ebenfalls ein direktes Schreiben der
+  Datei). Geschrieben wird über spark (`Workbench.WriteFileFor`): ein offenes Dokument der Datei folgt sofort (ohne ungespeicherte Änderung), eines **mit**
+  ungespeicherten Änderungen steht im Weg (Statuszeile, wie im Todo-Fenster), das Todo-Fenster folgt. Ist die Datei nicht mehr so, wie sie gezeigt wird, wird nichts
+  geschrieben und neu gelesen. Auch in der Vorschau und in einem nur lesbaren Canvas.
+* **GPIO in der Simulation - die Ursache:** der simulierte Chip `sim` lebt **im Prozess des Programms** (die Natives von `gpio` in dessen VM); das Gerät `gpio:gpiosim`
+  der Geräteliste ist der Port von `GpioDriver` für den Chip `sim` **im Treiber-Agenten von spark**, einem anderen Prozess mit einem eigenen Chip (ohne das installierte
+  Paket gibt es das Gerät gar nicht). Zwischen beiden gab es keine Verbindung - kein fehlendes Refresh, und die Namen `sim` (Chip) und `gpiosim` (Port) sind nicht
+  die Ursache. Dazu war `DeviceHost.Trace` in der VM in C leer, die Paketverfolgung sah also nie etwas von Geräten, die im Programm selbst leben.
+  * **Behoben** ohne Änderung der Sprache und der ABI: das Programm **meldet** (`DeviceHost.Report` in `devices`, über `dev_write` mit dem reservierten Handle -2 des
+    Geräte-Hosts; die VM wartet nicht auf die Antwort) die Pegel des simulierten Chips, sobald sich einer ändert (`Gpio.SimLink`: Pin geöffnet, gesetzt, geschlossen,
+    `Gpio.Sim.Wire/Drive/...`; ein `Gpio.Port` meldet ein Schreiben mehrerer Leitungen einmal). spark (`DeviceService.Report`, `DeviceHostServer`) zeigt sie in der
+    zweiten Zeile von `gpio:gpiosim` und als Pakete in der Paketverfolgung (`#` und die Pegel als Zahl); hat spark kein solches Gerät, steht für die Dauer des Programms
+    ein Stellvertreter in der Liste (`ReportedDevice`), hat es eines, wird das eigene so lange nicht gelesen. `DeviceHost.Trace` meldet jetzt auf demselben Weg, also
+    erscheinen auch I2C-, SPI- und USB-Geräte des Programms in der Paketverfolgung.
+  * **Grenzen:** nur Programme in der VM haben den Geräte-Host - der simulierte Chip eines nativ gebauten Programms wird nicht gezeigt; die Richtung spark -> Programm
+    (einen Eingang aus der Geräteliste treiben) gibt es nicht; der Stellvertreter lässt sich nicht verbinden.
+* **Kästchen der Pins** (`Devices.fire`, `DeviceView.DrawPins`): jedes Kästchen **8 breit** (12 hoch), ohne Lücke nebeneinander - 8 mal jede Skalierung in Achtelschritten
+  (100 %, 125 %, 150 %, 175 %, 200 %) ist eine ganze Zahl Pixel, alle Kästchen sind also gleich breit (vorher: 5 breit mit 2 Abstand, bei 125 % wechselnd 6 und 7).
+  Grau für 0, Weinrot für 1, je zwei Töne im Wechsel nach der Nummer des Pins (`DeviceView.PinColor`: Rot `#9A1B33`/`#C2334F`, Grau `#4A4A4A`/`#626262` im dunklen,
+  `#C4C4C4`/`#A6A6A6` im hellen Theme); auf einer gewählten Zeile stehen sie auf einer Platte in der Farbe der Liste (die Auswahl ist selbst weinrot).
+* **Geprüft** (Linux, headless): Dienste 278 von 278, `spark.api` 10 von 10, `devices` 2 von 2, `ui` 246 von 246, `ui.docking` 46 von 46, spark klassenweise (der ganze Lauf passt hier nicht in zwei Stunden): rot nur Bekanntes, das diese Änderung nicht berührt - die Bilder mit der Werkzeugleiste des Hauptfensters (`f5-overview`, `f5-overview-edit`, `f5-todo`, `git-panel`, `f4-blocks`, `test-explorer`: je 1153 Pixel, die Referenzen sind älter als die Run-Leiste vom 20.12.), `F4MeshTests.Picture`, `F3Tests` (6, Plugin mit tcc), `ExplorerMenuTests.MultiSelection`, `McpTests.EndToEnd` (doppelte Diagnose von serve); `forge conformance spark` 2 von 4 (`extensions`, `f1`: ebenso ohne diese Änderung), `ide` 61 von 64;
+  Bilder `git-repository`, `devices-gpio`, `devices-gpio-chosen` bewusst neu erzeugt und angesehen, `devices-gpio-shades` neu. Neue Tests:
+  `DevicesServiceTests.SimulatedGpioOfAProgram` (zuerst rot gegen die alte VM: 0 statt 204 Pakete), `OverviewTests.TickTaskOfAFile`,
+  `F5OverviewTests.TickTasksOfAFile`; erweitert `DevicesTests.SecondLine` (Breite der Kästchen bei 100 bis 200 %, Farben), `GitRepoTests.GraphAndDetails`.
+  Nicht geprüft: Windows, macOS, MSVC/tcc/Watcom für die Änderung an `vm_devhost.c`, echte Hardware.
+
+#### Stand F5: schmaler Modus, Neues Projekt, Einstellungen (22.12.2026, "spark 2")
+
+Die Wünsche des Besitzers vom 22.12.2026 ([DECISIONS](DECISIONS.md), "Nachtrag 22.12.2026 (spark 2)" und "(7)"); beschrieben in [spark](tools/spark.md).
+
+* **Menü des schmalen Modus** (`MainWindow.fxml`, `Commands.fire`): *Neu* ist ein Untermenü mit allem, was *Datei > Neu* hat (die Dokumente, *Projekt...*,
+  *Solution...*), *Hilfe* ein Untermenü mit den Zeilen des Hilfe-Menüs (auch denen der Erweiterungen). **Öffnen - gemessen:** vorher öffnete der schmale Modus eine
+  `.fireproj`/`.firesln` als Textdokument und blieb schmal; jetzt wird sie als Projekt geöffnet (voller Modus, Solution Explorer), der Dateidialog bietet sie an.
+* **Markdown-Editor im schmalen Modus** (`spark.api` 1.12: `ToolItem.Place`, `ChoiceIcons`, `IconOnly`; `Workbench.EditorPlaced`): die **Ansicht** bleibt in der
+  Pille der Titelleiste; die **Werkzeuge des Canvas** (Auswählen bis Verbinden, Einbetten, Einpassen) stehen rechts in der Titelleiste **als Symbole**; die
+  **Bearbeitungswerkzeuge** (Überschrift, Fett ... Linie, dazu Farbe, Füllung, Löschen) stehen wieder in einer **Leiste im Editor**. *Farbe* ist der Umriss eines
+  Rechtecks in der gewählten Farbe, *Füllung* ein mit der gewählten Füllung gefülltes Rechteck; beide folgen der Wahl.
+* **Neues Projekt** (`TemplateDialog`, `TwoLineList`): jede Zeile zweizeilig (Titel, Beschreibung) - Vorlagen und die Art (*Neue Solution*, *Zur Solution X
+  hinzufügen*, *Projekt ohne Solution*); Vorlagen links mit der ganzen Beschreibung der gewählten darunter, rechts Name, Art, Speicherort und die Zeile mit den
+  Dateien, die entstehen. Der Speicherort ist `<home>/spark/<Name>` und **folgt dem Namen**, bis der Benutzer selbst einen Ordner schreibt; das Projekt einer
+  Solution liegt in einem Unterordner (`<Ordner>/<Name>/`). Neu dabei: *Neues Projekt...* bei offener Solution fügt das Projekt der Solution hinzu (vorher entstand
+  daneben ein Projekt, das statt der Solution geöffnet wurde).
+* **Einstellungen** (`SettingsDialog`, `SectionList`): links feste Überschriften der Kategorien (nicht wählbar), darunter eingerückt die wählbaren Bereiche - je
+  Kategorie eine eigene Liste, genau ein Bereich ist gewählt. *Allgemein* ist dafür geteilt: *Anwendung* > *Allgemein*, *Editor*; *Werkzeuge* > *Boards*,
+  *KI-Werkzeuge*; Seiten von Erweiterungen mit `Kategorie/Bereich` unter ihrer Kategorie, sonst unter *Erweiterungen*.
+* **Geprüft** (Linux, headless, je Klasse): `SmallMenuTests` 3 von 3 (Bilder `small-menu-new`, `small-markdown-tools`), `DialogDesignTests` 3 von 3 (Bilder
+  `new-project`, `new-file`, `settings-areas`), dazu `ServicesTests` 16, `F1Tests` 12, `AssistantTests` 8, `McpTests` 3, `TemplatesTests` 3, `ExplorerMenuTests` 16,
+  `FrameTests` 14, `DialogCommandTests` 3, `ExtTests` 7, `ToolbarTests` 12, `MarkdownFormatTests` 5, `spark.api` 10 - alle grün; `F3Tests` 1 von 7 (wie vorher: ein
+  Plugin lässt sich mit tcc nicht bauen). Nicht geprüft: Windows, macOS.
 
 #### Stand F5: Assistent (14.12.2026)
 
@@ -2031,7 +2092,7 @@ Vom Benutzer bestätigte Punkte, die nach dem heutigen Stand von spark in fire f
 
 | Punkt | Inhalt |
 |---|---|
-| Git: einzelne Zeilen bereitstellen | Zeilen oder Blöcke eines Diffs bereitstellen und zurücknehmen (der Benutzer hat nicht entschieden: "später") |
+| Git: einzelne Zeilen bereitstellen | Zeilen oder Blöcke eines Diffs bereitstellen und zurücknehmen (der Benutzer, 22.12.2026: "Zeilen bereitstellen brauchen wir erstmal nicht") |
 | Gemeinsame Toolbox | eine Toolbox für alle Editoren, die Erweiterungen über die API (`spark.api`) mit ihren Einträgen füllen, statt je Erweiterung eines eigenen Panels "Toolbox" (heute: Markup-Designer und Schaltplan je eins; der Benutzer, 14.12.2026: "erst später") |
 | MCP: Keep-alive | `Mcp.HttpHost` schließt die Verbindung nach jeder Anfrage (`Connection: close`); Keep-alive als Optimierung (der Benutzer, 14.12.2026: "sollten wir einplanen, aber hat Zeit") |
 | Warnungen abschalten | `#nowarn` im Skript und eine Liste im Projekt (z. B. `"noWarn": ["E6004"]` in den Einstellungen), allgemein für alle Warnungen von forge, nicht nur E6004 (der Benutzer, 14.12.2026: "Sollten wir in die Roadmap aufnehmen. #nowarn im Script + im Projekt") |
