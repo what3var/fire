@@ -71,8 +71,14 @@ wir schon "is local" (wäre da true) und "is global"? (wieder false)
 
 3: Das würde ich schon durchaus so bauen. also dass try take auch temporaries mitnimmt."**
 
-Stand: nicht gebaut; eingereiht nach den Überladungen. `is local` und `is global` gibt es heute nicht (die Besitz-Tests sind `is from`,
-`is under`, `is alive`, SPEC 6); ob sie dazukommen, ist offen.
+`is local` und `is global` gibt es heute nicht (die Besitz-Tests sind `is from`, `is under`, `is alive`, SPEC 6).
+
+**Nachfrage:** Sollen `is local` (wahr, wenn ein Scope des laufenden Aufrufs den Wert besitzt: eine lokale Variable, ein frisches Argument)
+und `is global` (wahr, wenn der globale Scope ihn besitzt) zusammen mit `is temporary` gebaut werden?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Beide mitbauen"**
+
+Stand: nicht gebaut; eingereiht nach den Überladungen.
 
 ### Nachtrag 22.12.2026 (3): `is temporary`, `Linq.Repeat`, offene Punkte der Typisierung, Prüfungen von spark, Typen in Solutions
 

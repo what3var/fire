@@ -62,7 +62,7 @@ class extends T[] {
    temporaries (a fresh receiver, the result of a call passed straight on) and gives `true`. So `Linq.From` and every
    `construct(source) { try source.TakeTo(this) }` keep a fresh receiver without a new test. This replaces point 3 of section 4.
 
-Asked by the owner and open: `x is local` (true for a value a scope of the running call owns - a local, a fresh argument) and
-`x is global` (true for a value the global scope owns) do not exist today; the ownership tests are `is from`, `is under` and `is alive`
-(SPEC 6).
+Decided too (22.12.2026, "Beide mitbauen"), to be built with `is temporary`: `x is local` (true for a value a scope of the running call owns - a local, a fresh argument) and
+`x is global` (true for a value the global scope owns). Values without an owner as in point 2. Today's ownership tests are `is from`,
+`is under` and `is alive` (SPEC 6).
 
