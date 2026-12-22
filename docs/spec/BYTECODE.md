@@ -2062,17 +2062,30 @@ die sie überschreibt, tragen denselben Text. Die Probe ist ein Buchstabe und se
 | `G` | ein Array eines Typparameters (`T a[]`): jedes Array, hinter jedem typisierten |
 | `N` | `generic X`: ein Objekt von X mit beliebigen Typargumenten, hinter jedem `X<...>` |
 | `D<spec>` | ein Objekt, dessen Typargumente passen (der Text des deklarierten Typs wie bei `GuardTopType`); `P<spec>`: mit einem Typparameter darin, hinter jedem `X<...>` |
-| `L<n>` | ein Lambda-Typ: ein Lambda mit n Parametern |
+| `L<n>` | ein Lambda-Typ: ein Lambda mit n Parametern; `L<n>\|<Typen>` (seit 22.12.2026): dazu der Text von `CheckLambdaTypes` mit Ergebnis (unten) - ein Lambda, das seine Typen trägt, wird nach ihnen gewertet (passt nicht: keine Überladung; passt: genau; ein Lambda ohne Typen: nach der Parameterzahl) |
+| `X` | `any a[]` (seit 22.12.2026): ein Array ohne Elementtyp, kein anderes - ein typisiertes Array oder ein Puffer passt nicht |
 | `U<Text>` | eine Zahl mit deklarierter Einheit (der Text von `CheckUnit`) |
 
-Ein Array von `any`, von `class`, von Lambdas oder von Zahlen mit Einheit hat eine Signatur und keine Probe: es nimmt jedes Array (eines ohne
-Elementtyp genau). Die Wertung (VM `vmScoreFull`, nativer Code `OverloadScoreExpr`, beide mit den Funktionen `ov...` aus
-`native/runtime/fire_rt.h`) steht in SPEC 5.4.3; ein Array ohne Elementtyp für einen Parameter, an dem die Überladungen verschiedene
-Array-Typen deklarieren, passt nur auf `any[]` (sonst die `ArgumentException`, die den Cast verlangt), zwei Lambda-Typen gleicher
-Parameterzahl kann ein Lambda aus `any` nicht wählen (ebenso eine `ArgumentException`). Ein **bindendes `OverloadHint`**
-(`"\x02Name\x1f..."`, wie bei `MethodTarget`) steht auch vor einem Methodenaufruf, bei dem die Typprüfung unter Lambda-Typen gleicher
-Parameterzahl nach den Typen des Lambdas gewählt hat; seine Deskriptoren tragen dieselbe Form `Art\x07Signatur`. Die Deskriptoren der Lambdas
-selbst (`CheckLambdaTypes`) bleiben ohne Signatur.
+Seit 22.12.2026 (DECISIONS Nachtrag 22.12.2026 (5), Punkt 4) trägt ein typisiertes Array vom Rang 1 auch die Einheit seiner Zahlen, die
+Typargumente seiner Objekte, den Lambda-Typ seiner Lambdas und `class`; die Probe `A<Typ>` nennt sie (`Afloat:m[]`, `AList<int>[]`,
+`A(int lambda<int>)[]`, `Aclass[]`, `Ageneric List[]`). Ohne Probe bleibt ein Array von Zahlen mit Einheit vom Rang über 1 oder der Einheit
+`: any` und ein `any a[][]`: es nimmt jedes Array. Die Wertung (VM `vmScoreFull`, nativer Code `OverloadScoreExpr`, beide mit den Funktionen
+`ov...` aus `native/runtime/fire_rt.h`) steht in SPEC 5.4.3; ein Array ohne Elementtyp passt nur auf `any[]` (Probe `X`), immer (sonst die
+`ArgumentException`, die den Cast verlangt), zwei Lambda-Typen gleicher Parameterzahl kann ein Lambda ohne Typen aus `any` nicht wählen
+(ebenso eine `ArgumentException`). Ein **bindendes `OverloadHint`** (`"\x02Name\x1f..."`, wie bei `MethodTarget`) steht auch vor einem
+Methodenaufruf und vor einem `New` (Name `#new`, seit 22.12.2026: Konstruktoren sind nach Lambda-Typen überladbar), bei dem die Typprüfung
+unter Lambda-Typen gleicher Parameterzahl nach den Typen des Lambdas gewählt hat; seine Deskriptoren tragen dieselbe Form `Art\x07Signatur`.
+
+**Die Typen eines Lambdas** (seit 22.12.2026, DECISIONS Nachtrag 22.12.2026 (3), Punkt 1). `paramTypes` einer Lambda-Funktion (auch der einer
+Methodenreferenz) hat einen Eintrag mehr als Parameter: der letzte ist der Deskriptor des **Ergebnisses** (leer: nicht bekannt); jeder Eintrag
+hat die Form eines Überladungs-Deskriptors, `Art\x07Typtext` (`k:array\x07int[]`, `c:List\x07List<int>`, `k:lambda\x07(int lambda<int>)`).
+`MakeLambda` gibt Arten und Typtexte dem Wert mit. Der Text von `CheckLambdaTypes` (und der Probe `L<n>|...`, der Lambda-Prüfung von `is of`/Cast) nennt je Parameter die
+Alternativen, optional `\x07Typtext`, durch `;` getrennt, und - neu - hinter `\x08` das Ergebnis: seine Alternativen und `\x07Typtext`.
+Ein Lambda passt, wenn jeder seiner Parameter nimmt, was die Deklaration übergibt, und sein Ergebnis unter dem ist, was die Deklaration
+nennt; was nicht bekannt ist, passt (`lambdaSigFits`). **Als Typargument** ist ein Lambda-Typ `lambda/<n>/<Typen>` (der Text von oben, jedes
+Zeichen außer Buchstaben und Ziffern als `_XX` hexadezimal) - `List<int lambda<int>>` und `List<string lambda<string>>` sind verschiedene
+Typen; mit einem Typparameter darin bleibt es `lambda/<n>`. **`TypeArray` mit elemType 14** (`any a[]`, Rang 1): typisiert nichts und wirft
+bei einem typisierten Array ("An array of int cannot be stored where an array of any is declared: ..."). Alles das ist Stufe 4.
 
 **Zeilentabellen.** Sie stehen in der Datei, wenn der Schreiber es will: ein Plugin und `forge bytecode` schreiben sie, ein gepacktes Programm
 (`forge build --engine vm`) wie bisher nicht.
@@ -2103,7 +2116,9 @@ Die Datei trägt zwei Nummern (DECISIONS.md, Nachtrag 20.12.2026):
   (`CheckElementWidth`, `CheckLambdaTypes`); Stufe 4 (`FullTypeOverloads`, 22.12.2026) die Überladungen nach dem vollen Typ: ein
   Überladungs-Deskriptor mit Signatur und Probe (oben, "Überladungs-Deskriptoren" - eine ältere VM läse `Art\x07Signatur` als eine unbekannte Art),
   und mit ihr die Typargument-Texte vom 22.12.2026, die ohne eigene Stufe dazugekommen waren (ein Array-Typ `int[]`, ein Lambda-Typ `lambda/2`,
-  ein geschriebenes `any`) sowie `TypeArray` mit einem Rang über 1. Der Prelude hat solche Parameter
+  ein geschriebenes `any`) sowie `TypeArray` mit einem Rang über 1; am 22.12.2026 kamen in Stufe 4 dazu: die Probe `X`, `L<n>|<Typen>`, die
+  Typen und das Ergebnis eines Lambdas (`paramTypes` mit einem Eintrag mehr und Typtexten), `lambda/<n>/<Typen>` als Typargument, das bindende
+  `OverloadHint` vor `New` und `TypeArray` mit elemType 14. Der Prelude hat solche Parameter
   (`List<T>`, Lambda-Typen), also ist - wie bei den Stufen 2 und 3 - praktisch jedes Programm Stufe 4. forge schreibt die **höchste Stufe, die das Programm wirklich benutzt** (seine Chunks, die Flags, die es
   schreibt; ein aus einer Datei gelesenes Programm mindestens die Stufe, die es hatte) - nicht seine eigene; ein Programm ohne Neuerungen läuft also auch
   auf einer älteren VM. Jede VM kennt ihre höchste Stufe (die letzte Zeile der Tabelle, mit der sie gebaut ist).

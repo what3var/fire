@@ -5,15 +5,15 @@ listed every special case it found in the type relation and changed none. The ow
 Nachtrag 22.12.2026 (3)). Function names are those of the report (`native/forge/typechecker1.c`, `native/vm/vm_run.c`,
 `native/runtime/fire_rt.h`); the list was not re-checked line by line afterwards.
 
-## Decided
+## Decided / built
 
 | # | Rule | Decision |
 |---|---|---|
-| 1 | Array elements `any` fit both ways: `any[]` takes `int[]` and the reverse (`ArrayElementFits`, `TypeFitsAt`) | 22.12.2026: strict, as `List<any>` - not built |
-| 3 | Missing nested type arguments are not compared: `List<generic List>` and `List<List<int>>` fit both ways (`SameTypeArg`) | 22.12.2026: `generic List` into `List<int>` needs a cast - not built |
-| 12 | A fresh `new X<any>()` is refused whatever the variance: `ISink<int> s = new Sink<any>()` is an error although `in T` allows it (`CheckRawFormAssignable`) | 22.12.2026: to be corrected - not built |
+| 1 | Array elements `any` fit both ways: `any[]` takes `int[]` and the reverse (`ArrayElementFits`, `TypeFitsAt`) | 22.12.2026: strict, as `List<any>` - **built** 22.12.2026: checker (`ArrayElementFits`; a literal is made for its target), cast and `is of` (`arrCastFits`), stores and overloads at run time (array element code 14 "no element type", descriptor test `X`). Rank 1; of an array of arrays the run time checks the outer array only. There is no spelling for "an array of any element type": such a parameter is `any`, `class`, `IEnumerable<T>` or `T a[]`. Cases `native/5675`, `types/3228` |
+| 3 | Missing nested type arguments are not compared: `List<generic List>` and `List<List<int>>` fit both ways (`SameTypeArg`) | 22.12.2026: `generic List` into `List<int>` needs a cast - **built** 22.12.2026 (`SameTypeArg` compares a type with and one without type arguments at every depth; the run time already told them apart). At the top level it stays rule 13 (lax: a warning with the run-time guard). Cases `native/5677`, `types/3228` |
+| 12 | A fresh `new X<any>()` is refused whatever the variance: `ISink<int> s = new Sink<any>()` is an error although `in T` allows it (`CheckRawFormAssignable`) | 22.12.2026: to be corrected - **built** 22.12.2026: an `in T` position takes the `any` of a fresh object or of a class with fixed type arguments (`CheckRawFormAssignable`, the run time allowed it already); `out T` and invariant positions stay refused. Cases `native/5676`, `types/3228` |
 | 17 | A `byte` type argument is `int` at run time; widths are not kept (`fireEnumFitsTA`, `vmEnumFits`) | 22.12.2026: to be built |
-| 18 | A lambda value is known at run time only by its parameter count: `a is of (int lambda<int>)` is true for every one-parameter lambda | 22.12.2026: the run time gets the full signature - not built |
+| 18 | A lambda value is known at run time only by its parameter count: `a is of (int lambda<int>)` is true for every one-parameter lambda | 22.12.2026: the run time gets the full signature - **built** 22.12.2026 (SPEC 4.3 "A lambda at run time", TYPES; `lambdaSigFits`). A lambda without types still fits every lambda type of its parameter count. Cases `native/5672`, `5673` |
 
 ## Open - static (type checker)
 

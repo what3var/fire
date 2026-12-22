@@ -538,8 +538,8 @@ static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const 
     if (a->kind == STK_Class && b->kind == STK_Class) {
         int i;
         if (!RelSameName(t, a->cls, b->cls)) return RelNo(why, NULL);   /* (the caller names the two) */
-        /* (`generic List` beside `List<int>`: not the same type argument, at every depth - DECISIONS Nachtrag 22.12.2026 (2), rule 2: "Das sollten wir
-         * auch so machen" - the cast says it) */
+        /* (`generic List` beside `List<int>`: not the same type argument, at every depth - DECISIONS Nachtrag 22.12.2026 (2), rule 2: "generic List
+         * in List<int> soll einen cast brauchen") */
         if ((a->args == NULL || a->args->count == 0) != (b->args == NULL || b->args->count == 0))
             return RelNo(why, TF(t, "'%s' is no '%s' - 'generic %s' is the type with whatever type arguments, a type of its own inside another type: a cast says which is meant",
                 S_(t, a), S_(t, b), PlainName(t, b->cls)));

@@ -143,6 +143,12 @@ int lambda<int, int> ops[] = [(int a, int b) => a + b, (int a, int b) => a * b]
 print(ops[1](6, 7))                 // 42
 ```
 
+- **`any xs[]` is an array without an element type**, and that is a type of its own: an `int[]` does not go where `any a[]` is declared, nor an
+  `any[]` where `int a[]` is (`TC001`/`TC002`, through `any` an `ArgumentException`) - as a `List<int>` is no `List<any>`. A literal is made
+  for its target (`any xs[] = [1, "a"]`), `copy!any[] ints` makes an untyped copy, `xs!int[]` types an untyped array. A method that takes
+  arrays of every element type declares `any a`, `class a` or an `IEnumerable<T>`.
+- **A literal for an array of `string` holds strings**: `string s[] = [1, 2]` is the error `TC001` - `copy!string[] [1, 2]` converts the
+  elements to their text (`["1", "2"]`). A single element stored later is converted as every value stored where `string` is declared.
 - Neither direction (a `Dog` array where `Animal a[]` is declared, an `Animal` array where `Dog d[]` is) nor an array of an unrelated class goes in
   (`An array of Dog cannot be stored where an array of Cat is declared.`) - by the type checker where it knows both types (`TC001`), at run time in
   any case. To change the element type, copy: `copy!Animal[] dogs` ([typed copies](13-ownership.md#typed-copies-copyt-flatt-copyt)).

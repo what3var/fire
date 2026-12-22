@@ -64,7 +64,13 @@ var e = 1 var f = 2    // ERROR: neither ';' nor a line break
   (`defined string`: the `ArgumentException`). A value the type checker knows to be a string is not checked (no instruction); a parameter that every
   call of the program gives a string is not checked either (derived like `defined`, 8.10b). Strict mode reports a value that is certainly no string
   as the warning `TC034`; a number, a char or a bool passed to a `string` parameter (an argument, an indexer, an operator, a setter, a typed lambda, a
-  default value) is the warning `TC037` in both modes. DECISIONS D14.
+  default value) is the warning `TC037` in both modes. DECISIONS D14. **Not inside an array literal, and not for a whole array** (since 22.12.2026,
+  DECISIONS Nachtrag 22.12.2026 (5): "Ich bin da auch für die strenge Variante"): a literal whose target is an array of `string` holds only strings -
+  `string s[] = [true]`, `string s[] = [1, 2]` are `TC001` (an argument `TC002`), in lax and strict mode ("... its element 0 (1) is no string - a literal
+  takes only values of its element type; 'copy!string[] [...]' converts the elements to their text"), and an array without an element type that is typed
+  as a `string[]` at run time (`string s[] = anyValue`) must hold strings ("An element of an array of string must be a string (or undefined), not Int -
+  element 0 of the array; 'copy!string[] x' converts the elements to their text."). The copy-cast converts (`copy!string[] [1, 2]`, 2.4); a single
+  element stored later (`s[0] = 5`) is converted as before.
 - **Every value but `undefined` has `ToString()`**, and every object (a class without one gives `<object Name>`); it is the text of `"" + x`, except
   for a byte buffer (`ToString()` decodes it, `"" + buffer` is `<buffer n bytes>`).
 - A **local variable** declared with int/float/bool, a class, an interface or a type parameter holds the same: a value the type checker cannot
@@ -483,9 +489,10 @@ the copy) - belongs to the owner of the root copy. This way every copy is destro
 **Typed copy: `copy!T x`, `flat!T x`, `copy$T x`, `flat$T x`** (since December 2026, [TYPING](TYPING.md) 4.9). A copy that converts into the type `T` -
 a `List<...>`, a `Dictionary<..., ...>` or an array (`int[]`, `int[8][]`, `byte[]` a byte buffer, `word[]`, nested `List<List<byte>>`): the result is a new
 container of that type, and each element is converted like a single value by a cast - `!` checks (a number that does not fit the element type, an object of
-another class, a value that is no `string` for a `string` element is the `ArgumentException` "Element 2 of a typed copy is 300 - it does not fit 'byte' (the
+another class is the `ArgumentException` "Element 2 of a typed copy is 300 - it does not fit 'byte' (the
 typed copy with '$' cuts it: 'copy$T x')."), `$` cuts numbers (only numbers, widths, `word` and `char` elements: `copy$List<string> x` is `TC050`).
-`copy!List<int> byteList` widens. `copy` converts every level (the nested containers are new ones of their type), `flat` the elements of the top level
+A value that is no `string` becomes its text for a `string` element (`copy!string[] [1, true]` is `["1", "True"]` - the way to make strings of a literal of other
+values, DECISIONS Nachtrag 22.12.2026 (5)). `copy!List<int> byteList` widens. `copy` converts every level (the nested containers are new ones of their type), `flat` the elements of the top level
 (a container in it stays the one of the source - checked, not copied). `copy! x` / `flat! x` without a type take `T` from the variable, the field, the
 parameter or the return value they go to (`List<byte> b = copy! ints`, `F(copy! ints)`, `return flat! x`); without one it is `TC050`. The value must be a
 container of the same kind (a List for a List - or a class derived from it -, a Dictionary for a Dictionary, an array or a buffer for an array): another
@@ -844,7 +851,8 @@ handlers.Remove(w.OnClick)            // ... and unsubscribe - an equal referenc
   `int lambda<string> g = s => ...`): a value is converted and checked as for `(string s)`.
 - **Target type, overloads:** the reference needs a lambda type to go to - the declared type of the variable, field, property, parameter, return value,
   element (`List<any lambda<string>>.Add`, the index of `Dictionary<any lambda<string>, int>`) it is assigned or passed to; at an overloaded call the one
-  overload with a lambda parameter at that position. That type chooses the overload: of the methods `M` (static for `Class.M`, instance for
+  overload with a lambda parameter at that position - with several, the one whose lambda type the method fits (5.4.3 "Lambda types": `TC056`
+  when several fit, `TC038` when none). That type chooses the overload: of the methods `M` (static for `Class.M`, instance for
   `base.M`, either for the other forms) a call with as many arguments as the target has parameters reaches, without a `ref` parameter, those whose
   parameter types take the target's parameter types and whose result fits the target's result (a method that gives nothing fits no target with a
   result). The closest wins: parameter types exactly the target's first, then a method with exactly as many parameters (no default filled in), then
@@ -924,7 +932,25 @@ value stands (since 22.12.2026, DECISIONS Nachtrag 22.12.2026 (3): "Ja, da sollt
 assignment, and `return f()` of a method or a lambda that gives a result - for a lambda of a type `undefined lambda<...>` and for a method
 declared `undefined` alike ("'f(...)' gives nothing - 'f' is an 'undefined lambda': the value here is 'undefined'."); a warning in lax mode, an
 error in strict mode, and the value at run time is `undefined`. Not reported: the call as a statement (also as the branch of `c ? f() : g()`,
-after `ok && f()`, `x?.F()`), `return f()` of a method or a lambda that gives nothing itself, `x => f(x)` given to an `undefined lambda`.
+after `ok && f()`, `x?.F()`), `x => f(x)` given to an `undefined lambda`. **`return` with a value in a method declared `undefined` is the
+error `TC003`** (since 22.12.2026, DECISIONS Nachtrag 22.12.2026 (3), point 4: "einen wert sollte man nicht returnen können, wenn die methode
+undefined ist"), in lax and strict mode, also when the expression gives nothing (`return 5`, `return f()` with `undefined f()`): "'return' with
+a value in a method declared 'undefined': it gives no value - write the expression as a statement of its own and 'return' without a value".
+The same holds for the `return` statement of a block lambda written where an `undefined lambda<...>` is declared
+(`undefined lambda<int> f = (int x) => { return x }`); an expression lambda (`x => x * 2`) is no return statement and still fits, as does a
+lambda value of another type (`any lambda<int> g = ...; undefined lambda<int> f = g`).
+
+**A lambda at run time** (since 22.12.2026, DECISIONS Nachtrag 22.12.2026 (3), point 1: "Ja, das ist nötig."). A lambda value carries the
+types of its parameters and of its result: those the lambda declares, those the declaration it was written for gave it (`int lambda<int> f =
+x => x + 1`), for a method reference those of its method; the result of a lambda literal is what its body gives where the checker knows it (a
+number, `bool`, `char`, `string`, a class, an enum). So `x is of (int lambda<int>)`, the cast `x!(int lambda<int>)`, a store into a variable,
+a field or a parameter of a lambda type, a type argument (`List<int lambda<int>>` - a `List<string lambda<string>>` is another type) and the
+choice of an overload (5.4.3) test the signature of a lambda that came through `any`: a parameter must take every value the declaration
+passes ("The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes."),
+and the result must be what the declaration says ("The lambda gives 'string', its declaration 'int' - a lambda gives at most what its
+declaration says."; an `int` for `float`, a derived class for its base, anything for `any` or `undefined` fit). A lambda without types
+(`x => x` through `any`) fits every lambda type of its parameter count, and a result the lambda does not know (an array, a value of type
+`any`, a lambda that ends without a value) is checked where it is called, as before.
 
 **The result of a lambda type is a whole type** (since 22.12.2026, DECISIONS Nachtrag 22.12.2026 (5)): with type arguments (`List<int>
 lambda<int>`, `Dictionary<string, int> lambda`), an array (`int[] lambda<string>`, `byte[] lambda<int>`, `int[][] lambda`), `generic List
@@ -988,6 +1014,18 @@ result is checked at each call). `x!lambda<int>` and `x is of lambda<int> l` in 
   the VM and natively. Numbers, strings and the other value kinds as element types are not converted either (since December 2026, [TYPING](TYPING.md)
   4.1, phase 3): an `int[]` is no `byte[]`, `float[]` or `IEnumerable<float>` - `byte b[] = ints` is `TC001` with the fix in the message,
   `copy!byte[] ints` (a new buffer, every element checked) or `copy$byte[] ints` (cut); an `IEnumerable<T>` takes an array, a buffer or a string only by its exact element type.
+  **`any` as an element type is a type of its own** (since 22.12.2026, DECISIONS Nachtrag 22.12.2026 (2): "Das soll wie bei List<any> streng
+  werden"): an `any[]` is an array without an element type - an `int[]` is no `any[]`, nor the other way (`any xs[] = ints`, `int is[] = anys`,
+  `Len(ints)` for `Len(any a[])`: `TC001`/`TC002`/`TC003` in lax mode too), as a `List<int>` is no `List<any>`. A literal is made for its
+  target (`any xs[] = [1, 2]`), `copy!any[] ints` makes an array without an element type of a typed one, `x!int[]` types one. Through `any`
+  the run time checks the same: "An array of int cannot be stored where an array of any is declared: ...", `ints is of any[]` is false,
+  `ints!any[]` throws. A method that takes arrays of every element type declares `any a` (or `class a`, an `IEnumerable<T>`, a `T a[]` of a
+  generic method) - there is no spelling for "an array of whatever element type". Of an array of arrays (`any g[][]`) the run time checks
+  the outer array only.
+  **`generic X` inside another type** (the same decision: "generic List in List<int> soll einen cast brauchen"): a `List<generic List>` is no
+  `List<List<int>>`, nor the other way, at every depth - the cast (`x!List<List<int>>`) and `is of` test it.
+  **The declared variance decides for `any` too** ("Das sollte korrigiert werden"): `ISink<int> s = new Sink<any>()` is allowed for an
+  `in T` (a sink of every value is a sink of ints); `ISource<int> s = new Src<any>()` of an `out T` stays an error.
 - **`any` and `class` need a cast into a specific type:** a value whose static type is not known goes into a class, an interface, an enum,
   `int`, `float`, `bool`, `char`, `word`, `string`, an array of these or a lambda type (`lambda<int>`, `lambda<T>`; since 21.12.2026) only with a cast (`a!Circle`, `a!int`, `a!string`, `a!int[]`, `a!lambda<int>`) or where a
   test narrowed it (`if (a is of Circle c)`): otherwise a warning in lax mode and an error in strict mode (a value of a type the checker knows that does not fit is an error in both modes, 3.1) (`TC001`/`TC002`/`TC003`, the code of
@@ -1292,7 +1330,7 @@ fits `F(Dog a[])` and not `F(Animal a[])`. Among the overloads that fit, the ful
 
 - **Exact** (1.): an `int[]` for `int a[]`, a `List<string>` for `List<string>`, a byte buffer for `byte a[]`, a `float:m` for `float:m`.
   Just below the exact type, in this order: a number with another unit of the dimension (`3cm` for `float:m`, converted) or for a parameter that
-  names only the dimension; a number with a unit for a parameter that declares none; an `any[]` parameter for a typed array or a buffer, and
+  names only the dimension; a number with a unit for a parameter that declares none;
   `generic X` (every `X<...>`) for an object of `X`; a parameter typed with a type parameter (`T a[]`, `List<T>`); and, where the values decide, a lambda type for a
   lambda with another number of parameters (as before: its call throws; the checker takes such a lambda for no overload). All of them rank
   above a base class.
@@ -1300,33 +1338,42 @@ fits `F(Dog a[])` and not `F(Animal a[])`. Among the overloads that fit, the ful
   (`out T`), behind an exact `M(List<Dog>)`; an array fits `M(IEnumerable<int>)` behind `M(int a[])`.
 - `class`, then `any`, as before.
 
-**Literals.** A literal with values is typed as everywhere (a float value makes it a `float[]`, else `int[]`; strings a `string[]`; mixed
-values an `any[]`) and then ranked like a typed array. An argument that has no type of its own does not choose: the empty literal `[]`, a
-literal whose values fit the element types of two overloads only by taking the type of the parameter (`W([1, 2])` with `W(byte a[])` and
-`W(float[32] a[])`), a lambda whose parameters have no types. Where two overloads that differ in that parameter fit it equally, the call is the
-compile error **`TC056`**, in lax mode too - a cast (`[]!int[]`, `[1, 2]!byte[]`) or a variable of the type says which is meant, a lambda
-writes the types of its parameters. Where the overloads declare one type there, the argument takes it as for a single method.
+**Literals.** A literal with values is typed by its values first (a float value makes it a `float[]`, else `int[]`; strings a `string[]`;
+bools a `bool[]`; mixed values an `any[]`) and then ranked like a typed array: `S.A([true])` with only `A(int a[])` and `A(string a[])` is
+`TC002` - no overload takes a `bool[]` (DECISIONS Nachtrag 22.12.2026 (5)). An argument that has no type of its own does not choose: the
+empty literal `[]`, a literal whose values fit the element types of two overloads only by taking the type of the parameter (`W([1, 2])` with
+`W(byte a[])` and `W(float[32] a[])`), a lambda whose parameters have no types. Where two overloads that differ in that parameter fit it
+equally, the call is the compile error **`TC056`**, in lax mode too - a cast (`[]!int[]`, `[1, 2]!byte[]`) or a variable of the type says which
+is meant, a lambda writes the types of its parameters. Where the overloads declare one type there, the argument takes it as for a single
+method.
 
-**An array without an element type** - one that came through `any` (`any a = [1, 2]`), an `any x[]` - fits only an `any[]` parameter where the
-overloads declare different array types for that parameter. If no overload takes the call, it throws an `ArgumentException` that asks for the
-cast: `No overload of 'F' takes an array without an element type (...) - say the element type with a cast ('x!int[]') or pass a typed array.`
-Where the overloads declare one array type there, there is nothing to choose and the array goes to that parameter, which types it (as for a
-single method). An array the checker passes to the typed array parameter of the overload it chose (a literal, a `var`) is typed as that
-parameter at the call, so it reaches that overload.
+**An array without an element type** - one that came through `any` (`any a = [1, 2]`), an `any x[]` - fits only an `any[]` parameter, always:
+there is no exception to "a cast is required" (DECISIONS Nachtrag 22.12.2026 (5)). If no overload takes the call, it throws an
+`ArgumentException` that asks for the cast: `No overload of 'F' takes an array without an element type (...) - say the element type with a
+cast ('x!int[]') or pass a typed array.` An array the checker passes to the typed array parameter of the overload it chose (a literal, a
+`var`, a cast `x!float[]` beside arguments of type `any`) is typed as that parameter at the call, so it reaches that overload. An `any a[]`
+parameter takes an array without an element type and no other (5.1: an `int[]` is no `any[]`).
 
 **What the run time cannot tell apart stays `E4000`**, and the message says why (`... the two differ only in parameter 1 ('List<int>' next to
 'List<byte>'), and the run time does not tell two values apart by that ...`): the width of a single number (`int n` next to `int[8] n`,
-`float` next to `float[32]`) and of a number inside a type argument (`List<byte>` is a `List<int>` at run time); the unit, the type arguments
-and the lambda signature of the *elements* of an array (`float:m a[]` next to `float:s a[]`, `List<int> a[]` next to `List<string> a[]`);
-and, for constructors, two lambda types with the same number of parameters.
+`float` next to `float[32]`) and of a number inside a type argument (`List<byte>` is a `List<int>` at run time), and the unit of the numbers
+inside an array of arrays (`float:m a[][]` next to `float:s a[][]`).
 
-**Lambda types.** A lambda is known at run time by the number of its parameters only. Methods may still be overloaded by the types of a lambda
-(`L(int lambda<int> f)` next to `L(string lambda<string> f)`): the checker chooses by the types of the lambda or the method reference, and the
-call carries that choice (it calls exactly that overload; an override of it in the object's class is called). A lambda that came through `any`
-chooses by its parameter count; where two overloads then differ only in the types of the lambda type, the call throws an `ArgumentException`
-(`The overloads of 'L' differ only in the types of a lambda parameter, and a lambda that came through 'any' does not say which is meant - say
-its type with a cast ('f!(int lambda<int>)').`). A constructor call cannot carry the choice, so two constructors that differ only so are
-`E4000`.
+**Arrays by what their elements are.** An array of rank 1 carries the unit of its numbers, the type arguments of its objects, the signature of
+its lambdas, and `class`: `M(float:m a[])` next to `M(float:s a[])`, `G(List<int> a[])` next to `G(List<string> a[])`, `L(int lambda<int>
+a[])` next to `L(string lambda<string> a[])` and `C(class a[])` next to `C(any a[])` are overloads, chosen by the checker and, through `any`,
+by the array. `generic List a[]` takes the array made as one (a `List<int>[]` is no `generic List[]`, arrays are invariant), and an array of
+numbers with a unit is no array of plain numbers.
+
+**Lambda types.** A lambda carries the types of its parameters and of its result at run time (those it declares, those its target gave it;
+a method reference those of its method), so methods and constructors are overloaded by the types of a lambda (`L(int lambda<int> f)` next to
+`L(string lambda<string> f)`, `construct(int lambda<int> f)` next to `construct(string lambda<string> f)`): the checker chooses by the types
+of the lambda, and the call (also a `new`) carries that choice (it calls exactly that overload; an override of it in the object's class is
+called). A **method reference** chooses the overload whose lambda type its method fits (`S.L(S.Twice)`; of an overloaded method the pair
+that fits); when several fit it is `TC056`, when none does `TC038` (4.2.2). A lambda that came through `any` chooses by its signature. A
+lambda without types (`x => x`) fits every lambda type of its parameter count: where two overloads then differ only in the types of the
+lambda type, the call throws an `ArgumentException` (`The overloads of 'L' differ only in the types of a lambda parameter, and a lambda that
+came through 'any' does not say which is meant - say its type with a cast ('f!(int lambda<int>)').`).
 
 So between a derived class, its base class, an interface and a generic
 parameter the priority is exactly that order: **derived > base > interface >

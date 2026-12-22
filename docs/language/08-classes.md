@@ -40,7 +40,8 @@ print(Animal.Created)       // 1
   object afterwards, neither in the VM nor natively (`Reflect.Set` of an unknown name is a `ReflectionException`). A property with only `get` cannot
   be assigned (`ArgumentException`), one with only `set` cannot be read (`MissingMemberException`).
 - A **method** is `ReturnType Name(parameters) { ... }`. A method that returns nothing is declared `undefined`. A method without a return type returns
-  `any` (the type checker says so, `TC005`).
+  `any` (the type checker says so, `TC005`). In a method declared `undefined`, `return` stands alone: `return 5` and `return Other()` are the
+  error `TC003` (also when `Other` gives nothing - write `Other()` as a statement and `return` after it).
 - Inside a method `this` is the object. A field can also be written without `this.` (`Name` instead of `this.Name`) when no local variable has the
   same name.
 - `static` fields and methods belong to the class: `Animal.created`, `Calc.Twice(2)`. A static method has no `this`. A name is static or for instances, never both: a class must not declare a
@@ -389,23 +390,29 @@ print(Show.Of<int>(1))          // generic - written type arguments mean the gen
   print(Show.Of(a))                     // ints - the array carries its element type
   ```
 
-  - Arrays and type arguments are exact: a `Dog[]` goes to `Of(Dog a[])`, not to `Of(Animal a[])`. Behind the exact type come `any a[]` and
+  - Arrays and type arguments are exact: a `Dog[]` goes to `Of(Dog a[])`, not to `Of(Animal a[])`. Behind the exact type come
     `generic List`, a parameter typed with a type parameter (`T a[]`, `List<T>`), then an interface (`IEnumerable<int>`), `class` and `any`.
   - An argument that has no type of its own does not choose between two such overloads: `Show.Of([])` is the error `TC056` - write
     `Show.Of([]!int[])` or pass a typed variable. The same holds for a lambda without parameter types (`x => x`) where two lambda types of one
     parameter count are declared: write `(int x) => x`.
-  - An array **without an element type** (`any a = [1, 2]`) fits only the `any a[]` overload; without one the call throws an `ArgumentException`
-    that asks for the cast (`Show.Of(a!int[])`). Where the overloads declare only one array type for that parameter, the array goes there as
-    before.
-  - A lambda is known at run time by the number of its parameters only. A lambda that came through `any` therefore cannot choose between
-    `Of(int lambda<int> f)` and `Of(string lambda<string> f)`: the call throws and asks for the cast (`f!(int lambda<int>)`).
+  - A literal with values is typed by its values first: `Show.Of([true])` with only `Of(int a[])` and `Of(string a[])` is `TC002` - there is
+    no overload for an array of `bool`.
+  - An array **without an element type** (`any a = [1, 2]`) fits only the `any a[]` overload, always; without one the call throws an
+    `ArgumentException` that asks for the cast (`Show.Of(a!int[])`). And `any a[]` takes only such an array: a typed array through `any`
+    goes to its own overload or to none.
+  - Arrays also differ by what their elements are: `Of(float:m a[])` next to `Of(float:s a[])`, `Of(List<int> a[])` next to
+    `Of(List<string> a[])`, `Of(int lambda<int> a[])` next to `Of(string lambda<string> a[])`, `Of(class a[])` next to `Of(any a[])`.
+  - A lambda carries the types of its parameters and of its result, so a lambda that came through `any` chooses between
+    `Of(int lambda<int> f)` and `Of(string lambda<string> f)` by them. Only a lambda without types (`any f = x => x`) cannot: the call throws
+    and asks for the cast (`f!(int lambda<int>)`). A method reference chooses the overload its method fits: `Show.Of(Tools.Twice)`.
 - Two methods with the same parameter types in one class are an error (`E4000`; `Color` twice is the same type, `int` and `Color` are not). So are
   two whose types the run time cannot tell apart, and the message says why: the width of a single number (`int n` next to `int[8] n`) or of a
-  number inside a type argument (`List<byte>` next to `List<int>`), the unit or the type arguments of the elements of an array
-  (`float:m a[]` next to `float:s a[]`), and two constructors that differ only in the types of a lambda type.
+  number inside a type argument (`List<byte>` next to `List<int>`), and the unit of the numbers inside an array of arrays
+  (`float:m a[][]` next to `float:s a[][]`).
 - In a derived class, a method with the same parameter types (or untyped ones) **overrides** the inherited one (mark it `override`); with other types it is one more
   overload next to it.
-- Constructors and operators (`Vec operator*(float f)`, `Vec operator*(Vec o)`) are overloaded the same way.
+- Constructors and operators (`Vec operator*(float f)`, `Vec operator*(Vec o)`) are overloaded the same way - constructors by the types of a
+  lambda too (`construct(int lambda<int> f)` next to `construct(string lambda<string> f)`).
 
 ## Operator overloading
 

@@ -273,9 +273,23 @@ descriptor of a method keeps its kind (`k:array`, `c:List`, ...) and carries, be
 `(int lambda<int>)`, `float:m`) and the test the run time makes for it (BYTECODE "Überladungs-Deskriptoren"). Three things follow from the
 choice at compile time: an array passed to the typed array parameter of the chosen overload is typed as that parameter at the call
 (`TypeArray`), so a literal or an array without an element type reaches it; a call the checker chose by the *types* of a lambda among lambda
-types of one parameter count carries a binding hint (the run time knows a lambda by its parameter count only); and an argument without a type
+types of one parameter count carries a binding hint (a `new` too: constructors are overloaded by lambda types, DECISIONS Nachtrag 22.12.2026
+(6); a lambda without types says nothing at run time); and an argument without a type
 of its own that fits two overloads alike is `TC056`. Where the values decide, VM and native code rank with the same scores
-(`native/runtime/fire_rt.h`, `ovArrayScore` and its neighbours).
+(`native/runtime/fire_rt.h`, `ovArrayScoreU`, `ovLambdaSigScore` and their neighbours). A method reference in an overloaded call is tried
+against the lambda type of every candidate (`InferOverloadMethodRef`): one fits - that overload; several - `TC056`; none - `TC038`.
+
+**A lambda at run time** (22.12.2026, SPEC 4.3; DECISIONS Nachtrag 22.12.2026 (3), point 1). A lambda value (`Lam` in `fire_rt.h`) carries,
+besides the number of its parameters, one type descriptor per parameter and one for its result (`ptypes`: `k:int`, `c:Dog,Animal`, `a`
+for `any`, empty for "not known") and the type texts next to them (`psigs`: `int[]`, `List<int>`, `(int lambda<int>)` - what says more than
+the kind). The compiler writes both into the lambda's prototype (`LambdaFullSignature`): the declared parameter types, the result the checker
+found for the body (`lambdaResults`: a number, `bool`, `char`, `string`, a class, an enum; a block that gives nothing or an array is "not
+known"), for a method reference the method's. A lambda declaration checks a value against a text of the same shape (`CheckLambdaTypes`, the
+`L<n>|<types>` test of an overload descriptor, the type argument `lambda/<n>/<types>`): `lambdaSigFits` lets a parameter take what the
+declaration passes (its alternatives, the type text for arrays and classes with type arguments), wants the lambda's result among those the
+declaration names, and passes whatever is not known. Typed arrays carry the same texts for their elements: the entry of an array of lambdas
+is its lambda type (`(int lambda<int>)`), of generic objects the class with its type arguments, of numbers the unit, `class` for a `class
+a[]`; `any a[]` is element code 14, "no element type", which types nothing and refuses a typed array.
 
 Field access on something that is not an object (`undefined.x`, `5.x = 1`) is an `ArgumentException` in the native code as in the VM.
 A scope that owns nothing (nothing in it creates an object or a temporary string) keeps no bookkeeping: hoisting a value out of it is

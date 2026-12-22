@@ -107,7 +107,7 @@ array has a proposal of its own: [DEFINED_LITERALS](DEFINED_LITERALS.md).
 ## 7. As built (22 December 2026)
 
 The rule is in SPEC 5.4.3 ("The full type"); the mechanics in [TYPES](TYPES.md) ("The full type of a parameter") and BYTECODE.md
-("Überladungs-Deskriptoren", feature level 4 `FullTypeOverloads`). Cases: `native/5657`-`5663`, `types/3221`-`3224`.
+("Überladungs-Deskriptoren", feature level 4 `FullTypeOverloads`). Cases: `native/5657`-`5663`, `5671`-`5678`, `types/3221`-`3228`.
 
 **Signature and duplicate check.** One function makes the signature text of a parameter (`fcSigOfParam`, `native/forge/typeref.c`): the
 resolver's duplicate check, the checker's overload key and the compiler's descriptors all use it. `E4000` when every parameter has the same
@@ -120,7 +120,7 @@ text. The name of a parameter, `defined` and a default value are no part of it.
 |---|---|
 | an `int[]` for `int a[]`, a `List<string>` for `List<string>`, a byte buffer for `byte a[]`, `2m` for `float:m` | exact |
 | a number in another unit of the dimension, or where only the dimension or `:any` is declared; a number with a unit where none is declared | exact, less 1 to 3 |
-| a typed array or a buffer for `any a[]`; an object of `X` for `generic X` | exact, less 4 |
+| an object of `X` for `generic X` (a typed array for `any a[]` does not fit since rule 1 of TYPE_RELATION_EXCEPTIONS) | exact, less 4 |
 | a value for a parameter typed with a type parameter (`T a[]`, `List<T>`) | exact, less 5 |
 | an object for an interface with type arguments, by its variance (`List<Dog>` for `IEnumerable<Animal>`); an array for `IEnumerable<int>` | where interfaces rank |
 | anything for `class`, `any` | as before |
@@ -133,27 +133,46 @@ its meaning.
 its own - `[]`, a literal that would take the element type of two different parameters, a lambda without parameter types - that fits two
 overloads alike is the compile error `TC056` (docs/tools/errors.md), in lax mode too.
 
-**An array without an element type** (decision on point 3). It fits only an `any[]` parameter where the overloads declare *different* array
-types for that parameter; with none the call throws the `ArgumentException` that asks for the cast. Where the overloads declare *one* array
-type there (`ToolPath(int kind, bool closed, float points[])` next to `ToolPath(PathKind kind, bool closed, float points[])`), nothing is to
-be chosen between arrays and the array goes to that parameter, which types it - so calls that worked before the build keep working. An array
-the checker passes to the typed array parameter of the overload it chose is typed as that parameter at the call site.
+**An array without an element type** (decision on point 3; DECISIONS Nachtrag 22.12.2026 (5), point 2: no exception to "cast
+required"). It fits only an `any[]` parameter, always; with none the call throws the `ArgumentException` that asks for the cast. The first
+build kept one exception - where the overloads declared a single array type at a position, the array went there - and it is gone: the one
+call that needed it (`new ToolPath(entry[0], entry[1], entry[2])` in `packages/graphics`) has the cast `entry[2]!float[]`. An array the
+checker passes to the typed array parameter of the overload it chose is typed as that parameter at the call site; that also holds for an
+argument of a static array type (the cast `x!float[]`) where the other arguments are `any` and the fitting overloads declare the same array
+type there. An `any a[]` parameter itself takes an array without an element type and no other (TYPE_RELATION_EXCEPTIONS rule 1, built the
+same day): a typed array given through `any` no longer ranks "exact, less 4" for it, it does not fit.
+
+**Literals are strictly typed** (DECISIONS Nachtrag 22.12.2026 (5)). In an overloaded call a literal with values is typed by its values
+first: `S.A([true])`, `S.A([1.5])` with only `A(int a[])` and `A(string a[])` are `TC002`. A literal whose target is an array of `string`
+holds only strings - `string s[] = [true]`, `string s[] = [1, 2]` are `TC001` (`TC002` for an argument), in lax and strict mode, and the
+message names the copy-cast (`copy!string[] [1, 2]`), which converts the elements. The run time agrees: an array without an element type
+whose elements are no strings is not typed as a `string[]`. An int in a literal for an array of `float` stays.
 
 **What stays `E4000`** (rule: where the run time cannot tell two full types apart, the pair is no pair of overloads, and the message says
 why):
 
 - the width of a single number (`int n` next to `int[8] n`; a value carries no width) and of a number inside a type argument (`List<byte>`
   next to `List<int>`: the type texts carry no width, TYPING section 7);
-- the unit, the type arguments and the lambda signature of the *elements* of an array (`float:m a[]` next to `float:s a[]`, `List<int> a[]`
-  next to `List<string> a[]`): a typed array carries the class or the kind of its elements, not more;
-- two constructors that differ only in the types of a lambda type of one parameter count (below).
+- the unit of the numbers inside an array of arrays (`float:m a[][]` next to `float:s a[][]`): the arrays above the innermost ones carry
+  the kind of their elements, not the unit.
 
-**Lambda types** (decided in the build, for the owner to confirm). A lambda value carries its parameter count, not its types. Overloads that
-differ by a lambda signature are allowed for methods: the checker chooses by the types of the lambda (or of the lambda variable, a method
-reference with a lambda type) and the call carries the choice as a binding hint. A lambda that came through `any` is ranked by its parameter
-count; where the best overload then ties with one that differs only in the types of a lambda type, the call throws an `ArgumentException`
-that asks for the cast (`f!(int lambda<int>)`) instead of running the first one silently. A constructor call cannot carry a binding hint, so
-for constructors such a pair is `E4000`.
+**Arrays whose element type the run time could not test** (DECISIONS Nachtrag 22.12.2026 (5), point 4: "Die sollten definitiv zur Laufzeit
+getestet werden, wenn sie nicht zur compilezeit bewiesen wurden"). A typed array of rank 1 carries the unit of its numbers, the type
+arguments of its objects (`List<int> a[]`), the signature of its lambdas (`int lambda<int> a[]`) and `class` (`class a[]`, an array of
+objects, arrays and buffers). So `float:m a[]` next to `float:s a[]`, `List<int> a[]` next to `List<string> a[]` and `int lambda<int> a[]`
+next to `string lambda<string> a[]` are overloads, chosen by the checker and, through `any`, by what the array carries; `generic List a[]`
+takes the array that was made as one (arrays are invariant: a `List<int>[]` is no `generic List[]`). An array of numbers with a unit is no
+array of plain numbers (it does not rank for `float a[]`). Cases: `native/5674`.
+
+**Lambda types** (DECISIONS Nachtrag 22.12.2026 (5), point 4, and (6)). A lambda value carries the types of its parameters and of its
+result (TYPES "A lambda at run time"): a lambda literal those it declares or was given by its target, a method reference those of its
+method. Overloads that differ by a lambda signature are chosen by the checker (by the types of the lambda, of the lambda variable, or of
+the method a reference names - `S.L(S.Twice)` chooses the overload whose lambda type the method fits, of an overloaded method the pair that
+fits; several fit: `TC056`, none: `TC038`) and the call carries the choice as a binding hint. A lambda that came through `any` is ranked by
+its signature; a lambda without types (`x => x`) fits every lambda type of its parameter count, and where the best overload then ties with
+one that differs only in the types of a lambda type, the call throws an `ArgumentException` that asks for the cast (`f!(int lambda<int>)`)
+instead of running the first one silently. Constructors are overloaded the same way (`construct(int lambda<int> f)` next to
+`construct(string lambda<string> f)`; a `new` carries the binding hint too). Cases: `native/5671`-`5673`, `types/3227`.
 
 **Units.** A number carries its unit, so `U(float:m)`, `U(float:s)` and `U(float)` are overloads, static and through `any`; a number in
 another unit of the dimension goes to the overload of that dimension (converted).

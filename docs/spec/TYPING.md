@@ -321,6 +321,15 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    `types/3190`-`3191`, `native/5641`). A `byte` type argument is still an `int` at run time (the type texts carry no width); the overload ranking ranks by the full type of each parameter
    since 22.12.2026 ([ARRAY_OVERLOADS](ARRAY_OVERLOADS.md), SPEC 5.4.3: arrays by their element type, type arguments, lambda signatures, units; feature
    level 4 `FullTypeOverloads`; cases `native/5657`-`5663`, `types/3221`-`3224`), and constraints of type parameters still compare by names.
+   *Since 22.12.2026* (DECISIONS Nachtrag 22.12.2026 (5), (3), (2), (6)) *R4 is whole*: a lambda carries the types of its parameters and of
+   its result, so `is of (int lambda<int>)`, the cast, a store, a type argument (`List<int lambda<int>>`) and the overload ranking test the
+   signature of a lambda from `any` (SPEC 4.3 "A lambda at run time", TYPES; a lambda without types fits every lambda type of its parameter
+   count); methods and constructors are overloaded by lambda types, a method reference chooses the overload its method fits; arrays of rank 1
+   carry the unit, the type arguments, the lambda type of their elements and `class`, and are overloads by them; an array without an element
+   type fits only `any[]` (no exception), `any[]` and `int[]` are strict both ways, `generic X` inside another type is compared at every
+   depth, and an `in T` takes the `any` of a fresh object; a literal for a `string[]` holds only strings; `return` with a value in a method
+   declared `undefined` is `TC003` (cases `native/5671`-`5678`, `types/3225`-`3230`). Still open: the width and the unit of a number inside
+   a type argument at run time (`List<byte>`), constraints by name, the unit of the numbers inside an array of arrays.
 5. **Docs**: SPEC (1, 3.1, 5.1, 5.8, 8.2, 8.4, 8.5), TYPES, errors.md (new codes), the editor (highlighting of `$`, completion after `!`/`$`),
    then TYPING.md loses its "not built yet".
    **Done** (21.12.2026): the docs - SPEC 3.1 (feature level 2 of the checking casts), 5.1 (an `out T` reader takes arrays too, the typed copy),

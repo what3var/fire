@@ -94,6 +94,29 @@ Ah verstehe. Ich bin da auch für die strenge Variante. Das fremde Literal ließ
 
 Stand: nicht gebaut, in Arbeit.
 
+**Umgesetzt** (22.12.2026; SPEC 5.4.3, 1 und 2.4, [ARRAY_OVERLOADS](spec/ARRAY_OVERLOADS.md) Abschnitt 7, BYTECODE.md Stufe 4):
+(2) Die Ausnahme ist weg: ein Array ohne Elementtyp passt nur auf eine `any[]`-Überladung, immer. Die Zeile im Grafik-Paket hat den Cast
+(`new ToolPath(entry[0], entry[1], entry[2]!float[])`); sonst brauchte kein Projekt eine Änderung. Das gecastete Array wird am Aufruf als
+der Parameter typisiert, auch wenn die übrigen Argumente `any` sind. (4) Arrays vom Rang 1 tragen die Einheit ihrer Zahlen, die Typargumente
+ihrer Objekte, den Lambda-Typ ihrer Lambdas und `class`; die Laufzeit prüft danach, wo die Typprüfung es nicht bewiesen hat (Wahl der
+Überladung, Speichern, Cast, `is of`). `float:m a[]` neben `float:s a[]`, `List<int> a[]` neben `List<string> a[]` und
+`int lambda<int> a[]` neben `string lambda<string> a[]` sind damit Überladungen und nicht mehr `E4000`. `E4000` bleibt: die Breite einer
+einzelnen Zahl oder einer Zahl in einem Typargument, die Einheit in einem Array von Arrays (`float:m a[][]`). Die volle Lambda-Signatur zur
+Laufzeit steht unter Nachtrag (3). (5) Eine Methodenreferenz wählt die Überladung, auf deren Lambda-Typ ihre Methode passt (`S.L(S.Twice)`),
+bei einer überladenen Methode das Paar, das passt; passen mehrere: `TC056`, keine: `TC038`. Literale: in einem überladenen Aufruf wird ein
+Literal mit Werten zuerst nach seinen Werten typisiert (`S.A([true])`, `S.A([1.5])` bei `A(int a[])` und `A(string a[])`: `TC002`); ein
+Literal mit `string[]`-Ziel nimmt nur Strings (`string s[] = [true]`, `string s[] = [1, 2]`: `TC001`, als Argument `TC002`, Lax und Strict;
+die Meldung nennt `copy!string[] [...]`). Die Laufzeit hält dasselbe: ein Array ohne Elementtyp mit anderen Werten wird nicht als `string[]`
+typisiert. Der Copy-Cast wandelt um: `copy!string[] [1, true]` ist `["1", "True"]` (vorher warf der typisierte Copy bei einem Wert, der kein
+String ist). `float g[] = [1, 2]` bleibt, ein einzelnes Element (`s[0] = 5`) wird weiter umgewandelt. In den Projekten des Repos gab es keine
+solche Stelle; drei Testfälle wurden angepasst. Fälle: `native/5661`, `5671`, `5674`, `5678`, `types/3222`, `3225`-`3227`.
+
+**Umgesetzt (Konstruktoren, zu Nachtrag 22.12.2026 (6))** (22.12.2026): `construct(int lambda<int> f)` neben
+`construct(string lambda<string> f)` sind Überladungen (vorher `E4000`). Die Typprüfung wählt nach den Typen des Lambdas, der
+Lambda-Variablen oder der Methodenreferenz, und das `new` trägt die Wahl als bindenden Hinweis; über `any` wählt die Signatur, die das Lambda
+trägt. Ein Lambda ohne Typen über `any` (`any u = x => x`) kann nicht wählen: der Aufruf wirft und verlangt den Cast. VM und nativer Code
+gleich; auch `: base(f)` einer abgeleiteten Klasse wählt nach dem Lambda. Fall: `native/5673`.
+
 ### Nachtrag 22.12.2026 (4): `is temporary`, Verfeinerungen
 
 **Fragen** ([IS_TEMPORARY](spec/IS_TEMPORARY.md) Abschnitt 4): (1) Zählt ein frisches Argument (`f(new X())`) auch als temporär? (2) Werte
@@ -161,6 +184,22 @@ getestet werden."**
 
 Stand: eingereiht nach dem Auftrag "Typen in Solutions".
 
+**Umgesetzt (Typisierung, Punkte 1 und 4, 22.12.2026):** (1) Ein Lambda trägt zur Laufzeit die Typen seiner Parameter und seines
+Ergebnisses: die, die es deklariert oder von seinem Ziel bekommen hat, bei einer Methodenreferenz die der Methode; das Ergebnis eines
+Lambda-Literals ist, was die Typprüfung für seinen Rumpf weiß (Zahl, `bool`, `char`, `string`, Klasse, Enum). `a is of (int lambda<int>)`,
+der Cast `x!(R lambda<P>)`, das Speichern in eine Lambda-Deklaration, Typargumente (`List<int lambda<int>>` ist kein
+`List<string lambda<string>>`) und die Wahl der Überladung über `any` prüfen damit die Signatur: jeder Parameter muss nehmen, was die
+Deklaration übergibt, und das Ergebnis muss sein, was die Deklaration nennt (ein `int` für `float`, eine abgeleitete Klasse, alles für `any`
+und `undefined`). Ein Lambda ohne Typen passt weiter auf jeden Lambda-Typ seiner Parameterzahl (Entscheidungen vom 21.12.2026 (5) bis (7));
+ein Ergebnis, das das Lambda nicht kennt (ein Array, ein Wert vom Typ `any`, ein Block ohne Wert), wird wie bisher beim Aufruf geprüft.
+Neu sichtbar: ein Lambda mit bekanntem falschem Ergebnis wirft schon beim Speichern oder Casten ("The lambda gives 'string', its declaration
+'int' ..."), nicht erst beim Aufruf. SPEC 4.3 "A lambda at run time", TYPES, BYTECODE.md; Fälle `native/5672`, `5673`. (4) `return` mit
+einem Wert in einer Methode, die `undefined` deklariert ist, ist der Fehler `TC003`, in Lax und Strict, auch wenn der Ausdruck nichts
+liefert (`return 5`, `return f()`). Dasselbe gilt für die `return`-Anweisung eines Block-Lambdas, das für ein `undefined lambda<...>`
+geschrieben ist; ein Ausdrucks-Lambda (`x => x * 2`) und ein Lambda-Wert anderen Typs passen weiter in ein `undefined lambda`
+(Entscheidung vom 21.12.2026 (7)). Angepasst: eine Zeile im Paket `linq` (`ForEach`), drei Testfälle. Fälle: `types/3229`, `3230`.
+Offen bleiben die Punkte 2 (Breite und Einheit im Typargument) und 3 (Constraints).
+
 **Umgesetzt (Typen in Solutions, 22.12.2026):** Gemessen mit einem Treiber, der eine Solution öffnet wie spark (Plan, `project` je Projekt, `diagnose`
 je Quelle, `checkProject` je Projekt) und mit `forge build --check` vergleicht. Die Solution von spark (8 Projekte, 193 Quellen): vorher stand in jedem
 Dokument der App nur der Syntaxfehler einer Markup-Datei einer Bibliothek (`ext/circuit/samples/*.biscuit` als fire-Text gelesen - die 169 Warnungen
@@ -188,6 +227,20 @@ obwohl die Varianz (`in T`) es erlaubt.
 3: Das sollte korrigiert werden."**
 
 Stand: noch nicht gebaut; eingereiht nach den Überladungen (dieselben Dateien der Typprüfung).
+
+**Umgesetzt** (22.12.2026; SPEC 5.1, [TYPE_RELATION_EXCEPTIONS](spec/TYPE_RELATION_EXCEPTIONS.md) Regeln 1, 3, 12): (1) `any[]` und `int[]`
+passen in keine Richtung: in der Typprüfung (`TC001`/`TC002`/`TC003`, Lax und Strict), beim Cast (`ints!any[]` wirft), bei `is of`
+(`ints is of any[]` ist falsch) und zur Laufzeit beim Speichern und bei der Wahl der Überladung ("An array of int cannot be stored where an
+array of any is declared: ..."). Ein `any[]` ist ein Array ohne Elementtyp; ein Literal wird für sein Ziel gemacht (`any xs[] = [1, 2]`),
+`copy!any[] ints` macht aus einem typisierten Array eines ohne Elementtyp, `xs!int[]` typisiert eines. Angepasst: 11 Zeilen in den Paketen
+`circuits` (10) und `machine` (1), an denen ein Native ein Array ohne Elementtyp liefert und die Methode `float[]` oder `int[]` zurückgibt
+(Cast `!float[]`, `!int[]`). Grenze: bei einem Array von Arrays (`any g[][]`) prüft die Laufzeit nur das äußere Array. Eine Schreibweise für
+"ein Array mit beliebigem Elementtyp" gibt es nicht; ein solcher Parameter ist `any`, `class`, `IEnumerable<T>` oder `T a[]`. (2)
+`List<generic List>` und `List<List<int>>` passen in keine Richtung; fehlende innere Typargumente werden auf jeder Tiefe verglichen (ein
+Fehler in Lax und Strict, der Cast prüft zur Laufzeit). Auf oberster Ebene bleibt `generic List` in `List<int>` wie bisher: ohne Cast eine
+Warnung in Lax mit Laufzeitprüfung, ein Fehler in Strict. (3) `ISink<int> s = new Sink<any>()` ist erlaubt, wo die deklarierte Varianz
+(`in T`) es erlaubt; `ISource<int> s = new Src<any>()` (`out T`) und invariante Stellen bleiben Fehler. Fälle: `native/5675`-`5677`,
+`types/3228`.
 
 ### Nachtrag 22.12.2026: Überladungen nach Elementtyp, Arrays von Arrays, Ergebnis eines `undefined lambda`, `List<any>`, Typargumente im Lambda-Rückgabetyp
 
