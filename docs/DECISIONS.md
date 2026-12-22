@@ -57,6 +57,30 @@ Geometrieprüfungen; (9) `ForgeReportTests`: ein abstürzendes forge und die Esk
 von `tests/bench` in den VM-Modi debug/release/performance mit `--check`; `tests/bench/compare/run.sh` misst nur release und nativ. Ob etwas
 davon nach fire portiert wird, entscheidet der Besitzer.
 
+### Nachtrag 22.12.2026 (5): Überladungen, Nacharbeit
+
+**Fragen** (fünf Entscheidungen, die die Umsetzung der Überladungen selbst getroffen hat): (1) Ein Lambda über `any` an Überladungen, die
+sich nur in der Lambda-Signatur unterscheiden, wirft und verlangt einen Cast. (2) Ausnahme zu "Cast verlangen": deklarieren die Überladungen
+an einer Stelle nur einen Array-Typ, geht ein untypisiertes Array weiter dorthin (sonst brach `new ToolPath(entry[0], entry[1], entry[2])`
+im Grafik-Paket). (3) `generic X` rangiert direkt hinter dem exakten Typ, vor den Interfaces. (4) Arrays von `any`, `class`, Lambdas oder
+Zahlen mit Einheit haben eine Signatur, aber keinen Laufzeittest, und rangieren wie `any[]`. (5) Eine Methodenreferenz direkt in einen
+lambda-überladenen Aufruf (`S.L(S.Twice)`) bleibt `TC038`. Dazu: `S.A([true])` bei `A(int a[])` und `A(string a[])` geht an `string[]`,
+weil auch `string s[] = [true]` zu Text umwandelt; soll ein überladener Aufruf strenger sein?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Zu den Überladungen:
+
+Zu 2: Untypisiert zu typisiert sollte doch generell nicht ohne cast gehen. Sind die stellen im grafikpaket so komplex?
+4: Die sollten definitiv zur Laufzeit getestet werden, wenn sie nicht zur compilezeit bewiesen wurden.
+5: Hatten wir nicht definiert, dass wir automatisch lambdas aus methodenreferenzen machen?
+
+Die Sache mit dem bool[] in int[] oder string[] wirft folgende frage auf: wie ist das mit der varianz? darf das überhaupt? Sonst müsste das ja
+zur compilezeit oder spätestens laufzeit knallen, wenn es nicht gecastet wurde."**
+
+Stand: nicht gebaut. Gemessen dazu: die Stelle im Grafik-Paket ist eine Zeile (ein Cast `entry[2]!float[]` genügt). Eine Methodenreferenz
+geht an eine einzelne Methode (`S.One(S.Twice)`), nicht an eine überladene (`TC038`). Ein `bool[]` in einer Variablen geht weder in `int[]`
+noch in `string[]` (`TC001`, Arrays sind invariant); nur ein Literal wird von seinem Ziel typisiert, und ein `string`-Ziel wandelt dabei jedes
+Element in Text um (`string s[] = [true]`, `string s[] = [1, 2]`, ohne Warnung; ein einzelner Wert `string one = true` warnt `TC034`).
+
 ### Nachtrag 22.12.2026 (4): `is temporary`, Verfeinerungen
 
 **Fragen** ([IS_TEMPORARY](spec/IS_TEMPORARY.md) Abschnitt 4): (1) Zählt ein frisches Argument (`f(new X())`) auch als temporär? (2) Werte
