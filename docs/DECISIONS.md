@@ -93,6 +93,14 @@ der Typisierung sind eingereiht (nach den Überladungen), die Prüfungen von spa
 **Nachtrag des Besitzers zu den Prüfungen von spark, 22.12.2026** (wörtlich): **"Wichtig ist, dass wir bei den Tests die fehlenden Features
 nachliefern, statt sie zu entfernen. Nur wenn es keinen sinn macht, sollten wir es evtl nochmal absprechen."**
 
+**Nachfrage:** Soll auch die Hintergrundprüfung (Punkt 3, `BackgroundCheckTests`: Entprellen und Abbrechen, `CheckGate`, `EditLog`,
+`DeclarationShape`, gemerkte Ergebnisse) portiert werden?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Punkt 3 auch portieren, nach dem Typen-Problem. Entprellen muss natürlich nicht 2x
+getestet werden."**
+
+Stand: eingereiht nach dem Auftrag "Typen in Solutions".
+
 ### Nachtrag 22.12.2026 (2): drei Ausnahmeregeln der Typrelation
 
 **Fragen** (aus der Liste der Sonderfälle, die die Umsetzung von Punkt 4 des Nachtrags 22.12.2026 gefunden und nicht geändert hat): (1) `any[]`
