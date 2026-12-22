@@ -86,6 +86,12 @@ Abstammungen (`interface IC : IA, IB`, `class Y : Base, IA, IB`) gehen. Die Lüc
 hängen und `class extends IEnumerable<T>` nicht geht (`E3001`). Die Benchmarks liegen unter `tests/bench` (nicht `tools/bench`), beschrieben
 in `docs/BENCHMARKS.md`. Die Warnungen generierter Markup-Skripte: festgehalten in `docs/spec/FORGE_SERVE.md`.
 
+**Frage dazu:** Sollen Erweiterungen auch für Interfaces gehen (`class extends IEnumerable<T>`), damit linq dort hängt?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Interfaces erweiterbar"**
+
+Stand: nicht gebaut; eingereiht hinter der Nacharbeit zur Typisierung (dieselben Dateien).
+
 ### Nachtrag 22.12.2026 (5): Überladungen, Nacharbeit
 
 **Fragen** (fünf Entscheidungen, die die Umsetzung der Überladungen selbst getroffen hat): (1) Ein Lambda über `any` an Überladungen, die
