@@ -16,6 +16,7 @@ class K {
     public static int Take(Box<Animal> b) { return 1 }
     public static int Nested(List<List<Animal>> l) { return l.Count }
     public static int Any(List<any> l) { return l.Count }
+    public static int Whatever(generic List l) { return l.Count }
 }
 List<Dog> dogs = new List<Dog>()
 dogs.Add(new Dog())
@@ -27,7 +28,9 @@ print(K.Try(() => K.Read(some)))
 print(K.Try(() => K.ReadList(some)))
 print(K.Try(() => K.Take(box)))
 print(K.Try(() => K.Nested(nested)))
+// ('any' is a type argument like every other - DECISIONS Nachtrag 22.12.2026 (4): a List<Dog> is no List<any>; 'generic List' takes every List)
 print(K.Try(() => K.Any(some)))
+print(K.Try(() => K.Whatever(some)))
 print(K.Try(() => { var l = some!List<Animal> }))
 print(K.Try(() => { var e = some!IEnumerable<Animal> }))
 print(some is of List<Animal>)

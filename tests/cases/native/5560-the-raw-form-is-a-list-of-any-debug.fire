@@ -47,10 +47,13 @@ any rb = new RawBag()
 try { print(H.Count(rb)) } catch (ArgumentException e) { print("derived from the raw form: " + e.Message) }
 // what takes the raw form: List, List<any>, a generic method (T is any)
 print("raw " + H.CountRaw(raw) + " " + H.CountAny(raw) + " " + H.Len(raw))
-// the other direction: a List<int> goes into List, List<any> and IEnumerable<int> - and keeps checking what goes in
+// the other direction: a List<int> goes into 'generic List' and IEnumerable<int> - and keeps checking what goes in; a List<any> takes only a
+// List<any> (DECISIONS Nachtrag 22.12.2026 (4))
 List<int> ints = new List<int>()
 ints.Add(3); ints.Add(4)
-print("typed " + H.CountRaw(ints) + " " + H.CountAny(ints) + " " + H.CountSeq(ints) + " " + H.Len(ints))
+print("typed " + H.CountRaw(ints) + " " + H.CountSeq(ints) + " " + H.Len(ints))
+any intsAny = ints
+try { print(H.CountAny(intsAny)) } catch (ArgumentException e) { print("a List<int> where a List<any> is declared: " + e.Message) }
 generic List r2 = ints
 any viaAny = "x"
 try { r2.Add(viaAny) } catch (ArgumentException e) { print("still typed: " + e.Message) }

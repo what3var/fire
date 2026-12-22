@@ -1,7 +1,6 @@
 error TC001: Cannot assign a value of type 'int' to 'wrong1' of type 'Dog' (line 30)
 error TC001: Cannot assign a value of type 'Dog' to 'wrong2' of type 'int' (line 31)
-error TC001: Cannot assign a value whose type is not known here ('any') to 'wrong3' of type 'int[]' without a cast - write 'x!int[]' where the value certainly is one (the cast checks at run time that it is an array of 'int') (line 32)
-error TC002: Parameter 'r' of the lambda is of type 'int[]', but the lambda is called with 'any': 'any' passes every value, a parameter of type 'int[]' does not take them all: give it the type 'any' and narrow it inside, or declare the type it takes - a lambda takes at least what it is called with (lambda types are '<in P..., out R>') (line 33)
+error TC001: Cannot assign a value of type 'int[]' to 'wrong3' of type 'string[]': an array of 'int' is no array of 'string' - arrays are invariant: an array keeps the element type it was made with (line 32)
 error TC002: Parameter 'n' of the lambda is of type 'int', but the lambda is called with 'any': 'any' passes every value, a parameter of type 'int' does not take them all: give it the type 'any' and narrow it inside, or declare the type it takes - a lambda takes at least what it is called with (lambda types are '<in P..., out R>') (line 34)
 error TC001: Cannot assign a value of type 'List<int>' to 'wrong4' of type 'List<string>': its type argument 'int' is no 'string' - the type arguments of 'List' are invariant (line 38)
 error TC001: Cannot assign a value of type 'int[]' to 'wrong5' of type 'string[]': an array of 'int' is no array of 'string' - arrays are invariant: an array keeps the element type it was made with (line 39)

@@ -30,6 +30,34 @@ beide arrays akzeptiert werden.
 4: Das sollten wir jetzt auch in angriff nehmen. Ich möchte möglichst wenig bis keine ausnahmeregeln
 5: Ja, bitte."**
 
+**Umgesetzt** (22.12.2026; Punkte 2 bis 5 - Punkt 1 ist ein eigener Vorschlag): (2) Arrays von Arrays, von Lambdas und von generischen Objekten
+tragen zur Laufzeit ihren ganzen Elementtyp, in der VM und nativ: der Elementtyp eines solchen Arrays ist ein Eintrag der Tabelle der
+Elementklassen (`g_arrClasses`), für ein Array von Arrays ein eigener (`int[]`, `Dog[][]`, `byte[]`), für eine generische Klasse mit ihren
+Typargumenten (`List<int>`), für einen Lambda-Typ nach der Zahl seiner Parameter. `TypeArray` typisiert nach den inneren jetzt auch die äußeren
+Ebenen; Opcodes und Format der Programmdatei sind unverändert (die Texte der Typargumente kennen neu `int[]`, `lambda/1` und `any`). Ein Speichern,
+ein Cast (`x!int[][]`) und `is of int[][]` prüfen danach; ein inneres Array ohne Typ wird beim Speichern typisiert, wenn jedes Element passt (wie
+ein Literal an einer Deklaration), ein falsch typisiertes ist die `ArgumentException` der Stelle. `T` von `class extends T[]` ist damit `int[]`
+für ein `int[][]`, `List<int>` für ein `List<int>[]` und der Lambda-Typ für ein Array von Lambdas, für den Typprüfer und zur Laufzeit
+(`grid.Where((int row[]) => ...)`, `int first[] = grid.First()`); der Rückfall auf `any` ist entfernt. Ebenso prüft ein Typargument, das ein
+Array oder ein Lambda-Typ ist (`List<int[]>`, `Box<int lambda<int>>`), jetzt zur Laufzeit, was hineingeht. Nicht gebaut: Breite und Einheit der
+Zahlen sind kein Teil von `T` (`int[8] g[][]` gibt `int[]`; TYPING 4.1 nennt kein Typargument mit Breite). (3) Das Ergebnis eines Aufrufs, der
+nichts gibt, zu benutzen ist `TC019` an jeder Stelle, an der ein Wert steht (Argument, Operand, Initialisierer, Bedingung, Interpolation,
+Element, Zuweisung, `return f()` einer Methode mit Ergebnis) - für ein `undefined lambda<...>` und für eine als `undefined` deklarierte Methode;
+Warnung in Lax, Fehler in Strict wie bisher bei `var r = f()`, der Wert ist zur Laufzeit `undefined`. Nicht gemeldet: der Aufruf als Anweisung
+und `return f()` einer Methode oder eines Lambdas, die selbst nichts geben. (4) `any` ist ein Typargument wie jedes andere: ein deklariertes
+`List<any>` nimmt nur ein `List<any>` - im Typprüfer (TC001/TC002/TC003 mit dem Hinweis auf `generic List` und `IEnumerable<any>`), im Cast, in
+`is of List<any>` und in jeder Prüfung zur Laufzeit, VM und nativ gleich. "Irgendeine Liste" ist `generic List`; lesend nimmt `IEnumerable<any>`
+oder `IReadOnlyList<any>` jede Liste über die deklarierte Varianz (`out T`), ohne Sonderfall. Umgestellt: 13 Zeilen in 7 Dateien der Pakete (ui:
+`ItemsSource`, `Items`, `Source`, `Rows()` sind `generic List`; data: `RelationMap.Items`; ai.agent, data.memory: Rückgaben, die wirklich
+`List<any>` bauen) und die Fälle, die die Ausnahme benutzten. Die übrigen Sonderfälle der Typrelation sind im Bericht der Umsetzung aufgelistet
+und nicht geändert. (5) Der Rückgabetyp eines Lambda-Typs ist ein ganzer Typ: mit Typargumenten (`List<int> lambda<int>`, `Dictionary<string,
+int> lambda`), als Array (`int[] lambda<string>`), `generic List lambda<int>` und wieder als Lambda-Typ (`int lambda<int> lambda<string>`), in
+Deklarationen, Typargumenten, im Cast `x!(List<int> lambda<int>)` und in `is of (...)`. Der Typprüfer prüft ihn wie geschrieben; zur Laufzeit
+wird ein Lambda weiter nach der Zahl seiner Parameter erkannt, und die Prüfung des Ergebnisses beim Aufruf deckt nur Ergebnisse ab, die ein Name
+allein sind. Dazu: `List<int> b = new List()` meldet nur noch `TC045`; `class extends List<Dog>` und `class extends List<int>` sind der Fehler
+`E3198`; die Syntaxfehler um `generic X` und `class extends` haben eigene Codes (`E3187`-`E3198`); verschachtelte Typen drucken `List<generic
+List>`; Attribut-Argumente drucken Typargumente ohne Leerzeichen. Fälle: `native/5652`-`5655`, `types/3213`-`3220`.
+
 Vorschlag zu Punkt 1: [ARRAY_OVERLOADS](spec/ARRAY_OVERLOADS.md) (22.12.2026, noch nicht gebaut; die offenen Punkte in Abschnitt 6 entscheidet der Besitzer).
 
 **Nachfragen** (ARRAY_OVERLOADS Abschnitt 6): (1) Umfang: Typargumente und Lambda-Signaturen gleich mit in die Signatur, oder zuerst nur
@@ -118,7 +146,7 @@ Geändert für bestehenden Code: weil nicht mehr beim Aufruf sortiert wird, muss
 schon immer (`var s = [3, 1, 2].OrderBy(i => i)` hält eine Abfrage über ein Array, das mit der Anweisung gestorben ist; in derselben Anweisung
 aufgezählt - `.ToList()`, `.First()` - gilt es weiter). Eine Variable vom Typ der Schnittstelle erreicht nur `ThenBy`/`ThenByDescending` und
 `foreach` (die Operatoren sind Methoden von `Query<T>`, keine Erweiterungen der Schnittstelle).
-([Arrays und Listen](language/07-arrays-and-lists.md#ordering); Fälle native 5652, vm-lq 0190, die Tests des Pakets `packages/linq/testing`)
+([Arrays und Listen](language/07-arrays-and-lists.md#ordering); Fälle native 5656, vm-lq 0190, die Tests des Pakets `packages/linq/testing`)
 
 **Nachfrage zu Punkt 3** (Beispiel: `any x = S.Lit()` mit `any Lit() { return [1, 2, 3]; }`, dann `S.F(x)` bei `F(int a[])` neben
 `F(string a[])`): (A) die Laufzeit prüft die Elemente und wählt danach, oder (B) ein Array ohne Elementtyp passt nur auf eine

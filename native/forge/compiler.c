@@ -423,7 +423,12 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
             const char* declared;
             plain->nonNull = false;
             declared = DeclaredTypeOf(cm, plain, owner);
-            if (declared && fcDtTypeParamIndex(CC_, declared, NULL) < 0) *text = fcDtWithoutTypeArgs(CC_, declared);
+            /* (an array of a generic class carries the type arguments of its elements, `List<int> ls[]` - DECISIONS Nachtrag 22.12.2026 (2); with a type
+             * parameter in them, `List<T> ls[]`, the class alone: the entry of the array has no object to read `T` from) */
+            if (declared && fcDtTypeParamIndex(CC_, declared, NULL) < 0) {
+                const char* args = strchr(declared, DT_TypeArgsMark);
+                *text = args && !strchr(args, '$') ? declared : fcDtWithoutTypeArgs(CC_, declared);
+            }
         }
     }
     if (*text == NULL) return 0;
@@ -459,7 +464,11 @@ static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtCla
         bool any = false;
         int i;
         for (i = 0; i < type->typeArgs->count; i++) {
-            const char* t = MapTypeRef(cm, TypeArgText(cm, (const FcTypeRef*)type->typeArgs->items[i], owner, NULL, i));
+            const FcTypeRef* arg = (const FcTypeRef*)type->typeArgs->items[i];
+            const char* t = MapTypeRef(cm, TypeArgText(cm, arg, owner, NULL, i));
+            /* (`any` written as a type argument is one that is known: a `List<any>` takes only a `List<any>` - DECISIONS Nachtrag 22.12.2026 (4); "" is
+             * one that is not known here and is not checked) */
+            if (!t[0] && streq0(arg->baseName, "any") && arg->arrayRank == 0 && arg->pointerDepth == 0 && arg->lambdaSignature == NULL) t = "any";
             if (t[0]) any = true;
             fcListAdd(CC_, texts, (void*)t);
         }
@@ -481,7 +490,29 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
     int m, k;
     const char* name;
     FcKnown known;
-    if (tr->lambdaSignature != NULL || tr->arrayRank > 0 || tr->pointerDepth > 0 || fcTrIsInferred(tr) || cm->sh->knownClassNames == NULL) return "";
+    if (tr->pointerDepth > 0 || fcTrIsInferred(tr) || cm->sh->knownClassNames == NULL) return "";
+    /* (a type argument that is an array type or a lambda type is known at run time too - DECISIONS Nachtrag 22.12.2026 (2): the type argument of the
+     * elements and "[]" per rank, `int[]`, `Dog[][]`, `List<int>[]` - a buffer `byte[]`/`word[]`, a width is the number as every type argument -; a
+     * lambda type by the number of its parameters, `lambda/2`, what an array of lambdas checks (D6). Not known: an array of a type parameter, of `any`,
+     * of a number with a unit.) */
+    if (tr->arrayRank > 0) {
+        FcTypeRef* elem = fcTrCopy(CC_, tr);
+        const char* e;
+        FcBuf b = {0};
+        int i, code;
+        elem->arrayRank = 0;
+        code = elem->lambdaSignature == NULL ? fcArrayElemOf(elem) : 0;
+        e = code == AE_U8 ? "byte" : code == AE_Word ? "word" : TypeArgText(cm, elem, owner, NULL, 0);
+        if (!e[0] || strchr(e, '$') || !strcmp(e, "any") || (strchr(e, ':') && !strchr(e, '<'))) return "";
+        fcBufStr(&b, e);
+        for (i = 0; i < tr->arrayRank; i++) fcBufStr(&b, "[]");
+        return fcBufDone(CC_, &b);
+    }
+    if (tr->lambdaSignature != NULL) {
+        const FcLambdaSignature* sig = tr->lambdaSignature;
+        if (sig->isSelector || sig->isExpression) return "";
+        return fcFmt(CC_, "lambda/%d", sig->paramTypeNames ? sig->paramTypeNames->count : 0);
+    }
     if ((m = fcTypeParamIndex(cm->methodTypeParams, tr->baseName)) >= 0) return fcFmt(CC_, "$%d@", m);
     if (owner && owner->decl && (k = fcTypeParamIndex(owner->decl->typeParams, tr->baseName)) >= 0) return fcFmt(CC_, "$%d@%s", k, owner->name);
     if (streq0(tr->baseName, "int") || streq0(tr->baseName, "float")) return tr->unit == NULL ? tr->baseName : fcFmt(CC_, "%s:%s", tr->baseName, tr->unit);

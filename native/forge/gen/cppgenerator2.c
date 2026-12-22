@@ -1615,6 +1615,9 @@ static const char* FieldArrayCheck(FgGen* g, const FcRtClass* rc, const char* na
     int arr = fgFieldRequiredArray(rc, name);
     const char* cls;
     int k;
+    if (arr != 0 && (arr >> 8) > 1)
+        return fcFmt(g->c, "(void)(typeArray(x, %d, %d, %s, 1)%s);", fgAeTypeOf(arr), arr >> 8, TypeArrayUnitArgsOf(g, fgFieldArrayUnit(rc, name), arr),
+            TypeArrayOuter(g, "x", arr & 0xFF, arr >> 8, fgFieldArrayUnit(rc, name)));
     if (arr != 0) return fcFmt(g->c, "typeArray(x, %d, %d, %s, 1);", fgAeTypeOf(arr), arr >> 8, TypeArrayUnitArgsOf(g, fgFieldArrayUnit(rc, name), arr));
     if (obj && ArrayOfParamParts(g, rc, name, &cls, &k)) return fcFmt(g->c, "{ const TArg* fta_ = %s; if (fta_ && fta_->arrElem) typeArrayOfArg(x, fta_); }", TArgOfExpr(g, cls, k, obj));
     return "";

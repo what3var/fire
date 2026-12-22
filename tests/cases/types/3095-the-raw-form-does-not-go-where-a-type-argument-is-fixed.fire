@@ -29,7 +29,7 @@ List<int> c = rb
 H.Count(new RawBag())
 List<int> fine1 = new IntBag()
 List<any> raw = new List<any>()
-List<int> fine2 = raw
+List<int> wrong9 = raw   // (a variable declared List<any> holds only a List<any> - DECISIONS Nachtrag 22.12.2026 (4))
 List<any> fine3 = new List<any>()
 generic List fine4 = new List<int>()
 print(H.Len(new List<any>()))

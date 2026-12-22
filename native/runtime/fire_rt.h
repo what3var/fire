@@ -6497,6 +6497,10 @@ FIRE_FN bool fireIsEnumViewName(const char* n) {
     return !strncmp(n, "IReadOnlyList", 13) && (!n[13] || n[13] == '`' || n[13] == '<');
 }
 /* A type argument that takes every one (`any`): a declaration `List<any>` checks nothing (the raw form `List` is the same). */
+/* `any` written as a type argument of a declaration (`List<any> l`): a declared type argument that is NULL is one not known there (a type parameter without
+ * a type argument) and is not checked; this one is - only an object whose type argument is `any` fits (DECISIONS Nachtrag 22.12.2026 (4)). */
+FIRE_MAYBE_UNUSED static const TArg g_targAny = { "any", NULL, false, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL };
+#define FIRE_TARG_ANY (&g_targAny)
 FIRE_FN int targIsAny(const TArg* t) { return !t || !t->display[0] || strcmp(t->display, "any") == 0; }
 /* `Bag<int> b` given a Bag<string> (DECISIONS D10): "... is a Bag<int>, not Bag<string>." - `want` the type arguments of the declaration, `has` those of
  * the object (null: the raw form, written `any`; the text of the VM, vmTypeArgsFailed). An object of the raw form (`new List()` for a `List<int>`, DECISIONS
@@ -6542,7 +6546,8 @@ FIRE_COLD FIRE_FN void guardIfaceTypeArgsFailed(Value v, const char* iface, cons
  * only `any`; nested the same (vmTextSame of the VM). */
 FIRE_FN int targSameAt(const TArg* w, const TArg* h, int depth) {
     uint32_t k;
-    if (targIsAny(w)) return 1;
+    /* (`any` is a type argument of its own: a `List<any>` takes only a `List<any>` - DECISIONS Nachtrag 22.12.2026 (4); `generic List` names no type argument) */
+    if (targIsAny(w)) return targIsAny(h);
     if (targIsAny(h)) return 0;
     if (w == h || strcmp(w->display, h->display) == 0) return 1;
     if (!w->nargs || w->nargs != h->nargs || depth > 16 || !w->head || !h->head || strcmp(w->head, h->head) != 0) return 0;
@@ -6553,7 +6558,7 @@ FIRE_FN int targFitsAt(const TArg* w, const TArg* h, int modular, int depth);
 /* the type argument `h` at a place of variance `v` ('+' `out`, '-' `in`, else invariant) where `w` is declared */
 FIRE_FN int targFitsVar(const TArg* w, const TArg* h, int modular, char v, int depth) {
     if (v == '+') return targFitsAt(w, h, modular, depth);
-    if (v == '-') return targIsAny(w) || targFitsAt(h, w, modular, depth);
+    if (v == '-') return targFitsAt(h, w, modular, depth);   /* (`in T`: what is had takes what is wanted - an `ISink<int>` is no `ISink<any>`) */
     return targSameAt(w, h, depth);
 }
 FIRE_FN char targVarianceOf(const TArg* t, uint32_t k) {
@@ -8050,6 +8055,7 @@ FIRE_FN void arrTypeText(char* out, size_t cap, uint8_t e, uint32_t unit, uint8_
 }
 /* The element type of a typed array as a type argument (`class extends T[]`: the `T` of the extension of arrays, docs/spec/ARRAY_EXTENSIONS.md 4): the
  * class of an array of objects, `int`/`float` for a number of every width (a type argument has no width at run time), NULL where it is not known. */
+FIRE_FN bool arrClassIsArray(uint32_t ac);
 FIRE_FN const char* fireArrElemTypeArg(const ArrTyped* t) {
     if ((t->flags & TU_CLASS) && g_arrClasses && t->unit) return g_arrClasses[t->unit - 1].display;
     switch (t->elem) {
@@ -8109,10 +8115,16 @@ FIRE_COLD FIRE_FN Value arrClassWrong(const ArrTyped* t, Value v, bool* ok) {
     char text[300];
     const char* display = arrTypeName(t->elem, t->unit, t->flags);
     const FireEnum* en = enumOf(v);
-    char lam[60];
+    char lam[160];
     if (v.kind == K_Lambda) snprintf(lam, sizeof lam, "a lambda with %u parameter(s)", (unsigned)lamOf(v)->nparams);
+    else if (v.kind == K_Array && leafAlive(v) && arrOf(v)->typed) {   /* (an array where an array of arrays wants another one: its type) */
+        char tt[120];
+        arrTypeText(tt, sizeof tt, arrOf(v)->typed->elem, arrOf(v)->typed->unit, arrOf(v)->typed->flags);
+        snprintf(lam, sizeof lam, "%s[]", tt);
+    }
+    else if (v.kind == K_Array) snprintf(lam, sizeof lam, "an array with other elements");
     snprintf(text, sizeof text, "An element of an array of %s must be %s %s (or undefined), not %s.", display, fire_typeArticle(display), display,
-             v.kind == K_Class ? className(asObj(v)->cls) : en ? en->name : v.kind == K_Lambda ? lam : kindName(v));
+             v.kind == K_Class ? className(asObj(v)->cls) : en ? en->name : v.kind == K_Lambda || v.kind == K_Array ? lam : kindName(v));
     fireError("ArgumentException", text);
     *ok = false;
     return Undef();
@@ -8427,6 +8439,54 @@ FIRE_FN bool typeArraySlow(Value v, uint8_t elem, int rank, uint32_t unit, uint8
     }
     return arrMakeTyped(a, elem, unit, flags, unitText);
 }
+/* ---- Arrays of arrays (`int[][]`, `Dog[][]`, `byte[][]`; DECISIONS Nachtrag 22.12.2026 (2)): the outer array carries its element type too - an entry of
+ * g_arrClasses whose display is the type of its elements, "int[]" (TU_CLASS, like an array of a class); `fits` of such an entry is arrOfFits or arrBufFits. */
+FIRE_FN bool arrClassIsArray(uint32_t ac) {
+    const char* d;
+    size_t n;
+    if (!g_arrClasses || !ac) return false;
+    d = g_arrClasses[ac - 1].display;
+    n = d ? strlen(d) : 0;
+    return n > 2 && d[n - 1] == ']' && d[n - 2] == '[';
+}
+/* an element of an untyped array that would become one of the type of `t`, without an exception (what arrElemConvert takes) */
+FIRE_FN bool arrElemFitsQuiet(const ArrTyped* t, Value v) {
+    if (v.kind == K_Undefined) return !(t->flags & TU_DEFINED) && (v.unit == 0 || (t->flags & TU_ANY) != 0 || ((t->flags & TU_UNIT) && v.unit == t->unit));
+    if (t->flags & TU_CLASS) {
+        if (!strcmp(g_arrClasses[t->unit - 1].display, "string")) return true;
+        if (v.kind == K_Class && !leafAlive(v)) return false;
+        return g_arrClasses[t->unit - 1].fits(v);
+    }
+    if (t->elem == E_Bool) return v.kind == K_Bool;
+    if (t->elem == E_Char) return v.kind == K_Char;
+    if (!(v.kind == K_Int || (arrElemIsFloat(t->elem) && v.kind == K_Float))) return false;
+    if (t->flags & TU_ANY) return true;
+    if (t->flags & TU_UNIT) return v.unit == 0 || v.unit == t->unit;
+    return v.unit == 0 || unitIsUnitless(v.unit);
+}
+/* Is `v` an array of this element type - what an element of an array of such arrays is: a typed array of exactly that type (`defined` aside); an array
+ * without an element type (a literal) becomes one when every element fits, as a declaration `int a[]` types it. No exception: false. */
+FIRE_FN bool arrOfFits(Value v, uint8_t elem, uint32_t unit, uint8_t flags, Value unitText) {
+    Arr* a;
+    Value* items;
+    uint32_t i;
+    ArrTyped probe;
+    if (v.kind == K_Undefined) return true;
+    if (v.kind != K_Array || !leafAlive(v)) return false;
+    a = arrOf(v);
+    flags = (uint8_t)(flags & ~TU_DEFINED);
+    if (a->typed) return a->typed->elem == elem && (a->typed->flags & ~TU_DEFINED) == flags && (!(flags & (TU_UNIT | TU_CLASS)) || a->typed->unit == unit);
+    memset(&probe, 0, sizeof probe);
+    probe.elem = elem; probe.unit = unit; probe.flags = flags; probe.unitText = unitText;
+    items = (Value*)((char*)a + FIRE_HDR(Arr));
+    for (i = 0; i < a->length; i++) if (!arrElemFitsQuiet(&probe, items[i])) return false;
+    return arrMakeTyped(a, elem, unit, flags, unitText);
+}
+/* ... a buffer (`byte[][]`, `word[][]`: the inner arrays are buffers) */
+FIRE_FN bool arrBufFits(Value v, bool words) {
+    if (v.kind == K_Undefined) return true;
+    return v.kind == K_Buffer && leafAlive(v) && (words ? bufOf(v)->elem > 1 : bufOf(v)->elem == 1);
+}
 /* `x!int[]`, `x!Circle[][]` (OpCode.CastTo of a name with "[]", SPEC 6): is `v` an array of `elem` at depth `rank` - nothing is converted. `elem` is
  * int, float, bool, char, string or the name of a class, an interface or an enum (`plain`: its plain name, as g_arrClasses has it; `isOf`: its `is of` test).
  * A typed array fits when its element type is `elem` (any width of int or float; a class exactly that class - arrays are invariant, TYPING 3.4, as an
@@ -8473,7 +8533,8 @@ FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank,
     if (!leafAlive(v)) return false;
     a = arrOf(v);
     if (depth < rank) {
-        if (a->typed) return false;
+        /* (an array of arrays carries the type of its elements - they are looked at one by one all the same, so that the test says what it said before) */
+        if (a->typed && !((a->typed->flags & TU_CLASS) && arrClassIsArray(a->typed->unit))) return false;
         for (i = 0; i < a->length; i++) if (!arrCastFits(arrElemGet(a, i), elem, plain, rank, isOf, depth + 1)) return false;
         return true;
     }
@@ -8489,6 +8550,9 @@ FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank,
         if (t->flags & TU_CLASS) {
             const char* display = g_arrClasses && t->unit ? g_arrClasses[t->unit - 1].display : NULL;
             if (!display) return false;
+            /* (an array of a generic class carries its type arguments, "List<int>": the cast names the class alone, `x!List[]`) */
+            { size_t pn = strlen(plain); if (pn && !strncmp(display, plain, pn) && display[pn] == '<') return true; }
+            { size_t en = strlen(elem); if (en && !strncmp(display, elem, en) && display[en] == '<') return true; }
             return !strcmp(display, plain) || !strcmp(display, elem);   /* (arrays are invariant: a Dog[] is no Animal[] - TYPING 3.4) */
         }
         if (!strcmp(elem, "int")) return t->elem >= E_I8 && t->elem <= E_I64;
@@ -8573,8 +8637,13 @@ FIRE_FN bool fireEnumFitsTA(Value v, const TArg* want) {
         uint32_t i;
         if (a->typed) {   /* (an array of a class: the class - its bases and interfaces - then, for a T with type arguments, each element) */
             const ArrClass* ac = g_arrClasses && a->typed->unit ? &g_arrClasses[a->typed->unit - 1] : NULL;
+            char head[160];
+            size_t hn = 0;
             if (!ac) return false;
-            if (!(fireDisplayHeadIs(want->display, ac->display) || (ac->isA && typeNameIn(want->display, ac->isA)))) return false;
+            /* (an array of a generic class names its type arguments, "List<int>": the class first, then each element) */
+            while (ac->display[hn] && ac->display[hn] != '<' && hn + 1 < sizeof head) { head[hn] = ac->display[hn]; hn++; }
+            head[hn] = 0;
+            if (!(fireDisplayHeadIs(want->display, head) || (ac->isA && typeNameIn(want->display, ac->isA)))) return false;
             if (!want->nargs) return true;
         }
         for (i = 0; i < a->length; i++) {

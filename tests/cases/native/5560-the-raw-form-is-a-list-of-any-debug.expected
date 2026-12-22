@@ -11,7 +11,8 @@ box: Parameter 'b' is of type Box<int>, not Box<any> (an object keeps the type a
 a Box<int>
 derived from the raw form: Parameter 'l' is of type List<int>, not List<any> (an object keeps the type arguments it was made with: write 'new List<int>()').
 raw 2 2 2
-typed 2 2 2 2
+typed 2 2 2
+a List<int> where a List<any> is declared: Parameter 'l' is of type List<any>, not List<int>.
 still typed: Parameter 'value' is of type T (int), not String.
 again 2
 index: refused at the declaration

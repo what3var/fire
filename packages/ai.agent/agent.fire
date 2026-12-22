@@ -450,7 +450,7 @@ namespace AI {
 
         // The calls in `text` (<tool_call><function=name><parameter=p>value</parameter></function></tool_call>, or the JSON of Qwen 2.5:
         // <tool_call>{"name": ..., "arguments": {...}}</tool_call>), each run; their answers.
-        generic List RunTools(string text) {
+        List<any> RunTools(string text) {
             var results = new List<any>()
             string rest = text
             int at = rest.IndexOf("<tool_call>")

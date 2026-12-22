@@ -1,0 +1,45 @@
+// Arrays of arrays, of lambdas and of generic objects carry their whole element type at run time (DECISIONS Nachtrag 22.12.2026 (2)): a store through
+// 'any' is checked against it at every level, 'is of' and casts see it, and 'T' of 'class extends T[]' is the type of the elements ('int[]', 'List<int>')
+class Dog { public string Name; construct(string n) { this.Name = n } }
+class extends E[] {
+    public List<E> Own() { return new List<E>() }
+    public E Head() { return this[0] }
+}
+int grid[][] = [[1, 2], [3], [4, 5, 6]]
+any g = grid
+try { g[0] = ["x"]; print("stored") } catch (Exception e) { print(e.Message) }
+try { g[0] = "x"; print("stored") } catch (Exception e) { print(e.Message) }
+string ss[] = ["a"]
+try { g[0] = ss; print("stored") } catch (Exception e) { print(e.Message) }
+g[0] = [7, 8]
+print(grid[0][1])
+any inner = grid[0]
+print(inner is of int[])
+int n3[][] = new int[2][3]
+any a3 = n3
+print(a3 is of int[][])
+try { a3[1] = [1.5]; print("stored") } catch (Exception e) { print(e.Message) }
+Dog dd[][] = [[new Dog("a")], []]
+any da = dd
+try { da[1] = [new Dog("b")]; print("stored " + dd[1][0].Name) } catch (Exception e) { print(e.Message) }
+try { da[1] = [5]; print("stored") } catch (Exception e) { print(e.Message) }
+int cube[][][] = [[[1]], [[2, 3]]]
+any ca = cube
+try { ca[0] = [[4]]; print("stored") } catch (Exception e) { print(e.Message) }
+try { ca[0] = [4]; print("stored") } catch (Exception e) { print(e.Message) }
+try { ca[0] = [["x"]]; print("stored") } catch (Exception e) { print(e.Message) }
+byte bb[][] = [new byte[2], new byte[1]]
+any ba = bb
+try { ba[0] = new byte[3]; print("stored") } catch (Exception e) { print(e.Message) }
+try { ba[0] = [1, 2]; print("stored") } catch (Exception e) { print(e.Message) }
+List<int> ls[] = [new List<int>()]
+any lsa = ls
+print(lsa is of List[])
+try { lsa[0] = new List<string>(); print("stored") } catch (Exception e) { print(e.Message) }
+try { lsa[0] = new List<int>(); print("stored") } catch (Exception e) { print(e.Message) }
+any lo = ls.Own()
+print("" + (lo is of List<List<int>>) + (lo is of List<List<string>>))
+any go = grid.Own()
+print("" + (go is of List<int>) + (go is of List<any>))
+try { string sg[][] = g!string[][] } catch (Exception e) { print(e.Message) }
+//# name: arrays of arrays, of lambdas and of generic objects carry their element type at run time

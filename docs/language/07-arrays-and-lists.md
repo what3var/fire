@@ -384,7 +384,8 @@ print(nums.Where((int n) => n < 3).Count())     // 2
 
 The methods an array has directly know its element type (linq declares them as `class extends T[]`, see
 [Extensions](11-extensions.md#extending-base-types)): on an `int[]` they take a `lambda<int>` and give a `Query<int>`, on a `Dog[]` a `lambda<Dog>`; a
-buffer has them too (`bytes.Where((byte b) => b > 0)`). An array without an element type (`any a[]`, an array of arrays) passes `any`: its
+buffer has them too (`bytes.Where((byte b) => b > 0)`), and on an array of arrays the element is the inner array (`int grid[][]`:
+`grid.Where((int row[]) => row.length > 1)`, `int first[] = grid.First()`). An array without an element type (`any a[]`) passes `any`: its
 lambda takes `(any x)` or leaves the type away.
 
 | Kind | Methods |

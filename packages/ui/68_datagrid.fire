@@ -116,7 +116,7 @@ namespace UI {
 
         // The rows: a list of the program (it stays its owner's; changes in it show by themselves); `Add` then works on that list. `undefined` shows the own list of the
         // grid again (the one it began with, with its rows).
-        public List<any> ItemsSource {
+        public generic List ItemsSource {
             get { return this.items }
             set {
                 this.CancelEdit()

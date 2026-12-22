@@ -918,7 +918,22 @@ an expression tree (`lambda expression<T>`) name none. The return type is a prom
 a result (`int`, `float`, `bool`, `char`, `string`, a class, an enum) checks what it gives (`The result of the lambda 'g' is an int, not String.`);
 `any` checks nothing. A lambda that gives a value fits an `undefined lambda<...>` declaration (since 21.12.2026, DECISIONS Nachtrag (7): "Ja, wie bei
 aufrufen in methoden") - a call through that type gives `undefined`, the value is discarded like the unused result of a method call
-(`undefined lambda f = () => 5`, `any r = f()`: `r` is `undefined`).
+(`undefined lambda f = () => 5`, `any r = f()`: `r` is `undefined`). **Using the result of a call that gives nothing is `TC019`** wherever a
+value stands (since 22.12.2026, DECISIONS Nachtrag 22.12.2026 (3): "Ja, da sollten wir warnen. Der wert ist dann undefined."): an argument
+(`print(f())`), an operand, an initializer (`var r = f()`, `any r = f()`), a condition, an interpolation, an element of an array literal, an
+assignment, and `return f()` of a method or a lambda that gives a result - for a lambda of a type `undefined lambda<...>` and for a method
+declared `undefined` alike ("'f(...)' gives nothing - 'f' is an 'undefined lambda': the value here is 'undefined'."); a warning in lax mode, an
+error in strict mode, and the value at run time is `undefined`. Not reported: the call as a statement (also as the branch of `c ? f() : g()`,
+after `ok && f()`, `x?.F()`), `return f()` of a method or a lambda that gives nothing itself, `x => f(x)` given to an `undefined lambda`.
+
+**The result of a lambda type is a whole type** (since 22.12.2026, DECISIONS Nachtrag 22.12.2026 (5)): with type arguments (`List<int>
+lambda<int>`, `Dictionary<string, int> lambda`), an array (`int[] lambda<string>`, `byte[] lambda<int>`, `int[][] lambda`), `generic List
+lambda<int>`, and a lambda type again (`int lambda<int> lambda<string>`: a lambda that takes a string and gives an `int lambda<int>`) - in every
+declaration, in a type argument, in the cast `x!(List<int> lambda<int>)` and the test `x is of (List<int> lambda<int>) f`. The word `lambda`
+after a lambda type is its type only before `<`, another `lambda` or a name on the same line (`int lambda<int> lambda = f` still declares the
+variable `lambda`). The type checker checks the result as written (a `List<int> lambda<int>` is no `List<string> lambda<int>`; what a call
+gives is a `List<int>`); at run time a lambda value is tested by the number of its parameters as before, and the check of a call's result
+(above) covers the results with a name alone - one with type arguments, an array or a lambda type is not checked at the call.
 
 Unlike other type annotations (SPEC 8.1: purely syntactic, not enforced at run time), for `lambda` the **number and the types of the parameters are
 checked** wherever a lambda goes into a `lambda` declaration whose type checker could not prove it fits (5.1, *A lambda into a lambda declaration*):
@@ -1388,20 +1403,23 @@ array e.g. the LINQ operators (`#import "linq"`):
   `class extends List<T>`. Several blocks are merged (each may use its own name for `T`).
 - **The type checker** binds `T` at a call `a.M(...)` to the element type of `a`'s static type where the array carries that type at run time too:
   `int` for an `int[]`, `Dog` for a `Dog[]` (a class, an interface, an enum, `string`), `byte`/`word` for a buffer, `any` for an `any[]`; the call
-  is then checked like one of a method of `List<int>`. Arrays stay invariant (8.4): `T` is exactly the element type. **An array of arrays or of
-  lambdas** (`int[][]`) carries no element type at run time, so `T` is not known there for the type checker either: it is `any` (a lambda
-  takes `(any row)` or leaves the type away - `grid.Where(row => row.length > 1)` -, a result is an `any`). For a name and a number of arguments
+  is then checked like one of a method of `List<int>`. Arrays stay invariant (8.4): `T` is exactly the element type. **An array of arrays, of
+  lambdas or of generic objects** binds the whole type of its elements (since 22 December 2026, [DECISIONS](../DECISIONS.md) Nachtrag 22.12.2026
+  (2)): `int[]` for an `int[][]`, `int lambda<int>` for an array of those, `List<int>` for a `List<int>[]` - `grid.Where((int row[]) =>
+  row.length > 1)` and `grid.Where(row => ...)` are checked with `int[]`, and `int first[] = grid.First()` needs no cast. For a name and a number of arguments
   that an array or a buffer has built in (`GetEnumerator()`, a buffer's `Fill`, `Slice`, `IndexOf`, `ReadInt32`, ... 8.10) the type checker
   checks the call as the built-in one.
 - **The receiver is the method's `T this[]`:** a call on an array of a static element type the run time can carry types the array with it, as
   passing it to a parameter `int a[]` does (in place: `var a = [1, 2]; a.Where(...)` makes `a` the `int[]` its static type says, 2.3 "typed
   arrays"). So the `T` at run time is the `T` the type checker bound, also for an array literal that no declaration has typed yet.
 - **At run time** (a receiver only known as `any`, the checks of a `lambda<T>` parameter, `new List<T>()` inside the method) `T` is the element type
-  the array carries: `int`, `float`, `bool`, `char` of a typed array of numbers (a width is not kept: an `int[8][]` gives `int`, like a `byte` type
-  argument), the class, interface, enum or `string` of a typed array of these (a generic class without its type arguments: a `List<int>[]`
-  gives `List`), `int` for a byte buffer and `word` for a buffer of words. An array that carries no element type (`any a[]`, an array of arrays or
-  of lambdas) gives none: a `lambda<T>` parameter is not checked there (the lambda checks what it is called with) and `new List<T>()` is a
-  `List<any>`. VM and native agree.
+  the array carries: `int`, `float`, `bool`, `char` of a typed array of numbers (a width is not kept: an `int[8] a[]` gives `int`, like a `byte` type
+  argument), the class, interface, enum or `string` of a typed array of these, a generic class with its type arguments (`List<int>` for a
+  `List<int>[]`), a lambda type by the number of its parameters (what an array of lambdas checks), `int` for a byte buffer and `word` for a
+  buffer of words - and for an array of arrays the type of the inner arrays (`int[]` for an `int[][]`, `Dog[][]` for a `Dog[][][]`, `byte[]` for
+  an array of buffers; a width or a unit of the innermost numbers is not kept: an `int[8][][]` gives `int[]`). An array that carries no element
+  type (`any a[]`, a literal no declaration has typed) gives none: a `lambda<T>` parameter is not checked there (the lambda checks what it is
+  called with) and `new List<T>()` is a `List<any>`. VM and native agree (`native/5652`, `5653`).
 - **Buffers** have the methods too (`bytes.Where((byte b) => b > 0)`).
 - There is one extension of arrays. `class extends int[]` (an extension of the arrays of one element type; also `class extends Dog[]` of a class,
   an interface or an enum declared in the same file - elsewhere the name is the type parameter, as a class `T` beside linq's `T[]`) is an error
@@ -1543,7 +1561,7 @@ fixed** (since 19 December 2026, [DECISIONS](../DECISIONS.md) "the raw form is `
 for every generic class and interface (`Dictionary`, `HashSet`, `IEnumerable`, a class of the program), for each type argument (a `new Dictionary<string, any>()`
 is no `Dictionary<string, int>`). Where the type checker knows it - the value is a `new` (`List<int> l = new List<any>()`, an argument, a return value, a field
 initialiser), or of a class that gives its base `any` (`class Bag : List<any>`) - it is an error in both modes ("'new List<any>()' makes a
-List<any>, ... - write 'new List<int>()'"); where it does not (a variable declared `generic List` or `List<any>`, `any`), the check of the type arguments at run time
+List<any>, ... - write 'new List<int>()'"); where it does not (a variable declared `generic List`, `any`), the check of the type arguments at run time
 says so, in the VM and natively alike: `ArgumentException` "Parameter 'l' is of type List<int>, not List<any> (an object keeps the type arguments it was made
 with: write 'new List<int>()')." **Interfaces and type arguments of type arguments are checked too** (since 19 December 2026, [DECISIONS](../DECISIONS.md) Nachtrag
 19.12.2026 (3)): an object has the type arguments for an interface that its class declares - `class List<T> : IEnumerable<T>` gives a `List<int>` the
@@ -1553,7 +1571,13 @@ IEnumerable<string> (an object of class 'List')." And type arguments are compare
 type List<List<int>>, not List<List<any>>."), a `T` that is a `List<int>` no raw list ("Parameter 'value' is of type T (List<int>), not List<any>."). Where the
 type checker has proven the fit nothing is checked at run time. Since phase 2 of [TYPING](TYPING.md) the comparison follows the declared variance (8.5) and
 arrays, buffers and strings are checked as an `IEnumerable<T>` of their element type too ("Parameter 'xs' is of type IEnumerable<int>, not IEnumerable<char>
-(a string)."). (Not at run time: an object reached through an interface whose type arguments its class does not give.) The other direction stays: a `List<int>` goes where `generic List` or `List<any>` is declared (and keeps checking what goes in), and a generic
+(a string)."). (Not at run time: an object reached through an interface whose type arguments its class does not give.) The other direction: a `List<int>` goes where `generic List` is declared (and keeps checking what goes in) - **not where `List<any>` is
+declared** (since 22 December 2026, [DECISIONS](../DECISIONS.md) Nachtrag 22.12.2026 (4), the owner: "Ich möchte möglichst wenig bis keine ausnahmeregeln"): `any` is a type argument
+like every other, the type arguments of a class are invariant, so a `List<any>` takes only a `List<any>` - in the type checker (TC001/TC002: "its type argument 'int' is no 'any' ... a
+'List<any>' takes only a 'List<any>'; 'generic List' is a List with whatever type arguments; a reader takes an 'IReadOnlyList<any>' or an 'IEnumerable<any>'"), in a cast, in `is of List<any>`
+and in every check at run time, VM and native alike ("Parameter 'l' is of type List<any>, not List<int>."). What takes every list is `generic List` (any type arguments, written and read through `any`),
+a generic method (`List<T>`), or - for reading - an interface that declares `out T` (`IEnumerable<any>`, `IReadOnlyList<any>` take a `List<int>` by the variance, no special case; an `in T`
+goes the other way: an `ISink<any>` is an `ISink<int>`, not the reverse). A generic
 method takes a `List<any>` for its `List<T>` (`T` is `any` there). So the elements of a `List<int>` are ints: `l[i]` gives no other type. The number of type arguments must be
 the number of type parameters (`E4061`), a class that is not generic takes none (`E4045`). `List<T>`, `IEnumerable<T>` and `IEnumerator<T>` of the standard library are
 generic in this way.

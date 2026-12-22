@@ -170,9 +170,25 @@ form is `List<any>`", option 1): a `new List<any>()` (`targs` is null or holds `
 argument as a conflict (VM `vmTypeArgsFit`: `vmTypeArgOfAt` tells "no type argument" from "not reached"; native `ClassGuard`: a null `th_` fails unless the
 declaration's own is `any`, `targIsAny`), with the message of the
 check and what to write instead (`guardTypeArgsFailed`, `vmTypeArgsFailed`: "... is of type List<int>, not List<any> (an object keeps the type arguments it was made with:
-write 'new List<int>()')."). A declaration `generic List`/`List<any>` takes every list. The type checker reports what it knows - a `new` or a class that fixes its base's
+write 'new List<int>()')."). A declaration `generic List` takes every list; **a declaration `List<any>` takes only a `List<any>`** (since 22 December 2026, DECISIONS
+Nachtrag 22.12.2026 (4) - the exception that a declared `any` took every type argument is gone): the compiler writes a type argument `any` of a declaration as `any` into its
+DeclaredType text (`DeclaredTypeOfCore`; an empty one stays "not known here - not checked": a type parameter without a type argument, an array of a type parameter), the VM compares
+it like every other (`vmTextSame`: `any` wanted is the same only as `any` had; `vmTypeArgsFit` skips only the empty one), the native check gets `FIRE_TARG_ANY` for it (`ClassGuard`;
+`targSameAt`), and by the variance an `out T` still takes everything for `any` (`targFitsAt`/`vmTextFits`: `IEnumerable<any>` reads a `List<int>`) while an `in T` turns it around
+(`vmTArgFitsAt`/`targFitsVar`: an `ISink<int>` is no `ISink<any>`). The type checker: `SameTypeArg` (an invariant place: `any` only with `any`; a type parameter or a value of an
+error already reported stays open), `TypeFitsAt` in an `out`/`in` place, `CheckGenericAnyAssignable` (a `generic List` into a `List<any>` wants the cast `x!List<any>`). The type checker reports what it knows - a `new` or a class that fixes its base's
 type arguments (`CheckRawFormAssignable`, an error in both modes, the code of the place: TC001/TC002/TC003) - and puts a guard on a local or a return value
-whose static type leaves a fixed type argument open (`fcTypeArgsUnproven`: a `generic List` or `List<any>` into a `List<int>`).
+whose static type leaves a fixed type argument open (`fcTypeArgsUnproven`: a `generic List` into a `List<int>`).
+**Arrays of arrays, of lambdas and of generic objects carry their whole element type** (since 22 December 2026, DECISIONS Nachtrag 22.12.2026 (2)): the element type of a typed
+array of objects is an entry of `g_arrClasses` (`ArrTyped.unit`, `TU_CLASS`) - for a class its DeclaredType text, now with the type arguments of a generic class (`List<int> ls[]`:
+display `List<int>`, the check `objFitsTArgs`/`vmObjFitsTText` beside the class), for a lambda type `lambda/N`, and for an array of arrays an entry of its own keyed
+`[<element code>]<text of the inner entry>` (display `int[]`, `Dog[][]`, `byte[]`; the check `arrOfFits`: an inner array that is typed has exactly that element type - arrays are
+invariant -, one without a type becomes one when every element fits, as a declaration types a literal; `arrBufFits` for buffers). `TypeArray` with a rank above 1 types the inner
+arrays as before and then each level outwards (`vmTypeArrayCode`, the generator's `TypeArrayOuter`); no opcode and no file format changed. A width, a unit or `defined` of the
+innermost numbers is checked on the innermost arrays as before and is no part of the outer entries. The type argument an element is (`T` of `class extends T[]`, of `T items[]`, of
+an `IEnumerable<T>`) is the text the compiler writes for the same type as a type argument (`TypeArgText`: `int[]`, `Dog[][]`, `List<int>`, `lambda/1`; the VM `g_vmArrTArg`, the
+generator `ArrKeyTArgText`), so a `List<int[]>`, a `Box<int lambda<int>>` and a `Dictionary<string, int[]>` check what goes in (`vmHoldsArrayText`, `HoldsExpr`) - before, a type
+argument that was an array or a lambda type was not known at run time. The table of the VM holds 256 entries (64 before).
 **Type arguments are required, and `generic X`** (since 21 December 2026, DECISIONS Nachtrag (7); SPEC 5.8): a generic class or interface named without
 type arguments is `TC045` in both modes - a declared type, `new`, a base, a cast, `is of` (`CheckTypeArguments`, a walk over the type references of the
 program's own sources; not the element class of `new X[n]`, `x!X[]` and `is of X[]`). `generic X` (`FcTypeRef.anyArgs`) is the static type "an X with

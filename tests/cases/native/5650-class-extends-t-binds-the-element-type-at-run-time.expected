@@ -28,7 +28,7 @@ The lambda takes 'string' as parameter 1, its declaration passes 'word' - a lamb
 any: FalseFalseFalseFalseFalseFalse
 1
 int[]: FalseFalseFalseFalseFalseFalse
-0
+The lambda takes 'string' as parameter 1, its declaration passes 'array' - a lambda must take every value its declaration passes.
 1
 2
 2

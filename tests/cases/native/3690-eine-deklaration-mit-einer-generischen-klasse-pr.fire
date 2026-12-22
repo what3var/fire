@@ -28,10 +28,13 @@ any li = new List<int>()
 any lf = new List<float>()
 any psi = new Pair<string, int>()
 any pss = new Pair<string, string>()
+any psa = new Pair<string, any>()
 any dsi = new Dictionary<string, int>()
 any dis = new Dictionary<int, string>()
 any cat = new Cat()
-print(U.Ints(bi) + U.Ints(ib) + U.Ints(undefined) + U.Lists(li) + U.Pairs(psi) + U.Half(pss) + U.Dicts(dsi))
+print(U.Ints(bi) + U.Ints(ib) + U.Ints(undefined) + U.Lists(li) + U.Pairs(psi) + U.Half(psa) + U.Dicts(dsi))
+// ('any' is a type argument like every other: a Pair<string, any> is only that - DECISIONS Nachtrag 22.12.2026 (4))
+try { U.Half(pss) } catch (ArgumentException e) { print("E6 " + e.Message) }
 try { U.Ints(bs) } catch (ArgumentException e) { print("E1 " + e.Message) }
 try { U.Ints(plain) } catch (ArgumentException e) { print("E0 " + e.Message) }   // (the raw form is a Bag<any> - DECISIONS 19.12.2026, option 1)
 try { U.Lists(lf) } catch (ArgumentException e) { print("E2 " + e.Message) }

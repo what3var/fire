@@ -96,6 +96,9 @@ typedef struct FcTC {
     FcList* baseArgs;             /* the arguments of `: base(...)` of the constructor whose body is checked next (CheckBody checks them where its parameters are known) */
     int baseArgsLine;
     bool inLambda, inBoundLambda;
+    int interpolationLine;   /* > 0: inside the expressions of an interpolated string of that line */
+    FcDict* unusedCalls;     /* Expr* (set): the calls whose result nothing uses - a statement, `return f()` of a method that gives nothing (ReportNothingUsed) */
+    FcDict* nothingReported; /* Expr* (set): the calls ReportNothingUsed has reported (an expression is typed more than once) */
     bool lambdaToTarget;          /* the lambda InferLambda gets next goes to a typed target (InferExpected): its untyped parameters take their types from it */
     bool anyArgsLoose;            /* the `any` parameters of the lambda type InferExpected gets next stand for values not known here (a probe's handler), not a declared `any`: a typed parameter takes them (checked when it is called) */
     FcExpr* methodRefFor;         /* the member expression (or bare name) InferExpected gives InferMember next, with the target type it goes to (a method reference, SPEC 4.2.2) */
@@ -183,7 +186,14 @@ static const char* TF(FcTC* t, const char* fmt, ...) {
 }
 /* (a generic class without type arguments is `generic List`: an object of it with whatever type arguments - DECISIONS Nachtrag 21.12.2026 (7)) */
 static bool StIsGenericAny(FcTC* t, const FcST* s);
-static const char* S_(FcTC* t, const FcST* s) { return StIsGenericAny(t, s) ? fcFmt(TC_, "generic %s", stStr(TC_, s)) : stStr(TC_, s); }
+static bool StGenericHook(void* self, const FcST* s) { return StIsGenericAny((FcTC*)self, s); }
+static const char* S_(FcTC* t, const FcST* s) {
+    const char* text;
+    stGenericHook = StGenericHook; stGenericSelf = t;
+    text = stStr(TC_, s);
+    stGenericHook = NULL; stGenericSelf = NULL;
+    return text;
+}
 
 /* ---- reporting ---- */
 static bool Strict(FcTC* t) {
@@ -256,6 +266,7 @@ static void LinkMiss(FcTC* t, const char* cls, FcLinkWhat what, const char* memb
 
 static const FcST* Infer(FcTC* t, FcExpr* expr);
 static const FcST* InferExpected(FcTC* t, FcExpr* expr, const FcST* expected);
+static void MarkUnusedCalls(FcTC* t, FcExpr* e);
 static bool TypeFits(FcTC* t, const FcST* value, const FcST* target);
 static const FcST* Declared(FcTC* t, const FcTypeRef* type, int arrayRanks, FcDict* map);
 static const char* NameOf(FcTC* t, const FcTypeRef* baseRef);
@@ -357,6 +368,8 @@ static bool CheckRawFormAssignable(FcTC* t, const FcST* value, const FcST* targe
     own = (FcClassDecl*)fcDictGet(t->classes, value->cls);
     fixedClass = !same && own != NULL && (own->typeParams == NULL || own->typeParams->count == 0);
     if (!fresh && !fixedClass) return false;
+    /* (`List<int> b = new List()`: TC045 names the missing type arguments of the `new` - once is enough) */
+    if (fresh && same && value->args == NULL && StIsGenericAny(t, value)) return true;
     if (!same && !DerivesFrom(t, value->cls, target->cls)) return false;
     if ((view = same ? value : AsBase(t, value, target->cls)) == NULL) return false;
     shown = fcListNew(TC_);
@@ -402,6 +415,9 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
 static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const char** why);
 static bool RelNo(const char** why, const char* text) { if (why) *why = text; return false; }
 static bool RelOpen(const FcST* x) { return x == NULL || stIsDynamic(x) || x->typeParam != NULL || x->kind == STK_Undefined; }
+/* `any` written as a type argument (`List<any>`): a type argument of its own - not a type that is not known here (a type parameter, a value of an error
+ * already reported). DECISIONS Nachtrag 22.12.2026 (4): a `List<any>` takes only a `List<any>`; `generic List` is the list with whatever type arguments. */
+static bool RelDeclaredAny(const FcST* x) { return x != NULL && stIsDynamic(x) && x->typeParam == NULL && !x->silent; }
 static bool RelSameName(FcTC* t, const char* a, const char* b) { return streq0(a, b) || (a && b && streq0(PlainName(t, a), PlainName(t, b))); }
 /* IEnumerable or IReadOnlyList: what an array, a buffer and a string are of - their element type (TYPING 4.8; IReadOnlyList with `Count` since DECISIONS
  * Nachtrag 21.12.2026) */
@@ -483,6 +499,9 @@ static bool TypeArgsFit(FcTC* t, const FcST* view, const FcST* w, int depth, con
                 : variance == 2 ? TypeFitsAt(t, b, a, REL_ARG, depth + 1, &inner)
                 : SameTypeArg(t, a, b, depth + 1, &inner);
         if (ok) continue;
+        if (variance == 0 && RelDeclaredAny(b) && inner == NULL)
+            return RelNo(why, TF(t, "its type argument '%s' is no 'any' - the type arguments of '%s' are invariant, a '%s' takes only a '%s'; 'generic %s' is a %s with whatever type arguments",
+                S_(t, a), PlainName(t, w->cls), S_(t, w), S_(t, w), PlainName(t, w->cls), PlainName(t, w->cls)));
         if (variance == 0)
             return RelNo(why, TF(t, "its type argument '%s' is no '%s' - the type arguments of '%s' are invariant%s", S_(t, a), S_(t, b), PlainName(t, w->cls),
                 inner ? TF(t, " (%s)", inner) : ""));
@@ -493,6 +512,9 @@ static bool TypeArgsFit(FcTC* t, const FcST* view, const FcST* w, int depth, con
 }
 /* an invariant place (a type argument without a declared variance, the element of an array as an array's): the same type */
 static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const char** why) {
+    /* (`any` is the same type argument only as `any`: a `List<int>` is no `List<any>`, nor the other way) */
+    if (depth <= 32 && RelDeclaredAny(a) != RelDeclaredAny(b) && !RelOpen(RelDeclaredAny(a) ? b : a))
+        return RelNo(why, NULL);
     if (RelOpen(a) || RelOpen(b) || depth > 32) return true;
     if (a->kind == STK_Class && b->kind == STK_Class) {
         int i;
@@ -538,6 +560,9 @@ static bool LambdaParamTakes(FcTC* t, const FcST* want, const FcST* have, int po
 static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth, const char** why) {
     int i;
     if (v == NULL || w == NULL || depth > 32) return true;
+    /* (a type argument `any` had where another one is wanted - an `IEnumerable<any>` is no `IEnumerable<int>`, and a `Sink<int>` no `ISink<any>` of an
+     * `in T`: `any` fits only `any`, by the variance as everywhere; `any` wanted takes every type, as a value's does) */
+    if (pos == REL_ARG && RelDeclaredAny(v) && !RelOpen(w)) return RelNo(why, NULL);
     if (stIsDynamic(v) || stIsDynamic(w) || v->kind == STK_Undefined || v->typeParam != NULL || w->typeParam != NULL) return true;
     if (v->kind == STK_Object && pos == REL_VALUE) return true;   /* (`class` as a value: like `any` - CheckDynamicAssignable, the run time) */
     if (pos == REL_ARG && (IsValueOrText(v) || IsValueOrText(w))) return ValueFits(t, v, w, REL_ARG) ? true : RelNo(why, NULL);
@@ -823,8 +848,8 @@ static const char* CastTypeText(FcTC* t, const FcST* target) {
     int i;
     bool fixed = false;
     if (target->kind != STK_Class || !target->args || target->args->count == 0) return CastText(t, target);
-    for (i = 0; i < target->args->count; i++) { const FcST* a = (const FcST*)target->args->items[i]; if (a && a->kind != STK_Dynamic) fixed = true; }
-    if (!fixed) return CastText(t, target);   /* (`IEnumerable<any>`: the class alone says the same) */
+    for (i = 0; i < target->args->count; i++) { const FcST* a = (const FcST*)target->args->items[i]; if (a && (a->kind != STK_Dynamic || RelDeclaredAny(a))) fixed = true; }
+    if (!fixed) return CastText(t, target);   /* (type arguments that are not known: the class alone) */
     fcBufStr(&b, PlainName(t, target->cls));
     fcBufChar(&b, '<');
     for (i = 0; i < target->args->count; i++) {
@@ -858,7 +883,7 @@ static bool CheckGenericAnyAssignable(FcTC* t, const FcST* value, const FcST* ta
     if (!RelSameName(t, value->cls, target->cls) && !DerivesFrom(t, value->cls, target->cls)) return false;
     view = RelSameName(t, value->cls, target->cls) ? value : AsBase(t, value, target->cls);
     if (view == NULL || !StIsGenericAny(t, view) || !StIsGenericAny(t, value)) return false;
-    for (i = 0; i < target->args->count; i++) { const FcST* a = (const FcST*)target->args->items[i]; if (a && !stIsDynamic(a) && a->typeParam == NULL) fixed = true; }
+    for (i = 0; i < target->args->count; i++) { const FcST* a = (const FcST*)target->args->items[i]; if (a && ((!stIsDynamic(a) && a->typeParam == NULL) || RelDeclaredAny(a))) fixed = true; }   /* (`List<any>` fixes one too: `any`) */
     if (!fixed) return false;
     name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : "x";
     cast = CastTypeText(t, target);
@@ -1611,7 +1636,9 @@ static const FcST* DeclaredLambda(FcTC* t, const FcLambdaSignature* signature, F
         fcListAdd(TC_, ps, (void*)param);
     }
     {
-        FcST* r = stCopy(TC_, stLambdaOf(TC_, signature->paramTypeNames->count, signature->returnTypeName ? SignatureName(t, signature->returnTypeName, signature, map) : NULL, ps));
+        /* (the result as a whole type - `List<int> lambda<int>`, `int[] lambda<string>`, a lambda type: as written, like a parameter type) */
+        FcST* r = stCopy(TC_, stLambdaOf(TC_, signature->paramTypeNames->count, signature->returnType ? SignatureParam(t, signature->returnType, map)
+            : signature->returnTypeName ? SignatureName(t, signature->returnTypeName, signature, map) : NULL, ps));
         r->lambdaShape = true;
         return r;
     }

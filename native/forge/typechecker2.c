@@ -324,7 +324,8 @@ static void CheckVarianceRef(FcTC* t, FcInterfaceDecl* id, const FcTypeRef* tr, 
         /* (a lambda type is `<in P..., out R>`: its parameters turn the position around - TYPING 3.3) */
         const FcLambdaSignature* sig = tr->lambdaSignature;
         if (sig->paramTypes) for (k = 0; k < sig->paramTypes->count; k++) CheckVarianceRef(t, id, (const FcTypeRef*)sig->paramTypes->items[k], -polarity, where, line);
-        if (sig->returnTypeName) CheckVariancePos(t, id, sig->returnTypeName, polarity, where, line);
+        if (sig->returnType) CheckVarianceRef(t, id, sig->returnType, polarity, where, line);
+        else if (sig->returnTypeName) CheckVariancePos(t, id, sig->returnTypeName, polarity, where, line);
         return;
     }
     if (tr->typeArgs && tr->typeArgs->count > 0) {
@@ -381,6 +382,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
             break;
         }
         case SK_ExprStmt:
+            MarkUnusedCalls(t, ((FcExprStmt*)stmt)->expression);
             Infer(t, ((FcExprStmt*)stmt)->expression);
             fcDictRemove(t->rr->discardedResults, ((FcExprStmt*)stmt)->expression);   /* (a statement: the result is not used) */
             break;
@@ -451,7 +453,11 @@ static void Check(FcTC* t, FcStmt* stmt) {
         case SK_ReturnStmt: {
             FcReturnStmt* r = (FcReturnStmt*)stmt;
             if (r->value) {
-                const FcST* type = InferExpected(t, r->value, t->returnType);
+                const FcST* type;
+                /* (`return f()` where the method gives nothing itself - `undefined M() { return this.N() }`, `x => f(x)` given to an `undefined lambda`,
+                 * a lambda whose result no target names: nothing uses the value) */
+                if (t->returnType == NULL || t->returnType->kind == STK_Undefined) MarkUnusedCalls(t, r->value);
+                type = InferExpected(t, r->value, t->returnType);
                 NoteReturn(t, r->value, type);
                 if (t->collectedReturns) fcListAdd(TC_, t->collectedReturns, (void*)type);
                 if (t->returnType) {
@@ -599,6 +605,7 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
         const char* mixed;
         if (stIsValueKind(type) && type->nul == NUL_Defined) type = stWithNull(TC_, type, NUL_Inferred);
         if (v->isGenerated) { }   /* `__switchN__` / `__withN__`: what the program wrote is checked where it uses the value, not as a variable */
+        else if (v->initializer != NULL && t->nothingReported != NULL && fcDictHas(t->nothingReported, v->initializer)) { }   /* (`var r = f()` of a call that gives nothing: reported there) */
         else if (init->kind == STK_Undefined) pending = true;
         else if (stIsDynamic(init) && v->initializer != NULL) {
             if ((mixed = (const char*)fcDictGet(&t->mixedJoins, v->initializer)) != NULL)
@@ -1308,9 +1315,42 @@ static bool ErrorSince(FcTC* t, int from) {
     return false;
 }
 static const FcST* stSilent(FcTC* t, const FcST* type) { FcST* r; if (type->silent) return type; r = stCopy(TC_, type); r->silent = true; return r; }
+/* The calls whose result nothing uses: the expression of a statement - and through `a ? f() : g()`, `ok && f()`, `x?.F()`, `try f()` the calls that are
+ * its value. */
+static void MarkUnusedCalls(FcTC* t, FcExpr* e) {
+    if (e == NULL) return;
+    if (t->unusedCalls == NULL) t->unusedCalls = fcDictNew(TC_, FC_KEY_PTR);
+    fcSetAdd(t->unusedCalls, e);
+    if (e->kind == EK_ConditionalExpr) { MarkUnusedCalls(t, ((FcConditionalExpr*)e)->then); MarkUnusedCalls(t, ((FcConditionalExpr*)e)->otherwise); }
+    else if (e->kind == EK_BinaryExpr && (((FcBinaryExpr*)e)->op == BOP_And || ((FcBinaryExpr*)e)->op == BOP_Or)) MarkUnusedCalls(t, ((FcBinaryExpr*)e)->right);
+    else if (e->kind == EK_ConditionalAccessExpr) MarkUnusedCalls(t, ((FcConditionalAccessExpr*)e)->inner);
+    else if (e->kind == EK_TryCallExpr) MarkUnusedCalls(t, ((FcTryCallExpr*)e)->call);
+}
+/* A call that gives nothing - a method declared `undefined`, a lambda of a type `undefined lambda<...>` - where a value stands (an argument, an operand,
+ * an initializer, a condition, an interpolation, `return f()` of a method with a result): the value there is `undefined` (DECISIONS Nachtrag
+ * 22.12.2026 (3): "Ja, da sollten wir warnen. Der wert ist dann undefined."). TC019 as `var r = f()`: a warning in lax mode, an error in strict mode. */
+static void ReportNothingUsed(FcTC* t, FcExpr* expr, const FcST* result) {
+    FcCallExpr* c = (FcCallExpr*)expr;
+    const char* name;
+    bool lambda;
+    if (expr->kind != EK_CallExpr || t->treeTypes != NULL || c->awaited) return;
+    lambda = t->rr->discardedResults != NULL && fcDictHas(t->rr->discardedResults, expr);
+    if (!lambda && result->kind != STK_Undefined) return;
+    if (t->unusedCalls != NULL && fcDictHas(t->unusedCalls, expr)) return;
+    if (t->nothingReported == NULL) t->nothingReported = fcDictNew(TC_, FC_KEY_PTR);
+    if (fcDictHas(t->nothingReported, expr)) return;
+    fcSetAdd(t->nothingReported, expr);
+    name = fcCalleeName(c->callee);
+    if (name == NULL) name = "the call";
+    Report(t, TC_UntypedVarCode, lambda
+        ? TF(t, "'%s(...)' gives nothing - '%s' is an 'undefined lambda': the value here is 'undefined'. Call it as a statement, or give the lambda type the result it gives ('int lambda<...>')", name, name)
+        : TF(t, "'%s(...)' gives nothing - '%s' is declared 'undefined': the value here is 'undefined'. Call it as a statement, or give '%s' the type of its result", name, name, name),
+        t->interpolationLine > 0 ? t->interpolationLine : expr->line);
+}
 static const FcST* Infer(FcTC* t, FcExpr* expr) {
     int before = t->diagnostics->count;
     const FcST* result = InferWithNull(t, expr);
+    if (expr->kind == EK_CallExpr) ReportNothingUsed(t, expr, result);
     if (result->kind == STK_Dynamic && !result->silent && ErrorSince(t, before)) result = stSilent(t, result);
     fcNoteExprType(t, expr, result);
     if (stIsValueKind(result) || result->kind == STK_String || result->kind == STK_Undefined) fcDictPut(&t->numberTypes, expr, (void*)result);   /* (NumberRange, LiteralValuesFit) */
@@ -1388,7 +1428,10 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
         case EK_ThisExpr: return t->thisType ? t->thisType : (t->cls ? ThisClass(t) : ST_DYNAMIC);
         case EK_InterpolatedStringExpr: {
             FcList* parts = ((FcInterpolatedStringExpr*)expr)->parts;
+            int outer = t->interpolationLine;
+            t->interpolationLine = expr->line;   /* (the expressions in the text count their lines from 1) */
             for (i = 0; i < parts->count; i++) if (((FcInterpolationPart*)parts->items[i])->isExpression) Infer(t, ((FcInterpolationPart*)parts->items[i])->expression);
+            t->interpolationLine = outer;
             return ST_STRING;
         }
         case EK_UnaryExpr: return InferUnary(t, (FcUnaryExpr*)expr);

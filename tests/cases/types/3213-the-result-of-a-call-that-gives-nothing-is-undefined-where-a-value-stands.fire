@@ -1,0 +1,31 @@
+// A call that gives nothing - a lambda of a type 'undefined lambda<...>', a method declared 'undefined' - where a value stands (DECISIONS Nachtrag
+// 22.12.2026 (3): "Ja, da sollten wir warnen. Der wert ist dann undefined."): TC019 in every position, and the value is 'undefined' at run time - also
+// when the lambda behind the type gives a value. Not reported: a statement, 'return f()' of a method that gives nothing itself, 'x => f(x)' given to
+// an 'undefined lambda'.
+class C {
+    public static undefined Nothing() { }
+    public static undefined lambda<int> F = (int a) => { }
+    public static any Eight() { return C.Nothing() }
+    public static undefined Nine() { return C.Nothing() }
+    public static undefined Run(undefined lambda f) { f() }
+}
+undefined lambda g = () => 7
+var r = g()
+var r2 = C.Nothing()
+print(g())
+print(C.Nothing())
+any sum = [g(), C.Nothing()]
+if (g() == undefined) { print("nothing") }
+print($"v {g()}")
+any z = g()
+z = C.Nothing()
+print(z == undefined)
+print(C.Eight())
+// (not reported)
+g()
+C.Nothing()
+C.Nine()
+C.Run(() => g())
+C.Run(() => C.Nothing())
+true ? g() : C.Nothing()
+//# name: types: the result of a call that gives nothing is undefined where a value stands (TC019)

@@ -1,7 +1,7 @@
-# run: conformance, VM: every group of tests/cases except vm-life - type arguments required (TC045), generic X, class extends T[], undefined lambda discards a value, Dec 22, fresh dist (native/0675, 1230, 3210, trace/0180 re-run after their fix)
+# run: conformance, VM: every group of tests/cases except vm-life - arrays of arrays carry their element type, List<any> takes only a List<any>, TC019 for the result of a call that gives nothing, lambda result types, Dec 22, fresh dist
 # command: forge conformance --engine vm --list -j 3
-# env: Linux x86_64 (4 vCPU VM, under load), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
-# counts: 1595 right, 2 wrong, 3 skip
+# env: Linux x86_64 (4 vCPU VM), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
+# counts: 1609 right, 3 skip
 diag/0010-warn-7-the-top-level right
 diag/0020-class-cache right
 diag/0030-class-cache right
@@ -702,7 +702,7 @@ native/5490-memory-does-not-grow-with-the-calls-lists-arrays-dictionaries-create
 native/5491-memory-does-not-grow-with-the-frames-a-tree-view-measured-and-drawn-again-and-again right
 native/5492-the-ids-of-destroyed-brushes-and-pens-are-used-again-a-kept-id-stays-invalid right
 native/5493-memory-does-not-grow-with-the-frames-a-flow-panel-lays-out-its-pieces-again-and-again right
-native/5494-memory-does-not-grow-with-the-frames-lists-whose-source-changes-rebuild-their-rows wrong - RELEASE
+native/5494-memory-does-not-grow-with-the-frames-lists-whose-source-changes-rebuild-their-rows right
 native/5495-memory-does-not-grow-with-the-frames-containers-that-are-cleared-and-filled-again right
 native/5496-items-nodes-rows-and-pages-are-destroyed-only-when-their-control-owns-them right
 native/5497-memory-does-not-grow-with-the-rounds-lists-trees-and-menus-whose-items-are-owned-by-the-control-and-cleared right
@@ -731,7 +731,7 @@ native/5535-every-exception-of-a-thread-that-no-handler-takes-is-reported-also-t
 native/5536-a-handler-that-throws-while-more-exceptions-wait-the-others-are-reported-and-the-program-ends right
 native/5537-memory-threads-that-ended-leave-nothing-behind right
 native/5540-a-setter-that-takes-its-value-the-lexer-of-a-code-editor-belongs-to-it-when-given-with-take right
-native/5541-the-list-of-files-of-a-dialog-belongs-to-the-dialog-the-one-a-method-gives-back-and-a-copy-belong-to-the-caller wrong - RELEASE
+native/5541-the-list-of-files-of-a-dialog-belongs-to-the-dialog-the-one-a-method-gives-back-and-a-copy-belong-to-the-caller right
 native/5542-add-and-clear-work-on-the-list-that-is-shown-the-list-owns-what-it-is-given-with-new-or-take right
 native/5543-menus-and-dialogs-that-are-opened-and-closed-leave-only-their-id-slots-not-their-pixels right
 native/5544-try-take-of-a-value-in-a-setter-a-method-and-a-constructor-takes-what-the-call-owns-and-leaves-a-variable-of-the-caller right
@@ -798,6 +798,10 @@ native/5648-generic-x-an-object-of-a-generic-class-with-whatever-type-arguments 
 native/5649-class-extends-list-t-the-extension-names-the-type-parameters right
 native/5650-class-extends-t-binds-the-element-type-at-run-time right
 native/5651-linq-the-methods-of-arrays-know-the-element-type right
+native/5652-arrays-of-arrays-carry-their-element-type-at-run-time right
+native/5653-class-extends-t-on-a-grid-t-is-the-type-of-the-inner-arrays right
+native/5654-list-any-takes-only-a-list-any-at-run-time right
+native/5655-lambda-types-whose-result-is-a-whole-type right
 sandbox/0010-the-design-policy-denies-sleep-with-a-sandbox-exception right
 sandbox/0020-the-design-policy-denies-writing-files-and-allows-reading right
 sandbox/0030-the-design-policy-denies-processes-and-the-network right
@@ -1418,6 +1422,14 @@ types/3209-class-extends-int-is-no-extension-of-the-arrays-of-ints right
 types/3210-class-extends-dog-of-a-class-of-the-file-is-an-error right
 types/3211-class-extends-t-of-arrays-of-arrays-is-an-error right
 types/3212-class-extends-t-the-type-checker-binds-the-element-type right
+types/3213-the-result-of-a-call-that-gives-nothing-is-undefined-where-a-value-stands right
+types/3214-using-the-result-of-a-call-that-gives-nothing-is-an-error-in-strict-mode right
+types/3215-a-list-any-takes-only-a-list-any right
+types/3216-the-result-of-a-lambda-type-is-a-whole-type right
+types/3217-new-without-type-arguments-is-reported-once right
+types/3218-class-extends-list-dog-names-a-type-not-a-type-parameter right
+types/3219-class-extends-list-int-names-a-type-not-a-type-parameter right
+types/3220-a-generic-class-without-type-arguments-is-written-generic-at-every-depth right
 vm-arr-error/0010-feld-mit-int-typ right
 vm-arr-error/0020-parameter-mit-int-typ right
 vm-arr-error/0030-lokale-variable-mit-int-typ right

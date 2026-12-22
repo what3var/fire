@@ -44,14 +44,33 @@ gives nothing is `undefined lambda<...>`, one that gives values of different kin
 | `int lambda<int, int>` | two `int` parameters, returns an `int` |
 | `any lambda<int[]>`, `any lambda<List<int>>`, `any lambda<int[16]>` | an array, a generic class, a width - written as for a parameter |
 | `int lambda<int lambda<string>>` | a lambda type as parameter type, with its own parameters and result |
+| `List<int> lambda<int>`, `Dictionary<string, int> lambda`, `int[] lambda<string>` | the result is a whole type: with type arguments, an array |
+| `int lambda<int> lambda<string>` | the result is a lambda type: takes a string, gives an `int lambda<int>` |
 
 A lambda that gives a value also fits an `undefined lambda<...>`: the value is discarded, a call through that type gives `undefined` - like a
 method call whose result is not used. So a handler may be written `x => count = count + x` without caring what the expression gives:
 
 ```fire
 undefined lambda<int> log = x => x * 2          // fits: what it gives is discarded
-any r = log(3)
+log(3)                                          // a statement: nothing is used
+any r = log(3)                                  // warning TC019: 'log(...)' gives nothing - 'log' is an 'undefined lambda': the value here is 'undefined'
 print(r)                                        // undefined
+```
+
+Using the result of a call that gives nothing is reported wherever a value stands - `print(log(3))`, `1 + log(3)`, `if (log(3))`, `$"{log(3)}"`,
+`return log(3)` of a method with a result - for a method declared `undefined` just the same (`TC019`: a warning, an error in strict mode). The
+value there is `undefined`.
+
+The result of a lambda type is written like every type, also with type arguments, as an array, or as a lambda type again:
+
+```fire
+List<int> lambda<int> upTo = (int n) => { var l = new List<int>(); for (var i = 0; i < n; i++) { l.Add(i) } return l }
+int[] lambda<string> lengths = (string s) => { int r[] = [s.Length]; return r }
+int lambda<int> lambda<int> adder = (int a) => { return (int b) => (taking a) + b }
+print(upTo(3).Count)                            // 3
+print(adder(2)(5))                              // 7
+any f = upTo
+var back = f!(List<int> lambda<int>)            // the cast, and 'f is of (List<int> lambda<int>) g' as a test
 ```
 
 ```fire

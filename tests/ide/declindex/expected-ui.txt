@@ -1251,7 +1251,7 @@ class UI.TextAreaState  [38_textarea.fire]
   field public DrawnAnchor : defined int
 @Markup "-"
 class UI.CollectionView  [40_items.fire]
-  field public Source : List<any>
+  field public Source : generic List
   @NoMarkup
   field public Items : List<any>
   lambda public Filter(any) -> bool
@@ -1288,7 +1288,7 @@ class UI.GridColumn  [40_items.fire]
 @Markup "-"
 class UI.ItemsControl : UI.Element  [40_items.fire]
   @NoMarkup
-  field public Items : List<any>
+  field public Items : generic List
   field private homeItems : generic List
   @NoMarkup
   field public View : UI.CollectionView
@@ -1322,7 +1322,7 @@ class UI.ItemsControl : UI.Element  [40_items.fire]
   field private holding : bool
   field private selecting : defined int
   ctor public ItemsControl(defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 120)
-  method public Rows() : List<any>
+  method public Rows() : generic List
   @NoMarkup
   prop public Count : int
   method public override Focusable() : bool
@@ -1330,7 +1330,7 @@ class UI.ItemsControl : UI.Element  [40_items.fire]
   method public Remove(any item) : undefined
   method private ResetSelection_() : undefined
   method public Clear() : undefined
-  prop public ItemsSource : List<any>
+  prop public ItemsSource : generic List
   method public SetItems(generic List list, bool own = true) : undefined
   @Markup "View"
   method public SetView(UI.CollectionView source, bool own = true) : undefined
@@ -1628,7 +1628,7 @@ class UI.ComboBox : UI.Element  [55_inputs.fire]
   method public Remove(any item) : undefined
   method public Clear() : undefined
   method public SetItems(generic List list, bool own = true) : undefined
-  prop public ItemsSource : List<any>
+  prop public ItemsSource : generic List
   method public ItemText(any item) : string
   @NoMarkup
   prop public SelectedItem : any
@@ -1737,7 +1737,7 @@ class UI.Stepper : UI.Element  [57_range.fire]
   method public Add(any item) : any
   method public Clear() : undefined
   method public SetItems(generic List list, bool own = true) : undefined
-  prop public ItemsSource : List<any>
+  prop public ItemsSource : generic List
   method private ItemText(any item) : string
   prop private SelectedItem : any
   @NoMarkup
@@ -2426,7 +2426,7 @@ class UI.DataGrid : UI.Element  [68_datagrid.fire]
   @NoMarkup
   prop public Count : defined int
   method public Add(any item) : any
-  prop public ItemsSource : List<any>
+  prop public ItemsSource : generic List
   method public AddColumn(string header, string member = "", defined int width = 100) : UI.DataGridColumn
   @Content
   method public InsertColumn(UI.DataGridColumn column) : UI.DataGridColumn

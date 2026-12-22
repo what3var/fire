@@ -9,7 +9,8 @@ any xa = xs
 try { names = xa } catch (ArgumentException e) { }
 List<any> raw = new List<any>()
 raw.Add("a")
-try { xs = raw } catch (ArgumentException e) { print(e.Message) }   // (a raw list is a List<any> - DECISIONS 19.12.2026, option 1)
+any rawA = raw   // (a List<any> is no List<int> for the type checker - DECISIONS Nachtrag 22.12.2026 (4); through 'any' the run time refuses it)
+try { xs = rawA } catch (ArgumentException e) { print(e.Message) }   // (a raw list is a List<any> - DECISIONS 19.12.2026, option 1)
 class Box<T> { public T item
     construct(T item) { this.item = item }
     public T Get() { return this.item }

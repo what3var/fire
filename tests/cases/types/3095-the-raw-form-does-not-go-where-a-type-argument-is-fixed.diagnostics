@@ -10,3 +10,4 @@ error TC002: Cannot assign a value of type 'HashSet<any>' to parameter 's' of 'S
 error TC002: Cannot assign a value of type 'Box<any>' to parameter 'b' of 'Boxed' of type 'Box<int>': 'new Box<any>()' makes a Box<any>, and an object keeps the type arguments it was made with - write 'new Box<int>()' (line 26)
 error TC001: Cannot assign a value of type 'RawBag' to 'c' of type 'List<int>': every 'RawBag' is a List<any> (the type arguments its class gives 'List') - give the base its type arguments (': List<int>') (line 28)
 error TC002: Cannot assign a value of type 'RawBag' to parameter 'l' of 'Count' of type 'List<int>': every 'RawBag' is a List<any> (the type arguments its class gives 'List') - give the base its type arguments (': List<int>') (line 29)
+error TC001: Cannot assign a value of type 'List<any>' to 'wrong9' of type 'List<int>': its type argument 'any' is no 'int' - the type arguments of 'List' are invariant (line 32)

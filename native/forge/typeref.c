@@ -67,7 +67,8 @@ static void fcTrText(FcBuf* b, const FcTypeRef* t) {
     int i;
     if (t->lambdaSignature) {
         const FcLambdaSignature* s = t->lambdaSignature;
-        if (s->returnTypeName) { fcBufStr(b, s->returnTypeName); fcBufChar(b, ' '); }
+        if (s->returnType) { fcTrText(b, s->returnType); fcBufChar(b, ' '); }
+        else if (s->returnTypeName) { fcBufStr(b, s->returnTypeName); fcBufChar(b, ' '); }
         fcBufStr(b, "lambda");
         if (s->paramTypeNames && s->paramTypeNames->count > 0) {
             fcBufChar(b, '<');

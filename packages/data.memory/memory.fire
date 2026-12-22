@@ -1516,7 +1516,7 @@ namespace Data {
             return t
         }
 
-        generic List Select(Data.MemNode n) {
+        List<any> Select(Data.MemNode n) {
             Data.MemTable t = undefined
             Data.MemTable made = undefined
             if (n.Value != undefined) { this.alias = "" + n.Value } else if (n.Name != undefined) { this.alias = n.Name } else { this.alias = "" }
@@ -1627,7 +1627,7 @@ namespace Data {
             return t
         }
 
-        generic List Sorted(generic List matching, Data.MemNode order, Data.MemTable t) {
+        List<any> Sorted(List<any> matching, Data.MemNode order, Data.MemTable t) {
             // (a stable insertion sort: the keys of every row once)
             List<any> keyed = new List<any>()
             for (var m = 0; m < matching.Count; m++) {

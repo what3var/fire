@@ -6,7 +6,6 @@ error TC045: 'List' is a generic class - it is named with its type arguments: wr
 error TC045: 'HashSet' is a generic class - it is named with its type arguments: write 'HashSet<int>' (with the type for 'T'), or 'generic HashSet' for one with whatever type arguments (line 10)
 error TC045: 'List' is a generic class - it is named with its type arguments: write 'List<int>' (with the type for 'T'), or 'generic List' for one with whatever type arguments (line 12)
 error TC045: 'new List()': 'List' is a generic class - an object is made with its type arguments: write 'new List<int>()' ('new List<any>()' takes values of every type) (line 12)
-error TC001: Cannot assign a value of type 'generic List' to 'b' of type 'List<int>': 'new List()' makes the raw form, a List<any>, and an object keeps the type arguments it was made with - write 'new List<int>()' (line 13)
 error TC045: 'new List()': 'List' is a generic class - an object is made with its type arguments: write 'new List<int>()' ('new List<any>()' takes values of every type) (line 13)
 error TC045: 'new Box()': 'Box' is a generic class - an object is made with its type arguments: write 'new Box<int>()' ('new Box<any>()' takes values of every type) (line 14)
 error TC045: 'List' is a generic class - it is named with its type arguments: write 'List<int>' (with the type for 'T'), or 'generic List' for one with whatever type arguments (line 15)
