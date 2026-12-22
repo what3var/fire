@@ -1,0 +1,124 @@
+// The tool bar of the Solution Explorer: the filter box, Sync with Active Document and Show All Files (Explorer.fire; the logic is tested in
+// spark.services: ExplorerTreeTests - the checks of the C# test program fire.Testing/ExplorerTests.cs). Headless, against the real forge.
+#import "testing"
+#import "filesystem"
+
+class ExplorerToolbarTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    static string Texts(generic List nodes) {
+        var parts = new List<string>()
+        foreach (n in nodes) {
+            string t = n.Text
+            if (n.Children.Count > 0) { t = t + (n.Expanded ? "[" : "(") + ExplorerToolbarTests.Texts(n.Children) + (n.Expanded ? "]" : ")") }
+            parts.Add(t)
+        }
+        return ",".Join(parts)
+    }
+
+    [Test "the filter box: only the matches and the folders they are in, opened; an empty box folds the tree back with the selected row in sight"]
+    undefined Filter() {
+        var sln = ExplorerMenuTests.Make("tb-filter")
+        var w = Fixture.Opened("expl-tb-filter", sln)
+        SparkShots.Settle(w)
+        var tree = w.solutionTree
+        UI.TreeNode top = tree.Nodes[0]
+        UI.TreeNode app = ExplorerMenuTests.Find(top.Children, "App")
+        UI.TreeNode src = ExplorerMenuTests.Find(app.Children, "src")
+        src.Expanded = false
+        var before = ExplorerToolbarTests.Texts(tree.Nodes)
+        // typing into the box filters
+        w.solutionFilter.Text = "util"
+        w.ExplorerFilterChanged(undefined)
+        Testing.Assert.AreEqual("util", w.Explorer.FilterText)
+        top = tree.Nodes[0]
+        Testing.Assert.AreEqual("[App[src[util.fire]]]", ExplorerToolbarTests.Texts(tree.Nodes).Substring(top.Text.Length))
+        Testing.Assert.AreEqual(1, w.Explorer.FilterMatches.Count)
+        // the name of the solution row is no match; several words must all occur, without regard to case
+        w.Explorer.SetFilter("solution")
+        Testing.Assert.AreEqual(0, tree.Nodes.Count)
+        w.Explorer.SetFilter("FIRE lib")
+        Testing.Assert.AreEqual("[Lib[lib.fire]]", ExplorerToolbarTests.Texts(tree.Nodes).Substring(tree.Nodes[0].Text.Length))
+        // a new plan while the filter is on keeps it
+        w.Explorer.Refresh()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("[Lib[lib.fire]]", ExplorerToolbarTests.Texts(tree.Nodes).Substring(tree.Nodes[0].Text.Length))
+        // Enter: the first match is selected
+        w.Explorer.SetFilter("util")
+        w.ExplorerFilterEntered(undefined)
+        Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("util.fire"), w.Explorer.Selected)
+        // the box emptied: the tree as it was before the filter (src closed), but the selected row in sight
+        w.Explorer.SetFilter("")
+        Testing.Assert.AreEqual("", w.solutionFilter.Text)
+        Testing.Assert.AreEqual(before.Replace("src(util.fire)", "src[util.fire]"), ExplorerToolbarTests.Texts(tree.Nodes))
+        Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("util.fire"), w.Explorer.Selected)
+    }
+
+    [Test "Sync with Active Document: the file of the active document is selected, its folders open; a filter that hides it is cleared"]
+    undefined Sync() {
+        var sln = ExplorerMenuTests.Make("tb-sync")
+        var dir = IO.Path.GetDirectoryName(sln)
+        var w = Fixture.Opened("expl-tb-sync", sln)
+        SparkShots.Settle(w)
+        var tree = w.solutionTree
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "App", "src", "util.fire")))
+        UI.TreeNode app = ExplorerMenuTests.Find(tree.Nodes, "App")
+        UI.TreeNode src = ExplorerMenuTests.Find(app.Children, "src")
+        src.Expanded = false
+        app.Expanded = false
+        tree.SelectNode(ExplorerMenuTests.Find(tree.Nodes, "Lib"))
+        w.ExplorerSync(undefined)
+        Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("util.fire"), w.Explorer.Selected)
+        Testing.Assert.IsTrue(app.Expanded && src.Expanded, "the folders on the way are opened")
+        // with a filter that hides the file
+        w.Explorer.SetFilter("lib.fire")
+        Testing.Assert.IsTrue(ExplorerMenuTests.Find(tree.Nodes, "util.fire") == undefined)
+        Testing.Assert.IsTrue(w.Explorer.SyncWithActiveDocument())
+        Testing.Assert.AreEqual("", w.Explorer.FilterText)
+        Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("util.fire"), w.Explorer.Selected)
+        // a filter that shows it stays
+        w.Explorer.SetFilter("util")
+        tree.SelectNode(tree.Nodes[0])
+        Testing.Assert.IsTrue(w.Explorer.SyncWithActiveDocument())
+        Testing.Assert.AreEqual("util", w.Explorer.FilterText)
+        Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("util.fire"), w.Explorer.Selected)
+        w.Explorer.SetFilter("")
+    }
+
+    [Test "Show All Files: the excluded folder with its file, node_modules and dot files are pale rows; the switch is kept in the settings and goes off again"]
+    undefined ShowAll() {
+        var sln = ExplorerMenuTests.Make("tb-all")
+        var dir = IO.Path.GetDirectoryName(sln)
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "node_modules", "pkg"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "node_modules", "pkg/i.js"), "x")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", ".editorconfig"), "x")
+        var w = Fixture.Opened("expl-tb-all", sln)
+        SparkShots.Settle(w)
+        var tree = w.solutionTree
+        Testing.Assert.IsFalse(w.Explorer.ShowAllFiles)
+        Testing.Assert.IsTrue(ExplorerMenuTests.Find(tree.Nodes, "out") == undefined && ExplorerMenuTests.Find(tree.Nodes, "node_modules") == undefined)
+        w.ExplorerShowAll(undefined)
+        Testing.Assert.IsTrue(w.Explorer.ShowAllFiles)
+        Testing.Assert.IsTrue(w.Settings.Get("spark", "explorerShowAllFiles", false) == true)
+        UI.TreeNode out = ExplorerMenuTests.Find(tree.Nodes, "out")
+        Testing.Assert.IsNotUndefined(out, ExplorerToolbarTests.Texts(tree.Nodes))
+        Testing.Assert.IsTrue(out.Faded)
+        UI.TreeNode r = ExplorerMenuTests.Find(out.Children, "r.txt")
+        Testing.Assert.IsTrue(r != undefined && r.Faded, "the file of the excluded folder")
+        UI.TreeNode js = ExplorerMenuTests.Find(tree.Nodes, "i.js")
+        Testing.Assert.IsTrue(js != undefined && js.Faded, ExplorerToolbarTests.Texts(tree.Nodes))
+        Testing.Assert.IsTrue(ExplorerMenuTests.Find(tree.Nodes, ".editorconfig") != undefined)
+        // such a file opens
+        tree.SelectNode(r)
+        w.Explorer.Activated()
+        Testing.Assert.IsTrue(w.IsOpenPath(IO.Path.Combine(dir, "App", "out", "r.txt")))
+        // the filter finds what Show All Files added
+        w.Explorer.SetFilter("i.js")
+        Testing.Assert.AreEqual(1, w.Explorer.FilterMatches.Count)
+        w.Explorer.SetFilter("")
+        w.ExplorerShowAll(undefined)
+        Testing.Assert.IsFalse(w.Explorer.ShowAllFiles)
+        Testing.Assert.IsTrue(ExplorerMenuTests.Find(tree.Nodes, "out") == undefined && ExplorerMenuTests.Find(tree.Nodes, "i.js") == undefined)
+    }
+}

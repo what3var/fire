@@ -360,7 +360,10 @@
             <Button Name="solutionRename" Icon="{Expr SparkApp.Icons.Rename()}" Width="28" Height="26" ToolTip="{I18n spark:explorer.rename}" OnClick="ExplorerRename"/>
             <Button Name="solutionDelete" Icon="{Expr SparkApp.Icons.Delete()}" Width="28" Height="26" ToolTip="{I18n spark:explorer.delete}" OnClick="ExplorerDelete"/>
             <Button Name="solutionRefresh" Icon="{Expr SparkApp.Icons.Refresh()}" Width="28" Height="26" ToolTip="{I18n spark:explorer.refresh}" OnClick="ExplorerRefresh"/>
+            <Button Name="solutionSync" Icon="{Expr SparkApp.Icons.GoTo()}" Width="28" Height="26" ToolTip="{I18n spark:explorer.sync}" OnClick="ExplorerSync"/>
+            <Button Name="solutionShowAll" Icon="{Expr SparkApp.Icons.FolderHidden()}" Width="28" Height="26" ToolTip="{I18n spark:explorer.showAll}" OnClick="ExplorerShowAll"/>
           </StackPanel>
+          <TextBox Name="solutionFilter" DockPanel.Dock="Top" Width="-1" Height="26" Margin="4,0,4,4" Hint="{I18n spark:explorer.filter}" ToolTip="{I18n spark:explorer.filter.tip}" OnChange="ExplorerFilterChanged" OnEnter="ExplorerFilterEntered"/>
           <FlowPanel Name="solutionHint" DockPanel.Dock="Top" Margin="10" Filled="false"><Run Text="{I18n spark:panel.solution.empty}" Color="#A094A8"/></FlowPanel>
           <TreeView Name="solutionTree" Width="-1" Height="-1" OnActivate="SolutionActivated"/>
         </DockPanel>

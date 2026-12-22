@@ -136,6 +136,10 @@ namespace SparkApp {
         public override undefined ExplorerRename(any sender) { this.Explorer.Rename() }
         public override undefined ExplorerDelete(any sender) { this.Explorer.Delete() }
         public override undefined ExplorerRefresh(any sender) { this.Explorer.Refresh() }
+        public override undefined ExplorerSync(any sender) { this.Explorer.SyncWithActiveDocument() }
+        public override undefined ExplorerShowAll(any sender) { this.Explorer.SetShowAllFiles(!this.Explorer.ShowAllFiles) }
+        public override undefined ExplorerFilterChanged(any sender) { this.Explorer.SetFilter(this.solutionFilter.Text) }
+        public override undefined ExplorerFilterEntered(any sender) { this.Explorer.FilterEntered() }
         public override undefined SolutionActivated(any sender) { this.Explorer.Activated() }
         public override undefined OutlineActivated(any sender) { this.OutlineChosen() }
         public override undefined Save(any sender) { this.SaveDocument(this.Active, false) }

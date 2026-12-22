@@ -243,15 +243,19 @@ namespace SparkApp {
 
         undefined Fill(Spark.Services.SolutionPlan plan) {
             var tree = this.bench.solutionTree
-            this.Remember(tree.Nodes)
+            // (while the filter is on, the tree does not tell which nodes the user had open: it folds back to how it was before the filter)
+            if (!this.treeFiltered) { this.Remember(tree.Nodes) }
             // (the selection and the scroll position stay: the tree is made anew at every plan)
             string chosen = tree.Selected == undefined ? "" : tree.Selected.Value
             var chosenAll = this.SelectedValues
             var offset = tree.Scroller.Offset
             tree.Clear()
             var solutionText = plan.SolutionPath != undefined ? I18n.Format("spark", "explorer.solution", "name", plan.SolutionName, "count", plan.Projects.Count) : ""
-            this.Model = Spark.Services.ExplorerModel.Build(plan, this.ShowExcluded, solutionText, I18n.Text("spark", "explorer.references"), I18n.Text("spark", "explorer.buildOutput"), I18n.Text("spark", "explorer.designer"))
-            foreach (row in this.Model) { tree.AddNode(this.NodeOf(row)) }
+            this.Model = Spark.Services.ExplorerModel.Build(plan, this.ShowExcluded || this.ShowAllFiles, solutionText, I18n.Text("spark", "explorer.references"), I18n.Text("spark", "explorer.buildOutput"), I18n.Text("spark", "explorer.designer"))
+            if (this.ShowAllFiles) { Spark.Services.ExplorerAllFiles.Add(this.Model, plan) }
+            this.filter = Spark.Services.ExplorerTree.Filter(this.Model, this.FilterText)
+            this.treeFiltered = this.filter != undefined
+            foreach (row in this.Model) { if (this.Shows(row)) { tree.AddNode(this.NodeOf(row)) } }
             if (chosenAll.Count > 1) { this.ReselectMany(tree, chosenAll, chosen) }
             else { this.Reselect(tree, tree.Nodes, chosen) }
             tree.Invalidate()
@@ -268,9 +272,107 @@ namespace SparkApp {
             if (row.IconOpen != "") { node.IconOpen = SparkApp.Icons.Named(row.IconOpen) }
             node.Faded = row.Faded
             node.Bold = row.Strong
-            node.Expanded = row.Kind == "solution" || this.WasOpen(row.Value, row.Kind == "project")
-            foreach (c in row.Children) { node.Add(this.NodeOf(c)) }
+            if (this.filter != undefined) { node.Expanded = this.filter.Opens(row) }
+            else { node.Expanded = row.Kind == "solution" || this.WasOpen(row.Value, row.Kind == "project") }
+            foreach (c in row.Children) { if (this.Shows(c)) { node.Add(this.NodeOf(c)) } }
             return node
+        }
+
+        // ---- the tool bar: the filter box, Sync with Active Document, Show All Files (docs/tools/spark.md; the logic: Spark.Services.ExplorerTree) ----
+
+        // the text of the filter box ("": no filter), what it leaves of the model (undefined: everything), whether the tree on the screen is a filtered one
+        public string FilterText = ""
+        Spark.Services.ExplorerFilterResult filter
+        bool treeFiltered = false
+
+        // Whether the row is in the tree: always without a filter, else when the filter shows it.
+        public bool Shows(Spark.Services.ExplorerRow row) { return this.filter == undefined || this.filter.Shows(row) }
+
+        // The rows whose name matches the filter, in the order of the tree (none without a filter).
+        public List<Spark.Services.ExplorerRow> FilterMatches {
+            get {
+                if (this.filter == undefined) { return new List<Spark.Services.ExplorerRow>() }
+                return this.filter.Matches
+            }
+        }
+
+        // The filter box changed: only the rows whose name contains the text stay, with the folders they are in (opened). An empty text folds the tree
+        // back to how it was before the filter, with the selected row in sight.
+        public undefined SetFilter(string text) {
+            if (text == undefined) { text = "" }
+            if (text == this.FilterText) { return }
+            this.FilterText = text
+            var box = this.bench.solutionFilter
+            if (box.Text != text) { box.Text = text }
+            if (this.Plan == undefined) { return }
+            var chosen = this.Selected
+            this.Fill(this.Plan)
+            if (this.filter == undefined && chosen != "") { this.RevealValue(chosen) }
+        }
+
+        // Enter in the filter box: into the tree, on the first match.
+        public undefined FilterEntered() {
+            if (this.filter == undefined || this.filter.Matches.Count == 0) { return }
+            this.RevealValue(this.filter.Matches[0].Value)
+            if (this.bench.UIRoot != undefined) { this.bench.UIRoot.SetFocus(this.bench.solutionTree) }
+        }
+
+        // Selects the row with that value: the rows above it are opened and the tree scrolls to it. false: there is no such row in the tree.
+        public bool RevealValue(string value) {
+            var path = Spark.Services.ExplorerTree.PathToValue(this.Model, value)
+            if (path == undefined) { return false }
+            var tree = this.bench.solutionTree
+            generic List nodes = tree.Nodes
+            UI.TreeNode node = undefined
+            foreach (row in path) {
+                node = undefined
+                foreach (n in nodes) {
+                    string v = n.Value
+                    if (v == row.Value) { node = n!UI.TreeNode }
+                }
+                if (node == undefined) { return false }
+                if (row.Value != value) { node.Expanded = true }
+                nodes = node.Children
+            }
+            tree.SelectNode(node)
+            tree.Flatten()
+            var index = tree.VisibleNodes.IndexOf(node)
+            var h = tree.RowHeight(this.bench.UIRoot)
+            var view = tree.ActualHeight
+            if (index >= 0 && (index * h < tree.Scroller.Offset || (index + 1) * h > tree.Scroller.Offset + view)) { tree.Scroller.Set(Math.Max(0, index * h - view / 2)) }
+            tree.Invalidate()
+            return true
+        }
+
+        // "Sync with Active Document": selects the file of the active document in the tree - its folders open and the tree scrolls to it; a filter that
+        // hides it is cleared. false: no document, or its file is no row of the tree.
+        public bool SyncWithActiveDocument() {
+            var d = this.bench.ActiveDocument
+            if (d == undefined || d.Doc.Path == undefined || d.Doc.Path == "") { return false }
+            var path = Spark.Services.ExplorerTree.PathToFile(this.Model, d.Doc.Path)
+            if (path == undefined) {
+                this.bench.Status(I18n.Text("spark", "explorer.syncNone"))
+                return false
+            }
+            var row = path[path.Count - 1]
+            if (!this.Shows(row)) { this.SetFilter("") }
+            return this.RevealValue(row.Value)
+        }
+
+        // "Show All Files": also what the projects leave out - bin, obj, node_modules, names with a dot, the excluded folders with what is in them - pale.
+        // A switch, kept in the settings.
+        public bool ShowAllFiles { get { return this.bench.Settings.Get("spark", "explorerShowAllFiles", false) == true } }
+
+        // The button of the switch: a filled background while it is on.
+        public undefined MarkShowAll() {
+            if (this.ShowAllFiles) { this.bench.solutionShowAll.Background = new SolidBrush(UI.Theme.FromRgb(0x5A4A7A)) } else { this.bench.solutionShowAll.Background = undefined }
+            this.bench.solutionShowAll.Invalidate()
+        }
+
+        public undefined SetShowAllFiles(bool show) {
+            this.bench.Settings.Set("spark", "explorerShowAllFiles", show)
+            this.MarkShowAll()
+            if (this.Plan != undefined) { this.Fill(this.Plan) }
         }
 
         undefined Reselect(UI.TreeView tree, generic List nodes, string value) {
@@ -346,10 +448,13 @@ namespace SparkApp {
 
         // The nodes follow the rows of the model they were made from (same order, same children).
         undefined PaintMarks(generic List nodes, List<Spark.Services.ExplorerRow> rows, Spark.Services.GitMarks marks) {
-            var n = Math.Min(nodes.Count, rows.Count)
-            for (var i = 0; i < n; i = i + 1) {
-                UI.TreeNode node = nodes[i]
-                var row = rows[i]
+            // (with a filter the tree has only the rows it shows)
+            var next = 0
+            foreach (row in rows) {
+                if (!this.Shows(row)) { continue }
+                if (next >= nodes.Count) { break }
+                UI.TreeNode node = nodes[next]
+                next = next + 1
                 var letter = ""
                 var folder = false
                 if (marks != undefined) {
@@ -1088,6 +1193,7 @@ namespace SparkApp {
 
         // The lambdas of the tree (Workbench: once, on the tree of the markup).
         public undefined Hook(UI.TreeView tree) {
+            this.MarkShowAll()
             tree.SelectionMode = UI.SelectionMode.Multiple
             tree.OnContextMenu = func (UI.TreeNode node, UI.MenuItem holder) on this => { this.MenuFor(node, holder) }
             tree.OnNodeDragStart = func (List<UI.TreeNode> nodes) on this => { return this.DragOfNodes(nodes) }
