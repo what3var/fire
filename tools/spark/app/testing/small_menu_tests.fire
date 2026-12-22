@@ -101,4 +101,121 @@ class SmallMenuTests {
         Testing.Assert.IsTrue(w2.OpenOfPath(IO.Path.Combine(dir, "P", "main.fire")) != undefined)
         w2.Services.Shutdown()
     }
+
+    // the tools of a strip as text: the text of each button (a pressed one with *), "|" a separator, "[value]" a drop-down
+    static string Strip(any holder) {
+        var parts = new List<string>()
+        foreach (child in holder.Children) {
+            if (child is of UI.Docking.ToolStrip) { return SmallMenuTests.Strip(child) }
+        }
+        foreach (child in holder.Children) {
+            if (child is of UI.Docking.ToolStripSplitButton) {
+                var s = child!UI.Docking.ToolStripSplitButton
+                parts.Add("[" + s.Text + "]")
+            } else if (child is of UI.Docking.ToolStripButton) {
+                var b = child!UI.Docking.ToolStripButton
+                parts.Add(b.Text + (b.IsChecked ? "*" : ""))
+            } else if (child is of UI.Docking.ToolStripSeparator) { parts.Add("|") }
+        }
+        return ",".Join(parts)
+    }
+
+    [Test "the Markdown editor in the small mode: the view is in the pill of the title bar, the tools of the canvas at its right as symbols, and the tools one edits with - the format tools, Color and Fill as coloured symbols, Delete - in a strip of the editor; the full mode has all of them in the strip of the editor"]
+    undefined MarkdownToolsOfTheSmallMode() {
+        var w = SparkShots.Make("small-markdown")
+        w.SetSmallMode(true)
+        var file = SparkShots.Sample("small-tools.xmd", "# Plan\n\nSome **text**.\n\n[container]: <x=20 y=120 w=160> \"box\"\n\nA box\n\n[/]: <>\n\n[container]: <x=200 y=120 w=160> \"box2\"\n\nAnother\n\n[/]: <>\n")
+        Testing.Assert.IsTrue(w.OpenPath(file))
+        SparkShots.Settle(w)
+        var d = w.ActiveDocument
+        var e = d.Editor!SparkMarkdown.MarkdownEditor
+        e.SetMode(1)
+        SparkShots.Settle(w)
+        var bar = e.Tools()
+        // where each tool goes (spark.api 1.12, ToolItem.Place)
+        Testing.Assert.AreEqual("editor", bar.Find("format.bold").Place)
+        Testing.Assert.AreEqual("editor", bar.Find("format.heading").Place)
+        Testing.Assert.AreEqual("editor", bar.Find("canvas.color").Place)
+        Testing.Assert.AreEqual("editor", bar.Find("canvas.fill").Place)
+        Testing.Assert.AreEqual("editor", bar.Find("canvas.delete").Place)
+        Testing.Assert.AreEqual("", bar.Find("canvas.tool").Place)
+        Testing.Assert.AreEqual("", bar.Find("markdown.mode").Place)
+        Testing.Assert.AreEqual(8, bar.Find("canvas.tool").ChoiceIcons.Count)
+        // the pill: the view; the right of the title bar: the tools of the canvas as symbols (Select pressed), Embed, Fit, the pages of the help
+        Testing.Assert.AreEqual("[Text and Preview]", SmallMenuTests.Strip(w.pillSelectors))
+        Testing.Assert.AreEqual("Back,Forward,Help,|,Select*,Container,Rectangle,Ellipse,Arrow,Pen,Text,Connect,Embed...,Fit", SmallMenuTests.Strip(w.titleTools))
+        any titleStrip = w.titleTools.Children[0]
+        foreach (child in titleStrip.Children) {
+            if (child is of UI.Docking.ToolStripButton) {
+                var b = child!UI.Docking.ToolStripButton
+                Testing.Assert.IsTrue(b.Icon != undefined && !b.ShowText, b.Text + " is a symbol")
+                Testing.Assert.IsTrue(b.ToolTip != "", b.Text + " has a tooltip")
+            }
+        }
+        // the strip of the editor: the format tools, then Color, Fill and Delete
+        Testing.Assert.IsTrue(d.Strip != undefined, "the editor has a strip in the small mode")
+        var strip = SmallMenuTests.Strip(d.Page)
+        Testing.Assert.IsTrue(strip.StartsWith("[Heading 1],Bold,Italic,Strikethrough,Code,|,Bulleted list,"), strip)
+        Testing.Assert.IsTrue(strip.EndsWith(",Link,Code block,Horizontal rule,|,[Color (Default)],[Fill (Default)],Delete"), strip)
+        Testing.Assert.IsFalse(strip.Contains("Select") || strip.Contains("Help") || strip.Contains("Text and Preview"), strip)
+        // Color and Fill: the symbol alone - an outline, a filled rectangle - in the colour that is chosen
+        UI.Docking.ToolStripSplitButton color = undefined
+        UI.Docking.ToolStripSplitButton fill = undefined
+        foreach (child in d.Strip.Children) {
+            if (child is of UI.Docking.ToolStripSplitButton) {
+                var s = child!UI.Docking.ToolStripSplitButton
+                if (s.Text.StartsWith("Color")) { color = s }
+                if (s.Text.StartsWith("Fill")) { fill = s }
+            }
+        }
+        Testing.Assert.IsTrue(color != undefined && fill != undefined)
+        Testing.Assert.IsTrue(color.Icon != undefined && !color.ShowText && fill.Icon != undefined && !fill.ShowText)
+        Testing.Assert.IsTrue(color.Foreground == undefined, "the default: the colour of the text")
+        Testing.Assert.AreEqual(-1, bar.Find("canvas.color").IconColor)
+        bar.Find("canvas.color").Choose(1)
+        bar.Find("canvas.fill").Choose(5)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(0xE5484D, bar.Find("canvas.color").IconColor)
+        Testing.Assert.AreEqual(0x147AD0, bar.Find("canvas.fill").IconColor)
+        Testing.Assert.AreEqual(0xE5484D, SparkMarkdown.CanvasPart.Rgb("#e5484d"))
+        Testing.Assert.AreEqual(-1, SparkMarkdown.CanvasPart.Rgb(""))
+        foreach (child in d.Strip.Children) {
+            if (child is of UI.Docking.ToolStripSplitButton) {
+                var s = child!UI.Docking.ToolStripSplitButton
+                if (s.Text == "Red") {
+                    Testing.Assert.AreEqual(UI.Theme.ColorOf(new SolidBrush(UI.Theme.FromRgb(0xE5484D)), 0), UI.Theme.ColorOf(s.Foreground, 0))
+                    Testing.Assert.IsTrue(s.ToolTip.EndsWith(": Red"), s.ToolTip)
+                    color = s
+                }
+                if (s.Text == "Blue") { fill = s }
+            }
+        }
+        Testing.Assert.AreEqual("Red", color.Text)
+        Testing.Assert.AreEqual("Blue", fill.Text)
+        // a tool chosen by its symbol in the title bar
+        titleStrip = w.titleTools.Children[0]
+        UI.Docking.ToolStripButton rect = undefined
+        foreach (child in titleStrip.Children) {
+            if (child is of UI.Docking.ToolStripButton && child!UI.Docking.ToolStripButton.Text == "Rectangle") { rect = child!UI.Docking.ToolStripButton }
+        }
+        rect.Click()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("rect", e.Canvas.Surface.Tool)
+        Testing.Assert.IsTrue(SmallMenuTests.Strip(w.titleTools).Contains(",Select,Container,Rectangle*,"), SmallMenuTests.Strip(w.titleTools))
+        SparkShots.Check(w, "small-markdown-tools")
+        // Preview: nothing to edit with - the editor has no strip
+        e.SetMode(2)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(d.Strip == undefined, "no strip in Preview")
+        e.SetMode(1)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(d.Strip != undefined)
+        // the full mode: one strip in the editor with everything, the tools of the canvas as symbols there, too
+        w.SetSmallMode(false)
+        SparkShots.Settle(w)
+        strip = SmallMenuTests.Strip(d.Page)
+        Testing.Assert.IsTrue(strip.StartsWith("[Text and Preview],|,[Heading 1],Bold,"), strip)
+        Testing.Assert.IsTrue(strip.Contains(",Select,Container,Rectangle*,Ellipse,Arrow,Pen,Text,Connect,Embed...,Fit,|,[Red],[Blue],Delete"), strip)
+        w.Services.Shutdown()
+    }
 }

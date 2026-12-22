@@ -96,6 +96,7 @@ namespace SparkMarkdown {
 
         /// Adds the format tools to the toolbar: the heading choice, bold, italic, strikethrough, code - the lists - the indentation - link, code block, rule.
         public undefined Build() {
+            var first = this.tools.Items.Count
             var levels = new List<string>()
             levels.Add(SparkMarkdown.FormatBar.T("format.paragraph"))
             for (var i = 1; i <= 6; i = i + 1) { levels.Add(I18n.Format("spark.markdown", "format.level", "level", i)) }
@@ -120,6 +121,8 @@ namespace SparkMarkdown {
             this.Tool("codeblock", "CodeBlock", false, 1)
             this.Tool("rule", "Rule", false, 0)
             this.tools.AddSeparator()
+            // (spark.api 1.12) the tools one edits with: the small mode shows them in a strip of the editor, not in the title bar
+            for (var i = first; i < this.tools.Items.Count; i = i + 1) { this.tools.Items[i].Place = "editor" }
             this.Sync()
         }
 

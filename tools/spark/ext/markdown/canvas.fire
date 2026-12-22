@@ -1938,15 +1938,60 @@ namespace SparkMarkdown {
         }
 
         /// The tools of the canvas in the tool bar of the editor (after what the editor has).
+        // The symbols of the tools (path data in a box of 16; closed figures are filled, open ones drawn), in the order of ToolNames.
+        public static List<string> ToolIcons() {
+            return new List<string>([
+                "M 3 1 L 3 13 L 6 10 L 9 15 L 11 14 L 8 9 L 12 9 Z",
+                "M 1 2 L 15 2 L 15 14 L 1 14 L 1 2 M 1 6 L 15 6",
+                "M 2 3 L 14 3 L 14 13 L 2 13 L 2 3",
+                "M 8 2 L 12 3 L 15 6 L 15 10 L 12 13 L 8 14 L 4 13 L 1 10 L 1 6 L 4 3 L 8 2",
+                "M 2 14 L 13 3 M 7 3 L 13 3 L 13 9",
+                "M 1 12 L 4 5 L 7 11 L 10 4 L 13 10 L 15 7",
+                "M 3 3 L 13 3 M 8 3 L 8 14 M 6 14 L 10 14",
+                "M 1 2 L 6 2 L 6 7 L 1 7 L 1 2 M 10 9 L 15 9 L 15 14 L 10 14 L 10 9 M 6 5 L 12 5 L 12 9"])
+        }
+
+        // The symbol of Color: the outline of a rectangle (drawn in the chosen colour); of Fill: a filled rectangle (in the chosen filling).
+        public static string ColorIcon() { return "M 2 3 L 14 3 L 14 13 L 2 13 L 2 3 M 3 4 L 13 4 L 13 12 L 3 12 L 3 4" }
+        public static string FillIcon() { return "M 2 3 L 14 3 L 14 13 L 2 13 Z" }
+
+        // "#rrggbb" as a number; -1 for "" (the default: the symbol in the colour of the text)
+        public static defined int Rgb(string color) {
+            if (color == undefined || color.Length != 7 || !color.StartsWith("#")) { return -1 }
+            var value = 0
+            for (var i = 1; i < 7; i = i + 1) {
+                var d = "0123456789ABCDEF".IndexOf(color.Substring(i, 1).ToUpper())
+                if (d < 0) { return -1 }
+                value = value * 16 + d
+            }
+            return value
+        }
+
         public undefined AddTools(Spark.Toolbar bar) {
             this.bar = bar
             bar.AddSeparator()
-            bar.AddSelector("canvas.tool", SparkMarkdown.CanvasPart.T("canvas.tool"), SparkMarkdown.CanvasPart.T("canvas.select") + "|" + SparkMarkdown.CanvasPart.T("canvas.container") + "|" + SparkMarkdown.CanvasPart.T("canvas.rect") + "|" + SparkMarkdown.CanvasPart.T("canvas.ellipse") + "|" + SparkMarkdown.CanvasPart.T("canvas.arrow") + "|" + SparkMarkdown.CanvasPart.T("canvas.pen") + "|" + SparkMarkdown.CanvasPart.T("canvas.text") + "|" + SparkMarkdown.CanvasPart.T("canvas.connect"), 0, func (int i) on this => { this.ChooseTool(SparkMarkdown.CanvasPart.ToolNames()[i]) })
+            // (spark.api 1.12) the tools as a row of symbols; in the small mode they stay in the title bar, at the right
+            var tool = bar.AddSelector("canvas.tool", SparkMarkdown.CanvasPart.T("canvas.tool"), SparkMarkdown.CanvasPart.T("canvas.select") + "|" + SparkMarkdown.CanvasPart.T("canvas.container") + "|" + SparkMarkdown.CanvasPart.T("canvas.rect") + "|" + SparkMarkdown.CanvasPart.T("canvas.ellipse") + "|" + SparkMarkdown.CanvasPart.T("canvas.arrow") + "|" + SparkMarkdown.CanvasPart.T("canvas.pen") + "|" + SparkMarkdown.CanvasPart.T("canvas.text") + "|" + SparkMarkdown.CanvasPart.T("canvas.connect"), 0, func (int i) on this => { this.ChooseTool(SparkMarkdown.CanvasPart.ToolNames()[i]) })
+            foreach (icon in SparkMarkdown.CanvasPart.ToolIcons()) { tool.ChoiceIcons.Add(icon) }
             bar.AddCommand("canvas.embed", SparkMarkdown.CanvasPart.T("canvas.embed"), "File", SparkMarkdown.CanvasPart.T("canvas.embed.tip"), func () on this => { this.ChooseTool("embed") })
-            bar.AddSelector("canvas.color", SparkMarkdown.CanvasPart.T("canvas.color.tip"), SparkMarkdown.CanvasPart.ColorList("color"), 0, func (int i) on this => { this.Surface.SetInk(SparkMarkdown.CanvasPart.Colors()[i]) })
-            bar.AddSelector("canvas.fill", SparkMarkdown.CanvasPart.T("canvas.fill.tip"), SparkMarkdown.CanvasPart.ColorList("fill"), 0, func (int i) on this => { this.Surface.SetFillColor(SparkMarkdown.CanvasPart.Colors()[i]) })
-            bar.AddCommand("canvas.delete", SparkMarkdown.CanvasPart.T("canvas.delete"), "Delete", SparkMarkdown.CanvasPart.T("canvas.delete.tip"), func () on this => { this.Surface.DeleteSelection() })
             bar.AddCommand("canvas.fit", SparkMarkdown.CanvasPart.T("canvas.fit"), "Fit", SparkMarkdown.CanvasPart.T("canvas.fit.tip"), func () on this => { this.Surface.Fit() })
+            // what one edits with - the colour, the filling, Delete - is in the strip of the editor in the small mode (with the format tools)
+            var sep = bar.Items.Count
+            bar.AddSeparator()
+            var color = bar.AddSelector("canvas.color", SparkMarkdown.CanvasPart.T("canvas.color.tip"), SparkMarkdown.CanvasPart.ColorList("color"), 0, func (int i) on this => {
+                this.Surface.SetInk(SparkMarkdown.CanvasPart.Colors()[i])
+                this.Sync()
+            })
+            var fill = bar.AddSelector("canvas.fill", SparkMarkdown.CanvasPart.T("canvas.fill.tip"), SparkMarkdown.CanvasPart.ColorList("fill"), 0, func (int i) on this => {
+                this.Surface.SetFillColor(SparkMarkdown.CanvasPart.Colors()[i])
+                this.Sync()
+            })
+            color.Icon = SparkMarkdown.CanvasPart.ColorIcon()
+            color.IconOnly = true
+            fill.Icon = SparkMarkdown.CanvasPart.FillIcon()
+            fill.IconOnly = true
+            bar.AddCommand("canvas.delete", SparkMarkdown.CanvasPart.T("canvas.delete"), "Delete", SparkMarkdown.CanvasPart.T("canvas.delete.tip"), func () on this => { this.Surface.DeleteSelection() })
+            for (var i = sep; i < bar.Items.Count; i = i + 1) { bar.Items[i].Place = "editor" }
         }
 
         /// The view `mode` of the editor (0 text, 1 text and preview, 2 preview, 3 surface): which of the surface and the preview shows. For a canvas the surface
@@ -1984,6 +2029,11 @@ namespace SparkMarkdown {
             tool.Enabled = editable || (this.Editor.Mode == 1 && !this.Editor.Document.ReadOnly)
             this.bar.SetEnabled("canvas.delete", editable && this.Surface.HasSelection())
             this.bar.SetEnabled("canvas.fit", this.Surface.Visible)
+            // the symbols of Color and Fill show the colours that are chosen
+            var color = this.bar.Find("canvas.color")
+            var fill = this.bar.Find("canvas.fill")
+            color.IconColor = color.Selected < 0 ? -1 : SparkMarkdown.CanvasPart.Rgb(SparkMarkdown.CanvasPart.Colors()[color.Selected])
+            fill.IconColor = fill.Selected < 0 ? -1 : SparkMarkdown.CanvasPart.Rgb(SparkMarkdown.CanvasPart.Colors()[fill.Selected])
             var at = SparkMarkdown.CanvasPart.ToolNames().IndexOf(this.Surface.Tool)
             if (at >= 0 && tool.Selected != at) { tool.Selected = at }
             this.bar.Changed()

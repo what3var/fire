@@ -238,6 +238,13 @@ opaque; the dialogs keep acrylic, the panels in windows of their own follow the 
   **Help** as a sub-menu with the rows of the *Help* menu of the full mode (also those an extension adds: *Documentation*), *Exit*. **Open takes a project or a solution,
   too** (`.fireproj`, `.firesln`; the dialog lists them): it is opened as the project it is - the full mode with its Solution Explorer -, not as the text of the file. (Before
   22.12.2026 the small mode opened such a file as a text document and stayed small. In the full mode *File > Open File...* still shows the text; *Open Project or Solution...* is the row for the project.)
+  **The Markdown editor in the small mode** (22.12.2026): the **view** (*Text*, *Text and Preview*, *Preview*, *Surface*) is the selector in the pill of the title bar; the
+  **tools of the canvas** stay in the title bar, at its right, as symbols - *Select*, *Container*, *Rectangle*, *Ellipse*, *Arrow*, *Pen*, *Text*, *Connect* (the chosen one
+  pressed), *Embed...*, *Fit* - beside *Back*, *Forward* and *Help*; the **tools one edits with** are in a **strip of the editor** below the tab: the heading level, bold,
+  italic, strikethrough, code, the lists, the indentation, link, code block, rule, and - where the surface is shown - **Color**, **Fill** and *Delete*. The editor has no
+  strip where there is nothing to edit with (the view *Preview*). In the full mode all of them are in the editor's strip, as before, the tools of the canvas as symbols there, too.
+  **Color and Fill show the colour that is chosen**: *Color* is the outline of a rectangle drawn in the colour, *Fill* a rectangle filled with the filling (the colour
+  of the text while it is *Default*); the arrow beside it opens the colours, the tooltip names the one chosen.
   At the first start (and after an update) the setup wizard comes first, then the welcome dialog (*Options > General* switches the welcome dialog off); *Tools > Install
   Additional Targets...* brings back its page of the old systems, ESP32 and ESP8266.
   The dialogs of spark that have a window of their own open in the middle of the main window (`StartupPosition.ParentCenter`,

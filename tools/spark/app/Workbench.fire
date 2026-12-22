@@ -1674,7 +1674,8 @@ namespace SparkApp {
                     this.Failed(d.Extension, d.Doc.Title, e.Message)
                     continue
                 }
-                var want = !this.Small && bar != undefined && bar.Items.Count > 0
+                // (the small mode: only the tools the editor wants in a strip of its own - ToolItem.Place "editor"; all others are in the title bar)
+                var want = bar != undefined && (this.Small ? Workbench.EditorPlaced(bar).Count > 0 : bar.Items.Count > 0)
                 if (want && (d.Strip == undefined || d.ShownVersion != bar.Version)) {
                     this.BuildEditorStrip(d, bar)
                 } else if (!want && d.Strip != undefined) {
@@ -1711,7 +1712,8 @@ namespace SparkApp {
             }
             var strip = new UI.Docking.ToolStrip("")
             strip.ShowGrip = false
-            this.FillStrip(strip, bar.Items, true)
+            if (this.Small) { this.FillStrip(strip, Workbench.EditorPlaced(bar), true) }
+            else { this.FillStrip(strip, bar.Items, true) }
             strip.Dock = UI.Dock.Top
             d.Page.Children.Insert(0, strip)
             strip.TakeTo(d.Page)
@@ -1719,6 +1721,22 @@ namespace SparkApp {
             d.Strip = strip
             d.ShownVersion = bar.Version
             d.Page.Invalidate()
+        }
+
+        // The tools of a toolbar that the small mode shows in a strip of the editor (ToolItem.Place "editor"), in their order; empty when none of
+        // them is visible (a strip of separators only is no strip).
+        public static List<Spark.ToolItem> EditorPlaced(Spark.Toolbar bar) {
+            var out = new List<Spark.ToolItem>()
+            var any = false
+            foreach (x in bar.Items) {
+                if (x.Place != "editor") { continue }
+                // (two separators that the tools between them left behind are one)
+                if (x.Kind == Spark.ToolKind.Separator && out.Count > 0 && out[out.Count - 1].Kind == Spark.ToolKind.Separator) { continue }
+                out.Add(x)
+                if (x.Visible && x.Kind != Spark.ToolKind.Separator) { any = true }
+            }
+            if (!any) { out.Clear() }
+            return out
         }
 
         // The title bar: the selectors into the pill, the commands right of it (an overflow menu takes what does not fit).
@@ -1732,15 +1750,21 @@ namespace SparkApp {
             selectors.Filled = false
             // (the pill keeps the short selectors: a tree - the members of a code file - is a box of the full mode)
             var plain = new List<Spark.ToolItem>()
-            foreach (x in tools.Selectors()) { if (x.Levels.Count == 0) { plain.Add(x) } }
+            foreach (x in tools.Selectors()) { if (x.Levels.Count == 0 && x.ChoiceIcons.Count == 0 && x.Place != "editor") { plain.Add(x) } }
             this.FillStrip(selectors, plain, false)
             if (selectors.Children.Count > 0) { this.pillSelectors.Add(selectors) }
             var commands = new UI.Docking.ToolStrip("")
             commands.ShowGrip = false
             commands.Filled = false
             // (a separator that stood before a selector - the box of the members - would stand last)
-            var cmds = tools.Commands()
+            // (with them the selectors that are a row of symbols; not what the editor shows in its own strip)
+            var cmds = new List<Spark.ToolItem>()
+            foreach (x in tools.Items) {
+                if (x.Place == "editor") { continue }
+                if (x.Kind != Spark.ToolKind.Selector || x.ChoiceIcons.Count > 0) { cmds.Add(x) }
+            }
             while (cmds.Count > 0 && cmds[cmds.Count - 1].Kind == Spark.ToolKind.Separator) { cmds.RemoveAt(cmds.Count - 1) }
+            while (cmds.Count > 0 && cmds[0].Kind == Spark.ToolKind.Separator) { cmds.RemoveAt(0) }
             this.FillStrip(commands, cmds, false)
             this.titleTools.Add(commands)
             this.TitleToolsSurface()
@@ -1801,10 +1825,28 @@ namespace SparkApp {
                 strip.Add(box)
                 return
             }
+            // (1.12) a symbol per choice: a row of symbol buttons, the chosen one pressed
+            if (t.ChoiceIcons.Count > 0) {
+                for (var k = 0; k < t.Choices.Count; k = k + 1) {
+                    defined int choice = k
+                    var c = strip.AddButton(t.Choices[k], func () on this => { this.SelectorChosenId((taking owner), (taking id), (taking choice)) }, SparkApp.Icons.Named(k < t.ChoiceIcons.Count ? t.ChoiceIcons[k] : ""))
+                    c.ToolTip = t.Choices[k]
+                    c.ShowText = c.Icon == undefined
+                    c.Enabled = t.Enabled
+                    c.IsChecked = k == t.Selected
+                }
+                return
+            }
             // (a selector may have a symbol before its value: the speed of a circuit)
             var s = strip.AddSplitButton(t.SelectedText(), func () on this => { this.OpenSelector((taking id)) }, SparkApp.Icons.Named(t.Icon))
             s.ToolTip = t.ToolTip
             s.Enabled = t.Enabled
+            // (1.12) the symbol alone, in its colour: the value is in the tooltip
+            if (t.IconOnly && s.Icon != undefined) {
+                s.ShowText = false
+                s.ToolTip = t.ToolTip + ": " + t.SelectedText()
+                if (t.IconColor >= 0) { s.Foreground = new SolidBrush(UI.Theme.FromRgb(t.IconColor)) }
+            }
             for (var i = 0; i < t.Choices.Count; i = i + 1) {
                 defined int index = i
                 s.AddItem(t.Choices[i], func () on this => { this.SelectorChosenId((taking owner), (taking id), (taking index)) })
