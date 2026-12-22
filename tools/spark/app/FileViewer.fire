@@ -5,7 +5,7 @@
 #import "filesystem"
 
 namespace SparkApp {
-    // The file viewer (src/fire.Editor/Editors/FileViewerWindow): a slim read-only window that floats over spark and shows one built-in prelude (Go to
+    // The file viewer (the former src/fire.Editor/Editors/FileViewerWindow): a slim read-only window that floats over spark and shows one built-in prelude (Go to
     // Definition of a name of the standard library or of a package: the text from serve, `preludeSource`) or one file, scrolled to a line that is
     // marked. Code with its colours and line numbers; Ctrl+click jumps on to a definition: in the same text the caret goes there, another prelude
     // opens its own viewer, a file a viewer of the file (as the C# spark: no history back). One window per prelude (and per file): a further jump there

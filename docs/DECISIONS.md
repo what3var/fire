@@ -36,6 +36,16 @@ wert 1 ist, weinrot aufleuchten. das rot sollte sich dann auch abwechseln, damit
 
 Das C#-spark können wir in dem zug dann entfernen."**
 
+**Umgesetzt (Entfernen des C#-spark, 22.12.2026):** `src/` ist ganz entfernt (`fire.Editor`, `fire.Tooling`, `fire.Project`, `fire.UI.Markup`, `fire.Git`,
+`fire.Imaging`, `fire.Device.Manager`, `fire.Testing`, `fire.Benchmarks`, `forge-c`, `ember` und die drei `.props`/`.targets`), dazu `fire.sln`,
+`Directory.Build.props`, `publish.cmd`, `setup-sharp.iss` und `tests/tools/merge-master.sh`. Im Repository steckt kein .NET mehr; gebaut wird mit
+`build.bat` (Windows), `make` (Linux, macOS) oder `native/forge/package-dist.sh` (nur forge und die VM), der Installer ist `setup-fire.iss`
+([BUILDING.md](BUILDING.md)). Keines davon benutzte etwas unter `src/`; was dort keine C#-Quelle war (die Beispielschaltungen, die Lizenz der Symbole,
+*First Steps*), gibt es in `tools/spark` und `docs/tools/first-steps.md` schon. Die Prüfungen von spark sind die fire-Tests (`tools/spark/*/testing`,
+`packages/*/testing`) und die Suiten `ide` und `spark` von `forge conformance`; die Prüfungen von `fire.Testing` ohne Gegenstück in fire sind nicht
+nachgezogen worden (Liste im Bericht zum Entfernen - der Besitzer entscheidet). `build.bat` und `setup-fire.iss` sind hier nicht gelaufen (kein Windows),
+macOS auch nicht. Stand: [ROADMAP_IDE.md](ROADMAP_IDE.md#phase-f6---ablösung-f-m6-kein-net-mehr), Phase F6.
+
 ### Nachtrag 22.12.2026: Überladungen nach Elementtyp, Arrays von Arrays, Ergebnis eines `undefined lambda`, `List<any>`, Typargumente im Lambda-Rückgabetyp
 
 **Fragen** (aus der Umsetzung von Nachtrag 21.12.2026 (7) und ARRAY_EXTENSIONS): (1) Die Überladungswahl nach dem Elementtyp eines Arrays ist

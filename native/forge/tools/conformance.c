@@ -1,5 +1,5 @@
 /* native/forge/tools/conformance.c - `forge-c conformance` (docs/ROADMAP_C_PORT.md, Phase D step 6; docs/tools/testing.md "Without the test program"):
- * the data-driven core of fire.Testing without .NET - the cases of tests/cases run by the VM in C and, for the group native, as native programs, by the rules
+ * the data-driven core of the former C# test program (fire.Testing), without .NET - the cases of tests/cases run by the VM in C and, for the group native, as native programs, by the rules
  * of tests/run-cases.sh / tests/run-cases-vm.sh (the VM: TestCasesVm.cs; native: the cases "native == VM" of Program.cs, NatVerdict).
  *
  *   forge-c conformance [<group>|<group>/<case>...] [--filter <text>] [-j <jobs>] [--engine vm|native|all] [--fire <fire>] [--cases <dir>]

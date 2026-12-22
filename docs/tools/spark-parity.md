@@ -1,5 +1,9 @@
 # The list of equality: C# spark and spark in fire
 
+**The C# spark is removed as of 22.12.2026** (`src/fire.Editor` with its libraries, `fire.sln`, `publish.cmd`, `setup-sharp.iss`; the owner's decision in
+[DECISIONS.md](../DECISIONS.md), *Nachtrag 22.12.2026 (spark)*; [ROADMAP_IDE](../ROADMAP_IDE.md), phase F6). spark in fire is the only spark; this list stays as
+the record of what the C# spark had and where spark in fire stood when it went. The column *C#* and the text below speak of the C# spark as it was.
+
 The one list that says, for every function of the C# spark (`src/fire.Editor`), where spark in fire (`tools/spark`) stands: **erledigt** (done), **teilweise** (partly: what is
 missing is named), **NotYet** (the menu item or window is there, or still missing, and does nothing yet). It is the list of the section "Übergang" of
 [ROADMAP_IDE](../ROADMAP_IDE.md): the C# spark goes when it is green except for what the user strikes out, and spark in fire has run for one version in daily use.

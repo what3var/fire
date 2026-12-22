@@ -6,8 +6,7 @@ The VM (spark, `forge`) and native programs (`-t linux`, the default on a Linux 
 
 | What | Package (Debian/Ubuntu) | Needed for |
 | --- | --- | --- |
-| .NET 10 SDK | `dotnet-sdk-10.0` | building fire itself (`dotnet build`) |
-| a C compiler | `gcc` (or `clang`, `tcc`) | native builds, and the natives of packages in the VM (built once per package, then cached) |
+| a C compiler | `gcc` (or `clang`, `tcc`) | building fire itself (`make` with gcc or clang, [BUILDING](../BUILDING.md)), native builds, and the natives of packages in the VM (built once per package, then cached) |
 | OpenSSL headers | `libssl-dev` | `tls` / `https://` - only where the library is built |
 | fonts | e.g. `fonts-noto-core`, `fonts-dejavu-core` | the font of the UI (else the built-in bitmap font) |
 

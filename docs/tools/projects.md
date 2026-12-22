@@ -4,7 +4,7 @@ A **project** (`name.fireproj`) says which files make up a program or a library,
 (`name.firesln`) holds several projects, says which one runs and can give settings to all of them. Both are optional: a single file without any project still works exactly as
 before, in the editor and on the command line - and next to a loaded solution (see "The active document").
 
-Both files are JSON (like `package.json` and `fire.native.json`), written and read by `fire.Project` (`src/fire.Project`, no user interface, no compiler), and used by the
+Both files are JSON (like `package.json` and `fire.native.json`), written and read by `fire.Project` (the former `src/fire.Project`, no user interface, no compiler), and used by the
 compiler (`fire run|build x.fireproj`), by the editor (spark) and by the tests.
 
 ## The files
@@ -34,7 +34,7 @@ compiler (`fire run|build x.fireproj`), by the editor (spark) and by the tests.
 { "name": "All", "projects": ["Core/Core.fireproj", "App/App.fireproj"], "startup": "App", "settings": { "author": "me" } }
 ```
 
-The solution format is read and written by `FireSolution` (`src/fire.Project/FireSolution.cs`): `format`, `name`, `projects` (the project files relative to the solution file, in
+The solution format is read and written by `FireSolution` (the former `src/fire.Project/FireSolution.cs`): `format`, `name`, `projects` (the project files relative to the solution file, in
 the order they are shown), `folders` (empty folders of the solution), `startup`, `settings` and `notes`; what is empty is not written. **`startup`** is the name of the **start
 project** - what Start in spark, `fire run All.firesln` and `fire build All.firesln` take. It is optional: a solution without it (also every file written before spark could choose
 it) starts its first program, and a name that is no project of the solution any more does the same; spark writes it when the start project is chosen (the box of the *Run* tool
@@ -170,7 +170,7 @@ file); a library is compiled for the target (its code goes into the programs tha
 
 ### Folders: included, undecided, excluded
 
-Every folder below the project file is in one of three states (`ProjectFolderMap`, `src/fire.Project/ProjectFolders.cs`), decided in this order - the first that fits wins:
+Every folder below the project file is in one of three states (`ProjectFolderMap`, the former `src/fire.Project/ProjectFolders.cs`), decided in this order - the first that fits wins:
 
 1. **Excluded**: named in `excludedDirectories` (a path relative to the project file or a pattern as in `files`: `out`, `**/generated`), inside such a folder, ignored by a
    `.gitignore` (only with *Sync .gitignore*, below) or one of the folders a project never reads (`bin`, `obj`, `.git`, `.vs`, `node_modules`, a name that starts with a dot).
@@ -230,7 +230,7 @@ A copied file keeps its path below the project: `data/levels/one.txt` lands as `
 program references are copied with it (the program's own win when the paths are the same). A project without `buildActions` behaves exactly as before. The
 action does not change resources: `new Resource("data/logo.png")` embeds the file whatever its action is - the code asks for it (a resource with *Copy* is then
 in the program and next to it). In spark the action is set in the *Properties* of a file or with *Build Action* in its context menu, also for several files at
-once (`FileBuildActions`, `src/fire.Project/ProjectPublish.cs`).
+once (`FileBuildActions`, the former `src/fire.Project/ProjectPublish.cs`).
 
 #### Win32 resources
 
@@ -503,7 +503,7 @@ proposed as the solution folder; a folder of the solution (*New Folder* on the s
   Every file of a project has the category **Build**: *Build action* (Build, Ignore, Copy if newer, Copy always - see "Build actions"; for several selected
   files at once) and *Set by*. A build order that breaks an
   `#include` is shown in red with file and line. A change is written to the `.fireproj` at once (as the project dialog writes it); an order for a file that comes from a pattern gives it an
-  entry of its own just before the pattern. The rows come from *file property providers* (`IFilePropertiesProvider` in `src/fire.Editor/Panels/FileProperties.cs`), so other kinds of files can
+  entry of its own just before the pattern. The rows come from *file property providers* (`IFilePropertiesProvider` in the former `src/fire.Editor/Panels/FileProperties.cs`), so other kinds of files can
   get properties of their own.
 * **Viewer for pictures**: any size and colour depth the platform decodes (PNG, BMP, GIF, JPEG), zoom with sharp pixels (Ctrl+wheel), a grid of pixels, a chequerboard that shows what is
   transparent; *Edit pixels* opens the picture in the pixel editor.

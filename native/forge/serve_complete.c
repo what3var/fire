@@ -1,5 +1,5 @@
-/* native/forge/serve_complete.c - the completion of `forge serve`: src/fire.Editor/Language/CompletionEngine.cs (commit 1c549476), method for method
- * (L3). The rules (the C# tests: src/fire.Testing/CompletionTests.cs, now over the protocol):
+/* native/forge/serve_complete.c - the completion of `forge serve`: the former src/fire.Editor/Language/CompletionEngine.cs (commit 1c549476), method for method
+ * (L3). The rules (the C# tests: the former src/fire.Testing/CompletionTests.cs, now over the protocol):
  *   - after `x.`: the type of `x` is derived (serve_types.c) and only its members offered - inherited ones too, without what the code at the cursor may
  *     not use (`private`: only in the declaring class, `protected`: also in its derived classes), at a class only the static members, at an object only
  *     the instance members (at `this.` both); an unknown type: the accessible instance members of the program's own classes (those of the libraries

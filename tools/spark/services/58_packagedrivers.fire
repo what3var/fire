@@ -1,5 +1,5 @@
 // The device drivers of the installed packages in spark's device service (docs/devices/README.md "Drivers in packages and the device manager of spark"; a port of
-// src/fire.Tooling/PackageDriverAgent.cs): a package lists its driver classes under `drivers` (the import of its package.json); spark cannot import a package
+// the former src/fire.Tooling/PackageDriverAgent.cs): a package lists its driver classes under `drivers` (the import of its package.json); spark cannot import a package
 // it was not built with, so a fire program of its own - the *driver agent* - imports the packages, makes every driver with `new Class()`, adds it to its
 // DeviceManager and answers spark in lines on its standard input and output (the protocol of the C# agent, unchanged):
 //   command  `seq\tverb\targs` - list, drivers, refresh(fast 1|0), connect(id), disconnect(id), test(id), write(id, hex | #int), quit

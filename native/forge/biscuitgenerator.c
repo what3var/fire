@@ -1,4 +1,4 @@
-/* native/forge/biscuitgenerator.c - port of src/fire.UI.Markup/BiscuitGenerator.cs (commit 7a594769): MarkupFiles (which generator a file
+/* native/forge/biscuitgenerator.c - port of the former src/fire.UI.Markup/BiscuitGenerator.cs (commit 7a594769): MarkupFiles (which generator a file
  * takes), BiscuitDocument and BiscuitGenerator - the schematic of a circuit (`.biscuit`: JSON, json.c) as ONE class that derives from
  * Circuits.Circuit, with a field for every named element and a member for every port. */
 

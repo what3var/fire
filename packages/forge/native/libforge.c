@@ -14,9 +14,9 @@
  *
  *   cc -O2 -fwrapv native/forge/forge.c -o forge-c -lm -lpthread   (gcc, clang; -Wall -Wextra without warnings; libm: Math.Pow of a unit conversion)
  *   x86_64-w64-mingw32-gcc -O2 -fwrapv native/forge/forge.c -o forge-c.exe -static   (Windows as the host: win32.h)
- *   cl /nologo /O2 /std:c11 /utf-8 native\forge\forge.c /Fe:forge-c.exe     (MSVC - src/forge-c of fire.sln finds it with vswhere; docs/BUILDING.md)
+ *   cl /nologo /O2 /std:c11 /utf-8 native\forge\forge.c /Fe:forge-c.exe     (MSVC; docs/BUILDING.md)
  * -fwrapv in every build with gcc, clang or MinGW: the hashes and some arithmetic count on signed overflow wrapping around (the entry points: package-dist.sh,
- * src/forge-c/forge-c.csproj, src/fire.Tooling/Forge.cs, tools/setup-retro.sh, tests/wine/forge-exe/steps, build/embedlib.c, the units of packages -
+ * the Makefile, build.bat, tools/setup-retro.sh, tests/wine/forge-exe/steps, build/embedlib.c, the units of packages -
  * libforge.c - in build/builder.c and build/pkglib.c). MSVC has no such switch and none is needed: it does not optimise on the assumption that signed
  * overflow cannot happen the way gcc and clang do.
  *
@@ -67025,7 +67025,7 @@ static int neAmalgamateMain(int argc, char** argv) {
 
 /* the markup generators (Phase C 5) */
 /* ---- native/forge/markupmodel.c ---- */
-/* native/forge/markupmodel.c - port of src/fire.UI.Markup/MarkupModel.cs (commit 7a594769): MarkupDiagnostic, MarkupException (FC_ERR_MARKUP
+/* native/forge/markupmodel.c - port of the former src/fire.UI.Markup/MarkupModel.cs (commit 7a594769): MarkupDiagnostic, MarkupException (FC_ERR_MARKUP
  * with the diagnostics in `list`), the values of attributes, elements, the resources and MarkupDocument; plus the helpers of the markup port
  * that stand for .NET (OrdinalIgnoreCase, Trim, Regex `$`). Texts are fc8 (forge.h). */
 
@@ -68617,7 +68617,7 @@ FC_LATER static int fmdCommand(int argc, char** argv) {
 /* ---- (native/forge/markupderive.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/xml.c ---- */
 /* native/forge/xml.c - what the markup generators use of System.Xml (XDocument.Load/Parse with LoadOptions.SetLineInfo, XElement.ToString with
- * SaveOptions.DisableFormatting): src/fire.UI.Markup/MarkupParser.cs and FalstadImport.cs (commit 7a594769) read their XML with it. Not a port of
+ * SaveOptions.DisableFormatting): the former src/fire.UI.Markup/MarkupParser.cs and FalstadImport.cs (commit 7a594769) read their XML with it. Not a port of
  * .NET's reader (that is not C# of this repository) but its behaviour for what a markup file holds: elements, attributes with namespaces,
  * text, CDATA, comments, processing instructions, a doctype (skipped), the five entities and character references; newlines normalized
  * (\r\n and \r to \n), attribute values normalized (\t \n to a space), text that is only white space dropped (no PreserveWhitespace); the line
@@ -70023,7 +70023,7 @@ static FcXNode* fmpToXmlLoose(FcCtx* c, FmpDoc* d) {
  * reader's errors as JsonReaderException's message, with its LineNumber and BytePositionInLine), the start of every token (Utf8JsonReader.
  * TokenStartIndex: DataModelGenerator.LineIndex), TryGetProperty (the last property of a name wins, as JsonDocument), TryGetInt32, TryGetDouble,
  * and JsonSerializer.Serialize of an element (compact, JavaScriptEncoder.UnsafeRelaxedJsonEscaping) and of a string (the default encoder).
- * src/fire.UI.Markup/BiscuitGenerator.cs and DataModelGenerator.cs (commit 7a594769) read their files with it. Not a port of .NET's reader
+ * the former src/fire.UI.Markup/BiscuitGenerator.cs and DataModelGenerator.cs (commit 7a594769) read their files with it. Not a port of .NET's reader
  * (not C# of this repository) but its behaviour. The JSON is read as UTF-8 (JsonDocument.Parse(string) transcodes); strings are fc8. */
 
 typedef enum FjKind { FJK_OBJECT, FJK_ARRAY, FJK_STRING, FJK_NUMBER, FJK_TRUE, FJK_FALSE, FJK_NULL } FjKind;
@@ -70946,7 +70946,7 @@ static FcList* fmStackWalk(FcCtx* c, FmElement* root) {
 }
 /* ---- (native/forge/markupvalue.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/fireuigenerator.c ---- */
-/* native/forge/fireuigenerator.c - port of src/fire.UI.Markup/FireUiGenerator.cs (commit 7a594769): an FmDocument as the fire script of the
+/* native/forge/fireuigenerator.c - port of the former src/fire.UI.Markup/FireUiGenerator.cs (commit 7a594769): an FmDocument as the fire script of the
  * interface (docs/ui/markup.md) - ONE class, the base class of the code-behind, with the elements, the handlers, the data bindings (probes, with the
  * undefined that a broken path passes on) and Run()/Attach(). GeneratePreview's flag ([ThreadStatic] s_preview) travels in FmGen (L6). Also the
  * number formats of .NET the markup port needs (int.TryParse, double.TryParse, the custom format "0.0###..."). */
@@ -74384,7 +74384,7 @@ static const char* gxGenerateSource(FcCtx* c, const char* path, const uint16_t* 
 static bool gxConvertResource(FcCtx* c, const char* fullPath, const char* name);
 static FcList* gxSourcePatterns(FcCtx* c);
 /* ---- native/forge/biscuitgenerator.c ---- */
-/* native/forge/biscuitgenerator.c - port of src/fire.UI.Markup/BiscuitGenerator.cs (commit 7a594769): MarkupFiles (which generator a file
+/* native/forge/biscuitgenerator.c - port of the former src/fire.UI.Markup/BiscuitGenerator.cs (commit 7a594769): MarkupFiles (which generator a file
  * takes), BiscuitDocument and BiscuitGenerator - the schematic of a circuit (`.biscuit`: JSON, json.c) as ONE class that derives from
  * Circuits.Circuit, with a field for every named element and a member for every port. */
 
@@ -74766,7 +74766,7 @@ static const char* fmBiscuitGenerate(FcCtx* c, const char* text, const char* sou
 }
 /* ---- (native/forge/biscuitgenerator.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/datamodelgenerator.c ---- */
-/* native/forge/datamodelgenerator.c - port of src/fire.UI.Markup/DataModelGenerator.cs (commit 7a594769): a data model (`.fdata`: JSON, json.c)
+/* native/forge/datamodelgenerator.c - port of the former src/fire.UI.Markup/DataModelGenerator.cs (commit 7a594769): a data model (`.fdata`: JSON, json.c)
  * as fire - the classes of its entities with the attributes of the mapping of the package `data`, its enums and records, `Model` and `Context`.
  * (DataModelDocument.cs is the designer's model in spark; the generator does not use it - not ported.) Where C# would end with an exception of
  * System.Text.Json (TryGetInt32 or GetString on a value of another kind), forge-c reports an internal error. */
@@ -75373,7 +75373,7 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
 }
 /* ---- (native/forge/datamodelgenerator.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/falstadimport.c ---- */
-/* native/forge/falstadimport.c - port of src/fire.UI.Markup/FalstadImport.cs (commit 7a594769): a circuit of Paul Falstad's simulator (the
+/* native/forge/falstadimport.c - port of the former src/fire.UI.Markup/FalstadImport.cs (commit 7a594769): a circuit of Paul Falstad's simulator (the
  * text of File > Export As Text, or the XML format of the newer simulator, `<cir>`, read with xml.c) as a `.biscuit` schematic. The grid of the
  * schematic is 8 pixels of Falstad's; elements the package `circuits` does not have are left out and named in the warnings. The exceptions
  * C# catches while it reads an element (FormatException, IndexOutOfRangeException, OverflowException) are FC_ERR_INTERNAL thrown and caught here. */
@@ -78523,7 +78523,7 @@ static void gxSparkValidate(FcCtx* c, const FjValue* spark, FcList* problems, Gx
 
 /* ---- (native/forge/project/generators.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/project/projectmodel.c ---- */
-/* native/forge/project/projectmodel.c - the model of projects and solutions (Phase D 3, commit de45e7e4): src/fire.Project/FireProject.cs (FireProject,
+/* native/forge/project/projectmodel.c - the model of projects and solutions (Phase D 3, commit de45e7e4): the former src/fire.Project/FireProject.cs (FireProject,
  * ProjectReference, ProjectNative, OutputType, ImportName, DeriveImportName, Validate), FireSolution.cs, ProjectSettings.cs (Merge, WithAbsolutePaths,
  * Validate, the stripping as text), ProjectPublish.cs (FileBuildActions, PublishSettings, CopyItem, ProjectContent) and ProjectOutput.cs (Folder,
  * ProgramPath, ModeTag). The files are read as System.Text.Json reads them with the options of FireProject/FireSolution (property names in any case,
@@ -79522,7 +79522,7 @@ static const char* pjProgramPath(FcCtx* c, const char* projectDirectory, const c
 /* ---- (native/forge/project/projectmodel.c ends: native/forge/forge.c) ---- */
 static void gxRegisterProject(const PjProject* p);   /* (tools/generate.c: the generators of a library project, when it is loaded) */
 /* ---- native/forge/project/projectfiles.c ---- */
-/* native/forge/project/projectfiles.c - which files a project consists of (Phase D 3, commit de45e7e4): src/fire.Project/ProjectFiles.cs (PatternToRegex,
+/* native/forge/project/projectfiles.c - which files a project consists of (Phase D 3, commit de45e7e4): the former src/fire.Project/ProjectFiles.cs (PatternToRegex,
  * Walk, Resolve, Folders, ContentFiles, Expand, Relative - not HiddenEntries, which only the explorer of spark shows), ProjectFolders.cs (ProjectFolderMap
  * with StateOf, Normalize, Matching, Scan; GitIgnore - not GitignoreSync and ProjectFolderEdits, which change files) and Notes.cs (ProjectNotes.Folder).
  * The regular expressions that a pattern becomes (`*` -> [^/]*, `**` -> .*, `**` / -> (?:.* /)?, `?` -> [^/], `{a,b}` -> (?:a|b), the sets of a .gitignore)
@@ -80668,7 +80668,7 @@ static FcList* pkCheckAllPlatforms(FcCtx* c, const PkNative* n, PkRead read, voi
 }
 /* ---- (native/forge/project/manifest.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/project/workspace.c ---- */
-/* native/forge/project/workspace.c - what is open of projects and what a build of one needs (Phase D 3, commit de45e7e4): src/fire.Project/Workspace.cs
+/* native/forge/project/workspace.c - what is open of projects and what a build of one needs (Phase D 3, commit de45e7e4): the former src/fire.Project/Workspace.cs
  * (LoadedProject.Refresh, Workspace: Open, LoadProject, FindByName, Startup, ReferencedProjects, BuildOrder - not the changes, which the IDE makes),
  * BuildPlan.cs (SourceFile, LibraryPlan, BuildPlan.Create with TryReadSource and Merge, LibraryOrder), ProjectNatives.cs (Discover, Resolve,
  * ExpandOrdered), ProjectPublish.cs (ProjectContent.ItemsOf, CopyTo, IsSame, CopyFile; PublishSettings.TargetFolders, DefaultTarget, Choices) and from
@@ -92539,7 +92539,7 @@ static int tsMain(int argc, char** argv) {
 /* ---- (native/forge/tools/setup.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/tools/conformance.c ---- */
 /* native/forge/tools/conformance.c - `forge-c conformance` (docs/ROADMAP_C_PORT.md, Phase D step 6; docs/tools/testing.md "Without the test program"):
- * the data-driven core of fire.Testing without .NET - the cases of tests/cases run by the VM in C and, for the group native, as native programs, by the rules
+ * the data-driven core of the former C# test program (fire.Testing), without .NET - the cases of tests/cases run by the VM in C and, for the group native, as native programs, by the rules
  * of tests/run-cases.sh / tests/run-cases-vm.sh (the VM: TestCasesVm.cs; native: the cases "native == VM" of Program.cs, NatVerdict).
  *
  *   forge-c conformance [<group>|<group>/<case>...] [--filter <text>] [-j <jobs>] [--engine vm|native|all] [--fire <fire>] [--cases <dir>]
@@ -96448,7 +96448,7 @@ static int gxGeneratorsMain(int argc, char** argv, const char* prelude, const ch
 /* ---- (native/forge/tools/generate.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/tools/templates.c ---- */
 /* native/forge/tools/templates.c - `forge templates` and `forge new` (docs/tools/templates.md; docs/ROADMAP_IDE.md E11: forge reads and enumerates the
- * templates, so that spark and the command line have the same ones): the port of src/fire.Project TemplateCatalog.cs, FireTemplate.cs (TemplateDescription)
+ * templates, so that spark and the command line have the same ones): the port of the former src/fire.Project TemplateCatalog.cs, FireTemplate.cs (TemplateDescription)
  * and TemplateInstaller.cs (TemplateValues, Instantiate, CreateProject, CreateSolution). The templates are folders: `templates/` of the repository (what
  * ships with fire - `Templates/` next to forge in a distribution, `forge package-dist` puts it there), `~/spark/templates/` (the user's own), and
  * `templates/` of every installed package; each with `Code/<title>/` (files for a project that exists) and `Project/<title>/` (a whole project).
@@ -97500,7 +97500,7 @@ static void svThreadStart(SvThread* t, void* (*fn)(void*), void* arg) { pthread_
 #endif
 
 /* ---- native/forge/serve_index.c ---- */
-/* native/forge/serve_index.c - the symbol index of `forge serve` (docs/spec/FORGE_SERVE.md): src/fire.Editor/Language/ScriptSymbolIndex.cs and
+/* native/forge/serve_index.c - the symbol index of `forge serve` (docs/spec/FORGE_SERVE.md): the former src/fire.Editor/Language/ScriptSymbolIndex.cs and
  * ScriptSymbolIndex.Types.cs (commit 1c549476), method for method (L3). Token based on the real lexer, not the parser (which fails exactly where the user
  * types); the type derivation of expressions for the completion. Differences to the C#: the caches of the preludes, the imports and the other files of
  * the project hang on SvLang (the server), not on statics; a class that another index shares and that this index completes (a `class extends X`
@@ -98788,7 +98788,7 @@ static const char* svDocAt(SvIndex* x, FcCtx* out, int declLine) {
 }
 /* ---- (native/forge/serve_index.c ends: native/forge/serve.c) ---- */
 /* ---- native/forge/serve_types.c ---- */
-/* native/forge/serve_types.c - the type derivation of the symbol index: src/fire.Editor/Language/ScriptSymbolIndex.Types.cs (commit 1c549476) and
+/* native/forge/serve_types.c - the type derivation of the symbol index: the former src/fire.Editor/Language/ScriptSymbolIndex.Types.cs (commit 1c549476) and
  * BuiltinMembers.cs, method for method (L3). After `x.` the members of the class of `x`: `new X(...)`, `this`/`base`, variables, parameters, fields,
  * class and enum names, calls, fields and indexes on them (chained); the type of a variable from its declaration or what is assigned to it; the type
  * of a member from its declaration, the `return`s of its body or the assignments `this.f = ...` of its class. Everything else is Unknown. */
@@ -99691,8 +99691,8 @@ static SvType svResolveName(SvIndex* x, const char* name, int offset, int depth)
 }
 /* ---- (native/forge/serve_types.c ends: native/forge/serve.c) ---- */
 /* ---- native/forge/serve_complete.c ---- */
-/* native/forge/serve_complete.c - the completion of `forge serve`: src/fire.Editor/Language/CompletionEngine.cs (commit 1c549476), method for method
- * (L3). The rules (the C# tests: src/fire.Testing/CompletionTests.cs, now over the protocol):
+/* native/forge/serve_complete.c - the completion of `forge serve`: the former src/fire.Editor/Language/CompletionEngine.cs (commit 1c549476), method for method
+ * (L3). The rules (the C# tests: the former src/fire.Testing/CompletionTests.cs, now over the protocol):
  *   - after `x.`: the type of `x` is derived (serve_types.c) and only its members offered - inherited ones too, without what the code at the cursor may
  *     not use (`private`: only in the declaring class, `protected`: also in its derived classes), at a class only the static members, at an object only
  *     the instance members (at `this.` both); an unknown type: the accessible instance members of the program's own classes (those of the libraries
@@ -100236,7 +100236,7 @@ static FcList* svGetSuggestions(SvLang* S, SvIndex* x, int offset, int* replaceS
 }
 /* ---- (native/forge/serve_complete.c ends: native/forge/serve.c) ---- */
 /* ---- native/forge/serve_diag.c ---- */
-/* native/forge/serve_diag.c - the live diagnostics of `forge serve`: src/fire.Editor/Language/LiveDiagnostics.cs (commit 1c549476: Analyze,
+/* native/forge/serve_diag.c - the live diagnostics of `forge serve`: the former src/fire.Editor/Language/LiveDiagnostics.cs (commit 1c549476: Analyze,
  * AnalyzeInProject, Sorted; Remembered is the cache of serve.c) and src/fire.Compiler/ProjectLibraries.cs (Process, TryImport, UnknownHint,
  * NamespaceOf; BuildPlan.LibraryOrder), on the frontend in C (linker.c). The prelude, the other files of the project (each a source of its own,
  * before the document), the libraries the program imports, the preludes of the `#import`s, the document as the last source; parser (the first error),
@@ -102836,7 +102836,7 @@ static int svServe(int argc, char** argv, const char* prelude, const char* store
 }
 
 /* ---- native/forge/serve_nav.c ---- */
-/* native/forge/serve_nav.c - the questions about a place of `forge serve` (docs/spec/FORGE_SERVE.md): src/fire.Editor/Language/NavigationEngine.cs
+/* native/forge/serve_nav.c - the questions about a place of `forge serve` (docs/spec/FORGE_SERVE.md): the former src/fire.Editor/Language/NavigationEngine.cs
  * (commit 1c549476: TryResolveSymbol, FindOpenCall, TryResolveCall, ResolvedSymbol.Header, PickOverload) for `hover`, `definition` and `signature`;
  * new on the same index: `references` (every identifier of the document whose resolution is the same declaration), `symbols` (the outline of the
  * document's own classes, enums and namespaces), `folding` (blocks, comment runs, `#if`), `preludeSource`. The `///` comments go out raw (the client
@@ -105681,7 +105681,7 @@ static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b) { (v
 /* ---- (native/forge/serve_nav.c ends: native/forge/serve.c) ---- */
 #ifdef SV_HAVE_MARKUP
 /* ---- native/forge/serve_markup.c ---- */
-/* native/forge/serve_markup.c - the completion of markup files (.fxml) of `forge serve`: src/fire.UI.Markup/MarkupCompletion.cs (commit 1c549476:
+/* native/forge/serve_markup.c - the completion of markup files (.fxml) of `forge serve`: the former src/fire.UI.Markup/MarkupCompletion.cs (commit 1c549476:
  * Suggest, Rank, ElementsIn, AttributesFor, Describe, Values, TargetOf, ValuesOf, Prefixes, ExtensionValues, DocumentInfo), method for method, on the
  * markup schema in C (markupdefs.c and markupderive.c: FmSchema, fmFindDef, fmFindTarget, the root and state properties). A small scanner reads the
  * text up to the caret (it is being typed: not well formed); what the document declares (keys, names, handlers, prefixes) is read with patterns.
@@ -106304,7 +106304,7 @@ static void svMarkupCompletionIn(SvServer* S, const uint16_t* text, int n, int o
 
 /* ---- the model of the designer (spark.markup, ROADMAP_IDE F4): `markupModel` and `markupAttributes` ---- */
 
-/* MarkupText (src/fire.UI.Markup/MarkupText.cs): the elements read straight from the text, also while it is half typed (it never fails) - for an
+/* MarkupText (the former src/fire.UI.Markup/MarkupText.cs): the elements read straight from the text, also while it is half typed (it never fails) - for an
  * editor that changes attributes in place without rewriting the file. Offsets in UTF-16 units. */
 typedef struct SmTAttr { const char* name; const char* value; int nameStart, valueStart, valueEnd; } SmTAttr;
 typedef struct SmTElem { const char* tag; int start, startTagEnd, end, insertAt, parent, line; bool selfClosing; FcList* attrs; } SmTElem;

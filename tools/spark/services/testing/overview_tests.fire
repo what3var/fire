@@ -1,5 +1,5 @@
 // The model of a project overview (46_overview.fire, 47_overview_source.fire, docs/tools/notes.md): the parser and the changes the surface makes to the text.
-// A port of Overview* of NotesTests of the C# spark (src/fire.Testing/NotesTests.cs, the specification of the behaviour); the sample is the same.
+// A port of Overview* of NotesTests of the C# spark (the former src/fire.Testing/NotesTests.cs, the specification of the behaviour); the sample is the same.
 #import "testing"
 #import "filesystem"
 

@@ -1,4 +1,4 @@
-/* native/forge/serve_diag.c - the live diagnostics of `forge serve`: src/fire.Editor/Language/LiveDiagnostics.cs (commit 1c549476: Analyze,
+/* native/forge/serve_diag.c - the live diagnostics of `forge serve`: the former src/fire.Editor/Language/LiveDiagnostics.cs (commit 1c549476: Analyze,
  * AnalyzeInProject, Sorted; Remembered is the cache of serve.c) and src/fire.Compiler/ProjectLibraries.cs (Process, TryImport, UnknownHint,
  * NamespaceOf; BuildPlan.LibraryOrder), on the frontend in C (linker.c). The prelude, the other files of the project (each a source of its own,
  * before the document), the libraries the program imports, the preludes of the `#import`s, the document as the last source; parser (the first error),

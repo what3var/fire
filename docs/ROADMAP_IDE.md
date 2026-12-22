@@ -1,6 +1,7 @@
 # Roadmap: die IDE spark von C# nach fire
 
-Status: **Plan, nicht abgestimmt** (28.11.2026) - die offenen Entscheidungen stehen [am Ende](#offene-entscheidungen). Das ist Phase F aus
+Status: **F6 erreicht** (22.12.2026: das C#-spark, `src/` und `fire.sln` sind entfernt, im Repository steckt kein .NET mehr - [Phase F6](#phase-f6---ablösung-f-m6-kein-net-mehr));
+geschrieben als **Plan, nicht abgestimmt** (28.11.2026) - die offenen Entscheidungen stehen [am Ende](#offene-entscheidungen). Das ist Phase F aus
 [ROADMAP_C_PORT.md](ROADMAP_C_PORT.md#phase-f---die-ide-und-ember-nach-fire-ausblick) ("eigener Plan, sobald M3 steht"); M3 ist erreicht (23.11.2026):
 spark hat keinen Compiler mehr, forge und die VM sind C, ember gibt es in fire (`tools/ember`). Code ist für diesen Plan nicht geändert worden.
 
@@ -1580,6 +1581,24 @@ Fortsetzung der Liste [spark-parity.md](tools/spark-parity.md): die Punkte, die 
 * Entfernen: `src/fire.Editor`, `fire.Tooling`, `fire.Project`, `fire.UI.Markup`, `fire.Git`, `fire.Imaging`, `fire.Device.Manager`, `fire.Testing`
   (seine Prüfungen sind dann fire-Tests und `tests/spark`), `fire.Benchmarks` (misst `fire`; wird ein Skript), `fire.sln` und die `.targets`.
 
+**Stand F6 (22.12.2026): erledigt - kein .NET mehr.** Entscheidung des Besitzers ([DECISIONS.md](DECISIONS.md), *Nachtrag 22.12.2026 (spark)*: "Das C#-spark
+können wir in dem zug dann entfernen."; `build.bat` benutzt er schon länger).
+
+* **Entfernt**: `src/` ganz (`fire.Editor`, `fire.Tooling`, `fire.Project`, `fire.UI.Markup`, `fire.Git`, `fire.Imaging`, `fire.Device.Manager`,
+  `fire.Testing`, `fire.Benchmarks`, `forge-c`, `ember`, `FireNative.props`, `ForgeDist.targets`, `SparkFire.targets`), `fire.sln`, `Directory.Build.props`,
+  `publish.cmd`, `setup-sharp.iss`, `tests/tools/merge-master.sh` (mischte `Program.cs` von `fire.Testing`). Nichts davon benutzten `build.bat`, das
+  `Makefile`, `native/forge/package-dist.sh` oder `setup-fire.iss`; die Dateien unter `src/`, die keine C#-Quellen waren (die zehn Beispielschaltungen,
+  die Lizenz der Symbole, *First Steps*), gibt es in `tools/spark` bzw. `docs/tools/first-steps.md` schon - verschoben wurde nichts.
+* **Bau**: `build.bat` (Windows), `make` (Linux, macOS), `native/forge/package-dist.sh` (nur forge und die VM); Installer `setup-fire.iss`
+  ([BUILDING.md](BUILDING.md)).
+* **Prüfungen**: die fire-Tests (`tools/spark/services/testing`, `tools/spark/app/testing`, `tools/spark/api/testing`, `packages/*/testing`) und die
+  Suiten `ide` und `spark` von `forge conformance` ([testing.md](tools/testing.md#the-tests-of-spark)). Nicht jede Prüfung von `fire.Testing` hat ein
+  Gegenstück in fire; die Klassen ohne eines standen im Bericht zum Entfernen und sind nicht nachgezogen (der Besitzer entscheidet).
+  `fire.Benchmarks` ist kein Skript geworden: seine neun Programme sind `tests/bench/*.fire`, gemessen von `tests/bench/compare/run.sh` (VM und nativ)
+  und `tests/native-baseline.py` (nativ).
+* **Nicht geprüft**: `build.bat` und `setup-fire.iss` unter Windows (hier nur auf Pfade durchsucht), macOS.
+* Kommentare, die auf C#-Dateien als Vorlage zeigen, nennen sie jetzt "the former `src/...`"; `images/old-icons` (die Symbole des C#-spark) ist geblieben.
+
 Zusammen rund **45 000 Zeilen fire** (geschätzt; ein Drittel weniger als der C#-Bestand, weil forge den Plan, die Generatoren und das Markup-Modell
 liefert und Avalonia-Gerüst entfällt) plus die Arbeit in forge-c.
 
@@ -1647,6 +1666,9 @@ Ohne Konflikte, weil die Ordner getrennt sind (jede Spur hat ihre Tests):
 Konfliktstellen, die einer allein hält: `spark.api` (eine Spur, Änderungen über Absprache), die Theme-Datei von `ui`, das Manifestformat (ember + forge).
 
 ### Übergang
+
+**Erledigt (22.12.2026):** der Übergang ist zu Ende - das C#-spark ist entfernt ([Phase F6](#phase-f6---ablösung-f-m6-kein-net-mehr)), spark in fire ist das
+ausgelieferte spark. Die Punkte darunter sind der Plan von damals.
 
 * Das C#-spark bleibt das ausgelieferte spark, bis F-M5 erreicht ist; beide benutzen dieselben Prozesse (forge, `fire`, ember), dieselben Dateien
   (Solution, Projekte, `fire.native.json`, `toolchain.json`, Notizen) und dieselbe MCP-Verbindungsdatei - man kann sie abwechselnd auf dieselbe

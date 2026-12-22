@@ -3,7 +3,7 @@
 // The model of the block editor (`.fblocks`, docs/graphics/models.md): a grid of SizeX x SizeY x SizeZ cells, each empty or a block of a colour of
 // the palette that belongs to a part; parts form a tree and turn around their pivot (what an animation moves). Read from its JSON and written back
 // in the form of the C# editor (the same keys in the same order, one block a line, blocks by y, z, x) - so forge, which turns the file into fire's
-// model file (.f3d) when a program takes it as a resource, sees the same file. A port of src/fire.Tooling/BlockModel.cs (the model file itself is
+// model file (.f3d) when a program takes it as a resource, sees the same file. A port of the former src/fire.Tooling/BlockModel.cs (the model file itself is
 // made by forge: `forge generate`, `forge model`).
 namespace SparkBlocks {
     // A part: its name, its parent (an earlier part, or -1) and its pivot (cells for a block model, meters for a mesh model).

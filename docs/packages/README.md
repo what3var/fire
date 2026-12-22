@@ -154,7 +154,7 @@ packages/
   ...
 ```
 
-The build copies the folder next to the programs as **`Source/`** (`forge package-dist` makes it; `src/ForgeDist.targets` puts it next to spark and the tests) and builds the libraries of the C++ for this
+The build copies the folder next to the programs as **`Source/`** (`forge package-dist` makes it, next to forge and spark) and builds the libraries of the C++ for this
 machine into `Prebuilt/` (`forge prebuild-standard Source Prebuilt`). When **spark** or **forge** start (ember asks forge: `forge install-standard`), every project of `Source/Packages.firesln` that
 is not installed yet, or whose folder changed since it was installed, is packed (without its tests) and installed - the ones it imports first. A fingerprint of every project folder in
 `Packages/.source-stamps.json` keeps the check quick. A prebuilt library goes along when it was built from the same C++, so that the virtual machine needs no C++ compiler for the libraries
@@ -218,7 +218,7 @@ ember cache clean    empty it
 
 * `tools/ember/` (fire): the manifest, the package file, the installed packages, the sources, install/remove/update, packages straight from GitHub and the lock
   file ([ember on the command line](../tools/ember.md)). What forge needs of packages to build (the manifest, the store, `.fpk`) is C in `native/forge/project`;
-  what spark reads (the manifest, the natives, the store, the manifest of an `.fpk`) is `src/fire.Project/PackageModel`. The C# ember (`src/fire.Ember`,
+  what spark reads (the manifest, the natives, the store, the manifest of an `.fpk`) is the former `src/fire.Project/PackageModel`. The C# ember (`src/fire.Ember`,
   `src/fire.Package.Manager`) is gone with milestone M3 of [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md).
 * The compiler keeps the imports of packages in its set of imports under the key `pkg:name` (`PackageStore.KeyPrefix`): `ImportedPreludes` resolves `#import`, inserts the prelude
   and registers the names of the natives; `LinkedProgram.PackageNatives` carries those names so that a run in the virtual machine (also of a packed program) keeps the

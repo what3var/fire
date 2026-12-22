@@ -2,7 +2,7 @@
 #import "ui"
 #import "i18n"
 
-// spark.hex (ROADMAP_IDE F3): the hex editor - a port of src/fire.Editor/Editors/HexEditorControl.cs. Built into spark like the other extensions
+// spark.hex (ROADMAP_IDE F3): the hex editor - a port of the former src/fire.Editor/Editors/HexEditorControl.cs. Built into spark like the other extensions
 // of tools/spark/ext (a reference of spark.fireproj, SparkApp.BuiltIns): it was a plugin (`--linkage plugin`), which a spark built with MSVC cannot
 // build or load (docs/spark/API.md "Built in or a plugin"). Its texts are i18n/spark.hex.<culture>.json, embedded and added when spark starts.
 namespace SparkHex {

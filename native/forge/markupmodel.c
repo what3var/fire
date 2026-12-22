@@ -1,4 +1,4 @@
-/* native/forge/markupmodel.c - port of src/fire.UI.Markup/MarkupModel.cs (commit 7a594769): MarkupDiagnostic, MarkupException (FC_ERR_MARKUP
+/* native/forge/markupmodel.c - port of the former src/fire.UI.Markup/MarkupModel.cs (commit 7a594769): MarkupDiagnostic, MarkupException (FC_ERR_MARKUP
  * with the diagnostics in `list`), the values of attributes, elements, the resources and MarkupDocument; plus the helpers of the markup port
  * that stand for .NET (OrdinalIgnoreCase, Trim, Regex `$`). Texts are fc8 (forge.h). */
 

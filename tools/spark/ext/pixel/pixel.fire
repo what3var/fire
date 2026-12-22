@@ -4,7 +4,7 @@
 #import "i18n"
 #import "filesystem"
 
-// spark.pixel (ROADMAP_IDE F3): a picture pixel by pixel - a port of src/fire.Editor/Editors/PixelEditorControl.cs (without its selection and the
+// spark.pixel (ROADMAP_IDE F3): a picture pixel by pixel - a port of the former src/fire.Editor/Editors/PixelEditorControl.cs (without its selection and the
 // encoders of BMP and GIF: a picture is written as PNG; a .bmp or .gif is saved under a .png name of its own - "Save As"). The pixels are RGBA bytes
 // (Framebuffer.ReadBytes: B, G, R, A in memory); the canvas shows them zoomed over a checkerboard, a stroke is one step of the editor's own undo.
 namespace SparkPixel {

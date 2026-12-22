@@ -11,7 +11,7 @@
 // host display (UI.Host.HostView, FIRE_DISPLAY_SHM). The model of the markup is forge's (serve: markupModel, markupAttributes, markupCompletion -
 // docs/spec/FORGE_SERVE.md), not a second parser here. The element at the caret is outlined in the design view and its attributes are in the
 // Properties panel (a Spark.PropertySet: a change is an edit of the text, one undo step); a click on an element in the design view puts the caret into
-// its start tag. A port of src/fire.Editor/Editors/MarkupEditorControl, MarkupPreviewControl, PropertiesPanelControl and fire.Tooling/UiPreview.
+// its start tag. A port of the former src/fire.Editor/Editors/MarkupEditorControl, MarkupPreviewControl, PropertiesPanelControl and fire.Tooling/UiPreview.
 namespace SparkMarkup {
     class Extension : Spark.IExtension {
         construct() { }

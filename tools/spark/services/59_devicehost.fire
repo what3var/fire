@@ -1,4 +1,4 @@
-// The devices of spark for the programs it runs in `fire` (docs/spec/VM_C.md "Das geteilte Gerät"; a port of src/fire.Device.Manager DeviceHostServer):
+// The devices of spark for the programs it runs in `fire` (docs/spec/VM_C.md "Das geteilte Gerät"; a port of the former src/fire.Device.Manager DeviceHostServer):
 // spark starts a program with FIRE_DEVICE_HOST=tcp:127.0.0.1:PORT;token=T (EnvironmentValue), the VM connects (native/vm/vm_devhost.c), and the `dev_*` of
 // its host - what the library of devices asks for a device of the host - are answered with the DeviceService of spark: its drivers, its sharing, its packet
 // trace. The protocol is the one of the C# spark, unchanged (little-endian; one request, then its answer):

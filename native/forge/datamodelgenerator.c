@@ -1,4 +1,4 @@
-/* native/forge/datamodelgenerator.c - port of src/fire.UI.Markup/DataModelGenerator.cs (commit 7a594769): a data model (`.fdata`: JSON, json.c)
+/* native/forge/datamodelgenerator.c - port of the former src/fire.UI.Markup/DataModelGenerator.cs (commit 7a594769): a data model (`.fdata`: JSON, json.c)
  * as fire - the classes of its entities with the attributes of the mapping of the package `data`, its enums and records, `Model` and `Context`.
  * (DataModelDocument.cs is the designer's model in spark; the generator does not use it - not ported.) Where C# would end with an exception of
  * System.Text.Json (TryGetInt32 or GetString on a value of another kind), forge-c reports an internal error. */

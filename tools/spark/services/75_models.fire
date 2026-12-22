@@ -2,7 +2,7 @@
 #import "process"
 
 // The catalog of the models of the assistant for spark's first start (docs/ai/assistant.md; the C# spark's ModelCatalog and MachineInfo of
-// src/fire.Editor/Setup): read from the source of the package ai.models - the list belongs to the package and is not repeated here -, with the same
+// the former src/fire.Editor/Setup): read from the source of the package ai.models - the list belongs to the package and is not repeated here -, with the same
 // choice for this machine (AI.Models.Recommended, Stronger, Fits), the same folder (AI.Models.Folder: FIRE_MODELS) and the same address
 // (ModelInfo.Url: FIRE_MODELS_MIRROR). spark does not import ai.models (it would bring the C engine of the model into spark): it reads the
 // `new AI.ModelInfo(...)` calls of the source as the C# spark did.

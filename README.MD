@@ -17,7 +17,7 @@ A multi-platform scripting- *and* programming language with its very own charact
 
 Its syntax is heavily leaned towards C#, but there are things I deliberately designed differently. Some are weird, others are beautiful or simply dangerous.
 
-Alongside with *fire* and its compiler *forge* comes *spark*, a cute, little VS-style IDE. It's built with C# (net10) and Avalonia, so you should be able to let it run on linux and osx too. 
+Alongside with *fire* and its compiler *forge* comes *spark*, a cute, little VS-style IDE. It's written in fire itself and built natively by forge, so you should be able to let it run on linux and osx too. 
 
 The package manager *ember* follows its own philosophies. Packages may only contain source code. Everything will be built at once. No precompiled natives and no hidden spyware. The online package source isnt set up yet, but the offline source works.
 

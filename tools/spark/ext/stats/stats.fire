@@ -6,7 +6,7 @@
 #import "filesystem"
 
 // spark.stats (ROADMAP_IDE F3): the statistics of a native build (`forge build --stats` writes <program>.stats.json, native/forge/build/stats.c) as a
-// report in the preview of Markdown - a port of src/fire.Editor/Editors/BuildStatsViewerControl.cs. Read only; Reload and Copy as text in its toolbar.
+// report in the preview of Markdown - a port of the former src/fire.Editor/Editors/BuildStatsViewerControl.cs. Read only; Reload and Copy as text in its toolbar.
 namespace SparkStats {
     class Extension : Spark.IExtension {
         construct() { }
