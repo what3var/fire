@@ -357,7 +357,6 @@ static int pjBuildVmProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* p
     const char* full;
     FcCtx step;
     PjLinkIn in;
-    nvRefuseDotnet(c);
     nvStoreRoot = storeRoot;
     if (!program) {
         const char* mode = a->mode >= 0 ? (a->mode == 0 ? "debug" : a->mode == 2 ? "performance" : "release")

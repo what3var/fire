@@ -2,8 +2,8 @@
  * Current, CacheFolder, Locate, WriteSources, Build, BuildCommand - `forge-c build-vm` -, Pack), src/fire.Runtime/CVmPayload.cs (Append) and the part of
  * Linker.CompileAndLink that only a program with a file of its own does (PackageImports.EnsureLibraries, GraphicsLibrary.Locate: the libraries of its packages
  * and of graphics/windows, the natives of graphics bound to that library), CommandLine.Build with the engine vm (`<file> (<n> bytes)`).
- * The program `fire` (native/vm/fire.c) with the program file and the libraries behind it; `fire` is found or built like the C# forge does - the same key
- * (`fire.key`), the same cache folder - so a VM the one forge built is taken by the other. The .NET runtime (FIRE_VM_ENGINE=dotnet) is not ported. */
+ * The program `fire` (native/vm/fire.c) with the program file and the libraries behind it; `fire` is found or built as the former C# forge did - the same key
+ * (`fire.key`), the same cache folder. `fire` is the only engine of a packed program. */
 
 #ifdef _WIN32
 #define NV_EXTENSION ".exe"   /* (CVm.VariantName with the program's extension: fire.exe) */
@@ -143,7 +143,7 @@ static const char* nvWriteSources(FcCtx* c, const char* folder, int intWidth, in
         if (nbDirExists(to)) nbDeleteTree(c, to);
         rename(from, to);
     }
-    fcBufStr(&sb, "/* The program fire (native/vm/fire.c), built by forge (src/fire.Compiler/CVm.cs). */\n");
+    fcBufStr(&sb, "/* The program fire (native/vm/fire.c), built by forge (native/forge/build/cvm.c). */\n");
     fcBufStr(&sb, "// fire-link: pthread\n");
 #ifndef __APPLE__
     fcBufStr(&sb, "// fire-link: dl\n");
@@ -230,7 +230,7 @@ static const char* nvLocate(FcCtx* c, int intWidth, int floatWidth, FcBuf* log, 
     if (nbFileExists(cached)) return cached;
     if (!nvBuild(c, cached, intWidth, floatWidth, log, &text)) {
         *error = fcFmt(c, "The VM in C (%s) for the program could not be built on this machine:\n%s\n"
-            "Install a C compiler (gcc, clang, tcc or cl), or set FIRE_VM_ENGINE=dotnet to pack the program with the .NET runtime, or build it with --engine native.",
+            "Install a C compiler (gcc, clang, tcc or cl), or build it with --engine native.",
             nvVariantName(c, intWidth, floatWidth), text);
         return NULL;
     }
@@ -443,13 +443,6 @@ static bool nvPack(FcCtx* c, FcLinked* linked, FcList* libraries, const char* ou
 }
 /* the size of a file (FileInfo.Length) */
 static long long nvFileLength(const char* path) { struct stat st; return stat(path, &st) == 0 ? (long long)st.st_size : 0; }
-/* FIRE_VM_ENGINE=dotnet (the .NET runtime instead of `fire`) is not ported */
-static void nvRefuseDotnet(FcCtx* c) {
-    const char* e = getenv("FIRE_VM_ENGINE");
-    const char* t = e ? fgTrim(c, e) : "";
-    if (fcAsciiIEq(t, "dotnet") || fcAsciiIEq(t, ".net") || fcAsciiIEq(t, "net"))
-        fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: FIRE_VM_ENGINE=dotnet (a program packed with the .NET runtime; forge-c packs with the VM in C)");
-}
 
 /* CommandLine.Build with the engine vm for one file: the program linked as for `forge bytecode`, packed with the VM into output (default out.exe);
  * `<full path> (<n> bytes)` on out. Errors as forge: a compile error is DescribeErrors (exit 1). */
@@ -459,7 +452,6 @@ static int nvBuildFile(FcCtx* c, const char* path, const char* output, const cha
     FcList* libraries;
     const char* error = NULL;
     const char* to = output ? output : "out.exe";
-    nvRefuseDotnet(c);
     nvStoreRoot = storeRoot;
     linked = fcLinkFileFe(c, path, prelude, storeRoot, strict, mode, &fe);
     libraries = nvEnsureLibraries(c, linked, &fe->linker->store, &fe->linker->registry, err);

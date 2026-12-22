@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The spike of the VM in C (docs/spec/VM_SPIKE.md): compiles each script here with the C# forge to a program file, runs it with the C VM and with
-# `forge run` (the C# VM) and compares what they print and their exit code; then runs all program files one after the other in ONE process of the C VM
+# The spike of the VM in C (docs/spec/VM_SPIKE.md): compiles each script here with forge to a program file, runs it with the C VM and with
+# `forge run` and compares what they print and their exit code (the spike compared with the C# VM, which is gone: today `forge run` runs the VM in C
+# too, so this checks the VM given here against the one forge finds); then runs all program files one after the other in ONE process of the C VM
 # (L6: a script that fails ends only itself) and checks that nothing of a script is left alive afterwards.
 #
 #   native/vm/tests/run.sh <forge> [<fire>]      (<fire>: the C VM; default: built here with cc into a temporary folder)
@@ -22,7 +23,7 @@ for f in "$here"/*.fire; do
     fi
     "$forge" run "$f" > "$tmp/$n.cs.out" 2> "$tmp/$n.cs.err"; s=$?
     if [ $c -ne $s ] || ! cmp -s "$tmp/$n.c.out" "$tmp/$n.cs.out"; then
-        echo "FAIL $n: exit $c (C) / $s (C#)"; diff "$tmp/$n.c.out" "$tmp/$n.cs.out" | head -20; bad=1
+        echo "FAIL $n: exit $c (fire) / $s (forge run)"; diff "$tmp/$n.c.out" "$tmp/$n.cs.out" | head -20; bad=1
     elif [ $c -ne 0 ] && ! cmp -s <(grep -v '^warning' "$tmp/$n.c.err") <(grep -v '^warning' "$tmp/$n.cs.err"); then
         echo "FAIL $n: the error output differs"; diff <(grep -v '^warning' "$tmp/$n.c.err") <(grep -v '^warning' "$tmp/$n.cs.err") | head; bad=1
     else echo "ok   $n (exit $c)"; fi
