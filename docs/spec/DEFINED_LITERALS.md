@@ -91,3 +91,9 @@ then decides whether the array is defined, as in section 3.
 4. **Becoming defined in place** (section 1, existing rule): `defined int d[] = b` changes the caller's array `b`. Keep it, or require
    `copy!defined int[] b`? With defined literals fewer places need the conversion. Not part of this proposal unless the owner wants it.
 5. **Overloads by `defined`:** keep "do not differ by `defined` alone" (proposed), or make it part of the full type?
+
+Decided on 22 December 2026 (DECISIONS, Nachtrag 22.12.2026): point 1 - the target decides; a defined array that comes through `var` into a
+plain declaration (`var x = [1, 2]; int y[] = x`) is copied, with a warning. Point 2 - all element types, and single values alike. Point 3 -
+as proposed, defined wherever it can be assumed. Point 4 - the conversion in place goes: `b` stays as it is; a defined array is copied
+implicitly into a plain declaration (the copy changes nothing), a plain array into a `defined` declaration needs an explicit copy. Point 5 -
+kept. Open: whether the implicit copy also applies to an argument of a parameter (a method that changes its array would change the copy).

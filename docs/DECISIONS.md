@@ -49,6 +49,24 @@ Zur Überlegung "defined array": Vorschlag [DEFINED_LITERALS](spec/DEFINED_LITER
 Abschnitt 6 entscheidet der Besitzer). Ein defined-Array gibt es schon (`defined int a[]`, SPEC 8.4.2); der Vorschlag betrifft nur, wann ein
 Literal eines ist.
 
+**Nachfragen** (DEFINED_LITERALS Abschnitt 6): (1) Literal mit typisiertem Ziel: entscheidet das Ziel, oder ist jedes Literal ohne `undefined`
+ein defined-Array? (2) Für alle Elementtypen oder nur Werttypen? (3) `[x, y]` defined, wenn die Typprüfung beide als definiert kennt, oder
+zählen nur Literale? (4) Bestehende Regel: `defined int d[] = b` verändert das Array `b` an Ort und Stelle; so lassen oder `copy!` verlangen?
+(5) "Überladungen unterscheiden sich nicht allein durch `defined`" beibehalten?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"1: Entweder entscheidet das ziel, oder wir kopieren konvertierend ins ziel. Ich bin dafür dass
+das ziel entscheidet. letzteres sollten wir für ausnahmefälle über var ("var x = [1,2]; int[] y = x") können, aber warnen.
+2: Ja, bitte für alle. sowohl bei arrays, als auch einzelnen membern
+3: Ja, wir versuchen möglichst immer defined anzunehmen.
+4: Das ist eine Katastrophe. B muss natürlich bleiben wie es ist. Wenn die kopie nichts verändert, kopieren wir implizit, sonst verlangen wir
+explizit (defined array kopiert implizit in undefined array - umgekehrt nicht)
+Klingt das stimmig? das ist ja ein ähnliches problem wie mit der varianz bei vererbten klassen
+5: Das soll bleiben. Das wird sonst sehr undurchsichtig, da man die signatur kaum noch anhand des aufrufs herleiten kann. Einzelne werte
+werden natürlich von defined nach undefined kopiert, wenn das nötig ist. siehe 4."**
+
+Stand: noch nicht gebaut. Zu Punkt 4 ist die Rückfrage des Besitzers ("Klingt das stimmig?") beantwortet worden; offen ist, ob die implizite
+Kopie auch bei der Übergabe an einen Parameter gilt (eine Methode, die ihr Array verändert, träfe dann die Kopie).
+
 **Nachfrage zu Punkt 3** (Beispiel: `any x = S.Lit()` mit `any Lit() { return [1, 2, 3]; }`, dann `S.F(x)` bei `F(int a[])` neben
 `F(string a[])`): (A) die Laufzeit prüft die Elemente und wählt danach, oder (B) ein Array ohne Elementtyp passt nur auf eine
 `any[]`-Überladung, sonst wirft der Aufruf und verlangt `S.F(x!int[])`?
