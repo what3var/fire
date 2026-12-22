@@ -2,7 +2,8 @@
 
 > **Stand M1** (23.11.2026): die C#-VM (`src/fire.Runtime`: `VM`, `RuntimeSession`, `VmDebugTarget`, der .NET-Packer) ist entfernt; die Programme laufen in
 > `fire`, der VM in C ([VM_C.md](VM_C.md)). Was dieses Dokument über die C#-VM, ihre Sitzungen und ihre Natives sagt, ist Geschichte - das Format der
-> Bytecodes und die Semantik der Instruktionen gelten weiter.
+> Bytecodes und die Semantik der Instruktionen gelten weiter. **Stand 22.12.2026:** auch das C#-forge (M3) und das C#-spark sind entfernt; den Bytecode
+> schreibt forge in C (`native/forge/compiler*.c`, `programfile.c`), gelesen wird er in `native/vm/vm_load.c`. C#-Dateinamen unten (`*.cs`, `src/...`) sind Geschichte.
 
 Ergänzt `SPEC.md` um die konkrete Bytecode-Zielarchitektur. Stack-basierte VM,
 bewusst klein und orthogonal – jede Instruktion soll sich später ohne größere
@@ -1410,7 +1411,11 @@ Elementtyp + Array), `TypeOfMember` macht daraus `TypeKind.Array`. Das Prelude n
 
 ## 26. VM-Performance und das Benchmark-Projekt
 
-**Messen.** `src/fire.Benchmarks` (`dotnet run -c Release --project src/fire.Benchmarks -- --mode all`) führt neun kleine
+*(Stand 22.12.2026: `fire.Benchmarks` ist mit dem C#-spark entfernt. Die neun Programme liegen in `tests/bench/*.fire`; gemessen werden sie mit
+`tests/bench/compare/run.sh` - VM und nativ, [BENCHMARKS.md](../BENCHMARKS.md), [README](../../tests/bench/compare/README.md) -, ohne `--save`/`--check`. Der folgende Absatz
+beschreibt das Programm von damals.)*
+
+**Messen.** `src/fire.Benchmarks` (`dotnet run -c Release --project src/fire.Benchmarks -- --mode all`) führte neun kleine
 fire-Programme aus (`loop`, `float`, `fib`, `method`, `array`, `string`, `alloc`, `lambda`, `list`; Beschreibung mit `--list`),
 misst nur `VM.Run()` (1 Aufwärmlauf, dann `--runs N`, Ausgabe: kleinste und mittlere Zeit) und zeigt das Ergebnis jedes
 Programms. **Regressionsschutz:** `--save datei` speichert diese Ergebnisse, `--check datei` prüft sie später (Exit-Code 1

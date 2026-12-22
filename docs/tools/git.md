@@ -1,7 +1,11 @@
 # Git in the editor
 
-The editor (spark) has git built in: the state of the files, commit, history, differences, branches, pull and push. It uses **LibGit2Sharp** (MIT) - libgit2 comes with the editor for Windows, Linux
-and macOS (x64 and arm64), so **nothing has to be installed**: git itself is not needed. The logic is in the former `src/fire.Git` (no user interface, `GitRepository`), the interface in the editor.
+The editor (spark) has git built in: the state of the files, commit, history, differences, branches, pull and push. spark runs the **`git` program of the system**
+(`tools/spark/services/72_git.fire`, `71_gitclone.fire`; the windows in `tools/spark/app/Git.fire`, `GitRepository.fire`, `Clone.fire`), so git has to be installed.
+
+**History.** The sections up to [Not (yet) there](#not-yet-there) were written for the C# spark (removed on 22.12.2026), which used LibGit2Sharp instead of the git
+program (https only, its own password dialog, a commit dialog with check boxes). They still describe what the panel, the Repository view and the menu are for; where spark
+differs from them - credentials, the layout of the panel, ssh - [spark in fire](#spark-in-fire) says how it is today.
 
 ## What you see
 
@@ -124,14 +128,15 @@ and compares everything after each of its own git commands:
 | an open document with unsaved changes | you decide: **Keep Mine** (the next save overwrites the file), **Take Theirs** (your changes are lost), **Show Diff** (the differences of the file on disk and the editor, then the question again) |
 | the file of an open document was deleted | the tab says `(deleted)`; saving makes the file again, and when it comes back (a switch back) it is read again |
 
-What a build writes (`bin/`, `obj/`) and the inside of `.git` (but its index and HEAD, for the Git panel) are not watched. The logic is in the former `src/fire.Editor/Git/WorkingTreeSync.cs` (no user interface;
-tested by `GitSyncTests`, alone with `FIRE_TESTS_ONLY=git`). Every operation of the Repository view and of the status bar is followed by the same comparison and a refresh of the git state.
+What a build writes (`bin/`, `obj/`) and the inside of `.git` (but its index and HEAD, for the Git panel) are not watched. (In the C# spark this was `WorkingTreeSync`, tested by `GitSyncTests`.) Every operation of the Repository view and of the status bar is followed by the same comparison and a refresh of the git state.
 
 ## The code and its tests
 
-The former `src/fire.Git`: `GitRepository` (status, commit, diff, branches, servers), `GitRepository.History.cs` (references, the log in pages with its filter, the details of a commit),
+Today: `tools/spark/services/72_git.fire` (the repository through the git program: `IGit`, `GitCli`) and `71_gitclone.fire`, the windows in `tools/spark/app/Git.fire`,
+`GitRepository.fire` and `Clone.fire`; the tests are `tools/spark/services/testing/git_tests.fire`, `git_clone_tests.fire` and `tools/spark/app/testing/git_panel_tests.fire`,
+`git_repo_tests.fire`, `git_extras_tests.fire` ([testing](testing.md)). What follows names the code of the C# spark (history): the former `src/fire.Git`: `GitRepository` (status, commit, diff, branches, servers), `GitRepository.History.cs` (references, the log in pages with its filter, the details of a commit),
 `GitRepository.Operations.cs` (checkout, branches and tags, merge, rebase, cherry-pick, revert, reset, stash), `GitGraph.cs` (the lanes of the graph, page by page). The editor:
-The former `src/fire.Editor/Git/GitRepositoryView.cs` (the view), `MainWindow.GitRepository.cs` (the questions, the operations, the popup of the status bar). `FIRE_TESTS_ONLY=git` runs `GitTests`,
+the former `src/fire.Editor/Git/GitRepositoryView.cs` (the view), `MainWindow.GitRepository.cs` (the questions, the operations, the popup of the status bar). `FIRE_TESTS_ONLY=git` ran `GitTests`,
 `GitSyncTests` and `GitRepositoryViewTests` (the lanes of merges, branch tips and pages; rebase without and with a conflict - continue, skip, abort, onto a commit; reset soft, mixed and hard
 with its preview; cherry-pick, revert and merge with and without conflicts; the checkout of a server's branch that makes a local branch following it; stash, tags, deleting branches; the log
 with its filters and pages), in temporary repositories with a folder as the server.
@@ -157,7 +162,7 @@ branch or a discard changes is loaded again (see *Files that change on disk*).
 
 ## The server
 
-Only **https** addresses are supported (LibGit2Sharp has no ssh): `https://github.com/you/project.git`. When the server asks, a dialog asks for a user name and a password - for GitHub, GitLab and most
+(C# spark, history:) Only **https** addresses were supported (LibGit2Sharp has no ssh): `https://github.com/you/project.git`. When the server asks, a dialog asks for a user name and a password - for GitHub, GitLab and most
 servers a **personal access token**, not your account password. It is kept until the editor is closed (not on disk), and asked for again when the server did not accept it. Public repositories can be cloned
 without credentials.
 

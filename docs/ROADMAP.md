@@ -1,5 +1,10 @@
 # Roadmap: fire in fire
 
+> **Stand 22.12.2026:** Die C#-Implementierung ist aus dem Repository entfernt (`src/`, `fire.sln`: die C#-VM mit M1, das C#-forge mit `fire.Native` und der
+> C#-ember mit M3, zuletzt das C#-spark mit `fire.Testing` und `fire.Benchmarks`). forge ist C (`native/forge`), die VM ist C (`native/vm`), spark und ember sind
+> fire (`tools/spark`, `tools/ember`). Die Abschnitte unten sind über die Zeit entstanden und nennen an vielen Stellen C#-Dateien (`src/...`, `*.cs`)
+> und `fire.Testing`: das ist der Stand ihres Datums. Der Code dazu steht heute in `native/forge`, `native/vm`, `packages/` und `tools/`.
+
 Ziel: ember, forge und spark in fire neu schreiben und nativ bauen. Diese Liste sammelt, was dafür in der Sprache, der Standardbibliothek und
 dem nativen Backend fehlt, und legt die Reihenfolge fest. Die kleineren Punkte der Sprache stehen weiter in [language/roadmap.md](language/roadmap.md).
 
@@ -9,7 +14,7 @@ Leitlinien:
 
 * **Packages bleiben Code-only.** Binäres entsteht nur beim Bau auf dem eigenen Rechner (Cache), nie im Package.
 * **Neuer nativer Code wird in C geschrieben** (gegen `native/runtime/fire_rt.h`), nicht mehr in C++.
-* VM und nativ verhalten sich gleich; jedes Feature bekommt Tests in beiden Engines (`fire.Testing`).
+* VM und nativ verhalten sich gleich; jedes Feature bekommt Tests in beiden Engines (die Fälle unter `tests/cases`, `forge conformance`; bis 22.12.2026 das C#-Testprogramm `fire.Testing`).
 
 ## Reihenfolge
 

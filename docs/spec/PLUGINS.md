@@ -1,8 +1,13 @@
 # Der Scope eines Plugins
 
+> **Stand 22.12.2026:** Die C#-Implementierung ist aus dem Repository entfernt (`src/`, `fire.sln`: die C#-VM mit M1, das C#-forge mit `fire.Native` und der
+> C#-ember mit M3, zuletzt das C#-spark mit `fire.Testing` und `fire.Benchmarks`). forge ist C (`native/forge`), die VM ist C (`native/vm`), spark und ember sind
+> fire (`tools/spark`, `tools/ember`). Die C#-VM (`VM.Plugins.cs`) und der C#-Generator (`CppGenerator.Plugins.cs`) unten sind Geschichte; es gelten
+> die C-VM (`native/vm/vm_plugin.c`) und `native/forge/gen/plugins.c`.
+
 Entwurf und Stand (22.11.): jedes fire-Plugin, das ein Programm mit `Library.Load` lädt, hat **seinen eigenen globalen Scope** - unabhängig davon, welcher
-Thread es lädt. Gilt gleich für die C#-VM (`VM.Plugins.cs`), die C-VM (`native/vm/vm_plugin.c`) und native Plugins (die Generatoren
-`src/fire.Native/CppGenerator.Plugins.cs` und `native/forge/gen/plugins.c`, die Runtime `fire_rt.h`). Was ein Plugin sonst ist (Prüfungen, Klassen,
+Thread es lädt. Gilt gleich für die C-VM (`native/vm/vm_plugin.c`) und native Plugins (der Generator
+`native/forge/gen/plugins.c`, die Runtime `fire_rt.h`); bis M1/M3 auch für die C#-VM (`VM.Plugins.cs`) und den C#-Generator. Was ein Plugin sonst ist (Prüfungen, Klassen,
 Einheiten, Natives): [NATIVE_BACKEND.md](NATIVE_BACKEND.md#plugins-phase-d-b), [VM_C.md](VM_C.md#plugins), für Benutzer
 [18-native-code.md](../language/18-native-code.md#fire-plugins).
 

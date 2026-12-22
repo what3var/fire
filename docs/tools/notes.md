@@ -10,8 +10,8 @@ live in the repository with the code:
 Both are Markdown that any other program shows sensibly: what spark needs on top of Markdown is written so that other renderers (GitHub, other editors) hide it. A canvas
 has the extension `.xmd`, so that spark knows it at once; its content is Markdown all the same.
 
-Status: built in the C# spark - the todo list, and canvases with their views, editing on the surface, the drawing tools and Fit to View (see the steps at the end). spark in fire
-(the program this page is about from now on) has the todo list and the canvas in part: see [spark in fire](#spark-in-fire-what-is-there-and-what-is-not).
+Status: this page was written for the C# spark (removed on 22.12.2026), which had the todo list, and canvases with their views, editing on the surface, the drawing tools and
+Fit to View (see the steps at the end). spark in fire - the only spark today - has the todo list and the canvas in part; where it differs from the text below, the last section says so: see [spark in fire](#spark-in-fire-what-is-there-and-what-is-not).
 
 ## The folder `notes/`
 

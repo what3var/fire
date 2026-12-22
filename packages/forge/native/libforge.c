@@ -66551,8 +66551,8 @@ static int nbToolsMain(int argc, char** argv, const char* prelude, const char* s
  * Current, CacheFolder, Locate, WriteSources, Build, BuildCommand - `forge-c build-vm` -, Pack), src/fire.Runtime/CVmPayload.cs (Append) and the part of
  * Linker.CompileAndLink that only a program with a file of its own does (PackageImports.EnsureLibraries, GraphicsLibrary.Locate: the libraries of its packages
  * and of graphics/windows, the natives of graphics bound to that library), CommandLine.Build with the engine vm (`<file> (<n> bytes)`).
- * The program `fire` (native/vm/fire.c) with the program file and the libraries behind it; `fire` is found or built like the C# forge does - the same key
- * (`fire.key`), the same cache folder - so a VM the one forge built is taken by the other. The .NET runtime (FIRE_VM_ENGINE=dotnet) is not ported. */
+ * The program `fire` (native/vm/fire.c) with the program file and the libraries behind it; `fire` is found or built as the former C# forge did - the same key
+ * (`fire.key`), the same cache folder. `fire` is the only engine of a packed program. */
 
 #ifdef _WIN32
 #define NV_EXTENSION ".exe"   /* (CVm.VariantName with the program's extension: fire.exe) */
@@ -66692,7 +66692,7 @@ static const char* nvWriteSources(FcCtx* c, const char* folder, int intWidth, in
         if (nbDirExists(to)) nbDeleteTree(c, to);
         rename(from, to);
     }
-    fcBufStr(&sb, "/* The program fire (native/vm/fire.c), built by forge (src/fire.Compiler/CVm.cs). */\n");
+    fcBufStr(&sb, "/* The program fire (native/vm/fire.c), built by forge (native/forge/build/cvm.c). */\n");
     fcBufStr(&sb, "// fire-link: pthread\n");
 #ifndef __APPLE__
     fcBufStr(&sb, "// fire-link: dl\n");
@@ -66779,7 +66779,7 @@ static const char* nvLocate(FcCtx* c, int intWidth, int floatWidth, FcBuf* log, 
     if (nbFileExists(cached)) return cached;
     if (!nvBuild(c, cached, intWidth, floatWidth, log, &text)) {
         *error = fcFmt(c, "The VM in C (%s) for the program could not be built on this machine:\n%s\n"
-            "Install a C compiler (gcc, clang, tcc or cl), or set FIRE_VM_ENGINE=dotnet to pack the program with the .NET runtime, or build it with --engine native.",
+            "Install a C compiler (gcc, clang, tcc or cl), or build it with --engine native.",
             nvVariantName(c, intWidth, floatWidth), text);
         return NULL;
     }
@@ -66992,13 +66992,6 @@ static bool nvPack(FcCtx* c, FcLinked* linked, FcList* libraries, const char* ou
 }
 /* the size of a file (FileInfo.Length) */
 static long long nvFileLength(const char* path) { struct stat st; return stat(path, &st) == 0 ? (long long)st.st_size : 0; }
-/* FIRE_VM_ENGINE=dotnet (the .NET runtime instead of `fire`) is not ported */
-static void nvRefuseDotnet(FcCtx* c) {
-    const char* e = getenv("FIRE_VM_ENGINE");
-    const char* t = e ? fgTrim(c, e) : "";
-    if (fcAsciiIEq(t, "dotnet") || fcAsciiIEq(t, ".net") || fcAsciiIEq(t, "net"))
-        fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: FIRE_VM_ENGINE=dotnet (a program packed with the .NET runtime; forge-c packs with the VM in C)");
-}
 
 /* CommandLine.Build with the engine vm for one file: the program linked as for `forge bytecode`, packed with the VM into output (default out.exe);
  * `<full path> (<n> bytes)` on out. Errors as forge: a compile error is DescribeErrors (exit 1). */
@@ -67008,7 +67001,6 @@ static int nvBuildFile(FcCtx* c, const char* path, const char* output, const cha
     FcList* libraries;
     const char* error = NULL;
     const char* to = output ? output : "out.exe";
-    nvRefuseDotnet(c);
     nvStoreRoot = storeRoot;
     linked = fcLinkFileFe(c, path, prelude, storeRoot, strict, mode, &fe);
     libraries = nvEnsureLibraries(c, linked, &fe->linker->store, &fe->linker->registry, err);
@@ -84965,7 +84957,6 @@ static int pjBuildVmProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* p
     const char* full;
     FcCtx step;
     PjLinkIn in;
-    nvRefuseDotnet(c);
     nvStoreRoot = storeRoot;
     if (!program) {
         const char* mode = a->mode >= 0 ? (a->mode == 0 ? "debug" : a->mode == 2 ? "performance" : "release")
@@ -85991,7 +85982,6 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
                 const char* volatile vmError = NULL;
                 volatile bool broken = false;
                 bumped = pjAutoVersion(c, plan);
-                nvRefuseDotnet(c);
                 nvStoreRoot = storeRoot;
                 pjLog(fcFmt(c, "%s: building a program with the virtual machine (%s)", project->project->name, modeName));
                 nbMkdirs(c, fcDirectoryName(c, pjFull(c, output, ".")));
@@ -89338,29 +89328,29 @@ typedef struct TcOptions {
 
 static const char* const tcUsage =
 /* ---- native/forge/tools/usage.inc ---- */
-/* native/forge/tools/usage.inc - CommandLineParser.Usage of src/fire.Compiler/CommandLine.cs (commit b833e71b), as forge prints it (tools/commands.c) */
+/* native/forge/tools/usage.inc - the usage text forge prints (once CommandLineParser.Usage of the C# forge) (tools/commands.c) */
     "Usage:\n"
-    "  fire.Compiler run   <file>... [-m DEBUG|RELEASE|PERFORMANCE] [-f 32|64] [-i 32|64] [--global-jobs safepoints|sleep|sync] [-- <arguments of the program>...]\n"
-    "  fire.Compiler build <file>... [-o <target.exe>] [-m DEBUG|RELEASE|PERFORMANCE] [-f 32|64] [-i 32|64] [--engine vm|native] [-t <target>] [--toolchain <name>] [--config <file>] [--keep] [--stripping 0-3] [--keep-all] [--optimize speed|size] [--linkage source|static|shared|plugin] [--host <program>] [--split auto|on|off] [--quick[=0|1]] [--global-jobs safepoints|sleep|sync]\n"
-    "  fire.Compiler publish <solution.firesln>|<project.fireproj> [-p <project>] [--toolchain <name>] [--quick[=0|1]]\n"
-    "  fire.Compiler build|publish ... [--report json] [--overlay <source>=<file>]... [--debug-info] [--check] [--all]\n"
-    "  fire.Compiler native <file>... [-o <target.cpp>] [-t <target>] [-f 32|64] [-i 32|64] [--config <file>] [--stripping 0-3] [--keep-all] [--optimize speed|size] [--global-jobs safepoints|sleep|sync]\n"
-    "  fire.Compiler bytecode <file>... | <project.fireproj> | <solution.firesln> [-p <project>] [-o <out.fbc>] [-m ...] [-f 32|64] [-i 32|64] [-D name]... [--report json] [--overlay <source>=<file>]...\n"
-    "  fire.Compiler dump  <file>... | <project.fireproj> | <program.fbc> [-o <file>] [-m ...] [-f 32|64] [-i 32|64] [-D name]...\n"
-    "  fire.Compiler ui    <file.fxml> [-o <file>]\n"
-    "  fire.Compiler biscuit <file.biscuit> [-o <file>]\n"
-    "  fire.Compiler falstad <circuit.txt> [-o <file.biscuit>]\n"
-    "  fire.Compiler model <file.gltf|file.glb> [-o <file.f3d>] [--fps n]\n"
-    "  fire.Compiler install <package.fpk>|<project.fireproj>|<solution.firesln>|<folder> [-p <project>] [-o <folder>]\n"
-    "  fire.Compiler plan --json <project.fireproj>|<solution.firesln> [--relative]\n"
-    "  fire.Compiler templates [--json] [--root <folder>]... [--no-user] [--no-packages]\n"
-    "  fire.Compiler new <template> <folder> [--name <name>] [--project <name>] [--solution] [--json]\n"
-    "  fire.Compiler generate <file> [--overlay [<file>=]<text>] [--project <file.fireproj>] [-o <out>] [--json]\n"
-    "  fire.Compiler generators [<project.fireproj>|<solution.firesln>] [--json]\n"
-    "  fire.Compiler stats <before.stats.json> <after.stats.json>\n"
-    "  fire.Compiler run|build <project.fireproj | solution.firesln> [-p <project>] [...]\n"
-    "  fire.Compiler test  [<file>... | <project.fireproj> | <solution.firesln>] [-p <project>] [--engine vm|native] [-m ...] [-f 32|64] [-i 32|64] [--debug-info]\n"
-    "  fire.Compiler data migrate|status|diff|import [<file>... | <project.fireproj>] --url <url> [...]   (forge data --help)\n"
+    "  forge run   <file>... [-m DEBUG|RELEASE|PERFORMANCE] [-f 32|64] [-i 32|64] [--global-jobs safepoints|sleep|sync] [-- <arguments of the program>...]\n"
+    "  forge build <file>... [-o <target.exe>] [-m DEBUG|RELEASE|PERFORMANCE] [-f 32|64] [-i 32|64] [--engine vm|native] [-t <target>] [--toolchain <name>] [--config <file>] [--keep] [--stripping 0-3] [--keep-all] [--optimize speed|size] [--linkage source|static|shared|plugin] [--host <program>] [--split auto|on|off] [--quick[=0|1]] [--global-jobs safepoints|sleep|sync]\n"
+    "  forge publish <solution.firesln>|<project.fireproj> [-p <project>] [--toolchain <name>] [--quick[=0|1]]\n"
+    "  forge build|publish ... [--report json] [--overlay <source>=<file>]... [--debug-info] [--check] [--all]\n"
+    "  forge native <file>... [-o <target.cpp>] [-t <target>] [-f 32|64] [-i 32|64] [--config <file>] [--stripping 0-3] [--keep-all] [--optimize speed|size] [--global-jobs safepoints|sleep|sync]\n"
+    "  forge bytecode <file>... | <project.fireproj> | <solution.firesln> [-p <project>] [-o <out.fbc>] [-m ...] [-f 32|64] [-i 32|64] [-D name]... [--report json] [--overlay <source>=<file>]...\n"
+    "  forge dump  <file>... | <project.fireproj> | <program.fbc> [-o <file>] [-m ...] [-f 32|64] [-i 32|64] [-D name]...\n"
+    "  forge ui    <file.fxml> [-o <file>]\n"
+    "  forge biscuit <file.biscuit> [-o <file>]\n"
+    "  forge falstad <circuit.txt> [-o <file.biscuit>]\n"
+    "  forge model <file.gltf|file.glb> [-o <file.f3d>] [--fps n]\n"
+    "  forge install <package.fpk>|<project.fireproj>|<solution.firesln>|<folder> [-p <project>] [-o <folder>]\n"
+    "  forge plan --json <project.fireproj>|<solution.firesln> [--relative]\n"
+    "  forge templates [--json] [--root <folder>]... [--no-user] [--no-packages]\n"
+    "  forge new <template> <folder> [--name <name>] [--project <name>] [--solution] [--json]\n"
+    "  forge generate <file> [--overlay [<file>=]<text>] [--project <file.fireproj>] [-o <out>] [--json]\n"
+    "  forge generators [<project.fireproj>|<solution.firesln>] [--json]\n"
+    "  forge stats <before.stats.json> <after.stats.json>\n"
+    "  forge run|build <project.fireproj | solution.firesln> [-p <project>] [...]\n"
+    "  forge test  [<file>... | <project.fireproj> | <solution.firesln>] [-p <project>] [--engine vm|native] [-m ...] [-f 32|64] [-i 32|64] [--debug-info]\n"
+    "  forge data migrate|status|diff|import [<file>... | <project.fireproj>] --url <url> [...]   (forge data --help)\n"
     "\n"
     "run     compiles the files into one program and runs it. What follows `--` goes to the program (Environment.Args; for a project instead of its settings.arguments).\n"
     "build   turns them into a program (a project without -o or \"output\": <project>/bin/<target>-<mode>/<name>, target vm or the native one, mode dbg/rel/perf):\n"
@@ -90022,7 +90012,6 @@ static int tcRun(FcCtx* c, const TcOptions* o, const char* prelude, const char* 
         for (i = 0; i < o->files->count; i++) if (!tcReadSource(c, o, (const char*)o->files->items[i])) { fprintf(stderr, "File not found: %s\n", (const char*)o->files->items[i]); return 2; }
         plan = tcPlanOfFiles(c, o, 1, &missing);
     }
-    nvRefuseDotnet(c);
     nvStoreRoot = storeRoot;
     fcCtxInit(&step);
     step.collecting = true;
@@ -90235,7 +90224,6 @@ static int tcBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude, const
             FcLinked* linked;
             FcList* libraries;
             const char* error = NULL;
-            nvRefuseDotnet(c);
             nvStoreRoot = storeRoot;
             linked = tcLinkVm(c, o, plan, prelude, storeRoot, &store, &registry);
             c->collecting = false;
@@ -92102,7 +92090,6 @@ static void frPackVm(FcCtx* c, const TcOptions* o, PjPlan* plan, const char* pre
     FcList* libraries;
     FcBuf log = {0};
     const char* error = NULL;
-    nvRefuseDotnet(c);
     nvStoreRoot = storeRoot;
     linked = tcLinkVm(c, o, plan, prelude, storeRoot, &store, &registry);
     fcBufStr(&log, "");

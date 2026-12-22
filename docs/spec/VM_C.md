@@ -1,5 +1,10 @@
 # Die VM in C (`native/vm`)
 
+> **Stand 22.12.2026:** Die C#-Implementierung ist aus dem Repository entfernt (`src/`, `fire.sln`: die C#-VM mit M1, das C#-forge mit `fire.Native` und der
+> C#-ember mit M3, zuletzt das C#-spark mit `fire.Testing` und `fire.Benchmarks`). forge ist C (`native/forge`), die VM ist C (`native/vm`), spark und ember sind
+> fire (`tools/spark`, `tools/ember`). Die Vergleiche mit der C#-VM und die C#-Namen (`VM.cs`, `fire.Runtime`, `PackageHost`, ...) in diesem Dokument
+> sind Geschichte; `fire` ist die einzige VM.
+
 Status: **Phase B, Schritte 1 bis 8, Schritt 9 zum größten Teil** (spark auf der C-VM, [unten](#spark-auf-der-c-vm-schritt-9)) aus [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md#phase-b---die-vm-in-c) (19.11.2026). Der Spike davor:
 [VM_SPIKE.md](VM_SPIKE.md). Die VM ist ein Interpreter auf `fire_rt.h` (L1): dieselben `Value`s, Objekte, Besitzlisten, Ausnahmen, Texte und
 Threads wie ein natives Programm; was nur die VM braucht, liegt in ihren Seitentabellen. Die Runtime ist **nicht** geändert bis auf Eingriffe hinter
@@ -15,7 +20,7 @@ tests/run-cases-vm.sh <forge> [<gruppe>...] [--fire <fire>] [--cache <ordner>] [
 ```
 
 `tests/run-cases-vm.sh` baut `fire` und seine Varianten (`fire-i32`, `fire-i16`, `fire-f32`, `fire-i32-f32`, `fire-i16-f32`, parallel) in den
-Cache, übersetzt jeden Fall aus `tests/cases` mit dem C#-forge zu einer `.fbc` (`forge bytecode`, in jedem Modus aus `//# modes:`),
+Cache, übersetzt jeden Fall aus `tests/cases` mit forge zu einer `.fbc` (`forge bytecode`, in jedem Modus aus `//# modes:`),
 führt sie mit der C-VM aus und vergleicht nach denselben Regeln wie `tests/run-cases.sh` (`.expected`, `.unhandled`, `UNBEHANDELT:`, `.error`,
 `.diagnostics` = Fehlerausgabe von forge und VM zusammen). Mit `--cache` bleiben die Programmdateien liegen und werden nur neu geschrieben, wenn
 der Fall oder forge neuer ist - der zweite Lauf über den ganzen Korpus dauert dann rund 20 s (4 Kerne). Am Ende: Zählung je Ordner. Die Bibliotheken
@@ -93,7 +98,7 @@ fire help | fire version
 
 ### Benchmarks gegen die C#-VM
 
-Gemessen vor M1; seit M1 misst `fire.Benchmarks` nur noch `fire` (übersetzt mit dem C#-forge, gemessen `fire run --time`: "ran in", Minimum aus 5 nach
+Gemessen vor M1; von M1 bis zu seinem Entfernen (22.12.2026) maß `fire.Benchmarks` nur noch `fire`; heute misst `tests/bench/compare/run.sh` (übersetzt mit dem C#-forge, gemessen `fire run --time`: "ran in", Minimum aus 5 nach
 einem Aufwärmlauf, mit `--save`/`--check` der Ergebnisse wie bisher). Die 9 Programme aus `tests/bench` (die von `fire.Benchmarks`), Modus Performance, Linux x64, gcc -O2, 4 Kerne unter Last (load ~8, andere Builds
 liefen mit): **C-VM** `fire --time x.fbc` - der Lauf (ohne Laden und Abbau; das Minimum aus 5 nach einem Aufwärmlauf), der ganze Prozess, max RSS;
 **C#-VM** `fire.Benchmarks --filter x --runs 5` - `VM.Run()` (Minimum aus 5 nach dem Aufwärmen des JIT), max RSS des Prozesses (darin auch der

@@ -1,5 +1,9 @@
 # fire einbetten: `fire_embed.h`, libforge, libfirevm (Phase D Schritte 7 und 8)
 
+> **Stand 22.12.2026:** Die C#-Implementierung ist aus dem Repository entfernt (`src/`, `fire.sln`: die C#-VM mit M1, das C#-forge mit `fire.Native` und der
+> C#-ember mit M3, zuletzt das C#-spark mit `fire.Testing` und `fire.Benchmarks`). forge ist C (`native/forge`), die VM ist C (`native/vm`), spark und ember sind
+> fire (`tools/spark`, `tools/ember`). Vergleiche mit dem C#-forge unten sind der Stand vom 23.11.2026.
+
 Status: **umgesetzt** (23.11.2026) für [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md#phase-d---backend-und-werkzeuge-in-c) Phase D Schritt 7 und Entscheidung
 [L6](../ROADMAP_C_PORT.md#l6-compiler-und-vm-sind-bibliotheken-und-packages) ("Einbetten: C-Schnittstelle"). Die Schnittstelle steht in
 `native/abi/fire_embed.h`; die Packages darauf: [forge](../packages/forge.md), [script](../packages/script.md). Schritt 8 (23.11.2026, [unten](#phase-d-schritt-8-libforge-als-eine-datei-im-package-forge)):

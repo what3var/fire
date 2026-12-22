@@ -136,7 +136,7 @@ forge build hello.fire -o hello && ./hello a b      # Environment.Args: a b - ev
   C compiler of this machine (gcc, clang, tcc, cl - the one that builds the natives of packages) into `<LocalApplicationData>/fire/vm/<rid>/`, once per
   version of its sources. A `fire` next to forge counts when its stamp (`fire.key`) names the sources this forge carries.
 * **`#noconsole`**, icon and version (Windows): set in the copy of `fire.exe` before the program goes behind it.
-* The VM in C is the only engine of a packed program (the .NET runtime, `FIRE_VM_ENGINE=dotnet`, went with milestone M1).
+* The VM in C is the only engine of a packed program (the .NET runtime, `FIRE_VM_ENGINE=dotnet`, went with milestone M1; forge no longer reads the variable).
 * A hello world: 748 KB (the VM 642 KB, the program file 107 KB; Linux x64, gcc -O2, stripped).
 
 ## The report for tools

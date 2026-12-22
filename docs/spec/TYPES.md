@@ -5,7 +5,7 @@ Goal: a leaner and faster native backend (and VM) by proving types where the pro
 
 ## Starting point (measured before step 1; the steps below changed it)
 
-* The parser already keeps `TypeRef` for declarations, parameters, return types, fields, `catch` and `is of` (`src/fire/Ast/TypeRef.cs`), and `var` exists.
+* The parser already keeps `TypeRef` for declarations, parameters, return types, fields, `catch` and `is of` (then `src/fire/Ast/TypeRef.cs`; today `native/forge/typeref.c`), and `var` exists.
 * **Annotations are not enforced.** `int x = 3; x = "hello"` and `int y = "text"` run and print the string; a parameter `int a` accepts `"s"`. Types are documentation only.
 * The native backend therefore treats every value as a tagged `Value`; every method call goes through `call_<name>_<argc>` (a switch over all registered classes), every field
   access through `gf_/sf_/fp_<name>` (a switch over class ids). In the 3D sample that is about a quarter of the generated lines; the C++ compiler already drops the unused ones.
@@ -28,7 +28,7 @@ Each step is independently shippable and tested VM == native.
 
 ## Status
 
-Step 1 is in: `src/fire.Compiler/TypeChecker.cs` runs after the resolver on the code of the user (not the preludes and libraries). It reports conflicts between two known types as `TC001`
+Step 1 is in: the type checker (then `src/fire.Compiler/TypeChecker.cs`; today `native/forge/typechecker*.c`) runs after the resolver on the code of the user (not the preludes and libraries). It reports conflicts between two known types as `TC001`
 (assignment, initializer, field), `TC002` (argument of a method or constructor with exactly one candidate; with several, a call whose arguments all have a known type that no overload takes - typechecker3.c NoOverloadFits, SPEC 5.4.3; the operators of a class and the single method of a base-type extension the same way, SPEC 5.11, an argument of type `any` to the single one of them as to a single method; the built-in operators between built-in types where both types are known - a string only in `+` and the order of two strings, a bool only as `b!int`, a char as its code, SPEC 1.1; an operand of `&&`/`||` that is no bool, an operand of type `any` there as to a single method) and `TC043` (`==`/`!=` of two kinds that are never equal - `undefined` at run time; always a warning, SPEC 1.1) and `TC044` (an `undefined { }` branch of an `if` whose condition is a `defined bool` - it never runs; always a warning, SPEC 5.10.1; `!`/`&&`/`||` of `defined bool`s are a `defined bool`, with an operand that may be undefined the result may be) and `TC003` (return value, reserved); in lax mode as warnings, in strict mode as errors (since 13 December 2026 a conflict between two *known* types is an error in both modes, see Decisions).
 Select the mode with `--types lax|strict` (compiler switch, wins), the project setting `typeChecking`, and `#lax` / `#strict` in a file (wins for that file). The editor shows the same diagnostics while
 typing. `var x` without an initializer is the error `E4058` (fields declared `var name` in a class stay allowed: the libraries use them as untyped fields). Step 2 (the language and the standard library): `any`, `class` for objects only, no `var` fields/properties (`E4059`/`E4060`), untyped parameters reported (`TC004`), the unit `: any`. Step 2b: return types - a method without one is reported (`TC005`; constructors, destructors and operators are exempt), `undefined` is the type of "nothing", a bare `return` is `return undefined`, and a method that returns a value or nothing declares the value's type (`undefined` fits every type); calls of static methods (`Class.Method()`) are looked at too, and operators may carry a return type (`bool operator==(any o)`). The generated code of the `.fxml` markup is typed. All preludes and the UI
@@ -120,7 +120,7 @@ container: an `int[]` into a `byte[]`, `float[]` or `IEnumerable<float>` is `TC0
 
 Known gaps: `SelectMany` and the selector projections (`SelectMember`, ...) are `Query` of `any`.
 
-Step 3 (backend use), first part: the native generator (`src/fire.Native/CppGenerator.cs`) proves types from the bytecode itself, with the same fixpoint as
+Step 3 (backend use), first part: the native generator (then `src/fire.Native/CppGenerator.cs`; today `native/forge/gen/`) proves types from the bytecode itself, with the same fixpoint as
 the ownership analysis (`VarRef`): every stack slot carries a static type (an `int`, `float` or `bool` without a bit width, and the static unit of a number),
 joined where paths meet; every variable (local, global, parameter) joins the types of everything stored into it, and a variable written through a pointer,
 a parameter or a value of unknown type is unknown. Instructions that are not taught about types forget the types of the slots they write, so an

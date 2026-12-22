@@ -1,5 +1,10 @@
 # Stack-Traces für Ausnahmen
 
+> **Stand 22.12.2026:** Die C#-Implementierung ist aus dem Repository entfernt (`src/`, `fire.sln`: die C#-VM mit M1, das C#-forge mit `fire.Native` und der
+> C#-ember mit M3, zuletzt das C#-spark mit `fire.Testing` und `fire.Benchmarks`). forge ist C (`native/forge`), die VM ist C (`native/vm`), spark und ember sind
+> fire (`tools/spark`, `tools/ember`). Was dieses Dokument über die C#-VM, den C#-forge (`CppGenerator*.cs`, `Prelude.cs`) und `fire.Testing` sagt, ist
+> Geschichte; es gelten die Spalten und Absätze zur C-VM, zum nativen Build und zu forge-c (`native/forge/gen/trace.c`, `gen/debug.c`).
+
 Status: **gebaut** (22.11.2026; die Wächter - `OutOfMemoryException`, `StackOverflowException`, der Handler eines Absturzes mit Exit-Code 70 - 06.12.2026, [14](#14-die-wächter-speicher-stack-absturz)): Format, Sprache, die C#-VM, die C-VM, die Einstellung (`#stacktrace`, Projekt, `--stacktrace`, `fire.native.json`) und der native Build mit Modulen (Schritte 4-6) in beiden forge ([Stand](#13-stand)), der Frame eines Natives bei Rückrufen, der Abschnitt des Wartenden bei `await [ ... ]` und spark (Dialog, Test-Explorer, 22.11.2026). Vorher: Heute hat eine Ausnahme keinen Stack-Trace: `print(e)` gibt `<object NotFound>`, eine
 unbehandelte Ausnahme schreibt eine Zeile (`Unhandled exception of type 'NotFound': not found: b`, [Exceptions](../language/14-exceptions.md)). Dieses
 Dokument legt fest, was ein Trace ist, wo er entsteht, was die Sprache davon zeigt, was er in jedem Ausführungsweg kostet (gemessen, [unten](#5-kosten-im-nativen-build-gemessen))

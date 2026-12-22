@@ -613,7 +613,6 @@ static int tcRun(FcCtx* c, const TcOptions* o, const char* prelude, const char* 
         for (i = 0; i < o->files->count; i++) if (!tcReadSource(c, o, (const char*)o->files->items[i])) { fprintf(stderr, "File not found: %s\n", (const char*)o->files->items[i]); return 2; }
         plan = tcPlanOfFiles(c, o, 1, &missing);
     }
-    nvRefuseDotnet(c);
     nvStoreRoot = storeRoot;
     fcCtxInit(&step);
     step.collecting = true;
@@ -826,7 +825,6 @@ static int tcBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude, const
             FcLinked* linked;
             FcList* libraries;
             const char* error = NULL;
-            nvRefuseDotnet(c);
             nvStoreRoot = storeRoot;
             linked = tcLinkVm(c, o, plan, prelude, storeRoot, &store, &registry);
             c->collecting = false;
