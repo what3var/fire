@@ -629,9 +629,9 @@ namespace Spark.Services {
 
     /// <summary>A file of a project as the server gets it: its path and text (undefined: the server reads the file).</summary>
     class ServeFile {
-        string Path = ""
-        string Text = undefined
-        construct(string path, string text = undefined) {
+        public string Path = ""
+        public string Text = undefined
+        public construct(string path, string text = undefined) {
             this.Path = path
             this.Text = text
         }

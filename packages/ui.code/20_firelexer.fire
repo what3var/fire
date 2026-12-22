@@ -89,6 +89,36 @@ namespace UI.Code {
             return ch >= 65 && ch <= 90
         }
 
+        // The word before `start` on the line (white space between them; "" when something else stands there).
+        static string WordBefore(string line, defined int start) {
+            defined int b = start - 1
+            while (b >= 0 && (line.CharAt(b).ToInt() == 32 || line.CharAt(b).ToInt() == 9)) { b = b - 1 }
+            defined int e = b + 1
+            while (b >= 0 && (UI.Code.FireLexer.IsLetter(line.CharAt(b).ToInt()) || UI.Code.FireLexer.IsDigit(line.CharAt(b).ToInt()))) { b = b - 1 }
+            return line.Substring(b + 1, e - b - 1)
+        }
+
+        // The contextual words `is`, `of`, `from`, `under`, `alive`, `where` (names elsewhere: `string where = "x"`, `bool is = ...`) - a word only where
+        // it means something, as the parser and the completion of forge serve read them: `is` between an operand and a word (`x is of T`, `x is in "m"`),
+        // `of`, `under`, `alive` after `is`, `from` after `is` or `coerce`, `where` after the head of a generic class or method (`>` or `)`) before a name.
+        static bool IsContextWordHere(string line, defined int start, defined int end, string name) {
+            defined int a = end
+            while (a < line.Length && (line.CharAt(a).ToInt() == 32 || line.CharAt(a).ToInt() == 9)) { a = a + 1 }
+            var nextIsWord = a < line.Length && a > end && UI.Code.FireLexer.IsLetter(line.CharAt(a).ToInt())
+            defined int b = start - 1
+            while (b >= 0 && (line.CharAt(b).ToInt() == 32 || line.CharAt(b).ToInt() == 9)) { b = b - 1 }
+            var before = b >= 0 ? line.CharAt(b).ToInt() : 0
+            if (name == "is") {
+                return nextIsWord && b < start - 1 && (UI.Code.FireLexer.IsLetter(before) || UI.Code.FireLexer.IsDigit(before) || before == 41 || before == 93 || before == 34 || before == 39)
+            }
+            if (name == "where") { return nextIsWord && (before == 62 || before == 41) }
+            var word = UI.Code.FireLexer.WordBefore(line, start)
+            if (name == "from") { return word == "is" || word == "coerce" }
+            return word == "is"
+        }
+
+        static bool IsContextWord(string name) { return name == "is" || name == "of" || name == "from" || name == "under" || name == "alive" || name == "where" }
+
         public defined int Lex(string line, defined int state, UI.Code.Spans spans) {
             spans.Clear()
             var n = line.Length
@@ -177,7 +207,8 @@ namespace UI.Code {
                     defined int w = i + 1
                     while (w < n && (UI.Code.FireLexer.IsLetter(line.CharAt(w).ToInt()) || UI.Code.FireLexer.IsDigit(line.CharAt(w).ToInt()))) { w = w + 1 }
                     var name = line.Substring(i, w - i)
-                    if (this.keywords.Contains(name) || (name == "out" && UI.Code.FireLexer.IsVariance(line, i, w))) { spans.Add(i, w - i, 1) }
+                    if (UI.Code.FireLexer.IsContextWord(name) && !UI.Code.FireLexer.IsContextWordHere(line, i, w, name)) { spans.Add(i, w - i, 8) }
+                    else if (this.keywords.Contains(name) || (name == "out" && UI.Code.FireLexer.IsVariance(line, i, w))) { spans.Add(i, w - i, 1) }
                     else if (this.types.Contains(name) || (name == "generic" && UI.Code.FireLexer.IsGenericForm(line, w))) { spans.Add(i, w - i, 2) }
                     else if (name == "true" || name == "false" || name == "undefined") { spans.Add(i, w - i, 9) }
                     else {
