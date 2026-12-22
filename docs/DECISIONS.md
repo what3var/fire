@@ -57,6 +57,39 @@ Geometrieprüfungen; (9) `ForgeReportTests`: ein abstürzendes forge und die Esk
 von `tests/bench` in den VM-Modi debug/release/performance mit `--check`; `tests/bench/compare/run.sh` misst nur release und nativ. Ob etwas
 davon nach fire portiert wird, entscheidet der Besitzer.
 
+### Nachtrag 22.12.2026 (3): `is temporary`, `Linq.Repeat`, offene Punkte der Typisierung, Prüfungen von spark, Typen in Solutions
+
+**Fragen:** Zu linq: ein frischer Empfänger (`[3, 1, 2].OrderBy(...)`) gehört den Temporären der Anweisung beim Aufrufer; das `Query` hält ihn
+in einem Feld, und beim `return` wandert er mit (SPEC 2.1, die Regel steht seit 13.11.2026 in der SPEC); `try x.TakeTo` erkennt ihn nicht.
+`Linq.Repeat` ist nicht `public`. Zur Typisierung: (1) Soll die Laufzeit die volle Signatur eines Lambdas kennen (heute nur die Zahl der
+Parameter)? (2) Breite und Einheit im Typargument (`List<byte>` ist zur Laufzeit `List<int>`). (3) Constraints werden per Name verglichen;
+dazu Constraints auf Methodenebene für `T[]`-Erweiterungen. (4) TC019 meldet `return f()` in einer `undefined`-Methode nicht; richtig so?
+(5) Die übrigen Ausnahmeregeln der Typrelation. Zu spark: welche der neun Testbereiche von `fire.Testing` ohne Gegenstück portiert werden
+(1 Bilder, 2 Explorer, 3 Hintergrundprüfung, 4 Git-Abgleich, 5 Plugin debuggen, 6 Vervollständigung, 7 Startprojekt, 8 Block- und
+Mesh-Modell, 9 forge-Bericht).
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Gab es die spec vorher schon? dann ist das von mir aus erstmal okay. Dann sollten wir aber
+is temporary einbauen, um andere fälle abfangen zu können.
+
+Linq-Repeat sollte dann auch public werden.
+Fragen zur typisierung:
+1: Ja, das ist nötig.
+2: Das müssen wir noch angehen.
+3: ja, lass uns das bitte angehen.
+4: einen wert sollte man nicht returnen können, wenn die methode undefined ist.
+5: Kannst du mir den rest zusammenstellen?
+
+Die spark-Punkte 1,2,4,5,6,7,8 und 9 müssen wir auch angehen. Was sind die Hintergrundprüfungen genau?
+
+Außerdem habe ich noch das Problem, dass spätestens in Solutions mit mehreren Projekten in spark nicht mehr alle Typen erkannt werden. Der
+code-editor bemängelt dann einiges, was beim build kein problem ist. das problem könnten auch scripts in unterordnern oder sowas sein. ich
+habe das nicht im detail getestet.
+Wenn man die spark-solution lädt, findet man solche stellen, meine ich."**
+
+Stand: `Linq.Repeat` ist `public` (22.12.2026). Vorschlag zu `is temporary`: [IS_TEMPORARY](spec/IS_TEMPORARY.md) (nicht gebaut, offene
+Punkte in Abschnitt 4). Die Zusammenstellung zu Punkt 5: [TYPE_RELATION_EXCEPTIONS](spec/TYPE_RELATION_EXCEPTIONS.md). Die Punkte 1 bis 4
+der Typisierung sind eingereiht (nach den Überladungen), die Prüfungen von spark und die Typen in Solutions sind in Arbeit.
+
 ### Nachtrag 22.12.2026 (2): drei Ausnahmeregeln der Typrelation
 
 **Fragen** (aus der Liste der Sonderfälle, die die Umsetzung von Punkt 4 des Nachtrags 22.12.2026 gefunden und nicht geändert hat): (1) `any[]`

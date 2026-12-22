@@ -207,7 +207,7 @@ class Linq {
         return new Query<int>(() => new LinqRangeEnumerator((taking start), (taking count)), undefined)
     }
 
-    static Query<T> Repeat<T>(T value, int count) {
+    public static Query<T> Repeat<T>(T value, int count) {
         var items = new class[count]
         for (var i = 0; i < count; i = i + 1) { items[i] = value }
         return Linq.FromOwned(items)
