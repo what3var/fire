@@ -14,6 +14,22 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 22.12.2026: Überladungen nach Elementtyp, Arrays von Arrays, Ergebnis eines `undefined lambda`, `List<any>`, Typargumente im Lambda-Rückgabetyp
+
+**Fragen** (aus der Umsetzung von Nachtrag 21.12.2026 (7) und ARRAY_EXTENSIONS): (1) Die Überladungswahl nach dem Elementtyp eines Arrays ist
+nicht gebaut (`F(int[])` neben `F(string[])` ist ein Fehler); einen Vorschlag schreiben? (2) Ein Array von Arrays (`int[][]`) trägt zur Laufzeit
+keinen Elementtyp, `T` von `class extends T[]` ist dort `any`; sollen solche Arrays ihren Elementtyp tragen? (3) Das Ergebnis eines `undefined
+lambda` zu benutzen warnt nur bei `var r = f()` (TC019), nicht bei `print(f())`/`return f()`; dort auch warnen? (4) Ein deklariertes `List<any>`
+nimmt weiterhin eine `List<int>` (bestehende Regel, Ausnahme von der Invarianz); so lassen? (5) `List<int> lambda<int>` ist ein Syntaxfehler
+(Typargumente im Rückgabetyp eines Lambdas); soll die Syntax das können?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"1: Schreib bitte einen Vorschlag dazu. Wenn es beide Methodenköpfe gibt, müssen natürlich auch
+beide arrays akzeptiert werden.
+2: Ja, bitte. Das grid sollten wir korrigiert bekommen.
+3: Ja, da sollten wir warnen. Der wert ist dann undefined.
+4: Das sollten wir jetzt auch in angriff nehmen. Ich möchte möglichst wenig bis keine ausnahmeregeln
+5: Ja, bitte."**
+
 ### Nachtrag 21.12.2026 (7): Typargumente bei `new`, `is generic`, Ergebnis eines `undefined lambda`
 
 **Fragen** (aus der Messung zu Punkt 5 von Nachtrag (6): 326 deklarierte Typen ohne Typargument, 348 `new X()` ohne, 6 mit voll typisiertem
