@@ -1,16 +1,15 @@
 # spark, the editor
 
-spark is the IDE of fire (C#, Avalonia - Windows, Linux, macOS). **First Steps** ([first-steps.md](first-steps.md); *Help > First Steps*, `F1`) walks
+spark is the IDE of fire, written in fire (`tools/spark`; Windows, Linux, macOS). The C# spark this page was first written for was removed on 22.12.2026
+([the list of equality](spark-parity.md)); where a passage still names its classes or `src/` files, it describes the behaviour spark in fire took over. **First Steps** ([first-steps.md](first-steps.md); *Help > First Steps*, `F1`) walks
 through it; this page shows what is where. `Ctrl+F1` (*Help > Documentation*) opens the [documentation](../README.md).
 
 **spark has no compiler** (milestone M3 of [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md)): forge (`native/forge`, a C program) compiles, builds and tests, and
 answers the editor's questions (`forge serve`: completion, live errors, hover, signature, definition, the tests of a file - [FORGE_SERVE.md](../spec/FORGE_SERVE.md));
-programs run in `fire` (`native/vm`); the Package Manager runs `ember` (`tools/ember`). They are next to spark - the build and the publish of spark put the
-folder of `forge package-dist` there (forge, fire, `native/`, `Source/`, `Prebuilt/`) and ember (`build.bat` and `make`: [Building fire](../BUILDING.md); the
-C# spark: `src/ForgeDist.targets`, [Building on Windows with Visual Studio](../BUILDING.md#building-on-windows-with-visual-studio)); `FIRE_FORGE` names another forge,
-and without one spark builds forge-c from `native/forge` of the repository it runs in. What spark keeps in C# without a compiler is `src/fire.Tooling`: the
-way to these programs, the data of their reports, the debugger's client, the child processes of the previews, the models of the editors, the lexer of the
-syntax colours.
+programs run in `fire` (`native/vm`); the Package Manager runs `ember` (`tools/ember`). They are next to spark - the build of spark puts the
+folder of `forge package-dist` there (forge, fire, `native/`, `Source/`, `Prebuilt/`) and ember (`build.bat` and `make`: [Building fire](../BUILDING.md));
+`FIRE_FORGE` names another forge. What spark has of its own, in fire, are its services (`tools/spark/services`): the way to these programs, the data of
+their reports, the debugger's client, the programs of the previews, and the models of the editors in its extensions (`tools/spark/ext`).
 
 ![The code editor](../images/spark-code.png)
 
@@ -987,5 +986,5 @@ the popup alone.
   (`forge install <file>.fpk`: nothing is built, no version is raised; the package of the same name is replaced).
 - *File > Open* (Ctrl+O) can open **several files** at once: Ctrl/Shift+click or Ctrl+A in the dialog ([dialogs](../ui/dialogs.md#the-file-dialogs)), each file in
   its own tab, the last one active; the status bar says `Opened 3 files.` *Save As* chooses one file.
-- The Markdown viewer and editor (`.md`), the raster editor for pictures (PNG, BMP, GIF; its codecs and drawing area are `src/fire.Imaging`, the images of
-  spark only - a program draws with the C library of `graphics`), the packet viewer (`.fplog`) of the device traces
+- The Markdown viewer and editor (`.md`), the raster editor for pictures (PNG, BMP, GIF; the extensions `spark.image` and `spark.pixel`, `tools/spark/ext`, with the codecs of the
+  package `graphics`), the packet viewer (`.fplog`) of the device traces

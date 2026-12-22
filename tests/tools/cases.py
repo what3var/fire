@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The cases "native == VM" of src/fire.Testing/Program.cs as files (docs/tools/testing.md "The cases as files").
+"""The cases "native == VM" of the former C# test program (src/fire.Testing/Program.cs, removed 22.12.2026) as files (docs/tools/testing.md "The cases as files").
 
   cases.py strip <Program.cs> <output.cs> [<cases folder>]
 
@@ -7,7 +7,7 @@ reads a Program.cs that holds the cases as text (the way master has them: `var n
 and the `natCases = natCases.Concat(...)` / `.Append(...)` that follow), writes it without the cases whose source is a plain text (they are loaded from the
 files instead) and - with a folder - brings the files up to date: a case that is new gets a number between its neighbours, a case whose source changed is
 written again and loses its expected output (record it: FIRE_TESTS_UPDATE=1), a case that is gone loses its files. A case keeps its file as long as it keeps
-its title. Cases whose source is made at run time stay in the code. Used by tests/tools/merge-master.sh when master brings new cases."""
+its title. Cases whose source is made at run time stay in the code. It was used by tests/tools/merge-master.sh (removed with the C# test program) when master brought new cases."""
 import os, re, sys, unicodedata
 
 HEAD_VAR = '    var natCases = new (string Name, string Source)[]'

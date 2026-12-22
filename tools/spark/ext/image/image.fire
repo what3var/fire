@@ -3,7 +3,7 @@
 #import "graphics"
 #import "i18n"
 
-// spark.image (ROADMAP_IDE F3): the image viewer - a port of src/fire.Editor/Editors/ImageViewerControl.cs, built into spark like the other
+// spark.image (ROADMAP_IDE F3): the image viewer - a port of the former src/fire.Editor/Editors/ImageViewerControl.cs, built into spark like the other
 // extensions of tools/spark/ext (it was a plugin, as spark.hex: docs/spark/API.md "Built in or a plugin"). The picture is a framebuffer of the
 // document's bytes (Framebuffer.FromImage: PNG, BMP, GIF), drawn on a canvas fitted or zoomed (the selector of its toolbar) over a checkerboard. Read only.
 namespace SparkImage {

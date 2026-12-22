@@ -6,7 +6,9 @@ Status: **Plan, mit dem Benutzer abgestimmt** (siehe [Entscheidungen](#entscheid
 Ziel: **forge** (Compiler, Generator, Linker, Projektwerkzeuge) und die **VM** laufen ohne .NET - geschrieben in C11, gebaut mit dem
 C-Compiler, den fire ohnehin voraussetzt. Beide sind **Bibliotheken**, die sich auch als Package in ein fire-Programm einbinden lassen
 (fire als Skriptsprache in eigenen fire-Programmen, [L6](#l6-compiler-und-vm-sind-bibliotheken-und-packages)). .NET bleibt danach nur noch in
-**spark**, bis die IDE nach fire portiert ist ([Phase F](#phase-f---die-ide-und-ember-nach-fire-ausblick)).
+**spark**, bis die IDE nach fire portiert ist ([Phase F](#phase-f---die-ide-und-ember-nach-fire-ausblick)). **Nachtrag 22.12.2026:** das ist geschehen -
+das C#-spark, `src/` und `fire.sln` sind entfernt ([ROADMAP_IDE.md](ROADMAP_IDE.md#phase-f6---ablösung-f-m6-kein-net-mehr)); im Repository steckt kein .NET mehr.
+Was unten `src/...`, `fire.sln`, `fire.Testing` oder `dotnet` nennt, ist der Stand von damals.
 
 Das ändert das Ziel aus [ROADMAP.md](ROADMAP.md) ("ember, forge und spark in fire neu schreiben"): der Compiler braucht ohnehin ein Frontend
 in C (Henne und Ei), also entsteht er gleich ganz dort; die VM ebenso. spark wird fire, ember voraussichtlich auch.
@@ -759,7 +761,8 @@ Kindprozesse, Modelle der Editoren, Daten der Toolchains, Lexer), `fire.Project`
 `fire.UI.Markup` (das Modell der Markup-Editoren und `GeneratePreview` der Entwurfsansicht - der Generator selbst ist in C, die Editoren brauchen das
 Modell), `fire.Git`, `fire.Imaging`, `fire.Device.Manager` (die Geräte von spark), `fire.Testing` (die Prüfungen von spark) und `fire.Benchmarks`
 (misst `fire`, übersetzt mit forge). Damit gilt M3: wer nur forge und die VM braucht, braucht kein .NET, und der Bau von fire selbst (forge, `fire`, die
-Pakete) braucht nur einen C-Compiler.
+Pakete) braucht nur einen C-Compiler. (**Nachtrag 22.12.2026:** nichts bleibt in C# - alle genannten Projekte sind mit dem C#-spark entfernt,
+[ROADMAP_IDE.md](ROADMAP_IDE.md#phase-f6---ablösung-f-m6-kein-net-mehr).)
 
 **Geprüft** (23.11.2026, Linux): spark gebaut (mit `ForgeDist.targets`) und unter Xvfb bedient - eine Solution geöffnet, ein Konsolen- und ein
 Fensterprogramm gebaut und gestartet, Vervollständigung und Diagnosen beim Tippen, ein Haltepunkt mit Fortsetzen, der Test-Explorer (2 Tests gefunden und
@@ -804,7 +807,7 @@ Danach: der **.NET-Wrapper** über `fire_embed.h` (NuGet-Paket mit P/Invoke, ers
 ### Phase F - die IDE und ember nach fire (Ausblick)
 
 Eigener Plan, sobald M3 steht - **der Plan steht jetzt in [ROADMAP_IDE.md](ROADMAP_IDE.md)** (28.11.2026: Bestand, Lücken, Erweiterungsmodell für Editoren
-und Generatoren, Phasen F0 bis F6, offene Entscheidungen). Was dafür in den Packages fehlt bzw. zu prüfen ist (die Liste von damals; die vollständige dort):
+und Generatoren, Phasen F0 bis F6, offene Entscheidungen; **F6 ist seit 22.12.2026 erledigt**: das C#-spark ist entfernt). Was dafür in den Packages fehlt bzw. zu prüfen ist (die Liste von damals; die vollständige dort):
 
 * ein **Code-Editor-Control** (`ui` hat `38_textarea.fire`; es fehlen Syntaxfarben, große Dateien, Faltung, Completion-Popup, Markierungen des Debuggers);
 * Docking (`ui.docking` gibt es), Dialoge, Menüs, Baum, Markdown-Ansicht;

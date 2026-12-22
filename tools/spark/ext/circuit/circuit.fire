@@ -12,7 +12,7 @@
 // selected element - or of the circuit with its positions (a potentiometer as a slider, a push button held while it is pressed) and the pins of its
 // inputs and outputs - in the Properties panel (a Spark.PropertySet), the inputs and outputs with their colours in a panel of their own, the problems and
 // the script a build makes of the file from forge (serve's `generate`), and the import of a circuit of Falstad's simulator (`forge falstad`).
-// A port of src/fire.Editor/Editors/CircuitEditorControl.cs.
+// A port of the former src/fire.Editor/Editors/CircuitEditorControl.cs.
 namespace SparkCircuit {
     class Extension : Spark.IExtension {
         construct() { }

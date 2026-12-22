@@ -2,7 +2,7 @@
 #import "spark.blocks"
 
 // The mesh model (.fmesh, docs/graphics/models.md): corners, faces (loops of corners with a colour and a part), the palette, the parts and their
-// animations - read and written as src/fire.Tooling/MeshModel.cs does (the text the C# editor writes, a corner a line, a face a line), with the
+// animations - read and written as the former src/fire.Tooling/MeshModel.cs does (the text the C# editor writes, a corner a line, a face a line), with the
 // operations of the CAD editor: the primitives, move, scale, rotate, extrude, mirror, flip, delete, and the ray that picks a face.
 namespace SparkMesh {
     class Face {

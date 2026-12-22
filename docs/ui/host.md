@@ -50,7 +50,7 @@ logical pixels, `ToProgram(v)`/`ToView(v)` convert. A program started before the
 
 ## `UI.Host.DisplayFile`
 
-The port of spark's `HostDisplayFile` (`src/fire.Tooling/HostDisplayFile.cs`): `UI.Host.DisplayFile.Create(folder = "", slots = 1024, capacity = 3840 x 2160 x 4)`
+The port of spark's `HostDisplayFile` (the former `src/fire.Tooling/HostDisplayFile.cs`): `UI.Host.DisplayFile.Create(folder = "", slots = 1024, capacity = 3840 x 2160 x 4)`
 makes the file (in `/dev/shm` where there is one, else in the temporary folder; on Windows a file that goes with its last handle), `Path` is what the program
 gets in `FIRE_DISPLAY_SHM`. `TakeFrame(fb)` copies the newest picture into a framebuffer (true when there was one not taken yet; its size follows the picture),
 `Post(...)` and `MouseDown`, `MouseUp`, `MouseMove`, `Wheel`, `Key`, `Text`, `Resize`, `CloseWindow` write events (false when the ring is full);

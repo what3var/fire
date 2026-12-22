@@ -267,7 +267,7 @@ where the accent is light (yellow, orange, light green) - by the WCAG contrast r
 ### The look of spark
 
 `UI.SparkTheme.Apply(root, dark = true, acrylic = true)` gives a root the colours of spark, the IDE of fire (taken from the C# spark:
-`src/fire.Editor/Theme/EditorTheme.cs`, `App/App.axaml`, `MainWindow/MainWindow.axaml`): the accent `#B70052`, the shell `#1B181E` (`back`, `menuBack`), the panels and
+The former `src/fire.Editor/Theme/EditorTheme.cs`, `App/App.axaml`, `MainWindow/MainWindow.axaml`): the accent `#B70052`, the shell `#1B181E` (`back`, `menuBack`), the panels and
 editors `#242028` (`panel`, `inputBack`, `scrollTrack`), header bands `#2B2631` (`face`), the hover `#38323F`, the frames `#3C3544`, the text `#F4F0F2`, dimmed text
 `#7E7388`, the scroll thumb `#4A4252`; pressed faces and selected rows are the accent over the panel (35 % and 45 %). spark has only a dark look - `dark: false` gives
 the light look of `ui` with spark's accent. With `acrylic` the window gets `Backdrop.Acrylic`: where the desktop gives it, the shell colour is translucent over the

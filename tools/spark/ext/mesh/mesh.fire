@@ -7,7 +7,7 @@
 // spark.mesh (ROADMAP_IDE F4): the CAD editor of spark (.fmesh, docs/graphics/models.md) - a model of corners and flat faces: the primitives (box,
 // cylinder, sphere, plane), the faces chosen moved, scaled, turned, extruded, mirrored, turned round, recoloured or deleted; the palette, the parts and
 // the keys of their animations, undo, the preview of the model file a build makes of it and its export are those of the block editor (spark.blocks).
-// A port of src/fire.Editor/Editors/MeshEditorControl.cs (with src/fire.Tooling/MeshModel.cs) - the view is one turned view in place of four.
+// A port of the former src/fire.Editor/Editors/MeshEditorControl.cs (with the former src/fire.Tooling/MeshModel.cs) - the view is one turned view in place of four.
 namespace SparkMesh {
     class Extension : Spark.IExtension {
         construct() { }

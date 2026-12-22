@@ -1,4 +1,4 @@
-/* native/forge/serve_index.c - the symbol index of `forge serve` (docs/spec/FORGE_SERVE.md): src/fire.Editor/Language/ScriptSymbolIndex.cs and
+/* native/forge/serve_index.c - the symbol index of `forge serve` (docs/spec/FORGE_SERVE.md): the former src/fire.Editor/Language/ScriptSymbolIndex.cs and
  * ScriptSymbolIndex.Types.cs (commit 1c549476), method for method (L3). Token based on the real lexer, not the parser (which fails exactly where the user
  * types); the type derivation of expressions for the completion. Differences to the C#: the caches of the preludes, the imports and the other files of
  * the project hang on SvLang (the server), not on statics; a class that another index shares and that this index completes (a `class extends X`

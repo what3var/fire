@@ -6,7 +6,7 @@ documents, the errors, the output, the commands Check, Run and Stop - and the do
 
 It is **off** until it is switched on: *Tools > MCP Server (for AI Tools)* (or by switching on the assistant).
 
-Both sparks have it - the C# spark (`src/fire.Editor`) and spark in fire (`tools/spark`, [below](#spark-in-fire)) - with the same tools, answers and connection
+Both sparks have it - the C# spark (the former `src/fire.Editor`) and spark in fire (`tools/spark`, [below](#spark-in-fire)) - with the same tools, answers and connection
 file: a client does not see which one it talks to.
 
 ## Connecting

@@ -40,7 +40,7 @@ namespace SparkApp {
         }
     }
 
-    // The list of the Devices panel (src/fire.Editor/Panels/DevicesPanelControl): the drivers as headings, their devices with a round mark of their state
+    // The list of the Devices panel (the former src/fire.Editor/Panels/DevicesPanelControl): the drivers as headings, their devices with a round mark of their state
     // (green connected, the accent colour available, red unavailable, an empty ring unchecked), the name, the description, the state and a star for the
     // default device. A simulated device (the loopback device, a `...sim` device) has a second line with its state: "No Messages", its last message (the
     // text when every byte is printable, else the bytes in hex; cut with an ellipsis at the edge) or - a GPIO port - the levels of its pins as narrow
@@ -250,7 +250,7 @@ namespace SparkApp {
         }
     }
 
-    // The terminal of a device (src/fire.Editor/Dialogs/DeviceTerminalWindow.cs): a tool window that floats over spark - the state of the device and a
+    // The terminal of a device (the former src/fire.Editor/Dialogs/DeviceTerminalWindow.cs): a tool window that floats over spark - the state of the device and a
     // button to connect it, what came and went as text (ASCII) or as a hex dump (with or without what was sent, following the end or not), and a line
     // to send text (`\r \n \t \xNN` work; a line ending is added) or bytes in hex. One per device; closing it hides it (it opens again empty).
     class DeviceTerminal {
@@ -518,7 +518,7 @@ namespace SparkApp {
         }
     }
 
-    // A live packet trace (src/fire.Editor MainWindow.OpenTrace + PacketTraceControl.Attach): a document "Packets <device>.fplog" without a file in the
+    // A live packet trace (the former src/fire.Editor MainWindow.OpenTrace + PacketTraceControl.Attach): a document "Packets <device>.fplog" without a file in the
     // packet viewer (spark.packets) that grows with every packet of the device while Record is on; saved, it is a .fplog like any other.
     class LiveTrace {
         DevicesWindow owner
@@ -622,7 +622,7 @@ namespace SparkApp {
         public override undefined Closed(string result) { this.owner.Answered(this.Identifier, result) }
     }
 
-    // The Devices panel and the Devices menu (ROADMAP_IDE F5, docs/tools/spark.md "Devices"; src/fire.Editor DevicesPanelControl and MainWindow): the
+    // The Devices panel and the Devices menu (ROADMAP_IDE F5, docs/tools/spark.md "Devices"; the former src/fire.Editor DevicesPanelControl and MainWindow): the
     // devices of the device service of spark (Services.Devices: the serial ports of the machine, the simulated loopback device when it is shown, the devices
     // of the drivers of the installed packages - Reload Package Drivers), searched, connected, disconnected, checked; the default device (Device.Default of
     // the programs spark runs): global - saved with the settings of spark, as the C# spark kept it for the user - and overridable per project (in the project or

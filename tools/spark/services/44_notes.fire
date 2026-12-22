@@ -4,7 +4,7 @@
 // Notes of projects and solutions (docs/tools/notes.md) without a user interface: where the folder `notes/` is (ProjectNotes), and the todo list - a
 // Markdown task list read into groups, tasks and subtasks and written back only where something changed (TodoList). The Todo window of spark
 // (tools/spark/app/Todo.fire) and the overview editor (tools/spark/ext/overview) work on these; the tests are in tools/spark/services/testing/notes_tests.fire.
-// A port of fire.Projects.ProjectNotes and TodoList of the C# spark (src/fire.Project/Notes.cs); the files are the same, the two programs may take turns.
+// A port of fire.Projects.ProjectNotes and TodoList of the C# spark (the former src/fire.Project/Notes.cs); the files are the same, the two programs may take turns.
 namespace Spark.Services {
     /// <summary>The state of a task: `[ ]` open, `[/]` in progress, `[#]` blocked, `[x]` done.</summary>
     enum TodoState { Open, InProgress, Blocked, Done }

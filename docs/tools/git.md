@@ -1,7 +1,7 @@
 # Git in the editor
 
 The editor (spark) has git built in: the state of the files, commit, history, differences, branches, pull and push. It uses **LibGit2Sharp** (MIT) - libgit2 comes with the editor for Windows, Linux
-and macOS (x64 and arm64), so **nothing has to be installed**: git itself is not needed. The logic is in `src/fire.Git` (no user interface, `GitRepository`), the interface in the editor.
+and macOS (x64 and arm64), so **nothing has to be installed**: git itself is not needed. The logic is in the former `src/fire.Git` (no user interface, `GitRepository`), the interface in the editor.
 
 ## What you see
 
@@ -124,14 +124,14 @@ and compares everything after each of its own git commands:
 | an open document with unsaved changes | you decide: **Keep Mine** (the next save overwrites the file), **Take Theirs** (your changes are lost), **Show Diff** (the differences of the file on disk and the editor, then the question again) |
 | the file of an open document was deleted | the tab says `(deleted)`; saving makes the file again, and when it comes back (a switch back) it is read again |
 
-What a build writes (`bin/`, `obj/`) and the inside of `.git` (but its index and HEAD, for the Git panel) are not watched. The logic is in `src/fire.Editor/Git/WorkingTreeSync.cs` (no user interface;
+What a build writes (`bin/`, `obj/`) and the inside of `.git` (but its index and HEAD, for the Git panel) are not watched. The logic is in the former `src/fire.Editor/Git/WorkingTreeSync.cs` (no user interface;
 tested by `GitSyncTests`, alone with `FIRE_TESTS_ONLY=git`). Every operation of the Repository view and of the status bar is followed by the same comparison and a refresh of the git state.
 
 ## The code and its tests
 
-`src/fire.Git`: `GitRepository` (status, commit, diff, branches, servers), `GitRepository.History.cs` (references, the log in pages with its filter, the details of a commit),
+The former `src/fire.Git`: `GitRepository` (status, commit, diff, branches, servers), `GitRepository.History.cs` (references, the log in pages with its filter, the details of a commit),
 `GitRepository.Operations.cs` (checkout, branches and tags, merge, rebase, cherry-pick, revert, reset, stash), `GitGraph.cs` (the lanes of the graph, page by page). The editor:
-`src/fire.Editor/Git/GitRepositoryView.cs` (the view), `MainWindow.GitRepository.cs` (the questions, the operations, the popup of the status bar). `FIRE_TESTS_ONLY=git` runs `GitTests`,
+The former `src/fire.Editor/Git/GitRepositoryView.cs` (the view), `MainWindow.GitRepository.cs` (the questions, the operations, the popup of the status bar). `FIRE_TESTS_ONLY=git` runs `GitTests`,
 `GitSyncTests` and `GitRepositoryViewTests` (the lanes of merges, branch tips and pages; rebase without and with a conflict - continue, skip, abort, onto a commit; reset soft, mixed and hard
 with its preview; cherry-pick, revert and merge with and without conflicts; the checkout of a server's branch that makes a local branch following it; stash, tags, deleting branches; the log
 with its filters and pages), in temporary repositories with a folder as the server.

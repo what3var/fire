@@ -1,7 +1,7 @@
 // The model of a project overview (docs/tools/notes.md "Project overviews") without a user interface: the canvas `.xmd` is Markdown in which what only spark
 // understands is written as link reference definitions - `[container]: <x= y= w=> "name"` ... `[/]: <>`, `[sketch]: <>` with shapes, `[line]: <from= to=>`.
 // OverviewParser reads it into containers, sketches and lines; OverviewSource makes the changes the surface does to the text, line by line, so that a change
-// touches only the lines it concerns. A port of src/fire.Editor/Notes/OverviewParser.cs of the C# spark: the files are the same, the two programs take turns
+// touches only the lines it concerns. A port of the former src/fire.Editor/Notes/OverviewParser.cs of the C# spark: the files are the same, the two programs take turns
 // on one file. Tests: tools/spark/services/testing/overview_tests.fire.
 namespace Spark.Services {
     /// <summary>A number from text: only what is plainly a number (`-3`, `1.5`, `.5`, `2e3`), without a unit - `5mm` is no number here.</summary>

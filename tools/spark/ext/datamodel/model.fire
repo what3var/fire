@@ -2,7 +2,7 @@
 
 // The data model as the designer edits it (`.fdata`, docs/data/designer.md): read from its JSON, changed by the operations below, written back
 // (ToJson) in the form that reads well in a diff - one line per field and per relation. What a build says of it (its problems) and the code it
-// makes come from forge (serve's `generate`), so the designer shows exactly what a build does. A port of src/fire.UI.Markup/DataModelDocument.cs.
+// makes come from forge (serve's `generate`), so the designer shows exactly what a build does. A port of the former src/fire.UI.Markup/DataModelDocument.cs.
 namespace SparkData {
     class DmField {
         public string Name = ""
@@ -649,7 +649,7 @@ namespace SparkData {
             return out
         }
 
-        // ---- names that are words of SQL (src/fire.Editor DataModelEditorControl.SqlWords) ----
+        // ---- names that are words of SQL (the former src/fire.Editor DataModelEditorControl.SqlWords) ----
 
         public static string Snake(string name) {
             var sb = new StringBuilder()

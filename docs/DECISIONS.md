@@ -36,6 +36,27 @@ wert 1 ist, weinrot aufleuchten. das rot sollte sich dann auch abwechseln, damit
 
 Das C#-spark können wir in dem zug dann entfernen."**
 
+**Umgesetzt (Entfernen des C#-spark, 22.12.2026):** `src/` ist ganz entfernt (`fire.Editor`, `fire.Tooling`, `fire.Project`, `fire.UI.Markup`, `fire.Git`,
+`fire.Imaging`, `fire.Device.Manager`, `fire.Testing`, `fire.Benchmarks`, `forge-c`, `ember` und die drei `.props`/`.targets`), dazu `fire.sln`,
+`Directory.Build.props`, `publish.cmd`, `setup-sharp.iss` und `tests/tools/merge-master.sh`. Im Repository steckt kein .NET mehr; gebaut wird mit
+`build.bat` (Windows), `make` (Linux, macOS) oder `native/forge/package-dist.sh` (nur forge und die VM), der Installer ist `setup-fire.iss`
+([BUILDING.md](BUILDING.md)). Keines davon benutzte etwas unter `src/`; was dort keine C#-Quelle war (die Beispielschaltungen, die Lizenz der Symbole,
+*First Steps*), gibt es in `tools/spark` und `docs/tools/first-steps.md` schon. Die Prüfungen von spark sind die fire-Tests (`tools/spark/*/testing`,
+`packages/*/testing`) und die Suiten `ide` und `spark` von `forge conformance`; die Prüfungen von `fire.Testing` ohne Gegenstück in fire sind nicht
+nachgezogen worden (Liste im Bericht zum Entfernen - der Besitzer entscheidet). `build.bat` und `setup-fire.iss` sind hier nicht gelaufen (kein Windows),
+macOS auch nicht. Stand: [ROADMAP_IDE.md](ROADMAP_IDE.md#phase-f6---ablösung-f-m6-kein-net-mehr), Phase F6.
+
+Prüfungen von `fire.Testing` ohne Gegenstück oder mit deutlich dünnerem Gegenstück in fire (abgeglichen nach Titeln und Stichwörtern, nicht
+Prüfung für Prüfung; die C#-Quellen stehen zuletzt im Commit `82101ed8` unter `src/fire.Testing`): (1) `ImageTests` (26): PNG/BMP hin und
+zurück, die Pixel-Leinwand (Linie, Rahmen, Füllen, Undo, Palette, Größe); (2) `ExplorerTests` (25): Filter des Explorers, `PathTo`,
+`HiddenEntries`; (3) `BackgroundCheckTests` (66): `CheckGate`, `EditLog`, `DeclarationShape`, gemerkte Ergebnisse; (4) `GitSyncTests` (76):
+`DiskBaselines`, `ChangeBatcher`/`WatchFilter`, `ReloadPlanner` nach Zweigwechsel oder Pull, `TextDiff`; (5) `DebuggerTests.Plugin` (23): ein
+echtes Plugin und eine statische Bibliothek debuggen; (6) `CompletionTests` (64): Sichtbarkeit und Reihenfolge der Vorschläge im Einzelnen;
+(7) `StartProjectTests`: "Start aus Datei X" und die Sicherheitsregeln von Clean; (8) `BlockModelTests`/`MeshModelTests`: die einzelnen
+Geometrieprüfungen; (9) `ForgeReportTests`: ein abstürzendes forge und die Eskalation beim Abbrechen. `fire.Benchmarks` maß die neun Programme
+von `tests/bench` in den VM-Modi debug/release/performance mit `--check`; `tests/bench/compare/run.sh` misst nur release und nativ. Ob etwas
+davon nach fire portiert wird, entscheidet der Besitzer.
+
 ### Nachtrag 22.12.2026 (2): drei Ausnahmeregeln der Typrelation
 
 **Fragen** (aus der Liste der Sonderfälle, die die Umsetzung von Punkt 4 des Nachtrags 22.12.2026 gefunden und nicht geändert hat): (1) `any[]`

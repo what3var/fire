@@ -1,5 +1,5 @@
 /* native/forge/tools/templates.c - `forge templates` and `forge new` (docs/tools/templates.md; docs/ROADMAP_IDE.md E11: forge reads and enumerates the
- * templates, so that spark and the command line have the same ones): the port of src/fire.Project TemplateCatalog.cs, FireTemplate.cs (TemplateDescription)
+ * templates, so that spark and the command line have the same ones): the port of the former src/fire.Project TemplateCatalog.cs, FireTemplate.cs (TemplateDescription)
  * and TemplateInstaller.cs (TemplateValues, Instantiate, CreateProject, CreateSolution). The templates are folders: `templates/` of the repository (what
  * ships with fire - `Templates/` next to forge in a distribution, `forge package-dist` puts it there), `~/spark/templates/` (the user's own), and
  * `templates/` of every installed package; each with `Code/<title>/` (files for a project that exists) and `Project/<title>/` (a whole project).

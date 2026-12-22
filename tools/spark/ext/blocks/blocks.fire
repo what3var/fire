@@ -8,7 +8,7 @@
 // an animation moves) and their animations. The model in 3D (the tool on the left button, erase on the right one, turned by dragging with the right
 // one), a layer from above, the palette; the size, the parts and the keys of the animations in the Properties panel; the preview of what a build
 // makes of it - the model file from forge, drawn by scene3d in spark's process, its animations playing - and the export (`forge model`).
-// A port of src/fire.Editor/Editors/BlockEditorControl.cs (with ModelEditorParts.cs and the preview of BlockPreview.cs).
+// A port of the former src/fire.Editor/Editors/BlockEditorControl.cs (with ModelEditorParts.cs and the preview of BlockPreview.cs).
 namespace SparkBlocks {
     class Extension : Spark.IExtension {
         construct() { }

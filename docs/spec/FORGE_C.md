@@ -1244,7 +1244,7 @@ kein Inno Setup, kein Compiler unter Windows. (Wine startet hier nur ohne `TMPDI
 | `PublishTests`, `RegistryTests` (C#-ember), `Scene3DTests`, `AiTests` | entfernt (prüften das C#-forge bzw. den C#-ember) |
 | `ServeTests`, `CompletionTests` | bleiben, über das Protokoll; die Diagnosen gegen das, was der Fall sagen muss (der eigene Prozess zum Vergleichen ist weg) |
 | `ProjectTests`, `StartProjectTests`, `BlockModelTests`, `MeshModelTests`, `CircuitEditorTests`, `ExplorerTests` | bleiben; was in C# übersetzte, packte, installierte, geht über forge (`bytecode`, `build`) und ember (`forge`, `install`, `remove`); die Phasen des C#-Linkers beim Bauen der Natives, `--global-jobs` im Prozess, `ExtractAssemblyInfo`, die Overlays der Natives eines Projekts im C#-Store sind entfallen |
-| spark: `BackgroundCheck`, `Explorer*`, `Git*`, `Notes`, `Preview`, `SetupWizard`, `ForgeReport`, `CVmRun`, `Debugger`, `DriverAgent`, `McpServer`, `AiModels`, `Image` | bleiben (Gruppen in [testing.md](../tools/testing.md#the-test-program-of-spark-srcfiretesting)); die Plugins des Treiber-Agenten (Bytecode-Plugins des C#-forge) sind entfallen |
+| spark: `BackgroundCheck`, `Explorer*`, `Git*`, `Notes`, `Preview`, `SetupWizard`, `ForgeReport`, `CVmRun`, `Debugger`, `DriverAgent`, `McpServer`, `AiModels`, `Image` | bleiben (Gruppen in [testing.md](../tools/testing.md#the-tests-of-spark)); die Plugins des Treiber-Agenten (Bytecode-Plugins des C#-forge) sind entfallen |
 | `TestResume`, `TestTempFolders`, `TestUtils` | bleiben |
 
 ### Die Lücken von `fire.Testing` geschlossen (23.11.2026, nach M3)

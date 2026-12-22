@@ -5,7 +5,6 @@
 ; The installer of the spark written in fire (tools/spark): it packs out\spark\ of the repository, made by build.bat (docs/BUILDING.md "Building with
 ; build.bat") - spark built natively with forge, fire, ember, native\, Source\, Templates\, Samples\, Prebuilt\, ext\, api\, docs\ and Assistant\ next to it.
 ; Another folder: iscc /DSparkOut=<folder> setup-fire.iss.
-; The C# spark (spark-sharp) has its own installer: setup-sharp.iss. Both are the same application (the same AppId, the same folder): one replaces the other.
 
 #define MyAppName "spark"
 #define MyAppVersion "alpha-2611"
