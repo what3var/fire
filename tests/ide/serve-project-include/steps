@@ -1,0 +1,15 @@
+title: forge serve - a file of a project that `#include`s another source of the project (a script in a subfolder that the project lists too): the analysis knows the sources of the project as included already, as a build does - it was E4006 "Class 'Part' is already defined" in the editor and in checkProject, and the build was clean
+sh mkdir -p $OUT/i/sub && printf '{ "format": 1, "name": "i", "type": "exe", "entry": "main.fire" }\n' > $OUT/i/i.fireproj && printf '#include "sub/part.fire"\nprint(Part.Name() + Thing.Name())\n' > $OUT/i/main.fire && printf 'class Part {\n    public static string Name() { return "part" }\n}\n' > $OUT/i/sub/part.fire && printf '#include "part.fire"\nclass Thing {\n    public static string Name() { return Part.Name() }\n}\n' > $OUT/i/sub/thing.fire
+sh $FORGE build --check $OUT/i/i.fireproj
+lacks "E4006"
+lacks "error"
+# 2: the document that includes; 3: the included one as a document; 4, 5: the project by key and by file
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":60000}}' '{"method":"project","params":{"key":"k","files":["$OUT/i/main.fire","$OUT/i/sub/part.fire","$OUT/i/sub/thing.fire"],"projectFile":"$OUT/i/i.fireproj"}}' '{"method":"open","params":{"path":"$OUT/i/main.fire","version":1,"text":"#include \"sub/part.fire\"\nprint(Part.Name() + Thing.Name())\n","project":"k"}}' '{"id":2,"method":"diagnose","params":{"path":"$OUT/i/main.fire"}}' '{"method":"open","params":{"path":"$OUT/i/sub/part.fire","version":1,"text":"class Part {\n    public static string Name() { return \"part\" }\n}\n","project":"k"}}' '{"id":3,"method":"diagnose","params":{"path":"$OUT/i/sub/part.fire"}}' '{"id":4,"method":"checkProject","params":{"key":"k"}}' '{"id":5,"method":"checkProject","params":{"project":"$OUT/i/i.fireproj"}}' '{"id":90,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
+save serve
+contains "{\"id\":2,\"result\":{\"version\":1,\"items\":[]}}"
+contains "{\"id\":3,\"result\":{\"version\":1,\"items\":[]}}"
+contains "{\"id\":4,\"result\":{\"project\":\"k\",\"errors\":[],\"files\":[{\"path\":\"$OUT/i/main.fire\",\"version\":1,\"items\":[]},{\"path\":\"$OUT/i/sub/part.fire\",\"version\":1,\"items\":[]},{\"path\":\"$OUT/i/sub/thing.fire\",\"items\":[]}]"
+contains "{\"id\":5,\"result\":{\"project\":\"i\",\"errors\":[],\"files\":[{\"path\":\"$OUT/i/sub/part.fire\",\"version\":1,\"items\":[]},{\"path\":\"$OUT/i/sub/thing.fire\",\"items\":[]},{\"path\":\"$OUT/i/main.fire\",\"version\":1,\"items\":[]}]"
+lacks "E4006"
+sh test ! -s $OUT/serve.err

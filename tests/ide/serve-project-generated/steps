@@ -1,0 +1,24 @@
+title: forge serve - a project names its sources as `forge plan --json` does, the files a generator makes fire of among them (`.fxml` of the project and of a library): the analysis takes the script of such a file, as a build does - a document is analysed with all the files of its project (it was analysed alone: every class of the other files unknown), checkProject by key too; the markup of a `checkProject` by project file is bound against the markup itself (`<Style Target="local:Bar">` knows the properties of the root of Bar.fxml); a markup file that is half typed keeps the last script that could be made
+env FIRE_DISPLAY=headless
+env FIRE_MARKUP_SOURCES=$CASE/../../../packages
+sh cp -r $CASE/app $CASE/panels $OUT/ && mkdir -p $OUT/g && mv $OUT/app $OUT/panels $OUT/g/
+# the build of the project: one error (line 12)
+sh! $FORGE build --check $OUT/g/app/app.fireproj
+contains "error E4022: Unknown identifier 'missingHere' (line 12)"
+lacks "E8061"
+# 2: the document with its project (the files as the plan lists them); 3: the class a markup file generates is known to the index; 4, 5: the checks; then Bar.fxml open and half typed; 6: again
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":60000}}' '{"method":"project","params":{"key":"k1","files":["$OUT/g/app/Bar.fxml","$OUT/g/app/Shell.fxml","$OUT/g/app/Title.fxml","$OUT/g/app/model.fire","$OUT/g/app/Title.fxml.fire","$OUT/g/app/main.fire"],"libraries":[{"names":["panels"],"import":"panels","name":"panels","namespace":"panels","requires":[],"files":["$OUT/g/panels/Side.fxml","$OUT/g/panels/side.fire"],"projectFile":"$OUT/g/panels/panels.fireproj"}],"projectFile":"$OUT/g/app/app.fireproj"}}' '{"method":"open","params":{"path":"$OUT/g/app/main.fire","version":1,"text":"#import \"ui\"\n#import \"panels\"\nnamespace App {\n    class Shell : ShellBase {\n        public string Caption() { return this.t.Text + new Person().Name + new Panels.Side().Caption() + this.bar.back.Text }\n    }\n    [Markup]\n    class Bar : BarBase {\n    }\n}\nprint(new App.Shell().Caption())\nprint(missingHere)\n","project":"k1"}}' '{"id":2,"method":"diagnose","params":{"path":"$OUT/g/app/main.fire"}}' '{"id":3,"method":"definition","params":{"path":"$OUT/g/app/main.fire","offset":66}}' '{"id":4,"method":"checkProject","params":{"key":"k1"}}' '{"id":5,"method":"checkProject","params":{"project":"$OUT/g/app/app.fireproj"}}' '{"method":"open","params":{"path":"$OUT/g/app/Bar.fxml","version":1,"kind":"fxml","text":"<Stack Class=\"Bar\" namespace=\"App\"><Button Name=\"back\"</Stack>","project":"k1"}}' '{"id":6,"method":"diagnose","params":{"path":"$OUT/g/app/main.fire"}}' '{"id":7,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
+save serve
+contains "{\"id\":2,\"result\":{\"version\":1,\"items\":[{\"line\":12,\"column\":0,\"severity\":\"error\",\"code\":\"E4022\",\"message\":\"Unknown identifier 'missingHere'\",\"file\":null}]}}"
+contains "{\"id\":3,\"result\":{\"path\":\"$OUT/g/app/Shell.fxml\""
+contains "{\"path\":\"$OUT/g/app/main.fire\",\"version\":1,\"items\":[{\"line\":12,\"column\":0,\"severity\":\"error\",\"code\":\"E4022\",\"message\":\"Unknown identifier 'missingHere'\",\"file\":null}]}"
+contains "{\"id\":6,\"result\":{\"version\":1,\"items\":[{\"line\":12,\"column\":0,\"severity\":\"error\",\"code\":\"E4022\",\"message\":\"Unknown identifier 'missingHere'\",\"file\":null}]}}"
+lacks "Unknown identifier 'App'"
+lacks "Unknown class"
+lacks "Unknown type"
+lacks "E3041"
+lacks "E8061"
+lacks "E8032"
+sh test ! -s $OUT/serve.err
+sh test $(grep -c 'Unknown identifier' $OUT/serve.out) = 4

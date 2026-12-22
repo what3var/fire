@@ -1,0 +1,3 @@
+<Stack Class="Bar" namespace="App" Horizontal="true" Spacing="4" Padding="2">
+  <Button Name="back" Text="Back"/>
+</Stack>

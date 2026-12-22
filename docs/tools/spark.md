@@ -390,6 +390,11 @@ While you type, spark checks the document in the background - nothing of it runs
   `#import` - not the body of a function), the open documents that use it are checked again, and so are the projects that contain it, for the files
   that are not open. Closing a document checks its project again. Texts that did not change are not analysed twice, and the files on the disk are
   read once while they do not change.
+- **The same findings as the build:** a document is analysed with the files of its project as the plan lists them - the script of each markup
+  file (`.fxml`, `.biscuit`, ...) of the project and of its libraries, the symbols of the project's settings (`defines`) for `#if`, resources by
+  their path - so a class of another file, of a window written as markup or of a project of the solution is known in the editor exactly where the
+  build knows it. A file that changes on the disk (saved and closed, written by git or a tool) counts at once, and the server then analyses the
+  open documents again by itself: their new diagnostics arrive without typing in them.
 - **Where errors show:** a squiggle under the line (red for an error, amber for a warning; the mouse over it shows the message), a bar in the
   margin next to the line number, the *Error List* (every open document, the files of the solution that are not open, and what the last build
   reported beyond that; columns symbol (error, warning or message, in its colour; a click on the header sorts by it), file, line, column, code and message - the column stays empty where the position has none) and the count in the status bar (a click shows the list). An error in a library file is listed with that file.
