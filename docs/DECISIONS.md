@@ -57,6 +57,30 @@ Geometrieprüfungen; (9) `ForgeReportTests`: ein abstürzendes forge und die Esk
 von `tests/bench` in den VM-Modi debug/release/performance mit `--check`; `tests/bench/compare/run.sh` misst nur release und nativ. Ob etwas
 davon nach fire portiert wird, entscheidet der Besitzer.
 
+### Nachtrag 22.12.2026 (spark 2): schmaler Modus, Neues Projekt, Einstellungen
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich, ohne vorherige Frage): **"Ich habe noch dinge zu spark, die ich gerne einschieben würde:
+
+Im schmalen Modus:
+- Öffnen soll auch solutions und projekte erkennen. ich weiß nicht, ob das aktuell der fall ist.
+- Neu soll ein Submenü werden, das alle relevanten Items inkl. Projekt/Solution enthält.
+- Hilfe wird als Submenü zum Menü hinzugefügt
+- Markdown-Editor:
+  - Doch wieder eine Toolbar im Editor, mit den Editing Tools. Auch Füllung und co. Nur die Ansicht (Text & Vorschau und co) ist oben in der
+    Titelleiste. Außerdem bleiben die Werkzeuge oben. Diese allerdings rechts als Symbole, wo aktuell die Toolbar mit den Formatierungsoptionen
+    sitzt.
+
+Allgemein:
+- Neues Projekt verbessern: Das Design allgemein ist nicht gut. Eine kleine Beschreibung zu den Elementen wäre schön (Also praktisch jedes
+  Element 2-Zeilig: Titel & Beschreibung).
+- Neues Projekt/Solution soll standardmäßig in $home$\spark\$SolutionName$ gehen. Untergeordnete Projekte dann jeweils in Unterordnern. So
+  lange der User den Pfad nicht anfasst, soll der Solutionpfad automatisch angepasst werden.
+- Kannst du für die Bereichswahl in den Einstellungen zwei verschachtelte ItemsViews nehmen? Sodass wir fixe Überschriften mit den
+  Übergeordneten Kategorien haben, und darunter wählbar und leicht abgesetzt die Bereiche. Wenn du eine bessere Idee hast, natürlich gerne so.
+  Es geht nur drum, dass du meinen gedanken vom design her verstehst"**
+
+Stand: nicht gebaut, in Arbeit.
+
 ### Nachtrag 22.12.2026 (6): offene Fragen (Konstruktoren, linq, Warnungen, Aufräumen)
 
 **Fragen:** (1) Überladungen: ein Lambda über `any` wirft und verlangt einen Cast; Konstruktoren, die sich nur in der Lambda-Signatur
