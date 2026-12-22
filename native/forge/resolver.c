@@ -261,6 +261,7 @@ static void fcTpRenameRef(FcTpRename* k, FcTypeRef* t, bool nested) {
     if (t->lambdaSignature) {
         FcLambdaSignature* sig = t->lambdaSignature;
         sig->returnTypeName = fcTpRenamed(k, sig->returnTypeName);
+        if (sig->returnType) fcTpRenameRef(k, sig->returnType, true);
         if (sig->paramTypeNames) for (i = 0; i < sig->paramTypeNames->count; i++) sig->paramTypeNames->items[i] = (void*)fcTpRenamed(k, (const char*)sig->paramTypeNames->items[i]);
         if (sig->paramTypes) for (i = 0; i < sig->paramTypes->count; i++) fcTpRenameRef(k, (FcTypeRef*)sig->paramTypes->items[i], true);
     }

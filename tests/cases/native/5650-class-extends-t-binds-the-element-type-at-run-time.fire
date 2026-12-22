@@ -67,9 +67,9 @@ U.Show("word", ws)
 U.Show("any", mixed)
 U.Show("int[]", grid)
 print(mixed.Hits((any x) => x is of int))
-// (an array of arrays carries no element type at run time: 'E' is 'any' there, for the type checker too)
+// (an array of arrays carries its element type: 'E' is 'int[]' there - DECISIONS Nachtrag 22.12.2026 (2), the case 5652)
 print(grid.Hits(row => row.length == 1))
-print(grid.Hits((any row) => row.length == 1))
+print(grid.Hits((int row[]) => row.length == 1))
 // (through 'any' on an array without an element type: the lambda checks what it is called with)
 any m = mixed
 try { print(m.Hits((int n) => n > 0)) } catch (Exception e) { print(e.Message) }

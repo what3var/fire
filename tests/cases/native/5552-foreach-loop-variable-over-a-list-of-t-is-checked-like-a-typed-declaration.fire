@@ -110,7 +110,8 @@ try { print(H.SumF(H.Raw(1, 2, 3))) } catch (e) { print("float: " + e.Message) }
 try { print(H.Join(H.Raw("ab", 5, undefined))) } catch (e) { print("string: " + e.Message) }
 List<any> rawAnimals = new List<any>()
 rawAnimals.Add(new Dog("fido")); rawAnimals.Add(new Cat("tom"))
-try { print(H.Names(rawAnimals)) } catch (e) { print("class: " + e.Message) }
+any rawAny = rawAnimals   // (a List<any> is no List<Dog> for the type checker either: through 'any' the run time refuses it)
+try { print(H.Names(rawAny)) } catch (e) { print("class: " + e.Message) }
 // undefined passes, as into `int v`
 List<int> gaps = H.Ints(4)
 gaps.RemoveAt(1); gaps.Add(undefined)

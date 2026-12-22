@@ -1,1 +1,1 @@
-3209-class-extends-int-is-no-extension-of-the-arrays-of-ints.fire(2): error E3000: 'class extends int[]': an extension of arrays names a type parameter for the element type, not a type - write 'class extends T[]' (it extends every array, 'T' is the element type)
+3209-class-extends-int-is-no-extension-of-the-arrays-of-ints.fire(2): error E3191: 'class extends int[]': an extension of arrays names a type parameter for the element type, not a type - write 'class extends T[]' (it extends every array, 'T' is the element type)

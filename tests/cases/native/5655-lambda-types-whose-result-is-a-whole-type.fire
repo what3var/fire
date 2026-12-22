@@ -1,0 +1,43 @@
+// The result of a lambda type is a whole type (DECISIONS Nachtrag 22.12.2026 (5)): type arguments, an array, a lambda type again - in declarations,
+// casts 'x!(List<int> lambda<int>)' and tests 'is of (...)'
+class K {
+    public List<int> lambda<int> Make
+    public Dictionary<string, int> lambda Dict
+    public int[] lambda<string> Arr
+    public generic List lambda<int> Gen
+    public static List<int> Run(List<int> lambda<int> f, int n) { return f(n) }
+}
+List<int> lambda<int> mk = (int n) => { var l = new List<int>(); l.Add(n); return l }
+print(mk(3).Count)
+print(K.Run(mk, 4)[0])
+int[] lambda<string> arr = (string s) => { int r[] = [s.Length]; return r }
+print(arr("abc")[0])
+any a = mk
+var back = a!(List<int> lambda<int>)
+print(back(5)[0])
+print(a is of (List<int> lambda<int>))
+class K2<T> {
+    public List<T> lambda<T> Wrap
+    public static List<T> lambda<T> Get() { return (T x) => { var l = new List<T>(); l.Add(x); return l } }
+    public static List<U> Map<U>(List<U> lambda<int> f) { return f(2) }
+}
+Dictionary<string, int> lambda mkd = () => { var d = new Dictionary<string, int>(); d["a"] = 1; return d }
+print(mkd()["a"])
+int lambda<int> lambda<string> nest = (string s) => { return (int n) => n + (taking s).Length }
+print(nest("ab")(3))
+var k2 = new K2<string>()
+k2.Wrap = (string x) => { var l = new List<string>(); l.Add(x); return l }
+print(k2.Wrap("q")[0])
+var fs = new List<List<int> lambda<int>>()
+fs.Add((int n) => { var l = new List<int>(); l.Add(n * 2); return l })
+print(fs[0](4)[0])
+List<int> lambda<int> ok2 = (int n) => new List<int>()
+any a2 = fs[0]
+if (a2 is of (List<int> lambda<int>) g) { print(g(1)[0]) }
+int lambda<int> lambda = (int q) => q
+print(lambda(7))
+byte[] lambda<int> bb = (int n) => new byte[n]
+print(bb(3).Length)
+int[][] lambda gg = () => { int g2[][] = [[1], [2, 3]]; return g2 }
+print(gg()[1][1])
+//# name: lambda types whose result has type arguments, is an array or a lambda type

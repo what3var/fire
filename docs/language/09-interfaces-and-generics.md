@@ -278,11 +278,17 @@ List<int> b = new List<int>()     // fine
 List<any> raw = new List<any>()
 any x = raw
 U.Count(x)                        // ArgumentException: Parameter 'l' is of type List<int>, not List<any> (an object keeps the type arguments it was made with: write 'new List<int>()').
-generic List anything = b         // fine: a List<int> goes where generic List or List<any> is declared - and still takes only ints
+generic List anything = b         // fine: a List<int> goes where generic List is declared - and still takes only ints
+List<any> wrong = b               // error TC001: its type argument 'int' is no 'any' ... a 'List<any>' takes only a 'List<any>'
+IEnumerable<any> reader = b       // fine: IEnumerable declares 'out T', a reader of 'any' reads every list
 ```
 
+`any` is a type argument like every other: a declared `List<any>` holds only a `List<any>` - for the type checker, a cast, `is of List<any>` and
+the checks at run time alike. What takes every list is `generic List`, a generic method (`List<T>`), or, for reading, `IEnumerable<any>` and
+`IReadOnlyList<any>`.
+
 The type checker reports it where it knows it (a `new`, a class that gives its base `any`: `class Bag : List<any>`); where the value is only known
-as `generic List`, `List<any>` or `any` the check at run time says so, in the VM and natively alike. It holds for every generic class and interface (`Dictionary`,
+as `generic List` or `any` the check at run time says so, in the VM and natively alike. It holds for every generic class and interface (`Dictionary`,
 `HashSet`, `IEnumerable`, classes of the program) and for each type argument: a `new Dictionary<string, any>()` is no `Dictionary<string, int>`. A generic
 method takes a `List<any>` for a `List<T>` parameter (`T` is `any` there). So the elements of a `List<int>` are ints - `l[i]` and `foreach` give nothing else.
 

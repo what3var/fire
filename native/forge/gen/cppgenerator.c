@@ -1509,7 +1509,8 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
         int i;
         around.callTArgs = callTArgs; around.ownerObj = ownerObj;
         for (i = 0; i < parsed->typeArgs->count; i++) {
-            const char* w = TokenCExpr(g, (const char*)parsed->typeArgs->items[i], DollarAround, &around);
+            /* (`any` written in the declaration: FIRE_TARG_ANY - only `any` fits it; NULL is a type argument that is not known here, not checked) */
+            const char* w = streq0((const char*)parsed->typeArgs->items[i], "any") ? "FIRE_TARG_ANY" : TokenCExpr(g, (const char*)parsed->typeArgs->items[i], DollarAround, &around);
             fcListAdd(g->c, wanted, (void*)w);
             if (!streq0(w, "NULL")) anyKnown = true;
         }
@@ -1523,7 +1524,7 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
                 altCheck = fcFmt(g->c, "%s if ((%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String) && FIRE_UNLIKELY(!fireEnumFitsTA(%s, %s))) guardEnumTAFailed(%s, %s, %s, %s);",
                     altCheck, value, value, value, value, (const char*)wanted->items[0], value, CString(g, parsed->display), (const char*)wanted->items[0], CString(g, what));
             /* (by the variance the interface declares: '+' `out T`, '-' `in T`, invariant otherwise - TYPING 3) */
-            altCheck = fcFmt(g->c, "%s if (%s.kind == K_Class && leafAlive(%s)%s) { const TArg* tw_[%d]; const TArg* th_[%d]; int ti_;%s for (ti_ = 0; ti_ < %d; ti_++) if (FIRE_UNLIKELY(tw_[ti_] != th_[ti_] && !targFitsVar(tw_[ti_], th_[ti_], %d, %s[ti_], 0))) { %s; break; } }",
+            altCheck = fcFmt(g->c, "%s if (%s.kind == K_Class && leafAlive(%s)%s) { const TArg* tw_[%d]; const TArg* th_[%d]; int ti_;%s for (ti_ = 0; ti_ < %d; ti_++) if (FIRE_UNLIKELY(tw_[ti_] != NULL && tw_[ti_] != th_[ti_] && !targFitsVar(tw_[ti_], th_[ti_], %d, %s[ti_], 0))) { %s; break; } }",
                 altCheck, value, value, fitsText ? fcFmt(g->c, " && (%s)", fitsText) : "", wanted->count, wanted->count, fcBufDone(g->c, &fill), wanted->count,
                 /* (per module: with modules the texts count - a `Dictionary<string, string>` of the program in a field of a library) */
                 Modular ? 1 : 0, CString(g, variance ? variance : fcFmt(g->c, "%.*s", wanted->count, "================")),
@@ -1548,6 +1549,16 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
 }
 
 /* The C++ test of one condition of a declaration (or of a type argument) on `value`. */
+static bool fgIsArrayText(const char* t) { size_t n = t ? strlen(t) : 0; return n > 2 && t[n - 1] == ']' && t[n - 2] == '['; }
+static bool ArrayOfTypeArg(FgGen* g, const char* typeArg, int* elem, const char** text);
+static const char* TypeArrayUnitArgsOf(FgGen* g, const char* demand, int elemCode);
+/* the operands of TypeArray for an array of the type argument as the element of an array type: also the buffers `byte[]`, `word[]` */
+static bool ArrayOperandsOfTypeArg(FgGen* g, const char* typeArg, int* elem, const char** text) {
+    *text = NULL;
+    if (streq0(typeArg, "byte")) { *elem = AE_U8; return true; }
+    if (streq0(typeArg, "word")) { *elem = AE_Word; return true; }
+    return ArrayOfTypeArg(g, typeArg, elem, text);
+}
 static const char* HoldsExpr(FgGen* g, const char* value, const FgCond* c) {
     int lambdaParams;
     const char* enumerable;
@@ -1562,16 +1573,43 @@ static const char* HoldsExpr(FgGen* g, const char* value, const FgCond* c) {
     if (streq0(c->name, "class")) return fcFmt(g->c, "(%s.kind == K_Class || %s.kind == K_Array || %s.kind == K_Buffer)", value, value, value);
     if (streq0(c->name, "Exception")) return fcFmt(g->c, "%s.kind == K_Class", value);
     if ((lambdaParams = fgLambdaParamsOf(c->name)) >= 0) return fcFmt(g->c, "(%s.kind == K_Lambda && lamOf(%s)->nparams == %du)", value, value, lambdaParams);
+    if (fgIsArrayText(c->name)) {
+        /* (a type argument that is an array type, "int[]", "Dog[][]" - DECISIONS Nachtrag 22.12.2026 (2): an array of that element type; one without an
+         * element type becomes one when every element fits - vmHoldsArrayText of the VM) */
+        int elem;
+        const char* et;
+        if (!ArrayOperandsOfTypeArg(g, fcStrN(g->c, c->name, strlen(c->name) - 2), &elem, &et)) return fcFmt(g->c, "(%s.kind == K_Array || %s.kind == K_Buffer)", value, value);
+        if (elem == AE_U8 || elem == AE_Word) return fcFmt(g->c, "arrBufFits(%s, %s)", value, elem == AE_Word ? "true" : "false");
+        return fcFmt(g->c, "(%s.kind == K_Array && arrOfFits(%s, %d, %s))", value, value, elem, TypeArrayUnitArgsOf(g, et, elem));
+    }
     fcSetAdd(g->isOfTypes, c->name);
     enumerable = fgIsEnumView(g, c->name) ? fcFmt(g->c, "%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String || ", value, value, value) : "";
     return fcFmt(g->c, "(%s%s(%s))", enumerable, IsOfFn(g, c->name), value);
 }
 
 /* ArrayOfTypeArg (DeclaredType): the element of an array of this type argument and the text of a class; false: none */
+static FcList* TArgNestedParts(FgGen* g, const char* text, const char** head);
 static bool ArrayOfTypeArg(FgGen* g, const char* typeArg, int* elem, const char** text) {
     int code;
     const FcEnumType* et;
-    if (!typeArg || !*typeArg || typeArg[0] == '$' || fcStartsWith(typeArg, "in:")) return false;
+    if (!typeArg || !*typeArg || typeArg[0] == '$' || streq0(typeArg, "any") || fcStartsWith(typeArg, "in:")) return false;
+    if (fgIsArrayText(typeArg)) {   /* (an array of arrays: the entry `[<code>]<text>` of the arrays that are its elements) */
+        int inner;
+        const char* innerText;
+        if (!ArrayOperandsOfTypeArg(g, fcStrN(g->c, typeArg, strlen(typeArg) - 2), &inner, &innerText)) return false;
+        *elem = AE_Class;
+        *text = fcFmt(g->c, "[%d]%s", inner, innerText ? innerText : "");
+        return true;
+    }
+    if (fgLambdaParamsOf(typeArg) >= 0) { *elem = AE_Class; *text = fcDtOfLambda(g->c, fgLambdaParamsOf(typeArg)); return true; }
+    if (strchr(typeArg, '<')) {   /* (a generic class with its type arguments: the text of `List<int> ls[]`, ClassArrayCode) */
+        const char* head = NULL;
+        FcList* parts = TArgNestedParts(g, typeArg, &head);
+        if (!parts) return false;
+        *elem = AE_Class;
+        *text = fcDtWithTypeArgs(g->c, fcDtOfName(g->c, head), parts);
+        return true;
+    }
     if ((code = fgTypedElementOf(typeArg)) != 0) { *elem = code & 0xFF; *text = NULL; return true; }
     if (fgNumberDemand(g->c, typeArg, NULL, NULL) || streq0(typeArg, "bool") || streq0(typeArg, "char") || streq0(typeArg, "word")) return false;
     if (ProgramEnumKnown(g, typeArg, &et)) { *elem = AE_Class; *text = fcFmt(g->c, "%s\x02%s", fcDtOfName(g->c, et->name), et->key); return true; }
@@ -1586,7 +1624,7 @@ static FcList* TArgNestedParts(FgGen* g, const char* text, const char** head) {
     FcList* parts;
     int i, depth = 0;
     size_t start;
-    if (!lt || text[0] == '$') return NULL;
+    if (!lt || text[0] == '$' || fgIsArrayText(text)) return NULL;   /* ("List<int>[]" is an array type, not a nested one) */
     *head = fcStrN(g->c, text, (size_t)(lt - text));
     parts = fcListNew(g->c);
     for (start = (size_t)(lt - text) + 1, i = (int)start; text[i]; i++) {
@@ -1620,7 +1658,7 @@ static const char* TArgRef(FgGen* g, const char* text) {
         id = fcDictCount(g->targIds);
         fcDictPut(g->targIds, fcStr(g->c, text), FC_IVAL(id + 1));
         HoldsExpr(g, "v", fgConditionOf(g->c, g->condCache, plain));
-        if (ArrayOfTypeArg(g, plain, &elem, &elemText) && elemText) ArrClassId(g, elemText);
+        if (ArrayOfTypeArg(g, text, &elem, &elemText) && elemText) ArrClassId(g, elemText);
     }
     return fcFmt(g->c, "&%sta_%d", Px, id);
 }
@@ -1845,6 +1883,32 @@ static const char* TArgAsArgFn(FgGen* g, const char* head) {
 /* The element type of an array or a buffer as a type argument - the `T` of `class extends T[]` (docs/spec/ARRAY_EXTENSIONS.md 4): by the value, since an
  * array is no object. A typed array of numbers gives `int`/`float`/`bool`/`char`, one of a class (a string, an enum, an interface) that type, a buffer
  * `int` (bytes) or `word`; NULL where the array carries none (`any a[]`, arrays of arrays): not known, as in the VM (vmTypeArgOfAt). */
+/* an array of a generic class whose entry carries type arguments, `List<int> ls[]`: the type argument an element is, "List<int>" (NULL: none) */
+static const char* ArrClassTArgText(FgGen* g, const char* text) {
+    FgSpec* spec = fgArrKeyIsArray(text) ? NULL : FG_SPEC(fgAeClassText(g->c, text));
+    const char* single = spec ? fgSpecSingleName(spec) : NULL;
+    FcBuf b = {0};
+    int a;
+    if (!single || !*single || !spec->typeArgs || spec->typeArgs->count == 0) return NULL;
+    fcBufStr(&b, single);
+    fcBufChar(&b, '<');
+    for (a = 0; a < spec->typeArgs->count; a++) { const char* ta = (const char*)spec->typeArgs->items[a]; if (a) fcBufChar(&b, ','); fcBufStr(&b, ta && *ta ? ta : "any"); }
+    fcBufChar(&b, '>');
+    return fcBufDone(g->c, &b);
+}
+/* the type argument an element of the arrays of an entry of g_arrClasses is, as the compiler writes it (TypeArgText; the VM: g_vmArrTArg): the class
+ * ("Dog", "List<int>", "lambda/1"), of an array of arrays the type argument of its element arrays and "[]"; NULL: not known (a unit) */
+static const char* ArrKeyTArgText(FgGen* g, const char* text) {
+    if (fgArrKeyIsArray(text)) {
+        int code = fgArrKeyCode(text) & 0x3F;
+        const char* rest = fgArrKeyRest(text);
+        const char* in = code == AE_U8 ? "byte" : code == AE_Word ? "word" : code == AE_Class ? (rest ? ArrKeyTArgText(g, rest) : NULL) : rest ? NULL
+            : code == AE_Bool ? "bool" : code == AE_Char ? "char" : code >= AE_F8 && code <= AE_F64 ? "float" : code >= AE_I8 && code <= AE_I64 ? "int" : NULL;
+        return in ? fcFmt(g->c, "%s[]", in) : NULL;
+    }
+    if (ArrClassTArgText(g, text)) return ArrClassTArgText(g, text);
+    return fgSpecSingleName(FG_SPEC(fgAeClassText(g->c, text)));
+}
 static const char* ArrayTArgOf(FgGen* g, int k) {
     FcBuf sb = {0};
     FcList* names = fgSortedKeys(g->c, g->arrClasses, true);
@@ -1860,7 +1924,7 @@ static const char* ArrayTArgOf(FgGen* g, int k) {
     /* (the type arguments first: one of them can add an array class) */
     for (i = 0; i < names->count; i++) {
         const char* text = (const char*)names->items[i];
-        const char* single = fgSpecSingleName(FG_SPEC(fgAeClassText(g->c, text)));   /* (the key is a DeclaredType text; the type argument is the name) */
+        const char* single = ArrKeyTArgText(g, text);   /* (the key is a DeclaredType text or the key of an array of arrays; the type argument as the compiler writes it) */
         void* v;
         if (!single || !*single || !fcDictTry(g->arrClasses, text, &v)) continue;
         fcListAdd(g->c, refs, (void*)TArgRef(g, single));
@@ -2006,7 +2070,7 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
             }
         }
         fcBufFmt(&sb, "static bool %stah_%d(Value v) { return %s; }\n", Px, id, holds);
-        if (ArrayOfTypeArg(g, plain, &elemOfArg, &elemText)) { arrElem = elemOfArg + 1; arrClass = elemText ? ArrClassId(g, elemText) : 0; }
+        if (ArrayOfTypeArg(g, text, &elemOfArg, &elemText)) { arrElem = elemOfArg + 1; arrClass = elemText ? ArrClassId(g, elemText) : 0; }
         isA = IsANames(g, plain, fcFmt(g->c, "%stai_%d", Px, id), &sb);
         if (parts) {
             FcList* refs = fcListNew(g->c);
@@ -2048,8 +2112,10 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
 /* The type of an array of a class or an interface (`Dog pets[]`); -1 for an array of strings, of an enum, of lambdas or of a type without an object type. */
 static int ClassArrType(FgGen* g, const char* text) {
     const char* spec = fgAeClassText(g->c, text);
-    const FcRtClass* rc = DeclaredClass(g, spec);
+    const FcRtClass* rc;
     int elem;
+    if (fgArrKeyIsArray(text)) return -1;
+    rc = DeclaredClass(g, spec);
     if (rc) elem = ObjType(g, rc);
     else { int ofInterface = InterfaceType(g, spec); if (ofInterface == -1) return -1; elem = ofInterface & ~NullableBit; }
     return TypeOf(KindArr, AE_Class | (UnitOfType(elem) + 1) << 8) | NullableBit;
@@ -2530,6 +2596,8 @@ static const char* UnitDemandDisplay(FgGen* g, const char* demand) {
     return fcStartsWith(demand, FG_DEMAND_MARK) ? (const char*)fgSplitStr(g->c, demand, FG_DEMAND_MARK)->items[1] : demand;
 }
 
+static int ArrClassId(FgGen* g, const char* text);
+static const char* ArrClassDisplay(FgGen* g, const char* text);
 /* The unit arguments of typeArray/newTypedArray for a unit demand (NULL: none) - and TU_DEFINED for the code of a defined array. */
 static const char* TypeArrayUnitArgsOf(FgGen* g, const char* demand, int elemCode) {
     int defined = fgAeIsDefined(elemCode) ? 8 : 0;
@@ -2537,7 +2605,7 @@ static const char* TypeArrayUnitArgsOf(FgGen* g, const char* demand, int elemCod
     bool dimensionOnly;
     if (fgAeTypeOf(elemCode) == AE_Class && demand) {
         int id = ArrClassId(g, demand);
-        return fcFmt(g->c, "%s, %d, %s", ArrClassC(g, id), 16 | defined, Constant(g, fcMakeString(g->c, FG_SPEC(fgAeClassText(g->c, demand))->display)));
+        return fcFmt(g->c, "%s, %d, %s", ArrClassC(g, id), 16 | defined, Constant(g, fcMakeString(g->c, ArrClassDisplay(g, demand))));
     }
     if (!demand) return fcFmt(g->c, "0, %d, %s", defined, Constant(g, fcMakeString(g->c, "(no unit)")));
     unit = fgTrimStart(demand, '#');
@@ -2547,6 +2615,53 @@ static const char* TypeArrayUnitArgsOf(FgGen* g, const char* demand, int elemCod
         const char* unitC = UnitC(g, UnitId(g, DemandUnit(g, unit)));
         return fcFmt(g->c, "%s, %d, %s", unitC, (dimensionOnly ? 3 : 1) | defined, Constant(g, fcMakeString(g->c, UnitDemandDisplay(g, unit))));
     }
+}
+/* ---- Arrays of arrays (`int[][]`; DECISIONS Nachtrag 22.12.2026 (2)): an entry of g_arrClasses whose key is `[<ArrayElem code>]<text>`, the TypeArray operands
+ * of the arrays that are its elements ("[4]" arrays of int, "[13]Dog..." arrays of Dog, "[13][4]" arrays of arrays of int) - the same keys as the VM's
+ * (vmArrClassOf). ---- */
+/* the element type of an array of a class as the messages name it: with the type arguments of a generic class ("List<int>") */
+static const char* ArrClassDisplay(FgGen* g, const char* text) {
+    FgSpec* spec;
+    if (fgArrKeyIsArray(text)) {
+        int code = fgArrKeyCode(text) & 0x3F;
+        const char* rest = fgArrKeyRest(text);
+        const char* unit;
+        if (code == AE_Class) return fcFmt(g->c, "%s[]", rest ? ArrClassDisplay(g, rest) : "any");
+        if (code == AE_U8) return "byte[]";
+        if (code == AE_Word) return "word[]";
+        unit = rest ? fgTrimStart(rest, '#') : NULL;
+        {
+            static const char* const names[] = { "any", "int[8]", "int[16]", "int[32]", "int", "float[8]", "float[16]", "float[32]", "float", "bool", "char" };
+            const char* base = code >= 1 && code <= 10 ? names[code] : "any";
+            return unit ? fcFmt(g->c, "%s:%s[]", base, unit) : fcFmt(g->c, "%s[]", base);
+        }
+    }
+    spec = FG_SPEC(fgAeClassText(g->c, text));
+    if (spec->typeArgs && spec->typeArgs->count > 0) {
+        FcBuf b = {0};
+        int i;
+        fcBufStr(&b, spec->display);
+        fcBufChar(&b, '<');
+        for (i = 0; i < spec->typeArgs->count; i++) { const char* a = (const char*)spec->typeArgs->items[i]; if (i) fcBufStr(&b, ", "); fcBufStr(&b, a && *a ? fgDisplayOf(g->c, a) : "any"); }
+        fcBufChar(&b, '>');
+        return fcBufDone(g->c, &b);
+    }
+    return spec->display;
+}
+/* `&& typeArray(...)` for each level above the innermost arrays of a TypeArray of rank > 1: from the inside out, each an array of the arrays below it */
+static const char* TypeArrayOuter(FgGen* g, const char* v, int elemCode, int rank, const char* demand) {
+    FcBuf b = {0};
+    const char* key;
+    int level;
+    fcBufStr(&b, "");
+    if (rank < 2 || rank > 15) return "";
+    key = fcFmt(g->c, "[%d]%s", elemCode & 0x3F, demand ? demand : "");
+    for (level = rank - 1; level >= 1; level--) {
+        int id = ArrClassId(g, key);
+        fcBufFmt(&b, " && typeArray(%s, %d, %d, %s, 16, %s, 1)", v, AE_Class, level, ArrClassC(g, id), Constant(g, fcMakeString(g->c, ArrClassDisplay(g, key))));
+        key = fcFmt(g->c, "[%d]%s", AE_Class, key);
+    }
+    return fcBufDone(g->c, &b);
 }
 static const char* TypeArrayUnitArgs(FgGen* g, const FcChunk* chunk, int constIdx, int elemCode) { return TypeArrayUnitArgsOf(g, constIdx == 0xFFFF ? NULL : fgConstStr(chunk, constIdx), elemCode); }
 
@@ -2559,6 +2674,7 @@ static const FcConst* fgArrayClassZero(FgGen* g, const char* text) {
         for (i = 0; i < g->program->program->enums->count; i++) if (streq0(((const FcEnumType*)g->program->program->enums->items[i])->key, at + 1)) { et = (const FcEnumType*)g->program->program->enums->items[i]; break; }
         if (et && et->names->count > 0) return fcMakeEnum(g->c, *(int64_t*)et->values->items[0], et);
     }
+    if (text[0] == '[') return fcMakeUndefined(g->c);   /* (an array of arrays) */
     return streq0(fgSpecSingleName(FG_SPEC(fgAeClassText(g->c, text))), "string") ? fcMakeString(g->c, "") : fcMakeUndefined(g->c);
 }
 
@@ -2569,9 +2685,20 @@ static int ArrClassId(FgGen* g, const char* text) {
     FgSpec* spec;
     if (fcDictTry(g->arrClasses, text, &v)) return FC_VALI(v);
     id = fcDictCount(g->arrClasses) + 1;
+    if (fgArrKeyIsArray(text)) {
+        /* (the entries of its element arrays first: they are in the table before it) */
+        int code = fgArrKeyCode(text);
+        if ((code & 0x3F) != AE_U8 && (code & 0x3F) != AE_Word) TypeArrayUnitArgsOf(g, fgArrKeyRest(text), code & 0x3F);
+        id = fcDictCount(g->arrClasses) + 1;
+        fcDictPut(g->arrClasses, fcStr(g->c, text), FC_IVAL(id));
+        Constant(g, fcMakeUndefined(g->c));
+        g->version++;
+        return id;
+    }
     fcDictPut(g->arrClasses, fcStr(g->c, text), FC_IVAL(id));
     spec = FG_SPEC(fgAeClassText(g->c, text));
     for (a = 0; a < spec->altCount; a++) for (i = 0; i < spec->alts[a].count; i++) HoldsExpr(g, "v", spec->alts[a].conds[i]);
+    if (ArrClassTArgText(g, text)) TArgRef(g, ArrClassTArgText(g, text));
     Constant(g, fgArrayClassZero(g, text));
     g->version++;
     return id;
@@ -2638,7 +2765,9 @@ static const char* ArrClassTable(FgGen* g) {
     if (fcDictCount(g->arrClasses) == 0) return "";
     fcBufStr(&sb, "");
     FC_DICT_EACH(g->arrClasses, e) {
-        FgSpec* spec = FG_SPEC(fgAeClassText(g->c, (const char*)e->key));
+        FgSpec* spec;
+        if (fgArrKeyIsArray((const char*)e->key)) continue;
+        spec = FG_SPEC(fgAeClassText(g->c, (const char*)e->key));
         for (a = 0; a < spec->altCount; a++) for (k = 0; k < spec->alts[a].count; k++) HoldsExpr(g, "v", spec->alts[a].conds[k]);
     }
     if (g->isOfWritten) {
@@ -2653,9 +2782,18 @@ static const char* ArrClassTable(FgGen* g) {
     byId = fgByValue(g, g->arrClasses);
     for (i = 0; i < byId->count; i++) {
         FcDictEntry* e = (FcDictEntry*)byId->items[i];
-        FgSpec* spec = FG_SPEC(fgAeClassText(g->c, (const char*)e->key));
+        FgSpec* spec;
         FcBuf fits = {0};
         int id = FC_VALI(e->value);
+        if (fgArrKeyIsArray((const char*)e->key)) {
+            int code = fgArrKeyCode((const char*)e->key) & 0x3F;
+            if (code == AE_U8 || code == AE_Word) fcBufFmt(&sb, "static bool %sacf_%d(Value v) { return arrBufFits(v, %s); }\n", Px, id, code == AE_Word ? "true" : "false");
+            else fcBufFmt(&sb, "static bool %sacf_%d(Value v) { return arrOfFits(v, %d, %s); }\n", Px, id, code, TypeArrayUnitArgsOf(g, fgArrKeyRest((const char*)e->key), code));
+            fcBufFmt(&sb, "static Value %sacz_%d(void) { return %s; }\n", Px, id, Constant(g, fcMakeUndefined(g->c)));
+            continue;
+        }
+        spec = FG_SPEC(fgAeClassText(g->c, (const char*)e->key));
+        if (ArrClassTArgText(g, (const char*)e->key)) fcBufFmt(&fits, "objFitsTArgs(v, %s) && (", TArgRef(g, ArrClassTArgText(g, (const char*)e->key)));
         if (spec->altCount == 0) fcBufStr(&fits, "true");
         for (a = 0; a < spec->altCount; a++) {
             if (a) fcBufStr(&fits, " || ");
@@ -2663,20 +2801,21 @@ static const char* ArrClassTable(FgGen* g) {
             for (k = 0; k < spec->alts[a].count; k++) { if (k) fcBufStr(&fits, " && "); fcBufStr(&fits, HoldsExpr(g, "v", spec->alts[a].conds[k])); }
             fcBufChar(&fits, ')');
         }
+        if (ArrClassTArgText(g, (const char*)e->key)) fcBufChar(&fits, ')');
         fcBufFmt(&sb, "static bool %sacf_%d(Value v) { return %s; }\n", Px, id, fcBufDone(g->c, &fits));
         fcBufFmt(&sb, "static Value %sacz_%d(void) { return %s; }\n", Px, id, Constant(g, fgArrayClassZero(g, (const char*)e->key)));
     }
     isA = fcListNew(g->c);
     for (i = 0; i < byId->count; i++) {
         FcDictEntry* e = (FcDictEntry*)byId->items[i];
-        const char* single = fgSpecSingleName(FG_SPEC(fgAeClassText(g->c, (const char*)e->key)));
+        const char* single = fgArrKeyIsArray((const char*)e->key) ? NULL : fgSpecSingleName(FG_SPEC(fgAeClassText(g->c, (const char*)e->key)));
         fcListAdd(g->c, isA, (void*)IsANames(g, single ? single : "", fcFmt(g->c, "%saci_%d", Px, FC_VALI(e->value)), &sb));
     }
     rows = fcListNew(g->c);
     for (i = 0; i < byId->count; i++) {
         FcDictEntry* e = (FcDictEntry*)byId->items[i];
         int id = FC_VALI(e->value);
-        fcListAdd(g->c, rows, (void*)fcFmt(g->c, "{%sacf_%d, %s, %sacz_%d, %s}", Px, id, CString(g, FG_SPEC(fgAeClassText(g->c, (const char*)e->key))->display), Px, id, (const char*)isA->items[i]));
+        fcListAdd(g->c, rows, (void*)fcFmt(g->c, "{%sacf_%d, %s, %sacz_%d, %s}", Px, id, CString(g, ArrClassDisplay(g, (const char*)e->key)), Px, id, (const char*)isA->items[i]));
     }
     fcBufFmt(&sb, "static const ArrClass %skArrClasses[] = {%s};\n", Px, fgJoin(g->c, rows, ", "));
     return fcBufDone(g->c, &sb);

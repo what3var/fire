@@ -71,7 +71,8 @@ Rules for base types:
 - **Arrays: `class extends T[]`.** The extension is for every array, and `T` names the element type of the array a method is called on - the
   name is free (`class extends E[]`). Inside the block `this` is a `T[]`, an element a `T`, and the methods use `T` in their parameters and results
   (`bool lambda<T> pred`, `T First()`, `List<T> ToList()`), like the methods of `class extends List<T>`. On an `int[]` `T` is `int`, on a `Dog[]`
-  `Dog`; on an array without an element type (`any a[]`, an array of arrays) it is `any`. A value that is only known as `any` binds `T` at run time,
+  `Dog`, on an array of arrays the type of the inner arrays (`int[]` on an `int[][]`: `grid.Where((int row[]) => row.length > 1)`), on a
+  `List<int>[]` `List<int>`; on an array without an element type (`any a[]`) it is `any`. A value that is only known as `any` binds `T` at run time,
   from the element type the array carries. There is one extension of arrays: `class extends int[]` (only the arrays of ints) does not exist, and the
   old spelling `class extends array` is an error that shows the new one.
 - `byte` is an `int` at run time: extend `int`. A buffer (`byte b[]`, `word w[]`) has the methods of `class extends T[]` too, with `T` = `byte`

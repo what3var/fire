@@ -1,0 +1,30 @@
+// 'List<any>' is a type argument like every other (DECISIONS Nachtrag 22.12.2026 (4): "möglichst wenig bis keine ausnahmeregeln"): the type arguments
+// of a class are invariant, so a 'List<int>' is no 'List<any>' - 'generic List' is the List with whatever type arguments, and a reader takes an
+// 'IEnumerable<any>' or an 'IReadOnlyList<any>' ('out T'). An 'in T' turns it around: an 'ISink<any>' is an 'ISink<int>', not the other way.
+class Dog { }
+interface ISink<in T> { undefined Put(T x) }
+class Sink<T> : ISink<T> { public undefined Put(T x) { } }
+class U {
+    public static undefined Take(List<any> l) { }
+    public static undefined TakeGeneric(generic List l) { }
+    public static undefined Read(IEnumerable<any> l) { }
+}
+List<any> ok1 = new List<any>()
+generic List ok2 = new List<int>()
+IEnumerable<any> ok3 = new List<int>()
+IReadOnlyList<any> ok4 = new List<Dog>()
+Sink<any> sinkOfAny = new Sink<any>()
+ISink<int> ok5 = sinkOfAny
+U.Take(ok1)
+U.TakeGeneric(new List<int>())
+U.Read(new List<string>())
+List<any> wrong1 = new List<int>()
+List<int> wrong2 = new List<any>()
+IEnumerable<int> wrong3 = new List<any>()
+ISink<any> wrong4 = new Sink<int>()
+List<List<any>> wrong5 = new List<List<int>>()
+Dictionary<string, any> wrong6 = new Dictionary<string, int>()
+U.Take(new List<int>())
+List<any> wrong7 = ok2
+List<any> ok6 = ok2!List<any>
+//# name: types: a List<any> takes only a List<any> - generic List and the variance of an interface do the rest

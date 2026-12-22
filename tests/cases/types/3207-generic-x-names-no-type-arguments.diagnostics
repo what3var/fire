@@ -1,1 +1,1 @@
-3207-generic-x-names-no-type-arguments.fire(3): error E3000: 'generic List' is a List with whatever type arguments - it names none: write 'generic List', or the type with its arguments without 'generic'
+3207-generic-x-names-no-type-arguments.fire(3): error E3187: 'generic List' is a List with whatever type arguments - it names none: write 'generic List', or the type with its arguments without 'generic'

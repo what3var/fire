@@ -11,15 +11,17 @@ decided. The owner asked for it on 21.12.2026
 - `class extends T[]`, the error for `class extends array`, for `class extends int[]` (and `class extends Dog[]` of a type declared in the same
   file) and for `class extends T[][]`; buffers have the methods (`T` = `byte`, at run time `int`, or `word`); linq's array methods are typed
   (`Where(bool lambda<T> pred)`, `Query<T>`, `T First()`, `List<T> ToList()`); VM and native agree (`native/5650`, `5651`, `types/3208`-`3212`).
-- **Different from section 3:** `T` is bound to the element type only where the run time can carry it (a number, bool, char, string, enum, class,
-  interface; a buffer). For an **array of arrays or of lambdas** (`int[][]`) the run time has no element type, so `T` is `any` there for the
-  type checker too (`grid.Where(row => ...)` works, a typed `(int row[])` is TC002, a result is `any`). Binding `int[]` there needs arrays of
-  arrays that carry their element type at run time (or a `T` handed over by the caller).
+- **As section 3 since the same day (DECISIONS Nachtrag 22.12.2026 (2), the owner: "Ja, bitte. Das grid sollten wir korrigiert bekommen."):**
+  arrays of arrays, of lambdas and of generic objects carry their whole element type at run time (TYPES "Arrays of arrays ... carry their whole
+  element type"), so `T` is `int[]` for an `int[][]`, a lambda type for an array of lambdas and `List<int>` for a `List<int>[]` - for the type
+  checker and at run time; `grid.Where((int row[]) => ...)` and `grid.Where(row => ...)` work, a result is an `int[]` (`native/5652`, `5653`,
+  `types/3212`). Left as it was: a width or a unit of the numbers is no part of `T` (an `int[8] a[]` gives `int`, an `int[8] g[][]` `int[]`) -
+  no type argument names a width (TYPING 4.1) -, and an array no declaration has typed (`any a[]`) gives no `T`.
 - **Added:** a call on an array of a known element type types the receiver in place, like passing it to an `int a[]` parameter - otherwise an
   array literal that no declaration has typed (`var a = [1, 2]`) would bind nothing at run time while the type checker bound `int`.
 - **Different from section 4:** through `any` on an array that carries no element type, a `lambda<T>` parameter is not checked at the call (the
   lambda checks what it is called with) - not the `ArgumentException` of `lambda<any>`: the same array may be an `int[][]` whose call the type
-  checker has passed. A generic class loses its type arguments (`List<int>[]` gives `List`), like a width (`int[8][]` gives `int`).
+  checker has passed. A width is not kept (`int[8] a[]` gives `int`); a generic class keeps its type arguments since Nachtrag 22.12.2026 (2).
 - **Different from section 3 (pre-existing):** a typed lambda that does not fit a `lambda<...>` parameter is the run time's `ArgumentException`
   at the call, not TC002 - for every method, not only these.
 - **Not built:** section 5 (overloads `F(int[])` beside `F(string[])` are still a duplicate definition, E4000; arrays rank as `k:array`).

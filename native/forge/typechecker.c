@@ -112,11 +112,15 @@ static bool stEq(const FcST* a, const FcST* b) {
     else if (!fcUEquals(a->unit, b->unit)) return false;
     return a->unitIsDimension == b->unitIsDimension;
 }
-/* StaticType.ToString */
+/* StaticType.ToString. stGenericHook (set by the type checker around the text of a message, S_): a generic class without type arguments is written
+ * `generic List`, at every depth (`List<generic List>`). */
+static bool (*stGenericHook)(void* self, const FcST* t);
+static void* stGenericSelf;
 static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
     int i;
     switch (t->kind) {
         case STK_Class:
+            if (stGenericHook != NULL && stGenericHook(stGenericSelf, t)) fcBufStr(b, "generic ");
             fcBufStr(b, fcPlainName(c, t->cls));
             if (t->args && t->args->count > 0) {
                 fcBufChar(b, '<');

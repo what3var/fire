@@ -2953,7 +2953,7 @@ namespace Data {
             this.Join = false
         }
         // (the children of a [HasMany] list or the one of a [HasOne] field as a list)
-        public static List<any> Items(Data.RelationMap r, any value) {
+        public static generic List Items(Data.RelationMap r, any value) {
             if (!r.Single) { return value!generic List }
             var l = new List<any>()
             if (value != undefined) { l.Add(value) }

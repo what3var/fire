@@ -57,8 +57,9 @@ run time (P3).
 ## 3. Type arguments: invariant, variance declared
 
 3.1 **Invariant by default** (owner, Q1). A type argument fits only the same type: `List<Dog>` fits `List<Dog>`, not `List<Animal>` and not
-`List<Wolf>`; `Box<int>` is no `Box<float>`; nested the same (`List<List<Dog>>` fits only itself). `any` declared takes every type argument
-(`List<any>`), and so does `generic List`; `any` had (a `new List<any>()`) fits only `any`. Out of a `generic List` into a `List<int>` a cast is wanted, like for `any`. A class never declares variance - a field of type `T` is read and written.
+`List<Wolf>`; `Box<int>` is no `Box<float>`; nested the same (`List<List<Dog>>` fits only itself). `any` is a type argument like every other (since 22.12.2026, [DECISIONS](../DECISIONS.md) Nachtrag 22.12.2026 (4) - before that a declared `List<any>` took every list, an exception from
+the invariance): a `List<any>` fits only a `List<any>`, statically and at run time (casts and `is of` included). `generic List` is the list with whatever type arguments; a reader takes
+`IEnumerable<any>`/`IReadOnlyList<any>`, which a `List<int>` fits by `out T` (3.2) - `any` wanted in an `out` place takes every type, `any` had fits only `any`; in an `in` place the other way. Out of a `generic List` into a `List<int>` a cast is wanted, like for `any`. A class never declares variance - a field of type `T` is read and written.
 
 3.2 **Declaration-site variance** for interfaces. A type parameter of an interface may be declared `out T` (covariant: `T` appears only where a
 value comes out - a return value, a read-only property, a type argument that is itself `out`) or `in T` (contravariant: `T` only where a value goes

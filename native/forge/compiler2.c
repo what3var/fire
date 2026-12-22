@@ -1172,7 +1172,12 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
         CompileExpr(cm, me->target);
         {   /* (a method of `class extends T[]` on an array of a known element type: the receiver is typed like a parameter `T this[]`) */
             FcTypeRef* elem = cm->sh->rr->arrayReceivers ? (FcTypeRef*)fcDictGet(cm->sh->rr->arrayReceivers, call) : NULL;
-            if (elem != NULL) EmitVariableTyping(cm, fcTrArrayWidthCode(elem, 1), fcUnitDemandOf(CC_, elem), elem, 1);
+            if (elem != NULL) {
+                int rank = elem->arrayRank;
+                elem = fcTrCopy(CC_, elem);
+                elem->arrayRank = 0;
+                EmitVariableTyping(cm, fcTrArrayWidthCode(elem, rank), fcUnitDemandOf(CC_, elem), elem, rank);
+            }
         }
         callCopyMask = CompileArgs(cm, call->args, true, fcRpForMethod(cm, me->name, call->args->count));
         EmitCallTypeArgs(cm, call);

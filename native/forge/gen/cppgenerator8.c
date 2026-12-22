@@ -256,12 +256,14 @@ static FgStep xTypeArray(FgSC* x) {
     if (ins->a[0] == AE_U8) {
         const char* s;
         Need(1); s = S(d - 1); E("%s = typeBuffer(%s, %d, &%s);", s, s, ins->a[1], OwnerList()); Check();
+        if (ins->a[1] > 1) { E("(void)(true%s);", TypeArrayOuter(g, s, ins->a[0], ins->a[1], NULL)); Check(); }
         if (ins->a[1] == 1) { SetT(d - 1, TypeOf(KindBuf, BufBytes) | NullableBit); g->kindsKept = true; }
         return Next();
     }
     if (ins->a[0] == AE_Word) {
         const char* s;
         Need(1); s = S(d - 1); E("%s = typeWordBuffer(%s, %d, &%s);", s, s, ins->a[1], OwnerList()); Check();
+        if (ins->a[1] > 1) { E("(void)(true%s);", TypeArrayOuter(g, s, ins->a[0], ins->a[1], NULL)); Check(); }
         if (ins->a[1] == 1) { SetT(d - 1, TypeOf(KindBuf, BufWords) | NullableBit); g->kindsKept = true; }
         return Next();
     }
@@ -275,6 +277,10 @@ static FgStep xTypeArray(FgSC* x) {
         if (classArr != -1 && !fgAeIsDefined(ins->a[0]) && (Ty(d - 1) | NullableBit) == classArr) { g->kindsKept = true; return Next(); }
         {
             const char* s = S(d - 1);
+            if (ins->a[1] > 1)   /* (the arrays above the innermost ones carry their element type too) */
+                E("(void)(typeArray(%s, %d, %d, %s, 1)%s);", s, fgAeTypeOf(ins->a[0]), ins->a[1], TypeArrayUnitArgs(g, x->chunk, ins->a[2], ins->a[0]),
+                  TypeArrayOuter(g, s, ins->a[0], ins->a[1], ins->a[2] == 0xFFFF ? NULL : fgConstStr(x->chunk, ins->a[2])));
+            else
             E("typeArray(%s, %d, %d, %s, 1);", s, fgAeTypeOf(ins->a[0]), ins->a[1], TypeArrayUnitArgs(g, x->chunk, ins->a[2], ins->a[0]));
         }
         Check();

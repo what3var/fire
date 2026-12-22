@@ -1918,14 +1918,9 @@ static FcList* ArrayExtensionCandidates(FcTC* t, const FcST* target, const char*
     if (target->kind != STK_Array || ext == NULL || !ext->typeParams || ext->typeParams->count != 1) return candidates;
     if (BuiltinValueMethod(target, name, &min, &max, &gap) && argc >= min && argc <= max && argc != gap) return candidates;
     elem = fcListNew(TC_);
-    /* (`T` is the element type where the array carries it at run time too - a number, a bool, a char, a string, an enum, a class or an interface, a
-     * buffer's byte or word; an array of arrays, of lambdas or of `any` carries none: `T` is not known there, as at run time, so that a call the type
-     * checker lets pass does not fail in the method's own checks - SPEC 5.5.1) */
-    {
-        const FcST* e = target->element;
-        bool carried = e != NULL && (stIsValueKind(e) || e->kind == STK_String || e->kind == STK_Enum || e->kind == STK_Class || e->kind == STK_Dynamic);
-        fcListAdd(TC_, elem, (void*)(carried ? e : ST_DYNAMIC));
-    }
+    /* (`T` is the element type of the array's static type: `int` for an `int[]`, `int[]` for an `int[][]`, the lambda type of an array of lambdas; an
+     * array of `any` binds `any` - ARRAY_EXTENSIONS 3, DECISIONS Nachtrag 22.12.2026 (2)) */
+    fcListAdd(TC_, elem, (void*)(target->element != NULL ? target->element : ST_DYNAMIC));
     map = MapFor(t, ext->typeParams, elem);
     for (i = 0; i < ext->members->count; i++) {
         FcMethodDecl* m = (FcMethodDecl*)ext->members->items[i];
@@ -2173,13 +2168,17 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         } else if (!staticCall && target->kind == STK_Array) {
             candidates = ArrayExtensionCandidates(t, target, m->name, c->args->count);
             if (candidates->count > 0) virtualCall = false; else candidates = NULL;
-            /* (the receiver is the method's `T this[]`: typed like a parameter of that type, see arrayReceivers) */
+            /* (the receiver is the method's `T this[]`: typed like a parameter of that type, see arrayReceivers - an array of arrays by its innermost
+             * element, with its rank) */
             if (candidates != NULL && t->treeTypes == NULL && t->rr->arrayReceivers != NULL) {
                 const FcST* e = target->element;
-                FcTypeRef* ref = e != NULL && !MayBeBuffer(target) && e->typeParam == NULL && !e->raw && (e->unit == NULL || fcUIsUnitless(e->unit)) && !e->anyUnit
+                FcTypeRef* ref;
+                bool buffer = false;
+                { const FcST* a = target; while (a != NULL && a->kind == STK_Array && a->element != NULL && a->element->kind == STK_Array) a = a->element; buffer = a != NULL && MayBeBuffer(a); e = a ? a->element : NULL; }
+                ref = e != NULL && !buffer && e->typeParam == NULL && !e->raw && (e->unit == NULL || fcUIsUnitless(e->unit)) && !e->anyUnit
                     && (e->kind == STK_Int || e->kind == STK_Float || e->kind == STK_Bool || e->kind == STK_Char || e->kind == STK_String || e->kind == STK_Enum || e->kind == STK_Class)
                     ? TypeRefOfST(t, target) : NULL;   /* (of the array: it has the width of an `int[8] a[]`) */
-                if (ref != NULL && ref->arrayRank == 1) ref->arrayRank = 0; else ref = NULL;
+                if (ref != NULL && ref->arrayRank < 1) ref = NULL;
                 if (ref != NULL) fcDictPut(t->rr->arrayReceivers, c, ref); else fcDictRemove(t->rr->arrayReceivers, c);
             }
         }

@@ -1043,7 +1043,8 @@ static const char* LamRetText(FcCtx* c, const FcTypeRef* tr) {
     FcBuf b = {0};
     int i;
     if (!sig || !sig->paramTypes || sig->paramTypes->count == 0) return fcTrString(c, tr);
-    if (sig->returnTypeName) { fcBufStr(&b, sig->returnTypeName); fcBufChar(&b, ' '); }
+    if (sig->returnType) { fcBufStr(&b, sig->returnType->lambdaSignature ? LamRetText(c, sig->returnType) : fcTrString(c, sig->returnType)); fcBufChar(&b, ' '); }
+    else if (sig->returnTypeName) { fcBufStr(&b, sig->returnTypeName); fcBufChar(&b, ' '); }
     fcBufStr(&b, "lambda<");
     for (i = 0; i < sig->paramTypes->count; i++) {
         const FcTypeRef* p = (const FcTypeRef*)sig->paramTypes->items[i];
@@ -1068,6 +1069,10 @@ static void LamRetType(FcLamRet* k, const FcTypeRef* tr, bool itself) {
             LamRetType(k, p, true);
             if (p && p->typeArgs) for (a = 0; a < p->typeArgs->count; a++) LamRetType(k, (const FcTypeRef*)p->typeArgs->items[a], true);
         }
+    if (sig->returnType) {   /* (the result as a whole type: a lambda type, or one among its type arguments) */
+        LamRetType(k, sig->returnType, true);
+        if (sig->returnType->typeArgs) for (i = 0; i < sig->returnType->typeArgs->count; i++) LamRetType(k, (const FcTypeRef*)sig->returnType->typeArgs->items[i], true);
+    }
 }
 static void LamRetVisit(void* self, FcNodeTag tag, void* node) {
     FcLamRet* k = (FcLamRet*)self;
@@ -1184,7 +1189,8 @@ static void TaType(FcTypeArgsWalk* k, const FcTypeRef* tr) {
     if (kind == TA_Skip || tr->pointerDepth > 0 || !fcSetAdd(&k->done, tr)) return;   /* (the type of a pattern is its test's and its cast's: once) */
     if (tr->lambdaSignature) {
         const FcLambdaSignature* sig = tr->lambdaSignature;
-        if (!sig->isSelector && sig->returnTypeName) TaName(k, sig->returnTypeName, sig->namespaces ? sig->namespaces : tr->namespaces, sig->returnAnyArgs, false, TA_Declared, true);
+        if (!sig->isSelector && sig->returnType) TaTypeDeep(k, sig->returnType);   /* (the result as a whole type: its type arguments as every type's) */
+        else if (!sig->isSelector && sig->returnTypeName) TaName(k, sig->returnTypeName, sig->namespaces ? sig->namespaces : tr->namespaces, sig->returnAnyArgs, false, TA_Declared, true);
         /* (the walk does not go into a signature: its parameter types here, each with its type arguments) */
         if (sig->paramTypes) for (i = 0; i < sig->paramTypes->count; i++) TaTypeDeep(k, (const FcTypeRef*)sig->paramTypes->items[i]);
         return;
