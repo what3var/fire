@@ -30,6 +30,8 @@ beide arrays akzeptiert werden.
 4: Das sollten wir jetzt auch in angriff nehmen. Ich möchte möglichst wenig bis keine ausnahmeregeln
 5: Ja, bitte."**
 
+Vorschlag zu Punkt 1: [ARRAY_OVERLOADS](spec/ARRAY_OVERLOADS.md) (22.12.2026, noch nicht gebaut; die offenen Punkte in Abschnitt 6 entscheidet der Besitzer).
+
 ### Nachtrag 21.12.2026 (7): Typargumente bei `new`, `is generic`, Ergebnis eines `undefined lambda`
 
 **Fragen** (aus der Messung zu Punkt 5 von Nachtrag (6): 326 deklarierte Typen ohne Typargument, 348 `new X()` ohne, 6 mit voll typisiertem
