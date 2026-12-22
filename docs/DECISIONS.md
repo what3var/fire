@@ -44,8 +44,14 @@ ein float-array. sonst ein int-array. außerdem sollten wir überlegen, ob es ei
 3: Kannst du mir ein genaues beispiel geben? Ich bin mir unsicher, ob wir einen cast brauchen
 4: Ja, das ist ok."**
 
-Stand: Punkt 3 ist noch offen (Beispiel folgt), ebenso die Überlegung zum "defined array" aus Punkt 2. Gemessen zu Punkt 2: die Typprüfung
-typisiert ein Literal mit Werten schon heute so (`[1, 2]` ist `int[]`, `[1, 2.5]` ist `float[]`).
+Gemessen zu Punkt 2: die Typprüfung typisiert ein Literal mit Werten schon heute so (`[1, 2]` ist `int[]`, `[1, 2.5]` ist `float[]`).
+Die Überlegung zum "defined array" ist noch offen (heute gibt es keinen Typ "Array mit definierten Elementen").
+
+**Nachfrage zu Punkt 3** (Beispiel: `any x = S.Lit()` mit `any Lit() { return [1, 2, 3]; }`, dann `S.F(x)` bei `F(int a[])` neben
+`F(string a[])`): (A) die Laufzeit prüft die Elemente und wählt danach, oder (B) ein Array ohne Elementtyp passt nur auf eine
+`any[]`-Überladung, sonst wirft der Aufruf und verlangt `S.F(x!int[])`?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Cast verlangen"**
 
 ### Nachtrag 21.12.2026 (7): Typargumente bei `new`, `is generic`, Ergebnis eines `undefined lambda`
 
