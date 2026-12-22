@@ -105,6 +105,220 @@ class LinqTests {
         Testing.Assert.AreSequenceEqual([8, 5], ordered.Take(2).ToList())
         Testing.Assert.AreEqual(1, ordered.ThenByDescending((int n) => n).Last())
     }
+
+    // ---- a query owns what was handed to it as a temporary, at every link of a chain
+    static LinqTestBag Bag(string name) { return new LinqTestBag(name, [5, 3, 8, 1, 6]) }
+
+    [Test]
+    undefined FreshSourceIsKept() {
+        LinqTestBag.gone = ""
+        var sorted = [3, 1, 2].OrderBy(i => i)
+        var where = LinqTests.Bag("w").Where(n => n > 2)
+        var select = LinqTests.Bag("s").Select(n => n * 2)
+        var from = Linq.From([9, 7, 8]).OrderBy(i => i)
+        Testing.Assert.AreEqual("1,2,3", sorted.Join(","))
+        Testing.Assert.AreEqual("1,2,3", sorted.Join(","))       // (every pass reads the kept source again)
+        Testing.Assert.AreEqual("5,3,8,6", where.Join(","))
+        Testing.Assert.AreEqual("10,6,16,2,12", select.Join(","))
+        Testing.Assert.AreEqual("7,8,9", from.Join(","))
+        Testing.Assert.AreEqual("", LinqTestBag.gone)
+        delete where                                              // the source dies with its query - and only then
+        Testing.Assert.AreEqual("w", LinqTestBag.gone)
+        Testing.Assert.AreEqual("10,6,16,2,12", select.Join(","))
+    }
+
+    [Test]
+    undefined ChainsKeepEveryLink() {
+        LinqTestBag.gone = ""
+        var chain = LinqTests.Bag("c").Where(n => n > 2).OrderBy(n => n % 3).ThenBy(n => n)
+        var two = [4, 5, 6, 7].Where(n => n > 4).Take(2)
+        var names = LinqTests.Pets().OrderBy(p => p.price).ThenByDescending(p => p.name).SelectMember(p => p.name)
+        var rest = LinqTests.Bag("r").SkipWhile(n => n != 8).TakeWhile(n => n != 6).Skip(1)
+        Testing.Assert.AreEqual("3,6,5,8", chain.Join(","))
+        Testing.Assert.AreEqual("5,6", two.Join(","))
+        Testing.Assert.AreEqual("dbeca", names.Join(""))
+        Testing.Assert.AreEqual("1", rest.Join(","))
+        Testing.Assert.AreEqual("", LinqTestBag.gone)
+        delete chain
+        delete rest
+        Testing.Assert.AreEqual("cr", LinqTestBag.gone)           // no link stays behind
+    }
+
+    [Test]
+    undefined SourceOfTheCallerIsNotTaken() {
+        LinqTestBag.gone = ""
+        var own = LinqTests.Bag("own")
+        var sorted = own.OrderBy(n => n)
+        var chained = own.Where(n => n > 4).Take(1)
+        var from = Linq.From(own).Skip(1)
+        Testing.Assert.AreEqual("1,3,5,6,8", sorted.Join(","))
+        Testing.Assert.AreEqual("5", chained.Join(","))
+        delete sorted
+        delete chained
+        delete from
+        Testing.Assert.AreEqual("", LinqTestBag.gone)
+        own.Add(0)
+        Testing.Assert.AreEqual(6, own.Count)
+    }
+
+    [Test]
+    undefined ThenByKeepsATemporaryReceiver() {
+        LinqTestBag.gone = ""
+        var first = LinqTests.Bag("f").OrderBy(n => n % 2)
+        var both = first.ThenBy(n => n)                           // (first is held: only read)
+        Testing.Assert.AreEqual("6,8,1,3,5", both.Join(","))
+        delete both
+        Testing.Assert.AreEqual("8,6,5,3,1", first.Join(","))
+        var kept = LinqTests.Bag("k").OrderBy(n => n % 2).ThenByDescending(n => n)
+        Testing.Assert.AreEqual("8,6,5,3,1", kept.Join(","))
+        Testing.Assert.AreEqual("", LinqTestBag.gone)
+        delete kept
+        Testing.Assert.AreEqual("k", LinqTestBag.gone)
+    }
+
+    [Test]
+    undefined SecondSequenceIsKept() {
+        LinqTestBag.gone = ""
+        var own = LinqTests.Bag("own")
+        var cat = LinqTests.Bag("a").Concat(LinqTests.Bag("b"))
+        var zip = own.Zip(LinqTests.Bag("c"), (int x, int y) => x * 10 + y)
+        var lit = [1, 2].Concat([7, 8])
+        var many = [1, 2].SelectMany(n => [n, n * 10])
+        var mine = LinqTests.Bag("d").Skip(4).Concat(own)
+        Testing.Assert.AreEqual("5,3,8,1,6,5,3,8,1,6", cat.Join(","))
+        Testing.Assert.AreEqual("55,33,88,11,66", zip.Join(","))
+        Testing.Assert.AreEqual("6,5,3,8,1,6", mine.Join(","))
+        Testing.Assert.AreEqual("1,2,7,8", lit.Join(","))
+        Testing.Assert.AreEqual("1,10,2,20", many.Join(","))
+        Testing.Assert.AreEqual("", LinqTestBag.gone)
+        delete cat
+        delete zip
+        delete mine
+        Testing.Assert.AreEqual(4, LinqTestBag.gone.length)       // a, b, c and d - not own
+        Testing.Assert.IsFalse(LinqTestBag.gone.Contains("o"))
+        Testing.Assert.AreEqual(5, own.Count)
+    }
+
+    static Query<int> OverALocal() {
+        var mine = LinqTests.Bag("l")
+        return mine.Where(n => n > 4)
+    }
+    static string Show(Query<int> q) { return q.Join(",") }
+
+    [Test]
+    undefined ReturnedAndPassedOn() {
+        LinqTestBag.gone = ""
+        var local = LinqTests.OverALocal()                        // (the local goes to the caller with the query that reads it)
+        Testing.Assert.AreEqual("5,8,6", local.Join(","))
+        Testing.Assert.AreEqual("3,1", LinqTests.Show(LinqTests.Bag("p").Where(n => n < 4).OrderDescending()))
+        Testing.Assert.AreEqual("p", LinqTestBag.gone)            // (the argument died with the call, the local lives)
+        var seen = ""
+        foreach (n in LinqTests.Bag("e").Where(n => n > 5).Order()) { seen = seen + n }
+        Testing.Assert.AreEqual("68", seen)
+        Testing.Assert.AreEqual("pe", LinqTestBag.gone)
+    }
+
+    // ---- every method of a query is there directly on an array and on a list (public: the owner, DECISIONS Nachtrag 22.12.2026)
+    [Test]
+    undefined EveryMethodDirectlyOnAnArray() {
+        int nums[] = [5, 3, 8, 1]
+        Testing.Assert.AreEqual("10,6,16,2", nums.Select(n => n * 2).Join(","))
+        Testing.Assert.AreEqual("5,3,8,1", nums.Join(","))
+        Testing.Assert.AreSequenceEqual([5, 3, 8, 1], nums.ToList())
+        Testing.Assert.AreSequenceEqual([5, 3, 8, 1], nums.ToArray())
+        Testing.Assert.AreEqual("5,3,8,1,7", nums.Concat([7]).Join(","))
+        Testing.Assert.AreEqual("6,5", nums.Zip([1, 2], (int a, int b) => a + b).Join(","))
+        Testing.Assert.AreEqual("5,50,3,30,8,80,1,10", nums.SelectMany(n => [n, n * 10]).Join(","))
+        LinqTestPet.keyCalls = 0
+        nums.ForEach((int n) => { LinqTestPet.keyCalls = LinqTestPet.keyCalls + n })
+        Testing.Assert.AreEqual(17, LinqTestPet.keyCalls)
+        Testing.Assert.AreEqual("5,8", nums.Where(n => n > 3).Join(","))
+        Testing.Assert.AreEqual("5,3", nums.Take(2).Join(","))
+        Testing.Assert.AreEqual("8,1", nums.Skip(2).Join(","))
+        Testing.Assert.AreEqual("5,3", nums.TakeWhile(n => n != 8).Join(","))
+        Testing.Assert.AreEqual("8,1", nums.SkipWhile(n => n != 8).Join(","))
+        Testing.Assert.AreEqual("1,8,3,5", nums.Reverse().Join(","))
+        Testing.Assert.AreEqual("5,3", [5, 3, 5].Distinct().Join(","))
+        Testing.Assert.AreEqual(5, nums.First())
+        Testing.Assert.AreEqual(8, nums.First(n => n > 5))
+        Testing.Assert.AreEqual(5, nums.FirstOrDefault(0))
+        Testing.Assert.AreEqual(0, nums.FirstOrDefault(n => n > 9, 0))
+        Testing.Assert.AreEqual(1, nums.Last())
+        Testing.Assert.AreEqual(8, nums.ElementAt(2))
+        Testing.Assert.IsTrue(nums.Any())
+        Testing.Assert.IsTrue(nums.Any(n => n == 8))
+        Testing.Assert.IsFalse(nums.All(n => n > 1))
+        Testing.Assert.IsTrue(nums.Contains(3))
+        Testing.Assert.AreEqual(4, nums.Count())
+        Testing.Assert.AreEqual(2, nums.Count(n => n > 3))
+        Testing.Assert.AreEqual(17, nums.Sum())
+        Testing.Assert.AreEqual(34, nums.Sum(n => n * 2))
+        Testing.Assert.AreEqual(1, nums.Min())
+        Testing.Assert.AreEqual(-8, nums.Min(n => -n))
+        Testing.Assert.AreEqual(8, nums.Max())
+        Testing.Assert.AreEqual(-1, nums.Max(n => -n))
+        Testing.Assert.AreEqual(4.25, nums.Average())
+        Testing.Assert.AreEqual(8.5, nums.Average(n => n * 2))
+        Testing.Assert.AreEqual(17, nums.Aggregate(0, (int acc, int n) => acc + n))
+        var pets = [new LinqTestPet("a", 20, 3), new LinqTestPet("b", 10, 5)]
+        Testing.Assert.AreEqual("ab", pets.SelectField(p => p.name).Join(""))
+        Testing.Assert.AreEqual("ab", pets.SelectMember(p => p.name).Join(""))
+        Testing.Assert.AreEqual("35", pets.SelectProperty(p => p.Age).Join(""))
+    }
+
+    [Test]
+    undefined EveryMethodDirectlyOnAList() {
+        var nums = new List<int>([5, 3, 8, 1])
+        Testing.Assert.AreEqual("10,6,16,2", nums.Select(n => n * 2).Join(","))
+        Testing.Assert.AreEqual("5,3,8,1", nums.Join(","))
+        Testing.Assert.AreSequenceEqual([5, 3, 8, 1], nums.ToList())
+        Testing.Assert.AreSequenceEqual([5, 3, 8, 1], nums.ToArray())
+        Testing.Assert.AreEqual("5,3,8,1,7", nums.Concat([7]).Join(","))
+        Testing.Assert.AreEqual("6,5", nums.Zip([1, 2], (int a, int b) => a + b).Join(","))
+        Testing.Assert.AreEqual("5,50,3,30,8,80,1,10", nums.SelectMany(n => [n, n * 10]).Join(","))
+        LinqTestPet.keyCalls = 0
+        nums.ForEach((int n) => { LinqTestPet.keyCalls = LinqTestPet.keyCalls + n })
+        Testing.Assert.AreEqual(17, LinqTestPet.keyCalls)
+        Testing.Assert.AreEqual("5,8", nums.Where(n => n > 3).Join(","))
+        Testing.Assert.AreEqual("5,3", nums.Take(2).Join(","))
+        Testing.Assert.AreEqual("8,1", nums.Skip(2).Join(","))
+        Testing.Assert.AreEqual("5,3", nums.TakeWhile(n => n != 8).Join(","))
+        Testing.Assert.AreEqual("8,1", nums.SkipWhile(n => n != 8).Join(","))
+        Testing.Assert.AreEqual("1,8,3,5", nums.Reverse().Join(","))
+        Testing.Assert.AreEqual("5,3", new List<int>([5, 3, 5]).Distinct().Join(","))
+        Testing.Assert.AreEqual(5, nums.First())
+        Testing.Assert.AreEqual(8, nums.First(n => n > 5))
+        Testing.Assert.AreEqual(5, nums.FirstOrDefault(0))
+        Testing.Assert.AreEqual(0, nums.FirstOrDefault(n => n > 9, 0))
+        Testing.Assert.AreEqual(1, nums.Last())
+        Testing.Assert.AreEqual(8, nums.ElementAt(2))
+        Testing.Assert.IsTrue(nums.Any())
+        Testing.Assert.IsTrue(nums.Any(n => n == 8))
+        Testing.Assert.IsFalse(nums.All(n => n > 1))
+        Testing.Assert.AreEqual(4, nums.Count())
+        Testing.Assert.AreEqual(2, nums.Count(n => n > 3))
+        Testing.Assert.AreEqual(17, nums.Sum())
+        Testing.Assert.AreEqual(34, nums.Sum(n => n * 2))
+        Testing.Assert.AreEqual(1, nums.Min())
+        Testing.Assert.AreEqual(-8, nums.Min(n => -n))
+        Testing.Assert.AreEqual(8, nums.Max())
+        Testing.Assert.AreEqual(-1, nums.Max(n => -n))
+        Testing.Assert.AreEqual(4.25, nums.Average())
+        Testing.Assert.AreEqual(8.5, nums.Average(n => n * 2))
+        Testing.Assert.AreEqual(17, nums.Aggregate(0, (int acc, int n) => acc + n))
+        var pets = LinqTests.Pets()
+        Testing.Assert.AreEqual("abcde", pets.SelectField(p => p.name).Join(""))
+        Testing.Assert.AreEqual("abcde", pets.SelectMember(p => p.name).Join(""))
+        Testing.Assert.AreEqual("35153", pets.SelectProperty(p => p.Age).Join(""))
+    }
+}
+
+// A list that reports when it is destroyed (`gone`: the names, in that order)
+class LinqTestBag : List<int> {
+    public static string gone
+    string name
+    construct(string name, int items[]) : base(items) { this.name = name }
+    destruct() { LinqTestBag.gone = LinqTestBag.gone + this.name }
 }
 
 class LinqTestPet {
@@ -112,5 +326,6 @@ class LinqTestPet {
     public string name
     public int price
     public int age
+    public int Age { get { return this.age } }
     construct(string name, int price, int age) { this.name = name; this.price = price; this.age = age }
 }
