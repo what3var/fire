@@ -92,3 +92,8 @@ and of generic objects get their full element type with DECISIONS Nachtrag 22.12
 3. **An untyped array through `any` into a typed overload:** accept it when every element fits (proposed, like `x!int[]` today), or refuse it
    and take only an `any[]` overload?
 4. **Feature level:** a new level for the full-type descriptors means an older VM refuses new programs (as with levels 2 and 3). In order?
+
+Decided on 22 December 2026 (DECISIONS, Nachtrag 22.12.2026): point 1 - all of it together; point 2 - an empty literal needs a cast or a
+typed variable (a compile error otherwise), a literal with values is a `float[]` when it holds a float value (a number with a decimal point,
+`1.0` too) and an `int[]` otherwise, as the type checker types it today; point 4 - a new feature level is in order. Point 3 is open, and so
+is the owner's thought whether a literal without `undefined` should be an array of defined elements.

@@ -32,6 +32,21 @@ beide arrays akzeptiert werden.
 
 Vorschlag zu Punkt 1: [ARRAY_OVERLOADS](spec/ARRAY_OVERLOADS.md) (22.12.2026, noch nicht gebaut; die offenen Punkte in Abschnitt 6 entscheidet der Besitzer).
 
+**Nachfragen** (ARRAY_OVERLOADS Abschnitt 6): (1) Umfang: Typargumente und Lambda-Signaturen gleich mit in die Signatur, oder zuerst nur
+Arrays? (2) Mehrdeutiges Literal (`S.F([])`, `S.F([1, 2])` bei `int[]` und `float[]`): Compilerfehler oder die zuerst deklarierte Überladung?
+(3) Ein untypisiertes Array über `any` in eine typisierte Überladung: annehmen, wenn jedes Element passt, oder nur in eine `any[]`-Überladung?
+(4) Eine neue Feature-Stufe für die Deskriptoren (eine ältere VM lehnt neue Programme ab): in Ordnung?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"1: Definitiv alles zusammen.
+2: Bei leerem Literal sollten wir einen cast oder eine typisierte variable verlangen. Bei literalen mit werten würde ich folgendes vorschlagen:
+Der tc leitet her ob die werte int oder float sind. (float: mit nachkommastelle, auch "1.0") Wenn das literal einen float wert enthält, ist es
+ein float-array. sonst ein int-array. außerdem sollten wir überlegen, ob es ein defined array wird, wenn kein undefined enthalten ist.
+3: Kannst du mir ein genaues beispiel geben? Ich bin mir unsicher, ob wir einen cast brauchen
+4: Ja, das ist ok."**
+
+Stand: Punkt 3 ist noch offen (Beispiel folgt), ebenso die Überlegung zum "defined array" aus Punkt 2. Gemessen zu Punkt 2: die Typprüfung
+typisiert ein Literal mit Werten schon heute so (`[1, 2]` ist `int[]`, `[1, 2.5]` ist `float[]`).
+
 ### Nachtrag 21.12.2026 (7): Typargumente bei `new`, `is generic`, Ergebnis eines `undefined lambda`
 
 **Fragen** (aus der Messung zu Punkt 5 von Nachtrag (6): 326 deklarierte Typen ohne Typargument, 348 `new X()` ohne, 6 mit voll typisiertem
