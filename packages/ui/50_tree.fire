@@ -105,9 +105,9 @@ namespace UI {
         // UI.DragData (undefined: no drag). OnNodeDragOver(node, data) says what a drop on the node (undefined: next to the rows) would do (UI.DropEffect;
         // undefined: Copy), OnNodeDrop(node, data) takes the drop. While the pointer is over a node that a drop would take, its row is framed (`dropNode`).
         // Ctrl during the drag: `UI.Keyboard.Shortcut(root.modifiers)`. The generic OnDragStart/OnDragOver/OnDrop of Element work too (with NodeAt).
-        public undefined lambda<List<UI.TreeNode>> OnNodeDragStart
-        public undefined lambda<UI.TreeNode, UI.DragData> OnNodeDragOver
-        public undefined lambda<UI.TreeNode, UI.DragData> OnNodeDrop
+        public any lambda<List<UI.TreeNode>> OnNodeDragStart
+        public any lambda<UI.TreeNode, UI.DragData> OnNodeDragOver
+        public any lambda<UI.TreeNode, UI.DragData> OnNodeDrop
         [NoMarkup]
         public TreeNode DropNode
         // While a drag is over the tree: DragAutoScroll scrolls it when the pointer is near the top or bottom edge (faster the closer to the edge, also while

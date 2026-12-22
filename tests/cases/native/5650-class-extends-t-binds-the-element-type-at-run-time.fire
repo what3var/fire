@@ -1,0 +1,76 @@
+// `class extends T[]` (docs/spec/ARRAY_EXTENSIONS.md 2-4): 'T' is the element type of the array a method is called on - for the type checker and,
+// through 'any', at run time from the element type the array carries; buffers have the methods too ('byte' is an int at run time, 'word')
+class Dog { public string Name; construct(string n) { this.Name = n } }
+class extends E[] {
+    public E Head() { return this[0] }
+    public int Hits(bool lambda<E> pred) {
+        int n = 0
+        foreach (x in this) { if (pred(x)) { n++ } }
+        return n
+    }
+    public List<R> Map<R>(R lambda<E> fn) {
+        var r = new List<R>()
+        foreach (x in this) { r.Add(fn(x)) }
+        return r
+    }
+    public E[] Same() { return this }
+    public List<E> Own() { return new List<E>() }
+}
+// (a second block with its own name for the element type)
+class extends T[] {
+    public T Tail() { return this[this.length - 1] }
+}
+class U {
+    public static undefined Show(string what, any a) {
+        any l = a.Own()
+        print(what + ": " + (l is of List<int>) + (l is of List<string>) + (l is of List<Dog>) + (l is of List<float>) + (l is of List<bool>) + (l is of List<char>))
+        try { print(a.Hits((string s) => s == "x")) } catch (Exception e) { print(e.Message) }
+    }
+}
+int nums[] = [1, 2, 3]
+int h = nums.Head()
+print(h + nums.Tail())
+print(nums.Hits((int n) => n > 1))
+Dog dogs[] = [new Dog("Rex"), new Dog("Bo")]
+print(dogs.Hits((Dog d) => d.Name == "Rex"))
+string name = dogs.Tail().Name
+print(name)
+List<string> names = dogs.Map((Dog d) => d.Name)
+print(names.Count)
+print(nums.Same().length)
+List<int> own = nums.Own()
+own.Add(4)
+print(own.Count)
+any a = nums
+print(a.Hits((int n) => n > 2))
+any viaAny = a.Own()
+try { viaAny.Add("x"); print("added") } catch (Exception e) { print(e.Message) }
+byte buf[] = new byte[3]
+buf[0] = 7
+print(buf.Head())
+print(buf.Hits((byte b) => b == 7))
+string texts[] = ["a", "x"]
+float fs[] = [1.5]
+bool bs[] = [true]
+char cs[] = ['a']
+word ws[] = new word[2]
+any mixed[] = [1, "x"]
+int grid[][] = [[1], [2]]
+U.Show("int", nums)
+U.Show("string", texts)
+U.Show("Dog", dogs)
+U.Show("float", fs)
+U.Show("bool", bs)
+U.Show("char", cs)
+U.Show("byte", buf)
+U.Show("word", ws)
+U.Show("any", mixed)
+U.Show("int[]", grid)
+print(mixed.Hits((any x) => x is of int))
+// (an array of arrays carries no element type at run time: 'E' is 'any' there, for the type checker too)
+print(grid.Hits(row => row.length == 1))
+print(grid.Hits((any row) => row.length == 1))
+// (through 'any' on an array without an element type: the lambda checks what it is called with)
+any m = mixed
+try { print(m.Hits((int n) => n > 0)) } catch (Exception e) { print(e.Message) }
+//# name: class extends T[]: the element type is bound for the type checker and at run time, also for buffers

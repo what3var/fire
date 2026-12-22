@@ -1918,7 +1918,14 @@ static FcList* ArrayExtensionCandidates(FcTC* t, const FcST* target, const char*
     if (target->kind != STK_Array || ext == NULL || !ext->typeParams || ext->typeParams->count != 1) return candidates;
     if (BuiltinValueMethod(target, name, &min, &max, &gap) && argc >= min && argc <= max && argc != gap) return candidates;
     elem = fcListNew(TC_);
-    fcListAdd(TC_, elem, (void*)(target->element != NULL ? target->element : ST_DYNAMIC));
+    /* (`T` is the element type where the array carries it at run time too - a number, a bool, a char, a string, an enum, a class or an interface, a
+     * buffer's byte or word; an array of arrays, of lambdas or of `any` carries none: `T` is not known there, as at run time, so that a call the type
+     * checker lets pass does not fail in the method's own checks - SPEC 5.5.1) */
+    {
+        const FcST* e = target->element;
+        bool carried = e != NULL && (stIsValueKind(e) || e->kind == STK_String || e->kind == STK_Enum || e->kind == STK_Class || e->kind == STK_Dynamic);
+        fcListAdd(TC_, elem, (void*)(carried ? e : ST_DYNAMIC));
+    }
     map = MapFor(t, ext->typeParams, elem);
     for (i = 0; i < ext->members->count; i++) {
         FcMethodDecl* m = (FcMethodDecl*)ext->members->items[i];
@@ -2166,6 +2173,15 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         } else if (!staticCall && target->kind == STK_Array) {
             candidates = ArrayExtensionCandidates(t, target, m->name, c->args->count);
             if (candidates->count > 0) virtualCall = false; else candidates = NULL;
+            /* (the receiver is the method's `T this[]`: typed like a parameter of that type, see arrayReceivers) */
+            if (candidates != NULL && t->treeTypes == NULL && t->rr->arrayReceivers != NULL) {
+                const FcST* e = target->element;
+                FcTypeRef* ref = e != NULL && !MayBeBuffer(target) && e->typeParam == NULL && !e->raw && (e->unit == NULL || fcUIsUnitless(e->unit)) && !e->anyUnit
+                    && (e->kind == STK_Int || e->kind == STK_Float || e->kind == STK_Bool || e->kind == STK_Char || e->kind == STK_String || e->kind == STK_Enum || e->kind == STK_Class)
+                    ? TypeRefOfST(t, target) : NULL;   /* (of the array: it has the width of an `int[8] a[]`) */
+                if (ref != NULL && ref->arrayRank == 1) ref->arrayRank = 0; else ref = NULL;
+                if (ref != NULL) fcDictPut(t->rr->arrayReceivers, c, ref); else fcDictRemove(t->rr->arrayReceivers, c);
+            }
         }
     } else if (c->callee->kind == EK_IdentifierExpr && fcDictGet(t->refs, c->callee) && ((FcResolvedRef*)fcDictGet(t->refs, c->callee))->kind == RR_Native
                && t->nativeReturns && fcDictGet(t->nativeReturns, ((FcIdentifierExpr*)c->callee)->name)) {

@@ -432,12 +432,12 @@ class Query<T> : IEnumerable<T> {
         return n
     }
     public T Sum() {
-        var s = 0
+        any s = 0   // (the sum of floats is a float: the type of the elements decides)
         foreach (x in this) { s = s + x }
         return s
     }
     public R Sum<R>(R lambda<T> fn) {
-        var s = 0
+        any s = 0   // (the sum of floats is a float: the type of the elements decides)
         foreach (x in this) { s = s + fn(x) }
         return s
     }
@@ -531,46 +531,47 @@ class extends List<T> {
     List<T> ToList() { return new List<T>(this.ToArray()) }
 }
 
+// Arrays (and buffers): `T` is the element type of the array the method is called on (docs/spec/ARRAY_EXTENSIONS.md).
 class extends T[] {
-    public Query<any> Where(bool lambda<any> pred) { return Linq.From(this).Where(pred) }
-    Query<R> Select<R>(R lambda<any> fn) { return Linq.From(this).Select(fn) }
+    public Query<T> Where(bool lambda<T> pred) { return Linq.From(this).Where(pred) }
+    Query<R> Select<R>(R lambda<T> fn) { return Linq.From(this).Select(fn) }
     public Query<any> SelectField(lambda field<class> sel) { return Linq.From(this).SelectField(sel) }
     public Query<any> SelectProperty(lambda property<class> sel) { return Linq.From(this).SelectProperty(sel) }
     public Query<any> SelectMember(lambda member<class> sel) { return Linq.From(this).SelectMember(sel) }
-    Query<any> SelectMany(any lambda<any> fn) { return Linq.From(this).SelectMany(fn) }
-    Query<any> Take(defined int n) { return Linq.From(this).Take(n) }
-    Query<any> Skip(defined int n) { return Linq.From(this).Skip(n) }
-    Query<any> TakeWhile(bool lambda<any> pred) { return Linq.From(this).TakeWhile(pred) }
-    Query<any> SkipWhile(bool lambda<any> pred) { return Linq.From(this).SkipWhile(pred) }
-    Query<any> Concat(IEnumerable<any> other) { return Linq.From(this).Concat(other) }
-    Query<R> Zip<U, R>(IEnumerable<U> other, R lambda<any, U> fn) { return Linq.From(this).Zip(other, fn) }
-    public Query<any> OrderBy(any lambda<any> key) { return Linq.From(this).OrderBy(key) }
-    Query<any> OrderByDescending(any lambda<any> key) { return Linq.From(this).OrderByDescending(key) }
-    Query<any> Reverse() { return Linq.From(this).Reverse() }
-    Query<any> Distinct() { return Linq.From(this).Distinct() }
-    any[] ToArray() { return Linq.From(this).ToArray() }
-    public any First() { return Linq.From(this).First() }
-    public any First(bool lambda<any> pred) { return Linq.From(this).First(pred) }
-    any FirstOrDefault(any fallback) { return Linq.From(this).FirstOrDefault(fallback) }
-    any FirstOrDefault(bool lambda<any> pred, any fallback) { return Linq.From(this).FirstOrDefault(pred, fallback) }
-    any Last() { return Linq.From(this).Last() }
-    any ElementAt(defined int index) { return Linq.From(this).ElementAt(index) }
+    Query<any> SelectMany(any lambda<T> fn) { return Linq.From(this).SelectMany(fn) }
+    public Query<T> Take(defined int n) { return Linq.From(this).Take(n) }
+    public Query<T> Skip(defined int n) { return Linq.From(this).Skip(n) }
+    public Query<T> TakeWhile(bool lambda<T> pred) { return Linq.From(this).TakeWhile(pred) }
+    public Query<T> SkipWhile(bool lambda<T> pred) { return Linq.From(this).SkipWhile(pred) }
+    Query<T> Concat(IEnumerable<T> other) { return Linq.From(this).Concat(other) }
+    Query<R> Zip<U, R>(IEnumerable<U> other, R lambda<T, U> fn) { return Linq.From(this).Zip(other, fn) }
+    public Query<T> OrderBy(any lambda<T> key) { return Linq.From(this).OrderBy(key) }
+    public Query<T> OrderByDescending(any lambda<T> key) { return Linq.From(this).OrderByDescending(key) }
+    public Query<T> Reverse() { return Linq.From(this).Reverse() }
+    public Query<T> Distinct() { return Linq.From(this).Distinct() }
+    T[] ToArray() { return Linq.From(this).ToArray() }
+    public T First() { return Linq.From(this).First() }
+    public T First(bool lambda<T> pred) { return Linq.From(this).First(pred) }
+    public T FirstOrDefault(T fallback) { return Linq.From(this).FirstOrDefault(fallback) }
+    public T FirstOrDefault(bool lambda<T> pred, T fallback) { return Linq.From(this).FirstOrDefault(pred, fallback) }
+    public T Last() { return Linq.From(this).Last() }
+    public T ElementAt(defined int index) { return Linq.From(this).ElementAt(index) }
     public bool Any() { return Linq.From(this).Any() }
-    public bool Any(bool lambda<any> pred) { return Linq.From(this).Any(pred) }
-    bool All(bool lambda<any> pred) { return Linq.From(this).All(pred) }
+    public bool Any(bool lambda<T> pred) { return Linq.From(this).Any(pred) }
+    public bool All(bool lambda<T> pred) { return Linq.From(this).All(pred) }
     public defined int Count() { return Linq.From(this).Count() }
-    public defined int Count(bool lambda<any> pred) { return Linq.From(this).Count(pred) }
-    public any Sum() { return Linq.From(this).Sum() }
-    public R Sum<R>(R lambda<any> fn) { return Linq.From(this).Sum(fn) }
-    any Min() { return Linq.From(this).Min() }
-    R Min<R>(R lambda<any> fn) { return Linq.From(this).Min(fn) }
-    any Max() { return Linq.From(this).Max() }
-    R Max<R>(R lambda<any> fn) { return Linq.From(this).Max(fn) }
-    defined float Average() { return Linq.From(this).Average() }
-    defined float Average(any lambda<any> fn) { return Linq.From(this).Average(fn) }
-    A Aggregate<A>(A seed, A lambda<A, any> fn) { return Linq.From(this).Aggregate(seed, fn) }
-    bool Contains(any value) { return Linq.From(this).Contains(value) }
-    undefined ForEach(any lambda<any> fn) { return Linq.From(this).ForEach(fn) }
+    public defined int Count(bool lambda<T> pred) { return Linq.From(this).Count(pred) }
+    public T Sum() { return Linq.From(this).Sum() }
+    public R Sum<R>(R lambda<T> fn) { return Linq.From(this).Sum(fn) }
+    public T Min() { return Linq.From(this).Min() }
+    public R Min<R>(R lambda<T> fn) { return Linq.From(this).Min(fn) }
+    public T Max() { return Linq.From(this).Max() }
+    public R Max<R>(R lambda<T> fn) { return Linq.From(this).Max(fn) }
+    public defined float Average() { return Linq.From(this).Average() }
+    public defined float Average(any lambda<T> fn) { return Linq.From(this).Average(fn) }
+    public A Aggregate<A>(A seed, A lambda<A, T> fn) { return Linq.From(this).Aggregate(seed, fn) }
+    public bool Contains(T value) { return Linq.From(this).Contains(value) }
+    undefined ForEach(any lambda<T> fn) { return Linq.From(this).ForEach(fn) }
     string Join(string separator) { return Linq.From(this).Join(separator) }
-    generic List ToList() { return new List<any>(this) }
+    List<T> ToList() { return new List<T>(this) }
 }

@@ -1361,6 +1361,14 @@ static const char* HoldsExpr(FgGen* g, const char* value, const FgCond* c);
 static const char* TArgOfExpr(FgGen* g, const char* cls, int k, const char* ownerObj) {
     const char* key = fcFmt(g->c, "%s\x01%d", cls, k);
     if (!fcDictHas(g->targOfs, key)) { FgNameArgc* na; fgPermIn(g); na = (FgNameArgc*)fcAlloc(g->c, sizeof *na); na->name = fcStr(g->c, cls); na->argc = k; fcDictPut(g->targOfs, key, na); fgPermOut(g); }
+    /* (`class extends T[]`: the owner is an array or a buffer, no object - its element type, by the value; the function is TArgTables', ARRAY_EXTENSIONS 4) */
+    if (streq0(cls, "$array")) {
+        const char* value = NULL;
+        size_t n = strlen(ownerObj);
+        if (strncmp(ownerObj, "objAt(", 6) == 0 && n > 7 && ownerObj[n - 1] == ')' && strchr(ownerObj + 6, '(') == NULL) value = fcStrN(g->c, ownerObj + 6, n - 7);
+        else if (strstr(ownerObj, "self") != NULL) value = "self";
+        return value ? fcFmt(g->c, "%s(%s)", TArgOfFn(g, cls, k), value) : "((const TArg*)NULL)";
+    }
     return fcFmt(g->c, "%s(%s)", TArgOfFn(g, cls, k), ownerObj);
 }
 
@@ -1834,6 +1842,45 @@ static const char* TArgAsArgFn(FgGen* g, const char* head) {
     fcBufStr(&sb, "    return NULL;\n}\n");
     return fcBufDone(g->c, &sb);
 }
+/* The element type of an array or a buffer as a type argument - the `T` of `class extends T[]` (docs/spec/ARRAY_EXTENSIONS.md 4): by the value, since an
+ * array is no object. A typed array of numbers gives `int`/`float`/`bool`/`char`, one of a class (a string, an enum, an interface) that type, a buffer
+ * `int` (bytes) or `word`; NULL where the array carries none (`any a[]`, arrays of arrays): not known, as in the VM (vmTypeArgOfAt). */
+static const char* ArrayTArgOf(FgGen* g, int k) {
+    FcBuf sb = {0};
+    FcList* names = fgSortedKeys(g->c, g->arrClasses, true);
+    FcList* refs = fcListNew(g->c);
+    FcList* ids = fcListNew(g->c);
+    const char* fn = TArgOfFn(g, "$array", k);
+    const char* refInt = TArgRef(g, "int");
+    const char* refFloat = TArgRef(g, "float");
+    const char* refBool = TArgRef(g, "bool");
+    const char* refChar = TArgRef(g, "char");
+    const char* refWord = TArgRef(g, "word");
+    int i;
+    /* (the type arguments first: one of them can add an array class) */
+    for (i = 0; i < names->count; i++) {
+        const char* text = (const char*)names->items[i];
+        const char* single = fgSpecSingleName(FG_SPEC(fgAeClassText(g->c, text)));   /* (the key is a DeclaredType text; the type argument is the name) */
+        void* v;
+        if (!single || !*single || !fcDictTry(g->arrClasses, text, &v)) continue;
+        fcListAdd(g->c, refs, (void*)TArgRef(g, single));
+        fcListAdd(g->c, ids, v);
+    }
+    fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg* %s(Value v) {\n", fn);
+    fcBufStr(&sb, "    const ArrTyped* t_;\n");
+    if (k != 0) { fcBufStr(&sb, "    (void)v; (void)t_;\n    return NULL;\n}\n"); return fcBufDone(g->c, &sb); }
+    fcBufFmt(&sb, "    if (v.kind == K_Buffer) return bufOf(v)->elem == 1 ? %s : %s;\n", refInt, refWord);
+    fcBufStr(&sb, "    if (v.kind != K_Array || (t_ = arrOf(v)->typed) == NULL) return NULL;\n");
+    fcBufStr(&sb, "    if (t_->flags & TU_CLASS) {\n");
+    for (i = 0; i < refs->count; i++) fcBufFmt(&sb, "        if (t_->unit == (uint32_t)%s) return %s;\n", ArrClassC(g, FC_VALI(ids->items[i])), (const char*)refs->items[i]);
+    fcBufStr(&sb, "        return NULL;\n    }\n");
+    fcBufStr(&sb, "    switch (t_->elem) {\n");
+    fcBufFmt(&sb, "        case E_I8: case E_I16: case E_I32: case E_I64: case E_U8: return %s;\n", refInt);
+    fcBufFmt(&sb, "        case E_F8: case E_F16: case E_F32: case E_F64: return %s;\n", refFloat);
+    fcBufFmt(&sb, "        case E_Bool: return %s;\n        case E_Char: return %s;\n", refBool, refChar);
+    fcBufStr(&sb, "        default: return NULL;\n    }\n}\n");
+    return fcBufDone(g->c, &sb);
+}
 static const char* TArgTables(FgGen* g, bool withTargOf) {
     FcBuf targOfCode = {0};
     FcBuf viewCode = {0};
@@ -1861,6 +1908,7 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
             FcList* caseIds = fcListNew(g->c);
             FcList* caseExprs = fcListNew(g->c);
             FcList* groups = fcListNew(g->c);
+            if (streq0(cls, "$array")) { fcBufStr(&targOfCode, ArrayTArgOf(g, k)); continue; }
             if (Modular) { fcBufStr(&targOfCode, ModTArgOf(g, cls, k)); continue; }
             for (ci = 0; ci < g->classList->count; ci++) {
                 FgClassInfo* info = (FgClassInfo*)g->classList->items[ci];

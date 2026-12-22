@@ -1,0 +1,46 @@
+// `class extends T[]`: at a call the type checker binds 'T' to the element type of the array's static type and checks the call like one of a
+// method of List<int> (docs/spec/ARRAY_EXTENSIONS.md 3)
+class Dog { public string Name; construct(string n) { this.Name = n } }
+class Cat { }
+class extends T[] {
+    public T Head() { return this[0] }
+    public T[] Same() { return this }
+    public List<T> Listed() { return new List<T>() }
+    public undefined Put(T value) { this[0] = value }
+    public int Hits(bool lambda<T> pred) { return 0 }
+    public undefined Field(int n) { }
+}
+int nums[] = [1, 2, 3]
+Dog dogs[] = [new Dog("Rex")]
+int grid[][] = [[1], [2]]
+any mixed[] = [1, "a"]
+byte buf[] = new byte[2]
+int a = nums.Head()
+Dog d = dogs.Head()
+// (an array of arrays carries no element type at run time: 'T' is 'any' there - a result wants a cast, a lambda takes 'any')
+int row[] = grid.Head()!int[]
+print(grid.Hits(r => true))
+any m = mixed.Head()
+int b = buf.Head()
+List<int> li = nums.Listed()
+List<Dog> ld = dogs.Listed()
+int same[] = nums.Same()
+nums.Put(4)
+dogs.Put(new Dog("Bo"))
+Dog wrong1 = nums.Head()
+int wrong2 = dogs.Head()
+int wrong3[] = grid.Head()
+print(grid.Hits((int r[]) => true))
+print(mixed.Hits((int n) => true))
+print(nums.Hits((int n) => true))
+print(dogs.Hits((Dog x) => true))
+print(buf.Hits((byte x) => true))
+List<string> wrong4 = nums.Listed()
+string wrong5[] = nums.Same()
+nums.Put(new Cat())
+dogs.Put(5)
+dogs.Put(new Cat())
+nums.Field()
+nums.Nope()
+//# types: strict
+//# name: types: class extends T[] - results and parameters are checked with the element type

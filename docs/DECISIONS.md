@@ -32,6 +32,21 @@ erlauben mit dem Verhalten aus (b), oder nur bei `is`?
 
 **Antwort des Besitzers, 21.12.2026** (wörtlich): **"Überall erlauben"**
 
+**Umgesetzt** (22.12.2026): (1) Eine generische Klasse oder Schnittstelle ohne Typargumente ist der Fehler `TC045`, in Lax und Strict: im
+deklarierten Typ (Variable, Feld, Parameter, Rückgabe, Lambda-Typ, Typargument), bei `new X()`, in der Basisliste, im Cast und bei `is of X`. Die
+Meldung nennt die Form (`new List<int>()`, `generic List`, `is generic List`). Frei bleiben der statische Zugriff (`List.Of(...)`) und eine nicht
+generische Klasse gleichen Namens neben der generischen. `class extends List` heißt `class extends List<T>` (die Namen gehören der Erweiterung, die
+Anzahl muss stimmen). (2) `generic X` ist ein Typ überall, wo ein Typ steht, dazu `x is generic X [name]` und `x!generic X`: jedes `X<…>` passt ohne
+Cast hinein, heraus in ein `X<int>` nur mit Cast (wie aus `any`: Lax Warnung, Strict Fehler); Lesen liefert `any`, Schreiben prüft die Laufzeit
+gegen das echte Typargument. `generic` ist nur vor einem Klassennamen ein Wort; `generic Dog` einer nicht generischen Klasse ist `TC046`,
+`new generic List()` ein Fehler. (3) Ein Lambda, das einen Wert liefert, passt in ein `undefined lambda<…>`; der Aufruf liefert nichts (`TC019`,
+wenn das Ergebnis benutzt wird). Dazu: der Hinweis von `TC001`/`TC002` für ein Lambda aus `any` nennt `raw!lambda`. Das ganze Repo ist umgestellt
+(Prelude, Pakete, spark, Beispiele, Vorlagen, Testfälle, Doku, der Markup-Generator): echtes Typargument, wo es klar war, `generic X`, wo irgendeine
+Instanz gemeint ist, `X<any>` für gemischte Werte. Editor: `UI.Code.FireLexer` färbt `generic` vor einem Klassennamen, die Vervollständigung bietet
+es an. Offen geblieben: `new X[n]`, `x!X[]` und `is of X[]` einer generischen Klasse verlangen keine Typargumente; ein Lambda-Typ kann als
+Rückgabetyp nur `generic X` nennen (`List<int> lambda<int>` kennt der Parser nicht). ([SPEC](spec/SPEC.md) 5.5, 5.8, [TYPES](spec/TYPES.md),
+[TYPING](spec/TYPING.md); Fälle types 3200-3207, native 5647-5649.)
+
 ### Nachtrag 21.12.2026 (6): Rückgabetyp im Lambda-Cast, Lücken der Lambda-Prüfung, Typargumente sind Pflicht
 
 **Fragen** (aus der Umsetzung von Nachtrag (5)): (1) Wie schreibt man einen Rückgabetyp im Lambda-Cast (`x!lambda<int>` nennt nur Parameter)?
@@ -109,7 +124,7 @@ müsste auch schon bei der übergabe an den konstruktor werfen. Das sollte auf j
 
 **Antwort des Besitzers, 21.12.2026** (wörtlich): **"Die Erweiterung, wie du sie beschreibst, wäre schön."**
 
-Vorschlag dazu: [ARRAY_EXTENSIONS](spec/ARRAY_EXTENSIONS.md) (21.12.2026, noch nicht gebaut; die offenen Punkte in Abschnitt 7 entscheidet der Besitzer).
+Vorschlag dazu: [ARRAY_EXTENSIONS](spec/ARRAY_EXTENSIONS.md) (21.12.2026; gebaut am 22.12.2026, siehe unten).
 
 **Fragen** (ARRAY_EXTENSIONS Abschnitt 7): (1) `class extends array` behalten (als `any[]`) oder Fehler? (2) Konkrete Elementtypen (`class extends
 int[]`)? (3) Gilt `class extends T[]` auch für Puffer (`T` = `byte`/`word`)? (4) Constraints an Methoden der Erweiterung (`T Sum() where T is of
@@ -120,6 +135,17 @@ float`) später, zusammen mit "Constraints nach Namen"? (5) Reihenfolge mit Punk
 3: Ja, bitte
 4: Das ist ein plan. die reihen wir zusammen ein.
 punkt 5 würde ich dann auch zusammen damit bauen"**
+
+**Umgesetzt** (22.12.2026): `class extends T[]` erweitert jedes Array und jeden Puffer; `T` ist der Elementtyp des Arrays, auf dem die Methode läuft
+(Puffer: `byte`, zur Laufzeit `int`, bzw. `word`). `class extends array` ist ein Fehler, der die neue Form nennt, `class extends int[]` (und
+`class extends Dog[]` eines Typs derselben Datei) ebenso; Constraints an den Methoden gibt es noch nicht. Der Typprüfer bindet `T` beim Aufruf an den
+Elementtyp, zur Laufzeit kommt `T` aus dem Elementtyp, den das Array trägt (VM und nativ gleich); ein Aufruf auf einem Array mit statisch bekanntem
+Elementtyp typisiert den Empfänger vorher wie ein Parameter `int a[]`, damit auch ein noch untypisiertes Literal (`var a = [1, 2]`) dasselbe `T`
+bindet. linq nutzt die Form (`Where(bool lambda<T> pred)`, `Query<T>`, `T First()`); `nums.Where((int n) => ...)` geht wieder. **Anders als im
+Vorschlag:** Für ein Array von Arrays oder von Lambdas (`int[][]`) trägt die Laufzeit keinen Elementtyp, dort ist `T` auch für den Typprüfer `any`
+(Abschnitt 3 wollte `int[]`); über `any` auf einem Array ohne Elementtyp wird ein `lambda<T>` beim Aufruf nicht geprüft (Abschnitt 4 wollte die
+`ArgumentException`). **Nicht gebaut:** Abschnitt 5, die Überladungsauswahl nach dem Elementtyp (`F(int[])` neben `F(string[])` bleibt eine doppelte
+Definition). ([ARRAY_EXTENSIONS](spec/ARRAY_EXTENSIONS.md) "As built", [SPEC](spec/SPEC.md) 5.5.1; Fälle types 3208-3212, native 5650-5651.)
 
 **Umgesetzt** (21.12.2026; Fragen 1, 2 und 3b - 3a ist offen): (2) Jede Stelle, an der ein Lambda in eine Lambda-Deklaration geht, prüft Anzahl und
 Typen seiner Parameter wie eine Deklaration (`CheckLambdaSignature`, `CheckLambdaTypes`): auch die Zuweisung an eine vorhandene Variable, ein Feld (auch

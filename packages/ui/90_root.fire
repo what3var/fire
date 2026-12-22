@@ -61,7 +61,7 @@ namespace UI {
         // A lambda (width, height) that is called after the interface has been brought to a new window size (see autoResize)
         public undefined lambda<int, int> OnResize
         // Sees every key first (key, modifier): when it returns true, the key is used up and no element gets it (a dialog takes Escape this way)
-        public undefined lambda<UI.Keys, UI.KeyMods> OnKeyPreview
+        public any lambda<UI.Keys, UI.KeyMods> OnKeyPreview
         // Takes what an element's handler, Poll or Draw throws while the root hands out an event or brings the interface up to date (a lambda with
         // the exception): the program goes on with the next event and the next cycle - an application with plugins (spark) closes what threw.
         // Without it an exception goes on to the caller, as before. Clips and the painting mark of the frame that threw are put back.

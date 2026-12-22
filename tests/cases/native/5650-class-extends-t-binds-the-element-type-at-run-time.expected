@@ -1,0 +1,35 @@
+4
+2
+1
+Bo
+2
+3
+1
+1
+Parameter 'value' is of type T (int), not String.
+7
+1
+int: TrueFalseFalseFalseFalseFalse
+The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes.
+string: FalseTrueFalseFalseFalseFalse
+1
+Dog: FalseFalseTrueFalseFalseFalse
+The lambda takes 'string' as parameter 1, its declaration passes 'Dog' - a lambda must take every value its declaration passes.
+float: FalseFalseFalseTrueFalseFalse
+The lambda takes 'string' as parameter 1, its declaration passes 'float' - a lambda must take every value its declaration passes.
+bool: FalseFalseFalseFalseTrueFalse
+The lambda takes 'string' as parameter 1, its declaration passes 'bool' - a lambda must take every value its declaration passes.
+char: FalseFalseFalseFalseFalseTrue
+The lambda takes 'string' as parameter 1, its declaration passes 'char' - a lambda must take every value its declaration passes.
+byte: TrueFalseFalseFalseFalseFalse
+The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes.
+word: FalseFalseFalseFalseFalseFalse
+The lambda takes 'string' as parameter 1, its declaration passes 'word' - a lambda must take every value its declaration passes.
+any: FalseFalseFalseFalseFalseFalse
+1
+int[]: FalseFalseFalseFalseFalseFalse
+0
+1
+2
+2
+Parameter 'n' is an int, not String.

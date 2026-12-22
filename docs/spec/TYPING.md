@@ -318,7 +318,7 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    `5kg:cm` (SPEC 3.1: `:` never fails); where the compiler knows both units and they are of different dimensions, plain `:` is the warning `TC053`
    in lax and strict mode (`::` relabels, a value without a unit, the target `unitless` and a value from `any` are not warned; cases
    `types/3190`-`3191`, `native/5641`). A `byte` type argument is still an `int` at run time (the type texts carry no width); the overload ranking still ranks arrays by `k:array`, not by
-   their element type, and constraints of type parameters still compare by names.
+   their element type (also after `class extends T[]` of 22.12.2026: [ARRAY_EXTENSIONS](ARRAY_EXTENSIONS.md) section 5 is not built), and constraints of type parameters still compare by names.
 5. **Docs**: SPEC (1, 3.1, 5.1, 5.8, 8.2, 8.4, 8.5), TYPES, errors.md (new codes), the editor (highlighting of `$`, completion after `!`/`$`),
    then TYPING.md loses its "not built yet".
    **Done** (21.12.2026): the docs - SPEC 3.1 (feature level 2 of the checking casts), 5.1 (an `out T` reader takes arrays too, the typed copy),

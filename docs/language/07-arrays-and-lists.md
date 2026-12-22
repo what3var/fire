@@ -379,12 +379,13 @@ foreach (n in big) { print(n) }                 // 5 8 9
 print(Linq.From(nums).Sum())                    // 28
 print(Linq.From(nums).Count(n => n % 2 == 0))   // 2
 print(Linq.Range(1, 5).Select(n => n * n).Aggregate(0, (acc, n) => acc + n))   // 55
-print(nums.Where((any n) => n < 3).Count())     // 2
-print(Linq.From(nums).Where((int n) => n < 3).Count())   // 2
+print(nums.Where((int n) => n < 3).Count())     // 2
 ```
 
-The methods an array has directly take `lambda<any>` (its elements are not typed there), so their lambda takes every value: `(any n) => ...` -
-a typed `(int n)` is an error there (`TC002`); through `Linq.From(nums)` the query knows the element type and takes it.
+The methods an array has directly know its element type (linq declares them as `class extends T[]`, see
+[Extensions](11-extensions.md#extending-base-types)): on an `int[]` they take a `lambda<int>` and give a `Query<int>`, on a `Dog[]` a `lambda<Dog>`; a
+buffer has them too (`bytes.Where((byte b) => b > 0)`). An array without an element type (`any a[]`, an array of arrays) passes `any`: its
+lambda takes `(any x)` or leaves the type away.
 
 | Kind | Methods |
 |---|---|

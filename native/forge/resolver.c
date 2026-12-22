@@ -64,6 +64,9 @@ typedef struct FcResolveResult {
                                     * (DECISIONS Nachtrag 21.12.2026 (6)) */
     FcDict* discardedResults;      /* CallExpr* (set): a call of a lambda value of a type `undefined lambda<...>` whose result is used - the lambda may give a value
                                     * (it fits the declaration), the call gives `undefined` (DECISIONS Nachtrag 21.12.2026 (7), point 3) */
+    FcDict* arrayReceivers;        /* CallExpr* -> FcTypeRef*: a call of a method of `class extends T[]` on an array whose static element type the run time can
+                                    * carry (a number, a string, an enum, a class) - the compiler types the receiver with it like a parameter `T this[]`, so
+                                    * that an array not typed yet (`var a = [1, 2]`) binds the `T` the type checker bound (SPEC 5.5.1) */
     FcDict* provenLambdas;         /* Expr* (set): the initializer of a lambda declaration (a variable, a field) proven to fit it - no run-time check */
     FcDict* bitsOf;                /* TypeChecker.BitsOf: Expr* -> bits + 1 */
     FcDict* colorColor;            /* IdentifierExpr* (set): the root of `E.I` read as the type E although a variable or member E of that type is in scope (SPEC 4.1.1) */

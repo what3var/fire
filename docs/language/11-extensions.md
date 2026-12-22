@@ -32,24 +32,25 @@ print(a.Describe())         // Tom (3)
 
 ## Extending base types
 
-`string`, `char`, `int`, `float`, `bool` and arrays (`array`) can get methods too. Inside them `this` is the value itself.
+`string`, `char`, `int`, `float`, `bool` and arrays (`T[]`) can get methods too. Inside them `this` is the value itself.
 
 ```fire
 class extends string {
-    string Shout() { return this.ToUpper() + "!" }
-    bool IsBlank() { return this.Trim().Length == 0 }
+    public string Shout() { return this.ToUpper() + "!" }
+    public bool IsBlank() { return this.Trim().Length == 0 }
 }
 class extends int {
-    bool IsEven() { return this % 2 == 0 }
+    public bool IsEven() { return this % 2 == 0 }
 }
 class extends char {
-    bool IsVowel() { return "aeiou".Contains(this) }
+    public bool IsVowel() { return "aeiou".Contains(this) }
 }
-class extends array {
-    int Total() {
-        int t = 0
-        foreach (x in this) { t += x }
-        return t
+class extends T[] {
+    public T Last() { return this[this.length - 1] }
+    public int Hits(bool lambda<T> pred) {
+        int n = 0
+        foreach (x in this) { if (pred(x)) { n++ } }
+        return n
     }
 }
 
@@ -57,15 +58,26 @@ print("hello".Shout())      // HELLO!
 print("   ".IsBlank())      // True
 print(21.IsEven())          // False
 print('e'.IsVowel())        // True
-print([1, 2, 3].Total())    // 6
+int nums[] = [1, 2, 3]
+print(nums.Last())                      // 3
+print(nums.Hits((int n) => n > 1))      // 2 - `T` is `int` here
+string names[] = ["Ann", "Bo"]
+print(names.Hits((string s) => s.Length == 2))   // 1 - and `string` here
 ```
 
 Rules for base types:
 
 - **Only instance methods**: a value has no place for fields, so fields, properties, constructors, `static` methods and operators are a compile error.
-- `byte` is an `int` at run time: extend `int`. Byte buffers cannot be extended.
+- **Arrays: `class extends T[]`.** The extension is for every array, and `T` names the element type of the array a method is called on - the
+  name is free (`class extends E[]`). Inside the block `this` is a `T[]`, an element a `T`, and the methods use `T` in their parameters and results
+  (`bool lambda<T> pred`, `T First()`, `List<T> ToList()`), like the methods of `class extends List<T>`. On an `int[]` `T` is `int`, on a `Dog[]`
+  `Dog`; on an array without an element type (`any a[]`, an array of arrays) it is `any`. A value that is only known as `any` binds `T` at run time,
+  from the element type the array carries. There is one extension of arrays: `class extends int[]` (only the arrays of ints) does not exist, and the
+  old spelling `class extends array` is an error that shows the new one.
+- `byte` is an `int` at run time: extend `int`. A buffer (`byte b[]`, `word w[]`) has the methods of `class extends T[]` too, with `T` = `byte`
+  or `word`.
 - The methods of strings and characters of the standard library (`ToUpper`, `Split`, ...) are such extensions themselves, and `#import "linq"` adds
-  its queries to `array` the same way.
+  its queries to arrays the same way.
 
 ## When to use it
 

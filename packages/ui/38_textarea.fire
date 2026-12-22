@@ -60,7 +60,7 @@ namespace UI {
         public undefined lambda OnChange
         // OnKey(key, modifiers) is called for every key the focused area gets, before the area does anything with it; it returns true when it took the key (the area
         // then ignores it: e.g. Ctrl+Enter that commits instead of inserting a line break), anything else lets the area go on. Typed text does not come here, only keys.
-        public undefined lambda<UI.Keys, UI.KeyMods> OnKey
+        public any lambda<UI.Keys, UI.KeyMods> OnKey
         bool changed { get { return this.ts.Changed } set { this.ts.Changed = value } }
         [NoMarkup]
         public Scroller Vbar

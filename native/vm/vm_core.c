@@ -1472,6 +1472,10 @@ static const TArg* vmTArgOfToken(Vm* vm, VmFrame* fr, const char* s, size_t len)
                 if (!own || !cn || !strcmp(own->name, cls) || !strcmp(vmPlainName(own->name, plain, sizeof plain), cls)) {
                     TArgs o = objTArgs(asObj(fr->self)); if (o && (uint32_t)k < vmTArgsLen(vm, o)) ta = o[k];
                 } else { const char* t = vmTypeArgOf(vm, fr->self, cls, k); if (t) ta = vmTArgNamed(vm, vmIntern(vm->prog, t, strlen(t))); }
+            } else if ((fr->self.kind == K_Array || fr->self.kind == K_Buffer) && at && len - (size_t)(at - s) - 1 == 6 && memcmp(at + 1, "$array", 6) == 0) {
+                /* (`$0@$array`: the element type of the array the method of `class extends T[]` runs on) */
+                const char* t = vmTypeArgOf(vm, fr->self, "$array", k);
+                if (t) ta = vmTArgNamed(vm, vmIntern(vm->prog, t, strlen(t)));
             }
         }
     }

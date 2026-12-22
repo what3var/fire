@@ -178,7 +178,11 @@ static const char* vmLamTRes(void* rctx, const char* token, size_t n, const char
     (void)isA;
     got = vmWantedTypeArg(r->vm, token, n, r->self, r->ctargs, r->buf, sizeof r->buf);
     /* (an object of the raw form - `new Box()`, `new Box<any>()` - has no type argument: `any`; a call whose type arguments are not known is not checked) */
-    return got ? got : at && at + 1 < token + n ? "any" : NULL;
+    if (got) return got;
+    /* (`$0@$array`, the element type of the array of `class extends T[]`: an array that carries none at run time - an `any a[]`, but also an
+     * `int[][]` or an array of lambdas, whose calls the type checker has checked - is not checked here; the lambda checks what it is called with) */
+    if (at && (size_t)(token + n - at - 1) == 6 && memcmp(at + 1, "$array", 6) == 0) return NULL;
+    return at && at + 1 < token + n ? "any" : NULL;
 }
 static bool vmCastElemIsOf(Value v) { return vmIsOfName(g_vmCur, v, g_vmCastElem); }
 static bool vmArrayCast(Value v, const char* t) {

@@ -848,6 +848,21 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
         for (i = 0; i < list->count; i++) {
             FcClassExtensionDecl* e = (FcClassExtensionDecl*)list->items[i];
             FcList* ms = e->members;
+            /* (no concrete element types, ARRAY_EXTENSIONS 7.2: `class extends Dog[]` of a class, an interface or an enum declared in the same file is
+             * no type parameter) */
+            for (m = 0; e->elementParam && m < program->count; m++) {
+                FcStmt* s = (FcStmt*)program->items[m];
+                const char* known = s->kind == SK_ClassDecl ? ((FcClassDecl*)s)->name : s->kind == SK_InterfaceDecl ? ((FcInterfaceDecl*)s)->name
+                    : s->kind == SK_EnumDecl ? ((FcEnumDecl*)s)->name : NULL;
+                const char* last;
+                size_t n = strlen(e->elementParam);
+                /* (of the same file: a type parameter may be named like a class of another file - a program with a class `T` beside linq's `T[]`) */
+                if (!known || s->source != e->h.source) continue;
+                last = strrchr(known, '.') ? strrchr(known, '.') + 1 : known;
+                if (strncmp(last, e->elementParam, n) == 0 && (last[n] == 0 || last[n] == '`'))
+                    fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s[]': '%s' is a type of this file - an extension of arrays names a type parameter for the element type, not a type: write 'class extends T[]' (it extends every array, 'T' is the element type)",
+                        e->elementParam, e->elementParam));
+            }
             if (first->elementParam && e->elementParam && !streq(e->elementParam, first->elementParam)) {
                 FcList* from = fcListNew(c);
                 FcList* to = fcListNew(c);
@@ -3165,6 +3180,8 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
         if (isBaseType || strchr(targetName, '.'))
             Error(p, S(p, "'class extends %s[]': an extension of arrays names a type parameter for the element type, not a type - write 'class extends T[]' (it extends every array, 'T' is the element type)", targetName), Previous(p));
         Advance(p); Advance(p);
+        if (Check(p, TT_LBracket))
+            Error(p, S(p, "'class extends %s[][]': an extension of arrays is written 'class extends %s[]' - it extends every array, also an array of arrays ('%s' is 'int[]' for an 'int[][]')", targetName, targetName, targetName), Peek(p));
         elementParam = targetName;
         targetName = "array";
     } else if (!isBaseType && streq(targetName, "array"))
@@ -3188,7 +3205,7 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     p->extensionClassName = savedExtension;
     Expect(p, TT_RBrace, "Expected '}' at the end of the extension");
     if (isBaseType || IsExtendable(targetName))
-        for (i = 0; i < members->count; i++) ValidateBaseTypeExtensionMember(p, targetName, (FcStmt*)members->items[i]);
+        for (i = 0; i < members->count; i++) ValidateBaseTypeExtensionMember(p, elementParam ? S(p, "%s[]", elementParam) : targetName, (FcStmt*)members->items[i]);
     return (FcStmt*)FC_NEW(C_, FcClassExtensionDecl, .h = {SK_ClassExtensionDecl, p->sourceIndex, line}, .targetRef = targetRef, .members = members,
         .typeParams = extTypeParams && extTypeParams->count > 0 ? extTypeParams : NULL, .elementParam = elementParam);
 }

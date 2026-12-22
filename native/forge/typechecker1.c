@@ -514,6 +514,9 @@ static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const 
         if (stEq(a, b) || (TypeFitsAt(t, a, b, REL_ELEMENT, depth + 1, NULL) && TypeFitsAt(t, b, a, REL_ELEMENT, depth + 1, NULL))) return true;
         return RelNo(why, TF(t, "'%s' is no '%s'", S_(t, a), S_(t, b)));
     }
+    /* (a number: no unit and `unitless` are the same type argument - the element type of an `int[]` bound to a type parameter, `Linq.From(ints)` into
+     * a `Query<int>`, carries none) */
+    if (IsValueOrText(a) && IsValueOrText(b)) return SameValueType(a, b) ? true : RelNo(why, NULL);
     return stEq(a, b) ? true : RelNo(why, NULL);
 }
 /* the element of an array where an array is declared: invariant - value types inside keep the conversions of before (phase 3) */

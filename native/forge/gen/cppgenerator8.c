@@ -40,7 +40,9 @@ static const char* xLamTypesText(FgSC* x, const char* text, const char** fill, i
             if (k) fcBufChar(&b, ',');
             if (alt[0] == 't' && alt[1] == ':') {
                 size_t al = strlen(alt);
-                fcBufFmt(&b, "t:%c%d", alt[al - 1] == '@' ? 'm' : 'c', n);
+                /* (`$k@$array`, the element type of the array of `class extends T[]`: like a call's type argument, not checked where the array
+                 * carries none at run time - an `int[][]` as an `any a[]`, as in the VM (vmLamTRes)) */
+                fcBufFmt(&b, "t:%c%d", alt[al - 1] == '@' || (al > 7 && streq0(alt + al - 7, "@$array")) ? 'm' : 'c', n);
                 fcBufFmt(&fb, " lt_[%d] = %s;", n, TokenCExpr(g, alt + 2, DollarAround, &around));
                 n++;
                 continue;
