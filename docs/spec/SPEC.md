@@ -2597,7 +2597,7 @@ nearest 32-bit float, which is exactly what a float32 CPU computes for `+ - * /`
 as the same 32-bit float (`0.1 + 0.2` is `0.3`, `1.0 / 3` is `0.33333334`). The native backend (see `NATIVE_BACKEND.md`) then computes
 with `float` instead of `double`.
 
-The build can override the directive: `fire.Compiler run|build|native ... -f 32|64` (and `floatWidth:` / `floatWidthOverride:` for
+The build can override the directive: `forge run|build|native ... -f 32|64` (and `floatWidth:` / `floatWidthOverride:` for
 hosts that call `Linker.CompileAndLink`). Any other value is an error. The precision is process-wide while a
 program runs (`Value.SingleFloats`); explicit widths (`float[16]`, `float[64]`) keep their meaning.
 
@@ -3849,7 +3849,7 @@ thread). Several directives: the last one counts. Precedence (as for `#floatwidt
 
 **Shared devices.** If a script runs in the editor, its serial devices are those of the editor's common manager (`DeviceManager.IsShared()`): devices and open connections survive the run, several scripts one after the other work with
 the same devices. A script can destroy neither the manager nor a shared device (there is no function for it; `DeviceManager.Dispose()` has no effect on a shared manager, only the owner tears it down via `Shutdown()`).
-A standalone program (or `fire.Compiler run`) gets an own, non-shared manager with the built-in drivers, which is released (devices disconnected) after the run. Receive hooks of a run are released at the end.
+A standalone program (or `forge run`) gets an own, non-shared manager with the built-in drivers, which is released (devices disconnected) after the run. Receive hooks of a run are released at the end.
 
 **Default device.** The host sets `DeviceManager.DefaultIdentifier`; in the editor by right-click in the device tree ("Set as Default Device") or via the selection in the toolbar (kept across restarts).
 

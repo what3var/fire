@@ -1,5 +1,11 @@
 # Das C des Programms in mehreren Dateien (Konzept)
 
+> **Stand 22.12.2026:** Die C#-Implementierung ist aus dem Repository entfernt (`src/`, `fire.sln`: die C#-VM mit M1, das C#-forge mit `fire.Native` und der
+> C#-ember mit M3, zuletzt das C#-spark mit `fire.Testing` und `fire.Benchmarks`). forge ist C (`native/forge`), die VM ist C (`native/vm`), spark und ember sind
+> fire (`tools/spark`, `tools/ember`). Das Konzept nennt die Stellen des C#-Generators (`CppGenerator*.cs`, `StaticLinkage.cs`, `ProgramSplit.cs`,
+> `NativeDebugTests.cs`); der Generator ist heute `native/forge/gen/` (die Teilung: `gen/split.c`, die Module: `gen/modules.c`, `gen/staticlinkage.c`), der Builder
+> `native/forge/build/`. Die Benchmarks von `fire.Benchmarks` sind die Programme in `tests/bench`.
+
 Status: **Phase 1 umgesetzt** (Stand, Entscheidungen und Messungen: [7. Umsetzung von Phase 1](#7-umsetzung-von-phase-1)), in forge-c dazu msvc, die
 Libraries von linkage `static`/`shared` in Einheiten und **Phase 2** (Cache der Objekte, Namen aus dem Inhalt, Einheiten Klasse für Klasse:
 [8.](#8-msvc-libraries-in-einheiten-und-phase-2-forge-c)); Phase 3-4 offen. Ein natives

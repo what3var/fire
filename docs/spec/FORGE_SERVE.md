@@ -2,7 +2,7 @@
 
 Status: **Phase C Schritt 6** aus [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md#phase-c---das-frontend-in-c) (L4: Werkzeuge sind Prozesse mit Protokoll).
 Umgesetzt in C (`native/forge/serve*.c`, Programm `forge-c serve`) auf dem Frontend in C ([FORGE_C.md](FORGE_C.md#forge-serve)); der Client in
-spark ist `src/fire.Editor/Language/ServeClient.cs`. Die Logik von `ScriptSymbolIndex`, `CompletionEngine`, `BuiltinMembers`,
+spark ist `tools/spark/services/20_serve.fire` (`ServeClient`; im C#-spark, entfernt am 22.12.2026, `src/fire.Editor/Language/ServeClient.cs`). Die Logik von `ScriptSymbolIndex`, `CompletionEngine`, `BuiltinMembers`,
 `NavigationEngine`, `MarkupCompletion` und `LiveDiagnostics` ist von spark nach forge gezogen (Port 1:1, je C-Datei die C#-Datei und ihr
 Commit im Kopf); spark behält die Oberfläche (Liste, Tooltip, Unterstreichung), das Lesen der `///`-Kommentare (`DocComments.Parse`) und das
 Planen seiner Prüfungen (`BackgroundCheck`, `EditLog`, die Pläne der Projekte - `BuildPlan` kennt forge-c erst mit Phase D).
@@ -315,10 +315,9 @@ Markup-Vervollständigung (`MarkupEditorControl`, wenn der Server sie kann), die
 
 Seit M3 ([ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md)) gibt es nur noch diesen Weg: der eigene Prozess (`ScriptSymbolIndex`, `CompletionEngine`,
 `NavigationEngine`, `LiveDiagnostics` mit dem C#-Frontend, `FIRE_SPARK_LANG=inproc`) ist mit dem C#-forge entfernt. Startet der Server nicht, gibt es keine
-Vervollständigung und keine Analyse beim Tippen. Gefunden wird forge wie alles, was spark von forge braucht (`fire.Tooling.Forge`: neben spark, `FIRE_FORGE`,
-sonst aus `native/forge` des Repositorys gebaut); die Prelude ist die von forge (`native/tables` neben ihm), nicht mehr ein Ordner, den spark schreibt.
-Die Prüfung eines ganzen Projekts (die Fehler der Dateien, die nicht offen sind) ist im C#-spark noch `diagnose` für jede Datei im Kontext des Plans
-(`LiveDiagnostics.AnalyzeProjectFiles`: die Fehler mit ihrer Datei); `checkProject` (oben) ist der Weg für spark-fire, der Test-Explorer fragt `tests` und lässt laufen mit `forge test --report json`.
+Vervollständigung und keine Analyse beim Tippen. Gefunden wird forge wie alles, was spark von forge braucht (`tools/spark/services/00_core.fire`: `FIRE_FORGE`, neben spark, sonst im `PATH`); die Prelude ist die von forge (`native/tables` neben ihm), nicht mehr ein Ordner, den spark schreibt.
+Die Prüfung eines ganzen Projekts (die Fehler der Dateien, die nicht offen sind) war im C#-spark (entfernt am 22.12.2026) `diagnose` für jede Datei im Kontext des Plans
+(`LiveDiagnostics.AnalyzeProjectFiles`: die Fehler mit ihrer Datei); `checkProject` (oben) ist der Weg von spark, der Test-Explorer fragt `tests` und lässt laufen mit `forge test --report json`.
 
 Die Prüfungen ([FORGE_C.md](FORGE_C.md#forge-serve)): `FIRE_TESTS_ONLY=serve` (ServeTests: Entprellen, latest wins, `stale`, gemerkte
 Ergebnisse, Edits, `resync`, Projekt mit Overlay, Fehler des Protokolls, die Diagnosen von zehn Fällen und von fünf Lagen eines Projekts - seit M3

@@ -1,5 +1,10 @@
 # fire – Multithreading-Design
 
+> **Stand 22.12.2026:** Die C#-Implementierung ist aus dem Repository entfernt (`src/`, `fire.sln`: die C#-VM mit M1, das C#-forge mit `fire.Native` und der
+> C#-ember mit M3, zuletzt das C#-spark mit `fire.Testing` und `fire.Benchmarks`). forge ist C (`native/forge`), die VM ist C (`native/vm`), spark und ember sind
+> fire (`tools/spark`, `tools/ember`). Namen der C#-VM in diesem Dokument (`VM.PollSignals`, `fire.Compiler.ReadingMethods`, ...) sind Geschichte;
+> das Modell gilt in der VM in C und im nativen Backend.
+
 Das Threading-Modell von fire (`fire`, `taking`/`sync`, Actors, `leave`/`terminate`, Globals und Sektionen) mit den Gründen für die
 Entscheidungen. Es ist in der VM und im nativen Backend umgesetzt; die Sprachreferenz beschreibt die Benutzung
 ([Threads and actors](../language/15-threads-and-actors.md)), dieses Dokument die Semantik im Detail.

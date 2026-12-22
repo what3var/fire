@@ -1,5 +1,10 @@
 # Tasks, `await` and multicore - roadmap
 
+> **State 22.12.2026:** the C# implementation is removed from the repository (`src/`, `fire.sln`: the C# VM at M1, the C# forge with `fire.Native` and the C#
+> ember at M3, last the C# spark with `fire.Testing` and `fire.Benchmarks`). forge is C (`native/forge`), the VM is C (`native/vm`), spark and ember are fire
+> (`tools/spark`, `tools/ember`). "VM (C#)", `fire.Runtime...` and other C# names below are the state of their date; the VM is `fire`, the VM in C, which
+> runs on the same C runtime as a native program.
+
 Status: **steps 1-7 built** (see the details of each step below). fire was meant to be a nicer counterpart to async/await; it had `fire`
 (a thread, no result) but no way to wait for a result. This plan adds `await`, a scheduler with a pool of workers in the C runtime, and removes the global
 lock so that fire code runs on all cores.

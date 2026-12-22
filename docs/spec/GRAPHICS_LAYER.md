@@ -7,7 +7,7 @@ die VM in C bindet sie als Bibliothek des Pakets (`libfire_gfx`), der native Bui
 **Stand M1** (23.11.2026): die C#-Fassung dieser Schicht (`fire.Terminal`, `fire.Terminal.Windows`, `fire.Terminal.Bridge`, `fire.Windows.Bridge`) ist mit
 der C#-VM entfernt ([ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md), M1). Die C-Bibliothek war ihr pixelgleicher Port; die Namen der C#-Klassen unten
 (`Framebuffer`, `Renderer`, `Brush`, `ConsoleWindow`, `WindowManager`, ...) beschreiben die Begriffe, die beide Fassungen teilten. Die Bilder von spark
-(Pixel-Editor, Symbole der Projekte) sind `src/fire.Imaging` - nicht diese Schicht.
+(Pixel-Editor, Symbole der Projekte) las bis 22.12.2026 `src/fire.Imaging`; seine Decoder gibt es in C in `packages/graphics/native/fire_gfx_images.h`.
 
 ## Aufteilung (bis M1 in C#)
 

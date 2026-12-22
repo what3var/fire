@@ -1,5 +1,10 @@
 # Eigene Plattformschicht, Effekte und ein modernerer Stil
 
+> **Stand 22.12.2026:** Die C#-Implementierung ist aus dem Repository entfernt (`src/`, `fire.sln`: die C#-VM mit M1, das C#-forge mit `fire.Native` und der
+> C#-ember mit M3, zuletzt das C#-spark mit `fire.Testing` und `fire.Benchmarks`). forge ist C (`native/forge`), die VM ist C (`native/vm`), spark und ember sind
+> fire (`tools/spark`, `tools/ember`). Teil 1 und 2 dieses Dokuments beschreiben den Weg von der C#-Fensterkette zur C-Bibliothek; die C#-Seite
+> (`fire.Terminal`, `FIRE_VM_GRAPHICS=cs`, der Rückfall ohne C-Compiler, die Avalonia-Ansichten des C#-spark) gibt es nicht mehr.
+
 Status: **Teil 1 umgesetzt**, **Teil 2 zum großen Teil** (Branch `ui-platform`, siehe [Stand Teil 1](#stand-teil-1) und [Stand Teil 2](#stand-teil-2)); Teile 3-4 sind Entwurf. Dieses Dokument legt fest, wie fire Fenster, Eingaben und Grafik mit einer eigenen Plattformschicht auf allen Zielen
 betreibt, wie Glas und Acryl hineinkommen und in welcher Reihenfolge das gebaut wird.
 
