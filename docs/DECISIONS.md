@@ -67,6 +67,19 @@ werden natürlich von defined nach undefined kopiert, wenn das nötig ist. siehe
 Stand: noch nicht gebaut. Zu Punkt 4 ist die Rückfrage des Besitzers ("Klingt das stimmig?") beantwortet worden; offen ist, ob die implizite
 Kopie auch bei der Übergabe an einen Parameter gilt (eine Methode, die ihr Array verändert, träfe dann die Kopie).
 
+**Nachfrage des Besitzers** zu Punkt 2 (einzelne Werte): ob `var x = 5` nach einem `x = undefined` weiter als defined gilt. Gemessen (VM,
+strict): geradeaus kippt die Annahme ab der Zuweisung (`TC022` danach); in einer Schleife meldet die Typprüfung nichts, die Laufzeit wirft
+beim Eintritt in das `defined`-Ziel.
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Rein theoretisch ist das verhalten der schleife im laxen modus ok, aber im strikten nicht.
+Ich hätte folgendes erwartet, und das dann auch für beide modi umgesetzt:
+
+Wird var x jemals = undefined gesetzt oder auf einen wert, von dem wir nicht sicher wissen, dass er defined ist, wird es automatisch undefined
+typisiert, nicht defined. Das heißt, dass ab dem var statement klar ist, ob x defined oder undefined werte enthalten kann. Da soll nichts
+kippen."**
+
+Stand: noch nicht gebaut; wird zusammen mit DEFINED_LITERALS eingereiht.
+
 **Nachfrage zu Punkt 3** (Beispiel: `any x = S.Lit()` mit `any Lit() { return [1, 2, 3]; }`, dann `S.F(x)` bei `F(int a[])` neben
 `F(string a[])`): (A) die Laufzeit prüft die Elemente und wählt danach, oder (B) ein Array ohne Elementtyp passt nur auf eine
 `any[]`-Überladung, sonst wirft der Aufruf und verlangt `S.F(x!int[])`?

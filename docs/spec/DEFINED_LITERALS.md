@@ -97,3 +97,8 @@ plain declaration (`var x = [1, 2]; int y[] = x`) is copied, with a warning. Poi
 as proposed, defined wherever it can be assumed. Point 4 - the conversion in place goes: `b` stays as it is; a defined array is copied
 implicitly into a plain declaration (the copy changes nothing), a plain array into a `defined` declaration needs an explicit copy. Point 5 -
 kept. Open: whether the implicit copy also applies to an argument of a parameter (a method that changes its array would change the copy).
+
+Also decided on 22 December 2026, for single values: a `var` is typed once, at its statement. If the variable is ever assigned `undefined`
+or a value that is not certainly defined, anywhere in its scope, it is typed as "may be undefined" from the `var` statement on; otherwise
+it is defined. Nothing flips in the order of the source (today the state changes at the assignment, and a loop is only caught at run
+time). Lax and strict mode alike. Not built.
