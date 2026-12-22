@@ -49,7 +49,7 @@ namespace Spark.Services {
         public string Message = ""
         public string File = undefined
         /// The project the diagnostic belongs to (a report of forge build; undefined from serve).
-        string Project = undefined
+        public string Project = undefined
 
         construct(defined int line = 0, string message = "", string severity = "error", string code = "", string file = undefined, defined int column = 0) {
             this.Line = line

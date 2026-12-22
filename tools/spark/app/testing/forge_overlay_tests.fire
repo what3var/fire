@@ -1,0 +1,35 @@
+// The text of the editors for forge (docs/tools/forge.md, "Unsaved text"): a document with changes reaches a build as `--overlay <file>=<copy>` -
+// the copy holds the text of the editor, the file on the disk stays as it is -, and the copies are deleted (before the next build, and when the
+// window closes). Ported from the C# test program (fire.Testing/ForgeReportTests.cs "Overlays", commit 82101ed8): every check keeps its German
+// title as the message. (An unsaved script - "Untitled 1.fire" - is no overlay in spark: it is written to the folder spark-untitled of the
+// temporary folder and is the source itself; f1_tests run one.)
+#import "testing"
+
+class ForgeOverlayTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "the text of the editor for forge: --overlay file=copy with the text of the editor, the file on the disk untouched, a document without changes is none; the copies are deleted (3 checks)"]
+    undefined Overlays() {
+        var w = SparkShots.Make("forge-overlays")
+        var path = SparkShots.Sample("overlay-main.fire", "print(1)\n")
+        var other = SparkShots.Sample("overlay-other.fire", "print(3)\n")
+        string args[] = new string[2]
+        args[0] = other
+        args[1] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        w.OpenPath(path)
+        SparkApp.TextEditor t = w.ActiveDocument.Editor!SparkApp.TextEditor
+        t.Code.SetText("print(2)\n")
+        t.Edited()
+        var overlays = w.Runner.Overlays()
+        var twin = overlays.Count == 2 ? overlays[1].Substring(overlays[1].IndexOf("=") + 1) : ""
+        Testing.Assert.IsTrue(overlays.Count == 2 && overlays[0] == "--overlay" && overlays[1].StartsWith(path + "=") && IO.File.ReadAllText(twin) == "print(2)\n" && w.Runner.OverlaysUsed == 1,
+            "Overlays: --overlay Quelle=Kopie mit dem Text: " + " ".Join(overlays))
+        // (the document keeps its changes, the file its text: nothing was saved)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty && IO.File.ReadAllText(path) == "print(1)\n", "Overlays: ein ungespeichertes Skript als Quelle")
+        w.Runner.DropOverlays()
+        Testing.Assert.IsFalse(IO.File.Exists(twin), "Overlays: nach dem Bauen geloescht")
+    }
+}

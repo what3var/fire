@@ -1200,18 +1200,89 @@ static int fire_proc_killRecorded(const char* report, int64_t except) {
 #endif
 }
 
-/* the process and everything its report names: the recorded ones (again while some end: one may have started another in between), the process, and
- * what started in the meantime */
+#if defined(__linux__) && defined(FIRE_PROC_POSIX)
+#include <dirent.h>
+/* The children of `parent` as /proc has them now, added to the list (pid and start time; one that is in the list already is not added again).
+ * What a program that is no fire program started - a shell script its tools, a compiler driver its compiler - is in no report: only its parent
+ * names it. */
+typedef struct { int64_t* pids; uint64_t* stamps; size_t count, cap; } FireProcKin;
+
+static void fire_proc_children(int64_t parent, FireProcKin* kin) {
+    DIR* d = opendir("/proc");
+    struct dirent* e;
+    if (d == NULL) return;
+    while ((e = readdir(d)) != NULL) {
+        char path[64], buf[1024];
+        char* close;
+        FILE* f;
+        size_t n, i;
+        long long pid, ppid = 0;
+        int known = 0;
+        if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
+        pid = atoll(e->d_name);
+        snprintf(path, sizeof path, "/proc/%lld/stat", pid);
+        f = fopen(path, "r");
+        if (f == NULL) continue;
+        n = fread(buf, 1, sizeof buf - 1, f);
+        fclose(f);
+        buf[n] = 0;
+        close = strrchr(buf, ')');   /* ("pid (name) state ppid ...": the name may hold anything) */
+        if (close == NULL || sscanf(close + 1, " %*c %lld", &ppid) != 1 || ppid != (long long)parent) continue;
+        for (i = 0; i < kin->count; i++) if (kin->pids[i] == (int64_t)pid) known = 1;
+        if (known) continue;
+        if (kin->count == kin->cap) {
+            size_t c = kin->cap ? kin->cap * 2 : 16;
+            int64_t* gp = (int64_t*)realloc(kin->pids, sizeof(int64_t) * c);
+            uint64_t* gs;
+            if (gp == NULL) break;
+            kin->pids = gp;
+            gs = (uint64_t*)realloc(kin->stamps, sizeof(uint64_t) * c);
+            if (gs == NULL) break;
+            kin->stamps = gs;
+            kin->cap = c;
+        }
+        kin->pids[kin->count] = (int64_t)pid;
+        kin->stamps[kin->count] = fire_proc_stamp((int64_t)pid);
+        kin->count++;
+    }
+    closedir(d);
+}
+#endif
+
+/* the process and everything it started: what its report names - the recorded ones (again while some end: one may have started another in
+ * between) -, the process, and what started in the meantime; on Linux also what /proc knows as its children and theirs (a tool that is no fire
+ * program records nothing: a script and the tools it started, a compiler driver and its compiler - a child that stays would keep the pipes of the
+ * process open, and its reader would wait for ever). A child is looked up before its parent is ended (afterwards nothing names it any more) and
+ * ended only while it still has the start time that was read: a pid that went to another process is left alone. */
 static int fire_proc_killTree(FireProc* p) {
     int round;
+#if defined(__linux__) && defined(FIRE_PROC_POSIX)
+    FireProcKin kin = { NULL, NULL, 0, 0 };
+    size_t at;
+    if (!fire_proc_poll(p)) fire_proc_children((int64_t)p->pid, &kin);
+#endif
     if (p->report != NULL) for (round = 0; round < 3; round++) if (fire_proc_killRecorded(p->report, (int64_t)p->pid) == 0) break;
     if (!fire_proc_poll(p)) {
 #if defined(FIRE_PROC_POSIX)
-        if (kill(p->pid, SIGKILL) != 0 && errno != ESRCH) return 0;
+        if (kill(p->pid, SIGKILL) != 0 && errno != ESRCH) {
+#if defined(__linux__)
+            free(kin.pids); free(kin.stamps);
+#endif
+            return 0;
+        }
 #elif defined(FIRE_PROC_WIN32)
         if (!TerminateProcess(p->process, (UINT)-1) && !fire_proc_poll(p)) return 0;
 #endif
     }
+#if defined(__linux__) && defined(FIRE_PROC_POSIX)
+    /* (the list grows while it is walked: the children of a child are read before it is ended) */
+    for (at = 0; at < kin.count; at++) {
+        if (kin.stamps[at] == 0 || fire_proc_stamp(kin.pids[at]) != kin.stamps[at]) continue;
+        fire_proc_children(kin.pids[at], &kin);
+        fire_proc_endStamped(kin.pids[at], kin.stamps[at]);
+    }
+    free(kin.pids); free(kin.stamps);
+#endif
     if (p->report != NULL) fire_proc_killRecorded(p->report, (int64_t)p->pid);
     return 1;
 }

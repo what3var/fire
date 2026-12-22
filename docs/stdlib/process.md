@@ -188,7 +188,9 @@ Process.KillOwned() // at the end of this program: every owned process that stil
 * **Its tree is recorded**: the process gets `FIRE_PROCESS_REPORT`, a file of this library in the temporary folder (in front of the reports this program belongs to itself,
   separated by `;` on Windows and `:` elsewhere). Every VM writes `<pid> <start time>` of itself into each of them when it starts - the VM that `forge run` or `forge test` started
   too -, and this library the line of every process a fire program starts. `KillTree` ends the recorded processes, the innermost first, then the process itself; a recorded
-  process whose start time is no longer that of the id (the system gave the id to another process) is left alone. `Close` removes the record: close the handle when the process
+  process whose start time is no longer that of the id (the system gave the id to another process) is left alone. On Linux `KillTree` also ends what `/proc` names as
+  children of the process and theirs: what a tool that is no fire program started (a shell script its tools, a compiler driver its compiler) is in no record, and a child that
+  stayed would keep the pipes of the process open - a reader would wait for their end for ever. `Close` removes the record: close the handle when the process
   has ended (or after `KillTree`).
 * `Process.IsAlive(pid)` says whether a process runs (one that has ended and waits for its parent - a zombie - does not).
 
