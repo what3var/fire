@@ -81,6 +81,19 @@ geht an eine einzelne Methode (`S.One(S.Twice)`), nicht an eine überladene (`TC
 noch in `string[]` (`TC001`, Arrays sind invariant); nur ein Literal wird von seinem Ziel typisiert, und ein `string`-Ziel wandelt dabei jedes
 Element in Text um (`string s[] = [true]`, `string s[] = [1, 2]`, ohne Warnung; ein einzelner Wert `string one = true` warnt `TC034`).
 
+**Vorschläge dazu:** (2) die Ausnahme fällt weg, die Zeile im Grafik-Paket bekommt den Cast; (4) Laufzeittest für diese Arrays, zusammen mit
+der vollen Lambda-Signatur zur Laufzeit; (5) eine Methodenreferenz wählt die Überladung, auf deren Lambda-Typ ihre Signatur passt (mehrdeutig:
+`TC056`); Literale: in einem überladenen Aufruf wird ein Literal immer zuerst nach seinen Werten typisiert (`S.A([true])` ist `TC002`), und
+ein Literal mit `string[]`-Ziel nimmt entweder nur Strings (streng) oder wandelt weiter um und warnt `TC034`.
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Zu 2: Machen wir so.
+4: Alles klar, einverstanden.
+5: Sehe ich auch so, danke!
+
+Ah verstehe. Ich bin da auch für die strenge Variante. Das fremde Literal ließe sich ja per copy-cast wandeln, wenn der user das möchte."**
+
+Stand: nicht gebaut, in Arbeit.
+
 ### Nachtrag 22.12.2026 (4): `is temporary`, Verfeinerungen
 
 **Fragen** ([IS_TEMPORARY](spec/IS_TEMPORARY.md) Abschnitt 4): (1) Zählt ein frisches Argument (`f(new X())`) auch als temporär? (2) Werte
