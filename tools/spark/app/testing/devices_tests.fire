@@ -101,6 +101,45 @@ class DevShots {
         return "|".Join(parts)
     }
 
+    // The boxes of the pins as they are in the framebuffer: "widths|colours" - the widths (device pixels) of all runs of a pin colour in the rows of
+    // pixels, each width once, and the colours of the boxes of the first such row from left to right (0x9A1B33 = 10099507, 0xC2334F = 12727119, the greys of the dark theme 0x4A4A4A = 4868682, 0x626262 = 6447714). Neighbours never have the same colour, so
+    // a run is one box.
+    public static string PinBoxes(SparkApp.MainWindow w) {
+        var root = w.UIRoot
+        var fb = root.Framebuffer
+        var r = new Renderer(fb)
+        var dark = root.Dark
+        var known = [SparkApp.DeviceView.PinColor(0, false, dark), SparkApp.DeviceView.PinColor(1, false, dark), SparkApp.DeviceView.PinColor(0, true, dark), SparkApp.DeviceView.PinColor(1, true, dark)]
+        var widths = new List<int>()
+        var colours = new List<string>()
+        var rows = 0
+        for (var y = 0; y < fb.Height(); y = y + 1) {
+            var run = 0
+            var last = -1
+            var found = false
+            for (var x = 0; x <= fb.Width(); x = x + 1) {
+                // (a pixel is 0xAABBGGRR, a colour of the theme 0xRRGGBB)
+                var px = x < fb.Width() ? r.GetPixel(x, y) : 0
+                var c = x < fb.Width() ? (((px & 0xFF) << 16) | (px & 0xFF00) | ((px >> 16) & 0xFF)) : -1
+                var pin = c == known[0] || c == known[1] || c == known[2] || c == known[3]
+                if (pin && c == last) { run = run + 1 }
+                else {
+                    if (run > 0) {
+                        if (!widths.Contains(run)) { widths.Add(run) }
+                        if (rows == 0) { colours.Add("" + last) }
+                        found = true
+                    }
+                    run = pin ? 1 : 0
+                    last = pin ? c : -1
+                }
+            }
+            if (found) { rows = rows + 1 }
+        }
+        var w2 = new List<string>()
+        foreach (n in widths) { w2.Add("" + n) }
+        return ",".Join(w2) + "|" + ",".Join(colours) + "|" + rows
+    }
+
     // The picture of the Devices panel (its strip and its list) against testing/references/<name>.png.
     public static undefined Check(SparkApp.MainWindow w, string name) {
         SparkShots.Settle(w)
@@ -337,9 +376,34 @@ class DevicesTests {
         var at = w.Devices.View.IndexOf("gpio:gpiosim")
         Testing.Assert.AreEqual("Pins (pin=level): 0=1, 1=0, 2=1, 3=0, 8=1, 9=0, 17=1", w.Devices.View.TipOf(at + 1))
         DevShots.Check(w, "devices-gpio")
-        // chosen, its second line is drawn chosen with it
+        // the boxes of the pins: each 8 wide and 12 high, grey for 0 and wine red for 1, the two shades of each take turns with the number of the pin
+        // (pins 0..3, 8, 9, 17 with 0, 2, 8, 17 high)
+        Testing.Assert.AreEqual(8, SparkApp.DeviceView.PinBox())
+        Testing.Assert.IsTrue(w.UIRoot.Dark, "the pictures are of the dark theme")
+        Testing.Assert.AreEqual("8|10099507,6447714,10099507,6447714,10099507,6447714,12727119|12", DevShots.PinBoxes(w), "boxes")
+        Testing.Assert.IsTrue(SparkApp.DeviceView.PinColor(4, false, true) != SparkApp.DeviceView.PinColor(5, false, true), "the greys of a dark theme take turns, too")
+        Testing.Assert.IsTrue(SparkApp.DeviceView.PinColor(4, false, true) != SparkApp.DeviceView.PinColor(4, false, false))
+        Testing.Assert.AreEqual(SparkApp.DeviceView.PinColor(4, true, true), SparkApp.DeviceView.PinColor(4, true, false))
+        // chosen, its second line is drawn chosen with it (the boxes keep their colours)
         Testing.Assert.IsTrue(w.Devices.Select("gpio:gpiosim"))
         DevShots.Check(w, "devices-gpio-chosen")
+        Testing.Assert.AreEqual("8|10099507,6447714,10099507,6447714,10099507,6447714,12727119|12", DevShots.PinBoxes(w), "boxes")
+        // two neighbours that are both 1 or both 0 are told apart by their shade (0, 1, 8, 9 high; 2, 3, 17 low)
+        port.Levels = 0b000000001100000011
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DevShots.Has(DevShots.Rows(this), "state:gpio:gpiosim:#771") }, 5000), DevShots.Rows(w))
+        DevShots.Check(w, "devices-gpio-shades")
+        Testing.Assert.AreEqual("8|10099507,12727119,4868682,6447714,10099507,12727119,6447714|12", DevShots.PinBoxes(w), "boxes")
+        // scaled (125 %, 150 %, 175 %, 200 %): every box is still as wide as the next one - 8 times the scale is a whole number of pixels
+        var scaled = new List<string>()
+        foreach (scale in [1.25, 1.5, 1.75, 2.0]) {
+            w.UIRoot.SetScale(scale)
+            SparkShots.Settle(w)
+            scaled.Add(DevShots.PinBoxes(w).Split("|")[0])
+        }
+        w.UIRoot.SetScale(1.0)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("10 12 14 16", " ".Join(scaled))
+        Testing.Assert.AreEqual("8", DevShots.PinBoxes(w).Split("|")[0])
         // many packets at once: the panel is made anew a few times, not once per packet
         var before = w.Devices.Fills
         for (var i = 0; i < 40; i = i + 1) { d.SendCommand(s, "n" + i) }

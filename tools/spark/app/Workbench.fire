@@ -1542,6 +1542,22 @@ namespace SparkApp {
             this.Status(I18n.Format("spark", "status.reloaded", "file", d.Doc.Title))
         }
 
+        // IEditorHost.WriteFile: a text file that is not the caller's document is written (a task of a todo list ticked off in a canvas that shows it).
+        // An open document of the file follows at once; one with unsaved changes is in the way - nothing is written then (as the Todo window does not
+        // write its list while todo.md has unsaved changes in its document). "" when written, else why not.
+        public string WriteFileFor(string path, string text) {
+            if (path == undefined || path == "" || text == undefined) { return I18n.Format("spark", "documents.writeFailed", "file", "" + path, "reason", "-") }
+            var full = IO.Path.GetFullPath(path)
+            var name = IO.Path.GetFileName(full)
+            var d = this.OpenOfPath(full)
+            if (d != undefined && (d.Doc.IsDirty || d.Doc.ReadOnly)) { return I18n.Format("spark", "documents.writeDirty", "file", name) }
+            try { IO.File.WriteAllText(full, text) } catch (Exception e) { return I18n.Format("spark", "documents.writeFailed", "file", name, "reason", e.Message) }
+            if (d != undefined) { this.ReloadFromDisk(d) }
+            // (the Todo window shows the file when it is its list)
+            if (this.Todo != undefined && this.Todo.Path == full) { this.Todo.Refresh(false) }
+            return ""
+        }
+
         public OpenDocument OpenOfPath(string path) {
             foreach (d in this.Open) {
                 if (d.Doc.Path == path) { return d }

@@ -107,6 +107,11 @@ namespace Spark {
         // took it (done, or the status bar says why not); false: there is nothing to rename with it (no code-behind with that class and no `<Class>Base` in it,
         // forge cannot) - the editor sets the attribute itself.
         bool RenameMarkupClass(Spark.IDocument doc, string oldName, string newName)
+        // (1.11) Writes a text file that is not the editor's own document (a canvas ticks off a task of the todo list one of its containers shows): the
+        // file on the disk gets `text`. When the file is open as a document, that document follows at once (its editor reads the file again) - unless it
+        // has unsaved changes: then nothing is written (they would be lost, or the file and the document would part). "" when it was written, else
+        // why not (the unsaved changes, a fault of the disk) - a sentence for the status bar.
+        string WriteFile(string path, string text)
     }
 
     // The settings of one extension: values by key, written as JSON into spark's settings. The description declares them (type, default, title, page);

@@ -482,7 +482,9 @@
   },
   "documents": {
     "empty": "Open a file (Ctrl+O) or a project (Ctrl+Shift+O)",
-    "welcome": "Welcome"
+    "welcome": "Welcome",
+    "writeDirty": "{file} has unsaved changes in its document: save it first, then it can be changed from here.",
+    "writeFailed": "{file} cannot be written: {reason}"
   },
   "dialog": {
     "save.title": "Save changes?",

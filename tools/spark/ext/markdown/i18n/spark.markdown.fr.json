@@ -61,6 +61,7 @@
     "white": "Blanc",
     "save.hint": "C'est un canevas : il est enregistré en .xmd, un fichier Markdown que spark ouvre comme canevas.",
     "embed.done": "{file} intégré.",
+    "task.changed": "{file} a changé entre-temps : relu.",
     "delete": "Supprimer",
     "delete.tip": "Supprimer la sélection (Suppr)",
     "fit": "Ajuster",

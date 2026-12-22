@@ -212,6 +212,25 @@ class OverviewTests {
         Testing.Assert.AreEqual("1. [/] a", Spark.Services.OverviewSource.SetTaskMark("1. [ ] a", "/"))
     }
 
+    [Test "a task of a Markdown file moved on (TickTask): open, in progress, done, open, blocked to open - only the mark changes, the line endings stay; no task, no such line or another line than the one that was shown: undefined"]
+    undefined TickTaskOfAFile() {
+        var text = "# List\r\n\r\n- [ ] first\r\n  - [/] second\r\n- [#] third\n- [x] fourth"
+        var a = Spark.Services.OverviewSource.TickTask(text, 2)
+        Testing.Assert.AreEqual("# List\r\n\r\n- [/] first\r\n  - [/] second\r\n- [#] third\n- [x] fourth", a)
+        Testing.Assert.AreEqual("# List\r\n\r\n- [x] first\r\n  - [/] second\r\n- [#] third\n- [x] fourth", Spark.Services.OverviewSource.TickTask(a, 2))
+        Testing.Assert.AreEqual(text, Spark.Services.OverviewSource.TickTask(Spark.Services.OverviewSource.TickTask(a, 2), 2))
+        Testing.Assert.AreEqual("# List\r\n\r\n- [ ] first\r\n  - [x] second\r\n- [#] third\n- [x] fourth", Spark.Services.OverviewSource.TickTask(text, 3, "  - [/] second"))
+        Testing.Assert.AreEqual("# List\r\n\r\n- [ ] first\r\n  - [/] second\r\n- [ ] third\n- [x] fourth", Spark.Services.OverviewSource.TickTask(text, 4))
+        // (the last line, without a line ending)
+        Testing.Assert.AreEqual("# List\r\n\r\n- [ ] first\r\n  - [/] second\r\n- [#] third\n- [ ] fourth", Spark.Services.OverviewSource.TickTask(text, 5, "- [x] fourth"))
+        Testing.Assert.IsTrue(Spark.Services.OverviewSource.TickTask(text, 0) == undefined, "a heading")
+        Testing.Assert.IsTrue(Spark.Services.OverviewSource.TickTask(text, 1) == undefined, "an empty line")
+        Testing.Assert.IsTrue(Spark.Services.OverviewSource.TickTask(text, 6) == undefined, "no such line")
+        Testing.Assert.IsTrue(Spark.Services.OverviewSource.TickTask(text, -1) == undefined)
+        Testing.Assert.IsTrue(Spark.Services.OverviewSource.TickTask(text, 2, "- [ ] other") == undefined, "not the line that was shown")
+        Testing.Assert.IsTrue(Spark.Services.OverviewSource.TickTask("", 0) == undefined)
+    }
+
     [Test "inserting: a container into a container, at the end of the overview, shapes into a sketch or a new one, removing a container"]
     undefined Inserting() {
         var lines = OverviewTests.Lines(OverviewTests.Sample())

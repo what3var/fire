@@ -129,6 +129,10 @@ connected is connected first. `Show sent` hides what was sent, `Follow` keeps th
 - `DefaultIdentifier()`: the default device the editor chose. Without a host (a native build, or the VM without `FIRE_DEVICE_HOST`) it comes from the environment
   variable `FIRE_DEFAULT_DEVICE` (in a native build the define of the same name when the variable is not set).
 - `Trace(device, sent, data)`: the packets of the GPIO, I2C and SPI devices. The editor traces its serial devices itself.
+- `Report(identifier, sent, data)`: tells the editor what happened on a device that lives **in the program** (`Trace` calls it with the identifier of the device): `data`
+  are bytes, a text, or an `int` - the levels of a GPIO port, sent as the text `#` and the number. It does something only when `DeviceHost.TakesReports()` is true - the
+  program runs in the VM under an editor with a device host (spark) - and does not wait for an answer; the editor shows the report in its packet trace and in its
+  device list under that identifier. The simulated GPIO chip reports itself this way (`Gpio.SimLink`, as `gpio:gpiosim`, [GPIO](gpio.md)).
 - `DevicesChanged(list)`: the device list after `AddDriver`/`Refresh`.
 
 `Device.Default` and `DeviceManager.Default` give the device with the default identifier. A program (or a test) may set a host of its own:

@@ -459,6 +459,29 @@ namespace Spark.Services {
             return line.Substring(0, at) + mark + line.Substring(at + 1)
         }
 
+        /// The text of a Markdown file with the task of its line `line` (from 0) moved on - open, in progress, done, open again; a blocked one becomes
+        /// open (ProjectNotes.Next), as a click on its box in the Todo window does. Only the character between the brackets changes: the line endings
+        /// and everything else stay as they are. `shown`: the line as the caller saw it (undefined: not compared). undefined: the text has no such line,
+        /// the line is no task, or it is not the line the caller saw (the file changed meanwhile).
+        public static string TickTask(string text, int line, string shown = undefined) {
+            if (text == undefined || line < 0) { return undefined }
+            var start = 0
+            for (var i = 0; i < line; i = i + 1) {
+                var nl = text.IndexOf("\n", start)
+                if (nl < 0) { return undefined }
+                start = nl + 1
+            }
+            var end = text.IndexOf("\n", start)
+            if (end < 0) { end = text.Length }
+            if (end > start && text.Substring(end - 1, 1) == "\r") { end = end - 1 }
+            var row = text.Substring(start, end - start)
+            if (shown != undefined && shown != row) { return undefined }
+            var mark = OverviewSource.TaskMarkOf(row)
+            if (mark == undefined) { return undefined }
+            var next = ProjectNotes.Mark(ProjectNotes.Next(ProjectNotes.StateOf(mark)))
+            return text.Substring(0, start) + OverviewSource.SetTaskMark(row, next) + text.Substring(end)
+        }
+
         // Where the mark of a task stands in a line (the character after "["), -1: the line is no task: the quote marks, the indentation, a bullet (- * +) or
         // a number with . or ), a space, then "[m]" and a space or the end.
         static int TaskMarkAt(string line) {

@@ -819,7 +819,9 @@
   },
   "documents": {
     "empty": "Abra un archivo (Ctrl+O) o un proyecto (Ctrl+Mayús+O)",
-    "welcome": "Bienvenida"
+    "welcome": "Bienvenida",
+    "writeDirty": "{file} tiene cambios sin guardar en su documento: guárdalo primero para cambiarlo desde aquí.",
+    "writeFailed": "No se puede escribir {file}: {reason}"
   },
   "welcome": {
     "text": "# Bienvenido a spark\n\nspark es el entorno de desarrollo de **fire**, escrito en fire.\n\n## Empezar\n\n- **Abrir un archivo** - `Ctrl+O`, o *Archivo > Abrir...*\n- **Abrir un proyecto o una solución** - `Ctrl+Mayús+O`\n- **Un script nuevo** - `Ctrl+N`\n\n## Archivos recientes\n\n{recent}\n\n## Teclas\n\n| Tecla | |\n|---|---|\n| `F10`, `Alt` + letra | los menús |\n| `Ctrl+Tab` | los documentos en el orden de uso |\n| `F5` / `Mayús+F5` | iniciar / detener |\n| `Ctrl+Mayús+B` | compilar la solución |\n| `F1` | primeros pasos |\n\nspark-fire es una versión preliminar (fase F1): primero el editor, la salida y la ejecución.\n",

@@ -202,6 +202,13 @@ namespace SparkMarkdown {
         Dictionary<string, SparkMarkdown.CanvasSurface> nested
         // the tasks of a text can be ticked off (the document can be written) - also in the view Preview, where the surface is read only otherwise
         public bool Tickable = false
+        // the tasks of a Markdown file a container shows (`src=`) are ticked off in that file: who writes it (the full path, the new text; "" when it
+        // was written, else why not - the host of the editor, IEditorHost.WriteFile). undefined: such tasks are only shown.
+        public string lambda<string, string> OnWriteFile
+        // a sentence for the status bar (a file that could not be written, or changed meanwhile)
+        public undefined lambda<string> OnNotice
+        // how often a task of a file was ticked off (the tests)
+        public defined int FileTicks = 0
 
         construct() : base(0, 0, -1, -1) {
             this.Visited = new List<string>()
@@ -1062,6 +1069,13 @@ namespace SparkMarkdown {
                     return
                 }
             }
+            // ... or in the Markdown file a container shows: that file is written (also when this document is read only - it is another file)
+            if (button == 1 && root.ClickCount < 2 && this.Tool == "select" && !this.Nested && this.OnWriteFile != undefined) {
+                if (this.TickFileAt(root, px, py)) {
+                    this.drag = ""
+                    return
+                }
+            }
             if (button != 1 || this.ReadOnly) {
                 // (View: a double click still opens)
                 if (button == 1 && root.ClickCount == 2) { this.OpenAt(root, px, py) }
@@ -1171,6 +1185,57 @@ namespace SparkMarkdown {
             var box = this.BoxAt(this.CX(px), this.CY(py))
             if (box != undefined) { this.Select(box.C.Line, "container") }
             this.Commit(before, rows)
+            return true
+        }
+
+        /// The line (from 0) of the task whose box is at a point of the screen, in the Markdown file a container shows with `src=`; -1: none there.
+        public defined int FileTaskLineAt(UI.Root root, defined int px, defined int py) {
+            if (!this.layoutValid) { this.Layout(root) }
+            var box = this.BoxAt(this.CX(px), this.CY(py))
+            if (box == undefined || box.C.Src() == undefined || box.Kind != "page") { return -1 }
+            var size = UI.M.Max(6, (13.0 * this.Zoom)!int)
+            // (the view DrawSource draws, where DrawPage puts it)
+            var view = this.Pages.ViewFor(root, box.Text, ((box.W - 16.0) * this.Zoom)!int, size, this.BasePath, this.PaperRgb(root), this.InkRgb(root))
+            if (view == undefined) { return -1 }
+            view.Ax = this.SX(box.X + 8.0)!int - 1
+            view.Ay = this.SY(box.Y + 18.0)!int - 1
+            var line = view.TaskAt(root, px, py)
+            if (line < 0) { return -1 }
+            var rows = Spark.Services.OverviewSource.LinesOf(box.Text)
+            if (line >= rows.Count || Spark.Services.OverviewSource.TaskMarkOf(rows[line]) == undefined) { return -1 }
+            return line
+        }
+
+        // A click on the box of a task of a todo list (any Markdown file) that a container shows with `src=`: the task moves on in that file - open, in
+        // progress, done, open again, as in the Todo window and in the text of a container. The file is read now (it may have changed since it was
+        // shown): only when the line is still the one that is shown, its mark changes and the file is written through OnWriteFile - the host, which
+        // lets an open document of the file follow and refuses while that document has unsaved changes. This document does not change (no undo
+        // step here: the change is in the other file). False: the click is on no such box.
+        bool TickFileAt(UI.Root root, defined int px, defined int py) {
+            var line = this.FileTaskLineAt(root, px, py)
+            if (line < 0) { return false }
+            var box = this.BoxAt(this.CX(px), this.CY(py))
+            var name = IO.Path.GetFileName(box.Full)
+            var shown = Spark.Services.OverviewSource.LinesOf(box.Text)[line]
+            this.Select(box.C.Line, "container")
+            string text = undefined
+            try { text = IO.File.ReadAllText(box.Full) } catch (Exception e) { text = undefined }
+            var changed = text == undefined ? undefined : Spark.Services.OverviewSource.TickTask(text, line, shown)
+            var why = ""
+            if (changed == undefined) { why = I18n.Format("spark.markdown", "canvas.task.changed", "file", name) }
+            else {
+                var write = this.OnWriteFile
+                if (write == undefined) { return false }
+                why = write(box.Full, changed)
+                if (why == "") { this.FileTicks = this.FileTicks + 1 }
+            }
+            if (why != "") {
+                var say = this.OnNotice
+                if (say != undefined) { say(why) }
+            }
+            // (the file is read again: the new mark, or what it holds now)
+            this.layoutValid = false
+            this.Invalidate()
             return true
         }
 
@@ -1822,6 +1887,8 @@ namespace SparkMarkdown {
             this.Surface.Load(text)
             this.Surface.OnEdit = func (string before, string after) on this => { this.SurfaceEdited(before, after) }
             this.Surface.OnOpen = func (int line, string src) on this => { this.OpenAt(line, src) }
+            this.Surface.OnWriteFile = func (string path, string text) on this => { return this.Editor.Host.WriteFile(path, text) }
+            this.Surface.OnNotice = func (string text) on this => { this.Editor.Host.Status(text) }
             this.Surface.OnState = func () on this => { this.Sync() }
             this.Surface.OnField = func (SparkMarkdown.FormatCode field) on this => { this.FieldChanged(field) }
             this.Surface.FormatKey = func (UI.Keys key, UI.KeyMods mod) on this => { return this.Editor.Format.Key(key, mod) }

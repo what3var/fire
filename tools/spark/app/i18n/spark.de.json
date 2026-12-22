@@ -482,7 +482,9 @@
   },
   "documents": {
     "empty": "Eine Datei öffnen (Strg+O) oder ein Projekt (Strg+Umschalt+O)",
-    "welcome": "Willkommen"
+    "welcome": "Willkommen",
+    "writeDirty": "{file} hat ungespeicherte Änderungen in seinem Dokument: Speichere es zuerst, dann lässt es sich von hier aus ändern.",
+    "writeFailed": "{file} lässt sich nicht schreiben: {reason}"
   },
   "dialog": {
     "save.title": "Änderungen speichern?",

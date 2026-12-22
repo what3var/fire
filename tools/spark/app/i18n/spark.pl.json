@@ -482,7 +482,9 @@
   },
   "documents": {
     "empty": "Otwórz plik (Ctrl+O) lub projekt (Ctrl+Shift+O)",
-    "welcome": "Powitanie"
+    "welcome": "Powitanie",
+    "writeDirty": "{file} ma niezapisane zmiany w swoim dokumencie: najpierw go zapisz, aby zmienić go stąd.",
+    "writeFailed": "Nie można zapisać {file}: {reason}"
   },
   "dialog": {
     "save.title": "Zapisać zmiany?",

@@ -36,6 +36,21 @@ wert 1 ist, weinrot aufleuchten. das rot sollte sich dann auch abwechseln, damit
 
 Das C#-spark können wir in dem zug dann entfernen."**
 
+**Umgesetzt** (22.12.2026; Einzelheiten in [ROADMAP_IDE](ROADMAP_IDE.md) "Stand F5: Restpunkte des Besitzers", Bedienung in [spark.md](tools/spark.md)):
+*Zeilen bereitstellen* ist in der [Liste der Gleichheit](tools/spark-parity.md) als gestrichen vermerkt, die Repository-Ansicht bleibt ein Fenster und hat
+statt der Knöpfe eine **Werkzeugleiste aus Symbolen** (Text nur bei *Fetch* - der Pfeil allein wäre mit Pull zu verwechseln - und beim selten benutzten
+*Stash...*; ein Tooltip an jedem). Die **Todo-Liste aus md**: ein Klick auf ein Kästchen einer Liste, die ein Container des Canvas mit `src=*.md` zeigt, schreibt
+diese Datei (nur die Marke der Zeile); ein offenes Dokument der Datei folgt, eines mit ungespeicherten Änderungen steht im Weg und die Statuszeile sagt es; der
+Canvas selbst bekommt dafür keinen Rückgängig-Schritt, weil sich nur die andere Datei ändert. **GPIO in der Simulation**: die Ursache war weder der Name noch ein
+fehlendes Refresh - der simulierte Chip `sim` lebt im Prozess des Programms, `gpiosim` in der Geräteliste ist der Port eines **anderen** Chips `sim` im
+Treiber-Agenten von spark, und zwischen beiden gab es keine Verbindung (dazu war `DeviceHost.Trace` in der VM leer). Jetzt meldet das Programm die Pegel seines
+Chips über den Geräte-Host an spark: sie stehen bei `gpio:gpiosim` in der Geräteliste (als Stellvertreter, wenn spark kein solches Gerät hat) und jede Änderung in
+der Paketverfolgung; an Sprache und ABI ist nichts geändert. Die **Kästchen** sind je 8 breit, ohne Lücke, abwechselnd heller und dunkler grau und bei 1 weinrot in
+zwei abwechselnden Tönen (geprüft bei 100, 125, 150, 175 und 200 %: alle gleich breit). **Offen, Frage an den Besitzer:** (a) die Namen bleiben `sim` (Chip) und
+`gpiosim` (Gerät) - soll einer umbenannt werden (das änderte `Gpio.Board.DefaultChip()` bzw. die Bezeichner der Geräte)? (b) Nativ gebaute Programme haben keinen
+Geräte-Host, ihr simulierter Chip wird nicht gezeigt; und die Gegenrichtung (einen Eingang aus der Geräteliste treiben) gibt es nicht - bauen? (c) Die Meldung reist
+als `dev_write` mit dem reservierten Handle -2 statt über ein neues Feld von `fire_host` (keine ABI-Änderung) - so lassen oder ein eigenes Feld einführen?
+
 ### Nachtrag 22.12.2026: Überladungen nach Elementtyp, Arrays von Arrays, Ergebnis eines `undefined lambda`, `List<any>`, Typargumente im Lambda-Rückgabetyp
 
 **Fragen** (aus der Umsetzung von Nachtrag 21.12.2026 (7) und ARRAY_EXTENSIONS): (1) Die Überladungswahl nach dem Elementtyp eines Arrays ist
