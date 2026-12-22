@@ -1,0 +1,6 @@
+#import "ui"
+namespace Panels {
+    class Side : SideBase {
+        public string Caption() { return this.go.Text }
+    }
+}

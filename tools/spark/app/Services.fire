@@ -47,6 +47,9 @@ namespace SparkApp {
             this.Serve = new Spark.Services.ServeClient()
             this.Serve.ForgePath = this.ForgePath
             this.Serve.Debounce = 150
+            // what the server finds by itself: a document whose project changed around it - another document typed in or closed, a file saved - is analysed again
+            // and its diagnostics come here (those of the text the editor has now; BackgroundCheck asks only for the document that changed)
+            this.Serve.OnDiagnostics = func (Spark.Services.DocumentDiagnostics d) on this => { if (!d.Stale) { this.bench.FireLanguage.Delivered(d) } }
             this.Serve.OnReady = func (int n) on this => { this.Ready(n) }
             this.Serve.OnEnded = func (int code, string why) on this => { this.Ended(code, why) }
             this.Serve.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }

@@ -133,6 +133,19 @@ namespace Spark.Services {
             }
         }
 
+        /// The symbols of its settings a build defines for `#if`: settings.defines, and windowclass_instance for "windowClass": "instance".
+        public List<string> Defines {
+            get {
+                var list = new List<string>()
+                try {
+                    any settings = Json.Parse(this.SettingsJson)
+                    foreach (d in J.Strings(settings, "defines")) { if (d.Trim() != "") { list.Add(d.Trim()) } }
+                    if (J.Str(settings, "windowClass", "").ToLower() == "instance") { list.Add("windowclass_instance") }
+                } catch (Exception e) { }
+                return list
+            }
+        }
+
         public bool IsLibrary { get { return this.Type == "library" } }
         public bool IsProgram { get { return this.Type == "exe" } }
 
@@ -155,6 +168,13 @@ namespace Spark.Services {
                 w.EndArray()
             }
             if (this.TypeChecking != undefined) { w.Name("typeChecking").String(this.TypeChecking) }
+            // the symbols `#if` sees in a build of it (settings.defines; "windowClass": "instance"): the analysis sees the same lines
+            var defines = this.Defines
+            if (defines.Count > 0) {
+                w.Name("defines").BeginArray()
+                foreach (d in defines) { w.String(d) }
+                w.EndArray()
+            }
             if (this.IsLibrary) { w.Name("library").Bool(true).Name("projectImport").String(this.Import) }
             w.Name("projectFile").String(this.Path)
             w.EndObject()

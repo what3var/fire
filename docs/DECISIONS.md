@@ -90,6 +90,21 @@ Stand: `Linq.Repeat` ist `public` (22.12.2026). Vorschlag zu `is temporary`: [IS
 Punkte in Abschnitt 4). Die Zusammenstellung zu Punkt 5: [TYPE_RELATION_EXCEPTIONS](spec/TYPE_RELATION_EXCEPTIONS.md). Die Punkte 1 bis 4
 der Typisierung sind eingereiht (nach den Überladungen), die Prüfungen von spark und die Typen in Solutions sind in Arbeit.
 
+**Umgesetzt (Typen in Solutions, 22.12.2026):** Gemessen mit einem Treiber, der eine Solution öffnet wie spark (Plan, `project` je Projekt, `diagnose`
+je Quelle, `checkProject` je Projekt) und mit `forge build --check` vergleicht. Die Solution von spark (8 Projekte, 193 Quellen): vorher stand in jedem
+Dokument der App nur der Syntaxfehler einer Markup-Datei einer Bibliothek (`ext/circuit/samples/*.biscuit` als fire-Text gelesen - die 169 Warnungen
+des Builds fehlten), ohne diese Datei 2545 Fehler, die der Build nicht hat (`Unknown identifier 'SparkApp'`, `'base(...)' is only valid in a class with
+a base class`: die `.fxml` des Projekts als fire-Text, das Dokument darauf allein analysiert), dazu 35 `TC002` an `new Resource("...")`; nachher 0.
+`packages/Packages.firesln` (62 Projekte, 306 Quellen): 269 (`diagnose`) und 236 (`checkProject`) vorher, 0 nachher. Die Ursachen, alle in
+`forge serve` ([FORGE_SERVE.md](spec/FORGE_SERVE.md), "Die Dateien eines Projekts sind die des Plans"): (1) erzeugende Quellen (`.fxml`, `.biscuit`)
+in den Dateilisten wurden nicht erzeugt; (2) keine Ressourcentabelle; (3) die Symbole des Projekts (`settings.defines`) fehlten für `#if` - spark
+schickt sie jetzt (`defines`); (4) `#include` einer Quelle des Projekts zählte doppelt (Skripte in Unterordnern); (5) ein Projekt, das selbst eine
+Standardbibliothek ist, bekam sie über ein installiertes Paket ein zweites Mal; (6) `checkProject` band Markup gegen erzeugte Skripte statt gegen das
+Markup; (7) die Dateien eines Projekts wurden einmal gelesen und nie wieder (gespeichert und geschlossen: die anderen Dokumente sahen den alten Text) -
+sie folgen jetzt dem Datenträger, und spark nimmt die Diagnosen an, die der Server danach von selbst schickt. Geprüft von
+tests/ide/serve-project-generated, -resource, -defines, -include, -disk und tests/ide/serve-check-own-prelude. Offen: der Build nennt bei Warnungen
+keine Datei, und die Warnungen in erzeugten Skripten (47 in `fire-ui`) zeigt nur der Build.
+
 ### Nachtrag 22.12.2026 (2): drei Ausnahmeregeln der Typrelation
 
 **Fragen** (aus der Liste der Sonderfälle, die die Umsetzung von Punkt 4 des Nachtrags 22.12.2026 gefunden und nicht geändert hat): (1) `any[]`

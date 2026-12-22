@@ -1091,6 +1091,8 @@ static bool svInactiveSymbols(FcCtx* t, FcJson* params, FcList* symbols) {
             if (v->kind != FJ_STR) return false;
             if (v->s[0]) fcSymbolsAdd(t, symbols, v->s);
         }
+    else if (!(list && list->kind == FJ_ARR))
+        for (i = 0; i < svInactiveDefineCount; i++) if (svInactiveDefines[i][0]) fcSymbolsAdd(t, symbols, svInactiveDefines[i]);
     return true;
 }
 static void svInactiveEmit(FcBuf* b, int* n, int from, int to) {
