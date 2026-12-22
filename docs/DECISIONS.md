@@ -98,6 +98,15 @@ Stand: Punkt 1-3 entschieden, nicht gebaut. Zur linq-Frage gemessen: `OrderBy`/`
 Arrays und Listen schon, sie verändern das Original nicht und liefern ein `Query<T>`; es fehlen ein eigener sortierter Typ, `ThenBy` und
 die verzögerte Ausführung.
 
+**Nachfrage:** linq um `IOrderedEnumerable<T>`, `ThenBy`/`ThenByDescending`, `Order()`/`OrderDescending()` und verzögertes Sortieren wie in C#
+erweitern?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Dann brauchen wir Sort ja garnicht. die erweiterung fände ich allerdings gut. Das einzelne
+Order ist auch okay, ich habe da allerdings eine frage: OrderBy(i => i) würde funktionieren, oder?"**
+
+Stand: nicht gebaut, eingereiht nach dem laufenden Umbau der Array-Typen. Kein veränderndes `Sort` für Arrays. Gemessen: `a.OrderBy(i => i)`
+funktioniert heute schon (Array und Liste, das Original bleibt unverändert).
+
 **Nachfrage zu Punkt 3** (Beispiel: `any x = S.Lit()` mit `any Lit() { return [1, 2, 3]; }`, dann `S.F(x)` bei `F(int a[])` neben
 `F(string a[])`): (A) die Laufzeit prüft die Elemente und wählt danach, oder (B) ein Array ohne Elementtyp passt nur auf eine
 `any[]`-Überladung, sonst wirft der Aufruf und verlangt `S.F(x!int[])`?
