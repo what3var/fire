@@ -102,3 +102,7 @@ Also decided on 22 December 2026, for single values: a `var` is typed once, at i
 or a value that is not certainly defined, anywhere in its scope, it is typed as "may be undefined" from the `var` statement on; otherwise
 it is defined. Nothing flips in the order of the source (today the state changes at the assignment, and a loop is only caught at run
 time). Lax and strict mode alike. Not built.
+
+The same for arrays (decided 22 December 2026): `var a = [1, 2]` is a plain `int[]` from its statement on when `a[i] = undefined`, or a
+value that is not certainly defined, is stored through `a` anywhere in its scope; otherwise it is a defined array. The argument question
+(share or copy at a parameter) is still open.

@@ -80,6 +80,15 @@ kippen."**
 
 Stand: noch nicht gebaut; wird zusammen mit DEFINED_LITERALS eingereiht.
 
+**Nachfragen:** (1) Dieselbe Regel für `var a = [1, 2]`: wird im Gültigkeitsbereich `a[i] = undefined` (oder ein nicht sicher definierter
+Wert) geschrieben, ist `a` ab dem `var` ein normales `int[]`, sonst ein defined-Array? (2) Ein defined-Array bei der Übergabe an einen
+`int[]`-Parameter teilen (sonst sortiert `Sort(int p[])` nur eine Kopie) oder auch dort kopieren?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"1: Ja definitiv.
+2: Gibt es kein p.Sort()? Ich habe mit der überhabe bauchschmerzen"**
+
+Stand: Punkt 2 ist offen.
+
 **Nachfrage zu Punkt 3** (Beispiel: `any x = S.Lit()` mit `any Lit() { return [1, 2, 3]; }`, dann `S.F(x)` bei `F(int a[])` neben
 `F(string a[])`): (A) die Laufzeit prüft die Elemente und wählt danach, oder (B) ein Array ohne Elementtyp passt nur auf eine
 `any[]`-Überladung, sonst wirft der Aufruf und verlangt `S.F(x!int[])`?
