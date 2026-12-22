@@ -61239,8 +61239,15 @@ static int nbCmpAgedDesc(const void* a, const void* b) {
     return x->t > y->t ? -1 : x->t < y->t;
 }
 static void nbDeleteTree(FcCtx* c, const char* path) {
-    DIR* d = opendir(path);
+    DIR* d;
     struct dirent* e;
+#ifndef _WIN32
+    {   /* (the path itself a link: the link goes, what it points to stays - a store of links, tests/ide/markup-package-classes) */
+        struct stat ps;
+        if (lstat(path, &ps) == 0 && S_ISLNK(ps.st_mode)) { remove(path); return; }
+    }
+#endif
+    d = opendir(path);
     if (d) {
         while ((e = readdir(d)) != NULL) {
             const char* full;
