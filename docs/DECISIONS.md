@@ -204,6 +204,39 @@ aufgezählt - `.ToList()`, `.First()` - gilt es weiter). Eine Variable vom Typ d
 `foreach` (die Operatoren sind Methoden von `Query<T>`, keine Erweiterungen der Schnittstelle).
 ([Arrays und Listen](language/07-arrays-and-lists.md#ordering); Fälle native 5656, vm-lq 0190, die Tests des Pakets `packages/linq/testing`)
 
+**Frage des Besitzers, 22.12.2026** (wörtlich, zur gestorbenen Quelle von `var s = [3, 1, 2].OrderBy(i => i)`): **"Liegt der besitz des arrays
+dann in dem lokalen scope des orderby, oder wo ist der, wenn er temporär ist? ansonsten sollten wir uns eine möglichkeit schaffen, herauszufinden
+ob ein wert statement-temporär ist, um es "in sicherheit zu bringen". So könnte OrderBy den Besitz an das Query heften. (zb "if (this is
+temporary)" oder "if (value is temporary)")"**
+
+Antwort und **umgesetzt** (22.12.2026, nur das Paket `linq`, kein Eingriff in Compiler oder Laufzeit): Den Test gibt es schon - `try
+x.TakeTo(obj)` verschiebt `x` nur, wenn es dem laufenden Aufruf gehört (ein frisches Argument, ein Lokal), und gibt `true`/`false` (SPEC 2.2);
+`Linq.From` und `Concat`/`Zip` nehmen so ein frisches Argument. Gemessen: der frische **Empfänger** eines Aufrufs (`[3, 1, 2].OrderBy(k)`,
+`Make().Where(p)`) gehört nicht dem Aufruf, sondern den Anweisungs-Temporären des Aufrufers (SPEC 2.1) - dort gibt `try this.TakeTo(q)`
+`false`, in einer Methode wie in einer Erweiterung. Für ihn gilt die andere bestehende Regel: ein Temporäres, auf das ein Objekt in einem
+**Feld** zeigt, geht mit dem Objekt, wenn dieses beansprucht oder zurückgegeben wird. `Query<T>` hält deshalb in zwei Feldern (`from`, `second`),
+woraus es liest - die Sammlung oder die Abfrage, auf der der Operator aufgerufen wurde, und die zweite Folge von `Concat`/`Zip` (vorher nur im
+Lambda der Abfrage gebunden, das nichts mitnimmt). Eine Regel für alle verzögerten Operatoren: **eine Abfrage besitzt, was ihr als Temporäres
+übergeben wurde, an jedem Glied einer Kette** - `[3, 1, 2].OrderBy(k)`, `Make().Where(p).OrderBy(k).ThenBy(k2)`, `[..].Where(p).Take(2)`,
+`Linq.From([..]).OrderBy(k)`, `a.Concat(Make())` in einer Variable gehalten und später aufgezählt; alles stirbt mit der Abfrage (`delete q`, Ende
+des Scopes). Was dem Aufrufer gehört (Variable, Feld), wird nie genommen: die Felder verweisen nur. `ThenBy` auf einer in einer Variable
+gehaltenen Abfrage lässt diese, wo sie ist; auf einer temporären behält es sie. Eine Funktion kann eine Abfrage über ihr eigenes Lokal
+zurückgeben (`return mine.Where(p)`): das Lokal geht nach der Regel von `return` mit. Kosten, gemessen in der VM: ein Operator-Aufruf kostet
+rund 0,7 µs mehr (das Feld und der Gang von `return` darüber), unabhängig von der Größe der Quelle. Ein eigenes `is temporary` ist nicht gebaut.
+(Fall native 5670, VM und nativ, nativ auch mit AddressSanitizer/LeakSanitizer; die Tests des Pakets)
+
+**Frage:** In den Blöcken `class extends List<T>` und `class extends T[]` von linq fehlt bei `Select`, `Join`, `ToList`, `ToArray`, `Concat`,
+`Zip`, `ForEach` und `SelectMany` das `public` (direkt auf einem Array oder einer Liste aufgerufen sind sie "private", `TC012`); ergänzen?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Public ergänzen"**
+
+**Umgesetzt** (22.12.2026, nur das Paket `linq`): jede Weiterleitung der beiden Blöcke, die einen öffentlichen Operator von `Query<T>`
+spiegelt, ist `public` - neu 18: auf `List<T>` `Select`, `SelectProperty`, `SelectMember`, `SelectMany`, `Concat`, `Zip`, `ToArray`,
+`ForEach`, `Join`, `ToList`, auf `T[]` `Select`, `SelectMany`, `Concat`, `Zip`, `ToArray`, `ForEach`, `Join`, `ToList`. Beide Blöcke haben
+damit keine nicht-öffentliche Methode mehr; `nums.Select(f).Join(",")` geht direkt auf Array und Liste. Nicht angefasst: `Linq.Repeat` (in
+den Dokumenten genannt, im Paket ohne `public`) - nicht Teil der Frage. (Tests des Pakets: jede Methode direkt auf einem Array und auf einer
+Liste; Fall native 5670)
+
 **Nachfrage zu Punkt 3** (Beispiel: `any x = S.Lit()` mit `any Lit() { return [1, 2, 3]; }`, dann `S.F(x)` bei `F(int a[])` neben
 `F(string a[])`): (A) die Laufzeit prüft die Elemente und wählt danach, oder (B) ein Array ohne Elementtyp passt nur auf eine
 `any[]`-Überladung, sonst wirft der Aufruf und verlangt `S.F(x!int[])`?

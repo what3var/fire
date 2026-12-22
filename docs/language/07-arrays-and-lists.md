@@ -388,6 +388,10 @@ buffer has them too (`bytes.Where((byte b) => b > 0)`), and on an array of array
 `grid.Where((int row[]) => row.length > 1)`, `int first[] = grid.First()`). An array without an element type (`any a[]`) passes `any`: its
 lambda takes `(any x)` or leaves the type away.
 
+Every method of the table that a query has is there directly on an array and on a list as well - also `Select`, `SelectMany`, `Concat`,
+`Zip`, `Join`, `ToList`, `ToArray` and `ForEach` (`nums.Select(n => n * 2).Join(",")`, `names.Join(", ")`); `Linq.From(x)` is needed only for
+another `IEnumerable`.
+
 | Kind | Methods |
 |---|---|
 | start | `Linq.From(x)`, `Linq.Range(start, count)`, `Linq.Repeat(value, count)` |
@@ -425,9 +429,26 @@ enumerated (`foreach`, `ToList`, `First`, ...), and every enumeration reads the 
 and a result that is used several times is sorted several times (keep `ToList()` or `ToArray()` of it to sort once). Every key lambda runs once
 per element and enumeration. `ThenBy` gives a new ordered query; the one it was called on stays as it was.
 
-As with every lazy method, the source must still be alive when the result is enumerated: `var s = [3, 1, 2].Order()` keeps a query over an
-array that died with its statement (a `DestroyedException` when `s` is read) - put the array into a variable first, or finish in the same
-statement (`[3, 1, 2].Order().ToList()`).
+**A query owns what was handed to it as a temporary**, at every link of a chain - this holds for every lazy method (`Where`, `Select`, `Take`,
+`Concat`, ...), not only for ordering. A collection that is made in the statement (`[3, 1, 2].Order()`, `Make().Where(p)`,
+`Linq.From(new Bag())`), the query a method was called on (`Make().Where(p).OrderBy(k).ThenBy(k2)`: three queries, each keeps the one before
+it) and a fresh second sequence (`a.Take(2).Concat(Make())`, `Zip`) live as long as the resulting query and are destroyed with it:
+
+```fire
+#import "linq"
+var s = [3, 1, 2].Order()               // the array belongs to the query
+var top = [4, 5, 6, 7].Where(n => n > 4).Take(2)
+print(s.Join(",") + " " + top.Join(","))    // 1,2,3 5,6
+int own[] = [9, 8]
+var q = own.Order()                     // `own` belongs to its variable: the query only reads it
+delete q
+print(own[0])                           // 9
+```
+
+What belongs to somebody else - a variable, a field - is never taken: it must still be alive when the query is enumerated, as with every
+reference ([Ownership](13-ownership.md)). The same holds for a query: `var a = list.OrderBy(k)`, `var b = a.ThenBy(k2)` leaves `a` with its
+variable, and `b` reads it. A function can return a query over its own local or over a fresh collection (`return mine.Where(p)`): what the
+query reads goes to the caller with it.
 
 A variable of the interface type `IOrderedEnumerable<T>` reaches what the interface declares (`ThenBy`, `ThenByDescending`, `foreach`); for
 the other methods declare it `OrderedQuery<T>` or `Query<T>`, or start again with `Linq.From(x)`.

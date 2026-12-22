@@ -1,0 +1,117 @@
+#strict
+// linq: a query owns what was handed to it as a temporary, at every link of a chain (DECISIONS Nachtrag 22.12.2026): a fresh collection
+// (`[3, 1, 2].OrderBy(k)`, `Make().Where(p)`), the fresh query an operator was called on, a fresh second sequence of Concat/Zip. They die with
+// the query; a collection or a query that belongs to a variable or a field is only read and stays with its owner.
+#import "linq"
+class Bag : List<int> {
+    string name
+    construct(string name, int items[]) : base(items) { this.name = name }
+    destruct() { print("~" + this.name) }
+}
+class Pet { public string name; public int age; construct(string n, int a) { this.name = n; this.age = a } }
+class Shop {
+    Query<int> cheap
+    Bag stock
+    construct() {
+        this.stock = new Bag("stock", [7, 2, 9])
+        this.cheap = new Bag("offers", [40, 5, 30, 8]).Where((int n) => n < 35).OrderBy((int n) => n)
+    }
+    destruct() { print("~shop") }
+    public string Cheap() { return this.cheap.Join(",") }
+    public Query<int> Stock() { return this.stock.OrderDescending() }
+}
+class Demo {
+    public static Bag Make(string name) { return new Bag(name, [5, 3, 8, 1, 6]) }
+    static List<Pet> Pets() {
+        var pets = new List<Pet>()
+        pets.Add(new Pet("rex", 3)); pets.Add(new Pet("tom", 1)); pets.Add(new Pet("ada", 3))
+        return pets
+    }
+    // a query over a local and over a fresh array goes to the caller with what it reads
+    static Query<int> Local() {
+        var mine = new Bag("local", [4, 2, 6])
+        return mine.Where((int n) => n > 2)
+    }
+    static OrderedQuery<int> Fresh() { return [9, 7, 8].OrderBy((int n) => n) }
+    static string Show(Query<int> q) { return q.Join(",") }
+    public static undefined Run() {
+        // a fresh source, the query in a variable, enumerated later (twice: the source is still there)
+        var s = [3, 1, 2].OrderBy((int i) => i)
+        print(s.Join(",") + " " + s.Join(","))
+        var w = Demo.Make("w").Where((int n) => n > 2)
+        print(w.Join(","))
+        var sel = Demo.Make("sel").Select((int n) => n * 2)
+        var from = Linq.From([9, 7, 8]).OrderBy((int i) => i)
+        print(sel.Join(",") + " " + from.Join(","))
+        delete w
+        print("w deleted")
+        // chains: every operator keeps the fresh query it was called on
+        var chain = Demo.Make("chain").Where((int n) => n > 2).OrderBy((int n) => n % 3).ThenBy((int n) => n)
+        var two = [4, 5, 6, 7].Where((int n) => n > 4).Take(2)
+        var names = Demo.Pets().OrderBy((Pet p) => p.age).ThenByDescending((Pet p) => p.name).SelectMember(p => p.name)
+        print(chain.Join(",") + " " + two.Join(",") + " " + names.Join(","))
+        var rest = Demo.Make("rest").SkipWhile((int n) => n != 8).TakeWhile((int n) => n != 6).Skip(1)
+        print(rest.Join(",") + " " + Linq.Range(1, 3).Select((int n) => n * n).Join(","))
+        delete chain
+        print("chain deleted")
+        // a source of the caller is never taken
+        var own = Demo.Make("own")
+        var q = own.OrderBy((int n) => n)
+        var q2 = own.Where((int n) => n > 4).Take(1)
+        print(q.Join(",") + " " + q2.Join(","))
+        delete q
+        delete q2
+        own.Add(0)
+        print(own.Count)
+        // ThenBy: a new query; the one it was called on stays usable in its variable, a temporary one is kept
+        var first = Demo.Make("first").OrderBy((int n) => n % 2)
+        var both = first.ThenBy((int n) => n)
+        print(first.Join(",") + " " + both.Join(","))
+        delete both
+        print(first.Join(","))
+        var kept = Demo.Make("kept").OrderBy((int n) => n % 2).ThenByDescending((int n) => n)
+        print(kept.Join(","))
+        // second sequences: a fresh one is kept, one of the caller is not
+        var cat = Demo.Make("a").Take(2).Concat(Demo.Make("b"))
+        var lit = [1, 2].Concat([7, 8])
+        var zip = own.Zip(Demo.Make("c"), (int x, int y) => x * 10 + y)
+        var cat2 = Demo.Make("d").Skip(4).Concat(own)
+        print(cat.Join(",") + " " + zip.Join(",") + " " + cat2.Join(",") + " " + lit.Join(","))
+        delete cat
+        delete zip
+        delete cat2
+        print("second deleted " + own.Count)
+        // returned, passed on, looped over, in a field
+        var local = Demo.Local()
+        var fresh = Demo.Fresh()
+        print(local.Join(",") + " " + fresh.Join(",") + " " + Demo.Show(Demo.Make("arg").Where((int n) => n < 4).OrderDescending()))
+        foreach (n in Demo.Make("loop").Where((int n) => n > 5).Order()) { print(n) }
+        var shop = new Shop()
+        var stock = shop.Stock()
+        print(shop.Cheap() + " " + stock.Join(","))
+        delete stock
+        delete shop
+        // every round of a loop has its own
+        for (var i = 0; i < 2; i = i + 1) {
+            var round = Demo.Make("round" + i).Skip(i).Take(2)
+            print(round.Join(","))
+        }
+        print("end of Run")
+    }
+}
+Demo.Run()
+// the top-level code: the global scope owns the query and what it keeps
+var top = Demo.Make("top").OrderByDescending((int n) => n).Take(3)
+var topArray = [2, 3, 1].Order().ThenBy((int n) => n)
+print(top.Join(",") + " " + topArray.Join(","))
+// the methods of a query directly on an array and on a list (public)
+int arr[] = [2, 3]
+var list = new List<int>([4, 5])
+print(arr.Select((int n) => n + 1).Join(",") + " " + arr.Join("+") + " " + arr.ToList().Count + " " + arr.ToArray().length + " " + arr.Concat(list).Join(",")
+    + " " + arr.Zip(list, (int a, int b) => a * b).Join(",") + " " + arr.SelectMany((int n) => [n, n]).Join(""))
+print(list.Select((int n) => n + 1).Join(",") + " " + list.Join("+") + " " + list.ToList().Count + " " + list.ToArray().length + " " + list.Concat(arr).Join(",")
+    + " " + list.Zip(arr, (int a, int b) => a * b).Join(",") + " " + list.SelectMany((int n) => [n, n]).Join(""))
+arr.ForEach((int n) => { print(n) })
+list.ForEach((int n) => { print(n) })
+print("end")
+//# name: linq: a query keeps the temporaries it was handed - sources, chains, second sequences
