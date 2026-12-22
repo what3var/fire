@@ -45,6 +45,15 @@ gives nothing is `undefined lambda<...>`, one that gives values of different kin
 | `any lambda<int[]>`, `any lambda<List<int>>`, `any lambda<int[16]>` | an array, a generic class, a width - written as for a parameter |
 | `int lambda<int lambda<string>>` | a lambda type as parameter type, with its own parameters and result |
 
+A lambda that gives a value also fits an `undefined lambda<...>`: the value is discarded, a call through that type gives `undefined` - like a
+method call whose result is not used. So a handler may be written `x => count = count + x` without caring what the expression gives:
+
+```fire
+undefined lambda<int> log = x => x * 2          // fits: what it gives is discarded
+any r = log(3)
+print(r)                                        // undefined
+```
+
 ```fire
 int lambda<int, int> mul = (a, b) => a * b      // a and b are ints, from the declaration
 print(mul(6, 7))                                // 42
@@ -153,7 +162,7 @@ if (raw is of lambda<string> s) { print("no") }  // false: it takes no string
 var ints = new Box<int>(raw!lambda)
 print(ints.f(5))                                 // 10
 // new Box<string>(raw!lambda)                   // ArgumentException: the lambda takes 'int' as parameter 1, its declaration passes 'string'
-// twice = raw                                   // warning TC001 (error in strict mode): write 'raw!lambda<int>'
+// twice = raw                                   // warning TC001 (error in strict mode): write 'raw!lambda'
 // var bad = raw!lambda                          // error TC055: no lambda declaration to take the type from
 ```
 

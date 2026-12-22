@@ -2,7 +2,7 @@ namespace Circuits {
     /// <summary>An incandescent lamp: its filament heats up with the power it takes (`warmTime`) and cools down (`coolTime`); its resistance grows with
     /// the temperature - cold it is about a twentieth of the hot one (`nominalVoltage`^2 / `nominalPower`). Falstad's lamp.</summary>
     class Lamp : StateResistor {
-        construct(float nominalPower : any = 100, float nominalVoltage : any = 120, float warmTime : any = 0.4, float coolTime : any = 0.4) : base("LAMP", 7,
+        construct(defined float nominalPower : any = 100, defined float nominalVoltage : any = 120, defined float warmTime : any = 0.4, defined float coolTime : any = 0.4) : base("LAMP", 7,
                   Circuits.Units.Raw(nominalPower), Circuits.Units.Volts(nominalVoltage), Circuits.Units.Seconds(warmTime), Circuits.Units.Seconds(coolTime)) {
             if (this.P0 <= 0.0 || this.P1 <= 0.0) { throw new ArgumentException("A lamp needs a nominal power and voltage above zero.") }
         }

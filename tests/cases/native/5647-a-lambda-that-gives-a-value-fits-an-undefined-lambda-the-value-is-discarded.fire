@@ -1,0 +1,38 @@
+// DECISIONS Nachtrag 21.12.2026 (7), point 3 (the owner on `undefined lambda f = () => 5`: "Ja, wie bei aufrufen in methoden."): a lambda that gives a
+// value fits a declaration `undefined lambda<...>` - a variable, a field, a parameter, through a cast from `any` - and a call through that type gives
+// nothing: the value is discarded, as the result of a method call that is not used. A type that names a result keeps checking it.
+class Dog {
+    public string Name
+    construct(string n) { this.Name = n }
+}
+class Holder {
+    public undefined lambda<int> cb
+    public undefined Set(undefined lambda<int> f) { this.cb = take f }
+    public any Run(int x) { return this.cb(x) }
+    public static any Call(undefined lambda<string> f, string s) { return f(s) }
+}
+int calls = 0
+undefined lambda f = () => { calls = calls + 1; return 5 }
+any r = f()
+print(r)
+f()
+print(calls)
+undefined lambda<int> g = (int x) => x * 2
+print(g(3))
+any raw = (int x) => x + 1
+undefined lambda<int> h = raw!lambda
+print(h(3))
+var o = new Holder()
+o.Set((int x) => x)
+print(o.Run(1))
+print(Holder.Call((string n) => new Dog(n), "Rex"))
+print(Holder.Call((string n) => n + "!", "Rex"))
+undefined lambda<int> nothing = (int x) => { }
+print(nothing(1))
+int lambda<int> keep = (int x) => x + 1
+print(keep(1))
+any rawText = (int x) => "text"
+int lambda<int> wrong = rawText!lambda
+try { print(wrong(1)) } catch (ArgumentException e) { print(e.Message) }
+//# modes: Release
+//# name: lambdas: a lambda that gives a value fits 'undefined lambda<...>', a call through it gives nothing (DECISIONS 21.12.2026 (7))

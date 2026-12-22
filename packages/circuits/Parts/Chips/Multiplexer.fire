@@ -1,7 +1,7 @@
 namespace Circuits {
     /// <summary>A multiplexer with `selectBits` select inputs: Q is the input I(S); optional inverted output and strobe (a high strobe makes Q low).</summary>
     class Multiplexer : Chip {
-        construct(int selectBits = 2, float supply : any = 5, bool invertedOutput = false, bool strobe = false)
+        construct(defined int selectBits = 2, defined float supply : any = 5, bool invertedOutput = false, bool strobe = false)
             : base("Multiplexer", Circuits.Chip.Layout("Multiplexer", selectBits, Circuits.Multiplexer.Flags(invertedOutput, strobe)), selectBits,
                    Circuits.Multiplexer.Flags(invertedOutput, strobe), supply) {
             if (selectBits < 1 || selectBits > 6) { throw new ArgumentException("A multiplexer has 1 to 6 select bits.") }

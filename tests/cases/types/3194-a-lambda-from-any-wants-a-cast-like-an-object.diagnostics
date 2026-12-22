@@ -1,4 +1,4 @@
-warning TC003: Cannot assign a value of type 'any' to the return value of type 'any lambda<int>' without a cast - write 'x!lambda<int>' where the value certainly is one (or test it: 'if (x is of lambda<int> l)') (line 9)
-warning TC001: Cannot assign a value of type 'any' to 'a' of type 'any lambda<int>' without a cast - write 'raw!lambda<int>' where the value certainly is one (or test it: 'if (raw is of lambda<int> l)') (line 12)
-warning TC002: Cannot assign a value of type 'any' to parameter 'g' of 'new Box' of type 'any lambda<int>' without a cast - write 'raw!lambda<int>' where the value certainly is one (or test it: 'if (raw is of lambda<int> l)') (line 13)
-warning TC001: Cannot assign a value of type 'any' to 'f' of type 'any lambda<int>' without a cast - write 'raw!lambda<int>' where the value certainly is one (or test it: 'if (raw is of lambda<int> l)') (line 14)
+warning TC003: Cannot assign a value of type 'any' to the return value of type 'any lambda<int>' without a cast - write 'x!lambda' where the value certainly is one (or test it: 'if (x is of lambda<int> l)') (line 9)
+warning TC001: Cannot assign a value of type 'any' to 'a' of type 'any lambda<int>' without a cast - write 'raw!lambda' where the value certainly is one (or test it: 'if (raw is of lambda<int> l)') (line 12)
+warning TC002: Cannot assign a value of type 'any' to parameter 'g' of 'new Box' of type 'any lambda<int>' without a cast - write 'raw!lambda' where the value certainly is one (or test it: 'if (raw is of lambda<int> l)') (line 13)
+warning TC001: Cannot assign a value of type 'any' to 'f' of type 'any lambda<int>' without a cast - write 'raw!lambda' where the value certainly is one (or test it: 'if (raw is of lambda<int> l)') (line 14)

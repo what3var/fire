@@ -1,7 +1,7 @@
 namespace Circuits {
     /// <summary>A full adder of `bits` bits: S = A + B + Cin, C the carry out.</summary>
     class FullAdder : Chip {
-        construct(int bits = 1, float supply : any = 5) : base("FullAdder", Circuits.Chip.Layout("FullAdder", bits, 0), bits, 0, supply) {
+        construct(defined int bits = 1, defined float supply : any = 5) : base("FullAdder", Circuits.Chip.Layout("FullAdder", bits, 0), bits, 0, supply) {
             if (bits < 1) { throw new ArgumentException("An adder needs a bit.") }
         }
         public Port A(defined int i) { return this.ports[i] }

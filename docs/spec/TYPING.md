@@ -294,7 +294,7 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    and a `return` - and nowhere the type checker proved the value fits (a lambda literal, a lambda of a fitting declared type, `undefined`): there no
    check is emitted, in declarations too ("Da wo es bewiesen ist, sparen wir uns natürlich die prüfungen"). A lambda from `any` behaves as an
    object from `any`: into a lambda declaration it wants a cast (`TC001`/`TC002`/`TC003`, a warning in lax mode, an error in strict mode: "write
-   'raw!lambda<int>'"); the cast `x!lambda<int, Dog>` and the test `x is of lambda<int> l` keep the parameter types and check them as a declaration
+   'raw!lambda'", the short cast that takes the type from the declaration); the cast `x!lambda<int, Dog>` and the test `x is of lambda<int> l` keep the parameter types and check them as a declaration
    does. *Since 21.12.2026* (DECISIONS Nachtrag (6)) the cast names the return type in parentheses, `x!(int lambda<string>)` (the test `x is of (int
    lambda<string>) l`); `x!lambda` takes the whole type of the lambda declaration it goes to, `x!lambda<int>` its return type, and without one there
    both are the error `TC055`; a lambda type in a declaration must name its return type (`undefined lambda<int>`; `TC054`, lax and strict). A parameter of a type parameter (`lambda<T>`) is checked against the type argument of `T`

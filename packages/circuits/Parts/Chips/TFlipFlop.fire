@@ -2,7 +2,7 @@ namespace Circuits {
     /// <summary>A T flip-flop: on the rising edge of the clock a high T toggles Q (Falstad's T flip-flop; with `withReset` a high R clears it, with
     /// `withSet` a high S sets it).</summary>
     class TFlipFlop : Chip {
-        construct(float supply : any = 5, bool withReset = false, bool withSet = false) : base("TFlipFlop", Circuits.Chip.Layout("TFlipFlop", 0, Circuits.TFlipFlop.Flags(withReset, withSet)), 0,
+        construct(defined float supply : any = 5, bool withReset = false, bool withSet = false) : base("TFlipFlop", Circuits.Chip.Layout("TFlipFlop", 0, Circuits.TFlipFlop.Flags(withReset, withSet)), 0,
                                                                                          Circuits.TFlipFlop.Flags(withReset, withSet), supply) {
             this.InitialHigh.Add(2)
         }

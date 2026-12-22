@@ -861,7 +861,8 @@ static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* targe
                 name, cast, bound), line);
         else
             Report(t, code, TF(t, "Cannot assign %s to %s of type '%s' without a cast - write '%s!%s' where the value certainly is one (or test it: 'if (%s is of %s %s)')",
-                of, what, S_(t, target), name, CastTypeText(t, target), name, CastTypeText(t, target), bound), line);
+                of, what, S_(t, target), name, target->kind == STK_Lambda ? "lambda" : CastTypeText(t, target),   /* (`raw!lambda` takes the whole type from this declaration) */
+                name, CastTypeText(t, target), bound), line);
     }
     return true;
 }

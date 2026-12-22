@@ -380,7 +380,10 @@ static void Check(FcTC* t, FcStmt* stmt) {
             PopFacts(t, mark);
             break;
         }
-        case SK_ExprStmt: Infer(t, ((FcExprStmt*)stmt)->expression); break;
+        case SK_ExprStmt:
+            Infer(t, ((FcExprStmt*)stmt)->expression);
+            fcDictRemove(t->rr->discardedResults, ((FcExprStmt*)stmt)->expression);   /* (a statement: the result is not used) */
+            break;
         case SK_VarDeclStmt: CheckVarDecl(t, (FcVarDeclStmt*)stmt); break;
         case SK_IfStmt: {
             FcIfStmt* s = (FcIfStmt*)stmt;

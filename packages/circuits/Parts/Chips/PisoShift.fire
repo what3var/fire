@@ -2,7 +2,7 @@ namespace Circuits {
     /// <summary>A shift register, parallel in, serial out: a rising LD takes D0..; every rising clock edge brings the next bit to Q (Falstad's old
     /// behavior; `serialIn` is the new one with a serial input that is shifted in).</summary>
     class PisoShift : Chip {
-        construct(int bits = 8, float supply : any = 5, bool serialIn = false) : base("PisoShift", Circuits.Chip.Layout("PisoShift", bits, Circuits.PisoShift.Flags(serialIn)), bits,
+        construct(defined int bits = 8, defined float supply : any = 5, bool serialIn = false) : base("PisoShift", Circuits.Chip.Layout("PisoShift", bits, Circuits.PisoShift.Flags(serialIn)), bits,
                                                                                       Circuits.PisoShift.Flags(serialIn), supply) {
             if (bits < 1) { throw new ArgumentException("A shift register needs a bit.") }
         }

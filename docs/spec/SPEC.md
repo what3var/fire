@@ -916,7 +916,9 @@ another lambda type (`int lambda<int lambda<int>> n`): a lambda that gives nothi
 different kinds `any lambda<...>`. A lambda type without one there is the error `TC054` (in lax mode too). A selector (`lambda member<T>`, 8.13) and
 an expression tree (`lambda expression<T>`) name none. The return type is a promise of the declaration: every call of a lambda value whose type names
 a result (`int`, `float`, `bool`, `char`, `string`, a class, an enum) checks what it gives (`The result of the lambda 'g' is an int, not String.`);
-`undefined` and `any` check nothing.
+`any` checks nothing. A lambda that gives a value fits an `undefined lambda<...>` declaration (since 21.12.2026, DECISIONS Nachtrag (7): "Ja, wie bei
+aufrufen in methoden") - a call through that type gives `undefined`, the value is discarded like the unused result of a method call
+(`undefined lambda f = () => 5`, `any r = f()`: `r` is `undefined`).
 
 Unlike other type annotations (SPEC 8.1: purely syntactic, not enforced at run time), for `lambda` the **number and the types of the parameters are
 checked** wherever a lambda goes into a `lambda` declaration whose type checker could not prove it fits (5.1, *A lambda into a lambda declaration*):

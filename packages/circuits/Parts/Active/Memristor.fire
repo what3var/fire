@@ -2,7 +2,7 @@ namespace Circuits {
     /// <summary>A memristor (HP's model): its resistance goes from `offResistance` to `onResistance` as charge flows through it (the doped layer of
     /// `width` grows with the `mobility` of the dopants) and back with the other direction. Falstad's memristor.</summary>
     class Memristor : StateResistor {
-        construct(float onResistance : any = 100, float offResistance : any = 16000, float width = 0.00000001, float mobility = 0.0000000001) : base("M", 9,
+        construct(defined float onResistance : any = 100, defined float offResistance : any = 16000, defined float width = 0.00000001, defined float mobility = 0.0000000001) : base("M", 9,
                   Circuits.Units.Ohms(onResistance), Circuits.Units.Ohms(offResistance), width, mobility) { }
 
         /// <summary>The resistance now.</summary>

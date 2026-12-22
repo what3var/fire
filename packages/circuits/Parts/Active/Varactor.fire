@@ -1,7 +1,7 @@
 namespace Circuits {
     /// <summary>A varactor: a diode whose junction capacitance is `capacitance` at 0 V and falls with the reverse voltage.</summary>
     class Varactor : Diode {
-        construct(float capacitance : any = 0.000000000004) : base(Circuits.Varactor.ModelFor(Circuits.Units.Farads(capacitance))) { }
+        construct(defined float capacitance : any = 0.000000000004) : base(Circuits.Varactor.ModelFor(Circuits.Units.Farads(capacitance))) { }
 
         // the name of a model in the library with this capacitance
         static string ModelFor(defined float farads) {

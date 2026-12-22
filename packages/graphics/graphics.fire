@@ -337,7 +337,7 @@ class Brush {
 
 // A single-colour brush.
 class SolidBrush : Brush {
-    construct(int color) : base(__GRPHBshCreateSolid(color)) {
+    construct(int color) : base(__GRPHBshCreateSolid(color)!int) {
         if (this.Id == -1) {
             throw new HandleUnavailableException("The brush could not be created.")
         }

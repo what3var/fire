@@ -2,7 +2,7 @@ namespace Circuits {
     /// <summary>A spark gap: it fires when the voltage across it exceeds `breakdown` (then `onResistance`) and goes out when the current falls below
     /// `holdCurrent` (then `offResistance`). Falstad's spark gap.</summary>
     class SparkGap : StateResistor {
-        construct(float breakdown : any = 1000, float holdCurrent : any = 0.001, float onResistance : any = 1000, float offResistance : any = 1000000000) : base("SG", 10,
+        construct(defined float breakdown : any = 1000, defined float holdCurrent : any = 0.001, defined float onResistance : any = 1000, defined float offResistance : any = 1000000000) : base("SG", 10,
                   Circuits.Units.Ohms(onResistance), Circuits.Units.Ohms(offResistance), Circuits.Units.Volts(breakdown), Circuits.Units.Amps(holdCurrent)) { }
 
         public bool IsOn {
