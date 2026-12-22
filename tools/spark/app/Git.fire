@@ -32,14 +32,14 @@ namespace SparkApp {
         public undefined Opened(Spark.IDocument doc, string text) { }
         public undefined Changed(Spark.IDocument doc, string text) { }
         public undefined Closed(Spark.IDocument doc) { }
-        public undefined Complete(Spark.IDocument doc, defined int offset, undefined lambda<List, int> reply) { reply(new List<UI.Code.CompletionItem>(), -1) }
+        public undefined Complete(Spark.IDocument doc, defined int offset, undefined lambda<List<UI.Code.CompletionItem>, int> reply) { reply(new List<UI.Code.CompletionItem>(), -1) }
         public undefined Hover(Spark.IDocument doc, defined int offset, undefined lambda<string> reply) { reply("") }
-        public undefined Signature(Spark.IDocument doc, defined int offset, undefined lambda<string, List, int, string> reply) { reply("", new List<string>(), 0, "") }
+        public undefined Signature(Spark.IDocument doc, defined int offset, undefined lambda<string, generic List, int, string> reply) { reply("", new List<string>(), 0, "") }
         public undefined Definition(Spark.IDocument doc, defined int offset, undefined lambda<Spark.Location> reply) { reply(undefined) }
-        public undefined References(Spark.IDocument doc, defined int offset, undefined lambda<List> reply) { reply(new List<Spark.Location>()) }
+        public undefined References(Spark.IDocument doc, defined int offset, undefined lambda<generic List> reply) { reply(new List<Spark.Location>()) }
         public undefined Folding(Spark.IDocument doc, undefined lambda<any, any> reply) { reply(new int[0], new int[0]) }
         public undefined Inactive(Spark.IDocument doc, undefined lambda<any, any> reply) { reply(new int[0], new int[0]) }
-        public undefined Symbols(Spark.IDocument doc, undefined lambda<List> reply) { reply(new List<Spark.Symbol>()) }
+        public undefined Symbols(Spark.IDocument doc, undefined lambda<generic List> reply) { reply(new List<Spark.Symbol>()) }
     }
 
     // A row of the tree of the Git panel (the Value of its node): a heading of a list ("section"), a changed file ("file"), a stash, or a line that says there are more.
@@ -182,7 +182,7 @@ namespace SparkApp {
             this.Names.Clear()
             this.Remote.Clear()
             this.Current.Clear()
-            var texts = new List()
+            var texts = new List<any>()
             foreach (b in branches) {
                 if (b.IsRemote) { continue }
                 this.Add(b, texts)
@@ -196,7 +196,7 @@ namespace SparkApp {
             this.Selected()
         }
 
-        undefined Add(Spark.Services.GitBranch b, List texts) {
+        undefined Add(Spark.Services.GitBranch b, generic List texts) {
             this.Names.Add(b.Name)
             this.Remote.Add(b.IsRemote)
             this.Current.Add(b.IsCurrent)
@@ -306,7 +306,7 @@ namespace SparkApp {
 
         public undefined Fill(List<Spark.Services.GitCommit> log) {
             this.Ids.Clear()
-            var texts = new List()
+            var texts = new List<any>()
             foreach (c in log) {
                 this.Ids.Add(c.Id)
                 texts.Add(c.Short + "   " + c.Date + "   " + c.Author + "   " + c.Subject + (c.Refs == "" ? "" : "   (" + c.Refs + ")"))

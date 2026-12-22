@@ -1,8 +1,8 @@
 #import "time"
 actor Store {
-    public List items
+    public generic List items
     public bool stopped
-    construct() { this.items = new List(); this.stopped = false }
+    construct() { this.items = new List<any>(); this.stopped = false }
     public int Add(string s) { this.items.Add(s); return this.items.Count }
     public int Count() { return this.items.Count }
     public undefined Stop() { this.stopped = true }
@@ -21,7 +21,7 @@ fire handover back {
 }
 Store st = ready.Wait(5s)
 int first = await st.Add("main")
-var services = new List()
+var services = new List<any>()
 services.Add(new Service(st, "svc"))
 int done = 0
 fire taking services {

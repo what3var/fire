@@ -24,7 +24,8 @@ print(a.Describe())         // Tom (3)
 - Fields, methods and properties can be added.
 - The class must exist in the program (or its standard library). Several `class extends` blocks for the same class are merged, also from other files.
 - A member that the class already has with the same name and number of parameters is a duplicate definition, not a replacement.
-- Generic classes are extended with their raw name: `class extends List { T Last() { return this[this.Count - 1] } }`.
+- A generic class is extended with names for its type parameters: `class extends List<T> { T Last() { return this[this.Count - 1] } }`. The names
+  are the extension's own (`class extends List<E>` is the same), as many as the class has; `class extends List { ... }` is an error that shows the form.
 - A class of another namespace is named in full or found through the current namespace and `#using`: `class extends Api.Device { ... }`.
 - In a fire plugin ([Native code](18-native-code.md#fire-plugins)) an extension of a class of a library or of a base type may add methods and properties
   with bodies only (no fields, constructors or operators): the objects are made by the program that loads the plugin.

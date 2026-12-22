@@ -2103,7 +2103,8 @@ static const char* ScalarVarCType(FgGen* g, FgFunc* f, const char* v) {
 
 /* ---- Whole program ---- */
 /* ExtendableKinds: (the BaseTypeExtensions class, the C kind) */
-static const char* const ExtendableKinds[][2] = { {"$string", "K_String"}, {"$char", "K_Char"}, {"$int", "K_Int"}, {"$float", "K_Float"}, {"$bool", "K_Bool"}, {"$array", "K_Array"} };
+static const char* const ExtendableKinds[][2] = { {"$string", "K_String"}, {"$char", "K_Char"}, {"$int", "K_Int"}, {"$float", "K_Float"}, {"$bool", "K_Bool"}, {"$array", "K_Array"},
+    {"$array", "K_Buffer"} };   /* (`class extends T[]` is the extension of buffers too, docs/spec/ARRAY_EXTENSIONS.md) */
 
 /* The C type of a parameter or result of an `extern` function */
 static const char* ExternCType(FgGen* g, const FcTypeRef* t, const char* name) {

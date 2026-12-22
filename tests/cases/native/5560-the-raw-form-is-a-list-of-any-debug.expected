@@ -1,19 +1,19 @@
-variable: Variable 'l' is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<int>()').
-parameter: Parameter 'l' is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<int>()').
-return: Return value of 'Back' is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<int>()').
-field: Field 'field' is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<int>()').
-List<any>: Parameter 'l' is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<int>()').
-class: Parameter 'l' is of type List<Dog>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<Dog>()').
-dictionary: Parameter 'd' is of type Dictionary<string, int>, not Dictionary<any, any> (the raw form 'new Dictionary()' is a Dictionary<any, any>: write 'new Dictionary<string, int>()').
+variable: Variable 'l' is of type List<int>, not List<any> (an object keeps the type arguments it was made with: write 'new List<int>()').
+parameter: Parameter 'l' is of type List<int>, not List<any> (an object keeps the type arguments it was made with: write 'new List<int>()').
+return: Return value of 'Back' is of type List<int>, not List<any> (an object keeps the type arguments it was made with: write 'new List<int>()').
+field: Field 'field' is of type List<int>, not List<any> (an object keeps the type arguments it was made with: write 'new List<int>()').
+List<any>: Parameter 'l' is of type List<int>, not List<any> (an object keeps the type arguments it was made with: write 'new List<int>()').
+class: Parameter 'l' is of type List<Dog>, not List<any> (an object keeps the type arguments it was made with: write 'new List<Dog>()').
+dictionary: Parameter 'd' is of type Dictionary<string, int>, not Dictionary<any, any> (an object keeps the type arguments it was made with: write 'new Dictionary<string, int>()').
 half: Parameter 'd' is of type Dictionary<string, int>, not Dictionary<string, any>.
-hashset: Parameter 's' is of type HashSet<string>, not HashSet<any> (the raw form 'new HashSet()' is a HashSet<any>: write 'new HashSet<string>()').
-box: Parameter 'b' is of type Box<int>, not Box<any> (the raw form 'new Box()' is a Box<any>: write 'new Box<int>()').
+hashset: Parameter 's' is of type HashSet<string>, not HashSet<any> (an object keeps the type arguments it was made with: write 'new HashSet<string>()').
+box: Parameter 'b' is of type Box<int>, not Box<any> (an object keeps the type arguments it was made with: write 'new Box<int>()').
 a Box<int>
-derived from the raw form: Parameter 'l' is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<int>()').
+derived from the raw form: Parameter 'l' is of type List<int>, not List<any> (an object keeps the type arguments it was made with: write 'new List<int>()').
 raw 2 2 2
 typed 2 2 2 2
 still typed: Parameter 'value' is of type T (int), not String.
 again 2
 index: refused at the declaration
 total 7
-Exception: Variable 'names' is of type List<string>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<string>()').
+Exception: Variable 'names' is of type List<string>, not List<any> (an object keeps the type arguments it was made with: write 'new List<string>()').

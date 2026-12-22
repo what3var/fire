@@ -121,7 +121,7 @@ namespace IO {
             if (start.Count == 0 || goal.Count == 0 || !IO.Path.SamePart(start[0], goal[0])) { return full }
             var same = 0
             while (same < start.Count && same < goal.Count && IO.Path.SamePart(start[same], goal[same])) { same++ }
-            var result = new List()
+            var result = new List<any>()
             for (var i = same; i < start.Count; i++) { result.Add("..") }
             for (var i = same; i < goal.Count; i++) { result.Add(goal[i]) }
             if (result.Count == 0) { return "." }
@@ -129,8 +129,8 @@ namespace IO {
         }
 
         // The parts of a full path: the root first ("/" or "C:"), then the names.
-        static List Parts(string full) {
-            var parts = new List()
+        static generic List Parts(string full) {
+            var parts = new List<any>()
             var root = IO.Path.GetPathRoot(full)
             parts.Add(root.Replace("\\", "").Replace("/", "") == "" ? "/" : root.Replace("\\", "").Replace("/", ""))
             var rest = full.Substring(root.length).Replace("\\", "/")
@@ -270,7 +270,7 @@ namespace IO {
         }
 
         static undefined WriteLines(IO.FileStream stream, any lines) {
-            if (lines is of List) {
+            if (lines is generic List) {
                 foreach (line in lines) {
                     stream.Write(IO.Utf8.GetBytes(line + "\n"))
                 }

@@ -227,6 +227,50 @@ static void fcWalkStmt(FcStmt* s, FcNodeVisit visit, void* self) {
     }
 }
 
+/* the type parameters of an extension block under the names of the class it extends (parser.c MergeClassExtensions): every type of its members, the
+ * names of a lambda type, the element type of `new T[n]` */
+typedef struct FcTpRename { FcCtx* c; FcList* from; FcList* to; } FcTpRename;
+static const char* fcTpRenamed(FcTpRename* k, const char* name) {
+    int i;
+    size_t n;
+    if (name == NULL) return name;
+    for (i = 0; i < k->from->count; i++) if (strcmp((const char*)k->from->items[i], name) == 0) return (const char*)k->to->items[i];
+    /* 'T[]' (the text of an array type in a lambda signature) */
+    n = strlen(name);
+    if (n > 2 && strcmp(name + n - 2, "[]") == 0) {
+        const char* inner = fcStrN(k->c, name, n - 2);
+        const char* renamed = fcTpRenamed(k, inner);
+        if (renamed != inner) {
+            size_t rn = strlen(renamed);
+            char* d = (char*)fcAlloc(k->c, rn + 3);
+            memcpy(d, renamed, rn); memcpy(d + rn, "[]", 3);
+            return d;
+        }
+    }
+    return name;
+}
+static void fcTpRenameRef(FcTpRename* k, FcTypeRef* t, bool nested) {
+    int i;
+    if (!t) return;
+    t->baseName = fcTpRenamed(k, t->baseName);
+    /* (the walk gives the type arguments of a type itself, not what stands in a lambda signature) */
+    if (nested && t->typeArgs) for (i = 0; i < t->typeArgs->count; i++) fcTpRenameRef(k, (FcTypeRef*)t->typeArgs->items[i], true);
+    if (t->lambdaSignature) {
+        FcLambdaSignature* sig = t->lambdaSignature;
+        sig->returnTypeName = fcTpRenamed(k, sig->returnTypeName);
+        if (sig->paramTypeNames) for (i = 0; i < sig->paramTypeNames->count; i++) sig->paramTypeNames->items[i] = (void*)fcTpRenamed(k, (const char*)sig->paramTypeNames->items[i]);
+        if (sig->paramTypes) for (i = 0; i < sig->paramTypes->count; i++) fcTpRenameRef(k, (FcTypeRef*)sig->paramTypes->items[i], true);
+    }
+}
+static void fcTpRenameVisit(void* self, FcNodeTag tag, void* node) {
+    if (tag == FN_TYPEREF) fcTpRenameRef((FcTpRename*)self, (FcTypeRef*)node, false);
+}
+static void fcRenameTypeParams(FcCtx* c, FcList* members, FcList* from, FcList* to) {
+    FcTpRename k;
+    k.c = c; k.from = from; k.to = to;
+    fcWalkStmts(members, fcTpRenameVisit, &k);
+}
+
 /* ---- AstNames ---- */
 typedef struct FcNamesCollect { FcCtx* c; FcList* names; FcDict* seen; } FcNamesCollect;
 static void fcCollectVisit(void* self, FcNodeTag tag, void* node) {

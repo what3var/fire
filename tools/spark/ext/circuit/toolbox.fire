@@ -51,7 +51,7 @@ namespace SparkCircuit {
         // The rows: the pointer, then a category as a header and its parts (with the filter: the parts whose name holds it).
         public undefined Fill() {
             var f = this.Filter.Text.Trim().ToLower()
-            var rows = new List()
+            var rows = new List<any>()
             var types = this.Palette.Types
             types.Clear()
             rows.Add(SparkCircuit.CircuitEditor.T("toolbox.pointer"))

@@ -7,7 +7,7 @@ class K {
     public static any Make() { return new Circle() }
     public static T Same<T>(T v) { return v }
 }
-List raw = new List()
+generic List raw = new List<any>()
 raw.Add("text")
 raw.Add(new Circle())
 raw.Add(7)

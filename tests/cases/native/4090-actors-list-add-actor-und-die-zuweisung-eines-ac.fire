@@ -8,7 +8,7 @@ class Holder {
     construct(Clock c) { this.clock = c }
 }
 var clock = new Clock()
-var list = new List()
+var list = new List<any>()
 list.Add(clock)
 int done = 0
 fire with clock {

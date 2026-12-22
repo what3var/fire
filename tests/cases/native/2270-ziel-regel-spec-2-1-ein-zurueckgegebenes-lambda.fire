@@ -10,8 +10,8 @@ class W {
     destruct() { print("~W") }
 }
 class Box {
-    List all
-    construct() { this.all = new List(); this.all.Add(new X(1)); this.all.Add(new X(2)) }
+    generic List all
+    construct() { this.all = new List<any>(); this.all.Add(new X(1)); this.all.Add(new X(2)) }
     public X First() { return this.all[0] }
     destruct() { print("~Box") }
 }
@@ -19,7 +19,7 @@ class T {
     public static any lambda Counter(int start[]) { return () => start.length }
     public static W Wrap(X o) { return new W(o) }
     public static W WithLambda(int o[]) { var w = new W(undefined); w.f = () => o.length * 10; return w }
-    public static List Fresh() { var l = new List(); l.Add(new X(7)); return l }
+    public static generic List Fresh() { var l = new List<any>(); l.Add(new X(7)); return l }
 }
 var c = T.Counter([1, 2, 3])
 print("counter " + c())

@@ -4,11 +4,11 @@ class LinqEmptyException : Exception {
     construct(string message) { this.message = message }
 }
 
-class LinqWhereEnumerator : IEnumerator {
-    IEnumerator inner
+class LinqWhereEnumerator : IEnumerator<any> {
+    generic IEnumerator inner
     any pred   // (a lambda<T> of the query: kept as any - a lambda<any> passes every value and would refuse a typed one)
     any current
-    construct(IEnumerator inner, any pred) { this.inner = inner; this.pred = take pred; inner.TakeTo(this) }
+    construct(generic IEnumerator inner, any pred) { this.inner = inner; this.pred = take pred; inner.TakeTo(this) }
     public bool MoveNext() {
         var p = this.pred
         while (this.inner.MoveNext()) {
@@ -20,11 +20,11 @@ class LinqWhereEnumerator : IEnumerator {
     public any GetCurrent() { return this.current }
 }
 
-class LinqSelectEnumerator : IEnumerator {
-    IEnumerator inner
+class LinqSelectEnumerator : IEnumerator<any> {
+    generic IEnumerator inner
     any fn   // (a lambda<T> of the query: kept as any - a lambda<any> passes every value and would refuse a typed one)
     any current
-    construct(IEnumerator inner, any fn) { this.inner = inner; this.fn = take fn; inner.TakeTo(this) }
+    construct(generic IEnumerator inner, any fn) { this.inner = inner; this.fn = take fn; inner.TakeTo(this) }
     public bool MoveNext() {
         if (!this.inner.MoveNext()) { return false }
         var f = this.fn
@@ -34,12 +34,12 @@ class LinqSelectEnumerator : IEnumerator {
     public any GetCurrent() { return this.current }
 }
 
-class LinqSelectManyEnumerator : IEnumerator {
-    IEnumerator inner
+class LinqSelectManyEnumerator : IEnumerator<any> {
+    generic IEnumerator inner
     any fn   // (a lambda<T> of the query: kept as any - a lambda<any> passes every value and would refuse a typed one)
     any sub
     any current
-    construct(IEnumerator inner, any fn) { this.inner = inner; this.fn = take fn; inner.TakeTo(this) }
+    construct(generic IEnumerator inner, any fn) { this.inner = inner; this.fn = take fn; inner.TakeTo(this) }
     public bool MoveNext() {
         var f = this.fn
         while (true) {
@@ -56,10 +56,10 @@ class LinqSelectManyEnumerator : IEnumerator {
     public any GetCurrent() { return this.current }
 }
 
-class LinqTakeEnumerator : IEnumerator {
-    IEnumerator inner
+class LinqTakeEnumerator : IEnumerator<any> {
+    generic IEnumerator inner
     defined int left
-    construct(IEnumerator inner, defined int n) { this.inner = inner; this.left = n; inner.TakeTo(this) }
+    construct(generic IEnumerator inner, defined int n) { this.inner = inner; this.left = n; inner.TakeTo(this) }
     public bool MoveNext() {
         if (this.left <= 0) { return false }
         this.left = this.left - 1
@@ -68,10 +68,10 @@ class LinqTakeEnumerator : IEnumerator {
     public any GetCurrent() { return this.inner.GetCurrent() }
 }
 
-class LinqSkipEnumerator : IEnumerator {
-    IEnumerator inner
+class LinqSkipEnumerator : IEnumerator<any> {
+    generic IEnumerator inner
     defined int skip
-    construct(IEnumerator inner, defined int n) { this.inner = inner; this.skip = n; inner.TakeTo(this) }
+    construct(generic IEnumerator inner, defined int n) { this.inner = inner; this.skip = n; inner.TakeTo(this) }
     public bool MoveNext() {
         while (this.skip > 0) {
             this.skip = this.skip - 1
@@ -82,12 +82,12 @@ class LinqSkipEnumerator : IEnumerator {
     public any GetCurrent() { return this.inner.GetCurrent() }
 }
 
-class LinqTakeWhileEnumerator : IEnumerator {
-    IEnumerator inner
+class LinqTakeWhileEnumerator : IEnumerator<any> {
+    generic IEnumerator inner
     any pred   // (a lambda<T> of the query: kept as any - a lambda<any> passes every value and would refuse a typed one)
     any current
     bool done
-    construct(IEnumerator inner, any pred) { this.inner = inner; this.pred = take pred; this.done = false; inner.TakeTo(this) }
+    construct(generic IEnumerator inner, any pred) { this.inner = inner; this.pred = take pred; this.done = false; inner.TakeTo(this) }
     public bool MoveNext() {
         if (this.done) { return false }
         var p = this.pred
@@ -101,11 +101,11 @@ class LinqTakeWhileEnumerator : IEnumerator {
     public any GetCurrent() { return this.current }
 }
 
-class LinqSkipWhileEnumerator : IEnumerator {
-    IEnumerator inner
+class LinqSkipWhileEnumerator : IEnumerator<any> {
+    generic IEnumerator inner
     any pred   // (a lambda<T> of the query: kept as any - a lambda<any> passes every value and would refuse a typed one)
     bool started
-    construct(IEnumerator inner, any pred) { this.inner = inner; this.pred = take pred; this.started = false; inner.TakeTo(this) }
+    construct(generic IEnumerator inner, any pred) { this.inner = inner; this.pred = take pred; this.started = false; inner.TakeTo(this) }
     public bool MoveNext() {
         if (this.started) { return this.inner.MoveNext() }
         this.started = true
@@ -118,11 +118,11 @@ class LinqSkipWhileEnumerator : IEnumerator {
     public any GetCurrent() { return this.inner.GetCurrent() }
 }
 
-class LinqConcatEnumerator : IEnumerator {
-    IEnumerator first
-    IEnumerator second
+class LinqConcatEnumerator : IEnumerator<any> {
+    generic IEnumerator first
+    generic IEnumerator second
     bool inSecond
-    construct(IEnumerator first, IEnumerator second) { this.first = first; this.second = second; this.inSecond = false; first.TakeTo(this); second.TakeTo(this) }
+    construct(generic IEnumerator first, generic IEnumerator second) { this.first = first; this.second = second; this.inSecond = false; first.TakeTo(this); second.TakeTo(this) }
     public bool MoveNext() {
         if (!this.inSecond) {
             if (this.first.MoveNext()) { return true }
@@ -136,12 +136,12 @@ class LinqConcatEnumerator : IEnumerator {
     }
 }
 
-class LinqZipEnumerator : IEnumerator {
-    IEnumerator a
-    IEnumerator b
+class LinqZipEnumerator : IEnumerator<any> {
+    generic IEnumerator a
+    generic IEnumerator b
     any fn   // (a lambda<T> of the query: kept as any - a lambda<any> passes every value and would refuse a typed one)
     any current
-    construct(IEnumerator a, IEnumerator b, any fn) { this.a = a; this.b = b; this.fn = take fn; a.TakeTo(this); b.TakeTo(this) }
+    construct(generic IEnumerator a, generic IEnumerator b, any fn) { this.a = a; this.b = b; this.fn = take fn; a.TakeTo(this); b.TakeTo(this) }
     public bool MoveNext() {
         if (!this.a.MoveNext()) { return false }
         if (!this.b.MoveNext()) { return false }
@@ -152,7 +152,7 @@ class LinqZipEnumerator : IEnumerator {
     public any GetCurrent() { return this.current }
 }
 
-class LinqRangeEnumerator : IEnumerator {
+class LinqRangeEnumerator : IEnumerator<any> {
     defined int next
     defined int left
     defined int current
@@ -169,7 +169,7 @@ class LinqRangeEnumerator : IEnumerator {
 
 class Linq {
     // An enumerator for everything iterable: objects with GetEnumerator() and arrays (which are also IEnumerable)
-    public static IEnumerator<any> Iter(IEnumerable source) { return source.GetEnumerator() }
+    public static IEnumerator<any> Iter(generic IEnumerable source) { return source.GetEnumerator() }
 
     // Reads the member chain `path` (names from outside to inside) from `obj` - via reflection, i.e. with its access rules;
     // the last member must match `kind` ("field", "property" or "member")
@@ -250,8 +250,8 @@ class Linq {
 // The enumerator of a `Query<T>`: an `IEnumerator<T>` around the raw one of its operators (a raw enumerator is an `IEnumerator<any>`, which does
 // not go where an `IEnumerator<T>` is declared - DECISIONS Nachtrag 19.12.2026 (3)); its elements as they come, checked where they are used (`foreach`).
 class LinqTypedEnumerator<T> : IEnumerator<T> {
-    IEnumerator inner
-    construct(IEnumerator inner) { this.inner = inner; inner.TakeTo(this) }
+    generic IEnumerator inner
+    construct(generic IEnumerator inner) { this.inner = inner; inner.TakeTo(this) }
     public bool MoveNext() { return this.inner.MoveNext() }
     public any GetCurrent() { return this.inner.GetCurrent() }
 }
@@ -487,7 +487,7 @@ class Query<T> : IEnumerable<T> {
         return s
     }
 }
-class extends List {
+class extends List<T> {
     public Query<T> Where(bool lambda<T> pred) { return Linq.From(this).Where(pred) }
     Query<R> Select<R>(R lambda<T> fn) { return Linq.From(this).Select(fn) }
     public Query<any> SelectField(lambda field<class> sel) { return Linq.From(this).SelectField(sel) }
@@ -531,7 +531,7 @@ class extends List {
     List<T> ToList() { return new List<T>(this.ToArray()) }
 }
 
-class extends array {
+class extends T[] {
     public Query<any> Where(bool lambda<any> pred) { return Linq.From(this).Where(pred) }
     Query<R> Select<R>(R lambda<any> fn) { return Linq.From(this).Select(fn) }
     public Query<any> SelectField(lambda field<class> sel) { return Linq.From(this).SelectField(sel) }
@@ -572,5 +572,5 @@ class extends array {
     bool Contains(any value) { return Linq.From(this).Contains(value) }
     undefined ForEach(any lambda<any> fn) { return Linq.From(this).ForEach(fn) }
     string Join(string separator) { return Linq.From(this).Join(separator) }
-    List ToList() { return new List(this) }
+    generic List ToList() { return new List<any>(this) }
 }

@@ -76,7 +76,7 @@ anything else is an `ArgumentException` (`Parameter 'p' is of type Point, not St
 declares it; `IEnumerable` and `IReadOnlyList` also take arrays, buffers and strings), and a **type parameter** by its type argument: an object keeps the type
 arguments of its `new` (`T value` of a `Box<int>` holds only ints without a unit - `Box<int : cm>` ints in cm, `Box<int : any>` ints in any
 unit -, of a `Box<float>` a float - a whole number becomes one), a call of a generic
-method those that were found for it. Without type arguments (the raw form `new Box()`) `T` is checked by its `where` conditions (`T inside` with
+method those that were found for it. With `any` for it (`new Box<any>()`) `T` is checked by its `where` conditions (`T inside` with
 `where T is of Animal` holds an `Animal`, `where T is in "m"` a length) and not at all without them; `any` and `class` are not checked.
 A **local variable** keeps the promise of its type too: `int x = someAny` with a string in it is an `ArgumentException`
 (`Variable 'x' is an int, not String.`), checked only where the type checker cannot tell beforehand.
@@ -294,7 +294,7 @@ Circle c = a                  // warning TC001 (strict: error) - write 'a!Circle
 Circle c2 = a!Circle          // fine: checked at run time
 if (a is of Circle c3) { print(c3.radius) }   // fine: a pattern (see below)
 print(a.radius)               // fine: calls and member reads on any stay dynamic
-List raw = new List()
+List<any> raw = new List<any>()
 raw.Add("x")
 string s = raw[0]             // warning TC001: the element of a raw List has no known type - write 'raw[0]!string', or use a List<string>
 any nums = [1, 2, 3]
@@ -495,7 +495,7 @@ var x = 2.5
 print(x is of float)            // True
 print(x is of int)              // False
 print(new Dog() is of Animal)   // True - the inheritance chain counts
-print([1, 2] is of IEnumerable) // True - arrays are enumerable
+print([1, 2] is generic IEnumerable) // True - arrays are enumerable
 print([1, 2] is of class)       // True - `class` is an object, an array or a buffer
 print("ab" is of class)         // False - a string is no `class`
 var ns = new List<int>()

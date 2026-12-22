@@ -56,7 +56,7 @@ namespace SparkApp {
         public override undefined OpenFile(any sender) {
             var paths = new List<string>()
             if (this.Answer is of string) { paths.Add(this.Answer) }
-            else if (this.Answer is of List) { foreach (p in this.Answer) { paths.Add(p) } }
+            else if (this.Answer is generic List) { foreach (p in this.Answer) { paths.Add(p) } }
             else {
                 var d = new Dialogs.OpenFileDialog()
                 d.MultiSelect = true

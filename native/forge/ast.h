@@ -31,10 +31,11 @@ typedef struct FcValue { FcValueKind kind; int64_t i; double f; bool b; const ch
 /* paramTypes: the TypeRef of each parameter type as written (`lambda<int[], List<int>, lambda<int>>`; NULL: only the names - a selector, a program
  * file); namespaces: where the signature stands, so that its names resolve as every other type there (CurrentNamespaces) */
 typedef struct FcLambdaSignature { const char* returnTypeName; FcList* paramTypeNames; bool isSelector; const char* selectorKind; bool isExpression;
-    FcList* paramTypes; FcList* namespaces; } FcLambdaSignature;
+    FcList* paramTypes; FcList* namespaces; bool returnAnyArgs; /* (`generic List lambda<int>`: the result is a List of any type arguments) */ } FcLambdaSignature;
 typedef struct FcTypeRef {
     const char* baseName; int bitWidth; int pointerDepth; FcLambdaSignature* lambdaSignature; FcList* namespaces; const char* unit;
     int arrayRank; int typeArgCount; FcList* typeArgs; bool isUnsigned; bool nonNull;
+    bool anyArgs;   /* `generic List`: an object of the generic class with whatever type arguments (DECISIONS Nachtrag 21.12.2026 (7)) - no typeArgs */
 } FcTypeRef;
 
 typedef struct FcLambdaParam { const char* name; FcTypeRef* type; FcList* arrayRanks; FcExpr* defaultValue; bool byRef; } FcLambdaParam;
@@ -160,7 +161,9 @@ typedef struct FcInterfacePropertySig { int line; FcTypeRef* type; const char* n
 typedef struct { FcStmt h; const char* name; FcList* methods; FcList* typeParams; FcList* baseRefs; FcList* properties; } FcInterfaceDecl;
 typedef struct { FcStmt h; FcTypeRef* returnType; const char* name; FcList* params; const char* libName; const char* inlineC; int inlineLine; const char* displayName; } FcExternDecl;
 typedef struct { FcStmt h; FcTypeRef* type; const char* name; FcBlockStmt* getter; FcBlockStmt* setter; FcAccess access; bool isStatic; FcList* attributes; bool isOverride; bool accessExplicit; } FcPropertyDecl;
-typedef struct { FcStmt h; FcTypeRef* targetRef; FcList* members; } FcClassExtensionDecl;
+/* typeParams: the names in `class extends List<T>` (how the block names the class's type parameters; NULL: none written); elementParam: `T` of
+ * `class extends T[]` (targetRef is then "array") */
+typedef struct { FcStmt h; FcTypeRef* targetRef; FcList* members; FcList* typeParams; const char* elementParam; } FcClassExtensionDecl;
 typedef struct { FcStmt h; const char* name; FcList* members; } FcNamespaceDecl;
 
 /* a node from the arena: the fields from a compound literal (`FC_NEW(c, FcIfStmt, .h = {SK_IfStmt, src, line}, .condition = ...)`) */

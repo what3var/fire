@@ -988,7 +988,7 @@ namespace Spark.Services {
 
         // the folders below `dir` that the plan knows are walked, the others are skipped
         static undefined Visit(WatchPlan w, string dir, Dictionary<string, bool> known) {
-            List subs = undefined
+            generic List subs = undefined
             var scan = SparkTrace.ScanBegin()
             try { subs = IO.Directory.GetDirectories(dir) } catch (Exception e) { return }
             SparkTrace.Scanned("watch plan (folders of the workspace)", scan, subs.Count)

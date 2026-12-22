@@ -4,7 +4,7 @@ var n = @N@
 var rounds = @M@
 var total = 0
 for (var r = 0; r < rounds; r = r + 1) {
-    var l = new List()
+    var l = new List<any>()
     for (var i = 0; i < n; i = i + 1) { l.Add(i) }
     foreach (v in l) { total = total + v }
 }

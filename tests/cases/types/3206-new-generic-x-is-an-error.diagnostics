@@ -1,0 +1,1 @@
+3206-new-generic-x-is-an-error.fire(2): error E3000: 'new generic List': an object is made with its type arguments ('new List<int>()') - 'generic List' is the type of a List whatever its type arguments are

@@ -31,7 +31,7 @@ class Holder {
     public int Sum() { int t = 0; foreach (v in this.nums) { t = t + v } return t }
 }
 class H {
-    public static any Raw(any a, any b, any c) { List s = new List(); s.Add(a); s.Add(b); s.Add(c); return s }
+    public static any Raw(any a, any b, any c) { List<any> s = new List<any>(); s.Add(a); s.Add(b); s.Add(c); return s }
     public static List<int> Ints(int n) { List<int> l = new List<int>(); for (int i = 1; i <= n; i++) { l.Add(i) } return l }
     public static List<int> Back(any raw) { return raw }
     public static int Sum(List<int> l) {
@@ -108,7 +108,7 @@ try { foreach (v in H.Back(bad)) { print("ret " + v) } } catch (ArgumentExceptio
 try { List<int> local = bad; int t = 0; foreach (v in local) { t = t + v } print(t) } catch (e) { print("local: " + e.Message) }
 try { print(H.SumF(H.Raw(1, 2, 3))) } catch (e) { print("float: " + e.Message) }
 try { print(H.Join(H.Raw("ab", 5, undefined))) } catch (e) { print("string: " + e.Message) }
-List rawAnimals = new List()
+List<any> rawAnimals = new List<any>()
 rawAnimals.Add(new Dog("fido")); rawAnimals.Add(new Cat("tom"))
 try { print(H.Names(rawAnimals)) } catch (e) { print("class: " + e.Message) }
 // undefined passes, as into `int v`
@@ -147,7 +147,7 @@ print(H.Throws(H.Ints(6)))
 print(H.Assigns(H.Ints(3), 10))
 try { print(H.Assigns(H.Ints(3), "ten")) } catch (e) { print("assign: " + e.Message) }
 // untyped: nothing is checked
-List open = H.Raw(1, "b", 3)
+generic List open = H.Raw(1, "b", 3)
 string os = ""
 foreach (v in open) { os = os + v }
 print(os)

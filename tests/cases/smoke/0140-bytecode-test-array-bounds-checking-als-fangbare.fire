@@ -11,7 +11,7 @@ try {
 
 print("weiter nach try/catch")
 
-var list = new List()
+var list = new List<any>()
 list.Add(1)
 try {
     // List physically allocates 8 slots internally (see Prelude, doubles

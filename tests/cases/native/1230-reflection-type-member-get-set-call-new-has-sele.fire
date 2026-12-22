@@ -7,7 +7,7 @@ class Circle {
     public float Diameter { get { return this.radius * 2 } set { this.radius = value / 2 } }
     public float Area { get { return this.radius * this.radius * 3 } }
     [Doc "scales", "the radius"]
-    [Values 1..3, {10, -2.5}, true, -4, new List()]
+    [Values 1..3, {10, -2.5}, true, -4, new List<any>()]
     public float Scale(float k) { return this.radius * k }
     public Grow() { this.radius = this.radius + 1 }
 }

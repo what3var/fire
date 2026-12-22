@@ -127,7 +127,7 @@ namespace SparkApp {
 
         // The outline of serve (List<Spark.Symbol>) into the box: the classes (interfaces, enums) in the order of the file, their members by name below.
         // The box is built anew only when the entries changed; the entry of the caret is chosen.
-        public undefined SetMembers(List symbols) {
+        public undefined SetMembers(generic List symbols) {
             var texts = new List<string>()
             var lines = new List<int>()
             var levels = new List<int>()
@@ -387,14 +387,14 @@ namespace SparkApp {
 
         undefined Complete(defined int offset) {
             if (this.Language == undefined) { return }
-            this.Language.Complete(this.Document, offset, func (List items, int start) on this => {
+            this.Language.Complete(this.Document, offset, func (List<UI.Code.CompletionItem> items, int start) on this => {
                 if (items != undefined && items.Count > 0) { this.Code.ShowCompletion(items, start) }
             })
         }
 
         public undefined SignatureAt(defined int offset) {
             if (this.Language == undefined) { return }
-            this.Language.Signature(this.Document, offset, func (string label, List parameters, int active, string documentation) on this => {
+            this.Language.Signature(this.Document, offset, func (string label, generic List parameters, int active, string documentation) on this => {
                 string names[] = new string[parameters.Count]
                 for (var i = 0; i < parameters.Count; i = i + 1) { names[i] = parameters[i] }
                 this.Code.ShowSignature(label, names, active, documentation)
@@ -417,10 +417,10 @@ namespace SparkApp {
         undefined FindReferences() {
             if (this.Language == undefined) { return }
             var name = this.WordAtCaret()
-            this.Language.References(this.Document, this.Code.Caret, func (List places) on this => { this.ShowReferences(places, name) })
+            this.Language.References(this.Document, this.Code.Caret, func (generic List places) on this => { this.ShowReferences(places, name) })
         }
 
-        undefined ShowReferences(List places, string name) {
+        undefined ShowReferences(generic List places, string name) {
             if (this.Host is of EditorHost) {
                 EditorHost h = this.Host!EditorHost
                 h.Bench.ShowReferences(places, name)
@@ -481,7 +481,7 @@ namespace SparkApp {
 
         // The diagnostics of the document (all their sources): squiggles - from the column to the end of the word there, a whole line when the column
         // is not known; then the regions of folding and of #if anew (they follow the same text).
-        public undefined ShowDiagnostics(List items) {
+        public undefined ShowDiagnostics(generic List items) {
             var c = this.Code
             c.ClearDiagnostics()
             foreach (x in items) {

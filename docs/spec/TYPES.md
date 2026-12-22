@@ -40,7 +40,7 @@ lambdas (parameter and result types from the target or from the lambda's own dec
 variables), `class extends`, interface signatures (`TC004`/`TC005`) and calls of lambdas in fields and variables are checked.
 
 Step 3b: generics - type arguments in declarations (`List<int>`, nested, on base classes and interfaces), substitution of the type parameters in fields, properties,
-methods, constructors and indexers, `foreach` over an `IEnumerable<T>` (or via `GetEnumerator()`/`GetCurrent()`), the raw form (`new List()`: every type argument `any` - a `List<any>`, which does not go where a type argument is fixed);
+methods, constructors and indexers, `foreach` over an `IEnumerable<T>` (or via `GetEnumerator()`/`GetCurrent()`), a `List<any>` (every type argument `any`), which does not go where a type argument is fixed; type arguments are required (`TC045`) and `generic X` is the type of an `X` with whatever type arguments (below);
 interfaces are types; `List<T>`, `IEnumerable<T>`, `IEnumerator<T>` in the prelude (at runtime nothing changes: no specialisation - except the loop variable of
 `foreach`, checked like a local `T v = element`, see "Local variables" below).
 
@@ -163,17 +163,23 @@ object head to an interned list of `TArg`s; `new Box<int>()` costs one pointer, 
 `RuntimeClass.BaseTypeArgs`, `new Box<T>()` inside generic code takes them from the running code), and a call of a generic method gets those the
 type checker found (`SetTypeArgs` before the call, `TakeCallTypeArgs` in the method: `Scope.TypeArgs`, natively `ctargs`). A `T` whose type argument
 is known is checked exactly (`Box<int>`: only an int - a whole number for a `float` is converted; `Cage<Dog>` with `where T is of Animal`: only a
-`Dog`); without one (`new Box()`, the raw form) by its `where` alone, and `T` without `where` not at all. `any` and `class` stay unchecked.
-**A declaration with type arguments (D10) takes only an object with them - and the raw form is `any` for each** (since 19 December 2026, DECISIONS "the raw
-form is `List<any>`", option 1): a `new List()` (no type arguments: `targs` is null) or a `new List<any>()` is no `List<int>`, for every generic class (`Dictionary`,
-`HashSet`, a class of the program; a class derived from the raw form, `class Bag : List`, too). The check of the type arguments treats "none" and `any` against a fixed
+`Dog`); with `any` for it (`new Box<any>()`) by its `where` alone, and `T` without `where` not at all. `any` and `class` stay unchecked.
+**A declaration with type arguments (D10) takes only an object with them - and an object without known ones has `any` for each** (since 19 December 2026, DECISIONS "the raw
+form is `List<any>`", option 1): a `new List<any>()` (`targs` is null or holds `any`) is no `List<int>`, for every generic class (`Dictionary`,
+`HashSet`, a class of the program; a class derived from one, `class Bag : List<any>`, too). The check of the type arguments treats "none" and `any` against a fixed
 argument as a conflict (VM `vmTypeArgsFit`: `vmTypeArgOfAt` tells "no type argument" from "not reached"; native `ClassGuard`: a null `th_` fails unless the
 declaration's own is `any`, `targIsAny`), with the message of the
-check and what to write instead (`guardTypeArgsFailed`, `vmTypeArgsFailed`: "... is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>:
-write 'new List<int>()')."). A declaration `List`/`List<any>` takes every list. The type checker reports what it knows - a `new` or a class that fixes its base's
+check and what to write instead (`guardTypeArgsFailed`, `vmTypeArgsFailed`: "... is of type List<int>, not List<any> (an object keeps the type arguments it was made with:
+write 'new List<int>()')."). A declaration `generic List`/`List<any>` takes every list. The type checker reports what it knows - a `new` or a class that fixes its base's
 type arguments (`CheckRawFormAssignable`, an error in both modes, the code of the place: TC001/TC002/TC003) - and puts a guard on a local or a return value
-whose static type leaves a fixed type argument open (`fcTypeArgsUnproven`: a `List` or `List<any>` into a `List<int>`), which it did not before: a static
-`List` counted as proven. **Interfaces and nested type arguments** (since 19 December 2026, DECISIONS Nachtrag 19.12.2026 (3)): the compiler gives every
+whose static type leaves a fixed type argument open (`fcTypeArgsUnproven`: a `generic List` or `List<any>` into a `List<int>`).
+**Type arguments are required, and `generic X`** (since 21 December 2026, DECISIONS Nachtrag (7); SPEC 5.8): a generic class or interface named without
+type arguments is `TC045` in both modes - a declared type, `new`, a base, a cast, `is of` (`CheckTypeArguments`, a walk over the type references of the
+program's own sources; not the element class of `new X[n]`, `x!X[]` and `is of X[]`). `generic X` (`FcTypeRef.anyArgs`) is the static type "an X with
+whatever type arguments" - the class without type arguments (`args == NULL`), shown as `generic X` in messages: every `X<...>` fits it, out of it into an
+`X<int>` a cast is wanted like for `any` (`CheckGenericAnyAssignable`: TC001/TC002/TC003, a warning in lax mode, an error in strict mode; the run time
+checks), a read through it gives a value whose type is not known, a write is left to the run time. `generic` before a class that is not generic is
+`TC046`. In the program file and at run time `generic List` is the declaration `List`: no check of type arguments. **Interfaces and nested type arguments** (since 19 December 2026, DECISIONS Nachtrag 19.12.2026 (3)): the compiler gives every
 class the type arguments of the interfaces it implements, in terms of its own type parameters (`RuntimeClass.interfaceTypeArgs`: `List` `IEnumerable` `$0`,
 `Dictionary` `IEnumerable` `KeyValuePair<$0,$1>`, closed over the interfaces an interface extends; in the program file the interface name carries them,
 `IEnumerable\x05$0`). What an object has as a class or an interface (`vmTypeArgFrom` in the VM, `ViewToken` of the generator and the `targOf_<Class>_<k>`

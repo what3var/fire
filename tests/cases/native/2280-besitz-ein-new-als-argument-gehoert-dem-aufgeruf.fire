@@ -14,10 +14,10 @@
     }
     class Holder {
         public Keeper k
-        public List people
+        public generic List people
         construct() {
             this.k = new Keeper()
-            this.people = new List()
+            this.people = new List<any>()
             this.k.Add(new Person("A"))
             this.people.Add(new Person("B"))
             this.people.Add(new Person("C"))

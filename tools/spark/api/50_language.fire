@@ -14,19 +14,19 @@ namespace Spark {
         undefined Changed(Spark.IDocument doc, string text)
         undefined Closed(Spark.IDocument doc)
         // completion at `offset` (UTF-16 units, as serve counts): reply(List<UI.Code.CompletionItem> items, int start)
-        undefined Complete(Spark.IDocument doc, defined int offset, undefined lambda<List, int> reply)
+        undefined Complete(Spark.IDocument doc, defined int offset, undefined lambda<List<UI.Code.CompletionItem>, int> reply)
         // hover text at `offset`: reply(string text) ("" none)
         undefined Hover(Spark.IDocument doc, defined int offset, undefined lambda<string> reply)
         // signature of the call at `offset`: reply(string label, List<string> parameters, int active, string documentation) (label "" none)
-        undefined Signature(Spark.IDocument doc, defined int offset, undefined lambda<string, List, int, string> reply)
+        undefined Signature(Spark.IDocument doc, defined int offset, undefined lambda<string, generic List, int, string> reply)
         // where the name at `offset` is declared: reply(Spark.Location place) (undefined none); its references: reply(List<Spark.Location>)
         undefined Definition(Spark.IDocument doc, defined int offset, undefined lambda<Spark.Location> reply)
-        undefined References(Spark.IDocument doc, defined int offset, undefined lambda<List> reply)
+        undefined References(Spark.IDocument doc, defined int offset, undefined lambda<generic List> reply)
         // the folding regions: reply(int[] starts, int[] ends) (lines from 0); the regions #if leaves out, the same way
         undefined Folding(Spark.IDocument doc, undefined lambda<any, any> reply)
         undefined Inactive(Spark.IDocument doc, undefined lambda<any, any> reply)
         // the outline: reply(List<Spark.Symbol>)
-        undefined Symbols(Spark.IDocument doc, undefined lambda<List> reply)
+        undefined Symbols(Spark.IDocument doc, undefined lambda<generic List> reply)
         // the diagnostics of the document come through the host (IEditorHost.Publish) whenever the server says them
     }
 
@@ -69,13 +69,13 @@ namespace Spark {
         public undefined Opened(Spark.IDocument doc, string text) { }
         public undefined Changed(Spark.IDocument doc, string text) { }
         public undefined Closed(Spark.IDocument doc) { }
-        public undefined Complete(Spark.IDocument doc, defined int offset, undefined lambda<List, int> reply) { reply(new List<UI.Code.CompletionItem>(), -1) }
+        public undefined Complete(Spark.IDocument doc, defined int offset, undefined lambda<List<UI.Code.CompletionItem>, int> reply) { reply(new List<UI.Code.CompletionItem>(), -1) }
         public undefined Hover(Spark.IDocument doc, defined int offset, undefined lambda<string> reply) { reply("") }
-        public undefined Signature(Spark.IDocument doc, defined int offset, undefined lambda<string, List, int, string> reply) { reply("", new List<string>(), 0, "") }
+        public undefined Signature(Spark.IDocument doc, defined int offset, undefined lambda<string, generic List, int, string> reply) { reply("", new List<string>(), 0, "") }
         public undefined Definition(Spark.IDocument doc, defined int offset, undefined lambda<Spark.Location> reply) { reply(undefined) }
-        public undefined References(Spark.IDocument doc, defined int offset, undefined lambda<List> reply) { reply(new List<Spark.Location>()) }
+        public undefined References(Spark.IDocument doc, defined int offset, undefined lambda<generic List> reply) { reply(new List<Spark.Location>()) }
         public undefined Folding(Spark.IDocument doc, undefined lambda<any, any> reply) { reply(new int[0], new int[0]) }
         public undefined Inactive(Spark.IDocument doc, undefined lambda<any, any> reply) { reply(new int[0], new int[0]) }
-        public undefined Symbols(Spark.IDocument doc, undefined lambda<List> reply) { reply(new List<Spark.Symbol>()) }
+        public undefined Symbols(Spark.IDocument doc, undefined lambda<generic List> reply) { reply(new List<Spark.Symbol>()) }
     }
 }

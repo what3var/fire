@@ -1,9 +1,9 @@
-// A variable declared `List` may hold a List<int> - the checker leaves it to the run time (no message here); holding the raw form it is the
-// ArgumentException of the declaration, with what to write instead. Nothing catches it: the program ends there.
-List typed = new List<int>()
+// A variable declared `generic List` may hold a List<int>: into a List<int> it wants a cast like `any` (a warning in lax mode) and the run time
+// checks it; holding a List<any> it is the ArgumentException of the declaration, with what to write instead. Nothing catches it: the program ends there.
+generic List typed = new List<int>()
 List<int> fine = typed
 print("fine " + fine.Count)
-List raw = new List()
+generic List raw = new List<any>()
 List<int> later = raw
 print("never")
-//# name: types: a variable declared List into a List<int> is checked at run time - the raw form is the ArgumentException there
+//# name: types: a variable declared generic List into a List<int> is checked at run time - a List<any> is the ArgumentException there

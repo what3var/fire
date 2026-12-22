@@ -10,7 +10,7 @@ for (int i = 0; i < 100; i++) { texts.Add("t" + i) }
 string t50 = texts[50]
 texts[50] = "replaced"
 print(texts.Count + " " + texts[99] + " " + t50 + " " + texts[50])
-var mixed = new List()
+var mixed = new List<any>()
 for (int i = 0; i < 40; i++) { mixed.Add(i % 4 == 0 ? "s" + i : i % 4 == 1 ? i * 1.5 : i % 4 == 2 ? new Node(i) : i) }
 print(mixed.Count + " " + mixed[0] + " " + mixed[1] + " " + mixed[2].v + " " + mixed[39])
 var owning = new List<Node>(Owns.Values)

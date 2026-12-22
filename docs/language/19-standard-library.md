@@ -80,7 +80,7 @@ print(Math.Sum([1, 2, 3]))          // 6
 print(Math.Sum([1m, 50cm]))         // 150cm - converted like `1m + 50cm`
 print(Math.Average([1, 2]))         // 1.5
 print(Math.Max([1m, 150cm, 20cm]))  // 150cm
-var weights = new List()
+var weights = new List<any>()
 weights.Add(1.5kg)
 weights.Add(500g)
 print(Math.Min(weights))            // 500g

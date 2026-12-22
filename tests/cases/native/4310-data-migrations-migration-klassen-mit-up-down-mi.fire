@@ -52,7 +52,7 @@ class Pet {
 }
 
 class App {
-    static string List(List l) {
+    static string List(generic List l) {
         var t = "["
         for (var i = 0; i < l.Count; i++) {
             if (i > 0) { t = t + ", " }
@@ -61,7 +61,7 @@ class App {
         return t + "]"
     }
     static undefined Show(Data.Connection db) {
-        List tables = db.Schema()
+        generic List tables = db.Schema()
         for (var i = 0; i < tables.Count; i++) {
             Data.SchemaTable t = tables[i]
             var cols = ""
@@ -81,7 +81,7 @@ class App {
         }
     }
     static string First() {
-        List f = Data.Migrations.Found()
+        generic List f = Data.Migrations.Found()
         Data.MigrationInfo i = f[0]
         return i.Version + " " + i.Title + " " + i.TypeName
     }

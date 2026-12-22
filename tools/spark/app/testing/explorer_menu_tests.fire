@@ -26,7 +26,7 @@ class ExplorerMenuTests {
         return IO.Path.Combine(dir, "S.firesln")
     }
 
-    public static UI.TreeNode Find(List nodes, string text) {
+    public static UI.TreeNode Find(generic List nodes, string text) {
         foreach (n in nodes) {
             if (n.Text == text) { return n }
             var inner = ExplorerMenuTests.Find(n.Children, text)
@@ -43,7 +43,7 @@ class ExplorerMenuTests {
         return ExplorerMenuTests.Join(holder.Items)
     }
 
-    public static string Join(List items) {
+    public static string Join(generic List items) {
         var parts = new List<string>()
         foreach (r in items) {
             if (r.IsSeparator) { parts.Add("-") }
@@ -496,7 +496,7 @@ class ExplorerMenuTests {
     }
 
     // the rows of the context menu of the node under the mouse - the selection stays as it is (the tree's own right-click logic)
-    static List MenuAt(SparkApp.MainWindow w, UI.TreeNode node) {
+    static generic List MenuAt(SparkApp.MainWindow w, UI.TreeNode node) {
         SparkShots.Settle(w)
         var tree = w.solutionTree
         var root = w.UIRoot
@@ -506,7 +506,7 @@ class ExplorerMenuTests {
         return tree.BuiltInMenu(root)
     }
 
-    static UI.MenuItem RowOf(List rows, string header) {
+    static UI.MenuItem RowOf(generic List rows, string header) {
         foreach (r in rows) {
             if (r.Header == header) { return r }
             foreach (x in r.Items) { if (x.Header == header) { return x } }
@@ -765,7 +765,7 @@ class ExplorerMenuTests {
         tree.ToggleNode(deep)
         var data = w.Explorer.DragOfNodes(tree.SelectedNodes)
         Testing.Assert.AreEqual("spark.files", data.Kind)
-        List paths = data.Value
+        generic List paths = data.Value
         Testing.Assert.AreEqual(3, paths.Count, "a1, a2 and src (deep is inside src)")
         Testing.Assert.AreEqual("3 items", data.Text)
         Testing.Assert.IsFalse(data.AllowExternal)
@@ -934,7 +934,7 @@ class ExplorerMenuTests {
                 var index = tree.VisibleNodes.IndexOf(node)
                 root.MouseX = tree.Ax + 60
                 root.MouseY = tree.Ay + 1 + index * tree.RowHeight(root) + 3 - tree.Scroller.Offset
-                List rows = tree.BuiltInMenu(root)
+                generic List rows = tree.BuiltInMenu(root)
                 Testing.Assert.IsTrue(rows != undefined, which)
                 var popup = root.ShowMenu(rows, root.MouseX, root.MouseY, tree)
                 SparkShots.Settle(w)

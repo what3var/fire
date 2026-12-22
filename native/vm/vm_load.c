@@ -686,6 +686,7 @@ static VmProgram* vmLoadWith(const uint8_t* in, size_t len, VmProgram* host, cha
     p->extClass[K_Float] = (VmClass*)fbMapGet(&p->classByName, "$float");
     p->extClass[K_Bool] = (VmClass*)fbMapGet(&p->classByName, "$bool");
     p->extClass[K_Array] = (VmClass*)fbMapGet(&p->classByName, "$array");
+    p->extClass[K_Buffer] = p->extClass[K_Array];   /* (`class extends T[]` is the extension of buffers too: `T` is `byte` or `word`) */
     if (host) host->interns = p->interns;   /* (a plugin's program interns nothing after this: vm_plugin.c uses the program's names) */
     return p;
 }

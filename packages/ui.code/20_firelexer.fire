@@ -79,6 +79,16 @@ namespace UI.Code {
             return a < line.Length && a > end && UI.Code.FireLexer.IsLetter(line.CharAt(a).ToInt())
         }
 
+        // `generic` before a class name (`generic List items`, `x is generic List`, `x!generic List`): the type form "a List with whatever type
+        // arguments" (docs/spec/TYPES.md). A name everywhere else - `generic = 1`, `generic.Count`, `generic lambda`.
+        static bool IsGenericForm(string line, defined int end) {
+            defined int a = end
+            while (a < line.Length && line.CharAt(a).ToInt() == 32) { a = a + 1 }
+            if (a == end || a >= line.Length) { return false }
+            var ch = line.CharAt(a).ToInt()
+            return ch >= 65 && ch <= 90
+        }
+
         public defined int Lex(string line, defined int state, UI.Code.Spans spans) {
             spans.Clear()
             var n = line.Length
@@ -168,7 +178,7 @@ namespace UI.Code {
                     while (w < n && (UI.Code.FireLexer.IsLetter(line.CharAt(w).ToInt()) || UI.Code.FireLexer.IsDigit(line.CharAt(w).ToInt()))) { w = w + 1 }
                     var name = line.Substring(i, w - i)
                     if (this.keywords.Contains(name) || (name == "out" && UI.Code.FireLexer.IsVariance(line, i, w))) { spans.Add(i, w - i, 1) }
-                    else if (this.types.Contains(name)) { spans.Add(i, w - i, 2) }
+                    else if (this.types.Contains(name) || (name == "generic" && UI.Code.FireLexer.IsGenericForm(line, w))) { spans.Add(i, w - i, 2) }
                     else if (name == "true" || name == "false" || name == "undefined") { spans.Add(i, w - i, 9) }
                     else {
                         // a name: a type when it starts with a capital and stands before a name or a generic argument list is not known here - plain names

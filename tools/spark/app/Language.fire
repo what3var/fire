@@ -361,7 +361,7 @@ namespace SparkApp {
             return this.calls[this.calls.Count - 1]
         }
 
-        public undefined Complete(Spark.IDocument doc, defined int offset, undefined lambda<List, int> reply) {
+        public undefined Complete(Spark.IDocument doc, defined int offset, undefined lambda<List<UI.Code.CompletionItem>, int> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.Path, offset)
@@ -375,7 +375,7 @@ namespace SparkApp {
             this.Serve.Hover(s.Path, offset, func (Spark.Services.SymbolInfo r) on c => { this.Hover(r) })
         }
 
-        public undefined Signature(Spark.IDocument doc, defined int offset, undefined lambda<string, List, int, string> reply) {
+        public undefined Signature(Spark.IDocument doc, defined int offset, undefined lambda<string, generic List, int, string> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.Path, offset)
@@ -389,7 +389,7 @@ namespace SparkApp {
             this.Serve.Definition(s.Path, offset, func (Spark.Services.DefinitionInfo r) on c => { this.Definition(r) })
         }
 
-        public undefined References(Spark.IDocument doc, defined int offset, undefined lambda<List> reply) {
+        public undefined References(Spark.IDocument doc, defined int offset, undefined lambda<generic List> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.Path, offset)
@@ -441,7 +441,7 @@ namespace SparkApp {
             this.Serve.Inactive(s.Path, func (Spark.Services.LineRanges r) on c => { this.Ranges(r) })
         }
 
-        public undefined Symbols(Spark.IDocument doc, undefined lambda<List> reply) {
+        public undefined Symbols(Spark.IDocument doc, undefined lambda<generic List> reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.Path)

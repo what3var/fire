@@ -86,7 +86,7 @@ class Customer {
     public Level level
     [Json] public Address address
     [Ignore] public string shown
-    List tags
+    generic List tags
     construct(string name, int age, string email) {
         this.name = name
         this.age = age
@@ -180,7 +180,7 @@ string file = IO.Path.GetTempFileName()
 var db2 = new Data.Connection("sqlite:" + file)
 db2.Execute("drop table if exists person; create table person(id integer primary key, name text)")
 db2.Execute("insert into person(name) values (?), (?)", ["Ada", "Grace"])
-List awaited = await db2.QueryList("Person", "select * from person order by id")
+generic List awaited = await db2.QueryList("Person", "select * from person order by id")
 print("awaited " + awaited.Count + " " + awaited[1].name)
 var other = new Data.Connection("sqlite:" + file)
 any both = await [db2.Scalar("select count(*) from person"), other.Scalar("select max(id) from person")]

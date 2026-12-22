@@ -3,7 +3,7 @@ class P { public string name; public int price; construct(string n, int p) { thi
 class T {
     public static Run() {
         var limit = 2
-        var nums = new List([5, 3, 8, 1, 9, 2, 8])
+        var nums = new List<any>([5, 3, 8, 1, 9, 2, 8])
         var q = nums.Where(x => x > limit).Select(x => x * 10)
         print(q.Join(",") + " | " + q.Count())
         print(Linq.From([1, 2, 3, 4, 5, 6]).Where(x => x % 2 == 0).Select(x => x * x).Join(" "))

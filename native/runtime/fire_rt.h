@@ -6514,7 +6514,7 @@ FIRE_COLD FIRE_FN void guardTypeArgsFailed(const char* cls, const TArg* const* w
         if (!targIsAny(has[i])) rawForm = 0;
     }
     if (rawForm)
-        snprintf(text, sizeof text, "%s is %s %s<%s>, not %s<%s> (the raw form 'new %s()' is %s %s<%s>: write 'new %s<%s>()').", what, fire_typeArticle(cls), cls, w, cls, h, cls, cls[0] && strchr("AEIOU", cls[0]) ? "an" : "a", cls, h, cls, w);
+        snprintf(text, sizeof text, "%s is %s %s<%s>, not %s<%s> (an object keeps the type arguments it was made with: write 'new %s<%s>()').", what, fire_typeArticle(cls), cls, w, cls, h, cls, w);
     else snprintf(text, sizeof text, "%s is %s %s<%s>, not %s<%s>.", what, fire_typeArticle(cls), cls, w, cls, h);
     fireError("ArgumentException", text);
 }
@@ -8047,6 +8047,18 @@ FIRE_FN void arrTypeText(char* out, size_t cap, uint8_t e, uint32_t unit, uint8_
     if (!(flags & TU_CLASS) && (flags & TU_ANY)) snprintf(out, cap, "%s:any", base);
     else if (!(flags & TU_CLASS) && (flags & TU_UNIT) && unit) snprintf(out, cap, "%s:%s%s", base, (flags & TU_DIMONLY) ? "any " : "", unitSuffix(unit));
     else snprintf(out, cap, "%s", base);
+}
+/* The element type of a typed array as a type argument (`class extends T[]`: the `T` of the extension of arrays, docs/spec/ARRAY_EXTENSIONS.md 4): the
+ * class of an array of objects, `int`/`float` for a number of every width (a type argument has no width at run time), NULL where it is not known. */
+FIRE_FN const char* fireArrElemTypeArg(const ArrTyped* t) {
+    if ((t->flags & TU_CLASS) && g_arrClasses && t->unit) return g_arrClasses[t->unit - 1].display;
+    switch (t->elem) {
+        case E_I8: case E_I16: case E_I32: case E_I64: case E_U8: return "int";
+        case E_F8: case E_F16: case E_F32: case E_F64: return "float";
+        case E_Bool: return "bool";
+        case E_Char: return "char";
+        default: return NULL;
+    }
 }
 FIRE_FN const char* arrElemName(uint8_t e) {
     switch (e) {
@@ -16318,7 +16330,7 @@ const FireMethod* fireFindValueMethod(Value self, const char* name, int argc, ui
         case K_Int: return fireFindExtMethod(kInt, name, argc, k);
         case K_Float: return fireFindExtMethod(kFlt, name, argc, k);
         case K_Bool: return fireFindExtMethod(kBool, name, argc, k);
-        case K_Array: return fireFindExtMethod(kArr, name, argc, k);
+        case K_Array: case K_Buffer: return fireFindExtMethod(kArr, name, argc, k);
         default: return NULL;
     }
 }

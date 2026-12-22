@@ -793,6 +793,27 @@ static const char* ResolveBaseName(FcCtx* c, const FcTypeRef* t, FcList* known) 
     return t->baseName;
 }
 
+/* `class extends List<E>` of `class List<T>`, `class extends E[]` beside `class extends T[]`: the block's names for the type parameters become the
+ * class's in every type of its members (resolver.c) */
+static void fcRenameTypeParams(FcCtx* c, FcList* members, FcList* from, FcList* to);
+static FcList* ExtTypeParamNames(FcCtx* c, FcList* typeParams) {
+    FcList* names = fcListNew(c);
+    int i;
+    if (typeParams) for (i = 0; i < typeParams->count; i++) fcListAdd(c, names, (void*)((FcTypeParam*)typeParams->items[i])->name);
+    return names;
+}
+/* the class a `class extends Name<...>` means: with type parameters the generic one beside a non-generic class of the name (`Box`1`) */
+static const char* ExtensionTarget(FcCtx* c, FcClassExtensionDecl* e, FcList* knownNames) {
+    const char* plain = ResolveBaseName(c, e->targetRef, knownNames);
+    if (e->typeParams) {
+        FcTypeRef mangled = *e->targetRef;
+        const char* name;
+        mangled.baseName = fcFmt(c, "%s`%d", e->targetRef->baseName, e->typeParams->count);
+        name = ResolveBaseName(c, &mangled, knownNames);
+        if (fcNameIn(knownNames, name)) return name;
+    }
+    return plain;
+}
 static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
     FcList* extensions = fcListNew(c);
     FcList* baseTypeNames = fcListNew(c);
@@ -817,11 +838,26 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
         FcList* list = (FcList*)baseTypeLists->items[k];
         FcClassExtensionDecl* first = (FcClassExtensionDecl*)list->items[0];
         FcList* members = fcListNew(c);
+        FcList* typeParams = NULL;
+        if (first->elementParam) {   /* (`class extends T[]`: the class of the array methods has the element type as its type parameter) */
+            FcTypeParam* tp = (FcTypeParam*)fcAlloc(c, sizeof *tp);
+            tp->name = first->elementParam; tp->constraintGroups = fcListNew(c); tp->variance = 0;
+            typeParams = fcListNew(c);
+            fcListAdd(c, typeParams, tp);
+        }
         for (i = 0; i < list->count; i++) {
-            FcList* ms = ((FcClassExtensionDecl*)list->items[i])->members;
+            FcClassExtensionDecl* e = (FcClassExtensionDecl*)list->items[i];
+            FcList* ms = e->members;
+            if (first->elementParam && e->elementParam && !streq(e->elementParam, first->elementParam)) {
+                FcList* from = fcListNew(c);
+                FcList* to = fcListNew(c);
+                fcListAdd(c, from, (void*)e->elementParam); fcListAdd(c, to, (void*)first->elementParam);
+                fcRenameTypeParams(c, ms, from, to);
+            }
             for (m = 0; m < ms->count; m++) fcListAdd(c, members, ms->items[m]);
         }
-        fcListAdd(c, rest, FC_NEW(c, FcClassDecl, .h = {SK_ClassDecl, first->h.source, first->h.line}, .name = fcFmt(c, "$%s", (const char*)baseTypeNames->items[k]), .members = members));
+        fcListAdd(c, rest, FC_NEW(c, FcClassDecl, .h = {SK_ClassDecl, first->h.source, first->h.line}, .name = fcFmt(c, "$%s", (const char*)baseTypeNames->items[k]), .members = members,
+            .typeParams = typeParams));
     }
     if (extensions->count == 0) return rest;
     for (i = 0; i < rest->count; i++) if (((FcStmt*)rest->items[i])->kind == SK_ClassDecl) fcListAdd(c, knownNames, (void*)((FcClassDecl*)rest->items[i])->name);
@@ -833,8 +869,32 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
             FcList* extra = fcListNew(c);
             for (k = 0; k < extensions->count; k++) {
                 FcClassExtensionDecl* e = (FcClassExtensionDecl*)extensions->items[k];
-                if (streq(ResolveBaseName(c, e->targetRef, knownNames), cd->name))
+                if (streq(ExtensionTarget(c, e, knownNames), cd->name)) {
+                    int have = cd->typeParams ? cd->typeParams->count : 0, written = e->typeParams ? e->typeParams->count : 0;
+                    const char* plain = strchr(cd->name, '`') ? fcStrN(c, cd->name, (size_t)(strchr(cd->name, '`') - cd->name)) : cd->name;
+                    /* (type arguments are required, DECISIONS Nachtrag 21.12.2026 (6) point 5: the extension of a generic class names its type
+                     * parameters - as many as the class has) */
+                    if (have > 0 && written == 0) {
+                        FcBuf b = {0};
+                        int q;
+                        for (q = 0; q < have; q++) { if (q) fcBufStr(&b, ", "); fcBufStr(&b, ((FcTypeParam*)cd->typeParams->items[q])->name); }
+                        fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s': '%s' is a generic class - the extension names its type parameters: 'class extends %s<%s>'",
+                            e->targetRef->baseName, plain, e->targetRef->baseName, fcBufDone(c, &b)));
+                    }
+                    if (have == 0 && written > 0)
+                        fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s<...>': '%s' is not generic, so the extension names no type parameters", e->targetRef->baseName, plain));
+                    if (have != written)
+                        fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s<...>': '%s' has %d type parameter(s), the extension names %d", e->targetRef->baseName, plain, have, written));
+                    if (have > 0) {
+                        FcList* from = e->typeParams;   /* (names) */
+                        FcList* to = ExtTypeParamNames(c, cd->typeParams);
+                        bool same = true;
+                        int q;
+                        for (q = 0; q < have; q++) if (!streq((const char*)from->items[q], (const char*)to->items[q])) same = false;
+                        if (!same) fcRenameTypeParams(c, e->members, from, to);
+                    }
                     for (m = 0; m < e->members->count; m++) fcListAdd(c, extra, e->members->items[m]);
+                }
             }
             if (extra->count > 0) {
                 FcList* members = fcListCopy(c, cd->members);
@@ -850,7 +910,7 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
     }
     for (k = 0; k < extensions->count; k++) {
         FcClassExtensionDecl* e = (FcClassExtensionDecl*)extensions->items[k];
-        if (!fcNameIn(extendedNames, ResolveBaseName(c, e->targetRef, knownNames)))
+        if (!fcNameIn(extendedNames, ExtensionTarget(c, e, knownNames)))
             fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s' - class '%s' is not known in the same program (extensions cannot create a new class).",
                 e->targetRef->baseName, e->targetRef->baseName));
     }
@@ -1449,6 +1509,15 @@ static int DottedNameLength(FcParser* p) {
 
 static bool DefinedAhead(FcParser* p, int offset);
 static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray);
+/* `generic List` (DECISIONS Nachtrag 21.12.2026 (7), the owner: "x is generic List", then "Überall erlauben"): the word `generic` before the name of a
+ * generic class on its line - an object of that class with whatever type arguments. `generic` is no keyword: a name `generic` (a variable, a call
+ * `generic(1)`, `generic.M()`) stays what it was, only `generic Name` is the type. */
+static bool GenericAhead(FcParser* p, int offset) {
+    FcToken* g = PeekAt(p, offset);
+    FcToken* n = PeekAt(p, offset + 1);
+    return g->type == TT_Identifier && streq(g->lexeme, "generic") && n->type == TT_Identifier && !n->newlineBefore && !streq(n->lexeme, "lambda")
+        && !streq(n->lexeme, "is") && !streq(n->lexeme, "generic");
+}
 
 static FcTypeRef* ParseTypeRef(FcParser* p, bool allowArray) {
     FcToken* definedTok;
@@ -1469,6 +1538,7 @@ static bool DefinedAhead(FcParser* p, int offset) {
     t = PeekAt(p, offset + 1)->type;
     if (t == TT_KwInt || t == TT_KwFloat || t == TT_KwBool || t == TT_KwWord || t == TT_KwChar || t == TT_KwByte) return true;
     at = offset + 1;
+    if (GenericAhead(p, at)) at++;   /* (`defined generic List l`) */
     if (PeekAt(p, at)->type == TT_KwString) at++;
     else if (PeekAt(p, at)->type == TT_Identifier) {
         at++;
@@ -1489,6 +1559,7 @@ static int CastArrayRank(FcParser* p) {
 static bool CanBeNonNull(const char* b) { return streq(b, "int") || streq(b, "float") || streq(b, "bool") || streq(b, "word") || streq(b, "char"); }
 
 static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray) {
+    FcToken* genericTok = GenericAhead(p, 0) ? Advance(p) : NULL;
     const char* baseName = ParseTypeAnnotationName(p);
     FcList* namespaces = CurrentNamespaces(p);
     FcTypeRef* t;
@@ -1499,7 +1570,18 @@ static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray) {
         Advance(p);
         t = newTypeRef(p, "lambda", FC_NULL_INT, 0);
         t->lambdaSignature = ParseLambdaSignature(p, baseName);
+        t->lambdaSignature->returnAnyArgs = genericTok != NULL;
         t->namespaces = namespaces;
+        return t;
+    }
+    if (genericTok != NULL) {
+        /* `generic List`: the class alone - `generic List<int>` says two things, an array of them is written with the brackets after the name */
+        if (Check(p, TT_Lt) && TypeArgListEnd(p, 0) > 0)
+            Error(p, S(p, "'generic %s' is a %s with whatever type arguments - it names none: write 'generic %s', or the type with its arguments without 'generic'", baseName, baseName, baseName), Peek(p));
+        t = newTypeRef(p, baseName, FC_NULL_INT, 0);
+        t->namespaces = namespaces;
+        t->arrayRank = ParseArrayTypeSuffix(p, allowArray);
+        t->anyArgs = true;
         return t;
     }
     if (streq(baseName, "lambda")) {
@@ -1629,6 +1711,7 @@ static int TypeArgListEnd(FcParser* p, int offset) {
                 break;
             default:
                 if (token->type == TT_Identifier && !expectName && streq(token->lexeme, "lambda")) break;
+                if (expectName && GenericAhead(p, i)) break;   /* (`List<generic List>`) */
                 if (!(token->type == TT_Identifier || IsTypeKeyword(token->type)) || !expectName) return -1;
                 expectName = false;
                 break;
@@ -1741,6 +1824,13 @@ static bool NextLooksLikeTypeThenName(FcParser* p) {
     int offset = 1;
     if (IsTypeKeyword(Peek(p)->type) || DefinedAhead(p, 0)) return true;
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "lambda")) return true;
+    if (GenericAhead(p, 0)) {   /* (`generic List xs`, `generic List lambda<int> f`: a name after the class - `generic x` alone is no declaration) */
+        offset = 2;
+        while (PeekAt(p, offset)->type == TT_Dot && PeekAt(p, offset + 1)->type == TT_Identifier) offset += 2;
+        if (PeekAt(p, offset)->type == TT_Lt) return true;   /* (`generic List<int> xs`: the type says that it is one or the other) */
+        while (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket) offset += 2;
+        return PeekAt(p, offset)->type == TT_Identifier && !PeekAt(p, offset)->newlineBefore && !IsOperatorAt(p, offset);
+    }
     if (IsWordTypeAt(p, 0) && PeekAt(p, 1)->type == TT_Star) {
         /* `word* p` (`word** p`) declares a pointer; a variable `word` times something is no statement */
         while (PeekAt(p, offset)->type == TT_Star) offset++;
@@ -1766,7 +1856,7 @@ static bool TypeThenOperatorAhead(FcParser* p) {
     if (DefinedAhead(p, 0) && PeekAt(p, 2)->type == TT_Operator) return true;
     if (IsTypeKeyword(Peek(p)->type)) offset = 1;
     else if (Check(p, TT_Identifier)) {
-        offset = 1;
+        offset = GenericAhead(p, 0) ? 2 : 1;
         while (PeekAt(p, offset)->type == TT_Dot && PeekAt(p, offset + 1)->type == TT_Identifier) offset += 2;
         if (PeekAt(p, offset)->type == TT_Lt) {
             offset = TypeArgListEnd(p, offset);
@@ -3058,6 +3148,8 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     const char* targetName;
     FcTypeRef* targetRef;
     FcList* members = L(p);
+    FcList* extTypeParams = NULL;
+    const char* elementParam = NULL;
     const char* savedExtension;
     int i;
     Expect(p, TT_Extends, "Expected 'extends'");
@@ -3067,11 +3159,22 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
         Advance(p);
         targetName = S(p, "%s.%s", targetName, Advance(p)->lexeme);
     }
+    if (Check(p, TT_LBracket) && PeekAt(p, 1)->type == TT_RBracket) {
+        /* `class extends T[]` (ARRAY_EXTENSIONS, DECISIONS Nachtrag 21.12.2026 (5)): every array and buffer, `T` its element type - a type parameter
+         * the block declares, no concrete element type for now */
+        if (isBaseType || strchr(targetName, '.'))
+            Error(p, S(p, "'class extends %s[]': an extension of arrays names a type parameter for the element type, not a type - write 'class extends T[]' (it extends every array, 'T' is the element type)", targetName), Previous(p));
+        Advance(p); Advance(p);
+        elementParam = targetName;
+        targetName = "array";
+    } else if (!isBaseType && streq(targetName, "array"))
+        Error(p, "'class extends array' is written 'class extends T[]': it extends every array, and 'T' names the element type inside the block ('bool lambda<T> pred', 'T First()')", Previous(p));
+    else if (!isBaseType && Check(p, TT_Lt)) extTypeParams = ParseOptionalTypeParamNames(p);   /* (`class extends List<T>`: how the block names the class's type parameters) */
     if (isBaseType && !IsExtendable(targetName))
         Error(p, streq(targetName, "byte") ? "'byte' cannot be extended - a byte is an int at run time, extend 'int'" : S(p, "'%s' cannot be extended", targetName), Previous(p));
     targetRef = newTypeRef(p, targetName, FC_NULL_INT, 0);
     targetRef->namespaces = CurrentNamespaces(p);
-    Expect(p, TT_LBrace, S(p, "Expected '{' after 'class extends %s'", targetName));
+    Expect(p, TT_LBrace, S(p, "Expected '{' after 'class extends %s'", elementParam ? S(p, "%s[]", elementParam) : targetName));
     savedExtension = p->extensionClassName;
     p->extensionClassName = targetName;
     pPushCleanup(p, CL_EXTENSION_NAME, 0, false, savedExtension);
@@ -3086,7 +3189,8 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     Expect(p, TT_RBrace, "Expected '}' at the end of the extension");
     if (isBaseType || IsExtendable(targetName))
         for (i = 0; i < members->count; i++) ValidateBaseTypeExtensionMember(p, targetName, (FcStmt*)members->items[i]);
-    return (FcStmt*)FC_NEW(C_, FcClassExtensionDecl, .h = {SK_ClassExtensionDecl, p->sourceIndex, line}, .targetRef = targetRef, .members = members);
+    return (FcStmt*)FC_NEW(C_, FcClassExtensionDecl, .h = {SK_ClassExtensionDecl, p->sourceIndex, line}, .targetRef = targetRef, .members = members,
+        .typeParams = extTypeParams && extTypeParams->count > 0 ? extTypeParams : NULL, .elementParam = elementParam);
 }
 
 static FcStmt* ParseNamespaceDecl(FcParser* p) {
@@ -4105,6 +4209,28 @@ static FcExpr* ParseRelationalOrIs(FcParser* p) {
             if (Match(p, TT_In)) {
                 const char* unitName = IsCustomUnitWordAt(p, 0) ? Advance(p)->lexeme : Expect(p, TT_Identifier, "Expected a unit name after 'is in'")->lexeme;
                 left = (FcExpr*)FC_NEW(C_, FcIsInExpr, .h = {EK_IsInExpr, line}, .operand = left, .unitName = unitName);
+            } else if (GenericAhead(p, 0)) {
+                /* `x is generic List`, `if (x is generic List l)` (DECISIONS Nachtrag 21.12.2026 (7)): an object of the generic class, whatever its type
+                 * arguments - the test `is of List<int>` without them */
+                FcTypeRef* t;
+                const char* typeName;
+                Advance(p);
+                typeName = ParseTypeAnnotationName(p);
+                if (Check(p, TT_Lt) && TokensTouch(Previous(p), Peek(p)) && TypeArgListEnd(p, 0) > 0)
+                    Error(p, S(p, "'is generic %s' tests for a %s with whatever type arguments - it names none: write 'is generic %s' or 'is of %s<...>'", typeName, typeName, typeName, typeName), Peek(p));
+                t = newTypeRef(p, typeName, FC_NULL_INT, 0);
+                t->namespaces = CurrentNamespaces(p);
+                t->anyArgs = true;
+                left = (FcExpr*)FC_NEW(C_, FcIsOfExpr, .h = {EK_IsOfExpr, line}, .operand = left, .typeRef = t);
+                if (Check(p, TT_Identifier) && !Peek(p)->newlineBefore && !CheckWord(p, "is", 0) && !IsUntilClause(p)) {
+                    const FcToken* nameTok = Advance(p);
+                    FcPattern* pat = (FcPattern*)fcAlloc(p->ctx, sizeof *pat);
+                    if (p->patternCond == 0)
+                        Error(p, S(p, "The pattern '... is generic %s %s' declares '%s': it stands only in the condition of an 'if' or a 'while'", typeName, nameTok->lexeme, nameTok->lexeme), nameTok);
+                    ((FcIsOfExpr*)left)->bindName = nameTok->lexeme;
+                    pat->e = (FcIsOfExpr*)left; pat->tok = nameTok;
+                    LA(p, p->patterns, pat);
+                }
             } else if (MatchWord(p, "of")) {
                 const char* typeName;
                 FcTypeRef* t;
@@ -4475,6 +4601,8 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
                 continue;
             }
             if (LineContinues(p) && Check(p, TT_Identifier)) {
+                /* `x!generic List` (DECISIONS Nachtrag 21.12.2026 (7)): the cast to the generic class, whatever its type arguments */
+                bool anyArgs = TokensTouch(op, Peek(p)) && GenericAhead(p, 0) && Advance(p) != NULL;
                 const char* className = Advance(p)->lexeme;
                 FcTypeRef* t;
                 while (Check(p, TT_Dot) && PeekAt(p, 1)->type == TT_Identifier && IsNamespaceName(p, className)) {
@@ -4483,7 +4611,8 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
                 }
                 t = newTypeRef(p, className, FC_NULL_INT, 0);
                 t->namespaces = CurrentNamespaces(p);
-                if (Check(p, TT_Lt) && !Peek(p)->newlineBefore) {
+                t->anyArgs = anyArgs;
+                if (!anyArgs && Check(p, TT_Lt) && !Peek(p)->newlineBefore) {
                     /* `x!List<int>` (DECISIONS Nachtrag 19.12.2026 (3)): type arguments on the same line, a closed list, and after it on that line no name,
                      * literal or '(' - `a!b < c > (d)` stays a comparison */
                     int end = TypeArgListEnd(p, 0);
@@ -4712,6 +4841,9 @@ static FcExpr* ParsePrimary(FcParser* p) {
                 if (sizeExprs->count == 0) Error(p, "Expected '[' after the array element type in 'new'", Peek(p));
                 return (FcExpr*)FC_NEW(C_, FcNewArrayExpr, .h = {EK_NewArrayExpr, tok->line}, .elementType = elementType, .sizeExprs = sizeExprs);
             }
+            if (GenericAhead(p, 0))
+                Error(p, S(p, "'new generic %s': an object is made with its type arguments ('new %s<int>()') - 'generic %s' is the type of a %s whatever its type arguments are",
+                    PeekAt(p, 1)->lexeme, PeekAt(p, 1)->lexeme, PeekAt(p, 1)->lexeme, PeekAt(p, 1)->lexeme), Peek(p));
             className = ParseTypeAnnotationName(p);
             typeArgRefs = Check(p, TT_Lt) ? ParseTypeArgRefs(p) : NULL;
             typeArgs = L(p);

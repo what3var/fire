@@ -314,7 +314,7 @@ class Process {
     public static string[] ArgumentsOf(any args) {
         if (args == undefined) { return new string[0] }
         if (args is of string) { throw new ArgumentException("The arguments of a process are a string[] or a List<string>, not one string (each argument reaches the program as it is: [\"-c\", \"echo hi\"]).") }
-        if (!(args is of IEnumerable)) { throw new ArgumentException("The arguments of a process are a string[] or a List<string>, not a value of another kind.") }
+        if (!(args is generic IEnumerable)) { throw new ArgumentException("The arguments of a process are a string[] or a List<string>, not a value of another kind.") }
         var texts = new List<string>()
         foreach (a in args) {
             if (a == undefined) { throw new ArgumentException("Argument " + texts.Count + " of the process is undefined.") }

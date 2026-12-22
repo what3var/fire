@@ -90,8 +90,8 @@ namespace AI {
     // wants besides: LFM its start token, Qwen 3 / 3.5 and LFM 3 the empty thinking block that tells them to answer at once (Thinking = true lets them
     // think first: the answer then starts with <think> ... </think>, AI.Chat.WithoutThinking removes it).
     class Chat {
-        List roles = new List()
-        List texts = new List()
+        List<any> roles = new List<any>()
+        List<any> texts = new List<any>()
         string family = ""
         string start = ""
         bool Thinking = false

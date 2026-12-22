@@ -36,7 +36,7 @@ Check.Say("own list: new, take, a variable, a number, a text", box.Count == 5 &&
 var home = box.Items
 
 // a list of the program as source: Add works on it, the source owns what comes with new or take
-var source = new List()
+var source = new List<any>()
 box.ItemsSource = source
 Check.Say("the source is shown", box.Items == source && box.Count == 0)
 box.Add(new Thing("s1"))
@@ -57,7 +57,7 @@ box.Clear()
 Check.Say("Clear of the own list", box.Count == 0 && box.Items == home && Thing.Alive == 1 && mine is alive)
 
 // a source that its owner destroys: the control shows its own list again
-var gone = new List()
+var gone = new List<any>()
 gone.Add(new Thing("g"))
 box.ItemsSource = gone
 delete gone
@@ -65,7 +65,7 @@ box.Clear()
 Check.Say("a source that is destroyed: Clear works on the own list", box.Items == home && Thing.Alive == 1)
 
 // the combo box and the stepper do the same
-var cs = new List()
+var cs = new List<any>()
 combo.ItemsSource = cs
 combo.Add(new Thing("c1"))
 combo.Add(mine)
@@ -75,7 +75,7 @@ Check.Say("ComboBox.Clear empties the source", cs.Count == 0 && Thing.Alive == 1
 combo.ItemsSource = undefined
 combo.Add(new Thing("c2"))
 Check.Say("ComboBox: the own list again", combo.Count == 1 && combo.ItemsSource != cs && Thing.Alive == 2)
-var ss = new List()
+var ss = new List<any>()
 stepper.ItemsSource = ss
 stepper.Add(new Thing("t1"))
 stepper.Add(mine)
@@ -111,7 +111,7 @@ stepper.ItemsSource = undefined
 box.Clear()
 combo.Clear()
 var before = 0
-var round = new List()
+var round = new List<any>()
 for (var f = 1; f <= 1600; f++) {
     if (f == 101) { before = Check.Rss() }
     box.ItemsSource = round

@@ -330,13 +330,13 @@ namespace UI {
     // on the element); the search goes upwards from the element (Element.FindResource, Element.FindStyle).
     class ResourceDictionary {
         List<string> keys
-        List values
+        List<any> values
         List<Style> styles
         Dictionary<string, List<Style>> resolved
 
         construct() {
             this.keys = new List<string>()
-            this.values = new List()
+            this.values = new List<any>()
             this.styles = new List<Style>()
         }
 

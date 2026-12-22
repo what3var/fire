@@ -423,7 +423,7 @@ class F1Tests {
         Testing.Assert.IsTrue(index >= 0)
         root.MouseX = tree.Ax + 30
         root.MouseY = tree.Ay + 1 + index * tree.RowHeight(root) + 3 - tree.Scroller.Offset
-        List rows = tree.BuiltInMenu(root)
+        generic List rows = tree.BuiltInMenu(root)
         Testing.Assert.IsTrue(rows != undefined, "no menu")
         Testing.Assert.IsTrue(tree.Selected == lib)
         var headers = new List<string>()

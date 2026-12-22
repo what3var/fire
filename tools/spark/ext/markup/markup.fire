@@ -1285,7 +1285,7 @@ namespace SparkMarkup {
         // The problems: under the text, as squiggles - at the column when the problem has one (the name it is about; hover: its code and message), else the
         // whole line -, and in the error list (with column and code).
         undefined ShowProblems() {
-            var items = new List()
+            var items = new List<any>()
             var diagnostics = new List<Spark.Diagnostic>(Owns.Values)
             this.Code.ClearDiagnostics()
             foreach (p in this.Model.Problems) {

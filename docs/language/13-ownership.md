@@ -352,8 +352,8 @@ class Item {
     construct(string n) { this.Name = n }
 }
 class Shelf {
-    public List Items
-    construct() { this.Items = new List() }
+    public generic List Items
+    construct() { this.Items = new List<any>() }
     public undefined Put(Item i) { this.Items.Add(take i) }     // hand it on: the list owns it
     public undefined Look(Item i) { this.Items.Add(i) }         // only a reference: it dies with the call
 }
@@ -435,7 +435,7 @@ class Item {
 }
 class Shelf {
     Item top
-    List log = new List()
+    List<any> log = new List<any>()
     public Item Top {
         get { return this.top }
         set { this.top = value }            // the shelf owns the new item
@@ -640,7 +640,7 @@ called `local` or `global` as the owner: `x is from (local)`.)
 
 ```fire
 class Bag {
-    List items = new List()
+    List<any> items = new List<any>()
     public undefined Put(any x) {
         if (x is from local) { print("mine to keep") }
         try x??.TakeTo(this)        // keeps it only if the call owns it; a number has no TakeTo: skipped

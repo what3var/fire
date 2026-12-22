@@ -76,7 +76,7 @@ static void fcTrText(FcBuf* b, const FcTypeRef* t) {
         }
         return;
     }
-    fcBufStr(b, t->baseName);
+    fcBufStr(b, t->baseName);   /* (`generic List` is "List" here: the text the run time and the metadata know) */
     if (t->bitWidth != FC_NULL_INT) fcBufFmt(b, "[%d]", t->bitWidth);
     if (t->typeArgs && t->typeArgs->count > 0) {
         fcBufChar(b, '<');

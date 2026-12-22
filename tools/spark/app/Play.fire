@@ -331,7 +331,7 @@ namespace SparkApp {
         }
 
         // whether a row of the tree (the top level) has the text
-        public static bool HasNode(List nodes, string text) {
+        public static bool HasNode(generic List nodes, string text) {
             foreach (x in nodes) {
                 UI.TreeNode n = x!UI.TreeNode
                 if (n.Text.IndexOf(text) >= 0) { return true }

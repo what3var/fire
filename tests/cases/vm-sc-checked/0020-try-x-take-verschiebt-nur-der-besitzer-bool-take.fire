@@ -17,8 +17,8 @@ print(h.AdoptNew(mine))
 print(h.AdoptNew(new Item("tmp")))
 // children of a list: the items go to the list
 class Bag { any list
-  construct() { this.list = new List() } }
-var items = new List()
+  construct() { this.list = new List<any>() } }
+var items = new List<any>()
 var a = new Item("la")
 var b = new Item("lb")
 items.Add(a)

@@ -681,7 +681,7 @@ class Scene {
     public List<Camera> Cameras
     public List<Light> Lights
     public List<Texture> Textures
-    List keys          // a key, its item, a key, its item, ...
+    List<any> keys          // a key, its item, a key, its item, ...
 
     construct() {
         this.H = __S3DNew(4)
@@ -690,7 +690,7 @@ class Scene {
         this.Cameras = new List<Camera>()
         this.Lights = new List<Light>()
         this.Textures = new List<Texture>()
-        this.keys = new List()
+        this.keys = new List<any>()
     }
 
     destruct() { __S3DFree(this.H) }
@@ -732,7 +732,7 @@ class Scene {
 
     // Adds an object, camera, light or texture (to Objects, Cameras, Lights or Textures); with a key the item can be fetched with Get(key). Returns the item.
     public any Add(any item, string key = "") {
-        List list = this.listOf(item)
+        generic List list = this.listOf(item)
         if (list == undefined) { throw new Scene3DException("A scene takes objects, cameras, lights and textures.") }
         if (key != "" && this.Get(key) != undefined) { throw new Scene3DException("The key '" + key + "' is used already.") }
         try item.TakeTo(this)
@@ -747,7 +747,7 @@ class Scene {
     }
 
     // (the list of a kind of item; undefined: not one the scene takes)
-    List listOf(any item) {
+    generic List listOf(any item) {
         if (item is of Object) { return this.Objects }
         if (item is of Camera) { return this.Cameras }
         if (item is of Light) { return this.Lights }
@@ -765,7 +765,7 @@ class Scene {
 
     // Takes an item out of the scene again.
     public undefined Remove(any item) {
-        List list = this.listOf(item)
+        generic List list = this.listOf(item)
         if (list == undefined) { return }
         this.RemoveFrom(list, item)
         if (item is of Camera) { item.OwnerScene = undefined }
@@ -779,7 +779,7 @@ class Scene {
         }
     }
 
-    undefined RemoveFrom(List list, any item) {
+    undefined RemoveFrom(generic List list, any item) {
         for (var i = 0; i < list.Count; i++) {
             if (list[i] == item) {
                 list.RemoveAt(i)

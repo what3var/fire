@@ -266,7 +266,7 @@ namespace Spark.Services {
                 foreach (k in v.Keys()) { this.Name(k).Value(v.Get(k)) }
                 return this.EndObject()
             }
-            if (v is of IEnumerable) {
+            if (v is generic IEnumerable) {
                 this.BeginArray()
                 foreach (x in v) { this.Value(x) }
                 return this.EndArray()
@@ -323,7 +323,7 @@ namespace Spark.Services {
         /// The array of a member (an empty array when there is none).
         public static any Arr(any o, string key) {
             any v = J.Get(o, key)
-            if (v == undefined || v is of string || v is of JsonObject || !(v is of IEnumerable)) { return [] }
+            if (v == undefined || v is of string || v is of JsonObject || !(v is generic IEnumerable)) { return [] }
             return v
         }
         /// The strings of an array member.
@@ -335,7 +335,7 @@ namespace Spark.Services {
         /// Whether a value is a JsonObject.
         public static bool IsObject(any v) { return v != undefined && v is of JsonObject }
         /// Whether a value is an array.
-        public static bool IsArray(any v) { return v != undefined && !(v is of string) && !(v is of JsonObject) && v is of IEnumerable }
+        public static bool IsArray(any v) { return v != undefined && !(v is of string) && !(v is of JsonObject) && v is generic IEnumerable }
     }
 
     /// <summary>Where spark finds forge and the VM (as the C# spark: fire.Tooling.Forge.Locate): FIRE_FORGE, next to the running program, then PATH;

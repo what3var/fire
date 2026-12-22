@@ -9,7 +9,7 @@ class GitExtrasTests {
     undefined Headless() { SparkShots.Headless() }
 
     // The texts of the nodes of a tree, one line each ("  " deeper).
-    static string Texts(List nodes, string pad) {
+    static string Texts(generic List nodes, string pad) {
         var out = ""
         foreach (n in nodes) {
             out = out + pad + n.Text + "\n" + GitExtrasTests.Texts(n.Children, pad + "  ")
@@ -283,7 +283,7 @@ class GitExtrasTests {
         Testing.Assert.IsFalse(GitFixture.Has(GitExtrasTests.ExplorerRows(w2), "  *\n"), GitExtrasTests.ExplorerRows(w2))
     }
 
-    static UI.TreeNode Find(List nodes, string text) {
+    static UI.TreeNode Find(generic List nodes, string text) {
         foreach (n in nodes) {
             if (n.Text == text) { return n }
             var below = GitExtrasTests.Find(n.Children, text)

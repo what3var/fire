@@ -3,7 +3,7 @@
 #import "testing"
 
 class MessageTests {
-    public List Said
+    public List<any> Said
     public Window SeenOwner
     public Window SeenRunning
     public bool Opened = false
@@ -75,7 +75,7 @@ class MessageTests {
 
     [Test]
     undefined TheRootPassesItsWindow() {
-        this.Said = new List()
+        this.Said = new List<any>()
         UI.Messages.Handler = func (Window owner, string text, string caption, UI.MessageButtons buttons, UI.MessageIcon icon) on this => {
             this.SeenOwner = owner
             this.Said.Add(caption + "|" + text + "|" + (icon!int))

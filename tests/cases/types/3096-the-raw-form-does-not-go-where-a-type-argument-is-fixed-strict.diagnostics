@@ -1,2 +1,2 @@
-error TC001: Cannot assign a value of type 'List' to 'a' of type 'List<int>': 'new List()' makes the raw form, a List<any>, and an object keeps the type arguments it was made with - write 'new List<int>()' (line 6)
-error TC002: Cannot assign a value of type 'List' to parameter 'l' of 'Count' of type 'List<int>': 'new List()' makes the raw form, a List<any>, and an object keeps the type arguments it was made with - write 'new List<int>()' (line 7)
+error TC001: Cannot assign a value of type 'List<any>' to 'a' of type 'List<int>': 'new List<any>()' makes a List<any>, and an object keeps the type arguments it was made with - write 'new List<int>()' (line 6)
+error TC002: Cannot assign a value of type 'List<any>' to parameter 'l' of 'Count' of type 'List<int>': 'new List<any>()' makes a List<any>, and an object keeps the type arguments it was made with - write 'new List<int>()' (line 7)

@@ -27,7 +27,7 @@ namespace Assistant {
         public static string Find() {
             var env = Environment.Get("FIRE_DOCS")
             if (env != undefined && env != "" && IO.Directory.Exists(env)) { return env }
-            List starts = new List()
+            List<any> starts = new List<any>()
             starts.Add(IO.Path.GetDirectoryName(Environment.ProgramPath))
             starts.Add(IO.Path.GetFullPath("."))
             foreach (s in starts) {
@@ -46,7 +46,7 @@ namespace Assistant {
         }
 
         // The words of a text: letters, digits, _ and dots, lower case, at least two; a dotted name also gives its parts, a camelCase name its parts.
-        static List Words(string text) {
+        static generic List Words(string text) {
             var words = new List<string>()
             defined int n = text.Length
             defined int i = 0
@@ -87,7 +87,7 @@ namespace Assistant {
             if (this.loaded) { return }
             this.loaded = true
             if (this.Root == "" || !IO.Directory.Exists(this.Root)) { return }
-            List files = IO.Directory.GetFiles(this.Root, "*.md", IO.SearchOption.AllDirectories)
+            generic List files = IO.Directory.GetFiles(this.Root, "*.md", IO.SearchOption.AllDirectories)
             defined float total = 0.0
             foreach (f in files) {
                 string file = f
@@ -159,8 +159,8 @@ namespace Assistant {
                 }
                 dfs.Add(df)
             }
-            List best = new List()
-            List scores = new List()
+            List<any> best = new List<any>()
+            List<any> scores = new List<any>()
             for (int i = 0; i < n; i++) {
                 Assistant.DocSection s = this.sections[i]
                 defined float score = 0.0

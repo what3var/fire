@@ -842,7 +842,7 @@ interface IReadOnlyList<out T> : IEnumerable<T> {
     T operator[](int index)
 }
 
-class ListEnumerator : IEnumerator {
+class ListEnumerator : IEnumerator<any> {
     any items
     int count
     int index
@@ -1763,7 +1763,7 @@ class __CopyList<E> : __CopyContainer<E> {
     construct(string shown, int mode, any elem) : base(shown, mode, elem) { }
     public any Element(any src, int at) {
         if (src == undefined) { return undefined }
-        if (!(src is of List)) { this.NotA(src, at, "a List") }
+        if (!(src is generic List)) { this.NotA(src, at, "a List") }
         var r = new List<E>()
         int n = src.Count
         for (int i = 0; i < n; i++) {
@@ -1781,7 +1781,7 @@ class __CopyArray<E> : __CopyContainer<E> {
     public any Make(int n) { return new E[n] }
     public any Element(any src, int at) {
         if (src == undefined) { return undefined }
-        if (!(src is of IEnumerable) || __EnvCall(16, src) || src is of string) { this.NotA(src, at, "an array or a buffer") }
+        if (!(src is generic IEnumerable) || __EnvCall(16, src) || src is of string) { this.NotA(src, at, "an array or a buffer") }
         int n = src.length
         any r = this.Make(n)
         for (int i = 0; i < n; i++) {
@@ -1818,7 +1818,7 @@ class __CopyDict<K, V> : __CopyContainer<K> {
     construct(string shown, int mode, any key, any value) : base(shown, mode, key) { this.value = take value }
     public any Element(any src, int at) {
         if (src == undefined) { return undefined }
-        if (!(src is of Dictionary)) { this.NotA(src, at, "a Dictionary") }
+        if (!(src is generic Dictionary)) { this.NotA(src, at, "a Dictionary") }
         var r = new Dictionary<K, V>()
         int i = 0
         foreach (kv in src) {
@@ -1917,7 +1917,7 @@ class extends string {
     public bool EqualsIgnoreCase(any other) { return __StringCall(24, this, other) }
     public string Join(any items) {
         int n = 0
-        if (items is of List) { n = items.Count } else { n = items.length }
+        if (items is generic List) { n = items.Count } else { n = items.length }
         var texts = new string[n]
         for (int i = 0; i < n; i++) { texts[i] = "" + items[i] }
         return __StringCall(22, this, texts)
@@ -2040,11 +2040,11 @@ class Math {
     }
     // the numbers of an array or a List as an array (an ArgumentException for anything else, or an element that is not a number)
     private static any Numbers(any values, string name) {
-        if (values is of List) {
+        if (values is generic List) {
             var items = new any[values.Count]
             for (int i = 0; i < values.Count; i++) { items[i] = values[i] }
             values = items
-        } else if (!(values is of IEnumerable) || __EnvCall(16, values) || values is of string) {
+        } else if (!(values is generic IEnumerable) || __EnvCall(16, values) || values is of string) {
             throw new ArgumentException("Math." + name + " expects an array or a List, or two numbers.")
         }
         foreach (v in values) {
@@ -2148,7 +2148,7 @@ class Handler {
     }
     /// Removes the handlers whose `on` target is destroyed from a list (an array or anything else is left as it is); the number removed.
     public static int Prune(any handlers) {
-        if (!(handlers is of List)) { return 0 }
+        if (!(handlers is generic List)) { return 0 }
         int removed = 0
         for (int i = handlers.Count - 1; i >= 0; i--) {
             if (handlers[i] != undefined && !__EnvCall(13, handlers[i])) {

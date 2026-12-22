@@ -368,6 +368,10 @@ class LexerTests {
         line = "interface I<out T, in U> { out }"
         lexer.Lex(line, 0, spans)
         Testing.Assert.AreEqual("kkkkkkkkk.mokkk.mo.kk.mo.o.mmm.o", LexerTests.Kinds(spans, line.Length))
+        // `generic` before a class name is the type form, elsewhere a name
+        line = "generic List a = generic"
+        lexer.Lex(line, 0, spans)
+        Testing.Assert.AreEqual("ttttttt.mmmm.m.o.mmmmmmm", LexerTests.Kinds(spans, line.Length))
     }
 
     [Test]

@@ -205,13 +205,13 @@ namespace Usb {
         defined int handle
         bool closed
         string id
-        List claimed
+        List<any> claimed
 
         // new Usb.Device("sim"), new Usb.Device("001:004") or new Usb.Device(0x1209, 0x0001) (and a serial number): opens the device.
         construct(any device, defined int productId = -1, string serialNumber = "") {
             this.handle = -1
             this.closed = false
-            this.claimed = new List()
+            this.claimed = new List<any>()
             if (device is of string) { this.id = device }
             else {
                 var found = Usb.Bus.Find(device, productId, serialNumber)
@@ -562,7 +562,7 @@ class UsbDriver : Driver {
     construct() : base("usb") { }
 
     public override undefined Refresh(bool fastScan = true) {
-        List found = undefined
+        generic List found = undefined
         try { found = Usb.Bus.Devices() } catch (Usb.UsbException e) { return }
         foreach (info in found) {
             if (this.Find(info.Id) == undefined) {

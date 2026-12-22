@@ -11,7 +11,7 @@ namespace Assistant {
                 return "#import \"filesystem\", then IO.File.ReadAllText(path) or IO.File.ReadAllLines(path); WriteAllText(path, text) writes. See Help > stdlib/filesystem."
             }
             if (Assistant.Tips.Has(q, "list|array|liste")) {
-                return "var list = new List() - Add(x), Count, list[i], foreach (x in list) { }. An array: int a[] = new int[10], a.length."
+                return "var list = new List<int>() - Add(x), Count, list[i], foreach (x in list) { }. An array: int a[] = new int[10], a.length."
             }
             if (Assistant.Tips.Has(q, "class|klasse|object|objekt")) {
                 return "class Point { int X\n    construct(int x) { this.X = x } }\nvar p = new Point(3) - fields always with this."

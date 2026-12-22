@@ -1,7 +1,7 @@
 class Layer { public int w; construct(int w) { this.w = w } }
 class View {
     Layer layer = undefined
-    public List items
+    public generic List items
     public int changes = 0
     public undefined Draw(int w) {
         if (this.layer == undefined || this.layer.w != w) {
@@ -10,7 +10,7 @@ class View {
         print("layer " + this.layer.w)
     }
     public undefined Fill() {
-        this.items = new List()
+        this.items = new List<any>()
         this.items.Add("a")
     }
 }

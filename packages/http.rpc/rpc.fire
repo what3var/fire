@@ -62,7 +62,7 @@ namespace Http {
         }
 
         // (an array of JSON - not a text, not an object; `__EnvCall(16, v)`: an object - `is of class` is true for an array too)
-        static bool IsArray(any v) { return v is of IEnumerable && !(v is of string) && !__EnvCall(16, v) }
+        static bool IsArray(any v) { return v is generic IEnumerable && !(v is of string) && !__EnvCall(16, v) }
 
         static any Parse(string body) {
             if (body == undefined || body.Trim().Length == 0) { return new any[0] }
@@ -95,7 +95,7 @@ namespace Http {
         }
 
         // A new instance of `t`: the first constructor whose parameters all come from the services (by their type); undefined when none fits.
-        public static any Make(Type t, List services, Http.Context ctx = undefined) {
+        public static any Make(Type t, generic List services, Http.Context ctx = undefined) {
             List<Member> ctors = t.Constructors()
             if (ctors.Count == 0) { return t.New(new any[0]) }
             for (var c = 0; c < ctors.Count; c++) {
@@ -114,7 +114,7 @@ namespace Http {
         }
 
         // The service of the type (or a subclass, or a class that implements the interface) `typeName`.
-        static any Service(List services, string typeName) {
+        static any Service(generic List services, string typeName) {
             if (services == undefined) { return undefined }
             any wanted = Type.Named(typeName)
             for (var i = 0; i < services.Count; i++) {
@@ -130,7 +130,7 @@ namespace Http {
         // A value of the type `typeName` from the items of the request (a class of lifetime "request" only): an item of that type, or what an item with a
         // method `Provide(typeName)` gives for it (Http.Database: the connection of the request).
         static any FromItems(Http.Context ctx, string typeName) {
-            List values = ctx.ItemValues()
+            generic List values = ctx.ItemValues()
             var wanted = Type.Named(typeName)
             for (var i = 0; i < values.Count; i++) {
                 any v = values[i]
@@ -192,10 +192,10 @@ namespace Http {
     // The home of the RPC instances of lifetime session and single: an actor on a thread of its own.
     actor RpcHome {
         Dictionary<string, Http.RpcSlot> slots
-        List services
+        generic List services
         public bool Stopped
 
-        construct(List services) {
+        construct(generic List services) {
             this.slots = new Dictionary<string, Http.RpcSlot>()
             this.services = take services
             this.Stopped = false
@@ -225,16 +225,16 @@ namespace Http {
     // The RPC endpoint as a link of the chain: requests under `prefix` (default "/rpc") call [Remote] classes; the rest goes on.
     class Rpc : IRouter, IClosable {
         string prefix
-        List services
+        generic List services
         Http.RpcHome home
         Dictionary<string, string> names    // the public name of every [Remote] class (its [Nickname], else its full name) -> its class
 
         // `services`: what the constructors of the [Remote] classes get by their type (actors - shared by every call - or plain objects - copied for every
         // connection and once for the home).
-        construct(string prefix = "/rpc", List services = undefined) {
+        construct(string prefix = "/rpc", generic List services = undefined) {
             this.prefix = prefix
             if (this.prefix.EndsWith("/")) { this.prefix = this.prefix.Substring(0, this.prefix.Length - 1) }
-            if (services == undefined) { services = new List() }
+            if (services == undefined) { services = new List<any>() }
             this.services = take services
             this.names = Http.Rpc.PublicNames()
             var homeServices = copy this.services
@@ -262,7 +262,7 @@ namespace Http {
             return map
         }
 
-        static undefined StartHome(List services, Completion back) {
+        static undefined StartHome(generic List services, Completion back) {
             fire handover services handover back {
                 var home = new Http.RpcHome(take services)
                 back.Set(home)

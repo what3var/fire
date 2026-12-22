@@ -56,7 +56,7 @@ class AbsoluteTests {
     undefined EveryAnchorOnResize() {
         var root = AbsoluteTests.RootOf(400, 300)
         var canvas = new UI.Canvas()
-        var kids = new List()
+        var kids = new List<any>()
         var tops = [UI.Anchor.None, UI.Anchor.Top, UI.Anchor.Bottom, UI.Anchor.Top | UI.Anchor.Bottom]
         var sides = [UI.Anchor.None, UI.Anchor.Left, UI.Anchor.Right, UI.Anchor.Left | UI.Anchor.Right]
         for (var v = 0; v < 4; v = v + 1) {

@@ -28,7 +28,7 @@ static const char* const svKeywords[] = {
     "public", "private", "protected",
     "namespace",
     "with", "extends", "switch", "case", "default", "break", "continue",
-    "fire", "await", "dedicated", "until", "taking", "handover", "sync", "flat", "copy", "take", "replace", "leave", "terminate", "actor", "process", "operator", "defined", "trust",
+    "fire", "await", "dedicated", "until", "taking", "handover", "sync", "flat", "copy", "take", "replace", "leave", "terminate", "actor", "process", "operator", "defined", "generic", "trust",
     "true", "false", "undefined", "and", "or",
     "unit", "prefixed", "unprefixed", "coerce",
 };

@@ -22,7 +22,7 @@ class H {
         return total
     }
 }
-List raw = new List()
+List<any> raw = new List<any>()
 raw.Add(1); raw.Add(2); raw.Add("three")
 print("before")
 print(H.Sum(new Bag(raw)))

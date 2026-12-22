@@ -404,7 +404,7 @@ namespace SparkData {
             for (var i = 0; i + 2 < words.Count; i = i + 3) {
                 this.Notes.Add(I18n.Format("spark.datamodel", "sql." + words[i], "name", words[i + 1], "entity", words[i + 2]))
             }
-            var shown = new List()
+            var shown = new List<any>()
             foreach (p in this.Problems) { shown.Add(p) }
             foreach (n in this.Notes) { shown.Add(n) }
             if (shown.Count == 0) { shown.Add(SparkData.DataModelEditor.T("problem.none")) }

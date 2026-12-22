@@ -18,21 +18,21 @@ class ListIter2<T> : IEnumerator<T> {
     public any GetCurrent() { return undefined }
 }
 class Ints : List<int> { }
-class RawSeq : IEnumerable {
-    public IEnumerator GetEnumerator() { return new IntIter() }
+class RawSeq : IEnumerable<any> {
+    public generic IEnumerator GetEnumerator() { return new IntIter() }
 }
 class H {
     public static int Seq(IEnumerable<int> e) { int n = 0; foreach (x in e) { n = n + x } return n }
     public static string It(IEnumerator<int> e) { return "an IEnumerator<int>" }
     public static string Pairs(IEnumerable<KeyValuePair<string, int>> e) { return "pairs" }
-    public static string Any(IEnumerable e) { return "any sequence" }
+    public static string Any(generic IEnumerable e) { return "any sequence" }
 }
 any ints = new List<int>()
 ints.Add(3)
 print(H.Seq(ints))
 any strs = new List<string>()
 try { print(H.Seq(strs)) } catch (ArgumentException e) { print("strings: " + e.Message) }
-any raw = new List()
+any raw = new List<any>()
 try { print(H.Seq(raw)) } catch (ArgumentException e) { print("raw: " + e.Message) }
 print(H.Any(raw) + " " + H.Any(strs))
 any derived = new Ints()

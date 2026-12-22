@@ -49,7 +49,7 @@ namespace SparkApp {
         public Dictionary<string, int> Failures
         public List<string> Disabled
         // work for the next cycle (host.Post)
-        List posted
+        generic List posted
         // the answers of IEditorHost.ChooseFile that wait for spark's next cycle
         List<FileAnswer> fileAnswers
         // the last Save As: the name proposed, its filter and the title of the dialog (what the tests look at)
@@ -190,7 +190,7 @@ namespace SparkApp {
             this.PanelVisible = new Dictionary<string, bool>()
             this.ExtensionRows = new List<Extension>()
             this.pendingFactory = new PendingFactory()
-            this.posted = new List(Owns.Values)
+            this.posted = new List<any>(Owns.Values)
             this.fileAnswers = new List<FileAnswer>(Owns.Values)
             this.busyKeys = new List<string>()
             this.busyCancels = new Dictionary<string, BusyCancel>(Owns.Values)
@@ -1725,7 +1725,7 @@ namespace SparkApp {
 
         // The buttons of a toolbar (its items stay where they are: a click finds its item again by the id - in the toolbar of the active editor, or
         // of spark's panel `owner` - so the click changes the toolbar itself, not a copy of the item).
-        undefined FillStrip(UI.Docking.ToolStrip strip, List items, bool withSelectors, string owner = "editor") {
+        undefined FillStrip(UI.Docking.ToolStrip strip, generic List items, bool withSelectors, string owner = "editor") {
             // (a tool that is not Visible is left out; then so is a separator that would stand first, last or twice in a row; without hidden tools the
             // separators stay as they are)
             var hidden = false
@@ -2290,7 +2290,7 @@ namespace SparkApp {
         }
 
         // The places of a name (Find References): the References panel.
-        public undefined ShowReferences(List places, string name) {
+        public undefined ShowReferences(generic List places, string name) {
             this.ReferenceRows.Clear()
             foreach (x in places) {
                 Spark.Location l = x!Spark.Location
@@ -2374,10 +2374,10 @@ namespace SparkApp {
             TextEditor t = d.Editor!TextEditor
             if (t.Language == undefined || t.Language.Id != "fire") { return }
             string path = SparkApp.Workbench.PathAtServe(d)
-            t.Language.Symbols(d.Doc, func (List symbols) on this => { this.FillOutline(symbols, (taking path)) })
+            t.Language.Symbols(d.Doc, func (generic List symbols) on this => { this.FillOutline(symbols, (taking path)) })
         }
 
-        undefined FillOutline(List symbols, string path = "") {
+        undefined FillOutline(generic List symbols, string path = "") {
             // (an answer for a document that is no longer the active one is not its outline)
             if (path != "" && (this.Active == undefined || SparkApp.Workbench.PathAtServe(this.Active) != path)) { return }
             var tree = this.outline
@@ -2804,7 +2804,7 @@ namespace SparkApp {
                     item.Setter = func (any v) on row => { SparkApp.Workbench.SetProperty(this, v == true ? "true" : "false") }
                 } else if (row.Kind == "choice") {
                     // (the first choice is the empty one: the attribute is not given)
-                    var choices = new List()
+                    var choices = new List<any>()
                     choices.Add("")
                     foreach (c in row.Choices) { choices.Add(c) }
                     item = grid.AddEnum(row.Category, row.Name, undefined, choices)
@@ -2812,7 +2812,7 @@ namespace SparkApp {
                     item.Setter = func (any v) on row => { SparkApp.Workbench.SetProperty(this, v == undefined ? "" : "" + v) }
                 } else if (row.Kind == "flags") {
                     // (a flag enum, Anchor: a check box per member; the value is the names joined with ", " - none checked: None)
-                    var flags = new List()
+                    var flags = new List<any>()
                     foreach (c in row.Choices) { flags.Add(c) }
                     item = grid.AddFlags(row.Category, row.Name, undefined, flags)
                     item.Getter = func () on row => { return this.Value }

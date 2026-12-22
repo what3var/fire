@@ -13,8 +13,8 @@ class Frames {
 }
 var fb = new Framebuffer(600, 400)
 var ui = new UI.Root(fb, systemScale: false)
-var rows = new List()
-var rows2 = new List()
+var rows = new List<any>()
+var rows2 = new List<any>()
 for (var i = 0; i < 2000; i++) { rows.Add(new Row("row " + i, i)); rows2.Add(rows[i]) }   // (a long log: the old list of the source is as long as the source)
 var spare = new Row("spare", 99)
 var lv = new UI.ListView(0, 0, 280, 150)

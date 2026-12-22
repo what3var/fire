@@ -306,7 +306,7 @@ namespace Circuits {
             try {
                 var c = this.circuit
                 // the elements whose part was made again (the scopes on them are made again)
-                var remade = new List()
+                var remade = new List<any>()
                 foreach (e in this.elements) {
                     Circuits.Symbols.Pins(e)
                     // a chip is a circuit: its ports are wired inside, so it is made again when the connections change
@@ -365,10 +365,10 @@ namespace Circuits {
                 foreach (p in c.Ports()) { p.Link = undefined }
             }
             // every pin is a point; the points are joined in groups (union-find)
-            var xs = new List()
-            var ys = new List()
+            var xs = new List<any>()
+            var ys = new List<any>()
             var owners = new List<Circuits.Element>()
-            var slots = new List()
+            var slots = new List<any>()
             foreach (e in this.elements) {
                 for (int i = 0; i < e.Pins.Count / 2; i++) {
                     xs.Add(e.Pins[i * 2])

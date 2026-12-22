@@ -398,6 +398,17 @@ static const char* vmTypeArgOfAt(Vm* vm, Value obj, const char* declaring, int k
     uint32_t n = 0;
     TArgs ta;
     if (reached) *reached = false;
+    /* (`class extends T[]`, docs/spec/ARRAY_EXTENSIONS.md 4: the type parameter of the extension of arrays is the element type the array has for life -
+     * of a buffer `byte` or `word`; an untyped array: not known, `any`. A number of a width is the number at run time, as every type argument.) */
+    if ((obj.kind == K_Array || obj.kind == K_Buffer) && strcmp(declaring, "$array") == 0) {
+        const char* name;
+        if (reached) *reached = true;
+        if (k != 0 || !leafAlive(obj)) return NULL;
+        if (obj.kind == K_Buffer) return bufOf(obj)->elem == 1 ? "int" : "word";
+        if (!arrOf(obj)->typed) return NULL;
+        name = fireArrElemTypeArg(arrOf(obj)->typed);
+        return name;
+    }
     if (!c || !leafAlive(obj)) return NULL;
     ta = objTArgs(asObj(obj));
     {
@@ -789,8 +800,8 @@ static bool vmTypeArgsFailed(Vm* vm, Value v, const char* text, Value self, TArg
         }
     }
     if (rawForm)   /* (the raw form: what to write instead - the same text natively, guardTypeArgsFailed) */
-        snprintf(text2, sizeof text2, "%s is %s %s<%s>, not %s<%s> (the raw form 'new %s()' is %s %s<%s>: write 'new %s<%s>()').", what, fire_typeArticle(sp->display), sp->display, w, sp->display, h,
-            sp->display, sp->display[0] && strchr("AEIOU", sp->display[0]) ? "an" : "a", sp->display, h, sp->display, w);
+        snprintf(text2, sizeof text2, "%s is %s %s<%s>, not %s<%s> (an object keeps the type arguments it was made with: write 'new %s<%s>()').", what, fire_typeArticle(sp->display), sp->display, w, sp->display, h,
+            sp->display, w);
     else snprintf(text2, sizeof text2, "%s is %s %s<%s>, not %s<%s>.", what, fire_typeArticle(sp->display), sp->display, w, sp->display, h);
     fireError("ArgumentException", text2);
     return true;

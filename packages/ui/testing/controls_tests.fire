@@ -249,7 +249,7 @@ class TabTests {
     undefined PinnedPagesComeFirst() {
         var root = Shots.Root(300, 140)
         var tabs = TabTests.Make(root, 300)
-        var seen = new List()
+        var seen = new List<any>()
         tabs.OnPin = func (UI.TabItem t) on seen => { this.Add(t.Header) }
         // without AllowPin nothing is pinned (no room, no button)
         Testing.Assert.AreEqual(0, tabs.PinnedCount())
@@ -428,7 +428,7 @@ class PropertyGridTests {
         var root = Shots.Root(260, 200)
         var shape = new Shape()
         var grid = PropertyGridTests.Make(root, shape)
-        var changes = new List()
+        var changes = new List<any>()
         Testing.Assert.AreEqual(2, grid.Categories().Count)
         any width = grid.RowOf(grid.Find("Width")).Editor
         Testing.Assert.AreEqual("40", width.Text)
@@ -488,7 +488,7 @@ class PropertyGridTests {
         var a = new Shape()
         var b = new Shape()
         b.Title = "other"
-        var both = new List()
+        var both = new List<any>()
         both.Add(a)
         both.Add(b)
         grid.SetObjects(both)
@@ -571,7 +571,7 @@ class Person {
 
 class DataGridTests {
     // a list of the program that OnSort puts in order
-    List people
+    generic List people
 
     static UI.DataGrid Make(UI.Root root) {
         var grid = new UI.DataGrid(0, 0, 300, 140)
@@ -604,7 +604,7 @@ class DataGridTests {
         grid.Sort(1, false)
         Testing.Assert.AreEqual("Bob", grid.RowAt(0).Name)
         // the program sorts its list itself
-        this.people = new List()
+        this.people = new List<any>()
         // (a list does not own its elements: they belong to the test)
         var x = new Person("x", 1)
         var y = new Person("y", 2)
@@ -677,7 +677,7 @@ class DataGridTests {
     undefined EditInPlace() {
         var root = Shots.Root(300, 140)
         var grid = DataGridTests.Make(root)
-        var edited = new List()
+        var edited = new List<any>()
         root.SetFocus(grid)
         grid.Select(1)
         grid.CurrentColumn = 1
@@ -729,7 +729,7 @@ class DataGridTests {
         var root = Shots.Root(300, 140)
         var grid = new UI.DataGrid(0, 0, 300, 140)
         grid.AddColumn("N", "", 100)
-        var rows = new List()
+        var rows = new List<any>()
         for (var i = 0; i < 100000; i = i + 1) { rows.Add(i) }
         grid.ItemsSource = rows
         root.Add(grid)
@@ -876,7 +876,7 @@ class ChoiceApiTests {
         Testing.Assert.AreEqual(2, box.Count)
         box.Remove("a")
         Testing.Assert.AreEqual(1, box.Count)
-        box.SetItems(new List(["x", "y", "z"]))
+        box.SetItems(new List<any>(["x", "y", "z"]))
         Testing.Assert.AreEqual(3, box.Count)
         box.Select(2)
         Testing.Assert.AreEqual("z", box.Text)
@@ -885,7 +885,7 @@ class ChoiceApiTests {
         box.Clear()
         Testing.Assert.AreEqual(0, box.Count)
         Testing.Assert.AreEqual(-1, box.SelectedIndex)
-        var people = new List(Owns.Values)
+        var people = new List<any>(Owns.Values)
         people.Add(new Person("Ada", 36))
         people.Add(new Person("Alan", 41))
         box.DisplayMember = "Name"
@@ -916,7 +916,7 @@ class ChoiceApiTests {
         suggest.DisplayMember = ""
         suggest.MaxSuggestions = 3
         suggest.OnChosen = func () => { }
-        suggest.Provider = func (string t) => { return new List(["Ada"]) }
+        suggest.Provider = func (string t) => { return new List<any>(["Ada"]) }
         Testing.Assert.IsFalse(suggest.TakeChosen())
         Testing.Assert.IsTrue(suggest.ChosenItem == undefined)
     }

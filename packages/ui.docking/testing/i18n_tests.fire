@@ -2,7 +2,7 @@
 #import "testing"
 
 class DockTextTests {
-    public static string Headers(List rows) {
+    public static string Headers(generic List rows) {
         var sb = new StringBuilder()
         foreach (row in rows) {
             if (row.IsSeparator) { continue }

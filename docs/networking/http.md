@@ -239,8 +239,8 @@ Methods and properties of classes marked `[Remote]` are called over HTTP with JS
 [Lifetime "session"]                         // one instance per session (Http.Sessions before Http.Rpc); "request" (default), "single"
 [Timeout 600]                                // seconds without a call until the instance ends (default 300)
 class Cart {
-    List items
-    construct() { this.items = new List() }
+    generic List items
+    construct() { this.items = new List<any>() }
     [Remote] int Put(string name) { this.items.Add(name); return this.items.Count }
     [Remote] List Items() { return this.items }
 }

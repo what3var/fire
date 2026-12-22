@@ -99,7 +99,7 @@ commit; `c` is measured too and did not move: 124/106/143/186/267/378 ms). Diffe
   for the rest, which is the same code as before. What is left (157): `ov__x002B` (the class switch of `+`, because `DateTime`/`TimeSpan` of the prelude overload it; 35), the handle check of the
   array (`leafAlive`), the scope bookkeeping of the loop body (`poolMark`, three `leave`), the store into the global with its retain/release.
   Taking the array element type from the initializer would need the proof that nothing else is ever stored into `a` (no alias, no `any` parameter, no generic call receives it) - see the proposals.
-* **`list`**: 1240 instructions per element of `Add` + `foreach`: `Add` (the prelude's generic one, `new List()` is a list of `any`, so not the `Add<int>` specialisation) 410 (type-argument
+* **`list`**: 1240 instructions per element of `Add` + `foreach`: `Add` (the prelude's generic one, `new List<any>()` is a list of `any`, so not the `Add<int>` specialisation) 410 (type-argument
   test `fitsTArgLive`, `value is of float/int/bool`, three scopes, a stack-trace frame, `retain`/`release` of the parameter, `aset_g` into `items`), the `foreach` step about 500 (`MoveNext`
   and `GetCurrent` through the dispatchers, `GetCurrent` reads `this.list[this.index]` through `any`: `aget_g` -> `call_GetIndex_1` -> `List.operator[]`), the rest is the loop of `main` (`adopt`,
   `claimToList`, `hoistFrom` x6 for `total + v`). The new helpers took about 20 % of this. A fast path for `List` needs changes in the prelude or in the semantics of `foreach` (see the proposals).
@@ -120,7 +120,7 @@ Commits "Native Performance Teil 2, Punkt 1/2/3" and the peephole commit after t
 | Benchmark | CPU ms before | CPU ms after | load | instructions before -> after (callgrind) |
 |---|---:|---:|---|---|
 | array (`var a = new int[n]`, `var total`) | 2249 | **812** (2.8x faster; the control with typed locals in a static method: 0.92 s) | 11.2 | 162 -> 59 per element (write + read) |
-| list (`new List()`, `Add` + `foreach`, 1 M x 80) | 8617 | 9030 (fast enumerator) / 8861 (`-D listgeneric`) | 7-8 | 981 -> 862 per element (fast) / 984 (generic: the old path) |
+| list (`new List<any>()`, `Add` + `foreach`, 1 M x 80) | 8617 | 9030 (fast enumerator) / 8861 (`-D listgeneric`) | 7-8 | 981 -> 862 per element (fast) / 984 (generic: the old path) |
 | lambda (`add(acc, i)`, untyped `func (a, b)`) | 2179 | 2493 | 11.3 | 277 -> 228 per call |
 | method (`c.Inc()`) | 263 | 223 | 10.5 | 18 -> 13 per call |
 | fib (38) | 572 | 606 | 10.8 | unchanged (13.5 M for `fib(27)`) |
@@ -128,7 +128,7 @@ Commits "Native Performance Teil 2, Punkt 1/2/3" and the peephole commit after t
 * **array**: the `var a = new int[n]` of the benchmark is now a typed array (SPEC 3.1, 8.4.2), and the globals that only `<main>` uses (`a`, `n`, `total`, the loop counters) are variables of
   the generated `fire_main` (`BG1..BG5`: `FireInt` registers, the array with its pointer, length and data cached like a local's) instead of the program's `Value` globals. Typing alone did not help
   (a typed top-level `int a[]` took the same 2.2 s: the globals were the cost); promotion without typing does not help either (the array stays open, every access generic).
-* **list**: 12 % fewer instructions for `List<any>` (`new List()`: the enumerator reads the array of the list itself instead of calling `this.list[this.index]` through `any`; typed `List<int>`: 443 -> 372 M
+* **list**: 12 % fewer instructions for `List<any>` (`new List<any>()`: the enumerator reads the array of the list itself instead of calling `this.list[this.index]` through `any`; typed `List<int>`: 443 -> 372 M
   for 100000 x 8) - but the time does not move: with 1 M elements per round the 80 rounds are bound by allocating and copying the arrays (`Grow`) and the cache, not by the instructions. `-D listgeneric`
   selects the old enumerator (prelude `#if`): the same numbers as before. (The fast enumerator is for an object whose class is exactly `List`; a class derived from it - it may override `operator[]` - is enumerated through `operator[]` as `list[i]` is: `__EnvCall(14, ...)`, tests/cases/native/5352.) The number path for `Add` that was asked for brought nothing: the 210 instructions of `Add` sit in the *head* of the
   generic function (frame, six scope lists, `retainP`, the check of the type argument), not in the chain `value is of float || int || bool`; an early `return` for numbers measured 775 M against

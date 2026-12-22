@@ -16,7 +16,7 @@ db.Execute("create table if not exists person(id integer primary key, name text 
 db.Execute("insert into person(name, age) values (?, ?)", ["Ada", 36])
 print(db.LastInsertId)                                              // 1
 foreach (row in db.Query("select name, age from person where age > ?", [18])) { print(row["name"] + " " + row.Int("age")) }
-List people = db.QueryList("Person", "select * from person order by name")
+generic List people = db.QueryList("Person", "select * from person order by name")
 Person ada = db.QueryOne("Person", "select * from person where id = ?", [1])
 print(db.Scalar("select count(*) from person"))
 db.Transaction(t => { t.Execute("update person set age = age + 1") })
@@ -89,7 +89,7 @@ class Person {
     Level level                                     // stored by the name of the member
     [Json] Address address                          // a record or class as JSON text
     [Ignore] string shown                           // not a column
-    List orders                                     // not a column (the relations come later)
+    generic List orders                                     // not a column (the relations come later)
     construct(string name, string email) { this.name = name; this.email = email }
 }
 var db = new Data.Connection("sqlite:shop.db")
@@ -164,7 +164,7 @@ the outer one goes on. `InTransaction` tells whether one is open.
 Every call can be **awaited** - `await` runs it as a task of its own while the caller waits, so other tasks go on:
 
 ```fire
-List people = await db.QueryList("Person", "select * from person")
+generic List people = await db.QueryList("Person", "select * from person")
 any both = await [db.Scalar("select count(*) from person"), other.Scalar("select max(id) from person")]   // two connections at once
 ```
 

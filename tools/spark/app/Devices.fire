@@ -59,7 +59,7 @@ namespace SparkApp {
 
         // The rows: `rows` belong to the list from now on.
         public undefined SetEntries(List<DeviceRow> rows) {
-            var texts = new List()
+            var texts = new List<any>()
             foreach (r in rows) { texts.Add(r.Text) }
             this.Entries = new List<DeviceRow>(Owns.Values)
             foreach (r in rows) { this.Entries.Add(take r) }

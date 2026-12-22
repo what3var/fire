@@ -1131,7 +1131,7 @@ namespace Dialogs {
         public undefined ShowRows() {
             var search = ""
             if (this.SearchBox != undefined) { search = this.SearchBox.Text.Trim().ToLower() }
-            var shown = new List()
+            var shown = new List<any>()
             foreach (e in Dialogs.FileDialog.Sorted(this.Rows, this.SortMember, this.SortDescending)) {
                 Dialogs.Entry entry = e
                 if (search == "" || entry.Name.ToLower().Contains(search)) { shown.Add(entry) }

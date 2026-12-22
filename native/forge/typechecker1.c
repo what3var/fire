@@ -49,6 +49,8 @@
 #define TC_CrossDimensionCode "TC053"
 #define TC_LambdaReturnCode "TC054"
 #define TC_LambdaCastTargetCode "TC055"
+#define TC_TypeArgsRequiredCode "TC045"   /* a generic class or interface named without its type arguments */
+#define TC_GenericFormCode "TC046"        /* `generic X` where it cannot stand: X is not generic, `new generic X()`, a base class */
 #define TC_ReadonlyWriteCode "E4052"
 #define TC_ArrayKeepsCode "E4088"
 
@@ -179,7 +181,9 @@ static const char* TF(FcTC* t, const char* fmt, ...) {
     b.len = (size_t)n; b.cap = (size_t)n + 1;
     return fcBufDone(TC_, &b);
 }
-static const char* S_(FcTC* t, const FcST* s) { return stStr(TC_, s); }
+/* (a generic class without type arguments is `generic List`: an object of it with whatever type arguments - DECISIONS Nachtrag 21.12.2026 (7)) */
+static bool StIsGenericAny(FcTC* t, const FcST* s);
+static const char* S_(FcTC* t, const FcST* s) { return StIsGenericAny(t, s) ? fcFmt(TC_, "generic %s", stStr(TC_, s)) : stStr(TC_, s); }
 
 /* ---- reporting ---- */
 static bool Strict(FcTC* t) {
@@ -828,6 +832,37 @@ static const char* CastTypeText(FcTC* t, const FcST* target) {
     fcBufChar(&b, '>');
     return fcBufDone(TC_, &b);
 }
+static bool StIsGenericAny(FcTC* t, const FcST* s) {
+    FcClassDecl* cd;
+    FcInterfaceDecl* id;
+    if (s == NULL || s->kind != STK_Class || s->cls == NULL || s->args != NULL || s->typeParam != NULL) return false;
+    if ((cd = (FcClassDecl*)fcDictGet(t->classes, s->cls)) != NULL) return cd->typeParams && cd->typeParams->count > 0;
+    id = (FcInterfaceDecl*)fcDictGet(&t->interfaces, s->cls);
+    return id && id->typeParams && id->typeParams->count > 0;
+}
+/* `generic List` into `List<int>` (DECISIONS Nachtrag 21.12.2026 (7), "Überall erlauben" with the behaviour of the question: like `any`): the value is a
+ * List of whatever type arguments, the declaration fixes one - it goes there only with a cast ('x!List<int>', checked at run time) or after the test
+ * ('is of List<int> l'); a warning in lax mode, an error in strict mode, as for `any`. A `new` and a class that fixes the base's type arguments are
+ * CheckRawFormAssignable's (an error). true: reported. */
+static bool CheckGenericAnyAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
+    const FcST* view;
+    const char* name;
+    const char* cast;
+    bool fixed = false;
+    int i;
+    if (value->kind != STK_Class || target->kind != STK_Class || value->cls == NULL || target->cls == NULL || target->args == NULL || target->typeParam != NULL) return false;
+    if (valueExpr != NULL && valueExpr->kind == EK_NewExpr) return false;
+    if (!RelSameName(t, value->cls, target->cls) && !DerivesFrom(t, value->cls, target->cls)) return false;
+    view = RelSameName(t, value->cls, target->cls) ? value : AsBase(t, value, target->cls);
+    if (view == NULL || !StIsGenericAny(t, view) || !StIsGenericAny(t, value)) return false;
+    for (i = 0; i < target->args->count; i++) { const FcST* a = (const FcST*)target->args->items[i]; if (a && !stIsDynamic(a) && a->typeParam == NULL) fixed = true; }
+    if (!fixed) return false;
+    name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : "x";
+    cast = CastTypeText(t, target);
+    Report(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s' without a cast: a '%s' has whatever type arguments - write '%s!%s' where it certainly is one (the cast checks the type arguments), or test it: 'if (%s is of %s %s)'",
+        S_(t, value), what, S_(t, target), S_(t, value), name, cast, name, cast, streq0(name, "l") ? "l2" : "l"), line);
+    return true;
+}
 /* a value of type any for the rule: declared 'any' or not known (not a type parameter's, not a number of an open kind) */
 static bool IsDynamicValue(const FcST* value) { return value->kind == STK_Dynamic && value->typeParam == NULL && !value->eitherNumber && !value->silent; }
 static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
@@ -835,10 +870,22 @@ static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* targe
     const char* cast;
     const char* of;
     /* (`class` as a value is checked like `any` wherever it goes but into `class` - TYPING 2; into a string it is no silent text any more) */
+    if (CheckGenericAnyAssignable(t, value, target, line, what, code, valueExpr)) return true;
     if (!(IsDynamicValue(value) || (value->kind == STK_Object && target->kind != STK_Object))) return false;
     if (!CastWanted(t, target)) return false;
     name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : "x";
     cast = CastText(t, target);
+    if (StIsGenericAny(t, target)) {   /* (`generic List`: the cast `x!generic List`, the test `x is generic List l`) */
+        char bound[3] = { 0, 0, 0 };
+        const char* plain = PlainName(t, target->cls);
+        const char* last = strrchr(plain, '.');
+        bound[0] = (char)tolower((unsigned char)(last ? last[1] : plain[0]));
+        if (streq0(bound, name)) bound[1] = '2';
+        Report(t, code, TF(t, "Cannot assign %s to %s of type '%s' without a cast - write '%s!generic %s' where the value certainly is one (or test it: 'if (%s is generic %s %s)')",
+            value->kind == STK_Dynamic && !value->declaredAny ? "a value whose type is not known here ('any')" : TF(t, "a value of type '%s'", S_(t, value)),
+            what, S_(t, target), name, plain, name, plain, bound), line);
+        return true;
+    }
     of = value->kind == STK_Dynamic && !value->declaredAny ? "a value whose type is not known here ('any')" : TF(t, "a value of type '%s'", S_(t, value));
     if (target->kind == STK_Array) {
         Report(t, code, TF(t, "Cannot assign %s to %s of type '%s' without a cast - write '%s!%s' where the value certainly is one (the cast checks at run time that it is an array of '%s'%s)",
@@ -1699,6 +1746,12 @@ static const FcST* FieldType(FcTC* t, FcFieldDecl* f, FcDict* map) {
 }
 
 static const FcST* ThisClass(FcTC* t) {
+    if (streq0(t->cls->name, "$array") && t->cls->typeParams && t->cls->typeParams->count == 1) {
+        /* (`class extends T[]`: `this` is a `T[]`) */
+        FcST* a = stCopy(TC_, ST_DYNAMIC);
+        a->typeParam = "$0@$array";
+        return stArrayOf(TC_, a);
+    }
     if (t->cls->name[0] == '$') return streq0(t->cls->name, "$array") ? stArrayOf(TC_, ST_DYNAMIC) : FromName(t, t->cls->name + 1, NULL);
     if (t->cls->typeParams && t->cls->typeParams->count > 0 && !t->inLambda) {
         FcList* args = fcListNew(TC_);

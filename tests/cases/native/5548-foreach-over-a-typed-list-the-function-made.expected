@@ -8,7 +8,7 @@ p 4
 p 9
 p 16
 30
-Parameter 'l' is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<int>()').
+Parameter 'l' is of type List<int>, not List<any> (an object keeps the type arguments it was made with: write 'new List<int>()').
 a,b,undefined,c,
 60
 9
@@ -23,4 +23,4 @@ at 3
 4;undefined;6;undefined;1.5; Type Undefined is not numeric. after 4
 r 5
 1
-Variable 'l' is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<int>()').
+Variable 'l' is of type List<int>, not List<any> (an object keeps the type arguments it was made with: write 'new List<int>()').

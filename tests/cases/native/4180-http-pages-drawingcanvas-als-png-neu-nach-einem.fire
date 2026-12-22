@@ -5,9 +5,9 @@ class DrawPage {
     UI.Label result
     public UI.DrawingCanvas canvas
     public Http.Browser browser
-    List points
+    generic List points
     construct() {
-        this.points = new List()
+        this.points = new List<any>()
         this.View = new UI.Panel(0, 0, 300, 200)
         var stack = new UI.StackPanel(0, 0, -1, -1)
         var r = new UI.Label("no result")

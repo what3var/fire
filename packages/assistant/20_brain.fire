@@ -40,7 +40,7 @@ namespace Assistant {
         public string Text = ""
         public List<string> Choices = new List<string>()
         // While the model thinks: what it did so far (the tools it called, a line each) - the thought bubble shows it.
-        List Activity = new List()
+        List<any> Activity = new List<any>()
         defined int thinkingTicks = 0
         List<string> actions = new List<string>()
         public bool Visible = true
@@ -70,7 +70,7 @@ namespace Assistant {
         string pendingQuestion = ""
         string lastError = ""
         // Tips already given (by their key: one is not given twice).
-        List given = new List()
+        List<any> given = new List<any>()
         // The conversation and the folder it works in (saved after each answer), and what git says about the folder.
         public Assistant.Session Current
         public string Repo = ""
@@ -421,7 +421,7 @@ namespace Assistant {
                 "- if (a > b) { ... } else { ... }; while (c) { ... }; for (var i = 0; i < 10; i++) { ... }; foreach (item in list) { ... }\n" +
                 "- functions: int Add(int a, int b) { return a + b }\n" +
                 "- classes: class Point { int X\n  construct(int x) { this.X = x } } - fields always with this.; new Point(3)\n" +
-                "- lists: var list = new List(); list.Add(1); list.Count; list[0]; arrays: int a[] = new int[10]; a.length\n" +
+                "- lists: var list = new List<int>(); list.Add(1); list.Count; list[0]; arrays: int a[] = new int[10]; a.length\n" +
                 "- lambdas: func (int x) => x * 2\n" +
                 "- packages: #import \"filesystem\" (IO.File.ReadAllText, ReadAllLines, WriteAllText), #import \"json\", #import \"http\", #import \"ui\"\n" +
                 "- strings: s.Length, s.Substring(a, n), s.IndexOf(t), s.Split(\",\"), s.Trim(), s.ToUpper()"
@@ -818,7 +818,7 @@ namespace Assistant {
         // Looks for sparks that opened or closed (their files in spark-mcp/): a new one is connected, one whose file is gone is let go.
         public undefined ScanSparks() {
             string dir = Assistant.Brain.SparkFolder()
-            var seen = new List()
+            var seen = new List<any>()
             if (IO.Directory.Exists(dir)) {
                 foreach (f in IO.Directory.GetFiles(dir, "*.json")) {
                     string file = f
@@ -863,7 +863,7 @@ namespace Assistant {
                 }
             }
             // gone: its file removed - or it does not answer (it ended without removing its file)
-            var gone = new List()
+            var gone = new List<any>()
             foreach (x in this.links) {
                 Assistant.SparkLink l = x
                 if (seen.IndexOf(l.Id) < 0) {
@@ -951,10 +951,10 @@ namespace Assistant {
                     Assistant.Probe.Trace("quit")
                 }
             }
-            var gone = new List()
+            var gone = new List<any>()
             foreach (x in this.links) {
                 Assistant.SparkLink l = x
-                List notes = undefined
+                generic List notes = undefined
                 try { notes = l.Client.Notifications() }
                 catch (Exception e) {
                     // the spark went away

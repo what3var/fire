@@ -1906,6 +1906,26 @@ static FcList* ExtensionCandidates(FcTC* t, const FcST* target, const char* name
     }
     return candidates;
 }
+/* `class extends T[] { ... }` (docs/spec/ARRAY_EXTENSIONS.md): the methods `name` of the extension of arrays for an array, with `T` bound to its element
+ * type (`int` for an `int[]`, `int[8]` for an `int[8][]`, `byte` for a byte buffer, `any` for an array whose element type is not known) - the call is
+ * checked like the call of a method of a `List<int>`. None where a built-in method of the name takes the arguments. */
+static FcList* ArrayExtensionCandidates(FcTC* t, const FcST* target, const char* name, int argc) {
+    FcList* candidates = fcListNew(TC_);
+    FcClassDecl* ext = (FcClassDecl*)fcDictGet(t->classes, "$array");
+    FcList* elem;
+    FcDict* map;
+    int i, min, max, gap;
+    if (target->kind != STK_Array || ext == NULL || !ext->typeParams || ext->typeParams->count != 1) return candidates;
+    if (BuiltinValueMethod(target, name, &min, &max, &gap) && argc >= min && argc <= max && argc != gap) return candidates;
+    elem = fcListNew(TC_);
+    fcListAdd(TC_, elem, (void*)(target->element != NULL ? target->element : ST_DYNAMIC));
+    map = MapFor(t, ext->typeParams, elem);
+    for (i = 0; i < ext->members->count; i++) {
+        FcMethodDecl* m = (FcMethodDecl*)ext->members->items[i];
+        if (m->h.kind == SK_MethodDecl && !m->isStatic && streq0(m->name, name) && Fits(m->params, argc)) fcListAdd(TC_, candidates, fcCand(t, m, map));
+    }
+    return candidates;
+}
 /* The parameter of the single extension method an argument is checked against (DECISIONS Nachtrag 14.12.2026 (3)): only an argument whose type is
  * known (`any` stays the run time's), not a lambda or an array literal inferred without the parameter's type, not a generic or a lambda parameter */
 static FcLambdaParam* ExtensionCheckedParam(FcTC* t, FcMethodDecl* m, int i, const FcST* arg, FcExpr* ae) {
@@ -2143,6 +2163,9 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
                 FC_DICT_EACH(t->classes, e) if (DerivesFrom(t, (const char*)e->key, target->cls) && HasMethodNamed(t, stClassOf(TC_, (const char*)e->key, NULL), "ToString")) overridden = true;
                 if (!overridden) { for (i = 0; i < c->args->count; i++) Infer(t, (FcExpr*)c->args->items[i]); return ST_STRING; }
             }
+        } else if (!staticCall && target->kind == STK_Array) {
+            candidates = ArrayExtensionCandidates(t, target, m->name, c->args->count);
+            if (candidates->count > 0) virtualCall = false; else candidates = NULL;
         }
     } else if (c->callee->kind == EK_IdentifierExpr && fcDictGet(t->refs, c->callee) && ((FcResolvedRef*)fcDictGet(t->refs, c->callee))->kind == RR_Native
                && t->nativeReturns && fcDictGet(t->nativeReturns, ((FcIdentifierExpr*)c->callee)->name)) {

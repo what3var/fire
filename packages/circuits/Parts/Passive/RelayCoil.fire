@@ -11,7 +11,7 @@ namespace Circuits {
         // 1: pulled in (the contacts of the label switch over); the coils of a label share the position of the first one
         public defined int Position = 0
         Circuits.RelayCoil leader
-        List contacts
+        List<any> contacts
 
         construct(defined float inductance : any = 0.2, defined float coilResistance : any = 20, defined float onCurrent : any = 0.02, defined float offCurrent : any = 0.015, defined int mode = 0,
                   defined float delay : any = 0) : base("coil") {
@@ -28,7 +28,7 @@ namespace Circuits {
             this.Mode = mode
             this.Delay = Circuits.Units.Seconds(delay)
             this.leader = undefined
-            this.contacts = new List()
+            this.contacts = new List<any>()
             this.Add(new Circuits.RelayCoilState(this))
         }
 

@@ -273,7 +273,7 @@ namespace SparkApp {
             return node
         }
 
-        undefined Reselect(UI.TreeView tree, List nodes, string value) {
+        undefined Reselect(UI.TreeView tree, generic List nodes, string value) {
             if (value == "") { return }
             foreach (n in nodes) {
                 string v = n.Value
@@ -297,7 +297,7 @@ namespace SparkApp {
             tree.SetSelection(found, now)
         }
 
-        undefined CollectByValue(List nodes, List<string> values, List<UI.TreeNode> found) {
+        undefined CollectByValue(generic List nodes, List<string> values, List<UI.TreeNode> found) {
             foreach (n in nodes) {
                 string v = n.Value
                 if (values.IndexOf(v) >= 0) { found.Add(n!UI.TreeNode) }
@@ -345,7 +345,7 @@ namespace SparkApp {
         }
 
         // The nodes follow the rows of the model they were made from (same order, same children).
-        undefined PaintMarks(List nodes, List<Spark.Services.ExplorerRow> rows, Spark.Services.GitMarks marks) {
+        undefined PaintMarks(generic List nodes, List<Spark.Services.ExplorerRow> rows, Spark.Services.GitMarks marks) {
             var n = Math.Min(nodes.Count, rows.Count)
             for (var i = 0; i < n; i = i + 1) {
                 UI.TreeNode node = nodes[i]
@@ -389,7 +389,7 @@ namespace SparkApp {
             return undefined
         }
 
-        undefined Remember(List nodes) {
+        undefined Remember(generic List nodes) {
             foreach (n in nodes) {
                 string v = n.Value
                 var i = this.expanded.IndexOf(v)

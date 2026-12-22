@@ -1,5 +1,5 @@
 class Reg {
-    public static List items = new List()
+    public static List<any> items = new List<any>()
     public static int nums[] = new int[2]
 }
 class Other {

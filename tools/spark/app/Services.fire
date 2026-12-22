@@ -36,14 +36,14 @@ namespace SparkApp {
         // how often serve was ready (1: the first start; more: it was started again after it ended)
         public defined int ReadyCount = 0
         // the jobs of IForge.Run and Plan (the dispatcher pumps them)
-        public List Jobs
+        public generic List Jobs
 
         construct(Workbench bench) {
             this.bench = bench
             this.ForgePath = Spark.Services.Tools.Forge()
             this.Dispatcher = new Spark.Services.Dispatcher()
             this.Dispatcher.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
-            this.Jobs = new List(Owns.Values)
+            this.Jobs = new List<any>(Owns.Values)
             this.Serve = new Spark.Services.ServeClient()
             this.Serve.ForgePath = this.ForgePath
             this.Serve.Debounce = 150

@@ -40,9 +40,9 @@ namespace UI {
     // UI.DataGridColumn>) hears of every change. The keys: Up/Down/Page Up/Page Down/Home/End go through the rows, Left/Right through the cells of a row.
     [Markup]
     class DataGrid : Element {
-        List items
+        generic List items
         // the own list of the grid (it goes with the grid): `ItemsSource = undefined` shows it again
-        List homeItems
+        generic List homeItems
         [NoMarkup]
         public List<DataGridColumn> Columns
         // display row -> index in items (sorted); the column it is sorted by (-1: as the list has them)
@@ -87,7 +87,7 @@ namespace UI {
         public defined int DrawnRows = 0
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
-            this.items = new List()
+            this.items = new List<any>()
             this.homeItems = this.items
             this.Columns = new List<DataGridColumn>()
             this.order = new int[0]

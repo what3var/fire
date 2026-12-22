@@ -41,7 +41,7 @@ namespace SparkApp {
         // Empties the rows.
         public undefined Reset() {
             this.Entries.Clear()
-            this.SetItems(new List())
+            this.SetItems(new List<any>())
         }
 
         // The rows of the hits from `from` on (the hits come in order, the hits of a file one after the other): a file row before the first hit of a file.

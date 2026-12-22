@@ -1,6 +1,6 @@
 #import "hash"
 byte a[] = [1, 2, 300$byte]
-print(a + " " + a.length + " " + a[2] + " " + (a is of IEnumerable))
+print(a + " " + a.length + " " + a[2] + " " + (a is generic IEnumerable))
 byte z[4]
 z[1] = 9
 var sum = 0

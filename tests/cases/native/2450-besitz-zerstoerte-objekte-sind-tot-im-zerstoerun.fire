@@ -21,7 +21,7 @@ class T {
     }
     // a returned list takes its elements along
     public static Items() {
-        var list = new List()
+        var list = new List<any>()
         for (var i = 0; i < 3; i = i + 1) { var x = new D("i" + i); x.TakeTo(list); list.Add(x) }
         return list
     }

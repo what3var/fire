@@ -268,7 +268,7 @@ class DeviceHost {
     public undefined Trace(Device device, bool sent, any data) { }
 
     /// <summary>The device list of the program has changed (a driver was added, a refresh found new devices).</summary>
-    public undefined DevicesChanged(List devices) { }
+    public undefined DevicesChanged(generic List devices) { }
 }
 
 /// <summary>Something simulated that runs alongside the program - a circuit at the simulated GPIO chip, I2C bus and SPI device (docs/circuits/README.md): every time

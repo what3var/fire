@@ -12,6 +12,6 @@ var d = new Dog()
 print(Reflect.Call(d, "Bark", []))
 try { print(Reflect.Call(d, N.Of("Wa", "g"), [])) } catch (ReflectionException e) { print("call: " + e.Message) }
 try { any g = Reflect.New(N.Of("Gho", "st"), []); print("ghost " + g.B) } catch (ReflectionException e) { print("new: " + e.Message) }
-var l = new List()
+var l = new List<any>()
 l.Add(1); l.Add(2)
 try { print("lib " + Reflect.Call(l, N.Of("Index", "Of"), [2])) } catch (ReflectionException e) { print("lib: " + e.Message) }

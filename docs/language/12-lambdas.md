@@ -167,7 +167,7 @@ print(ints.f(5))                                 // 10
 ```
 
 `lambda<T>` is checked against the type argument of `T` where the code runs - of the object, of its base class, of the call: a `Box<string>` takes no
-`(int x)` lambda, a `Box<any>` (and the raw form `new Box()`) only one whose parameter takes every value, as `lambda<any>`. A generic method whose type
+`(int x)` lambda, a `Box<any>` (and a `generic Box`) only one whose parameter takes every value, as `lambda<any>`. A generic method whose type
 argument the compiler found from the other arguments (`Apply(f, v)`) checks the lambda at the call, against what `T` is there (`any` for a value of
 type `any`). The result of a lambda from `any` is checked at each call where its type names one (`int lambda<int>`: `The result of the lambda 'twice' is
 a string, not Int.`).

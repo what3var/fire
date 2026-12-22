@@ -1,0 +1,3 @@
+// `generic List` is a type, not something to make: an object has its type arguments
+var made = new generic List()
+//# name: types: new generic List() is an error - an object is made with its type arguments

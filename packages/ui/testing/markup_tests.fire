@@ -5,8 +5,8 @@
 #include "MarkupFields.fxml"
 
 class MenusWindow : MarkupMenusBase {
-    public List Said
-    construct() : base() { this.Said = new List() }
+    public List<string> Said
+    construct() : base() { this.Said = new List<string>() }
     public override undefined SaveAs(any sender) { this.Said.Add("save as") }
     public override undefined Deep(any sender) { this.Said.Add("deep") }
 }

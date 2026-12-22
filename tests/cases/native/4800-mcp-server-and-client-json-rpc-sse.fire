@@ -40,7 +40,7 @@ print("raw2 " + server.Handle("{\"jsonrpc\":\"2.0\",\"id\":\"x7\",\"method\":\"n
 print("raw3 " + server.Handle("[1,2]").Substring(0, 64))
 print("raw4 [" + server.Handle("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\"}") + "]")
 print("raw5 " + server.Handle("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"1999-01-01\"}}").Substring(0, 70))
-var events = new List()
+var events = new List<any>()
 Mcp.HttpTransport.Events("event: message\ndata: {\"a\":1}\n\n: comment\nevent: message\r\ndata: {\"b\":\r\ndata: 2}\r\n\r\n", events)
 print("events " + events.Count + " " + events[0] + " " + events[1])
 print("hex " + Mcp.HttpTransport.Hex("1a\r") + " " + Mcp.HttpTransport.Hex("FF"))

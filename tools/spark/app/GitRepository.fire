@@ -474,7 +474,7 @@ namespace SparkApp {
 
         // The rows of the list from the commits (the one that was shown stays chosen, else the commit you are on).
         undefined FillLog(string keep) {
-            var texts = new List()
+            var texts = new List<any>()
             foreach (c in this.Log.Commits) { texts.Add(c.Subject) }
             if (this.HasMore) { texts.Add("") }
             this.Log.SetItems(texts)
@@ -605,7 +605,7 @@ namespace SparkApp {
             this.Refs.Invalidate()
         }
 
-        undefined ReselectRef(List nodes, string key) {
+        undefined ReselectRef(generic List nodes, string key) {
             foreach (n in nodes) {
                 var v = n.Value
                 if (v is of RepoRef) {
@@ -663,7 +663,7 @@ namespace SparkApp {
             this.Details.Text = ""
             this.DiffText.Text = ""
             this.FilePaths.Clear()
-            this.Files.SetItems(new List())
+            this.Files.SetItems(new List<any>())
             this.Git.Describe(id)
             this.Git.CommitFiles(id)
         }
@@ -676,7 +676,7 @@ namespace SparkApp {
 
         undefined ReadFiles(Spark.Services.GitResult r) {
             this.FilePaths.Clear()
-            var texts = new List()
+            var texts = new List<any>()
             if (r.Ok) {
                 foreach (f in r.Files) {
                     this.FilePaths.Add(f.Path)

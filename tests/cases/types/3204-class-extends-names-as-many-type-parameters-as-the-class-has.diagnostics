@@ -1,0 +1,1 @@
+error E3000: 'class extends Pair<...>': 'Pair' has 2 type parameter(s), the extension names 1 (line 3)

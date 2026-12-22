@@ -229,7 +229,7 @@ namespace Data {
     class PostgresParked {
         public int Token
         public List<Data.PostgresIn> Messages
-        construct(int token, List messages) {
+        construct(int token, List<Data.PostgresIn> messages) {
             this.Token = token
             this.Messages = take messages
         }
@@ -812,7 +812,7 @@ namespace Data {
             o.End()
             this.Write(o.ToBuffer())
             var cols = new List<Data.PostgresColumn>()
-            var types = new List()
+            var types = new List<int>()
             while (true) {
                 var m = this.Read()
                 if (m.Type == 69) { this.Fail(m) }
@@ -971,7 +971,7 @@ namespace Data {
         string name
         defined int params
         List<Data.PostgresColumn> columns
-        List types
+        List<int> types
         any args
         any current
         int token
@@ -979,7 +979,7 @@ namespace Data {
         bool ran
         bool open
 
-        construct(Data.PostgresConnection connection, string name, defined int params, List columns, List types) {
+        construct(Data.PostgresConnection connection, string name, defined int params, List<Data.PostgresColumn> columns, List<int> types) {
             this.connection = connection
             this.name = name
             this.params = params

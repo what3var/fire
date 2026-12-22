@@ -243,8 +243,8 @@ print(names[2])
 
 A list owns the objects that are handed over to `Add`: one made in the argument (`list.Add(new Item())`) or given with `take` (`list.Add(take item)`).
 An object that `Add` only gets a reference to (`list.Add(item)`) keeps its owner and dies with it (see [Ownership](13-ownership.md)). `List<int>` and `List<string>` are
-checked by the type checker: `list.Add("x")` on a `List<int>` is reported. `new List()` without a type argument takes everything - it is a `List<any>`,
-which does not go where a `List<int>` is declared ([the raw form](09-interfaces-and-generics.md#the-raw-form-is-listany)). A `List<int>`,
+checked by the type checker: `list.Add("x")` on a `List<int>` is reported. The type argument is always written (`new List()` is the error `TC045`); a `new List<any>()` takes everything,
+and it does not go where a `List<int>` is declared ([a `List<any>` is no `List<int>`](09-interfaces-and-generics.md#a-listany-is-no-listint)). A `List<int>`,
 `List<float>`, `List<bool>` or `List<char>` keeps its elements in a typed array (like `int a[]`: raw numbers, natively 8 bytes or less each) - inside a
 generic class `new T[n]` makes such an array for the type argument it runs with. `foreach` over a list reads the elements as `list[i]` does: a class derived from `List` that overrides
 `operator[]` (`override any operator[](int i) { ... }`) is read through its override by `foreach` as well - only a `List` itself is enumerated by reading its array directly (the same elements, faster).
@@ -514,7 +514,7 @@ class Packet {
 - An element of a buffer is always an `int` from 0 to 255: it is never `undefined`. Writing one follows the rules of a `byte` variable - an `int`
   that is not proven to fit needs `!byte` or `$byte`, `magic[i]++` and `magic[i] += 10` cut - and assigning something else through `any`
   (`magic[0] = "a"`, `magic[0] = undefined`, `300`) is an `ArgumentException`.
-- `length`, `Count`, `[i]`, `foreach`, `copy`/`flat` and `is of IEnumerable`/`IReadOnlyList` work as for arrays; `print` shows `<buffer n bytes>`, JSON writes a buffer as
+- `length`, `Count`, `[i]`, `foreach`, `copy`/`flat` and `is generic IEnumerable`/`is of IReadOnlyList<byte>` work as for arrays; `print` shows `<buffer n bytes>`, JSON writes a buffer as
   base64 text.
 - A parameter `byte data[]` is a `byte` declaration too: an array given to it becomes a new buffer with its elements (what the method writes then
   does not reach the array; an `int[]` there is the error `TC002` - pass a buffer or `copy!byte[] x`), a buffer and `undefined` pass, anything else is an

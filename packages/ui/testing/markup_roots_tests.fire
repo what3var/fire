@@ -9,8 +9,8 @@
 
 [Markup]
 class MarkupToolbar : MarkupToolbarBase {
-    public List Said
-    construct() : base() { this.Said = new List() }
+    public List<string> Said
+    construct() : base() { this.Said = new List<string>() }
     public override undefined Back(any sender) { this.Said.Add("back") }
     public override undefined Forward(any sender) { this.Said.Add("forward") }
     [Content]

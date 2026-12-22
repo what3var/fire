@@ -51,7 +51,7 @@ pi[1] = true
 var ps = new Probe<string, Node>()
 ps["x"] = new Node("n")
 print(pi.KeysTyped() + " " + pi.ValsTyped() + " " + ps.KeysTyped() + " " + pi[1])
-var raw = new Dictionary()
+var raw = new Dictionary<any, any>()
 raw[1] = "a"
 raw["b"] = 2
 print(raw[1] + raw["b"])

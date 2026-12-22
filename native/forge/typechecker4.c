@@ -936,6 +936,7 @@ static void CollectInterfaces(FcTC* t, FcList* statements) {
 
 /* TypeChecker.Check: the conflicts found */
 static void CheckLambdaReturnTypes(FcTC* t, FcStmt* stmt);
+static void CheckTypeArguments(FcTC* t, FcStmt* stmt);
 static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved, bool strict, int firstUserSource, int reportFrom, int intWidth, int floatWidth, FcDict* nativeReturns) {
     FcTC* t = (FcTC*)fcAlloc(c, sizeof *t);
     int i;
@@ -1021,7 +1022,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
         t->source = stmt->source;
         KillStmt(t, stmt);
         Check(t, stmt);
-        if (t->source >= t->reportFrom) CheckLambdaReturnTypes(t, stmt);
+        if (t->source >= t->reportFrom) { CheckLambdaReturnTypes(t, stmt); CheckTypeArguments(t, stmt); }
     }
     ReportPendingVars(t, (FcDict*)t->scopes->items[0]);
     ReportStoredTemporaries(t);
@@ -1088,6 +1089,144 @@ static void CheckLambdaReturnTypes(FcTC* t, FcStmt* stmt) {
     k.line = stmt->line;
     fcDictInit(t->c, &k.exempt, FC_KEY_PTR);
     fcWalkStmt(stmt, LamRetVisit, &k);
+}
+
+/* TC045/TC046 (DECISIONS Nachtrag 21.12.2026 (6) point 5, the owner: "Wenn Box ein Typargument braucht, sollte das auch zwingend spezifiziert werden
+ * müssen. Bei allen Objekten."; Nachtrag (7): `new` too - "Das sollte allgemein zur Pflicht werden" -, and `generic X`: "Überall erlauben"): a generic
+ * class or interface is named with its type arguments wherever a type stands - a declared type (a variable, a field, a property, a parameter, a return
+ * type, a type argument, a lambda type), `new X<...>()`, a base class or interface, a cast and `is of` -, an error in lax mode too. `generic X` is the
+ * type of an object of X with whatever type arguments. A name that also has a non-generic class (`Box` beside `Box<T>`, SPEC 5.8) means that one. Not
+ * checked: the element class of an array cast, an array test and `new X[n]` (their syntax takes no type arguments), a static access (`List.Of(...)`:
+ * no type). */
+enum { TA_Declared, TA_New, TA_Base, TA_Cast, TA_IsOf, TA_Skip };
+typedef struct FcTypeArgsWalk { FcTC* t; int line; FcDict kinds; FcDict done; } FcTypeArgsWalk;
+static FcList* TaTypeParams(FcTC* t, const char* name) {
+    FcClassDecl* cd = (FcClassDecl*)fcDictGet(t->classes, name);
+    FcInterfaceDecl* id;
+    if (cd != NULL) return cd->typeParams;
+    id = (FcInterfaceDecl*)fcDictGet(&t->interfaces, name);
+    return id ? id->typeParams : NULL;
+}
+static const char* TaWithParams(FcTC* t, const char* plain, FcList* typeParams, const char* example) {
+    FcBuf b = {0};
+    int i;
+    fcBufStr(&b, plain);
+    fcBufChar(&b, '<');
+    for (i = 0; i < typeParams->count; i++) { if (i) fcBufStr(&b, ", "); fcBufStr(&b, example ? example : ((FcTypeParam*)typeParams->items[i])->name); }
+    fcBufChar(&b, '>');
+    return fcBufDone(TC_, &b);
+}
+static void TaName(FcTypeArgsWalk* k, const char* written, FcList* namespaces, bool anyArgs, bool hasArgs, int kind, bool lambdaResult) {
+    FcTC* t = k->t;
+    FcTypeRef ref;
+    const char* name;
+    const char* plain;
+    FcList* typeParams;
+    if (written == NULL || hasArgs || TypeParamRef(t, written) != NULL) return;
+    memset(&ref, 0, sizeof ref);
+    ref.baseName = written; ref.bitWidth = FC_NULL_INT; ref.namespaces = namespaces;
+    name = NameOf(t, &ref);
+    if (!tcKnown(t, name)) {
+        if (anyArgs && !streq0(written, "any") && !fcDictHas(&t->enumNames, name))
+            ReportError(t, TC_GenericFormCode, TF(t, "'generic %s': 'generic' stands before the name of a generic class or interface - '%s' is not known as one", written, written), k->line);
+        return;
+    }
+    typeParams = TaTypeParams(t, name);
+    plain = PlainName(t, written);
+    if (typeParams == NULL || typeParams->count == 0) {
+        if (anyArgs)
+            ReportError(t, TC_GenericFormCode, TF(t, "'generic %s': '%s' is not a generic %s - it has no type arguments to leave open, write '%s'", plain, plain,
+                IsInterface(t, name) ? "interface" : "class", plain), k->line);
+        return;
+    }
+    if (anyArgs) {
+        if (kind == TA_New)
+            ReportError(t, TC_GenericFormCode, TF(t, "'new generic %s()': an object is made with its type arguments - write 'new %s()' ('generic %s' is the type of a %s whatever its type arguments are)",
+                plain, TaWithParams(t, plain, typeParams, "int"), plain, plain), k->line);
+        else if (kind == TA_Base)
+            ReportError(t, TC_GenericFormCode, TF(t, "A base class or interface is named with its type arguments, not 'generic %s' - write ': %s' or give it a type ('%s')", plain,
+                TaWithParams(t, plain, typeParams, NULL), TaWithParams(t, plain, typeParams, "int")), k->line);
+        return;
+    }
+    {
+        const char* withInt = TaWithParams(t, plain, typeParams, "int");
+        const char* what = IsInterface(t, name) ? "interface" : "class";
+        switch (kind) {
+            case TA_New:
+                ReportError(t, TC_TypeArgsRequiredCode, TF(t, "'new %s()': '%s' is a generic class - an object is made with its type arguments: write 'new %s()' ('new %s()' takes values of every type)",
+                    plain, plain, withInt, TaWithParams(t, plain, typeParams, "any")), k->line);
+                break;
+            case TA_Base:
+                ReportError(t, TC_TypeArgsRequiredCode, TF(t, "'%s' is a generic %s - a base is named with its type arguments: write ': %s' (or a type parameter of the class, ': %s')",
+                    plain, what, withInt, TaWithParams(t, plain, typeParams, NULL)), k->line);
+                break;
+            case TA_Cast:
+                ReportError(t, TC_TypeArgsRequiredCode, TF(t, "'x!%s': '%s' is a generic %s - write 'x!%s' (the cast checks the type arguments), or 'x!generic %s' for one with whatever type arguments",
+                    plain, plain, what, withInt, plain), k->line);
+                break;
+            case TA_IsOf:
+                ReportError(t, TC_TypeArgsRequiredCode, TF(t, "'is of %s': '%s' is a generic %s - write 'is generic %s' for one with whatever type arguments, or 'is of %s' for one with these",
+                    plain, plain, what, plain, withInt), k->line);
+                break;
+            default:
+                ReportError(t, TC_TypeArgsRequiredCode, TF(t, "'%s'%s is a generic %s - it is named with its type arguments: write '%s' (with the type for '%s'), or 'generic %s' for one with whatever type arguments",
+                    plain, lambdaResult ? " (the result of the lambda type)" : "", what, withInt, ((FcTypeParam*)typeParams->items[0])->name, plain), k->line);
+                break;
+        }
+    }
+}
+static void TaTypeDeep(FcTypeArgsWalk* k, const FcTypeRef* tr);
+static void TaType(FcTypeArgsWalk* k, const FcTypeRef* tr) {
+    void* v;
+    int i;
+    int kind = fcDictTry(&k->kinds, tr, &v) ? (int)(intptr_t)v - 1 : TA_Declared;
+    if (kind == TA_Skip || tr->pointerDepth > 0 || !fcSetAdd(&k->done, tr)) return;   /* (the type of a pattern is its test's and its cast's: once) */
+    if (tr->lambdaSignature) {
+        const FcLambdaSignature* sig = tr->lambdaSignature;
+        if (!sig->isSelector && sig->returnTypeName) TaName(k, sig->returnTypeName, sig->namespaces ? sig->namespaces : tr->namespaces, sig->returnAnyArgs, false, TA_Declared, true);
+        /* (the walk does not go into a signature: its parameter types here, each with its type arguments) */
+        if (sig->paramTypes) for (i = 0; i < sig->paramTypes->count; i++) TaTypeDeep(k, (const FcTypeRef*)sig->paramTypes->items[i]);
+        return;
+    }
+    if ((kind == TA_Cast || kind == TA_IsOf) && tr->arrayRank > 0 && !tr->anyArgs) return;   /* (`x!List[]`, `is of List[] a`: the syntax has no type arguments there) */
+    TaName(k, tr->baseName, tr->namespaces, tr->anyArgs, tr->typeArgs && tr->typeArgs->count > 0, kind, false);
+}
+static void TaTypeDeep(FcTypeArgsWalk* k, const FcTypeRef* tr) {
+    int i;
+    if (!tr) return;
+    TaType(k, tr);
+    if (tr->typeArgs) for (i = 0; i < tr->typeArgs->count; i++) TaTypeDeep(k, (const FcTypeRef*)tr->typeArgs->items[i]);
+}
+static void TaMark(FcTypeArgsWalk* k, const FcTypeRef* tr, int kind) { if (tr && !fcDictHas(&k->kinds, tr)) fcDictPut(&k->kinds, tr, (void*)(intptr_t)(kind + 1)); }
+static void TypeArgsVisit(void* self, FcNodeTag tag, void* node) {
+    FcTypeArgsWalk* k = (FcTypeArgsWalk*)self;
+    int i;
+    if (tag == FN_STMT) {
+        FcStmt* s = (FcStmt*)node;
+        k->line = s->line;
+        if (s->kind == SK_ClassDecl) { FcList* b = ((FcClassDecl*)s)->baseRefs; if (b) for (i = 0; i < b->count; i++) TaMark(k, (const FcTypeRef*)b->items[i], TA_Base); }
+        if (s->kind == SK_InterfaceDecl) { FcList* b = ((FcInterfaceDecl*)s)->baseRefs; if (b) for (i = 0; i < b->count; i++) TaMark(k, (const FcTypeRef*)b->items[i], TA_Base); }
+        /* (the variable of a pattern has the type of its test, which is checked there) */
+        if (s->kind == SK_VarDeclStmt && ((FcVarDeclStmt*)s)->isPattern) TaMark(k, ((FcVarDeclStmt*)s)->type, TA_Skip);
+    } else if (tag == FN_EXPR) {
+        FcExpr* e = (FcExpr*)node;
+        k->line = e->line;
+        if (e->kind == EK_NewExpr) TaMark(k, ((FcNewExpr*)e)->classRef, TA_New);
+        else if (e->kind == EK_NewArrayExpr) TaMark(k, ((FcNewArrayExpr*)e)->elementType, TA_Skip);
+        else if (e->kind == EK_TypeCoerceExpr) TaMark(k, ((FcTypeCoerceExpr*)e)->targetClass, TA_Cast);
+        else if (e->kind == EK_IsOfExpr) TaMark(k, ((FcIsOfExpr*)e)->typeRef, TA_IsOf);
+    } else if (tag == FN_OTHER || tag == FN_LAMBDA_PARAM || tag == FN_CATCH) {
+        /* (no line of their own) */
+    } else if (tag == FN_TYPEREF) TaType(k, (const FcTypeRef*)node);
+}
+static void CheckTypeArguments(FcTC* t, FcStmt* stmt) {
+    FcTypeArgsWalk k;
+    memset(&k, 0, sizeof k);
+    k.t = t;
+    k.line = stmt->line;
+    fcDictInit(t->c, &k.kinds, FC_KEY_PTR);
+    fcDictInit(t->c, &k.done, FC_KEY_PTR);
+    fcWalkStmt(stmt, TypeArgsVisit, &k);
 }
 
 /* TypeChecker.Run: the warnings to the collector, the errors as a TypeCheckException */

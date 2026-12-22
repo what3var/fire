@@ -55,7 +55,7 @@ var sin = st.Add(new Circuits.SineSource(2.5V, 1kHz, 2.5V))
 var trig = st.Add(new Circuits.SchmittTrigger())
 sin.B.Connect(st.Ground)
 sin.A.Connect(trig.In)
-var ups = new List()
+var ups = new List<any>()
 var prev = trig.State
 for (int i = 0; i < 200; i++) {
     st.Step()

@@ -1053,7 +1053,7 @@ namespace SparkApp {
             this.PollTree(this.bench.watchTree.Nodes, false)
         }
 
-        undefined PollTree(List nodes, bool remember) {
+        undefined PollTree(generic List nodes, bool remember) {
             foreach (x in nodes) {
                 UI.TreeNode n = x!UI.TreeNode
                 var key = SparkApp.Debugger.KeyOf(n)

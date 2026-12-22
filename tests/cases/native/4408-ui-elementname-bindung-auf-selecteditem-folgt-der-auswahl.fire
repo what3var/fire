@@ -11,9 +11,9 @@ class PickBase {
     UI.CollectionView fxView_ByName
     // the data context of the bindings: set it with SetDataContext(object)
     class dataContext
-    List fxHandles0
+    generic List fxHandles0
     bool fxBusy0 = false
-    List fxHandles1
+    generic List fxHandles1
     bool fxBusy1 = false
     any fxDefault1
     bool fxDefaulted1 = false
@@ -22,8 +22,8 @@ class PickBase {
         this.framebuffer = new Framebuffer(200, 150)
         this.window = new Window(this.framebuffer, "Pick")
         this.UIRoot = new UI.Root(this.framebuffer, this.window)
-        this.fxHandles0 = new List()
-        this.fxHandles1 = new List()
+        this.fxHandles0 = new List<any>()
+        this.fxHandles1 = new List<any>()
         var vw0 = new UI.CollectionView(undefined)
         vw0.SortBy("name", false)
         this.UIRoot.Resources.Set("ByName", vw0)
@@ -95,7 +95,7 @@ class PickBase {
             any h = this.fxHandles0[i]
             silence h
         }
-        this.fxHandles0 = new List()
+        this.fxHandles0 = new List<any>()
     }
 
     undefined fxBind0() {
@@ -132,7 +132,7 @@ class PickBase {
             any h = this.fxHandles1[i]
             silence h
         }
-        this.fxHandles1 = new List()
+        this.fxHandles1 = new List<any>()
     }
 
     undefined fxBind1() {
@@ -168,7 +168,7 @@ class Person {
     construct(string name) { this.name = name }
 }
 class Model {
-    public List people = new List()
+    public List<any> people = new List<any>()
     construct() {
         this.people.Add(new Person("Carol"))
         this.people.Add(new Person("Alice"))

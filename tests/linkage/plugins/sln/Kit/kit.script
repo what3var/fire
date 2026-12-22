@@ -7,7 +7,7 @@ class extends Api.Device {
 }
 class extends string { public string Shout() { return this.ToUpper() + "!" } }
 class extends int { public bool Big() { return this > 100 } }
-class extends List { public int Twice() { return this.Count * 2 } }
+class extends List<T> { public int Twice() { return this.Count * 2 } }
 namespace Kit {
     class Probe {
         construct() { }

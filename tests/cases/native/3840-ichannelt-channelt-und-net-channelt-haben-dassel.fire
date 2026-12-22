@@ -22,7 +22,7 @@ fire taking port {
 if (true) {
     var net = listener.Accept()
     IChannel<int> any1 = net
-    print("net " + Use.Sum(net) + " " + (net is of IChannel) + " " + any1.IsClosed)
+    print("net " + Use.Sum(net) + " " + (net is generic IChannel) + " " + any1.IsClosed)
     net.Close()
 }
 listener.Close()

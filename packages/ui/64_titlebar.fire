@@ -178,7 +178,7 @@ namespace UI {
             return text
         }
 
-        undefined AddArea(List list, defined int kind, defined int x, defined int y, defined int w, defined int h) {
+        undefined AddArea(generic List list, defined int kind, defined int x, defined int y, defined int w, defined int h) {
             var r = this.Host == undefined ? undefined : this.Host.Renderer
             list.Add(kind)
             if (r == undefined) {
@@ -195,7 +195,7 @@ namespace UI {
         }
 
         // The elements in the bar that take the mouse themselves: holes in the drag area (the program's).
-        undefined AddHoles(List list, UI.Element e) {
+        undefined AddHoles(generic List list, UI.Element e) {
             if (!e.Visible) { return }
             if (!this.Passive(e)) {
                 this.AddArea(list, 0, e.Ax, e.Ay, e.ActualWidth, e.ActualHeight)

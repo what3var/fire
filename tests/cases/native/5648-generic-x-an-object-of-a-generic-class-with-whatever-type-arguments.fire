@@ -1,0 +1,71 @@
+// `generic X` (DECISIONS Nachtrag 21.12.2026 (7)): a List with whatever type arguments. Reading gives values whose type is not known (`any`),
+// writing is checked at run time against the type arguments of the object; `is generic X` tests the class alone, `is of X<int>` the arguments.
+class Box<T> {
+    public T Value
+    construct(T v) { this.Value = v }
+    public T Get() { return this.Value }
+}
+interface IShape<T> { T Area() }
+class Square : IShape<int> { public int Area() { return 4 } }
+class U {
+    public static string Describe(any x) {
+    if (x is generic List l) { return "a list of " + l.Count }
+    if (x is generic Box b) { return "a box with " + b.Value }
+    if (x is generic IShape s) { return "a shape of " + s.Area() }
+    return "something else"
+    }
+}
+print(U.Describe(new List<int>([1, 2, 3])))
+print(U.Describe(new List<string>()))
+print(U.Describe(new Box<string>("tea")))
+print(U.Describe(new Square()))
+print(U.Describe(5))
+
+generic List g = new List<int>([1, 2])
+g.Add(3)
+var sum = 0
+foreach (v in g) { sum = sum + v!int }
+print(sum)
+print(g[0])
+try { g.Add("four") } catch (Exception e) { print(e.Message) }
+print(g.Count)
+g = new List<string>(["a"])
+g.Add("b")
+print(g.Count)
+
+print(g is generic List)
+print(g is of List<string>)
+print(g is of List<int>)
+print(5 is generic List)
+
+// the cast: `x!generic List` checks the class, `x!List<int>` the type arguments too
+any a = new List<int>([7])
+var asList = a!generic List
+print(asList.Count)
+try { var bad = a!generic Box; print(bad) } catch (Exception e) { print(e.Message) }
+try { List<string> texts = asList!List<string>; print(texts.Count) } catch (Exception e) { print(e.Message) }
+List<int> ints = asList!List<int>
+print(ints[0] + 1)
+
+// inside type arguments, a lambda signature, a field, a return type
+class Shelf {
+    public List<generic Box> Boxes
+    construct() { this.Boxes = new List<generic Box>() }
+    public generic Box First() { return this.Boxes[0] }
+}
+var shelf = new Shelf()
+shelf.Boxes.Add(new Box<int>(1))
+shelf.Boxes.Add(new Box<string>("two"))
+print(shelf.Boxes.Count)
+print(shelf.First().Value)
+undefined lambda<generic List> show = (generic List l) => { print("shown " + l.Count) }
+show(new List<float>([1.5]))
+show(g)
+generic Dictionary d = new Dictionary<string, int>()
+d["a"] = 1
+print(d.Count)
+
+// `generic` stays a name
+var generic = 3
+print(generic + 1)
+//# name: generic X: a List with whatever type arguments - is generic, the cast, reads give any, writes are checked at run time

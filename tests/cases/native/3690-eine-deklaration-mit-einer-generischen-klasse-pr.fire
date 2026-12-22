@@ -22,7 +22,7 @@ class U {
 }
 any bi = new Bag<int>()
 any bs = new Bag<string>()
-any plain = new Bag()
+any plain = new Bag<any>()
 any ib = new IntBag()
 any li = new List<int>()
 any lf = new List<float>()

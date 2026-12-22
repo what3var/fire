@@ -374,7 +374,7 @@ namespace SparkApp {
             if (this.IsClosed) { return }
             this.Building = true
             this.Plan = copy p
-            this.Files.SetItems(new List())
+            this.Files.SetItems(new List<any>())
             if (this.Plan.Ok) {
                 foreach (f in this.Plan.Files) {
                     this.Files.Add(f.Name + "   (" + ", ".Join(f.Declarations) + ")" + (f.Exists ? "   - " + I18n.Text("spark", "split.exists.mark") : ""))

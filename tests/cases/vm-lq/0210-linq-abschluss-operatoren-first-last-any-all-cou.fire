@@ -2,11 +2,11 @@
 class P { public string name; public int price; construct(string n, int p) { this.name = n; this.price = p } }
 class T {
     public static Run() {
-        var nums = new List([5, 3, 8, 1, 9, 2, 8])
+        var nums = new List<any>([5, 3, 8, 1, 9, 2, 8])
         print(nums.First() + " " + nums.First(x => x > 5) + " " + nums.Last() + " " + nums.ElementAt(2))
         print(nums.Any() + " " + nums.Any(x => x > 8) + " " + nums.All(x => x > 0) + " " + nums.Contains(9) + " " + nums.Count(x => x > 4))
         print(nums.Sum() + " " + nums.Min() + " " + nums.Max() + " " + nums.Aggregate(0, (a, b) => a + b))
-        var ps = new List()
+        var ps = new List<any>()
         ps.Add(new P("a", 30)); ps.Add(new P("b", 10)); ps.Add(new P("c", 20))
         print(ps.Sum(p => p.price) + " " + ps.Min(p => p.price) + " " + ps.Max(p => p.price) + " " + ps.Average(p => p.price) + " " + ps.FirstOrDefault(p => p.price > 100, "none"))
     }

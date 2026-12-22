@@ -4,7 +4,7 @@
 namespace SparkApp {
     // The undo history of a document (Spark.IUndoStack): steps in order, the current position, the position of the last save, groups.
     class UndoStack : Spark.IUndoStack {
-        List steps
+        generic List steps
         // steps[0 .. position - 1] are done
         defined int position = 0
         defined int saved = 0
@@ -14,7 +14,7 @@ namespace SparkApp {
         public undefined lambda OnChange
 
         construct() {
-            this.steps = new List(Owns.Values)
+            this.steps = new List<any>(Owns.Values)
         }
 
         public undefined Push(Spark.IUndoStep step) {
@@ -86,11 +86,11 @@ namespace SparkApp {
     // Several steps as one (BeginGroup .. EndGroup).
     class GroupStep : Spark.IUndoStep {
         string title
-        public List Steps
+        public generic List Steps
 
         construct(string title) {
             this.title = title
-            this.Steps = new List(Owns.Values)
+            this.Steps = new List<any>(Owns.Values)
         }
 
         public string Title { get { return this.title } }

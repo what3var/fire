@@ -27,8 +27,8 @@ it is an error without a cast or an `is of` test (owner, Q10).
 in both.
 
 **P5 - Explicit, not silent.** A conversion happens only where section 4 names it; everything else either fits unchanged or is an error. Narrowing
-is always written (`x!byte`, `copy!List<byte> l`). `any` is written where every type is really meant; the raw form of a generic class is `<any>`
-(19.12.2026 (2)).
+is always written (`x!byte`, `copy!List<byte> l`). `any` is written where every type is really meant: a generic class is named with its type arguments everywhere (`List<any>`,
+`TC045`; `generic List` for a list with whatever type arguments - 21.12.2026 (7), SPEC 5.8).
 
 **P6 - Every boundary is listed.** Section 5 lists every place where static knowledge is lost; a language feature or package API that adds one adds
 it there, with its run-time check and its test case.
@@ -58,7 +58,7 @@ run time (P3).
 
 3.1 **Invariant by default** (owner, Q1). A type argument fits only the same type: `List<Dog>` fits `List<Dog>`, not `List<Animal>` and not
 `List<Wolf>`; `Box<int>` is no `Box<float>`; nested the same (`List<List<Dog>>` fits only itself). `any` declared takes every type argument
-(`List<any>`); `any` had (the raw form) fits only `any`. A class never declares variance - a field of type `T` is read and written.
+(`List<any>`), and so does `generic List`; `any` had (a `new List<any>()`) fits only `any`. Out of a `generic List` into a `List<int>` a cast is wanted, like for `any`. A class never declares variance - a field of type `T` is read and written.
 
 3.2 **Declaration-site variance** for interfaces. A type parameter of an interface may be declared `out T` (covariant: `T` appears only where a
 value comes out - a return value, a read-only property, a type argument that is itself `out`) or `in T` (contravariant: `T` only where a value goes
@@ -150,7 +150,7 @@ Each is checked at run time by sections 2-4 (P3):
 | deserialization (`Json.Deserialize<T>`, `$type`) | checked, except R6 |
 | reflection (`Reflect.Set`, `Member.Set`, `Reflect.Call`, `Reflect.New`) | checked |
 | a native or package member without a declared type (127 `any` returns, 36 `any` fields in `packages/`, the prelude, every native) | checked where the value goes; the surface shrinks with the typing of the packages |
-| the raw form of a generic class (`new List()`) | `List<any>`; D10 |
+| a generic class without type arguments (`new List()`, `List xs`) | the error `TC045` since 21.12.2026 (7): `List<any>`, or `generic List` for whatever type arguments |
 
 (A write into a container through a covariant view is no boundary any more: type arguments are invariant, 3.1.)
 
@@ -298,7 +298,7 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    does. *Since 21.12.2026* (DECISIONS Nachtrag (6)) the cast names the return type in parentheses, `x!(int lambda<string>)` (the test `x is of (int
    lambda<string>) l`); `x!lambda` takes the whole type of the lambda declaration it goes to, `x!lambda<int>` its return type, and without one there
    both are the error `TC055`; a lambda type in a declaration must name its return type (`undefined lambda<int>`; `TC054`, lax and strict). A parameter of a type parameter (`lambda<T>`) is checked against the type argument of `T`
-   where the code runs - of the object (`Box<string>` takes no `(int x)` lambda; the raw form and `Box<any>` pass every value, so only an untyped,
+   where the code runs - of the object (`Box<string>` takes no `(int x)` lambda; a `generic Box` and `Box<any>` pass every value, so only an untyped,
    `any` or type-parameter parameter goes), of a base class (`IntBox : Box<int>`), of the call (`Apply<string>`; since Nachtrag (6) also a
    type argument the type checker found from the other arguments, checked at the call - `any` from a value of type `any`; only a call through a
    receiver of type `any` stays unchecked); a lambda passed to a parameter typed by a type parameter bound to a lambda type (`List<undefined

@@ -404,8 +404,8 @@ namespace IO {
         }
 
         // All remaining lines as a List.
-        List ReadLines() {
-            var lines = new List()
+        generic List ReadLines() {
+            var lines = new List<any>()
             var line = this.ReadLine()
             while (line != undefined) {
                 lines.Add(line)

@@ -3,7 +3,7 @@
 // succeed (the value is certainly no array, or an array of another element type) is TC013.
 class Circle { public float radius = 2.0 }
 class Rock { }
-List raw = new List()
+generic List raw = new List<any>()
 raw.Add("text")
 any a = 2.6
 string s = raw[0]

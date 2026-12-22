@@ -33,7 +33,7 @@ foreach (w in words) {
 print("strings: " + joined + " count " + words.Count)
 
 // an untyped list with numbers, text, objects, undefined
-var any1 = new List()
+var any1 = new List<any>()
 any1.Add(1); any1.Add(2.5); any1.Add("t"); any1.Add(true); any1.Add(new Box(7)); any1.Add(undefined)
 string line = ""
 foreach (x in any1) { line = line + (x is of Box ? "Box" + x.v : "" + x) + "," }

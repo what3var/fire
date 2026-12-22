@@ -34,7 +34,7 @@ class H {
         foreach (v in l) { print("p " + v); total = total + v }
         return total
     }
-    public static any Raw() { List s = new List(); s.Add(1); s.Add("b"); s.Add(2.5); return s }
+    public static any Raw() { List<any> s = new List<any>(); s.Add(1); s.Add("b"); s.Add(2.5); return s }
     public static string Strings() {
         List<string> l = new List<string>()
         l.Add("a"); l.Add("b"); l.Add(undefined); l.Add("c")
