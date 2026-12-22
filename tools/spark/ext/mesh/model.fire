@@ -400,12 +400,21 @@ namespace SparkMesh {
         }
 
         // Mirrors faces at the plane `axis` = `plane` as copies that share the corners on the plane (a face in the plane is not copied); the copies.
-        public List<int> Mirror(List<int> faces, defined int axis, defined float plane) {
+        // `asCopy` false: the faces themselves go to the other side (turned round, so that the same side is seen); the faces.
+        public List<int> Mirror(List<int> faces, defined int axis, defined float plane, bool asCopy = true) {
             var result = new List<int>()
             var map = new Dictionary<int, int>()
             var sel = new List<int>()
             foreach (f in faces) { if (f >= 0 && f < this.Faces.Count && sel.IndexOf(f) < 0) { sel.Add(f) } }
             sel.Sort()
+            if (!asCopy) {
+                foreach (v in this.VerticesOf(sel)) { this.Verts[v * 3 + axis] = 2.0 * plane - this.Verts[v * 3 + axis] }
+                foreach (f in sel) {
+                    SparkMesh.MeshModel.Turn(this.Faces[f].V)
+                    result.Add(f)
+                }
+                return result
+            }
             foreach (f in sel) {
                 var face = this.Faces[f]
                 var inPlane = true
@@ -476,10 +485,248 @@ namespace SparkMesh {
             }
         }
 
-        // The nearest face a ray hits (either side; the faces as fans of triangles): its index (-1 none).
+        // ---- corners and edges (MeshModel.cs of the C# editor) ----
+
+        // An edge as one number: the smaller corner first.
+        public static defined int Edge(defined int a, defined int b) { return a < b ? a * 1048576 + b : b * 1048576 + a }
+        public static defined int EdgeA(defined int edge) { return edge / 1048576 }
+        public static defined int EdgeB(defined int edge) { return edge % 1048576 }
+
+        // Every edge once (Edge), in the order the faces have them.
+        public List<int> Edges() {
+            var seen = new Dictionary<int, bool>()
+            var list = new List<int>()
+            foreach (f in this.Faces) {
+                for (var i = 0; i < f.V.Count; i = i + 1) {
+                    var e = SparkMesh.MeshModel.Edge(f.V[i], f.V[(i + 1) % f.V.Count])
+                    if (!seen.ContainsKey(e)) {
+                        seen[e] = true
+                        list.Add(e)
+                    }
+                }
+            }
+            return list
+        }
+
+        // The faces whose corners are all in a set (what a selection of corners or edges holds).
+        public List<int> FacesWithin(List<int> vertices) {
+            var set = new Dictionary<int, bool>()
+            foreach (v in vertices) { set[v] = true }
+            var list = new List<int>()
+            for (var f = 0; f < this.Faces.Count; f = f + 1) {
+                var all = true
+                foreach (v in this.Faces[f].V) { if (!set.ContainsKey(v)) { all = false } }
+                if (all) { list.Add(f) }
+            }
+            return list
+        }
+
+        // A face through corners in the order given, turned so that it faces away from the middle of the model (a face drawn to close a hole).
+        public defined int FaceFromVertices(List<int> loop, defined int color, defined int part) {
+            var list = new List<int>()
+            foreach (v in loop) { list.Add(v) }
+            var mine = new Dictionary<int, bool>()
+            foreach (v in list) { mine[v] = true }
+            var seen = new Dictionary<int, bool>()
+            var others = new List<int>()
+            foreach (f in this.Faces) {
+                foreach (v in f.V) {
+                    if (!mine.ContainsKey(v) && !seen.ContainsKey(v)) {
+                        seen[v] = true
+                        others.Add(v)
+                    }
+                }
+            }
+            if (others.Count > 0) {
+                var toFace = SparkMesh.MeshModel.Sub(this.CenterOf(list), this.CenterOf(others))
+                if (SparkMesh.MeshModel.Dot(this.NormalOf(list), toFace) < 0.0) { SparkMesh.MeshModel.Turn(list) }
+            } else if (this.Faces.Count == 0 && this.NormalOf(list)[1] < 0.0 - SparkMesh.MeshModel.Eps()) {
+                SparkMesh.MeshModel.Turn(list)
+            }
+            return this.AddFace(list, color, part)
+        }
+
+        // Takes corners away with every face at them.
+        public undefined DeleteVertices(List<int> vertices) {
+            var set = new Dictionary<int, bool>()
+            var gone = new List<int>()
+            foreach (v in vertices) {
+                if (v >= 0 && v < this.VertexCount && !set.ContainsKey(v)) {
+                    set[v] = true
+                    gone.Add(v)
+                }
+            }
+            for (var f = this.Faces.Count - 1; f >= 0; f = f - 1) {
+                var at = false
+                foreach (v in this.Faces[f].V) { if (set.ContainsKey(v)) { at = true } }
+                if (at) { this.Faces.RemoveAt(f) }
+            }
+            gone.Sort()
+            for (var i = gone.Count - 1; i >= 0; i = i - 1) {
+                var v = gone[i]
+                this.Verts.RemoveAt(v * 3 + 2)
+                this.Verts.RemoveAt(v * 3 + 1)
+                this.Verts.RemoveAt(v * 3)
+                foreach (f in this.Faces) {
+                    for (var k = 0; k < f.V.Count; k = k + 1) { if (f.V[k] > v) { f.V[k] = f.V[k] - 1 } }
+                }
+            }
+        }
+
+        // Takes the faces at edges (Edge) away, and the corners left without faces.
+        public undefined DeleteEdges(List<int> edges) {
+            var set = new Dictionary<int, bool>()
+            foreach (e in edges) { set[SparkMesh.MeshModel.Edge(SparkMesh.MeshModel.EdgeA(e), SparkMesh.MeshModel.EdgeB(e))] = true }
+            var gone = new List<int>()
+            for (var f = 0; f < this.Faces.Count; f = f + 1) {
+                var l = this.Faces[f].V
+                var at = false
+                for (var i = 0; i < l.Count; i = i + 1) { if (set.ContainsKey(SparkMesh.MeshModel.Edge(l[i], l[(i + 1) % l.Count]))) { at = true } }
+                if (at) { gone.Add(f) }
+            }
+            this.DeleteFaces(gone)
+        }
+
+        // Joins corners closer than `distance` (of the list, or all when it is undefined) into one; faces that lose their area go. How many corners went.
+        public defined int Weld(List<int> vertices = undefined, defined float distance = 0.0001) {
+            var list = new List<int>()
+            if (vertices == undefined) {
+                for (var v = 0; v < this.VertexCount; v = v + 1) { list.Add(v) }
+            } else {
+                foreach (v in vertices) { if (v >= 0 && v < this.VertexCount && list.IndexOf(v) < 0) { list.Add(v) } }
+                list.Sort()
+            }
+            var target = new int[this.VertexCount]
+            for (var v = 0; v < this.VertexCount; v = v + 1) { target[v] = v }
+            defined int joined = 0
+            for (var i = 0; i < list.Count; i = i + 1) {
+                if (target[list[i]] != list[i]) { continue }
+                var a = this.Vertex(list[i])
+                for (var j = i + 1; j < list.Count; j = j + 1) {
+                    if (target[list[j]] != list[j]) { continue }
+                    var d = SparkMesh.MeshModel.Sub(a, this.Vertex(list[j]))
+                    if (Math.Sqrt(SparkMesh.MeshModel.Dot(d, d)) <= distance) {
+                        target[list[j]] = list[i]
+                        joined = joined + 1
+                    }
+                }
+            }
+            if (joined == 0) { return 0 }
+            this.Remap(target)
+            return joined
+        }
+
+        // Puts corners together at their middle (one corner).
+        public undefined Merge(List<int> vertices) {
+            var list = new List<int>()
+            foreach (v in vertices) { if (v >= 0 && v < this.VertexCount && list.IndexOf(v) < 0) { list.Add(v) } }
+            list.Sort()
+            if (list.Count < 2) { return }
+            var c = this.CenterOf(list)
+            this.SetVertex(list[0], c[0], c[1], c[2])
+            var target = new int[this.VertexCount]
+            for (var v = 0; v < this.VertexCount; v = v + 1) { target[v] = v }
+            foreach (v in list) { target[v] = list[0] }
+            this.Remap(target)
+        }
+
+        // every corner becomes its target: corners that follow themselves in a face go, faces without area go, and the corners left over
+        undefined Remap(defined int target[]) {
+            for (var f = this.Faces.Count - 1; f >= 0; f = f - 1) {
+                var face = this.Faces[f]
+                var l = new List<int>()
+                foreach (old in face.V) {
+                    var v = target[old]
+                    if (l.Count == 0 || l[l.Count - 1] != v) { l.Add(v) }
+                }
+                while (l.Count > 1 && l[0] == l[l.Count - 1]) { l.RemoveAt(l.Count - 1) }
+                var twice = false
+                var seen = new Dictionary<int, bool>()
+                foreach (v in l) {
+                    if (seen.ContainsKey(v)) { twice = true }
+                    seen[v] = true
+                }
+                if (l.Count < 3 || twice) {
+                    this.Faces.RemoveAt(f)
+                    continue
+                }
+                face.V.Clear()
+                foreach (v in l) { face.V.Add(v) }
+            }
+            this.RemoveUnused()
+        }
+
+        // A new corner on an edge (in the middle), in every face at the edge; its index.
+        public defined int SplitEdge(defined int a, defined int b, defined float at = 0.5) {
+            var pa = this.Vertex(a)
+            var pb = this.Vertex(b)
+            var m = this.AddVertex(pa[0] + (pb[0] - pa[0]) * at, pa[1] + (pb[1] - pa[1]) * at, pa[2] + (pb[2] - pa[2]) * at)
+            foreach (f in this.Faces) {
+                for (var i = 0; i < f.V.Count; i = i + 1) {
+                    var p = f.V[i]
+                    var q = f.V[(i + 1) % f.V.Count]
+                    if ((p == a && q == b) || (p == b && q == a)) {
+                        f.V.Insert(i + 1, m)
+                        break
+                    }
+                }
+            }
+            return m
+        }
+
+        // Cuts a face in two along the line between two of its corners (not neighbours); the new face, or -1.
+        public defined int SplitFace(defined int face, defined int a, defined int b) {
+            var l = this.Faces[face].V
+            var i = l.IndexOf(a)
+            var j = l.IndexOf(b)
+            if (i < 0 || j < 0 || i == j || (i + 1) % l.Count == j || (j + 1) % l.Count == i) { return -1 }
+            if (i > j) {
+                var t = i
+                i = j
+                j = t
+            }
+            var first = new List<int>()
+            var second = new List<int>()
+            for (var k = 0; k < l.Count; k = k + 1) {
+                if (k <= i || k >= j) { first.Add(l[k]) }
+                if (k >= i && k <= j) { second.Add(l[k]) }
+            }
+            var made = new SparkMesh.Face(this.Faces[face].Color, this.Faces[face].Part)
+            foreach (v in second) { made.V.Add(v) }
+            l.Clear()
+            foreach (v in first) { l.Add(v) }
+            this.Faces.Add(take made)
+            return this.Faces.Count - 1
+        }
+
+        // A colour of the palette was taken out: its faces take colour 0, the colours after it move down.
+        public undefined RemoveColor(defined int index) {
+            if (index < 0 || index >= this.Palette.Count || this.Palette.Count <= 1) { return }
+            this.Palette.RemoveAt(index)
+            foreach (f in this.Faces) {
+                if (f.Color == index) { f.Color = 0 }
+                else if (f.Color > index) { f.Color = f.Color - 1 }
+            }
+        }
+
+        // A part was taken out: its faces go to its parent (or part 0), its children hang from its parent, its keys go.
+        public undefined RemovePart(defined int index) {
+            var parent = this.RemovePartOnly(index)
+            if (parent < 0) { return }
+            foreach (f in this.Faces) {
+                if (f.Part == index) { f.Part = parent }
+                else if (f.Part > index) { f.Part = f.Part - 1 }
+            }
+        }
+
+        // The nearest face a ray hits (either side; the faces as fans of triangles): its index (-1 none). HitDistance: how far along the ray
+        // (in lengths of `d`; -1 when it hit nothing).
+        public defined float HitDistance = -1.0
+
         public defined int Raycast(defined float o[], defined float d[]) {
             var best = -1
             defined float bestT = 1000000000000.0
+            this.HitDistance = -1.0
             for (var f = 0; f < this.Faces.Count; f = f + 1) {
                 var l = this.Faces[f].V
                 for (var i = 1; i + 1 < l.Count; i = i + 1) {
@@ -490,6 +737,7 @@ namespace SparkMesh {
                     }
                 }
             }
+            if (best >= 0) { this.HitDistance = bestT }
             return best
         }
 
