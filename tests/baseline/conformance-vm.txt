@@ -1,7 +1,7 @@
-# run: conformance, VM: every group of tests/cases except vm-life - lambda return types required (TC054), lambda casts from the target (TC055), lambdas checked into type parameters, generic methods, base(...) and base.M(...), Dec 21, fresh dist
+# run: conformance, VM: every group of tests/cases except vm-life - type arguments required (TC045), generic X, class extends T[], undefined lambda discards a value, Dec 22, fresh dist (native/0675, 1230, 3210, trace/0180 re-run after their fix)
 # command: forge conformance --engine vm --list -j 3
 # env: Linux x86_64 (4 vCPU VM, under load), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
-# counts: 1578 right, 1 wrong, 3 skip
+# counts: 1595 right, 2 wrong, 3 skip
 diag/0010-warn-7-the-top-level right
 diag/0020-class-cache right
 diag/0030-class-cache right
@@ -731,7 +731,7 @@ native/5535-every-exception-of-a-thread-that-no-handler-takes-is-reported-also-t
 native/5536-a-handler-that-throws-while-more-exceptions-wait-the-others-are-reported-and-the-program-ends right
 native/5537-memory-threads-that-ended-leave-nothing-behind right
 native/5540-a-setter-that-takes-its-value-the-lexer-of-a-code-editor-belongs-to-it-when-given-with-take right
-native/5541-the-list-of-files-of-a-dialog-belongs-to-the-dialog-the-one-a-method-gives-back-and-a-copy-belong-to-the-caller right
+native/5541-the-list-of-files-of-a-dialog-belongs-to-the-dialog-the-one-a-method-gives-back-and-a-copy-belong-to-the-caller wrong - RELEASE
 native/5542-add-and-clear-work-on-the-list-that-is-shown-the-list-owns-what-it-is-given-with-new-or-take right
 native/5543-menus-and-dialogs-that-are-opened-and-closed-leave-only-their-id-slots-not-their-pixels right
 native/5544-try-take-of-a-value-in-a-setter-a-method-and-a-constructor-takes-what-the-call-owns-and-leaves-a-variable-of-the-caller right
@@ -793,6 +793,11 @@ native/5643-lambda-t-checks-the-type-argument right
 native/5644-a-lambda-cast-test-and-return-check-the-signature right
 native/5645-a-lambda-cast-with-its-return-type right
 native/5646-a-lambda-into-a-type-parameter-or-base-is-checked right
+native/5647-a-lambda-that-gives-a-value-fits-an-undefined-lambda-the-value-is-discarded right
+native/5648-generic-x-an-object-of-a-generic-class-with-whatever-type-arguments right
+native/5649-class-extends-list-t-the-extension-names-the-type-parameters right
+native/5650-class-extends-t-binds-the-element-type-at-run-time right
+native/5651-linq-the-methods-of-arrays-know-the-element-type right
 sandbox/0010-the-design-policy-denies-sleep-with-a-sandbox-exception right
 sandbox/0020-the-design-policy-denies-writing-files-and-allows-reading right
 sandbox/0030-the-design-policy-denies-processes-and-the-network right
@@ -1400,6 +1405,19 @@ types/3196-a-lambda-type-names-its-return-type right
 types/3197-a-lambda-cast-takes-its-type-from-the-target right
 types/3198-any-into-base-and-a-type-parameter-bound-to-a-lambda-wants-a-cast right
 types/3199-strict-any-into-base-and-a-type-parameter-bound-to-a-lambda-is-an-error right
+types/3200-a-generic-class-is-named-with-its-type-arguments right
+types/3201-generic-x-takes-every-x-and-wants-a-cast-into-a-fixed-one right
+types/3202-strict-generic-x-into-a-fixed-x-without-a-cast-is-an-error right
+types/3203-class-extends-a-generic-class-names-its-type-parameters right
+types/3204-class-extends-names-as-many-type-parameters-as-the-class-has right
+types/3205-class-extends-a-class-without-type-parameters-names-none right
+types/3206-new-generic-x-is-an-error right
+types/3207-generic-x-names-no-type-arguments right
+types/3208-class-extends-array-is-written-class-extends-t right
+types/3209-class-extends-int-is-no-extension-of-the-arrays-of-ints right
+types/3210-class-extends-dog-of-a-class-of-the-file-is-an-error right
+types/3211-class-extends-t-of-arrays-of-arrays-is-an-error right
+types/3212-class-extends-t-the-type-checker-binds-the-element-type right
 vm-arr-error/0010-feld-mit-int-typ right
 vm-arr-error/0020-parameter-mit-int-typ right
 vm-arr-error/0030-lokale-variable-mit-int-typ right

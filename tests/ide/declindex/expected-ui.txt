@@ -388,7 +388,7 @@ class UI.Binding  [12_style.fire]
   method public Sync() : undefined
 class UI.ResourceDictionary  [12_style.fire]
   field private keys : List<string>
-  field private values : List
+  field private values : List<any>
   field private styles : List<UI.Style>
   field private resolved : Dictionary<string, List<UI.Style>>
   ctor public ResourceDictionary()
@@ -606,10 +606,10 @@ class UI.Element  [20_elements.fire]
   method public CanPan() : bool
   method public Dragging() : bool
   method public PanBy(UI.Root root, defined int dx, defined int dy) : bool
-  lambda public OnDragStart(int, int) -> undefined
+  lambda public OnDragStart(int, int) -> any
   field public AllowDrop : bool
-  lambda public OnDragOver(UI.DragData, int, int) -> undefined
-  lambda public OnDrop(UI.DragData, int, int) -> undefined
+  lambda public OnDragOver(UI.DragData, int, int) -> any
+  lambda public OnDrop(UI.DragData, int, int) -> any
   lambda private OnDragLeave() -> undefined [no <>]
   lambda private OnDragDone(UI.DragData, UI.DropEffect) -> undefined
   method public DragStart(UI.Root root, defined int px, defined int py) : UI.DragData
@@ -1078,7 +1078,7 @@ class UI.TextArea : UI.Element  [38_textarea.fire]
   field public TabSize : defined int
   field public FadeBottom : defined int
   lambda public OnChange() -> undefined [no <>]
-  lambda public OnKey(UI.Keys, UI.KeyMods) -> undefined
+  lambda public OnKey(UI.Keys, UI.KeyMods) -> any
   prop private changed : bool
   @NoMarkup
   field public Vbar : UI.Scroller
@@ -1261,17 +1261,17 @@ class UI.CollectionView  [40_items.fire]
   @NoMarkup
   field public Current : defined int
   field private sourceCount : defined int
-  field private seenSource : List
+  field private seenSource : generic List
   field private dirty : bool
   @NoMarkup
   field public Revision : defined int
-  ctor public CollectionView(List source)
+  ctor public CollectionView(generic List source)
   prop private Count : int
   method private Invalidate() : undefined
   method private Refresh() : undefined
   method public Update() : undefined
   method private Compare(any a, any b) : defined int
-  method private Sorted(List list) : List
+  method private Sorted(generic List list) : generic List
   method private CurrentItem() : any
   method private MoveCurrentTo(defined int index) : bool
   method private MoveCurrentToFirst() : bool
@@ -1289,7 +1289,7 @@ class UI.GridColumn  [40_items.fire]
 class UI.ItemsControl : UI.Element  [40_items.fire]
   @NoMarkup
   field public Items : List<any>
-  field private homeItems : List
+  field private homeItems : generic List
   @NoMarkup
   field public View : UI.CollectionView
   field public DisplayMember : string
@@ -1306,7 +1306,7 @@ class UI.ItemsControl : UI.Element  [40_items.fire]
   field public Activated : bool
   @NoMarkup
   field public RowElements : List<UI.Element>
-  field private rowItems : List
+  field private rowItems : List<any>
   @NoMarkup
   field public BuiltCount : defined int
   field private seenCount : defined int
@@ -1331,7 +1331,7 @@ class UI.ItemsControl : UI.Element  [40_items.fire]
   method private ResetSelection_() : undefined
   method public Clear() : undefined
   prop public ItemsSource : List<any>
-  method public SetItems(List list, bool own = true) : undefined
+  method public SetItems(generic List list, bool own = true) : undefined
   @Markup "View"
   method public SetView(UI.CollectionView source, bool own = true) : undefined
   method public Refresh() : undefined
@@ -1352,9 +1352,9 @@ class UI.ItemsControl : UI.Element  [40_items.fire]
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
   method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
   method public override ContextChildren() : List<UI.Element>
-  method public PrepareRows(List rows) : undefined
+  method public PrepareRows(generic List rows) : undefined
   method public MakeRow(defined int index, any item) : UI.Element
-  method private BuildRows(UI.Root root, List rows) : undefined
+  method private BuildRows(UI.Root root, generic List rows) : undefined
   method public DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) : undefined
   method public DrawHeader(UI.Root root, defined int x, defined int y, defined int w) : undefined
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
@@ -1431,9 +1431,9 @@ class UI.TreeView : UI.Element  [50_tree.fire]
   field public Selected : UI.TreeNode
   field public SelectionMode : UI.SelectionMode
   lambda public OnSelectionChanged() -> undefined [no <>]
-  lambda public OnNodeDragStart(List<UI.TreeNode>) -> undefined
-  lambda public OnNodeDragOver(UI.TreeNode, UI.DragData) -> undefined
-  lambda public OnNodeDrop(UI.TreeNode, UI.DragData) -> undefined
+  lambda public OnNodeDragStart(List<UI.TreeNode>) -> any
+  lambda public OnNodeDragOver(UI.TreeNode, UI.DragData) -> any
+  lambda public OnNodeDrop(UI.TreeNode, UI.DragData) -> any
   @NoMarkup
   field public DropNode : UI.TreeNode
   field public DragAutoScroll : bool
@@ -1530,7 +1530,7 @@ enum UI.Stretch  [55_inputs.fire]
   UniformToFill = 3
 @Markup
 class UI.RadioButtons : UI.Element  [55_inputs.fire]
-  field private items : List
+  field private items : generic List
   field public DisplayMember : string
   field public SelectedIndex : defined int
   field public Horizontal : bool
@@ -1571,7 +1571,7 @@ class UI.SuggestList : UI.ListBox  [55_inputs.fire]
   method public override PopupOutside(UI.Root root, defined int px, defined int py) : bool
 @Markup
 class UI.AutoSuggestBox : UI.TextBox  [55_inputs.fire]
-  field private suggestions : List
+  field private suggestions : List<any>
   field public DisplayMember : string
   @NoMarkup
   lambda public Provider(string) -> any
@@ -1587,7 +1587,7 @@ class UI.AutoSuggestBox : UI.TextBox  [55_inputs.fire]
   method public AddSuggestion(any item) : any
   method public TakeChosen() : bool
   method private TextOf(any item) : string
-  method private Matches() : List
+  method private Matches() : generic List
   method private Suggest() : undefined
   method private CloseList() : undefined
   method private ListOpen() : bool
@@ -1607,8 +1607,8 @@ class UI.ComboList : UI.ListBox  [55_inputs.fire]
   method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
 @Markup
 class UI.ComboBox : UI.Element  [55_inputs.fire]
-  field private items : List
-  field private homeItems : List
+  field private items : generic List
+  field private homeItems : generic List
   field public DisplayMember : string
   field public SelectedIndex : defined int
   field private seenSelected : defined int
@@ -1627,7 +1627,7 @@ class UI.ComboBox : UI.Element  [55_inputs.fire]
   method public Add(any item) : any
   method public Remove(any item) : undefined
   method public Clear() : undefined
-  method public SetItems(List list, bool own = true) : undefined
+  method public SetItems(generic List list, bool own = true) : undefined
   prop public ItemsSource : List<any>
   method public ItemText(any item) : string
   @NoMarkup
@@ -1721,8 +1721,8 @@ class UI.Slider : UI.Element  [57_range.fire]
   method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
 @Markup
 class UI.Stepper : UI.Element  [57_range.fire]
-  field private items : List
-  field private homeItems : List
+  field private items : generic List
+  field private homeItems : generic List
   field public DisplayMember : string
   field public SelectedIndex : defined int
   field public Wrap : bool
@@ -1736,7 +1736,7 @@ class UI.Stepper : UI.Element  [57_range.fire]
   prop private Count : int
   method public Add(any item) : any
   method public Clear() : undefined
-  method public SetItems(List list, bool own = true) : undefined
+  method public SetItems(generic List list, bool own = true) : undefined
   prop public ItemsSource : List<any>
   method private ItemText(any item) : string
   prop private SelectedItem : any
@@ -2086,8 +2086,8 @@ class UI.TitleBar : UI.DockPanel  [64_titlebar.fire]
   method public override Poll(UI.Root root) : undefined
   method public Areas(UI.Root root) : int[]
   method private AreasText(UI.Root root) : string
-  method private AddArea(List list, defined int kind, defined int x, defined int y, defined int w, defined int h) : undefined
-  method private AddHoles(List list, UI.Element e) : undefined
+  method private AddArea(generic List list, defined int kind, defined int x, defined int y, defined int w, defined int h) : undefined
+  method private AddHoles(generic List list, UI.Element e) : undefined
   method private Maximized(UI.Root root) : bool
   method public ButtonAt(UI.Root root, defined int px, defined int py) : defined int
   method private Passive(UI.Element e) : bool
@@ -2257,7 +2257,7 @@ class UI.PropertyItem  [66_propertygrid.fire]
   method public SetChoices(any choices) : undefined
   method public static HasFlag(any value, any flag) : bool
   method public static IsNoFlag(any choice) : bool
-  method public static CombineFlags(List set, List choices) : any
+  method public static CombineFlags(generic List set, generic List choices) : any
   method public ChoiceList() : List<any>
 class UI.EnumType  [66_propertygrid.fire]
   field public Name : string
@@ -2267,7 +2267,7 @@ class UI.EnumType  [66_propertygrid.fire]
 class UI.FlagsEditor : UI.StackPanel  [66_propertygrid.fire]
   field public Item : UI.PropertyItem
   field private boxes : List<UI.CheckBox>
-  field private flags : List
+  field private flags : generic List
   ctor public FlagsEditor(UI.PropertyItem item)
   method public override StyleKey() : string
   method public BoxOf(string name) : UI.CheckBox
@@ -2338,7 +2338,7 @@ class UI.PropertyGrid : UI.Element  [66_propertygrid.fire]
   method public Clear() : undefined
   method public Find(string name) : UI.PropertyItem
   method public SetObject(any target) : undefined
-  method public SetObjects(List targets) : undefined
+  method public SetObjects(generic List targets) : undefined
   method private static KindOf(string typeName) : defined int
   field private static enumTypes : List<UI.EnumType>
   method public static AddEnumType(string typeName, any values, bool flags = false) : undefined
@@ -2382,8 +2382,8 @@ class UI.DataGridColumn  [68_datagrid.fire]
   ctor public DataGridColumn(string header = "", string member = "", defined int width = 100)
 @Markup
 class UI.DataGrid : UI.Element  [68_datagrid.fire]
-  field private items : List
-  field private homeItems : List
+  field private items : generic List
+  field private homeItems : generic List
   @NoMarkup
   field public Columns : List<UI.DataGridColumn>
   field private order : int[]
@@ -2518,7 +2518,7 @@ class UI.Root  [90_root.fire]
   field private shortcutBars : List<UI.MenuBar>
   lambda public OnTick() -> undefined [no <>]
   lambda public OnResize(int, int) -> undefined
-  lambda public OnKeyPreview(UI.Keys, UI.KeyMods) -> undefined
+  lambda public OnKeyPreview(UI.Keys, UI.KeyMods) -> any
   lambda public OnFault(Exception) -> undefined
   field public KeyScancode : defined int
   field public KeyRepeated : bool

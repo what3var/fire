@@ -1,7 +1,7 @@
-# run: conformance, native, tcc: the group native as native programs (release, TinyCC) - interface and nested type arguments checked, cast x!List<int>, Dec 20
+# run: conformance, native, tcc: the group native as native programs (release, TinyCC) - interface and nested type arguments checked, cast x!List<int>, Dec 20; Dec 22: native/5647-5651 new
 # command: forge conformance native --engine native --toolchain tcc --list (in two parts: native/0 native/1 native/2 native/5 -j 2, native/3 native/4 -j 3)
 # env: Linux x86_64 (4 vCPU VM), tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
-# counts: 715 right, 3 skip
+# counts: 720 right, 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -720,3 +720,8 @@ native/5560-the-raw-form-is-a-list-of-any-debug [native] right
 native/5561-the-type-arguments-of-an-interface-are-checked-at-run-time [native] right
 native/5562-type-arguments-of-type-arguments-are-checked-nested [native] right
 native/5563-a-cast-to-a-generic-type-checks-its-type-arguments [native] right
+native/5647-a-lambda-that-gives-a-value-fits-an-undefined-lambda-the-value-is-discarded [native] right
+native/5648-generic-x-an-object-of-a-generic-class-with-whatever-type-arguments [native] right
+native/5649-class-extends-list-t-the-extension-names-the-type-parameters [native] right
+native/5650-class-extends-t-binds-the-element-type-at-run-time [native] right
+native/5651-linq-the-methods-of-arrays-know-the-element-type [native] right

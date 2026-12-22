@@ -10346,6 +10346,9 @@ static int fdxReadType(FdxScan* s, int i, int end, int* tFrom, int* tTo, bool* i
         head = FDXT(s, j)->lexeme;
         j++;
     } else if (FDXTY(s, j) == TT_Identifier) {
+        /* (`generic List`: an object of the generic class with whatever type arguments - the word before the name of a class, SPEC 5.8) */
+        if (!strcmp(FDXT(s, j)->lexeme, "generic") && j + 1 < end && FDXTY(s, j + 1) == TT_Identifier && !FDXT(s, j + 1)->newlineBefore
+            && FDXT(s, j + 1)->lexeme[0] >= 'A' && FDXT(s, j + 1)->lexeme[0] <= 'Z') j++;
         head = FDXT(s, j)->lexeme;
         j++;
         while (j + 1 < end && FDXTY(s, j) == TT_Dot && FDXTY(s, j + 1) == TT_Identifier) { j += 2; }

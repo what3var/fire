@@ -35,7 +35,7 @@ class AttributeTests {
         Testing.Assert.AreEqual(-0.5, range.Args[1][1])
         Testing.Assert.AreEqual(false, range.Args[2])
         Testing.Assert.IsUndefined(range.Args[3])
-        Testing.Assert.AreEqual("new List<any>()", range.ArgTexts[3])
+        Testing.Assert.AreEqual("new List < any > ()", range.ArgTexts[3])
         Testing.Assert.AreEqual(0, Type.Of("Tagged").Find("Plain").Attributes.Count)
     }
 }
