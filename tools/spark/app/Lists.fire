@@ -1,0 +1,151 @@
+#import "ui"
+
+namespace SparkApp {
+    // A list whose rows have two lines: a title and, below it in the dim colour, a description (cut with an ellipsis at the edge; the tooltip of the
+    // row has all of it). The templates of the New Project and New File dialogs.
+    class TwoLineList : UI.ListBox {
+        public List<string> Titles
+        public List<string> Descriptions
+
+        construct(defined int x, defined int y, defined int width, defined int height) : base(x, y, width, height) {
+            this.Titles = new List<string>()
+            this.Descriptions = new List<string>()
+        }
+
+        public override defined int RowHeight(UI.Root root) { return this.TextHeight(root) * 2 + 14 }
+
+        public undefined AddRow(string title, string description) {
+            this.Titles.Add(title)
+            this.Descriptions.Add(description == undefined ? "" : description)
+            this.Add(title)
+        }
+
+        // `text` cut to `width` pixels with an ellipsis at the end.
+        public string Fit(UI.Root root, string text, defined int width) {
+            if (width <= 0) { return "" }
+            if (this.TextWidth(root, text) <= width) { return text }
+            var dots = "..."
+            var one = UI.M.Max(1, this.TextWidth(root, "0"))
+            var n = UI.M.Min(text.Length, width / one + 2)
+            while (n > 0 && this.TextWidth(root, text.Substring(0, n) + dots) > width) { n = n - 1 }
+            return text.Substring(0, n) + dots
+        }
+
+        public override undefined DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
+            if (index < 0 || index >= this.Titles.Count) { return }
+            var th = this.TextHeight(root)
+            var top = y + (h - th * 2 - 2) / 2
+            this.DrawString(root, x + 10, top, this.Fit(root, this.Titles[index], w - 20), textColor)
+            Brush dim = index == this.SelectedIndex ? textColor : root.Theme.TextDisabled
+            this.DrawString(root, x + 10, top + th + 2, this.Fit(root, this.Descriptions[index], w - 20), dim)
+        }
+    }
+
+    // The list of the areas of one category (SectionList): rows a little higher than those of a plain list, no frame, on the surface of the dialog.
+    class AreaList : UI.ListBox {
+        construct() : base(0, 0, -1, 4) { }
+        public override defined int RowHeight(UI.Root root) { return UI.M.Max(base.RowHeight(root), SectionList.RowHeight()) }
+        public override undefined DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
+            this.DrawString(root, x + 10, y + (h - this.TextHeight(root)) / 2, "" + item, textColor)
+        }
+    }
+
+    // The areas of the settings under the headings of their categories: a heading is a caption that stays what it is - it cannot be chosen -, below it,
+    // set in a little, the areas of the category as a list of their own; one area of all is chosen. (Two nested lists: the categories, and in each its
+    // areas.) `back` is the colour of the surface it stands on (a colour of the renderer).
+    class SectionList : UI.StackPanel {
+        public List<string> Categories
+        public List<UI.Label> Headings
+        public List<AreaList> Lists
+        // for each area (in the order they were added): its category and its row in the list of that category
+        List<int> categoryOf
+        List<int> rowOf
+        public List<string> Titles
+        public defined int SelectedIndex = -1
+        public undefined lambda OnSelect
+        bool syncing = false
+        defined int back = 0
+
+        construct(defined int width, defined int back) : base(0, 0, width, -1, false, 2, 0) {
+            this.back = back
+            this.Categories = new List<string>()
+            this.Headings = new List<UI.Label>()
+            this.Lists = new List<AreaList>()
+            this.categoryOf = new List<int>()
+            this.rowOf = new List<int>()
+            this.Titles = new List<string>()
+        }
+
+        public defined int Count { get { return this.Titles.Count } }
+
+        // Adds the area `title` to `category` (made when it is new: its heading and its list); its index among all areas.
+        public defined int AddArea(string category, string title) {
+            var c = this.Categories.IndexOf(category)
+            if (c < 0) {
+                c = this.Categories.Count
+                this.Categories.Add(category)
+                var heading = new UI.Label(category.ToUpper())
+                heading.FontSize = 11
+                heading.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+                heading.Margin = new UI.Thickness(4, c == 0 ? 2 : 12, 0, 2)
+                this.Add(heading)
+                this.Headings.Add(heading)
+                var list = new AreaList()
+                // (set in below its heading; no frame and no surface of its own: the areas stand on the dialog)
+                list.Margin = new UI.Thickness(10, 0, 0, 0)
+                list.Background = new SolidBrush(this.back)
+                list.Pen = new Pen(this.back, 1)
+                list.FocusPen = new Pen(this.back, 1)
+                defined int which = c
+                list.OnSelect = func () on this => { this.Chosen(which) }
+                this.Add(list)
+                this.Lists.Add(list)
+            }
+            var rows = 0
+            foreach (k in this.categoryOf) { if (k == c) { rows = rows + 1 } }
+            this.categoryOf.Add(c)
+            this.rowOf.Add(rows)
+            this.Titles.Add(title)
+            this.Lists[c].Add(title)
+            this.Lists[c].Height = (rows + 1) * SectionList.RowHeight() + 2
+            return this.Titles.Count - 1
+        }
+
+        // (the height of a row of the lists: the areas are a little higher than the rows of a plain list)
+        public static defined int RowHeight() { return 26 }
+
+        public string CategoryOf(defined int index) { return index < 0 || index >= this.Titles.Count ? "" : this.Categories[this.categoryOf[index]] }
+
+        // The list and the row of the area `index`.
+        public defined int ListOf(defined int index) { return this.categoryOf[index] }
+        public defined int RowOf(defined int index) { return this.rowOf[index] }
+
+        // the user chose a row of the list of the category `c`
+        undefined Chosen(defined int c) {
+            if (this.syncing) { return }
+            var row = this.Lists[c].SelectedIndex
+            if (row < 0) { return }
+            for (var i = 0; i < this.Titles.Count; i = i + 1) {
+                if (this.categoryOf[i] == c && this.rowOf[i] == row) {
+                    this.Select(i)
+                    var f = this.OnSelect
+                    if (f != undefined) { f() }
+                    return
+                }
+            }
+        }
+
+        // Chooses the area `index`: its row in the list of its category, none in the other lists.
+        public undefined Select(defined int index) {
+            if (index < 0 || index >= this.Titles.Count) { return }
+            this.syncing = true
+            this.SelectedIndex = index
+            for (var c = 0; c < this.Lists.Count; c = c + 1) {
+                var want = c == this.categoryOf[index] ? this.rowOf[index] : -1
+                if (this.Lists[c].SelectedIndex != want) { this.Lists[c].Select(want) }
+            }
+            this.syncing = false
+            this.Invalidate()
+        }
+    }
+}

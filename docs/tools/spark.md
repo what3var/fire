@@ -185,8 +185,22 @@ syntax colours.
   shows where the time went (in the VM the lines with the most instructions, natively the lines that took the longest in microseconds, and how often each
   was entered) and every own file with the counts beside each line - hot lines in
   orange, lines with code that never ran in red (*Only what never ran* lists just those); a click on a line opens it in the editor.
-- **Options** (*Tools > Options...*; also from the end of the setup wizard): the settings of spark for this machine, on pages chosen at the left like the
-  project properties. *General*: the language, the theme, the **window background** of the main window (Mica - the default -, Acrylic or None:
+- **New Project / New Solution** (*File > New > Project...*, *Solution...*; the ☰ menu's *New*; *Add > New Project...* of a solution) and **New File** (a template):
+  every row has **two lines - the title and what it is**. *New File*: the templates and the name. *New Project* (22.12.2026): the templates at the left (the
+  whole description of the chosen one below the list), at the right the **name**, **what is created** and **where**. What is created: *New solution* - the folder of
+  the solution with the project in a sub-folder (`<folder>/<Name>.firesln`, `<folder>/<Name>/<Name>.fireproj`) -, *Add to the solution X* (only while a solution is
+  open; what *New Project...* proposes then) - the project goes into a sub-folder of that solution and into its `projects`, the solution stays open -, or *Project
+  without a solution* - the folder of the project alone. Where: **`<home>/spark/<Name>`** (Windows: `%USERPROFILE%\spark\<Name>`; the folder spark has its templates
+  and samples in). The folder **follows the name** as long as you have not written one of your own (emptying the field makes it follow again); a project that is added
+  to the open solution goes into the solution's folder, the field is fixed then. The line below the field names the files that are made; missing folders are made. A
+  name you wrote stays when another template is chosen.
+- **Options** (*Tools > Options...*; also from the end of the setup wizard): the settings of spark for this machine. At the left the **areas under the headings of
+  their categories** (22.12.2026): a heading (*APPLICATION*, *TOOLS*, *EDITORS*, *EXTENSIONS*) is a caption - it cannot be chosen -, the areas of the category stand
+  below it, set in, and one area of all is chosen: *Application* > *General* (language, theme, window background, file types), *Editor* (font size, tab width);
+  *Tools* > *Boards* (the ESP-IDF and ESP8266_RTOS_SDK folders), *AI Tools*; a page an extension names `Category/Area` (`"page": "Editors/Pixel"`) is the area under
+  that category, any other page of an extension stands under *Extensions*. (Before, the pages were one flat list with the names `Editors/Pixel`, and *General* held
+  the editor and the boards, too.)
+  The settings themselves: *General*: the language, the theme, the **window background** of the main window (Mica - the default -, Acrylic or None:
 opaque; shown at once, kept in `spark.backdrop`; only Windows has these materials - elsewhere the choice is shown but cannot be made, and the window is
 opaque; the dialogs keep acrylic, the panels in windows of their own follow the main window), the welcome window at the start, the engine of a script that is in no project (from `fire.native.json`, VM or native - also
   *Run > Run Engine*), the assistant and the MCP server on or off, the ESP-IDF folder (`spark.idfPath`; empty: spark looks for it - the line below the field says which one it takes), the ESP8266_RTOS_SDK folder of the target `esp8266` (`spark.idf8266Path`; the line below it says which SDK is taken, or that only ESP-IDF is there), and a button that runs the setup wizard again. *Compilers*: a grid with

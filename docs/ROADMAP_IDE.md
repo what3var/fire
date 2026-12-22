@@ -1966,6 +1966,30 @@ danach keine Zeile "teilweise" mehr (einzelne Zeilen bereitstellen ist gestriche
   `F5OverviewTests.TickTasksOfAFile`; erweitert `DevicesTests.SecondLine` (Breite der Kästchen bei 100 bis 200 %, Farben), `GitRepoTests.GraphAndDetails`.
   Nicht geprüft: Windows, macOS, MSVC/tcc/Watcom für die Änderung an `vm_devhost.c`, echte Hardware.
 
+#### Stand F5: schmaler Modus, Neues Projekt, Einstellungen (22.12.2026, "spark 2")
+
+Die Wünsche des Besitzers vom 22.12.2026 ([DECISIONS](DECISIONS.md), "Nachtrag 22.12.2026 (spark 2)" und "(7)"); beschrieben in [spark](tools/spark.md).
+
+* **Menü des schmalen Modus** (`MainWindow.fxml`, `Commands.fire`): *Neu* ist ein Untermenü mit allem, was *Datei > Neu* hat (die Dokumente, *Projekt...*,
+  *Solution...*), *Hilfe* ein Untermenü mit den Zeilen des Hilfe-Menüs (auch denen der Erweiterungen). **Öffnen - gemessen:** vorher öffnete der schmale Modus eine
+  `.fireproj`/`.firesln` als Textdokument und blieb schmal; jetzt wird sie als Projekt geöffnet (voller Modus, Solution Explorer), der Dateidialog bietet sie an.
+* **Markdown-Editor im schmalen Modus** (`spark.api` 1.12: `ToolItem.Place`, `ChoiceIcons`, `IconOnly`; `Workbench.EditorPlaced`): die **Ansicht** bleibt in der
+  Pille der Titelleiste; die **Werkzeuge des Canvas** (Auswählen bis Verbinden, Einbetten, Einpassen) stehen rechts in der Titelleiste **als Symbole**; die
+  **Bearbeitungswerkzeuge** (Überschrift, Fett ... Linie, dazu Farbe, Füllung, Löschen) stehen wieder in einer **Leiste im Editor**. *Farbe* ist der Umriss eines
+  Rechtecks in der gewählten Farbe, *Füllung* ein mit der gewählten Füllung gefülltes Rechteck; beide folgen der Wahl.
+* **Neues Projekt** (`TemplateDialog`, `TwoLineList`): jede Zeile zweizeilig (Titel, Beschreibung) - Vorlagen und die Art (*Neue Solution*, *Zur Solution X
+  hinzufügen*, *Projekt ohne Solution*); Vorlagen links mit der ganzen Beschreibung der gewählten darunter, rechts Name, Art, Speicherort und die Zeile mit den
+  Dateien, die entstehen. Der Speicherort ist `<home>/spark/<Name>` und **folgt dem Namen**, bis der Benutzer selbst einen Ordner schreibt; das Projekt einer
+  Solution liegt in einem Unterordner (`<Ordner>/<Name>/`). Neu dabei: *Neues Projekt...* bei offener Solution fügt das Projekt der Solution hinzu (vorher entstand
+  daneben ein Projekt, das statt der Solution geöffnet wurde).
+* **Einstellungen** (`SettingsDialog`, `SectionList`): links feste Überschriften der Kategorien (nicht wählbar), darunter eingerückt die wählbaren Bereiche - je
+  Kategorie eine eigene Liste, genau ein Bereich ist gewählt. *Allgemein* ist dafür geteilt: *Anwendung* > *Allgemein*, *Editor*; *Werkzeuge* > *Boards*,
+  *KI-Werkzeuge*; Seiten von Erweiterungen mit `Kategorie/Bereich` unter ihrer Kategorie, sonst unter *Erweiterungen*.
+* **Geprüft** (Linux, headless, je Klasse): `SmallMenuTests` 3 von 3 (Bilder `small-menu-new`, `small-markdown-tools`), `DialogDesignTests` 3 von 3 (Bilder
+  `new-project`, `new-file`, `settings-areas`), dazu `ServicesTests` 16, `F1Tests` 12, `AssistantTests` 8, `McpTests` 3, `TemplatesTests` 3, `ExplorerMenuTests` 16,
+  `FrameTests` 14, `DialogCommandTests` 3, `ExtTests` 7, `ToolbarTests` 12, `MarkdownFormatTests` 5, `spark.api` 10 - alle grün; `F3Tests` 1 von 7 (wie vorher: ein
+  Plugin lässt sich mit tcc nicht bauen). Nicht geprüft: Windows, macOS.
+
 #### Stand F5: Assistent (14.12.2026)
 
 spark in fire startet den Assistenten wie der C#-spark (`MainWindow.Assistant`, `AssistantNative`; [assistant](ai/assistant.md), [spark.md](tools/spark.md)):

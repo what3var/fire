@@ -148,6 +148,9 @@ mathkit/
 
 ## Editing templates
 
+spark's *New Project* and *New File* dialogs show every template with its title and, in a second line, its `description`; a new solution or project goes to
+`~/spark/<Name>` unless another folder is written ([spark](spark.md), *New Project / New Solution*).
+
 *File > Templates* in the editor:
 
 * **Open Template...** - the flat list of all templates (code and project, the program's, yours and those of packages); the files of the chosen one (and its `template.json`) open in the **plain text
