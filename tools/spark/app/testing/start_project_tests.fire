@@ -1,0 +1,107 @@
+// The start project in the window (docs/tools/spark.md, "The start project"): Set as Start Project writes "startup" into the solution file, a
+// start project that leaves the solution takes it away again, and Start runs the start project from every file of the solution - only a script
+// that belongs to no project runs on its own. Ported from the C# test program (fire.Testing/StartProjectTests.cs, commit 82101ed8): the German
+// titles of its checks are the messages. What forge plans (the start project without "startup", the build order) and Clean:
+// services/testing/start_clean_tests.fire. Headless, against the real forge.
+#import "testing"
+#import "filesystem"
+
+class StartProjectTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    static string Write(string root, string rel, string text) {
+        var full = IO.Path.Combine(root, rel)
+        var dir = IO.Path.GetDirectoryName(full)
+        if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+        IO.File.WriteAllText(full, text)
+        return full
+    }
+
+    static string Make(string name) {
+        var root = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-" + name)
+        if (IO.Directory.Exists(root)) { IO.Directory.Delete(root, true) }
+        StartProjectTests.Write(root, "Lib/Lib.fireproj", "{ \"name\": \"Lib\", \"type\": \"library\" }")
+        StartProjectTests.Write(root, "Lib/lib.fire", "namespace Lib {\n    class G { public static string Hi() { return \"hi\" } }\n}\n")
+        StartProjectTests.Write(root, "App/App.fireproj", "{ \"name\": \"App\", \"references\": [ { \"project\": \"../Lib/Lib.fireproj\" } ] }")
+        StartProjectTests.Write(root, "App/main.fire", "#import \"Lib\"\nprint(\"app says \" + Lib.G.Hi())\n")
+        StartProjectTests.Write(root, "Tool/Tool.fireproj", "{ \"name\": \"Tool\", \"references\": [ { \"project\": \"../Lib/Lib.fireproj\" } ] }")
+        StartProjectTests.Write(root, "Tool/main.fire", "print(\"the tool ran\")\n")
+        StartProjectTests.Write(root, "scratch.fire", "print(\"the script ran alone\")\n")
+        StartProjectTests.Write(root, "README.md", "# the solution\n")
+        StartProjectTests.Write(root, "Demo.firesln", "{ \"format\": 1, \"name\": \"Demo\", \"projects\": [\"App/App.fireproj\", \"Lib/Lib.fireproj\", \"Tool/Tool.fireproj\"] }")
+        return root
+    }
+
+    static string Startup(SparkApp.MainWindow w) {
+        var p = w.Explorer.StartupProject
+        return p == undefined ? "" : p.Name
+    }
+
+    [Test "Set as Start Project writes \"startup\" into the solution file and leaves the rest; it is read again; a start project that is removed takes \"startup\" out (5 checks)"]
+    undefined SaveAndLoad() {
+        var root = StartProjectTests.Make("startup-save")
+        var sln = IO.Path.Combine(root, "Demo.firesln")
+        var w = Fixture.Opened("startup-save", sln)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("App", StartProjectTests.Startup(w), "ohne startup: das erste Programm der Mappe ist das Startprojekt")
+        Testing.Assert.AreEqual("", w.Explorer.SetStartup("Tool"))
+        var text = IO.File.ReadAllText(sln)
+        Testing.Assert.IsTrue(text.Contains("\"startup\": \"Tool\""), "SetStartup schreibt \"startup\" mit dem Namen in die Mappendatei: " + text)
+        Testing.Assert.IsTrue(text.Contains("\"App/App.fireproj\"") && text.Contains("\"name\": \"Demo\"") && text.Contains("\"format\": 1"), "SetStartup laesst die anderen Eintraege der Datei stehen: " + text)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return StartProjectTests.Startup(this) == "Tool" && this.Explorer.Plan.Startup == "Tool" }, 60000), "gespeichertes Startprojekt wird wieder geladen")
+        // (FireSolution: startup im JSON hin und zurueck - the solution file is edited as text and read by forge: written and read again above)
+        Testing.Assert.AreEqual("", w.Explorer.Menu.RemoveFromSolution(w.Explorer.Plan.Project("Tool")))
+        Testing.Assert.IsFalse(IO.File.ReadAllText(sln).Contains("startup"), "ein entferntes Startprojekt nimmt startup aus der Datei: " + IO.File.ReadAllText(sln))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plan.Projects.Count == 2 && StartProjectTests.Startup(this) == "App" }, 60000), "ein entferntes Startprojekt nimmt startup aus der Datei")
+        // another project that leaves does not touch "startup"
+        Testing.Assert.AreEqual("", w.Explorer.SetStartup("App"))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plan.Startup == "App" && !this.Services.Plans.IsBusy }, 60000))
+        Testing.Assert.AreEqual("", w.Explorer.Menu.RemoveFromSolution(w.Explorer.Plan.Project("Lib")))
+        Testing.Assert.IsTrue(IO.File.ReadAllText(sln).Contains("\"startup\": \"App\""), IO.File.ReadAllText(sln))
+        IO.Directory.Delete(root, true)
+    }
+
+    static string RunFrom(SparkApp.MainWindow w, string file) {
+        if (file != undefined) { Testing.Assert.IsTrue(w.OpenPath(file), file) }
+        SparkShots.Settle(w)
+        w.output.SetText("")
+        w.Runner.Start(false)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.State == "ended" }, 120000), "Run: " + w.Runner.State + " " + w.output.Text)
+        return w.output.Text
+    }
+
+    [Test "Start runs the start project from a file of another project, of the library and from a note; a script that belongs to no project runs alone (5 checks)"]
+    undefined StartRuns() {
+        var root = StartProjectTests.Make("startup-run")
+        StartProjectTests.Write(root, "Demo.firesln", "{ \"format\": 1, \"name\": \"Demo\", \"projects\": [\"App/App.fireproj\", \"Lib/Lib.fireproj\", \"Tool/Tool.fireproj\"], \"startup\": \"Tool\" }")
+        var w = Fixture.Opened("startup-run", IO.Path.Combine(root, "Demo.firesln"))
+        w.Runner.ConsoleWindows = false
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(Fixture.Has(StartProjectTests.RunFrom(w, undefined), "the tool ran"), "Start ohne Dokument: das Startprojekt: " + w.output.Text)
+        var fromApp = StartProjectTests.RunFrom(w, IO.Path.Combine(root, "App", "main.fire"))
+        Testing.Assert.IsTrue(!w.Runner.RunsAlone() && Fixture.Has(fromApp, "the tool ran") && !Fixture.Has(fromApp, "app says"), "Start aus einer Datei eines anderen Programms der Mappe: das Startprojekt: " + fromApp)
+        Testing.Assert.IsTrue(Fixture.Has(StartProjectTests.RunFrom(w, IO.Path.Combine(root, "Lib", "lib.fire")), "the tool ran"), "Start aus einer Datei der Bibliothek: das Startprojekt: " + w.output.Text)
+        Testing.Assert.IsTrue(Fixture.Has(StartProjectTests.RunFrom(w, IO.Path.Combine(root, "README.md")), "the tool ran"), "Start aus einer Notiz oder einem anderen Dokument: das Startprojekt: " + w.output.Text)
+        var alone = StartProjectTests.RunFrom(w, IO.Path.Combine(root, "scratch.fire"))
+        Testing.Assert.IsTrue(w.Runner.RunsAlone() && Fixture.Has(alone, "the script ran alone") && !Fixture.Has(alone, "the tool ran"), "ein Skript, das zu keinem Projekt gehoert, laeuft allein: " + alone)
+        IO.Directory.Delete(root, true)
+    }
+
+    [Test "Clean in the window: the build folders go and are told in the Output panel, a build folder that holds a source stays and is told"]
+    undefined CleanInTheWindow() {
+        var root = StartProjectTests.Make("startup-clean")
+        StartProjectTests.Write(root, "Tool/bin/linux-dbg/Tool", "binary")
+        StartProjectTests.Write(root, "Tool/obj/native/libx.a", "lib")
+        StartProjectTests.Write(root, "App/bin/kept.fire", "print(1)\n")
+        StartProjectTests.Write(root, "App/obj/x.o", "o")
+        var w = Fixture.Opened("startup-clean", IO.Path.Combine(root, "Demo.firesln"))
+        SparkShots.Settle(w)
+        w.Runner.Clean(true)
+        Testing.Assert.IsTrue(!IO.Directory.Exists(IO.Path.Combine(root, "Tool", "bin")) && !IO.Directory.Exists(IO.Path.Combine(root, "Tool", "obj")) && !IO.Directory.Exists(IO.Path.Combine(root, "App", "obj")),
+            "Clean entfernt bin/ und obj/ des Projekts")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(root, "App", "bin/kept.fire")) && IO.File.Exists(IO.Path.Combine(root, "App", "main.fire")), "Clean laesst einen Ordner stehen, der eine Quelle des Projekts enthaelt")
+        Testing.Assert.IsTrue(Fixture.Has(w.buildLog.Text, "bin/kept.fire") && Fixture.Has(w.buildLog.Text, I18n.Format("spark", "build.cleaned", "removed", 3, "kept", 1)), w.buildLog.Text)
+        IO.Directory.Delete(root, true)
+    }
+}

@@ -548,6 +548,9 @@ namespace SparkApp {
                 var n = t.RemoveFromArray("projects", rel)
                 if (n == 0) { n = t.RemoveFromArray("projects", "./" + rel) }
                 if (n == 0) { return I18n.Format("spark", "explorer.projectNotListed", "name", project.Name) }
+                // (the start project that leaves takes "startup" with it: the solution starts its first program again)
+                var startup = t.Member("startup")
+                if (startup != undefined && startup.Trim().ToLower() == Spark.Services.JsonWriter.Quote(project.Name).ToLower()) { t.RemoveMember("startup") }
                 SparkApp.Explorer.Save(plan.SolutionPath, t)
             } catch (Exception e) {
                 var why = I18n.Format("spark", "status.fileFailed", "reason", e.Message)

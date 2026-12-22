@@ -1,0 +1,98 @@
+// Which project Start runs from the active file, and Clean (docs/tools/spark.md, "The start project" and "Build, Build Solution and Clean").
+#import "filesystem"
+
+namespace Spark.Services {
+    /// <summary>What Start runs while a file is the active document: the start project of the solution for every file that belongs to it - a file of any
+    /// of its projects, a project file, the solution file, notes and other documents -, without a solution the project itself. Only a fire source
+    /// that belongs to no project (and a script without a file) runs on its own.</summary>
+    class StartTarget {
+        /// Whether a path is a fire source by its name.
+        public static bool IsSource(string path) { return path != undefined && path.ToLower().EndsWith(".fire") }
+
+        /// The name of the project Start runs (`plan`: of the open solution or project, undefined: nothing is open; `file`: the active document's
+        /// file, undefined or "": none; `isScript`: the document is fire code). undefined: no project - the script runs alone, or there is nothing.
+        public static string ProjectFor(SolutionPlan plan, string file, bool isScript = false) {
+            if (plan == undefined || plan.Projects.Count == 0) { return undefined }
+            var startup = StartTarget.StartupOf(plan)
+            if (file == undefined || file == "") { return isScript ? undefined : startup }
+            var full = IO.Path.GetFullPath(file)
+            if ((isScript || StartTarget.IsSource(full)) && StartTarget.Holder(plan, full) == undefined) { return undefined }
+            return startup
+        }
+
+        /// The start project of a plan: the one forge names (the "startup" of the solution, else its first program), else the first project.
+        public static string StartupOf(SolutionPlan plan) {
+            if (plan == undefined) { return undefined }
+            if (plan.Startup != undefined && plan.Project(plan.Startup) != undefined) { return plan.Startup }
+            foreach (p in plan.Projects) { if (p.Type != "library") { return p.Name } }
+            return plan.Projects.Count > 0 ? plan.Projects[0].Name : undefined
+        }
+
+        // the project that compiles or tests the file (the paths of a plan are written with "/")
+        static PlanProject Holder(SolutionPlan plan, string full) {
+            var a = full.Replace("\\", "/")
+            foreach (p in plan.Projects) {
+                foreach (f in p.Files) { if (f.Replace("\\", "/") == a) { return p } }
+                foreach (f in p.TestFiles) { if (f.Replace("\\", "/") == a) { return p } }
+            }
+            return undefined
+        }
+    }
+
+    /// <summary>What ProjectClean.Clean did: the folders it removed, and those it left ("folder: why").</summary>
+    class CleanResult {
+        public List<string> Removed
+        public List<string> Kept
+        construct() {
+            this.Removed = new List<string>()
+            this.Kept = new List<string>()
+        }
+    }
+
+    /// <summary>Clean: removes the build folders of a project (bin/, obj/), nothing else. A build folder that holds a file the project compiles, a
+    /// test of it, any fire source or a project or solution file is no build folder (builds write none of them): it stays and is reported. A build
+    /// folder that is a link: the link is removed, not what it points to (IO.Directory.Delete does that).</summary>
+    class ProjectClean {
+        /// The folders below a project folder that builds write into.
+        public static List<string> BuildFolders() { return new List<string>(["bin", "obj"]) }
+
+        public static CleanResult Clean(PlanProject project) {
+            var result = new CleanResult()
+            foreach (name in ProjectClean.BuildFolders()) {
+                var folder = IO.Path.Combine(project.Directory, name)
+                if (!IO.Directory.Exists(folder)) { continue }
+                var source = ProjectClean.SourceIn(project, folder)
+                if (source != undefined) {
+                    result.Kept.Add(folder + ": it holds " + source + ", which is no build output - delete it yourself if it is one.")
+                    continue
+                }
+                try {
+                    IO.Directory.Delete(folder, true)
+                    result.Removed.Add(folder)
+                } catch (Exception e) { result.Kept.Add(folder + ": " + e.Message) }
+            }
+            return result
+        }
+
+        /// The first file in `folder` that no build wrote (from the project folder, with "/"): a source or a test of the project, a fire source, a
+        /// project or solution file. undefined: none.
+        public static string SourceIn(PlanProject project, string folder) {
+            var prefix = IO.Path.GetFullPath(folder).Replace("\\", "/")
+            while (prefix.EndsWith("/")) { prefix = prefix.Substring(0, prefix.Length - 1) }
+            prefix = prefix + "/"
+            var cut = prefix.Length - IO.Path.GetFileName(folder).Length - 1
+            foreach (f in project.Files) { if (f.Replace("\\", "/").StartsWith(prefix)) { return f.Replace("\\", "/").Substring(cut) } }
+            foreach (f in project.TestFiles) { if (f.Replace("\\", "/").StartsWith(prefix)) { return f.Replace("\\", "/").Substring(cut) } }
+            List<string> files = undefined
+            try { files = IO.Directory.GetFiles(folder, "*", IO.SearchOption.AllDirectories) } catch (Exception e) { return undefined }
+            foreach (f in files) {
+                var lower = f.ToLower()
+                if (lower.EndsWith(".fire") || lower.EndsWith(".fireproj") || lower.EndsWith(".firesln")) {
+                    var full = IO.Path.GetFullPath(f).Replace("\\", "/")
+                    return full.StartsWith(prefix) ? full.Substring(cut) : full
+                }
+            }
+            return undefined
+        }
+    }
+}

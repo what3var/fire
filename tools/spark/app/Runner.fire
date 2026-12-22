@@ -82,8 +82,19 @@ namespace SparkApp {
         // folder). undefined: nothing to run. Its unsaved text goes to forge as an overlay (Overlays), it is not saved.
         string Target() {
             if (this.forcedTarget != undefined) { return this.forcedTarget }
-            if (this.bench.Explorer.IsOpen) { return this.bench.Explorer.Workspace }
+            if (this.bench.Explorer.IsOpen && !this.RunsAlone()) { return this.bench.Explorer.Workspace }
             return this.ActiveFile()
+        }
+
+        // Whether the active document is a script that belongs to no project of the open solution or project: it runs on its own
+        // (Spark.Services.StartTarget). While the plan is not there yet, nothing runs alone.
+        public bool RunsAlone() {
+            var d = this.bench.Active
+            var plan = this.bench.Explorer.Plan
+            if (d == undefined || plan == undefined || !this.bench.Explorer.IsOpen) { return false }
+            var script = Spark.Services.StartTarget.IsSource(d.Doc.Path != "" ? d.Doc.Path : d.Doc.Title)
+            if (!script) { return false }
+            return Spark.Services.StartTarget.ProjectFor(plan, d.Doc.Path, true) == undefined
         }
 
         // The file of the active document (one without a file is written to the temporary folder), saved into the editor's document first; undefined:
@@ -167,7 +178,7 @@ namespace SparkApp {
         List<string> overlayFiles
         public defined int OverlaysUsed = 0
 
-        undefined DropOverlays() {
+        public undefined DropOverlays() {
             foreach (f in this.overlayFiles) {
                 try { if (IO.File.Exists(f)) { IO.File.Delete(f) } } catch (Exception e) { }
             }
@@ -702,17 +713,16 @@ namespace SparkApp {
             defined int kept = 0
             foreach (p in plan.Projects) {
                 if (!solution && p.Name != only) { continue }
-                foreach (name in ["bin", "obj"]) {
-                    var folder = IO.Path.Combine(p.Directory, name)
-                    if (!IO.Directory.Exists(folder)) { continue }
-                    try {
-                        IO.Directory.Delete(folder, true)
-                        removed = removed + 1
-                        this.Log(I18n.Format("spark", "build.cleanRemoved", "folder", folder))
-                    } catch (Exception e) {
-                        kept = kept + 1
-                        this.Log(I18n.Format("spark", "build.cleanKept", "folder", folder, "reason", e.Message))
-                    }
+                // (never a source: a build folder that holds one stays and is told - Spark.Services.ProjectClean)
+                var done = Spark.Services.ProjectClean.Clean(p)
+                foreach (folder in done.Removed) {
+                    removed = removed + 1
+                    this.Log(I18n.Format("spark", "build.cleanRemoved", "folder", folder))
+                }
+                foreach (line in done.Kept) {
+                    kept = kept + 1
+                    var cut = line.IndexOf(": ")
+                    this.Log(I18n.Format("spark", "build.cleanKept", "folder", line.Substring(0, cut), "reason", line.Substring(cut + 2)))
                 }
             }
             var text = I18n.Format("spark", "build.cleaned", "removed", removed, "kept", kept)
