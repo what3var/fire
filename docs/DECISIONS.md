@@ -57,6 +57,23 @@ Geometrieprüfungen; (9) `ForgeReportTests`: ein abstürzendes forge und die Esk
 von `tests/bench` in den VM-Modi debug/release/performance mit `--check`; `tests/bench/compare/run.sh` misst nur release und nativ. Ob etwas
 davon nach fire portiert wird, entscheidet der Besitzer.
 
+### Nachtrag 22.12.2026 (4): `is temporary`, Verfeinerungen
+
+**Fragen** ([IS_TEMPORARY](spec/IS_TEMPORARY.md) Abschnitt 4): (1) Zählt ein frisches Argument (`f(new X())`) auch als temporär? (2) Werte
+ohne Besitzer (Zahlen, Strings): Compilerfehler, wo der Typ bekannt ist, und `false` hinter `any`, oder immer `false`? (3) Soll stattdessen
+`try x.TakeTo(obj)` auch Temporäre des Aufrufers nehmen (Vorschlag: nein)?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Verfeinerungen zu is temporary:
+1: frische argumente sollten eigentlich im lokalen scope landen und werden schon von try take genommen. "is temporary" wäre da false. Haben
+wir schon "is local" (wäre da true) und "is global"? (wieder false)
+
+2: So würde ich es machen. Compile error wo der typ bekannt ist, hinter einem any ergibt die prüfung false.
+
+3: Das würde ich schon durchaus so bauen. also dass try take auch temporaries mitnimmt."**
+
+Stand: nicht gebaut; eingereiht nach den Überladungen. `is local` und `is global` gibt es heute nicht (die Besitz-Tests sind `is from`,
+`is under`, `is alive`, SPEC 6); ob sie dazukommen, ist offen.
+
 ### Nachtrag 22.12.2026 (3): `is temporary`, `Linq.Repeat`, offene Punkte der Typisierung, Prüfungen von spark, Typen in Solutions
 
 **Fragen:** Zu linq: ein frischer Empfänger (`[3, 1, 2].OrderBy(...)`) gehört den Temporären der Anweisung beim Aufrufer; das `Query` hält ihn

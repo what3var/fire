@@ -51,3 +51,18 @@ class extends T[] {
    (proposed), or always `false`?
 3. **A shorthand:** should `try x.TakeTo(obj)` itself also take a temporary of the caller, so existing code such as `Linq.From` covers
    receivers without a new test? Proposed: no - `try` keeps its meaning "only what the running call owns"; `is temporary` is the explicit way.
+
+## 5. Decided on 22 December 2026 (DECISIONS, Nachtrag 22.12.2026 (4))
+
+1. **A fresh argument is not temporary.** It belongs to the scope of the call (a local scope) and `try x.TakeTo` takes it already;
+   `x is temporary` is `false` for it. So `is temporary` is true exactly for a value that belongs to the statement temporaries of a scope
+   (the caller's included). This replaces the second bullet of section 2.
+2. **Values without an owner:** a compile error where the type is known, `false` behind `any`.
+3. **`try x.TakeTo(obj)` also takes a temporary:** besides what the running call owns, it moves a value that belongs to statement
+   temporaries (a fresh receiver, the result of a call passed straight on) and gives `true`. So `Linq.From` and every
+   `construct(source) { try source.TakeTo(this) }` keep a fresh receiver without a new test. This replaces point 3 of section 4.
+
+Asked by the owner and open: `x is local` (true for a value a scope of the running call owns - a local, a fresh argument) and
+`x is global` (true for a value the global scope owns) do not exist today; the ownership tests are `is from`, `is under` and `is alive`
+(SPEC 6).
+
