@@ -65,4 +65,9 @@ print(Linq.From(nums).Sum())                       // 28
 print(Linq.Range(1, 5).Select(n => n * n).Aggregate(0, (acc, n) => acc + n))   // 55
 ```
 
-All methods are in [arrays and lists](../language/07-arrays-and-lists.md#queries-import-linq).
+Ordering is as in C#: `OrderBy`/`OrderByDescending`/`Order()`/`OrderDescending()` give an ordered query (`OrderedQuery<T>`, an
+`IOrderedEnumerable<T>`) that takes further keys with `ThenBy`/`ThenByDescending`; nothing is sorted before the result is enumerated, and the
+source is never changed (`pets.OrderBy(p => p.price).ThenByDescending(p => p.age).ToList()`).
+
+All methods are in [arrays and lists](../language/07-arrays-and-lists.md#queries-import-linq), ordering in
+[Ordering](../language/07-arrays-and-lists.md#ordering).

@@ -212,8 +212,13 @@ class Linq {
     }
 
     // Stable sorting (merge sort): returns the `items` in the order of the `keys` (arrays of equal length)
-    public static any Sort(any items, any keys, bool desc) {
+    public static any Sort(any items, any keys, bool desc) { return Linq.SortBy(items, [keys], [desc]) }
+
+    // Stable sorting by several keys: `columns[c]` holds the keys of rank `c` (one per item), `descs[c]` its direction; a later column
+    // decides only where all earlier ones are equal, and items equal in every column keep the order they came in
+    public static any SortBy(any items, any columns, any descs) {
         any n = items.length
+        any ranks = columns.length
         var idx = new int[n]
         var tmp = new int[n]
         for (var i = 0; i < n; i = i + 1) { idx[i] = i }
@@ -229,8 +234,14 @@ class Linq {
                 var b = mid
                 var k = lo
                 while (a < mid && b < hi) {
+                    // (the right one goes first only when it is strictly before the left one: that keeps the sort stable)
                     var takeRight = false
-                    if (desc) { takeRight = keys[idx[a]] < keys[idx[b]] } else { takeRight = keys[idx[b]] < keys[idx[a]] }
+                    for (var c = 0; c < ranks; c = c + 1) {
+                        any ka = columns[c][idx[a]]
+                        any kb = columns[c][idx[b]]
+                        if (ka < kb) { takeRight = descs[c] == true; break }
+                        if (kb < ka) { takeRight = descs[c] == false; break }
+                    }
                     if (takeRight) { tmp[k] = idx[b]; b = b + 1 } else { tmp[k] = idx[a]; a = a + 1 }
                     k = k + 1
                 }
@@ -245,6 +256,62 @@ class Linq {
         for (var i = 0; i < n; i = i + 1) { result[i] = items[idx[i]] }
         return result
     }
+}
+
+// What an ordered query sorts by: the source (a lambda without parameters that supplies a fresh raw enumerator) and the key lambdas with their
+// directions, the primary one first. Nothing is sorted here - `Enumerator()` gives an enumerator that sorts when it is first moved.
+class LinqOrder {
+    any source
+    any keys    // (lambda<T> of the query: kept as any, see LinqWhereEnumerator)
+    any descs
+    construct(any source, any keys, any descs) { this.source = take source; this.keys = take keys; this.descs = take descs }
+    public IEnumerator<any> Enumerator() {
+        any s = this.source
+        return new LinqOrderedEnumerator(s()!generic IEnumerator, this)
+    }
+    // Everything `inner` still supplies, sorted: every key is computed once per element
+    public any Sorted(generic IEnumerator inner) {
+        var read = new List<any>()
+        while (inner.MoveNext()) { read.Add(inner.GetCurrent()) }
+        any n = read.Count
+        var items = new class[n]
+        for (var i = 0; i < n; i = i + 1) { items[i] = read[i] }
+        any ranks = this.keys.length
+        var columns = new class[ranks]
+        for (var c = 0; c < ranks; c = c + 1) {
+            any key = this.keys[c]
+            var column = new class[n]
+            for (var i = 0; i < n; i = i + 1) { column[i] = key(items[i]) }
+            columns[c] = take column
+        }
+        return Linq.SortBy(items, columns, this.descs)
+    }
+    // This order with one more key after its own (copies: the new order outlives this one)
+    public LinqOrder Then(any key, bool desc) {
+        any n = this.keys.length
+        var keys = new class[n + 1]
+        var descs = new bool[n + 1]
+        for (var i = 0; i < n; i = i + 1) { keys[i] = copy this.keys[i]; descs[i] = this.descs[i]!bool }
+        keys[n] = copy key
+        descs[n] = desc
+        return new LinqOrder(copy this.source, keys, descs)
+    }
+}
+
+// The enumerator of an ordered query: the first MoveNext() reads the whole source and sorts it
+class LinqOrderedEnumerator : IEnumerator<any> {
+    generic IEnumerator inner
+    LinqOrder order   // (of the query: not owned)
+    any items
+    defined int pos
+    construct(generic IEnumerator inner, LinqOrder order) { this.inner = inner; this.order = order; this.pos = -1; inner.TakeTo(this) }
+    public bool MoveNext() {
+        if (this.items == undefined) { this.items = this.order.Sorted(this.inner) }
+        if (this.pos + 1 >= this.items.length) { return false }
+        this.pos = this.pos + 1
+        return true
+    }
+    public any GetCurrent() { return this.items[this.pos] }
 }
 
 // The enumerator of a `Query<T>`: an `IEnumerator<T>` around the raw one of its operators (a raw enumerator is an `IEnumerator<any>`, which does
@@ -333,6 +400,18 @@ class Query<T> : IEnumerable<T> {
         return query
     }
 
+    // ---- ordering (deferred as the lazy operators: nothing is sorted before the result is enumerated, every pass reads the source again;
+    //      `ThenBy`/`ThenByDescending` of the result add further keys)
+    public OrderedQuery<T> OrderBy(any lambda<T> key) { return this.Ordered(key, false) }
+    public OrderedQuery<T> OrderByDescending(any lambda<T> key) { return this.Ordered(key, true) }
+    public OrderedQuery<T> Order() { return this.Ordered((T x) => x, false) }
+    public OrderedQuery<T> OrderDescending() { return this.Ordered((T x) => x, true) }
+    OrderedQuery<T> Ordered(any key, bool desc) {
+        var keys = new class[1]
+        keys[0] = copy key
+        return new OrderedQuery<T>(new LinqOrder(copy this.factory, keys, [desc]))
+    }
+
     // ---- eager operators (work on a copy, return a Query again)
     // (a query of this element type over a collection built for it: the query owns it - a `Query<T>`, not the raw form, whatever array holds the elements)
     Query<T> Owning(any items) {
@@ -340,14 +419,6 @@ class Query<T> : IEnumerable<T> {
         var query = new Query<T>(func () on s => Linq.Iter(this))
         items.TakeTo(query)
         return query
-    }
-    public Query<T> OrderBy(any lambda<T> key) { return this.Ordered(key, false) }
-    public Query<T> OrderByDescending(any lambda<T> key) { return this.Ordered(key, true) }
-    Query<T> Ordered(any key, bool desc) {
-        var items = this.ToArray()
-        var keys = new class[items.length]
-        for (var i = 0; i < items.length; i = i + 1) { keys[i] = key(items[i]) }
-        return this.Owning(Linq.Sort(items, keys, desc))
     }
     public Query<T> Reverse() {
         var items = this.ToArray()
@@ -487,6 +558,24 @@ class Query<T> : IEnumerable<T> {
         return s
     }
 }
+
+// The result of an ordering operator, as in C#: a sequence that is sorted when it is enumerated and that takes further keys.
+interface IOrderedEnumerable<out T> : IEnumerable<T> {
+    IOrderedEnumerable<T> ThenBy(any lambda<T> key)
+    IOrderedEnumerable<T> ThenByDescending(any lambda<T> key)
+}
+
+// A `Query<T>` (every operator of it) whose elements come sorted: `OrderBy`/`OrderByDescending`/`Order`/`OrderDescending` return it.
+// `ThenBy`/`ThenByDescending` give a new one with one more key, which decides where all keys before it are equal.
+class OrderedQuery<T> : Query<T>, IOrderedEnumerable<T> {
+    LinqOrder order
+
+    construct(LinqOrder order) : base(func () on order => this.Enumerator()) { this.order = order; order.TakeTo(this) }
+
+    public OrderedQuery<T> ThenBy(any lambda<T> key) { return new OrderedQuery<T>(this.order.Then(key, false)) }
+    public OrderedQuery<T> ThenByDescending(any lambda<T> key) { return new OrderedQuery<T>(this.order.Then(key, true)) }
+}
+
 class extends List<T> {
     public Query<T> Where(bool lambda<T> pred) { return Linq.From(this).Where(pred) }
     Query<R> Select<R>(R lambda<T> fn) { return Linq.From(this).Select(fn) }
@@ -500,8 +589,10 @@ class extends List<T> {
     public Query<T> SkipWhile(bool lambda<T> pred) { return Linq.From(this).SkipWhile(pred) }
     Query<T> Concat(IEnumerable<T> other) { return Linq.From(this).Concat(other) }
     Query<R> Zip<U, R>(IEnumerable<U> other, R lambda<T, U> fn) { return Linq.From(this).Zip(other, fn) }
-    public Query<T> OrderBy(any lambda<T> key) { return Linq.From(this).OrderBy(key) }
-    public Query<T> OrderByDescending(any lambda<T> key) { return Linq.From(this).OrderByDescending(key) }
+    public OrderedQuery<T> OrderBy(any lambda<T> key) { return Linq.From(this).OrderBy(key) }
+    public OrderedQuery<T> OrderByDescending(any lambda<T> key) { return Linq.From(this).OrderByDescending(key) }
+    public OrderedQuery<T> Order() { return Linq.From(this).Order() }
+    public OrderedQuery<T> OrderDescending() { return Linq.From(this).OrderDescending() }
     public Query<T> Reverse() { return Linq.From(this).Reverse() }
     public Query<T> Distinct() { return Linq.From(this).Distinct() }
     T[] ToArray() { return Linq.From(this).ToArray() }
@@ -545,8 +636,10 @@ class extends T[] {
     public Query<T> SkipWhile(bool lambda<T> pred) { return Linq.From(this).SkipWhile(pred) }
     Query<T> Concat(IEnumerable<T> other) { return Linq.From(this).Concat(other) }
     Query<R> Zip<U, R>(IEnumerable<U> other, R lambda<T, U> fn) { return Linq.From(this).Zip(other, fn) }
-    public Query<T> OrderBy(any lambda<T> key) { return Linq.From(this).OrderBy(key) }
-    public Query<T> OrderByDescending(any lambda<T> key) { return Linq.From(this).OrderByDescending(key) }
+    public OrderedQuery<T> OrderBy(any lambda<T> key) { return Linq.From(this).OrderBy(key) }
+    public OrderedQuery<T> OrderByDescending(any lambda<T> key) { return Linq.From(this).OrderByDescending(key) }
+    public OrderedQuery<T> Order() { return Linq.From(this).Order() }
+    public OrderedQuery<T> OrderDescending() { return Linq.From(this).OrderDescending() }
     public Query<T> Reverse() { return Linq.From(this).Reverse() }
     public Query<T> Distinct() { return Linq.From(this).Distinct() }
     T[] ToArray() { return Linq.From(this).ToArray() }

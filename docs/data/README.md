@@ -243,6 +243,8 @@ List<Person> london = await db.From<Person>().Where(p => p.city == "London").ToL
 
 - `Where` (several: all must hold), `OrderBy`/`OrderByDescending`, `ThenBy`/`ThenByDescending`, `Skip`, `Take`; nothing runs before an end: `ToList`,
   `First` (a `Data.DataException` when there is no row), `FirstOrDefault` (undefined), `Count`, `Any`, `Delete`, `ToSql` (the SQL and its parameters).
+  (The queries of `linq` over arrays and lists order with the same names - `OrderBy`, `ThenBy`, ... - in memory:
+  [Ordering](../language/07-arrays-and-lists.md#ordering).)
 - What the lambda takes from the code around it is written with `taking` (`taking min`, like in every lambda: a copy, made with the lambda) - a value
   that does not depend on the object (a variable, a field, the result of a call) is a **parameter** (`?`), its value when the query was written, never text
   in the SQL. A value compared with a column is converted like the mapping does (a `DateTime` to its ISO text, an enum to its name).

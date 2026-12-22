@@ -392,10 +392,44 @@ lambda takes `(any x)` or leaves the type away.
 | start | `Linq.From(x)`, `Linq.Range(start, count)`, `Linq.Repeat(value, count)` |
 | filter | `Where`, `Take`, `Skip`, `TakeWhile`, `SkipWhile`, `Distinct` |
 | transform | `Select`, `SelectMany`, `Zip`, `Concat`, `Join` |
-| order | `OrderBy`, `OrderByDescending`, `Reverse` |
+| order | `OrderBy`, `OrderByDescending`, `Order`, `OrderDescending`, then `ThenBy`, `ThenByDescending`; `Reverse` |
 | result | `ToArray`, `ToList`, `First`, `FirstOrDefault`, `Last`, `ElementAt`, `ForEach` |
 | test | `Any`, `All`, `Contains`, `Count` |
 | calculate | `Sum`, `Min`, `Max`, `Average`, `Aggregate` |
+
+### Ordering
+
+Ordering works as in C#. `OrderBy(key)` and `OrderByDescending(key)` sort by what the lambda gives for an element, `Order()` and
+`OrderDescending()` by the element itself. They never change the array or list they are called on (there is no sorting `Sort` for arrays in
+linq): the result is an `OrderedQuery<T>` - a `Query<T>` with every method of the table, which is also an `IOrderedEnumerable<T>`. Only this
+ordered type has `ThenBy(key)` and `ThenByDescending(key)`: one more key, which decides where all keys before it are equal. Any number of them
+can follow, each with its own direction. The sort is stable: elements that are equal in every key stay in the order of the source.
+
+```fire
+#import "linq"
+class Pet { public string name; public int price; public int age; construct(string n, int p, int a) { this.name = n; this.price = p; this.age = a } }
+var pets = new List<Pet>()
+pets.Add(new Pet("a", 20, 3)); pets.Add(new Pet("b", 10, 5)); pets.Add(new Pet("c", 20, 1)); pets.Add(new Pet("d", 10, 5))
+var byPrice = pets.OrderBy(p => p.price).ThenByDescending(p => p.age)     // nothing is sorted yet
+pets.Add(new Pet("e", 5, 9))
+print(byPrice.Select(p => p.name).Join(""))     // ebdac - "e" is there; b and d are equal in both keys and keep their order
+int nums[] = [5, 3, 8, 1]
+print(nums.Order().Join(","))                   // 1,3,5,8
+print(nums.OrderDescending().Take(2).Join(",")) // 8,5
+print(nums[0])                                  // 5 - the array keeps its order
+```
+
+The sort is **deferred**, like `Where` and `Select`: `OrderBy` and `ThenBy` only note the keys. The elements are read and sorted when the result is
+enumerated (`foreach`, `ToList`, `First`, ...), and every enumeration reads the source again - so the result shows what the source holds then,
+and a result that is used several times is sorted several times (keep `ToList()` or `ToArray()` of it to sort once). Every key lambda runs once
+per element and enumeration. `ThenBy` gives a new ordered query; the one it was called on stays as it was.
+
+As with every lazy method, the source must still be alive when the result is enumerated: `var s = [3, 1, 2].Order()` keeps a query over an
+array that died with its statement (a `DestroyedException` when `s` is read) - put the array into a variable first, or finish in the same
+statement (`[3, 1, 2].Order().ToList()`).
+
+A variable of the interface type `IOrderedEnumerable<T>` reaches what the interface declares (`ThenBy`, `ThenByDescending`, `foreach`); for
+the other methods declare it `OrderedQuery<T>` or `Query<T>`, or start again with `Linq.From(x)`.
 
 ## Byte buffers
 

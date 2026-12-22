@@ -107,6 +107,19 @@ Order ist auch okay, ich habe da allerdings eine frage: OrderBy(i => i) würde f
 Stand: nicht gebaut, eingereiht nach dem laufenden Umbau der Array-Typen. Kein veränderndes `Sort` für Arrays. Gemessen: `a.OrderBy(i => i)`
 funktioniert heute schon (Array und Liste, das Original bleibt unverändert).
 
+**Umgesetzt** (22.12.2026, nur das Paket `linq`, kein Eingriff in Compiler oder Laufzeit): `OrderBy`/`OrderByDescending` und neu `Order()`/
+`OrderDescending()` (nach dem Element selbst) liefern auf `Query<T>`, `List<T>` und `T[]` ein `OrderedQuery<T>`: eine Unterklasse von `Query<T>`
+(alle Operatoren bleiben, `Query<T> q = a.OrderBy(k)` gilt weiter), die die Schnittstelle `IOrderedEnumerable<out T> : IEnumerable<T>` erfüllt.
+Nur dieser Typ hat `ThenBy(key)`/`ThenByDescending(key)`: beliebig viele weitere Schlüssel, jeder mit eigener Richtung; `ThenBy` liefert eine neue
+sortierte Abfrage, die vorherige bleibt, wie sie war. Die Sortierung ist stabil (Merge-Sort über alle Schlüssel, `Linq.SortBy`) und verzögert:
+`OrderBy`/`ThenBy` merken sich nur die Schlüssel, sortiert wird beim Aufzählen, jede Aufzählung liest die Quelle neu, jeder Schlüssel läuft einmal
+je Element und Aufzählung. Das Original wird nie verändert, ein veränderndes `Sort` für Arrays gibt es nicht. `a.OrderBy(i => i)` gilt weiter.
+Geändert für bestehenden Code: weil nicht mehr beim Aufruf sortiert wird, muss die Quelle beim Aufzählen noch leben, wie bei `Where`/`Select`
+schon immer (`var s = [3, 1, 2].OrderBy(i => i)` hält eine Abfrage über ein Array, das mit der Anweisung gestorben ist; in derselben Anweisung
+aufgezählt - `.ToList()`, `.First()` - gilt es weiter). Eine Variable vom Typ der Schnittstelle erreicht nur `ThenBy`/`ThenByDescending` und
+`foreach` (die Operatoren sind Methoden von `Query<T>`, keine Erweiterungen der Schnittstelle).
+([Arrays und Listen](language/07-arrays-and-lists.md#ordering); Fälle native 5652, vm-lq 0190, die Tests des Pakets `packages/linq/testing`)
+
 **Nachfrage zu Punkt 3** (Beispiel: `any x = S.Lit()` mit `any Lit() { return [1, 2, 3]; }`, dann `S.F(x)` bei `F(int a[])` neben
 `F(string a[])`): (A) die Laufzeit prüft die Elemente und wählt danach, oder (B) ein Array ohne Elementtyp passt nur auf eine
 `any[]`-Überladung, sonst wirft der Aufruf und verlangt `S.F(x!int[])`?
