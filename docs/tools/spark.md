@@ -233,6 +233,11 @@ opaque; the dialogs keep acrylic, the panels in windows of their own follow the 
   mode** with its solution explorer and the welcome page. `spark` alone starts **small, without a document**, and shows the **welcome dialog** over it -
   modal, in a window of its own in the middle of the main window: a project or a solution chosen there (*New project*, *Open...*, a recent one) switches
   to the full mode; a file (*New script*, *New biscuit*, a recent file) or closing the dialog stays in the small mode (☰ > *Full Mode* switches by hand).
+  **The ☰ menu** of the small mode: **New** is a sub-menu with everything *File > New* has - *Script...* (Ctrl+N), *Markdown*, *Raster Image*, *Circuit*, *Block Model*,
+  *Mesh Model (CAD)*, *Data Model*, and *Project...* and *Solution...* (which switch to the full mode) -, **Open...** (Ctrl+O), *Build*, *Settings...*, *Full Mode*,
+  **Help** as a sub-menu with the rows of the *Help* menu of the full mode (also those an extension adds: *Documentation*), *Exit*. **Open takes a project or a solution,
+  too** (`.fireproj`, `.firesln`; the dialog lists them): it is opened as the project it is - the full mode with its Solution Explorer -, not as the text of the file. (Before
+  22.12.2026 the small mode opened such a file as a text document and stayed small. In the full mode *File > Open File...* still shows the text; *Open Project or Solution...* is the row for the project.)
   At the first start (and after an update) the setup wizard comes first, then the welcome dialog (*Options > General* switches the welcome dialog off); *Tools > Install
   Additional Targets...* brings back its page of the old systems, ESP32 and ESP8266.
   The dialogs of spark that have a window of their own open in the middle of the main window (`StartupPosition.ParentCenter`,

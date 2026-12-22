@@ -318,6 +318,8 @@
     "tip": "Menu (Alt+M)",
     "new": "_Nouveau",
     "open": "_Ouvrir...",
+    "open.tip": "Ouvre un fichier - ou un projet (.fireproj) ou une solution (.firesln), qui s'ouvre en mode complet.",
+    "help": "_Aide",
     "build": "_Générer",
     "settings": "_Paramètres...",
     "fullMode": "Mode _complet",

@@ -1,0 +1,104 @@
+#import "testing"
+#import "ui"
+#import "io"
+
+// The menu of the small mode (the button with the three lines in spark's title bar): New and Help are sub-menus, Open takes a project or a solution.
+class SmallMenuTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    // the rows of a menu item as text: the headers without their access keys, "-" a separator, "Header>" a row with a sub-menu
+    static string Rows(List<UI.MenuItem> items) {
+        var parts = new List<string>()
+        foreach (i in items) {
+            if (i.IsSeparator) { parts.Add("-") }
+            else { parts.Add(i.Header.Replace("_", "") + (i.Items != undefined && i.Items.Count > 0 ? ">" : "")) }
+        }
+        return "|".Join(parts)
+    }
+
+    [Test "the menu of the small mode: New is a sub-menu with everything File > New has - the documents, a project, a solution -, Help a sub-menu with the rows of the Help menu; every row has a command"]
+    undefined NewAndHelpAreSubMenus() {
+        var w = SparkShots.Make("small-menu")
+        w.SetSmallMode(true)
+        SparkShots.Settle(w)
+        var menu = w.hamburger.ContextMenu
+        Testing.Assert.AreEqual("New>|Open...|Build|-|Settings...|Full Mode|Help>|-|Exit", SmallMenuTests.Rows(menu))
+        Testing.Assert.AreEqual("Script...|Markdown|Raster Image|Circuit|Block Model|Mesh Model (CAD)|Data Model|-|Project...|Solution...", SmallMenuTests.Rows(w.hamburgerNew.Items))
+        // (the same rows as File > New of the full mode, in another order: the documents first)
+        var full = 0
+        List<UI.MenuItem> fileItems = w.menuFile.Items
+        foreach (i in fileItems[0].Items) { if (!i.IsSeparator) { full = full + 1 } }
+        Testing.Assert.AreEqual(9, full)
+        Testing.Assert.AreEqual(SmallMenuTests.Rows(w.menuHelp.Items), SmallMenuTests.Rows(w.hamburgerHelp.Items))
+        Testing.Assert.IsTrue(w.hamburgerHelp.Items.Count >= 6)
+        foreach (i in w.hamburgerNew.Items) { Testing.Assert.IsTrue(i.IsSeparator || i.OnClick != undefined, i.Header) }
+        foreach (i in w.hamburgerHelp.Items) { Testing.Assert.IsTrue(i.IsSeparator || i.OnClick != undefined, i.Header) }
+        Testing.Assert.IsTrue(w.hamburgerNew.OnClick == undefined && w.hamburgerHelp.OnClick == undefined)
+        // the picture: the menu open with the sub-menu New
+        w.OpenHamburger(w)
+        SparkShots.Settle(w)
+        var popup = w.UIRoot.Popups[w.UIRoot.Popups.Count - 1]!UI.MenuPopup
+        w.UIRoot.Dispatch([9, popup.Ax + 30, popup.Ay + 14])
+        w.UIRoot.Dispatch([24, UI.Keys.Right, 0, UI.KeyMods.None, false])
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.UIRoot.Popups.Count >= 2, "the sub-menu is open")
+        SparkShots.Check(w, "small-menu-new")
+        w.UIRoot.CloseAllPopups()
+        // a row of the sub-menu does what the full mode's does: New > Markdown makes a document, the mode stays small
+        var before = w.Open.Count
+        List<UI.MenuItem> newItems = w.hamburgerNew.Items
+        var click = newItems[1].OnClick
+        click()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(before + 1, w.Open.Count)
+        Testing.Assert.IsTrue(w.Small)
+        w.Services.Shutdown()
+    }
+
+    [Test "Open in the small mode takes a project (.fireproj) and a solution (.firesln): it is opened as the project it is - the full mode, the Solution Explorer -, not as a text; in the full mode Open File shows its text as before"]
+    undefined OpenTakesProjects() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-small-open")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "P"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "P", "main.fire"), "print(\"p\")\n")
+        var proj = IO.Path.Combine(dir, "P", "P.fireproj")
+        IO.File.WriteAllText(proj, "{ \"format\": 1, \"name\": \"P\", \"entry\": \"main.fire\" }\n")
+        var sln = IO.Path.Combine(dir, "S.firesln")
+        IO.File.WriteAllText(sln, "{ \"format\": 1, \"projects\": [ \"P/P.fireproj\" ] }\n")
+        Testing.Assert.IsTrue(SparkApp.Workbench.IsWorkspaceFile(proj))
+        Testing.Assert.IsTrue(SparkApp.Workbench.IsWorkspaceFile("C:\\x\\Y.FIRESLN"))
+        Testing.Assert.IsFalse(SparkApp.Workbench.IsWorkspaceFile(IO.Path.Combine(dir, "P", "main.fire")))
+        Testing.Assert.IsFalse(SparkApp.Workbench.IsWorkspaceFile(undefined))
+        foreach (file in [proj, sln]) {
+            var w = SparkShots.Make("small-open")
+            w.SetSmallMode(true)
+            SparkShots.Settle(w)
+            Testing.Assert.IsTrue(w.Small)
+            w.Answer = file
+            w.OpenFile(w)
+            w.Answer = undefined
+            Testing.Assert.IsFalse(w.Small, "the full mode: " + file)
+            Testing.Assert.AreEqual(file, w.Explorer.Workspace)
+            Testing.Assert.IsTrue(w.OpenOfPath(file) == undefined, "not opened as a text")
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Explorer.Opening }, 30000), "the plan is read")
+            Testing.Assert.AreEqual("", w.Explorer.Problem)
+            // the full mode: Open File shows the file as text (Open Project or Solution is the row for the project)
+            w.Answer = file
+            w.OpenFile(w)
+            w.Answer = undefined
+            Testing.Assert.IsTrue(w.OpenOfPath(file) != undefined)
+            Testing.Assert.IsFalse(w.Small)
+            w.Services.Shutdown()
+        }
+        // a file that is no project stays a document of the small mode
+        var w2 = SparkShots.Make("small-open-file")
+        w2.SetSmallMode(true)
+        w2.Answer = IO.Path.Combine(dir, "P", "main.fire")
+        w2.OpenFile(w2)
+        w2.Answer = undefined
+        Testing.Assert.IsTrue(w2.Small)
+        Testing.Assert.IsTrue(w2.OpenOfPath(IO.Path.Combine(dir, "P", "main.fire")) != undefined)
+        w2.Services.Shutdown()
+    }
+}
