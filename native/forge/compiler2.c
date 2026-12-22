@@ -12,8 +12,17 @@ static void NoteReceiverTypeArgs(FcComp* cm, FcExpr* at) {
     if (cm->sh->rr->receiverTypeArgs && fcDictTry(cm->sh->rr->receiverTypeArgs, at, &text)) fcChunkReceiverTypeArgs(CC_, CH_, CH_->len, (const char*)text);
 }
 
+static const char* ExactCallSignature(FcComp* cm, const char* name, int argc, FcMethodDecl* md);
 static void EmitOverloadHint(FcComp* cm, FcExpr* call) {
     void* hint;
+    /* (the types of a lambda chose the overload: the call names it exactly, like a method reference - the run time knows a lambda by the number of
+     * its parameters only, SPEC 5.4.3) */
+    if (call->kind == EK_CallExpr && ((FcCallExpr*)call)->argNames == NULL && cm->sh->rr->overloadExact && fcDictTry(cm->sh->rr->overloadExact, call, &hint)) {
+        FcMethodDecl* md = (FcMethodDecl*)hint;
+        E_op(cm, OP_OverloadHint);
+        E_u16(cm, E_str(cm, ExactCallSignature(cm, md->name, ((FcCallExpr*)call)->args->count, md)));
+        return;
+    }
     if (cm->sh->rr->overloadHints == NULL || cm->sh->noOverloadHints || !fcDictTry(cm->sh->rr->overloadHints, call, &hint)) return;
     if (call->kind == EK_CallExpr && ((FcCallExpr*)call)->argNames != NULL) return;
     if (call->kind == EK_NewExpr && ((FcNewExpr*)call)->argNames != NULL) return;
@@ -154,6 +163,18 @@ static void CompileExpr(FcComp* cm, FcExpr* expr) {
         fcRethrow(c);
     } FC_END_TRY;
     cm->cutStores = outerCut;
+    {   /* (an array for the typed array parameter of the overload the type checker chose - an argument, an operand of an operator: typed as the
+         * parameter types it, before the run time chooses; an array without an element type fits no typed overload there, SPEC 5.4.3) */
+        void* typed;
+        if (cm->sh->rr->overloadArrayArgs && fcDictCount(cm->sh->rr->overloadArrayArgs) > 0 && fcDictTry(cm->sh->rr->overloadArrayArgs, expr, &typed)) {
+            FcLambdaParam* p = (FcLambdaParam*)typed;
+            const char* text = NULL;
+            int rank = p->arrayRanks->count;
+            int classCode = ClassArrayCode(cm, p->type, rank, cm->enclosingClass, &text);
+            if (classCode != 0) EmitWidthIfNeeded(cm, classCode, text);
+            else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(p->type, rank), NULL);
+        }
+    }
 }
 static void CompileExprIn(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
@@ -786,7 +807,24 @@ static const char* MethodRefSignature(FcComp* cm, const FcMethodRef* ref, int ar
         FcLambdaParam* p = (FcLambdaParam*)md->params->items[i];
         bool typeParam = p->type != NULL && p->type->typeArgs == NULL && p->arrayRanks->count == 0 && p->type->arrayRank == 0
             && (fcTypeParamIndex(md->typeParams, p->type->baseName) >= 0 || fcTypeParamIndex(ref->classTypeParams, p->type->baseName) >= 0);
-        fcBufFmt(&b, "\x1f%s", typeParam ? "g:" : OverloadTypeOf(cm, p, NULL));
+        fcBufFmt(&b, "\x1f%s", typeParam ? "g:" : fcOverloadJoined(CC_, OverloadTypeOf(cm, p, NULL), fcSigKeyOnly(CC_, OverloadSigOf(cm, p, NULL))));
+    }
+    cm->methodTypeParams = savedTypeParams;
+    return fcBufDone(CC_, &b);
+}
+
+static const char* ExactCallSignature(FcComp* cm, const char* name, int argc, FcMethodDecl* md) {
+    FcBuf b = {0};
+    FcList* savedTypeParams = cm->methodTypeParams;
+    int i;
+    cm->methodTypeParams = NULL;
+    fcBufFmt(&b, "\x02%s\x1f%d\x1f%d\x1f%d", name, argc, md->params->count, md->typeParams ? md->typeParams->count : 0);
+    for (i = 0; i < md->params->count; i++) {
+        FcLambdaParam* p = (FcLambdaParam*)md->params->items[i];
+        bool typeParam = p->type != NULL && p->type->typeArgs == NULL && p->arrayRanks->count == 0 && p->type->arrayRank == 0 && p->type->lambdaSignature == NULL
+            && (fcTypeParamIndex(md->typeParams, p->type->baseName) >= 0 || (fcRpIsTypeParam(cm, p->type->baseName) && *OverloadTypeOf(cm, p, NULL) != 'c' && *OverloadTypeOf(cm, p, NULL) != 'i'
+                && *OverloadTypeOf(cm, p, NULL) != 'e' && *OverloadTypeOf(cm, p, NULL) != 'k'));
+        fcBufFmt(&b, "\x1f%s", typeParam ? "g:" : fcOverloadJoined(CC_, OverloadTypeOf(cm, p, NULL), fcSigKeyOnly(CC_, OverloadSigOf(cm, p, NULL))));
     }
     cm->methodTypeParams = savedTypeParams;
     return fcBufDone(CC_, &b);
@@ -915,6 +953,7 @@ static uint64_t CompileArgs(FcComp* cm, FcList* args, bool scopeCreating, FcBool
         } else {
             CompileExpr(cm, arg);
             EmitLambdaStoreCheck(cm, arg);   /* (an argument of a parameter typed by a type parameter bound to a lambda type - DECISIONS Nachtrag 21.12.2026 (6)) */
+
             if (scopeCreating && i < 16) {
                 if (IsSetterClaim(cm, arg)) mask |= (uint64_t)6 << (4 * i);
                 else if (arg->kind == EK_NewExpr) mask |= (uint64_t)7 << (4 * i);

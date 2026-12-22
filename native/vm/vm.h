@@ -68,6 +68,8 @@ struct VmProto {
     uint64_t refMask, captureCopyMask, captureMovedMask;
     const char** paramTypes;   /* the overload descriptors (Overloads: "k:int", "c:Dog", "i:IShape", "g:T", ""), NULL: none */
     uint32_t nparamTypes;
+    const char** paramSigs;    /* per parameter the signature behind its kind (SPEC 5.4.3: "int[]", "List<int>", "(int lambda<int>)"), NULL: none at all / none here */
+    const char** paramOps;     /* per parameter the run-time test of that full type ("Aint[]", "G", "N", "D<spec>", "P<spec>", "L2", "U<demand>"), NULL: none */
     const char* fieldGetterOf;
     const char** paramNames;
     uint32_t nparamNames;
@@ -345,6 +347,11 @@ typedef struct Vm {
     uint8_t pendingExplicit;    /* SetTypeArgs 3: the call names its type arguments (`M<string>(x)`) - a generic overload is meant */
     uint32_t pendingTArgsN;
     const char* pendingArgNames;
+    uint8_t ovError;            /* the choice of the last call found no overload for a reason of its own (SPEC 5.4.3) - 1: an argument is an array without an
+                                 * element type and no `any[]` parameter takes it, 2: a lambda two overloads take alike; the call raises its ArgumentException
+                                 * (vmOvRaise). 0: none */
+    const char* ovErrorName;    /* ... the name of the method */
+    struct VmProto* ovErrorFor; /* ... the candidate the choice gave in its place (vmPushCall raises when it is called) */
     const char* pendingExact;   /* OverloadHint "\x02..." (a method reference, SPEC 4.2.2): the next call goes exactly to the overload of this signature */
     bool initNext;          /* InitNext (`with`): the store that follows writes a record that is being made */ /* ArgNames: the names of the next call's arguments */
     VmHandlerRec* dead;     /* handlers whose catch block was left by another exception (the runtime may still read them until its throwValue returns) */

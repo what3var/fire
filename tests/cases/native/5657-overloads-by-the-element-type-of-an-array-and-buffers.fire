@@ -1,0 +1,59 @@
+// SPEC 5.4.3 (22.12.2026): the signature of an overload is the full type of each parameter - an array with its element type at every depth, a
+// buffer as its own type. The checker chooses by the static types, the run time by the element type the array carries.
+class Animal { }
+class Dog : Animal { }
+class S {
+    public static string F(int a[]) { return "int[]" }
+    public static string F(string a[]) { return "string[]" }
+    public static string F(float a[]) { return "float[]" }
+    public static string F(any a[]) { return "any[]" }
+    public static string F(int a[][]) { return "int[][]" }
+    public static string F(byte a[]) { return "byte[]" }
+    public static string F(Dog a[]) { return "Dog[]" }
+    // the pair of the proposal: an array and a buffer
+    public static string H(int a[]) { return "array" }
+    public static string H(byte a[]) { return "buffer" }
+    // widths of the elements
+    public static string W(int[8] a[]) { return "int[8][]" }
+    public static string W(word a[]) { return "word[]" }
+    public static string W(float[32] a[]) { return "float[32][]" }
+    public static string K(string a[][]) { return "string[][]" }
+    public static string K(int a[][]) { return "int[][]" }
+    public static string K(int a[][][]) { return "int[][][]" }
+}
+int xs[] = [1, 2]
+string ss[] = ["a"]
+float fs[] = [1.5]
+int grid[][] = [[1], [2]]
+byte bs[] = [1, 2]
+Dog ds[] = [new Dog()]
+Animal zoo[] = [new Dog()]
+bool flags[] = [true]
+print("static: " + S.F(xs) + " " + S.F(ss) + " " + S.F(fs) + " " + S.F(grid) + " " + S.F(bs) + " " + S.F(ds) + " " + S.F(zoo) + " " + S.F(flags))
+print("buffer: " + S.H(xs) + " " + S.H(bs) + " " + S.H(new byte[4]) + " " + S.H(new int[4]))
+int[8] small[] = [1, -1]
+word ws[] = [1!word]
+float[32] singles[] = [0.5]
+print("widths: " + S.W(small) + " " + S.W(ws) + " " + S.W(singles))
+string names[][] = [["a"], ["b"]]
+int cube[][][] = [[[1]]]
+print("depth: " + S.K(names) + " " + S.K(grid) + " " + S.K(cube))
+// through any: the element type the array carries decides
+any a = xs
+print("any: " + S.F(a))
+a = ss; print("any: " + S.F(a))
+a = fs; print("any: " + S.F(a))
+a = grid; print("any: " + S.F(a))
+a = bs; print("any: " + S.F(a))
+a = ds; print("any: " + S.F(a))
+a = zoo; print("any: " + S.F(a))
+a = flags; print("any: " + S.F(a))
+a = bs; print("any: " + S.H(a)); a = xs; print("any: " + S.H(a))
+a = small; print("any: " + S.W(a)); a = ws; print("any: " + S.W(a)); a = singles; print("any: " + S.W(a))
+a = names; print("any: " + S.K(a)); a = grid; print("any: " + S.K(a)); a = cube; print("any: " + S.K(a))
+// a variable without a written type has the type of its value
+var v = xs
+print("var: " + S.F(v))
+var w = [1.5, 2.5]
+print("var: " + S.F(w))
+//# name: overloads by the element type of an array: every depth, widths, buffers - static and through any

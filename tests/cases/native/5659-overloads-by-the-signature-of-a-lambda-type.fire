@@ -1,0 +1,44 @@
+// SPEC 5.4.3: a lambda type with its parameter and return types is part of the signature. The checker chooses by the types of the lambda; the run
+// time knows a lambda by the number of its parameters only, so a lambda that came through `any` cannot choose between two lambda types of one
+// parameter count - the call throws and asks for the cast.
+class S {
+    public static string L(int lambda<int> f) { return "int(int) " + f(1) }
+    public static string L(string lambda<string> f) { return "string(string) " + f("x") }
+    public static string L(int lambda<int, int> f) { return "int(int, int) " + f(1, 2) }
+    public static string M(bool lambda<int> f) { return "pred " + f(1) }
+    public static string M(int x) { return "int" }
+    public string I(undefined lambda<int> f) { f(1); return "undefined(int)" }
+    public string I(undefined lambda<string> f) { f("s"); return "undefined(string)" }
+    public static int Twice(int x) { return x * 2 }
+    public static string Shout(string s) { return s + "!" }
+}
+int lambda<int> f1 = (int x) => x + 1
+string lambda<string> f2 = (string s) => s + s
+print(S.L(f1))
+print(S.L(f2))
+print(S.L((int a, int b) => a + b))
+print(S.L((int x) => x * 10))
+print(S.L((string s) => "<" + s + ">"))
+// a method reference needs a lambda type to go to (SPEC 4.2.2); with it, it chooses like a typed lambda
+int lambda<int> twice = S.Twice
+string lambda<string> shout = S.Shout
+print(S.L(twice))
+print(S.L(shout))
+// an object's methods
+var s = new S()
+print(s.I((int n) => { }))
+print(s.I((string t) => { }))
+// through any: the parameter count decides; the same count and other types cannot be chosen
+any a = f1
+try { print(S.L(a)) } catch (ArgumentException e) { print(e.Message) }
+a = f2
+try { print(S.L(a)) } catch (ArgumentException e) { print(e.Message) }
+print(S.L(a!(string lambda<string>)))
+a = (int p, int q) => p - q
+print(S.L(a))
+a = f1
+try { print(s.I(a)) } catch (ArgumentException e) { print(e.Message) }
+// one lambda overload: nothing to choose
+a = (int n) => n > 0
+print(S.M(a) + ", " + S.M(3))
+//# name: overloads by the signature of a lambda type: the checker chooses by the types, through any only the parameter count is known

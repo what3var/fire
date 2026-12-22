@@ -45,6 +45,10 @@ typedef struct FcResolveResult {
     FcDict* localGuards;           /* Expr* -> FcLocalGuard* */
     FcDict* fixedCoercions;        /* Expr* -> FcFixedCoercion* */
     FcDict* overloadHints;         /* Expr* -> fc8 */
+    FcDict* overloadArrayArgs;     /* Expr* (an argument of an overloaded call) -> FcLambdaParam*: the typed array parameter of the chosen overload - the argument is
+                                    * typed as that parameter types it before the call, so that the run time finds the same overload (SPEC 5.4.3) */
+    FcDict* overloadExact;         /* Expr* (a call) -> FcMethodDecl*: the overload the types of a lambda chose - the call names it exactly, the run time knows a lambda
+                                    * by the number of its parameters only */
     FcDict* receiverTypeArgs;      /* Expr* -> fc8 */
     FcDict* derivedDefined;        /* LambdaParam* */
     FcDict* derivedStrings;        /* LambdaParam* */
@@ -654,6 +658,8 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->localGuards = fcDictNew(c, FC_KEY_PTR);
     res->fixedCoercions = fcDictNew(c, FC_KEY_PTR);
     res->overloadHints = fcDictNew(c, FC_KEY_PTR);
+    res->overloadArrayArgs = fcDictNew(c, FC_KEY_PTR);
+    res->overloadExact = fcDictNew(c, FC_KEY_PTR);
     res->receiverTypeArgs = fcDictNew(c, FC_KEY_PTR);
     res->derivedDefined = fcDictNew(c, FC_KEY_PTR);
     res->derivedStrings = fcDictNew(c, FC_KEY_PTR);
@@ -1286,23 +1292,18 @@ static FcMethodDecl* ImplementingMethod(FcResolver* r, FcClassDecl* cd, const ch
     return NULL;
 }
 
-/* SignatureKeys */
-static FcList* SignatureKeys(FcResolver* r, FcList* parms, FcList* typeParamNames) {
+/* SignatureKeys: the full type of each parameter (fcSigOfParam; `rt`: as the run time tells two types apart) - SPEC 5.4.3, docs/spec/ARRAY_OVERLOADS.md */
+typedef struct FcSigSelf { FcResolver* r; FcList* typeParamNames; } FcSigSelf;
+static const char* fcSigResolveR(void* self, const FcTypeRef* t) { return PtcResolvedName(((FcSigSelf*)self)->r, t); }
+static bool fcSigTypeParamR(void* self, const FcTypeRef* t) { return fcListHasStr(((FcSigSelf*)self)->typeParamNames, t->baseName); }
+static FcList* SignatureKeys(FcResolver* r, FcList* parms, FcList* typeParamNames, bool rt) {
     FcList* keys = fcListNew(R_);
+    FcSigSelf self;
+    FcSigCtx x;
     int i;
-    for (i = 0; i < parms->count; i++) {
-        FcLambdaParam* p = (FcLambdaParam*)parms->items[i];
-        FcTypeRef* t = p->type;
-        const char* key;
-        if (p->byRef || t == NULL || fcTrIsInferred(t) || streq0(t->baseName, "any")
-            || (fcListHasStr(typeParamNames, t->baseName) && t->typeArgs == NULL && t->arrayRank == 0 && p->arrayRanks->count == 0)) key = "";
-        else if (p->arrayRanks->count > 0 || t->arrayRank > 0) key = "array";
-        else if (t->lambdaSignature && t->lambdaSignature->isExpression) key = "LambdaExpression";
-        else if (t->lambdaSignature != NULL || streq0(t->baseName, "lambda")) key = "lambda";
-        else if (streq0(t->baseName, "byte")) key = "int";
-        else key = PtcResolvedName(r, t);   /* (fully qualified: `Point` in its namespace and `Geo.Point` are one type - the same signature) */
-        fcListAdd(R_, keys, (void*)key);
-    }
+    self.r = r; self.typeParamNames = typeParamNames;
+    x.c = R_; x.resolve = fcSigResolveR; x.isTypeParam = fcSigTypeParamR; x.self = &self;
+    for (i = 0; i < parms->count; i++) fcListAdd(R_, keys, (void*)fcSigOfParam(&x, (FcLambdaParam*)parms->items[i], rt));
     return keys;
 }
 static bool SameSignature(FcList* a, FcList* b) {
@@ -1311,6 +1312,16 @@ static bool SameSignature(FcList* a, FcList* b) {
     for (i = 0; i < a->count; i++) if (!streq0((const char*)a->items[i], (const char*)b->items[i])) return false;
     return true;
 }
+/* Two signatures the run time cannot tell apart although their full types differ (`full`): the first parameter that differs so, as
+ * "parameter 1 ('List<byte>' next to 'List<int>')" - for the message of E4000 */
+static const char* SignatureGap(FcResolver* r, FcList* fullA, FcList* fullB) {
+    int i;
+    for (i = 0; i < fullA->count && i < fullB->count; i++)
+        if (!streq0((const char*)fullA->items[i], (const char*)fullB->items[i]))
+            return fcFmt(R_, "parameter %d ('%s' next to '%s')", i + 1, (const char*)fullB->items[i], (const char*)fullA->items[i]);
+    return NULL;
+}
+#define FC_SIG_GAP_TEXT "the two differ only in %s, and the run time does not tell two values apart by that (the width of a single number or of a number inside a type argument - 'List<byte>' is a 'List<int>' there -, the unit or the type arguments of the elements of an array; for a constructor the types of a lambda type: a lambda is known by the number of its parameters) - through 'any' the call could not choose, so they are no overloads"
 
 static bool ClassHasMethod(FcResolver* r, FcClassDecl* cd, const char* name, int arity) {
     const char* baseName;
@@ -2189,7 +2200,7 @@ static void ResolveTry(FcResolver* r, FcTryStmt* t) {
 }
 
 /* ---- classes ---- */
-typedef struct FcMethodSig { const char* name; FcList* types; } FcMethodSig;
+typedef struct FcMethodSig { const char* name; FcList* types; FcList* full; } FcMethodSig;   /* types: as the run time tells them apart; full: the full types */
 static void ResolveFunctionLike(FcResolver* r, FcList* parms, FcBlockStmt* body, FcList* baseArgs, bool isConstructor, bool isStatic);
 static void ResolveFieldInitializer(FcResolver* r, FcFieldDecl* fd);
 
@@ -2240,13 +2251,27 @@ static void fcResolveMember(FcResolver* r, FcClassDecl* cd, FcStmt* member, FcLi
         }
         case SK_ConstructorDecl: {
             FcConstructorDecl* ctor = (FcConstructorDecl*)member;
-            FcList* ctorTypes = SignatureKeys(r, ctor->params, classTypeParamNames);
-            for (i = 0; i < seenConstructorSignatures->count; i++)
+            FcList* ctorTypes = SignatureKeys(r, ctor->params, classTypeParamNames, true);
+            FcList* ctorFull = SignatureKeys(r, ctor->params, classTypeParamNames, false);
+            {   /* (a constructor call cannot name its overload as a method call can - the exact hint of SPEC 5.4.3: two lambda types of the same number of
+                 * parameters are one type for it) */
+                int q;
+                for (q = 0; q < ctor->params->count && q < ctorTypes->count; q++) {
+                    FcLambdaParam* lp = (FcLambdaParam*)ctor->params->items[q];
+                    if (!lp->byRef && lp->type && lp->arrayRanks->count == 0 && lp->type->arrayRank == 0 && lp->type->lambdaSignature && !lp->type->lambdaSignature->isExpression
+                        && !lp->type->lambdaSignature->isSelector)
+                        ctorTypes->items[q] = (void*)fcFmt(R_, "lambda/%d", lp->type->lambdaSignature->paramTypeNames ? lp->type->lambdaSignature->paramTypeNames->count : 0);
+                }
+            }
+            for (i = 0; i + 1 < seenConstructorSignatures->count; i += 2)
                 if (SameSignature((FcList*)seenConstructorSignatures->items[i], ctorTypes)) {
-                    ADDERR(ctor->h.line, "A constructor with %d parameter(s) of these types is already defined in this class (an overload needs a different number of parameters or other parameter types).", ctor->params->count);
+                    const char* gap = SignatureGap(r, (FcList*)seenConstructorSignatures->items[i + 1], ctorFull);
+                    if (gap) ADDERR(ctor->h.line, "A constructor with %d parameter(s) of these types is already defined in this class: " FC_SIG_GAP_TEXT ".", ctor->params->count, gap);
+                    else ADDERR(ctor->h.line, "A constructor with %d parameter(s) of these types is already defined in this class (an overload needs a different number of parameters or other parameter types).", ctor->params->count);
                     break;
                 }
             fcListAdd(R_, seenConstructorSignatures, ctorTypes);
+            fcListAdd(R_, seenConstructorSignatures, ctorFull);
             ResolveFunctionLike(r, ctor->params, ctor->body, ctor->baseArgs, true, false);
             break;
         }
@@ -2265,17 +2290,20 @@ static void fcResolveMember(FcResolver* r, FcClassDecl* cd, FcStmt* member, FcLi
                 }
                 all = fcListCopy(R_, classTypeParamNames);
                 for (i = 0; i < methodTypeParamNames->count; i++) fcListAdd(R_, all, methodTypeParamNames->items[i]);
-                methodTypes = SignatureKeys(r, md->params, all);
+                methodTypes = SignatureKeys(r, md->params, all, true);
                 for (i = 0; i < seenMethodSignatures->count; i++) {
                     FcMethodSig* m = (FcMethodSig*)seenMethodSignatures->items[i];
                     if (streq0(m->name, md->name) && SameSignature(m->types, methodTypes)) {
-                        ADDERR(md->h.line, "Method '%s'%s with %d parameter(s) of these types is already defined in this class (an overload needs a different number of parameters or other parameter types).",
+                        const char* gap = SignatureGap(r, m->full, SignatureKeys(r, md->params, all, false));
+                        if (gap) ADDERR(md->h.line, "Method '%s'%s with %d parameter(s) of these types is already defined in this class: " FC_SIG_GAP_TEXT ".",
+                            md->name, streq0(md->name, "GetIndex") || streq0(md->name, "SetIndex") ? " (operator[])" : "", md->params->count, gap);
+                        else ADDERR(md->h.line, "Method '%s'%s with %d parameter(s) of these types is already defined in this class (an overload needs a different number of parameters or other parameter types).",
                             md->name, streq0(md->name, "GetIndex") || streq0(md->name, "SetIndex") ? " (operator[])" : "", md->params->count);
                         break;
                     }
                 }
                 sig = (FcMethodSig*)fcAlloc(R_, sizeof *sig);
-                sig->name = md->name; sig->types = methodTypes;
+                sig->name = md->name; sig->types = methodTypes; sig->full = SignatureKeys(r, md->params, all, false);
                 fcListAdd(R_, seenMethodSignatures, sig);
                 ResolveFunctionLike(r, md->params, md->body, NULL, false, md->isStatic);
             } FC_CATCH(R_) {

@@ -384,7 +384,10 @@ static bool fgOverrides(const FcProto* derived, const FcProto* baseProto) {
     for (i = 0; i < derived->paramCount; i++) {
         const char* a = fcOverloadTypeAt(derived, i);
         const char* b = fcOverloadTypeAt(baseProto, i);
-        if (strcmp(a, b) == 0 || fgIsLoose(a) || fgIsLoose(b)) continue;
+        if (fgIsLoose(a) || fgIsLoose(b)) continue;
+        /* (the same full type: the kind and the signature behind it; `List<T>` of the base class is replaced by `List<int>`, as before) */
+        if (fcSameOverloadType(derived, baseProto, i)) continue;
+        if (strcmp(a, b) == 0 && (fcSigKeyOfParam(fcOverloadSigAt(derived, i)) || fcSigKeyOfParam(fcOverloadSigAt(baseProto, i)))) continue;
         return false;
     }
     return true;

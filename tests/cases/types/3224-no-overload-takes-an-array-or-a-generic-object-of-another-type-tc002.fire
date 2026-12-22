@@ -1,0 +1,28 @@
+// SPEC 5.4.3: the checker knows the full type of every argument and no overload takes it - TC002, with the full types in the message
+class Animal { }
+class Dog : Animal { }
+class S {
+    public static string F(int a[]) { return "int[]" }
+    public static string F(string a[]) { return "string[]" }
+    public static string G(List<int> l) { return "List<int>" }
+    public static string G(List<string> l) { return "List<string>" }
+    public static string U(float:m x) { return "m" }
+    public static string U(float:s x) { return "s" }
+    public static string L(int lambda<int> f) { return "i" }
+    public static string L(string lambda<string> f) { return "s" }
+    public static string Z(Dog a[]) { return "Dog[]" }
+    public static string Z(int a[]) { return "int[]" }
+}
+bool bs[] = [true]
+print(S.F(bs))
+int grid[][] = [[1]]
+print(S.F(grid))
+print(S.G(new List<float>()))
+print(S.U(2.0kg))
+print(S.L((bool b) => b))
+Animal zoo[] = [new Dog()]
+print(S.Z(zoo))
+// these are taken
+print(S.F([1]) + S.G(new List<int>()) + S.U(2.0cm) + S.L((int x) => x) + S.Z([new Dog()]))
+//# types: strict
+//# name: types: TC002 - no overload takes an array, a generic object, a unit or a lambda of another full type

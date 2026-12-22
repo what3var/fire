@@ -181,6 +181,8 @@ static bool vmAllTrailingDefaults(VmProto* p, int supplied) {
     return true;
 }
 static const char* vmTypeAt(VmProto* p, int i) { return p->paramTypes && (uint32_t)i < p->nparamTypes ? p->paramTypes[i] : NULL; }
+static const char* vmSigAt(VmProto* p, int i) { const char* s = p->paramSigs && (uint32_t)i < p->nparamTypes ? p->paramSigs[i] : NULL; return s ? s : ""; }
+static const char* vmOpAt(VmProto* p, int i) { return p->paramOps && (uint32_t)i < p->nparamTypes ? p->paramOps[i] : NULL; }
 static bool vmLoose(const char* d) { return !d || !*d || d[0] == 'g'; }
 static bool vmOverrides(VmProto* derived, VmProto* b) {
     int i;
@@ -188,7 +190,13 @@ static bool vmOverrides(VmProto* derived, VmProto* b) {
     for (i = 0; i < derived->nparams; i++) {
         const char* x = vmTypeAt(derived, i);
         const char* y = vmTypeAt(b, i);
-        if ((x == y) || (x && y && strcmp(x, y) == 0) || vmLoose(x) || vmLoose(y)) continue;
+        if (vmLoose(x) || vmLoose(y)) continue;
+        /* (the same full type: the kind and the signature behind it - `F(float a[])` beside `F(int a[])` of the base class is another overload) */
+        if (strcmp(x, y) == 0) {
+            const char* sx = vmSigAt(derived, i);
+            const char* sy = vmSigAt(b, i);
+            if (strcmp(sx, sy) == 0 || strchr(sx, '$') || strchr(sy, '$')) continue;   /* (`List<T>` of the base class is replaced by `List<int>`, as before) */
+        }
         return false;
     }
     return true;
@@ -247,7 +255,9 @@ static VmCands* vmCandidates(VmProgram* p, VmClass* cls, const char* name, int a
     return c;
 }
 
-enum { SC_NOMATCH = -1, SC_ANY = 10, SC_GENERIC = 20, SC_OBJECT = 15, SC_IFACE = 30, SC_CLASS = 1000, SC_EXACT = 1000, SC_INT2FLOAT = 900, SC_INT2WORD = 950, SC_ENUM2INT = 960, SC_UNDEF = 1 };
+/* (the scores: FIRE_OV_* of fire_rt.h - the generated code and the type checker score alike) */
+enum { SC_NOMATCH = FIRE_OV_NOMATCH, SC_ANY = FIRE_OV_ANY, SC_GENERIC = FIRE_OV_GENERIC, SC_OBJECT = FIRE_OV_OBJECT, SC_IFACE = FIRE_OV_IFACE, SC_CLASS = FIRE_OV_EXACT, SC_EXACT = FIRE_OV_EXACT,
+    SC_INT2FLOAT = FIRE_OV_INT2FLOAT, SC_INT2WORD = FIRE_OV_INT2WORD, SC_ENUM2INT = FIRE_OV_ENUM2INT, SC_UNDEF = FIRE_OV_UNDEF };
 static bool vmFitsDeclared(Vm* vm, Value v, const char* spec, Value self, TArgs ctargs);
 static int vmScore(Vm* vm, Value v, const char* d, Value owner, TArgs ctargs) {
     if (!d || !*d) return v.kind == K_Undefined ? SC_UNDEF : SC_ANY;
@@ -271,7 +281,7 @@ static int vmScore(Vm* vm, Value v, const char* d, Value owner, TArgs ctargs) {
             int dist;
             if (!c || !leafAlive(v)) return SC_NOMATCH;
             dist = vmClassDistance(c, d + 2);
-            return dist < 0 ? SC_NOMATCH : SC_CLASS - dist;
+            return dist < 0 ? SC_NOMATCH : SC_CLASS - FIRE_OV_STEP * dist;
         }
         case 'i': {
             VmClass* c;
@@ -293,22 +303,83 @@ static int vmScore(Vm* vm, Value v, const char* d, Value owner, TArgs ctargs) {
     }
     return SC_ANY;
 }
-static int vmSelect(Vm* vm, VmProto* const* cands, uint32_t n, const Value* args, int argc, Value owner, TArgs ctargs, int typeArgCount) {
+/* The score by the full type of the parameter (SPEC 5.4.3): the kind as before, then the test of its descriptor (`op`, the compiler's OverloadSigOf) -
+ * an array by its element type, an object by its type arguments, a lambda by the number of its parameters, a number by its unit. */
+typedef struct VmDemand VmDemand;
+static int vmOvUnit(Vm* vm, Value v, const char* demand);
+static int vmOvArray(Vm* vm, Value v, const char* type);
+static int vmScoreFull(Vm* vm, Value v, const char* d, const char* op, Value owner, TArgs ctargs) {
+    int base = vmScore(vm, v, d, owner, ctargs);
+    if (base < 0 || v.kind == K_Undefined || !d || !*d) return base;
+    if (d[0] == 'k') {
+        if (!strcmp(d, "k:array")) {
+            if (!op) return ovAnyArrayScore(v);
+            if (op[0] == 'G') return base - FIRE_OV_OFPARAM;
+            if (op[0] == 'A') return vmOvArray(vm, v, op + 1);
+            return base;
+        }
+        if (!strcmp(d, "k:lambda")) return op && op[0] == 'L' ? ovLambdaScore(v, atoi(op + 1)) : base;
+        if (!strcmp(d, "k:int") || !strcmp(d, "k:float")) {
+            int penalty = op && op[0] == 'U' ? vmOvUnit(vm, v, op + 1) : ovUnitPenalty(v, 0, 0);
+            return penalty < 0 ? SC_NOMATCH : base - penalty;
+        }
+        return base;
+    }
+    if ((d[0] == 'c' || d[0] == 'i') && op) {
+        if (op[0] == 'N') return base - FIRE_OV_LOOSE;
+        if (op[0] == 'D' || op[0] == 'P') {
+            /* (an array, a buffer, a string as an enumeration: the parameter's check says whether its elements fit) */
+            if (v.kind == K_Class && !vmFitsDeclared(vm, v, op + 1, owner, ctargs)) return SC_NOMATCH;
+            return op[0] == 'P' ? base - FIRE_OV_OFPARAM : base;
+        }
+    }
+    return base;
+}
+/* (`name`: the method, for the exception of a choice that fails for a reason of its own - vm->ovError, raised by the call) */
+static int vmSelect(Vm* vm, VmProto* const* cands, uint32_t n, const Value* args, int argc, Value owner, TArgs ctargs, int typeArgCount, const char* name) {
     int best = -1;
     int64_t bestScore = INT64_MIN;
     uint32_t c;
+    int ties[8], nties = 0, k, i;
+    bool untyped = false;
     for (c = 0; c < n; c++) {
         VmProto* p = cands[c];
         int64_t total = 0;
         bool fits = true;
-        int i;
         if (typeArgCount > 0 && p->typeParamCount != typeArgCount) continue;   /* (`M<string>(x)`: a generic one is meant) */
         for (i = 0; i < argc && i < p->nparams; i++) {
-            int s = vmScore(vm, args[i], vmTypeAt(p, i), owner, p->typeParamCount > 0 ? ctargs : NULL);
-            if (s == SC_NOMATCH) { fits = false; break; }
+            int s = vmScoreFull(vm, args[i], vmTypeAt(p, i), vmOpAt(p, i), owner, p->typeParamCount > 0 ? ctargs : NULL);
+            if (s == FIRE_OV_UNTYPED) {
+                /* (an array without an element type: refused where the overloads declare different array types for this parameter - else it goes
+                 * to the one array type there is, as before) */
+                uint32_t c2;
+                bool other = false;
+                for (c2 = 0; c2 < n && !other; c2++) {
+                    const char* d2 = c2 != c && i < cands[c2]->nparams ? vmTypeAt(cands[c2], i) : NULL;
+                    if (d2 && !strcmp(d2, "k:array") && strcmp(vmSigAt(cands[c2], i), vmSigAt(p, i)) != 0) other = true;
+                }
+                if (!other) s = SC_EXACT;
+            }
+            if (s < 0) { if (s == FIRE_OV_UNTYPED) untyped = true; fits = false; break; }
             total += s;
         }
-        if (fits && total > bestScore) { best = (int)c; bestScore = total; }
+        if (!fits) continue;
+        if (total > bestScore) { best = (int)c; bestScore = total; nties = 0; }
+        else if (total == bestScore && nties < 8) ties[nties++] = (int)c;
+    }
+    /* (no overload takes the call, and one refused an array without an element type: the exception asks for the cast) */
+    if (best < 0 && untyped) { vm->ovError = 1; vm->ovErrorName = name; }
+    /* (two overloads that differ in the types of a lambda type take the lambda alike: the run time knows it by the number of its parameters) */
+    for (k = 0; k < nties && best >= 0; k++) {
+        VmProto* p = cands[best];
+        VmProto* q = cands[ties[k]];
+        for (i = 0; i < argc && i < p->nparams && i < q->nparams; i++) {
+            const char* x = vmTypeAt(p, i);
+            const char* y = vmTypeAt(q, i);
+            if (args[i].kind == K_Lambda && x && y && !strcmp(x, "k:lambda") && !strcmp(y, "k:lambda") && *vmSigAt(p, i) && *vmSigAt(q, i) && strcmp(vmSigAt(p, i), vmSigAt(q, i)) != 0) {
+                vm->ovError = 2; vm->ovErrorName = name;
+            }
+        }
     }
     return best;
 }
@@ -339,9 +410,14 @@ static int vmExactCandidate(VmCands* c, const char* exact) {
             bool same = p->nparams == nparams && p->typeParamCount == tpc;
             for (i = 0; same && i < nparams; i++) {
                 const char* have = vmTypeAt(p, i);
+                const char* want = types[i];
+                const char* wantSig = strchr(want, '\x07');   /* (the full type: "<kind>\x07<signature>") */
+                size_t wn = wantSig ? (size_t)(wantSig - want) : strlen(want);
+                bool equal;
                 if (!have) have = "";
-                if (pass == 0) same = strcmp(have, types[i]) == 0 || (have[0] == 'g' && types[i][0] == 'g');
-                else same = strcmp(have, types[i]) == 0 || vmLooseType(have) || vmLooseType(types[i]);
+                equal = strlen(have) == wn && memcmp(have, want, wn) == 0 && strcmp(vmSigAt(p, i), wantSig ? wantSig + 1 : "") == 0;
+                if (pass == 0) same = equal || (have[0] == 'g' && want[0] == 'g');
+                else same = equal || vmLooseType(have) || vmLooseType(want);
             }
             if (same) return (int)k;
         }
@@ -351,6 +427,7 @@ static VmProto* vmFindMethodEx(Vm* vm, VmClass* cls, const char* name, int argc,
     VmCands* c = vmCandidates(vm->prog, cls, name, argc);
     int i = 0, explicitCount = vm->pendingExplicit ? (int)vm->pendingTArgsN : 0;
     vm->pendingExplicit = 0;
+    vm->ovError = 0;
     if (c->n == 0) return NULL;
     if (exact && (i = vmExactCandidate(c, exact)) >= 0) {
         if (declaring) *declaring = c->declaring[i];
@@ -358,7 +435,7 @@ static VmProto* vmFindMethodEx(Vm* vm, VmClass* cls, const char* name, int argc,
     }
     i = 0;
     if ((c->runtimeChoice || explicitCount > 0) && args) {
-        i = vmSelect(vm, c->protos, c->n, args, argc, self, vm->pendingTArgs, explicitCount);
+        i = vmSelect(vm, c->protos, c->n, args, argc, self, vm->pendingTArgs, explicitCount, name);
         if (i < 0) {
             /* (nothing fits: the first candidate - of the named generic ones - whose checks report what does not fit; RuntimeClass.FindMethodWithAccess) */
             uint32_t k;
@@ -367,6 +444,7 @@ static VmProto* vmFindMethodEx(Vm* vm, VmClass* cls, const char* name, int argc,
         }
     }
     if (declaring) *declaring = c->declaring[i];
+    if (FIRE_UNLIKELY(vm->ovError != 0)) vm->ovErrorFor = c->protos[i];
     return c->protos[i];
 }
 static VmProto* vmFindMethod(Vm* vm, VmClass* cls, const char* name, int argc, const Value* args, Value self, VmClass** declaring) {
@@ -379,6 +457,7 @@ static bool vmHasMethodNamed(VmClass* c, const char* name) {
 static VmProto* vmFindCtor(Vm* vm, VmClass* c, int argc, const Value* args) {
     uint32_t i, n = 0;
     VmProto* cands[64];
+    vm->ovError = 0;
     if (c->nxctors == 0 || !args) {
         for (i = 0; i < c->nctors; i++) if (c->ctors[i].arity == argc) return c->ctors[i].p;
         {
@@ -407,7 +486,8 @@ static VmProto* vmFindCtor(Vm* vm, VmClass* c, int argc, const Value* args) {
         }
     }
     {
-        int k = vmSelect(vm, cands, n, args, argc, Undef(), NULL, 0);
+        int k = vmSelect(vm, cands, n, args, argc, Undef(), NULL, 0, c->name);
+        if (FIRE_UNLIKELY(vm->ovError != 0)) vm->ovErrorFor = cands[k < 0 ? 0 : k];
         return cands[k < 0 ? 0 : k];
     }
 }
@@ -618,6 +698,7 @@ static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8
     bool named = false, bad = false;
     Value held[6];
     uint8_t nheld = 0;
+    VmProto* asked = p;
     if (FIRE_UNLIKELY(p->nspecs != 0) && self.kind == K_Class) p = vmSpecializationFor(vm, p, self, vm->stack + vm->sp - argc, argc);
     n = argc > p->nparams ? argc : p->nparams;
     VmScope* from = vm->nframes > 0 ? vm->frames[vm->nframes - 1].scope : NULL;
@@ -663,6 +744,17 @@ static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8
     vm->holdNext = NULL;
     f->accBase = g_acc.top;
     for (i = 0; i < nheld; i++) f->held[i] = held[i];
+    if (FIRE_UNLIKELY(vm->ovError != 0)) {   /* (the choice of this call found no overload for a reason of its own: its exception - SPEC 5.4.3) */
+        uint8_t why = vm->ovError;
+        vm->ovError = 0;
+        if (asked == vm->ovErrorFor) {
+            vm->traceSkip = 1;   /* (the call did not begin: its frame is not in the trace) */
+            if (why == 1) ovUntypedArrayError(vm->ovErrorName); else ovLambdaTieError(vm->ovErrorName);
+            vm->traceSkip = 0;
+            f->ip = g_vmUnwindStub;
+            return;
+        }
+    }
     if (FIRE_UNLIKELY(trip)) {
         vm->traceSkip = 1;
         vmGuardTrip(vm);
@@ -1279,7 +1371,7 @@ static void vmUninstallUnits(void) {
 
 /* The unit a declaration demands (`int x : mm`, CheckUnit, a field's requiredUnit): Unit.Parse of the text - "§"-coded units of the program, the units a
  * text may name, else a word of its own as a new base dimension (`apples`). The result is kept per text (the texts are interned or constants). */
-typedef struct VmDemand { const char* text; uint32_t unit; bool any, toFloat, dimensionOnly; Value display; struct VmDemand* next; } VmDemand;
+struct VmDemand { const char* text; uint32_t unit; bool any, toFloat, dimensionOnly; Value display; struct VmDemand* next; };
 static VmDemand* g_vmDemands;
 static uint32_t vmUnitOfName(Vm* vm, const char* text) {
     fire_char16 buf[128];
@@ -1379,6 +1471,11 @@ static VmDemand* vmDemand(Vm* vm, const char* text) {
     d->next = g_vmDemands;
     g_vmDemands = d;
     return d;
+}
+/* (the unit of a number for the overload parameter with this demand: ovUnitPenalty) */
+static int vmOvUnit(Vm* vm, Value v, const char* demand) {
+    VmDemand* d = vmDemand(vm, demand);
+    return ovUnitPenalty(v, d->any ? 3 : d->dimensionOnly ? 2 : 1, d->unit);
 }
 /* Value.AdaptToUnit (CheckUnit, a field or parameter with a unit): converted into the unit of the demand, or the exception. */
 static Value vmAdaptUnit(Vm* vm, Value v, const char* text) {

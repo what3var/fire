@@ -8564,6 +8564,73 @@ FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank,
     for (i = 0; i < a->length; i++) if (!arrCastElemIs(arrElemGet(a, i), elem, isOf)) return false;
     return true;
 }
+/* ---- The choice of an overload by the full type of each parameter (SPEC 5.4.3, docs/spec/ARRAY_OVERLOADS.md): the scores of the VM (vmScore) and of
+ * the generated code (OverloadScoreExpr) - eight times those of before 22.12.2026, so that the full types rank between them: a parameter that takes
+ * every value of the kind (`any a[]` given a typed array, `generic List`) 4 below the exact one, one whose type names a type parameter (`T a[]`,
+ * `List<T>`) 5, a number in another unit of the dimension 1, under `: any` 2, with a unit where none is declared 3, a lambda with another number of
+ * parameters than the lambda type 6 (the parameter's check reports it). The type checker scores alike (StaticScore). ---- */
+/* (FIRE_OV_UNTYPED: no match - an array without an element type where a typed array is declared and another overload declares another array type
+ * there; it fits only an `any[]` parameter, and where no overload takes the call the exception asks for the cast. Where the overloads declare one
+ * array type there - nothing to choose between arrays, as before 22.12.2026 - it goes to that parameter, which types it: `lone`) */
+enum { FIRE_OV_NOMATCH = -1, FIRE_OV_UNTYPED = -2, FIRE_OV_UNDEF = 8, FIRE_OV_ANY = 80, FIRE_OV_OBJECT = 120, FIRE_OV_GENERIC = 160, FIRE_OV_IFACE = 240, FIRE_OV_INT2FLOAT = 7200, FIRE_OV_INT2WORD = 7600,
+    FIRE_OV_ENUM2INT = 7680, FIRE_OV_EXACT = 8000, FIRE_OV_STEP = 8, FIRE_OV_UNIT_OTHER = 1, FIRE_OV_UNIT_ANY = 2, FIRE_OV_UNIT_PLAIN = 3, FIRE_OV_LOOSE = 4, FIRE_OV_OFPARAM = 5,
+    FIRE_OV_LAMBDA_COUNT = 6 };
+/* an array for a parameter `<elem>[]...` of rank `rank`: a typed array (a buffer) that `x is of <elem>[]` holds for - arrCastFits */
+FIRE_FN int ovArrayScore(Value v, const char* elem, const char* plain, int rank, bool (*isOf)(Value), bool lone) {
+    const ArrTyped* t;
+    if (v.kind == K_Buffer) return rank == 1 && arrCastWidthElem(elem) < 0 && arrCastFits(v, elem, plain, rank, isOf, 1) ? FIRE_OV_EXACT : FIRE_OV_NOMATCH;
+    if (v.kind != K_Array) return FIRE_OV_NOMATCH;
+    if (!leafAlive(v)) return FIRE_OV_EXACT;   /* (a destroyed array: the parameter's check reports it) */
+    t = arrOf(v)->typed;
+    if (!t) return lone ? FIRE_OV_EXACT : FIRE_OV_UNTYPED;
+    if (!arrCastFits(v, elem, plain, rank, isOf, 1)) return FIRE_OV_NOMATCH;
+    /* (`int a[]` takes an array of every width of int, behind the parameter of exactly that width) */
+    if (rank == 1 && !(t->flags & TU_CLASS) && ((!strcmp(elem, "int") && t->elem != E_I64) || (!strcmp(elem, "float") && t->elem != E_F64))) return FIRE_OV_EXACT - 1;
+    return FIRE_OV_EXACT;
+}
+/* an array for a parameter that takes every array (`any a[]`, an array of `class`, of lambdas, of numbers with a unit): one without an element type exactly */
+FIRE_FN int ovAnyArrayScore(Value v) {
+    if (v.kind == K_Array && leafAlive(v) && arrOf(v)->typed == NULL) return FIRE_OV_EXACT;
+    return v.kind == K_Array || v.kind == K_Buffer ? FIRE_OV_EXACT - FIRE_OV_LOOSE : FIRE_OV_NOMATCH;
+}
+/* what the unit of a number takes off its score (-1: it does not fit). mode 0: no unit is declared; 1: `unit`; 2: its dimension (`: any m`); 3: `: any` */
+FIRE_FN int ovUnitPenalty(Value v, int mode, uint32_t unit) {
+    if (v.kind != K_Int && v.kind != K_Float) return 0;
+    if (mode == 0) return v.unit != 0 && !unitIsUnitless(v.unit) ? FIRE_OV_UNIT_PLAIN : 0;
+    if (mode == 3) return FIRE_OV_UNIT_ANY;
+    if (mode == 2) return unitCompatible(v.unit, unit) ? FIRE_OV_UNIT_OTHER : -1;
+    if (unitEq(v.unit, unit)) return 0;
+    if ((unitIsUnitless(unit) && g_ud[v.unit].ulconv >= 0) || (unitIsUnitless(v.unit) && g_ud[unit].ulconv >= 0)) return FIRE_OV_UNIT_OTHER;
+    return unitCompatible(v.unit, unit) ? FIRE_OV_UNIT_OTHER : -1;
+}
+/* a lambda for a lambda type of `n` parameters: the run time knows a lambda by the number of its parameters */
+FIRE_FN int ovLambdaScore(Value v, int n) {
+    if (v.kind != K_Lambda) return FIRE_OV_NOMATCH;
+    return (int)lamOf(v)->nparams == n ? FIRE_OV_EXACT : FIRE_OV_EXACT - FIRE_OV_LAMBDA_COUNT;
+}
+/* (the generated code: a score less `n` - not that of `undefined` or of no match; a number's score with its unit) */
+FIRE_FN int ovMinus(int base, int n) { return base > FIRE_OV_UNDEF ? base - n : base; }
+FIRE_FN int ovWithUnit(int base, Value v, int mode, uint32_t unit) {
+    int penalty;
+    if (base < 0 || v.kind == K_Undefined) return base;
+    penalty = ovUnitPenalty(v, mode, unit);
+    return penalty < 0 ? FIRE_OV_NOMATCH : base - penalty;
+}
+/* The ArgumentException of a call no overload takes because an argument is an array without an element type (SPEC 5.4.3). */
+FIRE_COLD FIRE_FN void ovUntypedArrayError(const char* name) {
+    char text[400];
+    snprintf(text, sizeof text, "No overload of '%s' takes an array without an element type (a literal, an array that came through 'any'): only an 'any[]' parameter does - "
+        "say the element type with a cast ('x!int[]') or pass a typed array.", name ? name : "?");
+    fireError("ArgumentException", text);
+}
+/* The ArgumentException of a call whose overloads differ only in the types of a lambda type: the run time knows a lambda by the number of its parameters. */
+FIRE_COLD FIRE_FN void ovLambdaTieError(const char* name) {
+    char text[400];
+    snprintf(text, sizeof text, "The overloads of '%s' differ only in the types of a lambda parameter, and a lambda that came through 'any' does not say which is meant - "
+        "say its type with a cast ('f!(int lambda<int>)').", name ? name : "?");
+    fireError("ArgumentException", text);
+}
+
 /* the text of an element `e` (at `i`) of an untyped array that is no byte (no word) of the buffer `typeName` */
 FIRE_FN void bufElemText(Value e, uint32_t i, bool words, const char* typeName, char* text, size_t cap) {
     if (e.kind == K_Int)
@@ -16541,7 +16608,7 @@ int fireClassScore(uint32_t cls, const char* name, int exact, int none) {
     int distance = 0;
     const char* const* n;
     if (!d || !d->isa) return none;
-    for (n = d->isa; *n; n++, distance++) if (strcmp(*n, name) == 0) return exact - distance;
+    for (n = d->isa; *n; n++, distance++) if (strcmp(*n, name) == 0) return exact - FIRE_OV_STEP * distance;
     return none;
 }
 

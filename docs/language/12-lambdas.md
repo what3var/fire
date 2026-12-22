@@ -142,7 +142,9 @@ The names in a lambda type are resolved like every other type at that place: ins
 
 At an overloaded call the lambda takes the types of the one overload that can take a lambda at that position (its parameter has a lambda type, the
 others an `int`, a `string`, a class, ...): whichever overload the run time picks for a lambda is that one. If another overload could take it as well
-(`any`, no type, a type parameter, a second lambda type), the parameters stay untyped (`TC004`).
+(`any`, no type, a type parameter, a second lambda type), the parameters stay untyped (`TC004`). Where two overloads declare lambda types of the
+same number of parameters (`L(int lambda<int> f)` next to `L(string lambda<string> f)`), a lambda that writes the types of its parameters chooses
+(`L((int x) => x)`); one that does not is the error `TC056` ([Overloading by type](08-classes.md#overloading-by-type)).
 
 The lambdas of `await on`, `fire on` and `fire global` get the values of their arguments themselves: their parameters have the static types of the
 arguments, with no conversion at run time (there is no type to write for them).

@@ -234,6 +234,35 @@ static VmProto* rdProto(VmReader* r) {
     f->refMask = rdUInt(r); f->captureCopyMask = rdUInt(r); f->captureMovedMask = rdUInt(r);
     f->selectorPath = rdOptStrList(r, &f->nselectorPath);   /* (reflection: a lambda that is a member chain on its parameter) */
     f->paramTypes = rdOptStrList(r, &f->nparamTypes);
+    {   /* (the full type behind a kind: "<kind>\x07<signature>[\x08<test>]" - FullTypeOverloads) */
+        uint32_t k;
+        for (k = 0; k < f->nparamTypes; k++) {
+            const char* d = f->paramTypes[k];
+            const char* cut = d ? strchr(d, '\x07') : NULL;
+            const char* op;
+            char* kind;
+            char* sig;
+            size_t n;
+            if (!cut) continue;
+            if (!f->paramSigs) {
+                f->paramSigs = (const char**)vmAlloc(a, (f->nparamTypes + 1) * sizeof(char*));
+                f->paramOps = (const char**)vmAlloc(a, (f->nparamTypes + 1) * sizeof(char*));
+                memset((void*)f->paramSigs, 0, (f->nparamTypes + 1) * sizeof(char*));
+                memset((void*)f->paramOps, 0, (f->nparamTypes + 1) * sizeof(char*));
+            }
+            kind = (char*)vmAlloc(a, (size_t)(cut - d) + 1);
+            memcpy(kind, d, (size_t)(cut - d));
+            kind[cut - d] = 0;
+            op = strchr(cut + 1, '\x08');
+            n = op ? (size_t)(op - cut - 1) : strlen(cut + 1);
+            sig = (char*)vmAlloc(a, n + 1);
+            memcpy(sig, cut + 1, n);
+            sig[n] = 0;
+            f->paramTypes[k] = kind;
+            f->paramSigs[k] = sig;
+            f->paramOps[k] = op && op[1] ? op + 1 : NULL;
+        }
+    }
     f->fieldGetterOf = rdStr(r);
     f->paramNames = rdOptStrList(r, &f->nparamNames);
     f->typeParamCount = (int32_t)rdInt(r);

@@ -203,6 +203,26 @@ static bool vmArrayCast(Value v, const char* t) {
     return ok;
 }
 
+/* an array for the overload parameter of the type `t` ("int[]", "Geo.Dog[][]" - the compiler's OverloadSigOf): ovArrayScore with the VM's `is of` */
+static int vmOvArray(Vm* vm, Value v, const char* t) {
+    char elem[200], plain[200];
+    size_t n = strlen(t);
+    int rank = 0, score;
+    const char* saved = g_vmCastElem;
+    Vm* savedVm = g_vmCur;
+    while (n >= 2 && t[n - 1] == ']' && t[n - 2] == '[') { n -= 2; rank++; }
+    if (n >= sizeof elem) n = sizeof elem - 1;
+    memcpy(elem, t, n);
+    elem[n] = 0;
+    vmPlainName(elem, plain, sizeof plain);
+    g_vmCastElem = elem;
+    g_vmCur = vm;
+    score = ovArrayScore(v, elem, plain, rank, vmCastElemIsOf, false);
+    g_vmCastElem = saved;
+    g_vmCur = savedVm;
+    return score;
+}
+
 /* `x is of int[8][]`, `x is of Dog[]` (OpCode.IsOfType of a name with "[]"): the test of vmArrayCast, without the exception */
 static bool vmArrayIsOf(Value v, const char* t) {
     char elem[200], plain[200];
@@ -1949,7 +1969,7 @@ static void vmRun(Vm* vm, int32_t base) {
             if (FIRE_UNLIKELY(recv.kind != K_Class)) {
                 VmClass* ext = recv.kind < 16 ? prog->extClass[recv.kind] : NULL;
                 /* a base-type extension (`class extends string`): like an object call, `this` is the value */
-                if (ext && (m = vmFindMethod(vm, ext, name, (int)argc, sp - argc, recv, &declaring)) != NULL) {
+                if (ext && (m = vmFindMethodEx(vm, ext, name, (int)argc, sp - argc, recv, &declaring, exact)) != NULL) {
                     if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) {
                         char text[300];
                         snprintf(text, sizeof text, "Method '%s' of the extension of '%s' is %s and cannot be called from here.", name, ext->name + 1, vmAccessName(vmProtoAccess(m)));

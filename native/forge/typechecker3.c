@@ -1795,6 +1795,67 @@ static const FcST* OverloadLambdaTarget(FcTC* t, FcList* candidates, int index) 
     }
     return found;
 }
+/* PickOverload for the arguments `exprs` of a call (NULL: their expressions are not known in the order of the parameters - named arguments). What the
+ * choice leaves for the run time is noted: an array that goes to a typed array parameter is typed as the parameter types it before the call (an array
+ * without an element type - a literal - would fit no typed overload there, SPEC 5.4.3); a call whose overload the types of a lambda chose names it
+ * exactly (`call`: a method call; the run time knows a lambda by the number of its parameters). A literal that fits two overloads alike is TC056. */
+static bool SigArrayTyped(FcTC* t, FcLambdaParam* p, FcMethodDecl* m) {
+    const char* key;
+    size_t n;
+    int rank = p->arrayRanks->count + (p->type ? p->type->arrayRank : 0);
+    if (p->byRef || p->type == NULL || rank == 0 || (p->type->unit && (streq0(p->type->baseName, "int") || streq0(p->type->baseName, "float")))) return false;
+    key = ParamSig(t, p, m, true);
+    n = strlen(key);
+    if (strchr(key, '$') || n < 2 * (size_t)rank) return false;
+    n -= 2 * (size_t)rank;
+    return !(n == 3 && !strncmp(key, "any", 3)) && !(n == 6 && !strncmp(key, "lambda", 6));
+}
+static bool SigLambdaTyped(FcLambdaParam* p) {
+    return !p->byRef && p->type != NULL && p->arrayRanks->count == 0 && p->type->arrayRank == 0 && p->type->lambdaSignature != NULL && !p->type->lambdaSignature->isExpression
+        && !p->type->lambdaSignature->isSelector;
+}
+static FcCand* PickOverloadFor(FcTC* t, FcList* candidates, FcList* args, FcList* exprs, FcExpr* call, const char* what, int line) {
+    FcList* saved = t->ovExprs;
+    FcCand* picked;
+    int i, k;
+    t->ovExprs = exprs;
+    picked = PickOverload(t, candidates, args);
+    t->ovExprs = saved;
+    t->ovExprsFor = args; t->ovExprsOf = exprs;
+    if (picked == NULL) {
+        if (t->ovLiteralArg >= 0 && exprs != NULL && t->ovLiteralArg < exprs->count) {
+            FcExpr* e = (FcExpr*)exprs->items[t->ovLiteralArg];
+            bool lambda = e->kind == EK_LambdaExpr;
+            ReportError(t, TC_OverloadLiteralCode, TF(t, "Argument %d of %s does not say which overload is meant: %s fits more than one of them - %s", t->ovLiteralArg + 1, what,
+                lambda ? "a lambda whose parameters have no types" : e->kind == EK_ArrayLiteralExpr && ((FcArrayLiteralExpr*)e)->elements->count == 0 ? "the empty literal '[]'"
+                    : "the literal, which takes the element type of its parameter,",
+                lambda ? "write the types of its parameters ('(int x) => ...') or a cast ('f!(int lambda<int>)')." : e->kind == EK_ArrayLiteralExpr && ((FcArrayLiteralExpr*)e)->elements->count == 0 ? "write a cast ('[]!int[]') or pass a variable of the type."
+                    : "write a cast ('[1, 2]!byte[]') or pass a variable of the type."), line);
+            t->ovLiteralArg = -1;
+        }
+        return NULL;
+    }
+    if (exprs == NULL) return picked;
+    for (i = 0; i < exprs->count && i < args->count && i < picked->method->params->count; i++) {
+        FcLambdaParam* p = (FcLambdaParam*)picked->method->params->items[i];
+        const FcST* a = (const FcST*)args->items[i];
+        if (a->kind == STK_Array && SigArrayTyped(t, p, picked->method) && !(picked->map && p->type && fcDictHas(picked->map, p->type->baseName)))
+            fcDictPut(t->rr->overloadArrayArgs, exprs->items[i], p);
+        if (call != NULL && a->kind == STK_Lambda && SigLambdaTyped(p)) {
+            const char* mine = ParamSig(t, p, picked->method, true);
+            int np = p->type->lambdaSignature->paramTypeNames ? p->type->lambdaSignature->paramTypeNames->count : 0;
+            for (k = 0; k < candidates->count; k++) {
+                FcMethodDecl* om = ((FcCand*)candidates->items[k])->method;
+                FcLambdaParam* q;
+                if (om == picked->method || i >= om->params->count) continue;
+                q = (FcLambdaParam*)om->params->items[i];
+                if (SigLambdaTyped(q) && (q->type->lambdaSignature->paramTypeNames ? q->type->lambdaSignature->paramTypeNames->count : 0) == np && !streq0(mine, ParamSig(t, q, om, true)))
+                    fcDictPut(t->rr->overloadExact, call, picked->method);
+            }
+        }
+    }
+    return picked;
+}
 static const FcST* InferOverloadArg(FcTC* t, FcList* candidates, FcList* argNames, FcExpr* arg, int index) {
     const FcST* target;
     if ((arg->kind != EK_LambdaExpr && arg->kind != EK_MemberExpr && arg->kind != EK_IdentifierExpr) || argNames != NULL || (target = OverloadLambdaTarget(t, candidates, index)) == NULL) return Infer(t, arg);
@@ -1822,7 +1883,12 @@ static bool fcCandidateMayTake(FcTC* t, FcMethodDecl* m, FcDict* map, FcList* ar
         FcLambdaParam* p = (FcLambdaParam*)m->params->items[i];
         int score;
         if (p->type && map && fcDictHas(map, p->type->baseName)) continue;
-        score = StaticScore(t, (const FcST*)args->items[i], p, m, map);
+        {   /* (the expressions of the call PickOverloadFor chose for: a literal is judged as there) */
+            FcExpr* saved = t->ovExpr;
+            t->ovExpr = t->ovExprsFor == args && t->ovExprsOf != NULL && i < t->ovExprsOf->count ? (FcExpr*)t->ovExprsOf->items[i] : NULL;
+            score = StaticScore(t, (const FcST*)args->items[i], p, m, map);
+            t->ovExpr = saved;
+        }
         if (score == TC_NoMatch) return false;
     }
     return true;
@@ -1873,6 +1939,12 @@ static const char* CandidateText(FcTC* t, const char* name, FcList* params) {
         if (i) fcBufStr(&b, ", ");
         if (p->byRef) fcBufStr(&b, "ref ");
         if (p->type == NULL || fcTrIsInferred(p->type)) fcBufStr(&b, "any");
+        else if (p->type->lambdaSignature != NULL || p->type->unit != NULL || p->type->bitWidth != 0 || p->type->anyArgs) {
+            /* (a lambda type, a unit, a width, `generic X`: overloads differ by them - the whole type, as the arguments are written; SPEC 5.4.3) */
+            const FcST* whole = Declared(t, p->type, p->arrayRanks->count, NULL);
+            if (whole != NULL) { fcBufStr(&b, S_(t, whole)); if (p->defaultValue) fcBufStr(&b, " = \xe2\x80\xa6"); continue; }
+            fcTypeRefShort(t, &b, p->type);
+        }
         else fcTypeRefShort(t, &b, p->type);
         for (k = 0; k < p->arrayRanks->count; k++) fcBufStr(&b, "[]");
         if (p->defaultValue) fcBufStr(&b, " = \xe2\x80\xa6");
@@ -1974,7 +2046,9 @@ static void ExtensionNoOverloadFits(FcTC* t, const FcST* target, const char* nam
         }
         return;
     }
-    if (candidates->count < 2 || !NoOverloadFits(t, candidates, args)) return;
+    if (candidates->count < 2) return;
+    /* (the run time chooses among them: what the choice here leaves for it is noted - an array for a typed array parameter is typed before the call) */
+    if (PickOverloadFor(t, candidates, args, argExprs, NULL, TF(t, "'%s'", name), line) != NULL || !NoOverloadFits(t, candidates, args)) return;
     (t->treeTypes != NULL ? Report : ReportError)(t, TC_ArgumentCode, NoOverloadText(t, TF(t, "overload of '%s' of '%s'", name, S_(t, target)), name, candidates, args), line);
 }
 
@@ -2025,7 +2099,12 @@ static const FcST* ClassOperator(FcTC* t, const FcST* receiver, const char* name
         }
         return ResultOf(t, c->method, c->map);
     }
-    if ((picked = PickOverload(t, candidates, args)) != NULL) return ResultOf(t, picked->method, picked->map);
+    {
+        FcList* exprs = NULL;
+        if (firstExpr != NULL && args->count == 1) { exprs = fcListNew(TC_); fcListAdd(TC_, exprs, firstExpr); }
+        picked = PickOverloadFor(t, candidates, args, exprs, NULL, TF(t, "'operator%s'", symbol), line);
+    }
+    if (picked != NULL) return ResultOf(t, picked->method, picked->map);
     if (NoOverloadFits(t, candidates, args) && !SubtypeMayTake(t, receiver->cls, name, args)) {
         ReportOperator(t, NoOverloadText(t, TF(t, "operator '%s' of '%s'", symbol, S_(t, receiver)), TF(t, "operator%s", symbol), candidates, args), line);
         return NULL;
@@ -2082,7 +2161,7 @@ static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidate
     const char* hint;
     int i;
     for (i = 0; i < c->args->count; i++) fcListAdd(TC_, args, (void*)InferOverloadArg(t, candidates, c->argNames, (FcExpr*)c->args->items[i], i));
-    if (!(picked = PickOverload(t, candidates, args))) {
+    if (!(picked = PickOverloadFor(t, candidates, args, c->argNames == NULL ? c->args : NULL, (FcExpr*)c, TF(t, "'%s'", ((FcCand*)candidates->items[0])->method->name), c->h.line))) {
         const char* name = ((FcCand*)candidates->items[0])->method->name;
         if (receiver != NULL && receiver->kind == STK_Class && receiver->cls != NULL && c->argNames == NULL && (FullyKnown(t, receiver) || InterfaceFullyKnown(t, receiver))
             && NoOverloadFits(t, candidates, args) && !(virtualCall && SubtypeMayTake(t, receiver->cls, name, args)))
@@ -2427,7 +2506,7 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
             fcListAdd(TC_, asMethods, fcCand(t, md, map));
         }
         for (i = 0; i < n->args->count; i++) fcListAdd(TC_, ctorArgs, (void*)InferOverloadArg(t, asMethods, NULL, (FcExpr*)n->args->items[i], i));
-        if ((picked = PickOverload(t, asMethods, ctorArgs)) != NULL) {
+        if ((picked = PickOverloadFor(t, asMethods, ctorArgs, n->argNames == NULL ? n->args : NULL, NULL, TF(t, "'new %s'", PlainName(t, plain)), n->h.line)) != NULL) {
             FcConstructorDecl* chosen = NULL;
             for (i = 0; i < asMethods->count; i++) if (((FcCand*)asMethods->items[i])->method == picked->method) { chosen = (FcConstructorDecl*)ordered->items[i]; break; }
             CheckArguments(t, chosen->params, ctorArgs, n->args, TF(t, "new %s", PlainName(t, plain)), map);
@@ -2504,7 +2583,7 @@ static void CheckBaseArgs(FcTC* t, FcList* baseArgs, int line) {
             fcListAdd(TC_, asMethods, fcCand(t, md, map));
         }
         for (i = 0; i < baseArgs->count; i++) fcListAdd(TC_, args, (void*)InferOverloadArg(t, asMethods, NULL, (FcExpr*)baseArgs->items[i], i));
-        if ((picked = PickOverload(t, asMethods, args)) != NULL) CheckArguments(t, picked->method->params, args, baseArgs, callee, map);
+        if ((picked = PickOverloadFor(t, asMethods, args, baseArgs, NULL, TF(t, "the constructor of the base class ('%s')", callee), line)) != NULL) CheckArguments(t, picked->method->params, args, baseArgs, callee, map);
         (void)line;
         return;
     }
