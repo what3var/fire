@@ -255,6 +255,8 @@ struct FcProto {
     FcList* selectorPath;    /* NULL: none */
     uint64_t captureCopyMask, captureMovedMask;
     FcList* paramTypes;      /* fc8 or NULL entries; NULL: none */
+    FcList* paramSigs;       /* per parameter the full type behind its kind (SPEC 5.4.3): "" or "<signature>" or "<signature>\x08<run-time test>"; NULL: none.
+                              * In the program file it follows the descriptor after \x07 (FullTypeOverloads). */
     const char* fieldGetterOf;
     FcList* paramNames;      /* NULL: none */
     int typeParamCount;
@@ -351,10 +353,30 @@ static const char* fcOverloadTypeAt(const FcProto* p, int i) {
     const char* t = p->paramTypes && i < p->paramTypes->count ? (const char*)p->paramTypes->items[i] : NULL;
     return t ? t : "";
 }
+/* the full type of a parameter behind its kind: "<signature>" up to \x08, then the run-time test ("": none) */
+static const char* fcOverloadSigAt(const FcProto* p, int i) {
+    const char* t = p->paramSigs && i < p->paramSigs->count ? (const char*)p->paramSigs->items[i] : NULL;
+    return t ? t : "";
+}
+static const char* fcOverloadOpAt(const FcProto* p, int i) {
+    const char* op = strchr(fcOverloadSigAt(p, i), '\x08');
+    return op ? op + 1 : "";
+}
+static bool fcSameSigKey(const char* a, const char* b) {
+    for (; *a && *a != '\x08' && *a == *b; a++, b++) {}
+    return (!*a || *a == '\x08') && (!*b || *b == '\x08');
+}
+static bool fcSigKeyOfParam(const char* sig) { for (; *sig && *sig != '\x08'; sig++) if (*sig == '$') return true; return false; }   /* (it names a type parameter) */
+static bool fcSameOverloadType(const FcProto* a, const FcProto* b, int i) {
+    return strcmp(fcOverloadTypeAt(a, i), fcOverloadTypeAt(b, i)) == 0 && fcSameSigKey(fcOverloadSigAt(a, i), fcOverloadSigAt(b, i));
+}
+/* (the descriptor as the program file and an exact hint have it: the kind, then \x07 and the signature) */
+static const char* fcOverloadJoined(FcCtx* c, const char* kind, const char* sig) { return sig && *sig ? fcFmt(c, "%s\x07%s", kind ? kind : "", sig) : kind; }
+static const char* fcSigKeyOnly(FcCtx* c, const char* sig) { const char* cut = sig ? strchr(sig, '\x08') : NULL; return cut ? fcFmt(c, "%.*s", (int)(cut - sig), sig) : sig; }
 static bool fcSameSignature(const FcProto* a, const FcProto* b) {
     int i;
     if (a->paramCount != b->paramCount || a->typeParamCount != b->typeParamCount) return false;
-    for (i = 0; i < a->paramCount; i++) if (strcmp(fcOverloadTypeAt(a, i), fcOverloadTypeAt(b, i)) != 0) return false;
+    for (i = 0; i < a->paramCount; i++) if (!fcSameOverloadType(a, b, i)) return false;
     return true;
 }
 /* RuntimeClass.AddMethod */

@@ -732,7 +732,13 @@ static bool Replaces(FcTC* t, FcMethodDecl* m, FcClassDecl* owner, FcMethodDecl*
     for (i = 0; i < m->params->count; i++) {
         const char* a = OverloadDescriptor(t, (FcLambdaParam*)m->params->items[i], owner, m->typeParams);
         const char* b = OverloadDescriptor(t, (FcLambdaParam*)baseMethod->params->items[i], baseOwner, baseMethod->typeParams);
-        if (streq0(a, b) || !a[0] || a[0] == 'g' || !b[0] || b[0] == 'g') continue;
+        if (!a[0] || a[0] == 'g' || !b[0] || b[0] == 'g') continue;
+        /* (the same full type - SPEC 5.4.3: `M(float a[])` beside the base class's `M(int a[])` is another overload) */
+        if (streq0(a, b)) {
+            const char* sa = ParamSig(t, (FcLambdaParam*)m->params->items[i], m, true);
+            const char* sb = ParamSig(t, (FcLambdaParam*)baseMethod->params->items[i], baseMethod, true);
+            if (streq0(sa, sb) || strchr(sa, '$') || strchr(sb, '$')) continue;   /* (`List<T>` of the base class is replaced by `List<int>`, as before) */
+        }
         return false;
     }
     return true;

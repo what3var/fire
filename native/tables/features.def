@@ -39,6 +39,7 @@
 FIRE_FEATURE(Base, 1, "everything up to format version 2 of the program file: the opcodes 0-175, the flag bits 0-5, the natives and runtime calls of 20.12.2026")
 FIRE_FEATURE(CheckedWidths, 2, "the checking casts and stores of TYPING phase 3 (21.12.2026): ConvertWidth with flag 16, CoerceType with the tag bit 0x40 - a value that does not fit throws")
 FIRE_FEATURE(CheckedElements, 3, "the run-time checks of TYPING phase 4 (21.12.2026): CheckElementWidth - a number stored through an array whose type is not known must fit the element's width; CheckLambdaTypes - a lambda going into a lambda declaration must take the types of its parameters")
+FIRE_FEATURE(FullTypeOverloads, 4, "overloads by the full type of each parameter (22.12.2026, docs/spec/ARRAY_OVERLOADS.md): an overload descriptor carries the signature and the run-time test behind its kind (\\x07, \\x08); with it the type argument texts of 22.12.2026 (an array type 'int[]', a lambda type 'lambda/2', a written 'any') and TypeArray with a rank above 1")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */

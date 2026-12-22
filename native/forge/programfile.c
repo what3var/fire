@@ -181,7 +181,12 @@ static void pfProtoRef(FcPfWriter* w, FcProto* proto) {
     pfUInt(w, proto->captureCopyMask);
     pfUInt(w, proto->captureMovedMask);
     pfOptStrList(w, proto->selectorPath);
-    pfOptStrList(w, proto->paramTypes);
+    if (proto->paramTypes && proto->paramSigs) {
+        int k;
+        pfCount(w, proto->paramTypes->count + 1);
+        for (k = 0; k < proto->paramTypes->count; k++)
+            pfStr(w, fcOverloadJoined(w->c, (const char*)proto->paramTypes->items[k], k < proto->paramSigs->count ? (const char*)proto->paramSigs->items[k] : NULL));
+    } else pfOptStrList(w, proto->paramTypes);
     pfStr(w, proto->fieldGetterOf);
     pfOptStrList(w, proto->paramNames);
     pfInt(w, proto->typeParamCount);

@@ -1,7 +1,7 @@
 # Generic array extensions (`class extends T[]`)
 
 **Status: built on 22 December 2026 (sections 2-4, 6 and the decisions of section 7), with the differences listed under "As built" below; section 5
-(overload ranking by element type) is not built.** The rule as it holds is SPEC 5.5.1; the text from section 1 on is the proposal as it was
+(overload ranking by element type) was replaced by [ARRAY_OVERLOADS](ARRAY_OVERLOADS.md), built on the same day.** The rule as it holds is SPEC 5.5.1; the text from section 1 on is the proposal as it was
 decided. The owner asked for it on 21.12.2026
 ([DECISIONS](../DECISIONS.md), Nachtrag (5), "Nachfrage 3a": "Die Erweiterung, wie du sie beschreibst, wäre schön."). The points marked
 **Open** in section 7 are for the owner to decide before it is built.
@@ -24,7 +24,8 @@ decided. The owner asked for it on 21.12.2026
   checker has passed. A width is not kept (`int[8] a[]` gives `int`); a generic class keeps its type arguments since Nachtrag 22.12.2026 (2).
 - **Different from section 3 (pre-existing):** a typed lambda that does not fit a `lambda<...>` parameter is the run time's `ArgumentException`
   at the call, not TC002 - for every method, not only these.
-- **Not built:** section 5 (overloads `F(int[])` beside `F(string[])` are still a duplicate definition, E4000; arrays rank as `k:array`).
+- **Not built here:** section 5. Overloads by the element type (`F(int[])` beside `F(string[])`) came with
+  [ARRAY_OVERLOADS](ARRAY_OVERLOADS.md) (22.12.2026, SPEC 5.4.3).
 
 ## 1. The problem
 

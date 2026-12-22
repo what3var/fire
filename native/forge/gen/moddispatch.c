@@ -446,7 +446,7 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
         for (k = 0; k < o->classes->count; k++) fcBufFmt(&sb, "        case %d:\n", ((FgClassInfo*)o->classes->items[k])->id);
         fcBufStr(&sb, "        {\n");
         d.protos = o->set->protos; d.declaring = o->set->declaring; d.sample = ((FgClassInfo*)o->classes->items[0])->rc; d.extension = false;
-        fcBufStr(&sb, OverloadChoice(g, o->set->protos, o->set->count, argc, "objAt(self)", fgModDispOverloadCall, &d, "            ", fgDispScoredArg));
+        fcBufStr(&sb, OverloadChoice(g, o->set->protos, o->set->count, argc, "objAt(self)", fgModDispOverloadCall, &d, "            ", fgDispScoredArg, name));
         fcBufStr(&sb, "        }\n");
     }
     /* a class that has the method with other numbers of arguments: an ArgumentException (like the VM) */
@@ -474,7 +474,7 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
                 FgCands* set = fgCandidates(g->c, g->rtCands, x->rc, name, argc);
                 fcBufFmt(&sb, "        case %s: {\n", x->cpp);
                 d.protos = set->protos; d.declaring = set->declaring; d.sample = x->rc; d.extension = true;
-                fcBufStr(&sb, OverloadChoice(g, set->protos, set->count, argc, "NULL", fgModDispOverloadCall, &d, "            ", fgDispScoredArg));
+                fcBufStr(&sb, OverloadChoice(g, set->protos, set->count, argc, "NULL", fgModDispOverloadCall, &d, "            ", fgDispScoredArg, name));
                 fcBufStr(&sb, "        }\n");
             }
             else if (ForeignPrivate(g, x->proto)) fcBufFmt(&sb, "        case %s: %s\n", x->cpp, ModForeignPrivateCall(&d, x->proto, x->rc, true, NULL));
@@ -667,7 +667,7 @@ static const char* ModClassScore(FgGen* g, const char* name) {
         int distance = 0;
         if (!IsOwnClass(g, cls->rc)) continue;
         for (rc = cls->rc; rc; rc = rc->base, distance++)
-            if (streq0(rc->name, name)) { fcBufFmt(&cases, "case %d: return %d; ", cls->id, FGOV_ClassExact - distance); break; }
+            if (streq0(rc->name, name)) { fcBufFmt(&cases, "case %d: return %d; ", cls->id, FGOV_ClassExact - FGOV_ClassStep * distance); break; }
     }
     fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static int %s(Value v) {\n", OvdFn(g, name));
     fcBufFmt(&sb, "    if (!leafAlive(v)) return %d;\n", FGOV_UndefinedScore);

@@ -1,0 +1,69 @@
+// SPEC 5.4.3: constructors, operators, the methods of a base-type extension and the methods of a derived class are overloaded by the full type too.
+class Base {
+    public string M(int a[]) { return "Base int[]" }
+    public string M(string a[]) { return "Base string[]" }
+    public string L(List<int> l) { return "Base List<int>" }
+}
+class Derived : Base {
+    public override string M(int a[]) { return "Derived int[]" }
+    public string M(float a[]) { return "Derived float[]" }        // another overload, not an override
+    public string L(List<string> l) { return "Derived List<string>" }
+}
+class K {
+    public string what
+    construct(int a[]) { this.what = "int[]" }
+    construct(string a[]) { this.what = "string[]" }
+    construct(List<int> l) { this.what = "List<int>" }
+    construct(List<string> l) { this.what = "List<string>" }
+    construct(any lambda<int> f) { this.what = "lambda/1" }
+    construct(any lambda<int, int> f) { this.what = "lambda/2" }
+}
+class K2 : K {
+    construct(string a[]) : base(a) { }
+    construct(List<int> l) : base(l) { }
+}
+class V {
+    public int n
+    construct(int n) { this.n = n }
+    public string operator+(int a[]) { return "V+int[]" }
+    public string operator+(string a[]) { return "V+string[]" }
+    public string operator+(V other) { return "V+V" }
+    public string operator[](List<int> l) { return "V[List<int>]" }
+    public string operator[](List<string> l) { return "V[List<string>]" }
+}
+class extends string {
+    public string Tag(int a[]) { return this + ":int[]" }
+    public string Tag(string a[]) { return this + ":string[]" }
+    public string Tag(float x) { return this + ":float" }
+}
+var d = new Derived()
+Base b = d
+int xs[] = [1, 2]
+string ss[] = ["a"]
+float fs[] = [0.5]
+var li = new List<int>(); var ls = new List<string>()
+print(d.M(xs) + ", " + d.M(ss) + ", " + d.M(fs) + ", " + b.M(xs) + ", " + b.M(ss))
+print(d.L(li) + ", " + d.L(ls))
+any u = xs; print(d.M(u))
+u = ss; print(d.M(u))
+u = fs; print(d.M(u))
+u = ls; print(d.L(u)); u = li; print(d.L(u))
+print(d.M([1, 2]) + ", " + d.M(["q"]) + ", " + d.M([1.5]))
+any o = d
+print(o.M(xs) + ", " + o.M(fs))
+// constructors
+print(new K(xs).what + " " + new K(ss).what + " " + new K(li).what + " " + new K(ls).what + " " + new K((int x) => x).what + " " + new K((int x, int y) => x).what)
+print(new K([3]).what + " " + new K(["s"]).what)
+u = ss; print(new K(u).what)
+u = ls; print(new K(u).what)
+print(new K2(ss).what + " " + new K2(li).what)
+// operators
+var v = new V(1)
+print((v + xs) + " " + (v + ss) + " " + (v + v) + " " + (v + [1]) + " " + (v + ["t"]))
+print(v[li] + " " + v[ls])
+u = ss; print(v + u)
+u = ls; print(v[u])
+// a base-type extension
+print("s".Tag(xs) + " " + "s".Tag(ss) + " " + "s".Tag(2.5) + " " + "s".Tag([7]) + " " + "s".Tag(["z"]))
+u = xs; print("s".Tag(u)); u = ss; print("s".Tag(u))
+//# name: constructors, operators, extension methods and derived classes overload by the full type

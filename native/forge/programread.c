@@ -156,6 +156,17 @@ static FcProto* prProtoRef(FcPfReader* r) {
     proto->captureMovedMask = prUInt(r);
     proto->selectorPath = prOptStrList(r);
     proto->paramTypes = prOptStrList(r);
+    if (proto->paramTypes) {   /* (the signature behind a kind: FullTypeOverloads) */
+        int k;
+        for (k = 0; k < proto->paramTypes->count; k++) {
+            const char* d = (const char*)proto->paramTypes->items[k];
+            const char* cut = d ? strchr(d, '\x07') : NULL;
+            if (!cut) continue;
+            if (!proto->paramSigs) { int q; proto->paramSigs = fcListNew(r->c); for (q = 0; q < proto->paramTypes->count; q++) fcListAdd(r->c, proto->paramSigs, (void*)""); }
+            proto->paramSigs->items[k] = (void*)(cut + 1);
+            proto->paramTypes->items[k] = (void*)fcFmt(r->c, "%.*s", (int)(cut - d), d);
+        }
+    }
     proto->fieldGetterOf = prStr(r);
     proto->paramNames = prOptStrList(r);
     proto->typeParamCount = (int)prInt(r);

@@ -1,0 +1,31 @@
+// SPEC 5.4.3: an argument that has no type of its own - the empty literal `[]`, a literal that takes the element type of its parameter, a lambda
+// without parameter types - does not choose among overloads that differ in that parameter: TC056. A cast or a typed variable does.
+class S {
+    public static string F(int a[]) { return "int[]" }
+    public static string F(string a[]) { return "string[]" }
+    public static string W(byte a[]) { return "byte[]" }
+    public static string W(float[32] a[]) { return "float[32][]" }
+    public static string L(int lambda<int> f) { return "i" }
+    public static string L(string lambda<string> f) { return "s" }
+    public static string One(int a[]) { return "one" }
+    public static string One(string s) { return "string" }
+}
+class K {
+    construct(int a[]) { }
+    construct(string a[]) { }
+}
+print(S.F([]))
+print(S.W([1, 2]))
+print(S.L((any x) => x))
+var k = new K([])
+// these say it
+print(S.F([]!int[]))
+int none[] = []
+print(S.F(none))
+print(S.F([1, 2]))
+print(S.W([1, 2]!byte[]))
+print(S.L((int x) => x))
+print(S.One([]))
+var k2 = new K([]!string[])
+//# types: strict
+//# name: types: TC056 - the empty literal, a literal typed by its parameter and an untyped lambda do not choose an overload

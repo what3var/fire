@@ -1,0 +1,33 @@
+G: List<int> List<string> generic List
+N: List<List<int>> List<List<string>> List<int[]>
+D: Dictionary<string, int> Dictionary<string, string> Dictionary<int, string>
+B: Box<Dog> Box<Animal>
+E: List<int> IEnumerable<int>
+V: IEnumerable<Animal> List<Animal> IEnumerable<string>
+P: List<int> List<T>
+T: int[] T[]
+C: List<int> class any
+any G: List<int>
+any G: List<string>
+any G: generic List
+any N: List<List<int>>
+any N: List<List<string>>
+any N: List<int[]>
+any D: Dictionary<string, int>
+any D: Dictionary<string, string>
+any D: Dictionary<int, string>
+any B: Box<Dog>
+any B: Box<Animal>
+any E: List<int>
+any E: IEnumerable<int>
+any V: IEnumerable<Animal>
+any V: List<Animal>
+any V: IEnumerable<string>
+any P: List<int>
+any P: List<T>
+any T: int[]
+any T: T[]
+any C: List<int>
+any C: class
+any C: any
+no overload: ArgumentException

@@ -369,7 +369,40 @@ print(Show.Of<int>(1))          // generic - written type arguments mean the gen
   the `int` one - also next to default values: with `F(int a, int m = 0)` and `F(int a, Color m)`, `F(1, 1)` is the first and `F(1, Color.Red)` the
   second. A number never goes into an enum parameter; only where the values decide (`any`) and no overload of its enum exists does an enum value go into
   an `int` parameter, as its number ([Enums](10-enums-and-namespaces.md#declarations-with-an-enum-are-checked)).
-- Two methods with the same parameter types in one class are an error (`E4000`; `Color` twice is the same type, `int` and `Color` are not).
+- The type of a parameter is its **full type**: an array with its element type (`int a[]`, `string a[]`, `int a[][]`), a buffer (`byte a[]`), a
+  generic class with its type arguments (`List<int>`, `List<string>`), a lambda type with its types (`bool lambda<int>`), a number with its unit
+  (`float:m`). All of these are different overloads:
+
+  ```fire
+  class Show {
+      public static string Of(int a[]) { return "ints" }
+      public static string Of(string a[]) { return "strings" }
+      public static string Of(any a[]) { return "any array" }
+      public static string Of(List<int> l) { return "list of ints" }
+      public static string Of(List<string> l) { return "list of strings" }
+  }
+  int xs[] = [1, 2]
+  print(Show.Of(xs))                    // ints
+  print(Show.Of(["a", "b"]))            // strings - a literal with values has the type of its values
+  print(Show.Of(new List<string>()))    // list of strings
+  any a = xs
+  print(Show.Of(a))                     // ints - the array carries its element type
+  ```
+
+  - Arrays and type arguments are exact: a `Dog[]` goes to `Of(Dog a[])`, not to `Of(Animal a[])`. Behind the exact type come `any a[]` and
+    `generic List`, a parameter typed with a type parameter (`T a[]`, `List<T>`), then an interface (`IEnumerable<int>`), `class` and `any`.
+  - An argument that has no type of its own does not choose between two such overloads: `Show.Of([])` is the error `TC056` - write
+    `Show.Of([]!int[])` or pass a typed variable. The same holds for a lambda without parameter types (`x => x`) where two lambda types of one
+    parameter count are declared: write `(int x) => x`.
+  - An array **without an element type** (`any a = [1, 2]`) fits only the `any a[]` overload; without one the call throws an `ArgumentException`
+    that asks for the cast (`Show.Of(a!int[])`). Where the overloads declare only one array type for that parameter, the array goes there as
+    before.
+  - A lambda is known at run time by the number of its parameters only. A lambda that came through `any` therefore cannot choose between
+    `Of(int lambda<int> f)` and `Of(string lambda<string> f)`: the call throws and asks for the cast (`f!(int lambda<int>)`).
+- Two methods with the same parameter types in one class are an error (`E4000`; `Color` twice is the same type, `int` and `Color` are not). So are
+  two whose types the run time cannot tell apart, and the message says why: the width of a single number (`int n` next to `int[8] n`) or of a
+  number inside a type argument (`List<byte>` next to `List<int>`), the unit or the type arguments of the elements of an array
+  (`float:m a[]` next to `float:s a[]`), and two constructors that differ only in the types of a lambda type.
 - In a derived class, a method with the same parameter types (or untyped ones) **overrides** the inherited one (mark it `override`); with other types it is one more
   overload next to it.
 - Constructors and operators (`Vec operator*(float f)`, `Vec operator*(Vec o)`) are overloaded the same way.

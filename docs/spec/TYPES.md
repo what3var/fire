@@ -267,6 +267,16 @@ with `where` conditions, or (on an object) a class derived from the receiver's t
 a hinted call tests the assumptions and calls the method directly. `FIRE_NO_OVERLOAD_HINTS=1` switches the hints off (to compare or to find a
 wrong one).
 
+**The full type of a parameter** (22.12.2026, SPEC 5.4.3, [ARRAY_OVERLOADS](ARRAY_OVERLOADS.md)). Overloads differ by the full type of each
+parameter. The checker's choice (`StaticScore`) compares the argument's static type with it through the relation (`TypeFits`); the overload
+descriptor of a method keeps its kind (`k:array`, `c:List`, ...) and carries, behind it, the signature (`int[]`, `List<string>`,
+`(int lambda<int>)`, `float:m`) and the test the run time makes for it (BYTECODE "Überladungs-Deskriptoren"). Three things follow from the
+choice at compile time: an array passed to the typed array parameter of the chosen overload is typed as that parameter at the call
+(`TypeArray`), so a literal or an array without an element type reaches it; a call the checker chose by the *types* of a lambda among lambda
+types of one parameter count carries a binding hint (the run time knows a lambda by its parameter count only); and an argument without a type
+of its own that fits two overloads alike is `TC056`. Where the values decide, VM and native code rank with the same scores
+(`native/runtime/fire_rt.h`, `ovArrayScore` and its neighbours).
+
 Field access on something that is not an object (`undefined.x`, `5.x = 1`) is an `ArgumentException` in the native code as in the VM.
 A scope that owns nothing (nothing in it creates an object or a temporary string) keeps no bookkeeping: hoisting a value out of it is
 dropped, and so is its list (`leave` in every loop iteration) and that of the function when only the hoist needed it. In the linked list above the

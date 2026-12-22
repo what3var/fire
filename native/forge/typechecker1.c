@@ -49,6 +49,7 @@
 #define TC_CrossDimensionCode "TC053"
 #define TC_LambdaReturnCode "TC054"
 #define TC_LambdaCastTargetCode "TC055"
+#define TC_OverloadLiteralCode "TC056"
 #define TC_TypeArgsRequiredCode "TC045"   /* a generic class or interface named without its type arguments */
 #define TC_GenericFormCode "TC046"        /* `generic X` where it cannot stand: X is not generic, `new generic X()`, a base class */
 #define TC_ReadonlyWriteCode "E4052"
@@ -161,6 +162,15 @@ typedef struct FcTC {
     FcDict* bodyAssigned;         /* the names assigned in the body of a method or a lambda: a global variable of them is never narrowed */
     FcDict* refMethods;           /* the names of the methods with a 'ref' parameter: a name passed to one may be assigned */
     FcExpr* negatedEquality;      /* TC043: the `a == b` of `!(a == b)` being inferred (CheckMayNeverEqual judges it as an `!=`) */
+    /* the choice of an overload by full types (StaticScore, SPEC 5.4.3) */
+    FcList* ovExprs;              /* the argument expressions of the call being chosen (NULL: not known - an operator) */
+    FcExpr* ovExpr;               /* the expression of the argument StaticScore looks at (NULL: not known) */
+    bool ovGuess;                 /* StaticScore: the argument fits as far as its static type says - what the run time needs (an element type, type arguments,
+                                   * a lambda's types, a unit) is not known here, the value may turn out not to fit */
+    bool ovAmbiguous;             /* PickOverload gave none because the best candidate was such a guess and another one fits too: the values decide */
+    bool ovLitGuess;              /* StaticScore: a literal that carries no type of its own (`[]`, `[1, 2]` into `byte a[]`, `x => x`) takes the parameter's - no value says more at run time */
+    FcList* ovExprsFor; FcList* ovExprsOf;   /* the argument types PickOverloadFor chose for last, and their expressions: NoOverloadFits of the same call looks at them too */
+    int ovLiteralArg;             /* PickOverload gave none because such a literal fits two candidates alike: its argument (0-based), else -1 (TC056) */
 } FcTC;
 /* name in scope (the dictionary of scopes it was declared in) is of type; off: an assignment ended it; unbound: the variable of a pattern outside the
  * place where its test succeeded */
@@ -2089,21 +2099,49 @@ static bool fcHasTypeParamNamed(FcList* tps, const char* name) {
     return false;
 }
 static bool kTcKnownOrEnum(void* self, const char* n) { return tcKnown((FcTC*)self, n) || fcDictHas(&((FcTC*)self)->enumNames, n); }
-/* The key of a parameter type for matching overloads and overrides: a class, an interface or an enum by its fully qualified name (`Point` in its
- * namespace and `Geo.Point` outside are one type - an override that spells it differently is no other overload), "" for one that takes every value */
-static const char* OverloadKey(FcTC* t, FcLambdaParam* p, FcMethodDecl* m) {
-    FcTypeRef* ty = p->type;
-    const char* n;
+/* The key of a parameter type for matching overloads and overrides: its full type (fcSigOfParam, SPEC 5.4.3) - a class, an interface or an enum by
+ * its fully qualified name (`Point` in its namespace and `Geo.Point` outside are one type - an override that spells it differently is no other
+ * overload), an array with its element type, a generic class with its type arguments, a lambda type with its signature, a number with its unit;
+ * "" for one that takes every value */
+typedef struct FcSigSelfT { FcTC* t; FcMethodDecl* m; } FcSigSelfT;
+static const char* fcSigResolveT(void* self, const FcTypeRef* ty) {
+    FcTC* t = ((FcSigSelfT*)self)->t;
     FcKnown kn;
-    if (p->byRef || ty == NULL || fcTrIsInferred(ty) || streq0(ty->baseName, "any")) return "";
-    if (fcHasTypeParamNamed(m->typeParams, ty->baseName) && ty->typeArgs == NULL) return "";
-    if (p->arrayRanks->count > 0 || ty->arrayRank > 0) return "array";
-    n = ty->baseName;
-    if (streq0(n, "lambda") || ty->lambdaSignature != NULL) return "lambda";
-    if (streq0(n, "int") || streq0(n, "float") || streq0(n, "bool") || streq0(n, "char") || streq0(n, "string") || streq0(n, "word") || streq0(n, "class")) return n;
     if (ty->typeArgs && ty->typeArgs->count > 0) return NameOf(t, ty);
     kn.fn = kTcKnownOrEnum; kn.self = t;
     return fcTrResolveBaseName(TC_, ty, kn);
+}
+static bool fcSigTypeParamT(void* self, const FcTypeRef* ty) {
+    FcSigSelfT* x = (FcSigSelfT*)self;
+    FcKnown kn;
+    if (x->m && fcHasTypeParamNamed(x->m->typeParams, ty->baseName)) return true;
+    kn.fn = kTcKnownOrEnum; kn.self = x->t;
+    return !kTcKnownOrEnum(x->t, fcTrResolveBaseName(x->t->c, ty, kn));   /* (no class, interface or enum: a type parameter of the class) */
+}
+static const char* ParamSig(FcTC* t, FcLambdaParam* p, FcMethodDecl* m, bool rt) {
+    FcSigSelfT self;
+    FcSigCtx x;
+    self.t = t; self.m = m;
+    x.c = TC_; x.resolve = fcSigResolveT; x.isTypeParam = fcSigTypeParamT; x.self = &self;
+    return fcSigOfParam(&x, p, rt);
+}
+static bool ParamMentionsTypeParam(FcTC* t, FcLambdaParam* p, FcMethodDecl* m) {
+    FcSigSelfT self;
+    FcSigCtx x;
+    self.t = t; self.m = m;
+    x.c = TC_; x.resolve = fcSigResolveT; x.isTypeParam = fcSigTypeParamT; x.self = &self;
+    return p->type != NULL && fcSigMentionsTypeParam(&x, p->type, 0);
+}
+static const char* OverloadKey(FcTC* t, FcLambdaParam* p, FcMethodDecl* m) {
+    FcTypeRef* ty = p->type;
+    const char* sig;
+    FcKnown kn;
+    if (p->byRef || ty == NULL || fcTrIsInferred(ty) || (streq0(ty->baseName, "any") && p->arrayRanks->count == 0 && ty->arrayRank == 0)) return "";   /* (`any a[]` is an array) */
+    if (fcHasTypeParamNamed(m->typeParams, ty->baseName) && ty->typeArgs == NULL && p->arrayRanks->count == 0 && ty->arrayRank == 0) return "";
+    sig = ParamSig(t, p, m, true);
+    if (!streq0(sig, "any")) return sig;
+    kn.fn = kTcKnownOrEnum; kn.self = t;
+    return fcTrResolveBaseName(TC_, ty, kn);   /* (a type parameter of the class: its name, as before) */
 }
 static bool OverridesStatic(FcTC* t, FcMethodDecl* derived, FcMethodDecl* baseMethod) {
     int i;
@@ -2111,7 +2149,8 @@ static bool OverridesStatic(FcTC* t, FcMethodDecl* derived, FcMethodDecl* baseMe
     for (i = 0; i < derived->params->count; i++) {
         const char* a = OverloadKey(t, (FcLambdaParam*)derived->params->items[i], derived);
         const char* b = OverloadKey(t, (FcLambdaParam*)baseMethod->params->items[i], baseMethod);
-        if (!(streq0(a, b) || !a[0] || !b[0])) return false;
+        /* (a type that names a type parameter - `List<T>`, `T a[]`: `$` - is replaced by whatever stands there, `List<int>`, as before) */
+        if (!(streq0(a, b) || !a[0] || !b[0] || strchr(a, '$') || strchr(b, '$'))) return false;
     }
     return true;
 }
@@ -2166,15 +2205,17 @@ static FcList* FindMethods(FcTC* t, const FcST* receiver, const char* name, int 
     return found;
 }
 
-#define OV_AnyScore 10
-#define OV_GenericScore 20
-#define OV_ObjectScore 15
-#define OV_InterfaceScore 30
-#define OV_ClassExact 1000
-#define OV_ExactKind 1000
-#define OV_IntToFloat 900
-#define OV_IntToWord 950
-#define OV_UndefinedScore 1
+/* (eight times the scores of before 22.12.2026, so that the full types rank between them: FIRE_OV_* of fire_rt.h, the VM and the generated code score alike) */
+#define OV_AnyScore 80
+#define OV_GenericScore 160
+#define OV_ObjectScore 120
+#define OV_InterfaceScore 240
+#define OV_ClassExact 8000
+#define OV_ClassStep 8
+#define OV_ExactKind 8000
+#define OV_IntToFloat 7200
+#define OV_IntToWord 7600
+#define OV_UndefinedScore 8
 #define TC_NoMatch (-1)
 #define TC_Unknown (-2)
 
@@ -2207,6 +2248,93 @@ static bool Implements(FcTC* t, const char* className, const char* iface) {
     }
     return false;
 }
+/* ---- the full type of a parameter in the choice (SPEC 5.4.3, docs/spec/ARRAY_OVERLOADS.md): the kind decides as before, then the type relation
+ * (TypeFitsAt) - an array by its element type, a generic class by its type arguments, a lambda by its types, a number by its unit. The run time
+ * scores the same (vmScore, OverloadScoreExpr): OV_Loose for the parameter that takes every one of the kind (`any a[]` given a typed array, `generic
+ * List`, `lambda`), OV_OfParam for one whose type names a type parameter (`T a[]`, `List<T>`, `bool lambda<T>`), OV_Literal for an array literal that
+ * takes the type of its parameter (`F([1, 2])` into `float a[]`). */
+#define OV_Loose (OV_ExactKind - 4)
+#define OV_OfParam (OV_ExactKind - 5)
+#define OV_Literal 7200
+#define OV_UnitOther 1      /* a number in another unit of the dimension, or where only the dimension is declared */
+#define OV_UnitAny 2        /* a number where `: any` is declared */
+#define OV_UnitPlain 3      /* a number with a unit where none is declared (the parameter's check refuses it) */
+static bool StOpenDeep(const FcST* x, int depth) {
+    if (x == NULL || depth > 16) return true;
+    if (stIsDynamic(x) || x->typeParam != NULL) return true;
+    if (x->kind == STK_Array) return StOpenDeep(x->element, depth + 1);
+    return false;
+}
+/* the literal `e` goes into an array of the element type of `w` as a declaration would type it (LiteralFits, LiteralValuesFit - without their messages) */
+static bool LiteralFitsQuiet(FcTC* t, FcExpr* e, const FcST* v, const FcST* w, int depth) {
+    FcList* els;
+    const FcST* we;
+    int i;
+    if (e == NULL || e->kind != EK_ArrayLiteralExpr || w == NULL || w->kind != STK_Array || depth > 16) return false;
+    we = w->element;
+    if (we == NULL || RelOpen(we)) return true;
+    els = ((FcArrayLiteralExpr*)e)->elements;
+    for (i = 0; i < els->count; i++) {
+        FcExpr* x = (FcExpr*)els->items[i];
+        const FcST* xt;
+        if (x->kind == EK_ArrayLiteralExpr && we->kind == STK_Array) {
+            if (!LiteralFitsQuiet(t, x, v && v->kind == STK_Array ? v->element : NULL, we, depth + 1)) return false;
+            continue;
+        }
+        xt = (const FcST*)fcDictGet(&t->numberTypes, x);
+        if (xt == NULL) xt = (const FcST*)fcDictGet(&t->exprTypes, x);
+        if (xt == NULL) xt = v && v->kind == STK_Array && v->element ? v->element : ST_DYNAMIC;
+        if (xt->kind == STK_Undefined || RelOpen(xt)) continue;
+        if (we->kind == STK_Array) { if (!TypeFits(t, xt, we)) return false; continue; }
+        if (IsValueOrText(we) || we->kind == STK_Word) { if (NumberWhy(t, xt, we, x) != NULL || !TypeFitsAt(t, xt, we, REL_VALUE, 0, NULL)) return false; continue; }
+        if (TypeFits(t, xt, we)) continue;
+        /* (an object that may be one of the element's class - its static type is a base class or an interface: the run time says, as for a single method) */
+        if (xt->kind == STK_Class && we->kind == STK_Class && xt->cls && we->cls
+            && (ClassDistance(t, we->cls, xt->cls) >= 0 || fcDictHas(&t->interfaces, xt->cls) || fcDictHas(&t->interfaces, we->cls))) continue;
+        return false;
+    }
+    return true;
+}
+/* an array where a typed array is declared */
+static int ArrayScore(FcTC* t, const FcST* arg, const FcST* declared, FcLambdaParam* p, FcMethodDecl* m) {
+    FcExpr* e = t->ovExpr;
+    bool literal = e != NULL && e->kind == EK_ArrayLiteralExpr;
+    if (ParamMentionsTypeParam(t, p, m)) return OV_OfParam;
+    if (declared->element == NULL || RelOpen(declared->element))   /* (`any a[]`: every array - one without an element type exactly) */
+        return arg->element != NULL && !StOpenDeep(arg->element, 0) && !(literal && !arg->closedArray) ? OV_Loose : OV_ExactKind;
+    if (literal) {
+        /* (a literal is typed by the checker: its own type exactly, else the type of the parameter when each element fits) */
+        bool own = arg->element != NULL && !StOpenDeep(arg->element, 0) && ((FcArrayLiteralExpr*)e)->elements->count > 0 && TypeFits(t, arg, declared)
+            && !(declared->closedArray && declared->elemBits != 0) && !(declared->element->raw) && !(stIsNumber(declared->element) && p->type && p->type->unit != NULL);
+        if (own) return OV_ExactKind;
+        if (!LiteralFitsQuiet(t, e, arg, declared, 0)) return TC_NoMatch;
+        t->ovLitGuess = true;
+        return OV_Literal;
+    }
+    if (arg->element == NULL || StOpenDeep(arg->element, 0)) { t->ovGuess = true; return OV_ExactKind; }
+    if (!TypeFits(t, arg, declared)) return e == NULL && !arg->closedArray ? OV_ExactKind : TC_NoMatch;   /* (no expression known - an operator's operand: as before) */
+    if (arg->closedArray && declared->closedArray && arg->elemBits != declared->elemBits) return TC_NoMatch;   /* (`int[8] a[]` is no `int a[]`) */
+    return OV_ExactKind;
+}
+/* the unit of a number for a number parameter: what is taken off its score (-1: it does not fit) */
+static int UnitPenalty(FcTC* t, const FcST* arg, const FcST* declared, FcLambdaParam* p) {
+    const FcU* from = arg->unit;
+    const FcU* to = declared->unit;
+    if (!stIsNumber(arg) && arg->kind != STK_Word) return 0;
+    if (p->type == NULL || p->type->unit == NULL) return from != NULL && !fcUIsUnitless(from) ? OV_UnitPlain : 0;
+    if (declared->anyUnit || to == NULL) return OV_UnitAny;
+    if (from == NULL) { t->ovGuess = true; return OV_UnitOther; }
+    if (declared->unitIsDimension) return fcUCompatible(from, to) ? OV_UnitOther : -1;
+    if (fcUEquals(from, to)) return 0;
+    if ((fcUIsUnitless(from) && to->u.unitlessConverter != NULL) || (fcUIsUnitless(to) && from->u.unitlessConverter != NULL)) return OV_UnitOther;
+    return fcUCompatible(from, to) ? OV_UnitOther : -1;
+}
+static int WithUnit(FcTC* t, int score, const FcST* arg, const FcST* declared, FcLambdaParam* p) {
+    int penalty;
+    if (score < 0) return score;
+    penalty = UnitPenalty(t, arg, declared, p);
+    return penalty < 0 ? TC_NoMatch : score - penalty;
+}
 static int StaticScore(FcTC* t, const FcST* arg, FcLambdaParam* p, FcMethodDecl* m, FcDict* map) {
     const char* key;
     const FcST* declared;
@@ -2221,46 +2349,99 @@ static int StaticScore(FcTC* t, const FcST* arg, FcLambdaParam* p, FcMethodDecl*
     declared = Declared(t, p->type, p->arrayRanks->count, map);
     if (declared == NULL || stIsDynamic(declared)) return arg->kind == STK_Undefined ? OV_UndefinedScore : OV_GenericScore;
     switch (declared->kind) {
-        case STK_Int: case STK_Bool: case STK_Char: case STK_String: case STK_Lambda: case STK_Array:
+        case STK_Bool: case STK_Char: case STK_String:
             return arg->kind == declared->kind ? OV_ExactKind : TC_NoMatch;
-        case STK_Float: return arg->kind == STK_Float ? OV_ExactKind : arg->kind == STK_Int ? OV_IntToFloat : TC_NoMatch;
+        case STK_Int: return WithUnit(t, arg->kind == STK_Int ? OV_ExactKind : TC_NoMatch, arg, declared, p);
+        case STK_Lambda: {
+            bool shaped = declared->lambdaShape && p->type != NULL && p->type->lambdaSignature != NULL && !p->type->lambdaSignature->isSelector;
+            int i;
+            if (arg->kind != STK_Lambda) return TC_NoMatch;
+            if (!shaped) return p->type != NULL && p->type->lambdaSignature != NULL ? OV_ExactKind : OV_Loose;   /* (`lambda f`: every lambda) */
+            if (arg->paramCount >= 0 && declared->paramCount >= 0 && arg->paramCount != declared->paramCount) return TC_NoMatch;
+            if (ParamMentionsTypeParam(t, p, m)) return OV_OfParam;
+            if (!TypeFits(t, arg, declared)) return TC_NoMatch;
+            /* (a lambda whose own types are not all known - `x => x > 0` - fits every lambda type of its number of parameters) */
+            {
+                bool guess = false;
+                if (arg->paramCount < 0 || (declared->paramCount > 0 && arg->params == NULL)) guess = true;
+                else if (arg->params) for (i = 0; i < arg->params->count; i++) if (RelOpen((const FcST*)arg->params->items[i])) guess = true;
+                if (guess && t->ovExpr != NULL && t->ovExpr->kind == EK_LambdaExpr) t->ovLitGuess = true;
+                else if (guess) t->ovGuess = true;
+            }
+            return OV_ExactKind;
+        }
+        case STK_Array: return arg->kind == STK_Array ? ArrayScore(t, arg, declared, p, m) : TC_NoMatch;
+        case STK_Float: return WithUnit(t, arg->kind == STK_Float ? OV_ExactKind : arg->kind == STK_Int ? OV_IntToFloat : TC_NoMatch, arg, declared, p);
         case STK_Word: return arg->kind == STK_Word ? OV_ExactKind : arg->kind == STK_Int ? OV_IntToWord : TC_NoMatch;
         /* (`class` takes an object, an array and a buffer - TYPING 2; the run time scores them the same: vmScore, OverloadScoreExpr) */
         case STK_Object: return arg->kind == STK_Class || arg->kind == STK_Object || arg->kind == STK_Array ? OV_ObjectScore : TC_NoMatch;
         /* (an enum is a type of its own: its values go into a parameter of that very enum, an int into none - SPEC 5.4.3) */
         case STK_Enum: return arg->kind == STK_Enum && streq0(arg->cls, declared->cls) ? OV_ExactKind : TC_NoMatch;
         case STK_Class: {
-            int distance;
+            int distance, score;
+            bool typed = p->type != NULL && ((p->type->typeArgs && p->type->typeArgs->count > 0) || p->type->anyArgs);
             if (arg->kind == STK_Object) return TC_Unknown;
             if (arg->kind == STK_Array && IsEnumerableName(t, declared->cls)) return OV_InterfaceScore;
             if (arg->kind != STK_Class || arg->cls == NULL || declared->cls == NULL) return TC_NoMatch;
             if (fcDictHas(&t->interfaces, declared->cls))
-                return Implements(t, arg->cls, declared->cls) || (IsInterface(t, arg->cls) && fcListHasStr(InterfaceClosure(t, arg->cls), declared->cls)) ? OV_InterfaceScore
+                score = Implements(t, arg->cls, declared->cls) || (IsInterface(t, arg->cls) && fcListHasStr(InterfaceClosure(t, arg->cls), declared->cls)) ? OV_InterfaceScore
                     : fcDictHas(&t->interfaces, arg->cls) ? TC_Unknown : TC_NoMatch;
-            distance = ClassDistance(t, arg->cls, declared->cls);
-            if (distance >= 0) return OV_ClassExact - distance;
-            return ClassDistance(t, declared->cls, arg->cls) >= 0 || fcDictHas(&t->interfaces, arg->cls) ? TC_Unknown : TC_NoMatch;
+            else {
+                distance = ClassDistance(t, arg->cls, declared->cls);
+                if (distance >= 0) score = OV_ClassExact - OV_ClassStep * distance;
+                else return ClassDistance(t, declared->cls, arg->cls) >= 0 || fcDictHas(&t->interfaces, arg->cls) ? TC_Unknown : TC_NoMatch;
+            }
+            if (score < 0 || !typed) return score;
+            /* (with type arguments: the relation says whether the object's fit - invariant, an interface by its declared variance; `generic X` takes
+             * every one and ranks behind each `X<...>`, a type that names a type parameter behind that) */
+            if (p->type->anyArgs) return score - (OV_ExactKind - OV_Loose);
+            if (ParamMentionsTypeParam(t, p, m)) return score - (OV_ExactKind - OV_OfParam);
+            if (!TypeFits(t, arg, declared)) return TC_NoMatch;
+            if (score == OV_InterfaceScore) return score;
+            {   /* (the raw form - an object whose type arguments are not known here: the run time says) */
+                const FcST* view = RelSameName(t, arg->cls, declared->cls) ? arg : AsBase(t, arg, declared->cls);
+                if (view == NULL || view->args == NULL) t->ovGuess = true;
+            }
+            return score;
         }
         default: return OV_AnyScore;
     }
 }
 static FcCand* PickOverload(FcTC* t, FcList* candidates, FcList* args) {
-    int best = -1, c, i;
+    int best = -1, c, i, fitting = 0, bestLit = -1, tieLit = -1;
     long long bestScore = LLONG_MIN;
-    bool unknown = false;
+    bool unknown = false, bestGuess = false;
+    FcExpr* savedExpr = t->ovExpr;
+    t->ovAmbiguous = false;
+    t->ovLiteralArg = -1;
     for (c = 0; c < candidates->count; c++) {
         FcCand* cand = (FcCand*)candidates->items[c];
         long long total = 0;
-        bool fits = true;
+        bool fits = true, guess = false;
+        int lit = -1;
         for (i = 0; i < args->count && i < cand->method->params->count; i++) {
-            int score = StaticScore(t, (const FcST*)args->items[i], (FcLambdaParam*)cand->method->params->items[i], cand->method, cand->map);
+            int score;
+            t->ovExpr = t->ovExprs && i < t->ovExprs->count ? (FcExpr*)t->ovExprs->items[i] : NULL;
+            t->ovGuess = false; t->ovLitGuess = false;
+            score = StaticScore(t, (const FcST*)args->items[i], (FcLambdaParam*)cand->method->params->items[i], cand->method, cand->map);
             if (score == TC_NoMatch) { fits = false; break; }
             if (score == TC_Unknown) { unknown = true; fits = false; break; }
+            if (t->ovGuess) guess = true;
+            if (t->ovLitGuess && lit < 0) lit = i;
             total += score;
         }
-        if (fits && total > bestScore) { best = c; bestScore = total; }
+        if (!fits) continue;
+        fitting++;
+        if (total > bestScore) { best = c; bestScore = total; bestGuess = guess; bestLit = lit; tieLit = -1; }
+        else if (total == bestScore && lit >= 0 && bestLit >= 0) tieLit = lit;
     }
+    t->ovExpr = savedExpr;
+    t->ovGuess = false; t->ovLitGuess = false;
     if (unknown || best < 0) return NULL;
+    /* (a literal without a type of its own fits two candidates alike - nothing says which is meant, neither here nor at run time: TC056) */
+    if (tieLit >= 0) { t->ovLiteralArg = tieLit; return NULL; }
+    /* (the best one fits only as far as the static types say, and another candidate takes the arguments too: the values decide at run time) */
+    if (bestGuess && fitting > 1) { t->ovAmbiguous = true; return NULL; }
     return (FcCand*)candidates->items[best];
 }
 
@@ -2334,7 +2515,11 @@ static bool DerivedKeepOverloads(FcTC* t, const char* cls, const char* name, int
                 FcMethodDecl* cand = (FcMethodDecl*)candidates->items[c];
                 bool same = cand->params->count == m->params->count;
                 for (i = 0; same && i < m->params->count; i++)
-                    if (!streq0(OverloadKey(t, (FcLambdaParam*)cand->params->items[i], cand), OverloadKey(t, (FcLambdaParam*)m->params->items[i], m))) same = false;
+                {
+                    const char* ka = OverloadKey(t, (FcLambdaParam*)cand->params->items[i], cand);
+                    const char* kb = OverloadKey(t, (FcLambdaParam*)m->params->items[i], m);
+                    if (!streq0(ka, kb) && !strchr(ka, '$') && !strchr(kb, '$')) same = false;
+                }
                 if (same) any = true;
             }
             if (!any) return false;

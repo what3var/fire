@@ -1,0 +1,37 @@
+// SPEC 5.4.3: a duplicate only if every parameter has the same full type - the name of a parameter, `defined` and a default value are no part of it
+class Dog { }
+class S {
+    public static string A(int a[]) { return "" }
+    public static string A(int b[]) { return "" }
+    public static string B(defined int a[]) { return "" }
+    public static string B(int a[]) { return "" }
+    public static string C(List<string> l) { return "" }
+    public static string C(List<string> m) { return "" }
+    public static string D(Dictionary<string, List<int>> d) { return "" }
+    public static string D(Dictionary<string, List<int>> e) { return "" }
+    public static string E(bool lambda<int> f) { return "" }
+    public static string E(bool lambda<int> g) { return "" }
+    public static string F(float:m x) { return "" }
+    public static string F(float:m y) { return "" }
+    public static string G(Dog a[][]) { return "" }
+    public static string G(Dog b[][]) { return "" }
+    // these are overloads
+    public static string Ok(int a[]) { return "" }
+    public static string Ok(string a[]) { return "" }
+    public static string Ok(int a[][]) { return "" }
+    public static string Ok(byte a[]) { return "" }
+    public static string Ok(List<int> l) { return "" }
+    public static string Ok(List<string> l) { return "" }
+    public static string Ok(List<List<int>> l) { return "" }
+    public static string Ok(bool lambda<int> f) { return "" }
+    public static string Ok(bool lambda<string> f) { return "" }
+    public static string Ok(float:m x) { return "" }
+    public static string Ok(float:s x) { return "" }
+}
+class K {
+    construct(List<int> l) { }
+    construct(List<int> m) { }
+    construct(List<string> l) { }
+}
+//# types: strict
+//# name: types: E4000 - two methods or constructors whose parameters all have the same full type

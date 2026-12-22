@@ -1108,7 +1108,8 @@ Several methods with the same name are allowed as long as they differ in the
 methods with the same name, the same number of parameters and the same
 parameter types in the same class are an error (an untyped parameter and a
 type parameter count as the same type there, and so do two spellings of one
-fully qualified type: `Point` and `Geo.Point` in the namespace `Geo`). A derived class can add
+fully qualified type: `Point` and `Geo.Point` in the namespace `Geo`; the type is the full type - `int a[]` and `string a[]`, `List<int>` and
+`List<string>` are different types, 5.4.3). A derived class can add
 overloads without hiding the inherited overloads of the base class – the call
 searches across the whole inheritance chain for the overload that matches the
 arguments.
@@ -1226,7 +1227,7 @@ Show.Of<string>("x")    // generic - written type arguments mean the generic met
 Per argument the closeness is, from the closest:
 
 1. the exact basic type (`int`, `float`, `bool`, `char`, `string`, `word`, a lambda,
-   an array) or the exact class of the object,
+   an array) or the exact class of the object - with its full type, see "The full type" below,
 2. a base class of the object – the closer in the chain, the better,
 3. an `int` for a `word` parameter (the store converts it; where the type checker knows the argument is an `int`, only a literal that
    fits goes without `!word` - 8.10a), then an `int` for a
@@ -1260,6 +1261,73 @@ Show.Of(v)               // shade
 Show.Of(Color.Red!int)   // int
 ```
 
+**The full type** (DECISIONS Nachtrag 22.12.2026, [ARRAY_OVERLOADS](ARRAY_OVERLOADS.md)). The signature of an overload is the **full type of each
+parameter**, the type the relation of 8.10 compares everywhere else: an array with its element type at every depth and its width (`int[]`,
+`string[]`, `Dog[]`, `int[][]`, `int[8][]`), a buffer as its own type (`byte[]`, `word[]`), a generic class or interface with its type arguments
+(`List<int>`, `Dictionary<string, List<int>>`, `IEnumerable<Dog>`), a lambda type with its parameter and return types (`bool lambda<int>`), a
+number with its unit (`float:m`). Two methods of one name and one parameter count are the same signature (`E4000`) only if every parameter has the
+same full type; the name of a parameter, `defined` (8.10b) and a default value are no part of it.
+
+```
+class S {
+    public static string F(int a[]) { return "int[]" }
+    public static string F(string a[]) { return "string[]" }
+    public static string F(any a[]) { return "any[]" }
+    public static string G(List<int> l) { return "List<int>" }
+    public static string G(List<string> l) { return "List<string>" }
+    public static string H(int a[]) { return "array" }
+    public static string H(byte a[]) { return "buffer" }
+}
+int xs[] = [1, 2]
+S.F(xs)                   // int[]
+S.F(["a"])                // string[] - a literal with values has the type of its values
+any a = xs
+S.F(a)                    // int[] - the array carries its element type
+S.G(new List<string>())   // List<string>
+S.H(new byte[4])          // buffer
+```
+
+An argument fits a parameter if the relation lets it be passed there without a cast - arrays and type arguments are invariant, so a `Dog[]`
+fits `F(Dog a[])` and not `F(Animal a[])`. Among the overloads that fit, the full types slot into the order above:
+
+- **Exact** (1.): an `int[]` for `int a[]`, a `List<string>` for `List<string>`, a byte buffer for `byte a[]`, a `float:m` for `float:m`.
+  Just below the exact type, in this order: a number with another unit of the dimension (`3cm` for `float:m`, converted) or for a parameter that
+  names only the dimension; a number with a unit for a parameter that declares none; an `any[]` parameter for a typed array or a buffer, and
+  `generic X` (every `X<...>`) for an object of `X`; a parameter typed with a type parameter (`T a[]`, `List<T>`); and, where the values decide, a lambda type for a
+  lambda with another number of parameters (as before: its call throws; the checker takes such a lambda for no overload). All of them rank
+  above a base class.
+- **An interface** with type arguments ranks where interfaces rank (4.), by its variance: a `List<Dog>` fits `M(IEnumerable<Animal>)`
+  (`out T`), behind an exact `M(List<Dog>)`; an array fits `M(IEnumerable<int>)` behind `M(int a[])`.
+- `class`, then `any`, as before.
+
+**Literals.** A literal with values is typed as everywhere (a float value makes it a `float[]`, else `int[]`; strings a `string[]`; mixed
+values an `any[]`) and then ranked like a typed array. An argument that has no type of its own does not choose: the empty literal `[]`, a
+literal whose values fit the element types of two overloads only by taking the type of the parameter (`W([1, 2])` with `W(byte a[])` and
+`W(float[32] a[])`), a lambda whose parameters have no types. Where two overloads that differ in that parameter fit it equally, the call is the
+compile error **`TC056`**, in lax mode too - a cast (`[]!int[]`, `[1, 2]!byte[]`) or a variable of the type says which is meant, a lambda
+writes the types of its parameters. Where the overloads declare one type there, the argument takes it as for a single method.
+
+**An array without an element type** - one that came through `any` (`any a = [1, 2]`), an `any x[]` - fits only an `any[]` parameter where the
+overloads declare different array types for that parameter. If no overload takes the call, it throws an `ArgumentException` that asks for the
+cast: `No overload of 'F' takes an array without an element type (...) - say the element type with a cast ('x!int[]') or pass a typed array.`
+Where the overloads declare one array type there, there is nothing to choose and the array goes to that parameter, which types it (as for a
+single method). An array the checker passes to the typed array parameter of the overload it chose (a literal, a `var`) is typed as that
+parameter at the call, so it reaches that overload.
+
+**What the run time cannot tell apart stays `E4000`**, and the message says why (`... the two differ only in parameter 1 ('List<int>' next to
+'List<byte>'), and the run time does not tell two values apart by that ...`): the width of a single number (`int n` next to `int[8] n`,
+`float` next to `float[32]`) and of a number inside a type argument (`List<byte>` is a `List<int>` at run time); the unit, the type arguments
+and the lambda signature of the *elements* of an array (`float:m a[]` next to `float:s a[]`, `List<int> a[]` next to `List<string> a[]`);
+and, for constructors, two lambda types with the same number of parameters.
+
+**Lambda types.** A lambda is known at run time by the number of its parameters only. Methods may still be overloaded by the types of a lambda
+(`L(int lambda<int> f)` next to `L(string lambda<string> f)`): the checker chooses by the types of the lambda or the method reference, and the
+call carries that choice (it calls exactly that overload; an override of it in the object's class is called). A lambda that came through `any`
+chooses by its parameter count; where two overloads then differ only in the types of the lambda type, the call throws an `ArgumentException`
+(`The overloads of 'L' differ only in the types of a lambda parameter, and a lambda that came through 'any' does not say which is meant - say
+its type with a cast ('f!(int lambda<int>)').`). A constructor call cannot carry the choice, so two constructors that differ only so are
+`E4000`.
+
 So between a derived class, its base class, an interface and a generic
 parameter the priority is exactly that order: **derived > base > interface >
 generic > `class` > `any`**. The scores of all arguments add up; the overload with the best sum
@@ -1268,7 +1336,8 @@ object of an unrelated class) is out. Where two overloads fit equally well, the
 one of the most derived class wins, then the one whose number of parameters
 matches without default values, then the one declared first. `undefined` fits
 every parameter equally. When no overload fits, the first one (in that order)
-is called and its parameter check reports the `ArgumentException`.
+is called and its parameter check reports the `ArgumentException` (the two cases of "The full type" above - an array without an element type,
+a lambda through `any` - throw their own message instead).
 
 **No overload fits: `TC002`** (DECISIONS D8, Nachtrag 14.12.2026). Where the type checker knows the static type of **every** argument and no
 overload with that number of arguments (default values filled in) takes them by the scores above, the call is the compile error `TC002`, in lax mode
@@ -1303,6 +1372,8 @@ The type checker reports `TC002` when there is no such generic method.
 when it has the same number of parameters and, per parameter, the same type –
 or an untyped parameter or a type parameter on either side (`public override string Over(int
 x)` in the derived class overrides `string Over(any x)` of the base class; such a method is marked `override`, 5.1).
+The type is the full type (above): `M(float a[])` in the derived class stands next to the inherited `M(int a[])` as another overload, `M(List<int> l)`
+overrides `M(List<T> l)` of a generic base class (a type that names a type parameter is replaced by whatever stands there).
 Types are compared by their fully qualified names: an override that spells a
 type differently - `Point` inside its namespace `Geo`, `Geo.Point` outside - is
 the same method, not another overload (a call through the base class reaches it,

@@ -1,7 +1,7 @@
-# run: conformance, VM: every group of tests/cases except vm-life - arrays of arrays carry their element type, List<any> takes only a List<any>, TC019 for the result of a call that gives nothing, lambda result types, Dec 22, fresh dist
-# command: forge conformance --engine vm --list -j 3
-# env: Linux x86_64 (4 vCPU VM), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
-# counts: 1609 right, 3 skip
+# run: conformance, VM: every group of tests/cases except vm-life - overloads by the full type of each parameter (feature level 4), Dec 22
+# command: forge conformance --engine vm --list -j 2
+# env: Linux x86_64 (4 vCPU VM, under load), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless; native/5494 did not end within its 20 s in this run (26 s under load, 28 s with the forge and VM of the base commit): its line keeps the verdict of the last run
+# counts: 1621 right, 3 skip
 diag/0010-warn-7-the-top-level right
 diag/0020-class-cache right
 diag/0030-class-cache right
@@ -802,6 +802,14 @@ native/5652-arrays-of-arrays-carry-their-element-type-at-run-time right
 native/5653-class-extends-t-on-a-grid-t-is-the-type-of-the-inner-arrays right
 native/5654-list-any-takes-only-a-list-any-at-run-time right
 native/5655-lambda-types-whose-result-is-a-whole-type right
+native/5656-linq-ordering-as-in-c-sharp-thenby-deferred-ordered-type right
+native/5657-overloads-by-the-element-type-of-an-array-and-buffers right
+native/5658-overloads-by-type-arguments-generic-and-type-parameters right
+native/5659-overloads-by-the-signature-of-a-lambda-type right
+native/5660-overloads-by-the-unit-of-a-parameter right
+native/5661-an-array-without-an-element-type-fits-only-an-any-array-overload right
+native/5662-constructors-operators-extensions-and-derived-classes-overload-by-the-full-type right
+native/5663-overloads-by-the-full-type-in-strict-mode right
 sandbox/0010-the-design-policy-denies-sleep-with-a-sandbox-exception right
 sandbox/0020-the-design-policy-denies-writing-files-and-allows-reading right
 sandbox/0030-the-design-policy-denies-processes-and-the-network right
@@ -1430,6 +1438,10 @@ types/3217-new-without-type-arguments-is-reported-once right
 types/3218-class-extends-list-dog-names-a-type-not-a-type-parameter right
 types/3219-class-extends-list-int-names-a-type-not-a-type-parameter right
 types/3220-a-generic-class-without-type-arguments-is-written-generic-at-every-depth right
+types/3221-two-methods-with-the-same-full-parameter-types-are-e4000 right
+types/3222-overloads-the-run-time-cannot-tell-apart-are-e4000-with-the-reason right
+types/3223-an-empty-literal-or-an-untyped-lambda-does-not-choose-an-overload-tc056 right
+types/3224-no-overload-takes-an-array-or-a-generic-object-of-another-type-tc002 right
 vm-arr-error/0010-feld-mit-int-typ right
 vm-arr-error/0020-parameter-mit-int-typ right
 vm-arr-error/0030-lokale-variable-mit-int-typ right

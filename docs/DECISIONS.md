@@ -80,7 +80,7 @@ allein sind. Dazu: `List<int> b = new List()` meldet nur noch `TC045`; `class ex
 `E3198`; die Syntaxfehler um `generic X` und `class extends` haben eigene Codes (`E3187`-`E3198`); verschachtelte Typen drucken `List<generic
 List>`; Attribut-Argumente drucken Typargumente ohne Leerzeichen. Fälle: `native/5652`-`5655`, `types/3213`-`3220`.
 
-Vorschlag zu Punkt 1: [ARRAY_OVERLOADS](spec/ARRAY_OVERLOADS.md) (22.12.2026, noch nicht gebaut; die offenen Punkte in Abschnitt 6 entscheidet der Besitzer).
+Vorschlag zu Punkt 1: [ARRAY_OVERLOADS](spec/ARRAY_OVERLOADS.md) (22.12.2026; gebaut am 22.12.2026, siehe **Umgesetzt (Punkt 1)** unten).
 
 **Nachfragen** (ARRAY_OVERLOADS Abschnitt 6): (1) Umfang: Typargumente und Lambda-Signaturen gleich mit in die Signatur, oder zuerst nur
 Arrays? (2) Mehrdeutiges Literal (`S.F([])`, `S.F([1, 2])` bei `int[]` und `float[]`): Compilerfehler oder die zuerst deklarierte Überladung?
@@ -93,6 +93,26 @@ Der tc leitet her ob die werte int oder float sind. (float: mit nachkommastelle,
 ein float-array. sonst ein int-array. außerdem sollten wir überlegen, ob es ein defined array wird, wenn kein undefined enthalten ist.
 3: Kannst du mir ein genaues beispiel geben? Ich bin mir unsicher, ob wir einen cast brauchen
 4: Ja, das ist ok."**
+
+**Umgesetzt (Punkt 1)** (22.12.2026; [ARRAY_OVERLOADS](spec/ARRAY_OVERLOADS.md) Abschnitt 7, SPEC 5.4.3 "The full type"): Die Signatur einer
+Überladung ist der volle Typ jedes Parameters - Array mit Elementtyp in jeder Tiefe und Breite, Puffer, Typargumente (auch verschachtelt),
+Lambda-Signatur, Einheit; `defined` gehört nicht dazu. `E4000` nur noch bei gleichem vollem Typ. Die Wahl nimmt die bestehende Typrelation;
+hinter dem exakten Typ kommen `any[]`/`generic X`, dann ein Typparameter (`T a[]`, `List<T>`), dann Schnittstellen (mit Varianz), `class`,
+`any`. Literale: mit Werten nach ihren Werten typisiert; `[]`, ein Literal, das den Elementtyp zweier Parameter annehmen könnte, und ein Lambda
+ohne Parametertypen sind bei zwei gleich gut passenden Überladungen der neue Compilerfehler `TC056` (auch lax). Ein Array ohne Elementtyp über
+`any` passt nur auf eine `any[]`-Überladung, sonst wirft der Aufruf und verlangt den Cast (`x!int[]`). Programmdatei: Feature-Stufe 4
+(`FullTypeOverloads`; Deskriptor `Art\x07Signatur[\x08Probe]`, [BYTECODE](spec/BYTECODE.md)), sie deckt auch die Typargument-Texte und das
+mehrstufige `TypeArray` des Baus von Punkt 2 ab; weil der Prelude solche Parameter hat, ist praktisch jedes Programm Stufe 4 (wie bei
+den Stufen 2 und 3). VM und nativer Code werten gleich. Fälle `native/5657`-`5663`, `types/3221`-`3224`.
+Im Bau entschieden, **vom Besitzer zu bestätigen**: (a) Was die Laufzeit nicht unterscheiden kann, bleibt `E4000` mit Begründung: die Breite
+einer einzelnen Zahl und einer Zahl in einem Typargument (`List<byte>` neben `List<int>`), Einheit, Typargumente und Lambda-Signatur der
+*Elemente* eines Arrays (`float:m a[]` neben `float:s a[]`). (b) Lambda-Signaturen: Methoden dürfen sich darin unterscheiden; die Typprüfung
+wählt und der Aufruf trägt die Wahl bindend. Ein Lambda aus `any` kennt die Laufzeit nur an der Parameterzahl - unterscheiden sich die besten
+Überladungen nur in den Typen des Lambda-Typs, wirft der Aufruf und verlangt den Cast (`f!(int lambda<int>)`). Konstruktoren, die sich nur so
+unterscheiden, bleiben `E4000` (ein Konstruktoraufruf kann die Wahl nicht tragen). (c) Deklarieren die Überladungen an einer Stelle nur *einen*
+Array-Typ (`ToolPath(int, bool, float[])` neben `ToolPath(PathKind, bool, float[])`), geht ein Array ohne Elementtyp weiter dorthin (es gibt
+nichts zu wählen; sonst wären bestehende Aufrufe gebrochen). (d) `generic X` rangiert direkt hinter dem exakten Typ, vor den Schnittstellen
+(nicht dahinter, wie Abschnitt 3 des Vorschlags sagte): so behalten bestehende Programme ihre Bedeutung.
 
 Gemessen zu Punkt 2: die Typprüfung typisiert ein Literal mit Werten schon heute so (`[1, 2]` ist `int[]`, `[1, 2.5]` ist `float[]`).
 Zur Überlegung "defined array": Vorschlag [DEFINED_LITERALS](spec/DEFINED_LITERALS.md) (22.12.2026, noch nicht gebaut; die offenen Punkte in
@@ -307,7 +327,7 @@ bindet. linq nutzt die Form (`Where(bool lambda<T> pred)`, `Query<T>`, `T First(
 Vorschlag:** Für ein Array von Arrays oder von Lambdas (`int[][]`) trägt die Laufzeit keinen Elementtyp, dort ist `T` auch für den Typprüfer `any`
 (Abschnitt 3 wollte `int[]`); über `any` auf einem Array ohne Elementtyp wird ein `lambda<T>` beim Aufruf nicht geprüft (Abschnitt 4 wollte die
 `ArgumentException`). **Nicht gebaut:** Abschnitt 5, die Überladungsauswahl nach dem Elementtyp (`F(int[])` neben `F(string[])` bleibt eine doppelte
-Definition). ([ARRAY_EXTENSIONS](spec/ARRAY_EXTENSIONS.md) "As built", [SPEC](spec/SPEC.md) 5.5.1; Fälle types 3208-3212, native 5650-5651.)
+Definition; seither gebaut: [ARRAY_OVERLOADS](spec/ARRAY_OVERLOADS.md), Nachtrag 22.12.2026 "Umgesetzt (Punkt 1)"). ([ARRAY_EXTENSIONS](spec/ARRAY_EXTENSIONS.md) "As built", [SPEC](spec/SPEC.md) 5.5.1; Fälle types 3208-3212, native 5650-5651.)
 
 **Umgesetzt** (21.12.2026; Fragen 1, 2 und 3b - 3a ist offen): (2) Jede Stelle, an der ein Lambda in eine Lambda-Deklaration geht, prüft Anzahl und
 Typen seiner Parameter wie eine Deklaration (`CheckLambdaSignature`, `CheckLambdaTypes`): auch die Zuweisung an eine vorhandene Variable, ein Feld (auch

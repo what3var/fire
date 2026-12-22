@@ -1,0 +1,43 @@
+// SPEC 5.4.3 (owner, 22.12.2026: "Cast verlangen"): an array that carries no element type (it came through `any`) fits only an `any[]` overload
+// where the overloads declare different array types; with none, the call throws and asks for the cast. A literal with values is typed as the
+// checker types it (a float value: float[], else int[]; strings: string[]).
+class S {
+    public static string F(int a[]) { return "int[]" }
+    public static string F(string a[]) { return "string[]" }
+    public static string F(float a[]) { return "float[]" }
+    public static string A(int a[]) { return "int[]" }
+    public static string A(string a[]) { return "string[]" }
+    public static string A(any a[]) { return "any[]" }
+    // one array type among the overloads: nothing to choose, the array goes there (and is typed by the parameter)
+    public static string One(int a[]) { return "int[] " + a.Length }
+    public static string One(string s) { return "string" }
+    public static string Two(int n, float points[]) { return "int, float[]" }
+    public static string Two(string s, float points[]) { return "string, float[]" }
+}
+// literals with values
+print(S.F([1, 2]) + " " + S.F([1.0, 2]) + " " + S.F([1, 2.5]) + " " + S.F(["x"]))
+print(S.A([1, 2]) + " " + S.A(["x"]) + " " + S.A([1, "x"]) + " " + S.A([true]))
+// a cast or a typed variable says the type of an empty literal
+print(S.F([]!int[]) + " " + S.F([]!string[]))
+int none[] = []
+print(S.F(none))
+// an array without an element type
+any a = [1, 2]
+print("untyped: " + S.A(a))
+try { print(S.F(a)) } catch (ArgumentException e) { print(e.Message) }
+print("cast: " + S.F(a!int[]))
+any parts[] = [1, "two"]
+print("any[]: " + S.A(parts))
+try { print(S.F(parts)) } catch (ArgumentException e) { print(e.Message) }
+// one array type: as before
+print(S.One(a) + ", " + S.One([1, 2, 3]) + ", " + S.One("s"))
+a = [0.5, 1.5]
+print(S.Two(1, a) + "; " + S.Two("s", a) + "; " + S.Two(1, [0.0, 1.0]))
+// undefined fits every parameter equally: the first overload
+a = undefined
+print("undefined: " + S.F(a) + " " + S.A(a))
+// a typed array through any
+int xs[] = [1]
+a = xs
+print("typed: " + S.F(a) + " " + S.A(a))
+//# name: an array without an element type fits only an any[] overload; with none the call asks for the cast

@@ -47,8 +47,10 @@ static FcProto* fgExactFind(FgGen* g, const FgHint* h, const FcRtClass* rc) {
             for (i = 0; same && i < h->paramCount; i++) {
                 const char* have = fcOverloadTypeAt(p, i);
                 const char* want = (const char*)h->types->items[i];
-                if (pass == 0) same = streq0(have, want) || (have[0] == 'g' && want[0] == 'g');
-                else same = streq0(have, want) || fgLooseType(have) || fgLooseType(want);
+                /* (the full type: "<kind>\x07<signature>") */
+                bool equal = streq0(fcOverloadJoined(g->c, have, fcSigKeyOnly(g->c, fcOverloadSigAt(p, i))), want);
+                if (pass == 0) same = equal || (have[0] == 'g' && want[0] == 'g');
+                else same = equal || fgLooseType(have) || fgLooseType(want);
             }
             if (same) return p;
         }
@@ -257,7 +259,7 @@ static const char* SelectorFunction(FgGen* g, const FgSelector* selector) {
             fcBufFmt(&sb, "    if (%s) { g_explicitTArgs = 0; %s%s }\n", holds, clear, fgSelCall(&ctx, c));
         }
     }
-    fcBufStr(&sb, OverloadChoice(g, selector->candidates, selector->count, selector->argc, ownerObj, fgSelCall, &ctx, "    ", fgSelArgValue));
+    fcBufStr(&sb, OverloadChoice(g, selector->candidates, selector->count, selector->argc, ownerObj, fgSelCall, &ctx, "    ", fgSelArgValue, selector->kind == FK_Ctor ? selector->rc->name : selector->method));
     fcBufStr(&sb, "}\n");
     return fcBufDone(g->c, &sb);
 }

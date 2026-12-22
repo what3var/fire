@@ -1,0 +1,35 @@
+#strict
+// The same choice in strict mode (SPEC 5.4.3): every argument has a static type, the checker chooses and the call carries the choice.
+class Dog { public string Name = "Rex" }
+class S {
+    public static string F(int a[]) { return "int[]" }
+    public static string F(string a[]) { return "string[]" }
+    public static string F(Dog a[]) { return "Dog[]" }
+    public static string F(any a[]) { return "any[]" }
+    public static string G(List<int> l) { return "List<int>" }
+    public static string G(List<string> l) { return "List<string>" }
+    public static string L(int lambda<int> f) { return "int(int)" }
+    public static string L(string lambda<string> f) { return "string(string)" }
+    public static string U(float:m x) { return "m" }
+    public static string U(float:s x) { return "s" }
+    public static int Sum(int a[]) { var t = 0; foreach (x in a) { t += x }; return t }
+    public static string Sum(string a[]) { var t = ""; foreach (x in a) { t += x }; return t }
+}
+int xs[] = [1, 2, 3]
+string ss[] = ["a", "b"]
+Dog ds[] = [new Dog()]
+bool bs[] = [true]
+print(S.F(xs) + " " + S.F(ss) + " " + S.F(ds) + " " + S.F(bs))
+print(S.F([1, 2]) + " " + S.F(["x"]) + " " + S.F([]!int[]))
+print(S.G(new List<int>()) + " " + S.G(new List<string>()))
+print(S.L((int x) => x) + " " + S.L((string s) => s))
+print(S.U(1.0m) + " " + S.U(1.0s))
+// the return type is the one of the chosen overload
+int total = S.Sum(xs)
+string joined = S.Sum(ss)
+print(total + " " + joined)
+any a = ss
+print(S.F(a) + " " + S.Sum(a))
+a = [1, 2]
+print(S.F(a))
+//# name: overloads by the full type in strict mode: the checker chooses, the return type is the chosen overload's

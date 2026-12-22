@@ -1,6 +1,7 @@
-# Overloads by element type and by type argument - proposal
+# Overloads by element type and by type argument
 
-**Status: proposal of 22 December 2026, not built.** The owner asked for it on 22.12.2026 ([DECISIONS](../DECISIONS.md), Nachtrag 22.12.2026,
+**Status: built on 22 December 2026** (section 7 "As built"; the rule of the language is SPEC 5.4.3). Sections 1 to 6 are the proposal as it was
+written; where a decision of the owner or the build overrode a statement, a note in *italics* says so. The owner asked for it on 22.12.2026 ([DECISIONS](../DECISIONS.md), Nachtrag 22.12.2026,
 point 1: "Schreib bitte einen Vorschlag dazu. Wenn es beide Methodenköpfe gibt, müssen natürlich auch beide arrays akzeptiert werden."). It
 replaces section 5 of [ARRAY_EXTENSIONS](ARRAY_EXTENSIONS.md). The points in section 6 are for the owner to decide.
 
@@ -49,6 +50,8 @@ existing steps:
 2. **Variance interfaces** rank where interfaces rank today (step 4): a `List<Dog>` fits `M(IEnumerable<Animal>)` through `out T`, behind an
    exact `M(List<Dog>)`.
 3. **`generic X`** (any instantiation) ranks behind every `X<...>` and before `class`: `M(generic List)` takes the lists no typed overload takes.
+   *(As built: directly behind the exact type, in front of the interfaces - `generic List` was an ordinary class parameter before and ranked
+   there; section 7.)*
 4. **A type parameter** (`M<T>(T a[])`, `M<T>(List<T> l)`) ranks where type parameters rank today (step 5), behind the exact type.
 5. `class`, then `any`, as today.
 
@@ -66,7 +69,8 @@ and of generic objects get their full element type with DECISIONS Nachtrag 22.12
     error that asks for a typed variable or a cast.
   - Through `any` at run time, an untyped array fits an `any[]` overload exactly. It fits a typed overload only if every element fits (the
     test `x is of int[]` makes today), ranked behind an exact typed array. If two typed overloads take it, the first declared one runs (the
-    existing tie rule).
+    existing tie rule). *(Overridden by the owner's decision on point 3 of section 6: it fits only an `any[]` overload, else the call throws
+    and asks for the cast.)*
 - **`undefined`** fits every parameter equally, as today.
 - **A width** (`int[8][]` next to `int[]`): overloads by width alone are allowed statically. At run time a typed array knows its width, so
   the choice works for arrays. For a *type argument* (`List<byte>` next to `List<int>`) the run time cannot tell them apart until the open
@@ -99,3 +103,66 @@ typed variable (a compile error otherwise), a literal with values is a `float[]`
 element type that arrives through `any` fits only an `any[]` overload; with none the call throws and asks for `x!int[]` (this replaces the
 "every element fits" rule of the sections above). The owner's thought whether a literal without `undefined` should be a defined
 array has a proposal of its own: [DEFINED_LITERALS](DEFINED_LITERALS.md).
+
+## 7. As built (22 December 2026)
+
+The rule is in SPEC 5.4.3 ("The full type"); the mechanics in [TYPES](TYPES.md) ("The full type of a parameter") and BYTECODE.md
+("Überladungs-Deskriptoren", feature level 4 `FullTypeOverloads`). Cases: `native/5657`-`5663`, `types/3221`-`3224`.
+
+**Signature and duplicate check.** One function makes the signature text of a parameter (`fcSigOfParam`, `native/forge/typeref.c`): the
+resolver's duplicate check, the checker's overload key and the compiler's descriptors all use it. `E4000` when every parameter has the same
+text. The name of a parameter, `defined` and a default value are no part of it.
+
+**Ranking** (section 3). The scores of SPEC 5.4.3 are kept (scaled, so that there is room between two steps); in each of the three rankers
+(the checker's `StaticScore`, the VM's `vmScoreFull`, the generated C's `OverloadScoreExpr`) a full type gives:
+
+| argument for parameter | rank |
+|---|---|
+| an `int[]` for `int a[]`, a `List<string>` for `List<string>`, a byte buffer for `byte a[]`, `2m` for `float:m` | exact |
+| a number in another unit of the dimension, or where only the dimension or `:any` is declared; a number with a unit where none is declared | exact, less 1 to 3 |
+| a typed array or a buffer for `any a[]`; an object of `X` for `generic X` | exact, less 4 |
+| a value for a parameter typed with a type parameter (`T a[]`, `List<T>`) | exact, less 5 |
+| an object for an interface with type arguments, by its variance (`List<Dog>` for `IEnumerable<Animal>`); an array for `IEnumerable<int>` | where interfaces rank |
+| anything for `class`, `any` | as before |
+
+`generic X` ranks directly behind the exact type, not behind the interfaces as section 3 proposed: before this build a `generic List`
+parameter was a class parameter like `List<int>` and ranked there, and a program with `M(generic List)` next to `M(IEnumerable<int>)` keeps
+its meaning.
+
+**Literals** (decision on point 2). A literal with values is typed by its values and ranked like a typed array. An argument without a type of
+its own - `[]`, a literal that would take the element type of two different parameters, a lambda without parameter types - that fits two
+overloads alike is the compile error `TC056` (docs/tools/errors.md), in lax mode too.
+
+**An array without an element type** (decision on point 3). It fits only an `any[]` parameter where the overloads declare *different* array
+types for that parameter; with none the call throws the `ArgumentException` that asks for the cast. Where the overloads declare *one* array
+type there (`ToolPath(int kind, bool closed, float points[])` next to `ToolPath(PathKind kind, bool closed, float points[])`), nothing is to
+be chosen between arrays and the array goes to that parameter, which types it - so calls that worked before the build keep working. An array
+the checker passes to the typed array parameter of the overload it chose is typed as that parameter at the call site.
+
+**What stays `E4000`** (rule: where the run time cannot tell two full types apart, the pair is no pair of overloads, and the message says
+why):
+
+- the width of a single number (`int n` next to `int[8] n`; a value carries no width) and of a number inside a type argument (`List<byte>`
+  next to `List<int>`: the type texts carry no width, TYPING section 7);
+- the unit, the type arguments and the lambda signature of the *elements* of an array (`float:m a[]` next to `float:s a[]`, `List<int> a[]`
+  next to `List<string> a[]`): a typed array carries the class or the kind of its elements, not more;
+- two constructors that differ only in the types of a lambda type of one parameter count (below).
+
+**Lambda types** (decided in the build, for the owner to confirm). A lambda value carries its parameter count, not its types. Overloads that
+differ by a lambda signature are allowed for methods: the checker chooses by the types of the lambda (or of the lambda variable, a method
+reference with a lambda type) and the call carries the choice as a binding hint. A lambda that came through `any` is ranked by its parameter
+count; where the best overload then ties with one that differs only in the types of a lambda type, the call throws an `ArgumentException`
+that asks for the cast (`f!(int lambda<int>)`) instead of running the first one silently. A constructor call cannot carry a binding hint, so
+for constructors such a pair is `E4000`.
+
+**Units.** A number carries its unit, so `U(float:m)`, `U(float:s)` and `U(float)` are overloads, static and through `any`; a number in
+another unit of the dimension goes to the overload of that dimension (converted).
+
+**Overriding.** A method of a derived class replaces the inherited one when the full types are the same (or one side is untyped or names a
+type parameter); `M(float a[])` next to an inherited `M(int a[])` is another overload.
+
+**Program file.** Feature level 4 (`FullTypeOverloads`): a descriptor is `kind\x07signature[\x08test]`. A VM of level 3 refuses such a
+program ("This program needs fire feature level 4"); the prelude has such parameters, so - as with levels 2 and 3 -
+every program is of level 4 in practice. The level also covers what the
+build of nested array types (DECISIONS Nachtrag 22.12.2026, point 2) had added without one: array and lambda types as type-argument texts, a
+written `any` type argument, `TypeArray` with a rank above 1.

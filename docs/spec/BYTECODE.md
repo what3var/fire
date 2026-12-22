@@ -2048,6 +2048,32 @@ Die Namen stehen als UTF-8 in einer Tabelle (ein Name, der kein gültiger Unicod
 String-Konstanten steht als UTF-16, genau so, wie die Runtime einen String hält. Die Tags der Konstanten 0 bis 5 sind die Arten der C-ABI der
 Packages (`fire_pkg_abi.h`).
 
+**Überladungs-Deskriptoren** (`paramTypes` einer Funktion; SPEC 5.4.3, [ARRAY_OVERLOADS](ARRAY_OVERLOADS.md)). Je Parameter ein Text: die *Art*
+(`k:int`, `k:float`, `k:bool`, `k:char`, `k:string`, `k:word`, `k:lambda`, `k:array`, `k:class`, `c:<Klasse>`, `i:<Schnittstelle>`,
+`e:<Enum>`, `g:<Typ eines Typparameters>`, leer: nimmt jeden Wert). Seit Stufe 4 (`FullTypeOverloads`, 22.12.2026) folgt bei einem Parameter,
+dessen Art nicht alles sagt, hinter `\x07` die **Signatur** und, wo die Laufzeit danach prüfen kann, hinter `\x08` die **Probe**:
+`Art\x07Signatur[\x08Probe]`. Die Signatur ist der volle Typ, an dem sich zwei Überladungen unterscheiden (`int[]`, `string[][]`, `byte[]`,
+`List<string>`, `Dictionary<string,List<int>>`, `(int lambda<int>)`, `float:m`, `generic List`; ein Typparameter ist `$`); eine Methode und die,
+die sie überschreibt, tragen denselben Text. Die Probe ist ein Buchstabe und sein Text:
+
+| Probe | Bedeutung |
+|---|---|
+| `A<Typ>` | ein Array genau dieses Typs, wie `x is of <Typ>` es von einem typisierten Array oder Puffer sagt (`Aint[]`, `Abyte[]`, `AGeo.Dog[][]`) |
+| `G` | ein Array eines Typparameters (`T a[]`): jedes Array, hinter jedem typisierten |
+| `N` | `generic X`: ein Objekt von X mit beliebigen Typargumenten, hinter jedem `X<...>` |
+| `D<spec>` | ein Objekt, dessen Typargumente passen (der Text des deklarierten Typs wie bei `GuardTopType`); `P<spec>`: mit einem Typparameter darin, hinter jedem `X<...>` |
+| `L<n>` | ein Lambda-Typ: ein Lambda mit n Parametern |
+| `U<Text>` | eine Zahl mit deklarierter Einheit (der Text von `CheckUnit`) |
+
+Ein Array von `any`, von `class`, von Lambdas oder von Zahlen mit Einheit hat eine Signatur und keine Probe: es nimmt jedes Array (eines ohne
+Elementtyp genau). Die Wertung (VM `vmScoreFull`, nativer Code `OverloadScoreExpr`, beide mit den Funktionen `ov...` aus
+`native/runtime/fire_rt.h`) steht in SPEC 5.4.3; ein Array ohne Elementtyp für einen Parameter, an dem die Überladungen verschiedene
+Array-Typen deklarieren, passt nur auf `any[]` (sonst die `ArgumentException`, die den Cast verlangt), zwei Lambda-Typen gleicher
+Parameterzahl kann ein Lambda aus `any` nicht wählen (ebenso eine `ArgumentException`). Ein **bindendes `OverloadHint`**
+(`"\x02Name\x1f..."`, wie bei `MethodTarget`) steht auch vor einem Methodenaufruf, bei dem die Typprüfung unter Lambda-Typen gleicher
+Parameterzahl nach den Typen des Lambdas gewählt hat; seine Deskriptoren tragen dieselbe Form `Art\x07Signatur`. Die Deskriptoren der Lambdas
+selbst (`CheckLambdaTypes`) bleiben ohne Signatur.
+
 **Zeilentabellen.** Sie stehen in der Datei, wenn der Schreiber es will: ein Plugin und `forge bytecode` schreiben sie, ein gepacktes Programm
 (`forge build --engine vm`) wie bisher nicht.
 
@@ -2074,7 +2100,11 @@ Die Datei trägt zwei Nummern (DECISIONS.md, Nachtrag 20.12.2026):
   neues Flag-Bit oder ein neuer Abschnitt der Datei, eine neue Methodennummer eines Laufzeitaufrufs (`__MathCall`, `__EnvCall`, ...), ein neues Native.
   Stufe 1 ist alles, was es am 20.12.2026 gab; Stufe 2 (`CheckedWidths`, 21.12.2026) die prüfenden Casts und Speicher von Phase 3 der Typisierung
   (`ConvertWidth` mit Flag 16, `CoerceType` mit dem Tag-Bit `0x40`, Abschnitt 2); Stufe 3 (`CheckedElements`, 21.12.2026) die von Phase 4
-  (`CheckElementWidth`, `CheckLambdaTypes`). forge schreibt die **höchste Stufe, die das Programm wirklich benutzt** (seine Chunks, die Flags, die es
+  (`CheckElementWidth`, `CheckLambdaTypes`); Stufe 4 (`FullTypeOverloads`, 22.12.2026) die Überladungen nach dem vollen Typ: ein
+  Überladungs-Deskriptor mit Signatur und Probe (oben, "Überladungs-Deskriptoren" - eine ältere VM läse `Art\x07Signatur` als eine unbekannte Art),
+  und mit ihr die Typargument-Texte vom 22.12.2026, die ohne eigene Stufe dazugekommen waren (ein Array-Typ `int[]`, ein Lambda-Typ `lambda/2`,
+  ein geschriebenes `any`) sowie `TypeArray` mit einem Rang über 1. Der Prelude hat solche Parameter
+  (`List<T>`, Lambda-Typen), also ist - wie bei den Stufen 2 und 3 - praktisch jedes Programm Stufe 4. forge schreibt die **höchste Stufe, die das Programm wirklich benutzt** (seine Chunks, die Flags, die es
   schreibt; ein aus einer Datei gelesenes Programm mindestens die Stufe, die es hatte) - nicht seine eigene; ein Programm ohne Neuerungen läuft also auch
   auf einer älteren VM. Jede VM kennt ihre höchste Stufe (die letzte Zeile der Tabelle, mit der sie gebaut ist).
 
