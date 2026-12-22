@@ -97,5 +97,5 @@ Decided on 22 December 2026 (DECISIONS, Nachtrag 22.12.2026): point 1 - all of i
 typed variable (a compile error otherwise), a literal with values is a `float[]` when it holds a float value (a number with a decimal point,
 `1.0` too) and an `int[]` otherwise, as the type checker types it today; point 4 - a new feature level is in order. Point 3 - a cast is required: an array without an
 element type that arrives through `any` fits only an `any[]` overload; with none the call throws and asks for `x!int[]` (this replaces the
-"every element fits" rule of the sections above). Open: the owner's thought whether a literal without `undefined` should be an array of
-defined elements.
+"every element fits" rule of the sections above). The owner's thought whether a literal without `undefined` should be a defined
+array has a proposal of its own: [DEFINED_LITERALS](DEFINED_LITERALS.md).

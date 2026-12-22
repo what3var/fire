@@ -45,7 +45,9 @@ ein float-array. sonst ein int-array. außerdem sollten wir überlegen, ob es ei
 4: Ja, das ist ok."**
 
 Gemessen zu Punkt 2: die Typprüfung typisiert ein Literal mit Werten schon heute so (`[1, 2]` ist `int[]`, `[1, 2.5]` ist `float[]`).
-Die Überlegung zum "defined array" ist noch offen (heute gibt es keinen Typ "Array mit definierten Elementen").
+Zur Überlegung "defined array": Vorschlag [DEFINED_LITERALS](spec/DEFINED_LITERALS.md) (22.12.2026, noch nicht gebaut; die offenen Punkte in
+Abschnitt 6 entscheidet der Besitzer). Ein defined-Array gibt es schon (`defined int a[]`, SPEC 8.4.2); der Vorschlag betrifft nur, wann ein
+Literal eines ist.
 
 **Nachfrage zu Punkt 3** (Beispiel: `any x = S.Lit()` mit `any Lit() { return [1, 2, 3]; }`, dann `S.F(x)` bei `F(int a[])` neben
 `F(string a[])`): (A) die Laufzeit prüft die Elemente und wählt danach, oder (B) ein Array ohne Elementtyp passt nur auf eine
