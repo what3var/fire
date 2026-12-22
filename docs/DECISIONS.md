@@ -36,6 +36,19 @@ wert 1 ist, weinrot aufleuchten. das rot sollte sich dann auch abwechseln, damit
 
 Das C#-spark können wir in dem zug dann entfernen."**
 
+### Nachtrag 22.12.2026 (2): drei Ausnahmeregeln der Typrelation
+
+**Fragen** (aus der Liste der Sonderfälle, die die Umsetzung von Punkt 4 des Nachtrags 22.12.2026 gefunden und nicht geändert hat): (1) `any[]`
+und `int[]` passen statisch in beide Richtungen; soll das wie bei `List<any>` streng werden? (2) `List<generic List>` und `List<List<int>>`
+passen in beide Richtungen, weil fehlende innere Typargumente nicht verglichen werden. (3) `ISink<int> s = new Sink<any>()` wird abgelehnt,
+obwohl die Varianz (`in T`) es erlaubt.
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"1: Das soll wie bei List<any> streng werden
+2: generic List in List<int> soll einen cast brauchen
+3: Das sollte korrigiert werden."**
+
+Stand: noch nicht gebaut; eingereiht nach den Überladungen (dieselben Dateien der Typprüfung).
+
 ### Nachtrag 22.12.2026: Überladungen nach Elementtyp, Arrays von Arrays, Ergebnis eines `undefined lambda`, `List<any>`, Typargumente im Lambda-Rückgabetyp
 
 **Fragen** (aus der Umsetzung von Nachtrag 21.12.2026 (7) und ARRAY_EXTENSIONS): (1) Die Überladungswahl nach dem Elementtyp eines Arrays ist
