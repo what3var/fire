@@ -1,0 +1,199 @@
+// Pictures as data and the drawing surface of the pixel editor (tools/spark/ext/pixel/canvas.fire): PNG and BMP there and back - a picture with
+// a palette stays one -, and the canvas: a line, a frame, a fill, undo and redo, the rubber band, a palette entry, a new size, the change
+// between palette and truecolor. Ported from the C# test program (fire.Testing/ImageTests.cs, commit 82101ed8): every check keeps its German
+// title as the message. The C# classes ImageData/ImageEncoder/ImageDecoder/PixelCanvas are SparkPixel.PixelImage/ImageCodec/PixelCanvas here
+// (the decoders are those of the package graphics).
+#import "testing"
+#import "graphics"
+#import "spark.pixel"
+
+class PixelCanvasTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    static bool Throws(undefined lambda work) {
+        try { work() } catch (Exception e) { return true }
+        return false
+    }
+
+    static bool SameBytes(byte a[], byte b[]) {
+        if (a.length != b.length) { return false }
+        for (var i = 0; i < a.length; i = i + 1) { if (a[i] != b[i]) { return false } }
+        return true
+    }
+
+    static bool SameInts(List<int> a, List<int> b) {
+        if (a.Count != b.Count) { return false }
+        for (var i = 0; i < a.Count; i = i + 1) { if (a[i] != b[i]) { return false } }
+        return true
+    }
+
+    // a picture with a palette: 5 x 3, the indices 0, 17, 34 ... 238, a palette of its own, entry 0 transparent
+    static SparkPixel.PixelImage Indexed() {
+        var palette = new List<int>()
+        for (var i = 0; i < 256; i = i + 1) { palette.Add(0xFF000000 | (i << 16) | ((255 - i) << 8) | ((i * 7) & 255)) }
+        palette[0] = 0
+        var indices = new byte[15]
+        for (var i = 0; i < 15; i = i + 1) { indices[i] = i * 17 }
+        return SparkPixel.PixelImage.CreateIndexed(5, 3, indices, palette, 0)
+    }
+
+    [Test "PNG and BMP there and back: a picture with a palette stays one (PNG keeps the transparent entry), truecolor with and without transparency; the format by the ending (9 checks)"]
+    undefined Codec() {
+        var indexed = PixelCanvasTests.Indexed()
+        var back = SparkPixel.ImageCodec.Decode(SparkPixel.ImageCodec.Encode(indexed, "PNG"))
+        var same = true
+        for (var i = 1; i < 256; i = i + 1) { if ((back.Palette[i] & 0xFFFFFF) != (indexed.Palette[i] & 0xFFFFFF)) { same = false } }
+        Testing.Assert.IsTrue(back.IsIndexed && back.Width == 5 && back.Height == 3 && PixelCanvasTests.SameBytes(back.Indices(), indexed.Indices()) && same,
+            "PNG: ein Bild mit Palette bleibt indiziert, mit Palette und Pixeln")
+        Testing.Assert.AreEqual(0, back.TransparentIndex, "PNG: der durchsichtige Eintrag bleibt durchsichtig")
+        var bmpBack = SparkPixel.ImageCodec.Decode(SparkPixel.ImageCodec.Encode(indexed, "BMP"))
+        Testing.Assert.IsTrue(bmpBack.IsIndexed && PixelCanvasTests.SameBytes(bmpBack.Indices(), indexed.Indices()) && (bmpBack.Palette[200] & 0xFFFFFF) == (indexed.Palette[200] & 0xFFFFFF),
+            "BMP: ein Bild mit Palette bleibt indiziert (der durchsichtige Eintrag geht verloren)")
+
+        // truecolor with and without transparency
+        var rgba = new List<int>()
+        for (var i = 0; i < 8; i = i + 1) { rgba.Add(0xFF000000 | (i * 30) | ((i * 20) << 8) | ((i * 10) << 16)) }
+        rgba[3] = 0x80102030
+        var withAlpha = SparkPixel.PixelImage.CreateTruecolor(4, 2, rgba)
+        var pngAlpha = SparkPixel.ImageCodec.Decode(SparkPixel.ImageCodec.Encode(withAlpha, "PNG"))
+        Testing.Assert.IsTrue(!pngAlpha.IsIndexed && PixelCanvasTests.SameInts(pngAlpha.Pixels(), rgba) && pngAlpha.HasAlpha, "PNG: Truecolor mit Alpha kommt unveraendert zurueck " + pngAlpha.IsIndexed + " " + pngAlpha.HasAlpha + " " + ",".Join(pngAlpha.Pixels()) + " / " + ",".Join(rgba))
+        var solid = new List<int>()
+        foreach (p in rgba) { solid.Add(p | 0xFF000000) }
+        var opaque = SparkPixel.PixelImage.CreateTruecolor(4, 2, solid)
+        var pngOpaque = SparkPixel.ImageCodec.Decode(SparkPixel.ImageCodec.Encode(opaque, "PNG"))
+        Testing.Assert.IsTrue(!pngOpaque.IsIndexed && PixelCanvasTests.SameInts(pngOpaque.Pixels(), solid) && !pngOpaque.HasAlpha, "PNG: Truecolor ohne Alpha kommt unveraendert zurueck")
+        var bmpOpaque = SparkPixel.ImageCodec.Decode(SparkPixel.ImageCodec.Encode(opaque, "BMP"))
+        Testing.Assert.IsTrue(!bmpOpaque.IsIndexed && PixelCanvasTests.SameInts(bmpOpaque.Pixels(), solid), "BMP: Truecolor ohne Alpha (24 Bit) kommt unveraendert zurueck")
+        var bmpAlpha = SparkPixel.ImageCodec.Decode(SparkPixel.ImageCodec.Encode(withAlpha, "BMP"))
+        Testing.Assert.IsTrue(!bmpAlpha.IsIndexed && bmpAlpha.Width == 4 && bmpAlpha.Height == 2 && (bmpAlpha.Values[0] & 0xFFFFFF) == (rgba[0] & 0xFFFFFF) && (bmpAlpha.Values[5] & 0xFFFFFF) == (rgba[5] & 0xFFFFFF),
+            "BMP: Truecolor mit Alpha (32 Bit) behaelt die Farben")
+        Testing.Assert.IsTrue(SparkPixel.ImageCodec.FormatOf("a.PNG") == "PNG" && SparkPixel.ImageCodec.FormatOf("a.bmp") == "BMP" && SparkPixel.ImageCodec.FormatOf("a.gif") == undefined, "Format: nach der Endung")
+        Testing.Assert.IsTrue(PixelCanvasTests.Throws(func () => { SparkPixel.ImageCodec.Encode(PixelCanvasTests.Indexed(), "GIF") }), "Format: ein anderes Format wird abgelehnt")
+    }
+
+    [Test "the canvas of the pixel editor: a line, a frame, a fill, undo and redo, the rubber band, a palette entry, a new size, saved and read again, truecolor and back (16 checks)"]
+    undefined Canvas() {
+        var canvas = SparkPixel.PixelCanvas.Create(8, 6, true)
+        Testing.Assert.IsTrue(canvas.IsIndexed && canvas.TransparentIndex == 0 && (canvas.ColorAt(3, 3) >> 24) == 0 && canvas.Palette[0] == 0 && ((canvas.Palette[1] >> 24) & 255) == 255 && canvas.Palette.Count == 256,
+            "Zeichenflaeche: neu ist alles durchsichtig (Eintrag 0), die Palette ist die von fire")
+        canvas.BeginEdit()
+        canvas.Line(0, 0, 7, 5, 9)
+        canvas.EndEdit()
+        Testing.Assert.IsTrue(canvas.ValueAt(0, 0) == 9 && canvas.ValueAt(7, 5) == 9 && canvas.CanUndo && canvas.IsModified, "Zeichenflaeche: eine Linie beruehrt beide Enden")
+        canvas.BeginEdit()
+        canvas.Rectangle(1, 1, 3, 3, 4, false)
+        canvas.EndEdit()
+        Testing.Assert.IsTrue(canvas.ValueAt(1, 1) == 4 && canvas.ValueAt(3, 3) == 4 && canvas.ValueAt(2, 2) != 4 && canvas.ValueAt(1, 3) == 4, "Zeichenflaeche: ein Rahmen laesst die Mitte aus")
+        canvas.BeginEdit()
+        canvas.Fill(2, 2, 5)
+        canvas.EndEdit()
+        Testing.Assert.IsTrue(canvas.ValueAt(2, 2) == 5 && canvas.ValueAt(5, 0) != 5, "Zeichenflaeche: Fuellen bleibt innerhalb des Rahmens")
+        canvas.Undo()
+        Testing.Assert.IsTrue(canvas.ValueAt(2, 2) != 5 && canvas.CanRedo, "Zeichenflaeche: Zurueck nimmt den letzten Strich weg, Wiederholen bringt ihn zurueck")
+        canvas.Redo()
+        Testing.Assert.AreEqual(5, canvas.ValueAt(2, 2), "Zeichenflaeche: Wiederholen")
+        canvas.BeginEdit()
+        canvas.EndEdit()
+        canvas.Undo()
+        // (the step that Undo took back is the fill: the empty stroke left none)
+        Testing.Assert.IsTrue(canvas.ValueAt(2, 2) != 5, "Zeichenflaeche: ein Strich ohne Aenderung bleibt nicht im Verlauf")
+        canvas.Redo()
+        Testing.Assert.IsTrue(canvas.CanUndo && canvas.ValueAt(2, 2) == 5, "Zeichenflaeche: ein Strich ohne Aenderung bleibt nicht im Verlauf")
+        canvas.BeginEdit()
+        canvas.Line(0, 5, 7, 5, 7)
+        canvas.RestoreStroke()
+        canvas.Line(0, 4, 7, 4, 6)
+        canvas.EndEdit()
+        Testing.Assert.IsTrue(canvas.ValueAt(3, 5) != 7 && canvas.ValueAt(3, 4) == 6, "Zeichenflaeche: Gummiband - der Strich wird zurueckgesetzt und neu gezogen")
+        canvas.SetPaletteColor(5, 0xFF123456)
+        Testing.Assert.AreEqual(0xFF123456, canvas.ColorAt(2, 2), "Zeichenflaeche: ein Paletteneintrag wird neu gesetzt und ist ein Schritt zum Zuruecknehmen")
+        canvas.Undo()
+        Testing.Assert.IsTrue(canvas.ColorAt(2, 2) != 0xFF123456 && canvas.ValueAt(2, 2) == 5, "Zeichenflaeche: Zurueck setzt den Paletteneintrag zurueck")
+        canvas.Resize(10, 4)
+        Testing.Assert.IsTrue(canvas.Width == 10 && canvas.Height == 4 && canvas.ValueAt(0, 0) == 9 && (canvas.ColorAt(9, 3) >> 24) == 0, "Zeichenflaeche: neue Groesse behaelt oben links, neuer Bereich ist durchsichtig")
+        var round = SparkPixel.ImageCodec.Decode(SparkPixel.ImageCodec.Encode(canvas.ToImage(), "PNG"))
+        var again = SparkPixel.PixelCanvas.FromImage(round)
+        Testing.Assert.IsTrue(again.IsIndexed && again.Width == 10 && again.ValueAt(1, 1) == canvas.ValueAt(1, 1) && again.TransparentIndex == 0, "Zeichenflaeche: speichern und wieder laden gibt dasselbe Bild")
+        defined int nine = canvas.Palette[9]
+        canvas.ConvertToTruecolor()
+        Testing.Assert.IsTrue(!canvas.IsIndexed && canvas.ColorAt(0, 0) == nine && (canvas.ColorAt(9, 3) >> 24) == 0, "Zeichenflaeche: in Truecolor umwandeln behaelt die Farben und die Durchsichtigkeit")
+        canvas.ConvertToIndexed()
+        Testing.Assert.IsTrue(canvas.IsIndexed && canvas.ValueAt(9, 3) == 0 && canvas.ValueAt(0, 0) != 0, "Zeichenflaeche: in Paletten-Farben umwandeln: durchsichtig bleibt Eintrag 0")
+        // (and the way back is a step as well)
+        canvas.Undo()
+        Testing.Assert.IsFalse(canvas.IsIndexed)
+        canvas.Redo()
+        var truecolor = SparkPixel.PixelCanvas.Create(3, 3, false)
+        truecolor.BeginEdit()
+        truecolor.Set(1, 1, 0xFF0000FF)
+        truecolor.Fill(0, 0, 0x80102030)
+        truecolor.EndEdit()
+        Testing.Assert.IsTrue(truecolor.ColorAt(1, 1) == 0xFF0000FF && truecolor.ColorAt(0, 0) == 0x80102030, "Zeichenflaeche: Truecolor malt mit Farbwerten (auch halbdurchsichtigen)")
+        Testing.Assert.IsTrue(PixelCanvasTests.Throws(func () => { SparkPixel.PixelCanvas.Create(0, 5, true) }) && PixelCanvasTests.Throws(func () on canvas => { this.Resize(5, -1) }),
+            "Zeichenflaeche: eine unsinnige Groesse wird abgelehnt")
+    }
+
+    [Test "the pixel editor on the canvas: a picture with a palette stays one when it is saved, a .bmp is written as BMP; the tools Line and Rectangle, a new size, palette or truecolor - each one step of Undo"]
+    undefined Editor() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-pixel-canvas")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        var png = IO.Path.Combine(dir, "indexed.png")
+        var bmp = IO.Path.Combine(dir, "indexed.bmp")
+        IO.File.WriteAllBytes(png, SparkPixel.ImageCodec.Encode(PixelCanvasTests.Indexed(), "PNG"))
+        IO.File.WriteAllBytes(bmp, SparkPixel.ImageCodec.Encode(PixelCanvasTests.Indexed(), "BMP"))
+        var w = SparkShots.Make("pixel-canvas")
+        w.Begin(new string[0])
+        Testing.Assert.IsTrue(w.OpenWith(png, "spark.pixel:pixel", false))
+        SparkPixel.PixelEditor p = w.ActiveDocument.Editor!SparkPixel.PixelEditor
+        Testing.Assert.IsTrue(p.IsIndexed && p.Width == 5 && p.Height == 3 && p.Model.ValueAt(1, 0) == 17 && (p.Pixel(0, 0) >> 24) == 0, "the picture with a palette as it was read")
+        Testing.Assert.IsTrue(p.Tools().Find("pixel.kind").IsChecked, "the tool bar shows the kind")
+        Testing.Assert.IsTrue(p.Position().EndsWith(I18n.Text("spark.pixel", "kind.palette")), p.Position())
+        // a line from (0, 2) to (4, 2) in the colour of entry 34 (the pixel (2, 0)): picked, then drawn
+        p.Tools().Find("pixel.tool").Choose(3)
+        p.Click(2 * p.Zoom + 1, 1)
+        defined int picked = p.Model.Palette[34] & 0xFFFFFF
+        Testing.Assert.AreEqual(picked, p.Color)
+        p.Tools().Find("pixel.tool").Choose(4)
+        p.Drag(1, 2 * p.Zoom + 1, 4 * p.Zoom + 1, 2 * p.Zoom + 1)
+        Testing.Assert.IsTrue(p.Model.ValueAt(0, 2) == 34 && p.Model.ValueAt(2, 2) == 34 && p.Model.ValueAt(4, 2) == 34 && p.Model.ValueAt(4, 1) == 153, "the line: " + p.Model.ValueAt(0, 2) + " " + p.Model.ValueAt(2, 2))
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty && p.CanUndo)
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false), w.statusText.Text)
+        var saved = SparkPixel.ImageCodec.Decode(IO.File.ReadAllBytes(png))
+        Testing.Assert.IsTrue(saved.IsIndexed && saved.TransparentIndex == 0 && saved.Values[2 * 5 + 2] == 34 && saved.Values[1] == 17 && (saved.Palette[200] & 0xFFFFFF) == (PixelCanvasTests.Indexed().Palette[200] & 0xFFFFFF),
+            "saved: still a picture with its palette")
+        // the frame of a rectangle, then a new size and the other kind: steps of Undo
+        p.Tools().Find("pixel.tool").Choose(5)
+        p.Drag(1, 1, 2 * p.Zoom + 1, 2 * p.Zoom + 1)
+        Testing.Assert.IsTrue(p.Model.ValueAt(0, 0) == 34 && p.Model.ValueAt(2, 2) == 34 && p.Model.ValueAt(1, 1) == 102, "the frame leaves the middle: " + p.Model.ValueAt(1, 1))
+        Testing.Assert.AreEqual("", p.ResizeToText("7 x 4"))
+        Testing.Assert.IsTrue(p.Width == 7 && p.Height == 4 && p.Model.ValueAt(6, 3) == 0 && p.Model.ValueAt(2, 2) == 34)
+        Testing.Assert.IsTrue(p.ResizeToText("0 x 4") != "" && p.ResizeToText("wide") != "" && p.Width == 7, "a size that is none is refused")
+        p.SetIndexed(false)
+        Testing.Assert.IsTrue(!p.IsIndexed && !p.Tools().Find("pixel.kind").IsChecked && (p.Pixel(2, 2) & 0xFFFFFF) == picked && (p.Pixel(6, 3) >> 24) == 0, "truecolor keeps the colours")
+        p.Undo()
+        Testing.Assert.IsTrue(p.IsIndexed && p.Tools().Find("pixel.kind").IsChecked)
+        p.Undo()
+        Testing.Assert.AreEqual(5, p.Width)
+        p.Undo()
+        Testing.Assert.AreEqual(102, p.Model.ValueAt(1, 1))
+        Testing.Assert.AreEqual(0, p.Model.ValueAt(0, 0), "the frame is taken back")
+
+        // a .bmp is read with its palette and written as BMP
+        Testing.Assert.IsTrue(w.OpenWith(bmp, "spark.pixel:pixel", false))
+        SparkPixel.PixelEditor q = w.ActiveDocument.Editor!SparkPixel.PixelEditor
+        Testing.Assert.IsTrue(q.IsIndexed && q.Format() == "BMP")
+        q.Tools().Find("pixel.tool").Choose(6)
+        q.Tools().Find("pixel.color").Choose(1)
+        q.Drag(1, 1, 1 * q.Zoom + 1, 1 * q.Zoom + 1)
+        defined int white = q.Model.ValueAt(0, 0)
+        Testing.Assert.IsTrue(q.Model.ValueAt(1, 1) == white && q.Model.ValueAt(2, 2) == 204, "the filled rectangle")
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false), w.statusText.Text)
+        byte written[] = IO.File.ReadAllBytes(bmp)
+        Testing.Assert.IsTrue(written[0] == 66 && written[1] == 77, "a BMP file")
+        var bmpSaved = SparkPixel.ImageCodec.Decode(written)
+        Testing.Assert.IsTrue(bmpSaved.IsIndexed && bmpSaved.Values[0] == white && bmpSaved.Values[2 * 5 + 2] == 204, "saved as BMP with its palette")
+        IO.Directory.Delete(dir, true)
+    }
+}

@@ -14,7 +14,23 @@
     "color": "Color",
     "zoom": "Zoom",
     "grid": "Cuadrícula",
-    "grid.tip": "Mostrar la cuadrícula de píxeles"
+    "grid.tip": "Mostrar la cuadrícula de píxeles",
+    "line": "Línea",
+    "rectangle": "Rectángulo",
+    "filled": "Rectángulo relleno",
+    "size": "Tamaño",
+    "size.tip": "Cambiar el tamaño de la imagen",
+    "palette": "Paleta",
+    "palette.tip": "Colores de paleta (256, uno transparente) en lugar de color verdadero"
   },
-  "status": "{width} × {height} píxeles, zoom {zoom}×"
+  "status": "{width} × {height} píxeles, zoom {zoom}×",
+  "kind": {
+    "palette": "colores de paleta",
+    "truecolor": "color verdadero"
+  },
+  "size": {
+    "title": "Tamaño de la imagen",
+    "prompt": "Ancho x alto en píxeles:",
+    "bad": "Un tamaño es ancho x alto, cada uno de 1 a 4096, como 64 x 48."
+  }
 }

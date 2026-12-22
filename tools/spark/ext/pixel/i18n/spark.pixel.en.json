@@ -14,7 +14,23 @@
     "color": "Colour",
     "zoom": "Zoom",
     "grid": "Grid",
-    "grid.tip": "Show the pixel grid"
+    "grid.tip": "Show the pixel grid",
+    "line": "Line",
+    "rectangle": "Rectangle",
+    "filled": "Filled Rectangle",
+    "size": "Size",
+    "size.tip": "Change the size of the picture",
+    "palette": "Palette",
+    "palette.tip": "Palette colours (256, one transparent) instead of truecolor"
   },
-  "status": "{width} × {height} pixels, zoom {zoom}×"
+  "status": "{width} × {height} pixels, zoom {zoom}×",
+  "kind": {
+    "palette": "palette colours",
+    "truecolor": "truecolor"
+  },
+  "size": {
+    "title": "Size of the Picture",
+    "prompt": "Width x height in pixels:",
+    "bad": "A size is width x height, each from 1 to 4096 - like 64 x 48."
+  }
 }

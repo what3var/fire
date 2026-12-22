@@ -14,7 +14,23 @@
     "color": "Couleur",
     "zoom": "Zoom",
     "grid": "Grille",
-    "grid.tip": "Afficher la grille de pixels"
+    "grid.tip": "Afficher la grille de pixels",
+    "line": "Ligne",
+    "rectangle": "Rectangle",
+    "filled": "Rectangle plein",
+    "size": "Taille",
+    "size.tip": "Changer la taille de l'image",
+    "palette": "Palette",
+    "palette.tip": "Couleurs de palette (256, dont une transparente) au lieu des couleurs vraies"
   },
-  "status": "{width} × {height} pixels, zoom {zoom}×"
+  "status": "{width} × {height} pixels, zoom {zoom}×",
+  "kind": {
+    "palette": "couleurs de palette",
+    "truecolor": "couleurs vraies"
+  },
+  "size": {
+    "title": "Taille de l'image",
+    "prompt": "Largeur x hauteur en pixels :",
+    "bad": "Une taille est largeur x hauteur, chacune de 1 à 4096 - par exemple 64 x 48."
+  }
 }
