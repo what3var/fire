@@ -14,6 +14,28 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 22.12.2026 (spark): Ablösung des C#-spark, Restpunkte, GPIO-Simulation
+
+**Fragen** (Stand der [Liste der Gleichheit](tools/spark-parity.md): alle Menüs erledigt, "teilweise" nur noch Git - einzelne Zeilen
+bereitstellen, die Repository-Ansicht als eigenes Fenster statt Tab - und Markdown-Canvas - eine Todo-Liste abhaken, die ein Container mit
+`src=*.md` zeigt): (1) Streicht der Besitzer diese Restpunkte, oder werden sie vorher gebaut? (2) Baut er unter Windows schon mit `build.bat`
+oder noch über `fire.sln`? (3) Soll das C#-spark samt `src/`, `fire.sln`, `publish.cmd` und `setup-sharp.iss` entfernt werden?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Die build.bat benutze ich schon länger erfolgreich. die ist soweit auf jedenfall
+funktionstüchtig.
+
+Zeilen bereitstellen brauchen wir erstmal nicht. Die Repo-Ansicht finde ich im Fenster besser, darf also auch so bleiben. Soll allerdings eine
+Toolbar mit Icons bekommen statt buttons. Beschriftung kann da wo nicht eindeutig oder selten genutzt gerne vorhanden sein.
+Die Todo-Liste aus md müssen wir noch bauen.
+In dem Fall könnten wir auch noch 2 Bugs beheben: Wenn ich gpio code lokal laufen lassen, hol es sich über Gpio.Board.DefaultChip() den
+standard-gpio. auf dem echten board funktioniert es, in der simulation nicht. Auffällig ist, dass der DefaultChip "sim" heißt, aber das gerät
+in der geräteliste "gpiosim". Oder fehlt da nur ein refresh der daten in der liste? in der paketverfolgung sehe ich auch nichts.
+Außerdem sind die Kästchen unterschiedlich breit. Wenn wir durch 4 oder 8 teilbare breiten nehmen, sollten sie auch skaliert stabil sein. 8px
+klingt für mich eigentlich nicht schlecht. Vielleicht nehmen wir auch abwechselnd heller und dunkler grau gefärbte rechtecke, die wenn der
+wert 1 ist, weinrot aufleuchten. das rot sollte sich dann auch abwechseln, damit man die bits gut unterscheiden kann
+
+Das C#-spark können wir in dem zug dann entfernen."**
+
 ### Nachtrag 22.12.2026: Überladungen nach Elementtyp, Arrays von Arrays, Ergebnis eines `undefined lambda`, `List<any>`, Typargumente im Lambda-Rückgabetyp
 
 **Fragen** (aus der Umsetzung von Nachtrag 21.12.2026 (7) und ARRAY_EXTENSIONS): (1) Die Überladungswahl nach dem Elementtyp eines Arrays ist
