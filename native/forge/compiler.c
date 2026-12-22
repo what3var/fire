@@ -364,6 +364,7 @@ static int fcTypeParamIndex(FcList* tps, const char* name) {
 
 static const char* MapTypeRef(FcComp* cm, const char* text);
 static const char* MapSpec(FcComp* cm, const char* spec);
+static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool always);
 static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner, FcClassDecl* target, int index);
 static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtClass* owner);
 
@@ -518,7 +519,14 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
         const FcLambdaSignature* sig = tr->lambdaSignature;
         if (sig->isSelector || sig->isExpression) return "";
         fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);
-        return fcFmt(CC_, "lambda/%d", sig->paramTypeNames ? sig->paramTypeNames->count : 0);
+        {   /* (with its types where they are known here: a `List<int lambda<int>>` holds lambdas of that signature - DECISIONS Nachtrag 22.12.2026 (3)) */
+            FcRtClass* at = cm->enclosingClass;
+            const char* types;
+            cm->enclosingClass = owner;
+            types = LambdaTypesTextOf(cm, tr, true);
+            cm->enclosingClass = at;
+            return fcLambdaTArgText(CC_, sig->paramTypeNames ? sig->paramTypeNames->count : 0, types);
+        }
     }
     if ((m = fcTypeParamIndex(cm->methodTypeParams, tr->baseName)) >= 0) return fcFmt(CC_, "$%d@", m);
     if (owner && owner->decl && (k = fcTypeParamIndex(owner->decl->typeParams, tr->baseName)) >= 0) return fcFmt(CC_, "$%d@%s", k, owner->name);
@@ -2057,6 +2065,7 @@ static bool fcSigTypeParamC(void* self, const FcTypeRef* t) {
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     return !fcKnows(known, fcTrResolveBaseName(CC_, t, known));
 }
+static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool always);
 static const char* OverloadSigOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner) {
     FcSigSelfC self;
     FcSigCtx x;
@@ -2075,7 +2084,15 @@ static const char* OverloadSigOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner)
         else if (!(n == 3 && !strncmp(key, "any", 3)) && !(n == 6 && !strncmp(key, "lambda", 6)) && !(t->unit && (streq0(t->baseName, "int") || streq0(t->baseName, "float"))))
             op = fcFmt(CC_, "A%s", key);
     } else if (t->lambdaSignature) {
-        if (!t->lambdaSignature->isSelector) op = fcFmt(CC_, "L%d", t->lambdaSignature->paramTypeNames ? t->lambdaSignature->paramTypeNames->count : 0);
+        /* (behind the number of parameters `|` and the text of CheckLambdaTypes: a lambda that carries its signature is ranked by it) */
+        if (!t->lambdaSignature->isSelector) {
+            FcRtClass* at = cm->enclosingClass;
+            const char* text;
+            cm->enclosingClass = owner;
+            text = LambdaTypesTextOf(cm, t, true);
+            cm->enclosingClass = at;
+            op = fcFmt(CC_, "L%d%s%s", t->lambdaSignature->paramTypeNames ? t->lambdaSignature->paramTypeNames->count : 0, text && *text ? "|" : "", text ? text : "");
+        }
     } else if (t->anyArgs) op = "N";
     else if (t->typeArgs && t->typeArgs->count > 0) {
         const char* spec = DeclaredTypeOfCore(cm, t, owner);
@@ -2097,6 +2114,51 @@ static FcList* OverloadSigsOf(FcComp* cm, FcList* parms, FcRtClass* owner) {
         fcListAdd(CC_, r, (void*)sig);
     }
     return r;
+}
+
+/* ---- the full signature a lambda value carries (Lam.psigs; DECISIONS Nachtrag 22.12.2026 (3), typing point 1) ----
+ * The full type of one parameter or of the result as the run time compares it (fcSigText, `rt`; a single number without its unit - a value's unit is
+ * checked where it is used); "": the lambda does not say it. */
+static const char* LambdaSigOfParam(FcComp* cm, const FcLambdaParam* p, FcRtClass* owner) {
+    FcSigSelfC self;
+    FcSigCtx x;
+    FcLambdaParam q;
+    if (p->byRef || p->type == NULL || fcTrIsInferred(p->type) || p->type->pointerDepth > 0) return "";
+    self.cm = cm; self.owner = owner;
+    x.c = CC_; x.resolve = fcSigResolveC; x.isTypeParam = fcSigTypeParamC; x.self = &self;
+    q = *p;
+    if (p->type->unit && p->type->arrayRank == 0 && (!p->arrayRanks || p->arrayRanks->count == 0)) { FcTypeRef* plain = fcTrCopy(CC_, p->type); plain->unit = NULL; q.type = plain; }
+    return fcSigOfParam(&x, &q, true);
+}
+static const char* LambdaSigOfType(FcComp* cm, FcTypeRef* type, FcRtClass* owner) {
+    FcLambdaParam p;
+    memset(&p, 0, sizeof p);
+    p.type = type;
+    p.arrayRanks = fcListNew(CC_);
+    return LambdaSigOfParam(cm, &p, owner);
+}
+/* The entries of a lambda's proto: paramTypes gets the descriptor of the result behind those of the parameters (`result`: what it gives, NULL: not known
+ * before it is called; "k:undefined": it gives nothing), paramSigs the full types - one entry more than it has parameters says the VM and the generated
+ * code that the lambda carries its full signature. */
+static void LambdaFullSignature(FcComp* cm, FcProto* proto, FcList* parms, FcTypeRef* result, FcRtClass* owner) {
+    int i;
+    const char* d = "";
+    const char* sig = "";
+    proto->paramSigs = fcListNew(CC_);
+    for (i = 0; i < parms->count; i++) fcListAdd(CC_, proto->paramSigs, (void*)LambdaSigOfParam(cm, (FcLambdaParam*)parms->items[i], owner));
+    if (result && streq0(result->baseName, "undefined") && result->arrayRank == 0) { d = "k:undefined"; sig = "undefined"; }
+    else if (result && result->arrayRank == 0 && result->lambdaSignature == NULL) {
+        FcLambdaParam p;
+        memset(&p, 0, sizeof p);
+        p.type = result;
+        p.arrayRanks = fcListNew(CC_);
+        d = OverloadTypeOf(cm, &p, owner);
+        if (!*d || d[0] == 'g') d = "";
+        else { sig = LambdaSigOfParam(cm, &p, owner); if (strchr(sig, '$')) { d = ""; sig = ""; } }
+    }
+    fcListAdd(CC_, proto->paramTypes, (void*)d);
+    fcListAdd(CC_, proto->paramSigs, (void*)sig);
+    fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);   /* (an older VM takes a lambda's types only with one entry per parameter) */
 }
 
 static uint64_t CompileArgs(FcComp* cm, FcList* args, bool scopeCreating, FcBoolMask* refs);
@@ -2322,20 +2384,27 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
 }
 
 static const char* MapTypeRef(FcComp* cm, const char* text);
-/* The text of CheckLambdaTypes for a lambda type (NULL: none of its parameters is checked): per parameter (`;`) the descriptors of the lambda parameter types
+/* The text of CheckLambdaTypes for a lambda type (NULL: nothing of it is checked): per parameter (`;`) the descriptors of the lambda parameter types
  * that take it (`,`) - TYPING phase 4, R4; a parameter of a type parameter `t:<its text>` (`$k@Class`, `$k@`), resolved by the running code to its type
- * argument (DECISIONS Nachtrag 21.12.2026 (5)) */
-static const char* LambdaTypesText(FcComp* cm, const FcTypeRef* type) {
+ * argument (DECISIONS Nachtrag 21.12.2026 (5)). Behind the descriptors `\x07<the full type>`, and after the parameters `\x08<what the lambda may
+ * give>\x07<the full type of the result>` (lambdaSigFits; DECISIONS Nachtrag 22.12.2026 (3), typing point 1): nothing for `any`, `undefined` (the
+ * result is discarded), `string` (it holds the text of what goes in, D14), `class`, a type parameter; a number with what widens into it.
+ * `always`: the text also where nothing is checked (the choice of an overload ranks by the full types). */
+static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool always) {
     FcBuf b = {0};
     bool any = false;
-    int i;
-    if (!type || !type->lambdaSignature || !type->lambdaSignature->paramTypes || type->lambdaSignature->paramTypes->count == 0 || type->lambdaSignature->isExpression
-        || type->lambdaSignature->isSelector) return NULL;
-    for (i = 0; i < type->lambdaSignature->paramTypes->count; i++) {
+    const FcLambdaSignature* ls;
+    int i, n;
+    if (!type || !type->lambdaSignature || type->lambdaSignature->isExpression || type->lambdaSignature->isSelector) return NULL;
+    ls = type->lambdaSignature;
+    n = ls->paramTypes ? ls->paramTypes->count : 0;
+    fcBufStr(&b, "");
+    for (i = 0; i < n; i++) {
         FcLambdaParam p;
         const char* d;
+        const char* sig;
         memset(&p, 0, sizeof p);
-        p.type = (FcTypeRef*)type->lambdaSignature->paramTypes->items[i];
+        p.type = (FcTypeRef*)ls->paramTypes->items[i];
         p.arrayRanks = fcListNew(CC_);
         d = p.type ? OverloadTypeOf(cm, &p, cm->enclosingClass) : "";
         if (i) fcBufChar(&b, ';');
@@ -2355,10 +2424,44 @@ static const char* LambdaTypesText(FcComp* cm, const FcTypeRef* type) {
             else if (streq0(d, "k:char")) fcBufStr(&b, ",k:int");
             else if (streq0(d, "k:word")) fcBufStr(&b, ",k:float");
         }
+        sig = p.type ? LambdaSigOfParam(cm, &p, cm->enclosingClass) : "";
+        if (*sig) fcBufFmt(&b, "\x07%s", sig);
     }
-    if (!any) { fcBufDone(CC_, &b); return NULL; }
+    {   /* the result */
+        FcLambdaParam p;
+        FcTypeRef named;
+        const char* d = "";
+        const char* sig = "";
+        memset(&p, 0, sizeof p);
+        p.arrayRanks = fcListNew(CC_);
+        if (ls->returnType) p.type = ls->returnType;
+        else if (ls->returnTypeName && !ls->returnAnyArgs) {
+            memset(&named, 0, sizeof named);
+            named.baseName = ls->returnTypeName; named.bitWidth = FC_NULL_INT; named.namespaces = ls->namespaces;
+            p.type = &named;
+        }
+        if (p.type && !streq0(p.type->baseName, "undefined") && p.type->lambdaSignature == NULL) {
+            d = OverloadTypeOf(cm, &p, cm->enclosingClass);
+            if (!(d[0] == 'k' || d[0] == 'c' || d[0] == 'i' || d[0] == 'e') || streq0(d, "k:string") || streq0(d, "k:class") || streq0(d, "k:lambda") || streq0(d, "c:LambdaExpression")) d = "";
+            sig = LambdaSigOfParam(cm, &p, cm->enclosingClass);
+        } else if (p.type && streq0(p.type->baseName, "undefined")) sig = "undefined";
+        if (*d || *sig) {
+            fcBufChar(&b, '\x08');
+            if (*d) {
+                any = true;
+                fcBufStr(&b, d);
+                if (streq0(d, "k:int")) fcBufStr(&b, ",k:char");
+                else if (streq0(d, "k:float")) fcBufStr(&b, ",k:int,k:word");
+                else if (streq0(d, "k:word")) fcBufStr(&b, ",k:int");
+            }
+            if (*sig) fcBufFmt(&b, "\x07%s", sig);
+            fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);   /* (an older VM reads the text as parameters only) */
+        }
+    }
+    if (!any && !always) { fcBufDone(CC_, &b); return NULL; }
     return fcBufDone(CC_, &b);
 }
+static const char* LambdaTypesText(FcComp* cm, const FcTypeRef* type) { return LambdaTypesTextOf(cm, type, false); }
 static void EmitCheckLambdaSignatureIfNeeded(FcComp* cm, const FcTypeRef* type) {
     const char* text;
     if (!type || type->lambdaSignature == NULL) return;

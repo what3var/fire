@@ -29,10 +29,15 @@ print("cast: " + S.F(a!int[]))
 any parts[] = [1, "two"]
 print("any[]: " + S.A(parts))
 try { print(S.F(parts)) } catch (ArgumentException e) { print(e.Message) }
-// one array type: as before
-print(S.One(a) + ", " + S.One([1, 2, 3]) + ", " + S.One("s"))
+// one array type among the overloads is no exception (DECISIONS Nachtrag 22.12.2026 (5): "Untypisiert zu typisiert sollte doch generell nicht ohne
+// cast gehen"): the cast says the element type, a literal takes it from the parameter the checker chose
+any fresh = [1, 2]   // (`a` was typed by its cast above: the cast in an overloaded call types the array itself)
+try { print(S.One(fresh)) } catch (ArgumentException e) { print(e.Message) }
+print(S.One(a) + ", " + S.One(fresh!int[]) + ", " + S.One([1, 2, 3]) + ", " + S.One("s"))
 a = [0.5, 1.5]
-print(S.Two(1, a) + "; " + S.Two("s", a) + "; " + S.Two(1, [0.0, 1.0]))
+try { print(S.Two(1, a)) } catch (ArgumentException e) { print(e.Message) }
+any n = 1
+print(S.Two(1, a!float[]) + "; " + S.Two("s", a!float[]) + "; " + S.Two(1, [0.0, 1.0]) + "; " + S.Two(n, a!float[]))
 // undefined fits every parameter equally: the first overload
 a = undefined
 print("undefined: " + S.F(a) + " " + S.A(a))

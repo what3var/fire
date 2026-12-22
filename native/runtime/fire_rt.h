@@ -1703,6 +1703,8 @@ typedef struct Lam {
     TArgs targs;      /* the type arguments of the generic code it was made in that its body uses (null: none) */
     const char* origin;   /* a method reference (`obj.Method`, `Class.Method` as a value - SPEC 4.2.2): the method it calls (null: a lambda written as one) */
     const char* const* ptypes;   /* the types of its parameters as overload descriptors ("k:int", "c:Dog", "": any; nparams of them - TYPING phase 4, R4), null: not known */
+    const char* const* psigs;    /* its full signature (lambdaSigFits): per parameter the full type ("int[]", "List<int>", "any"), at index nparams that of its result
+                                  * ("": not known before it is called); with it `ptypes` has nparams + 1 entries, the last the descriptor of the result. null: not known */
 #ifdef FIRE_REFLECTION
     const char* const* sel;   /* a selector lambda (`c => c.radius`): the member chain (SPEC 8.13), else null */
     uint32_t nsel;
@@ -4503,6 +4505,7 @@ FIRE_FN Lam* allocLamBare(uint32_t nparams, uint32_t ncaps, Value (*fn)(Value, c
     l->targs = NULL;
     l->origin = NULL;
     l->ptypes = NULL;
+    l->psigs = NULL;
 #ifdef FIRE_REFLECTION
     l->sel = NULL;
     l->nsel = 0;
@@ -4538,6 +4541,7 @@ FIRE_FN Value lamCopy(Value lam, bool deep, OwnList* owner) {
     l->targs = a->targs;
     l->origin = a->origin;
     l->ptypes = a->ptypes;
+    l->psigs = a->psigs;
 #ifdef FIRE_REFLECTION
     l->sel = a->sel;
     l->nsel = a->nsel;
@@ -4753,25 +4757,51 @@ FIRE_FN void checkLambda(Value v, int nparams) {
  * Nachtrag 21.12.2026 (4)). A parameter of the lambda that is not typed (or `any`, a type parameter) takes everything; a lambda whose types are not known
  * (made by code compiled before) passes. `isOf(ctx, a, b)`: the class `a` is `b` or derives from it (the VM; the native code passes null and lists the
  * base classes in `declared`). */
-/* lambdaTypesFit: the test of checkLambdaTypes without the exception (`x is of lambda<int>`); a mismatch gives the parameter (1-based) in *bad. */
-FIRE_FN bool lambdaTypesFit(Value v, const char* declared, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx, uint32_t* bad, const char** badParam) {
+/* The full signature (DECISIONS Nachtrag 22.12.2026 (3), typing point 1: "Ja, das ist nötig."): behind the descriptors of a parameter `\x07<signature>` -
+ * the full type of the declared parameter as an overload's signature writes it (`int[]`, `List<int>`, `(int lambda<int>)`; SPEC 5.4.3) -, and after the
+ * parameters `\x08<descriptors>\x07<signature>`: what the lambda may give (empty: every value - `any`, `string`, which takes the text of every value,
+ * `undefined`, which discards it). The lambda carries the same of its own (Lam.psigs; its result at index nparams, in ptypes the descriptor of the result -
+ * in native code with the classes it derives from). A parameter of an array type or of a class with type arguments takes exactly its type (invariant;
+ * `generic X` every X); the result must be one the declaration names: the same kind, a class that is the declared one or derives from it. What the
+ * lambda does not say - a parameter without a type, `any`, a type parameter, a result that is not known before it is called, an array - passes as before
+ * (DECISIONS 21.12.2026 (5)-(7): the call checks). `*exact`: every type is the declared one itself (the choice of an overload ranks it first). */
+FIRE_FN const char* lamPartEnd(const char* d) { while (*d && *d != ';' && *d != '\x08') d++; return d; }
+FIRE_FN bool lamTextHas(const char* s, size_t n, char c) { return n > 0 && memchr(s, c, n) != NULL; }
+/* (the full types of two parameters or results whose kinds fit: false where the kind is one whose type is invariant and the texts differ) */
+FIRE_FN bool lamSigRefine(const char* taker, size_t tn, const char* given, size_t gn, const char* kind, size_t kn, bool* exact) {
+    if (tn == gn && memcmp(taker, given, tn) == 0) return true;
+    *exact = false;
+    if (tn == 0 || gn == 0 || lamTextHas(taker, tn, '$') || lamTextHas(given, gn, '$')) return true;
+    if (kn == 7 && memcmp(kind, "k:array", 7) == 0) return false;
+    if (kn > 2 && kind[0] == 'c' && (lamTextHas(taker, tn, '<') || lamTextHas(given, gn, '<')) && !(tn > 8 && memcmp(taker, "generic ", 8) == 0)) return false;
+    return true;
+}
+/* lambdaTypesFit: the test of checkLambdaTypes without the exception (`x is of lambda<int>`); a mismatch gives the parameter (1-based; nparams + 1: the
+ * result) in *bad. */
+FIRE_FN bool lambdaSigFits(Value v, const char* declared, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx, uint32_t* bad, const char** badParam, bool* exactOut) {
     const Lam* l;
     const char* d = declared;
+    const char* res;
     uint32_t i;
+    bool exact = true;
+    if (exactOut) *exactOut = false;
     if (v.kind != K_Lambda || (l = lamOf(v))->ptypes == NULL) return true;
-    for (i = 0; i < l->nparams && *d; i++) {
-        const char* end = strchr(d, ';');
-        size_t n = end ? (size_t)(end - d) : strlen(d);
+    for (i = 0; i < l->nparams && *d && *d != '\x08'; i++) {
+        const char* end = lamPartEnd(d);
+        const char* sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
+        size_t n = sig ? (size_t)(sig - d) : (size_t)(end - d);
         const char* actual = l->ptypes[i] ? l->ptypes[i] : "";
+        const char* mine = l->psigs && l->psigs[i] ? l->psigs[i] : "";
+        size_t an = strlen(actual);
+        bool primary = false;
         if (n > 0 && *actual && actual[0] != 'g') {
             bool ok = false;
             const char* alt = d;
-            size_t an = strlen(actual);
             while (alt < d + n && !ok) {
                 const char* sep = (const char*)memchr(alt, ',', (size_t)(d + n - alt));
                 size_t k = sep ? (size_t)(sep - alt) : (size_t)(d + n - alt);
                 if (k == 1 && alt[0] == 'a') ok = false;   /* (`any` declared: a typed parameter does not take every value) */
-                else if (k == an && memcmp(alt, actual, an) == 0) ok = true;
+                else if (k == an && memcmp(alt, actual, an) == 0) { ok = true; primary = alt == d; }
                 /* (a lambda parameter of an interface: which classes and interfaces are of it is not known here - the lambda checks its argument when it is called) */
                 else if ((alt[0] == 'i' || alt[0] == 'c') && actual[0] == 'i') ok = true;
                 /* (the declared class `c:X`: a lambda parameter of a class X derives from; the native code lists those classes in `declared` and has no isOf) */
@@ -4783,33 +4813,139 @@ FIRE_FN bool lambdaTypesFit(Value v, const char* declared, bool (*isOf)(void* ct
             }
             if (!ok) { if (bad) *bad = i + 1; if (badParam) *badParam = d; return false; }
         }
-        d = end ? end + 1 : d + n;
+        if (sig == NULL || !*mine) exact = false;
+        else if (primary) {
+            if (!lamSigRefine(mine, strlen(mine), sig + 1, (size_t)(end - sig - 1), actual, an, &exact)) { if (bad) *bad = i + 1; if (badParam) *badParam = d; return false; }
+        } else if (strlen(mine) != (size_t)(end - sig - 1) || memcmp(mine, sig + 1, strlen(mine)) != 0) exact = false;
+        d = *end == ';' ? end + 1 : end;
     }
+    if (i < l->nparams) exact = false;
+    res = strchr(declared, '\x08');
+    if (res == NULL || l->psigs == NULL) exact = false;
+    else {
+        const char* sig = strchr(res + 1, '\x07');
+        const char* actual = l->ptypes[l->nparams] ? l->ptypes[l->nparams] : "";
+        const char* mine = l->psigs[l->nparams] ? l->psigs[l->nparams] : "";
+        size_t n = sig ? (size_t)(sig - res - 1) : strlen(res + 1);
+        bool primary = false;
+        if (n > 0 && *actual && actual[0] != 'g') {
+            bool ok = false;
+            const char* a = actual;
+            while (*a && !ok) {   /* (each thing the lambda's result is: its kind; in native code a class with the classes it derives from) */
+                const char* asep = strchr(a, ',');
+                size_t ak = asep ? (size_t)(asep - a) : strlen(a);
+                const char* alt = res + 1;
+                while (alt < res + 1 + n && !ok) {
+                    const char* sep = (const char*)memchr(alt, ',', (size_t)(res + 1 + n - alt));
+                    size_t k = sep ? (size_t)(sep - alt) : (size_t)(res + 1 + n - alt);
+                    if (k == ak && memcmp(alt, a, ak) == 0) { ok = true; primary = a == actual && alt == res + 1; }
+                    else if (a[0] == 'i' && (alt[0] == 'i' || alt[0] == 'c')) ok = true;   /* (an interface: what it is at run time the call says) */
+                    else if (a[0] == 'c' && (alt[0] == 'c' || alt[0] == 'i')) {
+                        if (!isOf) ok = alt[0] == 'i';   /* (native code: the classes are listed; which interfaces a class implements is not) */
+                        else {
+                            char want[160], have[160];
+                            if (k - 2 < sizeof want && ak - 2 < sizeof have) {
+                                memcpy(want, alt + 2, k - 2); want[k - 2] = 0;
+                                memcpy(have, a + 2, ak - 2); have[ak - 2] = 0;
+                                ok = isOf(ctx, have, want);
+                            }
+                        }
+                    }
+                    alt = sep ? sep + 1 : res + 1 + n;
+                }
+                a = asep ? asep + 1 : a + ak;
+            }
+            if (!ok) { if (bad) *bad = l->nparams + 1; if (badParam) *badParam = res + 1; return false; }
+        }
+        if (sig == NULL || !*mine) exact = false;
+        else if (primary) {
+            const char* first = strchr(actual, ',');
+            if (!lamSigRefine(sig + 1, strlen(sig + 1), mine, strlen(mine), actual, first ? (size_t)(first - actual) : strlen(actual), &exact)) {
+                if (bad) *bad = l->nparams + 1;
+                if (badParam) *badParam = res + 1;
+                return false;
+            }
+        } else if (strcmp(mine, sig + 1) != 0) exact = false;
+    }
+    if (exactOut) *exactOut = exact;
     return true;
+}
+FIRE_FN bool lambdaTypesFit(Value v, const char* declared, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx, uint32_t* bad, const char** badParam) {
+    return lambdaSigFits(v, declared, isOf, ctx, bad, badParam, NULL);
+}
+/* (the text of a parameter or a result for the message: its full type where the text carries one, else its first descriptor) */
+FIRE_FN void lamPartText(const char* d, char* out, size_t cap) {
+    const char* end = lamPartEnd(d);
+    const char* sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
+    const char* from = sig ? sig + 1 : d;
+    size_t k = sig ? (size_t)(end - from) : (size_t)((const char*)(memchr(d, ',', (size_t)(end - d)) ? memchr(d, ',', (size_t)(end - d)) : end) - d);
+    if (!sig && k > 2 && from[1] == ':') { from += 2; k -= 2; }
+    if (k >= cap) k = cap - 1;
+    memcpy(out, from, k); out[k] = 0;
 }
 FIRE_FN void checkLambdaTypes(Value v, const char* declared, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
     uint32_t i = 0;
     const char* d = declared;
     if (!lambdaTypesFit(v, declared, isOf, ctx, &i, &d)) {
-        const char* actual = lamOf(v)->ptypes[i - 1];
-        const char* end = strchr(d, ';');
-        size_t n = end ? (size_t)(end - d) : strlen(d);
-        char text[400], want[120];
-        const char* first = d;
-        size_t k = (size_t)((const char*)(memchr(d, ',', n) ? memchr(d, ',', n) : d + n) - d);
-        if (k > 2 && first[1] == ':') { first += 2; k -= 2; }
-        if (k >= sizeof want) k = sizeof want - 1;
-        memcpy(want, first, k); want[k] = 0;
-        if (k == 1 && want[0] == 'a') snprintf(text, sizeof text, "The lambda takes '%s' as parameter %u, its declaration passes 'any' - a lambda must take every value its declaration passes: give the parameter the type 'any' and narrow it inside, or declare the type it takes.",
-            actual[1] == ':' ? actual + 2 : actual, (unsigned)i);
+        const Lam* l = lamOf(v);
+        const char* actual = l->psigs && l->psigs[i - 1] && *l->psigs[i - 1] ? l->psigs[i - 1] : l->ptypes[i - 1];
+        char text[400], want[120], have[120];
+        size_t hn;
+        lamPartText(d, want, sizeof want);
+        if (actual == l->ptypes[i - 1] && actual[0] && actual[1] == ':') actual += 2;
+        hn = strcspn(actual, ",");
+        if (hn >= sizeof have) hn = sizeof have - 1;
+        memcpy(have, actual, hn); have[hn] = 0;
+        if (i == l->nparams + 1) snprintf(text, sizeof text, "The lambda gives '%s', its declaration '%s' - a lambda gives at most what its declaration says.", have, want);
+        else if (!strcmp(want, "a") || (d[0] == 'a' && (d[1] == 0 || d[1] == ';' || d[1] == '\x07' || d[1] == '\x08')))
+            snprintf(text, sizeof text, "The lambda takes '%s' as parameter %u, its declaration passes 'any' - a lambda must take every value its declaration passes: give the parameter the type 'any' and narrow it inside, or declare the type it takes.",
+            have, (unsigned)i);
         else snprintf(text, sizeof text, "The lambda takes '%s' as parameter %u, its declaration passes '%s' - a lambda must take every value its declaration passes.",
-            actual[1] == ':' ? actual + 2 : actual, (unsigned)i, want);
+            have, (unsigned)i, want);
 #ifndef FIRE_LIBRARY
         fireError("ArgumentException", text);
 #else
         fatal(text);
 #endif
     }
+}
+
+/* A lambda type as a type argument or as the element of an array, "lambda/<n>/<text>": the text of CheckLambdaTypes it carries, written in letters,
+ * digits and `_XX` (the compiler's fcLambdaTArgText). NULL: "lambda/<n>" alone - a lambda of n parameters. */
+FIRE_FN const char* lamTArgDecode(const char* name, char* out, size_t cap) {
+    const char* s = strncmp(name, "lambda/", 7) == 0 ? strchr(name + 7, '/') : NULL;
+    size_t n = 0;
+    if (!s) return NULL;
+    for (s++; *s && n + 1 < cap; s++) {
+        if (*s == '_' && s[1] && s[2]) {
+            int hi = s[1] <= '9' ? s[1] - '0' : s[1] - 'A' + 10, lo = s[2] <= '9' ? s[2] - '0' : s[2] - 'A' + 10;
+            out[n++] = (char)(hi * 16 + lo);
+            s += 2;
+        } else out[n++] = *s;
+    }
+    out[n] = 0;
+    return *s ? NULL : out;   /* (too long for the buffer: by the number of parameters) */
+}
+/* (the type as a program writes it, for a message: "(int lambda<int,string>)" - `types`: the decoded text) */
+FIRE_FN void lamTypesDisplay(const char* types, int nparams, char* out, size_t cap) {
+    const char* res = strchr(types, '\x08');
+    const char* rsig = res ? strchr(res, '\x07') : NULL;
+    const char* d = types;
+    size_t n;
+    int i;
+    snprintf(out, cap, "(%s lambda<", rsig ? rsig + 1 : "any");
+    for (i = 0; i < nparams; i++) {
+        const char* end = lamPartEnd(d);
+        const char* sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
+        n = strlen(out);
+        if (n + 4 >= cap) break;
+        if (i) out[n++] = ',';
+        if (sig && (size_t)(end - sig - 1) < cap - n - 3) { memcpy(out + n, sig + 1, (size_t)(end - sig - 1)); n += (size_t)(end - sig - 1); out[n] = 0; }
+        else snprintf(out + n, cap - n, "any");
+        d = *end == ';' ? end + 1 : end;
+    }
+    n = strlen(out);
+    snprintf(out + n, cap - n, ">)");
 }
 
 /* A parameter of a lambda declaration whose type is a type parameter (`lambda<T>`, TYPING phase 4, DECISIONS Nachtrag 21.12.2026 (5)): `declared` names it
@@ -4849,12 +4985,14 @@ FIRE_FN const char* lamSubstT(const char* declared, LamTRes res, void* rctx, cha
     size_t n = 0;
     bool start = true;
     if (cap == 0) return declared;
+    bool sig = false;   /* (inside the full type of a parameter: no descriptors) */
     while (*s && n + 1 < cap) {
-        if (start && s[0] == 't' && s[1] == ':') {
+        if (*s == '\x07') sig = true; else if (*s == ';' || *s == '\x08') sig = false;
+        if (start && !sig && s[0] == 't' && s[1] == ':') {
             const char* e = s + 2;
             const char* const* isA = NULL;
             const char* display;
-            while (*e && *e != ',' && *e != ';') e++;
+            while (*e && *e != ',' && *e != ';' && *e != '\x07' && *e != '\x08') e++;
             display = res(rctx, s + 2, (size_t)(e - s - 2), &isA);
             n += lamTArgDesc(display, isA, out + n, cap - n);
             s = e;
@@ -8319,8 +8457,19 @@ FIRE_FN bool arrMakeTyped(Arr* a, uint8_t elem, uint32_t unit, uint8_t flags, Va
     probe.elem = elem; probe.unit = unit; probe.flags = flags; probe.unitText = unitText;
     /* (`undefined` without a unit - a new array is full of it - fits every typed array without a unit demand as it is) */
 #define FIRE_ARR_PLAIN_UNDEF(x) ((x).kind == K_Undefined && (x).unit == 0 && !(flags & TU_UNIT))
-    /* (`string a[]` takes every value - as its text: converted once, below) */
-    if (!((flags & TU_CLASS) && !strcmp(g_arrClasses[unit - 1].display, "string")))
+    /* (`string a[]`: an array that becomes one - a literal, an array without an element type - holds strings only; the text of a single value is what a
+     * store of one element makes, D14, and what the typed copy converts - DECISIONS Nachtrag 22.12.2026 (5): "die strenge Variante") */
+    if ((flags & TU_CLASS) && !strcmp(g_arrClasses[unit - 1].display, "string")) {
+        for (i = 0; i < a->length; i++)
+            if (items[i].kind != K_String && items[i].kind != K_Undefined) {
+                char text[300];
+                const FireEnum* en = enumOf(items[i]);
+                snprintf(text, sizeof text, "An element of an array of string must be a string (or undefined), not %s - element %u of the array; 'copy!string[] x' converts the elements to their text.",
+                    items[i].kind == K_Class && leafAlive(items[i]) ? className(asObj(items[i])->cls) : en ? en->name : kindName(items[i]), (unsigned)i);
+                fireError("ArgumentException", text);
+                return false;
+            }
+    } else
         for (i = 0; i < a->length; i++) { if (FIRE_ARR_PLAIN_UNDEF(items[i])) continue; arrElemConvert(&probe, items[i], &ok); if (!ok) return false; }
     t = arrTypedNew(elem, unit, flags, unitText);
     t->own |= AT_INLINE;
@@ -8569,20 +8718,19 @@ FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank,
  * every value of the kind (`any a[]` given a typed array, `generic List`) 4 below the exact one, one whose type names a type parameter (`T a[]`,
  * `List<T>`) 5, a number in another unit of the dimension 1, under `: any` 2, with a unit where none is declared 3, a lambda with another number of
  * parameters than the lambda type 6 (the parameter's check reports it). The type checker scores alike (StaticScore). ---- */
-/* (FIRE_OV_UNTYPED: no match - an array without an element type where a typed array is declared and another overload declares another array type
- * there; it fits only an `any[]` parameter, and where no overload takes the call the exception asks for the cast. Where the overloads declare one
- * array type there - nothing to choose between arrays, as before 22.12.2026 - it goes to that parameter, which types it: `lone`) */
+/* (FIRE_OV_UNTYPED: no match - an array without an element type where a typed array is declared: it fits only an `any[]` parameter, always
+ * (DECISIONS Nachtrag 22.12.2026 (5), point 2: no exception to "cast required"); where no overload takes the call the exception asks for the cast) */
 enum { FIRE_OV_NOMATCH = -1, FIRE_OV_UNTYPED = -2, FIRE_OV_UNDEF = 8, FIRE_OV_ANY = 80, FIRE_OV_OBJECT = 120, FIRE_OV_GENERIC = 160, FIRE_OV_IFACE = 240, FIRE_OV_INT2FLOAT = 7200, FIRE_OV_INT2WORD = 7600,
     FIRE_OV_ENUM2INT = 7680, FIRE_OV_EXACT = 8000, FIRE_OV_STEP = 8, FIRE_OV_UNIT_OTHER = 1, FIRE_OV_UNIT_ANY = 2, FIRE_OV_UNIT_PLAIN = 3, FIRE_OV_LOOSE = 4, FIRE_OV_OFPARAM = 5,
-    FIRE_OV_LAMBDA_COUNT = 6 };
+    FIRE_OV_LAMBDA_COUNT = 6, FIRE_OV_LAMBDA_FITS = 1 };
 /* an array for a parameter `<elem>[]...` of rank `rank`: a typed array (a buffer) that `x is of <elem>[]` holds for - arrCastFits */
-FIRE_FN int ovArrayScore(Value v, const char* elem, const char* plain, int rank, bool (*isOf)(Value), bool lone) {
+FIRE_FN int ovArrayScore(Value v, const char* elem, const char* plain, int rank, bool (*isOf)(Value)) {
     const ArrTyped* t;
     if (v.kind == K_Buffer) return rank == 1 && arrCastWidthElem(elem) < 0 && arrCastFits(v, elem, plain, rank, isOf, 1) ? FIRE_OV_EXACT : FIRE_OV_NOMATCH;
     if (v.kind != K_Array) return FIRE_OV_NOMATCH;
     if (!leafAlive(v)) return FIRE_OV_EXACT;   /* (a destroyed array: the parameter's check reports it) */
     t = arrOf(v)->typed;
-    if (!t) return lone ? FIRE_OV_EXACT : FIRE_OV_UNTYPED;
+    if (!t) return FIRE_OV_UNTYPED;
     if (!arrCastFits(v, elem, plain, rank, isOf, 1)) return FIRE_OV_NOMATCH;
     /* (`int a[]` takes an array of every width of int, behind the parameter of exactly that width) */
     if (rank == 1 && !(t->flags & TU_CLASS) && ((!strcmp(elem, "int") && t->elem != E_I64) || (!strcmp(elem, "float") && t->elem != E_F64))) return FIRE_OV_EXACT - 1;
@@ -8607,6 +8755,18 @@ FIRE_FN int ovUnitPenalty(Value v, int mode, uint32_t unit) {
 FIRE_FN int ovLambdaScore(Value v, int n) {
     if (v.kind != K_Lambda) return FIRE_OV_NOMATCH;
     return (int)lamOf(v)->nparams == n ? FIRE_OV_EXACT : FIRE_OV_EXACT - FIRE_OV_LAMBDA_COUNT;
+}
+/* ... and with its full signature (`declared`: the text of CheckLambdaTypes, lambdaSigFits): a lambda that does not fit the lambda type is no match, one
+ * whose types are the declared ones ranks before one that only fits; a lambda that says nothing of its types fits every lambda type of its number of
+ * parameters alike. `res`: the type arguments the text names (`t:`), NULL: none */
+FIRE_FN int ovLambdaSigScore(Value v, int n, const char* declared, LamTRes res, void* rctx, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
+    char buf[512];   /* (small: the stack of a 16-bit target) */
+    bool exact = false;
+    if (v.kind != K_Lambda) return FIRE_OV_NOMATCH;
+    if ((int)lamOf(v)->nparams != n) return FIRE_OV_EXACT - FIRE_OV_LAMBDA_COUNT;
+    if (!declared || !declared[0]) return FIRE_OV_EXACT;
+    if (!lambdaSigFits(v, res ? lamSubstT(declared, res, rctx, buf, sizeof buf) : declared, isOf, ctx, NULL, NULL, &exact)) return FIRE_OV_NOMATCH;
+    return exact ? FIRE_OV_EXACT : FIRE_OV_EXACT - FIRE_OV_LAMBDA_FITS;
 }
 /* (the generated code: a score less `n` - not that of `undefined` or of no match; a number's score with its unit) */
 FIRE_FN int ovMinus(int base, int n) { return base > FIRE_OV_UNDEF ? base - n : base; }
@@ -14875,6 +15035,7 @@ FIRE_FN Value lamTakeCopy(Value v, OwnList* travel, uint32_t rc) {
     l->targs = a->targs;
     l->origin = a->origin;
     l->ptypes = a->ptypes;
+    l->psigs = a->psigs;
 #ifdef FIRE_REFLECTION
     l->sel = a->sel;
     l->nsel = a->nsel;

@@ -1559,6 +1559,7 @@ static bool ArrayOperandsOfTypeArg(FgGen* g, const char* typeArg, int* elem, con
     if (streq0(typeArg, "word")) { *elem = AE_Word; return true; }
     return ArrayOfTypeArg(g, typeArg, elem, text);
 }
+static const char* fgLamTypesText(FgGen* g, const char* text, void (*tparam)(void* ctx, const char* alt, FcBuf* out), void* ctx);
 static const char* HoldsExpr(FgGen* g, const char* value, const FgCond* c) {
     int lambdaParams;
     const char* enumerable;
@@ -1572,7 +1573,12 @@ static const char* HoldsExpr(FgGen* g, const char* value, const FgCond* c) {
     /* (a declaration `class` takes an object, an array and a buffer - TYPING 2; `is of class` the same, DECISIONS Nachtrag 21.12.2026) */
     if (streq0(c->name, "class")) return fcFmt(g->c, "(%s.kind == K_Class || %s.kind == K_Array || %s.kind == K_Buffer)", value, value, value);
     if (streq0(c->name, "Exception")) return fcFmt(g->c, "%s.kind == K_Class", value);
-    if ((lambdaParams = fgLambdaParamsOf(c->name)) >= 0) return fcFmt(g->c, "(%s.kind == K_Lambda && lamOf(%s)->nparams == %du)", value, value, lambdaParams);
+    if ((lambdaParams = fgLambdaParamsOf(c->name)) >= 0) {   /* (a lambda type: the number of its parameters, and its types where the text carries them) */
+        const char* types = fcLambdaTArgTypes(g->c, c->name);
+        if (types) return fcFmt(g->c, "(%s.kind == K_Lambda && lamOf(%s)->nparams == %du && lambdaTypesFit(%s, %s, NULL, NULL, NULL, NULL))", value, value, lambdaParams, value,
+            CString(g, fgLamTypesText(g, types, NULL, NULL)));
+        return fcFmt(g->c, "(%s.kind == K_Lambda && lamOf(%s)->nparams == %du)", value, value, lambdaParams);
+    }
     if (fgIsArrayText(c->name)) {
         /* (a type argument that is an array type, "int[]", "Dog[][]" - DECISIONS Nachtrag 22.12.2026 (2): an array of that element type; one without an
          * element type becomes one when every element fits - vmHoldsArrayText of the VM) */
@@ -1761,6 +1767,26 @@ static const char* fgDisplayNested(FgGen* g, const char* text) {
     FcList* parts = TArgNestedParts(g, text, &head);
     FcBuf b = {0};
     int k;
+    if (fgLambdaParamsOf(text) >= 0) {   /* (a lambda type: as a program writes it, where the text carries its types - lamTypesDisplay of the run time) */
+        const char* types = fcLambdaTArgTypes(g->c, text);
+        const char* res;
+        const char* d;
+        int i, np = fgLambdaParamsOf(text);
+        if (!types) return fcFmt(g->c, "lambda with %d parameter(s)", np);
+        res = strchr(types, '\x08');
+        res = res ? strchr(res, '\x07') : NULL;
+        fcBufFmt(&b, "(%s lambda<", res ? res + 1 : "any");
+        for (i = 0, d = types; i < np; i++) {
+            const char* end = d;
+            const char* sig;
+            while (*end && *end != ';' && *end != '\x08') end++;
+            sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
+            fcBufFmt(&b, "%s%s", i ? "," : "", sig ? fcStrN(g->c, sig + 1, (size_t)(end - sig - 1)) : "any");
+            d = *end == ';' ? end + 1 : end;
+        }
+        fcBufStr(&b, ">)");
+        return fcBufDone(g->c, &b);
+    }
     if (!parts) return streq0(text, "any") ? "any" : fgDisplayOf(g->c, text);
     fcBufFmt(&b, "%s<", fgDisplayOf(g->c, head));
     for (k = 0; k < parts->count; k++) fcBufFmt(&b, "%s%s", k ? ", " : "", fgDisplayNested(g, (const char*)parts->items[k]));

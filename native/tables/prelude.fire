@@ -1738,8 +1738,9 @@ class __CopyCheck<E> : __CopyTo {
     E Pass(E v) { return v }
     public any Element(any v, int at) {
         if (v == undefined) { return undefined }
-        // (a string parameter takes the text of every value - an element is no string unless it is one)
-        if (this.text && !(v is of string)) { throw new ArgumentException(this.Where(at) + " is of type '" + __EnvCall(15, v) + "', not '" + this.shown + "'.") }
+        // (a `string` element holds the text of what goes in, as a declaration `string` does - D14; the typed copy is the conversion a literal or a
+        // typed array of other values takes to become a `string[]`, DECISIONS Nachtrag 22.12.2026 (5))
+        if (this.text && !(v is of string)) { string s = v; return s }
         try {
             return this.Pass(v)
         } catch (ArgumentException e) {

@@ -64,6 +64,9 @@ typedef struct FcResolveResult {
     FcDict* lambdaStores;          /* Expr* (the value of an assignment, a `with` set) -> FcTypeRef*: a store into a lambda declaration of a value not proven to fit it -
                                     * the compiler checks it as a declaration does (CheckLambdaSignature, CheckLambdaTypes; DECISIONS Nachtrag 21.12.2026 (5)) */
     FcDict* lambdaElementStores;   /* Expr* (set): a lambdaStores value stored into an element of an array - the array checks the number of parameters itself (its message) */
+    FcDict* lambdaResults;         /* LambdaExpr* -> FcTypeRef*: what the lambda gives where the checker knows it and the value carries it - a number, a bool, a char, a
+                                    * string, an enum, an object of a class without type parameters; `undefined`: it gives nothing. The lambda carries it at run
+                                    * time (its full signature - DECISIONS Nachtrag 22.12.2026 (3), typing point 1) */
     FcDict* lambdaCasts;           /* TypeCoerceExpr* -> FcTypeRef*: `x!lambda`, `x!lambda<int>` - the lambda type it takes from its target, which the run time checks
                                     * (DECISIONS Nachtrag 21.12.2026 (6)) */
     FcDict* discardedResults;      /* CallExpr* (set): a call of a lambda value of a type `undefined lambda<...>` whose result is used - the lambda may give a value
@@ -2253,16 +2256,6 @@ static void fcResolveMember(FcResolver* r, FcClassDecl* cd, FcStmt* member, FcLi
             FcConstructorDecl* ctor = (FcConstructorDecl*)member;
             FcList* ctorTypes = SignatureKeys(r, ctor->params, classTypeParamNames, true);
             FcList* ctorFull = SignatureKeys(r, ctor->params, classTypeParamNames, false);
-            {   /* (a constructor call cannot name its overload as a method call can - the exact hint of SPEC 5.4.3: two lambda types of the same number of
-                 * parameters are one type for it) */
-                int q;
-                for (q = 0; q < ctor->params->count && q < ctorTypes->count; q++) {
-                    FcLambdaParam* lp = (FcLambdaParam*)ctor->params->items[q];
-                    if (!lp->byRef && lp->type && lp->arrayRanks->count == 0 && lp->type->arrayRank == 0 && lp->type->lambdaSignature && !lp->type->lambdaSignature->isExpression
-                        && !lp->type->lambdaSignature->isSelector)
-                        ctorTypes->items[q] = (void*)fcFmt(R_, "lambda/%d", lp->type->lambdaSignature->paramTypeNames ? lp->type->lambdaSignature->paramTypeNames->count : 0);
-                }
-            }
             for (i = 0; i + 1 < seenConstructorSignatures->count; i += 2)
                 if (SameSignature((FcList*)seenConstructorSignatures->items[i], ctorTypes)) {
                     const char* gap = SignatureGap(r, (FcList*)seenConstructorSignatures->items[i + 1], ctorFull);

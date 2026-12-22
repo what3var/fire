@@ -308,6 +308,8 @@ static int vmScore(Vm* vm, Value v, const char* d, Value owner, TArgs ctargs) {
 typedef struct VmDemand VmDemand;
 static int vmOvUnit(Vm* vm, Value v, const char* demand);
 static int vmOvArray(Vm* vm, Value v, const char* type);
+static bool vmTypeTextIsOf(Vm* vm, const char* name, const char* target);
+static bool vmOvLamIsOf(void* ctx, const char* a, const char* b) { return vmTypeTextIsOf((Vm*)ctx, a, b); }
 static int vmScoreFull(Vm* vm, Value v, const char* d, const char* op, Value owner, TArgs ctargs) {
     int base = vmScore(vm, v, d, owner, ctargs);
     if (base < 0 || v.kind == K_Undefined || !d || !*d) return base;
@@ -318,7 +320,13 @@ static int vmScoreFull(Vm* vm, Value v, const char* d, const char* op, Value own
             if (op[0] == 'A') return vmOvArray(vm, v, op + 1);
             return base;
         }
-        if (!strcmp(d, "k:lambda")) return op && op[0] == 'L' ? ovLambdaScore(v, atoi(op + 1)) : base;
+        if (!strcmp(d, "k:lambda")) {
+            const char* text = op && op[0] == 'L' ? strchr(op, '|') : NULL;
+            if (!op || op[0] != 'L') return base;
+            /* (with the full signature of the lambda type; one that names a type parameter is ranked by the number of parameters) */
+            if (text && !strstr(text + 1, "t:")) return ovLambdaSigScore(v, atoi(op + 1), text + 1, NULL, NULL, vmOvLamIsOf, vm);
+            return ovLambdaScore(v, atoi(op + 1));
+        }
         if (!strcmp(d, "k:int") || !strcmp(d, "k:float")) {
             int penalty = op && op[0] == 'U' ? vmOvUnit(vm, v, op + 1) : ovUnitPenalty(v, 0, 0);
             return penalty < 0 ? SC_NOMATCH : base - penalty;
@@ -349,17 +357,6 @@ static int vmSelect(Vm* vm, VmProto* const* cands, uint32_t n, const Value* args
         if (typeArgCount > 0 && p->typeParamCount != typeArgCount) continue;   /* (`M<string>(x)`: a generic one is meant) */
         for (i = 0; i < argc && i < p->nparams; i++) {
             int s = vmScoreFull(vm, args[i], vmTypeAt(p, i), vmOpAt(p, i), owner, p->typeParamCount > 0 ? ctargs : NULL);
-            if (s == FIRE_OV_UNTYPED) {
-                /* (an array without an element type: refused where the overloads declare different array types for this parameter - else it goes
-                 * to the one array type there is, as before) */
-                uint32_t c2;
-                bool other = false;
-                for (c2 = 0; c2 < n && !other; c2++) {
-                    const char* d2 = c2 != c && i < cands[c2]->nparams ? vmTypeAt(cands[c2], i) : NULL;
-                    if (d2 && !strcmp(d2, "k:array") && strcmp(vmSigAt(cands[c2], i), vmSigAt(p, i)) != 0) other = true;
-                }
-                if (!other) s = SC_EXACT;
-            }
             if (s < 0) { if (s == FIRE_OV_UNTYPED) untyped = true; fits = false; break; }
             total += s;
         }
@@ -454,7 +451,10 @@ static bool vmHasMethodNamed(VmClass* c, const char* name) {
     for (; c; c = c->base) { uint32_t i; for (i = 0; i < c->nmethods; i++) if (c->methods[i].name == name) return true; }
     return false;
 }
-static VmProto* vmFindCtor(Vm* vm, VmClass* c, int argc, const Value* args) {
+static VmProto* vmFindCtorEx(Vm* vm, VmClass* c, int argc, const Value* args, const char* exact);
+static VmProto* vmFindCtor(Vm* vm, VmClass* c, int argc, const Value* args) { return vmFindCtorEx(vm, c, argc, args, NULL); }
+/* (`exact`: the constructor the type checker chose by a lambda type, the OverloadHint "\x02#new..." in front of `new` - NULL: the values choose) */
+static VmProto* vmFindCtorEx(Vm* vm, VmClass* c, int argc, const Value* args, const char* exact) {
     uint32_t i, n = 0;
     VmProto* cands[64];
     vm->ovError = 0;
@@ -484,6 +484,13 @@ static VmProto* vmFindCtor(Vm* vm, VmClass* c, int argc, const Value* args) {
             }
             cands[b] = x;
         }
+    }
+    if (exact) {
+        VmCands set;
+        int k;
+        memset(&set, 0, sizeof set);
+        set.protos = cands; set.n = n;
+        if ((k = vmExactCandidate(&set, exact)) >= 0) return cands[k];
     }
     {
         int k = vmSelect(vm, cands, n, args, argc, Undef(), NULL, 0, c->name);

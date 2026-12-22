@@ -56,7 +56,9 @@ print(h.d + " " + (h.d is of string))
 string u = undefined
 print(u == undefined)
 any literal = [1, new P(), Color.Red]
-string typed[] = literal
+// (an array is no single value: its elements must be strings - the typed copy converts them, DECISIONS Nachtrag 22.12.2026 (5))
+try { string strict[] = literal; print("no exception") } catch (ArgumentException e) { print("array: " + e.Message) }
+string typed[] = copy!string[] literal
 print(typed[0] + typed[1] + typed[2] + " " + (typed[1] is of string))
 print(new Q().ToString() + " " + 4.ToString() + " " + Color.Red.ToString() + " " + 3m.ToString() + " " + true.ToString() + " " + 'z'.ToString() + " " + "s".ToString())
 //# name: Eine string-Deklaration haelt den Text des Werts (DECISIONS D14): Variable, Zuweisung, Feld, statisches Feld, Property, Parameter, Rueckgabe, Element eines string-Arrays, List<string>; Zahl, Einheit, Enum, Record, Array, Objekt mit und ohne ToString, undefined, defined string, ToString wirft

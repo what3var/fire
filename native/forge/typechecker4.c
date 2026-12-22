@@ -1006,6 +1006,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->arrayReceivers) resolved->arrayReceivers = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->discardedResults) resolved->discardedResults = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->lambdaCasts) resolved->lambdaCasts = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->lambdaResults) resolved->lambdaResults = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->lambdaElementStores) resolved->lambdaElementStores = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->bitsOf) resolved->bitsOf = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->contextParamTypes) resolved->contextParamTypes = fcDictNew(c, FC_KEY_PTR);

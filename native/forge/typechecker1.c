@@ -104,6 +104,8 @@ typedef struct FcTC {
     bool anyArgsLoose;            /* the `any` parameters of the lambda type InferExpected gets next stand for values not known here (a probe's handler), not a declared `any`: a typed parameter takes them (checked when it is called) */
     FcExpr* methodRefFor;         /* the member expression (or bare name) InferExpected gives InferMember next, with the target type it goes to (a method reference, SPEC 4.2.2) */
     const FcST* methodRefTarget;
+    bool methodRefTried;          /* InferMethodRef ran (the expression names a method), and the closeness of the method it chose (0: exactly the target's types) */
+    int methodRefRank;
     bool inSelector;              /* the body of a selector lambda (`c => c.Twice`, SPEC 8.13): a method named there is no method reference */
     const FcST* thisType;
     const FcST* returnType;
@@ -1225,6 +1227,10 @@ static const char* ElementText(FcTC* t, FcExpr* x, const FcST* xt) {
     if ((x->kind == EK_LiteralExpr || x->kind == EK_UnaryExpr) && NumberRange(t, x, &lo, &hi, 0) && lo == hi) return TF(t, "%.0f", lo);
     return TF(t, "a '%s'", S_(t, xt));
 }
+/* an element of a known type that is no string, for a `string[]` literal (it would become its text) */
+static bool LiteralElementIsNoText(const FcST* xt, const FcST* we) {
+    return we != NULL && we->kind == STK_String && xt != NULL && !RelOpen(xt) && xt->kind != STK_String;
+}
 static int LiteralValuesFit(FcTC* t, FcExpr* e, const FcST* v, const FcST* w, int line, const char* what, const char* code, FcExpr* top) {
     FcList* els;
     const FcST* we = w->element;
@@ -1245,6 +1251,13 @@ static int LiteralValuesFit(FcTC* t, FcExpr* e, const FcST* v, const FcST* w, in
         if (xt == NULL) xt = v && v->kind == STK_Array && v->element ? v->element : ST_DYNAMIC;
         if (xt->kind == STK_Undefined) continue;   /* (`[undefined, 7]`: undefined is 0 in a buffer) */
         if (RelOpen(xt)) { all = -1; continue; }
+        /* (a literal is as strict as an array of the type its values give - DECISIONS Nachtrag 22.12.2026 (5): a `string[]` takes only strings; the
+         * conversion to text of a single value, D14, does not reach into a literal - the typed copy converts) */
+        if (LiteralElementIsNoText(xt, we)) {
+            ReportError(t, code, TF(t, "Cannot assign the array literal to %s of type '%s': its element %d (%s) is no string - a literal takes only values of its element type; "
+                "'copy!%s [...]' converts the elements to their text", what, S_(t, w), i, ElementText(t, x, xt), S_(t, w)), line);
+            return 0;
+        }
         why = NumberWhy(t, xt, we, x);
         if (why == NULL && !TypeFitsAt(t, xt, we, REL_VALUE, 0, NULL)) { all = -1; continue; }   /* (another kind - `[1, "x"]`: the literal is no literal of values; the rule of every array, and the run time) */
         if (why != NULL) {
@@ -2286,6 +2299,7 @@ static bool LiteralFitsQuiet(FcTC* t, FcExpr* e, const FcST* v, const FcST* w, i
         if (xt == NULL) xt = v && v->kind == STK_Array && v->element ? v->element : ST_DYNAMIC;
         if (xt->kind == STK_Undefined || RelOpen(xt)) continue;
         if (we->kind == STK_Array) { if (!TypeFits(t, xt, we)) return false; continue; }
+        if (LiteralElementIsNoText(xt, we)) return false;
         if (IsValueOrText(we) || we->kind == STK_Word) { if (NumberWhy(t, xt, we, x) != NULL || !TypeFitsAt(t, xt, we, REL_VALUE, 0, NULL)) return false; continue; }
         if (TypeFits(t, xt, we)) continue;
         /* (an object that may be one of the element's class - its static type is a base class or an interface: the run time says, as for a single method) */

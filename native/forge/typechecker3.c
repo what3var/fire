@@ -207,6 +207,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
         ReportError(t, TC_MethodRefCode, TF(t, "'%s' is a method: used as a value it needs a lambda type to go to (a variable, a field, a parameter or a return value declared e.g. 'int lambda<int>'), which chooses the overload - call it with '%s(...)'", text, name), line);
         return ST_DYNAMIC;
     }
+    t->methodRefTried = true;
     n = expected->paramCount;
     /* (FindMethods: the methods `name` a call with n arguments reaches - also those whose further parameters have default values, which the reference
      * fills with them) */
@@ -292,6 +293,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
             ReportError(t, TC_MethodRefCode, TF(t, "No overload of '%s' fits '%s': the target type chooses the method a reference refers to (its parameters, their types and the result)", text, S_(t, expected)), line);
         return ST_DYNAMIC;
     }
+    t->methodRefRank = bestRank;
     isStatic = best->method->isStatic;
     if (how == MR_Base) CheckAccess(t, target, name, MU_Call, n, line, false, true);
     else CheckAccess(t, target, name, MU_Call, n, line, isStatic, false);
@@ -1389,6 +1391,20 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     if (expectedReturn) returned = expectedReturn;
     else if (values->count == 0) returned = ST_UNDEFINED;
     else { const FcST* joined = Join(t, values, NULL); returned = stIsDynamic(joined) ? NULL : joined; }
+    {   /* (what the lambda itself gives - not what its target says: the lambda carries it at run time, rr->lambdaResults) */
+        FcTypeRef* own = NULL;
+        if (values->count == 0) own = fcTcTypeRef(t, "undefined", FC_NULL_INT);
+        else {
+            const FcST* joined = Join(t, values, NULL);
+            if (!stIsDynamic(joined) && joined->typeParam == NULL) {
+                if (joined->kind == STK_Char || joined->kind == STK_String || joined->kind == STK_Word)
+                    own = fcTcTypeRef(t, joined->kind == STK_Char ? "char" : joined->kind == STK_String ? "string" : "word", FC_NULL_INT);
+                else if (joined->kind == STK_Int || joined->kind == STK_Float) own = fcTcTypeRef(t, joined->kind == STK_Int ? "int" : "float", FC_NULL_INT);
+                else own = GuardTypeOf(t, joined);
+            }
+        }
+        if (own) fcDictPut(t->rr->lambdaResults, lam, own); else fcDictRemove(t->rr->lambdaResults, lam);
+    }
     for (i = 0; i < lam->params->count; i++) if (((FcLambdaParam*)lam->params->items[i])->defaultValue) anyDefault = true;
     if (anyDefault) {
         /* (a lambda with default values takes from the number of the parameters without one up to all of them: CallLambda checks that range) */
@@ -1833,6 +1849,35 @@ static FcCand* PickOverloadFor(FcTC* t, FcList* candidates, FcList* args, FcList
                     : "write a cast ('[1, 2]!byte[]') or pass a variable of the type."), line);
             t->ovLiteralArg = -1;
         }
+        /* (the values choose at run time - an argument of type `any` beside it: an array whose static type is the one array type the fitting
+         * candidates declare there is typed as that parameter all the same, so that `F(x, a!float[])` says the element type as the cast means it -
+         * an array without an element type fits no typed overload, SPEC 5.4.3) */
+        if (exprs != NULL) {
+            FcExpr* savedExpr = t->ovExpr;
+            for (i = 0; i < exprs->count && i < args->count; i++) {
+                const FcST* a = (const FcST*)args->items[i];
+                FcLambdaParam* only = NULL;
+                const char* sig = NULL;
+                bool one = true;
+                if (a->kind != STK_Array) continue;
+                for (k = 0; k < candidates->count && one; k++) {
+                    FcCand* cand = (FcCand*)candidates->items[k];
+                    FcLambdaParam* p;
+                    int score;
+                    if (i >= cand->method->params->count) continue;
+                    p = (FcLambdaParam*)cand->method->params->items[i];
+                    t->ovExpr = (FcExpr*)exprs->items[i];
+                    score = StaticScore(t, a, p, cand->method, cand->map);
+                    if (score == TC_NoMatch || score == TC_Unknown) continue;
+                    if (!SigArrayTyped(t, p, cand->method) || (cand->map && p->type && fcDictHas(cand->map, p->type->baseName))) { one = false; break; }
+                    if (sig == NULL) { sig = ParamSig(t, p, cand->method, true); only = p; }
+                    else if (!streq0(sig, ParamSig(t, p, cand->method, true))) one = false;
+                }
+                if (one && only) fcDictPut(t->rr->overloadArrayArgs, exprs->items[i], only);
+            }
+            t->ovExpr = savedExpr;
+            t->ovGuess = false; t->ovLitGuess = false;
+        }
         return NULL;
     }
     if (exprs == NULL) return picked;
@@ -1856,8 +1901,68 @@ static FcCand* PickOverloadFor(FcTC* t, FcList* candidates, FcList* args, FcList
     }
     return picked;
 }
+/* A method reference as argument `index` of a call whose overloads declare different lambda types there (SPEC 4.2.2, DECISIONS Nachtrag 22.12.2026 (5),
+ * point 5): the overload whose lambda type the method's signature fits - of an overloaded method the pair that fits; a pair whose types are exactly
+ * the method's before one that fits by the relation; several pairs alike: TC056. NULL: the argument is no method reference, or the overloads leave
+ * nothing to choose here (the caller infers as before). */
+static const FcST* InferOverloadMethodRef(FcTC* t, FcList* candidates, FcExpr* arg, int index) {
+    FcList* targets = fcListNew(TC_);
+    const FcST* best = NULL;
+    const FcST* first;
+    int k, j, bestRank = 1 << 20, bestCount = 0, saved;
+    for (k = 0; k < candidates->count; k++) {
+        FcCand* cand = (FcCand*)candidates->items[k];
+        FcMethodDecl* m = cand->method;
+        FcLambdaParam* p;
+        const FcST* declared;
+        bool seen = false;
+        if (index >= m->params->count) continue;
+        p = (FcLambdaParam*)m->params->items[index];
+        if (!SigLambdaTyped(p)) continue;
+        if (ParamMentionsTypeParam(t, p, m) || (cand->map && p->type && fcDictHas(cand->map, p->type->baseName))) return NULL;
+        declared = Declared(t, p->type, p->arrayRanks->count, cand->map);
+        if (declared == NULL || declared->kind != STK_Lambda || declared->paramCount < 0 || declared->selector) continue;
+        for (j = 0; j < targets->count; j++) if (stEq((const FcST*)targets->items[j], declared)) seen = true;
+        if (!seen) fcListAdd(TC_, targets, (void*)declared);
+    }
+    if (targets->count < 2) return NULL;
+    saved = t->diagnostics->count;
+    for (k = 0; k < targets->count; k++) {
+        const FcST* target = (const FcST*)targets->items[k];
+        const FcST* r;
+        t->methodRefTried = false;
+        t->methodRefRank = 0;
+        r = InferExpected(t, arg, target);
+        if (!t->methodRefTried) return k == 0 ? r : NULL;   /* (a field, a variable: no method reference - its own type) */
+        if (fcDictGet(t->rr->methodRefs, arg) != NULL) {
+            int rank = t->methodRefRank & 4;   /* (exactly the target's types, or fitting by the relation) */
+            if (rank < bestRank) { bestRank = rank; best = target; bestCount = 1; }
+            else if (rank == bestRank) bestCount++;
+        }
+        t->diagnostics->count = saved;   /* (a trial: what it reported is not said) */
+        fcDictRemove(t->rr->methodRefs, arg);
+    }
+    first = (const FcST*)targets->items[0];
+    if (bestCount == 1) return InferExpected(t, arg, best);
+    {
+        FcBuf b = {0};
+        const char* name = arg->kind == EK_MemberExpr ? ((FcMemberExpr*)arg)->name : ((FcIdentifierExpr*)arg)->name;
+        fcBufStr(&b, "");
+        for (k = 0; k < targets->count; k++) fcBufFmt(&b, "%s'%s'", k ? ", " : "", S_(t, (const FcST*)targets->items[k]));
+        if (bestCount > 1)
+            ReportError(t, TC_OverloadLiteralCode, TF(t, "Argument %d does not say which overload is meant: the method '%s' fits more than one of their lambda types (%s) - "
+                "pass a variable of the lambda type that is meant, or a lambda that calls the method ('(int x) => %s(x)').", index + 1, name, fcBufDone(TC_, &b), name), arg->line);
+        else
+            ReportError(t, TC_MethodRefCode, TF(t, "The method '%s' fits none of the lambda types the overloads declare for argument %d (%s): the lambda type chooses the method a reference "
+                "refers to (its parameters, their types and the result)", name, index + 1, fcBufDone(TC_, &b)), arg->line);
+    }
+    (void)first;
+    return ST_DYNAMIC;
+}
 static const FcST* InferOverloadArg(FcTC* t, FcList* candidates, FcList* argNames, FcExpr* arg, int index) {
     const FcST* target;
+    if ((arg->kind == EK_MemberExpr || arg->kind == EK_IdentifierExpr) && argNames == NULL && t->treeTypes == NULL && !t->inSelector
+        && (target = InferOverloadMethodRef(t, candidates, arg, index)) != NULL) return target;
     if ((arg->kind != EK_LambdaExpr && arg->kind != EK_MemberExpr && arg->kind != EK_IdentifierExpr) || argNames != NULL || (target = OverloadLambdaTarget(t, candidates, index)) == NULL) return Infer(t, arg);
     return InferExpected(t, arg, target);
 }
@@ -2506,7 +2611,7 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
             fcListAdd(TC_, asMethods, fcCand(t, md, map));
         }
         for (i = 0; i < n->args->count; i++) fcListAdd(TC_, ctorArgs, (void*)InferOverloadArg(t, asMethods, NULL, (FcExpr*)n->args->items[i], i));
-        if ((picked = PickOverloadFor(t, asMethods, ctorArgs, n->argNames == NULL ? n->args : NULL, NULL, TF(t, "'new %s'", PlainName(t, plain)), n->h.line)) != NULL) {
+        if ((picked = PickOverloadFor(t, asMethods, ctorArgs, n->argNames == NULL ? n->args : NULL, n->argNames == NULL ? (FcExpr*)n : NULL, TF(t, "'new %s'", PlainName(t, plain)), n->h.line)) != NULL) {
             FcConstructorDecl* chosen = NULL;
             for (i = 0; i < asMethods->count; i++) if (((FcCand*)asMethods->items[i])->method == picked->method) { chosen = (FcConstructorDecl*)ordered->items[i]; break; }
             CheckArguments(t, chosen->params, ctorArgs, n->args, TF(t, "new %s", PlainName(t, plain)), map);
