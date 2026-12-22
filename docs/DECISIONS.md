@@ -87,7 +87,16 @@ Wert) geschrieben, ist `a` ab dem `var` ein normales `int[]`, sonst ein defined-
 **Antwort des Besitzers, 22.12.2026** (wörtlich): **"1: Ja definitiv.
 2: Gibt es kein p.Sort()? Ich habe mit der überhabe bauchschmerzen"**
 
-Stand: Punkt 2 ist offen.
+**Vorschlag zu Punkt 2:** (1) Regel: ein defined-Array wird in einen `int[]`-Parameter immer kopiert, wie in eine `int[]`-Variable. (2) Die
+Kopie entfällt, wo bewiesen ist, dass die Methode nie in das Array schreibt und es nicht weitergibt. (3) Wo die Methode schreibt, warnt der
+Aufruf. (4) Verändernde Methoden gehören auf den Empfänger (`class extends T[]`) oder deklarieren `defined int p[]`.
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Punkt 1-3 finde ich so gut. Können wir die linq-funktionen so wie in c# bauen? Sodass sort
+nicht das original verändert, sondern ein ISortedEnumerable<T> zurückgibt?"**
+
+Stand: Punkt 1-3 entschieden, nicht gebaut. Zur linq-Frage gemessen: `OrderBy`/`OrderByDescending`/`Reverse` gibt es im linq-Paket auf
+Arrays und Listen schon, sie verändern das Original nicht und liefern ein `Query<T>`; es fehlen ein eigener sortierter Typ, `ThenBy` und
+die verzögerte Ausführung.
 
 **Nachfrage zu Punkt 3** (Beispiel: `any x = S.Lit()` mit `any Lit() { return [1, 2, 3]; }`, dann `S.F(x)` bei `F(int a[])` neben
 `F(string a[])`): (A) die Laufzeit prüft die Elemente und wählt danach, oder (B) ein Array ohne Elementtyp passt nur auf eine
