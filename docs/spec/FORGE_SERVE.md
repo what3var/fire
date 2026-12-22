@@ -150,6 +150,8 @@ Ergebnis kommt noch, mit `"stale":true`, solange kein neueres geschickt wurde - 
   letzte Quelle; gemeldet wird, was im Dokument liegt (`file` `null`), und die Warnungen der Bibliotheken (`file`: ihr Pfad). Kann eine andere
   Datei nicht gelesen werden, wird das Dokument allein geprüft und "unknown class/type 'X'" fällt weg, wenn eine andere Datei X erklärt.
   `column` 0: unbekannt. Sortiert nach Datei, dann Zeile (stabil). `ms`: die Dauer der Analyse (0: gemerkt).
+* Warnungen in den aus Markup erzeugten Skripten (`.fxml`, `.biscuit`) zeigt nur der Build, nicht der Editor. Das ist so entschieden
+  ([DECISIONS](../DECISIONS.md), Nachtrag 22.12.2026 (6): "Das sollte erstmal im Build reichen.").
 * **`diagnose`** (Anfrage, `path`): dieselbe Analyse sofort, auf dem Hauptfaden, als Ergebnis `{"version","items"}`; eine geplante Analyse
   bleibt geplant. spark benutzt sie aus seinen eigenen Hintergrundprüfungen (dort Entprellen, Tor, Prioritäten wie bisher).
 

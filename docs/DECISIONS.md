@@ -57,6 +57,35 @@ Geometrieprüfungen; (9) `ForgeReportTests`: ein abstürzendes forge und die Esk
 von `tests/bench` in den VM-Modi debug/release/performance mit `--check`; `tests/bench/compare/run.sh` misst nur release und nativ. Ob etwas
 davon nach fire portiert wird, entscheidet der Besitzer.
 
+### Nachtrag 22.12.2026 (6): offene Fragen (Konstruktoren, linq, Warnungen, Aufräumen)
+
+**Fragen:** (1) Überladungen: ein Lambda über `any` wirft und verlangt einen Cast; Konstruktoren, die sich nur in der Lambda-Signatur
+unterscheiden, bleiben ein Fehler; `generic X` rangiert direkt hinter dem exakten Typ. (2) Welche der offenen Ausnahmeregeln
+(`docs/spec/TYPE_RELATION_EXCEPTIONS.md`) strenger werden. (3) linq: eine Variable vom Typ `IOrderedEnumerable<T>` erreicht nur `ThenBy` und
+`foreach`. (4) Warnungen aus generierten Markup-Skripten zeigt nur der Build: im Editor zeigen oder aus dem Build nehmen? (5) Nach dem
+C#-Ausbau: `images/old-icons/`, den dotnet-Rückfall in ember und den Hinweis in `cvm.c` entfernen? Dokumente umschreiben? Ersatz für
+`fire.Benchmarks`? Dazu der Merkposten tcc.
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Zu den Fragen:
+
+* Überladungen: Die Sache mit den Konstruktoren müssten wir noch angehen, wenn es noch nicht geht. Die soll man mit verschiedenen Lambdas
+überladen können. Der Rest passt.
+* Ich hatte mir die Regeln angeschaut. Das meiste ist so in ordnung.
+* IOrderedEnumerable sollte eigentlich auch IEnumerable implementieren. können wir schon interfaces von interfaces und mehrere abstammungen?
+* Das sollte erstmal im Build reichen. Halte das vielleicht irgendwo fest.
+* old-icons sollen bleiben. der rest kann weg. Die Dokumente müssen wir entsprechend umschreiben. benchmarks müssten unter /tools/bench
+existieren
+
+Zu den älteren posten:
+
+* tcc musste nur noch getestet werden, oder?"**
+
+Stand und gemessen dazu: `interface IOrderedEnumerable<out T> : IEnumerable<T>` gibt es schon; Interfaces von Interfaces und mehrere
+Abstammungen (`interface IC : IA, IB`, `class Y : Base, IA, IB`) gehen. Die Lücke liegt woanders: an einer Variablen vom Typ `IEnumerable<T>`
+(und damit auch `IOrderedEnumerable<T>`) ist keine linq-Methode erreichbar (`TC008`), weil die Methoden an `Query<T>`, `List<T>` und `T[]`
+hängen und `class extends IEnumerable<T>` nicht geht (`E3001`). Die Benchmarks liegen unter `tests/bench` (nicht `tools/bench`), beschrieben
+in `docs/BENCHMARKS.md`. Die Warnungen generierter Markup-Skripte: festgehalten in `docs/spec/FORGE_SERVE.md`.
+
 ### Nachtrag 22.12.2026 (5): Überladungen, Nacharbeit
 
 **Fragen** (fünf Entscheidungen, die die Umsetzung der Überladungen selbst getroffen hat): (1) Ein Lambda über `any` an Überladungen, die
