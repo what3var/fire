@@ -511,6 +511,11 @@
     "deleted.keep": "Keep",
     "deleted.close": "Close",
     "reload.title": "File changed on disk",
+    "reload.diff": "Show _Diff",
+    "reload.diff.tip": "Shows what is on the disk (-) and what the editor holds (+); the question stays open.",
+    "reload.onDisk": "on disk: {file}",
+    "reload.inEditor": "in the editor: {file}",
+    "reload.same": "{file}: the text on the disk is the same as in the editor.",
     "reload.text": "{file} was changed by another program. Reload it and lose your changes?"
   },
   "welcome": {
@@ -1601,6 +1606,8 @@
     "menu.open": "Open",
     "menu.changes": "Show Changes",
     "menu.ignore": "Add to .gitignore",
+    "menu.files": "Show Files",
+    "menu.filesHide": "Hide Files",
     "discard.title": "Discard Changes",
     "discard.ask": "Throw away the changes of {count} file(s): {names}?\nChanged files go back to the last commit, new files are deleted. This cannot be undone.",
     "discard.yes": "Discard",

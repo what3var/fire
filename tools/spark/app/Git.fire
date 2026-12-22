@@ -611,6 +611,80 @@ namespace SparkApp {
             this.pending = new List<GitNode>(Owns.Values)
             this.collapsed = new List<string>()
             this.keep = new List<string>()
+            this.openFolders = new List<string>()
+            this.folderNames = new Dictionary<string, string>()
+            this.folderCounts = new Dictionary<string, int>()
+        }
+
+        // The new folders whose files are listed below their row ("Show Files"): the paths, their files (lines; at most GitCli.FolderLimit) and how
+        // many there are in all.
+        List<string> openFolders
+        Dictionary<string, string> folderNames
+        Dictionary<string, int> folderCounts
+
+        public bool IsFolderOpen(string path) { return this.openFolders.Contains(path) }
+
+        // Lists the new files of a folder below its row, or takes the list away again.
+        public undefined ToggleFolder(string path) {
+            if (this.openFolders.Contains(path)) {
+                this.openFolders.Remove(path)
+                this.Rebuild()
+                return
+            }
+            if (!this.Need()) { return }
+            this.openFolders.Add(path)
+            this.Git.FolderFiles(path)
+        }
+
+        undefined ToggleFolderSelected() {
+            var sel = this.SelectedFiles()
+            if (sel.Count > 0 && sel[0].IsDirectory) { this.ToggleFolder(sel[0].Path) }
+        }
+
+        undefined FolderFilesCame(Spark.Services.GitResult r) {
+            if (!r.Ok || !this.openFolders.Contains(r.Text)) { return }
+            this.folderNames[r.Text] = "\n".Join(r.Names)
+            this.folderCounts[r.Text] = r.Count
+            this.Rebuild()
+        }
+
+        // After a status: the open folders that are no rows any more are forgotten, the others are read again.
+        undefined FoldersAfterStatus() {
+            var i = this.openFolders.Count - 1
+            while (i >= 0) {
+                var path = this.openFolders[i]
+                var there = false
+                foreach (n in this.files) { if (n.Section == "untracked" && n.IsDirectory && n.Path == path) { there = true } }
+                if (there) { this.Git.FolderFiles(path) } else {
+                    this.openFolders.RemoveAt(i)
+                    this.folderNames.Remove(path)
+                    this.folderCounts.Remove(path)
+                }
+                i = i - 1
+            }
+        }
+
+        // the files of an open folder below its row: their path in the folder, then "... and N more"
+        undefined AddFolderFiles(UI.TreeNode row, GitNode folder) {
+            if (!this.openFolders.Contains(folder.Path) || !this.folderNames.ContainsKey(folder.Path)) { return }
+            var prefix = folder.Path.EndsWith("/") ? folder.Path : folder.Path + "/"
+            defined int shown = 0
+            foreach (name in this.folderNames[folder.Path].Split("\n")) {
+                if (name == "") { continue }
+                var f = new GitNode("folderFile", "untracked")
+                f.Path = name
+                var child = new UI.TreeNode(name.StartsWith(prefix) ? name.Substring(prefix.Length) : name, f)
+                child.Faded = true
+                row.Add(child)
+                shown = shown + 1
+            }
+            int all = this.folderCounts[folder.Path]
+            if (all > shown) {
+                var more = new UI.TreeNode(I18n.Format("spark", "git.more", "count", "" + (all - shown)), new GitNode("more", "untracked"))
+                more.Faded = true
+                row.Add(more)
+            }
+            row.Expanded = true
         }
 
         Spark.Services.GitCli Git { get { return this.bench.Services.Git } }
@@ -854,9 +928,19 @@ namespace SparkApp {
 
         public bool IsShown { get { return !this.bench.panelGit.IsHidden } }
 
+        // whether the plan client is held for a running git command (Poll)
+        bool holdsPlan = false
+
         // From the cycle of the window: the repository follows the open project, a change is read after a short rest, an open panel is read now and then.
         public undefined Poll() {
             if (!this.built) { return }
+            // (while a git command changes the working tree - a switch, a pull - the plan of the solution is not read half way: the changes the watchers
+            // see wait until git is through)
+            var working = this.Git.IsBusy
+            if (working != this.holdsPlan) {
+                this.holdsPlan = working
+                if (working) { this.bench.Services.Plans.Hold() } else { this.bench.Services.Plans.Release() }
+            }
             this.ticks = this.ticks + 1
             if (this.ticks % 20 == 0) { this.Follow() }
             if (!this.HasRepo || this.Git.IsBusy) { return }
@@ -931,6 +1015,10 @@ namespace SparkApp {
             if (k == "show") {
                 var h = this.HistoryOpen
                 if (h != undefined && !h.IsClosed) { h.ShowText(r.Tag, r.Ok ? r.Text : this.Describe(r)) }
+                return
+            }
+            if (k == "folderFiles") {
+                this.FolderFilesCame(r)
                 return
             }
             if (k == "diff") {
@@ -1057,6 +1145,7 @@ namespace SparkApp {
                     this.UntrackedCount = this.UntrackedCount + 1
                 }
             }
+            this.FoldersAfterStatus()
             this.Rebuild()
             this.Show()
             this.ShowMarks()
@@ -1143,6 +1232,7 @@ namespace SparkApp {
                 }
                 var row = new UI.TreeNode(section == "stashes" ? n.Name + "  " + n.Path : SparkApp.GitWindow.TextOf(n), n.Duplicate())
                 if (section != "stashes") { row.Color = SparkApp.GitWindow.ColorOf(n) }
+                if (section == "untracked" && n.IsDirectory) { this.AddFolderFiles(row, n) }
                 node.Add(row)
                 shown = shown + 1
             }
@@ -1267,6 +1357,7 @@ namespace SparkApp {
                 holder.Add(new UI.MenuItem(g.Section == "untracked" ? SparkApp.GitWindow.T("git.delete.menu") : SparkApp.GitWindow.T("git.discard.menu"), func () on this => { this.DiscardSelected() }))
             }
             if (g.Section == "untracked" && g.Kind == "file") {
+                if (g.IsDirectory) { holder.Add(new UI.MenuItem(SparkApp.GitWindow.T(this.IsFolderOpen(g.Path) ? "git.menu.filesHide" : "git.menu.files"), func () on this => { this.ToggleFolderSelected() })) }
                 holder.Add(UI.MenuItem.Separator())
                 holder.Add(new UI.MenuItem(SparkApp.GitWindow.T("git.menu.ignore"), func () on this => { this.IgnoreSelected() }))
             }

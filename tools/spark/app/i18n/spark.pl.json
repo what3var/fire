@@ -511,6 +511,11 @@
     "deleted.keep": "Zachowaj",
     "deleted.close": "Zamknij",
     "reload.title": "Plik zmieniony na dysku",
+    "reload.diff": "Pokaż _różnice",
+    "reload.diff.tip": "Pokazuje, co jest na dysku (-) i co zawiera edytor (+); pytanie pozostaje otwarte.",
+    "reload.onDisk": "na dysku: {file}",
+    "reload.inEditor": "w edytorze: {file}",
+    "reload.same": "{file}: tekst na dysku jest taki sam jak w edytorze.",
     "reload.text": "{file} został zmieniony przez inny program. Wczytać go ponownie i utracić swoje zmiany?"
   },
   "welcome": {
@@ -1601,6 +1606,8 @@
     "menu.open": "Otwórz",
     "menu.changes": "Pokaż zmiany",
     "menu.ignore": "Dodaj do .gitignore",
+    "menu.files": "Pokaż pliki",
+    "menu.filesHide": "Ukryj pliki",
     "discard.title": "Odrzuć zmiany",
     "discard.ask": "Odrzucić zmiany {count} plik(ów): {names}?\nZmienione pliki wracają do ostatniego commita, nowe są usuwane. Nie można tego cofnąć.",
     "discard.yes": "Odrzuć",

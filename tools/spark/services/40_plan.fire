@@ -337,14 +337,27 @@ namespace Spark.Services {
         public undefined lambda<SolutionPlan> OnPlan
         /// The plan could not be made (forge failed, its output is no plan).
         public undefined lambda<string> OnError
+        /// A burst of changes that does not stop: the plan is loaded again at the latest this long after its first change (ms).
+        public int MaxDelay = 3000
+        /// A burst of LargeBurst changes or more (a checkout, a build that writes sources), and every change of a big solution (Slow): the calm
+        /// time is SlowDelay - the files are still coming.
+        public int SlowDelay = 2000
+        public int LargeBurst = 500
+        /// Whether the solution is a big one (set with every plan: BigSolution files or more).
+        public bool Slow = false
+        public int BigSolution = 5000
         /// The clock of the refresh (tests: a FakeClock).
-        Clock Time
+        public Clock Time
 
         private string path = undefined
         private SolutionPlan current = undefined
         private Job job = undefined
         private bool again = false
         private int due = 0
+        // when the burst that is due began (0: none), how often Hold was called without Release
+        private int burst = 0
+        private int seen = 0
+        private int holds = 0
         private int loads = 0
         private List<IO.FileWatcher> watchers
         private string watchKey = ""
@@ -428,8 +441,35 @@ namespace Spark.Services {
             }
             this.path = undefined
             this.due = 0
+            this.burst = 0
             this.again = false
         }
+
+        /// A change that can change the plan was seen (the watchers tell it; a caller that changed the folder itself may): a load after the calm time
+        /// RefreshDelay - a change during it starts the calm time anew, but a burst that does not stop is answered MaxDelay after its first change.
+        public undefined Changed() {
+            var now = this.Time.Now()
+            if (this.due == 0 || this.burst == 0) {
+                this.burst = now
+                this.seen = 0
+            }
+            this.seen = this.seen + 1
+            var calm = this.Slow || this.seen >= this.LargeBurst ? Math.Max(this.SlowDelay, this.RefreshDelay) : this.RefreshDelay
+            this.due = Math.Min(now + calm, this.burst + Math.Max(this.MaxDelay, calm))
+        }
+
+        /// Forgets the changes that were seen (no load comes for them).
+        public undefined Forget() {
+            this.due = 0
+            this.burst = 0
+        }
+
+        /// While it is held (a git command of spark changes the working tree) no load starts for the changes seen; Release lets the due one go.
+        public undefined Hold() { this.holds = this.holds + 1 }
+        public undefined Release() { if (this.holds > 0) { this.holds = this.holds - 1 } }
+        public bool IsHeld { get { return this.holds > 0 } }
+        /// Whether a load is due for changes that were seen.
+        public bool IsDue { get { return this.due > 0 } }
 
         /// Loads the plan again (now, or after the running load).
         public undefined Refresh() {
@@ -444,6 +484,9 @@ namespace Spark.Services {
                 this.Failed("forge was not found (FIRE_FORGE, next to the program, PATH).")
                 return
             }
+            // (the load that starts now reads the folder as it is: the changes seen before it need no load of their own)
+            this.due = 0
+            this.burst = 0
             this.job = new Job(forge, ["plan", "--json", this.path])
             if (!this.job.Start()) {
                 var why = this.job.StartError
@@ -496,7 +539,7 @@ namespace Spark.Services {
         // a change in the folder: a load after the calm time when it can change the plan
         private undefined Noticed(IO.FileSystemEvent e) {
             if (!PlanClient.Matters(e)) { return }
-            this.due = this.Time.Now() + this.RefreshDelay
+            this.Changed()
         }
 
         /// Whether a change of the folder can change the plan: a project or solution file that changed, any file or folder that came, went or was
@@ -527,6 +570,9 @@ namespace Spark.Services {
                         this.WatchFor(undefined)
                         if (this.OnError != undefined) { this.OnError(this.lastError) }
                     } else {
+                        defined int files = 0
+                        foreach (p in plan.Projects) { files = files + p.Files.Count }
+                        this.Slow = files >= this.BigSolution
                         this.current = take plan
                         this.loads = this.loads + 1
                         this.WatchFor(this.current)
@@ -539,8 +585,9 @@ namespace Spark.Services {
                     busy = true
                 }
             }
-            if (this.due > 0 && this.Time.Now() >= this.due) {
+            if (this.due > 0 && this.holds == 0 && this.Time.Now() >= this.due) {
                 this.due = 0
+                this.burst = 0
                 this.Refresh()
                 busy = true
             }

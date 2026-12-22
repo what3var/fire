@@ -687,6 +687,9 @@ namespace Spark.Services {
         public List<GitStash> Stashes = undefined
         public List<GitTag> Tags = undefined
         public List<GitFileChange> Files = undefined
+        /// The new files of a folder ("folderFiles": at most GitCli.FolderLimit of them, their paths from the root) and how many there are in all.
+        public List<string> Names = undefined
+        public int Count = 0
         construct() { }
 
         public bool Ok { get { return this.Error == "" } }
@@ -907,7 +910,25 @@ namespace Spark.Services {
             this.Add(new GitStep("commit", new List<string>(["commit", "-m", message])))
         }
 
+        /// The new files of a folder that is one row of the status (without what is ignored): a "folderFiles" with Names (at most FolderLimit) and
+        /// Count (all of them); Text is the folder.
+        public undefined FolderFiles(string path) {
+            var list = new GitStep("folderFiles", new List<string>(["ls-files", "--others", "--exclude-standard", "--", path]))
+            list.Tag = path
+            list.Path = path
+            this.Add(list)
+        }
+
         public undefined Diff(string path, string mode) {
+            if (mode != "staged" && this.root != undefined && IO.Directory.Exists(IO.Path.Combine(this.root, path))) {
+                // a folder (a new one is one row of the status): the list of its new files, without what is ignored
+                var list = new GitStep("diffFolder", new List<string>(["ls-files", "--others", "--exclude-standard", "--", path]))
+                list.Tag = path
+                list.Path = path
+                list.Mode = mode
+                this.Add(list)
+                return
+            }
             var args = new List<string>(["diff", "--no-color", "--no-ext-diff"])
             if (mode == "staged") { args.Add("--cached") }
             else if (mode == "head") { args.Add("HEAD") }
@@ -1407,6 +1428,12 @@ namespace Spark.Services {
                 this.Deliver(r)
                 return
             }
+            if (kind == "diffFolder") {
+                r.Kind = "diff"
+                r.Text = GitCli.NewFolderListing(s.Path, j.Output)
+                this.Deliver(r)
+                return
+            }
             if (kind == "show" || kind == "remotes" || kind == "commitDiff" || kind == "describe") {
                 r.Text = j.Output
                 this.Deliver(r)
@@ -1434,7 +1461,22 @@ namespace Spark.Services {
                 this.queue.Insert(0, take set)
                 return
             }
+            if (kind == "folderFiles") {
+                r.Names = new List<string>()
+                foreach (l in j.Output.Split("\n")) {
+                    if (l.Trim() == "") { continue }
+                    r.Count = r.Count + 1
+                    if (r.Names.Count < GitCli.FolderLimit()) { r.Names.Add(GitStatus.Unquote(l.Trim())) }
+                }
+                r.Text = s.Path
+                this.Deliver(r)
+                return
+            }
             if (kind == "ignore") {
+                if (GitCli.IsOutside(s.Path)) {
+                    this.Fail(s, "'" + s.Path + "' is outside of the repository.", "", "outside")
+                    return
+                }
                 this.Ignored(s)
                 r.Text = s.Path
                 this.Deliver(r)
@@ -1495,6 +1537,36 @@ namespace Spark.Services {
             foreach (l in text.Split("\n")) { if (l.Trim() == line || l.Trim() == line + "/") { return } }
             if (text != "" && !text.EndsWith("\n")) { text = text + "\n" }
             IO.File.WriteAllText(p, text + line + "\n")
+        }
+
+        /// Whether a path (as the status gives it: from the root, with "/") leaves the repository: an absolute one, or one that goes up.
+        public static bool IsOutside(string path) {
+            var p = path.Replace("\\", "/")
+            if (p == "" || p.StartsWith("/") || (p.Length > 1 && p.Substring(1, 1) == ":")) { return true }
+            foreach (part in p.Split("/")) { if (part == "..") { return true } }
+            return false
+        }
+
+        /// How many of the new files of a folder FolderFiles brings (the panel lists them below the folder, then "and N more").
+        public static int FolderLimit() { return 200 }
+
+        /// How many files the "diff" of a new folder lists.
+        public static int FolderListLimit() { return 500 }
+
+        /// The "diff" of a new folder: `new folder <path>/ with <n> untracked files`, then its files (`files`: the lines of `git ls-files --others`,
+        /// at most FolderListLimit of them, then `(and <n> more)`). "" when there is none.
+        public static string NewFolderListing(string path, string files) {
+            var names = new List<string>()
+            foreach (l in files.Split("\n")) { if (l.Trim() != "") { names.Add(GitStatus.Unquote(l.Trim())) } }
+            if (names.Count == 0) { return "" }
+            var folder = path.Replace("\\", "/")
+            while (folder.EndsWith("/")) { folder = folder.Substring(0, folder.Length - 1) }
+            var out = new StringBuilder()
+            out.Append("new folder " + folder + "/ with " + names.Count + " untracked file" + (names.Count == 1 ? "" : "s") + "\n\n")
+            var shown = Math.Min(names.Count, GitCli.FolderListLimit())
+            for (var i = 0; i < shown; i = i + 1) { out.Append("+ " + names[i] + "\n") }
+            if (names.Count > shown) { out.Append("(and " + (names.Count - shown) + " more)\n") }
+            return out.ToString()
         }
 
         /// The diff of a new file as `git diff` would write it: every line added.

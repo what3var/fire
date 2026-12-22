@@ -1,0 +1,163 @@
+// The differences of two texts as a unified diff (the form the diff document of spark shows): for a file that was changed on the disk while the editor
+// has other changes of it ("Show Diff" of the question). The lines are compared with the algorithm of Myers (the shortest edit script); line ends do
+// not count (\r\n and \n are the same).
+namespace Spark.Services {
+    class TextDiff {
+        // an edit: 0 the same line, 1 a line of the old text goes, 2 a line of the new text comes - with the line in the old and in the new text it stands at
+        static undefined Push(List<int> ops, defined int op, defined int oldLine, defined int newLine) {
+            ops.Add(op)
+            ops.Add(oldLine)
+            ops.Add(newLine)
+        }
+
+        static List<string> Lines(string text) {
+            var t = text.Replace("\r\n", "\n")
+            var lines = new List<string>()
+            if (t.Length == 0) { return lines }
+            if (t.EndsWith("\n")) { t = t.Substring(0, t.Length - 1) }
+            foreach (l in t.Split("\n")) { lines.Add(l) }
+            return lines
+        }
+
+        /// The unified diff from `oldText` to `newText` ("" when they are the same): `--- oldName`, `+++ newName`, then the hunks with `context` lines
+        /// around the changes (two runs of changes closer than 2 * context are one hunk).
+        public static string Unified(string oldText, string newText, string oldName = "a", string newName = "b", defined int context = 3) {
+            var a = TextDiff.Lines(oldText)
+            var b = TextDiff.Lines(newText)
+            var ops = TextDiff.Script(a, b)
+            defined int count = ops.Count / 3
+            var same = true
+            for (var k = 0; k < count; k = k + 1) { if (ops[k * 3] != 0) { same = false } }
+            if (same) { return "" }
+            var sb = new StringBuilder()
+            sb.Append("--- " + oldName + "\n+++ " + newName + "\n")
+            defined int i = 0
+            while (i < count) {
+                if (ops[i * 3] == 0) {
+                    i = i + 1
+                    continue
+                }
+                defined int start = Math.Max(0, i - context)
+                defined int end = i
+                defined int lastChange = i
+                while (end < count) {
+                    if (ops[end * 3] != 0) { lastChange = end }
+                    else if (end - lastChange > 2 * context) { break }
+                    end = end + 1
+                }
+                end = Math.Min(count, lastChange + 1 + context)
+                defined int oldStart = ops[start * 3 + 1]
+                defined int newStart = ops[start * 3 + 2]
+                defined int oldCount = 0
+                defined int newCount = 0
+                for (var k = start; k < end; k = k + 1) {
+                    if (ops[k * 3] != 2) { oldCount = oldCount + 1 }
+                    if (ops[k * 3] != 1) { newCount = newCount + 1 }
+                }
+                sb.Append("@@ -" + (oldCount == 0 ? oldStart : oldStart + 1) + "," + oldCount + " +" + (newCount == 0 ? newStart : newStart + 1) + "," + newCount + " @@\n")
+                for (var k = start; k < end; k = k + 1) {
+                    defined int op = ops[k * 3]
+                    if (op == 0) { sb.Append(" " + a[ops[k * 3 + 1]] + "\n") }
+                    else if (op == 1) { sb.Append("-" + a[ops[k * 3 + 1]] + "\n") }
+                    else { sb.Append("+" + b[ops[k * 3 + 2]] + "\n") }
+                }
+                i = end
+            }
+            return sb.ToString()
+        }
+
+        // The edit script from `a` to `b` as triples (Push).
+        static List<int> Script(List<string> a, List<string> b) {
+            // the same lines at the start and at the end are taken off first (most changes are small)
+            defined int prefix = 0
+            while (prefix < a.Count && prefix < b.Count && a[prefix] == b[prefix]) { prefix = prefix + 1 }
+            defined int suffix = 0
+            while (suffix < a.Count - prefix && suffix < b.Count - prefix && a[a.Count - 1 - suffix] == b[b.Count - 1 - suffix]) { suffix = suffix + 1 }
+            var result = new List<int>()
+            for (var k = 0; k < prefix; k = k + 1) { TextDiff.Push(result, 0, k, k) }
+            defined int n = a.Count - prefix - suffix
+            defined int m = b.Count - prefix - suffix
+            var done = false
+            if (n > 0 && m > 0) { done = TextDiff.Myers(a, b, prefix, n, m, result) }
+            if (!done) {
+                // nothing in common in the middle (or too different to compare): all of the old out, all of the new in
+                for (var k = 0; k < n; k = k + 1) { TextDiff.Push(result, 1, prefix + k, prefix) }
+                for (var k = 0; k < m; k = k + 1) { TextDiff.Push(result, 2, prefix + n, prefix + k) }
+            }
+            for (var k = 0; k < suffix; k = k + 1) { TextDiff.Push(result, 0, prefix + n + k, prefix + m + k) }
+            return result
+        }
+
+        // false: the texts are too different to compare in a reasonable memory (the trace is kept for every step).
+        static bool Myers(List<string> a, List<string> b, defined int offset, defined int n, defined int m, List<int> result) {
+            defined int max = n + m
+            defined int size = 2 * max + 2
+            var v = new int[size]
+            for (var z = 0; z < size; z = z + 1) { v[z] = 0 }
+            var trace = new List<any>(Owns.Values)
+            defined int found = -1
+            defined int d = 0
+            while (d <= max && found < 0) {
+                if ((d + 1) * size > 6000000) { return false }
+                var kept = new int[size]
+                for (var z = 0; z < size; z = z + 1) { kept[z] = v[z] }
+                trace.Add(take kept)
+                defined int k = -d
+                while (k <= d) {
+                    defined int x = 0
+                    if (k == -d || (k != d && v[max + k - 1] < v[max + k + 1])) { x = v[max + k + 1] } else { x = v[max + k - 1] + 1 }
+                    defined int y = x - k
+                    while (x < n && y < m && a[offset + x] == b[offset + y]) {
+                        x = x + 1
+                        y = y + 1
+                    }
+                    v[max + k] = x
+                    if (x >= n && y >= m) {
+                        found = d
+                        break
+                    }
+                    k = k + 2
+                }
+                d = d + 1
+            }
+            // back along the trace: from the end to the start
+            var edits = new List<int>()
+            defined int cx = n
+            defined int cy = m
+            defined int step = found
+            while (step > 0) {
+                int pv[] = trace[step]
+                defined int k = cx - cy
+                defined int prevK = 0
+                if (k == -step || (k != step && pv[max + k - 1] < pv[max + k + 1])) { prevK = k + 1 } else { prevK = k - 1 }
+                defined int px = pv[max + prevK]
+                defined int py = px - prevK
+                while (cx > px && cy > py) {
+                    cx = cx - 1
+                    cy = cy - 1
+                    TextDiff.Push(edits, 0, offset + cx, offset + cy)
+                }
+                if (cx == px) {
+                    cy = cy - 1
+                    TextDiff.Push(edits, 2, offset + cx, offset + cy)
+                } else {
+                    cx = cx - 1
+                    TextDiff.Push(edits, 1, offset + cx, offset + cy)
+                }
+                step = step - 1
+            }
+            while (cx > 0 && cy > 0) {
+                cx = cx - 1
+                cy = cy - 1
+                TextDiff.Push(edits, 0, offset + cx, offset + cy)
+            }
+            // (the edits were found backwards)
+            defined int e = edits.Count / 3 - 1
+            while (e >= 0) {
+                TextDiff.Push(result, edits[e * 3], edits[e * 3 + 1], edits[e * 3 + 2])
+                e = e - 1
+            }
+            return true
+        }
+    }
+}

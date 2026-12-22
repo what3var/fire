@@ -1472,7 +1472,10 @@ namespace SparkApp {
             if (d.Doc.Kind == Spark.DocumentKind.Text) {
                 if (text == d.Doc.DiskText) { return }
                 if (text == this.CurrentText(d)) {
+                    // (what is on the disk is what the editor holds: nothing to read, and nothing unsaved any more - a file that was deleted and kept
+                    // open has come back as it was)
                     d.Doc.DiskText = text
+                    if (d.Doc.IsDirty) { d.Doc.SetDirty(false) }
                     return
                 }
             }
@@ -1540,6 +1543,23 @@ namespace SparkApp {
             d.Doc.TakeDisk(text)
             try { d.Editor.Reload(d.Doc) } catch (Exception e) { this.Failed(d.Extension, d.Doc.Title, e.Message) }
             this.Status(I18n.Format("spark", "status.reloaded", "file", d.Doc.Title))
+        }
+
+        // "Show Diff" of the question about a file that changed on the disk under changes of the editor: what is on the disk (-) and what the editor
+        // holds (+) as a read-only document with the colours of a diff. The question stays open. The text of the diff ("": the same, or no such document).
+        public string ShowReloadDiff(string path) {
+            var d = this.OpenOfPath(path)
+            if (d == undefined) { return "" }
+            var disk = d.Doc.ReadDisk()
+            if (disk == undefined) { disk = "" }
+            var name = IO.Path.GetFileName(path)
+            var diff = Spark.Services.TextDiff.Unified(disk, this.CurrentText(d), I18n.Format("spark", "dialog.reload.onDisk", "file", name), I18n.Format("spark", "dialog.reload.inEditor", "file", d.Doc.Title))
+            if (diff == "") {
+                this.Status(I18n.Format("spark", "dialog.reload.same", "file", d.Doc.Title))
+                return ""
+            }
+            this.ShowText(I18n.Format("spark", "git.diffTitle", "file", name) + ".diff", diff)
+            return diff
         }
 
         public OpenDocument OpenOfPath(string path) {

@@ -1,0 +1,129 @@
+// The bundling of the changes the watchers of a solution see (PlanClient: one load after a calm time, at the latest MaxDelay after the first change,
+// none while a git command of spark runs) and which changes count (PlanClient.Matters, WatchPlan). Ported from the C# test program
+// (fire.Testing/GitSyncTests.cs, BatcherChecks and FilterChecks, commit 82101ed8): every check keeps its German title as the message. The C# spark
+// had a ChangeBatcher that handed out batches of paths and a WatchFilter that classified a path; spark in fire has neither class - a change that
+// counts makes the plan again (forge decides what changed), and the state of git is read by the Git panel's own cycle.
+#import "testing"
+#import "filesystem"
+
+class PlanRefreshTests {
+    // a client whose loads fail at once (no forge): every load that starts is one entry of the log
+    static Spark.Services.PlanClient Client(Got got, Spark.Services.FakeClock clock) {
+        var c = new Spark.Services.PlanClient()
+        c.ForgePath = IO.Path.Combine(IO.Path.GetTempPath(), "no-such-forge-" + Spark.Services.Clock.Ticks())
+        c.RefreshDelay = 400
+        c.MaxDelay = 3000
+        c.Time = clock
+        c.OnError = func (string why) on got => { Count = Count + 1 }
+        return c
+    }
+
+    [Test "the changes of a burst are one load after the calm time, a burst that does not stop is answered after MaxDelay, held while git works, forgotten on demand; a big burst and a big solution wait longer (9 checks)"]
+    undefined Batching() {
+        var got = new Got()
+        var clock = new Spark.Services.FakeClock()
+        var c = PlanRefreshTests.Client(got, clock)
+        c.Open(IO.Path.Combine(IO.Path.GetTempPath(), "x", "X.firesln"))
+        // (the load of Open failed: one entry)
+        Testing.Assert.AreEqual(1, got.Count)
+        got.Count = 0
+        c.Pump()
+        Testing.Assert.IsTrue(got.Count == 0 && !c.IsDue, "ChangeBatcher: leer gibt nichts")
+        c.Changed()
+        clock.Advance(100)
+        c.Changed()
+        clock.Advance(200)
+        c.Pump()
+        Testing.Assert.IsTrue(got.Count == 0 && c.IsDue, "ChangeBatcher: waehrend des Bursts noch nichts")
+        clock.Advance(300)
+        c.Pump()
+        c.Pump()
+        Testing.Assert.IsTrue(got.Count == 1 && !c.IsDue, "ChangeBatcher: nach der Ruhezeit ein Batch, doppelte Pfade einmal: " + got.Count)
+        // a burst that does not stop: at the latest after MaxDelay
+        got.Count = 0
+        var deliveredAt = -1
+        for (var i = 0; i < 40 && deliveredAt < 0; i = i + 1) {
+            c.Changed()
+            c.Pump()
+            if (got.Count > 0) { deliveredAt = i }
+            clock.Advance(100)
+        }
+        Testing.Assert.AreEqual(30, deliveredAt, "ChangeBatcher: ein Dauerfeuer wird spaetestens nach maxDelay ausgeliefert")
+        // (what came after it is a burst of its own)
+        clock.Advance(10000)
+        c.Pump()
+        got.Count = 0
+        c.Hold()
+        c.Changed()
+        clock.Advance(10000)
+        c.Pump()
+        Testing.Assert.IsTrue(got.Count == 0 && c.IsDue && c.IsHeld, "ChangeBatcher: gehalten (ein Git-Befehl laeuft) gibt nichts")
+        c.Release()
+        c.Pump()
+        Testing.Assert.IsTrue(got.Count == 1 && !c.IsDue, "ChangeBatcher: danach der Git-Zustand")
+        // a big burst (a checkout brings hundreds of files): the calm time is longer
+        got.Count = 0
+        for (var i = 0; i < 600; i = i + 1) { c.Changed() }
+        clock.Advance(600)
+        c.Pump()
+        var early = got.Count
+        clock.Advance(1500)
+        c.Pump()
+        Testing.Assert.IsTrue(early == 0 && got.Count == 1, "ChangeBatcher: ein grosser Burst wartet laenger (2 s statt 0,4 s)")
+        got.Count = 0
+        c.Slow = true
+        clock.Advance(10000)
+        c.Changed()
+        clock.Advance(600)
+        c.Pump()
+        early = got.Count
+        clock.Advance(1500)
+        c.Pump()
+        Testing.Assert.IsTrue(early == 0 && got.Count == 1, "ChangeBatcher: Slow (ein grosses Repository) wartet auch bei wenigen Pfaden laenger")
+        c.Slow = false
+        got.Count = 0
+        c.Changed()
+        c.Forget()
+        clock.Advance(10000)
+        c.Pump()
+        Testing.Assert.IsTrue(got.Count == 0 && !c.IsDue, "ChangeBatcher: Clear verwirft")
+        c.Close()
+    }
+
+    static bool Matters(string name, IO.WatcherChange change) {
+        return Spark.Services.PlanClient.Matters(new IO.FileSystemEvent(change, name, "/repo/" + name))
+    }
+
+    [Test "which changes count for the plan: a source that comes or goes and a project file that changes - not bin, obj, .git or an editor's temporary files (3 checks)"]
+    undefined Filter() {
+        Testing.Assert.IsTrue(PlanRefreshTests.Matters("App/main.fire", IO.WatcherChange.Created) && PlanRefreshTests.Matters("App/main.fire", IO.WatcherChange.Deleted)
+            && PlanRefreshTests.Matters("App/App.fireproj", IO.WatcherChange.Changed) && !PlanRefreshTests.Matters("App/bin/x.exe", IO.WatcherChange.Created)
+            && !PlanRefreshTests.Matters("App/obj/a.json", IO.WatcherChange.Created), "WatchFilter: Quelltexte zaehlen, bin/obj nicht")
+        // (the state of git is not the plan's: the Git panel reads it in its own cycle)
+        Testing.Assert.IsTrue(!PlanRefreshTests.Matters(".git/index", IO.WatcherChange.Changed) && !PlanRefreshTests.Matters(".git/HEAD", IO.WatcherChange.Changed)
+            && !PlanRefreshTests.Matters(".git/objects/ab/cdef", IO.WatcherChange.Created) && !PlanRefreshTests.Matters(".git/index.lock", IO.WatcherChange.Created),
+            "WatchFilter: .git/index und .git/HEAD sind Git-Zustand, der Rest von .git nicht")
+        Testing.Assert.IsTrue(!PlanRefreshTests.Matters("a.fire~", IO.WatcherChange.Created) && !PlanRefreshTests.Matters(".a.fire.swp", IO.WatcherChange.Created),
+            "WatchFilter: Temporaeres von Editoren nicht")
+    }
+
+    [Test "the fewest folders are watched: a project folder below the folder of the solution is no tree of its own, one next to it is (2 checks)"]
+    undefined Roots() {
+        // S.firesln in a/ with the projects a/b/B.fireproj, a/b/c/C.fireproj and ../ab/AB.fireproj: the trees are a and ab (ab is not inside a)
+        var root = FakeServe.Folder()
+        foreach (d in ["a/b/c", "ab"]) { IO.Directory.CreateDirectory(IO.Path.Combine(root, d)) }
+        IO.File.WriteAllText(IO.Path.Combine(root, "a", "S.firesln"), "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"b/B.fireproj\", \"b/c/C.fireproj\", \"../ab/AB.fireproj\"] }\n")
+        IO.File.WriteAllText(IO.Path.Combine(root, "a", "b/B.fireproj"), "{ \"format\": 1, \"name\": \"B\", \"type\": \"library\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(root, "a", "b/c/C.fireproj"), "{ \"format\": 1, \"name\": \"C\", \"type\": \"library\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(root, "ab", "AB.fireproj"), "{ \"format\": 1, \"name\": \"AB\", \"type\": \"library\" }\n")
+        var client = new Spark.Services.PlanClient()
+        var plan = client.LoadNow(IO.Path.Combine(root, "a", "S.firesln"))
+        Testing.Assert.IsNotUndefined(plan, client.LastError)
+        var w = Spark.Services.WatchPlan.Of(plan, IO.Path.Combine(root, "a", "S.firesln"))
+        var r = root.Replace("\\", "/")
+        Testing.Assert.IsTrue(w.Trees.Count == 2 && w.Trees.Contains(r + "/a") && w.Trees.Contains(r + "/ab"), "WatchFilter: die wenigsten Ordner (ab liegt nicht in a): " + ", ".Join(w.Trees))
+        // (IsInside: a folder is inside itself and inside the folder above it, "ab" is not inside "a" - seen in the trees: a/b and a/b/c are none)
+        Testing.Assert.IsTrue(!w.Trees.Contains(r + "/a/b") && !w.Trees.Contains(r + "/a/b/c"), "WatchFilter: IsInside")
+        IO.Directory.Delete(root, true)
+    }
+}
