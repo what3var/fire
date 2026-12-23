@@ -324,7 +324,7 @@ namespace SparkBlocks {
         // ---- poses ----
 
         // The rotation (row major 4x4) of angles in degrees around x, y, z: Ry * Rx * Rz.
-        public static float[] Rotation(defined float deg[]) {
+        public static defined float[] Rotation(defined float deg[]) {
             defined float ax = deg[0] * Math.PI / 180.0
             defined float ay = deg[1] * Math.PI / 180.0
             defined float az = deg[2] * Math.PI / 180.0
@@ -340,8 +340,8 @@ namespace SparkBlocks {
             return SparkBlocks.ModelData.Mul(ry, SparkBlocks.ModelData.Mul(rx, rz))
         }
 
-        public static float[] Mul(defined float a[], defined float b[]) {
-            var r = new float[16]
+        public static defined float[] Mul(defined float a[], defined float b[]) {
+            defined float r[] = new float[16]
             for (var i = 0; i < 4; i = i + 1) {
                 for (var j = 0; j < 4; j = j + 1) {
                     defined float v = 0.0
@@ -352,12 +352,12 @@ namespace SparkBlocks {
             return r
         }
 
-        public static float[] Translation(defined float x, defined float y, defined float z) {
+        public static defined float[] Translation(defined float x, defined float y, defined float z) {
             defined float m[] = [1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, y, 0.0, 0.0, 1.0, z, 0.0, 0.0, 0.0, 1.0]
             return m
         }
 
-        public static float[] Scaling(defined float v[]) {
+        public static defined float[] Scaling(defined float v[]) {
             defined float m[] = [v[0], 0.0, 0.0, 0.0, 0.0, v[1], 0.0, 0.0, 0.0, 0.0, v[2], 0.0, 0.0, 0.0, 0.0, 1.0]
             return m
         }
@@ -413,8 +413,8 @@ namespace SparkBlocks {
             for (var i = 0; i < this.Parts.Count; i = i + 1) {
                 var pose = SparkBlocks.ModelData.PoseOf(anim, i, time)
                 var pv = this.Parts[i].Pivot
-                var rot = new float[3]
-                var scale = new float[3]
+                defined float rot[] = new float[3]
+                defined float scale[] = new float[3]
                 for (var k = 0; k < 3; k = k + 1) {
                     rot[k] = pose[k]
                     scale[k] = pose[6 + k]

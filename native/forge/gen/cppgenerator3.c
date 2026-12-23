@@ -694,7 +694,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
             && code.p[k + 2].op == OP_StoreLocal && code.p[k + 2].a[0] == 0 && code.p[k + 2].a[1] == code.p[k].a[1] && !fgIMapTry(f->guardAddr, code.p[k].a[1], NULL))) continue;
         for (m = 0; m < k; m++) {
             int op = code.p[m].op;
-            if (!(op == OP_LoadLocal || op == OP_TypeArray || op == OP_StoreLocal || op == OP_Pop || op == OP_ConvertWidth || op == OP_CopyArgs || op == OP_TakeCallTypeArgs)) { prefix = false; break; }
+            if (!(op == OP_LoadLocal || op == OP_TypeArray || op == OP_StoreLocal || op == OP_Pop || op == OP_ConvertWidth || op == OP_CopyArgs || op == OP_TakeCallTypeArgs || op == OP_ClaimToScope)) { prefix = false; break; }
         }
         if (prefix) fgIMapPut(g->c, f->guardAddr, code.p[k].a[1], FC_IVAL(code.p[k + 2].addr));
     }

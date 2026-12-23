@@ -140,8 +140,8 @@ namespace SparkMesh {
                 this.Line(root, ax, ay, -2.0, 0.0, g, 2.0, 0.0, g, mid, this.gridPen)
             }
             var n = mesh.Faces.Count
-            var keys = new float[n]
-            var idx = new int[n]
+            defined float keys[] = new float[n]
+            defined int idx[] = new int[n]
             for (var f = 0; f < n; f = f + 1) {
                 var c = mesh.Center(f)
                 keys[f] = this.Project(c[0], c[1], c[2], mid)[2]

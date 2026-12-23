@@ -1,0 +1,23 @@
+True
+defined: An element of a defined array of int cannot be undefined.
+True
+defined: An element of a defined array of float cannot be undefined.
+defined: An element of a defined array of string cannot be undefined.
+defined: An element of a defined array of Dog cannot be undefined.
+defined: An element of a defined array of bool cannot be undefined.
+defined: An element of a defined array of char cannot be undefined.
+defined: An element of a defined array of Mode cannot be undefined.
+defined: An element of a defined array of int cannot be undefined.
+plain
+plain
+undefined
+plain
+plain
+True
+defined: An element of a defined array of int cannot be undefined.
+plain
+defined: An element of a defined array of int cannot be undefined.
+True
+plain
+1
+plain

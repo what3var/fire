@@ -47,6 +47,8 @@ typedef struct FcResolveResult {
     FcDict* overloadHints;         /* Expr* -> fc8 */
     FcDict* overloadArrayArgs;     /* Expr* (an argument of an overloaded call) -> FcLambdaParam*: the typed array parameter of the chosen overload - the argument is
                                     * typed as that parameter types it before the call, so that the run time finds the same overload (SPEC 5.4.3) */
+    FcDict* literalArrays;         /* Expr* (an array literal without a typed target: `var a = [1, 2]`, a literal that goes into `any`) -> FcLitArray*: the array
+                                    * is typed by its values right where it is made, a defined array when every element is defined (docs/spec/DEFINED_LITERALS.md) */
     FcDict* overloadExact;         /* Expr* (a call) -> FcMethodDecl*: the overload the types of a lambda chose - the call names it exactly, the run time knows a lambda
                                     * by the number of its parameters only */
     FcDict* receiverTypeArgs;      /* Expr* -> fc8 */
@@ -662,6 +664,7 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->fixedCoercions = fcDictNew(c, FC_KEY_PTR);
     res->overloadHints = fcDictNew(c, FC_KEY_PTR);
     res->overloadArrayArgs = fcDictNew(c, FC_KEY_PTR);
+    res->literalArrays = fcDictNew(c, FC_KEY_PTR);
     res->overloadExact = fcDictNew(c, FC_KEY_PTR);
     res->receiverTypeArgs = fcDictNew(c, FC_KEY_PTR);
     res->derivedDefined = fcDictNew(c, FC_KEY_PTR);
@@ -1804,6 +1807,10 @@ static void ValidateNonNull(FcResolver* r, FcTypeRef* type, int arrayRanks, int 
     anyLike = streq0(b, "any") || streq0(b, "class") || streq0(b, "var") || streq0(b, "undefined") || streq0(b, "lambda");
     classArray = arrayRanks > 0 && type->pointerDepth == 0 && ((type->lambdaSignature && !type->lambdaSignature->isSelector && !type->lambdaSignature->isExpression)
         || (type->lambdaSignature == NULL && !anyLike));
+    /* (the type of what a method or a property gives, arrayRanks -1: `defined int[]` is a defined array - there is no name to put the brackets after;
+     * the elements as for a declaration `defined int name[]`) */
+    if (arrayRanks < 0 && type->arrayRank == 1 && type->pointerDepth == 0 && (fcArrayElemOf(type) != 0 || (type->lambdaSignature == NULL && !anyLike))) return;
+    if (arrayRanks < 0) arrayRanks = 0;
     if (type->arrayRank > 0 || (arrayRanks > 0 && fcArrayElemOf(type) == 0 && !classArray))
         RERR(line, "'defined %s' is a value that is never undefined - an array of them is written 'defined %s name[]' (int, float, bool, char, byte, word)", b, b);
     if (arrayRanks == 0 && (type->lambdaSignature != NULL || anyLike || fcTrIsInferred(type)))
@@ -2279,7 +2286,7 @@ static void fcResolveMember(FcResolver* r, FcClassDecl* cd, FcStmt* member, FcLi
             FC_TRY(R_) {
                 if (md->returnType) {
                     gValidateTypeRef(r, md->returnType, md->h.line);
-                    gValidateNonNull(r, md->returnType, 0, md->h.line);
+                    gValidateNonNull(r, md->returnType, -1, md->h.line);
                 }
                 all = fcListCopy(R_, classTypeParamNames);
                 for (i = 0; i < methodTypeParamNames->count; i++) fcListAdd(R_, all, methodTypeParamNames->items[i]);
@@ -2312,7 +2319,7 @@ static void fcResolveMember(FcResolver* r, FcClassDecl* cd, FcStmt* member, FcLi
                 ADDERR(pd->h.line, "Property '%s' of class '%s' needs a type (use the type it holds, or 'any' if every type is allowed)", pd->name, cd->name);
             else {
                 gValidateTypeRef(r, pd->type, pd->h.line);
-                gValidateNonNull(r, pd->type, 0, pd->h.line);
+                gValidateNonNull(r, pd->type, -1, pd->h.line);
             }
             if (pd->getter) fcGuardedFunctionLike(r, fcListNew(R_), pd->getter, pd->isStatic);
             if (pd->setter) {
@@ -3482,4 +3489,72 @@ static uint32_t fcExprRecordHash(const void* a) {
     else if (x->kind == EK_IdentifierExpr) h = h * 31u + fbHash(((const FcIdentifierExpr*)x)->name, strlen(((const FcIdentifierExpr*)x)->name));
     else if (x->kind == EK_MemberExpr) h = h * 31u + fbHash(((const FcMemberExpr*)x)->name, strlen(((const FcMemberExpr*)x)->name));
     return h;
+}
+
+/* ---- An array literal typed by its values (docs/spec/DEFINED_LITERALS.md): what the type checker found for a literal without a typed target ---- */
+typedef struct FcLitArray {
+    FcTypeRef* element;   /* the element type (int, float, bool, char, string, a class, an enum); NULL: the target types the literal, as before */
+    FcTypeRef* own;       /* the element type its values give (NULL: none - a mixed literal, an empty one), whatever types the literal in the end */
+    bool defined;         /* every element is a defined value, and nothing stores undefined through the `var` it was given to */
+    void* owner;          /* the type checker's pin of the `var` the literal was given to (NULL: none) */
+    bool ofVar;           /* the literal is what a `var` holds (`var a = [1, 2]`, `a = [3, 4]`): the array is typed by its values where it is made. A
+                           * literal that goes anywhere else without a typed target (`any a = [1, 2]`, an argument of `any`) is the array without
+                           * an element type it was before - ARRAY_OVERLOADS section 7 */
+} FcLitArray;
+
+/* ---- What a method does with an array parameter (DEFINED_LITERALS, the rule for parameters: a defined array is copied into an `int[]` parameter;
+ * "die Kopie entfaellt, wo bewiesen ist, dass die Methode nie in das Array schreibt und es nicht weitergibt"; where it writes, the call warns) ----
+ * By the text of the body: 0 - the parameter `name` is only read (`p[i]`, `p.Length`, `p.Count`, `foreach (x in p)`); 2 - an element is assigned
+ * (`p[i] = v`, `p[i] += v`, `p[i]++`, `&p[i]`); 1 - anything else names it (an argument, a receiver, a value that is stored, returned or captured).
+ * A local of the same name counts as the parameter: the answer is then the cautious one. */
+typedef struct FcArrayUse { const char* name; int total, benign, writes; } FcArrayUse;
+static bool fcIsIndexOfName(FcExpr* e, const char* name) {
+    return e != NULL && e->kind == EK_IndexExpr && ((FcIndexExpr*)e)->target != NULL && ((FcIndexExpr*)e)->target->kind == EK_IdentifierExpr
+        && streq0(((FcIdentifierExpr*)((FcIndexExpr*)e)->target)->name, name);
+}
+static void fcArrayUseVisit(void* self, FcNodeTag tag, void* node) {
+    FcArrayUse* u = (FcArrayUse*)self;
+    if (tag == FN_STMT) {
+        FcStmt* s = (FcStmt*)node;
+        if (s->kind == SK_ForeachStmt && ((FcForeachStmt*)s)->iterable != NULL && ((FcForeachStmt*)s)->iterable->kind == EK_IdentifierExpr
+            && streq0(((FcIdentifierExpr*)((FcForeachStmt*)s)->iterable)->name, u->name)) u->benign++;
+        if (s->kind == SK_VarDeclStmt && streq0(((FcVarDeclStmt*)s)->name, u->name)) u->total++;   /* (a local of the name: not proven) */
+        return;
+    }
+    if (tag == FN_LAMBDA_PARAM) { if (streq0(((FcLambdaParam*)node)->name, u->name)) u->total++; return; }
+    if (tag != FN_EXPR) return;
+    {
+        FcExpr* e = (FcExpr*)node;
+        switch (e->kind) {
+            case EK_IdentifierExpr: if (streq0(((FcIdentifierExpr*)e)->name, u->name)) u->total++; break;
+            case EK_IndexExpr: if (fcIsIndexOfName(e, u->name)) u->benign++; break;
+            case EK_MemberExpr: {
+                FcMemberExpr* m = (FcMemberExpr*)e;
+                if (m->target != NULL && m->target->kind == EK_IdentifierExpr && streq0(((FcIdentifierExpr*)m->target)->name, u->name)
+                    && (streq0(m->name, "Length") || streq0(m->name, "Count") || streq0(m->name, "length"))) u->benign++;
+                break;
+            }
+            case EK_AssignExpr: if (fcIsIndexOfName(((FcAssignExpr*)e)->target, u->name)) u->writes++; break;
+            case EK_IncDecExpr: if (fcIsIndexOfName(((FcIncDecExpr*)e)->target, u->name)) u->writes++; break;
+            case EK_UnaryExpr: if (((FcUnaryExpr*)e)->op == UOP_AddressOf && fcIsIndexOfName(((FcUnaryExpr*)e)->operand, u->name)) u->writes++; break;
+            case EK_CallExpr: {   /* (`p.Length()`/`p.Count()` are calls of a member: the receiver is passed on - not benign) */
+                FcCallExpr* call = (FcCallExpr*)e;
+                if (call->callee != NULL && call->callee->kind == EK_MemberExpr) {
+                    FcMemberExpr* m = (FcMemberExpr*)call->callee;
+                    if (m->target != NULL && m->target->kind == EK_IdentifierExpr && streq0(((FcIdentifierExpr*)m->target)->name, u->name)
+                        && (streq0(m->name, "Length") || streq0(m->name, "Count") || streq0(m->name, "length"))) u->benign--;
+                }
+                break;
+            }
+            default: break;
+        }
+    }
+}
+static int fcArrayParamUse(FcStmt* body, const char* name) {
+    FcArrayUse u;
+    if (body == NULL || name == NULL) return 1;
+    u.name = name; u.total = 0; u.benign = 0; u.writes = 0;
+    fcWalkStmt(body, fcArrayUseVisit, &u);
+    if (u.writes > 0) return 2;
+    return u.total == u.benign ? 0 : 1;
 }

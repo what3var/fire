@@ -1,7 +1,7 @@
 # run: conformance, native, tcc: the group native as native programs (release, TinyCC) - interface and nested type arguments checked, cast x!List<int>, Dec 20; Dec 22: native/5647-5651 new; Dec 22 (arrays of arrays carry their element type, List<any> takes only a List<any>, lambda result types): 15 cases re-run with a fresh dist (native/1230, 3690, 4861, 5552-5554, 5559, 5560, 5579, 5650-5655), the other lines are those of the run before
 # command: forge conformance native --engine native --toolchain tcc --list (in two parts: native/0 native/1 native/2 native/5 -j 2, native/3 native/4 -j 3)
 # env: Linux x86_64 (4 vCPU VM), tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
-# counts: 725 right, 3 skip
+# counts: 727 right, 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -730,3 +730,5 @@ native/5652-arrays-of-arrays-carry-their-element-type-at-run-time [native] right
 native/5653-class-extends-t-on-a-grid-t-is-the-type-of-the-inner-arrays [native] right
 native/5654-list-any-takes-only-a-list-any-at-run-time [native] right
 native/5655-lambda-types-whose-result-is-a-whole-type [native] right
+native/5679-a-var-literal-is-a-defined-array-of-the-type-its-values-give [native] right
+native/5680-a-defined-array-and-a-plain-declaration-nothing-changes-for-who-holds-it [native] right

@@ -2893,10 +2893,39 @@ parameter(s).`; since 21.12.2026 an element assigned from `any` also has the typ
 
 **Defined arrays.** `defined` in front of the element type (`defined int a[]`, `defined float[32] v[]`, `defined bool f[8]`) makes the elements
 never `undefined`: the array keeps that as part of its type (ArrayElem.DefinedFlag in TypeArray and FieldInfo.RequiredArray, natively TU_DEFINED).
-A new one starts at the zero of the type (0, 0.0, false, '\0', in the unit of the elements); an array that goes into such a declaration becomes
-defined in place - its `undefined` elements become the zero; storing `undefined` into an element is an `ArgumentException` (`An element of a defined
-array of int cannot be undefined.`), through any reference (a defined array also goes into a declaration without `defined`; it stays defined). JSON
-reads `null` there as 0. An element read is `defined` for the type checker; natively it is one load into a C number.
+A new one starts at the zero of the type (0, 0.0, false, '\0', in the unit of the elements); storing `undefined` into an element is an
+`ArgumentException` (`An element of a defined array of int cannot be undefined.`), through any reference. JSON reads `null` there as 0. An element
+read is `defined` for the type checker; natively it is one load into a C number.
+
+**A defined array and a plain declaration** (since 23.12.2026, [DEFINED_LITERALS](DEFINED_LITERALS.md) section 7; before, an array that went into a
+`defined` declaration became defined in place, for everybody who held it). An array never becomes another one for somebody who holds it:
+
+- A defined array given to a plain declaration (`int y[] = e`, a field, a static field, a return type) is **copied**; the copy is the plain array
+  and belongs to where it is stored. Nothing is reported, the copy changes nothing for anybody.
+- A plain array given to a `defined` declaration is refused: `TC057` where the type checker sees a named array, otherwise an `ArgumentException`
+  (`An array of int cannot be stored where a defined array of int is declared: it would change for everyone who holds it - 'copy x' makes a copy
+  that becomes the defined array.`). `defined int d[] = copy b` is the way: `b` stays as it is.
+- An array that is nobody else's changes in place, without a copy: a literal, `new int[n]`, what a call gives (a statement temporary), a fresh
+  argument, an array of the returning call itself.
+- **Parameters**: a defined array is copied into an `int[]` parameter like into a variable. The copy is left out where the method is proven only to
+  read the array (element reads, `Length`/`Count`/`length`, `foreach` - no store, no passing on); where the method writes into the parameter the call warns
+  (`TC059`): the method changes its copy, not the caller's array. A method that is meant to change the caller's array declares `defined int p[]`.
+- **What a method or a property gives**: `defined int[] Made()` (also `defined Dog[]`, `defined float[32][]`) - the only place where the brackets
+  follow the type, there is no name to put them after. The elements of the result are `defined` for the type checker.
+
+Byte and word buffers have no `defined`; arrays of rank 2 and more keep the rule of before (an inner array that goes into a `defined` declaration
+becomes defined in place).
+
+**Array literals and `var`** ([DEFINED_LITERALS](DEFINED_LITERALS.md)). The literal of a `var` is typed by its values where it is made, and it is
+a **defined** array when every element is certainly a defined value, for every element type (`var a = [1, 2]`: a `defined int[]`; `var d = [new
+Dog()]`: a `defined Dog[]`; `var u = [1, undefined]`: an `int[]`). A `var` is typed once, at its statement: when `undefined`, or a value that is
+not certainly defined, is stored through the variable anywhere in its scope (`a[i] = x`, `a = other`, `&a`, a `ref` argument), the array is a plain
+one from the statement on - nothing changes in the order of the source. The same holds for a single value: `var x = 5` is "may be undefined" from
+its statement on when `x = undefined` (or a value that is not certainly defined) is assigned anywhere in the scope, and `TC022` is reported at every
+use that needs a defined value, also at those before the assignment. A literal with a typed target is the array its target declares (`int b[] = [1,
+2]` stays a plain array); a literal that goes anywhere else without a typed target (`any x = [1, 2]`, an argument of `any`) is the array without an
+element type it was. A literal whose values are known not to fit its typed target is an error (`int a[] = ['a']`, `int bad[] = [1, "z"]`, `Dog d[] = [new Dog(), "rex"]`:
+`TC001`, as for `string s[] = [true]`).
 
 **`byte` declarations hold byte buffers** (8.10), not typed arrays: `byte x[16]` (variable, field, static field, global) is
 `new byte[16]` (16 zeros), and an array stored in a `byte` declaration - the initializer (`byte x[] = [1, 2, 3]`), a later

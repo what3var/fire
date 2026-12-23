@@ -180,8 +180,9 @@ static void CompileExpr(FcComp* cm, FcExpr* expr) {
             int rank = p->arrayRanks->count;
             int classCode = ClassArrayCode(cm, p->type, rank, cm->enclosingClass, &text);
             if ((classCode & 0x3F) == AE_Untyped) classCode = 0;   /* (an `any[]` parameter types nothing) */
-            if (classCode != 0) EmitWidthIfNeeded(cm, classCode, text);
-            else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(p->type, rank), fcUnitDemandOf(CC_, p->type));
+            /* (TA_Keep: whether a defined array is copied is the business of the parameter it goes to) */
+            if (classCode != 0) EmitWidthIfNeeded(cm, rank == 1 ? classCode | TA_Keep : classCode, text);
+            else EmitWidthIfNeeded(cm, rank == 1 ? fcTrArrayWidthCode(p->type, rank) | TA_Keep : fcTrArrayWidthCode(p->type, rank), fcUnitDemandOf(CC_, p->type));
         }
     }
 }
@@ -533,6 +534,19 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 E_u16(cm, (int)(partMask & 0xFFFF));
                 E_u16(cm, (int)(partMask >> 16));
             }
+            {   /* (a literal without a typed target is an array of its elements' type, a defined one when every element is defined -
+                 * docs/spec/DEFINED_LITERALS.md; with a typed target the declaration types it, as before) */
+                FcLitArray* lit = cm->sh->rr->literalArrays ? (FcLitArray*)fcDictGet(cm->sh->rr->literalArrays, expr) : NULL;
+                if (lit != NULL && lit->element != NULL && lit->ofVar) {
+                    FcTypeRef* et = fcTrCopy(c, lit->element);
+                    const char* text = NULL;
+                    int code;
+                    et->nonNull = lit->defined;
+                    if ((code = ClassArrayCode(cm, et, 1, cm->enclosingClass, &text)) != 0 && (code & 0x3F) != AE_Untyped) EmitWidthIfNeeded(cm, code | TA_Literal, text);
+                    else if (code == 0 && (code = fcTrArrayWidthCode(et, 1)) != 0 && (code & 0x3F) != AE_U8 && (code & 0x3F) != AE_Word)
+                        EmitWidthIfNeeded(cm, code | TA_Literal, fcUnitDemandOf(c, et));
+                }
+            }
             break;
         }
         case EK_InterpolatedStringExpr: {
@@ -744,7 +758,7 @@ static void CompileLambda(FcComp* cm, FcLambdaExpr* lambda) {
                 }
             }
         }
-        EmitLambdaParamChecks(cm, inner, typedParams);
+        EmitLambdaParamChecks(cm, inner, typedParams, (FcStmt*)lambda->body, false);
         sigParams = typedParams;
     }
     for (i = 0; i < lambda->body->statements->count; i++) CompileStmt(inner, (FcStmt*)lambda->body->statements->items[i]);
@@ -882,7 +896,7 @@ static void CompileMethodRef(FcComp* cm, FcExpr* site, const FcMethodRef* ref) {
         fcListAdd(c, params, p);
         fcChunkMarkLocalName(c, inner->chunk, 0, i, p->name);
     }
-    EmitLambdaParamChecks(cm, inner, params);
+    EmitLambdaParamChecks(cm, inner, params, NULL, true);
     if (!ref->isStatic && !ref->isBase) E_op(inner, OP_LoadThis);
     for (i = 0; i < n; i++) { E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i); }
     E_op(inner, OP_OverloadHint);   /* (binding: exactly this overload - not FIRE_NO_OVERLOAD_HINTS) */
@@ -1232,7 +1246,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
                 int rank = elem->arrayRank;
                 elem = fcTrCopy(CC_, elem);
                 elem->arrayRank = 0;
-                EmitVariableTyping(cm, fcTrArrayWidthCode(elem, rank), fcUnitDemandOf(CC_, elem), elem, rank);
+                EmitVariableTypingMode(cm, fcTrArrayWidthCode(elem, rank), fcUnitDemandOf(CC_, elem), elem, rank, TA_Keep);   /* (the receiver is the array itself, never a copy) */
             }
         }
         callCopyMask = CompileArgs(cm, call->args, true, fcRpForMethod(cm, me->name, call->args->count));
@@ -1407,7 +1421,7 @@ static void CompileWith(FcComp* cm, FcWithExpr* with) {
             EmitLambdaStoreCheck(cm, set->value);
             claim = MayBeUnclaimed(cm, set->value);
         }
-        EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, set->name), fcRpFieldUnit(cm, set->name));
+        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, set->name), fcRpFieldUnit(cm, set->name));
         E_op(cm, OP_InitNext);
         if (claim) EmitSetFieldClaim(cm, set->name, false);
         else { E_op(cm, OP_SetField); E_u16(cm, E_str(cm, set->name)); }
@@ -1446,7 +1460,7 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
                 EmitLambdaStoreCheck(cm, a->value);
                 EmitClaimToScope(cm, 0xFFFF, MayBeUnclaimed(cm, a->value), false);
             }
-            EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, me->name), fcRpFieldUnit(cm, me->name));
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, me->name), fcRpFieldUnit(cm, me->name));
             E_op(cm, OP_SetStaticField);
             E_u16(cm, E_str(cm, staticTargetRef->className));
             E_u16(cm, E_str(cm, me->name));
@@ -1494,7 +1508,7 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
         E_op(cm, OP_LoadThis);
         CompileExpr(cm, a->value);
         EmitLambdaStoreCheck(cm, a->value);
-        EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
+        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
         EmitSetFieldClaim(cm, id->name, IsSetterClaim(cm, a));
         return;
     }
@@ -1504,13 +1518,13 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
         case RR_Local:
             EmitCheckUnitIfNeeded(cm, r->requiredUnit);
             EmitVariableTyping(cm, r->width, r->requiredUnit, r->arrayElem, r->arrayRank);
-            if (!r->byRef) EmitClaimToScope(cm, r->depth, MayBeUnclaimed(cm, a->value), r->depth > 0);
+            if (!r->byRef) EmitClaimToScope(cm, r->depth, MayBeUnclaimed(cm, a->value) || r->arrayRank == 1, r->depth > 0);   /* (rank 1: the copy of a defined array for a plain declaration) */
             EmitStoreVariable(cm, r);
             break;
         case RR_Global:
             EmitCheckUnitIfNeeded(cm, r->requiredUnit);
             EmitVariableTyping(cm, r->width, r->requiredUnit, r->arrayElem, r->arrayRank);
-            EmitClaimToScope(cm, 0xFFFF, MayBeUnclaimed(cm, a->value), cm->currentScopeDepth > 0 && cm->isTopLevelCode);
+            EmitClaimToScope(cm, 0xFFFF, MayBeUnclaimed(cm, a->value) || r->arrayRank == 1, cm->currentScopeDepth > 0 && cm->isTopLevelCode);
             E_op(cm, OP_StoreGlobal);
             E_u16(cm, r->slot);
             break;
@@ -1518,7 +1532,7 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
         case RR_Extern: fcCompNotSupported(cm, "Cannot assign to '%s' - it is a function declared extern.", r->name);
         case RR_StaticMember:
             EmitClaimToScope(cm, 0xFFFF, MayBeUnclaimed(cm, a->value), false);   /* (a static field belongs to the program, as `C.f = ...`) */
-            EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
             E_op(cm, OP_SetStaticField);
             E_u16(cm, E_str(cm, r->className));
             E_u16(cm, E_str(cm, id->name));
@@ -1526,7 +1540,7 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
         case RR_ImplicitThisMember:
             E_op(cm, OP_LoadThis);
             E_op(cm, OP_Swap);
-            EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
             if (cm->accessor != 0) { EmitSetFieldAccessor(cm, id->name); break; }
             E_op(cm, OP_SetField);
             E_u16(cm, E_str(cm, id->name));
@@ -1546,17 +1560,17 @@ static void CompileMemberStore(FcComp* cm, FcAssignExpr* a, const char* name) {
         EmitLambdaStoreCheck(cm, a->value);
         setterValue = IsSetterClaim(cm, a);
         if (setterValue || MayBeUnclaimed(cm, a->value)) {
-            EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, name), fcRpFieldUnit(cm, name));
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), fcRpFieldUnit(cm, name));
             EmitSetFieldClaim(cm, name, setterValue);
             return;
         }
         if (cm->accessor != 0) {
-            EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, name), NULL);
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), NULL);
             EmitSetFieldAccessor(cm, name);
             return;
         }
     }
-    EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, name), fcRpFieldUnit(cm, name));
+    EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), fcRpFieldUnit(cm, name));
     E_op(cm, OP_SetField);
     E_u16(cm, E_str(cm, name));
 }
@@ -1626,7 +1640,7 @@ static void CompileTakeAssign(FcComp* cm, FcIdentifierExpr* id, FcUnaryExpr* tak
             break;
         case RR_StaticMember:
             EmitTakeToScope(cm, 0xFFFF, take->op == UOP_TryTake);
-            EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
             E_op(cm, OP_SetStaticField);
             E_u16(cm, E_str(cm, r->className));
             E_u16(cm, E_str(cm, id->name));
@@ -1635,7 +1649,7 @@ static void CompileTakeAssign(FcComp* cm, FcIdentifierExpr* id, FcUnaryExpr* tak
             E_op(cm, OP_LoadThis);
             E_op(cm, OP_Swap);
             E_op(cm, take->op == UOP_TryTake ? OP_TryTakeToObject : OP_TakeToObject);
-            EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
             E_op(cm, OP_SetField);
             E_u16(cm, E_str(cm, id->name));
             break;
@@ -1674,7 +1688,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
             if (!e->isPrefix) E_op(cm, OP_Dup);
             EmitLoadConst(cm, fcMakeInt(c, 1));
             E_op(cm, addSubOp);
-            EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, me->name), fcRpFieldUnit(cm, me->name));
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, me->name), fcRpFieldUnit(cm, me->name));
             E_op(cm, OP_SetStaticField); E_u16(cm, classNameConstIdx); E_u16(cm, fieldNameConstIdx);
             if (!e->isPrefix) E_op(cm, OP_Pop);
             return;
@@ -1686,7 +1700,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
         EmitLoadConst(cm, fcMakeInt(c, 1));
         E_op(cm, addSubOp);
         if (!e->isPrefix) E_op(cm, OP_RotateUnderTop);
-        EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, me->name), fcRpFieldUnit(cm, me->name));
+        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, me->name), fcRpFieldUnit(cm, me->name));
         E_op(cm, OP_SetField); E_u16(cm, E_str(cm, me->name));
         if (!e->isPrefix) E_op(cm, OP_Pop);
         return;
@@ -1714,7 +1728,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
         if (!e->isPrefix) E_op(cm, OP_Dup);
         EmitLoadConst(cm, fcMakeInt(c, 1));
         E_op(cm, addSubOp);
-        EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
+        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
         E_op(cm, OP_SetStaticField); E_u16(cm, classNameConstIdx); E_u16(cm, fieldNameConstIdx);
         if (!e->isPrefix) E_op(cm, OP_Pop);
         return;
@@ -1727,7 +1741,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
         EmitLoadConst(cm, fcMakeInt(c, 1));
         E_op(cm, addSubOp);
         if (!e->isPrefix) E_op(cm, OP_RotateUnderTop);
-        EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
+        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
         E_op(cm, OP_SetField); E_u16(cm, E_str(cm, id->name));
         if (!e->isPrefix) E_op(cm, OP_Pop);
         return;

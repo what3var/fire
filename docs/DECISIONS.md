@@ -557,6 +557,43 @@ Stand: Punkt 1-3 entschieden, nicht gebaut. Zur linq-Frage gemessen: `OrderBy`/`
 Arrays und Listen schon, sie verändern das Original nicht und liefern ein `Query<T>`; es fehlen ein eigener sortierter Typ, `ThenBy` und
 die verzögerte Ausführung.
 
+**Umgesetzt (Defined-Literale, `var`-Regel, Kopierregeln)** (23.12.2026, [DEFINED_LITERALS](spec/DEFINED_LITERALS.md) Abschnitt 7 "As built",
+SPEC 8.4.2; Fälle native/5679, 5680, types/3231 bis 3234):
+
+- **Literale** (Punkte 1 bis 3): das Literal eines `var` wird nach seinen Werten typisiert und ist ein defined-Array, wenn jedes Element sicher
+  definiert ist - für alle Elementtypen (Zahlen, `bool`, `char`, `string`, Enums, Klassen). Hat das Literal ein typisiertes Ziel, entscheidet das
+  Ziel (`int b[] = [1, 2]` bleibt ein normales Array). `var x = [1, 2]; int y[] = x` kopiert und warnt (`TC058`).
+- **`var` wird einmal typisiert** (Arrays und einzelne Werte, beide Modi): wird im Gültigkeitsbereich irgendwo `undefined` oder ein nicht sicher
+  definierter Wert zugewiesen (`x = undefined`, `a[i] = v`, `a = anderes`, `&x`, ein `ref`-Argument), gilt das ab dem `var`-Statement: `TC022` an
+  jeder Verwendung, die einen definierten Wert braucht, auch an denen davor und in Schleifen; das Array ist dann von Anfang an ein normales.
+- **Punkt 4:** nichts wird mehr an Ort und Stelle umgewandelt, was jemand hält. Ein defined-Array in eine Deklaration ohne `defined` (Variable,
+  Feld, statisches Feld, Rückgabetyp) wird stillschweigend kopiert; ein normales Array in eine `defined`-Deklaration ist ein Fehler (`TC057`, hinter
+  `any` die `ArgumentException`), `copy b` ist der Weg. Ein Array, das niemand hält (Literal, `new int[n]`, Ergebnis eines Aufrufs, frisches
+  Argument, ein Array des zurückkehrenden Aufrufs), ändert sich ohne Kopie.
+- **Parameter** (Vorschlag Punkte 1 bis 3): ein defined-Array wird in einen `int[]`-Parameter kopiert; die Kopie entfällt, wo die Methode
+  nachweislich nur liest (Elementzugriffe, `Length`/`Count`/`length`, `foreach`); wo die Methode in den Parameter schreibt, warnt der Aufruf
+  (`TC059`).
+- **Zusatz (Literal passt nicht zum Ziel):** `int a[] = ['a']`, `int bad[] = [1, "z"]`, `Dog d[] = [new Dog(), "rex"]` sind jetzt Fehler der
+  Typprüfung (`TC001`/`TC002`/`TC003`), wie `string s[] = [true]`.
+- **Neu dazu, weil sonst nicht benutzbar:** `defined int[]` als Rückgabetyp einer Methode oder Typ einer Property (`defined float[] Normal()`).
+  Ohne ihn kann keine Methode ein defined-Array an einen Aufrufer geben, den die Typprüfung verfolgen kann.
+
+Abweichungen und offene Fragen an den Besitzer:
+
+1. **Literal hinter `any`** (`any x = [1, 2]`): DEFINED_LITERALS Abschnitt 3 nennt `any` neben `var`. Gebaut ist nur `var`; hinter `any` bleibt das
+   Literal das Array ohne Elementtyp. Mit Typisierung nach Werten änderten 19 bestehende Fälle ihre Ausgabe: ein solches Array wandelt sich nicht
+   mehr in eine `byte[]`- oder `int[16][]`-Deklaration, wählt die Überladung `int[]` statt `any[]` (ARRAY_OVERLOADS Abschnitt 7 und die Fälle 5661,
+   5663, 5674 sagen das Gegenteil), und JSON schreibt `3.0` für die `3` in `[0.1, 3]`. Es ist eine Bedingung im Compiler (`FcLitArray.ofVar`).
+2. **`var` mit unbekanntem Startwert** (`var n = buffer.length`, Ergebnis einer nativen Funktion, ein Wert aus `any`): bleibt so unbekannt wie
+   bisher, ohne Meldung. Wörtlich nach der Regel ("von dem wir nicht sicher wissen, dass er defined ist") wären das 306 neue `TC022` im Repository,
+   fast alle für Werte, die nie `undefined` sind. Deklarierte Variablen (`int n = 0`) behalten die bisherige Regel.
+3. **Migration:** die spark-Erweiterungen `blocks` und `mesh` gaben an 35 Stellen normale Arrays an `defined float[]`-Parameter (bisher an Ort und
+   Stelle umgewandelt); ihre Vektor-Hilfsmethoden liefern jetzt `defined float[]`. 14 neue `TC022`-Warnungen durch die `var`-Regel (Pakete `ui`,
+   `usb`, spark `services`, `ext/markdown`, `ext/markup`).
+
+Grenzen: Arrays ab Rang 2 und `T a[]` eines Typparameters behalten die alte Regel (innere Arrays werden an Ort und Stelle defined);
+`copy!defined int[] b` ergibt weiterhin kein defined-Array.
+
 **Nachfrage:** linq um `IOrderedEnumerable<T>`, `ThenBy`/`ThenByDescending`, `Order()`/`OrderDescending()` und verzögertes Sortieren wie in C#
 erweitern?
 

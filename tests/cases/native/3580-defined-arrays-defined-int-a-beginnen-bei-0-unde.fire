@@ -25,10 +25,11 @@ print(d.vals[3] + " " + d.counts[3] + " " + D.Sum(d.vals))
 any u = undefined
 try { a[0] = u } catch (ArgumentException e) { print("undefined into a defined array") }
 int b[] = [1, undefined, 3]
-defined int c[] = b
+defined int c[] = copy b
 print(c[1] + " " + b[1])
 int plain[] = c
-try { plain[2] = u } catch (ArgumentException e) { print("still defined") }
+plain[2] = u
+print(plain[2] + " " + c[2])
 defined int m[][] = new int[2][3]
 print(m[1][2])
 int[8] small[3]

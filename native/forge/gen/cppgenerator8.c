@@ -285,11 +285,16 @@ static FgStep xTypeArray(FgSC* x) {
             if (ins->a[1] > 1)   /* (the arrays above the innermost ones carry their element type too) */
                 E("(void)(typeArray(%s, %d, %d, %s, 1)%s);", s, fgAeTypeOf(ins->a[0]), ins->a[1], TypeArrayUnitArgs(g, x->chunk, ins->a[2], ins->a[0]),
                   TypeArrayOuter(g, s, ins->a[0], ins->a[1], ins->a[2] == 0xFFFF ? NULL : fgConstStr(x->chunk, ins->a[2])));
-            else
-            E("typeArray(%s, %d, %d, %s, 1);", s, fgAeTypeOf(ins->a[0]), ins->a[1], TypeArrayUnitArgs(g, x->chunk, ins->a[2], ins->a[0]));
+            else   /* (rank 1: a defined array and a plain declaration, a[4] the mode of the site - typeArrayAt, docs/spec/DEFINED_LITERALS.md) */
+            {
+                const char* list = OwnerList();
+                E("%s = typeArrayAt(%s, %d, 1, %s, %d, &%s, %s);", s, s, fgAeTypeOf(ins->a[0]), TypeArrayUnitArgs(g, x->chunk, ins->a[2], ins->a[0]), ins->a[4] & 6, list,
+                    (ins->a[4] & 1) ? fcFmt(g->c, "&%s", ScopeList()) : "NULL");
+            }
         }
         Check();
-        if (known) { SetT(d - 1, TypeOf(KindArr, ins->a[0]) | NullableBit); g->kindsKept = true; }
+        /* (a site that keeps a defined array for a plain declaration, a[4] & 2: the value is not known to be the plain array - its type stays what it was) */
+        if (known && !((ins->a[4] & 2) && !fgAeIsDefined(ins->a[0]))) { SetT(d - 1, TypeOf(KindArr, ins->a[0]) | NullableBit); g->kindsKept = true; }
         else if (classArr != -1) { SetT(d - 1, classArr); g->kindsKept = true; }
         return Next();
     }

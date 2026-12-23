@@ -398,16 +398,25 @@ static FcConst* DefinedZeroOf(FcComp* cm, const FcTypeRef* type) {
 }
 
 static void EmitWidthIfNeeded(FcComp* target, int widthCode, const char* unit);
+/* the mode of a TypeArray (the bits above the rank, feature level 5): a parameter - a fresh argument is nobody else's; a parameter of a method proven
+ * only to read the array - a defined array stays; an array literal typed by its values */
+#define TA_Param (1 << 20)
+#define TA_Keep (2 << 20)
+#define TA_Literal (4 << 20)
 static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass* owner, const char** text);
+/* the typing before a store into a field named `name` (the hint by the name; the store itself checks with the field's own declaration and makes
+ * the copy of a defined array for a plain field, owned by the object - vmFieldStore, FieldArrayCheck): nothing is copied here */
+static int FieldStoreWidth(FcComp* cm, const char* name) { int w = fcRpFieldWidth(cm, name); return (w & 0x10000) != 0 && ((w >> 8) & 0xFF) == 1 ? w | TA_Keep : w; }
 static FcList* OverloadSigsOf(FcComp* cm, FcList* parms, FcRtClass* owner);
 static const char* OverloadSigOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner);
 
-static void EmitVariableTyping(FcComp* cm, int width, const char* unit, FcTypeRef* arrayElem, int arrayRank) {
+static void EmitVariableTypingMode(FcComp* cm, int width, const char* unit, FcTypeRef* arrayElem, int arrayRank, int mode) {
     const char* text = NULL;
     int code;
-    if (arrayElem != NULL && (code = ClassArrayCode(cm, arrayElem, arrayRank, cm->enclosingClass, &text)) != 0) EmitWidthIfNeeded(cm, code, text);
-    else EmitWidthIfNeeded(cm, width, unit);
+    if (arrayElem != NULL && (code = ClassArrayCode(cm, arrayElem, arrayRank, cm->enclosingClass, &text)) != 0) EmitWidthIfNeeded(cm, arrayRank == 1 ? code | mode : code, text);
+    else EmitWidthIfNeeded(cm, (width & 0x10000) != 0 && ((width >> 8) & 0xFF) == 1 ? width | mode : width, unit);
 }
+static void EmitVariableTyping(FcComp* cm, int width, const char* unit, FcTypeRef* arrayElem, int arrayRank) { EmitVariableTypingMode(cm, width, unit, arrayElem, arrayRank, 0); }
 
 static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass* owner, const char** text) {
     *text = NULL;
@@ -737,7 +746,7 @@ static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr,
         fcChunkOp(c, compiler->chunk, OP_CallProtoWithThis);
         fcChunkU16(c, compiler->chunk, protoIdx);
         fcChunkByte(c, compiler->chunk, 0);
-        EmitWidthIfNeeded(compiler, fcRpFieldWidth(compiler, si->field), fcRpFieldUnit(compiler, si->field));
+        EmitWidthIfNeeded(compiler, FieldStoreWidth(compiler, si->field), fcRpFieldUnit(compiler, si->field));
         fcChunkOp(c, compiler->chunk, OP_SetStaticFieldOnInit);
         fcChunkU16(c, compiler->chunk, E_str(compiler, si->cls->name));
         fcChunkU16(c, compiler->chunk, E_str(compiler, si->field));
@@ -1775,7 +1784,9 @@ static uint32_t RefMaskOf(FcComp* cm, FcList* parms) {
 static void EmitCheckUnitIfNeeded(FcComp* target, const char* unit);
 static void EmitStoreVariable(FcComp* cm, const FcResolvedRef* local);
 
-static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms) {
+/* body: the body the parameters belong to (fcArrayParamUse: an array parameter it only reads keeps a defined array, another one gets a copy); NULL: not
+ * known - a copy; keepAll: a wrapper that only passes its arguments on (a method reference) */
+static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms, FcStmt* body, bool keepAll) {
     FcCtx* c = CC_;
     int i;
     (void)cm;
@@ -1793,14 +1804,20 @@ static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms) {
         FcLambdaParam* p = (FcLambdaParam*)parms->items[i];
         int arrayCode, paramClassArray;
         const char* paramClassText = NULL;
+        bool copies = false;
         if (p->byRef || p->arrayRanks->count == 0 || (p->type && fcUnitDemandOf(c, p->type) != NULL)) continue;
         arrayCode = p->type ? fcTrArrayWidthCode(p->type, p->arrayRanks->count) : 0;
         paramClassArray = ClassArrayCode(inner, p->type, p->arrayRanks->count, inner->enclosingClass, &paramClassText);
         if (arrayCode != 0 || paramClassArray != 0) {
             E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
-            if (paramClassArray != 0) EmitWidthIfNeeded(inner, paramClassArray, paramClassText);
-            else EmitWidthIfNeeded(inner, arrayCode, NULL);
+            {
+                int mode = p->arrayRanks->count == 1 ? TA_Param | (keepAll || fcArrayParamUse(body, p->name) == 0 ? TA_Keep : 0) : 0;
+                if (paramClassArray != 0) EmitWidthIfNeeded(inner, paramClassArray | mode, paramClassText);
+                else EmitWidthIfNeeded(inner, arrayCode | mode, NULL);
+                copies = mode != 0 && (mode & TA_Keep) == 0;
+            }
             E_op(inner, OP_StoreLocal); E_u16(inner, 0); E_u16(inner, i);
+            if (copies) { E_op(inner, OP_ClaimToScope); E_u16(inner, 0); E_u8(inner, 1); }   /* (the copy of a defined array belongs to the call) */
             E_op(inner, OP_Pop);
         }
     }
@@ -1887,10 +1904,15 @@ static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms) {
 static void EmitWidthIfNeeded(FcComp* target, int widthCode, const char* unit) {
     if (widthCode == 0) return;
     if ((widthCode & 0x10000) != 0) {
+        int rank = (widthCode >> 8) & 0xFF, mode = (widthCode >> 20) & 0x7;
         E_op(target, OP_TypeArray);
-        if (((widthCode >> 8) & 0xFF) > 1 || (widthCode & 0x3F) == AE_Untyped) fcChunkUseFeature(target->chunk, FC_LEVEL_FullTypeOverloads);   /* (an array of arrays carries the type of its elements) */
+        if (rank > 1 || (widthCode & 0x3F) == AE_Untyped) fcChunkUseFeature(target->chunk, FC_LEVEL_FullTypeOverloads);   /* (an array of arrays carries the type of its elements) */
+        /* (a defined array and a plain declaration: a copy, nothing in place - an older VM would convert the array of the caller; the mode of the
+         * site in the bits above the rank: TA_Param, TA_Keep, TA_Literal - docs/spec/DEFINED_LITERALS.md, BYTECODE.md level 5) */
+        if (rank == 1 && (widthCode & 0x3F) != AE_U8 && (widthCode & 0x3F) != AE_Word && (widthCode & 0x3F) != AE_Untyped) fcChunkUseFeature(target->chunk, FC_LEVEL_DefinedArrays);
+        else mode = 0;
         E_u8(target, widthCode & 0xFF);
-        E_u8(target, (widthCode >> 8) & 0xFF);
+        E_u8(target, rank | (mode << 4));
         E_u16(target, unit == NULL ? 0xFFFF : E_str(target, unit));
         return;
     }
@@ -1995,7 +2017,7 @@ static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcB
     }
     for (i = 0; i < parms->count; i++) fcChunkMarkLocalName(c, inner->chunk, 0, i, ((FcLambdaParam*)parms->items[i])->name);
     if (typeParams && typeParams->count > 0) E_op(inner, OP_TakeCallTypeArgs);
-    EmitLambdaParamChecks(cm, inner, parms);
+    EmitLambdaParamChecks(cm, inner, parms, (FcStmt*)body, false);
     for (i = 0; i < body->statements->count; i++) CompileStmt(inner, (FcStmt*)body->statements->items[i]);
     EmitLoadConst(inner, fcMakeUndefined(c));
     EmitReturnGuard(inner);
@@ -2194,7 +2216,7 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
     if (headerLine > 0) fcChunkMarkLine(c, inner->chunk, CurrentSourceIndex(inner), headerLine);
     if (ctor) {
         for (i = 0; i < ctor->params->count; i++) fcChunkMarkLocalName(c, inner->chunk, 0, i, ((FcLambdaParam*)ctor->params->items[i])->name);
-        EmitLambdaParamChecks(cm, inner, ctor->params);
+        EmitLambdaParamChecks(cm, inner, ctor->params, NULL, false);
     }
     if (rc->base != NULL) {
         FcList* baseArgs = ctor ? ctor->baseArgs : NULL;
@@ -2214,7 +2236,7 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
         if (TryGetConstantInitializer(initProto, &constant)) {
             if (!fieldsMayBeTouched && constant->kind == CK_Undefined) continue;
             EmitLoadConst(inner, constant);
-            EmitWidthIfNeeded(inner, fcRpFieldWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
+            EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
             E_op(inner, OP_SetFieldOnThis);
             E_u16(inner, E_str(inner, fieldName));
             continue;
@@ -2224,7 +2246,7 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
         E_op(inner, OP_CallProtoWithThis);
         E_u16(inner, protoIdx);
         E_u8(inner, 0);
-        EmitWidthIfNeeded(inner, fcRpFieldWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
+        EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
         E_op(inner, OP_SetFieldOnThis);
         E_u16(inner, E_str(inner, fieldName));
         fieldsMayBeTouched = true;
@@ -2302,7 +2324,8 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
                 }
                 EmitWidthIfNeeded(cm, widthCode, vd->type ? fcUnitDemandOf(c, vd->type) : NULL);
             }
-            if (vd->initializer != NULL ? MayBeUnclaimed(cm, vd->initializer) : autoArrayAlloc) EmitClaimToScope(cm, 0, true, false);
+            /* (a declared array of rank 1: a defined array given to a plain declaration is a copy - it belongs to this scope, like a fresh value) */
+            if (vd->initializer != NULL ? MayBeUnclaimed(cm, vd->initializer) || (vd->arrayRanks->count == 1 && vd->type != NULL && !fcTrIsInferred(vd->type)) : autoArrayAlloc) EmitClaimToScope(cm, 0, true, false);
             fcChunkMarkDeclaredName(c, CH_, E_here(cm), vd->name);
             E_op(cm, OP_DeclareLocal);
             if (vd->initializer != NULL) EmitReleaseTemps(cm, vd->initializer);
@@ -2323,8 +2346,10 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
                 if (cm->returnArray) {
                     const char* returnArrayText = NULL;
                     int returnArrayCode;
-                    if ((returnArrayCode = ClassArrayCode(cm, cm->returnArray, cm->returnArrayRank, cm->enclosingClass, &returnArrayText)) != 0) EmitWidthIfNeeded(cm, returnArrayCode, returnArrayText);
-                    else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(cm->returnArray, cm->returnArrayRank), fcUnitDemandOf(c, cm->returnArray));
+                    /* (TA_Param: an array of the returning call itself is nobody else's - it becomes what the return type says in place, without a copy) */
+                    int returnMode = cm->returnArrayRank == 1 ? TA_Param : 0;
+                    if ((returnArrayCode = ClassArrayCode(cm, cm->returnArray, cm->returnArrayRank, cm->enclosingClass, &returnArrayText)) != 0) EmitWidthIfNeeded(cm, returnArrayCode | returnMode, returnArrayText);
+                    else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(cm->returnArray, cm->returnArrayRank) | returnMode, fcUnitDemandOf(c, cm->returnArray));
                 }
             } else EmitLoadConst(cm, fcMakeUndefined(c));
             EmitReturnGuard(cm);

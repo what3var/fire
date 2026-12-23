@@ -466,14 +466,14 @@ namespace SparkBlocks {
         static string Three(defined float v[]) { return SparkBlocks.ModelData.N(v[0]) + " " + SparkBlocks.ModelData.N(v[1]) + " " + SparkBlocks.ModelData.N(v[2]) }
 
         // three numbers ("1 2.5 -3"); undefined: not three numbers
-        public static float[] ParseThree(string text) {
+        public static defined float[] ParseThree(string text) {
             var parts = new List<string>()
             foreach (p in text.Replace(",", " ").Split(" ")) {
                 string s = p
                 if (s.Trim() != "") { parts.Add(s.Trim()) }
             }
             if (parts.Count != 3) { return undefined }
-            var r = new float[3]
+            defined float r[] = new float[3]
             for (var i = 0; i < 3; i = i + 1) {
                 string s = parts[i]
                 if (!SparkBlocks.ModelEditor.Number(s)) { return undefined }

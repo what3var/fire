@@ -1,0 +1,21 @@
+undefined 1
+plain defined
+undefined 2
+True plain 1
+plain 1
+True defined
+1
+3
+40 40 1 50
+An array of int cannot be stored where a defined array of int is declared: it would change for everyone who holds it - 'copy x' makes a copy that becomes the defined array.
+An array of int cannot be stored where a defined array of int is declared: it would change for everyone who holds it - 'copy x' makes a copy that becomes the defined array.
+An array of int cannot be stored where a defined array of int is declared: it would change for everyone who holds it - 'copy x' makes a copy that becomes the defined array.
+An array of int cannot be stored where a defined array of int is declared: it would change for everyone who holds it - 'copy x' makes a copy that becomes the defined array.
+undefined
+0 undefined
+0
+7
+0
+defined 5
+5
+plain

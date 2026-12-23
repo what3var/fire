@@ -982,6 +982,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->baseClasses, FC_KEY_STR);
     fcDictInit(c, &t->exprTypes, FC_KEY_PTR);
     fcDictInit(c, &t->numberTypes, FC_KEY_PTR);
+    t->pins = fcListNew(c);
     fcDictInit(c, &t->fieldOwner, FC_KEY_PTR);
     fcDictInit(c, &t->otherFieldNames, FC_KEY_STR);
     fcDictInit(c, &t->fieldBad, FC_KEY_PTR);
@@ -1029,6 +1030,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
         if (t->source >= t->reportFrom) { CheckLambdaReturnTypes(t, stmt); CheckTypeArguments(t, stmt); }
     }
     ReportPendingVars(t, (FcDict*)t->scopes->items[0]);
+    PinFinish(t, NULL, true);
     ReportStoredTemporaries(t);
     CheckBlockTakeLocals(t, program);
     TnFlushParserNotes(t);
@@ -2030,3 +2032,26 @@ static void Derive(FcTC* t, FcResolveResult* resolved) {
 
 /* the types of the expressions (TypeChecker._exprTypes: what a write of a field gave, DeriveFields) */
 static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type) { if (t->deriveDefined) fcDictPut(&t->exprTypes, expr, (void*)type); }
+
+/* ---- what a method does with an array parameter (fcArrayParamUse, resolver.c): the body of the method a parameter belongs to ---- */
+static void ParamBodiesVisit(void* self, FcNodeTag tag, void* node) {
+    FcTC* t = (FcTC*)self;
+    int i;
+    if (tag != FN_STMT || ((FcStmt*)node)->kind != SK_MethodDecl) return;
+    {
+        FcMethodDecl* m = (FcMethodDecl*)node;
+        if (m->body == NULL || m->params == NULL) return;
+        for (i = 0; i < m->params->count; i++) fcDictPut(t->paramBodies, m->params->items[i], m->body);
+    }
+}
+/* 0: the method only reads the array, 1: it passes it on or it is not known, 2: it writes into it */
+static int ParamArrayUse(FcTC* t, FcLambdaParam* p) {
+    void* body;
+    int i;
+    if (t->paramBodies == NULL) {
+        t->paramBodies = fcDictNew(TC_, FC_KEY_PTR);
+        for (i = 0; i < t->program->count; i++) fcWalkStmt((FcStmt*)t->program->items[i], ParamBodiesVisit, t);
+    }
+    if (p == NULL || !fcDictTry(t->paramBodies, p, &body)) return 1;
+    return fcArrayParamUse((FcStmt*)body, p->name);
+}

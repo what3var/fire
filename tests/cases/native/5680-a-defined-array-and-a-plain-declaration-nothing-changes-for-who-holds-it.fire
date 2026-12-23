@@ -1,0 +1,93 @@
+// docs/spec/DEFINED_LITERALS.md (DECISIONS Nachtrag 22.12.2026, point 4: "B muss natuerlich bleiben wie es ist"): an array never becomes another
+// one for somebody who holds it. A defined array given to a plain declaration (a variable, a field, a parameter, a return type) is copied - the copy
+// is the plain array; a plain array given to a `defined` declaration is an ArgumentException (the checker: TC057) - `copy x` is the way. An array that
+// is nobody else's (just made, a temporary, a fresh argument, the returning call's own) changes in place, without a copy.
+class Box {
+    public int Plain[]
+    public defined int Kept[]
+    public static int Shared[]
+}
+class S {
+    public static string Is(any x) {
+        try { x[0] = undefined } catch (ArgumentException e) { return "defined" }
+        return "plain"
+    }
+    // writes into its array: a defined array of the caller is copied
+    public static undefined Clear(int p[]) { p[0] = undefined }
+    // only reads: nothing is copied (the array stays the caller's defined array)
+    public static int Sum(int p[]) {
+        int t = 0
+        for (int i = 0; i < p.Length; i++) { t += p[i] }
+        return t
+    }
+    // (seen through a second name of the caller's array: the method that only reads has the array itself, the one that writes a copy)
+    public static int Reads(int p[], defined int alias[]) {
+        alias[1] = 40
+        return p[1]
+    }
+    public static int Writes(int p[], defined int alias[]) {
+        alias[1] = 50
+        int r = p[1]
+        p[0] = r
+        return r
+    }
+    public static undefined Wants(defined int p[]) { print(p[0] + p[1]) }
+    // a defined array as what a method gives
+    public static defined int[] Made() {
+        defined int r[] = new int[2]
+        r[1] = 5
+        return r
+    }
+    // the returning call's own array becomes what the return type says, in place
+    public static int[] Loose() {
+        defined int r[] = [8, 9]
+        return r
+    }
+    public static defined int[] Through(any x) { return x }
+}
+defined int e[] = [1, 2]
+// a variable
+int y[] = e
+y[0] = undefined
+print(y[0] + " " + e[0])
+print(S.Is(y) + " " + S.Is(e))
+// an assignment to a declared variable
+int z[] = [5]
+z = e
+z[1] = undefined
+print(z[1] + " " + e[1])
+// fields: the copy belongs to the object, of a static field to the program
+var box = new Box()
+box.Plain = e
+print((box.Plain is from box) + " " + S.Is(box.Plain) + " " + e[0])
+Box.Shared = e
+print(S.Is(Box.Shared) + " " + e[0])
+box.Kept = e
+print((box.Kept == e) + " " + S.Is(box.Kept))
+// parameters
+S.Clear(e)
+print(e[0])
+print(S.Sum(e))
+print(S.Reads(e, e) + " " + S.Writes(e, e) + " " + e[0] + " " + e[1])
+// a plain array where a defined one is declared: the array of the caller is not changed
+int b[] = [1, undefined]
+any hidden = b
+try { defined int bad[] = hidden } catch (ArgumentException x) { print(x.Message) }
+try { S.Wants(hidden) } catch (ArgumentException x) { print(x.Message) }
+try { box.Kept = hidden } catch (ArgumentException x) { print(x.Message) }
+try { print(S.Through(hidden)) } catch (ArgumentException x) { print(x.Message) }
+print(b[1])
+// `copy` makes the array that becomes the defined one
+defined int c[] = copy b
+print(c[1] + " " + b[1])
+// nobody else's: in place
+S.Wants(new int[2])
+S.Wants([3, 4])
+defined int fresh[] = new int[3]
+print(fresh[2])
+var made = S.Made()
+print(S.Is(made) + " " + made[1])
+defined int first = made[1]
+print(first)
+print(S.Is(S.Loose()))
+//# name: a defined array and a plain declaration: the copy is the plain array, a plain array is no defined one, nothing changes for who holds it

@@ -1581,6 +1581,8 @@ static bool DefinedAhead(FcParser* p, int offset) {
         at++;
         while (PeekAt(p, at)->type == TT_Dot && PeekAt(p, at + 1)->type == TT_Identifier) at += 2;
     } else return false;
+    /* (`defined Dog[] Kennel()`: a defined array as what a method or a property gives) */
+    if (PeekAt(p, at)->type == TT_LBracket && PeekAt(p, at + 1)->type == TT_RBracket && PeekAt(p, at + 2)->type == TT_Identifier) return true;
     return PeekAt(p, at)->type == TT_Identifier || PeekAt(p, at)->type == TT_Lt;
 }
 

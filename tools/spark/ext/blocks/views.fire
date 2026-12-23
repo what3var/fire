@@ -89,13 +89,13 @@ namespace SparkBlocks {
         }
 
         // A point of the view (x, y view-space, z2 depth) back in the grid; `vector`: a direction (no middle added).
-        float[] Unproject(defined float x1, defined float y2, defined float z2, bool vector) {
+        defined float[] Unproject(defined float x1, defined float y2, defined float z2, bool vector) {
             var m = this.Target.Model
             defined float yaw = this.Yaw * Math.PI / 180.0
             defined float pitch = this.Pitch * Math.PI / 180.0
             defined float y = y2 * Math.Cos(pitch) + z2 * Math.Sin(pitch)
             defined float z1 = -y2 * Math.Sin(pitch) + z2 * Math.Cos(pitch)
-            var r = new float[3]
+            defined float r[] = new float[3]
             r[0] = x1 * Math.Cos(yaw) + z1 * Math.Sin(yaw)
             r[1] = y
             r[2] = -x1 * Math.Sin(yaw) + z1 * Math.Cos(yaw)
@@ -162,8 +162,8 @@ namespace SparkBlocks {
             }
             // (an insertion sort by depth: the faces of a model are a few thousand at most)
             var n = order.Count
-            var keys = new float[n]
-            var idx = new int[n]
+            defined float keys[] = new float[n]
+            defined int idx[] = new int[n]
             for (var i = 0; i < n; i = i + 1) {
                 keys[i] = depth[i]
                 idx[i] = order[i]

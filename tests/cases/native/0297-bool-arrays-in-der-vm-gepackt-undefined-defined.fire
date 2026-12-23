@@ -54,8 +54,8 @@ for (int i = 0; i < big.length; i++) { if (big[i]) { count++ } }
 print(count)
 bool p[] = [true, undefined]
 print(p[1])
-defined bool same[] = p
-print(p[1])
+defined bool same[] = copy p
+print(p[1] + " " + same[1])
 int nums[] = new int[3]
 nums[1] = 7
 print(nums[0] + " " + nums[1] + " " + nums.length)
