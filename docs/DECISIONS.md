@@ -83,7 +83,16 @@ davon nach fire portiert wird, entscheidet der Besitzer.
 "generic IEnumerable" als vergleichstyp einführen 3: Das wäre gut, geht ja gut mit 2 zusammen. 4: Das sollte auf jeden Fall so bleiben 5: Was ist
 mit "den Rest weglassen" gemeint?"**
 
-Stand: (1) bis (3) nicht gebaut, eingereiht; (4) bleibt; (5) offen, Rückfrage beantwortet.
+**Nachfrage zu (5), Besitzer, 23.12.2026** (wörtlich): **"Warte mal.. hatten wir nicht definiert, dass any gecastet werden muss?"**
+
+**Frage:** Soll `any` bei Methoden mit `where` einen Cast verlangen und die Laufzeit den Rest vollständig prüfen? (Gemessen: `M.G(a)` mit `any a`
+und `G<T>(T x) where T is of Animal` meldet nichts, auch strikt nicht; ein `int`-Parameter meldet `TC002`.)
+
+**Antwort des Besitzers, 23.12.2026** (wörtlich): **"Cast verlangen"**
+
+Stand: (1) bis (3) und (5) nicht gebaut, eingereiht; (4) bleibt. Zu (5): ein `any` an einen Parameter, dessen `T` eine Bedingung hat, ist lax eine
+Warnung, strikt ein Fehler (`M.G(a!Animal)`); was der Compiler nicht beweisen konnte (lax, Aufruf auf einem `any` wie `f.Total()`), prüft die Laufzeit
+beim Aufruf, für jede Form der Bedingung. Methodenaufrufe auf `any` bleiben ohne Cast erlaubt.
 
 ### Nachtrag 23.12.2026: Elemente von Listen, Prüfung auf `undefined`, `Sum()`
 
