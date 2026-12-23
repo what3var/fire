@@ -26118,6 +26118,7 @@ static void TaName(FcTypeArgsWalk* k, const char* written, FcList* namespaces, b
 }
 static void TaTypeDeep(FcTypeArgsWalk* k, const FcTypeRef* tr);
 static void TaType(FcTypeArgsWalk* k, const FcTypeRef* tr) {
+    FcTC* t = k->t;
     void* v;
     int i;
     int kind = fcDictTry(&k->kinds, tr, &v) ? (int)(intptr_t)v - 1 : TA_Declared;
@@ -26130,6 +26131,10 @@ static void TaType(FcTypeArgsWalk* k, const FcTypeRef* tr) {
         if (sig->paramTypes) for (i = 0; i < sig->paramTypes->count; i++) TaTypeDeep(k, (const FcTypeRef*)sig->paramTypes->items[i]);
         return;
     }
+    /* (a declared type, a cast, a test: `Kennel<string> k` can only ever hold undefined - docs/spec/CONSTRAINTS.md 1; `new` and a base are checked where
+     * they are typed) */
+    if (kind != TA_New && kind != TA_Base && tr->typeArgs && tr->typeArgs->count > 0 && TypeParamRef(t, tr->baseName) == NULL)
+        CheckWhere(t, TaTypeParams(t, NameOf(t, tr)), tr->typeArgs, PlainName(t, tr->baseName), tr, k->line);
     if ((kind == TA_Cast || kind == TA_IsOf) && tr->arrayRank > 0 && !tr->anyArgs) return;   /* (`x!List[]`, `is of List[] a`: the syntax has no type arguments there) */
     TaName(k, tr->baseName, tr->namespaces, tr->anyArgs, tr->typeArgs && tr->typeArgs->count > 0, kind, false);
 }
@@ -26146,6 +26151,16 @@ static void TypeArgsVisit(void* self, FcNodeTag tag, void* node) {
     if (tag == FN_STMT) {
         FcStmt* s = (FcStmt*)node;
         k->line = s->line;
+        /* (the type parameters of the place, with their conditions: those of the class and of the member) */
+        if (s->kind == SK_ClassDecl) k->t->cls = (FcClassDecl*)s;
+        else if (s->kind == SK_InterfaceDecl) {
+            FcInterfaceDecl* id = (FcInterfaceDecl*)s;
+            k->t->cls = FC_NEW(k->t->c, FcClassDecl, .h = id->h, .name = id->name, .members = fcListNew(k->t->c), .typeParams = id->typeParams);
+        }
+        if (s->kind == SK_MethodDecl) { k->t->bodyTypeParams = ((FcMethodDecl*)s)->typeParams; k->t->bodyReceiverWhere = ((FcMethodDecl*)s)->receiverWhere; }
+        else if (s->kind == SK_FieldDecl || s->kind == SK_ConstructorDecl || s->kind == SK_DestructorDecl || s->kind == SK_PropertyDecl || s->kind == SK_ClassDecl) {
+            k->t->bodyTypeParams = NULL; k->t->bodyReceiverWhere = NULL;
+        }
         if (s->kind == SK_ClassDecl) { FcList* b = ((FcClassDecl*)s)->baseRefs; if (b) for (i = 0; i < b->count; i++) TaMark(k, (const FcTypeRef*)b->items[i], TA_Base); }
         if (s->kind == SK_InterfaceDecl) { FcList* b = ((FcInterfaceDecl*)s)->baseRefs; if (b) for (i = 0; i < b->count; i++) TaMark(k, (const FcTypeRef*)b->items[i], TA_Base); }
         /* (the variable of a pattern has the type of its test, which is checked there) */
@@ -26163,12 +26178,16 @@ static void TypeArgsVisit(void* self, FcNodeTag tag, void* node) {
 }
 static void CheckTypeArguments(FcTC* t, FcStmt* stmt) {
     FcTypeArgsWalk k;
+    FcClassDecl* cls = t->cls;
+    FcList* bodyTypeParams = t->bodyTypeParams;
+    FcTypeParam* bodyReceiverWhere = t->bodyReceiverWhere;
     memset(&k, 0, sizeof k);
     k.t = t;
     k.line = stmt->line;
     fcDictInit(t->c, &k.kinds, FC_KEY_PTR);
     fcDictInit(t->c, &k.done, FC_KEY_PTR);
     fcWalkStmt(stmt, TypeArgsVisit, &k);
+    t->cls = cls; t->bodyTypeParams = bodyTypeParams; t->bodyReceiverWhere = bodyReceiverWhere;
 }
 
 /* TypeChecker.Run: the warnings to the collector, the errors as a TypeCheckException */
