@@ -1651,11 +1651,13 @@ together with those of the class. It takes no part in the choice of an overload 
 
 **`any` and the conditions** (since 23 December 2026). A value of type `any` for a parameter whose type uses a type parameter with conditions asks
 for a cast, as an `int` parameter does: `Feed(a)` with `any a` and `Feed<T>(T x) where T is of Animal` is `TC002` - a warning in lax mode, an error
-in strict mode - and the message names the cast, `a!Animal` (`a!Animal[]` for a `T x[]`, each alternative where there are several). A `T` without
+in strict mode - and the message names the cast, `a!Animal` (`a!Animal[]` for a `T x[]`, each alternative where there are several). An `any[]` and a
+`List<any>` whose elements have a condition ask for it too: `arr!Animal[]`, and for the list a copy (`copy!List<Animal> l`; no cast makes one of a `List<any>`). A `T` without
 a condition takes `any` as before, and a method call on an `any` receiver needs no cast. What was not proven that way the **run time checks at the
 call**, for every form of a condition: `'Total' asks 'where T is of float' - here 'T' is 'string'.` is an `ArgumentException`. What `T` is it takes from
 the type arguments of the call or of the receiver, else from the arguments: a value, the element type of an array (of one without an element type,
-each element), the type argument of an object (`List<T>`; an object of the raw form has `any`, which satisfies no condition). `undefined` passes. Not
+each element), the type argument of an object (`List<T>`; an object of the raw form has `any`, which satisfies no condition), for a `ref` parameter from what it
+refers to. `undefined` passes. Not
 checked: `where B is of A` where the only trace of `A` is a value (a `Dog` value may have been meant as an `Animal`), a type parameter no argument
 shows, one that shows only in a lambda type or deeper inside a type argument (`List<List<T>>`).
 
@@ -2922,7 +2924,7 @@ n `undefined` elements and is an array of Dog from the start, also where no decl
 with the first value of the enum; `defined Dog d[]` has no zero, so it only takes an array whose elements are all given (`[new Dog("a")]`) -
 `new Dog[2]` there is an `ArgumentException` (`An element of a defined array of Dog cannot be undefined.`). VM and native backend behave the
 same (ArrayElem.Class, natively E_CLASS/TU_CLASS with a table of checks, g_arrClasses). JSON types what it reads for such a field like any other
-assignment. Generic code does the same by the type argument: `T items[]` and `new T[n]` in `class Bag<T>` are an array of Dog for a `Bag<Dog>`, of
+assignment. Generic code does the same by the type argument: `T items[]`, `new T[n]` and (since 23 December 2026) a parameter `T v[]` in `class Bag<T>` are an array of Dog for a `Bag<Dog>`, of
 strings for a `Bag<string>`, of the enum for a `Bag<Color>` (so `List<Dog>`, `Dictionary<string, Dog>`, `List<Color>` hold typed arrays; with an
 enum as the type argument a `T item` takes only a value of that enum or `undefined`). A class whose name is a type parameter of some other generic class or method
 (`class A` next to `class Pair<A, B>`) is typed like any class outside of that class or method: only where the type parameter is in scope does the name mean it.

@@ -1856,6 +1856,15 @@ static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms, FcSt
             E_op(inner, OP_StoreLocal); E_u16(inner, 0); E_u16(inner, i);
             if (copies) { E_op(inner, OP_ClaimToScope); E_u16(inner, 0); E_u8(inner, 1); }   /* (the copy of a defined array belongs to the call) */
             E_op(inner, OP_Pop);
+        } else if (p->arrayRanks->count == 1 && p->type && p->type->arrayRank == 0 && p->type->pointerDepth == 0 && p->type->typeArgs == NULL && p->type->unit == NULL && !p->type->nonNull) {
+            /* (`T v[]`: the array is one of the type argument - an `int v[]` types and checks its array too; `f.Total<float>(["Ann"])` through `any`) */
+            const char* paramText = TypeArgText(inner, p->type, inner->enclosingClass, NULL, 0);
+            if (paramText[0] == '$') {
+                E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
+                E_op(inner, OP_TypeArrayOfParam);
+                E_u16(inner, E_str(inner, paramText));
+                E_op(inner, OP_Pop);
+            }
         }
     }
     for (i = 0; i < parms->count; i++) {
@@ -2032,7 +2041,8 @@ static bool fcReadingMethodsOf(FcCtx* c, FcList* parms, FcBlockStmt* body);
 /* ---- the conditions of the type parameters at run time (CheckWhere, feature level 8; SPEC 5.8) ----
  * The text: method \x01 type parameter \x01 its conditions as written \x01 `$k@` / `$k@Class` \x01 the conditions \x01 the places its type shows in.
  * Conditions: alternatives `|` of `&`, each a letter and its text - W<number>, I<unit>, C, L, A, T<type argument text> (`T$0@` another type parameter,
- * behind \x02 a place its type shows in). Places, by `;`: V<slot> a value (none where its guard asks all of it), E<slot>,<rank> an array, G<slot>,<k>,<class> an object of a generic type. */
+ * behind \x02 a place its type shows in). Places, by `;`: V<slot> a value (none where its guard asks all of it), E<slot>,<rank> an array, G<slot>,<k>,<class> an object of a generic type;
+ * small letters (level 9): of a `ref` parameter - what it refers to; no guard asks its value, so the place is always there. */
 static const char* WhereCondText(FcComp* inner, const FcTypeConstraint* tc, FcList* parms);
 static const char* WherePlaces(FcComp* inner, const char* tpName, FcList* parms, bool typesOnly, bool guarded) {
     FcCtx* c = inner->c;
@@ -2044,16 +2054,19 @@ static const char* WherePlaces(FcComp* inner, const char* tpName, FcList* parms,
         const FcTypeRef* type = p->type;
         int rank;
         const char* sep = b.len ? ";" : "";
-        if (p->byRef || type == NULL || type->pointerDepth > 0 || type->lambdaSignature != NULL) continue;
+        if (type == NULL || type->pointerDepth > 0 || type->lambdaSignature != NULL) continue;
         rank = p->arrayRanks->count + type->arrayRank;
         if (streq0(type->baseName, tpName)) {
-            if (rank > 0) { if (typesOnly && (rank > 1 || b.len)) continue; fcBufFmt(&b, "%sE%d,%d", sep, i, rank); }
-            else if (!typesOnly && !guarded) fcBufFmt(&b, "%sV%d", sep, i);
+            if (rank > 0) { if (typesOnly && (rank > 1 || b.len)) continue; fcBufFmt(&b, "%s%c%d,%d", sep, p->byRef ? 'e' : 'E', i, rank); }
+            else if (!typesOnly && (!guarded || p->byRef)) fcBufFmt(&b, "%s%c%d", sep, p->byRef ? 'v' : 'V', i);
+            else continue;
+            if (p->byRef) fcChunkUseFeature(inner->chunk, FC_LEVEL_TypeArgArrays);
         } else if (rank == 0 && type->typeArgs)
             for (k = 0; k < type->typeArgs->count; k++) {
                 const FcTypeRef* a = (const FcTypeRef*)type->typeArgs->items[k];
                 if (!streq0(a->baseName, tpName) || a->arrayRank > 0 || a->pointerDepth > 0 || a->lambdaSignature || (typesOnly && b.len)) continue;
-                fcBufFmt(&b, "%sG%d,%d,%s", b.len ? ";" : "", i, k, fcResolveNewTarget(c, type, type->typeArgs->count, fcKnownOf(inner, fcKnownClassOrInterface)));
+                if (p->byRef) fcChunkUseFeature(inner->chunk, FC_LEVEL_TypeArgArrays);
+                fcBufFmt(&b, "%s%c%d,%d,%s", b.len ? ";" : "", p->byRef ? 'g' : 'G', i, k, fcResolveNewTarget(c, type, type->typeArgs->count, fcKnownOf(inner, fcKnownClassOrInterface)));
             }
     }
     return fcBufDone(c, &b);

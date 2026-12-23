@@ -19,9 +19,14 @@ static FcList* xItemsS(FgSC* x, int first, int count, bool refs) {
 }
 #define ITEMS(first, count, refs) xItemsS(x, (first), (count), (refs))
 /* ---- CheckWhere (feature level 8; the text: compiler.c EmitWhereChecks, the test: fire_rt.h FireWhere) ---- */
+/* the parameter of a place; a small letter: a `ref` parameter, what it refers to */
+static const char* xWhereSlot(FgSC* x, const char* place) {
+    const char* v = Var(g, st, 0, atoi(place + 1), locals);
+    return place[0] >= 'a' ? fcFmt(g->c, "derefArg(%s)", v) : v;
+}
 /* the type argument a place gives (NULL: none); `v`: the parameter */
 static const char* xWherePlaceTArg(FgSC* x, const char* place, const char* v) {
-    if (place[0] == 'E') return TArgOfExpr(g, "$array", 0, fcFmt(g->c, "objAt(%s)", v));
+    if ((place[0] & 0x5F) == 'E') return TArgOfExpr(g, "$array", 0, fcFmt(g->c, "objAt(%s)", v));
     {
         const char* k = strchr(place, ',') + 1;
         return fcFmt(g->c, "(%s.kind == K_Class && leafAlive(%s) ? %s : NULL)", v, v, TArgOfExpr(g, strchr(k, ',') + 1, atoi(k), fcFmt(g->c, "objAt(%s)", v)));
@@ -62,7 +67,7 @@ static FgStep xCheckWhere(FgSC* x) {
                 open = true;
                 if (tok[strlen(tok) - 1] == '@') {
                     if (own) keep = fcFmt(g->c, "%s && ctargs[%d]", keep, atoi(tok + 1)); else keep = " && 0";
-                    if (*place) want = fcFmt(g->c, "(%s ? %s : %s)", want, want, xWherePlaceTArg(x, place, Var(g, st, 0, atoi(place + 1), locals)));
+                    if (*place) want = fcFmt(g->c, "(%s ? %s : %s)", want, want, xWherePlaceTArg(x, place, xWhereSlot(x, place)));
                 } else keep = " && 0";
             } else if (form == 'T' && strchr(t, '$')) {   /* (`is of List<K>`: with a K that is not known here, any List) */
                 const char* s;
@@ -96,10 +101,10 @@ static FgStep xCheckWhere(FgSC* x) {
             bool typed = false;
             for (j = 0; f->specParams && j < f->specParams->count; j++) if (((FgSpecParam*)f->specParams->items[j])->slot == slot && ((FgSpecParam*)f->specParams->items[j])->kind != 0) typed = true;
             if (typed) continue;   /* (a copy for type arguments that are known) */
-            v = Var(g, st, 0, slot, locals);
+            v = xWhereSlot(x, place);
             fcBufFmt(&b, " if (%s) ", i ? "r_ < 0 && !g_unwind.active" : "r_ < 0");
-            if (place[0] == 'V') fcBufFmt(&b, "fireWhereValue(&q_, %s);", v);
-            else if (place[0] == 'E') fcBufFmt(&b, "fireWhereArray(&q_, %s, %d, %s);", v, atoi(strchr(place, ',') + 1), ok);
+            if ((place[0] & 0x5F) == 'V') fcBufFmt(&b, "fireWhereValue(&q_, %s);", v);
+            else if ((place[0] & 0x5F) == 'E') fcBufFmt(&b, "fireWhereArray(&q_, %s, %d, %s);", v, atoi(strchr(place, ',') + 1), ok);
             else fcBufFmt(&b, "fireWhereObject(&q_, %s, %s, %s);", v, xWherePlaceTArg(x, place, v), ok);
         }
     }

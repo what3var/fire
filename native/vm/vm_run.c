@@ -1094,11 +1094,14 @@ static bool vmWhereShown(const void* want, Value v, char* buf, size_t cap) {
     return true;
 }
 static const FireWhereOps g_vmWhereOps = { vmWhereType, vmWhereValue, vmWhereElem, vmWhereDisplay, vmWhereShown };
-static Value vmWhereSlot(VmFrame* fr, const char* place) { uint32_t s = (uint32_t)atoi(place + 1); return s < fr->scope->hi ? fr->scope->slots[s] : Undef(); }
+static Value vmWhereSlot(VmFrame* fr, const char* place) {   /* (a small letter: a `ref` parameter, what it refers to) */
+    uint32_t s = (uint32_t)atoi(place + 1);
+    return s >= fr->scope->hi ? Undef() : place[0] >= 'a' ? derefArg(fr->scope->slots[s]) : fr->scope->slots[s];
+}
 /* the type argument a place gives; NULL: none */
 static const char* vmWherePlaceTArg(Vm* vm, const char* place, Value v) {
     const char* k;
-    if (place[0] == 'E') return vmTypeArgOf(vm, v, "$array", 0);
+    if ((place[0] & 0x5F) == 'E') return vmTypeArgOf(vm, v, "$array", 0);
     if (v.kind != K_Class || !leafAlive(v)) return NULL;
     k = strchr(place, ',') + 1;
     return vmTypeArgOf(vm, v, strchr(k, ',') + 1, atoi(k));
@@ -1155,7 +1158,7 @@ FIRE_NOINLINE static bool vmCheckWhere(Vm* vm, VmFrame* fr, const char* text) {
         const char* p = q->places[i];
         Value v = vmWhereSlot(fr, p);
         const void** ok = q->open ? NULL : &q->ok;
-        if (!(p[0] == 'V' ? fireWhereValue(&ask, v) : p[0] == 'E' ? fireWhereArray(&ask, v, atoi(strchr(p, ',') + 1), ok) : fireWhereObject(&ask, v, vmWherePlaceTArg(vm, p, v), ok))) return false;
+        if (!((p[0] & 0x5F) == 'V' ? fireWhereValue(&ask, v) : (p[0] & 0x5F) == 'E' ? fireWhereArray(&ask, v, atoi(strchr(p, ',') + 1), ok) : fireWhereObject(&ask, v, vmWherePlaceTArg(vm, p, v), ok))) return false;
     }
     return true;
 }

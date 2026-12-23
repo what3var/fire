@@ -24231,6 +24231,24 @@ static FcTypeRef* WhereCastRef(FcTC* t, const FcTypeRef* type, const char* name,
     }
     return r;
 }
+/* The elements of `arg` for a parameter type that uses `name` are `any`: an `any[]` for a `T[]`, a `List<any>` for a `List<T>` or an `IEnumerable<T>` */
+static bool WhereAnyInside(FcTC* t, const FcTypeRef* whole, const char* name, const FcST* arg) {
+    int i, rank = whole->arrayRank;
+    if (streq0(whole->baseName, name) && rank > 0) {
+        for (; rank > 0 && arg != NULL && arg->kind == STK_Array; rank--) arg = arg->element;
+        return rank == 0 && arg != NULL && RelDeclaredAny(arg);
+    }
+    if (rank > 0 || whole->typeArgs == NULL) return false;
+    if (arg->kind == STK_Array) return whole->typeArgs->count == 1 && streq0(((const FcTypeRef*)whole->typeArgs->items[0])->baseName, name) && ((const FcTypeRef*)whole->typeArgs->items[0])->arrayRank == 0
+        && arg->element != NULL && RelDeclaredAny(arg->element);
+    if (arg->kind != STK_Class || arg->cls == NULL) return false;
+    if ((arg = AsBase(t, arg, NameOf(t, whole))) == NULL || arg->args == NULL) return false;
+    for (i = 0; i < whole->typeArgs->count && i < arg->args->count; i++) {
+        const FcTypeRef* a = (const FcTypeRef*)whole->typeArgs->items[i];
+        if (streq0(a->baseName, name) && a->arrayRank == 0 && a->lambdaSignature == NULL && RelDeclaredAny((const FcST*)arg->args->items[i])) return true;
+    }
+    return false;
+}
 /* (the arguments for the check of the declared types: one reported here is not reported there again) */
 static FcList* CheckWhereAnyArguments(FcTC* t, FcCallExpr* c, FcMethodDecl* method, FcDict* map, FcList* params, FcList* args) {
     FcList* rest = args;
@@ -24240,19 +24258,20 @@ static FcList* CheckWhereAnyArguments(FcTC* t, FcCallExpr* c, FcMethodDecl* meth
         const FcLambdaParam* p = (const FcLambdaParam*)params->items[i];
         const FcST* arg = (const FcST*)args->items[i];
         const FcExpr* ae = (const FcExpr*)c->args->items[i];
-        if (p == NULL || p->byRef || p->type == NULL || p->type->lambdaSignature != NULL || !IsDynamicValue(arg)) continue;
+        if (p == NULL || p->byRef || p->type == NULL || p->type->lambdaSignature != NULL || (!IsDynamicValue(arg) && arg->kind != STK_Array && arg->kind != STK_Class)) continue;
         for (k = 0; k < method->typeParams->count; k++) {
             const FcTypeParam* tp = (const FcTypeParam*)method->typeParams->items[k];
             const char* name = ae->kind == EK_IdentifierExpr ? ((const FcIdentifierExpr*)ae)->name : "x";
             FcBuf casts = {0};
             FcBuf shown = {0};
             FcTypeRef* whole;
-            bool uses = false;
+            bool uses = false, inside;
             if (tp->constraintGroups->count == 0) continue;
             whole = fcTrCopy(TC_, p->type);
             whole->arrayRank += p->arrayRanks->count;
             WhereCastRef(t, whole, tp->name, whole, &uses);
-            if (!uses) continue;
+            inside = !IsDynamicValue(arg);
+            if (!uses || (inside && (ae->kind == EK_ArrayLiteralExpr || !WhereAnyInside(t, whole, tp->name, arg)))) continue;
             for (g = 0; g < tp->constraintGroups->count; g++) {
                 FcList* l = ((FcTypeConstraintGroup*)tp->constraintGroups->items[g])->constraints;
                 FcTypeRef* by = NULL;
@@ -24284,15 +24303,26 @@ static FcList* CheckWhereAnyArguments(FcTC* t, FcCallExpr* c, FcMethodDecl* meth
                     if (names) named = false;
                 }
                 if (!named) continue;
+                /* (a `List<any>` is no `List<float>` and no cast makes one of it: a copy does) */
+                if (inside && arg->kind == STK_Class) {
+                    FcTypeRef* list;
+                    if (!streq0(PlainName(t, arg->cls), "List") || whole->typeArgs == NULL || whole->typeArgs->count != 1) continue;
+                    list = fcTrCopy(TC_, whole);
+                    list->baseName = "List";
+                    fcBufFmt(&casts, "%s'copy!", casts.len ? " or " : "");
+                    WhereRefText(&casts, WhereCastRef(t, list, tp->name, by, &uses));
+                    fcBufFmt(&casts, " %s'", name);
+                    continue;
+                }
                 fcBufFmt(&casts, "%s'%s!", casts.len ? " or " : "", name);
                 WhereRefText(&casts, WhereCastRef(t, whole, tp->name, by, &uses));
                 fcBufChar(&casts, '\'');
             }
             WhereRefText(&shown, whole);
             Report(t, TC_ArgumentCode, TF(t, "Cannot assign %s to parameter '%s' of '%s' of type '%s' ('where %s %s') without a cast - write %s where the value certainly is one",
-                arg->declaredAny ? "a value of type 'any'" : "a value whose type is not known here ('any')", p->name, method->name, fcBufDone(TC_, &shown), tp->name, WhereText(t, tp),
-                casts.len ? fcBufDone(TC_, &casts) : TF(t, "a cast to its type ('%s!...')", name)), ae->line);
-            {
+                inside ? TF(t, "a value of type '%s'", S_(t, arg)) : arg->declaredAny ? "a value of type 'any'" : "a value whose type is not known here ('any')", p->name, method->name, fcBufDone(TC_, &shown), tp->name, WhereText(t, tp),
+                casts.len ? fcBufDone(TC_, &casts) : inside ? "a copy with the type it needs" : TF(t, "a cast to its type ('%s!...')", name)), ae->line);
+            if (!inside) {
                 FcST* quiet = stCopy(TC_, arg);
                 quiet->silent = true;
                 if (rest == args) rest = fcListCopy(TC_, args);
@@ -27421,7 +27451,7 @@ FIRE_FEATURE(DefinedArrays, 5, "a defined array and a plain declaration (22.12.2
 FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORARY.md): IsFrom with the mode 5, `x is temporary`")
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
-FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays")
+FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -27694,7 +27724,7 @@ FIRE_FEATURE(DefinedArrays, 5, "a defined array and a plain declaration (22.12.2
 FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORARY.md): IsFrom with the mode 5, `x is temporary`")
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
-FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays")
+FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -27785,7 +27815,7 @@ FIRE_FEATURE(DefinedArrays, 5, "a defined array and a plain declaration (22.12.2
 FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORARY.md): IsFrom with the mode 5, `x is temporary`")
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
-FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays")
+FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -27870,7 +27900,7 @@ FIRE_FEATURE(DefinedArrays, 5, "a defined array and a plain declaration (22.12.2
 FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORARY.md): IsFrom with the mode 5, `x is temporary`")
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
-FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays")
+FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -27960,7 +27990,7 @@ FIRE_FEATURE(DefinedArrays, 5, "a defined array and a plain declaration (22.12.2
 FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORARY.md): IsFrom with the mode 5, `x is temporary`")
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
-FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays")
+FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -30480,6 +30510,15 @@ static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms, FcSt
             E_op(inner, OP_StoreLocal); E_u16(inner, 0); E_u16(inner, i);
             if (copies) { E_op(inner, OP_ClaimToScope); E_u16(inner, 0); E_u8(inner, 1); }   /* (the copy of a defined array belongs to the call) */
             E_op(inner, OP_Pop);
+        } else if (p->arrayRanks->count == 1 && p->type && p->type->arrayRank == 0 && p->type->pointerDepth == 0 && p->type->typeArgs == NULL && p->type->unit == NULL && !p->type->nonNull) {
+            /* (`T v[]`: the array is one of the type argument - an `int v[]` types and checks its array too; `f.Total<float>(["Ann"])` through `any`) */
+            const char* paramText = TypeArgText(inner, p->type, inner->enclosingClass, NULL, 0);
+            if (paramText[0] == '$') {
+                E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
+                E_op(inner, OP_TypeArrayOfParam);
+                E_u16(inner, E_str(inner, paramText));
+                E_op(inner, OP_Pop);
+            }
         }
     }
     for (i = 0; i < parms->count; i++) {
@@ -30656,7 +30695,8 @@ static bool fcReadingMethodsOf(FcCtx* c, FcList* parms, FcBlockStmt* body);
 /* ---- the conditions of the type parameters at run time (CheckWhere, feature level 8; SPEC 5.8) ----
  * The text: method \x01 type parameter \x01 its conditions as written \x01 `$k@` / `$k@Class` \x01 the conditions \x01 the places its type shows in.
  * Conditions: alternatives `|` of `&`, each a letter and its text - W<number>, I<unit>, C, L, A, T<type argument text> (`T$0@` another type parameter,
- * behind \x02 a place its type shows in). Places, by `;`: V<slot> a value (none where its guard asks all of it), E<slot>,<rank> an array, G<slot>,<k>,<class> an object of a generic type. */
+ * behind \x02 a place its type shows in). Places, by `;`: V<slot> a value (none where its guard asks all of it), E<slot>,<rank> an array, G<slot>,<k>,<class> an object of a generic type;
+ * small letters (level 9): of a `ref` parameter - what it refers to; no guard asks its value, so the place is always there. */
 static const char* WhereCondText(FcComp* inner, const FcTypeConstraint* tc, FcList* parms);
 static const char* WherePlaces(FcComp* inner, const char* tpName, FcList* parms, bool typesOnly, bool guarded) {
     FcCtx* c = inner->c;
@@ -30668,16 +30708,19 @@ static const char* WherePlaces(FcComp* inner, const char* tpName, FcList* parms,
         const FcTypeRef* type = p->type;
         int rank;
         const char* sep = b.len ? ";" : "";
-        if (p->byRef || type == NULL || type->pointerDepth > 0 || type->lambdaSignature != NULL) continue;
+        if (type == NULL || type->pointerDepth > 0 || type->lambdaSignature != NULL) continue;
         rank = p->arrayRanks->count + type->arrayRank;
         if (streq0(type->baseName, tpName)) {
-            if (rank > 0) { if (typesOnly && (rank > 1 || b.len)) continue; fcBufFmt(&b, "%sE%d,%d", sep, i, rank); }
-            else if (!typesOnly && !guarded) fcBufFmt(&b, "%sV%d", sep, i);
+            if (rank > 0) { if (typesOnly && (rank > 1 || b.len)) continue; fcBufFmt(&b, "%s%c%d,%d", sep, p->byRef ? 'e' : 'E', i, rank); }
+            else if (!typesOnly && (!guarded || p->byRef)) fcBufFmt(&b, "%s%c%d", sep, p->byRef ? 'v' : 'V', i);
+            else continue;
+            if (p->byRef) fcChunkUseFeature(inner->chunk, FC_LEVEL_TypeArgArrays);
         } else if (rank == 0 && type->typeArgs)
             for (k = 0; k < type->typeArgs->count; k++) {
                 const FcTypeRef* a = (const FcTypeRef*)type->typeArgs->items[k];
                 if (!streq0(a->baseName, tpName) || a->arrayRank > 0 || a->pointerDepth > 0 || a->lambdaSignature || (typesOnly && b.len)) continue;
-                fcBufFmt(&b, "%sG%d,%d,%s", b.len ? ";" : "", i, k, fcResolveNewTarget(c, type, type->typeArgs->count, fcKnownOf(inner, fcKnownClassOrInterface)));
+                if (p->byRef) fcChunkUseFeature(inner->chunk, FC_LEVEL_TypeArgArrays);
+                fcBufFmt(&b, "%s%c%d,%d,%s", b.len ? ";" : "", p->byRef ? 'g' : 'G', i, k, fcResolveNewTarget(c, type, type->typeArgs->count, fcKnownOf(inner, fcKnownClassOrInterface)));
             }
     }
     return fcBufDone(c, &b);
@@ -55023,9 +55066,14 @@ static FcList* xItemsS(FgSC* x, int first, int count, bool refs) {
 }
 #define ITEMS(first, count, refs) xItemsS(x, (first), (count), (refs))
 /* ---- CheckWhere (feature level 8; the text: compiler.c EmitWhereChecks, the test: fire_rt.h FireWhere) ---- */
+/* the parameter of a place; a small letter: a `ref` parameter, what it refers to */
+static const char* xWhereSlot(FgSC* x, const char* place) {
+    const char* v = Var(g, st, 0, atoi(place + 1), locals);
+    return place[0] >= 'a' ? fcFmt(g->c, "derefArg(%s)", v) : v;
+}
 /* the type argument a place gives (NULL: none); `v`: the parameter */
 static const char* xWherePlaceTArg(FgSC* x, const char* place, const char* v) {
-    if (place[0] == 'E') return TArgOfExpr(g, "$array", 0, fcFmt(g->c, "objAt(%s)", v));
+    if ((place[0] & 0x5F) == 'E') return TArgOfExpr(g, "$array", 0, fcFmt(g->c, "objAt(%s)", v));
     {
         const char* k = strchr(place, ',') + 1;
         return fcFmt(g->c, "(%s.kind == K_Class && leafAlive(%s) ? %s : NULL)", v, v, TArgOfExpr(g, strchr(k, ',') + 1, atoi(k), fcFmt(g->c, "objAt(%s)", v)));
@@ -55066,7 +55114,7 @@ static FgStep xCheckWhere(FgSC* x) {
                 open = true;
                 if (tok[strlen(tok) - 1] == '@') {
                     if (own) keep = fcFmt(g->c, "%s && ctargs[%d]", keep, atoi(tok + 1)); else keep = " && 0";
-                    if (*place) want = fcFmt(g->c, "(%s ? %s : %s)", want, want, xWherePlaceTArg(x, place, Var(g, st, 0, atoi(place + 1), locals)));
+                    if (*place) want = fcFmt(g->c, "(%s ? %s : %s)", want, want, xWherePlaceTArg(x, place, xWhereSlot(x, place)));
                 } else keep = " && 0";
             } else if (form == 'T' && strchr(t, '$')) {   /* (`is of List<K>`: with a K that is not known here, any List) */
                 const char* s;
@@ -55100,10 +55148,10 @@ static FgStep xCheckWhere(FgSC* x) {
             bool typed = false;
             for (j = 0; f->specParams && j < f->specParams->count; j++) if (((FgSpecParam*)f->specParams->items[j])->slot == slot && ((FgSpecParam*)f->specParams->items[j])->kind != 0) typed = true;
             if (typed) continue;   /* (a copy for type arguments that are known) */
-            v = Var(g, st, 0, slot, locals);
+            v = xWhereSlot(x, place);
             fcBufFmt(&b, " if (%s) ", i ? "r_ < 0 && !g_unwind.active" : "r_ < 0");
-            if (place[0] == 'V') fcBufFmt(&b, "fireWhereValue(&q_, %s);", v);
-            else if (place[0] == 'E') fcBufFmt(&b, "fireWhereArray(&q_, %s, %d, %s);", v, atoi(strchr(place, ',') + 1), ok);
+            if ((place[0] & 0x5F) == 'V') fcBufFmt(&b, "fireWhereValue(&q_, %s);", v);
+            else if ((place[0] & 0x5F) == 'E') fcBufFmt(&b, "fireWhereArray(&q_, %s, %d, %s);", v, atoi(strchr(place, ',') + 1), ok);
             else fcBufFmt(&b, "fireWhereObject(&q_, %s, %s, %s);", v, xWherePlaceTArg(x, place, v), ok);
         }
     }

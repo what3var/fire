@@ -2553,6 +2553,24 @@ static FcTypeRef* WhereCastRef(FcTC* t, const FcTypeRef* type, const char* name,
     }
     return r;
 }
+/* The elements of `arg` for a parameter type that uses `name` are `any`: an `any[]` for a `T[]`, a `List<any>` for a `List<T>` or an `IEnumerable<T>` */
+static bool WhereAnyInside(FcTC* t, const FcTypeRef* whole, const char* name, const FcST* arg) {
+    int i, rank = whole->arrayRank;
+    if (streq0(whole->baseName, name) && rank > 0) {
+        for (; rank > 0 && arg != NULL && arg->kind == STK_Array; rank--) arg = arg->element;
+        return rank == 0 && arg != NULL && RelDeclaredAny(arg);
+    }
+    if (rank > 0 || whole->typeArgs == NULL) return false;
+    if (arg->kind == STK_Array) return whole->typeArgs->count == 1 && streq0(((const FcTypeRef*)whole->typeArgs->items[0])->baseName, name) && ((const FcTypeRef*)whole->typeArgs->items[0])->arrayRank == 0
+        && arg->element != NULL && RelDeclaredAny(arg->element);
+    if (arg->kind != STK_Class || arg->cls == NULL) return false;
+    if ((arg = AsBase(t, arg, NameOf(t, whole))) == NULL || arg->args == NULL) return false;
+    for (i = 0; i < whole->typeArgs->count && i < arg->args->count; i++) {
+        const FcTypeRef* a = (const FcTypeRef*)whole->typeArgs->items[i];
+        if (streq0(a->baseName, name) && a->arrayRank == 0 && a->lambdaSignature == NULL && RelDeclaredAny((const FcST*)arg->args->items[i])) return true;
+    }
+    return false;
+}
 /* (the arguments for the check of the declared types: one reported here is not reported there again) */
 static FcList* CheckWhereAnyArguments(FcTC* t, FcCallExpr* c, FcMethodDecl* method, FcDict* map, FcList* params, FcList* args) {
     FcList* rest = args;
@@ -2562,19 +2580,20 @@ static FcList* CheckWhereAnyArguments(FcTC* t, FcCallExpr* c, FcMethodDecl* meth
         const FcLambdaParam* p = (const FcLambdaParam*)params->items[i];
         const FcST* arg = (const FcST*)args->items[i];
         const FcExpr* ae = (const FcExpr*)c->args->items[i];
-        if (p == NULL || p->byRef || p->type == NULL || p->type->lambdaSignature != NULL || !IsDynamicValue(arg)) continue;
+        if (p == NULL || p->byRef || p->type == NULL || p->type->lambdaSignature != NULL || (!IsDynamicValue(arg) && arg->kind != STK_Array && arg->kind != STK_Class)) continue;
         for (k = 0; k < method->typeParams->count; k++) {
             const FcTypeParam* tp = (const FcTypeParam*)method->typeParams->items[k];
             const char* name = ae->kind == EK_IdentifierExpr ? ((const FcIdentifierExpr*)ae)->name : "x";
             FcBuf casts = {0};
             FcBuf shown = {0};
             FcTypeRef* whole;
-            bool uses = false;
+            bool uses = false, inside;
             if (tp->constraintGroups->count == 0) continue;
             whole = fcTrCopy(TC_, p->type);
             whole->arrayRank += p->arrayRanks->count;
             WhereCastRef(t, whole, tp->name, whole, &uses);
-            if (!uses) continue;
+            inside = !IsDynamicValue(arg);
+            if (!uses || (inside && (ae->kind == EK_ArrayLiteralExpr || !WhereAnyInside(t, whole, tp->name, arg)))) continue;
             for (g = 0; g < tp->constraintGroups->count; g++) {
                 FcList* l = ((FcTypeConstraintGroup*)tp->constraintGroups->items[g])->constraints;
                 FcTypeRef* by = NULL;
@@ -2606,15 +2625,26 @@ static FcList* CheckWhereAnyArguments(FcTC* t, FcCallExpr* c, FcMethodDecl* meth
                     if (names) named = false;
                 }
                 if (!named) continue;
+                /* (a `List<any>` is no `List<float>` and no cast makes one of it: a copy does) */
+                if (inside && arg->kind == STK_Class) {
+                    FcTypeRef* list;
+                    if (!streq0(PlainName(t, arg->cls), "List") || whole->typeArgs == NULL || whole->typeArgs->count != 1) continue;
+                    list = fcTrCopy(TC_, whole);
+                    list->baseName = "List";
+                    fcBufFmt(&casts, "%s'copy!", casts.len ? " or " : "");
+                    WhereRefText(&casts, WhereCastRef(t, list, tp->name, by, &uses));
+                    fcBufFmt(&casts, " %s'", name);
+                    continue;
+                }
                 fcBufFmt(&casts, "%s'%s!", casts.len ? " or " : "", name);
                 WhereRefText(&casts, WhereCastRef(t, whole, tp->name, by, &uses));
                 fcBufChar(&casts, '\'');
             }
             WhereRefText(&shown, whole);
             Report(t, TC_ArgumentCode, TF(t, "Cannot assign %s to parameter '%s' of '%s' of type '%s' ('where %s %s') without a cast - write %s where the value certainly is one",
-                arg->declaredAny ? "a value of type 'any'" : "a value whose type is not known here ('any')", p->name, method->name, fcBufDone(TC_, &shown), tp->name, WhereText(t, tp),
-                casts.len ? fcBufDone(TC_, &casts) : TF(t, "a cast to its type ('%s!...')", name)), ae->line);
-            {
+                inside ? TF(t, "a value of type '%s'", S_(t, arg)) : arg->declaredAny ? "a value of type 'any'" : "a value whose type is not known here ('any')", p->name, method->name, fcBufDone(TC_, &shown), tp->name, WhereText(t, tp),
+                casts.len ? fcBufDone(TC_, &casts) : inside ? "a copy with the type it needs" : TF(t, "a cast to its type ('%s!...')", name)), ae->line);
+            if (!inside) {
                 FcST* quiet = stCopy(TC_, arg);
                 quiet->silent = true;
                 if (rest == args) rest = fcListCopy(TC_, args);
