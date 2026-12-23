@@ -450,6 +450,31 @@ namespace SparkApp {
         }
     }
 
+    // File > Open File in the full mode chose a project or a solution: open the project, show the file as text, or neither. (The explorer's own "Open
+    // project file" shows the text without a question.) Further ones that were chosen with it are asked for after it (Cancel: they are left, too).
+    class OpenProjectDialog : SparkDialog {
+        public string Path = ""
+        List<string> rest
+
+        construct(Workbench bench, string path, List<string> rest) : base(bench, I18n.Text("spark", "dialog.openProject.title"), 520, 190) {
+            this.Path = path
+            this.rest = new List<string>()
+            foreach (r in rest) { this.rest.Add(r) }
+            this.AddLabel(I18n.Format("spark", "dialog.openProject.text", "file", IO.Path.GetFileName(path)))
+            this.AddButton(I18n.Text("spark", "dialog.openProject.project"), "project")
+            this.AddButton(I18n.Text("spark", "dialog.openProject.asText"), "text")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            this.DefaultResult = "project"
+        }
+
+        public override undefined Closed(string result) {
+            var b = this.Bench
+            if (result == "project") { b.Explorer.Open(this.Path) }
+            else if (result == "text") { b.OpenPath(this.Path) }
+            if (result != "cancel" && this.rest.Count > 0) { b.AskOpenProject(this.rest) }
+        }
+    }
+
     // Another model for the assistant while it runs (Tools > Assistant > Model, the page of the assistant of the first start): when it takes it - "answer"
     // (as soon as its current answer is through; at once when it does not answer), "session" (when it begins another session or starts again) - or
     // "cancel" (the model stays). AssistantService.ModelAnswered hears it.

@@ -251,7 +251,9 @@ opaque; the dialogs keep acrylic, the panels in windows of their own follow the 
   *Mesh Model (CAD)*, *Data Model*, and *Project...* and *Solution...* (which switch to the full mode) -, **Open...** (Ctrl+O), *Build*, *Settings...*, *Full Mode*,
   **Help** as a sub-menu with the rows of the *Help* menu of the full mode (also those an extension adds: *Documentation*), *Exit*. **Open takes a project or a solution,
   too** (`.fireproj`, `.firesln`; the dialog lists them): it is opened as the project it is - the full mode with its Solution Explorer -, not as the text of the file. (Before
-  22.12.2026 the small mode opened such a file as a text document and stayed small. In the full mode *File > Open File...* still shows the text; *Open Project or Solution...* is the row for the project.)
+  22.12.2026 the small mode opened such a file as a text document and stayed small. In the full mode *File > Open File...* **asks**
+  since 23.12.2026: *Open Project*, *Open as Text* or *Cancel*; *Open Project or Solution...* opens the project without a question, *Open Project File* / *Open
+  Solution File* of the Solution Explorer show the text without one. Of several files chosen at once the others open first, then each project file is asked for.)
   **The Markdown editor in the small mode** (22.12.2026): the **view** (*Text*, *Text and Preview*, *Preview*, *Surface*) is the selector in the pill of the title bar; the
   **tools of the canvas** stay in the title bar, at its right, as symbols - *Select*, *Container*, *Rectangle*, *Ellipse*, *Arrow*, *Pen*, *Text*, *Connect* (the chosen one
   pressed), *Embed...*, *Fit* - beside *Back*, *Forward* and *Help*; the **tools one edits with** are in a **strip of the editor** below the tab: the heading level, bold,

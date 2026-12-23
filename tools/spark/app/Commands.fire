@@ -66,17 +66,23 @@ namespace SparkApp {
                 if (d.ShowDialog() == Dialogs.DialogResult.OK) { paths = copy d.FileNames }   // (the list of the dialog goes with the dialog: a copy of the caller's own)
             }
             var opened = 0
+            var projects = new List<string>()
             foreach (p in paths) {
                 string path = p
                 // (the small mode has no "Open Project or Solution": its Open takes a project or a solution, too - the full mode comes with it, as with
-                // File > Open Project or Solution; the full mode opens such a file as the text it is, as before)
+                // File > Open Project or Solution; the full mode asks: the project, or the file as text - OpenProjectDialog)
                 if (this.Small && Workbench.IsWorkspaceFile(path)) {
                     this.Explorer.Open(path)
                     return
                 }
+                if (Workbench.IsWorkspaceFile(path) && IO.File.Exists(path)) {
+                    projects.Add(path)
+                    continue
+                }
                 if (this.OpenPath(path)) { opened = opened + 1 }
             }
             if (opened > 1) { this.Status(I18n.Format("spark", "status.openedMany", "count", opened)) }
+            if (projects.Count > 0) { this.AskOpenProject(projects) }
         }
 
         // a folder, a project or a solution: the full mode (E4), the solution explorer from its plan (forge plan --json)

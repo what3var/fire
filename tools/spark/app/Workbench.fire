@@ -918,6 +918,13 @@ namespace SparkApp {
             return ext == ".firesln" || ext == ".fireproj"
         }
 
+        // File > Open File in the full mode: the question for the first of these project and solution files, then for the others (OpenProjectDialog).
+        public undefined AskOpenProject(List<string> files) {
+            var rest = new List<string>()
+            for (var i = 1; i < files.Count; i = i + 1) { rest.Add(files[i]) }
+            this.ShowDialog(new OpenProjectDialog(this, files[0], rest))
+        }
+
         // The small mode (one document): the title bar of spark instead of the frame of the desktop, no menus and main strips, the panels the concept
         // names (output, runtime, devices, properties); the full mode: menus, strips, the solution explorer.
         public undefined SetSmallMode(bool small) {
