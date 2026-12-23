@@ -584,7 +584,7 @@ static const char* Run(FgGen* g) {
     /* the arrays of a class, a string or an enum (ROADMAP 19): what their elements must be */
     if (fcDictCount(g->arrClasses) > 0) {
         fcBufStr(&sb, ArrClassTable(g));
-        fcBufFmt(&g->initCode, "    g_arrClasses = %skArrClasses;\n", Px);
+        fcBufFmt(&g->initCode, "    g_arrClasses = %skArrClasses;\n    g_arrClassCount = %d;\n", Px, fcDictCount(g->arrClasses));
     }
     if (DebugBuild) fcBufStr(&sb, DebugProgramTables(g));
     fcBufStr(&sb, SharedLibraryChecks(g));

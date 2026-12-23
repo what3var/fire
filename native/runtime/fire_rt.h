@@ -1768,9 +1768,10 @@ enum { E_None, E_I8, E_I16, E_I32, E_I64, E_F8, E_F16, E_F32, E_F64, E_Bool, E_C
  * the `unit` of its ArrTyped is the 1-based index of its entry in g_arrClasses (what fits, the name, what a defined one starts with). */
 enum { E_CLASS = 13 };
 /* (`isA`: like TArg.isA - a Dog array goes where an Animal array is declared and keeps its element type) */
-typedef struct ArrClass { bool (*fits)(Value v); const char* display; Value (*zero)(void); const char* const* isA; } ArrClass;
+typedef struct ArrClass { bool (*fits)(Value v); const char* display; Value (*zero)(void); const char* const* isA;
+    const struct TArg* targ; /* (an entry fire_arrClassOfComposed made: the type arguments an element has to have too; else NULL) */ } ArrClass;
 extern FIRE_RT_DATA const ArrClass* g_arrClasses;
-extern FIRE_RT_DATA uint32_t g_arrClassCount;   /* (its entries: set by a program that can load plugins - a plugin adds its own) */
+extern FIRE_RT_DATA uint32_t g_arrClassCount;   /* (its entries; a plugin adds its own) */
 
 /* What a typed array has more than an untyped one. Its elements are usually packed: one C number per element (int8_t ... int64_t, float, Real, bool as
  * uint8_t, char as uint16_t) instead of a Value. `undefined` is a rarely used value of the type (the hint: INT8_MIN ..., a NaN with a fixed payload, 0xFF for
@@ -6909,6 +6910,36 @@ FIRE_FN TArgs internTArgsV(uint32_t n, ...) {
  * never freed); its display "List<int>" as the VM writes it (vmTTextDisplayAt). DECISIONS Nachtrag 19.12.2026 (3). */
 typedef struct fire_TArgComposed { struct fire_TArgComposed* next; TArg ta; } fire_TArgComposed;
 extern FIRE_RT_DATA fire_TArgComposed* g_targsComposed;
+/* the entry of g_arrClasses for the arrays of a composed type argument (`new T[n]` in the `List<Box<T>>` of a `Shelf<Dog>`): the one of that very type
+ * ("Box<Dog>") - the template's is that of a `Box<any>`. A program that does not name the type has none: made here from the entry of the class alone ("Box")
+ * and the TArg; the table is then a copy with room for more, the one before stays for who reads it. 0: the class has no entry. */
+extern FIRE_RT_DATA const ArrClass* g_arrClassesOwn;
+extern FIRE_RT_DATA uint32_t g_arrClassRoom;
+FIRE_FN uint32_t fire_arrClassOfComposed(const TArg* ta) {
+    const char* display = ta->display;
+    size_t headLen = (size_t)(strchr(display, '<') - display);
+    uint32_t i, head = 0;
+    ArrClass entry;
+    for (i = 0; i < g_arrClassCount; i++) {
+        const char* d = g_arrClasses[i].display;
+        if (!strcmp(d, display)) return i + 1;
+        if (!head && !strncmp(d, display, headLen) && !d[headLen]) head = i + 1;
+    }
+    if (!head) return 0;
+    entry = g_arrClasses[head - 1];
+    entry.display = display;
+    entry.targ = ta;
+    if (g_arrClasses != g_arrClassesOwn || g_arrClassCount == g_arrClassRoom) {
+        uint32_t room = g_arrClassCount * 2 + 4;
+        ArrClass* t = (ArrClass*)fire_malloc(room * sizeof(ArrClass));
+        if (FIRE_UNLIKELY(!t)) allocFailed();
+        memcpy(t, g_arrClasses, g_arrClassCount * sizeof(ArrClass));
+        t[g_arrClassCount] = entry;
+        g_arrClassesOwn = g_arrClasses = t;
+        g_arrClassRoom = room;
+    } else ((ArrClass*)g_arrClassesOwn)[g_arrClassCount] = entry;
+    return ++g_arrClassCount;
+}
 FIRE_FN const TArg* fireTArgComposeN(const TArg* tmpl, const TArg* const* items, uint32_t n) {
     TArgs args;
     fire_TArgComposed* e;
@@ -6937,6 +6968,11 @@ FIRE_FN const TArg* fireTArgComposeN(const TArg* tmpl, const TArg* const* items,
     e->ta.kind = 0; e->ta.adapt = NULL; e->ta.isFloat = false;
     e->ta.args = args;
     e->ta.nargs = n;
+    if (tmpl->arrClass) {
+        e->ta.arrMap = NULL;
+        e->ta.arrClass = fire_arrClassOfComposed(&e->ta);
+        if (!e->ta.arrClass) e->ta.arrElem = 0;
+    }
     e->next = g_targsComposed;
     g_targsComposed = e;
 #ifdef FIRE_NO_GIL
@@ -8226,6 +8262,7 @@ FIRE_FN Value destroyedError(Value leaf) {
 /* ---- Typed arrays (SPEC 8.4.2, ArrTyped above; the VM: Values.ArrayElem) ------------------------------------------------------------------ */
 FIRE_FN const char* arrElemName(uint8_t e);
 /* The element type of a typed array as messages write it: the class of an array of objects, else the number type. */
+FIRE_FN bool arrClassFits(const ArrClass* ac, Value v) { return ac->fits(v) && (!ac->targ || objFitsTArgs(v, ac->targ)); }
 FIRE_FN const char* arrTypeName(uint8_t e, uint32_t unit, uint8_t flags) { return (flags & TU_CLASS) && g_arrClasses && unit ? g_arrClasses[unit - 1].display : arrElemName(e); }
 /* The type of an array as the message of a store that does not fit shows it: the element, with its unit (`float:m`, `int:any`). */
 FIRE_FN void arrTypeText(char* out, size_t cap, uint8_t e, uint32_t unit, uint8_t flags) {
@@ -8320,7 +8357,7 @@ FIRE_FN Value arrElemConvert(const ArrTyped* t, Value v, bool* ok) {
         /* (SPEC 2.5: an element of an array of a class is a declaration with a type - a destroyed object is the DestroyedException, like `x is of Dog`; the
          * prelude's containers move what they hold with __array_copy, which does not check) */
         if (FIRE_UNLIKELY(v.kind == K_Class && !leafAlive(v))) { destroyedError(v); *ok = false; return Undef(); }
-        if (g_arrClasses[t->unit - 1].fits(v)) return v;
+        if (arrClassFits(&g_arrClasses[t->unit - 1], v)) return v;
         /* (`string names[]`, DECISIONS D14: any other value becomes its text - x.ToString(), a new string of the pool; its exception propagates) */
         if (!strcmp(g_arrClasses[t->unit - 1].display, "string")) {
             v = guardStr(v);
@@ -8703,7 +8740,7 @@ FIRE_FN bool arrElemFitsQuiet(const ArrTyped* t, Value v) {
     if (t->flags & TU_CLASS) {
         if (!strcmp(g_arrClasses[t->unit - 1].display, "string")) return true;
         if (v.kind == K_Class && !leafAlive(v)) return false;
-        return g_arrClasses[t->unit - 1].fits(v);
+        return arrClassFits(&g_arrClasses[t->unit - 1], v);
     }
     if (t->elem == E_Bool) return v.kind == K_Bool;
     if (t->elem == E_Char) return v.kind == K_Char;
@@ -16520,6 +16557,8 @@ const ResEntry* g_resources = NULL;
 const FireEnum* g_enums = NULL;
 const ArrClass* g_arrClasses = NULL;
 uint32_t g_arrClassCount = 0;
+const ArrClass* g_arrClassesOwn = NULL;
+uint32_t g_arrClassRoom = 0;
 uint32_t g_enumCount = 0;
 int g_resourceCount = 0;
 int g_argc = 0;

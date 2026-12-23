@@ -360,7 +360,9 @@ Methodenebene für `T[]`-Erweiterungen: `public float Total() where T is of floa
 Übersetzungsfehler. Alles ist `E4013`, in Lax und Strict; die Meldung nennt jetzt die Bedingungen. Geblieben: `int` erfüllt `is of float` nicht, eine
 Klasse ohne Typargumente (`is of List`) nimmt jede. Die Laufzeit prüft nichts Neues; Bedingungen, die sie nicht ausdrücken kann (Arrays, Lambda-Typen,
 ein anderer Typparameter), prüft nur der Typprüfer. Offen und als Vorschlag beschrieben: [CONSTRAINTS](spec/CONSTRAINTS.md). Fälle
-`types/3239`-`3242`, `native/5683`.
+`types/3239`-`3242`, `native/5683`. Dabei gefunden und behoben (nicht durch die Constraints entstanden): nativ warf `new List<Group<T>>()` in einer
+generischen Klasse beim ersten `Add` ("An element of an array of Group<any> must be of type Group<any>"); das Array in der Liste hat jetzt wie in der
+VM den Elementtyp des Objekts (`Group<P>`), Fall `native/5684`.
 
 **Nachtrag des Besitzers zu den Prüfungen von spark, 22.12.2026** (wörtlich): **"Wichtig ist, dass wir bei den Tests die fehlenden Features
 nachliefern, statt sie zu entfernen. Nur wenn es keinen sinn macht, sollten wir es evtl nochmal absprechen."**

@@ -1,7 +1,7 @@
-# run: conformance, VM: every group of tests/cases except vm-life - width and unit of type arguments, elements of plain arrays, Dec 23 (types/3232 and 3233 re-run with their new diagnostics)
+# run: conformance, VM: every group of tests/cases except vm-life - where conditions by the type relation, Dec 23 (native/5684 added afterwards)
 # command: forge conformance --engine vm --list -j 2
 # env: Linux x86_64 (4 vCPU VM, under load of other runs), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, LC_ALL=C
-# counts: 1648 right, 3 skip
+# counts: 1654 right, 3 skip
 diag/0010-warn-7-the-top-level right
 diag/0020-class-cache right
 diag/0030-class-cache right
@@ -823,6 +823,8 @@ native/5679-a-var-literal-is-a-defined-array-of-the-type-its-values-give right
 native/5680-a-defined-array-and-a-plain-declaration-nothing-changes-for-who-holds-it right
 native/5681-is-temporary-is-local-is-global-and-try-taketo-takes-a-temporary right
 native/5682-the-width-of-a-number-in-a-type-argument-is-known-at-run-time right
+native/5683-where-conditions-are-whole-types right
+native/5684-the-arrays-of-a-generic-type-argument-made-in-a-generic-class right
 sandbox/0010-the-design-policy-denies-sleep-with-a-sandbox-exception right
 sandbox/0020-the-design-policy-denies-writing-files-and-allows-reading right
 sandbox/0030-the-design-policy-denies-processes-and-the-network right
@@ -1469,6 +1471,10 @@ types/3235-is-temporary-is-local-is-global-of-a-value-without-an-owner right
 types/3236-the-width-of-a-number-in-a-type-argument-is-compared right
 types/3237-an-element-of-a-plain-array-may-be-undefined right
 types/3238-an-element-of-a-plain-array-may-be-undefined-strict right
+types/3239-a-where-condition-is-compared-by-the-type-relation right
+types/3240-the-where-condition-of-a-generic-method right
+types/3241-a-method-of-arrays-restricts-its-element-type right
+types/3242-where-on-the-type-parameter-of-the-class-in-a-method right
 vm-arr-error/0010-feld-mit-int-typ right
 vm-arr-error/0020-parameter-mit-int-typ right
 vm-arr-error/0030-lokale-variable-mit-int-typ right
