@@ -3,9 +3,12 @@
 //     fire run fake_serve.fbc -- <rules> <log>
 //
 // It reads one JSON message per line from stdin, appends each line to <log> (what the client sent), and answers by the rules - one per line of <rules>:
-//     reply <method> <json>              the result of every request of the method
+//     reply <method> <json>              the result of every request of the method ($path$ of its params, $version$ the version the last open or
+//                                        change of that path said)
 //     error <method> <code> <message>    an error instead
+//     error-once <method> <code> <message>   the same, only for the first such request
 //     silent <method>                    no answer (until a cancel comes: then `cancelled`)
+//     silent-once <method>               the same, only for the first such request
 //     delay <method>                     the answer comes after the next message (a slow request: a later one is answered first)
 //     push <method> <line>               after the message (request or notification), this line ($path$ and $version$ from its params)
 //     push-once <method> <line>          the same, only after the first such message
@@ -28,12 +31,14 @@ class Fake {
     List<Rule> rules
     List<string> waiting
     List<string> delayed
+    Dictionary<string, string> versions
     public string log = ""
 
     construct() {
         this.rules = new List<Rule>(Owns.Values)
         this.waiting = new List<string>()
         this.delayed = new List<string>()
+        this.versions = new Dictionary<string, string>()
     }
 
     public undefined Load(string file) {
@@ -74,6 +79,7 @@ class Fake {
         string method = m.Get("method")
         any id = m.Get("id")
         any p = m.Get("params")
+        if (p != undefined && p.Get("path") != undefined && p.Get("version") != undefined) { this.versions[p.Get("path")] = "" + p.Get("version") }
         var crash = this.Find("crash", method)
         if (crash != undefined) { this.Die(method, crash.rest.ToInt()) }
         var once = this.Find("crash-once", method)
@@ -94,8 +100,13 @@ class Fake {
         }
         if (id != undefined) {
             if (this.Find("garbage", method) != undefined) { this.Out("this is no json {") }
-            var answer = this.AnswerOf(method, id)
-            if (this.Find("silent", method) != undefined) {
+            var answer = this.AnswerOf(method, id, p)
+            var quiet = this.Find("silent", method)
+            if (quiet == undefined) {
+                quiet = this.Find("silent-once", method)
+                if (quiet != undefined) { quiet.kind = "silenced" }
+            }
+            if (quiet != undefined) {
                 this.waiting.Add("" + id)
             } else if (this.Find("delay", method) != undefined) {
                 this.delayed.Add(answer)
@@ -117,8 +128,12 @@ class Fake {
         }
     }
 
-    string AnswerOf(string method, any id) {
+    string AnswerOf(string method, any id, any p) {
         var err = this.Find("error", method)
+        if (err == undefined) {
+            err = this.Find("error-once", method)
+            if (err != undefined) { err.kind = "failed" }
+        }
         if (err != undefined) {
             var sp = err.rest.IndexOf(" ")
             var code = err.rest
@@ -130,7 +145,15 @@ class Fake {
             return "{\"id\":" + id + ",\"error\":{\"code\":" + Json.Serialize(code) + ",\"message\":" + Json.Serialize(msg) + "}}"
         }
         var reply = this.Find("reply", method)
-        if (reply != undefined) { return "{\"id\":" + id + ",\"result\":" + reply.rest + "}" }
+        if (reply != undefined) {
+            var text = reply.rest
+            if (p != undefined && p.Get("path") != undefined) {
+                string path = p.Get("path")
+                text = text.Replace("$path$", path)
+                if (this.versions.ContainsKey(path)) { text = text.Replace("$version$", this.versions[path]) }
+            }
+            return "{\"id\":" + id + ",\"result\":" + text + "}"
+        }
         if (method == "initialize") {
             return "{\"id\":" + id + ",\"result\":{\"server\":\"fake\",\"protocol\":1,\"capabilities\":[\"diagnostics\",\"completion\",\"hover\"]}}"
         }

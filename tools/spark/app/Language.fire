@@ -10,7 +10,12 @@ namespace SparkApp {
         public Spark.IDocument Doc
         public string Path = ""
         public string Text = ""
-        construct() { }
+        // the changes of its text since serve has it: a result of an older text is shown where its text is now
+        public Spark.Services.EditLog Edits
+        // what the other files see of it (DeclarationShape), and the text that was looked at for it
+        public string Shape = undefined
+        public string ShapeText = undefined
+        construct() { this.Edits = new Spark.Services.EditLog() }
     }
 
     // A request of the editor on its way to serve: the reply lambda of the editor, kept until the answer comes (then `done`; swept later).
@@ -230,8 +235,12 @@ namespace SparkApp {
             s.Path = SparkApp.FireLanguage.PathOf(doc)
             s.Text = text
             this.Serve.Open(s.Path, text, undefined, this.bench.Explorer.ProjectKeyOf(s.Path))
+            s.ShapeText = text
+            s.Shape = Spark.Services.DeclarationShape.Of(text)
             services.Check.Active = s.Path
             services.Check.Changed(s.Path)
+            // (its file is none of those that are not open any more)
+            services.Check.ProjectChanged()
             this.docs.Add(s)
         }
 
@@ -245,6 +254,7 @@ namespace SparkApp {
                 this.bench.Services.Check.Forget(s.Path)
                 this.bench.Publish(s.Path, "serve", new List<Spark.Diagnostic>(Owns.Values))
                 s.Path = now
+                s.Edits.Reset()
                 this.Serve.Open(s.Path, s.Text, undefined, this.bench.Explorer.ProjectKeyOf(s.Path))
             }
             return s
@@ -268,7 +278,12 @@ namespace SparkApp {
                 endOld = endOld - 1
                 endNew = endNew - 1
             }
-            this.Serve.Edit(s.Path, start, endOld - start, text.Substring(start, endNew - start))
+            var inserted = text.Substring(start, endNew - start)
+            if (this.Serve.Edit(s.Path, start, endOld - start, inserted) != undefined) {
+                s.Edits.Add(Spark.Services.TextEdit.Of(old, start, endOld - start, inserted))
+            } else {
+                s.Edits.Reset()
+            }
             s.Text = text
             var check = this.bench.Services.Check
             check.Active = s.Path
@@ -283,6 +298,8 @@ namespace SparkApp {
                     this.bench.Services.Check.Forget(path)
                     this.bench.Publish(path, "serve", new List<Spark.Diagnostic>(Owns.Values))
                     this.docs.RemoveAt(i)
+                    // (its file is one that is not open now: the check of the projects finds what is wrong in it)
+                    this.bench.Services.Check.ProjectChanged()
                     return
                 }
             }
@@ -292,7 +309,7 @@ namespace SparkApp {
         public undefined Recontext() {
             foreach (d in this.docs) {
                 var key = this.bench.Explorer.ProjectKeyOf(d.Path)
-                if (key != undefined) { this.Serve.SetContext(d.Path, key) }
+                if (key != undefined && this.Serve.SetContext(d.Path, key) != undefined) { d.Edits.Touch() }
             }
             foreach (d in this.docs) { this.bench.Services.Check.Changed(d.Path) }
         }
@@ -301,7 +318,11 @@ namespace SparkApp {
         public undefined Restarted() {
             // (also what the Package Manager says after it installed or removed a package: what the scripts can import changed)
             this.bench.ProjectChanged()
-            foreach (d in this.docs) { this.bench.Services.Check.Changed(d.Path) }
+            foreach (d in this.docs) {
+                d.Edits.Reset()
+                this.bench.Services.Check.Changed(d.Path)
+            }
+            this.bench.Services.Check.ProjectChanged()
         }
 
         // A result of the background check: the diagnostics of the document (those of its own text; the warnings of a library under their file).
@@ -310,9 +331,33 @@ namespace SparkApp {
             var s = this.FindPath(d.Path)
             if (s == undefined) { return }
             var file = s.Doc.Path == "" ? s.Path : s.Doc.Path
+            // the result of the text as it is (once per pause): did what the other files see of it change - a declaration, a signature, a field, an
+            // `#import`, not the body of a function? Then the files that are not open are checked again (the projects); a text that cannot be read
+            // as tokens right now keeps the shape that was known.
+            if (!d.Stale && s.ShapeText != s.Text) {
+                s.ShapeText = s.Text
+                var shape = Spark.Services.DeclarationShape.Of(s.Text)
+                if (shape != undefined && shape != s.Shape) {
+                    s.Shape = shape
+                    this.bench.Services.Check.ProjectChanged()
+                }
+            }
+            // a result of an older text (the user typed on while it was analysed): its places are carried through the changes since - the errors of a
+            // moment ago show where their text is now. A text that was replaced as a whole since: the result is dropped, the check of the new text follows.
+            defined int from = -1
+            var current = this.Serve.VersionOf(d.Path)
+            if (d.Stale && current != undefined && d.Version < current) {
+                from = s.Edits.Version - (current - d.Version)
+                if (!s.Edits.CanMap(from)) { return }
+            }
             var list = new List<Spark.Diagnostic>(Owns.Values)
             foreach (x in d.Items) {
                 if (x.File != undefined && x.File != d.Path) { continue }
+                if (from >= 0 && x.Line >= 1) {
+                    var place = s.Edits.MapPlace(x.Line, UI.M.Max(1, x.Column), from)
+                    x.Line = place.Line
+                    if (x.Column > 0) { x.Column = place.Column }
+                }
                 list.Add(SparkApp.FireLanguage.Convert(file, x, "serve"))
             }
             this.bench.Publish(file, "serve", list)

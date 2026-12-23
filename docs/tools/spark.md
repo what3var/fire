@@ -385,7 +385,11 @@ While you type, spark checks the document in the background - nothing of it runs
 - **After a pause in typing** (0.4 s) the document is compiled with the other files of its project and the libraries it imports, on a thread of its
   own; a newer pause replaces a check that is still waiting, and cancels one that runs. Results arrive in order: an older result never replaces a
   newer one, and the errors of the final text always come. Until then the squiggles move with the text.
-- **One analysis at a time:** the active document first, then the other open documents, then the checks of whole projects.
+- **One analysis at a time:** the active document first, then the other open documents, then the checks of whole projects - a project is not
+  checked while an analysis of a document is due or on its way.
+- **A result of the text of a moment ago** (the analysis ran while you typed on) is shown where its text is now: its lines and columns are carried
+  through the changes since. After the text was replaced as a whole (the server came again) such a result is dropped; the check of the new text
+  follows.
 - **The other files:** when the check finds that what the other files can see of the document changed (a declaration, a signature, a field, an
   `#import` - not the body of a function), the open documents that use it are checked again, and so are the projects that contain it, for the files
   that are not open. Closing a document checks its project again. Texts that did not change are not analysed twice, and the files on the disk are
@@ -396,7 +400,9 @@ While you type, spark checks the document in the background - nothing of it runs
 - **The files that are not open:** each project is checked with one request to `forge serve`, `checkProject` ([FORGE_SERVE.md](../spec/FORGE_SERVE.md)):
   the server makes the plan as the build does (a project of a solution through the solution, so its settings count) and checks every file, the open
   documents with their unsaved text. A server without that capability is asked file by file (`diagnose`), as before. Problems of the plan (a
-  reference to a program, a missing project) are listed under the project file.
+  reference to a program, a missing project) are listed under the project file. In a solution every project of it is checked, one after the
+  other, by its name; the result of a project replaces what that project said before, the findings of the other projects stay. Closing a document
+  starts the round again.
 - **Generators:** the diagnostics of a generator ([generators](../spec/GENERATORS.md)) - the markup (`.fxml`), and the generators of packages (`.fsm`,
   ...) - are listed with the file and line of the generator's **input**, whether they come from the check of the project or from an `#include` in an
   open document; a double click opens that file at that line (an input of a package's generator opens in the plain text editor, not as a script). A

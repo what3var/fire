@@ -185,6 +185,7 @@ spark lacked was built with them):
 | `ImageTests` | `PixelCanvasTests` (app; the canvas of `tools/spark/ext/pixel`) |
 | `BlockModelTests`, `MeshModelTests` | `F4BlocksModelTests`, `F4MeshModelTests` (app; the model file through forge, glTF through `forge model`) |
 | `ForgeReportTests` | `ForgeReportTests` (services; the fake forge is a shell script: skipped on Windows), `ForgeOverlayTests` (app) |
+| `BackgroundCheckTests` (without the debounce, which `FakeServeTests.Debounce` checks) | `BackgroundCheckTests` (against the fake server), `EditLogTests`, `DeclarationShapeTests`, `CheckServeTests` (against `forge serve`) (services), `BackgroundCheckAppTests` (app) |
 
 `forge test <project> --filter <Class>` runs one of them (`--filter Class.Method,Other` several).
 
