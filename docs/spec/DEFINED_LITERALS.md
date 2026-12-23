@@ -1,6 +1,7 @@
-# Array literals as defined arrays - proposal
+# Array literals as defined arrays
 
-**Status: proposal of 22 December 2026, not built.** The owner raised it on 22.12.2026 ([DECISIONS](../DECISIONS.md), Nachtrag 22.12.2026,
+**Status: built on 23 December 2026 - section 7 says what was built and where it differs from the proposal below** (sections 1 to 6 are the proposal
+of 22 December 2026 as the owner decided on it). The owner raised it on 22.12.2026 ([DECISIONS](../DECISIONS.md), Nachtrag 22.12.2026,
 answer to point 2 of [ARRAY_OVERLOADS](ARRAY_OVERLOADS.md): "außerdem sollten wir überlegen, ob es ein defined array wird, wenn kein
 undefined enthalten ist."). The points in section 6 are for the owner to decide.
 
@@ -107,3 +108,69 @@ The same for arrays (decided 22 December 2026): `var a = [1, 2]` is a plain `int
 value that is not certainly defined, is stored through `a` anywhere in its scope; otherwise it is a defined array. At a parameter (decided 22 December
 2026): a defined array is always copied into an `int[]` parameter, as into an `int[]` variable; the copy is left out where it is proven
 that the method never writes into the array nor passes it on; where the method writes, the call warns.
+
+## 7. As built (23 December 2026)
+
+Type checker `native/forge/typechecker1.c`/`typechecker2.c` (the pins of a `var`: `FcVarPin`, `PinVarType`, `PinAssign`, `CheckDefinedArray`),
+compiler (`TypeArray` with a mode, feature level 5 `DefinedArrays`, [BYTECODE](BYTECODE.md)), run time `typeArrayAt` in `native/runtime/fire_rt.h`
+(the VM and native code call the same function). Cases: `tests/cases/native/5679`, `5680`, `tests/cases/types/3231` to `3234`.
+
+**Literals.**
+
+- `var a = [1, 2]`: the literal is typed by its values where it is made (`TypeArray` behind `MakeArrayLiteral`), as a defined array when every
+  element is certainly defined: a literal that is not `undefined`, `new`, an arithmetic result of defined values, a value of a `defined`
+  declaration, a constant of an enum, an element of another defined array, another `var` that is defined. All element types: numbers (one unit for
+  all elements), `bool`, `char`, `string`, enums, classes. An element that turns out to be `undefined` at run time although the checker counted it
+  as defined is an `ArgumentException` when the literal is made (`An element of a defined array of int cannot be undefined.`).
+- A typed target decides (`int b[] = [1, 2]`, a field, a parameter of the chosen overload, a return type): the literal is made for it, as before.
+- **Difference from section 3:** a literal that goes into `any` (`any x = [1, 2]`, an argument of an `any` parameter, an element of an untyped
+  array) stays the array without an element type it was. Section 3 put `any` next to `var`; typing those literals by their values changes more than
+  the store of `undefined`: such an array no longer converts into a `byte[]` or an `int[16][]` declaration ("nothing is converted inside a
+  container"), it chooses the `int[]` overload instead of `any[]` ([ARRAY_OVERLOADS](ARRAY_OVERLOADS.md) section 7 and its cases 5661, 5663, 5674
+  say the opposite), and JSON writes `3.0` for the `3` of `[0.1, 3]`. 19 existing cases changed their output with it. It is one condition in the
+  compiler (`FcLitArray.ofVar`); the owner decides.
+- A literal whose values are known not to fit the typed target is an error of the type checker (`TC001`/`TC002`/`TC003`): `int a[] = ['a']`,
+  `int bad[] = [1, "z"]`, `float f[] = ['a', 1]`, `int z[][] = [[1], ["a"]]`, `Dog d[] = [new Dog(), "rex"]` (a number, a bool, a char or a string for an array of a
+  class). Behind `any` it stays the `ArgumentException` of the run time.
+
+**`var` is typed once** (arrays and single values, both modes). The checker keeps a pin per `var` and holds the reports back until the scope ends:
+
+- An array: `a[i] = x` with an `x` that is not certainly defined, `a = other` with a plain array, `&a` and a `ref` argument make the array a plain
+  one from its statement on (the literal is then made as a plain array). What depends on it follows: `var y = a`, `[a[0], 1]`.
+- A single value: `var x = 5` with a later `x = undefined`, or `x = v` with a `v` that is not certainly defined, is "may be undefined" from the
+  statement on; `TC022` is reported at every use into a `defined` target, also at the uses before the assignment and in loops.
+- **Kept as it was:** a `var` whose first value is one of which nothing is known (the result of a native function, `buffer.length`, a value from
+  `any`) is as unknown as before: nothing is reported for it and its state follows the assignments in the order of the source. Reporting it as "may
+  be undefined" gave 306 new `TC022` in the repository, nearly all of them for values that are never undefined. A declared variable (`int n = 0`)
+  keeps the rule of before, too - the decision names `var`.
+
+**A defined array and a plain declaration** (point 4; SPEC 8.4.2 has the rules). `typeArrayAt` never changes an array that somebody holds: the
+defined array is copied for the plain declaration (`deepCopy`, into the scope, the object or the program that stores it), the plain array is
+refused for the defined declaration. An array is nobody else's when it has no owner yet, is a statement temporary, an argument made for the call,
+or - at a parameter and at `return` - an array of the call's own scope.
+
+**Parameters** (points 1 to 3 of the proposal for parameters). The compiler asks `fcArrayParamUse` what the method does with its parameter: only
+element reads, `Length`/`Count`/`length` and `foreach` - the defined array stays (mode `TA_Keep`); a store, `++`, `&p[i]` - the call warns
+(`TC059`) and the method gets the copy; anything else (passed on, compared, returned, captured by a lambda) - the copy, without a warning. A method
+reference keeps the array, the method it calls decides. The receiver of a `class extends T[]` method is the array itself.
+
+**New: `defined T[]` as a return type** (`defined float[] Normal()`, a property `defined int[] Counts { get ... }`). Without it a method could not
+give a defined array to a caller the checker can follow, and every helper that returned an array for `defined` parameters would have needed a copy
+at each call. `E4000` still refuses `defined int[] name` as a declaration (`defined int name[]`).
+
+**Messages.** `TC057` (error: a named plain array into a `defined` declaration), `TC058` (warning: the defined literal of a `var` is copied into a
+plain declaration - point 1, "aber warnen"), `TC059` (warning: a defined array for a parameter the method writes into) - [errors](../tools/errors.md).
+
+**Migration in the repository.** `tests/cases/native/0297` and `3580` relied on the conversion in place (`defined int c[] = b` now reads `copy b`,
+and `b` keeps its `undefined`); `1540` and `3140` gave the mixed literal directly to an `int[]` (now through `any`, the same exception). The spark
+extensions `blocks` and `mesh` gave plain arrays to `defined float[]` parameters in 35 places: their vector helpers now return `defined float[]`
+and declare `defined float r[] = new float[3]`. 14 new `TC022` warnings by the `var` rule (packages `ui`, `usb`, spark `services`, `ext/markdown`,
+`ext/markup`), each for a `var` that starts defined and is assigned a value that is not certainly defined later.
+
+**Limits.**
+
+- Arrays of rank 2 and more keep the rule of before (the inner arrays become defined in place); `T a[]` of a type parameter likewise.
+- `copy!defined int[] b` does not make a defined array (as before); `defined int d[] = copy b` does.
+- A comparison of the parameter (`p == other`) counts as "passed on": the copy is made.
+- The checker does not derive `defined` for the parameters and fields of a method from element reads of a pinned `var` before its scope ended.
+- A message that names the type of a `defined T[]` result writes it without `defined` (`of type 'float[]'`).

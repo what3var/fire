@@ -1,0 +1,23 @@
+a local of the caller: temporary False, local False, global False
+a fresh argument: temporary False, local True, global False
+a result as the argument: temporary False, local True, global False
+a global: temporary False, local False, global True
+a number behind any: temporary False, local False, global False
+a text behind any: temporary False, local False, global False
+undefined: temporary False, local False, global False
+where it is declared: False True False True False
+a fresh value in its statement: True True False
+a lambda: True
+a fresh receiver: temporary True, local False
+a result as the receiver: temporary True, local False
+a kept receiver: temporary False, local False
+held: True True 3
+a kept array stays: True True
+try, a fresh receiver: True True 5
+try, a result as the receiver: True 9
+try, a kept receiver: True 1 True
+try, a local of the caller: False True
+try, a fresh argument: True True
+try, a result as the argument: True
+destroyed: temporary False, local False, global False
+6

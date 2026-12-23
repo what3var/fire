@@ -34,10 +34,10 @@ static const char* const svKeywords[] = {
 };
 static const char* const svTypeKeywords[] = { "bool", "int", "float", "char", "string", "byte", "word", "any" };
 /* The contextual words (docs/language/01-basics.md "Keywords"): names everywhere, words only where they mean something - offered only there (svFitsContext) */
-static const char* const svContextualKeywords[] = { "is", "of", "from", "under", "alive", "where" };
+static const char* const svContextualKeywords[] = { "is", "of", "from", "under", "alive", "temporary", "local", "global", "where" };
 
 /* Does the contextual word `kw` mean something at `wordStart` (the start of the word being typed), as the parser reads it: `is` after an operand on the same
- * line (`x is of T`, `x is in "m"`, `where T is of A`), `of`/`under`/`alive` after `is`, `from` after `is` or `coerce`, `where` after the head of a generic class
+ * line (`x is of T`, `x is in "m"`, `where T is of A`), `of`/`under`/`alive`/`temporary`/`local`/`global` after `is`, `from` after `is` or `coerce`, `where` after the head of a generic class
  * or method (`>` or `)`). */
 static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char* kw) {
     int p = wordStart - 1, e, b;
@@ -56,7 +56,9 @@ static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char
         r = true;
         for (i = 0; i < sizeof svKeywords / sizeof svKeywords[0]; i++)
             if (streq0(before, svKeywords[i]) && !streq0(before, "this") && !streq0(before, "true") && !streq0(before, "false") && !streq0(before, "undefined")) r = false;
-        for (i = 0; i < sizeof svContextualKeywords / sizeof svContextualKeywords[0]; i++) if (streq0(before, svContextualKeywords[i])) r = false;
+        /* (nor one of the words of a test - but a variable may well be called `temporary`, `local` or `global`) */
+        for (i = 0; i < sizeof svContextualKeywords / sizeof svContextualKeywords[0]; i++)
+            if (streq0(before, svContextualKeywords[i]) && !streq0(before, "temporary") && !streq0(before, "local") && !streq0(before, "global")) r = false;
     }
     else if (streq0(kw, "from")) r = streq0(before, "is") || streq0(before, "coerce");
     else r = streq0(before, "is");

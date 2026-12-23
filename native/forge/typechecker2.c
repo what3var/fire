@@ -294,6 +294,7 @@ static void GuardForeachVariable(FcTC* t, FcForeachStmt* fe, const FcST* iterabl
 
 /* ---- declaration-site variance (TYPING 3.2): `interface I<out T>` - T only where a value comes out, `interface I<in T>` - only where one goes in ---- */
 #define TC_VarianceCode "TC052"
+#define TC_NoOwnerCode "TC060"
 /* the variance of the k-th type parameter of the interface `name` (0 none, 1 out, 2 in); 0 for a class */
 static int InterfaceVariance(FcTC* t, const char* name, int k) {
     FcInterfaceDecl* id = (FcInterfaceDecl*)fcDictGet(&t->interfaces, name);
@@ -585,6 +586,45 @@ static FcNull fcInitNull(bool noInit, FcNull initNull) {
     return initNull == NUL_Defined || initNull == NUL_Inferred ? NUL_Inferred : initNull;
 }
 
+/* The type of a `var` at its statement (FcVarPin, typechecker1.c): a value or an object that is certainly defined counts as defined until an assignment
+ * says otherwise - for the whole scope then; one that is not is "may be undefined" from the start, whatever is assigned later. A `var` given an array: its
+ * literals are defined arrays while nothing that may be undefined is stored through it. */
+static bool CertainlyDefinedObject(const FcST* value);
+static const FcST* PinVarType(FcTC* t, FcVarDeclStmt* v, const FcST* type, const FcST* init) {
+    FcVarPin* pin;
+    FcVarPin* on = NULL;
+    FcST* r;
+    if (type->kind == STK_Array) {
+        FcLitArray* lit = v->initializer->kind == EK_ArrayLiteralExpr ? (FcLitArray*)fcDictGet(t->rr->literalArrays, v->initializer) : NULL;
+        if (type->element == NULL) return type;
+        if (lit != NULL) lit->ofVar = true;
+        pin = PinNew(t, v->name, true);
+        r = stCopy(TC_, type);
+        r->pin = pin;
+        if (lit != NULL && lit->element != NULL && lit->defined) {
+            FcST* element = stCopy(TC_, type->element);
+            element->nul = NUL_Inferred; element->pin = pin;
+            r->element = element;
+            fcListAdd(TC_, pin->lits, lit);
+            lit->owner = pin;
+        } else pin->flipped = true;   /* (as plain or as defined as what it was given: nothing to decide) */
+        return r;
+    }
+    if (!(stIsValueKind(type) || HoldsUndefinedAsObject(type))) return type;
+    pin = PinNew(t, v->name, false);
+    r = stCopy(TC_, type);
+    r->pin = pin;
+    if (stIsValueKind(type) ? init->nul == NUL_MayBeUndefined || init->kind == STK_Undefined : !CertainlyDefinedObject(init)) {
+        pin->flipped = true;
+        if (stIsValueKind(type) || init->nul == NUL_MayBeUndefined) r->nul = NUL_MayBeUndefined;
+        return r;
+    }
+    /* (a value of which nothing is known - `buffer.length`, the result of a native function: the variable is as unknown as it was) */
+    if (stIsValueKind(type) && (!(init->nul == NUL_Defined || init->nul == NUL_Inferred) || (init->pin != NULL && init->pin->open))) { pin->open = true; r->nul = NUL_Unknown; }
+    if (init->nul != NUL_Defined && (on = PinLive(init)) != NULL) fcListAdd(TC_, on->dependents, pin);
+    return r;
+}
+
 static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
     const FcST* declared = Declared(t, v->type, v->arrayRanks->count, NULL);
     const FcST* init = v->initializer ? InferExpected(t, v->initializer, declared) : ST_DYNAMIC;
@@ -632,6 +672,7 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
                 type = demanded;
             } else type = stWithUnit(TC_, type, NULL, false);
         }
+        if (!v->isGenerated && !v->isPattern && !pending && v->arrayRanks->count == 0 && v->initializer != NULL) type = PinVarType(t, v, type, init);
         Declare(t, v->name, type);
         if (type->kind == STK_Float && v->initializer && v->initializer->kind == EK_ConditionalExpr) fcDictPut(t->rr->unitChecks, v->initializer, (void*)"#any");
         if (pending) {
@@ -1417,6 +1458,68 @@ static const FcST* InferNameMethodRef(FcTC* t, FcIdentifierExpr* id);
 static void CheckCast(FcTC* t, const FcST* operand, const FcST* target, int line);
 static void CheckSizeKind(FcTC* t, const FcST* size, const char* what, int line);
 
+/* ---- An array literal without a typed target is an array of its elements' type, a defined one when every element is a defined value
+ * (docs/spec/DEFINED_LITERALS.md section 2; with a typed target the target decides - LiteralTakesTarget) ---- */
+/* the element type the run time types the literal with; NULL: none (it stays an array without an element type, as before) - a mixed literal, `any`, a
+ * lambda, an array, a word; numbers whose unit is not known here or differs (a typed array converts or refuses them), a width wider than the program's */
+static FcTypeRef* LiteralElementRef(FcTC* t, const FcST* joined, FcList* types) {
+    FcST* e;
+    const FcU* unit = NULL;
+    int i;
+    if (joined == NULL || joined->typeParam != NULL) return NULL;
+    switch (joined->kind) {
+        case STK_Int: case STK_Float:
+            for (i = 0; i < types->count; i++) {
+                const FcST* x = (const FcST*)types->items[i];
+                if (x->kind == STK_Undefined) continue;
+                if (!stIsNumber(x) || x->unit == NULL || x->unitIsDimension || x->wide != 0 || x->anyUnit) return NULL;
+                if (unit == NULL) unit = x->unit;
+                else if (!fcUEquals(unit, x->unit)) return NULL;
+            }
+            if (unit == NULL) return NULL;
+            e = stCopy(TC_, joined);
+            e->raw = false; e->bits = 0; e->wide = 0; e->unit = unit; e->unitIsDimension = false; e->anyUnit = false; e->nul = NUL_Unknown; e->pin = NULL;
+            return ContextParamType(t, e);
+        case STK_Bool: case STK_Char: case STK_String: case STK_Enum:
+            e = stCopy(TC_, joined); e->nul = NUL_Unknown; e->pin = NULL;
+            return ContextParamType(t, e);
+        case STK_Class:
+            if (joined->cls == NULL || streq0(joined->cls, "LambdaExpression")) return NULL;
+            e = stCopy(TC_, joined); e->nul = NUL_Unknown; e->pin = NULL;
+            return ContextParamType(t, e);
+        default: return NULL;
+    }
+}
+static const FcST* LiteralArrayType(FcTC* t, FcArrayLiteralExpr* al, FcList* types, const FcST* joined) {
+    FcLitArray* lit = (FcLitArray*)fcDictGet(t->rr->literalArrays, al);
+    FcST* element;
+    FcST* r;
+    int i;
+    if (lit == NULL) {
+        FcTypeRef* ref = al->elements->count > 0 ? LiteralElementRef(t, joined, types) : NULL;
+        lit = (FcLitArray*)fcAlloc(TC_, sizeof *lit);
+        memset(lit, 0, sizeof *lit);
+        lit->own = ref; lit->element = ref; lit->defined = ref != NULL;
+        for (i = 0; i < al->elements->count && lit->defined; i++) {
+            FcVarPin* on;
+            if (!CertainlyDefined((const FcST*)types->items[i], (FcExpr*)al->elements->items[i], &on)) lit->defined = false;
+            else if (on != NULL) {   /* (as defined as the `var` it reads) */
+                FcPinSite* site = (FcPinSite*)fcAlloc(TC_, sizeof *site);
+                memset(site, 0, sizeof *site);
+                site->kind = PIN_Lit; site->whenFlipped = true; site->ptr = lit;
+                fcListAdd(TC_, on->sites, site);
+            }
+        }
+        fcDictPut(t->rr->literalArrays, al, lit);
+    }
+    if (lit->own == NULL || RelOpen(joined)) return stArrayOf(TC_, joined);
+    element = stCopy(TC_, joined);
+    element->nul = lit->defined ? NUL_Defined : NUL_Unknown;
+    element->pin = NULL;
+    r = (FcST*)stArrayOf(TC_, element);
+    return r;
+}
+
 static const FcST* InferCore(FcTC* t, FcExpr* expr) {
     int i;
     switch (expr->kind) {
@@ -1520,7 +1623,16 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             if (!stIsDynamic(to) && to->kind != STK_Int) Report(t, TC_AssignCode, TF(t, "A range goes from a whole number to a whole number, not '%s'", S_(t, to)), range->to->line);
             return stArrayOf(TC_, stWithUnit(TC_, ST_INT, from->kind == STK_Int ? from->unit : NULL, false));
         }
-        case EK_IsFromExpr: Infer(t, ((FcIsFromExpr*)expr)->operand); Infer(t, ((FcIsFromExpr*)expr)->ownerExpr); return ST_BOOL;
+        case EK_IsFromExpr: {
+            FcIsFromExpr* ifr = (FcIsFromExpr*)expr;
+            const FcST* ot = Infer(t, ifr->operand);
+            Infer(t, ifr->ownerExpr);
+            /* `x is temporary`, `x is local`, `x is global` of a value that has no owner (a number, a bool, a char, a text, an enum value): an error where the
+             * type is known - behind `any` the test is false at run time (DECISIONS, Nachtrag 22.12.2026 (4), point 2) */
+            if (ifr->bare && ot && (stIsValueKind(ot) || ot->kind == STK_String || ot->kind == STK_Enum))
+                ReportError(t, TC_NoOwnerCode, TF(t, "'is %s' asks who owns a value, but a value of type '%s' has no owner (only objects, arrays, buffers and lambdas have one) - the test would always be false", ifr->place, S_(t, ot)), expr->line);
+            return ST_BOOL;
+        }
         case EK_UnitCoerceExpr: case EK_TypeCoerceExpr: {
             FcCoercionInfo info;
             if (expr->kind == EK_TypeCoerceExpr && ((FcTypeCoerceExpr*)expr)->cut && ((FcTypeCoerceExpr*)expr)->targetTypeKeyword < 0) return InferCutFromTarget(t, (FcTypeCoerceExpr*)expr);
@@ -1548,7 +1660,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcList* els = ((FcArrayLiteralExpr*)expr)->elements;
             FcList* types = fcListNew(TC_);
             for (i = 0; i < els->count; i++) fcListAdd(TC_, types, (void*)Infer(t, (FcExpr*)els->items[i]));
-            return stArrayOf(TC_, Join(t, types, expr));
+            return LiteralArrayType(t, (FcArrayLiteralExpr*)expr, types, Join(t, types, expr));
         }
         case EK_NewArrayExpr: {
             FcNewArrayExpr* na = (FcNewArrayExpr*)expr;
@@ -1752,6 +1864,7 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     if (u->op == UOP_LogicalNot && u->operand->kind == EK_BinaryExpr && ((FcBinaryExpr*)u->operand)->op == BOP_Eq) t->negatedEquality = u->operand;
     operand = Infer(t, u->operand);
     t->negatedEquality = negatedBefore;
+    if (u->op == UOP_AddressOf && operand->pin != NULL) PinFlip(t, operand->pin);   /* (what is written through the pointer is not seen here) */
     if (u->op == UOP_Dereference && NeverKind(operand, true))
         ReportError(t, TC_KindCode, TF(t, "'*' needs a pointer, not a value of type '%s': the dereference always fails at run time", S_(t, operand)), u->h.line);
     if (u->op == UOP_LogicalNot) CheckBoolValue(t, operand, u->operand, "!", u->h.line);
@@ -2159,6 +2272,70 @@ static void CheckOperatorText(FcTC* t, const FcST* receiver, const char* name, i
     if (first) CheckNumberAsText(t, index, ST_STRING, TF(t, "parameter '%s' of 'operator%s' of '%s'", first, OperatorText(t, name), S_(t, receiver)), line);
 }
 
+/* an object, a string, an enum value that is certainly there: everything but `undefined` and what is known to be possibly undefined (a value of
+ * these kinds is not tracked further - TC022 says only what is known) */
+static bool CertainlyDefinedObject(const FcST* value) { return value->kind != STK_Undefined && value->nul != NUL_MayBeUndefined && !(value->pin != NULL && value->pin->flipped && !value->pin->array); }
+/* An assignment to a pinned `var`, or to an element through one (`a[i] = x`): true - the variable keeps the type of its statement; a value that is not
+ * certainly defined flips its pin (PinFlip: "may be undefined" for the whole scope). */
+static bool PinAssign(FcTC* t, FcAssignExpr* a, const FcST* value, const FcST* indexedTarget) {
+    FcVarPin* pin = NULL;
+    FcVarPin* on = NULL;
+    const FcST* held = NULL;
+    bool certain;
+    int i;
+    if (a->target->kind == EK_IndexExpr) {
+        if (indexedTarget == NULL || indexedTarget->kind != STK_Array || (pin = indexedTarget->pin) == NULL || !pin->array) return false;
+        if (pin->flipped) return true;
+        certain = CertainlyDefined(value, a->value, &on);
+        if (!certain) PinFlip(t, pin);
+        else if (on != NULL && on != pin) fcListAdd(TC_, on->dependents, pin);
+        return true;
+    }
+    if (a->target->kind != EK_IdentifierExpr) return false;
+    for (i = t->scopes->count - 1; i >= 0; i--) {
+        void* cur;
+        if (fcDictTry((FcDict*)t->scopes->items[i], ((FcIdentifierExpr*)a->target)->name, &cur)) { pin = cur ? ((const FcST*)cur)->pin : NULL; held = (const FcST*)cur; break; }
+    }
+    if (pin == NULL) return false;
+    if (pin->array) {
+        FcLitArray* lit = a->value->kind == EK_ArrayLiteralExpr ? (FcLitArray*)fcDictGet(t->rr->literalArrays, a->value) : NULL;
+        if (lit != NULL && lit->own != NULL) {
+            /* (a `var` has no declaration that types an array at run time: the literal is typed by its values, where they are of the variable's
+             * element type - and as defined as the variable is) */
+            const FcST* own = Infer(t, a->value);
+            const FcST* cur = Lookup(t, pin->name);
+            if (own->kind == STK_Array && own->element && cur->kind == STK_Array && cur->element && own->element->kind == cur->element->kind
+                && (own->element->kind != STK_Class || streq0(own->element->cls, cur->element->cls))) {
+                lit->element = lit->own; lit->ofVar = true;
+                if (pin->flipped) lit->defined = false;
+                else if (!lit->defined) PinFlip(t, pin);
+                else { fcListAdd(TC_, pin->lits, lit); lit->owner = pin; }
+            } else if (!pin->flipped) PinFlip(t, pin);
+            return true;
+        }
+        if (pin->flipped) return true;
+        if (value->kind == STK_Array && value->element != NULL && value->element->nul == NUL_Defined) return true;
+        if (value->kind == STK_Array && (on = PinLive(value->element)) != NULL && on->array) { if (on != pin) fcListAdd(TC_, on->dependents, pin); return true; }
+        PinFlip(t, pin);
+        return true;
+    }
+    if (pin->flipped) return true;
+    if (stIsValueKind(held)) {   /* (a value: whatever is not known to be defined may be undefined, as for a declared variable) */
+        certain = value->nul == NUL_Defined || (value->nul == NUL_Inferred && (value->pin == NULL || !value->pin->flipped));
+        on = PinLive(value);
+        /* (nothing known of the value: the variable is as unknown, from its statement on - no report, and no defined value for others) */
+        /* (a variable that began with a value of which nothing is known: as before, its state follows the assignments - undefined still flips it) */
+        if (pin->open && value->kind != STK_Undefined && value->nul != NUL_MayBeUndefined && !(value->pin != NULL && value->pin->flipped)) {
+            if (on != NULL && on != pin) fcListAdd(TC_, on->dependents, pin);
+            return false;
+        }
+        if (value->nul != NUL_Defined && value->pin != NULL && value->pin->open) certain = false;
+    } else { certain = CertainlyDefinedObject(value); on = PinLive(value); }
+    if (!certain) PinFlip(t, pin);
+    else if (on != NULL && on != pin && value->nul != NUL_Defined) fcListAdd(TC_, on->dependents, pin);
+    return true;
+}
+
 static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     const FcST* target;
     const FcST* value;
@@ -2236,7 +2413,8 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
         FcTypeRef* localType = LocalType(t, ((FcIdentifierExpr*)a->target)->name);
         if (localType) GuardLocalValue(t, a->value, value, target, localType, ((FcIdentifierExpr*)a->target)->name);
     }
-    if (a->target->kind == EK_IdentifierExpr && stIsValueKind(target) && target->nul != NUL_Defined)
+    if (PinAssign(t, a, value, indexedTarget)) { /* a `var`: typed at its statement - nothing changes here but its pin */ }
+    else if (a->target->kind == EK_IdentifierExpr && stIsValueKind(target) && target->nul != NUL_Defined)
         for (i = t->scopes->count - 1; i >= 0; i--) {
             void* cur;
             if (fcDictTry((FcDict*)t->scopes->items[i], ((FcIdentifierExpr*)a->target)->name, &cur)) {
@@ -2245,7 +2423,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
                 break;
             }
         }
-    if (a->target->kind == EK_IdentifierExpr && HoldsUndefinedAsObject(target) && target->nul != NUL_Defined)
+    else if (a->target->kind == EK_IdentifierExpr && HoldsUndefinedAsObject(target) && target->nul != NUL_Defined)
         for (i = t->scopes->count - 1; i >= 0; i--) {
             void* cur;
             if (fcDictTry((FcDict*)t->scopes->items[i], ((FcIdentifierExpr*)a->target)->name, &cur)) {

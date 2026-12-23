@@ -1113,14 +1113,18 @@ static bool vmArrayParams(Vm* vm, uint32_t code, const char* t, uint8_t* elem, u
     }
     return true;
 }
-static void vmTypeArrayCode(Vm* vm, Value* pv, uint32_t code, uint32_t rank, const char* t, OwnList* temp) {
+/* `rank`: the rank in its low 4 bits; above them the mode of feature level 5 (docs/spec/DEFINED_LITERALS.md; typeArrayAt): 0x10 a parameter (`callOwn`: the
+ * list of the running call - a fresh argument is nobody else's), 0x20 TA_KEEP, 0x40 TA_LITERAL */
+static void vmTypeArrayCode(Vm* vm, Value* pv, uint32_t code, uint32_t rank, const char* t, OwnList* temp, const OwnList* callOwn) {
+    int mode = (int)((rank >> 4) & (TA_KEEP | TA_LITERAL));
+    rank &= 0xFu;
     uint8_t elem, fl;
     uint32_t unit;
     Value unitText;
     if (!vmArrayParams(vm, code, t, &elem, &unit, &fl, &unitText)) return;
     if (elem == 11) *pv = typeBuffer(*pv, (int)rank, temp);
     else if (elem == 12) *pv = typeWordBuffer(*pv, (int)rank, temp);
-    else typeArray(*pv, elem, (int)rank, unit, fl, unitText, 1);
+    else *pv = typeArrayAt(*pv, elem, (int)rank, unit, fl, unitText, mode, temp, callOwn);
     if (rank > 1 && rank < 16 && !g_unwind.active) {
         /* (the arrays above the innermost ones carry their element type too: from the inside out, each an array of the arrays below it) */
         char key[400];
@@ -1241,7 +1245,7 @@ static void vmTypeArrayOfParam(Vm* vm, Value arr, const char* text, Value self, 
     if (at && at[1]) targ = vmTypeArgOf(vm, self, at + 1, k);
     else if (ctargs && ctargs[k]) targ = ctargs[k]->display;
     if (!targ || !vmArrOperandsOfTArg(vm, targ, false, &code, &t)) return;
-    vmTypeArrayCode(vm, &arr, code, 1, t, NULL);
+    vmTypeArrayCode(vm, &arr, code, 1, t, NULL, NULL);
 }
 
 /* The checks of a store into a field (VM.SetField, SetStaticField, Reflect.Set): its unit, kind, type, typed array (FieldInfo); `byName` (Reflect.Set):
@@ -1256,8 +1260,14 @@ static bool vmFieldStore(Vm* vm, Value* x, const VmFieldInfo* fi, const char* na
     if (fi->requiredKind && vmGuard(x, fi->requiredKind, what, false)) return false;
     if (fi->requiredType && vmGuardType(vm, x, fi->requiredType, obj, NULL, what, false)) return false;
     if (fi->requiredArray) {
-        vmTypeArrayCode(vm, x, fi->requiredArray & 0xFF, fi->requiredArray >> 8, fi->requiredArrayType ? fi->requiredArrayType : fi->requiredUnit, temp);
+        Value before = *x;
+        vmTypeArrayCode(vm, x, fi->requiredArray & 0xFF, fi->requiredArray >> 8, fi->requiredArrayType ? fi->requiredArrayType : fi->requiredUnit, temp, NULL);
         if (g_unwind.active) return false;
+        /* (the copy of a defined array for a plain field belongs to the object, of a static field to the program - docs/spec/DEFINED_LITERALS.md) */
+        if (x->kind == K_Array && x->p != before.p && ownedOf(*x)) {
+            if (obj.kind == K_Class && leafAlive(obj)) takeToObject(ownedOf(*x), asObj(obj));
+            else if (temp) claimToList(*x, temp, g_globalOwn);
+        }
     } else if (fi->arrayOfParam && x->kind == K_Array) {
         vmTypeArrayOfParam(vm, *x, fi->arrayOfParam, obj, NULL);
         if (g_unwind.active) return false;
@@ -1792,6 +1802,7 @@ static void vmRun(Vm* vm, int32_t base) {
             if (mode == 4) sp[-1] = Bool(fireIsAlive(v));   /* `x is alive` */
             else if (mode == 2) { OwnList* lists[128]; int n = vmCallLists(vm, fr, lists, 128); sp[-1] = Bool(isFromLocal(v, lists, n, NULL)); }
             else if (mode == 3) sp[-1] = Bool(isFromGlobal(v));
+            else if (mode == 5) sp[-1] = Bool(isTemporary(v));   /* `x is temporary` */
             else { bool r = isFrom(v, owner, mode != 0); CHECK(); sp[-1] = Bool(r); }
             break;
         }
@@ -2697,7 +2708,7 @@ static void vmRun(Vm* vm, int32_t base) {
             uint32_t code = ip[0], rank = ip[1], unitIdx = U16(ip + 2);
             ip += 4;
             SYNC();
-            vmTypeArrayCode(vm, &sp[-1], code, rank, unitIdx != 0xFFFF && unitIdx < fr->chunk->nk ? fr->chunk->kname[unitIdx] : NULL, &fr->scope->temp);
+            vmTypeArrayCode(vm, &sp[-1], code, rank, unitIdx != 0xFFFF && unitIdx < fr->chunk->nk ? fr->chunk->kname[unitIdx] : NULL, &fr->scope->temp, (rank & 0x10) ? &fr->scope->own : NULL);
             CHECK();
             break;
         }

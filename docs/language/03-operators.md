@@ -15,7 +15,7 @@ From the loosest to the tightest binding:
 | `#` | bitwise exclusive or (int, word, char) |
 | `&` | bitwise and (int, word, char; two bools: write `&&`) |
 | `==` `!=` `##` | equality (`##` is the same as `!=`) |
-| `<` `<=` `>` `>=` `is of` `is in` `is from` `is under` `is alive` | comparison and tests (see below), left to right |
+| `<` `<=` `>` `>=` `is of` `is in` `is from` `is under` `is alive` `is temporary` `is local` `is global` | comparison and tests (see below), left to right |
 | `a..b` | range: the whole numbers from `a` to `b` (see below) |
 | `<<` `>>` `>>>` | bit shift (int and word only; `>>>` is the logical shift right) |
 | `+` `-` | addition, subtraction, joining texts |
@@ -204,7 +204,7 @@ For a value that may be no bool at all (`any` - JSON, settings) **`x == true` is
 `if (x != false)` skips its `then` there too - write `if (x == true)` and let `else` take the rest. The compiler warns about a `!=` (or `!(a == b)`)
 of a value of type `any` and a bool, a number, a string, an array or a lambda (`TC043`): it is undefined, not `true`, when the kinds differ.
 
-## Tests: `is of`, `is in`, `is from`, `is under`, `is alive`
+## Tests: `is of`, `is in`, `is from`, `is under`, `is alive`, `is temporary`
 
 | Test | True when |
 |---|---|
@@ -215,6 +215,8 @@ of a value of type `any` and a bool, a number, a string, an array or a lambda (`
 | `object is from owner` | the object's owner is exactly `owner` (see [Ownership](13-ownership.md)) |
 | `object is under owner` | `owner` is anywhere in the chain of owners above the object |
 | `x is from local`, `x is from global` | `x` belongs to a scope of the running call / to the global scope (see [Ownership](13-ownership.md#testing-the-owner)) |
+| `x is local`, `x is global` | the same, written short (`TC060` for a number, a text, a `bool`, a `char` or an enum value: they have no owner) |
+| `x is temporary` | `x` belongs to the statement temporaries of a scope: a value just made that nobody holds, also a fresh receiver of the running method (see [Ownership](13-ownership.md#testing-the-owner)) |
 | `x is alive` | `x` is not `undefined` and not a destroyed object, array or buffer - never throws (see [Ownership](13-ownership.md#is-alive)) |
 
 ```fire
