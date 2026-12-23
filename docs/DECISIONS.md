@@ -72,6 +72,28 @@ Geometrieprüfungen; (9) `ForgeReportTests`: ein abstürzendes forge und die Esk
 von `tests/bench` in den VM-Modi debug/release/performance mit `--check`; `tests/bench/compare/run.sh` misst nur release und nativ. Ob etwas
 davon nach fire portiert wird, entscheidet der Besitzer.
 
+### Nachtrag 23.12.2026: `List<defined int>`, der Anfangswert eines `defined`-Werts
+
+**Frage:** Es gibt keine Schreibweise für eine Liste, deren Elemente nie `undefined` sind. **Besitzer, 23.12.2026** (wörtlich): **"Zur schreibweise der
+liste: so wie List<defined int>?"** Dazu die Rückfrage: Was liefert eine generische Klasse mit `T` = `defined int`, wenn sie noch kein `T` hat (ein Feld `T v`
+ohne Zuweisung, `TryReceive()` auf einem leeren Kanal)?
+
+**Antwort des Besitzers, 23.12.2026** (wörtlich): **"Das würde man doch so initialisieren, wie jeden anderen defined wert. Also standard 0, false oder new().
+Das impliziert natürlich, dass man keine defined-felder oder -properties anlegen kann, die keinen initialisierer haben, und deren Typ weder Werttyp hat, noch
+standardkonstruktor bietet"**
+
+**Frage:** `List<defined int>` mit diesen Regeln bauen, sobald der Rest der Typisierung fertig ist? Dazu als Folgerung: setzt der Konstruktor das Feld selbst,
+entsteht kein Objekt vorher; eine Klasse, die sich selbst enthält (`class Node { defined Node next }`), ist ein Compilerfehler; `Box<defined N>` ist einer, wenn
+`Box` ein Feld `T v` ohne Anfangswert hat und `N` keinen Konstruktor ohne Parameter; Methoden, die mit `undefined` "nichts da" melden (`TryReceive()`), dürfen
+das weiter, ihr Ergebnis zählt als "kann undefined sein". **Antwort des Besitzers, 23.12.2026** (wörtlich): **"Ja, so bauen"**
+
+**Vorschlag des Besitzers zu `TryReceive()`, 23.12.2026** (wörtlich): **"Zu der sache mit TryReceive folgender vorschlag: Man kann wiederum "undefined T"
+schreiben, um explizit zu definieren, dass der typ immer undefined sein kann."** Gemessen: die Schreibweise ist frei (`undefined int x` und `undefined T Try()` sind heute
+Syntaxfehler); nur `undefined lambda<int>` ist vergeben (ein Lambda ohne Rückgabewert) und bleibt es.
+
+Stand: nicht gebaut, eingereiht nach dem Rest der Typisierung. Gemessen: Zahlen, `bool`, `char`, Enums und Strings beginnen heute so (`0`, `False`, `""`, erster Wert);
+ein `defined K k` ohne Initialisierer ist auch dann `E4000`, wenn `K` einen Konstruktor ohne Parameter hat - das `new()` wäre neu.
+
 ### Nachtrag 23.12.2026 (spark 4): Rest der Typisierung, acht Fragen zu Sprache und spark, Tabs beim Schließen
 
 **Fragen**, mit Empfehlung: (1) `Sum()` und `Average()` von linq nur für Zahlen (`["a", "b"].Sum()` gibt heute `"0ab"`)? Empfehlung: ja, beim
