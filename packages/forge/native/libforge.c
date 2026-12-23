@@ -24199,6 +24199,99 @@ static void CheckWhereOfCall(FcTC* t, FcCallExpr* c, FcMethodDecl* method, FcDic
         }
 }
 
+/* A value of type `any` for a parameter whose type uses a type parameter with conditions (`Feed<T>(T a) where T is of Animal`): what an `int` parameter says of
+ * it - the run time checks the value, the cast says it (the owner, 23.12.2026: "Cast verlangen"). `T` in the type replaced by what a condition names. */
+static FcTypeRef* fcTrCopy(FcCtx* c, const FcTypeRef* t);
+static FcTypeRef* fcTrNew(FcCtx* c, const char* name);
+static FcTypeRef* WhereCastRef(FcTC* t, const FcTypeRef* type, const char* name, const FcTypeRef* by, bool* used) {
+    FcTypeRef* r;
+    int i;
+    if (streq0(type->baseName, name) && type->lambdaSignature == NULL) {
+        r = fcTrCopy(TC_, by);
+        r->arrayRank += type->arrayRank;
+        *used = true;
+        return r;
+    }
+    r = fcTrCopy(TC_, type);
+    if (type->typeArgs) {
+        r->typeArgs = fcListNew(TC_);
+        for (i = 0; i < type->typeArgs->count; i++) fcListAdd(TC_, r->typeArgs, WhereCastRef(t, (const FcTypeRef*)type->typeArgs->items[i], name, by, used));
+    }
+    return r;
+}
+/* (the arguments for the check of the declared types: one reported here is not reported there again) */
+static FcList* CheckWhereAnyArguments(FcTC* t, FcCallExpr* c, FcMethodDecl* method, FcDict* map, FcList* params, FcList* args) {
+    FcList* rest = args;
+    int i, k, g, j;
+    if (method->typeParams == NULL || (c->typeArgs && c->typeArgs->count > 0)) return args;
+    for (i = 0; i < args->count && i < params->count; i++) {
+        const FcLambdaParam* p = (const FcLambdaParam*)params->items[i];
+        const FcST* arg = (const FcST*)args->items[i];
+        const FcExpr* ae = (const FcExpr*)c->args->items[i];
+        if (p == NULL || p->byRef || p->type == NULL || p->type->lambdaSignature != NULL || !IsDynamicValue(arg)) continue;
+        for (k = 0; k < method->typeParams->count; k++) {
+            const FcTypeParam* tp = (const FcTypeParam*)method->typeParams->items[k];
+            const char* name = ae->kind == EK_IdentifierExpr ? ((const FcIdentifierExpr*)ae)->name : "x";
+            FcBuf casts = {0};
+            FcBuf shown = {0};
+            FcTypeRef* whole;
+            bool uses = false;
+            if (tp->constraintGroups->count == 0) continue;
+            whole = fcTrCopy(TC_, p->type);
+            whole->arrayRank += p->arrayRanks->count;
+            WhereCastRef(t, whole, tp->name, whole, &uses);
+            if (!uses) continue;
+            for (g = 0; g < tp->constraintGroups->count; g++) {
+                FcList* l = ((FcTypeConstraintGroup*)tp->constraintGroups->items[g])->constraints;
+                FcTypeRef* by = NULL;
+                const char* unit = NULL;
+                bool named = true;
+                for (j = 0; j < l->count; j++) {
+                    const FcTypeConstraint* tc = (const FcTypeConstraint*)l->items[j];
+                    if (tc->kind == TCK_IsIn) unit = tc->name; else if (by == NULL) by = tc->type;
+                }
+                if (by == NULL) by = fcTrNew(TC_, "float");
+                if (unit && by->unit == NULL && by->arrayRank == 0) { by = fcTrCopy(TC_, by); by->unit = unit; }
+                /* (`where B is of A`: what the call has for A - `x!Dog` -; where that is not known no cast can name it) */
+                for (j = 0; j < method->typeParams->count && named; j++) {
+                    bool names = false;
+                    void* has;
+                    const char* other = ((const FcTypeParam*)method->typeParams->items[j])->name;
+                    WhereCastRef(t, by, other, by, &names);
+                    if (names && (map == NULL || !fcDictTry(map, other, &has) || stIsDynamic((const FcST*)has))) named = false;
+                }
+                if (!named) continue;
+                if (map != NULL && TypeMentions(by, map, 0)) {
+                    const FcST* bound = DeclaredOrDynamic(t, by, 0, map);
+                    if (whole->arrayRank == 0 && streq0(whole->baseName, tp->name) && CastWanted(t, bound)) { fcBufFmt(&casts, "%s'%s!%s'", casts.len ? " or " : "", name, CastTypeText(t, bound)); continue; }
+                    named = false;
+                }
+                for (j = 0; j < method->typeParams->count && named; j++) {
+                    bool names = false;
+                    WhereCastRef(t, by, ((const FcTypeParam*)method->typeParams->items[j])->name, by, &names);
+                    if (names) named = false;
+                }
+                if (!named) continue;
+                fcBufFmt(&casts, "%s'%s!", casts.len ? " or " : "", name);
+                WhereRefText(&casts, WhereCastRef(t, whole, tp->name, by, &uses));
+                fcBufChar(&casts, '\'');
+            }
+            WhereRefText(&shown, whole);
+            Report(t, TC_ArgumentCode, TF(t, "Cannot assign %s to parameter '%s' of '%s' of type '%s' ('where %s %s') without a cast - write %s where the value certainly is one",
+                arg->declaredAny ? "a value of type 'any'" : "a value whose type is not known here ('any')", p->name, method->name, fcBufDone(TC_, &shown), tp->name, WhereText(t, tp),
+                casts.len ? fcBufDone(TC_, &casts) : TF(t, "a cast to its type ('%s!...')", name)), ae->line);
+            {
+                FcST* quiet = stCopy(TC_, arg);
+                quiet->silent = true;
+                if (rest == args) rest = fcListCopy(TC_, args);
+                rest->items[i] = quiet;
+            }
+            break;
+        }
+    }
+    return rest;
+}
+
 static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidates, const char* receiverClass, bool virtualCall, const FcST* receiver) {
     FcList* args = fcListNew(TC_);
     FcCand* picked;
@@ -24233,7 +24326,7 @@ static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidate
         }
         if (c->typeArgs && c->typeArgs->count > 0) CheckWhereOfCall(t, c, method, map);
     } else CheckWhereOfCall(t, c, method, map);
-    CheckArguments(t, method->params, args, c->args, method->name, map);
+    CheckArguments(t, method->params, CheckWhereAnyArguments(t, c, method, map, method->params, args), c->args, method->name, map);
     NoteCallFull(t, (FcExpr*)c, MethodKey(t, method->name, method->params->count), method->params, fcTakeParams(t, method->params, args->count), args, c->args, method);
     CheckStoredArguments(t, method, fcTakeParams(t, method->params, args->count), c->args);
     return ResultOf(t, method, map);
@@ -24441,7 +24534,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         else if (implicitClass) ReportMissingMethod(t, ((FcIdentifierExpr*)c->callee)->name, ((FcIdentifierExpr*)c->callee)->h.line, implicitClass, c->args->count);
         return ST_DYNAMIC;
     }
-    CheckArguments(t, argParams, args, c->args, method->name, map);
+    CheckArguments(t, argParams, CheckWhereAnyArguments(t, c, method, map, argParams, args), c->args, method->name, map);
     NoteCallFull(t, (FcExpr*)c, MethodKey(t, method->name, method->params->count), method->params, argParams, args, c->args, method);
     CheckStoredArguments(t, method, argParams, c->args);
     return ResultOf(t, method, map);
@@ -27258,6 +27351,7 @@ FIRE_OP(OrRight, 174, "", Base)
 FIRE_OP(FinallyHold, 175, "1", Base)
 FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
+FIRE_OP(CheckWhere, 178, "2", Conditions)
 /* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
 #undef FIRE_OP
     OP__COUNT
@@ -27314,6 +27408,7 @@ FIRE_FEATURE(FullTypeOverloads, 4, "overloads by the full type of each parameter
 FIRE_FEATURE(DefinedArrays, 5, "a defined array and a plain declaration (22.12.2026, docs/spec/DEFINED_LITERALS.md): TypeArray of rank 1 copies a defined array into a plain declaration and refuses a plain one for a defined declaration instead of converting the array in place; the bits above its rank are the mode of the site (0x10 a parameter, 0x20 a parameter that is only read, 0x40 an array literal typed by its values)")
 FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORARY.md): IsFrom with the mode 5, `x is temporary`")
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
+FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -27532,6 +27627,7 @@ FIRE_OP(OrRight, 174, "", Base)
 FIRE_OP(FinallyHold, 175, "1", Base)
 FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
+FIRE_OP(CheckWhere, 178, "2", Conditions)
 /* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
 #undef FIRE_OP
 };
@@ -27584,6 +27680,7 @@ FIRE_FEATURE(FullTypeOverloads, 4, "overloads by the full type of each parameter
 FIRE_FEATURE(DefinedArrays, 5, "a defined array and a plain declaration (22.12.2026, docs/spec/DEFINED_LITERALS.md): TypeArray of rank 1 copies a defined array into a plain declaration and refuses a plain one for a defined declaration instead of converting the array in place; the bits above its rank are the mode of the site (0x10 a parameter, 0x20 a parameter that is only read, 0x40 an array literal typed by its values)")
 FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORARY.md): IsFrom with the mode 5, `x is temporary`")
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
+FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -27673,6 +27770,7 @@ FIRE_FEATURE(FullTypeOverloads, 4, "overloads by the full type of each parameter
 FIRE_FEATURE(DefinedArrays, 5, "a defined array and a plain declaration (22.12.2026, docs/spec/DEFINED_LITERALS.md): TypeArray of rank 1 copies a defined array into a plain declaration and refuses a plain one for a defined declaration instead of converting the array in place; the bits above its rank are the mode of the site (0x10 a parameter, 0x20 a parameter that is only read, 0x40 an array literal typed by its values)")
 FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORARY.md): IsFrom with the mode 5, `x is temporary`")
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
+FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -27756,6 +27854,7 @@ FIRE_FEATURE(FullTypeOverloads, 4, "overloads by the full type of each parameter
 FIRE_FEATURE(DefinedArrays, 5, "a defined array and a plain declaration (22.12.2026, docs/spec/DEFINED_LITERALS.md): TypeArray of rank 1 copies a defined array into a plain declaration and refuses a plain one for a defined declaration instead of converting the array in place; the bits above its rank are the mode of the site (0x10 a parameter, 0x20 a parameter that is only read, 0x40 an array literal typed by its values)")
 FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORARY.md): IsFrom with the mode 5, `x is temporary`")
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
+FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -27844,6 +27943,7 @@ FIRE_FEATURE(FullTypeOverloads, 4, "overloads by the full type of each parameter
 FIRE_FEATURE(DefinedArrays, 5, "a defined array and a plain declaration (22.12.2026, docs/spec/DEFINED_LITERALS.md): TypeArray of rank 1 copies a defined array into a plain declaration and refuses a plain one for a defined declaration instead of converting the array in place; the bits above its rank are the mode of the site (0x10 a parameter, 0x20 a parameter that is only read, 0x40 an array literal typed by its values)")
 FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORARY.md): IsFrom with the mode 5, `x is temporary`")
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
+FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -30013,7 +30113,7 @@ static FcDict* ComputeThisReads(FcComp* cm, FcClassDecl* decl) {
 
 static FcProto* CompileFieldInitProto(FcComp* cm, FcRtClass* rc, FcTypeRef* type, FcExpr* initializer, bool isStatic, int line, FcList* arrayRanks);
 static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcBlockStmt* body, int access, bool isStatic, const char* returnUnit, FcList* typeParams,
-    int accessor, FcTypeRef* returnType, const char* name);
+    int accessor, FcTypeRef* returnType, const char* name, FcList* receiverWhere);
 static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructorDecl* ctor, int access);
 static void fcRelinkClassOwner(FcRtClass* rc);
 
@@ -30087,18 +30187,18 @@ static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* c
         case SK_MethodDecl: {
             FcMethodDecl* md = (FcMethodDecl*)member;
             FcProto* methodProto = CompileMethodProto(cm, rc, md->params, md->body, md->access, md->isStatic, md->returnType ? fcUnitDemandOf(c, md->returnType) : NULL, md->typeParams, 0,
-                md->returnType, md->name);
+                md->returnType, md->name, md->receiverWhere);
             FcPendingSpec* ps;
             fcRtAddMethod(c, rc, md->name, methodProto);
             if (md->specialization) { ps = (FcPendingSpec*)fcAlloc(c, sizeof *ps); ps->decl = md; ps->proto = methodProto; fcListAdd(c, pendingSpecs, ps); }
             break;
         }
         case SK_ConstructorDecl: fcListAdd(c, ctorDecls, member); break;
-        case SK_DestructorDecl: rc->destructor = CompileMethodProto(cm, rc, fcListNew(c), ((FcDestructorDecl*)member)->body, ACC_Public, false, NULL, NULL, 0, NULL, NULL); break;
+        case SK_DestructorDecl: rc->destructor = CompileMethodProto(cm, rc, fcListNew(c), ((FcDestructorDecl*)member)->body, ACC_Public, false, NULL, NULL, 0, NULL, NULL, NULL); break;
         case SK_PropertyDecl: {
             FcPropertyDecl* pd = (FcPropertyDecl*)member;
             if (pd->getter) {
-                FcProto* getterProto = CompileMethodProto(cm, rc, fcListNew(c), pd->getter, pd->access, pd->isStatic, pd->type ? fcUnitDemandOf(c, pd->type) : NULL, NULL, 1, pd->type, pd->name);
+                FcProto* getterProto = CompileMethodProto(cm, rc, fcListNew(c), pd->getter, pd->access, pd->isStatic, pd->type ? fcUnitDemandOf(c, pd->type) : NULL, NULL, 1, pd->type, pd->name, NULL);
                 if (!pd->isStatic && !(pd->type && fcUnitDemandOf(c, pd->type)) && pd->getter->statements->count == 1) {
                     FcStmt* only = (FcStmt*)pd->getter->statements->items[0];
                     if (only->kind == SK_ReturnStmt && ((FcReturnStmt*)only)->value && ((FcReturnStmt*)only)->value->kind == EK_MemberExpr
@@ -30112,7 +30212,7 @@ static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* c
                 FcLambdaParam* v = (FcLambdaParam*)fcAlloc(c, sizeof *v);
                 v->name = "value"; v->type = pd->type; v->arrayRanks = fcListNew(c);
                 fcListAdd(c, setterParams, v);
-                fcRtAddMethod(c, rc, fcFmt(c, "set_%s", pd->name), CompileMethodProto(cm, rc, setterParams, pd->setter, pd->access, pd->isStatic, NULL, NULL, 2, NULL, NULL));
+                fcRtAddMethod(c, rc, fcFmt(c, "set_%s", pd->name), CompileMethodProto(cm, rc, setterParams, pd->setter, pd->access, pd->isStatic, NULL, NULL, 2, NULL, NULL, NULL));
             }
             break;
         }
@@ -30526,8 +30626,89 @@ static void EmitReturnGuard(FcComp* cm);
 static FcList* OverloadTypesOf(FcComp* cm, FcList* parms, FcRtClass* owner);
 static bool fcReadingMethodsOf(FcCtx* c, FcList* parms, FcBlockStmt* body);
 
+/* ---- the conditions of the type parameters at run time (CheckWhere, feature level 8; SPEC 5.8) ----
+ * The text: method \x01 type parameter \x01 its conditions as written \x01 `$k@` / `$k@Class` \x01 the conditions \x01 the places its type shows in.
+ * Conditions: alternatives `|` of `&`, each a letter and its text - W<number>, I<unit>, C, L, A, T<type argument text> (`T$0@` another type parameter,
+ * behind \x02 a place its type shows in). Places, by `;`: V<slot> a value (none where its guard asks all of it), E<slot>,<rank> an array, G<slot>,<k>,<class> an object of a generic type. */
+static const char* WhereCondText(FcComp* inner, const FcTypeConstraint* tc, FcList* parms);
+static const char* WherePlaces(FcComp* inner, const char* tpName, FcList* parms, bool typesOnly, bool guarded) {
+    FcCtx* c = inner->c;
+    FcBuf b = {0};
+    int i, k;
+    fcBufStr(&b, "");
+    for (i = 0; i < parms->count; i++) {
+        const FcLambdaParam* p = (const FcLambdaParam*)parms->items[i];
+        const FcTypeRef* type = p->type;
+        int rank;
+        const char* sep = b.len ? ";" : "";
+        if (p->byRef || type == NULL || type->pointerDepth > 0 || type->lambdaSignature != NULL) continue;
+        rank = p->arrayRanks->count + type->arrayRank;
+        if (streq0(type->baseName, tpName)) {
+            if (rank > 0) { if (typesOnly && (rank > 1 || b.len)) continue; fcBufFmt(&b, "%sE%d,%d", sep, i, rank); }
+            else if (!typesOnly && !guarded) fcBufFmt(&b, "%sV%d", sep, i);
+        } else if (rank == 0 && type->typeArgs)
+            for (k = 0; k < type->typeArgs->count; k++) {
+                const FcTypeRef* a = (const FcTypeRef*)type->typeArgs->items[k];
+                if (!streq0(a->baseName, tpName) || a->arrayRank > 0 || a->pointerDepth > 0 || a->lambdaSignature || (typesOnly && b.len)) continue;
+                fcBufFmt(&b, "%sG%d,%d,%s", b.len ? ";" : "", i, k, fcResolveNewTarget(c, type, type->typeArgs->count, fcKnownOf(inner, fcKnownClassOrInterface)));
+            }
+    }
+    return fcBufDone(c, &b);
+}
+static const char* WhereCondText(FcComp* inner, const FcTypeConstraint* tc, FcList* parms) {
+    FcCtx* c = inner->c;
+    const FcTypeRef* ref = tc->type;
+    const char* t;
+    if (tc->kind == TCK_IsIn) return fcFmt(c, "I%s", tc->name);
+    if (ref->pointerDepth > 0) return "Tany";
+    if (ref->arrayRank == 0) {
+        if (streq0(ref->baseName, "class")) return "C";
+        if (streq0(ref->baseName, "word")) return "Tword";
+        if (ref->lambdaSignature ? ref->lambdaSignature->paramTypeNames->count == 0 && ref->lambdaSignature->returnTypeName == NULL : streq0(ref->baseName, "lambda")) return "L";
+    }
+    t = TypeArgText(inner, ref, inner->enclosingClass, NULL, 0);
+    if (!t[0]) return ref->arrayRank > 0 ? "A" : "Tany";
+    if (ref->arrayRank == 0 && ref->lambdaSignature == NULL && ref->unit == NULL && (streq0(ref->baseName, "int") || streq0(ref->baseName, "float"))) return fcFmt(c, "W%s", t);
+    if (t[0] == '$') return fcFmt(c, "T%s\x02%s", t, t[strlen(t) - 1] == '@' ? WherePlaces(inner, ref->baseName, parms, true, false) : "");
+    return fcFmt(c, "T%s", t);
+}
+/* Conditions the guard of a parameter `T x` asks of its value already (fcDtOfTypeParam): a name, `is in`, int, float, byte */
+static bool WhereGuarded(const char* conds) {
+    const char* s;
+    for (s = conds; *s; s++)
+        if (*s == '<' || *s == '$' || *s == '[' || *s == ':' || (*s == 'A' && (s == conds || s[-1] == '|' || s[-1] == '&')) || (*s == '/' && s - conds >= 6 && !strncmp(s - 6, "lambda", 6))) return false;
+    return true;
+}
+static void EmitWhereChecks(FcComp* inner, FcList* tps, FcList* parms, const char* name, bool ofReceiver) {
+    FcCtx* c = inner->c;
+    int i, g, k;
+    for (i = 0; tps && i < tps->count; i++) {
+        const FcTypeParam* tp = (const FcTypeParam*)tps->items[i];
+        FcBuf says = {0}, conds = {0};
+        const char* token;
+        const char* asked;
+        if (tp->constraintGroups->count == 0) continue;
+        for (g = 0; g < tp->constraintGroups->count; g++) {
+            FcList* l = ((FcTypeConstraintGroup*)tp->constraintGroups->items[g])->constraints;
+            if (g) { fcBufStr(&says, ", "); fcBufChar(&conds, '|'); }
+            for (k = 0; k < l->count; k++) {
+                const FcTypeConstraint* tc = (const FcTypeConstraint*)l->items[k];
+                if (k) { fcBufStr(&says, " : "); fcBufChar(&conds, '&'); }
+                if (tc->kind == TCK_IsIn) fcBufFmt(&says, "is in \"%s\"", tc->name);
+                else { fcBufStr(&says, "is of "); WhereRefText(&says, tc->type); }
+                fcBufStr(&conds, WhereCondText(inner, tc, parms));
+            }
+        }
+        token = TypeArgText(inner, fcTrNew(c, tp->name), inner->enclosingClass, NULL, 0);
+        if (token[0] != '$') continue;
+        asked = fcBufDone(c, &conds);
+        E_op(inner, OP_CheckWhere);
+        E_u16(inner, E_str(inner, fcFmt(c, "%s\x01%s\x01%s\x01%s\x01%s\x01%s", name, tp->name, fcBufDone(c, &says), token, asked,
+            ofReceiver ? "" : WherePlaces(inner, tp->name, parms, false, WhereGuarded(asked)))));
+    }
+}
 static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcBlockStmt* body, int access, bool isStatic, const char* returnUnit, FcList* typeParams,
-    int accessor, FcTypeRef* returnType, const char* name) {
+    int accessor, FcTypeRef* returnType, const char* name, FcList* receiverWhere) {
     FcCtx* c = CC_;
     FcComp* inner = fcCompInner(cm, rc);
     FcProto* proto;
@@ -30552,6 +30733,8 @@ static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcB
     for (i = 0; i < parms->count; i++) fcChunkMarkLocalName(c, inner->chunk, 0, i, ((FcLambdaParam*)parms->items[i])->name);
     if (typeParams && typeParams->count > 0) E_op(inner, OP_TakeCallTypeArgs);
     EmitLambdaParamChecks(cm, inner, parms, (FcStmt*)body, false);
+    EmitWhereChecks(inner, typeParams, parms, name, false);
+    EmitWhereChecks(inner, receiverWhere, parms, name, true);
     for (i = 0; i < body->statements->count; i++) CompileStmt(inner, (FcStmt*)body->statements->items[i]);
     EmitLoadConst(inner, fcMakeUndefined(c));
     EmitReturnGuard(inner);
@@ -31516,6 +31699,7 @@ static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool a
     if (kind != 0 && !fcDkIsString(kind)) return;
     if ((spec = DeclaredTypeOf(cm, type, cm->enclosingClass)) != NULL) {
         E_op(cm, OP_GuardTopType);
+        if (computed) fcChunkUseFeature(CH_, FC_LEVEL_Conditions);   /* (an older VM does not know the mark) */
         E_u16(cm, E_str(cm, computed ? fcFmt(CC_, "%s%s", FC_COMPUTED_MARK, spec) : spec));
         E_u16(cm, E_str(cm, what));
     }
@@ -37005,6 +37189,7 @@ FIRE_OP(OrRight, 174, "", Base)
 FIRE_OP(FinallyHold, 175, "1", Base)
 FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
+FIRE_OP(CheckWhere, 178, "2", Conditions)
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return NULL;
@@ -37195,6 +37380,7 @@ FIRE_OP(OrRight, 174, "", Base)
 FIRE_OP(FinallyHold, 175, "1", Base)
 FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
+FIRE_OP(CheckWhere, 178, "2", Conditions)
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return "?";
@@ -37266,7 +37452,7 @@ static double fgConstF(const FcConst* c) { return c->f; }
 static const FcConst* fgConst(const FcChunk* chunk, int k) { return (const FcConst*)chunk->constants->items[k]; }
 
 /* ---- DeclaredType ---- */
-typedef struct FgCond { bool isUnit; const char* name; const FcU* unit; } FgCond;
+typedef struct FgCond { bool isUnit; const char* name; const FcU* unit; bool isByte; } FgCond;
 typedef struct FgAlt { FgCond** conds; int count; } FgAlt;
 typedef struct FgSpec {
     const char* display;
@@ -37333,7 +37519,7 @@ static FgCond* fgConditionOf(FcCtx* c, FcDict* cache, const char* text) {
     text = fcStr(c, text);
     cond = (FgCond*)fcAlloc(c, sizeof *cond);
     if (fcStartsWith(text, "in:")) { cond->isUnit = true; cond->name = text + 3; cond->unit = fgDemandUnitParse(c, text + 3); }
-    else if (fgNumberDemand(c, text, &kind, NULL)) cond->name = kind;
+    else if (fgNumberDemand(c, text, &kind, NULL)) { cond->name = kind; cond->isByte = streq0(text, "byte"); }
     else cond->name = text;
     fcDictPut(cache, text, cond);
     fcScratchResume(c, was);
@@ -39839,7 +40025,9 @@ static const char* HoldsExpr(FgGen* g, const char* value, const FgCond* c) {
     int lambdaParams;
     const char* enumerable;
     if (c->isUnit) return fcFmt(g->c, "((%s.kind == K_Int || %s.kind == K_Float) && unitCompatible(unitOf(%s), %s))", value, value, value, UnitC(g, UnitId(g, c->unit)));
+    if (c->isByte) return fcFmt(g->c, "(%s.kind == K_Int && %s.reserved == 0 && fire_intFitsWidth(%s.i, 8, true))", value, value, value);
     if (streq0(c->name, "int")) return fcFmt(g->c, "(%s.kind == K_Int && %s.reserved == 0)", value, value);
+    if (streq0(c->name, "lambda")) return fcFmt(g->c, "%s.kind == K_Lambda", value);
     if (streq0(c->name, "float")) return fcFmt(g->c, "%s.kind == K_Float", value);
     if (streq0(c->name, "bool")) return fcFmt(g->c, "%s.kind == K_Bool", value);
     if (streq0(c->name, "char")) return fcFmt(g->c, "%s.kind == K_Char", value);
@@ -40410,7 +40598,7 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
         FcList* refs = fcListNew(g->c);
         int k;
         for (k = 0; k < parts->count; k++) fcListAdd(g->c, refs, (void*)TArgRef(g, (const char*)parts->items[k]));
-        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg* const %stl_%d[] = {%s};\n", Px, FC_VALI(e->value) - 1, fgJoin(g->c, refs, ", "));
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg* const %stl_%d[FIRE_TARGS_MAX > %d ? FIRE_TARGS_MAX : %d] = {%s};\n", Px, FC_VALI(e->value) - 1, refs->count, refs->count, fgJoin(g->c, refs, ", "));
     }
     byId = fgByValue(g, g->typeIsOfIds);
     for (i = 0; i < byId->count; i++) {
@@ -45114,7 +45302,7 @@ static bool IsLoopJump(int op) {
 }
 static bool SelfNeutral(int op) {
     return op == OP_LoadConst || op == OP_LoadLocal || op == OP_LoadThis || op == OP_LoadGlobal || op == OP_Pop || op == OP_Dup || op == OP_StoreLocal || op == OP_StoreLocalPop
-        || op == OP_DeclareLocal || op == OP_ClaimToScope || op == OP_CopyArgs || op == OP_GuardTop || op == OP_GuardLocal || op == OP_GuardLocalType;
+        || op == OP_DeclareLocal || op == OP_ClaimToScope || op == OP_CopyArgs || op == OP_GuardTop || op == OP_GuardLocal || op == OP_GuardLocalType || op == OP_CheckWhere;
 }
 static bool fgPlainAt(const int* types, int k) { return k >= 0 && k < 64 && types[k] != TypeUnknown && IsPlainType(types[k]); }
 static bool fgArrayAt(const int* types, int k) { return k >= 0 && k < 64 && (types[k] & TypeNone) == 0 && (BaseKindOfType(types[k]) == KindArr || BaseKindOfType(types[k]) == KindBuf); }
@@ -54782,6 +54970,98 @@ static FcList* xItemsS(FgSC* x, int first, int count, bool refs) {
     return items;
 }
 #define ITEMS(first, count, refs) xItemsS(x, (first), (count), (refs))
+/* ---- CheckWhere (feature level 8; the text: compiler.c EmitWhereChecks, the test: fire_rt.h FireWhere) ---- */
+/* the type argument a place gives (NULL: none); `v`: the parameter */
+static const char* xWherePlaceTArg(FgSC* x, const char* place, const char* v) {
+    if (place[0] == 'E') return TArgOfExpr(g, "$array", 0, fcFmt(g->c, "objAt(%s)", v));
+    {
+        const char* k = strchr(place, ',') + 1;
+        return fcFmt(g->c, "(%s.kind == K_Class && leafAlive(%s) ? %s : NULL)", v, v, TArgOfExpr(g, strchr(k, ',') + 1, atoi(k), fcFmt(g->c, "objAt(%s)", v)));
+    }
+}
+static FgStep xCheckWhere(FgSC* x) {
+    FcList* p = fgSplit(g->c, xStr(x, ins->a[0]), '\x01');
+    const char* token = (const char*)p->items[3];
+    const char* conds = (const char*)p->items[4];
+    FcList* places = *(const char*)p->items[5] ? fgSplit(g->c, (const char*)p->items[5], ';') : fcListNew(g->c);
+    bool own = token[strlen(token) - 1] == '@';
+    bool ofArray = fcEndsWith(token, "@$array");
+    int k = atoi(token + 1), n = 0, i, a;
+    FcBuf b = {0}, fill = {0};
+    const char* known;
+    const char* keep = "";   /* (what a condition with another type parameter in it needs for the result to be kept) */
+    bool open = false;
+    FcList* alts = fgSplit(g->c, conds, '|');
+    FgDollarAround around;
+    around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
+    around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
+    fcBufStr(&fill, "");
+    for (a = 0; a < alts->count; a++) {
+        FcList* l = fgSplit(g->c, (const char*)alts->items[a], '&');
+        for (i = 0; i < l->count; i++, n++) {
+            const char* t = (const char*)l->items[i];
+            const char* want = "NULL";
+            const char* unit = "0";
+            const char* text = "NULL";
+            char form = t[0];
+            if (form == 'W') text = CString(g, t + 1);
+            else if (form == 'I') unit = UnitC(g, UnitId(g, DemandUnit(g, t + 1)));
+            else if (form == 'T' && t[1] == '$') {
+                FcList* q = fgSplit(g->c, t + 1, '\x02');
+                const char* tok = (const char*)q->items[0];
+                const char* place = q->count > 1 ? (const char*)q->items[1] : "";
+                want = DollarAround(g, tok, &around);
+                open = true;
+                if (tok[strlen(tok) - 1] == '@') {
+                    if (own) keep = fcFmt(g->c, "%s && ctargs[%d]", keep, atoi(tok + 1)); else keep = " && 0";
+                    if (*place) want = fcFmt(g->c, "(%s ? %s : %s)", want, want, xWherePlaceTArg(x, place, Var(g, st, 0, atoi(place + 1), locals)));
+                } else keep = " && 0";
+            } else if (form == 'T' && strchr(t, '$')) {   /* (`is of List<K>`: with a K that is not known here, any List) */
+                const char* s;
+                const char* all = "1";
+                for (s = t; (s = strchr(s, '$')) != NULL; ) {
+                    size_t tl = strcspn(s, ",<>");
+                    all = fcFmt(g->c, "%s && %s", all, DollarAround(g, fcStrN(g->c, s, tl), &around));
+                    s += tl;
+                }
+                want = fcFmt(g->c, "((%s) ? %s : %s)", all, TokenCExpr(g, t + 1, DollarAround, &around), TArgRef(g, fcStrN(g->c, t + 1, strcspn(t + 1, "<"))));
+                open = true;
+                keep = " && 0";
+            } else if (form == 'T' && !streq0(t, "Tany")) want = TArgRef(g, t + 1);
+            fcBufFmt(&fill, " w_[%d].form = '%c'; w_[%d].last = %s; w_[%d].want = %s; w_[%d].text = %s; w_[%d].unit = %s;", n, form, n, i + 1 == l->count ? "true" : "false", n, want, n, text, n, unit);
+        }
+    }
+    known = own ? (f->hasCallTArgs ? fcFmt(g->c, "(ctargs ? ctargs[%d] : NULL)", k) : "NULL") : fgHasSelf(f) ? TArgOfExpr(g, token + fgIndexOf(token, '@') + 1, k, SelfObj(f)) : "NULL";
+    fcBufFmt(&b, "{ static const void* ok_; static const FireWhereOps wo_ = { fireWhereTArgType, fireWhereTArgValue, (const void* (*)(Value))%s, fireWhereTArgDisplay, fireWhereTArgShown }; const TArg* h_ = %s; const void* k_ = %s; if (FIRE_UNLIKELY(%s ok_ != k_)) { FireWhere w_[%d]; FireWhereAsk q_; int r_ = -1;%s"
+        " q_.ops = &wo_; q_.w = w_; q_.n = %d; q_.method = %s; q_.param = %s; q_.says = %s;",
+        (TArgOfExpr(g, "$array", 0, "objAt(v)"), TArgOfFn(g, "$array", 0)), known, own && f->hasCallTArgs ? "(const void*)ctargs" : "(const void*)h_", own && !places->count ? "h_ &&" : "!h_ ||", n, fcBufDone(g->c, &fill), n, CString(g, (const char*)p->items[0]), CString(g, (const char*)p->items[1]), CString(g, (const char*)p->items[2]));
+    fcBufFmt(&b, " if (h_) { r_ = fireWhereKnown(&q_, h_); if (r_ > 0%s) ok_ = k_; }", keep);
+    if (!own) {
+        if (ofArray) fcBufFmt(&b, " if (r_ < 0) fireWhereArray(&q_, self, 1, %s);", open ? "NULL" : "&ok_");
+        else fcBufStr(&b, " if (!h_) fireWhereKnown(&q_, NULL);");
+    } else {
+        for (i = 0; i < places->count; i++) {
+            const char* place = (const char*)places->items[i];
+            int slot = atoi(place + 1), j;
+            const char* v;
+            const char* ok = open ? "NULL" : "&ok_";
+            bool typed = false;
+            for (j = 0; f->specParams && j < f->specParams->count; j++) if (((FgSpecParam*)f->specParams->items[j])->slot == slot && ((FgSpecParam*)f->specParams->items[j])->kind != 0) typed = true;
+            if (typed) continue;   /* (a copy for type arguments that are known) */
+            v = Var(g, st, 0, slot, locals);
+            fcBufFmt(&b, " if (%s) ", i ? "r_ < 0 && !g_unwind.active" : "r_ < 0");
+            if (place[0] == 'V') fcBufFmt(&b, "fireWhereValue(&q_, %s);", v);
+            else if (place[0] == 'E') fcBufFmt(&b, "fireWhereArray(&q_, %s, %d, %s);", v, atoi(strchr(place, ',') + 1), ok);
+            else fcBufFmt(&b, "fireWhereObject(&q_, %s, %s, %s);", v, xWherePlaceTArg(x, place, v), ok);
+        }
+    }
+    fcBufStr(&b, " } }");
+    xE(x, fcBufDone(g->c, &b));
+    xCheck(x);
+    g->kindsKept = true;
+    return xNext(x);
+}
+
 /* The text of CheckLambdaTypes for the C (TYPING phase 4, R4): a declared class `c:X` also takes the classes X derives from (the VM asks its classes); a
  * parameter of a type parameter `t:$k@Class` / `t:$k@` becomes `t:c<i>` / `t:m<i>`, the i-th of the type arguments `*fill` puts into `lt_` (DECISIONS
  * Nachtrag 21.12.2026 (5); `*count` of them) */
@@ -55722,6 +56002,7 @@ static FgStep StepCore4(FgSC* x) {
             else E("{ const TArg* lt_[%d];%s checkLambdaTypesT(%s, %s, fireLamTRes, (void*)lt_, NULL, NULL); }", n, fill, S(d - 1), CString(g, text));
             Check(); return Next();
         }
+        case OP_CheckWhere: return xCheckWhere(x);
         case OP_CheckUnit: return xCheckUnit(x);
         case OP_FormatValue: {
             const char* spec;
@@ -90744,6 +91025,7 @@ FIRE_OP(OrRight, 174, "", Base)
 FIRE_OP(FinallyHold, 175, "1", Base)
 FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
+FIRE_OP(CheckWhere, 178, "2", Conditions)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -90931,6 +91213,7 @@ FIRE_OP(OrRight, 174, "", Base)
 FIRE_OP(FinallyHold, 175, "1", Base)
 FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
+FIRE_OP(CheckWhere, 178, "2", Conditions)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -93198,6 +93481,7 @@ FIRE_OP(OrRight, 174, "", Base)
 FIRE_OP(FinallyHold, 175, "1", Base)
 FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
+FIRE_OP(CheckWhere, 178, "2", Conditions)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/commands.c) ---- */
 #undef FIRE_OP
 };

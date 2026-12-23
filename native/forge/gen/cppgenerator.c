@@ -1572,7 +1572,9 @@ static const char* HoldsExpr(FgGen* g, const char* value, const FgCond* c) {
     int lambdaParams;
     const char* enumerable;
     if (c->isUnit) return fcFmt(g->c, "((%s.kind == K_Int || %s.kind == K_Float) && unitCompatible(unitOf(%s), %s))", value, value, value, UnitC(g, UnitId(g, c->unit)));
+    if (c->isByte) return fcFmt(g->c, "(%s.kind == K_Int && %s.reserved == 0 && fire_intFitsWidth(%s.i, 8, true))", value, value, value);
     if (streq0(c->name, "int")) return fcFmt(g->c, "(%s.kind == K_Int && %s.reserved == 0)", value, value);
+    if (streq0(c->name, "lambda")) return fcFmt(g->c, "%s.kind == K_Lambda", value);
     if (streq0(c->name, "float")) return fcFmt(g->c, "%s.kind == K_Float", value);
     if (streq0(c->name, "bool")) return fcFmt(g->c, "%s.kind == K_Bool", value);
     if (streq0(c->name, "char")) return fcFmt(g->c, "%s.kind == K_Char", value);
@@ -2143,7 +2145,7 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
         FcList* refs = fcListNew(g->c);
         int k;
         for (k = 0; k < parts->count; k++) fcListAdd(g->c, refs, (void*)TArgRef(g, (const char*)parts->items[k]));
-        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg* const %stl_%d[] = {%s};\n", Px, FC_VALI(e->value) - 1, fgJoin(g->c, refs, ", "));
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg* const %stl_%d[FIRE_TARGS_MAX > %d ? FIRE_TARGS_MAX : %d] = {%s};\n", Px, FC_VALI(e->value) - 1, refs->count, refs->count, fgJoin(g->c, refs, ", "));
     }
     byId = fgByValue(g, g->typeIsOfIds);
     for (i = 0; i < byId->count; i++) {

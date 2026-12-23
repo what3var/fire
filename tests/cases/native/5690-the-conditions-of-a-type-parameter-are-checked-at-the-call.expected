@@ -1,0 +1,53 @@
+total strings: 'Total' asks 'where T is of float' - here 'T' is 'string'.
+total string[]: 'Total' asks 'where T is of float' - here 'T' is 'string'.
+total float[]: total
+total float[32][]: total
+total int[]: 'Total' asks 'where T is of float' - here 'T' is 'int'.
+total raw: total
+total empty: total
+ints strings: 'Ints' asks 'where T is of int[]' - here 'T' is 'string[]'.
+ints untyped: 'Ints' asks 'where T is of int[]' - here 'T' is 'any[]'.
+ints: ints
+listint: list
+listint string: 'ListInt' asks 'where T is of List<int>' - here 'T' is 'List<string>'.
+anylist: anylist
+anylist no: Parameter 'v' is of type T (is of List), not Array.
+each: eacheacheach
+each no: Parameter 'v' is of type T (is of IEnumerable), not Int.
+eachint: eachinteachint
+eachint no: 'EachInt' asks 'where T is of IEnumerable<int>' - here 'T' is 'string[]'.
+class: classclass
+class no: Parameter 'v' is of type T (is of class), not String.
+lambda: lambda
+lambda no: Parameter 'v' is of type T (is of lambda), not Int.
+alt: altalt
+alt no: 'Alt' asks 'where T is of Animal, is of string' - here 'T' is 'int'.
+of: of
+of no: 'Of' asks 'where B is of A' - here 'B' is 'Cat'.
+ofarr: ofarr
+ofarr no: 'OfArr' asks 'where B is of A' - here 'B' is 'Cat'.
+ofval: ofval
+in: in
+in no: 'In' asks 'where T is of Animal' - here 'T' is 'int'.
+in raw: 'In' asks 'where T is of Animal' - here 'T' is 'any'.
+en: enen
+en no: 'En' asks 'where T is of Animal' - here 'T' is 'int'.
+en string: 'En' asks 'where T is of Animal' - here 'T' is 'char'.
+deep: deep
+deep no: 'Deep' asks 'where T is of int' - here 'T' is 'string'.
+m: m
+byte: byte
+byte no: Parameter 'v' is of type T (is of byte), not Int.
+none undefined: none
+none enum: Parameter 'v' is of type T (is of Animal), not Color.
+explicit: none
+explicit no: 'None' asks 'where T is of Animal' - here 'T' is 'string'.
+bag: sum
+bag no: 'Sum' asks 'where T is of float' - here 'T' is 'string'.
+bag both: both
+bag both no: 'Both' asks 'where R is of T' - here 'R' is 'Cat'.
+zoo: zoo
+zoo no: 'Zoo' asks 'where T is of Animal' - here 'T' is 'int'.
+arr: flfl
+arr no: 'Fl' asks 'where T is of float' - here 'T' is 'int'.
+arr no raw: 'Fl' asks 'where T is of float' - here 'T' is 'string'.

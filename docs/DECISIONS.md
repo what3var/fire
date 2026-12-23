@@ -94,6 +94,15 @@ Stand: (1) bis (3) und (5) nicht gebaut, eingereiht; (4) bleibt. Zu (5): ein `an
 Warnung, strikt ein Fehler (`M.G(a!Animal)`); was der Compiler nicht beweisen konnte (lax, Aufruf auf einem `any` wie `f.Total()`), prüft die Laufzeit
 beim Aufruf, für jede Form der Bedingung. Methodenaufrufe auf `any` bleiben ohne Cast erlaubt.
 
+**Umgesetzt** (23.12.2026, SPEC 5.8 und 5.5.1): (1) deklarierte Typen prüft `E4013` überall, wo ein Typ mit Typargumenten steht (`types/3248`).
+(2) `is of generic IEnumerable` und `is of generic IReadOnlyList` nehmen auch Arrays, Puffer und Strings; ohne `generic` ist es `TC045` (`native/5688`,
+`types/3249`). (3) `where` auf das `T` der Klasse in Methoden gewöhnlicher generischer Klassen und von `class extends List<T>` (`native/5689`,
+`types/3250`). (4) unverändert. (5) `any` an einen Parameter mit Bedingung verlangt den Cast (`TC002`, `types/3251`, `3252`; im Repository war nichts
+anzupassen); die Laufzeit prüft beim Aufruf jede Form der Bedingung (`native/5690`, neuer Befehl `CheckWhere`, Feature-Stufe 8). Gemessen je bewiesenem
+Aufruf in einer engen Schleife: nativ etwa 1 ns, in der VM etwa 5 bis 20 ns. Dazu gefunden: die VM las die Typargumente eines Aufrufs über das Ende der
+Liste hinaus, wenn das letzte nicht bekannt war (Absturz, `native/5687`), oder wenn ein Aufruf über `any` weniger nennt, als die Methode hat
+(`native/5691`, auch nativ); ein Index hinter dem Ende gilt jetzt als "nicht bekannt". Was klein übrig bleibt: [CONSTRAINTS](spec/CONSTRAINTS.md).
+
 ### Nachtrag 23.12.2026: Elemente von Listen, Prüfung auf `undefined`, `Sum()`
 
 **Fragen** (aus der Umsetzung der Array-Elemente und der Breite von Typargumenten), mit Empfehlung: (1) `defined int d = list[0]`, `dict["a"]` und

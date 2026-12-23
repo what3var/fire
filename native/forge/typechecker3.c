@@ -2533,6 +2533,99 @@ static void CheckWhereOfCall(FcTC* t, FcCallExpr* c, FcMethodDecl* method, FcDic
         }
 }
 
+/* A value of type `any` for a parameter whose type uses a type parameter with conditions (`Feed<T>(T a) where T is of Animal`): what an `int` parameter says of
+ * it - the run time checks the value, the cast says it (the owner, 23.12.2026: "Cast verlangen"). `T` in the type replaced by what a condition names. */
+static FcTypeRef* fcTrCopy(FcCtx* c, const FcTypeRef* t);
+static FcTypeRef* fcTrNew(FcCtx* c, const char* name);
+static FcTypeRef* WhereCastRef(FcTC* t, const FcTypeRef* type, const char* name, const FcTypeRef* by, bool* used) {
+    FcTypeRef* r;
+    int i;
+    if (streq0(type->baseName, name) && type->lambdaSignature == NULL) {
+        r = fcTrCopy(TC_, by);
+        r->arrayRank += type->arrayRank;
+        *used = true;
+        return r;
+    }
+    r = fcTrCopy(TC_, type);
+    if (type->typeArgs) {
+        r->typeArgs = fcListNew(TC_);
+        for (i = 0; i < type->typeArgs->count; i++) fcListAdd(TC_, r->typeArgs, WhereCastRef(t, (const FcTypeRef*)type->typeArgs->items[i], name, by, used));
+    }
+    return r;
+}
+/* (the arguments for the check of the declared types: one reported here is not reported there again) */
+static FcList* CheckWhereAnyArguments(FcTC* t, FcCallExpr* c, FcMethodDecl* method, FcDict* map, FcList* params, FcList* args) {
+    FcList* rest = args;
+    int i, k, g, j;
+    if (method->typeParams == NULL || (c->typeArgs && c->typeArgs->count > 0)) return args;
+    for (i = 0; i < args->count && i < params->count; i++) {
+        const FcLambdaParam* p = (const FcLambdaParam*)params->items[i];
+        const FcST* arg = (const FcST*)args->items[i];
+        const FcExpr* ae = (const FcExpr*)c->args->items[i];
+        if (p == NULL || p->byRef || p->type == NULL || p->type->lambdaSignature != NULL || !IsDynamicValue(arg)) continue;
+        for (k = 0; k < method->typeParams->count; k++) {
+            const FcTypeParam* tp = (const FcTypeParam*)method->typeParams->items[k];
+            const char* name = ae->kind == EK_IdentifierExpr ? ((const FcIdentifierExpr*)ae)->name : "x";
+            FcBuf casts = {0};
+            FcBuf shown = {0};
+            FcTypeRef* whole;
+            bool uses = false;
+            if (tp->constraintGroups->count == 0) continue;
+            whole = fcTrCopy(TC_, p->type);
+            whole->arrayRank += p->arrayRanks->count;
+            WhereCastRef(t, whole, tp->name, whole, &uses);
+            if (!uses) continue;
+            for (g = 0; g < tp->constraintGroups->count; g++) {
+                FcList* l = ((FcTypeConstraintGroup*)tp->constraintGroups->items[g])->constraints;
+                FcTypeRef* by = NULL;
+                const char* unit = NULL;
+                bool named = true;
+                for (j = 0; j < l->count; j++) {
+                    const FcTypeConstraint* tc = (const FcTypeConstraint*)l->items[j];
+                    if (tc->kind == TCK_IsIn) unit = tc->name; else if (by == NULL) by = tc->type;
+                }
+                if (by == NULL) by = fcTrNew(TC_, "float");
+                if (unit && by->unit == NULL && by->arrayRank == 0) { by = fcTrCopy(TC_, by); by->unit = unit; }
+                /* (`where B is of A`: what the call has for A - `x!Dog` -; where that is not known no cast can name it) */
+                for (j = 0; j < method->typeParams->count && named; j++) {
+                    bool names = false;
+                    void* has;
+                    const char* other = ((const FcTypeParam*)method->typeParams->items[j])->name;
+                    WhereCastRef(t, by, other, by, &names);
+                    if (names && (map == NULL || !fcDictTry(map, other, &has) || stIsDynamic((const FcST*)has))) named = false;
+                }
+                if (!named) continue;
+                if (map != NULL && TypeMentions(by, map, 0)) {
+                    const FcST* bound = DeclaredOrDynamic(t, by, 0, map);
+                    if (whole->arrayRank == 0 && streq0(whole->baseName, tp->name) && CastWanted(t, bound)) { fcBufFmt(&casts, "%s'%s!%s'", casts.len ? " or " : "", name, CastTypeText(t, bound)); continue; }
+                    named = false;
+                }
+                for (j = 0; j < method->typeParams->count && named; j++) {
+                    bool names = false;
+                    WhereCastRef(t, by, ((const FcTypeParam*)method->typeParams->items[j])->name, by, &names);
+                    if (names) named = false;
+                }
+                if (!named) continue;
+                fcBufFmt(&casts, "%s'%s!", casts.len ? " or " : "", name);
+                WhereRefText(&casts, WhereCastRef(t, whole, tp->name, by, &uses));
+                fcBufChar(&casts, '\'');
+            }
+            WhereRefText(&shown, whole);
+            Report(t, TC_ArgumentCode, TF(t, "Cannot assign %s to parameter '%s' of '%s' of type '%s' ('where %s %s') without a cast - write %s where the value certainly is one",
+                arg->declaredAny ? "a value of type 'any'" : "a value whose type is not known here ('any')", p->name, method->name, fcBufDone(TC_, &shown), tp->name, WhereText(t, tp),
+                casts.len ? fcBufDone(TC_, &casts) : TF(t, "a cast to its type ('%s!...')", name)), ae->line);
+            {
+                FcST* quiet = stCopy(TC_, arg);
+                quiet->silent = true;
+                if (rest == args) rest = fcListCopy(TC_, args);
+                rest->items[i] = quiet;
+            }
+            break;
+        }
+    }
+    return rest;
+}
+
 static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidates, const char* receiverClass, bool virtualCall, const FcST* receiver) {
     FcList* args = fcListNew(TC_);
     FcCand* picked;
@@ -2567,7 +2660,7 @@ static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidate
         }
         if (c->typeArgs && c->typeArgs->count > 0) CheckWhereOfCall(t, c, method, map);
     } else CheckWhereOfCall(t, c, method, map);
-    CheckArguments(t, method->params, args, c->args, method->name, map);
+    CheckArguments(t, method->params, CheckWhereAnyArguments(t, c, method, map, method->params, args), c->args, method->name, map);
     NoteCallFull(t, (FcExpr*)c, MethodKey(t, method->name, method->params->count), method->params, fcTakeParams(t, method->params, args->count), args, c->args, method);
     CheckStoredArguments(t, method, fcTakeParams(t, method->params, args->count), c->args);
     return ResultOf(t, method, map);
@@ -2775,7 +2868,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         else if (implicitClass) ReportMissingMethod(t, ((FcIdentifierExpr*)c->callee)->name, ((FcIdentifierExpr*)c->callee)->h.line, implicitClass, c->args->count);
         return ST_DYNAMIC;
     }
-    CheckArguments(t, argParams, args, c->args, method->name, map);
+    CheckArguments(t, argParams, CheckWhereAnyArguments(t, c, method, map, argParams, args), c->args, method->name, map);
     NoteCallFull(t, (FcExpr*)c, MethodKey(t, method->name, method->params->count), method->params, argParams, args, c->args, method);
     CheckStoredArguments(t, method, argParams, c->args);
     return ResultOf(t, method, map);

@@ -436,6 +436,17 @@ class Bag<T> {
 
 The same goes for `class extends List<T>` and `class extends T[]`.
 
+A value of type `any` needs a cast to go into a parameter with a condition - otherwise the compiler warns (`TC002`, an error with `#strict`):
+
+```fire
+public static undefined Feed<T>(T x) where T is of Animal { ... }
+any a = new Dog()
+Feeder.Feed(a!Animal)       // Feeder.Feed(a): TC002
+```
+
+What the compiler cannot know, a call on an `any` receiver above all, is checked when the method is called: `names.Total()` with `any names = ["Ann"]` and
+`where T is of float` throws an `ArgumentException` ("'Total' asks 'where T is of float' - here 'T' is 'string'.").
+
 In the code of a generic class or method, `T is of Name` asks the same at run time - about the type argument that runs, not about a value:
 
 ```fire

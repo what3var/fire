@@ -332,7 +332,7 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    declared `undefined` is `TC003` (cases `native/5671`-`5678`, `types/3225`-`3230`). Built on 23.12.2026: the width and the unit of a number that
    is a type argument at run time (`List<byte>` is no `List<int>`, a store into its `T` through `any` checks the width; SPEC 5.4.3, feature
    level 7, case `native/5682`). And the constraints of type parameters, by the relation instead of by name (SPEC 5.8, 5.5.1;
-   cases `types/3239`-`3242`; what the owner still has to decide: [CONSTRAINTS](CONSTRAINTS.md)). Still open: the unit of the numbers inside an array of arrays, the width of the numbers
+   cases `types/3239`-`3242`; what small rest is open: [CONSTRAINTS](CONSTRAINTS.md)). Still open: the unit of the numbers inside an array of arrays, the width of the numbers
    of an array inside a type argument.
 5. **Docs**: SPEC (1, 3.1, 5.1, 5.8, 8.2, 8.4, 8.5), TYPES, errors.md (new codes), the editor (highlighting of `$`, completion after `!`/`$`),
    then TYPING.md loses its "not built yet".

@@ -226,7 +226,7 @@ const TArg* jsonTArgFor(const char* text) { Vm* vm = g_vmCur; return vm && text 
 const JsonSpecial* jsonSpecial(void) { return &g_vmJsonSpecial; }
 
 static Value vmJsonCall(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) {
-    const char* callType = fr->ctargs && fr->ctargs[0] ? jsonTArgText(fr->ctargs[0]) : NULL;
+    const char* callType = vmTArgTextAt(fr->ctargs, 0);
     vmJsonTables(vm);
     return fire_jsonCall((int)argc, a[0], a[1], argc > 2 ? a[2] : Undef(), callType, list);
 }

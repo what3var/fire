@@ -1,4 +1,5 @@
-// a type argument the call does not know (its value came as 'any') is not checked: the last one, too - it read past the list of the type arguments (VM)
+// a type argument the call does not know (its value came as 'any') is checked by the value where another
+// argument gives a type to compare with - and read as not known: the last one was read past the list of the type arguments (VM)
 class Dog { }
 class M { public static string Two<A, B>(A a, B b) where B is of A { return "ran" } }
 any s = "Ann"
@@ -28,7 +29,9 @@ class Many { public static string T3<A, B, C>(A a, B b, C c) { return "ran" } pu
 class Pair<K, V> { public K k; public V v; construct(K k, V v) { this.k = k; this.v = v } public V Get(V d) { return d } }
 class Mk { public static any P<K, V>(K k, V v) { return new Pair<K, V>(k, v) } }
 
-print(Many.T3(new Dog(), s, n)); print(Many.C3(new Dog(), s, n)); print(Many.C3(s, new Dog(), n))
+print(Many.T3(new Dog(), s, n)); 
+try { print("C3 " + Many.C3(new Dog(), s, n)) } catch (e) { print("C3 " + e.Message) }
+try { print("C3 " + Many.C3(s, new Dog(), n)) } catch (e) { print("C3 " + e.Message) }
 any q = Mk.P(new Dog(), s); print(q.v + " " + q.Get(n))
 try { q.k = 5; print("stored") } catch (e) { print(e.Message) }
 q.v = 5; print(q.v)

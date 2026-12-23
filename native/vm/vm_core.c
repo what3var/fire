@@ -1509,7 +1509,11 @@ static const TArg* vmTArgNamed(Vm* vm, const char* text) {
     vm->top->targs = t;
     return &t->ta;
 }
-static uint32_t vmTArgsLen(Vm* vm, TArgs ta);
+/* The k-th type argument of a list, NULL: not known - also one behind the end of the list (a call through `any` can name fewer than the method has). Every
+ * list of the VM is one internTArgsN made: its length stands in front of it. */
+static const TArg* vmTArgAt(TArgs ta, uint32_t k) { return ta && k < internedTArgsLen(ta) ? ta[k] : NULL; }
+/* ... its text; NULL: not known */
+static const char* vmTArgTextAt(TArgs ta, uint32_t k) { const TArg* t = vmTArgAt(ta, k); return t && t->display && t->display[0] ? t->display : NULL; }
 static const TArg* vmTArgOfToken(Vm* vm, VmFrame* fr, const char* s, size_t len);
 static const char* vmTTextSubst(Vm* vm, const char* t, size_t len, const char* const* args, uint32_t nargs);
 /* A text of SetTypeArgs with type parameters in it, nested (`List<$0@Box>`, DECISIONS Nachtrag 19.12.2026 (3)): each resolved, the text with them. */
@@ -1551,14 +1555,7 @@ static TArgs vmTArgsOf(Vm* vm, VmFrame* fr, const char* text) {
         if (!e) break;
         s = e + 1;
     }
-    {
-        TArgs r = internTArgsN(items, n);
-        struct VmTArgsLen* l;
-        for (l = vm->top->targsLen; l; l = l->next) if (l->ta == r) return r;
-        l = (struct VmTArgsLen*)vmAlloc(&vm->prog->arena, sizeof *l);
-        l->ta = r; l->n = n; l->next = vm->top->targsLen; vm->top->targsLen = l;
-        return r;
-    }
+    return internTArgsN(items, n);
 }
 /* one `$k@Class` / `$k@` of a text of SetTypeArgs */
 static const TArg* vmTArgOfToken(Vm* vm, VmFrame* fr, const char* s, size_t len) {
@@ -1567,7 +1564,7 @@ static const TArg* vmTArgOfToken(Vm* vm, VmFrame* fr, const char* s, size_t len)
         {
             int k = atoi(s + 1);
             const char* at = (const char*)memchr(s, '@', len);
-            if (at && (size_t)(at - s) + 1 == len) { if (fr->ctargs && (uint32_t)k < vmTArgsLen(vm, fr->ctargs)) ta = fr->ctargs[k]; }   /* `$k@`: of the call */
+            if (at && (size_t)(at - s) + 1 == len) ta = vmTArgAt(fr->ctargs, (uint32_t)k);   /* `$k@`: of the call */
             else if (fr->self.kind == K_Class && leafAlive(fr->self)) {   /* `$k@Class`: of `this` - through the type arguments its class gives its base
                                                                           classes when the code is inherited (`class Ints : List<int>`: `new ListIter<T>` in List's code is a ListIter<int>, as natively) */
                 VmClass* own = vmClassOfValue(vm, fr->self);
@@ -1576,7 +1573,7 @@ static const TArg* vmTArgOfToken(Vm* vm, VmFrame* fr, const char* s, size_t len)
                 if (cn >= sizeof cls) cn = sizeof cls - 1;
                 memcpy(cls, at ? at + 1 : "", cn); cls[cn] = 0;
                 if (!own || !cn || !strcmp(own->name, cls) || !strcmp(vmPlainName(own->name, plain, sizeof plain), cls)) {
-                    TArgs o = objTArgs(asObj(fr->self)); if (o && (uint32_t)k < vmTArgsLen(vm, o)) ta = o[k];
+                    ta = vmTArgAt(objTArgs(asObj(fr->self)), (uint32_t)k);
                 } else { const char* t = vmTypeArgOf(vm, fr->self, cls, k); if (t) ta = vmTArgNamed(vm, vmIntern(vm->prog, t, strlen(t))); }
             } else if ((fr->self.kind == K_Array || fr->self.kind == K_Buffer) && at && len - (size_t)(at - s) - 1 == 6 && memcmp(at + 1, "$array", 6) == 0) {
                 /* (`$0@$array`: the element type of the array the method of `class extends T[]` runs on) */
@@ -1586,21 +1583,6 @@ static const TArg* vmTArgOfToken(Vm* vm, VmFrame* fr, const char* s, size_t len)
         }
     }
     return ta;
-}
-static uint32_t vmTArgsLen(Vm* vm, TArgs ta) {
-    struct VmTArgsLen* l;
-    for (l = vm->top->targsLen; l; l = l->next) if (l->ta == ta) return l->n;
-    /* (type arguments the runtime interned for the VM - those JSON gives a list it reads, `List<int>`: their number is in the runtime's entry; noted for the next time) */
-    {
-        fire_TArgsEntry* e;
-        for (e = FIRE_TARGS_HEAD(); e; e = e->next)
-            if (e->a == ta) {
-                l = (struct VmTArgsLen*)vmAlloc(&vm->prog->arena, sizeof *l);
-                l->ta = ta; l->n = e->n; l->next = vm->top->targsLen; vm->top->targsLen = l;
-                return e->n;
-            }
-    }
-    return 0;
 }
 /* Is the type `name` (a type argument's text) `target` or one that derives from it or implements it (VM.TypeNameIsOf)? */
 static bool vmTypeTextIsOf(Vm* vm, const char* name, const char* target) {
