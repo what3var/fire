@@ -639,6 +639,14 @@ Ist der Typ des Startwerts unbekannt (`any`), ist das `var` ein `any` und wird g
 eines normalen Arrays (`var n = x[0]` mit `int x[]`, ebenso `int n = x[0]`): in ein `defined int` ohne Meldung, die Laufzeit wirft bei
 `undefined`.
 
+**Nachfrage:** Soll ein Element eines normalen Arrays (`var n = x[0]`) als "kann undefined sein" gelten und warnen? (Empfehlung war: still lassen.)
+
+**Antwort des Besitzers, 23.12.2026** (wörtlich): **"Undefined an defined sollte werfen, wenn ich mich nicht irre. Also sollten wir zumindest
+warnen, wenn nicht sogar einen Fehler melden"**
+
+Stand: nicht gebaut, eingereiht. Umsetzung wie bei Feldern und Methodenergebnissen, die `undefined` sein können: `TC022`, lax eine Warnung,
+strikt ein Fehler.
+
 **Nachfrage:** linq um `IOrderedEnumerable<T>`, `ThenBy`/`ThenByDescending`, `Order()`/`OrderDescending()` und verzögertes Sortieren wie in C#
 erweitern?
 
