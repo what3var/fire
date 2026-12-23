@@ -1,0 +1,37 @@
+#import "ui"
+#import "i18n"
+#import "filesystem"
+
+namespace SparkApp {
+    // One question for all documents with unsaved changes that are to close together (Workbench.AskToClose: a solution or project that closes, spark's end):
+    // a row with a tick for each. Save saves the ticked ones and lets the changes of the others go, Don't Save lets all go, Cancel closes nothing.
+    class UnsavedDialog : SparkDialog {
+        public UI.Label Info
+        public UI.Label Count
+        public CheckList Files
+        // how it was answered: "save", "discard" or "cancel"
+        public string Chosen = "cancel"
+
+        construct(Workbench bench, List<string> rows) : base(bench, I18n.Text("spark", "dialog.unsaved.title"), 560, 350) {
+            this.OwnWindow = true
+            this.Info = this.AddLabel(I18n.Text("spark", "dialog.unsaved.text"))
+            this.Info.WordWrap = true
+            this.Files = new CheckList(190)
+            this.Files.OnTick = func () on this => { this.Counted() }
+            this.AddElement(this.Files)
+            this.Count = this.AddLabel("", true)
+            this.AddButton(I18n.Text("spark", "dialog.unsaved.save"), "save")
+            this.AddButton(I18n.Text("spark", "dialog.unsaved.discard"), "discard")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            this.DefaultResult = "save"
+            this.Files.Load(rows, true)
+            this.Counted()
+        }
+
+        undefined Counted() {
+            this.Count.Text = I18n.Format("spark", "dialog.unsaved.count", "ticked", this.Files.TickedCount, "total", this.Files.Total)
+        }
+
+        public override undefined Closed(string result) { this.Chosen = result }
+    }
+}

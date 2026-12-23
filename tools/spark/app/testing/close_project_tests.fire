@@ -193,4 +193,75 @@ class CloseProjectTests {
         w.Explorer.Close()
         w.Services.Shutdown()
     }
+
+    [Test "several documents with unsaved changes: one dialog with a tick for each - Cancel closes nothing, Save saves the ticked ones only, Don't Save none; the same at spark's end"]
+    undefined OneDialogForAll() {
+        var dir = ClosingFixture.Root("together")
+        var sln = ClosingFixture.Solutions(dir)
+        var w = Fixture.Opened("close-together", sln)
+        w.CloseWelcome()
+        var main = IO.Path.Combine(dir, "App", "main.fire")
+        var lib = IO.Path.Combine(dir, "Lib", "lib.fire")
+        foreach (f in ["App/main.fire", "Lib/lib.fire", "App/other.fire", "free.txt"]) { w.OpenPath(IO.Path.Combine(dir, f)) }
+        foreach (f in [main, lib, IO.Path.Combine(dir, "free.txt")]) { ClosingFixture.Change(w, f) }
+        var script = new UnsavedAnswers()
+        w.DialogWindowHook = func (SparkApp.DialogHost h) on script => { this.Show(h) }
+        // Cancel: nothing is closed or saved
+        script.Press = "cancel"
+        w.CloseWorkspace(w)
+        Testing.Assert.AreEqual(1, script.Shown)
+        Testing.Assert.IsTrue(script.Rows.Contains("main.fire  -  ") && script.Rows.Contains("lib.fire  -  "), script.Rows)
+        // (not the one that belongs to no project, not the one without changes)
+        Testing.Assert.IsFalse(script.Rows.Contains("free.txt") || script.Rows.Contains("other.fire"), script.Rows)
+        Testing.Assert.AreEqual(sln, w.Explorer.Workspace)
+        Testing.Assert.AreEqual(4, w.Open.Count)
+        Testing.Assert.AreEqual("print(1)\n", IO.File.ReadAllText(main))
+        // at spark's end all of them; the frame of the dialog closed without an answer: cancelled
+        script.Press = ""
+        w.CloseRequested(w)
+        Testing.Assert.AreEqual(2, script.Shown)
+        Testing.Assert.IsTrue(script.Rows.Contains("free.txt"), script.Rows)
+        Testing.Assert.IsFalse(w.Closed)
+        // Save with one tick taken away: that one is not saved, both close
+        script.Press = "save"
+        script.Untick = 1
+        w.CloseWorkspace(w)
+        Testing.Assert.AreEqual(3, script.Shown)
+        Testing.Assert.IsFalse(w.Explorer.IsOpen)
+        Testing.Assert.AreEqual("changed\n", IO.File.ReadAllText(main))
+        Testing.Assert.AreEqual("class L { }\n", IO.File.ReadAllText(lib))
+        Testing.Assert.AreEqual(1, w.Open.Count)
+        // Don't Save: none of them
+        Testing.Assert.IsTrue(w.Explorer.Open(sln))
+        ClosingFixture.Planned(w)
+        IO.File.WriteAllText(main, "print(1)\n")
+        w.OpenPath(main)
+        w.OpenPath(lib)
+        ClosingFixture.Change(w, main)
+        ClosingFixture.Change(w, lib)
+        script.Press = "discard"
+        script.Untick = -1
+        Testing.Assert.IsTrue(w.Explorer.Close())
+        Testing.Assert.AreEqual(4, script.Shown)
+        Testing.Assert.AreEqual("print(1)\n", IO.File.ReadAllText(main))
+        Testing.Assert.IsTrue(w.OpenOfPath(main) == undefined)
+        w.DialogWindowHook = undefined
+        w.Services.Shutdown()
+    }
+}
+
+// Answers the UnsavedDialog: what it showed, and the button it presses ("": none).
+class UnsavedAnswers {
+    public int Shown = 0
+    public string Rows = ""
+    public string Press = ""
+    public int Untick = -1
+
+    public undefined Show(SparkApp.DialogHost h) {
+        SparkApp.UnsavedDialog d = h.Dialog!SparkApp.UnsavedDialog
+        this.Shown = this.Shown + 1
+        this.Rows = "|".Join(d.Files.Labels)
+        if (this.Untick >= 0) { d.Files.SetTick(this.Untick, false) }
+        if (this.Press != "") { d.Press(this.Press) }
+    }
 }

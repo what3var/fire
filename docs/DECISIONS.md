@@ -106,6 +106,17 @@ die Zeile der Aufgabe, auch wenn sie verschoben ist; ist sie nicht mehr so, wie 
 der Datei ungespeicherte Änderungen, geschieht wie beim Abhaken selbst auch nichts, der Schritt bleibt aber für später. **(8):** *Datei öffnen* fragt im Vollmodus bei `.fireproj` und
 `.firesln`: Projekt öffnen, als Text öffnen, Abbrechen. Der kleine Modus und der Explorer sind unverändert.
 
+**Nachfragen:** (1) Abhaken und Rückgängig einer Aufgabe, deren Datei offen ist und ungespeicherte Änderungen hat: spark verlangt erst das Speichern -
+stattdessen die Zeile im offenen Dokument ändern? (2) Angeheftete Tabs schließen mit ihrer Solution und kommen angeheftet zurück - so richtig?
+
+**Antwort des Besitzers, 23.12.2026** (wörtlich): **"Zu frage 1: Wird der haken dann direkt in der datei gespeichert? Dann können wir das verhalten
+gerne vorerst so lassen. 2: Ja genau so. Beim schließen des projekts sollten wir dann einen sammeldialog für alle ungespeicherten änderungen anzeigen."**
+
+Stand: (1) bleibt vorerst: der Haken wird sofort in die Datei geschrieben (`Workbench.WriteFileFor`). (2) bleibt. **Umgesetzt** (23.12.2026): ein Dialog für alle
+Dokumente mit ungespeicherten Änderungen, die zusammen schließen (`UnsavedDialog`, `Workbench.AskToClose`), mit einem Häkchen je Dokument: Speichern sichert die
+angehakten, Nicht speichern keins, Abbrechen schließt nichts. Bei einem einzigen Dokument bleibt die bisherige Frage; beim Beenden von spark gilt dasselbe für
+alle offenen Dokumente. Test: `CloseProjectTests.OneDialogForAll`.
+
 ### Nachtrag 23.12.2026: Bedingungen von Typparametern (`where`), die offenen Punkte
 
 **Fragen** (Vorschlag `docs/spec/CONSTRAINTS.md`), mit Empfehlung: (1) Deklarierte Typen prüfen (`Kennel<string> k`)? Empfehlung: ja, als Fehler.

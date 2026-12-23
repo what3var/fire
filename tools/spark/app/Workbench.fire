@@ -1469,19 +1469,46 @@ namespace SparkApp {
             return list
         }
 
-        // Asks for every one of them with changes whether to save it; false: the user cancelled - nothing is to be closed then.
+        // Asks whether to save the changes of these documents: one document as when its tab is closed (MayClose), several in one dialog (UnsavedDialog).
+        // false: the user cancelled, or one could not be saved - nothing is to be closed then.
         public bool AskToClose(List<OpenDocument> list) {
             var asked = new List<OpenDocument>()
-            var again = true
             // (once more after a save: it may have changed another one - a markup and its code file)
-            while (again) {
-                again = false
-                foreach (d in list) {
-                    if (!d.Doc.IsDirty || asked.Contains(d)) { continue }
-                    asked.Add(d)
-                    if (!this.MayClose(d)) { return false }
-                    again = true
+            while (true) {
+                var dirty = new List<OpenDocument>()
+                foreach (d in list) { if (d.Doc.IsDirty && !asked.Contains(d)) { dirty.Add(d) } }
+                if (dirty.Count == 0) { return true }
+                foreach (d in dirty) { asked.Add(d) }
+                if (dirty.Count > 1 && (this.Answer == undefined || this.Answer is of string)) {
+                    if (!this.AskTogether(dirty)) { return false }
+                } else {
+                    foreach (d in dirty) { if (!this.MayClose(d)) { return false } }
                 }
+            }
+            return true
+        }
+
+        // The UnsavedDialog for these documents, modal; the ticked ones are saved.
+        bool AskTogether(List<OpenDocument> dirty) {
+            var root = this.Explorer != undefined && this.Explorer.IsOpen ? IO.Path.GetDirectoryName(IO.Path.GetFullPath(this.Explorer.Workspace)) : ""
+            var rows = new List<string>()
+            foreach (d in dirty) {
+                var folder = d.Doc.Path == "" ? "" : IO.Path.GetDirectoryName(d.Doc.Path)
+                if (root != "" && folder != "") { folder = IO.Path.GetRelativePath(root, folder) }
+                rows.Add(folder == "" || folder == "." ? d.Doc.Title : d.Doc.Title + "  -  " + folder)
+            }
+            var dialog = new UnsavedDialog(this, rows)
+            var host = new DialogHost(this, dialog)
+            var hook = this.DialogWindowHook
+            if (hook != undefined) {
+                hook(host)
+                if (!host.Dialog.IsClosed) { host.Dialog.Press("cancel") }
+            } else { host.Run() }
+            UnsavedDialog answered = host.Dialog!UnsavedDialog
+            if (answered.Chosen == "cancel") { return false }
+            if (answered.Chosen != "save") { return true }
+            for (var i = 0; i < dirty.Count; i = i + 1) {
+                if (answered.Files.IsTicked(i) && !this.SaveDocument(dirty[i], false)) { return false }
             }
             return true
         }

@@ -489,6 +489,13 @@
     "writeFailed": "Nie można zapisać {file}: {reason}"
   },
   "dialog": {
+    "unsaved": {
+      "title": "Niezapisane zmiany",
+      "text": "Te dokumenty mają niezapisane zmiany. Zaznaczone zostaną zapisane, pozostałe zostaną zamknięte bez zapisywania.",
+      "count": "Zapisywane dokumenty: {ticked} z {total}",
+      "save": "Zapisz",
+      "discard": "Nie zapisuj"
+    },
     "save.title": "Zapisać zmiany?",
     "save.text": "{file} ma niezapisane zmiany.",
     "save.yes": "_Zapisz",

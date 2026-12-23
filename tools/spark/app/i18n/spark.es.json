@@ -437,6 +437,13 @@
     "assistantHint": "Su personaje y su modelo se eligen en ? > Asistente de configuración (assistant.json); un modelo solo se descarga cuando el asistente lo pide y tú aceptas."
   },
   "dialog": {
+    "unsaved": {
+      "title": "Cambios sin guardar",
+      "text": "Estos documentos tienen cambios sin guardar. Los marcados se guardan; los demás se cierran sin guardar.",
+      "count": "Se guardan {ticked} de {total} documentos",
+      "save": "Guardar",
+      "discard": "No guardar"
+    },
     "ok": "Aceptar",
     "yes": "_Sí",
     "no": "_No",

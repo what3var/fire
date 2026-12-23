@@ -195,9 +195,7 @@ namespace SparkApp {
         // spark started ends (docs/tools/spark.md "Process ownership"): what the user started with everything it started, and spark's own background
         // processes (forge serve, the plan, git, ...) without a question.
         public override undefined CloseRequested(any sender) {
-            foreach (d in this.Open) {
-                if (!this.MayClose(d)) { return }
-            }
+            if (!this.AskToClose(this.Open)) { return }
             if (!this.MayStopRunning()) { return }
             this.SaveLayoutIfChanged()
             this.Workspaces.Save(false)

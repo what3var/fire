@@ -489,6 +489,13 @@
     "writeFailed": "{file} cannot be written: {reason}"
   },
   "dialog": {
+    "unsaved": {
+      "title": "Unsaved Changes",
+      "text": "These documents have changes that are not saved. The ticked ones are saved, the others are closed without saving.",
+      "count": "{ticked} of {total} documents will be saved",
+      "save": "Save",
+      "discard": "Don't Save"
+    },
     "save.title": "Save changes?",
     "save.text": "{file} has changes that are not saved.",
     "save.yes": "_Save",

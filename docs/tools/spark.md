@@ -289,8 +289,9 @@ The document tabs that **belong to a solution or project close with it** (23.12.
 - ***Remove from Solution*** closes the documents of that project; a project that another one of the solution references is still part of it and keeps its documents. A
   file in a project inside the folder of another belongs to the innermost one. *Remove Folder from Solution* closes nothing: the projects in it stay in the solution.
 - **Everything else stays**: files of no project of it, new documents that were never saved, packet traces.
-- **Unsaved changes** are asked for first, one document after the other (save, don't save, cancel), as when a tab is closed. *Cancel* at any of them cancels the whole:
-  nothing closes, the solution stays open (and the other one is not opened, the project not removed); what was answered with *Yes* before is saved.
+- **Unsaved changes** are asked for first. One document: the question of a tab that closes (save, don't save, cancel). **Several: one dialog for all**, a row with a
+  tick for each - *Save* saves the ticked ones and closes the others without saving, *Don't Save* saves none, *Cancel* closes nothing: the solution stays open (and the
+  other one is not opened, the project not removed). Closing spark asks for all open documents in the same way.
 - The arrangement is kept **before** the documents close: opened again, the solution has its documents back (next section).
 - Switching between the small and the full mode closes nothing. A program that runs or is debugged is not touched.
 

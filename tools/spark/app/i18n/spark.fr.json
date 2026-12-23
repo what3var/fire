@@ -437,6 +437,13 @@
     "assistantHint": "Son personnage et son modèle se choisissent dans ? > Assistant de configuration (assistant.json) ; un modèle n'est téléchargé que lorsque l'assistant le demande et que vous acceptez."
   },
   "dialog": {
+    "unsaved": {
+      "title": "Modifications non enregistrées",
+      "text": "Ces documents ont des modifications non enregistrées. Ceux qui sont cochés sont enregistrés, les autres sont fermés sans enregistrer.",
+      "count": "{ticked} documents sur {total} seront enregistrés",
+      "save": "Enregistrer",
+      "discard": "Ne pas enregistrer"
+    },
     "ok": "OK",
     "yes": "_Oui",
     "no": "_Non",

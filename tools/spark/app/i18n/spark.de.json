@@ -489,6 +489,13 @@
     "writeFailed": "{file} lässt sich nicht schreiben: {reason}"
   },
   "dialog": {
+    "unsaved": {
+      "title": "Nicht gespeicherte Änderungen",
+      "text": "Diese Dokumente haben Änderungen, die nicht gespeichert sind. Die angehakten werden gespeichert, die anderen ohne Speichern geschlossen.",
+      "count": "{ticked} von {total} Dokumenten werden gespeichert",
+      "save": "Speichern",
+      "discard": "Nicht speichern"
+    },
     "save.title": "Änderungen speichern?",
     "save.text": "{file} hat Änderungen, die nicht gespeichert sind.",
     "save.yes": "_Speichern",
