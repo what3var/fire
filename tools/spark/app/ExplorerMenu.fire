@@ -590,26 +590,53 @@ namespace SparkApp {
             return ""
         }
 
-        // Remove from Solution: the project leaves the "projects" of the solution; its files stay on the disk.
+        // The projects of the plan that are left when `project` leaves the solution: the other ones of the solution and what they reference.
+        static List<Spark.Services.PlanProject> LeftWithout(Spark.Services.SolutionPlan plan, Spark.Services.PlanProject project) {
+            var left = new List<Spark.Services.PlanProject>()
+            foreach (p in plan.Projects) { if (p.InSolution && p != project) { left.Add(p) } }
+            for (var i = 0; i < left.Count; i = i + 1) {
+                foreach (r in left[i].References) {
+                    if (r.IsPackage || r.Path == undefined) { continue }
+                    var path = IO.Path.GetFullPath(r.Path)
+                    foreach (p in plan.Projects) { if (IO.Path.GetFullPath(p.Path) == path && !left.Contains(p)) { left.Add(p) } }
+                }
+            }
+            return left
+        }
+
+        // Remove from Solution: the project leaves the "projects" of the solution; its files stay on the disk, the documents that belong to it (and to no
+        // project that is left) close - one with changes asks first; cancelled there, the project stays.
         public string RemoveFromSolution(Spark.Services.PlanProject project) {
             var plan = this.explorer.Plan
             if (plan == undefined || plan.SolutionPath == undefined) { return I18n.Text("spark", "explorer.noSolution") }
+            var left = ExplorerMenu.LeftWithout(plan, project)
+            var closed = new Spark.Services.ProjectFiles()
+            var stays = new Spark.Services.ProjectFiles()
+            foreach (p in plan.Projects) { if (left.Contains(p)) { stays.AddProject(p) } else { closed.AddProject(p) } }
+            stays.AddFile(plan.SolutionPath)
+            // (a question lets the window go on: a new plan may come meanwhile - what is needed of this one is kept)
+            var solution = plan.SolutionPath + ""
+            var projectName = project.Name + ""
+            var projectPath = project.Path + ""
+            var going = this.bench.DocumentsOf(closed, stays)
+            if (!this.bench.AskToClose(going)) { return "" }
             try {
-                var rel = IO.Path.GetRelativePath(IO.Path.GetDirectoryName(plan.SolutionPath), project.Path).Replace("\\", "/")
-                var t = SparkApp.Explorer.EditJson(plan.SolutionPath)
+                var rel = IO.Path.GetRelativePath(IO.Path.GetDirectoryName(solution), projectPath).Replace("\\", "/")
+                var t = SparkApp.Explorer.EditJson(solution)
                 var n = t.RemoveFromArray("projects", rel)
                 if (n == 0) { n = t.RemoveFromArray("projects", "./" + rel) }
-                if (n == 0) { return I18n.Format("spark", "explorer.projectNotListed", "name", project.Name) }
+                if (n == 0) { return I18n.Format("spark", "explorer.projectNotListed", "name", projectName) }
                 // (the start project that leaves takes "startup" with it: the solution starts its first program again)
                 var startup = t.Member("startup")
-                if (startup != undefined && startup.Trim().ToLower() == Spark.Services.JsonWriter.Quote(project.Name).ToLower()) { t.RemoveMember("startup") }
-                SparkApp.Explorer.Save(plan.SolutionPath, t)
+                if (startup != undefined && startup.Trim().ToLower() == Spark.Services.JsonWriter.Quote(projectName).ToLower()) { t.RemoveMember("startup") }
+                SparkApp.Explorer.Save(solution, t)
             } catch (Exception e) {
                 var why = I18n.Format("spark", "status.fileFailed", "reason", e.Message)
                 this.bench.Status(why)
                 return why
             }
-            this.bench.Status(I18n.Format("spark", "explorer.projectRemoved", "name", project.Name))
+            this.bench.CloseAsked(going, closed, stays)
+            this.bench.Status(I18n.Format("spark", "explorer.projectRemoved", "name", projectName))
             this.explorer.Refresh()
             return ""
         }

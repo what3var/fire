@@ -923,6 +923,8 @@ namespace SparkApp {
         public undefined SetSmallMode(bool small) {
             Spark.Services.SparkTrace.Mark("the mode changes: " + (small ? "small" : "full") + (Spark.Services.SparkTrace.On ? "; before it: " + this.TraceWindowText() : ""))
             var modeBegan = Spark.Services.SparkTrace.Begin()
+            // (the arrangement of an open workspace as the full mode had it: the small one hides panels)
+            if (small && !this.Small && this.Workspaces != undefined) { this.Workspaces.Save(false) }
             this.Small = small
             this.titleBar.Visible = small
             this.captionBar.Visible = !small
@@ -1069,17 +1071,21 @@ namespace SparkApp {
             var doc = new Document("", I18n.Format("spark", "generated.title", "file", name) + (this.Generators.Resource ? ".txt" : ".fire"), Spark.DocumentKind.Text)
             doc.SetText(this.Generators.Shown())
             doc.ReadOnly = true
-            return this.Show(take doc)
+            var shown = this.Show(take doc)
+            if (shown != undefined) { shown.About = this.Generators.Path }
+            return shown
         }
 
-        // A read-only document with a title and a text, without a file (the changes of a file: Git.fire); one with the same title is replaced.
-        public OpenDocument ShowText(string title, string text) {
+        // A read-only document with a title and a text, without a file (the changes of a file: Git.fire); one with the same title is replaced. `about`: the
+        // file it is about ("" none).
+        public OpenDocument ShowText(string title, string text, string about = "") {
             foreach (d in this.Open) {
                 if (d.Doc.Title == title && d.Doc.Path == "") {
                     d.Doc.ReadOnly = false
                     d.Doc.SetText(text)
                     d.Doc.ReadOnly = true
                     d.Editor.Reload(d.Doc)
+                    d.About = about
                     this.dock.Documents().Activate(d.Tab)
                     return d
                 }
@@ -1087,7 +1093,9 @@ namespace SparkApp {
             var doc = new Document("", title, Spark.DocumentKind.Text)
             doc.SetText(text)
             doc.ReadOnly = true
-            return this.Show(take doc)
+            var shown = this.Show(take doc)
+            if (shown != undefined) { shown.About = about }
+            return shown
         }
 
         // A document without a file in its editor (a live packet trace, Devices.fire): it belongs to spark from now on.
@@ -1435,8 +1443,49 @@ namespace SparkApp {
 
         public override bool DocumentClosing(any sender, UI.TabItem tab) {
             var d = this.OpenOf(tab)
-            if (tab == this.welcome) { return true }
+            if (tab == this.welcome || this.closingAsked) { return true }
             return this.MayClose(d)
+        }
+
+        // ---- the documents of a project or solution that is closed (Explorer.Close, ExplorerMenu.RemoveFromSolution) ----
+
+        // the documents close without a question: AskToClose asked it
+        bool closingAsked = false
+
+        // The open documents that go with what is closed (Spark.Services.ProjectFiles.Goes): by their file, one without a file by the file it is about.
+        public List<OpenDocument> DocumentsOf(Spark.Services.ProjectFiles closed, Spark.Services.ProjectFiles stays) {
+            var list = new List<OpenDocument>()
+            foreach (d in this.Open) {
+                var path = d.Doc.Path != "" ? d.Doc.Path : d.About
+                if (path != "" && Spark.Services.ProjectFiles.Goes(path, closed, stays)) { list.Add(d) }
+            }
+            return list
+        }
+
+        // Asks for every one of them with changes whether to save it; false: the user cancelled - nothing is to be closed then.
+        public bool AskToClose(List<OpenDocument> list) {
+            var asked = new List<OpenDocument>()
+            var again = true
+            // (once more after a save: it may have changed another one - a markup and its code file)
+            while (again) {
+                again = false
+                foreach (d in list) {
+                    if (!d.Doc.IsDirty || asked.Contains(d)) { continue }
+                    asked.Add(d)
+                    if (!this.MayClose(d)) { return false }
+                    again = true
+                }
+            }
+            return true
+        }
+
+        // Closes them, the pinned ones too, without a question (AskToClose came before); the read-only viewers of files that go close as well.
+        public undefined CloseAsked(List<OpenDocument> list, Spark.Services.ProjectFiles closed, Spark.Services.ProjectFiles stays) {
+            this.closingAsked = true
+            try { foreach (d in list) { this.dock.Documents().Close(d.Tab) } } finally { this.closingAsked = false }
+            foreach (v in this.Viewers) {
+                if (v.IsOpen && v.Path != "" && Spark.Services.ProjectFiles.Goes(v.Path, closed, stays)) { v.Window.Close() }
+            }
         }
 
         public override undefined DocumentClosed(any sender, UI.TabItem tab) {
@@ -1583,7 +1632,7 @@ namespace SparkApp {
                 this.Status(I18n.Format("spark", "dialog.reload.same", "file", d.Doc.Title))
                 return ""
             }
-            this.ShowText(I18n.Format("spark", "git.diffTitle", "file", name) + ".diff", diff)
+            this.ShowText(I18n.Format("spark", "git.diffTitle", "file", name) + ".diff", diff, path)
             return diff
         }
 

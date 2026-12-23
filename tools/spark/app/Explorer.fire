@@ -63,7 +63,8 @@ namespace SparkApp {
                 return false
             }
             Spark.Services.SparkTrace.Mark("Explorer.Open " + file)
-            this.Close()
+            // (the one that is open closes with its documents - unless the user cancels: then nothing is opened either)
+            if (!this.Close(file)) { return false }
             this.Workspace = file
             this.Problem = ""
             this.bench.Debugger.Restore(file)
@@ -95,8 +96,7 @@ namespace SparkApp {
 
         // The user stopped the opening (the Cancel button of the popup): the project is closed again, the window is as before.
         public undefined CancelOpening() {
-            if (!this.Opening) { return }
-            this.Close()
+            if (!this.Opening || !this.Close()) { return }
             this.bench.Status(I18n.Text("spark", "status.openCancelled"))
         }
 
@@ -107,11 +107,41 @@ namespace SparkApp {
             this.bench.BusyEnd(SparkApp.Explorer.BusyKey, ok, text)
         }
 
-        public undefined Close() {
+        // What belongs to the open workspace: its folder and its projects (forge's plan; before it came, what the files on the disk say).
+        Spark.Services.ProjectFiles Belongings() {
+            var plan = this.Plan
+            // (the plan of the workspace that was open before, while this one's is on its way or failed)
+            if (plan != undefined && !SparkApp.Explorer.IsPlanOf(plan, this.Workspace)) { plan = undefined }
+            var mine = plan == undefined ? Spark.Services.ProjectFiles.Of(this.Workspace) : new Spark.Services.ProjectFiles()
+            if (plan == undefined) { return mine }
+            mine.AddFolder(IO.Path.GetDirectoryName(IO.Path.GetFullPath(this.Workspace)))
+            mine.AddFile(this.Workspace)
+            foreach (p in plan.Projects) { mine.AddProject(p) }
+            return mine
+        }
+
+        static bool IsPlanOf(Spark.Services.SolutionPlan plan, string workspace) {
+            if (plan.SolutionPath != undefined && IO.Path.GetFullPath(plan.SolutionPath) == workspace) { return true }
+            foreach (p in plan.Projects) { if (IO.Path.GetFullPath(p.Path) == workspace) { return plan.SolutionPath == undefined } }
+            return false
+        }
+
+        // Closes the solution or project with the documents that belong to it (docs/tools/spark.md "Closing a solution or a project closes its documents"): files in its folder or in one of its projects;
+        // what `next` - the workspace opened in its place - has as well stays, and so does every other document. One with changes asks first; false: the
+        // user cancelled there, and nothing was closed.
+        public bool Close(string next = undefined) {
+            if (this.Workspace == undefined) {
+                this.OpeningEnded(true, "")
+                return true
+            }
+            var closed = this.Belongings()
+            var stays = next == undefined ? new Spark.Services.ProjectFiles() : Spark.Services.ProjectFiles.Of(next)
+            var going = this.bench.DocumentsOf(closed, stays)
+            if (!this.bench.AskToClose(going)) { return false }
             this.OpeningEnded(true, "")
-            if (this.Workspace == undefined) { return }
-            // (the arrangement of its documents and panels is kept for the next time)
+            // (the arrangement of its documents and panels is kept for the next time - before the documents go)
             this.bench.Workspaces.Leave()
+            this.bench.CloseAsked(going, closed, stays)
             var services = this.bench.Services
             services.Plans.Close()
             services.Check.ProjectFile = undefined
@@ -126,6 +156,7 @@ namespace SparkApp {
             this.bench.solutionHint.Visible = true
             this.bench.Bar.TargetsNeeded()
             this.bench.UpdateTitle()
+            return true
         }
 
         // A plan came (the first, or after a change in the folder): the projects go to serve, the documents get their context, the tree is made anew.
@@ -1419,7 +1450,8 @@ namespace SparkApp {
                 if (why != "") { return why }
             } else if (scope == "project") {
                 var open = made.Solution != undefined ? made.Solution : made.Project
-                if (open != undefined) { this.Open(open) }
+                // (the user keeps what is open: the new one is on the disk, nothing of it opens)
+                if (open != undefined && !this.Open(open)) { return "" }
             } else {
                 this.Refresh()
             }

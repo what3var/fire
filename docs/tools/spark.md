@@ -274,6 +274,23 @@ opaque; the dialogs keep acrylic, the panels in windows of their own follow the 
   are dragged. *Close others* (context menu of a tab) and *Close all but pinned* (context menu; *File > Close All But Pinned*) leave pinned documents open. Whether a
   document is pinned is saved with the workspace.
 
+## Closing a solution or a project closes its documents
+
+The document tabs that **belong to a solution or project close with it** (23.12.2026):
+
+- *File > Close Workspace* closes every document whose file lies in the folder of the solution or of one of its projects, or is named by the file list of one
+  of them - in every group, pinned ones too, whatever editor shows it (code, schematics, block and mesh models, markup, Markdown, project files as text) -, and the
+  documents without a file that are about such a file (the changes of a file, *Generated Output*) and the read-only viewers of such a file.
+- **Another solution or project in place of the open one** does the same, but what the new one has as well (a project of both solutions, by the files on the disk)
+  stays open.
+- ***Remove from Solution*** closes the documents of that project; a project that another one of the solution references is still part of it and keeps its documents. A
+  file in a project inside the folder of another belongs to the innermost one. *Remove Folder from Solution* closes nothing: the projects in it stay in the solution.
+- **Everything else stays**: files of no project of it, new documents that were never saved, packet traces.
+- **Unsaved changes** are asked for first, one document after the other (save, don't save, cancel), as when a tab is closed. *Cancel* at any of them cancels the whole:
+  nothing closes, the solution stays open (and the other one is not opened, the project not removed); what was answered with *Yes* before is saved.
+- The arrangement is kept **before** the documents close: opened again, the solution has its documents back (next section).
+- Switching between the small and the full mode closes nothing. A program that runs or is debugged is not touched.
+
 ## The workspace is restored
 
 When a solution or a project is closed (*File > Close Workspace*, another one opened, spark ends), spark keeps its **arrangement**; when it is opened
@@ -291,7 +308,8 @@ that was never saved changes nothing.
 **Where it is kept:** in spark's settings file (`settings.json` in spark's settings folder - `%APPDATA%\fire\spark` on Windows, else `$XDG_CONFIG_HOME/fire/spark`
 or `~/.config/fire/spark`; `FIRE_SPARK_HOME` where set), the key `spark.workspaces`: an object by the full path of the `.firesln`/`.fireproj`, at most 20 workspaces (the one used last at the
 end; the oldest go), like `spark.debugState` keeps the breakpoints and watches of a workspace. It is written when the workspace is left and when spark
-ends; in between spark keeps it up to date in memory every few seconds. The small mode (one file) keeps no arrangement.
+ends; in between spark keeps it up to date in memory every few seconds. The small mode (one file) keeps no arrangement of its own; a workspace that is
+left while the small mode is on keeps its documents, with the panels as the full mode had them.
 
 ## Process ownership
 

@@ -73,5 +73,8 @@ namespace SparkApp {
         public string EditorId = "text"
         public string Pending = ""
         public defined int Watch = 0
+        // a document without a file: the file it is about (the changes of a file, what a generator made of it; "" none) - it closes with the project of that
+        // file as the file's own document does
+        public string About = ""
     }
 }
