@@ -1976,6 +1976,7 @@ danach keine Zeile "teilweise" mehr (einzelne Zeilen bereitstellen ist gestriche
     zweiten Zeile von `gpio:gpiosim` und als Pakete in der Paketverfolgung (`#` und die Pegel als Zahl); hat spark kein solches Gerät, steht für die Dauer des Programms
     ein Stellvertreter in der Liste (`ReportedDevice`), hat es eines, wird das eigene so lange nicht gelesen. `DeviceHost.Trace` meldet jetzt auf demselben Weg, also
     erscheinen auch I2C-, SPI- und USB-Geräte des Programms in der Paketverfolgung.
+  * **Seit dem 23.12.2026** heißt auch das Gerät `sim` (`gpio:sim`).
   * **Grenzen:** nur Programme in der VM haben den Geräte-Host - der simulierte Chip eines nativ gebauten Programms wird nicht gezeigt; die Richtung spark -> Programm
     (einen Eingang aus der Geräteliste treiben) gibt es nicht; der Stellvertreter lässt sich nicht verbinden.
 * **Kästchen der Pins** (`Devices.fire`, `DeviceView.DrawPins`): jedes Kästchen **8 breit** (12 hoch), ohne Lücke nebeneinander - 8 mal jede Skalierung in Achtelschritten

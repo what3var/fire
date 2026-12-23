@@ -672,7 +672,7 @@ spark connected stays connected after a program ran, and the programs spark runs
 - **The list:** the drivers as headings (*Serial (serial)*, *Simulation (loopback)*, *GPIO (gpio)*, ...), under each its devices in the order they were found: a round mark
   of the state (green: connected, the accent colour: available, red: unavailable, an empty ring: not checked yet), the name, the description, the state, and a star for the
   default device. The tooltip of a device names its identifier and state. When there is none: *No devices - Search for Devices finds them.*
-- **The second line of a simulated device** (the loopback device, a device whose name ends with `sim` - `gpiosim`, `usb:sim`): its state, live -
+- **The second line of a simulated device** (the loopback device, a device whose name ends with `sim` - `gpio:sim`, `usb:sim`): its state, live -
   *No Messages* until something went to it or came from it; then the **last message**, with the marks of the terminal for its direction (`>>` sent, `<<` received): as **text** when every
   byte is printable (32..126, tab, CR, LF; a line break at the end is left out, other line breaks and the tab are shown as spaces), otherwise **every byte in hex**
   (`00 01 7F FF 41 0A`); cut with `…` at the edge of the panel, the tooltip has the whole message and its length. A **GPIO port** shows the levels of its pins instead:
@@ -685,7 +685,7 @@ spark connected stays connected after a program ran, and the programs spark runs
   anew when the devices changed, at most every 200 ms - a device that sends all the time does not redraw it in every cycle; a simulated GPIO port is read at most
   every 100 ms. **The simulated GPIO chip of a program spark runs** (`new Gpio.Pin(17)`, `Gpio.Board.DefaultChip()` - the chip `sim` where there is no board) shows here, too:
   the chip lives in the program, so the program tells spark the levels of its lines whenever one changed (see *The device host* below); they are the second line of
-  `gpio:gpiosim` - a device that stands in under *GPIO (gpio)* while the program runs when spark has no such device of its own, and goes when the program ended; when spark has
+  `gpio:sim` - a device that stands in under *GPIO (gpio)* while the program runs when spark has no such device of its own, and goes when the program ended; when spark has
   one (the driver of the package `gpio`), it shows the program's levels while the program runs and its own again after. Every change is a packet of the packet trace
   (`#` and the levels as a number, `>>` when the program set a line, `<<` when something else did - `Gpio.Sim.Drive`, a circuit that runs alongside).
   A **real device** has the second line only while spark connected it (*Connect*, the terminal): a device that is not connected is never read, so no

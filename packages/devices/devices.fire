@@ -277,7 +277,7 @@ class DeviceHost {
         return DeviceHost.reports == 1
     }
 
-    /// <summary>Tells the host what happened on the device `identifier` of one of the program's own drivers (`gpio:gpiosim`): the editor shows it in its device
+    /// <summary>Tells the host what happened on the device `identifier` of one of the program's own drivers (`gpio:sim`): the editor shows it in its device
     /// list and its packet trace. `data`: bytes, a text, or an int - the levels of a GPIO port (bit n = line n), sent as the text `#levels`. The program does
     /// not wait for the host. false: there is no host that takes it (nothing happens).</summary>
     public bool Report(string identifier, bool sent, any data) {

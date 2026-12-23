@@ -731,7 +731,7 @@ static Value fire_devices_HostDefault(OwnList* list) {
     fire_devb_defaultIdentifier(id);
     return fire_devb_ascii(id, list);
 }
-/* DeviceHost.Report: a device of one of the program's own drivers (the simulated GPIO chip, `gpio:gpiosim`) tells the host what happened on it, for the
+/* DeviceHost.Report: a device of one of the program's own drivers (the simulated GPIO chip, `gpio:sim`) tells the host what happened on it, for the
  * host's device list and packet trace. `packet`: the identifier (UTF-8), a 0 byte, 1 (sent) or 0 (received), the data. It goes to the host as a write to
  * the handle FIRE_DEVB_REPORT, which is no device (an older host answers 0: nothing happens); false without a host (a native build, `fire` alone). */
 #define FIRE_DEVB_REPORT (-2)

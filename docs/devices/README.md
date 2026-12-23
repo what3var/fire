@@ -14,12 +14,12 @@ The buses have pages of their own: [GPIO](gpio.md), [I2C](i2c.md), [SPI](spi.md)
 #import "i2c"
 
 DeviceManager.AddDriver(new SerialDriver())     // serial ports + the loopback device "loopback:echo"
-DeviceManager.AddDriver(new GpioDriver())       // GPIO ports: gpio:gpioa, gpio:gpiob, ... and gpio:gpiosim
+DeviceManager.AddDriver(new GpioDriver())       // GPIO ports: gpio:gpioa, gpio:gpiob, ... and gpio:sim
 DeviceManager.AddDriver(new I2cDriver())        // I2C buses: i2c:i2c-1, ..., i2c:sim
 
 foreach (d in DeviceManager.Devices()) { print(d.Identifier()) }
 
-var port = DeviceManager.Get("gpiosim")         // a bare name works when only one driver has it; on a board: "gpioa"
+var port = DeviceManager.Get("gpio:sim")        // on a board: "gpio:gpioa"; a bare name ("gpioa") works when only one driver has it
 port.Write(0b1010)                              // lines 1 and 3 high, the others low (all as outputs)
 print(port.Read())                              // 10
 
@@ -48,7 +48,7 @@ print(sensor.ReadRegister(0))                   // 21
 | Driver | Import | Devices |
 |---|---|---|
 | `SerialDriver` | `devices` | the serial ports of the platform and `loopback:echo` (on DOS: `COM1`..`COM4` - the UART at 115200 baud 8N1, received through its interrupt into a buffer of 2 KB - and the printer ports `LPT1`..`LPT3`, output only). In the editor these are the editor's devices: they stay connected after the run and the editor traces their packets. Without any `AddDriver` the program gets this driver the first time it asks. |
-| `GpioDriver(width = 32)` | `gpio` | a port per GPIO chip: `gpioa`, `gpiob`, ... in the order of `Gpio.Board.Chips()`. `gpiosim` is the simulated chip. `Read()` gives all lines as an `int` (bit n = line n) and `Write(int)` sets them. A port that cannot be read or written as a whole (a missing or busy line) throws `NotSupportedException`. `PinAt(n)` gives one line as a `Gpio.Pin`. |
+| `GpioDriver(width = 32)` | `gpio` | a port per GPIO chip: `gpioa`, `gpiob`, ... in the order of `Gpio.Board.Chips()`. `sim` (`gpio:sim`) is the simulated chip, called as the chip itself (`Gpio.Board.DefaultChip()`). `Read()` gives all lines as an `int` (bit n = line n) and `Write(int)` sets them. A port that cannot be read or written as a whole (a missing or busy line) throws `NotSupportedException`. `PinAt(n)` gives one line as a `Gpio.Pin`. |
 | `I2cDriver(speed = 100000)` | `i2c` | the buses (`i2c-1`, `sim`). A bus has no data of its own, so its `Read`/`Write` are `NotSupported`. `bus.At(0x48)` or `DeviceManager.Get("i2c:i2c-1/0x48")` gives an `I2c.Target`, whose `Read()` reads `ReadSize` bytes and whose `Read(n)` reads n. It also has `Write(bytes)`, `WriteRead(bytes, n)`, `ReadRegister`, `WriteRegister`. |
 | `UsbDriver()` | `usb` | the USB devices of the bus (`usb:sim` - the simulated echo device -, `usb:001:004`) as `Usb.Port`. `Connect()` opens the device and takes the first interface with bulk endpoints; `Write(bytes)` sends to its bulk OUT endpoint, `Read()` returns what came on its bulk IN endpoint (an empty buffer when nothing came, after about a millisecond). `Description()` gives vendor:product and the product name; `Opened` the `Usb.Device` for control and interrupt transfers. See [USB devices](usb.md). |
 | `SpiDriver()` | `spi` | the SPI devices (`spidev0.0`, `sim`) as `SpiDevice`. `Read()`/`Read(n)` read while sending zeros, and there are `Write(bytes)`, `Transfer(bytes)`, `WriteRead(bytes, n)`. `Mode`, `Speed` and `LsbFirst` can be set before the device is opened on first use. |
@@ -132,7 +132,7 @@ connected is connected first. `Show sent` hides what was sent, `Follow` keeps th
 - `Report(identifier, sent, data)`: tells the editor what happened on a device that lives **in the program** (`Trace` calls it with the identifier of the device): `data`
   are bytes, a text, or an `int` - the levels of a GPIO port, sent as the text `#` and the number. It does something only when `DeviceHost.TakesReports()` is true - the
   program runs in the VM under an editor with a device host (spark) - and does not wait for an answer; the editor shows the report in its packet trace and in its
-  device list under that identifier. The simulated GPIO chip reports itself this way (`Gpio.SimLink`, as `gpio:gpiosim`, [GPIO](gpio.md)).
+  device list under that identifier. The simulated GPIO chip reports itself this way (`Gpio.SimLink`, as `gpio:sim`, [GPIO](gpio.md)).
 - `DevicesChanged(list)`: the device list after `AddDriver`/`Refresh`.
 
 `Device.Default` and `DeviceManager.Default` give the device with the default identifier. A program (or a test) may set a host of its own:

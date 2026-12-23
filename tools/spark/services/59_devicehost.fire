@@ -270,7 +270,7 @@ namespace Spark.Services {
             }
             if (op == 14 && a == DeviceHostServer.ReportHandle()) { return this.Report(conn, payload) ? 1 : 0 }
             var s = d.ByHandle(a)
-            // (handle 0 is no device's: the default device that is not one of the service - a device of the program's own drivers, `gpio:gpiosim`)
+            // (handle 0 is no device's: the default device that is not one of the service - a device of the program's own drivers, `gpio:sim`)
             if (op == 4) {
                 if (a == 0 && s == undefined) { return d.DefaultIdentifier == "" ? -1 : this.Text(d.DefaultIdentifier) }
                 return s == undefined ? -1 : this.Text(s.Identifier)

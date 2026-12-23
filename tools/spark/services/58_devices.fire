@@ -400,7 +400,7 @@ namespace Spark.Services {
         public string DriverName = ""
         /// the device (it belongs to its driver)
         public Device Device
-        /// a simulated device (the loopback device, `gpiosim`, `usb:sim`, ...): the device list gives it a second line with its state
+        /// a simulated device (the loopback device, `gpio:sim`, `usb:sim`, ...): the device list gives it a second line with its state
         public bool Simulated = false
         /// a GPIO port: Read() gives the levels as an int
         public bool Gpio = false
@@ -417,7 +417,7 @@ namespace Spark.Services {
         /// spark connected it (the panel, the terminal, a program through the device host): a real device is read only then
         public bool Opened = false
         /// a program spark runs reports what happens on its own device of this identifier (DeviceService.Report: the simulated GPIO chip of the program at
-        /// `gpio:gpiosim`): the state is the program's until it ends - spark does not read its own device of that name meanwhile
+        /// `gpio:sim`): the state is the program's until it ends - spark does not read its own device of that name meanwhile
         public bool Reported = false
 
         construct(defined int handle, string identifier, string driver, Device device) {
@@ -875,8 +875,8 @@ namespace Spark.Services {
             return v
         }
 
-        /// A program spark runs says what happened on a device of its own drivers (`gpio:gpiosim`: the simulated GPIO chip lives in the program, not in
-        /// spark): the packet trace gets it, and the device list shows it at the device of that identifier - spark's own (the port `gpiosim` of the
+        /// A program spark runs says what happened on a device of its own drivers (`gpio:sim`: the simulated GPIO chip lives in the program, not in
+        /// spark): the packet trace gets it, and the device list shows it at the device of that identifier - spark's own (the port `sim` of the
         /// package drivers; it is not read while the program reports) or, when spark has none, one that stands in for the program's until it ends.
         /// The levels of a GPIO port come as the text `#levels` (bit n = line n).
         public undefined Report(string identifier, bool sent, any data) {

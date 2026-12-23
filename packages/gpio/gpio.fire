@@ -239,8 +239,8 @@ namespace Gpio {
     }
 
     // The simulated chip "sim" of a program that the editor runs (spark, in the VM): the chip lives in the program, the editor has its own - so the program
-    // tells the editor the levels of its lines whenever they changed (DeviceHost.Report, as the port `gpio:gpiosim`): the editor shows them in its device list
-    // at `gpiosim` and in its packet trace. Without such a host (a native build, a board, the VM alone) nothing happens.
+    // tells the editor the levels of its lines whenever they changed (DeviceHost.Report, as the port `gpio:sim`): the editor shows them in its device list
+    // at `sim` under GPIO and in its packet trace. Without such a host (a native build, a board, the VM alone) nothing happens.
     class SimLink {
         // the levels reported last (-1: none yet)
         static defined int last = -1
@@ -248,7 +248,7 @@ namespace Gpio {
         static defined int held = 0
 
         /// The identifier the simulated chip has as a device (GpioDriver).
-        public static string Identifier() { return "gpio:gpiosim" }
+        public static string Identifier() { return "gpio:sim" }
 
         /// The levels of all lines of the simulated chip (bit n = line n).
         public static defined int Levels() {
@@ -351,7 +351,7 @@ namespace Gpio {
         public string Chip { get { return this.chip } }
 
         // true: this is the simulated chip and the editor hears its levels from SimLink (the port then does not trace them a second time)
-        bool Linked() { return this.chip == "sim" && this.name == "gpiosim" && DeviceHost.TakesReports() }
+        bool Linked() { return this.chip == "sim" && this.name == "sim" && DeviceHost.TakesReports() }
 
         /// <summary>How many lines the port has.</summary>
         public defined int Lines { get { return this.width } }
@@ -430,7 +430,7 @@ namespace Gpio {
 }
 
 /// <summary>The GPIO ports of this machine for the device framework: `DeviceManager.AddDriver(new GpioDriver())`. The chips of the platform become the ports `gpioa`,
-/// `gpiob`, ... (in the order of Gpio.Board.Chips()), the simulated chip is `gpiosim`.</summary>
+/// `gpiob`, ... (in the order of Gpio.Board.Chips()), the simulated chip is `sim`.</summary>
 class GpioDriver : Driver {
     defined int width
 
@@ -443,7 +443,7 @@ class GpioDriver : Driver {
         var chips = Gpio.Board.Chips()
         var letter = 0
         foreach (chip in chips) {
-            string name = "gpiosim"
+            string name = "sim"
             int lines = Gpio.Sim.Lines()
             if (chip!string != "sim") {
                 name = "gpio" + "abcdefghijklmnopqrstuvwxyz".Substring(letter, 1)
