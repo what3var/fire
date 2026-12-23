@@ -19,7 +19,7 @@ int xs[] = [1, 2, 3]
 string ss[] = ["a", "b"]
 Dog ds[] = [new Dog()]
 bool bs[] = [true]
-print(S.F(xs) + " " + S.F(ss) + " " + S.F(ds) + " " + S.F(bs))
+print(S.F(xs) + " " + S.F(ss) + " " + S.F(ds) + " " + S.F(copy!any[] bs))
 print(S.F([1, 2]) + " " + S.F(["x"]) + " " + S.F([]!int[]))
 print(S.G(new List<int>()) + " " + S.G(new List<string>()))
 print(S.L((int x) => x) + " " + S.L((string s) => s))

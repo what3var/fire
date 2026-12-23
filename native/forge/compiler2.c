@@ -23,6 +23,14 @@ static void EmitOverloadHint(FcComp* cm, FcExpr* call) {
         E_u16(cm, E_str(cm, ExactCallSignature(cm, md->name, ((FcCallExpr*)call)->args->count, md)));
         return;
     }
+    /* (... and a constructor that lambda types tell apart: `new Box(f)` names it the same way - DECISIONS Nachtrag 22.12.2026 (6)) */
+    if (call->kind == EK_NewExpr && ((FcNewExpr*)call)->argNames == NULL && cm->sh->rr->overloadExact && fcDictTry(cm->sh->rr->overloadExact, call, &hint)) {
+        FcMethodDecl* md = (FcMethodDecl*)hint;
+        E_op(cm, OP_OverloadHint);
+        E_u16(cm, E_str(cm, ExactCallSignature(cm, "#new", ((FcNewExpr*)call)->args->count, md)));
+        fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);
+        return;
+    }
     if (cm->sh->rr->overloadHints == NULL || cm->sh->noOverloadHints || !fcDictTry(cm->sh->rr->overloadHints, call, &hint)) return;
     if (call->kind == EK_CallExpr && ((FcCallExpr*)call)->argNames != NULL) return;
     if (call->kind == EK_NewExpr && ((FcNewExpr*)call)->argNames != NULL) return;
@@ -171,8 +179,9 @@ static void CompileExpr(FcComp* cm, FcExpr* expr) {
             const char* text = NULL;
             int rank = p->arrayRanks->count;
             int classCode = ClassArrayCode(cm, p->type, rank, cm->enclosingClass, &text);
+            if ((classCode & 0x3F) == AE_Untyped) classCode = 0;   /* (an `any[]` parameter types nothing) */
             if (classCode != 0) EmitWidthIfNeeded(cm, classCode, text);
-            else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(p->type, rank), NULL);
+            else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(p->type, rank), fcUnitDemandOf(CC_, p->type));
         }
     }
 }
@@ -490,7 +499,9 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                     break;
                 }
             }
-            if ((newCode = ClassArrayCode(cm, et, na->sizeExprs->count, cm->enclosingClass, &newText)) != 0) EmitWidthIfNeeded(cm, newCode, newText);
+            /* (`new class[n]`, `new any[n]`: an array without an element type, as before - the store for every value the packages use; the declaration
+             * it goes to types it, `class cs[] = new class[2]`) */
+            if (!streq0(et->baseName, "class") && !streq0(et->baseName, "any") && (newCode = ClassArrayCode(cm, et, na->sizeExprs->count, cm->enclosingClass, &newText)) != 0) EmitWidthIfNeeded(cm, newCode, newText);
             else if (na->sizeExprs->count > 0 && na->sizeExprs->count < 256 && et && et->arrayRank == 0 && et->pointerDepth == 0 && (numKind = fcArrayNumKindOf(et)) != 0) {
                 E_op(cm, OP_TypeArray);
                 E_u8(cm, numKind & 0xFF);
@@ -741,6 +752,7 @@ static void CompileLambda(FcComp* cm, FcLambdaExpr* lambda) {
     E_op(inner, OP_Return);
     proto = fcProtoNew(c, inner->chunk, lambda->params->count, ACC_Public, CompileParamDefaults(cm, cm->enclosingClass, lambda->params), false);
     proto->paramTypes = OverloadTypesOf(inner, sigParams, cm->enclosingClass);   /* (what a lambda declaration it goes into checks: CheckLambdaTypes - TYPING phase 4) */
+    LambdaFullSignature(inner, proto, sigParams, cm->sh->rr->lambdaResults ? (FcTypeRef*)fcDictGet(cm->sh->rr->lambdaResults, lambda) : NULL, cm->enclosingClass);
     proto->paramNames = fcListNew(c);
     for (i = 0; i < lambda->params->count; i++) fcListAdd(c, proto->paramNames, (void*)((FcLambdaParam*)lambda->params->items[i])->name);
     if (Reflection(cm)) proto->selectorPath = TrySelectorPath(c, lambda);
@@ -901,6 +913,11 @@ static void CompileMethodRef(FcComp* cm, FcExpr* site, const FcMethodRef* ref) {
     E_op(inner, OP_Return);
     proto = fcProtoNew(c, inner->chunk, n, ACC_Public, NULL, false);
     proto->paramTypes = OverloadTypesOf(inner, params, cm->enclosingClass);   /* (CheckLambdaTypes - TYPING phase 4) */
+    {   /* (what the method gives: its declared type - nothing where it names a type parameter) */
+        FcTypeRef* result = ref->method && !(ref->method->typeParams && ref->method->typeParams->count > 0) && !(ref->classTypeParams && ref->classTypeParams->count > 0)
+            ? ref->method->returnType : NULL;
+        LambdaFullSignature(inner, proto, params, result, cm->enclosingClass);
+    }
     proto->paramNames = fcListNew(c);
     for (i = 0; i < n; i++) fcListAdd(c, proto->paramNames, (void*)((FcLambdaParam*)params->items[i])->name);
     protoIdx = fcChunkAddProto(c, CH_, proto);

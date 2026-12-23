@@ -449,6 +449,61 @@ static const char* fcTypeTextSubst(FcCtx* c, const char* text, FcList* args) {
 }
 static const char* fcDtWithoutTypeArgs(FcCtx* c, const char* text) { const char* at = strchr(text, DT_TypeArgsMark); return at ? fcStrN(c, text, (size_t)(at - text)) : text; }
 static const char* fcDtOfName(FcCtx* c, const char* name) { return fcFmt(c, "%s" DT_DisplayEnd "%s", fcPlainName(c, name), name); }
+/* A lambda type as a type argument: "lambda/<n>", and where its types are known "lambda/<n>/<the text of CheckLambdaTypes>" - the text in letters, digits
+ * and `_XX` (the byte in hex), so that it stands in a type argument text as a name does (lamTArgDecode of the run time reads it back). */
+static const char* fcLambdaTArgText(FcCtx* c, int paramCount, const char* types) {
+    FcBuf b = {0};
+    const unsigned char* s;
+    if (!types || !*types || strstr(types, "t:") || strchr(types, '$')) return fcFmt(c, "lambda/%d", paramCount);
+    fcBufFmt(&b, "lambda/%d/", paramCount);
+    for (s = (const unsigned char*)types; *s; s++) {
+        if ((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9')) fcBufChar(&b, (char)*s);
+        else fcBufFmt(&b, "_%02X", (unsigned)*s);
+    }
+    return fcBufDone(c, &b);
+}
+/* (and back; NULL: the text carries no types) */
+static const char* fcLambdaTArgTypes(FcCtx* c, const char* targ) {
+    FcBuf b = {0};
+    const char* s = targ && !strncmp(targ, "lambda/", 7) ? strchr(targ + 7, '/') : NULL;
+    if (!s) return NULL;
+    fcBufStr(&b, "");
+    for (s++; *s; s++) {
+        if (*s == '_' && s[1] && s[2]) {
+            int hi = s[1] <= '9' ? s[1] - '0' : s[1] - 'A' + 10, lo = s[2] <= '9' ? s[2] - '0' : s[2] - 'A' + 10;
+            fcBufChar(&b, (char)(hi * 16 + lo));
+            s += 2;
+        } else fcBufChar(&b, *s);
+    }
+    return fcBufDone(c, &b);
+}
+/* (the type as a program writes it, for a message and as the element type an array displays: "(int lambda<int,string>)" - `types`: the text of
+ * CheckLambdaTypes; lamTypesDisplay of the run time writes the same) */
+static const char* fcLambdaTypesDisplay(FcCtx* c, const char* types, int paramCount) {
+    FcBuf b = {0};
+    const char* res = strchr(types, '\x08');
+    const char* d;
+    int i;
+    res = res ? strchr(res, '\x07') : NULL;
+    fcBufFmt(&b, "(%s lambda<", res ? res + 1 : "any");
+    for (i = 0, d = types; i < paramCount; i++) {
+        const char* end = d;
+        const char* sig;
+        while (*end && *end != ';' && *end != '\x08') end++;
+        sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
+        fcBufFmt(&b, "%s%s", i ? "," : "", sig ? fcStrN(c, sig + 1, (size_t)(end - sig - 1)) : "any");
+        d = *end == ';' ? end + 1 : end;
+    }
+    fcBufStr(&b, ">)");
+    return fcBufDone(c, &b);
+}
+/* the DeclaredType of a lambda type from its type argument text ("lambda/2", "lambda/1/<types>"): what an array of lambdas checks its elements with */
+static const char* fcDtOfLambdaTArg(FcCtx* c, const char* targ) {
+    const char* types = fcLambdaTArgTypes(c, targ);
+    int n = atoi(targ + 7);
+    if (!types) return fcFmt(c, "lambda with %d parameter(s)" DT_DisplayEnd "lambda/%d", n, n);
+    return fcFmt(c, "%s" DT_DisplayEnd "%s", fcLambdaTypesDisplay(c, types, n), targ);
+}
 static const char* fcDtOfLambda(FcCtx* c, int paramCount) { return fcFmt(c, "lambda with %d parameter(s)" DT_DisplayEnd "lambda/%d", paramCount, paramCount); }
 /* DeclaredType.OfTypeParam */
 static const char* fcDtOfTypeParam(FcCtx* c, FcTypeParam* tp, int index, const char* owner, const char* (*resolveName)(void* self, const char* n), void* self) {

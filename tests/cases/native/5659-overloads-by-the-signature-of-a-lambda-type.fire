@@ -1,6 +1,6 @@
-// SPEC 5.4.3: a lambda type with its parameter and return types is part of the signature. The checker chooses by the types of the lambda; the run
-// time knows a lambda by the number of its parameters only, so a lambda that came through `any` cannot choose between two lambda types of one
-// parameter count - the call throws and asks for the cast.
+// SPEC 5.4.3: a lambda type with its parameter and return types is part of the signature. The checker chooses by the types of the lambda; a
+// lambda that came through `any` chooses by the types it carries (since 22.12.2026). A lambda without types cannot choose between two lambda types
+// of one parameter count - the call throws and asks for the cast.
 class S {
     public static string L(int lambda<int> f) { return "int(int) " + f(1) }
     public static string L(string lambda<string> f) { return "string(string) " + f("x") }
@@ -28,10 +28,14 @@ print(S.L(shout))
 var s = new S()
 print(s.I((int n) => { }))
 print(s.I((string t) => { }))
-// through any: the parameter count decides; the same count and other types cannot be chosen
+// through any: the lambda carries its types and chooses by them (since 22.12.2026); only a lambda without types cannot choose between the
+// two lambda types of one parameter count
 any a = f1
 try { print(S.L(a)) } catch (ArgumentException e) { print(e.Message) }
 a = f2
+try { print(S.L(a)) } catch (ArgumentException e) { print(e.Message) }
+print(S.L(a!(string lambda<string>)))
+a = (x) => x
 try { print(S.L(a)) } catch (ArgumentException e) { print(e.Message) }
 print(S.L(a!(string lambda<string>)))
 a = (int p, int q) => p - q
@@ -41,4 +45,4 @@ try { print(s.I(a)) } catch (ArgumentException e) { print(e.Message) }
 // one lambda overload: nothing to choose
 a = (int n) => n > 0
 print(S.M(a) + ", " + S.M(3))
-//# name: overloads by the signature of a lambda type: the checker chooses by the types, through any only the parameter count is known
+//# name: overloads by the signature of a lambda type: the checker chooses by the types, through any the types the lambda carries

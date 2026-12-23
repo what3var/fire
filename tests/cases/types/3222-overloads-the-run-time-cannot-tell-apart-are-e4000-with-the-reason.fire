@@ -4,8 +4,11 @@ class S {
     public static string A(List<int> l) { return "" }
     public static string B(int[8] n) { return "" }
     public static string B(int n) { return "" }
+    // (arrays of rank 1 carry the unit, the type arguments and the lambda type of their elements: overloads - native 5674; of rank 2 the unit is not carried)
     public static string C(float:m a[]) { return "" }
     public static string C(float:s a[]) { return "" }
+    public static string C2(float:m a[][]) { return "" }
+    public static string C2(float:s a[][]) { return "" }
     public static string D(List<int> a[]) { return "" }
     public static string D(List<string> a[]) { return "" }
     public static string E(bool lambda<int> a[]) { return "" }
@@ -14,6 +17,7 @@ class S {
     public static string F(float[32] x) { return "" }
 }
 class K {
+    // (constructors are overloaded by the signature of a lambda type: native 5673)
     construct(int lambda<int> f) { }
     construct(string lambda<string> f) { }
 }
@@ -23,4 +27,4 @@ class K2 {
     construct(int lambda<int, int> f) { }
 }
 //# types: strict
-//# name: types: E4000 with the reason - widths of single numbers and inside type arguments, units and type arguments of array elements, lambda types of a constructor
+//# name: types: E4000 with the reason - widths of single numbers and inside type arguments, units of the elements of an array of arrays

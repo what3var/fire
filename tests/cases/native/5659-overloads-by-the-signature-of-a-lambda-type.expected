@@ -7,9 +7,11 @@ int(int) 2
 string(string) x!
 undefined(int)
 undefined(string)
-The overloads of 'L' differ only in the types of a lambda parameter, and a lambda that came through 'any' does not say which is meant - say its type with a cast ('f!(int lambda<int>)').
-The overloads of 'L' differ only in the types of a lambda parameter, and a lambda that came through 'any' does not say which is meant - say its type with a cast ('f!(int lambda<int>)').
+int(int) 2
 string(string) xx
+string(string) xx
+The overloads of 'L' differ only in the types of a lambda parameter, and a lambda that came through 'any' does not say which is meant - say its type with a cast ('f!(int lambda<int>)').
+string(string) x
 int(int, int) -1
-The overloads of 'I' differ only in the types of a lambda parameter, and a lambda that came through 'any' does not say which is meant - say its type with a cast ('f!(int lambda<int>)').
+undefined(int)
 pred True, int

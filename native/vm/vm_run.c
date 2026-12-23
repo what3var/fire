@@ -208,16 +208,21 @@ static int vmOvArray(Vm* vm, Value v, const char* t) {
     char elem[200], plain[200];
     size_t n = strlen(t);
     int rank = 0, score;
+    uint32_t unit = 0;
     const char* saved = g_vmCastElem;
     Vm* savedVm = g_vmCur;
     while (n >= 2 && t[n - 1] == ']' && t[n - 2] == '[') { n -= 2; rank++; }
     if (n >= sizeof elem) n = sizeof elem - 1;
     memcpy(elem, t, n);
     elem[n] = 0;
+    {   /* (an array of numbers with a unit, "float:m[]": the unit apart) */
+        char* colon = (!strncmp(elem, "int:", 4) || !strncmp(elem, "float:", 6)) ? strchr(elem, ':') : NULL;
+        if (colon) { *colon = 0; unit = vmUnitOfName(vm, colon + 1); }
+    }
     vmPlainName(elem, plain, sizeof plain);
     g_vmCastElem = elem;
     g_vmCur = vm;
-    score = ovArrayScore(v, elem, plain, rank, vmCastElemIsOf, false);
+    score = ovArrayScoreU(v, elem, plain, rank, vmCastElemIsOf, unit);
     g_vmCastElem = saved;
     g_vmCur = savedVm;
     return score;
@@ -284,14 +289,18 @@ static VmSpec* vmSpec(Vm* vm, const char* text) {
 /* DeclaredType.Holds: one condition (`name`, `in:unit`, `lambda/n`, `int:mm`) of `len` bytes */
 static bool vmHoldsArrayText(Vm* vm, Value v, const char* name);
 static bool vmHolds(Vm* vm, Value v, const char* c, size_t len) {
-    char name[200];
+    char name[400];
     if (len >= sizeof name) return true;
     memcpy(name, c, len);
     name[len] = 0;
     /* (a type argument that is an array type, "int[]", "Dog[][]" - DECISIONS Nachtrag 22.12.2026 (2)) */
     if (len > 2 && name[len - 1] == ']' && name[len - 2] == '[') return vmHoldsArrayText(vm, v, name);
     if (!strncmp(name, "in:", 3)) return (v.kind == K_Int || v.kind == K_Float) && unitCompatible(v.unit, vmUnitOfName(vm, name + 3));
-    if (!strncmp(name, "lambda/", 7)) return v.kind == K_Lambda && (int)lamOf(v)->nparams == atoi(name + 7);
+    if (!strncmp(name, "lambda/", 7)) {   /* (a lambda type: the number of its parameters, and its types where the text carries them) */
+        char types[400];
+        const char* text = lamTArgDecode(name, types, sizeof types);
+        return v.kind == K_Lambda && (int)lamOf(v)->nparams == atoi(name + 7) && (!text || lambdaTypesFit(v, text, vmLamTypeIsOf, vm, NULL, NULL));
+    }
     if ((!strncmp(name, "int:", 4) || !strncmp(name, "float:", 6))) { char* colon = strchr(name, ':'); *colon = 0; }
     if (!strcmp(name, "any") || !name[0]) return true;
     /* (a declaration `class` takes an object, an array and a buffer - TYPING 2; `is of class` the same: vmIsOfName) */
@@ -652,6 +661,14 @@ static size_t vmTTextDisplayAt(const char* a, size_t len, char* out, size_t pos,
             pos = vmTTextDisplayAt(x.arg[i], x.argLen[i], out, pos, cap);
         }
         pos += (size_t)snprintf(out + pos, pos < cap ? cap - pos : 0, ">");
+        return pos >= cap ? cap - 1 : pos;
+    }
+    if (len > 7 && !strncmp(a, "lambda/", 7)) {   /* (a lambda type: as a program writes it, where the text carries its types) */
+        char enc[400], types[400], text[300];
+        snprintf(enc, sizeof enc, "%.*s", (int)(len < 399 ? len : 399), a);
+        if (lamTArgDecode(enc, types, sizeof types)) lamTypesDisplay(types, atoi(enc + 7), text, sizeof text);
+        else snprintf(text, sizeof text, "lambda with %d parameter(s)", atoi(enc + 7));
+        pos += (size_t)snprintf(out + pos, pos < cap ? cap - pos : 0, "%s", text);
         return pos >= cap ? cap - 1 : pos;
     }
     snprintf(one, sizeof one, "%.*s", (int)(len < 199 ? len : 199), a);
@@ -1128,7 +1145,12 @@ static const char* vmDtTextOfTArg(Vm* vm, const char* targ) {
     char text[600], plain[200], head[200];
     const char* lt = strchr(targ, '<');
     size_t hn = lt ? (size_t)(lt - targ) : strlen(targ), n;
-    if (!strncmp(targ, "lambda/", 7)) { snprintf(text, sizeof text, "lambda with %d parameter(s)\x01lambda/%d", atoi(targ + 7), atoi(targ + 7)); return vmName(vm->prog, text); }
+    if (!strncmp(targ, "lambda/", 7)) {   /* (the compiler's fcDtOfLambdaTArg) */
+        char types[400], shown[300];
+        if (lamTArgDecode(targ, types, sizeof types)) { lamTypesDisplay(types, atoi(targ + 7), shown, sizeof shown); snprintf(text, sizeof text, "%s\x01%s", shown, targ); }
+        else snprintf(text, sizeof text, "lambda with %d parameter(s)\x01lambda/%d", atoi(targ + 7), atoi(targ + 7));
+        return vmName(vm->prog, text);
+    }
     if (hn >= sizeof head) return NULL;
     memcpy(head, targ, hn); head[hn] = 0;
     n = (size_t)snprintf(text, sizeof text, "%s\x01%s", vmPlainName(head, plain, sizeof plain), head);
@@ -1817,6 +1839,7 @@ static void vmRun(Vm* vm, int32_t base) {
             for (i = 0; i < ncaps; i++) { lamCaps(l)[i] = sp[i]; retain(sp[i]); }
             lamCaps(l)[ncaps] = VM_PTRV(p);
             if (p->paramTypes && p->nparamTypes == (uint32_t)p->nparams) l->ptypes = p->paramTypes;   /* (CheckLambdaTypes - TYPING phase 4) */
+            else if (p->paramTypes && p->nparamTypes == (uint32_t)p->nparams + 1 && p->paramSigs) { l->ptypes = p->paramTypes; l->psigs = p->paramSigs; }   /* (with its full signature) */
             l->on = on;
             if (vm->pendingTArgsFor == 2) { l->targs = vm->pendingTArgs; vm->pendingTArgs = NULL; vm->pendingTArgsFor = 0; }
             if (ncaps) lamOwnStore(l, &fr->scope->temp);
@@ -2179,7 +2202,11 @@ static void vmRun(Vm* vm, int32_t base) {
             ip += 3;
             SYNC();
             if (!c) { char text[300]; snprintf(text, sizeof text, "Class '%s' not found.", KNAME(U16(ip - 3))); fireError("MissingMemberException", text); goto unwind; }
-            ctor = vmFindCtor(vm, c, (int)argc, sp - argc);
+            {   /* (the constructor a lambda type chose: exactly that one) */
+                const char* exact = vm->pendingExact;
+                vm->pendingExact = NULL;
+                ctor = vmFindCtorEx(vm, c, (int)argc, sp - argc, exact);
+            }
             if (!ctor) { vmCtorNotFound(c, (int)argc); goto unwind; }
             if (!PERF && !vmAccessAllowed(fr->chunk, c, vmProtoAccess(ctor))) {
                 char text[300];

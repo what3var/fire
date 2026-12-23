@@ -21,39 +21,29 @@ static FcList* xItemsS(FgSC* x, int first, int count, bool refs) {
 /* The text of CheckLambdaTypes for the C (TYPING phase 4, R4): a declared class `c:X` also takes the classes X derives from (the VM asks its classes); a
  * parameter of a type parameter `t:$k@Class` / `t:$k@` becomes `t:c<i>` / `t:m<i>`, the i-th of the type arguments `*fill` puts into `lt_` (DECISIONS
  * Nachtrag 21.12.2026 (5); `*count` of them) */
+typedef struct FgLamT { FgSC* x; FcBuf fb; int n; FgDollarAround around; } FgLamT;
+static void xLamTParam(void* ctx, const char* alt, FcBuf* out) {
+    FgLamT* t = (FgLamT*)ctx;
+    FgSC* x = t->x;
+    size_t al = strlen(alt);
+    /* (`$k@$array`, the element type of the array of `class extends T[]`: like a call's type argument, not checked where the array
+     * carries none at run time - an `int[][]` as an `any a[]`, as in the VM (vmLamTRes)) */
+    fcBufFmt(out, "t:%c%d", alt[al - 1] == '@' || (al > 7 && streq0(alt + al - 7, "@$array")) ? 'm' : 'c', t->n);
+    fcBufFmt(&t->fb, " lt_[%d] = %s;", t->n, TokenCExpr(g, alt + 2, DollarAround, &t->around));
+    t->n++;
+}
 static const char* xLamTypesText(FgSC* x, const char* text, const char** fill, int* count) {
-    FcList* params = fgSplit(g->c, text, ';');
-    FcBuf b = {0};
-    FcBuf fb = {0};
-    FgDollarAround around;
-    int p, k, n = 0;
-    around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
-    around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
-    fcBufStr(&b, "");
-    fcBufStr(&fb, "");
-    for (p = 0; p < params->count; p++) {
-        FcList* alts = fgSplit(g->c, (const char*)params->items[p], ',');
-        if (p) fcBufChar(&b, ';');
-        for (k = 0; k < alts->count; k++) {
-            const char* alt = (const char*)alts->items[k];
-            const FcRtClass* r;
-            if (k) fcBufChar(&b, ',');
-            if (alt[0] == 't' && alt[1] == ':') {
-                size_t al = strlen(alt);
-                /* (`$k@$array`, the element type of the array of `class extends T[]`: like a call's type argument, not checked where the array
-                 * carries none at run time - an `int[][]` as an `any a[]`, as in the VM (vmLamTRes)) */
-                fcBufFmt(&b, "t:%c%d", alt[al - 1] == '@' || (al > 7 && streq0(alt + al - 7, "@$array")) ? 'm' : 'c', n);
-                fcBufFmt(&fb, " lt_[%d] = %s;", n, TokenCExpr(g, alt + 2, DollarAround, &around));
-                n++;
-                continue;
-            }
-            fcBufStr(&b, alt);
-            if (alt[0] == 'c' && alt[1] == ':') for (r = fgClassOf(g, alt + 2); r && (r = r->base) != NULL; ) fcBufFmt(&b, ",c:%s", r->name);
-        }
-    }
-    *fill = fcBufDone(g->c, &fb);
-    *count = n;
-    return fcBufDone(g->c, &b);
+    FgLamT t;
+    const char* r;
+    memset(&t, 0, sizeof t);
+    t.x = x;
+    t.around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
+    t.around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
+    fcBufStr(&t.fb, "");
+    r = fgLamTypesText(g, text, xLamTParam, &t);
+    *fill = fcBufDone(g->c, &t.fb);
+    *count = t.n;
+    return r;
 }
 
 static FgStep xMakeLambda(FgSC* x) {
@@ -112,6 +102,16 @@ static FgStep xMakeLambda(FgSC* x) {
                 fcListAdd(g->c, items, (void*)CString(g, t ? t : ""));
             }
             if (typed) pt = fcFmt(g->c, " static const char* const pt[] = {%s}; l->ptypes = pt;", fgJoin(g->c, items, ", "));
+        } else if (proto->paramTypes && proto->paramTypes->count == proto->paramCount + 1) {   /* (with its full signature: the result last - Lam.psigs) */
+            FcList* items = fcListNew(g->c);
+            FcList* sigs = fcListNew(g->c);
+            for (i = 0; i < proto->paramTypes->count; i++) {
+                const char* t = (const char*)proto->paramTypes->items[i];
+                const char* sg = proto->paramSigs && i < proto->paramSigs->count ? (const char*)proto->paramSigs->items[i] : "";
+                fcListAdd(g->c, items, (void*)CString(g, i == proto->paramCount ? fgLamResultDesc(g, t) : t ? t : ""));
+                fcListAdd(g->c, sigs, (void*)CString(g, sg ? sg : ""));
+            }
+            pt = fcFmt(g->c, " static const char* const pt[] = {%s}; static const char* const ps[] = {%s}; l->ptypes = pt; l->psigs = ps;", fgJoin(g->c, items, ", "), fgJoin(g->c, sigs, ", "));
         }
         E("{ Lam* l = allocLam(%d, %d, %s_t, &%s); l->on = %s;%s%s%s%s %s = LamV(l); }", proto->paramCount, captures, target->name, owner, on, dI, lambdaTArgs, cI, pt, S(first));
     }
@@ -229,7 +229,7 @@ static FgStep xNewArray(FgSC* x) {
         Check();
         SetR(d - 1, true); SetT(d - 1, TypeOf(KindBuf, BufWords)); g->kindsKept = true; return Next();
     }
-    else if (at < n && p[at].op == OP_TypeArray && p[at].a[1] == 1 && fgAeTypeOf(p[at].a[0]) != AE_Class) {
+    else if (at < n && p[at].op == OP_TypeArray && p[at].a[1] == 1 && fgAeTypeOf(p[at].a[0]) != AE_Class && fgAeTypeOf(p[at].a[0]) != AE_Untyped) {   /* (`any a[] = new any[n]`: no element type) */
         const FgInstr* typed = &p[at];
         const char* s = S(d - 1);
         const char* unitArgs = TypeArrayUnitArgs(g, x->chunk, typed->a[2], typed->a[0]);
@@ -265,6 +265,11 @@ static FgStep xTypeArray(FgSC* x) {
         Need(1); s = S(d - 1); E("%s = typeWordBuffer(%s, %d, &%s);", s, s, ins->a[1], OwnerList()); Check();
         if (ins->a[1] > 1) { E("(void)(true%s);", TypeArrayOuter(g, s, ins->a[0], ins->a[1], NULL)); Check(); }
         if (ins->a[1] == 1) { SetT(d - 1, TypeOf(KindBuf, BufWords) | NullableBit); g->kindsKept = true; }
+        return Next();
+    }
+    if (fgAeTypeOf(ins->a[0]) == AE_Untyped) {   /* (`any a[]`: an array without an element type - nothing is typed, nothing is known of its elements) */
+        Need(1);
+        E("typeArray(%s, %d, %d, 0, 0, Undef(), 1);", S(d - 1), AE_Untyped, ins->a[1]); Check();
         return Next();
     }
     {

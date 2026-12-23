@@ -1,0 +1,74 @@
+// SPEC 5.4.3, ARRAY_OVERLOADS (DECISIONS Nachtrag 22.12.2026 (5), point 4: "Die sollten definitiv zur Laufzeit getestet werden, wenn sie nicht
+// zur compilezeit bewiesen wurden"): arrays of numbers with a unit, of lambda types, of generic objects and of `class` carry their element type -
+// overloads that differ only in it are chosen by it, also through `any`.
+class Dog { }
+class S {
+    public static string M(float:m a[]) { return "m[]" }
+    public static string M(float:s a[]) { return "s[]" }
+    public static string M(float a[]) { return "float[]" }
+    public static string C(class a[]) { return "class[]" }
+    public static class[] Mk(class a[]) { return a }
+    public static string C(any a[]) { return "any[]" }
+    public static string C(int a[]) { return "int[]" }
+    public static string L(int lambda<int> a[]) { return "int lambda[]" }
+    public static string L(string lambda<string> a[]) { return "string lambda[]" }
+    public static string G(List<int> a[]) { return "List<int>[]" }
+    public static string G(List<string> a[]) { return "List<string>[]" }
+    public static string G(generic List a[]) { return "generic List[]" }
+    public static generic List[] Gen(generic List a[]) { return a }
+}
+float:m ms[] = [1m, 2m]
+float:s ss[] = [1s]
+float:kg ks[] = [1kg]
+float fs[] = [1.5]
+any xs[] = [1, "a"]
+var cs = S.Mk([new Dog(), new Dog()])
+int lambda<int> ls[] = [(int x) => x + 1]
+string lambda<string> ls2[] = [(string x) => x]
+bool lambda<int> ls3[] = [(int x) => x > 1]
+List<int> gs[] = [new List<int>()]
+List<string> gs2[] = [new List<string>()]
+List<bool> gs3[] = [new List<bool>()]
+int is[] = [1]
+print(S.M(ms) + " " + S.M(ss) + " " + S.M(fs))
+print(S.C(cs) + " " + S.C(xs) + " " + S.C(is) + " " + S.C([new Dog()]))
+print(S.L(ls) + " " + S.L(ls2) + " " + S.L([(int x) => x]))
+print(S.G(gs) + " " + S.G(gs2))
+any a
+a = ms
+try { print(S.M(a)) } catch (Exception e) { print(e.Message) }
+a = ss
+try { print(S.M(a)) } catch (Exception e) { print(e.Message) }
+a = ks
+try { print(S.M(a)) } catch (Exception e) { print(e.Message) }
+a = fs
+try { print(S.M(a)) } catch (Exception e) { print(e.Message) }
+a = xs
+print(S.C(a))
+a = cs
+print(S.C(a))
+a = is
+print(S.C(a))
+a = ls
+print(S.L(a))
+a = ls2
+print(S.L(a))
+a = ls3
+try { print(S.L(a)) } catch (Exception e) { print(e.Message) }
+a = gs
+print(S.G(a))
+a = gs2
+print(S.G(a))
+a = gs3
+try { print(S.G(a)) } catch (Exception e) { print(e.Message) }
+generic List gl[] = []
+a = gl
+print(S.G(a))
+a = ls2
+try { int lambda<int> bad[] = a; print("stored") } catch (Exception e) { print(e.Message) }
+any five = 5
+try { cs[0] = five; print("stored 5") } catch (Exception e) { print(e.Message) }
+a = [new Dog()]
+try { print(S.C(a)) } catch (Exception e) { print(e.Message) }
+try { print(S.L(a)) } catch (Exception e) { print(e.Message) }
+print(ms is of float[])

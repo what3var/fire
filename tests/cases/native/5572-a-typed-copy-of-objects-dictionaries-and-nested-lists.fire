@@ -23,7 +23,8 @@ print(db[2])
 try { Dictionary<int, byte> dc = copy!Dictionary<int, byte> d } catch (ArgumentException e) { print(e.Message) }
 List<any> la = new List<any>()
 la.Add(1)
-try { List<string> s2 = copy!List<string> la } catch (ArgumentException e) { print(e.Message) }
+// (a `string` element holds the text of what goes in, D14: the typed copy converts - DECISIONS Nachtrag 22.12.2026 (5), "per copy-cast wandeln")
+try { List<string> s2 = copy!List<string> la; print(s2[0] + " " + (s2[0] is of string)) } catch (ArgumentException e) { print(e.Message) }
 List<List<int>> nn = new List<List<int>>()
 nn.Add(new List<int>())
 nn[0].Add(5)

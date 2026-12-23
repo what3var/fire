@@ -39,7 +39,14 @@ static FcProto* fgExactFind(FgGen* g, const FgHint* h, const FcRtClass* rc) {
     FgCands* set;
     int pass, k, i;
     if (h->types->count != h->paramCount) return NULL;
-    set = fgCandidates(g->c, g->rtCands, rc, h->method, h->argc);
+    if (fgHintIsConstructor(h)) {   /* (`new`: the constructors that take the call) */
+        FcList* cands = fgConstructorCandidates(g->c, rc, h->argc);
+        set = (FgCands*)fcAlloc(g->c, sizeof *set);
+        memset(set, 0, sizeof *set);
+        set->count = cands->count;
+        set->protos = (FcProto**)fcAlloc(g->c, sizeof(FcProto*) * (size_t)(cands->count + 1));
+        for (i = 0; i < cands->count; i++) set->protos[i] = (FcProto*)cands->items[i];
+    } else set = fgCandidates(g->c, g->rtCands, rc, h->method, h->argc);
     for (pass = 0; pass < 2; pass++)
         for (k = 0; k < set->count; k++) {
             FcProto* p = set->protos[k];

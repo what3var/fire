@@ -1,0 +1,22 @@
+#strict
+// (strict mode: the same errors) SPEC 5.4 (DECISIONS Nachtrag 22.12.2026 (3), point 4: "einen wert sollte man nicht returnen können, wenn die methode undefined ist"): `return`
+// with a value in a method or a lambda declared `undefined` is an error - also when the expression gives nothing. A lambda that is an expression
+// still fits an `undefined lambda` (DECISIONS 21.12.2026 (7)): that is no return statement.
+class S {
+    public static undefined V() { }
+    public static int N() { return 1 }
+    public static undefined A() { return 5 }
+    public static undefined B() { return S.N() }
+    public static undefined C() { return S.V() }
+    public static undefined D(int x) { if (x > 1) { return } print("d") }
+    public undefined E() { return "text" }
+}
+undefined lambda<int> f = (int x) => { return x }
+undefined lambda<int> g = (int x) => { return S.N() }
+undefined lambda<int> h = (int x) => x * 2
+undefined lambda<int> i = (int x) => { if (x > 1) { return } print("i") }
+any lambda<int> j = (int x) => { return x }
+S.D(1)
+h(1)
+i(1)
+print(j(3))

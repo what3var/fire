@@ -57,6 +57,9 @@ any r = log(3)                                  // warning TC019: 'log(...)' giv
 print(r)                                        // undefined
 ```
 
+What does not fit is a `return` statement with a value in a block lambda written for such a declaration - as in a method declared
+`undefined`, it is the error `TC003`: `undefined lambda<int> log = (int x) => { return x * 2 }`.
+
 Using the result of a call that gives nothing is reported wherever a value stands - `print(log(3))`, `1 + log(3)`, `if (log(3))`, `$"{log(3)}"`,
 `return log(3)` of a method with a result - for a method declared `undefined` just the same (`TC019`: a warning, an error in strict mode). The
 value there is `undefined`.
@@ -145,6 +148,22 @@ others an `int`, a `string`, a class, ...): whichever overload the run time pick
 (`any`, no type, a type parameter, a second lambda type), the parameters stay untyped (`TC004`). Where two overloads declare lambda types of the
 same number of parameters (`L(int lambda<int> f)` next to `L(string lambda<string> f)`), a lambda that writes the types of its parameters chooses
 (`L((int x) => x)`); one that does not is the error `TC056` ([Overloading by type](08-classes.md#overloading-by-type)).
+
+**A lambda knows its types at run time.** It carries the types of its parameters and of its result - those it declares, those its target gave
+it, for a method reference those of its method. So everything that tests a lambda that came through `any` tests its signature:
+
+```fire
+any f = (int x) => x * 2
+print(f is of (int lambda<int>))        // True
+print(f is of (string lambda<string>))  // False
+print(f is of (float lambda<int>))      // True - an int is a float; 'any lambda<int>' and 'undefined lambda<int>' take it too
+any g = x => x                          // no types: fits every lambda type with one parameter
+print(g is of (string lambda<string>))  // True
+```
+
+The cast (`f!(string lambda<string>)` throws: "The lambda takes 'int' as parameter 1, its declaration passes 'string' ..."), a store into a
+lambda declaration, a `List<int lambda<int>>` (which is no `List<string lambda<string>>`) and the choice of an overload work the same way. The
+result of a lambda the compiler does not know (an array, a value of type `any`) is checked when the lambda is called, as before.
 
 The lambdas of `await on`, `fire on` and `fire global` get the values of their arguments themselves: their parameters have the static types of the
 arguments, with no conversion at run time (there is no type to write for them).
@@ -383,7 +402,9 @@ print(twice == alsoTwice)                       // True
 - **It needs a lambda type to go to** - a variable, field, parameter or return value declared with one. That type chooses the overload: the method
   a call with as many arguments reaches whose parameter types take the type's and whose result fits - the one with exactly the type's parameter
   types first, then one with exactly as many parameters, then one that is not generic. `var f = obj.M`, `any f = obj.M`, `print(obj.M)` or a type
-  that fits no overload or several of them equally are the error `TC038`.
+  that fits no overload or several of them equally are the error `TC038`. At an **overloaded call** (`L(int lambda<int> f)` next to
+  `L(string lambda<string> f)`) the reference chooses the overload whose lambda type its method fits: `S.L(S.Twice)` with `int Twice(int x)`
+  calls the first; an overloaded method that fits several of them is `TC056`, a method that fits none `TC038`.
 - The reference calls **exactly the overload chosen there** - also when the values would choose another one at run time (a `lambda<any>` that chose
   `Show(any)` calls it with an int too); an override of that overload in the object's class is called. *Today's limit of native programs:* when the
   object is shared by the main program and the reference is called on a fire thread, in a program that also calls a method of that name through

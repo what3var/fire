@@ -1,0 +1,30 @@
+// SPEC 5.4.3 (DECISIONS Nachtrag 22.12.2026 (5), point 5): a method reference goes into an overloaded call - the overload whose lambda type the
+// method fits is chosen; of an overloaded method the pair that fits.
+class S {
+    public static string L(int lambda<int> f) { return "int:" + f(2) }
+    public static string L(string lambda<string> f) { return "string:" + f("a") }
+    public static string One(int lambda<int> f) { return "one:" + f(3) }
+    public static int Twice(int x) { return x * 2 }
+    public static string Up(string s) { return s + s }
+    public static int Both(int x) { return x + 1 }
+    public static string Both(string x) { return x + "!" }
+    public static string P(string lambda<string> f) { return "P string:" + f("b") }
+    public static string P(bool lambda<bool> f) { return "P bool:" + f(true) }
+    public static float Half(float x) { return x / 2 }
+}
+print(S.L(S.Twice))
+print(S.L(S.Up))
+print(S.One(S.Twice))
+int lambda<int> v = S.Twice
+print(S.L(v))
+print(S.P(S.Both))
+
+class T {
+    public string name
+    construct(string n) { this.name = n }
+    public string Tag(string s) { return this.name + ":" + s }
+    public int Len(int x) { return x + this.name.Length }
+}
+var t = new T("t")
+print(S.L(t.Tag))
+print(S.L(t.Len))

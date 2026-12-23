@@ -130,11 +130,29 @@ static const char* GenericFitsTest(FgGen* g, const char* spec, const char* owner
 }
 /* The score by the full type of the parameter (SPEC 5.4.3): the kind, then the test of its descriptor (`op`, the compiler's OverloadSigOf) - as the
  * VM's vmScoreFull. */
-static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descriptor, const char* op, const char* ownerObj, bool generic, bool loneArray) {
+/* a signature text with the plain names of its classes ("Geo.List<Geo.Dog>" -> "List<Dog>"): what the element type of an array displays */
+static const char* fgPlainSig(FcCtx* c, const char* text) {
+    FcBuf b = {0};
+    const char* s = text;
+    fcBufStr(&b, "");
+    while (*s) {
+        if ((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || *s == '_') {
+            const char* e = s;
+            const char* last = s;
+            while ((*e >= 'a' && *e <= 'z') || (*e >= 'A' && *e <= 'Z') || (*e >= '0' && *e <= '9') || *e == '_' || (*e == '.' && e[1] != '.' && e[1])) { if (*e == '.') last = e + 1; e++; }
+            fcBufStr(&b, fcStrN(c, last, (size_t)(e - last)));
+            s = e;
+        } else fcBufChar(&b, *s++);
+    }
+    return fcBufDone(c, &b);
+}
+static const char* fgLamTypesText(FgGen* g, const char* text, void (*tparam)(void* ctx, const char* alt, FcBuf* out), void* ctx);
+static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descriptor, const char* op, const char* ownerObj, bool generic) {
     const char* base = OverloadKindScoreExpr(g, v, descriptor, ownerObj, generic);
     if (!descriptor || !*descriptor) return base;
     if (streq0(descriptor, "k:array")) {
         if (!*op) return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovAnyArrayScore(%s))", v, FGOV_UndefinedScore, v);
+        if (op[0] == 'X') return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovUntypedArrayScore(%s))", v, FGOV_UndefinedScore, v);
         if (op[0] == 'G') return fcFmt(g->c, "ovMinus(%s, %d)", base, FGOV_OfParam);
         if (op[0] == 'A') {
             const char* type = op + 1;
@@ -143,12 +161,27 @@ static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descri
             const char* elem;
             while (n >= 2 && type[n - 1] == ']' && type[n - 2] == '[') { n -= 2; rank++; }
             elem = fcStrN(g->c, type, n);
-            return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovArrayScore(%s, %s, %s, %d, %s, %s))", v, FGOV_UndefinedScore, v, CString(g, elem), CString(g, fcPlainName(g->c, elem)), rank,
-                ArrayElemIsOfFn(g, elem), loneArray ? "true" : "false");
+            if (fcStartsWith(elem, "int:") || fcStartsWith(elem, "float:")) {   /* (an array of numbers with a unit: the unit apart, as the VM's vmOvArray) */
+                const char* colon = strchr(elem, ':');
+                const char* kind = fcStrN(g->c, elem, (size_t)(colon - elem));
+                return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovArrayScoreU(%s, %s, %s, %d, NULL, %s))", v, FGOV_UndefinedScore, v, CString(g, kind), CString(g, kind), rank,
+                    UnitC(g, UnitId(g, DemandUnit(g, colon + 1))));
+            }
+            if (elem[0] == '(' || strchr(elem, '<') || fcStartsWith(elem, "generic ") || streq0(elem, "class"))   /* (a lambda type, a class with type arguments, `class`: by the element type the array carries) */
+                return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovArrayScore(%s, %s, %s, %d, NULL))", v, FGOV_UndefinedScore, v, CString(g, elem), CString(g, fgPlainSig(g->c, elem)), rank);
+            return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovArrayScore(%s, %s, %s, %d, %s))", v, FGOV_UndefinedScore, v, CString(g, elem), CString(g, fcPlainName(g->c, elem)), rank,
+                ArrayElemIsOfFn(g, elem));
         }
         return base;
     }
-    if (streq0(descriptor, "k:lambda")) return op[0] == 'L' ? fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovLambdaScore(%s, %d))", v, FGOV_UndefinedScore, v, atoi(op + 1)) : base;
+    if (streq0(descriptor, "k:lambda")) {
+        const char* text = op[0] == 'L' ? strchr(op, '|') : NULL;
+        if (op[0] != 'L') return base;
+        /* (with the full signature of the lambda type; one that names a type parameter is ranked by the number of parameters, as in the VM) */
+        if (text && !strstr(text + 1, "t:"))
+            return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovLambdaSigScore(%s, %d, %s, NULL, NULL, NULL, NULL))", v, FGOV_UndefinedScore, v, atoi(op + 1), CString(g, fgLamTypesText(g, text + 1, NULL, NULL)));
+        return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovLambdaScore(%s, %d))", v, FGOV_UndefinedScore, v, atoi(op + 1));
+    }
     if (streq0(descriptor, "k:int") || streq0(descriptor, "k:float")) {
         const char* unit;
         if (op[0] != 'U') return fcFmt(g->c, "ovWithUnit(%s, %s, 0, 0)", base, v);
@@ -168,19 +201,54 @@ static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descri
     return base;
 }
 
+/* The text of CheckLambdaTypes as the generated code checks it (lambdaSigFits has no classes to ask there): a declared class `c:X` of a parameter also
+ * takes the classes X derives from - what the lambda's parameter may be. The full types (`\x07...`) and the result (`\x08...`: the lambda lists the
+ * classes its result derives from, fgLamResultDesc) stay as they are. `tparam`: called for a parameter of a type parameter (`t:...`), NULL: kept. */
+static const char* fgLamResultDesc(FgGen* g, const char* d) {
+    FcBuf b = {0};
+    const FcRtClass* r;
+    if (!d || d[0] != 'c' || d[1] != ':') return d ? d : "";
+    fcBufStr(&b, d);
+    for (r = fgClassOf(g, d + 2); r && (r = r->base) != NULL; ) fcBufFmt(&b, ",c:%s", r->name);
+    return fcBufDone(g->c, &b);
+}
+static const char* fgLamTypesText(FgGen* g, const char* text, void (*tparam)(void* ctx, const char* alt, FcBuf* out), void* ctx) {
+    FcBuf b = {0};
+    const char* s = text;
+    fcBufStr(&b, "");
+    while (*s && *s != '\x08') {
+        const char* end = s;
+        const char* sig;
+        const char* a;
+        while (*end && *end != ';' && *end != '\x08') end++;
+        sig = (const char*)memchr(s, '\x07', (size_t)(end - s));
+        if (!sig) sig = end;
+        for (a = s; a < sig; ) {
+            const char* sep = (const char*)memchr(a, ',', (size_t)(sig - a));
+            const char* ae = sep ? sep : sig;
+            const char* alt = fcStrN(g->c, a, (size_t)(ae - a));
+            const FcRtClass* r;
+            if (a != s) fcBufChar(&b, ',');
+            if (alt[0] == 't' && alt[1] == ':' && tparam) tparam(ctx, alt, &b);
+            else {
+                fcBufStr(&b, alt);
+                if (alt[0] == 'c' && alt[1] == ':') for (r = fgClassOf(g, alt + 2); r && (r = r->base) != NULL; ) fcBufFmt(&b, ",c:%s", r->name);
+            }
+            a = sep ? sep + 1 : sig;
+        }
+        fcBufStr(&b, fcStrN(g->c, sig, (size_t)(end - sig)));
+        if (*end == ';') { fcBufChar(&b, ';'); end++; }
+        s = end;
+    }
+    fcBufStr(&b, s);
+    return fcBufDone(g->c, &b);
+}
+
 /* The statements that pick a candidate by the scores of the arguments `a0` ... and run `call(index)` (a statement that returns). */
 static const char* fgArgA(void* ctx, int i) { return fcFmt((FcCtx*)ctx, "a%d", i); }
 static bool fgLambdaSigsDiffer(const FcProto* p, const FcProto* q, int i) {
     return streq0(fcOverloadTypeAt(p, i), "k:lambda") && streq0(fcOverloadTypeAt(q, i), "k:lambda") && *fcOverloadSigAt(p, i) && *fcOverloadSigAt(q, i)
         && !fcSameSigKey(fcOverloadSigAt(p, i), fcOverloadSigAt(q, i));
-}
-/* (no other candidate declares another array type for parameter `i`: an array without an element type goes to this one, as before - fire_rt.h, FIRE_OV_UNTYPED) */
-static bool fgLoneArray(FcProto** candidates, int count, int c, int i) {
-    int c2;
-    for (c2 = 0; c2 < count; c2++)
-        if (c2 != c && i < candidates[c2]->paramCount && streq0(fcOverloadTypeAt(candidates[c2], i), "k:array") && !fcSameSigKey(fcOverloadSigAt(candidates[c2], i), fcOverloadSigAt(candidates[c], i)))
-            return false;
-    return true;
 }
 static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int argc, const char* ownerObj, const char* (*call)(void* ctx, int c), void* ctx, const char* indent,
     const char* (*argValue)(void* ctx, int i), const char* name) {
@@ -189,7 +257,7 @@ static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int
     bool typedArrays = false, lambdaPairs = false;
     for (c = 0; c < count; c++) {
         for (i = 0; i < argc && i < candidates[c]->paramCount; i++) {
-            if (fcOverloadOpAt(candidates[c], i)[0] == 'A' && !fgLoneArray(candidates, count, c, i)) typedArrays = true;
+            if (fcOverloadOpAt(candidates[c], i)[0] == 'A') typedArrays = true;
             for (c2 = c + 1; c2 < count; c2++) if (i < candidates[c2]->paramCount && fgLambdaSigsDiffer(candidates[c], candidates[c2], i)) lambdaPairs = true;
         }
     }
@@ -201,7 +269,7 @@ static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int
         fcBufFmt(&sb, "%sdo { if (!(%s)) break; int64_t t = 0; int s; (void)s;", indent, typeCondition);
         for (i = 0; i < argc && i < proto->paramCount; i++)
             fcBufFmt(&sb, " s = %s; if (s < 0) %s t += s;", OverloadScoreExpr(g, argValue ? argValue(ctx, i) : fcFmt(g->c, "a%d", i), fcOverloadTypeAt(proto, i), fcOverloadOpAt(proto, i), ownerObj,
-                proto->typeParamCount > 0, fgLoneArray(candidates, count, c, i)), typedArrays ? "{ if (s == FIRE_OV_UNTYPED) ovU = 1; break; }" : "break;");
+                proto->typeParamCount > 0), typedArrays ? "{ if (s == FIRE_OV_UNTYPED) ovU = 1; break; }" : "break;");
         if (lambdaPairs) fcBufFmt(&sb, " if (t > ovBest) { ovBest = t; ovWin = %d; ovTie = -1; } else if (t == ovBest) ovTie = %d; } while (0);\n", c, c);
         else fcBufFmt(&sb, " if (t > ovBest) { ovBest = t; ovWin = %d; } } while (0);\n", c);
     }

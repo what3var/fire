@@ -104,6 +104,11 @@ typedef struct FcTC {
     bool anyArgsLoose;            /* the `any` parameters of the lambda type InferExpected gets next stand for values not known here (a probe's handler), not a declared `any`: a typed parameter takes them (checked when it is called) */
     FcExpr* methodRefFor;         /* the member expression (or bare name) InferExpected gives InferMember next, with the target type it goes to (a method reference, SPEC 4.2.2) */
     const FcST* methodRefTarget;
+    const FcStmt* exprReturn;     /* the `return` an expression lambda (`x => f(x)`) is written as: no return statement of the program (DECISIONS 21.12.2026 (7)) */
+    bool returnInLambda;          /* the returns checked now are those of a lambda */
+    bool lambdaUndefined;         /* ... whose type is an `undefined lambda<...>`: it gives no value */
+    bool methodRefTried;          /* InferMethodRef ran (the expression names a method), and the closeness of the method it chose (0: exactly the target's types) */
+    int methodRefRank;
     bool inSelector;              /* the body of a selector lambda (`c => c.Twice`, SPEC 8.13): a method named there is no method reference */
     const FcST* thisType;
     const FcST* returnType;
@@ -357,6 +362,7 @@ static bool CheckNumberAsText(FcTC* t, const FcST* value, const FcST* target, co
 }
 
 static bool CastPossible(FcTC* t, const char* from, const char* to);
+static int RelVariance(FcTC* t, const char* cls, int k);
 static bool CheckRawFormAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr);
 /* A class or an interface of the program (not a type the checker does not know) */
 static bool IsProgramClassOrInterface(FcTC* t, const char* name) { return name != NULL && (fcDictHas(t->classes, name) || IsInterface(t, name)); }
@@ -388,6 +394,9 @@ static bool CheckRawFormAssignable(FcTC* t, const FcST* value, const FcST* targe
         const FcST* have = view->args && i < view->args->count ? (const FcST*)view->args->items[i] : ST_DYNAMIC;
         fcListAdd(TC_, shown, (void*)have);
         if (stIsDynamic(want) || want->typeParam != NULL || !stIsDynamic(have) || have->typeParam != NULL) continue;
+        /* (a type parameter declared `in T`: an `ISink<any>` takes every value, so it is an `ISink<int>` - the declared variance allows it; DECISIONS
+         * Nachtrag 22.12.2026 (2), rule 3) */
+        if (RelVariance(t, target->cls, i) == 2) continue;
         conflict = true;
     }
     if (!conflict) return false;
@@ -529,6 +538,11 @@ static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const 
     if (a->kind == STK_Class && b->kind == STK_Class) {
         int i;
         if (!RelSameName(t, a->cls, b->cls)) return RelNo(why, NULL);   /* (the caller names the two) */
+        /* (`generic List` beside `List<int>`: not the same type argument, at every depth - DECISIONS Nachtrag 22.12.2026 (2), rule 2: "generic List
+         * in List<int> soll einen cast brauchen") */
+        if ((a->args == NULL || a->args->count == 0) != (b->args == NULL || b->args->count == 0))
+            return RelNo(why, TF(t, "'%s' is no '%s' - 'generic %s' is the type with whatever type arguments, a type of its own inside another type: a cast says which is meant",
+                S_(t, a), S_(t, b), PlainName(t, b->cls)));
         if (a->args && b->args)
             for (i = 0; i < a->args->count && i < b->args->count; i++) {
                 const char* inner = NULL;
@@ -553,6 +567,10 @@ static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const 
 }
 /* the element of an array where an array is declared: invariant - value types inside keep the conversions of before (phase 3) */
 static bool ArrayElementFits(FcTC* t, const FcST* ve, const FcST* we, int depth, const char** why) {
+    /* (`any` is the same element type only as `any`: an `int[]` is no `any[]`, nor the other way - as a `List<int>` is no `List<any>`; DECISIONS Nachtrag
+     * 22.12.2026 (2), rule 1) */
+    if (depth <= 32 && RelDeclaredAny(ve) != RelDeclaredAny(we) && !RelOpen(RelDeclaredAny(ve) ? we : ve))
+        return RelNo(why, "'any' is an element type of its own: an array of 'any' is one without an element type, and takes only such an array");
     if (RelOpen(ve) || RelOpen(we)) return true;
     if (ve->kind == STK_Array && we->kind == STK_Array) return ArrayElementFits(t, ve->element, we->element, depth + 1, why);
     if (IsValueOrText(ve) && IsValueOrText(we)) return ValueFits(t, ve, we, REL_ELEMENT) ? true : RelNo(why, NULL);
@@ -1225,6 +1243,10 @@ static const char* ElementText(FcTC* t, FcExpr* x, const FcST* xt) {
     if ((x->kind == EK_LiteralExpr || x->kind == EK_UnaryExpr) && NumberRange(t, x, &lo, &hi, 0) && lo == hi) return TF(t, "%.0f", lo);
     return TF(t, "a '%s'", S_(t, xt));
 }
+/* an element of a known type that is no string, for a `string[]` literal (it would become its text) */
+static bool LiteralElementIsNoText(const FcST* xt, const FcST* we) {
+    return we != NULL && we->kind == STK_String && xt != NULL && !RelOpen(xt) && xt->kind != STK_String;
+}
 static int LiteralValuesFit(FcTC* t, FcExpr* e, const FcST* v, const FcST* w, int line, const char* what, const char* code, FcExpr* top) {
     FcList* els;
     const FcST* we = w->element;
@@ -1245,6 +1267,13 @@ static int LiteralValuesFit(FcTC* t, FcExpr* e, const FcST* v, const FcST* w, in
         if (xt == NULL) xt = v && v->kind == STK_Array && v->element ? v->element : ST_DYNAMIC;
         if (xt->kind == STK_Undefined) continue;   /* (`[undefined, 7]`: undefined is 0 in a buffer) */
         if (RelOpen(xt)) { all = -1; continue; }
+        /* (a literal is as strict as an array of the type its values give - DECISIONS Nachtrag 22.12.2026 (5): a `string[]` takes only strings; the
+         * conversion to text of a single value, D14, does not reach into a literal - the typed copy converts) */
+        if (LiteralElementIsNoText(xt, we)) {
+            ReportError(t, code, TF(t, "Cannot assign the array literal to %s of type '%s': its element %d (%s) is no string - a literal takes only values of its element type; "
+                "'copy!%s [...]' converts the elements to their text", what, S_(t, w), i, ElementText(t, x, xt), S_(t, w)), line);
+            return 0;
+        }
         why = NumberWhy(t, xt, we, x);
         if (why == NULL && !TypeFitsAt(t, xt, we, REL_VALUE, 0, NULL)) { all = -1; continue; }   /* (another kind - `[1, "x"]`: the literal is no literal of values; the rule of every array, and the run time) */
         if (why != NULL) {
@@ -1280,10 +1309,21 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
         const FcST* inner = target;
         while (inner->kind == STK_Array && inner->element) inner = inner->element;
         if ((inner->kind == STK_Class || inner->kind == STK_Object) && LiteralFits(t, valueExpr, value, target)) value = target;
+        /* (a literal for an array of `any`: it is made without an element type - what an `any[]` is) */
+        else if (valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && value->kind == STK_Array && target->kind == STK_Array && RelDeclaredAny(inner)) value = target;
         else if (valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && value->kind == STK_Array && target->kind == STK_Array && (IsValueOrText(inner) || inner->kind == STK_Word)) {
             int fits = LiteralValuesFit(t, valueExpr, value, target, line, what, code, valueExpr);
             if (fits == 0) return;
             if (fits > 0) { CheckUnitAssignable(t, value, target, line, what, NULL); value = target; }   /* (the units of its elements: TC006, TC017) */
+        }
+        /* (a literal whose elements have no common type - `[1, "z"]`, `[f, g]` of lambdas, a value of type `any` in it - is no `any[]` that goes
+         * into a typed array: it is made for its target, and the run time checks each element where it is typed, as before) */
+        if (value != target && valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && value->kind == STK_Array && target->kind == STK_Array) {
+            const FcST* own = value;
+            int rank = 0, wanted = 0;
+            while (own->kind == STK_Array && own->element) { own = own->element; rank++; }
+            { const FcST* w = target; while (w->kind == STK_Array && w->element) { w = w->element; wanted++; } }
+            if (RelDeclaredAny(own) && rank <= wanted) value = target;
         }
     }
     if (CheckClassAssignable(t, value, target, line, what, code, valueExpr)) return;
@@ -2286,6 +2326,7 @@ static bool LiteralFitsQuiet(FcTC* t, FcExpr* e, const FcST* v, const FcST* w, i
         if (xt == NULL) xt = v && v->kind == STK_Array && v->element ? v->element : ST_DYNAMIC;
         if (xt->kind == STK_Undefined || RelOpen(xt)) continue;
         if (we->kind == STK_Array) { if (!TypeFits(t, xt, we)) return false; continue; }
+        if (LiteralElementIsNoText(xt, we)) return false;
         if (IsValueOrText(we) || we->kind == STK_Word) { if (NumberWhy(t, xt, we, x) != NULL || !TypeFitsAt(t, xt, we, REL_VALUE, 0, NULL)) return false; continue; }
         if (TypeFits(t, xt, we)) continue;
         /* (an object that may be one of the element's class - its static type is a base class or an interface: the run time says, as for a single method) */

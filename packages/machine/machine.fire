@@ -94,7 +94,7 @@ namespace Machine {
         // CPUID: [EAX, EBX, ECX, EDX] of the leaf (and subleaf).
         static int[] Id(defined int leaf, defined int subleaf = 0) {
             if (!Machine.Cpu.HasCpuid()) { throw new Machine.MachineException("This processor has no CPUID.") }
-            return __MachCpuid(leaf, subleaf)
+            return __MachCpuid(leaf, subleaf)!int[]
         }
         // "GenuineIntel", "AuthenticAMD", ... (undefined without CPUID)
         static string Vendor() {

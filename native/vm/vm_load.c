@@ -263,6 +263,11 @@ static VmProto* rdProto(VmReader* r) {
             f->paramOps[k] = op && op[1] ? op + 1 : NULL;
         }
     }
+    /* (a lambda with its full signature: one entry more than it has parameters, its result - Lam.psigs) */
+    if (f->paramTypes && f->nparamTypes == (uint32_t)f->nparams + 1 && !f->paramSigs) {
+        f->paramSigs = (const char**)vmAlloc(a, (f->nparamTypes + 1) * sizeof(char*));
+        memset((void*)f->paramSigs, 0, (f->nparamTypes + 1) * sizeof(char*));
+    }
     f->fieldGetterOf = rdStr(r);
     f->paramNames = rdOptStrList(r, &f->nparamNames);
     f->typeParamCount = (int32_t)rdInt(r);

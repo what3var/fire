@@ -10,13 +10,13 @@ y
 DA wuff 2
 sub wuff base?
 3 undefined
-E8 An element of an array of lambda with 2 parameter(s) must be a lambda with 2 parameter(s) (or undefined), not a lambda with 1 parameter(s).
-E9 An element of an array of lambda with 2 parameter(s) must be a lambda with 2 parameter(s) (or undefined), not Int.
+E8 An element of an array of (any lambda<int,int>) must be of type (any lambda<int,int>) (or undefined), not a lambda with 1 parameter(s).
+E9 An element of an array of (any lambda<int,int>) must be of type (any lambda<int,int>) (or undefined), not Int.
 12
-E10 An array of lambda with 1 parameter(s) cannot be stored where an array of lambda with 2 parameter(s) is declared.
+E10 An array of (any lambda<int>) cannot be stored where an array of (any lambda<int,int>) is declared.
 5
-E11 An element of an array of lambda with 1 parameter(s) must be a lambda with 1 parameter(s) (or undefined), not a lambda with 0 parameter(s).
+E11 An element of an array of (any lambda<int>) must be of type (any lambda<int>) (or undefined), not a lambda with 0 parameter(s).
 42
-E12 An element of an array of lambda with 1 parameter(s) must be a lambda with 1 parameter(s) (or undefined), not a lambda with 2 parameter(s).
-E13 An element of a defined array of lambda with 1 parameter(s) cannot be undefined.
-E14 An element of a defined array of lambda with 1 parameter(s) cannot be undefined.
+E12 An element of an array of (any lambda<int>) must be of type (any lambda<int>) (or undefined), not a lambda with 2 parameter(s).
+E13 An element of a defined array of (any lambda<int>) cannot be undefined.
+E14 An element of a defined array of (any lambda<int>) cannot be undefined.

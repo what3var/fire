@@ -24,6 +24,6 @@ int lambda<int> g = twice!lambda<int>
 print(g(6))
 var box = new Box(twice!lambda)
 print(box.f(7))
-int lambda<int> w = wrong!lambda
-try { print(w(1)) } catch (Exception e) { print("result: " + e.Message) }
+// (since 22.12.2026 a lambda carries its result: the cast refuses a lambda that gives a string - before, the call of `w` did)
+try { int lambda<int> w = wrong!lambda; print(w(1)) } catch (Exception e) { print("result: " + e.Message) }
 //# name: native: a lambda cast with its return type, and x!lambda from its target (DECISIONS 21.12.2026 (6))

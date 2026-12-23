@@ -33,6 +33,6 @@ int[8] cast[] = x!int[]
 int grid[][] = new int[2][2]
 float rows[][] = new int[2][2]
 byte raw[] = new int[2]
-any anys[] = new int[2]
+any anys[] = new int[2]    // (since 22.12.2026: an int[] is no any[] either - DECISIONS Nachtrag 22.12.2026 (2))
 //# modes: Release
 //# name: an array keeps its element type, a declaration does not retype it (E4088)
