@@ -72,6 +72,24 @@ Geometrieprüfungen; (9) `ForgeReportTests`: ein abstürzendes forge und die Esk
 von `tests/bench` in den VM-Modi debug/release/performance mit `--check`; `tests/bench/compare/run.sh` misst nur release und nativ. Ob etwas
 davon nach fire portiert wird, entscheidet der Besitzer.
 
+### Nachtrag 23.12.2026 (spark 4): Rest der Typisierung, acht Fragen zu Sprache und spark, Tabs beim Schließen
+
+**Fragen**, mit Empfehlung: (1) `Sum()` und `Average()` von linq nur für Zahlen (`["a", "b"].Sum()` gibt heute `"0ab"`)? Empfehlung: ja, beim
+Umbau von linq. (2) `Data.Group.Key` typisieren (`Group<K, T>`, heute `any`)? Empfehlung: ja. (3) `undefined lambda<int> f = (int x) => { return x }`
+ist ein Fehler, `(int x) => x` erlaubt? Empfehlung: so lassen. (4) Der simulierte GPIO-Chip heißt `sim`, das Gerät in der Liste `gpiosim`?
+Empfehlung: beide `sim`. (5) Simuliertes GPIO nativ gebauter Programme in spark zeigen und Eingänge aus spark setzen? Empfehlung: beides bauen, aber
+später. (6) "Durchsuchen"-Knopf beim Speicherort in "Neues Projekt"? Empfehlung: einbauen. (7) Abhaken einer Aufgabe im Canvas rückgängig machen?
+Empfehlung: ergänzen. (8) Eine Projektdatei über "Datei öffnen" im Vollmodus: heute als Text? Empfehlung: nachfragen, ob das Projekt geöffnet werden soll.
+Dazu der Rest der Typisierung: die Breite in Arrays als Typargument (`List<int[8][]>` gilt zur Laufzeit als `List<int[]>`), die Einheit in Arrays
+von Arrays (`float:m m[][]`), die Erweiterungen für Interfaces; unveränderliche Typen als eigenes Thema.
+
+**Antwort des Besitzers, 23.12.2026** (wörtlich): **"Dann lass uns den Rest der Typisierung einreihen. Unveränderliche Typen bleiben vorerst offen.
+Ja, mache es bitte genau wie empfohlen. Halte Punkt 5 als offen fest. Zu spark habe ich noch etwas: Wenn ein Projekt oder eine Solution geschlossen
+wird, sollten sich auch alle Dokument-Tabs, die dazu gehören, schließen."**
+
+Stand: nicht gebaut. Eingereiht: der Rest der Typisierung, (1), (2), (4), (6), (7), (8) und die Tabs. (3) bleibt wie es ist. **Offen, für später:** (5)
+und unveränderliche Typen.
+
 ### Nachtrag 23.12.2026: Bedingungen von Typparametern (`where`), die offenen Punkte
 
 **Fragen** (Vorschlag `docs/spec/CONSTRAINTS.md`), mit Empfehlung: (1) Deklarierte Typen prüfen (`Kennel<string> k`)? Empfehlung: ja, als Fehler.
