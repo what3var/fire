@@ -30,4 +30,5 @@ defined float w = ps.Average(p => p.w); print(w)   // still a number without a u
 defined float ap = [1, 2].Average(); A.Kind(ap)
 try { em.Average() } catch (LinqEmptyException e) { print(e.Message) }
 any mixed[] = [1m, 2s]
-try { print(mixed.Sum()) } catch (UnitMismatchException e) { print(e.Message) }
+any dynMixed = mixed
+try { print(dynMixed.Sum()) } catch (UnitMismatchException e) { print(e.Message) }

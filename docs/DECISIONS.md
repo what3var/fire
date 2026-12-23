@@ -124,6 +124,16 @@ Durchlaufen entstehen (die Paare eines Dictionary), griff auf zerstörte Objekte
 Library ließen sich nicht binden, wenn die Klasse ein privates `ToString` hat; `Scene.Raycast` von scene3d.physics las ein Feld, das es nicht gibt (`o.h`
 statt `o.H`) - gefunden, weil Methoden von `class extends` jetzt geprüft werden.
 
+**Umgesetzt** (23.12.2026: (1), SPEC 5.5.1): `Sum()` und `Average()` ohne Lambda haben die Bedingung `where T is of int, is of float, is of word` (jede Breite
+und Einheit): `["a", "b"].Sum()` ist ein Fehler (`E4013`). Eine Methode mit Bedingung an einer `List<any>`, einem `Query<any>` oder einem `any[]` verlangt den
+Cast wie ein `any` als Argument (`TC002`); ein `Query<any>` (auch von `SelectField`) wirft dort zur Laufzeit, `Sum(x => x!float)` geht. `word` ist als
+Typargument jetzt zur Laufzeit bekannt (`List<word>` galt als `List<any>`). **Offen:** ein Literal mit zwei Einheiten (`[1m, 50cm]`), siehe die Frage dazu.
+
+**Frage, offen** (23.12.2026): Was ist ein Literal ohne Ziel mit zwei Einheiten einer Dimension, `[1m, 50cm]`? Heute behält jedes Element seine Einheit, und
+`[1m, 50cm].Sum()` wirft. Die Einheit des ersten Elements geht für `float` ohne Verlust (`float:m a[] = [1m, 50cm]` gibt `1m 0.5m`), für `int` nicht:
+`int:m a[] = [1m, 50cm]` gibt heute ohne Warnung `1m 0m`. Möglich: (a) so lassen; (b) die feinste Einheit der Elemente (`100cm 50cm`, wie
+`Math.Sum([1m, 50cm])` = `150cm`); (c) die Einheit des ersten Elements, bei ganzen Zahlen, die nicht aufgehen, als `float`.
+
 **Nachfragen:** (1) Abhaken und Rückgängig einer Aufgabe, deren Datei offen ist und ungespeicherte Änderungen hat: spark verlangt erst das Speichern -
 stattdessen die Zeile im offenen Dokument ändern? (2) Angeheftete Tabs schließen mit ihrer Solution und kommen angeheftet zurück - so richtig?
 

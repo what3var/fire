@@ -1,0 +1,25 @@
+// linq's Sum() and Average() without a lambda are for numbers of every width and unit (owner, 23.12.2026): at run time through any; an any[] by its elements
+#import "linq"
+class P { public int X; construct(int x) { this.X = x } }
+int[8] a[] = [1, 2]; byte b[] = [1, 2]; float:m fm[] = [1m, 2m]; float[32] f3[] = [1.5]; word w[] = [1, 2]
+print(a.Sum()); print(b.Sum()); print(fm.Sum()); print(f3.Average()); print(w.Sum()); print([1km, 2km].Average())
+int m[] : m = [1m, 2m]; print(m.Sum())
+int mm[] = [1, 2]; print(mm.Sum())
+any d[] = [1, 2.5]; print(d.Sum()); print(d.Average()); var la = new List<any>(); la.Add(1); try { print(la.Sum()) } catch (e) { print(e.Message) }
+var ps = [new P(1), new P(4)]
+try { print(ps.SelectField(p => p.X).Sum()) } catch (e) { print(e.Message) }
+print(ps.SelectField(p => p.X).Sum(x => x!int)); print(ps.Select(p => p.X).Sum()); print(ps.Sum(p => p.X))
+try { print(ps.Select((any p) => p.X).Average()) } catch (e) { print(e.Message) }
+var dd = new Dictionary<string, int>(); dd["a"] = 4; print(dd.Values.Sum()); print(dd.Sum(p => p.Value))
+IEnumerable<int> ei = a; print(ei.Sum())
+any none[] = []; print(none.Sum()); print([].Sum())
+any x = ["a", "b"]
+try { print(x.Sum()) } catch (e) { print(e.Message) }
+string t[] = ["a"]; x = t
+try { print(x.Sum()) } catch (e) { print(e.Message) }
+x = Linq.From(t); try { print(x.Average()) } catch (e) { print(e.Message) }
+x = new List<P>(); try { print(x.Sum()) } catch (e) { print(e.Message) }
+bool bo[] = [true]; x = bo; try { print(x.Sum()) } catch (e) { print(e.Message) }
+x = "abc"; try { print(x.Sum()) } catch (e) { print(e.Message) }
+x = new HashSet<string>(); try { print(x.Sum()) } catch (e) { print(e.Message) }
+//# name: linq Sum() and Average() ask for numbers

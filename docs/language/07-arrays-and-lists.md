@@ -414,6 +414,9 @@ another `IEnumerable`.
 | test | `Any`, `All`, `Contains`, `Count` |
 | calculate | `Sum`, `Min`, `Max`, `Average`, `Aggregate` |
 
+`Sum()` and `Average()` without a lambda are for numbers, whatever their width and unit: `["a", "b"].Sum()` is a compile error (`E4013`). Of a
+`List<any>` or a `Query<any>` they ask for the type of the elements (`TC002`, at run time an `ArgumentException`): `rows.Sum(x => x!float)`.
+
 ### Ordering
 
 Ordering works as in C#. `OrderBy(key)` and `OrderByDescending(key)` sort by what the lambda gives for an element, `Order()` and

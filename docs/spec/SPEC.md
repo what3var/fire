@@ -1562,8 +1562,9 @@ array e.g. the LINQ operators (`#import "linq"`):
   an error that names the new form. 
 - **A method of the block can restrict `T`** (since 23 December 2026) with a `where` clause of its own, beside those of its type parameters:
   `public float Total() where T is of float { ... }`. The call on an array whose element type does not satisfy it is the error `E4013`
-  (`names.Total()` on a `string[]`), also inside the block from a method that does not have the condition itself. On an `any[]` and on a receiver
-  known only as `any` nothing is checked. The condition takes no part in the choice of an overload.
+  (`names.Total()` on a `string[]`), also inside the block from a method that does not have the condition itself. An `any[]` (a `List<any>` for a method of `List<T>` too)
+  asks for a cast, as an argument `any` does: `TC002`, a warning in lax mode; a receiver known only as `any` is checked at run time, an array without
+  an element type by its elements. The condition takes no part in the choice of an overload.
 
 ### 5.5.2 Extending interfaces (`class extends IEnumerable<T>`)
 

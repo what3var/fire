@@ -577,6 +577,7 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
         return tr->unit == NULL ? head : fcFmt(CC_, "%s:%s", head, tr->unit);
     }
     if (streq0(tr->baseName, "bool") || streq0(tr->baseName, "char") || streq0(tr->baseName, "string")) return tr->baseName;
+    if (streq0(tr->baseName, "word")) { fcChunkUseFeature(CH_, FC_LEVEL_TypeArgArrays); return "word"; }   /* (a `List<word>` is no `List<any>`: since feature level 9) */
     if (streq0(tr->baseName, "any") || streq0(tr->baseName, "class")) return "";
     { FcEnumType* et = EnumOfTypeRef(cm, tr); if (et) return et->name; }
     known = fcKnownOf(cm, fcKnownClassOrInterface);

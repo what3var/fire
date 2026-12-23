@@ -24573,6 +24573,17 @@ static void CheckWhereOfCall(FcTC* t, FcCallExpr* c, FcMethodDecl* method, FcDic
             FcClassDecl* owner;
             if (tp->stands) found = (void*)DeclaredOrDynamic(t, tp->stands, 0, map);
             else if (!fcDictTry(map, tp->name, &found)) continue;
+            /* (a `List<any>`, an `any[]`: an `any` is cast, as where it is an argument - CheckWhereAnyArguments; not a type parameter of the code around) */
+            if (stIsDynamic((const FcST*)found) && ((const FcST*)found)->typeParam == NULL && tp->constraintGroups->count > 0) {
+                const FcExpr* on = c->callee->kind == EK_MemberExpr ? ((const FcMemberExpr*)c->callee)->target : NULL;
+                FcList* first = ((FcTypeConstraintGroup*)tp->constraintGroups->items[0])->constraints;
+                const FcTypeRef* by = first->count > 0 ? ((const FcTypeConstraint*)first->items[0])->type : NULL;
+                FcBuf cast = {0};
+                if (on == NULL || on->kind == EK_ArrayLiteralExpr || on->kind == EK_ThisExpr || !WhereOnce(t, c)) continue;
+                if (by && by->typeArgs == NULL && by->arrayRank == 0) { fcBufStr(&cast, ", 'x!"); WhereRefText(&cast, by); fcBufStr(&cast, "'"); }
+                Report(t, TC_ArgumentCode, TF(t, "'%s' is a method 'where %s %s', and '%s' is 'any' here - cast the elements%s, or declare their type", method->name, tp->name, WhereText(t, tp), tp->name, fcBufDone(TC_, &cast)), c->h.line);
+                continue;
+            }
             if (WhereMet(t, tp, (const FcST*)found, NULL, map, WM_Element) || !WhereOnce(t, c)) continue;
             owner = (FcClassDecl*)fcDictGet(t->classes, "$array");
             if (owner && fcListHasPtr(owner->members, method))
@@ -29629,6 +29640,7 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
         return tr->unit == NULL ? head : fcFmt(CC_, "%s:%s", head, tr->unit);
     }
     if (streq0(tr->baseName, "bool") || streq0(tr->baseName, "char") || streq0(tr->baseName, "string")) return tr->baseName;
+    if (streq0(tr->baseName, "word")) { fcChunkUseFeature(CH_, FC_LEVEL_TypeArgArrays); return "word"; }   /* (a `List<word>` is no `List<any>`: since feature level 9) */
     if (streq0(tr->baseName, "any") || streq0(tr->baseName, "class")) return "";
     { FcEnumType* et = EnumOfTypeRef(cm, tr); if (et) return et->name; }
     known = fcKnownOf(cm, fcKnownClassOrInterface);
@@ -41611,11 +41623,15 @@ static const char* TypeArrayUnitArgsOf(FgGen* g, const char* demand, int elemCod
     if (!demand) return fcFmt(g->c, "0, %d, %s", defined, Constant(g, fcMakeString(g->c, "(no unit)")));
     unit = fgTrimStart(demand, '#');
     if (fgAeTypeOf(elemCode) >= AE_I8 && fgAeTypeOf(elemCode) <= AE_F64 && !strstr(demand, FG_DEMAND_MARK)) {   /* (`T` of such an array: ArrayTArgOf) */
-        const char* targ = fcFmt(g->c, "%s:%s", ArrNumberTArg(fgAeTypeOf(elemCode)), unit);
-        const char* number = fcStartsWith(unit, "any ") ? unit + 4 : unit;
+        const char* targ;
+        const char* number;
+        fgPermIn(g);   /* (kept until the end: this can be the chunk of a function, whose texts go) */
+        targ = fcFmt(g->c, "%s:%s", ArrNumberTArg(fgAeTypeOf(elemCode)), unit);
+        number = fcStartsWith(unit, "any ") ? unit + 4 : unit;
         if (streq0(unit, "any")) fcDictPut(g->arrUnitTArgs, targ, (void*)fcFmt(g->c, "t_->elem == %d && (t_->flags & TU_ANY)", fgAeTypeOf(elemCode)));
         else fcDictPut(g->arrUnitTArgs, targ, (void*)fcFmt(g->c, "t_->elem == %d && !(t_->flags & TU_ANY) && %s(t_->flags & TU_DIMONLY) && t_->unit == %s", fgAeTypeOf(elemCode), number == unit ? "!" : "",
             UnitC(g, UnitId(g, DemandUnit(g, number)))));
+        fgPermOut(g);
     }
     if (streq0(unit, "any")) return fcFmt(g->c, "0, %d, %s", 4 | defined, Constant(g, fcMakeString(g->c, "any")));
     dimensionOnly = fcStartsWith(unit, "any ");

@@ -21,6 +21,6 @@ any dyn = i8; print(dyn.Sum())
 byte nb[] = []; print(nb.Sum())
 int un[] = [1, undefined]
 try { un.Sum() } catch (Exception e) { print(e.Message) }
-class Box<T> { public T items[]; construct(T items[]) { this.items = items } public T Total() { return this.items.Sum() } }
+class Box<T> { public T items[]; construct(T items[]) { this.items = items } public T Total() where T is of int, is of float { return this.items.Sum() } }
 int two[] = [1, 2]; print(new Box<int>(two).Total())
 try { print(new Box<byte>(b).Total()) } catch (ArgumentException e) { print(e.Message) }   // (declared `T`: a byte)
