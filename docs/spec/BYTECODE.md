@@ -938,7 +938,8 @@ Stelle im Programm (`ParseStatement`) wirft sofort eine klare
 Schleifen-`break` kennt und ein `break` dort sonst nur verwirrend als
 unbekannter Ausdrucksanfang fehlschlagen würde.
 
-**Generische Klassen** (`class Name<T> where T ...`): Da die Sprache
+**Generische Klassen** (`class Name<T> where T ...`; Stand 2026: die Bedingungen prüft der Typprüfer, `CheckWhere` in
+`native/forge/typechecker3.c`, SPEC 5.8 - nicht mehr der Resolver, wie der Text unten sagt): Da die Sprache
 dynamisch typisiert ist, gibt es KEINE echte Typ-Substitution/
 -Spezialisierung wie in C# - Generics sind hier primär Syntax +
 Constraint-PRÜFUNG. `Ast.TypeParam`/`TypeConstraint`/`TypeConstraintGroup`

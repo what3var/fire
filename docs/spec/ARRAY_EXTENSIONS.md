@@ -127,5 +127,6 @@ required, `class extends List<T>`). The text below is the proposal as it was ask
 4. **Constraints:** `Sum()`, `Average()`, `Min()` without a lambda only make sense for numbers. Should a method of the extension be able to have
    its own constraint on `T` (`public T Sum() where T is of float`), so that `names.Sum()` on a `string[]` is a compile error instead of a run-time
    one? Proposal: **later**, together with the open TYPING item that constraints compare by names. Until then `Sum()` stays as it is.
+   *Built on 23.12.2026: a method of the block can say `where T is ...` (SPEC 5.5.1, cases `types/3241`, `3242`); the methods of linq have no condition yet.*
 5. **Point 5 of Nachtrag (6)** (type arguments are required, "Bei allen Objekten"): if it is built, `class extends List` probably becomes
    `class extends List<T>`. Then `class extends T[]` and `class extends List<T>` read alike. The two should be built in that order or together.

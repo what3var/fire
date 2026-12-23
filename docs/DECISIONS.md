@@ -350,6 +350,18 @@ für jede Breite wahr. Folge für `linq`: `T Sum()` ist an die Breite gebunden -
 'byte'"), `Sum(b => b!int)` summiert breit. `x is of List<float:km/h>` (zusammengesetzte Einheit im Typargument) wird jetzt gelesen. Fälle
 `native/5682`, `types/3236`.
 
+**Umgesetzt (23.12.2026), Punkt 3 der Typisierung** ("ja, lass uns das bitte angehen"): Bedingungen an Typparametern vergleicht der Typprüfer mit
+der Typrelation statt nach Namen. In der Bedingung steht ein ganzer Typ (`is of IEnumerable<int>`, `is of int[]`, `is of List<int>`, ein anderer
+Typparameter: `where B is of A`), und das Argument zählt ganz: `B<float[]>` erfüllt `where T is of float` nicht mehr. Ein Typparameter als Argument
+erfüllt, was seine eigenen Bedingungen sagen: `new B<U>()` in `class W<U> where U is of float` geht jetzt. Geprüft wird bei `new` (wie bisher), neu bei
+Basisklassen und -interfaces (`class X : D<string>`) und beim Aufruf einer generischen Methode, mit geschriebenen Typargumenten
+(`M.Pick<string>("x")`) und mit gefundenen (`M.Pick("x")`, vorher erst zur Laufzeit); hinter `any` prüft weiter die Laufzeit. Constraints auf
+Methodenebene für `T[]`-Erweiterungen: `public float Total() where T is of float` in `class extends T[]`; der Aufruf auf einem `string[]` ist ein
+Übersetzungsfehler. Alles ist `E4013`, in Lax und Strict; die Meldung nennt jetzt die Bedingungen. Geblieben: `int` erfüllt `is of float` nicht, eine
+Klasse ohne Typargumente (`is of List`) nimmt jede. Die Laufzeit prüft nichts Neues; Bedingungen, die sie nicht ausdrücken kann (Arrays, Lambda-Typen,
+ein anderer Typparameter), prüft nur der Typprüfer. Offen und als Vorschlag beschrieben: [CONSTRAINTS](spec/CONSTRAINTS.md). Fälle
+`types/3239`-`3242`, `native/5683`.
+
 **Nachtrag des Besitzers zu den Prüfungen von spark, 22.12.2026** (wörtlich): **"Wichtig ist, dass wir bei den Tests die fehlenden Features
 nachliefern, statt sie zu entfernen. Nur wenn es keinen sinn macht, sollten wir es evtl nochmal absprechen."**
 

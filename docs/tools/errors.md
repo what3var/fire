@@ -293,7 +293,7 @@ configuration of the native build, a toolchain that is missing).
 | `E4010` | Class '…' does not implement interface '…' completely (missing method '…' with … parameter(s)) |
 | `E4011` | Class '…' is not generic, so it does not accept type arguments in angle brackets |
 | `E4012` | Class '…' is generic with … type parameter(s) - 'new …<...>' needs explicit type arguments for it (got: …) |
-| `E4013` | Type argument '…' for type parameter '…' of '…' does not satisfy any of the 'where' conditions |
+| `E4013` | Type argument '…' for type parameter '…' of '…' does not satisfy any of the 'where' conditions (…) - at `new`, at a base, at the call of a generic method (reported by the type checker, in lax mode too); '…' is a method of arrays 'where … is …' - the element type '…' of this array does not satisfy it |
 | `E4014` | 'lambda …<...>' (selector) needs the reflection library: #import "reflection" |
 | `E4015` | Unknown type '…' in 'lambda …<…>' |
 | `E4016` | Unknown type '…' |

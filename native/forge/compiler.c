@@ -461,10 +461,12 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
     return 0x10000 | (rank << 8) | AE_Class | (type->nonNull ? AE_DefinedFlag : 0);
 }
 
-typedef struct FcResolveCtx { FcComp* cm; const FcTypeRef* type; } FcResolveCtx;
+typedef struct FcResolveCtx { FcComp* cm; const FcTypeRef* type; FcRtClass* owner; } FcResolveCtx;
 static const char* fcResolveForTypeParam(void* self, const char* n) {
     FcResolveCtx* r = (FcResolveCtx*)self;
-    FcTypeRef* t = fcTrCopy(r->cm->c, r->type);
+    FcTypeRef* t;
+    if (fcTypeParamIndex(r->cm->methodTypeParams, n) >= 0 || (r->owner && r->owner->decl && fcTypeParamIndex(r->owner->decl->typeParams, n) >= 0)) return NULL;   /* (`where K is of T`) */
+    t = fcTrCopy(r->cm->c, r->type);
     t->baseName = n; t->typeArgs = NULL; t->typeArgCount = 0;
     return fcTrResolveBaseName(r->cm->c, t, fcKnownOf(r->cm, fcKnownClassOrInterface));
 }
@@ -476,7 +478,7 @@ static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtCla
     FcKnown known;
     if (!type || type->pointerDepth != 0 || type->arrayRank != 0 || type->lambdaSignature != NULL || fcTrIsInferred(type) || cm->sh->knownClassNames == NULL) return NULL;
     known = fcKnownOf(cm, fcKnownClassOrInterface);
-    rctx.cm = cm; rctx.type = type;
+    rctx.cm = cm; rctx.type = type; rctx.owner = owner;
     if ((m = fcTypeParamIndex(cm->methodTypeParams, type->baseName)) >= 0)
         return fcDtOfTypeParam(CC_, (FcTypeParam*)cm->methodTypeParams->items[m], m, "", fcResolveForTypeParam, &rctx);
     if (owner && owner->decl && (k = fcTypeParamIndex(owner->decl->typeParams, type->baseName)) >= 0)

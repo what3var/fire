@@ -24,6 +24,7 @@ typedef struct FcParser {
     const char* fileName;
     FcList* memberWarnings;      /* FcMemberWarning*, NULL outside of a member */
     const char* extensionClassName;
+    const char* extensionElementParam;   /* `T` inside a `class extends T[]` (ParseClassExtensionDecl) */
     FcList* withVarStack;        /* innermost last */
     int withCounter;
     int switchCounter;
@@ -74,7 +75,7 @@ static void pRunCleanupsTo(FcParser* p, int depth) {
             case CL_CAPTURE_USES: PopCaptureUses(p); break;
             case CL_UNTIL_SINGLE: p->untilSingle = cl.b; break;
             case CL_CLASS_NAME: p->currentClassName = (const char*)cl.p; p->currentClassIsGeneric = cl.b; break;
-            case CL_EXTENSION_NAME: p->extensionClassName = (const char*)cl.p; break;
+            case CL_EXTENSION_NAME: p->extensionClassName = (const char*)cl.p; p->extensionElementParam = NULL; break;
             case CL_MEMBER_WARNINGS: p->memberWarnings = (FcList*)cl.p; break;
         }
     }
@@ -232,6 +233,8 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr);
 static FcExpr* ParsePrimary(FcParser* p);
 static FcExpr* ParseShift(FcParser* p);
 static FcTypeRef* ParseTypeRef(FcParser* p, bool allowArray);
+static bool GenericAhead(FcParser* p, int offset);
+static bool DefinedAhead(FcParser* p, int offset);
 static FcList* ParseParamList(FcParser* p, bool allowRef);
 static FcList* ParseArgList(FcParser* p, FcList** names, bool allowNames);
 static FcList* ParseArrayRanks(FcParser* p);
@@ -1476,6 +1479,7 @@ static bool UnitNameAt(FcParser* p, int offset) {
 
 static const char* ParseUnitAtType(FcParser* p) {
     if (!Check(p, TT_Colon) || (PeekAt(p, 1)->type != TT_Identifier && !IsCustomUnitWordAt(p, 1))) return NULL;
+    if (streq(PeekAt(p, 1)->lexeme, "is") && (PeekAt(p, 2)->type == TT_In || streq(PeekAt(p, 2)->lexeme, "of"))) return NULL;   /* (`where T is of float : is of Dog`) */
     if (streq(PeekAt(p, 1)->lexeme, "any") && (PeekAt(p, 2)->type == TT_Identifier || IsCustomUnitWordAt(p, 2))) {
         int anyLength = CombinedUnitLengthAt(p, 2);
         if (UnitNameAt(p, 2 + anyLength)) {
@@ -3146,7 +3150,18 @@ static FcList* ParseTypeParamNamesVariance(FcParser* p, FcList* variances) {
 static FcTypeConstraint* ParseOneTypeConstraint(FcParser* p) {
     FcTypeConstraint* tc = (FcTypeConstraint*)fcAlloc(p->ctx, sizeof *tc);
     if (!MatchWord(p, "is")) Error(p, "Expected 'is' in a where condition", Peek(p));
-    if (MatchWord(p, "of")) { tc->kind = TCK_IsOf; tc->name = ParseTypeAnnotationName(p); tc->namespaces = CurrentNamespaces(p); return tc; }
+    if (MatchWord(p, "of")) {
+        FcToken* first = Peek(p);
+        if (GenericAhead(p, 0))
+            Error(p, S(p, "'is of generic %s' is no condition of a type parameter - write 'is of %s' (whatever type arguments) or 'is of %s<...>' (these)", PeekAt(p, 1)->lexeme, PeekAt(p, 1)->lexeme, PeekAt(p, 1)->lexeme), first);
+        if (DefinedAhead(p, 0))
+            Error(p, S(p, "'is of defined %s' is no condition of a type parameter - 'defined' belongs to variables, parameters, fields, properties and return types", PeekAt(p, 1)->lexeme), first);
+        tc->kind = TCK_IsOf;
+        tc->type = ParseTypeRef(p, true);
+        tc->name = tc->type->isUnsigned && streq(tc->type->baseName, "int") && streq(first->lexeme, "byte") ? "byte" : tc->type->baseName;
+        tc->namespaces = CurrentNamespaces(p);
+        return tc;
+    }
     if (Match(p, TT_In)) {
         FcToken* tok = Expect(p, TT_StringLiteral, "Expected a unit name (as a string) after 'is in'");
         tc->kind = TCK_IsIn; tc->name = tok->stringValue;
@@ -3262,6 +3277,7 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     Expect(p, TT_LBrace, S(p, "Expected '{' after 'class extends %s'", elementParam ? S(p, "%s[]", elementParam) : targetName));
     savedExtension = p->extensionClassName;
     p->extensionClassName = targetName;
+    p->extensionElementParam = elementParam;
     pPushCleanup(p, CL_EXTENSION_NAME, 0, false, savedExtension);
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         FcList* m;
@@ -3271,6 +3287,7 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     }
     pPopCleanup(p);
     p->extensionClassName = savedExtension;
+    p->extensionElementParam = NULL;
     Expect(p, TT_RBrace, "Expected '}' at the end of the extension");
     if (isBaseType || IsExtendable(targetName))
         for (i = 0; i < members->count; i++) ValidateBaseTypeExtensionMember(p, elementParam ? S(p, "%s[]", elementParam) : targetName, (FcStmt*)members->items[i]);
@@ -3905,13 +3922,24 @@ static FcList* ParseClassMemberWithAccess(FcParser* p, int line, bool* explicitA
     if (Check(p, TT_LParen)) {
         FcList* parms;
         FcList* methodTypeParams;
+        FcTypeParam* receiverWhere = NULL;
         FcBlockStmt* body;
         if (isReadonly) Error(p, "'readonly' is only valid for fields, not for methods", Peek(p));
         parms = ParseParamList(p, true);
-        methodTypeParams = ParseWhereClauses(p, methodTypeParamNames, line);
+        if (p->extensionElementParam && !fcListHasStr(methodTypeParamNames, p->extensionElementParam)) {
+            /* (`class extends T[]`: a method may ask something of the element type - `public T Sum() where T is of float`) */
+            FcList* names = L(p);
+            FcTypeParam* element;
+            int q;
+            for (q = 0; q < methodTypeParamNames->count; q++) LA(p, names, methodTypeParamNames->items[q]);
+            LA(p, names, p->extensionElementParam);
+            methodTypeParams = ParseWhereClauses(p, names, line);
+            element = (FcTypeParam*)methodTypeParams->items[--methodTypeParams->count];
+            if (element->constraintGroups->count > 0) receiverWhere = element;
+        } else methodTypeParams = ParseWhereClauses(p, methodTypeParamNames, line);
         body = ParseBlock(p);
         return L1(p, FC_NEW(C_, FcMethodDecl, .h = {SK_MethodDecl, p->sourceIndex, line}, .returnType = type, .name = name, .params = parms, .body = body,
-            .typeParams = methodTypeParamNames->count > 0 ? methodTypeParams : NULL, .access = access, .isStatic = isStatic, .isOverride = isOverride));
+            .typeParams = methodTypeParamNames->count > 0 ? methodTypeParams : NULL, .access = access, .isStatic = isStatic, .isOverride = isOverride, .receiverWhere = receiverWhere));
     }
     if (methodTypeParamNames->count > 0) Error(p, "A generic type parameter head '<...>' must be followed by a parameter list '(...)'", Peek(p));
     if (type && Check(p, TT_Colon) && PeekAt(p, 1)->type == TT_Identifier

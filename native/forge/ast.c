@@ -289,6 +289,7 @@ static void dTypeParams(FcDumper* d, int ind, const char* label, const FcList* l
                 const FcTypeConstraint* tc = (const FcTypeConstraint*)grp->constraints->items[k];
                 dType(d, ind + 5, "-", "TypeConstraint");
                 dEnum(d, ind + 6, "Kind", fcConstraintNames[tc->kind]); dStr(d, ind + 6, "Name", tc->name);
+                if (tc->type && (tc->type->arrayRank || tc->type->typeArgs || tc->type->lambdaSignature)) dTypeRef(d, ind + 6, "Type", tc->type);
             }
         }
     }

@@ -50,6 +50,7 @@
 #define TC_LambdaReturnCode "TC054"
 #define TC_LambdaCastTargetCode "TC055"
 #define TC_OverloadLiteralCode "TC056"
+#define TC_WhereCode "E4013"   /* a type argument that does not satisfy the `where` conditions of its type parameter (from the resolver; the code stayed) */
 #define TC_TypeArgsRequiredCode "TC045"   /* a generic class or interface named without its type arguments */
 #define TC_GenericFormCode "TC046"        /* `generic X` where it cannot stand: X is not generic, `new generic X()`, a base class */
 #define TC_ReadonlyWriteCode "E4052"
@@ -94,6 +95,8 @@ typedef struct FcTC {
     FcList* scopes;               /* FcDict* name -> FcST* */
     FcClassDecl* cls;
     FcList* bodyTypeParams;
+    FcTypeParam* bodyReceiverWhere;   /* the conditions of the method checked on the `T` of its `class extends T[]` (NULL: none) */
+    FcDict* reportedWhere;            /* what CheckWhere has reported (an expression is typed more than once) */
     FcList* baseArgs;             /* the arguments of `: base(...)` of the constructor whose body is checked next (CheckBody checks them where its parameters are known) */
     int baseArgsLine;
     bool inLambda, inBoundLambda;

@@ -1560,7 +1560,11 @@ array e.g. the LINQ operators (`#import "linq"`):
 - There is one extension of arrays. `class extends int[]` (an extension of the arrays of one element type; also `class extends Dog[]` of a class,
   an interface or an enum declared in the same file - elsewhere the name is the type parameter, as a class `T` beside linq's `T[]`) is an error
   ("'class extends int[]': an extension of arrays names a type parameter for the element type, not a type ..."), `class extends T[][]` too; the spelling of before, `class extends array`, is
-  an error that names the new form. A method cannot restrict `T` yet (`T Sum()` on a `string[]` fails at run time).
+  an error that names the new form. 
+- **A method of the block can restrict `T`** (since 23 December 2026) with a `where` clause of its own, beside those of its type parameters:
+  `public float Total() where T is of float { ... }`. The call on an array whose element type does not satisfy it is the error `E4013`
+  (`names.Total()` on a `string[]`), also inside the block from a method that does not have the condition itself. On an `any[]` and on a receiver
+  known only as `any` nothing is checked. The condition takes no part in the choice of an overload.
 
 The prelude methods for `string` and `char` (8.12) are exactly such extensions. A method of your own
 with the same name and the same number of parameters as an existing one is - as with any class -
@@ -1616,23 +1620,37 @@ Every `where` clause consists of one or more **condition groups**,
 joined with `,` (**OR** – at least one group must be satisfied);
 within a group several conditions can be joined with `:`
 (**AND** – all must be satisfied). A single condition is either
-`is of Name` (Name is a class/an interface, or the base class/
-interface chain of the type argument contains Name) or `is in "unit"`
+`is of Type` or `is in "unit"`
 (the type argument, read as a unit name, is dimensionally compatible).
 
+**What satisfies `is of Type`** (since 23 December 2026; before, only names were compared). `Type` is a whole type, compared
+by the type relation with the whole type argument:
+
+- a class or an interface: itself and what derives from it or implements it. With type arguments (`is of List<int>`,
+  `is of IEnumerable<int>`) they have to fit too, by the declared variance (an `int[]` is an `IEnumerable<int>`); without
+  (`is of List`) every one fits. `is of class`: every class, interface and array.
+- `int`, `float`, `word`, `bool`, `char`, `string`: that kind, with every width and unit (`is of float` takes `float[32]` and
+  `float:m`); with a width or a unit written, that one. Nothing is converted: an `int` is no `float` here, and a `float[]` is none either.
+- an array (`is of int[]`), a lambda type, an enum: that very type.
+- another type parameter (`class Pair<A, B> where B is of A`): what stands for it.
+- **A type parameter as the argument** (`new Box<U>()` inside `class Shelf<U> where U is of Animal`) satisfies what its own conditions
+  say; without conditions it satisfies none.
+
 A generic class is instantiated with **explicit** type arguments:
-`new Name<Arg1, Arg2>(...)`. The arguments are checked against the `where` conditions at
-resolve time – a violation, a
+`new Name<Arg1, Arg2>(...)`. The type checker compares the arguments with the `where` conditions – a violation (`E4013`, in lax mode too), a
 wrong number of arguments or type arguments on a non-generic
-class are errors. `T` itself may be used inside the class anywhere
+class are errors. The same check is made for the type arguments of a **base** (`class Kennel : Box<Dog>`, `interface IPets<T> : IBox<T>`) and
+for those of a **generic method**, written (`Pick<Dog>(x)`) or found from the arguments (`Pick(x)`) - where the type of an argument is not known
+(`any`), the run time checks the value ("Parameter 'a' is of type T (is of Animal), not String."; of a condition it knows the outer name:
+an array, a lambda type and another type parameter are compared by the type checker only). A declared type (`Box<string> b`) is not
+checked ([CONSTRAINTS](CONSTRAINTS.md), what is open). `T` itself may be used inside the class anywhere
 a type name would otherwise stand (fields, parameters,
 return types) – without the resolver reporting "unknown type".
 
 Type ARGUMENTS may be NESTED arbitrarily deeply
 (`new Container<Box<int>>(...)`, `new Container<Box<Box<int>>>(...)`, ...)
-- fully supported syntactically. For the
-constraint check (`where`) on a nested type argument only
-its OUTER name counts (`Box`, not `Box<int>`); the object keeps the whole type
+- fully supported syntactically. The
+constraint check (`where`) compares the whole type argument; the object keeps the whole type
 argument (see below, since 19 December 2026): an element of a `Container<Box<int>>`
 is checked to be a `Box<int>` (a `Box<string>` through `any` is the `ArgumentException`
 "Field 'item' is of type T (Box<int>), not Box<string>.").
@@ -1725,12 +1743,8 @@ section 3 and [Gradual typing](TYPES.md)). There is one class at run time for al
 are both a `Box`); the native backend additionally makes **specialised copies** of the methods for type arguments
 `int`, `float` and `bool` (typed arithmetic instead of generic values) and sends calls there that fit them.
 Generic **methods** (`RetType Name<T>(params) where T ... { }`) take their type arguments from the arguments
-(the type checker finds them and passes them to the call, where they are kept like those of an object); explicit
-type arguments at the call site are not written – `Name<T>(x)` as call syntax would be
-ambiguous with `<`/`>` as comparison operators at normal expression positions
-(unlike `new Name<...>`, where an argument list must
-follow directly after the class name, which makes it unambiguous). A
-generic method is therefore called quite normally without `<...>`.
+(the type checker finds them and passes them to the call, where they are kept like those of an object), or they are
+written at the call: `M.Pick<Dog>(x)`.
 
 ### 5.8.1 Typed specializations (`Add<int>(int item)`)
 

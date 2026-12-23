@@ -1,0 +1,66 @@
+// SPEC 5.8: a where condition is a whole type, compared by the type relation: what satisfies it - at new, at a base, at a generic method, for T of T[]
+class Animal { }
+class Dog : Animal { }
+class Bf<T> where T is of float { public T v }
+class Ba<T> where T is of float[] { public T v }
+class Be<T> where T is of IEnumerable<int> { public T v }
+class Bl<T> where T is of List<int> { public T v }
+class Bg<T> where T is of List { public T v }
+class Bw<T> where T is of int[16] { public T v }
+class By<T> where T is of byte { public T v }
+class Bc<T> where T is of class { public T v }
+class Bx<T> where T is of int lambda<int> { public T v }
+class K<A, B2> where B2 is of A { public A a; public B2 b }
+class An<T> where T is of Animal, is of Dog, is of string { public T v }
+class W1<U> where U is of float { public any F() { return new Bf<U>() } }
+class W2<U> where U is of Dog, is of string { public any F() { return new An<U>() } }
+class W3<U> where U is of Dog { public any F() { return new An<U>() } public any G() { return new K<Animal, U>() } public any H() { return new K<U, U>() } }
+class W4<U> where U is of List<int> { public any F() { return new Be<U>() } public any G() { return new Bg<U>() } }
+class X1 : Bf<float> { }
+class X2<U> : An<U> where U is of Dog { }
+class M {
+    public static T Pick<T>(T a) where T is of Animal { return a }
+    public static string All<T>(T a) where T is of IEnumerable<int> { return "all" }
+    public static string Len<T>(T a) where T is of IEnumerable { return "len" }
+    public static string Arr<T>(T a) where T is of int[] { return "arr" }
+    public static int Two<A, C>(A a, C c) where C is of A { return 2 }
+}
+class extends T[] {
+    public float Total() where T is of float { float s = 0.0; foreach (x in this) { s = s + x!float } return s }
+    public float Twice() where T is of float { return this.Total() * 2.0 }
+    public string Names<R>(string lambda<T> f) where T is of Animal where R is of string { return "names" }
+    public string Flat() where T is of List<int>, is of int[] { return "flat" }
+}
+print(new Ba<float[]>() != undefined)
+print(new Be<int[]>() != undefined)
+print(new Be<List<int>>() != undefined)
+print(new Bl<List<int>>() != undefined)
+print(new Bg<List<string>>() != undefined)
+print(new Bw<int[16]>() != undefined)
+print(new By<byte>() != undefined)
+print(new Bc<Dog>() != undefined)
+print(new Bc<int[]>() != undefined)
+print(new Bx<int lambda<int>>() != undefined)
+print(new K<Animal, Dog>() != undefined)
+print(new K<IEnumerable<int>, int[]>() != undefined)
+print(new W1<float>().F() != undefined)
+print(new W2<string>().F() != undefined)
+print(new W3<Dog>().G() != undefined)
+print(new W4<List<int>>().G() != undefined)
+print(M.Pick<Dog>(new Dog()) != undefined)
+print(M.Pick(new Dog()) != undefined)
+print(M.All([1, 2]))
+print(M.All(new List<int>()))
+print(M.All<int[]>([1, 2]))
+print(M.Len([1, 2]) + M.Len("s") + M.Len<int[]>([1, 2]))
+print(M.Arr([1, 2]))
+int ia[] = [1, 2]
+print(M.Arr(ia))
+print(M.Two(new Animal(), new Dog()))
+float fs[] = [1.5, 2.5]
+print(fs.Total() + " " + fs.Twice())
+print([new Dog()].Names<string>(d => "d"))
+int nested[][] = [[1], [2]]
+any anys[] = [1.5]
+print(anys.Total())   // (an array of any: not checked)
+print(nested.Flat())
