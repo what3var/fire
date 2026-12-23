@@ -206,6 +206,90 @@ class ExplorerTreeTests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "Collapse All: the solution row stays open, a single project too; the selection goes up to the first row that is closed"]
+    undefined CollapseAll() {
+        var roots = ExplorerTreeTests.Tree()
+        var solution = roots[0]
+        Testing.Assert.IsTrue(Spark.Services.ExplorerTree.StaysOpen(roots, solution))
+        Testing.Assert.IsFalse(Spark.Services.ExplorerTree.StaysOpen(roots, solution.Children[0]))
+        // a file deep in a project: its project is the row that can still be seen
+        Testing.Assert.AreEqual("project:App", Spark.Services.ExplorerTree.SelectedAfterCollapse(roots, "file:Window.fire"))
+        Testing.Assert.AreEqual("project:Lib", Spark.Services.ExplorerTree.SelectedAfterCollapse(roots, "folder:core"))
+        Testing.Assert.AreEqual("project:App", Spark.Services.ExplorerTree.SelectedAfterCollapse(roots, "project:App"))
+        Testing.Assert.AreEqual("solution:Demo", Spark.Services.ExplorerTree.SelectedAfterCollapse(roots, "solution:Demo"))
+        Testing.Assert.AreEqual("", Spark.Services.ExplorerTree.SelectedAfterCollapse(roots, "file:nowhere.fire"))
+        // one project without a solution: the project stays open, its folders close
+        var alone = new List<Spark.Services.ExplorerRow>(Owns.Values)
+        var src = ExplorerTreeTests.Row("src", "folder")
+        src.Children.Add(ExplorerTreeTests.Row("a.fire"))
+        var app = ExplorerTreeTests.Row("App", "project")
+        app.Children.Add(take src)
+        app.Children.Add(ExplorerTreeTests.Row("main.fire"))
+        alone.Add(take app)
+        Testing.Assert.IsTrue(Spark.Services.ExplorerTree.StaysOpen(alone, alone[0]))
+        Testing.Assert.AreEqual("folder:src", Spark.Services.ExplorerTree.SelectedAfterCollapse(alone, "file:a.fire"))
+        Testing.Assert.AreEqual("file:main.fire", Spark.Services.ExplorerTree.SelectedAfterCollapse(alone, "file:main.fire"))
+    }
+
+    static Spark.Services.SolutionPlan FolderPlan(string folders) {
+        var json = "{\"format\":1,\"solution\":{\"path\":\"/w/Demo.firesln\",\"name\":\"Demo\",\"folders\":[" + folders + "]},\"startup\":\"App\",\"buildOrder\":[],\"projects\":["
+            + "{\"name\":\"App\",\"path\":\"/w/App/App.fireproj\",\"directory\":\"/w/App\"},"
+            + "{\"name\":\"Lib\",\"path\":\"/w/libs/Lib/Lib.fireproj\",\"directory\":\"/w/libs/Lib\"},"
+            + "{\"name\":\"Deep\",\"path\":\"/w/libs/inner/Deep/Deep.fireproj\",\"directory\":\"/w/libs/inner/Deep\"},"
+            + "{\"name\":\"Far\",\"path\":\"/elsewhere/Far/Far.fireproj\",\"directory\":\"/elsewhere/Far\"}],\"generators\":[]}"
+        return Spark.Services.SolutionPlan.Parse(json)
+    }
+
+    static string Shape(Spark.Services.ExplorerRow row) {
+        var s = row.Kind == "solution" ? "S" : row.Text
+        if (row.Kind == "solutionFolder") { s = s + "/" }
+        if (row.Kind == "project" || row.Kind == "file") { return s }
+        var parts = new List<string>()
+        foreach (c in row.Children) { if (c.Kind == "solutionFolder" || c.Kind == "project") { parts.Add(ExplorerTreeTests.Shape(c)) } }
+        return s + "(" + " ".Join(parts) + ")"
+    }
+
+    [Test "the folders of a solution: rows for the listed ones and for those that hold a project, before the projects; a project lies in the row of its folder"]
+    undefined SolutionFolderRows() {
+        var plan = ExplorerTreeTests.FolderPlan("\"tools\", \"libs/empty\", \"./Beta/\", \"../outside\"")
+        Testing.Assert.AreEqual("/w/Beta,/w/libs,/w/libs/empty,/w/libs/inner,/w/tools", ",".Join(Spark.Services.SolutionFolders.Shown(plan)))
+        var rows = Spark.Services.ExplorerModel.Build(plan, false, "Solution Demo", "References")
+        Testing.Assert.AreEqual(1, rows.Count)
+        // folders first (by name), then the projects in the order of the solution; a project outside the solution folder is a row of the solution
+        Testing.Assert.AreEqual("S(Beta/() libs/(empty/() inner/(Deep) Lib) tools/() App Far)", ExplorerTreeTests.Shape(rows[0]))
+        var libs = rows[0].Find("sdir:/w/libs")
+        Testing.Assert.IsNotUndefined(libs)
+        Testing.Assert.AreEqual("solutionFolder", libs.Kind)
+        Testing.Assert.AreEqual("FolderClosed", libs.Icon)
+        Testing.Assert.AreEqual("Folder", libs.IconOpen)
+        // the way to a project in a folder (Sync with Active Document opens the folder rows on it)
+        Testing.Assert.AreEqual("Solution Demo/libs/inner/Deep", ExplorerTreeTests.Texts(Spark.Services.ExplorerTree.PathToValue(rows, "project:/w/libs/inner/Deep/Deep.fireproj")))
+        // without folders nothing changes: the projects are the rows of the solution
+        var plain = Spark.Services.SolutionPlan.Parse("{\"format\":1,\"solution\":{\"path\":\"/w/Demo.firesln\",\"name\":\"Demo\"},\"projects\":[{\"name\":\"App\",\"path\":\"/w/App/App.fireproj\",\"directory\":\"/w/App\"}]}")
+        Testing.Assert.AreEqual("S(App)", ExplorerTreeTests.Shape(Spark.Services.ExplorerModel.Build(plain, false, "Solution Demo", "References")[0]))
+    }
+
+    [Test "a new folder of the solution: its entry relative to the solution, the name checked, not outside the solution, not twice"]
+    undefined SolutionFolderNew() {
+        var plan = ExplorerTreeTests.FolderPlan("\"tools\"")
+        Testing.Assert.AreEqual("", Spark.Services.SolutionFolders.CheckNew(plan, "/w", "more"))
+        Testing.Assert.AreEqual("", Spark.Services.SolutionFolders.CheckNew(plan, "/w/tools", "sub"))
+        Testing.Assert.AreEqual("empty", Spark.Services.SolutionFolders.CheckNew(plan, "/w", "  "))
+        Testing.Assert.AreEqual("bad:/", Spark.Services.SolutionFolders.CheckNew(plan, "/w", "a/b"))
+        Testing.Assert.AreEqual("bad:.", Spark.Services.SolutionFolders.CheckNew(plan, "/w", ".."))
+        Testing.Assert.AreEqual("outside", Spark.Services.SolutionFolders.CheckNew(plan, "/elsewhere", "x"))
+        Testing.Assert.AreEqual("listed", Spark.Services.SolutionFolders.CheckNew(plan, "/w", "tools"))
+        // (a folder that is shown because a project lies in it is there already too)
+        Testing.Assert.AreEqual("listed", Spark.Services.SolutionFolders.CheckNew(plan, "/w/", "libs"))
+        Testing.Assert.AreEqual("tools/sub", Spark.Services.SolutionFolders.Relative(plan.SolutionPath, "/w/tools/sub/"))
+        Testing.Assert.AreEqual("", Spark.Services.SolutionFolders.Relative(plan.SolutionPath, "/w"))
+        Testing.Assert.AreEqual("", Spark.Services.SolutionFolders.Relative(plan.SolutionPath, "/elsewhere/x"))
+        Testing.Assert.AreEqual("tools", Spark.Services.SolutionFolders.EntryOf(plan, "/w/tools"))
+        Testing.Assert.IsTrue(Spark.Services.SolutionFolders.EntryOf(plan, "/w/libs") == undefined)
+        Testing.Assert.AreEqual("/w/libs", Spark.Services.SolutionFolders.HolderOf("/w", "/w/libs/Lib"))
+        Testing.Assert.AreEqual("", Spark.Services.SolutionFolders.HolderOf("/w", "/w/App"))
+    }
+
     static string Texts(List<Spark.Services.ExplorerRow> rows) {
         var names = new List<string>()
         foreach (row in rows) { names.Add(row.Text) }

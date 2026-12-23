@@ -1311,6 +1311,8 @@ namespace SparkApp {
             this.outline.Clear()
             this.RefreshOutline()
             if (this.ErrorTools != undefined && this.ErrorFilter("errors.current")) { this.RebuildErrors() }
+            // (Track Active Document of the Solution Explorer)
+            if (this.Explorer != undefined) { this.Explorer.ActiveDocumentChanged() }
         }
 
         public OpenDocument ActiveDocument { get { return this.Active } }
@@ -2126,8 +2128,16 @@ namespace SparkApp {
             return out
         }
 
-        // Every diagnostic of the Error List, whatever its filters show (the MCP server's get_diagnostics; the list is the workbench's: read it only).
-        public List<Spark.Diagnostic> AllDiagnostics() { return this.diagnostics }
+        // Every diagnostic of the Error List, whatever its filters show (the MCP server's get_diagnostics; its entries are the workbench's: read them only).
+        // One entry per finding: what forge serve says of an open document (full path, column) and what the last build said of the same place (the path
+        // as forge printed it) is in the list twice, once per source - the richer one is shown (Spark.Services.DiagnosticMerge).
+        public List<Spark.Diagnostic> AllDiagnostics() {
+            var plain = new List<Spark.Services.Diagnostic>(Owns.Values)
+            foreach (d in this.diagnostics) { plain.Add(new Spark.Services.Diagnostic(d.Line, d.Message, "error", d.Code, d.Path, d.Column)) }
+            var shown = new List<Spark.Diagnostic>()
+            foreach (i in Spark.Services.DiagnosticMerge.Kept(plain)) { shown.Add(this.diagnostics[i]) }
+            return shown
+        }
 
         // One more diagnostic (a build reports them one by one).
         public undefined AddDiagnostic(Spark.Diagnostic d) {
@@ -2307,9 +2317,11 @@ namespace SparkApp {
             defined int nErrors = 0
             defined int nWarnings = 0
             defined int nMessages = 0
+            // (one row per finding: a finding that forge serve and the last build both report is there once)
+            var all = this.AllDiagnostics()
             foreach (kind in [1, 2, 3]) {
                 var shown = this.ErrorTools == undefined || this.ErrorFilter(kind == 1 ? "errors.errors" : (kind == 2 ? "errors.warnings" : "errors.messages"))
-                foreach (d in this.diagnostics) {
+                foreach (d in all) {
                     if (d.Kind!int != kind) { continue }
                     if (onlyActive && d.Path != activePath) { continue }
                     if (kind == 1) { nErrors = nErrors + 1 } else if (kind == 2) { nWarnings = nWarnings + 1 } else { nMessages = nMessages + 1 }
@@ -3480,6 +3492,7 @@ namespace SparkApp {
             this.RebuildErrors()
             this.CheckCulture()
             this.FillRecent()
+            if (this.Explorer != undefined) { this.Explorer.Retranslate() }
             if (this.welcome != undefined) { this.welcome.Header = I18n.Text("spark", "documents.welcome") }
             foreach (d in this.Open) {
                 // the editors' tools carry texts: they are made anew by the editor at its next Tools() (a text editor reads I18n at creation)

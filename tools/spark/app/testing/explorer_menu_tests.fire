@@ -223,7 +223,7 @@ class ExplorerMenuTests {
         UI.TreeNode top = w.solutionTree.Nodes[0]
         UI.TreeNode app = ExplorerMenuTests.Find(top.Children, "App")
         var solution = ExplorerMenuTests.Rows(w, top)
-        Testing.Assert.IsTrue(solution.StartsWith("Build Solution|Rebuild Solution|Clean Solution|-|Add(New Project...|Existing Project...)|Set Startup Project(App|Lib)|-|Open Solution File|"), solution)
+        Testing.Assert.IsTrue(solution.StartsWith("Build Solution|Rebuild Solution|Clean Solution|-|Add(New Project...|Existing Project...)|Add folder|Set Startup Project(App|Lib)|-|Open Solution File|"), solution)
         var project = ExplorerMenuTests.Rows(w, app)
         Testing.Assert.IsTrue(project.StartsWith("Build|Rebuild|Clean|Build Options...|-|Start|Start Without Debugging|-|Set as Startup Project|-|Add(Add new file...|Import existing...|-|Add class|Add view|Add window|-|Add biscuit|-|Add markdown)|Add folder|Add Reference...|-|Remove from Solution|-|Open Project File|Open Folder in File Manager|Properties|"), project)
         Testing.Assert.IsFalse(ExplorerMenuTests.Row(w, app, "Set as Startup Project").Enabled)
@@ -498,6 +498,11 @@ class ExplorerMenuTests {
     // the rows of the context menu of the node under the mouse - the selection stays as it is (the tree's own right-click logic)
     static generic List MenuAt(SparkApp.MainWindow w, UI.TreeNode node) {
         SparkShots.Settle(w)
+        return ExplorerMenuTests.MenuAtNow(w, node)
+    }
+
+    // (without letting the window work first: the node was looked up just now)
+    static generic List MenuAtNow(SparkApp.MainWindow w, UI.TreeNode node) {
         var tree = w.solutionTree
         var root = w.UIRoot
         var index = tree.VisibleNodes.IndexOf(node)
@@ -524,7 +529,7 @@ class ExplorerMenuTests {
     // tree anew, and a node taken before is gone then - the selection is kept by the explorer, which the checks after it show
     static generic List MenuAtNamed(SparkApp.MainWindow w, string text) {
         SparkShots.Settle(w)
-        return ExplorerMenuTests.MenuAt(w, ExplorerMenuTests.NodeIn(w.solutionTree, text))
+        return ExplorerMenuTests.MenuAtNow(w, ExplorerMenuTests.NodeIn(w.solutionTree, text))
     }
 
     [Test "several selected nodes: the menu is about the node under the mouse (Add, Rename, Open With), Delete asks once for all, Exclude, Include and Copy Path take all; a right click on an unselected node selects only it"]

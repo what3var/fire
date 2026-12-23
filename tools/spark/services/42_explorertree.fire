@@ -98,6 +98,22 @@ namespace Spark.Services {
             return false
         }
 
+        /// "Collapse All" closes every row but these: the solution row, and the only root of a tree without a solution (a single project stays open,
+        /// its folders close).
+        public static bool StaysOpen(List<ExplorerRow> roots, ExplorerRow row) {
+            if (row.Kind == "solution") { return true }
+            return roots.Count == 1 && roots[0].Value == row.Value
+        }
+
+        /// The row the selection goes to at "Collapse All": the first row on the way to the selected one that is closed then (what lies below it can no
+        /// longer be seen), else the selected row itself. "" when there is no row with that value.
+        public static string SelectedAfterCollapse(List<ExplorerRow> roots, string selected) {
+            var path = ExplorerTree.PathToValue(roots, selected)
+            if (path == undefined) { return "" }
+            foreach (row in path) { if (!ExplorerTree.StaysOpen(roots, row)) { return row.Value } }
+            return path[path.Count - 1].Value
+        }
+
         /// The way to the row with that value (undefined: none).
         public static List<ExplorerRow> PathToValue(List<ExplorerRow> roots, string value) {
             return ExplorerTree.PathTo(roots, (ExplorerRow r) => r.Value == value)
