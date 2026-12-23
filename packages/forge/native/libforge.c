@@ -11929,7 +11929,10 @@ typedef struct FcMethodRef {
     FcList* typeArgTexts;        /* a generic method: its type arguments as the target type gave them (TypeArgText; NULL: not generic) */
 } FcMethodRef;
 /* aliveOnly: the static type proves the class - only a destroyed object is checked (SPEC 2.5; GuardTopType with the spec FC_ALIVE_SPEC) */
-typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; } FcLocalGuard;
+/* computed: what a method marked [__Sum] returns (typechecker3.c, ResultOf) - GuardTopType with the mark FC_COMPUTED_MARK in front of the spec: an int computed
+ * from a `T` narrower than `int` (`byte`, `int[8]`) stays the int it is */
+typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; bool computed; } FcLocalGuard;
+#define FC_COMPUTED_MARK "\x05"
 #define FC_ALIVE_SPEC "\x07"
 /* the spec of GuardTopType for the loop variable of `foreach` starts with this: a destroyed element passes (enumerating gives it, SPEC 2.5), the rest is checked */
 #define FC_PASS_DEAD_MARK "\x08"
@@ -15423,6 +15426,7 @@ struct FcST {
     bool unitIsDimension;
     const char* typeParam;
     bool raw, declaredAny;
+    bool computed;   /* (a type parameter: what a sum of its values gives - not certainly a value of it, typechecker3.c ComputedType) */
     int wide;
     FcNull nul;
     int bits;
@@ -15795,6 +15799,7 @@ typedef struct FcTC {
     FcList* narrows;              /* FcTcNarrow*, innermost last */
     FcDict* bodyAssigned;         /* the names assigned in the body of a method or a lambda: a global variable of them is never narrowed */
     FcList* lambdaNarrows;        /* the checks for undefined the lambda whose body comes next takes along (InferLambda, CheckBody) */
+    const FcTypeRef* computedRef; /* the return type of the method marked [__Sum] being checked (NULL: none) */
     FcDict* sureAssigns;          /* the assignments to a local of a value that is certainly defined (FcAssignExpr) */
     FcDict* addressed;            /* the names `&n` was taken of in user sources: no check for undefined holds for them */
     FcDict* refMethods;           /* the names of the methods with a 'ref' parameter: a name passed to one may be assigned */
@@ -17857,14 +17862,14 @@ static bool fcGuardNeeded(FcTC* t, const FcST* value, const FcST* target) {
         case STK_Char: return value->kind != STK_Char;   /* (TYPING 4.5: a char takes only a char - R1) */
         case STK_Class: return value->kind != STK_Class || !DerivesFrom(t, value->cls, target->cls) || fcTypeArgsUnproven(t, value, target);
         case STK_Enum: return value->kind != STK_Enum || !streq0(value->cls, target->cls);
-        case STK_Dynamic: return target->typeParam != NULL && !streq0(value->typeParam, target->typeParam);
+        case STK_Dynamic: return target->typeParam != NULL && (!streq0(value->typeParam, target->typeParam) || value->computed);
         case STK_String: return value->kind != STK_String;
         default: return false;
     }
 }
 static void fcPutGuard(FcTC* t, FcExpr* valueExpr, FcTypeRef* type, const char* what) {
     FcLocalGuard* g = (FcLocalGuard*)fcAlloc(TC_, sizeof *g);
-    g->type = type; g->what = what; g->aliveOnly = false;
+    g->type = type; g->what = what; g->aliveOnly = false; g->computed = false;
     fcDictPut(t->rr->localGuards, valueExpr, g);
 }
 /* GuardLocalValue: a value going into a local declared `target` that its static type does not prove - checked at run time (LocalGuards) */
@@ -17874,7 +17879,7 @@ static void fcPutAliveGuard(FcTC* t, FcExpr* valueExpr, const FcST* value, const
     FcLocalGuard* g;
     if (target->kind != STK_Class || value->kind != STK_Class || valueExpr->kind == EK_NewExpr || valueExpr->kind == EK_ThisExpr) return;
     g = (FcLocalGuard*)fcAlloc(TC_, sizeof *g);
-    g->type = type; g->what = what; g->aliveOnly = true;
+    g->type = type; g->what = what; g->aliveOnly = true; g->computed = false;
     fcDictPut(t->rr->localGuards, valueExpr, g);
 }
 static void GuardLocalValue(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target, FcTypeRef* type, const char* name) {
@@ -17890,6 +17895,7 @@ static void GuardValue(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST
         FcTypeRef* g = type;
         if (target->kind == STK_String && type->nonNull) { g = (FcTypeRef*)fcAlloc(TC_, sizeof *g); *g = *type; g->nonNull = false; }
         fcPutGuard(t, valueExpr, g, what);
+        if (type == t->computedRef) ((FcLocalGuard*)fcDictGet(t->rr->localGuards, valueExpr))->computed = true;
     }
     else fcPutAliveGuard(t, valueExpr, value, target, type, what);
 }
@@ -20201,7 +20207,9 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
                     FcStmt* last;
                     t->retNotes = fcListNew(TC_);
                     t->plainParams = PlainParams(t, m->params, m->body);
+                    t->computedRef = !untyped && FindAttribute(m->attributes, "__Sum") ? m->returnType : NULL;
                     CheckBody(t, m->params, m->body, untyped ? NULL : Declared(t, m->returnType, 0, NULL), untyped ? NULL : m->returnType, TF(t, "Return value of '%s'", m->name));
+                    t->computedRef = NULL;
                     last = m->body->statements->count > 0 ? (FcStmt*)m->body->statements->items[m->body->statements->count - 1] : NULL;
                     fcDictPut(&t->returns, m, fcReturnsNew(t, t->retNotes, last && ((last->kind == SK_ReturnStmt && ((FcReturnStmt*)last)->value) || last->kind == SK_ThrowStmt)));
                     t->retNotes = outerNotes;
@@ -23176,8 +23184,23 @@ static const FcST* BuiltinCallType(FcTC* t, const FcST* target, const char* name
     if (streq0(name, "Compare") && argc == 1) return stWithNull(TC_, stWithUnit(TC_, ST_INT, FC_UNITLESS, false), NUL_Defined);
     return NULL;
 }
+/* What a computation gives (owner, 23.12.2026, point 3 of four). linq marks its methods for it - an attribute of the standard packages, no part of
+ * the language: [__Sum] `T Sum()`: a `T` that is an integer narrower than `int` (byte, int[8], int[16]; int[32] where the program's int has 64 bits) is
+ * summed up as an `int`, any other `T` stays (int[64], float[32]). */
+static const FcST* ComputedType(FcTC* t, FcMethodDecl* method, const FcST* type) {
+    FcST* r;
+    if (method->attributes == NULL) return type;
+    if (!FindAttribute(method->attributes, "__Sum")) return type;
+    if (type->kind == STK_Dynamic && type->typeParam != NULL) { r = stCopy(TC_, type); r->computed = true; return r; }   /* (a `T` not known here: an `int` where it is a byte - checked where a `T` is declared) */
+    if (type->kind != STK_Int) return type;
+    if (!type->raw && type->bits == 0 && !(type->wide == 32 && (t->programIntWidth <= 0 || t->programIntWidth == 64))) return type;
+    r = stCopy(TC_, type);
+    if (type->raw) r->unit = FC_UNITLESS;
+    r->raw = false; r->bits = 0; r->wide = 0;
+    return r;
+}
 static const FcST* ResultOf(FcTC* t, FcMethodDecl* method, FcDict* map) {
-    const FcST* type = DeclaredOrDynamic(t, method->returnType, 0, map);
+    const FcST* type = ComputedType(t, method, DeclaredOrDynamic(t, method->returnType, 0, map));
     return Checked(method->h.source) ? MayBeUndefined(t, type) : type;
 }
 static const FcST* ExtensionCallType(FcTC* t, const FcST* target, const char* name, int argc) {
@@ -29110,7 +29133,7 @@ static const char* ResolveNewClassName(FcComp* cm, FcNewExpr* ne) {
 /* ---- Compile ---- */
 static void CompileStmt(FcComp* cm, FcStmt* stmt);
 static void CompileExpr(FcComp* cm, FcExpr* expr);
-static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly);
+static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly, bool computed);
 static void EmitLoadConst(FcComp* cm, FcConst* v);
 static FcDict* CompileClasses(FcComp* cm, FcList* program);
 static FcList* StaticInitOrder(FcComp* cm, FcDict* classes, FcDict* deps);
@@ -31186,7 +31209,7 @@ static void EmitForeachGuard(FcComp* cm, FcLocalGuard* guard) {
         E_u16(cm, E_str(cm, guard->what));
         return;
     }
-    if (fcDkIsString(kind)) { EmitLocalGuard(cm, guard->type, guard->what, false); return; }
+    if (fcDkIsString(kind)) { EmitLocalGuard(cm, guard->type, guard->what, false, false); return; }
     unit = fcUnitDemandOf(CC_, guard->type);
     E_op(cm, OP_GuardTop);
     E_u8(cm, (((kind & 0x7F) - 1) | (unit == NULL ? (kind & DK_UnitlessBit) : 0)) & 0xFF);
@@ -31390,7 +31413,7 @@ static void EmitOverloadHint(FcComp* cm, FcExpr* call) {
     E_u16(cm, E_str(cm, (const char*)hint));
 }
 
-static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly) {
+static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly, bool computed) {
     int kind = fcDkOfStore(type, NULL);
     const char* spec;
     if (aliveOnly) {   /* (the class is proven: only a destroyed object is checked - SPEC 2.5) */
@@ -31407,7 +31430,7 @@ static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool a
     if (kind != 0 && !fcDkIsString(kind)) return;
     if ((spec = DeclaredTypeOf(cm, type, cm->enclosingClass)) != NULL) {
         E_op(cm, OP_GuardTopType);
-        E_u16(cm, E_str(cm, spec));
+        E_u16(cm, E_str(cm, computed ? fcFmt(CC_, "%s%s", FC_COMPUTED_MARK, spec) : spec));
         E_u16(cm, E_str(cm, what));
     }
 }
@@ -31573,7 +31596,7 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
             E_widthFlags(cm, (code >> 8) & 0xFF);
         }
         if (rr->unitChecks && fcDictTry(rr->unitChecks, expr, &demand)) EmitCheckUnitIfNeeded(cm, (const char*)demand);
-        if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) EmitLocalGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->what, ((FcLocalGuard*)guard)->aliveOnly);
+        if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) EmitLocalGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->what, ((FcLocalGuard*)guard)->aliveOnly, ((FcLocalGuard*)guard)->computed);
         /* (a call through `undefined lambda<...>` whose result is used: what the lambda gave is discarded) */
         if (rr->discardedResults && fcDictHas(rr->discardedResults, expr)) { E_op(cm, OP_Pop); EmitLoadConst(cm, fcMakeUndefined(c)); }
     } FC_CATCH(c) {
@@ -39617,6 +39640,13 @@ static const char* TArgHeadOf(FgGen* g, const char* text) {
 }
 
 /* The check of a declaration with a class, an interface or a constrained type parameter (a parameter, a field) */
+/* the TArg expression of the type parameter a declaration names, in the code around it (NULL: none, or not known here) */
+static const char* TypeArgOfSpec(FgGen* g, FgSpec* parsed, const char* ownerObj, const char* callTArgs) {
+    int k = parsed->typeParamIndex;
+    if (k < 0) return NULL;
+    if (*parsed->typeParamClass) return ownerObj && !streq0(ownerObj, "NULL") ? TArgOfExpr(g, parsed->typeParamClass, k, ownerObj) : NULL;
+    return callTArgs ? fcFmt(g->c, "(%s ? %s[%d] : NULL)", callTArgs, callTArgs, k) : NULL;
+}
 static const char* ClassGuard(FgGen* g, const char* value, const char* spec, const char* what, const char* ownerObj, const char* callTArgs, const char* afterText) {
     FgSpec* parsed = FG_SPEC(spec);
     const char* altCheck = "";
@@ -39695,10 +39725,7 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
         }
     }
     if (parsed->typeParamIndex < 0) return altCheck;
-    k = parsed->typeParamIndex;
-    typeArg = *parsed->typeParamClass
-        ? (!streq0(ownerObj, "NULL") ? TArgOfExpr(g, parsed->typeParamClass, k, ownerObj) : NULL)
-        : (callTArgs ? fcFmt(g->c, "(%s ? %s[%d] : NULL)", callTArgs, callTArgs, k) : NULL);
+    typeArg = TypeArgOfSpec(g, parsed, ownerObj, callTArgs);
     if (!typeArg) return altCheck;
     param = (const char*)fgSplit(g->c, parsed->display, ' ')->items[0];
     /* (a parameter or a variable of a type parameter whose type argument is a class: a destroyed object is the DestroyedException; a field or a return value
@@ -55545,6 +55572,17 @@ static FgStep StepCore4(FgSC* x) {
                 ES(fcFmt(g->c, "if (!(%s.kind == K_Class && !leafAlive(%s))) { %s }", s, s, ClassGuard(g, s, Str(ins->a[0]) + 1, Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, "")));
                 Check();
                 if (FG_SPEC(Str(ins->a[0]) + 1)->typeParamIndex >= 0) SetR(d - 1, true);
+                g->kindsKept = true;
+                return Next();
+            }
+            if (Str(ins->a[0])[0] == '\x05') {   /* (what a sum of `T`s gives - FC_COMPUTED_MARK, the VM's GuardTopType) */
+                const char* s = S(d - 1);
+                const char* spec = Str(ins->a[0]) + 1;
+                const char* ta = TypeArgOfSpec(g, FG_SPEC(spec), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL);
+                const char* guard = ClassGuard(g, s, spec, Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, "");
+                ES(ta ? fcFmt(g->c, "if (!fireComputedOf(&%s, %s)) { %s }", s, ta, guard) : guard);
+                Check();
+                if (FG_SPEC(spec)->typeParamIndex >= 0) SetR(d - 1, true);
                 g->kindsKept = true;
                 return Next();
             }

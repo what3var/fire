@@ -172,6 +172,7 @@ typedef struct FcTC {
     FcList* narrows;              /* FcTcNarrow*, innermost last */
     FcDict* bodyAssigned;         /* the names assigned in the body of a method or a lambda: a global variable of them is never narrowed */
     FcList* lambdaNarrows;        /* the checks for undefined the lambda whose body comes next takes along (InferLambda, CheckBody) */
+    const FcTypeRef* computedRef; /* the return type of the method marked [__Sum] being checked (NULL: none) */
     FcDict* sureAssigns;          /* the assignments to a local of a value that is certainly defined (FcAssignExpr) */
     FcDict* addressed;            /* the names `&n` was taken of in user sources: no check for undefined holds for them */
     FcDict* refMethods;           /* the names of the methods with a 'ref' parameter: a name passed to one may be assigned */
@@ -2234,14 +2235,14 @@ static bool fcGuardNeeded(FcTC* t, const FcST* value, const FcST* target) {
         case STK_Char: return value->kind != STK_Char;   /* (TYPING 4.5: a char takes only a char - R1) */
         case STK_Class: return value->kind != STK_Class || !DerivesFrom(t, value->cls, target->cls) || fcTypeArgsUnproven(t, value, target);
         case STK_Enum: return value->kind != STK_Enum || !streq0(value->cls, target->cls);
-        case STK_Dynamic: return target->typeParam != NULL && !streq0(value->typeParam, target->typeParam);
+        case STK_Dynamic: return target->typeParam != NULL && (!streq0(value->typeParam, target->typeParam) || value->computed);
         case STK_String: return value->kind != STK_String;
         default: return false;
     }
 }
 static void fcPutGuard(FcTC* t, FcExpr* valueExpr, FcTypeRef* type, const char* what) {
     FcLocalGuard* g = (FcLocalGuard*)fcAlloc(TC_, sizeof *g);
-    g->type = type; g->what = what; g->aliveOnly = false;
+    g->type = type; g->what = what; g->aliveOnly = false; g->computed = false;
     fcDictPut(t->rr->localGuards, valueExpr, g);
 }
 /* GuardLocalValue: a value going into a local declared `target` that its static type does not prove - checked at run time (LocalGuards) */
@@ -2251,7 +2252,7 @@ static void fcPutAliveGuard(FcTC* t, FcExpr* valueExpr, const FcST* value, const
     FcLocalGuard* g;
     if (target->kind != STK_Class || value->kind != STK_Class || valueExpr->kind == EK_NewExpr || valueExpr->kind == EK_ThisExpr) return;
     g = (FcLocalGuard*)fcAlloc(TC_, sizeof *g);
-    g->type = type; g->what = what; g->aliveOnly = true;
+    g->type = type; g->what = what; g->aliveOnly = true; g->computed = false;
     fcDictPut(t->rr->localGuards, valueExpr, g);
 }
 static void GuardLocalValue(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target, FcTypeRef* type, const char* name) {
@@ -2267,6 +2268,7 @@ static void GuardValue(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST
         FcTypeRef* g = type;
         if (target->kind == STK_String && type->nonNull) { g = (FcTypeRef*)fcAlloc(TC_, sizeof *g); *g = *type; g->nonNull = false; }
         fcPutGuard(t, valueExpr, g, what);
+        if (type == t->computedRef) ((FcLocalGuard*)fcDictGet(t->rr->localGuards, valueExpr))->computed = true;
     }
     else fcPutAliveGuard(t, valueExpr, value, target, type, what);
 }

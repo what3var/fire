@@ -33,6 +33,7 @@ struct FcST {
     bool unitIsDimension;
     const char* typeParam;
     bool raw, declaredAny;
+    bool computed;   /* (a type parameter: what a sum of its values gives - not certainly a value of it, typechecker3.c ComputedType) */
     int wide;
     FcNull nul;
     int bits;

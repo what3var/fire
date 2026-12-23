@@ -6834,6 +6834,21 @@ FIRE_COLD FIRE_FN void guardTArgFailed(Value v, const char* param, const TArg* t
 
 /* A declaration with a type parameter: the value fits its type argument; a number of its kind (a whole number for a `float`) is converted into its unit
  * (another dimension: a UnitMismatchException, which leaves the unwinding set); false: it does not fit. */
+/* the name of a type argument that is an integer narrower than the program's int: "byte", "int[8]", "int[16] : m" */
+FIRE_FN bool fireNarrowIntName(const char* n) {
+    if (!strncmp(n, "byte", 4)) return !n[4] || n[4] == ' ' || n[4] == ':';
+    if (strncmp(n, "int[", 4)) return false;
+#ifdef FIRE_INT16
+    return !strncmp(n + 4, "8]", 2);
+#else
+    if (!strncmp(n + 4, "8]", 2) || !strncmp(n + 4, "16]", 3)) return true;
+#ifdef FIRE_INT32
+    return false;
+#else
+    return !strncmp(n + 4, "32]", 3);
+#endif
+#endif
+}
 FIRE_FN bool fitsTArg(Value* v, const TArg* ta) {
     if (v->kind == K_Undefined || (ta->holds(*v) && (FIRE_LIKELY(!ta->nargs) || objFitsTArgs(*v, ta))) || (v->kind == K_Class && !leafAlive(*v))) return true;
     if (ta->kind != 0 && (v->kind == ta->kind || (ta->isFloat && v->kind == K_Int))) {
@@ -6842,6 +6857,12 @@ FIRE_FN bool fitsTArg(Value* v, const TArg* ta) {
         return true;
     }
     return false;
+}
+/* What a sum of `T`s gives (GuardTopType with the mark of a computed value; vmComputedOf is the VM's): an int computed from integers narrower than the
+ * program's int stays an int - true, there is nothing more to check. */
+FIRE_NOINLINE FIRE_FN bool fireComputedOf(Value* v, const TArg* ta) {
+    if (!ta || !ta->display || (ta->kind != K_Int && ta->kind != K_Float) || (v->kind != K_Int && v->kind != K_Float)) return false;
+    return ta->kind == K_Int && v->kind == K_Int && fireNarrowIntName(ta->display);
 }
 /* fitsTArg of a parameter or a variable (SPEC 2.5): a destroyed object fits only a type argument `any` - the caller throws the DestroyedException. */
 FIRE_FN bool fitsTArgLive(Value* v, const TArg* ta) {
@@ -8627,6 +8648,7 @@ FIRE_ALWAYS_INLINE FIRE_FN bool typeArray(Value v, uint8_t elem, int rank, uint3
 /* `T items[]`, `new T[n]` (OpCode.TypeArrayOfParam): the array typed by a type argument that types arrays (TArg.arrElem; a class by TArg.arrClass). */
 FIRE_FN bool typeArrayOfArg(Value v, const TArg* ta) {
     uint32_t ac = ta->arrClass && ta->arrMap ? ta->arrMap[ta->arrClass] : ta->arrClass;
+    if (v.kind != K_Array) return true;   /* (a buffer: `T items[]` of a `Box<byte>` - vmTypeArrayOfParam of the VM) */
     return typeArray(v, (uint8_t)(ta->arrElem - 1), 1, ac, ac ? TU_CLASS : 0, Undef(), 1);
 }
 FIRE_FN bool typeArraySlow(Value v, uint8_t elem, int rank, uint32_t unit, uint8_t flags, Value unitText, int depth) {

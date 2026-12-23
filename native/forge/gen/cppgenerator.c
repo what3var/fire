@@ -1459,6 +1459,13 @@ static const char* TArgHeadOf(FgGen* g, const char* text) {
 }
 
 /* The check of a declaration with a class, an interface or a constrained type parameter (a parameter, a field) */
+/* the TArg expression of the type parameter a declaration names, in the code around it (NULL: none, or not known here) */
+static const char* TypeArgOfSpec(FgGen* g, FgSpec* parsed, const char* ownerObj, const char* callTArgs) {
+    int k = parsed->typeParamIndex;
+    if (k < 0) return NULL;
+    if (*parsed->typeParamClass) return ownerObj && !streq0(ownerObj, "NULL") ? TArgOfExpr(g, parsed->typeParamClass, k, ownerObj) : NULL;
+    return callTArgs ? fcFmt(g->c, "(%s ? %s[%d] : NULL)", callTArgs, callTArgs, k) : NULL;
+}
 static const char* ClassGuard(FgGen* g, const char* value, const char* spec, const char* what, const char* ownerObj, const char* callTArgs, const char* afterText) {
     FgSpec* parsed = FG_SPEC(spec);
     const char* altCheck = "";
@@ -1537,10 +1544,7 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
         }
     }
     if (parsed->typeParamIndex < 0) return altCheck;
-    k = parsed->typeParamIndex;
-    typeArg = *parsed->typeParamClass
-        ? (!streq0(ownerObj, "NULL") ? TArgOfExpr(g, parsed->typeParamClass, k, ownerObj) : NULL)
-        : (callTArgs ? fcFmt(g->c, "(%s ? %s[%d] : NULL)", callTArgs, callTArgs, k) : NULL);
+    typeArg = TypeArgOfSpec(g, parsed, ownerObj, callTArgs);
     if (!typeArg) return altCheck;
     param = (const char*)fgSplit(g->c, parsed->display, ' ')->items[0];
     /* (a parameter or a variable of a type parameter whose type argument is a class: a destroyed object is the DestroyedException; a field or a return value

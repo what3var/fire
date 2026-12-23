@@ -512,12 +512,13 @@ class Query<T> : IEnumerable<T> {
         foreach (x in this) { if (pred(x)) { n = n + 1 } }
         return n
     }
-    public T Sum() {
+    // [__Sum] (docs/spec/ARRAY_EXTENSIONS.md 6): the sum of integers narrower than `int` is an `int` - the compiler has to know; every other `T` stays.
+    [__Sum] public T Sum() {
         any s = 0   // (the sum of floats is a float: the type of the elements decides)
         foreach (x in this) { s = s + x }
         return s
     }
-    public R Sum<R>(R lambda<T> fn) {
+    [__Sum] public R Sum<R>(R lambda<T> fn) {
         any s = 0   // (the sum of floats is a float: the type of the elements decides)
         foreach (x in this) { s = s + fn(x) }
         return s
@@ -618,8 +619,8 @@ class extends List<T> {
     public bool All(bool lambda<T> pred) { return Linq.From(this).All(pred) }
     public defined int Count() { return Linq.From(this).Count() }
     public defined int Count(bool lambda<T> pred) { return Linq.From(this).Count(pred) }
-    public T Sum() { return Linq.From(this).Sum() }
-    public R Sum<R>(R lambda<T> fn) { return Linq.From(this).Sum(fn) }
+    [__Sum] public T Sum() { return Linq.From(this).Sum() }
+    [__Sum] public R Sum<R>(R lambda<T> fn) { return Linq.From(this).Sum(fn) }
     public T Min() { return Linq.From(this).Min() }
     public R Min<R>(R lambda<T> fn) { return Linq.From(this).Min(fn) }
     public T Max() { return Linq.From(this).Max() }
@@ -665,8 +666,8 @@ class extends T[] {
     public bool All(bool lambda<T> pred) { return Linq.From(this).All(pred) }
     public defined int Count() { return Linq.From(this).Count() }
     public defined int Count(bool lambda<T> pred) { return Linq.From(this).Count(pred) }
-    public T Sum() { return Linq.From(this).Sum() }
-    public R Sum<R>(R lambda<T> fn) { return Linq.From(this).Sum(fn) }
+    [__Sum] public T Sum() { return Linq.From(this).Sum() }
+    [__Sum] public R Sum<R>(R lambda<T> fn) { return Linq.From(this).Sum(fn) }
     public T Min() { return Linq.From(this).Min() }
     public R Min<R>(R lambda<T> fn) { return Linq.From(this).Min(fn) }
     public T Max() { return Linq.From(this).Max() }

@@ -1223,7 +1223,9 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
                     FcStmt* last;
                     t->retNotes = fcListNew(TC_);
                     t->plainParams = PlainParams(t, m->params, m->body);
+                    t->computedRef = !untyped && FindAttribute(m->attributes, "__Sum") ? m->returnType : NULL;
                     CheckBody(t, m->params, m->body, untyped ? NULL : Declared(t, m->returnType, 0, NULL), untyped ? NULL : m->returnType, TF(t, "Return value of '%s'", m->name));
+                    t->computedRef = NULL;
                     last = m->body->statements->count > 0 ? (FcStmt*)m->body->statements->items[m->body->statements->count - 1] : NULL;
                     fcDictPut(&t->returns, m, fcReturnsNew(t, t->retNotes, last && ((last->kind == SK_ReturnStmt && ((FcReturnStmt*)last)->value) || last->kind == SK_ThrowStmt)));
                     t->retNotes = outerNotes;

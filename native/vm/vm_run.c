@@ -921,6 +921,17 @@ static bool vmCastTypeArgs(Vm* vm, Value v, const char* t, Value self, TArgs cta
     castViewFailed(has, want);
     return false;
 }
+/* What a sum of `T`s gives (GuardTopType with the mark \x05, FC_COMPUTED_MARK): fireComputedOf of native. */
+static bool vmComputedOf(Vm* vm, Value* v, const char* text, Value self, TArgs ctargs) {
+    VmSpec* sp = vmSpec(vm, text);
+    const char* targ = NULL;
+    TNum num;
+    if (sp->typeParam < 0 || (v->kind != K_Int && v->kind != K_Float)) return false;
+    if (sp->owner[0]) targ = vmTypeArgOf(vm, self, sp->owner, sp->typeParam);
+    else if (ctargs && ctargs[sp->typeParam]) targ = ctargs[sp->typeParam]->display;
+    if (!targ || !targ[0] || !targNumParse(targ, strlen(targ), &num)) return false;
+    return !num.isFloat && v->kind == K_Int && fireNarrowIntName(targ);
+}
 static bool vmGuardType(Vm* vm, Value* v, const char* text, Value self, TArgs ctargs, const char* what, bool slot) {
     VmSpec* sp;
     const char* targ = NULL;
@@ -2581,6 +2592,10 @@ static void vmRun(Vm* vm, int32_t base) {
             if (spec && spec[0] == '\x08') {   /* (the loop variable of `foreach`: a destroyed element passes, as enumerating gives it - SPEC 2.5) */
                 if (v && v->kind == K_Class && !leafAlive(*v)) break;
                 spec++;
+            }
+            if (spec && spec[0] == '\x05') {   /* (what a sum of `T`s gives) */
+                spec++;
+                if (v && vmComputedOf(vm, v, spec, fr->self, fr->ctargs)) break;
             }
             if (v && spec && vmGuardType(vm, v, spec, fr->self, fr->ctargs, what, op == OP_GuardLocalType)) goto unwind;
             break;

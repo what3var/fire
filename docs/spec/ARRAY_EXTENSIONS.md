@@ -106,6 +106,12 @@ argument keeps today's run-time choice.
   (the same shape as its `class extends List`).
 - Callers that wrote `(any n)` because of the strict `lambda<any>` (guide 07, the cases of 21.12.2026) can go back to the typed parameter.
   `Linq.From(a)` keeps working.
+- **What a sum gives** (owner, 23.12.2026): `Sum()` and `Sum(fn)` of integers narrower than `int` (`byte`, `int[8]`, `int[16]`; `int[32]` where the
+  program's `int` has 64 bits) - arrays, buffers, lists, queries - compute in `int` and give an `int`: `[200, 100]` as a `byte[]` is 300 (before: an
+  `ArgumentException`, 300 is no `byte`). Every other element type stays: an `int[64]` sum is an `int[64]`, one of `float[32]` is computed in
+  `float` and rounded to a `float[32]` once, at the end. linq marks the methods with the attribute `[__Sum]`, which only the standard packages use: the type
+  checker gives the call the type (typechecker3.c, `ComputedType`), and the check of the return value lets the `int` pass (`GuardTopType` with `\x05` in front
+  of its spec).
 - The guide (07, 12) and SPEC 5.5.1 get the new form. errors.md gets the codes for the new errors (section 7).
 
 ## 7. Open points (owner)

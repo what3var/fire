@@ -65,6 +65,9 @@ print(Linq.From(nums).Sum())                       // 28
 print(Linq.Range(1, 5).Select(n => n * n).Aggregate(0, (acc, n) => acc + n))   // 55
 ```
 
+`Sum()` of numbers narrower than `int` (`byte[]`, `int[8]`, `int[16]`) is an `int`: `bytes.Sum()` does not overflow at 255. A sum of `int[64]` or
+`float[32]` keeps that type.
+
 Ordering is as in C#: `OrderBy`/`OrderByDescending`/`Order()`/`OrderDescending()` give an ordered query (`OrderedQuery<T>`, an
 `IOrderedEnumerable<T>`) that takes further keys with `ThenBy`/`ThenByDescending`; nothing is sorted before the result is enumerated, and the
 source is never changed (`pets.OrderBy(p => p.price).ThenByDescending(p => p.age).ToList()`).
