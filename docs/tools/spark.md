@@ -552,21 +552,21 @@ Above the tree of the Solution Explorer ([projects](projects.md)) a row of butto
 | --- | --- |
 | *New file from a template* | the dialog *New File* with the templates for code, for the selected folder - for a selected file, project or solution its folder; with nothing selected the folder of the startup project |
 | *New folder* | asks for a name and makes the folder in the same place; on the solution row or on a folder of the solution it makes a **folder of the solution** (see below) |
-| *Rename* | renames the selected file or folder (as F2 in the tree); nothing for another row |
-| *Delete* | deletes the selected files and folders after one question (as Del in the tree); nothing when a project, the solution or a reference is selected too |
-| *Read the solution again* | reads the folders of all projects again from the disk (a file added or deleted outside spark) |
-| *Sync with Active Document* | selects the file of the active document in the tree: its folders open and the tree scrolls to it (a filter that hides it is cleared); the status bar says so when the document is no file of the solution |
-| *Show All Files* | a switch: also shows what the projects leave out - `bin`, `obj`, `node_modules`, files and folders whose name starts with a dot, the folders a project excludes (`excludedDirectories`, a `.gitignore`; "excluded" / "ignored by .gitignore" behind them) with what is in them - pale (`.git` only as a folder); their context menu opens, shows and deletes them, and takes an exclusion back |
 | *Collapse All* | closes every project and folder; the solution stays open (a single project without a solution too: its folders close), the selection moves up to the row that can still be seen |
 | *Expand All* | opens every project and folder |
 | *Track Active Document* | a switch: selects the file of the active document, as *Sync with Active Document* does, whenever another document becomes active (and at once when it is switched on); a document that is no file of the solution leaves the selection alone, without a word in the status bar; a file that is not in the tree yet (just made) is selected by the next tree |
 | *Properties* | for a project - or a folder, the references or a reference of it - the dialog of its properties; for the solution or a folder of the solution what *Properties* of the solution's menu opens (the properties of the start project, with the settings of the solution); for a file, or with nothing selected, the *Properties* panel is brought to the front |
+| *Show All Files* | a switch: also shows what the projects leave out - `bin`, `obj`, `node_modules`, files and folders whose name starts with a dot, the folders a project excludes (`excludedDirectories`, a `.gitignore`; "excluded" / "ignored by .gitignore" behind them) with what is in them - pale (`.git` only as a folder); their context menu opens, shows and deletes them, and takes an exclusion back |
+| *Read the solution again* | reads the folders of all projects again from the disk (a file added or deleted outside spark) |
+| *Sync with Active Document* | selects the file of the active document in the tree: its folders open and the tree scrolls to it (a filter that hides it is cleared); the status bar says so when the document is no file of the solution |
+| *Rename* | renames the selected file or folder (as F2 in the tree); nothing for another row |
+| *Delete* | deletes the selected files and folders after one question (as Del in the tree); nothing when a project, the solution or a reference is selected too |
 
 The two switches, *Show All Files* and *Track Active Document*, are kept in spark's settings and shown pressed while they are on.
 
 The bar is a tool strip: in a **narrow panel** the buttons that do not fit are rows of the menu behind the small arrow at its right end, with their
 names and symbols (the row of a switch that is on has a filled background, as its button). At the first width of the panel the first seven buttons fit;
-*Collapse All*, *Expand All*, *Track Active Document* and *Properties* are in the menu until the panel is made wider. (The menu of every tool strip
+*Read the solution again*, *Sync with Active Document*, *Rename* and *Delete* are in the menu until the panel is made wider. (The menu of every tool strip
 works this way; it did not open at all before 12/2026 - the width of its rows could not be asked.)
 
 **Folders of the solution.** *New folder* on the solution row or on a folder of the solution (the button, or *Add folder* in their context menus)

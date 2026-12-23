@@ -300,6 +300,10 @@ class ExplorerToolbarTests {
         var sln = ExplorerMenuTests.Make("tb-narrow")
         var w = Fixture.Opened("expl-tb-narrow", sln)
         var strip = w.Explorer.Tools
+        // the first width of the panel: the first seven buttons are there, the last four in the menu
+        SparkShots.Settle(w)
+        foreach (id in ["newFile", "newFolder", "collapseAll", "expandAll", "track", "properties", "showAll"]) { Testing.Assert.IsFalse(w.Explorer.Tool(id).InOverflow, id) }
+        foreach (id in ["refresh", "sync", "rename", "delete"]) { Testing.Assert.IsTrue(w.Explorer.Tool(id).InOverflow, id) }
         // wide: everything fits, no menu
         w.dock.SetSideSize(UI.Dock.Left, 340)
         SparkShots.Settle(w)
@@ -315,8 +319,8 @@ class ExplorerToolbarTests {
         var names = new List<string>()
         foreach (item in strip.OverflowItems) { if (item is of UI.Docking.ToolStripButton b) { names.Add(b.Text) } }
         Testing.Assert.IsTrue(names.Count >= 6, ",".Join(names))
-        Testing.Assert.AreEqual(I18n.Text("spark", "explorer.properties"), names[names.Count - 1])
-        Testing.Assert.IsTrue(names.IndexOf(I18n.Text("spark", "explorer.track")) >= 0 && names.IndexOf(I18n.Text("spark", "explorer.collapseAll")) >= 0, ",".Join(names))
+        Testing.Assert.AreEqual(w.Explorer.Tool("delete").Text, names[names.Count - 1])
+        Testing.Assert.IsTrue(names.IndexOf(I18n.Text("spark", "explorer.track")) >= 0 && names.IndexOf(I18n.Text("spark", "explorer.properties")) >= 0, ",".Join(names))
         Testing.Assert.IsTrue(w.Explorer.TrackTool.InOverflow)
         Testing.Assert.IsFalse(w.Explorer.Tool("newFile").InOverflow)
         // the menu opened: a row of it works as the button

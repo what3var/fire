@@ -512,7 +512,7 @@ namespace SparkApp {
         }
 
         // The tool bar (once): a tool strip as the first child of the panel - what does not fit into a narrow panel is a row of the menu at its end.
-        // The seven buttons that fit at the first width of the panel come first.
+        // The seven buttons that fit at the first width of the panel come first; behind them what the context menu (and F2, Del) has as well.
         undefined MakeTools() {
             var bench = this.bench
             var bar = new UI.Docking.ToolStrip("")
@@ -522,16 +522,16 @@ namespace SparkApp {
             this.toolsById = new Dictionary<string, UI.Docking.ToolStripButton>()
             this.AddTool("newFile", SparkApp.Icons.NewFile(), func () on this => { this.NewFile() })
             this.AddTool("newFolder", SparkApp.Icons.NewFolder(), func () on this => { this.NewFolder() })
-            this.AddTool("rename", SparkApp.Icons.Rename(), func () on this => { this.Rename() })
-            this.AddTool("delete", SparkApp.Icons.Delete(), func () on this => { this.Delete() })
-            this.AddTool("refresh", SparkApp.Icons.Refresh(), func () on this => { this.Refresh() })
-            this.AddTool("sync", SparkApp.Icons.GoTo(), func () on this => { this.SyncWithActiveDocument() })
-            this.ShowAllTool = this.AddTool("showAll", SparkApp.Icons.FolderHidden(), func () on this => { this.SetShowAllFiles(!this.ShowAllFiles) }, true)
-            bar.AddSeparator()
             this.AddTool("collapseAll", SparkApp.Icons.CollapseAll(), func () on this => { this.CollapseAll() })
             this.AddTool("expandAll", SparkApp.Icons.ExpandAll(), func () on this => { this.ExpandAll() })
             this.TrackTool = this.AddTool("track", SparkApp.Icons.Track(), func () on this => { this.SetTrackActive(!this.TrackActive) }, true)
             this.AddTool("properties", SparkApp.Icons.Properties(), func () on this => { this.Properties() })
+            this.ShowAllTool = this.AddTool("showAll", SparkApp.Icons.FolderHidden(), func () on this => { this.SetShowAllFiles(!this.ShowAllFiles) }, true)
+            bar.AddSeparator()
+            this.AddTool("refresh", SparkApp.Icons.Refresh(), func () on this => { this.Refresh() })
+            this.AddTool("sync", SparkApp.Icons.GoTo(), func () on this => { this.SyncWithActiveDocument() })
+            this.AddTool("rename", SparkApp.Icons.Rename(), func () on this => { this.Rename() })
+            this.AddTool("delete", SparkApp.Icons.Delete(), func () on this => { this.Delete() })
             // (first in the panel: above the filter box)
             var panel = bench.solutionDock
             bar.TakeTo(panel)

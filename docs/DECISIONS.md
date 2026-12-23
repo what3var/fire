@@ -104,6 +104,13 @@ nicht mehr, bleibt die Zeile des letzten Builds bis zum nächsten Build, wie bis
 der ersten Zeile und genau einmal; die wörtliche alte Erwartung (`Error E3000 main.fire:` als erste Zeile) gilt nicht mehr immer, weil der
 zusammengefasste Eintrag den vollen Pfad trägt, sobald `forge serve` ihn gemeldet hat. Tests: `DiagnosticMergeTests`, `F1Tests.OneRowPerFinding`.
 
+**Nachfrage:** Bei der Standardbreite liegen die vier neuen Knöpfe im Überlaufmenü: nach vorn holen?
+
+**Antwort des Besitzers, 23.12.2026** (wörtlich): **"Neue Knöpfe nach vorn"**
+
+**Umgesetzt** (23.12.2026): Reihenfolge jetzt New file, New folder, Collapse All, Expand All, Track Active Document, Properties, Show All Files;
+dahinter (bei Standardbreite im Überlaufmenü) Read the solution again, Sync with Active Document, Rename, Delete.
+
 ### Nachtrag 22.12.2026 (7): Reste nach dem Aufräumen, Symbole für Farbe und Füllung
 
 **Fragen** (aus dem Aufräumen nach dem C#-Ausbau): (1) Rund 750 Kommentare in 270 Dateien nennen noch ihre C#-Herkunft ("port of
