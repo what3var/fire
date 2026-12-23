@@ -138,14 +138,18 @@ namespace SparkApp {
         }
         public override undefined ReloadProject(any sender) { this.Explorer.Refresh() }
 
-        // ---- the solution explorer ----
-        public override undefined ExplorerNewFile(any sender) { this.Explorer.NewFile() }
-        public override undefined ExplorerNewFolder(any sender) { this.Explorer.NewFolder() }
-        public override undefined ExplorerRename(any sender) { this.Explorer.Rename() }
-        public override undefined ExplorerDelete(any sender) { this.Explorer.Delete() }
-        public override undefined ExplorerRefresh(any sender) { this.Explorer.Refresh() }
-        public override undefined ExplorerSync(any sender) { this.Explorer.SyncWithActiveDocument() }
-        public override undefined ExplorerShowAll(any sender) { this.Explorer.SetShowAllFiles(!this.Explorer.ShowAllFiles) }
+        // ---- the solution explorer (its tool bar is made by the code: Explorer.MakeTools) ----
+        public undefined ExplorerNewFile(any sender) { this.Explorer.NewFile() }
+        public undefined ExplorerNewFolder(any sender) { this.Explorer.NewFolder() }
+        public undefined ExplorerRename(any sender) { this.Explorer.Rename() }
+        public undefined ExplorerDelete(any sender) { this.Explorer.Delete() }
+        public undefined ExplorerRefresh(any sender) { this.Explorer.Refresh() }
+        public undefined ExplorerSync(any sender) { this.Explorer.SyncWithActiveDocument() }
+        public undefined ExplorerShowAll(any sender) { this.Explorer.SetShowAllFiles(!this.Explorer.ShowAllFiles) }
+        public undefined ExplorerCollapseAll(any sender) { this.Explorer.CollapseAll() }
+        public undefined ExplorerExpandAll(any sender) { this.Explorer.ExpandAll() }
+        public undefined ExplorerTrack(any sender) { this.Explorer.SetTrackActive(!this.Explorer.TrackActive) }
+        public undefined ExplorerProperties(any sender) { this.Explorer.Properties() }
         public override undefined ExplorerFilterChanged(any sender) { this.Explorer.SetFilter(this.solutionFilter.Text) }
         public override undefined ExplorerFilterEntered(any sender) { this.Explorer.FilterEntered() }
         public override undefined SolutionActivated(any sender) { this.Explorer.Activated() }

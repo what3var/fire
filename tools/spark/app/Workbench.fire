@@ -1311,6 +1311,8 @@ namespace SparkApp {
             this.outline.Clear()
             this.RefreshOutline()
             if (this.ErrorTools != undefined && this.ErrorFilter("errors.current")) { this.RebuildErrors() }
+            // (Track Active Document of the Solution Explorer)
+            if (this.Explorer != undefined) { this.Explorer.ActiveDocumentChanged() }
         }
 
         public OpenDocument ActiveDocument { get { return this.Active } }

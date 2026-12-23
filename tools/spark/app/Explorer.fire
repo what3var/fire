@@ -288,6 +288,8 @@ namespace SparkApp {
             else { this.Reselect(tree, tree.Nodes, chosen) }
             tree.Invalidate()
             tree.Scroller.Set(offset)
+            // (Track Active Document: the file of the active document was no row before this plan)
+            if (this.trackOwed && this.TrackActive) { this.trackOwed = !this.SyncWithActiveDocument(true) }
             // (the new nodes have no marks yet)
             this.marksSeen = ""
             this.Remark()
@@ -301,7 +303,7 @@ namespace SparkApp {
             node.Faded = row.Faded
             node.Bold = row.Strong
             if (this.filter != undefined) { node.Expanded = this.filter.Opens(row) }
-            else { node.Expanded = row.Kind == "solution" || this.WasOpen(row.Value, row.Kind == "project") }
+            else { node.Expanded = row.Kind == "solution" || this.WasOpen(row.Value, row.Kind == "project" || row.Kind == "solutionFolder") }
             foreach (c in row.Children) { if (this.Shows(c)) { node.Add(this.NodeOf(c)) } }
             return node
         }
@@ -374,12 +376,12 @@ namespace SparkApp {
 
         // "Sync with Active Document": selects the file of the active document in the tree - its folders open and the tree scrolls to it; a filter that
         // hides it is cleared. false: no document, or its file is no row of the tree.
-        public bool SyncWithActiveDocument() {
+        public bool SyncWithActiveDocument(bool quiet = false) {
             var d = this.bench.ActiveDocument
             if (d == undefined || d.Doc.Path == undefined || d.Doc.Path == "") { return false }
             var path = Spark.Services.ExplorerTree.PathToFile(this.Model, d.Doc.Path)
             if (path == undefined) {
-                this.bench.Status(I18n.Text("spark", "explorer.syncNone"))
+                if (!quiet) { this.bench.Status(I18n.Text("spark", "explorer.syncNone")) }
                 return false
             }
             var row = path[path.Count - 1]
@@ -387,19 +389,150 @@ namespace SparkApp {
             return this.RevealValue(row.Value)
         }
 
+        // "Track Active Document": a switch, kept in the settings - while it is on, the file of the active document is selected whenever another
+        // document becomes active (as Sync with Active Document, without a word in the status bar for a document that is no file of the solution).
+        public bool TrackActive { get { return this.bench.Settings.Get("spark", "explorerTrackActive", false) == true } }
+
+        // the active document changed while its file was no row of the tree (the plan was on its way, a new file): the next tree selects it
+        bool trackOwed = false
+
+        public undefined SetTrackActive(bool track) {
+            this.bench.Settings.Set("spark", "explorerTrackActive", track)
+            this.MarkSwitches()
+            this.trackOwed = false
+            if (track) { this.SyncWithActiveDocument(true) }
+        }
+
+        // Another document became the active one (Workbench.Activate).
+        public undefined ActiveDocumentChanged() {
+            if (!this.TrackActive || !this.IsOpen) { return }
+            this.trackOwed = !this.SyncWithActiveDocument(true)
+        }
+
+        // "Collapse All": every project and folder closes; the solution stays open (a single project without a solution too: its folders close). The
+        // selection goes up to the row that can still be seen.
+        public undefined CollapseAll() {
+            var tree = this.bench.solutionTree
+            var chosen = this.Selected
+            this.CollapseNodes(tree.Nodes)
+            var target = chosen == "" ? "" : Spark.Services.ExplorerTree.SelectedAfterCollapse(this.Model, chosen)
+            if (target != "" && (target != chosen || this.SelectedValues.Count > 1)) { this.Reselect(tree, tree.Nodes, target) }
+            tree.Flatten()
+            tree.Scroller.Set(0)
+            tree.Invalidate()
+        }
+
+        undefined CollapseNodes(generic List nodes) {
+            foreach (n in nodes) {
+                string v = n.Value
+                var row = this.RowOf(v)
+                n.Expanded = row != undefined && Spark.Services.ExplorerTree.StaysOpen(this.Model, row)
+                this.CollapseNodes(n.Children)
+            }
+        }
+
+        // "Expand All": every row with rows below it opens.
+        public undefined ExpandAll() {
+            var tree = this.bench.solutionTree
+            this.ExpandNodes(tree.Nodes)
+            tree.Flatten()
+            tree.Invalidate()
+        }
+
+        undefined ExpandNodes(generic List nodes) {
+            foreach (n in nodes) {
+                if (n.Children.Count > 0) { n.Expanded = true }
+                this.ExpandNodes(n.Children)
+            }
+        }
+
+        // "Properties" of the selected row: the solution (or a folder of it) and a project (or a folder, the references, a reference of it) open the
+        // dialog of the properties - the entry Properties of their menus; a file, or nothing, brings the Properties panel to the front.
+        public undefined Properties() {
+            var v = this.Selected
+            var kind = SparkApp.ExplorerMenu.KindOf(v)
+            if (kind == "solution" || kind == "solutionFolder") {
+                this.Menu.Do("properties", "", v)
+                return
+            }
+            if ((kind == "project" || kind == "folder" || kind == "references" || kind == "reference") && this.Menu.ProjectOfNode(v) != undefined) {
+                this.Menu.Do("properties", "", v)
+                return
+            }
+            this.bench.ShowPanelNamed("properties")
+        }
+
         // "Show All Files": also what the projects leave out - bin, obj, node_modules, names with a dot, the excluded folders with what is in them - pale.
         // A switch, kept in the settings.
         public bool ShowAllFiles { get { return this.bench.Settings.Get("spark", "explorerShowAllFiles", false) == true } }
 
-        // The button of the switch: a filled background while it is on.
-        public undefined MarkShowAll() {
-            if (this.ShowAllFiles) { this.bench.solutionShowAll.Background = new SolidBrush(UI.Theme.FromRgb(0x5A4A7A)) } else { this.bench.solutionShowAll.Background = undefined }
-            this.bench.solutionShowAll.Invalidate()
+        // The buttons of the two switches (Show All Files, Track Active Document): shown pressed while they are on.
+        public undefined MarkSwitches() {
+            if (this.Tools == undefined) { return }
+            this.ShowAllTool.IsChecked = this.ShowAllFiles
+            this.TrackTool.IsChecked = this.TrackActive
+            this.Tools.Invalidate()
+        }
+
+        // the tool bar above the tree and its buttons by their id ("newFile", "newFolder", "rename", "delete", "refresh", "sync", "showAll",
+        // "collapseAll", "expandAll", "track", "properties")
+        public UI.Docking.ToolStrip Tools
+        public UI.Docking.ToolStripButton ShowAllTool
+        public UI.Docking.ToolStripButton TrackTool
+        Dictionary<string, UI.Docking.ToolStripButton> toolsById
+
+        public UI.Docking.ToolStripButton Tool(string id) { return this.toolsById.ContainsKey(id) ? this.toolsById[id] : undefined }
+
+        // One button: its symbol, its name (the text of its row in the menu of the buttons that do not fit) and its tooltip (explorer.<id>.tip, else the name).
+        UI.Docking.ToolStripButton AddTool(string id, UI.Geometry icon, undefined lambda action, bool isSwitch = false) {
+            var name = I18n.Text("spark", "explorer." + id)
+            var b = this.Tools.AddButton(name)
+            // (the symbol was made for this button: the button keeps it)
+            if (icon != undefined) {
+                icon.TakeTo(b)
+                b.Icon = icon
+            }
+            b.OnClick = take action
+            b.ShowText = b.Icon == undefined
+            b.Checkable = isSwitch
+            b.ToolTip = I18n.Has("spark", "explorer." + id + ".tip") ? I18n.Text("spark", "explorer." + id + ".tip") : name
+            this.toolsById[id] = b
+            return b
+        }
+
+        // The tool bar (once): a tool strip as the first child of the panel - what does not fit into a narrow panel is a row of the menu at its end.
+        // The seven buttons that fit at the first width of the panel come first.
+        undefined MakeTools() {
+            var bench = this.bench
+            var bar = new UI.Docking.ToolStrip("")
+            bar.ShowGrip = false
+            bar.Dock = UI.Dock.Top
+            this.Tools = bar
+            this.toolsById = new Dictionary<string, UI.Docking.ToolStripButton>()
+            this.AddTool("newFile", SparkApp.Icons.NewFile(), func () on this => { this.NewFile() })
+            this.AddTool("newFolder", SparkApp.Icons.NewFolder(), func () on this => { this.NewFolder() })
+            this.AddTool("rename", SparkApp.Icons.Rename(), func () on this => { this.Rename() })
+            this.AddTool("delete", SparkApp.Icons.Delete(), func () on this => { this.Delete() })
+            this.AddTool("refresh", SparkApp.Icons.Refresh(), func () on this => { this.Refresh() })
+            this.AddTool("sync", SparkApp.Icons.GoTo(), func () on this => { this.SyncWithActiveDocument() })
+            this.ShowAllTool = this.AddTool("showAll", SparkApp.Icons.FolderHidden(), func () on this => { this.SetShowAllFiles(!this.ShowAllFiles) }, true)
+            bar.AddSeparator()
+            this.AddTool("collapseAll", SparkApp.Icons.CollapseAll(), func () on this => { this.CollapseAll() })
+            this.AddTool("expandAll", SparkApp.Icons.ExpandAll(), func () on this => { this.ExpandAll() })
+            this.TrackTool = this.AddTool("track", SparkApp.Icons.Track(), func () on this => { this.SetTrackActive(!this.TrackActive) }, true)
+            this.AddTool("properties", SparkApp.Icons.Properties(), func () on this => { this.Properties() })
+            // (first in the panel: above the filter box)
+            var panel = bench.solutionDock
+            bar.TakeTo(panel)
+            bar.Parent = panel
+            panel.Children.Insert(0, bar)
+            bar.ParentChanged()
+            panel.Invalidate()
         }
 
         public undefined SetShowAllFiles(bool show) {
             this.bench.Settings.Set("spark", "explorerShowAllFiles", show)
-            this.MarkShowAll()
+            this.MarkSwitches()
             if (this.Plan != undefined) { this.Fill(this.Plan) }
         }
 
@@ -492,6 +625,9 @@ namespace SparkApp {
                     else if (v.StartsWith("dir:")) {
                         letter = marks.FolderLetter(path)
                         folder = true
+                    } else if (v.StartsWith("sdir:")) {
+                        letter = marks.FolderLetter(path)
+                        folder = true
                     } else if (v.StartsWith("project:") || v.StartsWith("solution:")) {
                         letter = marks.FolderLetter(IO.Path.GetDirectoryName(path))
                         folder = true
@@ -531,6 +667,9 @@ namespace SparkApp {
                 this.Remember(n.Children)
             }
         }
+
+        // The row with that value is open when the next tree is made (a row that was just made).
+        public undefined NoteOpen(string value) { if (this.expanded.IndexOf(value) < 0) { this.expanded.Add(value) } }
 
         bool WasOpen(string value, bool fallback) {
             if (this.Plans <= 1) { return fallback }
@@ -616,7 +755,7 @@ namespace SparkApp {
         public string TargetFolder() {
             var v = this.Selected
             var path = SparkApp.Explorer.PathOf(v)
-            if (v.StartsWith("dir:")) { return path }
+            if (v.StartsWith("dir:") || v.StartsWith("sdir:")) { return path }
             if (v.StartsWith("file:") || v.StartsWith("designer:") || v.StartsWith("project:") || v.StartsWith("solution:")) { return IO.Path.GetDirectoryName(path) }
             var s = this.Startup
             if (s != undefined) { return s.Directory }
@@ -660,7 +799,15 @@ namespace SparkApp {
             return ""
         }
 
+        // New Folder: a folder on the disk in the selected folder (the folder of the selected file or project) - on the solution row or on a folder of
+        // the solution a folder of the solution (it is made on the disk and kept in the solution file: `folders`).
         public undefined NewFolder() {
+            var chosen = this.Selected
+            if ((chosen.StartsWith("solution:") || chosen.StartsWith("sdir:")) && this.Plan != undefined && this.Plan.SolutionPath != undefined) {
+                var parent = this.TargetFolder()
+                this.bench.ShowDialog(new InputDialog(this.bench, I18n.Text("spark", "explorer.newFolder"), I18n.Format("spark", "explorer.newSolutionFolderIn", "folder", parent), "", "newSolutionFolder", parent))
+                return
+            }
             var folder = this.TargetFolder()
             this.bench.ShowDialog(new InputDialog(this.bench, I18n.Text("spark", "explorer.newFolder"), I18n.Format("spark", "explorer.newFolderIn", "folder", folder), "", "newFolder", folder))
         }
@@ -760,6 +907,10 @@ namespace SparkApp {
                 if (purpose.StartsWith("template:")) {
                     // Add class / view / biscuit / Markdown (ExplorerMenu)
                     this.Menu.TemplateNamed(purpose, path, value)
+                    return
+                } else if (purpose == "newSolutionFolder") {
+                    var why = this.Menu.AddSolutionFolder(path, value)
+                    if (why != "") { this.bench.Status(why) }
                     return
                 } else if (purpose == "newFolder") {
                     IO.Directory.CreateDirectory(IO.Path.Combine(path, value))
@@ -1221,7 +1372,8 @@ namespace SparkApp {
 
         // The lambdas of the tree (Workbench: once, on the tree of the markup).
         public undefined Hook(UI.TreeView tree) {
-            this.MarkShowAll()
+            this.MakeTools()
+            this.MarkSwitches()
             tree.SelectionMode = UI.SelectionMode.Multiple
             tree.OnContextMenu = func (UI.TreeNode node, UI.MenuItem holder) on this => { this.MenuFor(node, holder) }
             tree.OnNodeDragStart = func (List<UI.TreeNode> nodes) on this => { return this.DragOfNodes(nodes) }

@@ -177,6 +177,11 @@ ICONS = [
     ("Overview", "mdiShapeOutline"),
     # the statistics of a native build (forge build --stats, the Run tool strip)
     ("Statistics", "mdiChartBar"),
+    # the tool bar of the Solution Explorer: Collapse All, Expand All, Track Active Document (a switch), Properties
+    ("CollapseAll", "mdiCollapseAllOutline"),
+    ("ExpandAll", "mdiExpandAllOutline"),
+    ("Track", "mdiCrosshairsGps"),
+    ("Properties", "mdiFileCogOutline"),
 ]
 
 # the font of `ui` ("ui icons"): the navigation of the file dialogs, the places, the kinds of files, the symbols of the message boxes

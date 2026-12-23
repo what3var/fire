@@ -261,7 +261,7 @@ namespace Spark.Services {
         public string SolutionPath = undefined
         public string SolutionName = undefined
         /// The folders of the solution as written.
-        List<string> SolutionFolders
+        public List<string> SolutionFolders
         /// The startup project (undefined: none).
         public string Startup = undefined
         /// The projects of the solution, the referenced ones before those that need them.

@@ -44,10 +44,11 @@ namespace Spark.Services {
 
     /// <summary>A row of the explorer: its kind, text, value (what the tree keeps in UI.TreeNode.value: "file:/p/a.fire"), symbol, state and children.</summary>
     class ExplorerRow {
-        /// "solution", "project", "folder", "file", "designer" (the designer of the markup file it is a child of), "references", "reference".
+        /// "solution", "solutionFolder" (a folder of the solution: it holds projects), "project", "folder", "file", "designer" (the designer of the
+        /// markup file it is a child of), "references", "reference".
         public string Kind = ""
         public string Text = ""
-        /// "solution:<path>", "project:<path>", "dir:<path>", "file:<path>", "designer:<path of the markup file>", "references:<project path>", "reference:<project path>", "package:<name>".
+        /// "solution:<path>", "sdir:<path of a folder of the solution>", "project:<path>", "dir:<path>", "file:<path>", "designer:<path of the markup file>", "references:<project path>", "reference:<project path>", "package:<name>".
         public string Value = ""
         public string Icon = ""
         /// The symbol of an expanded folder ("" - the same one).
@@ -112,6 +113,89 @@ namespace Spark.Services {
         }
     }
 
+    /// <summary>The folders of a solution (docs/tools/projects.md): a folder below the folder of the solution that groups projects - a project made in
+    /// it lives in a sub-folder of it. The explorer shows the folders that hold a project and those the solution file lists (`folders`: the empty
+    /// ones are kept there). Paths are compared with `/` and without a trailing one.</summary>
+    class SolutionFolders {
+        public static string Clean(string path) {
+            var p = path.Replace("\\", "/")
+            while (p.Length > 1 && p.EndsWith("/")) { p = p.Substring(0, p.Length - 1) }
+            return p
+        }
+
+        /// The folder of the solution file.
+        public static string DirectoryOf(string solutionPath) { return SolutionFolders.Clean(IO.Path.GetDirectoryName(IO.Path.GetFullPath(solutionPath))) }
+
+        /// The folder as the solution file writes it: relative to the solution, with `/`; "" for the folder of the solution itself and for one outside it.
+        public static string Relative(string solutionPath, string full) {
+            var dir = SolutionFolders.DirectoryOf(solutionPath)
+            var f = SolutionFolders.Clean(IO.Path.GetFullPath(full))
+            if (!f.StartsWith(dir + "/")) { return "" }
+            return f.Substring(dir.Length + 1)
+        }
+
+        /// The full path of an entry of `folders` (written relative to the solution).
+        public static string FullOf(string solutionPath, string entry) {
+            var e = entry.Replace("\\", "/")
+            if (IO.Path.IsPathRooted(e)) { return SolutionFolders.Clean(IO.Path.GetFullPath(e)) }
+            return SolutionFolders.Clean(IO.Path.GetFullPath(IO.Path.Combine(SolutionFolders.DirectoryOf(solutionPath), e)))
+        }
+
+        /// The solution folder a project lies in: the folder above the project's own, when that is below the folder of the solution - else "".
+        public static string HolderOf(string solutionDir, string projectDirectory) {
+            var dir = SolutionFolders.Clean(projectDirectory)
+            var cut = dir.LastIndexOf("/")
+            if (cut <= 0) { return "" }
+            var up = dir.Substring(0, cut)
+            return up.StartsWith(solutionDir + "/") ? up : ""
+        }
+
+        /// The entry of `folders` that names the folder (as it is written there; undefined: it is not listed).
+        public static string EntryOf(SolutionPlan plan, string full) {
+            var want = SolutionFolders.Clean(full)
+            foreach (e in plan.SolutionFolders) { if (SolutionFolders.FullOf(plan.SolutionPath, e) == want) { return e } }
+            return undefined
+        }
+
+        /// The folders the explorer shows (full paths): the listed ones and those that hold a project, by name without regard to case, a folder
+        /// before what is in it.
+        public static List<string> Shown(SolutionPlan plan) {
+            var list = new List<string>()
+            if (plan.SolutionPath == undefined) { return list }
+            var dir = SolutionFolders.DirectoryOf(plan.SolutionPath)
+            foreach (e in plan.SolutionFolders) {
+                var full = SolutionFolders.FullOf(plan.SolutionPath, e)
+                if (full.StartsWith(dir + "/") && list.IndexOf(full) < 0) { list.Add(full) }
+            }
+            foreach (p in plan.Projects) {
+                var holder = SolutionFolders.HolderOf(dir, p.Directory)
+                if (holder != "" && list.IndexOf(holder) < 0) { list.Add(holder) }
+            }
+            list.Sort((string a, string b) => SolutionFolders.Compare(a, b))
+            return list
+        }
+
+        static int Compare(string a, string b) {
+            var c = a.ToLower().CompareTo(b.ToLower())
+            return c != 0 ? c : a.CompareTo(b)
+        }
+
+        /// "" when a folder `name` can be made in `parent` as a folder of the solution, else why not: "empty", "bad:<char>" (no file name),
+        /// "outside" (the parent is not in the folder of the solution), "listed" (the solution has that folder already).
+        public static string CheckNew(SolutionPlan plan, string parent, string name) {
+            var n = name == undefined ? "" : name.Trim()
+            if (n == "") { return "empty" }
+            foreach (c in ["/", "\\", ":", "*", "?", "\"", "<", ">", "|"]) { if (n.Contains(c)) { return "bad:" + c } }
+            if (n == "." || n == "..") { return "bad:." }
+            if (plan == undefined || plan.SolutionPath == undefined) { return "outside" }
+            var dir = SolutionFolders.DirectoryOf(plan.SolutionPath)
+            var up = SolutionFolders.Clean(IO.Path.GetFullPath(parent))
+            if (up != dir && !up.StartsWith(dir + "/")) { return "outside" }
+            if (SolutionFolders.Shown(plan).IndexOf(up + "/" + n) >= 0) { return "listed" }
+            return ""
+        }
+    }
+
     /// <summary>What the explorer shows of a plan. The folders come from the plan (`folders`: forge decided which hold code - "included" - which do not -
     /// "undecided", shown pale - and which are "excluded" - not shown, or pale with "Show excluded folders"); the files of a folder are those the plan
     /// knows and those that are in it on the disk (a file of a pale folder is no part of the project, but it is there and opens).</summary>
@@ -127,15 +211,40 @@ namespace Spark.Services {
             var hidden = new Dictionary<string, bool>()
             if (plan.SolutionPath != undefined) { hidden[plan.SolutionPath.Replace("\\", "/")] = true }
             foreach (p in plan.Projects) { hidden[p.Path.Replace("\\", "/")] = true }
+            // the folders of the solution (SolutionFolders): rows of their own before the projects, a project in the row of the folder it lies in
+            var solutionFolders = new Dictionary<string, ExplorerRow>()
+            var solutionDir = ""
+            if (top != undefined) {
+                solutionDir = SolutionFolders.DirectoryOf(plan.SolutionPath)
+                foreach (full in SolutionFolders.Shown(plan)) { ExplorerModel.SolutionFolderRow(top, solutionDir, full, solutionFolders) }
+            }
             foreach (p in plan.Projects) {
                 var row = ExplorerModel.Project(p, plan.Startup == p.Name, showExcluded, referencesText, hidden, buildOutputText, designerText)
-                if (top != undefined) { top.Children.Add(row) } else { rows.Add(row) }
+                if (top != undefined) {
+                    var holder = SolutionFolders.HolderOf(solutionDir, p.Directory)
+                    if (holder != "" && solutionFolders.ContainsKey(holder)) { solutionFolders[holder].Children.Add(row) } else { top.Children.Add(row) }
+                } else { rows.Add(row) }
             }
             if (top != undefined) {
                 ExplorerModel.SolutionNotesRow(plan, top)
                 rows.Add(top)
             }
             return rows
+        }
+
+        /// The row of a folder of the solution ("sdir:<full path>"), made with the rows of the folders above it; the solution row for the folder of the
+        /// solution itself and for a folder outside it.
+        static ExplorerRow SolutionFolderRow(ExplorerRow top, string solutionDir, string full, Dictionary<string, ExplorerRow> made) {
+            if (full == solutionDir || !full.StartsWith(solutionDir + "/")) { return top }
+            if (made.ContainsKey(full)) { return made[full] }
+            var cut = full.LastIndexOf("/")
+            var parent = ExplorerModel.SolutionFolderRow(top, solutionDir, full.Substring(0, cut), made)
+            var row = new ExplorerRow("solutionFolder", full.Substring(cut + 1), "sdir:" + full, "FolderClosed")
+            row.IconOpen = "Folder"
+            row.Rank = 2
+            parent.Children.Add(row)
+            made[full] = row
+            return row
         }
 
         /// The notes folder of the solution (`notes/` next to the solution file, or its "notes" setting) is a row below the solution row, after the projects:
@@ -666,7 +775,7 @@ namespace Spark.Services {
 
     /// <summary>What the menu needs to know about the node it opens on and about the state of spark.</summary>
     class ExplorerContext {
-        /// "solution", "project", "folder", "file", "references", "reference", "none" (next to the rows).
+        /// "solution", "solutionFolder", "project", "folder", "file", "references", "reference", "none" (next to the rows).
         public string Kind = "none"
         public string Path = ""
         /// A folder: its state and the reason.
@@ -674,6 +783,8 @@ namespace Spark.Services {
         public string FolderReason = ""
         /// A folder: its exact entry is in includedDirectories / in excludedDirectories (a pattern is not).
         public bool ListedExactly = false
+        /// A folder of the solution: the solution file lists it (`folders`).
+        public bool FolderListed = false
         public bool ExcludedExactly = false
         /// A folder: whether the .gitignore beside its project is synchronised (the project's "syncGitignore"; forge says it in the plan).
         public bool SyncGitignore = true
@@ -736,6 +847,7 @@ namespace Spark.Services {
         public static List<MenuEntry> For(ExplorerContext c) {
             var list = new List<MenuEntry>(Owns.Values)
             if (c.Kind == "solution" || c.Kind == "none") { ExplorerMenus.Solution(c, list) }
+            else if (c.Kind == "solutionFolder") { ExplorerMenus.SolutionFolder(c, list) }
             else if (c.Kind == "project") { ExplorerMenus.Project(c, list) }
             else if (c.Kind == "folder") { ExplorerMenus.Folder(c, list) }
             else if (c.Kind == "file") { ExplorerMenus.File(c, list) }
@@ -782,6 +894,8 @@ namespace Spark.Services {
             add.Items.Add(ExplorerMenus.Item("newProject", "NewProject"))
             add.Items.Add(ExplorerMenus.Item("existingProject", "Open", "", c.HasSolution))
             list.Add(add)
+            // (a folder of the solution: only on the solution row - next to the rows there is nothing it could go into)
+            if (c.Kind == "solution") { list.Add(ExplorerMenus.Item("addFolder", "NewFolder")) }
             var startup = ExplorerMenus.Item("startupMenu", "Startup", "", c.HasSolution && c.ProjectNames.Count > 0)
             foreach (n in c.ProjectNames) {
                 var e = ExplorerMenus.Item("setStartupTo", n == c.StartupName ? "Check" : "")
@@ -797,6 +911,21 @@ namespace Spark.Services {
             list.Add(ExplorerMenus.Item("properties", "Settings", "", c.HasProjects))
             list.Add(MenuEntry.Line())
             ExplorerMenus.ShowExcluded(c, list)
+            list.Add(ExplorerMenus.Item("refresh", "Refresh"))
+        }
+
+        /// A folder of the solution: projects and folders into it, its folder on the disk, out of the solution file again (`FolderListed`: the solution
+        /// file names it - a folder that is only shown because a project lies in it has nothing to take out).
+        static undefined SolutionFolder(ExplorerContext c, List<MenuEntry> list) {
+            var add = ExplorerMenus.Item("addProject", "Add")
+            add.Items.Add(ExplorerMenus.Item("newProject", "NewProject"))
+            add.Items.Add(ExplorerMenus.Item("existingProject", "Open", "", c.HasSolution))
+            list.Add(add)
+            list.Add(ExplorerMenus.Item("addFolder", "NewFolder"))
+            list.Add(MenuEntry.Line())
+            list.Add(ExplorerMenus.Item("openFolder", "Open"))
+            list.Add(ExplorerMenus.Item("removeSolutionFolder", "Close", "", c.FolderListed))
+            list.Add(MenuEntry.Line())
             list.Add(ExplorerMenus.Item("refresh", "Refresh"))
         }
 
