@@ -47,8 +47,8 @@ namespace SparkMesh {
             return m
         }
 
-        public static float[] P(defined float x, defined float y, defined float z) {
-            var p = new float[3]
+        public static defined float[] P(defined float x, defined float y, defined float z) {
+            defined float p[] = new float[3]
             p[0] = x
             p[1] = y
             p[2] = z
@@ -57,7 +57,7 @@ namespace SparkMesh {
 
         public defined int VertexCount { get { return this.Verts.Count / 3 } }
 
-        public float[] Vertex(defined int v) { return SparkMesh.MeshModel.P(this.Verts[v * 3], this.Verts[v * 3 + 1], this.Verts[v * 3 + 2]) }
+        public defined float[] Vertex(defined int v) { return SparkMesh.MeshModel.P(this.Verts[v * 3], this.Verts[v * 3 + 1], this.Verts[v * 3 + 2]) }
 
         public undefined SetVertex(defined int v, defined float x, defined float y, defined float z) {
             this.Verts[v * 3] = x
@@ -66,12 +66,12 @@ namespace SparkMesh {
         }
 
         // ---- vectors ----
-        public static float[] Sub(defined float a[], defined float b[]) { return SparkMesh.MeshModel.P(a[0] - b[0], a[1] - b[1], a[2] - b[2]) }
-        public static float[] Add(defined float a[], defined float b[]) { return SparkMesh.MeshModel.P(a[0] + b[0], a[1] + b[1], a[2] + b[2]) }
-        public static float[] Scaled(defined float a[], defined float s) { return SparkMesh.MeshModel.P(a[0] * s, a[1] * s, a[2] * s) }
+        public static defined float[] Sub(defined float a[], defined float b[]) { return SparkMesh.MeshModel.P(a[0] - b[0], a[1] - b[1], a[2] - b[2]) }
+        public static defined float[] Add(defined float a[], defined float b[]) { return SparkMesh.MeshModel.P(a[0] + b[0], a[1] + b[1], a[2] + b[2]) }
+        public static defined float[] Scaled(defined float a[], defined float s) { return SparkMesh.MeshModel.P(a[0] * s, a[1] * s, a[2] * s) }
         public static defined float Dot(defined float a[], defined float b[]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
-        public static float[] Cross(defined float a[], defined float b[]) { return SparkMesh.MeshModel.P(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]) }
-        public static float[] Normalize(defined float a[]) {
+        public static defined float[] Cross(defined float a[], defined float b[]) { return SparkMesh.MeshModel.P(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]) }
+        public static defined float[] Normalize(defined float a[]) {
             defined float l = Math.Sqrt(SparkMesh.MeshModel.Dot(a, a))
             return l > 0.000000000001 ? SparkMesh.MeshModel.Scaled(a, 1.0 / l) : SparkMesh.MeshModel.P(0.0, 0.0, 0.0)
         }
@@ -79,7 +79,7 @@ namespace SparkMesh {
         // ---- faces ----
 
         // The normal of a loop of corners (unit length; Newell's).
-        public float[] NormalOf(List<int> loop) {
+        public defined float[] NormalOf(List<int> loop) {
             var n = SparkMesh.MeshModel.P(0.0, 0.0, 0.0)
             for (var i = 0; i < loop.Count; i = i + 1) {
                 var a = this.Vertex(loop[i])
@@ -90,16 +90,16 @@ namespace SparkMesh {
             }
             return SparkMesh.MeshModel.Normalize(n)
         }
-        public float[] Normal(defined int face) { return this.NormalOf(this.Faces[face].V) }
+        public defined float[] Normal(defined int face) { return this.NormalOf(this.Faces[face].V) }
 
-        public float[] CenterOf(List<int> vertices) {
+        public defined float[] CenterOf(List<int> vertices) {
             var c = SparkMesh.MeshModel.P(0.0, 0.0, 0.0)
             foreach (v in vertices) {
                 for (var a = 0; a < 3; a = a + 1) { c[a] = c[a] + this.Verts[v * 3 + a] }
             }
             return vertices.Count > 0 ? SparkMesh.MeshModel.Scaled(c, 1.0 / vertices.Count) : c
         }
-        public float[] Center(defined int face) { return this.CenterOf(this.Faces[face].V) }
+        public defined float[] Center(defined int face) { return this.CenterOf(this.Faces[face].V) }
 
         // The corners of faces (each once, in order).
         public List<int> VerticesOf(List<int> faces) {
@@ -596,7 +596,7 @@ namespace SparkMesh {
                 foreach (v in vertices) { if (v >= 0 && v < this.VertexCount && list.IndexOf(v) < 0) { list.Add(v) } }
                 list.Sort()
             }
-            var target = new int[this.VertexCount]
+            defined int target[] = new int[this.VertexCount]
             for (var v = 0; v < this.VertexCount; v = v + 1) { target[v] = v }
             defined int joined = 0
             for (var i = 0; i < list.Count; i = i + 1) {
@@ -624,7 +624,7 @@ namespace SparkMesh {
             if (list.Count < 2) { return }
             var c = this.CenterOf(list)
             this.SetVertex(list[0], c[0], c[1], c[2])
-            var target = new int[this.VertexCount]
+            defined int target[] = new int[this.VertexCount]
             for (var v = 0; v < this.VertexCount; v = v + 1) { target[v] = v }
             foreach (v in list) { target[v] = list[0] }
             this.Remap(target)

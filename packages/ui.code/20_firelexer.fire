@@ -12,7 +12,7 @@ namespace UI.Code {
             var words = ["var", "func", "class", "construct", "destruct", "return", "if", "else", "while", "do", "for", "foreach", "in", "on", "new", "base", "this",
                 "try", "catch", "finally", "throw", "extern", "unsafe", "interface", "readonly", "override", "static", "public", "private", "protected", "namespace",
                 "enum", "with", "extends", "switch", "case", "default", "break", "continue", "fire", "taking", "handover", "operator", "sync", "flat", "copy", "take",
-                "replace", "leave", "terminate", "actor", "process", "and", "or", "is", "of", "from", "under", "alive", "where", "get", "set", "delete", "probe", "silence",
+                "replace", "leave", "terminate", "actor", "process", "and", "or", "is", "of", "from", "under", "alive", "temporary", "local", "where", "get", "set", "delete", "probe", "silence",
                 "trust", "inline", "global", "changed", "changing", "coerce"]
             foreach (w in words) { this.keywords.Add(w) }
             var typeWords = ["bool", "int", "float", "char", "string", "byte", "word", "any", "lambda", "defined", "void"]
@@ -98,9 +98,9 @@ namespace UI.Code {
             return line.Substring(b + 1, e - b - 1)
         }
 
-        // The contextual words `is`, `of`, `from`, `under`, `alive`, `where` (names elsewhere: `string where = "x"`, `bool is = ...`) - a word only where
+        // The contextual words `is`, `of`, `from`, `under`, `alive`, `temporary`, `local`, `where` (names elsewhere: `string where = "x"`, `bool is = ...`) - a word only where
         // it means something, as the parser and the completion of forge serve read them: `is` between an operand and a word (`x is of T`, `x is in "m"`),
-        // `of`, `under`, `alive` after `is`, `from` after `is` or `coerce`, `where` after the head of a generic class or method (`>` or `)`) before a name.
+        // `of`, `under`, `alive`, `temporary`, `local` after `is` (`global` is a keyword), `from` after `is` or `coerce`, `where` after the head of a generic class or method (`>` or `)`) before a name.
         static bool IsContextWordHere(string line, defined int start, defined int end, string name) {
             defined int a = end
             while (a < line.Length && (line.CharAt(a).ToInt() == 32 || line.CharAt(a).ToInt() == 9)) { a = a + 1 }
@@ -117,7 +117,7 @@ namespace UI.Code {
             return word == "is"
         }
 
-        static bool IsContextWord(string name) { return name == "is" || name == "of" || name == "from" || name == "under" || name == "alive" || name == "where" }
+        static bool IsContextWord(string name) { return name == "is" || name == "of" || name == "from" || name == "under" || name == "alive" || name == "temporary" || name == "local" || name == "where" }
 
         public defined int Lex(string line, defined int state, UI.Code.Spans spans) {
             spans.Clear()

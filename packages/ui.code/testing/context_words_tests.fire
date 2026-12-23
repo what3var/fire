@@ -37,6 +37,10 @@ class ContextWordTests {
         Testing.Assert.AreEqual("is@2 from@5", ContextWordTests.Keywords("a is from o"))
         Testing.Assert.AreEqual("is@2 under@5", ContextWordTests.Keywords("a is under o"))
         Testing.Assert.AreEqual("if@0 is@6 alive@9", ContextWordTests.Keywords("if (a is alive) { }"))
+        Testing.Assert.AreEqual("if@0 is@6 temporary@9", ContextWordTests.Keywords("if (a is temporary) { }"))
+        Testing.Assert.AreEqual("is@2 local@5", ContextWordTests.Keywords("a is local"))
+        Testing.Assert.AreEqual("is@2 global@5", ContextWordTests.Keywords("a is global"))
+        Testing.Assert.AreEqual("", ContextWordTests.Keywords("int temporary = local"))
         Testing.Assert.AreEqual("", ContextWordTests.Keywords("of(under, alive)"))
         Testing.Assert.AreEqual("", ContextWordTests.Keywords("x.is = from + of"))
     }

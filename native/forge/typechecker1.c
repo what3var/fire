@@ -151,6 +151,9 @@ typedef struct FcTC {
     FcDict unseenNames, unseenCtors, stringLiterals, baseClasses;
     FcDict exprTypes;             /* Expr* -> FcST* */
     FcDict numberTypes;           /* Expr* -> FcST* of a number, a char or a word (TYPING phase 3: the range a value certainly has, NumberRange) */
+    FcList* pins;                 /* FcVarPin*: the `var`s whose scope is still open (PinFinish) */
+    FcLambdaParam* argParam;      /* CheckArguments: the parameter the argument being checked goes into (the warning for a defined array, TC059) */
+    FcDict* paramBodies;          /* LambdaParam* -> the body of its method (FcStmt*), NULL until made (ParamArrayUse) */
     const char* relValueName;     /* the name of the value CheckClassAssignable asks TypeFitsAt about, for a hint (`copy!byte[] ints`) */
     bool cutStore;                /* the store of a compound assignment (`b += x`): a width cuts there like its arithmetic - no cast is wanted (TYPING 4.2.1) */
     FcList* loopRanges;           /* FcLoopRange*: the counters of the `for` loops around (`for (var i = 0; i < n; i++)` - i is 0 or more in the body; NumberRange) */
@@ -223,7 +226,8 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
     warningAlways = streq0(code, TC_UnitLossCode) || streq0(code, TC_AssignInConditionCode) || streq0(code, TC_SwitchMissingCode) || streq0(code, TC_SetterClaimCode)
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
-        || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode);
+        || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode)
+        || streq0(code, "TC058") || streq0(code, "TC059");
     d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, TnFileOf(TC_, t->source), 0);
     fcListAdd(TC_, t->diagnostics, d);
 }
@@ -1216,6 +1220,180 @@ static void NoteDynamicElementStore(FcTC* t, const FcST* array, const FcST* valu
     NoteDynamicWidthStore(t, array->element, array->closedArray ? array->elemBits : 0, value, valueExpr);
 }
 static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr, const char* parameter);
+
+/* ---- A `var` is typed once, at its statement (DECISIONS Nachtrag 22.12.2026: "Wird var x jemals = undefined gesetzt oder auf einen wert, von dem wir
+ * nicht sicher wissen, dass er defined ist, wird es automatisch undefined typisiert, nicht defined. Das heisst, dass ab dem var statement klar ist, ob x
+ * defined oder undefined werte enthalten kann. Da soll nichts kippen."; docs/spec/DEFINED_LITERALS.md) ----
+ * The checker walks the code once, in its order. A `var` given a defined value starts as defined (its pin is not flipped) and stays so until an
+ * assignment gives it a value that is not certainly defined: then the pin flips - for good, and for the code before it too: what the checker let pass
+ * because the variable counted as defined (a use where `defined` is declared) was held back as a site of the pin and is reported now. A `var` given an
+ * array literal is the same for its elements: the literal is a defined array unless a store through the variable (`a[i] = x`, `a = other`) gives a
+ * value that is not certainly defined - then it is a plain array from its statement on (FcLitArray.defined, which the compiler reads). What one pinned
+ * variable gives another (`var y = x`, `a[0] = x`, `[x, y]`) hangs on the first: its flip flips the other. */
+enum { PIN_Report, PIN_Lit };
+typedef struct FcPinSite { int kind; bool whenFlipped, error; const char* code; const char* message; int line, source; void* ptr; } FcPinSite;
+typedef struct FcVarPin {
+    const char* name;
+    FcDict* scope;
+    bool flipped;      /* it is typed "may be undefined" (an array: a plain array) */
+    bool open;         /* a value: it was given one of which nothing is known (no `defined`, no undefined seen - `buffer.length`, a native function): the
+                        * variable is as unknown as before, nothing is reported for it, and it is no defined value for others; undefined still flips it */
+    bool array;        /* the `var` holds an array */
+    FcList* lits;      /* FcLitArray*: the literals given to the variable - defined arrays while the pin is not flipped */
+    FcList* sites;     /* FcPinSite* */
+    FcList* dependents;   /* FcVarPin* */
+} FcVarPin;
+static FcVarPin* PinNew(FcTC* t, const char* name, bool array) {
+    FcVarPin* pin = (FcVarPin*)fcAlloc(TC_, sizeof *pin);
+    memset(pin, 0, sizeof *pin);
+    pin->name = name; pin->array = array;
+    pin->scope = (FcDict*)t->scopes->items[t->scopes->count - 1];
+    pin->lits = fcListNew(TC_); pin->sites = fcListNew(TC_); pin->dependents = fcListNew(TC_);
+    fcListAdd(TC_, t->pins, pin);
+    return pin;
+}
+static void PinFlip(FcTC* t, FcVarPin* pin);
+static void PinSiteRun(FcTC* t, FcPinSite* site) {
+    int previous = t->source;
+    if (site->kind == PIN_Lit) {
+        FcLitArray* lit = (FcLitArray*)site->ptr;
+        lit->defined = false;
+        if (lit->owner != NULL) PinFlip(t, (FcVarPin*)lit->owner);
+        return;
+    }
+    t->source = site->source;
+    if (site->error) ReportError(t, site->code, site->message, site->line);
+    else Report(t, site->code, site->message, site->line);
+    t->source = previous;
+}
+static void PinFlip(FcTC* t, FcVarPin* pin) {
+    void* cur;
+    int i;
+    if (pin == NULL || pin->flipped) return;
+    pin->flipped = true;
+    for (i = 0; i < pin->lits->count; i++) ((FcLitArray*)pin->lits->items[i])->defined = false;
+    if (fcDictTry(pin->scope, pin->name, &cur) && cur != NULL && ((const FcST*)cur)->pin == pin) {
+        const FcST* type = (const FcST*)cur;
+        if (pin->array && type->kind == STK_Array && type->element != NULL) {
+            FcST* plain = stCopy(TC_, type);
+            plain->element = stWithNull(TC_, type->element, NUL_Unknown);
+            fcDictPut(pin->scope, pin->name, plain);
+        } else if (!pin->array) fcDictPut(pin->scope, pin->name, (void*)stWithNull(TC_, type, NUL_MayBeUndefined));
+    }
+    for (i = 0; i < pin->sites->count; i++) if (((FcPinSite*)pin->sites->items[i])->whenFlipped) PinSiteRun(t, (FcPinSite*)pin->sites->items[i]);
+    for (i = 0; i < pin->dependents->count; i++) PinFlip(t, (FcVarPin*)pin->dependents->items[i]);
+}
+/* the variable is given a value of which nothing is known: it counts as defined no longer (the literals that took it as defined are plain arrays) */
+static void PinOpen(FcTC* t, FcVarPin* pin) {
+    void* cur;
+    int i;
+    if (pin == NULL || pin->flipped || pin->open) return;
+    if (pin->array) { PinFlip(t, pin); return; }
+    pin->open = true;
+    if (fcDictTry(pin->scope, pin->name, &cur) && cur != NULL && ((const FcST*)cur)->pin == pin) fcDictPut(pin->scope, pin->name, (void*)stWithNull(TC_, (const FcST*)cur, NUL_Unknown));
+    for (i = 0; i < pin->sites->count; i++) if (((FcPinSite*)pin->sites->items[i])->kind == PIN_Lit) PinSiteRun(t, (FcPinSite*)pin->sites->items[i]);
+    for (i = 0; i < pin->dependents->count; i++) PinOpen(t, (FcVarPin*)pin->dependents->items[i]);
+}
+static void PinSite(FcTC* t, FcVarPin* pin, bool whenFlipped, bool error, const char* code, const char* message, int line) {
+    FcPinSite* site = (FcPinSite*)fcAlloc(TC_, sizeof *site);
+    memset(site, 0, sizeof *site);
+    site->kind = PIN_Report; site->whenFlipped = whenFlipped; site->error = error; site->code = code; site->message = message; site->line = line; site->source = t->source;
+    fcListAdd(TC_, pin->sites, site);
+}
+/* the scope of a pin ends (all: the end of the check): what was held back for the case that it never flips is reported */
+static void PinFinish(FcTC* t, FcDict* scope, bool all) {
+    int i, k, kept = 0;
+    if (t->pins == NULL) return;
+    for (i = 0; i < t->pins->count; i++) {
+        FcVarPin* pin = (FcVarPin*)t->pins->items[i];
+        if (!all && pin->scope != scope) { t->pins->items[kept++] = pin; continue; }
+        if (!pin->flipped) for (k = 0; k < pin->sites->count; k++) if (!((FcPinSite*)pin->sites->items[k])->whenFlipped) PinSiteRun(t, (FcPinSite*)pin->sites->items[k]);
+    }
+    t->pins->count = kept;
+}
+/* a pin that still counts: the value is defined as far as its `var` is */
+static FcVarPin* PinLive(const FcST* type) { return type != NULL && type->pin != NULL && !type->pin->flipped ? type->pin : NULL; }
+/* Is the value certainly defined, as an element of a literal or a value stored through a pinned `var`? *on: the pin it hangs on (NULL: none) */
+static bool CertainlyDefined(const FcST* type, FcExpr* e, FcVarPin** on) {
+    *on = NULL;
+    if (type == NULL || type->kind == STK_Undefined || type->nul == NUL_MayBeUndefined) return false;
+    if (type->nul == NUL_Defined) return true;
+    if (type->pin != NULL) { if (type->pin->flipped || type->pin->open) return false; *on = type->pin; return true; }
+    if (type->nul == NUL_Inferred) return true;
+    if (e == NULL) return false;
+    switch (e->kind) {
+        case EK_LiteralExpr: return ((FcLiteralExpr*)e)->value.kind != VK_Undefined;
+        case EK_InterpolatedStringExpr: case EK_NewExpr: case EK_NewArrayExpr: case EK_NewBufferExpr: case EK_ArrayLiteralExpr: case EK_LambdaExpr: return true;
+        case EK_BinaryExpr: return stIsValueKind(type) || type->kind == STK_String;
+        case EK_UnaryExpr: return ((FcUnaryExpr*)e)->op == UOP_Trust;
+        /* (`Mode.On`, `Ns.Mode.On`: a value of the enum itself) */
+        case EK_MemberExpr: {
+            FcExpr* target = ((FcMemberExpr*)e)->target;
+            const char* name = target->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)target)->name : target->kind == EK_MemberExpr ? ((FcMemberExpr*)target)->name : NULL;
+            const char* last;
+            if (type->kind != STK_Enum || type->cls == NULL || name == NULL) return false;
+            last = strrchr(type->cls, '.');
+            return streq0(name, type->cls) || streq0(name, last ? last + 1 : type->cls);
+        }
+        default: return false;
+    }
+}
+/* the state of an array as far as `defined` goes: 0 a plain array (or not known), 1 a defined one, 2 one of a `var` that counts as defined (its pin) */
+static int ArrayDefinedState(const FcST* a) {
+    if (a == NULL || a->kind != STK_Array || a->element == NULL || a->element->kind == STK_Array || RelOpen(a->element)) return 0;
+    if (a->element->nul == NUL_Defined) return 1;
+    return a->element->nul == NUL_Inferred && PinLive(a->element) != NULL && a->element->pin->array ? 2 : 0;
+}
+static int ParamArrayUse(FcTC* t, FcLambdaParam* p);
+#define TC_PlainToDefinedCode "TC057"
+#define TC_DefinedCopyCode "TC058"
+#define TC_DefinedArgCopyCode "TC059"
+/* A literal that goes into a typed array is made for it (the declaration types it, as before): no array of its own type (FcLitArray.element) */
+static void LiteralTakesTarget(FcTC* t, FcExpr* e, const FcST* target) {
+    FcLitArray* lit;
+    FcList* els;
+    int i;
+    if (e == NULL || e->kind != EK_ArrayLiteralExpr || target == NULL || target->kind != STK_Array) return;
+    if ((lit = (FcLitArray*)fcDictGet(t->rr->literalArrays, e)) != NULL) lit->element = NULL;
+    if (target->element == NULL || target->element->kind != STK_Array) return;
+    els = ((FcArrayLiteralExpr*)e)->elements;
+    for (i = 0; i < els->count; i++) LiteralTakesTarget(t, (FcExpr*)els->items[i], target->element);
+}
+/* The rules for an array and `defined` (DECISIONS Nachtrag 22.12.2026, point 4: "B muss natuerlich bleiben wie es ist. Wenn die kopie nichts veraendert,
+ * kopieren wir implizit, sonst verlangen wir explizit (defined array kopiert implizit in undefined array - umgekehrt nicht)"): a plain array that is held
+ * somewhere (a variable, a field, an element) does not go into a defined declaration - TC057, an error; a defined array of a `var` that goes into a
+ * plain declaration is copied - TC058, a warning; into a parameter of a method that writes into its array - TC059, a warning (the method changes the copy). */
+static void CheckDefinedArray(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, FcExpr* valueExpr, const char* parameter) {
+    int state;
+    const char* name;
+    if (valueExpr == NULL || valueExpr->kind == EK_ArrayLiteralExpr || value->kind != STK_Array || target->kind != STK_Array) return;
+    if (value->element == NULL || target->element == NULL || RelOpen(target->element) || target->element->kind == STK_Array || RelOpen(value->element)) return;
+    if (value->element->kind != target->element->kind) return;
+    state = ArrayDefinedState(value);
+    name = valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : valueExpr->kind == EK_MemberExpr ? ((FcMemberExpr*)valueExpr)->name : NULL;
+    if (target->element->nul == NUL_Defined) {
+        const char* message;
+        if (state == 1 || !(valueExpr->kind == EK_IdentifierExpr || valueExpr->kind == EK_MemberExpr || valueExpr->kind == EK_IndexExpr)) return;
+        message = TF(t, "%s is a plain array ('%s'), but %s is a defined array ('defined %s'): the array would have to change for everyone who holds it - write 'copy %s' (a copy that becomes the defined array), or declare the array 'defined' where it is made",
+            name ? TF(t, "'%s'", name) : "The value", S_(t, stWithNull(TC_, value, NUL_Unknown)), what, S_(t, target), name ? name : "x");
+        if (state == 2) PinSite(t, value->element->pin, true, true, TC_PlainToDefinedCode, message, line);
+        else ReportError(t, TC_PlainToDefinedCode, message, line);
+        return;
+    }
+    if (state == 0) return;
+    if (parameter != NULL) {
+        const char* message;
+        if (t->argParam == NULL || ParamArrayUse(t, t->argParam) != 2) return;
+        message = TF(t, "%s is a defined array and %s is a plain '%s' that the method writes into: the method gets a copy, the array of the caller does not change - declare the parameter 'defined', or give the method an array declared with its type ('int a[] = ...')",
+            name ? TF(t, "'%s'", name) : "The argument", what, S_(t, target));
+        if (state == 2) PinSite(t, value->element->pin, false, false, TC_DefinedArgCopyCode, message, line);
+        else Report(t, TC_DefinedArgCopyCode, message, line);
+        return;
+    }
+    if (state == 2)
+        PinSite(t, value->element->pin, false, false, TC_DefinedCopyCode, TF(t, "'%s' is a defined array (its literal holds no undefined) and %s is a plain '%s': it is copied - give '%s' its type where it is declared ('%s %s[] = [...]') if one array is meant",
+            value->element->pin->name, what, S_(t, target), value->element->pin->name, fcSKindLower[value->element->kind == STK_Class || value->element->kind == STK_Enum ? STK_Class : value->element->kind], value->element->pin->name), line);
+}
 static void TnAssign(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, FcExpr* valueExpr);   /* (typechecker_next.c: TYPING phase 0) */
 static void CheckAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
     CheckAssignableAt(t, value, target, line, what, code, valueExpr, streq0(code, TC_ArgumentCode) ? what : NULL);
@@ -1240,7 +1418,7 @@ static bool LiteralFits(FcTC* t, FcExpr* e, const FcST* v, const FcST* w) {
 static const char* ElementText(FcTC* t, FcExpr* x, const FcST* xt) {
     double lo, hi;
     if (x->kind == EK_IdentifierExpr) return TF(t, "'%s', a '%s'", ((FcIdentifierExpr*)x)->name, S_(t, xt));
-    if ((x->kind == EK_LiteralExpr || x->kind == EK_UnaryExpr) && NumberRange(t, x, &lo, &hi, 0) && lo == hi) return TF(t, "%.0f", lo);
+    if (xt != NULL && stIsNumber(xt) && (x->kind == EK_LiteralExpr || x->kind == EK_UnaryExpr) && NumberRange(t, x, &lo, &hi, 0) && lo == hi) return TF(t, "%.0f", lo);
     return TF(t, "a '%s'", S_(t, xt));
 }
 /* an element of a known type that is no string, for a `string[]` literal (it would become its text) */
@@ -1275,7 +1453,15 @@ static int LiteralValuesFit(FcTC* t, FcExpr* e, const FcST* v, const FcST* w, in
             return 0;
         }
         why = NumberWhy(t, xt, we, x);
-        if (why == NULL && !TypeFitsAt(t, xt, we, REL_VALUE, 0, NULL)) { all = -1; continue; }   /* (another kind - `[1, "x"]`: the literal is no literal of values; the rule of every array, and the run time) */
+        /* (a value of another kind - `[1, "z"]`, `['a']` for an array of int: known not to fit, the ArgumentException of the run time - an error here, like
+         * the string case; DECISIONS Nachtrag 22.12.2026 (5) "die strenge Variante". A raw buffer keeps its own conversion.) */
+        if (why == NULL && !we->raw && we->kind != STK_Word && (!TypeFitsAt(t, xt, we, REL_VALUE, 0, NULL) || (xt->kind == STK_Char && stIsNumber(we)))) {
+            ReportError(t, code, TF(t, "Cannot assign the array literal to %s of type '%s': its element %d (%s) is no %s - a literal takes only values of its element type%s",
+                what, S_(t, w), i, ElementText(t, x, xt), we->kind == STK_Float ? "number" : fcSKindLower[we->kind],
+                xt->kind == STK_Char && stIsNumber(we) ? TF(t, "; the code of a char is the cast 'x!%s'", fcSKindLower[we->kind]) : ""), line);
+            return 0;
+        }
+        if (why == NULL && !TypeFitsAt(t, xt, we, REL_VALUE, 0, NULL)) { all = -1; continue; }
         if (why != NULL) {
             ReportError(t, code, TF(t, "Cannot assign the array literal to %s of type '%s': its element %d (%s) - %s", what, S_(t, w), i,
                 ElementText(t, x, xt), why), line);
@@ -1284,6 +1470,27 @@ static int LiteralValuesFit(FcTC* t, FcExpr* e, const FcST* v, const FcST* w, in
     }
     (void)top;
     return all;
+}
+/* A literal for an array of a class: an element that is a number, a bool, a char or a string is no object of the class - known here, an error like the
+ * ArgumentException of the run time (false: reported). An interface or `class` takes what the run time lets in. */
+static bool LiteralObjectsFit(FcTC* t, FcExpr* e, const FcST* w, int line, const char* what, const char* code) {
+    FcList* els;
+    int i;
+    if (e == NULL || e->kind != EK_ArrayLiteralExpr || w->kind != STK_Array || w->element == NULL) return true;
+    els = ((FcArrayLiteralExpr*)e)->elements;
+    for (i = 0; i < els->count; i++) {
+        FcExpr* x = (FcExpr*)els->items[i];
+        const FcST* xt;
+        if (w->element->kind == STK_Array) { if (!LiteralObjectsFit(t, x, w->element, line, what, code)) return false; continue; }
+        if (w->element->kind != STK_Class || w->element->cls == NULL) return true;
+        xt = (const FcST*)fcDictGet(&t->numberTypes, x);
+        if (xt == NULL || xt->kind == STK_Undefined || RelOpen(xt) || !(stIsValueKind(xt) || xt->kind == STK_String)) continue;
+        if (TypeFitsAt(t, xt, w->element, REL_VALUE, 0, NULL)) continue;
+        ReportError(t, code, TF(t, "Cannot assign the array literal to %s of type '%s': its element %d (%s) is no %s - a literal takes only values of its element type",
+            what, S_(t, w), i, ElementText(t, x, xt), S_(t, w->element)), line);
+        return false;
+    }
+    return true;
 }
 /* parameter: the value is an argument, and this names the parameter (TC037 in place of TC034); NULL: it is not */
 static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr, const char* parameter) {
@@ -1296,7 +1503,16 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
                 name ? TF(t, "'%s'", name) : "The value", what, S_(t, target), name ? name : "x"), line);
         }
     }
+    /* (a `var` that counts as defined so far: reported when an assignment further down types it "may be undefined" - PinFlip) */
+    /* (not for an element of a `var` array: when its pin flips it is a plain array, and an element read of a plain array is not reported) */
+    if (target->nul == NUL_Defined && value->nul != NUL_Defined && value->nul != NUL_MayBeUndefined && PinLive(value) != NULL && !value->pin->array && value->kind != STK_Undefined) {
+        const char* name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : NULL;
+        PinSite(t, value->pin, true, false, TC_UndefinedCode, TF(t, "%s may be undefined, but %s is 'defined %s': it is checked at run time - give it a value that is defined, or write 'trust %s' if it certainly is",
+            name ? TF(t, "'%s'", name) : "The value", what, S_(t, target), name ? name : "x"), line);
+    }
     if (value->kind == STK_Undefined && target->nul == NUL_Defined) return;
+    if (valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && target->kind == STK_Array) LiteralTakesTarget(t, valueExpr, target);
+    CheckDefinedArray(t, value, target, line, what, valueExpr, parameter);
     if (value->kind == STK_Class && streq0(value->cls, "LambdaExpression") && target->kind == STK_Lambda && valueExpr != NULL) { fcSetAdd(t->rr->treeToCompiled, valueExpr); return; }
     if (valueExpr != NULL && valueExpr->kind == EK_LambdaExpr && value->kind == STK_Lambda && target->kind == STK_Lambda && value->params != NULL) {
         /* (a lambda literal's declared parameters are checked against its target where it is typed - InferLambda: once) */
@@ -1308,6 +1524,8 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
          * proven in range, TYPING 4.2, phase 3) */
         const FcST* inner = target;
         while (inner->kind == STK_Array && inner->element) inner = inner->element;
+        if (inner->kind == STK_Class && valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && target->kind == STK_Array
+            && !LiteralObjectsFit(t, valueExpr, target, line, what, code)) return;
         if ((inner->kind == STK_Class || inner->kind == STK_Object) && LiteralFits(t, valueExpr, value, target)) value = target;
         /* (a literal for an array of `any`: it is made without an element type - what an `any[]` is) */
         else if (valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && value->kind == STK_Array && target->kind == STK_Array && RelDeclaredAny(inner)) value = target;
@@ -1846,6 +2064,7 @@ static void ReportPendingVars(FcTC* t, FcDict* scope);
 static void Push(FcTC* t) { fcListAdd(TC_, t->scopes, fcDictNew(TC_, FC_KEY_STR)); }
 static void Pop(FcTC* t) {
     ReportPendingVars(t, (FcDict*)t->scopes->items[t->scopes->count - 1]);
+    PinFinish(t, (FcDict*)t->scopes->items[t->scopes->count - 1], false);
     t->scopes->count--;
     if (t->localTypes->count > t->scopes->count) t->localTypes->count = t->scopes->count;
 }
@@ -2018,7 +2237,22 @@ static const FcST* FindMember(FcTC* t, const FcST* receiver, const char* name);
 static const FcST* Lookup(FcTC* t, const char* name) {
     int i;
     const FcST* member;
-    for (i = t->scopes->count - 1; i >= 0; i--) { void* v; if (fcDictTry((FcDict*)t->scopes->items[i], name, &v)) return (const FcST*)v; }
+    for (i = t->scopes->count - 1; i >= 0; i--) {
+        void* v;
+        if (fcDictTry((FcDict*)t->scopes->items[i], name, &v)) {
+            /* (a `var` whose pin flipped: the state a loop or a branch put back is the one of before the flip) */
+            const FcST* s = (const FcST*)v;
+            if (s != NULL && s->pin != NULL && s->pin->flipped) {
+                if (!s->pin->array && stIsValueKind(s) && s->nul != NUL_MayBeUndefined && s->nul != NUL_Defined) return stWithNull(TC_, s, NUL_MayBeUndefined);
+                if (s->pin->array && s->kind == STK_Array && s->element != NULL && s->element->pin == s->pin && s->element->nul == NUL_Inferred) {
+                    FcST* plain = stCopy(TC_, s);
+                    plain->element = stWithNull(TC_, s->element, NUL_Unknown);
+                    return plain;
+                }
+            }
+            return s;
+        }
+    }
     if (t->cls != NULL && (member = FindMember(t, ThisClass(t), name)) != NULL) return member;
     return ST_DYNAMIC;
 }
@@ -2654,10 +2888,19 @@ static void CheckArguments(FcTC* t, FcList* parameters, FcList* args, FcList* ar
         const FcST* declared;
         const FcST* got;
         FcExpr* ae = (FcExpr*)argExprs->items[i];
+        if (parameter && parameter->byRef) {   /* (what is written through a `ref` is not seen here: a pinned `var` is typed "may be undefined") */
+            const FcST* given = (const FcST*)args->items[i];
+            if (given->pin != NULL) PinFlip(t, given->pin);
+        }
         if (!parameter || parameter->byRef) continue;
         if (parameter->type && parameter->type->lambdaSignature && parameter->type->lambdaSignature->isExpression) continue;
         declared = Declared(t, parameter->type, parameter->arrayRanks->count, map);
-        if (declared) CheckAssignable(t, (const FcST*)args->items[i], declared, ae->line, TF(t, "parameter '%s' of '%s'", parameter->name, callee), TC_ArgumentCode, ae);
+        if (declared) {
+            FcLambdaParam* outer = t->argParam;
+            t->argParam = parameter;
+            CheckAssignable(t, (const FcST*)args->items[i], declared, ae->line, TF(t, "parameter '%s' of '%s'", parameter->name, callee), TC_ArgumentCode, ae);
+            t->argParam = outer;
+        }
         /* (a parameter typed by a type parameter - `T item` with T a lambda type, `lambda<T> f` of a generic method: the call checks the lambda against the
          * type it has here, the method could not know it - DECISIONS Nachtrag 21.12.2026 (6), points 3 and 6) */
         if (declared && map && parameter->arrayRanks->count == 0 && TypeMentions(parameter->type, map, 0)) NoteLambdaStoreAs(t, ae, (const FcST*)args->items[i], declared, true);

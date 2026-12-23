@@ -1455,7 +1455,7 @@ FIRE_ERROR(E3030, PARSER, "Expected an overloadable operator after 'operator' ('
 FIRE_ERROR(E3031, PARSER, "'ref' parameters are only possible in methods and constructors")
 FIRE_ERROR(E3032, PARSER, "A 'ref' parameter cannot have a default value")
 FIRE_ERROR(E3033, PARSER, "Invalid assignment target")
-FIRE_ERROR(E3034, PARSER, "Expected 'in', 'of', 'from', 'under' or 'alive' after 'is'")
+FIRE_ERROR(E3034, PARSER, "Expected 'in', 'of', 'from', 'under', 'alive', 'temporary', 'local' or 'global' after 'is'")
 FIRE_ERROR(E3035, PARSER, "'try sync globals' does not exist")
 FIRE_ERROR(E3036, PARSER, "Expected 'sync', 'process' or a function call after 'try'")
 FIRE_ERROR(E3037, PARSER, "'.' at the start of an expression is only valid inside a 'with' block")
@@ -4348,7 +4348,7 @@ typedef struct { FcExpr h; FcExpr* from; FcExpr* to; } FcRangeExpr;
 /* bindName: the pattern `x is of T y` (SPEC 6) - the variable it binds where the test succeeded; the parser declares it before the statement and
  * assigns it in the condition (`x is of T && ((y = x!T) is alive)`), the type checker knows where it is bound */
 typedef struct { FcExpr h; FcExpr* operand; FcTypeRef* typeRef; const char* bindName; } FcIsOfExpr;
-typedef struct { FcExpr h; FcExpr* operand; FcExpr* ownerExpr; bool transitive; const char* place; } FcIsFromExpr;
+typedef struct { FcExpr h; FcExpr* operand; FcExpr* ownerExpr; bool transitive; const char* place; bool bare; } FcIsFromExpr;   /* bare: `x is local`, `x is global`, `x is temporary` (no `from`) */
 typedef struct { FcExpr h; FcExpr* inner; FcList* limits; } FcUntilExpr;
 typedef struct { FcExpr h; FcExpr* lambda; FcList* args; } FcAwaitOnExpr;
 typedef struct { FcExpr h; FcExpr* callee; FcList* args; FcList* typeArgs; FcList* argNames; bool awaited; bool dedicated; } FcCallExpr;
@@ -6513,6 +6513,8 @@ static bool DefinedAhead(FcParser* p, int offset) {
         at++;
         while (PeekAt(p, at)->type == TT_Dot && PeekAt(p, at + 1)->type == TT_Identifier) at += 2;
     } else return false;
+    /* (`defined Dog[] Kennel()`: a defined array as what a method or a property gives) */
+    if (PeekAt(p, at)->type == TT_LBracket && PeekAt(p, at + 1)->type == TT_RBracket && PeekAt(p, at + 2)->type == TT_Identifier) return true;
     return PeekAt(p, at)->type == TT_Identifier || PeekAt(p, at)->type == TT_Lt;
 }
 
@@ -9339,7 +9341,12 @@ static FcExpr* ParseRelationalOrIs(FcParser* p) {
             } else if (MatchWord(p, "alive")) {
                 /* (`x is alive`, SPEC 6: an IsFromExpr with the place "alive" - no owner, the walkers see the operand; bytecode IsFrom 4) */
                 left = (FcExpr*)FC_NEW(C_, FcIsFromExpr, .h = {EK_IsFromExpr, line}, .operand = left, .ownerExpr = mkUndefined(p, line), .place = "alive");
-            } else Error(p, "Expected 'in', 'of', 'from', 'under' or 'alive' after 'is'", Peek(p));
+            } else if (CheckWord(p, "temporary", 0) || CheckWord(p, "local", 0) || CheckWord(p, "global", 0)) {
+                /* (`x is temporary`, `x is local`, `x is global`, SPEC 6: words only after `is`. local and global ask what `is from local`/`is from global` ask;
+                 * temporary is bytecode IsFrom 5. `bare`: the checker refuses a value that has no owner) */
+                const char* place = Advance(p)->lexeme;
+                left = (FcExpr*)FC_NEW(C_, FcIsFromExpr, .h = {EK_IsFromExpr, line}, .operand = left, .ownerExpr = mkUndefined(p, line), .place = place, .bare = true);
+            } else Error(p, "Expected 'in', 'of', 'from', 'under', 'alive', 'temporary', 'local' or 'global' after 'is'", Peek(p));
         } else break;
     }
     return left;
@@ -11833,6 +11840,8 @@ typedef struct FcResolveResult {
     FcDict* overloadHints;         /* Expr* -> fc8 */
     FcDict* overloadArrayArgs;     /* Expr* (an argument of an overloaded call) -> FcLambdaParam*: the typed array parameter of the chosen overload - the argument is
                                     * typed as that parameter types it before the call, so that the run time finds the same overload (SPEC 5.4.3) */
+    FcDict* literalArrays;         /* Expr* (an array literal without a typed target: `var a = [1, 2]`, a literal that goes into `any`) -> FcLitArray*: the array
+                                    * is typed by its values right where it is made, a defined array when every element is defined (docs/spec/DEFINED_LITERALS.md) */
     FcDict* overloadExact;         /* Expr* (a call) -> FcMethodDecl*: the overload the types of a lambda chose - the call names it exactly, the run time knows a lambda
                                     * by the number of its parameters only */
     FcDict* receiverTypeArgs;      /* Expr* -> fc8 */
@@ -12448,6 +12457,7 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->fixedCoercions = fcDictNew(c, FC_KEY_PTR);
     res->overloadHints = fcDictNew(c, FC_KEY_PTR);
     res->overloadArrayArgs = fcDictNew(c, FC_KEY_PTR);
+    res->literalArrays = fcDictNew(c, FC_KEY_PTR);
     res->overloadExact = fcDictNew(c, FC_KEY_PTR);
     res->receiverTypeArgs = fcDictNew(c, FC_KEY_PTR);
     res->derivedDefined = fcDictNew(c, FC_KEY_PTR);
@@ -13590,6 +13600,10 @@ static void ValidateNonNull(FcResolver* r, FcTypeRef* type, int arrayRanks, int 
     anyLike = streq0(b, "any") || streq0(b, "class") || streq0(b, "var") || streq0(b, "undefined") || streq0(b, "lambda");
     classArray = arrayRanks > 0 && type->pointerDepth == 0 && ((type->lambdaSignature && !type->lambdaSignature->isSelector && !type->lambdaSignature->isExpression)
         || (type->lambdaSignature == NULL && !anyLike));
+    /* (the type of what a method or a property gives, arrayRanks -1: `defined int[]` is a defined array - there is no name to put the brackets after;
+     * the elements as for a declaration `defined int name[]`) */
+    if (arrayRanks < 0 && type->arrayRank == 1 && type->pointerDepth == 0 && (fcArrayElemOf(type) != 0 || (type->lambdaSignature == NULL && !anyLike))) return;
+    if (arrayRanks < 0) arrayRanks = 0;
     if (type->arrayRank > 0 || (arrayRanks > 0 && fcArrayElemOf(type) == 0 && !classArray))
         RERR(line, "'defined %s' is a value that is never undefined - an array of them is written 'defined %s name[]' (int, float, bool, char, byte, word)", b, b);
     if (arrayRanks == 0 && (type->lambdaSignature != NULL || anyLike || fcTrIsInferred(type)))
@@ -14065,7 +14079,7 @@ static void fcResolveMember(FcResolver* r, FcClassDecl* cd, FcStmt* member, FcLi
             FC_TRY(R_) {
                 if (md->returnType) {
                     gValidateTypeRef(r, md->returnType, md->h.line);
-                    gValidateNonNull(r, md->returnType, 0, md->h.line);
+                    gValidateNonNull(r, md->returnType, -1, md->h.line);
                 }
                 all = fcListCopy(R_, classTypeParamNames);
                 for (i = 0; i < methodTypeParamNames->count; i++) fcListAdd(R_, all, methodTypeParamNames->items[i]);
@@ -14098,7 +14112,7 @@ static void fcResolveMember(FcResolver* r, FcClassDecl* cd, FcStmt* member, FcLi
                 ADDERR(pd->h.line, "Property '%s' of class '%s' needs a type (use the type it holds, or 'any' if every type is allowed)", pd->name, cd->name);
             else {
                 gValidateTypeRef(r, pd->type, pd->h.line);
-                gValidateNonNull(r, pd->type, 0, pd->h.line);
+                gValidateNonNull(r, pd->type, -1, pd->h.line);
             }
             if (pd->getter) fcGuardedFunctionLike(r, fcListNew(R_), pd->getter, pd->isStatic);
             if (pd->setter) {
@@ -15269,6 +15283,74 @@ static uint32_t fcExprRecordHash(const void* a) {
     else if (x->kind == EK_MemberExpr) h = h * 31u + fbHash(((const FcMemberExpr*)x)->name, strlen(((const FcMemberExpr*)x)->name));
     return h;
 }
+
+/* ---- An array literal typed by its values (docs/spec/DEFINED_LITERALS.md): what the type checker found for a literal without a typed target ---- */
+typedef struct FcLitArray {
+    FcTypeRef* element;   /* the element type (int, float, bool, char, string, a class, an enum); NULL: the target types the literal, as before */
+    FcTypeRef* own;       /* the element type its values give (NULL: none - a mixed literal, an empty one), whatever types the literal in the end */
+    bool defined;         /* every element is a defined value, and nothing stores undefined through the `var` it was given to */
+    void* owner;          /* the type checker's pin of the `var` the literal was given to (NULL: none) */
+    bool ofVar;           /* the literal is what a `var` holds (`var a = [1, 2]`, `a = [3, 4]`): the array is typed by its values where it is made. A
+                           * literal that goes anywhere else without a typed target (`any a = [1, 2]`, an argument of `any`) is the array without
+                           * an element type it was before - ARRAY_OVERLOADS section 7 */
+} FcLitArray;
+
+/* ---- What a method does with an array parameter (DEFINED_LITERALS, the rule for parameters: a defined array is copied into an `int[]` parameter;
+ * "die Kopie entfaellt, wo bewiesen ist, dass die Methode nie in das Array schreibt und es nicht weitergibt"; where it writes, the call warns) ----
+ * By the text of the body: 0 - the parameter `name` is only read (`p[i]`, `p.Length`, `p.Count`, `foreach (x in p)`); 2 - an element is assigned
+ * (`p[i] = v`, `p[i] += v`, `p[i]++`, `&p[i]`); 1 - anything else names it (an argument, a receiver, a value that is stored, returned or captured).
+ * A local of the same name counts as the parameter: the answer is then the cautious one. */
+typedef struct FcArrayUse { const char* name; int total, benign, writes; } FcArrayUse;
+static bool fcIsIndexOfName(FcExpr* e, const char* name) {
+    return e != NULL && e->kind == EK_IndexExpr && ((FcIndexExpr*)e)->target != NULL && ((FcIndexExpr*)e)->target->kind == EK_IdentifierExpr
+        && streq0(((FcIdentifierExpr*)((FcIndexExpr*)e)->target)->name, name);
+}
+static void fcArrayUseVisit(void* self, FcNodeTag tag, void* node) {
+    FcArrayUse* u = (FcArrayUse*)self;
+    if (tag == FN_STMT) {
+        FcStmt* s = (FcStmt*)node;
+        if (s->kind == SK_ForeachStmt && ((FcForeachStmt*)s)->iterable != NULL && ((FcForeachStmt*)s)->iterable->kind == EK_IdentifierExpr
+            && streq0(((FcIdentifierExpr*)((FcForeachStmt*)s)->iterable)->name, u->name)) u->benign++;
+        if (s->kind == SK_VarDeclStmt && streq0(((FcVarDeclStmt*)s)->name, u->name)) u->total++;   /* (a local of the name: not proven) */
+        return;
+    }
+    if (tag == FN_LAMBDA_PARAM) { if (streq0(((FcLambdaParam*)node)->name, u->name)) u->total++; return; }
+    if (tag != FN_EXPR) return;
+    {
+        FcExpr* e = (FcExpr*)node;
+        switch (e->kind) {
+            case EK_IdentifierExpr: if (streq0(((FcIdentifierExpr*)e)->name, u->name)) u->total++; break;
+            case EK_IndexExpr: if (fcIsIndexOfName(e, u->name)) u->benign++; break;
+            case EK_MemberExpr: {
+                FcMemberExpr* m = (FcMemberExpr*)e;
+                if (m->target != NULL && m->target->kind == EK_IdentifierExpr && streq0(((FcIdentifierExpr*)m->target)->name, u->name)
+                    && (streq0(m->name, "Length") || streq0(m->name, "Count") || streq0(m->name, "length"))) u->benign++;
+                break;
+            }
+            case EK_AssignExpr: if (fcIsIndexOfName(((FcAssignExpr*)e)->target, u->name)) u->writes++; break;
+            case EK_IncDecExpr: if (fcIsIndexOfName(((FcIncDecExpr*)e)->target, u->name)) u->writes++; break;
+            case EK_UnaryExpr: if (((FcUnaryExpr*)e)->op == UOP_AddressOf && fcIsIndexOfName(((FcUnaryExpr*)e)->operand, u->name)) u->writes++; break;
+            case EK_CallExpr: {   /* (`p.Length()`/`p.Count()` are calls of a member: the receiver is passed on - not benign) */
+                FcCallExpr* call = (FcCallExpr*)e;
+                if (call->callee != NULL && call->callee->kind == EK_MemberExpr) {
+                    FcMemberExpr* m = (FcMemberExpr*)call->callee;
+                    if (m->target != NULL && m->target->kind == EK_IdentifierExpr && streq0(((FcIdentifierExpr*)m->target)->name, u->name)
+                        && (streq0(m->name, "Length") || streq0(m->name, "Count") || streq0(m->name, "length"))) u->benign--;
+                }
+                break;
+            }
+            default: break;
+        }
+    }
+}
+static int fcArrayParamUse(FcStmt* body, const char* name) {
+    FcArrayUse u;
+    if (body == NULL || name == NULL) return 1;
+    u.name = name; u.total = 0; u.benign = 0; u.writes = 0;
+    fcWalkStmt(body, fcArrayUseVisit, &u);
+    if (u.writes > 0) return 2;
+    return u.total == u.benign ? 0 : 1;
+}
 /* ---- (native/forge/resolver.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/typechecker.c ---- */
 /* native/forge/typechecker.c - port of src/fire.Compiler/TypeChecker.cs, TypeChecker.TakeLocal.cs and SetterClaims.cs (commit 6bc618e7), the
@@ -15293,6 +15375,7 @@ static const char* const fcSKindName[] = { "Dynamic", "Bool", "Int", "Float", "C
 typedef enum FcNull { NUL_Unknown, NUL_Defined, NUL_Inferred, NUL_MayBeUndefined } FcNull;
 
 typedef struct FcST FcST;
+struct FcVarPin;
 struct FcST {
     FcSKind kind;
     const char* cls;
@@ -15317,6 +15400,7 @@ struct FcST {
     bool closedArray;   /* an array of int, float, bool or char that has its element type for good (declared so, or `new int[n]`; not a literal): CheckArrayKeepsType */
     int elemBits;       /* closedArray: the width written for its elements (`int[8] a[]`: 8), 0: none */
     const FcTypeRef* lambdaRef;   /* a lambda type of a declaration (lambdaShape): the type as written, for the run-time check of a store into it (lambdaStores) */
+    struct FcVarPin* pin;         /* the type of a `var` (and of the elements of a `var` given an array literal): typed once, at its statement - FcVarPin, typechecker1.c */
 };
 #define ST_INIT(k) { (k), NULL, NULL, -1, NULL, NULL, NULL, NULL, false, NULL, false, false, 0, NUL_Unknown, 0, false }
 static const FcST fcSTDynamic = ST_INIT(STK_Dynamic);
@@ -15630,6 +15714,9 @@ typedef struct FcTC {
     FcDict unseenNames, unseenCtors, stringLiterals, baseClasses;
     FcDict exprTypes;             /* Expr* -> FcST* */
     FcDict numberTypes;           /* Expr* -> FcST* of a number, a char or a word (TYPING phase 3: the range a value certainly has, NumberRange) */
+    FcList* pins;                 /* FcVarPin*: the `var`s whose scope is still open (PinFinish) */
+    FcLambdaParam* argParam;      /* CheckArguments: the parameter the argument being checked goes into (the warning for a defined array, TC059) */
+    FcDict* paramBodies;          /* LambdaParam* -> the body of its method (FcStmt*), NULL until made (ParamArrayUse) */
     const char* relValueName;     /* the name of the value CheckClassAssignable asks TypeFitsAt about, for a hint (`copy!byte[] ints`) */
     bool cutStore;                /* the store of a compound assignment (`b += x`): a width cuts there like its arithmetic - no cast is wanted (TYPING 4.2.1) */
     FcList* loopRanges;           /* FcLoopRange*: the counters of the `for` loops around (`for (var i = 0; i < n; i++)` - i is 0 or more in the body; NumberRange) */
@@ -15702,7 +15789,8 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
     warningAlways = streq0(code, TC_UnitLossCode) || streq0(code, TC_AssignInConditionCode) || streq0(code, TC_SwitchMissingCode) || streq0(code, TC_SetterClaimCode)
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
-        || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode);
+        || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode)
+        || streq0(code, "TC058") || streq0(code, "TC059");
     d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, TnFileOf(TC_, t->source), 0);
     fcListAdd(TC_, t->diagnostics, d);
 }
@@ -16695,6 +16783,180 @@ static void NoteDynamicElementStore(FcTC* t, const FcST* array, const FcST* valu
     NoteDynamicWidthStore(t, array->element, array->closedArray ? array->elemBits : 0, value, valueExpr);
 }
 static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr, const char* parameter);
+
+/* ---- A `var` is typed once, at its statement (DECISIONS Nachtrag 22.12.2026: "Wird var x jemals = undefined gesetzt oder auf einen wert, von dem wir
+ * nicht sicher wissen, dass er defined ist, wird es automatisch undefined typisiert, nicht defined. Das heisst, dass ab dem var statement klar ist, ob x
+ * defined oder undefined werte enthalten kann. Da soll nichts kippen."; docs/spec/DEFINED_LITERALS.md) ----
+ * The checker walks the code once, in its order. A `var` given a defined value starts as defined (its pin is not flipped) and stays so until an
+ * assignment gives it a value that is not certainly defined: then the pin flips - for good, and for the code before it too: what the checker let pass
+ * because the variable counted as defined (a use where `defined` is declared) was held back as a site of the pin and is reported now. A `var` given an
+ * array literal is the same for its elements: the literal is a defined array unless a store through the variable (`a[i] = x`, `a = other`) gives a
+ * value that is not certainly defined - then it is a plain array from its statement on (FcLitArray.defined, which the compiler reads). What one pinned
+ * variable gives another (`var y = x`, `a[0] = x`, `[x, y]`) hangs on the first: its flip flips the other. */
+enum { PIN_Report, PIN_Lit };
+typedef struct FcPinSite { int kind; bool whenFlipped, error; const char* code; const char* message; int line, source; void* ptr; } FcPinSite;
+typedef struct FcVarPin {
+    const char* name;
+    FcDict* scope;
+    bool flipped;      /* it is typed "may be undefined" (an array: a plain array) */
+    bool open;         /* a value: it was given one of which nothing is known (no `defined`, no undefined seen - `buffer.length`, a native function): the
+                        * variable is as unknown as before, nothing is reported for it, and it is no defined value for others; undefined still flips it */
+    bool array;        /* the `var` holds an array */
+    FcList* lits;      /* FcLitArray*: the literals given to the variable - defined arrays while the pin is not flipped */
+    FcList* sites;     /* FcPinSite* */
+    FcList* dependents;   /* FcVarPin* */
+} FcVarPin;
+static FcVarPin* PinNew(FcTC* t, const char* name, bool array) {
+    FcVarPin* pin = (FcVarPin*)fcAlloc(TC_, sizeof *pin);
+    memset(pin, 0, sizeof *pin);
+    pin->name = name; pin->array = array;
+    pin->scope = (FcDict*)t->scopes->items[t->scopes->count - 1];
+    pin->lits = fcListNew(TC_); pin->sites = fcListNew(TC_); pin->dependents = fcListNew(TC_);
+    fcListAdd(TC_, t->pins, pin);
+    return pin;
+}
+static void PinFlip(FcTC* t, FcVarPin* pin);
+static void PinSiteRun(FcTC* t, FcPinSite* site) {
+    int previous = t->source;
+    if (site->kind == PIN_Lit) {
+        FcLitArray* lit = (FcLitArray*)site->ptr;
+        lit->defined = false;
+        if (lit->owner != NULL) PinFlip(t, (FcVarPin*)lit->owner);
+        return;
+    }
+    t->source = site->source;
+    if (site->error) ReportError(t, site->code, site->message, site->line);
+    else Report(t, site->code, site->message, site->line);
+    t->source = previous;
+}
+static void PinFlip(FcTC* t, FcVarPin* pin) {
+    void* cur;
+    int i;
+    if (pin == NULL || pin->flipped) return;
+    pin->flipped = true;
+    for (i = 0; i < pin->lits->count; i++) ((FcLitArray*)pin->lits->items[i])->defined = false;
+    if (fcDictTry(pin->scope, pin->name, &cur) && cur != NULL && ((const FcST*)cur)->pin == pin) {
+        const FcST* type = (const FcST*)cur;
+        if (pin->array && type->kind == STK_Array && type->element != NULL) {
+            FcST* plain = stCopy(TC_, type);
+            plain->element = stWithNull(TC_, type->element, NUL_Unknown);
+            fcDictPut(pin->scope, pin->name, plain);
+        } else if (!pin->array) fcDictPut(pin->scope, pin->name, (void*)stWithNull(TC_, type, NUL_MayBeUndefined));
+    }
+    for (i = 0; i < pin->sites->count; i++) if (((FcPinSite*)pin->sites->items[i])->whenFlipped) PinSiteRun(t, (FcPinSite*)pin->sites->items[i]);
+    for (i = 0; i < pin->dependents->count; i++) PinFlip(t, (FcVarPin*)pin->dependents->items[i]);
+}
+/* the variable is given a value of which nothing is known: it counts as defined no longer (the literals that took it as defined are plain arrays) */
+static void PinOpen(FcTC* t, FcVarPin* pin) {
+    void* cur;
+    int i;
+    if (pin == NULL || pin->flipped || pin->open) return;
+    if (pin->array) { PinFlip(t, pin); return; }
+    pin->open = true;
+    if (fcDictTry(pin->scope, pin->name, &cur) && cur != NULL && ((const FcST*)cur)->pin == pin) fcDictPut(pin->scope, pin->name, (void*)stWithNull(TC_, (const FcST*)cur, NUL_Unknown));
+    for (i = 0; i < pin->sites->count; i++) if (((FcPinSite*)pin->sites->items[i])->kind == PIN_Lit) PinSiteRun(t, (FcPinSite*)pin->sites->items[i]);
+    for (i = 0; i < pin->dependents->count; i++) PinOpen(t, (FcVarPin*)pin->dependents->items[i]);
+}
+static void PinSite(FcTC* t, FcVarPin* pin, bool whenFlipped, bool error, const char* code, const char* message, int line) {
+    FcPinSite* site = (FcPinSite*)fcAlloc(TC_, sizeof *site);
+    memset(site, 0, sizeof *site);
+    site->kind = PIN_Report; site->whenFlipped = whenFlipped; site->error = error; site->code = code; site->message = message; site->line = line; site->source = t->source;
+    fcListAdd(TC_, pin->sites, site);
+}
+/* the scope of a pin ends (all: the end of the check): what was held back for the case that it never flips is reported */
+static void PinFinish(FcTC* t, FcDict* scope, bool all) {
+    int i, k, kept = 0;
+    if (t->pins == NULL) return;
+    for (i = 0; i < t->pins->count; i++) {
+        FcVarPin* pin = (FcVarPin*)t->pins->items[i];
+        if (!all && pin->scope != scope) { t->pins->items[kept++] = pin; continue; }
+        if (!pin->flipped) for (k = 0; k < pin->sites->count; k++) if (!((FcPinSite*)pin->sites->items[k])->whenFlipped) PinSiteRun(t, (FcPinSite*)pin->sites->items[k]);
+    }
+    t->pins->count = kept;
+}
+/* a pin that still counts: the value is defined as far as its `var` is */
+static FcVarPin* PinLive(const FcST* type) { return type != NULL && type->pin != NULL && !type->pin->flipped ? type->pin : NULL; }
+/* Is the value certainly defined, as an element of a literal or a value stored through a pinned `var`? *on: the pin it hangs on (NULL: none) */
+static bool CertainlyDefined(const FcST* type, FcExpr* e, FcVarPin** on) {
+    *on = NULL;
+    if (type == NULL || type->kind == STK_Undefined || type->nul == NUL_MayBeUndefined) return false;
+    if (type->nul == NUL_Defined) return true;
+    if (type->pin != NULL) { if (type->pin->flipped || type->pin->open) return false; *on = type->pin; return true; }
+    if (type->nul == NUL_Inferred) return true;
+    if (e == NULL) return false;
+    switch (e->kind) {
+        case EK_LiteralExpr: return ((FcLiteralExpr*)e)->value.kind != VK_Undefined;
+        case EK_InterpolatedStringExpr: case EK_NewExpr: case EK_NewArrayExpr: case EK_NewBufferExpr: case EK_ArrayLiteralExpr: case EK_LambdaExpr: return true;
+        case EK_BinaryExpr: return stIsValueKind(type) || type->kind == STK_String;
+        case EK_UnaryExpr: return ((FcUnaryExpr*)e)->op == UOP_Trust;
+        /* (`Mode.On`, `Ns.Mode.On`: a value of the enum itself) */
+        case EK_MemberExpr: {
+            FcExpr* target = ((FcMemberExpr*)e)->target;
+            const char* name = target->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)target)->name : target->kind == EK_MemberExpr ? ((FcMemberExpr*)target)->name : NULL;
+            const char* last;
+            if (type->kind != STK_Enum || type->cls == NULL || name == NULL) return false;
+            last = strrchr(type->cls, '.');
+            return streq0(name, type->cls) || streq0(name, last ? last + 1 : type->cls);
+        }
+        default: return false;
+    }
+}
+/* the state of an array as far as `defined` goes: 0 a plain array (or not known), 1 a defined one, 2 one of a `var` that counts as defined (its pin) */
+static int ArrayDefinedState(const FcST* a) {
+    if (a == NULL || a->kind != STK_Array || a->element == NULL || a->element->kind == STK_Array || RelOpen(a->element)) return 0;
+    if (a->element->nul == NUL_Defined) return 1;
+    return a->element->nul == NUL_Inferred && PinLive(a->element) != NULL && a->element->pin->array ? 2 : 0;
+}
+static int ParamArrayUse(FcTC* t, FcLambdaParam* p);
+#define TC_PlainToDefinedCode "TC057"
+#define TC_DefinedCopyCode "TC058"
+#define TC_DefinedArgCopyCode "TC059"
+/* A literal that goes into a typed array is made for it (the declaration types it, as before): no array of its own type (FcLitArray.element) */
+static void LiteralTakesTarget(FcTC* t, FcExpr* e, const FcST* target) {
+    FcLitArray* lit;
+    FcList* els;
+    int i;
+    if (e == NULL || e->kind != EK_ArrayLiteralExpr || target == NULL || target->kind != STK_Array) return;
+    if ((lit = (FcLitArray*)fcDictGet(t->rr->literalArrays, e)) != NULL) lit->element = NULL;
+    if (target->element == NULL || target->element->kind != STK_Array) return;
+    els = ((FcArrayLiteralExpr*)e)->elements;
+    for (i = 0; i < els->count; i++) LiteralTakesTarget(t, (FcExpr*)els->items[i], target->element);
+}
+/* The rules for an array and `defined` (DECISIONS Nachtrag 22.12.2026, point 4: "B muss natuerlich bleiben wie es ist. Wenn die kopie nichts veraendert,
+ * kopieren wir implizit, sonst verlangen wir explizit (defined array kopiert implizit in undefined array - umgekehrt nicht)"): a plain array that is held
+ * somewhere (a variable, a field, an element) does not go into a defined declaration - TC057, an error; a defined array of a `var` that goes into a
+ * plain declaration is copied - TC058, a warning; into a parameter of a method that writes into its array - TC059, a warning (the method changes the copy). */
+static void CheckDefinedArray(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, FcExpr* valueExpr, const char* parameter) {
+    int state;
+    const char* name;
+    if (valueExpr == NULL || valueExpr->kind == EK_ArrayLiteralExpr || value->kind != STK_Array || target->kind != STK_Array) return;
+    if (value->element == NULL || target->element == NULL || RelOpen(target->element) || target->element->kind == STK_Array || RelOpen(value->element)) return;
+    if (value->element->kind != target->element->kind) return;
+    state = ArrayDefinedState(value);
+    name = valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : valueExpr->kind == EK_MemberExpr ? ((FcMemberExpr*)valueExpr)->name : NULL;
+    if (target->element->nul == NUL_Defined) {
+        const char* message;
+        if (state == 1 || !(valueExpr->kind == EK_IdentifierExpr || valueExpr->kind == EK_MemberExpr || valueExpr->kind == EK_IndexExpr)) return;
+        message = TF(t, "%s is a plain array ('%s'), but %s is a defined array ('defined %s'): the array would have to change for everyone who holds it - write 'copy %s' (a copy that becomes the defined array), or declare the array 'defined' where it is made",
+            name ? TF(t, "'%s'", name) : "The value", S_(t, stWithNull(TC_, value, NUL_Unknown)), what, S_(t, target), name ? name : "x");
+        if (state == 2) PinSite(t, value->element->pin, true, true, TC_PlainToDefinedCode, message, line);
+        else ReportError(t, TC_PlainToDefinedCode, message, line);
+        return;
+    }
+    if (state == 0) return;
+    if (parameter != NULL) {
+        const char* message;
+        if (t->argParam == NULL || ParamArrayUse(t, t->argParam) != 2) return;
+        message = TF(t, "%s is a defined array and %s is a plain '%s' that the method writes into: the method gets a copy, the array of the caller does not change - declare the parameter 'defined', or give the method an array declared with its type ('int a[] = ...')",
+            name ? TF(t, "'%s'", name) : "The argument", what, S_(t, target));
+        if (state == 2) PinSite(t, value->element->pin, false, false, TC_DefinedArgCopyCode, message, line);
+        else Report(t, TC_DefinedArgCopyCode, message, line);
+        return;
+    }
+    if (state == 2)
+        PinSite(t, value->element->pin, false, false, TC_DefinedCopyCode, TF(t, "'%s' is a defined array (its literal holds no undefined) and %s is a plain '%s': it is copied - give '%s' its type where it is declared ('%s %s[] = [...]') if one array is meant",
+            value->element->pin->name, what, S_(t, target), value->element->pin->name, fcSKindLower[value->element->kind == STK_Class || value->element->kind == STK_Enum ? STK_Class : value->element->kind], value->element->pin->name), line);
+}
 static void TnAssign(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, FcExpr* valueExpr);   /* (typechecker_next.c: TYPING phase 0) */
 static void CheckAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
     CheckAssignableAt(t, value, target, line, what, code, valueExpr, streq0(code, TC_ArgumentCode) ? what : NULL);
@@ -16719,7 +16981,7 @@ static bool LiteralFits(FcTC* t, FcExpr* e, const FcST* v, const FcST* w) {
 static const char* ElementText(FcTC* t, FcExpr* x, const FcST* xt) {
     double lo, hi;
     if (x->kind == EK_IdentifierExpr) return TF(t, "'%s', a '%s'", ((FcIdentifierExpr*)x)->name, S_(t, xt));
-    if ((x->kind == EK_LiteralExpr || x->kind == EK_UnaryExpr) && NumberRange(t, x, &lo, &hi, 0) && lo == hi) return TF(t, "%.0f", lo);
+    if (xt != NULL && stIsNumber(xt) && (x->kind == EK_LiteralExpr || x->kind == EK_UnaryExpr) && NumberRange(t, x, &lo, &hi, 0) && lo == hi) return TF(t, "%.0f", lo);
     return TF(t, "a '%s'", S_(t, xt));
 }
 /* an element of a known type that is no string, for a `string[]` literal (it would become its text) */
@@ -16754,7 +17016,15 @@ static int LiteralValuesFit(FcTC* t, FcExpr* e, const FcST* v, const FcST* w, in
             return 0;
         }
         why = NumberWhy(t, xt, we, x);
-        if (why == NULL && !TypeFitsAt(t, xt, we, REL_VALUE, 0, NULL)) { all = -1; continue; }   /* (another kind - `[1, "x"]`: the literal is no literal of values; the rule of every array, and the run time) */
+        /* (a value of another kind - `[1, "z"]`, `['a']` for an array of int: known not to fit, the ArgumentException of the run time - an error here, like
+         * the string case; DECISIONS Nachtrag 22.12.2026 (5) "die strenge Variante". A raw buffer keeps its own conversion.) */
+        if (why == NULL && !we->raw && we->kind != STK_Word && (!TypeFitsAt(t, xt, we, REL_VALUE, 0, NULL) || (xt->kind == STK_Char && stIsNumber(we)))) {
+            ReportError(t, code, TF(t, "Cannot assign the array literal to %s of type '%s': its element %d (%s) is no %s - a literal takes only values of its element type%s",
+                what, S_(t, w), i, ElementText(t, x, xt), we->kind == STK_Float ? "number" : fcSKindLower[we->kind],
+                xt->kind == STK_Char && stIsNumber(we) ? TF(t, "; the code of a char is the cast 'x!%s'", fcSKindLower[we->kind]) : ""), line);
+            return 0;
+        }
+        if (why == NULL && !TypeFitsAt(t, xt, we, REL_VALUE, 0, NULL)) { all = -1; continue; }
         if (why != NULL) {
             ReportError(t, code, TF(t, "Cannot assign the array literal to %s of type '%s': its element %d (%s) - %s", what, S_(t, w), i,
                 ElementText(t, x, xt), why), line);
@@ -16763,6 +17033,27 @@ static int LiteralValuesFit(FcTC* t, FcExpr* e, const FcST* v, const FcST* w, in
     }
     (void)top;
     return all;
+}
+/* A literal for an array of a class: an element that is a number, a bool, a char or a string is no object of the class - known here, an error like the
+ * ArgumentException of the run time (false: reported). An interface or `class` takes what the run time lets in. */
+static bool LiteralObjectsFit(FcTC* t, FcExpr* e, const FcST* w, int line, const char* what, const char* code) {
+    FcList* els;
+    int i;
+    if (e == NULL || e->kind != EK_ArrayLiteralExpr || w->kind != STK_Array || w->element == NULL) return true;
+    els = ((FcArrayLiteralExpr*)e)->elements;
+    for (i = 0; i < els->count; i++) {
+        FcExpr* x = (FcExpr*)els->items[i];
+        const FcST* xt;
+        if (w->element->kind == STK_Array) { if (!LiteralObjectsFit(t, x, w->element, line, what, code)) return false; continue; }
+        if (w->element->kind != STK_Class || w->element->cls == NULL) return true;
+        xt = (const FcST*)fcDictGet(&t->numberTypes, x);
+        if (xt == NULL || xt->kind == STK_Undefined || RelOpen(xt) || !(stIsValueKind(xt) || xt->kind == STK_String)) continue;
+        if (TypeFitsAt(t, xt, w->element, REL_VALUE, 0, NULL)) continue;
+        ReportError(t, code, TF(t, "Cannot assign the array literal to %s of type '%s': its element %d (%s) is no %s - a literal takes only values of its element type",
+            what, S_(t, w), i, ElementText(t, x, xt), S_(t, w->element)), line);
+        return false;
+    }
+    return true;
 }
 /* parameter: the value is an argument, and this names the parameter (TC037 in place of TC034); NULL: it is not */
 static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr, const char* parameter) {
@@ -16775,7 +17066,16 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
                 name ? TF(t, "'%s'", name) : "The value", what, S_(t, target), name ? name : "x"), line);
         }
     }
+    /* (a `var` that counts as defined so far: reported when an assignment further down types it "may be undefined" - PinFlip) */
+    /* (not for an element of a `var` array: when its pin flips it is a plain array, and an element read of a plain array is not reported) */
+    if (target->nul == NUL_Defined && value->nul != NUL_Defined && value->nul != NUL_MayBeUndefined && PinLive(value) != NULL && !value->pin->array && value->kind != STK_Undefined) {
+        const char* name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : NULL;
+        PinSite(t, value->pin, true, false, TC_UndefinedCode, TF(t, "%s may be undefined, but %s is 'defined %s': it is checked at run time - give it a value that is defined, or write 'trust %s' if it certainly is",
+            name ? TF(t, "'%s'", name) : "The value", what, S_(t, target), name ? name : "x"), line);
+    }
     if (value->kind == STK_Undefined && target->nul == NUL_Defined) return;
+    if (valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && target->kind == STK_Array) LiteralTakesTarget(t, valueExpr, target);
+    CheckDefinedArray(t, value, target, line, what, valueExpr, parameter);
     if (value->kind == STK_Class && streq0(value->cls, "LambdaExpression") && target->kind == STK_Lambda && valueExpr != NULL) { fcSetAdd(t->rr->treeToCompiled, valueExpr); return; }
     if (valueExpr != NULL && valueExpr->kind == EK_LambdaExpr && value->kind == STK_Lambda && target->kind == STK_Lambda && value->params != NULL) {
         /* (a lambda literal's declared parameters are checked against its target where it is typed - InferLambda: once) */
@@ -16787,6 +17087,8 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
          * proven in range, TYPING 4.2, phase 3) */
         const FcST* inner = target;
         while (inner->kind == STK_Array && inner->element) inner = inner->element;
+        if (inner->kind == STK_Class && valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && target->kind == STK_Array
+            && !LiteralObjectsFit(t, valueExpr, target, line, what, code)) return;
         if ((inner->kind == STK_Class || inner->kind == STK_Object) && LiteralFits(t, valueExpr, value, target)) value = target;
         /* (a literal for an array of `any`: it is made without an element type - what an `any[]` is) */
         else if (valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && value->kind == STK_Array && target->kind == STK_Array && RelDeclaredAny(inner)) value = target;
@@ -17325,6 +17627,7 @@ static void ReportPendingVars(FcTC* t, FcDict* scope);
 static void Push(FcTC* t) { fcListAdd(TC_, t->scopes, fcDictNew(TC_, FC_KEY_STR)); }
 static void Pop(FcTC* t) {
     ReportPendingVars(t, (FcDict*)t->scopes->items[t->scopes->count - 1]);
+    PinFinish(t, (FcDict*)t->scopes->items[t->scopes->count - 1], false);
     t->scopes->count--;
     if (t->localTypes->count > t->scopes->count) t->localTypes->count = t->scopes->count;
 }
@@ -17497,7 +17800,22 @@ static const FcST* FindMember(FcTC* t, const FcST* receiver, const char* name);
 static const FcST* Lookup(FcTC* t, const char* name) {
     int i;
     const FcST* member;
-    for (i = t->scopes->count - 1; i >= 0; i--) { void* v; if (fcDictTry((FcDict*)t->scopes->items[i], name, &v)) return (const FcST*)v; }
+    for (i = t->scopes->count - 1; i >= 0; i--) {
+        void* v;
+        if (fcDictTry((FcDict*)t->scopes->items[i], name, &v)) {
+            /* (a `var` whose pin flipped: the state a loop or a branch put back is the one of before the flip) */
+            const FcST* s = (const FcST*)v;
+            if (s != NULL && s->pin != NULL && s->pin->flipped) {
+                if (!s->pin->array && stIsValueKind(s) && s->nul != NUL_MayBeUndefined && s->nul != NUL_Defined) return stWithNull(TC_, s, NUL_MayBeUndefined);
+                if (s->pin->array && s->kind == STK_Array && s->element != NULL && s->element->pin == s->pin && s->element->nul == NUL_Inferred) {
+                    FcST* plain = stCopy(TC_, s);
+                    plain->element = stWithNull(TC_, s->element, NUL_Unknown);
+                    return plain;
+                }
+            }
+            return s;
+        }
+    }
     if (t->cls != NULL && (member = FindMember(t, ThisClass(t), name)) != NULL) return member;
     return ST_DYNAMIC;
 }
@@ -18133,10 +18451,19 @@ static void CheckArguments(FcTC* t, FcList* parameters, FcList* args, FcList* ar
         const FcST* declared;
         const FcST* got;
         FcExpr* ae = (FcExpr*)argExprs->items[i];
+        if (parameter && parameter->byRef) {   /* (what is written through a `ref` is not seen here: a pinned `var` is typed "may be undefined") */
+            const FcST* given = (const FcST*)args->items[i];
+            if (given->pin != NULL) PinFlip(t, given->pin);
+        }
         if (!parameter || parameter->byRef) continue;
         if (parameter->type && parameter->type->lambdaSignature && parameter->type->lambdaSignature->isExpression) continue;
         declared = Declared(t, parameter->type, parameter->arrayRanks->count, map);
-        if (declared) CheckAssignable(t, (const FcST*)args->items[i], declared, ae->line, TF(t, "parameter '%s' of '%s'", parameter->name, callee), TC_ArgumentCode, ae);
+        if (declared) {
+            FcLambdaParam* outer = t->argParam;
+            t->argParam = parameter;
+            CheckAssignable(t, (const FcST*)args->items[i], declared, ae->line, TF(t, "parameter '%s' of '%s'", parameter->name, callee), TC_ArgumentCode, ae);
+            t->argParam = outer;
+        }
         /* (a parameter typed by a type parameter - `T item` with T a lambda type, `lambda<T> f` of a generic method: the call checks the lambda against the
          * type it has here, the method could not know it - DECISIONS Nachtrag 21.12.2026 (6), points 3 and 6) */
         if (declared && map && parameter->arrayRanks->count == 0 && TypeMentions(parameter->type, map, 0)) NoteLambdaStoreAs(t, ae, (const FcST*)args->items[i], declared, true);
@@ -18844,6 +19171,7 @@ static void GuardForeachVariable(FcTC* t, FcForeachStmt* fe, const FcST* iterabl
 
 /* ---- declaration-site variance (TYPING 3.2): `interface I<out T>` - T only where a value comes out, `interface I<in T>` - only where one goes in ---- */
 #define TC_VarianceCode "TC052"
+#define TC_NoOwnerCode "TC060"
 /* the variance of the k-th type parameter of the interface `name` (0 none, 1 out, 2 in); 0 for a class */
 static int InterfaceVariance(FcTC* t, const char* name, int k) {
     FcInterfaceDecl* id = (FcInterfaceDecl*)fcDictGet(&t->interfaces, name);
@@ -19135,6 +19463,45 @@ static FcNull fcInitNull(bool noInit, FcNull initNull) {
     return initNull == NUL_Defined || initNull == NUL_Inferred ? NUL_Inferred : initNull;
 }
 
+/* The type of a `var` at its statement (FcVarPin, typechecker1.c): a value or an object that is certainly defined counts as defined until an assignment
+ * says otherwise - for the whole scope then; one that is not is "may be undefined" from the start, whatever is assigned later. A `var` given an array: its
+ * literals are defined arrays while nothing that may be undefined is stored through it. */
+static bool CertainlyDefinedObject(const FcST* value);
+static const FcST* PinVarType(FcTC* t, FcVarDeclStmt* v, const FcST* type, const FcST* init) {
+    FcVarPin* pin;
+    FcVarPin* on = NULL;
+    FcST* r;
+    if (type->kind == STK_Array) {
+        FcLitArray* lit = v->initializer->kind == EK_ArrayLiteralExpr ? (FcLitArray*)fcDictGet(t->rr->literalArrays, v->initializer) : NULL;
+        if (type->element == NULL) return type;
+        if (lit != NULL) lit->ofVar = true;
+        pin = PinNew(t, v->name, true);
+        r = stCopy(TC_, type);
+        r->pin = pin;
+        if (lit != NULL && lit->element != NULL && lit->defined) {
+            FcST* element = stCopy(TC_, type->element);
+            element->nul = NUL_Inferred; element->pin = pin;
+            r->element = element;
+            fcListAdd(TC_, pin->lits, lit);
+            lit->owner = pin;
+        } else pin->flipped = true;   /* (as plain or as defined as what it was given: nothing to decide) */
+        return r;
+    }
+    if (!(stIsValueKind(type) || HoldsUndefinedAsObject(type))) return type;
+    pin = PinNew(t, v->name, false);
+    r = stCopy(TC_, type);
+    r->pin = pin;
+    if (stIsValueKind(type) ? init->nul == NUL_MayBeUndefined || init->kind == STK_Undefined : !CertainlyDefinedObject(init)) {
+        pin->flipped = true;
+        if (stIsValueKind(type) || init->nul == NUL_MayBeUndefined) r->nul = NUL_MayBeUndefined;
+        return r;
+    }
+    /* (a value of which nothing is known - `buffer.length`, the result of a native function: the variable is as unknown as it was) */
+    if (stIsValueKind(type) && (!(init->nul == NUL_Defined || init->nul == NUL_Inferred) || (init->pin != NULL && init->pin->open))) { pin->open = true; r->nul = NUL_Unknown; }
+    if (init->nul != NUL_Defined && (on = PinLive(init)) != NULL) fcListAdd(TC_, on->dependents, pin);
+    return r;
+}
+
 static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
     const FcST* declared = Declared(t, v->type, v->arrayRanks->count, NULL);
     const FcST* init = v->initializer ? InferExpected(t, v->initializer, declared) : ST_DYNAMIC;
@@ -19182,6 +19549,7 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
                 type = demanded;
             } else type = stWithUnit(TC_, type, NULL, false);
         }
+        if (!v->isGenerated && !v->isPattern && !pending && v->arrayRanks->count == 0 && v->initializer != NULL) type = PinVarType(t, v, type, init);
         Declare(t, v->name, type);
         if (type->kind == STK_Float && v->initializer && v->initializer->kind == EK_ConditionalExpr) fcDictPut(t->rr->unitChecks, v->initializer, (void*)"#any");
         if (pending) {
@@ -19967,6 +20335,68 @@ static const FcST* InferNameMethodRef(FcTC* t, FcIdentifierExpr* id);
 static void CheckCast(FcTC* t, const FcST* operand, const FcST* target, int line);
 static void CheckSizeKind(FcTC* t, const FcST* size, const char* what, int line);
 
+/* ---- An array literal without a typed target is an array of its elements' type, a defined one when every element is a defined value
+ * (docs/spec/DEFINED_LITERALS.md section 2; with a typed target the target decides - LiteralTakesTarget) ---- */
+/* the element type the run time types the literal with; NULL: none (it stays an array without an element type, as before) - a mixed literal, `any`, a
+ * lambda, an array, a word; numbers whose unit is not known here or differs (a typed array converts or refuses them), a width wider than the program's */
+static FcTypeRef* LiteralElementRef(FcTC* t, const FcST* joined, FcList* types) {
+    FcST* e;
+    const FcU* unit = NULL;
+    int i;
+    if (joined == NULL || joined->typeParam != NULL) return NULL;
+    switch (joined->kind) {
+        case STK_Int: case STK_Float:
+            for (i = 0; i < types->count; i++) {
+                const FcST* x = (const FcST*)types->items[i];
+                if (x->kind == STK_Undefined) continue;
+                if (!stIsNumber(x) || x->unit == NULL || x->unitIsDimension || x->wide != 0 || x->anyUnit) return NULL;
+                if (unit == NULL) unit = x->unit;
+                else if (!fcUEquals(unit, x->unit)) return NULL;
+            }
+            if (unit == NULL) return NULL;
+            e = stCopy(TC_, joined);
+            e->raw = false; e->bits = 0; e->wide = 0; e->unit = unit; e->unitIsDimension = false; e->anyUnit = false; e->nul = NUL_Unknown; e->pin = NULL;
+            return ContextParamType(t, e);
+        case STK_Bool: case STK_Char: case STK_String: case STK_Enum:
+            e = stCopy(TC_, joined); e->nul = NUL_Unknown; e->pin = NULL;
+            return ContextParamType(t, e);
+        case STK_Class:
+            if (joined->cls == NULL || streq0(joined->cls, "LambdaExpression")) return NULL;
+            e = stCopy(TC_, joined); e->nul = NUL_Unknown; e->pin = NULL;
+            return ContextParamType(t, e);
+        default: return NULL;
+    }
+}
+static const FcST* LiteralArrayType(FcTC* t, FcArrayLiteralExpr* al, FcList* types, const FcST* joined) {
+    FcLitArray* lit = (FcLitArray*)fcDictGet(t->rr->literalArrays, al);
+    FcST* element;
+    FcST* r;
+    int i;
+    if (lit == NULL) {
+        FcTypeRef* ref = al->elements->count > 0 ? LiteralElementRef(t, joined, types) : NULL;
+        lit = (FcLitArray*)fcAlloc(TC_, sizeof *lit);
+        memset(lit, 0, sizeof *lit);
+        lit->own = ref; lit->element = ref; lit->defined = ref != NULL;
+        for (i = 0; i < al->elements->count && lit->defined; i++) {
+            FcVarPin* on;
+            if (!CertainlyDefined((const FcST*)types->items[i], (FcExpr*)al->elements->items[i], &on)) lit->defined = false;
+            else if (on != NULL) {   /* (as defined as the `var` it reads) */
+                FcPinSite* site = (FcPinSite*)fcAlloc(TC_, sizeof *site);
+                memset(site, 0, sizeof *site);
+                site->kind = PIN_Lit; site->whenFlipped = true; site->ptr = lit;
+                fcListAdd(TC_, on->sites, site);
+            }
+        }
+        fcDictPut(t->rr->literalArrays, al, lit);
+    }
+    if (lit->own == NULL || RelOpen(joined)) return stArrayOf(TC_, joined);
+    element = stCopy(TC_, joined);
+    element->nul = lit->defined ? NUL_Defined : NUL_Unknown;
+    element->pin = NULL;
+    r = (FcST*)stArrayOf(TC_, element);
+    return r;
+}
+
 static const FcST* InferCore(FcTC* t, FcExpr* expr) {
     int i;
     switch (expr->kind) {
@@ -20070,7 +20500,16 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             if (!stIsDynamic(to) && to->kind != STK_Int) Report(t, TC_AssignCode, TF(t, "A range goes from a whole number to a whole number, not '%s'", S_(t, to)), range->to->line);
             return stArrayOf(TC_, stWithUnit(TC_, ST_INT, from->kind == STK_Int ? from->unit : NULL, false));
         }
-        case EK_IsFromExpr: Infer(t, ((FcIsFromExpr*)expr)->operand); Infer(t, ((FcIsFromExpr*)expr)->ownerExpr); return ST_BOOL;
+        case EK_IsFromExpr: {
+            FcIsFromExpr* ifr = (FcIsFromExpr*)expr;
+            const FcST* ot = Infer(t, ifr->operand);
+            Infer(t, ifr->ownerExpr);
+            /* `x is temporary`, `x is local`, `x is global` of a value that has no owner (a number, a bool, a char, a text, an enum value): an error where the
+             * type is known - behind `any` the test is false at run time (DECISIONS, Nachtrag 22.12.2026 (4), point 2) */
+            if (ifr->bare && ot && (stIsValueKind(ot) || ot->kind == STK_String || ot->kind == STK_Enum))
+                ReportError(t, TC_NoOwnerCode, TF(t, "'is %s' asks who owns a value, but a value of type '%s' has no owner (only objects, arrays, buffers and lambdas have one) - the test would always be false", ifr->place, S_(t, ot)), expr->line);
+            return ST_BOOL;
+        }
         case EK_UnitCoerceExpr: case EK_TypeCoerceExpr: {
             FcCoercionInfo info;
             if (expr->kind == EK_TypeCoerceExpr && ((FcTypeCoerceExpr*)expr)->cut && ((FcTypeCoerceExpr*)expr)->targetTypeKeyword < 0) return InferCutFromTarget(t, (FcTypeCoerceExpr*)expr);
@@ -20098,7 +20537,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcList* els = ((FcArrayLiteralExpr*)expr)->elements;
             FcList* types = fcListNew(TC_);
             for (i = 0; i < els->count; i++) fcListAdd(TC_, types, (void*)Infer(t, (FcExpr*)els->items[i]));
-            return stArrayOf(TC_, Join(t, types, expr));
+            return LiteralArrayType(t, (FcArrayLiteralExpr*)expr, types, Join(t, types, expr));
         }
         case EK_NewArrayExpr: {
             FcNewArrayExpr* na = (FcNewArrayExpr*)expr;
@@ -20302,6 +20741,7 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     if (u->op == UOP_LogicalNot && u->operand->kind == EK_BinaryExpr && ((FcBinaryExpr*)u->operand)->op == BOP_Eq) t->negatedEquality = u->operand;
     operand = Infer(t, u->operand);
     t->negatedEquality = negatedBefore;
+    if (u->op == UOP_AddressOf && operand->pin != NULL) PinFlip(t, operand->pin);   /* (what is written through the pointer is not seen here) */
     if (u->op == UOP_Dereference && NeverKind(operand, true))
         ReportError(t, TC_KindCode, TF(t, "'*' needs a pointer, not a value of type '%s': the dereference always fails at run time", S_(t, operand)), u->h.line);
     if (u->op == UOP_LogicalNot) CheckBoolValue(t, operand, u->operand, "!", u->h.line);
@@ -20709,6 +21149,70 @@ static void CheckOperatorText(FcTC* t, const FcST* receiver, const char* name, i
     if (first) CheckNumberAsText(t, index, ST_STRING, TF(t, "parameter '%s' of 'operator%s' of '%s'", first, OperatorText(t, name), S_(t, receiver)), line);
 }
 
+/* an object, a string, an enum value that is certainly there: everything but `undefined` and what is known to be possibly undefined (a value of
+ * these kinds is not tracked further - TC022 says only what is known) */
+static bool CertainlyDefinedObject(const FcST* value) { return value->kind != STK_Undefined && value->nul != NUL_MayBeUndefined && !(value->pin != NULL && value->pin->flipped && !value->pin->array); }
+/* An assignment to a pinned `var`, or to an element through one (`a[i] = x`): true - the variable keeps the type of its statement; a value that is not
+ * certainly defined flips its pin (PinFlip: "may be undefined" for the whole scope). */
+static bool PinAssign(FcTC* t, FcAssignExpr* a, const FcST* value, const FcST* indexedTarget) {
+    FcVarPin* pin = NULL;
+    FcVarPin* on = NULL;
+    const FcST* held = NULL;
+    bool certain;
+    int i;
+    if (a->target->kind == EK_IndexExpr) {
+        if (indexedTarget == NULL || indexedTarget->kind != STK_Array || (pin = indexedTarget->pin) == NULL || !pin->array) return false;
+        if (pin->flipped) return true;
+        certain = CertainlyDefined(value, a->value, &on);
+        if (!certain) PinFlip(t, pin);
+        else if (on != NULL && on != pin) fcListAdd(TC_, on->dependents, pin);
+        return true;
+    }
+    if (a->target->kind != EK_IdentifierExpr) return false;
+    for (i = t->scopes->count - 1; i >= 0; i--) {
+        void* cur;
+        if (fcDictTry((FcDict*)t->scopes->items[i], ((FcIdentifierExpr*)a->target)->name, &cur)) { pin = cur ? ((const FcST*)cur)->pin : NULL; held = (const FcST*)cur; break; }
+    }
+    if (pin == NULL) return false;
+    if (pin->array) {
+        FcLitArray* lit = a->value->kind == EK_ArrayLiteralExpr ? (FcLitArray*)fcDictGet(t->rr->literalArrays, a->value) : NULL;
+        if (lit != NULL && lit->own != NULL) {
+            /* (a `var` has no declaration that types an array at run time: the literal is typed by its values, where they are of the variable's
+             * element type - and as defined as the variable is) */
+            const FcST* own = Infer(t, a->value);
+            const FcST* cur = Lookup(t, pin->name);
+            if (own->kind == STK_Array && own->element && cur->kind == STK_Array && cur->element && own->element->kind == cur->element->kind
+                && (own->element->kind != STK_Class || streq0(own->element->cls, cur->element->cls))) {
+                lit->element = lit->own; lit->ofVar = true;
+                if (pin->flipped) lit->defined = false;
+                else if (!lit->defined) PinFlip(t, pin);
+                else { fcListAdd(TC_, pin->lits, lit); lit->owner = pin; }
+            } else if (!pin->flipped) PinFlip(t, pin);
+            return true;
+        }
+        if (pin->flipped) return true;
+        if (value->kind == STK_Array && value->element != NULL && value->element->nul == NUL_Defined) return true;
+        if (value->kind == STK_Array && (on = PinLive(value->element)) != NULL && on->array) { if (on != pin) fcListAdd(TC_, on->dependents, pin); return true; }
+        PinFlip(t, pin);
+        return true;
+    }
+    if (pin->flipped) return true;
+    if (stIsValueKind(held)) {   /* (a value: whatever is not known to be defined may be undefined, as for a declared variable) */
+        certain = value->nul == NUL_Defined || (value->nul == NUL_Inferred && (value->pin == NULL || !value->pin->flipped));
+        on = PinLive(value);
+        /* (nothing known of the value: the variable is as unknown, from its statement on - no report, and no defined value for others) */
+        /* (a variable that began with a value of which nothing is known: as before, its state follows the assignments - undefined still flips it) */
+        if (pin->open && value->kind != STK_Undefined && value->nul != NUL_MayBeUndefined && !(value->pin != NULL && value->pin->flipped)) {
+            if (on != NULL && on != pin) fcListAdd(TC_, on->dependents, pin);
+            return false;
+        }
+        if (value->nul != NUL_Defined && value->pin != NULL && value->pin->open) certain = false;
+    } else { certain = CertainlyDefinedObject(value); on = PinLive(value); }
+    if (!certain) PinFlip(t, pin);
+    else if (on != NULL && on != pin && value->nul != NUL_Defined) fcListAdd(TC_, on->dependents, pin);
+    return true;
+}
+
 static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     const FcST* target;
     const FcST* value;
@@ -20786,7 +21290,8 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
         FcTypeRef* localType = LocalType(t, ((FcIdentifierExpr*)a->target)->name);
         if (localType) GuardLocalValue(t, a->value, value, target, localType, ((FcIdentifierExpr*)a->target)->name);
     }
-    if (a->target->kind == EK_IdentifierExpr && stIsValueKind(target) && target->nul != NUL_Defined)
+    if (PinAssign(t, a, value, indexedTarget)) { /* a `var`: typed at its statement - nothing changes here but its pin */ }
+    else if (a->target->kind == EK_IdentifierExpr && stIsValueKind(target) && target->nul != NUL_Defined)
         for (i = t->scopes->count - 1; i >= 0; i--) {
             void* cur;
             if (fcDictTry((FcDict*)t->scopes->items[i], ((FcIdentifierExpr*)a->target)->name, &cur)) {
@@ -20795,7 +21300,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
                 break;
             }
         }
-    if (a->target->kind == EK_IdentifierExpr && HoldsUndefinedAsObject(target) && target->nul != NUL_Defined)
+    else if (a->target->kind == EK_IdentifierExpr && HoldsUndefinedAsObject(target) && target->nul != NUL_Defined)
         for (i = t->scopes->count - 1; i >= 0; i--) {
             void* cur;
             if (fcDictTry((FcDict*)t->scopes->items[i], ((FcIdentifierExpr*)a->target)->name, &cur)) {
@@ -24894,6 +25399,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->baseClasses, FC_KEY_STR);
     fcDictInit(c, &t->exprTypes, FC_KEY_PTR);
     fcDictInit(c, &t->numberTypes, FC_KEY_PTR);
+    t->pins = fcListNew(c);
     fcDictInit(c, &t->fieldOwner, FC_KEY_PTR);
     fcDictInit(c, &t->otherFieldNames, FC_KEY_STR);
     fcDictInit(c, &t->fieldBad, FC_KEY_PTR);
@@ -24941,6 +25447,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
         if (t->source >= t->reportFrom) { CheckLambdaReturnTypes(t, stmt); CheckTypeArguments(t, stmt); }
     }
     ReportPendingVars(t, (FcDict*)t->scopes->items[0]);
+    PinFinish(t, NULL, true);
     ReportStoredTemporaries(t);
     CheckBlockTakeLocals(t, program);
     TnFlushParserNotes(t);
@@ -25942,6 +26449,29 @@ static void Derive(FcTC* t, FcResolveResult* resolved) {
 
 /* the types of the expressions (TypeChecker._exprTypes: what a write of a field gave, DeriveFields) */
 static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type) { if (t->deriveDefined) fcDictPut(&t->exprTypes, expr, (void*)type); }
+
+/* ---- what a method does with an array parameter (fcArrayParamUse, resolver.c): the body of the method a parameter belongs to ---- */
+static void ParamBodiesVisit(void* self, FcNodeTag tag, void* node) {
+    FcTC* t = (FcTC*)self;
+    int i;
+    if (tag != FN_STMT || ((FcStmt*)node)->kind != SK_MethodDecl) return;
+    {
+        FcMethodDecl* m = (FcMethodDecl*)node;
+        if (m->body == NULL || m->params == NULL) return;
+        for (i = 0; i < m->params->count; i++) fcDictPut(t->paramBodies, m->params->items[i], m->body);
+    }
+}
+/* 0: the method only reads the array, 1: it passes it on or it is not known, 2: it writes into it */
+static int ParamArrayUse(FcTC* t, FcLambdaParam* p) {
+    void* body;
+    int i;
+    if (t->paramBodies == NULL) {
+        t->paramBodies = fcDictNew(TC_, FC_KEY_PTR);
+        for (i = 0; i < t->program->count; i++) fcWalkStmt((FcStmt*)t->program->items[i], ParamBodiesVisit, t);
+    }
+    if (p == NULL || !fcDictTry(t->paramBodies, p, &body)) return 1;
+    return fcArrayParamUse((FcStmt*)body, p->name);
+}
 /* ---- (native/forge/typechecker4.c ends: native/forge/typechecker3.c) ---- */
 /* ---- (native/forge/typechecker3.c ends: native/forge/typechecker2.c) ---- */
 /* ---- (native/forge/typechecker2.c ends: native/forge/typechecker1.c) ---- */
@@ -26190,6 +26720,9 @@ FIRE_FEATURE(Base, 1, "everything up to format version 2 of the program file: th
 FIRE_FEATURE(CheckedWidths, 2, "the checking casts and stores of TYPING phase 3 (21.12.2026): ConvertWidth with flag 16, CoerceType with the tag bit 0x40 - a value that does not fit throws")
 FIRE_FEATURE(CheckedElements, 3, "the run-time checks of TYPING phase 4 (21.12.2026): CheckElementWidth - a number stored through an array whose type is not known must fit the element's width; CheckLambdaTypes - a lambda going into a lambda declaration must take the types of its parameters")
 FIRE_FEATURE(FullTypeOverloads, 4, "overloads by the full type of each parameter (22.12.2026, docs/spec/ARRAY_OVERLOADS.md): an overload descriptor carries the signature and the run-time test behind its kind (\\x07, \\x08); with it the type argument texts of 22.12.2026 (an array type 'int[]', a lambda type 'lambda/2', a written 'any') and TypeArray with a rank above 1")
+
+FIRE_FEATURE(DefinedArrays, 5, "a defined array and a plain declaration (22.12.2026, docs/spec/DEFINED_LITERALS.md): TypeArray of rank 1 copies a defined array into a plain declaration and refuses a plain one for a defined declaration instead of converting the array in place; the bits above its rank are the mode of the site (0x10 a parameter, 0x20 a parameter that is only read, 0x40 an array literal typed by its values)")
+FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORARY.md): IsFrom with the mode 5, `x is temporary`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -26457,6 +26990,9 @@ FIRE_FEATURE(CheckedWidths, 2, "the checking casts and stores of TYPING phase 3 
 FIRE_FEATURE(CheckedElements, 3, "the run-time checks of TYPING phase 4 (21.12.2026): CheckElementWidth - a number stored through an array whose type is not known must fit the element's width; CheckLambdaTypes - a lambda going into a lambda declaration must take the types of its parameters")
 FIRE_FEATURE(FullTypeOverloads, 4, "overloads by the full type of each parameter (22.12.2026, docs/spec/ARRAY_OVERLOADS.md): an overload descriptor carries the signature and the run-time test behind its kind (\\x07, \\x08); with it the type argument texts of 22.12.2026 (an array type 'int[]', a lambda type 'lambda/2', a written 'any') and TypeArray with a rank above 1")
 
+FIRE_FEATURE(DefinedArrays, 5, "a defined array and a plain declaration (22.12.2026, docs/spec/DEFINED_LITERALS.md): TypeArray of rank 1 copies a defined array into a plain declaration and refuses a plain one for a defined declaration instead of converting the array in place; the bits above its rank are the mode of the site (0x10 a parameter, 0x20 a parameter that is only read, 0x40 an array literal typed by its values)")
+FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORARY.md): IsFrom with the mode 5, `x is temporary`")
+
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
 FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */
@@ -26542,6 +27078,9 @@ FIRE_FEATURE(CheckedWidths, 2, "the checking casts and stores of TYPING phase 3 
 FIRE_FEATURE(CheckedElements, 3, "the run-time checks of TYPING phase 4 (21.12.2026): CheckElementWidth - a number stored through an array whose type is not known must fit the element's width; CheckLambdaTypes - a lambda going into a lambda declaration must take the types of its parameters")
 FIRE_FEATURE(FullTypeOverloads, 4, "overloads by the full type of each parameter (22.12.2026, docs/spec/ARRAY_OVERLOADS.md): an overload descriptor carries the signature and the run-time test behind its kind (\\x07, \\x08); with it the type argument texts of 22.12.2026 (an array type 'int[]', a lambda type 'lambda/2', a written 'any') and TypeArray with a rank above 1")
 
+FIRE_FEATURE(DefinedArrays, 5, "a defined array and a plain declaration (22.12.2026, docs/spec/DEFINED_LITERALS.md): TypeArray of rank 1 copies a defined array into a plain declaration and refuses a plain one for a defined declaration instead of converting the array in place; the bits above its rank are the mode of the site (0x10 a parameter, 0x20 a parameter that is only read, 0x40 an array literal typed by its values)")
+FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORARY.md): IsFrom with the mode 5, `x is temporary`")
+
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
 FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */
@@ -26620,6 +27159,9 @@ FIRE_FEATURE(Base, 1, "everything up to format version 2 of the program file: th
 FIRE_FEATURE(CheckedWidths, 2, "the checking casts and stores of TYPING phase 3 (21.12.2026): ConvertWidth with flag 16, CoerceType with the tag bit 0x40 - a value that does not fit throws")
 FIRE_FEATURE(CheckedElements, 3, "the run-time checks of TYPING phase 4 (21.12.2026): CheckElementWidth - a number stored through an array whose type is not known must fit the element's width; CheckLambdaTypes - a lambda going into a lambda declaration must take the types of its parameters")
 FIRE_FEATURE(FullTypeOverloads, 4, "overloads by the full type of each parameter (22.12.2026, docs/spec/ARRAY_OVERLOADS.md): an overload descriptor carries the signature and the run-time test behind its kind (\\x07, \\x08); with it the type argument texts of 22.12.2026 (an array type 'int[]', a lambda type 'lambda/2', a written 'any') and TypeArray with a rank above 1")
+
+FIRE_FEATURE(DefinedArrays, 5, "a defined array and a plain declaration (22.12.2026, docs/spec/DEFINED_LITERALS.md): TypeArray of rank 1 copies a defined array into a plain declaration and refuses a plain one for a defined declaration instead of converting the array in place; the bits above its rank are the mode of the site (0x10 a parameter, 0x20 a parameter that is only read, 0x40 an array literal typed by its values)")
+FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORARY.md): IsFrom with the mode 5, `x is temporary`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -26704,6 +27246,9 @@ FIRE_FEATURE(Base, 1, "everything up to format version 2 of the program file: th
 FIRE_FEATURE(CheckedWidths, 2, "the checking casts and stores of TYPING phase 3 (21.12.2026): ConvertWidth with flag 16, CoerceType with the tag bit 0x40 - a value that does not fit throws")
 FIRE_FEATURE(CheckedElements, 3, "the run-time checks of TYPING phase 4 (21.12.2026): CheckElementWidth - a number stored through an array whose type is not known must fit the element's width; CheckLambdaTypes - a lambda going into a lambda declaration must take the types of its parameters")
 FIRE_FEATURE(FullTypeOverloads, 4, "overloads by the full type of each parameter (22.12.2026, docs/spec/ARRAY_OVERLOADS.md): an overload descriptor carries the signature and the run-time test behind its kind (\\x07, \\x08); with it the type argument texts of 22.12.2026 (an array type 'int[]', a lambda type 'lambda/2', a written 'any') and TypeArray with a rank above 1")
+
+FIRE_FEATURE(DefinedArrays, 5, "a defined array and a plain declaration (22.12.2026, docs/spec/DEFINED_LITERALS.md): TypeArray of rank 1 copies a defined array into a plain declaration and refuses a plain one for a defined declaration instead of converting the array in place; the bits above its rank are the mode of the site (0x10 a parameter, 0x20 a parameter that is only read, 0x40 an array literal typed by its values)")
+FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORARY.md): IsFrom with the mode 5, `x is temporary`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -27743,16 +28288,25 @@ static FcConst* DefinedZeroOf(FcComp* cm, const FcTypeRef* type) {
 }
 
 static void EmitWidthIfNeeded(FcComp* target, int widthCode, const char* unit);
+/* the mode of a TypeArray (the bits above the rank, feature level 5): a parameter - a fresh argument is nobody else's; a parameter of a method proven
+ * only to read the array - a defined array stays; an array literal typed by its values */
+#define TA_Param (1 << 20)
+#define TA_Keep (2 << 20)
+#define TA_Literal (4 << 20)
 static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass* owner, const char** text);
+/* the typing before a store into a field named `name` (the hint by the name; the store itself checks with the field's own declaration and makes
+ * the copy of a defined array for a plain field, owned by the object - vmFieldStore, FieldArrayCheck): nothing is copied here */
+static int FieldStoreWidth(FcComp* cm, const char* name) { int w = fcRpFieldWidth(cm, name); return (w & 0x10000) != 0 && ((w >> 8) & 0xFF) == 1 ? w | TA_Keep : w; }
 static FcList* OverloadSigsOf(FcComp* cm, FcList* parms, FcRtClass* owner);
 static const char* OverloadSigOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner);
 
-static void EmitVariableTyping(FcComp* cm, int width, const char* unit, FcTypeRef* arrayElem, int arrayRank) {
+static void EmitVariableTypingMode(FcComp* cm, int width, const char* unit, FcTypeRef* arrayElem, int arrayRank, int mode) {
     const char* text = NULL;
     int code;
-    if (arrayElem != NULL && (code = ClassArrayCode(cm, arrayElem, arrayRank, cm->enclosingClass, &text)) != 0) EmitWidthIfNeeded(cm, code, text);
-    else EmitWidthIfNeeded(cm, width, unit);
+    if (arrayElem != NULL && (code = ClassArrayCode(cm, arrayElem, arrayRank, cm->enclosingClass, &text)) != 0) EmitWidthIfNeeded(cm, arrayRank == 1 ? code | mode : code, text);
+    else EmitWidthIfNeeded(cm, (width & 0x10000) != 0 && ((width >> 8) & 0xFF) == 1 ? width | mode : width, unit);
 }
+static void EmitVariableTyping(FcComp* cm, int width, const char* unit, FcTypeRef* arrayElem, int arrayRank) { EmitVariableTypingMode(cm, width, unit, arrayElem, arrayRank, 0); }
 
 static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass* owner, const char** text) {
     *text = NULL;
@@ -28082,7 +28636,7 @@ static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr,
         fcChunkOp(c, compiler->chunk, OP_CallProtoWithThis);
         fcChunkU16(c, compiler->chunk, protoIdx);
         fcChunkByte(c, compiler->chunk, 0);
-        EmitWidthIfNeeded(compiler, fcRpFieldWidth(compiler, si->field), fcRpFieldUnit(compiler, si->field));
+        EmitWidthIfNeeded(compiler, FieldStoreWidth(compiler, si->field), fcRpFieldUnit(compiler, si->field));
         fcChunkOp(c, compiler->chunk, OP_SetStaticFieldOnInit);
         fcChunkU16(c, compiler->chunk, E_str(compiler, si->cls->name));
         fcChunkU16(c, compiler->chunk, E_str(compiler, si->field));
@@ -29120,7 +29674,9 @@ static uint32_t RefMaskOf(FcComp* cm, FcList* parms) {
 static void EmitCheckUnitIfNeeded(FcComp* target, const char* unit);
 static void EmitStoreVariable(FcComp* cm, const FcResolvedRef* local);
 
-static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms) {
+/* body: the body the parameters belong to (fcArrayParamUse: an array parameter it only reads keeps a defined array, another one gets a copy); NULL: not
+ * known - a copy; keepAll: a wrapper that only passes its arguments on (a method reference) */
+static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms, FcStmt* body, bool keepAll) {
     FcCtx* c = CC_;
     int i;
     (void)cm;
@@ -29138,14 +29694,20 @@ static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms) {
         FcLambdaParam* p = (FcLambdaParam*)parms->items[i];
         int arrayCode, paramClassArray;
         const char* paramClassText = NULL;
+        bool copies = false;
         if (p->byRef || p->arrayRanks->count == 0 || (p->type && fcUnitDemandOf(c, p->type) != NULL)) continue;
         arrayCode = p->type ? fcTrArrayWidthCode(p->type, p->arrayRanks->count) : 0;
         paramClassArray = ClassArrayCode(inner, p->type, p->arrayRanks->count, inner->enclosingClass, &paramClassText);
         if (arrayCode != 0 || paramClassArray != 0) {
             E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
-            if (paramClassArray != 0) EmitWidthIfNeeded(inner, paramClassArray, paramClassText);
-            else EmitWidthIfNeeded(inner, arrayCode, NULL);
+            {
+                int mode = p->arrayRanks->count == 1 ? TA_Param | (keepAll || fcArrayParamUse(body, p->name) == 0 ? TA_Keep : 0) : 0;
+                if (paramClassArray != 0) EmitWidthIfNeeded(inner, paramClassArray | mode, paramClassText);
+                else EmitWidthIfNeeded(inner, arrayCode | mode, NULL);
+                copies = mode != 0 && (mode & TA_Keep) == 0;
+            }
             E_op(inner, OP_StoreLocal); E_u16(inner, 0); E_u16(inner, i);
+            if (copies) { E_op(inner, OP_ClaimToScope); E_u16(inner, 0); E_u8(inner, 1); }   /* (the copy of a defined array belongs to the call) */
             E_op(inner, OP_Pop);
         }
     }
@@ -29232,10 +29794,15 @@ static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms) {
 static void EmitWidthIfNeeded(FcComp* target, int widthCode, const char* unit) {
     if (widthCode == 0) return;
     if ((widthCode & 0x10000) != 0) {
+        int rank = (widthCode >> 8) & 0xFF, mode = (widthCode >> 20) & 0x7;
         E_op(target, OP_TypeArray);
-        if (((widthCode >> 8) & 0xFF) > 1 || (widthCode & 0x3F) == AE_Untyped) fcChunkUseFeature(target->chunk, FC_LEVEL_FullTypeOverloads);   /* (an array of arrays carries the type of its elements) */
+        if (rank > 1 || (widthCode & 0x3F) == AE_Untyped) fcChunkUseFeature(target->chunk, FC_LEVEL_FullTypeOverloads);   /* (an array of arrays carries the type of its elements) */
+        /* (a defined array and a plain declaration: a copy, nothing in place - an older VM would convert the array of the caller; the mode of the
+         * site in the bits above the rank: TA_Param, TA_Keep, TA_Literal - docs/spec/DEFINED_LITERALS.md, BYTECODE.md level 5) */
+        if (rank == 1 && (widthCode & 0x3F) != AE_U8 && (widthCode & 0x3F) != AE_Word && (widthCode & 0x3F) != AE_Untyped) fcChunkUseFeature(target->chunk, FC_LEVEL_DefinedArrays);
+        else mode = 0;
         E_u8(target, widthCode & 0xFF);
-        E_u8(target, (widthCode >> 8) & 0xFF);
+        E_u8(target, rank | (mode << 4));
         E_u16(target, unit == NULL ? 0xFFFF : E_str(target, unit));
         return;
     }
@@ -29340,7 +29907,7 @@ static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcB
     }
     for (i = 0; i < parms->count; i++) fcChunkMarkLocalName(c, inner->chunk, 0, i, ((FcLambdaParam*)parms->items[i])->name);
     if (typeParams && typeParams->count > 0) E_op(inner, OP_TakeCallTypeArgs);
-    EmitLambdaParamChecks(cm, inner, parms);
+    EmitLambdaParamChecks(cm, inner, parms, (FcStmt*)body, false);
     for (i = 0; i < body->statements->count; i++) CompileStmt(inner, (FcStmt*)body->statements->items[i]);
     EmitLoadConst(inner, fcMakeUndefined(c));
     EmitReturnGuard(inner);
@@ -29539,7 +30106,7 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
     if (headerLine > 0) fcChunkMarkLine(c, inner->chunk, CurrentSourceIndex(inner), headerLine);
     if (ctor) {
         for (i = 0; i < ctor->params->count; i++) fcChunkMarkLocalName(c, inner->chunk, 0, i, ((FcLambdaParam*)ctor->params->items[i])->name);
-        EmitLambdaParamChecks(cm, inner, ctor->params);
+        EmitLambdaParamChecks(cm, inner, ctor->params, NULL, false);
     }
     if (rc->base != NULL) {
         FcList* baseArgs = ctor ? ctor->baseArgs : NULL;
@@ -29559,7 +30126,7 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
         if (TryGetConstantInitializer(initProto, &constant)) {
             if (!fieldsMayBeTouched && constant->kind == CK_Undefined) continue;
             EmitLoadConst(inner, constant);
-            EmitWidthIfNeeded(inner, fcRpFieldWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
+            EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
             E_op(inner, OP_SetFieldOnThis);
             E_u16(inner, E_str(inner, fieldName));
             continue;
@@ -29569,7 +30136,7 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
         E_op(inner, OP_CallProtoWithThis);
         E_u16(inner, protoIdx);
         E_u8(inner, 0);
-        EmitWidthIfNeeded(inner, fcRpFieldWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
+        EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
         E_op(inner, OP_SetFieldOnThis);
         E_u16(inner, E_str(inner, fieldName));
         fieldsMayBeTouched = true;
@@ -29647,7 +30214,8 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
                 }
                 EmitWidthIfNeeded(cm, widthCode, vd->type ? fcUnitDemandOf(c, vd->type) : NULL);
             }
-            if (vd->initializer != NULL ? MayBeUnclaimed(cm, vd->initializer) : autoArrayAlloc) EmitClaimToScope(cm, 0, true, false);
+            /* (a declared array of rank 1: a defined array given to a plain declaration is a copy - it belongs to this scope, like a fresh value) */
+            if (vd->initializer != NULL ? MayBeUnclaimed(cm, vd->initializer) || (vd->arrayRanks->count == 1 && vd->type != NULL && !fcTrIsInferred(vd->type)) : autoArrayAlloc) EmitClaimToScope(cm, 0, true, false);
             fcChunkMarkDeclaredName(c, CH_, E_here(cm), vd->name);
             E_op(cm, OP_DeclareLocal);
             if (vd->initializer != NULL) EmitReleaseTemps(cm, vd->initializer);
@@ -29668,8 +30236,10 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
                 if (cm->returnArray) {
                     const char* returnArrayText = NULL;
                     int returnArrayCode;
-                    if ((returnArrayCode = ClassArrayCode(cm, cm->returnArray, cm->returnArrayRank, cm->enclosingClass, &returnArrayText)) != 0) EmitWidthIfNeeded(cm, returnArrayCode, returnArrayText);
-                    else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(cm->returnArray, cm->returnArrayRank), fcUnitDemandOf(c, cm->returnArray));
+                    /* (TA_Param: an array of the returning call itself is nobody else's - it becomes what the return type says in place, without a copy) */
+                    int returnMode = cm->returnArrayRank == 1 ? TA_Param : 0;
+                    if ((returnArrayCode = ClassArrayCode(cm, cm->returnArray, cm->returnArrayRank, cm->enclosingClass, &returnArrayText)) != 0) EmitWidthIfNeeded(cm, returnArrayCode | returnMode, returnArrayText);
+                    else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(cm->returnArray, cm->returnArrayRank) | returnMode, fcUnitDemandOf(c, cm->returnArray));
                 }
             } else EmitLoadConst(cm, fcMakeUndefined(c));
             EmitReturnGuard(cm);
@@ -30427,8 +30997,9 @@ static void CompileExpr(FcComp* cm, FcExpr* expr) {
             int rank = p->arrayRanks->count;
             int classCode = ClassArrayCode(cm, p->type, rank, cm->enclosingClass, &text);
             if ((classCode & 0x3F) == AE_Untyped) classCode = 0;   /* (an `any[]` parameter types nothing) */
-            if (classCode != 0) EmitWidthIfNeeded(cm, classCode, text);
-            else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(p->type, rank), fcUnitDemandOf(CC_, p->type));
+            /* (TA_Keep: whether a defined array is copied is the business of the parameter it goes to) */
+            if (classCode != 0) EmitWidthIfNeeded(cm, rank == 1 ? classCode | TA_Keep : classCode, text);
+            else EmitWidthIfNeeded(cm, rank == 1 ? fcTrArrayWidthCode(p->type, rank) | TA_Keep : fcTrArrayWidthCode(p->type, rank), fcUnitDemandOf(CC_, p->type));
         }
     }
 }
@@ -30718,7 +31289,8 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             CompileExpr(cm, ifr->operand);
             CompileExpr(cm, ifr->ownerExpr);
             E_op(cm, OP_IsFrom);
-            E_u8(cm, streq0(ifr->place, "alive") ? 4 : streq0(ifr->place, "local") ? 2 : streq0(ifr->place, "global") ? 3 : ifr->transitive ? 1 : 0);
+            if (streq0(ifr->place, "temporary")) fcChunkUseFeature(CH_, FC_LEVEL_OwnerTests);   /* (the mode 5: an older VM would read it as `is from`) */
+            E_u8(cm, streq0(ifr->place, "alive") ? 4 : streq0(ifr->place, "temporary") ? 5 : streq0(ifr->place, "local") ? 2 : streq0(ifr->place, "global") ? 3 : ifr->transitive ? 1 : 0);
             break;
         }
         case EK_NewExpr: {
@@ -30779,6 +31351,19 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 E_u16(cm, al->elements->count);
                 E_u16(cm, (int)(partMask & 0xFFFF));
                 E_u16(cm, (int)(partMask >> 16));
+            }
+            {   /* (a literal without a typed target is an array of its elements' type, a defined one when every element is defined -
+                 * docs/spec/DEFINED_LITERALS.md; with a typed target the declaration types it, as before) */
+                FcLitArray* lit = cm->sh->rr->literalArrays ? (FcLitArray*)fcDictGet(cm->sh->rr->literalArrays, expr) : NULL;
+                if (lit != NULL && lit->element != NULL && lit->ofVar) {
+                    FcTypeRef* et = fcTrCopy(c, lit->element);
+                    const char* text = NULL;
+                    int code;
+                    et->nonNull = lit->defined;
+                    if ((code = ClassArrayCode(cm, et, 1, cm->enclosingClass, &text)) != 0 && (code & 0x3F) != AE_Untyped) EmitWidthIfNeeded(cm, code | TA_Literal, text);
+                    else if (code == 0 && (code = fcTrArrayWidthCode(et, 1)) != 0 && (code & 0x3F) != AE_U8 && (code & 0x3F) != AE_Word)
+                        EmitWidthIfNeeded(cm, code | TA_Literal, fcUnitDemandOf(c, et));
+                }
             }
             break;
         }
@@ -30991,7 +31576,7 @@ static void CompileLambda(FcComp* cm, FcLambdaExpr* lambda) {
                 }
             }
         }
-        EmitLambdaParamChecks(cm, inner, typedParams);
+        EmitLambdaParamChecks(cm, inner, typedParams, (FcStmt*)lambda->body, false);
         sigParams = typedParams;
     }
     for (i = 0; i < lambda->body->statements->count; i++) CompileStmt(inner, (FcStmt*)lambda->body->statements->items[i]);
@@ -31129,7 +31714,7 @@ static void CompileMethodRef(FcComp* cm, FcExpr* site, const FcMethodRef* ref) {
         fcListAdd(c, params, p);
         fcChunkMarkLocalName(c, inner->chunk, 0, i, p->name);
     }
-    EmitLambdaParamChecks(cm, inner, params);
+    EmitLambdaParamChecks(cm, inner, params, NULL, true);
     if (!ref->isStatic && !ref->isBase) E_op(inner, OP_LoadThis);
     for (i = 0; i < n; i++) { E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i); }
     E_op(inner, OP_OverloadHint);   /* (binding: exactly this overload - not FIRE_NO_OVERLOAD_HINTS) */
@@ -31479,7 +32064,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
                 int rank = elem->arrayRank;
                 elem = fcTrCopy(CC_, elem);
                 elem->arrayRank = 0;
-                EmitVariableTyping(cm, fcTrArrayWidthCode(elem, rank), fcUnitDemandOf(CC_, elem), elem, rank);
+                EmitVariableTypingMode(cm, fcTrArrayWidthCode(elem, rank), fcUnitDemandOf(CC_, elem), elem, rank, TA_Keep);   /* (the receiver is the array itself, never a copy) */
             }
         }
         callCopyMask = CompileArgs(cm, call->args, true, fcRpForMethod(cm, me->name, call->args->count));
@@ -31654,7 +32239,7 @@ static void CompileWith(FcComp* cm, FcWithExpr* with) {
             EmitLambdaStoreCheck(cm, set->value);
             claim = MayBeUnclaimed(cm, set->value);
         }
-        EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, set->name), fcRpFieldUnit(cm, set->name));
+        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, set->name), fcRpFieldUnit(cm, set->name));
         E_op(cm, OP_InitNext);
         if (claim) EmitSetFieldClaim(cm, set->name, false);
         else { E_op(cm, OP_SetField); E_u16(cm, E_str(cm, set->name)); }
@@ -31693,7 +32278,7 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
                 EmitLambdaStoreCheck(cm, a->value);
                 EmitClaimToScope(cm, 0xFFFF, MayBeUnclaimed(cm, a->value), false);
             }
-            EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, me->name), fcRpFieldUnit(cm, me->name));
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, me->name), fcRpFieldUnit(cm, me->name));
             E_op(cm, OP_SetStaticField);
             E_u16(cm, E_str(cm, staticTargetRef->className));
             E_u16(cm, E_str(cm, me->name));
@@ -31741,7 +32326,7 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
         E_op(cm, OP_LoadThis);
         CompileExpr(cm, a->value);
         EmitLambdaStoreCheck(cm, a->value);
-        EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
+        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
         EmitSetFieldClaim(cm, id->name, IsSetterClaim(cm, a));
         return;
     }
@@ -31751,13 +32336,13 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
         case RR_Local:
             EmitCheckUnitIfNeeded(cm, r->requiredUnit);
             EmitVariableTyping(cm, r->width, r->requiredUnit, r->arrayElem, r->arrayRank);
-            if (!r->byRef) EmitClaimToScope(cm, r->depth, MayBeUnclaimed(cm, a->value), r->depth > 0);
+            if (!r->byRef) EmitClaimToScope(cm, r->depth, MayBeUnclaimed(cm, a->value) || r->arrayRank == 1, r->depth > 0);   /* (rank 1: the copy of a defined array for a plain declaration) */
             EmitStoreVariable(cm, r);
             break;
         case RR_Global:
             EmitCheckUnitIfNeeded(cm, r->requiredUnit);
             EmitVariableTyping(cm, r->width, r->requiredUnit, r->arrayElem, r->arrayRank);
-            EmitClaimToScope(cm, 0xFFFF, MayBeUnclaimed(cm, a->value), cm->currentScopeDepth > 0 && cm->isTopLevelCode);
+            EmitClaimToScope(cm, 0xFFFF, MayBeUnclaimed(cm, a->value) || r->arrayRank == 1, cm->currentScopeDepth > 0 && cm->isTopLevelCode);
             E_op(cm, OP_StoreGlobal);
             E_u16(cm, r->slot);
             break;
@@ -31765,7 +32350,7 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
         case RR_Extern: fcCompNotSupported(cm, "Cannot assign to '%s' - it is a function declared extern.", r->name);
         case RR_StaticMember:
             EmitClaimToScope(cm, 0xFFFF, MayBeUnclaimed(cm, a->value), false);   /* (a static field belongs to the program, as `C.f = ...`) */
-            EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
             E_op(cm, OP_SetStaticField);
             E_u16(cm, E_str(cm, r->className));
             E_u16(cm, E_str(cm, id->name));
@@ -31773,7 +32358,7 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
         case RR_ImplicitThisMember:
             E_op(cm, OP_LoadThis);
             E_op(cm, OP_Swap);
-            EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
             if (cm->accessor != 0) { EmitSetFieldAccessor(cm, id->name); break; }
             E_op(cm, OP_SetField);
             E_u16(cm, E_str(cm, id->name));
@@ -31793,17 +32378,17 @@ static void CompileMemberStore(FcComp* cm, FcAssignExpr* a, const char* name) {
         EmitLambdaStoreCheck(cm, a->value);
         setterValue = IsSetterClaim(cm, a);
         if (setterValue || MayBeUnclaimed(cm, a->value)) {
-            EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, name), fcRpFieldUnit(cm, name));
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), fcRpFieldUnit(cm, name));
             EmitSetFieldClaim(cm, name, setterValue);
             return;
         }
         if (cm->accessor != 0) {
-            EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, name), NULL);
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), NULL);
             EmitSetFieldAccessor(cm, name);
             return;
         }
     }
-    EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, name), fcRpFieldUnit(cm, name));
+    EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), fcRpFieldUnit(cm, name));
     E_op(cm, OP_SetField);
     E_u16(cm, E_str(cm, name));
 }
@@ -31873,7 +32458,7 @@ static void CompileTakeAssign(FcComp* cm, FcIdentifierExpr* id, FcUnaryExpr* tak
             break;
         case RR_StaticMember:
             EmitTakeToScope(cm, 0xFFFF, take->op == UOP_TryTake);
-            EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
             E_op(cm, OP_SetStaticField);
             E_u16(cm, E_str(cm, r->className));
             E_u16(cm, E_str(cm, id->name));
@@ -31882,7 +32467,7 @@ static void CompileTakeAssign(FcComp* cm, FcIdentifierExpr* id, FcUnaryExpr* tak
             E_op(cm, OP_LoadThis);
             E_op(cm, OP_Swap);
             E_op(cm, take->op == UOP_TryTake ? OP_TryTakeToObject : OP_TakeToObject);
-            EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
             E_op(cm, OP_SetField);
             E_u16(cm, E_str(cm, id->name));
             break;
@@ -31921,7 +32506,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
             if (!e->isPrefix) E_op(cm, OP_Dup);
             EmitLoadConst(cm, fcMakeInt(c, 1));
             E_op(cm, addSubOp);
-            EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, me->name), fcRpFieldUnit(cm, me->name));
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, me->name), fcRpFieldUnit(cm, me->name));
             E_op(cm, OP_SetStaticField); E_u16(cm, classNameConstIdx); E_u16(cm, fieldNameConstIdx);
             if (!e->isPrefix) E_op(cm, OP_Pop);
             return;
@@ -31933,7 +32518,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
         EmitLoadConst(cm, fcMakeInt(c, 1));
         E_op(cm, addSubOp);
         if (!e->isPrefix) E_op(cm, OP_RotateUnderTop);
-        EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, me->name), fcRpFieldUnit(cm, me->name));
+        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, me->name), fcRpFieldUnit(cm, me->name));
         E_op(cm, OP_SetField); E_u16(cm, E_str(cm, me->name));
         if (!e->isPrefix) E_op(cm, OP_Pop);
         return;
@@ -31961,7 +32546,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
         if (!e->isPrefix) E_op(cm, OP_Dup);
         EmitLoadConst(cm, fcMakeInt(c, 1));
         E_op(cm, addSubOp);
-        EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
+        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
         E_op(cm, OP_SetStaticField); E_u16(cm, classNameConstIdx); E_u16(cm, fieldNameConstIdx);
         if (!e->isPrefix) E_op(cm, OP_Pop);
         return;
@@ -31974,7 +32559,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
         EmitLoadConst(cm, fcMakeInt(c, 1));
         E_op(cm, addSubOp);
         if (!e->isPrefix) E_op(cm, OP_RotateUnderTop);
-        EmitWidthIfNeeded(cm, fcRpFieldWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
+        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
         E_op(cm, OP_SetField); E_u16(cm, E_str(cm, id->name));
         if (!e->isPrefix) E_op(cm, OP_Pop);
         return;
@@ -35998,6 +36583,8 @@ static FgCode fgDecode(FcCtx* c, const FcChunk* chunk) {
             else ins->a[i] = chunk->code[ip] | (chunk->code[ip + 1] << 8);
             ip += sizes[i] - '0';
         }
+        /* (TypeArray: the bits above the rank are the mode of the site, feature level 5 - a[4]; a[1] is the rank) */
+        if (op == OP_TypeArray) { ins->a[4] = ins->a[1] >> 4; ins->a[1] &= 0xF; }
         ins->next = ip;
     }
     r.n = n;
@@ -38160,13 +38747,15 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
     cutWide = kind == 0 && declaredKind != 0 && fgDkTagOf(declaredKind) == TAG_Int && !fgDkKeepsWidth(declaredKind) && g->program->intWidth < 64;
     requiredArray = fgFieldRequiredArray(rc, name);
     arrayKnown = requiredArray != 0 && (requiredArray >> 8) == 1 && fgFieldRequiredUnit(rc, name) == NULL && BaseKindOfType(valueType) == KindArr
-        && (valueType & TypeNone) == 0 && UnitOfType(valueType) == (requiredArray & 0xFF);
+        && (valueType & TypeNone) == 0 && UnitOfType(valueType) == (requiredArray & 0xFF)
+        /* (a plain field: the value known as a plain array may be a defined one that a site kept - the store makes the copy, typeArrayAt) */
+        && (fgAeIsDefined(requiredArray & 0xFF) || fgAeTypeOf(requiredArray & 0xFF) == AE_U8 || fgAeTypeOf(requiredArray & 0xFF) == AE_Word);
     {
         /* (in the order of the C#: each part may register strings, units and type arguments) */
         const char* c1 = unit ? fcFmt(g->c, "x = %s; ", AdaptUnitCall(g, "x", unit)) : "";
         const char* c2 = kind != 0 ? fcFmt(g->c, "%s ", FieldKindCheck(g, name, kind)) : cutWide ? "x = intProgram(x); " : "";
         const char* c3 = requiredType ? fcFmt(g->c, "%s ", ClassGuard(g, "x", requiredType, fcFmt(g->c, "Field '%s'", name), fcFmt(g->c, "objAt(%s)", obj), NULL, "")) : "";
-        const char* c4 = requiredArray != 0 && !arrayKnown ? fcFmt(g->c, "%s ", FieldArrayCheck(g, rc, name, NULL)) : "";
+        const char* c4 = requiredArray != 0 && !arrayKnown ? fcFmt(g->c, "%s ", FieldArrayCheck(g, rc, name, fcFmt(g->c, "objAt(%s)", obj))) : "";
         ofParamCheck = "";
         if (requiredArray == 0 && !(streq0(obj, "self") && (specArr = SpecArrayOfParamType(g, from, rc, name)) >= 0 && (valueType & ~NullableBit) == (specArr & ~NullableBit))) {
             const char* chk = FieldArrayCheck(g, rc, name, fcFmt(g->c, "objAt(%s)", obj));
@@ -41545,6 +42134,9 @@ static const char* FieldArrayCheck(FgGen* g, const FcRtClass* rc, const char* na
     if (arr != 0 && (arr >> 8) > 1)
         return fcFmt(g->c, "(void)(typeArray(x, %d, %d, %s, 1)%s);", fgAeTypeOf(arr), arr >> 8, TypeArrayUnitArgsOf(g, fgFieldArrayUnit(rc, name), arr),
             TypeArrayOuter(g, "x", arr & 0xFF, arr >> 8, fgFieldArrayUnit(rc, name)));
+    /* (rank 1: the copy of a defined array for a plain field belongs to the object - `obj`; NULL: a static field, the caller names the list) */
+    if (arr != 0 && fgAeTypeOf(arr) != AE_Untyped)
+        return fcFmt(g->c, "x = typeArrayAt(x, %d, 1, %s, 0, %s, NULL);", fgAeTypeOf(arr), TypeArrayUnitArgsOf(g, fgFieldArrayUnit(rc, name), arr), obj ? fcFmt(g->c, "objOwned(%s)", obj) : "FIELD_LIST_");
     if (arr != 0) return fcFmt(g->c, "typeArray(x, %d, %d, %s, 1);", fgAeTypeOf(arr), arr >> 8, TypeArrayUnitArgsOf(g, fgFieldArrayUnit(rc, name), arr));
     if (obj && ArrayOfParamParts(g, rc, name, &cls, &k)) return fcFmt(g->c, "{ const TArg* fta_ = %s; if (fta_ && fta_->arrElem) typeArrayOfArg(x, fta_); }", TArgOfExpr(g, cls, k, obj));
     return "";
@@ -42734,7 +43326,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
             && code.p[k + 2].op == OP_StoreLocal && code.p[k + 2].a[0] == 0 && code.p[k + 2].a[1] == code.p[k].a[1] && !fgIMapTry(f->guardAddr, code.p[k].a[1], NULL))) continue;
         for (m = 0; m < k; m++) {
             int op = code.p[m].op;
-            if (!(op == OP_LoadLocal || op == OP_TypeArray || op == OP_StoreLocal || op == OP_Pop || op == OP_ConvertWidth || op == OP_CopyArgs || op == OP_TakeCallTypeArgs)) { prefix = false; break; }
+            if (!(op == OP_LoadLocal || op == OP_TypeArray || op == OP_StoreLocal || op == OP_Pop || op == OP_ConvertWidth || op == OP_CopyArgs || op == OP_TakeCallTypeArgs || op == OP_ClaimToScope)) { prefix = false; break; }
         }
         if (prefix) fgIMapPut(g->c, f->guardAddr, code.p[k].a[1], FC_IVAL(code.p[k + 2].addr));
     }
@@ -50907,6 +51499,10 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 Check();
             }
             if (owner && *(staticArray = FieldArrayCheck(g, owner, Str(ins->a[1]), NULL))) {
+                if (strstr(staticArray, "FIELD_LIST_")) {   /* (the copy of a defined array for a plain static field belongs to the program) */
+                    if (!g->usesGlobalOwn) { g->usesGlobalOwn = true; g->version++; }
+                    staticArray = fgReplace(g->c, fgReplace(g->c, staticArray, "FIELD_LIST_", "g_globalOwn"), "x = typeArrayAt(x,", fcFmt(g->c, "%s = typeArrayAt(%s,", S(d - 1), S(d - 1)));
+                }
                 ES(fgReplace(g->c, staticArray, "typeArray(x,", fcFmt(g->c, "typeArray(%s,", S(d - 1))));
                 Check();
             }
@@ -52161,6 +52757,10 @@ static FgStep StepCore2(FgSC* x) {
                 fromDecl = fromLists->count == 0 ? "" : CArray(g, "OwnList*", "L_", fromLists);
                 s = S(d - 2);
                 E("{ %s%s = Bool(isFromLocal(%s, %s, %d, MYARGS)); }", fromDecl, s, s, fromLists->count == 0 ? "NULL" : "L_", fromLists->count);
+            }
+            else if (ins->a[0] == 5) {   /* `x is temporary` */
+                const char* s = S(d - 2);
+                E("%s = Bool(isTemporary(%s));", s, s);
             }
             else if (ins->a[0] == 3) {
                 const char* s;
@@ -53724,11 +54324,16 @@ static FgStep xTypeArray(FgSC* x) {
             if (ins->a[1] > 1)   /* (the arrays above the innermost ones carry their element type too) */
                 E("(void)(typeArray(%s, %d, %d, %s, 1)%s);", s, fgAeTypeOf(ins->a[0]), ins->a[1], TypeArrayUnitArgs(g, x->chunk, ins->a[2], ins->a[0]),
                   TypeArrayOuter(g, s, ins->a[0], ins->a[1], ins->a[2] == 0xFFFF ? NULL : fgConstStr(x->chunk, ins->a[2])));
-            else
-            E("typeArray(%s, %d, %d, %s, 1);", s, fgAeTypeOf(ins->a[0]), ins->a[1], TypeArrayUnitArgs(g, x->chunk, ins->a[2], ins->a[0]));
+            else   /* (rank 1: a defined array and a plain declaration, a[4] the mode of the site - typeArrayAt, docs/spec/DEFINED_LITERALS.md) */
+            {
+                const char* list = OwnerList();
+                E("%s = typeArrayAt(%s, %d, 1, %s, %d, &%s, %s);", s, s, fgAeTypeOf(ins->a[0]), TypeArrayUnitArgs(g, x->chunk, ins->a[2], ins->a[0]), ins->a[4] & 6, list,
+                    (ins->a[4] & 1) ? fcFmt(g->c, "&%s", ScopeList()) : "NULL");
+            }
         }
         Check();
-        if (known) { SetT(d - 1, TypeOf(KindArr, ins->a[0]) | NullableBit); g->kindsKept = true; }
+        /* (a site that keeps a defined array for a plain declaration, a[4] & 2: the value is not known to be the plain array - its type stays what it was) */
+        if (known && !((ins->a[4] & 2) && !fgAeIsDefined(ins->a[0]))) { SetT(d - 1, TypeOf(KindArr, ins->a[0]) | NullableBit); g->kindsKept = true; }
         else if (classArr != -1) { SetT(d - 1, classArr); g->kindsKept = true; }
         return Next();
     }
@@ -91344,7 +91949,7 @@ FIRE_ERROR(E3030, PARSER, "Expected an overloadable operator after 'operator' ('
 FIRE_ERROR(E3031, PARSER, "'ref' parameters are only possible in methods and constructors")
 FIRE_ERROR(E3032, PARSER, "A 'ref' parameter cannot have a default value")
 FIRE_ERROR(E3033, PARSER, "Invalid assignment target")
-FIRE_ERROR(E3034, PARSER, "Expected 'in', 'of', 'from', 'under' or 'alive' after 'is'")
+FIRE_ERROR(E3034, PARSER, "Expected 'in', 'of', 'from', 'under', 'alive', 'temporary', 'local' or 'global' after 'is'")
 FIRE_ERROR(E3035, PARSER, "'try sync globals' does not exist")
 FIRE_ERROR(E3036, PARSER, "Expected 'sync', 'process' or a function call after 'try'")
 FIRE_ERROR(E3037, PARSER, "'.' at the start of an expression is only valid inside a 'with' block")
@@ -100871,10 +101476,10 @@ static const char* const svKeywords[] = {
 };
 static const char* const svTypeKeywords[] = { "bool", "int", "float", "char", "string", "byte", "word", "any" };
 /* The contextual words (docs/language/01-basics.md "Keywords"): names everywhere, words only where they mean something - offered only there (svFitsContext) */
-static const char* const svContextualKeywords[] = { "is", "of", "from", "under", "alive", "where" };
+static const char* const svContextualKeywords[] = { "is", "of", "from", "under", "alive", "temporary", "local", "global", "where" };
 
 /* Does the contextual word `kw` mean something at `wordStart` (the start of the word being typed), as the parser reads it: `is` after an operand on the same
- * line (`x is of T`, `x is in "m"`, `where T is of A`), `of`/`under`/`alive` after `is`, `from` after `is` or `coerce`, `where` after the head of a generic class
+ * line (`x is of T`, `x is in "m"`, `where T is of A`), `of`/`under`/`alive`/`temporary`/`local`/`global` after `is`, `from` after `is` or `coerce`, `where` after the head of a generic class
  * or method (`>` or `)`). */
 static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char* kw) {
     int p = wordStart - 1, e, b;
@@ -100893,7 +101498,9 @@ static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char
         r = true;
         for (i = 0; i < sizeof svKeywords / sizeof svKeywords[0]; i++)
             if (streq0(before, svKeywords[i]) && !streq0(before, "this") && !streq0(before, "true") && !streq0(before, "false") && !streq0(before, "undefined")) r = false;
-        for (i = 0; i < sizeof svContextualKeywords / sizeof svContextualKeywords[0]; i++) if (streq0(before, svContextualKeywords[i])) r = false;
+        /* (nor one of the words of a test - but a variable may well be called `temporary`, `local` or `global`) */
+        for (i = 0; i < sizeof svContextualKeywords / sizeof svContextualKeywords[0]; i++)
+            if (streq0(before, svContextualKeywords[i]) && !streq0(before, "temporary") && !streq0(before, "local") && !streq0(before, "global")) r = false;
     }
     else if (streq0(kw, "from")) r = streq0(before, "is") || streq0(before, "coerce");
     else r = streq0(before, "is");

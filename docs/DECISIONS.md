@@ -284,7 +284,15 @@ und `is global` (wahr, wenn der globale Scope ihn besitzt) zusammen mit `is temp
 
 **Antwort des Besitzers, 22.12.2026** (wörtlich): **"Beide mitbauen"**
 
-Stand: nicht gebaut; eingereiht nach den Überladungen.
+**Umgesetzt (23.12.2026, `is temporary`, `is local`, `is global`, `try` nimmt Temporäre):** `x is temporary` ist wahr genau für einen Wert,
+der den Anweisungs-Temporären eines Scopes gehört - des laufenden oder eines Aufrufers (ein frischer Empfänger `[3, 1, 2].Keep()`, das
+Ergebnis eines Aufrufs als Empfänger). Ein frisches Argument ist nicht temporär (es gehört dem Aufruf: `x is local`). `x is local` und
+`x is global` fragen dasselbe wie `x is from local` und `x is from global`. Werte ohne Besitzer (Zahl, `bool`, `char`, Text, Enum-Wert): der
+Fehler `TC060`, wo der Typ bekannt ist; hinter `any` ist der Test `false`. (`is from local`/`is from global` melden wie bisher nichts.)
+`try x.TakeTo(obj)`, die anderen `try x.Take...` und `try take x` nehmen außer dem, was dem laufenden Aufruf gehört, auch einen
+Anweisungs-Temporären und geben `true`. VM und nativ (gcc, tcc) antworten gleich; Bytecode `IsFrom 5`, Feature-Stufe 6 (`OwnerTests`).
+Fälle: native/5681, types/3235. Beschreibung: [SPEC](spec/SPEC.md) 2.2 und 6, [IS_TEMPORARY](spec/IS_TEMPORARY.md) Abschnitt 6,
+[Ownership](language/13-ownership.md#testing-the-owner).
 
 ### Nachtrag 22.12.2026 (3): `is temporary`, `Linq.Repeat`, offene Punkte der Typisierung, Prüfungen von spark, Typen in Solutions
 
@@ -315,8 +323,8 @@ code-editor bemängelt dann einiges, was beim build kein problem ist. das proble
 habe das nicht im detail getestet.
 Wenn man die spark-solution lädt, findet man solche stellen, meine ich."**
 
-Stand: `Linq.Repeat` ist `public` (22.12.2026). Vorschlag zu `is temporary`: [IS_TEMPORARY](spec/IS_TEMPORARY.md) (nicht gebaut, offene
-Punkte in Abschnitt 4). Die Zusammenstellung zu Punkt 5: [TYPE_RELATION_EXCEPTIONS](spec/TYPE_RELATION_EXCEPTIONS.md). Die Punkte 1 bis 4
+Stand: `Linq.Repeat` ist `public` (22.12.2026). Vorschlag zu `is temporary`: [IS_TEMPORARY](spec/IS_TEMPORARY.md) (gebaut am 23.12.2026, siehe
+Nachtrag (4)). Die Zusammenstellung zu Punkt 5: [TYPE_RELATION_EXCEPTIONS](spec/TYPE_RELATION_EXCEPTIONS.md). Die Punkte 1 bis 4
 der Typisierung sind eingereiht (nach den Überladungen), die Prüfungen von spark und die Typen in Solutions sind in Arbeit.
 
 **Nachtrag des Besitzers zu den Prüfungen von spark, 22.12.2026** (wörtlich): **"Wichtig ist, dass wir bei den Tests die fehlenden Features
@@ -588,6 +596,53 @@ nicht das original verändert, sondern ein ISortedEnumerable<T> zurückgibt?"**
 Stand: Punkt 1-3 entschieden, nicht gebaut. Zur linq-Frage gemessen: `OrderBy`/`OrderByDescending`/`Reverse` gibt es im linq-Paket auf
 Arrays und Listen schon, sie verändern das Original nicht und liefern ein `Query<T>`; es fehlen ein eigener sortierter Typ, `ThenBy` und
 die verzögerte Ausführung.
+
+**Umgesetzt (Defined-Literale, `var`-Regel, Kopierregeln)** (23.12.2026, [DEFINED_LITERALS](spec/DEFINED_LITERALS.md) Abschnitt 7 "As built",
+SPEC 8.4.2; Fälle native/5679, 5680, types/3231 bis 3234):
+
+- **Literale** (Punkte 1 bis 3): das Literal eines `var` wird nach seinen Werten typisiert und ist ein defined-Array, wenn jedes Element sicher
+  definiert ist - für alle Elementtypen (Zahlen, `bool`, `char`, `string`, Enums, Klassen). Hat das Literal ein typisiertes Ziel, entscheidet das
+  Ziel (`int b[] = [1, 2]` bleibt ein normales Array). `var x = [1, 2]; int y[] = x` kopiert und warnt (`TC058`).
+- **`var` wird einmal typisiert** (Arrays und einzelne Werte, beide Modi): wird im Gültigkeitsbereich irgendwo `undefined` oder ein nicht sicher
+  definierter Wert zugewiesen (`x = undefined`, `a[i] = v`, `a = anderes`, `&x`, ein `ref`-Argument), gilt das ab dem `var`-Statement: `TC022` an
+  jeder Verwendung, die einen definierten Wert braucht, auch an denen davor und in Schleifen; das Array ist dann von Anfang an ein normales.
+- **Punkt 4:** nichts wird mehr an Ort und Stelle umgewandelt, was jemand hält. Ein defined-Array in eine Deklaration ohne `defined` (Variable,
+  Feld, statisches Feld, Rückgabetyp) wird stillschweigend kopiert; ein normales Array in eine `defined`-Deklaration ist ein Fehler (`TC057`, hinter
+  `any` die `ArgumentException`), `copy b` ist der Weg. Ein Array, das niemand hält (Literal, `new int[n]`, Ergebnis eines Aufrufs, frisches
+  Argument, ein Array des zurückkehrenden Aufrufs), ändert sich ohne Kopie.
+- **Parameter** (Vorschlag Punkte 1 bis 3): ein defined-Array wird in einen `int[]`-Parameter kopiert; die Kopie entfällt, wo die Methode
+  nachweislich nur liest (Elementzugriffe, `Length`/`Count`/`length`, `foreach`); wo die Methode in den Parameter schreibt, warnt der Aufruf
+  (`TC059`).
+- **Zusatz (Literal passt nicht zum Ziel):** `int a[] = ['a']`, `int bad[] = [1, "z"]`, `Dog d[] = [new Dog(), "rex"]` sind jetzt Fehler der
+  Typprüfung (`TC001`/`TC002`/`TC003`), wie `string s[] = [true]`.
+- **Neu dazu, weil sonst nicht benutzbar:** `defined int[]` als Rückgabetyp einer Methode oder Typ einer Property (`defined float[] Normal()`).
+  Ohne ihn kann keine Methode ein defined-Array an einen Aufrufer geben, den die Typprüfung verfolgen kann.
+
+Abweichungen und offene Fragen an den Besitzer:
+
+1. **Literal hinter `any`** (`any x = [1, 2]`): DEFINED_LITERALS Abschnitt 3 nennt `any` neben `var`. Gebaut ist nur `var`; hinter `any` bleibt das
+   Literal das Array ohne Elementtyp. Mit Typisierung nach Werten änderten 19 bestehende Fälle ihre Ausgabe: ein solches Array wandelt sich nicht
+   mehr in eine `byte[]`- oder `int[16][]`-Deklaration, wählt die Überladung `int[]` statt `any[]` (ARRAY_OVERLOADS Abschnitt 7 und die Fälle 5661,
+   5663, 5674 sagen das Gegenteil), und JSON schreibt `3.0` für die `3` in `[0.1, 3]`. Es ist eine Bedingung im Compiler (`FcLitArray.ofVar`).
+2. **`var` mit unbekanntem Startwert** (`var n = buffer.length`, Ergebnis einer nativen Funktion, ein Wert aus `any`): bleibt so unbekannt wie
+   bisher, ohne Meldung. Wörtlich nach der Regel ("von dem wir nicht sicher wissen, dass er defined ist") wären das 306 neue `TC022` im Repository,
+   fast alle für Werte, die nie `undefined` sind. Deklarierte Variablen (`int n = 0`) behalten die bisherige Regel.
+3. **Migration:** die spark-Erweiterungen `blocks` und `mesh` gaben an 35 Stellen normale Arrays an `defined float[]`-Parameter (bisher an Ort und
+   Stelle umgewandelt); ihre Vektor-Hilfsmethoden liefern jetzt `defined float[]`. 14 neue `TC022`-Warnungen durch die `var`-Regel (Pakete `ui`,
+   `usb`, spark `services`, `ext/markdown`, `ext/markup`).
+
+Grenzen: Arrays ab Rang 2 und `T a[]` eines Typparameters behalten die alte Regel (innere Arrays werden an Ort und Stelle defined);
+`copy!defined int[] b` ergibt weiterhin kein defined-Array.
+
+**Antwort des Besitzers zu den drei Punkten, 23.12.2026** (wörtlich): **"1: genau so hätte ich es auch erwartet, das geht so.
+2: was heißt bisherige Regel in dem Fall genau?
+3: wenn sich die Warnungen lösen lassen, mach das bitte"**
+
+Stand: (1) bleibt wie gebaut. (3) die 14 Warnungen werden behoben, in Arbeit. (2) beantwortet, Entscheidung offen. Gemessen: ein Startwert, der
+als "kann undefined sein" deklariert ist (Feld `int length`, Methode `int F()`), macht das `var` schon heute zu "kann undefined sein" (`TC022`).
+Ist der Typ des Startwerts unbekannt (`any`), ist das `var` ein `any` und wird gemeldet (`TC019`, strikt ein Fehler). Still bleibt das Element
+eines normalen Arrays (`var n = x[0]` mit `int x[]`, ebenso `int n = x[0]`): in ein `defined int` ohne Meldung, die Laufzeit wirft bei
+`undefined`.
 
 **Nachfrage:** linq um `IOrderedEnumerable<T>`, `ThenBy`/`ThenByDescending`, `Order()`/`OrderDescending()` und verzögertes Sortieren wie in C#
 erweitern?

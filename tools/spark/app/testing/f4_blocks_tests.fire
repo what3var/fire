@@ -93,11 +93,11 @@ class F4BlocksTests {
         Testing.Assert.IsTrue(written.Contains("\"arm\""), written)
         Testing.Assert.AreEqual(written, SparkBlocks.BlockModel.Parse(written).ToJson())
         // a ray from above hits the top block, a ray beside the grid nothing
-        var o = new float[3]
+        defined float o[] = new float[3]
         o[0] = 0.5
         o[1] = 20.0
         o[2] = 0.5
-        var d = new float[3]
+        defined float d[] = new float[3]
         d[1] = -1.0
         var hit = n.Raycast(o, d)
         Testing.Assert.IsTrue(hit != undefined)

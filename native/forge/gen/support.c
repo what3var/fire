@@ -174,6 +174,8 @@ static FgCode fgDecode(FcCtx* c, const FcChunk* chunk) {
             else ins->a[i] = chunk->code[ip] | (chunk->code[ip + 1] << 8);
             ip += sizes[i] - '0';
         }
+        /* (TypeArray: the bits above the rank are the mode of the site, feature level 5 - a[4]; a[1] is the rank) */
+        if (op == OP_TypeArray) { ins->a[4] = ins->a[1] >> 4; ins->a[1] &= 0xF; }
         ins->next = ip;
     }
     r.n = n;

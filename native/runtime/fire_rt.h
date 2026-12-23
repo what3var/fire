@@ -8601,6 +8601,60 @@ FIRE_FN bool typeArraySlow(Value v, uint8_t elem, int rank, uint32_t unit, uint8
     }
     return arrMakeTyped(a, elem, unit, flags, unitText);
 }
+/* ---- A defined array and a plain declaration, a plain array and a defined declaration (docs/spec/DEFINED_LITERALS.md, DECISIONS Nachtrag 22.12.2026:
+ * "B muss natuerlich bleiben wie es ist ... defined array kopiert implizit in undefined array - umgekehrt nicht"). OpCode.TypeArray with a mode (feature
+ * level 5) for an array of rank 1: nothing is converted in place that somebody else may hold.
+ *   - a defined array into a plain declaration: a copy (`copy x`, owned by `list`) that is a plain array; TA_KEEP (a parameter of a method that is
+ *     proven never to write into the array nor to pass it on): the array itself, still defined;
+ *   - a plain array into a defined declaration: the ArgumentException that names the copy;
+ *   - an array nobody holds yet (a statement temporary, a result on its way, a fresh argument of the running call) changes in place - nobody can tell;
+ *   - TA_LITERAL: an array literal typed by its values right where it was made (`var a = [1, 2]`: a defined int[]) - an element that is undefined after
+ *     all (`[trust u]`) is the ArgumentException of a defined array, not a silent 0.
+ * Arrays of arrays (rank > 1) and every other case: typeArray as before. Returns the value the declaration holds (of an exception: v). */
+enum { TA_KEEP = 2, TA_LITERAL = 4 };
+FIRE_FN Value deepCopy(Value v, OwnList* owner);
+FIRE_FN bool arrIsLoose(const Owned* o, const OwnList* callOwn) {
+    return !o->owner || o->owner->home != NULL || o->owner->mark == 0xFFFFFFFEu /* AL_MARK: an argument list */ || (callOwn != NULL && o->owner == callOwn);
+}
+FIRE_FN Value typeArrayAt(Value v, uint8_t elem, int rank, uint32_t unit, uint8_t flags, Value unitText, int mode, OwnList* list, const OwnList* callOwn) {
+    if (rank == 1 && v.kind == K_Array && leafAlive(v)) {
+        Arr* a = arrOf(v);
+        ArrTyped* t = a->typed;
+        if (t) {
+            if (FIRE_LIKELY(t->flags == flags && t->elem == elem && (!(flags & (TU_UNIT | TU_CLASS)) || t->unit == unit))) return v;
+            if (t->elem == elem && ((t->flags ^ flags) == TU_DEFINED) && (!(flags & (TU_UNIT | TU_CLASS)) || t->unit == unit)) {
+                bool loose = arrIsLoose(&a->h, callOwn);
+                if (flags & TU_DEFINED) {
+                    char text[360], name[120];
+                    if (loose) { arrMakeDefined(a); return v; }
+                    arrTypeText(name, sizeof name, elem, unit, (uint8_t)(flags & ~TU_DEFINED));
+                    snprintf(text, sizeof text, "An array of %s cannot be stored where a defined array of %s is declared: it would change for everyone who holds it - 'copy x' makes a copy that becomes the defined array.", name, name);
+                    fireError("ArgumentException", text);
+                    return v;
+                }
+                if ((mode & TA_KEEP) || list == NULL) return v;
+                if (loose) { t->flags = (uint8_t)(t->flags & ~TU_DEFINED); return v; }
+                {
+                    Value r = deepCopy(v, list);
+                    if (r.kind == K_Array && r.p != v.p && arrOf(r)->typed) arrOf(r)->typed->flags = (uint8_t)(arrOf(r)->typed->flags & ~TU_DEFINED);
+                    return r;
+                }
+            }
+        } else if ((mode & TA_LITERAL) && (flags & TU_DEFINED)) {
+            Value* items = (Value*)((char*)a + FIRE_HDR(Arr));
+            uint32_t i;
+            for (i = 0; i < a->length; i++)
+                if (FIRE_UNLIKELY(items[i].kind == K_Undefined)) {
+                    char text[200];
+                    snprintf(text, sizeof text, "An element of a defined array of %s cannot be undefined.", arrTypeName(elem, unit, flags));
+                    fireError("ArgumentException", text);
+                    return v;
+                }
+        }
+    }
+    typeArray(v, elem, rank, unit, flags, unitText, 1);
+    return v;
+}
 /* ---- Arrays of arrays (`int[][]`, `Dog[][]`, `byte[][]`; DECISIONS Nachtrag 22.12.2026 (2)): the outer array carries its element type too - an entry of
  * g_arrClasses whose display is the type of its elements, "int[]" (TU_CLASS, like an array of a class); `fits` of such an entry is arrOfFits or arrBufFits. */
 FIRE_FN bool arrClassIsArray(uint32_t ac) {
@@ -10626,6 +10680,9 @@ FIRE_FN bool ownedByCall(Owned* o, OwnList* const* lists, int n, Value thisValue
     /* the result of a call that was passed on (`f(g())`, `f(take x)`) belongs to the called function: natively it travels in the argument list of the call -
      * the one the running function was given (`myArgs`: the caller set g_argIn right before the call, the function took it on entry) */
     if (myArgs && o->owner == myArgs) return true;
+    /* a statement temporary of a caller (a fresh receiver `[3, 1, 2].OrderBy(k)`, the result of a call passed straight on): nobody holds it, it would die at
+     * the end of that statement - `try` takes it too (DECISIONS, Nachtrag 22.12.2026 (4), point 3) */
+    if (o->owner && o->owner->home != NULL) return true;
     return thisValue.kind == K_Class && leafAlive(thisValue) && objOwns(objAt(thisValue), o);
 }
 
@@ -10683,6 +10740,12 @@ FIRE_FN bool isFromLocal(Value v, OwnList* const* lists, int n, OwnList* myArgs)
     if (!o || !o->owner) return false;
     for (i = 0; i < n; i++) if (o->owner == lists[i] || (lists[i] && o->owner->home == lists[i])) return true;
     return myArgs && o->owner == myArgs;
+}
+/* `x is temporary` (SPEC 6): x belongs to the statement temporaries of a scope - the running one's or a caller's (a fresh receiver, the result of a call
+ * passed straight on). A fresh argument is none: it belongs to the call. False for what has no owner, for a destroyed value and for undefined. */
+FIRE_FN bool isTemporary(Value v) {
+    Owned* o = ownedOf(v);
+    return o && !(o->flags & 1) && o->owner && o->owner->home != NULL;
 }
 FIRE_FN bool isFromGlobal(Value v) {
     Owned* o = ownedOf(v);

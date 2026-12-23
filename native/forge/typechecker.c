@@ -20,6 +20,7 @@ static const char* const fcSKindName[] = { "Dynamic", "Bool", "Int", "Float", "C
 typedef enum FcNull { NUL_Unknown, NUL_Defined, NUL_Inferred, NUL_MayBeUndefined } FcNull;
 
 typedef struct FcST FcST;
+struct FcVarPin;
 struct FcST {
     FcSKind kind;
     const char* cls;
@@ -44,6 +45,7 @@ struct FcST {
     bool closedArray;   /* an array of int, float, bool or char that has its element type for good (declared so, or `new int[n]`; not a literal): CheckArrayKeepsType */
     int elemBits;       /* closedArray: the width written for its elements (`int[8] a[]`: 8), 0: none */
     const FcTypeRef* lambdaRef;   /* a lambda type of a declaration (lambdaShape): the type as written, for the run-time check of a store into it (lambdaStores) */
+    struct FcVarPin* pin;         /* the type of a `var` (and of the elements of a `var` given an array literal): typed once, at its statement - FcVarPin, typechecker1.c */
 };
 #define ST_INIT(k) { (k), NULL, NULL, -1, NULL, NULL, NULL, NULL, false, NULL, false, false, 0, NUL_Unknown, 0, false }
 static const FcST fcSTDynamic = ST_INIT(STK_Dynamic);
