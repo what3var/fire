@@ -72,6 +72,17 @@ Geometrieprüfungen; (9) `ForgeReportTests`: ein abstürzendes forge und die Esk
 von `tests/bench` in den VM-Modi debug/release/performance mit `--check`; `tests/bench/compare/run.sh` misst nur release und nativ. Ob etwas
 davon nach fire portiert wird, entscheidet der Besitzer.
 
+### Nachtrag 23.12.2026 (spark 3): Explorer-Knöpfe, doppelte Fehler
+
+**Fragen:** (1) Die Fehlerliste (und `get_diagnostics` über MCP) zeigt denselben Fehler zweimal, wenn `forge serve` und ein Build ihn beide
+melden (einmal mit vollem, einmal mit relativem Pfad): zusammenfassen? (2) `docs/tools/spark.md` nannte Explorer-Knöpfe, die es in der
+Fire-Fassung nicht gibt (Collapse All, Expand All, Track Active Document als Schalter, Properties, das Überlaufmenü "…" in einem schmalen
+Panel): bauen?
+
+**Antwort des Besitzers, 23.12.2026** (wörtlich): **"Bau die Knöpfe gerne ein. Doppelte Fehler fasse auch gerne zusammen."**
+
+Stand: nicht gebaut, in Arbeit.
+
 ### Nachtrag 22.12.2026 (7): Reste nach dem Aufräumen, Symbole für Farbe und Füllung
 
 **Fragen** (aus dem Aufräumen nach dem C#-Ausbau): (1) Rund 750 Kommentare in 270 Dateien nennen noch ihre C#-Herkunft ("port of
