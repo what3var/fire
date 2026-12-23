@@ -342,7 +342,7 @@ namespace Assistant {
 
         // At the start: the bottom right corner of the desktop (the work area comes with a cycle of the window).
         undefined Place() {
-            int area[] = this.win.WorkArea()
+            defined int area[] = this.win.WorkArea()
             this.win.Position()   // (from now on the window says where it is: the bubble grows upwards from there)
             if (area[2] <= 0) { return }
             this.placed = true

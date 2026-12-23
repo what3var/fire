@@ -107,14 +107,18 @@ defined float speeds[] = new float[3]
 print(speeds[0])                // 0 - a new defined array starts at 0 (false, '\0')
 speeds[1] = 2.5
 int raw[] = [1, undefined, 3]
-defined int sure[] = raw        // the array becomes defined: its undefined element becomes 0
-print(raw[1])                   // 0 - it is the same array
+defined int sure[] = copy raw   // a copy that becomes the defined array: its undefined element becomes 0 (without `copy`: TC057)
+print(raw[1])                   // undefined - raw stays as it is
+defined int first = raw[0] ?? 0 // an element of a plain array may be undefined: without `??` it is TC022
 any nothing = undefined
 try { sure[0] = nothing } catch (ArgumentException e) { print(e.Message) }   // An element of a defined array of int cannot be undefined.
 ```
 
 - Reading an element gives a `defined` value (the type checker knows it; storing `undefined` where it can see it is `TC022`). Natively an element of a
   defined array is read with one load into a C number - use it for the numbers of a hot loop.
+- An element of a plain array may be `undefined`: where a defined value is needed (`defined int d = raw[0]`, a `defined` parameter, also through
+  `var n = raw[0]` or a `foreach`) the type checker says so (`TC022`, an error with `#strict`), and the run time throws when it is. Declare the
+  array `defined` where all its elements are set, give a value for the gap (`raw[0] ?? 0`), or say `trust raw[0]` after a check.
 - The array stays defined through every reference: an `int b[] = sure` may not store `undefined` either. The variable or field itself may still be
   `undefined` (no array yet). `byte`/`word` declarations are buffers - never undefined anyway.
 

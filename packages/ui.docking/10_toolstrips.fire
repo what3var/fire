@@ -1153,8 +1153,8 @@ namespace UI.Docking {
                 var row = this.RowStrips(r)
                 var n = row.Count
                 if (n == 0) { continue }
-                var xs = new int[n]
-                var lens = new int[n]
+                defined int xs[] = new int[n]
+                defined int lens[] = new int[n]
                 var end = 0
                 var sum = 0
                 for (var i = 0; i < n; i = i + 1) {

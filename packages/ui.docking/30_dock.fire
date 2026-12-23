@@ -984,7 +984,7 @@ namespace UI.Docking {
         // the tabs of the strips: their windows and rectangles (x, y, w, h relative to the manager), and the strips' thickness per edge (0: no strip)
         List<UI.Docking.ToolWindow> autoTabs
         List<int> autoRects
-        int autoSizes[]
+        defined int autoSizes[]
         // the rotated titles of the strips at the left and right edge (by title and colours)
         Dictionary<string, Framebuffer> rotated
         List<UI.Docking.DockPane> sparePanes
@@ -1014,7 +1014,7 @@ namespace UI.Docking {
         defined int areaY = 0
         defined int areaW = 0
         defined int areaH = 0
-        int sideRects[]
+        defined int sideRects[]
         // the dock area before the strips of the windows hidden to an edge took their part of it
         defined int stripBandX = 0
         defined int stripBandY = 0
@@ -2699,8 +2699,8 @@ namespace UI.Docking {
         }
 
         // A position in a root (the main one or that of a window of its own) as a position relative to the manager: [x, y].
-        int[] ManagerPoint(UI.Root root, defined int px, defined int py) {
-            var at = new int[2]
+        defined int[] ManagerPoint(UI.Root root, defined int px, defined int py) {
+            defined int at[] = new int[2]
             if (root == this.Host) {
                 at[0] = px - this.Ax
                 at[1] = py - this.Ay

@@ -635,8 +635,8 @@ namespace Circuits {
         }
 
         /// <summary>The second end of an element that lies on the main axis of its drag (x2 for a wider drag, y2 for a taller one).</summary>
-        public static int[] AxisEnd(Circuits.Element e) {
-            var r = new int[2]
+        public static defined int[] AxisEnd(Circuits.Element e) {
+            defined int r[] = new int[2]
             var dx = e.X2 - e.X1
             var dy = e.Y2 - e.Y1
             if (Math.Abs(dx) >= Math.Abs(dy)) {

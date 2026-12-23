@@ -2923,7 +2923,8 @@ parameter(s).`; since 21.12.2026 an element assigned from `any` also has the typ
 never `undefined`: the array keeps that as part of its type (ArrayElem.DefinedFlag in TypeArray and FieldInfo.RequiredArray, natively TU_DEFINED).
 A new one starts at the zero of the type (0, 0.0, false, '\0', in the unit of the elements); storing `undefined` into an element is an
 `ArgumentException` (`An element of a defined array of int cannot be undefined.`), through any reference. JSON reads `null` there as 0. An element
-read is `defined` for the type checker; natively it is one load into a C number.
+read is `defined` for the type checker; natively it is one load into a C number. An element read from a plain `int a[]` may be undefined: it is
+`TC022` where a defined value is needed (8.10b) - `defined int a[]`, `a[i] ?? 0` or, after a check, `trust a[i]`.
 
 **A defined array and a plain declaration** (since 23.12.2026, [DEFINED_LITERALS](DEFINED_LITERALS.md) section 7; before, an array that went into a
 `defined` declaration became defined in place, for everybody who held it). An array never becomes another one for somebody who holds it:
@@ -3519,8 +3520,9 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
 
 **The type checker** (docs/spec/TYPES.md) knows what is certainly defined - a literal, what an operator computes (an
 undefined operand throws), a `defined` declaration, a call of a method with a `defined` return value - and what may be
-`undefined` as far as the code says: a parameter, a field or a property declared without `defined`, a variable without an
-initializer, the literal `undefined`. **A variable is as defined as what it was given** (in the order of the code): `int s = 0`
+`undefined` as far as the code says: a parameter, a field or a property declared without `defined`, **an element read from a plain array** (`a[i]`,
+the variable of a `foreach` over it - since 23.12.2026; numbers, `bool`, `char`, enums, as for a field; not an element of a `defined` array or of a
+byte or word buffer, and nothing is said for an element of a `List<int>` or another class), a variable without an initializer, the literal `undefined`. **A variable is as defined as what it was given** (in the order of the code): `int s = 0`
 is defined until something that may be undefined goes in. Such a value going where `defined` is declared is **`TC022`**, a
 warning (an error with `#strict`): it is checked at run time all the same.
 

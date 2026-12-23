@@ -92,14 +92,14 @@ namespace Spark.Services {
         static bool Myers(List<string> a, List<string> b, defined int offset, defined int n, defined int m, List<int> result) {
             defined int max = n + m
             defined int size = 2 * max + 2
-            var v = new int[size]
+            defined int v[] = new int[size]
             for (var z = 0; z < size; z = z + 1) { v[z] = 0 }
             var trace = new List<any>(Owns.Values)
             defined int found = -1
             defined int d = 0
             while (d <= max && found < 0) {
                 if ((d + 1) * size > 6000000) { return false }
-                var kept = new int[size]
+                defined int kept[] = new int[size]
                 for (var z = 0; z < size; z = z + 1) { kept[z] = v[z] }
                 trace.Add(take kept)
                 defined int k = -d
@@ -126,7 +126,7 @@ namespace Spark.Services {
             defined int cy = m
             defined int step = found
             while (step > 0) {
-                int pv[] = trace[step]
+                defined int pv[] = trace[step]
                 defined int k = cx - cy
                 defined int prevK = 0
                 if (k == -step || (k != step && pv[max + k - 1] < pv[max + k + 1])) { prevK = k + 1 } else { prevK = k - 1 }

@@ -46,7 +46,7 @@ namespace UI {
         [NoMarkup]
         public List<DataGridColumn> Columns
         // display row -> index in items (sorted); the column it is sorted by (-1: as the list has them)
-        int order[]
+        defined int order[]
         defined int sortColumn = -1
         public bool SortDescending = false
         bool sorted = false
@@ -247,7 +247,7 @@ namespace UI {
             var column = this.Column(this.sortColumn)
             if (column == undefined) { return }
             var n = this.order.length
-            var work = new int[n]
+            defined int work[] = new int[n]
             var width = 1
             while (width < n) {
                 var lo = 0

@@ -1,0 +1,12 @@
+#strict
+// 3237 in strict mode: an error
+int x[] = new int[2]
+var n = x[0]
+defined int d = n
+int f = x[1]
+defined int e = f
+defined int direct = x[0]
+defined int fine = x[0] ?? 1
+defined int sure[] = new int[2]
+defined int also = sure[0]
+print(also + fine)

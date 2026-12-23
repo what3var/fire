@@ -633,7 +633,7 @@ Grenzen: Arrays ab Rang 2 und `T a[]` eines Typparameters behalten die alte Rege
 2: was heißt bisherige Regel in dem Fall genau?
 3: wenn sich die Warnungen lösen lassen, mach das bitte"**
 
-Stand: (1) bleibt wie gebaut. (3) die 14 Warnungen werden behoben, in Arbeit. (2) beantwortet, Entscheidung offen. Gemessen: ein Startwert, der
+Stand: (1) bleibt wie gebaut. (3) die 14 Warnungen sind behoben (23.12.2026). (2) beantwortet, Entscheidung offen. Gemessen: ein Startwert, der
 als "kann undefined sein" deklariert ist (Feld `int length`, Methode `int F()`), macht das `var` schon heute zu "kann undefined sein" (`TC022`).
 Ist der Typ des Startwerts unbekannt (`any`), ist das `var` ein `any` und wird gemeldet (`TC019`, strikt ein Fehler). Still bleibt das Element
 eines normalen Arrays (`var n = x[0]` mit `int x[]`, ebenso `int n = x[0]`): in ein `defined int` ohne Meldung, die Laufzeit wirft bei
@@ -644,8 +644,20 @@ eines normalen Arrays (`var n = x[0]` mit `int x[]`, ebenso `int n = x[0]`): in 
 **Antwort des Besitzers, 23.12.2026** (wörtlich): **"Undefined an defined sollte werfen, wenn ich mich nicht irre. Also sollten wir zumindest
 warnen, wenn nicht sogar einen Fehler melden"**
 
-Stand: nicht gebaut, eingereiht. Umsetzung wie bei Feldern und Methodenergebnissen, die `undefined` sein können: `TC022`, lax eine Warnung,
-strikt ein Fehler.
+**Umgesetzt (23.12.2026):** ein Element eines normalen Arrays (`x[0]`, die Variable eines `foreach` darüber) gilt als "kann undefined sein", wie ein
+Feld `int length` oder eine Methode `int F()`: `TC022`, wo ein definierter Wert gebraucht wird, lax eine Warnung, strikt ein Fehler - direkt gelesen,
+durch ein `var` oder durch eine deklarierte normale Variable (`int f = x[1]`). Für Zahlen, `bool`, `char` und Enums; für Strings und Objekte wird
+nichts gemeldet, wie bei Feldern. Elemente eines `defined T[]`, eines `var`-Literals, das defined bleibt, und von Byte- und Word-Puffern bleiben
+definiert. Wege hinaus: `defined int x[]`, `x[0] ?? 0`, nach einer Prüfung `trust x[0]`. Eine Prüfung allein (`if (n != undefined)`) genügt der
+Typprüfung nicht, das war auch bei Feldern so.
+
+- **Gemessen:** 136 neue `TC022` in den 233 Projekten des Repositorys, alle in laxen Projekten, in strikten keine. Alle behoben: Felder, lokale
+  Arrays und Rückgabetypen, deren Elemente immer gesetzt sind, sind jetzt `defined` (`ui`, `ui.code`, `ui.docking`, `windows`, `circuits`,
+  `circuits.ui`, `assistant`, spark `services`, `blocks`, `mesh`, `pixel`, das Beispiel AudioFuzz). In Paketen liefern damit `Window.Size()`,
+  `Position()`, `WorkArea()`, `PointerWorkArea()`, `Circuits.Symbols.AxisEnd` und die Messmethoden von `Circuits.Scope` ein `defined int[]` bzw.
+  `defined float[]`. In `SetRegions` (`ui.code`) steht eine Prüfung mit `trust`.
+- **Nicht gebaut, Frage an den Besitzer:** Elemente einer `List<int>` und Werte eines `Dictionary<string, int>` (`l[0]`, `d["a"]`, `foreach`) sind
+  weiter still, obwohl sie `undefined` halten können und die Laufzeit dann genauso wirft. Dieselbe Regel dort gäbe 346 weitere Warnungen.
 
 **Nachfrage:** linq um `IOrderedEnumerable<T>`, `ThenBy`/`ThenByDescending`, `Order()`/`OrderDescending()` und verzögertes Sortieren wie in C#
 erweitern?

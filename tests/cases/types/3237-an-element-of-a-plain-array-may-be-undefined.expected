@@ -1,0 +1,11 @@
+var: Variable 'd' is an int and never undefined.
+declared: Variable 'd' is an int and never undefined.
+direct: Variable 'd' is an int and never undefined.
+argument: Parameter 'v' is an int and never undefined.
+foreach: Variable 'd' is an int and never undefined.
+field: Variable 'd' is an int and never undefined.
+bool: Variable 'b' is a bool and never undefined.
+two dimensions: Variable 'g' is a float and never undefined.
+5
+1
+7 3 4

@@ -145,7 +145,7 @@ namespace SparkBlocks {
         // the model (its palette, parts and animations)
         public SparkBlocks.ModelData Data() { return undefined }
         // where a new part has its pivot
-        public float[] NewPivot() { return SparkBlocks.ModelData.Three(0.0) }
+        public defined float[] NewPivot() { return SparkBlocks.ModelData.Three(0.0) }
         // a colour of the palette was chosen / a part in the tool
         public undefined ColorChosen() { }
         public undefined PartChosen() { }
@@ -155,7 +155,7 @@ namespace SparkBlocks {
         public undefined ShowPropertiesNow() { }
         public string FileExtension() { return ".fblocks" }
         // the size of the model in meters (the camera of the preview)
-        public float[] Meters() { return SparkBlocks.ModelData.Three(1.0) }
+        public defined float[] Meters() { return SparkBlocks.ModelData.Three(1.0) }
 
         // The text of the document: the model's, or the text as it was while it is no model.
         public string Text() { return this.Broken != "" ? this.keptText : this.ModelText() }
@@ -728,15 +728,15 @@ namespace SparkBlocks {
         public override undefined LoadModel(string text) { this.model = SparkBlocks.BlockModel.Parse(text) }
         public override string FileExtension() { return ".fblocks" }
         public override SparkBlocks.ModelData Data() { return this.model }
-        public override float[] NewPivot() {
-            var p = new float[3]
+        public override defined float[] NewPivot() {
+            defined float p[] = new float[3]
             p[0] = this.model.SizeX / 2.0
             p[1] = this.layer + 0.0
             p[2] = this.model.SizeZ / 2.0
             return p
         }
-        public override float[] Meters() {
-            var r = new float[3]
+        public override defined float[] Meters() {
+            defined float r[] = new float[3]
             r[0] = this.model.SizeX * this.model.BlockSize
             r[1] = this.model.SizeY * this.model.BlockSize
             r[2] = this.model.SizeZ * this.model.BlockSize
@@ -781,14 +781,14 @@ namespace SparkBlocks {
         }
 
         // "x y z" (1 .. 256 each); undefined: no size
-        public static int[] ParseSize(string text) {
+        public static defined int[] ParseSize(string text) {
             var parts = new List<string>()
             foreach (p in text.Replace(",", " ").Split(" ")) {
                 string s = p
                 if (s.Trim() != "") { parts.Add(s.Trim()) }
             }
             if (parts.Count != 3) { return undefined }
-            var r = new int[3]
+            defined int r[] = new int[3]
             for (var i = 0; i < 3; i = i + 1) {
                 string s = parts[i]
                 if (!SparkBlocks.BlockEditor.Digits(s)) { return undefined }

@@ -1512,8 +1512,8 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
         }
     }
     /* (a `var` that counts as defined so far: reported when an assignment further down types it "may be undefined" - PinFlip) */
-    /* (not for an element of a `var` array: when its pin flips it is a plain array, and an element read of a plain array is not reported) */
-    if (target->nul == NUL_Defined && value->nul != NUL_Defined && value->nul != NUL_MayBeUndefined && PinLive(value) != NULL && !value->pin->array && value->kind != STK_Undefined) {
+    /* (an element of a `var` array too: when its pin flips it is a plain array) */
+    if (target->nul == NUL_Defined && value->nul != NUL_Defined && value->nul != NUL_MayBeUndefined && PinLive(value) != NULL && value->kind != STK_Undefined) {
         const char* name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : NULL;
         PinSite(t, value->pin, true, false, TC_UndefinedCode, TF(t, "%s may be undefined, but %s is 'defined %s': it is checked at run time - give it a value that is defined, or write 'trust %s' if it certainly is",
             name ? TF(t, "'%s'", name) : "The value", what, S_(t, target), name ? name : "x"), line);
@@ -2009,6 +2009,16 @@ static const FcST* DeclaredOrDynamic(FcTC* t, const FcTypeRef* type, int arrayRa
 
 static bool HoldsUndefinedAsObject(const FcST* type) { return type->kind == STK_Class || type->kind == STK_Object || type->kind == STK_String || type->kind == STK_Enum; }
 static const FcST* MayBeUndefined(FcTC* t, const FcST* type) { return stIsValueKind(type) && type->nul == NUL_Unknown ? stWithNull(TC_, type, NUL_MayBeUndefined) : type; }
+/* An element read from an array (`a[i]`, the variable of a `foreach`): of a plain array it may be undefined, as a field `int f` may (owner, 23.12.2026:
+ * "Undefined an defined sollte werfen, wenn ich mich nicht irre. Also sollten wir zumindest warnen"). Not of a defined array, of a `var` whose literal
+ * counts as defined (its pin: reported when it flips, CheckAssignableAt), of a buffer - its bytes and words are never undefined -; not in a file that is
+ * not checked (the prelude). Objects and strings: as for a field, nothing is said. */
+static const FcST* ElementRead(FcTC* t, const FcST* array) {
+    const FcST* e = array->element;
+    if (e == NULL || !stIsValueKind(e) || e->raw || e->kind == STK_Word || e->nul == NUL_Defined || t->source <= 0) return e;
+    if (e->pin != NULL) return e->pin->flipped ? stWithNull(TC_, e, NUL_MayBeUndefined) : e;
+    return MayBeUndefined(t, e);
+}
 
 static void CheckRawUnit(FcTC* t, const FcTypeRef* type, const char* name, int line) {
     if (IsRawType(type) && type->unit != NULL)

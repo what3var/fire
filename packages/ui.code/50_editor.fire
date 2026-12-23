@@ -589,9 +589,9 @@ namespace UI.Code {
         }
 
         // The selections as pairs [anchor, caret, ...] (for the history) and back.
-        int[] SelectionArray() {
+        defined int[] SelectionArray() {
             var n = this.Carets.Count
-            var a = new int[2 * n + 1]
+            defined int a[] = new int[2 * n + 1]
             for (var i = 0; i < n; i = i + 1) {
                 a[2 * i] = this.Anchors[i]
                 a[2 * i + 1] = this.Carets[i]
@@ -599,7 +599,7 @@ namespace UI.Code {
             a[2 * n] = this.primary
             return a
         }
-        undefined RestoreSelections(int a[]) {
+        undefined RestoreSelections(defined int a[]) {
             if (a == undefined || a.length < 3) { return }
             this.Anchors.Clear()
             this.Carets.Clear()
