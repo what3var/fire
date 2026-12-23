@@ -2098,6 +2098,15 @@ static const FcST* ThisClass(FcTC* t) {
         a->typeParam = "$0@$array";
         return stArrayOf(TC_, a);
     }
+    if (t->cls->ofInterface) {   /* (`class extends IFoo<T>`: a value of the interface) */
+        FcList* args = NULL;
+        int k;
+        if (t->cls->typeParams && t->cls->typeParams->count > 0) {
+            args = fcListNew(TC_);
+            for (k = 0; k < t->cls->typeParams->count; k++) { FcST* a = stCopy(TC_, ST_DYNAMIC); a->typeParam = fcFmt(TC_, "$%d@%s", k, t->cls->name); fcListAdd(TC_, args, a); }
+        }
+        return stClassOf(TC_, t->cls->name + 1, args);
+    }
     if (t->cls->name[0] == '$') return streq0(t->cls->name, "$array") ? stArrayOf(TC_, ST_DYNAMIC) : FromName(t, t->cls->name + 1, NULL);
     if (t->cls->typeParams && t->cls->typeParams->count > 0 && !t->inLambda) {
         FcList* args = fcListNew(TC_);
@@ -2371,6 +2380,24 @@ static FcMethodDecl* fcSigMethod(FcTC* t, FcInterfaceMethodSig* sig) {
     return FC_NEW(TC_, FcMethodDecl, .h = {SK_MethodDecl, 0, sig->line}, .returnType = sig->returnType, .name = sig->name, .params = sig->params, .body = body);
 }
 
+/* The methods `name` of `class extends IFoo` for a receiver of the type of an interface (`ic`: its InterfaceChain): those of the nearest interface that has one
+ * with this number of arguments (argc -1: with any number). The type parameters have the names of the interface's: the maps of the chain. */
+static FcList* InterfaceExtensionMethods(FcTC* t, FcList* ic, const char* name, int argc, FcDict** map) {
+    FcList* found = fcListNew(TC_);
+    int i, k;
+    for (i = 0; i < ic->count && found->count == 0; i++) {
+        FcChainEntry* e = (FcChainEntry*)ic->items[i];
+        FcClassDecl* ext = (FcClassDecl*)fcDictGet(t->classes, fcFmt(TC_, "$%s", ((FcInterfaceDecl*)e->decl)->name));
+        if (ext == NULL || !ext->ofInterface) continue;
+        for (k = 0; k < ext->members->count; k++) {
+            FcStmt* s = (FcStmt*)ext->members->items[k];
+            if (s->kind == SK_MethodDecl && streq0(((FcMethodDecl*)s)->name, name) && (argc < 0 || Fits(((FcMethodDecl*)s)->params, argc))) fcListAdd(TC_, found, s);
+        }
+        if (map) *map = e->map;
+    }
+    return found;
+}
+
 static FcMethodDecl* FindMethod(FcTC* t, const FcST* receiver, const char* name, int argc, FcDict** map) {
     FcList* chain;
     int i, k;
@@ -2388,7 +2415,11 @@ static FcMethodDecl* FindMethod(FcTC* t, const FcST* receiver, const char* name,
                 if (streq0(s->name, name) && Fits(s->params, argc)) { if (count == 0) { found = s; foundMap = e->map; } count++; }
             }
         }
-        if (count != 1) return NULL;
+        if (count == 0) {
+            FcList* ext = InterfaceExtensionMethods(t, ic, name, argc, map);
+            if (ext->count == 1) return (FcMethodDecl*)ext->items[0];
+        }
+        if (count != 1) { *map = NULL; return NULL; }
         *map = foundMap;
         return fcSigMethod(t, found);
     }
@@ -2492,6 +2523,11 @@ static FcList* FindMethods(FcTC* t, const FcST* receiver, const char* name, int 
                 FcInterfaceMethodSig* s = (FcInterfaceMethodSig*)iface->methods->items[k];
                 if (streq0(s->name, name) && Fits(s->params, argc)) fcListAdd(TC_, found, fcCand(t, fcSigMethod(t, s), e->map));
             }
+        }
+        if (found->count == 0) {
+            FcDict* map = NULL;
+            FcList* ext = InterfaceExtensionMethods(t, ic, name, argc, &map);
+            for (i = 0; i < ext->count; i++) fcListAdd(TC_, found, fcCand(t, (FcMethodDecl*)ext->items[i], map));
         }
         return found;
     }

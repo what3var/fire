@@ -1,0 +1,1 @@
+error E3000: 'class extends IEnumerable': 'A' cannot be 'override' - a method of an extension of an interface replaces nothing, a method of the class itself comes first. (line 2)

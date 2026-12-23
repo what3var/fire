@@ -62,8 +62,8 @@ static FILE* feProcessStderr(void) { return stderr; }
 #include "unitv.c"
 #include "ast.h"
 #include "ast.c"
-#include "parser.c"
 #include "dict.c"
+#include "parser.c"
 #include "declindex.c"   /* the declaration index (docs/ROADMAP_FXML.md phase 2): `forge-c declindex`, the markup, the workspace */
 #include "typeref.c"
 #include "resolver.c"

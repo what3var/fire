@@ -112,6 +112,18 @@ der Datei ungespeicherte Änderungen, geschieht wie beim Abhaken selbst auch nic
 vergleicht die Breite dort jetzt auch. **Einheit in Arrays von Arrays:** `float:m a[][]` neben `float:s a[][]` sind Überladungen; geprüft wurde die Einheit
 schon vorher. `E4000` bleibt für die Breite einer einzelnen Zahl (`int n` neben `int[8] n`). Funktionsstufe 9 (`TypeArgArrays`).
 
+**Umgesetzt** (23.12.2026): **Bedingungen, die noch fehlten:** `ref T x`, `T v[]` und ein Array durch `any` mit geschriebenem Typargument
+(`f.Total<float>(["Ann"])`) werden zur Laufzeit geprüft. Ein `any[]`, `List<any>` oder `Dictionary<..., any>` an einen Parameter, dessen `T` eine Bedingung
+hat, verlangt wie ein `any` den Cast (`TC002`); im Repository betraf das keine Stelle.
+
+**Umgesetzt** (23.12.2026: Interfaces erweiterbar, Entscheidung vom 22.12.2026; SPEC 5.5.2): `class extends IFoo<T>` gibt jeder Klasse, die das Interface
+implementiert, die Methoden des Blocks, dazu Werten vom Typ des Interfaces, bei `IEnumerable<T>` und `IReadOnlyList<T>` auch Arrays und Strings. Eine
+Methode der Klasse selbst geht vor. linq hat statt der zwei Weiterleitungen für `List<T>` und `T[]` nur noch einen Block `class extends IEnumerable<T>`;
+damit haben auch Dictionary, HashSet, Strings und eigene Klassen `Where`, `Select` und die übrigen. Dabei behoben: eine linq-Abfrage über Elemente, die erst beim
+Durchlaufen entstehen (die Paare eines Dictionary), griff auf zerstörte Objekte zu; statisch gelinkte Programme mit einer Erweiterung einer Klasse aus einer
+Library ließen sich nicht binden, wenn die Klasse ein privates `ToString` hat; `Scene.Raycast` von scene3d.physics las ein Feld, das es nicht gibt (`o.h`
+statt `o.H`) - gefunden, weil Methoden von `class extends` jetzt geprüft werden.
+
 **Nachfragen:** (1) Abhaken und Rückgängig einer Aufgabe, deren Datei offen ist und ungespeicherte Änderungen hat: spark verlangt erst das Speichern -
 stattdessen die Zeile im offenen Dokument ändern? (2) Angeheftete Tabs schließen mit ihrer Solution und kommen angeheftet zurück - so richtig?
 
@@ -304,7 +316,7 @@ in `docs/BENCHMARKS.md`. Die Warnungen generierter Markup-Skripte: festgehalten 
 
 **Antwort des Besitzers, 22.12.2026** (wörtlich): **"Interfaces erweiterbar"**
 
-Stand: nicht gebaut; eingereiht hinter der Nacharbeit zur Typisierung (dieselben Dateien).
+**Umgesetzt** (23.12.2026, SPEC 5.5.2): siehe "Nachtrag 23.12.2026 (spark 4)", "Interfaces erweiterbar".
 
 **Umgesetzt (Aufräumen nach dem C#-Ausbau, 22.12.2026):** `images/old-icons/` bleibt. Entfernt sind die letzten Rückfälle auf .NET im Code: ember
 sucht kein `forge.dll` mehr, um es über `dotnet` zu starten (`tools/ember/standard.fire`); forge bietet `FIRE_VM_ENGINE=dotnet` nicht mehr an

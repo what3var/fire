@@ -1493,7 +1493,7 @@ prelude: combined) program, otherwise it is an error –
 an extension cannot create a new class. Several `class extends
 Name` blocks for the same name are all merged. This allows
 e.g. your own additional methods for `List` from the standard library without having to
-touch its source code yourself. **A generic class is extended with names for its type parameters**
+touch its source code yourself. An interface can be extended too (5.5.2). **A generic class is extended with names for its type parameters**
 (since 21 December 2026, type arguments are required, 5.8): `class extends List<T> { public T Last() { return this[this.Count - 1] } }`.
 The names are the extension's own - `class extends List<E>` is the same extension -, as many as the class has;
 inside the block they stand for the type parameters of the class. `class extends List { ... }` is an error that shows the
@@ -1549,8 +1549,7 @@ array e.g. the LINQ operators (`#import "linq"`):
   passing it to a parameter `int a[]` does (in place: `var a = [1, 2]; a.Where(...)` makes `a` the `int[]` its static type says, 2.3 "typed
   arrays"). So the `T` at run time is the `T` the type checker bound, also for an array literal that no declaration has typed yet.
 - **At run time** (a receiver only known as `any`, the checks of a `lambda<T>` parameter, `new List<T>()` inside the method) `T` is the element type
-  the array carries: `int`, `float`, `bool`, `char` of a typed array of numbers (a width is not kept: an `int[8] a[]` gives `int`, like a `byte` type
-  argument), the class, interface, enum or `string` of a typed array of these, a generic class with its type arguments (`List<int>` for a
+  the array carries: `int`, `float`, `bool`, `char` of a typed array of numbers (with their width and unit: `int[8]` for an `int[8] a[]`), the class, interface, enum or `string` of a typed array of these, a generic class with its type arguments (`List<int>` for a
   `List<int>[]`), a lambda type by the number of its parameters (what an array of lambdas checks), `int` for a byte buffer and `word` for a
   buffer of words - and for an array of arrays the type of the inner arrays (`int[]` for an `int[][]`, `Dog[][]` for a `Dog[][][]`, `byte[]` for
   an array of buffers; with the width and the unit of the innermost numbers: an `int[8][][]` gives `int[8][]`, a `float:m[][]` `float:m[]`). An array that carries no element
@@ -1565,6 +1564,39 @@ array e.g. the LINQ operators (`#import "linq"`):
   `public float Total() where T is of float { ... }`. The call on an array whose element type does not satisfy it is the error `E4013`
   (`names.Total()` on a `string[]`), also inside the block from a method that does not have the condition itself. On an `any[]` and on a receiver
   known only as `any` nothing is checked. The condition takes no part in the choice of an overload.
+
+### 5.5.2 Extending interfaces (`class extends IEnumerable<T>`)
+
+```
+class extends IEnumerable<T> {
+    public defined int Size() { var n = 0; foreach (x in this) { n++ } return n }
+    public T Head() { foreach (x in this) { return x } return undefined }
+}
+class Bag : IEnumerable<int> { ... }
+
+int h = new Bag().Head()          // T is int
+print([1.5, 2.5].Size())          // an array, a List, a Dictionary (T: its pairs), a HashSet, a string (T: char) ...
+IEnumerable<string> e = names
+print(e.Head())                   // ... and a value declared as the interface
+```
+
+Since 23 December 2026 the name may be an **interface**, of the standard library or of the program. Every class that implements it - by itself,
+through an interface that extends it or through its base class - gets the methods, and a value whose type is the interface has them. An array
+and a string are an `IReadOnlyList<T>` and an `IEnumerable<T>` (3.4), so extensions of these two are for them too. linq is one block of this kind.
+
+- **The names in `<...>` are the interface's type parameters** as the block calls them, as many as it has (`class extends IShape { ... }` for an
+  interface without any). In a class `T` is what the class gives for it: `int` in `class Bag : IEnumerable<int>`, `KeyValuePair<K, V>` in a
+  Dictionary. Inside the block `this` is a value of the interface: the methods use what the interface, the interfaces it extends and their
+  extensions have; another member is `TC008`.
+- **Only instance methods**: no field, property, constructor, operator or `static` method, no `override`, and none that the interface declares itself.
+- **A method of the class itself comes first.** Where a class (or a base class) has a method of the name that takes the same number of arguments, it
+  has that one and not the extension's, also for a value declared as the interface: `List.Contains`, `Query<T>.Where`. A class that derives from
+  one with the extension's method replaces it by a method of its own without `override`. An overload with another number of arguments is added
+  beside the class's own. Extensions of `IReadOnlyList<T>` come before those of `IEnumerable<T>`. The class does not have to implement a method
+  of the block, and two extensions of one interface with the same method are a duplicate definition as in a class.
+- **A condition on `T`** (`public float Total() where T is of float`, below 5.8) is checked with the type the class gives: `E4013` at the call, an
+  `ArgumentException` at run time through `any`.
+- The code of the block is part of every class that has the methods (a native program keeps the ones it calls). It is type-checked once, as written.
 
 The prelude methods for `string` and `char` (8.12) are exactly such extensions. A method of your own
 with the same name and the same number of parameters as an existing one is - as with any class -

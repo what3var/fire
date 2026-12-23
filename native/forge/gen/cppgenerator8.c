@@ -37,8 +37,8 @@ static FgStep xCheckWhere(FgSC* x) {
     const char* token = (const char*)p->items[3];
     const char* conds = (const char*)p->items[4];
     FcList* places = *(const char*)p->items[5] ? fgSplit(g->c, (const char*)p->items[5], ';') : fcListNew(g->c);
-    bool own = token[strlen(token) - 1] == '@';
-    bool ofArray = fcEndsWith(token, "@$array");
+    bool own = token[0] == '$' && token[strlen(token) - 1] == '@';
+    bool ofArray = token[0] == '$' && fcEndsWith(token, "@$array");
     int k = atoi(token + 1), n = 0, i, a;
     FcBuf b = {0}, fill = {0};
     const char* known;
@@ -84,7 +84,7 @@ static FgStep xCheckWhere(FgSC* x) {
             fcBufFmt(&fill, " w_[%d].form = '%c'; w_[%d].last = %s; w_[%d].want = %s; w_[%d].text = %s; w_[%d].unit = %s;", n, form, n, i + 1 == l->count ? "true" : "false", n, want, n, text, n, unit);
         }
     }
-    known = own ? (f->hasCallTArgs ? fcFmt(g->c, "(ctargs ? ctargs[%d] : NULL)", k) : "NULL") : fgHasSelf(f) ? TArgOfExpr(g, token + fgIndexOf(token, '@') + 1, k, SelfObj(f)) : "NULL";
+    known = own ? (f->hasCallTArgs ? fcFmt(g->c, "(ctargs ? ctargs[%d] : NULL)", k) : "NULL") : token[0] != '$' ? TokenCExpr(g, token, DollarAround, &around) : fgHasSelf(f) ? TArgOfExpr(g, token + fgIndexOf(token, '@') + 1, k, SelfObj(f)) : "NULL";
     fcBufFmt(&b, "{ static const void* ok_; static const FireWhereOps wo_ = { fireWhereTArgType, fireWhereTArgValue, (const void* (*)(Value))%s, fireWhereTArgDisplay, fireWhereTArgShown }; const TArg* h_ = %s; const void* k_ = %s; if (FIRE_UNLIKELY(%s ok_ != k_)) { FireWhere w_[%d]; FireWhereAsk q_; int r_ = -1;%s"
         " q_.ops = &wo_; q_.w = w_; q_.n = %d; q_.method = %s; q_.param = %s; q_.says = %s;",
         (TArgOfExpr(g, "$array", 0, "objAt(v)"), TArgOfFn(g, "$array", 0)), known, own && f->hasCallTArgs ? "(const void*)ctargs" : "(const void*)h_", own && !places->count ? "h_ &&" : "!h_ ||", n, fcBufDone(g->c, &fill), n, CString(g, (const char*)p->items[0]), CString(g, (const char*)p->items[1]), CString(g, (const char*)p->items[2]));

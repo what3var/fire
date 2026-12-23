@@ -705,6 +705,11 @@ static void ReportMissingMethod(FcTC* t, const char* name, int line, const FcST*
             FcInterfaceDecl* iface = (FcInterfaceDecl*)((FcChainEntry*)ic->items[i])->decl;
             for (k = 0; k < iface->methods->count; k++) if (streq0(((FcInterfaceMethodSig*)iface->methods->items[k])->name, name)) fcListAdd(TC_, sigs, iface->methods->items[k]);
         }
+        if (InterfaceExtensionMethods(t, ic, name, argc, NULL)->count > 0) return;
+        if (sigs->count == 0) {
+            FcList* ext = InterfaceExtensionMethods(t, ic, name, -1, NULL);
+            for (i = 0; i < ext->count; i++) fcListAdd(TC_, sigs, FC_NEW(TC_, FcInterfaceMethodSig, .name = name, .params = ((FcMethodDecl*)ext->items[i])->params));
+        }
         if (sigs->count == 0) { report(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, name, "method"), line); LinkMiss(t, target->cls, LW_Method, name, argc, NULL, line); return; }
         for (i = 0; i < sigs->count; i++) if (Fits(((FcInterfaceMethodSig*)sigs->items[i])->params, argc)) anyFits = true;
         if (!anyFits) {
@@ -984,7 +989,7 @@ static bool HasMethodNamed(FcTC* t, const FcST* receiver, const char* name) {
         FcInterfaceDecl* d = (FcInterfaceDecl*)((FcChainEntry*)ic->items[i])->decl;
         for (k = 0; k < d->methods->count; k++) if (streq0(((FcInterfaceMethodSig*)d->methods->items[k])->name, name)) return true;
     }
-    return false;
+    return ic->count > 0 && InterfaceExtensionMethods(t, ic, name, -1, NULL)->count > 0;
 }
 static bool InterfaceFullyKnown(FcTC* t, const FcST* receiver) {
     FcList* closure;
@@ -1768,7 +1773,8 @@ static void Bind(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* arg
         const char* generic = GenericName(t, PlainName(t, type->baseName), type->typeArgs->count);
         FcList* actual = NULL;
         int i;
-        if (arg->kind == STK_Array && (streq0(PlainName(t, type->baseName), "IEnumerable") || streq0(PlainName(t, type->baseName), "IReadOnlyList"))) { actual = fcListNew(TC_); fcListAdd(TC_, actual, (void*)stElementArg(TC_, arg)); }
+        if (arg->kind == STK_String && (streq0(PlainName(t, type->baseName), "IEnumerable") || streq0(PlainName(t, type->baseName), "IReadOnlyList"))) { actual = fcListNew(TC_); fcListAdd(TC_, actual, (void*)ST_CHAR); }
+        else if (arg->kind == STK_Array && (streq0(PlainName(t, type->baseName), "IEnumerable") || streq0(PlainName(t, type->baseName), "IReadOnlyList"))) { actual = fcListNew(TC_); fcListAdd(TC_, actual, (void*)stElementArg(TC_, arg)); }
         else if (arg->kind == STK_Class) { const FcST* v = streq0(arg->cls, generic) ? arg : AsBase(t, arg, generic); actual = v ? v->args : NULL; }
         if (actual == NULL) return;
         for (i = 0; i < type->typeArgs->count && i < actual->count; i++) Bind(t, (FcTypeRef*)type->typeArgs->items[i], 0, (const FcST*)actual->items[i], map, open);
@@ -2148,6 +2154,13 @@ static FcList* ArrayExtensionCandidates(FcTC* t, const FcST* target, const char*
     }
     return candidates;
 }
+/* the methods `name` a string has from extensions of interfaces alone (NULL: none, or `class extends string` has one too) */
+static FcList* InterfaceMethodsOfString(FcTC* t, const FcST* target, const char* name, int argc) {
+    FcList* l = ExtensionCandidates(t, target, name, argc);
+    int i;
+    for (i = 0; i < l->count; i++) if (!((FcCand*)l->items[i])->method->ofInterface) return NULL;
+    return l->count > 0 ? l : NULL;
+}
 /* The parameter of the single extension method an argument is checked against (DECISIONS Nachtrag 14.12.2026 (3)): only an argument whose type is
  * known (`any` stays the run time's), not a lambda or an array literal inferred without the parameter's type, not a generic or a lambda parameter */
 static FcLambdaParam* ExtensionCheckedParam(FcTC* t, FcMethodDecl* m, int i, const FcST* arg, FcExpr* ae) {
@@ -2509,8 +2522,8 @@ static void CheckWhere(FcTC* t, FcList* typeParams, FcList* refs, const char* of
 static void CheckWhereOfCall(FcTC* t, FcCallExpr* c, FcMethodDecl* method, FcDict* map) {
     void* found;
     int i;
-    if (t->source < t->reportFrom || map == NULL) return;
-    if (method->typeParams)
+    if (t->source < t->reportFrom || (map == NULL && !(method->ofInterface && method->receiverWhere))) return;
+    if (method->typeParams && map != NULL)
         for (i = 0; i < method->typeParams->count; i++) {
             const FcTypeParam* tp = (const FcTypeParam*)method->typeParams->items[i];
             const FcTypeRef* ref = c->typeArgs && i < c->typeArgs->count ? (const FcTypeRef*)c->typeArgs->items[i] : NULL;
@@ -2522,7 +2535,9 @@ static void CheckWhereOfCall(FcTC* t, FcCallExpr* c, FcMethodDecl* method, FcDic
         for (i = 0; i < method->receiverWhere->count; i++) {
             const FcTypeParam* tp = (const FcTypeParam*)method->receiverWhere->items[i];
             FcClassDecl* owner;
-            if (!fcDictTry(map, tp->name, &found) || WhereMet(t, tp, (const FcST*)found, NULL, map, WM_Element) || !WhereOnce(t, c)) continue;
+            if (tp->stands) found = (void*)DeclaredOrDynamic(t, tp->stands, 0, map);
+            else if (!fcDictTry(map, tp->name, &found)) continue;
+            if (WhereMet(t, tp, (const FcST*)found, NULL, map, WM_Element) || !WhereOnce(t, c)) continue;
             owner = (FcClassDecl*)fcDictGet(t->classes, "$array");
             if (owner && fcListHasPtr(owner->members, method))
                 ReportError(t, TC_WhereCode, TF(t, "'%s' is a method of arrays 'where %s %s' - the element type '%s' of this array does not satisfy it", method->name, tp->name, WhereText(t, tp),
@@ -2734,7 +2749,9 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         calleeTarget = target;
         if (!staticCall) NoteReceiverTypeArgs(t, (FcExpr*)c, target);
         if ((builtin = BuiltinCallType(t, target, m->name, c->args->count)) != NULL) { for (i = 0; i < c->args->count; i++) Infer(t, (FcExpr*)c->args->items[i]); return builtin; }
-        if (!staticCall && (extended = ExtensionCallType(t, target, m->name, c->args->count)) != NULL) {
+        /* (a string has the methods of `class extends IEnumerable<T>` with `char` for T: checked like the call of a method of an array) */
+        if (!staticCall && target->kind == STK_String && (candidates = InterfaceMethodsOfString(t, target, m->name, c->args->count)) != NULL) virtualCall = false;
+        else if (!staticCall && (extended = ExtensionCallType(t, target, m->name, c->args->count)) != NULL) {
             FcList* inferred = fcListNew(TC_);
             for (i = 0; i < c->args->count; i++) fcListAdd(TC_, inferred, (void*)Infer(t, (FcExpr*)c->args->items[i]));
             ExtensionNoOverloadFits(t, target, m->name, inferred, c->args, c->h.line);

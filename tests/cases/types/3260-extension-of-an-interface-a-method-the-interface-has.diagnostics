@@ -1,0 +1,1 @@
+error E3000: 'class extends IEnumerable': the interface 'IEnumerable' declares 'GetEnumerator' with this number of arguments itself. (line 2)

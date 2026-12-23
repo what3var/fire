@@ -1047,7 +1047,7 @@ static VmWhere* vmWhereOf(Vm* vm, const char* text) {
     vmWhereSplit(vm, copy, '\x01', q->parts);
     q->k = atoi(q->parts[3] + 1);
     s = strchr(q->parts[3], '@');
-    q->own = s && !s[1];
+    q->own = s && !s[1] && q->parts[3][0] == '$';
     q->ofArray = s && !strcmp(s + 1, "$array");
     if (*q->parts[5]) {
         q->nplaces = vmWhereSplit(vm, q->parts[5], ';', NULL);
@@ -1115,6 +1115,11 @@ FIRE_NOINLINE static bool vmCheckWhere(Vm* vm, VmFrame* fr, const char* text) {
     int i, r = -1;
     if (!q) return true;
     if (q->own) { h = vmTArgTextAt(fr->ctargs, (uint32_t)q->k); key = fr->ctargs; }
+    else if (q->parts[3][0] != '$') {   /* (a method of `class extends IFoo<T>` in a class that gives a type of its own for T: `int`, `KeyValuePair<$0@Dictionary,...>`) */
+        char one[400];
+        const char* got = vmWantedTypeArg(vm, q->parts[3], strlen(q->parts[3]), fr->self, fr->ctargs, one, sizeof one);
+        h = got ? vmName(vm->prog, got) : NULL; key = h;
+    }
     else { h = vmTypeArgOf(vm, fr->self, strchr(q->parts[3], '@') + 1, q->k); key = h; }
     if (h && q->ok == key) return true;
     if (h && !strcmp(h, "any")) h = NULL;

@@ -52,6 +52,14 @@ static const SvBuiltin* svBuiltinsFor(SvType t, int* n) {
     }
     return NULL;
 }
+/* The class a member of a value of a base type or of an array comes from besides the built-in ones: the interfaces `class extends IEnumerable<T>` adds
+ * methods to, after the extension of the type itself (0: that one, 1: the interfaces of a string and an array; NULL: none) */
+static const char* svExtensionClassOf(SvType t);
+static const char* svExtensionClassAt(SvType t, int at) {
+    if (at == 0) return t.kind == TK_ARRAY ? "$array" : svExtensionClassOf(t);
+    if (t.kind != TK_ARRAY && !(t.kind == TK_PRIMITIVE && t.name && strcmp(t.name, "string") == 0)) return NULL;
+    return at == 1 ? "IReadOnlyList" : NULL;   /* (an IReadOnlyList is an IEnumerable) */
+}
 static const char* svExtensionClassOf(SvType t) {
     if (t.kind != TK_PRIMITIVE || !t.name) return NULL;
     if (strcmp(t.name, "string") == 0) return "$string";
@@ -405,9 +413,9 @@ static SvType svMemberType(SvIndex* x, SvType receiver, const char* name, bool i
             const SvBuiltin* b = svBuiltinsFor(receiver, &n);
             const char* ext;
             for (i = 0; i < n; i++) if (strcmp(b[i].name, name) == 0 && b[i].isProperty == !isCall) return svBuiltinToType(x->lang->tmp, b[i].returnType);
-            if (isCall && (ext = svExtensionClassOf(receiver)) != NULL && fcDictHas(&x->classes, ext)) {
-                SvMember* m = svFindMember(x, ext, name, 0);
-                if (m) return svTypeOfMember(x, m, depth);
+            for (i = 0; isCall && i < 2; i++) {
+                SvMember* m = (ext = svExtensionClassAt(receiver, i)) != NULL && fcDictHas(&x->classes, ext) ? svFindMember(x, ext, name, 0) : NULL;
+                if (m && (i == 0 || m->extension)) return svTypeOfMember(x, m, depth);
             }
             return svUnknown;
         }

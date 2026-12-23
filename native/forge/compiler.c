@@ -1391,7 +1391,7 @@ static FcDict* CompileClasses(FcComp* cm, FcList* program) {
         FcStmt* stmt = (FcStmt*)program->items[i];
         FcClassDecl* cd;
         FcRtClass* rc;
-        if (stmt->kind != SK_ClassDecl) continue;
+        if (stmt->kind != SK_ClassDecl || ((FcClassDecl*)stmt)->ofInterface) continue;
         cd = (FcClassDecl*)stmt;
         rc = fcRtClassNew(c, cd->name, cd);
         fcDictPut(classes, cd->name, rc);
@@ -2115,8 +2115,11 @@ static void EmitWhereChecks(FcComp* inner, FcList* tps, FcList* parms, const cha
                 fcBufStr(&conds, WhereCondText(inner, tc, parms));
             }
         }
-        token = TypeArgText(inner, fcTrNew(c, tp->name), inner->enclosingClass, NULL, 0);
-        if (token[0] != '$') continue;
+        token = TypeArgText(inner, tp->stands ? tp->stands : fcTrNew(c, tp->name), inner->enclosingClass, NULL, 0);
+        if (token[0] != '$') {
+            if (tp->stands == NULL || token[0] == 0) continue;
+            fcChunkUseFeature(inner->chunk, FC_LEVEL_TypeArgArrays);   /* (an older VM reads a `$k@Class` there) */
+        }
         asked = fcBufDone(c, &conds);
         E_op(inner, OP_CheckWhere);
         E_u16(inner, E_str(inner, fcFmt(c, "%s\x01%s\x01%s\x01%s\x01%s\x01%s", name, tp->name, fcBufDone(c, &says), token, asked,

@@ -4347,7 +4347,8 @@ typedef struct { FcExpr h; FcExpr* operand; const char* unitName; } FcIsInExpr;
 typedef struct { FcExpr h; FcExpr* from; FcExpr* to; } FcRangeExpr;
 /* bindName: the pattern `x is of T y` (SPEC 6) - the variable it binds where the test succeeded; the parser declares it before the statement and
  * assigns it in the condition (`x is of T && ((y = x!T) is alive)`), the type checker knows where it is bound */
-typedef struct { FcExpr h; FcExpr* operand; FcTypeRef* typeRef; const char* bindName; } FcIsOfExpr;
+typedef struct { FcExpr h; FcExpr* operand; FcTypeRef* typeRef; const char* bindName;
+    FcTypeRef* stands; /* `T is of X` in a method of `class extends IFoo<T>`: what the class gives for T (NULL: the operand is what it is) */ } FcIsOfExpr;
 typedef struct { FcExpr h; FcExpr* operand; FcExpr* ownerExpr; bool transitive; const char* place; bool bare; } FcIsFromExpr;   /* bare: `x is local`, `x is global`, `x is temporary` (no `from`) */
 typedef struct { FcExpr h; FcExpr* inner; FcList* limits; } FcUntilExpr;
 typedef struct { FcExpr h; FcExpr* lambda; FcList* args; } FcAwaitOnExpr;
@@ -4411,13 +4412,17 @@ typedef struct { FcStmt h; FcTypeRef* type; FcList* arrayRanks; const char* name
 typedef struct FcTypeConstraint { FcConstraintKind kind; const char* name; FcList* namespaces; FcTypeRef* type; } FcTypeConstraint;
 typedef struct FcTypeConstraintGroup { FcList* constraints; } FcTypeConstraintGroup;
 /* variance: the declared variance of a type parameter of an interface (TYPING 3.2): 0 none, 1 `out T`, 2 `in T` */
-typedef struct FcTypeParam { const char* name; FcList* constraintGroups; int variance; } FcTypeParam;
+/* stands: what the name stands for in a class that got the method from `class extends IFoo<T>` and implements `IFoo<int>` (FcMethodDecl.receiverWhere; NULL: a
+ * type parameter of the class) */
+typedef struct FcTypeParam { const char* name; FcList* constraintGroups; int variance; struct FcTypeRef* stands; } FcTypeParam;
 typedef struct { FcStmt h; FcTypeRef* returnType; const char* name; FcList* params; FcBlockStmt* body; FcList* typeParams; FcAccess access; bool isStatic;
     FcList* attributes; bool isOverride; FcList* specialization; bool accessExplicit;
+    bool ofInterface;   /* a method of `class extends IFoo<T>` as the classes that implement IFoo have it: checked once, in the class `$IFoo` (FcClassDecl.ofInterface) */
     FcList* receiverWhere; } FcMethodDecl;   /* receiverWhere: FcTypeParam* - what the method asks of the type parameters of its class, of `class extends T[]`, `class extends List<T>` (NULL: nothing) - checked where it is called */
 typedef struct { FcStmt h; FcList* params; FcList* baseArgs; FcBlockStmt* body; FcAccess access; bool accessExplicit; FcList* attributes; } FcConstructorDecl;
 typedef struct { FcStmt h; FcBlockStmt* body; } FcDestructorDecl, FcUnsafeStmt;
-typedef struct { FcStmt h; const char* name; FcList* baseRefs; FcList* members; FcList* typeParams; bool isActor; FcList* attributes; bool isRecord; } FcClassDecl;
+typedef struct { FcStmt h; const char* name; FcList* baseRefs; FcList* members; FcList* typeParams; bool isActor; FcList* attributes; bool isRecord;
+    bool ofInterface;   /* `$IFoo`: the methods of `class extends IFoo<T>` as they are written - for the checks and for a value of the type IFoo; no class at run time */ } FcClassDecl;
 typedef struct FcInterfaceMethodSig { int line; FcTypeRef* returnType; const char* name; FcList* params; } FcInterfaceMethodSig;
 typedef struct FcInterfacePropertySig { int line; FcTypeRef* type; const char* name; bool hasGet; bool hasSet; } FcInterfacePropertySig;
 typedef struct { FcStmt h; const char* name; FcList* methods; FcList* typeParams; FcList* baseRefs; FcList* properties; } FcInterfaceDecl;
@@ -4425,7 +4430,8 @@ typedef struct { FcStmt h; FcTypeRef* returnType; const char* name; FcList* para
 typedef struct { FcStmt h; FcTypeRef* type; const char* name; FcBlockStmt* getter; FcBlockStmt* setter; FcAccess access; bool isStatic; FcList* attributes; bool isOverride; bool accessExplicit; } FcPropertyDecl;
 /* typeParams: the names in `class extends List<T>` (how the block names the class's type parameters; NULL: none written); elementParam: `T` of
  * `class extends T[]` (targetRef is then "array") */
-typedef struct { FcStmt h; FcTypeRef* targetRef; FcList* members; FcList* typeParams; const char* elementParam; } FcClassExtensionDecl;
+typedef struct { FcStmt h; FcTypeRef* targetRef; FcList* members; FcList* typeParams; const char* elementParam;
+    struct FcParser* again; /* the parser at the block's first member with the block's tokens (the block of an interface is read again for every class that implements it) */ } FcClassExtensionDecl;
 typedef struct { FcStmt h; const char* name; FcList* members; } FcNamespaceDecl;
 
 /* a node from the arena: the fields from a compound literal (`FC_NEW(c, FcIfStmt, .h = {SK_IfStmt, src, line}, .condition = ...)`) */
@@ -4933,6 +4939,153 @@ void fcDumpDeclared(FcBuf* out, const FcDeclaredWarning* w) {
     fcBufChar(out, '\n');
 }
 /* ---- (native/forge/ast.c ends: native/forge/forge.c) ---- */
+/* ---- native/forge/dict.c ---- */
+/* native/forge/dict.c - .NET's Dictionary<K,V> and HashSet<T> as the C# code of the compiler uses them (L3: the order of the output hangs on the order
+ * of enumeration): entries in the order they were added; a removed entry is a hole that the next Add fills (the last one removed first) - exactly what
+ * System.Collections.Generic does, so that an enumeration after Remove/Add gives the same order. Keys: texts (fc8, compared with strcmp), pointers
+ * (ReferenceEqualityComparer), or a key with an equality of its own (a record's value equality). Memory from the arena of the context. */
+
+typedef enum FcKeyKind { FC_KEY_STR, FC_KEY_PTR, FC_KEY_CUSTOM } FcKeyKind;
+typedef struct FcDictEntry { const void* key; void* value; uint32_t hash; int next; } FcDictEntry;   /* next: < -1 free (-3 - next on the free list) */
+typedef bool (*FcKeyEq)(const void* a, const void* b);
+typedef uint32_t (*FcKeyHash)(const void* a);
+typedef struct FcDict {
+    FcCtx* ctx;
+    FcKeyKind kind;
+    FcKeyEq eq;
+    FcKeyHash hash;
+    FcDictEntry* entries;
+    int used, cap;          /* entries[0..used) hold live and free ones */
+    int freeList, freeCount;
+    int32_t* index;         /* open addressing: entry index, -1 empty, -2 deleted */
+    int indexCap, indexFill;
+} FcDict;
+
+#define FC_DICT_EACH(d, e) for (FcDictEntry* e = (d)->entries; e && e < (d)->entries + (d)->used; e++) if (e->next >= -1)
+
+static void fcDictInit(FcCtx* c, FcDict* d, FcKeyKind kind) { memset(d, 0, sizeof *d); d->ctx = c; d->kind = kind; d->freeList = -1; }
+static FcDict* fcDictNew(FcCtx* c, FcKeyKind kind) { FcDict* d = (FcDict*)fcAlloc(c, sizeof *d); fcDictInit(c, d, kind); return d; }
+static FcDict* fcDictNewCustom(FcCtx* c, FcKeyEq eq, FcKeyHash hash) { FcDict* d = fcDictNew(c, FC_KEY_CUSTOM); d->eq = eq; d->hash = hash; return d; }
+static int fcDictCount(const FcDict* d) { return d->used - d->freeCount; }
+
+static uint32_t fcDictHashOf(const FcDict* d, const void* key) {
+    uint32_t h;
+    if (d->kind == FC_KEY_STR) h = fbHash((const char*)key, strlen((const char*)key));
+    else if (d->kind == FC_KEY_PTR) { uintptr_t p = (uintptr_t)key; h = (uint32_t)(p ^ (p >> 17) ^ (p >> 33)) * 2654435761u; }
+    else h = d->hash(key);
+    return h ? h : 1;
+}
+static bool fcDictSame(const FcDict* d, const void* a, const void* b) {
+    if (d->kind == FC_KEY_STR) return strcmp((const char*)a, (const char*)b) == 0;
+    if (d->kind == FC_KEY_PTR) return a == b;
+    return d->eq(a, b);
+}
+static int fcDictFind(const FcDict* d, const void* key, uint32_t h) {
+    uint32_t mask, i;
+    if (!d->indexCap) return -1;
+    mask = (uint32_t)d->indexCap - 1;
+    for (i = h & mask;; i = (i + 1) & mask) {
+        int32_t at = d->index[i];
+        if (at == -1) return -1;
+        if (at >= 0 && d->entries[at].hash == h && fcDictSame(d, d->entries[at].key, key)) return (int)i;
+    }
+}
+static void fcDictReindex(FcDict* d, int cap) {
+    int i;
+    uint32_t mask = (uint32_t)cap - 1;
+    d->index = (int32_t*)fcAllocBeside(d->ctx, d, sizeof(int32_t) * (size_t)cap);   /* (a dictionary of the context's arena grows there, also while the scratch is on) */
+    memset(d->index, 0xff, sizeof(int32_t) * (size_t)cap);
+    d->indexCap = cap;
+    d->indexFill = 0;
+    for (i = 0; i < d->used; i++) {
+        uint32_t k;
+        if (d->entries[i].next < -1) continue;
+        for (k = d->entries[i].hash & mask; d->index[k] != -1; k = (k + 1) & mask) {}
+        d->index[k] = i;
+        d->indexFill++;
+    }
+}
+static void** fcDictRef(const FcDict* d, const void* key) {
+    int at = fcDictFind(d, key, fcDictHashOf(d, key));
+    return at < 0 ? NULL : &d->entries[d->index[at]].value;
+}
+static bool fcDictHas(const FcDict* d, const void* key) { return key && fcDictFind(d, key, fcDictHashOf(d, key)) >= 0; }
+static void* fcDictGet(const FcDict* d, const void* key) { void** v = key ? fcDictRef(d, key) : NULL; return v ? *v : NULL; }
+/* TryGetValue */
+static bool fcDictTry(const FcDict* d, const void* key, void** value) { void** v = key ? fcDictRef(d, key) : NULL; if (v && value) *value = *v; return v != NULL; }
+
+/* d[key] = value: a key that is there keeps its place; true when it was new */
+static bool fcDictPut(FcDict* d, const void* key, void* value) {
+    uint32_t h = fcDictHashOf(d, key), mask, k;
+    int at = fcDictFind(d, key, h), slot;
+    if (fcScratchPoison()) fcScratchEscape(d->ctx, d, value, "a value of a dictionary");
+    if (at >= 0) { d->entries[d->index[at]].value = value; return false; }
+    /* (a new text key of a dictionary of the context's arena, made in the scratch: a copy beside the dictionary) */
+    if (d->ctx->scratch && d->kind == FC_KEY_STR && fcScratchHas(d->ctx->scratch, key) && !fcScratchHas(d->ctx->scratch, d)) key = fcStrBeside(d->ctx, d, (const char*)key);
+    /* (so too a key made in a region, of a dictionary outside it) */
+    else if ((d->ctx->region || d->ctx->regionPaused) && d->kind == FC_KEY_STR && fcRegionHas(d->ctx, key) && !fcRegionHas(d->ctx, d)) key = fbStrDup(&d->ctx->arena, (const char*)key, strlen((const char*)key));
+    if (fcScratchPoison() && d->kind != FC_KEY_STR) fcScratchEscape(d->ctx, d, key, "a key of a dictionary");
+    if (d->freeCount > 0) {
+        slot = d->freeList;
+        d->freeList = -3 - d->entries[slot].next;
+        d->freeCount--;
+    } else {
+        if (d->used == d->cap) {
+            int ncap = d->cap ? d->cap * 2 : 4;
+            FcDictEntry* n = (FcDictEntry*)fcAllocBeside(d->ctx, d, sizeof(FcDictEntry) * (size_t)ncap);
+            if (d->used) memcpy(n, d->entries, sizeof(FcDictEntry) * (size_t)d->used);
+            d->entries = n;
+            d->cap = ncap;
+        }
+        slot = d->used++;
+    }
+    d->entries[slot].key = key;
+    d->entries[slot].value = value;
+    d->entries[slot].hash = h;
+    d->entries[slot].next = -1;
+    if ((d->indexFill + 1) * 2 > d->indexCap) fcDictReindex(d, d->indexCap ? d->indexCap * 2 : 8);
+    else {
+        mask = (uint32_t)d->indexCap - 1;
+        for (k = h & mask; d->index[k] >= 0; k = (k + 1) & mask) {}
+        if (d->index[k] == -1) d->indexFill++;
+        d->index[k] = slot;
+        return true;
+    }
+    return true;
+}
+/* HashSet.Add / Dictionary.TryAdd: false when the key is there */
+static bool fcDictAdd(FcDict* d, const void* key, void* value) {
+    if (fcDictHas(d, key)) return false;
+    fcDictPut(d, key, value);
+    return true;
+}
+static bool fcSetAdd(FcDict* d, const void* key) { return fcDictAdd(d, key, (void*)1); }
+static bool fcDictRemove(FcDict* d, const void* key) {
+    int at = fcDictFind(d, key, fcDictHashOf(d, key)), slot;
+    if (at < 0) return false;
+    slot = d->index[at];
+    d->index[at] = -2;
+    d->entries[slot].key = NULL;
+    d->entries[slot].value = NULL;
+    d->entries[slot].next = -3 - d->freeList;
+    d->freeList = slot;
+    d->freeCount++;
+    return true;
+}
+static void fcDictClear(FcDict* d) {
+    d->used = 0; d->freeList = -1; d->freeCount = 0;
+    if (d->indexCap) memset(d->index, 0xff, sizeof(int32_t) * (size_t)d->indexCap);
+    d->indexFill = 0;
+}
+static FcDict* fcDictCopy(FcCtx* c, const FcDict* src) {
+    FcDict* d = fcDictNew(c, src->kind);
+    d->eq = src->eq; d->hash = src->hash;
+    FC_DICT_EACH(src, e) fcDictPut(d, e->key, e->value);
+    return d;
+}
+#define FC_IVAL(v) ((void*)(intptr_t)(v))
+#define FC_VALI(v) ((int)(intptr_t)(v))
+/* ---- (native/forge/dict.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/parser.c ---- */
 /* native/forge/parser.c - port of src/fire.Compiler/Parser.cs (commit f18c976c), method by method in the order of the C# file. The tree is
  * native/forge/ast.h. A ParseException is thrown on the context (FC_ERR_PARSE); the `finally` blocks of the C# code are entries of a
@@ -5769,6 +5922,226 @@ static bool fcFileDeclaresType(FcList* program, int source, const char* name) {
     return false;
 }
 #define FC_EXT_TYPE_ARG_TEXT "'class extends %s<%s>': '%s' is a type - the names in '<...>' are the type parameters of '%s' as the block calls them, not type arguments (an extension for one type argument is not supported): write 'class extends %s<T>', it extends every %s"
+/* ---- `class extends IFoo<T>` (docs/spec/SPEC.md 5.5.1): the methods go to every class that implements the interface, `T` replaced by what the class gives it;
+ * a method of the class or of a base class with the name that takes that number of arguments wins. `IEnumerable<T>` and `IReadOnlyList<T>` are what an array
+ * and a string are too (`$array`, `$string`). ---- */
+typedef struct FcIfaceExt { FcInterfaceDecl* decl; FcList* blocks; /* FcClassExtensionDecl* */ } FcIfaceExt;
+typedef struct FcIfaceView { const char* name; FcList* args; /* FcTypeRef* */ } FcIfaceView;
+typedef struct FcIfaceMerge { FcCtx* c; FcList* names; FcDict* classes; FcDict* interfaces; FcList* exts; FcDict* done; } FcIfaceMerge;
+static FcList* ExtensionMembersAgain(FcCtx* c, const FcClassExtensionDecl* e);
+static void fcSubstTypeParams(FcCtx* c, FcList* members, FcList* from, FcList* types);
+static FcTypeRef* fcTypeRefClone(FcCtx* c, const FcTypeRef* t);
+static const char* IfaceBaseName(FcIfaceMerge* m, const FcTypeRef* t) {
+    if (t->typeArgs && t->typeArgs->count > 0) {
+        FcTypeRef mangled = *t;
+        const char* name;
+        mangled.baseName = fcFmt(m->c, "%s`%d", t->baseName, t->typeArgs->count);
+        name = ResolveBaseName(m->c, &mangled, m->names);
+        if (fcNameIn(m->names, name)) return name;
+    }
+    return ResolveBaseName(m->c, t, m->names);
+}
+static FcTypeRef* IfaceSubst(FcCtx* c, const FcTypeRef* t, FcList* typeParams, FcList* args) {
+    FcTypeRef* r = fcTypeRefClone(c, t);
+    if (typeParams && args) {   /* (a field declaration around the type: what the walk of the members replaces) */
+        FcList* one = fcListNew(c);
+        FcList* names = ExtTypeParamNames(c, typeParams);
+        if (names->count > args->count) names->count = args->count;
+        fcListAdd(c, one, FC_NEW(c, FcFieldDecl, .h = {SK_FieldDecl, 0, 0}, .type = r, .name = "", .arrayRanks = fcListNew(c)));
+        fcSubstTypeParams(c, one, names, args);
+    }
+    return r;
+}
+/* the interfaces a list of bases names, with their bases: the nearest first, each once */
+static FcList* IfaceViews(FcIfaceMerge* m, FcList* baseRefs) {
+    FcList* views = fcListNew(m->c);
+    int at, i, k;
+    for (at = -1; at < views->count; at++) {
+        FcIfaceView* v = at < 0 ? NULL : (FcIfaceView*)views->items[at];
+        FcInterfaceDecl* id = v ? (FcInterfaceDecl*)fcDictGet(m->interfaces, v->name) : NULL;
+        FcList* refs = v ? id->baseRefs : baseRefs;
+        if (!refs) continue;
+        for (i = 0; i < refs->count; i++) {
+            const FcTypeRef* ref = (const FcTypeRef*)refs->items[i];
+            const char* name = IfaceBaseName(m, ref);
+            FcIfaceView* next;
+            bool have = false;
+            if (!fcDictHas(m->interfaces, name) || fcDictHas(m->classes, name)) continue;
+            for (k = 0; k < views->count; k++) if (streq(((FcIfaceView*)views->items[k])->name, name)) have = true;
+            if (have) continue;
+            next = (FcIfaceView*)fcAlloc(m->c, sizeof *next);
+            next->name = name;
+            next->args = fcListNew(m->c);
+            if (ref->typeArgs) for (k = 0; k < ref->typeArgs->count; k++) fcListAdd(m->c, next->args, v ? IfaceSubst(m->c, (const FcTypeRef*)ref->typeArgs->items[k], id->typeParams, v->args) : fcTypeRefClone(m->c, (const FcTypeRef*)ref->typeArgs->items[k]));
+            fcListAdd(m->c, views, next);
+        }
+    }
+    return views;
+}
+static void ParamRange(const FcList* params, int* least, int* most) {
+    int i;
+    *most = params->count;
+    for (*least = 0, i = 0; i < params->count; i++) if (((FcLambdaParam*)params->items[i])->defaultValue == NULL) (*least)++;
+}
+static bool SameCall(const char* aName, const FcList* a, const char* bName, const FcList* b) {
+    int al, am, bl, bm;
+    if (!streq(aName, bName)) return false;
+    ParamRange(a, &al, &am); ParamRange(b, &bl, &bm);
+    return al <= bm && bl <= am;
+}
+static FcClassDecl* IfaceBaseClass(FcIfaceMerge* m, const FcClassDecl* cd) {
+    int i;
+    if (cd->baseRefs)
+        for (i = 0; i < cd->baseRefs->count; i++) {
+            FcClassDecl* b = (FcClassDecl*)fcDictGet(m->classes, IfaceBaseName(m, (const FcTypeRef*)cd->baseRefs->items[i]));
+            if (b) return b;
+        }
+    return NULL;
+}
+/* the methods of the extension `x` for `cd`, whose view of the interface has the type arguments `args` */
+static void IfaceAdd(FcIfaceMerge* m, FcClassDecl* cd, const FcIfaceExt* x, FcList* args) {
+    FcCtx* c = m->c;
+    FcList* members = fcListCopy(c, cd->members);
+    int i, k, j, d;
+    for (i = 0; i < x->blocks->count; i++) {
+        const FcClassExtensionDecl* e = (const FcClassExtensionDecl*)x->blocks->items[i];
+        FcList* again = ExtensionMembersAgain(c, e);
+        if (e->typeParams && args) fcSubstTypeParams(c, again, e->typeParams, args);
+        for (k = 0; k < again->count; k++) {
+            FcMethodDecl* md = (FcMethodDecl*)again->items[k];
+            const FcClassDecl* own = cd;
+            bool hidden = false;
+            for (d = 0; own && !hidden && d < 64; d++, own = IfaceBaseClass(m, own))
+                for (j = 0; j < own->members->count && !hidden; j++) {
+                    const FcStmt* s = (const FcStmt*)own->members->items[j];
+                    if (s->kind == SK_MethodDecl && SameCall(((const FcMethodDecl*)s)->name, ((const FcMethodDecl*)s)->params, md->name, md->params)) hidden = true;
+                }
+            if (hidden) continue;
+            md->ofInterface = true;
+            fcListAdd(c, members, md);
+        }
+    }
+    cd->members = members;
+}
+static void IfaceMergeClass(FcIfaceMerge* m, FcClassDecl* cd, int depth) {
+    FcClassDecl* base;
+    FcList* views;
+    int i, k;
+    if (depth > 64 || !fcSetAdd(m->done, cd->name)) return;
+    if ((base = IfaceBaseClass(m, cd)) != NULL) IfaceMergeClass(m, base, depth + 1);
+    if (!cd->baseRefs) return;
+    views = IfaceViews(m, cd->baseRefs);
+    for (i = 0; i < views->count; i++) {
+        const FcIfaceView* v = (const FcIfaceView*)views->items[i];
+        for (k = 0; k < m->exts->count; k++) if (streq(((FcIfaceExt*)m->exts->items[k])->decl->name, v->name)) IfaceAdd(m, cd, (FcIfaceExt*)m->exts->items[k], v->args);
+    }
+}
+static FcTypeRef* IfaceNamed(FcCtx* c, const char* name) { return FC_NEW(c, FcTypeRef, .baseName = name, .bitWidth = FC_NULL_INT); }
+static void IfaceValidate(FcCtx* c, const FcIfaceExt* x, FcList* views, FcDict* interfaces) {
+    int i, k, j, q;
+    for (i = 0; i < x->blocks->count; i++) {
+        const FcClassExtensionDecl* e = (const FcClassExtensionDecl*)x->blocks->items[i];
+        for (k = 0; k < e->members->count; k++) {
+            const FcStmt* s = (const FcStmt*)e->members->items[k];
+            const char* name = s->kind == SK_MethodDecl ? ((const FcMethodDecl*)s)->name : NULL;
+            const char* what = name == NULL ? "an extension of an interface may only contain methods" : ((const FcMethodDecl*)s)->isStatic ? fcFmt(c, "static method '%s' is not allowed - an extension of an interface consists of instance methods only", name)
+                : fcStartsWith(name, "operator") || streq(name, "GetIndex") || streq(name, "SetIndex") ? "an extension of an interface cannot overload operators" : ((const FcMethodDecl*)s)->isOverride
+                ? fcFmt(c, "'%s' cannot be 'override' - a method of an extension of an interface replaces nothing, a method of the class itself comes first", name) : NULL;
+            for (j = -1; !what && j < views->count; j++) {
+                const FcInterfaceDecl* id = j < 0 ? x->decl : (const FcInterfaceDecl*)fcDictGet(interfaces, ((const FcIfaceView*)views->items[j])->name);
+                for (q = 0; id && !what && q < id->methods->count; q++) {
+                    const FcInterfaceMethodSig* sig = (const FcInterfaceMethodSig*)id->methods->items[q];
+                    if (SameCall(sig->name, sig->params, name, ((const FcMethodDecl*)s)->params)) what = fcFmt(c, "the interface '%s' declares '%s' with this number of arguments itself", id->name, name);
+                }
+            }
+            if (what) { c->err.source = s->source; fcThrow(c, FC_ERR_PARSE, s->line, 1, NULL, fcFmt(c, "'class extends %s': %s.", e->targetRef->baseName, what)); }
+        }
+    }
+}
+static FcList* MergeInterfaceExtensions(FcCtx* c, FcList* program, FcList* exts, FcList* names) {
+    FcIfaceMerge m;
+    FcList* result = fcListNew(c);
+    int i, k;
+    m.c = c; m.names = names; m.exts = exts; m.done = fcDictNew(c, FC_KEY_STR);
+    m.classes = fcDictNew(c, FC_KEY_STR); m.interfaces = fcDictNew(c, FC_KEY_STR);
+    for (i = 0; i < program->count; i++) {
+        FcStmt* s = (FcStmt*)program->items[i];
+        if (s->kind == SK_ClassDecl) { s = (FcStmt*)fcNodeDup(c, s, sizeof(FcClassDecl)); fcDictPut(m.classes, ((FcClassDecl*)s)->name, s); }
+        else if (s->kind == SK_InterfaceDecl) fcDictPut(m.interfaces, ((FcInterfaceDecl*)s)->name, s);
+        fcListAdd(c, result, s);
+    }
+    for (k = 0; k < exts->count; k++) {
+        FcIfaceExt* x = (FcIfaceExt*)exts->items[k];
+        FcList* own = fcListNew(c);
+        fcListAdd(c, own, IfaceNamed(c, x->decl->name));
+        IfaceValidate(c, x, IfaceViews(&m, own), m.interfaces);
+    }
+    for (i = 0; i < result->count; i++) if (((FcStmt*)result->items[i])->kind == SK_ClassDecl) IfaceMergeClass(&m, (FcClassDecl*)result->items[i], 0);
+    /* what a value of the kind is a view of: the more derived one first */
+    for (i = 0; i < 2; i++) {
+        const char* kind = i == 0 ? "$array" : "$string";
+        FcClassDecl* cd = NULL;
+        FcList* args = fcListNew(c);
+        int v;
+        for (v = 0; v < 2; v++)
+            for (k = 0; k < exts->count; k++) {
+                FcIfaceExt* x = (FcIfaceExt*)exts->items[k];
+                if (!streq(x->decl->name, v == 0 ? "IReadOnlyList" : "IEnumerable")) continue;
+                if (!cd && (cd = (FcClassDecl*)fcDictGet(m.classes, kind)) == NULL) {
+                    FcList* typeParams = NULL;
+                    if (i == 0) {
+                        FcTypeParam* tp = (FcTypeParam*)fcAlloc(c, sizeof *tp);
+                        tp->name = "T"; tp->constraintGroups = fcListNew(c);
+                        typeParams = fcListNew(c);
+                        fcListAdd(c, typeParams, tp);
+                    }
+                    cd = FC_NEW(c, FcClassDecl, .h = ((FcStmt*)x->blocks->items[0])[0], .name = kind, .members = fcListNew(c), .typeParams = typeParams);
+                    cd->h.kind = SK_ClassDecl;
+                    fcListAdd(c, result, cd);
+                }
+                if (args->count == 0) fcListAdd(c, args, IfaceNamed(c, i == 0 ? ((FcTypeParam*)cd->typeParams->items[0])->name : "char"));
+                IfaceAdd(&m, cd, x, args);
+            }
+    }
+    for (k = 0; k < exts->count; k++) {
+        const FcIfaceExt* x = (const FcIfaceExt*)exts->items[k];
+        const FcStmt* first = (const FcStmt*)x->blocks->items[0];
+        FcList* members = fcListNew(c);
+        for (i = 0; i < x->blocks->count; i++) {
+            const FcClassExtensionDecl* e = (const FcClassExtensionDecl*)x->blocks->items[i];
+            int q;
+            if (e->typeParams) fcRenameTypeParams(c, e->members, e->typeParams, ExtTypeParamNames(c, x->decl->typeParams));
+            for (q = 0; q < e->members->count; q++) fcListAdd(c, members, e->members->items[q]);
+        }
+        fcListAdd(c, result, FC_NEW(c, FcClassDecl, .h = {SK_ClassDecl, first->source, first->line}, .name = fcFmt(c, "$%s", x->decl->name), .members = members, .typeParams = x->decl->typeParams,
+            .ofInterface = true));
+    }
+    return result;
+}
+
+/* how an extension names the type parameters of what it extends (`typeParams` of `cd` or `id`; type arguments are required, DECISIONS Nachtrag 21.12.2026 (6)
+ * point 5): as many as there are, and none of them a type of the file */
+static void CheckExtTypeParams(FcCtx* c, FcList* program, const FcClassExtensionDecl* e, const char* name, FcList* typeParams, const char* kind) {
+    int have = typeParams ? typeParams->count : 0, written = e->typeParams ? e->typeParams->count : 0, m;
+    const char* plain = strchr(name, '`') ? fcStrN(c, name, (size_t)(strchr(name, '`') - name)) : name;
+    if (have > 0 && written == 0) {
+        FcBuf b = {0};
+        int q;
+        for (q = 0; q < have; q++) { if (q) fcBufStr(&b, ", "); fcBufStr(&b, ((FcTypeParam*)typeParams->items[q])->name); }
+        fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s': '%s' is a generic %s - the extension names its type parameters: 'class extends %s<%s>'",
+            e->targetRef->baseName, plain, kind, e->targetRef->baseName, fcBufDone(c, &b)));
+    }
+    if (have == 0 && written > 0)
+        fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s<...>': '%s' is not generic, so the extension names no type parameters", e->targetRef->baseName, plain));
+    if (have != written)
+        fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s<...>': '%s' has %d type parameter(s), the extension names %d", e->targetRef->baseName, plain, have, written));
+    /* (no concrete type arguments: `class extends List<Dog>` of a class, an interface or an enum of the same file names no type
+     * parameter - as `class extends Dog[]` above; a name of another file may be one, a program with a class `T` beside linq's) */
+    for (m = 0; m < written; m++)
+        if (fcFileDeclaresType(program, e->h.source, (const char*)e->typeParams->items[m]))
+            fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, FC_EXT_TYPE_ARG_TEXT, e->targetRef->baseName, (const char*)e->typeParams->items[m],
+                (const char*)e->typeParams->items[m], plain, e->targetRef->baseName, plain));
+}
 static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
     FcList* extensions = fcListNew(c);
     FcList* baseTypeNames = fcListNew(c);
@@ -5777,6 +6150,7 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
     FcList* result;
     FcList* knownNames = fcListNew(c);
     FcList* extendedNames = fcListNew(c);
+    FcList* interfaceExts = fcListNew(c);
     int i, k, m;
     for (i = 0; i < program->count; i++) {
         FcStmt* s = (FcStmt*)program->items[i];
@@ -5831,6 +6205,7 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
     }
     if (extensions->count == 0) return rest;
     for (i = 0; i < rest->count; i++) if (((FcStmt*)rest->items[i])->kind == SK_ClassDecl) fcListAdd(c, knownNames, (void*)((FcClassDecl*)rest->items[i])->name);
+    for (i = 0; i < rest->count; i++) if (((FcStmt*)rest->items[i])->kind == SK_InterfaceDecl) fcListAdd(c, knownNames, (void*)((FcInterfaceDecl*)rest->items[i])->name);
     result = fcListNew(c);
     for (i = 0; i < rest->count; i++) {
         FcStmt* s = (FcStmt*)rest->items[i];
@@ -5840,27 +6215,8 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
             for (k = 0; k < extensions->count; k++) {
                 FcClassExtensionDecl* e = (FcClassExtensionDecl*)extensions->items[k];
                 if (streq(ExtensionTarget(c, e, knownNames), cd->name)) {
-                    int have = cd->typeParams ? cd->typeParams->count : 0, written = e->typeParams ? e->typeParams->count : 0;
-                    const char* plain = strchr(cd->name, '`') ? fcStrN(c, cd->name, (size_t)(strchr(cd->name, '`') - cd->name)) : cd->name;
-                    /* (type arguments are required, DECISIONS Nachtrag 21.12.2026 (6) point 5: the extension of a generic class names its type
-                     * parameters - as many as the class has) */
-                    if (have > 0 && written == 0) {
-                        FcBuf b = {0};
-                        int q;
-                        for (q = 0; q < have; q++) { if (q) fcBufStr(&b, ", "); fcBufStr(&b, ((FcTypeParam*)cd->typeParams->items[q])->name); }
-                        fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s': '%s' is a generic class - the extension names its type parameters: 'class extends %s<%s>'",
-                            e->targetRef->baseName, plain, e->targetRef->baseName, fcBufDone(c, &b)));
-                    }
-                    if (have == 0 && written > 0)
-                        fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s<...>': '%s' is not generic, so the extension names no type parameters", e->targetRef->baseName, plain));
-                    if (have != written)
-                        fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s<...>': '%s' has %d type parameter(s), the extension names %d", e->targetRef->baseName, plain, have, written));
-                    /* (no concrete type arguments: `class extends List<Dog>` of a class, an interface or an enum of the same file names no type
-                     * parameter - as `class extends Dog[]` above; a name of another file may be one, a program with a class `T` beside linq's) */
-                    for (m = 0; m < written; m++)
-                        if (fcFileDeclaresType(program, e->h.source, (const char*)e->typeParams->items[m]))
-                            fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, FC_EXT_TYPE_ARG_TEXT, e->targetRef->baseName, (const char*)e->typeParams->items[m],
-                                (const char*)e->typeParams->items[m], plain, e->targetRef->baseName, plain));
+                    int have = cd->typeParams ? cd->typeParams->count : 0;
+                    CheckExtTypeParams(c, program, e, cd->name, cd->typeParams, "class");
                     if (have > 0) {
                         FcList* from = e->typeParams;   /* (names) */
                         FcList* to = ExtTypeParamNames(c, cd->typeParams);
@@ -5882,6 +6238,18 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
             fcListAdd(c, result, cd);
             continue;
         }
+        if (s->kind == SK_InterfaceDecl) {
+            FcInterfaceDecl* id = (FcInterfaceDecl*)s;
+            FcIfaceExt* x = NULL;
+            for (k = 0; k < extensions->count; k++) {
+                FcClassExtensionDecl* e = (FcClassExtensionDecl*)extensions->items[k];
+                if (fcNameIn(extendedNames, id->name) || !streq(ExtensionTarget(c, e, knownNames), id->name)) continue;
+                CheckExtTypeParams(c, program, e, id->name, id->typeParams, "interface");
+                if (!x) { x = (FcIfaceExt*)fcAlloc(c, sizeof *x); x->decl = id; x->blocks = fcListNew(c); fcListAdd(c, interfaceExts, x); }
+                fcListAdd(c, x->blocks, e);
+            }
+            if (x) fcListAdd(c, extendedNames, (void*)id->name);
+        }
         fcListAdd(c, result, s);
     }
     for (k = 0; k < extensions->count; k++) {
@@ -5890,7 +6258,7 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
             fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s' - class '%s' is not known in the same program (extensions cannot create a new class).",
                 e->targetRef->baseName, e->targetRef->baseName));
     }
-    return result;
+    return interfaceExts->count > 0 ? MergeInterfaceExtensions(c, result, interfaceExts, knownNames) : result;
 }
 
 static void FlattenInto(FcCtx* c, FcList* program, FcList* result) {
@@ -8167,6 +8535,26 @@ static void ValidateBaseTypeExtensionMember(FcParser* p, const char* typeName, F
     }
 }
 
+static void ParseExtensionMembers(FcParser* p, FcList* members) {
+    int i;
+    while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
+        FcList* m;
+        if (TryParseWarn(p)) continue;
+        m = ParseClassMember(p);
+        for (i = 0; i < m->count; i++) LA(p, members, m->items[i]);
+    }
+}
+/* the members of the block once more, as nodes of their own (FcClassExtensionDecl.again) */
+static FcList* ExtensionMembersAgain(FcCtx* c, const FcClassExtensionDecl* e) {
+    FcList* members = fcListNew(c);
+    FcParser* p = (FcParser*)fcNodeDup(c, e->again, sizeof *p);
+    p->cleanups = NULL; p->cleanupCount = p->cleanupCap = 0;
+    p->withVarStack = fcListNew(c); p->enumDecls = fcListNew(c); p->hoistedInlineC = fcListNew(c); p->captureUses = fcListNew(c); p->braceArrayTokens = fcListNew(c);
+    p->patterns = fcListNew(c); p->pendingStmts = fcListNew(c);
+    ParseExtensionMembers(p, members);
+    return members;
+}
+
 static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     bool isBaseType;
     const char* targetName;
@@ -8175,7 +8563,8 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     FcList* extTypeParams = NULL;
     const char* elementParam = NULL;
     const char* savedExtension;
-    int i;
+    FcParser* again = NULL;
+    int i, first = 0;
     Expect(p, TT_Extends, "Expected 'extends'");
     isBaseType = IsTypeKeywordAt(p, 0) && Peek(p)->type != TT_Class && Peek(p)->type != TT_Undefined;
     targetName = isBaseType ? Advance(p)->lexeme : Expect(p, TT_Identifier, "Expected the name of the class to extend")->lexeme;
@@ -8215,11 +8604,18 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     p->extensionClassName = targetName;
     p->ownerTypeParams = elementParam ? L1(p, (void*)elementParam) : extTypeParams;
     pPushCleanup(p, CL_EXTENSION_NAME, 0, false, savedExtension);
-    while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
-        FcList* m;
-        if (TryParseWarn(p)) continue;
-        m = ParseClassMember(p);
-        for (i = 0; i < m->count; i++) LA(p, members, m->items[i]);
+    if (!isBaseType && elementParam == NULL) {   /* (it may be an interface's: MergeInterfaceExtensions reads the block again) */
+        again = (FcParser*)fcNodeDup(C_, p, sizeof *p);
+        first = p->pos;
+    }
+    ParseExtensionMembers(p, members);
+    if (again) {
+        int n = p->pos - first;
+        again->tokens = (FcToken*)fcAlloc(C_, sizeof(FcToken) * (size_t)(n + 2));
+        memcpy(again->tokens, p->tokens + first, sizeof(FcToken) * (size_t)(n + 1));   /* (with the '}') */
+        again->tokens[n + 1] = again->tokens[n];
+        again->tokens[n + 1].type = TT_Eof;
+        again->count = n + 2; again->pos = 0;
     }
     pPopCleanup(p);
     p->extensionClassName = savedExtension;
@@ -8228,7 +8624,7 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     if (isBaseType || IsExtendable(targetName))
         for (i = 0; i < members->count; i++) ValidateBaseTypeExtensionMember(p, elementParam ? S(p, "%s[]", elementParam) : targetName, (FcStmt*)members->items[i]);
     return (FcStmt*)FC_NEW(C_, FcClassExtensionDecl, .h = {SK_ClassExtensionDecl, p->sourceIndex, line}, .targetRef = targetRef, .members = members,
-        .typeParams = extTypeParams && extTypeParams->count > 0 ? extTypeParams : NULL, .elementParam = elementParam);
+        .typeParams = extTypeParams && extTypeParams->count > 0 ? extTypeParams : NULL, .elementParam = elementParam, .again = again);
 }
 
 static FcStmt* ParseNamespaceDecl(FcParser* p) {
@@ -10127,153 +10523,6 @@ static FcExpr* ParseLambdaTail(FcParser* p, int line, FcList* parms, FcExpr* onT
     return (FcExpr*)lambda;
 }
 /* ---- (native/forge/parser.c ends: native/forge/forge.c) ---- */
-/* ---- native/forge/dict.c ---- */
-/* native/forge/dict.c - .NET's Dictionary<K,V> and HashSet<T> as the C# code of the compiler uses them (L3: the order of the output hangs on the order
- * of enumeration): entries in the order they were added; a removed entry is a hole that the next Add fills (the last one removed first) - exactly what
- * System.Collections.Generic does, so that an enumeration after Remove/Add gives the same order. Keys: texts (fc8, compared with strcmp), pointers
- * (ReferenceEqualityComparer), or a key with an equality of its own (a record's value equality). Memory from the arena of the context. */
-
-typedef enum FcKeyKind { FC_KEY_STR, FC_KEY_PTR, FC_KEY_CUSTOM } FcKeyKind;
-typedef struct FcDictEntry { const void* key; void* value; uint32_t hash; int next; } FcDictEntry;   /* next: < -1 free (-3 - next on the free list) */
-typedef bool (*FcKeyEq)(const void* a, const void* b);
-typedef uint32_t (*FcKeyHash)(const void* a);
-typedef struct FcDict {
-    FcCtx* ctx;
-    FcKeyKind kind;
-    FcKeyEq eq;
-    FcKeyHash hash;
-    FcDictEntry* entries;
-    int used, cap;          /* entries[0..used) hold live and free ones */
-    int freeList, freeCount;
-    int32_t* index;         /* open addressing: entry index, -1 empty, -2 deleted */
-    int indexCap, indexFill;
-} FcDict;
-
-#define FC_DICT_EACH(d, e) for (FcDictEntry* e = (d)->entries; e && e < (d)->entries + (d)->used; e++) if (e->next >= -1)
-
-static void fcDictInit(FcCtx* c, FcDict* d, FcKeyKind kind) { memset(d, 0, sizeof *d); d->ctx = c; d->kind = kind; d->freeList = -1; }
-static FcDict* fcDictNew(FcCtx* c, FcKeyKind kind) { FcDict* d = (FcDict*)fcAlloc(c, sizeof *d); fcDictInit(c, d, kind); return d; }
-static FcDict* fcDictNewCustom(FcCtx* c, FcKeyEq eq, FcKeyHash hash) { FcDict* d = fcDictNew(c, FC_KEY_CUSTOM); d->eq = eq; d->hash = hash; return d; }
-static int fcDictCount(const FcDict* d) { return d->used - d->freeCount; }
-
-static uint32_t fcDictHashOf(const FcDict* d, const void* key) {
-    uint32_t h;
-    if (d->kind == FC_KEY_STR) h = fbHash((const char*)key, strlen((const char*)key));
-    else if (d->kind == FC_KEY_PTR) { uintptr_t p = (uintptr_t)key; h = (uint32_t)(p ^ (p >> 17) ^ (p >> 33)) * 2654435761u; }
-    else h = d->hash(key);
-    return h ? h : 1;
-}
-static bool fcDictSame(const FcDict* d, const void* a, const void* b) {
-    if (d->kind == FC_KEY_STR) return strcmp((const char*)a, (const char*)b) == 0;
-    if (d->kind == FC_KEY_PTR) return a == b;
-    return d->eq(a, b);
-}
-static int fcDictFind(const FcDict* d, const void* key, uint32_t h) {
-    uint32_t mask, i;
-    if (!d->indexCap) return -1;
-    mask = (uint32_t)d->indexCap - 1;
-    for (i = h & mask;; i = (i + 1) & mask) {
-        int32_t at = d->index[i];
-        if (at == -1) return -1;
-        if (at >= 0 && d->entries[at].hash == h && fcDictSame(d, d->entries[at].key, key)) return (int)i;
-    }
-}
-static void fcDictReindex(FcDict* d, int cap) {
-    int i;
-    uint32_t mask = (uint32_t)cap - 1;
-    d->index = (int32_t*)fcAllocBeside(d->ctx, d, sizeof(int32_t) * (size_t)cap);   /* (a dictionary of the context's arena grows there, also while the scratch is on) */
-    memset(d->index, 0xff, sizeof(int32_t) * (size_t)cap);
-    d->indexCap = cap;
-    d->indexFill = 0;
-    for (i = 0; i < d->used; i++) {
-        uint32_t k;
-        if (d->entries[i].next < -1) continue;
-        for (k = d->entries[i].hash & mask; d->index[k] != -1; k = (k + 1) & mask) {}
-        d->index[k] = i;
-        d->indexFill++;
-    }
-}
-static void** fcDictRef(const FcDict* d, const void* key) {
-    int at = fcDictFind(d, key, fcDictHashOf(d, key));
-    return at < 0 ? NULL : &d->entries[d->index[at]].value;
-}
-static bool fcDictHas(const FcDict* d, const void* key) { return key && fcDictFind(d, key, fcDictHashOf(d, key)) >= 0; }
-static void* fcDictGet(const FcDict* d, const void* key) { void** v = key ? fcDictRef(d, key) : NULL; return v ? *v : NULL; }
-/* TryGetValue */
-static bool fcDictTry(const FcDict* d, const void* key, void** value) { void** v = key ? fcDictRef(d, key) : NULL; if (v && value) *value = *v; return v != NULL; }
-
-/* d[key] = value: a key that is there keeps its place; true when it was new */
-static bool fcDictPut(FcDict* d, const void* key, void* value) {
-    uint32_t h = fcDictHashOf(d, key), mask, k;
-    int at = fcDictFind(d, key, h), slot;
-    if (fcScratchPoison()) fcScratchEscape(d->ctx, d, value, "a value of a dictionary");
-    if (at >= 0) { d->entries[d->index[at]].value = value; return false; }
-    /* (a new text key of a dictionary of the context's arena, made in the scratch: a copy beside the dictionary) */
-    if (d->ctx->scratch && d->kind == FC_KEY_STR && fcScratchHas(d->ctx->scratch, key) && !fcScratchHas(d->ctx->scratch, d)) key = fcStrBeside(d->ctx, d, (const char*)key);
-    /* (so too a key made in a region, of a dictionary outside it) */
-    else if ((d->ctx->region || d->ctx->regionPaused) && d->kind == FC_KEY_STR && fcRegionHas(d->ctx, key) && !fcRegionHas(d->ctx, d)) key = fbStrDup(&d->ctx->arena, (const char*)key, strlen((const char*)key));
-    if (fcScratchPoison() && d->kind != FC_KEY_STR) fcScratchEscape(d->ctx, d, key, "a key of a dictionary");
-    if (d->freeCount > 0) {
-        slot = d->freeList;
-        d->freeList = -3 - d->entries[slot].next;
-        d->freeCount--;
-    } else {
-        if (d->used == d->cap) {
-            int ncap = d->cap ? d->cap * 2 : 4;
-            FcDictEntry* n = (FcDictEntry*)fcAllocBeside(d->ctx, d, sizeof(FcDictEntry) * (size_t)ncap);
-            if (d->used) memcpy(n, d->entries, sizeof(FcDictEntry) * (size_t)d->used);
-            d->entries = n;
-            d->cap = ncap;
-        }
-        slot = d->used++;
-    }
-    d->entries[slot].key = key;
-    d->entries[slot].value = value;
-    d->entries[slot].hash = h;
-    d->entries[slot].next = -1;
-    if ((d->indexFill + 1) * 2 > d->indexCap) fcDictReindex(d, d->indexCap ? d->indexCap * 2 : 8);
-    else {
-        mask = (uint32_t)d->indexCap - 1;
-        for (k = h & mask; d->index[k] >= 0; k = (k + 1) & mask) {}
-        if (d->index[k] == -1) d->indexFill++;
-        d->index[k] = slot;
-        return true;
-    }
-    return true;
-}
-/* HashSet.Add / Dictionary.TryAdd: false when the key is there */
-static bool fcDictAdd(FcDict* d, const void* key, void* value) {
-    if (fcDictHas(d, key)) return false;
-    fcDictPut(d, key, value);
-    return true;
-}
-static bool fcSetAdd(FcDict* d, const void* key) { return fcDictAdd(d, key, (void*)1); }
-static bool fcDictRemove(FcDict* d, const void* key) {
-    int at = fcDictFind(d, key, fcDictHashOf(d, key)), slot;
-    if (at < 0) return false;
-    slot = d->index[at];
-    d->index[at] = -2;
-    d->entries[slot].key = NULL;
-    d->entries[slot].value = NULL;
-    d->entries[slot].next = -3 - d->freeList;
-    d->freeList = slot;
-    d->freeCount++;
-    return true;
-}
-static void fcDictClear(FcDict* d) {
-    d->used = 0; d->freeList = -1; d->freeCount = 0;
-    if (d->indexCap) memset(d->index, 0xff, sizeof(int32_t) * (size_t)d->indexCap);
-    d->indexFill = 0;
-}
-static FcDict* fcDictCopy(FcCtx* c, const FcDict* src) {
-    FcDict* d = fcDictNew(c, src->kind);
-    d->eq = src->eq; d->hash = src->hash;
-    FC_DICT_EACH(src, e) fcDictPut(d, e->key, e->value);
-    return d;
-}
-#define FC_IVAL(v) ((void*)(intptr_t)(v))
-#define FC_VALI(v) ((int)(intptr_t)(v))
-/* ---- (native/forge/dict.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/declindex.c ---- */
 /* native/forge/declindex.c - the declaration index (docs/ROADMAP_FXML.md, phase 2): the classes, enums and interfaces of a set of sources with their bases, attributes
  * (any name, constant arguments as text), members (fields, properties, methods, constructors with parameter lists and defaults, lambda signatures), enum values with
@@ -12082,7 +12331,37 @@ static void fcWalkStmt(FcStmt* s, FcNodeVisit visit, void* self) {
 
 /* the type parameters of an extension block under the names of the class it extends (parser.c MergeClassExtensions): every type of its members, the
  * names of a lambda type, the element type of `new T[n]` */
-typedef struct FcTpRename { FcCtx* c; FcList* from; FcList* to; } FcTpRename;
+typedef struct FcTpRename { FcCtx* c; FcList* from; FcList* to; FcList* types; /* the types the names stand for (FcTypeRef*), beside `to`, their texts; NULL: names only */ } FcTpRename;
+/* a type with everything it consists of as nodes of its own */
+static FcTypeRef* fcTypeRefClone(FcCtx* c, const FcTypeRef* t) {
+    FcTypeRef* r = (FcTypeRef*)fcNodeDup(c, t, sizeof *t);
+    int i;
+    if (t->typeArgs) { r->typeArgs = fcListNew(c); for (i = 0; i < t->typeArgs->count; i++) fcListAdd(c, r->typeArgs, fcTypeRefClone(c, (const FcTypeRef*)t->typeArgs->items[i])); }
+    if (t->lambdaSignature) {
+        FcLambdaSignature* s = r->lambdaSignature = (FcLambdaSignature*)fcNodeDup(c, t->lambdaSignature, sizeof *s);
+        if (s->returnType) s->returnType = fcTypeRefClone(c, s->returnType);
+        if (s->paramTypeNames) s->paramTypeNames = fcListCopy(c, s->paramTypeNames);
+        if (s->paramTypes) {
+            FcList* l = fcListNew(c);
+            for (i = 0; i < s->paramTypes->count; i++) fcListAdd(c, l, fcTypeRefClone(c, (const FcTypeRef*)s->paramTypes->items[i]));
+            s->paramTypes = l;
+        }
+    }
+    return r;
+}
+/* the name of a type in a lambda signature (ParseLambdaSignature) */
+static const char* fcTypeRefSigName(FcCtx* c, const FcTypeRef* t) {
+    const char* name = t->lambdaSignature ? "lambda" : streq0(t->baseName, "int") && t->bitWidth == 8 && t->isUnsigned ? "byte" : t->baseName;
+    int k;
+    if (!t->lambdaSignature && !(t->bitWidth == 8 && t->isUnsigned) && t->bitWidth != FC_NULL_INT) name = fcFmt(c, "%s[%d]", name, t->bitWidth);
+    for (k = 0; k < t->arrayRank; k++) name = fcFmt(c, "%s[]", name);
+    return name;
+}
+static int fcTpIndex(const FcTpRename* k, const char* name) {
+    int i;
+    for (i = 0; name && i < k->from->count; i++) if (strcmp((const char*)k->from->items[i], name) == 0) return i;
+    return -1;
+}
 static const char* fcTpRenamed(FcTpRename* k, const char* name) {
     int i;
     size_t n;
@@ -12105,11 +12384,21 @@ static const char* fcTpRenamed(FcTpRename* k, const char* name) {
 static void fcTpRenameRef(FcTpRename* k, FcTypeRef* t, bool nested) {
     int i;
     if (!t) return;
+    if (k->types && (i = fcTpIndex(k, t->baseName)) >= 0) {   /* (`T[]` with `int[8]`: `int[8][]`) */
+        FcTypeRef* by = fcTypeRefClone(k->c, (const FcTypeRef*)k->types->items[i]);
+        by->arrayRank += t->arrayRank;
+        by->pointerDepth += t->pointerDepth;
+        if (t->nonNull) by->nonNull = true;
+        if (t->unit) by->unit = t->unit;
+        *t = *by;
+        return;
+    }
     t->baseName = fcTpRenamed(k, t->baseName);
     /* (the walk gives the type arguments of a type itself, not what stands in a lambda signature) */
     if (nested && t->typeArgs) for (i = 0; i < t->typeArgs->count; i++) fcTpRenameRef(k, (FcTypeRef*)t->typeArgs->items[i], true);
     if (t->lambdaSignature) {
         FcLambdaSignature* sig = t->lambdaSignature;
+        if (k->types && sig->returnType == NULL && (i = fcTpIndex(k, sig->returnTypeName)) >= 0) sig->returnType = fcTypeRefClone(k->c, (const FcTypeRef*)k->types->items[i]);
         sig->returnTypeName = fcTpRenamed(k, sig->returnTypeName);
         if (sig->returnType) fcTpRenameRef(k, sig->returnType, true);
         if (sig->paramTypeNames) for (i = 0; i < sig->paramTypeNames->count; i++) sig->paramTypeNames->items[i] = (void*)fcTpRenamed(k, (const char*)sig->paramTypeNames->items[i]);
@@ -12136,15 +12425,41 @@ static void fcTpRenameVisit(void* self, FcNodeTag tag, void* node) {
         if (m->receiverWhere)
             for (i = 0; i < m->receiverWhere->count; i++) {
                 FcTypeParam* tp = (FcTypeParam*)m->receiverWhere->items[i];
-                tp->name = fcTpRenamed((FcTpRename*)self, tp->name);
+                if (((FcTpRename*)self)->types) {   /* (the name stays for the messages) */
+                    int at = fcTpIndex((FcTpRename*)self, tp->name);
+                    if (at >= 0) { tp->stands = (FcTypeRef*)((FcTpRename*)self)->types->items[at]; tp->name = fcStrN(((FcTpRename*)self)->c, tp->name, strlen(tp->name) - 1); }
+                } else tp->name = fcTpRenamed((FcTpRename*)self, tp->name);
                 fcTpRenameWhere((FcTpRename*)self, tp);
             }
     }
     if (tag == FN_TYPEREF) fcTpRenameRef((FcTpRename*)self, (FcTypeRef*)node, false);
+    if (tag == FN_EXPR && ((FcExpr*)node)->kind == EK_IsOfExpr && ((FcIsOfExpr*)node)->operand->kind == EK_IdentifierExpr) {   /* (`T is of X`) */
+        FcTpRename* k = (FcTpRename*)self;
+        FcIdentifierExpr* id = (FcIdentifierExpr*)((FcIsOfExpr*)node)->operand;
+        int at = fcTpIndex(k, id->name);
+        if (at < 0) return;
+        if (k->types) { ((FcIsOfExpr*)node)->stands = fcTypeRefClone(k->c, (const FcTypeRef*)k->types->items[at]); id->name = fcStrN(k->c, id->name, strlen(id->name) - 1); }
+        else id->name = (const char*)k->to->items[at];
+    }
 }
 static void fcRenameTypeParams(FcCtx* c, FcList* members, FcList* from, FcList* to) {
     FcTpRename k;
-    k.c = c; k.from = from; k.to = to;
+    k.c = c; k.from = from; k.to = to; k.types = NULL;
+    fcWalkStmts(members, fcTpRenameVisit, &k);
+}
+/* the names replaced by types (FcTypeRef*): `class extends IEnumerable<T>` in a class that is an `IEnumerable<KeyValuePair<K, V>>`. First to names nothing
+ * else has - a type may contain a type parameter called like one that is replaced. */
+static void fcSubstTypeParams(FcCtx* c, FcList* members, FcList* from, FcList* types) {
+    FcTpRename k;
+    FcList* marks = fcListNew(c);
+    FcList* texts = fcListNew(c);
+    int i;
+    for (i = 0; i < from->count; i++) {
+        fcListAdd(c, marks, (void*)fcFmt(c, "%s\x02", (const char*)from->items[i]));
+        fcListAdd(c, texts, (void*)fcTypeRefSigName(c, (const FcTypeRef*)types->items[i]));
+    }
+    fcRenameTypeParams(c, members, from, marks);
+    k.c = c; k.from = marks; k.to = texts; k.types = types;
     fcWalkStmts(members, fcTpRenameVisit, &k);
 }
 
@@ -14367,7 +14682,7 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
             FcIsOfExpr* iof = (FcIsOfExpr*)expr;
             bool typeParam = iof->operand->kind == EK_IdentifierExpr && FC_VALI(fcDictGet(&r->currentTypeParamNames, ((FcIdentifierExpr*)iof->operand)->name)) > 0
                 && FindScopeOf(r, ((FcIdentifierExpr*)iof->operand)->name) == NULL;
-            if (!typeParam) ResolveExpr(r, iof->operand);
+            if (!typeParam && iof->stands == NULL) ResolveExpr(r, iof->operand);
             if (!fcDictHas(&r->interfaces, iof->typeRef->baseName)) ValidateTypeName(r, iof->typeRef, iof->h.line);
             break;
         }
@@ -17738,6 +18053,15 @@ static const FcST* ThisClass(FcTC* t) {
         a->typeParam = "$0@$array";
         return stArrayOf(TC_, a);
     }
+    if (t->cls->ofInterface) {   /* (`class extends IFoo<T>`: a value of the interface) */
+        FcList* args = NULL;
+        int k;
+        if (t->cls->typeParams && t->cls->typeParams->count > 0) {
+            args = fcListNew(TC_);
+            for (k = 0; k < t->cls->typeParams->count; k++) { FcST* a = stCopy(TC_, ST_DYNAMIC); a->typeParam = fcFmt(TC_, "$%d@%s", k, t->cls->name); fcListAdd(TC_, args, a); }
+        }
+        return stClassOf(TC_, t->cls->name + 1, args);
+    }
     if (t->cls->name[0] == '$') return streq0(t->cls->name, "$array") ? stArrayOf(TC_, ST_DYNAMIC) : FromName(t, t->cls->name + 1, NULL);
     if (t->cls->typeParams && t->cls->typeParams->count > 0 && !t->inLambda) {
         FcList* args = fcListNew(TC_);
@@ -18011,6 +18335,24 @@ static FcMethodDecl* fcSigMethod(FcTC* t, FcInterfaceMethodSig* sig) {
     return FC_NEW(TC_, FcMethodDecl, .h = {SK_MethodDecl, 0, sig->line}, .returnType = sig->returnType, .name = sig->name, .params = sig->params, .body = body);
 }
 
+/* The methods `name` of `class extends IFoo` for a receiver of the type of an interface (`ic`: its InterfaceChain): those of the nearest interface that has one
+ * with this number of arguments (argc -1: with any number). The type parameters have the names of the interface's: the maps of the chain. */
+static FcList* InterfaceExtensionMethods(FcTC* t, FcList* ic, const char* name, int argc, FcDict** map) {
+    FcList* found = fcListNew(TC_);
+    int i, k;
+    for (i = 0; i < ic->count && found->count == 0; i++) {
+        FcChainEntry* e = (FcChainEntry*)ic->items[i];
+        FcClassDecl* ext = (FcClassDecl*)fcDictGet(t->classes, fcFmt(TC_, "$%s", ((FcInterfaceDecl*)e->decl)->name));
+        if (ext == NULL || !ext->ofInterface) continue;
+        for (k = 0; k < ext->members->count; k++) {
+            FcStmt* s = (FcStmt*)ext->members->items[k];
+            if (s->kind == SK_MethodDecl && streq0(((FcMethodDecl*)s)->name, name) && (argc < 0 || Fits(((FcMethodDecl*)s)->params, argc))) fcListAdd(TC_, found, s);
+        }
+        if (map) *map = e->map;
+    }
+    return found;
+}
+
 static FcMethodDecl* FindMethod(FcTC* t, const FcST* receiver, const char* name, int argc, FcDict** map) {
     FcList* chain;
     int i, k;
@@ -18028,7 +18370,11 @@ static FcMethodDecl* FindMethod(FcTC* t, const FcST* receiver, const char* name,
                 if (streq0(s->name, name) && Fits(s->params, argc)) { if (count == 0) { found = s; foundMap = e->map; } count++; }
             }
         }
-        if (count != 1) return NULL;
+        if (count == 0) {
+            FcList* ext = InterfaceExtensionMethods(t, ic, name, argc, map);
+            if (ext->count == 1) return (FcMethodDecl*)ext->items[0];
+        }
+        if (count != 1) { *map = NULL; return NULL; }
         *map = foundMap;
         return fcSigMethod(t, found);
     }
@@ -18132,6 +18478,11 @@ static FcList* FindMethods(FcTC* t, const FcST* receiver, const char* name, int 
                 FcInterfaceMethodSig* s = (FcInterfaceMethodSig*)iface->methods->items[k];
                 if (streq0(s->name, name) && Fits(s->params, argc)) fcListAdd(TC_, found, fcCand(t, fcSigMethod(t, s), e->map));
             }
+        }
+        if (found->count == 0) {
+            FcDict* map = NULL;
+            FcList* ext = InterfaceExtensionMethods(t, ic, name, argc, &map);
+            for (i = 0; i < ext->count; i++) fcListAdd(TC_, found, fcCand(t, (FcMethodDecl*)ext->items[i], map));
         }
         return found;
     }
@@ -19878,6 +20229,8 @@ static void TypePendingVar(FcTC* t, FcIdentifierExpr* id, const FcST* value) {
     }
 }
 
+/* a member of `class extends X` in another file than the class (a node the compiler makes has the source 0 or that of the class) */
+static bool IsForeignMember(const FcStmt* member, int source) { return member->source > 0 && member->source != source; }
 static void CheckClass(FcTC* t, FcClassDecl* decl) {
     FcClassDecl* previousClass = t->cls;
     bool hasCtor = false;
@@ -20020,14 +20373,15 @@ static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
             bool isOperator = fcStartsWith(m->name, "operator") || streq0(m->name, "GetIndex") || streq0(m->name, "SetIndex");
             const char* what = isOperator ? TF(t, "The operator '%s'", OperatorText(t, m->name)) : TF(t, "The method '%s'", m->name);
             FcClassDecl* replaced = NULL;
+            bool fromInterface = false;   /* (a method the base class has from `class extends IFoo<T>`: a method of a class itself comes first, no 'override') */
             for (b = 0; b < bases->count && !replaced; b++) {
                 FcClassDecl* bc = (FcClassDecl*)bases->items[b];
                 for (k = 0; k < bc->members->count && !replaced; k++) {
                     FcStmt* bm = (FcStmt*)bc->members->items[k];
-                    if (bm->kind == SK_MethodDecl && Replaces(t, m, decl, (FcMethodDecl*)bm, bc)) replaced = bc;
+                    if (bm->kind == SK_MethodDecl && Replaces(t, m, decl, (FcMethodDecl*)bm, bc)) { replaced = bc; fromInterface = ((FcMethodDecl*)bm)->ofInterface; }
                 }
             }
-            if (replaced && !m->isOverride)
+            if (replaced && !m->isOverride && !fromInterface)
                 Report(t, TC_MissingOverrideCode, TF(t, "%s of '%s' replaces the one of its base class '%s' - mark it 'override' (%soverride %s%s(%s))", what, plain, PlainName(t, replaced->name),
                     m->access == ACC_Public ? "" : TF(t, "%s ", AccessText(m->access)),
                     m->returnType && !fcTrIsInferred(m->returnType) ? TF(t, "%s ", TypeText(t, m->returnType)) : "",
@@ -20194,10 +20548,13 @@ static void ReportNoReturnType(FcTC* t, const char* method, int line) {
 static void CheckBody(FcTC* t, FcList* parameters, FcBlockStmt* body, const FcST* returnType, FcTypeRef* returnTypeRef, const char* what);
 
 static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
-    int i, k;
+    int i, k, source = t->source;
     (void)ownerName;
     for (i = 0; i < members->count; i++) {
         FcStmt* member = (FcStmt*)members->items[i];
+        t->source = source;
+        if (IsForeignMember(member, source)) t->source = member->source;   /* (`class extends List<T>`: checked as the file that says it is) */
+        if (member->kind == SK_MethodDecl && ((FcMethodDecl*)member)->ofInterface) t->source = 0;   /* (checked where it is written, in `$IFoo`) */
         switch (member->kind) {
             case SK_FieldDecl: {
                 FcFieldDecl* f = (FcFieldDecl*)member;
@@ -20283,6 +20640,7 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
             default: break;
         }
     }
+    t->source = source;
 }
 
 static void CheckParametersTyped(FcTC* t, FcList* parameters, const char* owner, int line) {
@@ -22383,6 +22741,11 @@ static void ReportMissingMethod(FcTC* t, const char* name, int line, const FcST*
             FcInterfaceDecl* iface = (FcInterfaceDecl*)((FcChainEntry*)ic->items[i])->decl;
             for (k = 0; k < iface->methods->count; k++) if (streq0(((FcInterfaceMethodSig*)iface->methods->items[k])->name, name)) fcListAdd(TC_, sigs, iface->methods->items[k]);
         }
+        if (InterfaceExtensionMethods(t, ic, name, argc, NULL)->count > 0) return;
+        if (sigs->count == 0) {
+            FcList* ext = InterfaceExtensionMethods(t, ic, name, -1, NULL);
+            for (i = 0; i < ext->count; i++) fcListAdd(TC_, sigs, FC_NEW(TC_, FcInterfaceMethodSig, .name = name, .params = ((FcMethodDecl*)ext->items[i])->params));
+        }
         if (sigs->count == 0) { report(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, name, "method"), line); LinkMiss(t, target->cls, LW_Method, name, argc, NULL, line); return; }
         for (i = 0; i < sigs->count; i++) if (Fits(((FcInterfaceMethodSig*)sigs->items[i])->params, argc)) anyFits = true;
         if (!anyFits) {
@@ -22662,7 +23025,7 @@ static bool HasMethodNamed(FcTC* t, const FcST* receiver, const char* name) {
         FcInterfaceDecl* d = (FcInterfaceDecl*)((FcChainEntry*)ic->items[i])->decl;
         for (k = 0; k < d->methods->count; k++) if (streq0(((FcInterfaceMethodSig*)d->methods->items[k])->name, name)) return true;
     }
-    return false;
+    return ic->count > 0 && InterfaceExtensionMethods(t, ic, name, -1, NULL)->count > 0;
 }
 static bool InterfaceFullyKnown(FcTC* t, const FcST* receiver) {
     FcList* closure;
@@ -23446,7 +23809,8 @@ static void Bind(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* arg
         const char* generic = GenericName(t, PlainName(t, type->baseName), type->typeArgs->count);
         FcList* actual = NULL;
         int i;
-        if (arg->kind == STK_Array && (streq0(PlainName(t, type->baseName), "IEnumerable") || streq0(PlainName(t, type->baseName), "IReadOnlyList"))) { actual = fcListNew(TC_); fcListAdd(TC_, actual, (void*)stElementArg(TC_, arg)); }
+        if (arg->kind == STK_String && (streq0(PlainName(t, type->baseName), "IEnumerable") || streq0(PlainName(t, type->baseName), "IReadOnlyList"))) { actual = fcListNew(TC_); fcListAdd(TC_, actual, (void*)ST_CHAR); }
+        else if (arg->kind == STK_Array && (streq0(PlainName(t, type->baseName), "IEnumerable") || streq0(PlainName(t, type->baseName), "IReadOnlyList"))) { actual = fcListNew(TC_); fcListAdd(TC_, actual, (void*)stElementArg(TC_, arg)); }
         else if (arg->kind == STK_Class) { const FcST* v = streq0(arg->cls, generic) ? arg : AsBase(t, arg, generic); actual = v ? v->args : NULL; }
         if (actual == NULL) return;
         for (i = 0; i < type->typeArgs->count && i < actual->count; i++) Bind(t, (FcTypeRef*)type->typeArgs->items[i], 0, (const FcST*)actual->items[i], map, open);
@@ -23826,6 +24190,13 @@ static FcList* ArrayExtensionCandidates(FcTC* t, const FcST* target, const char*
     }
     return candidates;
 }
+/* the methods `name` a string has from extensions of interfaces alone (NULL: none, or `class extends string` has one too) */
+static FcList* InterfaceMethodsOfString(FcTC* t, const FcST* target, const char* name, int argc) {
+    FcList* l = ExtensionCandidates(t, target, name, argc);
+    int i;
+    for (i = 0; i < l->count; i++) if (!((FcCand*)l->items[i])->method->ofInterface) return NULL;
+    return l->count > 0 ? l : NULL;
+}
 /* The parameter of the single extension method an argument is checked against (DECISIONS Nachtrag 14.12.2026 (3)): only an argument whose type is
  * known (`any` stays the run time's), not a lambda or an array literal inferred without the parameter's type, not a generic or a lambda parameter */
 static FcLambdaParam* ExtensionCheckedParam(FcTC* t, FcMethodDecl* m, int i, const FcST* arg, FcExpr* ae) {
@@ -24187,8 +24558,8 @@ static void CheckWhere(FcTC* t, FcList* typeParams, FcList* refs, const char* of
 static void CheckWhereOfCall(FcTC* t, FcCallExpr* c, FcMethodDecl* method, FcDict* map) {
     void* found;
     int i;
-    if (t->source < t->reportFrom || map == NULL) return;
-    if (method->typeParams)
+    if (t->source < t->reportFrom || (map == NULL && !(method->ofInterface && method->receiverWhere))) return;
+    if (method->typeParams && map != NULL)
         for (i = 0; i < method->typeParams->count; i++) {
             const FcTypeParam* tp = (const FcTypeParam*)method->typeParams->items[i];
             const FcTypeRef* ref = c->typeArgs && i < c->typeArgs->count ? (const FcTypeRef*)c->typeArgs->items[i] : NULL;
@@ -24200,7 +24571,9 @@ static void CheckWhereOfCall(FcTC* t, FcCallExpr* c, FcMethodDecl* method, FcDic
         for (i = 0; i < method->receiverWhere->count; i++) {
             const FcTypeParam* tp = (const FcTypeParam*)method->receiverWhere->items[i];
             FcClassDecl* owner;
-            if (!fcDictTry(map, tp->name, &found) || WhereMet(t, tp, (const FcST*)found, NULL, map, WM_Element) || !WhereOnce(t, c)) continue;
+            if (tp->stands) found = (void*)DeclaredOrDynamic(t, tp->stands, 0, map);
+            else if (!fcDictTry(map, tp->name, &found)) continue;
+            if (WhereMet(t, tp, (const FcST*)found, NULL, map, WM_Element) || !WhereOnce(t, c)) continue;
             owner = (FcClassDecl*)fcDictGet(t->classes, "$array");
             if (owner && fcListHasPtr(owner->members, method))
                 ReportError(t, TC_WhereCode, TF(t, "'%s' is a method of arrays 'where %s %s' - the element type '%s' of this array does not satisfy it", method->name, tp->name, WhereText(t, tp),
@@ -24412,7 +24785,9 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         calleeTarget = target;
         if (!staticCall) NoteReceiverTypeArgs(t, (FcExpr*)c, target);
         if ((builtin = BuiltinCallType(t, target, m->name, c->args->count)) != NULL) { for (i = 0; i < c->args->count; i++) Infer(t, (FcExpr*)c->args->items[i]); return builtin; }
-        if (!staticCall && (extended = ExtensionCallType(t, target, m->name, c->args->count)) != NULL) {
+        /* (a string has the methods of `class extends IEnumerable<T>` with `char` for T: checked like the call of a method of an array) */
+        if (!staticCall && target->kind == STK_String && (candidates = InterfaceMethodsOfString(t, target, m->name, c->args->count)) != NULL) virtualCall = false;
+        else if (!staticCall && (extended = ExtensionCallType(t, target, m->name, c->args->count)) != NULL) {
             FcList* inferred = fcListNew(TC_);
             for (i = 0; i < c->args->count; i++) fcListAdd(TC_, inferred, (void*)Infer(t, (FcExpr*)c->args->items[i]));
             ExtensionNoOverloadFits(t, target, m->name, inferred, c->args, c->h.line);
@@ -25669,6 +26044,27 @@ static void TakeLocalWalk(FcTC* t, FcList* statements, FcTLFrame* outer, FcList*
         }
     }
 }
+/* `check` for a statement whose file reports: a class without the members others gave it (`class extends X`), those with the file they stand in */
+static void EachReported(FcTC* t, FcStmt* stmt, void (*check)(FcTC*, FcStmt*)) {
+    FcClassDecl* cd = (FcClassDecl*)stmt;
+    FcClassDecl* cls = t->cls;
+    FcList* own;
+    int i, source = t->source;
+    if (stmt->kind != SK_ClassDecl) { if (source >= t->reportFrom) check(t, stmt); return; }
+    own = fcListNew(TC_);
+    for (i = 0; i < cd->members->count; i++) {
+        FcStmt* m = (FcStmt*)cd->members->items[i];
+        if (m->kind == SK_MethodDecl && ((FcMethodDecl*)m)->ofInterface) continue;
+        if (!IsForeignMember(m, source)) { fcListAdd(TC_, own, m); continue; }
+        if (m->source < t->reportFrom) continue;
+        t->source = m->source; t->cls = cd;
+        check(t, m);
+        t->source = source; t->cls = cls;
+    }
+    if (source < t->reportFrom) return;
+    if (own->count != cd->members->count) { cd = (FcClassDecl*)fcNodeDup(TC_, cd, sizeof *cd); cd->members = own; }
+    check(t, (FcStmt*)cd);
+}
 static void CheckBlockTakeLocals(FcTC* t, FcList* program) {
     int saved = t->source, i;
     FcDict* topLevel = fcDictNew(TC_, FC_KEY_STR);
@@ -25678,9 +26074,10 @@ static void CheckBlockTakeLocals(FcTC* t, FcList* program) {
     fcCollectPropertyNames(t, program, t->tlProperties);
     for (i = 0; i < program->count; i++) {
         FcStmt* stmt = (FcStmt*)program->items[i];
+        if (stmt->kind == SK_ClassDecl) { t->source = stmt->source; EachReported(t, stmt, TakeLocalDecl); continue; }
         if (stmt->source < t->reportFrom) continue;
         t->source = stmt->source;
-        if (stmt->kind == SK_ClassDecl || stmt->kind == SK_NamespaceDecl || stmt->kind == SK_ClassExtensionDecl || stmt->kind == SK_MethodDecl || stmt->kind == SK_ConstructorDecl
+        if (stmt->kind == SK_NamespaceDecl || stmt->kind == SK_ClassExtensionDecl || stmt->kind == SK_MethodDecl || stmt->kind == SK_ConstructorDecl
             || stmt->kind == SK_DestructorDecl || stmt->kind == SK_PropertyDecl || stmt->kind == SK_InterfaceDecl || stmt->kind == SK_EnumDecl)
             TakeLocalDecl(t, stmt);
         else {
@@ -26131,7 +26528,8 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
         t->source = stmt->source;
         KillStmt(t, stmt);
         Check(t, stmt);
-        if (t->source >= t->reportFrom) { CheckLambdaReturnTypes(t, stmt); CheckTypeArguments(t, stmt); }
+        EachReported(t, stmt, CheckLambdaReturnTypes);
+        EachReported(t, stmt, CheckTypeArguments);
     }
     ReportPendingVars(t, (FcDict*)t->scopes->items[0]);
     PinFinish(t, NULL, true);
@@ -30045,7 +30443,7 @@ static FcDict* CompileClasses(FcComp* cm, FcList* program) {
         FcStmt* stmt = (FcStmt*)program->items[i];
         FcClassDecl* cd;
         FcRtClass* rc;
-        if (stmt->kind != SK_ClassDecl) continue;
+        if (stmt->kind != SK_ClassDecl || ((FcClassDecl*)stmt)->ofInterface) continue;
         cd = (FcClassDecl*)stmt;
         rc = fcRtClassNew(c, cd->name, cd);
         fcDictPut(classes, cd->name, rc);
@@ -30769,8 +31167,11 @@ static void EmitWhereChecks(FcComp* inner, FcList* tps, FcList* parms, const cha
                 fcBufStr(&conds, WhereCondText(inner, tc, parms));
             }
         }
-        token = TypeArgText(inner, fcTrNew(c, tp->name), inner->enclosingClass, NULL, 0);
-        if (token[0] != '$') continue;
+        token = TypeArgText(inner, tp->stands ? tp->stands : fcTrNew(c, tp->name), inner->enclosingClass, NULL, 0);
+        if (token[0] != '$') {
+            if (tp->stands == NULL || token[0] == 0) continue;
+            fcChunkUseFeature(inner->chunk, FC_LEVEL_TypeArgArrays);   /* (an older VM reads a `$k@Class` there) */
+        }
         asked = fcBufDone(c, &conds);
         E_op(inner, OP_CheckWhere);
         E_u16(inner, E_str(inner, fcFmt(c, "%s\x01%s\x01%s\x01%s\x01%s\x01%s", name, tp->name, fcBufDone(c, &says), token, asked,
@@ -32173,8 +32574,8 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_IsOfExpr: {
             FcIsOfExpr* iof = (FcIsOfExpr*)expr;
             if (iof->operand->kind == EK_IdentifierExpr && !fcDictHas(cm->sh->refs, iof->operand)) {
-                const char* tpIsOfText = TypeArgText(cm, fcTrNew(c, ((FcIdentifierExpr*)iof->operand)->name), cm->enclosingClass, NULL, 0);
-                if (tpIsOfText[0] == '$') {
+                const char* tpIsOfText = TypeArgText(cm, iof->stands ? iof->stands : fcTrNew(c, ((FcIdentifierExpr*)iof->operand)->name), cm->enclosingClass, NULL, 0);
+                if (tpIsOfText[0] == '$' || iof->stands) {
                     E_op(cm, OP_TypeParamIsOf);
                     E_u16(cm, E_str(cm, tpIsOfText));
                     E_u16(cm, E_str(cm, ResolveTypeRef(cm, iof->typeRef)));
@@ -55084,8 +55485,8 @@ static FgStep xCheckWhere(FgSC* x) {
     const char* token = (const char*)p->items[3];
     const char* conds = (const char*)p->items[4];
     FcList* places = *(const char*)p->items[5] ? fgSplit(g->c, (const char*)p->items[5], ';') : fcListNew(g->c);
-    bool own = token[strlen(token) - 1] == '@';
-    bool ofArray = fcEndsWith(token, "@$array");
+    bool own = token[0] == '$' && token[strlen(token) - 1] == '@';
+    bool ofArray = token[0] == '$' && fcEndsWith(token, "@$array");
     int k = atoi(token + 1), n = 0, i, a;
     FcBuf b = {0}, fill = {0};
     const char* known;
@@ -55131,7 +55532,7 @@ static FgStep xCheckWhere(FgSC* x) {
             fcBufFmt(&fill, " w_[%d].form = '%c'; w_[%d].last = %s; w_[%d].want = %s; w_[%d].text = %s; w_[%d].unit = %s;", n, form, n, i + 1 == l->count ? "true" : "false", n, want, n, text, n, unit);
         }
     }
-    known = own ? (f->hasCallTArgs ? fcFmt(g->c, "(ctargs ? ctargs[%d] : NULL)", k) : "NULL") : fgHasSelf(f) ? TArgOfExpr(g, token + fgIndexOf(token, '@') + 1, k, SelfObj(f)) : "NULL";
+    known = own ? (f->hasCallTArgs ? fcFmt(g->c, "(ctargs ? ctargs[%d] : NULL)", k) : "NULL") : token[0] != '$' ? TokenCExpr(g, token, DollarAround, &around) : fgHasSelf(f) ? TArgOfExpr(g, token + fgIndexOf(token, '@') + 1, k, SelfObj(f)) : "NULL";
     fcBufFmt(&b, "{ static const void* ok_; static const FireWhereOps wo_ = { fireWhereTArgType, fireWhereTArgValue, (const void* (*)(Value))%s, fireWhereTArgDisplay, fireWhereTArgShown }; const TArg* h_ = %s; const void* k_ = %s; if (FIRE_UNLIKELY(%s ok_ != k_)) { FireWhere w_[%d]; FireWhereAsk q_; int r_ = -1;%s"
         " q_.ops = &wo_; q_.w = w_; q_.n = %d; q_.method = %s; q_.param = %s; q_.says = %s;",
         (TArgOfExpr(g, "$array", 0, "objAt(v)"), TArgOfFn(g, "$array", 0)), known, own && f->hasCallTArgs ? "(const void*)ctargs" : "(const void*)h_", own && !places->count ? "h_ &&" : "!h_ ||", n, fcBufDone(g->c, &fill), n, CString(g, (const char*)p->items[0]), CString(g, (const char*)p->items[1]), CString(g, (const char*)p->items[2]));
@@ -56623,6 +57024,11 @@ static FcList* fgClassesByName(FgGen* g) {
     if (l->count > 1) qsort(l->items, (size_t)l->count, sizeof(void*), fgCmpRtClassName);
     return l;
 }
+static bool fgNeedsModule(const FgModuleSpec* m, const FgModuleSpec* other) {
+    int i;
+    for (i = 0; m && i < m->deps->count; i++) if (m->deps->items[i] == (void*)other) return true;
+    return false;
+}
 static void fgProtoKeyAdd(FgGen* g, FcProto* p, const char* k, FgModuleSpec* classModule, bool parentKnown, FgModuleSpec* parentModule) {
     /* (the module of a member is that of its code: a class extension of a library - `Where` of linq on List - adds members of its own module to a class of
      * another; a default value - often without lines of its own - belongs to its method) */
@@ -56633,6 +57039,9 @@ static void fgProtoKeyAdd(FgGen* g, FcProto* p, const char* k, FgModuleSpec* cla
     void* m;
     if (src >= 0) mod = fgIMapTry(g->moduleOfSource, src, &m) ? (FgModuleSpec*)m : NULL;
     else mod = parentKnown ? parentModule : classModule;
+    /* (a method of `class extends IFoo<T>` of a library in a class that library does not know: the class's module has it if it needs the library,
+     * otherwise the program - `Where` of linq on a class of the program or on `Data.Reader`) */
+    if (src >= 0 && mod != NULL && mod != classModule && !fgNeedsModule(mod, classModule)) mod = fgNeedsModule(classModule, mod) ? classModule : NULL;
     if (fcDictHas(g->protoKeys, p)) return;
     fgPermIn(g);
     pk = (FgProtoKey*)fcAlloc(g->c, sizeof *pk);
@@ -57372,8 +57781,8 @@ static void fgKeepMethodsOf(FgGen* g, FcRtClass* rc, bool own) {
             FgModuleSpec* owner;
             bool keyed = ProtoKey(g, m, &owner, NULL);
             bool mine = own ? (!keyed || owner == g->self) : (keyed && owner == g->self);
-            if (!mine || !(fgAccessOf(m) != ACC_Private || m->access < 0 || KeepsPrivate(g, rc, name))) continue;
-            if (!fgDemandsProto(g, m)) continue;   /* (built for one program: what it reaches) */
+            if (!mine || !fgDemandsProto(g, m)) continue;   /* (built for one program: what it reaches - a private `ToString` in the table of its class too) */
+            if (!g->demand && !(fgAccessOf(m) != ACC_Private || m->access < 0 || KeepsPrivate(g, rc, name))) continue;
             GetFunc(g, m, m->isStatic ? FK_Static : FK_Method, 0);
             for (d = 0; d < m->paramDefaults->count; d++) if (m->paramDefaults->items[d]) GetFunc(g, (FcProto*)m->paramDefaults->items[d], FK_Init, 0);
         }
@@ -100403,6 +100812,7 @@ typedef struct SvMember {
     const char* owner;
     SvIndex* source;
     int bodyStart, bodyEnd;
+    bool extension;            /* a member of a `class extends` (one of `class extends IFoo<T>`: a class that implements IFoo has it, it does not implement it) */
 } SvMember;
 
 typedef struct SvRange { int start, end; } SvRange;
@@ -100839,6 +101249,8 @@ static int svHarvestClassExtension(SvIndex* x, int i) {
     target = SVT(x, i)->lexeme;
     i++;
     while (i + 1 < x->ntok && SVTY(x, i) == TT_Dot && SVTY(x, i + 1) == TT_Identifier) { target = fcFmt(x->c, "%s.%s", target, SVT(x, i + 1)->lexeme); i += 2; }
+    if (i + 2 < x->ntok && SVTY(x, i) == TT_LBracket && SVTY(x, i + 1) == TT_RBracket) { target = "$array"; i += 2; }   /* (`class extends T[]`) */
+    else if (i < x->ntok && SVTY(x, i) == TT_Lt) i = svSkipAngleBrackets(x, i);                                         /* (`class extends List<T>`, `IEnumerable<T>`) */
     if (i >= x->ntok || SVTY(x, i) != TT_LBrace) return i;
     p = (SvPending*)fcAlloc(x->c, sizeof *p); p->target = target; p->context = svCurrentContext(x); p->bodyStart = i;
     fcListAdd(x->c, x->pending, p);
@@ -101171,10 +101583,17 @@ static void svHarvest(SvIndex* x) {
         SvPending* e = (SvPending*)x->pending->items[p];
         const char* key = svResolveClassKey(x, e->target, e->context, true);
         SvClass* info;
+        int first;
+        bool wasInterface;
         if (!key) key = e->target;
         info = svClassGet(x, key);
         if (!info) { info = svClassNew(x, key, 0); fcDictPut(&x->classes, key, info); }
+        first = info->members->count;
+        wasInterface = info->isInterface;
+        info->isInterface = false;   /* (a method without a modifier is private there, as in a class) */
         svHarvestMembersBody(x, e->bodyStart, info);
+        info->isInterface = wasInterface;
+        for (; first < info->members->count; first++) ((SvMember*)info->members->items[first])->extension = true;
     }
     x->pending->count = 0;
 }
@@ -101323,6 +101742,11 @@ static void svForgetImports(SvLang* S) {
 
 static void svCloneClassIfShared(SvIndex* x, SvClass** slot);
 
+static bool svHasMember(const SvClass* k, const void* m) {
+    int i;
+    for (i = 0; i < k->members->count; i++) if (k->members->items[i] == m) return true;
+    return false;
+}
 static void svMergeInPrelude(SvIndex* x, SvIndex* prelude, bool ownOnly) {
     FC_DICT_EACH(&prelude->classes, e) {
         SvClass* pc = (SvClass*)e->value;
@@ -101332,13 +101756,20 @@ static void svMergeInPrelude(SvIndex* x, SvIndex* prelude, bool ownOnly) {
         if (slot) {
             SvClass* existing = (SvClass*)*slot;
             int i;
-            if (existing->declLine != 0) continue;
+            if (existing == pc || (existing->declLine != 0 && pc->declLine != 0)) continue;
+            if (pc->declLine == 0) {   /* (the other index only extends the class - linq `class extends IEnumerable<T>`: its methods join the ones here) */
+                for (i = 0; i < pc->members->count && svHasMember(existing, pc->members->items[i]); i++) { }
+                if (i == pc->members->count) continue;
+            }
             svCloneClassIfShared(x, (SvClass**)slot);
             existing = (SvClass*)*slot;
-            existing->declLine = pc->declLine;
-            existing->preludeName = pc->preludeName;
-            if (existing->baseNames->count == 0 && pc->baseNames->count > 0) fcListAdd(x->c, existing->baseNames, pc->baseNames->items[0]);
-            for (i = 0; i < pc->members->count; i++) fcListAdd(x->c, existing->members, pc->members->items[i]);
+            if (pc->declLine != 0) {
+                existing->declLine = pc->declLine;
+                existing->preludeName = pc->preludeName;
+                existing->isInterface = pc->isInterface;
+                if (existing->baseNames->count == 0) for (i = 0; i < pc->baseNames->count; i++) fcListAdd(x->c, existing->baseNames, pc->baseNames->items[i]);
+            }
+            for (i = 0; i < pc->members->count; i++) if (!svHasMember(existing, pc->members->items[i])) fcListAdd(x->c, existing->members, pc->members->items[i]);
         } else fcDictPut(&x->classes, e->key, pc);
     }
     FC_DICT_EACH(&prelude->namespaces, e) fcSetAdd(&x->namespaces, e->key);
@@ -101711,6 +102142,14 @@ static const SvBuiltin* svBuiltinsFor(SvType t, int* n) {
     }
     return NULL;
 }
+/* The class a member of a value of a base type or of an array comes from besides the built-in ones: the interfaces `class extends IEnumerable<T>` adds
+ * methods to, after the extension of the type itself (0: that one, 1: the interfaces of a string and an array; NULL: none) */
+static const char* svExtensionClassOf(SvType t);
+static const char* svExtensionClassAt(SvType t, int at) {
+    if (at == 0) return t.kind == TK_ARRAY ? "$array" : svExtensionClassOf(t);
+    if (t.kind != TK_ARRAY && !(t.kind == TK_PRIMITIVE && t.name && strcmp(t.name, "string") == 0)) return NULL;
+    return at == 1 ? "IReadOnlyList" : NULL;   /* (an IReadOnlyList is an IEnumerable) */
+}
 static const char* svExtensionClassOf(SvType t) {
     if (t.kind != TK_PRIMITIVE || !t.name) return NULL;
     if (strcmp(t.name, "string") == 0) return "$string";
@@ -102064,9 +102503,9 @@ static SvType svMemberType(SvIndex* x, SvType receiver, const char* name, bool i
             const SvBuiltin* b = svBuiltinsFor(receiver, &n);
             const char* ext;
             for (i = 0; i < n; i++) if (strcmp(b[i].name, name) == 0 && b[i].isProperty == !isCall) return svBuiltinToType(x->lang->tmp, b[i].returnType);
-            if (isCall && (ext = svExtensionClassOf(receiver)) != NULL && fcDictHas(&x->classes, ext)) {
-                SvMember* m = svFindMember(x, ext, name, 0);
-                if (m) return svTypeOfMember(x, m, depth);
+            for (i = 0; isCall && i < 2; i++) {
+                SvMember* m = (ext = svExtensionClassAt(receiver, i)) != NULL && fcDictHas(&x->classes, ext) ? svFindMember(x, ext, name, 0) : NULL;
+                if (m && (i == 0 || m->extension)) return svTypeOfMember(x, m, depth);
             }
             return svUnknown;
         }
@@ -102845,7 +103284,7 @@ static void svGetMemberSuggestions(SvCompletion* q, int offset, int dotOffset, c
             break;
         }
         case TK_PRIMITIVE: case TK_ARRAY: {
-            int n;
+            int n, at;
             const SvBuiltin* b = svBuiltinsFor(receiver, &n);
             const char* ext;
             for (i = 0; i < n; i++) {
@@ -102856,11 +103295,13 @@ static void svGetMemberSuggestions(SvCompletion* q, int offset, int dotOffset, c
                 detail = b[i].isProperty ? fcFmt(q->t, "Property : %s", type) : fcFmt(q->t, "(%s)%s%s", b[i].signature, type[0] ? " \xE2\x86\x92 " : "", type);
                 svAdd(q, b[i].name, b[i].isProperty ? CK_PROPERTY : CK_METHOD, svCompareKeywords(prefix, b[i].name, 0.3f), detail, NULL);
             }
-            if ((ext = svExtensionClassOf(receiver)) != NULL && fcDictHas(&x->classes, ext)) {
-                FcList* all = svMembersOfWithDepth(x, ext);
+            for (at = 0; (ext = svExtensionClassAt(receiver, at)) != NULL || at == 0; at++) {
+                FcList* all;
+                if (ext == NULL || !fcDictHas(&x->classes, ext)) continue;
+                all = svMembersOfWithDepth(x, ext);
                 for (i = 0; i < all->count; i++) {
                     SvMember* m = ((SvMemberAt*)all->items[i])->m;
-                    if (m->kind == SM_METHOD && svIsListable(x, m) && svMatchesPrefix(m->name, prefix) && svIsVisible(x, m, fromClass)) svAddMemberItem(q, m, prefix, 0.3f, false);
+                    if (m->kind == SM_METHOD && (at == 0 || m->extension) && svIsListable(x, m) && svMatchesPrefix(m->name, prefix) && svIsVisible(x, m, fromClass)) svAddMemberItem(q, m, prefix, 0.3f, false);
                 }
             }
             break;
@@ -106067,8 +106508,12 @@ static SvResolved* svResolveMemberOfType(SvIndex* x, SvType type, const char* id
             return NULL;
         }
         case TK_PRIMITIVE: case TK_ARRAY: {
-            const char* key = svExtensionClassOf(type);
-            if (key && fcDictHas(&x->classes, key)) { SvMember* m = svNavFindMember(x, key, identifier); if (m) return svMemberTarget(t, m); }
+            int at;
+            for (at = 0; at < 2; at++) {
+                const char* key = svExtensionClassAt(type, at);
+                SvMember* m = key && fcDictHas(&x->classes, key) ? svNavFindMember(x, key, identifier) : NULL;
+                if (m && (at == 0 || m->extension)) return svMemberTarget(t, m);
+            }
             return NULL;
         }
         default: return NULL;
@@ -106650,6 +107095,7 @@ static bool svDeclaresLike(SvClass* k, const SvMember* like) {
     if (!k) return false;
     for (i = 0; i < k->members->count; i++) {
         const SvMember* m = (const SvMember*)k->members->items[i];
+        if (k->isInterface && m->extension) continue;   /* (`class extends IFoo<T>`: a method of the name in a class is its own) */
         if (m->kind == like->kind && m->paramCount == like->paramCount && strcmp(m->name, like->name) == 0) return true;
     }
     return false;

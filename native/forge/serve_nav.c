@@ -63,8 +63,12 @@ static SvResolved* svResolveMemberOfType(SvIndex* x, SvType type, const char* id
             return NULL;
         }
         case TK_PRIMITIVE: case TK_ARRAY: {
-            const char* key = svExtensionClassOf(type);
-            if (key && fcDictHas(&x->classes, key)) { SvMember* m = svNavFindMember(x, key, identifier); if (m) return svMemberTarget(t, m); }
+            int at;
+            for (at = 0; at < 2; at++) {
+                const char* key = svExtensionClassAt(type, at);
+                SvMember* m = key && fcDictHas(&x->classes, key) ? svNavFindMember(x, key, identifier) : NULL;
+                if (m && (at == 0 || m->extension)) return svMemberTarget(t, m);
+            }
             return NULL;
         }
         default: return NULL;
@@ -646,6 +650,7 @@ static bool svDeclaresLike(SvClass* k, const SvMember* like) {
     if (!k) return false;
     for (i = 0; i < k->members->count; i++) {
         const SvMember* m = (const SvMember*)k->members->items[i];
+        if (k->isInterface && m->extension) continue;   /* (`class extends IFoo<T>`: a method of the name in a class is its own) */
         if (m->kind == like->kind && m->paramCount == like->paramCount && strcmp(m->name, like->name) == 0) return true;
     }
     return false;

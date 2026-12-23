@@ -244,7 +244,37 @@ static void fcWalkStmt(FcStmt* s, FcNodeVisit visit, void* self) {
 
 /* the type parameters of an extension block under the names of the class it extends (parser.c MergeClassExtensions): every type of its members, the
  * names of a lambda type, the element type of `new T[n]` */
-typedef struct FcTpRename { FcCtx* c; FcList* from; FcList* to; } FcTpRename;
+typedef struct FcTpRename { FcCtx* c; FcList* from; FcList* to; FcList* types; /* the types the names stand for (FcTypeRef*), beside `to`, their texts; NULL: names only */ } FcTpRename;
+/* a type with everything it consists of as nodes of its own */
+static FcTypeRef* fcTypeRefClone(FcCtx* c, const FcTypeRef* t) {
+    FcTypeRef* r = (FcTypeRef*)fcNodeDup(c, t, sizeof *t);
+    int i;
+    if (t->typeArgs) { r->typeArgs = fcListNew(c); for (i = 0; i < t->typeArgs->count; i++) fcListAdd(c, r->typeArgs, fcTypeRefClone(c, (const FcTypeRef*)t->typeArgs->items[i])); }
+    if (t->lambdaSignature) {
+        FcLambdaSignature* s = r->lambdaSignature = (FcLambdaSignature*)fcNodeDup(c, t->lambdaSignature, sizeof *s);
+        if (s->returnType) s->returnType = fcTypeRefClone(c, s->returnType);
+        if (s->paramTypeNames) s->paramTypeNames = fcListCopy(c, s->paramTypeNames);
+        if (s->paramTypes) {
+            FcList* l = fcListNew(c);
+            for (i = 0; i < s->paramTypes->count; i++) fcListAdd(c, l, fcTypeRefClone(c, (const FcTypeRef*)s->paramTypes->items[i]));
+            s->paramTypes = l;
+        }
+    }
+    return r;
+}
+/* the name of a type in a lambda signature (ParseLambdaSignature) */
+static const char* fcTypeRefSigName(FcCtx* c, const FcTypeRef* t) {
+    const char* name = t->lambdaSignature ? "lambda" : streq0(t->baseName, "int") && t->bitWidth == 8 && t->isUnsigned ? "byte" : t->baseName;
+    int k;
+    if (!t->lambdaSignature && !(t->bitWidth == 8 && t->isUnsigned) && t->bitWidth != FC_NULL_INT) name = fcFmt(c, "%s[%d]", name, t->bitWidth);
+    for (k = 0; k < t->arrayRank; k++) name = fcFmt(c, "%s[]", name);
+    return name;
+}
+static int fcTpIndex(const FcTpRename* k, const char* name) {
+    int i;
+    for (i = 0; name && i < k->from->count; i++) if (strcmp((const char*)k->from->items[i], name) == 0) return i;
+    return -1;
+}
 static const char* fcTpRenamed(FcTpRename* k, const char* name) {
     int i;
     size_t n;
@@ -267,11 +297,21 @@ static const char* fcTpRenamed(FcTpRename* k, const char* name) {
 static void fcTpRenameRef(FcTpRename* k, FcTypeRef* t, bool nested) {
     int i;
     if (!t) return;
+    if (k->types && (i = fcTpIndex(k, t->baseName)) >= 0) {   /* (`T[]` with `int[8]`: `int[8][]`) */
+        FcTypeRef* by = fcTypeRefClone(k->c, (const FcTypeRef*)k->types->items[i]);
+        by->arrayRank += t->arrayRank;
+        by->pointerDepth += t->pointerDepth;
+        if (t->nonNull) by->nonNull = true;
+        if (t->unit) by->unit = t->unit;
+        *t = *by;
+        return;
+    }
     t->baseName = fcTpRenamed(k, t->baseName);
     /* (the walk gives the type arguments of a type itself, not what stands in a lambda signature) */
     if (nested && t->typeArgs) for (i = 0; i < t->typeArgs->count; i++) fcTpRenameRef(k, (FcTypeRef*)t->typeArgs->items[i], true);
     if (t->lambdaSignature) {
         FcLambdaSignature* sig = t->lambdaSignature;
+        if (k->types && sig->returnType == NULL && (i = fcTpIndex(k, sig->returnTypeName)) >= 0) sig->returnType = fcTypeRefClone(k->c, (const FcTypeRef*)k->types->items[i]);
         sig->returnTypeName = fcTpRenamed(k, sig->returnTypeName);
         if (sig->returnType) fcTpRenameRef(k, sig->returnType, true);
         if (sig->paramTypeNames) for (i = 0; i < sig->paramTypeNames->count; i++) sig->paramTypeNames->items[i] = (void*)fcTpRenamed(k, (const char*)sig->paramTypeNames->items[i]);
@@ -298,15 +338,41 @@ static void fcTpRenameVisit(void* self, FcNodeTag tag, void* node) {
         if (m->receiverWhere)
             for (i = 0; i < m->receiverWhere->count; i++) {
                 FcTypeParam* tp = (FcTypeParam*)m->receiverWhere->items[i];
-                tp->name = fcTpRenamed((FcTpRename*)self, tp->name);
+                if (((FcTpRename*)self)->types) {   /* (the name stays for the messages) */
+                    int at = fcTpIndex((FcTpRename*)self, tp->name);
+                    if (at >= 0) { tp->stands = (FcTypeRef*)((FcTpRename*)self)->types->items[at]; tp->name = fcStrN(((FcTpRename*)self)->c, tp->name, strlen(tp->name) - 1); }
+                } else tp->name = fcTpRenamed((FcTpRename*)self, tp->name);
                 fcTpRenameWhere((FcTpRename*)self, tp);
             }
     }
     if (tag == FN_TYPEREF) fcTpRenameRef((FcTpRename*)self, (FcTypeRef*)node, false);
+    if (tag == FN_EXPR && ((FcExpr*)node)->kind == EK_IsOfExpr && ((FcIsOfExpr*)node)->operand->kind == EK_IdentifierExpr) {   /* (`T is of X`) */
+        FcTpRename* k = (FcTpRename*)self;
+        FcIdentifierExpr* id = (FcIdentifierExpr*)((FcIsOfExpr*)node)->operand;
+        int at = fcTpIndex(k, id->name);
+        if (at < 0) return;
+        if (k->types) { ((FcIsOfExpr*)node)->stands = fcTypeRefClone(k->c, (const FcTypeRef*)k->types->items[at]); id->name = fcStrN(k->c, id->name, strlen(id->name) - 1); }
+        else id->name = (const char*)k->to->items[at];
+    }
 }
 static void fcRenameTypeParams(FcCtx* c, FcList* members, FcList* from, FcList* to) {
     FcTpRename k;
-    k.c = c; k.from = from; k.to = to;
+    k.c = c; k.from = from; k.to = to; k.types = NULL;
+    fcWalkStmts(members, fcTpRenameVisit, &k);
+}
+/* the names replaced by types (FcTypeRef*): `class extends IEnumerable<T>` in a class that is an `IEnumerable<KeyValuePair<K, V>>`. First to names nothing
+ * else has - a type may contain a type parameter called like one that is replaced. */
+static void fcSubstTypeParams(FcCtx* c, FcList* members, FcList* from, FcList* types) {
+    FcTpRename k;
+    FcList* marks = fcListNew(c);
+    FcList* texts = fcListNew(c);
+    int i;
+    for (i = 0; i < from->count; i++) {
+        fcListAdd(c, marks, (void*)fcFmt(c, "%s\x02", (const char*)from->items[i]));
+        fcListAdd(c, texts, (void*)fcTypeRefSigName(c, (const FcTypeRef*)types->items[i]));
+    }
+    fcRenameTypeParams(c, members, from, marks);
+    k.c = c; k.from = marks; k.to = texts; k.types = types;
     fcWalkStmts(members, fcTpRenameVisit, &k);
 }
 
@@ -2529,7 +2595,7 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
             FcIsOfExpr* iof = (FcIsOfExpr*)expr;
             bool typeParam = iof->operand->kind == EK_IdentifierExpr && FC_VALI(fcDictGet(&r->currentTypeParamNames, ((FcIdentifierExpr*)iof->operand)->name)) > 0
                 && FindScopeOf(r, ((FcIdentifierExpr*)iof->operand)->name) == NULL;
-            if (!typeParam) ResolveExpr(r, iof->operand);
+            if (!typeParam && iof->stands == NULL) ResolveExpr(r, iof->operand);
             if (!fcDictHas(&r->interfaces, iof->typeRef->baseName)) ValidateTypeName(r, iof->typeRef, iof->h.line);
             break;
         }
