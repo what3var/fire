@@ -523,9 +523,9 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
     FcKnown known;
     if (tr->pointerDepth > 0 || fcTrIsInferred(tr) || cm->sh->knownClassNames == NULL) return "";
     /* (a type argument that is an array type or a lambda type is known at run time too - DECISIONS Nachtrag 22.12.2026 (2): the type argument of the
-     * elements and "[]" per rank, `int[]`, `Dog[][]`, `List<int>[]` - a buffer `byte[]`/`word[]`; the numbers of an array without their width -; a
-     * lambda type by the number of its parameters, `lambda/2`, what an array of lambdas checks (D6). Not known: an array of a type parameter, of `any`,
-     * of a number with a unit.) */
+     * elements and "[]" per rank, `int[]`, `Dog[][]`, `List<int>[]` - a buffer `byte[]`/`word[]`; the numbers of an array with their width and
+     * their unit since feature level 9, `int[8][]`, `float:m[]` -; a lambda type by the number of its parameters, `lambda/2`, what an array of lambdas
+     * checks (D6). Not known: an array of a type parameter, of `any`.) */
     if (tr->arrayRank > 0) {
         FcTypeRef* elem = fcTrCopy(CC_, tr);
         const char* e;
@@ -533,9 +533,19 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
         int i, code;
         elem->arrayRank = 0;
         code = elem->lambdaSignature == NULL ? fcArrayElemOf(elem) : 0;
-        if (code != AE_U8 && code != AE_Word) { elem->bitWidth = FC_NULL_INT; elem->isUnsigned = false; }   /* (the elements of an array type argument: without their width, as before) */
-        e = code == AE_U8 ? "byte" : code == AE_Word ? "word" : TypeArgText(cm, elem, owner, NULL, 0);
-        if (!e[0] || strchr(e, '$') || !strcmp(e, "any") || (strchr(e, ':') && !strchr(e, '<'))) return "";
+        if (elem->unit != NULL && code != AE_U8 && code != AE_Word) {   /* ("float:m[]": the unit as the arrays carry it, the demand of a TypeArray) */
+            const char* demand = fcUnitDemandOf(CC_, elem);
+            elem->unit = NULL;
+            e = TypeArgText(cm, elem, owner, NULL, 0);
+            if (demand && (fcStartsWith(e, "int") || fcStartsWith(e, "float"))) {
+                e = fcFmt(CC_, "%s:%s", e, demand[0] == '#' ? demand + 1 : demand);
+                fcChunkUseFeature(CH_, FC_LEVEL_TypeArgArrays);
+            }
+        } else {
+            e = code == AE_U8 ? "byte" : code == AE_Word ? "word" : TypeArgText(cm, elem, owner, NULL, 0);
+            if (code != AE_U8 && code != AE_Word && (fcStartsWith(e, "int[") || fcStartsWith(e, "float["))) fcChunkUseFeature(CH_, FC_LEVEL_TypeArgArrays);
+        }
+        if (!e[0] || strchr(e, '$') || !strcmp(e, "any")) return "";
         fcBufStr(&b, e);
         for (i = 0; i < tr->arrayRank; i++) fcBufStr(&b, "[]");
         fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);   /* (an older VM does not know an array type as a type argument) */
@@ -2227,11 +2237,22 @@ static const char* OverloadSigOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner)
     if (rank > 0) {
         size_t n = strlen(key) - 2 * (size_t)rank;
         /* (`any a[]`: X, an array without an element type and no other - DECISIONS Nachtrag 22.12.2026 (2), rule 1; of rank above 1 every array, no test.
-         * An array of numbers with a unit of rank above 1 or of `: any` unit: no test either - every array) */
+         * An array of numbers of `: any` unit: no test either - every array) */
         if (strchr(key, '$')) op = "G";
         else if (n == 3 && !strncmp(key, "any", 3)) op = rank == 1 ? "X" : NULL;
-        else if (!(t->unit && (streq0(t->baseName, "int") || streq0(t->baseName, "float")) && (rank > 1 || fcStartsWith(t->unit, "any"))))
+        else if (!(t->unit && (streq0(t->baseName, "int") || streq0(t->baseName, "float")))) op = fcFmt(CC_, "A%s", key);
+        else if (!fcStartsWith(t->unit, "any")) {
             op = fcFmt(CC_, "A%s", key);
+            if (rank > 1) {   /* (the arrays above the innermost ones carry "float:m[]": the unit as they have it) */
+                const char* demand = fcUnitDemandOf(CC_, t);
+                const char* colon = strchr(key, ':');
+                FcBuf b = {0};
+                fcBufFmt(&b, "A%.*s:%s", (int)(colon - key), key, demand[0] == '#' ? demand + 1 : demand);
+                for (n = 0; n < (size_t)rank; n++) fcBufStr(&b, "[]");
+                op = fcBufDone(CC_, &b);
+                fcChunkUseFeature(CH_, FC_LEVEL_TypeArgArrays);
+            }
+        }
     } else if (t->lambdaSignature) {
         /* (behind the number of parameters `|` and the text of CheckLambdaTypes: a lambda that carries its signature is ranked by it) */
         if (!t->lambdaSignature->isSelector) {

@@ -2128,9 +2128,10 @@ Die Datei trägt zwei Nummern (DECISIONS.md, Nachtrag 20.12.2026):
   `OverloadHint` vor `New` und `TypeArray` mit elemType 14; Stufe 5 (`DefinedArrays`, 23.12.2026) `TypeArray` vom Rang 1 mit der Art der Stelle
   über dem Rang (Abschnitt 2, `TypeArray` - eine ältere VM läse die Bits als Rang); Stufe 7 (`TypeArgWidths`, 23.12.2026) die Breite einer
   Zahl im Text eines Typarguments: `byte`, `int[16]`, `int[u16]`, `float[32]`, mit Einheit dahinter `int[16]:m` (`SetTypeArgs`, `New`, die
-  Typtexte von `is of` und der Parameter; bis dahin stand dort die Art allein, `List<byte>` war `List<int>`). Die Elemente eines Arrays in
-  einem Typargument tragen weiter keine Breite (`int[]`). Eine ältere VM läse `int[16]` als unbekannten Typnamen. Stufe 8 (`Conditions`, 23.12.2026): `CheckWhere`
-  (Abschnitt 2) und die Marke `\x05` vor dem Text von `GuardTopType` (was eine Summe von `T`s ergibt: ein `int` aus schmaleren Zahlen bleibt einer). Der Prelude hat solche Parameter
+  Typtexte von `is of` und der Parameter; bis dahin stand dort die Art allein, `List<byte>` war `List<int>`). Eine ältere VM läse `int[16]` als unbekannten Typnamen. Stufe 8 (`Conditions`, 23.12.2026): `CheckWhere`
+  (Abschnitt 2) und die Marke `\x05` vor dem Text von `GuardTopType` (was eine Summe von `T`s ergibt: ein `int` aus schmaleren Zahlen bleibt einer). Stufe 9 (`TypeArgArrays`, 23.12.2026): die Zahlen
+  eines Arrays in einem Typargument mit Breite und Einheit (`int[8][]`, `float:m[]`; bis dahin stand dort `int[]`, mit Einheit nichts) und die Einheit in der
+  Probe `A...` eines Arrays von Arrays. Der Prelude hat solche Parameter
   (`List<T>`, Lambda-Typen), also ist - wie bei den Stufen 2 und 3 - praktisch jedes Programm Stufe 4. forge schreibt die **höchste Stufe, die das Programm wirklich benutzt** (seine Chunks, die Flags, die es
   schreibt; ein aus einer Datei gelesenes Programm mindestens die Stufe, die es hatte) - nicht seine eigene; ein Programm ohne Neuerungen läuft also auch
   auf einer älteren VM. Jede VM kennt ihre höchste Stufe (die letzte Zeile der Tabelle, mit der sie gebaut ist).

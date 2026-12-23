@@ -106,6 +106,12 @@ die Zeile der Aufgabe, auch wenn sie verschoben ist; ist sie nicht mehr so, wie 
 der Datei ungespeicherte Änderungen, geschieht wie beim Abhaken selbst auch nichts, der Schritt bleibt aber für später. **(8):** *Datei öffnen* fragt im Vollmodus bei `.fireproj` und
 `.firesln`: Projekt öffnen, als Text öffnen, Abbrechen. Der kleine Modus und der Explorer sind unverändert.
 
+**Umgesetzt** (23.12.2026: der Rest der Typisierung): **Breite und Einheit in Arrays als Typargument:** `List<int[8][]>` ist zur Laufzeit kein
+`List<int[]>` mehr, `List<float:m[]>` kein `List<float[]>` und kein `List<float:s[]>` - bei `is of`, Cast, Parameter und als Überladung; dabei behoben: ein
+`List<int[8][]>` nahm bis dahin kein `int[8] a[]` an, ein Feld `T a[]` eines `Box<int[8]>` auch nicht, und `new T[n]` machte dort ein `int[]`. Der Typprüfer
+vergleicht die Breite dort jetzt auch. **Einheit in Arrays von Arrays:** `float:m a[][]` neben `float:s a[][]` sind Überladungen; geprüft wurde die Einheit
+schon vorher. `E4000` bleibt für die Breite einer einzelnen Zahl (`int n` neben `int[8] n`). Funktionsstufe 9 (`TypeArgArrays`).
+
 **Nachfragen:** (1) Abhaken und Rückgängig einer Aufgabe, deren Datei offen ist und ungespeicherte Änderungen hat: spark verlangt erst das Speichern -
 stattdessen die Zeile im offenen Dokument ändern? (2) Angeheftete Tabs schließen mit ihrer Solution und kommen angeheftet zurück - so richtig?
 

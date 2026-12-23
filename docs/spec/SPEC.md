@@ -1361,8 +1361,8 @@ parameter takes an array without an element type and no other (5.1: an `int[]` i
 
 **What the run time cannot tell apart stays `E4000`**, and the message says why (`... the two differ only in parameter 1 ('int' next to
 'int[8]'), and the run time does not tell two values apart by that ...`): the width of a single number (`int n` next to `int[8] n`,
-`float` next to `float[32]`; a value carries no width), the width of the numbers of an array inside a type argument (`List<int[8][]>` next to
-`List<int[]>`), and the unit of the numbers inside an array of arrays (`float:m a[][]` next to `float:s a[][]`).
+`float` next to `float[32]`; a value carries no width). The width of the numbers of an array inside a type argument (`List<int[8][]>` next to
+`List<int[]>`) and the unit of the numbers inside an array of arrays (`float:m a[][]` next to `float:s a[][]`) are told apart since 23.12.2026.
 
 **A number as a type argument keeps its width and its unit at run time** (since 23.12.2026): a `List<byte>` is no `List<int>`, a
 `List<int[16]>` no `List<int[8]>`, a `List<float[32]:m>` no `List<float:m>` - for `is of`, for a cast, for a parameter and for the choice of
@@ -1553,7 +1553,7 @@ array e.g. the LINQ operators (`#import "linq"`):
   argument), the class, interface, enum or `string` of a typed array of these, a generic class with its type arguments (`List<int>` for a
   `List<int>[]`), a lambda type by the number of its parameters (what an array of lambdas checks), `int` for a byte buffer and `word` for a
   buffer of words - and for an array of arrays the type of the inner arrays (`int[]` for an `int[][]`, `Dog[][]` for a `Dog[][][]`, `byte[]` for
-  an array of buffers; a width or a unit of the innermost numbers is not kept: an `int[8][][]` gives `int[]`). An array that carries no element
+  an array of buffers; with the width and the unit of the innermost numbers: an `int[8][][]` gives `int[8][]`, a `float:m[][]` `float:m[]`). An array that carries no element
   type (`any a[]`, a literal no declaration has typed) gives none: a `lambda<T>` parameter is not checked there (the lambda checks what it is
   called with) and `new List<T>()` is a `List<any>`. VM and native agree (`native/5652`, `5653`).
 - **Buffers** have the methods too (`bytes.Where((byte b) => b > 0)`).
@@ -2738,8 +2738,9 @@ is cut when it is made (`FIRE_INT16`; it is stored in 32 bits, the field that al
 int too: an array of more than 32767 elements is made with a computed size, and its `length` reads cut (a constant `40000` is
 already `-25536`). `#if int16` sees the width as for `int32`.
 
-**Widths inside a container** (since phase 2 of [TYPING](TYPING.md)): a type argument names no width, so an array of a width (`int[8] a[]`) is an
-`IEnumerable<int>` and an `IReadOnlyList<int>` like an `int[]`; the width of its elements stays with the array (8.4.2). A buffer is an `IEnumerable<byte>`, no `IEnumerable<int>` (at run time, through `any`, it passes for one: a `byte` type
+**Widths inside a container** (since phase 2 of [TYPING](TYPING.md)): an array of a width (`int[8] a[]`) is an
+`IEnumerable<int>` and an `IReadOnlyList<int>` like an `int[]` (and an `IEnumerable<int[8]>`); the width of its elements stays with the array (8.4.2). Deeper inside
+nothing widens: an `int[8][][]` is an `IEnumerable<int[8][]>`, no `IEnumerable<int[]>`, a `List<int[8][]>` no `List<int[]>` (5.4.3). A buffer is an `IEnumerable<byte>`, no `IEnumerable<int>` (at run time, through `any`, it passes for one: a `byte` type
 argument is an `int` there).
 
 ### 8.3 Pointers & `unsafe`

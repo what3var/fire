@@ -1,0 +1,15 @@
+#strict
+// SPEC 5.4.3, TYPING 4.1: the width and the unit of the numbers of an array inside a type argument are part of the type, as those of a number are
+List<int[8][]> a = new List<int[]>()
+List<float:m[]> b = new List<float[]>()
+int[8] small[] = [1]
+int[8] grid[][] = [[1]]
+IEnumerable<int[8][]> ok = grid
+IEnumerable<int[]> c = grid
+IEnumerable<int[8][]> ok2 = new List<int[8][]>()
+IEnumerable<int[]> d = ok2
+List<int[]> plain = new List<int[]>()
+plain.Add(small)
+a.Add(small)
+//# types: strict
+//# name: types: the width and the unit of an array inside a type argument

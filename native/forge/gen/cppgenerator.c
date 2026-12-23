@@ -1565,6 +1565,16 @@ static bool ArrayOperandsOfTypeArg(FgGen* g, const char* typeArg, int* elem, con
     *text = NULL;
     if (streq0(typeArg, "byte")) { *elem = AE_U8; return true; }
     if (streq0(typeArg, "word")) { *elem = AE_Word; return true; }
+    {   /* (with a unit, "float:m[]": the demand of the TypeArray) */
+        const char* demand;
+        const char* colon = typeArg ? strchr(typeArg, ':') : NULL;
+        if (colon && fgNumberDemand(g->c, typeArg, NULL, &demand)) {
+            const char* none;
+            if (!ArrayOfTypeArg(g, fcStrN(g->c, typeArg, (size_t)(colon - typeArg)), elem, &none)) return false;
+            *text = demand;
+            return true;
+        }
+    }
     return ArrayOfTypeArg(g, typeArg, elem, text);
 }
 static const char* fgLamTypesText(FgGen* g, const char* text, void (*tparam)(void* ctx, const char* alt, FcBuf* out), void* ctx);
@@ -1618,12 +1628,13 @@ static bool ArrayOfTypeArg(FgGen* g, const char* typeArg, int* elem, const char*
         return true;
     }
     if (fgLambdaParamsOf(typeArg) >= 0) { *elem = AE_Class; *text = fcDtOfLambdaTArg(g->c, typeArg); return true; }
-    {   /* (a number with a width: its arrays are those of the plain kind, as before the width was in the text - vmArrOperandsOfTArg the same) */
+    {   /* (a number with a width: its arrays are of that width, a `List<byte>` keeps its bytes in an `int` array - vmArrOperandsOfTArg the same) */
         int bits = 0;
-        bool flt = false;
-        if (fgNumberWidth(typeArg, &bits, NULL, &flt) && bits) {
+        bool flt = false, uns = false;
+        if (fgNumberWidth(typeArg, &bits, &uns, &flt) && bits) {
             if (strchr(typeArg, ':')) return false;
-            *elem = flt ? AE_F64 : AE_I64; *text = NULL;
+            *elem = flt ? (bits == 8 ? AE_F8 : bits == 16 ? AE_F16 : bits == 32 ? AE_F32 : AE_F64) : uns ? AE_I64 : bits == 8 ? AE_I8 : bits == 16 ? AE_I16 : bits == 32 ? AE_I32 : AE_I64;
+            *text = NULL;
             return true;
         }
     }
@@ -1927,21 +1938,22 @@ static const char* ArrClassTArgText(FgGen* g, const char* text) {
 }
 /* the type argument an element of the arrays of an entry of g_arrClasses is, as the compiler writes it (TypeArgText; the VM: g_vmArrTArg): the class
  * ("Dog", "List<int>", "lambda/1"), of an array of arrays the type argument of its element arrays and "[]"; NULL: not known (a unit) */
-static const char* ArrKeyTArgText(FgGen* g, const char* text) {
-    if (fgArrKeyIsArray(text)) {
-        int code = fgArrKeyCode(text) & 0x3F;
-        const char* rest = fgArrKeyRest(text);
-        const char* in = code == AE_U8 ? "byte" : code == AE_Word ? "word" : code == AE_Class ? (rest ? ArrKeyTArgText(g, rest) : NULL) : rest ? NULL
-            : code == AE_Bool ? "bool" : code == AE_Char ? "char" : code >= AE_F8 && code <= AE_F64 ? "float" : code >= AE_I8 && code <= AE_I64 ? "int" : NULL;
-        return in ? fcFmt(g->c, "%s[]", in) : NULL;
-    }
-    if (ArrClassTArgText(g, text)) return ArrClassTArgText(g, text);
-    return fgSpecSingleName(FG_SPEC(fgAeClassText(g->c, text)));
-}
 /* a number of an element type as a type argument: with its width (`T` of an `int[16] a[]` is `int[16]`, of a buffer `byte`); NULL: no number */
 static const char* ArrNumberTArg(int code) {
     static const char* const names[] = { NULL, "int[8]", "int[16]", "int[32]", "int", "float[8]", "float[16]", "float[32]", "float" };
     return code == AE_U8 ? "byte" : code >= AE_I8 && code <= AE_F64 ? names[code] : NULL;
+}
+static const char* ArrKeyTArgText(FgGen* g, const char* text) {
+    if (fgArrKeyIsArray(text)) {
+        int code = fgArrKeyCode(text) & 0x3F;
+        const char* rest = fgArrKeyRest(text);
+        const char* in = code == AE_U8 ? "byte" : code == AE_Word ? "word" : code == AE_Class ? (rest ? ArrKeyTArgText(g, rest) : NULL)
+            : code == AE_Bool ? "bool" : code == AE_Char ? "char" : ArrNumberTArg(code);
+        if (in && rest && code >= AE_I8 && code <= AE_F64) in = fcFmt(g->c, "%s:%s", in, fgTrimStart(rest, '#'));   /* ("float:m[]") */
+        return in ? fcFmt(g->c, "%s[]", in) : NULL;
+    }
+    if (ArrClassTArgText(g, text)) return ArrClassTArgText(g, text);
+    return fgSpecSingleName(FG_SPEC(fgAeClassText(g->c, text)));
 }
 static const char* ArrayTArgOf(FgGen* g, int k) {
     FcBuf sb = {0};
