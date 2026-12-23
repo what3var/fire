@@ -72,7 +72,7 @@ namespace SparkMarkup {
         }
 
         public defined int Lex(string line, defined int state, UI.Code.Spans spans) {
-            var n = line.Length
+            defined int n = line.Length
             var i = 0
             var s = state
             while (i < n) {

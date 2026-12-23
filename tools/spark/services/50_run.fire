@@ -120,8 +120,7 @@ namespace Spark.Services {
                 if (space >= 0) { head = head.Substring(space + 2) }
                 if (head != "") { file = head }
             }
-            if (number == undefined) { number = 0 }
-            return new Diagnostic(number, message, severity, code, file, column == undefined ? 0 : column)
+            return new Diagnostic(number == undefined ? 0 : number, message, severity, code, file, column == undefined ? 0 : column)
         }
 
         private static bool IsCode(string code) {

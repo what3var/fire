@@ -116,8 +116,8 @@ namespace Spark.Services {
             foreach (part in text.Split(";")) {
                 var eq = part.LastIndexOf("=")
                 if (eq <= 0) { continue }
-                var n = -1
-                try { n = part.Substring(eq + 1).Trim().ToInt() } catch (Exception e) { n = -1 }
+                defined int n = -1
+                try { n = part.Substring(eq + 1).Trim().ToInt() ?? -1 } catch (Exception e) { n = -1 }
                 if (n >= 0) { this.SetWait(part.Substring(0, eq).Trim(), n) }
             }
         }
@@ -207,8 +207,8 @@ namespace Spark.Services {
             foreach (part in text.Split(";")) {
                 var eq = part.LastIndexOf("=")
                 if (eq <= 0) { continue }
-                var n = 0
-                try { n = part.Substring(eq + 1).Trim().ToInt() } catch (Exception e) { n = 0 }
+                defined int n = 0
+                try { n = part.Substring(eq + 1).Trim().ToInt() ?? 0 } catch (Exception e) { n = 0 }
                 if (n > 0) { this.SetBaud(part.Substring(0, eq), n) }
             }
         }

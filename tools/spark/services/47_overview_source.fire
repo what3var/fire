@@ -7,7 +7,7 @@ namespace Spark.Services {
         public int First = 0
         public int Count = 0
         public List<string> Lines
-        public int Line = 0
+        public defined int Line = 0
         construct(int first = 0, int count = 0) {
             this.First = first
             this.Count = count
