@@ -129,6 +129,9 @@ und Einheit): `["a", "b"].Sum()` ist ein Fehler (`E4013`). Eine Methode mit Bedi
 Cast wie ein `any` als Argument (`TC002`); ein `Query<any>` (auch von `SelectField`) wirft dort zur Laufzeit, `Sum(x => x!float)` geht. `word` ist als
 Typargument jetzt zur Laufzeit bekannt (`List<word>` galt als `List<any>`). **Offen:** ein Literal mit zwei Einheiten (`[1m, 50cm]`), siehe die Frage dazu.
 
+**Umgesetzt** (23.12.2026: (2)): `GroupBy` gibt `Data.Grouping<K, T>`, die Gruppen sind `Data.Group<K, T>` mit `K Key`; `K` kommt aus dem Lambda. Im Repository
+betraf es eine Stelle (ein Test). Dafür sind abgeleitete Typargumente zur Laufzeit jetzt auch bei Enums und Klassen mit eigenen Typargumenten bekannt.
+
 **Frage, offen** (23.12.2026): Was ist ein Literal ohne Ziel mit zwei Einheiten einer Dimension, `[1m, 50cm]`? Heute behält jedes Element seine Einheit, und
 `[1m, 50cm].Sum()` wirft. Die Einheit des ersten Elements geht für `float` ohne Verlust (`float:m a[] = [1m, 50cm]` gibt `1m 0.5m`), für `int` nicht:
 `int:m a[] = [1m, 50cm]` gibt heute ohne Warnung `1m 0m`. Möglich: (a) so lassen; (b) die feinste Einheit der Elemente (`100cm 50cm`, wie

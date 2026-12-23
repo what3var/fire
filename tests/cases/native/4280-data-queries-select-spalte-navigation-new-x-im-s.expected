@@ -4,7 +4,7 @@ line Ada 21
 line Ada 40
 line Grace 14
 paid {"$type":"List<bool>","$values":[false,true,true,true,false]}
-states {"$type":"List","$values":[0,1,1,1,0]}
+states {"$type":"List<Status>","$values":[0,1,1,1,0]}
 in the program {"$type":"List<string>","$values":["Ad!","Gr!","Li!"]}
 total 1 3 33.5
 total 2 2 12.25
@@ -27,7 +27,7 @@ line Ada 21
 line Ada 40
 line Grace 14
 paid {"$type":"List<bool>","$values":[false,true,true,true,false]}
-states {"$type":"List","$values":[0,1,1,1,0]}
+states {"$type":"List<Status>","$values":[0,1,1,1,0]}
 in the program {"$type":"List<string>","$values":["Ad!","Gr!","Li!"]}
 total 1 3 33.5
 total 2 2 12.25

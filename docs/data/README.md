@@ -266,7 +266,7 @@ List<string> names = db.From<Customer>().OrderBy(c => c.name).Select(c => c.name
 List<Line> lines = db.From<Order>().Where(o => o.total > 6).Select(o => new Line(o.customer.name, o.total * 2))
 List<Total> totals = db.From<Order>().GroupBy(o => o.customerId).Having(g => g.Count() > 1).OrderBy(g => g.Key)
     .Select(g => new Total(g.Key, g.Count(), g.Sum(o => o.total)))
-List<Data.Group<Order>> groups = db.From<Order>().GroupBy(o => o.status).ToList()          // g.Key, g.Items, g.Count(), g.Max(o => o.total)
+List<Data.Group<Status, Order>> groups = db.From<Order>().GroupBy(o => o.status).ToList()  // g.Key (a Status), g.Items, g.Count(), g.Max(o => o.total)
 List<Line> joined = db.From<Order>().Join<Customer>((o, c) => o.customerId == c.id).Where((o, c) => c.city != undefined)
     .OrderBy((o, c) => o.total).Select((o, c) => new Line(c.city, o.total))
 List<Data.Pair<Customer, Order>> pairs = db.From<Customer>().LeftJoin<Order>((c, o) => o.customerId == c.id).ToList()   // p.First, p.Second
@@ -277,7 +277,8 @@ List<Data.Pair<Customer, Order>> pairs = db.From<Customer>().LeftJoin<Order>((c,
   A projection the database cannot compute (a method of the program: `c => c.name.Substring(0, 2)`) runs in the program on the objects the query reads.
 - `GroupBy(key)` gives the groups of the query; `Select(g => ...)` with `g.Key` and the aggregates `g.Count()`, `g.Count(o => condition)`,
   `g.Sum(o => ...)`, `g.Average`, `g.Min`, `g.Max` is a `GROUP BY` in the database, `Having(g => ...)` its `HAVING`, `OrderBy(g => ...)` its order.
-  `ToList()` reads the objects and groups them in the program (`Data.Group<T>`: `Key`, `Items` and the same aggregates on them).
+  `ToList()` reads the objects and groups them in the program (`Data.Group<K, T>`: `Key`, of the type `K` the lambda gives, `Items` and the same aggregates
+  on them).
 - `Join<U>((a, b) => condition)` and `LeftJoin<U>` (also the objects without a partner: `Second` is undefined) pair the objects of the query (its own
   `Where` stays) with those of another table: `Where`, `OrderBy`, `OrderByDescending`, `Skip`, `Take` on both, `Select((a, b) => ...)`, `ToList()` as
   `Data.Pair<T, U>` (`First`, `Second`), `Count()` - one statement with `JOIN ... ON`.

@@ -1795,7 +1795,8 @@ are both a `Box`); the native backend additionally makes **specialised copies** 
 `int`, `float` and `bool` (typed arithmetic instead of generic values) and sends calls there that fit them.
 Generic **methods** (`RetType Name<T>(params) where T ... { }`) take their type arguments from the arguments
 (the type checker finds them and passes them to the call, where they are kept like those of an object), or they are
-written at the call: `M.Pick<Dog>(x)`.
+written at the call: `M.Pick<Dog>(x)`. An inferred one is known at run time as a written one is, also an enum, a `word` and a class with type arguments
+of its own (`List<int>`; since 23 December 2026) - not yet an array and a lambda type.
 
 ### 5.8.1 Typed specializations (`Add<int>(int item)`)
 

@@ -18902,7 +18902,23 @@ static const char* TypeArgTextOfType(FcTC* t, const FcST* type) {
         case STK_Bool: return "bool";
         case STK_Char: return "char";
         case STK_String: return "string";
-        case STK_Class: return type->cls ? type->cls : "";
+        case STK_Word: return "word";
+        case STK_Enum: return type->cls ? type->cls : "";
+        case STK_Class: {   /* (with its own type arguments, as the compiler writes them: `List<int>`; one that is not known `any`, none known the plain name) */
+            FcBuf b = {0};
+            bool any = false;
+            int i;
+            if (type->cls == NULL || type->args == NULL || type->args->count == 0) return type->cls ? type->cls : "";
+            fcBufStr(&b, type->cls);
+            for (i = 0; i < type->args->count; i++) {
+                const FcST* a = (const FcST*)type->args->items[i];
+                const char* text = TypeArgTextOfType(t, a);
+                if (*text) any = true;
+                fcBufFmt(&b, "%s%s", i ? "," : "<", *text ? text : "any");
+            }
+            fcBufChar(&b, '>');
+            return any ? fcBufDone(TC_, &b) : type->cls;
+        }
         case STK_Dynamic: return type->typeParam ? type->typeParam : "";
         default: return "";
     }
