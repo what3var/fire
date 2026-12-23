@@ -73,8 +73,9 @@ and of generic objects get their full element type with DECISIONS Nachtrag 22.12
     and asks for the cast.)*
 - **`undefined`** fits every parameter equally, as today.
 - **A width** (`int[8][]` next to `int[]`): overloads by width alone are allowed statically. At run time a typed array knows its width, so
-  the choice works for arrays. For a *type argument* (`List<byte>` next to `List<int>`) the run time cannot tell them apart until the open
-  TYPING item "width of a `byte` type argument at run time" is built. Until then such a pair stays `E4000`, with a message that says why.
+  the choice works for arrays. For a *type argument* (`List<byte>` next to `List<int>`) the run time could not tell them apart until the
+  TYPING item "width of a `byte` type argument at run time" was built (23.12.2026): since then the two are overloads (`native/5682`). The
+  width of an array inside a type argument (`List<int[8][]>` next to `List<int[]>`) stays `E4000`, with a message that says why.
 
 ## 5. What changes for existing code
 
@@ -151,8 +152,8 @@ whose elements are no strings is not typed as a `string[]`. An int in a literal 
 **What stays `E4000`** (rule: where the run time cannot tell two full types apart, the pair is no pair of overloads, and the message says
 why):
 
-- the width of a single number (`int n` next to `int[8] n`; a value carries no width) and of a number inside a type argument (`List<byte>`
-  next to `List<int>`: the type texts carry no width, TYPING section 7);
+- the width of a single number (`int n` next to `int[8] n`; a value carries no width) and of the numbers of an array inside a type argument
+  (`List<int[8][]>` next to `List<int[]>`; a number that is itself a type argument keeps its width since 23.12.2026);
 - the unit of the numbers inside an array of arrays (`float:m a[][]` next to `float:s a[][]`): the arrays above the innermost ones carry
   the kind of their elements, not the unit.
 

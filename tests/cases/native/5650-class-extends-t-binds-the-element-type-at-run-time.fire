@@ -1,5 +1,5 @@
 // `class extends T[]` (docs/spec/ARRAY_EXTENSIONS.md 2-4): 'T' is the element type of the array a method is called on - for the type checker and,
-// through 'any', at run time from the element type the array carries; buffers have the methods too ('byte' is an int at run time, 'word')
+// through 'any', at run time from the element type the array carries; buffers have the methods too ('byte', 'word')
 class Dog { public string Name; construct(string n) { this.Name = n } }
 class extends E[] {
     public E Head() { return this[0] }

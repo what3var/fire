@@ -325,7 +325,7 @@ namespace Spark.Services {
     /// <summary>Drawings, relative to the container the sketch is in.</summary>
     class OvSketch : OvElement {
         public List<OvShape> Shapes
-        public int EndLine = -1
+        public defined int EndLine = -1
         construct() : base() { this.Shapes = new List<OvShape>(Owns.Values) }
     }
 

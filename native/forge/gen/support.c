@@ -224,16 +224,51 @@ typedef struct FgSpec {
 } FgSpec;
 
 /* NumberDemand: kind "int"/"float" and the demand; false: no number type argument */
-static bool fgNumberDemand(FcCtx* c, const char* typeArg, const char** kind, const char** demand) {
-    const char* k = fcStartsWith(typeArg, "int") ? "int" : fcStartsWith(typeArg, "float") ? "float" : "";
-    size_t kl = strlen(k);
-    const char* unit;
-    if (kl == 0 || (strlen(typeArg) > kl && typeArg[kl] != ':')) return false;
-    unit = strlen(typeArg) > kl ? typeArg + kl + 1 : "unitless";
-    if (kind) *kind = k;
-    if (demand) *demand = streq0(k, "float") ? fcFmt(c, "#%s", unit) : unit;
+/* (the text may carry a width since feature level 7 - "byte", "int[16]", "float[32]:m": targNumParse of the runtime reads it, fgNumberWidth gives it) */
+typedef struct FgTNum { bool isFloat, isUnsigned; int bits; const char* demand; } FgTNum;
+/* (the same reading as targNumParse of fire_rt.h, which the forge does not include here) */
+static bool fgTNumParse(const char* t, size_t len, FgTNum* n) {
+    size_t k;
+    n->isFloat = false; n->isUnsigned = false; n->bits = 0; n->demand = NULL;
+    if (len >= 4 && !memcmp(t, "byte", 4)) { k = 4; n->bits = 8; n->isUnsigned = true; }
+    else if (len >= 5 && !memcmp(t, "float", 5)) { k = 5; n->isFloat = true; }
+    else if (len >= 3 && !memcmp(t, "int", 3)) k = 3;
+    else return false;
+    if (k < len && t[k] == '[' && n->bits == 0) {
+        size_t j = k + 1;
+        int b = 0;
+        if (j < len && t[j] == 'u') { n->isUnsigned = true; j++; }
+        if (j >= len || t[j] < '0' || t[j] > '9') return false;
+        while (j < len && t[j] >= '0' && t[j] <= '9' && b < 1000) b = b * 10 + (t[j++] - '0');
+        if (j >= len || t[j] != ']') return false;
+        n->bits = b;
+        k = j + 1;
+    }
+    if (k < len && t[k] != ':') return false;
+    if (k < len) n->demand = t + k + 1;
     return true;
 }
+static bool fgNumberWidth(const char* typeArg, int* bits, bool* isUnsigned, bool* isFloat) {
+    FgTNum n;
+    if (!typeArg || !fgTNumParse(typeArg, strlen(typeArg), &n)) return false;
+    if (bits) *bits = n.bits;
+    if (isUnsigned) *isUnsigned = n.isUnsigned;
+    if (isFloat) *isFloat = n.isFloat;
+    return true;
+}
+static bool fgNumberDemand(FcCtx* c, const char* typeArg, const char** kind, const char** demand) {
+    FgTNum n;
+    const char* k;
+    const char* unit;
+    if (!typeArg || !fgTNumParse(typeArg, strlen(typeArg), &n)) return false;
+    k = n.isFloat ? "float" : "int";
+    unit = n.demand ? n.demand : "unitless";
+    if (kind) *kind = k;
+    if (demand) *demand = n.isFloat ? fcFmt(c, "#%s", unit) : unit;
+    return true;
+}
+/* the text up to the unit: "int[16]" of "int[16]:m" */
+static const char* fgNumberHead(FcCtx* c, const char* typeArg) { const char* colon = strchr(typeArg, ':'); return colon ? fcStrN(c, typeArg, (size_t)(colon - typeArg)) : typeArg; }
 static const FcU* fgDemandUnitParse(FcCtx* c, const char* text);
 static FgCond* fgConditionOf(FcCtx* c, FcDict* cache, const char* text) {
     FgCond* cond = (FgCond*)fcDictGet(cache, text);
@@ -302,7 +337,7 @@ static const char* fgSpecSingleName(const FgSpec* s) { return s->altCount == 1 &
 static const char* fgDisplayOf(FcCtx* c, const char* typeArg) {
     const char* kind;
     if (fcStartsWith(typeArg, "in:")) return fcFmt(c, "in %s", typeArg + 3);
-    if (fgNumberDemand(c, typeArg, &kind, NULL) && strchr(typeArg, ':')) return fcFmt(c, "%s : %s", kind, typeArg + strlen(kind) + 1);
+    if (fgNumberDemand(c, typeArg, &kind, NULL) && strchr(typeArg, ':')) return fcFmt(c, "%s : %s", fgNumberHead(c, typeArg), strchr(typeArg, ':') + 1);
     return fcPlainName(c, typeArg);
 }
 static int fgLambdaParamsOf(const char* name) { return fcStartsWith(name, "lambda/") ? atoi(name + 7) : -1; }

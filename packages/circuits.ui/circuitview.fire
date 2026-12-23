@@ -1219,7 +1219,7 @@ namespace UI {
         }
 
         // the lines of Scope.Stats: [count, min, max, average, rms, frequency, duration]
-        undefined StatLines(float stats[], string unit, generic List lines) {
+        undefined StatLines(defined float stats[], string unit, generic List lines) {
             if (stats[0] < 1.0) { return }
             lines.Add("max = " + UI.CircuitView.Show(stats[2], unit) + "   min = " + UI.CircuitView.Show(stats[1], unit))
             lines.Add("p-p = " + UI.CircuitView.Show(stats[2] - stats[1], unit))
@@ -1413,7 +1413,7 @@ namespace UI {
             } else if (t == "Resistor") {
                 this.Seg(root, 0.0, 0.0, m - 1.5, 0.0, c0)
                 this.Seg(root, m + 1.5, 0.0, L, 0.0, c1)
-                var pts = new float[16]
+                defined float pts[] = new float[16]
                 for (int i = 0; i < 8; i++) {
                     pts[i * 2] = m - 1.5 + i * 3.0 / 7
                     var z = 0.0
@@ -1871,8 +1871,8 @@ namespace UI {
         }
 
         // a point of the grid in the current frame: (s, t)
-        float[] Local(defined int gx, defined int gy) {
-            var r = new float[2]
+        defined float[] Local(defined int gx, defined int gy) {
+            defined float r[] = new float[2]
             float x = (this.Ax + this.OffsetX + gx * this.Scale) * this.dev - this.fx
             float y = (this.Ay + this.offsetY + gy * this.Scale) * this.dev - this.fy
             var k = this.Scale * this.Scale * this.dev * this.dev
@@ -1954,7 +1954,7 @@ namespace UI {
         // an OTA: a triangle with the inputs, the bias and Iabc pins and the output
         undefined DrawOta(Root root, Circuits.Element e) {
             var white = UI.Color.Rgb(220, 220, 220)
-            var ps = new float[10]
+            defined float ps[] = new float[10]
             for (int i = 0; i < 5; i++) {
                 var l = this.Local(e.PinX(i), e.PinY(i))
                 ps[i * 2] = l[0]

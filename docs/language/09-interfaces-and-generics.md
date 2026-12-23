@@ -355,6 +355,19 @@ List<Animal> animals = dogs          // error TC001: ... its type argument 'Dog'
                                      // a reader takes an 'IReadOnlyList<Animal>' or an 'IEnumerable<Animal>'
 ```
 
+The run time knows it too, with the width and the unit of a number: behind `any`, a `List<byte>` is of `List<byte>` and not of `List<int>`,
+and what is put into it must fit:
+
+```fire
+any bytes = new List<byte>()
+print(bytes is of List<int>)     // False
+bytes.Add(255)                   // fits
+bytes.Add(300)                   // ArgumentException: 300 does not fit 'byte' (0 to 255) ...
+```
+
+So `Show(List<int> l)` and `Show(List<byte> l)` are two overloads. Read as an enumeration, a buffer or an `int[8] a[]` still passes for an
+`IEnumerable<int>` as well as for one of its own width.
+
 A method that only reads takes an `IReadOnlyList<Animal>` or an `IEnumerable<Animal>` - those interfaces declare `out T` (next section) and take a
 `List<Dog>`, a `Dog[]` and every other reader of dogs; a method that writes takes the exact `List<Animal>`. Arrays are invariant the same way
 (`Animal all[] = dogArray` is `TC001`). To change the element type, make a new container: `copy!List<Animal> dogs` (a typed copy, see

@@ -1359,10 +1359,23 @@ cast ('x!int[]') or pass a typed array.` An array the checker passes to the type
 `var`, a cast `x!float[]` beside arguments of type `any`) is typed as that parameter at the call, so it reaches that overload. An `any a[]`
 parameter takes an array without an element type and no other (5.1: an `int[]` is no `any[]`).
 
-**What the run time cannot tell apart stays `E4000`**, and the message says why (`... the two differ only in parameter 1 ('List<int>' next to
-'List<byte>'), and the run time does not tell two values apart by that ...`): the width of a single number (`int n` next to `int[8] n`,
-`float` next to `float[32]`) and of a number inside a type argument (`List<byte>` is a `List<int>` at run time), and the unit of the numbers
-inside an array of arrays (`float:m a[][]` next to `float:s a[][]`).
+**What the run time cannot tell apart stays `E4000`**, and the message says why (`... the two differ only in parameter 1 ('int' next to
+'int[8]'), and the run time does not tell two values apart by that ...`): the width of a single number (`int n` next to `int[8] n`,
+`float` next to `float[32]`; a value carries no width), the width of the numbers of an array inside a type argument (`List<int[8][]>` next to
+`List<int[]>`), and the unit of the numbers inside an array of arrays (`float:m a[][]` next to `float:s a[][]`).
+
+**A number as a type argument keeps its width and its unit at run time** (since 23.12.2026): a `List<byte>` is no `List<int>`, a
+`List<int[16]>` no `List<int[8]>`, a `List<float[32]:m>` no `List<float:m>` - for `is of`, for a cast, for a parameter and for the choice of
+an overload (`F(List<int> l)` next to `F(List<byte> l)` are overloads). What reaches a `T` of such an object through `any` must fit: a value
+of the kind that does not fit the width is the `ArgumentException` of the checked conversion (`300 does not fit 'byte' (0 to 255) ...`), a
+`float` into a `float[32]` is rounded to it, the unit is adapted first (`2km` into a `List<int[16]:m>` is `2000m`, `70km` does not fit).
+Read as an enumeration, a narrow array stays what it was: an `int[8] a[]` is an `IEnumerable<int[8]>` and an `IEnumerable<int>`, a buffer an
+`IEnumerable<byte>` and an `IEnumerable<int>` (`T` is `out`, a narrow number read as an `int` loses nothing); an `int[]` is no
+`IEnumerable<byte>`. An array made inside the class with `new T[n]` stays an array of the plain kind (`int`, `float`).
+The `T` of `class extends T[]`, of a `T a[]` and of an `IEnumerable<T>` that takes an array is the element type with its width and its unit: `byte`
+for a buffer, `int[16]` for an `int[16] a[]`, `float:m` for a `float:m a[]` - `bytes.ToList()` is a `List<byte>`. `T is of int` asks for the kind and
+stays true for every width. `int[64]` and `float[64]` are the plain kind. The type checker compares the same way: a `List<int[16]>` where a `List<int>`
+is declared is `TC001`.
 
 **Arrays by what their elements are.** An array of rank 1 carries the unit of its numbers, the type arguments of its objects, the signature of
 its lambdas, and `class`: `M(float:m a[])` next to `M(float:s a[])`, `G(List<int> a[])` next to `G(List<string> a[])`, `L(int lambda<int>
@@ -2910,7 +2923,8 @@ parameter(s).`; since 21.12.2026 an element assigned from `any` also has the typ
 never `undefined`: the array keeps that as part of its type (ArrayElem.DefinedFlag in TypeArray and FieldInfo.RequiredArray, natively TU_DEFINED).
 A new one starts at the zero of the type (0, 0.0, false, '\0', in the unit of the elements); storing `undefined` into an element is an
 `ArgumentException` (`An element of a defined array of int cannot be undefined.`), through any reference. JSON reads `null` there as 0. An element
-read is `defined` for the type checker; natively it is one load into a C number.
+read is `defined` for the type checker; natively it is one load into a C number. An element read from a plain `int a[]` may be undefined: it is
+`TC022` where a defined value is needed (8.10b) - `defined int a[]`, `a[i] ?? 0` or, after a check, `trust a[i]`.
 
 **A defined array and a plain declaration** (since 23.12.2026, [DEFINED_LITERALS](DEFINED_LITERALS.md) section 7; before, an array that went into a
 `defined` declaration became defined in place, for everybody who held it). An array never becomes another one for somebody who holds it:
@@ -3506,8 +3520,9 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
 
 **The type checker** (docs/spec/TYPES.md) knows what is certainly defined - a literal, what an operator computes (an
 undefined operand throws), a `defined` declaration, a call of a method with a `defined` return value - and what may be
-`undefined` as far as the code says: a parameter, a field or a property declared without `defined`, a variable without an
-initializer, the literal `undefined`. **A variable is as defined as what it was given** (in the order of the code): `int s = 0`
+`undefined` as far as the code says: a parameter, a field or a property declared without `defined`, **an element read from a plain array** (`a[i]`,
+the variable of a `foreach` over it - since 23.12.2026; numbers, `bool`, `char`, enums, as for a field; not an element of a `defined` array or of a
+byte or word buffer, and nothing is said for an element of a `List<int>` or another class), a variable without an initializer, the literal `undefined`. **A variable is as defined as what it was given** (in the order of the code): `int s = 0`
 is defined until something that may be undefined goes in. Such a value going where `defined` is declared is **`TC022`**, a
 warning (an error with `#strict`): it is checked at run time all the same.
 

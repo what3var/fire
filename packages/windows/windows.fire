@@ -316,8 +316,8 @@ class Window {
     /// <summary>The size of the window on the screen [width, height] in screen pixels: with the frame of the desktop where it says it (Windows, macOS; X11
     /// the content), before the window opens the size it opens with; [-1, -1] while it is not known (a window on a manager's thread answers after its next
     /// cycle; Wayland does not say).</summary>
-    public int[] Size() {
-        int size[] = new int[2]
+    public defined int[] Size() {
+        defined int size[] = new int[2]
         size[0] = __GRPHWinPosition(this.Id, 2)
         size[1] = __GRPHWinPosition(this.Id, 3)
         return size
@@ -325,8 +325,8 @@ class Window {
 
     /// <summary>The work area [x, y, width, height] (screen pixels, without the task bar and panels) of the monitor the mouse is on - known also before the
     /// window opens; [-1, -1, -1, -1] where the desktop does not say (Wayland, the browser).</summary>
-    public int[] PointerWorkArea() {
-        int area[] = new int[4]
+    public defined int[] PointerWorkArea() {
+        defined int area[] = new int[4]
         for (var i = 0; i < 4; i++) { area[i] = __GRPHWinWorkArea(this.Id, 4 + i) }
         return area
     }
@@ -607,8 +607,8 @@ class Window {
 
     // The desktop without its panels and task bars, in screen pixels: [x, y, width, height]; [-1, -1, -1, -1] while it is not known (a window on a manager's
     // thread answers after its next cycle - ask again then). Wayland does not say.
-    public int[] WorkArea() {
-        int area[] = new int[4]
+    public defined int[] WorkArea() {
+        defined int area[] = new int[4]
         area[0] = __GRPHWinWorkArea(this.Id, 0)
         area[1] = __GRPHWinWorkArea(this.Id, 1)
         area[2] = __GRPHWinWorkArea(this.Id, 2)
@@ -618,8 +618,8 @@ class Window {
 
     // Where the window is: the top left corner on the screen [x, y], in screen pixels (also after the user moved it); [-1, -1] while it is not known (a window
     // on a manager's thread answers after its next cycle and from then on with every one). Wayland does not say.
-    public int[] Position() {
-        int at[] = new int[2]
+    public defined int[] Position() {
+        defined int at[] = new int[2]
         at[0] = __GRPHWinPosition(this.Id, 0)
         at[1] = __GRPHWinPosition(this.Id, 1)
         return at

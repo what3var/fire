@@ -98,8 +98,8 @@ namespace SparkBlocks {
             this.Animations = new List<SparkBlocks.Animation>(Owns.Values)
         }
 
-        public static float[] Three(defined float v) {
-            var a = new float[3]
+        public static defined float[] Three(defined float v) {
+            defined float a[] = new float[3]
             a[0] = v
             a[1] = v
             a[2] = v
@@ -136,8 +136,8 @@ namespace SparkBlocks {
         }
 
         // `n` numbers of an array (missing ones are `fill`)
-        public static float[] Nums(JsonNode n, defined int count, defined float fill) {
-            var a = new float[count]
+        public static defined float[] Nums(JsonNode n, defined int count, defined float fill) {
+            defined float a[] = new float[count]
             for (var i = 0; i < count; i = i + 1) {
                 a[i] = fill
                 if (n != undefined && n.IsArray && i < n.Count) { a[i] = SparkBlocks.ModelData.Num(n.At(i)) }
@@ -363,8 +363,8 @@ namespace SparkBlocks {
         }
 
         // A point through a matrix (row major, cells to cells).
-        public static float[] Apply(defined float m[], defined float x, defined float y, defined float z) {
-            var r = new float[3]
+        public static defined float[] Apply(defined float m[], defined float x, defined float y, defined float z) {
+            defined float r[] = new float[3]
             r[0] = m[0] * x + m[1] * y + m[2] * z + m[3]
             r[1] = m[4] * x + m[5] * y + m[6] * z + m[7]
             r[2] = m[8] * x + m[9] * y + m[10] * z + m[11]
@@ -372,8 +372,8 @@ namespace SparkBlocks {
         }
 
         // The pose of a part at a time of an animation (relative to its rest pose): rotation, movement, scale (9 numbers) - between its keys linearly.
-        public static float[] PoseOf(SparkBlocks.Animation anim, defined int part, defined float time) {
-            var r = new float[9]
+        public static defined float[] PoseOf(SparkBlocks.Animation anim, defined int part, defined float time) {
+            defined float r[] = new float[9]
             // (the numbers of a new array are undefined until they are set: a part without keys rests - no rotation, no movement, scale 1)
             for (var n = 0; n < 9; n = n + 1) { r[n] = n < 6 ? 0.0 : 1.0 }
             if (anim == undefined) { return r }
@@ -397,8 +397,8 @@ namespace SparkBlocks {
 
         static defined float Fraction(defined float t, defined float ta, defined float tb) { return tb > ta ? (t - ta) / (tb - ta) : 0.0 }
 
-        static float[] Lerp(SparkBlocks.Key a, SparkBlocks.Key b, defined float f) {
-            var r = new float[9]
+        static defined float[] Lerp(SparkBlocks.Key a, SparkBlocks.Key b, defined float f) {
+            defined float r[] = new float[9]
             for (var i = 0; i < 3; i = i + 1) {
                 r[i] = a.Rotate[i] + (b.Rotate[i] - a.Rotate[i]) * f
                 r[3 + i] = a.Move[i] + (b.Move[i] - a.Move[i]) * f
@@ -778,11 +778,11 @@ namespace SparkBlocks {
         // The visible faces merged greedily: per part, colour, direction and layer the rectangles that cover them (the faces of the model file).
         public List<SparkBlocks.Quad> Quads() {
             var quads = new List<SparkBlocks.Quad>(Owns.Values)
-            var size = new int[3]
+            defined int size[] = new int[3]
             size[0] = this.SizeX
             size[1] = this.SizeY
             size[2] = this.SizeZ
-            var c = new int[3]
+            defined int c[] = new int[3]
             for (var dir = 0; dir < 6; dir = dir + 1) {
                 var axis = dir / 2
                 var sign = dir % 2 == 0 ? 1 : -1
@@ -874,7 +874,7 @@ namespace SparkBlocks {
         public SparkBlocks.Hit Raycast(defined float o[], defined float d[]) {
             defined float tMin = 0.0
             defined float tMax = 1000000000.0
-            var size = new int[3]
+            defined int size[] = new int[3]
             size[0] = this.SizeX
             size[1] = this.SizeY
             size[2] = this.SizeZ
@@ -898,8 +898,8 @@ namespace SparkBlocks {
                 tMax = Math.Min(tMax, t2)
             }
             if (tMin > tMax) { return this.FloorHit(o, d) }
-            var p = new float[3]
-            var c = new int[3]
+            defined float p[] = new float[3]
+            defined int c[] = new int[3]
             for (var a = 0; a < 3; a = a + 1) {
                 p[a] = o[a] + d[a] * (tMin + 0.000000001)
                 c[a] = UI.M.Clamp(Math.Floor(p[a])!int, 0, size[a] - 1)

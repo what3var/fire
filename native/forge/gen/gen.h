@@ -260,6 +260,7 @@ struct FgGen {
     FcDict* hasMembers;         /* SortedSet<string> ordinal */
     FcDict* targIds;            /* text -> id + 1 */
     FcDict* targListIds;        /* text -> id + 1 */
+    FcDict* arrUnitTArgs;       /* the type arguments of the elements of the arrays with a unit, `float:m`, `int[16]:any` -> the test of the array's type (ArrayTArgOf) */
     FcDict* targOfs;            /* SortedSet<(string Cls, int Index)> */
     const char* pendingNewTArgs;
     const char* pendingNewTArgsText;   /* (the text of the type arguments of the next `new`, when they are constant: ExactObjType) */

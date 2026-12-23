@@ -443,7 +443,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
         case SK_ForeachStmt: {
             FcForeachStmt* fe = (FcForeachStmt*)stmt;
             const FcST* iterable = Infer(t, fe->iterable);
-            const FcST* element = ElementOf(t, iterable);
+            const FcST* element = iterable->kind == STK_Array ? ElementRead(t, iterable) : ElementOf(t, iterable);
             Push(t);
             Declare(t, fe->varName, element);
             GuardForeachVariable(t, fe, iterable, element);
@@ -2461,7 +2461,7 @@ static const FcST* InferIndex(FcTC* t, FcIndexExpr* ix) {
     CheckIndexKind(t, target, index, ix->h.line);
     NoteReceiverTypeArgs(t, (FcExpr*)ix, target);
     if (target->kind == STK_Class) CheckOperatorText(t, target, "GetIndex", 1, index, ix->h.line);
-    if (target->kind == STK_Array) return target->element;
+    if (target->kind == STK_Array) return ElementRead(t, target);
     if (target->kind == STK_String) return ST_CHAR;
     if (target->kind == STK_Class) {
         const FcST* overloaded = IndexOperator(t, target, "GetIndex", 1, index, NULL, ix->index, ix->h.line);

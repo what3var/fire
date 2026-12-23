@@ -406,8 +406,8 @@ print(Show.Of<int>(1))          // generic - written type arguments mean the gen
     `Of(int lambda<int> f)` and `Of(string lambda<string> f)` by them. Only a lambda without types (`any f = x => x`) cannot: the call throws
     and asks for the cast (`f!(int lambda<int>)`). A method reference chooses the overload its method fits: `Show.Of(Tools.Twice)`.
 - Two methods with the same parameter types in one class are an error (`E4000`; `Color` twice is the same type, `int` and `Color` are not). So are
-  two whose types the run time cannot tell apart, and the message says why: the width of a single number (`int n` next to `int[8] n`) or of a
-  number inside a type argument (`List<byte>` next to `List<int>`), and the unit of the numbers inside an array of arrays
+  two whose types the run time cannot tell apart, and the message says why: the width of a single number (`int n` next to `int[8] n`) or of the
+  numbers of an array inside a type argument (`List<int[8][]>` next to `List<int[]>`), and the unit of the numbers inside an array of arrays
   (`float:m a[][]` next to `float:s a[][]`).
 - In a derived class, a method with the same parameter types (or untyped ones) **overrides** the inherited one (mark it `override`); with other types it is one more
   overload next to it.

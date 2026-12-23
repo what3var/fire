@@ -18,7 +18,7 @@ namespace SparkPixel {
         public defined int Width = 0
         public defined int Height = 0
         public bool IsIndexed = false
-        public int Values[]
+        public defined int Values[]
         public List<int> Palette
         public defined int TransparentIndex = -1
 

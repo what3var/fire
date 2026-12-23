@@ -115,9 +115,9 @@ namespace UI.Code {
     class Folding {
         public List<UI.Code.FoldRegion> Regions
         // the hidden lines as intervals [hs, he] (sorted, apart) and how many lines are hidden before each; rebuilt when something changed
-        public int Hs[]
-        public int He[]
-        int hb[]
+        public defined int Hs[]
+        public defined int He[]
+        defined int hb[]
         public defined int HiddenCount = 0
         public bool Dirty = true
 
@@ -139,10 +139,13 @@ namespace UI.Code {
             }
             this.Regions.Clear()
             for (var k = 0; k < starts.length; k = k + 1) {
-                if (ends[k] <= starts[k]) { continue }
-                var region = new UI.Code.FoldRegion(starts[k], ends[k])
-                region.Collapsed = collapsedAt.Contains(starts[k])
-                this.Insert(take region)
+                var first = starts[k]
+                var last = ends[k]
+                if (first != undefined && last != undefined && last > first) {
+                    var region = new UI.Code.FoldRegion(trust first, trust last)
+                    region.Collapsed = collapsedAt.Contains(first)
+                    this.Insert(take region)
+                }
             }
             this.Dirty = true
         }
@@ -223,9 +226,9 @@ namespace UI.Code {
         }
 
         undefined Grow(defined int size) {
-            var ns = new int[size]
-            var ne = new int[size]
-            var nb = new int[size]
+            defined int ns[] = new int[size]
+            defined int ne[] = new int[size]
+            defined int nb[] = new int[size]
             for (var i = 0; i < this.HiddenCount && i < this.Hs.length; i = i + 1) {
                 ns[i] = this.Hs[i]
                 ne[i] = this.He[i]
@@ -492,8 +495,8 @@ namespace UI.Code {
     // 2 deleting single characters (those steps grow while the user goes on), 0 anything else.
     class CodeStep {
         public List<UI.Code.CodeEdit> Edits
-        public int Before[]
-        public int After[]
+        public defined int Before[]
+        public defined int After[]
         public defined int Kind = 0
         public defined int Time = 0
         construct() { this.Edits = new List<UI.Code.CodeEdit>(Owns.Values) }

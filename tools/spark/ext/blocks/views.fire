@@ -69,7 +69,7 @@ namespace SparkBlocks {
         }
 
         // A point of the grid (cells) in the view: x, y on the screen (relative to the view), depth (larger: nearer).
-        public float[] Project(defined float x, defined float y, defined float z) {
+        public defined float[] Project(defined float x, defined float y, defined float z) {
             var m = this.Target.Model
             defined float yaw = this.Yaw * Math.PI / 180.0
             defined float pitch = this.Pitch * Math.PI / 180.0
@@ -81,7 +81,7 @@ namespace SparkBlocks {
             defined float y2 = qy * Math.Cos(pitch) - z1 * Math.Sin(pitch)
             defined float z2 = qy * Math.Sin(pitch) + z1 * Math.Cos(pitch)
             var s = this.Scale()
-            var r = new float[3]
+            defined float r[] = new float[3]
             r[0] = this.ActualWidth / 2.0 + x1 * s
             r[1] = this.ActualHeight / 2.0 - y2 * s
             r[2] = z2
@@ -342,8 +342,8 @@ namespace SparkBlocks {
         }
 
         // the cell under a point of the window (x, z; -1 outside)
-        public int[] CellAt(defined int px, defined int py) {
-            var r = new int[2]
+        public defined int[] CellAt(defined int px, defined int py) {
+            defined int r[] = new int[2]
             var c = this.Cell()
             var lx = px - this.Ax - this.Left()
             var lz = py - this.Ay - this.Top()

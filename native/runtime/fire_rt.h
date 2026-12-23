@@ -3154,6 +3154,42 @@ fail:
 }
 FIRE_FN Value coerceTypeToChecked(Value v, uint8_t target) { return target == K_Word ? wordOfChecked(v, false) : coerceTypeChecked(v, target); }
 
+/* ---- A number as a type argument (feature level 7, TYPING "width of a type argument"): the text is "int", "float", "byte", with a width "int[16]",
+ * "float[32]", and behind ':' the unit it demands ("int[16]:m", "float:any"). One reader for the VM, the generator's tests and the runtime. ---- */
+typedef struct TNum { bool isFloat, isUnsigned; int bits; /* 0: no width written */ const char* demand; /* behind ':', NULL: none */ size_t head; /* the length up to the ':' */ } TNum;
+FIRE_FN bool targNumParse(const char* t, size_t len, TNum* n) {
+    size_t k;
+    n->isFloat = false; n->isUnsigned = false; n->bits = 0; n->demand = NULL; n->head = 0;
+    if (len >= 4 && !memcmp(t, "byte", 4)) { k = 4; n->bits = 8; n->isUnsigned = true; }
+    else if (len >= 5 && !memcmp(t, "float", 5)) { k = 5; n->isFloat = true; }
+    else if (len >= 3 && !memcmp(t, "int", 3)) k = 3;
+    else return false;
+    if (k < len && t[k] == '[' && n->bits == 0) {
+        size_t j = k + 1;
+        int b = 0;
+        if (j < len && t[j] == 'u') { n->isUnsigned = true; j++; }
+        if (j >= len || t[j] < '0' || t[j] > '9') return false;   /* ("int[]": an array) */
+        while (j < len && t[j] >= '0' && t[j] <= '9' && b < 1000) b = b * 10 + (t[j++] - '0');
+        if (j >= len || t[j] != ']') return false;
+        n->bits = b;
+        k = j + 1;
+    }
+    if (k < len && t[k] != ':') return false;   /* (a name that only starts so, "int[8][]") */
+    n->head = k;
+    if (k < len) n->demand = t + k + 1;
+    return true;
+}
+/* a float that a width holds as it is (what rounding to the width leaves alone; NaN and the infinities too) */
+FIRE_FN bool fire_floatFitsWidth(double f, int bits) {
+    if (bits <= 0 || bits >= 64 || !(f == f) || f - f != 0) return true;
+    return (double)roundFloatToWidth(f, bits) == f;
+}
+/* the kind and the width of a number type argument (not its unit): an int that fits the width, a float the width holds as it is */
+FIRE_FN bool targNumHolds(Value v, const TNum* n) {
+    if (n->isFloat) return v.kind == K_Float && (n->bits == 0 || fire_floatFitsWidth((double)v.f, n->bits));
+    return v.kind == K_Int && v.reserved == 0 && (n->bits == 0 || fire_intFitsWidth(v.i, n->bits, n->isUnsigned));
+}
+
 FIRE_FN Value negate(Value v) {
     if (v.kind == K_Int) return IntOp1((int64_t)(0 - (uint64_t)v.i), v.unit, v);
     if (v.kind == K_Word) return WordV(0 - (uint64_t)v.w);   /* (wraps: -1 as a word is the largest one) */
@@ -4731,8 +4767,10 @@ FIRE_FN Value awaitRun(Value items, Value res, Value fails, OwnList* list) {
 /* `T is of X` (OpCode.TypeParamIsOf): is the type `name` (a type argument's display text, `List<int>` too) among `names` (NULL-terminated)? */
 FIRE_FN bool typeNameIn(const char* name, const char* const* names) {
     size_t n = 0;
+    TNum num;
     while (*name == ' ') name++;
     while (name[n] && name[n] != '<' && name[n] != ' ') n++;
+    if (targNumParse(name, n, &num) && num.bits) { name = num.isFloat ? "float" : "int"; n = strlen(name); }   /* (a number with a width is of its kind: `T is of int` in a Box<byte>) */
     for (; *names; names++) if (strncmp(*names, name, n) == 0 && (*names)[n] == 0) return true;
     return false;
 }
@@ -4959,6 +4997,7 @@ FIRE_FN void lamTypesDisplay(const char* types, int nparams, char* out, size_t c
 FIRE_FN size_t lamTArgDesc(const char* display, const char* const* isA, char* out, size_t cap) {
     char head[160];
     size_t n = 0, k = 0;
+    TNum num;
     if (cap == 0) return 0;
     out[0] = 0;
     if (display == NULL || !display[0]) return 0;
@@ -4968,8 +5007,7 @@ FIRE_FN size_t lamTArgDesc(const char* display, const char* const* isA, char* ou
     if (strstr(display, "[]")) FIRE_LTD_("k:array,k:class");
     else if (!strcmp(head, "any")) FIRE_LTD_("a");
     else if (strstr(display, "lambda")) FIRE_LTD_("k:lambda");
-    else if (!strcmp(head, "int") || !strcmp(head, "byte")) FIRE_LTD_("k:int,k:float,k:word");
-    else if (!strcmp(head, "float")) FIRE_LTD_("k:float");
+    else if (targNumParse(head, k, &num)) { if (num.isFloat) FIRE_LTD_("k:float"); else FIRE_LTD_("k:int,k:float,k:word"); }   /* (with a width too: "int[16]", "byte") */
     else if (!strcmp(head, "bool")) FIRE_LTD_("k:bool");
     else if (!strcmp(head, "char")) FIRE_LTD_("k:char,k:int");
     else if (!strcmp(head, "word")) FIRE_LTD_("k:word,k:float");
@@ -8197,17 +8235,11 @@ FIRE_FN void arrTypeText(char* out, size_t cap, uint8_t e, uint32_t unit, uint8_
     else snprintf(out, cap, "%s", base);
 }
 /* The element type of a typed array as a type argument (`class extends T[]`: the `T` of the extension of arrays, docs/spec/ARRAY_EXTENSIONS.md 4): the
- * class of an array of objects, `int`/`float` for a number of every width (a type argument has no width at run time), NULL where it is not known. */
+ * class of an array of objects, a number with its width (`int[16]`, `byte`, `float[32]`; feature level 7), NULL where it is not known. */
 FIRE_FN bool arrClassIsArray(uint32_t ac);
 FIRE_FN const char* fireArrElemTypeArg(const ArrTyped* t) {
     if ((t->flags & TU_CLASS) && g_arrClasses && t->unit) return g_arrClasses[t->unit - 1].display;
-    switch (t->elem) {
-        case E_I8: case E_I16: case E_I32: case E_I64: case E_U8: return "int";
-        case E_F8: case E_F16: case E_F32: case E_F64: return "float";
-        case E_Bool: return "bool";
-        case E_Char: return "char";
-        default: return NULL;
-    }
+    return t->elem >= E_I8 && t->elem <= E_Char ? arrElemName(t->elem) : t->elem == E_U8 ? "byte" : NULL;
 }
 FIRE_FN const char* arrElemName(uint8_t e) {
     switch (e) {
@@ -8625,7 +8657,7 @@ FIRE_FN Value typeArrayAt(Value v, uint8_t elem, int rank, uint32_t unit, uint8_
             if (t->elem == elem && ((t->flags ^ flags) == TU_DEFINED) && (!(flags & (TU_UNIT | TU_CLASS)) || t->unit == unit)) {
                 bool loose = arrIsLoose(&a->h, callOwn);
                 if (flags & TU_DEFINED) {
-                    char text[360], name[120];
+                    char text[440], name[120];
                     if (loose) { arrMakeDefined(a); return v; }
                     arrTypeText(name, sizeof name, elem, unit, (uint8_t)(flags & ~TU_DEFINED));
                     snprintf(text, sizeof text, "An array of %s cannot be stored where a defined array of %s is declared: it would change for everyone who holds it - 'copy x' makes a copy that becomes the defined array.", name, name);
@@ -8939,9 +8971,14 @@ FIRE_FN const char* fireEnumElemText(Value v) {
     if (v.kind == K_Array && leafAlive(v) && arrOf(v)->typed) {
         const ArrTyped* t = arrOf(v)->typed;
         if (t->flags & TU_CLASS) return g_arrClasses && t->unit ? g_arrClasses[t->unit - 1].display : "any";
-        return t->elem == E_Bool ? "bool" : t->elem == E_Char ? "char" : t->elem == E_U8 ? "byte" : arrElemIsFloat(t->elem) ? "float" : "int";
+        return arrElemName(t->elem);   /* (with its width, "int[16]", "byte": a type argument says it too since feature level 7) */
     }
     return "any";
+}
+/* the plain kind of an element text with a width: "int" of "int[16]" and "byte", "float" of "float[32]"; the text itself otherwise */
+FIRE_FN const char* fireEnumPlainKind(const char* e) {
+    TNum n;
+    return targNumParse(e, strlen(e), &n) ? (n.isFloat ? "float" : "int") : e;
 }
 /* (the head of a display: "int : cm" -> "int", "List<int>" -> "List") */
 FIRE_FN bool fireDisplayHeadIs(const char* display, const char* name) {
@@ -8954,7 +8991,10 @@ FIRE_FN bool fireEnumFitsTA(Value v, const TArg* want) {
     if (v.kind != K_String && !leafAlive(v)) return true;
     e = fireEnumElemText(v);
     if (v.kind == K_String || v.kind == K_Buffer || (v.kind == K_Array && arrOf(v)->typed && !(arrOf(v)->typed->flags & TU_CLASS)))
-        return !want->nargs && (fireDisplayHeadIs(want->display, e) || (!strcmp(e, "byte") && fireDisplayHeadIs(want->display, "int")));   /* (a `byte` type argument is an `int` at run time) */
+        /* (with the width: an `int[8] a[]` is an `IEnumerable<int[8]>`, a buffer an `IEnumerable<byte>`, an `int[]` neither. Read as the plain kind every
+         * width fits, as before the type arguments carried one: an `int[8] a[]` and a buffer are an `IEnumerable<int>` too - T is `out`, a narrow number
+         * read as an `int` loses nothing) */
+        return !want->nargs && (fireDisplayHeadIs(want->display, e) || fireDisplayHeadIs(want->display, fireEnumPlainKind(e)));
     if (v.kind != K_Array) return false;
     {
         Arr* a = arrOf(v);

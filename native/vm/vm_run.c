@@ -301,7 +301,10 @@ static bool vmHolds(Vm* vm, Value v, const char* c, size_t len) {
         const char* text = lamTArgDecode(name, types, sizeof types);
         return v.kind == K_Lambda && (int)lamOf(v)->nparams == atoi(name + 7) && (!text || lambdaTypesFit(v, text, vmLamTypeIsOf, vm, NULL, NULL));
     }
-    if ((!strncmp(name, "int:", 4) || !strncmp(name, "float:", 6))) { char* colon = strchr(name, ':'); *colon = 0; }
+    {   /* (a number type argument: its kind and its width, "byte", "int[16]", "float:m" - the unit apart, vmUnitFitsTArg) */
+        TNum num;
+        if (targNumParse(name, len, &num)) return targNumHolds(v, &num);
+    }
     if (!strcmp(name, "any") || !name[0]) return true;
     /* (a declaration `class` takes an object, an array and a buffer - TYPING 2; `is of class` the same: vmIsOfName) */
     return vmIsOfName(vm, v, name);
@@ -436,16 +439,21 @@ static const char* vmTypeArgOfAt(Vm* vm, Value obj, const char* declaring, int k
     TArgs ta;
     if (reached) *reached = false;
     /* (`class extends T[]`, docs/spec/ARRAY_EXTENSIONS.md 4: the type parameter of the extension of arrays is the element type the array has for life -
-     * of a buffer `byte` or `word`; an untyped array: not known, `any`. A number of a width is the number at run time, as every type argument.) */
+     * of a buffer `byte` or `word`, of an `int[16] a[]` `int[16]`; an untyped array: not known, `any`.) */
     if ((obj.kind == K_Array || obj.kind == K_Buffer) && strcmp(declaring, "$array") == 0) {
         const char* name;
         if (reached) *reached = true;
         if (k != 0 || !leafAlive(obj)) return NULL;
-        if (obj.kind == K_Buffer) return bufOf(obj)->elem == 1 ? "int" : "word";
+        if (obj.kind == K_Buffer) return bufOf(obj)->elem == 1 ? "byte" : "word";
         if (!arrOf(obj)->typed) return NULL;
         /* (an array of a class, of arrays, of lambdas: the type argument its entry names - "Dog", "List<int>", "int[]", "lambda/1") */
         if (arrOf(obj)->typed->flags & TU_CLASS) return vmArrTArgOf(arrOf(obj)->typed->unit);
-        name = (arrOf(obj)->typed->flags & (TU_UNIT | TU_DIMONLY | TU_ANY)) ? NULL : fireArrElemTypeArg(arrOf(obj)->typed);
+        if (arrOf(obj)->typed->flags & (TU_UNIT | TU_DIMONLY | TU_ANY)) {   /* (with the unit of its numbers: "float:m", "int:any") */
+            char text[120];
+            arrTypeText(text, sizeof text, arrOf(obj)->typed->elem, arrOf(obj)->typed->unit, arrOf(obj)->typed->flags);
+            return vmName(vm->prog, text);
+        }
+        name = fireArrElemTypeArg(arrOf(obj)->typed);
         return name;
     }
     if (!c || !leafAlive(obj)) return NULL;
@@ -594,16 +602,18 @@ static bool vmEnumFits(Vm* vm, Value v, const char* want) {
     if (vmTTextIsAny(want, wn)) return true;
     if (v.kind == K_String) return vmTextFits(vm, want, wn, "char", 4, 1);
     if (!leafAlive(v)) return true;
-    /* (a `byte` type argument is an `int` at run time - the type texts have no width -, so a byte buffer or array also fits "int") */
+    /* (a type argument carries its width since feature level 7: a buffer is an enumeration of `byte` - and, read as the plain kind, of `int`, as before:
+     * T is `out`, a narrow number read as an `int` loses nothing; fireEnumFitsTA the same) */
     if (v.kind == K_Buffer) { const char* e = bufOf(v)->elem == 1 ? "byte" : "word"; return vmTextFits(vm, want, wn, e, strlen(e), 1) || (bufOf(v)->elem == 1 && vmTextFits(vm, want, wn, "int", 3, 1)); }
     if (v.kind == K_Array) {
         Arr* arr = arrOf(v);
         uint32_t i;
         if (arr->typed && !(arr->typed->flags & TU_CLASS)) {
             uint8_t e = arr->typed->elem;
-            const char* name = e == E_Bool ? "bool" : e == E_Char ? "char" : e == E_U8 ? "byte" : arrElemIsFloat(e) ? "float" : "int";
+            const char* name = arrElemName(e);   /* ("int", "int[16]", "byte", "float[32]", "bool", "char") */
             const char* colon = (const char*)memchr(want, ':', wn);
-            return vmTextFits(vm, want, colon ? (size_t)(colon - want) : wn, name, strlen(name), 1) || (e == E_U8 && vmTextFits(vm, want, colon ? (size_t)(colon - want) : wn, "int", 3, 1));
+            const char* kind = fireEnumPlainKind(name);
+            return vmTextFits(vm, want, colon ? (size_t)(colon - want) : wn, name, strlen(name), 1) || (kind != name && vmTextFits(vm, want, colon ? (size_t)(colon - want) : wn, kind, strlen(kind), 1));
         }
         if (arr->typed && g_arrClasses && arr->typed->unit) {
             const char* display = g_arrClasses[arr->typed->unit - 1].display;
@@ -650,6 +660,7 @@ static size_t vmTTextDisplayAt(const char* a, size_t len, char* out, size_t pos,
     char one[200], shown[220];
     const char* colon;
     int i;
+    TNum num;
     vmTTextSplit(a, len, &x);
     if (x.n) {
         snprintf(one, sizeof one, "%.*s", (int)(x.headLen < 199 ? x.headLen : 199), a);
@@ -674,7 +685,7 @@ static size_t vmTTextDisplayAt(const char* a, size_t len, char* out, size_t pos,
     snprintf(one, sizeof one, "%.*s", (int)(len < 199 ? len : 199), a);
     colon = strchr(one, ':');
     if (!strncmp(one, "in:", 3)) snprintf(shown, sizeof shown, "in %s", one + 3);
-    else if (colon && (!strncmp(one, "int:", 4) || !strncmp(one, "float:", 6))) snprintf(shown, sizeof shown, "%.*s : %s", (int)(colon - one), one, colon + 1);
+    else if (colon && targNumParse(one, strlen(one), &num)) snprintf(shown, sizeof shown, "%.*s : %s", (int)(colon - one), one, colon + 1);
     else vmPlainName(one, shown, sizeof shown);
     pos += (size_t)snprintf(out + pos, pos < cap ? cap - pos : 0, "%s", shown);
     return pos >= cap ? cap - 1 : pos;
@@ -788,10 +799,10 @@ static bool vmTypeArgsFit(Vm* vm, Value v, const VmSpec* sp, Value self, TArgs c
 /* A number type argument (`int`, `int:cm`, `int:any`, `float:any m`, DeclaredType.NumberDemand): does the value have the unit it demands as it is
  * (DeclaredType.UnitFits)? `any` takes every unit; `any m` never fits as it is (the caller converts, a mismatch of the dimension is the exception). */
 static bool vmUnitFitsTArg(Vm* vm, Value v, const char* targ) {
-    size_t k = !strncmp(targ, "int", 3) ? 3 : !strncmp(targ, "float", 5) ? 5 : 0;
+    TNum num;
     const char* demand;
-    if (!k || (targ[k] && targ[k] != ':')) return true;
-    demand = targ[k] ? targ + k + 1 : "unitless";
+    if (!targNumParse(targ, strlen(targ), &num)) return true;
+    demand = num.demand ? num.demand : "unitless";
     if (!strcmp(demand, "any")) return true;
     if (!strncmp(demand, "any ", 4)) return false;
     return v.unit == vmUnitOfName(vm, demand);
@@ -922,13 +933,19 @@ static bool vmGuardType(Vm* vm, Value* v, const char* text, Value self, TArgs ct
         else if (ctargs && ctargs[sp->typeParam] && ctargs[sp->typeParam]->display && ctargs[sp->typeParam]->display[0]) targ = ctargs[sp->typeParam]->display;
     }
     if (targ && (v->kind == K_Int || v->kind == K_Float)) {
-        bool isFloat = !strncmp(targ, "float", 5) && (!targ[5] || targ[5] == ':');
-        bool isInt = !strncmp(targ, "int", 3) && (!targ[3] || targ[3] == ':');
+        TNum num;
+        bool isNum = targNumParse(targ, strlen(targ), &num);
+        bool isFloat = isNum && num.isFloat;
+        bool isInt = isNum && !num.isFloat;
         if (isFloat || (isInt && v->kind == K_Int)) {
             char demand[200];
-            const char* colon = strchr(targ, ':');
-            snprintf(demand, sizeof demand, "%s%s", isFloat ? "#" : "", colon ? colon + 1 : "unitless");
-            *v = vmAdaptUnit(vm, *v, vmName(vm->prog, demand));
+            /* (a byte is raw data without a unit: nothing is demanded of it) */
+            if (!(num.isUnsigned && !num.demand)) {
+                snprintf(demand, sizeof demand, "%s%s", isFloat ? "#" : "", num.demand ? num.demand : "unitless");
+                *v = vmAdaptUnit(vm, *v, vmName(vm->prog, demand));
+            }
+            /* (the width of the type argument, feature level 7: a value that does not fit is the ArgumentException, a float is rounded to it) */
+            if (num.bits && !g_unwind.active) *v = convertWidthChecked(*v, num.bits, num.isFloat, num.isUnsigned);
             return g_unwind.active;
         }
     }
@@ -1191,6 +1208,15 @@ static bool vmArrOperandsOfTArg(Vm* vm, const char* targ, bool inner, uint32_t* 
     size_t n = targ ? strlen(targ) : 0;
     *text = NULL;
     if (!n || targ[0] == '$' || !strcmp(targ, "any") || !strncmp(targ, "in:", 3)) return false;
+    {   /* (a number with a width, "int[16]", a `byte` that is no element of an array type: its arrays are those of the plain kind, as before the width
+         * was in the text - a `List<byte>` keeps its bytes in an `int` array) */
+        TNum num;
+        if (targNumParse(targ, n, &num) && num.bits && !(inner && !strcmp(targ, "byte"))) {
+            if (num.demand) return false;
+            *code = num.isFloat ? 8 : 4;
+            return true;
+        }
+    }
     if (n > 2 && targ[n - 1] == ']' && targ[n - 2] == '[') {
         char in[300], key[400];
         uint32_t c1;
@@ -2620,6 +2646,10 @@ static void vmRun(Vm* vm, int32_t base) {
             const char* target = KNAME(U16(ip + 2));
             TArgs ta = vmTArgsOf(vm, fr, param);
             ip += 4;
+            {   /* (a number is of its kind, whatever its width and its unit: `T is of int` in a Box<byte>, in a Box<int:m> - typeNameIn the same) */
+                TNum num;
+                if (ta && ta[0] && ta[0]->display && targNumParse(ta[0]->display, strlen(ta[0]->display), &num)) { PUSH(Bool(!strcmp(target, num.isFloat ? "float" : "int"))); break; }
+            }
             PUSH(Bool(ta && ta[0] && ta[0]->display && (vmTypeTextIsOf(vm, ta[0]->display, target) || vmIfaceExtends(vm, ta[0]->display, strcspn(ta[0]->display, "<"), target))));
             break;
         }

@@ -144,6 +144,14 @@ compiler (`TypeArray` with a mode, feature level 5 `DefinedArrays`, [BYTECODE](B
   be undefined" gave 306 new `TC022` in the repository, nearly all of them for values that are never undefined. A declared variable (`int n = 0`)
   keeps the rule of before, too - the decision names `var`.
 
+**An element of a plain array may be undefined** (owner, 23.12.2026: "Undefined an defined sollte werfen, wenn ich mich nicht irre. Also sollten wir
+zumindest warnen, wenn nicht sogar einen Fehler melden"). An element read (`a[i]`, the variable of a `foreach` over the array) counts as a field
+`int f` does: "may be undefined" for a number, a `bool`, a `char`, an enum, nothing for a string or an object. It is `TC022` where a defined value is
+needed, read directly, through a `var` or through a declared plain variable. The elements of a `defined` array, of the literal of a `var` that stays
+defined, and of byte and word buffers are defined; when the `var` turns out to be a plain array, the reads of its elements are reported too. Not
+changed: an element of a `List<int>`, of a `Dictionary` or of another class (the same rule there would give 346 more warnings in the repository), a
+native function's result.
+
 **A defined array and a plain declaration** (point 4; SPEC 8.4.2 has the rules). `typeArrayAt` never changes an array that somebody holds: the
 defined array is copied for the plain declaration (`deepCopy`, into the scope, the object or the program that stores it), the plain array is
 refused for the defined declaration. An array is nobody else's when it has no owner yet, is a statement temporary, an argument made for the call,

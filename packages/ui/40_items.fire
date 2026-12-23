@@ -69,7 +69,7 @@ namespace UI {
 
         defined int Compare(any a, any b) {
             var cmp = this.Comparer
-            var result = 0
+            defined int result = 0
             if (cmp != undefined) { result = cmp(a, b) }
             else { result = UI.M.Compare(UI.M.Member(a, this.sortMember), UI.M.Member(b, this.sortMember)) }
             if (this.Descending) { result = -result }

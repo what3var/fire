@@ -1725,8 +1725,7 @@ static FcList* ParseTypeArgRefs(FcParser* p) {
             && (PeekAt(p, 1)->type == TT_Identifier || IsCustomUnitWordAt(p, 1))) {
             const char* unit;
             Advance(p);
-            unit = Advance(p)->lexeme;
-            if (streq(unit, "any") && (Check(p, TT_Identifier) || IsCustomUnitWordAt(p, 0))) unit = S(p, "any %s", Advance(p)->lexeme);
+            unit = ParseUnitName(p);   /* (a combined one too: `List<float:km/h>`) */
             arg = copyTypeRef(p, arg);
             arg->unit = unit;
         } else if ((streq(arg->baseName, "int") || streq(arg->baseName, "float")) && streq(arg->unit, "any") && (Check(p, TT_Identifier) || IsCustomUnitWordAt(p, 0))) {
@@ -1767,14 +1766,21 @@ static int TypeArgListEnd(FcParser* p, int offset) {
                 expectName = true;
                 break;
             case TT_LBracket:
+                /* (a width, `List<int[16]>`, `Box<float[32]>`: the number in the brackets right behind `int` or `float`) */
+                if (!expectName && PeekAt(p, i + 1)->type == TT_IntLiteral && PeekAt(p, i + 2)->type == TT_RBracket
+                    && (PeekAt(p, i - 1)->type == TT_KwInt || PeekAt(p, i - 1)->type == TT_KwFloat)) { i += 2; break; }
                 if (expectName || PeekAt(p, i + 1)->type != TT_RBracket) return -1;
                 i++;
                 break;
             case TT_Colon:
-                if (expectName || !(streq(PeekAt(p, i - 1)->lexeme, "int") || streq(PeekAt(p, i - 1)->lexeme, "float"))
+                if (expectName || !(streq(PeekAt(p, i - 1)->lexeme, "int") || streq(PeekAt(p, i - 1)->lexeme, "float")
+                        || (PeekAt(p, i - 1)->type == TT_RBracket && i - offset >= 4 && PeekAt(p, i - 2)->type == TT_IntLiteral))
                     || (PeekAt(p, i + 1)->type != TT_Identifier && !IsCustomUnitWordAt(p, i + 1))) return -1;
                 i++;
                 if (streq(PeekAt(p, i)->lexeme, "any") && (PeekAt(p, i + 1)->type == TT_Identifier || IsCustomUnitWordAt(p, i + 1))) i++;
+                /* (a combined unit, ParseCombinedUnitTail: `List<float:km/h>`, `List<float:m/s^2>`) */
+                while ((PeekAt(p, i + 1)->type == TT_Caret && PeekAt(p, i + 2)->type == TT_IntLiteral)
+                    || ((PeekAt(p, i + 1)->type == TT_Slash || PeekAt(p, i + 1)->type == TT_Star) && (PeekAt(p, i + 2)->type == TT_Identifier || IsCustomUnitWordAt(p, i + 2)))) i += 2;
                 break;
             default:
                 if (token->type == TT_Identifier && !expectName && streq(token->lexeme, "lambda")) break;

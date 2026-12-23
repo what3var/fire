@@ -79,7 +79,8 @@ arrays, buffers and strings have a `Count` (the same value as `Length`, which st
 Interface, richtig? Dann gebe ihnen Count"): an `int[]` is an `IReadOnlyList<int>`, a buffer an `IReadOnlyList<byte>`, a string an
 `IReadOnlyList<char>`, and `r.Count`, `r[i]` and `foreach` read them through the interface - also when the static type is lost (`any`: checked at
 run time) and with `is of IReadOnlyList<int>`. The element type is compared as for `IEnumerable<T>` (4.8): exactly that type for numbers, the width
-ignored (an `int[8] a[]` is an `IReadOnlyList<int>` - no type argument can name a width).
+ignored where the plain kind is wanted (an `int[8] a[]` is an `IReadOnlyList<int>`); an `IReadOnlyList<int[8]>` takes only an array of that
+width (23.12.2026).
 
 3.5 **Direct types** are not affected: `Animal a = dog` fits, `dog!Wolf` and `dog!Animal` are casts the compiler proves (no instruction),
 `animal!Wolf` is checked at run time (owner, Q1).
@@ -240,7 +241,7 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    that meant "an object" by it (the ownership of `List`/`Dictionary`/`HashSet` with `Owns.Values`/`Owns.Keys`, the typed copy `__CopyArray`,
    `Math`'s `Numbers`, `NativeHandle.Arg`, `http.rpc`'s `IsArray` and `FromItems`) ask the run time `__EnvCall(16, x)` (an object) instead;
    dictionary keys keep `is of class` (a living array or buffer is no `IEquatable` and is hashed by its reference as before); a cast between
-   type arguments that never meet (`TC013`) stays a warning in lax and an error in strict, like every cast that can never succeed (point 3, decided 21.12.2026); a `byte` type argument is an `int` at run time (the type texts carry no width), so through `any` a buffer
+   type arguments that never meet (`TC013`) stays a warning in lax and an error in strict, like every cast that can never succeed (point 3, decided 21.12.2026); read as an enumeration a buffer or a narrow array is also one of the plain kind (a `byte` type argument was an `int` at run time until 23.12.2026; a `List<byte>` is no `List<int>` since then), so through `any` a buffer
    passes for an `IEnumerable<int>` that the type checker refuses; units of array elements are not compared at run time (R5, phase 4).
 3. **Widths and conversions** (breaks): narrowing needs `!` or `$`; `!` throws where it cut; no conversion inside containers; `byte b[] =
    intArray` → `copy!`. Migration: mostly `platform/`, `packages/devices`, samples for microcontrollers.
@@ -318,7 +319,7 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    21.12.2026): `x:unit` and a unit cast of a value from `any` convert across dimensions (`5kg` → `5000cm`) exactly as the compiler does for
    `5kg:cm` (SPEC 3.1: `:` never fails); where the compiler knows both units and they are of different dimensions, plain `:` is the warning `TC053`
    in lax and strict mode (`::` relabels, a value without a unit, the target `unitless` and a value from `any` are not warned; cases
-   `types/3190`-`3191`, `native/5641`). A `byte` type argument is still an `int` at run time (the type texts carry no width); the overload ranking ranks by the full type of each parameter
+   `types/3190`-`3191`, `native/5641`). A `byte` type argument was an `int` at run time then (the type texts carried no width; they do since 23.12.2026, SPEC 5.4.3); the overload ranking ranks by the full type of each parameter
    since 22.12.2026 ([ARRAY_OVERLOADS](ARRAY_OVERLOADS.md), SPEC 5.4.3: arrays by their element type, type arguments, lambda signatures, units; feature
    level 4 `FullTypeOverloads`; cases `native/5657`-`5663`, `types/3221`-`3224`), and constraints of type parameters still compare by names.
    *Since 22.12.2026* (DECISIONS Nachtrag 22.12.2026 (5), (3), (2), (6)) *R4 is whole*: a lambda carries the types of its parameters and of
@@ -328,8 +329,10 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    carry the unit, the type arguments, the lambda type of their elements and `class`, and are overloads by them; an array without an element
    type fits only `any[]` (no exception), `any[]` and `int[]` are strict both ways, `generic X` inside another type is compared at every
    depth, and an `in T` takes the `any` of a fresh object; a literal for a `string[]` holds only strings; `return` with a value in a method
-   declared `undefined` is `TC003` (cases `native/5671`-`5678`, `types/3225`-`3230`). Still open: the width and the unit of a number inside
-   a type argument at run time (`List<byte>`), constraints by name, the unit of the numbers inside an array of arrays.
+   declared `undefined` is `TC003` (cases `native/5671`-`5678`, `types/3225`-`3230`). Built on 23.12.2026: the width and the unit of a number that
+   is a type argument at run time (`List<byte>` is no `List<int>`, a store into its `T` through `any` checks the width; SPEC 5.4.3, feature
+   level 7, case `native/5682`). Still open: constraints by name, the unit of the numbers inside an array of arrays, the width of the numbers
+   of an array inside a type argument.
 5. **Docs**: SPEC (1, 3.1, 5.1, 5.8, 8.2, 8.4, 8.5), TYPES, errors.md (new codes), the editor (highlighting of `$`, completion after `!`/`$`),
    then TYPING.md loses its "not built yet".
    **Done** (21.12.2026): the docs - SPEC 3.1 (feature level 2 of the checking casts), 5.1 (an `out T` reader takes arrays too, the typed copy),

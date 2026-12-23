@@ -334,6 +334,22 @@ Stand: `Linq.Repeat` ist `public` (22.12.2026). Vorschlag zu `is temporary`: [IS
 Nachtrag (4)). Die Zusammenstellung zu Punkt 5: [TYPE_RELATION_EXCEPTIONS](spec/TYPE_RELATION_EXCEPTIONS.md). Die Punkte 1 bis 4
 der Typisierung sind eingereiht (nach den Überladungen), die Prüfungen von spark und die Typen in Solutions sind in Arbeit.
 
+**Umgesetzt (23.12.2026), Punkt 2 der Typisierung** ("Das müssen wir noch angehen"): Eine Zahl als Typargument behält zur Laufzeit Breite und
+Einheit. Der Text des Typarguments trägt sie (`byte`, `int[16]`, `float[32]:m`; Feature-Stufe 7, BYTECODE): `List<byte>` ist kein `List<int>`
+mehr - für `is of`, den Cast, einen Parameter und die Wahl der Überladung (`F(List<int>)` neben `F(List<byte>)` ist kein E4000 mehr). Was über
+`any` in ein `T` eines solchen Objekts kommt, muss in die Breite passen (die `ArgumentException` der geprüften Wandlung; ein `float` wird auf
+`float[32]` gerundet; die Einheit wird vorher angepasst). VM und nativer Code stimmen überein (Fall `native/5682`). Geblieben: Ein schmales
+Array oder ein Puffer ist als Aufzählung weiterhin auch eine der einfachen Art (`byte[]` ist `IEnumerable<byte>` und `IEnumerable<int>`; `T`
+ist `out`) - ein `List<byte>` dagegen ist kein `IEnumerable<int>`; `new T[n]` in der Klasse bleibt ein Array der einfachen Art; die Breite der
+Zahlen eines Arrays in einem Typargument (`List<int[8][]>`) kennt die Laufzeit weiter nicht (bleibt E4000).
+Dazu gehört: Der Typprüfer vergleicht die Breite jetzt auch (`List<int> l = new List<int[16]>()` ist `TC001`, vorher ging es durch); `int[64]` und
+`float[64]` sind die einfache Art. Das `T` von `class extends T[]`, eines `T a[]` und eines `IEnumerable<T>` ist der Elementtyp des Arrays mit
+Breite und Einheit (Puffer: `byte`, nicht mehr `int`; `float:m a[]`: `float:m`, vorher unbekannt): `bytes.ToList()` ist zur Laufzeit ein
+`List<byte>`, `ints.ToList()` über eine generische Methode ein `List<int>` (vorher `List<int : any>`). `T is of int` fragt nach der Art und bleibt
+für jede Breite wahr. Folge für `linq`: `T Sum()` ist an die Breite gebunden - `[200, 100]` als `byte[]` wirft bei `Sum()` ("300 does not fit
+'byte'"), `Sum(b => b!int)` summiert breit. `x is of List<float:km/h>` (zusammengesetzte Einheit im Typargument) wird jetzt gelesen. Fälle
+`native/5682`, `types/3236`.
+
 **Nachtrag des Besitzers zu den Prüfungen von spark, 22.12.2026** (wörtlich): **"Wichtig ist, dass wir bei den Tests die fehlenden Features
 nachliefern, statt sie zu entfernen. Nur wenn es keinen sinn macht, sollten wir es evtl nochmal absprechen."**
 
@@ -645,7 +661,7 @@ Grenzen: Arrays ab Rang 2 und `T a[]` eines Typparameters behalten die alte Rege
 2: was heißt bisherige Regel in dem Fall genau?
 3: wenn sich die Warnungen lösen lassen, mach das bitte"**
 
-Stand: (1) bleibt wie gebaut. (3) die 14 Warnungen werden behoben, in Arbeit. (2) beantwortet, Entscheidung offen. Gemessen: ein Startwert, der
+Stand: (1) bleibt wie gebaut. (3) die 14 Warnungen sind behoben (23.12.2026). (2) beantwortet, Entscheidung offen. Gemessen: ein Startwert, der
 als "kann undefined sein" deklariert ist (Feld `int length`, Methode `int F()`), macht das `var` schon heute zu "kann undefined sein" (`TC022`).
 Ist der Typ des Startwerts unbekannt (`any`), ist das `var` ein `any` und wird gemeldet (`TC019`, strikt ein Fehler). Still bleibt das Element
 eines normalen Arrays (`var n = x[0]` mit `int x[]`, ebenso `int n = x[0]`): in ein `defined int` ohne Meldung, die Laufzeit wirft bei
@@ -656,8 +672,20 @@ eines normalen Arrays (`var n = x[0]` mit `int x[]`, ebenso `int n = x[0]`): in 
 **Antwort des Besitzers, 23.12.2026** (wörtlich): **"Undefined an defined sollte werfen, wenn ich mich nicht irre. Also sollten wir zumindest
 warnen, wenn nicht sogar einen Fehler melden"**
 
-Stand: nicht gebaut, eingereiht. Umsetzung wie bei Feldern und Methodenergebnissen, die `undefined` sein können: `TC022`, lax eine Warnung,
-strikt ein Fehler.
+**Umgesetzt (23.12.2026):** ein Element eines normalen Arrays (`x[0]`, die Variable eines `foreach` darüber) gilt als "kann undefined sein", wie ein
+Feld `int length` oder eine Methode `int F()`: `TC022`, wo ein definierter Wert gebraucht wird, lax eine Warnung, strikt ein Fehler - direkt gelesen,
+durch ein `var` oder durch eine deklarierte normale Variable (`int f = x[1]`). Für Zahlen, `bool`, `char` und Enums; für Strings und Objekte wird
+nichts gemeldet, wie bei Feldern. Elemente eines `defined T[]`, eines `var`-Literals, das defined bleibt, und von Byte- und Word-Puffern bleiben
+definiert. Wege hinaus: `defined int x[]`, `x[0] ?? 0`, nach einer Prüfung `trust x[0]`. Eine Prüfung allein (`if (n != undefined)`) genügt der
+Typprüfung nicht, das war auch bei Feldern so.
+
+- **Gemessen:** 136 neue `TC022` in den 233 Projekten des Repositorys, alle in laxen Projekten, in strikten keine. Alle behoben: Felder, lokale
+  Arrays und Rückgabetypen, deren Elemente immer gesetzt sind, sind jetzt `defined` (`ui`, `ui.code`, `ui.docking`, `windows`, `circuits`,
+  `circuits.ui`, `assistant`, spark `services`, `blocks`, `mesh`, `pixel`, das Beispiel AudioFuzz). In Paketen liefern damit `Window.Size()`,
+  `Position()`, `WorkArea()`, `PointerWorkArea()`, `Circuits.Symbols.AxisEnd` und die Messmethoden von `Circuits.Scope` ein `defined int[]` bzw.
+  `defined float[]`. In `SetRegions` (`ui.code`) steht eine Prüfung mit `trust`.
+- **Nicht gebaut, Frage an den Besitzer:** Elemente einer `List<int>` und Werte eines `Dictionary<string, int>` (`l[0]`, `d["a"]`, `foreach`) sind
+  weiter still, obwohl sie `undefined` halten können und die Laufzeit dann genauso wirft. Dieselbe Regel dort gäbe 346 weitere Warnungen.
 
 **Nachfrage:** linq um `IOrderedEnumerable<T>`, `ThenBy`/`ThenByDescending`, `Order()`/`OrderDescending()` und verzögertes Sortieren wie in C#
 erweitern?
