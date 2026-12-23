@@ -232,8 +232,9 @@ The surface edits the overview; every change goes into the text of the document 
 - A double click on a container that shows a document (`src=`) opens the document.
 - **Esc** clears the selection; a click on the empty surface does, too. **Delete** deletes the selected container with everything in it.
 - A **todo list shown in a container** (`src="todo.md"`, any Markdown file): a click on the box of a task moves it on as in the Todo window - open, in progress, done,
-  open; a blocked one becomes open - and **writes that file**: only the mark of the line changes, the line endings stay. The overview itself does not change, so the
-  click is no undo step of the overview (Ctrl+Z does not take it back; click on until the mark is the old one). It also works in the view *Preview* and in an overview
+  open; a blocked one becomes open - and **writes that file**: only the mark of the line changes, the line endings stay. The overview itself does not change;
+  Ctrl+Z and Ctrl+Y in it take the click back in that file and do it again, as long as the task there is still as the click left it (else nothing changes and the
+  status bar says so). It also works in the view *Preview* and in an overview
   that is read only. When the file is open as a document, the document follows at once; while that document has unsaved changes nothing is written and the status bar
   says *... has unsaved changes in its document: save it first, then it can be changed from here.* When the file is not as it is shown any more (another program
   changed it), nothing is written either: the surface reads it again (*... changed meanwhile: it was read again.*). The Todo window follows when it shows the same file.

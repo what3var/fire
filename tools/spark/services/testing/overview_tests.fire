@@ -360,4 +360,14 @@ class OverviewTests {
     }
 
     static string Set(string line, List<string> values) { return Spark.Services.OverviewSource.SetAttributes(line, values) }
+
+    [Test "a tick taken back (OverviewSource.ReplaceTask): the line where it was, else the only one like it; none or several: nothing"]
+    undefined ReplaceTask() {
+        var t = "- [x] a\r\n- [x] b\r\n- [x] a\r\n"
+        Testing.Assert.AreEqual("- [x] a\r\n- [x] b\r\n- [/] a\r\n", Spark.Services.OverviewSource.ReplaceTask(t, 2, "- [x] a", "- [/] a"))
+        Testing.Assert.AreEqual("- [x] a\r\n- [/] b\r\n- [x] a\r\n", Spark.Services.OverviewSource.ReplaceTask(t, 0, "- [x] b", "- [/] b"), "it moved")
+        Testing.Assert.IsTrue(Spark.Services.OverviewSource.ReplaceTask(t, 1, "- [x] a", "- [/] a") == undefined, "two could be meant")
+        Testing.Assert.IsTrue(Spark.Services.OverviewSource.ReplaceTask(t, 0, "- [/] a", "- [ ] a") == undefined)
+        Testing.Assert.AreEqual("- [ ] z", Spark.Services.OverviewSource.ReplaceTask("- [x] z", 5, "- [x] z", "- [ ] z"), "the last line without an end")
+    }
 }

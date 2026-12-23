@@ -482,6 +482,31 @@ namespace Spark.Services {
             return text.Substring(0, start) + OverviewSource.SetTaskMark(row, next) + text.Substring(end)
         }
 
+        /// The text with the task line `from` made `to` again (undo and redo of a tick): the line at `line` (from 0) when it still is `from`, else the only one of
+        /// the text that is (lines came or went above it). Nothing else changes. undefined: no such line, or several that could be meant.
+        public static string ReplaceTask(string text, int line, string from, string to) {
+            if (text == undefined || from == undefined || to == undefined) { return undefined }
+            var start = 0
+            var found = -1
+            var count = 0
+            for (var row = 0; start <= text.Length; row = row + 1) {
+                var end = text.IndexOf("\n", start)
+                if (end < 0) { end = text.Length }
+                var stop = end > start && text.Substring(end - 1, 1) == "\r" ? end - 1 : end
+                if (text.Substring(start, stop - start) == from) {
+                    count = count + 1
+                    found = start
+                    if (row == line) {
+                        count = 1
+                        break
+                    }
+                }
+                start = end + 1
+            }
+            if (count != 1) { return undefined }
+            return text.Substring(0, found) + to + text.Substring(found + from.Length)
+        }
+
         // Where the mark of a task stands in a line (the character after "["), -1: the line is no task: the quote marks, the indentation, a bullet (- * +) or
         // a number with . or ), a space, then "[m]" and a space or the end.
         static int TaskMarkAt(string line) {
