@@ -191,7 +191,8 @@ their reports, the debugger's client, the programs of the previews, and the mode
   open; what *New Project...* proposes then) - the project goes into a sub-folder of that solution and into its `projects`, the solution stays open -, or *Project
   without a solution* - the folder of the project alone. Where: **`<home>/spark/<Name>`** (Windows: `%USERPROFILE%\spark\<Name>`; the folder spark has its templates
   and samples in). The folder **follows the name** as long as you have not written one of your own (emptying the field makes it follow again); a project that is added
-  to the open solution goes into the solution's folder, the field is fixed then. The line below the field names the files that are made; missing folders are made. A
+  to the open solution goes into the solution's folder, the field is fixed then. ***Browse...*** beside the field opens spark's folder dialog: the new folder
+  is made in the one that is chosen, with the name, which it goes on following; a folder that has the name already is the location itself. The line below the field names the files that are made; missing folders are made. A
   name you wrote stays when another template is chosen.
 - **Options** (*Tools > Options...*; also from the end of the setup wizard): the settings of spark for this machine. At the left the **areas under the headings of
   their categories** (22.12.2026): a heading (*APPLICATION*, *TOOLS*, *EDITORS*, *EXTENSIONS*) is a caption - it cannot be chosen -, the areas of the category stand

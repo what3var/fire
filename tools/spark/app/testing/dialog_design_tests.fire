@@ -44,6 +44,23 @@ class DialogDesignTests {
         Testing.Assert.AreEqual("Terminal", d.List.Titles[d.Ids.IndexOf("Project/Terminal")])
         Testing.Assert.AreEqual(d.List.Descriptions[d.Ids.IndexOf("Project/Terminal")], d.About.Text)
         SparkShots.Check(w, "new-project")
+        // Browse...: the folder the new one is made in - the name is added and still followed; a folder that has the name already is the location itself
+        w.Answer = "/home/me/other"
+        d.BrowseButton.OnClick()
+        Testing.Assert.AreEqual("/home/me/other/Rocket", DialogDesignTests.Slashes(d.Folder.Text))
+        d.NameBox.Text = "Rocket2"
+        d.Follow()
+        Testing.Assert.AreEqual("/home/me/other/Rocket2", DialogDesignTests.Slashes(d.Folder.Text))
+        w.Answer = "/home/me/made/Rocket2"
+        d.BrowseButton.OnClick()
+        Testing.Assert.AreEqual("/home/me/made/Rocket2", DialogDesignTests.Slashes(d.Folder.Text))
+        Testing.Assert.IsTrue(d.FolderTouched)
+        w.Answer = "/home/me/spark"
+        d.BrowseButton.OnClick()
+        w.Answer = undefined
+        Testing.Assert.IsFalse(d.FolderTouched)
+        d.NameBox.Text = "Rocket"
+        d.Follow()
         // a project alone: its own folder, nothing above it
         d.SetKind("alone")
         Testing.Assert.AreEqual("/home/me/spark/Rocket", DialogDesignTests.Slashes(d.Folder.Text))
@@ -84,6 +101,7 @@ class DialogDesignTests {
         e.Follow()
         Testing.Assert.AreEqual(DialogDesignTests.Slashes(IO.Path.Combine(dir, "work")), DialogDesignTests.Slashes(e.Folder.Text))
         Testing.Assert.IsTrue(e.Folder.ReadOnly)
+        Testing.Assert.IsFalse(e.BrowseButton.Enabled, "the place is fixed")
         e.Press("ok")
         Testing.Assert.IsTrue(w.OpenDialog == undefined, e.Problem.Text)
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "work", "Engine", "Engine.fireproj")))
@@ -95,6 +113,7 @@ class DialogDesignTests {
         Testing.Assert.AreEqual("solution", f.Kind)
         f.SetKind("alone")
         Testing.Assert.IsFalse(f.Folder.ReadOnly)
+        Testing.Assert.IsTrue(f.BrowseButton.Enabled)
         f.List.SelectedIndex = f.Ids.IndexOf("Project/Terminal")
         f.Chosen()
         f.NameBox.Text = "Solo"
