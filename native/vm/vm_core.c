@@ -1534,22 +1534,23 @@ static const TArg* vmTArgOfNested(Vm* vm, VmFrame* fr, const char* s, size_t len
     return r ? vmTArgNamed(vm, r) : NULL;
 }
 static TArgs vmTArgsOf(Vm* vm, VmFrame* fr, const char* text) {
-    const TArg* items[16];
+    const TArg* items[64];
     uint32_t n = 0;
     const char* s = text;
-    if (!text) return NULL;
-    while (*s && n < 16) {
+    if (!text || !*text) return NULL;
+    /* (one entry per type parameter, NULL for one that is not known here - the last one too, "Dog|": the guards read the entry of their type parameter) */
+    for (;;) {
         const char* e = strchr(s, '|');
         size_t len = e ? (size_t)(e - s) : strlen(s);
         const TArg* ta = NULL;
         if (len && s[0] != '$' && memchr(s, '$', len)) ta = vmTArgOfNested(vm, fr, s, len);
         else if (len && s[0] == '$') ta = vmTArgOfToken(vm, fr, s, len);
         else if (len) ta = vmTArgNamed(vm, vmIntern(vm->prog, s, len));
+        if (n == sizeof items / sizeof items[0]) return NULL;   /* (more than any program has: none is known) */
         items[n++] = ta;
         if (!e) break;
         s = e + 1;
     }
-    if (!n) return NULL;
     {
         TArgs r = internTArgsN(items, n);
         struct VmTArgsLen* l;

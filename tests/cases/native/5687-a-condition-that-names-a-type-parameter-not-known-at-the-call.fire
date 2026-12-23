@@ -1,0 +1,34 @@
+// a type argument the call does not know (its value came as 'any') is not checked: the last one, too - it read past the list of the type arguments (VM)
+class Dog { }
+class M { public static string Two<A, B>(A a, B b) where B is of A { return "ran" } }
+any s = "Ann"
+try { print("Two " + M.Two(new Dog(), s)) } catch (e) { print("Two " + e.Message) }
+class Pup : Dog { }
+class N { public static string Rev<A, B>(A a, B b) where A is of B { return "ran" }
+  public static string Two<A, B>(A a, B b) where B is of A { return "ran" }
+  public static string Li<A, B>(A a, B b) where B is of List<A> { return "ran" }
+  public static string Self<A>(A a) where A is of A { return "ran" }
+  public static string Three<A, B, C>(A a, B b, C c) where C is of B where B is of A { return "ran" } }
+class Box<T> { public T v; construct(T v) { this.v = v }
+  public string In<U>(U u) where U is of T { return "ran" } }
+any d = new Dog(); any p = new Pup(); any n = 5; any u = undefined
+try { print("Rev " + N.Rev(s, new Dog())) } catch (e) { print("Rev " + e.Message) }
+try { print("Rev2 " + N.Rev(d, s)) } catch (e) { print("Rev2 " + e.Message) }
+try { print("Two " + N.Two(d, p)) } catch (e) { print("Two " + e.Message) }
+try { print("Two2 " + N.Two(p, d)) } catch (e) { print("Two2 " + e.Message) }
+try { print("Two3 " + N.Two(n, s)) } catch (e) { print("Two3 " + e.Message) }
+try { print("Two4 " + N.Two(u, u)) } catch (e) { print("Two4 " + e.Message) }
+try { print("Li " + N.Li(d, s)) } catch (e) { print("Li " + e.Message) }
+try { print("Self " + N.Self(s)) } catch (e) { print("Self " + e.Message) }
+try { print("Three " + N.Three(d, p, s)) } catch (e) { print("Three " + e.Message) }
+any b = new Box<Dog>(new Dog())
+try { print("In " + b.In(s)) } catch (e) { print("In " + e.Message) }
+try { print("In2 " + b.In(p)) } catch (e) { print("In2 " + e.Message) }
+class Many { public static string T3<A, B, C>(A a, B b, C c) { return "ran" } public static string C3<A, B, C>(A a, B b, C c) where C is of B where B is of A { return "ran" } }
+class Pair<K, V> { public K k; public V v; construct(K k, V v) { this.k = k; this.v = v } public V Get(V d) { return d } }
+class Mk { public static any P<K, V>(K k, V v) { return new Pair<K, V>(k, v) } }
+
+print(Many.T3(new Dog(), s, n)); print(Many.C3(new Dog(), s, n)); print(Many.C3(s, new Dog(), n))
+any q = Mk.P(new Dog(), s); print(q.v + " " + q.Get(n))
+try { q.k = 5; print("stored") } catch (e) { print(e.Message) }
+q.v = 5; print(q.v)
