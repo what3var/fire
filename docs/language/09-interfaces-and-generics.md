@@ -417,6 +417,7 @@ print(k is generic Kennel)   // True (`k is of Kennel<Dog>` tests the type argum
 
 - `where T is of Name` - `T` is the class/interface `Name` or derives from it. A whole type can stand there: `is of IEnumerable<int>`, `is of int[]`,
   another type parameter (`class Pair<A, B> where B is of A`). `is of float` takes every width and unit of a `float`, but no `int`.
+  For a generic type with whatever type arguments write `generic`: `where T is of generic IEnumerable` takes every list, array and string.
 - `where T is in "mm"` - `T` is a unit of the same dimension as `mm`.
 - `where T is of float : is in "mm"` - both; `where T is of Dog, is of Cat` - one of them.
 

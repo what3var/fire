@@ -8088,8 +8088,6 @@ static FcTypeConstraint* ParseOneTypeConstraint(FcParser* p) {
     if (!MatchWord(p, "is")) Error(p, "Expected 'is' in a where condition", Peek(p));
     if (MatchWord(p, "of")) {
         FcToken* first = Peek(p);
-        if (GenericAhead(p, 0))
-            Error(p, S(p, "'is of generic %s' is no condition of a type parameter - write 'is of %s' (whatever type arguments) or 'is of %s<...>' (these)", PeekAt(p, 1)->lexeme, PeekAt(p, 1)->lexeme, PeekAt(p, 1)->lexeme), first);
         if (DefinedAhead(p, 0))
             Error(p, S(p, "'is of defined %s' is no condition of a type parameter - 'defined' belongs to variables, parameters, fields, properties and return types", PeekAt(p, 1)->lexeme), first);
         tc->kind = TCK_IsOf;
@@ -23961,12 +23959,11 @@ static const FcST* InferClassOperator(FcTC* t, FcBinaryOp op, const char* symbol
 /* ---- the `where` conditions of a type parameter (SPEC 5.8, TYPING 4) ----
  * Compared by the type relation, not by name: the condition is a whole type (`is of IEnumerable<int>`, `is of int[]`, `is of K` with another type parameter),
  * the argument too - an array is not its element type, a type parameter of the place counts as what its own conditions say. A plain value type in a
- * condition takes every width and unit of it (`is of float`: `float[32]`, `float:m`), nothing is converted (an `int` is no `float` here); a generic
- * class without type arguments (`is of List`) takes each of them. */
-/* Strict: written type arguments of a class (`new`, a base). Method: written at a call - an array and a string count as an `IEnumerable` without type
- * arguments there, as the run time of the method takes them. Inferred: found from the arguments of a call; what is not known is left to the run time.
- * Element: the element type of the array a method of `class extends T[]` is called on; what is not known is not checked. */
-enum { WM_Strict, WM_Method, WM_Inferred, WM_Element };
+ * condition takes every width and unit of it (`is of float`: `float[32]`, `float:m`), nothing is converted (an `int` is no `float` here);
+ * `is of generic List` takes a List with any type arguments, `is of generic IEnumerable` an array, a buffer and a string too. */
+/* Strict: written type arguments (`new`, a base, a declared type, a call). Inferred: found from the arguments of a call; what is not known is left to the run
+ * time. Element: the type argument of the receiver, for a method with a condition on it; what is not known is left to the run time. */
+enum { WM_Strict, WM_Inferred, WM_Element };
 static FcTypeParam* WhereParamOf(FcTC* t, const FcST* arg) {   /* the type parameter of the place an argument names (its conditions), NULL: not known here */
     const char* tp = arg->typeParam;
     const char* at;
@@ -24028,8 +24025,7 @@ static bool WhereIsOf(FcTC* t, const FcST* arg, const FcTypeConstraint* tc, FcDi
         case STK_Class: {
             FcList* params;
             if (arg->kind == STK_Array || arg->kind == STK_String) {
-                /* (an array is an `IEnumerable<int>`; the interface without type arguments takes a class that implements it - docs/spec/CONSTRAINTS.md 2) */
-                if (want->args == NULL) return (mode == WM_Method || mode == WM_Inferred) && IsEnumerableName(t, want->cls);
+                if (want->args == NULL) return IsEnumerableName(t, want->cls);   /* (`is of generic IEnumerable`: an array is an `IEnumerable<int>`) */
                 return TypeFits(t, arg, want);
             }
             if (arg->kind != STK_Class) return false;
@@ -24151,7 +24147,7 @@ static void CheckWhereOfCall(FcTC* t, FcCallExpr* c, FcMethodDecl* method, FcDic
         for (i = 0; i < method->typeParams->count; i++) {
             const FcTypeParam* tp = (const FcTypeParam*)method->typeParams->items[i];
             const FcTypeRef* ref = c->typeArgs && i < c->typeArgs->count ? (const FcTypeRef*)c->typeArgs->items[i] : NULL;
-            if (!fcDictTry(map, tp->name, &found) || WhereMet(t, tp, (const FcST*)found, ref, map, ref == NULL ? WM_Inferred : WM_Method) || !WhereOnce(t, c)) continue;
+            if (!fcDictTry(map, tp->name, &found) || WhereMet(t, tp, (const FcST*)found, ref, map, ref == NULL ? WM_Inferred : WM_Strict) || !WhereOnce(t, c)) continue;
             ReportError(t, TC_WhereCode, TF(t, "Type argument '%s' for type parameter '%s' of '%s' does not satisfy any of the 'where' conditions (%s)",
                 ref ? WhereRefString(t, ref) : WhereArgText(t, (const FcST*)found), tp->name, method->name, WhereText(t, tp)), c->h.line);
         }
@@ -26039,7 +26035,7 @@ static void CheckLambdaReturnTypes(FcTC* t, FcStmt* stmt) {
  * type of an object of X with whatever type arguments. A name that also has a non-generic class (`Box` beside `Box<T>`, SPEC 5.8) means that one. Not
  * checked: the element class of an array cast, an array test and `new X[n]` (their syntax takes no type arguments), a static access (`List.Of(...)`:
  * no type). */
-enum { TA_Declared, TA_New, TA_Base, TA_Cast, TA_IsOf, TA_Skip };
+enum { TA_Declared, TA_New, TA_Base, TA_Cast, TA_IsOf, TA_Where, TA_Skip };
 typedef struct FcTypeArgsWalk { FcTC* t; int line; FcDict kinds; FcDict done; } FcTypeArgsWalk;
 static FcList* TaTypeParams(FcTC* t, const char* name) {
     FcClassDecl* cd = (FcClassDecl*)fcDictGet(t->classes, name);
@@ -26105,6 +26101,10 @@ static void TaName(FcTypeArgsWalk* k, const char* written, FcList* namespaces, b
                 ReportError(t, TC_TypeArgsRequiredCode, TF(t, "'x!%s': '%s' is a generic %s - write 'x!%s' (the cast checks the type arguments), or 'x!generic %s' for one with whatever type arguments",
                     plain, plain, what, withInt, plain), k->line);
                 break;
+            case TA_Where:
+                ReportError(t, TC_TypeArgsRequiredCode, TF(t, "'is of %s': '%s' is a generic %s - a condition is written 'is of generic %s' for one with whatever type arguments, or 'is of %s' for one with these",
+                    plain, plain, what, plain, withInt), k->line);
+                break;
             case TA_IsOf:
                 ReportError(t, TC_TypeArgsRequiredCode, TF(t, "'is of %s': '%s' is a generic %s - write 'is generic %s' for one with whatever type arguments, or 'is of %s' for one with these",
                     plain, plain, what, plain, withInt), k->line);
@@ -26145,6 +26145,19 @@ static void TaTypeDeep(FcTypeArgsWalk* k, const FcTypeRef* tr) {
     if (tr->typeArgs) for (i = 0; i < tr->typeArgs->count; i++) TaTypeDeep(k, (const FcTypeRef*)tr->typeArgs->items[i]);
 }
 static void TaMark(FcTypeArgsWalk* k, const FcTypeRef* tr, int kind) { if (tr && !fcDictHas(&k->kinds, tr)) fcDictPut(&k->kinds, tr, (void*)(intptr_t)(kind + 1)); }
+/* the types of the `where` conditions (the walk does not go there) */
+static void TaWhere(FcTypeArgsWalk* k, const FcTypeParam* tp) {
+    int g, i;
+    if (tp == NULL) return;
+    for (g = 0; g < tp->constraintGroups->count; g++) {
+        FcList* l = ((FcTypeConstraintGroup*)tp->constraintGroups->items[g])->constraints;
+        for (i = 0; i < l->count; i++) {
+            const FcTypeConstraint* tc = (const FcTypeConstraint*)l->items[i];
+            if (tc->kind == TCK_IsOf) { TaMark(k, tc->type, TA_Where); TaTypeDeep(k, tc->type); }
+        }
+    }
+}
+static void TaWheres(FcTypeArgsWalk* k, FcList* typeParams) { int i; if (typeParams) for (i = 0; i < typeParams->count; i++) TaWhere(k, (const FcTypeParam*)typeParams->items[i]); }
 static void TypeArgsVisit(void* self, FcNodeTag tag, void* node) {
     FcTypeArgsWalk* k = (FcTypeArgsWalk*)self;
     int i;
@@ -26161,6 +26174,8 @@ static void TypeArgsVisit(void* self, FcNodeTag tag, void* node) {
         else if (s->kind == SK_FieldDecl || s->kind == SK_ConstructorDecl || s->kind == SK_DestructorDecl || s->kind == SK_PropertyDecl || s->kind == SK_ClassDecl) {
             k->t->bodyTypeParams = NULL; k->t->bodyReceiverWhere = NULL;
         }
+        if (s->kind == SK_ClassDecl || s->kind == SK_InterfaceDecl) TaWheres(k, k->t->cls->typeParams);
+        else if (s->kind == SK_MethodDecl) { TaWheres(k, ((FcMethodDecl*)s)->typeParams); TaWhere(k, ((FcMethodDecl*)s)->receiverWhere); }
         if (s->kind == SK_ClassDecl) { FcList* b = ((FcClassDecl*)s)->baseRefs; if (b) for (i = 0; i < b->count; i++) TaMark(k, (const FcTypeRef*)b->items[i], TA_Base); }
         if (s->kind == SK_InterfaceDecl) { FcList* b = ((FcInterfaceDecl*)s)->baseRefs; if (b) for (i = 0; i < b->count; i++) TaMark(k, (const FcTypeRef*)b->items[i], TA_Base); }
         /* (the variable of a pattern has the type of its test, which is checked there) */

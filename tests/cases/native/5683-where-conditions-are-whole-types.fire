@@ -5,7 +5,7 @@ class Bf<T> where T is of float { public T v }
 class Ba<T> where T is of float[] { public T v }
 class Be<T> where T is of IEnumerable<int> { public T v }
 class Bl<T> where T is of List<int> { public T v }
-class Bg<T> where T is of List { public T v }
+class Bg<T> where T is of generic List { public T v }
 class Bw<T> where T is of int[16] { public T v }
 class By<T> where T is of byte { public T v }
 class Bc<T> where T is of class { public T v }
@@ -21,7 +21,7 @@ class X2<U> : An<U> where U is of Dog { }
 class M {
     public static T Pick<T>(T a) where T is of Animal { return a }
     public static string All<T>(T a) where T is of IEnumerable<int> { return "all" }
-    public static string Len<T>(T a) where T is of IEnumerable { return "len" }
+    public static string Len<T>(T a) where T is of generic IEnumerable { return "len" }
     public static string Arr<T>(T a) where T is of int[] { return "arr" }
     public static int Two<A, C>(A a, C c) where C is of A { return 2 }
 }

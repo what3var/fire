@@ -1627,8 +1627,9 @@ within a group several conditions can be joined with `:`
 by the type relation with the whole type argument:
 
 - a class or an interface: itself and what derives from it or implements it. With type arguments (`is of List<int>`,
-  `is of IEnumerable<int>`) they have to fit too, by the declared variance (an `int[]` is an `IEnumerable<int>`); without
-  (`is of List`) every one fits. `is of class`: every class, interface and array.
+  `is of IEnumerable<int>`) they have to fit too, by the declared variance (an `int[]` is an `IEnumerable<int>`); `is of generic List`
+  takes a `List` with any type arguments, `is of generic IEnumerable` and `is of generic IReadOnlyList` also an array, a buffer and a `string`.
+  A generic type is named here like everywhere, with its type arguments or with `generic`: `is of List` is `TC045`. `is of class`: every class, interface and array.
 - `int`, `float`, `word`, `bool`, `char`, `string`: that kind, with every width and unit (`is of float` takes `float[32]` and
   `float:m`); with a width or a unit written, that one. Nothing is converted: an `int` is no `float` here, and a `float[]` is none either.
 - an array (`is of int[]`), a lambda type, an enum: that very type.

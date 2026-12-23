@@ -3152,8 +3152,6 @@ static FcTypeConstraint* ParseOneTypeConstraint(FcParser* p) {
     if (!MatchWord(p, "is")) Error(p, "Expected 'is' in a where condition", Peek(p));
     if (MatchWord(p, "of")) {
         FcToken* first = Peek(p);
-        if (GenericAhead(p, 0))
-            Error(p, S(p, "'is of generic %s' is no condition of a type parameter - write 'is of %s' (whatever type arguments) or 'is of %s<...>' (these)", PeekAt(p, 1)->lexeme, PeekAt(p, 1)->lexeme, PeekAt(p, 1)->lexeme), first);
         if (DefinedAhead(p, 0))
             Error(p, S(p, "'is of defined %s' is no condition of a type parameter - 'defined' belongs to variables, parameters, fields, properties and return types", PeekAt(p, 1)->lexeme), first);
         tc->kind = TCK_IsOf;

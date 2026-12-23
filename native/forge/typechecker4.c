@@ -1109,7 +1109,7 @@ static void CheckLambdaReturnTypes(FcTC* t, FcStmt* stmt) {
  * type of an object of X with whatever type arguments. A name that also has a non-generic class (`Box` beside `Box<T>`, SPEC 5.8) means that one. Not
  * checked: the element class of an array cast, an array test and `new X[n]` (their syntax takes no type arguments), a static access (`List.Of(...)`:
  * no type). */
-enum { TA_Declared, TA_New, TA_Base, TA_Cast, TA_IsOf, TA_Skip };
+enum { TA_Declared, TA_New, TA_Base, TA_Cast, TA_IsOf, TA_Where, TA_Skip };
 typedef struct FcTypeArgsWalk { FcTC* t; int line; FcDict kinds; FcDict done; } FcTypeArgsWalk;
 static FcList* TaTypeParams(FcTC* t, const char* name) {
     FcClassDecl* cd = (FcClassDecl*)fcDictGet(t->classes, name);
@@ -1175,6 +1175,10 @@ static void TaName(FcTypeArgsWalk* k, const char* written, FcList* namespaces, b
                 ReportError(t, TC_TypeArgsRequiredCode, TF(t, "'x!%s': '%s' is a generic %s - write 'x!%s' (the cast checks the type arguments), or 'x!generic %s' for one with whatever type arguments",
                     plain, plain, what, withInt, plain), k->line);
                 break;
+            case TA_Where:
+                ReportError(t, TC_TypeArgsRequiredCode, TF(t, "'is of %s': '%s' is a generic %s - a condition is written 'is of generic %s' for one with whatever type arguments, or 'is of %s' for one with these",
+                    plain, plain, what, plain, withInt), k->line);
+                break;
             case TA_IsOf:
                 ReportError(t, TC_TypeArgsRequiredCode, TF(t, "'is of %s': '%s' is a generic %s - write 'is generic %s' for one with whatever type arguments, or 'is of %s' for one with these",
                     plain, plain, what, plain, withInt), k->line);
@@ -1215,6 +1219,19 @@ static void TaTypeDeep(FcTypeArgsWalk* k, const FcTypeRef* tr) {
     if (tr->typeArgs) for (i = 0; i < tr->typeArgs->count; i++) TaTypeDeep(k, (const FcTypeRef*)tr->typeArgs->items[i]);
 }
 static void TaMark(FcTypeArgsWalk* k, const FcTypeRef* tr, int kind) { if (tr && !fcDictHas(&k->kinds, tr)) fcDictPut(&k->kinds, tr, (void*)(intptr_t)(kind + 1)); }
+/* the types of the `where` conditions (the walk does not go there) */
+static void TaWhere(FcTypeArgsWalk* k, const FcTypeParam* tp) {
+    int g, i;
+    if (tp == NULL) return;
+    for (g = 0; g < tp->constraintGroups->count; g++) {
+        FcList* l = ((FcTypeConstraintGroup*)tp->constraintGroups->items[g])->constraints;
+        for (i = 0; i < l->count; i++) {
+            const FcTypeConstraint* tc = (const FcTypeConstraint*)l->items[i];
+            if (tc->kind == TCK_IsOf) { TaMark(k, tc->type, TA_Where); TaTypeDeep(k, tc->type); }
+        }
+    }
+}
+static void TaWheres(FcTypeArgsWalk* k, FcList* typeParams) { int i; if (typeParams) for (i = 0; i < typeParams->count; i++) TaWhere(k, (const FcTypeParam*)typeParams->items[i]); }
 static void TypeArgsVisit(void* self, FcNodeTag tag, void* node) {
     FcTypeArgsWalk* k = (FcTypeArgsWalk*)self;
     int i;
@@ -1231,6 +1248,8 @@ static void TypeArgsVisit(void* self, FcNodeTag tag, void* node) {
         else if (s->kind == SK_FieldDecl || s->kind == SK_ConstructorDecl || s->kind == SK_DestructorDecl || s->kind == SK_PropertyDecl || s->kind == SK_ClassDecl) {
             k->t->bodyTypeParams = NULL; k->t->bodyReceiverWhere = NULL;
         }
+        if (s->kind == SK_ClassDecl || s->kind == SK_InterfaceDecl) TaWheres(k, k->t->cls->typeParams);
+        else if (s->kind == SK_MethodDecl) { TaWheres(k, ((FcMethodDecl*)s)->typeParams); TaWhere(k, ((FcMethodDecl*)s)->receiverWhere); }
         if (s->kind == SK_ClassDecl) { FcList* b = ((FcClassDecl*)s)->baseRefs; if (b) for (i = 0; i < b->count; i++) TaMark(k, (const FcTypeRef*)b->items[i], TA_Base); }
         if (s->kind == SK_InterfaceDecl) { FcList* b = ((FcInterfaceDecl*)s)->baseRefs; if (b) for (i = 0; i < b->count; i++) TaMark(k, (const FcTypeRef*)b->items[i], TA_Base); }
         /* (the variable of a pattern has the type of its test, which is checked there) */

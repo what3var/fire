@@ -13,7 +13,7 @@ interface IJ<U> : II<U> { }
 interface IK : II<string> { }
 class W1<U> { public any F() { return new Bf<U>() } }
 class W2<U> where U is of Dog, is of int { public any F() { return new An<U>() } }
-class W3<U> where U is of List { public any F() { return new Be<U>() } }
+class W3<U> where U is of generic List { public any F() { return new Be<U>() } }
 class X1 : Bf<string> { }
 class X2<U> : An<U> { }
 class M {
