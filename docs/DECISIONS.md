@@ -613,6 +613,16 @@ Abweichungen und offene Fragen an den Besitzer:
 Grenzen: Arrays ab Rang 2 und `T a[]` eines Typparameters behalten die alte Regel (innere Arrays werden an Ort und Stelle defined);
 `copy!defined int[] b` ergibt weiterhin kein defined-Array.
 
+**Antwort des Besitzers zu den drei Punkten, 23.12.2026** (wörtlich): **"1: genau so hätte ich es auch erwartet, das geht so.
+2: was heißt bisherige Regel in dem Fall genau?
+3: wenn sich die Warnungen lösen lassen, mach das bitte"**
+
+Stand: (1) bleibt wie gebaut. (3) die 14 Warnungen werden behoben, in Arbeit. (2) beantwortet, Entscheidung offen. Gemessen: ein Startwert, der
+als "kann undefined sein" deklariert ist (Feld `int length`, Methode `int F()`), macht das `var` schon heute zu "kann undefined sein" (`TC022`).
+Ist der Typ des Startwerts unbekannt (`any`), ist das `var` ein `any` und wird gemeldet (`TC019`, strikt ein Fehler). Still bleibt das Element
+eines normalen Arrays (`var n = x[0]` mit `int x[]`, ebenso `int n = x[0]`): in ein `defined int` ohne Meldung, die Laufzeit wirft bei
+`undefined`.
+
 **Nachfrage:** linq um `IOrderedEnumerable<T>`, `ThenBy`/`ThenByDescending`, `Order()`/`OrderDescending()` und verzögertes Sortieren wie in C#
 erweitern?
 
