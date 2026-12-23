@@ -87,6 +87,10 @@ entsteht kein Objekt vorher; eine Klasse, die sich selbst enthält (`class Node 
 `Box` ein Feld `T v` ohne Anfangswert hat und `N` keinen Konstruktor ohne Parameter; Methoden, die mit `undefined` "nichts da" melden (`TryReceive()`), dürfen
 das weiter, ihr Ergebnis zählt als "kann undefined sein". **Antwort des Besitzers, 23.12.2026** (wörtlich): **"Ja, so bauen"**
 
+**Vorschlag des Besitzers zu `TryReceive()`, 23.12.2026** (wörtlich): **"Zu der sache mit TryReceive folgender vorschlag: Man kann wiederum "undefined T"
+schreiben, um explizit zu definieren, dass der typ immer undefined sein kann."** Gemessen: die Schreibweise ist frei (`undefined int x` und `undefined T Try()` sind heute
+Syntaxfehler); nur `undefined lambda<int>` ist vergeben (ein Lambda ohne Rückgabewert) und bleibt es.
+
 Stand: nicht gebaut, eingereiht nach dem Rest der Typisierung. Gemessen: Zahlen, `bool`, `char`, Enums und Strings beginnen heute so (`0`, `False`, `""`, erster Wert);
 ein `defined K k` ohne Initialisierer ist auch dann `E4000`, wenn `K` einen Konstruktor ohne Parameter hat - das `new()` wäre neu.
 
