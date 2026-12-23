@@ -1566,6 +1566,8 @@ namespace SparkApp {
             // (the Todo window shows the file when it is its list)
             if (this.Todo != undefined && this.Todo.Path == full) { this.Todo.Refresh(false) }
             return ""
+        }
+
         // "Show Diff" of the question about a file that changed on the disk under changes of the editor: what is on the disk (-) and what the editor
         // holds (+) as a read-only document with the colours of a diff. The question stays open. The text of the diff ("": the same, or no such document).
         public string ShowReloadDiff(string path) {
