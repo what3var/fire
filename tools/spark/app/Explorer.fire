@@ -485,8 +485,7 @@ namespace SparkApp {
 
         // One button: its symbol, its name (the text of its row in the menu of the buttons that do not fit) and its tooltip (explorer.<id>.tip, else the name).
         UI.Docking.ToolStripButton AddTool(string id, UI.Geometry icon, undefined lambda action, bool isSwitch = false) {
-            var name = I18n.Text("spark", "explorer." + id)
-            var b = this.Tools.AddButton(name)
+            var b = this.Tools.AddButton("")
             // (the symbol was made for this button: the button keeps it)
             if (icon != undefined) {
                 icon.TakeTo(b)
@@ -495,9 +494,21 @@ namespace SparkApp {
             b.OnClick = take action
             b.ShowText = b.Icon == undefined
             b.Checkable = isSwitch
-            b.ToolTip = I18n.Has("spark", "explorer." + id + ".tip") ? I18n.Text("spark", "explorer." + id + ".tip") : name
             this.toolsById[id] = b
+            this.NameTool(id, b)
             return b
+        }
+
+        undefined NameTool(string id, UI.Docking.ToolStripButton b) {
+            b.Text = I18n.Text("spark", "explorer." + id)
+            b.ToolTip = I18n.Has("spark", "explorer." + id + ".tip") ? I18n.Text("spark", "explorer." + id + ".tip") : b.Text
+        }
+
+        // The language changed (Workbench.UseCulture): the names and tooltips of the buttons follow.
+        public undefined Retranslate() {
+            if (this.Tools == undefined) { return }
+            foreach (pair in this.toolsById) { this.NameTool(pair.Key, pair.Value) }
+            this.Tools.Invalidate()
         }
 
         // The tool bar (once): a tool strip as the first child of the panel - what does not fit into a narrow panel is a row of the menu at its end.

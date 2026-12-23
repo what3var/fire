@@ -81,7 +81,28 @@ Panel): bauen?
 
 **Antwort des Besitzers, 23.12.2026** (wörtlich): **"Bau die Knöpfe gerne ein. Doppelte Fehler fasse auch gerne zusammen."**
 
-Stand: nicht gebaut, in Arbeit.
+**Umgesetzt** (23.12.2026; Bedienung in [spark.md](tools/spark.md), "The tool bar of the solution explorer" und "Error List"):
+*Explorer-Knöpfe:* Die Leiste des Solution Explorers ist jetzt ein ToolStrip (im Code gebaut, `Explorer.MakeTools` - das Markup erlaubt einen
+ToolStrip nur im DockManager). Zu den sieben bisherigen Knöpfen kommen **Collapse All**, **Expand All** (wie im C#-spark: die Projektmappe bleibt
+offen, ein einzelnes Projekt ohne Mappe auch; die Auswahl wandert zur noch sichtbaren Zeile), **Track Active Document** als Schalter (Einstellung
+`explorerTrackActive`, wie *Show All Files* gemerkt; *Sync with Active Document* bleibt) und **Properties** (Projekt, Ordner, Verweise: der
+Eigenschaften-Dialog des Projekts; Mappe: was *Properties* im Menü der Mappe öffnet; Datei oder nichts: das Properties-Panel nach vorn) - mit vier
+neuen Symbolen in `spark-icons.ttf`. Das **Überlaufmenü** ist das des ToolStrips (der kleine Pfeil am Ende statt "…"): es gab es schon, es ging
+aber bei keiner Leiste auf - `RowWidth` der Einträge war privat, das Menü fragt jeden Eintrag danach, der Fehler kam aus `Root.Update`. Behoben in
+`packages/ui.docking` mit Pakettest (`OverflowMenuTests`). Bei der ersten Panelbreite (240) passen die sieben alten Knöpfe, die vier neuen stehen
+im Menü, bis das Panel breiter gezogen wird. **New Folder auf der Mappe oder einem Mappenordner** legt einen Mappenordner an (auf der Platte und
+in `folders` der `.firesln`); Mappenordner sind Zeilen vor den Projekten, ein Projekt liegt in der Zeile des Ordners über seinem eigenen (auch
+ohne Eintrag in `folders`, wie im C#-spark); ihr Menü: Add, Add folder, Open Folder, Remove Folder from Solution. Abweichungen vom C#-spark:
+die Reihenfolge der Knöpfe (die alten zuerst), *New Project* auf einem Mappenordner schlägt den Ordner nicht als Ort vor, und *Properties* der
+Mappe ist der Dialog des Startprojekts (so macht es das Menü der Mappe in der Fire-Fassung). Logik in `spark.services` (`SolutionFolders`,
+`ExplorerTree.StaysOpen`/`SelectedAfterCollapse`), Tests `ExplorerTreeTests`, `ExplorerToolbarTests` (Bilder `explorer-toolbar-wide.png`,
+`explorer-toolbar-narrow.png`).
+*Doppelte Fehler:* Die Fehlerliste und `get_diagnostics` zeigen einen Fund einmal (`Spark.Services.DiagnosticMerge`): gleiche Datei (ein
+relativer Pfad ist die Datei eines vollen Pfads, der mit ihm endet), Zeile, Code und Meldung, gleiche Spalte, wo beide eine haben (0 passt auf
+jede). Gezeigt wird der reichere Eintrag (Spalte und voller Pfad). Die Quellen behalten ihre Einträge - meldet die Analyse des Editors den Fund
+nicht mehr, bleibt die Zeile des letzten Builds bis zum nächsten Build, wie bisher. `McpTests.EndToEnd` prüft wieder streng: der Fund steht in
+der ersten Zeile und genau einmal; die wörtliche alte Erwartung (`Error E3000 main.fire:` als erste Zeile) gilt nicht mehr immer, weil der
+zusammengefasste Eintrag den vollen Pfad trägt, sobald `forge serve` ihn gemeldet hat. Tests: `DiagnosticMergeTests`, `F1Tests.OneRowPerFinding`.
 
 ### Nachtrag 22.12.2026 (7): Reste nach dem Aufräumen, Symbole für Farbe und Füllung
 

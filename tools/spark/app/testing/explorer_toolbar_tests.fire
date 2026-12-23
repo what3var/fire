@@ -335,5 +335,11 @@ class ExplorerToolbarTests {
         Testing.Assert.IsTrue(w.Explorer.TrackTool.IsChecked)
         w.Explorer.TrackTool.Click()
         Testing.Assert.IsFalse(w.Explorer.TrackActive)
+        // another language: the names of the buttons (the rows of the menu) and their tooltips follow
+        w.SetCulture("de")
+        Testing.Assert.AreEqual("Alle einklappen", w.Explorer.Tool("collapseAll").Text)
+        Testing.Assert.IsTrue(w.Explorer.Tool("track").ToolTip.StartsWith("Aktives Dokument verfolgen"), w.Explorer.Tool("track").ToolTip)
+        w.SetCulture("en")
+        Testing.Assert.AreEqual("Collapse All", w.Explorer.Tool("collapseAll").Text)
     }
 }
