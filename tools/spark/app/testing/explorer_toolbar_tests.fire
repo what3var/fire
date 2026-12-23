@@ -319,7 +319,7 @@ class ExplorerToolbarTests {
         Testing.Assert.IsTrue(names.IndexOf(I18n.Text("spark", "explorer.track")) >= 0 && names.IndexOf(I18n.Text("spark", "explorer.collapseAll")) >= 0, ",".Join(names))
         Testing.Assert.IsTrue(w.Explorer.TrackTool.InOverflow)
         Testing.Assert.IsFalse(w.Explorer.Tool("newFile").InOverflow)
-        // the menu opened: a row of it works as the button (the switch shows its tick)
+        // the menu opened: a row of it works as the button
         var mx = strip.Ax + strip.ActualWidth - 5
         var my = strip.Ay + strip.ActualHeight / 2
         w.UIRoot.MouseDown(1, mx, my)

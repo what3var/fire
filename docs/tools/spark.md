@@ -565,7 +565,7 @@ Above the tree of the Solution Explorer ([projects](projects.md)) a row of butto
 The two switches, *Show All Files* and *Track Active Document*, are kept in spark's settings and shown pressed while they are on.
 
 The bar is a tool strip: in a **narrow panel** the buttons that do not fit are rows of the menu behind the small arrow at its right end, with their
-names (a switch that is on has a tick there if it has no symbol; the symbols stay). At the first width of the panel the first seven buttons fit;
+names and symbols (the row of a switch that is on has a filled background, as its button). At the first width of the panel the first seven buttons fit;
 *Collapse All*, *Expand All*, *Track Active Document* and *Properties* are in the menu until the panel is made wider. (The menu of every tool strip
 works this way; it did not open at all before 12/2026 - the width of its rows could not be asked.)
 
