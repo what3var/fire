@@ -189,3 +189,55 @@ class CrowdedRowTests {
         root.Draw()
     }
 }
+
+// The menu of the items that do not fit into a strip (the button at its end): it opens with a row per item - button, separator, label -, a click on a row
+// runs the button and closes the menu. The error that this had (RowWidth of the items was private: the menu asks every item for it) came out of
+// Root.Update when the menu opened, so the menu was never laid out or painted.
+class OverflowMenuTests {
+    [Test "the menu of a strip that is too short: a row per item that does not fit, as wide as the widest; a click on a row runs its button and closes the menu"]
+    undefined OpensAndRuns() {
+        var root = DockShots.Root(220, 300)
+        var strip = new UI.Docking.ToolStrip("")
+        strip.ShowGrip = false
+        strip.Dock = UI.Dock.Top
+        var clicks = new List<string>()
+        strip.AddButton("first", func () on clicks => { this.Add("first") })
+        strip.AddButton("second", func () on clicks => { this.Add("second") })
+        strip.AddSeparator()
+        strip.AddLabel("a label")
+        strip.AddButton("a button with a long name", func () on clicks => { this.Add("long") })
+        var toggle = strip.AddButton("switch", func () on clicks => { this.Add("switch") })
+        toggle.Checkable = true
+        var panel = new UI.DockPanel(0, 0, 120, 300)
+        panel.Add(strip)
+        panel.Add(new UI.Label("what the strip belongs to"))
+        root.Add(panel)
+        // no OnFault: an exception of the layout or of the painting ends the test
+        root.Draw()
+        Testing.Assert.IsTrue(strip.OverflowItems.Count >= 3, "items that do not fit: " + strip.OverflowItems.Count + " strip " + strip.ActualWidth + " panel " + panel.ActualWidth)
+        Testing.Assert.IsTrue(toggle.InOverflow)
+        // a click on the button at the end opens the menu
+        var mx = strip.Ax + strip.ActualWidth - 5
+        var my = strip.Ay + strip.ActualHeight / 2
+        root.MouseDown(1, mx, my)
+        root.MouseUp(1, mx, my)
+        Testing.Assert.AreEqual(1, root.Popups.Count)
+        root.Draw()
+        root.Draw()
+        UI.Element menu = root.Popups[0]
+        Testing.Assert.IsTrue(menu.ActualWidth >= 120 && menu.ActualHeight > 40, "the menu is laid out: " + menu.ActualWidth + "x" + menu.ActualHeight)
+        foreach (item in strip.OverflowItems) {
+            Testing.Assert.IsTrue(item.ActualWidth == menu.ActualWidth - 4 && item.ActualHeight > 0, "a row fills the menu")
+        }
+        // a click on the row of the switch: it runs, is checked, and the menu closes
+        var rx = menu.Rx + toggle.Rx + toggle.ActualWidth / 2
+        var ry = menu.Ry + toggle.Ry + toggle.ActualHeight / 2
+        Testing.Assert.IsTrue(ry > strip.Ay + strip.ActualHeight, "the row is below the strip: " + ry + " menu " + menu.Rx + "," + menu.Ry + " " + menu.ActualWidth + "x" + menu.ActualHeight + " row " + toggle.Rx + "," + toggle.Ry + " strip " + strip.Ay + "+" + strip.ActualHeight)
+        root.MouseDown(1, rx, ry)
+        root.MouseUp(1, rx, ry)
+        Testing.Assert.AreEqual("switch", ",".Join(clicks))
+        Testing.Assert.IsTrue(toggle.IsChecked)
+        Testing.Assert.AreEqual(0, root.Popups.Count)
+        root.Draw()
+    }
+}

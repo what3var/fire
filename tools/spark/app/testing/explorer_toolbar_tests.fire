@@ -1,4 +1,5 @@
-// The tool bar of the Solution Explorer: the filter box, Sync with Active Document and Show All Files (Explorer.fire; the logic is tested in
+// The tool bar of the Solution Explorer: the filter box, Sync with Active Document, Track Active Document, Show All Files, Collapse All, Expand All,
+// Properties, New Folder on the solution (a folder of the solution) and the menu of what does not fit (Explorer.fire; the logic is tested in
 // spark.services: ExplorerTreeTests - the checks of the C# test program fire.Testing/ExplorerTests.cs). Headless, against the real forge.
 #import "testing"
 #import "filesystem"
@@ -120,5 +121,225 @@ class ExplorerToolbarTests {
         w.ExplorerShowAll(undefined)
         Testing.Assert.IsFalse(w.Explorer.ShowAllFiles)
         Testing.Assert.IsTrue(ExplorerMenuTests.Find(tree.Nodes, "out") == undefined && ExplorerMenuTests.Find(tree.Nodes, "i.js") == undefined)
+    }
+
+    [Test "Collapse All and Expand All: every project and folder closes, the solution stays open, the selection goes up to its project; Expand All opens all"]
+    undefined CollapseExpand() {
+        var sln = ExplorerMenuTests.Make("tb-fold")
+        var w = Fixture.Opened("expl-tb-fold", sln)
+        SparkShots.Settle(w)
+        var tree = w.solutionTree
+        UI.TreeNode top = tree.Nodes[0]
+        UI.TreeNode app = ExplorerMenuTests.Find(tree.Nodes, "App")
+        UI.TreeNode src = ExplorerMenuTests.Find(app.Children, "src")
+        src.Expanded = true
+        tree.SelectNode(ExplorerMenuTests.Find(src.Children, "util.fire"))
+        w.ExplorerCollapseAll(undefined)
+        Testing.Assert.IsTrue(top.Expanded, "the solution stays open")
+        Testing.Assert.IsFalse(app.Expanded || src.Expanded)
+        var folded = ExplorerToolbarTests.Texts(tree.Nodes).Substring(top.Text.Length)
+        Testing.Assert.IsTrue(folded.StartsWith("[App(") && folded.Contains("src(util.fire)") && folded.IndexOf("[", 1) < 0, folded)
+        Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("App.fireproj"), w.Explorer.Selected)
+        Testing.Assert.AreEqual(1, w.Explorer.SelectedValues.Count)
+        // a new plan keeps the folding
+        w.Explorer.Refresh()
+        SparkShots.Settle(w)
+        app = ExplorerMenuTests.Find(tree.Nodes, "App")
+        Testing.Assert.IsFalse(app.Expanded)
+        w.ExplorerExpandAll(undefined)
+        app = ExplorerMenuTests.Find(tree.Nodes, "App")
+        src = ExplorerMenuTests.Find(app.Children, "src")
+        UI.TreeNode lib = ExplorerMenuTests.Find(tree.Nodes, "Lib")
+        Testing.Assert.IsTrue(app.Expanded && src.Expanded && lib.Expanded)
+        top = tree.Nodes[0]
+        Testing.Assert.IsTrue(ExplorerToolbarTests.Texts(tree.Nodes).Substring(top.Text.Length).IndexOf("(") < 0, ExplorerToolbarTests.Texts(tree.Nodes))
+        Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("App.fireproj"), "Expand All leaves the selection")
+    }
+
+    [Test "Track Active Document: a switch kept in the settings - while it is on, the explorer selects the file of the document that becomes active"]
+    undefined Track() {
+        var sln = ExplorerMenuTests.Make("tb-track")
+        var dir = IO.Path.GetDirectoryName(sln)
+        var w = Fixture.Opened("expl-tb-track", sln)
+        SparkShots.Settle(w)
+        var tree = w.solutionTree
+        var util = IO.Path.Combine(dir, "App", "src", "util.fire")
+        var lib = IO.Path.Combine(dir, "Lib", "lib.fire")
+        Testing.Assert.IsFalse(w.Explorer.TrackActive)
+        Testing.Assert.IsFalse(w.Explorer.TrackTool.IsChecked)
+        // off: opening a document leaves the selection alone
+        tree.SelectNode(tree.Nodes[0])
+        Testing.Assert.IsTrue(w.OpenPath(util))
+        Testing.Assert.IsTrue(w.Explorer.Selected.StartsWith("solution:"), w.Explorer.Selected)
+        // switched on: the active document is selected at once
+        w.ExplorerTrack(undefined)
+        Testing.Assert.IsTrue(w.Explorer.TrackActive)
+        Testing.Assert.IsTrue(w.Explorer.TrackTool.IsChecked)
+        Testing.Assert.IsTrue(w.Settings.Get("spark", "explorerTrackActive", false) == true)
+        Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("util.fire"), w.Explorer.Selected)
+        // another document becomes active: opened, then by its tab
+        Testing.Assert.IsTrue(w.OpenPath(lib))
+        Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("lib.fire"), w.Explorer.Selected)
+        Testing.Assert.IsTrue(w.OpenPath(util))
+        Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("util.fire"), w.Explorer.Selected)
+        // a document that is no file of the solution: the selection stays, nothing is said
+        var outside = SparkShots.Sample("tb-track-outside.fire", "print(2)\n")
+        w.Status("")
+        Testing.Assert.IsTrue(w.OpenPath(outside))
+        Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("util.fire"), w.Explorer.Selected)
+        Testing.Assert.AreNotEqual(I18n.Text("spark", "explorer.syncNone"), w.statusText.Text)
+        // a file made while it is on: no row yet - the tree of the next plan selects it
+        var made = IO.Path.Combine(dir, "App", "src", "fresh.fire")
+        IO.File.WriteAllText(made, "class Fresh { }\n")
+        Testing.Assert.IsTrue(w.OpenPath(made))
+        w.Explorer.Refresh()
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Explorer.Selected.EndsWith("fresh.fire") }, 60000), w.Explorer.Selected)
+        // off again: the selection stays where it is
+        w.ExplorerTrack(undefined)
+        Testing.Assert.IsFalse(w.Explorer.TrackActive)
+        Testing.Assert.IsFalse(w.Explorer.TrackTool.IsChecked)
+        Testing.Assert.IsTrue(w.OpenPath(lib))
+        Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("fresh.fire"), w.Explorer.Selected)
+        // the one-shot button still works
+        w.ExplorerSync(undefined)
+        Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("lib.fire"), w.Explorer.Selected)
+    }
+
+    [Test "Properties: a project, a folder of it and the solution open the dialog of the project properties; a file brings the Properties panel to the front"]
+    undefined Properties() {
+        var sln = ExplorerMenuTests.Make("tb-props")
+        var w = Fixture.Opened("expl-tb-props", sln)
+        SparkShots.Settle(w)
+        var tree = w.solutionTree
+        tree.SelectNode(ExplorerMenuTests.Find(tree.Nodes, "Lib"))
+        w.ExplorerProperties(undefined)
+        Testing.Assert.IsTrue(w.OpenDialog != undefined && w.OpenDialog is of SparkApp.ProjectSettingsDialog, "the dialog of the project")
+        SparkApp.ProjectSettingsDialog d = w.OpenDialog!SparkApp.ProjectSettingsDialog
+        Testing.Assert.IsTrue(d.Path.EndsWith("Lib.fireproj"), d.Path)
+        d.Press("cancel")
+        // a folder: the project it is in
+        tree.SelectNode(ExplorerMenuTests.Find(tree.Nodes, "src"))
+        w.ExplorerProperties(undefined)
+        Testing.Assert.IsTrue(w.OpenDialog != undefined && w.OpenDialog is of SparkApp.ProjectSettingsDialog)
+        d = w.OpenDialog!SparkApp.ProjectSettingsDialog
+        Testing.Assert.IsTrue(d.Path.EndsWith("App.fireproj"), d.Path)
+        d.Press("cancel")
+        // the solution: as Properties of its menu (the start project)
+        tree.SelectNode(tree.Nodes[0])
+        w.ExplorerProperties(undefined)
+        Testing.Assert.IsTrue(w.OpenDialog != undefined && w.OpenDialog is of SparkApp.ProjectSettingsDialog)
+        w.OpenDialog.Press("cancel")
+        // a file: no dialog, the Properties panel
+        w.panelProperties.Hide()
+        Testing.Assert.IsTrue(w.panelProperties.IsHidden)
+        tree.SelectNode(ExplorerMenuTests.Find(tree.Nodes, "util.fire"))
+        w.ExplorerProperties(undefined)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.IsFalse(w.panelProperties.IsHidden)
+    }
+
+    [Test "New Folder on the solution row and on a folder of the solution makes a folder of the solution (on the disk and in the solution file); on a project a folder on the disk"]
+    undefined SolutionFolder() {
+        var sln = ExplorerMenuTests.Make("tb-sfolder")
+        var dir = IO.Path.GetDirectoryName(sln)
+        var w = Fixture.Opened("expl-tb-sfolder", sln)
+        SparkShots.Settle(w)
+        var tree = w.solutionTree
+        // on the solution row
+        tree.SelectNode(tree.Nodes[0])
+        w.ExplorerNewFolder(undefined)
+        SparkApp.InputDialog d = w.OpenDialog!SparkApp.InputDialog
+        Testing.Assert.IsTrue(d != undefined, "New Folder asks")
+        d.Field.Text = "tools"
+        d.Press("ok")
+        Testing.Assert.IsTrue(IO.Directory.Exists(IO.Path.Combine(dir, "tools")))
+        Testing.Assert.IsTrue(IO.File.ReadAllText(sln).Contains("\"folders\": [\"tools\"]"), IO.File.ReadAllText(sln))
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return ExplorerMenuTests.Find(this.solutionTree.Nodes, "tools") != undefined }, 60000), "the row of the folder")
+        SparkShots.Settle(w)
+        UI.TreeNode tools = ExplorerMenuTests.Find(tree.Nodes, "tools")
+        string value = tools.Value!string
+        Testing.Assert.IsTrue(value.StartsWith("sdir:"), value)
+        // the folder stands before the projects
+        UI.TreeNode top = tree.Nodes[0]
+        Testing.Assert.AreEqual("tools", top.Children[0].Text)
+        // on the folder of the solution: a folder of the solution in it
+        tree.SelectNode(tools)
+        w.ExplorerNewFolder(undefined)
+        d = w.OpenDialog!SparkApp.InputDialog
+        d.Field.Text = "inner"
+        d.Press("ok")
+        Testing.Assert.IsTrue(IO.Directory.Exists(IO.Path.Combine(dir, "tools", "inner")))
+        Testing.Assert.IsTrue(IO.File.ReadAllText(sln).Contains("\"tools/inner\""), IO.File.ReadAllText(sln))
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return ExplorerMenuTests.Find(this.solutionTree.Nodes, "inner") != undefined }, 60000), "the row of the inner folder")
+        SparkShots.Settle(w)
+        tools = ExplorerMenuTests.Find(tree.Nodes, "tools")
+        Testing.Assert.IsTrue(tools.Expanded && ExplorerMenuTests.Find(tools.Children, "inner") != undefined, ExplorerToolbarTests.Texts(tree.Nodes))
+        // the same name again: said, nothing written twice
+        Testing.Assert.AreNotEqual("", w.Explorer.Menu.AddSolutionFolder(dir, "tools"))
+        Testing.Assert.AreNotEqual("", w.Explorer.Menu.AddSolutionFolder(IO.Path.GetDirectoryName(dir), "x"))
+        // its menu: Add (a project), New Folder, Open Folder, Remove Folder from Solution, Refresh
+        Testing.Assert.AreEqual(5, ExplorerMenuTests.Rows(w, tools).Split("|-|").Count + 2, ExplorerMenuTests.Rows(w, tools))
+        // out of the solution file again: the folder stays on the disk, the row goes
+        w.Explorer.Menu.Do("removeSolutionFolder", "", "sdir:" + IO.Path.Combine(dir, "tools", "inner").Replace("\\", "/"))
+        Testing.Assert.IsFalse(IO.File.ReadAllText(sln).Contains("tools/inner"), IO.File.ReadAllText(sln))
+        Testing.Assert.IsTrue(IO.Directory.Exists(IO.Path.Combine(dir, "tools", "inner")))
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return ExplorerMenuTests.Find(this.solutionTree.Nodes, "inner") == undefined }, 60000), "the row goes")
+        // on a project (and on a folder of it) the button makes a folder on the disk, as before
+        SparkShots.Settle(w)
+        tree.SelectNode(ExplorerMenuTests.Find(tree.Nodes, "Lib"))
+        w.ExplorerNewFolder(undefined)
+        d = w.OpenDialog!SparkApp.InputDialog
+        d.Field.Text = "parts"
+        d.Press("ok")
+        Testing.Assert.IsTrue(IO.Directory.Exists(IO.Path.Combine(dir, "Lib", "parts")))
+        Testing.Assert.IsFalse(IO.File.ReadAllText(sln).Contains("parts"))
+    }
+
+    [Test "the tool bar wide and narrow: all buttons in a wide panel; in a narrow one those that do not fit are rows of the menu at its end, and work there"]
+    undefined Overflow() {
+        var sln = ExplorerMenuTests.Make("tb-narrow")
+        var w = Fixture.Opened("expl-tb-narrow", sln)
+        var strip = w.Explorer.Tools
+        // wide: everything fits, no menu
+        w.dock.SetSideSize(UI.Dock.Left, 340)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(w.output.Text.Contains("Internal error"), w.output.Text)
+        Testing.Assert.AreEqual(0, strip.OverflowItems.Count)
+        w.Explorer.SetShowAllFiles(true)
+        SparkShots.Settle(w)
+        SparkShots.Check(w, "explorer-toolbar-wide")
+        w.Explorer.SetShowAllFiles(false)
+        // narrow: the first buttons stay, the rest is in the menu - in the order of the bar, with their texts
+        w.dock.SetSideSize(UI.Dock.Left, 150)
+        SparkShots.Settle(w)
+        var names = new List<string>()
+        foreach (item in strip.OverflowItems) { if (item is of UI.Docking.ToolStripButton b) { names.Add(b.Text) } }
+        Testing.Assert.IsTrue(names.Count >= 6, ",".Join(names))
+        Testing.Assert.AreEqual(I18n.Text("spark", "explorer.properties"), names[names.Count - 1])
+        Testing.Assert.IsTrue(names.IndexOf(I18n.Text("spark", "explorer.track")) >= 0 && names.IndexOf(I18n.Text("spark", "explorer.collapseAll")) >= 0, ",".Join(names))
+        Testing.Assert.IsTrue(w.Explorer.TrackTool.InOverflow)
+        Testing.Assert.IsFalse(w.Explorer.Tool("newFile").InOverflow)
+        // the menu opened: a row of it works as the button
+        var mx = strip.Ax + strip.ActualWidth - 5
+        var my = strip.Ay + strip.ActualHeight / 2
+        w.UIRoot.MouseDown(1, mx, my)
+        w.UIRoot.MouseUp(1, mx, my)
+        Testing.Assert.AreEqual(1, w.UIRoot.Popups.Count, "the menu of the buttons that do not fit")
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(w.output.Text.Contains("Internal error"), w.output.Text)
+        UI.Element menu = w.UIRoot.Popups[0]
+        Testing.Assert.IsTrue(menu.ActualWidth > 100 && menu.ActualHeight > 100, "the menu is laid out")
+        SparkShots.Check(w, "explorer-toolbar-narrow")
+        w.Explorer.TrackTool.Click()
+        Testing.Assert.IsTrue(w.Explorer.TrackActive)
+        Testing.Assert.IsTrue(w.Explorer.TrackTool.IsChecked)
+        w.Explorer.TrackTool.Click()
+        Testing.Assert.IsFalse(w.Explorer.TrackActive)
+        // another language: the names of the buttons (the rows of the menu) and their tooltips follow
+        w.SetCulture("de")
+        Testing.Assert.AreEqual("Alle einklappen", w.Explorer.Tool("collapseAll").Text)
+        Testing.Assert.IsTrue(w.Explorer.Tool("track").ToolTip.StartsWith("Aktives Dokument verfolgen"), w.Explorer.Tool("track").ToolTip)
+        w.SetCulture("en")
+        Testing.Assert.AreEqual("Collapse All", w.Explorer.Tool("collapseAll").Text)
     }
 }

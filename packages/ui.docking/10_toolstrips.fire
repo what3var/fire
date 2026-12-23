@@ -94,8 +94,8 @@ namespace UI.Docking {
         // the room on the right that is not the button itself (the arrow of a split button)
         public defined int ExtraWidth() { return 0 }
 
-        // the width as a row of the overflow menu: a column for the symbol, the text, the extra part
-        defined int RowWidth(UI.Root root) {
+        // the width as a row of the overflow menu: a column for the symbol, the text, the extra part (public: the menu asks every item for it)
+        public defined int RowWidth(UI.Root root) {
             var w = this.IconSize + 16 + this.ExtraWidth()
             if (this.Text != "") { w = w + 6 + this.TextWidth(root, this.Text) }
             return w
@@ -279,7 +279,7 @@ namespace UI.Docking {
 
         public override string StyleKey() { return "ToolStripLabel" }
 
-        defined int RowWidth(UI.Root root) { return this.TextWidth(root, this.Text) + 38 }
+        public defined int RowWidth(UI.Root root) { return this.TextWidth(root, this.Text) + 38 }
 
         public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
             this.Cw = this.TextWidth(root, this.Text) + 10
@@ -312,7 +312,7 @@ namespace UI.Docking {
 
         public override string StyleKey() { return "ToolStripSeparator" }
 
-        defined int RowWidth(UI.Root root) { return 40 }
+        public defined int RowWidth(UI.Root root) { return 40 }
 
         // Is the line vertical (in a horizontal strip)?
         bool Upright() {
