@@ -1,0 +1,196 @@
+// The documents of a solution or project that is closed close with it (Explorer.Close, ExplorerMenu.RemoveFromSolution; docs/tools/spark.md).
+#import "testing"
+#import "filesystem"
+
+class ClosingFixture {
+    public static string Root(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-sln-close-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        return dir
+    }
+
+    public static string Write(string dir, string name, string text) {
+        var path = IO.Path.Combine(dir, name)
+        IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(path))
+        IO.File.WriteAllText(path, text)
+        return path
+    }
+
+    // Two solutions next to each other (One: App and Lib; Two: Tool and the same Lib), App references Lib. One.firesln.
+    public static string Solutions(string dir) {
+        ClosingFixture.Write(dir, "App/App.fireproj", "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\", \"references\": [ { \"project\": \"../Lib/Lib.fireproj\" } ] }\n")
+        ClosingFixture.Write(dir, "App/main.fire", "print(1)\n")
+        ClosingFixture.Write(dir, "App/other.fire", "class Other { }\n")
+        ClosingFixture.Write(dir, "App/plan.biscuit", "")
+        ClosingFixture.Write(dir, "App/readme.md", "# App\n")
+        ClosingFixture.Write(dir, "Lib/Lib.fireproj", "{ \"format\": 1, \"name\": \"Lib\", \"type\": \"library\" }\n")
+        ClosingFixture.Write(dir, "Lib/lib.fire", "class L { }\n")
+        ClosingFixture.Write(dir, "Tool/Tool.fireproj", "{ \"format\": 1, \"name\": \"Tool\", \"type\": \"exe\", \"entry\": \"tool.fire\" }\n")
+        ClosingFixture.Write(dir, "Tool/tool.fire", "print(2)\n")
+        ClosingFixture.Write(dir, "two/Two.firesln", "{ \"format\": 1, \"name\": \"Two\", \"projects\": [\"../Tool/Tool.fireproj\", \"../Lib/Lib.fireproj\"] }\n")
+        ClosingFixture.Write(dir, "one/notes.txt", "of the solution\n")
+        ClosingFixture.Write(dir, "free.txt", "of nobody\n")
+        return ClosingFixture.Write(dir, "one/One.firesln", "{ \"format\": 1, \"name\": \"One\", \"projects\": [\"../App/App.fireproj\", \"../Lib/Lib.fireproj\", \"../Tool/Tool.fireproj\"], \"startup\": \"App\" }\n")
+    }
+
+    // The titles of the open documents, in the order they were opened.
+    public static string Titles(SparkApp.MainWindow w) {
+        var list = new List<string>()
+        foreach (d in w.Open) { list.Add(d.Doc.Title) }
+        return ",".Join(list)
+    }
+
+    public static undefined Change(SparkApp.MainWindow w, string path) {
+        WsFixture.Text(w, path).Code.SetText("changed\n")
+        w.OpenOfPath(path).Doc.MarkChanged()
+    }
+
+    public static undefined Planned(SparkApp.MainWindow w) {
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Explorer.Opening }, 60000), "the plan")
+        Testing.Assert.AreEqual("", w.Explorer.Problem)
+    }
+}
+
+class CloseProjectTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "Close Solution closes the documents that belong to it - in every group, pinned ones, schematics, Markdown, the changes of a file; others and new ones stay. Cancel at the question about changes keeps everything; opened again, the documents are back"]
+    undefined CloseSolution() {
+        var dir = ClosingFixture.Root("all")
+        var sln = ClosingFixture.Solutions(dir)
+        var w = Fixture.Opened("close-all", sln)
+        w.CloseWelcome()
+        var main = IO.Path.Combine(dir, "App", "main.fire")
+        var other = IO.Path.Combine(dir, "App", "other.fire")
+        foreach (f in ["App/main.fire", "App/other.fire", "App/plan.biscuit", "App/readme.md", "Lib/lib.fire", "one/notes.txt", "free.txt"]) {
+            Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, f)), f)
+        }
+        w.NewDocument(".fire")
+        w.ShowText("main.diff", "-a\n+b\n", main)
+        w.ShowText("free.diff", "-a\n+b\n", IO.Path.Combine(dir, "free.txt"))
+        SparkShots.Settle(w)
+        w.OpenPath(other)
+        w.PinDocument(w)
+        w.dock.Documents().MoveToNewGroup(w.OpenOfPath(main).Tab)
+        var viewer = w.ShowFile(main, 1)
+        var before = ClosingFixture.Titles(w)
+        // changes in one of them: Cancel - nothing is closed, the solution is open
+        ClosingFixture.Change(w, main)
+        w.Answer = Dialogs.DialogResult.Cancel
+        w.CloseWorkspace(w)
+        Testing.Assert.AreEqual(sln, w.Explorer.Workspace)
+        Testing.Assert.AreEqual(before, ClosingFixture.Titles(w))
+        Testing.Assert.IsTrue(w.solutionTree.Nodes.Count > 0)
+        // ... and no other project is opened in its place either
+        Testing.Assert.IsFalse(w.Explorer.Open(IO.Path.Combine(dir, "Tool", "Tool.fireproj")))
+        Testing.Assert.AreEqual(sln, w.Explorer.Workspace)
+        Testing.Assert.AreEqual(before, ClosingFixture.Titles(w))
+        // Yes: saved and closed
+        w.Answer = Dialogs.DialogResult.Yes
+        w.CloseWorkspace(w)
+        w.Answer = undefined
+        Testing.Assert.IsFalse(w.Explorer.IsOpen)
+        Testing.Assert.AreEqual("changed\n", IO.File.ReadAllText(main))
+        Testing.Assert.AreEqual("free.txt,Untitled 1.fire,free.diff", ClosingFixture.Titles(w))
+        Testing.Assert.IsFalse(viewer.IsOpen)
+        // opened again: its documents as they were left (the changes of a file are no file)
+        Testing.Assert.IsTrue(w.Explorer.Open(sln))
+        ClosingFixture.Planned(w)
+        Testing.Assert.AreEqual(7, w.Workspaces.Restored)
+        foreach (f in ["App/main.fire", "App/other.fire", "App/plan.biscuit", "App/readme.md", "Lib/lib.fire", "one/notes.txt"]) {
+            Testing.Assert.IsTrue(w.OpenOfPath(IO.Path.Combine(dir, f)) != undefined, f)
+        }
+        Testing.Assert.IsTrue(w.OpenOfPath(other).Tab.IsPinned)
+        // No: the changes are let go
+        ClosingFixture.Change(w, main)
+        w.Answer = Dialogs.DialogResult.No
+        Testing.Assert.IsTrue(w.Explorer.Close())
+        w.Answer = undefined
+        Testing.Assert.IsTrue(w.OpenOfPath(main) == undefined)
+        w.Services.Shutdown()
+    }
+
+    [Test "another solution or project in place of the open one: what the new one has as well stays open (a project of both), the rest closes; the same one again keeps all"]
+    undefined OpenAnother() {
+        var dir = ClosingFixture.Root("next")
+        var sln = ClosingFixture.Solutions(dir)
+        var w = Fixture.Opened("close-next", sln)
+        w.CloseWelcome()
+        foreach (f in ["App/main.fire", "Lib/lib.fire", "Tool/tool.fire", "free.txt"]) { w.OpenPath(IO.Path.Combine(dir, f)) }
+        // (a change in one that stays is not asked for)
+        ClosingFixture.Change(w, IO.Path.Combine(dir, "Lib", "lib.fire"))
+        w.Answer = Dialogs.DialogResult.Cancel
+        Testing.Assert.IsTrue(w.Explorer.Open(sln))
+        ClosingFixture.Planned(w)
+        Testing.Assert.AreEqual("main.fire,lib.fire *,tool.fire,free.txt".Replace(" *", ""), ClosingFixture.Titles(w))
+        Testing.Assert.IsTrue(w.Explorer.Open(IO.Path.Combine(dir, "two", "Two.firesln")))
+        Testing.Assert.AreEqual("lib.fire,tool.fire,free.txt", ClosingFixture.Titles(w))
+        // (before the plan of Two came: the files on the disk say what it has)
+        Testing.Assert.IsTrue(w.Explorer.Open(IO.Path.Combine(dir, "Lib", "Lib.fireproj")))
+        Testing.Assert.AreEqual("lib.fire,free.txt", ClosingFixture.Titles(w))
+        ClosingFixture.Planned(w)
+        w.Answer = Dialogs.DialogResult.No
+        w.Explorer.Close()
+        w.Answer = undefined
+        Testing.Assert.AreEqual("free.txt", ClosingFixture.Titles(w))
+        w.Services.Shutdown()
+    }
+
+    [Test "Remove from Solution closes the documents of the project; one that another project references stays with its documents; Cancel leaves the solution as it is"]
+    undefined RemoveProject() {
+        var dir = ClosingFixture.Root("remove")
+        var sln = ClosingFixture.Solutions(dir)
+        var w = Fixture.Opened("close-remove", sln)
+        w.CloseWelcome()
+        foreach (f in ["App/main.fire", "Lib/lib.fire", "Tool/tool.fire", "one/notes.txt", "one/One.firesln"]) { w.OpenPath(IO.Path.Combine(dir, f)) }
+        var tool = IO.Path.Combine(dir, "Tool", "tool.fire")
+        ClosingFixture.Change(w, tool)
+        var text = IO.File.ReadAllText(sln)
+        w.Answer = Dialogs.DialogResult.Cancel
+        Testing.Assert.AreEqual("", w.Explorer.Menu.RemoveFromSolution(w.Explorer.Plan.Project("Tool")))
+        Testing.Assert.AreEqual(text, IO.File.ReadAllText(sln))
+        Testing.Assert.IsTrue(w.OpenOfPath(tool).Doc.IsDirty)
+        w.Answer = Dialogs.DialogResult.No
+        Testing.Assert.AreEqual("", w.Explorer.Menu.RemoveFromSolution(w.Explorer.Plan.Project("Tool")))
+        w.Answer = undefined
+        Testing.Assert.IsFalse(IO.File.ReadAllText(sln).Contains("Tool"))
+        Testing.Assert.AreEqual("main.fire,lib.fire,notes.txt,One.firesln", ClosingFixture.Titles(w))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plan.Project("Tool") == undefined }, 60000), "planned again")
+        // (App references Lib: it is still a part of the solution)
+        Testing.Assert.AreEqual("", w.Explorer.Menu.RemoveFromSolution(w.Explorer.Plan.Project("Lib")))
+        Testing.Assert.AreEqual("main.fire,lib.fire,notes.txt,One.firesln", ClosingFixture.Titles(w))
+        w.Explorer.Close()
+        w.Services.Shutdown()
+    }
+
+    [Test "the small mode closes nothing; a solution that is left there keeps its documents for the next time, with the panels of the full mode"]
+    undefined SmallMode() {
+        var dir = ClosingFixture.Root("small")
+        var sln = ClosingFixture.Solutions(dir)
+        var w = Fixture.Opened("close-small", sln)
+        w.CloseWelcome()
+        var main = IO.Path.Combine(dir, "App", "main.fire")
+        var lib = IO.Path.Combine(dir, "Lib", "lib.fire")
+        w.OpenPath(main)
+        w.dock.AutoHideTool(w.panelOutput)
+        w.SmallMode(w)
+        Testing.Assert.AreEqual("main.fire", ClosingFixture.Titles(w))
+        w.OpenPath(lib)
+        w.FullMode(w)
+        Testing.Assert.AreEqual("main.fire,lib.fire", ClosingFixture.Titles(w))
+        w.SmallMode(w)
+        // (File > Open in the small mode: a project in place of the solution)
+        w.Answer = IO.Path.Combine(dir, "Tool", "Tool.fireproj")
+        w.OpenFile(w)
+        w.Answer = undefined
+        Testing.Assert.AreEqual("", ClosingFixture.Titles(w))
+        Testing.Assert.IsTrue(w.Explorer.Open(sln))
+        Testing.Assert.AreEqual("main.fire,lib.fire", ClosingFixture.Titles(w))
+        Testing.Assert.IsTrue(w.panelOutput.IsAutoHidden)
+        Testing.Assert.IsFalse(w.panelSolution.IsHidden)
+        w.Explorer.Close()
+        w.Services.Shutdown()
+    }
+}

@@ -220,7 +220,7 @@ namespace SparkApp {
             var b = this.Bench
             var sample = this.Copied
             var folder = IO.Path.GetDirectoryName(this.Project)
-            b.Explorer.Open(this.Project)
+            if (!b.Explorer.Open(this.Project)) { return }
             foreach (f in sample.Open) {
                 var path = IO.Path.Combine(folder, f)
                 if (IO.File.Exists(path)) { b.OpenPath(path) }

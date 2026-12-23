@@ -3,7 +3,7 @@
 #import "spi"
 
 namespace Circuits {
-    /// <summary>A line of the simulated GPIO chip (`Gpio.Pin("sim", line)`, the port `gpio:gpiosim`) as a pin of the circuit: while the program has the line as
+    /// <summary>A line of the simulated GPIO chip (`Gpio.Pin("sim", line)`, the port `gpio:sim`) as a pin of the circuit: while the program has the line as
     /// an output, the pin drives the circuit with its level (0 V or the supply); otherwise the line follows the circuit (high above half the supply).</summary>
     class GpioLine : Attached {
         defined int line

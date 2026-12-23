@@ -1572,7 +1572,7 @@ namespace SparkApp {
                 this.Say(I18n.Format("spark", "git.noChanges", "file", path), false)
                 return
             }
-            this.bench.ShowText(I18n.Format("spark", "git.diffTitle", "file", name) + ".diff", text)
+            this.bench.ShowText(I18n.Format("spark", "git.diffTitle", "file", name) + ".diff", text, IO.Path.IsPathRooted(path) ? path : IO.Path.Combine(this.Root, path))
         }
 
         // The buttons of a row: they act on the row (or, when it is part of the selection, on the whole selection - as the strip does).

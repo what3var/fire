@@ -191,7 +191,8 @@ their reports, the debugger's client, the programs of the previews, and the mode
   open; what *New Project...* proposes then) - the project goes into a sub-folder of that solution and into its `projects`, the solution stays open -, or *Project
   without a solution* - the folder of the project alone. Where: **`<home>/spark/<Name>`** (Windows: `%USERPROFILE%\spark\<Name>`; the folder spark has its templates
   and samples in). The folder **follows the name** as long as you have not written one of your own (emptying the field makes it follow again); a project that is added
-  to the open solution goes into the solution's folder, the field is fixed then. The line below the field names the files that are made; missing folders are made. A
+  to the open solution goes into the solution's folder, the field is fixed then. ***Browse...*** beside the field opens spark's folder dialog: the new folder
+  is made in the one that is chosen, with the name, which it goes on following; a folder that has the name already is the location itself. The line below the field names the files that are made; missing folders are made. A
   name you wrote stays when another template is chosen.
 - **Options** (*Tools > Options...*; also from the end of the setup wizard): the settings of spark for this machine. At the left the **areas under the headings of
   their categories** (22.12.2026): a heading (*APPLICATION*, *TOOLS*, *EDITORS*, *EXTENSIONS*) is a caption - it cannot be chosen -, the areas of the category stand
@@ -250,7 +251,9 @@ opaque; the dialogs keep acrylic, the panels in windows of their own follow the 
   *Mesh Model (CAD)*, *Data Model*, and *Project...* and *Solution...* (which switch to the full mode) -, **Open...** (Ctrl+O), *Build*, *Settings...*, *Full Mode*,
   **Help** as a sub-menu with the rows of the *Help* menu of the full mode (also those an extension adds: *Documentation*), *Exit*. **Open takes a project or a solution,
   too** (`.fireproj`, `.firesln`; the dialog lists them): it is opened as the project it is - the full mode with its Solution Explorer -, not as the text of the file. (Before
-  22.12.2026 the small mode opened such a file as a text document and stayed small. In the full mode *File > Open File...* still shows the text; *Open Project or Solution...* is the row for the project.)
+  22.12.2026 the small mode opened such a file as a text document and stayed small. In the full mode *File > Open File...* **asks**
+  since 23.12.2026: *Open Project*, *Open as Text* or *Cancel*; *Open Project or Solution...* opens the project without a question, *Open Project File* / *Open
+  Solution File* of the Solution Explorer show the text without one. Of several files chosen at once the others open first, then each project file is asked for.)
   **The Markdown editor in the small mode** (22.12.2026): the **view** (*Text*, *Text and Preview*, *Preview*, *Surface*) is the selector in the pill of the title bar; the
   **tools of the canvas** stay in the title bar, at its right, as symbols - *Select*, *Container*, *Rectangle*, *Ellipse*, *Arrow*, *Pen*, *Text*, *Connect* (the chosen one
   pressed), *Embed...*, *Fit* - beside *Back*, *Forward* and *Help*; the **tools one edits with** are in a **strip of the editor** below the tab: the heading level, bold,
@@ -274,6 +277,23 @@ opaque; the dialogs keep acrylic, the panels in windows of their own follow the 
   are dragged. *Close others* (context menu of a tab) and *Close all but pinned* (context menu; *File > Close All But Pinned*) leave pinned documents open. Whether a
   document is pinned is saved with the workspace.
 
+## Closing a solution or a project closes its documents
+
+The document tabs that **belong to a solution or project close with it** (23.12.2026):
+
+- *File > Close Workspace* closes every document whose file lies in the folder of the solution or of one of its projects, or is named by the file list of one
+  of them - in every group, pinned ones too, whatever editor shows it (code, schematics, block and mesh models, markup, Markdown, project files as text) -, and the
+  documents without a file that are about such a file (the changes of a file, *Generated Output*) and the read-only viewers of such a file.
+- **Another solution or project in place of the open one** does the same, but what the new one has as well (a project of both solutions, by the files on the disk)
+  stays open.
+- ***Remove from Solution*** closes the documents of that project; a project that another one of the solution references is still part of it and keeps its documents. A
+  file in a project inside the folder of another belongs to the innermost one. *Remove Folder from Solution* closes nothing: the projects in it stay in the solution.
+- **Everything else stays**: files of no project of it, new documents that were never saved, packet traces.
+- **Unsaved changes** are asked for first, one document after the other (save, don't save, cancel), as when a tab is closed. *Cancel* at any of them cancels the whole:
+  nothing closes, the solution stays open (and the other one is not opened, the project not removed); what was answered with *Yes* before is saved.
+- The arrangement is kept **before** the documents close: opened again, the solution has its documents back (next section).
+- Switching between the small and the full mode closes nothing. A program that runs or is debugged is not touched.
+
 ## The workspace is restored
 
 When a solution or a project is closed (*File > Close Workspace*, another one opened, spark ends), spark keeps its **arrangement**; when it is opened
@@ -291,7 +311,8 @@ that was never saved changes nothing.
 **Where it is kept:** in spark's settings file (`settings.json` in spark's settings folder - `%APPDATA%\fire\spark` on Windows, else `$XDG_CONFIG_HOME/fire/spark`
 or `~/.config/fire/spark`; `FIRE_SPARK_HOME` where set), the key `spark.workspaces`: an object by the full path of the `.firesln`/`.fireproj`, at most 20 workspaces (the one used last at the
 end; the oldest go), like `spark.debugState` keeps the breakpoints and watches of a workspace. It is written when the workspace is left and when spark
-ends; in between spark keeps it up to date in memory every few seconds. The small mode (one file) keeps no arrangement.
+ends; in between spark keeps it up to date in memory every few seconds. The small mode (one file) keeps no arrangement of its own; a workspace that is
+left while the small mode is on keeps its documents, with the panels as the full mode had them.
 
 ## Process ownership
 
@@ -601,8 +622,11 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   read only (a double click opens it; a file that is already on the way - the canvas itself, or one it is shown in - is shown by its name). A click on the box of a task
   (`[ ]`, `[/]`, `[#]`, `[x]`) in the text of a container or of the overview moves it on like the Todo window (open, in progress, done, open; blocked becomes open) - one
   undo step that changes only that line, also in the view *Preview*. A click on the box of a task of a **todo list that a container shows with `src=*.md`** writes **that
-  file** the same way (only the mark of its line; the canvas does not change, so there is no undo step in it): a document of the file that is open follows at once, one
-  with unsaved changes is in the way (the status bar says so - save it first), and a file that changed meanwhile is read again instead of written. The first tool in a plain `.md` asks whether the document becomes a canvas and renames it to `.xmd` (an unsaved one
+  file** the same way (only the mark of its line; the canvas itself does not change and has nothing to save): a document of the file that is open follows at once, one
+  with unsaved changes is in the way (the status bar says so - save it first), and a file that changed meanwhile is read again instead of written. **Undo and
+  Redo** (`Ctrl+Z`, `Ctrl+Y`) in the canvas take such a tick back in that file and set it again, in order with the steps of the canvas: again only the line of the task changes, also when it
+  moved to another line; when the task is no longer as the canvas left it, nothing is changed, the status bar says so and the step is dropped; while a document of the file has
+  unsaved changes nothing is changed either, and the step stays for later. The first tool in a plain `.md` asks whether the document becomes a canvas and renames it to `.xmd` (an unsaved one
   is made a canvas in memory; *Save As* then suggests `.xmd`).
 - **Help > The fire Language** opens the reference of the language (`docs/language/README.md`, found like the docs of *Documentation*: `FIRE_DOCS`, else `docs/` next to spark or above it) in the Markdown preview; **View > Toggle Markdown / Design Preview** (`Ctrl+Shift+V`) switches the Markdown tab between text and preview (in a canvas it ends the editing of a container first; in the view *Surface* without an open text it does nothing, as in the C# spark). It is the editor command `togglePreview` of `IEditor.Edit` - the hook the design view of the markup editor will use. **Help > First Steps** (`F1`) opens [first-steps.md](first-steps.md) the same way, **Help > Documentation** (`Ctrl+F1`, the command `markdown.help` of `spark.markdown`) `docs/README.md`, the start page of the documentation (no menu bar in the small mode: spark takes both keys itself). The preview of the markup designer is not there yet.
 - **Help > Samples...** (also a link in the welcome dialog): the sample projects as tiles by category, a folder for the copy, *Copy* and *Open*.
@@ -672,7 +696,7 @@ spark connected stays connected after a program ran, and the programs spark runs
 - **The list:** the drivers as headings (*Serial (serial)*, *Simulation (loopback)*, *GPIO (gpio)*, ...), under each its devices in the order they were found: a round mark
   of the state (green: connected, the accent colour: available, red: unavailable, an empty ring: not checked yet), the name, the description, the state, and a star for the
   default device. The tooltip of a device names its identifier and state. When there is none: *No devices - Search for Devices finds them.*
-- **The second line of a simulated device** (the loopback device, a device whose name ends with `sim` - `gpiosim`, `usb:sim`): its state, live -
+- **The second line of a simulated device** (the loopback device, a device whose name ends with `sim` - `gpio:sim`, `usb:sim`): its state, live -
   *No Messages* until something went to it or came from it; then the **last message**, with the marks of the terminal for its direction (`>>` sent, `<<` received): as **text** when every
   byte is printable (32..126, tab, CR, LF; a line break at the end is left out, other line breaks and the tab are shown as spaces), otherwise **every byte in hex**
   (`00 01 7F FF 41 0A`); cut with `…` at the edge of the panel, the tooltip has the whole message and its length. A **GPIO port** shows the levels of its pins instead:
@@ -685,7 +709,7 @@ spark connected stays connected after a program ran, and the programs spark runs
   anew when the devices changed, at most every 200 ms - a device that sends all the time does not redraw it in every cycle; a simulated GPIO port is read at most
   every 100 ms. **The simulated GPIO chip of a program spark runs** (`new Gpio.Pin(17)`, `Gpio.Board.DefaultChip()` - the chip `sim` where there is no board) shows here, too:
   the chip lives in the program, so the program tells spark the levels of its lines whenever one changed (see *The device host* below); they are the second line of
-  `gpio:gpiosim` - a device that stands in under *GPIO (gpio)* while the program runs when spark has no such device of its own, and goes when the program ended; when spark has
+  `gpio:sim` - a device that stands in under *GPIO (gpio)* while the program runs when spark has no such device of its own, and goes when the program ended; when spark has
   one (the driver of the package `gpio`), it shows the program's levels while the program runs and its own again after. Every change is a packet of the packet trace
   (`#` and the levels as a number, `>>` when the program set a line, `<<` when something else did - `Gpio.Sim.Drive`, a circuit that runs alongside).
   A **real device** has the second line only while spark connected it (*Connect*, the terminal): a device that is not connected is never read, so no

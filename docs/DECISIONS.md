@@ -87,8 +87,24 @@ von Arrays (`float:m m[][]`), die Erweiterungen für Interfaces; unveränderlich
 Ja, mache es bitte genau wie empfohlen. Halte Punkt 5 als offen fest. Zu spark habe ich noch etwas: Wenn ein Projekt oder eine Solution geschlossen
 wird, sollten sich auch alle Dokument-Tabs, die dazu gehören, schließen."**
 
-Stand: nicht gebaut. Eingereiht: der Rest der Typisierung, (1), (2), (4), (6), (7), (8) und die Tabs. (3) bleibt wie es ist. **Offen, für später:** (5)
+Stand bei der Entscheidung: nicht gebaut. Eingereiht: der Rest der Typisierung, (1), (2), (4), (6), (7), (8) und die Tabs. (3) bleibt wie es ist. **Offen, für später:** (5)
 und unveränderliche Typen.
+
+**Zu (4), Besitzer, 23.12.2026** (wörtlich): **"Gespeicherte Einstellungen mit dem alten Namen "gpiosim" müssen nicht übernommen werden."**
+
+**Umgesetzt** (23.12.2026: (4), (6), (7), (8) und die Tabs; Bedienung in [spark.md](tools/spark.md)): **Tabs:** mit einer Solution oder einem Projekt
+schließen alle Dokumente, deren Datei in ihrem Ordner, im Ordner eines ihrer Projekte oder in dessen Dateiliste liegt (jede Gruppe, auch angepinnte; dazu die
+Änderungsansichten, die Ausgabe von Generatoren und die Dateibetrachter solcher Dateien). Beim Öffnen einer anderen Solution bleibt offen, was auch zu ihr gehört; *Remove from
+Solution* schließt die Dokumente des Projekts, außer ein anderes Projekt der Solution verweist darauf. Bei verschachtelten Projekten zählt der innerste
+Ordner. Nach ungespeicherten Änderungen wird zuerst gefragt; *Abbrechen* bricht das Ganze ab, bevor etwas geschlossen ist. Die Liste der offenen
+Dokumente wird vorher gespeichert und kommt beim nächsten Öffnen wieder - auch wenn die Solution im kleinen Modus verlassen wurde (dort ging sie bisher
+verloren). *Remove Folder from Solution* und der Wechsel zwischen kleinem und Vollmodus schließen nichts. **(4):** Das Gerät heißt `gpio:sim`, ohne Alias und
+ohne Übernahme: ein gespeichertes `gpio:gpiosim` ist ein Gerät, das es nicht mehr gibt. Der bloße Name `sim` ist in
+`DeviceManager.Get` mehrdeutig, sobald ein Programm auch die Treiber für I2C oder SPI hat (`i2c:sim`, `spi:sim`): dann `gpio:sim` schreiben. **(6):** *Durchsuchen...* neben
+dem Speicherort; der gewählte Ordner ist der, in dem der neue entsteht, der Name folgt weiter. **(7):** Rückgängig und Wiederholen im Canvas ändern in der anderen Datei nur
+die Zeile der Aufgabe, auch wenn sie verschoben ist; ist sie nicht mehr so, wie der Canvas sie hinterlassen hat, geschieht nichts, und die Statuszeile sagt es. Hat ein offenes Dokument
+der Datei ungespeicherte Änderungen, geschieht wie beim Abhaken selbst auch nichts, der Schritt bleibt aber für später. **(8):** *Datei öffnen* fragt im Vollmodus bei `.fireproj` und
+`.firesln`: Projekt öffnen, als Text öffnen, Abbrechen. Der kleine Modus und der Explorer sind unverändert.
 
 ### Nachtrag 23.12.2026: Bedingungen von Typparametern (`where`), die offenen Punkte
 

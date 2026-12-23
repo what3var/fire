@@ -1011,7 +1011,72 @@ class F5OverviewTests {
         Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
     }
 
-    [Test "a click on the box of a task of a todo list that a container shows with src=*.md writes that file - open, in progress, done, open; blocked becomes open - only the mark, the line endings stay; the canvas itself does not change; a file that changed meanwhile is read again instead; an open document of the file follows, one with unsaved changes is in the way; also in Preview"]
+    [Test "a task ticked off in the file a container shows: Undo takes the mark back in that file and Redo sets it again, in order with the steps of the canvas itself; only the line of the task changes, also when lines came above it; a task that is no longer as it was left is not touched and the status bar says so; a document of the file with unsaved changes is in the way, the step stays"]
+    undefined UndoTicksOfAFile() {
+        var folder = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-files", "f5-ov-undotick")
+        if (IO.Directory.Exists(folder)) { IO.Directory.Delete(folder, true) }
+        IO.Directory.CreateDirectory(folder)
+        var list = IO.Path.Combine(folder, "ticks.md")
+        IO.File.WriteAllText(list, "# List\r\n\r\n- [ ] first\r\n- [#] second\r\n")
+        var canvas = IO.Path.Combine(folder, "plan.xmd")
+        IO.File.WriteAllText(canvas, "# Plan\n\n[container]: <x=40 y=160 w=300 src=\"ticks.md\"> \"list\"\n")
+        var w = Ext.Window("f5-ov-undotick")
+        Testing.Assert.IsTrue(w.OpenPath(canvas))
+        SparkShots.Settle(w)
+        var e = F5Overview.Editor(w)
+        var points = F5Overview.FileTaskPoints(w, 48.0, 160.0, 340.0)
+        Testing.Assert.AreEqual(2, points.Count, ",".Join(points))
+        F5Overview.Tick(w, points[0])
+        F5Overview.Tick(w, points[0])
+        F5Overview.Tick(w, points[1])
+        Testing.Assert.AreEqual("# List\r\n\r\n- [x] first\r\n- [ ] second\r\n", IO.File.ReadAllText(list))
+        Testing.Assert.IsTrue(e.CanUndo)
+        w.Undo(w)
+        Testing.Assert.AreEqual("# List\r\n\r\n- [x] first\r\n- [#] second\r\n", IO.File.ReadAllText(list), "blocked again")
+        w.Undo(w)
+        Testing.Assert.AreEqual("# List\r\n\r\n- [/] first\r\n- [#] second\r\n", IO.File.ReadAllText(list))
+        w.Redo(w)
+        w.Redo(w)
+        Testing.Assert.AreEqual("# List\r\n\r\n- [x] first\r\n- [ ] second\r\n", IO.File.ReadAllText(list))
+        Testing.Assert.IsFalse(w.ActiveDocument.Doc.IsDirty, "the canvas has no change")
+        // another program added lines above and a task below: only the line of the task goes back
+        IO.File.WriteAllText(list, "# List\n\nmore\n\n- [x] first\n- [ ] second\n- [ ] third\n")
+        w.Undo(w)
+        Testing.Assert.AreEqual("# List\n\nmore\n\n- [x] first\n- [#] second\n- [ ] third\n", IO.File.ReadAllText(list))
+        // the task has another text now: nothing changes, the status bar says so, the step is gone - the one before it is next
+        var steps = e.Canvas.UndoStack.Count
+        IO.File.WriteAllText(list, "# List\n\n- [x] first of all\n- [#] second\n")
+        w.Undo(w)
+        Testing.Assert.AreEqual("# List\n\n- [x] first of all\n- [#] second\n", IO.File.ReadAllText(list))
+        Testing.Assert.AreEqual("The task in ticks.md is no longer as this canvas left it: nothing was changed.", w.statusText.Text)
+        Testing.Assert.AreEqual(steps - 1, e.Canvas.UndoStack.Count)
+        // a document of the file with unsaved changes: nothing is written, the step stays; saved, Undo does it and the document follows
+        IO.File.WriteAllText(list, "# List\n\n- [ ] first\n- [#] second\n")
+        SparkShots.Settle(w)
+        points = F5Overview.FileTaskPoints(w, 48.0, 160.0, 340.0)
+        F5Overview.Tick(w, points[0])
+        Testing.Assert.IsTrue(w.OpenPath(list))
+        SparkShots.Settle(w)
+        var other = w.OpenOfPath(list)
+        var typing = other.Editor!SparkMarkdown.MarkdownEditor
+        typing.Code.SetText("# List\n\n- [/] first\n- [#] second\ntyped\n")
+        other.Doc.MarkChanged()
+        Testing.Assert.IsTrue(w.OpenPath(canvas))
+        steps = e.Canvas.UndoStack.Count
+        w.Undo(w)
+        Testing.Assert.AreEqual("# List\n\n- [/] first\n- [#] second\n", IO.File.ReadAllText(list))
+        Testing.Assert.IsTrue(typing.Code.Text.Contains("typed"))
+        Testing.Assert.IsTrue(w.statusText.Text.Contains("unsaved changes"), w.statusText.Text)
+        Testing.Assert.AreEqual(steps, e.Canvas.UndoStack.Count)
+        Testing.Assert.IsTrue(w.SaveDocument(other, false), w.statusText.Text)
+        w.Undo(w)
+        Testing.Assert.AreEqual("# List\n\n- [ ] first\n- [#] second\ntyped\n", IO.File.ReadAllText(list))
+        Testing.Assert.AreEqual("# List\n\n- [ ] first\n- [#] second\ntyped\n", other.Doc.Text())
+        Testing.Assert.IsFalse(other.Doc.IsDirty)
+        w.Services.Shutdown()
+    }
+
+    [Test "a click on the box of a task of a todo list that a container shows with src=*.md writes that file - open, in progress, done, open; blocked becomes open - only the mark, the line endings stay; the canvas itself does not change, Undo and Redo change the file; a file that changed meanwhile is read again instead; an open document of the file follows, one with unsaved changes is in the way; also in Preview"]
     undefined TickTasksOfAFile() {
         var folder = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-files", "f5-ov-filetick")
         if (IO.Directory.Exists(folder)) { IO.Directory.Delete(folder, true) }
@@ -1036,9 +1101,9 @@ class F5OverviewTests {
         F5Overview.Tick(w, points[0])
         Testing.Assert.AreEqual("# List\r\n\r\n- [/] first\r\n- [/] second\r\n- [#] third\r\n- [x] fourth\r\n", IO.File.ReadAllText(list))
         Testing.Assert.AreEqual(1, s.FileTicks)
-        // the canvas itself is as it was: no change of its text, no undo step; its container is selected, not moved
+        // the canvas itself is as it was: no change of its text, but a step to undo; its container is selected, not moved
         Testing.Assert.AreEqual(text, e.Code.Text)
-        Testing.Assert.AreEqual(0, e.Canvas.UndoStack.Count)
+        Testing.Assert.AreEqual(1, e.Canvas.UndoStack.Count)
         Testing.Assert.IsFalse(w.ActiveDocument.Doc.IsDirty)
         Testing.Assert.AreEqual("container", s.SelKind)
         Testing.Assert.IsFalse(s.Editing)

@@ -490,7 +490,7 @@ fire (see [Speed](#speed)).
 ## Parts at the simulated devices
 
 The GPIO, I2C and SPI packages have a simulated device each (the chip `"sim"`, the bus `"sim"`, the device `"sim"`; [Devices](../devices/README.md)). These parts connect a circuit to
-them: a program that uses the simulated devices - directly or through the device framework (`gpio:gpiosim`, `i2c:sim`, `spi:sim`) - talks to the circuit, without a
+them: a program that uses the simulated devices - directly or through the device framework (`gpio:sim`, `i2c:sim`, `spi:sim`) - talks to the circuit, without a
 change in the program when it later runs on the board.
 
 | Part | Pins | |

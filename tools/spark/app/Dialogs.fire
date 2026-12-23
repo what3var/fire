@@ -450,6 +450,31 @@ namespace SparkApp {
         }
     }
 
+    // File > Open File in the full mode chose a project or a solution: open the project, show the file as text, or neither. (The explorer's own "Open
+    // project file" shows the text without a question.) Further ones that were chosen with it are asked for after it (Cancel: they are left, too).
+    class OpenProjectDialog : SparkDialog {
+        public string Path = ""
+        List<string> rest
+
+        construct(Workbench bench, string path, List<string> rest) : base(bench, I18n.Text("spark", "dialog.openProject.title"), 520, 190) {
+            this.Path = path
+            this.rest = new List<string>()
+            foreach (r in rest) { this.rest.Add(r) }
+            this.AddLabel(I18n.Format("spark", "dialog.openProject.text", "file", IO.Path.GetFileName(path)))
+            this.AddButton(I18n.Text("spark", "dialog.openProject.project"), "project")
+            this.AddButton(I18n.Text("spark", "dialog.openProject.asText"), "text")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            this.DefaultResult = "project"
+        }
+
+        public override undefined Closed(string result) {
+            var b = this.Bench
+            if (result == "project") { b.Explorer.Open(this.Path) }
+            else if (result == "text") { b.OpenPath(this.Path) }
+            if (result != "cancel" && this.rest.Count > 0) { b.AskOpenProject(this.rest) }
+        }
+    }
+
     // Another model for the assistant while it runs (Tools > Assistant > Model, the page of the assistant of the first start): when it takes it - "answer"
     // (as soon as its current answer is through; at once when it does not answer), "session" (when it begins another session or starts again) - or
     // "cancel" (the model stays). AssistantService.ModelAnswered hears it.
@@ -672,6 +697,10 @@ namespace SparkApp {
         public TwoLineList List
         public UI.TextBox NameBox
         public UI.TextBox Folder
+        // the folder dialog for the location (not for a project that goes into the open solution: its place is fixed)
+        public UI.Button BrowseButton
+        // the folder the new one is made in while the location follows the name (Browse chooses it)
+        public string ParentFolder = ""
         // what is made: the rows of Kinds ("solution", "add" - only with an open solution -, "alone")
         public TwoLineList KindList
         public List<string> Kinds
@@ -707,6 +736,7 @@ namespace SparkApp {
             this.Ids = new List<string>()
             this.names = new List<string>()
             this.Kinds = new List<string>()
+            this.ParentFolder = TemplateDialog.DefaultRoot()
             var code = scope == "code"
             this.List = new TwoLineList(0, 0, code ? -1 : 380, code ? 236 : -1)
             var all = bench.Explorer.TemplatesOf(scope)
@@ -766,7 +796,16 @@ namespace SparkApp {
                 form.Add(where)
                 this.Folder = new UI.TextBox("", 0, 0, -1, 28)
                 this.Folder.OnChange = func () on this => { this.FolderEdited() }
-                form.Add(this.Folder)
+                // (as in Clone Repository and Samples: the button at the right of the field)
+                var place = new UI.DockPanel(0, 0, -1, 30)
+                this.BrowseButton = new UI.Button(I18n.Text("spark", "dialog.location.browse"), 0, 0, 110, 28)
+                this.BrowseButton.ToolTip = I18n.Text("spark", "dialog.location.browse.tip")
+                this.BrowseButton.Dock = UI.Dock.Right
+                this.BrowseButton.Margin = new UI.Thickness(8, 0, 0, 0)
+                this.BrowseButton.OnClick = func () on this => { this.Browse() }
+                place.Add(this.BrowseButton)
+                place.Add(this.Folder)
+                form.Add(place)
                 this.Creates = new UI.Label("")
                 this.Creates.WordWrap = true
                 this.Creates.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
@@ -827,6 +866,28 @@ namespace SparkApp {
             this.Follow()
         }
 
+        // Browse...: spark's folder dialog, from the location of the field (the nearest folder of it that exists); the tests answer with a path. The new
+        // solution or project is made in a folder of its name there, and that goes on following the name; a folder that has the name already is the
+        // location itself.
+        public undefined Browse() {
+            if (this.Folder == undefined || this.Folder.ReadOnly) { return }
+            string start = this.Folder.Text.Trim()
+            while (start != undefined && start != "" && !IO.Directory.Exists(start)) {
+                var up = IO.Path.GetDirectoryName(start)
+                start = up == start ? "" : up
+            }
+            string chosen = this.Bench.Answer is of string ? this.Bench.Answer : Dialogs.FolderBrowserDialog.Show(I18n.Text("spark", "dialog.location.browseTitle"), start == undefined ? "" : start)
+            if (chosen == undefined || chosen == "") { return }
+            var name = this.NameBox.Text.Trim()
+            this.FolderTouched = name != "" && IO.Path.GetFileName(chosen) == name
+            if (this.FolderTouched) {
+                this.syncing = true
+                this.Folder.Text = chosen
+                this.syncing = false
+            } else { this.ParentFolder = chosen }
+            this.Follow()
+        }
+
         // The folder follows the name (while the user has not written one; a project added to the open solution goes into the solution's folder) and the
         // line below it names the files that are made.
         public undefined Follow() {
@@ -841,8 +902,9 @@ namespace SparkApp {
             } else {
                 var was = this.Folder.ReadOnly
                 this.Folder.ReadOnly = false
-                if (!this.FolderTouched || was) { this.Folder.Text = IO.Path.Combine(TemplateDialog.DefaultRoot(), name) }
+                if (!this.FolderTouched || was) { this.Folder.Text = IO.Path.Combine(this.ParentFolder, name) }
             }
+            if (this.BrowseButton != undefined) { this.BrowseButton.Enabled = !this.Folder.ReadOnly }
             this.syncing = false
             var made = new List<string>()
             if (name != "") {

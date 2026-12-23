@@ -56,7 +56,7 @@ class SmallMenuTests {
         w.Services.Shutdown()
     }
 
-    [Test "Open in the small mode takes a project (.fireproj) and a solution (.firesln): it is opened as the project it is - the full mode, the Solution Explorer -, not as a text; in the full mode Open File shows its text as before"]
+    [Test "Open in the small mode takes a project (.fireproj) and a solution (.firesln): it is opened as the project it is - the full mode, the Solution Explorer -, not as a text; in the full mode Open File asks: the project, the file as text, or neither"]
     undefined OpenTakesProjects() {
         var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-small-open")
         if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
@@ -83,11 +83,38 @@ class SmallMenuTests {
             Testing.Assert.IsTrue(w.OpenOfPath(file) == undefined, "not opened as a text")
             Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Explorer.Opening }, 30000), "the plan is read")
             Testing.Assert.AreEqual("", w.Explorer.Problem)
-            // the full mode: Open File shows the file as text (Open Project or Solution is the row for the project)
-            w.Answer = file
+            // the full mode: Open File asks. Cancel: nothing happens
+            var plans = w.Explorer.Plans
+            SmallMenuTests.Choose(w, file, "cancel")
+            Testing.Assert.IsTrue(w.OpenOfPath(file) == undefined)
+            Testing.Assert.AreEqual(plans, w.Explorer.Plans)
+            // open as text: a document, the open project stays
+            SmallMenuTests.Choose(w, file, "text")
+            Testing.Assert.IsTrue(w.OpenOfPath(file) != undefined)
+            Testing.Assert.AreEqual(file, w.Explorer.Workspace)
+            // open the project: the other one of the two instead of the open one (its files on the disk are in both: the document stays)
+            var next = file == proj ? sln : proj
+            SmallMenuTests.Choose(w, next, "project")
+            Testing.Assert.AreEqual(next, w.Explorer.Workspace)
+            Testing.Assert.IsTrue(w.OpenOfPath(next) == undefined)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Explorer.Opening }, 30000), "the plan is read")
+            // several files: the text files open at once, the projects are asked for one after the other; Cancel leaves the others, too
+            var main = IO.Path.Combine(dir, "P", "main.fire")
+            w.Answer = new List<string>([next, main, file])
             w.OpenFile(w)
             w.Answer = undefined
-            Testing.Assert.IsTrue(w.OpenOfPath(file) != undefined)
+            Testing.Assert.IsTrue(w.OpenOfPath(main) != undefined)
+            Testing.Assert.AreEqual(next, (w.OpenDialog!SparkApp.OpenProjectDialog).Path)
+            w.OpenDialog.Press("text")
+            Testing.Assert.IsTrue(w.OpenOfPath(next) != undefined)
+            Testing.Assert.AreEqual(file, (w.OpenDialog!SparkApp.OpenProjectDialog).Path)
+            w.OpenDialog.Press("cancel")
+            Testing.Assert.IsTrue(w.OpenDialog == undefined)
+            // the explorer's own way to the file stays: no question
+            w.dock.Documents().Close(w.OpenOfPath(next).Tab)
+            w.Explorer.Menu.Do(next == sln ? "openSolutionFile" : "openProjectFile", "", w.solutionTree.Nodes[0].Value)
+            Testing.Assert.IsTrue(w.OpenDialog == undefined)
+            Testing.Assert.IsTrue(w.OpenOfPath(next) != undefined)
             Testing.Assert.IsFalse(w.Small)
             w.Services.Shutdown()
         }
@@ -100,6 +127,15 @@ class SmallMenuTests {
         Testing.Assert.IsTrue(w2.Small)
         Testing.Assert.IsTrue(w2.OpenOfPath(IO.Path.Combine(dir, "P", "main.fire")) != undefined)
         w2.Services.Shutdown()
+    }
+
+    // File > Open File with that file, and the answer to the question it asks.
+    static undefined Choose(SparkApp.MainWindow w, string file, string answer) {
+        w.Answer = file
+        w.OpenFile(w)
+        w.Answer = undefined
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.OpenProjectDialog, "asked: " + file)
+        w.OpenDialog.Press(answer)
     }
 
     // the tools of a strip as text: the text of each button (a pressed one with *), "|" a separator, "[value]" a drop-down

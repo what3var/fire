@@ -205,6 +205,8 @@ namespace SparkMarkdown {
         // the tasks of a Markdown file a container shows (`src=`) are ticked off in that file: who writes it (the full path, the new text; "" when it
         // was written, else why not - the host of the editor, IEditorHost.WriteFile). undefined: such tasks are only shown.
         public string lambda<string, string> OnWriteFile
+        // ... and it was: the file, the line (from 0), the line as it was and as it is now - a step to undo (CanvasPart)
+        public undefined lambda<string, int, string, string> OnFileTicked
         // a sentence for the status bar (a file that could not be written, or changed meanwhile)
         public undefined lambda<string> OnNotice
         // how often a task of a file was ticked off (the tests)
@@ -1209,8 +1211,8 @@ namespace SparkMarkdown {
         // A click on the box of a task of a todo list (any Markdown file) that a container shows with `src=`: the task moves on in that file - open, in
         // progress, done, open again, as in the Todo window and in the text of a container. The file is read now (it may have changed since it was
         // shown): only when the line is still the one that is shown, its mark changes and the file is written through OnWriteFile - the host, which
-        // lets an open document of the file follow and refuses while that document has unsaved changes. This document does not change (no undo
-        // step here: the change is in the other file). False: the click is on no such box.
+        // lets an open document of the file follow and refuses while that document has unsaved changes. This document does not change; Undo
+        // takes the mark back in that file (OnFileTicked, SetFileRow). False: the click is on no such box.
         bool TickFileAt(UI.Root root, defined int px, defined int py) {
             var line = this.FileTaskLineAt(root, px, py)
             if (line < 0) { return false }
@@ -1227,7 +1229,11 @@ namespace SparkMarkdown {
                 var write = this.OnWriteFile
                 if (write == undefined) { return false }
                 why = write(box.Full, changed)
-                if (why == "") { this.FileTicks = this.FileTicks + 1 }
+                if (why == "") {
+                    this.FileTicks = this.FileTicks + 1
+                    var ticked = this.OnFileTicked
+                    if (ticked != undefined) { ticked(box.Full, line, shown, Spark.Services.OverviewSource.LinesOf(changed)[line]) }
+                }
             }
             if (why != "") {
                 var say = this.OnNotice
@@ -1237,6 +1243,31 @@ namespace SparkMarkdown {
             this.layoutValid = false
             this.Invalidate()
             return true
+        }
+
+        /// Undo and Redo of a tick in another file: the task whose line is `from` gets the line `to` - only when it is still recognisable in the file as it
+        /// is now (OverviewSource.ReplaceTask); everything else in the file stays. "" when it was written, "gone" when the task is not as it was left,
+        /// "refused" when the host did not write (a document of the file with unsaved changes, a fault of the disk). The status bar says the last two.
+        public string SetFileRow(string path, defined int line, string from, string to) {
+            var result = ""
+            var why = ""
+            string text = undefined
+            try { text = IO.File.ReadAllText(path) } catch (Exception e) { text = undefined }
+            var changed = text == undefined ? undefined : Spark.Services.OverviewSource.ReplaceTask(text, line, from, to)
+            var write = this.OnWriteFile
+            if (changed == undefined) {
+                why = I18n.Format("spark.markdown", "canvas.task.gone", "file", IO.Path.GetFileName(path))
+                result = "gone"
+            } else if (write == undefined) { return "refused" }
+            else {
+                why = write(path, changed)
+                if (why != "") { result = "refused" }
+            }
+            var say = this.OnNotice
+            if (why != "" && say != undefined) { say(why) }
+            this.layoutValid = false
+            this.Invalidate()
+            return result
         }
 
         // The numbers of the selection at the start of a drag.
@@ -1863,6 +1894,17 @@ namespace SparkMarkdown {
         }
     }
 
+    /// A step of the surface: the text of the canvas to go back to, or a task ticked off in another file (`Path` not ""): its line there, as it was and as it
+    /// became.
+    class CanvasStep {
+        public string Text = ""
+        public string Path = ""
+        public defined int Line = 0
+        public string Before = ""
+        public string After = ""
+        construct(string text) { this.Text = text }
+    }
+
     /// What the Markdown editor has of the canvas: the surface (the view Surface, and beside the text in Split of a canvas), the tools of its tool bar, the steps of
     /// the surface to undo, and the question that makes a Markdown document a canvas (the first tool). The editor (markdown.fire) calls it in a few places.
     class CanvasPart {
@@ -1870,14 +1912,14 @@ namespace SparkMarkdown {
         public SparkMarkdown.CanvasSurface Surface
         // a document that was never saved and was made a canvas: it has no file to rename
         public bool Forced = false
-        public List<string> UndoStack
-        public List<string> RedoStack
+        public List<CanvasStep> UndoStack
+        public List<CanvasStep> RedoStack
         Spark.Toolbar bar
 
         construct(SparkMarkdown.MarkdownEditor editor, string text) {
             this.Editor = editor
-            this.UndoStack = new List<string>()
-            this.RedoStack = new List<string>()
+            this.UndoStack = new List<CanvasStep>(Owns.Values)
+            this.RedoStack = new List<CanvasStep>(Owns.Values)
             this.Surface = new SparkMarkdown.CanvasSurface()
             this.Surface.Visible = false
             this.Surface.ReadOnly = editor.Document.ReadOnly
@@ -1888,6 +1930,7 @@ namespace SparkMarkdown {
             this.Surface.OnEdit = func (string before, string after) on this => { this.SurfaceEdited(before, after) }
             this.Surface.OnOpen = func (int line, string src) on this => { this.OpenAt(line, src) }
             this.Surface.OnWriteFile = func (string path, string text) on this => { return this.Editor.Host.WriteFile(path, text) }
+            this.Surface.OnFileTicked = func (string path, int line, string before, string after) on this => { this.FileTicked(path, line, before, after) }
             this.Surface.OnNotice = func (string text) on this => { this.Editor.Host.Status(text) }
             this.Surface.OnState = func () on this => { this.Sync() }
             this.Surface.OnField = func (SparkMarkdown.FormatCode field) on this => { this.FieldChanged(field) }
@@ -2106,17 +2149,49 @@ namespace SparkMarkdown {
 
         /// The text changed (typed in the code editor, read from the disk): the surface reads it again, its own steps start anew.
         public undefined TextChanged(string text) {
-            this.UndoStack = new List<string>()
-            this.RedoStack = new List<string>()
+            this.UndoStack.Clear()
+            this.RedoStack.Clear()
             this.Surface.Load(text)
             this.Sync()
         }
 
         // The surface changed the text: one step.
         undefined SurfaceEdited(string before, string after) {
-            this.UndoStack.Add(before)
-            this.RedoStack = new List<string>()
+            this.UndoStack.Add(new CanvasStep(before))
+            this.RedoStack.Clear()
             this.SetText(after)
+            this.Editor.Document.MarkChanged()
+            this.Sync()
+        }
+
+        // A task of another file was ticked off: one step, too - the text of the canvas stays, so the document has no change to save.
+        undefined FileTicked(string path, defined int line, string before, string after) {
+            var step = new CanvasStep("")
+            step.Path = path
+            step.Line = line
+            step.Before = before
+            step.After = after
+            this.UndoStack.Add(take step)
+            this.RedoStack.Clear()
+            this.Sync()
+        }
+
+        // The last step of `from` goes to `to`, turned round. A tick in another file whose task is not as it was left can never be taken back: its step is
+        // dropped; one the host refuses (unsaved changes in a document of the file) stays for the next try.
+        undefined Move(List<CanvasStep> from, List<CanvasStep> to, bool undo) {
+            if (from.Count == 0) { return }
+            var step = from[from.Count - 1]
+            if (step.Path != "") {
+                var r = this.Surface.SetFileRow(step.Path, step.Line, undo ? step.After : step.Before, undo ? step.Before : step.After)
+                if (r == "") { to.Add(from.TakeAt(from.Count - 1)) }
+                else if (r == "gone") { from.RemoveAt(from.Count - 1) }
+                this.Sync()
+                return
+            }
+            var text = step.Text
+            from.RemoveAt(from.Count - 1)
+            to.Add(new CanvasStep(this.Editor.Code.Text))
+            this.SetText(text)
             this.Editor.Document.MarkChanged()
             this.Sync()
         }
@@ -2146,24 +2221,8 @@ namespace SparkMarkdown {
         public bool CanUndo { get { return this.UndoStack.Count > 0 } }
         public bool CanRedo { get { return this.RedoStack.Count > 0 } }
 
-        public undefined Undo() {
-            if (this.UndoStack.Count == 0) { return }
-            this.RedoStack.Add(this.Editor.Code.Text)
-            var text = this.UndoStack[this.UndoStack.Count - 1]
-            this.UndoStack.RemoveAt(this.UndoStack.Count - 1)
-            this.SetText(text)
-            this.Editor.Document.MarkChanged()
-            this.Sync()
-        }
+        public undefined Undo() { this.Move(this.UndoStack, this.RedoStack, true) }
 
-        public undefined Redo() {
-            if (this.RedoStack.Count == 0) { return }
-            this.UndoStack.Add(this.Editor.Code.Text)
-            var text = this.RedoStack[this.RedoStack.Count - 1]
-            this.RedoStack.RemoveAt(this.RedoStack.Count - 1)
-            this.SetText(text)
-            this.Editor.Document.MarkChanged()
-            this.Sync()
-        }
+        public undefined Redo() { this.Move(this.RedoStack, this.UndoStack, false) }
     }
 }
