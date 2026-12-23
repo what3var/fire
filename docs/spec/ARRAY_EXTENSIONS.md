@@ -112,6 +112,12 @@ argument keeps today's run-time choice.
   `float` and rounded to a `float[32]` once, at the end. linq marks the methods with the attribute `[__Sum]`, which only the standard packages use: the type
   checker gives the call the type (typechecker3.c, `ComputedType`), and the check of the return value lets the `int` pass (`GuardTopType` with `\x05` in front
   of its spec).
+- **Units** (owner, 23.12.2026): `Sum()` and `Average()` (with a lambda too) of numbers with a unit have the unit: `[1m, 2m].Sum()` is `3m`,
+  `[1m, 2m].Average()` is `1.5m`, statically too (`int m : m = [1m, 2m].Sum()` needs no cast). The sum begins with the first element, so elements of
+  different dimensions are the `UnitMismatchException` of `+`. `Sum()` of an empty sequence is 0 in the unit of its type (`int a[] : m = []` gives `0m`),
+  a 0 without a unit where the type is not known. `Average()` stays a `defined float`; of an empty sequence it stays the `LinqEmptyException`. The attribute is
+  `[__Average]`. Not covered: a literal with several units of one dimension (`[1m, 50cm]`) has the element type `int` without a unit, and every method of linq
+  refuses its elements - declare the array (`int a[] : m = [1m, 50cm]`).
 - The guide (07, 12) and SPEC 5.5.1 get the new form. errors.md gets the codes for the new errors (section 7).
 
 ## 7. Open points (owner)

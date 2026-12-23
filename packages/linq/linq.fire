@@ -512,15 +512,25 @@ class Query<T> : IEnumerable<T> {
         foreach (x in this) { if (pred(x)) { n = n + 1 } }
         return n
     }
-    // [__Sum] (docs/spec/ARRAY_EXTENSIONS.md 6): the sum of integers narrower than `int` is an `int` - the compiler has to know; every other `T` stays.
+    // [__Sum], [__Average] (docs/spec/ARRAY_EXTENSIONS.md 6): what the compiler has to know of a value computed from `T`s - the sum of integers narrower
+    // than `int` is an `int` (every other `T` stays), an average is a `float` in the unit of the `T`s; the 0 of an empty sequence takes that unit.
     [__Sum] public T Sum() {
-        any s = 0   // (the sum of floats is a float: the type of the elements decides)
-        foreach (x in this) { s = s + x }
+        any s = 0   // (the type of the elements decides: the sum of floats is a float, that of metres begins with the first one)
+        var first = true
+        foreach (x in this) {
+            if (first && (x is of int || x is of float)) { s = x } else { s = s + x }
+            first = false
+        }
         return s
     }
     [__Sum] public R Sum<R>(R lambda<T> fn) {
-        any s = 0   // (the sum of floats is a float: the type of the elements decides)
-        foreach (x in this) { s = s + fn(x) }
+        any s = 0
+        var first = true
+        foreach (x in this) {
+            any v = fn(x)
+            if (first && (v is of int || v is of float)) { s = v } else { s = s + v }
+            first = false
+        }
         return s
     }
     public T Min() { return this.Select(x => x).Extreme(true) }
@@ -538,11 +548,15 @@ class Query<T> : IEnumerable<T> {
         if (!found) { throw new LinqEmptyException("The sequence contains no element") }
         return best
     }
-    public defined float Average() { return this.Average(x => x) }
-    public defined float Average(any lambda<T> fn) {
-        var s = 0.0
+    [__Average] public T Average() { return this.Average(x => x) }
+    [__Average] public R Average<R>(R lambda<T> fn) {
+        any s = 0.0
         var n = 0
-        foreach (x in this) { s = s + fn(x); n = n + 1 }
+        foreach (x in this) {
+            any v = fn(x)
+            if (n == 0 && (v is of int || v is of float)) { s = v * 1.0 } else { s = s + v }
+            n = n + 1
+        }
         if (n == 0) { throw new LinqEmptyException("The sequence contains no element") }
         return s / n
     }
@@ -625,8 +639,8 @@ class extends List<T> {
     public R Min<R>(R lambda<T> fn) { return Linq.From(this).Min(fn) }
     public T Max() { return Linq.From(this).Max() }
     public R Max<R>(R lambda<T> fn) { return Linq.From(this).Max(fn) }
-    public defined float Average() { return Linq.From(this).Average() }
-    public defined float Average(any lambda<T> fn) { return Linq.From(this).Average(fn) }
+    [__Average] public T Average() { return Linq.From(this).Average() }
+    [__Average] public R Average<R>(R lambda<T> fn) { return Linq.From(this).Average(fn) }
     public A Aggregate<A>(A seed, A lambda<A, T> fn) { return Linq.From(this).Aggregate(seed, fn) }
     // (Contains: List has it itself)
     public undefined ForEach(any lambda<T> fn) { return Linq.From(this).ForEach(fn) }
@@ -672,8 +686,8 @@ class extends T[] {
     public R Min<R>(R lambda<T> fn) { return Linq.From(this).Min(fn) }
     public T Max() { return Linq.From(this).Max() }
     public R Max<R>(R lambda<T> fn) { return Linq.From(this).Max(fn) }
-    public defined float Average() { return Linq.From(this).Average() }
-    public defined float Average(any lambda<T> fn) { return Linq.From(this).Average(fn) }
+    [__Average] public T Average() { return Linq.From(this).Average() }
+    [__Average] public R Average<R>(R lambda<T> fn) { return Linq.From(this).Average(fn) }
     public A Aggregate<A>(A seed, A lambda<A, T> fn) { return Linq.From(this).Aggregate(seed, fn) }
     public bool Contains(T value) { return Linq.From(this).Contains(value) }
     public undefined ForEach(any lambda<T> fn) { Linq.From(this).ForEach(fn) }

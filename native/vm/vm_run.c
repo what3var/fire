@@ -930,6 +930,7 @@ static bool vmComputedOf(Vm* vm, Value* v, const char* text, Value self, TArgs c
     if (sp->owner[0]) targ = vmTypeArgOf(vm, self, sp->owner, sp->typeParam);
     else if (ctargs && ctargs[sp->typeParam]) targ = ctargs[sp->typeParam]->display;
     if (!targ || !targ[0] || !targNumParse(targ, strlen(targ), &num)) return false;
+    if (num.demand && v->unit == 0 && strncmp(num.demand, "any", 3) && (v->kind == K_Int ? v->i == 0 : v->f == 0)) v->unit = vmUnitOfName(vm, num.demand);
     return !num.isFloat && v->kind == K_Int && fireNarrowIntName(targ);
 }
 static bool vmGuardType(Vm* vm, Value* v, const char* text, Value self, TArgs ctargs, const char* what, bool slot) {

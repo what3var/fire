@@ -1530,12 +1530,18 @@ static const FcST* BuiltinCallType(FcTC* t, const FcST* target, const char* name
     if (streq0(name, "Compare") && argc == 1) return stWithNull(TC_, stWithUnit(TC_, ST_INT, FC_UNITLESS, false), NUL_Defined);
     return NULL;
 }
-/* What a computation gives (owner, 23.12.2026, point 3 of four). linq marks its methods for it - an attribute of the standard packages, no part of
+/* What a computation gives (owner, 23.12.2026, points 3 and 4 of four). linq marks its methods for it - two attributes of the standard packages, no part of
  * the language: [__Sum] `T Sum()`: a `T` that is an integer narrower than `int` (byte, int[8], int[16]; int[32] where the program's int has 64 bits) is
- * summed up as an `int`, any other `T` stays (int[64], float[32]). */
+ * summed up as an `int`, any other `T` stays (int[64], float[32]), each with its unit; [__Average] `T Average()`: a `float` in the unit of `T`. */
 static const FcST* ComputedType(FcTC* t, FcMethodDecl* method, const FcST* type) {
     FcST* r;
     if (method->attributes == NULL) return type;
+    if (FindAttribute(method->attributes, "__Average")) {
+        r = stCopy(TC_, ST_FLOAT);
+        r->nul = NUL_Defined;
+        if (type->kind == STK_Int || type->kind == STK_Float) { r->unit = type->raw ? FC_UNITLESS : type->unit; r->unitIsDimension = type->unitIsDimension; r->anyUnit = type->anyUnit; }
+        return r;
+    }
     if (!FindAttribute(method->attributes, "__Sum")) return type;
     if (type->kind == STK_Dynamic && type->typeParam != NULL) { r = stCopy(TC_, type); r->computed = true; return r; }   /* (a `T` not known here: an `int` where it is a byte - checked where a `T` is declared) */
     if (type->kind != STK_Int) return type;

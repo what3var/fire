@@ -95,7 +95,7 @@ typedef struct FcMethodRef {
 } FcMethodRef;
 /* aliveOnly: the static type proves the class - only a destroyed object is checked (SPEC 2.5; GuardTopType with the spec FC_ALIVE_SPEC) */
 /* computed: what a method marked [__Sum] returns (typechecker3.c, ResultOf) - GuardTopType with the mark FC_COMPUTED_MARK in front of the spec: an int computed
- * from a `T` narrower than `int` (`byte`, `int[8]`) stays the int it is */
+ * from a `T` narrower than `int` (`byte`, `int[8]`) stays the int it is, a 0 without a unit takes the unit of the `T` */
 typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; bool computed; } FcLocalGuard;
 #define FC_COMPUTED_MARK "\x05"
 #define FC_ALIVE_SPEC "\x07"

@@ -11930,7 +11930,7 @@ typedef struct FcMethodRef {
 } FcMethodRef;
 /* aliveOnly: the static type proves the class - only a destroyed object is checked (SPEC 2.5; GuardTopType with the spec FC_ALIVE_SPEC) */
 /* computed: what a method marked [__Sum] returns (typechecker3.c, ResultOf) - GuardTopType with the mark FC_COMPUTED_MARK in front of the spec: an int computed
- * from a `T` narrower than `int` (`byte`, `int[8]`) stays the int it is */
+ * from a `T` narrower than `int` (`byte`, `int[8]`) stays the int it is, a 0 without a unit takes the unit of the `T` */
 typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; bool computed; } FcLocalGuard;
 #define FC_COMPUTED_MARK "\x05"
 #define FC_ALIVE_SPEC "\x07"
@@ -15800,6 +15800,7 @@ typedef struct FcTC {
     FcDict* bodyAssigned;         /* the names assigned in the body of a method or a lambda: a global variable of them is never narrowed */
     FcList* lambdaNarrows;        /* the checks for undefined the lambda whose body comes next takes along (InferLambda, CheckBody) */
     const FcTypeRef* computedRef; /* the return type of the method marked [__Sum] being checked (NULL: none) */
+    const FcTypeRef* averageRef;  /* ... of one marked [__Average] */
     FcDict* sureAssigns;          /* the assignments to a local of a value that is certainly defined (FcAssignExpr) */
     FcDict* addressed;            /* the names `&n` was taken of in user sources: no check for undefined holds for them */
     FcDict* refMethods;           /* the names of the methods with a 'ref' parameter: a name passed to one may be assigned */
@@ -17890,7 +17891,7 @@ static void GuardLocalValue(FcTC* t, FcExpr* valueExpr, const FcST* value, const
 }
 /* GuardValue: like GuardLocalValue, for another declared target (a return value) */
 static void GuardValue(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target, FcTypeRef* type, const char* what) {
-    if (value->kind == STK_Undefined) return;
+    if (value->kind == STK_Undefined || type == t->averageRef) return;   /* (an average is the float it was computed as) */
     if (fcGuardNeeded(t, value, target)) {
         FcTypeRef* g = type;
         if (target->kind == STK_String && type->nonNull) { g = (FcTypeRef*)fcAlloc(TC_, sizeof *g); *g = *type; g->nonNull = false; }
@@ -20208,8 +20209,9 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
                     t->retNotes = fcListNew(TC_);
                     t->plainParams = PlainParams(t, m->params, m->body);
                     t->computedRef = !untyped && FindAttribute(m->attributes, "__Sum") ? m->returnType : NULL;
+                    t->averageRef = !untyped && FindAttribute(m->attributes, "__Average") ? m->returnType : NULL;
                     CheckBody(t, m->params, m->body, untyped ? NULL : Declared(t, m->returnType, 0, NULL), untyped ? NULL : m->returnType, TF(t, "Return value of '%s'", m->name));
-                    t->computedRef = NULL;
+                    t->computedRef = t->averageRef = NULL;
                     last = m->body->statements->count > 0 ? (FcStmt*)m->body->statements->items[m->body->statements->count - 1] : NULL;
                     fcDictPut(&t->returns, m, fcReturnsNew(t, t->retNotes, last && ((last->kind == SK_ReturnStmt && ((FcReturnStmt*)last)->value) || last->kind == SK_ThrowStmt)));
                     t->retNotes = outerNotes;
@@ -23184,12 +23186,18 @@ static const FcST* BuiltinCallType(FcTC* t, const FcST* target, const char* name
     if (streq0(name, "Compare") && argc == 1) return stWithNull(TC_, stWithUnit(TC_, ST_INT, FC_UNITLESS, false), NUL_Defined);
     return NULL;
 }
-/* What a computation gives (owner, 23.12.2026, point 3 of four). linq marks its methods for it - an attribute of the standard packages, no part of
+/* What a computation gives (owner, 23.12.2026, points 3 and 4 of four). linq marks its methods for it - two attributes of the standard packages, no part of
  * the language: [__Sum] `T Sum()`: a `T` that is an integer narrower than `int` (byte, int[8], int[16]; int[32] where the program's int has 64 bits) is
- * summed up as an `int`, any other `T` stays (int[64], float[32]). */
+ * summed up as an `int`, any other `T` stays (int[64], float[32]), each with its unit; [__Average] `T Average()`: a `float` in the unit of `T`. */
 static const FcST* ComputedType(FcTC* t, FcMethodDecl* method, const FcST* type) {
     FcST* r;
     if (method->attributes == NULL) return type;
+    if (FindAttribute(method->attributes, "__Average")) {
+        r = stCopy(TC_, ST_FLOAT);
+        r->nul = NUL_Defined;
+        if (type->kind == STK_Int || type->kind == STK_Float) { r->unit = type->raw ? FC_UNITLESS : type->unit; r->unitIsDimension = type->unitIsDimension; r->anyUnit = type->anyUnit; }
+        return r;
+    }
     if (!FindAttribute(method->attributes, "__Sum")) return type;
     if (type->kind == STK_Dynamic && type->typeParam != NULL) { r = stCopy(TC_, type); r->computed = true; return r; }   /* (a `T` not known here: an `int` where it is a byte - checked where a `T` is declared) */
     if (type->kind != STK_Int) return type;

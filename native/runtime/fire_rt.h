@@ -6859,9 +6859,14 @@ FIRE_FN bool fitsTArg(Value* v, const TArg* ta) {
     return false;
 }
 /* What a sum of `T`s gives (GuardTopType with the mark of a computed value; vmComputedOf is the VM's): an int computed from integers narrower than the
- * program's int stays an int - true, there is nothing more to check. */
+ * program's int stays an int - true, there is nothing more to check -; a 0 without a unit (nothing was summed up) takes the unit of `T`. */
 FIRE_NOINLINE FIRE_FN bool fireComputedOf(Value* v, const TArg* ta) {
+    const char* demand;
+    uint32_t i;
     if (!ta || !ta->display || (ta->kind != K_Int && ta->kind != K_Float) || (v->kind != K_Int && v->kind != K_Float)) return false;
+    demand = strstr(ta->display, " : ");
+    if (demand && v->unit == 0 && strncmp(demand + 3, "any", 3) && (v->kind == K_Int ? v->i == 0 : v->f == 0))
+        for (i = 1; i < g_udCount; i++) if ((g_ud[i].name && !strcmp(g_ud[i].name, demand + 3)) || (g_ud[i].display && !strcmp(g_ud[i].display, demand + 3))) { v->unit = i; break; }
     return ta->kind == K_Int && v->kind == K_Int && fireNarrowIntName(ta->display);
 }
 /* fitsTArg of a parameter or a variable (SPEC 2.5): a destroyed object fits only a type argument `any` - the caller throws the DestroyedException. */
