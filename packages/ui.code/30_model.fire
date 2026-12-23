@@ -390,7 +390,7 @@ namespace UI.Code {
             var nl = new List<int>()
             var nk = new List<UI.Code.MarkerKind>()
             for (var i = 0; i < oldLines.Count; i = i + 1) {
-                var line = UI.Code.Lines.Shift(oldLines[i], first, removed, added)
+                var line = UI.Code.Lines.Shift(trust oldLines[i], first, removed, added)
                 var at = nl.IndexOf(line)
                 if (at >= 0) { nk[at] = nk[at] | oldKinds[i] }
                 else {

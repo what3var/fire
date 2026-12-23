@@ -139,6 +139,15 @@ Stand: (1) bis (3) und (5) nicht gebaut, eingereiht; (4) bleibt. Zu (5): ein `an
 Warnung, strikt ein Fehler (`M.G(a!Animal)`); was der Compiler nicht beweisen konnte (lax, Aufruf auf einem `any` wie `f.Total()`), prüft die Laufzeit
 beim Aufruf, für jede Form der Bedingung. Methodenaufrufe auf `any` bleiben ohne Cast erlaubt.
 
+**Umgesetzt** (23.12.2026, SPEC 5.8 und 5.5.1): (1) deklarierte Typen prüft `E4013` überall, wo ein Typ mit Typargumenten steht (`types/3248`).
+(2) `is of generic IEnumerable` und `is of generic IReadOnlyList` nehmen auch Arrays, Puffer und Strings; ohne `generic` ist es `TC045` (`native/5688`,
+`types/3249`). (3) `where` auf das `T` der Klasse in Methoden gewöhnlicher generischer Klassen und von `class extends List<T>` (`native/5689`,
+`types/3250`). (4) unverändert. (5) `any` an einen Parameter mit Bedingung verlangt den Cast (`TC002`, `types/3251`, `3252`; im Repository war nichts
+anzupassen); die Laufzeit prüft beim Aufruf jede Form der Bedingung (`native/5690`, neuer Befehl `CheckWhere`, Feature-Stufe 8). Gemessen je bewiesenem
+Aufruf in einer engen Schleife: nativ etwa 1 ns, in der VM etwa 5 bis 20 ns. Dazu gefunden: die VM las die Typargumente eines Aufrufs über das Ende der
+Liste hinaus, wenn das letzte nicht bekannt war (Absturz, `native/5687`), oder wenn ein Aufruf über `any` weniger nennt, als die Methode hat
+(`native/5691`, auch nativ); ein Index hinter dem Ende gilt jetzt als "nicht bekannt". Was klein übrig bleibt: [CONSTRAINTS](spec/CONSTRAINTS.md).
+
 ### Nachtrag 23.12.2026: Elemente von Listen, Prüfung auf `undefined`, `Sum()`
 
 **Fragen** (aus der Umsetzung der Array-Elemente und der Breite von Typargumenten), mit Empfehlung: (1) `defined int d = list[0]`, `dict["a"]` und
@@ -150,9 +159,26 @@ Empfehlung: ja. (3) `Sum()` auf `byte[]`, `int[8]`, `int[16]` wirft, wenn die Su
 **Antwort des Besitzers, 23.12.2026** (wörtlich): **"Setze die 4 Punkte bitte um. Vielleicht ist es besser, wenn wir zahlenliterale nur nach int
 oder float auflösen."**
 
-Stand: (1) bis (4) nicht gebaut, eingereiht nach den Constraints. Zu den Zahlenliteralen gemessen: ohne Ziel ist ein Literal schon heute immer
+Stand bei der Antwort: (1) bis (4) nicht gebaut, eingereiht nach den Constraints. Zu den Zahlenliteralen gemessen: ohne Ziel ist ein Literal schon heute immer
 `int` oder `float` (`var a = [200, 100]` ist ein `int[]`, `Sum()` gibt 300). Zu `byte` wird es nur, wo das Ziel es sagt (`byte b[] = [200, 100]`,
 ein `byte`-Parameter).
+
+**Umgesetzt** (23.12.2026):
+*(1) Elemente von Listen und Dictionaries* (SPEC 8.10b): `list[i]`, `dict["a"]`, `KeyValuePair.Value` und die Variable eines `foreach` über `List`,
+`IReadOnlyList`, `Dictionary` und Ableitungen können `undefined` sein; wo ein definierter Wert verlangt ist, meldet das `TC022`. Ein eigener
+`operator[]` ohne `defined` im Ergebnis zählt wie ein Methodenergebnis. Die 346 Stellen im Repository sind umgestellt (`?? 0`, `continue` bei
+`undefined`, `trust` nur in `packages/ui.code`). Noch still: `foreach` über eine `Query` oder ein `IEnumerable`. Fall `types/3245`.
+*(2) Prüfung auf `undefined`*: `if (n != undefined)`, `if (n == undefined) return` und die Bedingung einer Schleife machen eine lokale
+Variable oder einen Parameter bis zur nächsten Zuweisung definiert (nicht, wenn ein Lambda oder `ref` sie ändern kann). Fälle `types/3243`, `3244`.
+*(3) `Sum()`* von `byte`, `int[8]`, `int[16]` - Arrays, Puffer, Listen, Abfragen, auch `Sum(fn)` - rechnet in `int` und gibt ein `int`; `int[32]`
+ebenso, wo `int` 64 Bit hat. `int[64]` bleibt `int[64]`; `float[32]` rechnet in `float` und rundet das Ergebnis einmal auf `float[32]`. Fall
+`native/5685`.
+*(4) `Sum()` und `Average()` mit Einheit*: `[1m, 2m].Sum()` ist `3m`, `Average()` `1.5m`, auch für die Typprüfung. Die Summe einer leeren Folge ist
+0 in der Einheit des Typs, wo er bekannt ist; `Average()` einer leeren Folge wirft weiter `LinqEmptyException`. Ein Literal mit zwei Einheiten
+(`[1m, 50cm]`) hat weiter den Elementtyp `int` ohne Einheit, und jede Methode von linq lehnt es ab: das Array deklarieren
+(`int a[] : m = [1m, 50cm]`). Fall `native/5686`, statische Typen `types/3246`. Details: [ARRAY_EXTENSIONS](spec/ARRAY_EXTENSIONS.md) 6.
+*Zahlenliterale:* bleiben ohne Ziel `int` oder `float`. Eine Stelle wich ab und ist behoben: `var i = [1]` wählte neben `F(int v[])` die schmalere
+Überladung `F(int[8] v[])` (ebenso `float[32]` neben `float`), wenn sie zuerst stand, und warf dann. Fall `types/3247`.
 
 ### Nachtrag 23.12.2026 (spark 3): Explorer-Knöpfe, doppelte Fehler
 
@@ -431,6 +457,20 @@ Breite und Einheit (Puffer: `byte`, nicht mehr `int`; `float:m a[]`: `float:m`, 
 für jede Breite wahr. Folge für `linq`: `T Sum()` ist an die Breite gebunden - `[200, 100]` als `byte[]` wirft bei `Sum()` ("300 does not fit
 'byte'"), `Sum(b => b!int)` summiert breit. `x is of List<float:km/h>` (zusammengesetzte Einheit im Typargument) wird jetzt gelesen. Fälle
 `native/5682`, `types/3236`.
+
+**Umgesetzt (23.12.2026), Punkt 3 der Typisierung** ("ja, lass uns das bitte angehen"): Bedingungen an Typparametern vergleicht der Typprüfer mit
+der Typrelation statt nach Namen. In der Bedingung steht ein ganzer Typ (`is of IEnumerable<int>`, `is of int[]`, `is of List<int>`, ein anderer
+Typparameter: `where B is of A`), und das Argument zählt ganz: `B<float[]>` erfüllt `where T is of float` nicht mehr. Ein Typparameter als Argument
+erfüllt, was seine eigenen Bedingungen sagen: `new B<U>()` in `class W<U> where U is of float` geht jetzt. Geprüft wird bei `new` (wie bisher), neu bei
+Basisklassen und -interfaces (`class X : D<string>`) und beim Aufruf einer generischen Methode, mit geschriebenen Typargumenten
+(`M.Pick<string>("x")`) und mit gefundenen (`M.Pick("x")`, vorher erst zur Laufzeit); hinter `any` prüft weiter die Laufzeit. Constraints auf
+Methodenebene für `T[]`-Erweiterungen: `public float Total() where T is of float` in `class extends T[]`; der Aufruf auf einem `string[]` ist ein
+Übersetzungsfehler. Alles ist `E4013`, in Lax und Strict; die Meldung nennt jetzt die Bedingungen. Geblieben: `int` erfüllt `is of float` nicht, eine
+Klasse ohne Typargumente (`is of List`) nimmt jede. Die Laufzeit prüft nichts Neues; Bedingungen, die sie nicht ausdrücken kann (Arrays, Lambda-Typen,
+ein anderer Typparameter), prüft nur der Typprüfer. Offen und als Vorschlag beschrieben: [CONSTRAINTS](spec/CONSTRAINTS.md). Fälle
+`types/3239`-`3242`, `native/5683`. Dabei gefunden und behoben (nicht durch die Constraints entstanden): nativ warf `new List<Group<T>>()` in einer
+generischen Klasse beim ersten `Add` ("An element of an array of Group<any> must be of type Group<any>"); das Array in der Liste hat jetzt wie in der
+VM den Elementtyp des Objekts (`Group<P>`), Fall `native/5684`.
 
 **Nachtrag des Besitzers zu den Prüfungen von spark, 22.12.2026** (wörtlich): **"Wichtig ist, dass wir bei den Tests die fehlenden Features
 nachliefern, statt sie zu entfernen. Nur wenn es keinen sinn macht, sollten wir es evtl nochmal absprechen."**

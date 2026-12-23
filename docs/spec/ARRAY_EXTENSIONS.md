@@ -106,6 +106,18 @@ argument keeps today's run-time choice.
   (the same shape as its `class extends List`).
 - Callers that wrote `(any n)` because of the strict `lambda<any>` (guide 07, the cases of 21.12.2026) can go back to the typed parameter.
   `Linq.From(a)` keeps working.
+- **What a sum gives** (owner, 23.12.2026): `Sum()` and `Sum(fn)` of integers narrower than `int` (`byte`, `int[8]`, `int[16]`; `int[32]` where the
+  program's `int` has 64 bits) - arrays, buffers, lists, queries - compute in `int` and give an `int`: `[200, 100]` as a `byte[]` is 300 (before: an
+  `ArgumentException`, 300 is no `byte`). Every other element type stays: an `int[64]` sum is an `int[64]`, one of `float[32]` is computed in
+  `float` and rounded to a `float[32]` once, at the end. linq marks the methods with the attribute `[__Sum]`, which only the standard packages use: the type
+  checker gives the call the type (typechecker3.c, `ComputedType`), and the check of the return value lets the `int` pass (`GuardTopType` with `\x05` in front
+  of its spec).
+- **Units** (owner, 23.12.2026): `Sum()` and `Average()` (with a lambda too) of numbers with a unit have the unit: `[1m, 2m].Sum()` is `3m`,
+  `[1m, 2m].Average()` is `1.5m`, statically too (`int m : m = [1m, 2m].Sum()` needs no cast). The sum begins with the first element, so elements of
+  different dimensions are the `UnitMismatchException` of `+`. `Sum()` of an empty sequence is 0 in the unit of its type (`int a[] : m = []` gives `0m`),
+  a 0 without a unit where the type is not known. `Average()` stays a `defined float`; of an empty sequence it stays the `LinqEmptyException`. The attribute is
+  `[__Average]`. Not covered: a literal with several units of one dimension (`[1m, 50cm]`) has the element type `int` without a unit, and every method of linq
+  refuses its elements - declare the array (`int a[] : m = [1m, 50cm]`).
 - The guide (07, 12) and SPEC 5.5.1 get the new form. errors.md gets the codes for the new errors (section 7).
 
 ## 7. Open points (owner)
@@ -127,5 +139,6 @@ required, `class extends List<T>`). The text below is the proposal as it was ask
 4. **Constraints:** `Sum()`, `Average()`, `Min()` without a lambda only make sense for numbers. Should a method of the extension be able to have
    its own constraint on `T` (`public T Sum() where T is of float`), so that `names.Sum()` on a `string[]` is a compile error instead of a run-time
    one? Proposal: **later**, together with the open TYPING item that constraints compare by names. Until then `Sum()` stays as it is.
+   *Built on 23.12.2026: a method of the block can say `where T is ...` (SPEC 5.5.1, cases `types/3241`, `3242`); the methods of linq have no condition yet.*
 5. **Point 5 of Nachtrag (6)** (type arguments are required, "Bei allen Objekten"): if it is built, `class extends List` probably becomes
    `class extends List<T>`. Then `class extends T[]` and `class extends List<T>` read alike. The two should be built in that order or together.

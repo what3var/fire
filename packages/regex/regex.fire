@@ -82,7 +82,7 @@ class RegexClass {
             if (c >= this.lo[i] && c <= this.hi[i]) { return true }
         }
         for (int j = 0; j < this.Shorthands.Count; j++) {
-            if (RegexClass.Shorthand(this.Shorthands[j], c)) { return true }
+            if (RegexClass.Shorthand(this.Shorthands[j] ?? 0, c)) { return true }
         }
         return false
     }
@@ -134,7 +134,7 @@ class RegexMatch {
 
     public defined int NumberOf(string name) {
         for (int i = 0; i < this.Names.Count; i++) {
-            if (this.Names[i] == name) { return this.Numbers[i] }
+            if (this.Names[i] == name) { return this.Numbers[i] ?? 0 }
         }
         return -1
     }
@@ -417,7 +417,7 @@ class Regex {
             string name = this.p.Substring(this.at + 1, close - this.at - 1)
             this.at = close + 1
             for (int i = 0; i < this.names.Count; i++) {
-                if (this.names[i] == name) { return RegexNode.Of(RegexNode.KBackref, this.numbers[i]) }
+                if (this.names[i] == name) { return RegexNode.Of(RegexNode.KBackref, this.numbers[i] ?? 0) }
             }
             throw this.Bad("a reference to the group '" + name + "', which is not defined before it")
         }
@@ -622,7 +622,7 @@ class Regex {
             this.a[split] = this.ops.Count
             this.Compile(body)
         }
-        foreach (s in outs) { this.Choice(s, this.a[s], this.ops.Count, n.Lazy) }
+        foreach (s in outs) { this.Choice(s ?? 0, this.a[s] ?? 0, this.ops.Count, n.Lazy) }
     }
 
     // a split that tries `first` first (greedy) or `skip` first (lazy)

@@ -505,15 +505,37 @@ static const char* fcDtOfLambdaTArg(FcCtx* c, const char* targ) {
     return fcFmt(c, "%s" DT_DisplayEnd "%s", fcLambdaTypesDisplay(c, types, n), targ);
 }
 static const char* fcDtOfLambda(FcCtx* c, int paramCount) { return fcFmt(c, "lambda with %d parameter(s)" DT_DisplayEnd "lambda/%d", paramCount, paramCount); }
+/* What the run time can ask a value (`T (is of Animal)`): the outer name of a type - not an array, a lambda type or another type parameter (resolveName
+ * gives NULL), which the type checker alone compares (CheckWhere). A group of which nothing is left would refuse or let through every value: then the
+ * parameter has no conditions at run time. */
+static bool fcTcAtRunTime(const FcTypeConstraint* tc, const char* (*resolveName)(void* self, const char* n), void* self) {
+    if (tc->kind != TCK_IsOf) return true;
+    if (tc->type && (tc->type->arrayRank > 0 || tc->type->pointerDepth > 0 || (tc->type->lambdaSignature && (tc->type->lambdaSignature->paramTypeNames->count > 0 || tc->type->lambdaSignature->returnTypeName || tc->type->lambdaSignature->returnType)))) return false;
+    return resolveName(self, tc->name) != NULL;
+}
+static FcList* fcTpRunTimeGroups(FcCtx* c, const FcTypeParam* tp, const char* (*resolveName)(void* self, const char* n), void* self) {
+    FcList* groups = fcListNew(c);
+    int g, k;
+    for (g = 0; g < tp->constraintGroups->count; g++) {
+        FcList* all = ((FcTypeConstraintGroup*)tp->constraintGroups->items[g])->constraints;
+        FcTypeConstraintGroup* kept = (FcTypeConstraintGroup*)fcAlloc(c, sizeof *kept);
+        kept->constraints = fcListNew(c);
+        for (k = 0; k < all->count; k++) if (fcTcAtRunTime((const FcTypeConstraint*)all->items[k], resolveName, self)) fcListAdd(c, kept->constraints, all->items[k]);
+        if (kept->constraints->count == 0) return fcListNew(c);
+        fcListAdd(c, groups, kept);
+    }
+    return groups;
+}
 /* DeclaredType.OfTypeParam */
 static const char* fcDtOfTypeParam(FcCtx* c, FcTypeParam* tp, int index, const char* owner, const char* (*resolveName)(void* self, const char* n), void* self) {
     FcBuf b = {0};
+    FcList* groups = fcTpRunTimeGroups(c, tp, resolveName, self);
     int g, k;
     fcBufStr(&b, tp->name);
-    if (tp->constraintGroups->count > 0) {
+    if (groups->count > 0) {
         fcBufStr(&b, " (");
-        for (g = 0; g < tp->constraintGroups->count; g++) {
-            FcTypeConstraintGroup* grp = (FcTypeConstraintGroup*)tp->constraintGroups->items[g];
+        for (g = 0; g < groups->count; g++) {
+            FcTypeConstraintGroup* grp = (FcTypeConstraintGroup*)groups->items[g];
             if (g) fcBufStr(&b, " or ");
             for (k = 0; k < grp->constraints->count; k++) {
                 FcTypeConstraint* tc = (FcTypeConstraint*)grp->constraints->items[k];
@@ -526,8 +548,8 @@ static const char* fcDtOfTypeParam(FcCtx* c, FcTypeParam* tp, int index, const c
     }
     fcBufFmt(&b, DT_DisplayEnd "@%d@%s", index, owner);
     fcBufChar(&b, DT_TypeParamEnd);
-    for (g = 0; g < tp->constraintGroups->count; g++) {
-        FcTypeConstraintGroup* grp = (FcTypeConstraintGroup*)tp->constraintGroups->items[g];
+    for (g = 0; g < groups->count; g++) {
+        FcTypeConstraintGroup* grp = (FcTypeConstraintGroup*)groups->items[g];
         if (g) fcBufChar(&b, '|');
         for (k = 0; k < grp->constraints->count; k++) {
             FcTypeConstraint* tc = (FcTypeConstraint*)grp->constraints->items[k];

@@ -354,6 +354,7 @@ namespace Spark.Services {
             var ids = new List<int>()
             foreach (pair in this.pending) { ids.Add(pair.Key) }
             foreach (id in ids) {
+                if (id == undefined) continue
                 if (this.pending.ContainsKey(id)) {
                     var answer = this.Shape(this.pending[id], undefined)
                     answer.Fail(code, message)
@@ -373,6 +374,7 @@ namespace Spark.Services {
                 if (p.FailCode != undefined || (p.Deadline > 0 && now >= p.Deadline)) { late.Add(pair.Key) }
             }
             foreach (id in late) {
+                if (id == undefined) continue
                 var entry = this.pending[id]
                 var answer = this.Shape(entry, undefined)
                 if (entry.FailCode != undefined) {

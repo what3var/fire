@@ -148,12 +148,15 @@ typedef struct FcCatchClause { int source; int line; FcTypeRef* typeRef; const c
 typedef struct { FcStmt h; FcBlockStmt* tryBlock; FcList* catches; FcBlockStmt* finallyBlock; bool isSyncSection; } FcTryStmt;
 typedef struct FcAttributeDecl { int line; int column; const char* name; FcList* args; FcList* argTexts; } FcAttributeDecl;
 typedef struct { FcStmt h; FcTypeRef* type; FcList* arrayRanks; const char* name; FcExpr* initializer; bool isReadonly; FcAccess access; bool isStatic; FcList* attributes; bool accessExplicit; } FcFieldDecl;
-typedef struct FcTypeConstraint { FcConstraintKind kind; const char* name; FcList* namespaces; } FcTypeConstraint;   /* namespaces: where it stands (`is of IB`) */
+/* name: the unit of `is in "m"`, the outer name of the type of `is of T` (`List` of `is of List<int>`; what the run time checks); type: that type as written;
+ * namespaces: where it stands (`is of IB`) */
+typedef struct FcTypeConstraint { FcConstraintKind kind; const char* name; FcList* namespaces; FcTypeRef* type; } FcTypeConstraint;
 typedef struct FcTypeConstraintGroup { FcList* constraints; } FcTypeConstraintGroup;
 /* variance: the declared variance of a type parameter of an interface (TYPING 3.2): 0 none, 1 `out T`, 2 `in T` */
 typedef struct FcTypeParam { const char* name; FcList* constraintGroups; int variance; } FcTypeParam;
 typedef struct { FcStmt h; FcTypeRef* returnType; const char* name; FcList* params; FcBlockStmt* body; FcList* typeParams; FcAccess access; bool isStatic;
-    FcList* attributes; bool isOverride; FcList* specialization; bool accessExplicit; } FcMethodDecl;
+    FcList* attributes; bool isOverride; FcList* specialization; bool accessExplicit;
+    FcList* receiverWhere; } FcMethodDecl;   /* receiverWhere: FcTypeParam* - what the method asks of the type parameters of its class, of `class extends T[]`, `class extends List<T>` (NULL: nothing) - checked where it is called */
 typedef struct { FcStmt h; FcList* params; FcList* baseArgs; FcBlockStmt* body; FcAccess access; bool accessExplicit; FcList* attributes; } FcConstructorDecl;
 typedef struct { FcStmt h; FcBlockStmt* body; } FcDestructorDecl, FcUnsafeStmt;
 typedef struct { FcStmt h; const char* name; FcList* baseRefs; FcList* members; FcList* typeParams; bool isActor; FcList* attributes; bool isRecord; } FcClassDecl;

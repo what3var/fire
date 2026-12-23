@@ -1427,6 +1427,7 @@ static const char* TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, vo
         fcBufPut(&anyText, token, (size_t)(lt - token) + 1);
         for (i = 0; i < parts->count; i++) fcBufStr(&anyText, i ? ",any" : "any");
         fcBufChar(&anyText, '>');
+        ArrClassId(g, fcDtOfName(g->c, fcStrN(g->c, token, (size_t)(lt - token))));   /* (the arrays of it: fire_arrClassOfComposed) */
         fcBufFmt(&b, "fireTArgCompose(%s, %d", TArgRef(g, fcBufDone(g->c, &anyText)), parts->count);
     }
     for (i = 0; i < parts->count; i++) fcBufFmt(&b, ", %s", TokenCExpr(g, (const char*)parts->items[i], dollar, ctx));
@@ -1458,6 +1459,13 @@ static const char* TArgHeadOf(FgGen* g, const char* text) {
 }
 
 /* The check of a declaration with a class, an interface or a constrained type parameter (a parameter, a field) */
+/* the TArg expression of the type parameter a declaration names, in the code around it (NULL: none, or not known here) */
+static const char* TypeArgOfSpec(FgGen* g, FgSpec* parsed, const char* ownerObj, const char* callTArgs) {
+    int k = parsed->typeParamIndex;
+    if (k < 0) return NULL;
+    if (*parsed->typeParamClass) return ownerObj && !streq0(ownerObj, "NULL") ? TArgOfExpr(g, parsed->typeParamClass, k, ownerObj) : NULL;
+    return callTArgs ? fcFmt(g->c, "(%s ? %s[%d] : NULL)", callTArgs, callTArgs, k) : NULL;
+}
 static const char* ClassGuard(FgGen* g, const char* value, const char* spec, const char* what, const char* ownerObj, const char* callTArgs, const char* afterText) {
     FgSpec* parsed = FG_SPEC(spec);
     const char* altCheck = "";
@@ -1536,10 +1544,7 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
         }
     }
     if (parsed->typeParamIndex < 0) return altCheck;
-    k = parsed->typeParamIndex;
-    typeArg = *parsed->typeParamClass
-        ? (!streq0(ownerObj, "NULL") ? TArgOfExpr(g, parsed->typeParamClass, k, ownerObj) : NULL)
-        : (callTArgs ? fcFmt(g->c, "(%s ? %s[%d] : NULL)", callTArgs, callTArgs, k) : NULL);
+    typeArg = TypeArgOfSpec(g, parsed, ownerObj, callTArgs);
     if (!typeArg) return altCheck;
     param = (const char*)fgSplit(g->c, parsed->display, ' ')->items[0];
     /* (a parameter or a variable of a type parameter whose type argument is a class: a destroyed object is the DestroyedException; a field or a return value
@@ -1567,7 +1572,9 @@ static const char* HoldsExpr(FgGen* g, const char* value, const FgCond* c) {
     int lambdaParams;
     const char* enumerable;
     if (c->isUnit) return fcFmt(g->c, "((%s.kind == K_Int || %s.kind == K_Float) && unitCompatible(unitOf(%s), %s))", value, value, value, UnitC(g, UnitId(g, c->unit)));
+    if (c->isByte) return fcFmt(g->c, "(%s.kind == K_Int && %s.reserved == 0 && fire_intFitsWidth(%s.i, 8, true))", value, value, value);
     if (streq0(c->name, "int")) return fcFmt(g->c, "(%s.kind == K_Int && %s.reserved == 0)", value, value);
+    if (streq0(c->name, "lambda")) return fcFmt(g->c, "%s.kind == K_Lambda", value);
     if (streq0(c->name, "float")) return fcFmt(g->c, "%s.kind == K_Float", value);
     if (streq0(c->name, "bool")) return fcFmt(g->c, "%s.kind == K_Bool", value);
     if (streq0(c->name, "char")) return fcFmt(g->c, "%s.kind == K_Char", value);
@@ -2138,7 +2145,7 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
         FcList* refs = fcListNew(g->c);
         int k;
         for (k = 0; k < parts->count; k++) fcListAdd(g->c, refs, (void*)TArgRef(g, (const char*)parts->items[k]));
-        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg* const %stl_%d[] = {%s};\n", Px, FC_VALI(e->value) - 1, fgJoin(g->c, refs, ", "));
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg* const %stl_%d[FIRE_TARGS_MAX > %d ? FIRE_TARGS_MAX : %d] = {%s};\n", Px, FC_VALI(e->value) - 1, refs->count, refs->count, fgJoin(g->c, refs, ", "));
     }
     byId = fgByValue(g, g->typeIsOfIds);
     for (i = 0; i < byId->count; i++) {
@@ -2867,7 +2874,7 @@ static const char* ArrClassTable(FgGen* g) {
     for (i = 0; i < byId->count; i++) {
         FcDictEntry* e = (FcDictEntry*)byId->items[i];
         int id = FC_VALI(e->value);
-        fcListAdd(g->c, rows, (void*)fcFmt(g->c, "{%sacf_%d, %s, %sacz_%d, %s}", Px, id, CString(g, ArrClassDisplay(g, (const char*)e->key)), Px, id, (const char*)isA->items[i]));
+        fcListAdd(g->c, rows, (void*)fcFmt(g->c, "{%sacf_%d, %s, %sacz_%d, %s, NULL}", Px, id, CString(g, ArrClassDisplay(g, (const char*)e->key)), Px, id, (const char*)isA->items[i]));
     }
     fcBufFmt(&sb, "static const ArrClass %skArrClasses[] = {%s};\n", Px, fgJoin(g->c, rows, ", "));
     return fcBufDone(g->c, &sb);

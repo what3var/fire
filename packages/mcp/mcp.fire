@@ -334,7 +334,7 @@ namespace Mcp {
             var waited = 0
             while (true) {
                 for (var i = this.waiting.Count - 1; i >= 0; i--) {
-                    string done = this.server.Collect(this.waiting[i])
+                    string done = this.server.Collect(this.waiting[i] ?? 0)
                     if (done != "") {
                         this.waiting.RemoveAt(i)
                         this.queue.Add(done)

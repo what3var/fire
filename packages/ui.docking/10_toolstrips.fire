@@ -422,7 +422,7 @@ namespace UI.Docking {
             for (var i = 0; i < this.rowOf.Count; i = i + 1) { this.Rows[this.rowOf[i]].IsChecked = i == this.SelectedIndex }
             var menu = new UI.MenuPopup(this.Rows)
             menu.MinWidth = this.ActualWidth
-            if (this.SelectedIndex >= 0 && this.SelectedIndex < this.rowOf.Count) { menu.Hot = this.rowOf[this.SelectedIndex] }
+            if (this.SelectedIndex >= 0 && this.SelectedIndex < this.rowOf.Count) { menu.Hot = this.rowOf[this.SelectedIndex] ?? 0 }
             menu.Keyboard = false
             root.ShowPopup(menu, this.Ax, this.Ay + this.ActualHeight, true, this)
             this.tree = menu

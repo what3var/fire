@@ -1,0 +1,18 @@
+Two 'Two' asks 'where B is of A' - here 'B' is 'string'.
+Rev 'Rev' asks 'where A is of B' - here 'A' is 'string'.
+Rev2 ran
+Two ran
+Two2 ran
+Two3 ran
+Two4 ran
+Li Parameter 'b' is of type B (is of List), not String.
+Self ran
+Three ran
+In 'In' asks 'where U is of T' - here 'U' is 'string'.
+In2 ran
+ran
+C3 'C3' asks 'where B is of A' - here 'B' is 'string'.
+C3 'C3' asks 'where C is of B' - here 'C' is 'int'.
+Ann 5
+Field 'k' is of type K (Dog), not Int.
+5

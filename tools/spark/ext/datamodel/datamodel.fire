@@ -879,7 +879,7 @@ namespace SparkData {
             }
             for (var i = 0; i < this.Model.Relations.Count; i = i + 1) {
                 var line = this.LineOf(boxes, this.Model.Relations[i])
-                if (line.Count == 4 && SparkData.DataModelEditor.Distance(x, y, line[0], line[1], line[2], line[3]) < 36.0) { return "rel:" + i }
+                if (line.Count == 4 && SparkData.DataModelEditor.Distance(x, y, line[0] ?? 0, line[1] ?? 0, line[2] ?? 0, line[3] ?? 0) < 36.0) { return "rel:" + i }
             }
             return ""
         }
@@ -1196,9 +1196,9 @@ namespace SparkData {
             var p = this.FreePlace()
             this.Before()
             var name = ""
-            if (kind == "entity") { name = this.Model.AddEntity(p[0], p[1], this.Diagram) }
-            else if (kind == "enum") { name = this.Model.AddEnum(p[0], p[1], this.Diagram) }
-            else { name = this.Model.AddType(p[0], p[1], this.Diagram) }
+            if (kind == "entity") { name = this.Model.AddEntity(p[0] ?? 0, p[1] ?? 0, this.Diagram) }
+            else if (kind == "enum") { name = this.Model.AddEnum(p[0] ?? 0, p[1] ?? 0, this.Diagram) }
+            else { name = this.Model.AddType(p[0] ?? 0, p[1] ?? 0, this.Diagram) }
             this.Selected = "box:" + name
             if (this.Mode != 0) { this.SetMode(0) }
             this.After()
@@ -1338,7 +1338,7 @@ namespace SparkData {
             if (p != undefined) { this.Model.Diagrams[this.Diagram].Put(name, p.X, p.Y) }
             else {
                 var free = this.FreePlace()
-                this.Model.Diagrams[this.Diagram].Put(name, free[0], free[1])
+                this.Model.Diagrams[this.Diagram].Put(name, free[0] ?? 0, free[1] ?? 0)
             }
             this.Selected = "box:" + name
             this.After()
@@ -1485,7 +1485,7 @@ namespace SparkData {
         public bool PasteText(string text) {
             var p = this.FreePlace()
             var before = this.Model.ToJson()
-            var added = this.Model.Paste(text, p[0], p[1], this.Diagram)
+            var added = this.Model.Paste(text, p[0] ?? 0, p[1] ?? 0, this.Diagram)
             if (added.Count == 0) { return false }
             this.UndoStack.Add(before)
             this.RedoStack.Clear()

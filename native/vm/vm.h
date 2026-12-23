@@ -374,7 +374,6 @@ typedef struct Vm {
     uint32_t savedEnumCount;
     /* the interned type arguments (VmTArg) */
     struct VmTArg* targs;
-    struct VmTArgsLen { TArgs ta; uint32_t n; struct VmTArgsLen* next; } * targsLen;
     int argc; char** argv;
     /* threads (phase B step 3, vm_threads.c): every strand that runs code of the program - the main program, a fire thread, a lambda that the runtime
      * runs on a thread of its own (a task of `await [...]`) - has a Vm of its own (its stack, frames, scopes, finally records); what belongs to the

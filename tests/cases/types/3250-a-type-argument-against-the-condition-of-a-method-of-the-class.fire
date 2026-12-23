@@ -1,0 +1,19 @@
+// SPEC 5.8: a type argument that does not satisfy what a method asks of the T of its class (E4013); a static method has no T of the class
+class Animal { }
+class Dog : Animal { }
+class Bag<T> {
+    public T v
+    public int Total() where T is of float { return 1 }
+    public int Free() { return this.Total() }
+    public int Free2() { return Total() }
+    public int Same() where T is of string { return this.Total() }
+}
+class Texts : Bag<string> { }
+class Pair<K, V> where K is of Animal { public int Kv() where V is of K { return 1 } }
+class extends List<E> { public string Zoo() where E is of Animal { return "zoo" } }
+print(new Bag<string>().Total())
+print(new Texts().Total())
+print(new Bag<int>().Total())
+print(new Pair<Dog, Animal>().Kv())
+print(new List<int>([1]).Zoo())
+print(new Bag<any>().Total())

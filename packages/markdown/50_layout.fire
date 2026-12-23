@@ -85,7 +85,7 @@ namespace Markdown {
 
         public defined int RowCount() { return this.RowY.Count }
         public defined int RowEnd(defined int r) {
-            if (r + 1 < this.RowFirst.Count) { return this.RowFirst[r + 1] }
+            if (r + 1 < this.RowFirst.Count) { return this.RowFirst[r + 1] ?? 0 }
             return this.Pieces.Count
         }
     }

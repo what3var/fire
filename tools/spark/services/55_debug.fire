@@ -740,10 +740,10 @@ namespace Spark.Services {
                     foreach (c in row) { cells.Add(c is of int ? c : 0) }
                     if (cells.Count < 4) { continue }
                     var p = new DebugProfileLine()
-                    p.Source = cells[0]
-                    p.Line = cells[1]
-                    p.Hits = cells[2]
-                    p.Micros = cells[3]
+                    p.Source = cells[0] ?? 0
+                    p.Line = cells[1] ?? 0
+                    p.Hits = cells[2] ?? 0
+                    p.Micros = cells[3] ?? 0
                     p.File = this.FileOf(p.Source)
                     this.Profile.Add(take p)
                 }

@@ -46,8 +46,8 @@ namespace Spark.Services {
                     end = end + 1
                 }
                 end = Math.Min(count, lastChange + 1 + context)
-                defined int oldStart = ops[start * 3 + 1]
-                defined int newStart = ops[start * 3 + 2]
+                defined int oldStart = ops[start * 3 + 1] ?? 0
+                defined int newStart = ops[start * 3 + 2] ?? 0
                 defined int oldCount = 0
                 defined int newCount = 0
                 for (var k = start; k < end; k = k + 1) {
@@ -56,7 +56,7 @@ namespace Spark.Services {
                 }
                 sb.Append("@@ -" + (oldCount == 0 ? oldStart : oldStart + 1) + "," + oldCount + " +" + (newCount == 0 ? newStart : newStart + 1) + "," + newCount + " @@\n")
                 for (var k = start; k < end; k = k + 1) {
-                    defined int op = ops[k * 3]
+                    defined int op = ops[k * 3] ?? 0
                     if (op == 0) { sb.Append(" " + a[ops[k * 3 + 1]] + "\n") }
                     else if (op == 1) { sb.Append("-" + a[ops[k * 3 + 1]] + "\n") }
                     else { sb.Append("+" + b[ops[k * 3 + 2]] + "\n") }
@@ -154,7 +154,7 @@ namespace Spark.Services {
             // (the edits were found backwards)
             defined int e = edits.Count / 3 - 1
             while (e >= 0) {
-                TextDiff.Push(result, edits[e * 3], edits[e * 3 + 1], edits[e * 3 + 2])
+                TextDiff.Push(result, edits[e * 3] ?? 0, edits[e * 3 + 1] ?? 0, edits[e * 3 + 2] ?? 0)
                 e = e - 1
             }
             return true

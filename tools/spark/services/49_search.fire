@@ -161,7 +161,7 @@ namespace Spark.Services {
                 this.MatchLine(body, starts, lengths)
                 for (var i = 0; i < starts.Count; i = i + 1) {
                     if (limit >= 0 && found >= limit) { return found }
-                    hits.Add(SearchHit.Of(path, line, body, starts[i], lengths[i]))
+                    hits.Add(SearchHit.Of(path, line, body, starts[i] ?? 0, lengths[i] ?? 0))
                     found = found + 1
                 }
                 if (nl < 0) { break }

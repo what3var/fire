@@ -50,6 +50,7 @@
 #define TC_LambdaReturnCode "TC054"
 #define TC_LambdaCastTargetCode "TC055"
 #define TC_OverloadLiteralCode "TC056"
+#define TC_WhereCode "E4013"   /* a type argument that does not satisfy the `where` conditions of its type parameter (from the resolver; the code stayed) */
 #define TC_TypeArgsRequiredCode "TC045"   /* a generic class or interface named without its type arguments */
 #define TC_GenericFormCode "TC046"        /* `generic X` where it cannot stand: X is not generic, `new generic X()`, a base class */
 #define TC_ReadonlyWriteCode "E4052"
@@ -94,6 +95,8 @@ typedef struct FcTC {
     FcList* scopes;               /* FcDict* name -> FcST* */
     FcClassDecl* cls;
     FcList* bodyTypeParams;
+    FcList* bodyReceiverWhere;        /* what the method checked asks of the type parameters of its class (FcMethodDecl.receiverWhere) */
+    FcDict* reportedWhere;            /* what CheckWhere has reported (an expression is typed more than once) */
     FcList* baseArgs;             /* the arguments of `: base(...)` of the constructor whose body is checked next (CheckBody checks them where its parameters are known) */
     int baseArgsLine;
     bool inLambda, inBoundLambda;
@@ -168,6 +171,11 @@ typedef struct FcTC {
     /* flow narrowing (SPEC 5.1): the types `x is of T` proved for local variables where the test succeeded, and the variables of patterns */
     FcList* narrows;              /* FcTcNarrow*, innermost last */
     FcDict* bodyAssigned;         /* the names assigned in the body of a method or a lambda: a global variable of them is never narrowed */
+    FcList* lambdaNarrows;        /* the checks for undefined the lambda whose body comes next takes along (InferLambda, CheckBody) */
+    const FcTypeRef* computedRef; /* the return type of the method marked [__Sum] being checked (NULL: none) */
+    const FcTypeRef* averageRef;  /* ... of one marked [__Average] */
+    FcDict* sureAssigns;          /* the assignments to a local of a value that is certainly defined (FcAssignExpr) */
+    FcDict* addressed;            /* the names `&n` was taken of in user sources: no check for undefined holds for them */
     FcDict* refMethods;           /* the names of the methods with a 'ref' parameter: a name passed to one may be assigned */
     FcExpr* negatedEquality;      /* TC043: the `a == b` of `!(a == b)` being inferred (CheckMayNeverEqual judges it as an `!=`) */
     /* the choice of an overload by full types (StaticScore, SPEC 5.4.3) */
@@ -182,7 +190,8 @@ typedef struct FcTC {
 } FcTC;
 /* name in scope (the dictionary of scopes it was declared in) is of type; off: an assignment ended it; unbound: the variable of a pattern outside the
  * place where its test succeeded */
-typedef struct FcTcNarrow { const char* name; FcDict* scope; const FcST* type; bool off; bool unbound; bool pattern; } FcTcNarrow;
+typedef struct FcTcNarrow { const char* name; FcDict* scope; const FcST* type; bool off; bool unbound; bool pattern;
+    bool checked;   /* `n != undefined` proved it (type: the one it has, defined) - ends where a value not certainly defined is assigned */ } FcTcNarrow;
 static const FcKeptAt fcNoKept = { NULL, NULL, NULL };
 
 #define TC_ (t->c)
@@ -2020,6 +2029,19 @@ static const FcST* ElementRead(FcTC* t, const FcST* array) {
     return MayBeUndefined(t, e);
 }
 
+/* An element read from a list or a dictionary (`list[i]`, `dict[k]`, the variable of a `foreach` over a list, the `Value` of an entry): a type argument is
+ * never `defined`, so it may be undefined like the element of a plain array (owner, 23.12.2026, point 1 of four). NULL: another class. */
+static bool HoldsElements(FcTC* t, const FcST* type) {
+    static const char* const kinds[] = {"List", "IReadOnlyList", "Dictionary"};
+    int i;
+    if (type->kind != STK_Class || type->cls == NULL) return false;
+    for (i = 0; i < 3; i++) if (streq0(type->cls, kinds[i]) || AsBase(t, type, kinds[i]) != NULL) return true;
+    return false;
+}
+static const FcST* CollectionRead(FcTC* t, const FcST* collection, const FcST* element) {
+    return element != NULL && t->source > 0 && HoldsElements(t, collection) ? MayBeUndefined(t, element) : element;
+}
+
 static void CheckRawUnit(FcTC* t, const FcTypeRef* type, const char* name, int line) {
     if (IsRawType(type) && type->unit != NULL)
         ReportError(t, TC_RawUnitCode, TF(t, "'%s' is a '%s': raw data without a unit - it cannot be declared in '%s' (use an int or a float for a quantity)", name, streq0(type->baseName, "word") ? "word" : "byte", type->unit), line);
@@ -2214,14 +2236,14 @@ static bool fcGuardNeeded(FcTC* t, const FcST* value, const FcST* target) {
         case STK_Char: return value->kind != STK_Char;   /* (TYPING 4.5: a char takes only a char - R1) */
         case STK_Class: return value->kind != STK_Class || !DerivesFrom(t, value->cls, target->cls) || fcTypeArgsUnproven(t, value, target);
         case STK_Enum: return value->kind != STK_Enum || !streq0(value->cls, target->cls);
-        case STK_Dynamic: return target->typeParam != NULL && !streq0(value->typeParam, target->typeParam);
+        case STK_Dynamic: return target->typeParam != NULL && (!streq0(value->typeParam, target->typeParam) || value->computed);
         case STK_String: return value->kind != STK_String;
         default: return false;
     }
 }
 static void fcPutGuard(FcTC* t, FcExpr* valueExpr, FcTypeRef* type, const char* what) {
     FcLocalGuard* g = (FcLocalGuard*)fcAlloc(TC_, sizeof *g);
-    g->type = type; g->what = what; g->aliveOnly = false;
+    g->type = type; g->what = what; g->aliveOnly = false; g->computed = false;
     fcDictPut(t->rr->localGuards, valueExpr, g);
 }
 /* GuardLocalValue: a value going into a local declared `target` that its static type does not prove - checked at run time (LocalGuards) */
@@ -2231,7 +2253,7 @@ static void fcPutAliveGuard(FcTC* t, FcExpr* valueExpr, const FcST* value, const
     FcLocalGuard* g;
     if (target->kind != STK_Class || value->kind != STK_Class || valueExpr->kind == EK_NewExpr || valueExpr->kind == EK_ThisExpr) return;
     g = (FcLocalGuard*)fcAlloc(TC_, sizeof *g);
-    g->type = type; g->what = what; g->aliveOnly = true;
+    g->type = type; g->what = what; g->aliveOnly = true; g->computed = false;
     fcDictPut(t->rr->localGuards, valueExpr, g);
 }
 static void GuardLocalValue(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target, FcTypeRef* type, const char* name) {
@@ -2242,11 +2264,12 @@ static void GuardLocalValue(FcTC* t, FcExpr* valueExpr, const FcST* value, const
 }
 /* GuardValue: like GuardLocalValue, for another declared target (a return value) */
 static void GuardValue(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target, FcTypeRef* type, const char* what) {
-    if (value->kind == STK_Undefined) return;
+    if (value->kind == STK_Undefined || type == t->averageRef) return;   /* (an average is the float it was computed as) */
     if (fcGuardNeeded(t, value, target)) {
         FcTypeRef* g = type;
         if (target->kind == STK_String && type->nonNull) { g = (FcTypeRef*)fcAlloc(TC_, sizeof *g); *g = *type; g->nonNull = false; }
         fcPutGuard(t, valueExpr, g, what);
+        if (type == t->computedRef) ((FcLocalGuard*)fcDictGet(t->rr->localGuards, valueExpr))->computed = true;
     }
     else fcPutAliveGuard(t, valueExpr, value, target, type, what);
 }
@@ -2296,7 +2319,7 @@ static const FcST* FindMember(FcTC* t, const FcST* receiver, const char* name) {
         for (k = 0; k < decl->members->count; k++) {
             FcStmt* m = (FcStmt*)decl->members->items[k];
             if (m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name))
-                return Checked(m->source) ? MayBeUndefined(t, FieldType(t, (FcFieldDecl*)m, e->map)) : FieldType(t, (FcFieldDecl*)m, e->map);
+                return Checked(m->source) || (t->source > 0 && streq0(decl->name, "KeyValuePair") && streq0(name, "Value")) ? MayBeUndefined(t, FieldType(t, (FcFieldDecl*)m, e->map)) : FieldType(t, (FcFieldDecl*)m, e->map);
             if (m->kind == SK_PropertyDecl && streq0(((FcPropertyDecl*)m)->name, name)) {
                 const FcST* d = DeclaredOrDynamic(t, ((FcPropertyDecl*)m)->type, 0, e->map);
                 return Checked(m->source) ? MayBeUndefined(t, d) : d;
@@ -2607,6 +2630,7 @@ static int ArrayScore(FcTC* t, const FcST* arg, const FcST* declared, FcLambdaPa
     if (arg->element == NULL || StOpenDeep(arg->element, 0)) { t->ovGuess = true; return OV_ExactKind; }
     if (!TypeFits(t, arg, declared)) return e == NULL && !arg->closedArray ? OV_ExactKind : TC_NoMatch;   /* (no expression known - an operator's operand: as before) */
     if (arg->closedArray && declared->closedArray && arg->elemBits != declared->elemBits) return TC_NoMatch;   /* (`int[8] a[]` is no `int a[]`) */
+    if (!arg->closedArray && declared->closedArray && declared->elemBits != 0) return OV_ExactKind - 1;   /* (`var a = [1]` is an `int[]`: `int a[]` ranks before `int[8] a[]`) */
     return OV_ExactKind;
 }
 /* the unit of a number for a number parameter: what is taken off its score (-1: it does not fit) */

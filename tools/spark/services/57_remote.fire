@@ -88,7 +88,7 @@ namespace Spark.Services {
         /// The wait of a target: the one that was set, else its default.
         public defined int Wait(string target) {
             var n = target.ToLower()
-            if (this.waits.ContainsKey(n)) { return this.waits[n] }
+            if (this.waits.ContainsKey(n)) { return this.waits[n] ?? 0 }
             return RemoteConnections.DefaultWaitMs(n)
         }
 
@@ -155,7 +155,7 @@ namespace Spark.Services {
             foreach (n in names) {
                 if (this.Find("serial:" + n) == undefined) {
                     var id = "serial:" + n
-                    this.Items.Add(new RemoteConnection("serial", n, this.bauds.ContainsKey(id) ? this.bauds[id] : 115200))
+                    this.Items.Add(new RemoteConnection("serial", n, this.bauds.ContainsKey(id) ? this.bauds[id] ?? 0 : 115200))
                 }
             }
             var i = 0
@@ -171,7 +171,7 @@ namespace Spark.Services {
             this.Selected = id
             if (this.Find(id) == undefined) {
                 var colon = id.IndexOf(":")
-                var c = new RemoteConnection(id.Substring(0, colon), id.Substring(colon + 1), this.bauds.ContainsKey(id) ? this.bauds[id] : 115200)
+                var c = new RemoteConnection(id.Substring(0, colon), id.Substring(colon + 1), this.bauds.ContainsKey(id) ? this.bauds[id] ?? 0 : 115200)
                 c.Available = false
                 this.Items.Add(c)
             }
@@ -182,7 +182,7 @@ namespace Spark.Services {
 
         /// The baud rate of a line (its own; 115200 when none was set).
         public defined int Baud(string id) {
-            if (this.bauds.ContainsKey(id)) { return this.bauds[id] }
+            if (this.bauds.ContainsKey(id)) { return this.bauds[id] ?? 0 }
             var c = this.Find(id)
             return c == undefined ? 115200 : c.Baud
         }

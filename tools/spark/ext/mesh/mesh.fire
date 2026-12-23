@@ -153,12 +153,12 @@ namespace SparkMesh {
                 var face = mesh.Faces[idx[j]]
                 defined float pts[] = new float[face.V.Count * 2]
                 for (var k = 0; k < face.V.Count; k = k + 1) {
-                    var v = mesh.Vertex(face.V[k])
+                    var v = mesh.Vertex(face.V[k] ?? 0)
                     var p = this.Project(v[0], v[1], v[2], mid)
                     pts[k * 2] = ax + p[0]
                     pts[k * 2 + 1] = ay + p[1]
                 }
-                defined int rgb = face.Color >= 0 && face.Color < mesh.Palette.Count ? mesh.Palette[face.Color] : 0xFF00FF
+                defined int rgb = face.Color >= 0 && face.Color < mesh.Palette.Count ? mesh.Palette[face.Color] ?? 0 : 0xFF00FF
                 root.Renderer.FillPolygon(pts, this.brushes.Of(SparkBlocks.Brushes.Shade(rgb, this.Light(mesh.Normal(idx[j])))))
                 var pen = this.Target.IsSelected(idx[j]) ? this.selectedPen : this.edgePen
                 for (var k = 0; k < face.V.Count; k = k + 1) {

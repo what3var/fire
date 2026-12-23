@@ -1,0 +1,33 @@
+#strict
+#import "linq"
+// ARRAY_EXTENSIONS 6: Sum() and Average() of numbers with a unit have the unit of the first one, the 0 of an empty sequence that of the declaration
+class P { public int len : cm; public float w; construct(int len : cm, float w) { this.len = len; this.w = w } }
+class A {
+  public static undefined Kind(any x) { print(x + (x is of int ? " int" : x is of float ? " float" : " other")) }
+}
+int m : m = [1m, 2m].Sum(); print(m)               // no cast: the static type has the unit
+int cm : cm = [1m, 2m].Sum(); print(cm)
+int ar[] : m = [1m, 2m]
+int am : m = ar.Sum(); print(am)
+float fm : m = [1.5m, 2.5m].Sum(); print(fm)
+int em[] : m = []
+A.Kind(em.Sum())
+float ef[] : s = []
+A.Kind(ef.Sum())
+int[8] nu[] : m = [100m, 100m]
+A.Kind(nu.Sum())
+var lm = new List<int : cm>([5cm, 1m]); A.Kind(lm.Sum())
+A.Kind(new List<int : cm>().Sum())
+P ps[] = [new P(1cm, 0.5), new P(4cm, 1.5)]
+A.Kind(ps.Sum(p => p.len))
+A.Kind(ar.Select(x => x * 2).Sum())
+any dyn = ar; A.Kind(dyn.Sum()); A.Kind(dyn.Average())
+float av : m = [1m, 2m].Average(); print(av)
+A.Kind(lm.Average())
+A.Kind(lm.Average(x => x * 2))
+A.Kind(ps.Average(p => p.len))
+defined float w = ps.Average(p => p.w); print(w)   // still a number without a unit, never undefined
+defined float ap = [1, 2].Average(); A.Kind(ap)
+try { em.Average() } catch (LinqEmptyException e) { print(e.Message) }
+any mixed[] = [1m, 2s]
+try { print(mixed.Sum()) } catch (UnitMismatchException e) { print(e.Message) }

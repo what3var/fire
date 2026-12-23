@@ -18,6 +18,17 @@ static const char* BaseClassName(FcTC* t);
 static void CheckRecordDecl(FcTC* t, FcClassDecl* decl);
 static void CheckOverrides(FcTC* t, FcClassDecl* decl);
 static void CheckImplementations(FcTC* t, FcClassDecl* decl);
+static FcList* TaTypeParams(FcTC* t, const char* name);
+static void CheckWhere(FcTC* t, FcList* typeParams, FcList* refs, const char* of, const void* site, int line);
+/* `class Kennel : Box<Dog>`, `interface IPets<T> : IBox<T>`: the type arguments of a base against its `where` conditions */
+static void CheckBaseWhere(FcTC* t, FcList* baseRefs, int line) {
+    int i;
+    if (baseRefs)
+        for (i = 0; i < baseRefs->count; i++) {
+            const FcTypeRef* b = (const FcTypeRef*)baseRefs->items[i];
+            if (b->typeArgs) CheckWhere(t, TaTypeParams(t, NameOf(t, b)), b->typeArgs, PlainName(t, b->baseName), b, line);
+        }
+}
 static FcList* SetterClaimsAmbiguous(FcCtx* c, FcBlockStmt* body);
 static void CheckThrown(FcTC* t, const FcST* thrown, int line);
 static const FcST* CatchVariableType(FcTC* t, FcTypeRef* typeRef, int line);
@@ -129,12 +140,15 @@ static void kBodyScan(void* self, FcNodeTag tag, void* node) {
         else if (s->kind == SK_DestructorDecl) body = ((FcDestructorDecl*)s)->body;
     }
     if (body) { a.into = t->bodyAssigned; fcWalkStmt((FcStmt*)body, kAssignScan, &a); }
+    if (tag == FN_EXPR && ((FcExpr*)node)->kind == EK_UnaryExpr && ((FcUnaryExpr*)node)->op == UOP_AddressOf && ((FcUnaryExpr*)node)->operand->kind == EK_IdentifierExpr)
+        fcSetAdd(t->addressed, ((FcIdentifierExpr*)((FcUnaryExpr*)node)->operand)->name);
 }
 static void NarrowSets(FcTC* t) {
     int i;
     if (t->bodyAssigned) return;
     t->bodyAssigned = fcDictNew(TC_, FC_KEY_STR);
     t->refMethods = fcDictNew(TC_, FC_KEY_STR);
+    t->addressed = fcDictNew(TC_, FC_KEY_STR);
     if (!t->program) return;
     for (i = 0; i < t->program->count; i++) fcWalkStmt((FcStmt*)t->program->items[i], kRefScan, t);
     /* (the preludes do not see the program's global variables) */
@@ -191,6 +205,125 @@ static FcTcNarrow* fcNarrowNew(FcTC* t, const char* name, FcDict* scope, const F
     n->name = name; n->scope = scope; n->type = type;
     return n;
 }
+/* ---- the check for undefined (DECISIONS 23.12.2026: "if (n != undefined)" counts): where it says that a local variable or a parameter is not undefined,
+ * the variable is defined - until something that is not certainly defined is assigned to it. ---- */
+static bool IsUndefinedLiteral(const FcExpr* e) { return e->kind == EK_LiteralExpr && ((const FcLiteralExpr*)e)->value.kind == VK_Undefined; }
+static FcTcNarrow* CheckedNarrow(FcTC* t, const char* name) {
+    FcDict* scope = FindScope(t, name);
+    FcTcNarrow* now;
+    FcTcNarrow* n;
+    const FcST* type;
+    if (scope == NULL) return NULL;
+    NarrowSets(t);
+    if (fcDictHas(t->addressed, name) || (scope == t->scopes->items[0] && fcDictHas(t->bodyAssigned, name))) return NULL;
+    now = NarrowOf(t, name);
+    if (now && (now->unbound || now->checked)) { if (now->unbound) return NULL; type = now->type; }
+    else type = now ? now->type : Lookup(t, name);
+    if (type == NULL || type->nul == NUL_Defined || !(stIsValueKind(type) || HoldsUndefinedAsObject(type))) return NULL;
+    type = stWithNull(TC_, type, NUL_Inferred);
+    if (type->pin) { FcST* own = stCopy(TC_, type); own->pin = NULL; type = own; }
+    n = fcNarrowNew(t, name, scope, type);
+    n->checked = now == NULL || now->checked;   /* (on top of an `is of`: any assignment ends both) */
+    return n;
+}
+/* Does the value stay defined when it is assigned to `name`, seen without its types: a literal, `name` itself, `trust x`, arithmetic of those, `x ?? 0` */
+static bool SureOfItself(const FcExpr* e, const char* name) {
+    switch (e->kind) {
+        case EK_LiteralExpr: return ((const FcLiteralExpr*)e)->value.kind != VK_Undefined;
+        case EK_IdentifierExpr: return streq0(((const FcIdentifierExpr*)e)->name, name);
+        case EK_InterpolatedStringExpr: case EK_NewExpr: return true;
+        case EK_UnaryExpr: {
+            const FcUnaryExpr* u = (const FcUnaryExpr*)e;
+            return u->op == UOP_Trust || ((u->op == UOP_Negate || u->op == UOP_LogicalNot || u->op == UOP_BitNot) && SureOfItself(u->operand, name));
+        }
+        case EK_BinaryExpr: {
+            const FcBinaryExpr* b = (const FcBinaryExpr*)e;
+            return SureOfItself(b->right, name) && (b->op == BOP_Coalesce || SureOfItself(b->left, name));
+        }
+        default: return false;
+    }
+}
+/* what ends a check before the whole of a statement: a loop that assigns the name something it is not sure of (its start comes after that), the name
+ * given to a `ref` parameter; loops: only inside one */
+typedef struct FcCheckedScan { FcTC* t; const char* name; int loops; bool found; } FcCheckedScan;
+static void fcCheckedFound(FcAssignScan* a, const char* name) { if (streq0(name, a->name)) a->found = true; }
+static void kCheckedScan(void* self, FcNodeTag tag, void* node) {
+    FcCheckedScan* s = (FcCheckedScan*)self;
+    FcExpr* e = (FcExpr*)node;
+    if (s->found || tag != FN_EXPR) return;
+    if (e->kind == EK_AssignExpr || e->kind == EK_IncDecExpr) {
+        FcAssignExpr* a = (FcAssignExpr*)e;
+        if (s->loops && e->kind == EK_AssignExpr && a->target->kind == EK_IdentifierExpr && streq0(((FcIdentifierExpr*)a->target)->name, s->name)
+            && (a->pattern || !SureOfItself(a->value, s->name))) s->found = true;
+        return;
+    }
+    { FcAssignScan a; a.t = s->t; a.name = s->name; a.into = NULL; a.found = false; fcAssignedNames(s->t, e, fcCheckedFound, &a); if (a.found) s->found = true; }
+}
+static bool StmtEndsCheck(FcTC* t, FcStmt* stmt, const char* name) {
+    FcCheckedScan s;
+    s.t = t; s.name = name; s.found = false;
+    s.loops = stmt->kind == SK_WhileStmt || stmt->kind == SK_DoWhileStmt || stmt->kind == SK_ForStmt || stmt->kind == SK_ForeachStmt;
+    fcWalkStmt(stmt, kCheckedScan, &s);
+    return s.found;
+}
+/* an assignment to a local: a value that is not certainly defined ends the checks of it, one that is makes a variable that "may be undefined" defined */
+static void CheckedAssign(FcTC* t, FcAssignExpr* a, const FcST* value) {
+    const char* name = ((FcIdentifierExpr*)a->target)->name;
+    FcDict* scope = FindScope(t, name);
+    FcVarPin* on;
+    FcTcNarrow* n;
+    int k;
+    if (scope == NULL) return;
+    if (CertainlyDefined(value, a->value, &on)) {
+        if (!t->sureAssigns) t->sureAssigns = fcDictNew(TC_, FC_KEY_PTR);
+        fcSetAdd(t->sureAssigns, a);
+        if (NarrowOf(t, name) == NULL && Lookup(t, name)->nul == NUL_MayBeUndefined && (n = CheckedNarrow(t, name)) != NULL) {
+            if (!t->narrows) t->narrows = fcListNew(TC_);
+            fcListAdd(TC_, t->narrows, n);
+        }
+        return;
+    }
+    if (t->sureAssigns) fcDictRemove(t->sureAssigns, a);
+    if (t->narrows)
+        for (k = 0; k < t->narrows->count; k++) {
+            n = (FcTcNarrow*)t->narrows->items[k];
+            if (n->checked && n->scope == scope && streq0(n->name, name)) n->off = true;
+        }
+}
+/* `if (n == undefined) n = 0;`, `if (n == undefined) { ...; n = 0 }`: n is defined after it (facts: what holds where the condition is false) */
+static void KeepReplaced(FcTC* t, FcStmt* then, FcList* facts, FcList* out) {
+    int k;
+    while (then->kind == SK_BlockStmt) {
+        FcList* l = ((FcBlockStmt*)then)->statements;
+        if (l->count == 0) return;
+        then = (FcStmt*)l->items[l->count - 1];
+    }
+    if (then->kind != SK_ExprStmt || ((FcExprStmt*)then)->expression->kind != EK_AssignExpr || !t->sureAssigns) return;
+    {
+        FcAssignExpr* a = (FcAssignExpr*)((FcExprStmt*)then)->expression;
+        if (a->target->kind != EK_IdentifierExpr || !fcDictHas(t->sureAssigns, a)) return;
+        for (k = 0; k < facts->count; k++) {
+            FcTcNarrow* n = (FcTcNarrow*)facts->items[k];
+            if (n->checked && !n->off && streq0(n->name, ((FcIdentifierExpr*)a->target)->name) && FindScope(t, n->name) == n->scope) fcListAdd(TC_, out, n);
+        }
+    }
+}
+/* the narrowings a lambda takes along: the checks of locals - it has a copy of each from here on - it does not assign itself */
+static FcList* LambdaNarrows(FcTC* t, FcLambdaExpr* lam) {
+    FcList* kept = NULL;
+    int k;
+    if (!t->narrows || !lam->body) return NULL;
+    for (k = 0; k < t->narrows->count; k++) {
+        FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[k];
+        FcTcNarrow* own;
+        if (n->off || !n->checked || n->scope == t->scopes->items[0] || StmtAssigns(t, (FcStmt*)lam->body, n->name)) continue;
+        own = fcNarrowNew(t, n->name, n->scope, n->type);
+        own->checked = true;
+        if (!kept) kept = fcListNew(TC_);
+        fcListAdd(TC_, kept, own);
+    }
+    return kept;
+}
 /* the narrowings a condition gives where it is `whenTrue` (out: FcTcNarrow*) */
 static void CondFacts(FcTC* t, FcExpr* e, bool whenTrue, FcList* out) {
     switch (e->kind) {
@@ -218,6 +351,12 @@ static void CondFacts(FcTC* t, FcExpr* e, bool whenTrue, FcList* out) {
         case EK_BinaryExpr: {
             FcBinaryExpr* b = (FcBinaryExpr*)e;
             int from = out->count, k;
+            if (!b->caseTest && ((b->op == BOP_NotEq && whenTrue) || (b->op == BOP_Eq && !whenTrue))) {
+                FcExpr* asked = IsUndefinedLiteral(b->right) ? b->left : IsUndefinedLiteral(b->left) ? b->right : NULL;
+                FcTcNarrow* n = asked && asked->kind == EK_IdentifierExpr ? CheckedNarrow(t, ((FcIdentifierExpr*)asked)->name) : NULL;
+                if (n) fcListAdd(TC_, out, n);
+                return;
+            }
             if (!((b->op == BOP_And && whenTrue) || (b->op == BOP_Or && !whenTrue))) return;
             CondFacts(t, b->left, whenTrue, out);
             for (k = from; k < out->count; k++) {   /* (the right side assigns the name again: what the left proved is gone) */
@@ -246,7 +385,7 @@ static void KillStmt(FcTC* t, FcStmt* s) {
     if (!t->narrows) return;
     for (k = 0; k < t->narrows->count; k++) {
         FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[k];
-        if (!n->off && !n->unbound && !n->pattern && StmtAssigns(t, s, n->name)) n->off = true;
+        if (!n->off && !n->unbound && !n->pattern && (n->checked ? StmtEndsCheck(t, s, n->name) : StmtAssigns(t, s, n->name))) n->off = true;
     }
 }
 static void KillExpr(FcTC* t, FcExpr* e) {
@@ -412,6 +551,11 @@ static void Check(FcTC* t, FcStmt* stmt) {
             elseLeaves = s->otherwise != NULL && StmtLeaves(s->otherwise) && (s->undefinedBranch == NULL || StmtLeaves(s->undefinedBranch));
             if (thenLeaves && !elseLeaves) PushFacts(t, whenFalse);
             else if (elseLeaves && !thenLeaves) PushFacts(t, whenTrue);
+            else if (s->otherwise == NULL && s->undefinedBranch == NULL) {
+                FcList* kept = fcListNew(TC_);
+                KeepReplaced(t, s->then, whenFalse, kept);
+                PushFacts(t, kept);
+            }
             break;
         }
         case SK_WhileStmt: {
@@ -435,7 +579,14 @@ static void Check(FcTC* t, FcStmt* stmt) {
             if (f->increment) Infer(t, f->increment);
             counter = LoopCounterRange(t, f);
             if (counter) { if (!t->loopRanges) t->loopRanges = fcListNew(TC_); fcListAdd(TC_, t->loopRanges, counter); }
-            CheckScoped(t, f->body);
+            {
+                FcList* whenTrue = fcListNew(TC_);
+                int mark;
+                if (f->condition) CondFacts(t, f->condition, true, whenTrue);
+                mark = PushFacts(t, whenTrue);
+                CheckRegion(t, f->body);
+                PopFacts(t, mark);
+            }
             if (counter) t->loopRanges->count--;
             Pop(t);
             break;
@@ -443,7 +594,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
         case SK_ForeachStmt: {
             FcForeachStmt* fe = (FcForeachStmt*)stmt;
             const FcST* iterable = Infer(t, fe->iterable);
-            const FcST* element = iterable->kind == STK_Array ? ElementRead(t, iterable) : ElementOf(t, iterable);
+            const FcST* element = iterable->kind == STK_Array ? ElementRead(t, iterable) : CollectionRead(t, iterable, ElementOf(t, iterable));
             Push(t);
             Declare(t, fe->varName, element);
             GuardForeachVariable(t, fe, iterable, element);
@@ -557,6 +708,12 @@ static void Check(FcTC* t, FcStmt* stmt) {
                 if (sig->returnType == NULL || fcTrIsInferred(sig->returnType)) ReportNoReturnType(t, sig->name, sig->line);
             }
             CheckInterfaceVariance(t, id);
+            if (id->baseRefs) {   /* (the type parameters of the interface as those of a class: the names of the place) */
+                FcClassDecl* previousClass = t->cls;
+                t->cls = FC_NEW(TC_, FcClassDecl, .h = id->h, .name = id->name, .members = fcListNew(TC_), .typeParams = id->typeParams);
+                CheckBaseWhere(t, id->baseRefs, id->h.line);
+                t->cls = previousClass;
+            }
             break;
         }
         case SK_ClassExtensionDecl: {
@@ -724,6 +881,7 @@ static void CheckClass(FcTC* t, FcClassDecl* decl) {
     for (i = 0; i < decl->members->count; i++) if (((FcStmt*)decl->members->items[i])->kind == SK_ConstructorDecl) hasCtor = true;
     if (!hasCtor && (baseClass = BaseClassName(t)) != NULL) CheckConstructorAccess(t, baseClass, 0, decl->h.line);
     CheckOverrides(t, decl);
+    CheckBaseWhere(t, decl->baseRefs, decl->h.line);
     CheckImplementations(t, decl);
     CheckExceptionInterfaceImplementation(t, decl);
     if (decl->isRecord) CheckRecordDecl(t, decl);
@@ -1053,23 +1211,29 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
                 bool isOperator = fcStartsWith(m->name, "operator") || streq0(m->name, "GetIndex") || streq0(m->name, "SetIndex");
                 FcList* previousCollected = t->collectedReturns;
                 FcList* previousTypeParams = t->bodyTypeParams;
+                FcList* previousReceiverWhere = t->bodyReceiverWhere;
                 CheckParametersTyped(t, m->params, m->name, m->h.line);
                 if (untyped && !isOperator) ReportNoReturnType(t, m->name, m->h.line);
                 t->collectedReturns = NULL;
                 t->bodyTypeParams = m->typeParams;
+                t->bodyReceiverWhere = m->receiverWhere;
                 {
                     FcList* outerNotes = t->retNotes;
                     FcDict* outerParams = t->plainParams;
                     FcStmt* last;
                     t->retNotes = fcListNew(TC_);
                     t->plainParams = PlainParams(t, m->params, m->body);
+                    t->computedRef = !untyped && FindAttribute(m->attributes, "__Sum") ? m->returnType : NULL;
+                    t->averageRef = !untyped && FindAttribute(m->attributes, "__Average") ? m->returnType : NULL;
                     CheckBody(t, m->params, m->body, untyped ? NULL : Declared(t, m->returnType, 0, NULL), untyped ? NULL : m->returnType, TF(t, "Return value of '%s'", m->name));
+                    t->computedRef = t->averageRef = NULL;
                     last = m->body->statements->count > 0 ? (FcStmt*)m->body->statements->items[m->body->statements->count - 1] : NULL;
                     fcDictPut(&t->returns, m, fcReturnsNew(t, t->retNotes, last && ((last->kind == SK_ReturnStmt && ((FcReturnStmt*)last)->value) || last->kind == SK_ThrowStmt)));
                     t->retNotes = outerNotes;
                     t->plainParams = outerParams;
                 }
                 t->bodyTypeParams = previousTypeParams;
+                t->bodyReceiverWhere = previousReceiverWhere;
                 t->collectedReturns = previousCollected;
                 break;
             }
@@ -2413,6 +2577,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
         FcTypeRef* localType = LocalType(t, ((FcIdentifierExpr*)a->target)->name);
         if (localType) GuardLocalValue(t, a->value, value, target, localType, ((FcIdentifierExpr*)a->target)->name);
     }
+    if (a->target->kind == EK_IdentifierExpr) CheckedAssign(t, a, value);
     if (PinAssign(t, a, value, indexedTarget)) { /* a `var`: typed at its statement - nothing changes here but its pin */ }
     else if (a->target->kind == EK_IdentifierExpr && stIsValueKind(target) && target->nul != NUL_Defined)
         for (i = t->scopes->count - 1; i >= 0; i--) {
@@ -2465,8 +2630,11 @@ static const FcST* InferIndex(FcTC* t, FcIndexExpr* ix) {
     if (target->kind == STK_String) return ST_CHAR;
     if (target->kind == STK_Class) {
         const FcST* overloaded = IndexOperator(t, target, "GetIndex", 1, index, NULL, ix->index, ix->h.line);
-        if ((getter = FindMethod(t, target, "GetIndex", 1, &map)) != NULL) return getter->returnType ? DeclaredOrDynamic(t, getter->returnType, 0, map) : ST_DYNAMIC;
-        if (overloaded) return overloaded;
+        if ((getter = FindMethod(t, target, "GetIndex", 1, &map)) != NULL) {
+            const FcST* type = getter->returnType ? DeclaredOrDynamic(t, getter->returnType, 0, map) : ST_DYNAMIC;
+            return Checked(getter->h.source) ? MayBeUndefined(t, type) : CollectionRead(t, target, type);   /* (an `operator[]` of the program: like the result of a method) */
+        }
+        if (overloaded) return CollectionRead(t, target, overloaded);
     }
     return ST_DYNAMIC;
 }

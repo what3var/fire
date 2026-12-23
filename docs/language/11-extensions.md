@@ -75,6 +75,8 @@ Rules for base types:
   `List<int>[]` `List<int>`; on an array without an element type (`any a[]`) it is `any`. A value that is only known as `any` binds `T` at run time,
   from the element type the array carries. There is one extension of arrays: `class extends int[]` (only the arrays of ints) does not exist, and the
   old spelling `class extends array` is an error that shows the new one.
+- A method for arrays can ask something of the element type: `public float Total() where T is of float { ... }`. `[1.5, 2.5].Total()` runs, the call on
+  a `string[]` is a compile error (`E4013`); on an `any[]` it is not checked.
 - `byte` is an `int` at run time: extend `int`. A buffer (`byte b[]`, `word w[]`) has the methods of `class extends T[]` too, with `T` = `byte`
   or `word`.
 - The methods of strings and characters of the standard library (`ToUpper`, `Split`, ...) are such extensions themselves, and `#import "linq"` adds

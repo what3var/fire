@@ -1560,7 +1560,11 @@ array e.g. the LINQ operators (`#import "linq"`):
 - There is one extension of arrays. `class extends int[]` (an extension of the arrays of one element type; also `class extends Dog[]` of a class,
   an interface or an enum declared in the same file - elsewhere the name is the type parameter, as a class `T` beside linq's `T[]`) is an error
   ("'class extends int[]': an extension of arrays names a type parameter for the element type, not a type ..."), `class extends T[][]` too; the spelling of before, `class extends array`, is
-  an error that names the new form. A method cannot restrict `T` yet (`T Sum()` on a `string[]` fails at run time).
+  an error that names the new form. 
+- **A method of the block can restrict `T`** (since 23 December 2026) with a `where` clause of its own, beside those of its type parameters:
+  `public float Total() where T is of float { ... }`. The call on an array whose element type does not satisfy it is the error `E4013`
+  (`names.Total()` on a `string[]`), also inside the block from a method that does not have the condition itself. On an `any[]` and on a receiver
+  known only as `any` nothing is checked. The condition takes no part in the choice of an overload.
 
 The prelude methods for `string` and `char` (8.12) are exactly such extensions. A method of your own
 with the same name and the same number of parameters as an existing one is - as with any class -
@@ -1616,23 +1620,53 @@ Every `where` clause consists of one or more **condition groups**,
 joined with `,` (**OR** – at least one group must be satisfied);
 within a group several conditions can be joined with `:`
 (**AND** – all must be satisfied). A single condition is either
-`is of Name` (Name is a class/an interface, or the base class/
-interface chain of the type argument contains Name) or `is in "unit"`
+`is of Type` or `is in "unit"`
 (the type argument, read as a unit name, is dimensionally compatible).
 
+**What satisfies `is of Type`** (since 23 December 2026; before, only names were compared). `Type` is a whole type, compared
+by the type relation with the whole type argument:
+
+- a class or an interface: itself and what derives from it or implements it. With type arguments (`is of List<int>`,
+  `is of IEnumerable<int>`) they have to fit too, by the declared variance (an `int[]` is an `IEnumerable<int>`); `is of generic List`
+  takes a `List` with any type arguments, `is of generic IEnumerable` and `is of generic IReadOnlyList` also an array, a buffer and a `string`.
+  A generic type is named here like everywhere, with its type arguments or with `generic`: `is of List` is `TC045`. `is of class`: every class, interface and array.
+- `int`, `float`, `word`, `bool`, `char`, `string`: that kind, with every width and unit (`is of float` takes `float[32]` and
+  `float:m`); with a width or a unit written, that one. Nothing is converted: an `int` is no `float` here, and a `float[]` is none either.
+- an array (`is of int[]`), a lambda type, an enum: that very type.
+- another type parameter (`class Pair<A, B> where B is of A`): what stands for it.
+- **A type parameter as the argument** (`new Box<U>()` inside `class Shelf<U> where U is of Animal`) satisfies what its own conditions
+  say; without conditions it satisfies none.
+
 A generic class is instantiated with **explicit** type arguments:
-`new Name<Arg1, Arg2>(...)`. The arguments are checked against the `where` conditions at
-resolve time – a violation, a
+`new Name<Arg1, Arg2>(...)`. The type checker compares the arguments with the `where` conditions – a violation (`E4013`, in lax mode too), a
 wrong number of arguments or type arguments on a non-generic
-class are errors. `T` itself may be used inside the class anywhere
+class are errors. The same check is made for the type arguments of a **base** (`class Kennel : Box<Dog>`, `interface IPets<T> : IBox<T>`) and
+for those of a **generic method**, written (`Pick<Dog>(x)`) or found from the arguments (`Pick(x)`) - where the type of an argument is not known, see
+"`any` and the conditions" below. A **declared type** is checked like `new` (since 23 December 2026): a variable, a field, a property, a
+parameter, a return type, a lambda type, a cast, `is of` and a type argument (`Box<string> b`, `List<Box<string>>`) that names type arguments
+which do not satisfy the conditions is `E4013` - it could only ever hold `undefined`. A **method can ask something of the type parameters of its class** (since 23 December 2026), with a `where` clause beside
+those of its own type parameters: `class Bag<T> { public float Total() where T is of float { ... } }`, also in `class extends List<T>` and
+`class extends T[]` (5.5.1). The call on a receiver whose type argument does not satisfy it is `E4013`; inside the method the condition holds
+together with those of the class. It takes no part in the choice of an overload or in `override`; a static method has no `T` of the class.
+
+**`any` and the conditions** (since 23 December 2026). A value of type `any` for a parameter whose type uses a type parameter with conditions asks
+for a cast, as an `int` parameter does: `Feed(a)` with `any a` and `Feed<T>(T x) where T is of Animal` is `TC002` - a warning in lax mode, an error
+in strict mode - and the message names the cast, `a!Animal` (`a!Animal[]` for a `T x[]`, each alternative where there are several). A `T` without
+a condition takes `any` as before, and a method call on an `any` receiver needs no cast. What was not proven that way the **run time checks at the
+call**, for every form of a condition: `'Total' asks 'where T is of float' - here 'T' is 'string'.` is an `ArgumentException`. What `T` is it takes from
+the type arguments of the call or of the receiver, else from the arguments: a value, the element type of an array (of one without an element type,
+each element), the type argument of an object (`List<T>`; an object of the raw form has `any`, which satisfies no condition). `undefined` passes. Not
+checked: `where B is of A` where the only trace of `A` is a value (a `Dog` value may have been meant as an `Animal`), a type parameter no argument
+shows, one that shows only in a lambda type or deeper inside a type argument (`List<List<T>>`).
+
+`T` itself may be used inside the class anywhere
 a type name would otherwise stand (fields, parameters,
 return types) – without the resolver reporting "unknown type".
 
 Type ARGUMENTS may be NESTED arbitrarily deeply
 (`new Container<Box<int>>(...)`, `new Container<Box<Box<int>>>(...)`, ...)
-- fully supported syntactically. For the
-constraint check (`where`) on a nested type argument only
-its OUTER name counts (`Box`, not `Box<int>`); the object keeps the whole type
+- fully supported syntactically. The
+constraint check (`where`) compares the whole type argument; the object keeps the whole type
 argument (see below, since 19 December 2026): an element of a `Container<Box<int>>`
 is checked to be a `Box<int>` (a `Box<string>` through `any` is the `ArgumentException`
 "Field 'item' is of type T (Box<int>), not Box<string>.").
@@ -1725,12 +1759,8 @@ section 3 and [Gradual typing](TYPES.md)). There is one class at run time for al
 are both a `Box`); the native backend additionally makes **specialised copies** of the methods for type arguments
 `int`, `float` and `bool` (typed arithmetic instead of generic values) and sends calls there that fit them.
 Generic **methods** (`RetType Name<T>(params) where T ... { }`) take their type arguments from the arguments
-(the type checker finds them and passes them to the call, where they are kept like those of an object); explicit
-type arguments at the call site are not written – `Name<T>(x)` as call syntax would be
-ambiguous with `<`/`>` as comparison operators at normal expression positions
-(unlike `new Name<...>`, where an argument list must
-follow directly after the class name, which makes it unambiguous). A
-generic method is therefore called quite normally without `<...>`.
+(the type checker finds them and passes them to the call, where they are kept like those of an object), or they are
+written at the call: `M.Pick<Dog>(x)`.
 
 ### 5.8.1 Typed specializations (`Add<int>(int item)`)
 
@@ -2924,7 +2954,7 @@ never `undefined`: the array keeps that as part of its type (ArrayElem.DefinedFl
 A new one starts at the zero of the type (0, 0.0, false, '\0', in the unit of the elements); storing `undefined` into an element is an
 `ArgumentException` (`An element of a defined array of int cannot be undefined.`), through any reference. JSON reads `null` there as 0. An element
 read is `defined` for the type checker; natively it is one load into a C number. An element read from a plain `int a[]` may be undefined: it is
-`TC022` where a defined value is needed (8.10b) - `defined int a[]`, `a[i] ?? 0` or, after a check, `trust a[i]`.
+`TC022` where a defined value is needed (8.10b) - `defined int a[]`, `a[i] ?? 0` or a local variable that was checked (`var n = a[i]; if (n != undefined) ...`).
 
 **A defined array and a plain declaration** (since 23.12.2026, [DEFINED_LITERALS](DEFINED_LITERALS.md) section 7; before, an array that went into a
 `defined` declaration became defined in place, for everybody who held it). An array never becomes another one for somebody who holds it:
@@ -3522,9 +3552,21 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
 undefined operand throws), a `defined` declaration, a call of a method with a `defined` return value - and what may be
 `undefined` as far as the code says: a parameter, a field or a property declared without `defined`, **an element read from a plain array** (`a[i]`,
 the variable of a `foreach` over it - since 23.12.2026; numbers, `bool`, `char`, enums, as for a field; not an element of a `defined` array or of a
-byte or word buffer, and nothing is said for an element of a `List<int>` or another class), a variable without an initializer, the literal `undefined`. **A variable is as defined as what it was given** (in the order of the code): `int s = 0`
+byte or word buffer), **an element of a list or a dictionary** (`list[i]`, `dict[k]`, the variable of a `foreach` over a `List` or an `IReadOnlyList`,
+the `Value` of an entry of a dictionary, also in a class derived from them; the result of an `operator[]` of the program declared without `defined`;
+nothing is said for the enumeration of an `IEnumerable` or of a query, and for `First()`, `Pop()`, `Get(k)`), a variable without an initializer, the literal `undefined`. **A variable is as defined as what it was given** (in the order of the code): `int s = 0`
 is defined until something that may be undefined goes in. Such a value going where `defined` is declared is **`TC022`**, a
 warning (an error with `#strict`): it is checked at run time all the same.
+
+**The check for undefined counts** (owner, 23.12.2026: "Setze die 4 Punkte bitte um"). Where `n != undefined` is true or `n == undefined` is false,
+a local variable or a parameter `n` counts as defined. The places are those of `is of` narrows ("**`is of` narrows**"): the `then` or the `else` of an `if`, the rest of the
+block after an `if` that leaves (`return`, `throw`, `break`, `continue`), the right side of `&&` and `||`, the branches of `c ? a : b`, the body of a
+`while` and of a `for`. In addition: after `if (n == undefined) n = x` (also as the last statement of a block) with a defined `x`. It ends with the statement
+that assigns `n` a value not certainly defined, or passes it to a `ref` parameter; in a loop that contains such an assignment (one the
+checker cannot see to be defined without types: anything but literals, `n` itself, arithmetic of these, `x ?? 0`, `trust x`) it ends before the loop. A
+lambda has its own copy of `n`: the check holds in its body too, unless the body assigns `n`. Not covered: fields, properties, elements (`a[i]`, `list[i]`)
+and calls - each read may give another value -, a variable whose address is taken (`&n`), a global variable that a method or a lambda assigns.
+Only the checks of the type checker see it; the run time still checks what goes into a `defined` declaration.
 
 **`trust x`** says the developer has checked that `x` is defined: no `TC022`. It is a word of its own only in front of an
 operand on the same line (`trust u`, `trust this.n`). In the VM (and a native debug build) the check still runs. A native

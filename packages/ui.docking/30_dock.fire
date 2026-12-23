@@ -1953,8 +1953,8 @@ namespace UI.Docking {
                 var k = i * 4
                 var x = this.Ax + this.autoRects[k]
                 var y = this.Ay + this.autoRects[k + 1]
-                var w = this.autoRects[k + 2]
-                var h = this.autoRects[k + 3]
+                var w = this.autoRects[k + 2] ?? 0
+                var h = this.autoRects[k + 3] ?? 0
                 var side = this.AutoHiddenSide(win)
                 var hot = win == this.slideWindow || win == this.hoverAuto
                 var back = hot ? theme.FaceHover : theme.Face

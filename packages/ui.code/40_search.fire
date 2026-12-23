@@ -30,8 +30,8 @@ namespace UI.Code {
         }
 
         public defined int Count { get { return this.starts.Count } }
-        public defined int Start(defined int i) { return this.starts[i] }
-        public defined int Length(defined int i) { return this.lengths[i] }
+        public defined int Start(defined int i) { return trust this.starts[i] }
+        public defined int Length(defined int i) { return trust this.lengths[i] }
 
         public static bool IsWordChar(defined int c) { return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c >= 0xC0 }
 
@@ -132,7 +132,7 @@ namespace UI.Code {
         public string Replacement(UI.TextBuffer buffer, defined int i, UI.Code.SearchQuery query, string replacement) {
             if (!query.UseRegex || this.regex == undefined || replacement.IndexOf("$") < 0) { return replacement }
             var text = buffer.Text()
-            var m = this.regex.Match(text, this.starts[i])
+            var m = this.regex.Match(text, trust this.starts[i])
             if (!m.Success || m.Index != this.starts[i]) { return replacement }
             return UI.Code.Search.Expand(m, replacement)
         }

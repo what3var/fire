@@ -256,7 +256,7 @@ FIRE_ERROR(E4009, RESOLVER, "'{*}' of class '{*}' is neither a known class nor a
 FIRE_ERROR(E4010, RESOLVER, "Class '{*}' does not implement interface '{*}' completely (missing method '{*}' with {*} parameter(s))")
 FIRE_ERROR(E4011, RESOLVER, "Class '{*}' is not generic, so it does not accept type arguments in angle brackets")
 FIRE_ERROR(E4012, RESOLVER, "Class '{*}' is generic with {*} type parameter(s) - 'new {*}<...>' needs explicit type arguments for it (got: {*})")
-FIRE_ERROR(E4013, RESOLVER, "Type argument '{*}' for type parameter '{*}' of '{*}' does not satisfy any of the 'where' conditions")
+FIRE_ERROR(E4013, RESOLVER, "Type argument '{*}' for type parameter '{*}' of '{*}' does not satisfy any of the 'where' conditions ({*})")
 FIRE_ERROR(E4014, RESOLVER, "'lambda {*}<...>' (selector) needs the reflection library: #import \"reflection\"")
 FIRE_ERROR(E4015, RESOLVER, "Unknown type '{*}' in 'lambda {*}<{*}>'")
 FIRE_ERROR(E4016, RESOLVER, "Unknown type '{*}'")

@@ -44,7 +44,7 @@ namespace SparkImage {
             this.Canvas = new UI.DrawingCanvas(0, 0, -1, -1)
             this.Canvas.OnPaint = func (UI.DrawingCanvas c) on this => { this.Paint(c) }
             this.tools = new Spark.Toolbar()
-            this.tools.AddSelector("image.zoom", SparkImage.ImageViewer.T("tool.zoom"), SparkImage.ImageViewer.T("zoom.fit") + "|25 %|50 %|100 %|200 %|400 %|800 %", 0, func (int i) on this => { this.SetZoom(SparkImage.ImageViewer.Zooms()[i]) })
+            this.tools.AddSelector("image.zoom", SparkImage.ImageViewer.T("tool.zoom"), SparkImage.ImageViewer.T("zoom.fit") + "|25 %|50 %|100 %|200 %|400 %|800 %", 0, func (int i) on this => { this.SetZoom(SparkImage.ImageViewer.Zooms()[i] ?? 1) })
             this.tools.AddCommand("image.actual", SparkImage.ImageViewer.T("tool.actual"), "ActualSize", SparkImage.ImageViewer.T("tool.actual.tip"), func () on this => { this.SetZoom(100) })
         }
 
@@ -111,7 +111,7 @@ namespace SparkImage {
                     r.FillRect(p[0] + x, p[1] + y, UI.M.Min(8, p[2] - x), UI.M.Min(8, p[3] - y), new SolidBrush(UI.Theme.FromRgb(light ? 0xCCCCCC : 0x999999)))
                 }
             }
-            r.BlitScaled(this.Image, 0, 0, this.Width(), this.Height(), p[0], p[1], p[2], p[3], 2)
+            r.BlitScaled(this.Image, 0, 0, this.Width(), this.Height(), p[0] ?? 0, p[1] ?? 0, p[2] ?? 0, p[3] ?? 0, 2)
         }
 
         public override undefined Reload(Spark.IDocument doc) {

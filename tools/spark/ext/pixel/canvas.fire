@@ -49,7 +49,7 @@ namespace SparkPixel {
         /// A picture in truecolor from its pixels (0xAARRGGBB, width * height).
         public static SparkPixel.PixelImage CreateTruecolor(defined int width, defined int height, List<int> pixels) {
             var p = new SparkPixel.PixelImage(width, height, false)
-            for (var i = 0; i < width * height; i = i + 1) { p.Values[i] = pixels[i] }
+            for (var i = 0; i < width * height; i = i + 1) { p.Values[i] = pixels[i] ?? 0 }
             return p
         }
 
@@ -58,7 +58,7 @@ namespace SparkPixel {
             int v = this.Values[y * this.Width + x]
             if (!this.IsIndexed) { return v }
             if (v == this.TransparentIndex) { return 0 }
-            return this.Palette[v]
+            return this.Palette[v] ?? 0
         }
 
         /// Whether a pixel is not opaque (truecolor) or an entry is transparent (palette).
@@ -514,7 +514,7 @@ namespace SparkPixel {
                     continue
                 }
                 if (!known.ContainsKey(c)) { known[c] = SparkPixel.PixelCanvas.Nearest(next.Palette, c) }
-                next.Values[i] = known[c]
+                next.Values[i] = known[c] ?? 0
             }
             var before = take this.image
             this.image = take next

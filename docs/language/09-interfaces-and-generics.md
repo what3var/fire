@@ -415,9 +415,37 @@ var k = new Kennel<Dog>()       // fine
 print(k is generic Kennel)   // True (`k is of Kennel<Dog>` tests the type argument too)
 ```
 
-- `where T is of Name` - `T` is the class/interface `Name` or derives from it.
+- `where T is of Name` - `T` is the class/interface `Name` or derives from it. A whole type can stand there: `is of IEnumerable<int>`, `is of int[]`,
+  another type parameter (`class Pair<A, B> where B is of A`). `is of float` takes every width and unit of a `float`, but no `int`.
+  For a generic type with whatever type arguments write `generic`: `where T is of generic IEnumerable` takes every list, array and string.
 - `where T is in "mm"` - `T` is a unit of the same dimension as `mm`.
 - `where T is of float : is in "mm"` - both; `where T is of Dog, is of Cat` - one of them.
+
+The conditions are checked at `new`, at a base (`class Dogs : Kennel<Dog>`), at the call of a generic method and wherever a type is declared
+(`Kennel<string> k`, a parameter, a return type, `x!Kennel<string>`, `List<Kennel<string>>` - all `E4013`). A type parameter counts as what its own
+conditions say: `new Kennel<U>()` needs a `where U is of Animal` in the class or method around it.
+
+A method can ask something of the `T` of its class, so the class takes every type and only the method does not:
+
+```fire
+class Bag<T> {
+    T items[]
+    public float Total() where T is of float { ... }    // bag.Total() on a Bag<string> is E4013
+}
+```
+
+The same goes for `class extends List<T>` and `class extends T[]`.
+
+A value of type `any` needs a cast to go into a parameter with a condition - otherwise the compiler warns (`TC002`, an error with `#strict`):
+
+```fire
+public static undefined Feed<T>(T x) where T is of Animal { ... }
+any a = new Dog()
+Feeder.Feed(a!Animal)       // Feeder.Feed(a): TC002
+```
+
+What the compiler cannot know, a call on an `any` receiver above all, is checked when the method is called: `names.Total()` with `any names = ["Ann"]` and
+`where T is of float` throws an `ArgumentException` ("'Total' asks 'where T is of float' - here 'T' is 'string'.").
 
 In the code of a generic class or method, `T is of Name` asks the same at run time - about the type argument that runs, not about a value:
 

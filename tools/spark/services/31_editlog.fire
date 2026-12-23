@@ -166,7 +166,7 @@ namespace Spark.Services {
             }
             defined int write = lo
             for (defined int k = lo; k < starts.Count; k = k + 1) {
-                defined int start = starts[k]
+                defined int start = starts[k] ?? 0
                 defined int end = start + lengths[k]
                 if (start >= changeEnd) {
                     starts[write] = start + delta
@@ -194,7 +194,7 @@ namespace Spark.Services {
             var s = new List<int>()
             var l = new List<int>()
             for (defined int k = 0; k < starts.Count; k = k + 1) {
-                defined int start = starts[k]
+                defined int start = starts[k] ?? 0
                 defined int end = start + lengths[k]
                 if (end <= edit.Offset) {
                     s.Add(start)

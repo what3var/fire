@@ -461,10 +461,12 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
     return 0x10000 | (rank << 8) | AE_Class | (type->nonNull ? AE_DefinedFlag : 0);
 }
 
-typedef struct FcResolveCtx { FcComp* cm; const FcTypeRef* type; } FcResolveCtx;
+typedef struct FcResolveCtx { FcComp* cm; const FcTypeRef* type; FcRtClass* owner; } FcResolveCtx;
 static const char* fcResolveForTypeParam(void* self, const char* n) {
     FcResolveCtx* r = (FcResolveCtx*)self;
-    FcTypeRef* t = fcTrCopy(r->cm->c, r->type);
+    FcTypeRef* t;
+    if (fcTypeParamIndex(r->cm->methodTypeParams, n) >= 0 || (r->owner && r->owner->decl && fcTypeParamIndex(r->owner->decl->typeParams, n) >= 0)) return NULL;   /* (`where K is of T`) */
+    t = fcTrCopy(r->cm->c, r->type);
     t->baseName = n; t->typeArgs = NULL; t->typeArgCount = 0;
     return fcTrResolveBaseName(r->cm->c, t, fcKnownOf(r->cm, fcKnownClassOrInterface));
 }
@@ -476,7 +478,7 @@ static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtCla
     FcKnown known;
     if (!type || type->pointerDepth != 0 || type->arrayRank != 0 || type->lambdaSignature != NULL || fcTrIsInferred(type) || cm->sh->knownClassNames == NULL) return NULL;
     known = fcKnownOf(cm, fcKnownClassOrInterface);
-    rctx.cm = cm; rctx.type = type;
+    rctx.cm = cm; rctx.type = type; rctx.owner = owner;
     if ((m = fcTypeParamIndex(cm->methodTypeParams, type->baseName)) >= 0)
         return fcDtOfTypeParam(CC_, (FcTypeParam*)cm->methodTypeParams->items[m], m, "", fcResolveForTypeParam, &rctx);
     if (owner && owner->decl && (k = fcTypeParamIndex(owner->decl->typeParams, type->baseName)) >= 0)
@@ -710,7 +712,7 @@ static const char* ResolveNewClassName(FcComp* cm, FcNewExpr* ne) {
 /* ---- Compile ---- */
 static void CompileStmt(FcComp* cm, FcStmt* stmt);
 static void CompileExpr(FcComp* cm, FcExpr* expr);
-static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly);
+static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly, bool computed);
 static void EmitLoadConst(FcComp* cm, FcConst* v);
 static FcDict* CompileClasses(FcComp* cm, FcList* program);
 static FcList* StaticInitOrder(FcComp* cm, FcDict* classes, FcDict* deps);
@@ -1504,7 +1506,7 @@ static FcDict* ComputeThisReads(FcComp* cm, FcClassDecl* decl) {
 
 static FcProto* CompileFieldInitProto(FcComp* cm, FcRtClass* rc, FcTypeRef* type, FcExpr* initializer, bool isStatic, int line, FcList* arrayRanks);
 static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcBlockStmt* body, int access, bool isStatic, const char* returnUnit, FcList* typeParams,
-    int accessor, FcTypeRef* returnType, const char* name);
+    int accessor, FcTypeRef* returnType, const char* name, FcList* receiverWhere);
 static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructorDecl* ctor, int access);
 static void fcRelinkClassOwner(FcRtClass* rc);
 
@@ -1578,18 +1580,18 @@ static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* c
         case SK_MethodDecl: {
             FcMethodDecl* md = (FcMethodDecl*)member;
             FcProto* methodProto = CompileMethodProto(cm, rc, md->params, md->body, md->access, md->isStatic, md->returnType ? fcUnitDemandOf(c, md->returnType) : NULL, md->typeParams, 0,
-                md->returnType, md->name);
+                md->returnType, md->name, md->receiverWhere);
             FcPendingSpec* ps;
             fcRtAddMethod(c, rc, md->name, methodProto);
             if (md->specialization) { ps = (FcPendingSpec*)fcAlloc(c, sizeof *ps); ps->decl = md; ps->proto = methodProto; fcListAdd(c, pendingSpecs, ps); }
             break;
         }
         case SK_ConstructorDecl: fcListAdd(c, ctorDecls, member); break;
-        case SK_DestructorDecl: rc->destructor = CompileMethodProto(cm, rc, fcListNew(c), ((FcDestructorDecl*)member)->body, ACC_Public, false, NULL, NULL, 0, NULL, NULL); break;
+        case SK_DestructorDecl: rc->destructor = CompileMethodProto(cm, rc, fcListNew(c), ((FcDestructorDecl*)member)->body, ACC_Public, false, NULL, NULL, 0, NULL, NULL, NULL); break;
         case SK_PropertyDecl: {
             FcPropertyDecl* pd = (FcPropertyDecl*)member;
             if (pd->getter) {
-                FcProto* getterProto = CompileMethodProto(cm, rc, fcListNew(c), pd->getter, pd->access, pd->isStatic, pd->type ? fcUnitDemandOf(c, pd->type) : NULL, NULL, 1, pd->type, pd->name);
+                FcProto* getterProto = CompileMethodProto(cm, rc, fcListNew(c), pd->getter, pd->access, pd->isStatic, pd->type ? fcUnitDemandOf(c, pd->type) : NULL, NULL, 1, pd->type, pd->name, NULL);
                 if (!pd->isStatic && !(pd->type && fcUnitDemandOf(c, pd->type)) && pd->getter->statements->count == 1) {
                     FcStmt* only = (FcStmt*)pd->getter->statements->items[0];
                     if (only->kind == SK_ReturnStmt && ((FcReturnStmt*)only)->value && ((FcReturnStmt*)only)->value->kind == EK_MemberExpr
@@ -1603,7 +1605,7 @@ static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* c
                 FcLambdaParam* v = (FcLambdaParam*)fcAlloc(c, sizeof *v);
                 v->name = "value"; v->type = pd->type; v->arrayRanks = fcListNew(c);
                 fcListAdd(c, setterParams, v);
-                fcRtAddMethod(c, rc, fcFmt(c, "set_%s", pd->name), CompileMethodProto(cm, rc, setterParams, pd->setter, pd->access, pd->isStatic, NULL, NULL, 2, NULL, NULL));
+                fcRtAddMethod(c, rc, fcFmt(c, "set_%s", pd->name), CompileMethodProto(cm, rc, setterParams, pd->setter, pd->access, pd->isStatic, NULL, NULL, 2, NULL, NULL, NULL));
             }
             break;
         }
@@ -2017,8 +2019,89 @@ static void EmitReturnGuard(FcComp* cm);
 static FcList* OverloadTypesOf(FcComp* cm, FcList* parms, FcRtClass* owner);
 static bool fcReadingMethodsOf(FcCtx* c, FcList* parms, FcBlockStmt* body);
 
+/* ---- the conditions of the type parameters at run time (CheckWhere, feature level 8; SPEC 5.8) ----
+ * The text: method \x01 type parameter \x01 its conditions as written \x01 `$k@` / `$k@Class` \x01 the conditions \x01 the places its type shows in.
+ * Conditions: alternatives `|` of `&`, each a letter and its text - W<number>, I<unit>, C, L, A, T<type argument text> (`T$0@` another type parameter,
+ * behind \x02 a place its type shows in). Places, by `;`: V<slot> a value (none where its guard asks all of it), E<slot>,<rank> an array, G<slot>,<k>,<class> an object of a generic type. */
+static const char* WhereCondText(FcComp* inner, const FcTypeConstraint* tc, FcList* parms);
+static const char* WherePlaces(FcComp* inner, const char* tpName, FcList* parms, bool typesOnly, bool guarded) {
+    FcCtx* c = inner->c;
+    FcBuf b = {0};
+    int i, k;
+    fcBufStr(&b, "");
+    for (i = 0; i < parms->count; i++) {
+        const FcLambdaParam* p = (const FcLambdaParam*)parms->items[i];
+        const FcTypeRef* type = p->type;
+        int rank;
+        const char* sep = b.len ? ";" : "";
+        if (p->byRef || type == NULL || type->pointerDepth > 0 || type->lambdaSignature != NULL) continue;
+        rank = p->arrayRanks->count + type->arrayRank;
+        if (streq0(type->baseName, tpName)) {
+            if (rank > 0) { if (typesOnly && (rank > 1 || b.len)) continue; fcBufFmt(&b, "%sE%d,%d", sep, i, rank); }
+            else if (!typesOnly && !guarded) fcBufFmt(&b, "%sV%d", sep, i);
+        } else if (rank == 0 && type->typeArgs)
+            for (k = 0; k < type->typeArgs->count; k++) {
+                const FcTypeRef* a = (const FcTypeRef*)type->typeArgs->items[k];
+                if (!streq0(a->baseName, tpName) || a->arrayRank > 0 || a->pointerDepth > 0 || a->lambdaSignature || (typesOnly && b.len)) continue;
+                fcBufFmt(&b, "%sG%d,%d,%s", b.len ? ";" : "", i, k, fcResolveNewTarget(c, type, type->typeArgs->count, fcKnownOf(inner, fcKnownClassOrInterface)));
+            }
+    }
+    return fcBufDone(c, &b);
+}
+static const char* WhereCondText(FcComp* inner, const FcTypeConstraint* tc, FcList* parms) {
+    FcCtx* c = inner->c;
+    const FcTypeRef* ref = tc->type;
+    const char* t;
+    if (tc->kind == TCK_IsIn) return fcFmt(c, "I%s", tc->name);
+    if (ref->pointerDepth > 0) return "Tany";
+    if (ref->arrayRank == 0) {
+        if (streq0(ref->baseName, "class")) return "C";
+        if (streq0(ref->baseName, "word")) return "Tword";
+        if (ref->lambdaSignature ? ref->lambdaSignature->paramTypeNames->count == 0 && ref->lambdaSignature->returnTypeName == NULL : streq0(ref->baseName, "lambda")) return "L";
+    }
+    t = TypeArgText(inner, ref, inner->enclosingClass, NULL, 0);
+    if (!t[0]) return ref->arrayRank > 0 ? "A" : "Tany";
+    if (ref->arrayRank == 0 && ref->lambdaSignature == NULL && ref->unit == NULL && (streq0(ref->baseName, "int") || streq0(ref->baseName, "float"))) return fcFmt(c, "W%s", t);
+    if (t[0] == '$') return fcFmt(c, "T%s\x02%s", t, t[strlen(t) - 1] == '@' ? WherePlaces(inner, ref->baseName, parms, true, false) : "");
+    return fcFmt(c, "T%s", t);
+}
+/* Conditions the guard of a parameter `T x` asks of its value already (fcDtOfTypeParam): a name, `is in`, int, float, byte */
+static bool WhereGuarded(const char* conds) {
+    const char* s;
+    for (s = conds; *s; s++)
+        if (*s == '<' || *s == '$' || *s == '[' || *s == ':' || (*s == 'A' && (s == conds || s[-1] == '|' || s[-1] == '&')) || (*s == '/' && s - conds >= 6 && !strncmp(s - 6, "lambda", 6))) return false;
+    return true;
+}
+static void EmitWhereChecks(FcComp* inner, FcList* tps, FcList* parms, const char* name, bool ofReceiver) {
+    FcCtx* c = inner->c;
+    int i, g, k;
+    for (i = 0; tps && i < tps->count; i++) {
+        const FcTypeParam* tp = (const FcTypeParam*)tps->items[i];
+        FcBuf says = {0}, conds = {0};
+        const char* token;
+        const char* asked;
+        if (tp->constraintGroups->count == 0) continue;
+        for (g = 0; g < tp->constraintGroups->count; g++) {
+            FcList* l = ((FcTypeConstraintGroup*)tp->constraintGroups->items[g])->constraints;
+            if (g) { fcBufStr(&says, ", "); fcBufChar(&conds, '|'); }
+            for (k = 0; k < l->count; k++) {
+                const FcTypeConstraint* tc = (const FcTypeConstraint*)l->items[k];
+                if (k) { fcBufStr(&says, " : "); fcBufChar(&conds, '&'); }
+                if (tc->kind == TCK_IsIn) fcBufFmt(&says, "is in \"%s\"", tc->name);
+                else { fcBufStr(&says, "is of "); WhereRefText(&says, tc->type); }
+                fcBufStr(&conds, WhereCondText(inner, tc, parms));
+            }
+        }
+        token = TypeArgText(inner, fcTrNew(c, tp->name), inner->enclosingClass, NULL, 0);
+        if (token[0] != '$') continue;
+        asked = fcBufDone(c, &conds);
+        E_op(inner, OP_CheckWhere);
+        E_u16(inner, E_str(inner, fcFmt(c, "%s\x01%s\x01%s\x01%s\x01%s\x01%s", name, tp->name, fcBufDone(c, &says), token, asked,
+            ofReceiver ? "" : WherePlaces(inner, tp->name, parms, false, WhereGuarded(asked)))));
+    }
+}
 static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcBlockStmt* body, int access, bool isStatic, const char* returnUnit, FcList* typeParams,
-    int accessor, FcTypeRef* returnType, const char* name) {
+    int accessor, FcTypeRef* returnType, const char* name, FcList* receiverWhere) {
     FcCtx* c = CC_;
     FcComp* inner = fcCompInner(cm, rc);
     FcProto* proto;
@@ -2043,6 +2126,8 @@ static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcB
     for (i = 0; i < parms->count; i++) fcChunkMarkLocalName(c, inner->chunk, 0, i, ((FcLambdaParam*)parms->items[i])->name);
     if (typeParams && typeParams->count > 0) E_op(inner, OP_TakeCallTypeArgs);
     EmitLambdaParamChecks(cm, inner, parms, (FcStmt*)body, false);
+    EmitWhereChecks(inner, typeParams, parms, name, false);
+    EmitWhereChecks(inner, receiverWhere, parms, name, true);
     for (i = 0; i < body->statements->count; i++) CompileStmt(inner, (FcStmt*)body->statements->items[i]);
     EmitLoadConst(inner, fcMakeUndefined(c));
     EmitReturnGuard(inner);
@@ -2786,7 +2871,7 @@ static void EmitForeachGuard(FcComp* cm, FcLocalGuard* guard) {
         E_u16(cm, E_str(cm, guard->what));
         return;
     }
-    if (fcDkIsString(kind)) { EmitLocalGuard(cm, guard->type, guard->what, false); return; }
+    if (fcDkIsString(kind)) { EmitLocalGuard(cm, guard->type, guard->what, false, false); return; }
     unit = fcUnitDemandOf(CC_, guard->type);
     E_op(cm, OP_GuardTop);
     E_u8(cm, (((kind & 0x7F) - 1) | (unit == NULL ? (kind & DK_UnitlessBit) : 0)) & 0xFF);

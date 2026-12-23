@@ -497,11 +497,11 @@ namespace SparkMarkdown {
                     nums.Add(n == undefined ? 0.0 : n)
                 }
                 i = i + need
-                if (up == "H") { cx = rel ? cx + nums[0] : nums[0] }
-                else if (up == "V") { cy = rel ? cy + nums[0] : nums[0] }
+                if (up == "H") { cx = rel ? cx + nums[0] : nums[0] ?? 0.0 }
+                else if (up == "V") { cy = rel ? cy + nums[0] : nums[0] ?? 0.0 }
                 else {
-                    var ex = nums[need - 2]
-                    var ey = nums[need - 1]
+                    var ex = nums[need - 2] ?? 0.0
+                    var ey = nums[need - 1] ?? 0.0
                     cx = rel ? cx + ex : ex
                     cy = rel ? cy + ey : ey
                 }
@@ -850,7 +850,7 @@ namespace SparkMarkdown {
             foreach (line in this.Doc.Lines) {
                 var e = this.LineEnds(line)
                 if (e == undefined) { continue }
-                if (CanvasSurface.SegmentDistance(cx, cy, e[0], e[1], e[2], e[3]) <= reach) { found = line }
+                if (CanvasSurface.SegmentDistance(cx, cy, e[0] ?? 0.0, e[1] ?? 0.0, e[2] ?? 0.0, e[3] ?? 0.0) <= reach) { found = line }
             }
             return found
         }
@@ -861,10 +861,10 @@ namespace SparkMarkdown {
             var selected = this.SelKind == "line" && this.SelLine == line.Line
             var rgb = selected ? this.AccentRgb(root) : CanvasSurface.Rgb(line.Attributes.Get("stroke"), this.FaintRgb(root))
             var pw = UI.M.Max(1, (CanvasSurface.LineWidth(line) * this.Zoom)!int) + (selected ? 2 : 0)
-            var x0 = this.SX(e[0])
-            var y0 = this.SY(e[1])
-            var x1 = this.SX(e[2])
-            var y1 = this.SY(e[3])
+            var x0 = this.SX(e[0] ?? 0.0)
+            var y0 = this.SY(e[1] ?? 0.0)
+            var x1 = this.SX(e[2] ?? 0.0)
+            var y1 = this.SY(e[3] ?? 0.0)
             root.Renderer.DrawLine(x0!int, y0!int, x1!int, y1!int, this.brushes.PenOf(rgb, pw))
             var arrow = line.Arrow()
             if (arrow == "end" || arrow == "both") { this.Head(root, x0, y0, x1, y1, rgb, pw) }
@@ -910,7 +910,7 @@ namespace SparkMarkdown {
                 root.Renderer.DrawLine(x0, y0, x1, y1, accent)
             } else if (this.Tool == "pen") {
                 for (var i = 2; i + 1 < this.stroke.Count; i = i + 2) {
-                    root.Renderer.DrawLine(this.stroke[i - 2]!int, this.stroke[i - 1]!int, this.stroke[i]!int, this.stroke[i + 1]!int, accent)
+                    root.Renderer.DrawLine((this.stroke[i - 2] ?? 0.0)!int, (this.stroke[i - 1] ?? 0.0)!int, (this.stroke[i] ?? 0.0)!int, (this.stroke[i + 1] ?? 0.0)!int, accent)
                 }
             }
         }
@@ -1285,10 +1285,10 @@ namespace SparkMarkdown {
             var s = this.SelectedShape()
             if (s != undefined) {
                 var box = CanvasSurface.ShapeBox(s)
-                this.startX = box[0]
-                this.startY = box[1]
-                this.startW = box[2]
-                this.startH = box[3]
+                this.startX = box[0] ?? 0.0
+                this.startY = box[1] ?? 0.0
+                this.startW = box[2] ?? 0.0
+                this.startH = box[3] ?? 0.0
             }
         }
 

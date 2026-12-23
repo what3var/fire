@@ -1924,7 +1924,7 @@ namespace SparkApp {
                 box.Id = id
                 box.ToolTip = t.ToolTip
                 box.Enabled = t.Enabled
-                for (var i = 0; i < t.Choices.Count; i = i + 1) { box.AddEntry(t.Choices[i], i < t.Levels.Count ? t.Levels[i] : 0) }
+                for (var i = 0; i < t.Choices.Count; i = i + 1) { box.AddEntry(t.Choices[i], i < t.Levels.Count ? t.Levels[i] ?? 0 : 0) }
                 if (t.Selected >= 0 && t.Selected < t.Choices.Count) { box.Select(t.Selected) }
                 box.OnSelect = func () on box => { this.Chosen() }
                 strip.Add(box)

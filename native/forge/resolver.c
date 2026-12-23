@@ -94,7 +94,10 @@ typedef struct FcMethodRef {
     FcList* typeArgTexts;        /* a generic method: its type arguments as the target type gave them (TypeArgText; NULL: not generic) */
 } FcMethodRef;
 /* aliveOnly: the static type proves the class - only a destroyed object is checked (SPEC 2.5; GuardTopType with the spec FC_ALIVE_SPEC) */
-typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; } FcLocalGuard;
+/* computed: what a method marked [__Sum] returns (typechecker3.c, ResultOf) - GuardTopType with the mark FC_COMPUTED_MARK in front of the spec: an int computed
+ * from a `T` narrower than `int` (`byte`, `int[8]`) stays the int it is, a 0 without a unit takes the unit of the `T` */
+typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; bool computed; } FcLocalGuard;
+#define FC_COMPUTED_MARK "\x05"
 #define FC_ALIVE_SPEC "\x07"
 /* the spec of GuardTopType for the loop variable of `foreach` starts with this: a destroyed element passes (enumerating gives it, SPEC 2.5), the rest is checked */
 #define FC_PASS_DEAD_MARK "\x08"
@@ -275,7 +278,30 @@ static void fcTpRenameRef(FcTpRename* k, FcTypeRef* t, bool nested) {
         if (sig->paramTypes) for (i = 0; i < sig->paramTypes->count; i++) fcTpRenameRef(k, (FcTypeRef*)sig->paramTypes->items[i], true);
     }
 }
+static void fcTpRenameWhere(FcTpRename* k, FcTypeParam* tp) {
+    int g, i;
+    for (g = 0; g < tp->constraintGroups->count; g++) {
+        FcList* l = ((FcTypeConstraintGroup*)tp->constraintGroups->items[g])->constraints;
+        for (i = 0; i < l->count; i++) {
+            FcTypeConstraint* tc = (FcTypeConstraint*)l->items[i];
+            if (tc->kind != TCK_IsOf) continue;
+            tc->name = fcTpRenamed(k, tc->name);
+            fcTpRenameRef(k, tc->type, true);
+        }
+    }
+}
 static void fcTpRenameVisit(void* self, FcNodeTag tag, void* node) {
+    if (tag == FN_STMT && ((FcStmt*)node)->kind == SK_MethodDecl) {   /* (the conditions of a method: the walk does not go there) */
+        FcMethodDecl* m = (FcMethodDecl*)node;
+        int i;
+        if (m->typeParams) for (i = 0; i < m->typeParams->count; i++) fcTpRenameWhere((FcTpRename*)self, (FcTypeParam*)m->typeParams->items[i]);
+        if (m->receiverWhere)
+            for (i = 0; i < m->receiverWhere->count; i++) {
+                FcTypeParam* tp = (FcTypeParam*)m->receiverWhere->items[i];
+                tp->name = fcTpRenamed((FcTpRename*)self, tp->name);
+                fcTpRenameWhere((FcTpRename*)self, tp);
+            }
+    }
     if (tag == FN_TYPEREF) fcTpRenameRef((FcTpRename*)self, (FcTypeRef*)node, false);
 }
 static void fcRenameTypeParams(FcCtx* c, FcList* members, FcList* from, FcList* to) {
@@ -1680,19 +1706,12 @@ static bool fcUnitsCompatible(FcCtx* c, const char* a, const char* b) {
     return fcUnitCompatible(&ua, &ub);
 }
 
-/* ConstraintTypeName: the type of `where T is of IB` where the condition stands (TypeRef.ResolveBaseName) */
-static const char* ConstraintTypeName(FcResolver* r, const FcTypeConstraint* tc) {
-    FcTypeRef ref;
-    memset(&ref, 0, sizeof ref);
-    ref.baseName = tc->name; ref.bitWidth = FC_NULL_INT; ref.namespaces = tc->namespaces;
-    return fcTrResolveBaseName(R_, &ref, K(r, kKnownTypeName));
-}
+/* (the `where` conditions of the class: the type checker, CheckWhere) */
 static void CheckTypeArgs(FcResolver* r, FcClassDecl* targetClass, FcNewExpr* ne) {
     FcList* typeParams = targetClass->typeParams;
     int tpCount = typeParams ? typeParams->count : 0;
     const char* className = fcPlainName(R_, targetClass->name);
     FcList* typeArgs;
-    int i, g, k;
     if (tpCount == 0) {
         if (ne->typeArgs && ne->typeArgs->count > 0) RERR(ne->h.line, "Class '%s' is not generic, so it does not accept type arguments in angle brackets", className);
         return;
@@ -1701,24 +1720,6 @@ static void CheckTypeArgs(FcResolver* r, FcClassDecl* targetClass, FcNewExpr* ne
     if (!typeArgs || typeArgs->count == 0) return;
     if (typeArgs->count != tpCount)
         RERR(ne->h.line, "Class '%s' is generic with %d type parameter(s) - 'new %s<...>' needs explicit type arguments for it (got: %d)", className, tpCount, className, typeArgs->count);
-    for (i = 0; i < tpCount; i++) {
-        FcTypeParam* tp = (FcTypeParam*)typeParams->items[i];
-        const char* arg = (const char*)typeArgs->items[i];
-        /* (the argument and the condition by their full names - `new Pick<C>()` and `where T is of IB` in a namespace, as `Geo.C`, `Geo.IB`) */
-        const char* argName = ne->classRef->typeArgs && i < ne->classRef->typeArgs->count ? PtcResolvedName(r, (const FcTypeRef*)ne->classRef->typeArgs->items[i]) : arg;
-        bool satisfied = false;
-        if (tp->constraintGroups->count == 0) continue;
-        for (g = 0; g < tp->constraintGroups->count && !satisfied; g++) {
-            FcTypeConstraintGroup* group = (FcTypeConstraintGroup*)tp->constraintGroups->items[g];
-            bool all = true;
-            for (k = 0; k < group->constraints->count && all; k++) {
-                FcTypeConstraint* tc = (FcTypeConstraint*)group->constraints->items[k];
-                all = tc->kind == TCK_IsOf ? TypeNameSatisfiesIsOf(r, argName, ConstraintTypeName(r, tc)) : fcUnitsCompatible(R_, arg, tc->name);
-            }
-            satisfied = all;
-        }
-        if (!satisfied) RERR(ne->h.line, "Type argument '%s' for type parameter '%s' of '%s' does not satisfy any of the 'where' conditions", arg, tp->name, className);
-    }
 }
 
 static bool TypeNameSatisfiesIsOf(FcResolver* r, const char* argName, const char* targetName) {

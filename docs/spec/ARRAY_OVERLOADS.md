@@ -76,6 +76,7 @@ and of generic objects get their full element type with DECISIONS Nachtrag 22.12
   the choice works for arrays. For a *type argument* (`List<byte>` next to `List<int>`) the run time could not tell them apart until the
   TYPING item "width of a `byte` type argument at run time" was built (23.12.2026): since then the two are overloads (`native/5682`). The
   width of an array inside a type argument (`List<int[8][]>` next to `List<int[]>`) stays `E4000`, with a message that says why.
+  A variable of a number literal (`var a = [1]`) is an `int[]` (`float[]`) and picks that overload, also next to a narrower one (23.12.2026).
 
 ## 5. What changes for existing code
 

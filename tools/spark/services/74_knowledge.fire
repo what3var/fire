@@ -182,7 +182,7 @@ namespace Spark.Services {
                     string w = words[j]
                     defined int tf = DocIndex.Occurrences(s.Lower, w) + 2 * DocIndex.Occurrences(s.Head, w)
                     if (tf == 0) { continue }
-                    defined int df = dfs[j]
+                    defined int df = dfs[j] ?? 0
                     defined float idf = Math.Log(1.0 + (n - df + 0.5) / (df + 0.5))
                     score += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * s.Length / this.average))
                 }

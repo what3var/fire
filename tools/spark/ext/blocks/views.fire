@@ -165,8 +165,8 @@ namespace SparkBlocks {
             defined float keys[] = new float[n]
             defined int idx[] = new int[n]
             for (var i = 0; i < n; i = i + 1) {
-                keys[i] = depth[i]
-                idx[i] = order[i]
+                keys[i] = depth[i] ?? 0.0
+                idx[i] = order[i] ?? 0
             }
             SparkBlocks.BlockView.SortBy(keys, idx)
             this.Drawn = 0
@@ -178,7 +178,7 @@ namespace SparkBlocks {
                     pts[k * 2] = ax + p[0]
                     pts[k * 2 + 1] = ay + p[1]
                 }
-                defined int rgb = q.Color >= 0 && q.Color < m.Palette.Count ? m.Palette[q.Color] : 0xFF00FF
+                defined int rgb = q.Color >= 0 && q.Color < m.Palette.Count ? m.Palette[q.Color] ?? 0 : 0xFF00FF
                 root.Renderer.FillPolygon(pts, this.brushes.Of(SparkBlocks.Brushes.Shade(rgb, SparkBlocks.BlockView.Light(q.Dir))))
                 this.Drawn = this.Drawn + 1
             }
@@ -328,10 +328,10 @@ namespace SparkBlocks {
                 for (var x = 0; x < m.SizeX; x = x + 1) {
                     var color = m.ColorAt(x, layer, z)
                     if (color >= 0) {
-                        root.Box(x0 + x * c, y0 + z * c, c, c, this.brushes.Of(m.Palette[color]), undefined)
+                        root.Box(x0 + x * c, y0 + z * c, c, c, this.brushes.Of(m.Palette[color] ?? 0), undefined)
                     } else if (layer > 0) {
                         var below = m.ColorAt(x, layer - 1, z)
-                        if (below >= 0) { root.Box(x0 + x * c + c / 4, y0 + z * c + c / 4, c / 2, c / 2, this.brushes.Of(SparkBlocks.Brushes.Shade(m.Palette[below], 0.4)), undefined) }
+                        if (below >= 0) { root.Box(x0 + x * c + c / 4, y0 + z * c + c / 4, c / 2, c / 2, this.brushes.Of(SparkBlocks.Brushes.Shade(m.Palette[below] ?? 0, 0.4)), undefined) }
                     }
                 }
             }
@@ -427,7 +427,7 @@ namespace SparkBlocks {
             for (var i = 0; i < pal.Count; i = i + 1) {
                 var x = ax + 4 + (i % per) * (this.size + 4)
                 var y = ay + 4 + (i / per) * (this.size + 4)
-                root.Box(x, y, this.size, this.size, this.brushes.Of(pal[i]), undefined)
+                root.Box(x, y, this.size, this.size, this.brushes.Of(pal[i] ?? 0), undefined)
                 if (i == this.Chosen) { root.Renderer.DrawRect(x - 1, y - 1, this.size + 2, this.size + 2, this.framePen) }
             }
         }

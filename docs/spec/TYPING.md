@@ -233,7 +233,7 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    no `IReadOnlyList<T>` (they had no `Count`) - **decided and built 21.12.2026** (DECISIONS, Nachtrag 21.12.2026, point 1): they have `Count`
    and are an `IReadOnlyList<T>` of their element type in the type checker, the VM and native (3.4; cases `types/3141`-`3142`,
    `native/5583`-`5584`); the overload ranking (`StaticScore`) and the
-   constraints of generic type parameters still compare by names, not by the relation; value kinds inside a container still convert where they
+   constraints of generic type parameters still compare by names, not by the relation (since 23.12.2026 by the relation, SPEC 5.8); value kinds inside a container still convert where they
    did (`byte b[] = intArray`, `TN04` - phase 3); `any` into a byte buffer with an untyped array: the cast `x!byte[]` the warning proposes refuses
    an array without an element type that the implicit check converts (phase 3, with the widths); `is of class` was true only for an
    object while a declaration `class` takes arrays and buffers - **decided and built 21.12.2026** (point 2): `is of class` is true for an object,
@@ -321,7 +321,7 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    in lax and strict mode (`::` relabels, a value without a unit, the target `unitless` and a value from `any` are not warned; cases
    `types/3190`-`3191`, `native/5641`). A `byte` type argument was an `int` at run time then (the type texts carried no width; they do since 23.12.2026, SPEC 5.4.3); the overload ranking ranks by the full type of each parameter
    since 22.12.2026 ([ARRAY_OVERLOADS](ARRAY_OVERLOADS.md), SPEC 5.4.3: arrays by their element type, type arguments, lambda signatures, units; feature
-   level 4 `FullTypeOverloads`; cases `native/5657`-`5663`, `types/3221`-`3224`), and constraints of type parameters still compare by names.
+   level 4 `FullTypeOverloads`; cases `native/5657`-`5663`, `types/3221`-`3224`), and constraints of type parameters still compared by names (until 23.12.2026).
    *Since 22.12.2026* (DECISIONS Nachtrag 22.12.2026 (5), (3), (2), (6)) *R4 is whole*: a lambda carries the types of its parameters and of
    its result, so `is of (int lambda<int>)`, the cast, a store, a type argument (`List<int lambda<int>>`) and the overload ranking test the
    signature of a lambda from `any` (SPEC 4.3 "A lambda at run time", TYPES; a lambda without types fits every lambda type of its parameter
@@ -331,7 +331,8 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    depth, and an `in T` takes the `any` of a fresh object; a literal for a `string[]` holds only strings; `return` with a value in a method
    declared `undefined` is `TC003` (cases `native/5671`-`5678`, `types/3225`-`3230`). Built on 23.12.2026: the width and the unit of a number that
    is a type argument at run time (`List<byte>` is no `List<int>`, a store into its `T` through `any` checks the width; SPEC 5.4.3, feature
-   level 7, case `native/5682`). Still open: constraints by name, the unit of the numbers inside an array of arrays, the width of the numbers
+   level 7, case `native/5682`). And the constraints of type parameters, by the relation instead of by name (SPEC 5.8, 5.5.1;
+   cases `types/3239`-`3242`; what small rest is open: [CONSTRAINTS](CONSTRAINTS.md)). Still open: the unit of the numbers inside an array of arrays, the width of the numbers
    of an array inside a type argument.
 5. **Docs**: SPEC (1, 3.1, 5.1, 5.8, 8.2, 8.4, 8.5), TYPES, errors.md (new codes), the editor (highlighting of `$`, completion after `!`/`$`),
    then TYPING.md loses its "not built yet".
