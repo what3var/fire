@@ -175,6 +175,9 @@ class F4MeshTests {
         Testing.Assert.IsTrue(w.OpenPath(path))
         SparkMesh.MeshEditor m = w.ActiveDocument.Editor!SparkMesh.MeshEditor
         m.Clicked(2, false)
+        // (the part of the face chosen becomes the editor's, and the selector of the strip shows it)
+        Testing.Assert.AreEqual("roof", m.Model.Parts[m.Part].Name)
+        Testing.Assert.AreEqual(m.Part, m.Tools().Find("blocks.part").Selected)
         m.ShowPreview(true)
         Testing.Assert.IsTrue(F4Blocks.Answered(w), "forge did not answer")
         Testing.Assert.IsTrue(m.Preview.HasModel, m.Preview.Problem)
