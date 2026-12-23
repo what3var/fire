@@ -229,7 +229,7 @@ static FgStep xNewArray(FgSC* x) {
         Check();
         SetR(d - 1, true); SetT(d - 1, TypeOf(KindBuf, BufWords)); g->kindsKept = true; return Next();
     }
-    else if (at < n && p[at].op == OP_TypeArray && p[at].a[1] == 1 && fgAeTypeOf(p[at].a[0]) != AE_Class) {
+    else if (at < n && p[at].op == OP_TypeArray && p[at].a[1] == 1 && fgAeTypeOf(p[at].a[0]) != AE_Class && fgAeTypeOf(p[at].a[0]) != AE_Untyped) {   /* (`any a[] = new any[n]`: no element type) */
         const FgInstr* typed = &p[at];
         const char* s = S(d - 1);
         const char* unitArgs = TypeArrayUnitArgs(g, x->chunk, typed->a[2], typed->a[0]);
