@@ -1219,7 +1219,7 @@ namespace UI {
         }
 
         // the lines of Scope.Stats: [count, min, max, average, rms, frequency, duration]
-        undefined StatLines(float stats[], string unit, generic List lines) {
+        undefined StatLines(defined float stats[], string unit, generic List lines) {
             if (stats[0] < 1.0) { return }
             lines.Add("max = " + UI.CircuitView.Show(stats[2], unit) + "   min = " + UI.CircuitView.Show(stats[1], unit))
             lines.Add("p-p = " + UI.CircuitView.Show(stats[2] - stats[1], unit))
