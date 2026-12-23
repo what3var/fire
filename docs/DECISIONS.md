@@ -82,7 +82,12 @@ ohne Zuweisung, `TryReceive()` auf einem leeren Kanal)?
 Das impliziert natürlich, dass man keine defined-felder oder -properties anlegen kann, die keinen initialisierer haben, und deren Typ weder Werttyp hat, noch
 standardkonstruktor bietet"**
 
-Stand: nicht gebaut, der Vorschlag wird geschrieben. Gemessen: Zahlen, `bool`, `char`, Enums und Strings beginnen heute so (`0`, `False`, `""`, erster Wert);
+**Frage:** `List<defined int>` mit diesen Regeln bauen, sobald der Rest der Typisierung fertig ist? Dazu als Folgerung: setzt der Konstruktor das Feld selbst,
+entsteht kein Objekt vorher; eine Klasse, die sich selbst enthält (`class Node { defined Node next }`), ist ein Compilerfehler; `Box<defined N>` ist einer, wenn
+`Box` ein Feld `T v` ohne Anfangswert hat und `N` keinen Konstruktor ohne Parameter; Methoden, die mit `undefined` "nichts da" melden (`TryReceive()`), dürfen
+das weiter, ihr Ergebnis zählt als "kann undefined sein". **Antwort des Besitzers, 23.12.2026** (wörtlich): **"Ja, so bauen"**
+
+Stand: nicht gebaut, eingereiht nach dem Rest der Typisierung. Gemessen: Zahlen, `bool`, `char`, Enums und Strings beginnen heute so (`0`, `False`, `""`, erster Wert);
 ein `defined K k` ohne Initialisierer ist auch dann `E4000`, wenn `K` einen Konstruktor ohne Parameter hat - das `new()` wäre neu.
 
 ### Nachtrag 23.12.2026 (spark 4): Rest der Typisierung, acht Fragen zu Sprache und spark, Tabs beim Schließen
