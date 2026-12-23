@@ -50,7 +50,7 @@ print(spark.CallTool("get_diagnostics").Text)
 | `spark_state` | the solution, the active document (path, caret line and column, selection), the open documents, whether a program runs or a build goes on, the number of errors and warnings (JSON) |
 | `read_document` | the text of a document - the open one as it is in the editor, else the file; `firstLine` / `lastLine`; each line with its number |
 | `get_selection` | the selected text with its file and lines |
-| `get_diagnostics` | the error list: one line per error or warning (severity, code, file:line, message) |
+| `get_diagnostics` | the error list: one line per error or warning (severity, code, file:line, message) - a finding that the editor and the last build both report is there once, with the full path |
 | `open_file` | opens a file (or shows it) at a line |
 | `replace_selection` | replaces the selection (or puts text in at the caret) |
 | `replace_lines` | replaces lines of a document (opens it when it is not); `lastLine = firstLine - 1` inserts |

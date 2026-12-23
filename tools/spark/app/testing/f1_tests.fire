@@ -159,6 +159,43 @@ class F1Tests {
         SparkShots.Check(w, "f5-errors")
     }
 
+    [Test "the Error List has one row for a finding that forge serve and the last build both report (full path and column kept); what only the build said stays when the analysis no longer says it"]
+    undefined OneRowPerFinding() {
+        var sln = Fixture.Solution("onerow")
+        var w = Fixture.Opened("onerow", sln)
+        var greeter = IO.Path.Combine(IO.Path.GetDirectoryName(Fixture.Main(sln)), "greeter.fire")
+        // the build: the path as forge printed it, no column - and a finding only the build has
+        var build = new Spark.Diagnostic("greeter.fire", 4, 0, "Expected ')'", Spark.Severity.Error)
+        build.Code = "E3000"
+        build.Source = "build"
+        w.AddDiagnostic(build)
+        var only = new Spark.Diagnostic("greeter.fire", 9, 0, "something only the build sees", Spark.Severity.Warning)
+        only.Code = "W1"
+        only.Source = "build"
+        w.AddDiagnostic(only)
+        Testing.Assert.AreEqual(2, w.ErrorRows.Count)
+        // forge serve reports the first one too: one row, with the full path and the column
+        var serve = new Spark.Diagnostic(greeter, 4, 17, "Expected ')'", Spark.Severity.Error)
+        serve.Code = "E3000"
+        var items = new List<Spark.Diagnostic>()
+        items.Add(serve)
+        w.Publish(greeter, "serve", items)
+        Testing.Assert.AreEqual(2, w.ErrorRows.Count)
+        Testing.Assert.AreEqual(greeter, w.ErrorRows[0].Path)
+        Testing.Assert.AreEqual(17, w.ErrorRows[0].Column)
+        Testing.Assert.AreEqual("E3000", w.ErrorRows[0].Code)
+        Testing.Assert.AreEqual(2, w.AllDiagnostics().Count, "get_diagnostics of the MCP server reads the same")
+        // each source still has its own (the squiggles, the next publication of a source)
+        Testing.Assert.AreEqual(1, w.DiagnosticsOf(greeter, "serve").Count)
+        Testing.Assert.AreEqual(2, w.DiagnosticsOf("greeter.fire", "build").Count)
+        // the analysis no longer reports it: what the last build said is still in the list, until the next build
+        w.Publish(greeter, "serve", new List<Spark.Diagnostic>())
+        Testing.Assert.AreEqual(2, w.ErrorRows.Count)
+        Testing.Assert.AreEqual("greeter.fire", w.ErrorRows[0].Path)
+        w.ClearDiagnostics("build")
+        Testing.Assert.AreEqual(0, w.ErrorRows.Count)
+    }
+
     [Test "rename a symbol: the new name is asked, the open document changes in its editor (one undo), a file that is not open on the disk after a question; a file that changed since is left"]
     undefined RenameSymbol() {
         var sln = Fixture.Solution("rename")

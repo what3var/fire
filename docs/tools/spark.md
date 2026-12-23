@@ -428,6 +428,11 @@ While you type, spark checks the document in the background - nothing of it runs
 - **Where errors show:** a squiggle under the line (red for an error, amber for a warning; the mouse over it shows the message), a bar in the
   margin next to the line number, the *Error List* (every open document, the files of the solution that are not open, and what the last build
   reported beyond that; columns symbol (error, warning or message, in its colour; a click on the header sorts by it), file, line, column, code and message - the column stays empty where the position has none) and the count in the status bar (a click shows the list). An error in a library file is listed with that file.
+  A finding is in the list **once**: what the analysis of the editor (`forge serve`: the full path of the file, a column) and the last build (the path as forge printed it, relative to
+  the project) both report is one row - the same file (a relative path is the file of a full path that ends with it), line, code and message, and the same column where both have one
+  (a column that is not known matches any). The richer one is shown, the one with the column and the full path, so a double click opens it. When the analysis no longer reports
+  the finding (it was fixed in the editor), the row of the last build stays until the next build - as everything the last build reported beyond the analyses. `get_diagnostics` of the
+  [MCP server](spark-mcp.md) reads the same list.
 - **The files that are not open:** each project is checked with one request to `forge serve`, `checkProject` ([FORGE_SERVE.md](../spec/FORGE_SERVE.md)):
   the server makes the plan as the build does (a project of a solution through the solution, so its settings count) and checks every file, the open
   documents with their unsaved text (the request is sent to every server - there is no file-by-file fallback for one without `checkProject`). Problems of the plan (a
