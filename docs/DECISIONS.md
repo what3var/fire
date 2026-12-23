@@ -83,9 +83,26 @@ Empfehlung: ja. (3) `Sum()` auf `byte[]`, `int[8]`, `int[16]` wirft, wenn die Su
 **Antwort des Besitzers, 23.12.2026** (wörtlich): **"Setze die 4 Punkte bitte um. Vielleicht ist es besser, wenn wir zahlenliterale nur nach int
 oder float auflösen."**
 
-Stand: (1) bis (4) nicht gebaut, eingereiht nach den Constraints. Zu den Zahlenliteralen gemessen: ohne Ziel ist ein Literal schon heute immer
+Stand bei der Antwort: (1) bis (4) nicht gebaut, eingereiht nach den Constraints. Zu den Zahlenliteralen gemessen: ohne Ziel ist ein Literal schon heute immer
 `int` oder `float` (`var a = [200, 100]` ist ein `int[]`, `Sum()` gibt 300). Zu `byte` wird es nur, wo das Ziel es sagt (`byte b[] = [200, 100]`,
 ein `byte`-Parameter).
+
+**Umgesetzt** (23.12.2026):
+*(1) Elemente von Listen und Dictionaries* (SPEC 8.10b): `list[i]`, `dict["a"]`, `KeyValuePair.Value` und die Variable eines `foreach` über `List`,
+`IReadOnlyList`, `Dictionary` und Ableitungen können `undefined` sein; wo ein definierter Wert verlangt ist, meldet das `TC022`. Ein eigener
+`operator[]` ohne `defined` im Ergebnis zählt wie ein Methodenergebnis. Die 346 Stellen im Repository sind umgestellt (`?? 0`, `continue` bei
+`undefined`, `trust` nur in `packages/ui.code`). Noch still: `foreach` über eine `Query` oder ein `IEnumerable`. Fall `types/3245`.
+*(2) Prüfung auf `undefined`*: `if (n != undefined)`, `if (n == undefined) return` und die Bedingung einer Schleife machen eine lokale
+Variable oder einen Parameter bis zur nächsten Zuweisung definiert (nicht, wenn ein Lambda oder `ref` sie ändern kann). Fälle `types/3243`, `3244`.
+*(3) `Sum()`* von `byte`, `int[8]`, `int[16]` - Arrays, Puffer, Listen, Abfragen, auch `Sum(fn)` - rechnet in `int` und gibt ein `int`; `int[32]`
+ebenso, wo `int` 64 Bit hat. `int[64]` bleibt `int[64]`; `float[32]` rechnet in `float` und rundet das Ergebnis einmal auf `float[32]`. Fall
+`native/5685`.
+*(4) `Sum()` und `Average()` mit Einheit*: `[1m, 2m].Sum()` ist `3m`, `Average()` `1.5m`, auch für die Typprüfung. Die Summe einer leeren Folge ist
+0 in der Einheit des Typs, wo er bekannt ist; `Average()` einer leeren Folge wirft weiter `LinqEmptyException`. Ein Literal mit zwei Einheiten
+(`[1m, 50cm]`) hat weiter den Elementtyp `int` ohne Einheit, und jede Methode von linq lehnt es ab: das Array deklarieren
+(`int a[] : m = [1m, 50cm]`). Fall `native/5686`, statische Typen `types/3246`. Details: [ARRAY_EXTENSIONS](spec/ARRAY_EXTENSIONS.md) 6.
+*Zahlenliterale:* bleiben ohne Ziel `int` oder `float`. Eine Stelle wich ab und ist behoben: `var i = [1]` wählte neben `F(int v[])` die schmalere
+Überladung `F(int[8] v[])` (ebenso `float[32]` neben `float`), wenn sie zuerst stand, und warf dann. Fall `types/3247`.
 
 ### Nachtrag 23.12.2026 (spark 3): Explorer-Knöpfe, doppelte Fehler
 
