@@ -1,0 +1,119 @@
+// The width of a number in a type argument at run time (TYPING, feature level 7): a List<byte> is no List<int>, and what goes into a T of it
+// through `any` must fit the width.
+class Box<T> {
+    public T v
+    public undefined Put(T x) { this.v = x }
+    public T Get() { return this.v }
+}
+class Pair<K, V> { public K k; public V v }
+class Tools {
+    public static string Which(List<int> l) { return "List<int>" }
+    public static string Which(List<byte> l) { return "List<byte>" }
+    public static string Which(List<int[16]> l) { return "List<int[16]>" }
+    public static string Which(List<float> l) { return "List<float>" }
+    public static string Which(List<float[32]> l) { return "List<float[32]>" }
+    public static T Same<T>(T x) { return x }
+    public static string Sum(IEnumerable<byte> xs) { int s = 0; foreach (b in xs) { s = s + b }; return "bytes " + s }
+    public static string Sum8(IEnumerable<int[8]> xs) { int s = 0; foreach (b in xs) { s = s + b }; return "int[8] " + s }
+    public static string What(any x) {
+        string s = ""
+        if (x is of List<int>) { s = s + " List<int>" }
+        if (x is of List<byte>) { s = s + " List<byte>" }
+        if (x is of List<word>) { s = s + " List<word>" }
+        if (x is of List<int[8]>) { s = s + " List<int[8]>" }
+        if (x is of List<int[16]>) { s = s + " List<int[16]>" }
+        if (x is of List<int[32]>) { s = s + " List<int[32]>" }
+        if (x is of List<float>) { s = s + " List<float>" }
+        if (x is of List<float[32]>) { s = s + " List<float[32]>" }
+        if (x is of List<int[16]:m>) { s = s + " List<int[16]:m>" }
+        if (x is of List<int:m>) { s = s + " List<int:m>" }
+        if (x is of IEnumerable<byte>) { s = s + " IEnumerable<byte>" }
+        if (x is of IEnumerable<int>) { s = s + " IEnumerable<int>" }
+        if (x is of IEnumerable<int[8]>) { s = s + " IEnumerable<int[8]>" }
+        return s
+    }
+    public static undefined Try(string what, any lambda f) {
+        try { f(); print(what + ": ok") } catch (Exception e) { print(what + ": " + e.Message) }
+    }
+}
+print("List<int>:" + Tools.What(new List<int>()))
+print("List<byte>:" + Tools.What(new List<byte>()))
+print("List<word>:" + Tools.What(new List<word>()))
+print("List<int[8]>:" + Tools.What(new List<int[8]>()))
+print("List<int[16]>:" + Tools.What(new List<int[16]>()))
+print("List<int[32]>:" + Tools.What(new List<int[32]>()))
+print("List<float>:" + Tools.What(new List<float>()))
+print("List<float[32]>:" + Tools.What(new List<float[32]>()))
+print("List<int[16]:m>:" + Tools.What(new List<int[16]:m>()))
+print("List<int:m>:" + Tools.What(new List<int:m>()))
+byte buffer[] = new byte[3]
+buffer[0] = 7
+int[8] small[] = [1, 2, 3]
+int plain[] = [1, 2, 3]
+print("byte[]:" + Tools.What(buffer))
+print("int[8][]:" + Tools.What(small))
+print("int[]:" + Tools.What(plain))
+// overloads by the width of a type argument
+any l1 = new List<int>()
+any l2 = new List<byte>()
+any l3 = new List<int[16]>()
+any l4 = new List<float>()
+any l5 = new List<float[32]>()
+print(Tools.Which(l1) + " " + Tools.Which(l2) + " " + Tools.Which(l3) + " " + Tools.Which(l4) + " " + Tools.Which(l5))
+print(Tools.Which(new List<byte>()) + " " + Tools.Which(new List<int>()))
+// what goes into a T through any fits the width
+any bytes = new List<byte>()
+Tools.Try("300 into List<byte>", () => { bytes.Add(300) })
+Tools.Try("-1 into List<byte>", () => { bytes.Add(-1) })
+Tools.Try("255 into List<byte>", () => { bytes.Add(255) })
+Tools.Try("a text into List<byte>", () => { bytes.Add("x") })
+Tools.Try("1.5 into List<byte>", () => { bytes.Add(1.5) })
+print(bytes.Count + " " + bytes[0])
+any shorts = new List<int[16]>()
+Tools.Try("70000 into List<int[16]>", () => { shorts.Add(70000) })
+Tools.Try("-32768 into List<int[16]>", () => { shorts.Add(-32768) })
+print(shorts.Count + " " + shorts[0])
+any singles = new List<float[32]>()
+Tools.Try("0.1 into List<float[32]>", () => { singles.Add(0.1) })
+Tools.Try("1e39 into List<float[32]>", () => { singles.Add(1e39) })
+Tools.Try("3 into List<float[32]>", () => { singles.Add(3) })
+print(singles.Count + " " + (singles[0] == 0.1) + " " + singles[1])
+any meters = new List<int[16]:m>()
+Tools.Try("5m", () => { meters.Add(5m) })
+Tools.Try("2km", () => { meters.Add(2km) })
+Tools.Try("70km", () => { meters.Add(70km) })
+Tools.Try("5s", () => { meters.Add(5s) })
+print(meters.Count + " " + meters[0] + " " + meters[1])
+any box = new Box<byte>()
+Tools.Try("Put 256", () => { box.Put(256) })
+Tools.Try("v = 256", () => { box.v = 256 })
+Tools.Try("Put 7", () => { box.Put(7) })
+print(box.Get())
+any pair = new Pair<string, byte>()
+Tools.Try("pair.v = 999", () => { pair.v = 999 })
+Tools.Try("pair.v = 9", () => { pair.v = 9 })
+print(pair.v)
+// casts and declarations
+Tools.Try("List<byte> as List<int>", () => { List<int> x = bytes!List<int> })
+Tools.Try("List<byte> as List<byte>", () => { List<byte> x = bytes!List<byte>; print(x.Count) })
+Tools.Try("List<int[16]> as List<int[8]>", () => { var x = shorts!List<int[8]> })
+any nested = new List<List<byte>>()
+print((nested is of List<List<byte>>) + " " + (nested is of List<List<int>>))
+any dict = new Dictionary<string, byte>()
+print((dict is of Dictionary<string, byte>) + " " + (dict is of Dictionary<string, int>))
+Tools.Try("dict 300", () => { dict["a"] = 300 })
+Tools.Try("dict 30", () => { dict["a"] = 30 })
+print(dict["a"])
+// enumerations of a width
+print(Tools.Sum(buffer) + ", " + Tools.Sum8(small))
+any ab = buffer
+any as = small
+any ap = plain
+Tools.Try("a byte buffer as IEnumerable<byte>", () => { print(Tools.Sum(ab)) })
+Tools.Try("an int[] as IEnumerable<byte>", () => { print(Tools.Sum(ap)) })
+Tools.Try("an int[8][] as IEnumerable<int[8]>", () => { print(Tools.Sum8(as)) })
+Tools.Try("an int[] as IEnumerable<int[8]>", () => { print(Tools.Sum8(ap)) })
+// a type argument of a method
+byte b = 200
+print(Tools.Same<byte>(b) + " " + Tools.Same(b))
+Tools.Try("Same<byte>(any 300)", () => { any big = 300; print(Tools.Same<byte>(big)) })

@@ -482,6 +482,7 @@ static bool SpecKind(FgGen* g, const char* typeArg, int* kind, int* unit) {
     const char* demand;
     if (streq0(typeArg, "bool")) { *kind = KindBool; *unit = 0; return true; }
     if (!fgNumberDemand(g->c, typeArg, &nk, &nd)) return false;
+    { int bits = 0; if (fgNumberWidth(typeArg, &bits, NULL, NULL) && bits) return false; }   /* (a width: the check of the type argument stays, no copy typed by the kind alone) */
     demand = fgTrimStart(nd, '#');
     if (streq0(demand, "any") || fcStartsWith(demand, "any ")) return false;
     *kind = streq0(nk, "int") ? KindInt : KindFloat;
@@ -1610,6 +1611,15 @@ static bool ArrayOfTypeArg(FgGen* g, const char* typeArg, int* elem, const char*
         return true;
     }
     if (fgLambdaParamsOf(typeArg) >= 0) { *elem = AE_Class; *text = fcDtOfLambdaTArg(g->c, typeArg); return true; }
+    {   /* (a number with a width: its arrays are those of the plain kind, as before the width was in the text - vmArrOperandsOfTArg the same) */
+        int bits = 0;
+        bool flt = false;
+        if (fgNumberWidth(typeArg, &bits, NULL, &flt) && bits) {
+            if (strchr(typeArg, ':')) return false;
+            *elem = flt ? AE_F64 : AE_I64; *text = NULL;
+            return true;
+        }
+    }
     if (strchr(typeArg, '<')) {   /* (a generic class with its type arguments: the text of `List<int> ls[]`, ClassArrayCode) */
         const char* head = NULL;
         FcList* parts = TArgNestedParts(g, typeArg, &head);
@@ -2076,9 +2086,22 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
             kind = streq0(nk, "int") ? "K_Int" : "K_Float";
             if (fcStartsWith(demand, "any ")) holds = fcFmt(g->c, "%s && unitCompatible(unitOf(v), %s)", holds, UnitC(g, UnitId(g, DemandUnit(g, demand + 4))));
             else if (!streq0(demand, "any")) holds = fcFmt(g->c, "%s && v.unit == %s", holds, UnitC(g, UnitId(g, DemandUnit(g, demand))));
-            if (!streq0(nd, "any")) {
-                fcBufFmt(&sb, "static Value %staa_%d(Value v) { return %s; }\n", Px, id, AdaptUnitCall(g, "v", nd));
-                adapt = fcFmt(g->c, "%staa_%d", Px, id);
+            {   /* (the width, feature level 7: a value of the kind that does not fit is the ArgumentException of the checked conversion, a float is rounded) */
+                int bits = 0;
+                bool uns = false, flt = false;
+                fgNumberWidth(text, &bits, &uns, &flt);
+                if (bits) holds = flt ? fcFmt(g->c, "%s && fire_floatFitsWidth((double)v.f, %d)", holds, bits) : fcFmt(g->c, "%s && fire_intFitsWidth(v.i, %d, %s)", holds, bits, uns ? "true" : "false");
+                /* (a `byte` is raw data without a unit: a number with one is not converted into "no unit" - the width takes the unit away, as in the VM) */
+                if (bits && (streq0(fgTrimStart(nd, '#'), "any") || (uns && !strchr(text, ':')))) {
+                    fcBufFmt(&sb, "static Value %staa_%d(Value v) { return convertWidthChecked(v, %d, %s, %s); }\n", Px, id, bits, flt ? "true" : "false", uns ? "true" : "false");
+                    adapt = fcFmt(g->c, "%staa_%d", Px, id);
+                } else if (bits) {
+                    fcBufFmt(&sb, "static Value %staa_%d(Value v) { v = %s; return g_unwind.active ? v : convertWidthChecked(v, %d, %s, %s); }\n", Px, id, AdaptUnitCall(g, "v", nd), bits, flt ? "true" : "false", uns ? "true" : "false");
+                    adapt = fcFmt(g->c, "%staa_%d", Px, id);
+                } else if (!streq0(nd, "any")) {
+                    fcBufFmt(&sb, "static Value %staa_%d(Value v) { return %s; }\n", Px, id, AdaptUnitCall(g, "v", nd));
+                    adapt = fcFmt(g->c, "%staa_%d", Px, id);
+                }
             }
         }
         fcBufFmt(&sb, "static bool %stah_%d(Value v) { return %s; }\n", Px, id, holds);

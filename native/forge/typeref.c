@@ -162,22 +162,25 @@ static int fcDeclaredKindOf(const FcTypeRef* t) {
  * or interface with its type arguments (`List<int>`), `generic List`, a lambda type with its parameters and its result (`(bool lambda<int>)`), a number
  * with its unit (`float:m`); the names of classes, interfaces and enums fully qualified (`resolve`). Not in it: the name of the parameter, its default
  * value and `defined` (SPEC 8.10b). "any": a parameter that takes every value (no type, `any`, `ref`, a type parameter alone).
- * `rt`: the text as the run time can tell two types apart - without what a value does not carry: the width of a single number (`int[8] x`) and of a
- * number inside a type argument (`List<byte>` is a `List<int>` there, TYPING "width of a `byte` type argument"), the unit of an array inside a type
- * argument. Two parameters whose full texts differ and whose `rt` texts are equal cannot be overloads (E4000 with the reason). */
+ * `rt`: the text as the run time can tell two types apart - without what a value does not carry: the width of a single number (`int[8] x`), the
+ * width of the numbers of an array inside a type argument (`List<int[8][]>`), the unit of an array inside a type argument. A number that is itself a
+ * type argument keeps its width (`List<byte>` is no `List<int>` at run time since feature level 7, fcSigTextA `targ`). Two parameters whose full texts differ and whose `rt` texts are equal cannot be overloads (E4000 with the reason). */
 typedef struct FcSigCtx { FcCtx* c; const char* (*resolve)(void* self, const FcTypeRef* t); bool (*isTypeParam)(void* self, const FcTypeRef* t); void* self; } FcSigCtx;
 static bool fcSigIsBasic(const char* n) {
     return streq0(n, "int") || streq0(n, "float") || streq0(n, "bool") || streq0(n, "char") || streq0(n, "string") || streq0(n, "word") || streq0(n, "byte")
         || streq0(n, "class") || streq0(n, "any") || streq0(n, "undefined") || streq0(n, "lambda");
 }
-static void fcSigText(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks, bool rt, int depth);
+static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks, bool rt, int depth, bool targ);
+static void fcSigText(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks, bool rt, int depth) { fcSigTextA(x, b, t, ranks, rt, depth, false); }
 static void fcSigName(const FcSigCtx* x, FcBuf* b, const char* name, FcList* namespaces, bool rt, int depth) {
     FcTypeRef r;
     memset(&r, 0, sizeof r);
     r.baseName = name ? name : "any"; r.bitWidth = FC_NULL_INT; r.namespaces = namespaces;
     fcSigText(x, b, &r, 0, rt, depth);
 }
-static void fcSigText(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks, bool rt, int depth) {
+/* `targ`: the type is a type argument of a generic class or interface (`List<byte>`): a single number there carries its width at run time too (the type
+ * argument texts say it since feature level 7, TYPING "width of a type argument") */
+static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks, bool rt, int depth, bool targ) {
     int total, i;
     bool top = depth == 0;
     bool elem;   /* (the element of the parameter's own array - the run time tells it by the element type the array carries: a class with its type arguments,
@@ -211,10 +214,11 @@ static void fcSigText(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks
     else if (streq0(t->baseName, "int") || streq0(t->baseName, "float") || streq0(t->baseName, "byte")) {
         bool isByte = streq0(t->baseName, "byte") || (streq0(t->baseName, "int") && t->isUnsigned && t->bitWidth == 8);
         bool element = top && total > 0;   /* (the element of the parameter's own array: a typed array carries its width and its unit) */
-        if (isByte) fcBufStr(b, !rt || total > 0 ? "byte" : "int");
+        bool single = targ && total == 0;   /* (a single number as a type argument) */
+        if (isByte) fcBufStr(b, !rt || total > 0 || single ? "byte" : "int");
         else {
             fcBufStr(b, t->baseName);
-            if (t->bitWidth != FC_NULL_INT && (!rt || element)) fcBufFmt(b, "[%s%d]", t->isUnsigned ? "u" : "", t->bitWidth);
+            if (t->bitWidth != FC_NULL_INT && (!rt || element || single)) fcBufFmt(b, "[%s%d]", t->isUnsigned ? "u" : "", t->bitWidth);
         }
         if (t->unit && !(rt && (!top || total > 1))) fcBufFmt(b, ":%s", t->unit);
     } else if (fcSigIsBasic(t->baseName)) fcBufStr(b, t->baseName);
@@ -223,7 +227,7 @@ static void fcSigText(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks
         fcBufStr(b, x->resolve ? x->resolve(x->self, t) : t->baseName);
         if (t->typeArgs && t->typeArgs->count > 0) {
             fcBufChar(b, '<');
-            for (i = 0; i < t->typeArgs->count; i++) { if (i) fcBufChar(b, ','); fcSigText(x, b, (const FcTypeRef*)t->typeArgs->items[i], 0, rt, depth + 1); }
+            for (i = 0; i < t->typeArgs->count; i++) { if (i) fcBufChar(b, ','); fcSigTextA(x, b, (const FcTypeRef*)t->typeArgs->items[i], 0, rt, depth + 1, true); }
             fcBufChar(b, '>');
         }
     }

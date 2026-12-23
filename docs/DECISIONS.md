@@ -295,6 +295,15 @@ Stand: `Linq.Repeat` ist `public` (22.12.2026). Vorschlag zu `is temporary`: [IS
 Nachtrag (4)). Die Zusammenstellung zu Punkt 5: [TYPE_RELATION_EXCEPTIONS](spec/TYPE_RELATION_EXCEPTIONS.md). Die Punkte 1 bis 4
 der Typisierung sind eingereiht (nach den Überladungen), die Prüfungen von spark und die Typen in Solutions sind in Arbeit.
 
+**Umgesetzt (23.12.2026), Punkt 2 der Typisierung** ("Das müssen wir noch angehen"): Eine Zahl als Typargument behält zur Laufzeit Breite und
+Einheit. Der Text des Typarguments trägt sie (`byte`, `int[16]`, `float[32]:m`; Feature-Stufe 7, BYTECODE): `List<byte>` ist kein `List<int>`
+mehr - für `is of`, den Cast, einen Parameter und die Wahl der Überladung (`F(List<int>)` neben `F(List<byte>)` ist kein E4000 mehr). Was über
+`any` in ein `T` eines solchen Objekts kommt, muss in die Breite passen (die `ArgumentException` der geprüften Wandlung; ein `float` wird auf
+`float[32]` gerundet; die Einheit wird vorher angepasst). VM und nativer Code stimmen überein (Fall `native/5682`). Geblieben: Ein schmales
+Array oder ein Puffer ist als Aufzählung weiterhin auch eine der einfachen Art (`byte[]` ist `IEnumerable<byte>` und `IEnumerable<int>`; `T`
+ist `out`) - ein `List<byte>` dagegen ist kein `IEnumerable<int>`; `new T[n]` in der Klasse bleibt ein Array der einfachen Art; die Breite der
+Zahlen eines Arrays in einem Typargument (`List<int[8][]>`) kennt die Laufzeit weiter nicht (bleibt E4000).
+
 **Nachtrag des Besitzers zu den Prüfungen von spark, 22.12.2026** (wörtlich): **"Wichtig ist, dass wir bei den Tests die fehlenden Features
 nachliefern, statt sie zu entfernen. Nur wenn es keinen sinn macht, sollten wir es evtl nochmal absprechen."**
 

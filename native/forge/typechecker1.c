@@ -2846,6 +2846,9 @@ static const char* ConstructorHint(FcTC* t, FcClassDecl* decl, const char* class
 /* TypeArgText(StaticType) / NumberTypeArgText */
 static const char* NumberTypeArgText(FcTC* t, const char* kind, const FcST* type) {
     const char* demand;
+    /* (with its width, as the compiler writes a type argument that is written out: "byte", "int[16]", "float[32]" - TypeArgText) */
+    if (type->kind == STK_Int && type->raw) kind = "byte";
+    else if (type->bits) kind = TF(t, "%s[%d]", kind, type->bits);
     if (!type->unit) return TF(t, "%s:any", kind);
     if (fcUIsUnitless(type->unit)) return kind;
     if (!(demand = DemandTextOf(t, type->unit))) return TF(t, "%s:any", kind);

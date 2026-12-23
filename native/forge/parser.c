@@ -1767,11 +1767,15 @@ static int TypeArgListEnd(FcParser* p, int offset) {
                 expectName = true;
                 break;
             case TT_LBracket:
+                /* (a width, `List<int[16]>`, `Box<float[32]>`: the number in the brackets right behind `int` or `float`) */
+                if (!expectName && PeekAt(p, i + 1)->type == TT_IntLiteral && PeekAt(p, i + 2)->type == TT_RBracket
+                    && (PeekAt(p, i - 1)->type == TT_KwInt || PeekAt(p, i - 1)->type == TT_KwFloat)) { i += 2; break; }
                 if (expectName || PeekAt(p, i + 1)->type != TT_RBracket) return -1;
                 i++;
                 break;
             case TT_Colon:
-                if (expectName || !(streq(PeekAt(p, i - 1)->lexeme, "int") || streq(PeekAt(p, i - 1)->lexeme, "float"))
+                if (expectName || !(streq(PeekAt(p, i - 1)->lexeme, "int") || streq(PeekAt(p, i - 1)->lexeme, "float")
+                        || (PeekAt(p, i - 1)->type == TT_RBracket && i - offset >= 4 && PeekAt(p, i - 2)->type == TT_IntLiteral))
                     || (PeekAt(p, i + 1)->type != TT_Identifier && !IsCustomUnitWordAt(p, i + 1))) return -1;
                 i++;
                 if (streq(PeekAt(p, i)->lexeme, "any") && (PeekAt(p, i + 1)->type == TT_Identifier || IsCustomUnitWordAt(p, i + 1))) i++;

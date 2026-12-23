@@ -90,8 +90,8 @@ dogs.Where((Dog d) => d.Name == "Rex")          // 'T' is 'Dog'
   tokens). The check is emitted only where the type checker has not proven the lambda fits (owner, Nachtrag (5): "Da wo es bewiesen ist, sparen
   wir uns natürlich die prüfungen"). A call on a statically typed array with a fitting lambda therefore carries no run-time check. Through `any`:
   a typed `(int n)` lambda on an untyped array is the `ArgumentException` of `lambda<any>`, and on an `int[]` it passes.
-- A width at run time: a `byte` type argument is an `int` at run time today (TYPING, open item). An `int[8][]`'s `T` is `int[8]` for the type
-  checker but `int` for the run-time check until that item is built. That is no new gap; it is the one TYPING already lists.
+- A width at run time: since 23.12.2026 a number as a type argument keeps its width (`List<byte>`, SPEC 5.4.3). An `int[8][]`'s `T` is
+  `int[8]` for the type checker and for the run-time check; read as an `IEnumerable<int>` it still fits (the plain kind).
 
 ## 5. Overload ranking by element type
 

@@ -531,6 +531,7 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
         int i, code;
         elem->arrayRank = 0;
         code = elem->lambdaSignature == NULL ? fcArrayElemOf(elem) : 0;
+        if (code != AE_U8 && code != AE_Word) { elem->bitWidth = FC_NULL_INT; elem->isUnsigned = false; }   /* (the elements of an array type argument: without their width, as before) */
         e = code == AE_U8 ? "byte" : code == AE_Word ? "word" : TypeArgText(cm, elem, owner, NULL, 0);
         if (!e[0] || strchr(e, '$') || !strcmp(e, "any") || (strchr(e, ':') && !strchr(e, '<'))) return "";
         fcBufStr(&b, e);
@@ -553,7 +554,16 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
     }
     if ((m = fcTypeParamIndex(cm->methodTypeParams, tr->baseName)) >= 0) return fcFmt(CC_, "$%d@", m);
     if (owner && owner->decl && (k = fcTypeParamIndex(owner->decl->typeParams, tr->baseName)) >= 0) return fcFmt(CC_, "$%d@%s", k, owner->name);
-    if (streq0(tr->baseName, "int") || streq0(tr->baseName, "float")) return tr->unit == NULL ? tr->baseName : fcFmt(CC_, "%s:%s", tr->baseName, tr->unit);
+    if (streq0(tr->baseName, "int") || streq0(tr->baseName, "float")) {
+        /* (a number with a width, `byte`, `int[8]`, `float[32]`: the text says it since feature level 7 - a `List<byte>` is no `List<int>` at run time
+         * either, and what goes into a `T` of it fits the width. "byte", "int[16]", "float[32]", the unit behind: "int[16]:m") */
+        const char* head = tr->baseName;
+        if (tr->bitWidth != FC_NULL_INT) {
+            head = streq0(tr->baseName, "int") && tr->isUnsigned && tr->bitWidth == 8 ? "byte" : fcFmt(CC_, "%s[%s%d]", tr->baseName, tr->isUnsigned ? "u" : "", tr->bitWidth);
+            fcChunkUseFeature(CH_, FC_LEVEL_TypeArgWidths);
+        }
+        return tr->unit == NULL ? head : fcFmt(CC_, "%s:%s", head, tr->unit);
+    }
     if (streq0(tr->baseName, "bool") || streq0(tr->baseName, "char") || streq0(tr->baseName, "string")) return tr->baseName;
     if (streq0(tr->baseName, "any") || streq0(tr->baseName, "class")) return "";
     { FcEnumType* et = EnumOfTypeRef(cm, tr); if (et) return et->name; }
@@ -616,11 +626,26 @@ static const char* MapTypeRef(FcComp* cm, const char* text) {
     if (i == cm->lambdaTypeRefs->count) fcListAdd(CC_, cm->lambdaTypeRefs, (void*)text);
     return fcFmt(CC_, "$%d@", i);
 }
+/* a type argument text the checker found (a method's `T` from its arguments) that names a width - "byte", "int[16]", "float[32]:m": feature level 7 */
+static bool TArgTextHasWidth(const char* t) {
+    const char* s;
+    for (s = t; *s; s++) {
+        bool start = s == t || s[-1] == '<' || s[-1] == ',';
+        if (!start) continue;
+        if (!strncmp(s, "byte", 4) && (!s[4] || s[4] == ':' || s[4] == ',' || s[4] == '>')) return true;
+        if ((!strncmp(s, "int[", 4) && (s[4] == 'u' || (s[4] >= '0' && s[4] <= '9'))) || (!strncmp(s, "float[", 6) && s[6] >= '0' && s[6] <= '9')) return true;
+    }
+    return false;
+}
 static const char* MapTypeRefs(FcComp* cm, FcList* texts) {
     FcBuf b = {0};
     int i;
     fcBufStr(&b, "");
-    for (i = 0; i < texts->count; i++) { if (i) fcBufChar(&b, '|'); fcBufStr(&b, MapTypeRef(cm, (const char*)texts->items[i])); }
+    for (i = 0; i < texts->count; i++) {
+        if (i) fcBufChar(&b, '|');
+        fcBufStr(&b, MapTypeRef(cm, (const char*)texts->items[i]));
+        if (TArgTextHasWidth((const char*)texts->items[i])) fcChunkUseFeature(CH_, FC_LEVEL_TypeArgWidths);
+    }
     return fcBufDone(CC_, &b);
 }
 static const char* MapSpec(FcComp* cm, const char* spec) {
