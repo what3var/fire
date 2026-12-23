@@ -25,7 +25,7 @@ A tab beside the Solution Explorer (View > Git, or Git > Show Git Panel; it come
   *Staged Changes* (what the next commit has; **−** unstages), *Changes* (changed, not staged; **+** stages, **↶** throws the changes away) and *Untracked* (new files; **+** stages, **↶**
   deletes the file). The header of a list does the same for all of its files. Throwing away asks first. A file that is staged and then changed again is in both lists.
 * **A click** on a file shows its changes (staged ones for a row under *Staged Changes*), **a double click** opens it.
-* **A new folder** (everything in it untracked) is one row `name/`, as `git status` shows it; a click opens it and lists its files (the first 2000, then "and N more"). + stages all of its
+* **A new folder** (everything in it untracked) is one row `name/`, as `git status` shows it; *Show Files* in its menu lists its files below the row (the first 200, then "and N more"; *Hide Files* takes them away). + stages all of its
   files, ↶ deletes them (ignored files in it stay).
 * **The filter** above the lists shows only the files whose path contains the text; the buttons of a list's header act on what is shown.
 * **The context menu** of a row: Open, Show Changes, Stage / Unstage, Discard, and for a new file or folder **Add to .gitignore** (a line `/path` or `/path/` in the `.gitignore` at the top of

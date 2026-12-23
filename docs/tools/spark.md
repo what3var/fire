@@ -987,4 +987,6 @@ the popup alone.
 - *File > Open* (Ctrl+O) can open **several files** at once: Ctrl/Shift+click or Ctrl+A in the dialog ([dialogs](../ui/dialogs.md#the-file-dialogs)), each file in
   its own tab, the last one active; the status bar says `Opened 3 files.` *Save As* chooses one file.
 - The Markdown viewer and editor (`.md`), the raster editor for pictures (PNG, BMP, GIF; the extensions `spark.image` and `spark.pixel`, `tools/spark/ext`, with the codecs of the
-  package `graphics`), the packet viewer (`.fplog`) of the device traces
+  package `graphics`; the pixel editor draws with pencil, eraser, fill, picker, line, rectangle and filled rectangle, changes the size (*Size...*) and the kind of the picture
+  (*Palette* or truecolor) - each one step of Undo -, keeps a picture with a palette as one and writes PNG or BMP by the ending of the file), the packet viewer (`.fplog`) of the
+  device traces
