@@ -262,7 +262,7 @@ namespace UI {
             else if (c == 86) { this.LineTo(this.cx, oy + args[0]) }
             else if (c == 81) { this.QuadTo(ox + args[0], oy + args[1], ox + args[2], oy + args[3]) }
             else if (c == 67) { this.CubicTo(ox + args[0], oy + args[1], ox + args[2], oy + args[3], ox + args[4], oy + args[5]) }
-            else if (c == 65) { this.ArcTo(args[0], args[1], args[3] != 0, args[4] != 0, ox + args[5], oy + args[6]) }
+            else if (c == 65) { this.ArcTo(args[0] ?? 0, args[1] ?? 0, args[3] != 0, args[4] != 0, ox + args[5], oy + args[6]) }
         }
 
         // An arc of an ellipse (the radii rx, ry; its axes those of the grid) from the current point to (x, y), as SVG's A: `large` the longer of the two

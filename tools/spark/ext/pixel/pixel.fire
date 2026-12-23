@@ -77,9 +77,9 @@ namespace SparkPixel {
             foreach (k in ["pencil", "eraser", "fill", "picker", "line", "rectangle", "filled"]) { toolNames.Add(SparkPixel.PixelEditor.T("tool." + k)) }
             this.tools.AddSelector("pixel.tool", SparkPixel.PixelEditor.T("tool.tool"), toolNames, 0, func (int i) on this => { this.Tool = i })
             var names = new List<string>()
-            foreach (c in SparkPixel.PixelEditor.Palette()) { names.Add(SparkPixel.PixelEditor.Hex(c)) }
-            this.tools.AddSelector("pixel.color", SparkPixel.PixelEditor.T("tool.color"), names, 0, func (int i) on this => { this.Color = SparkPixel.PixelEditor.Palette()[i] })
-            this.tools.AddSelector("pixel.zoom", SparkPixel.PixelEditor.T("tool.zoom"), "1×|2×|4×|8×|16×|32×", UI.M.Max(0, SparkPixel.PixelEditor.Zooms().IndexOf(this.Zoom)), func (int i) on this => { this.SetZoom(SparkPixel.PixelEditor.Zooms()[i]) })
+            foreach (c in SparkPixel.PixelEditor.Palette()) { names.Add(SparkPixel.PixelEditor.Hex(c ?? 0)) }
+            this.tools.AddSelector("pixel.color", SparkPixel.PixelEditor.T("tool.color"), names, 0, func (int i) on this => { this.Color = SparkPixel.PixelEditor.Palette()[i] ?? 0 })
+            this.tools.AddSelector("pixel.zoom", SparkPixel.PixelEditor.T("tool.zoom"), "1×|2×|4×|8×|16×|32×", UI.M.Max(0, SparkPixel.PixelEditor.Zooms().IndexOf(this.Zoom)), func (int i) on this => { this.SetZoom(SparkPixel.PixelEditor.Zooms()[i] ?? 1) })
             var g = this.tools.AddCommand("pixel.grid", SparkPixel.PixelEditor.T("tool.grid"), "Grid", SparkPixel.PixelEditor.T("tool.grid.tip"), func () on this => { this.ToggleGrid() })
             g.Checkable = true
             g.IsChecked = this.Grid
@@ -243,7 +243,7 @@ namespace SparkPixel {
             if (why != "") { return why }
             var numbers = new List<int>()
             foreach (part in text.ToLower().Replace("×", "x").Replace(" ", "x").Split("x")) { if (part != "") { numbers.Add(part.ToInt()) } }
-            return this.ResizeTo(numbers[0], numbers[1])
+            return this.ResizeTo(numbers[0] ?? 0, numbers[1] ?? 0)
         }
 
         undefined AskSize() {

@@ -148,9 +148,9 @@ compiler (`TypeArray` with a mode, feature level 5 `DefinedArrays`, [BYTECODE](B
 zumindest warnen, wenn nicht sogar einen Fehler melden"). An element read (`a[i]`, the variable of a `foreach` over the array) counts as a field
 `int f` does: "may be undefined" for a number, a `bool`, a `char`, an enum, nothing for a string or an object. It is `TC022` where a defined value is
 needed, read directly, through a `var` or through a declared plain variable. The elements of a `defined` array, of the literal of a `var` that stays
-defined, and of byte and word buffers are defined; when the `var` turns out to be a plain array, the reads of its elements are reported too. Not
-changed: an element of a `List<int>`, of a `Dictionary` or of another class (the same rule there would give 346 more warnings in the repository), a
-native function's result.
+defined, and of byte and word buffers are defined; when the `var` turns out to be a plain array, the reads of its elements are reported too. The elements of a `List<int>` and of a
+`Dictionary` follow the same rule (owner, 23.12.2026, the first of four points; 346 places in the repository, all migrated; SPEC 8.10b). Not
+changed: a native function's result.
 
 **A defined array and a plain declaration** (point 4; SPEC 8.4.2 has the rules). `typeArrayAt` never changes an array that somebody holds: the
 defined array is copied for the plain declaration (`deepCopy`, into the scope, the object or the program that stores it), the plain array is

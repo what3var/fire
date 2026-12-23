@@ -704,7 +704,7 @@ namespace Spark.Services {
         /// them. `os` says which default folder it names. The run is not stopped by it.
         public static string PathWarning(string os, EspIdfInstall install) {
             if (install == undefined) { return "" }
-            return EspIdf.PathWarningFor(os, install.Root, install.Kind == EspIdf.Rtos, install.Version.Count > 0 ? install.Version[0] : 0)
+            return EspIdf.PathWarningFor(os, install.Root, install.Kind == EspIdf.Rtos, install.Version.Count > 0 ? install.Version[0] ?? 0 : 0)
         }
 
         /// The warning for the SDK in `path` (`rtos`: ESP8266_RTOS_SDK; `major`: the major version of an ESP-IDF, 0 unknown) - see PathWarning.

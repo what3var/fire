@@ -1303,8 +1303,8 @@ namespace UI {
                 if (d.Slot < 0) { continue }
                 var e = s.Find(d.Element)
                 if (e == undefined || d.Slot * 2 + 1 >= e.Pins.Count) { continue }
-                var px = this.SX(e.Pins[d.Slot * 2])
-                var py = this.SY(e.Pins[d.Slot * 2 + 1])
+                var px = this.SX(e.Pins[d.Slot * 2] ?? 0.0)
+                var py = this.SY(e.Pins[d.Slot * 2 + 1] ?? 0.0)
                 var r = UI.M.Max(3, this.Dp(Math.Round(this.Scale * 0.45)!int))
                 // (a color belongs to what it is given to: one for each)
                 this.brush.Color = UI.CircuitView.HexColor(d.Color)
@@ -1370,10 +1370,10 @@ namespace UI {
             var x1 = this.SX(UI.M.Max(e.X1, e.X2)) + this.Dp(4)
             var y1 = this.SY(UI.M.Max(e.Y1, e.Y2)) + this.Dp(4)
             for (int i = 0; i < e.Pins.Count / 2; i++) {
-                x0 = UI.M.Min(x0, this.SX(e.Pins[i * 2]) - this.Dp(4))
-                y0 = UI.M.Min(y0, this.SY(e.Pins[i * 2 + 1]) - this.Dp(4))
-                x1 = UI.M.Max(x1, this.SX(e.Pins[i * 2]) + this.Dp(4))
-                y1 = UI.M.Max(y1, this.SY(e.Pins[i * 2 + 1]) + this.Dp(4))
+                x0 = UI.M.Min(x0, this.SX(e.Pins[i * 2] ?? 0.0) - this.Dp(4))
+                y0 = UI.M.Min(y0, this.SY(e.Pins[i * 2 + 1] ?? 0.0) - this.Dp(4))
+                x1 = UI.M.Max(x1, this.SX(e.Pins[i * 2] ?? 0.0) + this.Dp(4))
+                y1 = UI.M.Max(y1, this.SY(e.Pins[i * 2 + 1] ?? 0.0) + this.Dp(4))
             }
             // and what was drawn of it (the body of a part is wider than its leads)
             var k = -1
@@ -3197,8 +3197,8 @@ namespace UI {
             foreach (e in this.Schematic.Elements()) {
                 for (int i = 0; i < e.Pins.Count / 2; i++) {
                     if (Math.Abs(ux - e.Pins[i * 2]) <= r && Math.Abs(uy - e.Pins[i * 2 + 1]) <= r) {
-                        this.downGX = e.Pins[i * 2]
-                        this.downGY = e.Pins[i * 2 + 1]
+                        this.downGX = e.Pins[i * 2] ?? 0
+                        this.downGY = e.Pins[i * 2 + 1] ?? 0
                         return true
                     }
                 }
@@ -3723,12 +3723,12 @@ namespace UI {
             var probe = e.Name
             if (pin >= 0) { probe = e.Name + "." + (pin + 1) }
             var x = UI.M.Min(e.X1, e.X2)
-            for (int i = 0; i < e.Pins.Count / 2; i++) { x = UI.M.Min(x, e.Pins[i * 2]) }
+            for (int i = 0; i < e.Pins.Count / 2; i++) { x = UI.M.Min(x, e.Pins[i * 2] ?? 0) }
             var bottom = UI.M.Max(e.Y1, e.Y2)
             foreach (o in s.Elements()) {
                 if (o.Type == "Scope") { continue }
                 bottom = UI.M.Max(bottom, UI.M.Max(o.Y1, o.Y2))
-                for (int i = 0; i < o.Pins.Count / 2; i++) { bottom = UI.M.Max(bottom, o.Pins[i * 2 + 1]) }
+                for (int i = 0; i < o.Pins.Count / 2; i++) { bottom = UI.M.Max(bottom, o.Pins[i * 2 + 1] ?? 0) }
             }
             x = this.Snap(x)
             var y = this.Snap(bottom + 4)

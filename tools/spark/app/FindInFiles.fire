@@ -563,7 +563,7 @@ namespace SparkApp {
                 lengths.Clear()
                 news.Clear()
                 q.MatchLine(body, starts, lengths, replacement, news)
-                for (var k = starts.Count - 1; k >= 0; k = k - 1) { code.Replace(code.OffsetOf(line, starts[k]), lengths[k], news[k]) }
+                for (var k = starts.Count - 1; k >= 0; k = k - 1) { code.Replace(code.OffsetOf(line, starts[k] ?? 0), lengths[k] ?? 0, news[k]) }
             }
             code.EndGroup()
         }

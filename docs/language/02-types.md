@@ -120,7 +120,7 @@ try { Stats.Mix(missing, 1) } catch (ArgumentException e) { print(e.Message) }  
 - A field or variable declared `defined` without an initializer starts at zero (in its unit), `false`, the word 0 or the char 0.
 - A method declared `defined int` must return a number on every path: the end of its body (which would return `undefined`) is the exception.
 - The type checker warns (`TC022`) where something that may be `undefined` goes in - a parameter, field or uninitialized variable declared without
-  `defined`, the result of a method that returns `int` (not `defined int`), an element of an array declared without `defined` (`int a[]`), the literal `undefined`. A local variable counts as defined while it was only given numbers (`int total = 0` above), so ordinary code
+  `defined`, the result of a method that returns `int` (not `defined int`), an element of an array declared without `defined` (`int a[]`), of a list or a dictionary, the literal `undefined`. A local variable counts as defined while it was only given numbers (`int total = 0` above), so ordinary code
   stays quiet. When you know better, say so with **`trust`**: `Stats.Mix(trust missing, 1)` - no warning (the VM still checks).
 - **A check counts**: where `n != undefined` holds, a local variable or a parameter `n` is defined - no `TC022`, no `trust`:
 

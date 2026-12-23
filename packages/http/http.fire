@@ -2351,7 +2351,7 @@ namespace Http {
             }
             Http.Response r = undefined
             if (asked && firsts.Count == 1) {
-                int first = firsts[0]
+                int first = firsts[0] ?? 0
                 int upto = uptos[0]
                 var stream = new IO.FileStream(file, IO.FileMode.Open, IO.FileAccess.Read)
                 stream.Seek(first)
@@ -2364,7 +2364,7 @@ namespace Http {
                 var body = new IO.MemoryStream()
                 var stream = new IO.FileStream(file, IO.FileMode.Open, IO.FileAccess.Read)
                 for (var i = 0; i < firsts.Count; i++) {
-                    int first = firsts[i]
+                    int first = firsts[i] ?? 0
                     int upto = uptos[i]
                     byte head[] = IO.Utf8.GetBytes("--" + boundary + "\r\nContent-Type: " + type + "\r\nContent-Range: bytes " + first + "-" + upto + "/" + size + "\r\n\r\n")
                     body.Write(head, 0, head.length)

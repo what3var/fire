@@ -506,8 +506,8 @@ namespace SparkMarkup {
             foreach (c in children) {
                 var r = SparkMarkup.GridPlacement.Number(attribute(c.Element, "Grid.Row"))
                 var k = SparkMarkup.GridPlacement.Number(attribute(c.Element, "Grid.Column"))
-                if (r < 64 && SparkMarkup.GridPlacement.Number(attribute(c.Element, "Grid.RowSpan")) <= 1) { rowAutos[r] = UI.M.Max(rowAutos[r], c.H) }
-                if (k < 64 && SparkMarkup.GridPlacement.Number(attribute(c.Element, "Grid.ColumnSpan")) <= 1) { columnAutos[k] = UI.M.Max(columnAutos[k], c.W) }
+                if (r < 64 && SparkMarkup.GridPlacement.Number(attribute(c.Element, "Grid.RowSpan")) <= 1) { rowAutos[r] = UI.M.Max(rowAutos[r] ?? 0, c.H) }
+                if (k < 64 && SparkMarkup.GridPlacement.Number(attribute(c.Element, "Grid.ColumnSpan")) <= 1) { columnAutos[k] = UI.M.Max(columnAutos[k] ?? 0, c.W) }
             }
             var rows = SparkMarkup.GridPlacement.Tracks(attribute(box.Element, "Rows"), box.H, rowAutos)
             var columns = SparkMarkup.GridPlacement.Tracks(attribute(box.Element, "Columns"), box.W, columnAutos)
@@ -516,7 +516,7 @@ namespace SparkMarkup {
             ins.Index = children.Count
             ins.Set("Grid.Row", row == 0 ? "" : "" + row)
             ins.Set("Grid.Column", column == 0 ? "" : "" + column)
-            ins.Mark("rect", box.X + SparkMarkup.GridPlacement.StartOf(columns, column), box.Y + SparkMarkup.GridPlacement.StartOf(rows, row), UI.M.Max(4, columns[column]), UI.M.Max(4, rows[row]))
+            ins.Mark("rect", box.X + SparkMarkup.GridPlacement.StartOf(columns, column), box.Y + SparkMarkup.GridPlacement.StartOf(rows, row), UI.M.Max(4, columns[column] ?? 0), UI.M.Max(4, rows[row] ?? 0))
             return ins
         }
     }
@@ -736,12 +736,12 @@ namespace SparkMarkup {
             for (var i = 0; i < 3; i = i + 1) {
                 if ((mask & (1 << i)) != 0) {
                     for (var g = 0; g < this.X.Count; g = g + 1) {
-                        if (this.X[g] == xs[i] && this.XKind[g] == (i == 1 ? 1 : 0)) { SparkMarkup.Snaplines.Line(down, xs[i], UI.M.Min(y, this.XFrom[g]), UI.M.Max(y + h, this.XTo[g])) }
+                        if (this.X[g] == xs[i] && this.XKind[g] == (i == 1 ? 1 : 0)) { SparkMarkup.Snaplines.Line(down, xs[i] ?? 0, UI.M.Min(y, this.XFrom[g] ?? 0), UI.M.Max(y + h, this.XTo[g] ?? 0)) }
                     }
                 }
                 if ((mask & (8 << i)) != 0) {
                     for (var g = 0; g < this.Y.Count; g = g + 1) {
-                        if (this.Y[g] == ys[i] && this.YKind[g] == (i == 1 ? 1 : 0)) { SparkMarkup.Snaplines.Line(across, ys[i], UI.M.Min(x, this.YFrom[g]), UI.M.Max(x + w, this.YTo[g])) }
+                        if (this.Y[g] == ys[i] && this.YKind[g] == (i == 1 ? 1 : 0)) { SparkMarkup.Snaplines.Line(across, ys[i] ?? 0, UI.M.Min(x, this.YFrom[g] ?? 0), UI.M.Max(x + w, this.YTo[g] ?? 0)) }
                     }
                 }
             }
@@ -755,8 +755,8 @@ namespace SparkMarkup {
         static undefined Line(List<int> lines, defined int at, defined int from, defined int to) {
             for (var i = 0; i + 2 < lines.Count; i = i + 3) {
                 if (lines[i] == at) {
-                    lines[i + 1] = UI.M.Min(lines[i + 1], from)
-                    lines[i + 2] = UI.M.Max(lines[i + 2], to)
+                    lines[i + 1] = UI.M.Min(lines[i + 1] ?? 0, from)
+                    lines[i + 2] = UI.M.Max(lines[i + 2] ?? 0, to)
                     return
                 }
             }
@@ -794,8 +794,8 @@ namespace SparkMarkup {
                 else if (how == "middle") { out[i * 4 + 1] = pt + ph / 2 - h / 2 }
                 if (how == "width" || how == "size") { out[i * 4 + 2] = pw }
                 if (how == "height" || how == "size") { out[i * 4 + 3] = ph }
-                out[i * 4] = UI.M.Max(0, out[i * 4])
-                out[i * 4 + 1] = UI.M.Max(0, out[i * 4 + 1])
+                out[i * 4] = UI.M.Max(0, out[i * 4] ?? 0)
+                out[i * 4 + 1] = UI.M.Max(0, out[i * 4 + 1] ?? 0)
             }
             return out
         }

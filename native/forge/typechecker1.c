@@ -2027,6 +2027,19 @@ static const FcST* ElementRead(FcTC* t, const FcST* array) {
     return MayBeUndefined(t, e);
 }
 
+/* An element read from a list or a dictionary (`list[i]`, `dict[k]`, the variable of a `foreach` over a list, the `Value` of an entry): a type argument is
+ * never `defined`, so it may be undefined like the element of a plain array (owner, 23.12.2026, point 1 of four). NULL: another class. */
+static bool HoldsElements(FcTC* t, const FcST* type) {
+    static const char* const kinds[] = {"List", "IReadOnlyList", "Dictionary"};
+    int i;
+    if (type->kind != STK_Class || type->cls == NULL) return false;
+    for (i = 0; i < 3; i++) if (streq0(type->cls, kinds[i]) || AsBase(t, type, kinds[i]) != NULL) return true;
+    return false;
+}
+static const FcST* CollectionRead(FcTC* t, const FcST* collection, const FcST* element) {
+    return element != NULL && t->source > 0 && HoldsElements(t, collection) ? MayBeUndefined(t, element) : element;
+}
+
 static void CheckRawUnit(FcTC* t, const FcTypeRef* type, const char* name, int line) {
     if (IsRawType(type) && type->unit != NULL)
         ReportError(t, TC_RawUnitCode, TF(t, "'%s' is a '%s': raw data without a unit - it cannot be declared in '%s' (use an int or a float for a quantity)", name, streq0(type->baseName, "word") ? "word" : "byte", type->unit), line);
@@ -2303,7 +2316,7 @@ static const FcST* FindMember(FcTC* t, const FcST* receiver, const char* name) {
         for (k = 0; k < decl->members->count; k++) {
             FcStmt* m = (FcStmt*)decl->members->items[k];
             if (m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name))
-                return Checked(m->source) ? MayBeUndefined(t, FieldType(t, (FcFieldDecl*)m, e->map)) : FieldType(t, (FcFieldDecl*)m, e->map);
+                return Checked(m->source) || (t->source > 0 && streq0(decl->name, "KeyValuePair") && streq0(name, "Value")) ? MayBeUndefined(t, FieldType(t, (FcFieldDecl*)m, e->map)) : FieldType(t, (FcFieldDecl*)m, e->map);
             if (m->kind == SK_PropertyDecl && streq0(((FcPropertyDecl*)m)->name, name)) {
                 const FcST* d = DeclaredOrDynamic(t, ((FcPropertyDecl*)m)->type, 0, e->map);
                 return Checked(m->source) ? MayBeUndefined(t, d) : d;

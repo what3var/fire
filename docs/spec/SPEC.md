@@ -3536,7 +3536,9 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
 undefined operand throws), a `defined` declaration, a call of a method with a `defined` return value - and what may be
 `undefined` as far as the code says: a parameter, a field or a property declared without `defined`, **an element read from a plain array** (`a[i]`,
 the variable of a `foreach` over it - since 23.12.2026; numbers, `bool`, `char`, enums, as for a field; not an element of a `defined` array or of a
-byte or word buffer, and nothing is said for an element of a `List<int>` or another class), a variable without an initializer, the literal `undefined`. **A variable is as defined as what it was given** (in the order of the code): `int s = 0`
+byte or word buffer), **an element of a list or a dictionary** (`list[i]`, `dict[k]`, the variable of a `foreach` over a `List` or an `IReadOnlyList`,
+the `Value` of an entry of a dictionary, also in a class derived from them; the result of an `operator[]` of the program declared without `defined`;
+nothing is said for the enumeration of an `IEnumerable` or of a query, and for `First()`, `Pop()`, `Get(k)`), a variable without an initializer, the literal `undefined`. **A variable is as defined as what it was given** (in the order of the code): `int s = 0`
 is defined until something that may be undefined goes in. Such a value going where `defined` is declared is **`TC022`**, a
 warning (an error with `#strict`): it is checked at run time all the same.
 

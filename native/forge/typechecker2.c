@@ -594,7 +594,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
         case SK_ForeachStmt: {
             FcForeachStmt* fe = (FcForeachStmt*)stmt;
             const FcST* iterable = Infer(t, fe->iterable);
-            const FcST* element = iterable->kind == STK_Array ? ElementRead(t, iterable) : ElementOf(t, iterable);
+            const FcST* element = iterable->kind == STK_Array ? ElementRead(t, iterable) : CollectionRead(t, iterable, ElementOf(t, iterable));
             Push(t);
             Declare(t, fe->varName, element);
             GuardForeachVariable(t, fe, iterable, element);
@@ -2627,8 +2627,11 @@ static const FcST* InferIndex(FcTC* t, FcIndexExpr* ix) {
     if (target->kind == STK_String) return ST_CHAR;
     if (target->kind == STK_Class) {
         const FcST* overloaded = IndexOperator(t, target, "GetIndex", 1, index, NULL, ix->index, ix->h.line);
-        if ((getter = FindMethod(t, target, "GetIndex", 1, &map)) != NULL) return getter->returnType ? DeclaredOrDynamic(t, getter->returnType, 0, map) : ST_DYNAMIC;
-        if (overloaded) return overloaded;
+        if ((getter = FindMethod(t, target, "GetIndex", 1, &map)) != NULL) {
+            const FcST* type = getter->returnType ? DeclaredOrDynamic(t, getter->returnType, 0, map) : ST_DYNAMIC;
+            return Checked(getter->h.source) ? MayBeUndefined(t, type) : CollectionRead(t, target, type);   /* (an `operator[]` of the program: like the result of a method) */
+        }
+        if (overloaded) return CollectionRead(t, target, overloaded);
     }
     return ST_DYNAMIC;
 }

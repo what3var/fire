@@ -57,7 +57,7 @@ namespace SparkMesh {
 
         public defined int VertexCount { get { return this.Verts.Count / 3 } }
 
-        public defined float[] Vertex(defined int v) { return SparkMesh.MeshModel.P(this.Verts[v * 3], this.Verts[v * 3 + 1], this.Verts[v * 3 + 2]) }
+        public defined float[] Vertex(defined int v) { return SparkMesh.MeshModel.P(this.Verts[v * 3] ?? 0.0, this.Verts[v * 3 + 1] ?? 0.0, this.Verts[v * 3 + 2] ?? 0.0) }
 
         public undefined SetVertex(defined int v, defined float x, defined float y, defined float z) {
             this.Verts[v * 3] = x
@@ -82,8 +82,8 @@ namespace SparkMesh {
         public defined float[] NormalOf(List<int> loop) {
             var n = SparkMesh.MeshModel.P(0.0, 0.0, 0.0)
             for (var i = 0; i < loop.Count; i = i + 1) {
-                var a = this.Vertex(loop[i])
-                var b = this.Vertex(loop[(i + 1) % loop.Count])
+                var a = this.Vertex(loop[i] ?? 0)
+                var b = this.Vertex(loop[(i + 1) % loop.Count] ?? 0)
                 n[0] = n[0] + (a[1] - b[1]) * (a[2] + b[2])
                 n[1] = n[1] + (a[2] - b[2]) * (a[0] + b[0])
                 n[2] = n[2] + (a[0] - b[0]) * (a[1] + b[1])
@@ -314,15 +314,15 @@ namespace SparkMesh {
             var directed = new Dictionary<int, bool>()
             foreach (f in sel) {
                 var l = this.Faces[f].V
-                for (var i = 0; i < l.Count; i = i + 1) { directed[SparkMesh.MeshModel.EdgeKey(l[i], l[(i + 1) % l.Count])] = true }
+                for (var i = 0; i < l.Count; i = i + 1) { directed[SparkMesh.MeshModel.EdgeKey(l[i] ?? 0, l[(i + 1) % l.Count] ?? 0)] = true }
             }
             // the border: an edge whose reverse is not in the region (a, b, face)
             var border = new List<int>()
             foreach (f in sel) {
                 var l = this.Faces[f].V
                 for (var i = 0; i < l.Count; i = i + 1) {
-                    var a = l[i]
-                    var b = l[(i + 1) % l.Count]
+                    var a = l[i] ?? 0
+                    var b = l[(i + 1) % l.Count] ?? 0
                     if (!directed.ContainsKey(SparkMesh.MeshModel.EdgeKey(b, a))) {
                         border.Add(a)
                         border.Add(b)
@@ -335,15 +335,15 @@ namespace SparkMesh {
                 if (inSel.ContainsKey(f)) { continue }
                 var l = this.Faces[f].V
                 for (var i = 0; i < l.Count; i = i + 1) {
-                    var a = l[i]
-                    var b = l[(i + 1) % l.Count]
+                    var a = l[i] ?? 0
+                    var b = l[(i + 1) % l.Count] ?? 0
                     other[SparkMesh.MeshModel.EdgeKey(UI.M.Min(a, b), UI.M.Max(a, b))] = true
                 }
             }
             // (a closed body chosen whole has no border: no bottom - the C# editor gave it one, inside it)
             var free = border.Count > 0
             for (var k = 0; k < border.Count; k = k + 3) {
-                if (other.ContainsKey(SparkMesh.MeshModel.EdgeKey(UI.M.Min(border[k], border[k + 1]), UI.M.Max(border[k], border[k + 1])))) { free = false }
+                if (other.ContainsKey(SparkMesh.MeshModel.EdgeKey(UI.M.Min(border[k] ?? 0, border[k + 1] ?? 0), UI.M.Max(border[k] ?? 0, border[k + 1] ?? 0)))) { free = false }
             }
             var bottom = new List<SparkMesh.Face>(Owns.Values)
             if (free) { foreach (f in sel) { bottom.Add(this.Faces[f].Clone()) } }
@@ -353,6 +353,7 @@ namespace SparkMesh {
             var sumZ = new Dictionary<int, float>()
             var count = new Dictionary<int, int>()
             foreach (f in sel) {
+                if (f == undefined) continue
                 var n = this.Normal(f)
                 foreach (v in this.Faces[f].V) {
                     if (!count.ContainsKey(v)) {
@@ -372,6 +373,7 @@ namespace SparkMesh {
             corners.Sort()
             var twin = new Dictionary<int, int>()
             foreach (v in corners) {
+                if (v == undefined) continue
                 defined float k = 1.0 / count[v]
                 var a = SparkMesh.MeshModel.P(sumX[v] * k, sumY[v] * k, sumZ[v] * k)
                 var aa = SparkMesh.MeshModel.Dot(a, a)
@@ -385,10 +387,10 @@ namespace SparkMesh {
                 result.Add(f)
             }
             for (var k = 0; k < border.Count; k = k + 3) {
-                var a = border[k]
-                var b = border[k + 1]
+                var a = border[k] ?? 0
+                var b = border[k + 1] ?? 0
                 var face = this.Faces[border[k + 2]]
-                result.Add(this.AddFace(SparkMesh.MeshModel.Loop(0, a, b, twin[b], twin[a]), face.Color, face.Part))
+                result.Add(this.AddFace(SparkMesh.MeshModel.Loop(0, a, b, twin[b] ?? 0, twin[a] ?? 0), face.Color, face.Part))
             }
             foreach (face in bottom) {
                 var f = face.Clone()
@@ -422,7 +424,7 @@ namespace SparkMesh {
                 if (inPlane) { continue }
                 var twin = new SparkMesh.Face(face.Color, face.Part)
                 for (var i = face.V.Count - 1; i >= 0; i = i - 1) {
-                    var v = face.V[i]
+                    var v = face.V[i] ?? 0
                     if (!map.ContainsKey(v)) {
                         if (Math.Abs(this.Verts[v * 3 + axis] - plane) < SparkMesh.MeshModel.Eps()) { map[v] = v }
                         else {
@@ -498,7 +500,7 @@ namespace SparkMesh {
             var list = new List<int>()
             foreach (f in this.Faces) {
                 for (var i = 0; i < f.V.Count; i = i + 1) {
-                    var e = SparkMesh.MeshModel.Edge(f.V[i], f.V[(i + 1) % f.V.Count])
+                    var e = SparkMesh.MeshModel.Edge(f.V[i] ?? 0, f.V[(i + 1) % f.V.Count] ?? 0)
                     if (!seen.ContainsKey(e)) {
                         seen[e] = true
                         list.Add(e)
@@ -576,12 +578,12 @@ namespace SparkMesh {
         // Takes the faces at edges (Edge) away, and the corners left without faces.
         public undefined DeleteEdges(List<int> edges) {
             var set = new Dictionary<int, bool>()
-            foreach (e in edges) { set[SparkMesh.MeshModel.Edge(SparkMesh.MeshModel.EdgeA(e), SparkMesh.MeshModel.EdgeB(e))] = true }
+            foreach (e in edges) { set[SparkMesh.MeshModel.Edge(SparkMesh.MeshModel.EdgeA(e ?? 0), SparkMesh.MeshModel.EdgeB(e ?? 0))] = true }
             var gone = new List<int>()
             for (var f = 0; f < this.Faces.Count; f = f + 1) {
                 var l = this.Faces[f].V
                 var at = false
-                for (var i = 0; i < l.Count; i = i + 1) { if (set.ContainsKey(SparkMesh.MeshModel.Edge(l[i], l[(i + 1) % l.Count]))) { at = true } }
+                for (var i = 0; i < l.Count; i = i + 1) { if (set.ContainsKey(SparkMesh.MeshModel.Edge(l[i] ?? 0, l[(i + 1) % l.Count] ?? 0))) { at = true } }
                 if (at) { gone.Add(f) }
             }
             this.DeleteFaces(gone)
@@ -601,12 +603,12 @@ namespace SparkMesh {
             defined int joined = 0
             for (var i = 0; i < list.Count; i = i + 1) {
                 if (target[list[i]] != list[i]) { continue }
-                var a = this.Vertex(list[i])
+                var a = this.Vertex(list[i] ?? 0)
                 for (var j = i + 1; j < list.Count; j = j + 1) {
                     if (target[list[j]] != list[j]) { continue }
-                    var d = SparkMesh.MeshModel.Sub(a, this.Vertex(list[j]))
+                    var d = SparkMesh.MeshModel.Sub(a, this.Vertex(list[j] ?? 0))
                     if (Math.Sqrt(SparkMesh.MeshModel.Dot(d, d)) <= distance) {
-                        target[list[j]] = list[i]
+                        target[list[j]] = list[i] ?? 0
                         joined = joined + 1
                     }
                 }
@@ -623,10 +625,10 @@ namespace SparkMesh {
             list.Sort()
             if (list.Count < 2) { return }
             var c = this.CenterOf(list)
-            this.SetVertex(list[0], c[0], c[1], c[2])
+            this.SetVertex(list[0] ?? 0, c[0], c[1], c[2])
             defined int target[] = new int[this.VertexCount]
             for (var v = 0; v < this.VertexCount; v = v + 1) { target[v] = v }
-            foreach (v in list) { target[v] = list[0] }
+            foreach (v in list) { target[v] = list[0] ?? 0 }
             this.Remap(target)
         }
 
@@ -730,7 +732,7 @@ namespace SparkMesh {
             for (var f = 0; f < this.Faces.Count; f = f + 1) {
                 var l = this.Faces[f].V
                 for (var i = 1; i + 1 < l.Count; i = i + 1) {
-                    var t = SparkMesh.MeshModel.RayTriangle(o, d, this.Vertex(l[0]), this.Vertex(l[i]), this.Vertex(l[i + 1]))
+                    var t = SparkMesh.MeshModel.RayTriangle(o, d, this.Vertex(l[0] ?? 0), this.Vertex(l[i] ?? 0), this.Vertex(l[i + 1] ?? 0))
                     if (t > 0.0 && t < bestT) {
                         bestT = t
                         best = f
@@ -808,7 +810,7 @@ namespace SparkMesh {
             sb.Add(this.PartsJson())
             sb.Add(",\n  \"vertices\": [")
             for (var i = 0; i < this.VertexCount; i = i + 1) {
-                sb.Add((i == 0 ? "\n    " : ",\n    ") + "[" + SparkMesh.MeshModel.R(this.Verts[i * 3]) + ", " + SparkMesh.MeshModel.R(this.Verts[i * 3 + 1]) + ", " + SparkMesh.MeshModel.R(this.Verts[i * 3 + 2]) + "]")
+                sb.Add((i == 0 ? "\n    " : ",\n    ") + "[" + SparkMesh.MeshModel.R(this.Verts[i * 3] ?? 0.0) + ", " + SparkMesh.MeshModel.R(this.Verts[i * 3 + 1] ?? 0.0) + ", " + SparkMesh.MeshModel.R(this.Verts[i * 3 + 2] ?? 0.0) + "]")
             }
             sb.Add(this.VertexCount > 0 ? "\n  ]" : "]")
             sb.Add(",\n  \"faces\": [")

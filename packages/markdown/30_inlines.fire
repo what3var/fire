@@ -783,7 +783,7 @@ namespace Markdown {
             var name = this.subject.Substring(s, j - s)
             if (!this.entities.ContainsKey(name)) { return undefined }
             this.pos = j + 1
-            return Markdown.Inlines.Chr(this.entities[name])
+            return Markdown.Inlines.Chr(this.entities[name] ?? 0)
         }
 
         // Backslash escapes and entities of a destination, a title or an info string.

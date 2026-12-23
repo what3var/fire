@@ -117,8 +117,8 @@ namespace SparkApp {
         public string CategoryOf(defined int index) { return index < 0 || index >= this.Titles.Count ? "" : this.Categories[this.categoryOf[index]] }
 
         // The list and the row of the area `index`.
-        public defined int ListOf(defined int index) { return this.categoryOf[index] }
-        public defined int RowOf(defined int index) { return this.rowOf[index] }
+        public defined int ListOf(defined int index) { return this.categoryOf[index] ?? 0 }
+        public defined int RowOf(defined int index) { return this.rowOf[index] ?? 0 }
 
         // the user chose a row of the list of the category `c`
         undefined Chosen(defined int c) {

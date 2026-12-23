@@ -158,7 +158,7 @@ namespace SparkApp {
             if (item == undefined || key == this.membersKey) { return }
             this.membersKey = key
             this.MemberColumns.Clear()
-            for (var i = 0; i < lines.Count; i = i + 1) { this.MemberColumns.Add(this.ColumnOfName(lines[i], texts[i])) }
+            for (var i = 0; i < lines.Count; i = i + 1) { this.MemberColumns.Add(this.ColumnOfName(lines[i] ?? 0, texts[i])) }
             item.Choices.Clear()
             item.Levels.Clear()
             if (texts.Count == 0) {
@@ -219,7 +219,7 @@ namespace SparkApp {
             defined int best = -1
             defined int bestLine = 0
             for (var i = 0; i < this.MemberLines.Count; i = i + 1) {
-                var l = this.MemberLines[i]
+                var l = this.MemberLines[i] ?? 0
                 if (l <= line && l >= bestLine) {
                     best = i
                     bestLine = l

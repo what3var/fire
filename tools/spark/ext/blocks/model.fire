@@ -287,7 +287,7 @@ namespace SparkBlocks {
             var s = "  \"palette\": ["
             for (var i = 0; i < this.Palette.Count; i = i + 1) {
                 if (i > 0) { s = s + ", " }
-                s = s + "\"" + SparkBlocks.ModelData.ColorText(this.Palette[i]) + "\""
+                s = s + "\"" + SparkBlocks.ModelData.ColorText(this.Palette[i] ?? 0) + "\""
             }
             return s + "],\n"
         }
@@ -629,9 +629,9 @@ namespace SparkBlocks {
         public defined int Paste(SparkBlocks.Clip clip, defined int x, defined int y, defined int z, defined int part = -1) {
             var n = 0
             for (var i = 0; i + 4 < clip.Blocks.Count; i = i + 5) {
-                var bp = clip.Blocks[i + 4]
+                var bp = clip.Blocks[i + 4] ?? 0
                 var p = part >= 0 ? part : (bp < this.Parts.Count ? bp : 0)
-                if (this.Set(x + clip.Blocks[i], y + clip.Blocks[i + 1], z + clip.Blocks[i + 2], clip.Blocks[i + 3], p)) { n = n + 1 }
+                if (this.Set(x + clip.Blocks[i], y + clip.Blocks[i + 1], z + clip.Blocks[i + 2], clip.Blocks[i + 3] ?? 0, p)) { n = n + 1 }
             }
             return n
         }
@@ -655,7 +655,7 @@ namespace SparkBlocks {
             if (!this.Inside(x, y, z)) { return 0 }
             var startKey = SparkBlocks.BlockModel.KeyOf(x, y, z)
             var full = this.Cells.ContainsKey(startKey)
-            defined int start = full ? this.Cells[startKey] : -1
+            defined int start = full ? this.Cells[startKey] ?? 0 : -1
             if (full && start == part * 65536 + color) { return 0 }
             var seen = new Dictionary<int, bool>()
             var todo = new List<int>()

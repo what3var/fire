@@ -396,7 +396,7 @@ namespace SparkBlocks {
         // A colour of the palette (-1: a new one) as #RRGGBB.
         public undefined AskColor(defined int index) {
             if (this.ReadOnly || this.Host == undefined) { return }
-            var value = index >= 0 ? SparkBlocks.ModelData.ColorText(this.Data().Palette[index]) : "#808080"
+            var value = index >= 0 ? SparkBlocks.ModelData.ColorText(this.Data().Palette[index] ?? 0) : "#808080"
             this.Host.Input(SparkBlocks.ModelEditor.T(index >= 0 ? "color.edit" : "color.add"), SparkBlocks.ModelEditor.T("color.prompt"), value,
                 func (string text, bool ok) on this => { if (ok) { this.SetColor((taking index), text) } },
                 func (string text) => { return SparkBlocks.ModelData.ColorValid(text) ? "" : SparkBlocks.ModelEditor.T("color.wrong") })

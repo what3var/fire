@@ -694,7 +694,7 @@ namespace Circuits {
                 text = text + ",\n  \"parameters\": {"
                 for (int i = 0; i < c.ParamNames.Count; i++) {
                     if (i > 0) { text = text + ", " }
-                    text = text + Circuits.Schematic.Quote(c.ParamNames[i]) + ": " + Circuits.Schematic.Quote(Circuits.Schematic.Format(c.ParamValues[i]))
+                    text = text + Circuits.Schematic.Quote(c.ParamNames[i]) + ": " + Circuits.Schematic.Quote(Circuits.Schematic.Format(c.ParamValues[i] ?? 0.0))
                 }
                 text = text + "}"
             }
