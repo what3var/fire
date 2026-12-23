@@ -347,8 +347,8 @@ namespace SparkMesh {
                 this.Palette.Colors = this.Model.Palette.Count
             }
             if (this.tools != undefined) {
-                this.SetChoices("blocks.Part", this.PartNames(), this.Part)
-                this.SetChoices("blocks.Animation", this.AnimationNames(), this.Animation + 1)
+                this.SetChoices("blocks.part", this.PartNames(), this.Part)
+                this.SetChoices("blocks.animation", this.AnimationNames(), this.Animation + 1)
             }
         }
 

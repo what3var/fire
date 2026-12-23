@@ -72,6 +72,17 @@ Geometrieprüfungen; (9) `ForgeReportTests`: ein abstürzendes forge und die Esk
 von `tests/bench` in den VM-Modi debug/release/performance mit `--check`; `tests/bench/compare/run.sh` misst nur release und nativ. Ob etwas
 davon nach fire portiert wird, entscheidet der Besitzer.
 
+### Nachtrag 23.12.2026 (spark 3): Explorer-Knöpfe, doppelte Fehler
+
+**Fragen:** (1) Die Fehlerliste (und `get_diagnostics` über MCP) zeigt denselben Fehler zweimal, wenn `forge serve` und ein Build ihn beide
+melden (einmal mit vollem, einmal mit relativem Pfad): zusammenfassen? (2) `docs/tools/spark.md` nannte Explorer-Knöpfe, die es in der
+Fire-Fassung nicht gibt (Collapse All, Expand All, Track Active Document als Schalter, Properties, das Überlaufmenü "…" in einem schmalen
+Panel): bauen?
+
+**Antwort des Besitzers, 23.12.2026** (wörtlich): **"Bau die Knöpfe gerne ein. Doppelte Fehler fasse auch gerne zusammen."**
+
+Stand: nicht gebaut, in Arbeit.
+
 ### Nachtrag 22.12.2026 (7): Reste nach dem Aufräumen, Symbole für Farbe und Füllung
 
 **Fragen** (aus dem Aufräumen nach dem C#-Ausbau): (1) Rund 750 Kommentare in 270 Dateien nennen noch ihre C#-Herkunft ("port of
@@ -610,6 +621,16 @@ Abweichungen und offene Fragen an den Besitzer:
 
 Grenzen: Arrays ab Rang 2 und `T a[]` eines Typparameters behalten die alte Regel (innere Arrays werden an Ort und Stelle defined);
 `copy!defined int[] b` ergibt weiterhin kein defined-Array.
+
+**Antwort des Besitzers zu den drei Punkten, 23.12.2026** (wörtlich): **"1: genau so hätte ich es auch erwartet, das geht so.
+2: was heißt bisherige Regel in dem Fall genau?
+3: wenn sich die Warnungen lösen lassen, mach das bitte"**
+
+Stand: (1) bleibt wie gebaut. (3) die 14 Warnungen werden behoben, in Arbeit. (2) beantwortet, Entscheidung offen. Gemessen: ein Startwert, der
+als "kann undefined sein" deklariert ist (Feld `int length`, Methode `int F()`), macht das `var` schon heute zu "kann undefined sein" (`TC022`).
+Ist der Typ des Startwerts unbekannt (`any`), ist das `var` ein `any` und wird gemeldet (`TC019`, strikt ein Fehler). Still bleibt das Element
+eines normalen Arrays (`var n = x[0]` mit `int x[]`, ebenso `int n = x[0]`): in ein `defined int` ohne Meldung, die Laufzeit wirft bei
+`undefined`.
 
 **Nachfrage:** linq um `IOrderedEnumerable<T>`, `ThenBy`/`ThenByDescending`, `Order()`/`OrderDescending()` und verzögertes Sortieren wie in C#
 erweitern?

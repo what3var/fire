@@ -430,7 +430,7 @@ While you type, spark checks the document in the background - nothing of it runs
   reported beyond that; columns symbol (error, warning or message, in its colour; a click on the header sorts by it), file, line, column, code and message - the column stays empty where the position has none) and the count in the status bar (a click shows the list). An error in a library file is listed with that file.
 - **The files that are not open:** each project is checked with one request to `forge serve`, `checkProject` ([FORGE_SERVE.md](../spec/FORGE_SERVE.md)):
   the server makes the plan as the build does (a project of a solution through the solution, so its settings count) and checks every file, the open
-  documents with their unsaved text. A server without that capability is asked file by file (`diagnose`), as before. Problems of the plan (a
+  documents with their unsaved text (the request is sent to every server - there is no file-by-file fallback for one without `checkProject`). Problems of the plan (a
   reference to a program, a missing project) are listed under the project file. In a solution every project of it is checked, one after the
   other, by its name; the result of a project replaces what that project said before, the findings of the other projects stay. Closing a document
   starts the round again.
@@ -545,17 +545,15 @@ Above the tree of the Solution Explorer ([projects](projects.md)) a row of butto
 
 | Button | What it does |
 | --- | --- |
-| *Collapse All* | closes every project and folder; the solution stays open, the selection moves up to the row that can still be seen |
-| *Expand All* | opens every project and folder |
-| *Sync with Active Document* | selects the file of the active document in the tree: its folders open and the tree scrolls to it (a filter that hides it is cleared) |
-| *Track Active Document* | a switch: does the same whenever another document becomes active |
-| *Refresh* | reads the folders of all projects again from the disk (a file added or deleted outside spark) - as *Reload* in the context menu of a project |
+| *New file from a template* | the dialog *New File* with the templates for code, for the selected folder - for a selected file, project or solution its folder; with nothing selected the folder of the startup project |
+| *New folder* | asks for a name and makes the folder in the same place |
+| *Rename* | renames the selected file or folder (as F2 in the tree); nothing for another row |
+| *Delete* | deletes the selected files and folders after one question (as Del in the tree); nothing when a project, the solution or a reference is selected too |
+| *Read the solution again* | reads the folders of all projects again from the disk (a file added or deleted outside spark) |
+| *Sync with Active Document* | selects the file of the active document in the tree: its folders open and the tree scrolls to it (a filter that hides it is cleared); the status bar says so when the document is no file of the solution |
 | *Show All Files* | a switch: also shows what the projects leave out - `bin`, `obj`, `node_modules`, files and folders whose name starts with a dot, the folders a project excludes (`excludedDirectories`, a `.gitignore`; "excluded" / "ignored by .gitignore" behind them) with what is in them - pale (`.git` only as a folder); their context menu opens, shows and deletes them, and takes an exclusion back |
-| *New File* | the menu *New* of the context menu (script, class, window, circuit, markdown, image, other file) for the selected folder - for a selected file its folder, else its project; with nothing selected the project of the active document |
-| *New Folder...* | a new folder in the same place; on the solution or a solution folder a solution folder |
-| *Properties* | for a file the *Properties* panel (brought to the front), for a project (or a row in it) its properties dialog, for the solution the solution's |
 
-The two switches are kept in spark's settings. In a narrow panel the buttons that do not fit go into the menu of *…* at the right end.
+*Show All Files* is kept in spark's settings.
 
 The **filter box** shows only the rows whose name contains the text - without regard to case, several words must all occur (`main fire` finds
 `main.fire`) - and the folders they are in, opened; below a matching folder everything stays (closed as it was). `Enter` or `Down` goes into the tree on
