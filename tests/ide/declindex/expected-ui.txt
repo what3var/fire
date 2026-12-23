@@ -994,9 +994,9 @@ class UI.FlowPanel : UI.Panel  [36_flow.fire]
   @NoMarkup
   prop public Text : string
 class UI.TextLines  [37_textbuffer.fire]
-  field public Rel : int[]
-  field public Width : int[]
-  field public State : int[]
+  field public Rel : defined int[]
+  field public Width : defined int[]
+  field public State : defined int[]
   field public N : defined int
   field public Chars : defined int
   ctor public TextLines(defined int capacity)
@@ -1004,9 +1004,9 @@ class UI.TextBuffer  [37_textbuffer.fire]
   field private bufs : List<string>
   field private addBuf : string
   field private addIndex : defined int
-  field private pBuf : int[]
-  field private pStart : int[]
-  field private pLen : int[]
+  field private pBuf : defined int[]
+  field private pStart : defined int[]
+  field private pLen : defined int[]
   field public PCount : defined int
   field public Length : defined int
   field private cPiece : defined int
@@ -1014,8 +1014,8 @@ class UI.TextBuffer  [37_textbuffer.fire]
   field private whole : string
   field private wholeValid : bool
   field public Blocks : List<UI.TextLines>
-  field private bLine : int[]
-  field private bChar : int[]
+  field private bLine : defined int[]
+  field private bChar : defined int[]
   field public LineCount : defined int
   field private cBlock : defined int
   field public Tabs : defined int
@@ -1060,7 +1060,7 @@ class UI.TextBuffer  [37_textbuffer.fire]
   method public MeasureByLength(defined int cell) : defined int
   method public FirstUnmeasured(defined int from) : defined int
   method public FirstUnknownState(defined int from) : defined int
-  method private ReplaceLines(defined int l0, defined int l1, int lens, defined int count) : undefined
+  method private ReplaceLines(defined int l0, defined int l1, defined int lens, defined int count) : undefined
   method private static LenIn(UI.TextLines block, defined int j) : defined int
 @Markup
 class UI.TextArea : UI.Element  [38_textarea.fire]
@@ -2386,7 +2386,7 @@ class UI.DataGrid : UI.Element  [68_datagrid.fire]
   field private homeItems : generic List
   @NoMarkup
   field public Columns : List<UI.DataGridColumn>
-  field private order : int[]
+  field private order : defined int[]
   field private sortColumn : defined int
   field public SortDescending : bool
   field private sorted : bool
